@@ -2,7 +2,10 @@ package mindmap
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -131,8 +134,13 @@ type Node struct {
 	// Virtual marks the invisible forest container that holds several central topics
 	// (one per top-level "# " heading). It is never drawn, selected, or edited.
 	Virtual bool `json:"v,omitempty"`
+	// PosX/PosY pin a central topic's center on a multi-topic canvas after the user drags it.
+	PosX   float32 `json:"px,omitempty"`
+	PosY   float32 `json:"py,omitempty"`
+	HasPos bool    `json:"hp,omitempty"`
 
 	// Runtime layout fields (not serialized).
+	TopicBounds Bounds `json:"-"` // laid-out extent of a central topic's tree (multi-topic maps)
 	Parent *Node   `json:"-"`
 	Depth  int     `json:"-"`
 	Branch int     `json:"-"`
@@ -184,6 +192,9 @@ func (n *Node) Clone() *Node {
 		Link:    n.Link,
 		Folded:  n.Folded,
 		Virtual: n.Virtual,
+		PosX:    n.PosX,
+		PosY:    n.PosY,
+		HasPos:  n.HasPos,
 	}
 	if n.Task != nil {
 		cp.Task = BoolPtr(*n.Task)
@@ -472,6 +483,7 @@ func NormalizeForest(root *Node) *Node {
 	if len(root.Children) == 1 {
 		only := root.Children[0]
 		only.Parent = nil
+		only.HasPos = false
 		return only
 	}
 	root.Folded = false
@@ -542,11 +554,12 @@ func ParseMarkdown(src string) *Node {
 		trimmed := strings.TrimSpace(rawLine)
 
 		// Heading line: # ...
-		if lvl, rest, ok := parseHeadingLine(trimmed); ok {
+		headLine, posX, posY, hasPos := splitTopicPos(trimmed)
+		if lvl, rest, ok := parseHeadingLine(headLine); ok {
 			task, restText := parseTaskPrefix(rest)
 			if root == nil {
 				text, link := parseInlineLink(restText)
-				root = &Node{Text: text, Link: link, Task: task}
+				root = &Node{Text: text, Link: link, Task: task, PosX: posX, PosY: posY, HasPos: hasPos}
 				stack = []stackEntry{{node: root, indent: -1, heading: lvl}}
 				topLevel = lvl
 				continue
@@ -560,7 +573,7 @@ func ParseMarkdown(src string) *Node {
 				}
 				stack = []stackEntry{{node: root, indent: -1, heading: 0}}
 				text, link := parseInlineLink(restText)
-				node := &Node{Text: text, Link: link, Task: task, Parent: root}
+				node := &Node{Text: text, Link: link, Task: task, Parent: root, PosX: posX, PosY: posY, HasPos: hasPos}
 				root.Children = append(root.Children, node)
 				stack = append(stack, stackEntry{node: node, indent: -1, heading: lvl})
 				continue
@@ -621,9 +634,40 @@ func ParseMarkdown(src string) *Node {
 	}
 
 	ensureRoot("中心主题")
+	if !root.Virtual {
+		root.HasPos = false // a lone central topic has nowhere to be pinned against
+	}
 	root.RepairParents(nil)
 	root.AssignIDs(0)
 	return root
+}
+
+// topicPosPrefix marks the invisible position comment trailing a central topic heading:
+// "# 我的 <!-- @pos 120,340 -->". Markdown renderers hide it; Block reads it back.
+const topicPosPrefix = "<!-- @pos "
+
+func stripTopicPos(line string) string {
+	rest, _, _, _ := splitTopicPos(line)
+	return rest
+}
+
+// splitTopicPos strips a trailing position comment from a heading line.
+func splitTopicPos(line string) (rest string, x, y float32, ok bool) {
+	i := strings.LastIndex(line, topicPosPrefix)
+	if i < 0 || !strings.HasSuffix(line, "-->") {
+		return line, 0, 0, false
+	}
+	body := strings.TrimSpace(strings.TrimSuffix(line[i+len(topicPosPrefix):], "-->"))
+	parts := strings.Split(body, ",")
+	if len(parts) != 2 {
+		return line, 0, 0, false
+	}
+	fx, err1 := strconv.ParseFloat(strings.TrimSpace(parts[0]), 32)
+	fy, err2 := strconv.ParseFloat(strings.TrimSpace(parts[1]), 32)
+	if err1 != nil || err2 != nil {
+		return line, 0, 0, false
+	}
+	return strings.TrimSpace(line[:i]), float32(fx), float32(fy), true
 }
 
 // SerializeMarkdown renders a Node tree into clean, round-trip Markdown.
@@ -637,7 +681,15 @@ func SerializeMarkdown(root *Node) string {
 			if i > 0 {
 				b.WriteString("\n")
 			}
-			b.WriteString(SerializeMarkdown(topic))
+			md := SerializeMarkdown(topic)
+			if topic.HasPos {
+				head, tail, _ := strings.Cut(md, "\n")
+				md = fmt.Sprintf("%s %s%d,%d -->", head, topicPosPrefix, int(math.Round(float64(topic.PosX))), int(math.Round(float64(topic.PosY))))
+				if tail != "" {
+					md += "\n" + tail
+				}
+			}
+			b.WriteString(md)
 			b.WriteString("\n")
 		}
 		return strings.TrimRight(b.String(), "\n")
@@ -711,7 +763,7 @@ func ParseClipboardNodes(src string) []*Node {
 		if trimmed == "" {
 			continue
 		}
-		if lvl, rest, ok := parseHeadingLine(trimmed); ok {
+		if lvl, rest, ok := parseHeadingLine(stripTopicPos(trimmed)); ok {
 			task, restText := parseTaskPrefix(rest)
 			text, link := parseInlineLink(restText)
 			for len(stack) > 1 && (stack[len(stack)-1].heading == 0 || stack[len(stack)-1].heading >= lvl) {

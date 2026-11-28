@@ -89,6 +89,11 @@ type BlockState struct {
 	DragCurrY    float32
 	DragTargetID int
 	DragPos      DragDropPos
+
+	// Central-topic drag on a multi-topic canvas (moves the whole tree).
+	TopicDragID     int
+	TopicDragActive bool
+	topicDrag       topicDragState
 	// releaselessMoves counts consecutive button-up moves during a gesture; one can
 	// precede a normal release, so only a second one means the release was lost.
 	releaselessMoves int
@@ -365,6 +370,7 @@ func (st *BlockState) HasEscapeOwner(c *ui.Context) bool {
 			st.Panning ||
 			st.DragActive ||
 			st.DragNodeID != 0 ||
+			st.TopicDragID != 0 ||
 			st.ComposeText != "" ||
 			(c != nil && (st.EditHandle.Focused(c) || st.FindHandle.Focused(c))) {
 			return true
@@ -642,6 +648,10 @@ func (st *BlockState) DismissTransient(cb Callbacks) bool {
 	}
 	if st.DragActive || st.DragNodeID != 0 {
 		st.resetDrag()
+		return true
+	}
+	if st.TopicDragID != 0 {
+		st.endTopicDrag(false, Callbacks{})
 		return true
 	}
 	if st.View == ViewMap && st.FindOpen {
@@ -1248,6 +1258,110 @@ func (st *BlockState) allocID() int {
 }
 
 // --- Core CRUD Operations ---
+
+// topicDragState remembers where a central-topic drag began so moves are absolute
+// (no drift) and a click or cancel can put every topic back exactly.
+type topicDragState struct {
+	startX, startY   float32 // pointer, screen space
+	origCX, origCY   float32 // dragged topic center at press
+	lastCX, lastCY   float32 // last collision-free center
+	bounds           Bounds  // dragged tree extent at press
+	others           []Bounds
+	undo             []byte
+	backup           []topicPosBackup
+}
+
+type topicPosBackup struct {
+	n          *Node
+	x, y       float32
+	has        bool
+}
+
+// beginTopicDrag pins every central topic where it currently sits, so moving one
+// never reshuffles the auto-stacked others, and records the pre-drag snapshot.
+func (st *BlockState) beginTopicDrag(n *Node, sx, sy float32) {
+	if st.Root == nil || !st.Root.Virtual {
+		return
+	}
+	d := topicDragState{startX: sx, startY: sy, undo: marshalSnapshot(st.Root), bounds: n.TopicBounds}
+	for _, t := range st.Root.Children {
+		d.backup = append(d.backup, topicPosBackup{n: t, x: t.PosX, y: t.PosY, has: t.HasPos})
+		t.PosX, t.PosY, t.HasPos = t.X+t.W/2, t.Y, true
+		if t != n {
+			d.others = append(d.others, t.TopicBounds)
+		}
+	}
+	d.origCX, d.origCY = n.PosX, n.PosY
+	d.lastCX, d.lastCY = d.origCX, d.origCY
+	st.TopicDragID = n.ID
+	st.TopicDragActive = false
+	st.topicDrag = d
+}
+
+func (st *BlockState) topicDragFits(cx, cy float32) bool {
+	d := &st.topicDrag
+	b := d.bounds.shifted(cx-d.origCX, cy-d.origCY)
+	for _, o := range d.others {
+		if b.overlapsWithin(o, topicMinGap) {
+			return false
+		}
+	}
+	return true
+}
+
+// moveTopicDrag follows the pointer but refuses to enter another topic's space;
+// against an obstacle it slides along the free axis instead of stopping dead.
+func (st *BlockState) moveTopicDrag(sx, sy float32) {
+	n := st.Root.FindByID(st.TopicDragID)
+	if n == nil || st.Camera.Scale <= 0 {
+		return
+	}
+	d := &st.topicDrag
+	if !st.TopicDragActive {
+		if math.Hypot(float64(sx-d.startX), float64(sy-d.startY)) < 4 {
+			return
+		}
+		st.TopicDragActive = true
+	}
+	cx := d.origCX + (sx-d.startX)/st.Camera.Scale
+	cy := d.origCY + (sy-d.startY)/st.Camera.Scale
+	switch {
+	case st.topicDragFits(cx, cy):
+	case st.topicDragFits(cx, d.lastCY):
+		cy = d.lastCY
+	case st.topicDragFits(d.lastCX, cy):
+		cx = d.lastCX
+	default:
+		cx, cy = d.lastCX, d.lastCY
+	}
+	d.lastCX, d.lastCY = cx, cy
+	n.PosX, n.PosY = cx, cy
+}
+
+// endTopicDrag commits a real move as one undo step; a plain click or a cancel
+// restores the pins exactly as they were.
+func (st *BlockState) endTopicDrag(commit bool, cb Callbacks) {
+	if st.TopicDragID == 0 {
+		return
+	}
+	d := st.topicDrag
+	moved := st.TopicDragActive && (d.lastCX != d.origCX || d.lastCY != d.origCY)
+	if commit && moved && !cb.ReadOnly {
+		st.Undo = append(st.Undo, d.undo)
+		if len(st.Undo) > 64 {
+			st.Undo = st.Undo[len(st.Undo)-64:]
+		}
+		st.Redo = st.Redo[:0]
+		st.commitChange(cb)
+	} else {
+		for _, b := range d.backup {
+			b.n.PosX, b.n.PosY, b.n.HasPos = b.x, b.y, b.has
+		}
+	}
+	st.TopicDragID = 0
+	st.TopicDragActive = false
+	st.topicDrag = topicDragState{}
+}
 
 func (st *BlockState) resetDrag() {
 	st.DragNodeID = 0
@@ -4102,10 +4216,11 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		case ui.InputPointerMove:
 			// A lost release (capture taken by another control) leaves no button
 			// down: drop the stale gesture instead of panning / boxing / dragging on hover.
-			if (st.Panning || st.BoxSelecting || st.DragNodeID != 0) && ev.Pointer == ui.PointerMouse && ev.Pressure == 0 {
+			if (st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0) && ev.Pointer == ui.PointerMouse && ev.Pressure == 0 {
 				st.releaselessMoves++
 				if st.releaselessMoves >= 2 {
 					st.releaselessMoves = 0
+					st.endTopicDrag(true, cb)
 					st.Panning = false
 					st.resetBoxSelect()
 					st.resetDrag()
@@ -4127,6 +4242,10 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 			if st.BoxSelecting {
 				st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
+				return true
+			}
+			if st.TopicDragID != 0 {
+				st.moveTopicDrag(ev.X, ev.Y)
 				return true
 			}
 			if st.DragNodeID != 0 {
@@ -4292,6 +4411,19 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.beginEdit(hit.Node, false)
 					return true
 				}
+				if hit.Node.IsTopic() && ev.Clicks <= 1 && !st.fsAnimActive {
+					if !cb.ReadOnly && st.Root.Virtual {
+						// Several central topics: press-and-drag moves this whole tree.
+						st.beginTopicDrag(hit.Node, ev.X, ev.Y)
+					} else {
+						// A lone central topic has nothing to be arranged against: drag pans.
+						st.Panning = true
+						st.panButton = 0
+						st.panStartX, st.panStartY = ev.X, ev.Y
+						st.PanLastX, st.PanLastY = ev.X, ev.Y
+					}
+					return true
+				}
 				if !cb.ReadOnly && !hit.Node.IsTopic() && ev.Clicks <= 1 {
 					st.DragNodeID = hit.Node.ID
 					st.DragActive = false
@@ -4345,6 +4477,12 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				return true
 			}
 			st.releaselessMoves = 0
+			if st.TopicDragID != 0 {
+				if ev.Button == 0 || ev.Canceled {
+					st.endTopicDrag(!ev.Canceled, cb)
+				}
+				return true
+			}
 			if st.DragNodeID != 0 {
 				// Re-resolve the drop at the actual release point, not the last move.
 				if !ev.Canceled && st.DragActive && st.Root != nil {
@@ -4599,7 +4737,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 
 	// Dynamic canvas cursor: pointer over interactive badges/buttons, grab when Space-pan ready or on draggable nodes, grabbing when panning/dragging.
 	switch {
-	case st.Panning || st.DragActive:
+	case st.Panning || st.DragActive || st.TopicDragActive:
 		canvas.Cursor(ui.CursorGrabbing)
 	case st.BoxSelecting:
 		canvas.Cursor(ui.CursorDefault)
@@ -4617,7 +4755,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 		case HitNode:
 			if !cb.ReadOnly && st.Root != nil {
-				if hn := st.Root.FindByID(st.HoveredID); hn != nil && !hn.IsTopic() {
+				if hn := st.Root.FindByID(st.HoveredID); hn != nil {
 					canvas.Cursor(ui.CursorGrab)
 				} else {
 					canvas.Cursor(ui.CursorDefault)

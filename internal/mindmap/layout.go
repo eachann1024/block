@@ -425,8 +425,23 @@ const (
 // layoutTopicGap is the vertical gap between stacked central topics on one canvas.
 const layoutTopicGap float32 = 72
 
-// computeForestLayout lays out every central topic as its own tree and stacks them
-// top-to-bottom. The invisible container gets zero size and sits at the origin.
+// topicMinGap is the closest two central-topic trees may sit; dragging is blocked
+// inside it and layout pushes overlapping topics apart by it.
+const topicMinGap float32 = 24
+
+func (b Bounds) shifted(dx, dy float32) Bounds {
+	return Bounds{MinX: b.MinX + dx, MinY: b.MinY + dy, MaxX: b.MaxX + dx, MaxY: b.MaxY + dy}
+}
+
+// overlapsWithin reports whether b and o come closer than gap.
+func (b Bounds) overlapsWithin(o Bounds, gap float32) bool {
+	return b.MinX < o.MaxX+gap && b.MaxX+gap > o.MinX && b.MinY < o.MaxY+gap && b.MaxY+gap > o.MinY
+}
+
+// computeForestLayout lays out every central topic as its own tree. Dragged topics
+// sit where the user pinned them; the rest stack below everything placed so far.
+// Any topic that would overlap an earlier one is pushed down until it is clear, so
+// trees never pile up even after a branch grows into a neighbour.
 func computeForestLayout(forest *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCache) Bounds {
 	forest.Depth = -1
 	forest.Branch = 0
@@ -435,14 +450,38 @@ func computeForestLayout(forest *Node, mode LayoutMode, tm TextMeasurer, mc *Mea
 	forest.X, forest.Y = 0, 0
 	all := Bounds{}
 	have := false
-	var curY float32
+	placed := make([]Bounds, 0, len(forest.Children))
 	for _, topic := range forest.Children {
 		b := ComputeLayout(topic, mode, tm, mc)
 		topic.Parent = forest
-		dy := curY - b.MinY
-		shiftSubtree(topic, 0, dy)
-		b.MinY += dy
-		b.MaxY += dy
+		var dx, dy float32
+		switch {
+		case topic.HasPos:
+			dx = topic.PosX - (topic.X + topic.W/2)
+			dy = topic.PosY - topic.Y
+		case !have:
+			dy = -b.MinY
+		default:
+			dy = all.MaxY + layoutTopicGap - b.MinY
+		}
+		b = b.shifted(dx, dy)
+		for iter := 0; iter <= len(placed); iter++ {
+			moved := false
+			for _, pb := range placed {
+				if b.overlapsWithin(pb, topicMinGap) {
+					push := pb.MaxY + topicMinGap - b.MinY
+					dy += push
+					b = b.shifted(0, push)
+					moved = true
+				}
+			}
+			if !moved {
+				break
+			}
+		}
+		shiftSubtree(topic, dx, dy)
+		topic.TopicBounds = b
+		placed = append(placed, b)
 		if !have {
 			all = b
 			have = true
@@ -452,7 +491,6 @@ func computeForestLayout(forest *Node, mode LayoutMode, tm TextMeasurer, mc *Mea
 			all.MaxX = max(all.MaxX, b.MaxX)
 			all.MaxY = max(all.MaxY, b.MaxY)
 		}
-		curY = b.MaxY + layoutTopicGap
 	}
 	return all
 }
