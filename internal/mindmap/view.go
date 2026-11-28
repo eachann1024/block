@@ -1287,7 +1287,8 @@ func (st *BlockState) opAddSibling(cb Callbacks) {
 		return
 	}
 	if n.IsTopic() {
-		st.opAddChild(cb)
+		// A central topic's sibling is another central topic.
+		st.opAddTopic(n, false, cb)
 		return
 	}
 	st.pushUndo()
@@ -1317,19 +1318,7 @@ func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
 		return
 	}
 	if n.IsTopic() {
-		// On root, insert as the first child so Shift+Enter always produces a topic.
-		st.pushUndo()
-		n.Folded = false
-		child := &Node{
-			ID:     st.allocID(),
-			Text:   theme.Tr("新节点", "New Topic"),
-			Parent: n,
-		}
-		n.Children = append([]*Node{child}, n.Children...)
-		st.setSingleSelection(child.ID)
-		st.EnsureVisiblePending = true
-		st.commitChange(cb)
-		st.beginEdit(child, true)
+		st.opAddTopic(n, true, cb)
 		return
 	}
 	st.pushUndo()
@@ -1348,6 +1337,42 @@ func (st *BlockState) opAddSiblingBefore(cb Callbacks) {
 	st.EnsureVisiblePending = true
 	st.commitChange(cb)
 	st.beginEdit(sib, true)
+}
+
+// opAddTopic creates a new central topic next to ref (below, or above when before is
+// set), turning a single-topic map into a multi-topic canvas on first use.
+func (st *BlockState) opAddTopic(ref *Node, before bool, cb Callbacks) {
+	if cb.ReadOnly || st.Root == nil {
+		return
+	}
+	st.pushUndo()
+	if !st.Root.Virtual {
+		only := st.Root
+		forest := &Node{ID: st.allocID(), Virtual: true, Children: []*Node{only}}
+		only.Parent = forest
+		st.Root = forest
+	}
+	forest := st.Root
+	idx := len(forest.Children)
+	if ref != nil {
+		if t := ref.TopicOf(); t != nil {
+			if i := t.IndexInParent(); i >= 0 {
+				idx = i + 1
+				if before {
+					idx = i
+				}
+			}
+		}
+	}
+	topic := &Node{ID: st.allocID(), Text: theme.Tr("新主题", "New Topic"), Parent: forest}
+	kids := append(forest.Children, nil)
+	copy(kids[idx+1:], kids[idx:])
+	kids[idx] = topic
+	forest.Children = kids
+	st.setSingleSelection(topic.ID)
+	st.EnsureVisiblePending = true
+	st.commitChange(cb)
+	st.beginEdit(topic, true)
 }
 
 func (st *BlockState) opInsertParent(cb Callbacks) {
@@ -3993,6 +4018,9 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	canvas.ContextMenu(func(m *ui.Menu) {
 		n := st.selectedNode()
 		if n == nil {
+			if !cb.ReadOnly && m.Item(theme.Tr("新建中心主题", "New Central Topic")).Chosen() {
+				st.opAddTopic(nil, false, cb)
+			}
 			return
 		}
 		// 只留高频动作；移动、升降级、插入父节点、副本、全部折叠等
@@ -4005,6 +4033,8 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				if m.Item(theme.Tr("添加同级", "Add Sibling")).Shortcut(0, ui.KeyEnter).Chosen() {
 					st.opAddSibling(cb)
 				}
+			} else if m.Item(theme.Tr("新建中心主题", "New Central Topic")).Shortcut(0, ui.KeyEnter).Chosen() {
+				st.opAddTopic(n, false, cb)
 			}
 			m.Separator()
 		}
@@ -6478,7 +6508,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			title: theme.Tr("建树与编辑", "Tree & Editing"),
 			items: []scEntry{
 				{[]string{k("Tab", "Tab / Ins")}, theme.Tr("添加子节点", "Add child")},
-				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点", "Add sibling below")},
+				{[]string{k("↵", "Enter")}, theme.Tr("下方同级节点（中心主题上即新建中心主题）", "Add sibling below (new central topic on a central topic)")},
 				{[]string{k("⇧↵", "Shift+Enter")}, theme.Tr("上方同级节点", "Add sibling above")},
 				{[]string{k("⇧Tab", "Shift+Tab")}, theme.Tr("插入父节点", "Insert parent")},
 				{[]string{"F2", k("⌘E", "Ctrl+E")}, theme.Tr("重命名 / 编辑节点", "Rename / edit topic")},

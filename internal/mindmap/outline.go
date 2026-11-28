@@ -365,6 +365,9 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 						st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb)
 					}
 				}
+				if !cb.ReadOnly && activeRoot == st.Root {
+					st.renderOutlineAddTopic(c, id, cb)
+				}
 			})
 		})
 		if outer.FocusWithin() || st.OutlineFocusPending || focusJustMoved {
@@ -387,6 +390,37 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 		if st.OutlineFocusPending {
 			st.tabFocusClaimedThisFrame = true
 		}
+	}
+}
+
+// renderOutlineAddTopic draws the quiet "new central topic" row under the last topic.
+func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbacks) {
+	pal := theme.Ocean()
+	btn := ui.ButtonBase(c.Key("mm-out-add-topic-"+id)).
+		FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).Margin(theme.Space12, 0, 0, 0).
+		AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
+		Cursor(ui.CursorPointer).Label(theme.Tr("新建中心主题", "New central topic"))
+	if btn.Hovered() || btn.Pressed() {
+		btn.Background(pal.Hover.Alpha(0.6))
+	}
+	btn.Children(func() {
+		icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), btn.Hovered())
+		ui.Text(c, theme.Tr("新建中心主题", "New central topic")).
+			FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+	})
+	if btn.Clicked() {
+		last := FirstTopic(st.Root)
+		if topics := Topics(st.Root); len(topics) > 0 {
+			last = topics[len(topics)-1]
+		}
+		st.opAddTopic(last, false, cb)
+		// Outline edits titles in place instead of the canvas inline editor.
+		st.EditingID = 0
+		st.EditFocusPending = false
+		if sel := st.selectedNode(); sel != nil {
+			st.focusOutlineNode(sel.ID, utf8.RuneCountInString(sel.Text))
+		}
+		c.Invalidate()
 	}
 }
 
