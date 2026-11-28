@@ -4315,6 +4315,14 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					// Canvas is still moving during the fullscreen transition.
 					return true
 				}
+				if !additive {
+					// Plain press-and-drag on blank canvas pans; Shift/Cmd+drag box-selects.
+					st.Panning = true
+					st.panButton = 0
+					st.panStartX, st.panStartY = ev.X, ev.Y
+					st.PanLastX, st.PanLastY = ev.X, ev.Y
+					return true
+				}
 				st.BoxSelecting = true
 				st.BoxAdditive = additive
 				st.BoxStartX, st.BoxStartY = ev.X, ev.Y
@@ -6547,9 +6555,9 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 				{[]string{k("⌘⇧0", "Ctrl+Shift+0")}, theme.Tr("还原 100% 缩放", "Reset zoom 100%")},
 				{[]string{"Home / End"}, theme.Tr("跳到中心主题 / 末梢节点", "Central / last topic")},
 				{[]string{"PageUp / PageDown"}, theme.Tr("纵向翻页平移画布", "Page canvas up / down")},
-				{[]string{theme.Tr("拖动空白", "Drag blank")}, theme.Tr("框选节点", "Box select")},
+				{[]string{theme.Tr("拖动空白", "Drag blank"), theme.Tr("空格+拖动", "Space+Drag")}, theme.Tr("平移画布", "Pan canvas")},
+				{[]string{k("⇧/⌘+拖动", "Shift/Ctrl+Drag")}, theme.Tr("框选节点", "Box select")},
 				{[]string{k("⇧/⌘+单击", "Shift/Ctrl+Click")}, theme.Tr("加选 / 减选节点", "Toggle selection")},
-				{[]string{theme.Tr("空格+拖动", "Space+Drag")}, theme.Tr("平移画布", "Pan canvas")},
 			},
 		},
 	}
@@ -6836,7 +6844,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				}
 			default:
 				items = []hintItem{
-					{keys: []string{theme.Tr("空格+拖动", "Space+Drag")}, label: theme.Tr("平移画布", "Pan canvas"), highlight: true, divider: true},
+					{keys: []string{theme.Tr("拖动空白", "Drag blank")}, label: theme.Tr("平移画布", "Pan canvas"), highlight: true, divider: true},
 				}
 				if !cb.ReadOnly {
 					items = append(items,
