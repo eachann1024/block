@@ -758,6 +758,10 @@ func (st *BlockState) restoreCanvasFocusAfterEdit(cb Callbacks) {
 	}
 }
 
+// swallowScroll keeps wheel/trackpad scrolling over block chrome (header, status
+// bars) from leaking out and scrolling the note around the block.
+func swallowScroll(ev ui.InputEvent) bool { return ev.Kind == ui.InputScroll }
+
 func (st *BlockState) keepCanvasButtonFocus(c *ui.Context, btn ui.Element) ui.Element {
 	if st != nil && c != nil && st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
 		btn.KeepFocus()
@@ -3639,6 +3643,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(theme.HeightLarge).Shrink(0).
 		PaddingX(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space6).
 		Background(pal.Paper)
+	hdr.HandleInput(swallowScroll)
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
@@ -6031,6 +6036,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 		bar := ui.Row(c.Key("mm-src-bar-"+id)).FillWidth().Height(theme.HeightControl).Shrink(0).
 			PaddingX(theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).
 			Background(pal.HintBand)
+		bar.HandleInput(swallowScroll)
 		bar.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			p.Line(r.X, r.Y+0.5, r.X+r.W, r.Y+0.5, 1, pal.Hairline)
 		})
@@ -6904,14 +6910,17 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 	// Convert vertical mouse wheel directly into horizontal scroll over the bottom hint bar
 	// whenever the strip overflows horizontally (no line wrapping!), and keep canvas focused on click.
 	handleHintInput := func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll || st.HintScroll.MaxX <= 0 {
+		if ev.Kind != ui.InputScroll {
 			return false
+		}
+		if st.HintScroll.MaxX <= 0 {
+			return true // nothing to scroll here: don't let it scroll the note either
 		}
 		if math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) && math.Abs(float64(ev.DY)) >= 0.1 {
 			st.HintScroll.X = clampFloat32(st.HintScroll.X+ev.DY, 0, st.HintScroll.MaxX)
 			return true
 		}
-		return false
+		return false // sideways swipe: let the strip scroll natively
 	}
 	bar.HandleInput(handleHintInput)
 
