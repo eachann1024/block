@@ -1069,7 +1069,7 @@ func restoreFoldPaths(root *Node, paths map[string]bool) {
 	var walk func(n *Node, prefix string)
 	walk = func(n *Node, prefix string) {
 		key := prefix + "/" + n.Text
-		if paths[key] && len(n.Children) > 0 {
+		if paths[key] && len(n.Children) > 0 && !n.Virtual {
 			n.Folded = true
 		}
 		for _, ch := range n.Children {

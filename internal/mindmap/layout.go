@@ -444,6 +444,7 @@ func (b Bounds) overlapsWithin(o Bounds, gap float32) bool {
 // trees never pile up even after a branch grows into a neighbour.
 func computeForestLayout(forest *Node, mode LayoutMode, tm TextMeasurer, mc *MeasureCache) Bounds {
 	forest.Depth = -1
+	forest.Folded = false // the invisible forest root must never hide its topics
 	forest.Branch = 0
 	forest.Dir = 1
 	forest.W, forest.H, forest.SubH = 0, 0, 0

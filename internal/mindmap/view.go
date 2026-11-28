@@ -1952,7 +1952,7 @@ func (st *BlockState) opCollapseAll() {
 	}
 	var walk func(n *Node)
 	walk = func(n *Node) {
-		if !n.IsTopic() && len(n.Children) > 0 {
+		if !n.Virtual && !n.IsTopic() && len(n.Children) > 0 {
 			n.Folded = true
 		}
 		for _, ch := range n.Children {
