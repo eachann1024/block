@@ -591,6 +591,13 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
+			if k.Mods == 0 && k.Key == ui.KeyBackspace && s0 == 0 && s1 == 0 && live == "" {
+				// Empty central topic with nothing under it: Backspace removes it (others remain).
+				if !cb.ReadOnly && activeRoot.IsTopic() && len(activeRoot.Children) == 0 && isDeletable(activeRoot) {
+					st.outlinePending = &outlineAction{kind: outlineActDeleteNode, nodeID: rootID}
+					return true
+				}
+			}
 			if k.Mods == 0 && k.Key == ui.KeyDown {
 				runes := []rune(live)
 				if !strings.ContainsRune(string(runes[s1:]), '\n') {
@@ -657,7 +664,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					st.renderOutlineLinkBadge(c, fmt.Sprintf("mm-out-title-link-%s-%d", id, rootID), activeRoot, true, cb)
 				}
 				if showActions {
-					st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, false, cb)
+					st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, activeRoot.IsTopic() && isDeletable(activeRoot), cb)
 				}
 			})
 		}
@@ -1436,9 +1443,10 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.focusOutlineNode(node.ID, act.selStart)
 		c.Invalidate()
 	case outlineActDeleteNode:
-		if cb.ReadOnly || node.IsTopic() {
+		if cb.ReadOnly || !isDeletable(node) {
 			return
 		}
+		wasTopic := node.IsTopic()
 		parent := node.Parent
 		idx := node.IndexInParent()
 		if idx < 0 {
@@ -1454,7 +1462,14 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.commitChange(cb)
 		if st.OutlineFocusID == 0 || st.OutlineFocusID == node.ID || node.FindByID(st.OutlineFocusID) != nil {
 			var nextFocus *Node
-			if idx < len(parent.Children) {
+			if wasTopic && idx-1 >= 0 {
+				// Land on the last visible line of the previous central topic.
+				prevTopic := parent.Children[idx-1]
+				nextFocus = prevTopic
+				if flat := outlineVisibleNodes(prevTopic); len(flat) > 0 {
+					nextFocus = flat[len(flat)-1]
+				}
+			} else if idx < len(parent.Children) {
 				nextFocus = parent.Children[idx]
 			} else if idx-1 >= 0 {
 				nextFocus = parent.Children[idx-1]
