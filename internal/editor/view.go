@@ -882,7 +882,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	isDraggingAny := isDraggingBlock || s.isMouseDragging() || s.isTableExtending()
 	tableWholeActive := b.Kind == model.BlockTable && s.isTableWholeSelected(id)
 	showIdleHandles := !overlayBlocking && !isDraggingAny && s.typingPointer == nil
-	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive)
+	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。
+	gripMenuOpen := s.blockMenu != nil && s.blockMenu.Mode == menuHandle && s.blockMenu.BlockIdx == idx
+	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
 	showBlankAdd := !s.minimal && !readOnly && showIdleHandles && (hoveredForHandles || (!hasTextFocus && s.hoveredBlock == idx))
 	// A document that is just one blank line keeps its add button visible;
 	// it enters by playing the hover animation once instead of popping in.
@@ -1038,7 +1040,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 								grip := ui.ButtonBase(c.Key(gripID)).Size(btn24, btn24).Center().
 									Radius(theme.RadiusSM).KeepFocus().Label(theme.Tr("块操作", "Block menu"))
 								gripPressed := grip.Pressed()
-								gripActive := s.dragBlockID == id && !s.dragCanceled
+								gripActive := (s.dragBlockID == id && !s.dragCanceled) || gripMenuOpen
 								gripHovered := grip.Hovered()
 								if !gripActive && !gripPressed && s.blockMenu == nil && !tableWholeActive {
 									clickDetail := theme.Tr("打开块菜单", "to open menu")
