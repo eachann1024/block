@@ -47,6 +47,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.doc = model.NewEmptyDoc()
 		s.bumpDocRev()
 	}
+	s.pruneOrphanVideoPlayers()
 	// A pending AI plan must be accepted before the note can be edited.
 	s.planBaseReadOnly = readOnly
 	s.syncPlanReview()

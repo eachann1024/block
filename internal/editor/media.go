@@ -605,6 +605,37 @@ func (s *Session) closeVideoPlayers() {
 	clear(s.videoBytes)
 }
 
+// pruneOrphanVideoPlayers closes players whose video block was deleted, so audio stops with the block.
+func (s *Session) pruneOrphanVideoPlayers() {
+	if len(s.videoPlayers) == 0 || s.doc == nil {
+		return
+	}
+	for src, p := range s.videoPlayers {
+		live := false
+		for i := range s.doc.Blocks {
+			if s.doc.Blocks[i].ImageSrc == src {
+				live = true
+				break
+			}
+		}
+		if live {
+			continue
+		}
+		if p != nil {
+			if st := s.videoCtrlStates[src]; st != nil {
+				st.EndPlayerBoost(p)
+			}
+			p.Close()
+		}
+		delete(s.videoPlayers, src)
+		delete(s.videoCtrlStates, src)
+		delete(s.videoBytes, src)
+		if s.activeVideoSrc == src {
+			s.activeVideoSrc = ""
+		}
+	}
+}
+
 func (s *Session) resolveVideoPlayer(src string) (*ui.VideoPlayer, bool) {
 	if src == "" {
 		return nil, false
