@@ -17,7 +17,6 @@ const (
 	outlineFoldSlotW  float32 = 14
 	outlineMarkSlotW  float32 = 20
 	outlineGuideX     float32 = outlineFoldSlotW + outlineMarkSlotW*0.5
-	outlineGuideHitW  float32 = 9
 )
 
 type outlineActionKind uint8
@@ -761,8 +760,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				gutter.Children(func() {
 					// Fold chevron slot (14px).
 					if hasKids {
-						// Starts 2px right of the parent's guide line, whose hit band stays left of it,
-						// so a click aimed at the chevron never folds the parent instead.
+						// Starts 2px right of the parent's guide line so the two never touch.
 						foldBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID))).
 							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, 2).Center().Radius(theme.RadiusXS).
 							Cursor(ui.CursorPointer).Shrink(0).KeepFocus().
@@ -1085,26 +1083,13 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				chWrap := ui.Column(c.Key(fmt.Sprintf("mm-out-ch-%s-%d", id, node.ID))).
 					FillWidth().Padding(0, 0, 0, outlineIndentStep).Gap(theme.Space2)
 				chWrap.Children(func() {
-					guide := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-guide-%s-%d", id, node.ID))).
-						Absolute().Top(0).Bottom(theme.Space4).Left(outlineGuideX - outlineGuideHitW + 1).Width(outlineGuideHitW).
-						Cursor(ui.CursorPointer).KeepFocus().ZIndex(1).
-						Label(theme.Tr("点击折叠分支", "Collapse branch"))
-					guideHov := guide.Hovered()
+					// Plain guide line: decoration only, folding lives on the chevron.
+					guide := ui.Box(c.Key(fmt.Sprintf("mm-out-guide-%s-%d", id, node.ID))).
+						Absolute().Top(0).Bottom(theme.Space4).Left(outlineGuideX - 0.5).Width(1).IgnoreInput(true)
 					guide.Draw(func(p *ui.Painter, r ui.Rect) {
-						col := pal.ListGuide
-						w := float32(1)
-						if guideHov {
-							col = pal.Accent
-							w = 1.5
-						}
-						// Hit band sits left of the line so it never covers child chevrons.
-						cx := float32(math.Round(float64(r.X + r.W - 1)))
-						p.Line(cx, r.Y, cx, r.Y+r.H, w, col)
+						cx := float32(math.Round(float64(r.X + r.W*0.5)))
+						p.Line(cx, r.Y, cx, r.Y+r.H, 1, pal.ListGuide)
 					})
-					if guide.Clicked() {
-						st.setOutlineFolded(node, true)
-						c.Invalidate()
-					}
 					st.renderOutlineBranch(c, id, node, depth+1, fullscreen, focusJustMoved, cb)
 				})
 			}
