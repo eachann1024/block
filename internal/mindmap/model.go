@@ -106,7 +106,7 @@ func DefaultConfig() Config {
 		Enabled:       false,
 		DefaultLayout: LayoutRight,
 		Height:        HeightStandard,
-		ShowHints:     true,
+		ShowHints:     false, // shortcuts live in the header ? button, no permanent hint strip
 		TutorialSeen:  true,
 	}
 }

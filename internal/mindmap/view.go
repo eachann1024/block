@@ -166,6 +166,10 @@ type BlockState struct {
 	OutlineComposing          bool
 	OutlineInsertNewlineID    int
 	outlinePending            *outlineAction
+	// Mubu-style row range (Shift+↑↓): anchor row keeps the caret, head row moves.
+	OutlineRangeAnchor int
+	OutlineRangeHead   int
+	outlineRangeSet    map[int]bool
 
 	SourceComposing   bool
 	SourceCopiedUntil time.Time
@@ -3901,6 +3905,33 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				}
 			}
 
+			if st.View != ViewSource && !st.effectiveCfg().ShowHints {
+				scOpts := bui.IconButtonOptions{
+					ID:       "mm-sc-hdr-" + id,
+					Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
+					Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
+					Size:     theme.HeightChrome,
+					IconSize: theme.IconAction,
+					Radius:   theme.RadiusSM,
+					Active:   st.ShortcutsOpen,
+				}
+				if !st.ShortcutsOpen {
+					scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
+				}
+				scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
+				if scBtn.Clicked() {
+					st.ShortcutsOpen = !st.ShortcutsOpen
+					if st.ShortcutsOpen {
+						st.ExportMenuOpen = false
+						st.LinkNodeID = 0
+						st.ImportResult = nil
+					}
+					if st.View == ViewMap {
+						st.focusCanvas(c, cb)
+					}
+				}
+			}
+
 			fsIcon := icons.Maximize
 			fsTip := theme.Tr("全屏", "Fullscreen")
 			fsShortcut := ""
@@ -6693,6 +6724,16 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 			},
 		},
 		{
+			title: theme.Tr("大纲", "Outline"),
+			items: []scEntry{
+				{[]string{k("↵", "Enter"), "Tab", k("⇧Tab", "Shift+Tab")}, theme.Tr("新行 / 缩进 / 反缩进", "New row / indent / outdent")},
+				{[]string{k("⇧↑↓", "Shift+↑↓")}, theme.Tr("多行选中（再按 ⌫ Tab ⌥↑↓ ⌘C 批量操作）", "Select rows (then ⌫ Tab ⌥↑↓ ⌘C)")},
+				{[]string{theme.Tr("拖圆点", "Drag dot")}, theme.Tr("调整顺序和层级（往右拖成子项）", "Reorder / nest (drag right to nest)")},
+				{[]string{theme.Tr("点圆点", "Click dot")}, theme.Tr("聚焦此分支，Esc 返回", "Zoom in, Esc to go back")},
+				{[]string{k("⌘V", "Ctrl+V")}, theme.Tr("粘贴多行文本自动拆成多条", "Multi-line paste splits into rows")},
+			},
+		},
+		{
 			title: theme.Tr("任务、链接、查找与画布", "Tasks, Links, Find & Canvas"),
 			items: []scEntry{
 				{[]string{k("⌘⌥T", "Ctrl+Alt+T")}, theme.Tr("设为 / 取消任务", "Toggle task")},
@@ -6720,7 +6761,13 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		availH = 310
 	}
 	maxPopH := min(float32(380), max(float32(180), availH-theme.Space16))
-	panel := ui.Column(c.Key("mm-sc-pop-"+id)).Absolute().Right(theme.Space10).Bottom(theme.Space8).
+	panel := ui.Column(c.Key("mm-sc-pop-"+id)).Absolute().Right(theme.Space10)
+	if st.effectiveCfg().ShowHints {
+		panel.Bottom(theme.Space8)
+	} else {
+		panel.Top(theme.Space8) // opened from the header ? button
+	}
+	panel.
 		Width(356).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8).
 		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
 	bui.Elevate(panel, theme.ElevationPopover)

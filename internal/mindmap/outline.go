@@ -46,6 +46,18 @@ const (
 	outlineActDuplicate
 	outlineActEditLink
 	outlineActToggleTaskProp
+	outlineActPaste
+	outlineActDrop
+	outlineActRangeStart
+	outlineActRangeExtendUp
+	outlineActRangeExtendDown
+	outlineActRangeDelete
+	outlineActRangeIndent
+	outlineActRangeOutdent
+	outlineActRangeMoveUp
+	outlineActRangeMoveDown
+	outlineActRangeCopy
+	outlineActRangeCut
 )
 
 type outlineAction struct {
@@ -337,6 +349,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 					st.renderOutlineBreadcrumb(c, id, activeRoot)
 				}
 
+				st.computeOutlineRange(activeRoot)
 				sections := []*Node{activeRoot}
 				if activeRoot.Virtual {
 					sections = activeRoot.Children
@@ -482,6 +495,15 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 		FillWidth().Padding(theme.Space2, theme.Space4, theme.Space8, theme.Space4).
 		AlignItems(ui.Start).Gap(theme.Space6).Radius(theme.RadiusSM)
 	titleHovered := titleRow.Hovered()
+	if !cb.ReadOnly {
+		// Dropping a row on the title makes it the first item under it.
+		if dragged, over := ui.DragOver[outlineDragItem](titleRow); over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), activeRoot) {
+			titleRow.Background(pal.Accent.Alpha(0.1)).Border(1, pal.Accent.Alpha(0.5))
+		}
+		if dropped, ok := ui.Drop[outlineDragItem](titleRow); ok {
+			st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: rootID, selEnd: int(DropInside)}
+		}
+	}
 
 	titleRow.Children(func() {
 		ta := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-out-title-%s-%d", id, rootID)), &draft).
@@ -591,6 +613,11 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
+			if isMMPrimaryMod(k.Mods) && k.Key == ui.KeyV && !cb.ReadOnly &&
+				strings.Contains(strings.TrimSpace(c.Services().ReadClipboard()), "\n") {
+				st.outlinePending = &outlineAction{kind: outlineActPaste, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
+				return true
+			}
 			if activeRoot.IsTopic() && st.Root.Virtual && !cb.ReadOnly {
 				// Several central topics: duplicate / reorder them like any other row.
 				switch {
@@ -698,7 +725,26 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				FillWidth().Padding(theme.Space2, theme.Space6, theme.Space2, 0).
 				AlignItems(ui.Start).Radius(theme.RadiusSM)
 			rowHovered := row.Hovered()
-			if focused {
+			inRange := st.outlineRangeSet[node.ID]
+			dropPos := DropNone
+			if !cb.ReadOnly {
+				row.Drag(outlineDragItem{NodeID: node.ID})
+				if dragged, over := ui.DragOver[outlineDragItem](row); over {
+					if outlineCanDrop(st.Root.FindByID(dragged.NodeID), node) {
+						if px, py, ok := row.PointerPosition(); ok {
+							dropPos = outlineDropPos(node, px, py, row.Bounds().H)
+						}
+					}
+				}
+				if dropped, ok := ui.Drop[outlineDragItem](row); ok {
+					if px, py, okp := row.PointerPosition(); okp {
+						st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: node.ID, selEnd: int(outlineDropPos(node, px, py, row.Bounds().H))}
+					}
+				}
+			}
+			if inRange {
+				row.Background(pal.EditorSelectionBG())
+			} else if focused {
 				bgAlpha := float32(0.045)
 				if pal.Dark {
 					bgAlpha = 0.075
@@ -823,7 +869,22 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					}
 					live := k.Text()
 					s0, s1 := st.estimateOutlineSelection(nodeID, live)
+					if st.outlineRangeActive() && st.OutlineRangeAnchor == nodeID {
+						if st.outlineRangeKey(k, nodeID, cb.ReadOnly) {
+							return true
+						}
+					}
 					switch {
+					case k.Mods == ui.Shift && k.Key == ui.KeyUp && !strings.ContainsRune(string([]rune(live)[:s0]), '\n'),
+						k.Mods == ui.Shift && k.Key == ui.KeyDown && !strings.ContainsRune(string([]rune(live)[s1:]), '\n'):
+						// Mubu: Shift+↑↓ past the first / last text line selects whole rows.
+						st.outlinePending = &outlineAction{kind: outlineActRangeStart, nodeID: nodeID}
+						return true
+					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyV && !cb.ReadOnly:
+						if strings.Contains(strings.TrimSpace(c.Services().ReadClipboard()), "\n") {
+							st.outlinePending = &outlineAction{kind: outlineActPaste, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
+							return true
+						}
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyZ:
 						if !cb.ReadOnly {
 							st.outlinePending = &outlineAction{kind: outlineActUndo}
@@ -961,6 +1022,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				}
 
 				if !cb.ReadOnly && ta.Changed() {
+					st.clearOutlineRange()
 					next := normalizeNodeLineEndings(draft)
 					if done, stripped, matched := matchOutlineTodoPrefix(next); node.Task == nil && matched {
 						_, caret := ta.TextAnchorCaret()
@@ -980,6 +1042,23 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						node.Text = next
 						st.commitChange(cb)
 					}
+				}
+
+				// Drop indicator: a line above / below, or an indented line for "as child".
+				if dropPos != DropNone {
+					ind := ui.Box(c.Key(fmt.Sprintf("mm-out-drop-%s-%d", id, node.ID))).
+						Absolute().Right(0).Height(2).Radius(theme.RadiusPill).Background(pal.Accent).ZIndex(2)
+					left := outlineFoldSlotW + outlineMarkSlotW*0.5
+					switch dropPos {
+					case DropBefore:
+						ind.Top(-2)
+					case DropInside:
+						ind.Bottom(-2)
+						left += outlineIndentStep
+					default:
+						ind.Bottom(-2)
+					}
+					ind.Left(left)
 				}
 
 				// Link jump button and hover/focus row-tail quick actions.
@@ -1309,6 +1388,9 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 	}
 	activeRoot := st.outlineActiveRoot()
 	if activeRoot == nil {
+		return
+	}
+	if st.applyOutlineExtAction(c, act, activeRoot, cb) {
 		return
 	}
 
