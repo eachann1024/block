@@ -761,8 +761,10 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				gutter.Children(func() {
 					// Fold chevron slot (14px).
 					if hasKids {
+						// Starts 2px right of the parent's guide line, whose hit band stays left of it,
+						// so a click aimed at the chevron never folds the parent instead.
 						foldBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID))).
-							Size(outlineFoldSlotW, theme.LineTitle).Center().Radius(theme.RadiusXS).
+							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, 2).Center().Radius(theme.RadiusXS).
 							Cursor(ui.CursorPointer).Shrink(0).KeepFocus().
 							Label(theme.Tr("折叠或展开分支", "Toggle branch fold"))
 						showFold := node.Folded || rowHovered || focused || foldBtn.Hovered()
@@ -1084,7 +1086,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					FillWidth().Padding(0, 0, 0, outlineIndentStep).Gap(theme.Space2)
 				chWrap.Children(func() {
 					guide := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-guide-%s-%d", id, node.ID))).
-						Absolute().Top(0).Bottom(theme.Space4).Left(outlineGuideX - outlineGuideHitW*0.5).Width(outlineGuideHitW).
+						Absolute().Top(0).Bottom(theme.Space4).Left(outlineGuideX - outlineGuideHitW + 1).Width(outlineGuideHitW).
 						Cursor(ui.CursorPointer).KeepFocus().ZIndex(1).
 						Label(theme.Tr("点击折叠分支", "Collapse branch"))
 					guideHov := guide.Hovered()
@@ -1095,7 +1097,8 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 							col = pal.Accent
 							w = 1.5
 						}
-						cx := float32(math.Round(float64(r.X + r.W*0.5)))
+						// Hit band sits left of the line so it never covers child chevrons.
+						cx := float32(math.Round(float64(r.X + r.W - 1)))
 						p.Line(cx, r.Y, cx, r.Y+r.H, w, col)
 					})
 					if guide.Clicked() {
