@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-11-29T05:40:02.399Z",
-  "latest_version": "1.0.986",
-  "latest_tag": "v1.0.986",
+  "updated_at": "2026-11-29T05:50:40.423Z",
+  "latest_version": "1.0.987",
+  "latest_tag": "v1.0.987",
   "releases": [
+    {
+      "version": "1.0.987",
+      "tag": "v1.0.987",
+      "published_at": "2026-11-29T05:50:39Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.987",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "编辑器：打开块菜单时，块手柄会保持可见并高亮。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Editor: The block handle now remains visible and highlighted while the block menu is open."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-macos-arm64.dmg",
+          "size": 22612173,
+          "sha256": "261d5006171dddd8559ecd0af06e47eee70cf8405612af5dcc932e8ff2693694"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-macos-x64.dmg",
+          "size": 24711563,
+          "sha256": "ed7b9ad6f1ad25533472cc12f6440684f0d5d81659f2575a9c7ffcfebf9ed0fe"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-windows-x64-setup.exe",
+          "size": 19987228,
+          "sha256": "12f358071d41e5751c245a0a89843089f8ba84b64cb631336db8eda5bf9297b2"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-linux-x64.deb",
+          "size": 16286758,
+          "sha256": "d96422ba5dde527cbb476d21b15167bedceae4256bb2a1e0099a0c9bd01f8e1d"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-linux-x64.AppImage",
+          "size": 30030328,
+          "sha256": "d5056ab63cd28f22dbaad65c460baf08eb15439bce9cbf56d17b99014d1173de"
+        }
+      ]
+    },
     {
       "version": "1.0.986",
       "tag": "v1.0.986",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-macos-arm64.dmg",
-          "size": 22611727,
-          "sha256": "4c289509ff7818298b32952180c4ae7630c1f09be9886e83599f07a88b4387a3"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-macos-x64.dmg",
-          "size": 24711809,
-          "sha256": "5fb356b67f77ae27f995dbffdc423be4572e155e793dea424107c0dc6647dd1c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-windows-x64-setup.exe",
-          "size": 19987348,
-          "sha256": "d60bcc16a1036fccfc1a58acdad10f62574e7ec9129fa75edfed3c70311ab263"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-linux-x64.deb",
-          "size": 16287230,
-          "sha256": "573f5501658f4d311812635810713c105c6a0908e649ff0595f95e769443f2f0"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-linux-x64.AppImage",
-          "size": 30026232,
-          "sha256": "24ee90e0a2c7475cebfda0fca91720930bebd97a9080a9b9f454b8d59ee015ff"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.985",
@@ -1683,39 +1710,6 @@
           "AI Chat: The streaming Markdown ink-reveal animation, process summary display, and 1px composer border have been polished."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.934",
-      "tag": "v1.0.934",
-      "published_at": "2026-11-24T14:15:55Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.934",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI 对话：当前服务商不可用时，应用会切换到最新可用的服务商和模型。",
-          "编辑器：预览和多行代码块中不再显示无效的文本轮次项。",
-          "侧边栏：统一了「显示文件」标签，并将插件上下文菜单项分开展示。",
-          "页面菜单：移除了描述不准确的「复制为 Markdown」操作。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI Chat: When a provider is unavailable, the app now falls back to the latest available provider and model.",
-          "Editor: Invalid text turn items are hidden in previews and multiline code blocks.",
-          "Sidebar: The reveal file label is consistent, and plugin context items are shown separately.",
-          "Page Menu: Inaccurate copy as Markdown actions have been removed."
-        ],
         "other": []
       },
       "assets": []
