@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-11-29T05:21:00.364Z",
-  "latest_version": "1.0.985",
-  "latest_tag": "v1.0.985",
+  "updated_at": "2026-11-29T05:40:02.399Z",
+  "latest_version": "1.0.986",
+  "latest_tag": "v1.0.986",
   "releases": [
+    {
+      "version": "1.0.986",
+      "tag": "v1.0.986",
+      "published_at": "2026-11-29T05:40:01Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.986",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "导图大纲：折叠箭头与上级竖线分开，点击箭头不再误折叠上级。",
+          "导图大纲：点击竖线不再折叠内容，折叠操作仅通过箭头完成。",
+          "编辑器：删除视频块时会停止播放并释放播放器。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Mind Map Outline: Clicking a collapse arrow no longer collapses its parent item.",
+          "Mind Map Outline: Vertical lines no longer collapse items; use the arrow to collapse them.",
+          "Editor: Deleting a video block now stops and releases its player."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-macos-arm64.dmg",
+          "size": 22611727,
+          "sha256": "4c289509ff7818298b32952180c4ae7630c1f09be9886e83599f07a88b4387a3"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-macos-x64.dmg",
+          "size": 24711809,
+          "sha256": "5fb356b67f77ae27f995dbffdc423be4572e155e793dea424107c0dc6647dd1c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-windows-x64-setup.exe",
+          "size": 19987348,
+          "sha256": "d60bcc16a1036fccfc1a58acdad10f62574e7ec9129fa75edfed3c70311ab263"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-linux-x64.deb",
+          "size": 16287230,
+          "sha256": "573f5501658f4d311812635810713c105c6a0908e649ff0595f95e769443f2f0"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.986/block-linux-x64.AppImage",
+          "size": 30026232,
+          "sha256": "24ee90e0a2c7475cebfda0fca91720930bebd97a9080a9b9f454b8d59ee015ff"
+        }
+      ]
+    },
     {
       "version": "1.0.985",
       "tag": "v1.0.985",
@@ -36,38 +98,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-macos-arm64.dmg",
-          "size": 22612262,
-          "sha256": "e350b9bfcd2a874f12a261a6fe9a2e18eb944353d6fe531a38fb20675cb8270d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-macos-x64.dmg",
-          "size": 24710576,
-          "sha256": "9b3de6cfc4383bd202be4c7270753776a164c87b9e6d21c61a7609cd2648bb15"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-windows-x64-setup.exe",
-          "size": 19986831,
-          "sha256": "7390d52561d7ccf2c33ac721193738b5a414d85e66f02e6c8018b23e8c13af0b"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-linux-x64.deb",
-          "size": 16285892,
-          "sha256": "a4acacdaaceee47900d42a9b6a5cf4e4c20dc359c6c4610e0d4e3f02407579f5"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-linux-x64.AppImage",
-          "size": 30030328,
-          "sha256": "43cd33974641b6dbcddf72163ae3aa132d9950e7b2a9864f802ee456d9fafbd1"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.984",
@@ -1684,37 +1715,6 @@
           "Editor: Invalid text turn items are hidden in previews and multiline code blocks.",
           "Sidebar: The reveal file label is consistent, and plugin context items are shown separately.",
           "Page Menu: Inaccurate copy as Markdown actions have been removed."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.933",
-      "tag": "v1.0.933",
-      "published_at": "2026-11-24T13:47:55Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.933",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件接口：新增笔记与文件夹删除事件的派发支持，并提供自动重试机制。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "工作区：删除笔记前不再触发多余的保存操作，并确保正常发送笔记删除通知。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin API: The plugin system now dispatches note and folder deletion events with automatic retry support."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Workspace: Deleting a note no longer triggers an unnecessary save before removal, and note deletion notifications are now reliably sent."
         ],
         "other": []
       },
