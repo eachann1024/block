@@ -1,10 +1,74 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-11-28T20:33:59.576Z",
-  "latest_version": "1.0.984",
-  "latest_tag": "v1.0.984",
+  "updated_at": "2026-11-29T05:21:00.364Z",
+  "latest_version": "1.0.985",
+  "latest_tag": "v1.0.985",
   "releases": [
+    {
+      "version": "1.0.985",
+      "tag": "v1.0.985",
+      "published_at": "2026-11-29T05:20:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.985",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "导图：用户可以拖动空白处框选主题，也可以按住空格键拖动平移画布。",
+          "导图大纲：清空中心主题标题后按退格键，或点击垃圾桶按钮，即可删除中心主题。",
+          "导图大纲：中心主题支持框选删除、使用 ⌘D 复制，以及使用 ⌥↑ 或 ⌥↓ 调整顺序。",
+          "导图大纲：拖动圆点即可调整条目顺序和层级；使用 Shift+↑ 或 Shift+↓ 可多选条目并批量操作；粘贴多行文本会自动拆分为多个条目。快捷键入口已移至工具栏。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Mind Maps: Users can drag across empty space to select nodes, and drag with the space bar held to pan the map.",
+          "Mind Map Outline: Users can delete the central topic by clearing its title and pressing Backspace or clicking the trash button.",
+          "Mind Map Outline: Users can select the central topic to delete or copy it with ⌘D, and change its order with ⌥↑ or ⌥↓.",
+          "Mind Map Outline: Users can drag the handles to change item order and hierarchy, select multiple lines with Shift+↑ or Shift+↓ for batch actions, and paste multiple lines to create separate items. The keyboard shortcut entry is now in the toolbar."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-macos-arm64.dmg",
+          "size": 22612262,
+          "sha256": "e350b9bfcd2a874f12a261a6fe9a2e18eb944353d6fe531a38fb20675cb8270d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-macos-x64.dmg",
+          "size": 24710576,
+          "sha256": "9b3de6cfc4383bd202be4c7270753776a164c87b9e6d21c61a7609cd2648bb15"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-windows-x64-setup.exe",
+          "size": 19986831,
+          "sha256": "7390d52561d7ccf2c33ac721193738b5a414d85e66f02e6c8018b23e8c13af0b"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-linux-x64.deb",
+          "size": 16285892,
+          "sha256": "a4acacdaaceee47900d42a9b6a5cf4e4c20dc359c6c4610e0d4e3f02407579f5"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.985/block-linux-x64.AppImage",
+          "size": 30030328,
+          "sha256": "43cd33974641b6dbcddf72163ae3aa132d9950e7b2a9864f802ee456d9fafbd1"
+        }
+      ]
+    },
     {
       "version": "1.0.984",
       "tag": "v1.0.984",
@@ -58,38 +122,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.984/block-macos-arm64.dmg",
-          "size": 22591296,
-          "sha256": "48b5b2c2cf524e75d24e794de9bd2d6fb9ef1536f6293d197c3a32843d1b78fe"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.984/block-macos-x64.dmg",
-          "size": 24690601,
-          "sha256": "c020cbe12fef48a9e1a53e5e6f1f7c25b279dbc9cc5cd81a73e086ad58973690"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.984/block-windows-x64-setup.exe",
-          "size": 19964206,
-          "sha256": "94f9723718193463dfdf6c7e8b10f710955f3f926b509cf9cd98923d3e2e489d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.984/block-linux-x64.deb",
-          "size": 16270614,
-          "sha256": "0a244d529ffc2b45e22629b48d4dbf0e55f90c276dae3bd74d3917bd055f35f1"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.984/block-linux-x64.AppImage",
-          "size": 30009848,
-          "sha256": "2e45408ca118a293415636fb92097ac6b157f0902d7fc8196982de18df82aef6"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.983",
@@ -1683,35 +1716,6 @@
         "fixes": [
           "Workspace: Deleting a note no longer triggers an unnecessary save before removal, and note deletion notifications are now reliably sent."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.932",
-      "tag": "v1.0.932",
-      "published_at": "2026-11-24T13:32:23Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.932",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI 对话：对话、后台响应和页面上下文现在按笔记本隔离。",
-          "AI 对话：切换笔记本时，AI 控制器现在会同步响应。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI Chat: AI conversations, background responses, and page context are now scoped to each notebook.",
-          "AI Chat: The AI controller now responds to notebook switches."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
