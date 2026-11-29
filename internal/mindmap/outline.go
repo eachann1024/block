@@ -591,6 +591,20 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return true
 				}
 			}
+			if activeRoot.IsTopic() && st.Root.Virtual && !cb.ReadOnly {
+				// Several central topics: duplicate / reorder them like any other row.
+				switch {
+				case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyD:
+					st.outlinePending = &outlineAction{kind: outlineActDuplicate, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
+					return true
+				case k.Mods == ui.Alt && k.Key == ui.KeyUp:
+					st.outlinePending = &outlineAction{kind: outlineActMoveUp, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
+					return true
+				case k.Mods == ui.Alt && k.Key == ui.KeyDown:
+					st.outlinePending = &outlineAction{kind: outlineActMoveDown, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
+					return true
+				}
+			}
 			if k.Mods == 0 && k.Key == ui.KeyBackspace && s0 == 0 && s1 == 0 && live == "" {
 				// Empty central topic with nothing under it: Backspace removes it (others remain).
 				if !cb.ReadOnly && activeRoot.IsTopic() && len(activeRoot.Children) == 0 && isDeletable(activeRoot) {
@@ -1414,13 +1428,14 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 
 	switch act.kind {
 	case outlineActDuplicate:
-		if cb.ReadOnly || node.IsTopic() {
+		if cb.ReadOnly || (node.IsTopic() && !st.Root.Virtual) {
 			return
 		}
 		node.Text = live
 		st.pushUndo()
 		st.OutlineUndoNodeID = 0
 		cp := node.Clone()
+		cp.HasPos = false // a copied central topic finds its own free spot
 		st.NextID = cp.AssignIDs(st.NextID)
 		cp.Parent = node.Parent
 		idx := node.IndexInParent()
@@ -1650,7 +1665,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		}
 
 	case outlineActMoveUp, outlineActMoveDown:
-		if cb.ReadOnly || node.IsTopic() {
+		if cb.ReadOnly || (node.IsTopic() && !st.Root.Virtual) {
 			return
 		}
 		idx := node.IndexInParent()

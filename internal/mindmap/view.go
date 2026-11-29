@@ -1043,7 +1043,7 @@ func (st *BlockState) multiSelectDeletableCount() int {
 	}
 	count := 0
 	for id := range st.SelectedIDs {
-		if n := st.Root.FindByID(id); n != nil && !n.IsTopic() {
+		if n := st.Root.FindByID(id); isDeletable(n) {
 			count++
 		}
 	}
@@ -1611,6 +1611,14 @@ func (st *BlockState) opDeleteMulti(cb Callbacks) {
 		return
 	}
 	targets := st.topLevelSelectedNodesExcludingRoot()
+	if st.Root.Virtual {
+		// Selected central topics go too (deleteTargetNodes keeps at least one).
+		for _, t := range st.Root.Children {
+			if st.SelectedIDs[t.ID] {
+				targets = append(targets, t)
+			}
+		}
+	}
 	if len(targets) == 0 {
 		st.clearMultiSelect()
 		return
@@ -1623,10 +1631,18 @@ func (st *BlockState) deleteTargetNodes(targets []*Node, cb Callbacks) {
 		return
 	}
 	delSet := make(map[int]bool, len(targets))
+	topicDel := 0
 	for _, n := range targets {
-		if n != nil && !n.IsTopic() {
+		if isDeletable(n) && !delSet[n.ID] {
 			delSet[n.ID] = true
+			if n.IsTopic() {
+				topicDel++
+			}
 		}
+	}
+	if st.Root.Virtual && topicDel > 0 && topicDel >= len(st.Root.Children) {
+		// Never wipe every central topic: keep the first one.
+		delete(delSet, st.Root.Children[0].ID)
 	}
 	if len(delSet) == 0 {
 		st.clearMultiSelect()
@@ -1761,11 +1777,12 @@ func (st *BlockState) opDuplicate(cb Callbacks) {
 		return
 	}
 	n := st.selectedNode()
-	if n == nil || n.IsTopic() {
+	if n == nil || (n.IsTopic() && !st.Root.Virtual) {
 		return
 	}
 	st.pushUndo()
 	cp := n.Clone()
+	cp.HasPos = false // a copied central topic finds its own free spot
 	st.NextID = cp.AssignIDs(st.NextID)
 	cp.Parent = n.Parent
 	idx := n.IndexInParent()
@@ -2045,7 +2062,7 @@ func (st *BlockState) opMoveSibling(delta int, cb Callbacks) {
 		return
 	}
 	n := st.selectedNode()
-	if n == nil || n.IsTopic() {
+	if n == nil || (n.IsTopic() && !st.Root.Virtual) {
 		return
 	}
 	kids := n.Parent.Children
