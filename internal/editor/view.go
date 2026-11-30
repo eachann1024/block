@@ -799,15 +799,11 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	isCollapsedDrag := s.isCollapsedDragRow(id)
 	topGap := s.blockGap(meta.PrevVisible, b)
 	bandBleed := s.bandBleed()
-	rowBleed := float32(0)
-	if isSurfaceBleedBlock(b.Kind) && !isCollapsedDrag {
-		rowBleed = bandBleed
-	}
 	leftPad := float32(0)
 	if s.minimal {
-		leftPad = max(minimalLeftInset-rowBleed, 0)
+		leftPad = minimalLeftInset
 	}
-	rightPad := max(s.rightContentInset()-rowBleed, 0)
+	rightPad := s.rightContentInset()
 
 	isAtomic := b.Kind == model.BlockImage || b.Kind == model.BlockDivider
 	row := ui.Column(c.Key(id)).FillWidth().Padding(topGap, rightPad, 0, leftPad)
@@ -938,7 +934,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
 
 				gutter := ui.Box(c.Key("gutter")).Width(s.handleWidth()).Height(0).Shrink(0).
-					Margin(0, max(s.rowGap()-rowBleed, 0), 0, 0)
+					Margin(0, s.rowGap(), 0, 0)
 				if hasGutterControls {
 					gutter.Children(func() {
 						btn24 := s.scale(24)
@@ -1170,9 +1166,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 				ui.Box(c.Key("indent-pad")).Width(indentPx).Shrink(0)
 			}
 
-			// Standard 672px body column (scaled by editor zoom; surface blocks expand by 2*bandBleed to match empty-line-band)
+			// Standard 672px body column (scaled by editor zoom); all block kinds align to the paragraph text start.
 			stdW := s.standardWidth()
-			bodyMaxW := max(stdW-indentPx, s.scale(240)) + 2*rowBleed
+			bodyMaxW := max(stdW-indentPx, s.scale(240))
 			if b.Kind.IsList() {
 				bodyMaxW = max(stdW-markerW-indentPx, s.scale(240))
 			}
@@ -2964,16 +2960,15 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	headerBG := tblCols.HeaderBG
 
 	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
-	bleed := s.bandBleed()
 	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
 	showChrome := !readOnly && (isHovered || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
 		gridRow := ui.Row(c.Key("table-grid-row")).FillWidth().AlignItems(ui.Stretch)
 		gridRow.Children(func() {
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
-			availGrid := max(s.standardWidth()-indentPx, s.scale(240)) + 2*bleed
+			availGrid := max(s.standardWidth()-indentPx, s.scale(240))
 			if s.viewportWidth > 0 {
-				availGrid = min(availGrid, max(s.viewportWidth-s.leftContentGutter()-s.rightContentInset()-indentPx+2*bleed, 0))
+				availGrid = min(availGrid, max(s.viewportWidth-s.leftContentGutter()-s.rightContentInset()-indentPx, 0))
 			}
 			colWidths, needHScroll := s.resolveTableColWidths(id, tbl, availGrid)
 			var totalHScrollW float32
@@ -3798,9 +3793,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				if b.ImageAlign == model.ImageAlignCenter {
 					scale = 2
 				}
-				bleed := s.bandBleed()
-				stdW := s.standardWidth() + 2*bleed
-				availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()+2*bleed, 200), stdW)
+				indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
+				stdW := max(s.standardWidth()-indentPx, s.scale(240))
+				availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
 				if availW <= 0 {
 					availW = stdW
 				}

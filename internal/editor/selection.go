@@ -1874,9 +1874,8 @@ func (s *Session) isMarginBoxSelectStart(wx, wy float32) bool {
 	if !ok || r.W <= 0 {
 		return false
 	}
-	bleed := s.bandBleed()
-	contentLeft := r.X + s.leftContentGutter() - bleed
-	contentRight := r.X + r.W - s.rightContentInset() + bleed
+	contentLeft := r.X + s.leftContentGutter()
+	contentRight := r.X + r.W - s.rightContentInset()
 	return wx < contentLeft-4 || wx > contentRight+4
 }
 

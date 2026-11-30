@@ -73,12 +73,8 @@ func ancFitsLeftOfBlock(anc listAncestor, b *model.Block) bool {
 	if b.Kind.IsList() {
 		return true
 	}
-	bleed := float32(0)
-	if isSurfaceBleedBlock(b.Kind) {
-		bleed = editorBandBleed
-	}
 	guideX := float32(min(anc.Indent, 12))*editorIndentStep + anc.Center
-	contentLeftX := float32(min(max(b.Indent, 0), 12))*editorIndentStep - bleed
+	contentLeftX := float32(min(max(b.Indent, 0), 12)) * editorIndentStep
 	return guideX+theme.Space2 <= contentLeftX
 }
 
