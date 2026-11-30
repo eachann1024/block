@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -564,7 +565,6 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			countBG := pal.Hover
 			if darkChrome {
 				toolbarBG = pal.LightboxChromeBG()
-				toolbarBorder = pal.LightboxChromeBorder()
 				titleFG = pal.LightboxChromeFG()
 				mutedFG = pal.LightboxChromeMutedFG()
 				countBG = pal.LightboxChromeHover()
@@ -795,29 +795,84 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					// Contextual keyboard/mouse shortcuts help button.
 					helpBtn := renderLightboxToolbarIcon(c, id+"-help", icons.HelpCircle, "", "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
 					if activeVideo {
-						switchChord := FormatShortcutDisplay("cmd-left") + " / " + FormatShortcutDisplay("cmd-right")
-						TooltipCard(c, helpBtn, TooltipCardSpec{
-							Title: theme.Tr("视频快捷键", "Video Shortcuts"),
-							Body: theme.Tr(
-								"空格：播放/暂停 · ← / →：后退/快进 5 秒\n按住 → 或鼠标右键：3x 倍速，松开恢复原速\n↑ / ↓：调节音量 · M：静音 · R：循环 · < / >：倍速",
-								"Space: Play/Pause · ← / →: Seek ±5s\nHold → or Right-click: 3x speed, release to restore\n↑ / ↓: Volume · M: Mute · R: Loop · < / >: Speed",
-							),
-							Note: fmt.Sprintf(
-								theme.Tr("F 或双击：系统全屏 · %s 切换媒体", "F or double-click: System fullscreen · %s switch media"),
-								switchChord,
-							),
-							Placement: TooltipBelow,
+						rows := []lightboxShortcutRow{
+							{Label: theme.Tr("播放 / 暂停", "Play / Pause"), Keys: []string{theme.Tr("空格", "Space")}},
+							{Label: theme.Tr("后退 / 快进 5 秒", "Seek ±5s"), Keys: []string{"←", "→"}},
+							{Label: theme.Tr("3x 倍速播放", "Hold for 3x"), Keys: []string{theme.Tr("按住 →", "Hold →"), theme.Tr("右键", "Right-click")}},
+							{Label: theme.Tr("调节音量", "Volume"), Keys: []string{"↑", "↓"}},
+							{Label: theme.Tr("静音 / 循环", "Mute / Loop"), Keys: []string{"M", "R"}},
+							{Label: theme.Tr("调节倍速", "Speed"), Keys: []string{"<", ">"}},
+						}
+						if canWinFS {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("系统全屏", "Fullscreen"),
+								Keys:  []string{"F", theme.Tr("双击", "Double-click")},
+							})
+						}
+						if multi {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("切换媒体", "Switch media"),
+								Keys:  []string{FormatShortcutDisplay("cmd-left"), FormatShortcutDisplay("cmd-right")},
+							})
+						}
+						rows = append(rows, lightboxShortcutRow{
+							Label: theme.Tr("关闭预览", "Close"),
+							Keys:  []string{"Esc"},
 						})
+						renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("视频快捷键", "Video Shortcuts"), rows, darkChrome)
+					} else if canZoom {
+						rows := []lightboxShortcutRow{
+							{Label: theme.Tr("切换 100% / 适应窗口", "Toggle 100% / Fit"), Keys: []string{theme.Tr("点击图片", "Click")}},
+							{Label: theme.Tr("平移大图", "Pan image"), Keys: []string{theme.Tr("拖拽", "Drag")}},
+							{Label: theme.Tr("缩放与复位", "Zoom & reset"), Keys: []string{"+", "-", "0", "1"}},
+						}
+						if multi {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("平移或切换", "Pan or switch"),
+								Keys:  []string{"←", "→"},
+							})
+						} else {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("方向平移", "Pan zoomed"),
+								Keys:  []string{"←", "→", "↑", "↓"},
+							})
+						}
+						if item.IsAnimation && item.Video != nil {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("播放 / 暂停", "Play / Pause"),
+								Keys:  []string{theme.Tr("空格", "Space")},
+							})
+						}
+						if canWinFS {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("系统全屏", "Fullscreen"),
+								Keys:  []string{"F"},
+							})
+						}
+						rows = append(rows, lightboxShortcutRow{
+							Label: theme.Tr("关闭预览", "Close"),
+							Keys:  []string{"Esc"},
+						})
+						renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer Shortcuts"), rows, darkChrome)
 					} else {
-						TooltipCard(c, helpBtn, TooltipCardSpec{
-							Title: theme.Tr("预览快捷键", "Viewer Shortcuts"),
-							Body: theme.Tr(
-								"点击图片：切换 100% / 适应窗口 · 拖拽平移大图\n+ / - / 0 / 1：缩放与复位 · 方向键：平移或切换",
-								"Click image: Toggle 100% / Fit · Drag to pan when zoomed\n+ / - / 0 / 1: Zoom & reset · Arrows: Pan or switch",
-							),
-							Note:      theme.Tr("F 系统全屏 · Esc 关闭预览", "F fullscreen · Esc to close"),
-							Placement: TooltipBelow,
+						var rows []lightboxShortcutRow
+						if multi {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("切换附件", "Switch item"),
+								Keys:  []string{"←", "→"},
+							})
+						}
+						if canWinFS {
+							rows = append(rows, lightboxShortcutRow{
+								Label: theme.Tr("系统全屏", "Fullscreen"),
+								Keys:  []string{"F"},
+							})
+						}
+						rows = append(rows, lightboxShortcutRow{
+							Label: theme.Tr("关闭预览", "Close"),
+							Keys:  []string{"Esc"},
 						})
+						renderLightboxShortcutTooltip(c, helpBtn, theme.Tr("预览快捷键", "Viewer Shortcuts"), rows, darkChrome)
 					}
 
 					if item.CanRemove && cb.OnRemove != nil {
@@ -842,7 +897,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					FillWidth().Height(headerH).Shrink(0).
 					Padding(0, padR, 0, padL).Gap(theme.Space12).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
-					Background(toolbarBG).BorderWidth(0, 0, 1, 0).BorderColor(toolbarBorder)
+					Background(toolbarBG)
 				Probe(toolbarEl, id+"-toolbar")
 				st.toolbarHovered = toolbarEl.Hovered()
 				toolbarEl.Children(renderToolbarContent)
@@ -1319,6 +1374,123 @@ func renderLightboxToolbarIcon(
 		icons.Draw(c, icon, iconSize, pal.MonoIconColors(fg))
 	})
 	return btn
+}
+
+type lightboxShortcutRow struct {
+	Label string
+	Keys  []string
+}
+
+func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title string, rows []lightboxShortcutRow, darkChrome bool) {
+	if title == "" && len(rows) == 0 {
+		return
+	}
+	var a11y []string
+	if title != "" {
+		a11y = append(a11y, title)
+	}
+	for _, r := range rows {
+		if r.Label != "" {
+			if len(r.Keys) > 0 {
+				a11y = append(a11y, r.Label+": "+strings.Join(r.Keys, " "))
+			} else {
+				a11y = append(a11y, r.Label)
+			}
+		}
+	}
+	anchor.Description(strings.Join(a11y, " · "))
+
+	pal := theme.Ocean()
+	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		width, _ := c.Size()
+		maxW := float32(360)
+		minW := float32(272)
+		if width > 2*theme.Space12 {
+			maxW = min(maxW, width-2*theme.Space12)
+			minW = min(minW, maxW)
+		}
+
+		bg := pal.TooltipBG
+		border := pal.TooltipBorder
+		titleFG := pal.TooltipPrimaryFG()
+		labelFG := pal.TooltipSecondaryFG()
+		keyBG := pal.Shell
+		keyBorder := pal.BtnBorder
+		keyFG := pal.TooltipPrimaryFG()
+		if darkChrome {
+			bg = pal.LightboxPopoverBG()
+			border = pal.LightboxChromeBorder()
+			titleFG = pal.LightboxChromeFG()
+			labelFG = pal.LightboxChromeMutedFG()
+			keyBG = pal.LightboxKeycapBG()
+			keyBorder = pal.LightboxChromeBorder()
+			keyFG = pal.LightboxChromeFG()
+		}
+
+		tip.Transition(ui.ElementTransition{
+			Duration: 100 * time.Millisecond,
+			Colors:   true,
+			Enter:    &ui.Motion{},
+			Exit:     &ui.Motion{},
+		}).
+			MinWidth(minW).MaxWidth(maxW).
+			Padding(theme.Space12, theme.Space16).
+			Radius(theme.RadiusLG).
+			Background(bg).Border(1, border).Clip().
+			AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).
+			Margin(theme.TooltipOffset, 0, 0, 0)
+
+		if darkChrome {
+			for _, s := range pal.LightboxPopoverShadows() {
+				tip.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+			}
+		} else {
+			Elevate(tip, theme.ElevationPopover)
+		}
+
+		tip.Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+				if title != "" {
+					ui.Text(c, title).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightTitle).TextColor(titleFG).SingleLine()
+				}
+				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
+					for _, r := range rows {
+						row := r
+						ui.Row(c).FillWidth().MinWidth(0).
+							AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space16).
+							Children(func() {
+								ui.Text(c, row.Label).
+									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+									FontWeight(theme.WeightRegular).TextColor(labelFG).
+									SingleLine().Shrink(0)
+								if len(row.Keys) > 0 {
+									ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0).Children(func() {
+										for _, k := range row.Keys {
+											keyLabel := k
+											ui.Row(c).
+												Height(theme.HeightMicro).MinWidth(theme.HeightMicro).
+												PaddingX(theme.Space6).Shrink(0).Center().
+												Radius(theme.RadiusSM).Background(keyBG).Border(1, keyBorder).
+												Children(func() {
+													ShortcutLabel(c, keyLabel, ShortcutLabelStyle{
+														FontSize:   theme.FontMeta,
+														LineHeight: theme.LineMeta,
+														FontWeight: theme.WeightMono,
+														Color:      keyFG,
+														IsShortcut: true,
+													})
+												})
+										}
+									})
+								}
+							})
+					}
+				})
+			})
+		})
+	})
 }
 
 func renderLightboxToolbarSVG(

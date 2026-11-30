@@ -142,3 +142,24 @@ func (p Palette) LightboxChromeMutedFG() ui.Color {
 func (p Palette) LightboxChromeTrack() ui.Color {
 	return ui.RGBA(0xff, 0xff, 0xff, 0.24)
 }
+
+// LightboxPopoverBG is the nearly opaque dark floating surface for popovers
+// (such as the shortcuts help card) rendered inside the dark lightbox chrome.
+func (p Palette) LightboxPopoverBG() ui.Color {
+	return ui.RGBA(0x18, 0x1b, 0x22, 0.96)
+}
+
+// LightboxKeycapBG is the subtle elevated fill for keycap badges inside dark
+// lightbox popovers.
+func (p Palette) LightboxKeycapBG() ui.Color {
+	return ui.RGBA(0xff, 0xff, 0xff, 0.08)
+}
+
+// LightboxPopoverShadows returns the soft dark shadow stack for dark lightbox
+// floating popovers regardless of whether the host window is in light or dark mode.
+func (p Palette) LightboxPopoverShadows() []Shadow {
+	return []Shadow{
+		{0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.34)},
+		{0, 14, 32, 0, ui.RGBA(0, 0, 0, 0.42)},
+	}
+}
