@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"block/internal/media"
@@ -25,17 +26,19 @@ import (
 )
 
 const (
-	maxCachedAttachmentThumbs = 64
+	maxCachedAttachmentThumbs = 128
 	attachmentThumbMaxSide    = 448 // 2x Retina for 224px max single-image thumbnail
 	maxConcurrentImageDecodes = 3
+	attachmentThumbActiveTTL  = 2 * time.Second
 )
 
 type cachedAttachmentThumb struct {
-	src    *ui.Bitmap
-	origW  int
-	origH  int
-	isFull bool // true when original fit within attachmentThumbMaxSide
-	failed bool
+	src        *ui.Bitmap
+	origW      int
+	origH      int
+	isFull     bool // true when original fit within attachmentThumbMaxSide
+	failed     bool
+	lastUsedAt time.Time
 }
 
 type attachmentMediaCache struct {
@@ -91,6 +94,8 @@ func (c *Controller) resolveAttachmentImage(att model.Attachment) (src ui.ImageS
 
 	mc.mu.Lock()
 	if e, ok := mc.thumbs[key]; ok {
+		e.lastUsedAt = time.Now()
+		mc.thumbs[key] = e
 		mc.touchLocked(key)
 		mc.mu.Unlock()
 		if e.src == nil {
@@ -147,6 +152,8 @@ func (c *Controller) resolveAttachmentFullImage(att model.Attachment) (src ui.Im
 	mc.mu.Lock()
 	mc.fullRequestedPath = key
 	if thumb, ok := mc.thumbs[key]; ok {
+		thumb.lastUsedAt = time.Now()
+		mc.thumbs[key] = thumb
 		mc.touchLocked(key)
 		if thumb.failed {
 			mc.fullDesired = nil
@@ -260,18 +267,30 @@ func (mc *attachmentMediaCache) touchLocked(key string) {
 }
 
 func (mc *attachmentMediaCache) storeThumbLocked(key string, entry cachedAttachmentThumb) {
+	now := time.Now()
+	if entry.lastUsedAt.IsZero() {
+		entry.lastUsedAt = now
+	}
 	if _, ok := mc.thumbs[key]; ok {
 		if i := slices.Index(mc.order, key); i >= 0 {
 			mc.order = slices.Delete(mc.order, i, i+1)
 		}
 	}
-	for len(mc.order) >= maxCachedAttachmentThumbs {
-		evict := mc.order[0]
-		mc.order = mc.order[1:]
-		delete(mc.thumbs, evict)
-	}
 	mc.thumbs[key] = entry
 	mc.order = append(mc.order, key)
+	for i := 0; i < len(mc.order) && len(mc.order) > maxCachedAttachmentThumbs; {
+		evict := mc.order[i]
+		if evict == key {
+			i++
+			continue
+		}
+		if prev, ok := mc.thumbs[evict]; ok && !prev.lastUsedAt.IsZero() && now.Sub(prev.lastUsedAt) < attachmentThumbActiveTTL {
+			i++
+			continue
+		}
+		mc.order = slices.Delete(mc.order, i, i+1)
+		delete(mc.thumbs, evict)
+	}
 }
 
 func openAttachmentInDir(dir string, att model.Attachment) (*os.Root, string, int64, error) {

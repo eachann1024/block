@@ -3587,6 +3587,23 @@ func (s *Session) storeCachedImageLocked(src string, decoded ui.ImageSource) {
 	}
 }
 
+func (s *Session) mediaBlockWidth(b *model.Block, widthPct float32) float32 {
+	if widthPct <= 0 || widthPct > 100 {
+		widthPct = 100
+	}
+	indent := 0
+	if b != nil {
+		indent = min(max(b.Indent, 0), 12)
+	}
+	indentPx := float32(indent) * s.indentStep()
+	stdW := max(s.standardWidth()-indentPx, s.scale(240))
+	availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+	if availW <= 0 {
+		availW = stdW
+	}
+	return availW * (widthPct / 100)
+}
+
 func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float32 {
 	const defaultH = float32(120)
 	if b == nil || b.ImageSrc == "" {
@@ -3598,17 +3615,50 @@ func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float
 	if aspect <= 0 {
 		return defaultH
 	}
-	indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
-	stdW := max(s.standardWidth()-indentPx, s.scale(240))
-	availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
-	if availW <= 0 {
-		availW = stdW
-	}
-	imgW := availW * (widthPct / 100)
+	imgW := s.mediaBlockWidth(b, widthPct)
 	if imgW <= 0 {
 		return defaultH
 	}
 	return clampFloat32(imgW*aspect, defaultH, 2400)
+}
+
+func (s *Session) videoPlaceholderHeight(b *model.Block, maxHeight float32, vw, vh int) float32 {
+	defaultH := theme.VideoPlaceholderHeight
+	if maxHeight > 0 && defaultH > maxHeight {
+		defaultH = maxHeight
+	}
+	var aspect float32
+	if vw > 0 && vh > 0 {
+		aspect = float32(vh) / float32(vw)
+	} else if b != nil && b.ImageSrc != "" {
+		aspect = s.videoAspect[b.ImageSrc]
+	}
+	if aspect <= 0 {
+		return defaultH
+	}
+	widthPct := float32(100)
+	if b != nil && b.ImageWidth > 0 && b.ImageWidth <= 100 {
+		widthPct = b.ImageWidth
+	}
+	mediaW := s.mediaBlockWidth(b, widthPct)
+	if mediaW <= 0 {
+		return defaultH
+	}
+	h := mediaW * aspect
+	if maxHeight > 0 && h > maxHeight {
+		h = maxHeight
+	}
+	return clampFloat32(h, 80, 2400)
+}
+
+func (s *Session) peekCachedImage(src string) (ui.ImageSource, bool) {
+	if src == "" {
+		return nil, false
+	}
+	s.imageMu.Lock()
+	cached, ok := s.imageCache[src]
+	s.imageMu.Unlock()
+	return cached, ok
 }
 
 func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
@@ -3799,7 +3849,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					s.renderVideoContent(c, id, b)
 				} else if animation != nil {
 					if animExpanded, _ := s.previewExpandedState(b.ImageSrc); animExpanded {
-						ui.Column(c).FillWidth().Height(theme.VideoPlaceholderHeight).Center().Gap(theme.Space8).Background(pal.CodeBlockBG).Children(func() {
+						aw, ah := animation.Size()
+						animH := s.videoPlaceholderHeight(b, 0, aw, ah)
+						ui.Column(c).FillWidth().Height(animH).Center().Gap(theme.Space8).Background(pal.CodeBlockBG).Children(func() {
 							icons.Duo(c, icons.Image, theme.IconChrome, true)
 							ui.Text(c, theme.Tr("正在放大视图中查看", "Viewing in expanded viewer")).
 								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).

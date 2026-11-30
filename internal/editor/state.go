@@ -359,6 +359,8 @@ type Session struct {
 	imageFailed            map[string]bool
 	videoPlayers           map[string]*ui.VideoPlayer
 	videoCtrlStates        map[string]*appUi.VideoControlState
+	videoAspect            map[string]float32
+	videoLastFrame         map[string]uint64
 	activeVideoSrc         string
 	videoBytes             map[string]int64
 	previewMedia           func(src string, video, load bool) PreviewAsset
@@ -506,6 +508,8 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		imageLoading:      make(map[string]bool),
 		imageFailed:       make(map[string]bool),
 		videoPlayers:      make(map[string]*ui.VideoPlayer),
+		videoAspect:       make(map[string]float32),
+		videoLastFrame:    make(map[string]uint64),
 		videoFailed:       make(map[string]bool),
 		imageDocRects:     make(map[model.BlockID]ui.Rect),
 		overlayBtnRects:   make(map[string]ui.Rect),
@@ -721,6 +725,7 @@ func (s *Session) TrimInactiveCaches() {
 	clear(s.imageLastFrame)
 	s.imageOrder = nil
 	s.imageMu.Unlock()
+	clear(s.videoLastFrame)
 	clear(s.textLayoutCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)

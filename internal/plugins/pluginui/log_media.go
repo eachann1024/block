@@ -33,8 +33,9 @@ const (
 	maxLogMediaBytes   = 10 << 20
 	maxLogMediaSVG     = 512 << 10
 	maxLogMediaPixels  = 8_000_000
-	maxLogMediaTotalPx = 24_000_000
+	maxLogMediaTotalPx = 96_000_000
 	logMediaRetryTTL   = 60 * time.Second
+	logMediaActiveTTL  = 2 * time.Second
 )
 
 type logMediaAsset struct {
@@ -42,6 +43,7 @@ type logMediaAsset struct {
 	Loading     bool
 	Unavailable bool
 	failedAt    time.Time
+	lastUsedAt  time.Time
 }
 
 type logMediaStore struct {
@@ -182,15 +184,21 @@ func (s *logMediaStore) resolve(rawURL string, services ui.Services) logMediaAss
 	s.mu.Lock()
 	if cur, ok := s.entries[rawURL]; ok {
 		if cur.Image != nil || cur.Loading {
+			cur.lastUsedAt = now
+			s.entries[rawURL] = cur
+			s.touchOrderLocked(rawURL)
 			s.mu.Unlock()
 			return cur
 		}
 		if cur.Unavailable && now.Sub(cur.failedAt) < logMediaRetryTTL {
+			cur.lastUsedAt = now
+			s.entries[rawURL] = cur
+			s.touchOrderLocked(rawURL)
 			s.mu.Unlock()
 			return cur
 		}
 	}
-	s.entries[rawURL] = logMediaAsset{Loading: true}
+	s.entries[rawURL] = logMediaAsset{Loading: true, lastUsedAt: now}
 	s.touchOrderLocked(rawURL)
 	s.mu.Unlock()
 
@@ -222,6 +230,10 @@ func (s *logMediaStore) touchOrderLocked(key string) {
 }
 
 func (s *logMediaStore) storeLocked(key string, asset logMediaAsset) {
+	now := time.Now()
+	if asset.lastUsedAt.IsZero() {
+		asset.lastUsedAt = now
+	}
 	if prev, ok := s.entries[key]; ok && prev.Image != nil {
 		w, h := ui.ImageSize(prev.Image)
 		s.pixels -= int(w * h)
@@ -232,19 +244,24 @@ func (s *logMediaStore) storeLocked(key string, asset logMediaAsset) {
 	}
 	s.entries[key] = asset
 	s.touchOrderLocked(key)
-	for len(s.order) > 0 && (len(s.order) > maxLogMediaEntries || s.pixels > maxLogMediaTotalPx) {
-		evict := s.order[0]
-		s.order = s.order[1:]
+	for i := 0; i < len(s.order) && (len(s.order) > maxLogMediaEntries || s.pixels > maxLogMediaTotalPx); {
+		evict := s.order[i]
 		if evict == key {
+			i++
 			continue
 		}
 		if prev, ok := s.entries[evict]; ok {
+			if prev.Loading || (!prev.lastUsedAt.IsZero() && now.Sub(prev.lastUsedAt) < logMediaActiveTTL) {
+				i++
+				continue
+			}
 			if prev.Image != nil {
 				w, h := ui.ImageSize(prev.Image)
 				s.pixels -= int(w * h)
 			}
 			delete(s.entries, evict)
 		}
+		s.order = append(s.order[:i], s.order[i+1:]...)
 	}
 }
 

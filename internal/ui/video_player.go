@@ -505,11 +505,12 @@ func clampFloat64(v, lo, hi float64) float64 {
 
 // VideoPlayerOptions configures RenderVideoPlayer for inline or lightbox usage.
 type VideoPlayerOptions struct {
-	ID              string
-	Label           string
-	PlayProbeID     string
-	MaxHeight       float32
-	StageWidth      float32
+	ID                string
+	Label             string
+	PlayProbeID       string
+	MaxHeight         float32
+	PlaceholderHeight float32
+	StageWidth        float32
 	StageHeight     float32
 	InLightbox         bool
 	FillMode           bool
@@ -780,10 +781,18 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		stageHovered := stage.Hovered()
 		expandBadgeClicked := false
 
+		placeholderH := opts.PlaceholderHeight
+		if placeholderH <= 0 {
+			placeholderH = theme.VideoPlaceholderHeight
+		}
+		if opts.MaxHeight > 0 && placeholderH > opts.MaxHeight {
+			placeholderH = opts.MaxHeight
+		}
+
 		stage.Children(func() {
 			switch {
 			case opts.HideVideo:
-				ui.Column(c).FillWidth().Height(theme.VideoPlaceholderHeight).Center().Gap(theme.Space8).Children(func() {
+				ui.Column(c).FillWidth().Height(placeholderH).Center().Gap(theme.Space8).Children(func() {
 					icons.Duo(c, icons.Video, theme.IconChrome, true)
 					ui.Text(c, theme.Tr("正在放大视图中播放", "Playing in expanded viewer")).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -805,7 +814,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				}
 
 			case player != nil:
-				ui.Video(c, player).FillWidth().Height(theme.VideoPlaceholderHeight).Fit(ui.Contain).Label(opts.Label)
+				ui.Video(c, player).FillWidth().Height(placeholderH).Fit(ui.Contain).Label(opts.Label)
 				ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
 					SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
 				})

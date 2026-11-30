@@ -175,6 +175,8 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 		s.lightbox.Index = len(entries) - 1
 	}
 
+	const lightboxImageWindow = 16
+	activeIdx := s.lightbox.Index
 	items := make([]appUi.LightboxItem, len(entries))
 	for i, entry := range entries {
 		name := entry.alt
@@ -195,7 +197,14 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 		}
 		if entry.isVideo {
 			item.IsVideo = true
-			if player, ok := s.resolveVideoPlayer(entry.src); ok && player != nil {
+			var player *ui.VideoPlayer
+			var ok bool
+			if i == activeIdx {
+				player, ok = s.resolveVideoPlayer(entry.src)
+			} else if p := s.videoPlayers[entry.src]; p != nil && p.Err() == nil {
+				player, ok = p, true
+			}
+			if ok && player != nil {
 				item.Video = player
 				vw, vh := player.Size()
 				item.ImageW, item.ImageH = vw, vh
@@ -211,12 +220,22 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 					item.Meta = theme.Tr("视频", "Video")
 				}
 			} else {
-				item.Unavailable = true
+				item.Unavailable = i == activeIdx || s.videoFailed[entry.src]
 				item.Meta = theme.Tr("视频", "Video")
 			}
 		} else {
 			item.IsImage = true
-			imgSrc, hasImage := s.resolveImageSource(entry.src)
+			dist := i - activeIdx
+			if dist < 0 {
+				dist = -dist
+			}
+			var imgSrc ui.ImageSource
+			var hasImage bool
+			if dist <= lightboxImageWindow {
+				imgSrc, hasImage = s.resolveImageSource(entry.src)
+			} else {
+				imgSrc, hasImage = s.peekCachedImage(entry.src)
+			}
 			if hasImage && imgSrc != nil {
 				item.Image = imgSrc
 				sw, sh := ui.ImageSize(imgSrc)
