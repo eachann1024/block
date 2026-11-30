@@ -277,6 +277,8 @@ func (s *Session) invalidateImageCache(src string) {
 	s.imageMu.Lock()
 	delete(s.imageCache, src)
 	s.imageOrder = slices.DeleteFunc(s.imageOrder, func(key string) bool { return key == src })
+	delete(s.imageLastFrame, src)
+	delete(s.imageAspect, src)
 	delete(s.imageFailed, src)
 	s.imageMu.Unlock()
 }
@@ -583,6 +585,8 @@ func (s *Session) resetMedia() {
 	s.imageMu.Lock()
 	s.imageEpoch++
 	clear(s.imageCache)
+	clear(s.imageLastFrame)
+	clear(s.imageAspect)
 	clear(s.imageLoading)
 	clear(s.imageFailed)
 	s.imageOrder = nil

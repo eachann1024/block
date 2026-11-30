@@ -48,6 +48,9 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.bumpDocRev()
 	}
 	s.pruneOrphanVideoPlayers()
+	s.imageMu.Lock()
+	s.imageFrameGen++
+	s.imageMu.Unlock()
 	// A pending AI plan must be accepted before the note can be edited.
 	s.planBaseReadOnly = readOnly
 	s.syncPlanReview()
@@ -3527,30 +3530,85 @@ func boolToBorder(v bool) float32 {
 
 // --- Image Block & Image Toolbar ---
 
-const maxSessionCachedImages = 48
+const (
+	maxSessionCachedImages = 64
+	maxSessionImagePixels  = 128_000_000
+	maxConcurrentImageLoad = 4
+)
+
+func (s *Session) touchImageOrderLocked(src string) {
+	n := len(s.imageOrder)
+	if n > 0 && s.imageOrder[n-1] == src {
+		return
+	}
+	out := s.imageOrder[:0]
+	for _, k := range s.imageOrder {
+		if k != src {
+			out = append(out, k)
+		}
+	}
+	s.imageOrder = append(out, src)
+}
 
 func (s *Session) storeCachedImageLocked(src string, decoded ui.ImageSource) {
-	const maxPixels = 32_000_000
 	if s.imageCache == nil {
 		s.imageCache = make(map[string]ui.ImageSource)
 	}
-	w, h := ui.ImageSize(decoded)
-	pixels := int(w * h)
+	if s.imageAspect == nil {
+		s.imageAspect = make(map[string]float32)
+	}
+	if w, h := ui.ImageSize(decoded); w > 0 && h > 0 {
+		s.imageAspect[src] = h / w
+	}
+	s.imageCache[src] = decoded
+	s.touchImageOrderLocked(src)
+
+	pixels := 0
 	for _, img := range s.imageCache {
 		w, h := ui.ImageSize(img)
 		pixels += int(w * h)
 	}
-	for len(s.imageOrder) > 0 && (len(s.imageOrder) >= maxSessionCachedImages || pixels > maxPixels) {
-		evict := s.imageOrder[0]
-		s.imageOrder = s.imageOrder[1:]
+	// Evict least-recently-used images that are not in the active render working set.
+	// Never evict an image rendered in the current or previous frame, which prevents
+	// cache-thrashing flicker loops when visible/overscan images exceed the pixel budget.
+	for i := 0; i < len(s.imageOrder) && (len(s.imageCache) > maxSessionCachedImages || pixels > maxSessionImagePixels); {
+		evict := s.imageOrder[i]
+		if evict == src || (s.imageFrameGen > 0 && s.imageLastFrame[evict]+1 >= s.imageFrameGen) {
+			i++
+			continue
+		}
+		s.imageOrder = append(s.imageOrder[:i], s.imageOrder[i+1:]...)
 		if img, ok := s.imageCache[evict]; ok {
 			w, h := ui.ImageSize(img)
 			pixels -= int(w * h)
 			delete(s.imageCache, evict)
 		}
+		delete(s.imageLastFrame, evict)
 	}
-	s.imageOrder = append(s.imageOrder, src)
-	s.imageCache[src] = decoded
+}
+
+func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float32 {
+	const defaultH = float32(120)
+	if b == nil || b.ImageSrc == "" {
+		return defaultH
+	}
+	s.imageMu.Lock()
+	aspect := s.imageAspect[b.ImageSrc]
+	s.imageMu.Unlock()
+	if aspect <= 0 {
+		return defaultH
+	}
+	indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
+	stdW := max(s.standardWidth()-indentPx, s.scale(240))
+	availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+	if availW <= 0 {
+		availW = stdW
+	}
+	imgW := availW * (widthPct / 100)
+	if imgW <= 0 {
+		return defaultH
+	}
+	return clampFloat32(imgW*aspect, defaultH, 2400)
 }
 
 func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
@@ -3559,7 +3617,14 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		return nil, false
 	}
 	s.imageMu.Lock()
+	if s.imageLastFrame == nil {
+		s.imageLastFrame = make(map[string]uint64)
+	}
+	if s.imageFrameGen > 0 {
+		s.imageLastFrame[src] = s.imageFrameGen
+	}
 	if cached, ok := s.imageCache[src]; ok {
+		s.touchImageOrderLocked(src)
 		s.imageMu.Unlock()
 		return cached, true
 	}
@@ -3568,7 +3633,10 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		return nil, false
 	}
 	if s.host != nil && !testing.Testing() && !appUi.IsProbeEnabled() {
-		if s.imageLoading[src] || len(s.imageLoading) >= 2 {
+		if s.imageLoading == nil {
+			s.imageLoading = make(map[string]bool)
+		}
+		if s.imageLoading[src] || len(s.imageLoading) >= maxConcurrentImageLoad {
 			s.imageMu.Unlock()
 			return nil, false
 		}
@@ -3748,7 +3816,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					if phActive {
 						phBG = pal.Hover
 					}
-					ph := ui.Row(c.Key("img-ph")).FillWidth().Height(120).Center().Gap(theme.Space8)
+					ph := ui.Row(c.Key("img-ph")).FillWidth().Height(s.imagePlaceholderHeight(b, widthPct)).Center().Gap(theme.Space8)
 					appUi.AnimateSurfaceColors(ph, phBG, ui.Transparent, false)
 					ph.Children(func() {
 						icCol := pal.HoverIconColors(phActive)

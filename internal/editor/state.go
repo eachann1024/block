@@ -351,6 +351,9 @@ type Session struct {
 	imageMu                sync.Mutex
 	imageCache             map[string]ui.ImageSource
 	imageOrder             []string
+	imageLastFrame         map[string]uint64
+	imageAspect            map[string]float32
+	imageFrameGen          uint64
 	imageLoading           map[string]bool
 	imageEpoch             uint64
 	imageFailed            map[string]bool
@@ -498,6 +501,8 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		folded:            make(map[model.BlockID]bool),
 		foldTails:         make(map[model.BlockID]model.BlockID),
 		imageCache:        make(map[string]ui.ImageSource),
+		imageLastFrame:    make(map[string]uint64),
+		imageAspect:       make(map[string]float32),
 		imageLoading:      make(map[string]bool),
 		imageFailed:       make(map[string]bool),
 		videoPlayers:      make(map[string]*ui.VideoPlayer),
@@ -713,6 +718,7 @@ func (s *Session) TrimInactiveCaches() {
 	s.pauseMindMapTutorials()
 	s.imageMu.Lock()
 	clear(s.imageCache)
+	clear(s.imageLastFrame)
 	s.imageOrder = nil
 	s.imageMu.Unlock()
 	clear(s.textLayoutCache)
