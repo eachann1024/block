@@ -3742,7 +3742,6 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	dragging := s.imgResizeBlock == id
 
 	_, _, _, imgSelected := s.blockSelectionSpanRange(idx)
-	showResizeHandles := !readOnly && ((isFocused && !s.hasMultiBlockSelection()) || dragging)
 	borderHighlighted := isFocused || dragging || imgSelected
 	borderW := s.scale(theme.ImageSelectBorderWidth)
 	picBorder := pal.Hairline
@@ -3807,7 +3806,6 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					s.focusedBlock = idx
 					isFocused = true
 					_, _, _, imgSelected = s.blockSelectionSpanRange(idx)
-					showResizeHandles = !s.hasMultiBlockSelection() || dragging
 					borderHighlighted = true
 					picBorder = pal.Accent
 					picBox.Border(1, picBorder)
@@ -3907,7 +3905,16 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				s.OpenMediaLightbox(id)
 			}
 
-			// Keep the visible grip compact while retaining a larger target for dragging.
+			// Hover of the frame includes the picture and the grips that stick
+			// out past its border, so moving from the picture onto a grip
+			// does not hide it. Focus and an in-progress drag keep the
+			// grips up; the selection border and image toolbar stay tied
+			// to focus.
+			gripHover := false
+			if !readOnly {
+				gripHover = frameWrap.Hovered()
+			}
+			showResizeHandles := !readOnly && !s.hasMultiBlockSelection() && (isFocused || dragging || gripHover)
 			if showResizeHandles {
 				scale := float32(1)
 				if b.ImageAlign == model.ImageAlignCenter {
@@ -3920,7 +3927,6 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					availW = stdW
 				}
 				hitW := s.scale(theme.ImageResizeHitWidth)
-				hitH := s.scale(theme.ImageResizeHitHeight)
 				edgeOffset := -hitW*0.5 + borderW*0.5
 
 				anyHeld := false
@@ -3933,7 +3939,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					{"img-resize-right", false, 1},
 				} {
 					rail := ui.Column(c.Key(fmt.Sprintf("%s-rail-%d", side.probe, id))).Absolute().
-						Top(0).Bottom(0).Width(hitW).Center().PassThrough().
+						Top(0).Bottom(0).Width(hitW).Center().PassThrough().ClipY().
 						Transition(appUi.ResizeHandleTransition(-side.dir * s.scale(theme.Space8)))
 					if side.left {
 						rail.Left(edgeOffset)
@@ -3943,7 +3949,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					var h ui.Element
 					rail.Children(func() {
 						h = ui.Box(c.Key(fmt.Sprintf("%s-%d", side.probe, id))).
-							Width(hitW).Height(hitH).MaxHeightPercent(88).Center().Cursor(ui.CursorResizeEW)
+							Width(hitW).HeightPercent(theme.ImageResizeHitHeightPct).Center().Cursor(ui.CursorResizeEW)
 						hovered := h.Hovered()
 						dx, _, held := h.Dragged()
 						pillFill := pal.Accent
@@ -3954,7 +3960,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						}
 						h.Children(func() {
 							ui.Box(c).Width(s.scale(theme.ImageResizePillWidth)).
-								Height(s.scale(theme.ImageResizePillHeight)).MaxHeightPercent(100).
+								HeightPercent(theme.ImageResizePillHeightPct).
+								MinHeight(s.scale(theme.ImageResizePillMinHeight)).
+								MaxHeightPercent(100).
 								Radius(theme.RadiusPill).Background(pillFill).IgnoreInput(true)
 						})
 						appUi.Probe(h, side.probe)

@@ -418,7 +418,9 @@ func SpringTo(el ui.Element, key string, target float32) float32 {
 	return el.AnimateTo(key, target, SpringTactile)
 }
 
-// ResizeHandleTransition reveals the resize handle with the selection border.
+// ResizeHandleTransition fades an image resize grip in and out, on hover or
+// when the picture is selected. Position and size stay with the picture:
+// only color and the short enter/exit motion run.
 func ResizeHandleTransition(inward float32) ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}

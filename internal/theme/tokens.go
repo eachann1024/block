@@ -153,9 +153,17 @@ const (
 	ImageSelectBorderWidth float32 = 1.5
 	JumpHighlightBorderW   float32 = 1.5
 	ImageResizeHitWidth    float32 = 18
-	ImageResizeHitHeight   float32 = 56
-	ImageResizePillWidth   float32 = 5
-	ImageResizePillHeight  float32 = 26
+	// ImageResizeHitHeightPct is the drag target's height as a percentage of
+	// the picture, so a long image can be resized from almost any point on
+	// its edge.
+	ImageResizeHitHeightPct float32 = 96
+	ImageResizePillWidth    float32 = 5
+	// ImageResizePillHeightPct is the visible grip as a percentage of the
+	// drag target (about 40% of the picture). ImageResizePillMinHeight keeps
+	// a very flat picture's grip from shrinking to a sliver; the grip is
+	// also capped at the target, so it never grows past the picture.
+	ImageResizePillHeightPct float32 = 42
+	ImageResizePillMinHeight float32 = 26
 
 	// Table border handles, seam splitters & context menu metrics (Scheme A).
 	TableSelectBorderWidth float32 = 1.5
