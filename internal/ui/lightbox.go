@@ -314,6 +314,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		st.FitMode = true
 		st.Zoom = 1.0
 		st.Scroll = ui.ScrollState{}
+		st.panDragging = false
+		st.panMoved = false
 	}
 
 	ui.Overlay(c, func() {
@@ -722,15 +724,12 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							})
 							Probe(fitBtn, id+"-zoom-fit")
 							if fitBtn.Clicked() {
-								if st.FitMode {
-									setActualZoom()
-								} else {
-									setFitZoom()
-								}
+								setFitZoom()
 							}
 						})
 					}
 
+					isImageItem := !item.IsVideo && (item.IsImage || item.IsAnimation)
 					canCopy := canZoom || item.TextPreview != "" || item.OpenURL != ""
 					if cb.OnCopy != nil && canCopy {
 						copiedActive := !st.CopiedUntil.IsZero() && now.Before(st.CopiedUntil)
@@ -762,7 +761,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						}
 					}
 
-					if cb.OnOpenURL != nil && item.OpenURL != "" {
+					if !isImageItem && cb.OnOpenURL != nil && item.OpenURL != "" {
 						openBtn := renderLightboxToolbarIcon(c, id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("在浏览器中打开", "Open in Browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
 						Probe(openBtn, id+"-open-url")
 						if openBtn.Clicked() {
@@ -778,7 +777,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						}
 					}
 
-					if canWinFS && !activeVideo {
+					if canWinFS && !activeVideo && !isImageItem {
 						fsGlyph := svgVidExpand
 						fsTip := theme.Tr("系统全屏", "System Fullscreen")
 						if isWinFS {
