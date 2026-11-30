@@ -1465,6 +1465,61 @@ func (s *Session) scheduleRebuild(c *ui.Context) {
 	c.Invalidate()
 }
 
+func rectContainsPoint(r ui.Rect, x, y float32) bool {
+	return r.W > 0 && r.H > 0 && x >= r.X && x <= r.X+r.W && y >= r.Y && y <= r.Y+r.H
+}
+
+// pointHitsImageChrome reports whether a window point lies on the image,
+// its horizontal resize handles, or the open floating image toolbar.
+func (s *Session) pointHitsImageChrome(id model.BlockID, x, y float32) bool {
+	if r, ok := s.imageRect(id); ok {
+		pad := s.scale(theme.ImageResizeHitWidth) * 0.5
+		grown := r
+		grown.X -= pad
+		grown.W += pad * 2
+		if rectContainsPoint(grown, x, y) {
+			return true
+		}
+	}
+	return s.pointOnImageToolbar(x, y)
+}
+
+func (s *Session) pointOnImageToolbar(x, y float32) bool {
+	if s.readOnly || s.findOpen || s.inlineAI != nil || s.imgResizeBlock != 0 || s.hasMultiBlockSelection() {
+		return false
+	}
+	if s.doc == nil || s.focusedBlock < 0 || s.focusedBlock >= len(s.doc.Blocks) || s.doc.Blocks[s.focusedBlock].Kind != model.BlockImage {
+		return false
+	}
+	bar, ok := s.overlayPanelRects["image-toolbar"]
+	return ok && rectContainsPoint(bar, x, y)
+}
+
+// imageRowBlankClick is an unmodified click whose row is an image while the
+// pointer missed the image, its resize handles, and its toolbar.
+// Shift-clicks stay selection extensions.
+func (s *Session) imageRowBlankClick(idx int, pt ui.Point) bool {
+	if s.lastPressMods&ui.Shift != 0 || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
+		return false
+	}
+	b := &s.doc.Blocks[idx]
+	if b.Kind != model.BlockImage {
+		return false
+	}
+	return !s.pointHitsImageChrome(b.ID, pt.X, pt.Y)
+}
+
+// dismissImageBlockFocus drops image focus and selection so the floating
+// toolbar and selection frame can hide.
+func (s *Session) dismissImageBlockFocus() {
+	s.ClearFocus()
+	s.selAnchor = Position{}
+	s.selHead = Position{}
+	s.tableTextSelBlock = 0
+	s.imagePopBlock = 0
+	s.imagePopKind = ""
+}
+
 func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode, dragged bool, pt ui.Point, readOnly bool) {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return
@@ -1504,6 +1559,9 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			}
 		}
 	}
+	if !dragged && s.pointOnImageToolbar(pt.X, pt.Y) {
+		return
+	}
 	if mode == mouseSelBox && !dragged {
 		firstVis, lastVis := s.firstAndLastVisibleBlocks()
 		if firstVis < 0 {
@@ -1514,7 +1572,11 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			return
 		}
 		if !readOnly && s.isAboveFirstVisibleBlock(pt.Y) {
-			s.FocusBlock(firstVis)
+			if s.imageRowBlankClick(firstVis, pt) {
+				s.dismissImageBlockFocus()
+			} else {
+				s.FocusBlock(firstVis)
+			}
 			s.scheduleRebuild(c)
 			return
 		}
@@ -1540,6 +1602,11 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			return
 		}
 		if k := s.doc.Blocks[idx].Kind; k == model.BlockDivider || k == model.BlockImage || s.isPreviewOnlyCodeBlock(idx) {
+			if k == model.BlockImage && s.imageRowBlankClick(idx, pt) {
+				s.dismissImageBlockFocus()
+				s.scheduleRebuild(c)
+				return
+			}
 			s.FocusBlock(idx)
 			s.focusPreventScroll = true
 			if readOnly && !s.isMindMapBlock(idx) {
@@ -1555,6 +1622,11 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 	}
 
 	idx := clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
+	if !dragged && s.imageRowBlankClick(idx, pt) {
+		s.dismissImageBlockFocus()
+		s.scheduleRebuild(c)
+		return
+	}
 	s.focusedBlock = idx
 	s.tableTextSelBlock = 0
 	if mode == mouseSelText && s.lastPressClicks < 3 && s.hasNonEmptySelection() {
