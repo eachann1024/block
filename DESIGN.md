@@ -44,10 +44,10 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 
 | Role | Font Stack | Size / Line Height | Weight |
 | --- | --- | --- | --- |
-| UI & controls | macOS `SF Pro` (`.SystemUIFont`), CJK fallback `PingFang SC`; Windows `Segoe UI` | `14px / 20px` (baseline) | Regular `400`, controls/nav `460`, group headings `560` |
+| UI & controls | bundled `Geist`, then CJK: macOS `PingFang SC`; Windows `Microsoft YaHei` | `14px / 20px` (baseline) | Regular `400`, controls/nav `460`, group headings `560` |
 | Settings page title | Same as UI stack | `24px / 32px` | `560` |
 | Settings card title | Same as UI stack | `15px / 22px` | `560` |
-| Editor body | Sans `.SystemUIFont`; Serif `LXGW WenKai` / `Songti SC` | `16px` (standard reading measure `672px`–`720px`) | `400` |
+| Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` | `16px` (standard reading measure `672px`–`720px`) | `400` |
 | Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `12px / 14px` | `400` / `500` |
 
 ### Layout & Control Baselines

@@ -700,16 +700,31 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	return base
 }
 
-// DefaultUIFontStack uses SF Pro through system-ui on macOS, with PingFang SC
-// for Simplified Chinese. Other platforms use their own sans-serif defaults.
+// DefaultUIFontStack is the chrome stack: sidebar, title bar, menus,
+// settings, and buttons. Bundled Geist leads for Latin and digits; CJK
+// falls through to the platform faces. On macOS, system-ui stays behind
+// PingFang SC so fullwidth punctuation is not shaped with .AppleSystemUIFont.
 func DefaultUIFontStack() string {
 	switch runtime.GOOS {
 	case "darwin", "js":
-		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC"
+		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC"
 	case "windows":
-		return "Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"
+		return DefaultUIFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"
 	default:
-		return "Inter, Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
+		return DefaultUIFontName + ", " + DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
+	}
+}
+
+// DefaultEditorFontStack is the editor body stack for the default sans-serif
+// mode. Bundled Inter leads, with the same platform CJK fallbacks as the UI.
+func DefaultEditorFontStack() string {
+	switch runtime.GOOS {
+	case "darwin", "js":
+		return DefaultEditorFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC"
+	case "windows":
+		return DefaultEditorFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"
+	default:
+		return DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
 	}
 }
 
@@ -725,7 +740,7 @@ func ResolvedEditorFont() string {
 	f := strings.TrimSpace(edFont)
 	switch f {
 	case "", "system-sans":
-		return DefaultUIFontStack()
+		return DefaultEditorFontStack()
 	case "system-serif":
 		return "LXGW WenKai, LXGW WenKai Screen, Kaiti SC, Songti SC, Source Han Serif SC, Noto Serif CJK SC, SimSun, serif"
 	default:

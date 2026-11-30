@@ -1588,17 +1588,8 @@ func resolvedCodeFontName(families []ui.FontFamily) string {
 	}, defaultCodeFontName())
 }
 
-func defaultBodyFontPrimary(families []ui.FontFamily) string {
-	switch runtime.GOOS {
-	case "darwin", "js":
-		return "SF Pro"
-	case "windows":
-		return "Segoe UI"
-	default:
-		return pickInstalledFont(families, []string{
-			"Inter", "Cantarell", "Ubuntu", "DejaVu Sans", "Noto Sans CJK SC", "Noto Sans SC",
-		}, "System UI")
-	}
+func defaultBodyFontPrimary(_ []ui.FontFamily) string {
+	return theme.DefaultEditorFontName
 }
 
 func defaultFontSuffix() (text string, gap float32) {
