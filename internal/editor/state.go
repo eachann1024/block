@@ -12,6 +12,7 @@ import (
 	"block/internal/files"
 	"block/internal/mindmap"
 	"block/internal/model"
+	"block/internal/theme"
 	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -446,13 +447,15 @@ type Session struct {
 	ctxMenuOwnerKey      string
 	ctxMenuSeq           uint64
 
-	readOnly          bool
-	minimal           bool
-	embedded          bool
-	minCanvasHeight   float32
-	OnPickImages            func(blockID model.BlockID, replace bool)
-	ExtraContextItems       func() []ContextMenuExtra
-	OnOutlineViewModeChange func(mode model.OutlineViewMode)
+	readOnly                 bool
+	minimal                  bool
+	embedded                 bool
+	minCanvasHeight          float32
+	lastFormatColors         *model.LastFormatColors
+	OnPickImages             func(blockID model.BlockID, replace bool)
+	ExtraContextItems        func() []ContextMenuExtra
+	OnOutlineViewModeChange  func(mode model.OutlineViewMode)
+	OnLastFormatColorsChange func(colors model.LastFormatColors)
 }
 
 // ContextMenuExtra describes an extra item appended to the editor canvas context menu.
@@ -931,6 +934,59 @@ func (s *Session) OutlineViewMode() model.OutlineViewMode {
 		return model.OutlineViewAuto
 	}
 	return s.outlineViewMode
+}
+
+func normalizeFormatColorName(raw string, isBG bool) string {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	if name == "" {
+		return ""
+	}
+	if name == "default" {
+		return "default"
+	}
+	if isBG {
+		if _, ok := theme.ResolveNamedBG(name, false); ok {
+			return name
+		}
+		return ""
+	}
+	if _, ok := theme.ResolveNamedFG(name, false); ok {
+		return name
+	}
+	return ""
+}
+
+func normalizeLastFormatColors(colors *model.LastFormatColors) *model.LastFormatColors {
+	if colors == nil {
+		return nil
+	}
+	fg := normalizeFormatColorName(colors.TextColor, false)
+	bg := normalizeFormatColorName(colors.BackgroundColor, true)
+	if fg == "" && bg == "" {
+		return nil
+	}
+	return &model.LastFormatColors{
+		TextColor:       fg,
+		BackgroundColor: bg,
+	}
+}
+
+// SetLastFormatColors updates the remembered text and highlight colors used for
+// right-click quick reuse on the selection toolbar palette button.
+func (s *Session) SetLastFormatColors(colors *model.LastFormatColors) {
+	if s == nil {
+		return
+	}
+	s.lastFormatColors = normalizeLastFormatColors(colors)
+}
+
+// LastFormatColors returns a copy of the remembered text and highlight colors, or nil if unset.
+func (s *Session) LastFormatColors() *model.LastFormatColors {
+	if s == nil || s.lastFormatColors == nil {
+		return nil
+	}
+	cp := *s.lastFormatColors
+	return &cp
 }
 
 func (s *Session) blockHandle(id model.BlockID) *ui.Handle {

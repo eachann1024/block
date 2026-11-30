@@ -3894,7 +3894,56 @@ func (s *Session) ApplyColorOnSelection(fgColor, bgColor *string) {
 	})
 	if pushedUndo {
 		s.markDirty()
+		s.recordLastFormatColors(fgColor, bgColor)
 	}
+}
+
+func (s *Session) recordLastFormatColors(fgColor, bgColor *string) {
+	var next model.LastFormatColors
+	if s.lastFormatColors != nil {
+		next = *s.lastFormatColors
+	}
+	if fgColor != nil {
+		if fg := normalizeFormatColorName(*fgColor, false); fg != "" {
+			next.TextColor = fg
+		}
+	}
+	if bgColor != nil {
+		if bg := normalizeFormatColorName(*bgColor, true); bg != "" {
+			next.BackgroundColor = bg
+		}
+	}
+	if next.TextColor == "" && next.BackgroundColor == "" {
+		return
+	}
+	if s.lastFormatColors != nil && *s.lastFormatColors == next {
+		return
+	}
+	cp := next
+	s.lastFormatColors = &cp
+	if s.OnLastFormatColorsChange != nil {
+		s.OnLastFormatColorsChange(cp)
+	}
+}
+
+// ApplyLastFormatColorsOnSelection reapplies the most recently chosen text and
+// background colors to the current selection. Returns false if no history exists.
+func (s *Session) ApplyLastFormatColorsOnSelection() bool {
+	if s.readOnly || s.doc == nil || !s.hasNonEmptySelection() || s.lastFormatColors == nil {
+		return false
+	}
+	var fgPtr, bgPtr *string
+	if fg := normalizeFormatColorName(s.lastFormatColors.TextColor, false); fg != "" {
+		fgPtr = &fg
+	}
+	if bg := normalizeFormatColorName(s.lastFormatColors.BackgroundColor, true); bg != "" {
+		bgPtr = &bg
+	}
+	if fgPtr == nil && bgPtr == nil {
+		return false
+	}
+	s.ApplyColorOnSelection(fgPtr, bgPtr)
+	return true
 }
 
 func (s *Session) selectionColors() (fgName, bgName string) {

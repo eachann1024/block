@@ -257,27 +257,29 @@ type QuickNoteController struct {
 	GetQuickShortcut     func() string
 	GetQuickZoom         func() float32
 	OnQuickZoomChanged   func(zoom float32)
-	GetQuickBounds       func() *model.SavedWindowBounds
-	OnQuickBoundsChanged func(b model.SavedWindowBounds)
+	GetQuickBounds           func() *model.SavedWindowBounds
+	OnQuickBoundsChanged     func(b model.SavedWindowBounds)
+	OnLastFormatColorsChange func(colors model.LastFormatColors)
 
-	mu              sync.Mutex
-	diskMu          sync.Mutex
-	writeSeq        [quickSlotCount]atomic.Uint64
-	win             *mygo.Window
-	visible         bool
-	activeSlot      int
-	slots           [quickSlotCount]string
-	slotDisk        [quickSlotCount]string
-	slotDiskKnown   [quickSlotCount]bool
-	names           [quickSlotCount]string
-	metaDirty       bool
-	sessions        [quickSlotCount]*editor.Session
-	sessHost        *quickSessionHost
-	lastTrigger     time.Time
-	wheelAccum      float32
-	lastWheelEvent  time.Time
-	lastWheelSwitch time.Time
-	aiDisabled      bool
+	mu               sync.Mutex
+	diskMu           sync.Mutex
+	writeSeq         [quickSlotCount]atomic.Uint64
+	win              *mygo.Window
+	visible          bool
+	activeSlot       int
+	slots            [quickSlotCount]string
+	slotDisk         [quickSlotCount]string
+	slotDiskKnown    [quickSlotCount]bool
+	names            [quickSlotCount]string
+	metaDirty        bool
+	sessions         [quickSlotCount]*editor.Session
+	sessHost         *quickSessionHost
+	lastTrigger      time.Time
+	wheelAccum       float32
+	lastWheelEvent   time.Time
+	lastWheelSwitch  time.Time
+	aiDisabled       bool
+	lastFormatColors *model.LastFormatColors
 	inlineAIRespond func(ctx context.Context, ctxBefore, orig, draft, instruction string, onDelta func(string)) (string, error)
 	zoom            float32
 	notice          string
@@ -322,11 +324,46 @@ func (q *QuickNoteController) initSessionsLocked() {
 		sess.SetMinimal(true)
 		sess.SetDataDir(q.dataDir)
 		sess.SetAIEnabled(!q.aiDisabled)
+		sess.SetLastFormatColors(q.lastFormatColors)
+		sess.OnLastFormatColorsChange = func(colors model.LastFormatColors) {
+			cp := colors
+			q.mu.Lock()
+			q.lastFormatColors = &cp
+			sessions := q.sessions
+			cb := q.OnLastFormatColorsChange
+			q.mu.Unlock()
+			for _, other := range sessions {
+				if other != nil && other != sess {
+					other.SetLastFormatColors(&cp)
+				}
+			}
+			if cb != nil {
+				cb(cp)
+			}
+		}
 		sess.SetInlineAIStreamResponder(q.inlineAIRespond)
 		sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 			q.pickImagesForSlot(slotIdx, blockID, replace)
 		}
 		q.sessions[i] = sess
+	}
+}
+
+// SetLastFormatColors updates the remembered text/background colors across all Quick Note slots.
+func (q *QuickNoteController) SetLastFormatColors(colors *model.LastFormatColors) {
+	var cp *model.LastFormatColors
+	if colors != nil {
+		c := *colors
+		cp = &c
+	}
+	q.mu.Lock()
+	q.lastFormatColors = cp
+	sessions := q.sessions
+	q.mu.Unlock()
+	for _, sess := range sessions {
+		if sess != nil {
+			sess.SetLastFormatColors(cp)
+		}
 	}
 }
 

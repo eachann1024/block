@@ -553,15 +553,18 @@ func applyThemeFromState(st model.AppState) {
 }
 
 func (w *Workspace) newEditorSession(cleanPath string, doc *model.Doc) *editor.Session {
-	return w.newEditorSessionWithOutlineView(cleanPath, doc, w.State().OutlineView)
+	st := w.State()
+	return w.newEditorSessionWithOutlineView(cleanPath, doc, st.OutlineView, st.LastFormatColors)
 }
 
-func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode) *editor.Session {
+func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode, lastColors *model.LastFormatColors) *editor.Session {
 	sess := editor.NewSession(cleanPath, doc, w.codec, w)
 	sess.SetDataDir(w.dataDir)
 	sess.SetAIEnabled(w.ai.Enabled())
 	sess.SetOutlineViewMode(outlineView)
 	sess.OnOutlineViewModeChange = w.setOutlineViewMode
+	sess.SetLastFormatColors(lastColors)
+	sess.OnLastFormatColorsChange = w.setLastFormatColors
 	sess.SetInlineAIStreamResponder(w.inlineAIStreamRespond)
 	sess.SetAnnotationAIResponder(w.annotationAIRespond)
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
@@ -891,6 +894,8 @@ func (w *Workspace) wireQuickNoteCallbacks() {
 		return
 	}
 	w.quick.SetAIEnabled(w.ai.Enabled())
+	w.quick.SetLastFormatColors(w.State().LastFormatColors)
+	w.quick.OnLastFormatColorsChange = w.setLastFormatColors
 	w.quick.SetInlineAIStreamResponder(func(ctx context.Context, ctxText, orig, draft, instruction string, _ func(string)) (string, error) {
 		out, err := w.inlineAIStreamRespond(ctx, ctxText, orig, draft, instruction, nil)
 		if ctx.Err() != nil {
@@ -2132,7 +2137,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 		sess.SetDoc(doc)
 		sess.MarkSaved()
 	} else {
-		w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView)
+		w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors)
 	}
 	w.sessions[clean].SetDiskFingerprint(fingerprint)
 	w.bumpDiskWriteSeqLocked(clean)
@@ -4885,6 +4890,31 @@ func (w *Workspace) setOutlineViewMode(mode model.OutlineViewMode) {
 		sess.SetOutlineViewMode(mode)
 	}
 	w.RequestRedraw()
+}
+
+func (w *Workspace) setLastFormatColors(colors model.LastFormatColors) {
+	cp := colors
+	w.mu.Lock()
+	w.state.LastFormatColors = &cp
+	sessions := make([]*editor.Session, 0, len(w.sessions))
+	for _, sess := range w.sessions {
+		if sess != nil {
+			sessions = append(sessions, sess)
+		}
+	}
+	quick := w.quick
+	w.mu.Unlock()
+
+	w.updateStateAsync(func(st *model.AppState) {
+		c := cp
+		st.LastFormatColors = &c
+	})
+	for _, sess := range sessions {
+		sess.SetLastFormatColors(&cp)
+	}
+	if quick != nil {
+		quick.SetLastFormatColors(&cp)
+	}
 }
 
 func (w *Workspace) onAIEnabledChanged(enabled bool) {

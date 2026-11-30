@@ -212,6 +212,39 @@ func normalizeState(st *model.AppState) {
 		}
 		st.BrandDeco.Motion = ""
 	}
+
+	if st.LastFormatColors != nil {
+		fg := normalizeFormatColorName(st.LastFormatColors.TextColor, false)
+		bg := normalizeFormatColorName(st.LastFormatColors.BackgroundColor, true)
+		if fg == "" && bg == "" {
+			st.LastFormatColors = nil
+		} else {
+			st.LastFormatColors = &model.LastFormatColors{
+				TextColor:       fg,
+				BackgroundColor: bg,
+			}
+		}
+	}
+}
+
+func normalizeFormatColorName(raw string, isBG bool) string {
+	name := strings.ToLower(strings.TrimSpace(raw))
+	if name == "" {
+		return ""
+	}
+	if name == "default" {
+		return "default"
+	}
+	if isBG {
+		if _, ok := theme.ResolveNamedBG(name, false); ok {
+			return name
+		}
+		return ""
+	}
+	if _, ok := theme.ResolveNamedFG(name, false); ok {
+		return name
+	}
+	return ""
 }
 
 func loadStateLocked(path string) (model.AppState, error) {

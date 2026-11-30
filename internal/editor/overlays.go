@@ -873,6 +873,10 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 						if btn.Clicked() {
 							s.runToolbarItem(it.Kind, false)
 						}
+						if it.Kind == tbPalette && btn.RightClicked() {
+							s.toolbarPop = ""
+							s.ApplyLastFormatColorsOnSelection()
+						}
 					} else {
 						btn := appUi.IconButton(c, it.Icon, appUi.IconButtonOptions{
 							ID:           it.ID,
