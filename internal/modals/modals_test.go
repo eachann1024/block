@@ -813,8 +813,8 @@ func TestDefaultBodyFontShowsFirstFontWithMutedDefaultSuffix(t *testing.T) {
 	if strings.Contains(primary, "+") || strings.Contains(primary, "HarmonyOS") {
 		t.Fatalf("expected only primary font name without fallback chain, got %q", primary)
 	}
-	if !tt.HasText(primary) || !tt.HasText("（默认）") {
-		t.Fatalf("expected default body font trigger to render %q and muted '（默认）'", primary)
+	if !tt.HasText(primary) || tt.HasText("（默认）") {
+		t.Fatalf("expected default body font trigger to render only %q", primary)
 	}
 	if tt.HasText("HarmonyOS Sans SC") {
 		t.Fatal("did not expect fallback font 'HarmonyOS Sans SC' in closed trigger label")
@@ -829,7 +829,7 @@ func TestDefaultBodyFontShowsFirstFontWithMutedDefaultSuffix(t *testing.T) {
 	if m.fontPickerOpen != "body" {
 		t.Fatal("expected body font picker popover to open")
 	}
-	if full := defaultBodyFontLabel(m.fontFamilies); full != primary+"（默认）" {
+	if full := defaultBodyFontLabel(m.fontFamilies); full != primary {
 		t.Fatalf("unexpected default body font label in zh: %q", full)
 	}
 }
