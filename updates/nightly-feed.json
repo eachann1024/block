@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T04:31:19.098Z",
-  "latest_version": "1.0.990",
-  "latest_tag": "v1.0.990",
+  "updated_at": "2026-12-01T04:57:57.711Z",
+  "latest_version": "1.0.991",
+  "latest_tag": "v1.0.991",
   "releases": [
+    {
+      "version": "1.0.991",
+      "tag": "v1.0.991",
+      "published_at": "2026-12-01T04:57:56Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.991",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "侧边栏：文件夹切换器打开时仅高亮当前文件夹，不再显示边框。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Sidebar: The folder switcher now highlights the selected folder without showing a border."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-macos-arm64.dmg",
+          "size": 24694159,
+          "sha256": "2c6a8538c677ac81b8c8362b2c662fc38ffda5b5962f8153302adb15becafb82"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-macos-x64.dmg",
+          "size": 26792586,
+          "sha256": "16006a187e9d8bda5d4b94b4b89ebf947ca68fe6f0816ce9e8a8e901509ca40d"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-windows-x64-setup.exe",
+          "size": 21911809,
+          "sha256": "119c3083e47121994ce8ab9754edf1d76b0215c9960c391a129cea8b2c5dec55"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-linux-x64.deb",
+          "size": 17226238,
+          "sha256": "234ee60921f98378002d715bd8fba0ac0fcdc75c36bdd540a731e322167a1cec"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-linux-x64.AppImage",
+          "size": 31762936,
+          "sha256": "3fe05569db85a519851f32134e6a9f52af2f35872ec978d8178a3c317d3981cd"
+        }
+      ]
+    },
     {
       "version": "1.0.990",
       "tag": "v1.0.990",
@@ -68,38 +126,7 @@
           "Lightbox: Dark-mode overlay shadows now come from a single shared definition, with no visible change in appearance."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.990/block-macos-arm64.dmg",
-          "size": 24694203,
-          "sha256": "672aba884cda7e385bb76cd839191b8faa4c1d368ffae4bebd07b36f87e7c199"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.990/block-macos-x64.dmg",
-          "size": 26792693,
-          "sha256": "19aafada200b1bef038211c81a3afc201b48c856fb22dc693b4c08f627c9aa4f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.990/block-windows-x64-setup.exe",
-          "size": 21911893,
-          "sha256": "b5a2ee016c9020a28b6d9c417e444d596834cfa7a7b1c62a52c0ed1eccd1bc87"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.990/block-linux-x64.deb",
-          "size": 17226734,
-          "sha256": "4b3bcf57cb5affc86deb02a25ee9e9689ab8fd139611cedff71df218f70ffe8f"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.990/block-linux-x64.AppImage",
-          "size": 31758840,
-          "sha256": "7eadf466540546e6b6c02ef05764c55abb02a7f70bb6c81a8b0e86010c147215"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.989",
@@ -1698,37 +1725,6 @@
         "other": [
           "CI: Fixed shortcut command key mappings on Linux and pinned the smoke test interface to Chinese to prevent automated test failures."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.938",
-      "tag": "v1.0.938",
-      "published_at": "2026-11-26T12:26:32Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.938",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件商店：新增支持 YAML 的笔记标签管理插件。"
-        ],
-        "improvements": [
-          "插件商店：提供可离线安装的内置标签管理插件。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Store: A new Tag Manager plugin supporting YAML is now available."
-        ],
-        "improvements": [
-          "Plugin Store: The built-in Tag Manager plugin is now available for offline installation."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
