@@ -177,6 +177,13 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 
 	const lightboxImageWindow = 16
 	activeIdx := s.lightbox.Index
+	// Resolve the active item first so neighbours never take its decode slot or
+	// player budget.
+	if active := entries[activeIdx]; active.isVideo {
+		s.resolveVideoPlayerFor(active.src, true)
+	} else {
+		s.resolveImageSource(active.src)
+	}
 	items := make([]appUi.LightboxItem, len(entries))
 	for i, entry := range entries {
 		name := entry.alt
@@ -245,9 +252,11 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 					item.Meta = fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)
 				}
 			} else {
+				_, pathErr := media.RelativePath(s.mediaDir(), entry.src)
 				s.imageMu.Lock()
-				item.Loading = s.imageLoading[entry.src]
-				item.Unavailable = s.imageFailed[entry.src]
+				item.Unavailable = s.imageFailed[entry.src] || pathErr != nil
+				// Queued for a decode slot counts as loading, not as failed.
+				item.Loading = !item.Unavailable && (dist <= lightboxImageWindow || s.imageLoading[entry.src])
 				s.imageMu.Unlock()
 			}
 		}
