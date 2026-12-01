@@ -58,11 +58,8 @@ type TabMenuState struct {
 	pluginZoneW      float32
 	pluginInlineN    int
 	pluginLimitReady bool
-	// tabsNeedW is the tab cell width that shows every multi-tab title in full;
-	// TitlebarNeedW adds the tail with all plugins folded. When the docked sidebar
-	// leaves less than that, the sidebar yields before tabs get squeezed.
+	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
 	tabsNeedW       float32
-	TitlebarNeedW   float32
 	lastViewportW   float32
 	revealActiveTab bool
 

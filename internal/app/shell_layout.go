@@ -32,9 +32,6 @@ type ShellInput struct {
 	ChatVisible     bool
 	ChatFullscreen  bool
 	ChatDesiredW    float32
-	// TitlebarNeedW is the titlebar width (right of the sidebar) that keeps every tab
-	// title whole with plugin buttons folded; 0 means no requirement.
-	TitlebarNeedW float32
 }
 
 // ShellLayout describes the resolved responsive split layout.
@@ -107,7 +104,8 @@ func ChatLimit(windowW, sidebarW float32, sidebarCollapsed bool, chatMin, chatMa
 //     shrinking down toward ChatMinW (320) only after the file tree has yielded.
 //  3. The yielded file tree remains reachable as a floating drawer when SidebarPinned.
 //  4. Settings blocks AI panel and enforces SettingsFloor (680).
-//  5. The file tree also steps aside before titlebar tabs get squeezed (TitlebarNeedW).
+//
+// Open tabs never affect the sidebar: crowded tabs shrink, then scroll.
 func ResolveShellLayout(in ShellInput) ShellLayout {
 	winW := in.WindowWidth
 	if winW <= 0 {
@@ -119,7 +117,6 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 	sbW := ClampSidebarWidth(in.SidebarDesiredW)
 	desiredChat := ClampChatWidth(in.ChatDesiredW)
-	titlebarFits := in.TitlebarNeedW <= 0 || sbW+in.TitlebarNeedW <= winW+0.5
 
 	out := ShellLayout{
 		ContentFloor: floor,
@@ -130,7 +127,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	chatVis := in.ChatVisible && !in.InSettings
 	if !chatVis || in.ChatFullscreen {
 		if in.SidebarVisible {
-			if sbW+floor <= winW+0.5 && titlebarFits {
+			if sbW+floor <= winW+0.5 {
 				out.SidebarDocked = true
 			} else {
 				out.SidebarYielded = true
@@ -155,7 +152,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	threeColFloor := max(floor, ThreeColumnNoteFloor)
-	canDockSidebar := in.SidebarVisible && sbW+threeColFloor+ChatMinW <= winW+0.5 && titlebarFits
+	canDockSidebar := in.SidebarVisible && sbW+threeColFloor+ChatMinW <= winW+0.5
 	if canDockSidebar {
 		out.SidebarDocked = true
 	} else if in.SidebarVisible {
