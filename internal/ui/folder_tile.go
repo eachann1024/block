@@ -149,12 +149,14 @@ func FolderInputTile(c *ui.Context, id string, draft *string, placeholder, label
 		Border(1, pal.Accent).
 		Children(func() {
 			icons.Draw(c, icons.Folder, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
-			in = ui.TextInput(c.Key(id), draft).
+			// Unstyled input: the tile itself is the field frame.
+			in = ui.TextInputBase(c.Key(id), draft).
 				Placeholder(placeholder).
 				PlaceholderColor(pal.Placeholder).
 				Label(label).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(pal.Text).CaretColor(pal.Accent).
+				Height(theme.LineBody).Padding(0).FocusRing(false).
 				FillWidth().MinWidth(0).AutoFocus()
 			Probe(in, id)
 		})

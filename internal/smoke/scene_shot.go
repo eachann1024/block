@@ -298,7 +298,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "settings":
 		ws.OpenSettings("appearance")
-	case "settings-folders", "settings-folders-en":
+	case "settings-folders", "settings-folders-en", "settings-folders-input", "settings-folders-typed":
 		ignoredA := filepath.Join(nbDir, "TeamA", "Archive")
 		ignoredB := filepath.Join(nbDir, "TeamB", "Archive")
 		if err := os.MkdirAll(ignoredA, 0o755); err != nil {
@@ -327,6 +327,17 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 		theme.SetDark(dark)
 		tt.SetDark(dark)
+		if scene == "settings-folders-input" || scene == "settings-folders-typed" {
+			tt.Frame()
+			tt.Advance(300 * time.Millisecond)
+			tt.Frame()
+			if err := clickTarget(tt, "settings-folder-rule-add"); err != nil {
+				return SceneShotResult{}, err
+			}
+			if scene == "settings-folders-typed" {
+				tt.Type("node_modules")
+			}
+		}
 	case "store":
 		ws.OpenSettings(modals.TabAppStore)
 	case "export":
@@ -364,7 +375,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-folders, settings-folders-en, store, export, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
 	}
 
 	tt.Frame()
