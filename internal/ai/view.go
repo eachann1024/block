@@ -1011,7 +1011,7 @@ func trailingMetaBadge(cUI *ui.Context, tag string) {
 	if tag == "" {
 		return
 	}
-	ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
+	ui.Row(cUI).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 		bui.MetaBadge(cUI, tag)
 	})
 }
@@ -1153,7 +1153,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					rowID := "ai-provider-row-" + p.ID
 					toggleID := "ai-provider-toggle-" + p.ID
 
-					ui.Column(cUI.Key("prov-item-"+p.ID)).FillWidth().MinWidth(0).Children(func() {
+					ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0).Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
@@ -1186,7 +1186,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 								if p.Host != "" && secW >= 380 {
 									ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 								}
 								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
@@ -1289,7 +1289,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						verTag = theme.Tr("未检测到 CLI", "CLI not found")
 					}
 
-					ui.Column(cUI.Key("ag-item-"+suffix)).FillWidth().MinWidth(0).Children(func() {
+					ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0).Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
@@ -1306,7 +1306,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						}
 
 						row.Children(func() {
-							selBtn := ui.ButtonBase(cUI.Key(cardID)).Grow(1).MinWidth(0).Height(theme.SettingsListRowHeight).
+							selBtn := ui.ButtonBase(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
 								Gap(theme.Space10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(lbl)
 							bui.Probe(selBtn, cardID)
 							selBtn.Children(func() {
@@ -1322,14 +1322,14 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								toggleExpand()
 							}
 
-							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 								delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
 									ID:      "ai-agent-delete-" + suffix,
 									Label:   theme.Tr("移除 Agent", "Remove Agent"),
 									Tooltip: theme.Tr("移除 Agent", "Remove Agent"),
 									Variant: bui.IconPlain,
 									Danger:  true,
-								})
+								}).Shrink(0)
 								if !rowHov && !delAg.Hovered() {
 									delAg.Opacity(0)
 								}
@@ -1349,7 +1349,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 									chev = icons.ChevronUp
 									chevLbl = theme.Tr("收起", "Collapse")
 								}
-								chevBtn := ui.ButtonBase(cUI.Key(cardID+"-chev")).Size(theme.HeightChrome, theme.HeightChrome).
+								chevBtn := ui.ButtonBase(cUI.Key(cardID+"-chev")).Size(theme.HeightChrome, theme.HeightChrome).Shrink(0).
 									Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(chevLbl + " " + lbl)
 								if chevBtn.Hovered() {
 									chevBtn.Background(pal.Hover)
@@ -2296,7 +2296,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 						bui.Probe(btn, rowID)
 						btn.Children(func() {
-							ui.Row(cUI).Gap(10).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+							ui.Row(cUI).Gap(10).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
 								ui.Box(cUI).Size(28, 28).Shrink(0).Center().Radius(theme.RadiusSM).
 									Background(ais.CapsuleBG).Children(func() {
 									icons.Brand(cUI, k, 16, pal.Text)
@@ -2305,9 +2305,11 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 									Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 							})
 
-							ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+							ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 								trailingMetaBadge(cUI, badge)
-								icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
+								ui.Box(cUI).Shrink(0).Center().Children(func() {
+									icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
+								})
 							})
 						})
 						if btn.Clicked() {
@@ -2429,10 +2431,10 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
 						})
 						pathText := ui.Text(cUI, binPath).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						bui.Tooltip(cUI, pathText, binPath)
 					} else {
-						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
 							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
 							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 						})
@@ -2444,7 +2446,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 						Padding(6, 10).Radius(theme.RadiusSM).Background(pal.Card).Children(func() {
 						ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
-							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						cpLbl := theme.Tr("复制", "Copy")
 						cpIc := icons.Copy
 						if copiedCmd == actionCmd {
@@ -2663,7 +2665,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 			trig.Children(func() {
 				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 					icons.Brand(cUI, kind, theme.IconAction, pal.Text)
-					ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 				})
 				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 					trailingMetaBadge(cUI, thinkLbl)

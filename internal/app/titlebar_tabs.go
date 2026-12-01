@@ -445,7 +445,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 			if dirSuffix != "" {
 				ui.Text(c, dirSuffix).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
 					FontWeight(theme.WeightRegular).TextColor(pal.MenuMuted).
-					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 			}
 		})
 		// The close slot is always reserved so a pill never changes width on hover.

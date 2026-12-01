@@ -2247,7 +2247,7 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 			ui.Text(c.Key("path-tip-dest"), tip.display).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightRegular).TextColor(pal.TooltipMuted).
-				SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+				SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 		})
 	})
 }

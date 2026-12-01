@@ -946,7 +946,7 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				meta += " · " + stage.Route
 			}
 			ui.Text(uiCtx, meta).
-				FillWidth().MinWidth(0).SingleLine().Ellipsis("…").
+				FillWidth().MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle().
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary)
 

@@ -189,14 +189,15 @@ func FileExtBadge(c *ui.Context, ext string, active bool) {
 	})
 }
 
-// MetaBadge renders an Ocean Paper compact metadata pill (e.g. HTML, UTF-8, 只读)
-// using the default UI font stack so mixed CJK and Latin labels stay legible.
+// MetaBadge renders an Ocean Paper compact metadata pill (e.g. HTML, UTF-8, version tags)
+// using the default UI font stack. It sizes to its content and middle-truncates only when
+// constrained by its parent row.
 func MetaBadge(c *ui.Context, label string) {
 	if label == "" {
 		return
 	}
 	pal := theme.Ocean()
-	ui.Row(c).Height(theme.KeycapHeight).MinWidth(0).MaxWidth(88).PaddingX(theme.Space6).
+	ui.Row(c).Height(theme.KeycapHeight).MinWidth(0).Shrink(1).PaddingX(theme.Space6).
 		Radius(theme.RadiusXS).Background(pal.MenuHover).
 		AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).
@@ -204,8 +205,10 @@ func MetaBadge(c *ui.Context, label string) {
 			FixedLineHeight(theme.LineMeta).
 			FontWeight(theme.WeightControl).
 			TextColor(pal.TextSecondary).
+			Shrink(1).
 			MinWidth(0).
 			SingleLine().
-			Ellipsis("…")
+			Ellipsis("…").
+			TruncateMiddle()
 	})
 }

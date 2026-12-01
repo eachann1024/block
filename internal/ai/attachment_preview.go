@@ -267,7 +267,7 @@ func (c *Controller) renderUserMessageAttachments(cUI *ui.Context, pal theme.Pal
 		row.Children(func() {
 			for i, fa := range files {
 				pillID := fmt.Sprintf("user-att-file-%d-%d-%d", convID, msgIdx, fa.idx)
-				pill := ui.ButtonBase(cUI.Key(pillID)).Height(theme.HeightCompact).MaxWidth(theme.AIAttachFileChipMaxW).
+				pill := ui.ButtonBase(cUI.Key(pillID)).Height(theme.HeightCompact).MaxWidthPercent(100).MinWidth(0).
 					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
 					Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(fa.att.Name)
 				hovered := pill.Hovered()
@@ -287,7 +287,7 @@ func (c *Controller) renderUserMessageAttachments(cUI *ui.Context, pal theme.Pal
 				pill.Children(func() {
 					icons.DrawAnimated(cUI, icons.Note, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
 					ui.Text(cUI, fa.att.Name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-						TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 					if sz := formatAttachmentSize(fa.att.Size); sz != "" {
 						ui.Text(cUI, sz).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 					}
@@ -346,7 +346,7 @@ func (c *Controller) renderMessageImageTile(
 			ui.Column(cUI).Center().Gap(theme.Space4).Padding(theme.Space8).Children(func() {
 				icons.Draw(cUI, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 				ui.Text(cUI, att.Name).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
-					MaxWidth(max(w-theme.Space16, 40)).SingleLine().Ellipsis("…")
+					MaxWidth(max(w-theme.Space16, 40)).SingleLine().Ellipsis("…").TruncateMiddle()
 			})
 		}
 	})
@@ -455,7 +455,7 @@ func (c *Controller) renderComposerImageTile(cUI *ui.Context, pal theme.Palette,
 
 func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, ais theme.AISurfaceColors, idx int, att model.Attachment) {
 	id := fmt.Sprintf("chip-att-%d", idx)
-	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space4).
+	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).MaxWidthPercent(100).MinWidth(0).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space4).
 		AlignItems(ui.Center).Radius(theme.RadiusMD)
 	hovered := chip.Hovered()
 	border := ais.CapsuleBorder
@@ -468,15 +468,15 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 	bui.Probe(chip, "ai-attachment-chip")
 
 	chip.Children(func() {
-		openBtn := ui.ButtonBase(cUI.Key(id + "-open")).FillHeight().Gap(theme.Space6).AlignItems(ui.Center).
+		openBtn := ui.ButtonBase(cUI.Key(id + "-open")).FillHeight().Shrink(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer).Label(theme.Tr("查看 ", "Preview ") + att.Name)
 		c.attachFileTooltip(cUI, openBtn, att, 0, 0, false, theme.Tr("点击查看详情", "Click to preview"))
 		openBtn.Children(func() {
 			icons.DrawAnimated(cUI, icons.Note, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
 			ui.Text(cUI, att.Name).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
-				TextColor(pal.Text).SingleLine().MaxWidth(164).Ellipsis("…")
+				TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 			if sz := formatAttachmentSize(att.Size); sz != "" {
-				ui.Text(cUI, sz).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+				ui.Text(cUI, sz).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 			}
 		})
 		if openBtn.Clicked() {
@@ -490,7 +490,7 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 			Size:     theme.HeightMicro - theme.Space2,
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusXS,
-		})
+		}).Shrink(0)
 		if xBtn.Clicked() {
 			c.removeDraftAttachment(att)
 			c.mu.Lock()

@@ -116,7 +116,9 @@ func RenderPage(
 					SingleLine().
 					Ellipsis("…")
 				if page.Status != "" {
-					renderStatusText(c, page.Status)
+					ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
+						renderStatusText(c, page.Status)
+					})
 				}
 			})
 			if len(page.HeaderActions) > 0 {
@@ -187,7 +189,7 @@ func renderStatusTextWithTone(c *ui.Context, text, tone string) {
 	case "warning", "warn":
 		textCol = pal.Warning
 	}
-	wrap := ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MaxWidth(280).MinWidth(0).Shrink(1)
+	wrap := ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(1)
 	bui.WrappedTooltip(c, wrap, text)
 	wrap.Children(func() {
 		if showDot {
@@ -743,8 +745,11 @@ func renderItem(
 							textCol = pal.Text
 						}
 						icons.DrawAnimated(c, icons.Folder, theme.IconAction, icCol, boxHover || boxPress)
-						ui.Text(c, displayPath).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						pathText := ui.Text(c, displayPath).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(textCol).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						if path != "" {
+							pathText.TruncateMiddle()
+						}
 					})
 					if !disabled && pathBox.Clicked() {
 						bindings.PickDirectory(item.ID, item.Label)
@@ -769,7 +774,7 @@ func renderItem(
 			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 				if path != "" {
 					folder := ui.Text(c.Key("plugin-folder-name-"+pluginID+"-"+item.ID), filepath.Base(path)).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
 					bui.WrappedTooltip(c, folder, path)
 				}
 				folderIc := icons.Folder
@@ -1510,9 +1515,9 @@ func renderLogTimeline(
 							ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space6).Padding(theme.Space2, 0, 0, 0).Children(func() {
 								for _, tag := range e.Tags {
 									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
-										Background(pal.Shell).AlignItems(ui.Center).MaxWidth(360).Children(func() {
+										Background(pal.Shell).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
 										ui.Text(c, tag).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
+											TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 									})
 								}
 							})
@@ -1585,7 +1590,7 @@ func renderLogThumbZoomOverlay(
 				ui.Row(c).Width(drawW).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					if strings.TrimSpace(fileName) != "" {
 						ui.Text(c, fileName).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 					}
 					if sw > 0 && sh > 0 {
 						dims := fmt.Sprintf("%d×%d", int(math.Round(float64(sw))), int(math.Round(float64(sh))))

@@ -244,7 +244,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 							FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
 						ui.Text(c, updaterVersionLabel(snap)).Font("monospace").
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 					})
 				})
 
@@ -461,7 +461,7 @@ func renderVersionHangingList(
 					Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 				ui.Text(c, "v"+entry.Version).Font("monospace").FontSize(theme.FontSmall).
 					FixedLineHeight(theme.LineBody).FontWeight(theme.WeightMono).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+					TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 			})
 
 			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {

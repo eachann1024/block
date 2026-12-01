@@ -812,7 +812,7 @@ func renderStoreDetailMeta(c *ui.Context, entry plugins.StoreAppEntry, locale st
 func renderStoreDetailRepoLink(c *ui.Context, repo string) {
 	pal := theme.Ocean()
 	link := ui.ButtonBase(c.Key("app-store-detail-repo")).Height(theme.HeightMicro).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).
-		Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(repo).MinWidth(0)
+		Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(repo).MinWidth(0).Shrink(1)
 	bg := ui.Transparent
 	if link.Pressed() {
 		bg = pal.Selected
@@ -823,7 +823,7 @@ func renderStoreDetailRepoLink(c *ui.Context, repo string) {
 	link.Children(func() {
 		icons.DrawAnimated(c, icons.TbLink, theme.IconInline, pal.TintedIconColors(pal.Link), link.Hovered() || link.Pressed())
 		ui.Text(c, repo).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).TextColor(pal.Link).
-			SingleLine().Ellipsis("…").MinWidth(0)
+			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 	})
 	if link.Clicked() {
 		c.OpenURL("https://github.com/" + repo)

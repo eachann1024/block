@@ -875,7 +875,7 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 		label = "/" + name
 		ic = icons.Sparkles
 	}
-	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD)
+	chip := ui.Row(cUI.Key(id)).Height(theme.HeightCompact).MaxWidthPercent(100).MinWidth(0).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD)
 	hovered := chip.Hovered()
 	border := ais.CapsuleBorder
 	bg := ais.CapsuleBG
@@ -886,14 +886,14 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 	bui.AnimateSurfaceColors(chip, bg, border, true)
 	chip.Children(func() {
 		icons.DrawAnimated(cUI, ic, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
-		ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().MaxWidth(180).Ellipsis("…")
+		ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       id + "-x",
 			Label:    theme.Tr("移除 ", "Remove ") + label,
 			Size:     theme.HeightMicro - theme.Space2,
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusXS,
-		})
+		}).Shrink(0)
 		if xBtn.Clicked() {
 			c.mu.Lock()
 			if isRef {
@@ -968,7 +968,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	btn.Children(func() {
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			icons.Brand(cUI, kind, theme.IconMicro, pal.TextSecondary)
-			ui.Text(cUI, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(cUI, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 			trailingMetaBadge(cUI, thinkLbl)

@@ -323,7 +323,7 @@ func RenderStorageTreemap(
 					}
 					row.Children(func() {
 						nameEl := ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						WrappedTooltip(c, nameEl, tip)
 						ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
 							if e.Count > 1 {

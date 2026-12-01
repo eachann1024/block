@@ -408,7 +408,7 @@ func renderExternalPathBar(
 						cur.Children(func() {
 							ui.Text(c, seg.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightRegular).TextColor(pal.Text).
-								Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+								Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						})
 						continue
 					}

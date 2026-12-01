@@ -594,7 +594,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					ui.Text(c, displayName).
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightControl).TextColor(titleFG).
-						SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+						SingleLine().Ellipsis("…").TruncateMiddle().Shrink(1).MinWidth(0)
 
 					if item.Meta != "" {
 						ui.Text(c, item.Meta).
@@ -1639,7 +1639,7 @@ func renderLightboxStatusCard(
 		ui.Text(c, name).
 			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
-			SingleLine().Ellipsis("…").MaxWidth(theme.EmptyActionWidth - theme.Space24*2)
+			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(theme.EmptyActionWidth - theme.Space24*2)
 		if meta != "" {
 			ui.Text(c, meta).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -1740,7 +1740,7 @@ func renderLightboxFileCard(
 		ui.Text(c, displayName).
 			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
-			SingleLine().Ellipsis("…").MaxWidth(max(cardW-theme.Space24*2, 1))
+			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(max(cardW-theme.Space24*2, 1))
 		if item.Meta != "" {
 			ui.Text(c, item.Meta).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).

@@ -64,7 +64,7 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 			ui.Text(c, s.Name).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				FontWeight(theme.WeightRegular).TextColor(pal.Text).
-				SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+				SingleLine().MinWidth(0).Shrink(1).Ellipsis("…").TruncateMiddle()
 			if s.Shown {
 				ui.Text(c, theme.Tr("显示", "Shown")).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).

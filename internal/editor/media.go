@@ -855,7 +855,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				icons.Duo(c, icons.Video, theme.IconChrome, !unavailable)
 			}
 			ui.Text(c, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…").TruncateMiddle()
 			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				vidIc := icons.Video
 				btn := appUi.ActionButton(c, fmt.Sprintf("preview-video-%d", id), label, &vidIc, appUi.ButtonPrimary, asset.Loading || unavailable)
@@ -896,7 +896,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			badge.Children(func() {
 				ui.Text(c, "▶").FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Accent).SingleLine()
 			})
-			ui.Text(c, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+			ui.Text(c, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
 		openBtn := appUi.IconButton(c, icons.LinkOpen, appUi.IconButtonOptions{
 			ID:       fmt.Sprintf("vid-open-%d", id),

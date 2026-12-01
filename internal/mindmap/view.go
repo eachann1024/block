@@ -6573,7 +6573,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 									pathLabel = dir + "/"
 								}
 								ui.Text(c, pathLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
-									SingleLine().Ellipsis("…")
+									SingleLine().Ellipsis("…").TruncateMiddle()
 							})
 						})
 						if row.Clicked() {

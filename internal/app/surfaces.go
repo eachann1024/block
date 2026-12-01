@@ -518,7 +518,7 @@ func (s *TabSurface) Render(
 						ui.Row(c).Width(captionW).Height(20).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, filepath.Base(s.Path)).
 								FontSize(theme.FontBody).TextColor(pal.TextSecondary).
-								Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
 								blockui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
 							})

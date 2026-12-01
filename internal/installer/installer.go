@@ -469,7 +469,7 @@ func (s *setup) render(c *ui.Context) {
 				return
 			}
 			ui.Text(c, snap.dir).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
+				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
 			change := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID:          "setup-change-dir",
 				Label:       s.tr.changeLocation,

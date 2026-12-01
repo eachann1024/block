@@ -890,7 +890,7 @@ func renderPageStat(c *ui.Context, st PageMenuStat) {
 			}
 		}
 		if len(badges) > 0 {
-			ui.Row(c).Gap(theme.Space4).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Gap(theme.Space4).Shrink(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
 				for _, b := range badges {
 					blockui.MetaBadge(c, b)
 				}
@@ -898,7 +898,7 @@ func renderPageStat(c *ui.Context, st PageMenuStat) {
 			return
 		}
 		ui.Text(c, st.Value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
+			TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 	})
 }
 

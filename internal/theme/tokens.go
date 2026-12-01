@@ -390,7 +390,6 @@ const (
 	AIAttachSingleMaxH         float32 = 176
 	AIAttachSingleMinSide      float32 = 64
 	AIAttachGridThumb          float32 = 84
-	AIAttachFileChipMaxW       float32 = 220
 	LightboxToolbarHeight      float32 = 40
 	LightboxFilmstripThumb     float32 = 40
 	LightboxStagePad           float32 = 28
