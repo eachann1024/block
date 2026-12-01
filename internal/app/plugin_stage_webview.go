@@ -48,12 +48,85 @@ const pluginStagePreloadScript = `(() => {
     onEvent: (fn) => window.mygo.on("block:stage-event", fn),
     close: () => window.mygo.call("blockView.Close"),
   });
+  const apply = (v) => {
+    const root = document.documentElement;
+    if (!root || !v) return;
+    root.style.setProperty("--stage-titlebar-height", v.height + "px");
+    root.style.setProperty("--stage-inset-left", v.left + "px");
+    root.style.setProperty("--stage-inset-right", v.right + "px");
+  };
+  apply(__BLOCK_STAGE_CHROME__);
+  document.addEventListener("DOMContentLoaded", () => {
+    apply(__BLOCK_STAGE_CHROME__);
+    window.mygo.on("block:stage-chrome", apply);
+    window.mygo.call("blockView.GetChrome").then(apply, () => {});
+  }, { once: true });
 })();`
+
+// stageChrome is the room the window controls take over a stage page. MyGo
+// reports it only to a window's own page, so the host relays it to stage
+// WebViews as --stage-* CSS variables.
+type stageChrome struct {
+	Height float32 `json:"height"`
+	Left   float32 `json:"left"`
+	Right  float32 `json:"right"`
+}
+
+// stageChromeFor reports insets in window DIPs: stage pages are not scaled by
+// the app zoom. Only full-window stages sit under the window controls.
+func stageChromeFor(tb ui.TitleBar, zoom float32, fullWindow bool) stageChrome {
+	if !fullWindow {
+		return stageChrome{}
+	}
+	tb.Left *= zoom
+	tb.Right *= zoom
+	out := stageChrome{Height: theme.TitleBarHeight}
+	if theme.IsMacOS() {
+		if blockui.MacTrafficLightClear() {
+			out.Left = max(theme.TrafficLeadingMacOS, tb.Left+12)
+		}
+		return out
+	}
+	if tb.Left > 0 {
+		out.Left = tb.Left + 8
+	}
+	if tb.Right > 0 {
+		out.Right = tb.Right + 8
+	}
+	return out
+}
+
+func stagePreloadScript(chrome stageChrome) string {
+	raw, err := json.Marshal(chrome)
+	if err != nil {
+		raw = []byte("null")
+	}
+	return strings.ReplaceAll(pluginStagePreloadScript, "__BLOCK_STAGE_CHROME__", string(raw))
+}
+
+// updateChrome records the current insets and pushes changes to the open page.
+func (c *pluginStageController) updateChrome(chrome stageChrome) {
+	c.mu.Lock()
+	changed := c.chrome != chrome
+	c.chrome = chrome
+	page := c.page
+	c.mu.Unlock()
+	if changed && page != nil && pluginStageChromeEvent != nil {
+		_ = pluginStageChromeEvent.EmitPage(page, chrome)
+	}
+}
+
+func (c *pluginStageController) currentChrome() stageChrome {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.chrome
+}
 
 var (
 	pluginStageRuntimeOnce sync.Once
 	pluginStageRuntimeErr  error
 	pluginStageEvent       *mygo.Event[map[string]any]
+	pluginStageChromeEvent *mygo.Event[stageChrome]
 
 	pluginStageRulesMu      sync.Mutex
 	pluginStageRulesState   uint8 // 0=idle, 1=compiling, 2=done
@@ -113,6 +186,7 @@ func RegisterPluginStageRuntime() error {
 		}
 		mygo.BindAs("blockView", &stageBridgeService{})
 		pluginStageEvent = mygo.NewEvent[map[string]any](pluginStageEventName)
+		pluginStageChromeEvent = mygo.NewEvent[stageChrome]("block:stage-chrome")
 	})
 	return pluginStageRuntimeErr
 }
@@ -447,6 +521,18 @@ func (s *stageBridgeService) GetInitState(ctx context.Context) (any, error) {
 	return buildStageStatePayload(active), nil
 }
 
+// GetChrome returns the window control insets for the calling stage page.
+func (s *stageBridgeService) GetChrome(ctx context.Context) (stageChrome, error) {
+	w, _, _, err := resolveBridgeStage(ctx)
+	if err != nil {
+		return stageChrome{}, err
+	}
+	if w.stageCtrl == nil {
+		return stageChrome{}, errors.New("stage controller unavailable")
+	}
+	return w.stageCtrl.currentChrome(), nil
+}
+
 func (s *stageBridgeService) Invoke(ctx context.Context, action string, payload any) (any, error) {
 	_, sup, active, err := resolveBridgeStage(ctx)
 	if err != nil {
@@ -600,6 +686,7 @@ type pluginStageController struct {
 	stageID    string
 	entry      string
 	route      string
+	chrome     stageChrome
 	lastDark   bool
 	lastLocale string
 	createErr  string
@@ -844,7 +931,7 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 	handle, err := createFn(win, mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(pal.Paper),
 		Page: mygo.PageOptions{
-			PreloadScript: pluginStagePreloadScript,
+			PreloadScript: stagePreloadScript(c.currentChrome()),
 			ContentRules:  rules,
 			DevTools:      mygo.DevToolsDisabled,
 		},
@@ -1040,6 +1127,7 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, "")
 		return
 	}
+	w.stageCtrl.updateChrome(stageChromeFor(c.TitleBar(), c.Zoom(), stage.FullWindow))
 	wv, errMsg := w.stageCtrl.ensureWebView(win, sup, stage, pal)
 	if wv == nil || wv.IsDestroyed() {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, errMsg)

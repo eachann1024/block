@@ -1032,6 +1032,7 @@ serve((method, params) => {
       2. WebView `ContentRules` 拦截所有 `^https?://` 与 `^wss?://` 请求（仅豁免内部 `http://*.block-plugin.localhost/`）；
       3. `OnWillNavigate` 与 `SetWindowOpenHandler` 锁定仅允许当前 `block-plugin://<plugin-id>/` 同源导航且禁止弹窗；
       4. 严格 CSP（`connect-src 'none'; frame-src 'none'; object-src 'none'; script-src 'self'`）并禁用 DevTools。
+    - **窗口按钮避让**：`full_window` 舞台会盖住标题栏，宿主在 `:root` 提供 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right`，并随全屏状态更新（其他舞台均为 `0px`）。顶栏须用左右 inset 避开窗口按钮，并设 `--app-region: drag`（按钮设 `no-drag`）以便拖动窗口。
 
 ### 7.3 `plugin.command` 与工作区 `plugin.event`
 
