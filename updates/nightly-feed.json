@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-11-29T05:50:40.423Z",
-  "latest_version": "1.0.987",
-  "latest_tag": "v1.0.987",
+  "updated_at": "2026-12-01T02:49:00.365Z",
+  "latest_version": "1.0.988",
+  "latest_tag": "v1.0.988",
   "releases": [
+    {
+      "version": "1.0.988",
+      "tag": "v1.0.988",
+      "published_at": "2026-12-01T02:48:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.988",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI 对话：修正 Agy 的安装与登录指引，并增加登录状态检测。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI Chat: The Agy installation and sign-in instructions are corrected, and Block now detects whether you are signed in."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-macos-arm64.dmg",
+          "size": 22612423,
+          "sha256": "e9d013286f5b99fac263b0fb3160fa75e985206a8b6b21d1e5c50db7af8060c4"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-macos-x64.dmg",
+          "size": 24712210,
+          "sha256": "2605ad5c4d1874e0aaa3dccae78b4489f18862a7181d39ad633a77b534234aa4"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-windows-x64-setup.exe",
+          "size": 19988707,
+          "sha256": "1d90a0922e6090818dfc9301a05ae758fb0cf52e0a9e1eb9ff7accc1283078ab"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-linux-x64.deb",
+          "size": 16288216,
+          "sha256": "5e3263c188764d6575f8d1e3bfe2100d3a1bfc811cc7f0dc0877c1aee27c353f"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-linux-x64.AppImage",
+          "size": 30030328,
+          "sha256": "f7c96dbc7699695981e0efb3f9b1eb4b2d889cc95f56e2547141225232965c03"
+        }
+      ]
+    },
     {
       "version": "1.0.987",
       "tag": "v1.0.987",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-macos-arm64.dmg",
-          "size": 22612173,
-          "sha256": "261d5006171dddd8559ecd0af06e47eee70cf8405612af5dcc932e8ff2693694"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-macos-x64.dmg",
-          "size": 24711563,
-          "sha256": "ed7b9ad6f1ad25533472cc12f6440684f0d5d81659f2575a9c7ffcfebf9ed0fe"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-windows-x64-setup.exe",
-          "size": 19987228,
-          "sha256": "12f358071d41e5751c245a0a89843089f8ba84b64cb631336db8eda5bf9297b2"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-linux-x64.deb",
-          "size": 16286758,
-          "sha256": "d96422ba5dde527cbb476d21b15167bedceae4256bb2a1e0099a0c9bd01f8e1d"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.987/block-linux-x64.AppImage",
-          "size": 30030328,
-          "sha256": "d5056ab63cd28f22dbaad65c460baf08eb15439bce9cbf56d17b99014d1173de"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.986",
@@ -1678,39 +1705,6 @@
         "other": [
           "Themes: Added underlying data definitions for built-in fonts."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.935",
-      "tag": "v1.0.935",
-      "published_at": "2026-11-24T14:47:11Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.935",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI 对话：移除了内置与命令行智能体的对话轮数、工具调用次数及上下文大小限制。",
-          "AI 对话：移除了附件数量、文件大小以及长文本截断的限制。",
-          "编辑器：移除了行内编辑、速记和批注中的 AI 使用限制。",
-          "AI 对话：优化了流式 Markdown 墨水渐显动效、处理过程摘要以及输入框 1 像素边框的视觉呈现。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI Chat: Limits on turn count, tool calls, and context size have been removed for built-in and CLI agents.",
-          "AI Chat: Limits on attachment count, file size, and text truncation have been removed.",
-          "Editor: AI usage limits have been removed for inline editing, quick notes, and annotations.",
-          "AI Chat: The streaming Markdown ink-reveal animation, process summary display, and 1px composer border have been polished."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
