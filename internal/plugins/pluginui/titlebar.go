@@ -235,6 +235,9 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 
 // storeEntryHasUpdate reports whether the store offers a newer version than the installed one.
 func storeEntryHasUpdate(entry plugins.StoreAppEntry, inst plugins.InstalledApp) bool {
+	if inst.Dev {
+		return false
+	}
 	return entry.DownloadURL != "" && strings.TrimSpace(entry.Version) != "" &&
 		semver.Compare("v"+strings.TrimPrefix(entry.Version, "v"), "v"+strings.TrimPrefix(inst.Manifest.Version, "v")) > 0
 }

@@ -47,6 +47,9 @@ func storeBaseKey(catalog *plugins.StoreIndex, installed []plugins.InstalledApp,
 		if app.NeedsUpdate {
 			b.WriteByte('!')
 		}
+		if app.Dev {
+			b.WriteByte('D')
+		}
 		b.WriteByte(';')
 	}
 	return b.String()

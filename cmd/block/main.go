@@ -649,6 +649,7 @@ func main() {
 		openMainWindow()
 		if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.AttachPluginSystem(func() { revealMainWindow() })
+			ws.StartPluginDevWatch()
 			pluginSystemAttached = true
 			if launchNotification != "" {
 				ws.HandlePluginNotificationClick(launchNotification)

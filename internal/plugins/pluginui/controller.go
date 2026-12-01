@@ -22,36 +22,42 @@ type Controller struct {
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
-	mu                  sync.Mutex
-	storeQuery          string
-	storeSource         string
-	storeSort           string
-	storeFilterOpen     bool
-	storeFilterAnchor   ui.Rect
-	storeFilterCursor   int
-	storeSearchFocused  bool
-	storeCategory       plugins.Category
-	storeBaseSnap       *storeBaseSnapshot
-	storeViewSnap       *storeViewSnapshot
-	storeHeroIndex      int
-	storeHeroDir        int
-	storeHeroLastSwitch time.Time
-	storeHeroElapsed    time.Duration
-	storeHeroPaused     bool
-	storeArtMu          sync.Mutex
-	storeArt            map[storeArtKey]*ui.SVG
-	onSuggestPlugin     func(category plugins.Category)
-	onOpenStore         func()
-	isStoreVisibleFn    func() bool
-	nextPromptID        uint64
-	permQueue           []pendingPermissionPrompt
-	manualSpec          string
-	drafts              map[string]map[string]string
-	lastSynced          map[string]map[string]string
-	secretRevealed      map[string]map[string]bool
-	selectStates        map[string]map[string]*bui.DropdownSelectState
-	treemapStates       map[string]map[string]*bui.TreemapState
-	cardExpanded        map[string]map[string]bool
+	mu                    sync.Mutex
+	storeQuery            string
+	storeSource           string
+	storeSort             string
+	storeFilterOpen       bool
+	storeFilterAnchor     ui.Rect
+	storeFilterCursor     int
+	storeDevMenuOpen      bool
+	storeDevMenuAnchor    ui.Rect
+	storeDevMenuCursor    int
+	storeMenuFocusPending bool
+	storeLinkDialogOpen   bool
+	storeLinkFocusPending bool
+	storeSearchFocused    bool
+	storeCategory         plugins.Category
+	storeBaseSnap         *storeBaseSnapshot
+	storeViewSnap         *storeViewSnapshot
+	storeHeroIndex        int
+	storeHeroDir          int
+	storeHeroLastSwitch   time.Time
+	storeHeroElapsed      time.Duration
+	storeHeroPaused       bool
+	storeArtMu            sync.Mutex
+	storeArt              map[storeArtKey]*ui.SVG
+	onSuggestPlugin       func(category plugins.Category)
+	onOpenStore           func()
+	isStoreVisibleFn      func() bool
+	nextPromptID          uint64
+	permQueue             []pendingPermissionPrompt
+	manualSpec            string
+	drafts                map[string]map[string]string
+	lastSynced            map[string]map[string]string
+	secretRevealed        map[string]map[string]bool
+	selectStates          map[string]map[string]*bui.DropdownSelectState
+	treemapStates         map[string]map[string]*bui.TreemapState
+	cardExpanded          map[string]map[string]bool
 
 	titlebarMenuOpen    bool
 	titlebarMenuTarget  string
@@ -133,6 +139,7 @@ func (c *Controller) SettingsTabChanged(previous, current string) {
 		c.storeHeroLastSwitch = time.Time{}
 		c.storeHeroElapsed = 0
 		c.sup.RefreshCatalogAsync()
+		c.sup.RefreshDevPluginsAsync()
 	} else if previous == "" && current != "" && !bui.IsSmokeActive() {
 		// The freshness probe may hop to the UI loop; never block the current frame on it.
 		go c.sup.RefreshCatalogIfStaleAsync(2 * time.Minute)
@@ -167,13 +174,10 @@ func (c *Controller) IsStoreLightboxOpen() bool {
 	return preview != nil && preview.lightbox.Open
 }
 
-func (c *Controller) RenderStoreFooter(ctx *ui.Context) {
-	_, installingID, _, _ := c.sup.StoreStatus()
-	renderManualInstallRow(ctx, c, installingID)
-}
-
 func (c *Controller) closeStoreMenus() {
 	c.storeFilterOpen = false
+	c.storeDevMenuOpen = false
+	c.storeLinkDialogOpen = false
 }
 
 // InstalledCount returns the number of installed plugins that provide a Settings page.

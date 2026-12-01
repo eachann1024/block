@@ -51,7 +51,6 @@ type PluginCommandShortcut struct {
 type PluginSettingsHost interface {
 	SettingsTabChanged(previous, current string)
 	StoreListing(tab string) bool
-	RenderStoreFooter(c *ui.Context)
 	NavEntries() []PluginNavEntry
 	InstalledCount() int
 	TabTitle(tab string) string

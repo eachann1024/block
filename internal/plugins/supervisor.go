@@ -206,6 +206,14 @@ type Supervisor struct {
 	stopping           bool
 	storeErr           string
 	storeNotice        string
+
+	devMu          sync.Mutex
+	devPlugins     []DevPlugin
+	devSyncRunning bool
+	devSyncPending bool
+	devSyncInstall bool
+	devRetryCount  int
+	devRetryTimer  *time.Timer
 }
 
 const (
@@ -287,6 +295,8 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	return s
 }
 
+var errPluginActiveTask = errors.New("plugin has an active task running; wait or cancel it before updating")
+
 func (s *Supervisor) preparePluginReplacement(pluginID string) error {
 	s.mu.Lock()
 	if s.stopping {
@@ -295,7 +305,7 @@ func (s *Supervisor) preparePluginReplacement(pluginID string) error {
 	}
 	if s.replacingID != pluginID && s.isPluginBusyLocked(pluginID) {
 		s.mu.Unlock()
-		return errors.New("plugin has an active task running; wait or cancel it before updating")
+		return errPluginActiveTask
 	}
 	s.replacingID = pluginID
 	s.installEpoch[pluginID]++
@@ -1369,9 +1379,15 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		s.mu.Unlock()
 		return
 	}
+	devIDs := make(map[string]bool)
+	for _, app := range s.installed {
+		if app.Dev {
+			devIDs[app.Manifest.ID] = true
+		}
+	}
 	queue := make([]StoreAppEntry, 0, len(entries))
 	for _, entry := range entries {
-		if entry.ID == "" || entry.ID == DiagnosticsPluginID || s.isPluginBusyLocked(entry.ID) {
+		if entry.ID == "" || entry.ID == DiagnosticsPluginID || devIDs[entry.ID] || s.isPluginBusyLocked(entry.ID) {
 			continue
 		}
 		queue = append(queue, entry)
@@ -1718,6 +1734,7 @@ func (s *Supervisor) finishInstallAsync(inst *InstalledApp, err error, onInstall
 		Icon:    &ic,
 	})
 	s.notifyChanged()
+	s.RefreshDevPluginsAsync()
 }
 
 func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
@@ -3616,6 +3633,7 @@ func (s *Supervisor) ShutdownAll() {
 		s.freeMemTimer.Stop()
 		s.freeMemTimer = nil
 	}
+	s.stopDevRetryTimer()
 	for k := range s.liveTimers {
 		s.stopLiveTimerLocked(k)
 	}

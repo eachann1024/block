@@ -202,6 +202,7 @@ func (w *Workspace) StopExternalSync() {
 	if tracker != nil {
 		_ = tracker.Close()
 	}
+	w.StopPluginDevWatch()
 }
 
 // ResumeExternalSync restores the resources stopped by a canceled quit.
@@ -217,6 +218,7 @@ func (w *Workspace) ResumeExternalSync() {
 	if wasStopped {
 		w.StartNotebookMaintenance()
 		w.ReconcileExternalChanges("startup")
+		w.ResumePluginDevWatch()
 	}
 }
 

@@ -896,7 +896,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 	if listing {
 		scrollID, scroll = "settings-store-scroll", &m.storeScroll
-		contentWidth, padBottom = theme.StoreContentMaxWidth, theme.Space24
+		contentWidth = theme.StoreContentMaxWidth
 		if padX > theme.Space16 {
 			padX = theme.StorePagePadding
 		}
@@ -992,12 +992,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 				})
 			})
 		})
-		if listing {
-			ui.Column(c.Key("settings-store-footer")).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(contentWidth+2*padX).Padding(theme.Space12, padX, theme.Space16, padX).
-					Children(func() { m.PluginHost.RenderStoreFooter(c) })
-			})
-		}
 	})
 
 	if m.fontPickerOpen != "" {

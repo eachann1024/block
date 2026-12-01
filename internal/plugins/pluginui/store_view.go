@@ -64,6 +64,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		Width(theme.StoreSearchFieldWidth).MaxWidthPercent(100).MinWidth(0).Height(theme.HeightControl).
 		Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).Gap(theme.Space4).
 		Radius(theme.RadiusMD).Background(bg)
+	var filterBtn ui.Element
 	field.Children(func() {
 		input := ui.TextInput(c.Key("app-store-search"), &query).
 			Grow(1).MinWidth(0).Height(theme.HeightControl).
@@ -79,7 +80,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		}
 
 		filtered := ctrl.storeSource != "" || ctrl.storeSort != ""
-		filterBtn := bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
+		filterBtn = bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
 			ID:          "app-store-filter",
 			Size:        theme.StoreFilterButtonSize,
 			IconSize:    theme.IconRow,
@@ -93,14 +94,31 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 			ctrl.storeFilterAnchor = b
 		}
 		if filterBtn.Clicked() {
+			ctrl.storeDevMenuOpen = false
 			ctrl.storeFilterOpen = !ctrl.storeFilterOpen
+			ctrl.storeMenuFocusPending = ctrl.storeFilterOpen
 			ctrl.storeFilterCursor = -1
 		}
 	})
-	renderStoreFilterMenu(c, ctrl)
+	renderStoreFilterMenu(c, ctrl, filterBtn)
+	renderStoreDevEntry(c, ctrl)
+	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
+		bui.ReserveMenuNavKeys(c)
+	}
 }
 
-func renderStoreFilterMenu(c *ui.Context, ctrl *Controller) {
+// focusStoreMenu moves the focus into a store menu as it opens. Left on the
+// button that opened it, Enter would press that button again instead of
+// running the highlighted row.
+func focusStoreMenu(ctrl *Controller, card ui.Element) {
+	card.Focusable().TabStop(false).FocusRing(false)
+	if ctrl.storeMenuFocusPending {
+		ctrl.storeMenuFocusPending = false
+		card.Focus()
+	}
+}
+
+func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element) {
 	if !ctrl.storeFilterOpen || ctrl.storeFilterAnchor.W <= 0 {
 		return
 	}
@@ -135,6 +153,7 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller) {
 		scrim := ui.Box(c.Key("app-store-filter-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		c.Key("app-store-filter-menu")
 		card := bui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(c, card, items, &ctrl.storeFilterCursor)
 		bui.Probe(card, "app-store-filter-menu")
 		card.Children(func() {
@@ -142,7 +161,10 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller) {
 				bui.MenuRow(c, it, i == ctrl.storeFilterCursor)
 			}
 		})
-		if card.PressedOutside() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+			ctrl.storeFilterOpen = false
+			opener.Focus()
+		} else if card.PressedOutside() {
 			ctrl.storeFilterOpen = false
 		}
 	})
@@ -287,69 +309,6 @@ func renderStoreCategoryTabs(
 				}
 			}
 		})
-	})
-}
-
-func renderManualInstallRow(c *ui.Context, ctrl *Controller, installingID string) {
-	pal := theme.Ocean()
-	spec := ctrl.manualSpecValue()
-	ui.Row(c.Key("app-store-manual-row")).FillWidth().MinWidth(0).Gap(theme.Space10).AlignItems(ui.Center).Wrap().Children(func() {
-		in := ui.TextInput(c.Key("app-store-manual-input"), &spec).
-			Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).
-			Label(theme.Tr("手动安装插件源", "Plugin Source")).
-			FontSize(theme.FontBody).
-			FixedLineHeight(theme.LineBody).
-			Height(theme.HeightControl).
-			Padding(0, theme.Space12).
-			Radius(theme.RadiusMD).
-			TextColor(pal.Text).
-			PlaceholderColor(pal.Placeholder).
-			Grow(1).
-			Basis(theme.StoreSearchWidth).
-			MaxWidthPercent(100).
-			MinWidth(0)
-		inBG, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
-		in.Background(inBG)
-		if in.Focused() {
-			bui.ApplyInputFocusHalo(in)
-		}
-		bui.Probe(in, "app-store-manual-input")
-		if in.Changed() {
-			ctrl.setManualSpec(spec)
-		}
-		submitted := in.Submitted()
-
-		if ctrl.sup != nil && ctrl.sup.CanPickDirectory() {
-			folderIc := icons.Folder
-			pickBtn := bui.ActionButton(c, "app-store-manual-browse", theme.Tr("本地目录", "Browse"), &folderIc, bui.ButtonGhost, installingID != "")
-			if pickBtn.Clicked() {
-				ctrl.sup.PickDirectory(theme.Tr("选择本地插件目录", "Choose Local Plugin Directory"), func(chosen string) {
-					ctrl.setManualSpec(chosen)
-				})
-			}
-		}
-		manualBusy := installingID == "__manual__"
-		disabled := (installingID != "" && !manualBusy) || strings.TrimSpace(spec) == ""
-		btnLbl := theme.Tr("安装", "Install")
-		if manualBusy {
-			btnLbl = theme.Tr("安装中…", "Installing…")
-		}
-		installIc := icons.Download
-		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID:       "app-store-manual-install",
-			Label:    btnLbl,
-			Leading:  &installIc,
-			Style:    bui.ButtonAccentOutline,
-			Disabled: disabled,
-			Loading:  manualBusy,
-		})
-		if (btn.Clicked() || submitted) && !disabled && !manualBusy {
-			source := spec
-			ctrl.RequestManualInstall(source, func(pluginID string) {
-				ctrl.clearManualSpec()
-				ctrl.clearPluginState(pluginID)
-			})
-		}
 	})
 }
 

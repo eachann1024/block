@@ -78,6 +78,7 @@ type InstalledApp struct {
 	DataDir     string    `json:"data_dir"`
 	Enabled     bool      `json:"enabled"`
 	NeedsUpdate bool      `json:"needs_update,omitempty"`
+	Dev         bool      `json:"dev,omitempty"`
 	InstalledAt time.Time `json:"installed_at"`
 }
 
@@ -736,6 +737,7 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 			DataDir:     dataDir,
 			Enabled:     !needsUpdate && stateErr == nil && m.ID != DiagnosticsPluginID && !disabled[m.ID],
 			NeedsUpdate: needsUpdate,
+			Dev:         isDevInstalled(dir, m.ID),
 			InstalledAt: pluginInstalledAt(dir),
 		})
 	}
@@ -1054,7 +1056,7 @@ func (s *StoreManager) CommitStagedPlugin(staged *StagedPlugin, approvedPermissi
 		expectedVersion:    staged.Manifest.Version,
 		expectedDigest:     staged.ContentDigest,
 	})
-	if err == nil && inst != nil {
+	if err == nil && inst != nil && !strings.HasPrefix(staged.Source, devSourcePrefix) {
 		s.IncrementDownloads(inst.Manifest.ID)
 	}
 	return inst, err
@@ -1867,6 +1869,7 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		InstallDir:  dstDir,
 		DataDir:     filepath.Join(s.DataRoot, m.ID),
 		Enabled:     s.IsEnabled(m.ID),
+		Dev:         isDevInstalled(dstDir, m.ID),
 		InstalledAt: pluginInstalledAt(dstDir),
 	}, nil
 }

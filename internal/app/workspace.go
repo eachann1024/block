@@ -117,6 +117,7 @@ type Workspace struct {
 	OnQuitApp func()
 
 	externalSync        externalSyncState
+	pluginDevWatch      pluginDevWatchState
 	rootTracker         *files.DirTracker // guarded by externalSync.trackerMu
 	persistWindowBounds bool
 	mainBoundsTimer     *time.Timer

@@ -2,6 +2,7 @@ package pluginui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"block/internal/plugins"
@@ -19,6 +20,7 @@ type pendingPermissionPrompt struct {
 	currentVersion string
 	nextVersion    string
 	isUpdate       bool
+	sourceChanged  bool
 	requested      []plugins.Permission
 	existing       []plugins.Permission
 	allNext        []plugins.Permission
@@ -295,6 +297,33 @@ func (c *Controller) notifyEscalatedUpdates(entries []plugins.StoreAppEntry, onI
 	})
 }
 
+func buildStagedPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged bool, onInstalled func(pluginID string)) pendingPermissionPrompt {
+	allNext := plugins.SensitivePermissions(staged.Manifest.Permissions)
+	requested := staged.RequestedPermissions()
+	if sourceChanged {
+		requested = allNext
+	}
+	prompt := pendingPermissionPrompt{
+		pluginID:      staged.Manifest.ID,
+		name:          staged.Manifest.Name,
+		icon:          staged.Manifest.Icon,
+		author:        staged.Manifest.Author,
+		nextVersion:   staged.Manifest.Version,
+		isUpdate:      staged.IsUpdate,
+		sourceChanged: sourceChanged,
+		requested:     requested,
+		allNext:       allNext,
+		reasons:       plugins.ClonePermissionReasons(staged.Manifest.PermissionReasons),
+		staged:        staged,
+		onInstalled:   onInstalled,
+	}
+	if staged.Previous != nil {
+		prompt.currentVersion = staged.Previous.Version
+		prompt.existing = plugins.SensitivePermissions(staged.Previous.Permissions)
+	}
+	return prompt
+}
+
 // RequestManualInstall stages and validates a local/URL/GitHub manual plugin
 // source before installing, showing a permission confirmation dialog when needed.
 func (c *Controller) RequestManualInstall(spec string, onInstalled func(pluginID string)) {
@@ -305,29 +334,27 @@ func (c *Controller) RequestManualInstall(spec string, onInstalled func(pluginID
 		if staged == nil {
 			return
 		}
-		prompt := pendingPermissionPrompt{
-			pluginID:    staged.Manifest.ID,
-			name:        staged.Manifest.Name,
-			icon:        staged.Manifest.Icon,
-			author:      staged.Manifest.Author,
-			nextVersion: staged.Manifest.Version,
-			isUpdate:    staged.IsUpdate,
-			requested:   staged.RequestedPermissions(),
-			allNext:     plugins.SensitivePermissions(staged.Manifest.Permissions),
-			reasons:     plugins.ClonePermissionReasons(staged.Manifest.PermissionReasons),
-			staged:      staged,
-			onInstalled: onInstalled,
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, false, onInstalled))
+	}, onInstalled)
+}
+
+// RequestDevInstall stages and installs a plugin from the development folder,
+// showing confirmation when it needs permissions or replaces a plugin from
+// another source.
+func (c *Controller) RequestDevInstall(dir string, onInstalled func(pluginID string)) {
+	if c == nil || c.sup == nil {
+		return
+	}
+	c.sup.StageDevInstallAsync(dir, func(staged *plugins.StagedPlugin) {
+		if staged == nil {
+			return
 		}
-		if staged.Previous != nil {
-			prompt.currentVersion = staged.Previous.Version
-			prompt.existing = plugins.SensitivePermissions(staged.Previous.Permissions)
-		}
-		c.enqueuePermissionPrompt(prompt)
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, onInstalled))
 	}, onInstalled)
 }
 
 func (c *Controller) enqueuePermissionPrompt(prompt pendingPermissionPrompt) {
-	if len(prompt.requested) == 0 {
+	if len(prompt.requested) == 0 && !prompt.sourceChanged {
 		if prompt.staged != nil {
 			prompt.staged.Cleanup()
 		}
@@ -435,7 +462,9 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	busy := installingID != ""
 
 	modalTitle := theme.Tr("确认插件权限", "Confirm Plugin Permissions")
-	if prompt.isUpdate {
+	if prompt.sourceChanged {
+		modalTitle = theme.Tr("确认替换插件", "Confirm Plugin Replacement")
+	} else if prompt.isUpdate {
 		modalTitle = theme.Tr("更新请求了新权限", "Update Requests New Permissions")
 	}
 	pluginName := prompt.name.Resolve(locale)
@@ -539,6 +568,22 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 		bodyScroll.Children(func() {
 			ui.Column(ctx).FillWidth().MinWidth(0).
 				Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
+				if prompt.sourceChanged {
+					// Name what is being replaced, not what the candidate calls itself.
+					replaced := pluginName
+					if prompt.staged != nil && prompt.staged.Previous != nil {
+						if n := prompt.staged.Previous.Name.Resolve(locale); n != "" {
+							replaced = n
+						}
+					}
+					replaceNote := theme.Tr(
+						"将替换已安装的 "+replaced+"，改用开发文件夹里的版本",
+						"This will replace the installed "+replaced+" with the version from your development folder.",
+					)
+					ui.Text(ctx, replaceNote).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).MinWidth(0)
+				}
 				if permissionPromptIsThirdParty(prompt) {
 					author := strings.TrimSpace(prompt.author)
 					note := theme.Tr("此插件由第三方开发者独立开发和维护，并非 Block 出品，Block 未审核其代码。请确认你信任它的来源。",
@@ -585,7 +630,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 											FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 											FontWeight(theme.WeightControl).TextColor(pal.Text).
 											MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-										if prompt.isUpdate {
+										if prompt.isUpdate && !slices.Contains(prompt.existing, p) {
 											ui.Row(ctx).Height(theme.KeycapHeight).PaddingX(theme.Space6).
 												Radius(theme.RadiusXS).Background(pal.WarningSurface).
 												AlignItems(ui.Center).Shrink(0).Children(func() {
@@ -624,7 +669,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					})
 				}
 
-				if prompt.isUpdate && len(prompt.existing) > 0 {
+				if prompt.isUpdate && !prompt.sourceChanged && len(prompt.existing) > 0 {
 					labels := make([]string, 0, len(prompt.existing))
 					for _, p := range prompt.existing {
 						labels = append(labels, plugins.PermissionLabel(p, locale))
@@ -662,7 +707,9 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			}
 
 			confirmLabel := theme.Tr("允许并安装", "Allow & Install")
-			if prompt.isUpdate {
+			if prompt.sourceChanged {
+				confirmLabel = theme.Tr("允许并替换", "Allow & Replace")
+			} else if prompt.isUpdate {
 				confirmLabel = theme.Tr("允许并更新", "Allow & Update")
 			}
 			confirmBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
