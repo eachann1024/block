@@ -53,6 +53,8 @@ type Workspace struct {
 	wasSidebarDocked        bool
 	wasInSettings           bool
 	zoomPct                 int
+	appZoomPct              int
+	editorHasCaret          atomic.Bool
 	entries                 []model.FileEntry
 	entriesRevision         uint64
 	lastScanErr             string
@@ -169,6 +171,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		state:                st,
 		sidebarWidth:         SidebarDefaultW,
 		zoomPct:              zoomPctFromState(st.EditorZoom),
+		appZoomPct:           zoomPctFromState(st.AppZoom),
 		persistWindowBounds:  true,
 		virtualPreview:       make(map[string]bool),
 		pluginInsertInFlight: make(map[string]int),
@@ -3170,7 +3173,7 @@ func (w *Workspace) effectiveViewportWidthLocked(viewportWidth float32) float32 
 	if viewportWidth <= 0 && w.win != nil {
 		cw, _ := w.win.ContentSize()
 		if cw > 0 {
-			z := float32(w.zoomPct) / 100.0
+			z := float32(w.appZoomPct) / 100.0
 			if z <= 0 {
 				z = 1.0
 			}
@@ -4992,6 +4995,54 @@ func (w *Workspace) ZoomPct() int {
 	return w.zoomPct
 }
 
+// SetAppZoomPct sets and persists the zoom of the whole main window interface.
+func (w *Workspace) SetAppZoomPct(pct int) {
+	pct = snapMainZoomPct(pct)
+	z := float32(pct) / 100.0
+
+	w.mu.Lock()
+	changed := w.appZoomPct != pct
+	w.appZoomPct = pct
+	w.state.AppZoom = &z
+	w.mu.Unlock()
+	if !changed {
+		return
+	}
+
+	w.updateStateAsync(func(st *model.AppState) {
+		zz := z
+		st.AppZoom = &zz
+	})
+	w.RequestRedraw()
+}
+
+// AppZoomPct returns the zoom percentage of the whole interface (default 100).
+func (w *Workspace) AppZoomPct() int {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return snapMainZoomPct(w.appZoomPct)
+}
+
+// activeEditorHasCaret reports whether the active note, its source view or a
+// source file tab owns keyboard focus.
+func (w *Workspace) activeEditorHasCaret(c *ui.Context) bool {
+	if w.modals.IsSettingsOpen() {
+		return false
+	}
+	if surf := w.ActiveSurface(); surf != nil {
+		return surf.code != nil && surf.code.Focused()
+	}
+	tab := w.ActiveNotePath()
+	if w.noteSourceActive(tab) {
+		w.mu.RLock()
+		st := w.noteSource.st
+		w.mu.RUnlock()
+		return st != nil && st.Focused()
+	}
+	sess := w.ActiveSession()
+	return sess != nil && sess.HasFocus(c)
+}
+
 func (w *Workspace) snapshotPersistedTabBindingsLocked(tabs []string) map[string]model.PersistedTabBinding {
 	var out map[string]model.PersistedTabBinding
 	for _, t := range tabs {
@@ -5938,21 +5989,39 @@ func (w *Workspace) ToggleFullScreen() {
 	}
 }
 
-// HandleZoomShortcut routes zoom shortcuts to the active mind map, image/SVG preview, or UI zoom.
+// HandleZoomShortcut routes zoom shortcuts to the active mind map, image/SVG preview,
+// the text of the focused editor, or the whole interface when no editor has the caret.
 func (w *Workspace) HandleZoomShortcut(delta int) {
 	w.handleZoomShortcutWithContext(nil, delta)
 }
 
 func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
+	inSettings := w.modals.IsSettingsOpen()
 	activeTab := w.ActiveNotePath()
-	if !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
+	if !inSettings && !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
 		if sess := w.ActiveSession(); sess != nil && sess.HandleMindMapZoomContext(c, delta) {
 			w.RequestRedraw()
 			return
 		}
 	}
-	if surf := w.ActiveSurface(); surf != nil && surf.HandlePreviewZoom(delta) {
+	if surf := w.ActiveSurface(); !inSettings && surf != nil && surf.HandlePreviewZoom(delta) {
 		w.RequestRedraw()
+		return
+	}
+	// Native menu clicks carry no frame context, so use the focus of the last frame.
+	caret := w.editorHasCaret.Load()
+	if c != nil {
+		caret = w.activeEditorHasCaret(c)
+	}
+	if inSettings || !caret {
+		switch {
+		case delta > 0:
+			w.SetAppZoomPct(w.AppZoomPct() + MainZoomStepPct)
+		case delta < 0:
+			w.SetAppZoomPct(w.AppZoomPct() - MainZoomStepPct)
+		default:
+			w.SetAppZoomPct(MainZoomDefaultPct)
+		}
 		return
 	}
 	switch {
@@ -6271,7 +6340,7 @@ func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
 }
 
 func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
-	if w.modals.IsRecordingShortcut() || w.modals.IsSettingsOpen() ||
+	if w.modals.IsRecordingShortcut() ||
 		w.modals.HasActiveModal() || w.hasActivePluginModal() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
 		return false
 	}
@@ -6284,7 +6353,7 @@ func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 		return true
 	}
 	activeTab := w.ActiveNotePath()
-	if !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
+	if !w.modals.IsSettingsOpen() && !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
 		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapZoomOwner(c) {
 			if c.Shortcut(ui.Cmd|ui.Shift, ui.Key0) || c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) {
 				if sess.HandleMindMapZoomContext(c, 2) {
@@ -6305,14 +6374,15 @@ func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 func (w *Workspace) Render(c *ui.Context) {
 	blockui.ClearTargets()
 
+	w.editorHasCaret.Store(w.activeEditorHasCaret(c))
 	w.handleEditorZoomShortcuts(c)
 
 	zoom := float32(w.ZoomPct()) / 100.0
 	if zoom <= 0 {
 		zoom = 1.0
 	}
-	if c.Zoom() != 1.0 {
-		c.SetZoom(1.0)
+	if appZoom := float32(w.AppZoomPct()) / 100.0; c.Zoom() != appZoom {
+		c.SetZoom(appZoom)
 	}
 	theme.SetZoom(zoom)
 

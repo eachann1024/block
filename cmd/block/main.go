@@ -327,7 +327,7 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(0)
 				return
 			}
-			if ws.Modals().IsSettingsOpen() || ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
+			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}
 			ws.HandleZoomShortcut(0)
@@ -340,7 +340,7 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(1)
 				return
 			}
-			if ws.Modals().IsSettingsOpen() || ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
+			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}
 			ws.HandleZoomShortcut(1)
@@ -353,7 +353,7 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(-1)
 				return
 			}
-			if ws.Modals().IsSettingsOpen() || ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
+			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}
 			ws.HandleZoomShortcut(-1)
