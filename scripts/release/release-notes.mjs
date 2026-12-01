@@ -303,6 +303,7 @@ async function polishBatch({ version, commits, provider, system }) {
   if (!inputLines.length) return { status: "empty", model };
   const asked = `These are the only commits for Block ${version} since the previous tag (${inputLines.length}):\n\n${inputLines.join("\n\n")}`;
   let lastRaw = "";
+  let lastProblem = "";
   let failure = `${model}：没有生成更新说明`;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     const messages = [{ role: "system", content: system }, { role: "user", content: asked }];
@@ -310,7 +311,7 @@ async function polishBatch({ version, commits, provider, system }) {
       messages.push({ role: "assistant", content: lastRaw });
       messages.push({
         role: "user",
-        content: "Proofread and rewrite. The previous draft failed release-note validation. Keep one language per line, one bullet per commit, start every bullet with its feature area (English \"Area: ...\", Chinese \"功能位置：...\"), English above ---, Simplified Chinese below. Output markdown only.",
+        content: (lastProblem ? `Validation error: ${lastProblem}\nA Chinese line must not contain two or more consecutive English words; rephrase multi-word names in Chinese.\n\n` : "") + "Proofread and rewrite. The previous draft failed release-note validation. Keep one language per line, one bullet per commit, start every bullet with its feature area (English \"Area: ...\", Chinese \"功能位置：...\"), English above ---, Simplified Chinese below. Output markdown only.",
       });
     }
     try {
@@ -330,11 +331,13 @@ async function polishBatch({ version, commits, provider, system }) {
       }
       const completion = readCompletion(model, data);
       lastRaw = completion.raw;
+      lastProblem = "";
       let markdown = "";
       try {
         markdown = validateReleaseNotes(completion.raw);
-      } catch {
+      } catch (err) {
         markdown = "";
+        lastProblem = String(err?.message || "").split("\n")[0];
       }
       if (!markdown) {
         const err = new Error("生成结果未通过更新说明校验");
