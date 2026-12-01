@@ -442,21 +442,19 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	if pluginName == "" {
 		pluginName = prompt.pluginID
 	}
-	versionMeta := ""
+	fromVer, toVer := "", ""
 	if prompt.isUpdate && prompt.currentVersion != "" && prompt.nextVersion != "" && prompt.currentVersion != prompt.nextVersion {
-		versionMeta = fmt.Sprintf("v%s → v%s", prompt.currentVersion, prompt.nextVersion)
+		fromVer, toVer = "v"+prompt.currentVersion, "v"+prompt.nextVersion
 	} else if prompt.nextVersion != "" {
-		versionMeta = "v" + prompt.nextVersion
+		toVer = "v" + prompt.nextVersion
+	}
+	queueTag := ""
+	if queueLen > 1 {
+		queueTag = fmt.Sprintf("1/%d", queueLen)
 	}
 	metaParts := []string{pluginName}
-	if versionMeta != "" {
-		metaParts = append(metaParts, versionMeta)
-	}
 	if prompt.author != "" {
 		metaParts = append(metaParts, prompt.author)
-	}
-	if queueLen > 1 {
-		metaParts = append(metaParts, fmt.Sprintf("1/%d", queueLen))
 	}
 	metaLine := strings.Join(metaParts, " · ")
 
@@ -490,14 +488,38 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 				DrawDuoSpec(ctx, iconSpec, theme.IconAction, pal.DuoIconColors(pal.Accent))
 			})
 			ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-				ui.Text(ctx, modalTitle).
-					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-					FontWeight(theme.WeightTitle).TextColor(pal.Text).
-					MinWidth(0).SingleLine().Ellipsis("…")
-				ui.Text(ctx, metaLine).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).
-					MinWidth(0).SingleLine().Ellipsis("…")
+				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ui.Text(ctx, modalTitle).
+						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+						FontWeight(theme.WeightTitle).TextColor(pal.Text).
+						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if queueTag != "" {
+						ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
+							bui.MetaBadge(ctx, queueTag)
+						})
+					}
+				})
+				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ui.Text(ctx, metaLine).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).
+						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if toVer != "" {
+						ui.Row(ctx).Gap(theme.Space4).Shrink(0).AlignItems(ui.Center).Children(func() {
+							if fromVer != "" {
+								ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
+									bui.MetaBadge(ctx, fromVer)
+								})
+								ui.Text(ctx, "→").
+									FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+							}
+							ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
+								bui.MetaBadge(ctx, toVer)
+							})
+						})
+					}
+				})
 			})
 		})
 

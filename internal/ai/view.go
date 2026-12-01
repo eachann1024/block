@@ -3324,7 +3324,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	ais := pal.AISurface()
 	btn := ui.ButtonBase(cUI.Key("ai-deck-trigger")).Height(theme.HeightMicro).PaddingX(theme.Space6).Gap(theme.Space4).Margin(0, 0, 0, -theme.Space6).
 		MaxWidth(maxTrigW).Shrink(1).MinWidth(0).
-		AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(label)
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(label)
 	bui.Tooltip(cUI, btn, tipText)
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
@@ -3346,14 +3346,18 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	bui.Probe(btn, "ai-deck-trigger")
 
 	btn.Children(func() {
-		icons.Brand(cUI, kind, theme.IconMicro, pal.TextSecondary)
-		ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-		ui.Text(cUI, "· "+thinkLbl).FontSize(theme.FontMeta).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-		chev := icons.ChevronDown
-		if open {
-			chev = icons.ChevronUp
-		}
-		icons.DrawAnimated(cUI, chev, 10, pal.DuoIconColors(pal.Placeholder), hovered || pressed || open)
+		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+			icons.Brand(cUI, kind, theme.IconMicro, pal.TextSecondary)
+			ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+		})
+		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+			trailingMetaBadge(cUI, thinkLbl)
+			chev := icons.ChevronDown
+			if open {
+				chev = icons.ChevronUp
+			}
+			icons.DrawAnimated(cUI, chev, 10, pal.DuoIconColors(pal.Placeholder), hovered || pressed || open)
+		})
 	})
 	if btn.Clicked() {
 		c.mu.Lock()
@@ -3863,6 +3867,15 @@ func settingsSelectedSurface(pal theme.Palette) ui.Color {
 	return pal.AISurface().TintedSelectedBG
 }
 
+func trailingMetaBadge(cUI *ui.Context, tag string) {
+	if tag == "" {
+		return
+	}
+	ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
+		bui.MetaBadge(cUI, tag)
+	})
+}
+
 func formatBackendVersionTag(st BackendStatus, hasStatus bool) string {
 	if !hasStatus {
 		return ""
@@ -3886,7 +3899,7 @@ func formatBackendVersionTag(st BackendStatus, hasStatus bool) string {
 		}
 		return ""
 	case BackendStateUnauth:
-		return theme.Tr("未登录", "Unauthenticated")
+		return theme.Tr("未登录", "Sign in")
 	case BackendStateUnsupported, BackendStateError:
 		return theme.Tr("异常", "Error")
 	default:
@@ -4166,10 +4179,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 									FontWeight(theme.WeightRegular).TextColor(pal.Text).
 									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-								if verTag != "" {
-									ui.Text(cUI, verTag).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-								}
 								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
 							if selBtn.Clicked() {
@@ -4194,6 +4203,8 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 										c.mu.Unlock()
 									}
 								}
+
+								trailingMetaBadge(cUI, verTag)
 
 								chev := icons.ChevronDown
 								chevLbl := theme.Tr("展开", "Expand")
@@ -5095,10 +5106,8 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 						st, hasSt := statuses[k]
 						badge := ""
-						badgeCol := pal.TextSecondary
 						if alreadyAdded {
 							badge = theme.Tr("已添加", "Added")
-							badgeCol = pal.Accent
 						} else if hasSt {
 							switch st.State {
 							case BackendStateReady, BackendStateInstalled:
@@ -5108,7 +5117,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 								} else {
 									badge = theme.Tr("已就绪", "Ready")
 								}
-								badgeCol = pal.Accent
 							case BackendStateUnauth:
 								badge = theme.Tr("未登录", "Sign in")
 							case BackendStateMissing:
@@ -5142,9 +5150,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							})
 
 							ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-								if badge != "" {
-									ui.Text(cUI, badge).Font("monospace").FontSize(theme.FontMeta).TextColor(badgeCol).SingleLine()
-								}
+								trailingMetaBadge(cUI, badge)
 								icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
 							})
 						})
@@ -5219,7 +5225,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			ui.Column(cUI).FillWidth().MinWidth(0).Padding(10, 12).Gap(8).Radius(theme.RadiusMD).
 				Background(ais.RailBG).Border(1, pal.Hairline).Children(func() {
 				statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
-				var actionCmd string
+				var actionCmd, tag, binPath string
 				if probing {
 					statusLine = theme.Tr("正在检测可执行文件与登录状态…", "Verifying binary and login status…")
 				} else if hasCurStatus {
@@ -5227,38 +5233,55 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					switch curStatus.State {
 					case BackendStateReady, BackendStateInstalled:
 						statusLine = theme.Tr("已检测到可用 CLI", "CLI detected and ready")
-						if ver != "" {
-							statusLine += " · " + ver
-						}
+						tag = ver
 					case BackendStateUnauth:
 						statusLine = theme.Tr("已检测到 CLI，请先在终端完成登录", "CLI installed; sign in via terminal")
 						if loginCmd == "" && curStatus.Message != "" {
 							statusLine = curStatus.Message
 						}
+						tag = theme.Tr("未登录", "Sign in")
 						actionCmd = loginCmd
 					case BackendStateUnsupported:
 						statusLine = curStatus.Message
 						actionCmd = installCmd
 					default:
 						statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
+						if curStatus.State == BackendStateMissing {
+							tag = theme.Tr("未安装", "Missing")
+						}
 						actionCmd = installCmd
 					}
 				} else if hasAutoBin {
-					statusLine = theme.Tr("已定位可执行文件：", "Located binary: ") + autoBin
+					statusLine = theme.Tr("已定位可执行文件", "Located binary")
+					binPath = autoBin
 				} else {
 					statusLine = theme.Tr("未在系统 PATH 中检测到可执行文件", "CLI not found in system PATH")
+					tag = theme.Tr("未安装", "Missing")
 					actionCmd = installCmd
 				}
 
-				ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ic := icons.HelpCircle
 					icCol := pal.TextSecondary
 					if hasCurStatus && (curStatus.State == BackendStateReady || curStatus.State == BackendStateInstalled) {
 						ic = icons.Check
 						icCol = pal.Accent
 					}
-					icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
-					ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if binPath != "" {
+						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+						})
+						pathText := ui.Text(cUI, binPath).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						bui.Tooltip(cUI, pathText, binPath)
+					} else {
+						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						})
+						trailingMetaBadge(cUI, tag)
+					}
 				})
 
 				if actionCmd != "" {
@@ -5458,7 +5481,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		bui.SettingsRow(cUI, theme.Tr("标注功能", "Annotations"), func() {
 			trig := ui.ButtonBase(cUI.Key("annotation-model-trigger")).Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space8).
 				MaxWidth(360).Shrink(1).MinWidth(0).
-				AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
 				Label(lbl)
 			bui.Tooltip(cUI, trig, annotTipText)
 			trigAnchor = trig
@@ -5486,15 +5509,18 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 				bui.RecordBounds("annotation-model-trigger", r)
 			})
 			trig.Children(func() {
-				icons.Brand(cUI, kind, theme.IconAction, pal.Text)
-				ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-				ui.Text(cUI, "·").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).Shrink(0)
-				ui.Text(cUI, thinkLbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-				chev := icons.ChevronDown
-				if annotOpen {
-					chev = icons.ChevronUp
-				}
-				icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered || pressed || annotOpen)
+				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					icons.Brand(cUI, kind, theme.IconAction, pal.Text)
+					ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				})
+				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					trailingMetaBadge(cUI, thinkLbl)
+					chev := icons.ChevronDown
+					if annotOpen {
+						chev = icons.ChevronUp
+					}
+					icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered || pressed || annotOpen)
+				})
 			})
 			if trig.Clicked() {
 				c.mu.Lock()

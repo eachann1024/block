@@ -558,7 +558,7 @@ func (m *Manager) renderUpdaterFooter(
 				m.Updater.CancelDownload()
 			}
 
-			var label string
+			var label, speed string
 			pct := float32(snap.Percent)
 			if snap.Preparing {
 				label = updaterTr(showEn, "正在准备更新…", "Preparing update…")
@@ -566,16 +566,16 @@ func (m *Manager) renderUpdaterFooter(
 			} else {
 				label = fmt.Sprintf("%s %d%%", updaterTr(showEn, "下载中", "Downloading"), snap.Percent)
 				if snap.SpeedMBps > 0.05 {
-					label = fmt.Sprintf("%s · %.1f MB/s", label, snap.SpeedMBps)
+					speed = fmt.Sprintf("%.1f MB/s", snap.SpeedMBps)
 				}
 			}
-			renderUpdaterProgressButton(c, label, pct, pal, uPal, false, theme.UpdaterModalWidth-theme.Space20*2-76)
+			renderUpdaterProgressButton(c, label, speed, pct, pal, uPal, false, theme.UpdaterModalWidth-theme.Space20*2-76)
 		})
 
 	case updater.StatusInstalling:
 		ui.Row(c.Key("updater-footer-installing")).FillWidth().AlignItems(ui.Center).Children(func() {
 			label := updaterTr(showEn, "正在保存笔记并重启…", "Saving notes and restarting…")
-			renderUpdaterProgressButton(c, label, 100, pal, uPal, true, theme.UpdaterModalWidth-theme.Space20*2)
+			renderUpdaterProgressButton(c, label, "", 100, pal, uPal, true, theme.UpdaterModalWidth-theme.Space20*2)
 		})
 
 	case updater.StatusReady:
@@ -812,6 +812,7 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 func renderUpdaterProgressButton(
 	c *ui.Context,
 	label string,
+	trailing string,
 	pct float32,
 	pal theme.Palette,
 	uPal theme.UpdaterPalette,
@@ -819,11 +820,15 @@ func renderUpdaterProgressButton(
 	fallbackW float32,
 ) {
 	pct = max(0, min(pct, 100))
+	a11yLabel := label
+	if trailing != "" {
+		a11yLabel = label + " · " + trailing
+	}
 	track := ui.Box(c.Key("updater-progress-track")).
 		Height(theme.HeightLarge).Radius(theme.RadiusMD).
 		Background(uPal.ProgressTrack).Clip().
 		Disabled(true).DimDisabled(false).
-		Role(ui.RoleProgress).Label(label)
+		Role(ui.RoleProgress).Label(a11yLabel)
 	if fillWidth {
 		track.FillWidth()
 	} else {
@@ -832,18 +837,33 @@ func renderUpdaterProgressButton(
 	if b := track.Bounds(); b.W > 0 {
 		fallbackW = b.W
 	}
-	track.Children(func() {
-		ui.Row(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Center().PaddingX(theme.Space12).Children(func() {
+	renderRow := func(useFallbackW bool, fg ui.Color) {
+		row := ui.Row(c).Absolute().Left(0).Top(0).Bottom(0).PaddingX(theme.Space12)
+		if useFallbackW {
+			row.Width(fallbackW)
+		} else {
+			row.Right(0)
+		}
+		if trailing == "" {
+			row.Center().Children(func() {
+				ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…")
+			})
+			return
+		}
+		row.Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…")
+				FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, trailing).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(fg).Shrink(0).SingleLine()
 		})
+	}
+	track.Children(func() {
+		renderRow(false, pal.Text)
 		if pct > 0 {
 			ui.Box(c.Key("updater-progress-fill")).Absolute().Left(0).Top(0).Bottom(0).
 				WidthPercent(pct).Background(uPal.ProgressFill).Clip().Children(func() {
-				ui.Row(c).Absolute().Left(0).Top(0).Bottom(0).Width(fallbackW).Center().PaddingX(theme.Space12).Children(func() {
-					ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Ellipsis("…")
-				})
+				renderRow(true, pal.AccentText)
 			})
 		}
 	})

@@ -272,9 +272,12 @@ func (s *TabSurface) ZoomPctString() string {
 	return fmt.Sprintf("%d%%", int(z*100+0.5))
 }
 
-// previewCaptionH is the height of the "name · W×H" caption under an image
-// preview plus the gap above it.
-const previewCaptionH float32 = 20 + theme.Space10
+// previewCaptionH is the height of the caption row (filename + dimensions badge)
+// under an image preview plus the gap above it.
+const (
+	previewCaptionH    float32 = 20 + theme.Space10
+	previewCaptionMinW float32 = 160
+)
 
 // previewStageSize returns the preview stage's own size from the previous frame:
 // the pane between the sidebar and any side panels, not the whole window. Before
@@ -483,8 +486,15 @@ func (s *TabSurface) Render(
 							drawW, drawH = iw*scale, ih*scale
 						}
 						ui.Image(c, imgSrc).Size(max(drawW, 4), max(drawH, 4))
-						ui.Text(c, fmt.Sprintf("%s · %dx%d", filepath.Base(s.Path), int(iw), int(ih))).
-							FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						captionW := max(drawW, previewCaptionMinW)
+						ui.Row(c).Width(captionW).Height(20).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, filepath.Base(s.Path)).
+								FontSize(theme.FontBody).TextColor(pal.TextSecondary).
+								Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+								blockui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
+							})
+						})
 					} else {
 						icons.Duo(c, icons.Image, 48, true)
 						ui.Text(c, filepath.Base(s.Path)).FontSize(theme.FontTitle).FontWeight(theme.WeightControl).TextColor(pal.Text)
@@ -747,11 +757,14 @@ func (h *PageHistoryView) Render(
 			blockui.Probe(center, "history-titlebar-drag")
 			center.Children(func() {
 				noteName := noteDisplayTitle(h.NotePath, false)
-				pill := ui.Row(c).Height(theme.HeightCompact).PaddingX(theme.Space10).MaxWidth(360).Shrink(1).MinWidth(0).AlignItems(ui.Center).
+				pill := ui.Row(c).Height(theme.HeightCompact).PaddingX(theme.Space10).MaxWidth(360).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).
 					Radius(theme.RadiusMD).Background(pal.Selected).Border(1, pal.Hairline)
 				pill.Children(func() {
-					ui.Text(c, fmt.Sprintf("%s · %s", noteName, theme.Tr("页面历史", "Page History"))).
+					ui.Text(c, noteName).
 						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+						blockui.MetaBadge(c, theme.Tr("历史", "History"))
+					})
 				})
 				ts := h.selectedTimestamp()
 				if ts != "" && !narrowHist {

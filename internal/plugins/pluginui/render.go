@@ -1018,15 +1018,18 @@ func renderItem(
 	}
 }
 
-func formatChannelProgressText(ap plugins.ActionProgress) string {
-	var metric string
+func channelProgressParts(ap plugins.ActionProgress) (label, metric string) {
 	if ap.Total > 0 {
 		metric = fmt.Sprintf("%d/%d", ap.Done, ap.Total)
 	} else if ap.HasProgress {
 		pct := int(math.Round(ap.Progress * 100))
 		metric = fmt.Sprintf("%d%%", min(max(pct, 0), 100))
 	}
-	lbl := strings.TrimSpace(ap.Label)
+	return strings.TrimSpace(ap.Label), metric
+}
+
+func formatChannelProgressText(ap plugins.ActionProgress) string {
+	lbl, metric := channelProgressParts(ap)
 	switch {
 	case lbl != "" && metric != "":
 		return lbl + " · " + metric
@@ -1047,6 +1050,8 @@ func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb 
 
 	label := strings.TrimSpace(item.Label)
 	statusText := strings.TrimSpace(item.Status)
+	metricTag := ""
+	isLiveText := false
 	tooltip := strings.TrimSpace(item.Tooltip)
 	tone := strings.ToLower(strings.TrimSpace(item.Tone))
 	pct := float32(0)
@@ -1063,8 +1068,11 @@ func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb 
 			tone = "accent"
 		}
 		if liveText := formatChannelProgressText(ap); liveText != "" {
-			statusText = liveText
+			liveLabel, liveMetric := channelProgressParts(ap)
+			statusText = liveLabel
+			metricTag = liveMetric
 			tooltip = liveText
+			isLiveText = true
 		}
 		spinning = ap.Running
 		if ap.Total > 0 {
@@ -1107,21 +1115,45 @@ func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb 
 	}
 	wrap.Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
-				if spinning {
-					ui.Spinner(c).FontSize(theme.FontMeta).TextColor(fill).Label(label)
-				} else if showDot {
-					ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-						Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+			if isLiveText {
+				ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+					if spinning {
+						ui.Spinner(c).FontSize(theme.FontMeta).TextColor(fill).Label(label).Shrink(0)
+					} else if showDot {
+						ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
+							Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+					}
+					if label != "" {
+						ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
+					}
+					if statusText != "" {
+						ui.Text(c, statusText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							TextColor(statusCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					}
+				})
+				if metricTag != "" {
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+						bui.MetaBadge(c, metricTag)
+					})
 				}
-				if label != "" {
-					ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+			} else {
+				ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
+					if spinning {
+						ui.Spinner(c).FontSize(theme.FontMeta).TextColor(fill).Label(label)
+					} else if showDot {
+						ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
+							Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+					}
+					if label != "" {
+						ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+					}
+				})
+				if statusText != "" {
+					ui.Text(c, statusText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(statusCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 				}
-			})
-			if statusText != "" {
-				ui.Text(c, statusText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(statusCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 			}
 		})
 		if indeterminate {

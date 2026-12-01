@@ -264,16 +264,26 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 
 	internalui.ModalCard(c, "history-modal", title, &open, 780, 560, func() {
 		// Header.
-		ui.Row(c.Key("history-header")).FillWidth().Height(48).PaddingX(20).
+		ui.Row(c.Key("history-header")).FillWidth().Height(48).PaddingX(20).Gap(theme.Space12).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
 			Children(func() {
 				noteTitle := filepath.Base(m.historyNotePath)
+				showBadge := true
 				if noteTitle == "" || noteTitle == "." {
 					noteTitle = title
+					showBadge = false
 				}
-				ui.Text(c, noteTitle+" · "+title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+				ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
+						TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if showBadge {
+						ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+							internalui.MetaBadge(c, theme.Tr("历史", "History"))
+						})
+					}
+				})
 
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 					modeIdx := 0
 					if m.historyMode == "clean" {
 						modeIdx = 1

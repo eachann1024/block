@@ -1340,12 +1340,16 @@ func renderSearchBodyView(
 			if len(indices) == 0 {
 				continue
 			}
-			header := g.label
+			tag := ""
 			if !g.titleGroup {
 				if theme.IsEn() {
-					header = fmt.Sprintf("%s · %d matches", g.label, total)
+					if total == 1 {
+						tag = "1 match"
+					} else {
+						tag = fmt.Sprintf("%d matches", total)
+					}
 				} else {
-					header = fmt.Sprintf("%s · %d 处", g.label, total)
+					tag = fmt.Sprintf("%d 处", total)
 				}
 			}
 			pt := float32(6)
@@ -1353,9 +1357,15 @@ func renderSearchBodyView(
 				pt = 10
 			}
 			hasRows = true
-			ui.Column(c).FillWidth().Shrink(0).Padding(pt, 12, 2, 12).Children(func() {
-				ui.Text(c, header).FontSize(theme.FontMeta).LineHeight(16.0 / 12.0).
-					TextColor(pal.TextSecondary).SingleLine()
+			ui.Row(c).FillWidth().Shrink(0).Padding(pt, 12, 2, 12).Gap(theme.Space8).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Text(c, g.label).FontSize(theme.FontMeta).LineHeight(16.0 / 12.0).
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if tag != "" {
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+						internalui.MetaBadge(c, tag)
+					})
+				}
 			})
 			for _, ix := range indices {
 				meta := hitMetaAt(st, ix, hits[ix], query)
