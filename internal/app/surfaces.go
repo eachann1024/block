@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -49,9 +50,11 @@ type TabSurface struct {
 	GetBinding      func() (model.VerifiedFileTarget, bool)
 	OnSavedIdentity func(newInfo os.FileInfo, newID string)
 
-	SVGShowSource bool
-	Zoom          float32
-	ZoomFitMode   bool
+	SVGShowSource  bool
+	HTMLShowSource bool
+	HTMLPreviewRev uint64
+	Zoom           float32
+	ZoomFitMode    bool
 
 	imgMu        sync.Mutex
 	PreviewBytes []byte
@@ -87,6 +90,20 @@ func NewTabSurfacePreloaded(path string, cf model.ClassifiedFile) *TabSurface {
 	return newTabSurfaceOpts(path, cf, true)
 }
 
+var htmlPreviewRevCounter atomic.Uint64
+
+func nextHTMLPreviewRev() uint64 {
+	return htmlPreviewRevCounter.Add(1)
+}
+
+// BumpHTMLPreviewRev advances this HTML surface's preview revision so the WebView reloads.
+func (s *TabSurface) BumpHTMLPreviewRev() {
+	if s == nil {
+		return
+	}
+	s.HTMLPreviewRev = nextHTMLPreviewRev()
+}
+
 func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *TabSurface {
 	var src model.SourceFile
 	hasSource := cf.Source != nil
@@ -97,7 +114,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		}
 	}
 	isSVG := files.IsSVGPath(path) || src.SVG
-	isHTML := src.HTML || strings.EqualFold(src.Language, "html")
+	isHTML := files.IsHTMLPath(path) || src.HTML || strings.EqualFold(src.Language, "html")
 	fileSize := cf.RawSize
 	if fileSize == 0 {
 		switch {
@@ -116,8 +133,12 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		diskFP = files.TextFingerprint(src.Text, src.BOM)
 	}
 	var previewBytes []byte
-	if !isSVG && len(cf.PreviewBytes) > 0 {
+	if !isSVG && !isHTML && len(cf.PreviewBytes) > 0 {
 		previewBytes = cf.PreviewBytes
+	}
+	var htmlRev uint64
+	if isHTML {
+		htmlRev = nextHTMLPreviewRev()
 	}
 	s := &TabSurface{
 		Path:            path,
@@ -126,6 +147,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		HasSource:       hasSource,
 		IsSVG:           isSVG,
 		IsHTML:          isHTML,
+		HTMLPreviewRev:  htmlRev,
 		SavedText:       src.Text,
 		DiskFingerprint: diskFP,
 		FileSize:        fileSize,
@@ -230,6 +252,9 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 		if s.IsSVG {
 			return SurfaceSVG
 		}
+		if s.IsHTML {
+			return SurfaceHTML
+		}
 		return SurfaceImagePreview
 	case model.OpenKindSource:
 		if s.IsSVG {
@@ -249,7 +274,7 @@ func (s *TabSurface) IsEditableSource() bool {
 	if s == nil {
 		return false
 	}
-	return s.HasSource && (s.Kind == model.OpenKindSource || (s.Kind == model.OpenKindPreview && s.IsSVG))
+	return s.HasSource && (s.Kind == model.OpenKindSource || (s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML)))
 }
 
 // IsDirty reports whether an editable source surface differs from its saved disk text.
@@ -348,6 +373,9 @@ func (s *TabSurface) IsPreviewZoomActive() bool {
 	if s.IsSVG {
 		return !s.SVGShowSource || !s.HasSource
 	}
+	if s.IsHTML {
+		return false
+	}
 	return s.Kind == model.OpenKindPreview
 }
 
@@ -378,7 +406,7 @@ func (s *TabSurface) SourceStatusLabel() string {
 	if s.StatusMsg != "" {
 		return s.StatusMsg
 	}
-	if s.Kind == model.OpenKindPreview && s.IsSVG && !s.HasSource {
+	if s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML) && !s.HasSource {
 		return theme.Tr("只读预览", "Read-only")
 	}
 	return ""
@@ -456,7 +484,7 @@ func (s *TabSurface) Render(
 		}
 		s.renderSourceEditor(c)
 
-	case s.Kind == model.OpenKindPreview:
+	case s.Kind == model.OpenKindPreview && !s.IsHTML:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")
 		stage := blockui.Scroll(c).Fill().Background(pal.Shell)

@@ -406,6 +406,9 @@ func (s *TabSurface) JumpToLine(line, col int) {
 	if s == nil || !s.HasSource || s.Kind != model.OpenKindSource || line <= 0 {
 		return
 	}
+	if s.IsHTML && !s.HTMLShowSource {
+		s.HTMLShowSource = true
+	}
 	st := s.ensureCodeState()
 	if st == nil || st.Buffer == nil {
 		return
@@ -467,6 +470,9 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 	}
 	if s.IsSVG && !s.SVGShowSource {
 		s.SVGShowSource = true
+	}
+	if s.IsHTML && !s.HTMLShowSource {
+		s.HTMLShowSource = true
 	}
 	st := s.ensureCodeState()
 	if st == nil {
@@ -550,6 +556,9 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 		}
 		if s.IsSVG {
 			s.reparseSVG()
+		}
+		if s.IsHTML {
+			s.BumpHTMLPreviewRev()
 		}
 		_ = s.saveSource()
 	}

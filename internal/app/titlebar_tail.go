@@ -18,14 +18,17 @@ import (
 // titlebarActionTrailing matches thinkly-fast TITLEBAR_ACTION_TRAILING (TRAFFIC_X - 4 on macOS).
 const titlebarActionTrailing = 12
 
-func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource bool) plugins.TitlebarSurfaceMode {
+func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSource, htmlHasSource bool) plugins.TitlebarSurfaceMode {
 	switch surface {
 	case SurfaceNote:
 		return plugins.TitlebarModeNote
 	case SurfaceCode:
 		return plugins.TitlebarModeCode
 	case SurfaceHTML:
-		return plugins.TitlebarModeHTML
+		if htmlShowSource && htmlHasSource {
+			return plugins.TitlebarModeHTML
+		}
+		return plugins.TitlebarModeHTMLPreview
 	case SurfaceSVG:
 		if svgShowSource {
 			return plugins.TitlebarModeSVGSource
@@ -74,7 +77,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 			c.After(16 * time.Millisecond)
 		}
 	}
-	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource))
+	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	tail.Children(func() {
 		if surface != SurfaceNote {
 			renderNonNoteTitlebarChrome(c, p, surface, availW)

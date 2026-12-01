@@ -25,8 +25,9 @@ const (
 	// HighlightLimit is the maximum UTF-8 text length (128 KiB) eligible for syntax highlighting.
 	HighlightLimit = 128 * 1024
 
-	lineLimit  = 200 * 1024
-	sniffBytes = 4096
+	lineLimit       = 200 * 1024
+	sourceLineLimit = 2 * 1024 * 1024
+	sniffBytes      = 4096
 )
 
 var (
@@ -96,6 +97,12 @@ func KnownTextExtensions() []string {
 // IsSVGPath reports whether path has an .svg extension (case-insensitive).
 func IsSVGPath(path string) bool {
 	return extOf(path) == "svg"
+}
+
+// IsHTMLPath reports whether path has an .html, .htm, or .xhtml extension (case-insensitive).
+func IsHTMLPath(path string) bool {
+	ext := extOf(path)
+	return ext == "html" || ext == "htm" || ext == "xhtml"
 }
 
 // IsImagePath reports whether path has a supported raster image or SVG extension.
@@ -397,6 +404,19 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 				RawSize:      int64(len(data)),
 			}, nil
 		}
+		if IsHTMLPath(path) {
+			if rawSize > PreviewLimit {
+				return model.ClassifiedFile{
+					Kind:    model.OpenKindBlocked,
+					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
+					RawSize: rawSize,
+				}, nil
+			}
+			return model.ClassifiedFile{
+				Kind:    model.OpenKindPreview,
+				RawSize: rawSize,
+			}, nil
+		}
 		var sample []byte
 		buf := make([]byte, sniffBytes)
 		if n, rErr := f.Read(buf); n > 0 && (rErr == nil || errors.Is(rErr, io.EOF)) {
@@ -422,6 +442,31 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 				Kind:         model.OpenKindPreview,
 				PreviewBytes: data,
 				RawSize:      int64(len(data)),
+			}, nil
+		}
+		return classifyBytes(path, data), nil
+	}
+
+	if IsHTMLPath(path) {
+		data, err := io.ReadAll(io.LimitReader(f, TextLimit+1))
+		if err != nil {
+			return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+		}
+		if int64(len(data)) > TextLimit {
+			size := int64(len(data))
+			if fi, sErr := f.Stat(); sErr == nil && fi.Size() > size {
+				size = fi.Size()
+			}
+			if size > PreviewLimit {
+				return model.ClassifiedFile{
+					Kind:    model.OpenKindBlocked,
+					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
+					RawSize: size,
+				}, nil
+			}
+			return model.ClassifiedFile{
+				Kind:    model.OpenKindPreview,
+				RawSize: size,
 			}, nil
 		}
 		return classifyBytes(path, data), nil
@@ -472,6 +517,19 @@ func classifyOverLimit(path string, rawSize int64) model.ClassifiedFile {
 
 func classifyOverLimitSample(path string, rawSize int64, sample []byte) model.ClassifiedFile {
 	if IsSVGPath(path) {
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}
+	}
+	if IsHTMLPath(path) {
+		if rawSize > PreviewLimit {
+			return model.ClassifiedFile{
+				Kind:    model.OpenKindBlocked,
+				Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
+				RawSize: rawSize,
+			}
+		}
 		return model.ClassifiedFile{
 			Kind:    model.OpenKindPreview,
 			RawSize: rawSize,
@@ -593,6 +651,21 @@ func classifyBytes(path string, data []byte) model.ClassifiedFile {
 		}
 	}
 
+	if IsHTMLPath(path) {
+		src, errMsg := decodeSource(path, data, false)
+		if errMsg == "" {
+			return model.ClassifiedFile{
+				Kind:    model.OpenKindSource,
+				Source:  &src,
+				RawSize: rawSize,
+			}
+		}
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}
+	}
+
 	src, errMsg := decodeSource(path, data, false)
 	if errMsg == "" {
 		return model.ClassifiedFile{
@@ -624,7 +697,7 @@ func decodeSource(path string, data []byte, svg bool) (model.SourceFile, string)
 		if ExceedsTextSizeLimit(int64(len(data)), int64(len(xmlText))) {
 			return model.SourceFile{}, theme.Tr("文件超过 5 MB", "File is larger than 5 MB")
 		}
-		if lineTooLong(xmlText) {
+		if lineTooLongWithLimit(xmlText, sourceLineLimit) {
 			return model.SourceFile{}, theme.Tr("单行过长，无法预览", "A line is too long to preview")
 		}
 		lang := LanguageTagForPath(path)
@@ -666,7 +739,7 @@ func decodeSource(path string, data []byte, svg bool) (model.SourceFile, string)
 		}
 		text = string(rest)
 	}
-	if lineTooLong(text) {
+	if lineTooLongWithLimit(text, sourceLineLimit) {
 		return model.SourceFile{}, theme.Tr("单行过长，无法预览", "A line is too long to preview")
 	}
 	ext := extOf(path)
@@ -825,13 +898,17 @@ func DetectFileTextEncoding(path string) (bool, model.TextEncoding) {
 }
 
 func lineTooLong(text string) bool {
+	return lineTooLongWithLimit(text, lineLimit)
+}
+
+func lineTooLongWithLimit(text string, limit int) bool {
 	start := 0
 	for {
 		idx := strings.IndexByte(text[start:], '\n')
 		if idx < 0 {
-			return len(text)-start > lineLimit
+			return len(text)-start > limit
 		}
-		if idx > lineLimit {
+		if idx > limit {
 			return true
 		}
 		start += idx + 1

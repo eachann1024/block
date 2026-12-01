@@ -555,7 +555,7 @@ func TestClassifyFileImagesAndSVG(t *testing.T) {
 	}
 
 	longLineSVG := filepath.Join(dir, "long.svg")
-	if err := os.WriteFile(longLineSVG, bytes.Repeat([]byte("a"), lineLimit+1), 0o644); err != nil {
+	if err := os.WriteFile(longLineSVG, bytes.Repeat([]byte("a"), sourceLineLimit+1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := ClassifyFile(longLineSVG); err != nil || got.Kind != model.OpenKindPreview || got.Source != nil {

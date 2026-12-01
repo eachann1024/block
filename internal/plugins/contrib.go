@@ -1194,6 +1194,7 @@ const (
 	TitlebarModeNote         TitlebarSurfaceMode = "note"
 	TitlebarModeCode         TitlebarSurfaceMode = "code"
 	TitlebarModeHTML         TitlebarSurfaceMode = "html"
+	TitlebarModeHTMLPreview  TitlebarSurfaceMode = "html_preview"
 	TitlebarModeSVGSource    TitlebarSurfaceMode = "svg_source"
 	TitlebarModeSVGPreview   TitlebarSurfaceMode = "svg_preview"
 	TitlebarModeImagePreview TitlebarSurfaceMode = "image_preview"

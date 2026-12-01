@@ -1219,7 +1219,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected source-editor after switching SVG to Source mode")
 		}
 
-		// 18c. HTML -> html-browser + source-editor
+		// 18c. HTML -> html-preview-stage + html-browser -> switch html-mode-source -> source-editor
 		htmlPath := filepath.Join(nbDir, "demo.html")
 		if err := os.WriteFile(htmlPath, []byte("<!doctype html><h1>Hello</h1>\n"), 0o644); err != nil {
 			return "", err
@@ -1228,8 +1228,17 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		tt.Frame()
+		if _, ok := blockui.TargetBounds("html-preview-stage"); !ok {
+			return "", fmt.Errorf("expected html-preview-stage for .html")
+		}
 		if _, ok := blockui.TargetBounds("html-browser"); !ok {
 			return "", fmt.Errorf("expected html-browser button in titlebar for .html")
+		}
+		if err := clickTarget(tt, "html-mode-source"); err != nil {
+			return "", err
+		}
+		if _, ok := blockui.TargetBounds("source-editor"); !ok {
+			return "", fmt.Errorf("expected source-editor after switching HTML to Source mode")
 		}
 
 		// 18d. UTF-8 BOM JSON -> WriteNote preserves leading BOM!

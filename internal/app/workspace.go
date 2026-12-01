@@ -97,10 +97,11 @@ type Workspace struct {
 	ai        *ai.Controller
 	modals    *modals.Manager
 	updater   *updater.Service
-	pluginsUI *pluginui.Controller
-	pluginUI  *pluginHostUI
-	stageCtrl *pluginStageController
-	palette   CommandPalette
+	pluginsUI       *pluginui.Controller
+	pluginUI        *pluginHostUI
+	stageCtrl       *pluginStageController
+	htmlPreviewCtrl *htmlPreviewController
+	palette         CommandPalette
 	quick     *modals.QuickNoteController
 	searchWin *modals.SearchWindowController
 
@@ -283,6 +284,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.modals.Updater = w.updater
 	w.pluginUI = newPluginHostUI(w)
 	w.stageCtrl = newPluginStageController(w)
+	w.htmlPreviewCtrl = newHTMLPreviewController(w)
 	w.pluginsUI = pluginui.NewController(plugins.NewSupervisor(plugins.SupervisorConfig{
 		AppDataDir:  actualDir,
 		HostVersion: updater.CurrentVersion(),
@@ -1425,16 +1427,28 @@ func (w *Workspace) Window() *mygo.Window {
 	return w.win
 }
 
-// CleanupPluginStage destroys any active plugin WebView stage and unregisters its page.
+// CleanupPluginStage destroys any active plugin WebView stage and HTML preview WebViews.
 func (w *Workspace) CleanupPluginStage() {
-	if w != nil && w.stageCtrl != nil {
+	if w == nil {
+		return
+	}
+	if w.stageCtrl != nil {
 		w.stageCtrl.Destroy()
+	}
+	if w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.DestroyAll()
 	}
 }
 
-// NotifyPluginStageThemeChanged notifies an open plugin stage WebView of theme updates.
+// NotifyPluginStageThemeChanged notifies open WebViews of theme updates.
 func (w *Workspace) NotifyPluginStageThemeChanged() {
-	if w == nil || w.stageCtrl == nil {
+	if w == nil {
+		return
+	}
+	if w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.NotifyThemeChanged(theme.Ocean())
+	}
+	if w.stageCtrl == nil {
 		return
 	}
 	mode := string(w.State().Theme)
@@ -1442,6 +1456,36 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 		mode = string(model.ThemeSystem)
 	}
 	w.stageCtrl.NotifyThemeChanged(mode)
+}
+
+// RenderHTMLPreview renders the native WebView preview (or headless placeholder) for an HTML TabSurface.
+func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface) {
+	if w == nil || w.htmlPreviewCtrl == nil || surf == nil {
+		return
+	}
+	path := surf.Path
+	onOpenBrowser := func() {
+		if path == "" {
+			return
+		}
+		if !mygo.App.IsReady() {
+			c.OpenURL(LocalFileURL(path))
+			return
+		}
+		go func(target string) {
+			if err := openFileInDefaultBrowser(target); err != nil {
+				files.LogWarnf("open html in default browser failed: path=%s err=%v", target, err)
+			}
+		}(path)
+	}
+	var onSwitchSource func()
+	if surf.HasSource {
+		onSwitchSource = func() {
+			surf.HTMLShowSource = true
+			w.RequestRedraw()
+		}
+	}
+	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, onOpenBrowser, onSwitchSource)
 }
 
 func (w *Workspace) activePluginStage() *plugins.ActiveStage {
@@ -4512,6 +4556,9 @@ func (w *Workspace) CloseTab(path string) {
 	if closedSess != nil {
 		closedSess.Close()
 	}
+	if w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.ClosePath(clean)
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -4641,6 +4688,11 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 	for _, s := range closedSessions {
 		s.Close()
 	}
+	if w.htmlPreviewCtrl != nil {
+		for _, p := range closedPaths {
+			w.htmlPreviewCtrl.ClosePath(p)
+		}
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -4712,6 +4764,11 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	for _, s := range closedSessions {
 		s.Close()
 	}
+	if w.htmlPreviewCtrl != nil {
+		for _, p := range closedPaths {
+			w.htmlPreviewCtrl.ClosePath(p)
+		}
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -4759,6 +4816,9 @@ func (w *Workspace) CloseAllTabs() {
 	w.mu.Unlock()
 	for _, s := range closedSessions {
 		s.Close()
+	}
+	if w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.DestroyAll()
 	}
 	w.persistTabs(nil, "")
 	w.RequestRedraw()
@@ -6615,13 +6675,15 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	tbSurface := SurfaceEmpty
 	var srcStatus, zoomPctStr string
-	var zoomFit, svgShowSource bool
+	var zoomFit, svgShowSource, htmlShowSource, htmlHasSource bool
 	if activeSurf != nil {
 		tbSurface = activeSurf.TitlebarSurface()
 		srcStatus = activeSurf.SourceStatusLabel()
 		zoomPctStr = activeSurf.ZoomPctString()
 		zoomFit = activeSurf.ZoomFitMode
 		svgShowSource = activeSurf.SVGShowSource
+		htmlShowSource = activeSurf.HTMLShowSource
+		htmlHasSource = activeSurf.HasSource
 	} else if activeSess != nil {
 		tbSurface = SurfaceNote
 	}
@@ -6768,6 +6830,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				PreviewZoomPct:  zoomPctStr,
 				PreviewZoomFit:  zoomFit,
 				SVGShowSource:   svgShowSource,
+				HTMLShowSource:  htmlShowSource,
+				HTMLHasSource:   htmlHasSource,
 				NoteSourceView:  w.noteSourceActive(activeTab),
 				SourceWrap:      SourceSoftWrap(),
 				HasCopyableText: activeSurf != nil && activeSurf.HasCopyableText(),
@@ -6918,6 +6982,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnSelectSVGSource: func(showSource bool) {
 					if activeSurf != nil {
 						activeSurf.SVGShowSource = showSource
+						w.RequestRedraw()
+					}
+				},
+				OnSelectHTMLSource: func(showSource bool) {
+					if activeSurf != nil {
+						activeSurf.HTMLShowSource = showSource
 						w.RequestRedraw()
 					}
 				},
@@ -7119,19 +7189,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if w.pluginUI != nil {
 											w.pluginUI.setEditorFocus(activeTab, false)
 										}
-										activeSurf.Render(
-											c,
-											func(p string) {
-												if mygo.App.IsReady() {
-													mygo.Shell.ShowItemInFolder(p)
-												}
-											},
-											func(p string) {
-												if mygo.App.IsReady() {
-													_ = mygo.Shell.OpenPath(p)
-												}
-											},
-										)
+										if activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource) {
+											w.RenderHTMLPreview(c, paperPal, activeSurf)
+										} else {
+											activeSurf.Render(
+												c,
+												func(p string) {
+													if mygo.App.IsReady() {
+														mygo.Shell.ShowItemInFolder(p)
+													}
+												},
+												func(p string) {
+													if mygo.App.IsReady() {
+														_ = mygo.Shell.OpenPath(p)
+													}
+												},
+											)
+										}
 									case activeSess != nil && w.noteSourceActive(activeTab):
 										if w.pluginUI != nil {
 											w.pluginUI.setEditorFocus(activeTab, false)

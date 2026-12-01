@@ -193,6 +193,8 @@ type TitlebarProps struct {
 	PreviewZoomPct  string
 	PreviewZoomFit  bool
 	SVGShowSource   bool
+	HTMLShowSource  bool
+	HTMLHasSource   bool
 	NoteSourceView  bool
 	SourceWrap      bool
 	HasCopyableText bool
@@ -250,6 +252,7 @@ type TitlebarProps struct {
 	OnPreviewActual    func()
 	OnPreviewFit       func()
 	OnSelectSVGSource  func(showSource bool)
+	OnSelectHTMLSource func(showSource bool)
 	OnToggleSourceWrap func()
 	OnOpenInBrowser    func()
 
@@ -580,6 +583,18 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
 		}
 		renderOpenInBrowserButton(c, p, availW)
+		if p.HTMLHasSource {
+			htmlIdx := 0
+			if p.HTMLShowSource {
+				htmlIdx = 1
+			}
+			if blockui.SegmentedControl(c, "html-mode", &htmlIdx, []blockui.SegmentOption{
+				{ID: "html-mode-preview", Label: theme.Tr("预览", "Preview")},
+				{ID: "html-mode-source", Label: theme.Tr("源码", "Source")},
+			}) && p.OnSelectHTMLSource != nil {
+				p.OnSelectHTMLSource(htmlIdx == 1)
+			}
+		}
 	case SurfaceCode:
 		if showStatus {
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
@@ -1069,7 +1084,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if surface == SurfaceSVG && !p.SVGShowSource {
 			appendZoomItems()
 		}
-		if narrow && !slotHidden(p, plugins.TitlebarSlotWrap) && (surface != SurfaceSVG || p.SVGShowSource) {
+		if narrow && !slotHidden(p, plugins.TitlebarSlotWrap) && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
 			items = append(items, blockui.MenuItemSpec{
 				ID:      "page-source-wrap",
 				Label:   theme.Tr("自动换行", "Word Wrap"),
@@ -1087,6 +1102,8 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			copyLabel := theme.Tr("复制全部内容", "Copy Content")
 			if surface == SurfaceSVG {
 				copyLabel = theme.Tr("复制 SVG 源码", "Copy SVG Source")
+			} else if surface == SurfaceHTML {
+				copyLabel = theme.Tr("复制 HTML 源码", "Copy HTML Source")
 			}
 			items = append(items, item("page-copy-content", copyLabel, "", &icCopy, p.OnCopyContent))
 		}
