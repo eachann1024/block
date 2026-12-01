@@ -55,8 +55,10 @@ var (
 	pluginStageRuntimeErr  error
 	pluginStageEvent       *mygo.Event[map[string]any]
 
-	pluginStageRulesOnce sync.Once
-	pluginStageRules     *mygo.ContentRules
+	pluginStageRulesMu      sync.Mutex
+	pluginStageRulesState   uint8 // 0=idle, 1=compiling, 2=done
+	pluginStageRules        *mygo.ContentRules
+	pluginStageRulesWaiters []func()
 )
 
 type stagePageBinding struct {
@@ -115,22 +117,48 @@ func RegisterPluginStageRuntime() error {
 	return pluginStageRuntimeErr
 }
 
-func ensurePluginStageContentRules() []*mygo.ContentRules {
+func ensurePluginStageContentRules(onReady func()) ([]*mygo.ContentRules, bool) {
 	if !mygo.App.IsReady() {
-		return nil
+		return nil, true
 	}
-	pluginStageRulesOnce.Do(func() {
-		rules, err := mygo.CompileContentRules("block-plugin-offline", pluginStageOfflineRulesJSON)
-		if err != nil {
-			files.LogWarnf("compile plugin stage offline content rules failed: %v", err)
-			return
+	pluginStageRulesMu.Lock()
+	switch pluginStageRulesState {
+	case 2:
+		rules := pluginStageRules
+		pluginStageRulesMu.Unlock()
+		if rules == nil {
+			return nil, true
 		}
-		pluginStageRules = rules
-	})
-	if pluginStageRules == nil {
-		return nil
+		return []*mygo.ContentRules{rules}, true
+	case 1:
+		if onReady != nil {
+			pluginStageRulesWaiters = append(pluginStageRulesWaiters, onReady)
+		}
+		pluginStageRulesMu.Unlock()
+		return nil, false
+	default:
+		pluginStageRulesState = 1
+		if onReady != nil {
+			pluginStageRulesWaiters = append(pluginStageRulesWaiters, onReady)
+		}
+		pluginStageRulesMu.Unlock()
+		go func() {
+			rules, err := mygo.CompileContentRules("block-plugin-offline", pluginStageOfflineRulesJSON)
+			if err != nil {
+				files.LogWarnf("compile plugin stage offline content rules failed: %v", err)
+			}
+			pluginStageRulesMu.Lock()
+			pluginStageRules = rules
+			pluginStageRulesState = 2
+			waiters := pluginStageRulesWaiters
+			pluginStageRulesWaiters = nil
+			pluginStageRulesMu.Unlock()
+			for _, fn := range waiters {
+				fn()
+			}
+		}()
+		return nil, false
 	}
-	return []*mygo.ContentRules{pluginStageRules}
 }
 
 func parsePluginStageHost(rawHost string) (string, bool) {
@@ -805,7 +833,14 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 		}
 	}
 
-	rules := ensurePluginStageContentRules()
+	var onReady func()
+	if c.w != nil {
+		onReady = c.w.RequestRedraw
+	}
+	rules, rulesReady := ensurePluginStageContentRules(onReady)
+	if !rulesReady {
+		return nil, ""
+	}
 	handle, err := createFn(win, mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(pal.Paper),
 		Page: mygo.PageOptions{

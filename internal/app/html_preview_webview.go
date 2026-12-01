@@ -42,8 +42,10 @@ var (
 	htmlPreviewRuntimeOnce sync.Once
 	htmlPreviewRuntimeErr  error
 
-	htmlPreviewRulesOnce sync.Once
-	htmlPreviewRules     *mygo.ContentRules
+	htmlPreviewRulesMu      sync.Mutex
+	htmlPreviewRulesState   uint8 // 0=idle, 1=compiling, 2=done
+	htmlPreviewRules        *mygo.ContentRules
+	htmlPreviewRulesWaiters []func()
 )
 
 type htmlPreviewSession struct {
@@ -107,22 +109,51 @@ func RegisterHTMLPreviewRuntime() error {
 	return htmlPreviewRuntimeErr
 }
 
-func ensureHTMLPreviewContentRules() []*mygo.ContentRules {
+// PrewarmHTMLPreviewContentRules compiles the offline content rules off the main
+// thread so the UI render callback never blocks in mygo.CompileContentRules's
+// nested runloop step (which deadlocks macOS CFRunLoopSource0 on GPU-paced frames).
+func PrewarmHTMLPreviewContentRules(onReady func()) ([]*mygo.ContentRules, bool) {
 	if !mygo.App.IsReady() {
-		return nil
+		return nil, true
 	}
-	htmlPreviewRulesOnce.Do(func() {
-		rules, err := mygo.CompileContentRules("block-html-offline", htmlPreviewOfflineRulesJSON)
-		if err != nil {
-			files.LogWarnf("compile html preview offline content rules failed: %v", err)
-			return
+	htmlPreviewRulesMu.Lock()
+	switch htmlPreviewRulesState {
+	case 2:
+		rules := htmlPreviewRules
+		htmlPreviewRulesMu.Unlock()
+		if rules == nil {
+			return nil, true
 		}
-		htmlPreviewRules = rules
-	})
-	if htmlPreviewRules == nil {
-		return nil
+		return []*mygo.ContentRules{rules}, true
+	case 1:
+		if onReady != nil {
+			htmlPreviewRulesWaiters = append(htmlPreviewRulesWaiters, onReady)
+		}
+		htmlPreviewRulesMu.Unlock()
+		return nil, false
+	default:
+		htmlPreviewRulesState = 1
+		if onReady != nil {
+			htmlPreviewRulesWaiters = append(htmlPreviewRulesWaiters, onReady)
+		}
+		htmlPreviewRulesMu.Unlock()
+		go func() {
+			rules, err := mygo.CompileContentRules("block-html-offline", htmlPreviewOfflineRulesJSON)
+			if err != nil {
+				files.LogWarnf("compile html preview offline content rules failed: %v", err)
+			}
+			htmlPreviewRulesMu.Lock()
+			htmlPreviewRules = rules
+			htmlPreviewRulesState = 2
+			waiters := htmlPreviewRulesWaiters
+			htmlPreviewRulesWaiters = nil
+			htmlPreviewRulesMu.Unlock()
+			for _, fn := range waiters {
+				fn()
+			}
+		}()
+		return nil, false
 	}
-	return []*mygo.ContentRules{htmlPreviewRules}
 }
 
 func parseHTMLPreviewHost(rawHost string) (string, bool) {
@@ -404,16 +435,16 @@ func newHTMLPreviewController(w *Workspace) *htmlPreviewController {
 	}
 }
 
-func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface, rev uint64) (*htmlPreviewEntry, string) {
+func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface, rev uint64) (*htmlPreviewEntry, string, bool) {
 	if c == nil || surf == nil || strings.TrimSpace(surf.Path) == "" {
-		return nil, ""
+		return nil, "", false
 	}
 	cleanPath := filepath.Clean(surf.Path)
 
 	c.mu.Lock()
 	if win == nil || win.IsDestroyed() {
 		c.mu.Unlock()
-		return nil, ""
+		return nil, "", false
 	}
 	if existing, ok := c.entries[cleanPath]; ok {
 		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win {
@@ -430,7 +461,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 					files.LogWarnf("reload html preview URL %s failed: %v", targetURL, err)
 				}
 			}
-			return existing, ""
+			return existing, "", false
 		}
 		delete(c.entries, cleanPath)
 		c.mu.Unlock()
@@ -441,7 +472,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if c.failedWin == win {
 		if errMsg, ok := c.failedErr[cleanPath]; ok && errMsg != "" {
 			c.mu.Unlock()
-			return nil, errMsg
+			return nil, errMsg, false
 		}
 	} else {
 		c.failedWin = win
@@ -452,16 +483,24 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if err := RegisterHTMLPreviewRuntime(); err != nil {
 		files.LogErrorf("register html preview runtime failed: %v", err)
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error()
+		return nil, err.Error(), false
+	}
+
+	var onReady func()
+	if c.w != nil {
+		onReady = c.w.RequestRedraw
+	}
+	rules, rulesReady := PrewarmHTMLPreviewContentRules(onReady)
+	if !rulesReady {
+		return nil, "", true
 	}
 
 	token, err := newHTMLPreviewToken()
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error()
+		return nil, err.Error(), false
 	}
 
-	rules := ensureHTMLPreviewContentRules()
 	wv, err := win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(pal.Paper),
 		Page: mygo.PageOptions{
@@ -472,7 +511,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	})
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
-		return nil, err.Error()
+		return nil, err.Error(), false
 	}
 
 	page := wv.Page()
@@ -480,7 +519,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		wv.Destroy()
 		errMsg := "html preview webview page unavailable"
 		c.recordFailure(win, cleanPath, errMsg)
-		return nil, errMsg
+		return nil, errMsg, false
 	}
 
 	entryName := filepath.Base(cleanPath)
@@ -538,7 +577,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if win.IsDestroyed() {
 		c.mu.Unlock()
 		entry.destroy()
-		return nil, ""
+		return nil, "", false
 	}
 	if existing, ok := c.entries[cleanPath]; ok && existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win {
 		c.useClock++
@@ -546,7 +585,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		existing.surf.Store(surf)
 		c.mu.Unlock()
 		entry.destroy()
-		return existing, ""
+		return existing, "", false
 	}
 	c.useClock++
 	entry.lastUsed = c.useClock
@@ -581,7 +620,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	if err := page.LoadURL(targetURL); err != nil {
 		files.LogWarnf("load html preview URL %s failed: %v", targetURL, err)
 	}
-	return entry, ""
+	return entry, "", false
 }
 
 func (c *htmlPreviewController) recordFailure(win *mygo.Window, cleanPath, errMsg string) {
@@ -685,7 +724,12 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 		return
 	}
 
-	entry, errMsg := c.ensureEntry(win, pal, surf, rev)
+	entry, errMsg, loading := c.ensureEntry(win, pal, surf, rev)
+	if loading {
+		wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
+		blockui.Probe(wrap, "html-preview-stage")
+		return
+	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
 		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
 		return
