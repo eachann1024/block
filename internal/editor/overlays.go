@@ -953,6 +953,7 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 304)
 	sepCount := 0
 	specs := make([]appUi.MenuItemSpec, 0, len(overflow)+4)
+	paletteID := ""
 	var prevGroup uint8
 	for i, item := range overflow {
 		it := item
@@ -962,6 +963,9 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 		}
 		prevGroup = it.Group
 		ic := it.Icon
+		if it.Kind == tbPalette {
+			paletteID = fmt.Sprintf("toolbar-more-item-%d", i)
+		}
 		specs = append(specs, appUi.MenuItemSpec{
 			ID:         fmt.Sprintf("toolbar-more-item-%d", i),
 			Label:      it.Label,
@@ -986,7 +990,11 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 		appUi.Scroll(c.Key("toolbar-more-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
 			ui.Column(c.Key("toolbar-more-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
 				for i, sp := range specs {
-					appUi.MenuRow(c, sp, i == s.toolbarMoreIndex)
+					row := appUi.MenuRow(c, sp, i == s.toolbarMoreIndex)
+					if paletteID != "" && sp.ID == paletteID && row.RightClicked() {
+						s.toolbarPop = ""
+						s.ApplyLastFormatColorsOnSelection()
+					}
 				}
 			})
 		})
