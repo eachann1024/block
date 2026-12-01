@@ -50,6 +50,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.pruneOrphanVideoPlayers()
 	s.imageMu.Lock()
 	s.imageFrameGen++
+	s.trimImageCacheLocked("")
 	s.imageMu.Unlock()
 	// A pending AI plan must be accepted before the note can be edited.
 	s.planBaseReadOnly = readOnly
@@ -3562,7 +3563,12 @@ func (s *Session) storeCachedImageLocked(src string, decoded ui.ImageSource) {
 	}
 	s.imageCache[src] = decoded
 	s.touchImageOrderLocked(src)
+	s.trimImageCacheLocked(src)
+}
 
+// trimImageCacheLocked brings the cache back under budget. It also runs every
+// frame, so images kept only because they were on screen go once scrolled away.
+func (s *Session) trimImageCacheLocked(keep string) {
 	pixels := 0
 	for _, img := range s.imageCache {
 		w, h := ui.ImageSize(img)
@@ -3573,7 +3579,7 @@ func (s *Session) storeCachedImageLocked(src string, decoded ui.ImageSource) {
 	// cache-thrashing flicker loops when visible/overscan images exceed the pixel budget.
 	for i := 0; i < len(s.imageOrder) && (len(s.imageCache) > maxSessionCachedImages || pixels > maxSessionImagePixels); {
 		evict := s.imageOrder[i]
-		if evict == src || (s.imageFrameGen > 0 && s.imageLastFrame[evict]+1 >= s.imageFrameGen) {
+		if evict == keep || (s.imageFrameGen > 0 && s.imageLastFrame[evict]+1 >= s.imageFrameGen) {
 			i++
 			continue
 		}
