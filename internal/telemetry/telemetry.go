@@ -487,7 +487,8 @@ func bucketNotes(count int) string {
 
 func normalizeAI(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "none", "deepseek", "openai", "claude", "claude-code", "codex", "antigravity", "pi", "dsh", "other":
+	case "none", "deepseek", "openai", "claude", "claude-code", "codex", "antigravity", "pi", "dsh",
+		"cursor", "copilot", "opencode", "codebuddy", "kimi", "qwen", "other":
 		return strings.ToLower(strings.TrimSpace(raw))
 	default:
 		return "unknown"

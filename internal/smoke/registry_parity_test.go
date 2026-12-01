@@ -285,6 +285,12 @@ func TestCrossPlatformRegistryParity(t *testing.T) {
 			model.BackendDsh,
 			model.BackendPi,
 			model.BackendAgy,
+			model.BackendCursor,
+			model.BackendCopilot,
+			model.BackendOpenCode,
+			model.BackendCodeBuddy,
+			model.BackendKimi,
+			model.BackendQwen,
 		} {
 			if kind.AssetPath() == "" {
 				continue

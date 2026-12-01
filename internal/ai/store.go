@@ -3245,6 +3245,18 @@ func classifyBackendKind(kind model.BackendKind) string {
 		return "pi"
 	case model.BackendDsh:
 		return "dsh"
+	case model.BackendCursor:
+		return "cursor"
+	case model.BackendCopilot:
+		return "copilot"
+	case model.BackendOpenCode:
+		return "opencode"
+	case model.BackendCodeBuddy:
+		return "codebuddy"
+	case model.BackendKimi:
+		return "kimi"
+	case model.BackendQwen:
+		return "qwen"
 	default:
 		return "unknown"
 	}

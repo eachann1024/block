@@ -5,12 +5,18 @@ import "encoding/json"
 type BackendKind string
 
 const (
-	BackendBuiltin BackendKind = "builtin"
-	BackendCodex   BackendKind = "codex"
-	BackendClaude  BackendKind = "claude"
-	BackendDsh     BackendKind = "dsh"
-	BackendPi      BackendKind = "pi"
-	BackendAgy     BackendKind = "agy"
+	BackendBuiltin   BackendKind = "builtin"
+	BackendCodex     BackendKind = "codex"
+	BackendClaude    BackendKind = "claude"
+	BackendDsh       BackendKind = "dsh"
+	BackendPi        BackendKind = "pi"
+	BackendAgy       BackendKind = "agy"
+	BackendCursor    BackendKind = "cursor-agent"
+	BackendCopilot   BackendKind = "copilot"
+	BackendOpenCode  BackendKind = "opencode"
+	BackendCodeBuddy BackendKind = "codebuddy"
+	BackendKimi      BackendKind = "kimi"
+	BackendQwen      BackendKind = "qwen"
 )
 
 var AllBackends = []BackendKind{
@@ -20,6 +26,12 @@ var AllBackends = []BackendKind{
 	BackendDsh,
 	BackendPi,
 	BackendAgy,
+	BackendCursor,
+	BackendCopilot,
+	BackendOpenCode,
+	BackendCodeBuddy,
+	BackendKimi,
+	BackendQwen,
 }
 
 func (b BackendKind) DisplayName() string {
@@ -36,6 +48,18 @@ func (b BackendKind) DisplayName() string {
 		return "Pi"
 	case BackendAgy:
 		return "agy"
+	case BackendCursor:
+		return "Cursor"
+	case BackendCopilot:
+		return "Copilot"
+	case BackendOpenCode:
+		return "OpenCode"
+	case BackendCodeBuddy:
+		return "CodeBuddy"
+	case BackendKimi:
+		return "Kimi Code"
+	case BackendQwen:
+		return "Qwen Code"
 	default:
 		return string(b)
 	}
@@ -43,7 +67,8 @@ func (b BackendKind) DisplayName() string {
 
 func (b BackendKind) AssetPath() string {
 	switch b {
-	case BackendCodex, BackendClaude, BackendDsh, BackendPi, BackendAgy:
+	case BackendCodex, BackendClaude, BackendDsh, BackendPi, BackendAgy,
+		BackendCursor, BackendCopilot, BackendOpenCode, BackendCodeBuddy, BackendKimi, BackendQwen:
 		return "agents/" + string(b) + ".svg"
 	default:
 		return "agents/builtin.svg"
@@ -190,24 +215,24 @@ type ApprovalCard struct {
 }
 
 type ChatMessage struct {
-	Role        string          `json:"role"` // "user", "assistant", "tool"
-	Content     string          `json:"content"`
-	Context     string          `json:"context,omitempty"`
-	ToolCalls   json.RawMessage `json:"tool_calls,omitempty"`
-	ToolCallID  string          `json:"tool_call_id,omitempty"`
-	Plan        *BatchPlan      `json:"plan,omitempty"`
-	Process     []ProcessStep   `json:"process,omitempty"`
-	Sources     []SourceNote    `json:"sources,omitempty"`
-	Question    *QuestionCard   `json:"question,omitempty"`
-	Approval    *ApprovalCard   `json:"approval,omitempty"`
-	DurationMs  int64           `json:"durationMs,omitempty"`
+	Role                string          `json:"role"` // "user", "assistant", "tool"
+	Content             string          `json:"content"`
+	Context             string          `json:"context,omitempty"`
+	ToolCalls           json.RawMessage `json:"tool_calls,omitempty"`
+	ToolCallID          string          `json:"tool_call_id,omitempty"`
+	Plan                *BatchPlan      `json:"plan,omitempty"`
+	Process             []ProcessStep   `json:"process,omitempty"`
+	Sources             []SourceNote    `json:"sources,omitempty"`
+	Question            *QuestionCard   `json:"question,omitempty"`
+	Approval            *ApprovalCard   `json:"approval,omitempty"`
+	DurationMs          int64           `json:"durationMs,omitempty"`
 	Refs                []string        `json:"refs,omitempty"`
 	Skills              []string        `json:"skills,omitempty"`
 	ActivePage          string          `json:"active_page,omitempty"`
 	Attachments         []Attachment    `json:"attachments,omitempty"`
 	AttachmentsSeparate bool            `json:"attachmentsSeparate,omitempty"`
 	Error               string          `json:"error,omitempty"`
-	NeedSetting bool            `json:"needSetting,omitempty"`
+	NeedSetting         bool            `json:"needSetting,omitempty"`
 }
 
 // Attachment is a file or image the user pasted into the AI composer. Path is

@@ -40,7 +40,7 @@
 - **Instant load for 100k-word documents**: Long notes open, scroll, and paginate smoothly without lag.
 - **Block-based writing**: Create checklists and tables (header columns, alignment, and cell shading), drag blocks by their handles, and fold heading sections.
 - **Global Quick Note & version history**: Press `⌥N` / `Alt+N` to summon 3 standalone desktop sticky notes and save them as formal notes; every edit is backed up locally with diff-based version restore.
-- **Review-before-write AI**: Inline AI polish, side-panel diff plan review, and full-screen AI chat—changes are previewed side by side and written only when you confirm. Supports built-in APIs and local AI tools (Claude Code, Codex, Antigravity, pi, dsh).
+- **Review-before-write AI**: Inline AI polish, side-panel diff plan review, and full-screen AI chat—changes are previewed side by side and written only when you confirm. Supports built-in APIs and local AI tools (Claude Code, Codex, Antigravity, pi, dsh, Cursor, Copilot, OpenCode, CodeBuddy, Kimi Code, and Qwen Code).
 - **12 light/dark paper export styles**: Export full notes or selected blocks as long PNG images, PDF, Word, HTML, or Markdown across 6 light and 6 dark paper themes.
 
 ## How Block Compares

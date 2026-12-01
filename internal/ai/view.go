@@ -1431,6 +1431,18 @@ func backendProbeSuffix(k model.BackendKind) string {
 		return "Pi"
 	case model.BackendAgy:
 		return "Agy"
+	case model.BackendCursor:
+		return "Cursor"
+	case model.BackendCopilot:
+		return "Copilot"
+	case model.BackendOpenCode:
+		return "OpenCode"
+	case model.BackendCodeBuddy:
+		return "CodeBuddy"
+	case model.BackendKimi:
+		return "Kimi"
+	case model.BackendQwen:
+		return "Qwen"
 	default:
 		return string(k)
 	}
@@ -2101,8 +2113,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 func (c *Controller) openAddAgentModal() {
 	c.mu.Lock()
 	pick := model.BackendCodex
-	candidates := []model.BackendKind{model.BackendCodex, model.BackendClaude, model.BackendDsh, model.BackendPi, model.BackendAgy}
-	for _, k := range candidates {
+	for _, k := range c.detectedCLIAgentsLocked() {
 		if !c.backendsCfg.Adapters[string(k)].Added {
 			pick = k
 			break
@@ -2167,7 +2178,10 @@ func (c *Controller) runAddAgentProbeAsync() {
 		if c.addAgentKind == kind {
 			c.addAgentStatus = st
 			c.addAgentHasStatus = true
-			c.backendStatuses[kind] = st
+			// A mistyped draft path says nothing about the installed CLI.
+			if st.State != BackendStateMissing || strings.TrimSpace(binPath) == "" {
+				c.backendStatuses[kind] = st
+			}
 		}
 		c.mu.Unlock()
 		c.requestRedraw()
@@ -2194,6 +2208,10 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			curStatus, hasCurStatus = ov, true
 		}
 	}
+	var drivers []model.BackendKind
+	if open && step <= 1 {
+		drivers = c.detectedCLIAgentsLocked()
+	}
 	statuses := make(map[model.BackendKind]BackendStatus, len(c.backendStatuses)+len(c.statusOverrides))
 	for k, v := range c.backendStatuses {
 		statuses[k] = v
@@ -2213,8 +2231,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	modalOpen := open
 	title := theme.Tr("添加本机 Agent", "Add Local Agent")
 	ais := pal.AISurface()
-
-	drivers := []model.BackendKind{model.BackendCodex, model.BackendClaude, model.BackendDsh, model.BackendPi, model.BackendAgy}
 
 	bui.Dialog(cUI, "ai-add-agent-modal", title, &modalOpen, bui.ModalLayout{
 		Width:     440,
@@ -2238,6 +2254,11 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 				ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Radius(theme.RadiusLG).
 					Background(pal.Card).Border(1, pal.Hairline).Clip().Children(func() {
+					if len(drivers) == 0 {
+						ui.Row(cUI.Key("ai-agent-none")).FillWidth().MinWidth(0).Height(40).PaddingX(14).AlignItems(ui.Center).Children(func() {
+							ui.Text(cUI, theme.Tr("未检测到本机 Agent", "No local agents detected")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						})
+					}
 					for idx, drv := range drivers {
 						k := drv
 						suffix := backendProbeSuffix(k)
@@ -2268,7 +2289,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 							badge = theme.Tr("已安装", "Installed")
 						}
 
-						btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(48).PaddingX(14).Gap(10).
+						btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(14).Gap(10).
 							AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl).
 							BorderWidth(0, 0, boolToBorder(hasNext), 0).BorderColor(pal.Hairline)
 						hov := btn.Hovered()

@@ -772,7 +772,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								dest = backend.DisplayName()
 							}
 							scope = theme.Tr("发送聊天文字、附件、当前页名称与本轮笔记工具结果", "Sends chat text, attachments, the current page name, and this turn’s notebook tool results")
-						case model.BackendClaude, model.BackendCodex, model.BackendAgy:
+						default:
+							if !usesMCPBridge(backend) {
+								break
+							}
 							scope = theme.Tr("发送聊天文字、附件与本轮笔记工具结果", "Sends chat text, attachments, and this turn’s notebook tool results")
 						}
 						sendTip := bui.TooltipSpec{
@@ -790,7 +793,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								},
 							},
 						}
-						if notebook != "" && (backend == model.BackendBuiltin || backend == model.BackendClaude || backend == model.BackendCodex || backend == model.BackendAgy) {
+						if notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
 							label := fmt.Sprintf(theme.Tr("Block 笔记工具可读取「%s」内已保存的 Markdown", "Block’s note tools may read saved Markdown in %s"), notebook)
 							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
 						}
