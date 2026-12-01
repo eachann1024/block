@@ -1,10 +1,80 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T16:33:24.800Z",
-  "latest_version": "1.0.998",
-  "latest_tag": "v1.0.998",
+  "updated_at": "2026-12-01T17:29:27.453Z",
+  "latest_version": "1.0.999",
+  "latest_tag": "v1.0.999",
   "releases": [
+    {
+      "version": "1.0.999",
+      "tag": "v1.0.999",
+      "published_at": "2026-12-01T17:29:26Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.999",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "插件商店：新增插件开发入口，支持一键安装开发文件夹中的插件，并在文件改动后自动重新安装。"
+        ],
+        "improvements": [
+          "主界面：提升了长文滚动、大型侧栏浏览、大文件与视频打开，以及后台切换文件的速度。"
+        ],
+        "fixes": [
+          "插件商店：补齐列表底板，行间圆角处不再露出缺口。",
+          "编辑器：源码视图缩放现在只作用于编辑器。",
+          "插件接口：插件舞台现在提供窗口按钮避让变量。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Plugin Store: Developers can open the plugin development tools and install a plugin from a development folder with one click; Block also reinstalls it automatically when its files change."
+        ],
+        "improvements": [
+          "App: Scrolling through very long notes, browsing large sidebars, opening large files and videos, and switching files in the background are faster."
+        ],
+        "fixes": [
+          "Plugin Store: The list background now fills the rounded gaps between rows.",
+          "Editor: Zoom in source view now affects only the editor.",
+          "Plugin API: Plugin stages now provide a variable that lets content avoid window buttons."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-macos-arm64.dmg",
+          "size": 24889160,
+          "sha256": "6f91cfebaa23734eb53808ca37770a894aa387860b3c8f0e96c6564402a87562"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-macos-x64.dmg",
+          "size": 26984902,
+          "sha256": "b6e09b430c0e9db46f6a63938db3d0ac0044f2d87bc7dadbfbd1b90c8423745e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-windows-x64-setup.exe",
+          "size": 22099596,
+          "sha256": "985ef29bd432dd0b200d067bbb681820afa24287158d4cdcd86846a93523ac09"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-linux-x64.deb",
+          "size": 17367284,
+          "sha256": "219acf3a627b78d3c78718298f2d2279e723c5516f7307ca13f7d8823375ef24"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-linux-x64.AppImage",
+          "size": 31930872,
+          "sha256": "58d532da5812c824a9cafbf42a47add00cc2f32bdf4de58ea4cc268a5a9d3a67"
+        }
+      ]
+    },
     {
       "version": "1.0.998",
       "tag": "v1.0.998",
@@ -56,38 +126,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.998/block-macos-arm64.dmg",
-          "size": 24787139,
-          "sha256": "dc492277695e28f9ec346b9e5b0004a67bb3e24ec53672c2005bc0df0d21e9d2"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.998/block-macos-x64.dmg",
-          "size": 26892493,
-          "sha256": "26930c7b1486c4538fa110ea9b47db1327f5abe5ef22daca91690ccd563775fd"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.998/block-windows-x64-setup.exe",
-          "size": 22003711,
-          "sha256": "2c9c7b4aad9a5a5e6576866c7a511b60c1e2e74be40f007c94de5ae4f7ef0615"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.998/block-linux-x64.deb",
-          "size": 17288618,
-          "sha256": "47095bd36ea7bb26ce3175fd723e32b1aa40af84aafb16a9894b5fa3563caf77"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.998/block-linux-x64.AppImage",
-          "size": 31840760,
-          "sha256": "1ebc161e544ebe58434b9cde18b52614a3937d75a647ac350c8316b99fb13c72"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.997",
@@ -1690,33 +1729,6 @@
         "other": [
           "Quick Notes: The skin badge colours are now annotated for design lint."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.948",
-      "tag": "v1.0.948",
-      "published_at": "2026-11-27T06:31:31Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.948",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "侧边栏：扫描文件时始终忽略旧版同步恢复目录。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Sidebar: The app now always ignores legacy sync recovery directories during file scanning."
-        ],
-        "other": []
       },
       "assets": []
     }
