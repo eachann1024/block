@@ -8,7 +8,7 @@ This document is the authoritative self-contained specification for building, va
 
 ## 1. Before You Start (AI Execution Guide)
 
-External plugins **require no PR to the main repository and no manual approval**. Host your plugin in a standalone public, non-fork, unarchived GitHub repository with the `blockmd-plugin` topic to participate in automatic store crawling (top 100 repositories sorted by stars; publishing a non-draft, non-prerelease GitHub Release is recommended, and the crawler falls back to a commit-pinned default-branch tarball when no suitable Release exists—see [Check & Store](https://docs.block.cooool.top/plugins/check-and-store)). At any stage, desktop users can also install directly via local folder, `owner/repo`, or HTTPS archive URL.
+External plugins **require no PR to the main repository and no manual approval**. Host your plugin in a standalone public, non-fork, unarchived GitHub repository with the `blockmd-plugin` topic to participate in automatic store crawling (top 100 repositories sorted by stars; publishing a non-draft, non-prerelease GitHub Release is recommended, and the crawler falls back to a commit-pinned default-branch tarball when no suitable Release exists—see [Check & Store](https://docs.block.cooool.top/plugins/check-and-store)). At any stage, desktop users can develop directly or install via **Develop & Install** (the code icon next to the search box in **Settings → App Store**) using **Install from Link…** or **Install from Local Folder…**.
 
 ### 1.1 Choose Your Path (3 Development Paths)
 
@@ -37,6 +37,16 @@ External plugins **require no PR to the main repository and no manual approval**
 4. **Complete verification (1.4)**: static checks → `block-plugin-check` `[PASS]` → desktop verification. If Go or the desktop app is unavailable in your environment, report unexecuted steps explicitly instead of fabricating pass results.
 5. **Publish**: push to a public, non-fork, unarchived GitHub repo, verify `manifest.repo`, add the `blockmd-plugin` topic, and publish a standard GitHub Release.
 
+#### Developing Directly in Block
+
+Open **Develop & Install** via the code icon next to the search box in **Settings → App Store**. The menu lists plugins in development, **New Plugin**, **Open Development Folder**, **Install from Link…**, and **Install from Local Folder…**.
+
+1. **Create or place a plugin**: Put your plugin folder directly under `<BlockAppData>/apps-dev/<folder>/` (or click **New Plugin** to generate a minimal runnable `manifest.json` and `main.js`, or **Open Development Folder** to open the directory). Block scans direct subdirectories only, ignores symlinks and dot-prefixed directories, and reads `manifest.json` without executing code.
+2. **Install the first time**: Click the plugin in the **Develop & Install** menu. Sensitive permissions prompt for confirmation; interactive plugins start disabled until you toggle them on, while pure language extensions auto-enable.
+3. **Auto-reinstall on code edits**: After the first install, editing code triggers an automatic reinstall while preserving the enabled state and `apps-data`. Auto-reinstall pauses and waits for a manual click in the menu if you add sensitive permissions or change manifest fields other than `name`, `summary`, `version`, `author`, `icon`, `category`, `repo`, `beta`, and `permission_reasons` (for example, `network_domains`, `exec_allowlist`, `entry`, `surfaces`, or `contributes`).
+4. **Conflicts and switching back**: If the same `id` is already installed from the Store or another source, Block does not replace it automatically; click **Replace** in the menu and confirm. Development installs do not show Store updates or join Update All; uninstall first to switch back to the Store version.
+5. **Copy exclusions and other install options**: Copying skips `node_modules`, `.git`, `__pycache__`, `.venv`, and `.next`, and development installs do not count toward downloads. Use **Install from Local Folder…** for a one-off local install (no auto-reinstall) or **Install from Link…** for `owner/repo` and archive URLs.
+
 ### 1.4 Verification Checklist
 
 **Step 1: Static & Package Self-Check**
@@ -60,7 +70,7 @@ External plugins **require no PR to the main repository and no manual approval**
 
 **Step 3: Desktop Verification**
 
-- [ ] Install via **Settings → App Store → Local Folder** and verify the sensitive permission confirmation card.
+- [ ] Install via **Settings → App Store → Develop & Install** (from the development folder or **Install from Local Folder…**) and verify the sensitive permission confirmation card.
 - [ ] Verify lifecycle: interactive plugins install disabled and start when toggled on; pure language packs auto-enable on install.
 - [ ] Verify areas outside CLI coverage: `plugin.command`, host chrome extensions, light/dark themes, `zh`/`en` locale switching, multi-notebook switching, save/delete events, dirty-editor protection, and Store `README` rendering.
 - [ ] Verify reload, disable, and uninstall cleanly tear down the sandbox.
@@ -69,7 +79,7 @@ External plugins **require no PR to the main repository and no manual approval**
 
 - [ ] Repository is public, non-fork, unarchived, has topic `blockmd-plugin`, and matches `manifest.repo`.
 - [ ] Standard (non-draft, non-prerelease) GitHub Release published with `manifest.json` at archive root or single top-level directory and version matching the release.
-- [ ] Remote installation via `owner/repo` verified in the desktop app.
+- [ ] Remote installation via **Develop & Install → Install from Link…** using `owner/repo` verified in the desktop app.
 
 ---
 
@@ -116,9 +126,10 @@ External plugins **require no PR to the main repository and no manual approval**
 
 - **Paths**:
   - Install directory: `<BlockAppData>/apps/<plugin-id>/`
+  - Development folder: `<BlockAppData>/apps-dev/<folder>/` (scans direct subdirectories only, ignores symlinks and dot-prefixed directories; skips `node_modules`, `.git`, `__pycache__`, `.venv`, and `.next` on copy)
   - Private storage: `<BlockAppData>/apps-data/<plugin-id>/state.json` (disabled state and catalog cache live in `<BlockAppData>/apps-cache/`)
 - **Lifecycle & Safe Replacement**: Newly installed interactive plugins start disabled; declarative language packs auto-enable; same-`id` upgrades preserve enabled state; manual same-`id` installation does not require a higher version. Installing sensitive permissions or adding new ones on update prompts a permission confirmation card ("Update All" updates non-escalating plugins first and queues escalating updates for individual confirmation). Replacements stop the running sandbox and swap directories via `.previous` backup; uninstall removes program files while retaining `apps-data/<plugin-id>/`.
-- **External Deep Links** (`block://` / `blockmd://` `store` or `install`): selects the first non-empty query parameter in `repo` → `url` → `id` order and matches strictly against catalog `id`, `repo`, or exact `download_url` without auto-installing.
+- **External Deep Links** (`block://` / `blockmd://` `store` or `install`): selects the first non-empty query parameter in `repo` → `url` → `id` order and matches strictly against catalog `id`, `repo`, or exact `download_url` without auto-installing. Deep links cannot install plugins from the development folder.
 - **Reserved ID**: `block-diagnostics` is reserved for Block's built-in Diagnostics window and is rejected/filtered everywhere.
 
 ### 2.5 Runtime Transition & Migration from External Commands
@@ -129,7 +140,7 @@ Block introduced embedded sandbox entries (`entry.js` / `entry.wasm`) in `v1.0.9
 - **Behavior for Existing Retired Installs**: after upgrading Block, already-installed plugins that declare only `entry.command` (with no `js`/`wasm` entry and otherwise compatible metadata; strict `exec_allowlist` checks are skipped for retired installs so they remain discoverable) stay visible with status **Update required**:
   - Execution is suspended, manual enabling is blocked, and the titlebar toggle is hidden;
   - Private configuration under `<BlockAppData>/apps-data/<plugin-id>/` and enablement preferences are preserved;
-  - When the Store catalog offers a download URL with a strictly higher SemVer version, users can click **Update** to upgrade in place; manual installation of a same-`id` sandboxed package also upgrades in place.
+  - When the Store catalog offers a download URL with a strictly higher SemVer version, users can click **Update** to upgrade in place; manual installation of a same-`id` sandboxed package via **Develop & Install** (**Install from Local Folder…** or **Install from Link…**) also upgrades in place.
 - **Developer Migration Checklist**:
   1. Keep the same `manifest.id` and publish a strictly higher `manifest.version` so existing users can update in place and retain their data.
   2. Replace `entry.command` with `entry.js` (loaded as an ES module with synchronous `serve` / `callHost` from `/runtime/block-sdk.js`) or `entry.wasm` (WASI Preview 1 with stdio JSON-RPC).
@@ -912,7 +923,7 @@ Place `-bilingual` before the plugin directory path; the CLI accepts a single pl
 
 ## 10. Publishing to the App Store (`blockmd-plugin` Crawling)
 
-Block's App Store uses approval-free automatic crawling. **Threshold & Cap**: The crawler queries `topic:blockmd-plugin fork:false archived:false` and takes the **top 100 public, non-fork, unarchived GitHub repositories sorted by stars** (no pagination; official repos in `verified.json` outside the top 100 are fetched separately) while filtering reserved IDs (`block-diagnostics`). Desktop manual installation via local folder, `owner/repo`, or HTTPS archive has no 100-repo cap.
+Block's App Store uses approval-free automatic crawling. **Threshold & Cap**: The crawler queries `topic:blockmd-plugin fork:false archived:false` and takes the **top 100 public, non-fork, unarchived GitHub repositories sorted by stars** (no pagination; official repos in `verified.json` outside the top 100 are fetched separately) while filtering reserved IDs (`block-diagnostics`). Desktop installs via **Develop & Install** (development folder, **Install from Local Folder…**, or `owner/repo` and HTTPS archives via **Install from Link…**) have no 100-repo cap.
 
 Publishing steps:
 
@@ -927,7 +938,7 @@ Publishing steps:
    - **Index Validation & Synced Fields**: Computes `sha256` on raw archive bytes, extracts `manifest.json` (version comes from `manifest.version`), checks `app == "blockmd"`, `id`, reserved/blocklist rules, `verified.json` 1:1 binding, official bilingual docs/manifest/explicit category, `repo` match, grammar compilation, and cross-repo duplicate `id` conflicts, then syncs `category`, `permission_reasons`, and `file_extensions` (`<= 6` tags). Any official verified entry failure fails the crawl run.
    - **Changelogs**: Extracts structured bilingual release notes (`## 中文` / `## English`), inlines the latest 5 in `store-index.json`, and publishes up to 20 releases in `changelogs/<id>.json` (with jsDelivr mirror), consumed by the Store detail view and `host.store.changelog`.
    - **Ranking**: Sorted by total Release asset `downloads` (tie-break by name, then `id`); search ranks by match score then downloads.
-   - **Desktop Install Verification**: Store installs enforce HTTPS (`<= 4096` bytes, no credentials/fragment, restricted redirect hosts), `sha256`, and manifest `id`/`version`/`permissions`/`repo` match. Manual `owner/repo`, HTTPS archive URL, or local folder installs validate manifest and archive limits without store `sha256` matching. All sources prompt a permission confirmation card whenever sensitive permissions are first granted or added on update.
+   - **Desktop Install Verification**: Store installs enforce HTTPS (`<= 4096` bytes, no credentials/fragment, restricted redirect hosts), `sha256`, and manifest `id`/`version`/`permissions`/`repo` match. Installs via **Develop & Install** (**Install from Link…** for `owner/repo` or HTTPS archive URLs, **Install from Local Folder…**, or the development folder) validate manifest and archive limits without store `sha256` matching. All sources prompt a permission confirmation card whenever sensitive permissions are first granted or added on update.
 
 - **Catalog and offline cache.** Block fetches `store-index.json` from GitHub or jsDelivr, merges `system_apps` over `apps`, and caches it under `<BlockAppData>/apps-cache/`. The crawler and desktop Store both filter by plugin ID or repository using `store/blocklist.json`. With no catalog cache, the Store shows only installed entries while offline. External plugins are published in independent repositories.
 - **Optional artwork.** Put `store/icon.svg` (icon) and `store/hero.svg` (featured art) in the repository root; no manifest field is needed, and each file can be up to 512 KiB. Release packages include both files: installed plugins read them from the package, so the Store and the Settings sidebar show the same icon. Plugins that are not installed fetch them from the default branch (GitHub with a jsDelivr fallback) and cache them for the session. The icon falls back to `manifest.icon`. A featured card without artwork shows a large `manifest.icon` on a colored background. Featured cards come from the plugin ID list in `store/featured.json`; tones rotate automatically in order.
