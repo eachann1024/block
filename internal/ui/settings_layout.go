@@ -6,10 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Settings layout primitives: a wide centred content column composed of
-// crisp paper cards (1px hairline border, RadiusMD corners, Space16 padding
-// and Space16 gap). Each card places its section heading at the top and
-// separates rows with full-inner-width hairlines.
+// Settings layout primitives: a wide centred content column with flat
+// borderless sections, clean section titles, and subtle hairline row dividers.
 
 var (
 	settingsSectionRows        []int
@@ -22,11 +20,8 @@ func inSettingsSection() bool {
 	return len(settingsSectionRows) > 0
 }
 
-// SettingsSection renders a settings card column (Paper/Card surface, 1px
-// Hairline border, RadiusMD corners, Space16 horizontal padding); place
+// SettingsSection renders a borderless settings section column; place
 // SettingsSectionTitle first, then SettingsRow / SettingsRowFrame children.
-// Nested calls (e.g. plugin surfaces inside a host section) share the outer
-// card without drawing a second border.
 func SettingsSection(c *ui.Context, children func()) ui.Element {
 	nested := len(settingsSectionRows) > 0
 	settingsSectionRows = append(settingsSectionRows, 0)
@@ -36,22 +31,16 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 			settingsStandaloneHasTitle = false
 		}
 	}()
-	col := ui.Column(c).FillWidth().MinWidth(0)
-	if !nested {
-		pal := theme.Ocean()
-		col.Padding(theme.SettingsCardPadY, theme.SettingsCardPadX).
-			Radius(theme.RadiusMD).Background(pal.SettingsCardBG()).Border(1, pal.Hairline)
-	}
-	return col.Children(children)
+	return ui.Column(c).FillWidth().MinWidth(0).Children(children)
 }
 
-// SettingsSectionTitle renders a card/section heading (FontBody, title weight,
+// SettingsSectionTitle renders a section heading (FontBody, title weight,
 // primary text) with an optional trailing action (e.g. SettingsTextAction) on the right.
 func SettingsSectionTitle(c *ui.Context, title string, trailing func()) {
 	SettingsSectionTitleWithIcon(c, nil, title, trailing)
 }
 
-// SettingsSectionTitleWithIcon renders a card/section heading with an optional
+// SettingsSectionTitleWithIcon renders a section heading with an optional
 // leading icon slot and trailing action.
 func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, trailing func()) {
 	pal := theme.Ocean()
@@ -63,12 +52,8 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 		settingsStandaloneRows = 0
 	}
 	hdr := ui.Row(c).FillWidth().MinWidth(0).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12)
-	if inCard {
-		hdr.Padding(theme.SettingsCardTitlePadTop, 0, theme.SettingsCardTitlePadBottom, 0)
-	} else {
-		hdr.MinHeight(theme.SettingsSectionTitleH).Margin(0, 0, theme.Space8, 0)
-	}
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).
+		MinHeight(theme.SettingsSectionTitleH).Margin(0, 0, theme.Space8, 0)
 	hdr.Children(func() {
 		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			if leading != nil {
@@ -84,8 +69,7 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 }
 
 // SettingsRowFrame styles a settings row with standard minimum height and a
-// full-inner-width top hairline separating sibling rows (never above the first
-// row). Standalone rows outside a SettingsSection receive matching card chrome.
+// subtle top hairline separating sibling rows (never above the first row).
 func SettingsRowFrame(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	if n := len(settingsSectionRows); n > 0 {
@@ -98,13 +82,15 @@ func SettingsRowFrame(el ui.Element) ui.Element {
 		}
 		return el
 	}
+	isFirst := settingsStandaloneRows == 0
 	if settingsStandaloneHasTitle {
 		settingsStandaloneRows++
 	}
 	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
-		Padding(theme.SettingsCardPadY, theme.SettingsCardPadX).
-		AlignItems(ui.Center).Gap(theme.Space16).
-		Radius(theme.RadiusMD).Background(pal.SettingsCardBG()).Border(1, pal.Hairline)
+		AlignItems(ui.Center).Gap(theme.Space16)
+	if !isFirst {
+		el.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+	}
 	return el
 }
 

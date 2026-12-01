@@ -485,8 +485,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if active {
-			btn.Background(pal.SettingsNavActiveBG()).Border(1, pal.Hairline)
-			internalui.ElevateSubtle(btn)
+			btn.Background(pal.Selected).Border(1, ui.Transparent)
 		} else if pressed || hovered {
 			btn.Background(pal.Hover).Border(1, ui.Transparent)
 		} else {
@@ -865,10 +864,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		m.wasStoreDetail = inStoreDetail
 	}
 
-	canvasBG := pal.SettingsBG
-	if listing || inStoreDetail {
-		canvasBG = pal.ShellChrome().Card
-	}
+	canvasBG := pal.ShellChrome().Card
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
 		TabStop(false).Bind(&m.settingsFocusHandle)
@@ -1252,7 +1248,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			internalui.SettingsSectionTitle(c, theme.Tr("编辑器", "Editor"), nil)
 
 			internalui.SettingsRow(c, theme.Tr("正文字体", "Body Font"), func() {
-				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, isDefaultBody)
+				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
 			})
 			internalui.SettingsRow(c, theme.Tr("代码字体", "Code Font"), func() {
 				m.fontPickerTrigger(c, "settings-code-font-trigger", "code", cdDisplay, false)
@@ -1600,7 +1596,7 @@ func resolvedCodeFontName(families []ui.FontFamily) string {
 }
 
 func defaultBodyFontPrimary(_ []ui.FontFamily) string {
-	return theme.DefaultEditorFontName
+	return theme.Tr("默认", "Default")
 }
 
 func defaultFontSuffix() (text string, gap float32) {
@@ -1611,12 +1607,7 @@ func defaultFontSuffix() (text string, gap float32) {
 }
 
 func defaultBodyFontLabel(families []ui.FontFamily) string {
-	primary := defaultBodyFontPrimary(families)
-	suffix, gap := defaultFontSuffix()
-	if gap > 0 {
-		return primary + " " + suffix
-	}
-	return primary + suffix
+	return defaultBodyFontPrimary(families)
 }
 
 func defaultBodyFontName() string {
@@ -2225,10 +2216,8 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 						}
 						internalui.AnimateSurfaceColors(defRow, defBG, ui.Transparent, false)
 						defRow.Children(func() {
-							suffix, gap := defaultFontSuffix()
-							ui.Row(c).AlignItems(ui.Center).Gap(gap).Grow(1).MinWidth(0).Children(func() {
+							ui.Row(c).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 								ui.Text(c, defPrimary).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-								ui.Text(c, suffix).FontSize(theme.FontBody).TextColor(pal.MenuMuted).SingleLine().Shrink(0)
 							})
 							if defSelected {
 								icons.DrawAnimated(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent), defSelected || defHov || defPressed)

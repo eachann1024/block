@@ -1126,13 +1126,12 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 		// 0. Master AI Agent toggle row.
 		bui.SettingsSection(cUI, func() {
 			en := cfg.Enabled
-			row := bui.SettingsRow(cUI, theme.Tr("启用 AI Agent", "Enable AI Agent"), func() {
+			bui.SettingsRow(cUI, theme.Tr("启用 AI Agent", "Enable AI Agent"), func() {
 				if bui.TogglePill(cUI, "ai-enabled-switch", theme.Tr("启用 AI Agent", "Enable AI Agent"), &en, false) {
 					cfg.Enabled = en
 					_ = c.SaveProviderConfig(cfg)
 				}
 			})
-			row.BorderWidth(1, 0, 1, 0).BorderColor(pal.Hairline)
 		})
 
 		if !cfg.Enabled {
