@@ -29,7 +29,7 @@ const (
 
 func storeListFrame(c *ui.Context, id string) ui.Element {
 	return ui.Column(c.Key(id)).FillWidth().MinWidth(0).Padding(storeListPad).
-		Radius(theme.RadiusXL)
+		Radius(theme.RadiusXL).Background(theme.Ocean().StoreCard().BG)
 }
 
 func storeRowDivider(c *ui.Context, ranked bool) {
