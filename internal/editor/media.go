@@ -646,42 +646,53 @@ func (s *Session) pruneOrphanVideoPlayers() {
 	}
 }
 
-func (s *Session) evictInactiveVideoPlayers(needed int64) int64 {
+// makeRoomForVideo closes paused players until needed bytes fit the budget, and
+// closes none when they cannot fit. force also reclaims players still in view,
+// for a video the user opened explicitly.
+func (s *Session) makeRoomForVideo(src string, needed int64, force bool) bool {
 	remaining := int64(media.MaxImportBytes)
 	for _, size := range s.videoBytes {
 		remaining -= size
 	}
 	if remaining >= needed {
-		return remaining
+		return true
 	}
+	var victims []string
 	for k, p := range s.videoPlayers {
-		if k == s.activeVideoSrc {
+		if k == src || s.videoBytes[k] == 0 || (p != nil && p.Playing()) {
 			continue
 		}
-		if p != nil && p.Playing() {
+		if !force && (k == s.activeVideoSrc || (s.imageFrameGen > 0 && s.videoLastFrame[k]+1 >= s.imageFrameGen)) {
 			continue
 		}
-		if s.imageFrameGen > 0 && s.videoLastFrame[k]+1 >= s.imageFrameGen {
-			continue
+		victims = append(victims, k)
+		remaining += s.videoBytes[k]
+		if remaining >= needed {
+			break
 		}
-		if p != nil {
+	}
+	if remaining < needed {
+		return false
+	}
+	for _, k := range victims {
+		if p := s.videoPlayers[k]; p != nil {
 			if st := s.videoCtrlStates[k]; st != nil {
 				st.EndPlayerBoost(p)
 			}
 			p.Close()
 		}
-		remaining += s.videoBytes[k]
 		delete(s.videoPlayers, k)
 		delete(s.videoBytes, k)
 		delete(s.videoLastFrame, k)
-		if remaining >= needed {
-			break
-		}
 	}
-	return remaining
+	return true
 }
 
 func (s *Session) resolveVideoPlayer(src string) (*ui.VideoPlayer, bool) {
+	return s.resolveVideoPlayerFor(src, false)
+}
+
+func (s *Session) resolveVideoPlayerFor(src string, force bool) (*ui.VideoPlayer, bool) {
 	if src == "" {
 		return nil, false
 	}
@@ -725,25 +736,18 @@ func (s *Session) resolveVideoPlayer(src string) (*ui.VideoPlayer, bool) {
 		}
 		player, err = video.OpenData(asset.Video)
 	} else {
-		remaining := s.evictInactiveVideoPlayers(media.MaxVideoBytes)
-		limit := min(remaining, media.MaxVideoBytes)
-		if limit <= 0 {
-			return nil, false
-		}
-		f, _, openErr := media.OpenLocal(s.mediaDir(), src, limit)
+		f, info, openErr := media.OpenLocal(s.mediaDir(), src, media.MaxVideoBytes)
 		if openErr != nil {
-			if remaining < media.MaxVideoBytes {
-				return nil, false
-			}
 			s.videoFailed[src] = true
 			return nil, false
 		}
-		raw, readErr := media.ReadFile(f, limit)
+		if !s.makeRoomForVideo(src, info.Size(), force) {
+			f.Close()
+			return nil, false
+		}
+		raw, readErr := media.ReadFile(f, media.MaxVideoBytes)
 		f.Close()
 		if readErr != nil || !media.IsVideo(raw) {
-			if readErr != nil && remaining < media.MaxVideoBytes {
-				return nil, false
-			}
 			s.videoFailed[src] = true
 			return nil, false
 		}
@@ -878,7 +882,12 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	}
 
 	// Graceful fallback card when the OS codec cannot decode the video inline or file is external.
-	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(64).PaddingX(theme.Space16).
+	// A card only waiting for player budget keeps the video's known height.
+	fallbackH := float32(64)
+	if !s.videoFailed[b.ImageSrc] && s.videoAspect[b.ImageSrc] > 0 {
+		fallbackH = s.videoPlaceholderHeight(b, 0, 0, 0)
+	}
+	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(fallbackH).PaddingX(theme.Space16).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Background(pal.CodeBlockBG).Cursor(ui.CursorPointer)
 	card.Children(func() {
 		left := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space10).Shrink(1).MinWidth(0)
