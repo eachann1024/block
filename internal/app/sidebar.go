@@ -920,10 +920,6 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 		})
 		searchBtn.Children(func() {
 			icons.DrawAnimated(c, icons.FindSearch, theme.IconChrome, sIcon, sHov || sPress || p.SearchOpen)
-			// "Search" does not fit beside the actions near the minimum width; keep the icon only.
-			if theme.IsEn() && p.Width != nil && ClampSidebarWidth(*p.Width) < 200 {
-				return
-			}
 			ui.Text(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(sFG).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		})

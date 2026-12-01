@@ -24,7 +24,7 @@ const (
 	TrafficLeadingMacOS float32 = 82
 	TrafficLeadingOther float32 = 16
 	SidebarDefaultWidth float32 = 240
-	SidebarMinWidth     float32 = 190
+	SidebarMinWidth     float32 = 210
 	SidebarMaxWidth     float32 = 420
 	AIPanelDefaultWidth float32 = 380
 	AIPanelMinWidth     float32 = 320
