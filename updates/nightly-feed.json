@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T04:57:57.711Z",
-  "latest_version": "1.0.991",
-  "latest_tag": "v1.0.991",
+  "updated_at": "2026-12-01T07:07:35.250Z",
+  "latest_version": "1.0.992",
+  "latest_tag": "v1.0.992",
   "releases": [
+    {
+      "version": "1.0.992",
+      "tag": "v1.0.992",
+      "published_at": "2026-12-01T07:07:34Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.992",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "界面：主要信息与简短元数据现在采用左右分栏，并统一使用标签。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Interface: Main information and short metadata now appear in side-by-side columns with consistent labels."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-macos-arm64.dmg",
+          "size": 24696505,
+          "sha256": "1040b1165a35e973d0227ee1c607befd7d05eab176ab226370c83a81d0e397ae"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-macos-x64.dmg",
+          "size": 26800345,
+          "sha256": "b1d300ca996f4ec7d7fcd89baf06a0445fcf6a6a0b5e5af64e88e675504972aa"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-windows-x64-setup.exe",
+          "size": 21917974,
+          "sha256": "e2b4b743e71af30ec550f0d71e2768274f834492382824b3adc4bd792fabca5b"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-linux-x64.deb",
+          "size": 17223050,
+          "sha256": "711e4915f716153d6acb7ee929c6266dd820af58f7bdb9dc40d961f0aafd6546"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-linux-x64.AppImage",
+          "size": 31779320,
+          "sha256": "e50b4ede3787664cf4c63952173c8243b8ca38712f634712f9e4b14a4f2b39ba"
+        }
+      ]
+    },
     {
       "version": "1.0.991",
       "tag": "v1.0.991",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-macos-arm64.dmg",
-          "size": 24694159,
-          "sha256": "2c6a8538c677ac81b8c8362b2c662fc38ffda5b5962f8153302adb15becafb82"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-macos-x64.dmg",
-          "size": 26792586,
-          "sha256": "16006a187e9d8bda5d4b94b4b89ebf947ca68fe6f0816ce9e8a8e901509ca40d"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-windows-x64-setup.exe",
-          "size": 21911809,
-          "sha256": "119c3083e47121994ce8ab9754edf1d76b0215c9960c391a129cea8b2c5dec55"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-linux-x64.deb",
-          "size": 17226238,
-          "sha256": "234ee60921f98378002d715bd8fba0ac0fcdc75c36bdd540a731e322167a1cec"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.991/block-linux-x64.AppImage",
-          "size": 31762936,
-          "sha256": "3fe05569db85a519851f32134e6a9f52af2f35872ec978d8178a3c317d3981cd"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.990",
@@ -1692,39 +1719,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.941",
-      "tag": "v1.0.941",
-      "published_at": "2026-11-26T13:57:35Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.941",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "插件：更可靠地查找 Python 3 执行环境，并保留被截断的错误输出以便排查问题。",
-          "插件：记录了插件启动失败的错误日志，及时清理异常退出的运行时实例，并对齐了插件 RPC 状态码。"
-        ],
-        "other": [
-          "持续集成：修复了 Linux 环境下命令键的映射记录，并将冒烟测试界面固定为中文以避免自动化测试失败。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Plugins: The Python 3 executable is now resolved more reliably, and truncated error output is properly preserved for troubleshooting.",
-          "Plugins: Startup failures are now recorded in logs, crashed runtime instances are cleaned up promptly, and plugin RPC status codes have been aligned."
-        ],
-        "other": [
-          "CI: Fixed shortcut command key mappings on Linux and pinned the smoke test interface to Chinese to prevent automated test failures."
-        ]
       },
       "assets": []
     }
