@@ -1402,12 +1402,19 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 
 	pal := theme.Ocean()
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		width, _ := c.Size()
+		width, height := c.Size()
 		maxW := float32(360)
 		minW := float32(272)
 		if width > 2*theme.Space12 {
 			maxW = min(maxW, width-2*theme.Space12)
 			minW = min(minW, maxW)
+		}
+
+		padY, titleGap, rowGap := theme.Space12, theme.Space10, theme.Space8
+		fullH := padY*2 + theme.LineSmall + titleGap + float32(len(rows))*(theme.HeightMicro+rowGap)
+		if b := anchor.Bounds(); height > 0 && b.Y+b.H+theme.TooltipOffset+fullH > height {
+			// Short window: tighten spacing so the last rows stay visible.
+			padY, titleGap, rowGap = theme.Space6, theme.Space4, 0
 		}
 
 		bg := pal.TooltipBG
@@ -1434,7 +1441,7 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 			Exit:     &ui.Motion{},
 		}).
 			MinWidth(minW).MaxWidth(maxW).
-			Padding(theme.Space12, theme.Space16).
+			Padding(padY, theme.Space16).
 			Radius(theme.RadiusLG).
 			Background(bg).Border(1, border).Clip().
 			AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).
@@ -1447,13 +1454,13 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 		}
 
 		tip.Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Gap(titleGap).Children(func() {
 				if title != "" {
 					ui.Text(c, title).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						FontWeight(theme.WeightTitle).TextColor(titleFG).SingleLine()
 				}
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
+				ui.Column(c).FillWidth().MinWidth(0).Gap(rowGap).Children(func() {
 					for _, r := range rows {
 						row := r
 						ui.Row(c).FillWidth().MinWidth(0).
