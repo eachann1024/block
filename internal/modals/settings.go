@@ -1017,6 +1017,10 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			m.fontPickerOpen = ""
 		case m.searchIgnorePicker.Open:
 			m.searchIgnorePicker.Open = false
+		case m.folderRuleAdding:
+			m.folderRuleAdding = false
+			m.folderRuleDraft = ""
+			m.folderRuleError = ""
 		case m.CloseSettingsTitlebarOverlays():
 		case drawerOpen && onDismissDrawer != nil:
 			onDismissDrawer()
@@ -2319,72 +2323,117 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 					})
 				}
 			})
+		})
 
-			rules := append([]model.FolderRule(nil), st.FolderRules...)
-			internalui.SettingsRowFrame(ui.Row(c.Key("folder-row-hidden"))).PaddingY(theme.Space8).
-				AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Height(theme.HeightCompact).AlignItems(ui.Center).Shrink(0).Children(func() {
-					ui.Text(c, theme.Tr("隐藏的文件夹", "Hidden Folders")).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				})
-				ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-					if hideAssets {
-						if folderChip(c, "settings-hide-assets", assetsName, false) {
-							m.mutateState(func(s *model.AppState) {
-								v := false
-								s.HideAssetsFolder = &v
-							})
-						}
+		// Hidden folders grid.
+		ui.Column(c.Key("settings-folders-hidden")).FillWidth().Children(func() {
+			internalui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden Folders"), nil)
+			rules := st.FolderRules
+			removeAssets := false
+			removeRuleIdx := -1
+			seenIDs := make(map[string]int, len(rules))
+			internalui.FolderTileGrid(c, "settings-folders-hidden-grid", func() {
+				if hideAssets {
+					if internalui.FolderTile(c, internalui.FolderTileSpec{
+						ID:       "settings-hide-assets",
+						Name:     assetsName,
+						FullName: assetsName,
+					}) {
+						removeAssets = true
 					}
-					for i, r := range rules {
-						if r.Regex || strings.EqualFold(r.Pattern, assetsName) {
-							continue
-						}
-						idx := i
-						if folderChip(c, "folder-rule-del-"+r.Pattern, r.Pattern, !r.Hidden) {
-							next := append(rules[:idx:idx], rules[idx+1:]...)
-							m.saveFolderRules(next)
-						}
+				}
+				for i, r := range rules {
+					if hideAssets && !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
+						continue
 					}
-					m.renderFolderRuleAdd(c, assetsName)
-				})
+					baseID := "folder-rule-del-" + r.Pattern
+					note := ""
+					if r.Regex {
+						baseID = "folder-rule-del-re-" + r.Pattern
+						note = theme.Tr("正则", "Regex")
+					}
+					id := baseID
+					if seenIDs[baseID] > 0 {
+						id = fmt.Sprintf("%s-%d", baseID, i)
+					}
+					seenIDs[baseID]++
+					if internalui.FolderTile(c, internalui.FolderTileSpec{
+						ID:       id,
+						Name:     r.Pattern,
+						FullName: r.Pattern,
+						Shown:    !r.Hidden,
+						Note:     note,
+					}) {
+						removeRuleIdx = i
+					}
+				}
+				m.renderFolderRuleAdd(c, assetsName)
 			})
+			if removeAssets {
+				m.mutateState(func(s *model.AppState) {
+					v := false
+					s.HideAssetsFolder = &v
+				})
+				next := make([]model.FolderRule, 0, len(rules))
+				changed := false
+				for _, r := range rules {
+					if !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
+						changed = true
+						continue
+					}
+					next = append(next, r)
+				}
+				if changed {
+					m.saveFolderRules(next)
+				}
+			} else if removeRuleIdx >= 0 {
+				next := make([]model.FolderRule, 0, len(rules)-1)
+				next = append(next, rules[:removeRuleIdx]...)
+				next = append(next, rules[removeRuleIdx+1:]...)
+				m.saveFolderRules(next)
+			}
 			if m.folderRuleError != "" {
-				ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
-					ui.Text(c, m.folderRuleError).FontSize(theme.FontMeta).TextColor(pal.Accent)
+				ui.Row(c).FillWidth().Padding(theme.Space6, 0, 0, 0).Children(func() {
+					ui.Text(c, m.folderRuleError).FontSize(theme.FontMeta).TextColor(pal.Danger)
 				})
 			}
 		})
 
-		// Global search: every notebook is searchable by default; only exclusions are listed.
+		// Global search exclusions grid.
 		ignoreCol := ui.Column(c.Key("settings-ignore-search")).FillWidth()
 		internalui.Probe(ignoreCol, "settings-ignore-search")
 		ignoreCol.Children(func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("全局搜索", "Global Search"), nil)
-			internalui.SettingsRowFrame(ui.Row(c.Key("folder-row-search-excluded"))).PaddingY(theme.Space8).
-				AlignItems(ui.Start).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Height(theme.HeightCompact).AlignItems(ui.Center).Shrink(0).Children(func() {
-					ui.Text(c, theme.Tr("不参与搜索的文件夹", "Excluded Folders")).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-				})
-				ui.Row(c).Grow(1).MinWidth(0).Wrap().Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-					notebooks := m.knownNotebooks(st)
-					for i, folderPath := range st.IgnoredSearchFolders {
-						if folderChip(c, fmt.Sprintf("folder-search-ignore-%d", i), searchIgnoreChipLabel(folderPath, notebooks), false) {
-							m.toggleSearchIgnoreFolder(folderPath)
-						}
+			internalui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded Folders"), nil)
+			notebooks := m.knownNotebooks(st)
+			labels := searchIgnoreLabels(st.IgnoredSearchFolders, notebooks)
+			removePath := ""
+			internalui.FolderTileGrid(c, "settings-ignore-search-grid", func() {
+				for i, folderPath := range st.IgnoredSearchFolders {
+					if internalui.FolderTile(c, internalui.FolderTileSpec{
+						ID:       fmt.Sprintf("folder-search-ignore-%d", i),
+						Name:     labels[i],
+						FullName: folderPath,
+					}) {
+						removePath = folderPath
 					}
-					if len(notebooks) == 0 {
-						m.searchIgnorePicker.Open = false
-						return
-					}
-					if folderAddButton(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude Folder"), &m.searchIgnorePicker.TriggerRect) {
-						m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
-						m.searchIgnorePicker.Cursor = -1
-						m.searchIgnoreDir = ""
-						m.searchIgnoreLoaded = ""
-					}
-					m.renderSearchIgnoreMenu(c, st, notebooks, hideAssets, assetsName, showHidden)
-				})
+				}
+				if len(notebooks) == 0 {
+					m.searchIgnorePicker.Open = false
+					return
+				}
+				if internalui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude Folder"), &m.searchIgnorePicker.TriggerRect) {
+					m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
+					m.searchIgnorePicker.Cursor = -1
+					m.searchIgnoreDir = ""
+					m.searchIgnoreLoaded = ""
+				}
 			})
+			if removePath != "" {
+				m.toggleSearchIgnoreFolder(removePath)
+			}
+			if len(notebooks) > 0 {
+				m.renderSearchIgnoreMenu(c, st, notebooks, hideAssets, assetsName, showHidden)
+			}
 		})
 
 		if m.PluginHost != nil {
@@ -2393,25 +2442,32 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 	})
 }
 
-// renderFolderRuleAdd shows a ghost "+ 添加" chip that expands into an inline name field.
+// renderFolderRuleAdd renders the add tile or expands into an inline folder input tile.
 func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
-	pal := theme.Ocean()
 	if !m.folderRuleAdding {
-		if folderAddButton(c, "settings-folder-rule-add", theme.Tr("添加隐藏文件夹", "Add Hidden Folder"), nil) {
+		if internalui.FolderAddTile(c, "settings-folder-rule-add", theme.Tr("添加隐藏文件夹", "Add Hidden Folder"), nil) {
 			m.folderRuleAdding = true
 			m.folderRuleDraft = ""
 			m.folderRuleError = ""
 		}
 		return
 	}
-	in := ui.TextInput(c.Key("settings-folder-rule-input"), &m.folderRuleDraft).
-		Placeholder(theme.Tr("文件夹名，如 build", "Folder, e.g. build")).
-		PlaceholderColor(pal.Placeholder).
-		Label(theme.Tr("文件夹名称", "Folder Name")).
-		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Height(theme.HeightCompact).Width(180).Padding(0, theme.Space10).Radius(theme.RadiusMD).
-		Background(pal.Shell).Border(1, pal.Accent).AutoFocus()
-	internalui.Probe(in, "settings-folder-rule-input")
+	in := internalui.FolderInputTile(
+		c,
+		"settings-folder-rule-input",
+		&m.folderRuleDraft,
+		theme.Tr("文件夹名，如 build", "Folder, e.g. build"),
+		theme.Tr("文件夹名称", "Folder Name"),
+	)
+	in.OnTextKey(func(k ui.TextKey) bool {
+		if k.Key == ui.KeyEscape {
+			m.folderRuleAdding = false
+			m.folderRuleDraft = ""
+			m.folderRuleError = ""
+			return true
+		}
+		return false
+	})
 	if in.Changed() {
 		m.folderRuleError = ""
 	}
@@ -2439,51 +2495,6 @@ func (m *Manager) renderFolderRuleAdd(c *ui.Context, assetsName string) {
 	}
 }
 
-// folderAddButton renders the outlined "+ 添加" chip; rect, when set, receives its bounds for anchoring a menu.
-func folderAddButton(c *ui.Context, id, label string, rect *ui.Rect) bool {
-	pal := theme.Ocean()
-	btn := ui.ButtonBase(c.Key(id)).Height(theme.HeightCompact).PaddingX(theme.Space10).
-		Gap(theme.Space4).AlignItems(ui.Center).Radius(theme.RadiusMD).
-		Cursor(ui.CursorPointer).Label(label)
-	hov := btn.Hovered() || btn.Pressed()
-	if hov {
-		btn.Background(pal.Hover)
-	}
-	// One DrawOver per element: record the probe and the menu anchor together.
-	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		internalui.RecordBounds(id, r)
-		if rect != nil {
-			*rect = r
-		}
-	})
-	btn.Children(func() {
-		icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.DuoIconColors(pal.Accent), hov)
-		ui.Text(c, theme.Tr("添加", "Add")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
-	})
-	return btn.Clicked()
-}
-
-// folderChip renders a compact folder tag with a trailing remove button; it returns true when removed.
-func folderChip(c *ui.Context, id, name string, shown bool) bool {
-	pal := theme.Ocean()
-	removed := false
-	ui.Row(c.Key(id+"-chip")).Height(theme.HeightCompact).Padding(0, theme.Space4, 0, theme.Space10).Gap(theme.Space4).
-		AlignItems(ui.Center).Radius(theme.RadiusMD).Border(1, pal.Hairline).Children(func() {
-		ui.Text(c, name).FontSize(theme.FontSmall).TextColor(pal.Text).SingleLine()
-		if shown {
-			ui.Text(c, theme.Tr("· 显示", "· shown")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-		}
-		del := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
-			ID:    id,
-			Label: theme.Tr("移除", "Remove") + " " + name,
-		})
-		if del.Clicked() {
-			removed = true
-		}
-	})
-	return removed
-}
-
 type searchIgnoreEntry struct {
 	Path        string
 	HasChildren bool
@@ -2492,17 +2503,6 @@ type searchIgnoreEntry struct {
 // pathWithin reports whether p equals root or sits below it.
 func pathWithin(p, root string) bool {
 	return p == root || strings.HasPrefix(p, root+string(filepath.Separator))
-}
-
-// searchIgnoreChipLabel shows a notebook by name and a nested folder as "parent / name".
-func searchIgnoreChipLabel(folder string, notebooks []string) string {
-	clean := filepath.Clean(folder)
-	for _, nb := range notebooks {
-		if filepath.Clean(nb) == clean {
-			return filepath.Base(clean)
-		}
-	}
-	return filepath.Base(filepath.Dir(clean)) + " / " + filepath.Base(clean)
 }
 
 // listSearchIgnoreDirs reads the visible subfolders of dir, noting which have subfolders of their own.
@@ -2569,7 +2569,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 		rows += 2
 	}
 	spec := internalui.PlaceBelow(state.TriggerRect).
-		WithAlignX(internalui.AlignX{Kind: internalui.AlignRight}).
+		WithAlignX(internalui.AlignX{Kind: internalui.AlignLeft}).
 		WithGap(theme.Space6).WithMargin(theme.Space8)
 	maxH := internalui.MaxHeightForSpec(spec, winW, winH, 320)
 	estH := min(float32(rows)*(theme.MenuItemHeight+theme.MenuGap)+theme.MenuPadding*2, maxH)

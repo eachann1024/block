@@ -112,6 +112,9 @@ const (
 	SettingsSectionTitleH     float32 = 28
 	SettingsSectionGap        float32 = 32
 	SettingsFormLabelWidth    float32 = 72
+	FolderTileHeight          float32 = 88
+	FolderTileGlyph           float32 = 24
+	FolderTileColumns                 = 3
 
 	CardPadY float32 = 18
 	CardPadX         = Space20

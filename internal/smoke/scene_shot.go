@@ -298,6 +298,35 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "settings":
 		ws.OpenSettings("appearance")
+	case "settings-folders", "settings-folders-en":
+		ignoredA := filepath.Join(nbDir, "TeamA", "Archive")
+		ignoredB := filepath.Join(nbDir, "TeamB", "Archive")
+		if err := os.MkdirAll(ignoredA, 0o755); err != nil {
+			return SceneShotResult{}, err
+		}
+		if err := os.MkdirAll(ignoredB, 0o755); err != nil {
+			return SceneShotResult{}, err
+		}
+		if ws.Modals().OnStateChanged != nil {
+			ws.Modals().OnStateChanged(func(st *model.AppState) {
+				hideAssets := true
+				st.HideAssetsFolder = &hideAssets
+				st.FolderRules = []model.FolderRule{
+					{Pattern: "build", Hidden: true},
+					{Pattern: "drafts", Hidden: false},
+					{Pattern: "^tmp-", Regex: true, Hidden: true},
+					{Pattern: "very-long-archive-folder-name-for-ellipsis-check", Hidden: true},
+				}
+				st.IgnoredSearchFolders = []string{ignoredA, ignoredB}
+			})
+		}
+		// Saving state re-applies its theme and language, so set both afterwards.
+		ws.OpenSettings("folders")
+		if scene == "settings-folders-en" {
+			theme.SetLanguage(model.LangEn)
+		}
+		theme.SetDark(dark)
+		tt.SetDark(dark)
 	case "store":
 		ws.OpenSettings(modals.TabAppStore)
 	case "export":
@@ -335,7 +364,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, store, export, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-folders, settings-folders-en, store, export, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
 	}
 
 	tt.Frame()
