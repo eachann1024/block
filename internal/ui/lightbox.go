@@ -1441,9 +1441,7 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 			Margin(theme.TooltipOffset, 0, 0, 0)
 
 		if darkChrome {
-			for _, s := range pal.LightboxPopoverShadows() {
-				tip.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
-			}
+			ElevateLightboxPopover(tip)
 		} else {
 			Elevate(tip, theme.ElevationPopover)
 		}

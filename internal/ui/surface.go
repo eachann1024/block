@@ -13,6 +13,14 @@ func Elevate(el ui.Element, level theme.Elevation) ui.Element {
 	return el
 }
 
+// ElevateLightboxPopover applies the dark lightbox popover shadows to el.
+func ElevateLightboxPopover(el ui.Element) ui.Element {
+	for _, s := range theme.Ocean().LightboxPopoverShadows() {
+		el.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+	}
+	return el
+}
+
 // CardSurface styles el as an Ocean Paper card: card fill, hairline ring,
 // RadiusLG corners and the standard card padding and row gap.
 func CardSurface(el ui.Element) ui.Element {
