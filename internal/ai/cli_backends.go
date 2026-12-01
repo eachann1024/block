@@ -1545,7 +1545,7 @@ func (c *Controller) startExternalTurn(turn *assistantTurn, kind model.BackendKi
 			prompt += " Use only Block MCP tools for notebook access and propose all note changes through executeBatchPlan."
 		}
 		if turn.deepUI {
-			prompt += "\n\nFollow the UI rule below over Markdown (call Block MCP `loadSkill` for `deepUI` if needed):\n\n" + deepUIPromptHint
+			prompt += "\n\nFollow the reply format rule below: plain Markdown by default, UI components only for data and charts or when the user asks for them (call Block MCP `loadSkill` for `deepUI` if needed):\n\n" + deepUIPromptHint
 		}
 	}
 	selectedModel := c.effectiveBackendModelLocked(kind)

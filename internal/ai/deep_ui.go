@@ -25,7 +25,7 @@ var deepUIFenceLangs = map[string]bool{"ui": true, "blockui": true, "genui": tru
 
 // deepUIPromptHint is the always-on routing prompt; the full component catalog
 // stays in the deepUI skill and is loaded on demand.
-const deepUIPromptHint = "# 深层次界面（回复默认优先）\n\n回答含多节、多条建议/清单、数据、对比或步骤（如天气+穿搭+建议、攻略、方案）时，必须优先以 ```ui 围栏输出单行 JSON，勿写多节 Markdown 长文（优先于 Markdown）。内容全进组件，围栏外 ≤3 行且不复述画面；纯闲聊、单句问答、纯代码或新建/修改笔记时不用。\n图表/表格或复杂布局先调 `loadSkill(\"deepUI\")` 取目录并混搭多种组件；常规结构化回复可直接输出：`{\"title\":\"…\",\"blocks\":[{\"t\":\"kpi\",\"items\":[{\"l\":\"…\",\"v\":\"…\"}]},{\"t\":\"cards\",\"title\":\"…\",\"items\":[{\"name\":\"…\",\"pts\":[\"…\"]}]}]}`（`t` 也可用 `checklist/steps/proscons/callout/tags/text`）。"
+const deepUIPromptHint = "# 回复形式（默认文字）\n\n默认直接用 Markdown 文字回答：先给结论，再按需用短段落、列表、小标题；文字对比用简单 Markdown 表格。建议、清单、步骤、攻略、方案、利弊都写文字，不出组件。\n仅两种情况输出 ```ui 围栏：①内容核心是一组可比较的真实数值（指标、排行、占比、进度、趋势），用图表更易懂；②用户明确要图表、看板或卡片。数值须有依据，不为出图编造；顺带提到一两个数字、纯代码、新建/修改笔记时不用。\n需要时先调 `loadSkill(\"deepUI\")` 取目录，或直接输出单行 JSON：`{\"blocks\":[{\"t\":\"kpi\",\"items\":[{\"l\":\"…\",\"v\":\"…\"}]},{\"t\":\"bars\",\"items\":[{\"l\":\"…\",\"v\":72}]}]}`。按时间看趋势用 `{\"t\":\"line\",\"x\":[\"…\"],\"series\":[{\"name\":\"…\",\"vals\":[1]}]}`，比大小才用 `bars`；`kpi` 只放短数值，不放句子。组件只放数据，解读写在围栏外且不复述数值；用户明确要卡片时用 `{\"t\":\"cards\",\"items\":[{\"name\":\"…\",\"pts\":[\"…\"]}]}`，内容可放进卡片。历史回复里的组件不作为本轮格式依据。"
 
 type deepAIConfig struct {
 	Enabled bool `json:"enabled"`

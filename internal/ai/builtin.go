@@ -1301,7 +1301,7 @@ func builtinToolDefinitionsFor(webEnabled bool) []any {
 		}
 	}
 	tools := []any{
-		fn("loadSkill", "有明确任务或需要深层次界面完整组件目录(deepUI)时加载对应 Skill。", map[string]any{
+		fn("loadSkill", "有明确任务时加载对应 Skill；仅在要用图表或数据组件时加载 deepUI 组件目录。", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"skill": map[string]any{"type": "string", "enum": skillIDs},
