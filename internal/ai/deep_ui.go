@@ -236,8 +236,8 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 	pal := theme.Ocean()
 	key := fmt.Sprintf("ai-deep-%d-%d", b.SourceLine(), b.Index)
 	if b.Open {
-		ui.Row(cUI.Key(key+"-pending")).FillWidth().Height(theme.HeightLarge).PaddingX(theme.Space12).Gap(theme.Space8).
-			AlignItems(ui.Center).Background(pal.CodeBlockBG).Border(1, pal.Hairline).Radius(theme.RadiusLG).Children(func() {
+		ui.Row(cUI.Key(key+"-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
+			AlignItems(ui.Center).Children(func() {
 			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
 			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontMeta, theme.WeightControl, pal.TextSecondary, pal.Text)
 		})
@@ -247,8 +247,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 	if !ok {
 		return false
 	}
-	card := ui.Column(cUI.Key(key)).FillWidth().Gap(theme.Space12).Padding(theme.Space12).
-		Background(pal.Paper).Border(1, pal.Hairline).Radius(theme.RadiusLG)
+	card := ui.Column(cUI.Key(key)).FillWidth().Gap(theme.Space12)
 	card.Role(ui.RoleGroup)
 	card.Children(func() {
 		if title != "" {

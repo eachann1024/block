@@ -6580,6 +6580,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	inSettings := w.modals.IsSettingsOpen()
 	aiImmersive := layout.ChatFullscreen && !inSettings
+	hiddenTitlebarSlots := w.pluginHiddenTitlebarSlots()
+	w.ai.SetTitlebarButtonHidden(plugins.IsManageableTitlebarSlot(plugins.TitlebarSlotAI) && hiddenTitlebarSlots != nil && hiddenTitlebarSlots[plugins.TitlebarSlotAI])
 	sidebarWide := layout.SidebarDocked
 	sidebarAutoHidden := layout.SidebarYielded && !layout.SidebarDrawer
 	dockedSidebarWidth := float32(0)
@@ -6658,6 +6660,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.HasActiveOverlay() && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		w.ToggleSidebar(vpW)
 		layout.SidebarDrawer = false
+	}
+	if aiImmersive && !inSettings && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && !w.ai.BlocksEscape() && c.Shortcut(0, ui.KeyEscape) {
+		w.ai.SetFullscreen(false)
 	}
 
 	frameBackdrop := w.activeBackdropSpec(false)

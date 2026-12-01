@@ -27,7 +27,7 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 | Menu surface | `menu` | `#ffffff` | `#222222` | Dropdown menus, context menus, popover panels |
 | Primary text | `text-primary` | `#111110` | `#ececec` | Headings, body copy, primary form labels |
 | Secondary text | `text-secondary` | `#5c5b58` | `#b4b4b4` | Helper info, shortcut hints, inactive tabs |
-| Ocean accent | `accent` | `#547dd0` (hover `#456ec2`) | `#779de8` | Caret, text selection, links, drag drop-line, input focus, switches & accents |
+| Ocean accent | `accent` | `#547dd0` (hover `#456ec2`) | `#779de8` | Caret, text selection, links, drag drop-line, input focus (AI composer focus uses a neutral stroke), switches & accents |
 | Duo icon fill | `icon-fill` | `#dcdcd9` | `#474747` | Neutral gray fill surface in the Duo icon system |
 | Subtle hover fill | `hover` | `rgba(17,17,16,.05)` | `rgba(255,255,255,.06)` | Hover feedback for list rows, buttons, and menu items |
 | Selected surface | `selected` | `rgba(17,17,16,.08)` | `rgba(255,255,255,.10)` | Selected list rows, active chrome buttons, and selected cards |
@@ -48,6 +48,7 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 | Settings page title | Same as UI stack | `20px / 28px` (`FontSettingsTitle` / `LineSettingsTitle`) | `600` (`WeightTitle`) |
 | Settings card title | Same as UI stack | `15px / 20px` (`FontTitle` / `LineTitle`) | `600` (`WeightTitle`) |
 | Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `672px`–`720px`) | `400` |
+| AI panel reading | Same as UI stack | Sidebar `14px / 22px` (`AIChatFont` / `AIChatLine`), fullscreen `15px / 24px` (`AIChatFontFull` / `AIChatLineFull`), independent of the `13px` UI baseline | `400` |
 | Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
 
 ### Layout & Control Baselines

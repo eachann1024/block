@@ -248,7 +248,7 @@ func (c *Controller) renderUserMessageAttachments(cUI *ui.Context, pal theme.Pal
 			thumbSide = theme.AIAttachGridThumb + theme.Space20
 		}
 		grid := ui.Row(cUI.Key(fmt.Sprintf("user-att-grid-%d-%d", convID, msgIdx))).
-			MaxWidth(320).Justify(ui.End).Gap(theme.Space6).Wrap()
+			MaxWidthPercent(theme.AIChatBubbleMaxPct).Justify(ui.End).Gap(theme.Space6).Wrap()
 		grid.Children(func() {
 			for i, ia := range images {
 				imgSrc, iw, ih, loading, failed := c.resolveAttachmentImage(ia.att)
@@ -263,7 +263,7 @@ func (c *Controller) renderUserMessageAttachments(cUI *ui.Context, pal theme.Pal
 
 	if len(files) > 0 {
 		row := ui.Row(cUI.Key(fmt.Sprintf("user-att-files-%d-%d", convID, msgIdx))).
-			MaxWidth(320).Justify(ui.End).Gap(theme.Space6).Wrap()
+			MaxWidthPercent(theme.AIChatBubbleMaxPct).Justify(ui.End).Gap(theme.Space6).Wrap()
 		row.Children(func() {
 			for i, fa := range files {
 				pillID := fmt.Sprintf("user-att-file-%d-%d-%d", convID, msgIdx, fa.idx)

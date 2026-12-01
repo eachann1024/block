@@ -1,0 +1,576 @@
+package ai
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"block/internal/icons"
+	"block/internal/model"
+	"block/internal/theme"
+	bui "block/internal/ui"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, plan *model.BatchPlan) {
+	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
+	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+		Radius(theme.RadiusLG).Clip().
+		Background(pal.Paper).Border(1, pal.Hairline).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(msgIdx, false)))
+	bui.Probe(card, "ai-plan-card")
+
+	pending := plan.Status == "pending"
+	title := plan.Summary
+	if len(plan.Ops) > 0 {
+		if name, err := noteFilename(plan.Ops[0].Page); err == nil {
+			title = filepath.ToSlash(name)
+		}
+	}
+	isCreate := len(plan.Ops) > 0 && plan.Ops[0].Kind == model.PlanOpCreateNote
+
+	badge := theme.Tr("待审阅", "Pending review")
+	badgeCol := pal.Accent
+	switch plan.Status {
+	case "applied":
+		badge = theme.Tr("已应用", "Applied")
+		badgeCol = pal.Success
+	case "rejected":
+		badge = theme.Tr("已拒绝", "Rejected")
+		badgeCol = pal.TextSecondary
+	case "undone":
+		badge = theme.Tr("已撤回", "Undone")
+		badgeCol = pal.TextSecondary
+	case "undo_conflict":
+		badge = theme.Tr("撤回冲突", "Undo conflict")
+		badgeCol = pal.Danger
+	}
+
+	ais := pal.AISurface()
+	card.Children(func() {
+		topBtn := ui.ButtonBase(cUI.Key("plan-open-"+cardID)).FillWidth().Padding(theme.Space2, 0).Gap(theme.Space6).
+			Radius(theme.RadiusSM).
+			Column().AlignItems(ui.Start).Cursor(ui.CursorPointer).Label(title)
+		topBG := ui.Transparent
+		if topBtn.Pressed() {
+			topBG = ais.SelectedBG
+		} else if topBtn.Hovered() {
+			topBG = ais.HoverBG
+		}
+		bui.AnimateSurfaceColors(topBtn, topBG, ui.Transparent, false)
+		bui.Probe(topBtn, cardID)
+		topBtn.Children(func() {
+			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(cUI, title).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if isCreate && pending {
+					ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
+				}
+				ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
+			})
+			if plan.Summary != "" {
+				ui.Text(cUI, plan.Summary).FontSize(theme.AIChatFont).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			}
+		})
+		if topBtn.Clicked() {
+			var linkedPlan *model.BatchPlan
+			var host model.WorkspaceHost
+			c.mu.Lock()
+			if pending {
+				linkedPlan = c.linkPlanLocked(convID, msgIdx)
+			} else if plan.Status == "applied" && len(plan.Ops) > 0 && c.host != nil {
+				host = c.host
+			}
+			c.mu.Unlock()
+			c.previewPlanInEditor(linkedPlan)
+			if host != nil {
+				if path, exists, err := LocatePlanNote(host, plan.Root, plan.Ops[0].Page); err == nil && exists {
+					_ = host.OpenNote(path, 0)
+				}
+			}
+		}
+
+		if plan.Status == "pending" || plan.Status == "applied" {
+			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+				switch plan.Status {
+				case "pending":
+					rejIc := icons.Close
+					rejectBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-reject-%d", msgIdx), theme.Tr("拒绝", "Reject"), &rejIc, bui.ButtonSecondary, false)
+					if rejectBtn.Clicked() {
+						_ = c.RejectPlan(convID, msgIdx)
+					}
+					accIc := icons.Check
+					acceptBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-accept-%d", msgIdx), theme.Tr("接受", "Accept"), &accIc, bui.ButtonPrimary, false)
+					if acceptBtn.Clicked() {
+						_ = c.AcceptPlan(convID, msgIdx)
+					}
+				case "applied":
+					undoIc := icons.TbReset
+					undoBtn := bui.ActionButton(cUI, fmt.Sprintf("plan-undo-%d", msgIdx), theme.Tr("撤销", "Undo"), &undoIc, bui.ButtonSecondary, false)
+					if undoBtn.Clicked() {
+						_ = c.UndoPlan(convID, msgIdx)
+					}
+				}
+			})
+		}
+	})
+}
+
+func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, qcard *model.QuestionCard) {
+	if len(qcard.Questions) == 0 {
+		return
+	}
+	qKey := fmt.Sprintf("q-%d-%d", convID, msgIdx)
+	c.mu.Lock()
+	st := c.questionUI[qKey]
+	if st == nil {
+		st = &questionUIState{
+			answers:    make(map[int]map[int]bool),
+			customText: make(map[int]string),
+		}
+		c.questionUI[qKey] = st
+	}
+	if qcard.Submitted {
+		st.submitted = true
+	}
+	qi := st.qi
+	if qi >= len(qcard.Questions) {
+		qi = len(qcard.Questions) - 1
+	}
+	st.qi = qi
+	dismissed := st.dismissed
+	c.mu.Unlock()
+
+	if qcard.Submitted {
+		done := ui.Row(cUI.Key("ai-q-done-" + qKey)).FillWidth().Children(func() {
+			ui.Text(cUI, theme.Tr("已提交选择", "Response submitted")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+		})
+		bui.Probe(done, "ai-question-card-done")
+		return
+	}
+
+	if dismissed {
+		qIc := icons.HelpCircle
+		reopen := bui.ActionButton(cUI, "ai-question-reopen", theme.Tr("展开待确认问题", "Open question"), &qIc, bui.ButtonSecondary, false)
+		if reopen.Clicked() {
+			c.mu.Lock()
+			st.dismissed = false
+			c.mu.Unlock()
+		}
+		return
+	}
+
+	q := qcard.Questions[qi]
+	total := len(qcard.Questions)
+	last := qi+1 >= total
+
+	card := ui.Column(cUI.Key("ai-question-card-"+qKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+		Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	bui.Probe(card, "ai-question-card")
+
+	card.Children(func() {
+		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
+			ui.Text(cUI, q.Prompt).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
+			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
+				ID:       "ai-question-dismiss",
+				Label:    theme.Tr("收起问题", "Dismiss question"),
+				Size:     theme.IconButtonBox,
+				IconSize: theme.IconButtonGlyph,
+			})
+			if closeBtn.Clicked() {
+				c.mu.Lock()
+				st.dismissed = true
+				c.mu.Unlock()
+			}
+		})
+
+		c.mu.RLock()
+		pickedMap := st.answers[qi]
+		customVal := st.customText[qi]
+		c.mu.RUnlock()
+
+		ui.Column(cUI).FillWidth().Gap(theme.Space4).Children(func() {
+			for idx, opt := range q.Options {
+				optID := fmt.Sprintf("ai-question-opt-%d-%d", qi, idx)
+				on := pickedMap != nil && pickedMap[idx]
+				row := ui.ButtonBase(cUI.Key(optID+"-"+qKey)).FillWidth().MinHeight(theme.HeightControl).Padding(theme.Space6, theme.Space8).Gap(theme.Space8).
+					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(opt.Label)
+				hovered := row.Hovered()
+				pressed := row.Pressed()
+				bg := ui.Transparent
+				bd := ui.Transparent
+				if on {
+					bg = pal.Selected
+					bd = pal.SelectedBorder
+				} else if pressed {
+					bg = pal.Selected
+				} else if hovered {
+					bg = pal.Hover
+				}
+				bui.AnimateSurfaceColors(row, bg, bd, true)
+				bui.TactileCard(row, hovered, pressed, on, false)
+				bui.Probe(row, optID)
+				row.Children(func() {
+					ind := ui.Box(cUI).Size(16, 16).Shrink(0).Border(1, pal.BtnBorder).Center()
+					if q.MultiSelect {
+						ind.Radius(theme.RadiusXS)
+					} else {
+						ind.Radius(theme.RadiusPill)
+					}
+					if on {
+						ind.BorderColor(pal.Text).Background(pal.Text)
+						ind.Children(func() {
+							if q.MultiSelect {
+								icons.DrawAnimated(cUI, icons.Check, 12, pal.MinimalIconColors(pal.Paper), on)
+							} else {
+								dot := ui.Box(cUI.Key("qdot-"+optID)).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Paper)
+								sc := dot.AnimateTo("qdotSc", 1.0, bui.SpringTactile)
+								if sc != 1.0 {
+									dot.Scale(sc, sc)
+								}
+							}
+						})
+					}
+					fg := pal.TextSecondary
+					if on {
+						fg = pal.Text
+					}
+					ui.Text(cUI, opt.Label).FontSize(theme.AIChatFont).TextColor(fg).Grow(1).MinWidth(0)
+				})
+				if row.Clicked() {
+					c.mu.Lock()
+					if st.answers[qi] == nil {
+						st.answers[qi] = make(map[int]bool)
+					}
+					if q.MultiSelect {
+						if st.answers[qi][idx] {
+							delete(st.answers[qi], idx)
+						} else {
+							st.answers[qi][idx] = true
+						}
+					} else {
+						st.answers[qi] = map[int]bool{idx: true}
+						st.customText[qi] = ""
+					}
+					c.mu.Unlock()
+				}
+			}
+
+			custom := customVal
+			in := ui.TextInput(cUI.Key(fmt.Sprintf("ai-q-custom-%s-%d", qKey, qi)), &custom).
+				FillWidth().FontSize(theme.FontBody).Placeholder(theme.Tr("其他补充…", "Something else…")).PlaceholderColor(pal.Placeholder)
+			bui.Probe(in, "ai-question-custom")
+			if in.Changed() {
+				c.mu.Lock()
+				st.customText[qi] = custom
+				if !q.MultiSelect && strings.TrimSpace(custom) != "" {
+					st.answers[qi] = nil
+				}
+				c.mu.Unlock()
+			}
+		})
+
+		hasAnswer := len(pickedMap) > 0 || strings.TrimSpace(customVal) != ""
+		// Wraps in a narrow panel, where the pager and English labels do not share a line.
+		footer := ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Wrap()
+		footer.Children(func() {
+			if total > 1 {
+				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					prevBtn := bui.IconButton(cUI, icons.ChevronUp, bui.IconButtonOptions{
+						ID:       "ai-question-prev",
+						Label:    theme.Tr("上一题", "Previous question"),
+						Size:     theme.IconButtonBox,
+						IconSize: theme.IconButtonGlyph,
+						Disabled: qi == 0,
+					})
+					if prevBtn.Clicked() && qi > 0 {
+						c.mu.Lock()
+						st.qi = qi - 1
+						c.mu.Unlock()
+					}
+					ui.Textf(cUI, "%d / %d", qi+1, total).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+					nextBtn := bui.IconButton(cUI, icons.ChevronDown, bui.IconButtonOptions{
+						ID:       "ai-question-next",
+						Label:    theme.Tr("下一题", "Next question"),
+						Size:     theme.IconButtonBox,
+						IconSize: theme.IconButtonGlyph,
+						Disabled: last,
+					})
+					if nextBtn.Clicked() && !last {
+						c.mu.Lock()
+						st.qi = qi + 1
+						c.mu.Unlock()
+					}
+				})
+			}
+
+			ui.Row(cUI).Gap(theme.Space8).Shrink(0).Margin(0, 0, 0, ui.Auto).Children(func() {
+				skipBtn := bui.BtnSkip(cUI, "ai-question-skip", bui.PresetOptions{})
+				if skipBtn.Clicked() {
+					c.mu.Lock()
+					delete(st.answers, qi)
+					st.customText[qi] = ""
+					c.mu.Unlock()
+					if !last {
+						c.mu.Lock()
+						st.qi = qi + 1
+						c.mu.Unlock()
+					} else {
+						c.SubmitQuestion(convID, msgIdx, true)
+					}
+				}
+				contLabel := theme.Tr("继续", "Continue")
+				contIc := icons.ArrowRight
+				if last {
+					contLabel = theme.Tr("发送", "Send")
+					contIc = icons.Send
+				}
+				contBtn := bui.ActionButton(cUI, "ai-question-continue", contLabel, &contIc, bui.ButtonPrimary, !hasAnswer)
+				if contBtn.Clicked() && hasAnswer {
+					if !last {
+						c.mu.Lock()
+						st.qi = qi + 1
+						c.mu.Unlock()
+					} else {
+						c.SubmitQuestion(convID, msgIdx, false)
+					}
+				}
+			})
+		})
+	})
+}
+
+func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, cardModel *model.ApprovalCard) {
+	aKey := fmt.Sprintf("a-%d-%d", convID, msgIdx)
+	c.mu.Lock()
+	st := c.approvalUI[aKey]
+	if st == nil {
+		st = &approvalUIState{}
+		c.approvalUI[aKey] = st
+	}
+	if cardModel.Decision != model.ApprovalPending && !cardModel.Failed {
+		st.choice = cardModel.Decision
+		st.submitted = true
+	}
+	choice := st.choice
+	submitted := st.submitted
+	c.mu.Unlock()
+
+	card := ui.Column(cUI.Key("ai-approval-card-"+aKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+		Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	bui.Probe(card, "ai-approval-card")
+
+	card.Children(func() {
+		ui.Text(cUI, cardModel.ToolName).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth().MinWidth(0)
+		if cardModel.Command != "" {
+			ui.Text(cUI, cardModel.Command).Font(aiResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+		}
+		if cardModel.Reason != "" {
+			ui.Text(cUI, cardModel.Reason).FontSize(theme.AIChatFont).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+		}
+
+		renderOpt := func(id, label string, dec model.ApprovalDecision) {
+			selected := choice == dec
+			row := ui.ButtonBase(cUI.Key(id+"-"+aKey)).FillWidth().MinHeight(theme.HeightControl).Padding(theme.Space6, theme.Space8).Gap(theme.Space8).
+				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
+			hovered := row.Hovered() && !submitted
+			pressed := row.Pressed() && !submitted
+			bg := ui.Transparent
+			bd := ui.Transparent
+			if selected {
+				bg = pal.Selected
+				bd = pal.SelectedBorder
+			} else if pressed {
+				bg = pal.Selected
+			} else if hovered {
+				bg = pal.Hover
+			}
+			bui.AnimateSurfaceColors(row, bg, bd, true)
+			bui.TactileCard(row, hovered, pressed, selected, submitted)
+			bui.Probe(row, id)
+			if selected {
+				bui.Probe(row, "ai-approval-selected-"+string(dec))
+			}
+			row.Children(func() {
+				dot := ui.Box(cUI).Size(16, 16).Shrink(0).Radius(theme.RadiusPill).
+					Border(1, pal.BtnBorder).Center()
+				if selected {
+					dot.BorderColor(pal.Text).Background(pal.Text)
+					dot.Children(func() {
+						ui.Box(cUI).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Paper)
+					})
+				}
+				fg := pal.TextSecondary
+				if selected {
+					fg = pal.Text
+				}
+				ui.Text(cUI, label).FontSize(theme.AIChatFont).TextColor(fg).Grow(1).MinWidth(0)
+			})
+			if row.Clicked() && !submitted {
+				c.mu.Lock()
+				st.choice = dec
+				c.mu.Unlock()
+			}
+		}
+
+		ui.Column(cUI).FillWidth().Gap(theme.Space4).Children(func() {
+			renderOpt("ai-approval-option-allow", theme.Tr("允许一次", "Allow once"), model.ApprovalAllow)
+			renderOpt("ai-approval-option-deny", theme.Tr("拒绝", "Deny"), model.ApprovalDeny)
+		})
+
+		if cardModel.Failed && cardModel.ErrorText != "" {
+			ui.Text(cUI, cardModel.ErrorText).FontSize(theme.FontBody).TextColor(pal.Danger).FillWidth().MinWidth(0)
+		}
+
+		enabled := choice != model.ApprovalPending && !submitted
+		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			skipBtn := bui.BtnSkip(cUI, "ai-approval-skip", bui.PresetOptions{Disabled: submitted})
+			if skipBtn.Clicked() && !submitted {
+				c.mu.Lock()
+				st.choice = model.ApprovalSkip
+				st.submitted = true
+				c.mu.Unlock()
+				c.RespondApproval(convID, msgIdx, model.ApprovalDeny)
+			}
+			var contBtn ui.Element
+			if cardModel.Failed {
+				contBtn = bui.BtnRetry(cUI, "ai-approval-continue", bui.PresetOptions{
+					Disabled: !enabled,
+					Style:    bui.StyleRef(bui.ButtonPrimary),
+				})
+			} else {
+				contIc := icons.ArrowRight
+				contBtn = bui.ActionButton(cUI, "ai-approval-continue", theme.Tr("继续", "Continue"), &contIc, bui.ButtonPrimary, !enabled)
+			}
+			if !enabled {
+				bui.Probe(contBtn, "ai-approval-continue-disabled")
+			}
+			if contBtn.Clicked() && enabled {
+				c.mu.Lock()
+				st.submitted = true
+				c.mu.Unlock()
+				c.RespondApproval(convID, msgIdx, choice)
+			}
+		})
+	})
+}
+
+func (c *Controller) renderTurnError(cUI *ui.Context, pal theme.Palette, fullscreen bool) {
+	c.mu.RLock()
+	st := c.runStateLocked(c.currentID)
+	var errText string
+	var needSettings bool
+	if st != nil {
+		errText = st.turnError
+		needSettings = st.turnErrorSettings
+	}
+	c.mu.RUnlock()
+	if errText == "" {
+		return
+	}
+
+	m := chatMetricsFor(fullscreen)
+	box := ui.Row(cUI.Key("ai-turn-error")).FillWidth().Padding(theme.Space10, m.padX).Gap(theme.Space8).AlignItems(ui.Start)
+	if fullscreen {
+		box.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
+	}
+	box.Children(func() {
+		ui.Column(cUI).Grow(1).MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Radius(theme.RadiusLG).
+			Background(pal.DangerSurface).Border(1, pal.Danger.Alpha(0.35)).Children(func() {
+			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Text(cUI, theme.Tr("本轮失败原因", "Request failed")).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Danger).Grow(1).MinWidth(0)
+				closeErr := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
+					ID:       "ai-chat-error-close",
+					Label:    theme.Tr("关闭错误提示", "Dismiss error"),
+					Size:     theme.IconButtonBox,
+					IconSize: theme.IconButtonGlyph,
+				})
+				if closeErr.Clicked() {
+					c.mu.Lock()
+					c.clearTurnErrorLocked(c.currentID)
+					c.mu.Unlock()
+				}
+			})
+			ui.Text(cUI, errText).FontSize(theme.FontBody).TextColor(pal.Text).FillWidth().MinWidth(0)
+			if needSettings && c.host != nil {
+				slIc := icons.Sliders
+				btn := bui.ActionButton(cUI, "ai-chat-settings", theme.Tr("打开 AI Agent 设置", "Open AI Agent settings"), &slIc, bui.ButtonSecondary, false)
+				if btn.Clicked() {
+					c.host.OpenSettings("ai")
+				}
+			}
+		})
+	})
+}
+
+func (c *Controller) renderDeferredDraftBanner(cUI *ui.Context, pal theme.Palette, fullscreen bool) {
+	c.mu.RLock()
+	canRestore := !c.isConvStreamingLocked(c.currentID) && c.composerDraftEmptyLocked()
+	hasDeferred := false
+	for _, d := range c.deferredDrafts {
+		if d.Conversation == c.currentID || (c.currentID == 0 && c.hasConvInActiveNotebookLocked(d.Conversation)) {
+			hasDeferred = true
+			break
+		}
+	}
+	c.mu.RUnlock()
+	if !hasDeferred {
+		return
+	}
+
+	m := chatMetricsFor(fullscreen)
+	row := ui.Row(cUI.Key("ai-deferred-banner")).FillWidth().Padding(theme.Space4, m.padX).Gap(theme.Space8).AlignItems(ui.Center)
+	if fullscreen {
+		row.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
+	}
+	row.Children(func() {
+		ui.Text(cUI, theme.Tr("上一条未完成的草稿可恢复。", "An unfinished draft can be restored.")).
+			FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+		histIc := icons.History
+		btn := bui.ActionButton(cUI, "ai-restore-draft", theme.Tr("恢复草稿", "Restore draft"), &histIc, bui.ButtonSecondary, !canRestore)
+		if !canRestore {
+			bui.Tooltip(cUI, btn, theme.Tr("回复结束且输入框清空后可恢复。", "Restore when the response ends and the composer is empty."))
+		}
+		if btn.Clicked() {
+			c.restoreDeferredDraft()
+		}
+	})
+}
+
+func (c *Controller) restoreDeferredDraft() {
+	c.mu.Lock()
+	if c.isConvStreamingLocked(c.currentID) || !c.composerDraftEmptyLocked() {
+		c.mu.Unlock()
+		return
+	}
+	idx := -1
+	for i, d := range c.deferredDrafts {
+		if d.Conversation == c.currentID || (c.currentID == 0 && c.hasConvInActiveNotebookLocked(d.Conversation)) {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		c.mu.Unlock()
+		return
+	}
+	d := c.deferredDrafts[idx]
+	c.deferredDrafts = append(c.deferredDrafts[:idx], c.deferredDrafts[idx+1:]...)
+	if c.currentID == 0 && c.hasConvInActiveNotebookLocked(d.Conversation) {
+		c.currentID = d.Conversation
+	}
+	c.draftText = d.Text
+	c.draftRefs = append([]string(nil), d.Refs...)
+	c.draftSkills = append([]string(nil), d.Skills...)
+	c.draftAttachments = append([]model.Attachment(nil), d.Attachments...)
+	c.retryDraft = &d
+	c.composerEpoch++
+	c.composerSelectEnd = true
+	c.saveTabDraftLocked()
+	c.persistFailedDraftsLocked()
+	c.persistActiveDraftLocked()
+	c.mu.Unlock()
+	c.requestRedraw()
+}

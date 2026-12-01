@@ -124,11 +124,11 @@ func aiCodeEditorTheme(pal theme.Palette, chrome *streamChromeState) *codeed.The
 	return ct
 }
 
-func aiMarkdownTheme(pal theme.Palette, chrome *streamChromeState) *markdown.Theme {
+func aiMarkdownTheme(pal theme.Palette, m chatMetrics, chrome *streamChromeState) *markdown.Theme {
 	return &markdown.Theme{
-		FontSize:       theme.FontBody,
+		FontSize:       m.font,
 		CodeFont:       aiResolvedCodeFont(),
-		LineHeight:     1.62,
+		LineHeight:     m.lineHeight(),
 		CodeLineHeight: 1.55,
 		Text:           pal.Text,
 		Muted:          pal.TextSecondary,
@@ -158,8 +158,9 @@ func aiMarkdownTheme(pal theme.Palette, chrome *streamChromeState) *markdown.The
 		CodeBlockRadius:     theme.RadiusLG,
 		CodeBlockPadding:    0.85,
 		CodeColors:          aiCodeEditorTheme(pal, chrome),
-		TableBorder:         pal.Hairline,
-		TableHeader:         pal.CodeBlockBG,
+		TableBorder:         pal.Hairline.Alpha(0.5),
+		TableHeader:         pal.Text.Alpha(0), // the zero color would fall back to mygo's gray
+		TableCellPadding:    [2]float32{0.7, 0.5},
 	}
 }
 
@@ -327,7 +328,7 @@ func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bo
 			return
 		}
 		const inset float32 = 0.5
-		rad := max(theme.RadiusLG-inset, 0)
+		rad := max(theme.RadiusXL-inset, 0)
 		if cache.path == nil || cache.rect != r || cache.rad != rad {
 			cache.rect = r
 			cache.rad = rad
@@ -485,7 +486,7 @@ func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, prev
 	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		ui.Row(cUI.Key("ai-process-live-think-hdr-" + turnKey)).FillWidth().Height(theme.HeightCompact).
-			PaddingX(theme.Space6).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			PaddingX(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
 			bui.ShimmerText(cUI, theme.Tr("正在思考…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
 		})

@@ -363,6 +363,26 @@ const (
 	ExportThemeTileHeight  float32 = 90
 	ExportThemeThumbHeight float32 = 56
 
+	// AI panel reading metrics: the docked panel and the full-screen panel keep their own
+	// type size, independent of the compact UI baseline.
+	AIChatFont           float32 = 14
+	AIChatLine           float32 = 22
+	AIChatFontFull       float32 = 15
+	AIChatLineFull       float32 = 24
+	AIChatPadX           float32 = 20
+	AIChatPadXFull       float32 = 16
+	AIChatPadTop         float32 = 16
+	AIChatPadBottom      float32 = 24
+	AIChatTurnGap        float32 = 32
+	AIChatTurnGapFull    float32 = 40
+	AIChatInnerGap       float32 = 12
+	AIChatInnerGapFull   float32 = 16
+	AIChatColumnMax      float32 = 720
+	AIChatBubbleMaxPct   float32 = 85
+	AIComposerInset      float32 = 8
+	AIComposerActionSize float32 = 28
+	AIComposerColumnMax  float32 = 736
+
 	// AI chat attachment thumbnails & full-window attachment lightbox metrics.
 	AIAttachComposerThumb      float32 = 56
 	AIAttachComposerRemoveSize float32 = 18
