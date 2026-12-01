@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T07:07:35.250Z",
-  "latest_version": "1.0.992",
-  "latest_tag": "v1.0.992",
+  "updated_at": "2026-12-01T07:22:04.817Z",
+  "latest_version": "1.0.993",
+  "latest_tag": "v1.0.993",
   "releases": [
+    {
+      "version": "1.0.993",
+      "tag": "v1.0.993",
+      "published_at": "2026-12-01T07:22:03Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.993",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "AI 对话：当前会话闲置 24 小时后，应用会自动开启新会话。",
+          "快捷键：光标位于编辑器外时，缩放快捷键现在会调整整个界面的缩放比例。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "AI Chat: The app starts a new conversation after the current session has been idle for 24 hours.",
+          "Shortcuts: Zoom shortcuts now scale the entire interface when the cursor is outside the editor."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.993/block-macos-arm64.dmg",
+          "size": 24699314,
+          "sha256": "d2b1c7adce33271e8a7386e6371ef884527c746c88d0559cd62deb772354e44a"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.993/block-macos-x64.dmg",
+          "size": 26807058,
+          "sha256": "25b163602b5d6ba591ace511e1cc5820dc7413a8f37e5b74f7bcecf5888932e6"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.993/block-windows-x64-setup.exe",
+          "size": 21925072,
+          "sha256": "2f0df8db515573892a0ddbff049d1f3eb30fb5de1a29cae7712ea951b68ff24e"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.993/block-linux-x64.deb",
+          "size": 17225470,
+          "sha256": "33a9e077d525ffc8740e7371ba7b61ad50d7dcda0d02ce25873d93589752c41f"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.993/block-linux-x64.AppImage",
+          "size": 31771128,
+          "sha256": "18b15da3eef507d88e8f7ffec8d28b217da4b8dd7fccbd5039dd3f8de6e6cfdc"
+        }
+      ]
+    },
     {
       "version": "1.0.992",
       "tag": "v1.0.992",
@@ -30,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-macos-arm64.dmg",
-          "size": 24696505,
-          "sha256": "1040b1165a35e973d0227ee1c607befd7d05eab176ab226370c83a81d0e397ae"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-macos-x64.dmg",
-          "size": 26800345,
-          "sha256": "b1d300ca996f4ec7d7fcd89baf06a0445fcf6a6a0b5e5af64e88e675504972aa"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-windows-x64-setup.exe",
-          "size": 21917974,
-          "sha256": "e2b4b743e71af30ec550f0d71e2768274f834492382824b3adc4bd792fabca5b"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-linux-x64.deb",
-          "size": 17223050,
-          "sha256": "711e4915f716153d6acb7ee929c6266dd820af58f7bdb9dc40d961f0aafd6546"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.992/block-linux-x64.AppImage",
-          "size": 31779320,
-          "sha256": "e50b4ede3787664cf4c63952173c8243b8ca38712f634712f9e4b14a4f2b39ba"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.991",
@@ -1684,39 +1713,6 @@
           "About Dialog: The compact layout adds a GitHub button and lets you copy the app version."
         ],
         "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.942",
-      "tag": "v1.0.942",
-      "published_at": "2026-11-26T14:10:54Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.942",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "图标：新增 GitHub 品牌图标。"
-        ],
-        "improvements": [
-          "关于：简化关于对话框中的操作和仓库按钮。",
-          "标题栏：品牌菜单中移除了 GitHub 发布说明入口。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Icons: The GitHub brand icon is now available."
-        ],
-        "improvements": [
-          "About: The dialog’s actions and repository button are simpler.",
-          "Titlebar: The brand menu no longer includes a GitHub release notes item."
-        ],
         "fixes": [],
         "other": []
       },
