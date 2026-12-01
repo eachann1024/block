@@ -921,7 +921,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
 					BorderWidth(1, 0, 0, 0).BorderColor(ais.HoverBG).Children(func() {
 					ui.Text(cUI, theme.Tr("思考", "Thinking")).FontSize(theme.FontSmall).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-					ui.Row(cUI).Shrink(0).AlignItems(ui.Center).Children(func() {
+					ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 						for _, lv := range []struct{ id, label string }{
 							{"low", "Low"},
 							{"medium", "Medium"},
