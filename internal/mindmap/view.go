@@ -5993,11 +5993,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 	if fullscreen {
 		padY, padX = theme.Space20, theme.Space24
 	}
-	_, codeFont, _ := theme.Typography()
-	codeFont = strings.TrimSpace(codeFont)
-	if codeFont == "" || strings.EqualFold(codeFont, "auto") {
-		codeFont = "JetBrains Mono, Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
-	}
+	codeFont := theme.ResolvedCodeFont()
 
 	col := ui.Column(c.Key("mm-src-col-" + id)).Fill()
 	col.Children(func() {

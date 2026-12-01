@@ -704,30 +704,85 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 // settings, and buttons. On macOS the native system font (SF Pro via system-ui)
 // leads with PingFang SC immediately following for CJK and fullwidth punctuation.
 // Other platforms keep bundled Geist ahead of platform system and CJK fallbacks.
+// Bundled JetBrains Mono sits at the tail as an open-source symbol patch for
+// arrows, box-drawing, and geometric glyphs (U+2190-21FF, U+2500-25FF).
 func DefaultUIFontStack() string {
 	switch runtime.GOOS {
 	case "darwin":
-		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC"
+		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "js":
-		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC"
+		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "windows":
-		return DefaultUIFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"
+		return DefaultUIFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
-		return DefaultUIFontName + ", " + DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
+		return DefaultUIFontName + ", " + DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
 }
 
 // DefaultEditorFontStack is the editor body stack for the default sans-serif
-// mode. Bundled Inter leads, with the same platform CJK fallbacks as the UI.
+// mode. Bundled Inter leads, with platform CJK fallbacks and bundled JetBrains
+// Mono at the tail for box-drawing and arrow symbol coverage.
 func DefaultEditorFontStack() string {
 	switch runtime.GOOS {
 	case "darwin", "js":
-		return DefaultEditorFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC"
+		return DefaultEditorFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "windows":
-		return DefaultEditorFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"
+		return DefaultEditorFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
-		return DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, sans-serif"
+		return DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
+}
+
+// DefaultCodeFontStack is the default monospace stack, led by bundled
+// JetBrains Mono (which also supplies arrow, box-drawing, and geometric symbol
+// coverage before falling back to system monospace faces).
+func DefaultCodeFontStack() string {
+	return DefaultCodeFontName + ", Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
+}
+
+// ResolvedCodeFont resolves the configured code font into a complete fallback
+// stack, always keeping bundled JetBrains Mono immediately after any custom
+// primary face as a symbol patch for arrows and box-drawing glyphs.
+func ResolvedCodeFont() string {
+	_, cdFont, _ := Typography()
+	f := strings.TrimSpace(cdFont)
+	if f == "" || strings.EqualFold(f, "auto") {
+		return DefaultCodeFontStack()
+	}
+	if !strings.Contains(f, ",") {
+		if strings.EqualFold(f, DefaultCodeFontName) {
+			return DefaultCodeFontStack()
+		}
+		return f + ", " + DefaultCodeFontStack()
+	}
+	parts := strings.Split(f, ",")
+	out := make([]string, 0, len(parts)+2)
+	hasSymbolPatch := false
+	hasGenericMono := false
+	for _, raw := range parts {
+		p := strings.TrimSpace(raw)
+		if p == "" {
+			continue
+		}
+		if strings.EqualFold(strings.Trim(p, `"'`), DefaultCodeFontName) {
+			hasSymbolPatch = true
+		}
+		if strings.EqualFold(p, "monospace") {
+			if !hasSymbolPatch {
+				out = append(out, DefaultCodeFontName)
+				hasSymbolPatch = true
+			}
+			hasGenericMono = true
+		}
+		out = append(out, p)
+	}
+	if !hasSymbolPatch {
+		out = append(out, DefaultCodeFontName)
+	}
+	if !hasGenericMono {
+		out = append(out, "monospace")
+	}
+	return strings.Join(out, ", ")
 }
 
 // ResolvedEditorFont resolves the configured editor body font into a complete CSS/CoreText family list.
@@ -744,9 +799,9 @@ func ResolvedEditorFont() string {
 	case "", "system-sans":
 		return DefaultEditorFontStack()
 	case "system-serif":
-		return "LXGW WenKai, LXGW WenKai Screen, Kaiti SC, Songti SC, Source Han Serif SC, Noto Serif CJK SC, SimSun, serif"
+		return "LXGW WenKai, LXGW WenKai Screen, Kaiti SC, Songti SC, Source Han Serif SC, Noto Serif CJK SC, SimSun, " + DefaultCodeFontName + ", serif"
 	default:
-		return f + ", PingFang SC, Songti SC, Noto Sans SC, Microsoft YaHei"
+		return f + ", PingFang SC, Songti SC, Noto Sans SC, Microsoft YaHei, " + DefaultCodeFontName
 	}
 }
 

@@ -486,18 +486,8 @@ func (s *TabSurface) OpenFind(replace bool) bool {
 	return false
 }
 
-const sourceCodeFallbackFonts = "JetBrains Mono, Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
-
 func sourceCodeFont() string {
-	_, codeFont, _ := theme.Typography()
-	f := strings.TrimSpace(codeFont)
-	if f == "" || strings.EqualFold(f, "auto") {
-		return sourceCodeFallbackFonts
-	}
-	if !strings.Contains(f, ",") {
-		return f + ", " + sourceCodeFallbackFonts
-	}
-	return f
+	return theme.ResolvedCodeFont()
 }
 
 // renderSourceEditor shows non-Markdown text as a full-bleed code editor (Zed/VS Code

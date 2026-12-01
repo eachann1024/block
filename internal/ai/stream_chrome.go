@@ -57,12 +57,7 @@ func aiMarkdownReveal() *markdown.Reveal {
 }
 
 func aiResolvedCodeFont() string {
-	_, cdFont, _ := theme.Typography()
-	f := strings.TrimSpace(cdFont)
-	if f == "" || strings.EqualFold(f, "auto") {
-		return "JetBrains Mono, Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
-	}
-	return f
+	return theme.ResolvedCodeFont()
 }
 
 func aiCodeEditorTheme(pal theme.Palette, chrome *streamChromeState) *codeed.Theme {

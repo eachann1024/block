@@ -847,11 +847,8 @@ func (h *PageHistoryView) Render(
 				previewCol := blockui.Scroll(c, &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
 				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
-				_, codeFont, _ := theme.Typography()
+				codeFont := theme.ResolvedCodeFont()
 				edFont := theme.ResolvedEditorFont()
-				if strings.TrimSpace(codeFont) == "" {
-					codeFont = "monospace"
-				}
 				previewCol.Children(func() {
 					c.Key("history-stage:" + h.Mode + ":" + h.SelectedID)
 					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(8).MarginX(0).Transition(blockui.SurfaceStageTransition())

@@ -1232,12 +1232,7 @@ func resolvedEditorFont() string {
 }
 
 func resolvedCodeFont() string {
-	_, cdFont, _ := theme.Typography()
-	f := strings.TrimSpace(cdFont)
-	if f == "" || strings.EqualFold(f, "auto") {
-		return "JetBrains Mono, Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
-	}
-	return f
+	return theme.ResolvedCodeFont()
 }
 
 func blockTextMetrics(kind model.BlockKind) (fontSize float32, weight int, lineHeight float32) {
