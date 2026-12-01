@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T07:53:17.130Z",
-  "latest_version": "1.0.994",
-  "latest_tag": "v1.0.994",
+  "updated_at": "2026-12-01T08:22:53.249Z",
+  "latest_version": "1.0.995",
+  "latest_tag": "v1.0.995",
   "releases": [
+    {
+      "version": "1.0.995",
+      "tag": "v1.0.995",
+      "published_at": "2026-12-01T08:22:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.995",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "主界面：界面字体、字号、设置页和弹窗整体调整为更紧凑的风格。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Main Interface: The interface typography, sizing, settings pages, and dialogs now follow a more compact style."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.995/block-macos-arm64.dmg",
+          "size": 24716541,
+          "sha256": "79017fa2c4034a0b9fe032fe16627ac1607680fe7abc077dfc03b2a9b10f8b6c"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.995/block-macos-x64.dmg",
+          "size": 26817946,
+          "sha256": "4d89fbb075f0bba517ff660a2054c2dd0a37c7f06fa10e00d044a8643232bd29"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.995/block-windows-x64-setup.exe",
+          "size": 21942502,
+          "sha256": "200052c3651fc8a97d89b794c4aba2e348cddd46a7c50ea52ef6bfa8f477c99d"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.995/block-linux-x64.deb",
+          "size": 17248104,
+          "sha256": "f0b3b09268f64d5c4340804368c38f8a20942db22f2563db294f10b3a850f763"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.995/block-linux-x64.AppImage",
+          "size": 31787512,
+          "sha256": "c9b3bdf083a53638e229530c49045fef47755803f590ebde23b4dcd320d2d734"
+        }
+      ]
+    },
     {
       "version": "1.0.994",
       "tag": "v1.0.994",
@@ -36,38 +94,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.994/block-macos-arm64.dmg",
-          "size": 24704614,
-          "sha256": "b66e23413e0d7c0f7e97892e4cecc0c5b46be7389539083095d8b526209add88"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.994/block-macos-x64.dmg",
-          "size": 26812536,
-          "sha256": "8ebc620fa41478121c217cf036763b83ee6f1f45f8ea2d6ae2d4899d266d4b01"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.994/block-windows-x64-setup.exe",
-          "size": 21934098,
-          "sha256": "47dc52d90c292984c6411446d4d9a85514c7b15249319a140592c473edb6e7d3"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.994/block-linux-x64.deb",
-          "size": 17236452,
-          "sha256": "ce6ce772ff2af4e0bb699d1b53c60c17b04c3e5f9b36b0c23c7b3eef2a7bb6cc"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.994/block-linux-x64.AppImage",
-          "size": 31779320,
-          "sha256": "2dd949f10f6f364d879f566ac6afdb9569962b0f959a023c8949aaacbc87429c"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.993",
@@ -1691,33 +1718,6 @@
         "improvements": [
           "Dropdown Menus: Pop-up menus now support opening upward and aligning to the left.",
           "Updates: The update dialog now features a lighter, single-sheet layout without toolbars or card dividers, moves the source selector to a footer dropdown, and displays progress directly on the primary button."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.944",
-      "tag": "v1.0.944",
-      "published_at": "2026-11-26T17:00:42Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.944",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "标题栏：品牌菜单头部调整为单行展示，移除了网址链接。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Title Bar: The brand menu header is now displayed on a single line with the website link removed."
         ],
         "fixes": [],
         "other": []
