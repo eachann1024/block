@@ -6,7 +6,7 @@ import "block/internal/theme"
 const (
 	NoteFloor            float32 = 480
 	ThreeColumnNoteFloor float32 = 560
-	SettingsFloor        float32 = 680
+	SettingsFloor        float32 = theme.SettingsContentFloor
 	WindowMinW           float32 = 760
 	WindowMinH           float32 = 560
 
@@ -68,7 +68,8 @@ func SidebarLimit(in ShellInput) float32 {
 	floor := NoteFloor
 	switch {
 	case in.InSettings:
-		floor = SettingsFloor
+		_, maxW := theme.SettingsSidebarRange(in.WindowWidth)
+		return max(min(maxW/theme.SettingsSidebarScale(in.WindowWidth), SidebarMaxW), SidebarMinW)
 	case in.ChatVisible && !in.ChatFullscreen:
 		floor = ThreeColumnNoteFloor + ChatMinW
 	}
@@ -115,7 +116,7 @@ func ChatLimit(windowW, sidebarW float32, sidebarCollapsed bool, chatMin, chatMa
 //  2. The right AI chat panel stays docked rather than floating over the page,
 //     shrinking down toward ChatMinW (320) only after the file tree has yielded.
 //  3. The yielded file tree remains reachable as a floating drawer when SidebarPinned.
-//  4. Settings blocks AI panel and enforces SettingsFloor (680).
+//  4. Settings blocks AI panel and enforces SettingsFloor, with a nav column that scales with the window.
 //
 // Open tabs never affect the sidebar: crowded tabs shrink, then scroll.
 func ResolveShellLayout(in ShellInput) ShellLayout {
@@ -128,6 +129,9 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 		floor = SettingsFloor
 	}
 	sbW := ClampSidebarWidth(in.SidebarDesiredW)
+	if in.InSettings {
+		sbW = theme.SettingsSidebarWidth(sbW, winW)
+	}
 	desiredChat := ClampChatWidth(in.ChatDesiredW)
 
 	out := ShellLayout{

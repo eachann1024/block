@@ -450,8 +450,9 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 	if m.SidebarWidth != nil && *m.SidebarWidth > 0 {
 		sbW = min(max(*m.SidebarWidth, theme.SidebarMinWidth), theme.SidebarMaxWidth)
 	}
+	sbW = theme.SettingsSidebarWidth(sbW, vpW)
 	st := m.currentState()
-	showDockedSidebar := !st.SidebarCollapsed && sbW+680 <= vpW+0.5
+	showDockedSidebar := !st.SidebarCollapsed && sbW+theme.SettingsContentFloor <= vpW+0.5
 
 	ground := pal.ShellChrome().Ground
 	if theme.WindowGlassActive(c, st.WindowGlassOn()) {
@@ -481,6 +482,13 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	sbW := theme.SidebarDefaultWidth
 	if m.SidebarWidth != nil && *m.SidebarWidth > 0 {
 		sbW = min(max(*m.SidebarWidth, theme.SidebarMinWidth), theme.SidebarMaxWidth)
+	}
+	winW, _ := c.Size()
+	if winW <= 0 {
+		winW = 1000
+	}
+	if !isDrawer {
+		sbW = theme.SettingsSidebarWidth(sbW, winW)
 	}
 
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
@@ -778,8 +786,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			}
 		})
 		if !isDrawer && m.SidebarWidth != nil {
-			if internalui.SeamlessResizeHandle(c, "settings-sidebar-resize", m.SidebarWidth, theme.SidebarMinWidth, theme.SidebarMaxWidth, theme.SidebarDefaultWidth) && m.OnSidebarWidthChanged != nil {
-				m.OnSidebarWidthChanged(*m.SidebarWidth)
+			// The drag works on the on-screen width; the saved preference is unscaled.
+			scale := theme.SettingsSidebarScale(winW)
+			minW, maxW := theme.SettingsSidebarRange(winW)
+			if internalui.SeamlessResizeHandle(c, "settings-sidebar-resize", &sbW, minW, maxW, theme.SidebarDefaultWidth*scale) {
+				*m.SidebarWidth = min(max(sbW/scale, theme.SidebarMinWidth), theme.SidebarMaxWidth)
+				if m.OnSidebarWidthChanged != nil {
+					m.OnSidebarWidthChanged(*m.SidebarWidth)
+				}
 			}
 		}
 	})

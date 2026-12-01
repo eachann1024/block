@@ -3234,7 +3234,7 @@ func (w *Workspace) OpenSettings(tab string) {
 		w.mu.Lock()
 		w.settingsNavHidden = false
 		vpW := w.effectiveViewportWidthLocked(0)
-		sbW := ClampSidebarWidth(w.sidebarWidth)
+		sbW := theme.SettingsSidebarWidth(ClampSidebarWidth(w.sidebarWidth), vpW)
 		// On narrow viewports where Settings cannot dock the navigation column,
 		// open it as a floating card first so the user sees it before hiding.
 		w.sidebarPinned = sbW+SettingsFloor > vpW+0.5

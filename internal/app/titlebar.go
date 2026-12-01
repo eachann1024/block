@@ -335,7 +335,11 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	if p.AIImmersive {
 		leftW = leftLead
 	} else if p.SidebarWide {
-		leftW = max(p.SidebarWidth, SidebarMinW)
+		minLeftW := SidebarMinW
+		if p.InSettings {
+			minLeftW = theme.SettingsSidebarMinWidth
+		}
+		leftW = max(p.SidebarWidth, minLeftW)
 	}
 	vpW, _ := c.Size()
 	availW := titlebarAvailableWidth(vpW, leftW, tb.Right)

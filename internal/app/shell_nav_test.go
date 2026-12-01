@@ -76,7 +76,7 @@ func TestResolveShellLayout(t *testing.T) {
 
 	// 5. Minimum window (680px) keeps chat docked at ChatMinW (320) and hides sidebar.
 	minWin := ResolveShellLayout(ShellInput{
-		WindowWidth:     SettingsFloor,
+		WindowWidth:     680,
 		SidebarVisible:  true,
 		SidebarDesiredW: 240,
 		ChatVisible:     true,
@@ -86,7 +86,7 @@ func TestResolveShellLayout(t *testing.T) {
 		t.Fatalf("expected docked chat=%v at min window, got %+v", ChatMinW, minWin)
 	}
 
-	// 6. Settings blocks AI panel and enforces SettingsFloor=680.
+	// 6. Settings blocks AI panel and scales its nav to fit.
 	settings := ResolveShellLayout(ShellInput{
 		WindowWidth:     860,
 		InSettings:      true,
@@ -95,8 +95,8 @@ func TestResolveShellLayout(t *testing.T) {
 		ChatVisible:     true,
 		ChatDesiredW:    380,
 	})
-	if settings.SidebarDocked || !settings.SidebarYielded {
-		t.Fatalf("expected sidebar yielded in settings at 860px (252+680=932), got %+v", settings)
+	if !settings.SidebarDocked || settings.SidebarYielded || settings.SidebarWidth != 189 {
+		t.Fatalf("expected scaled 189px sidebar docked in settings at 860px, got %+v", settings)
 	}
 	if settings.ChatDocked || settings.ChatOverlay {
 		t.Fatalf("expected AI panel suppressed in settings, got %+v", settings)
@@ -151,13 +151,13 @@ func TestResolveShellLayout(t *testing.T) {
 
 	// 10. Settings nav hides until the floor fits, and opens as a drawer when pinned.
 	sNarrow := ResolveShellLayout(ShellInput{
-		WindowWidth:     900,
+		WindowWidth:     740,
 		InSettings:      true,
 		SidebarVisible:  true,
 		SidebarDesiredW: 240,
 	})
 	if !sNarrow.SidebarYielded || sNarrow.SidebarDrawer || sNarrow.ChatOverlay {
-		t.Fatalf("expected settings nav yielded at 900px, got %+v", sNarrow)
+		t.Fatalf("expected settings nav yielded at 740px, got %+v", sNarrow)
 	}
 	sWide := ResolveShellLayout(ShellInput{
 		WindowWidth:     960,
@@ -169,14 +169,14 @@ func TestResolveShellLayout(t *testing.T) {
 		t.Fatalf("expected settings nav docked at 960px, got %+v", sWide)
 	}
 	sPinned := ResolveShellLayout(ShellInput{
-		WindowWidth:     800,
+		WindowWidth:     740,
 		InSettings:      true,
 		SidebarVisible:  true,
 		SidebarPinned:   true,
 		SidebarDesiredW: 240,
 	})
 	if !sPinned.SidebarYielded || !sPinned.SidebarDrawer || sPinned.ChatOverlay {
-		t.Fatalf("expected settings nav drawer when pinned at 800px, got %+v", sPinned)
+		t.Fatalf("expected settings nav drawer when pinned at 740px, got %+v", sPinned)
 	}
 	if ClampSidebarWidth(0) != 240 {
 		t.Fatalf("expected default sidebar width 240, got %v", ClampSidebarWidth(0))
