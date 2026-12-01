@@ -1044,7 +1044,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					indent := outlinePanelIndent(item.Level)
 					row := ui.ButtonBase(c.Key(origIdx)).
 						FillWidth().Height(theme.HeightCompact).
-						Padding(0, theme.Space8, 0, indent).Gap(theme.Space6).
+						Padding(0, theme.Space8-1, 0, indent-1).Gap(theme.Space6).
 						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
 						KeepFocus().FocusRing(false).Label(item.Title)
 					rowHovered := row.Hovered()
@@ -1067,7 +1067,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						rowBG = pal.Hover
 						textCol = pal.Text
 					}
-					appUi.AnimateSurfaceColors(row, rowBG, rowBD, isActive)
+					// Always reserve the 1px border so activating a row never shifts its content.
+					appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 
 					row.Children(func() {
 						barCol := ui.Transparent

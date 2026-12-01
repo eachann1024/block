@@ -323,7 +323,7 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 					kbActive := i == p.MenuState.MenuCursor
 					rowKey := "titlebar-plugin-menu-row:" + slotID
 					row := ui.Row(c.Key(rowKey)).FillWidth().Height(theme.MenuItemHeight).
-						Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).
+						Padding(0, theme.Space6-1, 0, theme.Space10-1).Gap(theme.Space6).
 						AlignItems(ui.Center).Radius(theme.RadiusMD)
 					blockui.RevealOnHighlight(row, kbActive)
 					if kbActive && p.MenuState.MenuRevealCursor {
@@ -333,16 +333,17 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 					if rowHover {
 						nextHoveredSlot = slotID
 					}
-					rowBG, rowBorder, hasBorder := ui.Transparent, ui.Transparent, false
+					rowBG, rowBorder := ui.Transparent, ui.Transparent
 					switch {
 					case b.Active && kbActive:
-						rowBG, rowBorder, hasBorder = pal.Selected, pal.Accent, true
+						rowBG, rowBorder = pal.Selected, pal.Accent
 					case b.Active:
 						rowBG = pal.Selected
 					case rowHover || kbActive:
 						rowBG = pal.MenuHover
 					}
-					blockui.AnimateSurfaceColors(row, rowBG, rowBorder, hasBorder)
+					// Always reserve the 1px border so highlighting a row never shifts its content.
+					blockui.AnimateSurfaceColors(row, rowBG, rowBorder, true)
 					row.Children(func() {
 						label := pluginButtonLabel(b)
 						selID := "titlebar-plugin-menu:" + slotID

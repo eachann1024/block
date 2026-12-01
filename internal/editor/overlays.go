@@ -1500,7 +1500,7 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 						checked := kind == curKind
 						highlighted := s.calloutMenuIndex == ix
 						row := ui.ButtonBase(c.Key(fmt.Sprintf("callout-opt-%d", ix))).FillWidth().Height(theme.HeightControl).
-							PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+							PaddingX(theme.Space10-1).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 							Label(calloutLabel(kind))
 						appUi.RevealOnHighlight(row, highlighted)
 						rowHovered := s.calloutMenuIndex < 0 && row.Hovered()
@@ -1513,7 +1513,8 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 						} else if highlighted || rowHovered {
 							rowBG = pal.Hover
 						}
-						appUi.AnimateSurfaceColors(row, rowBG, rowBD, checked)
+						// Always reserve the 1px border so checking a row never shifts its content.
+						appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 						row.Children(func() {
 							ui.Box(c).Size(10, 10).Shrink(0).Radius(theme.RadiusXS).Background(st.BG).Border(1, st.Accent)
 							ui.Text(c, calloutLabel(kind)).FontSize(theme.FontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
