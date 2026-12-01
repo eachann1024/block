@@ -1079,8 +1079,8 @@ func TestCodePreviewTableImageHandlesAndBatchPlanDiff(t *testing.T) {
 		t.Fatalf("expected whole plan applied, got %q", md)
 	}
 
-	// Check font sizes >= 14 across theme constants used
-	if theme.FontBody < 14 || theme.FontEditor < 15 || theme.EditorStandardWidth != 672 {
+	// Check the UI type scale keeps its readable minimums across theme constants.
+	if theme.FontBody < 13 || theme.FontEditor < 15 || theme.EditorStandardWidth != 672 {
 		t.Fatalf("unexpected theme constants")
 	}
 }

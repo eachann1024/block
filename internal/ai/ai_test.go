@@ -883,7 +883,11 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 		t.Fatal("native tool re-enable was not saved")
 	}
 
-	// 3. Verify Annotation Model popover still works.
+	// 3. Verify Annotation Model popover still works. The card-based settings
+	// layout is taller, so render in a taller viewport to keep the annotation
+	// row inside the tab before clicking its trigger.
+	ttSet.SetSize(560, 1200)
+	ttSet.Frame()
 	annRect, ok := bui.TargetBounds("annotation-model-trigger")
 	if !ok {
 		t.Fatal("missing annotation-model-trigger")
