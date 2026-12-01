@@ -1,0 +1,448 @@
+package editor
+
+import (
+	"math"
+	"math/bits"
+	"slices"
+
+	"block/internal/model"
+)
+
+// forceVirtInTests allows internal tests/benchmarks to exercise the virtualized
+// scroll path even though appUi.IsProbeEnabled() returns true under testing.Testing().
+var forceVirtInTests bool
+
+// virtHeightIndex maintains an O(log N) Fenwick tree of block heights as deltas
+// from a uniform defaultH, so initialization for 1M blocks is O(1) (zero-filled
+// slices) and prefix sums / binary lifting / updates are all O(log N).
+type virtHeightIndex struct {
+	n        int
+	docRev   uint64
+	virtSig  float32
+	foldRev  uint64
+	dragKey  model.BlockID
+	defaultH float64
+	bit      []float64                  // 1-indexed Fenwick tree of (height[i] - defaultH)
+	deltas   []float32                  // 0-indexed (height[i] - defaultH)
+	measured []uint64                   // bitset of blocks whose real layout height was measured
+	ids      []model.BlockID            // block identity per slot, to carry heights across edits
+	rendered map[model.BlockID]struct{} // rows drawn last frame: only their recorded rects are live
+	drawing  map[model.BlockID]struct{}
+	flowTop  float32
+	flowX    float32
+	flowW    float32
+}
+
+func (v *virtHeightIndex) valid(n int, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID) bool {
+	return v != nil && v.n == n && v.docRev == docRev && v.virtSig == virtSig && v.foldRev == foldRev && v.dragKey == dragKey && v.defaultH > 0
+}
+
+func (v *virtHeightIndex) reset(n int, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID, defaultH float32) {
+	if defaultH < 12 {
+		defaultH = 28
+	}
+	v.n = n
+	v.docRev = docRev
+	v.virtSig = virtSig
+	v.foldRev = foldRev
+	v.dragKey = dragKey
+	v.defaultH = float64(defaultH)
+
+	if cap(v.bit) >= n+1 {
+		v.bit = v.bit[:n+1]
+		clear(v.bit)
+	} else {
+		v.bit = make([]float64, n+1)
+	}
+	if cap(v.deltas) >= n {
+		v.deltas = v.deltas[:n]
+		clear(v.deltas)
+	} else {
+		v.deltas = make([]float32, n)
+	}
+	words := (n + 63) / 64
+	if cap(v.measured) >= words {
+		v.measured = v.measured[:words]
+		clear(v.measured)
+	} else {
+		v.measured = make([]uint64, words)
+	}
+}
+
+// rebase re-keys the index to the current document while keeping the heights of
+// every block in the unchanged head and tail, so editing, folding or resizing
+// never throws away measurements and moves the page under the reader.
+func (v *virtHeightIndex) rebase(blocks []model.Block, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID, defaultH float32) {
+	n, oldN := len(blocks), len(v.ids)
+	head := 0
+	for head < n && head < oldN && v.ids[head] == blocks[head].ID {
+		head++
+	}
+	tail := 0
+	for tail < n-head && tail < oldN-head && v.ids[oldN-1-tail] == blocks[n-1-tail].ID {
+		tail++
+	}
+	oldDeltas, oldMeasured, oldDefault := v.deltas, v.measured, v.defaultH
+	keepMeasured := v.virtSig == virtSig
+	if head+tail > 0 {
+		v.deltas, v.measured = nil, nil
+	}
+	v.reset(n, docRev, virtSig, foldRev, dragKey, defaultH)
+	carry := func(from, to int) {
+		h := oldDefault + float64(oldDeltas[from])
+		if oldMeasured[from>>6]&(uint64(1)<<(uint(from)&63)) == 0 || h <= 0 {
+			return
+		}
+		v.deltas[to] = float32(h - v.defaultH)
+		if keepMeasured {
+			v.markMeasured(to)
+		}
+	}
+	for i := 0; i < head; i++ {
+		carry(i, i)
+	}
+	for k := 1; k <= tail; k++ {
+		carry(oldN-k, n-k)
+	}
+	if head+tail > 0 {
+		for i := 1; i <= n; i++ {
+			v.bit[i] += float64(v.deltas[i-1])
+			if j := i + i&-i; j <= n {
+				v.bit[j] += v.bit[i]
+			}
+		}
+	}
+	if cap(v.ids) < n {
+		v.ids = make([]model.BlockID, n)
+	}
+	v.ids = v.ids[:n]
+	for i := range blocks {
+		v.ids[i] = blocks[i].ID
+	}
+}
+
+func (v *virtHeightIndex) beginFrame() {
+	if v.drawing == nil {
+		v.drawing = make(map[model.BlockID]struct{}, 64)
+	}
+	clear(v.drawing)
+}
+
+func (v *virtHeightIndex) endFrame() {
+	v.rendered, v.drawing = v.drawing, v.rendered
+}
+
+// virtWindow limits a search between two window Y positions to nearby blocks.
+func (s *Session) virtWindow(y0, y1 float32) (lo, hi int) {
+	n := len(s.doc.Blocks)
+	if !s.virtIndexActive() || s.currentDragVirtKey() != 0 {
+		return 0, n
+	}
+	const slack = 600
+	base := s.bodyScroll.Y - s.scrollRect.Y - s.virtIndex.flowTop
+	lo = max(s.virtIndex.findIndexAtY(y0+base-slack)-1, 0)
+	hi = min(s.virtIndex.findIndexAtY(y1+base+slack)+2, n)
+	return lo, hi
+}
+
+func (v *virtHeightIndex) isMeasured(idx int) bool {
+	if idx < 0 || idx >= v.n {
+		return false
+	}
+	return (v.measured[idx>>6] & (uint64(1) << (uint(idx) & 63))) != 0
+}
+
+func (v *virtHeightIndex) markMeasured(idx int) {
+	if idx < 0 || idx >= v.n {
+		return
+	}
+	v.measured[idx>>6] |= uint64(1) << (uint(idx) & 63)
+}
+
+func (v *virtHeightIndex) heightAt(idx int) float32 {
+	if idx < 0 || idx >= v.n {
+		return 0
+	}
+	h := v.defaultH + float64(v.deltas[idx])
+	if h < 0 {
+		return 0
+	}
+	return float32(h)
+}
+
+func (v *virtHeightIndex) setHeight(idx int, h float32, measured bool) (float32, bool) {
+	if idx < 0 || idx >= v.n {
+		return 0, false
+	}
+	if h < 0 {
+		h = 0
+	}
+	if measured {
+		v.markMeasured(idx)
+	}
+	newDelta := float32(float64(h) - v.defaultH)
+	oldDelta := v.deltas[idx]
+	diff := float64(newDelta) - float64(oldDelta)
+	if math.Abs(diff) <= 0.01 { // tiny errors add up over thousands of blocks
+		return 0, false
+	}
+	v.deltas[idx] = newDelta
+	for i := idx + 1; i <= v.n; i += i & -i {
+		v.bit[i] += diff
+	}
+	return float32(diff), true
+}
+
+// offsetY returns the Y offset of block idx relative to the top of the flow column.
+func (v *virtHeightIndex) offsetY(idx int) float32 {
+	if idx <= 0 {
+		return 0
+	}
+	if idx > v.n {
+		idx = v.n
+	}
+	sum := float64(idx) * v.defaultH
+	for i := idx; i > 0; i -= i & -i {
+		sum += v.bit[i]
+	}
+	if sum < 0 {
+		return 0
+	}
+	return float32(sum)
+}
+
+func (v *virtHeightIndex) totalHeight() float32 {
+	return v.offsetY(v.n)
+}
+
+// rangeHeight returns the sum of heights for blocks [lo, hi) (0-indexed).
+func (v *virtHeightIndex) rangeHeight(lo, hi int) float32 {
+	if lo < 0 {
+		lo = 0
+	}
+	if hi > v.n {
+		hi = v.n
+	}
+	if hi <= lo {
+		return 0
+	}
+	h := v.offsetY(hi) - v.offsetY(lo)
+	if h < 0 {
+		return 0
+	}
+	return h
+}
+
+// findIndexAtY returns the largest block index idx in [0, n-1] such that
+// offsetY(idx) <= y. Runs in O(log N) via Fenwick binary lifting.
+func (v *virtHeightIndex) findIndexAtY(y float32) int {
+	if v.n <= 0 || y <= 0 {
+		return 0
+	}
+	target := float64(y)
+	pos := 0
+	acc := 0.0
+	maxBit := 1 << (bits.Len(uint(v.n)) - 1)
+	for step := maxBit; step > 0; step >>= 1 {
+		next := pos + step
+		if next <= v.n {
+			segH := float64(step)*v.defaultH + v.bit[next]
+			if acc+segH <= target {
+				acc += segH
+				pos = next
+			}
+		}
+	}
+	if pos >= v.n {
+		return v.n - 1
+	}
+	return pos
+}
+
+func (s *Session) defaultVirtBlockHeight() float32 {
+	return s.scale(32)
+}
+
+func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
+	base := s.defaultVirtBlockHeight()
+	if b == nil {
+		return base
+	}
+	switch b.Kind {
+	case model.BlockHeading1:
+		return s.scale(56)
+	case model.BlockHeading2:
+		return s.scale(44)
+	case model.BlockHeading3:
+		return s.scale(38)
+	case model.BlockDivider:
+		return s.scale(24)
+	case model.BlockCode:
+		lines := 1
+		for i := 0; i < len(b.Code); i++ {
+			if b.Code[i] == '\n' {
+				lines++
+			}
+		}
+		return s.scale(36) + float32(lines)*s.scale(20)
+	case model.BlockImage:
+		return s.scale(240)
+	case model.BlockTable:
+		return s.scale(120)
+	default:
+		textLen := 0
+		for _, sp := range b.Spans {
+			textLen += len(sp.Text)
+		}
+		if textLen <= 80 {
+			return base
+		}
+		lines := (textLen + 79) / 80
+		return s.scale(8) + float32(lines)*s.scale(24)
+	}
+}
+
+func (s *Session) foldFingerprint() uint64 {
+	if len(s.folded) == 0 && len(s.foldTails) == 0 {
+		return 0
+	}
+	var h uint64 = uint64(len(s.folded))*0x9e3779b97f4a7c15 ^ uint64(len(s.foldTails))*0xbf58476d1ce4e5b9
+	for id, ok := range s.folded {
+		if ok {
+			h ^= uint64(id)*0x9e3779b97f4a7c15 + 1
+		}
+	}
+	for id, tail := range s.foldTails {
+		h ^= uint64(id)*0xbf58476d1ce4e5b9 ^ uint64(tail)*0x94d049bb133111eb
+	}
+	return h
+}
+
+func (s *Session) currentDragVirtKey() model.BlockID {
+	if s.dragActive && s.dragCollapsed && s.dragBlockID != 0 {
+		return s.dragBlockID
+	}
+	return 0
+}
+
+func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *virtHeightIndex {
+	if s.doc == nil || len(s.doc.Blocks) == 0 {
+		return nil
+	}
+	n := len(s.doc.Blocks)
+	foldSig := s.foldFingerprint()
+	dragKey := s.currentDragVirtKey()
+	if s.virtIndex == nil {
+		s.virtIndex = &virtHeightIndex{}
+	}
+	if s.virtIndex.valid(n, s.docRev, virtSig, foldSig, dragKey) {
+		return s.virtIndex
+	}
+	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight())
+	// Seed hidden blocks (height 0) when fold or collapsed drag is active.
+	if frameMeta != nil {
+		for i := 0; i < n && i < len(frameMeta); i++ {
+			if frameMeta[i].Hidden {
+				s.virtIndex.setHeight(i, 0, true)
+			}
+		}
+	}
+	return s.virtIndex
+}
+
+func (s *Session) virtIndexActive() bool {
+	if s.virtIndex == nil || s.doc == nil {
+		return false
+	}
+	// Folds re-key the index on the next frame; hashing them per lookup is too slow.
+	return s.virtIndex.valid(len(s.doc.Blocks), s.docRev, s.lastVirtSig, s.virtIndex.foldRev, s.currentDragVirtKey())
+}
+
+// collectPinnedVirtIndices returns sorted, deduplicated block indices that must
+// remain mounted even when scrolled outside the visible viewport.
+func (s *Session) collectPinnedVirtIndices(n int) []int {
+	if n <= 0 {
+		return nil
+	}
+	pinned := make([]int, 0, 16)
+	add := func(idx int) {
+		if idx >= 0 && idx < n {
+			pinned = append(pinned, idx)
+		}
+	}
+	addID := func(id model.BlockID) {
+		if id != 0 {
+			add(s.blockIndexByID(id))
+		}
+	}
+
+	add(0)
+	add(n - 1)
+	add(s.focusedBlock)
+	if s.hoveredBlock >= 0 {
+		add(s.hoveredBlock)
+	}
+	if s.isMouseDragging() {
+		add(s.mouseOriginBlock)
+	}
+	if s.hasNonEmptySelection() {
+		a, b := s.orderedSelection()
+		for d := -1; d <= 1; d++ {
+			add(a.Block + d)
+			add(b.Block + d)
+		}
+	}
+	if s.blockMenu != nil {
+		add(s.blockMenu.BlockIdx)
+	}
+	if s.inlineAI != nil {
+		lo := min(s.inlineAI.TargetAnchor.Block, s.inlineAI.TargetHead.Block)
+		hi := max(s.inlineAI.TargetAnchor.Block, s.inlineAI.TargetHead.Block)
+		for idx := lo - 1; idx <= hi+1; idx++ {
+			add(idx)
+		}
+	}
+	if s.findOpen && s.findCurrent >= 0 && s.findCurrent < len(s.findMatches) {
+		add(s.findMatches[s.findCurrent].BlockIdx)
+	}
+	addID(s.jump.block)
+	addID(s.dragBlockID)
+	addID(s.calloutMenuBlock)
+	addID(s.codeLangMenuBlock)
+	addID(s.tableMenuBlock)
+	addID(s.imagePopBlock)
+	addID(s.imgResizeBlock)
+	if s.tableExtend != nil {
+		addID(s.tableExtend.blockID)
+	}
+	if s.planReview != nil {
+		for id := range s.planReview.member {
+			addID(id)
+		}
+	}
+
+	slices.Sort(pinned)
+	return slices.Compact(pinned)
+}
+
+// recordVirtMeasuredHeight updates the height index when a rendered block's
+// real layout height is observed, and compensates bodyScroll.Y if the block
+// lies above the current viewport so scrolling up never jumps.
+func (s *Session) recordVirtMeasuredHeight(idx int, h float32) {
+	if h <= 0 || !s.virtIndexActive() {
+		return
+	}
+	oldH := s.virtIndex.heightAt(idx)
+	topY := s.virtIndex.flowTop + s.virtIndex.offsetY(idx)
+	delta, changed := s.virtIndex.setHeight(idx, h, true)
+	if !changed {
+		return
+	}
+	if s.bodyScroll.Y > 0 && topY+oldH <= s.bodyScroll.Y+1 {
+		nextY := s.bodyScroll.Y + delta
+		if nextY < 0 {
+			nextY = 0
+		}
+		s.bodyScroll.Y = nextY
+	}
+}

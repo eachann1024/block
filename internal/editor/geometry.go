@@ -39,11 +39,35 @@ func (s *Session) docToWinRect(docR ui.Rect) ui.Rect {
 }
 
 func (s *Session) blockRect(id model.BlockID) (ui.Rect, bool) {
-	r, ok := s.blockDocRects[id]
-	if !ok || r.W <= 0 || r.H <= 0 {
-		return ui.Rect{}, false
+	active := s.virtIndexActive()
+	if r, ok := s.blockDocRects[id]; ok && r.W > 0 && r.H > 0 {
+		live := !active
+		if active {
+			_, live = s.virtIndex.rendered[id]
+		}
+		if live {
+			return s.docToWinRect(r), true
+		}
 	}
-	return s.docToWinRect(r), true
+	if active {
+		if idx := s.blockIndexByID(id); idx >= 0 && idx < s.virtIndex.n {
+			h := s.virtIndex.heightAt(idx)
+			if h > 0 {
+				w := s.virtIndex.flowW
+				if w <= 0 {
+					w = min(s.viewportWidth, s.outerFlowWidth())
+				}
+				docR := ui.Rect{
+					X: s.virtIndex.flowX,
+					Y: s.virtIndex.flowTop + s.virtIndex.offsetY(idx),
+					W: w,
+					H: h,
+				}
+				return s.docToWinRect(docR), true
+			}
+		}
+	}
+	return ui.Rect{}, false
 }
 
 func (s *Session) blockRectValue(id model.BlockID) ui.Rect {
@@ -52,6 +76,11 @@ func (s *Session) blockRectValue(id model.BlockID) ui.Rect {
 }
 
 func (s *Session) blockTextRect(id model.BlockID) (ui.Rect, bool) {
+	if s.virtIndexActive() {
+		if _, live := s.virtIndex.rendered[id]; !live {
+			return ui.Rect{}, false
+		}
+	}
 	r, ok := s.blockTextDocRects[id]
 	if !ok || r.W <= 0 || r.H <= 0 {
 		return ui.Rect{}, false

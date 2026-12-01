@@ -79,13 +79,23 @@ func ancFitsLeftOfBlock(anc listAncestor, b *model.Block) bool {
 }
 
 // prepareFrameBlocks computes fold visibility, previous visible sibling, and list
-// numbering/guide ancestors for every block in a single O(N) pass per frame.
+// numbering/guide ancestors for every block, cached by docRev + fold/drag state
+// so scrolling frames do zero recomputation.
 func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return nil
 	}
 	blocks := s.doc.Blocks
 	n := len(blocks)
+	foldSig := s.foldFingerprint()
+	dragKey := s.currentDragVirtKey()
+	if len(s.frameBlocks) == n &&
+		s.frameBlocksRev == s.docRev &&
+		s.frameBlocksLen == n &&
+		s.frameBlocksFoldSig == foldSig &&
+		s.frameBlocksDragKey == dragKey {
+		return s.frameBlocks
+	}
 	if cap(s.frameBlocks) < n {
 		s.frameBlocks = make([]frameBlockMeta, n)
 	} else {
@@ -220,7 +230,43 @@ func (s *Session) prepareFrameBlocks() []frameBlockMeta {
 		finalizeAnc(ancStack[ancLen])
 	}
 
+	s.frameBlocksRev = s.docRev
+	s.frameBlocksLen = n
+	s.frameBlocksFoldSig = foldSig
+	s.frameBlocksDragKey = dragKey
 	return meta
+}
+
+func (s *Session) prevVisibleBlock(idx int) *model.Block {
+	if s.doc == nil || idx <= 0 || idx >= len(s.doc.Blocks) {
+		return nil
+	}
+	if len(s.folded) == 0 && s.currentDragVirtKey() == 0 {
+		return &s.doc.Blocks[idx-1]
+	}
+	if idx < len(s.frameBlocks) && s.frameBlocksRev == s.docRev && s.frameBlocksLen == len(s.doc.Blocks) {
+		return s.frameBlocks[idx].PrevVisible
+	}
+	for p := idx - 1; p >= 0; p-- {
+		if !s.isBlockHiddenByFold(p) {
+			return &s.doc.Blocks[p]
+		}
+	}
+	return nil
+}
+
+func (s *Session) frameBlockMetaAt(idx int, frameMeta []frameBlockMeta) frameBlockMeta {
+	if frameMeta != nil && idx >= 0 && idx < len(frameMeta) {
+		return frameMeta[idx]
+	}
+	var prev *model.Block
+	if idx > 0 && s.doc != nil && idx < len(s.doc.Blocks) {
+		prev = &s.doc.Blocks[idx-1]
+	}
+	return frameBlockMeta{
+		PrevVisible: prev,
+		List:        s.computeListCtx(idx),
+	}
 }
 
 func (s *Session) hasVisibleListDescendant(ancIdx, fromIdx int, anc listAncestor) bool {

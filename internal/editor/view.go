@@ -253,96 +253,124 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				}
 				flow.Children(func() {
 					virtSig := viewportWidth*1000 + s.zoom()
-					canVirt := !s.embedded && !appUi.IsProbeEnabled() && s.virtReady && s.lastVirtSig == virtSig && len(s.doc.Blocks) > virtualizeBlockThreshold && s.scrollRect.H > 0
+					nBlocks := len(s.doc.Blocks)
+					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
 					s.lastVirtSig = virtSig
 					s.virtReady = true
 
 					scrolling := s.IsScrollingForHover(c.Now())
-					frameMeta := s.prepareFrameBlocks()
+					var frameMeta []frameBlockMeta
+					if !canVirt || len(s.folded) > 0 || s.currentDragVirtKey() != 0 {
+						frameMeta = s.prepareFrameBlocks()
+					}
 					nextHover := -1
-					nBlocks := len(s.doc.Blocks)
-					for i := 0; i < nBlocks; i++ {
-						if frameMeta[i].Hidden {
-							continue
+
+					renderIdx := func(i int) {
+						if frameMeta != nil && frameMeta[i].Hidden {
+							return
 						}
 						if handled, hov := s.renderInlineAIPreviewRow(c, i, readOnly); handled {
 							if hov {
 								nextHover = i
 							}
-							continue
+							return
 						}
-						if handled, hov := s.renderPlanReviewRow(c, i, frameMeta[i]); handled {
+						if canVirt {
+							s.virtIndex.drawing[s.doc.Blocks[i].ID] = struct{}{}
+						}
+						meta := s.frameBlockMetaAt(i, frameMeta)
+						if handled, hov := s.renderPlanReviewRow(c, i, meta); handled {
 							if hov {
 								nextHover = i
 							}
-							continue
+							return
 						}
-						if canVirt {
-							if cachedR, ok := s.canVirtualizeBlock(i, s.doc.Blocks[i].ID); ok {
-								firstID := s.doc.Blocks[i].ID
-								sumH := cachedR.H
-								var spanEntries []virtBlockEntry
-								lastVirt := i
-								for j := i + 1; j < nBlocks; j++ {
-									if frameMeta[j].Hidden {
-										lastVirt = j
-										continue
-									}
-									if s.inlineAI != nil && s.isInlineAIPreviewIndex(j) {
-										break
-									}
-									if s.isPlanReviewMember(s.doc.Blocks[j].ID) {
-										break
-									}
-									rj, okJ := s.canVirtualizeBlock(j, s.doc.Blocks[j].ID)
-									if !okJ {
-										break
-									}
-									if spanEntries == nil {
-										spanEntries = []virtBlockEntry{{id: firstID, h: cachedR.H}}
-									}
-									spanEntries = append(spanEntries, virtBlockEntry{id: s.doc.Blocks[j].ID, h: rj.H})
-									sumH += rj.H
-									lastVirt = j
-								}
-								if len(spanEntries) <= 1 {
-									sp := ui.Box(c.Key(firstID)).FillWidth().Height(cachedR.H)
-									s.recordBlockLayoutBounds(firstID, sp)
-									sp.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-										s.recordBlockWinRect(firstID, r)
-									})
-								} else {
-									entries := spanEntries
-									sp := ui.Box(c.Key(virtBlockSpanKey{first: firstID})).FillWidth().Height(sumH)
-									if s.hasCanvasOrigin {
-										if b := sp.Bounds(); b.W > 0 && b.H > 0 {
-											curY := b.Y - s.canvasLayoutOrigin.Y
-											docX := b.X - s.canvasLayoutOrigin.X
-											for _, ent := range entries {
-												s.setBlockDocRect(ent.id, ui.Rect{X: docX, Y: curY, W: b.W, H: ent.h})
-												curY += ent.h
-											}
-										}
-									}
-									sp.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-										if r.W <= 0 || r.H <= 0 {
-											return
-										}
-										docBase := s.winToDocRect(r)
-										curY := docBase.Y
-										for _, ent := range entries {
-											s.setBlockDocRect(ent.id, ui.Rect{X: docBase.X, Y: curY, W: docBase.W, H: ent.h})
-											curY += ent.h
-										}
-									})
-								}
-								i = lastVirt
-								continue
-							}
-						}
-						hovered := s.renderBlockRowMeta(c, i, readOnly, frameMeta[i])
+						hovered := s.renderBlockRowMeta(c, i, readOnly, meta)
 						if hovered {
 							nextHover = i
+						}
+					}
+
+					if canVirt {
+						vi := s.ensureVirtIndex(virtSig, frameMeta)
+						vi.beginFrame()
+						vi.flowTop = topPad
+						if fb := flow.Bounds(); fb.W > 0 {
+							vi.flowW = fb.W
+							if s.hasCanvasOrigin {
+								vi.flowX = fb.X - s.canvasLayoutOrigin.X
+								vi.flowTop = fb.Y - s.canvasLayoutOrigin.Y
+							}
+						} else if vi.flowW <= 0 {
+							vi.flowW = min(s.viewportWidth, outerMaxW)
+						}
+
+						viewH := s.scrollRect.H
+						if viewH <= 0 {
+							viewH = s.viewportHeight
+						}
+						overscan := max(viewH*0.5, 400)
+						visTopY := max(s.bodyScroll.Y-vi.flowTop-overscan, 0)
+						visBotY := max(s.bodyScroll.Y-vi.flowTop+viewH+overscan, 0)
+						visStart := vi.findIndexAtY(visTopY)
+						visEnd := vi.findIndexAtY(visBotY)
+						if visEnd < visStart {
+							visEnd = visStart
+						}
+						if visEnd >= nBlocks {
+							visEnd = nBlocks - 1
+						}
+
+						pinned := s.collectPinnedVirtIndices(nBlocks)
+						cursor := 0
+						emitGap := func(lo, hi int) {
+							if hi <= lo {
+								return
+							}
+							h := vi.rangeHeight(lo, hi)
+							if h > 0 {
+								ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID})).FillWidth().Height(h)
+							}
+						}
+						emitIdx := func(idx int) {
+							if idx < cursor {
+								return
+							}
+							if idx > cursor {
+								emitGap(cursor, idx)
+							}
+							renderIdx(idx)
+							cursor = idx + 1
+						}
+
+						p := 0
+						for p < len(pinned) && pinned[p] < visStart {
+							emitIdx(pinned[p])
+							p++
+						}
+						if visStart > cursor {
+							emitGap(cursor, visStart)
+							cursor = visStart
+						}
+						for i := visStart; i <= visEnd; i++ {
+							renderIdx(i)
+						}
+						if visEnd+1 > cursor {
+							cursor = visEnd + 1
+						}
+						for p < len(pinned) {
+							if pinned[p] >= cursor {
+								emitIdx(pinned[p])
+							}
+							p++
+						}
+						if cursor < nBlocks {
+							emitGap(cursor, nBlocks)
+						}
+						vi.endFrame()
+					} else {
+						for i := 0; i < nBlocks; i++ {
+							renderIdx(i)
 						}
 					}
 					if scrolling {
@@ -812,6 +840,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	isAtomic := b.Kind == model.BlockImage || b.Kind == model.BlockDivider
 	row := ui.Column(c.Key(id)).FillWidth().Padding(topGap, rightPad, 0, leftPad)
 	s.recordBlockLayoutBounds(id, row)
+	if rb := row.Bounds(); rb.H > 0 {
+		s.recordVirtMeasuredHeight(idx, rb.H)
+	}
 	if !readOnly {
 		if isAtomic {
 			row.Cursor(ui.CursorDefault)
@@ -856,6 +887,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 		})
 	}
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
 			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
 				c.Invalidate()
@@ -1598,19 +1630,19 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 			SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
 				return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
 			},
-			SyncSelection:     syncSel,
-			FocusPending:      s.focusPending,
-			Anchor:            s.selAnchor.Offset,
-			Caret:             s.selHead.Offset,
-			Bands:             s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment"),
-			Links:             blockLinks,
-			CodeRanges:        blockCodeRanges(b, fontSize),
-			CodeBG:            pal.InlineCodeBG,
-			CodeHoverBG:       pal.InlineCodeHoverBG,
-			CodeEditBG:        pal.InlineCodeEditBG,
-			SelRange:          multiSelRange,
-			OpaqueRanges:      blockOpaqueBGRanges(b),
-			HasChipBG:         blockHasChipBG(b),
+			SyncSelection: syncSel,
+			FocusPending:  s.focusPending,
+			Anchor:        s.selAnchor.Offset,
+			Caret:         s.selHead.Offset,
+			Bands:         s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment"),
+			Links:         blockLinks,
+			CodeRanges:    blockCodeRanges(b, fontSize),
+			CodeBG:        pal.InlineCodeBG,
+			CodeHoverBG:   pal.InlineCodeHoverBG,
+			CodeEditBG:    pal.InlineCodeEditBG,
+			SelRange:      multiSelRange,
+			OpaqueRanges:  blockOpaqueBGRanges(b),
+			HasChipBG:     blockHasChipBG(b),
 			OnBounds: func(r ui.Rect) {
 				s.recordBlockTextWinRect(b.ID, r)
 			},
@@ -3230,21 +3262,21 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 				SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
 					return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
 				},
-				SyncSelection:     syncSel,
-				FocusPending:      s.focusPending,
-				Anchor:            relA,
-				Caret:             relB,
-				Bands:             cellBands,
-				Links:             cellLinks,
-				CodeRanges:        blockCodeRanges(&cellBlock, tFontSz),
-				CodeBG:            pal.InlineCodeBG,
-				CodeHoverBG:       pal.InlineCodeHoverBG,
-				CodeEditBG:        pal.InlineCodeEditBG,
-				SelRange:          cellSelRange,
-				OpaqueRanges:      blockOpaqueBGRanges(&cellBlock),
-				HasChipBG:         blockHasChipBG(&cellBlock),
-				CarryColumnX:      carryX,
-				CarryColumn:       carry,
+				SyncSelection: syncSel,
+				FocusPending:  s.focusPending,
+				Anchor:        relA,
+				Caret:         relB,
+				Bands:         cellBands,
+				Links:         cellLinks,
+				CodeRanges:    blockCodeRanges(&cellBlock, tFontSz),
+				CodeBG:        pal.InlineCodeBG,
+				CodeHoverBG:   pal.InlineCodeHoverBG,
+				CodeEditBG:    pal.InlineCodeEditBG,
+				SelRange:      cellSelRange,
+				OpaqueRanges:  blockOpaqueBGRanges(&cellBlock),
+				HasChipBG:     blockHasChipBG(&cellBlock),
+				CarryColumnX:  carryX,
+				CarryColumn:   carry,
 				OnEdge: func(e appUi.RichEdge) bool {
 					return s.navigateFromTableCell(blockIdx, rIdx, cIdx, e)
 				},

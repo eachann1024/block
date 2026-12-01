@@ -227,7 +227,8 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 					item.Meta = theme.Tr("视频", "Video")
 				}
 			} else {
-				item.Unavailable = i == activeIdx || s.videoFailed[entry.src]
+				item.Loading = !s.videoFailed[entry.src] && s.isVideoLoading(entry.src)
+				item.Unavailable = s.videoFailed[entry.src] || (i == activeIdx && !item.Loading)
 				item.Meta = theme.Tr("视频", "Video")
 			}
 		} else {

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -378,7 +376,7 @@ func sourceTagForLanguage(name string) string {
 func (s *TabSurface) ensureCodeState() *codeed.State {
 	langGen := plugins.LanguageGeneration()
 	if s.code != nil {
-		if s.codeLangGen != langGen {
+		if !s.Source.ReadOnly && s.codeLangGen != langGen {
 			lang, tag := resolveSourceLanguage(s.Path, s.Source.Text)
 			s.code.Buffer.SetLanguage(lang)
 			if tag != "" {
@@ -389,6 +387,14 @@ func (s *TabSurface) ensureCodeState() *codeed.State {
 		return s.code
 	}
 	buf := codeed.NewBuffer(s.Source.Text)
+	if s.Source.ReadOnly {
+		buf.SetLanguage(nil)
+		s.Source.Language = "plaintext"
+		s.code = &codeed.State{Buffer: buf, Label: filepath.Base(s.Path), ReadOnly: true}
+		s.codeVersion = buf.Version()
+		s.codeLangGen = langGen
+		return s.code
+	}
 	lang, tag := resolveSourceLanguage(s.Path, s.Source.Text)
 	buf.SetLanguage(lang)
 	if tag != "" {
@@ -465,7 +471,7 @@ func sourceFindBindings(bindings []codeed.Binding) []codeed.Binding {
 // OpenFind opens the source editor's find (or find-and-replace) bar and focuses its query input.
 // For editable SVG files currently in preview mode, it switches to source mode first.
 func (s *TabSurface) OpenFind(replace bool) bool {
-	if !s.IsEditableSource() {
+	if s == nil || (!s.IsEditableSource() && !(s.HasSource && s.Source.ReadOnly)) {
 		return false
 	}
 	if s.IsSVG && !s.SVGShowSource {
@@ -499,6 +505,7 @@ func sourceCodeFont() string {
 // renderSourceEditor shows non-Markdown text as a full-bleed code editor (Zed/VS Code
 // style): gutter flush left, current-line band, syntax colors, no paper margins.
 func (s *TabSurface) renderSourceEditor(c *ui.Context) {
+	s.applyPendingSaveResult()
 	pal := theme.Ocean()
 	st := s.ensureCodeState()
 
@@ -543,161 +550,60 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 
 	if v := st.Buffer.Version(); v != s.codeVersion {
 		s.codeVersion = v
-		var sb strings.Builder
-		_, _ = st.Buffer.WriteTo(&sb)
-		s.Source.Text = sb.String()
-		if s.Source.Language == "plist" {
-			st.Buffer.SetLanguage(plistSourceLanguage(st.Buffer.Language(), s.Source.Text))
-		} else if strings.EqualFold(filepath.Ext(s.Path), ".conf") {
-			if lang, tag := resolveSourceLanguage(s.Path, s.Source.Text); lang != nil && tag != s.Source.Language {
-				st.Buffer.SetLanguage(lang)
-				s.Source.Language = tag
+		if s.Source.ReadOnly {
+			return
+		}
+		if st.Buffer.Len() > sourceAsyncSaveThreshold || len(s.Source.Text) > sourceAsyncSaveThreshold {
+			snap := st.Buffer.Snapshot()
+			if s.IsHTML {
+				s.BumpHTMLPreviewRev()
 			}
+			s.scheduleAsyncSourceSave(snap, v)
+		} else {
+			var sb strings.Builder
+			_, _ = st.Buffer.WriteTo(&sb)
+			s.Source.Text = sb.String()
+			if s.Source.Language == "plist" {
+				st.Buffer.SetLanguage(plistSourceLanguage(st.Buffer.Language(), s.Source.Text))
+			} else if strings.EqualFold(filepath.Ext(s.Path), ".conf") {
+				if lang, tag := resolveSourceLanguage(s.Path, s.Source.Text); lang != nil && tag != s.Source.Language {
+					st.Buffer.SetLanguage(lang)
+					s.Source.Language = tag
+				}
+			}
+			if s.IsSVG {
+				s.reparseSVG()
+			}
+			if s.IsHTML {
+				s.BumpHTMLPreviewRev()
+			}
+			_ = s.saveSource()
 		}
-		if s.IsSVG {
-			s.reparseSVG()
-		}
-		if s.IsHTML {
-			s.BumpHTMLPreviewRev()
-		}
-		_ = s.saveSource()
 	}
 }
 
 func (s *TabSurface) saveSource() error {
+	if s == nil || s.Source.ReadOnly {
+		return nil
+	}
+	s.cancelAndWaitAsyncSave()
+	s.syncBufferToSource()
 	if !s.IsDirty() {
 		s.StatusMsg = ""
 		return nil
 	}
-	expectedFP := s.DiskFingerprint
-	if expectedFP == 0 {
-		expectedFP = files.SourceTextFingerprint(s.SavedText, s.Source.BOM, s.Source.Encoding)
-	}
-	if s.Source.BinaryPlist {
-		encoded, err := files.EncodeBinaryPlist(s.Source.Text)
-		if err != nil {
-			msg := err.Error()
-			if s.StatusMsg != msg {
-				files.LogErrorf("binary plist encode failed: path=%s err=%v", s.Path, err)
-				s.StatusMsg = msg
-			}
-			return err
-		}
-		if files.ExceedsTextSizeLimit(int64(len(encoded)), int64(len(s.Source.Text))) {
-			msg := theme.Tr(
-				"文件超过 5 MB 大小上限，未保存",
-				"File exceeds 5 MB size limit; changes were not saved",
-			)
-			if s.StatusMsg != msg {
-				files.LogErrorf("source save blocked (size limit): path=%s raw=%d decoded=%d", s.Path, len(encoded), len(s.Source.Text))
-				s.StatusMsg = msg
-			}
-			return errors.New(msg)
-		}
-		var (
-			newFP   int64
-			newInfo os.FileInfo
-			newID   string
-			binding model.VerifiedFileTarget
-			hasBind bool
-		)
-		if s.GetBinding != nil {
-			binding, hasBind = s.GetBinding()
-		}
-		if hasBind && binding.ConfineRoot != "" {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintInRoot(
-				binding.ConfineRoot, binding.ConfineRel, encoded, expectedFP, binding.ConfineRootInfo, binding.FileInfo,
-			)
-		} else if hasBind && binding.FileInfo != nil {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintChecked(
-				s.Path, encoded, expectedFP, binding.FileInfo,
-			)
-		} else {
-			if err = files.CheckTextVersion(s.Path, expectedFP); err == nil {
-				newFP, err = files.WriteBytesAtomic(s.Path, encoded)
-				if err == nil {
-					if st, stErr := os.Lstat(s.Path); stErr == nil {
-						newInfo = st
-						newID = files.FileIdentityToken(st, nil)
-					}
-				}
-			}
-		}
-		if err != nil {
-			files.LogErrorf("source save failed: path=%s err=%v", s.Path, err)
-			s.StatusMsg = err.Error()
-			return err
-		}
-		if newInfo != nil && s.OnSavedIdentity != nil {
-			s.OnSavedIdentity(newInfo, newID)
-		}
-		s.SavedText = s.Source.Text
-		s.DiskFingerprint = newFP
-		s.Source.DiskFingerprint = newFP
-		s.FileSize = int64(len(encoded))
-		if s.code != nil {
-			s.code.Buffer.MarkSaved()
-		}
-		s.StatusMsg = ""
-		return nil
-	}
-	encodedSize := files.EncodedSourceByteLen(s.Source.Text, s.Source.BOM, s.Source.Encoding)
-	decodedSize := int64(len(s.Source.Text))
-	if files.ExceedsTextSizeLimit(encodedSize, decodedSize) {
-		msg := theme.Tr(
-			"文件超过 5 MB 大小上限，未保存",
-			"File exceeds 5 MB size limit; changes were not saved",
-		)
-		if s.StatusMsg != msg {
-			files.LogErrorf("source save blocked (size limit): path=%s raw=%d decoded=%d", s.Path, encodedSize, decodedSize)
-			s.StatusMsg = msg
-		}
-		return errors.New(msg)
-	}
-	var (
-		newFP       int64
-		newInfo     os.FileInfo
-		newID       string
-		writtenSize int64
-		err         error
-		binding     model.VerifiedFileTarget
-		hasBind     bool
-	)
-	if s.GetBinding != nil {
-		binding, hasBind = s.GetBinding()
-	}
-	if hasBind && (binding.ConfineRoot != "" || binding.FileInfo != nil) {
-		rawBytes := files.EncodeSourceText(s.Source.Text, s.Source.BOM, s.Source.Encoding)
-		writtenSize = int64(len(rawBytes))
-		if binding.ConfineRoot != "" {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintInRoot(
-				binding.ConfineRoot, binding.ConfineRel, rawBytes, expectedFP, binding.ConfineRootInfo, binding.FileInfo,
-			)
-		} else {
-			newFP, newInfo, newID, err = files.WriteBytesConditionalFingerprintChecked(
-				s.Path, rawBytes, expectedFP, binding.FileInfo,
-			)
-		}
-	} else {
-		err = files.CheckTextVersion(s.Path, expectedFP)
-		if err == nil {
-			newFP, writtenSize, err = files.WriteSourceFileAtomic(s.Path, s.Source.Text, s.Source.BOM, s.Source.Encoding)
-			if err == nil {
-				if st, stErr := os.Lstat(s.Path); stErr == nil {
-					newInfo = st
-					newID = files.FileIdentityToken(st, nil)
-				}
-			}
-		}
-	}
+	params := s.captureWriteParams()
+	newFP, newInfo, newID, writtenSize, statusMsg, err := writeSourceTextToDisk(params, s.Source.Text)
 	if err != nil {
-		files.LogErrorf("source save failed: path=%s err=%v", s.Path, err)
-		s.StatusMsg = err.Error()
+		if s.StatusMsg != statusMsg {
+			s.StatusMsg = statusMsg
+		}
 		return err
 	}
 	if newInfo != nil && s.OnSavedIdentity != nil {
 		s.OnSavedIdentity(newInfo, newID)
 	}
+	s.setSaveDiverged(false)
 	s.SavedText = s.Source.Text
 	s.DiskFingerprint = newFP
 	s.Source.DiskFingerprint = newFP

@@ -47,17 +47,17 @@ type SidebarUIState struct {
 	SortFilterOpen   bool
 	SortFilterBounds ui.Rect
 
-	MenuCursor      int
-	MoveCursor      int
-	ContextOpen     bool
-	ContextPath     string
-	ContextIsDir    bool
-	ContextX        float32
-	ContextY        float32
+	MenuCursor        int
+	MoveCursor        int
+	ContextOpen       bool
+	ContextPath       string
+	ContextIsDir      bool
+	ContextX          float32
+	ContextY          float32
 	ContextRowBounds  ui.Rect
 	ContextIconBounds ui.Rect
-	MoveSubmenuOpen bool
-	MoveRowBounds   ui.Rect
+	MoveSubmenuOpen   bool
+	MoveRowBounds     ui.Rect
 	// MoveHoverHold blocks hover from reopening the cascade after a keyboard
 	// close until the pointer leaves the "Move to…" row.
 	MoveHoverHold bool
@@ -75,8 +75,12 @@ type SidebarUIState struct {
 	IconPickerRevealCurrent bool
 	IconPickerScroll        ui.ScrollState
 
-	treeScroll ui.ScrollState
-	treeRows   []flatTreeRow
+	treeScroll    ui.ScrollState
+	treeRows      []flatTreeRow
+	treeRowsKey   sidebarRowCacheKey
+	treeRowsValid bool
+	pinRowPath    string
+	pinRowIdx     int
 
 	nbAvail *notebookAvailability
 }
@@ -292,29 +296,29 @@ type SidebarProps struct {
 	OnToggleShowNonMD       func()
 	OnToggleShowHiddenFiles func()
 	OnToggleShowAssets      func()
-	OnNewFolder          func()
-	OnNewNote            func()
-	OnNewNoteIn          func(dir string)
-	OnOpenNote           func(path string, inNewTab bool)
-	OnRenameItem         func(oldPath, newName string) error
-	OnMoveItem           func(srcPath, dstDir string)
-	OnReorderSibling     func(parentDir, srcPath, targetPath string, after bool)
-	OnReorderNotebooks   func(fromIdx, toIdx int)
-	OnTrashItem          func(path string)
-	OnRevealItem         func(path string)
-	OnSwitchNotebook     func(root string)
-	OnForgetNotebook     func(root string)
-	OnChooseNotebook     func()
-	RequestRedraw        func()
-	OnOpenSettings       func()
-	FileBadges           map[string][]plugins.ResolvedFileBadge
-	FileIcons            map[string]plugins.ResolvedFileIcon
-	NotebookIcons        map[string]plugins.ResolvedFileIcon
-	FileIconPack         *plugins.ResolvedFileIconPack
-	OnSetFileIcon        func(pluginID, notebookRoot, relPath, iconID, tint string)
-	PluginContextMenu    []plugins.ResolvedMenuItem
-	OnPluginContextMenu  func(item plugins.ResolvedMenuItem, targetPath string, isDir bool)
-	RenderPluginSections func(c *ui.Context)
+	OnNewFolder             func()
+	OnNewNote               func()
+	OnNewNoteIn             func(dir string)
+	OnOpenNote              func(path string, inNewTab bool)
+	OnRenameItem            func(oldPath, newName string) error
+	OnMoveItem              func(srcPath, dstDir string)
+	OnReorderSibling        func(parentDir, srcPath, targetPath string, after bool)
+	OnReorderNotebooks      func(fromIdx, toIdx int)
+	OnTrashItem             func(path string)
+	OnRevealItem            func(path string)
+	OnSwitchNotebook        func(root string)
+	OnForgetNotebook        func(root string)
+	OnChooseNotebook        func()
+	RequestRedraw           func()
+	OnOpenSettings          func()
+	FileBadges              map[string][]plugins.ResolvedFileBadge
+	FileIcons               map[string]plugins.ResolvedFileIcon
+	NotebookIcons           map[string]plugins.ResolvedFileIcon
+	FileIconPack            *plugins.ResolvedFileIconPack
+	OnSetFileIcon           func(pluginID, notebookRoot, relPath, iconID, tint string)
+	PluginContextMenu       []plugins.ResolvedMenuItem
+	OnPluginContextMenu     func(item plugins.ResolvedMenuItem, targetPath string, isDir bool)
+	RenderPluginSections    func(c *ui.Context)
 }
 
 type flatTreeRow struct {
@@ -401,10 +405,11 @@ func flattenEntries(entries []model.FileEntry, depth int, expanded map[string]bo
 		e := &entries[idx]
 		exp := e.IsDir && expanded[e.Path]
 		*out = append(*out, flatTreeRow{
-			Entry:    e,
-			Depth:    depth,
-			ChildIdx: idx,
-			Expanded: exp,
+			Entry:       e,
+			Depth:       depth,
+			ChildIdx:    idx,
+			Expanded:    exp,
+			RevealOrder: idx,
 		})
 		if exp && len(e.Children) > 0 {
 			flattenEntries(e.Children, depth+1, expanded, out)
@@ -435,15 +440,16 @@ func assignRevealOrder(rows []flatTreeRow, root string) {
 }
 
 func findSameKindSiblings(entries []model.FileEntry, targetPath string) []model.FileEntry {
-	parent := filepath.Dir(filepath.Clean(targetPath))
+	cleanTarget := filepath.Clean(targetPath)
+	parent := filepath.Dir(cleanTarget)
 	var search func(items []model.FileEntry, curDir string) []model.FileEntry
 	search = func(items []model.FileEntry, curDir string) []model.FileEntry {
 		if curDir == parent {
 			var targetIsDir bool
 			found := false
-			for _, it := range items {
-				if filepath.Clean(it.Path) == filepath.Clean(targetPath) {
-					targetIsDir = it.IsDir
+			for i := range items {
+				if items[i].Path == cleanTarget || filepath.Clean(items[i].Path) == cleanTarget {
+					targetIsDir = items[i].IsDir
 					found = true
 					break
 				}
@@ -452,18 +458,23 @@ func findSameKindSiblings(entries []model.FileEntry, targetPath string) []model.
 				return nil
 			}
 			var sibs []model.FileEntry
-			for _, it := range items {
-				if it.IsDir == targetIsDir {
-					sibs = append(sibs, it)
+			for i := range items {
+				if items[i].IsDir == targetIsDir {
+					sibs = append(sibs, items[i])
 				}
 			}
 			return sibs
 		}
-		for _, it := range items {
-			if it.IsDir {
-				if got := search(it.Children, filepath.Clean(it.Path)); got != nil {
-					return got
-				}
+		for i := range items {
+			it := &items[i]
+			if !it.IsDir {
+				continue
+			}
+			if !isSameOrDescendant(parent, it.Path) {
+				continue
+			}
+			if got := search(it.Children, filepath.Clean(it.Path)); got != nil {
+				return got
 			}
 		}
 		return nil
@@ -556,10 +567,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			renderSidebarHeaderBar(c, p)
 
 			// 1. Top drop strip: dropping here moves an entry before the first root sibling.
-			rows := p.State.treeRows[:0]
-			p.State.treeRows = nil
-			flattenEntries(p.Entries, 0, p.State.ExpandedDirs, &rows)
-			assignRevealOrder(rows, p.State.RevealRoot)
+			rows := p.State.syncFlatRows(p.Entries)
 
 			c.Key("tree-top-drop")
 			topDrop := ui.Box(c).FillWidth().Height(4).Shrink(0)
@@ -640,7 +648,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						anyDragOver := false
 						suppressHover := blockui.IsScrollingForHover(c, treeScroll)
 						rowGap := theme.TreeRowPitch - theme.HeightControl
-						canVirtTree := len(rows) > 100 && !blockui.IsProbeEnabled() && p.State.DropTargetPath == "" && p.State.RenamingPath == ""
+						canVirtTree := len(rows) > 100 && !blockui.IsProbeEnabled()
 						firstIdx, lastIdx := 0, len(rows)
 						if canVirtTree {
 							vpH := scrollBounds.H
@@ -656,19 +664,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						ui.Column(c).FillWidth().Gap(rowGap).Children(func() {
 							if canVirtTree {
-								if firstIdx > 0 {
-									topH := float32(firstIdx)*theme.TreeRowPitch - rowGap
-									ui.Box(c.Key("tree-virt-top")).FillWidth().Height(max(topH, 0))
-								}
-								for i := firstIdx; i < lastIdx; i++ {
-									if renderTreeRow(c, p, rows[i], treeFocus, suppressHover) {
-										anyDragOver = true
-									}
-								}
-								if rem := len(rows) - lastIdx; rem > 0 {
-									botH := float32(rem)*theme.TreeRowPitch - rowGap
-									ui.Box(c.Key("tree-virt-bot")).FillWidth().Height(max(botH, 0))
-								}
+								renderVirtualizedTreeRows(c, p, rows, firstIdx, lastIdx, rowGap, treeFocus, suppressHover, &anyDragOver)
 							} else {
 								renderTreeEntries(c, p, p.Entries, 0, rowGap, treeFocus, suppressHover, &anyDragOver)
 							}
@@ -689,13 +685,6 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					p.State.OpenBlankContextMenu(cx, cy)
 				}
 			})
-
-			// Reuse storage on the next frame without retaining the file tree.
-			// Release large buffers after the tree shrinks.
-			if cap(rows)/2 <= max(len(rows), 128) {
-				clear(rows)
-				p.State.treeRows = rows[:0]
-			}
 
 			// 2.5. Plugin sidebar sections (contributes.sidebar_sections).
 			if p.RenderPluginSections != nil {
@@ -1044,7 +1033,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	}
 
 	selected := !entry.IsDir && entry.Path == p.ActiveNote
-	focused := entry.IsDir && filepath.Clean(p.State.FocusDir) == filepath.Clean(entry.Path)
+	focused := entry.IsDir && p.State.FocusDir != "" && (p.State.FocusDir == entry.Path || filepath.Clean(p.State.FocusDir) == filepath.Clean(entry.Path))
 	activeFolder := focused && p.ActiveNote == ""
 	highlighted := selected || activeFolder
 	menuTarget := p.State.ContextOpen && p.State.ContextPath == entry.Path
@@ -1197,7 +1186,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			})
 		}
 		if pickerEnabled {
-			iconBtn := ui.ButtonBase(c.Key("tree-icon:" + entry.Path)).
+			iconBtn := ui.ButtonBase(c.Key("tree-icon:"+entry.Path)).
 				Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().
 				Radius(theme.RadiusSM).Cursor(ui.CursorPointer).FocusRing(false).
 				Label(theme.Tr("更换图标", "Change Icon"))

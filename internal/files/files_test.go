@@ -649,12 +649,12 @@ func TestClassifyFileMarkdownSourceBOMAndBlocks(t *testing.T) {
 		t.Fatalf("binary json got (%+v, %v)", got, err)
 	}
 
-	// >5MB text blocked.
+	// >5MB text opens read-only.
 	bigLog := filepath.Join(dir, "big.log")
 	if err := os.WriteFile(bigLog, bytes.Repeat([]byte("a\n"), int(TextLimit/2)+10), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := ClassifyFile(bigLog); err != nil || got.Kind != model.OpenKindBlocked || got.Reason != "File is larger than 5 MB" {
+	if got, err := ClassifyFile(bigLog); err != nil || got.Kind != model.OpenKindSource || got.Source == nil || !got.Source.ReadOnly {
 		t.Fatalf("big log got (%+v, %v)", got, err)
 	}
 

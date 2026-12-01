@@ -153,7 +153,7 @@ func (s *TabSurface) CurrentText() string {
 	if s == nil {
 		return ""
 	}
-	if s.code != nil && s.code.Buffer != nil {
+	if s.code != nil && s.code.Buffer != nil && !s.Source.ReadOnly {
 		var sb strings.Builder
 		_, _ = s.code.Buffer.WriteTo(&sb)
 		return sb.String()
@@ -166,7 +166,14 @@ func (s *TabSurface) HasCopyableText() bool {
 	if s == nil {
 		return false
 	}
-	return (s.HasSource || s.IsSVG) && s.CurrentText() != ""
+	if !s.HasSource && !s.IsSVG {
+		return false
+	}
+	// Asked every frame: never export the whole buffer just to test emptiness.
+	if s.code != nil && s.code.Buffer != nil {
+		return s.code.Buffer.Len() > 0
+	}
+	return s.Source.Text != ""
 }
 
 // CanFormatJSON reports whether this surface edits a JSON file.

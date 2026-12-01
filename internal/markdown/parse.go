@@ -105,7 +105,11 @@ func splitLinesInclusive(s string) []string {
 }
 
 func trimLineEnding(line string) string {
-	return strings.TrimRight(line, "\r\n")
+	n := len(line)
+	for n > 0 && (line[n-1] == '\n' || line[n-1] == '\r') {
+		n--
+	}
+	return line[:n]
 }
 
 func leadingColumns(line string) (int, string) {
@@ -2752,7 +2756,11 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			CleanSource: raw, SourceLine: startLine, SourceEndLine: startLine + len(lines) - 1,
 		}}
 	}
-	var result []model.Block
+	capHint := len(lines)/2 + 1
+	if depth > 0 && capHint > 16 {
+		capHint = 16
+	}
+	result := make([]model.Block, 0, capHint)
 	i := 0
 	unusedRefDefEnd := -1
 	appendBlock := func(b model.Block, count int) {
@@ -2771,7 +2779,7 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 				continue
 			}
 		}
-		if isEmptyBlockComment(line) {
+		if isBlankLineFast(line) {
 			appendBlock(model.Block{
 				ID:          model.NewBlockID(),
 				Kind:        model.BlockParagraph,
@@ -2780,7 +2788,9 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			i++
 			continue
 		}
-		if strings.TrimSpace(line) == "" {
+		trimmedLeft := trimLeftSpaceTab(line)
+		startsLT := len(trimmedLeft) > 0 && trimmedLeft[0] == '<'
+		if startsLT && isEmptyBlockComment(line) {
 			appendBlock(model.Block{
 				ID:          model.NewBlockID(),
 				Kind:        model.BlockParagraph,
@@ -2799,21 +2809,23 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			continue
 		}
 		// Image metadata comment immediately followed by an image line.
-		if meta, ok := parseImageMetaComment(line); ok && i+1 < len(lines) {
-			if img, imgOK := parseImageLineWithDefs(trimLineEnding(lines[i+1]), defs, usedOut); imgOK {
-				if meta.width > 0 {
-					img.ImageWidth = meta.width
+		if startsLT {
+			if meta, ok := parseImageMetaComment(line); ok && i+1 < len(lines) {
+				if img, imgOK := parseImageLineWithDefs(trimLineEnding(lines[i+1]), defs, usedOut); imgOK {
+					if meta.width > 0 {
+						img.ImageWidth = meta.width
+					}
+					if meta.align != "" {
+						img.ImageAlign = meta.align
+					}
+					if !meta.crop.IsZero() {
+						img.ImageCrop = meta.crop
+					}
+					img.CleanSource = lines[i] + lines[i+1]
+					appendBlock(img, 2)
+					i += 2
+					continue
 				}
-				if meta.align != "" {
-					img.ImageAlign = meta.align
-				}
-				if !meta.crop.IsZero() {
-					img.ImageCrop = meta.crop
-				}
-				img.CleanSource = lines[i] + lines[i+1]
-				appendBlock(img, 2)
-				i += 2
-				continue
 			}
 		}
 		if img, ok := parseImageLineWithDefs(line, defs, usedOut); ok {
@@ -2851,92 +2863,94 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			i += count
 			continue
 		}
-		if lowerTrim := strings.ToLower(strings.TrimLeft(line, " \t")); strings.HasPrefix(lowerTrim, "<ul") || strings.HasPrefix(lowerTrim, "<ol") {
-			if listBlocks, count, ok := parseHTMLListLines(lines[i:], defs, usedOut, startLine+i); ok {
-				result = append(result, listBlocks...)
-				i += count
-				continue
+		if startsLT {
+			if hasASCIIPrefixFold(trimmedLeft, "<ul") || hasASCIIPrefixFold(trimmedLeft, "<ol") {
+				if listBlocks, count, ok := parseHTMLListLines(lines[i:], defs, usedOut, startLine+i); ok {
+					result = append(result, listBlocks...)
+					i += count
+					continue
+				}
 			}
-		}
-		if strings.HasPrefix(strings.ToLower(strings.TrimLeft(line, " \t")), "<table") {
-			count := htmlTableLineCount(lines[i:])
-			orig := strings.Join(lines[i:i+count], "")
-			if td, ok := parseHTMLTable(orig); ok {
-				appendBlock(model.Block{
-					ID:          model.NewBlockID(),
-					Kind:        model.BlockTable,
-					Table:       &td,
-					CleanSource: orig,
-				}, count)
-			} else {
-				appendBlock(model.Block{
-					ID:          model.NewBlockID(),
-					Kind:        model.BlockRawHTML,
-					Code:        trimLineEnding(orig),
-					CleanSource: orig,
-				}, count)
-			}
-			i += count
-			continue
-		}
-		if meta, ok := parseTableMetaComment(line); ok && i+1 < len(lines) {
-			nextTrim := strings.ToLower(strings.TrimLeft(trimLineEnding(lines[i+1]), " \t"))
-			if strings.HasPrefix(nextTrim, "<table") {
-				count := htmlTableLineCount(lines[i+1:])
-				orig := strings.Join(lines[i+1:i+1+count], "")
-				if td, tOK := parseHTMLTable(orig); tOK {
-					applyTableMeta(&td, meta)
+			if hasASCIIPrefixFold(trimmedLeft, "<table") {
+				count := htmlTableLineCount(lines[i:])
+				orig := strings.Join(lines[i:i+count], "")
+				if td, ok := parseHTMLTable(orig); ok {
 					appendBlock(model.Block{
 						ID:          model.NewBlockID(),
 						Kind:        model.BlockTable,
 						Table:       &td,
-						CleanSource: lines[i] + orig,
-					}, 1+count)
-					i += 1 + count
-					continue
+						CleanSource: orig,
+					}, count)
+				} else {
+					appendBlock(model.Block{
+						ID:          model.NewBlockID(),
+						Kind:        model.BlockRawHTML,
+						Code:        trimLineEnding(orig),
+						CleanSource: orig,
+					}, count)
 				}
-			} else if isPipeCandidate(lines, i+1) {
-				if b, count, pOK := parsePipeTable(lines[i+1:], defs, usedOut); pOK {
-					applyTableMeta(b.Table, meta)
-					b.CleanSource = lines[i] + b.CleanSource
-					appendBlock(b, 1+count)
-					i += 1 + count
-					continue
+				i += count
+				continue
+			}
+			if meta, ok := parseTableMetaComment(line); ok && i+1 < len(lines) {
+				nextTrim := trimLeftSpaceTab(trimLineEnding(lines[i+1]))
+				if hasASCIIPrefixFold(nextTrim, "<table") {
+					count := htmlTableLineCount(lines[i+1:])
+					orig := strings.Join(lines[i+1:i+1+count], "")
+					if td, tOK := parseHTMLTable(orig); tOK {
+						applyTableMeta(&td, meta)
+						appendBlock(model.Block{
+							ID:          model.NewBlockID(),
+							Kind:        model.BlockTable,
+							Table:       &td,
+							CleanSource: lines[i] + orig,
+						}, 1+count)
+						i += 1 + count
+						continue
+					}
+				} else if isPipeCandidate(lines, i+1) {
+					if b, count, pOK := parsePipeTable(lines[i+1:], defs, usedOut); pOK {
+						applyTableMeta(b.Table, meta)
+						b.CleanSource = lines[i] + b.CleanSource
+						appendBlock(b, 1+count)
+						i += 1 + count
+						continue
+					}
 				}
 			}
-		}
-		if count, ok := rawHTMLLineCount(lines[i:]); ok {
-			orig := strings.Join(lines[i:i+count], "")
-			trimmed := strings.TrimSpace(orig)
-			if strings.HasPrefix(strings.ToLower(trimmed), "<pre") {
-				appendBlock(model.Block{
-					ID:          model.NewBlockID(),
-					Kind:        model.BlockCode,
-					Code:        stripPreTags(trimmed),
-					CleanSource: orig,
-				}, count)
-			} else {
-				appendBlock(model.Block{
-					ID:          model.NewBlockID(),
-					Kind:        model.BlockRawHTML,
-					Code:        trimLineEnding(orig),
-					CleanSource: orig,
-				}, count)
+			if count, ok := rawHTMLLineCount(lines[i:]); ok {
+				orig := strings.Join(lines[i:i+count], "")
+				trimmed := strings.TrimSpace(orig)
+				if hasASCIIPrefixFold(trimmed, "<pre") {
+					appendBlock(model.Block{
+						ID:          model.NewBlockID(),
+						Kind:        model.BlockCode,
+						Code:        stripPreTags(trimmed),
+						CleanSource: orig,
+					}, count)
+				} else {
+					appendBlock(model.Block{
+						ID:          model.NewBlockID(),
+						Kind:        model.BlockRawHTML,
+						Code:        trimLineEnding(orig),
+						CleanSource: orig,
+					}, count)
+				}
+				i += count
+				continue
 			}
-			i += count
-			continue
-		}
-		if b, count, ok := parseMultiLineHTMLAnchorBlock(lines[i:], defs, usedOut); ok {
-			appendBlock(b, count)
-			i += count
-			continue
-		}
-		if _, ok := openHTMLProseTag(line); ok {
-			count := htmlProseLineCount(lines[i:])
-			orig := strings.Join(lines[i:i+count], "")
-			appendBlock(parseHTMLProseBlock(orig), count)
-			i += count
-			continue
+			if b, count, ok := parseMultiLineHTMLAnchorBlock(lines[i:], defs, usedOut); ok {
+				appendBlock(b, count)
+				i += count
+				continue
+			}
+			if _, ok := openHTMLProseTag(line); ok {
+				count := htmlProseLineCount(lines[i:])
+				orig := strings.Join(lines[i:i+count], "")
+				appendBlock(parseHTMLProseBlock(orig), count)
+				i += count
+				continue
+			}
 		}
 		if isPipeCandidate(lines, i) {
 			if b, count, ok := parsePipeTable(lines[i:], defs, usedOut); ok {

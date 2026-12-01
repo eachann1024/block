@@ -6,9 +6,11 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -200,10 +202,12 @@ func ScanNotebook(root string, opts ScanOptions) ([]model.FileEntry, error) {
 		return nil, errors.New("notebook root is empty")
 	}
 	cleanRoot := filepath.Clean(root)
-	return readScanLevel(cleanRoot, opts, 0)
+	workers := min(max(runtime.GOMAXPROCS(0), 4), 16)
+	sem := make(chan struct{}, workers)
+	return readScanLevel(cleanRoot, opts, 0, sem)
 }
 
-func readScanLevel(dir string, opts ScanOptions, depth int) ([]model.FileEntry, error) {
+func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) ([]model.FileEntry, error) {
 	if depth > maxScanDepth {
 		return nil, errors.New(theme.Tr("目录层级超过 256 层", "Directory depth exceeds 256 levels"))
 	}
@@ -212,83 +216,198 @@ func readScanLevel(dir string, opts ScanOptions, depth int) ([]model.FileEntry, 
 		return nil, err
 	}
 
+	type pendingDir struct {
+		idx      int
+		fullPath string
+	}
+
 	out := make([]model.FileEntry, 0, len(dirEntries))
-	for _, de := range dirEntries {
-		rawName := de.Name()
-		mode := de.Type()
+	var pendingDirs []pendingDir
 
-		if mode.IsDir() {
-			if isIgnoredDir(rawName, opts) {
+	const parallelFileThreshold = 256
+	if len(dirEntries) >= parallelFileThreshold {
+		results := make([]model.FileEntry, len(dirEntries))
+		valid := make([]bool, len(dirEntries))
+		isDirSlot := make([]bool, len(dirEntries))
+
+		chunkSize := max(len(dirEntries)/cap(sem), 64)
+		var fileWG sync.WaitGroup
+		processChunk := func(start, end int) {
+			for i := start; i < end; i++ {
+				de := dirEntries[i]
+				rawName := de.Name()
+				mode := de.Type()
+				if mode.IsDir() {
+					if isIgnoredDir(rawName, opts) {
+						continue
+					}
+					fullPath := filepath.Join(dir, rawName)
+					var modUnix int64
+					var identity string
+					if info, infoErr := de.Info(); infoErr == nil {
+						modUnix = info.ModTime().Unix()
+						identity = FileIdentityToken(info, nil)
+					}
+					results[i] = model.FileEntry{
+						Path:       fullPath,
+						Name:       rawName,
+						RawName:    rawName,
+						IsDir:      true,
+						IsMarkdown: false,
+						ModUnix:    modUnix,
+						Identity:   identity,
+					}
+					valid[i] = true
+					isDirSlot[i] = true
+					continue
+				}
+				if entry, ok := scanFileDirEntry(dir, de, opts); ok {
+					results[i] = entry
+					valid[i] = true
+				}
+			}
+		}
+
+		for start := 0; start < len(dirEntries); start += chunkSize {
+			end := min(start+chunkSize, len(dirEntries))
+			select {
+			case sem <- struct{}{}:
+				fileWG.Add(1)
+				go func(s, e int) {
+					defer func() {
+						<-sem
+						fileWG.Done()
+					}()
+					processChunk(s, e)
+				}(start, end)
+			default:
+				processChunk(start, end)
+			}
+		}
+		fileWG.Wait()
+
+		for i := range results {
+			if !valid[i] {
 				continue
 			}
-			fullPath := filepath.Join(dir, rawName)
-			children, childErr := readScanLevel(fullPath, opts, depth+1)
-			if childErr != nil {
-				LogWarnf("scan directory %s failed: %v", fullPath, childErr)
-				children = nil
+			outIdx := len(out)
+			out = append(out, results[i])
+			if isDirSlot[i] {
+				pendingDirs = append(pendingDirs, pendingDir{idx: outIdx, fullPath: results[i].Path})
 			}
-			var modUnix int64
-			var identity string
-			if info, infoErr := de.Info(); infoErr == nil {
-				modUnix = info.ModTime().Unix()
-				identity = FileIdentityToken(info, nil)
-			}
-			out = append(out, model.FileEntry{
-				Path:       fullPath,
-				Name:       rawName,
-				RawName:    rawName,
-				IsDir:      true,
-				IsMarkdown: false,
-				ModUnix:    modUnix,
-				Identity:   identity,
-				Children:   children,
-			})
-			continue
 		}
+	} else {
+		for _, de := range dirEntries {
+			rawName := de.Name()
+			mode := de.Type()
 
-		if isIgnoredFile(rawName, opts) {
-			continue
-		}
-		mdExt := markdownExtension(rawName)
-		if opts.HideNonMarkdown && mdExt == "" {
-			continue
-		}
-		fullPath := filepath.Join(dir, rawName)
-		// Regular files, or symlinks that resolve to regular files (never dir symlinks).
-		var info fs.FileInfo
-		if mode.IsRegular() {
-			info, _ = de.Info()
-		} else if mode&os.ModeSymlink != 0 {
-			st, statErr := os.Stat(fullPath)
-			if statErr != nil || !st.Mode().IsRegular() {
+			if mode.IsDir() {
+				if isIgnoredDir(rawName, opts) {
+					continue
+				}
+				fullPath := filepath.Join(dir, rawName)
+				var modUnix int64
+				var identity string
+				if info, infoErr := de.Info(); infoErr == nil {
+					modUnix = info.ModTime().Unix()
+					identity = FileIdentityToken(info, nil)
+				}
+				outIdx := len(out)
+				out = append(out, model.FileEntry{
+					Path:       fullPath,
+					Name:       rawName,
+					RawName:    rawName,
+					IsDir:      true,
+					IsMarkdown: false,
+					ModUnix:    modUnix,
+					Identity:   identity,
+				})
+				pendingDirs = append(pendingDirs, pendingDir{idx: outIdx, fullPath: fullPath})
 				continue
 			}
-			info = st
-		} else {
-			continue
-		}
 
-		var modUnix, size int64
-		var identity string
-		if info != nil {
-			modUnix = info.ModTime().Unix()
-			size = info.Size()
-			identity = FileIdentityToken(info, nil)
+			if entry, ok := scanFileDirEntry(dir, de, opts); ok {
+				out = append(out, entry)
+			}
 		}
-		out = append(out, model.FileEntry{
-			Path:       fullPath,
-			Name:       DisplayName(rawName),
-			RawName:    rawName,
-			IsDir:      false,
-			IsMarkdown: mdExt != "",
-			ModUnix:    modUnix,
-			Size:       size,
-			Identity:   identity,
-		})
+	}
+
+	if len(pendingDirs) > 0 {
+		var dirWG sync.WaitGroup
+		for _, pd := range pendingDirs {
+			select {
+			case sem <- struct{}{}:
+				dirWG.Add(1)
+				go func(target pendingDir) {
+					defer func() {
+						<-sem
+						dirWG.Done()
+					}()
+					children, childErr := readScanLevel(target.fullPath, opts, depth+1, sem)
+					if childErr != nil {
+						LogWarnf("scan directory %s failed: %v", target.fullPath, childErr)
+						children = nil
+					}
+					out[target.idx].Children = children
+				}(pd)
+			default:
+				children, childErr := readScanLevel(pd.fullPath, opts, depth+1, sem)
+				if childErr != nil {
+					LogWarnf("scan directory %s failed: %v", pd.fullPath, childErr)
+					children = nil
+				}
+				out[pd.idx].Children = children
+			}
+		}
+		dirWG.Wait()
 	}
 
 	sortEntries(dir, out, opts.FileOrder, opts.SortMode)
 	return out, nil
+}
+
+func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileEntry, bool) {
+	rawName := de.Name()
+	if isIgnoredFile(rawName, opts) {
+		return model.FileEntry{}, false
+	}
+	mdExt := markdownExtension(rawName)
+	if opts.HideNonMarkdown && mdExt == "" {
+		return model.FileEntry{}, false
+	}
+	fullPath := filepath.Join(dir, rawName)
+	mode := de.Type()
+	// Regular files, or symlinks that resolve to regular files (never dir symlinks).
+	var info fs.FileInfo
+	if mode.IsRegular() {
+		info, _ = de.Info()
+	} else if mode&os.ModeSymlink != 0 {
+		st, statErr := os.Stat(fullPath)
+		if statErr != nil || !st.Mode().IsRegular() {
+			return model.FileEntry{}, false
+		}
+		info = st
+	} else {
+		return model.FileEntry{}, false
+	}
+
+	var modUnix, size int64
+	var identity string
+	if info != nil {
+		modUnix = info.ModTime().Unix()
+		size = info.Size()
+		identity = FileIdentityToken(info, nil)
+	}
+	return model.FileEntry{
+		Path:       fullPath,
+		Name:       DisplayName(rawName),
+		RawName:    rawName,
+		IsDir:      false,
+		IsMarkdown: mdExt != "",
+		ModUnix:    modUnix,
+		Size:       size,
+		Identity:   identity,
+	}, true
 }
 
 func isDefaultNewFolderName(rawName string) bool {
@@ -315,7 +434,28 @@ func isDefaultNewFolderName(rawName string) bool {
 
 type sortableFileEntry struct {
 	entry        model.FileEntry
+	lowerRaw     string
 	isDefaultNew bool
+}
+
+func toLowerNatural(s string) string {
+	hasUpperOrNonASCII := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf || (c >= 'A' && c <= 'Z') {
+			hasUpperOrNonASCII = true
+			break
+		}
+	}
+	if !hasUpperOrNonASCII {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s {
+		b.WriteRune(unicode.ToLower(r))
+	}
+	return b.String()
 }
 
 func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[string][]string, mode model.TreeSortMode) {
@@ -326,6 +466,7 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 	for i, e := range entries {
 		items[i] = sortableFileEntry{
 			entry:        e,
+			lowerRaw:     toLowerNatural(e.RawName),
 			isDefaultNew: e.IsDir && isDefaultNewFolderName(e.RawName),
 		}
 	}
@@ -351,7 +492,7 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 					}
 					return 1
 				}
-				if c := naturalCmp(a.RawName, b.RawName); c != 0 {
+				if c := naturalCmpLower(ai.lowerRaw, bi.lowerRaw); c != 0 {
 					return c
 				}
 				if a.RawName != b.RawName {
@@ -375,7 +516,7 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 			}
 			return 1
 		}
-		if c := naturalCmp(a.RawName, b.RawName); c != 0 {
+		if c := naturalCmpLower(ai.lowerRaw, bi.lowerRaw); c != 0 {
 			return c
 		}
 		if a.RawName != b.RawName {
@@ -422,18 +563,29 @@ func sortEntries(parentDir string, entries []model.FileEntry, fileOrder map[stri
 		return
 	}
 
-	rankOf := func(p string) int {
-		if r, exists := ranks[filepath.Clean(p)]; exists {
-			return r
-		}
-		return math.MaxInt
+	type rankedEntry struct {
+		entry model.FileEntry
+		rank  int
 	}
-	sort.SliceStable(entries, func(i, j int) bool {
-		if entries[i].IsDir != entries[j].IsDir {
-			return entries[i].IsDir
+	ranked := make([]rankedEntry, len(entries))
+	for i, e := range entries {
+		r := math.MaxInt
+		if v, exists := ranks[e.Path]; exists {
+			r = v
+		} else if v, exists := ranks[filepath.Clean(e.Path)]; exists {
+			r = v
 		}
-		return rankOf(entries[i].Path) < rankOf(entries[j].Path)
+		ranked[i] = rankedEntry{entry: e, rank: r}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].entry.IsDir != ranked[j].entry.IsDir {
+			return ranked[i].entry.IsDir
+		}
+		return ranked[i].rank < ranked[j].rank
 	})
+	for i := range ranked {
+		entries[i] = ranked[i].entry
+	}
 }
 
 func lookupFileOrder(fileOrder map[string][]string, parentDir string) ([]string, bool) {
@@ -445,6 +597,61 @@ func lookupFileOrder(fileOrder map[string][]string, parentDir string) ([]string,
 		return order, true
 	}
 	return nil, false
+}
+
+// naturalCmpLower compares two pre-lowercased valid UTF-8 strings with the same
+// semantics as naturalCmp. Because UTF-8 preserves Unicode code-point order and
+// continuation bytes (>= 0x80) never collide with ASCII digits, byte-by-byte
+// comparison between digit runs is exact without decoding runes or re-lowercasing.
+func naturalCmpLower(a, b string) int {
+	if a == b {
+		return 0
+	}
+	for len(a) > 0 && len(b) > 0 {
+		if isASCIIDigit(a[0]) && isASCIIDigit(b[0]) {
+			na, restA := takeNumber(a)
+			nb, restB := takeNumber(b)
+			a, b = restA, restB
+
+			sa := strings.TrimLeft(na, "0")
+			sb := strings.TrimLeft(nb, "0")
+			if len(sa) != len(sb) {
+				if len(sa) < len(sb) {
+					return -1
+				}
+				return 1
+			}
+			if sa != sb {
+				if sa < sb {
+					return -1
+				}
+				return 1
+			}
+			if len(na) != len(nb) {
+				if len(na) < len(nb) {
+					return -1
+				}
+				return 1
+			}
+			continue
+		}
+		if a[0] != b[0] {
+			if a[0] < b[0] {
+				return -1
+			}
+			return 1
+		}
+		a = a[1:]
+		b = b[1:]
+	}
+
+	if len(a) == len(b) {
+		return 0
+	}
+	if len(a) == 0 {
+		return -1
+	}
+	return 1
 }
 
 // naturalCmp performs deterministic natural ordering matching src/files/sort.rs:

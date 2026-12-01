@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
+	"unsafe"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -20,6 +21,8 @@ import (
 const (
 	// TextLimit is the maximum file size (5 MiB) opened as editable text/Markdown/SVG.
 	TextLimit int64 = 5 * 1024 * 1024
+	// ReadOnlyTextLimit is the maximum file size (64 MiB) opened as read-only plain text.
+	ReadOnlyTextLimit int64 = 64 * 1024 * 1024
 	// PreviewLimit is the maximum file size (16 MiB) read for image/SVG previews.
 	PreviewLimit int64 = 16 * 1024 * 1024
 	// HighlightLimit is the maximum UTF-8 text length (128 KiB) eligible for syntax highlighting.
@@ -422,6 +425,13 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 		if n, rErr := f.Read(buf); n > 0 && (rErr == nil || errors.Is(rErr, io.EOF)) {
 			sample = buf[:n]
 		}
+		if rawSize <= ReadOnlyTextLimit {
+			if cf, ok, err := classifyLargeReadOnly(path, f, rawSize, sample); err != nil {
+				return model.ClassifiedFile{}, err
+			} else if ok {
+				return cf, nil
+			}
+		}
 		return classifyOverLimitSample(path, rawSize, sample), nil
 	}
 
@@ -546,6 +556,75 @@ func classifyOverLimitSample(path string, rawSize int64, sample []byte) model.Cl
 		Reason:  reason,
 		RawSize: rawSize,
 	}
+}
+
+// classifyLargeReadOnly opens 5 MiB < size <= ReadOnlyTextLimit UTF-8 text and
+// Markdown files as read-only plain text without allocating extra copies.
+func classifyLargeReadOnly(path string, f *os.File, rawSize int64, sample []byte) (model.ClassifiedFile, bool, error) {
+	if rawSize <= TextLimit || rawSize > ReadOnlyTextLimit || len(sample) == 0 {
+		return model.ClassifiedFile{}, false, nil
+	}
+	if IsBinaryPlist(sample) || bytes.HasPrefix(sample, utf16LEBOM) || bytes.HasPrefix(sample, utf16BEBOM) {
+		return model.ClassifiedFile{}, false, nil
+	}
+	sniff := sample
+	if bytes.HasPrefix(sniff, utf8BOM) {
+		sniff = sniff[len(utf8BOM):]
+	}
+	if !sampleIsText(sniff) {
+		return model.ClassifiedFile{}, false, nil
+	}
+
+	// Preallocate exact capacity (+1 sentinel byte) to avoid io.ReadAll's 2x growth spikes.
+	capSize := rawSize + 1
+	if capSize > ReadOnlyTextLimit+1 {
+		capSize = ReadOnlyTextLimit + 1
+	}
+	data := make([]byte, len(sample), capSize)
+	copy(data, sample)
+	limit := ReadOnlyTextLimit - int64(len(sample)) + 1
+	buf := bytes.NewBuffer(data)
+	if _, err := io.CopyN(buf, f, limit); err != nil && !errors.Is(err, io.EOF) {
+		return model.ClassifiedFile{}, false, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
+	}
+	data = buf.Bytes()
+	if int64(len(data)) > ReadOnlyTextLimit {
+		return model.ClassifiedFile{}, false, nil
+	}
+
+	bom := false
+	rest := data
+	if bytes.HasPrefix(data, utf8BOM) {
+		bom = true
+		rest = data[len(utf8BOM):]
+	}
+	if hasBinaryControls(rest) || !utf8.Valid(rest) {
+		return model.ClassifiedFile{}, false, nil
+	}
+	// data is owned exclusively here and never mutated again; share its backing array.
+	var text string
+	if len(rest) > 0 {
+		text = unsafe.String(unsafe.SliceData(rest), len(rest))
+	}
+	if lineTooLongWithLimit(text, sourceLineLimit) {
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindBlocked,
+			Reason:  theme.Tr("单行过长，无法预览", "A line is too long to preview"),
+			RawSize: int64(len(data)),
+		}, true, nil
+	}
+	return model.ClassifiedFile{
+		Kind: model.OpenKindSource,
+		Source: &model.SourceFile{
+			Text:      text,
+			BOM:       bom,
+			Encoding:  model.TextEncodingUTF8,
+			Language:  "plaintext",
+			Highlight: false,
+			ReadOnly:  true,
+		},
+		RawSize: int64(len(data)),
+	}, true, nil
 }
 
 func sniffHead(path string) []byte {

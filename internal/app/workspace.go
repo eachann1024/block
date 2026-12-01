@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 
 	"block/internal/ai"
 	"block/internal/editor"
@@ -64,12 +65,14 @@ type Workspace struct {
 	autoSaveDeferred        map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
 	diskWriteSeq            map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
 	lastDiskMarkdown        map[string]diskMarkdownSnapshot // disk text and its block-editor representation
+	lastDiskCleanRev        map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
 	lastExternalConflictFP  map[string]int64
 	headlessMainMu          sync.Mutex     // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
 	ghostTitle              string         // title typed on the no-note ghost page
 	noteSource              noteSourceView // editable Markdown source view of the active note
 
 	codec       *markdown.Codec
+	loader      *noteLoader
 	sessions    map[string]*editor.Session
 	surfaces    map[string]*TabSurface
 	tabBindings map[string]model.VerifiedFileTarget
@@ -95,16 +98,16 @@ type Workspace struct {
 	recoveryContent string
 	recoveryVersion *int64
 
-	ai        *ai.Controller
-	modals    *modals.Manager
-	updater   *updater.Service
+	ai              *ai.Controller
+	modals          *modals.Manager
+	updater         *updater.Service
 	pluginsUI       *pluginui.Controller
 	pluginUI        *pluginHostUI
 	stageCtrl       *pluginStageController
 	htmlPreviewCtrl *htmlPreviewController
 	palette         CommandPalette
-	quick     *modals.QuickNoteController
-	searchWin *modals.SearchWindowController
+	quick           *modals.QuickNoteController
+	searchWin       *modals.SearchWindowController
 
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
@@ -146,6 +149,24 @@ type Workspace struct {
 
 var processStartedAt = time.Now()
 
+type diskCleanRevEntry struct {
+	sess       weak.Pointer[editor.Session]
+	docRev     uint64
+	editorText string
+}
+
+func (e diskCleanRevEntry) matches(sess *editor.Session, rev uint64, text string) bool {
+	return e.sess.Value() == sess && e.docRev == rev && e.editorText == text
+}
+
+// rememberDiskCleanRevLocked stays small so closed notes do not pin their text.
+func (w *Workspace) rememberDiskCleanRevLocked(clean string, sess *editor.Session, rev uint64, text string) {
+	if w.lastDiskCleanRev == nil || len(w.lastDiskCleanRev) >= 8 {
+		w.lastDiskCleanRev = make(map[string]diskCleanRevEntry)
+	}
+	w.lastDiskCleanRev[clean] = diskCleanRevEntry{sess: weak.Make(sess), docRev: rev, editorText: text}
+}
+
 type aiSelectionSyncKey struct {
 	notePath string
 	docRev   uint64
@@ -181,7 +202,9 @@ func NewWorkspace(dataDir string) *Workspace {
 		autoSaveDeferred:     make(map[string]bool),
 		diskWriteSeq:         make(map[string]uint64),
 		lastDiskMarkdown:     make(map[string]diskMarkdownSnapshot),
+		lastDiskCleanRev:     make(map[string]diskCleanRevEntry),
 		codec:                codec,
+		loader:               newNoteLoader(),
 		sessions:             make(map[string]*editor.Session),
 		surfaces:             make(map[string]*TabSurface),
 		tabBindings:          make(map[string]model.VerifiedFileTarget),
@@ -1607,6 +1630,9 @@ func (w *Workspace) SurfaceFor(path string) *TabSurface {
 	if surf != nil || hasSess {
 		return surf
 	}
+	if w.loader != nil && w.loader.isLoading(clean) {
+		return nil
+	}
 	_ = w.ensureTabLoaded(clean)
 	w.mu.RLock()
 	defer w.mu.RUnlock()
@@ -1625,6 +1651,9 @@ func (w *Workspace) SessionFor(path string) *editor.Session {
 	w.mu.RUnlock()
 	if sess != nil || hasSurf {
 		return sess
+	}
+	if w.loader != nil && w.loader.isLoading(clean) {
+		return nil
 	}
 	_ = w.ensureTabLoaded(clean)
 	w.mu.RLock()
@@ -1684,82 +1713,11 @@ func (w *Workspace) ensureTabLoaded(path string) error {
 	folder := w.state.Folder
 	w.mu.RUnlock()
 
-	var (
-		cf       model.ClassifiedFile
-		verified model.VerifiedFileTarget
-		err      error
-	)
-	if hasBind && binding.ConfineRoot != "" {
-		var fInfo, rInfo os.FileInfo
-		var fID, rID string
-		cf, fInfo, fID, rInfo, rID, err = files.ClassifyFileInRoot(
-			binding.ConfineRoot, binding.ConfineRel,
-			binding.ConfineRootInfo, binding.RootIdentity,
-			binding.FileInfo, binding.FileIdentity,
-		)
-		if err != nil {
-			files.LogErrorf("confined note read failed: path=%s err=%v", clean, err)
-			return err
-		}
-		binding.ConfineRootInfo = rInfo
-		binding.RootIdentity = rID
-		binding.FileInfo = fInfo
-		binding.FileIdentity = fID
-		binding.EnforceIdentity = true
-		verified = binding
-	} else if hasBind && binding.EnforceIdentity {
-		f, fInfo, openErr := files.OpenRegularNonBlockNoFollow(clean)
-		if openErr != nil {
-			files.LogErrorf("checked note read failed: path=%s err=%v", clean, openErr)
-			return openErr
-		}
-		okID := true
-		if binding.FileInfo != nil && !os.SameFile(fInfo, binding.FileInfo) {
-			okID = false
-		}
-		if okID && binding.FileIdentity != "" && !files.FileIdentityMatches(fInfo, f, binding.FileIdentity) {
-			okID = false
-		}
-		if okID {
-			cf, err = files.ClassifyFileHandle(clean, f, fInfo)
-		} else {
-			err = errors.New("target file identity changed")
-		}
-		fID := files.FileIdentityToken(fInfo, f)
-		_ = f.Close()
-		if err != nil {
-			files.LogErrorf("checked note read failed: path=%s err=%v", clean, err)
-			return err
-		}
-		binding.FileInfo = fInfo
-		binding.FileIdentity = fID
-		verified = binding
-	} else {
-		var fInfo os.FileInfo
-		var fID string
-		cf, fInfo, fID, err = files.ClassifyFileWithInfo(clean)
-		if err != nil {
-			files.LogErrorf("note read failed: path=%s err=%v", clean, err)
-			return err
-		}
-		verified = model.VerifiedFileTarget{
-			AbsPath:         clean,
-			FileInfo:        fInfo,
-			FileIdentity:    fID,
-			EnforceIdentity: false,
-		}
+	res := w.loadNotePayloadBackground(context.Background(), clean, binding, hasBind, folder)
+	if res.err != nil {
+		return res.err
 	}
-	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(clean, folder)
-	prep := model.PreparedTabTarget{
-		TabPath:           clean,
-		Verified:          verified,
-		NoteDir:           noteDir,
-		NoteDirInfo:       noteDirInfo,
-		ProjRoot:          projRoot,
-		ProjRootInfo:      projRootInfo,
-		NoteBelongsToProj: belongs,
-	}
-	w.installClassifiedTabPrepared(clean, cf, &verified, &prep, false)
+	w.installPreparedNoteOnMain(res)
 	return nil
 }
 
@@ -2116,7 +2074,7 @@ func (w *Workspace) ReadNote(absPath string) (string, error) {
 		return sess.Markdown(), nil
 	}
 	if surf != nil && surf.IsEditableSource() {
-		return surf.Source.Text, nil
+		return surf.CurrentText(), nil
 	}
 	content, _, err := files.ReadNote(clean)
 	if err != nil {
@@ -2746,15 +2704,80 @@ func (w *Workspace) prepareVerifiedOpenTabTarget(target model.VerifiedFileTarget
 	return buildPrepared(chosenPath, false, target), nil
 }
 
+func (w *Workspace) canOpenSyncFast(clean string) bool {
+	w.mu.RLock()
+	binding, hasBind := w.tabBindings[clean]
+	w.mu.RUnlock()
+	if hasBind && (binding.ConfineRoot != "" || binding.EnforceIdentity) {
+		return false
+	}
+	info, err := os.Lstat(clean)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	return info.Size() <= syncOpenThresholdBytes
+}
+
 func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, recordNav bool, lineHint, colHint int) error {
 	if strings.TrimSpace(absPath) == "" {
 		return errors.New("empty note path")
 	}
+	// Resolve aliases first so one file can never own two tabs or sessions.
 	clean := w.canonicalOpenTabPath(filepath.Clean(absPath))
-	if err := w.ensureTabLoaded(clean); err != nil {
+	w.mu.RLock()
+	_, hot := w.sessions[clean]
+	if !hot {
+		_, hot = w.surfaces[clean]
+	}
+	binding, hasBind := w.tabBindings[clean]
+	folder := w.state.Folder
+	prevActive := w.state.ActiveTab
+	prevTabs := append([]string(nil), w.state.OpenTabs...)
+	w.mu.RUnlock()
+
+	if hot || !mygo.App.IsReady() || w.canOpenSyncFast(clean) {
+		w.loader.cancelActive()
+		if err := w.ensureTabLoaded(clean); err != nil {
+			return err
+		}
+		return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
+	}
+	if w.loader.isLoading(clean) && prevActive == clean {
+		return nil
+	}
+	// Report missing or unreadable targets before leaving the current note.
+	if info, err := os.Stat(clean); err != nil {
+		return err
+	} else if !info.Mode().IsRegular() {
+		if err := w.ensureTabLoaded(clean); err != nil {
+			return err
+		}
+		return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
+	}
+
+	seq, ctx := w.loader.beginAsyncOpen(clean)
+	if err := w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false); err != nil {
+		w.loader.finishAsyncOpen(seq, clean)
 		return err
 	}
-	return w.focusLoadedTabPos(clean, forceNewTab, recordNav, lineHint, colHint, false)
+	go func() {
+		if !w.loader.acquire(ctx) {
+			return
+		}
+		defer w.loader.release()
+		res := w.loadNotePayloadBackground(ctx, clean, binding, hasBind, folder)
+		if ctx.Err() == nil && res.err == nil && res.cf.Kind == model.OpenKindMarkdown {
+			res.sess = w.newEditorSession(clean, res.doc)
+		}
+		w.RunOnMain(func() {
+			if w.loader.finishAsyncOpen(seq, clean) {
+				w.finishAsyncNoteOpen(res, prevTabs, prevActive, lineHint, colHint)
+			} else if res.sess != nil {
+				res.sess.Close()
+			}
+		})
+	}()
+	return nil
 }
 
 func (w *Workspace) applyPreparedClassifiedPos(prep model.PreparedTabTarget, cf model.ClassifiedFile, forceNewTab bool, recordNav bool, lineHint, colHint int) error {
@@ -2843,8 +2866,12 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 			replaceCandidate = w.state.ActiveTab
 		}
 		w.mu.RUnlock()
-		if replaceCandidate != "" {
-			_ = w.flushSingleSession(replaceCandidate)
+		if replaceCandidate != "" && !w.isPathCleanFast(replaceCandidate) {
+			if mygo.App.IsReady() {
+				w.flushReplacedSessionAsync(replaceCandidate)
+			} else {
+				_ = w.flushSingleSession(replaceCandidate)
+			}
 		}
 	}
 
@@ -2881,17 +2908,21 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, prevActive, clean)
 
 	var evictedSess *editor.Session
+	var evictedPath string
+	var evictedBind model.VerifiedFileTarget
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		lastDiskMD, hasLastDisk := w.lastDiskMarkdown[prevClean]
-		if s := w.sessions[prevActive]; s != nil && !inFlight && !s.Dirty() && !s.IsBusy() && (!hasLastDisk || s.Markdown() == lastDiskMD.editorText) {
+		if s := w.sessions[prevActive]; s != nil && !inFlight && !s.Dirty() && !s.IsBusy() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s) {
 			evictedSess = s
+			evictedPath = prevClean
+			evictedBind = w.tabBindings[prevClean]
 			delete(w.sessions, prevActive)
 			delete(w.tabBindings, prevClean)
 			delete(w.virtualPreview, prevActive)
 			delete(w.lastSnapAt, prevActive)
 			delete(w.lastDiskMarkdown, prevClean)
+			delete(w.lastDiskCleanRev, prevClean)
 			if w.noteSourceActiveLocked(prevActive) {
 				w.noteSource = noteSourceView{}
 			}
@@ -2927,6 +2958,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.mu.Unlock()
 
 	if evictedSess != nil {
+		w.cacheCleanSessionForEviction(evictedPath, evictedSess, evictedBind)
 		evictedSess.Close()
 	}
 	for _, ts := range trimList {
@@ -5223,6 +5255,9 @@ func (w *Workspace) persistTabs(tabs []string, active string) {
 }
 
 func (w *Workspace) emitNoteOpenedIfChanged(active string) {
+	if active != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(active)) {
+		return
+	}
 	w.mu.Lock()
 	if active == w.lastNotifiedNote {
 		w.mu.Unlock()
@@ -5672,6 +5707,22 @@ func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPl
 	return firstErr
 }
 
+func (w *Workspace) isSessionCleanAgainstLastDiskLocked(clean string, sess *editor.Session) bool {
+	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
+	if !hasLastDisk {
+		return true
+	}
+	rev := sess.DocRev()
+	if cached, ok := w.lastDiskCleanRev[clean]; ok && cached.matches(sess, rev, lastDiskMD.editorText) {
+		return true
+	}
+	if sess.Markdown() == lastDiskMD.editorText {
+		w.rememberDiskCleanRevLocked(clean, sess, rev, lastDiskMD.editorText)
+		return true
+	}
+	return false
+}
+
 func (w *Workspace) isPathCleanFast(path string) bool {
 	if w.noteSourceActive(path) {
 		return false
@@ -5683,6 +5734,7 @@ func (w *Workspace) isPathCleanFast(path string) bool {
 	isVirtual := w.virtualPreview[path]
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
+	cleanRev, hasCleanRev := w.lastDiskCleanRev[clean]
 	w.mu.RUnlock()
 	if inFlight {
 		return false
@@ -5696,8 +5748,17 @@ func (w *Workspace) isPathCleanFast(path string) bool {
 	if sess.Dirty() {
 		return false
 	}
-	if hasLastDisk && sess.Markdown() != lastDiskMD.editorText {
-		return false
+	if hasLastDisk {
+		rev := sess.DocRev()
+		if hasCleanRev && cleanRev.matches(sess, rev, lastDiskMD.editorText) {
+			return true
+		}
+		if sess.Markdown() != lastDiskMD.editorText {
+			return false
+		}
+		w.mu.Lock()
+		w.rememberDiskCleanRevLocked(clean, sess, rev, lastDiskMD.editorText)
+		w.mu.Unlock()
 	}
 	return true
 }
@@ -5756,6 +5817,9 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 	}
 	if err := w.saveSessionMarkdown(path, sess, md); err != nil {
 		return err
+	}
+	if w.loader != nil && w.loader.cache != nil {
+		w.loader.cache.Invalidate(clean)
 	}
 	sess.MarkSaved()
 	if noteSourceActive {
@@ -6634,7 +6698,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	activeTab := w.state.ActiveTab
 	activeNB := w.state.Folder
 	notebooks := append([]string(nil), w.state.Notebooks...)
-	entries := append([]model.FileEntry(nil), w.entries...)
+	// Published trees are replaced, never edited in place; sharing the slice
+	// keeps its identity stable for the sidebar row cache.
+	entries := w.entries
 	hasFBDraft := w.state.FeedbackDraft != nil
 	toast := w.historyToast
 	stSnap := w.state
@@ -7240,6 +7306,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if headlessLock {
 											w.headlessMainMu.Unlock()
 										}
+									case activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)):
+										if w.pluginUI != nil {
+											w.pluginUI.setEditorFocus(activeTab, false)
+										}
+										ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
 									default:
 										if w.pluginUI != nil {
 											w.pluginUI.setEditorFocus("", false)

@@ -39,6 +39,11 @@ func serializeMarkdown(doc *model.Doc, sourceRanges *[]sourceLineRange) string {
 	}
 
 	var out strings.Builder
+	if len(doc.CleanRaw) > 0 {
+		out.Grow(len(doc.CleanRaw) + 64)
+	} else if len(doc.Blocks) > 16 {
+		out.Grow(len(doc.Blocks) * 64)
+	}
 	var num listNumbering
 	var listStack []int
 	blocks := doc.Blocks

@@ -170,6 +170,10 @@ type Session struct {
 	blockIdxCache      map[model.BlockID]int
 	blockIdxRev        uint64
 	frameBlocks        []frameBlockMeta
+	frameBlocksRev     uint64
+	frameBlocksLen     int
+	frameBlocksFoldSig uint64
+	frameBlocksDragKey model.BlockID
 	docRev             uint64
 	docRevAtomic       atomic.Uint64
 	outlineRev         uint64
@@ -177,6 +181,7 @@ type Session struct {
 	outlineCache       []model.OutlineItem
 	lastVirtSig        float32
 	virtReady          bool
+	virtIndex          *virtHeightIndex
 	folded             map[model.BlockID]bool
 	foldTails          map[model.BlockID]model.BlockID
 	trailingPlus       bool
@@ -367,6 +372,7 @@ type Session struct {
 	onPreviewMediaOpen     func(src string, isVideo bool)
 	isPreviewMediaExpanded func(src string) (thisExpanded bool, anyLightboxOpen bool)
 	videoFailed            map[string]bool
+	mediaLoader            *mediaLoaderState
 	imageDocRects          map[model.BlockID]ui.Rect
 	imgResizeBlock         model.BlockID
 	imgResizeStartPct      float32
@@ -412,20 +418,20 @@ type Session struct {
 	dragDropTo      int
 
 	// Layout & Scroll
-	bodyScroll        ui.ScrollState
-	viewportWidth     float32
-	viewportHeight    float32
-	editorRect        ui.Rect
-	scrollRect        ui.Rect
+	bodyScroll           ui.ScrollState
+	viewportWidth        float32
+	viewportHeight       float32
+	editorRect           ui.Rect
+	scrollRect           ui.Rect
 	rootHandle           ui.Handle
 	detachedFocus        ui.Handle
 	frameRoot            ui.Element
 	frameTabChildFocused bool
-	toolbarRect       ui.Rect
-	overlayBtnRects   map[string]ui.Rect
-	overlayPanelRects map[string]ui.Rect
-	annotRowHeights   map[string]float32
-	frameAnnotations  annotationFrame
+	toolbarRect          ui.Rect
+	overlayBtnRects      map[string]ui.Rect
+	overlayPanelRects    map[string]ui.Rect
+	annotRowHeights      map[string]float32
+	frameAnnotations     annotationFrame
 	// Inline path link async probe cache, per-frame hover tooltip & context menu lock
 	pathProbeMu          sync.Mutex
 	pathProbeCache       map[pathProbeKey]pathProbeEntry
@@ -725,6 +731,7 @@ func (s *Session) TrimInactiveCaches() {
 	clear(s.imageLastFrame)
 	s.imageOrder = nil
 	s.imageMu.Unlock()
+	s.resetVideoLoader()
 	clear(s.videoLastFrame)
 	clear(s.textLayoutCache)
 	clear(s.tableCellLayouts)
@@ -1542,6 +1549,15 @@ func (s *Session) blockIndexByID(id model.BlockID) int {
 		return -1
 	}
 	blocks := s.doc.Blocks
+	// A cached slot that still holds this block is right whatever was edited
+	// elsewhere; also try it shifted by however many blocks came or went.
+	if idx, ok := s.blockIdxCache[id]; ok {
+		for _, at := range [2]int{idx, idx + len(blocks) - len(s.blockIdxCache)} {
+			if at >= 0 && at < len(blocks) && blocks[at].ID == id {
+				return at
+			}
+		}
+	}
 	if s.blockIdxCache != nil && s.blockIdxRev == s.docRev && len(s.blockIdxCache) == len(blocks) {
 		if idx, ok := s.blockIdxCache[id]; ok && idx >= 0 && idx < len(blocks) && blocks[idx].ID == id {
 			return idx
@@ -1604,6 +1620,11 @@ func (s *Session) numberedListIndex(idx int) int {
 func (s *Session) isBlockHiddenByFold(idx int) bool {
 	if s.doc == nil || len(s.folded) == 0 || idx <= 0 || idx >= len(s.doc.Blocks) {
 		return false
+	}
+	// The per-frame table already holds the answer unless a drag also hides rows.
+	if len(s.frameBlocks) == len(s.doc.Blocks) && s.frameBlocksRev == s.docRev && s.frameBlocksDragKey == 0 &&
+		s.frameBlocksFoldSig == s.foldFingerprint() {
+		return s.frameBlocks[idx].Hidden
 	}
 	for hIdx := 0; hIdx < idx; hIdx++ {
 		head := &s.doc.Blocks[hIdx]

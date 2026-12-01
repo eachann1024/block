@@ -1962,7 +1962,14 @@ func (s *Session) applyBoxSelection(curWX, curWY float32) {
 
 	firstHit, lastHit := -1, -1
 	var prevVis *model.Block
-	for i := range s.doc.Blocks {
+	// Only the two ends decide the selection, so a tall box skips its middle.
+	lo, midLo := s.virtWindow(minY, minY)
+	midHi, hi := s.virtWindow(maxY, maxY)
+	for i := lo; i < hi; i++ {
+		if i == midLo && midHi > midLo {
+			i = midHi
+			prevVis = s.prevVisibleBlock(i)
+		}
 		if s.isBlockHiddenByFold(i) {
 			continue
 		}
@@ -2072,14 +2079,16 @@ func (s *Session) firstAndLastVisibleBlocks() (first, last int) {
 	if s.doc == nil {
 		return
 	}
-	for i := range s.doc.Blocks {
-		if s.isBlockHiddenByFold(i) {
-			continue
-		}
-		if first < 0 {
+	n := len(s.doc.Blocks)
+	for i := 0; i < n && first < 0; i++ {
+		if !s.isBlockHiddenByFold(i) {
 			first = i
 		}
-		last = i
+	}
+	for i := n - 1; i >= 0 && last < 0; i-- {
+		if !s.isBlockHiddenByFold(i) {
+			last = i
+		}
 	}
 	return
 }
@@ -2092,7 +2101,8 @@ func (s *Session) nearestVisibleBlockAtY(wy float32) int {
 	bestIdx := -1
 	bestDist := float32(1e9)
 	var prevVis *model.Block
-	for i := range s.doc.Blocks {
+	lo, hi := s.virtWindow(wy, wy)
+	for i := lo; i < hi; i++ {
 		if s.isBlockHiddenByFold(i) {
 			continue
 		}

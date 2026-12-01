@@ -283,6 +283,7 @@ func (s *Session) invalidateImageCache(src string) {
 	s.imageMu.Unlock()
 	delete(s.videoAspect, src)
 	delete(s.videoLastFrame, src)
+	s.forgetLoadedVideo(src)
 }
 
 func (s *Session) insertImportedBlocks(inserted []model.Block, targetID model.BlockID, replace bool) int {
@@ -596,6 +597,7 @@ func (s *Session) resetMedia() {
 }
 
 func (s *Session) closeVideoPlayers() {
+	s.resetVideoLoader()
 	for k, p := range s.videoPlayers {
 		if p != nil {
 			if st := s.videoCtrlStates[k]; st != nil {
@@ -613,20 +615,77 @@ func (s *Session) closeVideoPlayers() {
 	clear(s.videoBytes)
 }
 
-// pruneOrphanVideoPlayers closes players whose video block was deleted, so audio stops with the block.
+func (s *Session) isLightboxVideoSrc(src string) bool {
+	if !s.lightbox.Open || src == "" {
+		return false
+	}
+	if s.lightbox.Index < 0 {
+		return false
+	}
+	entries := s.collectDocMedia()
+	if s.lightbox.Index >= len(entries) {
+		return false
+	}
+	e := entries[s.lightbox.Index]
+	return e.isVideo && e.src == src
+}
+
+// pruneOrphanVideoPlayers closes players whose video block was deleted, so audio stops with the block,
+// and evicts long-offscreen paused players to keep memory bounded.
 func (s *Session) pruneOrphanVideoPlayers() {
+	s.dropStaleReadyVideos()
 	if len(s.videoPlayers) == 0 || s.doc == nil {
 		return
 	}
-	for src, p := range s.videoPlayers {
-		live := false
-		for i := range s.doc.Blocks {
-			if s.doc.Blocks[i].ImageSrc == src {
-				live = true
+	// Evict paused, non-active, non-lightbox players that have been off-screen for a while.
+	if s.imageFrameGen > videoOffscreenEvictGens {
+		for src, p := range s.videoPlayers {
+			// Keep a video paused midway: closing it would lose its position.
+			if p != nil && (p.Playing() || p.Position() > 0) {
+				continue
+			}
+			if src == s.activeVideoSrc || s.isLightboxVideoSrc(src) {
+				continue
+			}
+			last := s.videoLastFrame[src]
+			if last > 0 && last+videoOffscreenEvictGens < s.imageFrameGen {
+				if p != nil {
+					if st := s.videoCtrlStates[src]; st != nil {
+						st.EndPlayerBoost(p)
+					}
+					p.Close()
+				}
+				delete(s.videoPlayers, src)
+				delete(s.videoBytes, src)
+				delete(s.videoLastFrame, src)
+			}
+		}
+	}
+	if len(s.videoPlayers) == 0 {
+		return
+	}
+
+	m := s.ensureMediaLoader()
+	rev := s.DocRevision()
+	if m.orphanChecked && m.orphanDocRev == rev && m.orphanPlayerCount == len(s.videoPlayers) {
+		return
+	}
+
+	live := make(map[string]struct{}, len(s.videoPlayers))
+	for i := range s.doc.Blocks {
+		src := s.doc.Blocks[i].ImageSrc
+		if src == "" {
+			continue
+		}
+		if _, tracked := s.videoPlayers[src]; tracked {
+			live[src] = struct{}{}
+			if len(live) == len(s.videoPlayers) {
 				break
 			}
 		}
-		if live {
+	}
+	for src, p := range s.videoPlayers {
+		if _, ok := live[src]; ok {
 			continue
 		}
 		if p != nil {
@@ -644,6 +703,9 @@ func (s *Session) pruneOrphanVideoPlayers() {
 			s.activeVideoSrc = ""
 		}
 	}
+	m.orphanChecked = true
+	m.orphanDocRev = rev
+	m.orphanPlayerCount = len(s.videoPlayers)
 }
 
 // makeRoomForVideo closes paused players until needed bytes fit the budget, and
@@ -659,7 +721,7 @@ func (s *Session) makeRoomForVideo(src string, needed int64, force bool) bool {
 	}
 	var victims []string
 	for k, p := range s.videoPlayers {
-		if k == src || s.videoBytes[k] == 0 || (p != nil && p.Playing()) {
+		if k == src || s.videoBytes[k] == 0 || (p != nil && p.Playing()) || s.isLightboxVideoSrc(k) {
 			continue
 		}
 		if !force && (k == s.activeVideoSrc || (s.imageFrameGen > 0 && s.videoLastFrame[k]+1 >= s.imageFrameGen)) {
@@ -689,10 +751,14 @@ func (s *Session) makeRoomForVideo(src string, needed int64, force bool) bool {
 }
 
 func (s *Session) resolveVideoPlayer(src string) (*ui.VideoPlayer, bool) {
-	return s.resolveVideoPlayerFor(src, false)
+	return s.resolveVideoPlayerWithOptions(src, false, true)
 }
 
 func (s *Session) resolveVideoPlayerFor(src string, force bool) (*ui.VideoPlayer, bool) {
+	return s.resolveVideoPlayerWithOptions(src, force, true)
+}
+
+func (s *Session) resolveVideoPlayerWithOptions(src string, force, allowLoad bool) (*ui.VideoPlayer, bool) {
 	if src == "" {
 		return nil, false
 	}
@@ -727,53 +793,108 @@ func (s *Session) resolveVideoPlayerFor(src string, force bool) (*ui.VideoPlayer
 	if s.videoFailed[src] {
 		return nil, false
 	}
-	var player *ui.VideoPlayer
-	var err error
 	if s.previewMedia != nil {
 		asset := s.previewMedia(src, true, false)
 		if len(asset.Video) == 0 {
 			return nil, false
 		}
-		player, err = video.OpenData(asset.Video)
-	} else {
-		f, info, openErr := media.OpenLocal(s.mediaDir(), src, media.MaxVideoBytes)
-		if openErr != nil {
+		player, err := video.OpenData(asset.Video)
+		if err != nil {
 			s.videoFailed[src] = true
 			return nil, false
 		}
-		if !s.makeRoomForVideo(src, info.Size(), force) {
-			f.Close()
-			return nil, false
-		}
-		raw, readErr := media.ReadFile(f, media.MaxVideoBytes)
-		f.Close()
-		if readErr != nil || !media.IsVideo(raw) {
-			s.videoFailed[src] = true
-			return nil, false
-		}
-		player, err = video.OpenData(raw)
-		if err == nil {
-			if s.videoBytes == nil {
-				s.videoBytes = make(map[string]int64)
+		if vw, vh := player.Size(); vw > 0 && vh > 0 {
+			if s.videoAspect == nil {
+				s.videoAspect = make(map[string]float32)
 			}
-			s.videoBytes[src] = int64(len(raw))
+			s.videoAspect[src] = float32(vh) / float32(vw)
 		}
+		s.videoPlayers[src] = player
+		return player, true
 	}
-	if err != nil {
-		s.videoFailed[src] = true
+
+	if !allowLoad && !force {
 		return nil, false
 	}
-	if s.previewMedia == nil {
-		player.Pause()
-	}
-	if vw, vh := player.Size(); vw > 0 && vh > 0 {
-		if s.videoAspect == nil {
-			s.videoAspect = make(map[string]float32)
+
+	m := s.ensureMediaLoader()
+	if res, ready := s.takeReadyVideo(src); ready {
+		if res.err != nil {
+			s.videoFailed[src] = true
+			return nil, false
 		}
-		s.videoAspect[src] = float32(vh) / float32(vw)
+		// Open at most one video player per frame on the UI thread to avoid frame spikes.
+		if !force && s.imageFrameGen > 0 && m.openFrameGen == s.imageFrameGen {
+			m.mu.Lock()
+			m.ready[src] = res
+			m.mu.Unlock()
+			s.requestRedraw()
+			return nil, false
+		}
+		if !s.makeRoomForVideo(src, int64(len(res.raw)), force) {
+			m.sizes[src] = int64(len(res.raw))
+			return nil, false
+		}
+		delete(m.sizes, src)
+		player, err := video.OpenData(res.raw)
+		if err != nil {
+			s.videoFailed[src] = true
+			return nil, false
+		}
+		if s.imageFrameGen > 0 {
+			m.openFrameGen = s.imageFrameGen
+		}
+		if s.videoBytes == nil {
+			s.videoBytes = make(map[string]int64)
+		}
+		s.videoBytes[src] = int64(len(res.raw))
+		player.Pause()
+		if vw, vh := player.Size(); vw > 0 && vh > 0 {
+			if s.videoAspect == nil {
+				s.videoAspect = make(map[string]float32)
+			}
+			s.videoAspect[src] = float32(vh) / float32(vw)
+		}
+		s.videoPlayers[src] = player
+		if s.hasMoreReadyVideos() {
+			s.requestRedraw()
+		}
+		return player, true
 	}
-	s.videoPlayers[src] = player
-	return player, true
+
+	// Read again only once it fits, or a full budget would reread it every frame.
+	if size := m.sizes[src]; size > 0 && !s.makeRoomForVideo(src, size, force) {
+		return nil, false
+	}
+	s.enqueueVideoLoad(src, force)
+	return nil, false
+}
+
+func (s *Session) videoCardPlaceholderHeight(b *model.Block, maxHeight float32) float32 {
+	var aspect float32
+	if b != nil && b.ImageSrc != "" {
+		aspect = s.videoAspect[b.ImageSrc]
+	}
+	if aspect <= 0 {
+		aspect = 9.0 / 16.0
+	}
+	widthPct := float32(100)
+	if b != nil && b.ImageWidth > 0 && b.ImageWidth <= 100 {
+		widthPct = b.ImageWidth
+	}
+	mediaW := s.mediaBlockWidth(b, widthPct)
+	if mediaW <= 0 {
+		defaultH := theme.VideoPlaceholderHeight
+		if maxHeight > 0 && defaultH > maxHeight {
+			return maxHeight
+		}
+		return defaultH
+	}
+	h := mediaW * aspect
+	if maxHeight > 0 && h > maxHeight {
+		h = maxHeight
+	}
+	return clampFloat32(h, 80, 2400)
 }
 
 func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
@@ -786,7 +907,8 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		lbl = theme.Tr("视频", "Video")
 	}
 
-	player, ok := s.resolveVideoPlayer(b.ImageSrc)
+	allowLoad := !s.IsScrollingForHover(c.Now())
+	player, ok := s.resolveVideoPlayerWithOptions(b.ImageSrc, false, allowLoad)
 	if ok {
 		ctrlState := s.videoCtrlState(b.ImageSrc)
 		thisExpanded, anyLightboxOpen := s.mediaExpandedState(b.ImageSrc)
@@ -878,6 +1000,13 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			s.activeVideoSrc = b.ImageSrc
 			s.previewMedia(b.ImageSrc, true, true)
 		}
+		return
+	}
+
+	// While scrolling or loading in the background, keep a stable 16:9 / cached-aspect placeholder.
+	if !s.videoFailed[b.ImageSrc] && !s.videoWaitsForRoom(b.ImageSrc) {
+		phH := s.videoCardPlaceholderHeight(b, 0)
+		ui.Box(c.Key(fmt.Sprintf("video-placeholder-%d", id))).FillWidth().Height(phH).Background(pal.CodeBlockBG)
 		return
 	}
 

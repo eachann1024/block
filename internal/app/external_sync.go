@@ -824,9 +824,13 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 		return changed
 	}
 	captureWindowsDirIdentities(list, oldEntries)
-	moves := reconcileInternalMoves(folder, oldEntries, list, openFileIDs)
+	treeChanged := !fileTreeEqual(oldEntries, list)
+	var moves []pathMove
+	if treeChanged {
+		moves = reconcileInternalMoves(folder, oldEntries, list, openFileIDs)
+	}
 	if len(moves) == 0 {
-		return w.publishExternalTree(stop, folder, revision, opts, list)
+		return w.publishExternalTree(stop, folder, revision, opts, list, treeChanged)
 	}
 
 	var sortAgain bool
@@ -854,12 +858,16 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 			w.rebaseRenamedPaths(move.from, move.to)
 		}
 		order := files.LoadState().FileOrder
+		w.mu.RLock()
+		curEntries := w.entries
+		w.mu.RUnlock()
+		listChanged := !fileTreeEqual(curEntries, list)
 		w.mu.Lock()
 		w.state.FileOrder = order
 		nextOpts := w.scanOptionsLocked()
 		sortAgain = !scanOptionsEqual(nextOpts, opts)
 		opts = nextOpts
-		changed = !fileTreeEqual(w.entries, list)
+		changed = listChanged
 		w.entries, w.lastScanErr = list, ""
 		w.entriesRevision++
 		revision = w.entriesRevision
@@ -868,13 +876,14 @@ func (w *Workspace) reconcileExternalTree(stop <-chan struct{}, folder string) b
 	if sortAgain && !externalSyncStopped(stop) {
 		if sorted, err := files.ScanNotebook(folder, opts); err == nil {
 			captureWindowsDirIdentities(sorted, list)
-			changed = w.publishExternalTree(stop, folder, revision, opts, sorted) || changed
+			sortedChanged := !fileTreeEqual(list, sorted)
+			changed = w.publishExternalTree(stop, folder, revision, opts, sorted, sortedChanged) || changed
 		}
 	}
 	return changed
 }
 
-func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, revision uint64, opts files.ScanOptions, list []model.FileEntry) bool {
+func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, revision uint64, opts files.ScanOptions, list []model.FileEntry, changed bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if externalSyncStopped(stop) || w.state.Folder != folder {
@@ -884,7 +893,6 @@ func (w *Workspace) publishExternalTree(stop <-chan struct{}, folder string, rev
 		w.ScheduleExternalReconcile("tree-changed", 40*time.Millisecond)
 		return false
 	}
-	changed := !fileTreeEqual(w.entries, list)
 	w.entries, w.lastScanErr = list, ""
 	w.entriesRevision++
 	return changed
@@ -926,9 +934,21 @@ func captureWindowsDirIdentities(entries, previous []model.FileEntry) {
 	fill(entries)
 }
 
+func countTreeEntries(items []model.FileEntry) int {
+	n := len(items)
+	for i := range items {
+		if len(items[i].Children) > 0 {
+			n += countTreeEntries(items[i].Children)
+		}
+	}
+	return n
+}
+
 func reconcileInternalMoves(folder string, oldEntries, newEntries []model.FileEntry, openFileIDs map[string]string) []pathMove {
-	oldPaths := make(map[string]bool)
-	oldFiles := make(map[string]string)
+	oldCount := countTreeEntries(oldEntries)
+	newCount := countTreeEntries(newEntries)
+	oldPaths := make(map[string]bool, oldCount)
+	oldFiles := make(map[string]string, oldCount)
 	var oldDirs []model.FileEntry
 	var collectOld func([]model.FileEntry)
 	collectOld = func(items []model.FileEntry) {
@@ -948,8 +968,9 @@ func reconcileInternalMoves(folder string, oldEntries, newEntries []model.FileEn
 			oldFiles[path] = id
 		}
 	}
-	newPaths := make(map[string]bool)
-	newDirByID, newFileByID := make(map[string]string), make(map[string]string)
+	newPaths := make(map[string]bool, newCount)
+	newDirByID := make(map[string]string, len(oldDirs))
+	newFileByID := make(map[string]string, newCount)
 	var newFileCandidates []string
 	addID := func(byID map[string]string, id, path string) {
 		if id == "" {

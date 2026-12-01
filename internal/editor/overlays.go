@@ -1508,7 +1508,7 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 						checked := kind == curKind
 						highlighted := s.calloutMenuIndex == ix
 						row := ui.ButtonBase(c.Key(fmt.Sprintf("callout-opt-%d", ix))).FillWidth().Height(theme.HeightControl).
-							PaddingX(theme.Space10-1).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+							PaddingX(theme.Space10 - 1).Gap(theme.Space8).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 							Label(calloutLabel(kind))
 						appUi.RevealOnHighlight(row, highlighted)
 						rowHovered := s.calloutMenuIndex < 0 && row.Hovered()
@@ -2735,8 +2735,8 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 		targetY := s.canvasTopPad() - s.bodyScroll.Y
 		if r, ok := s.blockRect(anchored.blockID); ok {
 			targetY = r.Y - railTop
-			if idx < len(s.frameBlocks) {
-				targetY += s.blockGap(s.frameBlocks[idx].PrevVisible, &s.doc.Blocks[idx])
+			if prev := s.prevVisibleBlock(idx); prev != nil {
+				targetY += s.blockGap(prev, &s.doc.Blocks[idx])
 			}
 		}
 		h, g := s.estimateAnnotationRowMetrics(ann, s.editingAnnotID == ann.ID)

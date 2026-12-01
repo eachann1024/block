@@ -36,12 +36,12 @@ const (
 
 // TabSurface stores per-tab state for non-Markdown open files (raster images, SVG, HTML, code/text, or blocked).
 type TabSurface struct {
-	Path          string
-	Kind          model.OpenKind
-	Source        model.SourceFile
-	HasSource     bool
-	IsSVG         bool
-	IsHTML        bool
+	Path            string
+	Kind            model.OpenKind
+	Source          model.SourceFile
+	HasSource       bool
+	IsSVG           bool
+	IsHTML          bool
 	SavedText       string
 	DiskFingerprint int64
 	FileSize        int64
@@ -63,6 +63,8 @@ type TabSurface struct {
 	ImgLoading   bool
 	ImgErr       string
 	OnRedraw     func()
+	svgMu        sync.Mutex
+	svgParseGen  uint64
 	SVGSrc       *ui.SVG
 	SVGText      string
 	SVGParsed    bool
@@ -77,6 +79,7 @@ type TabSurface struct {
 	scrollbars  blockui.EditorScrollbars
 	tabArrows   blockui.EditorTabWhitespace
 	findOpen    bool
+	saveState   sourceSaveState
 }
 
 // NewTabSurface constructs a TabSurface from a ClassifiedFile.
@@ -109,8 +112,10 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	hasSource := cf.Source != nil
 	if hasSource {
 		src = *cf.Source
-		if _, tag := plugins.ResolveCodeLanguageForFile(path); tag != "" {
-			src.Language = tag
+		if !src.ReadOnly {
+			if _, tag := plugins.ResolveCodeLanguageForFile(path); tag != "" {
+				src.Language = tag
+			}
 		}
 	}
 	isSVG := files.IsSVGPath(path) || src.SVG
@@ -129,8 +134,12 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		}
 	}
 	diskFP := src.DiskFingerprint
-	if hasSource && diskFP == 0 {
+	if hasSource && !src.ReadOnly && diskFP == 0 {
 		diskFP = files.TextFingerprint(src.Text, src.BOM)
+	}
+	savedText := src.Text
+	if src.ReadOnly {
+		savedText = ""
 	}
 	var previewBytes []byte
 	if !isSVG && !isHTML && len(cf.PreviewBytes) > 0 {
@@ -148,7 +157,7 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		IsSVG:           isSVG,
 		IsHTML:          isHTML,
 		HTMLPreviewRev:  htmlRev,
-		SavedText:       src.Text,
+		SavedText:       savedText,
 		DiskFingerprint: diskFP,
 		FileSize:        fileSize,
 		BlockedReason:   cf.Reason,
@@ -166,23 +175,56 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 				}
 			}
 		}
-		s.reparseSVG()
+		if len(s.Source.Text) <= svgAsyncParseThreshold {
+			s.reparseSVG()
+		}
 	}
 	return s
 }
 
+const svgAsyncParseThreshold = 64 * 1024
+
 func (s *TabSurface) reparseSVG() {
-	if s.SVGParsed && s.SVGText == s.Source.Text {
+	text := s.Source.Text
+	s.svgMu.Lock()
+	if s.SVGParsed && s.SVGText == text {
+		s.svgMu.Unlock()
 		return
 	}
+	s.svgParseGen++
+	gen := s.svgParseGen
 	s.SVGParsed = true
-	s.SVGText = s.Source.Text
-	parsed, err := ui.ParseSVG([]byte(s.Source.Text))
-	if err == nil {
-		s.SVGSrc = parsed
-	} else {
-		s.SVGSrc = nil
+	s.SVGText = text
+	onRedraw := s.OnRedraw
+	if len(text) > svgAsyncParseThreshold && onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+		s.svgMu.Unlock()
+		go func(raw string, myGen uint64) {
+			parsed, err := ui.ParseSVG([]byte(raw))
+			s.svgMu.Lock()
+			if s.svgParseGen == myGen {
+				if err == nil {
+					s.SVGSrc = parsed
+				} else {
+					s.SVGSrc = nil
+				}
+			}
+			s.svgMu.Unlock()
+			onRedraw()
+		}(text, gen)
+		return
 	}
+	s.svgMu.Unlock()
+
+	parsed, err := ui.ParseSVG([]byte(text))
+	s.svgMu.Lock()
+	if s.svgParseGen == gen {
+		if err == nil {
+			s.SVGSrc = parsed
+		} else {
+			s.SVGSrc = nil
+		}
+	}
+	s.svgMu.Unlock()
 }
 
 func (s *TabSurface) ensureImageLoaded() {
@@ -271,7 +313,7 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 
 // IsEditableSource reports whether this surface carries editable text source.
 func (s *TabSurface) IsEditableSource() bool {
-	if s == nil {
+	if s == nil || s.Source.ReadOnly {
 		return false
 	}
 	return s.HasSource && (s.Kind == model.OpenKindSource || (s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML)))
@@ -281,6 +323,17 @@ func (s *TabSurface) IsEditableSource() bool {
 func (s *TabSurface) IsDirty() bool {
 	if !s.IsEditableSource() {
 		return false
+	}
+	// Callers may hold Workspace.mu, so a finished save is never applied here:
+	// until the UI applies it, the surface simply counts as dirty.
+	if s.hasUnsettledSave() {
+		return true
+	}
+	if s.code != nil && s.code.Buffer != nil {
+		return s.code.Buffer.Modified()
+	}
+	if len(s.Source.Text) != len(s.SavedText) {
+		return true
 	}
 	return s.Source.Text != s.SavedText
 }
@@ -403,8 +456,12 @@ func (s *TabSurface) SourceStatusLabel() string {
 	if s == nil {
 		return ""
 	}
+	s.applyPendingSaveResult()
 	if s.StatusMsg != "" {
 		return s.StatusMsg
+	}
+	if s.Source.ReadOnly {
+		return theme.Tr("只读（大文件）", "Read-only (large file)")
 	}
 	if s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML) && !s.HasSource {
 		return theme.Tr("只读预览", "Read-only")
@@ -447,6 +504,9 @@ func (s *TabSurface) Render(
 
 	case s.IsSVG:
 		if !s.SVGShowSource || !s.HasSource {
+			if s.IsDirty() {
+				_ = s.saveSource()
+			}
 			s.reparseSVG()
 			c.Key("svg-preview-stage")
 			stage := blockui.Scroll(c).Fill().Background(pal.Shell)
@@ -457,8 +517,11 @@ func (s *TabSurface) Render(
 					card := blockui.Elevate(ui.Column(c).Padding(theme.Space24).Radius(theme.RadiusXL).Background(pal.Paper).
 						Border(1, pal.Hairline).Center().Gap(theme.Space10), theme.ElevationDialog)
 					card.Children(func() {
-						if s.SVGSrc != nil {
-							iw, ih := ui.ImageSize(s.SVGSrc)
+						s.svgMu.Lock()
+						svgSrc := s.SVGSrc
+						s.svgMu.Unlock()
+						if svgSrc != nil {
+							iw, ih := ui.ImageSize(svgSrc)
 							if iw <= 0 {
 								iw = 240
 							}
@@ -471,7 +534,7 @@ func (s *TabSurface) Render(
 								s.FitScale = scale
 								drawW, drawH = iw*scale, ih*scale
 							}
-							ui.Image(c, s.SVGSrc).Size(max(drawW, 4), max(drawH, 4))
+							ui.Image(c, svgSrc).Size(max(drawW, 4), max(drawH, 4))
 						} else {
 							icons.Duo(c, icons.FileSvg, 42, true)
 							ui.Text(c, theme.Tr("SVG 预览不可用，可切换到源码编辑", "SVG preview unavailable — switch to Source")).

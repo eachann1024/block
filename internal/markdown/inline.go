@@ -75,13 +75,12 @@ func parseInlineWithDefsAndHooks(raw string, defs map[string]refDef, hooks *refS
 	}
 	// Ordinary punctuation is literal. Only scan runs that can contain an
 	// inline construct or a bare HTTP(S) link.
-	if !strings.ContainsAny(raw, "\\`*_~![<&$^=") && !strings.Contains(raw, "://") {
+	if !hasInlineSyntaxFast(raw) {
 		return []model.Span{{Text: raw}}
 	}
 	toks := scanInlineTokensWithCtx(raw, defs, false, hooks)
 	resolveDelimiters(toks)
-	spans := emitSpans(toks)
-	return coalesceSpans(spans)
+	return emitSpans(toks)
 }
 
 func escapeInlineLinkBrackets(s string) string {
@@ -366,23 +365,27 @@ type inlineScanState struct {
 	maxDefKeyComputed     bool
 }
 
+func (st *inlineScanState) init(s string) {
+	st.s = s
+	st.lastCloseBracket = -2
+	st.lastCloseParen = -2
+	st.lastGT = -2
+	st.lastDQ = -2
+	st.lastSQ = -2
+	st.noCommentCloseFrom = -1
+	st.nextAngleGT = -1
+	st.nextAngleGTLineEnd = -1
+	st.angleAfterGTFor = -1
+	st.angleAfterGTClose = -1
+	st.tagFailWatermark = -1
+	st.imgCloseValidFrom = -1
+	st.imgClosePos = -2
+}
+
 func newInlineScanState(s string) *inlineScanState {
-	return &inlineScanState{
-		s:                  s,
-		lastCloseBracket:   -2,
-		lastCloseParen:     -2,
-		lastGT:             -2,
-		lastDQ:             -2,
-		lastSQ:             -2,
-		noCommentCloseFrom: -1,
-		nextAngleGT:        -1,
-		nextAngleGTLineEnd: -1,
-		angleAfterGTFor:    -1,
-		angleAfterGTClose:  -1,
-		tagFailWatermark:   -1,
-		imgCloseValidFrom:  -1,
-		imgClosePos:        -2,
-	}
+	var st inlineScanState
+	st.init(s)
+	return &st
 }
 
 func (st *inlineScanState) getMaxDefKeyLen(defs map[string]refDef) int {
@@ -401,8 +404,26 @@ func (st *inlineScanState) getMaxDefKeyLen(defs map[string]refDef) int {
 
 func (st *inlineScanState) findClosingBackticks(from, count int) int {
 	if st.btRuns == nil {
-		st.btRuns = make(map[int][]int)
 		s := st.s
+		if len(s) < 512 {
+			// Fast linear scan for short strings avoids allocating btRuns map.
+			for k := from; k < len(s); {
+				if s[k] == '`' {
+					run := 0
+					for k+run < len(s) && s[k+run] == '`' {
+						run++
+					}
+					if run == count {
+						return k
+					}
+					k += run
+					continue
+				}
+				k++
+			}
+			return -1
+		}
+		st.btRuns = make(map[int][]int)
 		for k := 0; k < len(s); {
 			if s[k] == '`' {
 				run := 0
@@ -2115,7 +2136,11 @@ type styleFrame struct {
 }
 
 func emitSpans(toks []*inlineTok) []model.Span {
-	var out []model.Span
+	if len(toks) == 0 {
+		return nil
+	}
+	out := make([]model.Span, 0, len(toks))
+	var joined strings.Builder
 	var markCounts [8]int // Bold, Italic, Underline, Strike, Code, Superscript, Subscript, Math
 	var htmlStack []styleFrame
 	type linkEntry struct {
@@ -2123,6 +2148,13 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		title string
 	}
 	var linkStack []linkEntry
+
+	flushJoined := func() {
+		if joined.Len() > 0 {
+			out[len(out)-1].Text = joined.String()
+			joined.Reset()
+		}
+	}
 
 	addMark := func(m model.Mark, delta int) {
 		if m&model.MarkBold != 0 {
@@ -2203,6 +2235,18 @@ func emitSpans(toks []*inlineTok) []model.Span {
 		}
 		st := currentStyle()
 		st.marks |= extraMark
+		if len(out) > 0 {
+			last := &out[len(out)-1]
+			if last.ImageSrc == "" && last.Marks == st.marks && last.Link == st.link && last.LinkTitle == st.linkTitle && last.FGColor == st.fgColor && last.BGColor == st.bgColor {
+				if joined.Len() == 0 {
+					joined.Grow(len(last.Text) + len(txt))
+					joined.WriteString(last.Text)
+				}
+				joined.WriteString(txt)
+				return
+			}
+			flushJoined()
+		}
 		out = append(out, model.Span{
 			Text:      txt,
 			Marks:     st.marks,
@@ -2223,6 +2267,7 @@ func emitSpans(toks []*inlineTok) []model.Span {
 			appendText(tok.text, model.MarkMath)
 		case tokImage:
 			if tok.text != "" {
+				flushJoined()
 				st := currentStyle()
 				out = append(out, model.Span{
 					Text:          tok.text,
@@ -2277,12 +2322,34 @@ func emitSpans(toks []*inlineTok) []model.Span {
 			}
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
+	flushJoined()
 	return out
 }
 
 func coalesceSpans(spans []model.Span) []model.Span {
 	if len(spans) == 0 {
 		return nil
+	}
+	// Fast path: check if already coalesced (no empty texts, no adjacent mergeable spans).
+	needsWork := false
+	for i := range spans {
+		if spans[i].Text == "" {
+			needsWork = true
+			break
+		}
+		if i > 0 {
+			prev, cur := &spans[i-1], &spans[i]
+			if prev.ImageSrc == "" && cur.ImageSrc == "" && prev.Marks == cur.Marks && prev.Link == cur.Link && prev.LinkTitle == cur.LinkTitle && prev.FGColor == cur.FGColor && prev.BGColor == cur.BGColor {
+				needsWork = true
+				break
+			}
+		}
+	}
+	if !needsWork {
+		return spans
 	}
 	out := make([]model.Span, 0, len(spans))
 	var joined strings.Builder
