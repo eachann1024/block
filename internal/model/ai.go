@@ -236,6 +236,7 @@ type Conversation struct {
 	Messages        []ChatMessage `json:"messages"`
 	Backend         BackendKind   `json:"backend,omitempty"`
 	NativeSessionID string        `json:"native_session_id,omitempty"`
+	LastActiveAt    int64         `json:"last_active_at,omitempty"` // Unix milliseconds
 }
 
 type SentDraft struct {

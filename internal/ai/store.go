@@ -28,6 +28,7 @@ const (
 	maxPanelWidth         float32 = theme.AIPanelMaxWidth
 	streamRedrawInterval          = 16 * time.Millisecond
 	draftPersistDelay             = 300 * time.Millisecond
+	conversationIdleLimit         = 24 * time.Hour
 	chatPersistDelay              = 400 * time.Millisecond
 	pickerRefreshCooldown         = 30 * time.Second
 )
@@ -969,6 +970,9 @@ func (c *Controller) SetOpen(open bool) {
 		return
 	}
 	c.open = open
+	if open {
+		c.rotateIdleConversationLocked()
+	}
 	if !open {
 		c.historyOpen = false
 		c.deckOpen = false
@@ -995,6 +999,9 @@ func (c *Controller) ToggleOpen() {
 	}
 	next := !c.open
 	c.open = next
+	if next {
+		c.rotateIdleConversationLocked()
+	}
 	if !next {
 		c.historyOpen = false
 		c.deckOpen = false
@@ -1829,12 +1836,62 @@ func (c *Controller) NewConversation() {
 	c.requestRedraw()
 }
 
+// conversationIdle reports whether conv has been inactive for conversationIdleLimit.
+// Conversations saved before LastActiveAt existed fall back to their ID, which is
+// the creation time in Unix milliseconds; other IDs carry no time and never expire.
+func conversationIdle(conv *model.Conversation, now time.Time) bool {
+	last := conv.LastActiveAt
+	if last <= 0 {
+		const minTimestampID = 1_000_000_000_000
+		if conv.ID < minTimestampID {
+			return false
+		}
+		last = int64(conv.ID)
+	}
+	return now.Sub(time.UnixMilli(last)) >= conversationIdleLimit
+}
+
+// rotateIdleConversationLocked moves an idle conversation to history and starts a
+// blank one. Unfinished work (streaming, questions, pending plans, drafts) stays put.
+func (c *Controller) rotateIdleConversationLocked() {
+	conv := c.findConvLocked(c.currentID)
+	if conv == nil || !conversationIdle(conv, time.Now()) ||
+		c.historyOpen || c.deckOpen || c.lightboxOpen || c.composerComposing || c.pendingClip != nil ||
+		!c.composerDraftEmptyLocked() || c.retryDraft != nil ||
+		c.isConvStreamingLocked(conv.ID) || c.hasPendingQuestionLocked() {
+		return
+	}
+	if st := c.runs[conv.ID]; st != nil && st.turn != nil && c.turnActiveLocked(st.turn) {
+		return
+	}
+	for i := range conv.Messages {
+		if p := conv.Messages[i].Plan; p != nil && p.Status == "pending" && len(p.Ops) > 0 {
+			return
+		}
+	}
+	c.saveTabDraftLocked()
+	delete(c.tabDrafts, 0)
+	c.clearActivePlanLocked()
+	delete(c.runs, 0)
+	c.currentID = 0
+	c.scrollToBottom = false
+	c.scrollToBottomForce = false
+	c.pickIndex = 0
+	c.pickerDismissed = false
+	c.persistActiveDraftLocked()
+}
+
 // SelectConversation switches to conversation id while isolating per-conversation drafts.
 func (c *Controller) SelectConversation(id uint64) {
 	c.mu.Lock()
 	if id != 0 && !c.hasConvInActiveNotebookLocked(id) {
 		c.mu.Unlock()
 		return
+	}
+	if conv := c.findConvLocked(id); conv != nil {
+		// Reopening an old conversation counts as activity, so it stays selected.
+		conv.LastActiveAt = time.Now().UnixMilli()
+		c.persistChatsLocked()
 	}
 	if c.currentID == id {
 		c.historyOpen = false
@@ -2425,6 +2482,7 @@ func (c *Controller) pushMessageLocked(msg model.ChatMessage) {
 func (c *Controller) pushMessageToConvLocked(convID uint64, msg model.ChatMessage) {
 	if conv := c.findConvLocked(convID); conv != nil {
 		conv.Messages = append(conv.Messages, msg)
+		conv.LastActiveAt = time.Now().UnixMilli()
 	}
 	c.persistChatsLocked()
 }

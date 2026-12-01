@@ -46,6 +46,11 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.refreshPickerIfNeeded()
 	c.flushPendingClipboard(cUI.Services())
 
+	// Also covers launch, notebook switches and a panel left open across the limit.
+	c.mu.Lock()
+	c.rotateIdleConversationLocked()
+	c.mu.Unlock()
+
 	pal := theme.Ocean()
 	c.mu.RLock()
 	fullscreen := c.fullscreen
