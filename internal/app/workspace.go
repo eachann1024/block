@@ -56,7 +56,7 @@ type Workspace struct {
 	wasInSettings           bool
 	zoomPct                 int
 	appZoomPct              int
-	editorHasCaret          atomic.Bool
+	zoomEditor              atomic.Bool
 	entries                 []model.FileEntry
 	entriesRevision         uint64
 	lastScanErr             string
@@ -5125,21 +5125,21 @@ func (w *Workspace) AppZoomPct() int {
 	return snapMainZoomPct(w.appZoomPct)
 }
 
-// activeEditorHasCaret reports whether the active note, its source view or a
-// source file tab owns keyboard focus.
-func (w *Workspace) activeEditorHasCaret(c *ui.Context) bool {
-	if w.modals.IsSettingsOpen() {
+// zoomTargetsEditor reports whether zoom shortcuts scale the editor text rather
+// than the whole interface. A visible source view always claims them, even right
+// after opening or while its find bar has focus; the block editor needs the caret.
+func (w *Workspace) zoomTargetsEditor(c *ui.Context) bool {
+	if w.modals.IsSettingsOpen() || w.activePluginStage() != nil {
+		return false
+	}
+	if w.ai != nil && w.ai.Enabled() && w.ai.IsOpen() && w.ai.IsFullscreen() {
 		return false
 	}
 	if surf := w.ActiveSurface(); surf != nil {
-		return surf.code != nil && surf.code.Focused()
+		return surf.ShowsSource()
 	}
-	tab := w.ActiveNotePath()
-	if w.noteSourceActive(tab) {
-		w.mu.RLock()
-		st := w.noteSource.st
-		w.mu.RUnlock()
-		return st != nil && st.Focused()
+	if w.noteSourceActive(w.ActiveNotePath()) {
+		return true
 	}
 	sess := w.ActiveSession()
 	return sess != nil && sess.HasFocus(c)
@@ -6123,7 +6123,7 @@ func (w *Workspace) ToggleFullScreen() {
 }
 
 // HandleZoomShortcut routes zoom shortcuts to the active mind map, image/SVG preview,
-// the text of the focused editor, or the whole interface when no editor has the caret.
+// the text of the visible source view or focused note, or the whole interface otherwise.
 func (w *Workspace) HandleZoomShortcut(delta int) {
 	w.handleZoomShortcutWithContext(nil, delta)
 }
@@ -6141,12 +6141,12 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 		w.RequestRedraw()
 		return
 	}
-	// Native menu clicks carry no frame context, so use the focus of the last frame.
-	caret := w.editorHasCaret.Load()
+	// Native menu clicks carry no frame context, so use the target of the last frame.
+	zoomEditor := w.zoomEditor.Load()
 	if c != nil {
-		caret = w.activeEditorHasCaret(c)
+		zoomEditor = w.zoomTargetsEditor(c)
 	}
-	if inSettings || !caret {
+	if inSettings || !zoomEditor {
 		switch {
 		case delta > 0:
 			w.SetAppZoomPct(w.AppZoomPct() + MainZoomStepPct)
@@ -6507,7 +6507,7 @@ func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 func (w *Workspace) Render(c *ui.Context) {
 	blockui.ClearTargets()
 
-	w.editorHasCaret.Store(w.activeEditorHasCaret(c))
+	w.zoomEditor.Store(w.zoomTargetsEditor(c))
 	w.handleEditorZoomShortcuts(c)
 
 	zoom := float32(w.ZoomPct()) / 100.0

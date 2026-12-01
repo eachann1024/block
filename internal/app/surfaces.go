@@ -319,6 +319,21 @@ func (s *TabSurface) IsEditableSource() bool {
 	return s.HasSource && (s.Kind == model.OpenKindSource || (s.Kind == model.OpenKindPreview && (s.IsSVG || s.IsHTML)))
 }
 
+// ShowsSource reports whether the surface currently displays its code editor
+// rather than a preview.
+func (s *TabSurface) ShowsSource() bool {
+	switch {
+	case s == nil || !s.HasSource || s.Kind == model.OpenKindBlocked:
+		return false
+	case s.IsSVG:
+		return s.SVGShowSource
+	case s.IsHTML:
+		return s.HTMLShowSource
+	default:
+		return s.Kind == model.OpenKindSource
+	}
+}
+
 // IsDirty reports whether an editable source surface differs from its saved disk text.
 func (s *TabSurface) IsDirty() bool {
 	if !s.IsEditableSource() {
