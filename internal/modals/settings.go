@@ -1337,7 +1337,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 							internalui.Probe(verBtn, "settings-about-version")
 							verBtn.Children(func() {
 								ui.Text(c, verLabel).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									FontWeight(theme.WeightMono).TextColor(verFG).MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+									FontWeight(theme.WeightMono).TextColor(verFG).MaxWidthPercent(100).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
 							})
 							if verBtn.Clicked() {
 								c.Services().WriteClipboard("v" + curVer)
@@ -2586,7 +2586,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 					if !isNotebook(dir) {
 						label = filepath.Base(filepath.Dir(dir)) + " / " + label
 					}
-					ui.Text(c, label).Font("monospace").FontSize(theme.FontMeta).TextColor(pal.MenuMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(c, label).Font("monospace").FontSize(theme.FontMeta).TextColor(pal.MenuMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 					if ignored(dir) {
 						ui.Text(c, theme.Tr("已排除", "Excluded")).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine().Shrink(0).PaddingX(theme.Space10)
 						return
@@ -2615,7 +2615,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 				done := ignored(entry.Path)
 				hint := ""
 				if dir == "" {
-					hint = tailEllipsis(folderLocationLabel(entry.Path), 28)
+					hint = folderLocationLabel(entry.Path)
 				}
 				if done {
 					hint = theme.Tr("已排除", "Excluded")
@@ -2624,6 +2624,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 					ID:         fmt.Sprintf("settings-ignore-search-opt-%d", i),
 					Label:      filepath.Base(entry.Path),
 					Hint:       hint,
+					HintFlex:   dir == "" && !done,
 					HasSubmenu: entry.HasChildren && !done,
 					Disabled:   done,
 					OnClick: func() {
@@ -2655,15 +2656,6 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 		}
 		state.Scroll = ui.ScrollState{}
 	}
-}
-
-// tailEllipsis keeps the last max runes of s, prefixed with "…", so the folder end stays visible.
-func tailEllipsis(s string, max int) string {
-	r := []rune(s)
-	if len(r) <= max {
-		return s
-	}
-	return "…" + string(r[len(r)-max+1:])
 }
 
 // folderLocationLabel shows a notebook's parent folder, with iCloud Drive collapsed to a readable name.

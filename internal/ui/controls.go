@@ -592,6 +592,7 @@ type MenuItemSpec struct {
 	Label         string
 	Shortcut      string
 	Hint          string
+	HintFlex      bool // Hint takes the room Label leaves and truncates in its middle
 	Icon          *icons.Icon
 	CustomIcon    func(c *ui.Context, size float32, colors theme.IconColors)
 	Checked       bool
@@ -666,14 +667,20 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				item.CustomIcon(c, theme.IconRow, ic)
 			}
 		}
-		ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		label := ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).MinWidth(0).SingleLine().Ellipsis("…")
+		if item.Hint == "" || !item.HintFlex {
+			label.Grow(1).MinWidth(0)
+		}
 		if item.Hint != "" {
 			hintCol := pal.MenuMuted
 			if item.Danger && active {
 				hintCol = pal.MenuDangerHoverFG
 			}
-			ui.Text(c, item.Hint).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			hint := ui.Text(c, item.Hint).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 				TextColor(hintCol).SingleLine().Shrink(0)
+			if item.HintFlex {
+				hint.Grow(1).Basis(0).MinWidth(theme.Space24 * 5).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
+			}
 		} else if item.Shortcut != "" {
 			hintCol := pal.MenuMuted
 			if item.Danger && active {

@@ -503,18 +503,18 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					ui.Text(ctx, metaLine).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(pal.TextSecondary).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						Grow(1).Basis(0).MinWidth(0).SingleLine().Ellipsis("…")
 					if toVer != "" {
-						ui.Row(ctx).Gap(theme.Space4).Shrink(0).AlignItems(ui.Center).Children(func() {
+						ui.Row(ctx).Gap(theme.Space4).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 							if fromVer != "" {
-								ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
+								ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 									bui.MetaBadge(ctx, fromVer)
 								})
 								ui.Text(ctx, "→").
 									FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							}
-							ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
+							ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 								bui.MetaBadge(ctx, toVer)
 							})
 						})

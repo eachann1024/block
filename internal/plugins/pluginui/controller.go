@@ -490,19 +490,23 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 				ui.Text(ctx, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineTitle).TextColor(pal.Text)
 				ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
 			}
-			metaRow := func(k, v string) {
+			metaRow := func(k, v string, truncateMiddle bool) {
 				if strings.TrimSpace(v) == "" {
 					return
 				}
 				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ui.Text(ctx, k).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).Shrink(0)
-					ui.Text(ctx, v).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+					val := ui.Text(ctx, v).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
+						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if truncateMiddle {
+						val.TruncateMiddle()
+					}
 				})
 			}
-			metaRow(theme.Tr("分类", "Category"), category)
-			metaRow(theme.Tr("来源", "Source"), source)
+			metaRow(theme.Tr("分类", "Category"), category, false)
+			metaRow(theme.Tr("来源", "Source"), source, false)
 			if version != "" {
-				metaRow(theme.Tr("版本", "Version"), "v"+strings.TrimPrefix(version, "v"))
+				metaRow(theme.Tr("版本", "Version"), "v"+strings.TrimPrefix(version, "v"), true)
 			}
 		})
 	})
