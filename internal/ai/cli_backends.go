@@ -168,7 +168,7 @@ func AgentDriverGuide(kind model.BackendKind) (installCmd, loginCmd string) {
 	case model.BackendPi:
 		return "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "pi"
 	case model.BackendAgy:
-		return "brew install antigravity", "agy login"
+		return "brew install --cask antigravity-cli", "agy"
 	default:
 		return "", ""
 	}
@@ -316,7 +316,19 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 		if err != nil {
 			return BackendStatus{State: BackendStateError, Message: theme.Tr("无法检测 agy CLI 版本", "Failed to detect agy CLI version")}
 		}
-		return BackendStatus{State: BackendStateInstalled, Version: strings.TrimSpace(string(out))}
+		ver := strings.TrimSpace(string(out))
+		// agy has no login status command; listing models reports a missing sign-in on stderr.
+		authCtx, cancelAuth := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancelAuth()
+		_, err = cliCommand(authCtx, "agy", "models").Output()
+		if err == nil {
+			return BackendStatus{State: BackendStateReady, Version: ver}
+		}
+		if agySignInRequired(err) {
+			return BackendStatus{State: BackendStateUnauth, Version: ver, Message: agySignInMessage()}
+		}
+		// Offline or other failures do not prove the user is signed out.
+		return BackendStatus{State: BackendStateInstalled, Version: ver}
 
 	default:
 		return BackendStatus{State: BackendStateMissing}
@@ -1025,12 +1037,24 @@ func piSupportsApprove(ctx context.Context, path, dir string) bool {
 	return supported
 }
 
+func agySignInRequired(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && strings.Contains(strings.ToLower(string(exitErr.Stderr)), "please sign in")
+}
+
+func agySignInMessage() string {
+	return theme.Tr("请先在终端运行 agy 完成登录", "Run agy in a terminal to sign in first")
+}
+
 func listAgyModels(ctx context.Context) ([]ModelOption, error) {
 	agyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	out, err := cliCommand(agyCtx, "agy", "models").Output()
 	if err != nil {
-		return nil, fmt.Errorf("agy models exited with %v; check agy login", err)
+		if agySignInRequired(err) {
+			return nil, errors.New(agySignInMessage())
+		}
+		return nil, fmt.Errorf("agy models failed: %w", err)
 	}
 	var opts []ModelOption
 	for _, line := range strings.Split(string(out), "\n") {
@@ -1049,7 +1073,7 @@ func listAgyModels(ctx context.Context) ([]ModelOption, error) {
 		opts = append(opts, ModelOption{Value: val, Label: label})
 	}
 	if len(opts) == 0 {
-		return nil, errors.New("agy returned no models; check agy login")
+		return nil, errors.New("agy returned no models; run agy in a terminal to check sign-in")
 	}
 	return opts, nil
 }
