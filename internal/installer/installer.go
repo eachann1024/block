@@ -431,7 +431,7 @@ func (s *setup) render(c *ui.Context) {
 	busy := snap.stage == stageInstalling
 
 	ui.Column(c).Fill().Background(pal.Paper).Children(func() {
-		ui.Row(c).FillWidth().Height(titlebarH).Shrink(0).AlignItems(ui.Center).PaddingX(theme.Space6).Children(func() {
+		ui.Row(c).FillWidth().Height(titlebarH).Shrink(0).AlignItems(ui.Center).PaddingX(theme.Space6).Gap(theme.Space2).Children(func() {
 			ui.Box(c).Fill().DragWindow()
 			minBtn := bui.IconButton(c, icons.Minus, bui.IconButtonOptions{
 				ID: "setup-minimize", Label: s.tr.minimize, Variant: bui.IconPlain,

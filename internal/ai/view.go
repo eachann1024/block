@@ -720,7 +720,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						return false
 					})
 
-					ui.Row(cUI).Shrink(0).Gap(1).AlignItems(ui.Center).Children(func() {
+					ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 						for _, kind := range visible {
 							k := kind
 							cardID := "ai-backend-" + backendProbeSuffix(k)
