@@ -834,6 +834,8 @@ Section "Install"
     IntCmp $0 0 inst_write_failed inst_exe_ready inst_exe_ready
   inst_exe_ready:
 
+  File "THIRD_PARTY_NOTICES.md"
+
   CreateShortcut "$BLOCK_SHORTCUT_PATH" "$INSTDIR\block.exe" "" "$INSTDIR\block.exe" 0
   ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
@@ -983,6 +985,7 @@ Section "Uninstall"
       IfFileExists "$INSTDIR\block.exe" un_exe_in_use 0
     un_user_exe_removed:
 
+    Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$R0"
     RMDir "$INSTDIR"
@@ -1020,6 +1023,7 @@ Section "Uninstall"
       IfFileExists "$INSTDIR\block.exe" un_exe_in_use 0
     un_machine_exe_removed:
 
+    Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
     Delete "$INSTDIR\uninstall.exe"
     Delete "$R0"
     RMDir "$INSTDIR"

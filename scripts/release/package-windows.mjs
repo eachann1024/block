@@ -45,6 +45,7 @@ export async function packageWindows() {
     copyFileSync(srcScript, workScript);
     writeFileSync(assocNshPath, renderWindowsNsisFileAssociations(ROOT), "utf8");
     copyFileSync(binary, staged);
+    copyFileSync(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), join(workDir, "THIRD_PARTY_NOTICES.md"));
     run(makensis, [
       `${defineFlag}VERSION=${version}`,
       `${defineFlag}OUTFILE=${stagedOutfile.replaceAll("\\", "/")}`,

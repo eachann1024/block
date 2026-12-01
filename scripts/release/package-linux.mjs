@@ -111,6 +111,10 @@ function writeAppDir(binary, appDir) {
   }
 
   copyFileSync(resolve(ROOT, "assets/app-icon/icon-256.png"), join(appDir, "block.png"));
+  const docDir = join(appDir, "usr/share/doc/block");
+  mkdirSync(docDir, { recursive: true });
+  copyFileSync(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), join(docDir, "THIRD_PARTY_NOTICES.md"));
+  chmodSync(join(docDir, "THIRD_PARTY_NOTICES.md"), 0o644);
   for (const size of [48, 128, 256, 512]) {
     const iconDir = join(appDir, `usr/share/icons/hicolor/${size}x${size}/apps`);
     mkdirSync(iconDir, { recursive: true });

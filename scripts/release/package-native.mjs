@@ -49,6 +49,10 @@ function stagePayload(root, binary) {
     copyFileSync(resolve(ROOT, `assets/app-icon/icon-${size}.png`), join(dir, "block.png"));
   }
   copyFileSync(resolve(ROOT, "assets/app-icon/icon-256.png"), join(pixmapDir, "block.png"));
+  const docDir = join(root, "usr/share/doc/block");
+  mkdirSync(docDir, { recursive: true });
+  copyFileSync(resolve(ROOT, "THIRD_PARTY_NOTICES.md"), join(docDir, "THIRD_PARTY_NOTICES.md"));
+  chmodSync(join(docDir, "THIRD_PARTY_NOTICES.md"), 0o644);
   // Ship base block.desktop without MimeType= in the static payload so root
   // package install never overrides any user's private default fallback (e.g.
   // text/plain -> text/x-go); per-user Open-With associations are synchronized
