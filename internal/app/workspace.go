@@ -6832,7 +6832,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				Motion:     blockui.ResolveBrandMotion(stSnap.BrandDeco),
 				PauseAnim:  pauseBrandAnim,
 				Now:        now,
-				SkinChrome: theme.IsSkinActive(),
+				SkinChrome: pal.SkinRepaintsShell(),
 				SkinAccent: pal.Accent,
 				Glass:      glassActive,
 			})
@@ -7192,7 +7192,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
 					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
 					cardElev := theme.ElevationCard
-					if theme.IsSkinActive() && pal.Dark {
+					if pal.Dark && pal.SkinRepaintsShell() {
 						cardElev = theme.ElevationDialog
 					}
 					panelCard := blockui.Elevate(

@@ -32,7 +32,7 @@ type AISurfaceColors struct {
 
 // AISurface returns the AI surface colour set for p.
 func (p Palette) AISurface() AISurfaceColors {
-	if skinActive() {
+	if p.SkinRepaintsShell() {
 		return AISurfaceColors{
 			RailBG:              p.Shell,
 			ComposerBG:          p.Card,
@@ -49,6 +49,10 @@ func (p Palette) AISurface() AISurfaceColors {
 		}
 	}
 	if p.Dark {
+		userBubble, selected, tintedSelected := ui.Hex("#262b36"), ui.Hex("#363940"), ui.Hex("#233148")
+		if skinActive() {
+			userBubble, selected, tintedSelected = ui.Hex("#2b2b2b"), ui.Hex("#3a3a3a"), p.SelectionBG
+		}
 		return AISurfaceColors{
 			RailBG:              ui.Hex("#1a1a1a"),
 			ComposerBG:          ui.Hex("#222222"),
@@ -58,10 +62,10 @@ func (p Palette) AISurface() AISurfaceColors {
 			CapsuleBG:           ui.Hex("#2a2a2a"),
 			CapsuleBorder:       ui.Hex("#424242"),
 			WellBG:              ui.Hex("#222222"),
-			UserBubbleBG:        ui.Hex("#262b36"),
+			UserBubbleBG:        userBubble,
 			HoverBG:             ui.Hex("#313131"),
-			SelectedBG:          ui.Hex("#363940"),
-			TintedSelectedBG:    ui.Hex("#233148"),
+			SelectedBG:          selected,
+			TintedSelectedBG:    tintedSelected,
 		}
 	}
 	return AISurfaceColors{

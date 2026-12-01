@@ -37,7 +37,7 @@ func (p Palette) Syntax() SyntaxColors {
 			Default: p.Text,
 		}
 	}
-	if skinActive() {
+	if p.SkinRepaintsShell() {
 		if p.SyntaxKeyword.A > 0 {
 			syn.Keyword = p.SyntaxKeyword
 		}
@@ -105,10 +105,14 @@ func (tc TableColors) CellTint(name string) (ui.Color, bool) {
 // Table returns the table border, header, handle, selection and tint colours.
 func (p Palette) Table() TableColors {
 	if p.Dark {
+		selectedTint := ui.Hex("#1f2b40")
+		if skinActive() {
+			selectedTint = p.SelectionBG.Alpha(0.55).Over(p.Paper)
+		}
 		return TableColors{
 			Border:          p.MenuBorder,
 			HeaderBG:        p.CodeBlockBG,
-			SelectedTint:    ui.Hex("#1f2b40"),
+			SelectedTint:    selectedTint,
 			OuterSelectRing: p.Accent.Alpha(0.22),
 			HandleBG:        p.Menu,
 			HandleHoverBG:   p.Hover.Over(p.Menu),
@@ -229,10 +233,14 @@ type EditorColors struct {
 // Editor returns editor-specific chrome and overlay colours.
 func (p Palette) Editor() EditorColors {
 	if p.Dark {
+		diffTint := ui.RGBA(43, 53, 72, 0.42)
+		if skinActive() {
+			diffTint = p.SelectionBG.Alpha(0.42)
+		}
 		return EditorColors{
 			GripHoverBG:      p.CodeBlockBG,
 			ResizeHandleBG:   ui.RGBA(34, 34, 34, 0.85),
-			InlineAIDiffTint: ui.RGBA(43, 53, 72, 0.42),
+			InlineAIDiffTint: diffTint,
 			JumpRing:         p.Accent.Alpha(0.68),
 			BgDotStandard:    p.Text.Alpha(0.16),
 			BgDotHigh:        p.Text.Alpha(0.36),

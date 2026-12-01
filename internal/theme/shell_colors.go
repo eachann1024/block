@@ -23,7 +23,7 @@ type ShellChromeColors struct {
 func (p Palette) ShellChrome() ShellChromeColors {
 	// A plugin theme skin repaints the shell from its own palette so the window
 	// ground, sidebar, and titlebar follow the skin instead of fixed greys.
-	if skinActive() {
+	if p.SkinRepaintsShell() {
 		cardBorder := p.Hairline
 		pathBorder := p.Hairline
 		if p.Dark {
@@ -45,6 +45,10 @@ func (p Palette) ShellChrome() ShellChromeColors {
 		}
 	}
 	if p.Dark {
+		badgeFG := ui.Hex("#b9cdf5")
+		if skinActive() {
+			badgeFG = p.Accent
+		}
 		return ShellChromeColors{
 			Ground:           ui.Hex("#222222"),
 			Card:             ui.Hex("#181818"),
@@ -56,7 +60,7 @@ func (p Palette) ShellChrome() ShellChromeColors {
 			FieldBorder:      ui.Hex("#3f3f3f"),
 			FieldBorderHover: ui.Hex("#545454"),
 			KbdBG:            ui.Hex("#303030"),
-			BadgeFG:          ui.Hex("#b9cdf5"),
+			BadgeFG:          badgeFG,
 		}
 	}
 	return ShellChromeColors{
@@ -93,7 +97,7 @@ type StoreCardColors struct {
 
 // StoreCard returns the tinted App Store card token set for p.
 func (p Palette) StoreCard() StoreCardColors {
-	if skinActive() {
+	if p.SkinRepaintsShell() {
 		return StoreCardColors{
 			BG:                 p.Card,
 			Border:             p.Hairline,
@@ -110,6 +114,10 @@ func (p Palette) StoreCard() StoreCardColors {
 		}
 	}
 	if p.Dark {
+		officialBG, officialBorder := ui.Hex("#1e2a3f"), ui.Hex("#2f4569")
+		if skinActive() {
+			officialBG, officialBorder = p.SelectionBG.Alpha(0.55).Over(p.Paper), p.SelectionBG
+		}
 		return StoreCardColors{
 			BG:                 ui.Hex("#1e1e1e"),
 			Border:             ui.Hex("#313131"),
@@ -117,8 +125,8 @@ func (p Palette) StoreCard() StoreCardColors {
 			HoverBorder:        ui.Hex("#484848"),
 			IconBG:             ui.Hex("#181818"),
 			IconBorder:         ui.Hex("#323232"),
-			OfficialIconBG:     ui.Hex("#1e2a3f"),
-			OfficialIconBorder: ui.Hex("#2f4569"),
+			OfficialIconBG:     officialBG,
+			OfficialIconBorder: officialBorder,
 			Divider:            ui.Hex("#2e2e2e"),
 			CategoryBG:         ui.Hex("#2a2a2a"),
 			ExtBG:              ui.Hex("#272727"),
@@ -355,6 +363,13 @@ type AIColors struct {
 // AI returns the AI panel colour set for p.
 func (p Palette) AI() AIColors {
 	if p.Dark {
+		if skinActive() {
+			return AIColors{
+				InfoBannerBG:     p.SelectionBG.Alpha(0.55).Over(p.Paper),
+				InfoBannerBorder: p.SelectionBG,
+				InfoBannerFG:     p.AccentHover,
+			}
+		}
 		return AIColors{
 			InfoBannerBG:     ui.Hex("#1f2b40"),
 			InfoBannerBorder: ui.Hex("#31456a"),

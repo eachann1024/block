@@ -37,7 +37,7 @@ func WindowGlassNeedsRestart(on bool) bool {
 // GlassGround tints the shell ground over the window material: stock themes stay
 // light so the material reads through, skins keep more of their own color.
 func (p Palette) GlassGround(ground ui.Color) ui.Color {
-	if skinActive() {
+	if p.SkinRepaintsShell() {
 		return ground.Alpha(0.45)
 	}
 	if p.Dark {

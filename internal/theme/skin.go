@@ -298,6 +298,17 @@ func IsSkinActive() bool {
 	return skinActive()
 }
 
+// SkinRepaintsShell reports whether the active skin replaces p's window surfaces.
+// A skin that leaves the stock dark surfaces untouched only recolors accents, so
+// the shell keeps the built-in dark ground, borders, shadows, and brand artwork.
+func (p Palette) SkinRepaintsShell() bool {
+	if !skinActive() {
+		return false
+	}
+	return !p.Dark || p.Shell != OceanDark.Shell || p.Sidebar != OceanDark.Sidebar ||
+		p.Paper != OceanDark.Paper || p.Card != OceanDark.Card
+}
+
 // ActiveSkinOwner returns the plugin ID that owns the currently active theme skin.
 func ActiveSkinOwner() string {
 	skinMu.RLock()

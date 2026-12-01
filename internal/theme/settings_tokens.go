@@ -70,7 +70,7 @@ func (p Palette) SettingsCardBG() ui.Color {
 // pure Paper in light mode and a gently lifted neutral surface in dark mode.
 func (p Palette) SettingsNavActiveBG() ui.Color {
 	if p.Dark {
-		if skinActive() {
+		if p.SkinRepaintsShell() {
 			return p.Card
 		}
 		return ui.Hex("#2c2c2c")

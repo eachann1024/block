@@ -35,7 +35,7 @@ func (p Palette) Shadows(e Elevation) []Shadow {
 		return []Shadow{{0, 1, 2, 0, black(0.12)}}
 	case ElevationCard:
 		if p.Dark {
-			if skinActive() {
+			if p.SkinRepaintsShell() {
 				return []Shadow{{0, 4, 14, 0, ui.RGBA(0, 0, 0, 0.42)}}
 			}
 			return []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.30)}}
