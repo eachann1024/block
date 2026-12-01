@@ -265,6 +265,7 @@ type SidebarProps struct {
 	DeferPopups    func(fn func())
 	State          *SidebarUIState
 	Width          *float32
+	MaxWidth       float32
 	OnWidthChanged func(w float32)
 	FloatingCard   bool
 	Glass          bool
@@ -860,7 +861,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 
 		// Right-edge resize splitter (omitted inside rounded floating edge card).
 		if !p.FloatingCard && p.Width != nil {
-			if blockui.SeamlessResizeHandle(c, "sidebar-resize", p.Width, SidebarMinW, SidebarMaxW, theme.SidebarDefaultWidth) {
+			if blockui.SeamlessResizeHandle(c, "sidebar-resize", p.Width, SidebarMinW, p.MaxWidth, theme.SidebarDefaultWidth) {
 				if p.OnWidthChanged != nil {
 					p.OnWidthChanged(*p.Width)
 				}

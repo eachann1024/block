@@ -47,6 +47,7 @@ type Workspace struct {
 	state                   model.AppState
 	sidebarWidth            float32
 	sidebarPinned           bool
+	settingsNavHidden       bool // settings navigation only; never touches the saved sidebar preference
 	lastViewportW           float32
 	sidebarExpandCueAt      time.Time
 	sidebarExpandCuePending bool
@@ -1091,8 +1092,9 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.PluginHost = w.pluginsUI
 	w.modals.SidebarWidth = &w.sidebarWidth
 	w.modals.OnSidebarWidthChanged = func(nw float32) {
-		clamped := ClampSidebarWidth(nw)
+		clamped := min(ClampSidebarWidth(nw), w.sidebarMaxWidth())
 		w.mu.Lock()
+		w.sidebarWidth = clamped
 		w.state.SidebarWidth = &clamped
 		w.mu.Unlock()
 		w.updateStateAsync(func(st *model.AppState) {
@@ -3197,7 +3199,7 @@ func (w *Workspace) OpenSettings(tab string) {
 	w.historyView.Close()
 	if !wasOpen {
 		w.mu.Lock()
-		w.state.SidebarCollapsed = false
+		w.settingsNavHidden = false
 		vpW := w.effectiveViewportWidthLocked(0)
 		sbW := ClampSidebarWidth(w.sidebarWidth)
 		// On narrow viewports where Settings cannot dock the navigation column,
@@ -4904,25 +4906,32 @@ func (w *Workspace) ToggleSidebar(viewportWidth float32) {
 	viewportWidth = w.effectiveViewportWidthLocked(viewportWidth)
 	layout := ResolveShellLayout(w.shellInputLocked(viewportWidth))
 	w.sidebarUI.CancelRename()
+	hidden := &w.state.SidebarCollapsed
+	inSettings := w.modals.IsSettingsOpen()
+	if inSettings {
+		hidden = &w.settingsNavHidden
+	}
 	triggerCue := false
 	if layout.SidebarDrawer {
 		w.sidebarPinned = false
 		triggerCue = true
 	} else if layout.SidebarDocked {
-		w.state.SidebarCollapsed = true
+		*hidden = true
 		w.sidebarPinned = false
 		w.clearSidebarExpandCueLocked()
 	} else {
-		w.state.SidebarCollapsed = false
+		*hidden = false
 		w.sidebarPinned = true
 		w.clearSidebarExpandCueLocked()
 	}
 	collapsed := w.state.SidebarCollapsed
 	w.mu.Unlock()
 
-	w.updateStateAsync(func(st *model.AppState) {
-		st.SidebarCollapsed = collapsed
-	})
+	if !inSettings {
+		w.updateStateAsync(func(st *model.AppState) {
+			st.SidebarCollapsed = collapsed
+		})
+	}
 	if triggerCue {
 		w.triggerSidebarExpandCue()
 	} else {
@@ -5944,10 +5953,20 @@ func (w *Workspace) watchNotebook(ctx context.Context, folder string) {
 
 // --- Rendering & App Shortcut Routing ---
 
+func (w *Workspace) sidebarMaxWidth() float32 {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return SidebarLimit(w.shellInputLocked(w.effectiveViewportWidthLocked(0)))
+}
+
 func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 	inSettings := w.modals.IsSettingsOpen()
 	renameVisible := w.sidebarUI.RenamingNewItem && !inSettings
 	aiOpen := w.ai.IsOpen()
+	sidebarVisible := !w.state.SidebarCollapsed || renameVisible
+	if inSettings {
+		sidebarVisible = !w.settingsNavHidden
+	}
 	pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 	chatDesiredW := w.ai.PanelWidth()
 	if pluginPanelOpen {
@@ -5956,7 +5975,7 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 	return ShellInput{
 		WindowWidth:     winW,
 		InSettings:      inSettings,
-		SidebarVisible:  !w.state.SidebarCollapsed || renameVisible,
+		SidebarVisible:  sidebarVisible,
 		SidebarPinned:   w.sidebarPinned || renameVisible,
 		SidebarDesiredW: w.sidebarWidth,
 		ChatVisible:     aiOpen || pluginPanelOpen,
@@ -5972,18 +5991,8 @@ func (w *Workspace) isAIPanelVisible(vpW float32) bool {
 	if w.ai.IsFullscreen() {
 		return true
 	}
-	if vpW <= 0 {
-		if win := w.Window(); win != nil {
-			if ww, _ := win.Size(); ww > 0 {
-				vpW = float32(ww)
-			}
-		}
-	}
-	if vpW <= 0 {
-		vpW = 1280
-	}
 	w.mu.RLock()
-	in := w.shellInputLocked(vpW)
+	in := w.shellInputLocked(w.effectiveViewportWidthLocked(vpW))
 	w.mu.RUnlock()
 	layout := ResolveShellLayout(in)
 	return layout.ChatDocked || w.edgeFloat.RightOpen()
@@ -6578,6 +6587,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	w.lastViewportW = vpW
 	leftSettings := w.wasInSettings && !inSettingsNow
 	if leftSettings {
+		w.settingsNavHidden = false
 		w.sidebarPinned = false
 		w.clearSidebarExpandCueLocked()
 	}
@@ -7755,6 +7765,7 @@ func (w *Workspace) renderSidebarColumn(
 		DeferPopups:  w.deferChromePopup,
 		State:        w.sidebarUI,
 		Width:        &w.sidebarWidth,
+		MaxWidth:     w.sidebarMaxWidth(),
 		FloatingCard: isDrawer,
 		Glass:        stSnap.WindowGlassOn(),
 		OnWidthChanged: func(nw float32) {

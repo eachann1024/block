@@ -159,7 +159,8 @@ func (ef *EdgeFloatController) PrepareFrame(
 		} else if curRev := activeSess.DocRevision(); curRev != ef.openDocRev {
 			cardFocused := (ef.active == edgeSideLeft && ef.leftCardHandle.FocusWithin(c)) ||
 				(ef.active == edgeSideRight && ef.rightCardHandle.FocusWithin(c))
-			if cardFocused {
+			// Background reloads, AI edits and tab switches also move the revision; only typing dismisses.
+			if cardFocused || !activeSess.HasFocus(c) {
 				ef.openDocRev = curRev
 			} else {
 				ef.closeSide(w, ef.active, false)

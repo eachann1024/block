@@ -63,6 +63,18 @@ func ClampSidebarWidth(w float32) float32 {
 	return w
 }
 
+// SidebarLimit returns the widest sidebar a drag may commit without making the sidebar yield.
+func SidebarLimit(in ShellInput) float32 {
+	floor := NoteFloor
+	switch {
+	case in.InSettings:
+		floor = SettingsFloor
+	case in.ChatVisible && !in.ChatFullscreen:
+		floor = ThreeColumnNoteFloor + ChatMinW
+	}
+	return max(min(in.WindowWidth-floor, SidebarMaxW), SidebarMinW)
+}
+
 // ClampChatWidth clamps a user-dragged AI panel width to [320, 720].
 func ClampChatWidth(w float32) float32 {
 	if w <= 0 {

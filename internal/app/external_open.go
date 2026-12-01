@@ -191,7 +191,6 @@ func (w *Workspace) activateExternalTab(clean string) {
 	w.sidebarUI.FocusDir = ""
 
 	w.mu.Lock()
-	w.sidebarPinned = false
 	if w.historyToast != nil && filepath.Clean(w.historyToast.NotePath) != clean {
 		w.historyToast = nil
 	}
@@ -236,7 +235,10 @@ func (w *Workspace) handleWindowFileDrop(e *mygo.FileDropEvent) {
 	if w.modals.HasActiveModal() || w.hasActivePluginModal() || w.palette.IsOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() || (w.ai != nil && w.ai.IsLightboxOpen()) || (w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen()) || (w.ActiveSession() != nil && w.ActiveSession().IsLightboxOpen()) {
 		return
 	}
-	if w.isAIPanelVisible(0) && w.ai.ContainsPoint(float32(e.X), float32(e.Y)) {
+	// Drop points are window DIPs; laid-out bounds are zoomed content units.
+	zoom := float32(w.AppZoomPct()) / 100
+	dropX, dropY := float32(e.X)/zoom, float32(e.Y)/zoom
+	if w.isAIPanelVisible(0) && w.ai.ContainsPoint(dropX, dropY) {
 		var aiFiles []string
 		for _, raw := range e.Paths {
 			clean := ResolveExternalPath(raw, "")
@@ -256,7 +258,7 @@ func (w *Workspace) handleWindowFileDrop(e *mygo.FileDropEvent) {
 		return
 	}
 	sess := w.ActiveSession()
-	dropInTitlebar := e.Y >= 0 && float32(e.Y) <= TitlebarHeight
+	dropInTitlebar := dropY >= 0 && dropY <= TitlebarHeight
 
 	var mediaImports []string
 	for _, raw := range e.Paths {
