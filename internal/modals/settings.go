@@ -446,7 +446,7 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 	if vpW <= 0 {
 		vpW = 1000
 	}
-	sbW := theme.SidebarMinWidth
+	sbW := theme.SidebarDefaultWidth
 	if m.SidebarWidth != nil && *m.SidebarWidth > 0 {
 		sbW = min(max(*m.SidebarWidth, theme.SidebarMinWidth), theme.SidebarMaxWidth)
 	}
@@ -478,7 +478,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	chrome := pal.ShellChrome()
 	glassActive := theme.WindowGlassActive(c, m.currentState().WindowGlassOn())
 	tab := m.ActiveSettingsTab()
-	sbW := theme.SidebarMinWidth
+	sbW := theme.SidebarDefaultWidth
 	if m.SidebarWidth != nil && *m.SidebarWidth > 0 {
 		sbW = min(max(*m.SidebarWidth, theme.SidebarMinWidth), theme.SidebarMaxWidth)
 	}

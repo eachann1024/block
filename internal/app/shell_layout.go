@@ -1,5 +1,7 @@
 package app
 
+import "block/internal/theme"
+
 // ShellLayout constants mirror thinkly-fast/src/ui/shell_layout.rs 1:1.
 const (
 	NoteFloor            float32 = 480
@@ -8,9 +10,9 @@ const (
 	WindowMinW           float32 = 760
 	WindowMinH           float32 = 560
 
-	SidebarMinW     float32 = 240
-	SidebarDefaultW float32 = 240
-	SidebarMaxW     float32 = 420
+	SidebarMinW     float32 = theme.SidebarMinWidth
+	SidebarDefaultW float32 = theme.SidebarDefaultWidth
+	SidebarMaxW     float32 = theme.SidebarMaxWidth
 
 	ChatMinW     float32 = 320
 	ChatDefaultW float32 = 380
@@ -50,7 +52,7 @@ type ShellLayout struct {
 	ShowOutline    bool
 }
 
-// ClampSidebarWidth clamps a user-dragged sidebar width to [240, 420].
+// ClampSidebarWidth clamps a user-dragged sidebar width to [SidebarMinW, SidebarMaxW].
 func ClampSidebarWidth(w float32) float32 {
 	if w <= 0 {
 		return SidebarDefaultW

@@ -319,6 +319,15 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		leftLead = max(80, tb.Left+12)
 	}
 
+	if p.SidebarWide && !p.HideMark {
+		// A narrowed sidebar keeps Back/Forward aligned with its edge; the brand mark yields.
+		need := leftLead + theme.ChromeBoxSize + brandMarkGap + blockui.AppMarkButtonWidth + 6
+		if !p.InSettings {
+			need += 26*2 + 2
+		}
+		p.HideMark = p.SidebarWidth < min(need, SidebarDefaultW)
+	}
+
 	leftW := leftLead + theme.ChromeBoxSize + 6
 	if !p.HideMark {
 		leftW += brandMarkGap + blockui.AppMarkButtonWidth
