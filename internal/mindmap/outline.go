@@ -367,7 +367,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 							AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
 							Cursor(ui.CursorPointer).Label(theme.Tr("添加分支", "Add item"))
 						if addBtn.Hovered() || addBtn.Pressed() {
-							addBtn.Background(pal.Hover.Alpha(0.6))
+							addBtn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
 						}
 						addBtn.Children(func() {
 							icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
@@ -423,7 +423,7 @@ func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbac
 		AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
 		Cursor(ui.CursorPointer).Label(theme.Tr("新建中心主题", "New central topic"))
 	if btn.Hovered() || btn.Pressed() {
-		btn.Background(pal.Hover.Alpha(0.6))
+		btn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
 	}
 	btn.Children(func() {
 		icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), btn.Hovered())
@@ -750,7 +750,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				}
 				row.Background(pal.Accent.Alpha(bgAlpha))
 			} else if rowHovered {
-				row.Background(pal.Hover.Alpha(0.55))
+				row.Background(pal.Hover.Over(pal.Paper).Alpha(0.55))
 			}
 
 			row.Children(func() {

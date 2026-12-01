@@ -16,7 +16,7 @@ const (
 	ChatDefaultW float32 = 380
 	ChatMaxW     float32 = 720
 
-	TitlebarHeight float32 = 40
+	TitlebarHeight float32 = 36
 	OutlineShowMin float32 = 960
 )
 

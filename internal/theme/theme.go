@@ -16,10 +16,10 @@ import (
 
 // Ocean Paper layout & radius constants (matching DESIGN.md & src/theme.rs).
 const (
-	TitleBarHeight      float32 = 40
+	TitleBarHeight      float32 = 36
 	FullscreenBarHeight float32 = 52
 	TrafficX            float32 = 16
-	TrafficY            float32 = 13
+	TrafficY            float32 = 11
 	TrafficYTall        float32 = 19
 	TrafficLeadingMacOS float32 = 82
 	TrafficLeadingOther float32 = 16
@@ -170,8 +170,8 @@ var OceanLight = Palette{
 	Paper:          ui.Hex("#ffffff"),
 	Card:           ui.Hex("#ffffff"),
 	Menu:           ui.Hex("#ffffff"),
-	Text:           ui.Hex("#1f1e1d"),
-	TextSecondary:  ui.Hex("#52514e"),
+	Text:           ui.Hex("#111110"),
+	TextSecondary:  ui.Hex("#5c5b58"),
 	Placeholder:    ui.Hex("#93918c"),
 	Accent:         ui.Hex("#547dd0"),
 	AccentHover:    ui.Hex("#456ec2"),
@@ -183,12 +183,12 @@ var OceanLight = Palette{
 	IconLitFill:    ui.Hex("#c9d8f3"),
 	IconLitShade:   ui.Hex("#a3bcea"),
 	IconLitDetail:  ui.Hex("#5372ac"),
-	Hover:          ui.Hex("#f0f0ef"),
-	Selected:       ui.Hex("#e5e5e3"),
+	Hover:          ui.RGBA(17, 17, 16, 0.05),
+	Selected:       ui.RGBA(17, 17, 16, 0.08),
 	SelectedBorder: ui.RGBA(0, 0, 0, 0.10),
-	Hairline:       ui.Hex("#e4e6ea"),
-	SidebarBorder:  ui.Hex("#e6e6e6"),
-	BtnBorder:      ui.Hex("#dcdcdc"),
+	Hairline:       ui.RGBA(17, 17, 16, 0.10),
+	SidebarBorder:  ui.RGBA(17, 17, 16, 0.08),
+	BtnBorder:      ui.RGBA(17, 17, 16, 0.15),
 	CodeBG:         ui.Hex("#f8f8f6"),
 	QuoteBar:       ui.Hex("#dbd9d4"),
 	SelectionBG:    ui.Hex("#cde2fb"),
@@ -289,12 +289,12 @@ var OceanDark = Palette{
 	IconLitFill:    ui.Hex("#31456a"),
 	IconLitShade:   ui.Hex("#47629c"),
 	IconLitDetail:  ui.Hex("#8ea6d4"),
-	Hover:          ui.Hex("#2c2c2c"),
-	Selected:       ui.Hex("#3a3a3a"),
+	Hover:          ui.RGBA(0xff, 0xff, 0xff, 0.06),
+	Selected:       ui.RGBA(0xff, 0xff, 0xff, 0.10),
 	SelectedBorder: ui.RGBA(0xff, 0xff, 0xff, 0.14),
-	Hairline:       ui.Hex("#333333"),
-	SidebarBorder:  ui.Hex("#303030"),
-	BtnBorder:      ui.Hex("#464646"),
+	Hairline:       ui.RGBA(0xff, 0xff, 0xff, 0.10),
+	SidebarBorder:  ui.RGBA(0xff, 0xff, 0xff, 0.08),
+	BtnBorder:      ui.RGBA(0xff, 0xff, 0xff, 0.16),
 	CodeBG:         ui.Hex("#242424"),
 	QuoteBar:       ui.Hex("#525252"),
 	SelectionBG:    ui.Hex("#2d426b"),
@@ -688,7 +688,7 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	base.Focus = p.Accent
 	base.FocusRingWidth = 2
 	base.FocusRingOffset = 1
-	base.Radius = RadiusMD
+	base.Radius = RadiusSM
 	base.FontSize = FontBody
 	if strings.TrimSpace(fontFamily) == "" {
 		base.Font = DefaultUIFontStack()
@@ -701,12 +701,14 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 }
 
 // DefaultUIFontStack is the chrome stack: sidebar, title bar, menus,
-// settings, and buttons. Bundled Geist leads for Latin and digits; CJK
-// falls through to the platform faces. On macOS, system-ui stays behind
-// PingFang SC so fullwidth punctuation is not shaped with .AppleSystemUIFont.
+// settings, and buttons. On macOS the native system font (SF Pro via system-ui)
+// leads with PingFang SC immediately following for CJK and fullwidth punctuation.
+// Other platforms keep bundled Geist ahead of platform system and CJK fallbacks.
 func DefaultUIFontStack() string {
 	switch runtime.GOOS {
-	case "darwin", "js":
+	case "darwin":
+		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC"
+	case "js":
 		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC"
 	case "windows":
 		return DefaultUIFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, sans-serif"

@@ -354,7 +354,7 @@ func RenderStorageTreemap(
 					ui.Row(c.Key(detailKey+"-ent-rest")).FillWidth().MinWidth(0).
 						Padding(theme.Space4, theme.Space10, 0, theme.Space10).Gap(theme.Space12).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, remLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, remLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine()
 						ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, FormatBytesIEC(remBytes)).

@@ -6418,6 +6418,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if w.IsPageHistoryOpen() {
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
+		if feats := theme.UIFontFeatures(); len(feats) > 0 {
+			root.FontFeatures(feats...)
+		}
 		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
 			notePath := w.historyView.NotePath
@@ -6636,6 +6639,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
+	if feats := theme.UIFontFeatures(); len(feats) > 0 {
+		root.FontFeatures(feats...)
+	}
 	blockui.Probe(root, "workspace-root")
 
 	canEdgeLeft, canEdgeRight, edgeSafeL, edgeSafeR := w.edgeFloat.PrepareFrame(
@@ -6993,7 +6999,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 
 			// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
-			cardLeft := float32(8)
+			cardLeft := theme.Space4
 			if layout.SidebarDocked {
 				cardLeft = 0
 			}
@@ -7006,9 +7012,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				cardBorder = ui.Transparent
 			}
 			if inSettings {
-				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-8, 0)
+				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-theme.Space4, 0)
 				ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
-					Padding(0, 8, 8, cardLeft).Children(func() {
+					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
 					settingsCard := blockui.Elevate(
 						ui.Column(c.Key("stage-settings")).Fill().Radius(theme.RadiusLG).Clip().
 							Background(chrome.Card).Border(1, cardBorder).
@@ -7030,14 +7036,14 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 				}
 			} else {
-				cardHorizMargin := cardLeft + 8
+				cardHorizMargin := cardLeft + theme.Space4
 				effMainW := max(layout.MainWidth-cardHorizMargin, 0)
 				minMainW := float32(0)
 				if !layout.ChatDocked {
 					minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
 				}
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-					Padding(0, 8, 8, cardLeft).Children(func() {
+					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
 					cardElev := theme.ElevationCard
 					if theme.IsSkinActive() && pal.Dark {
 						cardElev = theme.ElevationDialog
@@ -7092,6 +7098,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								}
 
 								noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
+								if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || activeSess != nil) {
+									// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
+									// keep their native glyph and punctuation shapes.
+									noteArea.FontFeatures()
+								}
 								noteArea.Children(func() {
 									switch {
 									case activeStage != nil && !activeStage.FullWindow:

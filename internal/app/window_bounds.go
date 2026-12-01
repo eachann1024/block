@@ -17,8 +17,8 @@ const (
 	MainZoomStepPct    = 10
 	MainZoomDefaultPct = 100
 
-	MainWindowDefaultW = 1100
-	MainWindowDefaultH = 760
+	MainWindowDefaultW = 1280
+	MainWindowDefaultH = 800
 
 	mainBoundsDebounce = 250 * time.Millisecond
 )

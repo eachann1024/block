@@ -458,7 +458,7 @@ func renderStoreSource(c *ui.Context, author, source string, fadeBG ui.Color) {
 		if source == storeSourceOfficial {
 			ui.Row(c).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				DrawDuoSpec(c, plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(pal.Accent))
-				ui.Text(c, theme.Tr("Block 官方", "Official by Block")).FontSize(theme.FontMeta).
+				ui.Text(c, theme.Tr("Block 官方", "Official by Block")).FontSize(theme.FontSmall).
 					FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).MinWidth(0).SingleLine().Ellipsis("…")
 			})
 			return

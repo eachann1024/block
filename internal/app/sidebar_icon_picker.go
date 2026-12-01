@@ -375,7 +375,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		scrollBox.Children(func() {
 			secLabel := func(text string) {
 				ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4).Children(func() {
-					ui.Text(c, text).FontSize(theme.FontMeta).TextColor(pal.MenuMuted).SingleLine()
+					ui.Text(c, text).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine()
 				})
 			}
 			ui.Column(c).FillWidth().Padding(0, iconPickerPadX, theme.Space8, iconPickerPadX).Gap(iconPickerCellGap).Children(func() {

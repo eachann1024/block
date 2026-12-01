@@ -614,7 +614,7 @@ func feedbackProgressPair(sent, total int64) string {
 
 func feedbackMeta(c *ui.Context, text string, color ui.Color) ui.Element {
 	return ui.Text(c, text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-		FontFeatures("tnum").TextColor(color).SingleLine().Shrink(0)
+		FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(color).SingleLine().Shrink(0)
 }
 
 func feedbackFieldLabel(c *ui.Context, text string) {

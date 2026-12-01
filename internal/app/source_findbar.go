@@ -74,7 +74,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					countText = fmt.Sprintf("%d / %d", cur+1, count)
 				}
 				ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, countText).FontSize(theme.FontMeta).TextColor(countColor).FontFeatures("tnum").SingleLine()
+					blockui.ApplyUIFontFeatures(ui.Text(c, countText).FontSize(theme.FontMeta).TextColor(countColor).SingleLine(), "tnum")
 				})
 
 				ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)

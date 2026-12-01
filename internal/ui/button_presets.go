@@ -73,9 +73,14 @@ func BtnConfirm(c *ui.Context, id string, opts PresetOptions) ui.Element {
 	return renderPresetButton(c, id, theme.Tr("确定", "Confirm"), icons.Check, ButtonPrimary, opts)
 }
 
-// BtnCancel renders a secondary cancel button with a close icon.
+// BtnCancel renders a secondary cancel button with a close icon (borderless
+// translucent pill when placed inside a modal dialog).
 func BtnCancel(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("取消", "Cancel"), icons.Close, ButtonSecondary, opts)
+	style := ButtonSecondary
+	if inModal() && opts.Style == nil {
+		style = ButtonModalCancel
+	}
+	return renderPresetButton(c, id, theme.Tr("取消", "Cancel"), icons.Close, style, opts)
 }
 
 // BtnClose renders a secondary close button with a close icon.

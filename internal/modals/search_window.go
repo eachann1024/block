@@ -408,6 +408,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		TextColor(pal.Text).
 		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
 	internalui.Probe(root, "search-window")
+	internalui.ApplyUIFontFeatures(root)
 
 	var scopeTrigger ui.Element
 	activeNotebook := s.activeNotebookPath()

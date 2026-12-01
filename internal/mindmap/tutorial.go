@@ -409,7 +409,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							barH = 4
 						}
 						by := r.Y + r.H - barH
-						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, pal.Hairline.Alpha(0.75), 0)
+						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, pal.Hairline.Over(pal.Paper).Alpha(0.75), 0)
 						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W * progRatio, H: barH}, pal.Accent, 0)
 					})
 					progTrack.HandleInput(func(ev ui.InputEvent) bool {
@@ -571,7 +571,7 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 	// Subtle Ocean Paper dot grid
 	step := float32(36) * scale
 	if step >= 8 {
-		dotCol := pal.Hairline.Alpha(0.8)
+		dotCol := pal.Hairline.Over(pal.Paper).Alpha(0.8)
 		for gx := r.X + step*0.5; gx < r.X+r.W; gx += step {
 			for gy := r.Y + step*0.5; gy < r.Y+r.H; gy += step {
 				p.Fill(ui.Rect{X: gx - 0.8, Y: gy - 0.8, W: 1.6, H: 1.6}, dotCol, 1)

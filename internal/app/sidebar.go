@@ -796,7 +796,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						ic := pal.DuoIconColors(pal.Text)
 						icons.DrawAnimated(c, icons.FolderOpen, theme.IconRow, ic, swHovered || swPressed || p.State.SwitcherOpen)
 					}
-					ui.Text(c, nbTitle).FontSize(theme.FontBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
 						ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning).Tooltip(theme.Tr("当前文件夹已不可用", "Current folder is unavailable"))
 					}
@@ -920,7 +920,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 		})
 		searchBtn.Children(func() {
 			icons.DrawAnimated(c, icons.FindSearch, theme.IconChrome, sIcon, sHov || sPress || p.SearchOpen)
-			ui.Text(c, searchLabel).FontSize(theme.FontBody).
+			ui.Text(c, searchLabel).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 				TextColor(sFG).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		})
 		blockui.Probe(searchBtn, "search-button")
@@ -1001,7 +1001,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 		}
 		c.Key("tree-rename:" + entry.Path)
 		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, indent).Gap(6).AlignItems(ui.Center).
-			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.Accent)
+			Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
 		box.Children(func() {
 			rel := sidebarRelPath(p.ActiveNotebook, entry.Path)
 			if customIcon, ok := p.FileIcons[rel]; ok {
@@ -1064,7 +1064,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 
 	c.Key(rowKey)
 	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
-		AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		FocusRing(false).Role(ui.RoleTreeItem).Selected(highlighted).Label(entry.Name)
 	p.State.TreeDragGate.Attach(btn, entry.Path, treeDragItem{Path: entry.Path, IsDir: entry.IsDir}, blockui.DefaultDragThreshold)
 	if !entry.IsDir {
@@ -1233,7 +1233,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			drawLeadingIcon(highlighted || hovered || menuTarget, false)
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
-		ui.Text(c, rowTitle).FontSize(theme.FontBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Text(c, rowTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if entry.IsDir && !r.Expanded && p.ActiveNote != "" && isSameOrDescendant(p.ActiveNote, entry.Path) {
 			ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 		}

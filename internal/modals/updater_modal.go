@@ -1047,7 +1047,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				Height(theme.UpdaterSourcePopoverHeader).Padding(0, theme.Space6, 0, theme.Space8).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, updaterTr(showEn, "下载线路", "Route")).
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).SingleLine()
 
 				reprobeBtn := ui.ButtonBase(c.Key("updater-source-reprobe")).

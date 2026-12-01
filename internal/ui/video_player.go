@@ -863,10 +863,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
 						} else {
-							ui.Text(c, st.OSDText).
+							ApplyUIFontFeatures(ui.Text(c, st.OSDText).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).FontFeatures("tnum").
-								TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
+								FontWeight(theme.WeightControl).
+								TextColor(pal.ImageOverlayBadgeFG()).SingleLine(), "tnum")
 							if st.OSDHasVolume {
 								volFrac := float32(clampFloat64(st.OSDVolume, 0, 1))
 								bar := ui.Box(c).Width(theme.VideoOSDVolumeBarW).Height(theme.VideoOSDVolumeBarH).
@@ -993,10 +993,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					if darkDock {
 						timeColor = pal.LightboxChromeMutedFG()
 					}
-					ui.Text(c, timeStr).
+					ApplyUIFontFeatures(ui.Text(c, timeStr).
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						FontFeatures("tnum").TextColor(timeColor).SingleLine().Shrink(0).
-						Margin(0, 0, 0, theme.Space4)
+						TextColor(timeColor).SingleLine().Shrink(0).
+						Margin(0, 0, 0, theme.Space4), "tnum")
 				})
 
 				// Right cluster: Mute + Volume slider, Speed selector, Loop, Expand/Fullscreen, Open External.
@@ -1058,10 +1058,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						},
 					})
 					speedBtn.Children(func() {
-						ui.Text(c, rateText).
+						ApplyUIFontFeatures(ui.Text(c, rateText).
 							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightControl).FontFeatures("tnum").
-							TextColor(speedFG).SingleLine()
+							FontWeight(theme.WeightControl).
+							TextColor(speedFG).SingleLine(), "tnum")
 					})
 					if speedBtn.Clicked() {
 						if opts.OnInteract != nil {
@@ -1161,10 +1161,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						}
 						AnimateSurfaceColors(optBtn, bg, ui.Transparent, false)
 						optBtn.Children(func() {
-							ui.Text(c, lbl).
+							ApplyUIFontFeatures(ui.Text(c, lbl).
 								FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								FontWeight(theme.WeightControl).FontFeatures("tnum").
-								TextColor(fg).SingleLine()
+								FontWeight(theme.WeightControl).
+								TextColor(fg).SingleLine(), "tnum")
 						})
 						if optBtn.Clicked() {
 							st.SetBaseRate(target, r, now)
@@ -1334,9 +1334,9 @@ func renderVideoScrubber(
 				Width(tipW).Height(theme.HeightMicro).Center().
 				Radius(theme.RadiusXS).Background(pal.ImageOverlayBadgeBG()).IgnoreInput(true)
 			tip.Children(func() {
-				ui.Text(c, tipText).
+				ApplyUIFontFeatures(ui.Text(c, tipText).
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					FontFeatures("tnum").TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
+					TextColor(pal.ImageOverlayBadgeFG()).SingleLine(), "tnum")
 			})
 		})
 	}

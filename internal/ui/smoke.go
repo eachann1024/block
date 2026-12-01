@@ -146,6 +146,7 @@ func RenderSmokeHUD(c *ui.Context) {
 	pal := theme.Ocean()
 	ui.Overlay(c, func() {
 		layer := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
+		ApplyUIFontFeatures(layer)
 		layer.Children(func() {
 			if pt != nil {
 				r := float32(22)

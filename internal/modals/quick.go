@@ -1853,6 +1853,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 		header := ui.Row(c.Key("quick-header")).FillWidth().Height(44).Shrink(0).
 			Padding(0, 12, 0, 16).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 			Background(headerBG).KeepFocus()
+		internalui.ApplyUIFontFeatures(header)
 		if qnSkin != nil && strings.TrimSpace(qnSkin.BorderAccent) != "" {
 			if borderAccent, err := theme.ParseHexColor(qnSkin.BorderAccent); err == nil {
 				header.BorderWidth(0, 0, 1, 0).BorderColor(borderAccent.Alpha(0.35))
@@ -1989,6 +1990,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				ui.Text(c, notice).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 			})
 		internalui.Elevate(noticeRow, theme.ElevationPopover)
+		internalui.ApplyUIFontFeatures(noticeRow)
 	}
 }
 

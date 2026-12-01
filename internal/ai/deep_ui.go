@@ -700,7 +700,7 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 					}
 				})
 				if d := deepStr(it, "desc", "s", "text"); d != "" {
-					ui.Text(cUI, d).FontSize(theme.FontMeta).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+					ui.Text(cUI, d).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
 				}
 				if pts := deepStrs(it, "pts", "points", "items"); len(pts) > 0 {
 					renderDeepBullets(cUI, pal, fmt.Sprintf("%s-c%d", key, i), pts, fg)

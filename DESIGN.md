@@ -8,9 +8,9 @@
 
 A quiet, compact desktop writing tool: text takes center stage, navigation recedes to the edges, and controls respond on demand. Light mode reads like clean paper; dark mode uses layered neutral graphite. Selection is indicated with a crisp `1px` inner outline (`inset 0 0 0 1px`) paired with a subtle tinted fill—never heavy color blocks, glowing shadows, or gradients.
 
-- **Dedicated views, never stacked**: Settings is a standalone full-window view (left category sidebar `260px`, right canvas for the active category). Clicking a category switches to that single page; **never stack all settings categories into one long scrollable page**.
-- **Minimal copy**: Settings items and menus keep only informative labels—**no redundant subtitle text, obvious explanations, or decorative eyebrow badges**. Body text is never smaller than `14px`.
-- **Flat solid surfaces**: Cards, buttons, inputs, and segmented controls use single-layer hairline borders and solid fills; colored outer glows, heavy drop shadows, and gradient backgrounds are forbidden.
+- **Dedicated views, never stacked**: Settings is a standalone full-window view (left category sidebar `240px`, right card column for the active category). Clicking a category switches to that single page; **never stack all settings categories into one long scrollable page**.
+- **Restrained copy**: Settings items and menus keep labels concise while allowing necessary muted gray helper descriptions when an option needs clarification—avoid decorative eyebrow badges or filler slogans. UI baseline text is `13px`, and full Chinese sentences or labels are never smaller than `12px` (`FontSmall`).
+- **Crisp, lightweight surfaces**: Cards, buttons, inputs, and segmented controls use translucent hairline borders, solid neutral fills, and subtle elevation shadows from `internal/theme/elevation.go`; colored outer glows, heavy drop shadows, and decorative gradients are forbidden.
 
 ---
 
@@ -25,17 +25,17 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 | Settings canvas | `settings-bg` | `#f8f8f8` | `#181818` | Settings main content canvas background |
 | Reading paper / card | `paper` | `#ffffff` | `#181818` (popover/card `#222222`) | Editor paper, settings group cards, white buttons |
 | Menu surface | `menu` | `#ffffff` | `#222222` | Dropdown menus, context menus, popover panels |
-| Primary text | `text-primary` | `#20242c` (editor `#1f1e1d`) | `#ececec` | Headings, body copy, primary form labels |
-| Secondary text | `text-secondary` | `#526071` (editor `#52514e`) | `#b4b4b4` | Helper info, shortcut hints, inactive tabs |
-| Ocean accent | `accent` | `#547dd0` (hover `#3d63b0`) | `#779de8` | Caret, text selection, links, drag drop-line, input focus, primary buttons & switches |
+| Primary text | `text-primary` | `#111110` | `#ececec` | Headings, body copy, primary form labels |
+| Secondary text | `text-secondary` | `#5c5b58` | `#b4b4b4` | Helper info, shortcut hints, inactive tabs |
+| Ocean accent | `accent` | `#547dd0` (hover `#456ec2`) | `#779de8` | Caret, text selection, links, drag drop-line, input focus, switches & accents |
 | Duo icon fill | `icon-fill` | `#dcdcd9` | `#474747` | Neutral gray fill surface in the Duo icon system |
-| Subtle hover fill | `hover` | `#f0f0ef` | `#2c2c2c` | Hover feedback for list rows, buttons, and menu items |
-| Selected surface | `selected` | `#e5e5e3` | `#3a3a3a` | Selected list rows, segmented items, and selected cards |
-| Selected outline | `selected-border` | `rgba(0,0,0,.10)` | `rgba(255,255,255,.12)` | `1px` neutral inner outline for selected items distinguished from hover |
-| Hairline / card border | `hairline` / `border` | `#e4e6ea` (shell divider `#e6e6e6`) | `#292929` (shell divider `#292929`) | Settings card borders and section dividers |
-| Button & control border | `btn-border` | `#dcdcdc` | `#444444` | Secondary buttons, inputs, and keycap borders |
-| Code block background | `code-bg` | `#f3f1ec` | `#242424` | Inline code and code block surface |
-| Blockquote bar | `quote-bar` | `#dbd9d4` | `#484848` | Left vertical bar for blockquotes |
+| Subtle hover fill | `hover` | `rgba(17,17,16,.05)` | `rgba(255,255,255,.06)` | Hover feedback for list rows, buttons, and menu items |
+| Selected surface | `selected` | `rgba(17,17,16,.08)` | `rgba(255,255,255,.10)` | Selected list rows, active chrome buttons, and selected cards |
+| Selected outline | `selected-border` | `rgba(0,0,0,.10)` | `rgba(255,255,255,.14)` | `1px` neutral inner outline for selected items distinguished from hover |
+| Hairline / card border | `hairline` / `border` | `rgba(17,17,16,.10)` (shell divider `rgba(17,17,16,.08)`) | `rgba(255,255,255,.10)` (shell divider `rgba(255,255,255,.08)`) | Settings card borders and section dividers |
+| Button & control border | `btn-border` | `rgba(17,17,16,.15)` | `rgba(255,255,255,.16)` | Secondary buttons, inputs, and keycap borders |
+| Code block background | `code-bg` | `#f8f8f6` | `#242424` | Inline code and code block surface |
+| Blockquote bar | `quote-bar` | `#dbd9d4` | `#525252` | Left vertical bar for blockquotes |
 | Text selection | `selection` | `#cde2fb` (text `#184f95`) | `#2d426b` (text `#9dbcf5`) | Text selection highlight in editor and inputs |
 
 ---
@@ -44,19 +44,20 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 
 | Role | Font Stack | Size / Line Height | Weight |
 | --- | --- | --- | --- |
-| UI & controls | bundled `Geist`, then CJK: macOS `PingFang SC`; Windows `Microsoft YaHei` | `14px / 20px` (baseline) | Regular `400`, controls/nav `460`, group headings `560` |
-| Settings page title | Same as UI stack | `24px / 32px` | `560` |
-| Settings card title | Same as UI stack | `15px / 22px` | `560` |
-| Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` | `16px` (standard reading measure `672px`–`720px`) | `400` |
-| Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `12px / 14px` | `400` / `500` |
+| UI & controls | Platform system-first: macOS `system-ui` (SF Pro with OpenType `ss06`, `ss07`), followed by `PingFang SC`; Windows/Linux bundled `Geist` + `Segoe UI` / `Microsoft YaHei` / `Noto Sans SC` | `13px / 20px` baseline (`FontBody` / `LineBody`); scale: `FontMicro` `10px`, `FontMeta` `11px / 14px`, `FontSmall` `12px / 16px`, `FontTitle` `15px / 20px`, `FontHeading` `16px / 24px`, `FontDisplay` `32px / 36px` | Regular `400` (body/lists/nav), Control `500` (buttons/emphasis), Title `600` (headings/titles) |
+| Settings page title | Same as UI stack | `20px / 28px` (`FontSettingsTitle` / `LineSettingsTitle`) | `600` (`WeightTitle`) |
+| Settings card title | Same as UI stack | `15px / 20px` (`FontTitle` / `LineTitle`) | `600` (`WeightTitle`) |
+| Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `672px`–`720px`) | `400` |
+| Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
 
 ### Layout & Control Baselines
 
-- **Top bar height**: `40px`, with a `260px` left column (aligned with the sidebar, containing window traffic lights and the sidebar toggle button).
-- **Left sidebar width**: `260px`; list row height `32px`, radius referencing `theme.RadiusControl` (`8px`), horizontal padding `0 8px`.
-- **Settings content area**: Background `settings-bg` (`#f8f8f8` / `#181818`), centered container `max-width: 720px`, padding `40px 28px 64px`.
-- **Settings group card**: Background `paper` (`#ffffff` / `#222222`), border `1px solid border` (`#e4e6ea` / `#292929`), radius referencing `theme.RadiusSurface` (`14px`), padding `18px 20px`, row gap `14px–16px`.
-- **Segmented control**: Outer track `background: shell; border: 1px solid border; padding: 3px; gap: 2px`; both the outer track and inner `.seg` items (height `32px–34px`) reference `theme.RadiusControl` (`8px`); active state uses `background: selected; color: text-primary; box-shadow: inset 0 0 0 1px accent`.
+- **Window & paper card shell**: Default first-launch main window size `1280×800` (`WindowMinW` `760`, `WindowMinH` `560`). The floating paper card uses `theme.RadiusLG` (`10px`) with `theme.Space4` (`4px`) outer margin on the right, bottom, and left when the sidebar is collapsed (`0` on the left when docked).
+- **Top bar height**: `36px` (`TitleBarHeight` and `ExternalPathBarHeight`), with macOS traffic lights vertically centered (`TrafficX` `16`, `TrafficY` `11`) and a `240px` left column aligned with the sidebar.
+- **Left sidebar width**: `240px` (`SidebarDefaultWidth`); list row height `32px` (`HeightControl`, `2px` gap), radius `theme.RadiusSM` (`6px`), text `FontBody` (`13px`) / `WeightRegular` (`400`) / `LineBody` (`20px`), leading icon `IconRow` (`16px`).
+- **Default control radius**: Theme default `base.Radius` is `theme.RadiusSM` (`6px`). Radius scale tokens: `RadiusXS` (`4px`), `RadiusBadge` (`5px`), `RadiusSM` (`6px`), `RadiusMD` (`8px`), `RadiusLG` (`10px`), `RadiusXL` (`14px`), `RadiusPill` (`999px`).
+- **Settings layout & cards**: Left category sidebar (`240px`) + right centered card column (`SettingsContentMaxWidth` `880px`, `SettingsRowHeight` `40px`, `SettingsListRowHeight` `44px`) over `settings-bg`. Group cards use `paper` fill, `1px solid hairline` border, `theme.RadiusLG` (`10px`), and subtle elevation shadows.
+- **Buttons, segmented controls & dialogs**: Primary actions use ink-filled buttons; secondary actions use bordered neutral buttons (`1px solid btn-border`). Segmented controls use a quiet track with a white/paper elevated active item (`theme.RadiusSM`). Modal dialogs use `theme.RadiusXL` (`14px`) containers paired with pill-shaped (`theme.RadiusPill`) action buttons.
 - **Three-way provider cards (AI Provider Plan C)**: Keep only **DeepSeek**, **OpenAI Protocol**, and **Claude Protocol** in an equal-width horizontal row; default state `background: shell; border: 1px solid border`; selected state `background: selected; border: 1px solid accent; box-shadow: inset 0 0 0 1px accent`.
 - **Global Pluck Switch**: Every boolean switch across the app must call `internal/ui.Switch` / `SwitchWithOptions` / `TogglePill` (never call `ui.SwitchBase` directly from feature packages). All sizes share a lightweight `28×16` track: ON uses a tinted accent fill (`Accent` at 24% opacity) with a `12px` accent knob; OFF uses `SwitchTrackOff` light gray with a `10px` `SwitchKnobOff` gray knob (no knob shadow or stroke). Primary slots (such as plugin settings titlebars) use `SwitchHero` (same track, `44px` hit height) without text status labels or `PluckDivider`. Covers idle, hover, bidirectional press stretch, starting spinner, error red-outline shake, disabled, and keyboard focus ring—zero idle repaints and respects reduced motion.
 - **Plugin Titlebar Ghost Actions**: Primary action, retry, running, and `⋯` buttons in plugin settings titlebars (including third-party plugins) are locked by the host to lightweight ghost styling (`HeightChrome` `26px`, radius `RadiusSM` `6px`, transparent fill, hover `ShellChrome().Hover`, pressed `Selected`), separated from the switch by a `1×14px` vertical divider. Idle state omits verbose descriptions (showing only a compact `HH:MM` timestamp with full details on hover) and surfaces a red error pill with a detail popover only on warning or error.
@@ -66,7 +67,7 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 
 ## 4. Scheme A Two-Tone Semantic Icons (Duo Icons)
 
-Global menus, sidebars, and settings group icons use **Scheme A two-tone semantic line icons**:
-- **Primary stroke**: `1.5px–1.6px` round-cap stroke inheriting `currentColor` (adapts to primary/secondary text color).
+Global menus, sidebars, and settings group icons use **Scheme A two-tone semantic line icons** (`IconChrome` / `IconRow` `16px`, `IconAction` / `IconInline` `14px`, `IconMicro` `12px`):
+- **Primary stroke**: Authored on a `24px` grid at `1.5px` round-cap stroke (`1.0px` detail) inheriting `currentColor`; `internal/icons` optically compensates stroke widths at `12px–16px` so rendered primary strokes stay crisp at ~`1.28px–1.33px` (`14px–16px`).
 - **Semantic fill**: `#c9d8f3` (dark `#31456a`), marking document surfaces, panel surfaces, or core geometry.
 - **Accent detail stroke**: `#547dd0` (dark `#779de8`), highlighting arrows, plus marks, carets, or active focus cues.

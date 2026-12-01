@@ -80,6 +80,7 @@ func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec Tooltip
 	if pal.Dark || theme.IsSkinActive() {
 		tip.Border(1, pal.TooltipBorder)
 	}
+	ApplyUIFontFeatures(tip)
 	Elevate(tip, theme.ElevationPopover)
 	if spec.Placement == TooltipAbove {
 		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, theme.TooltipOffset, 0)
@@ -145,15 +146,15 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 		styleTooltipSurface(tip, anchor, pal, spec)
 		if len(spec.Rows) == 1 {
 			row := spec.Rows[0]
-			gap := float32(7)
+			gap := theme.TooltipGapDefault
 			if !row.SplitDetail && row.Shortcut == "" && row.Detail != "" {
-				gap = 5
+				gap = theme.TooltipGapCompact
 			}
-			padX := float32(11)
+			padX := theme.TooltipPadXDefault
 			if row.Shortcut != "" && !spec.Pill {
-				padX = 10
+				padX = theme.TooltipPadXCompact
 			}
-			tip.Padding(5, padX, 5, padX).AlignItems(ui.Center).Justify(ui.Center)
+			tip.Padding(theme.TooltipPadY, padX, theme.TooltipPadY, padX).AlignItems(ui.Center).Justify(ui.Center)
 			tip.Children(func() {
 				ui.Row(c).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
 					renderTooltipRow(c, pal, row, spec.Pill)
@@ -168,11 +169,11 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 					if i > 0 {
 						ui.Box(c).Height(1).FillWidth().Background(pal.TooltipDivider)
 					}
-					gap := float32(5)
+					gap := theme.TooltipGapCompact
 					if row.Shortcut != "" || row.SplitDetail {
-						gap = 7
+						gap = theme.TooltipGapDefault
 					}
-					ui.Row(c).Padding(6, 12, 6, 12).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
+					ui.Row(c).Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space12).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
 						renderTooltipRow(c, pal, row, false)
 					})
 				}
@@ -207,7 +208,7 @@ func WrappedTooltip(c *ui.Context, anchor ui.Element, text string) {
 		if width > 2*theme.Space12 {
 			maxWidth = min(maxWidth, width-2*theme.Space12)
 		}
-		tip.MaxWidth(maxWidth).Padding(5, 11)
+		tip.MaxWidth(maxWidth).Padding(theme.TooltipPadY, theme.TooltipPadXDefault)
 		tip.Children(func() {
 			ui.Text(c, text).MinWidth(0).FontSize(theme.FontSmall).
 				FixedLineHeight(theme.LineSmall).TextColor(pal.TooltipPrimaryFG())
@@ -297,7 +298,7 @@ func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Elem
 				}
 				if note != "" {
 					ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(theme.Space2, 0, theme.Space2, 0)
-					ui.Text(c, note).MinWidth(0).FontSize(theme.FontMeta).
+					ui.Text(c, note).MinWidth(0).FontSize(theme.FontSmall).
 						FixedLineHeight(theme.LineMeta).TextColor(pal.TooltipSecondaryFG())
 				}
 			})

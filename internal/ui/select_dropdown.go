@@ -66,14 +66,20 @@ func DropdownSelect(
 	if id != "" {
 		c.Key(id)
 	}
+	trigH := theme.HeightControl
+	trigRad := theme.RadiusMD
+	if inSettingsSection() {
+		trigH = theme.HeightCompact
+		trigRad = theme.RadiusSM
+	}
 	btn := ui.ButtonBase(c).
 		MaxWidth(theme.AIPanelDefaultWidth).
-		Height(theme.HeightControl).
+		Height(trigH).
 		Padding(0, theme.Space10, 0, theme.Space12).
 		AlignItems(ui.Center).
 		Justify(ui.SpaceBetween).
 		Gap(theme.Space8).
-		Radius(theme.RadiusMD).
+		Radius(trigRad).
 		Cursor(ui.CursorPointer).
 		Label(activeLabel)
 	if state.Compact {

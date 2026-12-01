@@ -2109,7 +2109,7 @@ func renderPreviewDiff(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPr
 		if strings.TrimSpace(pv.Before) != "" {
 			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
 				Radius(theme.RadiusMD).Background(pcol.BeforeBG).Border(1, pcol.BeforeBorder).Children(func() {
-				ui.Text(c, theme.Tr("处理前", "Before")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, theme.Tr("处理前", "Before")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 				for _, ln := range splitPreviewLines(pv.Before, 6) {
 					ui.Text(c, ln).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)

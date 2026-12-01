@@ -271,7 +271,7 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 	}
 	spec := blockui.PlaceBelow(anchor).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	popH := min(estimateMenuHeight(navItems)+theme.LineMeta+theme.Space8+1, maxH)
+	popH := min(estimateMenuHeight(navItems)+theme.LineSmall+theme.Space8+1, maxH)
 	ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
 
 	c.Key("titlebar-plugin-menu")
@@ -310,7 +310,7 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 	if kbEvictWarning != "" {
 		// Reserve space for the sticky footer outside the scroll area so the replacement
 		// warning remains visible even when the overflow list scrolls.
-		scrollMaxH = max(scrollMaxH-(theme.LineMeta+theme.Space4+7+theme.MenuGap), theme.MenuItemHeight)
+		scrollMaxH = max(scrollMaxH-(theme.LineSmall+theme.Space4+7+theme.MenuGap), theme.MenuItemHeight)
 	}
 	nextHoveredSlot := ""
 	card.Children(func() {
@@ -426,7 +426,7 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 		if kbEvictWarning != "" {
 			blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
 			ui.Row(c.Key("titlebar-plugin-evict-hint")).FillWidth().Shrink(0).Padding(theme.Space2, theme.Space10).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, kbEvictWarning).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, kbEvictWarning).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.MenuMuted).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 			})
 		}

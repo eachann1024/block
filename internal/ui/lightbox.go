@@ -335,6 +335,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		layer := ui.Column(c.Key(id + "-layer")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
 			Modal().Role(ui.RoleDialog).Label(displayName)
+		ApplyUIFontFeatures(layer)
 		Probe(layer, id)
 
 		local := ui.Local(layer, lightboxLocalKey{}, func() lightboxLocalState {
@@ -1446,6 +1447,7 @@ func renderLightboxShortcutTooltip(c *ui.Context, anchor ui.Element, title strin
 			Background(bg).Border(1, border).Clip().
 			AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).
 			Margin(theme.TooltipOffset, 0, 0, 0)
+		ApplyUIFontFeatures(tip)
 
 		if darkChrome {
 			ElevateLightboxPopover(tip)

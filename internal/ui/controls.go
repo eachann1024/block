@@ -61,7 +61,7 @@ type IconButtonOptions struct {
 func (o IconButtonOptions) metrics() (box, glyph, radius float32) {
 	switch o.Variant {
 	case IconPlain:
-		box, glyph, radius = theme.IconButtonBox, theme.IconButtonGlyph, 6
+		box, glyph, radius = theme.IconButtonBox, theme.IconButtonGlyph, theme.RadiusSM
 	case IconBordered:
 		box, glyph, radius = theme.HeightControl, theme.IconRow, theme.RadiusMD
 	default:
@@ -197,6 +197,8 @@ const (
 	ButtonDanger
 	ButtonSuccess
 	ButtonLink
+	ButtonModalCancel
+	ButtonModalDanger
 )
 
 // ActionButtonOptions configures optional sizing and layout overrides for ActionButtonWithOptions.
@@ -215,6 +217,8 @@ type ActionButtonOptions struct {
 	Width              float32
 	MinWidth           float32
 	PaddingX           float32
+	Radius             float32
+	Pill               bool
 	Grow               float32
 	Shrink             *float32
 	Truncate           bool
@@ -245,27 +249,59 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	if isDisabled {
 		cursor = ui.CursorDefault
 	}
+	inSec := inSettingsSection()
+	inDlg := inModal()
+	inFooter := inModalFooter()
+	pillStyle := opts.Pill || inFooter ||
+		(inDlg && opts.Radius <= 0 && opts.Grow == 0 && !opts.CompactText &&
+			opts.Style != ButtonLink && (opts.Height <= 0 || opts.Height >= theme.HeightCompact))
+
 	h := opts.Height
 	if h <= 0 {
-		h = theme.HeightControl
+		switch {
+		case pillStyle:
+			h = theme.ModalButtonHeight
+		case inSec:
+			h = theme.HeightChrome
+		default:
+			h = theme.HeightControl
+		}
 	}
 	if opts.Style == ButtonLink {
 		h = max(h, theme.HeightCompact)
 	}
 	padX := opts.PaddingX
 	if padX <= 0 && opts.Width <= 0 {
-		padX = theme.Space12
+		switch {
+		case pillStyle:
+			padX = theme.ModalButtonPadX
+		case inSec:
+			padX = theme.Space10
+		default:
+			padX = theme.Space12
+		}
+	}
+	radius := opts.Radius
+	if radius <= 0 {
+		switch {
+		case pillStyle:
+			radius = theme.RadiusPill
+		case inSec || h <= theme.HeightCompact:
+			radius = theme.RadiusSM
+		default:
+			radius = theme.RadiusMD
+		}
 	}
 	a11yLabel := opts.AccessibilityLabel
 	if a11yLabel == "" {
 		a11yLabel = opts.Label
 	}
 	gap := theme.Space6
-	if opts.CompactText {
+	if opts.CompactText || inSec {
 		gap = theme.Space4
 	}
 	btn := ui.ButtonBase(c).Height(h).Gap(gap).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(theme.RadiusMD).Cursor(cursor).Disabled(isDisabled).DimDisabled(false).Label(a11yLabel)
+		Radius(radius).Cursor(cursor).Disabled(isDisabled).DimDisabled(false).Label(a11yLabel)
 	if opts.Width > 0 {
 		btn.Width(opts.Width)
 	} else if padX > 0 {
@@ -290,26 +326,21 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	hasBorder := false
 	switch opts.Style {
 	case ButtonPrimary:
-		fg = pal.AccentText
-		bg = pal.Accent
-		if pressed {
-			bg = pal.AccentPressed
-		} else if hovered {
-			bg = pal.AccentHover
-		}
+		fg, bg = pal.InkPrimaryColors(hovered, pressed)
 	case ButtonAccentOutline, ButtonAccentSoft:
 		fg, bg, bd = accentOutlineColors(pal, opts.Style == ButtonAccentSoft, opts.Loading, hovered, pressed)
 		hasBorder = true
 	case ButtonDanger:
-		fg = pal.Danger
-		bg = pal.DangerSurface
-		if pressed {
-			bg = pal.Danger.Alpha(0.26)
-		} else if hovered {
-			bg = pal.Danger.Alpha(0.18)
+		if inFooter {
+			fg, bg = pal.ModalDangerColors(hovered, pressed)
+		} else {
+			fg, bg, bd = pal.DangerButtonColors(hovered, pressed)
+			hasBorder = true
 		}
-		bd = pal.Danger.Alpha(0.35)
-		hasBorder = true
+	case ButtonModalCancel:
+		fg, bg = pal.ModalCancelColors(hovered, pressed)
+	case ButtonModalDanger:
+		fg, bg = pal.ModalDangerColors(hovered, pressed)
 	case ButtonSuccess:
 		fg = pal.Success
 		bg = pal.SuccessSurface
@@ -338,17 +369,7 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 			bg = pal.Hover
 		}
 	default:
-		fg = pal.Text
-		bg = pal.Card
-		if opts.SecondaryShellBG {
-			bg = pal.Shell
-		}
-		if pressed {
-			bg = pal.Selected
-		} else if hovered {
-			bg = pal.Hover
-		}
-		bd = pal.BtnBorder
+		fg, bg, bd = pal.SecondaryButtonColors(opts.SecondaryShellBG, hovered, pressed)
 		hasBorder = true
 	}
 	AnimateSurfaceColors(btn, bg, bd, hasBorder)
@@ -365,14 +386,14 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	}
 	fontSize, lineHeight := theme.FontBody, theme.LineBody
 	spinnerSize := theme.IconInline
-	if opts.CompactText {
+	if opts.CompactText || inSec || h <= theme.HeightChrome {
 		fontSize, lineHeight = theme.FontSmall, theme.LineSmall
 		spinnerSize = theme.IconMicro
 	}
 	btn.Children(func() {
 		if opts.Loading {
 			spCol := fg
-			if opts.Style == ButtonSecondary || opts.Style == ButtonGhost || opts.Style == ButtonAccentOutline || opts.Style == ButtonAccentSoft {
+			if opts.Style == ButtonSecondary || opts.Style == ButtonGhost || opts.Style == ButtonAccentOutline || opts.Style == ButtonAccentSoft || opts.Style == ButtonModalCancel {
 				spCol = pal.Accent
 			}
 			sp := ui.Spinner(c).FontSize(spinnerSize).TextColor(spCol)
@@ -385,10 +406,14 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		} else if opts.Leading != nil || opts.LeadingCustom != nil {
 			var ic theme.IconColors
 			switch opts.Style {
-			case ButtonPrimary:
+			case ButtonPrimary, ButtonModalDanger:
 				ic = pal.MonoIconColors(fg)
 			case ButtonDanger:
-				ic = pal.TintedIconColors(pal.Danger)
+				if inFooter {
+					ic = pal.MonoIconColors(fg)
+				} else {
+					ic = pal.TintedIconColors(pal.Danger)
+				}
 			case ButtonSuccess:
 				ic = pal.TintedIconColors(pal.Success)
 			default:
@@ -475,7 +500,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	trackH := opts.TrackHeight
 	if trackH <= 0 {
-		trackH = 30
+		trackH = theme.SegmentTrackHeight
 	}
 	trackPad := opts.TrackPadding
 	if trackPad <= 0 {
@@ -483,33 +508,22 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	segH := opts.SegmentHeight
 	if segH <= 0 {
-		segH = 24
+		segH = theme.SegmentItemHeight
 	}
 	segRad := opts.SegmentRadius
 	if segRad <= 0 {
 		segRad = theme.RadiusSM
 	}
-	trackBG := pal.Paper
+	trackBG := pal.SegmentedTrackBG()
 	if opts.CardTrack {
 		trackBG = pal.Card
 	} else if opts.ShellTrack {
 		trackBG = pal.Shell
 	}
-	labelSize, labelLine := theme.FontBody, theme.LineBody
-	darkOrSkin := pal.Dark || theme.IsSkinActive()
-	if opts.Quiet {
-		trackBG = ui.Transparent
-		if darkOrSkin {
-			trackBG = pal.Card
-		}
-		labelSize, labelLine = theme.FontSmall, theme.LineSmall
-	}
+	labelSize, labelLine := theme.FontSmall, theme.LineSmall
 	seg := ui.SegmentedBase(c, active, len(options))
 	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(theme.RadiusMD).
 		Background(trackBG)
-	if opts.Quiet && darkOrSkin {
-		track.Border(1, pal.Hairline)
-	}
 	if opts.FillWidth {
 		track.FillWidth()
 	}
@@ -527,7 +541,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			}
 			disabled := item.IsDisabled() || opt.Disabled
 			if disabled {
-				item.Cursor(ui.CursorDefault).Opacity(0.4)
+				item.Cursor(ui.CursorDefault).Opacity(theme.DisabledOpacity)
 			} else {
 				item.Cursor(ui.CursorPointer)
 			}
@@ -535,20 +549,15 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			pressed := item.Pressed() && !disabled
 			isAct := i == *active
 			bg := ui.Transparent
-			bd := ui.Transparent
-			hasBd := false
 			if isAct {
-				bg = pal.Selected
-				if darkOrSkin {
-					bd = pal.SelectedBorder
-					hasBd = true
-				}
+				bg = pal.SegmentedActiveBG()
+				ElevateSubtle(item)
 			} else if pressed {
 				bg = pal.Selected
 			} else if hovered {
 				bg = pal.Hover
 			}
-			AnimateSurfaceColors(item, bg, bd, hasBd)
+			AnimateSurfaceColors(item, bg, ui.Transparent, false)
 			TactileCard(item, hovered, pressed, isAct, disabled)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
@@ -617,7 +626,7 @@ type MenuItemSpec struct {
 func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	pal := theme.Ocean()
 	if item.Separator {
-		return ui.Box(c).FillWidth().Height(1).Shrink(0).MarginY(3).Background(pal.MenuSeparator)
+		return ui.Box(c).FillWidth().Height(1).Shrink(0).MarginY(theme.MenuSeparatorMarginY).Background(pal.MenuSeparator)
 	}
 	if item.ID != "" {
 		c.Key(item.ID)
@@ -626,9 +635,9 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	if item.Disabled {
 		cursor = ui.CursorDefault
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(10).Gap(8).
+	row := ui.ButtonBase(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).Gap(theme.Space8).
 		AlignItems(ui.Center).Justify(ui.Start).
-		Radius(theme.RadiusMD).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
+		Radius(theme.RadiusSM).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
 	RevealOnHighlight(row, highlighted && !item.Disabled)
 	rawHover := row.Hovered() && !item.SuppressHover
 	hovered := (rawHover || highlighted) && !item.Disabled
@@ -741,13 +750,13 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 	if opts.ID != "" {
 		c.Key(opts.ID + "-confirm-group")
 	}
-	ui.Row(c).Shrink(0).Gap(4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 		cancelID := ""
 		if opts.ID != "" {
 			cancelID = opts.ID + "-cancel"
 			c.Key(cancelID)
 		}
-		cancelBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(7).Shrink(0).Center().
+		cancelBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(theme.InlineConfirmPadX).Shrink(0).Center().
 			Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(cancelText)
 		cancelHover := cancelBtn.Hovered()
 		cancelPress := cancelBtn.Pressed()
@@ -774,7 +783,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			confirmID = opts.ID + "-confirm"
 			c.Key(confirmID)
 		}
-		confirmBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(8).Shrink(0).Center().
+		confirmBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(theme.InlineConfirmPadX).Shrink(0).Center().
 			Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(confirmText)
 		confirmHover := confirmBtn.Hovered()
 		confirmPress := confirmBtn.Pressed()
@@ -792,13 +801,8 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 				confirmFG = pal.Danger
 			}
 		} else {
-			confirmFG = pal.AccentText
-			bg := pal.Accent
-			if confirmPress {
-				bg = pal.AccentPressed
-			} else if confirmHover {
-				bg = pal.AccentHover
-			}
+			var bg ui.Color
+			confirmFG, bg = pal.InkPrimaryColors(confirmHover, confirmPress)
 			confirmBtn.Background(bg)
 		}
 		confirmBtn.Children(func() {
@@ -825,6 +829,7 @@ func MenuSurface(el ui.Element) ui.Element {
 	el.Background(pal.Menu).Radius(theme.RadiusXL).Padding(theme.MenuPadding).Gap(theme.MenuGap).
 		Border(1, pal.MenuBorder.Alpha(0.6)).Cursor(ui.CursorDefault).
 		Transition(PopupTransition())
+	ApplyUIFontFeatures(el)
 	return Elevate(el, theme.ElevationPopover)
 }
 

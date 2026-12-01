@@ -457,7 +457,7 @@ func main() {
 			FullScreen:           resolved.Fullscreen,
 			TitleBarStyle:        mygo.TitleBarHidden,
 			TitleBarHeight:       int(app.TitlebarHeight),
-			TrafficLightPosition: &mygo.Point{X: 16, Y: 13},
+			TrafficLightPosition: &mygo.Point{X: int(theme.TrafficX), Y: int(theme.TrafficY)},
 			BackgroundColor:      "light-dark(#f0f2f4, #14191e)",
 			Content:              ui.View(ws.Render),
 			Page:                 mygo.PageOptions{DevTools: mygo.DevToolsDisabled},

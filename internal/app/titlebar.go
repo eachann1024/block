@@ -309,7 +309,7 @@ func localizeSettingsTabLabel(tab string) string {
 	}
 }
 
-// RenderTitlebar renders the 40px T3-inspired floating-shell title bar
+// RenderTitlebar renders the 36px T3-inspired floating-shell title bar
 // plus any anchored tab context menu or page "More" menu.
 func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	pal := theme.Ocean()
@@ -532,7 +532,7 @@ func renderSourceStatusText(c *ui.Context, status string, isError bool) {
 	if isError {
 		col = pal.Danger
 	}
-	txt := ui.Text(c, status).FontSize(theme.FontMeta).TextColor(col).MaxWidth(140).SingleLine().Ellipsis("…")
+	txt := ui.Text(c, status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(col).MaxWidth(140).SingleLine().Ellipsis("…")
 	if isError {
 		blockui.RichTooltip(c, txt, blockui.TooltipSpec{
 			Danger:    true,
@@ -1373,7 +1373,7 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 			ui.Row(c.Key("sidebar-toggle-pill-label")).Width(labelFullW * pillP).Height(theme.ChromeBoxSize).
 				Shrink(0).AlignItems(ui.Center).Clip().Opacity(textAlpha).Children(func() {
 				ui.Box(c).Width(theme.Space4).Shrink(0)
-				ui.Text(c, labelText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, labelText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 			})
 		}

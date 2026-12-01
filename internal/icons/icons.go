@@ -1,6 +1,7 @@
 package icons
 
 import (
+	"bytes"
 	"fmt"
 	"sync"
 	"time"
@@ -241,16 +242,84 @@ type iconLayers struct {
 	accent *ui.SVG
 }
 
+// strokeBucket selects optical stroke compensation for small 24-grid icons
+// (authored at 1.5 primary / 1.0 detail stroke) so 14–16px icons render with
+// ~1.28–1.33px primary stroke instead of thinning out to <=1.0px.
+type strokeBucket uint8
+
+const (
+	strokeBucketDefault strokeBucket = iota // > 16.5px: 1.5 / 1.0 as authored
+	strokeBucket16                          // 14.5..16.5px: 2.0 / 1.33 (~1.33px at 16px)
+	strokeBucket14                          // 12.5..14.5px: 2.2 / 1.45 (~1.28px at 14px)
+	strokeBucket12                          // <= 12.5px: 2.4 / 1.6 (~1.20px at 12px)
+)
+
+func strokeBucketForSize(size float32) strokeBucket {
+	switch {
+	case size <= 12.5:
+		return strokeBucket12
+	case size <= 14.5:
+		return strokeBucket14
+	case size <= 16.5:
+		return strokeBucket16
+	default:
+		return strokeBucketDefault
+	}
+}
+
+var (
+	svgStroke15 = []byte(`stroke-width="1.5"`)
+	svgStroke10 = []byte(`stroke-width="1"`)
+)
+
+func compensateSVGStroke(raw []byte, bucket strokeBucket) []byte {
+	var primary, detail []byte
+	switch bucket {
+	case strokeBucket16:
+		primary = []byte(`stroke-width="2"`)
+		detail = []byte(`stroke-width="1.33"`)
+	case strokeBucket14:
+		primary = []byte(`stroke-width="2.2"`)
+		detail = []byte(`stroke-width="1.45"`)
+	case strokeBucket12:
+		primary = []byte(`stroke-width="2.4"`)
+		detail = []byte(`stroke-width="1.6"`)
+	default:
+		return raw
+	}
+	if !bytes.Contains(raw, svgStroke15) && !bytes.Contains(raw, svgStroke10) {
+		return raw
+	}
+	out := bytes.ReplaceAll(raw, svgStroke15, primary)
+	out = bytes.ReplaceAll(out, svgStroke10, detail)
+	return out
+}
+
+type svgCacheKey struct {
+	rel    string
+	bucket strokeBucket
+}
+
+type layerCacheKey struct {
+	glyph  Icon
+	bucket strokeBucket
+}
+
 var (
 	svgMu      sync.RWMutex
-	svgCache   = make(map[string]*ui.SVG)
+	svgCache   = make(map[svgCacheKey]*ui.SVG)
 	layerMu    sync.RWMutex
-	layerCache = make(map[Icon]iconLayers)
+	layerCache = make(map[layerCacheKey]iconLayers)
 )
 
 func loadSVG(rel string) *ui.SVG {
+	return loadSVGWithStroke(rel, strokeBucketDefault)
+}
+
+func loadSVGWithStroke(rel string, bucket strokeBucket) *ui.SVG {
+	key := svgCacheKey{rel: rel, bucket: bucket}
 	svgMu.RLock()
-	cached, ok := svgCache[rel]
+	cached, ok := svgCache[key]
 	svgMu.RUnlock()
 	if ok {
 		return cached
@@ -258,17 +327,23 @@ func loadSVG(rel string) *ui.SVG {
 	raw, err := assets.Read(rel)
 	var parsed *ui.SVG
 	if err == nil && len(raw) > 0 {
-		parsed, _ = ui.ParseSVG(raw)
+		data := compensateSVGStroke(raw, bucket)
+		parsed, _ = ui.ParseSVG(data)
 	}
 	svgMu.Lock()
-	svgCache[rel] = parsed
+	svgCache[key] = parsed
 	svgMu.Unlock()
 	return parsed
 }
 
 func loadIconLayers(glyph Icon) iconLayers {
+	return loadIconLayersForBucket(glyph, strokeBucketDefault)
+}
+
+func loadIconLayersForBucket(glyph Icon, bucket strokeBucket) iconLayers {
+	key := layerCacheKey{glyph: glyph, bucket: bucket}
 	layerMu.RLock()
-	cached, ok := layerCache[glyph]
+	cached, ok := layerCache[key]
 	layerMu.RUnlock()
 	if ok {
 		return cached
@@ -277,12 +352,12 @@ func loadIconLayers(glyph Icon) iconLayers {
 	layers := iconLayers{
 		fill:   loadSVG(prefix + ".fill.svg"),
 		shade:  loadSVG(prefix + ".shade.svg"),
-		line:   loadSVG(prefix + ".line.svg"),
-		detail: loadSVG(prefix + ".detail.svg"),
-		accent: loadSVG(prefix + ".accent.svg"),
+		line:   loadSVGWithStroke(prefix+".line.svg", bucket),
+		detail: loadSVGWithStroke(prefix+".detail.svg", bucket),
+		accent: loadSVGWithStroke(prefix+".accent.svg", bucket),
 	}
 	layerMu.Lock()
-	layerCache[glyph] = layers
+	layerCache[key] = layers
 	layerMu.Unlock()
 	return layers
 }
@@ -348,7 +423,7 @@ func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.E
 	if size <= 0 {
 		return ui.Box(c).Size(0, 0).Shrink(0)
 	}
-	layers := loadIconLayers(glyph)
+	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
 	root := ui.Box(c).Size(size, size).Shrink(0)
 	root.Children(func() {
 		if colors.Fill.A > 0 && layers.fill != nil {
@@ -376,7 +451,7 @@ func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColo
 	if size <= 0 {
 		return ui.Box(c).Size(0, 0).Shrink(0)
 	}
-	layers := loadIconLayers(glyph)
+	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
 	root := ui.Box(c).Size(size, size).Shrink(0)
 
 	fillTarget, shadeTarget, lineTarget, detailTarget, accTarget := colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent

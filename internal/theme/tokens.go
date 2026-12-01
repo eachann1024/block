@@ -23,35 +23,36 @@ const (
 )
 
 // Type scale (6 UI steps + editor body). Every UI text uses one of these sizes
-// with its paired line height.
+// with its paired line height. Chinese sentences/labels use at least FontSmall (12).
 const (
-	FontMicro         float32 = 11 // compact monogram badges, micro keycaps, hour-range tags
-	FontMeta          float32 = 12 // shortcut hints, counters, keycaps
-	FontSmall         float32 = 13 // tooltips, secondary lines, compact buttons
-	FontBody          float32 = 14 // controls, list rows, UI body (baseline)
+	FontMicro         float32 = 10 // compact monogram badges, micro keycaps, count pills
+	FontMeta          float32 = 11 // shortcut hints, counters, keycaps, monospace metadata
+	FontSmall         float32 = 12 // tooltips, secondary lines, compact labels, Chinese captions
+	FontBody          float32 = 13 // controls, list rows, UI body (baseline)
 	FontTitle         float32 = 15 // card titles, dialog titles
 	FontEditor        float32 = 15 // editor body copy
-	FontHeading       float32 = 18 // panel headings, empty-state titles
+	FontHeading       float32 = 16 // panel headings, empty-state titles
 	FontSettingsTitle float32 = 20 // settings, plugin & store page titles
 	FontPage          float32 = 24 // large display numbers, about modal title
 	FontDisplay       float32 = 32 // ghost-page title of the no-note empty state
 
-	LineMeta          float32 = 16
-	LineSmall         float32 = 18
+	LineMeta          float32 = 14
+	LineSmall         float32 = 16
 	LineBody          float32 = 20
-	LineTitle         float32 = 22
+	LineTitle         float32 = 20
 	LineEditor        float32 = 24
-	LineHeading       float32 = 26
+	LineHeading       float32 = 24
 	LineSettingsTitle float32 = 28
 	LinePage          float32 = 32
-	LineDisplay       float32 = 40
+	LineDisplay       float32 = 36
 )
 
-// Font weights: 3 UI weights; 500 only for monospace (code, keycaps).
+// Font weights: 3 UI weights (400 body/list/nav, 500 buttons/emphasis, 600 titles);
+// WeightMono (500) for monospace code & keycaps.
 const (
-	WeightRegular = 400 // body copy, values
-	WeightControl = 460 // buttons, nav, emphasised labels
-	WeightTitle   = 560 // titles, headings, strong emphasis
+	WeightRegular = 400 // body copy, list rows, nav rows, values
+	WeightControl = 500 // buttons, active nav, emphasised labels
+	WeightTitle   = 600 // titles, headings, strong emphasis
 	WeightMono    = 500 // monospace only
 )
 
@@ -79,9 +80,9 @@ const (
 
 // Icon size tokens: one size per role, never interpolated.
 const (
-	IconChrome      float32 = 18 // standalone icon buttons (titlebar, panel headers, sidebar footer)
-	IconRow         float32 = 18 // leading icon of list rows (tree, menu, settings nav, search box)
-	IconAction      float32 = 16 // leading icon inside text buttons, menu check glyph
+	IconChrome      float32 = 16 // standalone icon buttons (titlebar, panel headers, sidebar footer)
+	IconRow         float32 = 16 // leading icon of list rows (tree, menu, settings nav, search box)
+	IconAction      float32 = 14 // leading icon inside text buttons, menu check glyph
 	IconMenuCheck           = IconAction
 	IconInline      float32 = 14 // chevrons, close, status, check marks
 	IconMicro       float32 = 12 // icons beside 12px text
@@ -101,14 +102,14 @@ const (
 	SelectCompactMinWidth float32 = 144
 
 	TitleBarTitleMaxWidth float32 = 240
-	ExternalPathBarHeight float32 = 40 // Scheme C top breadcrumb path bar for external files
+	ExternalPathBarHeight float32 = 36 // Scheme C top breadcrumb path bar for external files
 
 	// Settings pages: centred content column, flat sections with hairline rows.
-	SettingsContentMaxWidth float32 = 600
-	// Below-paragraph annotation card content measure (matches SettingsContentMaxWidth).
+	SettingsContentMaxWidth float32 = 880
+	// Below-paragraph annotation card content measure.
 	AnnotBelowContentMaxWidth float32 = 600
-	SettingsRowHeight         float32 = 44
-	SettingsListRowHeight     float32 = 48
+	SettingsRowHeight         float32 = 40
+	SettingsListRowHeight     float32 = 44
 	SettingsSectionTitleH     float32 = 28
 	SettingsSectionGap        float32 = 32
 	SettingsFormLabelWidth    float32 = 72
@@ -198,7 +199,7 @@ const (
 	// Edge hot-zone & floating Sidebar / AI card metrics (Scheme A).
 	EdgeHotZoneWidth     float32 = 8      // outer window-edge pointer sensor width
 	EdgeStripIdleWidth   float32 = 3      // resting colored edge indicator bar width
-	EdgeFloatInset               = Space8 // = stage card side/bottom gutter; floating cards sit flush on the card (top 0)
+	EdgeFloatInset               = Space4 // = stage card side/bottom gutter; floating cards sit flush on the card (top 0)
 	EdgeFloatGutterGap           = Space6
 	EdgeFloatSafeClear   float32 = 10 // minimum clearance between edge strip and 54px handle gutter
 	EdgeFloatHoverBuffer         = Space6
