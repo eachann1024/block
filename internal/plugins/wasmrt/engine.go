@@ -36,6 +36,13 @@ type Engine struct {
 	warmupMu   sync.Mutex
 	warmedUp   bool
 	warmupErr  error
+
+	rtMu      sync.Mutex
+	rt        wazero.Runtime
+	wasiReady bool
+	compiled  wazero.CompiledModule
+	qjsBytes  []byte
+
 	closedOnce sync.Once
 	closeErr   error
 }
@@ -78,32 +85,97 @@ func (e *Engine) runtimeConfig() wazero.RuntimeConfig {
 		WithCompilationCache(e.cache)
 }
 
+// qjsWasm returns the embedded QJS binary, loading it only once per engine so
+// sessions start without re-reading and re-validating the blob.
+func (e *Engine) qjsWasm() ([]byte, error) {
+	e.rtMu.Lock()
+	defer e.rtMu.Unlock()
+	if e.qjsBytes == nil {
+		raw, err := LoadQJSWasm()
+		if err != nil {
+			return nil, err
+		}
+		e.qjsBytes = raw
+	}
+	return e.qjsBytes, nil
+}
+
+// sharedRuntime returns the engine-wide runtime, instantiated with WASI on first use.
+func (e *Engine) sharedRuntime(ctx context.Context) (wazero.Runtime, error) {
+	e.rtMu.Lock()
+	defer e.rtMu.Unlock()
+	if e.rt == nil {
+		e.rt = wazero.NewRuntimeWithConfig(context.Background(), e.runtimeConfig())
+	}
+	if !e.wasiReady {
+		if _, err := wasi_snapshot_preview1.Instantiate(ctx, e.rt); err != nil {
+			return nil, fmt.Errorf("instantiate wasi: %w", err)
+		}
+		e.wasiReady = true
+	}
+	return e.rt, nil
+}
+
+// compileShared compiles the QJS module once and reuses it across sessions.
+func (e *Engine) compileShared(ctx context.Context, wasmBytes []byte) (wazero.CompiledModule, error) {
+	rt, err := e.sharedRuntime(ctx)
+	if err != nil {
+		return nil, err
+	}
+	e.rtMu.Lock()
+	defer e.rtMu.Unlock()
+	if e.compiled != nil {
+		return e.compiled, nil
+	}
+	compiled, err := rt.CompileModule(context.Background(), wasmBytes)
+	if err != nil {
+		return nil, fmt.Errorf("compile wasm module: %w", err)
+	}
+	e.compiled = compiled
+	return compiled, nil
+}
+
 func (e *Engine) Warmup(ctx context.Context) error {
 	e.warmupMu.Lock()
 	defer e.warmupMu.Unlock()
 	if e.warmedUp {
 		return e.warmupErr
 	}
-	wasmBytes, err := LoadQJSWasm()
+	wasmBytes, err := e.qjsWasm()
 	if err != nil {
 		e.warmupErr = err
 		return err
 	}
 	r := wazero.NewRuntimeWithConfig(ctx, e.runtimeConfig())
-	defer func() {
-		_ = r.Close(context.Background())
-	}()
 	compiled, err := r.CompileModule(ctx, wasmBytes)
 	if err == nil {
 		_ = compiled.Close(ctx)
-		e.warmedUp = true
 	}
-	e.warmupErr = err
-	return err
+	_ = r.Close(context.Background())
+	if err == nil {
+		// Keep a compiled module on the shared runtime so restarts skip compilation.
+		_, err = e.compileShared(ctx, wasmBytes)
+	}
+	if err != nil {
+		e.warmupErr = err
+		return err
+	}
+	e.warmedUp = true
+	e.warmupErr = nil
+	return nil
 }
 
 func (e *Engine) Close(ctx context.Context) error {
 	e.closedOnce.Do(func() {
+		e.rtMu.Lock()
+		rt := e.rt
+		e.rt = nil
+		e.compiled = nil
+		e.wasiReady = false
+		e.rtMu.Unlock()
+		if rt != nil {
+			_ = rt.Close(ctx)
+		}
 		if e.cache != nil {
 			e.closeErr = e.cache.Close(ctx)
 		}
@@ -120,7 +192,7 @@ func (e *Engine) StartJS(ctx context.Context, pluginDir, entryRel string, opts S
 	if err != nil {
 		return nil, err
 	}
-	wasmBytes, err := LoadQJSWasm()
+	wasmBytes, err := e.qjsWasm()
 	if err != nil {
 		_ = pluginRoot.Close()
 		return nil, err
@@ -135,7 +207,7 @@ func (e *Engine) StartJS(ctx context.Context, pluginDir, entryRel string, opts S
 		"-m",
 		"-e", bootstrap,
 	}
-	return e.startWasmSession(ctx, pluginRoot, wasmBytes, args, opts)
+	return e.startWasmSession(ctx, pluginRoot, wasmBytes, args, opts, true)
 }
 
 func (e *Engine) StartWasm(ctx context.Context, pluginDir, entryRel string, opts StartOptions) (*Session, error) {
@@ -153,27 +225,31 @@ func (e *Engine) StartWasm(ctx context.Context, pluginDir, entryRel string, opts
 		return nil, err
 	}
 	args := []string{"/plugin/" + cleanRel}
-	return e.startWasmSession(ctx, pluginRoot, wasmBytes, args, opts)
+	return e.startWasmSession(ctx, pluginRoot, wasmBytes, args, opts, false)
 }
 
-func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasmBytes []byte, args []string, opts StartOptions) (*Session, error) {
+func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasmBytes []byte, args []string, opts StartOptions, reuseCompiled bool) (*Session, error) {
 	sessCtx, cancel := context.WithCancel(ctx)
-	r := wazero.NewRuntimeWithConfig(sessCtx, e.runtimeConfig())
 	cleanupOnErr := true
 	defer func() {
 		if cleanupOnErr {
 			cancel()
-			_ = r.Close(context.Background())
 			_ = pluginRoot.Close()
 		}
 	}()
 
-	if _, err := wasi_snapshot_preview1.Instantiate(sessCtx, r); err != nil {
-		return nil, fmt.Errorf("instantiate wasi: %w", err)
-	}
-	compiled, err := r.CompileModule(sessCtx, wasmBytes)
+	r, err := e.sharedRuntime(sessCtx)
 	if err != nil {
-		return nil, fmt.Errorf("compile wasm module: %w", err)
+		return nil, err
+	}
+	var compiled wazero.CompiledModule
+	if reuseCompiled {
+		compiled, err = e.compileShared(sessCtx, wasmBytes)
+	} else if compiled, err = r.CompileModule(sessCtx, wasmBytes); err != nil {
+		err = fmt.Errorf("compile wasm module: %w", err)
+	}
+	if err != nil {
+		return nil, err
 	}
 
 	stdinR, stdinW := newMemPipe(defaultPipeCapacity)
@@ -224,13 +300,15 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 	go func() {
 		defer close(sess.done)
 		defer func() {
-			_ = r.Close(context.Background())
 			_ = pluginRoot.Close()
 			_ = stdoutW.Close()
 			_ = stdinR.Close()
 			cancel()
 		}()
-		_, runErr := r.InstantiateModule(sessCtx, compiled, modCfg)
+		mod, runErr := r.InstantiateModule(sessCtx, compiled, modCfg)
+		if mod != nil {
+			_ = mod.Close(context.Background())
+		}
 		var exitErr *sys.ExitError
 		if errors.As(runErr, &exitErr) && exitErr.ExitCode() == 0 {
 			runErr = nil
