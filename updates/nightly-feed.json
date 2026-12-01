@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T02:49:00.365Z",
-  "latest_version": "1.0.988",
-  "latest_tag": "v1.0.988",
+  "updated_at": "2026-12-01T03:48:04.782Z",
+  "latest_version": "1.0.989",
+  "latest_tag": "v1.0.989",
   "releases": [
+    {
+      "version": "1.0.989",
+      "tag": "v1.0.989",
+      "published_at": "2026-12-01T03:48:03Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.989",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "侧边栏：打开文件夹切换器时，内容不再抖动。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Sidebar: The content no longer jitters when the folder switcher is open."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.989/block-macos-arm64.dmg",
+          "size": 22612449,
+          "sha256": "bac90d3081d24bb1795b177ccd59d839a68fe6620c936c526213227fb86d827b"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.989/block-macos-x64.dmg",
+          "size": 24712307,
+          "sha256": "c96450d99632a9659c0e311789fb3854be2545acf4b33bd8a6db2a8d405e9b86"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.989/block-windows-x64-setup.exe",
+          "size": 19988673,
+          "sha256": "6f9f55c15247eeb05e05ef0ceeb77730b519f6d924abf035c311e85db1a76fbb"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.989/block-linux-x64.deb",
+          "size": 16287948,
+          "sha256": "cee2d31d111354e8e7c78033a1813e3f9ca6a1dcae44fd052abd457b88d7ab1f"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.989/block-linux-x64.AppImage",
+          "size": 30030328,
+          "sha256": "f0bf29d6a9de0c2fcfd3345f464720207f40c7335eab4cfc942966270141d97a"
+        }
+      ]
+    },
     {
       "version": "1.0.988",
       "tag": "v1.0.988",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-macos-arm64.dmg",
-          "size": 22612423,
-          "sha256": "e9d013286f5b99fac263b0fb3160fa75e985206a8b6b21d1e5c50db7af8060c4"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-macos-x64.dmg",
-          "size": 24712210,
-          "sha256": "2605ad5c4d1874e0aaa3dccae78b4489f18862a7181d39ad633a77b534234aa4"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-windows-x64-setup.exe",
-          "size": 19988707,
-          "sha256": "1d90a0922e6090818dfc9301a05ae758fb0cf52e0a9e1eb9ff7accc1283078ab"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-linux-x64.deb",
-          "size": 16288216,
-          "sha256": "5e3263c188764d6575f8d1e3bfe2100d3a1bfc811cc7f0dc0877c1aee27c353f"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.988/block-linux-x64.AppImage",
-          "size": 30030328,
-          "sha256": "f7c96dbc7699695981e0efb3f9b1eb4b2d889cc95f56e2547141225232965c03"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.987",
@@ -1666,45 +1693,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.936",
-      "tag": "v1.0.936",
-      "published_at": "2026-11-24T16:22:06Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.936",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件商店：插件说明文档现已支持播放动态 SVG 图像。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "标题栏：通过标题栏按钮打开 HTML 与 SVG 文件时，现在会正确调用系统默认浏览器，而不是重新激活 Block 窗口。",
-          "编辑器：解决了自动换行快捷键与标题栏按钮的状态冲突，确保按钮的高亮状态与文本的实际换行效果保持同步。",
-          "插件商店：插件说明文档现已支持共享仅有英文版本的 SVG 图片，确保在各语言界面下都能正常显示插图。"
-        ],
-        "other": [
-          "主题：补充了内置字体的底层数据定义。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Store: Plugin READMEs now support playing animated SVG images."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Titlebar: Opening HTML and SVG files from the titlebar button now correctly launches the system default browser instead of reactivating Block.",
-          "Editor: Resolved a state conflict between the soft wrap shortcut and the titlebar button, ensuring the toggle highlight stays in sync with actual line wrapping.",
-          "Plugin Store: Plugin READMEs now support sharing English-only SVG images, ensuring illustrations display properly in localized views."
-        ],
-        "other": [
-          "Themes: Added underlying data definitions for built-in fonts."
-        ]
       },
       "assets": []
     }
