@@ -1024,7 +1024,6 @@ func renderSearchHeaderView(
 	var scopeTrigger ui.Element
 	ui.Row(c.Key("search-header")).FillWidth().Height(searchHeaderHeight).Shrink(0).
 		Padding(0, 16, 0, 16).Gap(10).AlignItems(ui.Center).
-		BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
 		Children(func() {
 			searchIcon := icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 			internalui.Probe(searchIcon, "search-header-icon")
@@ -1419,14 +1418,10 @@ func renderSearchHitRowView(
 	hovered := row.Hovered()
 	pressed := row.Pressed()
 	switch {
-	case selected:
-		row.Background(pal.Selected).Border(1, pal.SelectedBorder)
-	case pressed:
-		row.Background(pal.Selected).Border(1, ui.Transparent)
+	case selected, pressed:
+		row.Background(pal.Selected)
 	case hovered:
-		row.Background(pal.Hover).Border(1, ui.Transparent)
-	default:
-		row.Border(1, ui.Transparent)
+		row.Background(pal.Hover)
 	}
 	internalui.TactileCard(row, hovered, pressed, selected, false)
 
@@ -1482,7 +1477,7 @@ func renderSearchFooter(c *ui.Context, pal theme.Palette, dragWindow bool) {
 	row := ui.Row(c.Key("search-footer")).FillWidth().Height(searchFooterHeight).Shrink(0).
 		Padding(0, 16, 0, 16).Gap(12).AlignItems(ui.Center).
 		Radius(0, 0, searchModalRadius-1, searchModalRadius-1).
-		BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Background(pal.Sidebar)
+		Background(pal.Sidebar)
 	if dragWindow {
 		row.DragWindow()
 	}

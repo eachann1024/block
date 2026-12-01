@@ -61,7 +61,7 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 			}
 			card.Width(width).MaxHeight(height).
 				Left(layout.Offset.X).Top(layout.Offset.Y).Radius(theme.ModalRadius).
-				Background(pal.Menu).Border(1, pal.MenuBorder).
+				Background(pal.Menu).
 				Role(ui.RoleDialog).Label(title).Transition(ModalSpringTransition())
 			Elevate(card, theme.ElevationDialog)
 			Probe(card, id)

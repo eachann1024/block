@@ -329,13 +329,11 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		fg, bg = pal.InkPrimaryColors(hovered, pressed)
 	case ButtonAccentOutline, ButtonAccentSoft:
 		fg, bg, bd = accentOutlineColors(pal, opts.Style == ButtonAccentSoft, opts.Loading, hovered, pressed)
-		hasBorder = true
 	case ButtonDanger:
 		if inFooter {
 			fg, bg = pal.ModalDangerColors(hovered, pressed)
 		} else {
 			fg, bg, bd = pal.DangerButtonColors(hovered, pressed)
-			hasBorder = true
 		}
 	case ButtonModalCancel:
 		fg, bg = pal.ModalCancelColors(hovered, pressed)
@@ -349,8 +347,6 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		} else if hovered {
 			bg = pal.SuccessSurface.Mix(pal.Success, 0.08)
 		}
-		bd = pal.Success.Alpha(0.38)
-		hasBorder = true
 	case ButtonLink:
 		fg = pal.Accent
 		if pressed {
@@ -370,7 +366,6 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 		}
 	default:
 		fg, bg, bd = pal.SecondaryButtonColors(opts.SecondaryShellBG, hovered, pressed)
-		hasBorder = true
 	}
 	AnimateSurfaceColors(btn, bg, bd, hasBorder)
 	TactileButton(btn, hovered, pressed, isDisabled)
@@ -438,27 +433,15 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 
 func accentOutlineColors(pal theme.Palette, soft, loading, hovered, pressed bool) (fg, bg, bd ui.Color) {
 	if loading {
-		return pal.TextSecondary, pal.Card, pal.Hairline
+		return pal.TextSecondary, pal.Hover, ui.Transparent
 	}
 	if pressed {
-		mix := float32(0.14)
-		if soft {
-			mix = 0.16
-		}
-		return pal.Accent, pal.Card.Mix(pal.Accent, mix), pal.Accent
+		return pal.Accent, pal.Accent.Alpha(0.22), ui.Transparent
 	}
 	if hovered {
-		mix := float32(0.08)
-		if soft {
-			mix = 0.12
-		}
-		return pal.Accent, pal.Card.Mix(pal.Accent, mix), pal.Accent
+		return pal.Accent, pal.Accent.Alpha(0.16), ui.Transparent
 	}
-	bg = pal.Card
-	if soft {
-		bg = pal.Card.Mix(pal.Accent, 0.08)
-	}
-	return pal.Accent, bg, pal.Accent.Alpha(0.38)
+	return pal.Accent, pal.Accent.Alpha(0.11), ui.Transparent
 }
 
 type SegmentOption struct {
@@ -827,7 +810,7 @@ func PopupTransition() ui.ElementTransition {
 func MenuSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	el.Background(pal.Menu).Radius(theme.RadiusXL).Padding(theme.MenuPadding).Gap(theme.MenuGap).
-		Border(1, pal.MenuBorder.Alpha(0.6)).Cursor(ui.CursorDefault).
+		Cursor(ui.CursorDefault).
 		Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return Elevate(el, theme.ElevationPopover)

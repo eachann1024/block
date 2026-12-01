@@ -72,21 +72,19 @@ func Chip(c *ui.Context, opts ChipOptions) ui.Element {
 	return btn
 }
 
-// ChipSurface styles a Row as a compact tag/prompt chip container.
+// ChipSurface styles a Row as a compact borderless tag/prompt chip container.
 func ChipSurface(el ui.Element, active bool) ui.Element {
 	pal := theme.Ocean()
 	bg := pal.CodeBG
-	brd := pal.Hairline
 	if active {
 		bg = pal.Hover
-		brd = pal.IconFill
 	}
 	return el.Height(theme.HeightMicro).
 		Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space2).
-		AlignItems(ui.Center).Radius(theme.RadiusSM).Background(bg).Border(1, brd)
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Background(bg)
 }
 
-// BetaBadge renders an Ocean Paper "Beta" status pill for preview plugins/features.
+// BetaBadge renders an Ocean Paper borderless "Beta" status pill for preview plugins/features.
 func BetaBadge(c *ui.Context, compact bool) {
 	pal := theme.Ocean()
 	h := theme.HeightMicro
@@ -95,11 +93,8 @@ func BetaBadge(c *ui.Context, compact bool) {
 		h = theme.KeycapHeight
 		padX = theme.Space6
 	}
-	// Light outline only: no fill, softened warm ring, regular weight.
-	ring := pal.Warning
-	ring.A = ring.A * 9 / 20
 	ui.Row(c).Height(h).PaddingX(padX).Radius(theme.RadiusPill).Shrink(0).
-		Border(1, ring).AlignItems(ui.Center).Children(func() {
+		Background(pal.WarningSurface).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "Beta").
 			FontSize(theme.FontMeta).
 			FixedLineHeight(theme.LineMeta).
@@ -161,7 +156,7 @@ func CommunityBadge(c *ui.Context, compact bool) {
 		padX = theme.Space6
 	}
 	badge := ui.Row(c).Height(h).PaddingX(padX).Radius(theme.RadiusPill).Shrink(0).
-		Border(1, pal.SelectedBorder).AlignItems(ui.Center)
+		Background(pal.MenuHover).AlignItems(ui.Center)
 	badge.Children(func() {
 		ui.Text(c, theme.Tr("社区", "Community")).
 			FontSize(theme.FontMeta).
@@ -183,7 +178,7 @@ func FileExtBadge(c *ui.Context, ext string, active bool) {
 		fg = pal.TextSecondary
 	}
 	ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space4).Radius(theme.RadiusXS).Shrink(0).
-		Background(pal.MenuHover).Border(1, pal.Hairline).AlignItems(ui.Center).Children(func() {
+		Background(pal.MenuHover).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, ext).
 			Font("monospace").
 			FontSize(theme.FontMeta).
@@ -202,7 +197,7 @@ func MetaBadge(c *ui.Context, label string) {
 	}
 	pal := theme.Ocean()
 	ui.Row(c).Height(theme.KeycapHeight).MinWidth(0).MaxWidth(88).PaddingX(theme.Space6).
-		Radius(theme.RadiusXS).Background(pal.MenuHover).Border(1, pal.SelectedBorder).
+		Radius(theme.RadiusXS).Background(pal.MenuHover).
 		AlignItems(ui.Center).Children(func() {
 		ui.Text(c, label).
 			FontSize(theme.FontMeta).

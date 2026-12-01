@@ -109,43 +109,42 @@ func (p Palette) InkPrimaryColors(hovered, pressed bool) (fg, bg ui.Color) {
 }
 
 // SecondaryButtonColors returns foreground, background, and border colours for
-// a secondary button: Paper/Card surface with 1px BtnBorder.
+// a borderless tonal secondary button.
 func (p Palette) SecondaryButtonColors(shellBG, hovered, pressed bool) (fg, bg, bd ui.Color) {
-	base := p.Paper
-	if p.Dark {
-		base = p.Card
-	}
-	if shellBG {
-		base = p.Shell
-	}
 	fg = p.Text
-	bg = base
-	bd = p.BtnBorder
-	if pressed {
-		bg = p.Selected.Over(base)
-	} else if hovered {
-		bg = p.Hover.Over(base)
+	bd = ui.Transparent
+	if p.Dark {
+		switch {
+		case pressed:
+			bg = p.Text.Alpha(0.18)
+		case hovered:
+			bg = p.Text.Alpha(0.13)
+		default:
+			bg = p.Text.Alpha(0.08)
+		}
+		return fg, bg, bd
+	}
+	switch {
+	case pressed:
+		bg = p.Text.Alpha(0.14)
+	case hovered:
+		bg = p.Text.Alpha(0.10)
+	default:
+		bg = p.Text.Alpha(0.06)
 	}
 	return fg, bg, bd
 }
 
 // DangerButtonColors returns foreground, background, and border colours for a
-// secondary-framed danger button: neutral Paper/Card at rest with red text and
-// a low-opacity red border, revealing DangerSurface only on hover/press.
+// borderless soft-tinted danger button.
 func (p Palette) DangerButtonColors(hovered, pressed bool) (fg, bg, bd ui.Color) {
-	base := p.Paper
-	if p.Dark {
-		base = p.Card
-	}
 	fg = p.Danger
-	bg = base
-	bd = p.Danger.Alpha(0.32)
+	bd = ui.Transparent
+	bg = p.DangerSurface
 	if pressed {
-		bg = p.DangerSurface.Mix(p.Danger, 0.16)
-		bd = p.Danger.Alpha(0.56)
+		bg = p.DangerSurface.Mix(p.Danger, 0.24)
 	} else if hovered {
-		bg = p.DangerSurface
-		bd = p.Danger.Alpha(0.44)
+		bg = p.DangerSurface.Mix(p.Danger, 0.14)
 	}
 	return fg, bg, bd
 }
@@ -213,17 +212,28 @@ func (p Palette) SegmentedActiveBG() ui.Color {
 	return p.Paper
 }
 
-// InputSurfaceColors returns background and border colours for single-line and
-// multi-line form inputs.
+// InputSurfaceColors returns borderless tonal background colours for single-line
+// and multi-line form inputs.
 func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd ui.Color) {
-	bg = p.Paper
+	bd = ui.Transparent
+	if p.Dark {
+		switch {
+		case focused:
+			bg = ui.RGBA(0xff, 0xff, 0xff, 0.095)
+		case hovered:
+			bg = ui.RGBA(0xff, 0xff, 0xff, 0.085)
+		default:
+			bg = ui.RGBA(0xff, 0xff, 0xff, 0.065)
+		}
+		return bg, bd
+	}
 	switch {
 	case focused:
-		bd = p.Accent
+		bg = ui.RGBA(17, 17, 16, 0.075)
 	case hovered:
-		bd = p.BtnBorder.Mix(p.Text, 0.18)
+		bg = ui.RGBA(17, 17, 16, 0.07)
 	default:
-		bd = p.BtnBorder
+		bg = ui.RGBA(17, 17, 16, 0.055)
 	}
 	return bg, bd
 }

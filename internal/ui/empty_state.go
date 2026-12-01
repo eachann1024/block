@@ -155,11 +155,10 @@ func GhostRow(c *ui.Context, id, label string, glyph icons.Icon) ui.Element {
 	row := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
 		AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
 	hovered := row.Hovered() || row.Pressed()
-	border, fg, bg := pal.BtnBorder, pal.TextSecondary, ui.Transparent
+	fg, bg := pal.TextSecondary, pal.Hover
 	if hovered {
-		border, fg, bg = pal.IconFill, pal.Text, pal.Hover
+		fg, bg = pal.Text, pal.Selected
 	}
-	row.Border(1, border)
 	AnimateSurfaceColors(row, bg, ui.Transparent, false)
 	row.Children(func() {
 		icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(fg), hovered)

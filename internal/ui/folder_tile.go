@@ -40,7 +40,7 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 	if hov {
 		bg = pal.Hover
 	}
-	AnimateSurfaceColors(tile, bg, pal.Hairline, true)
+	AnimateSurfaceColors(tile, bg, ui.Transparent, false)
 
 	if s.FullName != "" && (s.FullName != s.Name || utf8.RuneCountInString(s.Name) > 16) {
 		RichTooltip(c, tile, TooltipSpec{

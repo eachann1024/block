@@ -409,7 +409,6 @@ func renderSectionItem(
 	onChange func(controlID string, nextValue any, immediate bool),
 	onAction func(actionID string, currentValues map[string]any),
 ) {
-	pal := theme.Ocean()
 	switch {
 	case item.Kind == plugins.KindActions:
 		if fb.SidebarLayout {
@@ -425,7 +424,7 @@ func renderSectionItem(
 	case isStackedOrGroupItem(item):
 		block := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space12, 0)
 		if !fb.SidebarLayout {
-			block.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+			block.Margin(theme.Space4, 0, 0, 0)
 		}
 		block.Children(func() {
 			renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
@@ -443,7 +442,7 @@ func renderSectionItem(
 		}
 		block := ui.Column(c).FillWidth().MinWidth(0).Padding(topPad, 0, bottomPad, 0)
 		if idx > 0 && !fb.SidebarLayout {
-			block.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+			block.Margin(theme.Space4, 0, 0, 0)
 		}
 		block.Children(func() {
 			renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
@@ -821,15 +820,13 @@ func renderItem(
 				PlaceholderColor(pal.Placeholder).
 				Grow(1).
 				MinWidth(0)
+			inBG, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
+			in.Background(inBG)
 			if in.Focused() {
-				in.Background(pal.Card).Border(1, pal.Accent)
+				bui.ApplyInputFocusHalo(in)
 				if bindings != nil && bindings.SetInputFocus != nil {
 					bindings.SetInputFocus(item.ID)
 				}
-			} else if in.Hovered() {
-				in.Background(pal.Shell).Border(1, pal.BtnBorder)
-			} else {
-				in.Background(pal.Shell).Border(1, pal.Hairline)
 			}
 			if item.Kind == plugins.KindSecret && !secretShown {
 				in.Password()

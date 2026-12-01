@@ -183,7 +183,6 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		var in ui.Element
 		ui.Row(c.Key("command-palette-header")).FillWidth().Height(commandPaletteHeaderH).Shrink(0).
 			Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space10).AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
 			Children(func() {
 				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 				in = ui.TextInputBase(c.Key("command-palette-input"), &p.query).
@@ -262,14 +261,10 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					hovered := row.Hovered()
 					pressed := row.Pressed()
 					switch {
-					case selected:
-						row.Background(pal.Selected).Border(1, pal.SelectedBorder)
-					case pressed:
-						row.Background(pal.Selected).Border(1, ui.Transparent)
+					case selected, pressed:
+						row.Background(pal.Selected)
 					case hovered:
-						row.Background(pal.Hover).Border(1, ui.Transparent)
-					default:
-						row.Border(1, ui.Transparent)
+						row.Background(pal.Hover)
 					}
 					blockui.TactileCard(row, hovered, pressed, selected, false)
 					if selected && p.revealSelected {
@@ -332,7 +327,7 @@ func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
 	ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
 		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center).
 		Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner).
-		BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Background(pal.Sidebar).
+		Background(pal.Sidebar).
 		Children(func() {
 			renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
 			enterKey := "↵"

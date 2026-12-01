@@ -383,13 +383,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	fg := pal.TextSecondary
 	switch {
 	case active:
-		blockui.Elevate(pill.Background(pal.Paper).Border(1, chrome.TabBorder), theme.ElevationCard)
+		blockui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
 		fg = pal.Text
 	case hovered || tabCtxOpen || isDropTarget:
-		pill.Background(chrome.Hover).Border(1, ui.Transparent)
+		pill.Background(chrome.Hover)
 		fg = pal.Text
-	default:
-		pill.Border(1, ui.Transparent)
 	}
 
 	closeHover, closeClicked := false, false

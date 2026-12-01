@@ -59,14 +59,11 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		}
 	}
 	query := ctrl.storeQuery
-	border := ui.Transparent
-	if ctrl.storeSearchFocused {
-		border = pal.Accent
-	}
+	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	field := ui.Row(c.Key("app-store-search-field")).
 		Width(theme.StoreSearchFieldWidth).MaxWidthPercent(100).MinWidth(0).Height(theme.HeightControl).
 		Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).Gap(theme.Space4).
-		Radius(theme.RadiusMD).Background(pal.Shell).Border(1, border)
+		Radius(theme.RadiusMD).Background(bg)
 	field.Children(func() {
 		input := ui.TextInput(c.Key("app-store-search"), &query).
 			Grow(1).MinWidth(0).Height(theme.HeightControl).
@@ -264,14 +261,10 @@ func renderStoreCategoryTabs(
 					Label(tab.label).Shrink(0)
 				hovered := btn.Hovered()
 				pressed := btn.Pressed()
-				if active {
-					btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-				} else if pressed {
-					btn.Background(pal.Selected).Border(1, ui.Transparent)
+				if active || pressed {
+					btn.Background(pal.Selected)
 				} else if hovered {
-					btn.Background(pal.Hover).Border(1, ui.Transparent)
-				} else {
-					btn.Border(1, ui.Transparent)
+					btn.Background(pal.Hover)
 				}
 				bui.TactileCard(btn, hovered, pressed, active, false)
 				btn.Children(func() {
@@ -294,7 +287,6 @@ func renderStoreCategoryTabs(
 				}
 			}
 		})
-		ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
 	})
 }
 
@@ -316,12 +308,10 @@ func renderManualInstallRow(c *ui.Context, ctrl *Controller, installingID string
 			Basis(theme.StoreSearchWidth).
 			MaxWidthPercent(100).
 			MinWidth(0)
+		inBG, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
+		in.Background(inBG)
 		if in.Focused() {
-			in.Background(pal.Card).Border(1, pal.Accent)
-		} else if pal.Dark || theme.IsSkinActive() {
-			in.Background(pal.Shell).Border(1, pal.Hairline)
-		} else {
-			in.Background(pal.Shell).Border(1, ui.Transparent)
+			bui.ApplyInputFocusHalo(in)
 		}
 		bui.Probe(in, "app-store-manual-input")
 		if in.Changed() {

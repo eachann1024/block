@@ -7082,17 +7082,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			if !aiEligible {
 				w.syncAIEditorSelectionHidden(activeTab)
 			}
-			cardBorder := chrome.CardBorder
-			if glassActive {
-				cardBorder = ui.Transparent
-			}
 			if inSettings {
 				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-theme.Space4, 0)
 				ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
 					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
 					settingsCard := blockui.Elevate(
 						ui.Column(c.Key("stage-settings")).Fill().Radius(theme.RadiusLG).Clip().
-							Background(chrome.Card).Border(1, cardBorder).
+							Background(chrome.Card).
 							Transition(blockui.SurfaceStageTransition()),
 						theme.ElevationCard,
 					)
@@ -7125,7 +7121,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					}
 					panelCard := blockui.Elevate(
 						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(theme.RadiusLG).Clip().
-							Background(chrome.Card).Border(1, cardBorder),
+							Background(chrome.Card),
 						cardElev,
 					)
 					blockui.Probe(panelCard, "workspace-panel-card")
@@ -7286,13 +7282,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				if scrim.Clicked() {
 					w.ToggleSidebar(vpW)
 				}
-				efPal := pal.EdgeFloat()
 				drawerW := min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, SidebarMinW))
 				c.Key("sidebar-drawer-panel")
 				drawerBox := ui.Row(c).Absolute().
 					Left(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
 					Width(drawerW).Radius(theme.RadiusLG).Clip().
-					Background(pal.Sidebar).Border(1, efPal.CardBorder)
+					Background(pal.Sidebar)
 				if inSettings {
 					drawerBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
 				} else {

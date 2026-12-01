@@ -62,12 +62,11 @@ func ElevateLightboxPopover(el ui.Element) ui.Element {
 	return el
 }
 
-// CardSurface styles el as an Ocean Paper card: card fill, hairline ring,
-// RadiusLG corners and the standard card padding and row gap.
+// CardSurface styles el as an Ocean Paper borderless card surface.
 func CardSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	el.Padding(theme.CardPadY, theme.CardPadX, theme.CardPadY, theme.CardPadX).Gap(theme.CardGap).
-		Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+		Radius(theme.RadiusLG).Background(pal.Card)
 	return el
 }
 
@@ -76,20 +75,20 @@ func Card(c *ui.Context, children func()) ui.Element {
 	return CardSurface(ui.Column(c).FillWidth().MinWidth(0)).Children(children)
 }
 
-// PopoverSurface styles el as a floating popover (link card, image menu,
-// comment composer): menu fill and border, RadiusLG, popover elevation and motion.
+// PopoverSurface styles el as a floating borderless popover (link card, image menu,
+// comment composer): menu fill, RadiusLG, popover elevation and motion.
 func PopoverSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
-	el.Background(pal.Menu).Radius(theme.RadiusLG).Border(1, pal.MenuBorder).Transition(PopupTransition())
+	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return Elevate(el, theme.ElevationPopover)
 }
 
-// FocusedPopoverSurface styles el as a focused floating input popover (such as
-// the annotation composer): menu fill, accent border, RadiusLG, popover elevation and motion.
+// FocusedPopoverSurface styles el as a focused floating input popover: menu fill,
+// RadiusLG, popover elevation and motion.
 func FocusedPopoverSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
-	el.Background(pal.Menu).Radius(theme.RadiusLG).Border(1, pal.Accent).Transition(PopupTransition())
+	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return Elevate(el, theme.ElevationPopover)
 }

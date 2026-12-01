@@ -670,10 +670,14 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	}
 	base.Dark = p.Dark
 	base.Background = p.Paper
-	base.Surface = p.Card
+	if p.Dark {
+		base.Surface = ui.RGBA(0xff, 0xff, 0xff, 0.065)
+	} else {
+		base.Surface = ui.RGBA(17, 17, 16, 0.055)
+	}
 	base.SurfaceHover = p.Hover
 	base.SurfacePressed = p.Selected
-	base.Border = p.Hairline
+	base.Border = ui.Transparent
 	base.Text = p.Text
 	base.TextMuted = p.TextSecondary
 	base.Accent = p.Accent

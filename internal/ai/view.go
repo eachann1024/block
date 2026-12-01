@@ -75,9 +75,6 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 		panel.FillWidth().Grow(1)
 	} else {
 		panel.Width(panelW).Shrink(0)
-		if theme.ActiveSkin() != nil {
-			panel.BorderWidth(0, 0, 0, 1).BorderColor(pal.Hairline)
-		}
 	}
 	if b := panel.Bounds(); b.W > 0 {
 		c.mu.Lock()
@@ -332,7 +329,7 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 			panel.Height(maxH)
 		}
 		panel = bui.Elevate(panel.Padding(theme.MenuPadding).Gap(theme.Space2).
-			Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder).
+			Radius(theme.RadiusXL).Background(pal.Menu).
 			Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
 		type histMenuCursorKey struct{}
@@ -650,7 +647,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	ui.Overlay(cUI, func() {
 		panel := bui.Elevate(ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(x).Top(y).
 			Width(popW).MaxHeight(maxH).Padding(panelPad).Radius(theme.RadiusLG).
-			Background(pal.Menu).Border(1, pal.MenuBorder).Clip().
+			Background(pal.Menu).Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
 		bui.Probe(panel, "ai-deck")
 
@@ -1156,8 +1153,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					rowID := "ai-provider-row-" + p.ID
 					toggleID := "ai-provider-toggle-" + p.ID
 
-					ui.Column(cUI.Key("prov-item-"+p.ID)).FillWidth().MinWidth(0).
-						BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
+					ui.Column(cUI.Key("prov-item-"+p.ID)).FillWidth().MinWidth(0).Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
@@ -1293,8 +1289,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						verTag = theme.Tr("未检测到 CLI", "CLI not found")
 					}
 
-					ui.Column(cUI.Key("ag-item-"+suffix)).FillWidth().MinWidth(0).
-						BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
+					ui.Column(cUI.Key("ag-item-"+suffix)).FillWidth().MinWidth(0).Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
@@ -2253,19 +2248,18 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				})
 
 				ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Radius(theme.RadiusLG).
-					Background(pal.Card).Border(1, pal.Hairline).Clip().Children(func() {
+					Background(pal.Card).Clip().Children(func() {
 					if len(drivers) == 0 {
 						ui.Row(cUI.Key("ai-agent-none")).FillWidth().MinWidth(0).Height(40).PaddingX(14).AlignItems(ui.Center).Children(func() {
 							ui.Text(cUI, theme.Tr("未检测到本机 Agent", "No local agents detected")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						})
 					}
-					for idx, drv := range drivers {
+					for _, drv := range drivers {
 						k := drv
 						suffix := backendProbeSuffix(k)
 						alreadyAdded := backends.Adapters[string(k)].Added
 						lbl := backendLabel(k)
 						rowID := "ai-agent-driver-" + suffix
-						hasNext := idx+1 < len(drivers)
 
 						st, hasSt := statuses[k]
 						badge := ""
@@ -2290,8 +2284,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						}
 
 						btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(14).Gap(10).
-							AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl).
-							BorderWidth(0, 0, boolToBorder(hasNext), 0).BorderColor(pal.Hairline)
+							AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl)
 						hov := btn.Hovered()
 						prs := btn.Pressed()
 						bg := ui.Transparent
@@ -2305,7 +2298,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						btn.Children(func() {
 							ui.Row(cUI).Gap(10).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 								ui.Box(cUI).Size(28, 28).Shrink(0).Center().Radius(theme.RadiusSM).
-									Background(ais.CapsuleBG).Border(1, pal.Hairline).Children(func() {
+									Background(ais.CapsuleBG).Children(func() {
 									icons.Brand(cUI, k, 16, pal.Text)
 								})
 								ui.Text(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
@@ -2386,7 +2379,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 			autoBin, hasAutoBin := resolveAutoCLIBinary(string(selKind))
 			installCmd, loginCmd := AgentDriverGuide(selKind)
 			ui.Column(cUI).FillWidth().MinWidth(0).Padding(10, 12).Gap(8).Radius(theme.RadiusMD).
-				Background(ais.RailBG).Border(1, pal.Hairline).Children(func() {
+				Background(ais.RailBG).Children(func() {
 				statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
 				var actionCmd, tag, binPath string
 				if probing {
@@ -2449,7 +2442,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 				if actionCmd != "" {
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Padding(6, 10).Radius(theme.RadiusSM).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+						Padding(6, 10).Radius(theme.RadiusSM).Background(pal.Card).Children(func() {
 						ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 						cpLbl := theme.Tr("复制", "Copy")
@@ -2524,7 +2517,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 
 			if errMsg != "" {
 				ui.Box(cUI).FillWidth().MinWidth(0).Padding(8, 12).Radius(theme.RadiusMD).
-					Background(pal.DangerSurface).Border(1, pal.Danger.Alpha(0.35)).Children(func() {
+					Background(pal.DangerSurface).Children(func() {
 					ui.Text(cUI, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
@@ -2652,18 +2645,14 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 			hovered := trig.Hovered()
 			pressed := trig.Pressed()
 			bg := ais.CapsuleBG
-			bd := ais.CapsuleBorder
 			if annotOpen {
 				bg = settingsSelectedSurface(pal)
-				bd = pal.SelectedBorder
 			} else if pressed {
 				bg = ais.SelectedBG
-				bd = pal.SelectedBorder
 			} else if hovered {
 				bg = ais.HoverBG
-				bd = pal.ShellChrome().FieldBorderHover
 			}
-			bui.AnimateSurfaceColors(trig, bg, bd, true)
+			bui.AnimateSurfaceColors(trig, bg, ui.Transparent, false)
 			bui.TactileCard(trig, hovered, pressed, false, false)
 			trig.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				c.mu.Lock()
@@ -2762,14 +2751,14 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	ais := pal.AISurface()
 	ui.Overlay(cUI, func() {
 		panel := bui.Elevate(ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(x).Top(y).Width(popW).Height(popH).
-			AlignItems(ui.Stretch).Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder).Clip().
+			AlignItems(ui.Stretch).Radius(theme.RadiusXL).Background(pal.Menu).Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
 		bui.Probe(panel, "annotation-model-menu")
 
 		panel.Children(func() {
 			// 1. Left enabled backend icon rail (recessed surface, full height).
 			ui.Column(cUI).Width(46).Shrink(0).Padding(6, 0).Gap(6).
-				Background(ais.RailBG).BorderWidth(0, 1, 0, 0).BorderColor(pal.Hairline).
+				Background(ais.RailBG).
 				AlignItems(ui.Center).Children(func() {
 				for _, b := range enabledOrder {
 					bk := b
@@ -2860,8 +2849,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 				*annotCursor = len(filteredAnnot) - 1
 			}
 			annotCol.Children(func() {
-				ui.Row(cUI).FillWidth().Height(40).PaddingX(10).Gap(8).AlignItems(ui.Center).
-					BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
+				ui.Row(cUI).FillWidth().Height(40).PaddingX(10).Gap(8).AlignItems(ui.Center).Children(func() {
 					icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 					in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
 						Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
@@ -3025,8 +3013,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							lvIdx = i
 						}
 					}
-					ui.Row(cUI).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
+					ui.Row(cUI).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(cUI, theme.Tr("思考强度", "Thinking")).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 						if bui.SegmentedControl(cUI, "annotation-thinking-compact", &lvIdx, []bui.SegmentOption{
 							{ID: "annotation-thinking-low", Label: "Low"},
@@ -3045,10 +3032,8 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 
 			// 3. Right Thinking Level column in wide mode
 			if widePop {
-				ui.Column(cUI).Width(140).Shrink(0).
-					BorderWidth(0, 0, 0, 1).BorderColor(pal.Hairline).Children(func() {
-					ui.Row(cUI).FillWidth().Height(40).PaddingX(10).AlignItems(ui.Center).
-						BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
+				ui.Column(cUI).Width(140).Shrink(0).Children(func() {
+					ui.Row(cUI).FillWidth().Height(40).PaddingX(10).AlignItems(ui.Center).Children(func() {
 						ui.Text(cUI, theme.Tr("思考强度", "Thinking Level")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 					})
 					ui.Column(cUI).FillWidth().Padding(8).Gap(4).Children(func() {
@@ -3250,7 +3235,7 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 	ais := pal.AISurface()
 	card := ui.Row(cUI.Key("ai-skin-indicator")).FillWidth().Height(36).PaddingX(theme.Space12).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).
-		Background(ais.WellBG).Border(1, accent.Alpha(0.32*opacity))
+		Background(ais.WellBG)
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 4 || r.H <= 4 || p.Preferences().ReduceMotion {
 			return

@@ -28,21 +28,14 @@ const (
 )
 
 func storeListFrame(c *ui.Context, id string) ui.Element {
-	sc := theme.Ocean().StoreCard()
 	return ui.Column(c.Key(id)).FillWidth().MinWidth(0).Padding(storeListPad).
-		Radius(theme.RadiusXL).Border(1, sc.Border).Background(sc.BG)
+		Radius(theme.RadiusXL)
 }
 
-// storeRowDivider draws a hairline that starts at the text column so it never
-// cuts through the rank or icon gutter.
 func storeRowDivider(c *ui.Context, ranked bool) {
-	inset := storeRowPadX + theme.StoreIconBoxSize + theme.Space12
-	if ranked {
-		inset += storeRankWidth + theme.Space12
-	}
-	ui.Row(c).FillWidth().MinWidth(0).Padding(0, storeRowPadX, 0, inset).Shrink(0).Children(func() {
-		ui.Box(c).Grow(1).Height(1).Background(theme.Ocean().StoreCard().Divider)
-	})
+	// Borderless layout: row spacing replaces hairline dividers.
+	_ = c
+	_ = ranked
 }
 
 func renderStoreList(
@@ -192,7 +185,6 @@ func renderStoreSkeleton(c *ui.Context) {
 					bar(theme.StoreIconBoxSize+theme.Space24, theme.HeightControl)
 				}
 			})
-			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
 		})
 		storeListFrame(c, "app-store-skeleton-list").Children(func() {
 			for i := range storeSkeletonRow {

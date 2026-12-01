@@ -400,7 +400,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	}
 	wrap.Children(func() {
 		card := bui.Elevate(ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Radius(theme.RadiusXL).
-			Background(pal.Menu).Border(1, pal.MenuBorder).Clip(), theme.ElevationPopover)
+			Background(pal.Menu).Clip(), theme.ElevationPopover)
 		type pickerNavKey struct{}
 		type pickerNavState struct {
 			lastSelected int
@@ -557,22 +557,13 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Padding(theme.Space12).Gap(theme.Space8).Radius(theme.RadiusXL).
 			Background(ais.ComposerBG)
 		dragOver := shell.FileDragOver()
-		shellBorder := ais.ComposerBorder
-		if dragOver {
-			shellBorder = pal.Accent
-		} else if shell.FocusWithin() {
-			shellBorder = ais.ComposerFocusBorder
-		} else if shell.Hovered() {
-			shellBorder = pal.BtnBorder
-		}
-		shell.Border(1, shellBorder)
 		applyComposerStreamingRim(shell, pal, streaming)
 		var chipOrActionPressed bool
 		shell.Children(func() {
 			if dragOver {
 				ui.Row(cUI.Key("ai-composer-drop-hint")).FillWidth().Height(theme.HeightMicro).
 					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(theme.RadiusSM).Background(ais.TintedSelectedBG).Border(1, pal.Accent).Children(func() {
+					Radius(theme.RadiusSM).Background(ais.TintedSelectedBG).Children(func() {
 					icons.Draw(cUI, icons.Image, theme.IconMicro, pal.DuoIconColors(pal.Accent))
 					ui.Text(cUI, theme.Tr("松开以添加图片或文件", "Drop images or files to attach")).
 						FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()

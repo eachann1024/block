@@ -49,7 +49,6 @@ func KeycapWithOptions(c *ui.Context, label string, opts KeycapOptions) ui.Eleme
 		rad = theme.RadiusXS
 	}
 	bg := pal.Shell
-	bd := pal.BtnBorder
 	fg := pal.TextSecondary
 	if opts.Mono {
 		bg = pal.Keycap().BG
@@ -57,11 +56,10 @@ func KeycapWithOptions(c *ui.Context, label string, opts KeycapOptions) ui.Eleme
 	}
 	if opts.Accent {
 		bg = pal.SelectionBG
-		bd = pal.Accent.Alpha(0.42)
 		fg = pal.SelectionFG
 	}
 	if opts.Recording {
-		bd = pal.Accent
+		bg = pal.Accent.Alpha(0.16)
 		fg = pal.Accent
 	}
 	weight := theme.WeightRegular
@@ -70,7 +68,7 @@ func KeycapWithOptions(c *ui.Context, label string, opts KeycapOptions) ui.Eleme
 	}
 	chip := ui.Row(c).Height(h).Padding(0, padX, 0, padX).
 		Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(rad).Background(bg).Border(1, bd)
+		Radius(rad).Background(bg)
 	if opts.MinWidth > 0 {
 		chip.MinWidth(opts.MinWidth)
 	}

@@ -71,7 +71,7 @@ func StyleTextInput(in ui.Element, height float32) ui.Element {
 		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 		TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
 		FocusRing(false)
-	AnimateSurfaceColors(in, bg, bd, true)
+	AnimateSurfaceColors(in, bg, bd, false)
 	if focused {
 		ApplyInputFocusHalo(in)
 	}
@@ -79,7 +79,7 @@ func StyleTextInput(in ui.Element, height float32) ui.Element {
 }
 
 // TextArea renders a multi-line form field sharing TextInput's RadiusSM corners,
-// 1px BtnBorder, FontBody typography, and focused accent border + outer halo.
+// borderless tonal surface, FontBody typography, and focused outer halo.
 func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 	if opts.ID != "" {
 		c.Key(opts.ID)
@@ -119,7 +119,7 @@ func StyleTextArea(in ui.Element, height float32) ui.Element {
 	if height > 0 {
 		in.Height(height)
 	}
-	AnimateSurfaceColors(in, bg, bd, true)
+	AnimateSurfaceColors(in, bg, bd, false)
 	if focused {
 		ApplyInputFocusHalo(in)
 	}

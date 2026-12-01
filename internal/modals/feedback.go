@@ -861,13 +861,10 @@ func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
 
 func feedbackInputChrome(in ui.Element) {
 	pal := theme.Ocean()
-	switch {
-	case in.Focused():
-		in.Background(pal.Card).Border(1, pal.Accent)
-	case in.Hovered():
-		in.Background(pal.Shell).Border(1, pal.BtnBorder)
-	default:
-		in.Background(pal.Shell).Border(1, pal.Hairline)
+	bg, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
+	in.Background(bg)
+	if in.Focused() {
+		internalui.ApplyInputFocusHalo(in)
 	}
 }
 

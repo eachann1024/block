@@ -573,9 +573,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				if m.PluginHost != nil {
 					pluginNavs := m.PluginHost.NavEntries()
 					if len(pluginNavs) > 0 {
-						ui.Box(c.Key("settings-plugin-divider")).FillWidth().Padding(theme.Space8, theme.Space6).Children(func() {
-							ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
-						})
+						ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
 						baseIdx := len(settingsTabs)
 						installedHeaderRendered := false
 						renderInstalledHeader := func() {
@@ -583,9 +581,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 								return
 							}
 							installedHeaderRendered = true
-							ui.Box(c.Key("settings-store-divider")).FillWidth().Padding(theme.Space8, theme.Space6).Children(func() {
-								ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
-							})
+							ui.Box(c.Key("settings-store-divider")).FillWidth().Height(theme.Space8)
 							ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
 								Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 								ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
@@ -711,9 +707,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			})
 			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
 				Padding(theme.Space8, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space8).Children(func() {
-				if !glassActive {
-					ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
-				}
 				active := tab == "about"
 				navID := "settings-tab-about"
 				title := theme.Tr("关于与隐私", "About & Privacy")
@@ -752,9 +745,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				sbSpec := EffectiveShortcut(st, "toggle_sidebar")
 				ui.Column(c.Key("settings-drawer-footer")).FillWidth().Shrink(0).
 					Padding(theme.Space8, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space8).Children(func() {
-					if !glassActive {
-						ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
-					}
 					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.HeightControl).
 						PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
@@ -1004,7 +994,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		})
 		if listing {
 			ui.Column(c.Key("settings-store-footer")).FillWidth().MinWidth(0).Shrink(0).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
 				ui.Column(c).FillWidth().MaxWidth(contentWidth+2*padX).Padding(theme.Space12, padX, theme.Space16, padX).
 					Children(func() { m.PluginHost.RenderStoreFooter(c) })
 			})
@@ -2076,7 +2065,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 
 		panel := internalui.Elevate(ui.Column(c.Key("font-picker-menu-"+role)).Absolute().Left(x).Top(y).
 			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Radius(theme.RadiusXL).
-			Background(pal.Menu).Border(1, pal.MenuBorder).Clip().
+			Background(pal.Menu).Clip().
 			Transition(internalui.PopoverSpringTransition()), theme.ElevationPopover)
 		internalui.ApplyUIFontFeatures(panel)
 		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
@@ -2085,7 +2074,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
 			ui.Row(c.Key("font-picker-search-bar")).FillWidth().Padding(theme.Space2, theme.Space8, theme.Space6, theme.Space8).Gap(theme.Space8).
-				AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(pal.MenuSeparator).
+				AlignItems(ui.Center).
 				Children(func() {
 					icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 					in := ui.TextInput(c.Key("font-picker-search"), &m.fontQuery).

@@ -77,9 +77,6 @@ func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec Tooltip
 		Enter:    &ui.Motion{},
 		Exit:     &ui.Motion{},
 	}).Radius(radius).Background(pal.TooltipBG).Clip()
-	if pal.Dark || theme.IsSkinActive() {
-		tip.Border(1, pal.TooltipBorder)
-	}
 	ApplyUIFontFeatures(tip)
 	Elevate(tip, theme.ElevationPopover)
 	if spec.Placement == TooltipAbove {

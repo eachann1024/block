@@ -68,29 +68,19 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	})
 }
 
-// SettingsRowFrame styles a settings row with standard minimum height and a
-// subtle top hairline separating sibling rows (never above the first row).
+// SettingsRowFrame styles a borderless settings row with standard minimum height.
 func SettingsRowFrame(el ui.Element) ui.Element {
-	pal := theme.Ocean()
 	if n := len(settingsSectionRows); n > 0 {
-		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
 		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
 			AlignItems(ui.Center).Gap(theme.Space16)
-		if !isFirst {
-			el.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-		}
 		return el
 	}
-	isFirst := settingsStandaloneRows == 0
 	if settingsStandaloneHasTitle {
 		settingsStandaloneRows++
 	}
 	el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
 		AlignItems(ui.Center).Gap(theme.Space16)
-	if !isFirst {
-		el.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-	}
 	return el
 }
 

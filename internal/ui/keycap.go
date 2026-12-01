@@ -228,7 +228,7 @@ func Keycap(c *ui.Context, label string) ui.Element {
 	pal := theme.Ocean()
 	return ui.Row(c).Height(theme.KeycapHeight).Padding(0, theme.KeycapPadX, 0, theme.KeycapPadX).
 		Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(theme.RadiusXS).Background(pal.Shell).Border(1, pal.BtnBorder).
+		Radius(theme.RadiusXS).Background(pal.Shell).
 		Children(func() {
 			ShortcutLabel(c, label, ShortcutLabelStyle{
 				FontSize:   theme.KeycapFontSize,

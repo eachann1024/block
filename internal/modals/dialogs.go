@@ -129,7 +129,7 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 					time.AfterFunc(1450*time.Millisecond, m.requestRedraw)
 				}
 			})
-			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, 0, 0, 0).Gap(theme.Space8).BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).AlignItems(ui.Center).Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					ghIcon := icons.Github
 					if internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
@@ -265,7 +265,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 	internalui.ModalCard(c, "history-modal", title, &open, 780, 560, func() {
 		// Header.
 		ui.Row(c.Key("history-header")).FillWidth().Height(48).PaddingX(20).Gap(theme.Space12).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).
 			Children(func() {
 				noteTitle := filepath.Base(m.historyNotePath)
 				showBadge := true

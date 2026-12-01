@@ -90,29 +90,18 @@ func DropdownSelect(
 
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
-	var bg, borderCol ui.Color
-	hasBorder := !state.Borderless
+	var bg ui.Color
 	if state.Borderless {
 		bg = ui.Transparent
-		borderCol = ui.Transparent
 		if pressed {
 			bg = pal.Selected
 		} else if hovered || open {
 			bg = pal.Hover
 		}
 	} else {
-		borderCol = pal.BtnBorder
-		if open {
-			borderCol = pal.Placeholder
-		}
-		bg = pal.Shell
-		if pressed {
-			bg = pal.Shell.Mix(pal.Text, 0.09)
-		} else if hovered {
-			bg = pal.Shell.Mix(pal.Text, 0.05)
-		}
+		_, bg, _ = pal.SecondaryButtonColors(false, hovered || open, pressed)
 	}
-	AnimateSurfaceColors(btn, bg, borderCol, hasBorder)
+	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	TactileCard(btn, hovered, pressed, open, false)
 
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
