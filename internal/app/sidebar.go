@@ -719,14 +719,16 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				nbPickerTarget := nbPickerEnabled && p.State.IconPickerOpen && p.State.IconPickerAnchor == "footer" &&
 					filepath.Clean(p.State.IconPickerPath) == filepath.Clean(p.ActiveNotebook)
 
-				swPadL := float32(8)
+				// The 1px border is always reserved (transparent when closed) so opening
+				// the menu never shifts the content; paddings are 1px smaller for it.
+				swPadL := float32(7)
 				swGap := float32(8)
 				if nbPickerEnabled {
-					swPadL = 6
+					swPadL = 5
 					swGap = 6
 				}
 				c.Key("notebook-switcher")
-				sw := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(32).Padding(0, 8, 0, swPadL).Gap(swGap).
+				sw := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(32).Padding(0, 7, 0, swPadL).Gap(swGap).
 					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 					Label(nbTitle)
 				swHovered := sw.Hovered()
@@ -739,7 +741,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				} else if swPressed || swHovered {
 					swBG = chrome.Hover
 				}
-				blockui.AnimateSurfaceColors(sw, swBG, swBD, p.State.SwitcherOpen)
+				blockui.AnimateSurfaceColors(sw, swBG, swBD, true)
 				blockui.TactileCard(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
 				var nbIconClicked bool
 				var nbIconRect ui.Rect
