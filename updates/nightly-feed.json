@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T18:14:04.777Z",
-  "latest_version": "1.0.999",
-  "latest_tag": "v1.0.999",
+  "updated_at": "2026-12-01T18:15:44.558Z",
+  "latest_version": "1.0.1000",
+  "latest_tag": "v1.0.1000",
   "releases": [
+    {
+      "version": "1.0.1000",
+      "tag": "v1.0.1000",
+      "published_at": "2026-12-01T18:15:43Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1000",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "设置：设置侧边栏现在会随窗口缩放。",
+          "主题：皮肤未更改深色底色时，会沿用默认深色外壳，只应用强调色。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Settings: The settings sidebar now scales with the window.",
+          "Themes: Skins that leave the dark background unchanged now retain the default dark shell and apply only their accent color."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-macos-arm64.dmg",
+          "size": 24891502,
+          "sha256": "439940db45fce0368a662d9fc702ae841949d1f0a9d3cfe5af681523f5505c3d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-macos-x64.dmg",
+          "size": 26988927,
+          "sha256": "adb19ab88780f17aac88ef26698a6a34d328edbbf0c4959328eea1bd1b14f3aa"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-windows-x64-setup.exe",
+          "size": 22100412,
+          "sha256": "25d6586e2b659bd7e706c6926b069544f77095d8af5dfb04a9d67d5234a34980"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-linux-x64.deb",
+          "size": 17371106,
+          "sha256": "00620d4bccd650c285c36ec8393ffaaab9be25e45c76fe22fee5d11052eb2559"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-linux-x64.AppImage",
+          "size": 31934968,
+          "sha256": "3294b8c209d9834db14b4a42d8496586c766835a7cfeb5e0aebfe9bfc38093c2"
+        }
+      ]
+    },
     {
       "version": "1.0.999",
       "tag": "v1.0.999",
@@ -206,38 +266,7 @@
           "Plugin API: Internal logging for media handling in the plugin interface was added."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-macos-arm64.dmg",
-          "size": 24889160,
-          "sha256": "6f91cfebaa23734eb53808ca37770a894aa387860b3c8f0e96c6564402a87562"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-macos-x64.dmg",
-          "size": 26984902,
-          "sha256": "b6e09b430c0e9db46f6a63938db3d0ac0044f2d87bc7dadbfbd1b90c8423745e"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-windows-x64-setup.exe",
-          "size": 22099596,
-          "sha256": "985ef29bd432dd0b200d067bbb681820afa24287158d4cdcd86846a93523ac09"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-linux-x64.deb",
-          "size": 17367284,
-          "sha256": "219acf3a627b78d3c78718298f2d2279e723c5516f7307ca13f7d8823375ef24"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.999/block-linux-x64.AppImage",
-          "size": 31930872,
-          "sha256": "58d532da5812c824a9cafbf42a47add00cc2f32bdf4de58ea4cc268a5a9d3a67"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.998",
@@ -1851,47 +1880,6 @@
         "fixes": [],
         "other": [
           "Plugin API: The plugin file and network access boundaries are more strictly enforced, and webview staging handles concurrent operations more safely."
-        ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.949",
-      "tag": "v1.0.949",
-      "published_at": "2026-11-27T07:09:47Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.949",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "主题：应用现已支持通用主题皮肤，并移除了内置的塔罗模块。",
-          "插件接口：插件现可使用离线 WebView 阶段并访问 AI 宿主接口。"
-        ],
-        "improvements": [
-          "滚动条：应用内的滚动专用滚动条现采用统一样式，并统一悬停和边缘唤醒行为。",
-          "源码编辑器：源码和 Markdown 源码编辑器现使用滚动专用滚动条。",
-          "大纲：切换刻度后会重新打开大纲，全局视图开关也会保存。"
-        ],
-        "fixes": [],
-        "other": [
-          "速记：为皮肤徽标颜色添加了设计检查标注。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Theme: The app now supports generic theme skins, and the built-in tarot module has been removed.",
-          "Plugin API: Plugins can use an offline WebView stage and access the AI host."
-        ],
-        "improvements": [
-          "Scrollbars: Scroll-only scrollbars now share consistent styling and hover and edge-wake behavior across the app.",
-          "Source Editors: Source and Markdown source editors now use scroll-only scrollbars.",
-          "Outline: Switching ticks reopens the outline, and the global view toggle is saved."
-        ],
-        "fixes": [],
-        "other": [
-          "Quick Notes: The skin badge colours are now annotated for design lint."
         ]
       },
       "assets": []
