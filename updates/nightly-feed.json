@@ -1,10 +1,76 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T08:40:51.827Z",
-  "latest_version": "1.0.996",
-  "latest_tag": "v1.0.996",
+  "updated_at": "2026-12-01T15:25:54.452Z",
+  "latest_version": "1.0.997",
+  "latest_tag": "v1.0.997",
   "releases": [
+    {
+      "version": "1.0.997",
+      "tag": "v1.0.997",
+      "published_at": "2026-12-01T15:25:53Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.997",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "侧边栏：最小宽度可缩至 184 像素，默认宽度仍为 240 像素。",
+          "侧边栏：最小宽度调整为 190 像素。",
+          "侧边栏：最小宽度调整为 210 像素，并移除无效的隐藏搜索文字选项。"
+        ],
+        "fixes": [
+          "AI 对话：模型弹层中的思考档位按钮间距增大。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Sidebar: The minimum width can now be reduced to 184 pixels, while the default remains 240 pixels.",
+          "Sidebar: The minimum width is now 190 pixels.",
+          "Sidebar: The minimum width is now 210 pixels, and the ineffective option to hide search text has been removed."
+        ],
+        "fixes": [
+          "AI Chat: The thinking level buttons in the model dialog now have more spacing."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.997/block-macos-arm64.dmg",
+          "size": 24721272,
+          "sha256": "bf033e03021f397e45bc55d0807ad22d9c1b100f2c8cc060613c1c661c2c426c"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.997/block-macos-x64.dmg",
+          "size": 26830510,
+          "sha256": "7e2d6ac52fea65d78eb73ef0c9c1a895ebaadb0e719b848848856c1f71904301"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.997/block-windows-x64-setup.exe",
+          "size": 21950245,
+          "sha256": "e12e1a7fe3c89e53b3efb6325083ff2f59448593454e78230346441d1b6519e0"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.997/block-linux-x64.deb",
+          "size": 17253000,
+          "sha256": "0e12f6b9a33e226572271de36f575a207116e5c1b23653f173a8e2f032b743fd"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.997/block-linux-x64.AppImage",
+          "size": 31787512,
+          "sha256": "1e1953ca26e9586405ac5cb65368578975630bbd82ffbc1b21cd5ac270237bcb"
+        }
+      ]
+    },
     {
       "version": "1.0.996",
       "tag": "v1.0.996",
@@ -30,38 +96,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.996/block-macos-arm64.dmg",
-          "size": 24720978,
-          "sha256": "2c4d00d392100bbfad4cce1839ec67970ed6b7c2d9a480fffb80200a4d4c646d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.996/block-macos-x64.dmg",
-          "size": 26830716,
-          "sha256": "b2b394c3c5a6727d0e511d167f6b38b722c85199d2c8f4fac76f870b24e28746"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.996/block-windows-x64-setup.exe",
-          "size": 21950238,
-          "sha256": "471546914b107133eb4434296be4038d5a416887a4a5f0ec0940637afeb8e7dc"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.996/block-linux-x64.deb",
-          "size": 17252632,
-          "sha256": "8729ce5a594524ef936a4dbca221274ec975db1880199fe75a9e886502e9418c"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.996/block-linux-x64.AppImage",
-          "size": 31787512,
-          "sha256": "3cd53db8039037ee602e111e45e98d056064c8c0e98a546c055a3d94b789773f"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.995",
@@ -1672,53 +1707,6 @@
           "Editor: The outline popup stays in place during its exit fade."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.946",
-      "tag": "v1.0.946",
-      "published_at": "2026-11-27T04:32:21Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.946",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "主界面搜索：支持在扫描和搜索时检索并显示隐藏文件与文件夹。",
-          "设置：新增显示或隐藏文件与文件夹的切换开关。",
-          "编辑器：在编辑器右侧新增垂直居中的大纲导航轨，方便快速浏览与定位文档结构。"
-        ],
-        "improvements": [
-          "标题栏：将品牌菜单的布局细节与文件夹切换器对齐，并将操作图标更换为刷新图标。"
-        ],
-        "fixes": [
-          "编辑器：打开右侧面板时会自动隐藏右侧大纲导航轨，避免界面内容重叠。",
-          "快捷键：按下 Esc 键现在可以正常关闭打开的下拉选择菜单。",
-          "自动更新：修复了关闭更新源下拉菜单时会导致更新弹窗被意外关闭的问题。"
-        ],
-        "other": [
-          "图标资源：清理了应用中未使用的更新图标资源。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Search: Added support for scanning and displaying hidden files and folders in search results.",
-          "Settings: Added a toggle switch to show or hide hidden files and folders across the workspace.",
-          "Editor: Added a vertically centered outline rail on the right side of the editor for quick document navigation."
-        ],
-        "improvements": [
-          "Title Bar: Aligned the brand menu layout details with the folder switcher and updated the action icon to a refresh icon."
-        ],
-        "fixes": [
-          "Editor: The right-side outline rail now automatically hides when the right edge panel opens to avoid interface overlap.",
-          "Shortcuts: Pressing the Escape key now properly closes open select dropdown menus.",
-          "Updates: Fixed an issue where closing the update source dropdown would unintentionally dismiss the updater dialog."
-        ],
-        "other": [
-          "Icons: Removed unused update icon assets from the application."
-        ]
       },
       "assets": []
     }
