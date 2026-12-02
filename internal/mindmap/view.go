@@ -3661,21 +3661,40 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 
 func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
-	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(theme.HeightLarge).Shrink(0).
-		PaddingX(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space6).
+	glass := theme.GlassShellEnabled()
+	narrow := !fullscreen && st.inlineCardRectValid && st.inlineCardRect.W > 0 && st.inlineCardRect.W < 520
+	hdrH := theme.HeightLarge
+	hdrPadX := theme.Space6
+	hdrGap := theme.Space6
+	if glass {
+		hdrH = theme.GlassCapsuleHeight + theme.Space12
+		hdrPadX = theme.Space8
+		hdrGap = theme.Space6
+		if narrow {
+			hdrPadX = theme.Space4
+			hdrGap = theme.Space4
+		}
+	}
+	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
+		PaddingX(hdrPadX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap).
 		Background(pal.Paper)
 	hdr.HandleInput(swallowScroll)
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
 	}
-	hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
-	})
+	if !glass {
+		hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
+		})
+	}
 	hdr.Children(func() {
 		// Left: Neutral-ring segmented view switcher (导图 / 大纲 / 源码) + Task progress pill.
 		leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 		leftGroup.Children(func() {
 			seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
+			if glass {
+				bui.GlassCapsuleSurface(seg).PaddingX(theme.Space4)
+			}
 			// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
 			// the same way browsers surface tab numbers.
 			scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
@@ -3692,23 +3711,37 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				}
 				for _, tab := range tabs {
 					active := st.View == tab.mode
+					btnRadius := theme.RadiusSM
+					if glass {
+						btnRadius = theme.RadiusPill
+					}
 					btn := ui.ButtonBase(c.Key("mm-tab-"+id+"-"+string(tab.mode))).
-						Height(theme.HeightChrome).PaddingX(theme.Space8).Radius(theme.RadiusSM).
+						Height(theme.HeightChrome).PaddingX(theme.Space8).Radius(btnRadius).
 						AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
+					if narrow {
+						btn.PaddingX(theme.Space6)
+					}
 					hov := btn.Hovered()
 					prs := btn.Pressed()
-					bg := ui.Transparent
-					border := ui.Transparent
 					fg := pal.TextSecondary
-					if active {
-						bg = pal.Selected
-						border = pal.SelectedBorder
-						fg = pal.Text
-					} else if hov || prs {
-						bg = pal.Hover
+					if active || hov || prs {
 						fg = pal.Text
 					}
-					bui.AnimateSurfaceColors(btn, bg, border, active)
+					if glass {
+						if active || hov || prs {
+							bui.GlassControlSurface(btn, hov, prs, active)
+						}
+					} else {
+						bg := ui.Transparent
+						border := ui.Transparent
+						if active {
+							bg = pal.Selected
+							border = pal.SelectedBorder
+						} else if hov || prs {
+							bg = pal.Hover
+						}
+						bui.AnimateSurfaceColors(btn, bg, border, active)
+					}
 					sc := viewShortcutLabel(tab.mode)
 					if !showDigits {
 						bui.TooltipShortcut(c, btn, tab.label, sc)
@@ -3730,6 +3763,9 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 
 		// Right: Context-aware actions tailored to the active view.
 		actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
+		if glass {
+			bui.GlassCapsuleSurface(actions).PaddingX(theme.Space4)
+		}
 		actions.Children(func() {
 			// Undo / Redo chrome buttons in Map and Outline views.
 			if st.View != ViewSource && !cb.ReadOnly {
@@ -5641,8 +5677,16 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 
 	tip := ui.Row(c.Key("mm-link-tip-"+id)).Absolute().Left(tx).Top(ty).
 		MaxWidth(maxTipW).Height(tipH).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).
-		Radius(theme.RadiusMD).Background(bg).Border(1, border).IgnoreInput(true)
-	bui.Elevate(tip, theme.ElevationPopover)
+		IgnoreInput(true)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(tip)
+		if status == LinkStatusBroken {
+			tip.Background(bg).Border(1, border)
+		}
+	} else {
+		tip.Radius(theme.RadiusMD).Background(bg).Border(1, border)
+		bui.Elevate(tip, theme.ElevationPopover)
+	}
 	tip.Children(func() {
 		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(icCol))
 		ui.Text(c, title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
@@ -5657,9 +5701,14 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Node, cb Callbacks) {
 	pal := theme.Ocean()
 	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Absolute().Left(theme.Space10).Bottom(theme.Space10).
-		Height(theme.HeightChrome).PaddingX(theme.Space2).AlignItems(ui.Center).Gap(theme.Space2).
-		Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder))
-	bui.Elevate(bar, theme.ElevationPopover)
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
+	if theme.GlassShellEnabled() {
+		bui.GlassCapsuleSurface(bar)
+	} else {
+		bar.Height(theme.HeightChrome).PaddingX(theme.Space2).
+			Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(bar, theme.ElevationPopover)
+	}
 	bar.Children(func() {
 		renderPillBtn := func(key string, icon icons.Icon, label string, active, warn bool, onClick func()) {
 			btn := ui.ButtonBase(c.Key(key)).
@@ -5740,9 +5789,14 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Absolute().Right(theme.Space10).Bottom(theme.Space10).
-		Height(theme.HeightChrome).PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
-		Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder))
-	bui.Elevate(hud, theme.ElevationPopover)
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
+	if theme.GlassShellEnabled() {
+		bui.GlassCapsuleSurface(hud)
+	} else {
+		hud.Height(theme.HeightChrome).
+			Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(hud, theme.ElevationPopover)
+	}
 	hud.Children(func() {
 		anyFolded := st.hasAnyFolded()
 		foldIcon := icons.FoldAll
@@ -5823,10 +5877,14 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	bar := ui.Row(c.Key("mm-find-bar-"+id)).Absolute().Top(theme.Space8).Right(theme.Space10).
-		Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space6).AlignItems(ui.Center).Gap(theme.Space4).
-		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder).
+		Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
 		Bind(&st.FindBarHandle)
-	bui.Elevate(bar, theme.ElevationPopover)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(bar)
+	} else {
+		bar.PaddingX(theme.Space6).Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(bar, theme.ElevationPopover)
+	}
 	bar.Children(func() {
 		icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
 		prevQuery := st.FindQuery
@@ -6173,9 +6231,13 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 	maxMenuH := max(float32(140), availH-theme.Space12)
 
 	panel := ui.Column(c.Key("mm-exp-menu-"+id)).Absolute().Top(theme.Space6).Right(theme.Space8).
-		Width(228).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
-		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-	bui.Elevate(panel, theme.ElevationPopover)
+		Width(228).MaxHeight(maxMenuH).Padding(theme.MenuPadding)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(panel)
+	} else {
+		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(panel, theme.ElevationPopover)
+	}
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
 		scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
@@ -6414,8 +6476,13 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 
 	panel := ui.Column(c.Key("mm-link-pop-"+id)).Absolute().
 		Width(popW).Padding(theme.Space12).Gap(theme.Space8).
-		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder).
 		Bind(&st.LinkPanelHandle)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(panel)
+	} else {
+		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(panel, theme.ElevationPopover)
+	}
 
 	// Anchor popover cleanly near the target node when in Map view, flipping above if near bottom edge.
 	if st.View == ViewMap && st.LastCanvasW > 0 && st.LastCanvasH > 0 {
@@ -6440,7 +6507,6 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		panel.Top(theme.Space12).Right(theme.Space12)
 	}
 
-	bui.Elevate(panel, theme.ElevationPopover)
 	panel.Children(func() {
 		ui.Text(c, theme.Tr("链接到笔记或网址", "Link to Note or URL")).
 			FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
@@ -6764,9 +6830,13 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		panel.Top(theme.Space8) // opened from the header ? button
 	}
 	panel.
-		Width(356).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8).
-		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-	bui.Elevate(panel, theme.ElevationPopover)
+		Width(356).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(panel)
+	} else {
+		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(panel, theme.ElevationPopover)
+	}
 	panel.Children(func() {
 		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 		hdr.Children(func() {
@@ -6845,9 +6915,13 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 	}
 	pal := theme.Ocean()
 	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(theme.Space12).Right(theme.Space12).
-		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
-		Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-	bui.Elevate(card, theme.ElevationPopover)
+		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4)
+	if theme.GlassShellEnabled() {
+		bui.GlassMenuSurface(card)
+	} else {
+		card.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		bui.Elevate(card, theme.ElevationPopover)
+	}
 	if card.OverlayShortcut(0, ui.KeyEscape) {
 		st.ImportResult = nil
 		st.ImportUndoBefore = ""

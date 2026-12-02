@@ -162,35 +162,70 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 			c.Invalidate()
 		}
 
+		glassShell := theme.GlassShellEnabled()
 		col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
-			Background(pal.Paper).TextColor(pal.Text)
+			TextColor(pal.Text)
+		if !glassShell {
+			col.Background(pal.Paper)
+		}
 		blockui.Probe(col, "plugin-side-panel")
 		col.Children(func() {
-			header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(theme.TitleBarHeight).Shrink(0).
-				Padding(0, theme.Space12, 0, theme.Space16).Gap(theme.Space8).
-				AlignItems(ui.Center).Background(pal.Paper)
+			hdrHeight := theme.TitleBarHeight
+			rightPad := theme.Space12
+			if glassShell {
+				hdrHeight = theme.GlassTopOverlayClear
+				rightPad = theme.Space8
+			}
+			header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
+				Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
+				AlignItems(ui.Center)
+			if !glassShell {
+				header.Background(pal.Paper)
+			}
 			header.Children(func() {
 				if len(panel.Icon.StrokePaths) > 0 {
 					pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 				}
+				titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
+				if glassShell {
+					titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
+				}
 				ui.Text(c, panel.Title).
-					FontSize(theme.FontSmall).
-					FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).
-					TextColor(pal.TextSecondary).
+					FontSize(titleSize).
+					FixedLineHeight(titleLine).
+					FontWeight(titleWeight).
+					TextColor(titleColor).
 					MaxWidth(theme.TitleBarTitleMaxWidth).
 					Shrink(1).
 					MinWidth(0).
 					SingleLine().
 					Ellipsis("…")
 				ui.Spacer(c)
-				closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-					ID:      "plugin-panel-close",
-					Label:   theme.Tr("关闭面板", "Close panel"),
-					Tooltip: theme.Tr("关闭", "Close"),
-				})
-				if closeBtn.Clicked() {
-					h.closePanelLocal(panel.PluginID, panel.ID)
+				renderActions := func() {
+					btnSize := float32(0)
+					btnRad := float32(0)
+					if glassShell {
+						btnSize = theme.GlassCapsuleBtnSize
+						btnRad = theme.RadiusPill
+					}
+					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						ID:      "plugin-panel-close",
+						Label:   theme.Tr("关闭面板", "Close panel"),
+						Tooltip: theme.Tr("关闭", "Close"),
+						Size:    btnSize,
+						Radius:  btnRad,
+					})
+					if closeBtn.Clicked() {
+						h.closePanelLocal(panel.PluginID, panel.ID)
+					}
+				}
+				if glassShell {
+					capRow := blockui.GlassCapsuleSurface(
+						ui.Row(c.Key("plugin-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+					)
+					capRow.Children(renderActions)
+				} else {
+					renderActions()
 				}
 			})
 

@@ -2612,8 +2612,13 @@ func renderChecklistFolderRows(
 		})
 		return
 	}
-	ui.Column(c.Key("plugin-chk-card-"+pluginID+"-"+item.ID)).FillWidth().MinWidth(0).
-		Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Clip().Children(func() {
+	chkCard := ui.Column(c.Key("plugin-chk-card-"+pluginID+"-"+item.ID)).FillWidth().MinWidth(0).Clip()
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(chkCard)
+	} else {
+		chkCard.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+	}
+	chkCard.Children(func() {
 		for idx, opt := range rows {
 			o := opt
 			rowID := fmt.Sprintf("plugin-chk-%s-%s-%s", pluginID, item.ID, o.Value)

@@ -1358,6 +1358,9 @@ func renderSearchBodyView(
 			pt := float32(6)
 			if hasRows {
 				pt = 10
+				if theme.GlassShellEnabled() {
+					pt = theme.GlassGroupGap
+				}
 			}
 			hasRows = true
 			ui.Row(c).FillWidth().Shrink(0).Padding(pt, 12, 2, 12).Gap(theme.Space8).
@@ -1370,10 +1373,23 @@ func renderSearchBodyView(
 					})
 				}
 			})
-			for _, ix := range indices {
-				meta := hitMetaAt(st, ix, hits[ix], query)
-				renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
-				rowOrder++
+			if theme.GlassShellEnabled() {
+				gl := pal.Glass(false)
+				ui.Column(c).FillWidth().Padding(theme.Space4).Gap(theme.Space2).
+					Radius(theme.RadiusMenuG).Background(gl.ControlBG).Border(1, gl.ControlBorder).
+					Children(func() {
+						for _, ix := range indices {
+							meta := hitMetaAt(st, ix, hits[ix], query)
+							renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
+							rowOrder++
+						}
+					})
+			} else {
+				for _, ix := range indices {
+					meta := hitMetaAt(st, ix, hits[ix], query)
+					renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
+					rowOrder++
+				}
 			}
 		}
 	})
@@ -1416,16 +1432,29 @@ func renderSearchHitRowView(
 		label = filepath.Base(hit.Path)
 	}
 
+	rowRadius := float32(theme.RadiusMD)
+	if theme.GlassShellEnabled() {
+		rowRadius = theme.RadiusListG
+	}
 	row := ui.ButtonBase(c.Key(rowKey)).FillWidth().Padding(8, 12, 8, 12).Gap(2).
-		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label).
+		Radius(rowRadius).Cursor(ui.CursorPointer).TabStop(false).Label(label).
 		Transition(internalui.CascadeItemTransition(orderIdx, false))
 	hovered := row.Hovered()
 	pressed := row.Pressed()
-	switch {
-	case selected, pressed:
-		row.Background(pal.Selected)
-	case hovered:
-		row.Background(pal.Hover)
+	if theme.GlassShellEnabled() {
+		switch {
+		case selected, pressed:
+			internalui.GlassListSelectedSurface(row)
+		case hovered:
+			row.Background(pal.Glass(false).ControlHoverBG)
+		}
+	} else {
+		switch {
+		case selected, pressed:
+			row.Background(pal.Selected)
+		case hovered:
+			row.Background(pal.Hover)
+		}
 	}
 	internalui.TactileCard(row, hovered, pressed, selected, false)
 
@@ -1479,9 +1508,15 @@ func renderSearchHitRowView(
 
 func renderSearchFooter(c *ui.Context, pal theme.Palette, dragWindow bool) {
 	row := ui.Row(c.Key("search-footer")).FillWidth().Height(searchFooterHeight).Shrink(0).
-		Padding(0, 16, 0, 16).Gap(12).AlignItems(ui.Center).
-		Radius(0, 0, searchModalRadius-1, searchModalRadius-1).
-		Background(pal.Sidebar)
+		Padding(0, 16, 0, 16).Gap(12).AlignItems(ui.Center)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		row.Radius(0, 0, theme.RadiusSlab-1, theme.RadiusSlab-1).
+			Background(g.ControlBG).BorderWidth(1, 0, 0, 0).BorderColor(g.ControlBorder)
+	} else {
+		row.Radius(0, 0, searchModalRadius-1, searchModalRadius-1).
+			Background(pal.Sidebar)
+	}
 	if dragWindow {
 		row.DragWindow()
 	}

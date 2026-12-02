@@ -399,8 +399,12 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		wrap.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}
 	wrap.Children(func() {
-		card := bui.Elevate(ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Radius(theme.RadiusXL).
-			Background(pal.Menu).Clip(), theme.ElevationPopover)
+		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Clip()
+		if theme.GlassShellEnabled() {
+			card = bui.GlassMenuSurface(card)
+		} else {
+			card = bui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
+		}
 		type pickerNavKey struct{}
 		type pickerNavState struct {
 			lastSelected int
@@ -543,6 +547,9 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	}
 
 	padTop := theme.Space8
+	if theme.GlassShellEnabled() {
+		padTop = theme.GlassGroupGap
+	}
 	if pickerOpen && !centered {
 		padTop = 0
 	}
@@ -565,9 +572,13 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		var chipOrActionPressed bool
 		shell.Children(func() {
 			if dragOver {
+				dropRadius := theme.RadiusSM
+				if theme.GlassShellEnabled() {
+					dropRadius = theme.RadiusListG
+				}
 				ui.Row(cUI.Key("ai-composer-drop-hint")).FillWidth().Height(theme.HeightMicro).
 					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(theme.RadiusSM).Background(ais.TintedSelectedBG).Children(func() {
+					Radius(dropRadius).Background(ais.TintedSelectedBG).Children(func() {
 					icons.Draw(cUI, icons.Image, theme.IconMicro, pal.DuoIconColors(pal.Accent))
 					ui.Text(cUI, theme.Tr("松开以添加图片或文件", "Drop images or files to attach")).
 						FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()

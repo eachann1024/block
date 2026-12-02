@@ -332,11 +332,16 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 		layer.Children(func() {
 			card := ui.Column(c.Key("mm-tut-card-"+id)).
 				Width(modalW).Padding(theme.Space16, theme.Space20, theme.Space16, theme.Space20).
-				Gap(theme.Space12).Radius(theme.RadiusXL).
-				Background(pal.Menu).Border(1, pal.MenuBorder).
 				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide")).
 				Transition(bui.ModalSpringTransition())
-			bui.Elevate(card, theme.ElevationDialog)
+			if theme.GlassShellEnabled() {
+				card.Gap(theme.GlassGroupGap)
+				bui.GlassModalSurface(card)
+			} else {
+				card.Gap(theme.Space12).Radius(theme.RadiusXL).
+					Background(pal.Menu).Border(1, pal.MenuBorder)
+				bui.Elevate(card, theme.ElevationDialog)
+			}
 			bui.Probe(card, "mm-tut-card-"+id)
 
 			if card.PressedOutside() {
@@ -368,9 +373,15 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 
 				// 2. Clean 16:9 Motion Canvas video stage.
 				stage := ui.Box(c.Key("mm-tut-stage-"+id)).
-					Size(stageW, stageH).Radius(theme.RadiusLG).
-					Background(pal.SettingsBG).Border(1, pal.Hairline).
+					Size(stageW, stageH).
+					Background(pal.SettingsBG).
 					Cursor(ui.CursorPointer).Clip()
+				if theme.GlassShellEnabled() {
+					g := pal.Glass(false)
+					stage.Radius(theme.RadiusMenuG).Border(1, g.SettingsCardBorder)
+				} else {
+					stage.Radius(theme.RadiusLG).Border(1, pal.Hairline)
+				}
 				stage.Children(func() {
 					// Always mount ui.Video when a player exists: MyGo's video engine stays
 					// held (and never becomes Ready) until ui.Video attaches it to the frame.
@@ -389,9 +400,13 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					// Minimal pause badge when paused.
 					if !playing {
 						ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
-							badge := ui.Box(c).Size(theme.HeightLarge+theme.Space8, theme.HeightLarge+theme.Space8).
-								Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
-							bui.Elevate(badge, theme.ElevationPopover)
+							badge := ui.Box(c).Size(theme.HeightLarge+theme.Space8, theme.HeightLarge+theme.Space8)
+							if theme.GlassShellEnabled() {
+								bui.GlassMenuSurface(badge).Radius(theme.RadiusPill)
+							} else {
+								badge.Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
+								bui.Elevate(badge, theme.ElevationPopover)
+							}
 							badge.Draw(func(p *ui.Painter, r ui.Rect) {
 								drawPlayGlyph(p, r, pal.Text)
 							})
@@ -443,23 +458,31 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							keyTip := mmShortcutLabel(chapter.KeyZh, chapter.KeyEn)
 
 							btn := ui.ButtonBase(c.Key("mm-tut-ch-"+id+"-"+chapter.En)).
-								Height(theme.HeightCompact).PaddingX(theme.Space10).Radius(theme.RadiusMD).
+								Height(theme.HeightCompact).PaddingX(theme.Space10).
 								Center().Cursor(ui.CursorPointer).Shrink(0).Label(lbl)
-							hov := btn.Hovered() || btn.Pressed()
-							bg := ui.Transparent
-							border := ui.Transparent
+							hov := btn.Hovered()
+							prs := btn.Pressed()
 							fg := pal.TextSecondary
 							wt := theme.WeightRegular
 							if isActive {
-								bg = pal.Selected
-								border = pal.SelectedBorder
 								fg = pal.Text
 								wt = theme.WeightControl
-							} else if hov {
-								bg = pal.Hover
+							} else if hov || prs {
 								fg = pal.Text
 							}
-							btn.Background(bg).Border(1, border)
+							if theme.GlassShellEnabled() {
+								bui.GlassControlSurface(btn, hov, prs, isActive)
+							} else {
+								bg := ui.Transparent
+								border := ui.Transparent
+								if isActive {
+									bg = pal.Selected
+									border = pal.SelectedBorder
+								} else if hov || prs {
+									bg = pal.Hover
+								}
+								btn.Radius(theme.RadiusMD).Background(bg).Border(1, border)
+							}
 							bui.TooltipShortcut(c, btn, lbl, keyTip)
 							btn.Children(func() {
 								ui.Text(c, lbl).FontSize(theme.FontSmall).FontWeight(wt).TextColor(fg).SingleLine()
@@ -478,11 +501,18 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							playTip = theme.Tr("播放", "Play")
 						}
 						playBtn := ui.ButtonBase(c.Key("mm-tut-play-"+id)).
-							Size(theme.HeightCompact, theme.HeightCompact).Radius(theme.RadiusMD).
+							Size(theme.HeightCompact, theme.HeightCompact).
 							Center().Cursor(ui.CursorPointer).Label(playTip)
-						playHot := playBtn.Hovered() || playBtn.Pressed()
-						if playHot {
-							playBtn.Background(pal.Hover)
+						playHov := playBtn.Hovered()
+						playPrs := playBtn.Pressed()
+						playHot := playHov || playPrs
+						if theme.GlassShellEnabled() {
+							bui.GlassControlSurface(playBtn, playHov, playPrs, false)
+						} else {
+							playBtn.Radius(theme.RadiusMD)
+							if playHot {
+								playBtn.Background(pal.Hover)
+							}
 						}
 						bui.TooltipShortcut(c, playBtn, playTip, theme.Tr("空格", "Space"))
 						playFG := pal.TextSecondary
@@ -515,9 +545,13 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 						}
 
 						if st.TutorialFirstRun {
+							doneRadius := theme.RadiusMD
+							if theme.GlassShellEnabled() {
+								doneRadius = theme.RadiusPill
+							}
 							doneBtn := ui.ButtonBase(c.Key("mm-tut-done-"+id)).
 								Height(theme.HeightCompact).PaddingX(theme.Space12).Margin(0, 0, 0, theme.Space4).
-								Radius(theme.RadiusMD).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
+								Radius(doneRadius).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
 								Label(theme.Tr("开始使用", "Get Started"))
 							if doneBtn.Hovered() || doneBtn.Pressed() {
 								doneBtn.Background(pal.AccentHover)

@@ -811,9 +811,15 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 		bannerW = max(vpW-2*theme.Space16, 1)
 	}
 
+	glassShell := theme.GlassShellEnabled()
+	toastTop := theme.TitleBarHeight + theme.Space12
+	if glassShell {
+		toastTop = theme.GlassTopOverlayClear + theme.Space8
+	}
+
 	ui.Overlay(c, func() {
 		stack := ui.Column(c.Key("global-toast-layer")).Absolute().
-			Top(theme.TitleBarHeight + theme.Space12).
+			Top(toastTop).
 			Right(theme.Space16).
 			Width(bannerW).
 			Gap(theme.Space8).
@@ -843,16 +849,23 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 					MinHeight(theme.ToastBannerMinHeight).
 					Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
 					Gap(theme.Space10).
-					Radius(theme.RadiusLG).
-					Background(pal.Menu).
-					Border(1, borderCol).
 					Transition(blockui.ToastBannerTransition())
+				if glassShell {
+					blockui.GlassMenuSurface(card)
+					if t.Tone == "error" {
+						card.Border(1, borderCol)
+					}
+				} else {
+					card.Radius(theme.RadiusLG).
+						Background(pal.Menu).
+						Border(1, borderCol)
+					blockui.Elevate(card, theme.ElevationPopover)
+				}
 				if isCompact {
 					card.AlignItems(ui.Center)
 				} else {
 					card.AlignItems(ui.Start)
 				}
-				blockui.Elevate(card, theme.ElevationPopover)
 				if i == 0 {
 					blockui.Probe(card, "global-toast")
 				} else {

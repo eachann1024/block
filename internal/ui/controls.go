@@ -665,7 +665,11 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	case pressed:
 		bg = pal.Selected
 	case hovered:
-		bg = pal.MenuHover
+		if theme.GlassShellEnabled() {
+			bg = pal.Glass(false).MenuHoverBG
+		} else {
+			bg = pal.MenuHover
+		}
 	}
 	AnimateSurfaceColors(row, bg, ui.Transparent, false)
 	if item.Disabled {

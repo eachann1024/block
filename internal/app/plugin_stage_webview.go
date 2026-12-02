@@ -1030,20 +1030,34 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 		title = stage.PluginID
 	}
 
+	glassShell := theme.GlassShellEnabled()
+	wrapBG := pal.Shell
+	if glassShell {
+		wrapBG = pal.Glass(false).SettingsCanvasBG
+	}
 	wrap := ui.Column(uiCtx.Key("plugin-stage-placeholder-wrap")).
 		Fill().MinWidth(0).MinHeight(0).
-		Background(pal.Shell).
+		Background(wrapBG).
 		Padding(theme.Space24).
 		Justify(ui.Center).
 		AlignItems(ui.Center)
 	wrap.Children(func() {
-		card := blockui.Elevate(
-			ui.Column(uiCtx.Key("plugin-stage-placeholder")).
-				Width(pluginStagePlaceholderCardW).MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
-				Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
-				Padding(theme.Space24).Gap(theme.Space12),
-			theme.ElevationCard,
-		)
+		var card ui.Element
+		if glassShell {
+			card = blockui.GroupCardSurface(
+				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
+					FillWidth().MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
+					Padding(theme.Space24).Gap(theme.Space12),
+			)
+		} else {
+			card = blockui.Elevate(
+				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
+					Width(pluginStagePlaceholderCardW).MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
+					Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
+					Padding(theme.Space24).Gap(theme.Space12),
+				theme.ElevationCard,
+			)
+		}
 		blockui.Probe(card, "plugin-stage-placeholder")
 		card.Children(func() {
 			header := ui.Row(uiCtx.Key("plugin-stage-placeholder-header")).
@@ -1053,11 +1067,15 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 					Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
 					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 					FontWeight(theme.WeightTitle).TextColor(pal.Text)
-				closeIcon := blockui.IconButton(uiCtx, icons.Close, blockui.IconButtonOptions{
+				closeIconOpts := blockui.IconButtonOptions{
 					ID:      "plugin-stage-placeholder-close-icon",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
-				})
+				}
+				if glassShell {
+					closeIconOpts.Radius = theme.RadiusPill
+				}
+				closeIcon := blockui.IconButton(uiCtx, icons.Close, closeIconOpts)
 				if closeIcon.Clicked() {
 					sup.CloseStage(stage.PluginID, stage.StageID)
 				}
@@ -1082,18 +1100,31 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			actions := ui.Row(uiCtx.Key("plugin-stage-placeholder-actions")).
 				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
 			actions.Children(func() {
-				closeBtn := ui.ButtonBase(uiCtx.Key("plugin-stage-placeholder-close-btn")).
-					Height(theme.HeightControl).Padding(0, theme.Space16).
-					Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-					Background(pal.Hover).Border(1, pal.BtnBorder).
-					Label(theme.Tr("关闭", "Close"))
-				closeBtn.Children(func() {
-					ui.Text(uiCtx, theme.Tr("关闭", "Close")).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.Text)
-				})
-				if closeBtn.Clicked() {
-					sup.CloseStage(stage.PluginID, stage.StageID)
+				if glassShell {
+					closeBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+						ID:       "plugin-stage-placeholder-close-btn",
+						Label:    theme.Tr("关闭", "Close"),
+						Style:    blockui.ButtonPrimary,
+						Height:   theme.HeightControl,
+						PaddingX: theme.Space16,
+					})
+					if closeBtn.Clicked() {
+						sup.CloseStage(stage.PluginID, stage.StageID)
+					}
+				} else {
+					closeBtn := ui.ButtonBase(uiCtx.Key("plugin-stage-placeholder-close-btn")).
+						Height(theme.HeightControl).Padding(0, theme.Space16).
+						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
+						Background(pal.Hover).Border(1, pal.BtnBorder).
+						Label(theme.Tr("关闭", "Close"))
+					closeBtn.Children(func() {
+						ui.Text(uiCtx, theme.Tr("关闭", "Close")).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Text)
+					})
+					if closeBtn.Clicked() {
+						sup.CloseStage(stage.PluginID, stage.StageID)
+					}
 				}
 			})
 		})

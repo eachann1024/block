@@ -653,23 +653,32 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 						ui.Image(ctx, bm).Size(drawW, drawH)
 					})
 				} else if previewErr != "" {
-					ui.Box(ctx.Key("export-preview-err")).MaxWidth(520).Padding(16, 20).Radius(theme.RadiusXL).
-						Background(pal.Paper).Border(1, pal.Danger.Alpha(0.5)).
-						Transition(internalui.SurfaceStageTransition()).
-						Children(func() {
-							ui.Text(ctx, previewErr).FontSize(theme.FontBody).TextColor(pal.Danger)
-						})
+					errBox := ui.Box(ctx.Key("export-preview-err")).MaxWidth(520).Padding(16, 20).
+						Transition(internalui.SurfaceStageTransition())
+					if glassShell {
+						errBox.Radius(theme.RadiusMenuG).Background(pal.Glass(false).SettingsCardBG).Border(1, pal.Danger.Alpha(0.5))
+					} else {
+						errBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Danger.Alpha(0.5))
+					}
+					errBox.Children(func() {
+						ui.Text(ctx, previewErr).FontSize(theme.FontBody).TextColor(pal.Danger)
+					})
 				} else {
-					ui.Box(ctx.Key("export-preview-loading")).MaxWidth(520).Padding(16, 20).Radius(theme.RadiusXL).
-						Background(pal.Paper).Border(1, pal.SidebarBorder).
-						Transition(internalui.SurfaceStageTransition()).
-						Children(func() {
-							ui.Text(ctx, theme.Tr("正在生成预览…", "Rendering preview…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
+					loadBox := ui.Box(ctx.Key("export-preview-loading")).MaxWidth(520).Padding(16, 20).
+						Transition(internalui.SurfaceStageTransition())
+					if glassShell {
+						internalui.GroupCardSurface(loadBox)
+					} else {
+						loadBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.SidebarBorder)
+					}
+					loadBox.Children(func() {
+						ui.Text(ctx, theme.Tr("正在生成预览…", "Rendering preview…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+					})
 				}
 			})
 		})
 		if glassShell {
+			internalui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
 			tb := ctx.TitleBar()
 			leftLead := theme.GlassShellPad
 			if internalui.MacTrafficLightClear() {
@@ -744,7 +753,12 @@ func (c *Controller) renderSidebar(
 		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label("export-options")
 		internalui.Probe(scrollBody, "export-options")
 		scrollBody.Children(func() {
-			ui.Column(ctx).FillWidth().Padding(16).Gap(18).Children(func() {
+			glassShell := theme.GlassShellEnabled()
+			colGap := float32(18)
+			if glassShell {
+				colGap = theme.GlassGroupGap
+			}
+			ui.Column(ctx).FillWidth().Padding(16).Gap(colGap).Children(func() {
 				// 1. Format selector
 				renderOptionSection(ctx, pal, theme.Tr("导出格式", "Format"), func() {
 					c.renderFormatBar(ctx, pal, format)
@@ -783,8 +797,11 @@ func (c *Controller) renderSidebar(
 
 				// 4. Page Elements (Show Title + Watermark)
 				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page Elements"), func() {
-					ui.Column(ctx).FillWidth().Padding(2, 12).Radius(theme.RadiusXL).
-						Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
+					elems := ui.Column(ctx).FillWidth()
+					if !glassShell {
+						elems.Padding(2, 12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
+					}
+					elems.Children(func() {
 						stVal := showTitle
 						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("显示标题", "Show Title"), &stVal) {
 							c.ToggleShowTitle()
@@ -802,12 +819,23 @@ func (c *Controller) renderSidebar(
 		})
 
 		// Pinned Footer
-		ui.Column(ctx).FillWidth().Shrink(0).Padding(14, 16).Gap(10).
-			Background(pal.Paper).BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
+		footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(14, 16).Gap(10).
+			BorderWidth(1, 0, 0, 0)
+		if theme.GlassShellEnabled() {
+			footer.BorderColor(pal.Glass(false).SlabBorder)
+		} else {
+			footer.Background(pal.Paper).BorderColor(pal.Hairline)
+		}
+		footer.Children(func() {
 			if notice != "" {
-				ui.Row(ctx).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent).
-					Children(func() {
+				noticeRow := ui.Row(ctx).FillWidth().Padding(8, 12).Gap(8).AlignItems(ui.Center)
+				if theme.GlassShellEnabled() {
+					g := pal.Glass(false)
+					noticeRow.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+				} else {
+					noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
+				}
+				noticeRow.Children(func() {
 						ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 						if savedPath != "" {
 							ctx.Key("export-reveal")
@@ -848,6 +876,14 @@ func (c *Controller) renderSidebar(
 }
 
 func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, content func()) {
+	if theme.GlassShellEnabled() {
+		card := internalui.GroupCardSurface(ui.Column(ctx).FillWidth().Padding(theme.GlassGroupPadY, theme.Space12).Gap(theme.Space8))
+		card.Children(func() {
+			ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+			content()
+		})
+		return
+	}
 	ui.Column(ctx).FillWidth().Gap(8).Children(func() {
 		ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 		content()

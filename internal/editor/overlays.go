@@ -1094,6 +1094,14 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 			ui.Column(c.Key("palette-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
 				ui.Text(c, theme.Tr("文字颜色", "Text color")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 					TextColor(pal.MenuMuted).Padding(theme.Space4, theme.Space10)
+				rowH := theme.MenuItemHeight
+				rowRadius := theme.RadiusMD
+				hoverBG := pal.MenuHover
+				if theme.GlassShellEnabled() {
+					rowH = theme.GlassMenuItemHeight
+					rowRadius = theme.RadiusListG
+					hoverBG = pal.Glass(false).MenuHoverBG
+				}
 				for i, sw := range swatches[:limit] {
 					name := sw.Name
 					lbl := sw.Zh
@@ -1101,8 +1109,8 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						lbl = sw.En
 					}
 					highlighted := *cur == i
-					row := ui.ButtonBase(c.Key("fg-sw-" + name)).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).Gap(theme.Space8).
-						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lbl)
+					row := ui.ButtonBase(c.Key("fg-sw-" + name)).FillWidth().Height(rowH).PaddingX(theme.Space10).Gap(theme.Space8).
+						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
 					appUi.RevealOnHighlight(row, highlighted)
 					rowHovered := *cur < 0 && row.Hovered()
 					rowPressed := row.Pressed()
@@ -1110,7 +1118,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 					if curFG == name || rowPressed {
 						rowBG = pal.Selected
 					} else if highlighted || rowHovered {
-						rowBG = pal.MenuHover
+						rowBG = hoverBG
 					}
 					appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					row.Children(func() {
@@ -1141,8 +1149,8 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						}
 					}
 					highlighted := *cur == limit+j
-					row := ui.ButtonBase(c.Key("bg-sw-" + bgName)).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).Gap(theme.Space8).
-						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lbl)
+					row := ui.ButtonBase(c.Key("bg-sw-" + bgName)).FillWidth().Height(rowH).PaddingX(theme.Space10).Gap(theme.Space8).
+						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
 					appUi.RevealOnHighlight(row, highlighted)
 					rowHovered := *cur < 0 && row.Hovered()
 					rowPressed := row.Pressed()
@@ -1150,7 +1158,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 					if curBG == bgName || rowPressed {
 						rowBG = pal.Selected
 					} else if highlighted || rowHovered {
-						rowBG = pal.MenuHover
+						rowBG = hoverBG
 					}
 					appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					row.Children(func() {
@@ -1187,10 +1195,15 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	spec := s.toolbarDropSpec("tb-link", appUi.AlignLeft, 4, vp)
 	x, y := appUi.ResolveOrigin(spec, cardW, cardH, winW, winH)
 
-	card := appUi.Elevate(ui.Row(c.Key("format-link-card")).Absolute().Left(x).Top(y).Width(cardW).
+	card := ui.Row(c.Key("format-link-card")).Absolute().Left(x).Top(y).Width(cardW).
 		Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-		Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder.Alpha(0.6)).
-		Transition(appUi.PopoverSpringTransition()), theme.ElevationPopover)
+		Transition(appUi.PopoverSpringTransition())
+	if theme.GlassShellEnabled() {
+		appUi.GlassMenuSurface(card)
+	} else {
+		card.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder.Alpha(0.6))
+		appUi.Elevate(card, theme.ElevationPopover)
+	}
 	appUi.Probe(card, "format-link-card")
 	s.recordOverlayPanel("format-link-card", card)
 
@@ -2032,9 +2045,13 @@ func (s *Session) renderAnnotationItem(c *ui.Context, ann *model.Annotation, max
 	if mode == annotLayoutBelow {
 		padTop, padRight, padBottom, padLeft = theme.Space10, theme.Space12, theme.Space12, theme.Space12
 	}
+	cardRadius := theme.RadiusLG
+	if theme.GlassShellEnabled() {
+		cardRadius = theme.RadiusMenuG
+	}
 	card := ui.Column(c.Key("annotation-card-"+ann.ID)).MinWidth(0).
 		Padding(padTop, padRight, padBottom, padLeft).
-		Gap(theme.Space6).Radius(theme.RadiusLG).Clip().
+		Gap(theme.Space6).Radius(cardRadius).Clip().
 		Transition(appUi.GutterHandleTransition())
 	if maxW > 0 {
 		card.Width(maxW).MaxWidthPercent(100)
@@ -2046,11 +2063,17 @@ func (s *Session) renderAnnotationItem(c *ui.Context, ann *model.Annotation, max
 		s.frameAnnotations.hovered = ann.ID
 	}
 	hot := cardHovered || s.hoveredAnnotID == ann.ID
+	cardBG := pal.Menu
 	borderCol := pal.Hairline
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		cardBG = g.MenuBG
+		borderCol = g.MenuBorder
+	}
 	if hot || editing || busy {
 		borderCol = pal.SelectedBorder
 	}
-	appUi.AnimateSurfaceColors(card, pal.Menu, borderCol, true)
+	appUi.AnimateSurfaceColors(card, cardBG, borderCol, true)
 	appUi.Probe(card, "annotation-card-"+ann.ID)
 	card.Children(func() {
 		switch {

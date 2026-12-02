@@ -261,9 +261,15 @@ func renderStoreChangelogCard(
 	isCurrent := installedVer != "" && ver == installedVer
 	notes := rel.NotesForLanguage(showEn)
 
-	ui.Column(c.Key("store-changelog-ver-"+ver)).FillWidth().MinWidth(0).
-		Padding(theme.Space12, theme.Space16).Gap(theme.Space10).
-		Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+	card := ui.Column(c.Key("store-changelog-ver-"+ver)).FillWidth().MinWidth(0).Gap(theme.Space10)
+	if theme.GlassShellEnabled() {
+		card.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+		bui.GroupCardSurface(card)
+	} else {
+		card.Padding(theme.Space12, theme.Space16).
+			Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+	}
+	card.Children(func() {
 		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
 			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).MinWidth(0).Children(func() {
 				ui.Text(c, "v"+ver).Font("monospace").FontSize(theme.FontSmall).
@@ -394,9 +400,15 @@ func renderStoreChangelogSkeleton(c *ui.Context) {
 	ui.Column(c.Key("app-store-changelog-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space12).
 		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
 		for i := range 3 {
-			ui.Column(c.Key(fmt.Sprintf("app-store-changelog-skel-%d", i))).FillWidth().
-				Padding(theme.Space12, theme.Space16).Gap(theme.Space10).
-				Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+			skel := ui.Column(c.Key(fmt.Sprintf("app-store-changelog-skel-%d", i))).FillWidth().Gap(theme.Space10)
+			if theme.GlassShellEnabled() {
+				skel.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+				bui.GroupCardSurface(skel)
+			} else {
+				skel.Padding(theme.Space12, theme.Space16).
+					Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+			}
+			skel.Children(func() {
 				bar(24, theme.StoreSkeletonLineH)
 				bar(82, theme.StoreSkeletonLineH)
 				bar(64, theme.StoreSkeletonLineH)

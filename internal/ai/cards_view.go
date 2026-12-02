@@ -16,9 +16,13 @@ import (
 func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, plan *model.BatchPlan) {
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
 	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
-		Radius(theme.RadiusLG).Clip().
-		Background(pal.Paper).Border(1, pal.Hairline).
+		Clip().
 		Transition(probeSafeTransition(bui.CascadeItemTransition(msgIdx, false)))
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(card)
+	} else {
+		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
+	}
 	bui.Probe(card, "ai-plan-card")
 
 	pending := plan.Status == "pending"
@@ -165,8 +169,12 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, conv
 	last := qi+1 >= total
 
 	card := ui.Column(cUI.Key("ai-question-card-"+qKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
-		Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline).
 		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(card)
+	} else {
+		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
+	}
 	bui.Probe(card, "ai-question-card")
 
 	card.Children(func() {
@@ -358,8 +366,12 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, conv
 	c.mu.Unlock()
 
 	card := ui.Column(cUI.Key("ai-approval-card-"+aKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
-		Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline).
 		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(card)
+	} else {
+		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
+	}
 	bui.Probe(card, "ai-approval-card")
 
 	card.Children(func() {
@@ -477,7 +489,11 @@ func (c *Controller) renderTurnError(cUI *ui.Context, pal theme.Palette, fullscr
 		box.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 	}
 	box.Children(func() {
-		ui.Column(cUI).Grow(1).MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Radius(theme.RadiusLG).
+		errRadius := theme.RadiusLG
+		if theme.GlassShellEnabled() {
+			errRadius = theme.RadiusMenuG
+		}
+		ui.Column(cUI).Grow(1).MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space6).Radius(errRadius).
 			Background(pal.DangerSurface).Border(1, pal.Danger.Alpha(0.35)).Children(func() {
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(cUI, theme.Tr("本轮失败原因", "Request failed")).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Danger).Grow(1).MinWidth(0)

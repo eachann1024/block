@@ -996,8 +996,14 @@ func (m *Manager) renderFeedbackLogChoice(c *ui.Context) {
 	pal := theme.Ocean()
 	fb := &m.fb
 	hasLog := len(fb.log.Lines) > 0
-	ui.Column(c.Key("feedback-log")).FillWidth().MinWidth(0).Radius(theme.RadiusMD).
-		Background(pal.HintBand).Border(1, pal.Hairline).Children(func() {
+	logBox := ui.Column(c.Key("feedback-log")).FillWidth().MinWidth(0)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		logBox.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+	} else {
+		logBox.Radius(theme.RadiusMD).Background(pal.HintBand).Border(1, pal.Hairline)
+	}
+	logBox.Children(func() {
 		ui.Row(c).FillWidth().Height(feedbackRowHeight).PaddingX(theme.Space12).Gap(theme.Space8).
 			AlignItems(ui.Center).Children(func() {
 			checked := fb.includeLog && hasLog
@@ -1065,7 +1071,14 @@ func (m *Manager) renderFeedbackLog(c *ui.Context) {
 				{"密钥与令牌", "Keys and tokens", "<key>"},
 				{"邮箱、网址与 IP", "Emails, URLs and IPs", "<email>  <host:07be>  <ip>"},
 			}
-			ui.Column(c).FillWidth().MinWidth(0).Radius(theme.RadiusMD).Border(1, pal.Hairline).Clip().Children(func() {
+			maskCard := ui.Column(c).FillWidth().MinWidth(0).Clip()
+			if theme.GlassShellEnabled() {
+				g := pal.Glass(false)
+				maskCard.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+			} else {
+				maskCard.Radius(theme.RadiusMD).Border(1, pal.Hairline)
+			}
+			maskCard.Children(func() {
 				for i, r := range rows {
 					row := ui.Row(c).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space12).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween)
@@ -1085,8 +1098,13 @@ func (m *Manager) renderFeedbackLog(c *ui.Context) {
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 
 			box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
-				Height(220).Padding(theme.Space8, theme.Space10).Radius(theme.RadiusMD).
-				Background(pal.Shell).Border(1, pal.Hairline)
+				Height(220).Padding(theme.Space8, theme.Space10)
+			if theme.GlassShellEnabled() {
+				g := pal.Glass(false)
+				box.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+			} else {
+				box.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
+			}
 			box.Children(func() {
 				for _, line := range fb.log.Lines {
 					feedbackLogLine(c, line)
@@ -1170,16 +1188,30 @@ func (m *Manager) renderFeedbackSending(c *ui.Context, snap feedback.Snapshot) {
 		internalui.ProgressBar(c, "feedback-progress-total", snap.Percent(), 2, failed).
 			Label(theme.Tr("总进度", "Overall progress"))
 
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space16).Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space10).Radius(theme.RadiusMD).
-				Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
+		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.GlassGroupGap).Children(func() {
+			msgPreview := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space10)
+			fadeBG := pal.Shell
+			if theme.GlassShellEnabled() {
+				g := pal.Glass(false)
+				msgPreview.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+				fadeBG = g.ControlBG
+			} else {
+				msgPreview.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
+			}
+			msgPreview.Children(func() {
 				internalui.FadedTextPreview(c, strings.TrimSpace(m.feedbackMessage), 2,
-					theme.FontBody, theme.LineBody, pal.TextSecondary, pal.Shell)
+					theme.FontBody, theme.LineBody, pal.TextSecondary, fadeBG)
 			})
 
 			if len(snap.Parts) > 0 {
-				ui.Column(c.Key("feedback-parts")).FillWidth().MinWidth(0).Radius(theme.RadiusMD).
-					Border(1, pal.Hairline).Clip().Children(func() {
+				partsBox := ui.Column(c.Key("feedback-parts")).FillWidth().MinWidth(0).Clip()
+				if theme.GlassShellEnabled() {
+					g := pal.Glass(false)
+					partsBox.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+				} else {
+					partsBox.Radius(theme.RadiusMD).Border(1, pal.Hairline)
+				}
+				partsBox.Children(func() {
 					for i, p := range snap.Parts {
 						renderFeedbackPart(c, i, p)
 					}

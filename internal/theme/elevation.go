@@ -76,6 +76,9 @@ func (p Palette) Scrim() ui.Color {
 	if p.Dark {
 		return ui.RGBA(0, 0, 0, 0.45)
 	}
+	if GlassShellEnabled() {
+		return ui.RGBA(0x18, 0x1c, 0x24, 0.12)
+	}
 	return ui.RGBA(0x20, 0x24, 0x2c, 0.18)
 }
 

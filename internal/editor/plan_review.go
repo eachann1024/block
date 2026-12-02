@@ -472,8 +472,11 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 
 	peek := planPeekNone
 	ui.Overlay(c, func() {
-		bar := appUi.Elevate(appUi.MenuSurface(ui.Row(c.Key("plan-review-bar"))).Absolute().Top(top).Right(right).
-			Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center), theme.ElevationPopover)
+		bar := appUi.MenuSurface(ui.Row(c.Key("plan-review-bar"))).Absolute().Top(top).Right(right).
+			Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center)
+		if !theme.GlassShellEnabled() {
+			appUi.Elevate(bar, theme.ElevationPopover)
+		}
 		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if pr.barRect != r {

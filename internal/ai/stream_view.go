@@ -592,15 +592,24 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 							}
 						}
 
-						for _, card := range t.cards {
-							if card.plan != nil {
-								c.renderPlanCard(cUI, pal, convID, card.msgIdx, card.plan)
+						if len(t.cards) > 0 {
+							renderCards := func() {
+								for _, card := range t.cards {
+									if card.plan != nil {
+										c.renderPlanCard(cUI, pal, convID, card.msgIdx, card.plan)
+									}
+									if card.question != nil {
+										c.renderQuestionCard(cUI, pal, convID, card.msgIdx, card.question)
+									}
+									if card.approval != nil {
+										c.renderApprovalCard(cUI, pal, convID, card.msgIdx, card.approval)
+									}
+								}
 							}
-							if card.question != nil {
-								c.renderQuestionCard(cUI, pal, convID, card.msgIdx, card.question)
-							}
-							if card.approval != nil {
-								c.renderApprovalCard(cUI, pal, convID, card.msgIdx, card.approval)
+							if theme.GlassShellEnabled() && len(t.cards) > 1 {
+								ui.Column(cUI).FillWidth().Gap(theme.GlassGroupGap).Children(renderCards)
+							} else {
+								renderCards()
 							}
 						}
 

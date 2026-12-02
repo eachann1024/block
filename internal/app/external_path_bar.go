@@ -370,17 +370,27 @@ func renderExternalPathBar(
 	}
 	pal := theme.Ocean()
 	chrome := pal.ShellChrome()
+	glassShell := theme.GlassShellEnabled()
 
 	c.Key("external-path-bar")
-	wrap := ui.Column(c).FillWidth().Height(theme.ExternalPathBarHeight).Shrink(0).Background(pal.Paper)
+	wrap := ui.Column(c).FillWidth().Height(theme.ExternalPathBarHeight).Shrink(0)
+	if !glassShell {
+		wrap.Background(pal.Paper)
+	}
 	blockui.Probe(wrap, "external-path-bar")
 	wrap.Children(func() {
 		bar := ui.Row(c.Key("external-path-bar-row")).Grow(1).FillWidth().
 			Padding(0, theme.Space12, 0, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center)
 		bar.Children(func() {
-			nav := ui.Row(c.Key("external-path-nav")).Grow(1).MinWidth(0).FillHeight().
+			nav := ui.Row(c.Key("external-path-nav")).MinWidth(0).
 				AlignItems(ui.Center).Gap(theme.Space2).Clip().
 				Label(theme.Tr("文件路径", "File Path"))
+			if glassShell {
+				nav.Shrink(1).Height(theme.HeightControl).PaddingX(theme.Space10)
+				blockui.GlassControlSurface(nav, false, false, false)
+			} else {
+				nav.Grow(1).FillHeight()
+			}
 			blockui.Probe(nav, "external-path-nav")
 
 			navW := nav.Bounds().W
@@ -458,8 +468,17 @@ func renderExternalPathBar(
 				}
 			})
 
+			if glassShell {
+				ui.Spacer(c)
+			}
+
 			// Right-side always-visible action buttons: Copy Path & Reveal in Finder.
-			ui.Row(c.Key("external-path-actions")).Shrink(0).AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+			actions := ui.Row(c.Key("external-path-actions")).Shrink(0).AlignItems(ui.Center).Gap(theme.Space4)
+			if glassShell {
+				actions.Height(theme.HeightControl).PaddingX(theme.Space4)
+				blockui.GlassControlSurface(actions, false, false, false)
+			}
+			actions.Children(func() {
 				now := c.Now()
 				copiedActive := st != nil && st.CopiedPath == absPath && !st.CopiedUntil.IsZero() && now.Before(st.CopiedUntil)
 				if copiedActive {
@@ -473,11 +492,15 @@ func renderExternalPathBar(
 					copyIcon = icons.Check
 					copyTip = theme.Tr("已复制", "Copied")
 				}
+				btnRad := theme.RadiusMD
+				if glassShell {
+					btnRad = theme.RadiusPill
+				}
 				copyBtn := blockui.IconButton(c, copyIcon, blockui.IconButtonOptions{
 					ID:       "ext-path-copy",
 					Size:     theme.HeightCompact,
 					IconSize: theme.IconAction,
-					Radius:   theme.RadiusMD,
+					Radius:   btnRad,
 					Tooltip:  copyTip,
 					Active:   copiedActive,
 				})
@@ -497,7 +520,7 @@ func renderExternalPathBar(
 					ID:       "ext-path-reveal",
 					Size:     theme.HeightCompact,
 					IconSize: theme.IconAction,
-					Radius:   theme.RadiusMD,
+					Radius:   btnRad,
 					Tooltip:  revealFileLabel(),
 				})
 				if revBtn.Clicked() && onRevealFile != nil {
@@ -505,6 +528,8 @@ func renderExternalPathBar(
 				}
 			})
 		})
-		ui.Box(c).Height(1).FillWidth().Shrink(0).Background(chrome.PathBarBorder)
+		if !glassShell {
+			ui.Box(c).Height(1).FillWidth().Shrink(0).Background(chrome.PathBarBorder)
+		}
 	})
 }

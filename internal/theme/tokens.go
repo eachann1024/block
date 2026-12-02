@@ -25,9 +25,12 @@ const (
 	GlassCapsuleHeight   float32 = 36 // floating titlebar & AI header glass capsule height
 	GlassCapsuleBtnSize  float32 = 28 // circular icon button inside a glass capsule
 	GlassFooterCtrlH     float32 = 36 // sidebar footer notebook switcher & settings button
-	GlassTitlebarHeight  float32 = 44 // sidebar top bar & floating capsule row height
+	GlassTitlebarHeight  float32 = 52 // sidebar top bar & AI panel header (center aligns with capsules at Y=34)
 	GlassMenuItemHeight  float32 = 32 // floating glass menu row height
-	GlassTopOverlayClear float32 = 52 // top inset inside glass paper card below floating capsules
+	GlassTopOverlayClear float32 = 52 // top inset inside glass scrollable content below floating capsules
+	GlassGroupGap        float32 = 12 // gap between neighbouring grouped block cards (ground shows through)
+	GlassGroupPadX       float32 = 16 // grouped block card horizontal padding
+	GlassGroupPadY       float32 = 10 // grouped block card vertical padding
 
 	// EditorSelectionRadius is the editor's text-selection pill corner (tuned
 	// against the 16px editor line; see designs/selection-styles).

@@ -31,7 +31,11 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 			settingsStandaloneHasTitle = false
 		}
 	}()
-	return ui.Column(c).FillWidth().MinWidth(0).Children(children)
+	col := ui.Column(c).FillWidth().MinWidth(0)
+	if !nested && theme.GlassShellEnabled() {
+		GroupCardSurface(col).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX, theme.GlassGroupPadY, theme.GlassGroupPadX)
+	}
+	return col.Children(children)
 }
 
 // SettingsSectionTitle renders a section heading (FontBody, title weight,

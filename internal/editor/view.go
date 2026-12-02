@@ -4121,9 +4121,14 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	ui.Overlay(c, func() {
 		bar := ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(x).Top(y).
 			Height(38).PaddingX(theme.Space6).Gap(theme.Space4).AlignItems(ui.Center).
-			Radius(theme.RadiusXL).Background(pal.Menu).Border(1, imgToolbarBorder).Cursor(ui.CursorDefault).
+			Cursor(ui.CursorDefault).
 			Transition(appUi.PopoverSpringTransition())
-		appUi.Elevate(bar, theme.ElevationPopover)
+		if theme.GlassShellEnabled() {
+			appUi.GlassMenuSurface(bar)
+		} else {
+			bar.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, imgToolbarBorder)
+			appUi.Elevate(bar, theme.ElevationPopover)
+		}
 		appUi.Probe(bar, "image-toolbar")
 		s.recordOverlayPanel("image-toolbar", bar)
 

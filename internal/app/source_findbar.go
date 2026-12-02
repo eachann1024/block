@@ -30,9 +30,13 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 		padLeft = theme.Space4
 	}
 	bar.Top(theme.Space8).Margin(0, theme.Space20, 0, theme.Space8).
-		Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).
-		Radius(theme.RadiusXL).Background(pal.Menu).Border(theme.FindBarBorderWidth, pal.MenuBorder)
-	blockui.Elevate(bar, theme.ElevationPopover)
+		Padding(theme.Space4, theme.Space4, theme.Space4, padLeft)
+	if theme.GlassShellEnabled() {
+		blockui.GlassMenuSurface(bar)
+	} else {
+		bar.Radius(theme.RadiusXL).Background(pal.Menu).Border(theme.FindBarBorderWidth, pal.MenuBorder)
+		blockui.Elevate(bar, theme.ElevationPopover)
+	}
 	blockui.Probe(bar, "source-find-bar")
 
 	bar.Children(func() {

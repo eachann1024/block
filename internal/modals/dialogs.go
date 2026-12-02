@@ -339,9 +339,15 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		// Two-column body: snapshot list + diff/preview pane.
 		ui.Row(c).FillWidth().Height(440).Children(func() {
 			// Left snapshot list.
-			internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(10).Gap(4).
-				Background(pal.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(pal.SidebarBorder).
-				Children(func() {
+			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(10).Gap(4).
+				BorderWidth(0, 1, 0, 0)
+			if theme.GlassShellEnabled() {
+				g := pal.Glass(false)
+				listCol.Background(g.ControlBG).BorderColor(g.ControlBorder)
+			} else {
+				listCol.Background(pal.Sidebar).BorderColor(pal.SidebarBorder)
+			}
+			listCol.Children(func() {
 					if len(m.historySnapshots) == 0 {
 						ui.Text(c, theme.Tr("暂无历史快照", "No history snapshots")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						return
@@ -354,12 +360,24 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 						if s.Timestamp <= 0 {
 							ts = s.ID
 						}
+						rowRadius := float32(theme.RadiusMD)
+						if theme.GlassShellEnabled() {
+							rowRadius = theme.RadiusListG
+						}
 						row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(8, 10, 8, 10).Gap(2).
-							Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(ts).
+							Radius(rowRadius).Cursor(ui.CursorPointer).Label(ts).
 							Transition(internalui.CascadeItemTransition(i, false))
 						hovered := row.Hovered()
 						pressed := row.Pressed()
-						if selected {
+						if theme.GlassShellEnabled() {
+							if selected || pressed {
+								internalui.GlassListSelectedSurface(row)
+							} else if hovered {
+								row.Background(pal.Glass(false).ControlHoverBG).Border(1, ui.Transparent)
+							} else {
+								row.Border(1, ui.Transparent)
+							}
+						} else if selected {
 							row.Background(pal.Selected).Border(1, pal.SelectedBorder)
 						} else if pressed {
 							row.Background(pal.Selected).Border(1, ui.Transparent)

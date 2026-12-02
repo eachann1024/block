@@ -247,24 +247,42 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			})
 		} else {
+			glassShell := theme.GlassShellEnabled()
+			listGap := theme.Space2
+			if glassShell {
+				listGap = theme.Space4
+			}
 			scroll := blockui.Scroll(c.Key("command-palette-list"), &p.scroll).
 				FillWidth().MaxHeight(maxBodyH).
-				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(theme.Space2)
+				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(listGap)
 			scroll.Children(func() {
 				for idx, it := range filtered {
 					item := it
 					selected := idx == p.selected
 					rowID := fmt.Sprintf("command-palette-item-%d", idx)
+					rowRad := theme.RadiusMD
+					if glassShell {
+						rowRad = theme.RadiusListG
+					}
 					row := ui.ButtonBase(c.Key(rowID)).FillWidth().
 						Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12).
-						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
+						Radius(rowRad).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
 					hovered := row.Hovered()
 					pressed := row.Pressed()
-					switch {
-					case selected, pressed:
-						row.Background(pal.Selected)
-					case hovered:
-						row.Background(pal.Hover)
+					if glassShell {
+						switch {
+						case selected, pressed:
+							blockui.GlassListSelectedSurface(row)
+						case hovered:
+							row.Background(pal.Glass(false).MenuHoverBG)
+						}
+					} else {
+						switch {
+						case selected, pressed:
+							row.Background(pal.Selected)
+						case hovered:
+							row.Background(pal.Hover)
+						}
 					}
 					blockui.TactileCard(row, hovered, pressed, selected, false)
 					if selected && p.revealSelected {
@@ -324,19 +342,25 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 }
 
 func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
-	ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
-		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center).
-		Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner).
-		Background(pal.Sidebar).
-		Children(func() {
-			renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
-			enterKey := "↵"
-			if !theme.IsMacOS() {
-				enterKey = "Enter"
-			}
-			renderPaletteHint(c, pal, []string{enterKey}, theme.Tr("运行", "Run"))
-			renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
-		})
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Glass(false).ModalBorder)
+	}
+	footer := ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
+		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center)
+	if !glassShell {
+		footer.Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner).
+			Background(pal.Sidebar)
+	}
+	footer.Children(func() {
+		renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
+		enterKey := "↵"
+		if !theme.IsMacOS() {
+			enterKey = "Enter"
+		}
+		renderPaletteHint(c, pal, []string{enterKey}, theme.Tr("运行", "Run"))
+		renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
+	})
 }
 
 func renderPaletteHint(c *ui.Context, pal theme.Palette, keys []string, label string) {

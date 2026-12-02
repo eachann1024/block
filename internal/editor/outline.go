@@ -847,19 +847,19 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 	}
 	cardItem := items[cardIdx]
 
-	card := appUi.Elevate(
-		ui.Column(c.Key("outline-hovercard")).
-			Width(theme.OutlineHoverCardWidth).
-			Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
-			Gap(theme.Space6).
-			Radius(theme.RadiusXL).
-			Background(pal.Menu).
-			Border(1, pal.MenuBorder).
-			TransformOrigin(0, 0.5).
-			Transition(appUi.OutlinePopoverTransition()).
-			HandleInput(s.forwardRailScroll),
-		theme.ElevationPopover,
-	)
+	card := ui.Column(c.Key("outline-hovercard")).
+		Width(theme.OutlineHoverCardWidth).
+		Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
+		Gap(theme.Space6).
+		TransformOrigin(0, 0.5).
+		Transition(appUi.OutlinePopoverTransition()).
+		HandleInput(s.forwardRailScroll)
+	if theme.GlassShellEnabled() {
+		appUi.GlassMenuSurface(card)
+	} else {
+		card.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		appUi.Elevate(card, theme.ElevationPopover)
+	}
 	appUi.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
@@ -914,17 +914,18 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 }
 
 func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
-	panel := appUi.Elevate(
-		ui.Column(c.Key("outline-popover")).
-			Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH).
-			Radius(theme.RadiusXL).
-			Background(pal.Menu).
-			Border(1, pal.MenuBorder).
-			Clip().
-			TransformOrigin(0, 0.5).
-			Transition(appUi.OutlinePopoverTransition()),
-		theme.ElevationPopover,
-	).Bind(&s.outlinePanelHandle)
+	panel := ui.Column(c.Key("outline-popover")).
+		Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH).
+		Clip().
+		TransformOrigin(0, 0.5).
+		Transition(appUi.OutlinePopoverTransition()).
+		Bind(&s.outlinePanelHandle)
+	if theme.GlassShellEnabled() {
+		appUi.GlassMenuSurface(panel)
+	} else {
+		panel.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		appUi.Elevate(panel, theme.ElevationPopover)
+	}
 	appUi.Probe(panel, "outline-popover")
 
 	var (

@@ -966,9 +966,17 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 		})
 
 		// Metrics bar (Storage, Memory RSS, CPU, Scan time).
-		ui.Row(c.Key("perf-metrics")).FillWidth().MinHeight(38).Padding(6, 20).Wrap().Gap(12).
-			Background(pal.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		metricsBar := ui.Row(c.Key("perf-metrics")).FillWidth().MinHeight(38).Wrap().Gap(12).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween)
+		if theme.GlassShellEnabled() {
+			g := pal.Glass(false)
+			metricsBar.Margin(theme.Space12, theme.Space20, 0, theme.Space20).
+				Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).
+				Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+		} else {
+			metricsBar.Padding(6, 20).Background(pal.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+		}
+		metricsBar.Children(func() {
 			ui.Row(c).Gap(20).Wrap().AlignItems(ui.Center).Children(func() {
 				perfMetric(c, theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
 				perfMetric(c, theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
@@ -978,7 +986,11 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 		})
 
 		// Body: Interactive Squarified Treemap drawn via ui.Painter + clickable category rows.
-		ui.Column(c).FillWidth().Padding(16, 20, 18, 20).Gap(12).Children(func() {
+		bodyPadTop := float32(16)
+		if theme.GlassShellEnabled() {
+			bodyPadTop = theme.GlassGroupGap
+		}
+		ui.Column(c).FillWidth().Padding(bodyPadTop, 20, 18, 20).Gap(12).Children(func() {
 			if scanErr != "" {
 				ui.Text(c, theme.Tr("部分文件未能读取：", "Some files could not be read: ")+scanErr).
 					FontSize(theme.FontBody).TextColor(pal.Warning)

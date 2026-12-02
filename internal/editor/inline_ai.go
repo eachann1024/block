@@ -1764,9 +1764,13 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	}
 	ui.Overlay(c, func() {
 		shell := ui.Column(c.Key("inline-ai")).Absolute().Left(x).Top(y).Width(panelW).
-			Gap(0).Radius(theme.RadiusXL).Background(pal.Menu).Border(1, panelBorder).
-			Transition(appUi.PopupTransition())
-		appUi.Elevate(shell, theme.ElevationPopover)
+			Gap(0).Transition(appUi.PopupTransition())
+		if theme.GlassShellEnabled() {
+			appUi.GlassMenuSurface(shell)
+		} else {
+			shell.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, panelBorder)
+			appUi.Elevate(shell, theme.ElevationPopover)
+		}
 		appUi.Probe(shell, "inline-ai")
 		s.recordOverlayPanel(sizeKey, shell)
 

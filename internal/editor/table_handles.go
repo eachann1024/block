@@ -1644,8 +1644,15 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 							Padding(0, theme.Space8, 0, theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						alignRow.Children(func() {
 							ui.Text(c, alignLabel).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+							segBG, segBorder := pal.Shell, tblCols.Border
+							segRadius := theme.RadiusSM
+							if theme.GlassShellEnabled() {
+								g := pal.Glass(false)
+								segBG, segBorder = g.SegmentTrackBG, g.ControlBorder
+								segRadius = theme.RadiusListG
+							}
 							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(theme.Space2).Gap(theme.Space2).
-								Radius(theme.RadiusSM).Background(pal.Shell).Border(1, tblCols.Border)
+								Radius(segRadius).Background(segBG).Border(1, segBorder)
 							seg.Children(func() {
 								for _, opt := range []struct {
 									id    string
@@ -1665,9 +1672,18 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 									bd := ui.Transparent
 									fg := pal.TextSecondary
 									if active {
-										bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
+										if theme.GlassShellEnabled() {
+											g := pal.Glass(false)
+											bg, bd, fg = g.SegmentActiveBG, g.ControlBorder, pal.Text
+										} else {
+											bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
+										}
 									} else if hov {
-										bg, fg = pal.MenuHover, pal.Text
+										if theme.GlassShellEnabled() {
+											bg, fg = pal.Glass(false).MenuHoverBG, pal.Text
+										} else {
+											bg, fg = pal.MenuHover, pal.Text
+										}
 									}
 									appUi.AnimateSurfaceColors(ab, bg, bd, active)
 									ab.Children(func() {

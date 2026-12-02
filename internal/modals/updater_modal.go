@@ -312,8 +312,13 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 					snap.Status != updater.StatusChecking && snap.Status != updater.StatusError {
 					hintRow := ui.Row(c.Key("updater-waiting-stable-hint")).
 						FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Radius(theme.RadiusLG).Background(pal.Shell)
+						AlignItems(ui.Center).Justify(ui.SpaceBetween)
+					if theme.GlassShellEnabled() {
+						g := pal.Glass(false)
+						hintRow.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+					} else {
+						hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
+					}
 					internalui.Probe(hintRow, "updater-waiting-stable-hint")
 					hintRow.Children(func() {
 						msg := fmt.Sprintf(
@@ -1274,12 +1279,24 @@ func (m *Manager) renderUpdaterSourcePopover(
 					fbBtn := ui.ButtonBase(c.Key("updater-popover-feedback")).
 						Height(theme.HeightCompact).PaddingX(theme.Space10).
 						Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-						Background(pal.Paper).Border(1, uPal.BadgeDangerBorder).
+						Border(1, uPal.BadgeDangerBorder).
 						Shrink(0).Label(updaterTr(showEn, "反馈", "Feedback"))
-					if fbBtn.Pressed() {
-						fbBtn.Background(pal.Selected)
-					} else if fbBtn.Hovered() {
-						fbBtn.Background(pal.Hover)
+					if theme.GlassShellEnabled() {
+						g := pal.Glass(false)
+						if fbBtn.Pressed() {
+							fbBtn.Background(g.CapsuleActiveBG)
+						} else if fbBtn.Hovered() {
+							fbBtn.Background(g.ControlHoverBG)
+						} else {
+							fbBtn.Background(g.ControlBG)
+						}
+					} else {
+						fbBtn.Background(pal.Paper)
+						if fbBtn.Pressed() {
+							fbBtn.Background(pal.Selected)
+						} else if fbBtn.Hovered() {
+							fbBtn.Background(pal.Hover)
+						}
 					}
 					fbBtn.Children(func() {
 						ui.Text(c, updaterTr(showEn, "反馈", "Feedback")).

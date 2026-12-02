@@ -27,12 +27,11 @@ func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
 
 // GlassDrawerSurface styles el as a floating glass drawer hovering over paper content
 // (narrow sidebar drawer, edge-summoned sidebar/AI card, AI history drawer) with
-// backdrop blur, 18px radius, top specular rim, and dialog elevation.
+// frosted Liquid Glass material, 18px radius, top specular rim, and dialog elevation.
 func GlassDrawerSurface(el ui.Element) ui.Element {
 	g := theme.Ocean().Glass(false)
 	el.Radius(theme.RadiusSlab).
-		Material(glass.Blur{Radius: g.ModalBlurRadius}).
-		Background(g.ModalBG).
+		Material(glass.Glass{Tint: g.ModalTint, Clarity: 0.15}).
 		Border(1, g.ModalBorder).
 		Clip()
 	if g.ModalTopHighlight.A > 0 {
@@ -73,12 +72,11 @@ func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Elemen
 }
 
 // GlassModalSurface styles el as a Scheme C floating glass modal dialog (18px radius,
-// frosted backdrop blur, specular top rim, and deep dialog shadow).
+// frosted Liquid Glass material, specular top rim, and deep dialog shadow).
 func GlassModalSurface(el ui.Element) ui.Element {
 	g := theme.Ocean().Glass(false)
 	el.Radius(theme.RadiusSlab).
-		Material(glass.Blur{Radius: g.ModalBlurRadius}).
-		Background(g.ModalBG).
+		Material(glass.Glass{Tint: g.ModalTint, Clarity: 0.10}).
 		Border(1, g.ModalBorder)
 	if g.ModalTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.ModalTopHighlight)
@@ -87,12 +85,11 @@ func GlassModalSurface(el ui.Element) ui.Element {
 }
 
 // GlassMenuSurface styles el as a Scheme C floating glass menu or popover (14px radius,
-// frosted backdrop blur, hairline border, top rim highlight, and popover shadow).
+// frosted Liquid Glass material, hairline border, top rim highlight, and popover shadow).
 func GlassMenuSurface(el ui.Element) ui.Element {
 	g := theme.Ocean().Glass(false)
 	el.Radius(theme.RadiusMenuG).
-		Material(glass.Blur{Radius: g.MenuBlurRadius}).
-		Background(g.MenuBG).
+		Material(glass.Glass{Tint: g.MenuTint, Clarity: 0.05}).
 		Border(1, g.MenuBorder)
 	if g.MenuTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.MenuTopHighlight)
@@ -131,6 +128,20 @@ func GlassListSelectedSurface(el ui.Element) ui.Element {
 	return el
 }
 
+// GroupCardSurface styles el as a Liquid Glass grouped block: one solid card per
+// group of related rows, floating on the page ground with theme.GlassGroupGap
+// between neighbours so the ground shows through as breathing room. Content
+// stays solid (glass is reserved for floating layers); callers set padding.
+// In classic solid shell mode it is a no-op.
+func GroupCardSurface(el ui.Element) ui.Element {
+	if !theme.GlassShellEnabled() {
+		return el
+	}
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusMenuG).Background(g.SettingsCardBG).Border(1, g.SettingsCardBorder)
+	return el
+}
+
 // GlassTopScrollEdge returns a soft macOS-style scroll edge overlay element that
 // fades scrolling paper content gently underneath floating titlebar capsules.
 func GlassTopScrollEdge(c *ui.Context, key string, bg ui.Color) ui.Element {
@@ -138,6 +149,18 @@ func GlassTopScrollEdge(c *ui.Context, key string, bg ui.Color) ui.Element {
 		Height(theme.GlassTopOverlayClear + theme.Space12).
 		IgnoreInput(true).
 		Material(glass.ScrollEdge{Background: bg})
+}
+
+// GlassBottomScrollEdge returns a soft macOS-style scroll edge overlay element
+// that fades scrolling content gently above a floating bottom bar or footer.
+func GlassBottomScrollEdge(c *ui.Context, key string, bg ui.Color, height float32) ui.Element {
+	if height <= 0 {
+		height = theme.GlassTopOverlayClear + theme.Space12
+	}
+	return ui.Box(c.Key(key)).Absolute().Left(0).Bottom(0).Right(0).
+		Height(height).
+		IgnoreInput(true).
+		Material(glass.ScrollEdge{Bottom: true, Background: bg})
 }
 
 // Elevate applies the shared shadow stack for level to el.
@@ -204,7 +227,7 @@ func CardSurface(el ui.Element) ui.Element {
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
 		el.Padding(theme.CardPadY, theme.CardPadX, theme.CardPadY, theme.CardPadX).Gap(theme.CardGap).
-			Radius(theme.RadiusMenuG).Background(g.SettingsCardBG).Border(1, g.SettingsCardBorder)
+			Radius(theme.RadiusMenuG).Background(g.SettingsCardBG).Border(0.5, g.SettingsCardBorder)
 		return el
 	}
 	el.Padding(theme.CardPadY, theme.CardPadX, theme.CardPadY, theme.CardPadX).Gap(theme.CardGap).

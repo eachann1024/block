@@ -560,8 +560,12 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 			}
 			sbScroll.Children(func() {
 				ui.Column(c).FillWidth().Padding(theme.Space4, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space2).Children(func() {
+					backRadius := theme.RadiusSM
+					if glassShell {
+						backRadius = theme.RadiusListG
+					}
 					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).
+						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(backRadius).
 						Cursor(ui.CursorPointer).Label(theme.Tr("返回", "Back"))
 					backHov := backRow.Hovered()
 					backPress := backRow.Pressed()
@@ -792,9 +796,13 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				sbSpec := EffectiveShortcut(st, "toggle_sidebar")
 				ui.Column(c.Key("settings-drawer-footer")).FillWidth().Shrink(0).
 					Padding(theme.Space8, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space8).Children(func() {
+					dismissRadius := theme.RadiusMD
+					if glassShell {
+						dismissRadius = theme.RadiusListG
+					}
 					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.HeightControl).
 						PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+						Radius(dismissRadius).Cursor(ui.CursorPointer).
 						Label(theme.Tr("收起浮窗导航", "Collapse Navigation"))
 					dHov := dismissBtn.Hovered()
 					dPress := dismissBtn.Pressed()
@@ -899,6 +907,13 @@ func (m *Manager) CloseSettingsTitlebarOverlays() bool {
 	return m.PluginHost.CloseTitlebarOverlays()
 }
 
+func settingsGroupGap() float32 {
+	if theme.GlassShellEnabled() {
+		return theme.GlassGroupGap
+	}
+	return theme.SettingsCardGap
+}
+
 // RenderSettingsBody draws the scrollable Settings content page inside the workspace floating card.
 func (m *Manager) RenderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDrawer func()) {
 	m.renderSettingsBody(c, drawerOpen, onDismissDrawer, false)
@@ -971,7 +986,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		}
 	}
 
-	contentGap := theme.SettingsCardGap
+	contentGap := settingsGroupGap()
 	hideBodyHeader := !showCloseBtn && (isPluginPage || inStoreDetail)
 	padTop := theme.SettingsPagePad
 	if listing {
@@ -1121,7 +1136,7 @@ func (m *Manager) notifySettingsTabChanged(previous, current string) {
 
 func (m *Manager) renderSettingsAITab(c *ui.Context) {
 	pal := theme.Ocean()
-	ui.Column(c.Key("settings-ai-body")).FillWidth().Gap(theme.SettingsCardGap).Children(func() {
+	ui.Column(c.Key("settings-ai-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		if m.RenderAISettings != nil {
 			m.RenderAISettings(c)
 		} else {
@@ -1141,7 +1156,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 	pal := theme.Ocean()
 	st := m.currentState()
 
-	ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(theme.SettingsCardGap).Children(func() {
+	ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Card 1: Theme & Language (app_settings_tabs.rs:64-66).
 		internalui.SettingsSection(c, func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("主题与语言", "Theme & Language"), nil)
@@ -1358,7 +1373,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 		waitingForStable = snap.WaitingForStable
 	}
 
-	ui.Column(c.Key("settings-about-body")).FillWidth().Gap(theme.SettingsCardGap).Children(func() {
+	ui.Column(c.Key("settings-about-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Card 1: Brand, Version & Updates.
 		internalui.SettingsSection(c, func() {
 			internalui.SettingsRowFrame(ui.Row(c.Key("settings-about-brand-row"))).
@@ -2126,10 +2141,14 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key("font-picker-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
-		panel := internalui.Elevate(ui.Column(c.Key("font-picker-menu-"+role)).Absolute().Left(x).Top(y).
-			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Radius(theme.RadiusXL).
-			Background(pal.Menu).Clip().
-			Transition(internalui.PopoverSpringTransition()), theme.ElevationPopover)
+		panel := ui.Column(c.Key("font-picker-menu-"+role)).Absolute().Left(x).Top(y).
+			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip().
+			Transition(internalui.PopoverSpringTransition())
+		if theme.GlassShellEnabled() {
+			internalui.GlassMenuSurface(panel)
+		} else {
+			internalui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
+		}
 		internalui.ApplyUIFontFeatures(panel)
 		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
 		internalui.Probe(panel, "font-picker-menu")
@@ -2335,7 +2354,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		assetsName = "assets"
 	}
 
-	ui.Column(c.Key("settings-folders-body")).FillWidth().Gap(theme.SettingsCardGap).Children(func() {
+	ui.Column(c.Key("settings-folders-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Sidebar visibility card.
 		internalui.SettingsSection(c.Key("settings-folders-sidebar"), func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("侧栏", "Sidebar"), nil)
@@ -2897,7 +2916,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 		}
 	}
 
-	ui.Column(c.Key("settings-shortcuts-body")).FillWidth().Gap(theme.SettingsCardGap).Children(func() {
+	ui.Column(c.Key("settings-shortcuts-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		if hasPlugins {
 			ui.Row(c.Key("settings-shortcuts-toolbar")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
 				internalui.SettingsSegmented(c, "settings-shortcuts-scope", &m.shortcutScope, []internalui.SegmentOption{
@@ -3018,7 +3037,7 @@ func (m *Manager) renderPluginShortcutsSection(c *ui.Context, pluginID string) {
 			break
 		}
 	}
-	ui.Box(c.Key("plugin-shortcuts-wrap-"+pluginID)).FillWidth().Margin(theme.SettingsCardGap, 0, 0, 0).Children(func() {
+	ui.Box(c.Key("plugin-shortcuts-wrap-"+pluginID)).FillWidth().Margin(settingsGroupGap(), 0, 0, 0).Children(func() {
 		internalui.SettingsSection(c, func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("快捷键", "Shortcuts"), func() {
 				if customized {

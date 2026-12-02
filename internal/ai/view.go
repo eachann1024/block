@@ -423,19 +423,27 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 						active := convID == curID
 						highlighted := idx == *histCursor
 						rowID := fmt.Sprintf("conv-%d", convID)
+						rowRadius := theme.RadiusMD
+						if theme.GlassShellEnabled() {
+							rowRadius = theme.RadiusListG
+						}
 						row := ui.Row(cUI.Key(rowID)).FillWidth().Height(rowH).PaddingX(8).Gap(8).
-							AlignItems(ui.Center).Radius(theme.RadiusMD).
+							AlignItems(ui.Center).Radius(rowRadius).
 							Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
 						bui.RevealOnHighlight(row, highlighted)
 						hovered := highlighted || (*histCursor < 0 && row.Hovered())
 						ais := pal.AISurface()
-						bg := ui.Transparent
-						if active {
-							bg = ais.SelectedBG
-						} else if hovered {
-							bg = ais.HoverBG
+						if theme.GlassShellEnabled() && active {
+							bui.GlassListSelectedSurface(row)
+						} else {
+							bg := ui.Transparent
+							if active {
+								bg = ais.SelectedBG
+							} else if hovered {
+								bg = ais.HoverBG
+							}
+							bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 						}
-						bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 						bui.TactileCard(row, hovered, false, false, false)
 						bui.Probe(row, rowID)
 						row.Children(func() {
@@ -693,10 +701,14 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 
 	ais := pal.AISurface()
 	ui.Overlay(cUI, func() {
-		panel := bui.Elevate(ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(x).Top(y).
-			Width(popW).MaxHeight(maxH).Padding(panelPad).Radius(theme.RadiusLG).
-			Background(pal.Menu).Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
+		panel := ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(x).Top(y).
+			Width(popW).MaxHeight(maxH).Padding(panelPad).Clip().
+			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+		if theme.GlassShellEnabled() {
+			panel = bui.GlassMenuSurface(panel)
+		} else {
+			panel = bui.Elevate(panel.Radius(theme.RadiusLG).Background(pal.Menu), theme.ElevationPopover)
+		}
 		bui.Probe(panel, "ai-deck")
 
 		panel.Children(func() {
@@ -2295,8 +2307,13 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					}
 				})
 
-				ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Radius(theme.RadiusLG).
-					Background(pal.Card).Clip().Children(func() {
+				step1Card := ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Clip()
+				if theme.GlassShellEnabled() {
+					bui.GroupCardSurface(step1Card)
+				} else {
+					step1Card.Radius(theme.RadiusLG).Background(pal.Card)
+				}
+				step1Card.Children(func() {
 					if len(drivers) == 0 {
 						ui.Row(cUI.Key("ai-agent-none")).FillWidth().MinWidth(0).Height(40).PaddingX(14).AlignItems(ui.Center).Children(func() {
 							ui.Text(cUI, theme.Tr("未检测到本机 Agent", "No local agents detected")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
@@ -2491,8 +2508,15 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				})
 
 				if actionCmd != "" {
-					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Padding(6, 10).Radius(theme.RadiusSM).Background(pal.Card).Children(func() {
+					cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+						Padding(6, 10)
+					if theme.GlassShellEnabled() {
+						g := pal.Glass(false)
+						cmdRow.Radius(theme.RadiusListG).Background(g.ControlBG).Border(1, g.ControlBorder)
+					} else {
+						cmdRow.Radius(theme.RadiusSM).Background(pal.Card)
+					}
+					cmdRow.Children(func() {
 						ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
 							Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						cpLbl := theme.Tr("复制", "Copy")
@@ -2800,9 +2824,14 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 
 	ais := pal.AISurface()
 	ui.Overlay(cUI, func() {
-		panel := bui.Elevate(ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(x).Top(y).Width(popW).Height(popH).
-			AlignItems(ui.Stretch).Radius(theme.RadiusXL).Background(pal.Menu).Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
+		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(x).Top(y).Width(popW).Height(popH).
+			AlignItems(ui.Stretch).Clip().
+			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+		if theme.GlassShellEnabled() {
+			panel = bui.GlassMenuSurface(panel)
+		} else {
+			panel = bui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
+		}
 		bui.Probe(panel, "annotation-model-menu")
 
 		panel.Children(func() {

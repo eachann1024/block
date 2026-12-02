@@ -1818,6 +1818,9 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	}
 
 	root := ui.Column(c.Key("quick-note-root")).Fill().Background(pal.Paper).TextColor(pal.Text).Clip()
+	if theme.GlassShellEnabled() {
+		root.Radius(theme.RadiusSlab).Border(1, pal.Glass(false).PaperBorder)
+	}
 	if qnSkin != nil && strings.TrimSpace(qnSkin.BorderAccent) != "" {
 		if borderAccent, err := theme.ParseHexColor(qnSkin.BorderAccent); err == nil {
 			root.Border(1, borderAccent)
@@ -1984,12 +1987,16 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 
 	if notice != "" {
 		noticeRow := ui.Row(c.Key("quick-notice")).Absolute().Right(theme.Space16).Bottom(theme.Space16).MaxWidth(360).Height(30).PaddingX(theme.Space12).
-			AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.Menu).
-			Border(1, pal.MenuBorder).Transition(internalui.PopoverSpringTransition()).
-			Children(func() {
-				ui.Text(c, notice).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-			})
-		internalui.Elevate(noticeRow, theme.ElevationPopover)
+			AlignItems(ui.Center).Transition(internalui.PopoverSpringTransition())
+		if theme.GlassShellEnabled() {
+			internalui.GlassMenuSurface(noticeRow).Radius(theme.RadiusPill)
+		} else {
+			noticeRow.Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
+			internalui.Elevate(noticeRow, theme.ElevationPopover)
+		}
+		noticeRow.Children(func() {
+			ui.Text(c, notice).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+		})
 		internalui.ApplyUIFontFeatures(noticeRow)
 	}
 }

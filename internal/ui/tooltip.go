@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"block/internal/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -68,6 +69,9 @@ func (s TooltipSpec) accessibilityText() string {
 
 func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec TooltipSpec) {
 	radius := theme.RadiusLG
+	if theme.GlassShellEnabled() {
+		radius = theme.RadiusMenuG
+	}
 	if spec.Pill {
 		radius = theme.RadiusPill
 	}
@@ -76,7 +80,13 @@ func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec Tooltip
 		Colors:   true,
 		Enter:    &ui.Motion{},
 		Exit:     &ui.Motion{},
-	}).Radius(radius).Background(pal.TooltipBG).Clip()
+	}).Radius(radius).Clip()
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		tip.Material(glass.Glass{Tint: pal.TooltipBG.Alpha(0.78)}).Border(1, g.MenuBorder)
+	} else {
+		tip.Background(pal.TooltipBG)
+	}
 	ApplyUIFontFeatures(tip)
 	Elevate(tip, theme.ElevationPopover)
 	if spec.Placement == TooltipAbove {

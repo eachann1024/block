@@ -451,9 +451,13 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 			if inst.NeedsUpdate {
 				bannerTitle = pluginUpdateRequiredLabel()
 			}
+			bannerRadius := theme.RadiusXL
+			if theme.GlassShellEnabled() {
+				bannerRadius = theme.RadiusMenuG
+			}
 			ui.Row(ctx.Key("plugin-disabled-banner-"+inst.Manifest.ID)).FillWidth().MinWidth(0).
 				Padding(theme.CardPadY, theme.CardPadX).Gap(theme.Space12).AlignItems(ui.Center).
-				Radius(theme.RadiusXL).Background(pal.WarningSurface).Border(1, pal.Warning).Children(func() {
+				Radius(bannerRadius).Background(pal.WarningSurface).Border(1, pal.Warning).Children(func() {
 				ui.Box(ctx).Width(theme.HeightLarge).Height(theme.HeightLarge).Shrink(0).
 					Radius(theme.RadiusLG).Background(pal.Card).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 					icons.Draw(ctx, icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
@@ -487,9 +491,15 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 			})
 		}
 
-		ui.Column(ctx.Key("plugin-dormant-"+inst.Manifest.ID)).FillWidth().MinWidth(0).
-			Padding(theme.CardPadY, theme.CardPadX).Gap(theme.Space12).
-			Radius(theme.RadiusXL).Background(pal.Card).Border(1, pal.Hairline).Children(func() {
+		dormantCard := ui.Column(ctx.Key("plugin-dormant-"+inst.Manifest.ID)).FillWidth().MinWidth(0).Gap(theme.Space12)
+		if theme.GlassShellEnabled() {
+			dormantCard.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+			bui.GroupCardSurface(dormantCard)
+		} else {
+			dormantCard.Padding(theme.CardPadY, theme.CardPadX).
+				Radius(theme.RadiusXL).Background(pal.Card).Border(1, pal.Hairline)
+		}
+		dormantCard.Children(func() {
 			if summary != "" {
 				ui.Text(ctx, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineTitle).TextColor(pal.Text)
 				ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
