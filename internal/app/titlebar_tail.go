@@ -209,12 +209,13 @@ func renderPluginOverflowButton(c *ui.Context, p TitlebarProps, overflow []plugi
 			if attention {
 				badgeBG, badgeFG = pal.Accent, pal.AccentText
 			}
-			badgeInset := float32(0)
+			badge := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
+				Center().Radius(theme.RadiusPill).Background(badgeBG).IgnoreInput(true)
 			if theme.GlassShellEnabled() {
-				badgeInset = 1
+				// A ring in the capsule's colour cuts the badge out of the icon under it.
+				badge.Top(-1).Right(-1).Height(15).MinWidth(15).Border(1, pal.Paper)
 			}
-			ui.Box(c).Absolute().Top(badgeInset).Right(badgeInset).Height(13).MinWidth(13).PaddingX(theme.Space2).
-				Center().Radius(theme.RadiusPill).Background(badgeBG).IgnoreInput(true).
+			badge.
 				Children(func() {
 					ui.Text(c, countText).FontSize(theme.FontMicro).LineHeight(1).
 						FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()

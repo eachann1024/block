@@ -73,15 +73,11 @@ func GlassDrawerSurface(el ui.Element) ui.Element {
 
 // GlassCapsuleSurface styles el as a Scheme C floating 36px Liquid Glass capsule
 // (titlebar nav, tab strip, action cluster, AI panel header actions).
+// It uses the system-measured Liquid Glass shader (bezel refraction and rim
+// light), not a tinted blur, so content scrolling underneath bends through it.
 func GlassCapsuleSurface(el ui.Element) ui.Element {
-	pal := theme.Ocean()
-	g := pal.Glass(false)
-	el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).
-		Material(frostedMaterial{blur: g.CapsuleBlurRadius, tint: g.CapsuleBG, solid: pal.Paper}).
-		Border(0.5, g.CapsuleBorder)
-	if g.CapsuleTopHighlight.A > 0 {
-		el.InsetShadow(0, 1, 0, 0, g.CapsuleTopHighlight)
-	}
+	g := theme.Ocean().Glass(false)
+	el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).Material(glass.Glass{})
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 

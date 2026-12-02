@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -83,7 +82,9 @@ func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec Tooltip
 	}).Radius(radius).Clip()
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		tip.Material(glass.Glass{Tint: pal.TooltipBG.Alpha(0.78)}).Border(1, g.MenuBorder)
+		// Frosted like menus: a refracting bezel on a short text bubble bends
+		// whatever is underneath into a smeared band along its bottom edge.
+		tip.Material(frostedMaterial{blur: g.MenuBlurRadius, tint: g.MenuBG, solid: pal.TooltipBG}).Border(0.5, g.MenuBorder)
 	} else {
 		tip.Background(pal.TooltipBG)
 	}

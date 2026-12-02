@@ -381,6 +381,10 @@ func renderExternalPathBar(
 	wrap.Children(func() {
 		bar := ui.Row(c.Key("external-path-bar-row")).Grow(1).FillWidth().
 			Padding(0, theme.Space12, 0, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center)
+		if glassShell {
+			// Line the pills up with the titlebar capsules' edges above them.
+			bar.Padding(0, theme.GlassShellPad, 0, theme.GlassShellPad)
+		}
 		bar.Children(func() {
 			nav := ui.Row(c.Key("external-path-nav")).MinWidth(0).
 				AlignItems(ui.Center).Gap(theme.Space2).Clip().
