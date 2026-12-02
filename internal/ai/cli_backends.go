@@ -685,7 +685,7 @@ func (c *Controller) setBackendThinkingLocked(kind model.BackendKind, level stri
 	return c.writeJSONFile("ai-backends.json", c.backendsCfg)
 }
 
-const modelCacheFreshFor = 5 * time.Minute
+const modelCacheFreshFor = 5 * time.Second
 
 func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string {
 	stored := strings.TrimSpace(c.backendModelLocked(kind))
@@ -760,12 +760,14 @@ func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {
 	delete(c.modelRefreshed, kind)
 }
 
-func (c *Controller) beginModelRefreshLocked(kind model.BackendKind) (uint64, bool) {
+func (c *Controller) beginModelRefreshLocked(kind model.BackendKind, force bool) (uint64, bool) {
 	if c.modelStatus[kind] == "loading" {
 		return 0, false
 	}
-	if at := c.modelRefreshed[kind]; !at.IsZero() && time.Since(at) < modelCacheFreshFor {
-		return 0, false
+	if !force {
+		if at := c.modelRefreshed[kind]; !at.IsZero() && time.Since(at) < modelCacheFreshFor {
+			return 0, false
+		}
 	}
 	c.modelGenSeq++
 	gen := c.modelGenSeq
@@ -855,8 +857,20 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 }
 
 func (c *Controller) refreshModelsAsync(kind model.BackendKind) {
+	c.refreshModelsAsyncWithForce(kind, false)
+}
+
+func (c *Controller) forceRefreshModelsAsync(kind model.BackendKind) {
+	c.refreshModelsAsyncWithForce(kind, true)
+}
+
+func (c *Controller) refreshModelsAsyncWithForce(kind model.BackendKind, force bool) {
 	c.mu.Lock()
-	gen, ok := c.beginModelRefreshLocked(kind)
+	if c.mockResponder {
+		c.mu.Unlock()
+		return
+	}
+	gen, ok := c.beginModelRefreshLocked(kind, force)
 	cfg := c.providerCfg
 	c.mu.Unlock()
 	if !ok {
@@ -887,9 +901,15 @@ func (c *Controller) refreshVisibleModelsAsync() {
 		return
 	}
 	visible := c.visibleBackendsLocked()
+	annotKind := c.annotCfg.Backend
 	c.mu.RUnlock()
+	seen := make(map[model.BackendKind]bool, len(visible)+1)
 	for _, kind := range visible {
+		seen[kind] = true
 		c.refreshModelsAsync(kind)
+	}
+	if annotKind != "" && !seen[annotKind] {
+		c.refreshAnnotationModelsAsync(annotKind)
 	}
 }
 
@@ -915,15 +935,30 @@ func (c *Controller) PrewarmModelsAsync() {
 }
 
 func (c *Controller) refreshAnnotationModelsAsync(kind model.BackendKind) {
+	c.refreshAnnotationModelsAsyncWithForce(kind, false)
+}
+
+func (c *Controller) forceRefreshAnnotationModelsAsync(kind model.BackendKind) {
+	c.refreshAnnotationModelsAsyncWithForce(kind, true)
+}
+
+func (c *Controller) refreshAnnotationModelsAsyncWithForce(kind model.BackendKind, force bool) {
 	if kind == "" {
 		kind = model.BackendBuiltin
 	}
 	c.mu.Lock()
-	gen, ok := c.beginModelRefreshLocked(kind)
+	if c.mockResponder {
+		c.mu.Unlock()
+		return
+	}
+	gen, ok := c.beginModelRefreshLocked(kind, force)
 	var cfg model.AIProviderConfig
 	var cfgErr error
-	if kind == model.BackendBuiltin && c.annotCfg.Backend == model.BackendBuiltin {
-		cfg, cfgErr = c.annotationBuiltinConfigLocked()
+	if kind == model.BackendBuiltin {
+		cfg = c.providerCfg
+		if _, hasEnabled := latestEnabledProviderEntry(cfg); !hasEnabled && c.annotCfg.Backend == model.BackendBuiltin {
+			cfg, cfgErr = c.annotationBuiltinConfigLocked()
+		}
 	} else {
 		cfg = c.providerCfg
 	}
@@ -963,7 +998,18 @@ func listModelsForBackend(ctx context.Context, kind model.BackendKind, cfg model
 			}
 		}
 		if len(enabledEntries) <= 1 {
-			ids, err := listBuiltinModels(ctx, resolveProviderExecutionConfig(cfg))
+			subCfg := resolveProviderExecutionConfig(cfg)
+			if len(enabledEntries) == 1 {
+				e := enabledEntries[0]
+				subCfg = model.AIProviderConfig{
+					Enabled:  true,
+					Provider: e.ID,
+					Protocol: e.Protocol,
+					BaseURL:  e.BaseURL,
+					APIKey:   e.APIKey,
+				}
+			}
+			ids, err := listBuiltinModels(ctx, subCfg)
 			if err != nil {
 				return nil, err
 			}

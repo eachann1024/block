@@ -1005,9 +1005,13 @@ func (c *Controller) SetOpen(open bool) {
 	} else {
 		c.composerHandle.Focus()
 	}
+	shouldRefresh := open && !c.mockResponder
 	c.mu.Unlock()
 	if !open && dismissFn != nil {
 		dismissFn()
+	}
+	if shouldRefresh {
+		c.refreshVisibleModelsAsync()
 	}
 	c.requestRedraw()
 }
@@ -1034,7 +1038,11 @@ func (c *Controller) ToggleOpen() {
 	} else {
 		c.composerHandle.Focus()
 	}
+	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
+	if shouldRefresh {
+		c.refreshVisibleModelsAsync()
+	}
 	c.requestRedraw()
 }
 
@@ -1067,6 +1075,7 @@ func (c *Controller) ToggleFullscreen() {
 		c.mu.Unlock()
 		return
 	}
+	wasOpen := c.open
 	if !c.open {
 		c.open = true
 		c.fullscreen = true
@@ -1076,7 +1085,11 @@ func (c *Controller) ToggleFullscreen() {
 	if c.fullscreen {
 		c.draftSelection = nil
 	}
+	shouldRefresh := !wasOpen && c.open && !c.mockResponder
 	c.mu.Unlock()
+	if shouldRefresh {
+		c.refreshVisibleModelsAsync()
+	}
 	c.requestRedraw()
 }
 
@@ -1275,7 +1288,7 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	c.invalidateModelCacheLocked(model.BackendBuiltin)
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
 	shouldPrewarm := enabledChanged && norm.Enabled && !c.mockResponder
-	shouldRefresh := !shouldPrewarm && norm.Enabled && (c.panelProbedOnce || c.settingsProbedOnce) && !c.mockResponder
+	shouldRefresh := !shouldPrewarm && norm.Enabled && !c.mockResponder
 	c.mu.Unlock()
 	if enabledChanged && onEnabledChanged != nil {
 		onEnabledChanged(norm.Enabled)
@@ -1283,7 +1296,10 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 	if shouldPrewarm {
 		c.PrewarmModelsAsync()
 	} else if shouldRefresh {
-		c.refreshModelsAsync(model.BackendBuiltin)
+		c.forceRefreshModelsAsync(model.BackendBuiltin)
+		if needAnnotRefresh != "" && needAnnotRefresh != model.BackendBuiltin {
+			c.refreshAnnotationModelsAsync(needAnnotRefresh)
+		}
 	} else if needAnnotRefresh != "" && norm.Enabled && !c.mockResponder {
 		c.refreshAnnotationModelsAsync(needAnnotRefresh)
 	}

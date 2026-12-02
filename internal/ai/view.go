@@ -895,6 +895,47 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 
 						ui.Box(cUI).Size(1, 14).Shrink(0).Margin(0, 3).Background(pal.Hairline)
 
+						isLoading := mStatus == "loading"
+						refLbl := theme.Tr("刷新模型列表", "Refresh models")
+						if isLoading {
+							refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
+						}
+						refBtn := ui.ButtonBase(cUI.Key("ai-deck-refresh")).Size(tabSz, tabSz).Shrink(0).Center().
+							Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(isLoading).DimDisabled(false).Label(refLbl)
+						if isLoading {
+							refBtn.Cursor(ui.CursorDefault)
+						}
+						bui.Tooltip(cUI, refBtn, refLbl)
+						refHov := !isLoading && refBtn.Hovered()
+						refPrs := !isLoading && refBtn.Pressed()
+						refBG := ui.Transparent
+						if refPrs {
+							refBG = ais.SelectedBG
+						} else if refHov {
+							refBG = ais.HoverBG
+						}
+						if glassShell && (refHov || refPrs) {
+							bui.GlassControlSurface(refBtn, refHov, refPrs, false)
+						} else {
+							bui.AnimateSurfaceColors(refBtn, refBG, ui.Transparent, false)
+						}
+						bui.TactileButton(refBtn, refHov, refPrs, false)
+						bui.Probe(refBtn, "ai-deck-refresh")
+						refBtn.Children(func() {
+							if isLoading {
+								ui.Spinner(cUI).FontSize(tabIco).TextColor(pal.Accent)
+							} else {
+								icCol := pal.Placeholder
+								if refHov || refPrs {
+									icCol = pal.Text
+								}
+								icons.DrawAnimated(cUI, icons.Refresh, tabIco, pal.DuoIconColors(icCol), refHov || refPrs)
+							}
+						})
+						if refBtn.Clicked() && !isLoading {
+							c.forceRefreshModelsAsync(selected)
+						}
+
 						setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
 						setBtn := ui.ButtonBase(cUI.Key("ai-deck-settings")).Size(tabSz, tabSz).Shrink(0).Center().
 							Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(setLbl)
@@ -1171,6 +1212,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	c.mu.Unlock()
 	if shouldProbe {
 		c.probeAllBackendsAsync()
+		c.refreshVisibleModelsAsync()
 		c.refreshAnnotationModelsAsync(initAnnotKind)
 	}
 
@@ -3110,6 +3152,23 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						}
 						return false
 					})
+					isAnnotLoading := status == "loading"
+					annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
+					if isAnnotLoading {
+						annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
+					}
+					annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+						ID:       "annotation-model-refresh",
+						Label:    annotRefTip,
+						Tooltip:  annotRefTip,
+						Variant:  bui.IconPlain,
+						Size:     26,
+						IconSize: theme.IconInline,
+						Loading:  isAnnotLoading,
+					})
+					if annotRefBtn.Clicked() && !isAnnotLoading {
+						c.forceRefreshAnnotationModelsAsync(activeKind)
+					}
 				})
 
 				models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
@@ -3379,6 +3438,9 @@ func (c *Controller) runProviderConnectionTestAsync(provID string) {
 			c.settingsTestErr = ""
 		}
 		c.mu.Unlock()
+		if err == nil {
+			c.forceRefreshModelsAsync(model.BackendBuiltin)
+		}
 		c.requestRedraw()
 	}()
 }

@@ -242,6 +242,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	_ = files.WarmNotebookSnapshotIn(actualDir)
 	w.exportCtrl = export.NewController(actualDir, w.RequestRedraw)
 	w.ai = ai.NewController(actualDir, w, codec)
+	w.ai.PrewarmModelsAsync()
 	w.exportCtrl.SetAIProvider(w.ai.IsLiveProviderReady, w.ai.CompletePrompt)
 	w.ai.SetOnEnabledChanged(w.onAIEnabledChanged)
 	w.ai.SetOnDismissFloating(func() {
