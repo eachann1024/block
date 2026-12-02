@@ -19,7 +19,7 @@ func init() {
 func journalHTMLCSS(_ *htmlDecoCtx) string {
 	return `
 .dk-journal-clip{position:absolute;right:-12px;top:-28px;width:30px;height:86px;pointer-events:none;z-index:4;transform:rotate(8deg);transform-origin:17px 43px}
-.dk-journal-sticker{position:absolute;right:40px;top:40px;width:52px;height:52px;border-radius:50%;background:#fff3c4;border:1.4px solid #e08a1e;color:#b85d19;font-family:'LXGW WenKai','Kaiti SC','STKaiti',serif;font-size:12px;font-weight:700;line-height:1.1;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;box-sizing:border-box;transform:rotate(-8deg);pointer-events:none;z-index:4}
+.dk-journal-sticker{position:absolute;right:44px;top:86px;width:52px;height:52px;border-radius:50%;background:#fff3c4;border:1.4px solid #e08a1e;color:#b85d19;font-family:'LXGW WenKai','Kaiti SC','STKaiti',serif;font-size:12px;font-weight:700;line-height:1.1;display:flex;align-items:center;justify-content:center;text-align:center;padding:4px;box-sizing:border-box;transform:rotate(-8deg);pointer-events:none;z-index:4}
 .paper .doc-title::after{content:"★";display:inline-block;margin-left:8px;font-size:.42em;vertical-align:.45em;color:#f0b429;line-height:1}
 .dk-journal-fig{position:relative}
 .dk-journal-fig-0 figure{transform:rotate(-1.6deg) !important}
