@@ -214,7 +214,8 @@ type HeadingStyle struct {
 	TopGap      float32 // space above H2; 0 = 12
 	Glow        ui.Color
 	// Wavy draws a hand-drawn wave under the H2 text, as long as the text.
-	Wavy bool
+	Wavy         bool
+	PrefixFormat string // optional fmt format for HeadPrefixNumber (e.g. "SC.%02d")
 }
 
 // HighlightStyle restyles the default (yellow) ==highlight== into the theme's marker.

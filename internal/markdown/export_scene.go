@@ -217,6 +217,7 @@ type exportScene struct {
 	noTitleBar    noTitleBarScene
 	blocks        []paintedBlock
 	footer        footerScene
+	vars          templateVars
 }
 
 type spanStyleOpts struct {
@@ -407,6 +408,7 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 		pal:       pal,
 		legacy:    legacy,
 		showTitle: showTitle,
+		vars:      vars,
 	}
 
 	st := layoutCounters{imagePixels: maxExportImagePixels}
@@ -1485,12 +1487,16 @@ func buildPaintedHeading(
 			pb.labelCol = orC(hs.PrefixColor, pal.Accent)
 			pb.textY = y + lh + 8
 		case HeadPrefixNumber:
-			ordStr := fmt.Sprintf("%02d", max(h2Idx, 1))
+			ordStr := fmt.Sprintf(orS(hs.PrefixFormat, "%02d"), max(h2Idx, 1))
 			pfam := orS(hs.PrefixFont, fontMono)
 			pf := ui.Font{Family: pfam, Size: 12, Weight: 500, LineHeight: 1.2}
+			pw := float32(60)
+			if hs.PrefixFormat != "" {
+				pw = 120
+			}
 			pb.labelLay = ui.ShapeRichTextWith([]ui.Span{{
 				Text: ordStr, Font: pfam, Size: 12, Weight: 500, LetterSpacing: 0.18 * 12,
-			}}, pf, ui.TextShape{Width: 60})
+			}}, pf, ui.TextShape{Width: pw})
 			lw, _ := pb.labelLay.Size()
 			gutter := maxFloat32(lw+14, 30)
 			pb.labelX = bx

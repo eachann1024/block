@@ -209,42 +209,42 @@ func applyBlockStyles(s *PaperThemeSpec) {
 
 	case model.ExportThemeNeon:
 		pink, cyan, light := rgbHex(0xff3d8b), rgbHex(0x7dd3fc), rgbHex(0xf4f1ff)
-		st.Sub = SubHeadStyle{Prefix: "> ", PrefixColor: rgbHex(0x5d5874), PrefixFont: fontMono, Color: cyan, Size: 16, Weight: 600}
+		st.Sub = SubHeadStyle{Prefix: "> ", PrefixColor: pink, PrefixFont: fontMono, Color: cyan, Size: 16, Weight: 600}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"[NOTE]", "[TIP]", "[IMPORTANT]", "[WARNING]", "[CAUTION]"},
-			LabelPos: CalloutLabelColumn, LabelW: 92, LabelFamily: fontMono, LabelSize: 11, LabelTrack: 0.16, LabelWeight: 500,
+			LabelPos: CalloutLabelColumn, LabelW: 92, LabelFamily: fontMono, LabelSize: 11, LabelTrack: 0.16, LabelWeight: 600,
 			Bar: -1, Radius: 8, PadX: 14, PadY: 10, Gap: 8,
 			Tones: [5]CalloutTone{
-				{BG: rgbaHex(0x7dd3fc, 0.06), Border: rgbaHex(0x7dd3fc, 0.3), Label: cyan},
-				{BG: rgbaHex(0x86efac, 0.06), Border: rgbaHex(0x86efac, 0.3), Label: rgbHex(0x86efac)},
-				{BG: rgbaHex(0xc4b5fd, 0.08), Border: rgbaHex(0xc4b5fd, 0.45), Label: rgbHex(0xc4b5fd), FG: light},
-				{BG: rgbaHex(0xfbbf24, 0.08), Border: rgbaHex(0xfbbf24, 0.5), Label: rgbHex(0xfcd34d), FG: light},
-				{BG: rgbaHex(0xff3d8b, 0.12), Border: pink, Label: pink, FG: light},
+				{BG: rgbaHex(0x7dd3fc, 0.08), Border: rgbaHex(0x7dd3fc, 0.5), Label: cyan, FG: light},
+				{BG: rgbaHex(0x86efac, 0.08), Border: rgbaHex(0x86efac, 0.5), Label: rgbHex(0x86efac), FG: light},
+				{BG: rgbaHex(0xc4b5fd, 0.1), Border: rgbaHex(0xc4b5fd, 0.58), Label: rgbHex(0xc4b5fd), FG: light},
+				{BG: rgbaHex(0xfbbf24, 0.1), Border: rgbaHex(0xfbbf24, 0.62), Label: rgbHex(0xfcd34d), FG: light},
+				{BG: rgbaHex(0xff3d8b, 0.14), Border: pink, Label: pink, FG: light},
 			}}
 		ls.NumberColor = pink
-		ls.Bullet2Glyph, ls.Bullet2Color = "└", rgbHex(0x5d5874)
-		ls.TodoFill, ls.TodoCheck, ls.DoneFG, ls.DoneStrike = true, pink, rgbHex(0x5d5874), true
+		ls.Bullet2Glyph, ls.Bullet2Color = "└", rgbHex(0x8f8aa8)
+		ls.TodoFill, ls.TodoCheck, ls.DoneFG, ls.DoneStrike = true, pink, rgbHex(0x7d7898), true
 		in.StrikeColor, in.UnderColor = pink, pink
-		in.CodeBG, in.CodeFG = rgbaHex(0xff3d8b, 0.12), rgbHex(0xff8fbd)
-		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbaHex(0xffffff, 0.12), Radius: 8,
-			Caption: true, CaptionPrefix: "IMG_{n} · ", CaptionFamily: fontMono, CaptionSize: 11, CaptionTrack: 0.2, CaptionColor: rgbHex(0x8f8aa8)}
+		in.CodeBG, in.CodeFG = rgbaHex(0xff3d8b, 0.15), rgbHex(0xff9ac4)
+		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbaHex(0x7dd3fc, 0.55), BorderW: 1, Radius: 8,
+			Caption: true, CaptionPrefix: "IMG_{n} · ", CaptionFamily: fontMono, CaptionSize: 11, CaptionTrack: 0.2, CaptionColor: rgbHex(0x9c97b8)}
 
 	case model.ExportThemeFilm:
-		red, amber, light := rgbHex(0xd9482f), rgbHex(0xe8a25a), rgbHex(0xefe4cf)
+		red, amber, light := rgbHex(0xd9482f), rgbHex(0xe8a25a), rgbHex(0xf3e9d6)
 		st.Sub = SubHeadStyle{Prefix: "▸ ", PrefixColor: red, Family: fontMonoCJK, Color: amber, Size: 14, Track: 0.16, Weight: 400}
 		st.Callout = CalloutStyle{Custom: true,
 			LabelPos: CalloutLabelColumn, LabelW: 100, LabelFamily: fontMono, LabelSize: 10, LabelTrack: 0.2, LabelWeight: 500,
 			Bar: -1, Rule: rgbHex(0x3a3029), PadY: 10, Gap: 4,
 			Tones: [5]CalloutTone{
-				{Label: rgbHex(0x9a8f7e)}, {Label: rgbHex(0xa9b07a)}, {Label: amber, FG: light},
+				{Label: rgbHex(0xb4a896), FG: rgbHex(0xe2d8c5)}, {Label: rgbHex(0xb8c088), FG: rgbHex(0xe2d8c5)}, {Label: amber, FG: light},
 				{Border: amber, Label: amber, FG: light},
 				{BG: red, Label: rgbHex(0x120f0d), FG: rgbHex(0x120f0d), Bold: true},
 			}}
-		ls.Bullet2Glyph, ls.Bullet2Color = "·", rgbHex(0x7d7264)
-		ls.TodoRadius, ls.DoneFG, ls.DoneStrike = 0.01, rgbHex(0x7d7264), true
+		ls.Bullet2Glyph, ls.Bullet2Color = "·", rgbHex(0x9a8f80)
+		ls.TodoRadius, ls.DoneFG, ls.DoneStrike = 0.01, rgbHex(0x8c8070), true
 		in.StrikeColor, in.UnderColor = red, red
-		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbHex(0x0a0807), Border: rgbHex(0x3a3029), BorderW: 0.5,
-			Caption: true, CaptionPrefix: "{n} · ", CaptionFamily: fontMonoCJK, CaptionSize: 10, CaptionTrack: 0.2, CaptionColor: rgbHex(0x7d7264)}
+		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 18, BG: rgbHex(0x0a0807), Border: rgbHex(0x3a3029), BorderW: 1,
+			Caption: true, CaptionAlways: true, CaptionPrefix: "FRAME {n} · ", CaptionFamily: fontMonoCJK, CaptionSize: 10.5, CaptionTrack: 0.18, CaptionColor: rgbHex(0x9a8f80)}
 
 	case model.ExportThemeNight:
 		amber, light := rgbHex(0xe8a642), rgbHex(0xf1e6d2)

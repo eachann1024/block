@@ -187,12 +187,23 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 					{Color: spec.Canvas.Alpha(0), At: 1},
 				},
 			}, 0)
+			// Mini perspective horizon lines at bottom
+			gridCol := rgbaHex(0xff3d8b, 0.22)
+			for _, dy := range []float32{4, 9, 15} {
+				p.Line(r.X, r.Y+r.H-dy, r.X+r.W, r.Y+r.H-dy, 0.7, gridCol)
+			}
+			// Mini LIVE pill at top-right
+			p.Fill(ui.Rect{X: r.X + r.W - 22, Y: r.Y + 6, W: 16, H: 6}, rgbaHex(0xff3d8b, 0.22), 3)
+			p.Fill(ui.Rect{X: r.X + r.W - 20, Y: r.Y + 7.5, W: 3, H: 3}, spec.Accent, 1.5)
+			// Mini HUD corners
+			p.Line(r.X+5, r.Y+5, r.X+11, r.Y+5, 1.2, spec.Accent2)
+			p.Line(r.X+5, r.Y+5, r.X+5, r.Y+11, 1.2, spec.Accent2)
 			f := ui.Font{Family: fontSans, Size: 15, Weight: 800, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{
-				{Text: "夜 ", Font: fontSans, Size: 15, Weight: 800, Color: spec.Title},
-				{Text: "NEON", Font: fontSans, Size: 15, Weight: 800, Color: spec.Accent, Shadow: ui.NewTextShadow(0, 0, 8, spec.Accent.Alpha(0.75))},
+				{Text: "夜 ", Font: fontSans, Size: 15, Weight: 800, Color: spec.Title, Shadow: ui.NewTextShadow(0, 0, 6, spec.Accent.Alpha(0.5))},
+				{Text: "NEON", Font: fontSans, Size: 15, Weight: 800, Color: spec.Accent, Shadow: ui.NewTextShadow(0, 0, 8, spec.Accent.Alpha(0.8))},
 			}, f, ui.TextShape{Width: r.W - 20})
-			p.TextLayout(lay, r.X+10, r.Y+11, spec.Title)
+			p.TextLayout(lay, r.X+10, r.Y+14, spec.Title)
 			paintThumbText(p, "— SIGNAL —", fontMono, 7.5, 500, r.X+10, r.Y+r.H-16, spec.Secondary)
 
 		case model.ExportThemeFilm:
@@ -201,7 +212,9 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				p.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 6, H: 5}, hole, 1)
 				p.Fill(ui.Rect{X: x, Y: r.Y + r.H - 9, W: 6, H: 5}, hole, 1)
 			}
-			paintThumbText(p, "FRAME", fontMono, 7.5, 500, r.X+10, r.Y+14, spec.Accent)
+			// Mini REC dot at top-right
+			p.Fill(ui.Rect{X: r.X + r.W - 14, Y: r.Y + 15, W: 4, H: 4}, spec.Accent, 2)
+			paintThumbText(p, "SC.01", fontMono, 7.5, 500, r.X+10, r.Y+14, spec.Accent)
 			paintThumbText(p, "暗房", fontSerif, 14, 600, r.X+10, r.Y+25, spec.Title)
 
 		case model.ExportThemeNight:
