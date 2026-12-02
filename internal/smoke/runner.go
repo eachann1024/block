@@ -166,6 +166,11 @@ func RunAll(baseTempDir string) (*Report, error) {
 
 	// Step 1: Click `new-note` in sidebar -> creates real .md on disk & activates tab.
 	if err := runStep(1, "Sidebar click new-note & tab activation", func() (string, error) {
+		if _, ok := blockui.TargetBounds("sidebar-new-menu"); ok {
+			if err := clickTarget(tt, "sidebar-new-menu"); err != nil {
+				return "", err
+			}
+		}
 		if err := clickTarget(tt, "new-note"); err != nil {
 			return "", err
 		}
@@ -360,22 +365,20 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 
-		// Brand menu drops below the icon-only cat mark
-		markR, ok := blockui.TargetBounds("app-brand-mark")
-		if !ok {
-			return "", fmt.Errorf("app-brand-mark missing")
+		// Brand menu drops below the mark when visible (hidden at narrow single-row glass widths to preserve drag room).
+		if markR, ok := blockui.TargetBounds("app-brand-mark"); ok {
+			if err := clickTarget(tt, "app-brand-mark"); err != nil {
+				return "", err
+			}
+			if r, ok := blockui.TargetBounds("brand-menu"); !ok || r.X < 0 || r.Y < markR.Y+markR.H {
+				return "", fmt.Errorf("brand-menu not below its mark: mark=%+v menu=%+v", markR, r)
+			}
+			if _, ok := blockui.TargetBounds("brand-about"); !ok {
+				return "", fmt.Errorf("brand-menu rows missing")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
 		}
-		if err := clickTarget(tt, "app-brand-mark"); err != nil {
-			return "", err
-		}
-		if r, ok := blockui.TargetBounds("brand-menu"); !ok || r.X < 0 || r.Y < markR.Y+markR.H {
-			return "", fmt.Errorf("brand-menu not below its mark: mark=%+v menu=%+v", markR, r)
-		}
-		if _, ok := blockui.TargetBounds("brand-about"); !ok {
-			return "", fmt.Errorf("brand-menu rows missing")
-		}
-		tt.Key(0, ui.KeyEscape)
-		tt.Frame()
 
 		// Upward notebook switcher above footer trigger
 		swTrig, ok := blockui.TargetBounds("notebook-switcher")

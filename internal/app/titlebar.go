@@ -227,6 +227,10 @@ type TitlebarProps struct {
 	ShortcutSearch  string
 	ShortcutNewNote string
 	OnOpenSearch    func()
+	NewMenuOpen     bool
+	NewMenuDisabled bool
+	OnToggleNewMenu func()
+	OnNewMenuBounds func(ui.Rect)
 
 	OnToggleSidebar    func()
 	OnCloseSettings    func()
@@ -590,8 +594,9 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	}
 	hideMark := false
 	if !p.InSettings {
-		need := leftLead + blockui.AppMarkButtonWidth + theme.GlassCapsuleBtnSize + theme.Space16
-		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
+		actionsW := theme.GlassCapsuleBtnSize*3 + theme.Space4*2
+		need := leftLead + theme.Space6 + blockui.AppMarkButtonWidth + actionsW + theme.Space24 + theme.Space8
+		hideMark = p.SidebarWidth < need
 	}
 	c.Key("titlebar-left")
 	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
@@ -604,7 +609,40 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 			renderHiddenMarkUpdateButton(c, p)
 		}
 		ui.Spacer(c)
-		renderSidebarToggleButton(c, p)
+		ui.Row(c.Key("sidebar-top-actions")).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if !p.InSettings {
+				searchBtn := blockui.IconButton(c, icons.FindSearch, blockui.IconButtonOptions{
+					ID:          "search-button",
+					Size:        theme.GlassCapsuleBtnSize,
+					IconSize:    theme.IconChrome,
+					Radius:      theme.RadiusPill,
+					Tooltip:     theme.Tr("搜索", "Search"),
+					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k")),
+					Active:      p.SearchOpen,
+					ChromeHover: true,
+				})
+				if searchBtn.Clicked() && p.OnOpenSearch != nil {
+					p.OnOpenSearch()
+				}
+				newBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
+					ID:          "sidebar-new-menu",
+					Size:        theme.GlassCapsuleBtnSize,
+					IconSize:    theme.IconChrome,
+					Radius:      theme.RadiusPill,
+					Tooltip:     theme.Tr("新建", "New"),
+					Active:      p.NewMenuOpen,
+					Disabled:    p.NewMenuDisabled,
+					ChromeHover: true,
+				})
+				if b := newBtn.Bounds(); b.W > 0 && p.OnNewMenuBounds != nil {
+					p.OnNewMenuBounds(b)
+				}
+				if newBtn.Clicked() && !p.NewMenuDisabled && p.OnToggleNewMenu != nil {
+					p.OnToggleNewMenu()
+				}
+			}
+			renderSidebarToggleButton(c, p)
+		})
 	})
 }
 

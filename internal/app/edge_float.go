@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"block/internal/editor"
+	"block/internal/modals"
 	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
@@ -503,18 +504,75 @@ func (w *Workspace) renderFloatingSidebarCard(
 		deferPopups = w.deferChromePopup
 		w.sidebarPopupsQueued = true
 	}
+	hideNonMD := true
+	if stSnap.HideNonMarkdownFiles != nil {
+		hideNonMD = *stSnap.HideNonMarkdownFiles
+	}
+	hideAssets := true
+	if stSnap.HideAssetsFolder != nil {
+		hideAssets = *stSnap.HideAssetsFolder
+	}
 	RenderSidebar(c, SidebarProps{
-		DeferPopups:     deferPopups,
-		State:           w.sidebarUI,
-		Width:           &fw,
-		FloatingCard:    true,
-		Glass:           stSnap.WindowGlassOn(),
-		ActiveNotebook:  activeNB,
-		Notebooks:       notebooks,
-		Entries:         entries,
-		ActiveNote:      activeNote,
-		SettingsOpen:    w.modals.IsSettingsOpen(),
-		ShortcutNewNote: w.shortcutForSidebar(stSnap),
+		DeferPopups:       deferPopups,
+		State:             w.sidebarUI,
+		Width:             &fw,
+		FloatingCard:      true,
+		Glass:             stSnap.WindowGlassOn(),
+		ActiveNotebook:    activeNB,
+		Notebooks:         notebooks,
+		Entries:           entries,
+		ActiveNote:        activeNote,
+		SettingsOpen:      w.modals.IsSettingsOpen(),
+		SearchOpen:        w.modals.IsSearchOpen(),
+		SortMode:          stSnap.TreeSort,
+		HideNonMarkdown:   hideNonMD,
+		HideAssets:        hideAssets,
+		ShowHiddenFiles:   stSnap.ShowHiddenFiles,
+		ShortcutSearch:    modals.EffectiveShortcut(stSnap, "search"),
+		ShortcutNewFolder: "cmd-shift-n",
+		ShortcutNewNote:   w.shortcutForSidebar(stSnap),
+		OnOpenSearch: func() {
+			w.edgeFloat.DismissAll(w)
+			w.modals.OpenSearch(false)
+		},
+		OnSetSortMode: func(mode model.TreeSortMode) {
+			if w.modals.OnStateChanged != nil {
+				w.modals.OnStateChanged(func(s *model.AppState) {
+					s.TreeSort = mode
+				})
+			}
+		},
+		OnToggleShowNonMD: func() {
+			if w.modals.OnStateChanged != nil {
+				w.modals.OnStateChanged(func(s *model.AppState) {
+					cur := true
+					if s.HideNonMarkdownFiles != nil {
+						cur = *s.HideNonMarkdownFiles
+					}
+					next := !cur
+					s.HideNonMarkdownFiles = &next
+				})
+			}
+		},
+		OnToggleShowHiddenFiles: func() {
+			if w.modals.OnStateChanged != nil {
+				w.modals.OnStateChanged(func(s *model.AppState) {
+					s.ShowHiddenFiles = !s.ShowHiddenFiles
+				})
+			}
+		},
+		OnToggleShowAssets: func() {
+			if w.modals.OnStateChanged != nil {
+				w.modals.OnStateChanged(func(s *model.AppState) {
+					cur := true
+					if s.HideAssetsFolder != nil {
+						cur = *s.HideAssetsFolder
+					}
+					next := !cur
+					s.HideAssetsFolder = &next
+				})
+			}
+		},
 		OnNewFolder: func() {
 			_, _ = w.CreateNewFolder()
 		},

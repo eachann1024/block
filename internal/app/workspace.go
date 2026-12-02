@@ -3669,6 +3669,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			}
 			w.tabMenu.Close()
 			w.sidebarUI.SortFilterOpen = false
+			w.sidebarUI.NewMenuOpen = false
 			w.sidebarUI.ContextOpen = false
 			w.sidebarUI.MoveSubmenuOpen = false
 			w.sidebarUI.MoveHoverHold = false
@@ -7351,6 +7352,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				SearchOpen:      w.modals.IsSearchOpen(),
 				OnOpenSearch: func() {
 					w.modals.OpenSearch(false)
+				},
+				NewMenuOpen:     w.sidebarUI.NewMenuOpen,
+				NewMenuDisabled: activeNB == "",
+				OnToggleNewMenu: func() {
+					next := !w.sidebarUI.NewMenuOpen
+					w.sidebarUI.ClosePopups()
+					w.sidebarUI.NewMenuOpen = next
+				},
+				OnNewMenuBounds: func(r ui.Rect) {
+					w.sidebarUI.NewMenuBounds = r
 				},
 				ShortcutNewTab: "cmd-t",
 				ShortcutAI:     modals.EffectiveShortcut(stSnap, "toggle_ai"),

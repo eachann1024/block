@@ -48,6 +48,8 @@ type SidebarUIState struct {
 	SwitcherBounds   ui.Rect
 	SortFilterOpen   bool
 	SortFilterBounds ui.Rect
+	NewMenuOpen      bool
+	NewMenuBounds    ui.Rect
 
 	MenuCursor        int
 	MoveCursor        int
@@ -119,6 +121,7 @@ func (s *SidebarUIState) OpenBlankContextMenu(x, y float32) {
 	s.ClearDrag()
 	s.SwitcherOpen = false
 	s.SortFilterOpen = false
+	s.NewMenuOpen = false
 	s.MenuCursor, s.MoveCursor = -1, -1
 	s.ContextOpen = true
 	s.ContextPath = ""
@@ -153,11 +156,12 @@ func (s *SidebarUIState) CloseIconPicker() bool {
 	return true
 }
 
-// ClosePopups closes switcher, sort/filter, and tree context menus.
+// ClosePopups closes switcher, sort/filter, new menu, and tree context menus.
 func (s *SidebarUIState) ClosePopups() bool {
-	had := s.SwitcherOpen || s.SortFilterOpen || s.ContextOpen || s.IconPickerOpen
+	had := s.SwitcherOpen || s.SortFilterOpen || s.NewMenuOpen || s.ContextOpen || s.IconPickerOpen
 	s.SwitcherOpen = false
 	s.SortFilterOpen = false
+	s.NewMenuOpen = false
 	s.ConfirmForgetNotebook = ""
 	s.ContextOpen = false
 	s.MoveSubmenuOpen = false
@@ -195,6 +199,7 @@ func (s *SidebarUIState) OpenNotebookIconPicker(notebookRoot string, iconRect, r
 	s.ClearDrag()
 	if anchor == "switcher" {
 		s.SortFilterOpen = false
+		s.NewMenuOpen = false
 		s.ConfirmForgetNotebook = ""
 		s.ContextOpen = false
 		s.MoveSubmenuOpen = false
@@ -219,7 +224,7 @@ func (s *SidebarUIState) OpenNotebookIconPicker(notebookRoot string, iconRect, r
 
 // HasActiveOverlay reports whether a sidebar popup or inline rename is active.
 func (s *SidebarUIState) HasActiveOverlay() bool {
-	return s != nil && (s.SwitcherOpen || s.SortFilterOpen || s.ContextOpen || s.IconPickerOpen || s.RenamingPath != "")
+	return s != nil && (s.SwitcherOpen || s.SortFilterOpen || s.NewMenuOpen || s.ContextOpen || s.IconPickerOpen || s.RenamingPath != "")
 }
 
 // StartRename enters inline rename mode for path.
@@ -615,7 +620,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false)
-				if p.State.RenamingPath == "" && !p.State.SwitcherOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
+				if p.State.RenamingPath == "" && !p.State.SwitcherOpen && !p.State.NewMenuOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
 					switch blockui.MatchTreeShortcut(treeFocus) {
 					case blockui.TreeKeyRename:
 						if p.State.FocusDir != "" {
@@ -891,6 +896,37 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				}
 
 				if glassShell {
+					c.Key("sidebar-sort-filter")
+					sortBtn := ui.ButtonBase(c).Size(theme.GlassFooterCtrlH, theme.GlassFooterCtrlH).Shrink(0).
+						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & Filter"))
+					sortHov, sortPrs := sortBtn.Hovered(), sortBtn.Pressed()
+					blockui.GlassControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen)
+					blockui.TactileButton(sortBtn, sortHov, sortPrs, false)
+					blockui.RichTooltip(c, sortBtn, blockui.TooltipSpec{
+						Placement: blockui.TooltipAbove,
+						Rows: []blockui.TooltipRow{{
+							Trigger: theme.Tr("排序与筛选", "Sort & Filter"),
+						}},
+					})
+					hasNonDefaultSort := p.SortMode != model.TreeSortManual || !p.HideNonMarkdown || p.ShowHiddenFiles || !p.HideAssets
+					sortBtn.Children(func() {
+						icons.DrawAnimated(c, icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), sortHov || sortPrs || p.State.SortFilterOpen)
+						if hasNonDefaultSort {
+							ui.Box(c).Absolute().Top(theme.Space6).Right(theme.Space6).
+								Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
+								Radius(theme.RadiusPill).Background(pal.Accent)
+						}
+					})
+					blockui.Probe(sortBtn, "sidebar-sort-filter")
+					if b := sortBtn.Bounds(); b.W > 0 {
+						p.State.SortFilterBounds = b
+					}
+					if sortBtn.Clicked() {
+						next := !p.State.SortFilterOpen
+						p.State.ClosePopups()
+						p.State.SortFilterOpen = next
+					}
+
 					c.Key("settings-button")
 					setBtn := ui.ButtonBase(c).Size(theme.GlassFooterCtrlH, theme.GlassFooterCtrlH).Shrink(0).
 						Center().Cursor(ui.CursorPointer).Label(theme.Tr("设置", "Settings"))
@@ -952,24 +988,55 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	glassShell := theme.GlassShellEnabled()
 	scSearch := blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
 
-	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
 	if glassShell {
-		hdrPadL, hdrPadR, hdrGap = theme.GlassShellPad, theme.GlassShellPad, 0
-		hdrPadT = 0
-		if p.FloatingCard {
-			hdrPadT = theme.GlassShellPad
+		if !p.FloatingCard {
+			return
 		}
+		ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
+			Padding(theme.GlassShellPad, theme.GlassShellPad, theme.Space4, theme.GlassShellPad).
+			Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+			ui.Spacer(c)
+			searchBtn := blockui.IconButton(c, icons.FindSearch, blockui.IconButtonOptions{
+				ID:       "search-button",
+				Size:     theme.GlassCapsuleBtnSize,
+				IconSize: theme.IconChrome,
+				Radius:   theme.RadiusPill,
+				Tooltip:  theme.Tr("搜索", "Search"),
+				Shortcut: scSearch,
+				Active:   p.SearchOpen,
+			})
+			if searchBtn.Clicked() && p.OnOpenSearch != nil {
+				p.OnOpenSearch()
+			}
+
+			newBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
+				ID:       "sidebar-new-menu",
+				Size:     theme.GlassCapsuleBtnSize,
+				IconSize: theme.IconChrome,
+				Radius:   theme.RadiusPill,
+				Tooltip:  theme.Tr("新建", "New"),
+				Active:   p.State.NewMenuOpen,
+				Disabled: p.ActiveNotebook == "",
+			})
+			if b := newBtn.Bounds(); b.W > 0 {
+				p.State.NewMenuBounds = b
+			}
+			if newBtn.Clicked() && p.ActiveNotebook != "" {
+				next := !p.State.NewMenuOpen
+				p.State.ClosePopups()
+				p.State.NewMenuOpen = next
+			}
+		})
+		return
 	}
+
+	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
 	ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
 		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
 		searchLabel := theme.Tr("搜索", "Search")
 		c.Key("search-button")
 		searchRad := theme.RadiusSM
 		searchPadX := theme.Space8
-		if glassShell {
-			searchRad = theme.RadiusPill
-			searchPadX = theme.Space12
-		}
 		searchBtn := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(theme.HeightControl).
 			PaddingX(searchPadX).Gap(theme.Space8).AlignItems(ui.Center).Radius(searchRad).Cursor(ui.CursorPointer).
 			Label(searchLabel)
@@ -980,33 +1047,22 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			hoverBG = pal.Hover
 		}
 		mutedFG := pal.Text.Alpha(0.55)
-		if glassShell {
-			mutedFG = pal.TextSecondary
-		}
 		sBG := ui.Transparent
 		sBD := ui.Transparent
 		sFG := mutedFG
 		sIcon := pal.DuoIconColors(mutedFG)
-		if glassShell {
-			blockui.GlassControlSurface(searchBtn, sHov, sPress, p.SearchOpen)
-			if p.SearchOpen || sHov || sPress {
-				sFG = pal.Text
-				sIcon = pal.DuoIconColors(pal.Text)
-			}
-		} else {
-			switch {
-			case p.SearchOpen:
-				sBG = pal.Selected
-				sBD = pal.SelectedBorder
-				sFG = pal.Text
-				sIcon = pal.LitDuoIconColors(pal.Text)
-			case sHov || sPress:
-				sBG = hoverBG
-				sFG = pal.Text
-				sIcon = pal.DuoIconColors(pal.Text)
-			}
-			blockui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
+		switch {
+		case p.SearchOpen:
+			sBG = pal.Selected
+			sBD = pal.SelectedBorder
+			sFG = pal.Text
+			sIcon = pal.LitDuoIconColors(pal.Text)
+		case sHov || sPress:
+			sBG = hoverBG
+			sFG = pal.Text
+			sIcon = pal.DuoIconColors(pal.Text)
 		}
+		blockui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
 		blockui.TactileCard(searchBtn, sHov, sPress, p.SearchOpen, false)
 		blockui.RichTooltip(c, searchBtn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
@@ -1025,118 +1081,56 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnOpenSearch()
 		}
 
-		if !glassShell {
-			sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
-				ID:          "sidebar-sort-filter",
-				Size:        28,
-				IconSize:    16,
-				Radius:      theme.RadiusSM,
-				Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
-				Active:      p.State.SortFilterOpen,
-				ActiveStyle: blockui.ActiveAccent,
-				ChromeHover: !p.FloatingCard,
-				RestColor:   mutedFG,
-			})
-			if b := sortBtn.Bounds(); b.W > 0 {
-				p.State.SortFilterBounds = b
-			}
-			if sortBtn.Clicked() {
-				next := !p.State.SortFilterOpen
-				p.State.ClosePopups()
-				p.State.SortFilterOpen = next
-			}
+		sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
+			ID:          "sidebar-sort-filter",
+			Size:        28,
+			IconSize:    16,
+			Radius:      theme.RadiusSM,
+			Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
+			Active:      p.State.SortFilterOpen,
+			ActiveStyle: blockui.ActiveAccent,
+			ChromeHover: !p.FloatingCard,
+			RestColor:   mutedFG,
+		})
+		if b := sortBtn.Bounds(); b.W > 0 {
+			p.State.SortFilterBounds = b
+		}
+		if sortBtn.Clicked() {
+			next := !p.State.SortFilterOpen
+			p.State.ClosePopups()
+			p.State.SortFilterOpen = next
+		}
 
-			folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
-				ID:          "new-folder",
-				Size:        28,
-				IconSize:    16,
-				Radius:      theme.RadiusSM,
-				Tooltip:     theme.Tr("新建文件夹", "New Folder"),
-				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
-				Disabled:    p.ActiveNotebook == "",
-				ChromeHover: !p.FloatingCard,
-				RestColor:   mutedFG,
-			})
-			if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
-				p.OnNewFolder()
-			}
+		folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
+			ID:          "new-folder",
+			Size:        28,
+			IconSize:    16,
+			Radius:      theme.RadiusSM,
+			Tooltip:     theme.Tr("新建文件夹", "New Folder"),
+			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+			Disabled:    p.ActiveNotebook == "",
+			ChromeHover: !p.FloatingCard,
+			RestColor:   mutedFG,
+		})
+		if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
+			p.OnNewFolder()
+		}
 
-			noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
-				ID:          "new-note",
-				Size:        28,
-				IconSize:    16,
-				Radius:      theme.RadiusSM,
-				Tooltip:     theme.Tr("新建页面", "New Page"),
-				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
-				Disabled:    p.ActiveNotebook == "",
-				ChromeHover: !p.FloatingCard,
-				RestColor:   mutedFG,
-			})
-			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
-				p.OnNewNote()
-			}
+		noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
+			ID:          "new-note",
+			Size:        28,
+			IconSize:    16,
+			Radius:      theme.RadiusSM,
+			Tooltip:     theme.Tr("新建页面", "New Page"),
+			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+			Disabled:    p.ActiveNotebook == "",
+			ChromeHover: !p.FloatingCard,
+			RestColor:   mutedFG,
+		})
+		if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
+			p.OnNewNote()
 		}
 	})
-
-	if glassShell {
-		sectionTitle := theme.Tr("笔记", "Notes")
-		if p.ActiveNotebook != "" {
-			sectionTitle = noteDisplayTitle(p.ActiveNotebook, true)
-		}
-		ui.Row(c.Key("sidebar-section-bar")).FillWidth().Height(theme.Space24).Shrink(0).
-			Padding(0, theme.GlassShellPad, theme.Space2, theme.GlassShellPad+theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, sectionTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
-				Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-			sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
-				ID:          "sidebar-sort-filter",
-				Size:        theme.HeightMicro,
-				IconSize:    theme.IconAction,
-				Radius:      theme.RadiusPill,
-				Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
-				Active:      p.State.SortFilterOpen,
-				ActiveStyle: blockui.ActiveAccent,
-				ChromeHover: !p.FloatingCard,
-				RestColor:   pal.TextSecondary,
-			})
-			if b := sortBtn.Bounds(); b.W > 0 {
-				p.State.SortFilterBounds = b
-			}
-			if sortBtn.Clicked() {
-				next := !p.State.SortFilterOpen
-				p.State.ClosePopups()
-				p.State.SortFilterOpen = next
-			}
-			folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
-				ID:          "new-folder",
-				Size:        theme.HeightMicro,
-				IconSize:    theme.IconAction,
-				Radius:      theme.RadiusPill,
-				Tooltip:     theme.Tr("新建文件夹", "New Folder"),
-				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
-				Disabled:    p.ActiveNotebook == "",
-				ChromeHover: !p.FloatingCard,
-				RestColor:   pal.TextSecondary,
-			})
-			if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
-				p.OnNewFolder()
-			}
-			noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
-				ID:          "new-note",
-				Size:        theme.HeightMicro,
-				IconSize:    theme.IconAction,
-				Radius:      theme.RadiusPill,
-				Tooltip:     theme.Tr("新建页面", "New Page"),
-				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
-				Disabled:    p.ActiveNotebook == "",
-				ChromeHover: !p.FloatingCard,
-				RestColor:   pal.TextSecondary,
-			})
-			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
-				p.OnNewNote()
-			}
-		})
-	}
 }
 
 func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.Element, suppressHover bool) bool {
@@ -1523,13 +1517,70 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 	vpW, vpH := c.Size()
 
 	ui.Overlay(c, func() {
-		if !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
+		if !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.NewMenuOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
 			return
 		}
 		scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
 		if p.State.IconPickerOpen && !p.State.SwitcherOpen {
 			renderSidebarIconPicker(c, p, scrim, vpW, vpH)
+			return
+		}
+
+		if p.State.NewMenuOpen {
+			icNote := icons.NotePlus
+			icFolder := icons.FolderPlus
+			items := []blockui.MenuItemSpec{
+				{
+					ID:       "new-note",
+					Label:    theme.Tr("新建页面", "New Page"),
+					Icon:     &icNote,
+					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+					Disabled: p.ActiveNotebook == "",
+					OnClick: func() {
+						p.State.ClosePopups()
+						if p.OnNewNote != nil {
+							p.OnNewNote()
+						}
+					},
+				},
+				{
+					ID:       "new-folder",
+					Label:    theme.Tr("新建文件夹", "New Folder"),
+					Icon:     &icFolder,
+					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+					Disabled: p.ActiveNotebook == "",
+					OnClick: func() {
+						p.State.ClosePopups()
+						if p.OnNewFolder != nil {
+							p.OnNewFolder()
+						}
+					},
+				},
+			}
+			menuW := min(float32(204), max(vpW-16, 1))
+			estH := blockui.EstimateMenuHeight(items)
+			anchor := p.State.NewMenuBounds
+			if anchor.W <= 0 {
+				anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
+			}
+			spec := blockui.PlaceBelow(anchor)
+			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
+			popH := min(estH, maxH)
+			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
+
+			c.Key("sidebar-new-menu-pop")
+			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+			blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
+			blockui.Probe(card, "sidebar-new-menu-pop")
+			card.Children(func() {
+				for i, it := range items {
+					blockui.MenuRow(c, it, i == p.State.MenuCursor)
+				}
+			})
+			if card.PressedOutside() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+				p.State.ClosePopups()
+			}
 			return
 		}
 
@@ -1603,10 +1654,18 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			menuW := min(float32(228), max(vpW-16, 1))
 			estH := blockui.EstimateMenuHeight(items)
 			anchor := p.State.SortFilterBounds
-			if anchor.W <= 0 {
-				anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
+			var spec blockui.PlacementSpec
+			if theme.GlassShellEnabled() {
+				if anchor.W <= 0 {
+					anchor = ui.Rect{X: 168, Y: vpH - 44, W: theme.GlassFooterCtrlH, H: theme.GlassFooterCtrlH}
+				}
+				spec = blockui.PlaceAbove(anchor)
+			} else {
+				if anchor.W <= 0 {
+					anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
+				}
+				spec = blockui.PlaceBelow(anchor)
 			}
-			spec := blockui.PlaceBelow(anchor)
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
