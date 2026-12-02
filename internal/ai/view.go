@@ -284,6 +284,9 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		if glassShell {
 			titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody/theme.FontBody, theme.WeightTitle, pal.Text
 		}
+		if fullscreen {
+			titleSize, titleLine = theme.FontTitle, theme.LineTitle/theme.FontTitle
+		}
 		titleEl := ui.Text(cUI, title).
 			FontSize(titleSize).
 			LineHeight(titleLine).
@@ -618,7 +621,7 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 		}
 		col.Children(func() {
 			ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
-				FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).TextColor(pal.Text).TextAlign(ui.Center)
+				FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).FontWeight(theme.WeightTitle).TextColor(pal.Text).TextAlign(ui.Center)
 		})
 		return
 	}
@@ -627,9 +630,13 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	if minH > 0 {
 		col.MinHeight(minH)
 	}
+	titleFont, titleLine := theme.FontTitle, theme.LineTitle
+	if fullscreen {
+		titleFont, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
+	}
 	col.Children(func() {
 		ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
-			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).TextAlign(ui.Center)
+			FontSize(titleFont).FixedLineHeight(titleLine).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).TextAlign(ui.Center)
 	})
 }
 

@@ -48,7 +48,7 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 | Settings page title | Same as UI stack | `20px / 28px` (`FontSettingsTitle` / `LineSettingsTitle`) | `600` (`WeightTitle`) |
 | Settings card title | Same as UI stack | `15px / 20px` (`FontTitle` / `LineTitle`) | `600` (`WeightTitle`) |
 | Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `672px`–`720px`) | `400` |
-| AI panel reading | Same as UI stack | Sidebar `14px / 22px` (`AIChatFont` / `AIChatLine`), fullscreen `15px / 24px` (`AIChatFontFull` / `AIChatLineFull`), independent of the `13px` UI baseline | `400` |
+| AI panel reading | Same as UI stack | Sidebar `14px / 22px` (`AIChatFont` / `AIChatLine`), fullscreen `16px / 26px` (`AIChatFontFull` / `AIChatLineFull`), independent of the `13px` UI baseline | `400` |
 | Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
 
 ### Layout & Control Baselines

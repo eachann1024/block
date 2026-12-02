@@ -628,10 +628,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						c.renderSelectionChip(cUI, pal, sel)
 					}
 					for i, r := range refs {
-						c.renderDraftChip(cUI, pal, fmt.Sprintf("chip-ref-%d", i), true, r)
+						c.renderDraftChip(cUI, pal, fmt.Sprintf("chip-ref-%d", i), true, r, fullscreen)
 					}
 					for i, s := range skills {
-						c.renderDraftChip(cUI, pal, fmt.Sprintf("chip-skill-%d", i), false, s)
+						c.renderDraftChip(cUI, pal, fmt.Sprintf("chip-skill-%d", i), false, s, fullscreen)
 					}
 				})
 				if tagRow.PressedInside() {
@@ -639,9 +639,10 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 			}
 
+			m := chatMetricsFor(fullscreen)
 			composerKey := fmt.Sprintf("ai-composer-%d", epoch)
 			inputEl := ui.TextAreaBase(cUI.Key(composerKey), &draft).
-				FillWidth().Lines(1, 6).Padding(0).FontSize(theme.AIChatFont).LineHeight(20.0 / 14.0).TextColor(pal.Text).
+				FillWidth().Lines(1, 6).Padding(0).FontSize(m.font).LineHeight(20.0 / 14.0).TextColor(pal.Text).
 				CaretColor(pal.Accent).CaretWidth(2).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Bind(&c.composerHandle).
 				Label(theme.Tr("AI 输入框", "AI composer"))
@@ -926,7 +927,7 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	})
 }
 
-func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id string, isRef bool, name string) {
+func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id string, isRef bool, name string, fullscreen bool) {
 	ais := pal.AISurface()
 	label := name
 	ic := icons.Note
@@ -949,9 +950,13 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 	} else {
 		bui.AnimateSurfaceColors(chip, bg, border, true)
 	}
+	labelFont := theme.FontSmall
+	if fullscreen {
+		labelFont = theme.FontBody
+	}
 	chip.Children(func() {
 		icons.DrawAnimated(cUI, ic, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
-		ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+		ui.Text(cUI, label).FontSize(labelFont).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       id + "-x",
 			Label:    theme.Tr("移除 ", "Remove ") + label,
@@ -1038,10 +1043,14 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	}
 	bui.Probe(btn, "ai-deck-trigger")
 
+	trigFont := theme.FontSmall
+	if fullscreen {
+		trigFont = theme.FontBody
+	}
 	btn.Children(func() {
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 			icons.Brand(cUI, kind, theme.IconMicro, pal.TextSecondary)
-			ui.Text(cUI, label).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+			ui.Text(cUI, label).FontSize(trigFont).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 		})
 		ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 			trailingMetaBadge(cUI, thinkLbl)

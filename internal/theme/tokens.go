@@ -381,8 +381,8 @@ const (
 	// type size, independent of the compact UI baseline.
 	AIChatFont           float32 = 14
 	AIChatLine           float32 = 22
-	AIChatFontFull       float32 = 15
-	AIChatLineFull       float32 = 24
+	AIChatFontFull       float32 = 16
+	AIChatLineFull       float32 = 26
 	AIChatPadX           float32 = 20
 	AIChatPadXFull       float32 = 16
 	AIChatPadTop         float32 = 16

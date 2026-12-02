@@ -659,13 +659,13 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 							renderCards := func() {
 								for _, card := range t.cards {
 									if card.plan != nil {
-										c.renderPlanCard(cUI, pal, convID, card.msgIdx, card.plan)
+										c.renderPlanCard(cUI, pal, m, convID, card.msgIdx, card.plan)
 									}
 									if card.question != nil {
-										c.renderQuestionCard(cUI, pal, convID, card.msgIdx, card.question)
+										c.renderQuestionCard(cUI, pal, m, convID, card.msgIdx, card.question)
 									}
 									if card.approval != nil {
-										c.renderApprovalCard(cUI, pal, convID, card.msgIdx, card.approval)
+										c.renderApprovalCard(cUI, pal, m, convID, card.msgIdx, card.approval)
 									}
 								}
 							}

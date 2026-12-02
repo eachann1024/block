@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, plan *model.BatchPlan) {
+func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, plan *model.BatchPlan) {
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
 	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
 		Clip().
@@ -66,14 +66,14 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, convID u
 		bui.Probe(topBtn, cardID)
 		topBtn.Children(func() {
 			ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Text(cUI, title).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				ui.Text(cUI, title).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 				if isCreate && pending {
 					ui.Text(cUI, theme.Tr("新建预览", "Create preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Shrink(0)
 				}
 				ui.Text(cUI, badge).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(badgeCol).Shrink(0)
 			})
 			if plan.Summary != "" {
-				ui.Text(cUI, plan.Summary).FontSize(theme.AIChatFont).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+				ui.Text(cUI, plan.Summary).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 			}
 		})
 		if topBtn.Clicked() {
@@ -120,7 +120,7 @@ func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, convID u
 	})
 }
 
-func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, qcard *model.QuestionCard) {
+func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, qcard *model.QuestionCard) {
 	if len(qcard.Questions) == 0 {
 		return
 	}
@@ -179,7 +179,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, conv
 
 	card.Children(func() {
 		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-			ui.Text(cUI, q.Prompt).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
+			ui.Text(cUI, q.Prompt).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
 			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 				ID:       "ai-question-dismiss",
 				Label:    theme.Tr("收起问题", "Dismiss question"),
@@ -244,7 +244,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, conv
 					if on {
 						fg = pal.Text
 					}
-					ui.Text(cUI, opt.Label).FontSize(theme.AIChatFont).TextColor(fg).Grow(1).MinWidth(0)
+					ui.Text(cUI, opt.Label).FontSize(m.font).TextColor(fg).Grow(1).MinWidth(0)
 				})
 				if row.Clicked() {
 					c.mu.Lock()
@@ -349,7 +349,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, conv
 	})
 }
 
-func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, convID uint64, msgIdx int, cardModel *model.ApprovalCard) {
+func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, cardModel *model.ApprovalCard) {
 	aKey := fmt.Sprintf("a-%d-%d", convID, msgIdx)
 	c.mu.Lock()
 	st := c.approvalUI[aKey]
@@ -375,12 +375,12 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, conv
 	bui.Probe(card, "ai-approval-card")
 
 	card.Children(func() {
-		ui.Text(cUI, cardModel.ToolName).FontSize(theme.AIChatFont).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth().MinWidth(0)
+		ui.Text(cUI, cardModel.ToolName).FontSize(m.font).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth().MinWidth(0)
 		if cardModel.Command != "" {
 			ui.Text(cUI, cardModel.Command).Font(aiResolvedCodeFont()).FontSize(theme.FontBody).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		}
 		if cardModel.Reason != "" {
-			ui.Text(cUI, cardModel.Reason).FontSize(theme.AIChatFont).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			ui.Text(cUI, cardModel.Reason).FontSize(m.font).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		}
 
 		renderOpt := func(id, label string, dec model.ApprovalDecision) {
@@ -418,7 +418,7 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, conv
 				if selected {
 					fg = pal.Text
 				}
-				ui.Text(cUI, label).FontSize(theme.AIChatFont).TextColor(fg).Grow(1).MinWidth(0)
+				ui.Text(cUI, label).FontSize(m.font).TextColor(fg).Grow(1).MinWidth(0)
 			})
 			if row.Clicked() && !submitted {
 				c.mu.Lock()
