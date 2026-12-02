@@ -1,10 +1,78 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T15:44:53.064Z",
-  "latest_version": "1.0.1014",
-  "latest_tag": "v1.0.1014",
+  "updated_at": "2026-12-02T16:25:05.404Z",
+  "latest_version": "1.0.1015",
+  "latest_tag": "v1.0.1015",
   "releases": [
+    {
+      "version": "1.0.1015",
+      "tag": "v1.0.1015",
+      "published_at": "2026-12-02T16:25:04Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1015",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "侧边栏：筛选按钮不再显示状态圆点。"
+        ],
+        "fixes": [
+          "菜单与列表：毛玻璃背景不再遮挡文字，列表滑动时也不再出现不透明底色。",
+          "速记：顶栏皮肤不再遮挡按钮，导图链接列表也不再与毛玻璃背景撞色。"
+        ],
+        "other": [
+          "插件接口：Block 不再支持标题栏插件。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Sidebar: The filter button no longer displays a status dot."
+        ],
+        "fixes": [
+          "Menus and lists: Frosted glass backgrounds no longer obscure text or show an opaque fill while scrolling.",
+          "Quick Notes: The toolbar skin no longer covers buttons, and mind map link lists no longer clash with frosted glass backgrounds."
+        ],
+        "other": [
+          "Plugin API: Block no longer supports title bar plugins."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-macos-arm64.dmg",
+          "size": 25756427,
+          "sha256": "77eefd043e963ae97614c4672993cf75925a37280f29196967188041d4d08bbd"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-macos-x64.dmg",
+          "size": 28034913,
+          "sha256": "946135e781f8730e07a4b7b2a8bba424a63d9642b565d8309ccfab2b41f2dcad"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-windows-x64-setup.exe",
+          "size": 22952063,
+          "sha256": "25926c4ed7c4a4e620c48088b3899eb00ce2b7f4bfeecbc167cd536cfdb22700"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-linux-x64.deb",
+          "size": 18042256,
+          "sha256": "6aac3f7c84d1e630e4d8172f7464541fdc9efe515a80412c18720406c8743307"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-linux-x64.AppImage",
+          "size": 32705016,
+          "sha256": "a57eda321f9f363ac9e77c4bf7a6c3c96fa85dc514e25d71f8af05ba3ac09959"
+        }
+      ]
+    },
     {
       "version": "1.0.1014",
       "tag": "v1.0.1014",
@@ -36,38 +104,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-macos-arm64.dmg",
-          "size": 25764867,
-          "sha256": "861d4c84e77298714115057768a45941fe48807bc674a5a6984f907176499c42"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-macos-x64.dmg",
-          "size": 28057341,
-          "sha256": "cf95fc5c5586c57f70c3b9d225cd49c454bec52857252d480beb43ce439278e4"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-windows-x64-setup.exe",
-          "size": 22980313,
-          "sha256": "92904e5adf179adf90a91bf1f0fe7f22bf89f0af47c7843a2fbb343dfdb8ff6c"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-linux-x64.deb",
-          "size": 18069816,
-          "sha256": "3116b0f2ef0c64bc9ccdc4b799459b04f170e9f27591038c57896ef4ee46807b"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-linux-x64.AppImage",
-          "size": 32700920,
-          "sha256": "f200e0999886ccab4d5d566201944d97de49b523a085fe61852e57517192d5b2"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1013",
@@ -2014,49 +2051,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.965",
-      "tag": "v1.0.965",
-      "published_at": "2026-11-27T16:45:26Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.965",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件接口：插件查询标题栏项时，现在还能获取每个项的分组和预览图标。"
-        ],
-        "improvements": [
-          "插件：闲置的插件运行时会自动释放，轮询改为事件通知，并调整了内存上限，插件占用的资源更少。"
-        ],
-        "fixes": [
-          "标题栏：插件标题栏项的分组和预览图标显示一致，顺序符合预期，被隐藏的槽位也会正确隐藏。",
-          "标题栏：退出 Markdown 模式时，标题栏胶囊收起过程中发送区域不再消失。"
-        ],
-        "other": [
-          "其他：新增内部内存处理代码，应用界面没有可见变化。",
-          "其他：插件文档同步改为解析源码提取宿主方法，生成的文档保持准确。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin API: Plugins that query titlebar items now also receive each item's group and preview icon."
-        ],
-        "improvements": [
-          "Plugins: Idle plugin runtimes are now released, polling is replaced with events, and memory limits are tuned, so plugins use fewer resources."
-        ],
-        "fixes": [
-          "Titlebar: Plugin titlebar items now show their groups and preview icons consistently, keep the intended order, and hidden slots are properly hidden.",
-          "Titlebar: The send segment stays visible while the titlebar pill collapses when you leave Markdown mode."
-        ],
-        "other": [
-          "Other: Internal memory handling code was added, with no visible change in the app.",
-          "Other: Plugin documentation sync now extracts dispatched host methods by parsing the source, so the generated docs stay accurate."
-        ]
       },
       "assets": []
     }
