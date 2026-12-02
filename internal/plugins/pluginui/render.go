@@ -347,6 +347,7 @@ func renderPageCardsWithScope(
 					}
 				}
 			}
+			inGlassCard := !fb.SidebarLayout && theme.GlassShellEnabled()
 			renderItems := func() {
 				if expanded {
 					ui.Column(c.Key("plugin-card-body-" + pluginID + "-" + cd.ID)).FillWidth().MinWidth(0).
@@ -357,7 +358,7 @@ func renderPageCardsWithScope(
 							ui.Column(c.Key(pluginItemKey(pluginID, cd.ID, i, it))).FillWidth().MinWidth(0).
 								Transition(bui.CascadeRowTransition(i)).Children(func() {
 								if mergedChecklist {
-									renderChecklistItem(c, pluginID, it, values, fb.BusyAction, true, bindings, onChange)
+									renderChecklistItem(c, pluginID, it, values, fb.BusyAction, true, inGlassCard, bindings, onChange)
 									return
 								}
 								renderSectionItem(c, pluginID, it, i, len(visibleItems), values, fb, bindings, onChange, onAction)
@@ -453,17 +454,27 @@ func renderSectionItem(
 	case isDataBlockItem(item):
 		topPad := float32(0)
 		bottomPad := float32(0)
+		glassCard := !fb.SidebarLayout && theme.GlassShellEnabled()
 		if !fb.SidebarLayout {
 			if idx > 0 {
 				topPad = theme.Space12
+			} else if glassCard {
+				topPad = theme.Space8
 			}
 			if idx < count-1 {
 				bottomPad = theme.Space12
+			} else if glassCard {
+				bottomPad = theme.Space8
 			}
 		}
 		block := ui.Column(c).FillWidth().MinWidth(0).Padding(topPad, 0, bottomPad, 0)
 		if idx > 0 && !fb.SidebarLayout {
-			block.Margin(theme.Space4, 0, 0, 0)
+			if glassCard {
+				block.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
+					BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
+			} else {
+				block.Margin(theme.Space4, 0, 0, 0)
+			}
 		}
 		block.Children(func() {
 			renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
@@ -632,7 +643,7 @@ func renderItem(
 		})
 
 	case plugins.KindChecklist:
-		renderChecklistItem(c, pluginID, item, values, busyAction, false, bindings, onChange)
+		renderChecklistItem(c, pluginID, item, values, busyAction, false, !fb.SidebarLayout && theme.GlassShellEnabled(), bindings, onChange)
 
 	case plugins.KindGroup:
 		visibleFields := make([]plugins.UIItem, 0, len(item.Fields))
@@ -1807,10 +1818,15 @@ func renderLogEntries(
 			isCopied := canCopy && copyState != nil && copyState.RowIndex == idx && copyState.Key == copyKey &&
 				!copyState.CopiedUntil.IsZero() && now.Before(copyState.CopiedUntil)
 
+			itemPadX := rowPadX
+			if glassShell && !sidebar && e.Ratio <= 0 {
+				itemPadX = theme.Space4
+			}
+
 			var row ui.Element
 			if clickable {
 				row = ui.ButtonBase(c.Key(rowKey)).FillWidth().MinWidth(0).
-					Height(rowHeight).PaddingX(rowPadX).Gap(rowGap).
+					Height(rowHeight).PaddingX(itemPadX).Gap(rowGap).
 					Radius(rowRadius).Background(rowBG).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
 					Cursor(ui.CursorPointer).Disabled(rowDisabled).Label(e.Title)
@@ -1823,7 +1839,7 @@ func renderLogEntries(
 				}
 			} else {
 				row = ui.Row(c.Key(rowKey)).FillWidth().MinWidth(0).
-					Height(rowHeight).PaddingX(rowPadX).Gap(rowGap).
+					Height(rowHeight).PaddingX(itemPadX).Gap(rowGap).
 					Radius(rowRadius).Background(rowBG).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween)
 				if e.Ratio <= 0 && row.Hovered() && !glassShell {
@@ -2674,6 +2690,7 @@ func renderChecklistFolderRows(
 	item plugins.UIItem,
 	values map[string]any,
 	disabled bool,
+	inGlassCard bool,
 	onChange func(controlID string, nextValue any, immediate bool),
 ) {
 	pal := theme.Ocean()
@@ -2689,27 +2706,43 @@ func renderChecklistFolderRows(
 		if empty == "" {
 			empty = theme.Tr("点击右上角 + 添加文件夹", "Click + to add a folder")
 		}
+		if inGlassCard {
+			ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			})
+			return
+		}
 		ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space16).Radius(theme.RadiusLG).
 			Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
 			ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		})
 		return
 	}
-	chkCard := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0).Clip()
-	if theme.GlassShellEnabled() {
-		bui.GroupCardSurface(chkCard)
+	chkCard := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
+	rowPadX := theme.Space16
+	dividerColor := pal.Hairline
+	dividerWidth := float32(1)
+	if inGlassCard {
+		rowPadX = 0
+		dividerColor = pal.Glass(false).SettingsRowDivider
+		dividerWidth = theme.GlassBorderWidth
 	} else {
-		chkCard.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+		chkCard.Clip()
+		if theme.GlassShellEnabled() {
+			bui.GroupCardSurface(chkCard)
+		} else {
+			chkCard.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+		}
 	}
 	chkCard.Children(func() {
 		for idx, opt := range rows {
 			o := opt
 			rowID := fmt.Sprintf("plugin-chk-%s-%s-%s", pluginID, item.ID, o.Value)
 			row := ui.Row(c.Key(rowID)).FillWidth().MinWidth(0).
-				MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, theme.Space16).
+				MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, rowPadX).
 				Gap(theme.Space12).AlignItems(ui.Center)
 			if idx > 0 {
-				row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+				row.BorderWidth(dividerWidth, 0, 0, 0).BorderColor(dividerColor)
 			}
 			row.Children(func() {
 				icons.Draw(c, icons.Folder, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
@@ -2756,6 +2789,7 @@ func renderChecklistItem(
 	values map[string]any,
 	busyAction string,
 	hideHeader bool,
+	inGlassCard bool,
 	bindings *InputBindings,
 	onChange func(controlID string, nextValue any, immediate bool),
 ) {
@@ -2776,13 +2810,19 @@ func renderChecklistItem(
 					renderChecklistAddFolderAction(c, pluginID, item, bindings, disabled)
 				})
 			}
-			renderChecklistFolderRows(c, pluginID, item, values, disabled, onChange)
+			renderChecklistFolderRows(c, pluginID, item, values, disabled, inGlassCard, onChange)
 			return
 		}
 		if len(item.Options) == 0 {
 			empty := strings.TrimSpace(item.EmptyText)
 			if empty == "" {
 				empty = theme.Tr("暂无可选项", "No options available")
+			}
+			if inGlassCard {
+				ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+				})
+				return
 			}
 			ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space16).Radius(theme.RadiusLG).
 				Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
@@ -2806,8 +2846,18 @@ func renderChecklistItem(
 		}
 
 		// Unified single card with hairline dividers between rows.
-		ui.Column(c.Key("plugin-chk-card-"+pluginID+"-"+item.ID)).FillWidth().MinWidth(0).
-			Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Clip().Children(func() {
+		chkWrap := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
+		rowPadX := theme.Space16
+		dividerColor := pal.Hairline
+		dividerWidth := float32(1)
+		if inGlassCard {
+			rowPadX = 0
+			dividerColor = pal.Glass(false).SettingsRowDivider
+			dividerWidth = theme.GlassBorderWidth
+		} else {
+			chkWrap.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Clip()
+		}
+		chkWrap.Children(func() {
 			for idx, opt := range item.Options {
 				o := opt
 				checked := selectedSet[o.Value]
@@ -2818,11 +2868,14 @@ func renderChecklistItem(
 					cursor = ui.CursorDefault
 				}
 				row := ui.CheckboxBase(c.Key(rowID), &rowChecked).Row().FillWidth().MinWidth(0).
-					MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, theme.Space16).
+					MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, rowPadX).
 					Gap(theme.Space12).AlignItems(ui.Center).
 					Cursor(cursor).Disabled(disabled).DimDisabled(false).Label(o.Label)
+				if inGlassCard {
+					row.Radius(theme.RadiusListG)
+				}
 				if idx > 0 {
-					row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+					row.BorderWidth(dividerWidth, 0, 0, 0).BorderColor(dividerColor)
 				}
 				hovered := row.Hovered() && !disabled
 				pressed := row.Pressed() && !disabled
