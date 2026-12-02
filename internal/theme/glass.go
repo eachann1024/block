@@ -312,12 +312,12 @@ func glassMaskStopsFromPx(pts [][2]float32, span float32) []ui.GradientStop {
 // opacities used when compositing the top brand scene band over window glass.
 func BrandGlassLayerOpacity(dark, skinChrome bool) (skyScale, artOpacity, spillScale float32) {
 	if skinChrome {
-		return 0.16, 0.56, 0.72
+		return 0.26, 0.84, 0.86
 	}
 	if dark {
-		return 0.20, 0.60, 0.80
+		return 0.36, 0.92, 0.96
 	}
-	return 0.16, 0.60, 0.74
+	return 0.32, 0.92, 0.92
 }
 
 // BrandGlassVerticalStops returns the vertical alpha-mask stops that dissolve the
@@ -325,11 +325,11 @@ func BrandGlassLayerOpacity(dark, skinChrome bool) (skyScale, artOpacity, spillS
 func BrandGlassVerticalStops() []ui.GradientStop {
 	return []ui.GradientStop{
 		{Color: glassMaskSolid, At: 0},
-		{Color: glassMaskSolid.Alpha(0.95), At: 0.16},
-		{Color: glassMaskSolid.Alpha(0.76), At: 0.34},
-		{Color: glassMaskSolid.Alpha(0.46), At: 0.52},
-		{Color: glassMaskSolid.Alpha(0.20), At: 0.70},
-		{Color: glassMaskSolid.Alpha(0.05), At: 0.86},
+		{Color: glassMaskSolid, At: 0.50},
+		{Color: glassMaskSolid.Alpha(0.92), At: 0.64},
+		{Color: glassMaskSolid.Alpha(0.66), At: 0.76},
+		{Color: glassMaskSolid.Alpha(0.30), At: 0.87},
+		{Color: glassMaskSolid.Alpha(0.08), At: 0.95},
 		{Color: ui.Transparent, At: 1},
 	}
 }
