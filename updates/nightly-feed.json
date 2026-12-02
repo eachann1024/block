@@ -1,28 +1,29 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T18:14:53.370Z",
-  "latest_version": "1.0.1017",
-  "latest_tag": "v1.0.1017",
+  "updated_at": "2026-12-02T18:29:43.225Z",
+  "latest_version": "1.0.1018",
+  "latest_tag": "v1.0.1018",
   "releases": [
     {
-      "version": "1.0.1017",
-      "tag": "v1.0.1017",
-      "published_at": "2026-12-02T18:14:52Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1017",
+      "version": "1.0.1018",
+      "tag": "v1.0.1018",
+      "published_at": "2026-12-02T18:29:42Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1018",
       "prerelease": true,
       "channel": "nightly",
       "zh": {
         "highlights": "",
         "new": [
-          "插件商店：下架 block-file-icons 插件，并为已安装的下架插件显示已下架标识与卸载引导。"
+          "插件商店：下架文件图标插件，并为已安装的已下架插件显示状态标识与卸载引导。"
         ],
         "improvements": [
-          "全屏模式：统一为全窗沉浸布局，思维导图全屏铺满整窗且顶部栏与窗口控制按钮同行，预览顶栏拆分为左右胶囊并将关闭按钮移至左侧。"
+          "导图与预览：将全屏模式统一为全窗沉浸布局，思维导图铺满整窗且顶部栏与窗口控制按钮同行，预览顶栏拆分为左右胶囊并将关闭按钮移至左侧。",
+          "预览：为缩放按钮组内部按钮与胶囊边缘增加均匀内边距，使选中状态不再紧贴边缘。"
         ],
         "fixes": [
-          "编辑器：清除根节点继承的界面字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
-          "标题栏：为玻璃胶囊下方弹出的菜单留出 6px 间距。",
+          "编辑器：清除编辑器根节点继承的界面字体特性，修复嵌入场景下部分字符显示为方框的问题。",
+          "标题栏：为顶部玻璃胶囊下方的弹出菜单留出 6 像素的呼吸间距，避免紧贴边缘。",
           "界面外观：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
         ],
         "other": []
@@ -30,48 +31,49 @@
       "en": {
         "highlights": "",
         "new": [
-          "Plugin Store: Delisted the block-file-icons plugin and added a delisted badge with uninstall guidance for installed delisted plugins."
+          "Plugin Store: Delisted the file icons plugin and added a delisted badge with uninstall guidance for already-installed delisted plugins."
         ],
         "improvements": [
-          "Fullscreen: Unified fullscreen into a full-window immersive layout, expanding the mind map across the whole window with its header aligned with the window controls, and splitting the preview top bar into left and right capsules with the close button moved to the left."
+          "Mind Map & Preview: Unified fullscreen into an immersive full-window layout where the mind map fills the window with its header aligned beside the window controls, and the preview top bar is split into left and right capsules with the close button moved to the left.",
+          "Preview: Added even padding between the zoom control buttons and the capsule edge so the selected state no longer touches the border."
         ],
         "fixes": [
-          "Editor: Cleared inherited UI font features on the editor root so Inter characters no longer render as boxes when embedded.",
-          "Title Bar: Added a 6px gap between the glass capsule and popup menus below it.",
-          "Appearance: Removed the top title bar color band and divider line in glass mode for the mind map outline and similar views."
+          "Editor: Cleared inherited UI font features on the editor root to fix characters rendering as boxes in embedded views.",
+          "Title Bar: Added a 6px breathing gap below the glass capsule for dropdown menus.",
+          "Appearance: Removed the top title bar color band and divider line in glass mode across the mind map outline and similar views."
         ],
         "other": []
       },
       "assets": [
         {
           "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-macos-arm64.dmg",
-          "size": 25769032,
-          "sha256": "c27b2a5fc60ee57ec42de3272b98a4aec646e2c5aeeadcb960ca27f408255553"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-macos-arm64.dmg",
+          "size": 25768479,
+          "sha256": "62ffd12d3188de3515e36d8a17ec00dd742f84fe144a2448e62e28ed5dcfc0a6"
         },
         {
           "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-macos-x64.dmg",
-          "size": 28051431,
-          "sha256": "c2d4e7af2bcf6ea54b19e90e19ae13976b035787676651fb0c3ad1a5983a8b60"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-macos-x64.dmg",
+          "size": 28051064,
+          "sha256": "0665f3f963f4b80492ae9737a2b29e8898bf374a0ccaf1c10f344450d9df5e56"
         },
         {
           "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-windows-x64-setup.exe",
-          "size": 22973066,
-          "sha256": "747773000779fccb7d15b1602eb4a81dfdb165bd7d1143e5bea3283a6e238708"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-windows-x64-setup.exe",
+          "size": 22973585,
+          "sha256": "9cb5783c5caf1810be11c029f15adf78ada87eefc03d6d25ad3bc2898dfe0b59"
         },
         {
           "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-linux-x64.deb",
-          "size": 18064580,
-          "sha256": "a84dc5e81e15efcf7de014cc5b64b5ac89a440da4671c07116597e61423859b6"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-linux-x64.deb",
+          "size": 18058968,
+          "sha256": "a0cfdffe49a269f377f041f342f5aaa0df4fffbd57520889bd28f65672a394a6"
         },
         {
           "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-linux-x64.AppImage",
-          "size": 32700920,
-          "sha256": "17db7e07f398c136366ff1210becfb84919e8569c1d71df31d13b7947828224b"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-linux-x64.AppImage",
+          "size": 32705016,
+          "sha256": "48dd78e123cd52f0cab4f4ca732b04c26e98b356d6440e993bf4c4a20c2676ba"
         }
       ]
     },
