@@ -239,6 +239,7 @@ type TitlebarProps struct {
 	OnCloseAll         func()
 	OnReorderTab       func(srcPath, targetPath string, after bool)
 	OnNewNote          func()
+	OnNewTab           func()
 	OnToggleFeedback   func()
 	OnToggleAI         func()
 	OnOpenHistory      func()
@@ -294,6 +295,9 @@ func slotHidden(p TitlebarProps, slotID string) bool {
 func noteDisplayTitle(p string, isDir bool) string {
 	if p == "" {
 		return ""
+	}
+	if !isDir && isDraftTabPath(p) {
+		return theme.Tr("未命名", "Untitled")
 	}
 	base := filepath.Base(p)
 	if !isDir {
@@ -476,8 +480,12 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
 					ChromeHover: true,
 				})
-				if newTabBtn.Clicked() && p.OnNewNote != nil {
-					p.OnNewNote()
+				if newTabBtn.Clicked() {
+					if p.OnNewTab != nil {
+						p.OnNewTab()
+					} else if p.OnNewNote != nil {
+						p.OnNewNote()
+					}
 				}
 			}
 
@@ -726,8 +734,12 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 						Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
 						ChromeHover: true,
 					})
-					if newTabBtn.Clicked() && p.OnNewNote != nil {
-						p.OnNewNote()
+					if newTabBtn.Clicked() {
+						if p.OnNewTab != nil {
+							p.OnNewTab()
+						} else if p.OnNewNote != nil {
+							p.OnNewNote()
+						}
 					}
 				}
 			})
@@ -1510,9 +1522,10 @@ func buildTabContextItems(p TitlebarProps) []blockui.MenuItemSpec {
 	}
 	return append(pluginItems, []blockui.MenuItemSpec{
 		{
-			ID:    "tab-menu-reveal",
-			Label: revealFileLabel(),
-			Icon:  &icReveal,
+			ID:       "tab-menu-reveal",
+			Label:    revealFileLabel(),
+			Icon:     &icReveal,
+			Disabled: isDraftTabPath(target),
 			OnClick: func() {
 				p.MenuState.Close()
 				if p.OnRevealPath != nil {

@@ -1072,7 +1072,7 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 	var notes []externalNoteRead
 	active := w.state.ActiveTab
 	add := func(path string) {
-		if sess := w.sessions[path]; sess != nil && !w.virtualPreview[path] && w.pluginInsertInFlight[path] == 0 {
+		if sess := w.sessions[path]; sess != nil && !w.virtualPreview[path] && !w.draftTabs[path] && w.pluginInsertInFlight[path] == 0 {
 			notes = append(notes, externalNoteRead{
 				path: path, sess: sess, seq: w.diskWriteSeq[path], original: sess.DiskFingerprint(),
 			})
@@ -1140,7 +1140,7 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) bool {
 	path, sess := note.path, note.sess
 	w.mu.Lock()
-	if w.state.Folder != folder || w.sessions[path] != sess || w.virtualPreview[path] ||
+	if w.state.Folder != folder || w.sessions[path] != sess || w.virtualPreview[path] || w.draftTabs[path] ||
 		w.pluginInsertInFlight[path] > 0 || w.diskWriteSeq[path] != note.seq || sess.DiskFingerprint() != note.original {
 		w.mu.Unlock()
 		return false

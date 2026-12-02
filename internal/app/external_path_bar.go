@@ -88,6 +88,9 @@ func isExternalFile(filePath, notebookDir string) bool {
 func tabDirSuffixes(tabs []string) map[string]string {
 	groups := make(map[string][]string, len(tabs))
 	for _, p := range tabs {
+		if isDraftTabPath(p) {
+			continue
+		}
 		title := tabTitle(p)
 		groups[title] = append(groups[title], p)
 	}

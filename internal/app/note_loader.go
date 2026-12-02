@@ -677,7 +677,7 @@ func (w *Workspace) flushReplacedSessionAsync(path string) {
 	source := w.noteSourceActiveLocked(path)
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[filepath.Clean(path)] > 0
 	generation := w.saveGeneration
-	virtual := w.virtualPreview[path]
+	virtual := w.virtualPreview[path] || w.draftTabs[path]
 	w.mu.RUnlock()
 	if virtual || inFlight {
 		return
@@ -709,6 +709,7 @@ func (w *Workspace) evictReplacedSession(path string, sess *editor.Session) {
 	delete(w.sessions, path)
 	delete(w.tabBindings, clean)
 	delete(w.virtualPreview, path)
+	delete(w.draftTabs, path)
 	delete(w.lastSnapAt, path)
 	delete(w.lastDiskMarkdown, clean)
 	delete(w.lastDiskCleanRev, clean)

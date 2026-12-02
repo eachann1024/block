@@ -62,6 +62,8 @@ type Workspace struct {
 	entriesRevision         uint64
 	lastScanErr             string
 	virtualPreview          map[string]bool                 // createNote preview tabs not yet written to disk
+	draftTabs               map[string]bool                 // blank new-tab drafts not yet written to disk
+	draftSeq                uint64                          // monotonic counter for unique draft tab paths
 	pluginInsertInFlight    map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
 	autoSaveDeferred        map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
 	diskWriteSeq            map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
@@ -198,6 +200,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		appZoomPct:           zoomPctFromState(st.AppZoom),
 		persistWindowBounds:  true,
 		virtualPreview:       make(map[string]bool),
+		draftTabs:            make(map[string]bool),
 		pluginInsertInFlight: make(map[string]int),
 		autoSaveDeferred:     make(map[string]bool),
 		diskWriteSeq:         make(map[string]uint64),
@@ -658,6 +661,7 @@ func (w *Workspace) pickImagesForSession(sess *editor.Session, blockID model.Blo
 		}
 		mygo.RunOnMain(func() {
 			if sess.ImportImageFiles(paths, blockID, replace) > 0 {
+				w.materializeReadyDraftTabs()
 				w.flushOrScheduleDirtySessions()
 				if win != nil {
 					win.Focus()
@@ -2927,13 +2931,14 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		if s := w.sessions[prevActive]; s != nil && !inFlight && !s.Dirty() && !s.IsBusy() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s) {
+		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
 			evictedSess = s
 			evictedPath = prevClean
 			evictedBind = w.tabBindings[prevClean]
 			delete(w.sessions, prevActive)
 			delete(w.tabBindings, prevClean)
 			delete(w.virtualPreview, prevActive)
+			delete(w.draftTabs, prevActive)
 			delete(w.lastSnapAt, prevActive)
 			delete(w.lastDiskMarkdown, prevClean)
 			delete(w.lastDiskCleanRev, prevClean)
@@ -3389,6 +3394,7 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.surfaces = make(map[string]*TabSurface)
 		w.tabBindings = make(map[string]model.VerifiedFileTarget)
 		w.virtualPreview = make(map[string]bool)
+		w.draftTabs = make(map[string]bool)
 		w.lastSnapAt = make(map[string]time.Time)
 		w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 		w.lastExternalConflictFP = nil
@@ -3634,6 +3640,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.surfaces = make(map[string]*TabSurface)
 			w.tabBindings = make(map[string]model.VerifiedFileTarget)
 			w.virtualPreview = make(map[string]bool)
+			w.draftTabs = make(map[string]bool)
 			w.lastSnapAt = make(map[string]time.Time)
 			w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 			w.lastExternalConflictFP = nil
@@ -3935,6 +3942,179 @@ func (w *Workspace) beginCreatedItemRename(root, path string, isDir bool) {
 	w.sidebarUI.StartRename(path, isDir)
 	w.sidebarUI.RenamingNewItem = true
 	w.RequestRedraw()
+}
+
+const draftTabFilePrefix = ".block-draft-"
+
+func isDraftTabPath(p string) bool {
+	if p == "" {
+		return false
+	}
+	base := filepath.Base(p)
+	return strings.HasPrefix(base, draftTabFilePrefix) && strings.HasSuffix(base, ".md")
+}
+
+// OpenNewTab opens a blank in-memory draft tab without creating an empty file
+// on disk. The real note file is created only once the user enters content.
+func (w *Workspace) OpenNewTab() {
+	folder := w.ActiveNotebook()
+	if folder == "" {
+		w.setNotice(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+		return
+	}
+	w.modals.CloseSettings()
+	w.exportCtrl.Close()
+	w.historyView.Close()
+	w.tabMenu.Close()
+	w.sidebarUI.ClosePopups()
+	w.edgeFloat.DismissAll(w)
+	w.sidebarUI.FocusDir = ""
+
+	w.mu.RLock()
+	curActive := w.state.ActiveTab
+	curIsDraft := w.draftTabs[curActive]
+	curSess := w.sessions[curActive]
+	w.mu.RUnlock()
+	if curIsDraft && curSess != nil && strings.TrimSpace(curSess.Markdown()) == "" {
+		curSess.FocusBlock(0)
+		w.RequestRedraw()
+		return
+	}
+
+	targetDir := w.targetCreateDir(folder)
+	if targetDir == "" {
+		targetDir = folder
+	}
+	w.mu.Lock()
+	w.draftSeq++
+	draftPath := filepath.Clean(filepath.Join(targetDir, fmt.Sprintf("%s%d.md", draftTabFilePrefix, w.draftSeq)))
+	w.mu.Unlock()
+
+	doc := w.codec.Parse("")
+	sess := w.newEditorSession(draftPath, doc)
+	sess.SetDiskFingerprint(files.TextFingerprint("", false))
+	sess.MarkSaved()
+	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(draftPath, folder)
+	sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
+
+	w.mu.Lock()
+	if w.draftTabs == nil {
+		w.draftTabs = make(map[string]bool)
+	}
+	if prevSess := w.sessions[w.state.ActiveTab]; prevSess != nil {
+		prevSess.ClearTransientOverlays()
+	}
+	w.draftTabs[draftPath] = true
+	w.sessions[draftPath] = sess
+	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, w.state.ActiveTab, draftPath)
+	w.mu.Unlock()
+
+	sess.FocusBlock(0)
+	w.RequestRedraw()
+}
+
+func (w *Workspace) materializeReadyDraftTabs() {
+	w.mu.RLock()
+	if len(w.draftTabs) == 0 {
+		w.mu.RUnlock()
+		return
+	}
+	var ready []string
+	for p := range w.draftTabs {
+		sess := w.sessions[p]
+		if sess == nil {
+			continue
+		}
+		if w.noteSourceActiveLocked(p) {
+			if w.noteSource.dirty && strings.TrimSpace(w.noteSource.text) != "" {
+				ready = append(ready, p)
+			}
+			continue
+		}
+		if sess.Dirty() && strings.TrimSpace(sess.Markdown()) != "" {
+			ready = append(ready, p)
+		}
+	}
+	w.mu.RUnlock()
+	for _, p := range ready {
+		w.materializeDraftTab(p)
+	}
+}
+
+func (w *Workspace) materializeDraftTab(draftPath string) string {
+	cleanDraft := filepath.Clean(draftPath)
+	w.mu.RLock()
+	if !w.draftTabs[cleanDraft] {
+		w.mu.RUnlock()
+		return ""
+	}
+	sess := w.sessions[cleanDraft]
+	folder := w.state.Folder
+	inSource := w.noteSourceActiveLocked(cleanDraft)
+	sourceDirty := w.noteSource.dirty
+	sourceText := w.noteSource.text
+	w.mu.RUnlock()
+	if sess == nil {
+		return ""
+	}
+	hasContent := false
+	if inSource {
+		hasContent = sourceDirty && strings.TrimSpace(sourceText) != ""
+	} else {
+		hasContent = sess.Dirty() && strings.TrimSpace(sess.Markdown()) != ""
+	}
+	if !hasContent {
+		return ""
+	}
+	dir := filepath.Dir(cleanDraft)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		dir = folder
+	}
+	if dir == "" {
+		return ""
+	}
+	w.markSelfWriteWindow(800 * time.Millisecond)
+	created, err := files.CreateNewNote(dir, theme.IsEn())
+	if err != nil {
+		w.setNotice(err.Error())
+		return ""
+	}
+	cleanCreated := filepath.Clean(created)
+
+	w.mu.Lock()
+	if !w.draftTabs[cleanDraft] || w.sessions[cleanDraft] != sess {
+		w.mu.Unlock()
+		_ = os.Remove(cleanCreated)
+		return ""
+	}
+	delete(w.draftTabs, cleanDraft)
+	delete(w.sessions, cleanDraft)
+	w.sessions[cleanCreated] = sess
+	w.state.OpenTabs = rebasePathList(w.state.OpenTabs, cleanDraft, cleanCreated)
+	if w.state.ActiveTab == cleanDraft {
+		w.state.ActiveTab = cleanCreated
+	}
+	w.nav.Rebase(cleanDraft, cleanCreated)
+	if w.tabMenu.TabMenuOpen && filepath.Clean(w.tabMenu.TabMenuPath) == cleanDraft {
+		w.tabMenu.TabMenuPath = cleanCreated
+	}
+	if w.noteSource.st != nil && filepath.Clean(w.noteSource.tab) == cleanDraft {
+		w.noteSource.tab = cleanCreated
+		w.noteSource.st.Label = filepath.Base(cleanCreated)
+	}
+	tabs := append([]string(nil), w.state.OpenTabs...)
+	active := w.state.ActiveTab
+	w.mu.Unlock()
+
+	sess.SetDiskFingerprint(files.TextFingerprint("", false))
+	sess.SetNotePath(cleanCreated)
+	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(cleanCreated, folder)
+	sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
+
+	w.RescanNotebook()
+	w.persistTabs(tabs, active)
+	w.RequestRedraw()
+	return cleanCreated
 }
 
 // CreateNewNote creates an Untitled.md / 未命名.md note, switches to it immediately, and starts inline rename.
@@ -4352,6 +4532,7 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 		}
 	}
 	w.virtualPreview = rebasePathMap(w.virtualPreview, cleanFrom, cleanTo)
+	w.draftTabs = rebasePathMap(w.draftTabs, cleanFrom, cleanTo)
 	w.lastSnapAt = rebasePathMap(w.lastSnapAt, cleanFrom, cleanTo)
 	w.lastDiskMarkdown = rebasePathMap(w.lastDiskMarkdown, cleanFrom, cleanTo)
 	w.lastExternalConflictFP = rebasePathMap(w.lastExternalConflictFP, cleanFrom, cleanTo)
@@ -4477,6 +4658,7 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			}
 			delete(w.sessions, k)
 			delete(w.virtualPreview, k)
+		delete(w.draftTabs, k)
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
 		}
@@ -4583,6 +4765,11 @@ func (w *Workspace) CloseTab(path string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
+	if isDraftTabPath(clean) {
+		if created := w.materializeDraftTab(clean); created != "" {
+			clean = created
+		}
+	}
 	if err := w.flushSingleSession(clean); err != nil {
 		w.setNotice(err.Error())
 		return
@@ -4597,8 +4784,9 @@ func (w *Workspace) CloseTab(path string) {
 			break
 		}
 	}
-	isVirtual := w.virtualPreview[clean]
+	isVirtual := w.virtualPreview[clean] || w.draftTabs[clean]
 	delete(w.virtualPreview, clean)
+	delete(w.draftTabs, clean)
 	prevActive := w.state.ActiveTab
 	nextTabs, nextActive, closed := w.tabOps.CloseTab(w.state.OpenTabs, prevActive, clean)
 	if !closed {
@@ -4732,13 +4920,14 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 		w.mu.Unlock()
 		return
 	}
-	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.virtualPreview[p] })
+	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
 	var closedSessions []*editor.Session
 	for _, p := range closedPaths {
 		if s := w.sessions[p]; s != nil {
 			closedSessions = append(closedSessions, s)
 		}
 		delete(w.virtualPreview, p)
+		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
 		delete(w.tabBindings, filepath.Clean(p))
@@ -4805,7 +4994,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 		return
 	}
 	if pivotIdx >= 0 {
-		w.closed.RecordFrom(pivotIdx+1, closedPaths, func(p string) bool { return w.virtualPreview[p] })
+		w.closed.RecordFrom(pivotIdx+1, closedPaths, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
 	}
 	closedSet := make(map[string]bool, len(closedPaths))
 	var closedSessions []*editor.Session
@@ -4815,6 +5004,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 			closedSessions = append(closedSessions, s)
 		}
 		delete(w.virtualPreview, p)
+		delete(w.draftTabs, p)
 		delete(w.sessions, p)
 		delete(w.surfaces, p)
 		delete(w.tabBindings, filepath.Clean(p))
@@ -4872,8 +5062,9 @@ func (w *Workspace) CloseAllTabs() {
 			closedSessions = append(closedSessions, s)
 		}
 	}
-	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.virtualPreview[p] })
+	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
 	w.virtualPreview = make(map[string]bool)
+	w.draftTabs = make(map[string]bool)
 	w.sessions = make(map[string]*editor.Session)
 	w.surfaces = make(map[string]*TabSurface)
 	w.tabBindings = make(map[string]model.VerifiedFileTarget)
@@ -5281,19 +5472,34 @@ func (w *Workspace) FlushPendingState() {
 }
 
 func (w *Workspace) persistTabs(tabs []string, active string) {
+	persistedTabs := make([]string, 0, len(tabs))
+	for _, t := range tabs {
+		if !isDraftTabPath(t) {
+			persistedTabs = append(persistedTabs, t)
+		}
+	}
+	persistedActive := active
+	if isDraftTabPath(persistedActive) {
+		persistedActive = ""
+		if len(persistedTabs) > 0 {
+			persistedActive = persistedTabs[len(persistedTabs)-1]
+		}
+	}
 	w.mu.RLock()
-	bindings := w.snapshotPersistedTabBindingsLocked(tabs)
+	bindings := w.snapshotPersistedTabBindingsLocked(persistedTabs)
 	w.mu.RUnlock()
-	tabsCopy := append([]string(nil), tabs...)
 	w.updateStateAsync(func(st *model.AppState) {
-		st.OpenTabs = tabsCopy
-		st.ActiveTab = active
+		st.OpenTabs = persistedTabs
+		st.ActiveTab = persistedActive
 		st.TabBindings = bindings
 	})
 	w.emitNoteOpenedIfChanged(active)
 }
 
 func (w *Workspace) emitNoteOpenedIfChanged(active string) {
+	if isDraftTabPath(active) {
+		return
+	}
 	if active != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(active)) {
 		return
 	}
@@ -5345,7 +5551,7 @@ func (w *Workspace) hasDirtyNonVirtualSession() bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	for p, sess := range w.sessions {
-		if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] {
+		if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] && !w.draftTabs[p] {
 			return true
 		}
 	}
@@ -5394,7 +5600,7 @@ func (w *Workspace) flushOrScheduleDirtySessions() {
 			generation := w.saveGeneration
 			var batch []pendingSessionSave
 			for p, sess := range w.sessions {
-				if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] {
+				if sess != nil && (sess.Dirty() || w.noteSourceDirtyLocked(p)) && !w.virtualPreview[p] && !w.draftTabs[p] {
 					if w.pluginInsertInFlight[p] > 0 || w.pluginInsertInFlight[filepath.Clean(p)] > 0 {
 						if w.autoSaveDeferred == nil {
 							w.autoSaveDeferred = make(map[string]bool)
@@ -5671,6 +5877,7 @@ func (w *Workspace) flushDirtySessionsExceptLocked(skipPath string) error {
 
 func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPlugins bool) error {
 	w.syncNoteSourceBuffer()
+	w.materializeReadyDraftTabs()
 	cleanSkip := ""
 	skipPrefix := ""
 	if strings.TrimSpace(skipPath) != "" {
@@ -5705,7 +5912,7 @@ func (w *Workspace) flushDirtySessionsExceptLockedOpts(skipPath string, notifyPl
 	paths := make([]string, 0, len(w.sessions))
 	hasInFlight := false
 	for p, sess := range w.sessions {
-		if sess == nil || w.virtualPreview[p] {
+		if sess == nil || w.virtualPreview[p] || w.draftTabs[p] {
 			continue
 		}
 		clean := filepath.Clean(p)
@@ -5770,7 +5977,7 @@ func (w *Workspace) isPathCleanFast(path string) bool {
 	w.mu.RLock()
 	source := w.surfaces[path]
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path]
+	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
 	cleanRev, hasCleanRev := w.lastDiskCleanRev[clean]
@@ -5823,7 +6030,7 @@ func (w *Workspace) flushSingleSessionLockedOpts(path string, notifyPlugins bool
 	w.mu.RLock()
 	source := w.surfaces[path]
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path]
+	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
 	inFlight := w.pluginInsertInFlight[path] > 0 || w.pluginInsertInFlight[clean] > 0
 	lastSnap := w.lastSnapAt[path]
 	lastDiskMD, hasLastDisk := w.lastDiskMarkdown[clean]
@@ -5888,7 +6095,7 @@ func (w *Workspace) flushSingleSessionNoRecovery(path string, expectedRev uint64
 	defer w.bgSaveMu.Unlock()
 	w.mu.RLock()
 	sess := w.sessions[path]
-	isVirtual := w.virtualPreview[path]
+	isVirtual := w.virtualPreview[path] || w.draftTabs[path]
 	lastSnap := w.lastSnapAt[path]
 	useSource := w.noteSourceActiveLocked(path) && w.noteSource.docRev == expectedRev
 	sourceText := w.noteSource.text
@@ -6337,8 +6544,12 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		w.ToggleSidebar(vpW)
 		return
 	}
-	if matchAction("new_note") || matchRaw("cmd-t") {
+	if matchAction("new_note") {
 		_, _ = w.CreateNewNote()
+		return
+	}
+	if matchRaw("cmd-t") {
+		w.OpenNewTab()
 		return
 	}
 	if matchRaw("cmd-shift-n") {
@@ -6685,6 +6896,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	w.handleAppShortcuts(c, vpW)
+	w.materializeReadyDraftTabs()
 	w.flushOrScheduleDirtySessions()
 
 	inSettingsNow := w.modals.IsSettingsOpen()
@@ -7015,6 +7227,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnNewNote: func() {
 					_, _ = w.CreateNewNote()
 				},
+				OnNewTab: w.OpenNewTab,
 				OnToggleFeedback: func() {
 					if w.modals.IsFeedbackOpen() {
 						w.modals.CloseFeedback()

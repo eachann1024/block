@@ -267,7 +267,7 @@ func main() {
 			_, _ = ws.CreateNewFolder()
 		},
 		OnNewTab: func() {
-			_, _ = ws.CreateNewNote()
+			ws.OpenNewTab()
 		},
 		OnOpenFolder: func() {
 			ws.ChooseNotebookDialog()
