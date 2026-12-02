@@ -144,14 +144,18 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				From:  rgbHex(0xeef1f5),
 				To:    rgbHex(0xdde2ea),
 			}, 0)
-			c1 := ui.Rect{X: r.X + 9, Y: r.Y + 8, W: r.W - 18, H: 24}
-			c2 := ui.Rect{X: r.X + 9, Y: r.Y + 36, W: r.W - 18, H: maxFloat32(r.H-44, 12)}
+			c1 := ui.Rect{X: r.X + 9, Y: r.Y + 8, W: r.W - 18, H: 25}
+			c2 := ui.Rect{X: r.X + 9, Y: r.Y + 37, W: r.W - 18, H: maxFloat32(r.H-45, 12)}
 			for _, cr := range []ui.Rect{c1, c2} {
 				p.Shadow(cr, 6, 0, 2, 6, 0, rgbaHex(0x1e325a, 0.08))
 				p.Fill(cr, spec.InnerCanvas, 6)
-				p.Stroke(cr, rgbHex(0xe4e1dc), 6, 1)
+				p.Stroke(cr, rgbHex(0xe4e8ef), 6, 1)
 			}
-			paintThumbText(p, "Mist", fontSerif, 11, 500, c1.X+8, c1.Y+5, spec.Title)
+			p.Fill(ui.Rect{X: c1.X + 7, Y: c1.Y + 4, W: 16, H: 5}, rgbHex(0xeaf0f8), 2.5)
+			paintThumbText(p, "Mist", fontSerif, 10.5, 600, c1.X+7, c1.Y+10, spec.Title)
+			p.Fill(ui.Rect{X: c2.X + 7, Y: c2.Y + 5, W: 10, H: 10}, rgbHex(0xeaf0f8), 3)
+			paintThumbText(p, "01", fontSans, 6, 700, c2.X+8.5, c2.Y+6.5, spec.Accent)
+			p.Fill(ui.Rect{X: c2.X + 20, Y: c2.Y + 8, W: c2.W - 28, H: 3}, rgbHex(0xdbe4f1), 1.5)
 
 		case model.ExportThemeInk:
 			// 双线金框
@@ -230,16 +234,28 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			paintThumbText(p, "暗房", fontSerif, 14, 600, r.X+10, r.Y+25, spec.Title)
 
 		case model.ExportThemeNight:
-			card := ui.Rect{X: r.X + 8, Y: r.Y + 7, W: r.W - 16, H: r.H - 14}
+			p.FillRadialGradient(r, ui.RadialGradient{
+				Center: ui.Point{X: 0.5, Y: 0},
+				Radius: r.W * 0.7,
+				Stops: []ui.GradientStop{
+					{Color: rgbaHex(0xe8a642, 0.24), At: 0},
+					{Color: spec.Canvas.Alpha(0), At: 1},
+				},
+			}, 0)
+			for _, pt := range [][2]float32{{6, 6}, {16, 4}, {r.W - 8, 12}, {5, 34}, {r.W - 5, 42}} {
+				p.Fill(ui.Rect{X: r.X + pt[0], Y: r.Y + pt[1], W: 1.6, H: 1.6}, rgbaHex(0xffe6b4, 0.7), 0.8)
+			}
+			card := ui.Rect{X: r.X + 8, Y: r.Y + 10, W: r.W - 16, H: r.H - 16}
 			p.Shadow(card, 8, 0, 3, 8, 0, rgbaHex(0x000000, 0.4))
 			p.Fill(card, spec.InnerCanvas, 8)
-			paintThumbText(p, "夜读", fontSerif, 13, 600, card.X+9, card.Y+6, spec.Title)
+			paintCrescentMoon(p, r.X+r.W-14, r.Y+6, 0.55, 0.9, spec.Accent)
+			paintThumbText(p, "夜读", fontSerif, 12.5, 600, card.X+9, card.Y+5, spec.Title)
 			f := ui.Font{Family: fontSerif, Size: 8.5, Italic: true, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{{
 				Text: "quiet page", Font: fontSerif, Size: 8.5, Italic: true,
 				Color: rgbHex(0xf6e3bf), Background: rgbaHex(0xe8a642, 0.28), Radius: 2, PaddingX: 3,
 			}}, f, ui.TextShape{Width: card.W - 14})
-			p.TextLayout(lay, card.X+9, card.Y+24, spec.Text)
+			p.TextLayout(lay, card.X+9, card.Y+23, spec.Text)
 
 		case model.ExportThemeTerminal:
 			scan := rgbaHex(0x7ee787, 0.07)

@@ -161,11 +161,12 @@ type paintedBlock struct {
 	img      *paintedImage
 	rawSpans []model.Span
 
-	fileCard bool
-	fileKind string
-	fileExt  string
-	fileName string
-	fileInfo string
+	fileCard    bool
+	fileKind    string
+	fileExt     string
+	fileName    string
+	fileInfo    string
+	calloutKind model.CalloutKind
 }
 
 type paintedTable struct {

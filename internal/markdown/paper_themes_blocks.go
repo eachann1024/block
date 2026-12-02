@@ -129,21 +129,21 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"提示 ·", "技巧 ·", "重要 ·", "警告 ·", "当心 ·"},
 			LabelPos: CalloutLabelInline, LabelWeight: 600,
-			Bar: -1, Radius: 12, PadX: 14, PadY: 11, Gap: 10,
+			Bar: -1, BorderW: 1, Radius: 14, PadX: 16, PadY: 12, Gap: 10,
 			Tones: [5]CalloutTone{
-				{BG: rgbHex(0xeef3fb), Label: accent, FG: rgbHex(0x2a3f60)},
-				{BG: rgbHex(0xedf5ef), Label: rgbHex(0x4f7a5c), FG: rgbHex(0x2c4a35)},
-				{BG: rgbHex(0xf2effa), Label: rgbHex(0x6b5ca8), FG: rgbHex(0x43386b)},
-				{BG: rgbHex(0xfbf3e4), Label: rgbHex(0xa87a26), FG: rgbHex(0x5e4413)},
-				{BG: rgbHex(0xfbeeee), Label: rgbHex(0xb04848), FG: rgbHex(0x6b2c2c)},
+				{BG: rgbHex(0xf4f8fe), Border: rgbHex(0xdbe4f1), Label: accent, FG: rgbHex(0x2a3f60)},
+				{BG: rgbHex(0xf2f9f4), Border: rgbHex(0xd2e6d8), Label: rgbHex(0x4f7a5c), FG: rgbHex(0x2c4a35)},
+				{BG: rgbHex(0xf6f3fc), Border: rgbHex(0xdfd8f2), Label: rgbHex(0x6b5ca8), FG: rgbHex(0x43386b)},
+				{BG: rgbHex(0xfdf7ec), Border: rgbHex(0xf0dfc0), Label: rgbHex(0xa87a26), FG: rgbHex(0x5e4413)},
+				{BG: rgbHex(0xfdf3f3), Border: rgbHex(0xf0d4d4), Label: rgbHex(0xb04848), FG: rgbHex(0x6b2c2c)},
 			}}
-		ls.Number, ls.NumberShape, ls.NumberFill, ls.NumberColor, ls.NumberSize = NumberBare, NumberShapeCircle, rgbHex(0xeef2f8), accent, 11
+		ls.Number, ls.NumberShape, ls.NumberFill, ls.NumberColor, ls.NumberSize = NumberBare, NumberShapeCircle, rgbHex(0xeaf0f8), accent, 11
 		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletRing, 5, rgbHex(0x9fb3cf)
-		ls.TodoFill, ls.TodoCheck, ls.TodoBorder, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = true, accent, rgbHex(0xc3cfe0), 5, rgbHex(0x8a94a6), true
+		ls.TodoFill, ls.TodoCheck, ls.TodoBorder, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = true, accent, rgbHex(0x9fb3cf), 5, rgbHex(0x8a94a6), true
 		in.StrikeColor, in.UnderColor = rgbHex(0x8a94a6), rgbHex(0x9fb3cf)
-		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0xeef2f8), accent, 5
-		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbHex(0xffffff), Border: rgbHex(0xe6e2dc), Radius: 16, InnerRadius: 10,
-			Shadow: rgbaHex(0x1e2d46, 0.06), Caption: true, CaptionColor: rgbHex(0x8a94a6)}
+		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0xeaf0f8), accent, 5
+		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbHex(0xffffff), Border: rgbHex(0xe4e8ef), Radius: 16, InnerRadius: 12,
+			Shadow: rgbaHex(0x1e2d46, 0.07), Caption: true, CaptionColor: rgbHex(0x5f6b7d)}
 
 	case model.ExportThemeBrief:
 		navy, grey := rgbHex(0x1f4b8f), rgbHex(0x5b6472)
@@ -249,25 +249,25 @@ func applyBlockStyles(s *PaperThemeSpec) {
 			Caption: true, CaptionAlways: true, CaptionPrefix: "FRAME {n} · ", CaptionFamily: fontMonoCJK, CaptionSize: 10.5, CaptionTrack: 0.18, CaptionColor: rgbHex(0x9a8f80)}
 
 	case model.ExportThemeNight:
-		amber, light := rgbHex(0xe8a642), rgbHex(0xf1e6d2)
+		amber, light := rgbHex(0xe8a642), rgbHex(0xf6ecdb)
 		st.Sub = SubHeadStyle{Color: amber, Size: 18, Weight: 600}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"提示", "技巧", "重要", "警告", "当心"},
 			LabelPos: CalloutLabelInline, LabelFamily: fontSerif, LabelWeight: 600,
-			Bar: -1, Radius: 12, PadX: 16, PadY: 12, Gap: 8,
+			Bar: -1, BorderW: 1, Radius: 12, PadX: 16, PadY: 12, Gap: 8,
 			Tones: [5]CalloutTone{
-				{BG: rgbHex(0x33302c), Label: rgbHex(0xc9bca6)},
-				{BG: rgbHex(0x2f3226), Label: rgbHex(0xb9c48a)},
-				{BG: rgbHex(0x3a2f22), Label: amber, FG: light},
-				{BG: rgbHex(0x45311c), Border: rgbaHex(0xe8a642, 0.35), Label: rgbHex(0xf5c26b), FG: light},
-				{BG: rgbHex(0x4a2620), Border: rgbaHex(0xe87860, 0.45), Label: rgbHex(0xf09a84), FG: light},
+				{BG: rgbHex(0x342f2a), Border: rgbaHex(0xdccfb8, 0.14), Label: rgbHex(0xd4c6ae), FG: rgbHex(0xe6dac4)},
+				{BG: rgbHex(0x2f3327), Border: rgbaHex(0xb9c48a, 0.22), Label: rgbHex(0xc4d096), FG: rgbHex(0xe6dac4)},
+				{BG: rgbHex(0x3b3022), Border: rgbaHex(0xe8a642, 0.28), Label: amber, FG: light},
+				{BG: rgbHex(0x45311c), Border: rgbaHex(0xe8a642, 0.42), Label: rgbHex(0xf5c26b), FG: light},
+				{BG: rgbHex(0x4a2620), Border: rgbaHex(0xe87860, 0.48), Label: rgbHex(0xf2a08a), FG: light},
 			}}
 		ls.Number, ls.NumberShape, ls.NumberFill, ls.NumberColor, ls.NumberFont, ls.NumberSize = NumberBare, NumberShapeCircle, rgbHex(0x3a2d24), amber, fontSerif, 12
-		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletRing, 5, rgbHex(0xb88a3e)
-		ls.TodoFill, ls.TodoCheck, ls.TodoBorder, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = true, amber, rgbHex(0x6a5848), 8, rgbHex(0x8a7a62), true
-		in.StrikeColor, in.UnderColor = rgbHex(0x8a7a62), amber
-		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0x221a15), rgbHex(0xf5c26b), 6
-		st.Image = ImageStyle{Radius: 14, Caption: true, CaptionFamily: fontSerif, CaptionSize: 13, CaptionItalic: true, CaptionColor: rgbHex(0xa8977c), CaptionCenter: true}
+		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletRing, 5, rgbHex(0xc99a4e)
+		ls.TodoFill, ls.TodoCheck, ls.TodoBorder, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = true, amber, rgbHex(0x8a755e), 8, rgbHex(0x9a876c), true
+		in.StrikeColor, in.UnderColor = rgbHex(0x9a876c), amber
+		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0x211915), rgbHex(0xf5c26b), 6
+		st.Image = ImageStyle{Radius: 14, Shadow: rgbaHex(0x000000, 0.35), Caption: true, CaptionFamily: fontSerif, CaptionSize: 13, CaptionItalic: true, CaptionColor: rgbHex(0xb8a585), CaptionCenter: true}
 
 	case model.ExportThemeTerminal:
 		green, bright, dim := rgbHex(0x7ee787), rgbHex(0xb5f5bb), rgbHex(0x3f8a47)

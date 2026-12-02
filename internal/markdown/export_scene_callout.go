@@ -142,8 +142,9 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 		angle:      angle,
 		shadowCol:  cs.Shadow,
 		ruleCol:    rule,
-		topRuleCol: tone.TopRule,
-		topRuleW:   tone.TopRuleW,
+		topRuleCol:  tone.TopRule,
+		topRuleW:    tone.TopRuleW,
+		calloutKind: b.Callout,
 	}, gap
 }
 
