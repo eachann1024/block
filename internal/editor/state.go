@@ -525,6 +525,7 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 	s.docRevAtomic.Store(s.docRev)
 	s.savedMarkdown = s.Markdown()
 	s.initDefaultPathScope()
+	s.restoreFolds()
 	return s
 }
 
@@ -564,6 +565,7 @@ func (s *Session) SetNotePath(p string) {
 		return
 	}
 	old := s.notePath
+	moveFoldMemory(old, p)
 	s.notePath = p
 	s.resetMedia()
 	s.resetPathProbeCache()
@@ -578,6 +580,7 @@ func (s *Session) Doc() *model.Doc {
 
 func (s *Session) SetDoc(doc *model.Doc) {
 	s.flushAnnotationEdit()
+	s.rememberFolds()
 	s.doc = normalizeDoc(doc)
 	s.setDirty(false)
 	s.undoStack = nil
@@ -631,7 +634,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.toolbarMoreIndex = 0
 	s.resetMedia()
 	s.trailingPlus = false
-	clear(s.folded)
+	s.restoreFolds()
 	clear(s.foldTails)
 	clear(s.richInputs)
 	clear(s.tableInputs)
@@ -700,6 +703,7 @@ func (s *Session) Close() {
 	if s == nil {
 		return
 	}
+	s.rememberFolds()
 	s.cancelInlineAI()
 	s.disposeMindMaps()
 	s.resetMedia()
@@ -1655,6 +1659,7 @@ func (s *Session) toggleFold(id model.BlockID) {
 	} else {
 		s.folded[id] = true
 	}
+	s.rememberFolds()
 }
 
 func (s *Session) requestRedraw() {
