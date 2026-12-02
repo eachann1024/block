@@ -126,13 +126,10 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				{Text: "字", Font: fontSans, Size: 24, Weight: 900, Color: spec.Canvas, Background: spec.Accent, PaddingX: 3, PaddingY: 1},
 			}, f, ui.TextShape{Width: r.W - 16})
 			p.TextLayout(lay, r.X+10, r.Y+8, spec.Title)
-			// Mini QR code at bottom-left.
-			qx, qy := r.X+10, r.Y+r.H-15
-			p.Stroke(ui.Rect{X: qx, Y: qy, W: 3.5, H: 3.5}, spec.Title, 0, 0.9)
-			p.Stroke(ui.Rect{X: qx + 5.5, Y: qy, W: 3.5, H: 3.5}, spec.Title, 0, 0.9)
-			p.Stroke(ui.Rect{X: qx, Y: qy + 5.5, W: 3.5, H: 3.5}, spec.Title, 0, 0.9)
-			p.Fill(ui.Rect{X: qx + 5.5, Y: qy + 5.5, W: 1.8, H: 1.8}, spec.Title, 0)
-			p.Fill(ui.Rect{X: qx + 7.6, Y: qy + 7.2, W: 1.5, H: 1.8}, spec.Title, 0)
+			// Mini barcode at bottom-left.
+			for i, w := range []float32{2, 1, 2.5, 1, 1.5, 2} {
+				p.Fill(ui.Rect{X: r.X + 10 + float32(i)*4.5, Y: r.Y + r.H - 12, W: w, H: 6}, spec.Title, 0)
+			}
 			ox, oy := r.X+r.W-8, r.Y+10
 			p.Transform(ui.Rotation(90), ox, oy, func() {
 				paintThumbText(p, "2026", fontMono, 8, 500, ox, oy, spec.Secondary)

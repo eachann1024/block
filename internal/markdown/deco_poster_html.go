@@ -28,12 +28,12 @@ func posterHTMLCSS(c *htmlDecoCtx) string {
 .dk-poster-img figure>div{box-shadow:10px 10px 0 #e2471b}
 .dk-poster-quote{position:relative}
 .dk-poster-quote::before{content:"";position:absolute;left:-16px;top:6px;bottom:6px;min-height:24px;width:6px;background:#e2471b}
-.dk-poster-qr{display:none;position:relative;height:0;overflow:visible;z-index:2}
-.dk-poster-qr:has(+ .doc-footer){display:block}
-.dk-poster-qr-inner{position:absolute;left:0;top:40px;line-height:0}
-.dk-poster-qr-inner a{display:inline-block;line-height:0}
-.dk-poster-qr:has(+ .doc-footer)+.doc-footer{min-height:62px;align-items:flex-end}
-.dk-poster-qr:has(+ .doc-footer)+.doc-footer>span:first-child{visibility:hidden}
+.dk-poster-barcode{display:none;position:relative;height:0;overflow:visible;z-index:2}
+.dk-poster-barcode:has(+ .doc-footer){display:block}
+.dk-poster-barcode-inner{position:absolute;left:0;top:36px;display:flex;flex-direction:column;gap:4px;text-decoration:none;color:inherit}
+.dk-poster-barcode-label{font-family:'JetBrains Mono',Menlo,monospace;font-size:9px;font-weight:600;letter-spacing:1.4px;line-height:1.1;color:#141414}
+.dk-poster-barcode:has(+ .doc-footer)+.doc-footer{min-height:54px;align-items:flex-end}
+.dk-poster-barcode:has(+ .doc-footer)+.doc-footer>span:first-child{visibility:hidden}
 `
 }
 
@@ -125,20 +125,20 @@ func posterHTMLBlock(_ *htmlDecoCtx, b *model.Block, _ int, st *htmlRenderState)
 	return "", "", false
 }
 
-func posterHTMLEnd(_ *htmlDecoCtx) string {
-	runs := buildPosterQRRuns()
-	if len(runs) == 0 {
+func posterHTMLEnd(c *htmlDecoCtx) string {
+	seed := c.Vars.expand("{title}") + "|" + c.Vars.expand("{date}")
+	bars, totalW := buildPosterBarcode(seed, 112)
+	if len(bars) == 0 {
 		return ""
 	}
-	size := len(posterSiteQR)
-	px := int(float32(size) * posterQRModule)
 	var sb strings.Builder
-	sb.WriteString(`<div class="dk-poster-qr"><div class="dk-poster-qr-inner">`)
-	sb.WriteString(fmt.Sprintf(`<a href="%s" target="_blank" rel="noopener" aria-label="%s">`, posterSiteURL, posterSiteURL))
-	sb.WriteString(fmt.Sprintf(`<svg width="%d" height="%d" viewBox="0 0 %d %d" fill="#141414" shape-rendering="crispEdges">`, px, px, size, size))
-	for _, r := range runs {
-		sb.WriteString(fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="1"/>`, r.x, r.y, r.w))
+	sb.WriteString(`<div class="dk-poster-barcode"><a class="dk-poster-barcode-inner" href="` + posterSiteURL + `" target="_blank" rel="noopener">`)
+	sb.WriteString(fmt.Sprintf(`<svg width="%.0f" height="18" viewBox="0 0 %.1f 18" fill="#141414" aria-hidden="true">`, totalW, totalW))
+	for _, bar := range bars {
+		sb.WriteString(fmt.Sprintf(`<rect x="%.1f" y="0" width="%.1f" height="18"/>`, bar.x, bar.w))
 	}
-	sb.WriteString(`</svg></a></div></div>`)
+	sb.WriteString(`</svg>`)
+	sb.WriteString(`<span class="dk-poster-barcode-label">` + escapeHTMLText(posterSiteLabel) + `</span>`)
+	sb.WriteString(`</a></div>`)
 	return sb.String()
 }
