@@ -908,14 +908,8 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							Trigger: theme.Tr("排序与筛选", "Sort & Filter"),
 						}},
 					})
-					hasNonDefaultSort := p.SortMode != model.TreeSortManual || !p.HideNonMarkdown || p.ShowHiddenFiles || !p.HideAssets
 					sortBtn.Children(func() {
 						icons.DrawAnimated(c, icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), sortHov || sortPrs || p.State.SortFilterOpen)
-						if hasNonDefaultSort {
-							ui.Box(c).Absolute().Top(theme.Space6).Right(theme.Space6).
-								Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
-								Radius(theme.RadiusPill).Background(pal.Accent)
-						}
 					})
 					blockui.Probe(sortBtn, "sidebar-sort-filter")
 					if b := sortBtn.Bounds(); b.W > 0 {
