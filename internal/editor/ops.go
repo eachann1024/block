@@ -3862,8 +3862,12 @@ func (s *Session) ApplyLinkOnSelection(url string) {
 }
 
 func (s *Session) ApplyColorOnSelection(fgColor, bgColor *string) {
+	s.applyColorOnSelection(fgColor, bgColor, true)
+}
+
+func (s *Session) applyColorOnSelection(fgColor, bgColor *string, recordLast bool) bool {
 	if !s.hasNonEmptySelection() || s.doc == nil {
-		return
+		return false
 	}
 	pushedUndo := false
 	s.visitSelectionSpanRanges(func(blk *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
@@ -3894,8 +3898,61 @@ func (s *Session) ApplyColorOnSelection(fgColor, bgColor *string) {
 	})
 	if pushedUndo {
 		s.markDirty()
-		s.recordLastFormatColors(fgColor, bgColor)
+		if recordLast {
+			s.recordLastFormatColors(fgColor, bgColor)
+		}
 	}
+	return pushedUndo
+}
+
+func spanColorValue(name string) string {
+	if name == "default" {
+		return ""
+	}
+	return name
+}
+
+func (s *Session) selectionMatchesColorTarget(fgColor, bgColor *string) bool {
+	saw := false
+	allMatch := true
+	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
+		if !spansAllMatch(*targetSpans, lo, hi, func(sp model.Span) bool {
+			if fgColor != nil && sp.FGColor != spanColorValue(*fgColor) {
+				return false
+			}
+			if bgColor != nil && sp.BGColor != spanColorValue(*bgColor) {
+				return false
+			}
+			return true
+		}) {
+			allMatch = false
+			return false
+		}
+		saw = true
+		return true
+	})
+	return saw && allMatch
+}
+
+func (s *Session) selectionHasAnyColor() bool {
+	hasColor := false
+	s.visitSelectionSpanRanges(func(_ *model.Block, targetSpans *[]model.Span, lo, hi, _ int) bool {
+		pos := 0
+		for _, sp := range *targetSpans {
+			n := len([]rune(sp.Text))
+			s0, s1 := pos, pos+n
+			pos = s1
+			if s1 <= lo || s0 >= hi {
+				continue
+			}
+			if sp.FGColor != "" || sp.BGColor != "" {
+				hasColor = true
+				return false
+			}
+		}
+		return true
+	})
+	return hasColor
 }
 
 func (s *Session) recordLastFormatColors(fgColor, bgColor *string) {
@@ -3926,24 +3983,30 @@ func (s *Session) recordLastFormatColors(fgColor, bgColor *string) {
 	}
 }
 
-// ApplyLastFormatColorsOnSelection reapplies the most recently chosen text and
-// background colors to the current selection. Returns false if no history exists.
+// ApplyLastFormatColorsOnSelection toggles the current selection between the
+// most recently chosen text/background colors and default (no text or highlight
+// color). Resetting to default preserves the remembered colors for future reuse.
 func (s *Session) ApplyLastFormatColorsOnSelection() bool {
-	if s.readOnly || s.doc == nil || !s.hasNonEmptySelection() || s.lastFormatColors == nil {
+	if s.readOnly || s.doc == nil || !s.hasNonEmptySelection() {
 		return false
 	}
 	var fgPtr, bgPtr *string
-	if fg := normalizeFormatColorName(s.lastFormatColors.TextColor, false); fg != "" {
-		fgPtr = &fg
+	if s.lastFormatColors != nil {
+		if fg := normalizeFormatColorName(s.lastFormatColors.TextColor, false); fg != "" {
+			fgPtr = &fg
+		}
+		if bg := normalizeFormatColorName(s.lastFormatColors.BackgroundColor, true); bg != "" {
+			bgPtr = &bg
+		}
 	}
-	if bg := normalizeFormatColorName(s.lastFormatColors.BackgroundColor, true); bg != "" {
-		bgPtr = &bg
+	if (fgPtr == nil && bgPtr == nil) || s.selectionMatchesColorTarget(fgPtr, bgPtr) {
+		if !s.selectionHasAnyColor() {
+			return false
+		}
+		def := "default"
+		return s.applyColorOnSelection(&def, &def, false)
 	}
-	if fgPtr == nil && bgPtr == nil {
-		return false
-	}
-	s.ApplyColorOnSelection(fgPtr, bgPtr)
-	return true
+	return s.applyColorOnSelection(fgPtr, bgPtr, false)
 }
 
 func (s *Session) selectionColors() (fgName, bgName string) {
