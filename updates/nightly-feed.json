@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T13:09:53.612Z",
-  "latest_version": "1.0.1010",
-  "latest_tag": "v1.0.1010",
+  "updated_at": "2026-12-02T14:00:35.715Z",
+  "latest_version": "1.0.1011",
+  "latest_tag": "v1.0.1011",
   "releases": [
+    {
+      "version": "1.0.1011",
+      "tag": "v1.0.1011",
+      "published_at": "2026-12-02T14:00:34Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1011",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "界面：消除了编辑器滚动条在空闲时的无效唤醒，修复了灯箱边缘遮挡问题，并解决了弹窗保留旧滚动位置的问题。",
+          "导出：修复了在导出输入框中输入时误触快捷键的问题，统一了海报与终端样式的自定义水印效果，并优化了页脚布局。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Interface: Eliminated unnecessary idle wakeups from the editor scrollbar, fixed edge-blocking issues in the lightbox, and cleared stale scroll positions in modals.",
+          "Export: Prevented shortcuts from triggering while typing in export inputs, unified custom watermark behavior across Poster and Terminal styles, and refined the footer layout."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-macos-arm64.dmg",
+          "size": 25740812,
+          "sha256": "8e2b2e65beaec0ca4d57246a4c51869acd79ed4f69e8fa0016d08f2915797e72"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-macos-x64.dmg",
+          "size": 28011539,
+          "sha256": "c3bab5ee84ed8cd384233c3ace4ec5323ea8f9a84105e7e88c63645e8203ab1f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-windows-x64-setup.exe",
+          "size": 22941635,
+          "sha256": "a8933a6bb7732d1661b29d373ad549e1f0274314b28f2540276261b036c066ab"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-linux-x64.deb",
+          "size": 18030124,
+          "sha256": "edd4989cc9b9ff8048899dc84942703b16802a763762be2eb96839a0b60006b6"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-linux-x64.AppImage",
+          "size": 32668152,
+          "sha256": "471e6a7c9b4c57f70fa62abd8713933db0da308671bfb00e96b4ce6fcf03ce87"
+        }
+      ]
+    },
     {
       "version": "1.0.1010",
       "tag": "v1.0.1010",
@@ -54,38 +114,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-macos-arm64.dmg",
-          "size": 25737874,
-          "sha256": "ea83ea155aa5a8b597d4b92c01d82c59ac7ec23aea8d4af7c2627c95d3fae29d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-macos-x64.dmg",
-          "size": 28010477,
-          "sha256": "96a3174a33b8a1885624f5306d7e3ae44ea1e844b5e8139ae0e9484295212881"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-windows-x64-setup.exe",
-          "size": 22938170,
-          "sha256": "7715a8dff5cf22d910c5601eef71c5a98fd12489a186aa578b74b2df4596d708"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-linux-x64.deb",
-          "size": 18029664,
-          "sha256": "c27fc5986db460bb598e725b84c3314c975a77f0a0e97739019c8fdd1b72b3bd"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-linux-x64.AppImage",
-          "size": 32664056,
-          "sha256": "3be1a5575588282648fd01b89b7128a622c8d5e1122eb4edd3666bde400b0894"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1009",
@@ -2030,35 +2059,6 @@
           "Plugin API: Plugins can now enable form autosave and add link buttons."
         ],
         "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.961",
-      "tag": "v1.0.961",
-      "published_at": "2026-11-27T13:48:18Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.961",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "隐私设置：关于与隐私卡片已移除重复的副标题。",
-          "使用数据：每日遥测现在会包含经过隐私保护的使用情况和稳定性字段。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Privacy Settings: The About & Privacy card no longer shows redundant subtitles.",
-          "Usage Data: Daily telemetry now includes privacy-safe usage and stability fields."
-        ],
         "fixes": [],
         "other": []
       },
