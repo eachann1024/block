@@ -1345,7 +1345,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		items = append(items,
 			item("page-history", theme.Tr("页面历史…", "Page History…"), "", &icHist, p.OnOpenHistory),
 			item("page-export-image", theme.Tr("生成图片…", "Export as Image…"), blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutExport, "cmd-shift-e")), &icImg, p.OnOpenExport),
-			item("page-copy-md", theme.Tr("复制 Markdown", "Copy Markdown"), blockui.FormatShortcutDisplay(copyMarkdownShortcutSpec()), &icCopy, p.OnCopyMarkdown),
+			item("page-copy-md", theme.Tr("复制 Markdown", "Copy Markdown"), "", &icCopy, p.OnCopyMarkdown),
 		)
 		if p.OnToggleNoteSource != nil {
 			srcLabel := theme.Tr("查看源码", "View Source")

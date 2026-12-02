@@ -6368,10 +6368,6 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		w.OpenExportStage()
 		return
 	}
-	if matchRaw(copyMarkdownShortcutSpec()) {
-		w.copyActiveMarkdown(c.Services())
-		return
-	}
 	if c.Shortcut(ui.Cmd, ui.KeyS) {
 		w.SaveActiveDocument()
 		return
@@ -6476,10 +6472,6 @@ func isTextInputReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-func copyMarkdownShortcutSpec() string {
-	// Alt+Cmd+C on macOS, Ctrl+Alt+C on Windows/Linux.
-	return "alt-cmd-c"
-}
 
 func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
 	active := w.ActiveNotePath()
