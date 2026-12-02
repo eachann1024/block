@@ -269,22 +269,22 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		st.Image = ImageStyle{Radius: 14, Shadow: rgbaHex(0x000000, 0.35), Caption: true, CaptionFamily: fontSerif, CaptionSize: 13, CaptionItalic: true, CaptionColor: rgbHex(0xb8a585), CaptionCenter: true}
 
 	case model.ExportThemeTerminal:
-		green, bright, dim := rgbHex(0x7ee787), rgbHex(0xb5f5bb), rgbHex(0x3f8a47)
+		green, bright, dim := rgbHex(0x7ee787), rgbHex(0xc9ffcd), rgbHex(0x5fb067)
 		yellow, bg := rgbHex(0xe3d26f), rgbHex(0x071008)
-		st.Sub = SubHeadStyle{Size: 15, Color: green, Weight: 700}
+		st.Sub = SubHeadStyle{Size: 15, Color: rgbHex(0xa6f0ad), Weight: 700}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:      [5]string{"> [!NOTE]", "> [!TIP]", "> [!IMPORTANT]", "> [!WARNING]", "> [!CAUTION]"},
 			LabelFamily: fontMono, LabelSize: 14, LabelWeight: 400,
 			Bar: 2, PadX: 12, PadY: 4, Gap: 8,
 			Tones: [5]CalloutTone{
-				{Label: dim}, {Label: rgbHex(0x5fb768)}, {Label: bright, FG: bright},
+				{Label: dim}, {Label: rgbHex(0x7ee787)}, {Label: bright, FG: bright},
 				{Border: yellow, Label: yellow, FG: yellow},
 				{BG: green, Label: bg, FG: bg, Bold: true},
 			}}
-		ls.Bullet2Glyph, ls.Bullet2Color = "-", dim
+		ls.Bullet2Glyph, ls.Bullet2Color = "*", dim
 		in.StrikeColor, in.UnderColor = dim, green
-		in.CodeBG, in.CodeFG, in.CodeRadius = green, bg, -1
-		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: dim, Radius: 0.01,
-			Caption: true, CaptionPrefix: "fig.{n}  ", CaptionFamily: fontMonoCJK, CaptionColor: dim}
+		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0x133118), bright, 2
+		st.Image = ImageStyle{Frame: ImageFrameNone, Radius: 0.01,
+			Caption: true, CaptionPrefix: "> ", CaptionFamily: fontMonoCJK, CaptionColor: dim}
 	}
 }

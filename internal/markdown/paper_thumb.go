@@ -271,16 +271,27 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: 1}, scan, 0)
 			}
 			frame := ui.Rect{X: r.X + 6, Y: r.Y + 6, W: r.W - 12, H: r.H - 12}
-			p.Stroke(frame, spec.Secondary, 2, 1)
-			f := ui.Font{Family: fontMono, Size: 11, Weight: 600, LineHeight: 1.2}
+			p.Clip(frame, 4, func() {
+				// Top titlebar with traffic lights
+				p.Fill(ui.Rect{X: frame.X, Y: frame.Y, W: frame.W, H: 11}, rgbHex(0x0b1a0d), 0)
+				p.Line(frame.X, frame.Y+11, frame.X+frame.W, frame.Y+11, 0.8, rgbHex(0x3f8a47))
+				p.FillPath((&ui.Path{}).Circle(frame.X+6, frame.Y+5.5, 2), rgbHex(0xff5f56))
+				p.FillPath((&ui.Path{}).Circle(frame.X+12, frame.Y+5.5, 2), rgbHex(0xffbd2e))
+				p.FillPath((&ui.Path{}).Circle(frame.X+18, frame.Y+5.5, 2), rgbHex(0x27c93f))
+				// Bottom vim statusbar
+				p.Fill(ui.Rect{X: frame.X, Y: frame.Y + frame.H - 8, W: frame.W, H: 8}, rgbHex(0x0d2410), 0)
+				p.Fill(ui.Rect{X: frame.X, Y: frame.Y + frame.H - 8, W: 18, H: 8}, rgbHex(0x7ee787), 0)
+			})
+			p.Stroke(frame, rgbHex(0x3f8a47), 4, 1)
+			f := ui.Font{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
 			lay := ui.ShapeRichTextWith([]ui.Span{{
-				Text: "$ note", Font: fontMono, Size: 11, Weight: 600,
-				Shadow: ui.NewTextShadow(0, 0, 6, rgbaHex(0x7ee787, 0.55)),
+				Text: "$ cat", Font: fontMono, Size: 10, Weight: 600,
+				Shadow: ui.NewTextShadow(0, 0, 5, rgbaHex(0x7ee787, 0.55)),
 			}}, f, ui.TextShape{Width: frame.W - 16})
 			lw, lh := lay.Size()
-			tx, ty := frame.X+8, frame.Y+(frame.H-lh)*0.5
+			tx, ty := frame.X+7, frame.Y+14
 			p.TextLayout(lay, tx, ty, spec.Accent)
-			p.Fill(ui.Rect{X: tx + lw + 3, Y: ty + 1, W: 6, H: lh - 2}, spec.Accent, 0)
+			p.Fill(ui.Rect{X: tx + lw + 2, Y: ty + 1, W: 5, H: lh - 2}, spec.Accent, 0)
 
 		default: // Mono
 			p.Line(r.X+10, r.Y+8, r.X+10, r.Y+r.H-8, 0.8, spec.Title)

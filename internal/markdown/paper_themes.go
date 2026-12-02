@@ -587,9 +587,10 @@ func nightTheme() PaperThemeSpec {
 }
 
 func terminalTheme() PaperThemeSpec {
-	green := rgbHex(0x7ee787)
-	bright := rgbHex(0xb5f5bb)
-	dim := rgbHex(0x3f8a47)
+	green := rgbHex(0x98f0a0)
+	bright := rgbHex(0xc9ffcd)
+	dim := rgbHex(0x5fb067)
+	border := rgbHex(0x3f8a47)
 	return finishSpec(PaperThemeSpec{
 		Theme:       model.ExportThemeTerminal,
 		Dark:        true,
@@ -597,17 +598,17 @@ func terminalTheme() PaperThemeSpec {
 		Text:        green,
 		Title:       bright,
 		Secondary:   dim,
-		Accent:      green,
+		Accent:      rgbHex(0x7ee787),
 		Accent2:     bright,
 		CodeBG:      rgbHex(0x0b1a0d),
-		CodeBorder:  dim,
+		CodeBorder:  border,
 		QuoteBG:     ui.Color{},
-		QuoteFG:     rgbHex(0x9fe7a6),
-		QuoteBar:    dim,
-		TableBorder: dim,
-		Divider:     dim,
-		Card:        &CardSpec{Kind: CardOutline, Inset: 48, InsetTop: 52, Radius: 6, Border: dim, HasBorder: true, Label: "┤ ● ● ● ├", LabelColor: dim},
-		PadTop:      28, PadRight: 32, PadBottom: 28, PadLeft: 32,
+		QuoteFG:     rgbHex(0xb2f2b8),
+		QuoteBar:    border,
+		TableBorder: border,
+		Divider:     border,
+		Card:        &CardSpec{Kind: CardOutline, Inset: 36, InsetTop: 36, Radius: 8, Border: border, HasBorder: true},
+		PadTop:      24, PadRight: 28, PadBottom: 24, PadLeft: 28,
 		BodySize: 15, Leading: 1.8, TitleSize: 30,
 		HeadSizes:   [3]float32{22, 18, 16},
 		Mark:        TitleMarkCursor,
@@ -616,21 +617,21 @@ func terminalTheme() PaperThemeSpec {
 		Radius:    0,
 		Style: PaperStyle{
 			Substrate: []SubstrateLayer{
-				{Kind: SubstrateScanlines, Color: rgbaHex(0x7ee787, 0.06), Gap: 3, Size: 1},
+				{Kind: SubstrateScanlines, Color: rgbaHex(0x7ee787, 0.05), Gap: 3, Size: 1},
 				{Kind: SubstrateVignette, Color: rgbaHex(0x000000, 0.55)},
 			},
-			Title:   TitleStyle{Prefix: "# ", Weight: 700, Leading: 1.35, Glow: rgbaHex(0xb5f5bb, 0.45), Gap: 24},
+			Title:   TitleStyle{Prefix: "# ", Weight: 700, Leading: 1.35, Glow: rgbaHex(0xb5f5bb, 0.45), Gap: 22},
 			Lead:    LeadStyle{Color: bright, Weight: 700},
 			Heading: HeadingStyle{Prefix: HeadPrefixHashes, Weight: 700, PrefixColor: dim, TopGap: 14},
-			Inline: InlineStyle{BoldColor: bright, Highlight: &HighlightStyle{BG: rgbHex(0x1d4a24), FG: rgbHex(0xd4fcd7)},
-				LinkColor: bright, LinkDeco: dim, CodeBG: rgbHex(0x0f2a13), CodeFG: bright},
-			Table:    TableStyle{RuleColor: dim, HeaderBG: rgbHex(0x0d2410), HeaderFG: bright, PadX: 12, PadY: 4, Size: 14, Leading: 1.6},
-			List:     ListStyle{Bullet: BulletDash, BulletColor: dim, NumberColor: dim, Todo: TodoText, TodoBorder: dim, TodoCheck: bright, DoneFG: dim},
+			Inline: InlineStyle{BoldColor: rgbHex(0xd4fcd7), Highlight: &HighlightStyle{BG: rgbHex(0x1d4a24), FG: rgbHex(0xd4fcd7)},
+				LinkColor: bright, LinkDeco: dim, CodeBG: rgbHex(0x133118), CodeFG: bright, CodeRadius: 2},
+			Table:    TableStyle{RuleColor: border, HeaderBG: rgbHex(0x0d2410), HeaderFG: bright, PadX: 12, PadY: 5, Size: 14, Leading: 1.6},
+			List:     ListStyle{Bullet: BulletDash, BulletColor: dim, Number: NumberParen, NumberColor: dim, Todo: TodoText, TodoBorder: dim, TodoCheck: bright, DoneFG: dim, DoneStrike: true},
 			Quote:    QuoteStyle{Kind: QuotePrefix, Accent: dim},
-			Code:     CodeStyle{Kind: CodeFenced, Size: 14, Leading: 1.7, FG: rgbHex(0xa6f0ad), Label: dim},
-			Divider:  DividerStyle{Kind: DividerRepeat, Text: "─", Color: dim},
-			Footer:   FooterStyle{Left: "-- cooool.top --", Right: "[utf-8]", Rule: FooterNone, Family: fontMonoCJK, Size: 12, Color: dim, Gap: 24},
-			TextGlow: rgbaHex(0x7ee787, 0.35),
+			Code:     CodeStyle{Kind: CodeFenced, Size: 14, Leading: 1.7, FG: rgbHex(0xb5f5bb), Label: dim},
+			Divider:  DividerStyle{Kind: DividerRepeat, Text: "─", Color: border},
+			Footer:   FooterStyle{Left: "", Right: "", Rule: FooterNone, Family: fontMonoCJK, Size: 12, Color: dim, Gap: 16},
+			TextGlow: rgbaHex(0x7ee787, 0.30),
 		},
 	})
 }

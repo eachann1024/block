@@ -157,6 +157,8 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	}
 	pb.ruleCol = is.Border
 	pb.borderW = orF(is.BorderW, 1)
+	pb.imgSrc = b.ImageSrc
+	pb.imgAlt = b.ImageAlt
 	return pb, true
 }
 

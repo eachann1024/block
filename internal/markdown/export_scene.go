@@ -169,6 +169,8 @@ type paintedBlock struct {
 	calloutKind model.CalloutKind
 	headLevel   int
 	headOrd     int
+	imgSrc      string
+	imgAlt      string
 }
 
 type paintedTable struct {

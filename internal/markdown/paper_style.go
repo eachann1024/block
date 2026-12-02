@@ -472,6 +472,7 @@ const (
 	NumberCJK                      // "一、"
 	NumberRoman                    // "i."
 	NumberBare                     // "1"
+	NumberParen                    // "1)"
 )
 
 // NumberShape draws a badge behind the ordinal.

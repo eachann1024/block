@@ -113,6 +113,8 @@ func formatListOrdinal(ord int, kind NumberKind) string {
 		return romanOrdinal(ord) + "."
 	case NumberBare:
 		return fmt.Sprintf("%d", ord)
+	case NumberParen:
+		return fmt.Sprintf("%d)", ord)
 	default:
 		return fmt.Sprintf("%d.", ord)
 	}
