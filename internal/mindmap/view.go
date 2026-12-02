@@ -6861,7 +6861,11 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 						} else if isActive {
 							row.Background(pal.SelectionBG)
 						} else if rowHot {
-							row.Background(pal.MenuHover)
+							if glassShell {
+								row.Background(pal.Glass(false).MenuHoverBG)
+							} else {
+								row.Background(pal.MenuHover)
+							}
 						}
 						row.Children(func() {
 							if slide {
@@ -6877,7 +6881,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							infoCol := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space2)
 							infoCol.Children(func() {
 								titleCol := pal.Text
-								if isActive {
+								if isActive && !glassShell {
 									titleCol = pal.SelectionFG
 								}
 								ui.Text(c, cand.Title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).

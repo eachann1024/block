@@ -1914,7 +1914,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 					tint = tint.Alpha(0.82)
 				}
 				ui.Box(c.Key("quick-header-tint")).Absolute().Top(0).Right(0).Bottom(0).Left(0).
-					IgnoreInput(true).Radius(theme.RadiusMenuG).Background(tint)
+					IgnoreInput(true).ZIndex(-1).Radius(theme.RadiusMenuG).Background(tint)
 			}
 			badgeText := ""
 			if qnSkin != nil {
