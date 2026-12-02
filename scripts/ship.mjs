@@ -357,8 +357,23 @@ async function main() {
   }
 
   const prevMaxId = getMaxReleaseRunId();
-  console.log(`[ship] Pushing ${branch} to origin/main...`);
-  run("git", ["push", "origin", "HEAD:main"]);
+  // Parallel sessions push while we build; rebase onto the new tip and retry.
+  for (let attempt = 1; ; attempt++) {
+    console.log(`[ship] Pushing ${branch} to origin/main (attempt ${attempt})...`);
+    const push = run("git", ["push", "origin", "HEAD:main"], { allowFail: true });
+    if (push.status === 0) break;
+    if (attempt >= 4) fail("git push origin HEAD:main kept failing after rebasing onto origin/main.");
+    const pull = run("git", ["pull", "--rebase", "--autostash", "origin", "main"], { allowFail: true });
+    if (pull.status !== 0) {
+      run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
+      fail("Rebase onto the newer origin/main conflicted; rebase aborted, commit kept locally.");
+    }
+    if (useArchive) {
+      runCheckAndBuildInArchive(true, buildScript);
+    } else {
+      run("bun", ["run", "check"]);
+    }
+  }
 
   const headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
   console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
