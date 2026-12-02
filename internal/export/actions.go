@@ -164,6 +164,7 @@ func (c *Controller) copyWithCache(req exportRequest, services ui.Services) (int
 
 func (c *Controller) CopyToClipboard() error {
 	c.mu.Lock()
+	c.flushWatermarkPendingLocked()
 	req, services := c.requestLocked(), c.services
 	c.mu.Unlock()
 	return c.copyRequest(req, services)
@@ -195,6 +196,7 @@ func (c *Controller) copyRequest(req exportRequest, services ui.Services) error 
 
 func (c *Controller) SaveToPath(outPath string) error {
 	c.mu.Lock()
+	c.flushWatermarkPendingLocked()
 	req := c.requestLocked()
 	c.mu.Unlock()
 	return c.saveRequest(req, outPath)
@@ -254,6 +256,7 @@ func (c *Controller) triggerCopy() {
 		c.mu.Unlock()
 		return
 	}
+	c.flushWatermarkPendingLocked()
 	req, services := c.requestLocked(), c.services
 	if !mygo.App.IsReady() {
 		c.mu.Unlock()
@@ -279,6 +282,7 @@ func (c *Controller) triggerSave() {
 		c.mu.Unlock()
 		return
 	}
+	c.flushWatermarkPendingLocked()
 	req := c.requestLocked()
 	dir := c.defaultExportDirLocked()
 	name := suggestedExportFilename(c.title, req.format)

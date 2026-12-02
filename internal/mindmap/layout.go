@@ -132,6 +132,109 @@ func (mc *MeasureCache) ClearTextOverride() {
 	mc.overrideText = ""
 }
 
+// TextOverride returns the active inline editing override (nodeID, text).
+func (mc *MeasureCache) TextOverride() (int, string) {
+	if mc == nil {
+		return 0, ""
+	}
+	return mc.overrideID, mc.overrideText
+}
+
+// ensureLayout returns the cached world bounds for st.Root when nothing affecting
+// layout geometry has changed, avoiding O(N) re-layout on pan/zoom/hover frames.
+func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
+	if st == nil || st.Root == nil {
+		return Bounds{}
+	}
+	hasTM := validMeasurer(tm) != nil
+	fontEpoch := theme.FontEpoch()
+	overrideID, overrideTxt := st.Measure.TextOverride()
+	treeHash, nodeCount := computeLayoutSignature(st.Root)
+	if st.layoutCacheValid &&
+		st.layoutCacheRoot == st.Root &&
+		st.layoutCacheMode == st.Layout &&
+		st.layoutCacheFontEpoch == fontEpoch &&
+		st.layoutCacheHasMeasurer == hasTM &&
+		st.layoutCacheOverrideID == overrideID &&
+		st.layoutCacheOverrideTxt == overrideTxt &&
+		st.layoutCacheTreeHash == treeHash &&
+		st.layoutCacheNodeCount == nodeCount {
+		return st.layoutCacheBounds
+	}
+	bounds := ComputeLayout(st.Root, st.Layout, tm, &st.Measure)
+	st.layoutCacheValid = true
+	st.layoutCacheRoot = st.Root
+	st.layoutCacheMode = st.Layout
+	st.layoutCacheFontEpoch = fontEpoch
+	st.layoutCacheHasMeasurer = hasTM
+	st.layoutCacheOverrideID = overrideID
+	st.layoutCacheOverrideTxt = overrideTxt
+	st.layoutCacheTreeHash = treeHash
+	st.layoutCacheNodeCount = nodeCount
+	st.layoutCacheBounds = bounds
+	return bounds
+}
+
+// computeLayoutSignature computes a fast, allocation-free FNV-1a structural fingerprint
+// of all node fields that affect ComputeLayout geometry.
+func computeLayoutSignature(root *Node) (uint64, int) {
+	if root == nil {
+		return 0, 0
+	}
+	const (
+		offset64 = uint64(14695981039346656037)
+		prime64  = uint64(1099511628211)
+	)
+	h := offset64
+	count := 0
+	mixUint64 := func(v uint64) {
+		h ^= v
+		h *= prime64
+	}
+	mixString := func(s string) {
+		mixUint64(uint64(len(s)))
+		for i := 0; i < len(s); i++ {
+			h ^= uint64(s[i])
+			h *= prime64
+		}
+	}
+	var walk func(n *Node)
+	walk = func(n *Node) {
+		if n == nil {
+			mixUint64(0xdeadbeef)
+			return
+		}
+		count++
+		mixUint64(uint64(n.ID))
+		mixString(n.Text)
+		mixString(n.Link)
+		var flags uint64
+		if n.Task != nil {
+			flags |= 1 << 0
+		}
+		if n.Folded {
+			flags |= 1 << 1
+		}
+		if n.Virtual {
+			flags |= 1 << 2
+		}
+		if n.HasPos {
+			flags |= 1 << 3
+		}
+		mixUint64(flags)
+		if n.HasPos {
+			mixUint64(uint64(math.Float32bits(n.PosX)))
+			mixUint64(uint64(math.Float32bits(n.PosY)))
+		}
+		mixUint64(uint64(len(n.Children)))
+		for _, ch := range n.Children {
+			walk(ch)
+		}
+	}
+	walk(root)
+	return h, count
+}
+
 type measureKey struct {
 	text    string
 	depth   int

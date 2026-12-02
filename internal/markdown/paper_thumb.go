@@ -22,9 +22,114 @@ type themeThumbCacheEntry struct {
 }
 
 var (
-	themeThumbCacheMu sync.RWMutex
-	themeThumbCache   = make(map[themeThumbCacheKey]themeThumbCacheEntry)
+	themeThumbCacheMu        sync.RWMutex
+	themeThumbCache          = make(map[themeThumbCacheKey]themeThumbCacheEntry)
+	themeThumbPrewarmMu      sync.Mutex
+	themeThumbPrewarmRunning bool
 )
+
+const themeThumbScale = float32(2)
+
+func makeThemeThumbKey(t model.ExportTheme, w, h float32, epoch uint64) themeThumbCacheKey {
+	return themeThumbCacheKey{
+		theme: t,
+		w:     int(math.Round(float64(w * themeThumbScale))),
+		h:     int(math.Round(float64(h * themeThumbScale))),
+		epoch: epoch,
+	}
+}
+
+func renderThemeThumbEntry(t model.ExportTheme, w, h float32) (themeThumbCacheEntry, bool) {
+	wPx := max(int(math.Ceil(float64(w))), 1)
+	hPx := max(int(math.Ceil(float64(h))), 1)
+	rgba := ui.Render(func(c *ui.Context) {
+		ui.Box(c).Size(float32(wPx), float32(hPx)).Draw(func(tp *ui.Painter, _ ui.Rect) {
+			// Render full-bleed into the offscreen cache and clip at blit time so
+			// rounded corners never bake the offscreen surface's white background.
+			paintThemeThumbUncached(tp, ui.Rect{W: w, H: h}, t, 0)
+		})
+	}, wPx, hPx, themeThumbScale)
+	if rgba == nil || rgba.Bounds().Empty() {
+		return themeThumbCacheEntry{}, false
+	}
+	return themeThumbCacheEntry{bm: ui.NewBitmap(rgba)}, true
+}
+
+func storeThemeThumbEntry(key themeThumbCacheKey, entry themeThumbCacheEntry) {
+	themeThumbCacheMu.Lock()
+	if len(themeThumbCache) >= 64 {
+		clear(themeThumbCache)
+	}
+	themeThumbCache[key] = entry
+	themeThumbCacheMu.Unlock()
+}
+
+// PrewarmThemeThumbs renders any missing theme thumbnails off the UI thread in a
+// single controlled background goroutine and invokes onReady when new entries land.
+func PrewarmThemeThumbs(themes []model.ExportTheme, w, h float32, onReady func()) {
+	if w <= 0 || h <= 0 || len(themes) == 0 {
+		return
+	}
+	theme.EnsureBuiltinCodeFonts()
+	epoch := theme.FontEpoch()
+
+	var missing []model.ExportTheme
+	themeThumbCacheMu.RLock()
+	for _, t := range themes {
+		key := makeThemeThumbKey(t, w, h, epoch)
+		if _, ok := themeThumbCache[key]; !ok {
+			missing = append(missing, t)
+		}
+	}
+	themeThumbCacheMu.RUnlock()
+	if len(missing) == 0 {
+		return
+	}
+
+	themeThumbPrewarmMu.Lock()
+	if themeThumbPrewarmRunning {
+		themeThumbPrewarmMu.Unlock()
+		return
+	}
+	themeThumbPrewarmRunning = true
+	themeThumbPrewarmMu.Unlock()
+
+	go func() {
+		defer func() {
+			themeThumbPrewarmMu.Lock()
+			themeThumbPrewarmRunning = false
+			themeThumbPrewarmMu.Unlock()
+		}()
+
+		const batchSize = 4
+		renderedInBatch := 0
+		for _, t := range missing {
+			curEpoch := theme.FontEpoch()
+			key := makeThemeThumbKey(t, w, h, curEpoch)
+			themeThumbCacheMu.RLock()
+			_, exists := themeThumbCache[key]
+			themeThumbCacheMu.RUnlock()
+			if exists {
+				continue
+			}
+			entry, ok := renderThemeThumbEntry(t, w, h)
+			if !ok {
+				continue
+			}
+			storeThemeThumbEntry(key, entry)
+			renderedInBatch++
+			if renderedInBatch >= batchSize {
+				renderedInBatch = 0
+				if onReady != nil {
+					onReady()
+				}
+			}
+		}
+		if renderedInBatch > 0 && onReady != nil {
+			onReady()
+		}
+	}()
+}
 
 // PaintThemeThumb renders the signature miniature preview of a paper export
 // theme inside r (matching designs/export-themes/project/Main.dc.html).
@@ -33,40 +138,21 @@ func PaintThemeThumb(p *ui.Painter, r ui.Rect, t model.ExportTheme, radius float
 		return
 	}
 	theme.EnsureBuiltinCodeFonts()
-	const thumbScale = float32(2)
-	key := themeThumbCacheKey{
-		theme: t,
-		w:     int(math.Round(float64(r.W * thumbScale))),
-		h:     int(math.Round(float64(r.H * thumbScale))),
-		epoch: theme.FontEpoch(),
-	}
+	key := makeThemeThumbKey(t, r.W, r.H, theme.FontEpoch())
 	themeThumbCacheMu.RLock()
 	entry, ok := themeThumbCache[key]
 	themeThumbCacheMu.RUnlock()
 	if !ok {
-		wPx := max(int(math.Ceil(float64(r.W))), 1)
-		hPx := max(int(math.Ceil(float64(r.H))), 1)
-		rgba := ui.Render(func(c *ui.Context) {
-			ui.Box(c).Size(float32(wPx), float32(hPx)).Draw(func(tp *ui.Painter, _ ui.Rect) {
-				// Render full-bleed into the offscreen cache and clip at blit time so
-				// rounded corners never bake the offscreen surface's white background.
-				paintThemeThumbUncached(tp, ui.Rect{W: r.W, H: r.H}, t, 0)
-			})
-		}, wPx, hPx, thumbScale)
-		if rgba == nil || rgba.Bounds().Empty() {
+		var rendered bool
+		entry, rendered = renderThemeThumbEntry(t, r.W, r.H)
+		if !rendered {
 			paintThemeThumbUncached(p, r, t, radius)
 			return
 		}
-		entry = themeThumbCacheEntry{bm: ui.NewBitmap(rgba)}
-		themeThumbCacheMu.Lock()
-		if len(themeThumbCache) >= 64 {
-			clear(themeThumbCache)
-		}
-		themeThumbCache[key] = entry
-		themeThumbCacheMu.Unlock()
+		storeThemeThumbEntry(key, entry)
 	}
 	p.Clip(r, radius, func() {
-		p.ImageRegion(entry.bm, ui.Rect{W: r.W * thumbScale, H: r.H * thumbScale}, r, ui.ImageOptions{})
+		p.ImageRegion(entry.bm, ui.Rect{W: r.W * themeThumbScale, H: r.H * themeThumbScale}, r, ui.ImageOptions{})
 	})
 }
 

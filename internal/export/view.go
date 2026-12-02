@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"block/internal/icons"
 	"block/internal/markdown"
@@ -24,8 +25,9 @@ const (
 	previewPadTop       = float32(36)
 	previewPadBottom    = float32(36)
 	minFitScale         = float32(0.45)
-	exportPageWidth     = float32(816)
-	exportRasterScale   = float32(markdown.ExportScale)
+	exportPageWidth        = float32(816)
+	exportRasterScale      = float32(markdown.ExportScale)
+	watermarkDebounceDelay = 220 * time.Millisecond
 )
 
 type persistedPrefs struct {
@@ -62,6 +64,11 @@ type Controller struct {
 	watermarkText string
 	aiDeco        bool
 	exportDir     string
+
+	watermarkDebounceTimer *time.Timer
+	watermarkPendingSave   bool
+	thumbPrewarmW          float32
+	thumbPrewarmH          float32
 
 	aiReadyFn     func() bool
 	aiCompleteFn  func(ctx context.Context, systemPrompt, userPrompt string) (string, error)
@@ -166,6 +173,11 @@ func (c *Controller) loadPreferencesLocked() {
 }
 
 func (c *Controller) savePreferencesLocked() {
+	if c.watermarkDebounceTimer != nil {
+		c.watermarkDebounceTimer.Stop()
+		c.watermarkDebounceTimer = nil
+	}
+	c.watermarkPendingSave = false
 	if c.dataDir == "" {
 		return
 	}
@@ -296,6 +308,7 @@ func (c *Controller) Close() {
 		c.mu.Unlock()
 		return
 	}
+	c.flushWatermarkPendingLocked()
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
 	c.previewBitmap = nil
@@ -433,6 +446,7 @@ func (c *Controller) SetUseSelection(sel bool) {
 		return
 	}
 	c.useSelection = sel
+	c.flushWatermarkPendingLocked()
 	c.exportDataRev++
 	clear(c.cachedExports)
 	c.copied = false
@@ -505,10 +519,61 @@ func (c *Controller) SetWatermarkText(text string) {
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
-	c.savePreferencesLocked()
-	c.queuePreviewLocked()
+	c.watermarkPendingSave = true
+	if c.watermarkDebounceTimer != nil {
+		c.watermarkDebounceTimer.Stop()
+	}
+	c.watermarkDebounceTimer = time.AfterFunc(watermarkDebounceDelay, c.flushWatermarkDebounce)
 	c.mu.Unlock()
 	c.notifyRedraw()
+}
+
+func (c *Controller) flushWatermarkDebounce() {
+	c.mu.Lock()
+	if !c.watermarkPendingSave {
+		c.mu.Unlock()
+		return
+	}
+	c.watermarkPendingSave = false
+	c.watermarkDebounceTimer = nil
+	c.savePreferencesLocked()
+	if c.open {
+		c.queuePreviewLocked()
+	}
+	c.mu.Unlock()
+	c.notifyRedraw()
+}
+
+func (c *Controller) flushWatermarkPendingLocked() {
+	if c.watermarkDebounceTimer != nil {
+		c.watermarkDebounceTimer.Stop()
+		c.watermarkDebounceTimer = nil
+	}
+	if c.watermarkPendingSave {
+		c.watermarkPendingSave = false
+		c.savePreferencesLocked()
+	}
+}
+
+func allPaperThemes() []model.ExportTheme {
+	out := make([]model.ExportTheme, 0, len(lightThemes)+len(darkThemes))
+	out = append(out, lightThemes...)
+	out = append(out, darkThemes...)
+	return out
+}
+
+func (c *Controller) prewarmThemeThumbs(w, h float32) {
+	if w <= 0 || h <= 0 {
+		return
+	}
+	c.mu.Lock()
+	if c.thumbPrewarmW == w && c.thumbPrewarmH == h {
+		c.mu.Unlock()
+		return
+	}
+	c.thumbPrewarmW, c.thumbPrewarmH = w, h
+	c.mu.Unlock()
+	markdown.PrewarmThemeThumbs(allPaperThemes(), w, h, c.notifyRedraw)
 }
 
 func (c *Controller) AIDeco() bool {
@@ -1208,6 +1273,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 		ui.Box(ctx).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
 			Radius(thumbRadius).
 			Draw(func(p *ui.Painter, r ui.Rect) {
+				c.prewarmThemeThumbs(r.W, r.H)
 				markdown.PaintThemeThumb(p, r, st, thumbRadius)
 				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, max(thumbRadius-0.5, 0), 1)
 			})

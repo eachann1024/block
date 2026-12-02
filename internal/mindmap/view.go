@@ -65,6 +65,17 @@ type BlockState struct {
 	LastCanvasH          float32
 	Measure              MeasureCache
 
+	layoutCacheValid       bool
+	layoutCacheRoot        *Node
+	layoutCacheMode        LayoutMode
+	layoutCacheFontEpoch   uint64
+	layoutCacheHasMeasurer bool
+	layoutCacheOverrideID  int
+	layoutCacheOverrideTxt string
+	layoutCacheTreeHash    uint64
+	layoutCacheNodeCount   int
+	layoutCacheBounds      Bounds
+
 	Panning         bool
 	PanLastX        float32
 	PanLastY        float32
@@ -4266,7 +4277,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	}
 	if st.Root != nil && activeEditID != 0 {
 		st.Measure.SetTextOverride(activeEditID, activeEditText)
-		wb := ComputeLayout(st.Root, st.Layout, c, &st.Measure)
+		wb := st.ensureLayout(c)
 		if !st.CameraInit || st.AutoFitPending {
 			st.Camera = FitCamera(wb, cw, ch, 28, 22)
 			st.CameraInit = true
@@ -4979,7 +4990,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 		if paintEditID == 0 {
 			st.Measure.ClearTextOverride()
 		}
-		worldBounds := ComputeLayout(st.Root, st.Layout, p, &st.Measure)
+		worldBounds := st.ensureLayout(p)
 		if !fullscreen && !st.fsAnimActive && st.fsInlineJustLanded {
 			if st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
 				math.Abs(float64(r.W-st.LastCanvasW)) > 4 || math.Abs(float64(r.H-st.LastCanvasH)) > 4 {
@@ -5159,7 +5170,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 				activeEditText = updatedText
 				st.editLastLayoutText = updatedText
 				st.Measure.SetTextOverride(st.EditingID, updatedText)
-				ComputeLayout(st.Root, st.Layout, c, &st.Measure)
+				st.ensureLayout(c)
 				if en := st.Root.FindByID(st.EditingID); en != nil {
 					n = en
 					scale := st.Camera.Scale
