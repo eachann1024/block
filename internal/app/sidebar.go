@@ -266,11 +266,11 @@ func isSameOrDescendant(path, ancestor string) bool {
 type SidebarProps struct {
 	// DeferPopups, when set, queues the menu overlays so they are built after
 	// the editor and stack above its floating toolbars.
-	DeferPopups    func(fn func())
-	State          *SidebarUIState
-	Width          *float32
-	MaxWidth       float32
-	OnWidthChanged func(w float32)
+	DeferPopups      func(fn func())
+	State            *SidebarUIState
+	Width            *float32
+	MaxWidth         float32
+	OnWidthChanged   func(w float32)
 	FloatingCard     bool
 	Glass            bool
 	RenderGlassTop   func()
@@ -605,8 +605,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				}
 			}
 
-			// 2. Scrollable File Tree + floating workspace notice.
+			// 2. Scrollable file tree.
 			treeContainer := ui.Box(c).Grow(1).MinHeight(120).FillWidth()
+			if glassShell {
+				treeContainer.MinHeight(0)
+			}
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false)
@@ -633,12 +636,12 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					c.Key("file-tree-root")
 					treePadX := theme.TreeOuterPadX
 					if glassShell {
-						treePadX = theme.Space8
+						treePadX = theme.GlassShellPad
 					}
-					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, 8, treePadX)
+					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, theme.Space8, treePadX)
 					blockui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
-					if glassActive {
+					if glassShell {
 						topFade := p.State.treeScroll.Y > 0.5
 						botFade := p.State.treeScroll.MaxY > 0.5 && p.State.treeScroll.Y < p.State.treeScroll.MaxY-0.5
 						if mask, ok := theme.GlassScrollEdgeMask(topFade, botFade, scrollBounds.H); ok {
@@ -647,7 +650,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 					treeScroll.Children(func() {
 						if p.ActiveNotebook == "" {
-							ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0).Children(func() {
+							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
+							if glassShell {
+								blockui.GroupCardSurface(choices).Padding(theme.Space4)
+							}
+							choices.Children(func() {
 								if blockui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
 									p.OnChooseNotebook()
 								}
@@ -655,7 +662,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							return
 						}
 						if len(rows) == 0 {
-							ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0).Children(func() {
+							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
+							if glassShell {
+								blockui.GroupCardSurface(choices).Padding(theme.Space4)
+							}
+							choices.Children(func() {
 								if blockui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
 									p.OnNewNote()
 								}
@@ -680,7 +691,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 								firstIdx = max(lastIdx-1, 0)
 							}
 						}
-						ui.Column(c).FillWidth().Gap(rowGap).Children(func() {
+						files := ui.Column(c).FillWidth().Gap(rowGap)
+						if glassShell {
+							blockui.GroupCardSurface(files).Padding(theme.Space4)
+						}
+						files.Children(func() {
 							if canVirtTree {
 								renderVirtualizedTreeRows(c, p, rows, firstIdx, lastIdx, rowGap, treeFocus, suppressHover, &anyDragOver)
 							} else {
@@ -714,7 +729,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			footerPadL, footerPadR, footerGap := float32(12), float32(8), float32(4)
 			if glassShell {
 				footerH = theme.GlassFooterCtrlH + theme.Space8
-				footerPadL, footerPadR, footerGap = theme.Space8, theme.Space8, theme.Space6
+				footerPadL, footerPadR, footerGap = theme.GlassShellPad, theme.GlassShellPad, theme.Space6
 			}
 			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
 			if p.FloatingCard && !glassShell {
@@ -820,7 +835,13 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 					ui.Text(c, nbTitle).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					if p.ActiveNotebook != "" && p.State.notebookAvail().Missing(p.ActiveNotebook) {
-						ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning).Tooltip(theme.Tr("当前文件夹已不可用", "Current folder is unavailable"))
+						status := ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Warning)
+						tip := theme.Tr("当前文件夹已不可用", "Current folder is unavailable")
+						if glassShell {
+							blockui.Tooltip(c, status, tip)
+						} else {
+							status.Tooltip(tip)
+						}
 					}
 					chevTarget := float32(0)
 					if p.State.SwitcherOpen {
@@ -928,7 +949,11 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 
 	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
 	if glassShell {
-		hdrPadT, hdrPadL, hdrPadR, hdrGap = 0, theme.Space8, theme.Space8, theme.Space6
+		hdrPadL, hdrPadR, hdrGap = theme.GlassShellPad, theme.GlassShellPad, 0
+		hdrPadT = 0
+		if p.FloatingCard {
+			hdrPadT = theme.GlassShellPad
+		}
 	}
 	ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
 		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
@@ -995,32 +1020,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnOpenSearch()
 		}
 
-		if glassShell {
-			c.Key("new-note")
-			noteBtn := ui.ButtonBase(c).Size(theme.HeightControl, theme.HeightControl).Shrink(0).
-				Center().Cursor(ui.CursorPointer).Disabled(p.ActiveNotebook == "").
-				Label(theme.Tr("新建页面", "New Page"))
-			nHov, nPrs := noteBtn.Hovered() && p.ActiveNotebook != "", noteBtn.Pressed() && p.ActiveNotebook != ""
-			blockui.GlassControlSurface(noteBtn, nHov, nPrs, false)
-			blockui.TactileButton(noteBtn, nHov, nPrs, p.ActiveNotebook == "")
-			if p.ActiveNotebook == "" {
-				noteBtn.Opacity(theme.DisabledOpacity)
-			}
-			blockui.RichTooltip(c, noteBtn, blockui.TooltipSpec{
-				Placement: blockui.TooltipBelow,
-				Rows: []blockui.TooltipRow{{
-					Trigger:  theme.Tr("新建页面", "New Page"),
-					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
-				}},
-			})
-			noteBtn.Children(func() {
-				icons.DrawAnimated(c, icons.NotePlus, theme.IconChrome, pal.DuoIconColors(pal.Text), nHov || nPrs)
-			})
-			blockui.Probe(noteBtn, "new-note")
-			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
-				p.OnNewNote()
-			}
-		} else {
+		if !glassShell {
 			sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
 				ID:          "sidebar-sort-filter",
 				Size:        28,
@@ -1079,7 +1079,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			sectionTitle = noteDisplayTitle(p.ActiveNotebook, true)
 		}
 		ui.Row(c.Key("sidebar-section-bar")).FillWidth().Height(theme.Space24).Shrink(0).
-			Padding(0, theme.Space8, theme.Space2, theme.Space16).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+			Padding(0, theme.GlassShellPad, theme.Space2, theme.GlassShellPad+theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, sectionTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
 				Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
@@ -1116,6 +1116,20 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
 				p.OnNewFolder()
 			}
+			noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
+				ID:          "new-note",
+				Size:        theme.HeightMicro,
+				IconSize:    theme.IconAction,
+				Radius:      theme.RadiusPill,
+				Tooltip:     theme.Tr("新建页面", "New Page"),
+				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+				Disabled:    p.ActiveNotebook == "",
+				ChromeHover: !p.FloatingCard,
+				RestColor:   pal.TextSecondary,
+			})
+			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
+				p.OnNewNote()
+			}
 		})
 	}
 }
@@ -1125,6 +1139,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	entry := *r.Entry
 	indent := theme.TreeRowPadLeft + float32(r.Depth)*theme.TreeIndentStep
 	rowKey := "tree-row:" + entry.Path
+	glassShell := theme.GlassShellEnabled()
 
 	if p.State.RenamingPath == entry.Path {
 		finish := func() {
@@ -1140,8 +1155,12 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			c.Invalidate()
 		}
 		c.Key("tree-rename:" + entry.Path)
-		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, indent).Gap(6).AlignItems(ui.Center).
-			Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
+		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, indent).Gap(theme.Space6).AlignItems(ui.Center)
+		if glassShell {
+			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
+		} else {
+			box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
+		}
 		box.Children(func() {
 			rel := sidebarRelPath(p.ActiveNotebook, entry.Path)
 			if customIcon, ok := p.FileIcons[rel]; ok {
@@ -1157,6 +1176,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			c.Key("tree-rename-input")
 			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).TextColor(pal.Text).
 				BorderWidth(0).Background(ui.Transparent).Padding(0)
+			if glassShell {
+				inp.MinWidth(0)
+			}
 			if p.State.RenameFocus {
 				inp.Bind(&p.State.renameInput)
 				p.State.renameInput.SelectAll(c)
@@ -1280,7 +1302,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	if p.FloatingCard {
 		hoverBG = pal.Hover
 	}
-	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		btn.Radius(theme.RadiusListG)
 	}
@@ -1292,25 +1313,23 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 		rowBD = pal.Accent
 	case isDropReorder:
 		rowBG = hoverBG
-	case highlighted:
+	case highlighted || focused || pressed:
+		rowBG = pal.Selected
 		if glassShell {
-			g := pal.Glass(false)
-			rowBG = g.ListSelectedBG
-			rowBD = g.ListSelectedBorder
-		} else {
-			rowBG = pal.Selected
-		}
-	case focused || pressed:
-		if glassShell {
-			g := pal.Glass(false)
-			rowBG = g.ListSelectedBG
-		} else {
-			rowBG = pal.Selected
+			rowBG = pal.Glass(false).ListSelectedBG
 		}
 	case menuTarget || iconPickerTarget || hovered:
 		rowBG = hoverBG
 	}
-	blockui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
+	if glassShell {
+		if highlighted && !dragOverHere {
+			blockui.GlassListSelectedSurface(btn)
+		} else {
+			btn.Background(rowBG).Border(0.5, rowBD)
+		}
+	} else {
+		blockui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
+	}
 
 	var iconClicked, iconRightClicked bool
 	var iconRect ui.Rect
@@ -1686,6 +1705,9 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 							}
 							c.Key("nb-item:" + nb)
 							row := ui.Row(c).FillWidth().Height(theme.MenuItemHeight).Padding(0, 7, 0, rowPadL).Gap(4).AlignItems(ui.Center).Radius(theme.RadiusMD)
+							if theme.GlassShellEnabled() {
+								row.Radius(theme.RadiusListG)
+							}
 							nbDrop := false
 							nbAfter := false
 							if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil {
@@ -1748,7 +1770,11 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 							case confirming || rowHover || kbActive || nbDrop:
 								nbBG = pal.MenuHover
 							}
-							blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
+							if theme.GlassShellEnabled() && checked {
+								blockui.GlassListSelectedSurface(row)
+							} else {
+								blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
+							}
 							row.Children(func() {
 								sel := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
 									Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))

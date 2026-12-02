@@ -25,6 +25,7 @@ const (
 // ShellInput describes the current window geometry and user-requested panel state.
 type ShellInput struct {
 	WindowWidth     float32
+	GlassShell      bool
 	InSettings      bool
 	SidebarVisible  bool
 	SidebarPinned   bool // explicitly toggled open while narrow
@@ -66,14 +67,19 @@ func ClampSidebarWidth(w float32) float32 {
 // SidebarLimit returns the widest sidebar a drag may commit without making the sidebar yield.
 func SidebarLimit(in ShellInput) float32 {
 	floor := NoteFloor
+	gap := float32(0)
+	if in.GlassShell {
+		gap = theme.GlassShellPad
+	}
 	switch {
 	case in.InSettings:
 		_, maxW := theme.SettingsSidebarRange(in.WindowWidth)
+		maxW = min(maxW, in.WindowWidth-SettingsFloor-3*gap)
 		return max(min(maxW/theme.SettingsSidebarScale(in.WindowWidth), SidebarMaxW), SidebarMinW)
 	case in.ChatVisible && !in.ChatFullscreen:
-		floor = ThreeColumnNoteFloor + ChatMinW
+		floor = ThreeColumnNoteFloor + ChatMinW + gap
 	}
-	return max(min(in.WindowWidth-floor, SidebarMaxW), SidebarMinW)
+	return max(min(in.WindowWidth-floor-3*gap, SidebarMaxW), SidebarMinW)
 }
 
 // ClampChatWidth clamps a user-dragged AI panel width to [320, 720].
@@ -124,6 +130,11 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	if winW <= 0 {
 		winW = WindowMinW
 	}
+	bodyW, gap := winW, float32(0)
+	if in.GlassShell {
+		gap = theme.GlassShellPad
+		bodyW = max(winW-2*gap, 0)
+	}
 	floor := NoteFloor
 	if in.InSettings {
 		floor = SettingsFloor
@@ -141,18 +152,25 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	chatVis := in.ChatVisible && !in.InSettings
+	if in.GlassShell && chatVis && in.ChatFullscreen {
+		out.ChatFullscreen = true
+		out.ChatDocked = true
+		out.ChatWidth = bodyW
+		return out
+	}
+	sidebarSlot := sbW + gap
 	if !chatVis || in.ChatFullscreen {
 		if in.SidebarVisible {
-			if sbW+floor <= winW+0.5 {
+			if sidebarSlot+floor <= bodyW+0.5 {
 				out.SidebarDocked = true
 			} else {
 				out.SidebarYielded = true
 				out.SidebarDrawer = in.SidebarPinned
 			}
 		}
-		availAfterSidebar := winW
+		availAfterSidebar := bodyW
 		if out.SidebarDocked {
-			availAfterSidebar -= sbW
+			availAfterSidebar -= sidebarSlot
 		}
 		if chatVis && in.ChatFullscreen {
 			out.ChatFullscreen = true
@@ -168,7 +186,7 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	}
 
 	threeColFloor := max(floor, ThreeColumnNoteFloor)
-	canDockSidebar := in.SidebarVisible && sbW+threeColFloor+ChatMinW <= winW+0.5
+	canDockSidebar := in.SidebarVisible && sidebarSlot+threeColFloor+ChatMinW+gap <= bodyW+0.5
 	if canDockSidebar {
 		out.SidebarDocked = true
 	} else if in.SidebarVisible {
@@ -179,11 +197,11 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	dockedSidebar := float32(0)
 	pageFloor := floor
 	if out.SidebarDocked {
-		dockedSidebar = sbW
+		dockedSidebar = sidebarSlot
 		pageFloor = threeColFloor
 	}
 
-	free := winW - dockedSidebar - pageFloor
+	free := bodyW - dockedSidebar - pageFloor - gap
 	cw := free
 	if cw < ChatMinW {
 		cw = ChatMinW
@@ -191,14 +209,12 @@ func ResolveShellLayout(in ShellInput) ShellLayout {
 	if cw > desiredChat {
 		cw = desiredChat
 	}
-	if cw > winW {
-		cw = winW
-	}
+	cw = min(cw, max(bodyW-gap, 0))
 	out.ChatDocked = true
 	out.ChatOverlay = false
 	out.ChatWidth = cw
 
-	mainW := winW - dockedSidebar - out.ChatWidth
+	mainW := bodyW - dockedSidebar - out.ChatWidth - gap
 	if mainW < 0 {
 		mainW = 0
 	}

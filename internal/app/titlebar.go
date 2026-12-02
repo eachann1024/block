@@ -595,9 +595,8 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 	leftW := leftLead
 	if p.SidebarWide {
-		leftW = max(p.SidebarWidth, SidebarMinW)
+		leftW = p.SidebarWidth + theme.GlassShellPad
 	}
-	availW := titlebarAvailableWidth(vpW, leftW, tb.Right)
 	viewportResized := false
 	if m := p.MenuState; m != nil && vpW > 0 {
 		if m.lastViewportW > 0 && vpW != m.lastViewportW {
@@ -612,8 +611,14 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 	c.Key("titlebar")
 	bar := ui.Row(c).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
-		Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow()
+		Height(theme.GlassCapsuleHeight).Gap(theme.GlassShellPad).AlignItems(ui.Center).ZIndex(5).DragWindow()
 	blockui.Probe(bar, "titlebar")
+	// The paper column fixes this row's width independently of the capsules.
+	availW := bar.LayoutBounds().W
+	if availW <= 0 && vpW > 0 {
+		availW = max(vpW-leftW-rightLead-2*theme.GlassShellPad, 1)
+	}
+	compact := isTightTitlebar(availW)
 
 	bar.Children(func() {
 		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav.
@@ -625,10 +630,14 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			)
 			leftCap.Children(func() {
 				if showExpand {
-					renderSidebarToggleButton(c, p)
-					if !p.HideMark && !p.InSettings {
+					navProps := p
+					if compact {
+						navProps.SidebarExpandCueAt = time.Time{}
+					}
+					renderSidebarToggleButton(c, navProps)
+					if !p.HideMark && !p.InSettings && !compact {
 						renderBrandMark(c, p)
-					} else if p.HasUpdate {
+					} else if p.HasUpdate && !compact {
 						renderHiddenMarkUpdateButton(c, p)
 					}
 				}
@@ -664,11 +673,11 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		}
 
 		// 2. Center glass capsule: tab strip / single note title / settings breadcrumb.
-		// The capsule hugs its tabs, so the tab budget comes from the growing slot
-		// around it; sizing tabs from the capsule itself would pin them at minimum.
-		tabSlot := ui.Row(c.Key("titlebar-tabs-slot")).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+		// A zero basis gives the tab slot the room left after the fixed rails.
+		// Its width stays independent of the pills it contains.
+		tabSlot := ui.Row(c.Key("titlebar-tabs-slot")).Basis(0).Grow(1).Shrink(1).MinWidth(0).FillHeight().
 			AlignItems(ui.Center).DragWindow()
-		centerW := tabSlot.Bounds().W
+		centerW := tabSlot.LayoutBounds().W
 		if p.MenuState != nil {
 			p.MenuState.pluginCenterW = centerW
 		}
@@ -722,13 +731,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					}
 				}
 			})
-
 		})
 
-		// 3. Draggable gap between center capsule and right capsule.
-		ui.Box(c).Width(theme.Space16).Shrink(0).FillHeight().DragWindow()
-
-		// 4. Right glass capsule: settings trailing controls or workspace actions.
+		// 3. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {
 			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
 			if hasTrailing {
@@ -754,7 +759,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					}
 				})
 			}
-		} else if !p.AIImmersive {
+		} else if !p.AIImmersive && hasTitlebarTail(p) {
 			rightCap := blockui.GlassCapsuleSurface(
 				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)

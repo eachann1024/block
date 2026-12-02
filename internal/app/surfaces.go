@@ -518,12 +518,19 @@ func (s *TabSurface) SourceStatusLabel() string {
 }
 
 // Render draws the non-Markdown file surface inside the main workspace column.
+// Preview top clearance belongs to the scroll contents when the titlebar overlays it.
 func (s *TabSurface) Render(
 	c *ui.Context,
+	previewTop float32,
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
+	previewBG := pal.Shell
+	if glassShell {
+		previewBG = pal.Paper
+	}
 	switch {
 	case s.Kind == model.OpenKindBlocked:
 		c.Key("blocked-file-view")
@@ -534,8 +541,13 @@ func (s *TabSurface) Render(
 			if reason == "" {
 				reason = theme.Tr("此文件为二进制或超出编辑器大小限制，无法作为文本打开。", "This file is binary or exceeds the editor size limit.")
 			}
-			blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
-			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0).Children(func() {
+			lead := blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
+			actions := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0)
+			if glassShell {
+				lead.MinWidth(0).Wrap()
+				blockui.GroupCardSurface(actions).Padding(theme.Space8)
+			}
+			actions.Children(func() {
 				icRev := icons.FolderReveal
 				revBtn := blockui.ActionButton(c, "blocked-reveal", theme.Tr("在访达中显示", "Reveal in File Manager"), &icRev, blockui.ButtonSecondary, false)
 				if revBtn.Clicked() && onReveal != nil {
@@ -557,13 +569,17 @@ func (s *TabSurface) Render(
 			}
 			s.reparseSVG()
 			c.Key("svg-preview-stage")
-			stage := blockui.Scroll(c).Fill().Background(pal.Shell)
+			stage := blockui.Scroll(c).Fill().Background(previewBG)
 			blockui.Probe(stage, "svg-preview-stage")
 			stage.Children(func() {
 				vpW, vpH := previewStageSize(c, stage)
-				ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24).Center().Gap(theme.Space12).Children(func() {
-					card := blockui.Elevate(ui.Column(c).Padding(theme.Space24).Radius(theme.RadiusXL).Background(pal.Paper).
-						Border(1, pal.Hairline).Center().Gap(theme.Space10), theme.ElevationDialog)
+				ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+					card := ui.Column(c).Padding(theme.Space24).Center().Gap(theme.Space10)
+					if glassShell {
+						blockui.GroupCardSurface(card)
+					} else {
+						blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
+					}
 					card.Children(func() {
 						s.svgMu.Lock()
 						svgSrc := s.SVGSrc
@@ -578,7 +594,7 @@ func (s *TabSurface) Render(
 							}
 							drawW, drawH := iw*s.Zoom, ih*s.Zoom
 							if s.ZoomFitMode {
-								scale := fitPreviewScale(iw, ih, vpW, vpH, theme.Space24, 0)
+								scale := fitPreviewScale(iw, ih, vpW, vpH-previewTop, theme.Space24, 0)
 								s.FitScale = scale
 								drawW, drawH = iw*scale, ih*scale
 							}
@@ -598,13 +614,17 @@ func (s *TabSurface) Render(
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")
-		stage := blockui.Scroll(c).Fill().Background(pal.Shell)
+		stage := blockui.Scroll(c).Fill().Background(previewBG)
 		blockui.Probe(stage, "image-preview-stage")
 		stage.Children(func() {
 			vpW, vpH := previewStageSize(c, stage)
-			ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24).Center().Gap(theme.Space12).Children(func() {
-				card := blockui.Elevate(ui.Column(c).Padding(theme.Space16).Radius(theme.RadiusXL).Background(pal.Paper).
-					Border(1, pal.Hairline).Center().Gap(theme.Space10), theme.ElevationDialog)
+			ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+				card := ui.Column(c).Padding(theme.Space16).Center().Gap(theme.Space10)
+				if glassShell {
+					blockui.GroupCardSurface(card)
+				} else {
+					blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
+				}
 				card.Children(func() {
 					s.imgMu.Lock()
 					imgSrc := s.ImgSrc
@@ -620,7 +640,7 @@ func (s *TabSurface) Render(
 						}
 						drawW, drawH := iw*s.Zoom, ih*s.Zoom
 						if s.ZoomFitMode {
-							scale := fitPreviewScale(iw, ih, vpW, vpH, theme.Space16, previewCaptionH)
+							scale := fitPreviewScale(iw, ih, vpW, vpH-previewTop, theme.Space16, previewCaptionH)
 							s.FitScale = scale
 							drawW, drawH = iw*scale, ih*scale
 						}
@@ -1259,11 +1279,23 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, onUndo func(), onDismiss func
 	pal := theme.Ocean()
 	c.Key("history-toast")
 	row := ui.Row(c).FillWidth().Margin(12, 28, 0, 28).Padding(10, 12, 10, 14).
-		Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		row.Margin(theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad).
+			Padding(theme.Space4, theme.Space8, theme.Space4, theme.Space12)
+		blockui.FloatingSurface(row, blockui.FloatingPopover)
+	} else {
+		row.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
+	}
 	blockui.Probe(row, "history-toast")
 	row.Children(func() {
-		ui.Text(c, t.Message).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		message := ui.Text(c, t.Message).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
+		if glassShell {
+			message.Wrap()
+		} else {
+			message.SingleLine().Ellipsis("…")
+		}
 		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
 			if t.CanUndo {
 				undoIc := icons.TbReset

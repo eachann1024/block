@@ -42,7 +42,11 @@ func tabTransition() ui.ElementTransition {
 // multiTabStripChrome is the tab cell width that is not pills: padding, gaps,
 // the new-tab button and the drag spacer.
 func multiTabStripChrome(n int) float32 {
-	return float32(n-1)*tabStripGap + 20 + (theme.ChromeBoxSize + tabStripGap) + (tabDragSpacerW + tabStripGap)
+	gaps := float32(n-1) * tabStripGap
+	if theme.GlassShellEnabled() {
+		return gaps + 2*theme.Space4 + theme.GlassCapsuleBtnSize + theme.Space2
+	}
+	return gaps + 20 + (theme.ChromeBoxSize + tabStripGap) + (tabDragSpacerW + tabStripGap)
 }
 
 func titlebarTabCustomIcon(p TitlebarProps, path string) (plugins.ResolvedFileIcon, bool) {
@@ -69,11 +73,18 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 			w += theme.Space6 + sw
 		}
 		if isExternalFile(path, p.NotebookPath) {
-			w += theme.IconMicro + theme.Space6
+			if theme.GlassShellEnabled() && path == p.ActiveTab {
+				w += theme.HeightMicro + theme.Space4 + theme.Space6 - theme.Space10
+			} else {
+				w += theme.IconMicro + theme.Space6
+			}
 		} else if _, ok := titlebarTabCustomIcon(p, path); ok {
 			w += theme.IconInline + theme.Space6
 		}
-		out[i] = min(w, tabMaxW)
+		if !theme.GlassShellEnabled() {
+			w = min(w, tabMaxW)
+		}
+		out[i] = w
 	}
 	return out
 }
@@ -307,11 +318,18 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 
 	title := tabTitle(path)
 	if theme.GlassShellEnabled() {
+		padX, iconGap := theme.Space10, theme.Space6
+		if compactCrumb {
+			padX, iconGap = theme.Space6, theme.Space4
+		}
 		c.Key("tab:" + path)
-		pill := ui.Row(c).Height(tabPillH).MinWidth(0).MaxWidth(singleTabMaxW).Shrink(1).
-			Padding(0, theme.Space10, 0, theme.Space10).Gap(theme.Space6).Radius(theme.RadiusPill).
+		pill := ui.Row(c).Height(tabPillH).MinWidth(0).Shrink(1).
+			PaddingX(padX).Gap(iconGap).Radius(theme.RadiusPill).
 			AlignItems(ui.Center).Clip().DragWindow().
 			Role(ui.RoleTab).AccessSelected(true).Label(title)
+		if centerW > 0 {
+			pill.MaxWidth(max(centerW-2*theme.Space4, 1))
+		}
 		if !external && nbTitle != "" {
 			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
 				Rows: []blockui.TooltipRow{
@@ -464,7 +482,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	fg := pal.TextSecondary
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		pill.Radius(theme.RadiusPill)
+		pill.Radius(theme.RadiusPill).Border(0.5, ui.Transparent)
 		switch {
 		case active:
 			pill.Background(g.CapsuleActiveBG)
@@ -497,6 +515,9 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		c.Key("tab-close:" + path)
 		cb := ui.ButtonBase(c).Size(18, 18).Shrink(0).Center().Radius(theme.RadiusXS).
 			Cursor(ui.CursorPointer).Label(fmt.Sprintf(theme.Tr("关闭标签页「%s」", "Close Tab %s"), label))
+		if theme.GlassShellEnabled() {
+			cb.Radius(theme.RadiusPill)
+		}
 		closeHover = cb.Hovered()
 		closePress := cb.Pressed()
 		ic := pal.DuoIconColors(pal.TextSecondary)

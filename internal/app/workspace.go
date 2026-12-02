@@ -1485,7 +1485,7 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 }
 
 // RenderHTMLPreview renders the native WebView preview (or headless placeholder) for a WebView-backed TabSurface.
-func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface) {
+func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface, topRadius float32) {
 	if w == nil || w.htmlPreviewCtrl == nil || surf == nil {
 		return
 	}
@@ -1523,7 +1523,7 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 			w.RequestRedraw()
 		}
 	}
-	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, onOpenBrowser, onSwitchSource)
+	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, topRadius, onOpenBrowser, onSwitchSource)
 }
 
 func (w *Workspace) activePluginStage() *plugins.ActiveStage {
@@ -6077,6 +6077,7 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 	}
 	return ShellInput{
 		WindowWidth:     winW,
+		GlassShell:      theme.GlassShellEnabled(),
 		InSettings:      inSettings,
 		SidebarVisible:  sidebarVisible,
 		SidebarPinned:   w.sidebarPinned || renameVisible,
@@ -6473,7 +6474,6 @@ func isTextInputReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-
 func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
 	active := w.ActiveNotePath()
 	if w.noteSourceActive(active) {
@@ -6855,6 +6855,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	root.Children(func() {
 		renderBrandBand := func(key string, sceneW float32) {
+			if glassShell {
+				// Keep the artwork's 24pt feather inside the clipped sidebar slab.
+				sceneW = max(sceneW-theme.Space24, 0)
+			}
 			now := time.Now()
 			scID := blockui.ResolveBrandScene(stSnap.BrandDeco, pal.Dark, now)
 			pauseBrandAnim := !c.WindowActive() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
@@ -7201,7 +7205,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			var glassTopFn, glassBrandFn func()
 			if glassShell && !aiImmersive {
 				glassTopFn = func() { RenderGlassSidebarHeader(c, tbProps) }
-				glassBrandFn = func() { renderBrandBand("sidebar-brand-band", max(dockedSidebarWidth, SidebarMinW)) }
+				glassBrandFn = func() { renderBrandBand("sidebar-brand-band", dockedSidebarWidth) }
 			}
 			if !layout.SidebarDrawer {
 				blockui.DockPanelGap(c, "docked-sidebar-slot", !aiImmersive && layout.SidebarDocked, layout.SidebarWidth, dockGap, false, func() {
@@ -7209,18 +7213,18 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
 							Transition(blockui.PanelContentSwapTransition())
 						if glassShell {
-							blockui.GlassSlabSurface(settingsSbWrap, glassActive)
+							blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
 						}
 						settingsSbWrap.Children(func() {
 							if glassShell {
-								if glassBrandFn != nil {
-									glassBrandFn()
-								}
-								if glassTopFn != nil {
-									glassTopFn()
-								}
+								glassBrandFn()
+								glassTopFn()
+								ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+									w.modals.RenderSettingsSidebar(c, false, nil)
+								})
+							} else {
+								w.modals.RenderSettingsSidebar(c, false, nil)
 							}
-							w.modals.RenderSettingsSidebar(c, false, nil)
 						})
 					} else {
 						ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
@@ -7246,6 +7250,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 			if inSettings {
 				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
+				if glassShell {
+					minMainW = 0
+				}
 				ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
 					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
 					settingsRad := theme.RadiusLG
@@ -7296,7 +7303,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				minMainW := float32(0)
 				// Keep the floor off until the AI slot finishes closing, or it would
 				// shove the closing panel out instead of letting it slide away.
-				if !layout.ChatDocked && w.chatDockP <= 0 {
+				if !glassShell && !layout.ChatDocked && w.chatDockP <= 0 {
 					minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
 				}
 				aiOpen := w.ai.IsOpen()
@@ -7304,6 +7311,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.pluginUI.closePanelLocal("", "")
 				}
 				pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+				useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
+					activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
+					(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
 
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
 					Padding(0, cardPadRight, cardPadBottom, cardLeft).
@@ -7322,7 +7332,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						cardElev,
 					)
 					if glassShell {
-						panelCard.Border(0.5, pal.Glass(false).PaperBorder)
+						panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
 					}
 					blockui.Probe(panelCard, "workspace-panel-card")
 					paperEdgeBG := chrome.Card
@@ -7337,8 +7347,22 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
 							hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
 							editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
+							var previewTop, nativePreviewRadius float32
 							if glassShell && !editorHandlesTopClear {
-								mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+								switch {
+								case activeStage == nil && !hasTopBanner && useWebView && tbSurface == SurfaceHTML:
+									// The paper's scroll edge fades the native page under the capsules.
+									if c.Preferences().ReduceTransparency {
+										mainCol.Padding(theme.GlassTopOverlayClear+theme.Space8, 0, 0, 0)
+									} else {
+										// The native layer also needs the paper's rounded top corners.
+										nativePreviewRadius = cardRad - theme.GlassBorderWidth
+									}
+								case activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)):
+									previewTop = theme.GlassTopOverlayClear
+								default:
+									mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+								}
 							}
 							mainCol.Children(func() {
 								if toast != nil && toast.Active && toast.NotePath == activeTab {
@@ -7389,14 +7413,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if w.pluginUI != nil {
 											w.pluginUI.setEditorFocus(activeTab, false)
 										}
-										useWebView := (activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
-											activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
-											(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled())
 										if useWebView {
-											w.RenderHTMLPreview(c, paperPal, activeSurf)
+											w.RenderHTMLPreview(c, paperPal, activeSurf, nativePreviewRadius)
 										} else {
 											activeSurf.Render(
-												c,
+												c, previewTop,
 												func(p string) {
 													if mygo.App.IsReady() {
 														mygo.Shell.ShowItemInFolder(p)
@@ -7449,7 +7470,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										allowGhostFocus := !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() &&
 											w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
 											!w.edgeFloat.LeftOpen() && !w.edgeFloat.RightOpen()
-										w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, winBackdrop)
+										w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
 									}
 								})
 								renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
@@ -7486,7 +7507,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				if glassShell {
 					w.chatDockP = blockui.DockPanelGap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, func() {
 						chatW := w.ai.PanelWidth()
-						maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
+						maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
 						if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
 							w.ai.SyncPanelWidth(chatW)
 							c.Invalidate()
@@ -7517,8 +7538,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 			// Floating Sidebar Card when narrow and explicitly toggled open via button / Alt+B (unified with Scheme A card).
 			if layout.SidebarDrawer && !aiImmersive {
+				drawerTop, drawerInset := float32(0), theme.EdgeFloatInset
+				if glassShell {
+					drawerTop, drawerInset = glassDrawerTop, 0 // workspace body already has the outer pad
+				}
 				c.Key("sidebar-drawer-scrim")
-				scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				scrim := ui.Box(c).Absolute().Left(0).Top(drawerTop).Right(0).Bottom(0).
 					Background(ui.Transparent)
 				blockui.Probe(scrim, "sidebar-drawer-scrim")
 				if scrim.Clicked() {
@@ -7527,7 +7552,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				drawerW := min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, SidebarMinW))
 				c.Key("sidebar-drawer-panel")
 				drawerBox := ui.Row(c).Absolute().
-					Left(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
+					Left(drawerInset).Top(drawerTop).Bottom(drawerInset).
 					Width(drawerW)
 				if inSettings {
 					drawerBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
@@ -7536,7 +7561,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				}
 				var drawer ui.Element
 				if glassShell {
-					drawer = blockui.GlassDrawerSurface(drawerBox)
+					drawer = blockui.FloatingSurface(drawerBox, blockui.FloatingDrawer)
+					blockui.Probe(drawer, "sidebar-drawer-panel")
 				} else {
 					drawerBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar)
 					drawer = blockui.Elevate(drawerBox, theme.ElevationDrawer)
@@ -8234,7 +8260,7 @@ func (w *Workspace) openDirInShell(path string) {
 	}
 }
 
-func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, emptyFolder, allowGhostFocus bool, winBackdrop *editor.BackdropSpec) {
+func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, emptyFolder, allowGhostFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
 	st := w.state
 	c.Key("workspace-empty")
@@ -8242,12 +8268,16 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 		w.renderGhostPage(c, st, allowGhostFocus, winBackdrop)
 		return
 	}
+	mascotSize := theme.EmptyMascotSize
+	if theme.GlassShellEnabled() && paneW < theme.EmptyStateWidth {
+		mascotSize = theme.EmptyMascotCompactSize
+	}
 	box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
 		if activeNB == "" {
-			icons.Mascot(c, icons.MascotNoFolder, theme.EmptyMascotSize)
+			icons.Mascot(c, icons.MascotNoFolder, mascotSize)
 			blockui.EmptyHeading(c, theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
 			blockui.EmptyLead(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
-			blockui.EmptyActions(c, func() {
+			renderWorkspaceEmptyActions(c, func() {
 				if blockui.EmptyActionGlyphRow(c, "empty-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen, "").Clicked() {
 					w.ChooseNotebookDialog()
 				}
@@ -8278,9 +8308,9 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 			})
 			return
 		}
-		icons.Mascot(c, icons.MascotEmptyFolder, theme.EmptyMascotSize)
+		icons.Mascot(c, icons.MascotEmptyFolder, mascotSize)
 		blockui.EmptyHeading(c, theme.Tr("这个笔记本还没有笔记", "This notebook has no notes yet"))
-		blockui.EmptyActions(c, func() {
+		renderWorkspaceEmptyActions(c, func() {
 			if blockui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).Clicked() {
 				_, _ = w.CreateNewNote()
 			}
@@ -8299,6 +8329,15 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 		})
 	}
 	blockui.Probe(box, "workspace-empty")
+}
+
+func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
+	if theme.GlassShellEnabled() {
+		blockui.GroupCardSurface(ui.Column(c).MaxWidth(theme.EmptyActionWidth).MinWidth(0).
+			Padding(theme.Space4).Gap(theme.Space2).Margin(theme.Space16, 0, 0, 0)).Children(rows)
+	} else {
+		blockui.EmptyActions(c, rows)
+	}
 }
 
 // renderGhostPage is the no-note state: a blank page whose title field creates
@@ -8321,10 +8360,17 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 		if in.Shortcut(0, ui.KeyEscape) {
 			w.ghostTitle = ""
 		}
-		ui.Text(c, theme.Tr("直接输入就会新建一篇笔记，也可以从左侧选一篇。", "Type a title and press Return to create a note, or pick one on the left.")).
+		hint := theme.Tr("直接输入就会新建一篇笔记，也可以从左侧选一篇。", "Type a title and press Return to create a note, or pick one on the left.")
+		glassShell := theme.GlassShellEnabled()
+		if glassShell {
+			hint = theme.Tr("输入标题后按回车新建笔记。", "Type a title and press Return to create a note.")
+		}
+		ui.Text(c, hint).
 			FillWidth().MinWidth(0).FontSize(theme.FontEditor).FixedLineHeight(theme.LineEditor).TextColor(pal.TextSecondary).Margin(theme.Space12, 0, 0, 0)
 		ui.Row(c).Gap(theme.Space20).AlignItems(ui.Center).Wrap().Margin(theme.Space24, 0, 0, 0).Children(func() {
-			blockui.EmptyHint(c, func() { blockui.Keycap(c, "/") }, theme.Tr("插入块", "Insert block"))
+			if !glassShell {
+				blockui.EmptyHint(c, func() { blockui.Keycap(c, "/") }, theme.Tr("插入块", "Insert block"))
+			}
 			if sc := modals.EffectiveShortcut(st, "search"); sc != "" {
 				blockui.EmptyHint(c, func() { blockui.ShortcutKeycap(c, sc) }, theme.Tr("搜索", "Search"))
 			}

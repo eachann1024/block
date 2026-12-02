@@ -48,6 +48,17 @@ func renderBrandMark(c *ui.Context, p TitlebarProps) {
 		Active:      open,
 		UpdateDot:   p.HasUpdate,
 	}).Margin(0, 0, 0, brandMarkGap)
+	if theme.GlassShellEnabled() && p.HasUpdate {
+		pal := theme.Ocean()
+		rim := titlebarBadgeRim(c, pal)
+		if p.SidebarWide {
+			rim = pal.Sidebar
+		}
+		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			blockui.RecordBounds("app-brand-mark", r)
+			paintTitlebarBadgeDot(pt, r, theme.UpdaterBadgeDotSize, theme.Space2, pal.UpdaterColors().BadgeDot, rim)
+		})
+	}
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.BrandTrigger)
 	}
@@ -80,10 +91,15 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps) {
 		opts.Radius = theme.RadiusPill
 	}
 	btn := blockui.IconButton(c, icons.Download, opts).Margin(0, 0, 0, brandMarkGap)
-	dot, size := theme.Ocean().UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
+	pal := theme.Ocean()
+	dot, size := pal.UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
+	rim := titlebarBadgeRim(c, pal)
+	if theme.GlassShellEnabled() && p.SidebarWide {
+		rim = pal.Sidebar
+	}
 	btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 		blockui.RecordBounds("titlebar-update", r)
-		pt.Fill(ui.Rect{X: r.X + r.W - size - 2, Y: r.Y + 2, W: size, H: size}, dot, size/2)
+		paintTitlebarBadgeDot(pt, r, size, theme.Space2, dot, rim)
 	})
 	if btn.Clicked() && p.OnOpenUpdater != nil {
 		p.OnOpenUpdater()

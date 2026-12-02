@@ -1118,15 +1118,20 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 		Padding(theme.Space24).
 		Justify(ui.Center).
 		AlignItems(ui.Center)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		wrap.Background(pal.Paper)
+	}
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		card := blockui.Elevate(
-			ui.Column(uiCtx.Key("html-preview-placeholder")).
-				Width(htmlPreviewPlaceholderCardW).MaxWidth(htmlPreviewPlaceholderCardW).MinWidth(0).
-				Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
-				Padding(theme.Space24).Gap(theme.Space12),
-			theme.ElevationCard,
-		)
+		card := ui.Column(uiCtx.Key("html-preview-placeholder")).
+			Width(htmlPreviewPlaceholderCardW).MaxWidth(htmlPreviewPlaceholderCardW).MinWidth(0).
+			Padding(theme.Space24).Gap(theme.Space12)
+		if glassShell {
+			blockui.GroupCardSurface(card.FillWidth())
+		} else {
+			blockui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
+		}
 		card.Children(func() {
 			if title != "" {
 				ui.Text(uiCtx, title).
@@ -1136,22 +1141,31 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			}
 
 			if strings.TrimSpace(errMsg) != "" {
-				ui.Text(uiCtx, errMsg).
+				message := ui.Text(uiCtx, errMsg).
 					FillWidth().MinWidth(0).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.Danger)
+				if glassShell {
+					message.Wrap()
+				}
 			}
 
 			actions := ui.Row(uiCtx.Key("html-preview-placeholder-actions")).
 				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
+			if glassShell {
+				actions.Wrap()
+			}
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
 					srcLabel := theme.Tr("查看源码", "View Source")
 					srcBtn := ui.ButtonBase(uiCtx.Key("html-preview-switch-source-btn")).
 						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Hover).Border(1, pal.BtnBorder).
-						Label(srcLabel)
+						Center().Cursor(ui.CursorPointer).Label(srcLabel)
+					if glassShell {
+						blockui.GlassControlSurface(srcBtn, srcBtn.Hovered(), srcBtn.Pressed(), false)
+					} else {
+						srcBtn.Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.BtnBorder)
+					}
 					srcBtn.Children(func() {
 						ui.Text(uiCtx, srcLabel).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -1172,6 +1186,9 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
 						Background(pal.Accent).Border(1, pal.Accent).
 						Label(openLabel)
+					if glassShell {
+						openBtn.Radius(theme.RadiusPill)
+					}
 					openBtn.Children(func() {
 						ui.Text(uiCtx, openLabel).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -1187,7 +1204,7 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 }
 
 // Render displays the native preview WebView for surf, or a themed placeholder when headless or unavailable.
-func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, topRadius float32, onOpenInBrowser func(), onSwitchToSource func()) {
 	if c == nil || surf == nil {
 		return
 	}
@@ -1232,7 +1249,7 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill()
+		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().Radius(topRadius, topRadius, 0, 0)
 	})
 }
 

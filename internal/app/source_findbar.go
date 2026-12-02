@@ -31,6 +31,12 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	}
 	bar.Top(theme.Space8).Margin(0, theme.Space20, 0, theme.Space8).
 		Padding(theme.Space4, theme.Space4, theme.Space4, padLeft)
+	glassShell := theme.GlassShellEnabled()
+	itemRadius := float32(0)
+	if glassShell {
+		bar.Top(theme.GlassShellPad).Margin(0, theme.GlassShellPad, 0, theme.GlassShellPad)
+		itemRadius = theme.RadiusListG
+	}
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
 	blockui.Probe(bar, "source-find-bar")
 
@@ -45,7 +51,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					if blockui.IconButton(c, glyph, blockui.IconButtonOptions{
 						ID: "source-find-replace-toggle", Label: label, Tooltip: label,
 						Shortcut: shortcutLabel("⌥⌘F", "Ctrl+H"),
-						Size:     theme.HeightControl, IconSize: theme.IconInline,
+						Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius,
 					}).Clicked() {
 						f.SetReplacing(!f.Replacing())
 					}
@@ -55,6 +61,9 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				in := ui.TextInputBase(c.Key("source-find-input"), f.Query()).Width(sourceFindInputW).Height(theme.HeightCompact).
 					Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 					Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("source-find-input").FocusRing(false)
+				if glassShell {
+					in.Shrink(1).MinWidth(2 * theme.Space24)
+				}
 				f.QueryInput(in)
 				blockui.Probe(in, "source-find-input")
 
@@ -81,21 +90,21 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 				if blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
 					ID: "source-find-prev", Label: theme.Tr("上一处", "Previous match"), Tooltip: theme.Tr("上一处", "Previous match"),
 					Shortcut: shortcutLabel("⇧↩", "Shift+Enter"),
-					Size:     theme.HeightControl, IconSize: theme.IconInline, Disabled: count == 0,
+					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius, Disabled: count == 0,
 				}).Clicked() {
 					f.Previous()
 				}
 				if blockui.IconButton(c, icons.ChevronDown, blockui.IconButtonOptions{
 					ID: "source-find-next", Label: theme.Tr("下一处", "Next match"), Tooltip: theme.Tr("下一处", "Next match"),
 					Shortcut: shortcutLabel("↩", "Enter"),
-					Size:     theme.HeightControl, IconSize: theme.IconInline, Disabled: count == 0,
+					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius, Disabled: count == 0,
 				}).Clicked() {
 					f.Next()
 				}
 				if blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 					ID: "source-find-close", Label: theme.Tr("关闭查找", "Close find"), Tooltip: theme.Tr("关闭查找", "Close find"),
 					Shortcut: "Esc",
-					Size:     theme.HeightControl, IconSize: theme.IconInline,
+					Size:     theme.HeightControl, IconSize: theme.IconInline, Radius: itemRadius,
 				}).Clicked() {
 					f.Close()
 				}
@@ -115,6 +124,9 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar) {
 		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(sourceFindInputW).Height(theme.HeightCompact).
 			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label("source-find-replace-input").FocusRing(false)
+		if theme.GlassShellEnabled() {
+			in.Shrink(1).MinWidth(2 * theme.Space24)
+		}
 		f.ReplacementInput(in)
 		blockui.Probe(in, "source-find-replace-input")
 
@@ -141,14 +153,26 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar) {
 func sourceFindOption(c *ui.Context, on *bool, label, tip string) {
 	pal := theme.Ocean()
 	b := ui.ToggleBase(c, on).Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusSM).
-		Label(tip).Tooltip(tip).KeepFocus().Cursor(ui.CursorPointer)
+		Label(tip).KeepFocus().Cursor(ui.CursorPointer)
 	color := pal.TextSecondary
-	switch {
-	case *on:
-		b.Background(pal.Selected)
-		color = pal.Accent
-	case b.Hovered():
-		b.Background(pal.Hover)
+	if theme.GlassShellEnabled() {
+		blockui.Tooltip(c, b, tip)
+		b.Radius(theme.RadiusListG)
+		if *on {
+			blockui.GlassListSelectedSurface(b)
+			color = pal.Accent
+		} else if b.Hovered() {
+			b.Background(pal.Glass(false).MenuHoverBG)
+		}
+	} else {
+		b.Tooltip(tip)
+		switch {
+		case *on:
+			b.Background(pal.Selected)
+			color = pal.Accent
+		case b.Hovered():
+			b.Background(pal.Hover)
+		}
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(theme.FontMeta).TextColor(color).SingleLine()

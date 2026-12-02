@@ -20,6 +20,7 @@ const (
 
 const (
 	edgeFloatLeaveDuration = theme.EdgeFloatLeaveMs * time.Millisecond
+	glassDrawerTop         = theme.GlassCapsuleHeight + 2*theme.GlassShellPad
 )
 
 // EdgeFloatController drives Scheme A's colored left/right window-edge hot-zones,
@@ -107,12 +108,12 @@ func (ef *EdgeFloatController) cardWidths(vpW float32, w *Workspace) (leftW, rig
 	return leftW, rightW
 }
 
-func (ef *EdgeFloatController) isPointInsideOpenCard(px, vpW, leftCardW, rightCardW float32) bool {
+func (ef *EdgeFloatController) isPointInsideOpenCard(px, bodyW, inset, leftCardW, rightCardW float32) bool {
 	switch ef.active {
 	case edgeSideLeft:
-		return px <= theme.EdgeFloatInset+leftCardW+theme.EdgeFloatHoverBuffer
+		return px <= inset+leftCardW+theme.EdgeFloatHoverBuffer
 	case edgeSideRight:
-		return px >= vpW-theme.EdgeFloatInset-rightCardW-theme.EdgeFloatHoverBuffer
+		return px >= bodyW-inset-rightCardW-theme.EdgeFloatHoverBuffer
 	default:
 		return false
 	}
@@ -224,17 +225,23 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	}
 
 	leftCardW, rightCardW := ef.cardWidths(vpW, w)
+	glassShell := theme.GlassShellEnabled()
+	bodyW, cardInset, cardTop := vpW, theme.EdgeFloatInset, float32(0)
+	if glassShell {
+		bodyW -= 2 * theme.GlassShellPad
+		cardInset, cardTop = 0, glassDrawerTop
+	}
 
 	body.ObserveInput(func(ev ui.InputEvent) {
 		switch ev.Kind {
 		case ui.InputPointerDown:
 			if ev.Button == 0 {
 				ef.primaryDown = true
-				ef.pressedInCard = ef.isPointInsideOpenCard(ev.X, vpW, leftCardW, rightCardW)
+				ef.pressedInCard = (!glassShell || ev.Y >= cardTop) && ef.isPointInsideOpenCard(ev.X, bodyW, cardInset, leftCardW, rightCardW)
 				if ef.active != edgeSideNone && !ef.pressedInCard &&
 					!w.sidebarUI.HasActiveOverlay() && !w.ai.HasActiveOverlay() {
 					inLeftStrip := canLeft && ev.X <= theme.EdgeHotZoneWidth
-					inRightStrip := canRight && ev.X >= vpW-theme.EdgeHotZoneWidth
+					inRightStrip := canRight && ev.X >= bodyW-theme.EdgeHotZoneWidth
 					if !inLeftStrip && !inRightStrip {
 						ef.closeSide(w, ef.active, false)
 						c.Invalidate()
@@ -322,7 +329,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	}
 
 	inLeftZone := canLeft && ((inVertBounds && px >= 0 && px <= theme.EdgeHotZoneWidth) || ef.leftZoneHovered)
-	inRightZone := canRight && ((inVertBounds && px >= vpW-theme.EdgeHotZoneWidth && px <= vpW) || ef.rightZoneHovered)
+	inRightZone := canRight && ((inVertBounds && px >= bodyW-theme.EdgeHotZoneWidth && px <= bodyW) || ef.rightZoneHovered)
 
 	if !inLeftZone {
 		ef.suppressLeftUntilLeave = false
@@ -344,7 +351,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	// 2. Active card hold / 160ms leave-grace state machine.
 	switch ef.active {
 	case edgeSideLeft:
-		inCardCorridor := (inVertBounds && px <= theme.EdgeFloatInset+leftCardW+theme.EdgeFloatHoverBuffer) || ef.cardHovered || ef.leftZoneHovered
+		inCardCorridor := (inVertBounds && px <= cardInset+leftCardW+theme.EdgeFloatHoverBuffer) || ef.cardHovered || ef.leftZoneHovered
 		if inCardCorridor {
 			ef.openedWithoutHover = false
 		}
@@ -368,7 +375,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			}
 		}
 	case edgeSideRight:
-		inCardCorridor := (inVertBounds && px >= vpW-theme.EdgeFloatInset-rightCardW-theme.EdgeFloatHoverBuffer) || ef.cardHovered || ef.rightZoneHovered
+		inCardCorridor := (inVertBounds && px >= bodyW-cardInset-rightCardW-theme.EdgeFloatHoverBuffer) || ef.cardHovered || ef.rightZoneHovered
 		if inCardCorridor {
 			ef.openedWithoutHover = false
 		}
@@ -397,13 +404,11 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	efPal := pal.EdgeFloat()
 	ef.cardHovered = false
 
-	glassShell := theme.GlassShellEnabled()
-
 	// 3. Rounded Floating Left Sidebar Card.
 	if canLeft && ef.active == edgeSideLeft {
 		c.Key("edge-float-sidebar")
 		cardBox := ui.Row(c).Absolute().
-			Left(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
+			Left(cardInset).Top(cardTop).Bottom(cardInset).
 			Width(leftCardW).
 			Bind(&ef.leftCardHandle)
 		if inSettings {
@@ -413,7 +418,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		}
 		var card ui.Element
 		if glassShell {
-			card = blockui.GlassDrawerSurface(cardBox)
+			card = blockui.FloatingSurface(cardBox, blockui.FloatingDrawer)
 		} else {
 			cardBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar).Border(1, efPal.CardBorder)
 			card = blockui.Elevate(cardBox, theme.ElevationDrawer)
@@ -436,13 +441,13 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	if canRight && ef.active == edgeSideRight {
 		c.Key("edge-float-ai")
 		aiBox := ui.Column(c).Absolute().
-			Right(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
+			Right(cardInset).Top(cardTop).Bottom(cardInset).
 			Width(rightCardW).
 			Bind(&ef.rightCardHandle).
 			Transition(blockui.EdgeFloatCardTransition(true))
 		var card ui.Element
 		if glassShell {
-			card = blockui.GlassDrawerSurface(aiBox)
+			card = blockui.FloatingSurface(aiBox, blockui.FloatingDrawer)
 		} else {
 			aiBox.Radius(theme.RadiusLG).Clip().Background(pal.Paper).Border(1, efPal.CardBorder)
 			card = blockui.Elevate(aiBox, theme.ElevationDrawer)
@@ -493,7 +498,13 @@ func (w *Workspace) renderFloatingSidebarCard(
 	activeNote string,
 ) {
 	fw := cardWidth
+	var deferPopups func(func())
+	if theme.GlassShellEnabled() {
+		deferPopups = w.deferChromePopup
+		w.sidebarPopupsQueued = true
+	}
 	RenderSidebar(c, SidebarProps{
+		DeferPopups:     deferPopups,
 		State:           w.sidebarUI,
 		Width:           &fw,
 		FloatingCard:    true,

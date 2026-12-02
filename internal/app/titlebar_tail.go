@@ -43,6 +43,16 @@ func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSou
 	}
 }
 
+func hasTitlebarTail(p TitlebarProps) bool {
+	if len(p.Tabs) > 0 || !slotHidden(p, plugins.TitlebarSlotFeedback) ||
+		(p.AIEnabled && !slotHidden(p, plugins.TitlebarSlotAI)) {
+		return true
+	}
+	return slices.ContainsFunc(p.PluginButtons, func(b plugins.ResolvedTitlebarButton) bool {
+		return !slotHidden(p, pluginButtonSlotID(b))
+	})
+}
+
 // renderTitlebarTail renders the right rail (thinkly-fast render_titlebar_tail):
 // notes show feedback, AI, then the page more pill; other surfaces put their
 // context tools before feedback and AI.
@@ -213,7 +223,7 @@ func renderPluginOverflowButton(c *ui.Context, p TitlebarProps, overflow []plugi
 				Center().Radius(theme.RadiusPill).Background(badgeBG).IgnoreInput(true)
 			if theme.GlassShellEnabled() {
 				// A ring in the capsule's colour cuts the badge out of the icon under it.
-				badge.Top(-1).Right(-1).Height(15).MinWidth(15).Border(1, pal.Paper)
+				badge.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
 			}
 			badge.
 				Children(func() {
@@ -287,20 +297,23 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 		}
 		pluginui.DrawDuoSpecAnimated(c, b.Icon, theme.IconChrome, ic, active || hovered || pressed)
 		if badge != "" && !dotBadge {
-			ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
-				Center().Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true).
-				Children(func() {
-					ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
-						FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
-				})
+			chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
+				Center().Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true)
+			if theme.GlassShellEnabled() {
+				chip.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
+			}
+			chip.Children(func() {
+				ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
+					FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
+			})
 		}
 	})
 	if dotBadge {
-		dot := pal.Accent
+		dot, ring := pal.Accent, titlebarBadgeRim(c, pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds(key, r)
 			blockui.RecordBounds(legacyProbeID, r)
-			pt.Fill(ui.Rect{X: r.X + r.W - 3 - 5.5, Y: r.Y + 3, W: 5.5, H: 5.5}, dot, 2.75)
+			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 		})
 	} else if blockui.IsProbeEnabled() {
 		btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -347,11 +360,12 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 	}
 	btn := blockui.IconButton(c, def.Icon, opts)
 	if p.HasFeedbackDraft && !p.FeedbackOpen {
-		dot := theme.Ocean().Accent
+		pal := theme.Ocean()
+		dot, ring := pal.Accent, titlebarBadgeRim(c, pal)
 		// DrawOver replaces the smoke probe's, so record its bounds here too.
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds("titlebar-feedback", r)
-			pt.Fill(ui.Rect{X: r.X + r.W - 3 - 5.5, Y: r.Y + 3, W: 5.5, H: 5.5}, dot, 2.75)
+			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 		})
 	}
 	if btn.Clicked() && p.OnToggleFeedback != nil {
@@ -403,9 +417,18 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 	if split {
 		target, bg, border = 1, pal.Menu, pal.BtnBorder
 	}
+	pillHeight := theme.HeightChrome
+	if theme.GlassShellEnabled() {
+		pill.Radius(theme.RadiusPill)
+		pillHeight = theme.GlassCapsuleBtnSize
+		if split {
+			g := pal.Glass(false)
+			bg, border = g.CapsuleActiveBG, g.CapsuleActiveBorder
+		}
+	}
 	reveal := blockui.RevealTo(pill, "pillReveal", target)
 	inset := pillInset * reveal
-	pill.Height(theme.HeightChrome + inset).Padding(inset)
+	pill.Height(pillHeight + inset).Padding(inset)
 	blockui.AnimateSurfaceColors(pill, bg, border, true)
 	pill.Children(func() {
 		moreDef, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotMore)
@@ -453,10 +476,10 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					btn.Bind(&p.MenuState.PageMoreTrigger)
 				}
 				if foldedSendAttention && !open {
-					dot := pal.AnnotSendDot
+					dot, ring := pal.AnnotSendDot, titlebarBadgeRim(c, pal)
 					btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 						blockui.RecordBounds("titlebar-more", r)
-						pt.Fill(ui.Rect{X: r.X + r.W - 3 - 5.5, Y: r.Y + 3, W: 5.5, H: 5.5}, dot, 2.75)
+						paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 					})
 				}
 				if b := btn.Bounds(); p.MenuState != nil && b.W > 0 {
@@ -472,6 +495,25 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 			}
 		}
 	})
+}
+
+func titlebarBadgeRim(c *ui.Context, pal theme.Palette) ui.Color {
+	if !theme.GlassShellEnabled() {
+		return ui.Transparent
+	}
+	if c.Preferences().ReduceTransparency {
+		return pal.Menu
+	}
+	return pal.Glass(false).CapsuleBG.Over(pal.Paper)
+}
+
+func paintTitlebarBadgeDot(p *ui.Painter, box ui.Rect, size, inset float32, dot, ring ui.Color) {
+	r := ui.Rect{X: box.X + box.W - size - inset, Y: box.Y + inset, W: size, H: size}
+	if ring.A > 0 {
+		w := theme.GlassBadgeRingWidth
+		p.Fill(ui.Rect{X: r.X - w, Y: r.Y - w, W: r.W + 2*w, H: r.H + 2*w}, ring, size/2+w)
+	}
+	p.Fill(r, dot, size/2)
 }
 
 // pillInset is the split pill's padding and its segments' gap.

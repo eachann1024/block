@@ -178,6 +178,13 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 	}
 
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
+	cellRadius, railRadius := theme.RadiusMD, theme.RadiusSM
+	hoverBG := pal.MenuHover
+	if glassShell {
+		cellRadius, railRadius = theme.RadiusListG, theme.RadiusListG
+		hoverBG = pal.Glass(false).MenuHoverBG
+	}
 	loc := iconPickerLocale()
 	var curIcon plugins.ResolvedFileIcon
 	var hasCustom bool
@@ -249,22 +256,24 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 	renderIconCell := func(keyPrefix string, ic plugins.FileIconDef, allowReveal bool) {
 		selected := hasCustom && curIcon.IconID == ic.ID
 		cell := ui.ButtonBase(c.Key(keyPrefix+"-"+ic.ID)).
-			Size(iconPickerCell, iconPickerCell).Shrink(0).Center().Radius(theme.RadiusMD).
+			Size(iconPickerCell, iconPickerCell).Shrink(0).Center().Radius(cellRadius).
 			Cursor(ui.CursorPointer).FocusRing(false).
 			Selected(selected).Label(ic.Name.Resolve(loc))
 		hovered := cell.Hovered()
 		pressed := cell.Pressed()
 
-		bg := ui.Transparent
-		bd := ui.Transparent
+		bg, bd := ui.Transparent, ui.Transparent
 		switch {
 		case selected:
-			bg = pal.Selected
-			bd = pal.SelectedBorder
+			bg, bd = pal.Selected, pal.SelectedBorder
 		case hovered || pressed:
-			bg = pal.MenuHover
+			bg = hoverBG
 		}
-		blockui.AnimateSurfaceColors(cell, bg, bd, false)
+		if glassShell && selected {
+			blockui.GlassListSelectedSurface(cell)
+		} else {
+			blockui.AnimateSurfaceColors(cell, bg, bd, false)
+		}
 		blockui.TactileButton(cell, hovered, pressed, false)
 		blockui.RichTooltip(c, cell, blockui.TooltipSpec{
 			Placement: blockui.TooltipAbove,
@@ -324,7 +333,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						cat := cat
 						active := p.State.IconPickerActiveCat == cat.ID
 						cb := ui.ButtonBase(c.Key("icon-rail-"+cat.ID)).
-							Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().Radius(theme.RadiusSM).
+							Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().Radius(railRadius).
 							Cursor(ui.CursorPointer).FocusRing(false).
 							Selected(active).Label(cat.Name.Resolve(loc))
 						hov := cb.Hovered()
@@ -334,9 +343,13 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						case active:
 							bg = pal.Selected
 						case hov || prs:
-							bg = pal.MenuHover
+							bg = hoverBG
 						}
-						blockui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
+						if glassShell && active {
+							blockui.GlassListSelectedSurface(cb)
+						} else {
+							blockui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
+						}
 						blockui.RichTooltip(c, cb, blockui.TooltipSpec{
 							Placement: blockui.TooltipAbove,
 							Rows:      []blockui.TooltipRow{{Trigger: cat.Name.Resolve(loc)}},
@@ -466,14 +479,14 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 
 				resetBtn := ui.ButtonBase(c.Key("icon-picker-reset")).
 					Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().
-					Radius(theme.RadiusSM).FocusRing(false).
+					Radius(railRadius).FocusRing(false).
 					Disabled(!hasCustom).Cursor(ui.CursorPointer).
 					Label(theme.Tr("恢复默认", "Reset"))
 				rHov := hasCustom && resetBtn.Hovered()
 				rPrs := hasCustom && resetBtn.Pressed()
 				rBG := ui.Transparent
 				if rHov || rPrs {
-					rBG = pal.MenuHover
+					rBG = hoverBG
 				}
 				blockui.AnimateSurfaceColors(resetBtn, rBG, ui.Transparent, false)
 				fg := pal.TextSecondary
