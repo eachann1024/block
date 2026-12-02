@@ -17,7 +17,7 @@ func init() {
 
 func journalHTMLCSS(_ *htmlDecoCtx) string {
 	return `
-.dk-journal-clip{position:absolute;right:12px;top:-28px;width:30px;height:86px;pointer-events:none;z-index:4;transform:rotate(8deg);transform-origin:17px 43px}
+.dk-journal-clip{position:absolute;right:-12px;top:-28px;width:30px;height:86px;pointer-events:none;z-index:4;transform:rotate(8deg);transform-origin:17px 43px}
 .paper .doc-title::after{content:"★";display:inline-block;margin-left:8px;font-size:.42em;vertical-align:.45em;color:#f0b429;line-height:1}
 .dk-journal-fig{position:relative}
 .dk-journal-fig-0 figure{transform:rotate(-1.6deg) !important}
