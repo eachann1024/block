@@ -625,7 +625,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		showExpand := !p.SidebarWide && !p.AIImmersive
 		showNav := !p.InSettings && !p.AIImmersive
 		if showExpand || showNav {
-			leftCap := blockui.GlassToolbarCapsuleSurface(
+			leftCap := blockui.ToolbarCapsule(c,
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			leftCap.Children(func() {
@@ -683,7 +683,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		}
 		tabSlot.Children(func() {
 			c.Key("titlebar-tabs")
-			centerCap := blockui.GlassToolbarCapsuleSurface(
+			centerCap := blockui.ToolbarCapsule(c,
 				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
 			)
 			blockui.Probe(centerCap, "titlebar-tabs")
@@ -737,7 +737,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		if p.InSettings {
 			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
 			if hasTrailing {
-				rightCap := blockui.GlassToolbarCapsuleSurface(
+				rightCap := blockui.ToolbarCapsule(c,
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
@@ -760,7 +760,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				})
 			}
 		} else if !p.AIImmersive && hasTitlebarTail(p) {
-			rightCap := blockui.GlassToolbarCapsuleSurface(
+			rightCap := blockui.ToolbarCapsule(c,
 				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			rightCap.Children(func() {
