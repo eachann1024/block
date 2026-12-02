@@ -36,6 +36,7 @@ func filmHTMLCSS(c *htmlDecoCtx) string {
 .dk-film-rec-dot{position:relative;width:10px;height:10px;border-radius:50%%;background:rgba(217,72,47,.28);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .dk-film-rec-dot::after{content:"";width:6px;height:6px;border-radius:50%%;background:#d9482f}
 .dk-film-frame{position:relative}
+.dk-film-frame:has(.file-card)>.dk-film-badge{display:none}
 .dk-film-frame figure{position:relative;padding-top:22px!important;padding-bottom:22px!important;background:#120f0d!important;border:1px solid #3a3029!important}
 .dk-film-frame figure::before,.dk-film-frame figure::after{content:"";position:absolute;left:8px;right:8px;height:6px;pointer-events:none;background:repeating-linear-gradient(90deg,#2e2620 0 10px,transparent 10px 20px)}
 .dk-film-frame figure::before{top:7px}
