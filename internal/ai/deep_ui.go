@@ -998,7 +998,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 				active := i == *sel
 				btn := ui.ButtonBase(cUI.Key(fmt.Sprintf("%s-tab%d", key, i))).Height(theme.HeightMicro).PaddingX(theme.Space10).
 					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
-				btn.Selected(active)
+				btn.AccessSelected(active)
 				bg := ui.Transparent
 				if active {
 					bg = pal.Paper

@@ -269,7 +269,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		cell := ui.ButtonBase(c.Key(keyPrefix+"-"+ic.ID)).
 			Size(iconPickerCell, iconPickerCell).Shrink(0).Center().Radius(cellRadius).
 			Cursor(ui.CursorPointer).FocusRing(false).
-			Selected(selected).Label(ic.Name.Resolve(loc))
+			AccessSelected(selected).Label(ic.Name.Resolve(loc))
 		hovered := cell.Hovered()
 		pressed := cell.Pressed()
 
@@ -282,7 +282,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		}
 		slidePill := glassShell && selected && blockui.SlidesSelection(c)
 		if slidePill {
-			// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
 			cell.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if glassShell && selected {
 			blockui.GlassListSelectedSurface(cell)
@@ -353,7 +352,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						cb := ui.ButtonBase(c.Key("icon-rail-"+cat.ID)).
 							Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().Radius(railRadius).
 							Cursor(ui.CursorPointer).FocusRing(false).
-							Selected(active).Label(cat.Name.Resolve(loc))
+							AccessSelected(active).Label(cat.Name.Resolve(loc))
 						hov := cb.Hovered()
 						prs := cb.Pressed()
 						bg := ui.Transparent
@@ -365,7 +364,6 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						}
 						slidePill := glassShell && active && blockui.SlidesSelection(c)
 						if slidePill {
-							// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
 							cb.Background(ui.Transparent)
 						} else if glassShell && active {
 							blockui.GlassListSelectedSurface(cb)

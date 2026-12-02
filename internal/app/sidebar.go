@@ -1232,7 +1232,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	c.Key(rowKey)
 	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-		FocusRing(false).Role(ui.RoleTreeItem).Selected(highlighted).Label(entry.Name)
+		FocusRing(false).Role(ui.RoleTreeItem).AccessSelected(highlighted).Label(entry.Name)
 	if !entry.IsDir && p.State.RevealNotePath != "" && filepath.Clean(p.State.RevealNotePath) == filepath.Clean(entry.Path) {
 		blockui.RevealActiveItem(btn)
 		p.State.RevealNotePath = ""
@@ -1322,18 +1322,20 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 		rowBD = pal.Accent
 	case isDropReorder:
 		rowBG = hoverBG
-	case highlighted || focused || pressed:
+	case highlighted:
 		rowBG = pal.Selected
 		if glassShell {
 			rowBG = pal.Glass(false).ListSelectedBG
 		}
-	case menuTarget || iconPickerTarget || hovered:
+	case pressed && !glassShell:
+		rowBG = pal.Selected
+	case menuTarget || iconPickerTarget || hovered || pressed:
 		rowBG = hoverBG
 	}
 	slidePill := glassShell && highlighted && !dragOverHere && blockui.SlidesSelection(c)
 	if glassShell {
 		if slidePill {
-			// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
+			// The sliding capsule draws the sole selection surface as the row's first child.
 			btn.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if highlighted && !dragOverHere {
 			blockui.GlassListSelectedSurface(btn)

@@ -1115,7 +1115,7 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 	btn := ui.ButtonBase(ctx).Column().Grow(1).MinWidth(0).
 		Padding(theme.Space6).Gap(theme.Space6).
 		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
-		Role(ui.RoleRadio).Selected(selected).Label(id)
+		Role(ui.RoleRadio).AccessSelected(selected).Label(id)
 	if glassShell {
 		btn.Width(0).MinHeight(theme.ExportThemeTileHeight)
 	} else {
