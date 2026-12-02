@@ -1403,7 +1403,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 				iconBtn.Children(func() {
 					calloutIC := pal.TintedIconColors(st.Accent)
 					calloutIC.Fill = st.IconFill
-					icons.DrawAnimated(c, icons.Callout, s.scale(16), calloutIC, open || iconHovered || iconPressed)
+					icons.DrawAnimated(c, calloutIcon(curKind), s.scale(16), calloutIC, open || iconHovered || iconPressed)
 				})
 				appUi.Probe(iconBtn, "callout-icon")
 				s.recordOverlayBtn(iconID, iconBtn)

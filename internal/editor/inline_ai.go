@@ -1612,7 +1612,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 			ui.Row(c).Absolute().Left(theme.Space12).Top(theme.Space6).Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
 				calloutIC := pal.TintedIconColors(st.Accent)
 				calloutIC.Fill = st.IconFill
-				icons.Draw(c, icons.Callout, 16, calloutIC)
+				icons.Draw(c, calloutIcon(b.Callout), 16, calloutIC)
 				ui.Text(c, calloutLabel(b.Callout)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(st.Text).SingleLine()
 			})
 			ui.RichText(c, s.buildDisplaySpans(0, b, fontSize, weight)...).FontSize(fontSize).LineHeight(lh).TextColor(pal.Text).FillWidth()

@@ -239,7 +239,7 @@ func collapsedDragBlockIcon(b *model.Block) icons.Icon {
 		}
 		return icons.Code
 	case model.BlockCallout:
-		return icons.Callout
+		return calloutIcon(b.Callout)
 	case model.BlockQuote:
 		return icons.Quote
 	case model.BlockDivider:

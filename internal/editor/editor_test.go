@@ -1538,12 +1538,6 @@ func TestCalloutFiveStateHeaderMenuAndImageResize(t *testing.T) {
 		t.Fatalf("expected CalloutWarning after opt-3 click, got %q", s.Doc().Blocks[0].Callout)
 	}
 
-	// Re-open and convert to plain paragraph.
-	clickProbe(t, tt, "callout-icon")
-	clickProbe(t, tt, "callout-opt-plain")
-	if s.Doc().Blocks[0].Kind != model.BlockParagraph {
-		t.Fatalf("expected converted to BlockParagraph, got %v", s.Doc().Blocks[0].Kind)
-	}
 
 	// Image block defaults to full width and shows left/right resize handles when focused.
 	s.FocusBlock(1)

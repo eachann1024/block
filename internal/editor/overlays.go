@@ -1546,6 +1546,21 @@ func calloutTone(kind model.CalloutKind, dark bool) theme.CalloutColors {
 	return theme.OceanLight.Callout(kind)
 }
 
+// calloutIcon follows GitHub alert semantics: info / bulb / speech bubble / triangle / octagon.
+func calloutIcon(kind model.CalloutKind) icons.Icon {
+	switch kind {
+	case model.CalloutTip:
+		return icons.CalloutTip
+	case model.CalloutImportant:
+		return icons.CalloutImportant
+	case model.CalloutWarning:
+		return icons.CalloutWarning
+	case model.CalloutCaution:
+		return icons.CalloutCaution
+	}
+	return icons.CalloutNote
+}
+
 func calloutLabel(kind model.CalloutKind) string {
 	switch kind {
 	case model.CalloutTip:
@@ -1594,14 +1609,14 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	}
 	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithGap(4).WithMargin(8)
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 304)
-	rawH := theme.MenuPadding*2 + float32(len(allCalloutKinds))*rowH + float32(len(allCalloutKinds))*theme.MenuGap + 9 + editorMenuRowHeight()
+	rawH := theme.MenuPadding*2 + float32(len(allCalloutKinds))*rowH + float32(len(allCalloutKinds)-1)*theme.MenuGap
 	estH := min(rawH, maxH)
 	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
 		shell := appUi.MenuSurface(ui.Column(c.Key("callout-kind-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
 		appUi.ObserveMenuPointer(c, shell, &s.calloutMenuIndex)
-		total := len(allCalloutKinds) + 1
+		total := len(allCalloutKinds)
 		down := shell.OverlayShortcut(0, ui.KeyDown)
 		right := shell.OverlayShortcut(0, ui.KeyRight)
 		up := shell.OverlayShortcut(0, ui.KeyUp)
@@ -1617,12 +1632,8 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 				s.calloutMenuIndex = (s.calloutMenuIndex - 1 + total) % total
 			}
 		case enter && s.calloutMenuIndex >= 0 && s.calloutMenuIndex < total:
-			if s.calloutMenuIndex < len(allCalloutKinds) {
-				k := allCalloutKinds[s.calloutMenuIndex]
-				s.setCalloutKind(b.ID, &k)
-			} else {
-				s.setCalloutKind(b.ID, nil)
-			}
+			k := allCalloutKinds[s.calloutMenuIndex]
+			s.setCalloutKind(b.ID, &k)
 			return
 		}
 		appUi.Probe(shell, "callout-kind-menu")
@@ -1660,7 +1671,9 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 							appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 						}
 						row.Children(func() {
-							ui.Box(c).Size(10, 10).Shrink(0).Radius(theme.RadiusXS).Background(st.BG).Border(1, st.Accent)
+							kindIC := pal.TintedIconColors(st.Accent)
+							kindIC.Fill = st.IconFill
+							icons.Draw(c, calloutIcon(kind), theme.IconRow, kindIC)
 							ui.Text(c, calloutLabel(kind)).FontSize(theme.FontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
 							ui.Text(c, string(kind)).Font("monospace").FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
 						})
@@ -1669,20 +1682,6 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 							s.setCalloutKind(b.ID, &kind)
 						}
 					}
-
-					ui.Box(c).FillWidth().Height(1).MarginY(theme.Space4).Background(pal.MenuSeparator)
-
-					plainHighlighted := s.calloutMenuIndex == len(allCalloutKinds)
-					ic := icons.Text
-					appUi.MenuRow(c, appUi.MenuItemSpec{
-						ID:            "callout-opt-plain",
-						Label:         theme.Tr("转为普通段落", "Convert to Text"),
-						Icon:          &ic,
-						SuppressHover: s.calloutMenuIndex >= 0,
-						OnClick: func() {
-							s.setCalloutKind(b.ID, nil)
-						},
-					}, plainHighlighted)
 				})
 			})
 		})
