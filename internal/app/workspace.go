@@ -6549,9 +6549,11 @@ func (w *Workspace) Render(c *ui.Context) {
 	if zoom <= 0 {
 		zoom = 1.0
 	}
-	if appZoom := float32(w.AppZoomPct()) / 100.0; c.Zoom() != appZoom {
+	appZoom := float32(w.AppZoomPct()) / 100.0
+	if c.Zoom() != appZoom {
 		c.SetZoom(appZoom)
 	}
+	syncTrafficLights(appZoom)
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {

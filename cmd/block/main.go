@@ -477,6 +477,7 @@ func main() {
 		winOpts.Vibrancy = app.MainWindowVibrancy(ws.State())
 		win := mygo.NewWindow(winOpts)
 		app.InitWindowGlass(win, winOpts.Vibrancy)
+		app.InitTrafficLights(win, trafficPt.X, trafficPt.Y)
 		ws.AttachWindow(win)
 		win.OnBlur(func() {
 			if !isQuitting {
