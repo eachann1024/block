@@ -240,6 +240,10 @@ type BlockState struct {
 	fsFocusRestorePending  bool
 	fsFocusRestoreUntil    time.Time
 	fsBorderFocused        bool
+	fsWinW, fsWinH         float32
+	fsHeaderH              float32
+	fsEscHintStart         time.Time
+	fsEscHintShown         bool
 }
 
 // NewBlockState initializes a new BlockState with defaults from cfg.
@@ -2984,6 +2988,9 @@ func sanitizeFileBase(name string) string {
 const (
 	fsEnterDuration = 220 * time.Millisecond
 	fsExitDuration  = 190 * time.Millisecond
+	fsEscHintHold   = 2200 * time.Millisecond
+	fsEscHintFade   = 300 * time.Millisecond
+	fsEscHintTotal  = fsEscHintHold + fsEscHintFade
 )
 
 var fsTransitionEase = ui.CubicBezier(0.22, 1, 0.36, 1)
@@ -3080,8 +3087,22 @@ func (st *BlockState) shouldAnimateFullscreen() bool {
 func (st *BlockState) expectedCanvasSize(fullscreen bool) (float32, float32) {
 	cfg := st.effectiveCfg()
 	if fullscreen {
+		hdrH := mindMapHeaderHeight()
+		if st.fsHeaderH > hdrH {
+			hdrH = st.fsHeaderH
+		}
+		if st.fsWinW > 0 && st.fsWinH > 0 {
+			h := st.fsWinH - hdrH
+			if cfg.ShowHints && st.View != ViewSource {
+				h -= mindMapHintBandHeight()
+			}
+			if h < 1 {
+				h = 1
+			}
+			return st.fsWinW, h
+		}
 		if st.editorBoundsValid && st.editorBounds.W > 0 && st.editorBounds.H > 0 {
-			h := st.editorBounds.H - mindMapHeaderHeight()
+			h := st.editorBounds.H - hdrH
 			if cfg.ShowHints && st.View != ViewSource {
 				h -= mindMapHintBandHeight()
 			}
@@ -3174,6 +3195,8 @@ func (st *BlockState) EnterFullscreen(cb Callbacks) {
 	st.fsInlineJustLanded = false
 	st.fsFocusRestorePending = false
 	st.fsFocusRestoreUntil = time.Time{}
+	st.fsEscHintStart = time.Time{}
+	st.fsEscHintShown = false
 	st.RequestFocus(true)
 
 	if st.shouldAnimateFullscreen() {
@@ -3281,6 +3304,8 @@ func (st *BlockState) CancelFullscreen() {
 	st.fsFocusRestorePending = false
 	st.fsFocusRestoreUntil = time.Time{}
 	st.fsBorderFocused = false
+	st.fsEscHintStart = time.Time{}
+	st.fsEscHintShown = false
 	st.inlineBodyMountedThisFrame = false
 	st.inlineRenderedThisFrame = false
 	st.inlineRenderedLastFrame = false
@@ -3646,95 +3671,144 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		}
 	}
 
-	var overlay ui.Element
+	winW, winH := c.Size()
+	if winW > 0 && winH > 0 {
+		st.fsWinW, st.fsWinH = winW, winH
+	}
+	tb := c.TitleBar()
+	st.fsHeaderH = max(tb.Height, mindMapHeaderHeight())
+
 	overlayBG := pal.Paper
 	if theme.GlassShellEnabled() {
 		overlayBG = st.glassSurfaceBG(pal)
 	}
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
-	if animatingOverlay {
-		p := clampFloat32(st.fsVisualProgress, 0, 1)
-		inlineRel := st.inlineRelRect()
-		if !st.Fullscreen {
-			targetH := st.inlinePlaceholderInnerHeight(cfg) + 2
-			if targetH > 0 {
-				inlineRel.H = targetH
+	ui.Overlay(c, func() {
+		var overlay ui.Element
+		if animatingOverlay {
+			p := clampFloat32(st.fsVisualProgress, 0, 1)
+			inlineWin := st.inlineCardRect
+			if !st.Fullscreen {
+				targetH := st.inlinePlaceholderInnerHeight(cfg) + 2
+				if targetH > 0 {
+					inlineWin.H = targetH
+				}
+			}
+			inlineWin = clipRect(inlineWin, st.editorBounds)
+			fullWin := ui.Rect{X: 0, Y: 0, W: winW, H: winH}
+			if fullWin.W <= 0 || fullWin.H <= 0 {
+				fullWin = st.editorBounds
+			}
+			cur := lerpRect(inlineWin, fullWin, p)
+			radius := theme.RadiusLG * (1 - p)
+			borderCol := pal.Hairline
+			if theme.GlassShellEnabled() {
+				radius = theme.RadiusMenuG * (1 - p)
+				borderCol = pal.Glass(false).PaperBorder
+			}
+			if st.fsBorderFocused {
+				borderCol = pal.Accent
+			}
+			borderAlpha := 1 - p
+			overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
+				Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
+				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
+			if radius > 0.05 {
+				overlay.Radius(radius)
+			}
+			if !st.Fullscreen {
+				overlay.IgnoreInput(true)
+			}
+		} else {
+			overlay = ui.Column(c.Key("mm-fullscreen-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Background(overlayBG).Clip()
+			if !st.Fullscreen {
+				overlay.IgnoreInput(true)
 			}
 		}
-		inlineRel = clipRect(inlineRel, ui.Rect{W: st.editorBounds.W, H: st.editorBounds.H})
-		fullRel := ui.Rect{X: 0, Y: 0, W: st.editorBounds.W, H: st.editorBounds.H}
-		cur := lerpRect(inlineRel, fullRel, p)
-		radius := theme.RadiusLG * (1 - p)
-		borderCol := pal.Hairline
-		if theme.GlassShellEnabled() {
-			radius = theme.RadiusMenuG*(1-p) + theme.RadiusSlab*p
-			borderCol = pal.Glass(false).PaperBorder
-		}
-		if st.fsBorderFocused {
-			borderCol = pal.Accent
-		}
-		borderAlpha := 1 - p
-		overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
-			Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
-			Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
-		if radius > 0.05 {
-			overlay.Radius(radius)
-		}
-		if !st.Fullscreen {
-			overlay.IgnoreInput(true)
-		}
-	} else {
-		overlay = ui.Column(c.Key("mm-fullscreen-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Background(overlayBG).Clip()
-		if theme.GlassShellEnabled() {
-			overlay.Radius(theme.RadiusSlab)
-		}
-		if !st.Fullscreen {
-			overlay.IgnoreInput(true)
-		}
-	}
-	bui.Probe(overlay, "mm-fullscreen-"+id)
-	hadModalPopup := st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
-	overlay.Children(func() {
-		st.renderHeader(c, id+"-fs", true, cb)
-		if !st.IsFullscreenOverlayActive() && animatingOverlay == false {
-			c.Invalidate()
-			return
-		}
-		st.renderBody(c, id+"-fs", 0, true, cb)
-		if cfg.ShowHints && st.View != ViewSource {
-			st.renderHintBar(c, id+"-fs", cb)
+		bui.Probe(overlay, "mm-fullscreen-"+id)
+		hadModalPopup := st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
+		overlay.Children(func() {
+			st.renderHeader(c, id+"-fs", true, cb)
+			if !st.IsFullscreenOverlayActive() && !animatingOverlay {
+				c.Invalidate()
+				return
+			}
+			st.renderBody(c, id+"-fs", 0, true, cb)
+			if cfg.ShowHints && st.View != ViewSource {
+				st.renderHintBar(c, id+"-fs", cb)
+			}
+			if st.Fullscreen && !st.fsAnimActive && !st.fsEscHintShown {
+				st.renderFullscreenEscHint(c, id, cfg)
+			}
+		})
+		if st.Fullscreen && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
+			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
+			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
+			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
+			!(st.FindOpen && st.FindBarHandle.FocusWithin(c)) &&
+			!st.OutlineHandle.FocusWithin(c) && overlay.OverlayShortcut(0, ui.KeyEscape) {
+			switch {
+			case st.BoxSelecting:
+				st.resetBoxSelect()
+			case st.Panning:
+				st.Panning = false
+			case st.DragActive || st.DragNodeID != 0:
+				st.resetDrag()
+			case st.FindOpen:
+				st.CloseFind()
+			case st.View == ViewMap && st.hasMultiSelect():
+				st.clearMultiSelect()
+			case st.View == ViewOutline && st.OutlineZoomID != 0:
+				if cur := st.outlineActiveRoot(); cur != nil && cur != st.Root && !cur.IsTopic() && cur.Parent != st.Root {
+					st.OutlineZoomID = cur.Parent.ID
+				} else {
+					st.OutlineZoomID = 0
+				}
+				c.Invalidate()
+			default:
+				st.ExitFullscreen(cb)
+				c.Invalidate()
+			}
 		}
 	})
-	if st.Fullscreen && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
-		st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
-		st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
-		!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
-		!(st.FindOpen && st.FindBarHandle.FocusWithin(c)) &&
-		!st.OutlineHandle.FocusWithin(c) && overlay.OverlayShortcut(0, ui.KeyEscape) {
-		switch {
-		case st.BoxSelecting:
-			st.resetBoxSelect()
-		case st.Panning:
-			st.Panning = false
-		case st.DragActive || st.DragNodeID != 0:
-			st.resetDrag()
-		case st.FindOpen:
-			st.CloseFind()
-		case st.View == ViewMap && st.hasMultiSelect():
-			st.clearMultiSelect()
-		case st.View == ViewOutline && st.OutlineZoomID != 0:
-			if cur := st.outlineActiveRoot(); cur != nil && cur != st.Root && !cur.IsTopic() && cur.Parent != st.Root {
-				st.OutlineZoomID = cur.Parent.ID
-			} else {
-				st.OutlineZoomID = 0
-			}
-			c.Invalidate()
-		default:
-			st.ExitFullscreen(cb)
-			c.Invalidate()
-		}
+}
+
+func (st *BlockState) renderFullscreenEscHint(c *ui.Context, id string, cfg Config) {
+	now := c.Now()
+	if now.IsZero() {
+		now = time.Now()
 	}
+	if st.fsEscHintStart.IsZero() {
+		st.fsEscHintStart = now
+	}
+	elapsed := now.Sub(st.fsEscHintStart)
+	if elapsed >= fsEscHintTotal {
+		st.fsEscHintShown = true
+		return
+	}
+	alpha := float32(1)
+	if elapsed > fsEscHintHold {
+		alpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
+		c.AnimationFrame()
+	} else if !testing.Testing() && !bui.IsProbeEnabled() {
+		c.After(fsEscHintHold - elapsed + 10*time.Millisecond)
+	}
+	pal := theme.Ocean()
+	bottomOffset := theme.Space20
+	if cfg.ShowHints && st.View != ViewSource {
+		bottomOffset = mindMapHintBandHeight() + theme.Space12
+	}
+	ui.Row(c.Key("mm-fs-esc-hint-"+id)).Absolute().Left(0).Right(0).Bottom(bottomOffset).
+		Justify(ui.Center).IgnoreInput(true).Children(func() {
+		ui.Row(c).Padding(theme.Space4, theme.Space12).Radius(theme.RadiusPill).
+			Background(pal.Menu.Alpha(0.92 * alpha)).Border(1, pal.Hairline.Alpha(alpha)).
+			AlignItems(ui.Center).Children(func() {
+			ui.Text(c, theme.Tr("Esc 退出全屏", "Esc to exit")).
+				FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+				TextColor(pal.TextSecondary.Alpha(alpha)).SingleLine()
+		})
+	})
 }
 
 // --- Header Bar ---
@@ -3744,8 +3818,13 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	glass := theme.GlassShellEnabled()
 	narrow := !fullscreen && st.inlineCardRectValid && st.inlineCardRect.W > 0 && st.inlineCardRect.W < 520
 	compact := glass && narrow
-	if glass && fullscreen && st.editorBoundsValid {
-		compact = st.editorBounds.W < 520
+	if glass && fullscreen {
+		winW, _ := c.Size()
+		if winW > 0 {
+			compact = winW < 520
+		} else if st.editorBoundsValid {
+			compact = st.editorBounds.W < 520
+		}
 	}
 	hdrPadX, hdrGap := theme.Space6, theme.Space6
 	btnSize, btnRadius := theme.HeightChrome, theme.RadiusSM
@@ -3757,8 +3836,19 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			btnSize = theme.IconButtonBox
 		}
 	}
-	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(mindMapHeaderHeight()).Shrink(0).
-		PaddingX(hdrPadX).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
+	hdrH := mindMapHeaderHeight()
+	var tb ui.TitleBar
+	if fullscreen {
+		tb = c.TitleBar()
+		hdrH = max(tb.Height, hdrH)
+	}
+	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
+	if fullscreen {
+		hdr.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left)
+	} else {
+		hdr.PaddingX(hdrPadX)
+	}
 	hdr.HandleInput(swallowScroll)
 	if st.View == ViewMap {
 		st.keepCanvasButtonFocus(c, hdr)
@@ -3769,89 +3859,145 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
 		})
 	}
-	hdr.Children(func() {
-		// Left: Neutral-ring segmented view switcher (导图 / 大纲 / 源码) + Task progress pill.
-		leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
-		leftGroup.Children(func() {
-			seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-			if glass {
-				bui.GlassCapsuleSurface(seg).PaddingX(theme.Space4)
+	renderFullscreenBtn := func() {
+		fsIcon := icons.Maximize
+		fsTip := theme.Tr("全屏", "Fullscreen")
+		fsShortcut := ""
+		if fullscreen {
+			fsIcon = icons.Close
+			fsTip = theme.Tr("退出全屏", "Exit fullscreen")
+			fsShortcut = "Esc"
+		}
+		fsBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, fsIcon, bui.IconButtonOptions{
+			ID:       "mm-fs-" + id,
+			Label:    fsTip,
+			Tooltip:  fsTip,
+			Shortcut: fsShortcut,
+			Size:     btnSize,
+			IconSize: theme.IconAction,
+			Radius:   btnRadius,
+		}))
+		if fsBtn.Clicked() {
+			if fullscreen {
+				st.ExitFullscreen(cb)
+			} else {
+				st.EnterFullscreen(cb)
 			}
-			// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
-			// the same way browsers surface tab numbers.
-			scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
-			showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact
-			seg.Children(func() {
-				tabs := []struct {
-					mode  ViewMode
-					icon  icons.Icon
-					label string
-				}{
-					{ViewMap, icons.Diagram, theme.Tr("导图", "Map")},
-					{ViewOutline, icons.ListBullet, theme.Tr("大纲", "Outline")},
-					{ViewSource, icons.Source, theme.Tr("源码", "Source")},
+			c.Invalidate()
+		}
+	}
+
+	hdr.Children(func() {
+		renderSegmented := func() {
+			// Neutral-ring segmented view switcher (导图 / 大纲 / 源码).
+			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
+			leftGroup.Children(func() {
+				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
+				if glass {
+					bui.GlassCapsuleSurface(seg).PaddingX(theme.Space4)
 				}
-				for _, tab := range tabs {
-					active := st.View == tab.mode
-					btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
-						Height(btnSize).PaddingX(theme.Space8).Radius(btnRadius).
-						AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
-					if compact {
-						btn.Size(btnSize, btnSize).PaddingX(0).Center()
-					} else if narrow {
-						btn.PaddingX(theme.Space6)
+				// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
+				// the same way browsers surface tab numbers.
+				scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
+				showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact
+				seg.Children(func() {
+					tabs := []struct {
+						mode  ViewMode
+						icon  icons.Icon
+						label string
+					}{
+						{ViewMap, icons.Diagram, theme.Tr("导图", "Map")},
+						{ViewOutline, icons.ListBullet, theme.Tr("大纲", "Outline")},
+						{ViewSource, icons.Source, theme.Tr("源码", "Source")},
 					}
-					hov := btn.Hovered()
-					prs := btn.Pressed()
-					fg := pal.TextSecondary
-					if active || hov || prs {
-						fg = pal.Text
-					}
-					if glass {
+					for _, tab := range tabs {
+						active := st.View == tab.mode
+						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
+							Height(btnSize).PaddingX(theme.Space8).Radius(btnRadius).
+							AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
+						if compact {
+							btn.Size(btnSize, btnSize).PaddingX(0).Center()
+						} else if narrow {
+							btn.PaddingX(theme.Space6)
+						}
+						hov := btn.Hovered()
+						prs := btn.Pressed()
+						fg := pal.TextSecondary
 						if active || hov || prs {
-							bui.GlassControlSurface(btn, hov, prs, active)
+							fg = pal.Text
 						}
-					} else {
-						bg := ui.Transparent
-						border := ui.Transparent
-						if active {
-							bg = pal.Selected
-							border = pal.SelectedBorder
-						} else if hov || prs {
-							bg = pal.Hover
+						if glass {
+							if active || hov || prs {
+								bui.GlassControlSurface(btn, hov, prs, active)
+							}
+						} else {
+							bg := ui.Transparent
+							border := ui.Transparent
+							if active {
+								bg = pal.Selected
+								border = pal.SelectedBorder
+							} else if hov || prs {
+								bg = pal.Hover
+							}
+							bui.AnimateSurfaceColors(btn, bg, border, active)
 						}
-						bui.AnimateSurfaceColors(btn, bg, border, active)
+						sc := viewShortcutLabel(tab.mode)
+						if !showDigits {
+							bui.TooltipShortcut(c, btn, tab.label, sc)
+						}
+						st.keepCanvasButtonFocus(c, btn)
+						btn.Children(func() {
+							icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
+							if !compact {
+								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+							}
+							if showDigits {
+								bui.Keycap(c, sc)
+							}
+						})
+						if btn.Clicked() {
+							st.SwitchView(tab.mode, true, cb)
+						}
 					}
-					sc := viewShortcutLabel(tab.mode)
-					if !showDigits {
-						bui.TooltipShortcut(c, btn, tab.label, sc)
-					}
-					st.keepCanvasButtonFocus(c, btn)
-					btn.Children(func() {
-						icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
-						if !compact {
-							ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-						}
-						if showDigits {
-							bui.Keycap(c, sc)
-						}
-					})
-					if btn.Clicked() {
-						st.SwitchView(tab.mode, true, cb)
+				})
+			})
+		}
+
+		if fullscreen {
+			fsLeft := ui.Row(c.Key("mm-hdr-fs-left-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+				AlignItems(ui.Center).Gap(theme.Space6).DragWindow()
+			fsLeft.Children(func() {
+				if glass {
+					exitWrap := ui.Row(c.Key("mm-fs-exit-wrap-" + id)).AlignItems(ui.Center).Shrink(0)
+					bui.GlassCapsuleSurface(exitWrap).PaddingX(theme.Space4)
+					exitWrap.Children(renderFullscreenBtn)
+				} else {
+					renderFullscreenBtn()
+				}
+				if st.Root != nil {
+					if title := strings.TrimSpace(st.Root.Text); title != "" {
+						ui.Text(c, title).
+							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).
+							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					}
 				}
 			})
-		})
+			renderSegmented()
+		} else {
+			renderSegmented()
+		}
 
 		// Right: Context-aware actions tailored to the active view.
-		actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
-		if glass {
-			bui.GlassCapsuleSurface(actions).PaddingX(theme.Space4)
-			if compact {
-				actions.Shrink(1).MinWidth(0).Clip()
+		renderRightActions := func() {
+			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
+			if glass {
+				bui.GlassCapsuleSurface(actions).PaddingX(theme.Space4)
+				if compact {
+					actions.Shrink(1).MinWidth(0).Clip()
+				}
 			}
-		}
-		renderActions := func() {
+			renderActions := func() {
 			// Undo / Redo chrome buttons in Map and Outline views.
 			if st.View != ViewSource && !cb.ReadOnly {
 				st.renderHeaderHistoryBtn(c, "mm-undo-"+id, false, st.canUndo(cb), btnSize, btnRadius, theme.Tr("撤销", "Undo"), mmShortcutLabel("⌘Z", "Ctrl+Z"), func() {
@@ -4053,30 +4199,8 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 				}
 			}
 
-			fsIcon := icons.Maximize
-			fsTip := theme.Tr("全屏", "Fullscreen")
-			fsShortcut := ""
-			if fullscreen {
-				fsIcon = icons.Close
-				fsTip = theme.Tr("退出全屏", "Exit fullscreen")
-				fsShortcut = "Esc"
-			}
-			fsBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, fsIcon, bui.IconButtonOptions{
-				ID:       "mm-fs-" + id,
-				Label:    fsTip,
-				Tooltip:  fsTip,
-				Shortcut: fsShortcut,
-				Size:     btnSize,
-				IconSize: theme.IconAction,
-				Radius:   btnRadius,
-			}))
-			if fsBtn.Clicked() {
-				if fullscreen {
-					st.ExitFullscreen(cb)
-				} else {
-					st.EnterFullscreen(cb)
-				}
-				c.Invalidate()
+			if !fullscreen {
+				renderFullscreenBtn()
 			}
 		}
 		actions.Children(func() {
@@ -4100,6 +4224,15 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 			}
 			strip.Children(renderActions)
 		})
+		}
+
+		if fullscreen {
+			fsRight := ui.Row(c.Key("mm-hdr-fs-right-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+				AlignItems(ui.Center).Justify(ui.End).DragWindow()
+			fsRight.Children(renderRightActions)
+		} else {
+			renderRightActions()
+		}
 	})
 }
 
