@@ -460,8 +460,12 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	vp, winW, _ := s.overlayViewport(c)
 	barH := s.scale(theme.HeightCompact) + 2*theme.Space2
+	if glassShell {
+		barH = theme.GlassCapsuleHeight
+	}
 	gap := s.scale(theme.Space4)
 	top := h.Y - barH - gap
 	if top < vp.Y+gap {
@@ -469,12 +473,19 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 		top = max(min(vp.Y+gap, h.Y+h.H-barH), h.Y)
 	}
 	right := max(winW-(h.X+h.W), 0)
+	if glassShell {
+		right = max(right, winW-(vp.X+vp.W)+theme.Space8)
+	}
 
 	peek := planPeekNone
 	ui.Overlay(c, func() {
-		bar := appUi.MenuSurface(ui.Row(c.Key("plan-review-bar"))).Absolute().Top(top).Right(right).
-			Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center)
-		if !theme.GlassShellEnabled() {
+		bar := ui.Row(c.Key("plan-review-bar")).Absolute().Top(top).Right(right)
+		if glassShell {
+			appUi.GlassCapsuleSurface(bar).PaddingX(theme.Space4).
+				MaxWidth(max(winW-right-vp.X-theme.Space8, 0)).Gap(theme.Space2).AlignItems(ui.Center).
+				Transition(appUi.PopoverSpringTransition())
+		} else {
+			appUi.MenuSurface(bar).Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center)
 			appUi.Elevate(bar, theme.ElevationPopover)
 		}
 		appUi.Probe(bar, "plan-review-bar")
@@ -511,8 +522,12 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 
 func (s *Session) planBarButton(c *ui.Context, id, label string, fg ui.Color, disabled bool) (clicked, hovered bool) {
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	btn := ui.ButtonBase(c.Key(id)).Height(s.scale(theme.HeightCompact)).Padding(0, theme.Space8).Center().
 		Radius(theme.RadiusSM).Label(label)
+	if glassShell {
+		btn.Height(theme.GlassCapsuleBtnSize).PaddingX(theme.Space6).Radius(theme.RadiusPill).MinWidth(0)
+	}
 	if disabled {
 		btn.Cursor(ui.CursorDefault)
 		fg = pal.Hairline
@@ -527,9 +542,20 @@ func (s *Session) planBarButton(c *ui.Context, id, label string, fg ui.Color, di
 	} else if hovered {
 		bg = pal.Hover
 	}
+	if glassShell && !disabled {
+		g := pal.Glass(false)
+		if pressed {
+			bg = g.CapsuleActiveBG
+		} else if hovered {
+			bg = g.CapsuleHoverBG
+		}
+	}
 	appUi.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	btn.Children(func() {
-		ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		text := ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		if glassShell {
+			text.MinWidth(0).Shrink(1).Ellipsis("…")
+		}
 	})
 	appUi.Probe(btn, id)
 	return btn.Clicked() && !disabled, hovered

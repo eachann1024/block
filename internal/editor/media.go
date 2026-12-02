@@ -1037,11 +1037,19 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		fallbackH = s.videoPlaceholderHeight(b, 0, 0, 0)
 	}
 	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(fallbackH).PaddingX(theme.Space16).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Background(pal.CodeBlockBG).Cursor(ui.CursorPointer)
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Cursor(ui.CursorPointer)
+	if theme.GlassShellEnabled() {
+		appUi.GlassControlSurface(card, card.Hovered(), false, false).Radius(theme.RadiusSM)
+	} else {
+		card.Background(pal.CodeBlockBG)
+	}
 	card.Children(func() {
 		left := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space10).Shrink(1).MinWidth(0)
 		left.Children(func() {
 			badge := ui.Box(c).Size(theme.HeightControl, theme.HeightControl).Center().Radius(theme.RadiusMD).Background(pal.Selected).Shrink(0)
+			if theme.GlassShellEnabled() {
+				badge.Background(ui.Transparent)
+			}
 			badge.Children(func() {
 				ui.Text(c, "▶").FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Accent).SingleLine()
 			})

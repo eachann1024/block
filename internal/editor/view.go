@@ -179,7 +179,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				col.Cursor(ui.CursorText)
 			}
 			svcCanvas := c.Services()
-			col.ContextMenu(func(m *ui.Menu) {
+			buildContextMenu := func(m *ui.Menu) {
 				canCopy := s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()
 				canSelectAll := s.doc != nil && len(s.doc.Blocks) > 0
 				if !readOnly {
@@ -237,7 +237,23 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						}
 					}
 				}
-			})
+			}
+			if theme.GlassShellEnabled() {
+				pal := theme.Ocean()
+				col.PopoverMenu(buildContextMenu, ui.PopoverMenuOptions{
+					Panel: func(panel ui.Element) {
+						appUi.MenuSurface(panel.Background(ui.Transparent).NoShadow())
+					},
+					Item: func(item ui.Element) {
+						item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).Gap(theme.Space8).Radius(theme.RadiusListG)
+						if item.Highlighted() {
+							item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
+						}
+					},
+				})
+			} else {
+				col.ContextMenu(buildContextMenu)
+			}
 			s.updateCanvasMouseSelection(c, root, col, readOnly)
 
 			col.Children(func() {
@@ -2327,8 +2343,13 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	}
 	previewable := codepreview.IsPreviewLanguage(canon)
 	previewOnly := s.isPreviewOnlyCodeBlock(idx)
+	glassShell := theme.GlassShellEnabled()
 
-	card := ui.Column(c.Key("code-card")).FillWidth().Radius(theme.RadiusSM).
+	cardRadius := theme.RadiusSM
+	if glassShell {
+		cardRadius = theme.RadiusMenuG
+	}
+	card := ui.Column(c.Key("code-card")).FillWidth().Radius(cardRadius).
 		Background(pal.CodeBlockBG).Padding(s.scale(34), s.scale(12), s.scale(10), s.scale(12)).Gap(s.scale(8))
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
 	if (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly) {
@@ -2338,9 +2359,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 		card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			if r.W > 1 && r.H > 1 {
 				if tintFill {
-					p.Fill(r, selTint, theme.RadiusSM)
+					p.Fill(r, selTint, cardRadius)
 				}
-				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent, 6, 1)
+				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent, cardRadius, 1)
 			}
 		})
 	}
@@ -2348,7 +2369,13 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 
 	card.Children(func() {
 		// Top controls bar: left Source toggle (for Mermaid/LaTeX/CSV), right Copy + Lang pill
-		hdr := ui.Row(c.Key("code-hdr")).Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(s.scale(theme.Space8)).Height(s.scale(theme.HeightMicro)).
+		hdrRight := s.scale(theme.Space8)
+		buttonH, iconButtonRadius := theme.HeightMicro, float32(0)
+		if glassShell {
+			hdrRight = s.scale(theme.Space12)
+			buttonH, iconButtonRadius = s.scale(theme.HeightMicro), theme.RadiusPill
+		}
+		hdr := ui.Row(c.Key("code-hdr")).Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(hdrRight).Height(s.scale(theme.HeightMicro)).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(s.scale(theme.Space8))
 		hdr.Children(func() {
 			left := ui.Row(c.Key("code-hdr-left")).AlignItems(ui.Center).Gap(theme.Space6)
@@ -2359,7 +2386,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if !srcOpen {
 						lbl = theme.Tr("预览", "Preview") + " · " + theme.Tr("源码", "Source")
 					}
-					srcBtn := ui.ButtonBase(c.Key(fmt.Sprintf("cb-source-toggle-%d", id))).Height(theme.HeightMicro).PaddingX(theme.Space6).
+					srcBtn := ui.ButtonBase(c.Key(fmt.Sprintf("cb-source-toggle-%d", id))).Height(buttonH).PaddingX(theme.Space6).
 						Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Label(lbl)
 					srcHovered := srcBtn.Hovered()
 					srcPressed := srcBtn.Pressed()
@@ -2367,7 +2394,11 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if srcOpen || srcHovered || srcPressed {
 						srcBG = pal.Hover
 					}
-					appUi.AnimateSurfaceColors(srcBtn, srcBG, ui.Transparent, false)
+					if glassShell {
+						appUi.GlassControlSurface(srcBtn, srcHovered, srcPressed, srcOpen)
+					} else {
+						appUi.AnimateSurfaceColors(srcBtn, srcBG, ui.Transparent, false)
+					}
 					appUi.TactileCard(srcBtn, srcHovered, srcPressed, srcOpen, false)
 					srcBtn.Children(func() {
 						srcDegTarget := float32(0)
@@ -2403,7 +2434,10 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				}
 			})
 
-			right := ui.Row(c.Key("code-hdr-right")).AlignItems(ui.Center).Gap(4)
+			right := ui.Row(c.Key("code-hdr-right")).AlignItems(ui.Center).Gap(theme.Space4)
+			if glassShell {
+				right.MinWidth(0).Shrink(1)
+			}
 			right.Children(func() {
 				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
 				if showControls || previewable {
@@ -2412,10 +2446,12 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						copyGlyph = icons.Check
 					}
 					copyBtn := appUi.IconButton(c, copyGlyph, appUi.IconButtonOptions{
-						ID:       fmt.Sprintf("code-copy-%d", id),
-						Label:    theme.Tr("复制代码", "Copy code"),
-						Size:     theme.HeightMicro,
-						IconSize: theme.IconInline,
+						ID:         fmt.Sprintf("code-copy-%d", id),
+						Label:      theme.Tr("复制代码", "Copy code"),
+						Size:       buttonH,
+						IconSize:   theme.IconInline,
+						Radius:     iconButtonRadius,
+						CardBorder: glassShell,
 					})
 					if copyBtn.Clicked() {
 						c.Services().WriteClipboard(b.Code)
@@ -2428,7 +2464,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					pillBG := codeCols.PillBG
 					pillHoverBG := codeCols.PillHoverBG
 					langID := fmt.Sprintf("code-lang-%d", id)
-					langBtn := ui.ButtonBase(c.Key(langID)).Height(theme.HeightMicro).PaddingX(theme.Space8).
+					langBtn := ui.ButtonBase(c.Key(langID)).Height(buttonH).PaddingX(theme.Space8).
 						Radius(theme.RadiusSM).Center().
 						Cursor(ui.CursorPointer).Label(languageDisplayLabel(b.Language))
 					langHovered := langBtn.Hovered()
@@ -2440,11 +2476,22 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						langBG = pillHoverBG
 						langFG = pillHoverFG
 					}
-					appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
+					if glassShell {
+						appUi.GlassControlSurface(langBtn.MinWidth(0).Shrink(1), langHovered, langPressed, langActive)
+						langFG = pal.TextSecondary
+						if langHovered || langPressed || langActive {
+							langFG = pal.Text
+						}
+					} else {
+						appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
+					}
 					appUi.TactileCard(langBtn, langHovered, langPressed, langActive, false)
 					langBtn.Children(func() {
-						ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontMeta).LineHeight(1.5).
+						label := ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontMeta).LineHeight(1.5).
 							FontWeight(theme.WeightRegular).TextColor(langFG).SingleLine()
+						if glassShell {
+							label.MinWidth(0).Shrink(1).Ellipsis("…")
+						}
 					})
 					appUi.Probe(langBtn, langID)
 					s.recordOverlayBtn(langID, langBtn)
@@ -2825,8 +2872,12 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 		return
 	}
 
-	box := ui.Column(c.Key("code-preview")).FillWidth().
-		Padding(s.scale(12), s.scale(14)).Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Hairline).Gap(s.scale(8))
+	box := ui.Column(c.Key("code-preview")).FillWidth().Padding(s.scale(12), s.scale(14)).Gap(s.scale(8))
+	if theme.GlassShellEnabled() {
+		appUi.GroupCardSurface(box).Radius(theme.RadiusMD)
+	} else {
+		box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Hairline)
+	}
 	if appUi.IsProbeEnabled() {
 		appUi.Probe(box, fmt.Sprintf("code-preview-%d", id))
 	}
@@ -3843,6 +3894,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 		frameWrap := ui.Box(c.Key(fmt.Sprintf("img-wrap-%d", id)))
 		frameWrap.Children(func() {
 			picRadius := theme.RadiusSM
+			if theme.GlassShellEnabled() && isVideo {
+				picRadius = theme.RadiusMD
+			}
 			if s.embedded && readOnly && !isVideo && hasImage && !borderHighlighted {
 				picBorder = ui.Transparent
 				picRadius = 0
@@ -4075,7 +4129,10 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				badge := ui.Row(c.Key(fmt.Sprintf("img-pct-%d", id))).Absolute().
 					Right(theme.Space12).Bottom(theme.Space10).Height(theme.HeightCompact).
 					PaddingX(theme.Space8).Center().IgnoreInput(true)
-				appUi.FloatingSurface(badge, appUi.FloatingTooltip).Radius(theme.RadiusSM)
+				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
+				if !theme.GlassShellEnabled() {
+					badge.Radius(theme.RadiusSM)
+				}
 				badge.Children(func() {
 					t := ui.Text(c, pctText).FontSize(theme.FontBody).FontWeight(theme.WeightMono).
 						TextColor(pal.Text).SingleLine()
@@ -4100,6 +4157,7 @@ func (s *Session) overlayBounds(c *ui.Context) (minX, maxX, winW, winH float32) 
 
 func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	id := b.ID
 	vp, winW, winH := s.overlayViewport(c)
 	trigger := s.imageRectValue(id)
@@ -4111,16 +4169,31 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	}
 	spec := appUi.PlaceAbove(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignCenter}).WithGap(6).WithMargin(8)
 	barW, barH := s.measuredOrEstSize("image-toolbar", 150, 38)
+	padX, iconButtonRadius := theme.Space6, float32(0)
+	if glassShell {
+		barH, padX, iconButtonRadius = theme.GlassCapsuleHeight, theme.Space4, theme.RadiusPill
+		buttons, dividers := float32(4), float32(1)
+		if !s.minimal {
+			buttons, dividers = 6, 2
+		}
+		barW = 2*padX + buttons*theme.GlassCapsuleBtnSize + dividers*(1+2*theme.Space2) + (buttons+dividers-1)*theme.Space4
+	}
 	x, y := appUi.ResolveOrigin(spec, barW, barH, winW, winH)
 
 	ui.Overlay(c, func() {
 		bar := ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(x).Top(y).
-			Height(38).PaddingX(theme.Space6).Gap(theme.Space4).AlignItems(ui.Center).
+			Height(barH).PaddingX(padX).Gap(theme.Space4).AlignItems(ui.Center).
 			Cursor(ui.CursorDefault).
 			Transition(appUi.PopoverSpringTransition())
-		appUi.FloatingSurface(bar, appUi.FloatingPopover)
+		if glassShell {
+			appUi.GlassCapsuleSurface(bar)
+		} else {
+			appUi.FloatingSurface(bar, appUi.FloatingPopover)
+		}
 		appUi.Probe(bar, "image-toolbar")
-		s.recordOverlayPanel("image-toolbar", bar)
+		if !glassShell {
+			s.recordOverlayPanel("image-toolbar", bar)
+		}
 
 		bar.Children(func() {
 			if !s.minimal {
@@ -4129,7 +4202,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,
 					Shortcut:    formatShortcutDisplay("⌥⌘M", "Ctrl+Alt+M"),
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction,
+					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius,
 					Active: s.toolbarPop == "comment",
 				})
 				s.recordOverlayBtn("img-tb-comment", commentBtn)
@@ -4145,7 +4218,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				reactBtn := appUi.IconButton(c, icons.TbReaction, appUi.IconButtonOptions{
 					ID: "img-tb-reaction", Label: reactLbl, Tooltip: reactLbl,
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction,
+					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius,
 					Active: s.toolbarPop == "reactions",
 				})
 				s.recordOverlayBtn("img-tb-reaction", reactBtn)
@@ -4170,7 +4243,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				btn := appUi.IconButton(c, item.glyph, appUi.IconButtonOptions{
 					ID: item.id, Label: item.label, Tooltip: item.label,
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction, Active: b.ImageAlign == item.align,
+					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius, Active: b.ImageAlign == item.align,
 				})
 				if btn.Clicked() {
 					s.pushUndo()
@@ -4186,7 +4259,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 			delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{
 				ID: "img-delete", Label: delLbl, Tooltip: delLbl,
 				TooltipPill: true, TooltipAbove: true,
-				Size: 28, IconSize: 16, Danger: true,
+				Size: theme.HeightCompact, IconSize: theme.IconRow, Radius: iconButtonRadius, Danger: true,
 			})
 			if delBtn.Clicked() {
 				s.imagePopBlock = 0

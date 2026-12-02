@@ -1699,6 +1699,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	busy := ai.Status == aiStatusThinking
 	emptyCtx := ai.isEmptyCtx()
 
@@ -1727,6 +1728,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	}
 
 	panelW := min(inlineAIPanelWidth, max(vp.W-24, 260))
+	if glassShell {
+		panelW = min(inlineAIPanelWidth, max(vp.W-2*theme.Space12, 0))
+	}
 	estH := float32(140)
 	switch ai.Status {
 	case aiStatusThinking:
@@ -1773,6 +1777,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 			// Capsule input or Thinking row
 			capsule := ui.Row(c.Key("inline-ai-capsule")).FillWidth().Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space12).
 				Gap(theme.Space8).AlignItems(ui.Center)
+			if glassShell {
+				capsule.PaddingX(theme.Space10)
+			}
 
 			capsule.Children(func() {
 				if busy {
@@ -1781,7 +1788,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 					ui.Text(c, lbl).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
 					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(theme.HeightMicro).PaddingX(theme.Space8).Center().Radius(theme.RadiusSM).
 						Cursor(ui.CursorPointer).Label(theme.Tr("停止", "Stop"))
-					if stopBtn.Hovered() {
+					if glassShell {
+						appUi.GlassControlSurface(stopBtn, stopBtn.Hovered(), stopBtn.Pressed(), false)
+					} else if stopBtn.Hovered() {
 						stopBtn.Background(pal.Hover)
 					}
 					stopBtn.Children(func() {
@@ -1801,6 +1810,9 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						FontSize(theme.FontSmall).TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 						Placeholder(ph).PlaceholderColor(pal.Placeholder).
 						Label("inline-ai-input").Bind(&ai.InputHandle)
+					if glassShell {
+						in.MinWidth(0).Shrink(1)
+					}
 					appUi.Probe(in, "inline-ai-input")
 					in.OnTextKey(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEscape && k.Mods == 0 {
@@ -1838,8 +1850,15 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						sendFG = pal.Accent
 					}
 					sendBtn := ui.ButtonBase(c.Key("ai-send")).Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusSM).
-						Background(sendBG).Disabled(!canSend).Cursor(ui.CursorPointer).
-						Label(theme.Tr("发送（回车）", "Send (Enter)"))
+						Disabled(!canSend).Cursor(ui.CursorPointer).Label(theme.Tr("发送（回车）", "Send (Enter)"))
+					if glassShell {
+						sendBtn.Shrink(0).Radius(theme.RadiusPill)
+						if canSend {
+							appUi.GlassControlSurface(sendBtn, sendBtn.Hovered(), sendBtn.Pressed(), true)
+						}
+					} else {
+						sendBtn.Background(sendBG)
+					}
 					appUi.WrappedTooltip(c, sendBtn, theme.Tr("使用在线 AI 时，指令、选区或草稿，以及光标前的少量上下文会发给已配置的服务。", "With online AI, the configured provider receives your instruction, selection or draft, and a small amount of preceding text."))
 					sendBtn.Children(func() {
 						icons.DrawAnimated(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
@@ -1861,58 +1880,86 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				if len(entries) > 0 {
 					footer := inlineAIFooter(ui.Column(c.Key("ai-chip-footer")), pal).Padding(theme.Space8)
 					footer.Children(func() {
-						grid := ui.Row(c.Key("ai-chip-grid")).FillWidth().MaxHeight(inlineAIChipAreaH).Clip().
-							Wrap().AlignItems(ui.Center).Gap(inlineAIChipGap)
-						grid.Children(func() {
-							for ix, entry := range entries {
-								it := entry
-								short := it.ShortLabel()
-								full := it.FullLabel()
-								chip := appUi.ChipSurface(ui.Row(c.Key(fmt.Sprintf("ai-chip-%d", ix))), it.Starred)
-								chip.Children(func() {
-									runID := fmt.Sprintf("ai-saved-prompt-%d", ix)
-									runBtn := ui.ButtonBase(c.Key(runID)).Height(theme.HeightMicro).PaddingX(theme.Space2).
-										AlignItems(ui.Center).Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(full)
-									if full != "" {
-										appUi.Tooltip(c, runBtn, full)
-									}
-									runBtn.Children(func() {
-										fg := pal.Text
-										if runBtn.Hovered() {
-											fg = pal.Accent
-										}
-										ui.Text(c, short).FontSize(theme.FontSmall).TextColor(fg).SingleLine()
-									})
-									appUi.Probe(runBtn, runID)
-									if runBtn.Clicked() {
-										s.aiRunPromptTarget(it.promptTarget)
-									}
-
-									starID := fmt.Sprintf("ai-saved-star-%d", ix)
-									starTip := theme.Tr("收藏该提示词（防被新输入顶掉）", "Star prompt to keep permanently")
-									if it.Starred {
-										starTip = theme.Tr("取消收藏该提示词", "Unstar prompt")
-									}
-									starBtn := ui.ButtonBase(c.Key(starID)).Size(20, 20).Center().Radius(theme.RadiusXS).
-										Cursor(ui.CursorPointer).Label(starTip)
-									appUi.Tooltip(c, starBtn, starTip)
-									if starBtn.Hovered() {
-										starBtn.Background(pal.Hover)
-									}
-									starBtn.Children(func() {
-										ic := pal.DuoIconColors(pal.TextSecondary)
-										if it.Starred {
-											ic = pal.LitDuoIconColors(pal.Accent)
-										}
-										icons.DrawAnimated(c, icons.Star, 13, ic, it.Starred || starBtn.Hovered() || starBtn.Pressed())
-									})
-									appUi.Probe(starBtn, starID)
-									if starBtn.Clicked() {
-										s.aiTogglePromptStar(scope, it.promptTarget)
-									}
-								})
+						renderGrid := func() {
+							grid := ui.Row(c.Key("ai-chip-grid")).FillWidth().Wrap().AlignItems(ui.Center).Gap(inlineAIChipGap)
+							if !glassShell {
+								grid.MaxHeight(inlineAIChipAreaH).Clip()
 							}
-						})
+							grid.Children(func() {
+								for ix, entry := range entries {
+									it := entry
+									short := it.ShortLabel()
+									full := it.FullLabel()
+									chip := ui.Row(c.Key(fmt.Sprintf("ai-chip-%d", ix)))
+									if glassShell {
+										if it.Kind != "preset" {
+											short = full
+										}
+										appUi.GlassControlSurface(chip, chip.Hovered(), false, it.Starred).
+											Height(theme.HeightMicro).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space2).
+											AlignItems(ui.Center).MaxWidthPercent(100)
+									} else {
+										appUi.ChipSurface(chip, it.Starred)
+									}
+									chip.Children(func() {
+										runID := fmt.Sprintf("ai-saved-prompt-%d", ix)
+										runBtn := ui.ButtonBase(c.Key(runID)).Height(theme.HeightMicro).PaddingX(theme.Space2).
+											AlignItems(ui.Center).Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(full)
+										if glassShell {
+											runBtn.MinWidth(0).Shrink(1).MaxWidth(max(panelW-2*theme.Space8-inlineAIChipChromeW, 0))
+										}
+										if full != "" {
+											appUi.Tooltip(c, runBtn, full)
+										}
+										runBtn.Children(func() {
+											fg := pal.Text
+											if runBtn.Hovered() {
+												fg = pal.Accent
+											}
+											label := ui.Text(c, short).FontSize(theme.FontSmall).TextColor(fg).SingleLine()
+											if glassShell {
+												label.MinWidth(0).Shrink(1).Ellipsis("…")
+											}
+										})
+										appUi.Probe(runBtn, runID)
+										if runBtn.Clicked() {
+											s.aiRunPromptTarget(it.promptTarget)
+										}
+
+										starID := fmt.Sprintf("ai-saved-star-%d", ix)
+										starTip := theme.Tr("收藏该提示词（防被新输入顶掉）", "Star prompt to keep permanently")
+										if it.Starred {
+											starTip = theme.Tr("取消收藏该提示词", "Unstar prompt")
+										}
+										starBtn := ui.ButtonBase(c.Key(starID)).Size(20, 20).Center().Radius(theme.RadiusXS).
+											Cursor(ui.CursorPointer).Label(starTip)
+										if glassShell {
+											starBtn.Shrink(0).Radius(theme.RadiusPill)
+										}
+										appUi.Tooltip(c, starBtn, starTip)
+										if starBtn.Hovered() {
+											starBtn.Background(pal.Hover)
+										}
+										starBtn.Children(func() {
+											ic := pal.DuoIconColors(pal.TextSecondary)
+											if it.Starred {
+												ic = pal.LitDuoIconColors(pal.Accent)
+											}
+											icons.DrawAnimated(c, icons.Star, 13, ic, it.Starred || starBtn.Hovered() || starBtn.Pressed())
+										})
+										appUi.Probe(starBtn, starID)
+										if starBtn.Clicked() {
+											s.aiTogglePromptStar(scope, it.promptTarget)
+										}
+									})
+								}
+							})
+						}
+						if glassShell {
+							appUi.Scroll(c.Key("ai-chip-scroll")).FillWidth().MaxHeight(inlineAIChipAreaH).Children(renderGrid)
+						} else {
+							renderGrid()
+						}
 					})
 				}
 
@@ -1924,22 +1971,29 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				actions := inlineAIFooter(ui.Row(c.Key("ai-review-actions")), pal).MinHeight(theme.HeightLarge).Padding(theme.Space6).
 					AlignItems(ui.Center).Gap(theme.Space2).Wrap()
 				actions.Children(func() {
-					accBtn := appUi.Chip(c, appUi.ChipOptions{ID: "ai-accept", Label: acceptLabel, Hint: "↵", Style: appUi.ChipPrimary})
+					renderAction := func(opts appUi.ChipOptions) ui.Element {
+						btn := appUi.Chip(c, opts)
+						if glassShell {
+							btn.Radius(theme.RadiusPill)
+						}
+						return btn
+					}
+					accBtn := renderAction(appUi.ChipOptions{ID: "ai-accept", Label: acceptLabel, Hint: "↵", Style: appUi.ChipPrimary})
 					if accBtn.Clicked() {
 						s.aiAccept()
 					}
 					if !emptyCtx {
-						insBtn := appUi.Chip(c, appUi.ChipOptions{ID: "ai-insert-below", Label: theme.Tr("插入下方", "Insert Below")})
+						insBtn := renderAction(appUi.ChipOptions{ID: "ai-insert-below", Label: theme.Tr("插入下方", "Insert Below")})
 						if insBtn.Clicked() {
 							s.aiInsertBelow()
 						}
 					}
-					retryBtn := appUi.Chip(c, appUi.ChipOptions{ID: "ai-retry", Label: theme.Tr("重写", "Regenerate")})
+					retryBtn := renderAction(appUi.ChipOptions{ID: "ai-retry", Label: theme.Tr("重写", "Regenerate")})
 					if retryBtn.Clicked() {
 						s.aiRetry()
 					}
 					ui.Spacer(c)
-					discBtn := appUi.Chip(c, appUi.ChipOptions{ID: "ai-discard", Label: theme.Tr("放弃", "Discard"), Style: appUi.ChipMuted})
+					discBtn := renderAction(appUi.ChipOptions{ID: "ai-discard", Label: theme.Tr("放弃", "Discard"), Style: appUi.ChipMuted})
 					if discBtn.Clicked() {
 						s.aiClose()
 					}
@@ -2049,10 +2103,11 @@ func tableCellAtRuneRange(tbl *model.TableData, startRune, endRune int) (row, co
 	return 0, 0, 0, 0, false
 }
 
-// inlineAIFooter is the muted strip under the inline AI input: a hairline on
-// top and the bottom corners clipped to the panel's inner radius.
+// inlineAIFooter separates the actions from the prompt without covering the panel's glass.
 func inlineAIFooter(el ui.Element, pal theme.Palette) ui.Element {
-	return el.FillWidth().Background(pal.CodeBlockBG).
-		BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).
-		Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner)
+	el.FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+	if !theme.GlassShellEnabled() {
+		el.Background(pal.CodeBlockBG).Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner)
+	}
+	return el
 }

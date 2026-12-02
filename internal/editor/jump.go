@@ -229,8 +229,13 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 
 func (s *Session) findJumpTopClearance() float32 {
 	clearance := theme.FindBarTopOffset + theme.FindBarHeight + theme.FindBarJumpGap
-	if !s.embedded && !s.minimal && theme.GlassShellEnabled() {
-		clearance += theme.GlassTopOverlayClear
+	if theme.GlassShellEnabled() {
+		if !s.embedded && !s.minimal {
+			clearance += theme.GlassTopOverlayClear
+		}
+		if s.findReplaceOpen && !s.readOnly {
+			clearance += theme.HeightControl + theme.Space4
+		}
 	}
 	if r, ok := s.overlayPanelRects["find-bar"]; ok && r.H > 0 && s.scrollRect.H > 0 && r.Y >= s.scrollRect.Y {
 		measured := (r.Y - s.scrollRect.Y) + r.H + theme.FindBarJumpGap

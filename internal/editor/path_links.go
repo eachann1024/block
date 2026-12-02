@@ -25,13 +25,13 @@ import (
 )
 
 const (
-	inlinePathLinkPrefix  = "\x00block-path:"
-	inlinePathMaxBytes    = 4096
-	inlinePathMaxLine     = 10_000_000
-	maxExternalCopyBytes  = 256 * 1024 * 1024
-	pathProbeTTL          = 5 * time.Second
-	pathProbeMaxEntries   = 256
-	pathProbeMaxInFlight  = 4
+	inlinePathLinkPrefix = "\x00block-path:"
+	inlinePathMaxBytes   = 4096
+	inlinePathMaxLine    = 10_000_000
+	maxExternalCopyBytes = 256 * 1024 * 1024
+	pathProbeTTL         = 5 * time.Second
+	pathProbeMaxEntries  = 256
+	pathProbeMaxInFlight = 4
 )
 
 type pathOpenPosHost interface {
@@ -2213,6 +2213,7 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	tip := s.framePathHover
 	trigger := theme.Tr("⌘ + 点击", "⌘ + Click")
 	if !theme.IsMacOS() {
@@ -2220,6 +2221,13 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	}
 	maxW := min(float32(520), max(winW-2*theme.Space12, 180))
 	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, 320), theme.TooltipHeight)
+	if glassShell {
+		maxW = max(winW-2*theme.Space8, 0)
+		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: theme.FontSmall, Weight: theme.WeightControl})
+		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: theme.FontSmall, Weight: theme.WeightRegular})
+		estW = min(maxW, triggerW+pathW+2*theme.Space10+theme.Space6+theme.Space2)
+		estH = theme.LineSmall + 2*theme.Space4 + 1
+	}
 	x := tip.rect.X + (tip.rect.W-estW)*0.5
 	x = clampFloat32(x, theme.Space8, max(theme.Space8, winW-estW-theme.Space8))
 	y := tip.rect.Y - estH - theme.TooltipOffset
@@ -2237,7 +2245,11 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 				IgnoreInput(true),
 			appUi.FloatingTooltip,
 		).Radius(theme.RadiusPill)
-		s.recordOverlayPanel("inline-path-tooltip", pill)
+		if glassShell {
+			pill.Width(estW)
+		} else {
+			s.recordOverlayPanel("inline-path-tooltip", pill)
+		}
 		pill.Children(func() {
 			ui.Text(c.Key("path-tip-trigger"), trigger).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).

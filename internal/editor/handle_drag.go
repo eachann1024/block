@@ -10,6 +10,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
+	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -313,8 +314,12 @@ func (s *Session) renderCollapsedDragBlock(c *ui.Context, idx int, b *model.Bloc
 	subtreeExtra := max(s.dragSubtreeEnd(idx)-idx, 0)
 	bar := ui.Row(c.Key("drag-compact")).FillWidth().Height(s.scale(theme.HeightCompact)).
 		Padding(0, s.scale(theme.Space10), 0, s.scale(theme.Space10)).
-		Gap(s.scale(theme.Space8)).AlignItems(ui.Center).
-		Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Border(1, pal.Hairline)
+		Gap(s.scale(theme.Space8)).AlignItems(ui.Center)
+	if theme.GlassShellEnabled() {
+		appUi.GroupCardSurface(bar).Radius(theme.RadiusListG)
+	} else {
+		bar.Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Border(1, pal.Hairline)
+	}
 	bar.Children(func() {
 		if !b.Kind.IsList() {
 			icons.Draw(c, collapsedDragBlockIcon(b), s.scale(theme.IconInline), pal.DuoIconColors(pal.TextSecondary))

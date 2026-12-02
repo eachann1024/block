@@ -855,6 +855,10 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		Transition(appUi.OutlinePopoverTransition()).
 		HandleInput(s.forwardRailScroll)
 	appUi.FloatingSurface(card, appUi.FloatingPopover)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		card.Padding(theme.Space6, theme.Space8)
+	}
 	appUi.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
@@ -882,11 +886,15 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		body := ui.ButtonBase(c.Key("outline-hovercard-body")).
 			FillWidth().Padding(theme.Space4, theme.Space6).Radius(theme.RadiusMD).
 			Cursor(ui.CursorPointer).KeepFocus().FocusRing(false).Label(cardItem.Title)
-		bodyBG := ui.Transparent
+		bodyBG, hoverBG := ui.Transparent, pal.Hover
+		if glassShell {
+			body.Radius(theme.RadiusListG)
+			hoverBG = pal.Glass(false).MenuHoverBG
+		}
 		if body.Pressed() {
 			bodyBG = pal.Selected
 		} else if body.Hovered() {
-			bodyBG = pal.Hover
+			bodyBG = hoverBG
 		}
 		appUi.AnimateSurfaceColors(body, bodyBG, ui.Transparent, false)
 		body.Children(func() {
@@ -934,82 +942,79 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				if inFocusNow {
 					inBorder = pal.Accent
 				}
-				inRad := theme.RadiusMD
-				inBG := pal.Paper
-				inBW := float32(1)
 				inPadX := theme.Space8
 				if glassShell {
-					g := pal.Glass(false)
-					inRad = theme.RadiusPill
-					inBG = g.ControlBG
-					inBW = 0.5
 					inPadX = theme.Space10
-					if !inFocusNow {
-						inBorder = g.ControlBorder
-					}
 				}
-				ui.Row(c).Grow(1).MinWidth(0).Height(theme.HeightCompact).
-					PaddingX(inPadX).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(inRad).Background(inBG).Border(inBW, inBorder).
-					Children(func() {
-						icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
-						in := ui.TextInputBase(c.Key("outline-filter-input"), &s.outlineFilter).
-							Grow(1).MinWidth(0).Height(theme.HeightCompact).Padding(0).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.Text).CaretColor(pal.Accent).
-							Placeholder(theme.Tr("筛选目录…", "Filter headings…")).
-							PlaceholderColor(pal.Placeholder).
-							Label(theme.Tr("筛选目录", "Filter headings")).
-							Bind(&s.outlineInputHandle)
-						appUi.Probe(in, "outline-filter-input")
-						inComposing := in.Composing()
-						if s.outlineFocusPending {
-							in.Focus()
-							s.outlineFocusPending = false
+				field := ui.Row(c).Grow(1).MinWidth(0).Height(theme.HeightCompact).
+					PaddingX(inPadX).Gap(theme.Space6).AlignItems(ui.Center)
+				if glassShell {
+					appUi.GlassControlSurface(field, field.Hovered(), false, false)
+					if inFocusNow {
+						field.Border(0.5, inBorder)
+					}
+				} else {
+					field.Radius(theme.RadiusMD).Background(pal.Paper).Border(1, inBorder)
+				}
+				field.Children(func() {
+					icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
+					in := ui.TextInputBase(c.Key("outline-filter-input"), &s.outlineFilter).
+						Grow(1).MinWidth(0).Height(theme.HeightCompact).Padding(0).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.Text).CaretColor(pal.Accent).
+						Placeholder(theme.Tr("筛选目录…", "Filter headings…")).
+						PlaceholderColor(pal.Placeholder).
+						Label(theme.Tr("筛选目录", "Filter headings")).
+						Bind(&s.outlineInputHandle)
+					appUi.Probe(in, "outline-filter-input")
+					inComposing := in.Composing()
+					if s.outlineFocusPending {
+						in.Focus()
+						s.outlineFocusPending = false
+					}
+					s.outlineInputComposing = inComposing
+					in.ObserveInput(func(ev ui.InputEvent) {
+						switch ev.Kind {
+						case ui.InputCompose:
+							s.outlineInputComposing = ev.Text != ""
+						case ui.InputText, ui.InputCommand:
+							s.outlineInputComposing = false
 						}
-						s.outlineInputComposing = inComposing
-						in.ObserveInput(func(ev ui.InputEvent) {
-							switch ev.Kind {
-							case ui.InputCompose:
-								s.outlineInputComposing = ev.Text != ""
-							case ui.InputText, ui.InputCommand:
-								s.outlineInputComposing = false
-							}
-						})
-						in.OnTextKey(func(k ui.TextKey) bool {
-							if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
-								return true
-							}
-							if !isOutlineNavKey(k.Key, k.Mods) {
-								return false
-							}
-							if (inComposing && k.Text() == s.outlineFilter) || s.outlineInputComposing {
-								return false
-							}
-							if delta, ok := outlineNavDelta(k.Key, k.Mods); ok {
-								s.stepOutlineSelection(c, k.Text(), delta)
-								return true
-							}
-							if k.Key == ui.KeyEnter && k.Mods == 0 {
-								s.confirmOutlineSelection(c, k.Text())
-								return true
-							}
-							if k.Key == ui.KeyEscape && k.Mods == 0 {
-								if k.Text() != "" || s.outlineFilter != "" {
-									k.SetText("")
-									s.outlineLastFilterQuery = ""
-									s.outlineSelectedBlockID = 0
-									s.outlineListScroll.Y = 0
-									s.outlineRevealPending = true
-									c.Invalidate()
-									return true
-								}
-								return s.escapeOutlinePanel(c, true)
-							}
-							return false
-						})
-						inputFocused = in.Focused()
 					})
+					in.OnTextKey(func(k ui.TextKey) bool {
+						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
+							return true
+						}
+						if !isOutlineNavKey(k.Key, k.Mods) {
+							return false
+						}
+						if (inComposing && k.Text() == s.outlineFilter) || s.outlineInputComposing {
+							return false
+						}
+						if delta, ok := outlineNavDelta(k.Key, k.Mods); ok {
+							s.stepOutlineSelection(c, k.Text(), delta)
+							return true
+						}
+						if k.Key == ui.KeyEnter && k.Mods == 0 {
+							s.confirmOutlineSelection(c, k.Text())
+							return true
+						}
+						if k.Key == ui.KeyEscape && k.Mods == 0 {
+							if k.Text() != "" || s.outlineFilter != "" {
+								k.SetText("")
+								s.outlineLastFilterQuery = ""
+								s.outlineSelectedBlockID = 0
+								s.outlineListScroll.Y = 0
+								s.outlineRevealPending = true
+								c.Invalidate()
+								return true
+							}
+							return s.escapeOutlinePanel(c, true)
+						}
+						return false
+					})
+					inputFocused = in.Focused()
+				})
 
 				toggleTooltip := theme.Tr("切换为卡片视图", "Switch to card preview")
 				toggleBtn := appUi.IconButton(c, icons.WindowRestore, appUi.IconButtonOptions{
@@ -1044,16 +1049,16 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 		scrollMaxH := max(panelMaxH-headerH, 0)
 		appUi.Scroll(c.Key("outline-scroll"), &s.outlineListScroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
 			ui.Column(c.Key("outline-list")).FillWidth().Padding(theme.Space6).Gap(theme.Space2).Children(func() {
+				rowH, rowRad, hoverBG := theme.HeightCompact, theme.RadiusMD, pal.Hover
+				if glassShell {
+					rowH, rowRad, hoverBG = theme.GlassMenuItemHeight, theme.RadiusListG, pal.Glass(false).MenuHoverBG
+				}
 				for _, origIdx := range filtered {
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
 					indent := outlinePanelIndent(item.Level)
-					rowRad := theme.RadiusMD
-					if glassShell {
-						rowRad = theme.RadiusListG
-					}
 					row := ui.ButtonBase(c.Key(origIdx)).
-						FillWidth().Height(theme.HeightCompact).
+						FillWidth().Height(rowH).
 						Padding(0, theme.Space8-1, 0, indent-1).Gap(theme.Space6).
 						AlignItems(ui.Center).Radius(rowRad).Cursor(ui.CursorPointer).
 						KeepFocus().FocusRing(false).Label(item.Title)
@@ -1074,11 +1079,18 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						rowBG = pal.Selected
 						textCol = pal.Text
 					} else if rowHovered || (s.outlineHoverBlockID != 0 && item.BlockID == s.outlineHoverBlockID) {
-						rowBG = pal.Hover
+						rowBG = hoverBG
 						textCol = pal.Text
 					}
-					// Always reserve the 1px border so activating a row never shifts its content.
-					appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
+					if glassShell {
+						if isActive {
+							appUi.GlassListSelectedSurface(row)
+						} else {
+							row.Background(rowBG).Border(0.5, ui.Transparent)
+						}
+					} else {
+						appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
+					}
 
 					row.Children(func() {
 						barCol := ui.Transparent
@@ -1087,8 +1099,11 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						}
 						ui.Box(c).Width(theme.OutlineActiveBarWidth).Height(theme.OutlineActiveBarHeight).
 							Radius(theme.RadiusPill).Background(barCol).Shrink(0)
-						ui.Text(c, item.Title).FontSize(theme.FontSmall).FontWeight(fontW).
+						title := ui.Text(c, item.Title).FontSize(theme.FontSmall).FontWeight(fontW).
 							TextColor(textCol).Grow(1).SingleLine()
+						if glassShell {
+							title.MinWidth(0).Shrink(1).Ellipsis("…")
+						}
 					})
 					appUi.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
 					if isActive && s.outlineRevealPending {

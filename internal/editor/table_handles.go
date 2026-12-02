@@ -988,6 +988,7 @@ func (s *Session) renderTableBorderChrome(
 	stepA := s.scale(theme.TableGripDotStepX)
 	stepB := s.scale(theme.TableGripDotStepY)
 
+	glassShell := theme.GlassShellEnabled()
 	// Minimal-mode whole-table handle at top-left corner (when left gutter block-grip is absent).
 	if s.minimal {
 		wholeID := fmt.Sprintf("table-whole-handle-%d", id)
@@ -1005,7 +1006,14 @@ func (s *Session) renderTableBorderChrome(
 		} else if wHov {
 			wBg, wBd = tblCols.HandleHoverBG, pal.Accent
 		}
-		appUi.AnimateSurfaceColors(wb, wBg, wBd, true)
+		if glassShell {
+			appUi.GlassControlSurface(wb, wHov, wb.Pressed(), wholeSel)
+			if wholeSel {
+				wb.Border(0.5, pal.Accent)
+			}
+		} else {
+			appUi.AnimateSurfaceColors(wb, wBg, wBd, true)
+		}
 		wb.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR*0.9, stepA*0.8, stepB*0.8, wFg)
 		})
@@ -1055,7 +1063,14 @@ func (s *Session) renderTableBorderChrome(
 		} else if hovered {
 			bg, bd, fg = tblCols.HandleHoverBG, pal.Accent, pal.Text
 		}
-		appUi.AnimateSurfaceColors(btn, bg, bd, true)
+		if glassShell {
+			appUi.GlassControlSurface(btn, hovered, pressed, selected || draggingThis)
+			if selected || draggingThis {
+				btn.Border(0.5, pal.Accent)
+			}
+		} else {
+			appUi.AnimateSurfaceColors(btn, bg, bd, true)
+		}
 		appUi.Elevate(btn, theme.ElevationRaised)
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR, stepA, stepB, fg)
@@ -1137,7 +1152,14 @@ func (s *Session) renderTableBorderChrome(
 		} else if hovered {
 			bg, bd, fg = tblCols.HandleHoverBG, pal.Accent, pal.Text
 		}
-		appUi.AnimateSurfaceColors(btn, bg, bd, true)
+		if glassShell {
+			appUi.GlassControlSurface(btn, hovered, pressed, selected || draggingThis)
+			if selected || draggingThis {
+				btn.Border(0.5, pal.Accent)
+			}
+		} else {
+			appUi.AnimateSurfaceColors(btn, bg, bd, true)
+		}
 		appUi.Elevate(btn, theme.ElevationRaised)
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, false, dotR, stepA, stepB, fg)
@@ -1261,9 +1283,13 @@ func (s *Session) renderTableBorderChrome(
 			badge := ui.Row(c.Key(fmt.Sprintf("table-col-badge-%d-%d", id, cIdx))).Absolute().
 				Left(min(seamX+s.scale(theme.Space6), max(visW-s.scale(72), 0))).
 				Top(s.scale(theme.Space8)).Height(s.scale(theme.TableResizeBadgeH)).
-				PaddingX(s.scale(theme.Space8)).AlignItems(ui.Center).
-				Radius(theme.RadiusSM).Background(pal.Menu).Border(1, pal.Accent).IgnoreInput(true)
-			appUi.Elevate(badge, theme.ElevationRaised)
+				PaddingX(s.scale(theme.Space8)).AlignItems(ui.Center).IgnoreInput(true)
+			if glassShell {
+				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
+			} else {
+				badge.Radius(theme.RadiusSM).Background(pal.Menu).Border(1, pal.Accent)
+				appUi.Elevate(badge, theme.ElevationRaised)
+			}
 			badge.Children(func() {
 				ui.Text(c, badgeText).Font(resolvedCodeFont()).FontSize(s.scale(theme.FontMeta)).
 					FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
@@ -1644,15 +1670,13 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 							Padding(0, theme.Space8, 0, theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						alignRow.Children(func() {
 							ui.Text(c, alignLabel).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-							segBG, segBorder := pal.Shell, tblCols.Border
-							segRadius := theme.RadiusSM
-							if theme.GlassShellEnabled() {
-								g := pal.Glass(false)
-								segBG, segBorder = g.SegmentTrackBG, g.ControlBorder
-								segRadius = theme.RadiusListG
+							glassShell := theme.GlassShellEnabled()
+							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(theme.Space2).Gap(theme.Space2)
+							if glassShell {
+								appUi.GlassControlSurface(seg, seg.Hovered(), false, false)
+							} else {
+								seg.Radius(theme.RadiusSM).Background(pal.Shell).Border(1, tblCols.Border)
 							}
-							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(theme.Space2).Gap(theme.Space2).
-								Radius(segRadius).Background(segBG).Border(1, segBorder)
 							seg.Children(func() {
 								for _, opt := range []struct {
 									id    string
@@ -1667,19 +1691,22 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 									active := uniform && curAlign == opt.align
 									ab := ui.ButtonBase(c.Key(opt.id)).Size(theme.TableAlignSegBoxW, theme.TableAlignSegBoxH).
 										Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(opt.label)
+									if glassShell {
+										ab.Radius(theme.RadiusPill)
+									}
 									hov := ab.Hovered()
 									bg := ui.Transparent
 									bd := ui.Transparent
 									fg := pal.TextSecondary
 									if active {
-										if theme.GlassShellEnabled() {
+										if glassShell {
 											g := pal.Glass(false)
 											bg, bd, fg = g.SegmentActiveBG, g.ControlBorder, pal.Text
 										} else {
 											bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
 										}
 									} else if hov {
-										if theme.GlassShellEnabled() {
+										if glassShell {
 											bg, fg = pal.Glass(false).MenuHoverBG, pal.Text
 										} else {
 											bg, fg = pal.MenuHover, pal.Text
