@@ -110,7 +110,7 @@ type GlassColors struct {
 	ModalShadows      []Shadow
 
 	MenuBG           ui.Color
-	MenuTint         ui.Color
+	MenuTint         ui.Color // tint over Liquid Glass for menus, popovers and find bars
 	MenuBorder       ui.Color
 	MenuTopHighlight ui.Color
 	MenuHoverBG      ui.Color
@@ -194,7 +194,7 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 			ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			ModalShadows:           []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}},
 			MenuBG:                 ui.RGBA(0x22, 0x23, 0x27, 0.96),
-			MenuTint:               ui.RGBA(0x22, 0x23, 0x27, 0.96),
+			MenuTint:               ui.RGBA(0x22, 0x23, 0x27, 0.72),
 			MenuBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.13),
 			MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			MenuHoverBG:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
@@ -269,7 +269,7 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 		ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.88),
 		ModalShadows:           []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.16)}},
 		MenuBG:                 ui.RGBA(0xff, 0xff, 0xff, 0.97),
-		MenuTint:               ui.RGBA(0xff, 0xff, 0xff, 0.97),
+		MenuTint:               ui.RGBA(0xff, 0xff, 0xff, 0.74),
 		MenuBorder:             ui.RGBA(0x11, 0x11, 0x10, 0.10),
 		MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.88),
 		MenuHoverBG:            ui.RGBA(0x11, 0x11, 0x10, 0.055),

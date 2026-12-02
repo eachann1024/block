@@ -65,7 +65,17 @@ const (
 )
 
 func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
-	glassSurfaceFill(el.Radius(radius), glass.Blur{Radius: blur}, tint, solid).
+	return applyGlassSurface(el, radius, glass.Blur{Radius: blur}, tint, solid, border, topHighlight, shadows, clip)
+}
+
+// applyLiquidSurface lays menus and popovers on refracting Liquid Glass: the
+// lens rim bends what is under the edge, and a light tint keeps rows legible.
+func applyLiquidSurface(el ui.Element, g theme.GlassColors, solid ui.Color) ui.Element {
+	return applyGlassSurface(el, theme.RadiusMenuG, glass.Glass{}, g.MenuTint, solid, g.MenuBorder, ui.Transparent, g.MenuShadows, false)
+}
+
+func applyGlassSurface(el ui.Element, radius float32, effect ui.Material, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
+	glassSurfaceFill(el.Radius(radius), effect, tint, solid).
 		Border(theme.GlassBorderWidth, border)
 	if clip {
 		el.Clip()
@@ -97,7 +107,7 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 		case FloatingMediaTooltip:
 			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, pal.LightboxPopoverBG(), pal.LightboxPopoverBG(), pal.LightboxChromeBorder(), ui.Transparent, pal.LightboxPopoverShadows(), true)
 		default:
-			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.Menu, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, false)
+			return applyLiquidSurface(el, g, pal.Menu)
 		}
 	}
 	switch kind {
