@@ -54,6 +54,7 @@ type Workspace struct {
 	sidebarExpandCuePending bool
 	wasSidebarDocked        bool
 	wasInSettings           bool
+	wasAIImmersive          bool
 	chatDockP               float32 // docked AI slot reveal progress last frame; render goroutine only
 	zoomPct                 int
 	appZoomPct              int
@@ -4702,7 +4703,7 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			}
 			delete(w.sessions, k)
 			delete(w.virtualPreview, k)
-		delete(w.draftTabs, k)
+			delete(w.draftTabs, k)
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
 			delete(w.lastDiskCleanRev, filepath.Clean(k))
@@ -7071,10 +7072,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.sidebarPinned = false
 	}
 	aiImmersiveNow := layout.ChatFullscreen && !inSettingsNow
+	exitedAIImmersive := w.wasAIImmersive && !aiImmersiveNow
 	autoYielded := w.wasInSettings == inSettingsNow &&
 		w.wasSidebarDocked && layout.SidebarYielded && !layout.SidebarDrawer && !aiImmersiveNow
 	w.wasSidebarDocked = layout.SidebarDocked
 	w.wasInSettings = inSettingsNow
+	w.wasAIImmersive = aiImmersiveNow
 	if layout.SidebarDocked || layout.SidebarDrawer || aiImmersiveNow {
 		w.clearSidebarExpandCueLocked()
 	} else if autoYielded || w.sidebarExpandCuePending {
@@ -7584,98 +7587,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			dockGap = theme.GlassShellPad
 		}
 		body.Children(func() {
-			// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
-			// One persistent slot keeps its width across workspace ↔ settings and only
-			// cross-fades its content, so the main column never collapses and regrows.
-			// Skipped while the narrow drawer shows the same sidebar, so the two never
-			// render it in one frame.
-			var glassTopFn, glassBrandFn func()
-			if glassShell && !aiImmersive {
-				glassTopFn = func() { RenderGlassSidebarHeader(c, tbProps) }
-				glassBrandFn = func() { renderBrandBand("sidebar-brand-band", dockedSidebarWidth) }
-			}
-			if !layout.SidebarDrawer {
-				blockui.DockPanelGap(c, "docked-sidebar-slot", !aiImmersive && layout.SidebarDocked, layout.SidebarWidth, dockGap, false, func() {
-					if inSettings {
-						settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
-							Transition(blockui.PanelContentSwapTransition())
-						if glassShell {
-							blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
-						}
-						settingsSbWrap.Children(func() {
-							if glassShell {
-								glassBrandFn()
-								glassTopFn()
-								ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-									w.modals.RenderSettingsSidebar(c, false, nil)
-								})
-							} else {
-								w.modals.RenderSettingsSidebar(c, false, nil)
-							}
-						})
-					} else {
-						ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
-							Transition(blockui.PanelContentSwapTransition()).Children(func() {
-							w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
-						})
-					}
-				})
-			}
-
-			// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
-			cardLeft := theme.Space4
-			if layout.SidebarDocked || glassShell {
-				cardLeft = 0
-			}
-			cardPadRight, cardPadBottom := theme.Space4, theme.Space4
-			if glassShell {
-				cardPadRight, cardPadBottom = 0, 0
-			}
-			aiEligible := aiEnabled && !inSettings && !aiImmersive && w.ai.IsOpen() && activeSurf == nil && activeSess != nil && activeSess.IsMarkdownNote()
-			if !aiEligible {
+			if aiImmersive {
 				w.syncAIEditorSelectionHidden(activeTab)
-			}
-			if inSettings {
-				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
-				if glassShell {
-					minMainW = 0
-				}
-				ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
-					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
-					settingsRad := theme.RadiusLG
-					settingsBG := chrome.Card
-					if glassShell {
-						settingsRad = theme.RadiusSlab
-						settingsBG = pal.Glass(false).SettingsCanvasBG
-					}
-					settingsCard := blockui.Elevate(
-						ui.Column(c.Key("stage-settings")).Fill().Radius(settingsRad).Clip().
-							Background(settingsBG).
-							Transition(blockui.SurfaceStageTransition()),
-						theme.ElevationCard,
-					)
-					if glassShell {
-						settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
-					}
-					settingsCard.Children(func() {
-						blockui.ClearWebViewHoles()
-						ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
-							w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
-								w.ToggleSidebar(vpW)
-							})
-						})
-						if glassShell {
-							blockui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
-							RenderGlassTitlebarOverlay(c, tbProps)
-						}
-					})
-				})
-			} else if aiImmersive {
 				blockui.ClearWebViewHoles()
 				if layout.ChatDocked {
 					w.chatDockP = 0
-					// Shares its Match with the docked AI panel, so toggling fullscreen
-					// grows the panel out of its side slot and shrinks it back.
 					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
 						TransformOrigin(1, 0.5).Transition(blockui.AIStageMorphTransition())
 					if glassShell {
@@ -7687,234 +7603,324 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 				}
 			} else {
-				cardHorizMargin := cardLeft + cardPadRight
-				effMainW := max(layout.MainWidth-cardHorizMargin, 0)
-				minMainW := float32(0)
-				// Keep the floor off until the AI slot finishes closing, or it would
-				// shove the closing panel out instead of letting it slide away.
-				if !glassShell && !layout.ChatDocked && w.chatDockP <= 0 {
-					minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
-				}
-				aiOpen := w.ai.IsOpen()
-				if aiOpen && w.pluginUI != nil {
-					w.pluginUI.closePanelLocal("", "")
-				}
-				pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
-				useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
-					activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
-					(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
-				if !useWebView && activeStage == nil {
-					blockui.ClearWebViewHoles()
-				}
-
-				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-					Padding(0, cardPadRight, cardPadBottom, cardLeft).
+				ui.Row(c.Key("workspace-body-shell")).Fill().
 					Transition(blockui.StageCrossfadeTransition()).Children(func() {
-					cardElev := theme.ElevationCard
-					if pal.Dark && pal.SkinRepaintsShell() {
-						cardElev = theme.ElevationDialog
-					}
-					cardRad := theme.RadiusLG
+					// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
+					// One persistent slot keeps its width across workspace ↔ settings and only
+					// cross-fades its content, so the main column never collapses and regrows.
+					// Skipped while the narrow drawer shows the same sidebar, so the two never
+					// render it in one frame.
+					var glassTopFn, glassBrandFn func()
 					if glassShell {
-						cardRad = theme.RadiusSlab
+						glassTopFn = func() { RenderGlassSidebarHeader(c, tbProps) }
+						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", dockedSidebarWidth) }
 					}
-					panelCard := blockui.Elevate(
-						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
-							Background(chrome.Card),
-						cardElev,
-					)
-					if glassShell {
-						panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
-					}
-					blockui.Probe(panelCard, "workspace-panel-card")
-					paperEdgeBG := chrome.Card
-					panelCard.Children(func() {
-						theme.WithSurface("paper", func() {
-							paperPal := theme.Ocean()
-							paperEdgeBG = paperPal.Paper
-							paperTheme := paperPal.ToUITheme("")
-							paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
-							c.SetTheme(&paperTheme)
-							mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
-								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-							hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
-							editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
-							var previewTop float32
-							if glassShell && !editorHandlesTopClear {
-								if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)) {
-									previewTop = theme.GlassTopOverlayClear
-								} else {
-									topClear := theme.GlassTopOverlayClear
-									if c.Preferences().ReduceTransparency {
-										topClear += theme.Space8
+					if !layout.SidebarDrawer {
+						blockui.DockPanelGapSnap(c, "docked-sidebar-slot", layout.SidebarDocked, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
+							if inSettings {
+								settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
+									Transition(blockui.PanelContentSwapTransition())
+								if glassShell {
+									blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
+								}
+								settingsSbWrap.Children(func() {
+									if glassShell {
+										glassBrandFn()
+										glassTopFn()
+										ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+											w.modals.RenderSettingsSidebar(c, false, nil)
+										})
+									} else {
+										w.modals.RenderSettingsSidebar(c, false, nil)
 									}
-									mainCol.Padding(topClear, 0, 0, 0)
-								}
+								})
+							} else {
+								ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
+									Transition(blockui.PanelContentSwapTransition()).Children(func() {
+									w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
+								})
 							}
-							mainCol.Children(func() {
-								if toast != nil && toast.Active && toast.NotePath == activeTab {
-									toast.RenderBanner(
-										c,
-										func() {
-											w.bgSaveMu.Lock()
-											defer w.bgSaveMu.Unlock()
-											if sess := w.SessionFor(toast.NotePath); sess != nil && (sess.Dirty() || w.noteSourceDirty(toast.NotePath)) {
-												w.setNotice(theme.Tr("笔记已有新编辑，无法撤回恢复", "The note has newer edits"))
-												return
-											}
-											if err := files.CheckTextVersion(toast.NotePath, toast.RestoredFingerprint); err != nil {
-												w.setNotice(err.Error())
-												return
-											}
-											if err := w.writeNoteLocked(toast.NotePath, toast.UndoContent); err != nil {
-												w.setNotice(err.Error())
-												return
-											}
-											w.mu.Lock()
-											w.historyToast = nil
-											w.mu.Unlock()
-										},
-										func() {
-											w.mu.Lock()
-											w.historyToast = nil
-											w.mu.Unlock()
-											w.RequestRedraw()
-										},
-									)
-								}
+						})
+					}
 
-								noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
-								if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || activeSess != nil) {
-									// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
-									// keep their native glyph and punctuation shapes.
-									noteArea.FontFeatures()
+					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
+					cardLeft := theme.Space4
+					if layout.SidebarDocked || glassShell {
+						cardLeft = 0
+					}
+					cardPadRight, cardPadBottom := theme.Space4, theme.Space4
+					if glassShell {
+						cardPadRight, cardPadBottom = 0, 0
+					}
+					aiEligible := aiEnabled && !inSettings && w.ai.IsOpen() && activeSurf == nil && activeSess != nil && activeSess.IsMarkdownNote()
+					if !aiEligible {
+						w.syncAIEditorSelectionHidden(activeTab)
+					}
+					if inSettings {
+						minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
+						if glassShell {
+							minMainW = 0
+						}
+						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
+							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+							settingsRad := theme.RadiusLG
+							settingsBG := chrome.Card
+							if glassShell {
+								settingsRad = theme.RadiusSlab
+								settingsBG = pal.Glass(false).SettingsCanvasBG
+							}
+							settingsCard := blockui.Elevate(
+								ui.Column(c.Key("stage-settings")).Fill().Radius(settingsRad).Clip().
+									Background(settingsBG).
+									Transition(blockui.SurfaceStageTransition()),
+								theme.ElevationCard,
+							)
+							if glassShell {
+								settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
+							}
+							settingsCard.Children(func() {
+								blockui.ClearWebViewHoles()
+								ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
+									w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
+										w.ToggleSidebar(vpW)
+									})
+								})
+								if glassShell {
+									blockui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
+									RenderGlassTitlebarOverlay(c, tbProps)
 								}
-								noteArea.Children(func() {
-									switch {
-									case activeStage != nil && !activeStage.FullWindow:
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus(activeTab, false)
-										}
-										w.RenderPluginStage(c, paperPal)
-									case activeSurf != nil:
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus(activeTab, false)
-										}
-										if useWebView {
-											w.RenderHTMLPreview(c, paperPal, activeSurf)
+							})
+						})
+					} else {
+						cardHorizMargin := cardLeft + cardPadRight
+						effMainW := max(layout.MainWidth-cardHorizMargin, 0)
+						minMainW := float32(0)
+						// Keep the floor off until the AI slot finishes closing, or it would
+						// shove the closing panel out instead of letting it slide away.
+						if !glassShell && !layout.ChatDocked && w.chatDockP <= 0 {
+							minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
+						}
+						aiOpen := w.ai.IsOpen()
+						if aiOpen && w.pluginUI != nil {
+							w.pluginUI.closePanelLocal("", "")
+						}
+						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
+							activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
+							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
+						if !useWebView && activeStage == nil {
+							blockui.ClearWebViewHoles()
+						}
+
+						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
+							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+							cardElev := theme.ElevationCard
+							if pal.Dark && pal.SkinRepaintsShell() {
+								cardElev = theme.ElevationDialog
+							}
+							cardRad := theme.RadiusLG
+							if glassShell {
+								cardRad = theme.RadiusSlab
+							}
+							panelCard := blockui.Elevate(
+								ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
+									Background(chrome.Card),
+								cardElev,
+							)
+							if glassShell {
+								panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
+							}
+							blockui.Probe(panelCard, "workspace-panel-card")
+							paperEdgeBG := chrome.Card
+							panelCard.Children(func() {
+								theme.WithSurface("paper", func() {
+									paperPal := theme.Ocean()
+									paperEdgeBG = paperPal.Paper
+									paperTheme := paperPal.ToUITheme("")
+									paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
+									c.SetTheme(&paperTheme)
+									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
+										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
+									hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
+									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
+									var previewTop float32
+									if glassShell && !editorHandlesTopClear {
+										if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)) {
+											previewTop = theme.GlassTopOverlayClear
 										} else {
-											activeSurf.Render(
-												c, previewTop,
-												func(p string) {
-													if mygo.App.IsReady() {
-														mygo.Shell.ShowItemInFolder(p)
+											topClear := theme.GlassTopOverlayClear
+											if c.Preferences().ReduceTransparency {
+												topClear += theme.Space8
+											}
+											mainCol.Padding(topClear, 0, 0, 0)
+										}
+									}
+									mainCol.Children(func() {
+										if toast != nil && toast.Active && toast.NotePath == activeTab {
+											toast.RenderBanner(
+												c,
+												func() {
+													w.bgSaveMu.Lock()
+													defer w.bgSaveMu.Unlock()
+													if sess := w.SessionFor(toast.NotePath); sess != nil && (sess.Dirty() || w.noteSourceDirty(toast.NotePath)) {
+														w.setNotice(theme.Tr("笔记已有新编辑，无法撤回恢复", "The note has newer edits"))
+														return
 													}
+													if err := files.CheckTextVersion(toast.NotePath, toast.RestoredFingerprint); err != nil {
+														w.setNotice(err.Error())
+														return
+													}
+													if err := w.writeNoteLocked(toast.NotePath, toast.UndoContent); err != nil {
+														w.setNotice(err.Error())
+														return
+													}
+													w.mu.Lock()
+													w.historyToast = nil
+													w.mu.Unlock()
 												},
-												func(p string) {
-													if mygo.App.IsReady() {
-														_ = mygo.Shell.OpenPath(p)
-													}
+												func() {
+													w.mu.Lock()
+													w.historyToast = nil
+													w.mu.Unlock()
+													w.RequestRedraw()
 												},
 											)
 										}
-									case activeSess != nil && w.noteSourceActive(activeTab):
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus(activeTab, false)
+
+										noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
+										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || activeSess != nil) {
+											// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
+											// keep their native glyph and punctuation shapes.
+											noteArea.FontFeatures()
 										}
-										w.renderNoteSource(c, activeSess)
-									case activeSess != nil:
-										headlessLock := !mygo.App.IsReady()
-										if headlessLock {
-											w.headlessMainMu.Lock()
-										}
-										activeSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
-										activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
-										activeSess.SetOutlineViewMode(stSnap.OutlineView)
-										activeSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
-										activeSess.SetBlockDecorators(w.pluginBlockDecorators())
-										activeSess.SetMindMapConfig(w.nativeMindMapConfig())
-										activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
-										activeSess.SetNotifyFunc(w.notify)
-										activeSess.Render(c, effMainW, false)
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus(c))
-										}
-										if aiEligible {
-											w.syncAIEditorSelection(c, activeSess)
-										}
-										if headlessLock {
-											w.headlessMainMu.Unlock()
-										}
-									case activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)):
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus(activeTab, false)
-										}
-										ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
-									default:
-										if w.pluginUI != nil {
-											w.pluginUI.setEditorFocus("", false)
-										}
-										allowGhostFocus := !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() &&
-											w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
-											!w.edgeFloat.LeftOpen() && !w.edgeFloat.RightOpen()
-										w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
-									}
+										noteArea.Children(func() {
+											switch {
+											case activeStage != nil && !activeStage.FullWindow:
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus(activeTab, false)
+												}
+												w.RenderPluginStage(c, paperPal)
+											case activeSurf != nil:
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus(activeTab, false)
+												}
+												if useWebView {
+													w.RenderHTMLPreview(c, paperPal, activeSurf)
+												} else {
+													activeSurf.Render(
+														c, previewTop,
+														func(p string) {
+															if mygo.App.IsReady() {
+																mygo.Shell.ShowItemInFolder(p)
+															}
+														},
+														func(p string) {
+															if mygo.App.IsReady() {
+																_ = mygo.Shell.OpenPath(p)
+															}
+														},
+													)
+												}
+											case activeSess != nil && w.noteSourceActive(activeTab):
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus(activeTab, false)
+												}
+												w.renderNoteSource(c, activeSess)
+											case activeSess != nil:
+												headlessLock := !mygo.App.IsReady()
+												if headlessLock {
+													w.headlessMainMu.Lock()
+												}
+												activeSess.SetEdgeFloatInsets(edgeSafeL, edgeSafeR)
+												activeSess.SetOutlineForceNarrow(!layout.ShowOutline || w.edgeFloat.LeftOpen())
+												activeSess.SetOutlineViewMode(stSnap.OutlineView)
+												activeSess.SetBackground(editor.BackgroundStyle{Backdrop: frameBackdrop})
+												activeSess.SetBlockDecorators(w.pluginBlockDecorators())
+												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
+												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
+												activeSess.SetNotifyFunc(w.notify)
+												activeSess.Render(c, effMainW, false)
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus(c))
+												}
+												if aiEligible {
+													w.syncAIEditorSelection(c, activeSess)
+												}
+												if headlessLock {
+													w.headlessMainMu.Unlock()
+												}
+											case activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)):
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus(activeTab, false)
+												}
+												ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
+											default:
+												if w.pluginUI != nil {
+													w.pluginUI.setEditorFocus("", false)
+												}
+												allowGhostFocus := !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() &&
+													w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
+													!w.edgeFloat.LeftOpen() && !w.edgeFloat.RightOpen()
+												w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
+											}
+										})
+										renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
+									})
+									c.SetTheme(&uiTheme)
 								})
-								renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
+
+								if glassShell {
+									blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
+									RenderGlassTitlebarOverlay(c, tbProps)
+								} else {
+									w.chatDockP = blockui.DockPanelSnap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, func() {
+										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
+											Transition(blockui.AIDockMorphTransition()).Children(func() {
+											chatW := w.ai.PanelWidth()
+											maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
+											if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
+												w.ai.SyncPanelWidth(chatW)
+												c.Invalidate()
+											}
+											w.ai.SetRenderWidth(layout.ChatWidth)
+											w.ai.RenderPanel(c)
+										})
+									})
+									if w.pluginUI != nil {
+										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
+									}
+								}
 							})
-							c.SetTheme(&uiTheme)
 						})
 
+						// In Liquid Glass mode, docked AI and plugin panels float as independent
+						// 18px glass slabs beside the solid paper card.
 						if glassShell {
-							blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
-							RenderGlassTitlebarOverlay(c, tbProps)
-						} else {
-							w.chatDockP = blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
-								ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
-									Transition(blockui.AIDockMorphTransition()).Children(func() {
-									chatW := w.ai.PanelWidth()
-									maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
-									if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
-										w.ai.SyncPanelWidth(chatW)
-										c.Invalidate()
-									}
+							w.chatDockP = blockui.DockPanelGapSnap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, func() {
+								chatW := w.ai.PanelWidth()
+								maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
+								if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
+									w.ai.SyncPanelWidth(chatW)
+									c.Invalidate()
+								}
+								aiSlab := blockui.GlassSlabSurface(
+									ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
+										Transition(blockui.AIDockMorphTransition()),
+									glassActive,
+								)
+								aiSlab.Children(func() {
 									w.ai.SetRenderWidth(layout.ChatWidth)
 									w.ai.RenderPanel(c)
 								})
 							})
 							if w.pluginUI != nil {
-								w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
+								pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
+									func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
+								w.chatDockP = max(w.chatDockP, pluginP)
 							}
 						}
-					})
-				})
-
-				// In Liquid Glass mode, docked AI and plugin panels float as independent
-				// 18px glass slabs beside the solid paper card.
-				if glassShell {
-					w.chatDockP = blockui.DockPanelGap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, func() {
-						chatW := w.ai.PanelWidth()
-						maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
-						if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
-							w.ai.SyncPanelWidth(chatW)
-							c.Invalidate()
-						}
-						aiSlab := blockui.GlassSlabSurface(
-							ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
-								Transition(blockui.AIDockMorphTransition()),
-							glassActive,
-						)
-						aiSlab.Children(func() {
-							w.ai.SetRenderWidth(layout.ChatWidth)
-							w.ai.RenderPanel(c)
-						})
-					})
-					if w.pluginUI != nil {
-						pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
-							func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
-						w.chatDockP = max(w.chatDockP, pluginP)
 					}
-				}
+				})
 			}
 
 			// Scheme A Edge-Summoned Floating Sidebar / AI Cards & Colored Edge Hot-Zones.

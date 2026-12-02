@@ -44,8 +44,6 @@ var (
 	dockOpenAnim, dockCloseAnim = nativeDockAnimations(runtime.GOOS)
 )
 
-type aiPanelMatch struct{}
-
 func nativeDockAnimations(goos string) (open, close ui.Animation) {
 	switch goos {
 	case "darwin":
@@ -85,51 +83,44 @@ func DockRevealTo(el ui.Element, key string, open bool) float32 {
 	return el.AnimateTo(key, target, DockAnimation(open))
 }
 
-// AIDockMorphTransition morphs the AI panel frame between the docked sidebar
-// and the full-screen AI stage using shared-element geometry.
+// AIDockMorphTransition is a lightweight no-op transition for the docked AI
+// panel: open/close motion is driven by DockPanel, while fullscreen switching
+// cross-fades the workspace shell as a single GPU-composited layer so long
+// chat streams never relayout every frame.
 func AIDockMorphTransition() ui.ElementTransition {
-	if testing.Testing() {
-		return ui.ElementTransition{Duration: -1}
-	}
-	return ui.ElementTransition{
-		Match:        aiPanelMatch{},
-		Fly:          true,
-		Colors:       true,
-		Animation:    &dockOpenAnim,
-		ExitDuration: dockCloseAnim.Duration,
-		ExitEase:     dockCloseAnim.Ease,
-	}
+	return ui.ElementTransition{Duration: -1}
 }
 
-// AIStageMorphTransition morphs the full-screen AI stage from and back to the
-// docked AI panel, with a fallback slide/fade when no match is present.
+// AIStageMorphTransition animates the full-screen AI stage in and out with pure
+// compositor transforms (opacity + subtle slide/scale) so the message stream
+// lays out once at its target width instead of reflowing markdown every frame.
 func AIStageMorphTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
 	return ui.ElementTransition{
-		Match:        aiPanelMatch{},
-		Fly:          true,
+		Duration:     160 * time.Millisecond,
+		Ease:         treeDrawerEase,
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     treeDrawerEase,
 		Colors:       true,
-		Animation:    &dockOpenAnim,
-		ExitDuration: dockCloseAnim.Duration,
-		ExitEase:     dockCloseAnim.Ease,
-		Enter:        &ui.Motion{X: 24, Scale: 0.97, Opacity: 0.02},
-		Exit:         &ui.Motion{X: 24, Scale: 0.97, Opacity: 0},
+		Enter:        &ui.Motion{X: 18, Scale: 0.985, Opacity: 0.02},
+		Exit:         &ui.Motion{X: 18, Scale: 0.985, Opacity: 0},
 	}
 }
 
-// StageCrossfadeTransition cross-fades primary stages using the OS-native dock
-// timing.
+// StageCrossfadeTransition cross-fades primary stages without relayouting their
+// children during the transition.
 func StageCrossfadeTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
 	return ui.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		Ease:         treeDrawerEase,
+		ExitDuration: 120 * time.Millisecond,
+		ExitEase:     treeDrawerEase,
 		Colors:       true,
-		Animation:    &dockOpenAnim,
-		ExitDuration: dockCloseAnim.Duration,
-		ExitEase:     dockCloseAnim.Ease,
 		Enter:        &ui.Motion{Opacity: 0.02},
 		Exit:         &ui.Motion{Opacity: 0},
 	}
