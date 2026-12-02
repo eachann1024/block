@@ -1,10 +1,78 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T06:51:48.389Z",
-  "latest_version": "1.0.1001",
-  "latest_tag": "v1.0.1001",
+  "updated_at": "2026-12-02T07:11:34.259Z",
+  "latest_version": "1.0.1002",
+  "latest_tag": "v1.0.1002",
   "releases": [
+    {
+      "version": "1.0.1002",
+      "tag": "v1.0.1002",
+      "published_at": "2026-12-02T07:11:32Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1002",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "设置：侧栏中的应用商店更新角标现在更小。",
+          "侧边栏：最小宽度现已增加至 240 像素。",
+          "预览：本地预览现采用流式 HTTP 传输并减少重复重绘，浏览器也能预览所有文件。"
+        ],
+        "fixes": [
+          "导入导出：长图导出现在按缩放后的像素尺寸计算预算，避免后续图片被替换为占位图。",
+          "编辑器：标题折叠状态现在按笔记记忆，切换页面后仍保持折叠。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Settings: The app store update badge in the settings sidebar is now smaller.",
+          "Sidebar: The minimum sidebar width is now 240 pixels.",
+          "Preview: Local previews now stream over HTTP with fewer redraws, and the browser can preview all files."
+        ],
+        "fixes": [
+          "Export: Long image exports now budget based on scaled pixel dimensions, preventing later images from being replaced with placeholders.",
+          "Editor: Heading fold states are now remembered per note and stay folded when you switch pages."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-macos-arm64.dmg",
+          "size": 25299254,
+          "sha256": "9b1a8c3cf5edea0cc1eafa72160d2a791399ac15539e7d1e49b6e0f43b6563f1"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-macos-x64.dmg",
+          "size": 27513588,
+          "sha256": "382f0414a0ce50e0540ea232753a04587f8a76e4c2d01e0bc5fd72210e4433b8"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-windows-x64-setup.exe",
+          "size": 22519723,
+          "sha256": "5883ad4860afaf361d614a12ef22bee793987c9c44a6e2a89d073474fb4c759d"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-linux-x64.deb",
+          "size": 17683400,
+          "sha256": "f5f8aab6272ccd453446855cd57dac96a0fd984ed0e655b1447a5237c3b7023c"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-linux-x64.AppImage",
+          "size": 32283128,
+          "sha256": "9a39b731c43826ca8bff1979904a8494e2d067457bdb8a1a1a9aaf3c981b97c7"
+        }
+      ]
+    },
     {
       "version": "1.0.1001",
       "tag": "v1.0.1001",
@@ -30,38 +98,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-macos-arm64.dmg",
-          "size": 25266701,
-          "sha256": "81944478b47fd119fa1432578d48db6500c204e545728b09f44174dc590bfad1"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-macos-x64.dmg",
-          "size": 27496508,
-          "sha256": "fcffd58a92d9a966f4097b7a4d4e358198194bb8806ab0c8d4960633f2ae49b9"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-windows-x64-setup.exe",
-          "size": 22479797,
-          "sha256": "be274e3dbe1b4a7ac4b9680ba24386e1a4568aba38751da23de229550070a272"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-linux-x64.deb",
-          "size": 17667946,
-          "sha256": "2345a59ccf924bd1bfe59834bd3987398522939692bc7f2c465c460d1ea75671"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-linux-x64.AppImage",
-          "size": 32258552,
-          "sha256": "c33d4a80e2e13a1cf6e9707b53030cd2d0dbb6a4de198d13b052fc4710709f12"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1000",
@@ -1844,37 +1881,6 @@
         "improvements": [],
         "fixes": [
           "Editor: Scrolling no longer causes the application to crash."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.951",
-      "tag": "v1.0.951",
-      "published_at": "2026-11-27T07:55:54Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.951",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "代码编辑器：制表符空白现在支持显示全宽箭头指示符号。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "源码编辑器：制表符全宽箭头现在可以在源码与文档源码编辑器中正常渲染。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Code Editor: Tab whitespace now supports displaying full-width arrow indicators."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Source Editor: Full-width tab arrows now render correctly in source and markdown source editors."
         ],
         "other": []
       },
