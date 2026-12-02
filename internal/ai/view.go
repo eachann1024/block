@@ -1632,6 +1632,12 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		detail.Padding(theme.Space2, 0, theme.Space16, indentLeft)
 	}
 	detail.Children(func() {
+		resetTestState := func() {
+			c.mu.Lock()
+			c.settingsTestOK = false
+			c.settingsTestErr = ""
+			c.mu.Unlock()
+		}
 		if !p.KeyOnly {
 			// Protocol
 			protoIdx := 0
@@ -1650,6 +1656,7 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.Protocol = nextProto
 					})
+					resetTestState()
 				}
 			}
 			renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
@@ -1673,6 +1680,7 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.BaseURL = u
 					})
+					resetTestState()
 				}
 			}
 			renderAISettingsField(cUI, pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
@@ -1702,6 +1710,7 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.APIKey = k
 					})
+					resetTestState()
 				}
 				toggleLbl := theme.Tr("显示", "Show")
 				toggleIc := icons.Eye
