@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-01T18:15:44.558Z",
-  "latest_version": "1.0.1000",
-  "latest_tag": "v1.0.1000",
+  "updated_at": "2026-12-02T06:51:48.389Z",
+  "latest_version": "1.0.1001",
+  "latest_tag": "v1.0.1001",
   "releases": [
+    {
+      "version": "1.0.1001",
+      "tag": "v1.0.1001",
+      "published_at": "2026-12-02T06:51:47Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1001",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "主窗口：应用现在采用液态玻璃浮动外观，并支持主题插件选择实心外壳样式。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Window: The app now uses a Liquid Glass floating shell, and theme plugins can choose a solid shell style."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-macos-arm64.dmg",
+          "size": 25266701,
+          "sha256": "81944478b47fd119fa1432578d48db6500c204e545728b09f44174dc590bfad1"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-macos-x64.dmg",
+          "size": 27496508,
+          "sha256": "fcffd58a92d9a966f4097b7a4d4e358198194bb8806ab0c8d4960633f2ae49b9"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-windows-x64-setup.exe",
+          "size": 22479797,
+          "sha256": "be274e3dbe1b4a7ac4b9680ba24386e1a4568aba38751da23de229550070a272"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-linux-x64.deb",
+          "size": 17667946,
+          "sha256": "2345a59ccf924bd1bfe59834bd3987398522939692bc7f2c465c460d1ea75671"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1001/block-linux-x64.AppImage",
+          "size": 32258552,
+          "sha256": "c33d4a80e2e13a1cf6e9707b53030cd2d0dbb6a4de198d13b052fc4710709f12"
+        }
+      ]
+    },
     {
       "version": "1.0.1000",
       "tag": "v1.0.1000",
@@ -32,38 +90,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-macos-arm64.dmg",
-          "size": 24891502,
-          "sha256": "439940db45fce0368a662d9fc702ae841949d1f0a9d3cfe5af681523f5505c3d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-macos-x64.dmg",
-          "size": 26988927,
-          "sha256": "adb19ab88780f17aac88ef26698a6a34d328edbbf0c4959328eea1bd1b14f3aa"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-windows-x64-setup.exe",
-          "size": 22100412,
-          "sha256": "25d6586e2b659bd7e706c6926b069544f77095d8af5dfb04a9d67d5234a34980"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-linux-x64.deb",
-          "size": 17371106,
-          "sha256": "00620d4bccd650c285c36ec8393ffaaab9be25e45c76fe22fee5d11052eb2559"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1000/block-linux-x64.AppImage",
-          "size": 31934968,
-          "sha256": "3294b8c209d9834db14b4a42d8496586c766835a7cfeb5e0aebfe9bfc38093c2"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.999",
@@ -1850,37 +1877,6 @@
           "Source Editor: Full-width tab arrows now render correctly in source and markdown source editors."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.950",
-      "tag": "v1.0.950",
-      "published_at": "2026-11-27T07:46:16Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.950",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "滚动条：滚动条滑块现在以 1 像素内缩的方式更贴近边缘。"
-        ],
-        "fixes": [],
-        "other": [
-          "插件接口：进一步限制了插件的文件和网络访问边界，并改进了 Web 视图暂存对并发操作的处理。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Scrollbars: The scrollbar thumb now sits closer to the edge with a 1 px inset."
-        ],
-        "fixes": [],
-        "other": [
-          "Plugin API: The plugin file and network access boundaries are more strictly enforced, and webview staging handles concurrent operations more safely."
-        ]
       },
       "assets": []
     }
