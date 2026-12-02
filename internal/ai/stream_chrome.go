@@ -164,12 +164,16 @@ func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockVie
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	cardKey := fmt.Sprintf("ai-code-%d-%d", b.SourceLine(), b.Index)
 	card := ui.Column(cUI.Key(cardKey)).FillWidth().
 		Background(pal.CodeBlockBG).
-		Border(1, pal.Hairline).
-		Radius(theme.RadiusLG).
 		Clip()
+	if glassShell {
+		card.Radius(theme.RadiusMenuG).Border(0.5, pal.Glass(false).SettingsCardBorder)
+	} else {
+		card.Border(1, pal.Hairline).Radius(theme.RadiusLG)
+	}
 	card.Role(ui.RoleGroup)
 
 	copiedUntilPtr := ui.Local(card, codeBlockCopiedKey{}, func() time.Time {
@@ -186,8 +190,10 @@ func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockVie
 	card.Children(func() {
 		head := ui.Row(cUI).FillWidth().Height(theme.HeightCompact).
 			Padding(0, theme.Space8, 0, theme.Space12).Gap(theme.Space6).
-			AlignItems(ui.Center).
-			BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+			AlignItems(ui.Center)
+		if !glassShell {
+			head.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+		}
 		head.Children(func() {
 			icons.Draw(cUI, icons.TbCode, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 			ui.Text(cUI, lang).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).

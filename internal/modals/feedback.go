@@ -666,9 +666,12 @@ func feedbackRowName(c *ui.Context, name string) {
 }
 
 func feedbackHeader(c *ui.Context, key string, body func()) {
-	ui.Row(c.Key(key)).FillWidth().Height(48).PaddingX(theme.Space20).Gap(theme.Space8).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).
-		BorderWidth(0, 0, 1, 0).BorderColor(theme.Ocean().Hairline).Children(body)
+	row := ui.Row(c.Key(key)).FillWidth().Height(48).PaddingX(theme.Space20).Gap(theme.Space8).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween)
+	if !theme.GlassShellEnabled() {
+		row.BorderWidth(0, 0, 1, 0).BorderColor(theme.Ocean().Hairline)
+	}
+	row.Children(body)
 }
 
 func feedbackTitle(c *ui.Context, text string) ui.Element {
@@ -677,9 +680,12 @@ func feedbackTitle(c *ui.Context, text string) ui.Element {
 }
 
 func feedbackFooter(c *ui.Context, key string, body func()) {
-	ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space20).
-		BorderWidth(1, 0, 0, 0).BorderColor(theme.Ocean().Hairline).
-		AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8).Children(body)
+	row := ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space20).
+		AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8)
+	if !theme.GlassShellEnabled() {
+		row.BorderWidth(1, 0, 0, 0).BorderColor(theme.Ocean().Hairline)
+	}
+	row.Children(body)
 }
 
 // feedbackBand is a one-paragraph notice with an optional action: danger

@@ -932,8 +932,10 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 	internalui.Dialog(c, "perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset}, func() {
 		// Header bar.
 		header := ui.Row(c.Key("perf-header")).Cursor(ui.CursorGrab).FillWidth().Height(46).PaddingX(20).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+			AlignItems(ui.Center).Justify(ui.SpaceBetween)
+		if !theme.GlassShellEnabled() {
+			header.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+		}
 		if dx, dy, held := header.Dragged(); held {
 			header.Cursor(ui.CursorGrabbing)
 			m.perfOffset.X += dx

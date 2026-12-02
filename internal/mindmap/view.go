@@ -3480,7 +3480,7 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
 	if theme.GlassShellEnabled() {
-		bui.GroupCardSurface(card)
+		bui.GroupCardSurface(card).Background(st.glassSurfaceBG(pal))
 	} else {
 		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, borderCol)
 	}
@@ -3647,6 +3647,10 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	}
 
 	var overlay ui.Element
+	overlayBG := pal.Paper
+	if theme.GlassShellEnabled() {
+		overlayBG = st.glassSurfaceBG(pal)
+	}
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
 	if animatingOverlay {
 		p := clampFloat32(st.fsVisualProgress, 0, 1)
@@ -3672,7 +3676,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		borderAlpha := 1 - p
 		overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
 			Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
-			Background(pal.Paper).Border(1, borderCol.Alpha(borderAlpha)).Clip()
+			Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
 		if radius > 0.05 {
 			overlay.Radius(radius)
 		}
@@ -3681,7 +3685,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 		}
 	} else {
 		overlay = ui.Column(c.Key("mm-fullscreen-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-			Background(pal.Paper).Clip()
+			Background(overlayBG).Clip()
 		if theme.GlassShellEnabled() {
 			overlay.Radius(theme.RadiusSlab)
 		}
@@ -4175,13 +4179,23 @@ func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, 
 
 // --- Body Area (Map / Outline / Source + Floating Overlays) ---
 
+func (st *BlockState) glassSurfaceBG(pal theme.Palette) ui.Color {
+	if st.View == ViewOutline {
+		return pal.Paper
+	}
+	return pal.CodeBG
+}
+
 func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
-	bodyBG := pal.CodeBG
-	if st.View == ViewOutline {
-		bodyBG = pal.Paper
+	body := ui.Box(c.Key("mm-body-" + id)).FillWidth().Clip()
+	if !theme.GlassShellEnabled() {
+		bodyBG := pal.CodeBG
+		if st.View == ViewOutline {
+			bodyBG = pal.Paper
+		}
+		body.Background(bodyBG)
 	}
-	body := ui.Box(c.Key("mm-body-" + id)).FillWidth().Background(bodyBG).Clip()
 	if fullscreen {
 		body.Grow(1).MinHeight(0)
 	} else {
