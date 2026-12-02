@@ -268,7 +268,7 @@ func NewManager(dataDir string, host model.WorkspaceHost) *Manager {
 		dataDir:          dataDir,
 		host:             host,
 		fallbackState:    model.DefaultAppState(theme.Language()),
-		settingsTab:      "ai",
+		settingsTab:      "appearance",
 		feedbackCategory: "bug",
 		fb:               feedbackUI{includeLog: true},
 		historyMode:      "diff",
@@ -324,7 +324,7 @@ func (m *Manager) syncStoreVisible() {
 // ActiveSettingsTab returns the currently active Settings tab ID.
 func (m *Manager) ActiveSettingsTab() string {
 	if m.settingsTab == "" {
-		return "ai"
+		return "appearance"
 	}
 	if m.settingsTab == TabStoreInstalled {
 		return TabAppStore
@@ -357,7 +357,7 @@ func (m *Manager) OpenSettings(tab string) {
 	case IsPluginSystemTab(tab):
 		m.settingsTab = tab
 	default:
-		m.settingsTab = "ai"
+		m.settingsTab = "appearance"
 	}
 	st := m.currentState()
 	if strings.TrimSpace(st.AssetsFolder) != "" {
@@ -433,7 +433,7 @@ func settingsTabTitle(tab string) string {
 			return theme.Tr(spec.zh, spec.en)
 		}
 	}
-	return theme.Tr("AI Agent", "AI Agent")
+	return theme.Tr("外观与字体", "Appearance & Fonts")
 }
 
 // RenderSettings draws the full-window Settings page (standalone layout with responsive sidebar yielding).

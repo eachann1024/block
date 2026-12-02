@@ -550,7 +550,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 		RequestRedraw:    w.RequestRedraw,
 		OnOpenSettings: func() {
 			w.edgeFloat.DismissAll(w)
-			w.OpenSettings("ai")
+			w.OpenSettings("appearance")
 		},
 		FileBadges:           w.pluginSidebarFileBadges(activeNB),
 		FileIcons:            w.pluginSidebarFileIcons(activeNB),

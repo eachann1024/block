@@ -3249,7 +3249,7 @@ func (w *Workspace) ToggleSettings() {
 		w.RequestRedraw()
 		return
 	}
-	w.OpenSettings("ai")
+	w.OpenSettings("appearance")
 }
 
 func (w *Workspace) OpenSettings(tab string) {
@@ -8506,7 +8506,7 @@ func (w *Workspace) renderSidebarColumn(
 		OnChooseNotebook: w.ChooseNotebookDialog,
 		RequestRedraw:    w.RequestRedraw,
 		OnOpenSettings: func() {
-			w.OpenSettings("ai")
+			w.OpenSettings("appearance")
 		},
 		FileBadges:           w.pluginSidebarFileBadges(activeNB),
 		FileIcons:            w.pluginSidebarFileIcons(activeNB),
