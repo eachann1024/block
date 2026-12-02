@@ -110,17 +110,32 @@ func (t ExportTheme) IsDark() bool {
 	}
 }
 
+type ExportAINote struct {
+	Anchor string `json:"anchor,omitempty"`
+	Text   string `json:"text,omitempty"`
+}
+
+type ExportAIDeco struct {
+	Summary   string         `json:"summary,omitempty"`
+	Subtitle  string         `json:"subtitle,omitempty"`
+	Sticker   string         `json:"sticker,omitempty"`
+	Notes     []ExportAINote `json:"notes,omitempty"`
+	Keypoints []string       `json:"keypoints,omitempty"`
+}
+
 type ExportPreferences struct {
-	Format      ExportFormat `json:"format,omitempty"`
-	Theme       string       `json:"theme,omitempty"` // legacy alias ("light", "dark", "current") or ExportTheme name
-	Style       ExportTheme  `json:"style,omitempty"`
-	LightStyle  ExportTheme  `json:"light_style,omitempty"`
-	DarkStyle   ExportTheme  `json:"dark_style,omitempty"`
-	ShowTitle   *bool        `json:"show_title,omitempty"`
-	Watermark   *bool        `json:"watermark,omitempty"`
-	IncludeMeta bool         `json:"includeMeta,omitempty"`
-	Width       int          `json:"width,omitempty"`
-	Title       string       `json:"-"`
+	Format      ExportFormat  `json:"format,omitempty"`
+	Theme       string        `json:"theme,omitempty"` // legacy alias ("light", "dark", "current") or ExportTheme name
+	Style       ExportTheme   `json:"style,omitempty"`
+	LightStyle  ExportTheme   `json:"light_style,omitempty"`
+	DarkStyle   ExportTheme   `json:"dark_style,omitempty"`
+	ShowTitle   *bool         `json:"show_title,omitempty"`
+	Watermark   *bool         `json:"watermark,omitempty"`
+	AIDeco      *bool         `json:"ai_deco,omitempty"`
+	IncludeMeta bool          `json:"includeMeta,omitempty"`
+	Width       int           `json:"width,omitempty"`
+	Title       string        `json:"-"`
+	AIDecoData  *ExportAIDeco `json:"-"`
 }
 
 // OpenKind classifies any opened file in a tab (matching thinkly-fast/src/files/classify.rs).

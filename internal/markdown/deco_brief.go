@@ -1,6 +1,8 @@
 package markdown
 
 import (
+	"strings"
+
 	"block/internal/model"
 	"block/internal/theme"
 
@@ -10,21 +12,63 @@ import (
 func init() {
 	registerThemeDeco(model.ExportThemeBrief, themeDeco{
 		Scene: briefDecoScene,
+		Under: briefDecoUnder,
 		Block: briefDecoBlock,
 	})
 }
 
 type briefDecoData struct {
 	summaryIdx int
+	aiBodyLay  *ui.TextLayout
+	aiBodyY    float32
 	labelLay   *ui.TextLayout
 	labelY     float32
 	boxRect    ui.Rect
 }
 
-// briefDecoScene turns the first paragraph before the first H2 into a light
+// briefDecoScene prefers an AI summary box above the body when present;
+// otherwise turns the first paragraph before the first H2 into a light
 // blue-grey summary card with a navy "摘要" / "Summary" label, matching Brief.dc.html.
 func briefDecoScene(sc *exportScene) {
 	data := &briefDecoData{summaryIdx: -1}
+	const padX = float32(20)
+	const padY = float32(16)
+	const labelGap = float32(6)
+
+	if sc.ai != nil && strings.TrimSpace(sc.ai.Summary) != "" && len(sc.blocks) > 0 {
+		boxX := sc.marginLeft
+		boxY := sc.blocks[0].y
+		boxW := sc.contentWidth
+		innerW := maxFloat32(boxW-2*padX, 60)
+
+		labelText := theme.Tr("摘要", "Summary")
+		labelFont := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
+		labelLay := ui.ShapeRichTextWith([]ui.Span{{
+			Text: labelText, Font: fontSans, Size: 13, Weight: 700,
+		}}, labelFont, ui.TextShape{Width: innerW})
+		_, labelH := labelLay.Size()
+
+		bodyCol := rgbHex(0x2c3440)
+		bodyFont := ui.Font{Family: sc.pal.BodyFamily, Size: 16, LineHeight: 1.85}
+		bodyLay := ui.ShapeRichTextWith([]ui.Span{{
+			Text:  strings.TrimSpace(sc.ai.Summary),
+			Font:  sc.pal.BodyFamily,
+			Size:  16,
+			Color: bodyCol,
+		}}, bodyFont, ui.TextShape{Width: innerW})
+		_, bodyH := bodyLay.Size()
+
+		boxH := padY + labelH + labelGap + bodyH + padY
+		data.labelLay = labelLay
+		data.labelY = boxY + padY
+		data.aiBodyLay = bodyLay
+		data.aiBodyY = boxY + padY + labelH + labelGap
+		data.boxRect = ui.Rect{X: boxX, Y: boxY, W: boxW, H: boxH}
+		shiftBlocksFrom(sc, 0, boxH+20)
+		sc.deco = data
+		return
+	}
+
 	for i := range sc.blocks {
 		b := &sc.blocks[i]
 		if b.kind == model.BlockHeading2 {
@@ -41,9 +85,6 @@ func briefDecoScene(sc *exportScene) {
 	}
 
 	b := &sc.blocks[data.summaryIdx]
-	const padX = float32(20)
-	const padY = float32(16)
-	const labelGap = float32(6)
 
 	labelText := theme.Tr("摘要", "Summary")
 	labelFont := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
@@ -102,6 +143,21 @@ func briefDecoScene(sc *exportScene) {
 		sc.height += delta
 	}
 	sc.deco = data
+}
+
+func briefDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
+	data, _ := sc.deco.(*briefDecoData)
+	if data == nil || data.aiBodyLay == nil {
+		return
+	}
+	if !inBand(data.boxRect.Y, data.boxRect.Y+data.boxRect.H, from, to, 8) {
+		return
+	}
+	p.Fill(data.boxRect, rgbHex(0xf3f6fa), 6)
+	if data.labelLay != nil {
+		p.TextLayout(data.labelLay, data.boxRect.X+20, data.labelY, sc.pal.Accent)
+	}
+	p.TextLayout(data.aiBodyLay, data.boxRect.X+20, data.aiBodyY, rgbHex(0x2c3440))
 }
 
 func briefDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {

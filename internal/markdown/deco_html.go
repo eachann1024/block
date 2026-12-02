@@ -46,6 +46,7 @@ type htmlDecoCtx struct {
 	Blocks    []model.Block // projected body blocks, in render order
 	d         htmlThemeDeco
 	on        bool
+	AI        *model.ExportAIDeco
 }
 
 func newHTMLDecoCtx(pal PaperThemeSpec, legacy bool, vars templateVars, title string, showTitle bool, width int, blocks []model.Block) *htmlDecoCtx {

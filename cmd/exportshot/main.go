@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"image"
@@ -62,8 +63,23 @@ func main() {
 	md := flag.String("md", "", "note to render (default: built-in sample)")
 	noTitle := flag.Bool("notitle", false, "hide the title")
 	asHTML := flag.Bool("html", false, "also write <theme>.html (HTML export)")
+	aiDecoPath := flag.String("aideco", "", "optional JSON file with ExportAIDeco data")
 	flag.Parse()
 	os.MkdirAll(*out, 0o755)
+	var aiDecoData *model.ExportAIDeco
+	if *aiDecoPath != "" {
+		raw, err := os.ReadFile(*aiDecoPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		var d model.ExportAIDeco
+		if err := json.Unmarshal(raw, &d); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		aiDecoData = &d
+	}
 	path := *md
 	if path == "" {
 		path = writeSample(*out)
@@ -80,7 +96,7 @@ func main() {
 	}
 	show := !*noTitle
 	for _, th := range themes {
-		prefs := model.ExportPreferences{Format: model.ExportPNG, Style: model.ExportTheme(th), ShowTitle: &show}
+		prefs := model.ExportPreferences{Format: model.ExportPNG, Style: model.ExportTheme(th), ShowTitle: &show, AIDecoData: aiDecoData}
 		if *asHTML {
 			hp := prefs
 			hp.Format = model.ExportHTML

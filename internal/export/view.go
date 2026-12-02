@@ -35,6 +35,7 @@ type persistedPrefs struct {
 	DarkStyle       model.ExportTheme  `json:"dark_style"`
 	ShowTitle       *bool              `json:"show_title"`
 	Watermark       *bool              `json:"watermark"`
+	AIDeco          *bool              `json:"ai_deco,omitempty"`
 	ExportDirectory string             `json:"export_directory,omitempty"`
 }
 
@@ -57,7 +58,20 @@ type Controller struct {
 	darkStyle  model.ExportTheme
 	showTitle  bool
 	watermark  bool
+	aiDeco     bool
 	exportDir  string
+
+	aiReadyFn     func() bool
+	aiCompleteFn  func(ctx context.Context, systemPrompt, userPrompt string) (string, error)
+	aiCache       map[string]aiDecoCacheEntry
+	aiCacheLoaded bool
+	aiDecoKey     string
+	aiDecoData    *model.ExportAIDeco
+	aiDraft       aiDecoDraft
+	aiDecoRev     uint64
+	aiLoading     bool
+	aiErr         string
+	aiCancel      context.CancelFunc
 
 	previewBitmap  *ui.Bitmap
 	previewW       int
@@ -124,6 +138,9 @@ func (c *Controller) loadPreferencesLocked() {
 	if p.Watermark != nil {
 		c.watermark = *p.Watermark
 	}
+	if p.AIDeco != nil {
+		c.aiDeco = *p.AIDeco
+	}
 	c.lightStyle = NormalizeTheme(p.LightStyle)
 	if c.lightStyle.IsDark() {
 		c.lightStyle = DefaultThemeFor(false)
@@ -149,6 +166,7 @@ func (c *Controller) savePreferencesLocked() {
 	}
 	showTitle := c.showTitle
 	watermark := c.watermark
+	aiDeco := c.aiDeco
 	p := persistedPrefs{
 		Format:          c.format,
 		Style:           c.style,
@@ -156,6 +174,7 @@ func (c *Controller) savePreferencesLocked() {
 		DarkStyle:       c.darkStyle,
 		ShowTitle:       &showTitle,
 		Watermark:       &watermark,
+		AIDeco:          &aiDeco,
 		ExportDirectory: c.exportDir,
 	}
 	raw, err := json.MarshalIndent(p, "", "  ")
@@ -248,7 +267,17 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.notice = ""
 	c.savedPath = ""
 	c.copied = false
+	c.aiDecoKey = ""
+	c.aiDecoData = nil
+	c.aiDraft = aiDecoDraft{}
+	c.aiLoading = false
+	c.aiErr = ""
+	if c.aiCancel != nil {
+		c.aiCancel()
+		c.aiCancel = nil
+	}
 	style := c.style
+	c.ensureAIDecoLocked()
 	c.queuePreviewLocked()
 	c.mu.Unlock()
 	theme.EnsureExportFontsForFamilies(markdown.ThemeWebFontFamilies(style))
@@ -270,6 +299,11 @@ func (c *Controller) Close() {
 	if c.previewCancel != nil {
 		c.previewCancel()
 	}
+	if c.aiCancel != nil {
+		c.aiCancel()
+		c.aiCancel = nil
+	}
+	c.aiLoading = false
 	c.mu.Unlock()
 	c.notifyRedraw()
 }
@@ -308,7 +342,10 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	c.notice = ""
 	c.savedPath = ""
 	c.savePreferencesLocked()
-	if wmChanged || densityChanged {
+	if f == model.ExportPNG {
+		c.ensureAIDecoLocked()
+	}
+	if wmChanged || densityChanged || c.aiDeco {
 		c.queuePreviewLocked()
 	}
 	c.mu.Unlock()
@@ -395,6 +432,11 @@ func (c *Controller) SetUseSelection(sel bool) {
 	c.copied = false
 	c.notice = ""
 	c.savedPath = ""
+	c.aiDecoKey = ""
+	c.aiDecoData = nil
+	c.aiDraft = aiDecoDraft{}
+	c.aiErr = ""
+	c.ensureAIDecoLocked()
 	c.queuePreviewLocked()
 	c.mu.Unlock()
 	c.notifyRedraw()
@@ -440,6 +482,40 @@ func (c *Controller) ToggleWatermark() {
 	c.notifyRedraw()
 }
 
+func (c *Controller) AIDeco() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.aiDeco
+}
+
+func (c *Controller) ToggleAIDeco() {
+	c.mu.Lock()
+	if !c.isAIReadyLocked() {
+		c.mu.Unlock()
+		return
+	}
+	c.aiDeco = !c.aiDeco
+	c.exportDataRev++
+	clear(c.cachedExports)
+	c.copied = false
+	c.notice = ""
+	c.savedPath = ""
+	c.savePreferencesLocked()
+	if c.aiDeco {
+		c.ensureAIDecoLocked()
+	} else {
+		if c.aiCancel != nil {
+			c.aiCancel()
+			c.aiCancel = nil
+		}
+		c.aiLoading = false
+		c.aiErr = ""
+	}
+	c.queuePreviewLocked()
+	c.mu.Unlock()
+	c.notifyRedraw()
+}
+
 func (c *Controller) SavedPath() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -456,6 +532,11 @@ func (c *Controller) activeDocLocked() *model.Doc {
 func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 	showTitle := c.showTitle
 	watermark := c.watermark && formatSupportsWatermark(c.format)
+	aiDeco := c.aiDeco && c.format == model.ExportPNG
+	var aiData *model.ExportAIDeco
+	if aiDeco && c.aiDecoData != nil {
+		aiData = cloneAIDeco(c.aiDecoData)
+	}
 	return model.ExportPreferences{
 		Format:      c.format,
 		Style:       c.style,
@@ -463,9 +544,11 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 		DarkStyle:   c.darkStyle,
 		ShowTitle:   &showTitle,
 		Watermark:   &watermark,
+		AIDeco:      &aiDeco,
 		IncludeMeta: showTitle,
 		Width:       int(exportPageWidth),
 		Title:       c.title,
+		AIDecoData:  aiData,
 	}
 }
 
@@ -836,6 +919,28 @@ func (c *Controller) renderSidebar(
 								c.ToggleWatermark()
 							}
 						}
+						if format == model.ExportPNG {
+							c.mu.Lock()
+							aiDeco := c.aiDeco
+							aiReady := c.isAIReadyLocked()
+							aiLoading := c.aiLoading
+							aiErr := c.aiErr
+							aiDraft := c.aiDraft
+							c.mu.Unlock()
+							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
+							aiVal := aiDeco && aiReady
+							if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
+								c.ToggleAIDeco()
+							}
+							if !aiReady {
+								ui.Box(ctx).FillWidth().Padding(0, 0, 8, 0).Children(func() {
+									ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
+										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+								})
+							} else if aiDeco {
+								c.renderAIDecoFields(ctx, pal, aiLoading, aiErr, aiDraft)
+							}
+						}
 					})
 				})
 			})
@@ -1075,12 +1180,70 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 }
 
 func renderSwitchRow(ctx *ui.Context, pal theme.Palette, id, label string, value *bool) bool {
+	return renderSwitchRowDisabled(ctx, pal, id, label, value, false)
+}
+
+func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label string, value *bool, disabled bool) bool {
 	var changed bool
 	ui.Row(ctx).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-		ui.Text(ctx, label).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-		changed = internalui.TogglePill(ctx, id, id, value, false)
+		col := pal.Text
+		if disabled {
+			col = pal.TextSecondary
+		}
+		ui.Text(ctx, label).FontSize(theme.FontBody).TextColor(col).SingleLine()
+		changed = internalui.TogglePill(ctx, id, id, value, disabled)
 	})
 	return changed
+}
+
+func (c *Controller) renderAIDecoFields(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, draft aiDecoDraft) {
+	next := draft
+	edited := false
+	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
+		if loading {
+			ui.Text(ctx, theme.Tr("生成中…", "Generating…")).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).SingleLine()
+		} else if errMsg != "" {
+			ui.Text(ctx, errMsg).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		}
+
+		renderField := func(id, label, placeholder string, val *string, multi bool, h float32) {
+			ui.Column(ctx).FillWidth().Gap(4).Children(func() {
+				ui.Text(ctx, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
+				before := *val
+				if multi {
+					internalui.TextArea(ctx, val, internalui.TextAreaOptions{
+						ID:          id,
+						Placeholder: placeholder,
+						Height:      h,
+					}).FillWidth()
+				} else {
+					internalui.TextInput(ctx, val, internalui.TextInputOptions{
+						ID:          id,
+						Placeholder: placeholder,
+						Height:      h,
+					}).FillWidth()
+				}
+				if *val != before {
+					edited = true
+				}
+			})
+		}
+
+		renderField("export-ai-summary", theme.Tr("摘要", "Summary"), theme.Tr("一句话摘要", "Short summary"), &next.summary, true, 54)
+		renderField("export-ai-subtitle", theme.Tr("副标题", "Subtitle"), theme.Tr("报纸 / 杂志副标题", "Editorial subtitle"), &next.subtitle, false, theme.InputHeight)
+		renderField("export-ai-sticker", theme.Tr("贴纸", "Sticker"), theme.Tr("2–4 字短词", "Short badge"), &next.sticker, false, theme.InputHeight)
+		renderField("export-ai-notes", theme.Tr("批注（每条一行）", "Notes (one per line)"), "image:1 重点截图", &next.notes, true, 54)
+		renderField("export-ai-keypoints", theme.Tr("要点（每条一行）", "Keypoints (one per line)"), theme.Tr("每行一条要点", "One takeaway per line"), &next.keypoints, true, 64)
+	})
+	if edited {
+		c.mu.Lock()
+		c.aiDraft = next
+		c.applyAIDraftEditLocked()
+		c.mu.Unlock()
+		c.notifyRedraw()
+	}
 }
 
 func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, glyph icons.Icon, primary, disabled bool) ui.Element {

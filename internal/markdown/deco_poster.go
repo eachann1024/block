@@ -35,6 +35,8 @@ type posterDecoState struct {
 	barcode     []posterBar
 	barcodeW    float32
 	barcodeDate *ui.TextLayout
+	pillLay     *ui.TextLayout
+	pillRect    ui.Rect
 }
 
 func posterDecoScene(sc *exportScene) {
@@ -42,6 +44,39 @@ func posterDecoScene(sc *exportScene) {
 	ink := rgbHex(0x141414)
 	st := &posterDecoState{
 		h2Nums: make(map[int]posterH2Num),
+	}
+
+	// 0. Optional AI pill badge below title (sticker or subtitle).
+	if sc.showTitle && sc.title.present && sc.ai != nil {
+		pillText := strings.TrimSpace(sc.ai.Sticker)
+		if pillText == "" {
+			pillText = strings.TrimSpace(sc.ai.Subtitle)
+		}
+		if pillText != "" {
+			pf := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text:          pillText,
+				Font:          fontSans,
+				Size:          13,
+				Weight:        700,
+				LetterSpacing: 13 * 0.08,
+				Color:         orange,
+			}}, pf, ui.TextShape{Width: sc.contentWidth - 28})
+			pw, ph := lay.Size()
+			pillY := sc.title.textY + sc.title.h + 12
+			if sc.title.bottomY > pillY {
+				pillY = sc.title.bottomY + 4
+			}
+			pillH := ph + 10
+			st.pillLay = lay
+			st.pillRect = ui.Rect{X: sc.marginLeft, Y: pillY, W: pw + 24, H: pillH}
+			if len(sc.blocks) > 0 {
+				needY := pillY + pillH + 18
+				if needY > sc.blocks[0].y {
+					shiftBlocksFrom(sc, 0, needY-sc.blocks[0].y)
+				}
+			}
+		}
 	}
 
 	// 1. Number every H2 with a big bold orange "01", "02"... aligned on the same baseline.
@@ -136,7 +171,15 @@ func buildPosterBarcode(seed string, maxW float32) ([]posterBar, float32) {
 
 func posterDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	st, ok := sc.deco.(*posterDecoState)
-	if !ok || st.bgDigits == "" {
+	if !ok {
+		return
+	}
+	if st.pillLay != nil && inBand(st.pillRect.Y, st.pillRect.Y+st.pillRect.H, from, to, 8) {
+		orange := rgbHex(0xe2471b)
+		p.Stroke(st.pillRect, orange, st.pillRect.H*0.5, 1.5)
+		p.TextLayout(st.pillLay, st.pillRect.X+12, st.pillRect.Y+5, orange)
+	}
+	if st.bgDigits == "" {
 		return
 	}
 	// Huge hollow outline digits on the right edge, partially clipped by the page.

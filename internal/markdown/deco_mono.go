@@ -44,6 +44,8 @@ type monoDecoData struct {
 	hdrRuleY  float32
 	dateLay   *ui.TextLayout
 	dateY     float32
+	subLay    *ui.TextLayout
+	subY      float32
 	dropCap   *monoDropCap
 	h2Map     map[int]monoH2Prefix
 	quoteMark *ui.TextLayout
@@ -123,6 +125,26 @@ func monoScene(sc *exportScene) {
 			Color:         sec,
 		}}, df, ui.TextShape{Width: sc.contentWidth - 56})
 		data.dateY = sc.title.textY + sc.title.h + 12
+
+		if sc.ai != nil && strings.TrimSpace(sc.ai.Subtitle) != "" {
+			_, dh := data.dateLay.Size()
+			sf := ui.Font{Family: fontSerif, Size: 14, Italic: true, LineHeight: 1.45}
+			data.subLay = ui.ShapeRichTextWith([]ui.Span{{
+				Text:   strings.TrimSpace(sc.ai.Subtitle),
+				Font:   fontSerif,
+				Size:   14,
+				Italic: true,
+				Color:  sec,
+			}}, sf, ui.TextShape{Width: sc.contentWidth})
+			_, sh := data.subLay.Size()
+			data.subY = data.dateY + dh + 10
+			if len(sc.blocks) > 0 {
+				needY := data.subY + sh + 20
+				if needY > sc.blocks[0].y {
+					shiftBlocksFrom(sc, 0, needY-sc.blocks[0].y)
+				}
+			}
+		}
 	}
 
 	// 3. Drop cap on the first paragraph after the title.
@@ -319,6 +341,13 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		midY := data.dateY + dh*0.5
 		p.Line(sc.marginLeft, midY, sc.marginLeft+40, midY, 0.8, rgbHex(0x111111))
 		p.TextLayout(data.dateLay, sc.marginLeft+54, data.dateY, rgbHex(0x7a776f))
+	}
+	// Optional AI italic subtitle below date line
+	if data.subLay != nil {
+		_, sh := data.subLay.Size()
+		if inBand(data.subY, data.subY+sh, from, to, 12) {
+			p.TextLayout(data.subLay, sc.marginLeft, data.subY, rgbHex(0x7a776f))
+		}
 	}
 }
 

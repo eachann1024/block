@@ -38,6 +38,8 @@ type pressDecoData struct {
 	badgeLay   *ui.TextLayout
 	badgeRect  ui.Rect
 	badgeRuleY float32
+	subLay     *ui.TextLayout
+	subY       float32
 	toc        *pressTOCBox
 	quoteMark  *ui.TextLayout
 }
@@ -91,9 +93,32 @@ func pressScene(sc *exportScene) {
 		data.badgeRect = ui.Rect{X: sc.marginLeft, Y: badgeY, W: bw + 16, H: bh + 6}
 		data.badgeRuleY = badgeY + data.badgeRect.H*0.5
 		shiftTitleAndBody(sc, data.badgeRect.H+14)
+
+		// 2b. Optional AI subtitle below title.
+		if sc.ai != nil && strings.TrimSpace(sc.ai.Subtitle) != "" {
+			sf := ui.Font{Family: fontSerif, Size: 15, Italic: true, LineHeight: 1.45}
+			data.subLay = ui.ShapeRichTextWith([]ui.Span{{
+				Text:   strings.TrimSpace(sc.ai.Subtitle),
+				Font:   fontSerif,
+				Size:   15,
+				Italic: true,
+				Color:  sec,
+			}}, sf, ui.TextShape{Width: sc.contentWidth})
+			_, sh := data.subLay.Size()
+			data.subY = sc.title.textY + sc.title.h + 10
+			if sc.title.bottomY > data.subY {
+				data.subY = sc.title.bottomY + 4
+			}
+			if len(sc.blocks) > 0 {
+				needY := data.subY + sh + 16
+				if needY > sc.blocks[0].y {
+					shiftBlocksFrom(sc, 0, needY-sc.blocks[0].y)
+				}
+			}
+		}
 	}
 
-	// 3. "要点速览" TOC box before the first H2 when there are >= 2 H2 headings.
+	// 3. "要点速览" TOC box: prefer AI keypoints, else fall back to >= 2 H2 headings.
 	var h2Texts []string
 	firstH2 := -1
 	for i := range sc.blocks {
@@ -108,7 +133,15 @@ func pressScene(sc *exportScene) {
 			}
 		}
 	}
-	if firstH2 >= 0 && len(h2Texts) >= 2 {
+	if sc.ai != nil && len(sc.ai.Keypoints) > 0 && len(sc.blocks) > 0 {
+		insertIdx := firstH2
+		if insertIdx < 0 {
+			insertIdx = 0
+		}
+		toc := buildPressTOC(sc, insertIdx, sc.ai.Keypoints, red, ink)
+		data.toc = toc
+		shiftBlocksFrom(sc, insertIdx, toc.rect.H+22)
+	} else if firstH2 >= 0 && len(h2Texts) >= 2 {
 		toc := buildPressTOC(sc, firstH2, h2Texts, red, ink)
 		data.toc = toc
 		shiftBlocksFrom(sc, firstH2, toc.rect.H+22)
@@ -208,6 +241,14 @@ func pressUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		rx := data.badgeRect.X + data.badgeRect.W + 10
 		if rx < sc.marginLeft+sc.contentWidth {
 			p.Line(rx, data.badgeRuleY, sc.marginLeft+sc.contentWidth, data.badgeRuleY, 1, ruleCol)
+		}
+	}
+
+	// Optional AI subtitle below title
+	if data.subLay != nil {
+		_, sh := data.subLay.Size()
+		if inBand(data.subY, data.subY+sh, from, to, 12) {
+			p.TextLayout(data.subLay, sc.marginLeft, data.subY, rgbHex(0x5a5244))
 		}
 	}
 

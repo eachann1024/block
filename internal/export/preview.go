@@ -28,8 +28,9 @@ type previewCacheEntry struct {
 
 func (c *Controller) previewKeyLocked() string {
 	p := c.renderPrefsLocked()
-	return fmt.Sprintf("%s|%v|%v|%v|%v|%d|%d", c.style, *p.ShowTitle, *p.Watermark,
-		c.useSelection, c.format == model.ExportPNG, c.previewFontEpoch, c.previewDocRev)
+	aiOn := c.format == model.ExportPNG && c.aiDeco && c.aiDecoData != nil
+	return fmt.Sprintf("%s|%v|%v|%v|%v|%v|%d|%d|%d", c.style, *p.ShowTitle, *p.Watermark,
+		c.useSelection, c.format == model.ExportPNG, aiOn, c.aiDecoRev, c.previewFontEpoch, c.previewDocRev)
 }
 
 func (c *Controller) cachedPreviewLocked(key string) (previewCacheEntry, bool) {

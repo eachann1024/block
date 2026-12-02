@@ -2,6 +2,8 @@ package markdown
 
 import (
 	"math"
+	"strconv"
+	"strings"
 
 	"block/internal/model"
 
@@ -16,8 +18,30 @@ func init() {
 	})
 }
 
+const journalKaiFont = "Kaiti SC, STKaiti, KaiTi, serif"
+
+type journalMarginNote struct {
+	lay    *ui.TextLayout
+	textX  float32
+	textY  float32
+	arrowX float32
+	arrowY float32
+	arrowW float32
+	y0, y1 float32
+}
+
+type journalSticker struct {
+	lay *ui.TextLayout
+	cx  float32
+	cy  float32
+	r   float32
+}
+
 type journalDecoData struct {
-	firstImgIdx int
+	firstImgIdx     int
+	firstImgHasNote bool
+	notes           []journalMarginNote
+	sticker         *journalSticker
 }
 
 // journalDecoScene alternates Polaroid tilt and washi tape colours across
@@ -79,7 +103,144 @@ func journalDecoScene(sc *exportScene) {
 		}
 		sc.height += shiftY
 	}
+
+	if sc.ai != nil {
+		buildJournalAIDeco(sc, data)
+	}
 	sc.deco = data
+}
+
+func buildJournalAIDeco(sc *exportScene, data *journalDecoData) {
+	orange := rgbHex(0xe08a1e)
+	rightEdge := sc.marginLeft + sc.contentWidth
+
+	// Index images and H2 headings (1-based) after all Y shifts are finalized.
+	imgBlocks := map[int]int{}
+	h2Blocks := map[int]int{}
+	imgN, h2N := 0, 0
+	for i := range sc.blocks {
+		b := &sc.blocks[i]
+		if b.kind == model.BlockImage && b.img != nil {
+			imgN++
+			imgBlocks[imgN] = i
+		} else if b.kind.IsHeading() && b.headLevel == 2 {
+			h2N++
+			h2Blocks[h2N] = i
+		}
+	}
+
+	// 1. Margin handwritten notes (up to 3), placed only in guaranteed whitespace.
+	noteFont := ui.Font{Family: journalKaiFont, Size: 13, LineHeight: 1.35}
+	for _, n := range sc.ai.Notes {
+		if len(data.notes) >= 3 {
+			break
+		}
+		txt := strings.TrimSpace(n.Text)
+		if txt == "" {
+			continue
+		}
+		parts := strings.SplitN(strings.ToLower(strings.TrimSpace(n.Anchor)), ":", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		ord, err := strconv.Atoi(parts[1])
+		if err != nil || ord <= 0 {
+			continue
+		}
+		switch parts[0] {
+		case "image":
+			idx, ok := imgBlocks[ord]
+			if !ok {
+				continue
+			}
+			b := sc.blocks[idx]
+			f := b.frame
+			if f.W <= 0 {
+				f = b.img.dst
+			}
+			avail := rightEdge - (f.X + f.W)
+			if avail < 96 {
+				continue
+			}
+			textW := minFloat32(avail-18, 128)
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: txt, Font: journalKaiFont, Size: 13, Color: orange,
+			}}, noteFont, ui.TextShape{Width: textW})
+			_, lh := lay.Size()
+			ax := f.X + f.W + 8
+			ay := f.Y + f.H*0.24
+			data.notes = append(data.notes, journalMarginNote{
+				lay:    lay,
+				textX:  ax + 6,
+				textY:  ay - lh - 4,
+				arrowX: ax,
+				arrowY: ay,
+				arrowW: minFloat32(64, avail-16),
+				y0:     ay - lh - 8,
+				y1:     ay + 40,
+			})
+			if idx == data.firstImgIdx {
+				data.firstImgHasNote = true
+			}
+		case "h2":
+			idx, ok := h2Blocks[ord]
+			if !ok {
+				continue
+			}
+			b := sc.blocks[idx]
+			if b.layout == nil {
+				continue
+			}
+			maxRight := b.textX
+			for _, ln := range b.layout.Lines() {
+				if r := b.textX + ln.Rect.X + ln.Rect.W; r > maxRight {
+					maxRight = r
+				}
+			}
+			avail := rightEdge - maxRight
+			if avail < 110 {
+				continue
+			}
+			arrowW := float32(28)
+			textW := minFloat32(avail-arrowW-18, 140)
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: txt, Font: journalKaiFont, Size: 13, Color: orange,
+			}}, noteFont, ui.TextShape{Width: textW})
+			_, lh := lay.Size()
+			ax := maxRight + 10
+			ay := b.textY + b.h*0.45
+			data.notes = append(data.notes, journalMarginNote{
+				lay:    lay,
+				textX:  ax + arrowW + 6,
+				textY:  ay - lh*0.5,
+				arrowX: ax,
+				arrowY: ay,
+				arrowW: arrowW,
+				y0:     minFloat32(ay-lh*0.5, b.y) - 6,
+				y1:     maxFloat32(ay+lh*0.5, b.y+b.h) + 6,
+			})
+		}
+	}
+
+	// 2. Small circular sticker near the top-right of the title area if whitespace allows.
+	if stickerTxt := strings.TrimSpace(sc.ai.Sticker); stickerTxt != "" && sc.title.present && sc.title.layout != nil {
+		const r = float32(26)
+		cx := rightEdge - r - 6
+		cy := sc.title.textY + minFloat32(sc.title.h*0.5, 24)
+		maxRight := sc.title.textX
+		for _, ln := range sc.title.layout.Lines() {
+			if rx := sc.title.textX + ln.Rect.X + ln.Rect.W; rx > maxRight {
+				maxRight = rx
+			}
+		}
+		if cx-r > maxRight+14 {
+			sf := ui.Font{Family: journalKaiFont, Size: 12, Weight: 700, LineHeight: 1.1}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: stickerTxt, Font: journalKaiFont, Size: 12, Weight: 700, Color: rgbHex(0xb85d19),
+			}}, sf, ui.TextShape{Width: r * 1.8})
+			data.sticker = &journalSticker{lay: lay, cx: cx, cy: cy, r: r}
+		}
+	}
 }
 
 // journalDecoBlock adds the red pushpin on sticky-note quotes and paints
@@ -142,9 +303,47 @@ func journalDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		}
 	}
 
-	// 2. Decorative hand-drawn curved arrow pointing to the first Polaroid image.
+	// 2. Decorative hand-drawn curved arrow pointing to the first Polaroid image
+	// (skipped if an AI margin note already annotates it).
 	data, _ := sc.deco.(*journalDecoData)
-	if data == nil || data.firstImgIdx < 0 || data.firstImgIdx >= len(sc.blocks) {
+	if data == nil {
+		return
+	}
+	col := rgbHex(0xe08a1e)
+
+	if data.sticker != nil && inBand(data.sticker.cy-data.sticker.r, data.sticker.cy+data.sticker.r, from, to, 12) {
+		st := data.sticker
+		p.Transform(ui.Rotation(-8), st.cx, st.cy, func() {
+			circle := (&ui.Path{}).Circle(st.cx, st.cy, st.r)
+			p.FillPath(circle, rgbHex(0xfff3c4))
+			p.StrokePath(circle, 1.4, col)
+			lw, lh := st.lay.Size()
+			p.TextLayout(st.lay, st.cx-lw*0.5, st.cy-lh*0.5, rgbHex(0xb85d19))
+		})
+	}
+
+	for _, mn := range data.notes {
+		if !inBand(mn.y0, mn.y1, from, to, 16) {
+			continue
+		}
+		// Small hand-drawn arrow pointing left toward the anchor.
+		shaft := (&ui.Path{}).
+			MoveTo(mn.arrowX+mn.arrowW, mn.arrowY-4).
+			QuadTo(mn.arrowX+mn.arrowW*0.45, mn.arrowY-10, mn.arrowX+4, mn.arrowY+6)
+		shaft.Cap(ui.RoundCap)
+		p.StrokePath(shaft, 1.8, col)
+
+		head := (&ui.Path{}).
+			MoveTo(mn.arrowX+2, mn.arrowY-2).
+			LineTo(mn.arrowX+3, mn.arrowY+7).
+			LineTo(mn.arrowX+12, mn.arrowY+5)
+		head.Cap(ui.RoundCap).Join(ui.RoundJoin)
+		p.StrokePath(head, 1.8, col)
+
+		p.TextLayout(mn.lay, mn.textX, mn.textY, col)
+	}
+
+	if data.firstImgHasNote || data.firstImgIdx < 0 || data.firstImgIdx >= len(sc.blocks) {
 		return
 	}
 	b := sc.blocks[data.firstImgIdx]
@@ -158,7 +357,6 @@ func journalDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	scale := aw / 110
 	ax := f.X + f.W + 10
 	ay := f.Y + f.H*0.28
-	col := rgbHex(0xe08a1e)
 	shaft := (&ui.Path{}).
 		MoveTo(ax+100*scale, ay+10*scale).
 		CubeTo(ax+70*scale, ay+6*scale, ax+40*scale, ay+20*scale, ax+18*scale, ay+52*scale)

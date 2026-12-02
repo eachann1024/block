@@ -226,6 +226,7 @@ type exportScene struct {
 	vars         templateVars
 	titleText    string
 	now          time.Time
+	ai           *model.ExportAIDeco
 }
 
 type spanStyleOpts struct {
@@ -390,6 +391,7 @@ func toUISpansWith(spans []model.Span, pal PaperThemeSpec, legacy bool, o spanSt
 
 func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) exportScene {
 	sc := buildExportSceneLayout(ctx, doc, notePath, prefs)
+	sc.ai = prefs.AIDecoData
 	if d, ok := themeDecos[sc.pal.Theme]; ok && !sc.legacy && d.Scene != nil && ctx.Err() == nil {
 		d.Scene(&sc)
 	}

@@ -3,6 +3,7 @@ package markdown
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"block/internal/model"
 
@@ -42,7 +43,9 @@ func risoDecoScene(sc *exportScene) {
 
 	if sc.title.present {
 		label := ""
-		if sc.vars.stats.images > 0 {
+		if sc.ai != nil && strings.TrimSpace(sc.ai.Sticker) != "" {
+			label = strings.TrimSpace(sc.ai.Sticker)
+		} else if sc.vars.stats.images > 0 {
 			label = fmt.Sprintf("No.%02d", sc.vars.stats.images)
 		} else if d := sc.vars.expand("{date}"); len(d) >= 5 {
 			label = d[len(d)-5:]
