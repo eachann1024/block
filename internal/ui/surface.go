@@ -285,6 +285,23 @@ func GlassListSelectedSurface(el ui.Element) ui.Element {
 		Border(theme.GlassBorderWidth, g.ListSelectedBorder)
 }
 
+// SlidesSelection reports whether a selected list row should draw
+// SlidingSelectionPill instead of GlassListSelectedSurface: not with the
+// opaque surfaces of Reduce Transparency or Increase Contrast.
+func SlidesSelection(c *ui.Context) bool {
+	return theme.GlassShellEnabled() && !theme.GlassUsesOpaqueSurface(c.Preferences())
+}
+
+// SlidingSelectionPill paints the selected-row capsule as the row's first
+// child; rows sharing match pass the capsule between them, so it slides from
+// the old selection to the new one, as the Finder sidebar's does.
+func SlidingSelectionPill(c *ui.Context, match any) ui.Element {
+	g := theme.Ocean().Glass(false)
+	return ui.Box(c.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		Radius(theme.RadiusListG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
+		IgnoreInput(true).Transition(SelectionPillTransition(match))
+}
+
 // GroupCardSurface styles el as a Liquid Glass grouped block: one solid card per
 // group of related rows, floating on the page ground with theme.GlassGroupGap
 // between neighbours so the ground shows through as breathing room. Content

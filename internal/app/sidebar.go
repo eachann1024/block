@@ -1321,8 +1321,11 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	case menuTarget || iconPickerTarget || hovered:
 		rowBG = hoverBG
 	}
+	slidePill := glassShell && highlighted && !dragOverHere && blockui.SlidesSelection(c)
 	if glassShell {
-		if highlighted && !dragOverHere {
+		if slidePill {
+			// The capsule is drawn as the row's first child so it can slide.
+		} else if highlighted && !dragOverHere {
 			blockui.GlassListSelectedSurface(btn)
 		} else {
 			btn.Background(rowBG).Border(0.5, rowBD)
@@ -1355,6 +1358,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	}
 
 	btn.Children(func() {
+		if slidePill {
+			blockui.SlidingSelectionPill(c, sidebarSelectionMatch{})
+		}
 		if entry.IsDir {
 			chevTarget := float32(0)
 			if r.Expanded {
@@ -2272,3 +2278,7 @@ func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal
 		}
 	})
 }
+
+// sidebarSelectionMatch is the identity the file tree's selection capsule
+// shares between rows, so it slides to the newly opened note.
+type sidebarSelectionMatch struct{}

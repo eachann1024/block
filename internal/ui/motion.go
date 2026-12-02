@@ -419,6 +419,20 @@ func MenuHoverPillTransition() ui.ElementTransition {
 	}
 }
 
+// SelectionPillTransition slides a list's selection capsule to the newly
+// selected row along the rows sharing match; with none to slide from it fades in.
+func SelectionPillTransition(match any) ui.ElementTransition {
+	t := MenuHoverPillTransition()
+	if t.Duration < 0 {
+		return t
+	}
+	t.Match = match
+	t.Animation = &selectionSlideAnim
+	return t
+}
+
+var selectionSlideAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.08}}
+
 // PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars:
 // they bloom in from slightly smaller and softly blurred, and shrink away on close.
 func PopoverSpringTransition() ui.ElementTransition {
