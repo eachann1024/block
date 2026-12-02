@@ -1,7 +1,9 @@
 package smoke
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image/png"
 	"os"
@@ -340,9 +342,25 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "store":
 		ws.OpenSettings(modals.TabAppStore)
-	case "export":
+	case "export", "export-ai":
 		if !ws.OpenExportStage() {
 			return SceneShotResult{}, fmt.Errorf("OpenExportStage returned false for scene %q", scene)
+		}
+		if scene == "export-ai" {
+			ws.Export().SetAIProvider(func() bool { return true }, func(context.Context, string, string) (string, error) {
+				return "", errors.New("HTTP 402 insufficient_balance_error")
+			})
+			ws.Export().ToggleAIDeco()
+			for i := 0; i < 6; i++ {
+				tt.Frame()
+				tt.Advance(50 * time.Millisecond)
+			}
+			if pt, ok := blockui.TargetCenter("export-options"); ok {
+				tt.Scroll(pt.X, pt.Y, 0, 2000)
+				tt.Frame()
+				tt.Advance(300 * time.Millisecond)
+				tt.Frame()
+			}
 		}
 	case "find":
 		tt.Key(ui.Cmd, ui.KeyF)
@@ -375,7 +393,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
 	}
 
 	tt.Frame()

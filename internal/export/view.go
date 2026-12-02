@@ -67,7 +67,8 @@ type Controller struct {
 	aiCacheLoaded bool
 	aiDecoKey     string
 	aiDecoData    *model.ExportAIDeco
-	aiDraft       aiDecoDraft
+	aiHint        string
+	aiGen         uint64
 	aiDecoRev     uint64
 	aiLoading     bool
 	aiErr         string
@@ -269,7 +270,7 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 	c.copied = false
 	c.aiDecoKey = ""
 	c.aiDecoData = nil
-	c.aiDraft = aiDecoDraft{}
+	c.aiHint = ""
 	c.aiLoading = false
 	c.aiErr = ""
 	if c.aiCancel != nil {
@@ -434,7 +435,6 @@ func (c *Controller) SetUseSelection(sel bool) {
 	c.savedPath = ""
 	c.aiDecoKey = ""
 	c.aiDecoData = nil
-	c.aiDraft = aiDecoDraft{}
 	c.aiErr = ""
 	c.ensureAIDecoLocked()
 	c.queuePreviewLocked()
@@ -508,6 +508,7 @@ func (c *Controller) ToggleAIDeco() {
 			c.aiCancel()
 			c.aiCancel = nil
 		}
+		c.aiGen++
 		c.aiLoading = false
 		c.aiErr = ""
 	}
@@ -925,7 +926,7 @@ func (c *Controller) renderSidebar(
 							aiReady := c.isAIReadyLocked()
 							aiLoading := c.aiLoading
 							aiErr := c.aiErr
-							aiDraft := c.aiDraft
+							aiHint := c.aiHint
 							c.mu.Unlock()
 							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
 							aiVal := aiDeco && aiReady
@@ -938,7 +939,7 @@ func (c *Controller) renderSidebar(
 										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 								})
 							} else if aiDeco {
-								c.renderAIDecoFields(ctx, pal, aiLoading, aiErr, aiDraft)
+								c.renderAIDecoPrompt(ctx, pal, aiLoading, aiErr, aiHint)
 							}
 						}
 					})
@@ -1196,10 +1197,34 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 	return changed
 }
 
-func (c *Controller) renderAIDecoFields(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, draft aiDecoDraft) {
-	next := draft
-	edited := false
+func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, hint string) {
+	next := hint
+	regen := false
 	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
+		ui.Row(ctx).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+				ID:          "export-ai-hint",
+				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
+			}).Grow(1).MinWidth(0)
+			if in.Submitted() && !loading {
+				regen = true
+			}
+			z := float32(0)
+			btn := internalui.ActionButtonWithOptions(ctx, internalui.ActionButtonOptions{
+				ID:               "export-ai-regen",
+				Label:            theme.Tr("重新生成", "Regenerate"),
+				Style:            internalui.ButtonSecondary,
+				Loading:          loading,
+				Disabled:         loading,
+				Height:           theme.InputHeight,
+				Pill:             true,
+				Shrink:           &z,
+				SecondaryShellBG: true,
+			})
+			if btn.Clicked() && !loading {
+				regen = true
+			}
+		})
 		if loading {
 			ui.Text(ctx, theme.Tr("生成中…", "Generating…")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).SingleLine()
@@ -1207,40 +1232,13 @@ func (c *Controller) renderAIDecoFields(ctx *ui.Context, pal theme.Palette, load
 			ui.Text(ctx, errMsg).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
-
-		renderField := func(id, label, placeholder string, val *string, multi bool, h float32) {
-			ui.Column(ctx).FillWidth().Gap(4).Children(func() {
-				ui.Text(ctx, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
-				before := *val
-				if multi {
-					internalui.TextArea(ctx, val, internalui.TextAreaOptions{
-						ID:          id,
-						Placeholder: placeholder,
-						Height:      h,
-					}).FillWidth()
-				} else {
-					internalui.TextInput(ctx, val, internalui.TextInputOptions{
-						ID:          id,
-						Placeholder: placeholder,
-						Height:      h,
-					}).FillWidth()
-				}
-				if *val != before {
-					edited = true
-				}
-			})
-		}
-
-		renderField("export-ai-summary", theme.Tr("摘要", "Summary"), theme.Tr("一句话摘要", "Short summary"), &next.summary, true, 54)
-		renderField("export-ai-subtitle", theme.Tr("副标题", "Subtitle"), theme.Tr("报纸 / 杂志副标题", "Editorial subtitle"), &next.subtitle, false, theme.InputHeight)
-		renderField("export-ai-sticker", theme.Tr("贴纸", "Sticker"), theme.Tr("2–4 字短词", "Short badge"), &next.sticker, false, theme.InputHeight)
-		renderField("export-ai-notes", theme.Tr("批注（每条一行）", "Notes (one per line)"), "image:1 重点截图", &next.notes, true, 54)
-		renderField("export-ai-keypoints", theme.Tr("要点（每条一行）", "Keypoints (one per line)"), theme.Tr("每行一条要点", "One takeaway per line"), &next.keypoints, true, 64)
 	})
-	if edited {
+	if next != hint || regen {
 		c.mu.Lock()
-		c.aiDraft = next
-		c.applyAIDraftEditLocked()
+		c.aiHint = next
+		if regen {
+			c.regenerateAIDecoLocked()
+		}
 		c.mu.Unlock()
 		c.notifyRedraw()
 	}

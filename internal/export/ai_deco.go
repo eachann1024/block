@@ -32,15 +32,6 @@ type aiDecoDiskCache struct {
 	Entries map[string]aiDecoCacheEntry `json:"entries"`
 }
 
-// aiDecoDraft holds the editable text fields shown in the export sidebar.
-type aiDecoDraft struct {
-	summary   string
-	subtitle  string
-	sticker   string
-	notes     string // one per line: "anchor: text" or "image:1 批注"
-	keypoints string // one per line
-}
-
 func (c *Controller) SetAIProvider(readyFn func() bool, completeFn func(ctx context.Context, systemPrompt, userPrompt string) (string, error)) {
 	c.mu.Lock()
 	c.aiReadyFn = readyFn
@@ -257,56 +248,6 @@ func isAIDecoEmpty(d model.ExportAIDeco) bool {
 	return d.Summary == "" && d.Subtitle == "" && d.Sticker == "" && len(d.Notes) == 0 && len(d.Keypoints) == 0
 }
 
-func aiDecoToDraft(d *model.ExportAIDeco) aiDecoDraft {
-	if d == nil {
-		return aiDecoDraft{}
-	}
-	var notesLines []string
-	for _, n := range d.Notes {
-		if n.Anchor != "" && n.Text != "" {
-			notesLines = append(notesLines, n.Anchor+" "+n.Text)
-		}
-	}
-	return aiDecoDraft{
-		summary:   d.Summary,
-		subtitle:  d.Subtitle,
-		sticker:   d.Sticker,
-		notes:     strings.Join(notesLines, "\n"),
-		keypoints: strings.Join(d.Keypoints, "\n"),
-	}
-}
-
-func draftToAIDeco(dr aiDecoDraft) *model.ExportAIDeco {
-	var parsed model.ExportAIDeco
-	parsed.Summary = dr.summary
-	parsed.Subtitle = dr.subtitle
-	parsed.Sticker = dr.sticker
-	for _, line := range strings.Split(dr.notes, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		// Accept "image:1 批注", "image:1: 批注", "h2:2 批注"
-		fields := strings.Fields(line)
-		if len(fields) >= 2 {
-			anchor := strings.TrimRight(fields[0], ":：")
-			text := strings.TrimSpace(strings.TrimPrefix(line, fields[0]))
-			text = strings.TrimLeft(text, ":： ")
-			parsed.Notes = append(parsed.Notes, model.ExportAINote{Anchor: anchor, Text: text})
-		}
-	}
-	for _, line := range strings.Split(dr.keypoints, "\n") {
-		if t := strings.TrimSpace(line); t != "" {
-			parsed.Keypoints = append(parsed.Keypoints, t)
-		}
-	}
-	cleaned := sanitizeAIDeco(parsed)
-	if isAIDecoEmpty(cleaned) {
-		return nil
-	}
-	return &cleaned
-}
-
 func cloneAIDeco(d *model.ExportAIDeco) *model.ExportAIDeco {
 	if d == nil {
 		return nil
@@ -321,7 +262,14 @@ func cloneAIDeco(d *model.ExportAIDeco) *model.ExportAIDeco {
 	return &cp
 }
 
-func buildAIDecoPrompts(lang, promptBody string) (string, string) {
+func buildAIDecoPrompts(lang, promptBody, hint string) (string, string) {
+	if h := truncateRunes(hint, 200); h != "" {
+		if lang == "en" {
+			promptBody += "\n\nExtra request from the user: " + h
+		} else {
+			promptBody += "\n\n用户额外要求：" + h
+		}
+	}
 	if lang == "en" {
 		sys := `You write concise editorial accents for a note export card. Reply with ONLY valid JSON matching:
 {"summary":"<=60 chars","subtitle":"<=20 chars","sticker":"<=4 chars","notes":[{"anchor":"image:1 or h2:2","text":"<=10 chars"}],"keypoints":["<=14 chars"]}
@@ -363,17 +311,39 @@ func (c *Controller) ensureAIDecoLocked() {
 		cp := cloneAIDeco(&entry.Data)
 		c.aiDecoKey = key
 		c.aiDecoData = cp
-		c.aiDraft = aiDecoToDraft(cp)
 		c.aiLoading = false
 		c.aiErr = ""
 		c.aiDecoRev++
 		return
 	}
 
-	if !c.isAIReadyLocked() {
+	if c.aiLoading && c.aiDecoKey == key {
 		return
 	}
-	if c.aiLoading && c.aiDecoKey == key {
+	c.startAIDecoGenLocked(key, lang, promptBody, "")
+}
+
+// regenerateAIDecoLocked skips the cache and asks the AI again, carrying the
+// user's optional request from the sidebar input.
+func (c *Controller) regenerateAIDecoLocked() {
+	if !c.aiDeco || !formatSupportsAIDeco(c.format) || !c.open {
+		return
+	}
+	doc := c.activeDocLocked()
+	if doc == nil {
+		return
+	}
+	fullText, promptBody := buildAIDecoSource(c.title, doc)
+	if fullText == "" {
+		return
+	}
+	lang := aiDecoLang()
+	c.loadAIDecoCacheLocked()
+	c.startAIDecoGenLocked(aiDecoCacheKey(fullText, lang), lang, promptBody, c.aiHint)
+}
+
+func (c *Controller) startAIDecoGenLocked(key, lang, promptBody, hint string) {
+	if !c.isAIReadyLocked() {
 		return
 	}
 	if c.aiCancel != nil {
@@ -382,10 +352,12 @@ func (c *Controller) ensureAIDecoLocked() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	c.aiCancel = cancel
 	c.aiDecoKey = key
+	c.aiGen++
+	gen := c.aiGen
 	c.aiLoading = true
 	c.aiErr = ""
 	completeFn := c.aiCompleteFn
-	sysPrompt, userPrompt := buildAIDecoPrompts(lang, promptBody)
+	sysPrompt, userPrompt := buildAIDecoPrompts(lang, promptBody, hint)
 
 	go func() {
 		raw, err := completeFn(ctx, sysPrompt, userPrompt)
@@ -397,20 +369,19 @@ func (c *Controller) ensureAIDecoLocked() {
 		}
 
 		c.mu.Lock()
-		if !c.open || c.aiDecoKey != key {
+		if !c.open || c.aiDecoKey != key || c.aiGen != gen {
 			c.mu.Unlock()
 			return
 		}
 		c.aiCancel = nil
 		c.aiLoading = false
 		if err != nil || parsed == nil {
-			c.aiErr = theme.Tr("生成失败，已用通用版本", "Generation failed, using default")
+			c.aiErr = theme.Tr("生成失败：", "Generation failed: ") + aiDecoErrReason(err)
 			c.mu.Unlock()
 			c.notifyRedraw()
 			return
 		}
 		c.aiDecoData = parsed
-		c.aiDraft = aiDecoToDraft(parsed)
 		c.aiErr = ""
 		c.aiDecoRev++
 		c.aiCache[key] = aiDecoCacheEntry{
@@ -426,23 +397,23 @@ func (c *Controller) ensureAIDecoLocked() {
 	}()
 }
 
-// applyAIDraftEditLocked commits user edits from the sidebar inputs into aiDecoData and cache.
-func (c *Controller) applyAIDraftEditLocked() {
-	d := draftToAIDeco(c.aiDraft)
-	c.aiDecoData = d
-	c.aiDecoRev++
-	c.aiErr = ""
-	if c.aiDecoKey != "" {
-		c.loadAIDecoCacheLocked()
-		if d != nil {
-			c.aiCache[c.aiDecoKey] = aiDecoCacheEntry{
-				Data:      *cloneAIDeco(d),
-				UpdatedAt: time.Now().Unix(),
-			}
-			c.saveAIDecoCacheLocked()
-		}
+// aiDecoErrReason turns a provider/parse error into a short human reason.
+func aiDecoErrReason(err error) string {
+	if err == nil {
+		return theme.Tr("没有可用内容", "nothing usable")
 	}
-	c.exportDataRev++
-	clear(c.cachedExports)
-	c.queuePreviewLocked()
+	low := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(low, "402") || strings.Contains(low, "balance") || strings.Contains(low, "quota"):
+		return theme.Tr("AI 账户余额不足", "AI account out of balance")
+	case strings.Contains(low, "401") || strings.Contains(low, "403") || strings.Contains(low, "api key") || strings.Contains(low, "密钥"):
+		return theme.Tr("密钥无效", "invalid API key")
+	case strings.Contains(low, "deadline") || strings.Contains(low, "timeout") || strings.Contains(low, "timed out"):
+		return theme.Tr("请求超时", "timed out")
+	case strings.Contains(low, "invalid character") || strings.Contains(low, "unexpected end") ||
+		strings.Contains(low, "no usable") || strings.Contains(low, "empty response") || strings.Contains(low, "cannot unmarshal"):
+		return theme.Tr("AI 返回格式不对", "unexpected AI reply")
+	default:
+		return truncateRunes(err.Error(), 40)
+	}
 }
