@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -266,8 +267,27 @@ func exportTableTint(t *model.TableData, row, col int, pal PaperThemeSpec) (ui.C
 }
 
 // imageCaptionSide keeps a narrow figure readable on small paper widths.
+// exportCaption 返回图片导出时可用作图注的文字。粘贴/生成图片自带的
+// 占位 alt（image、图片、文件名等）不算图注，导出时一律不显示。
+func exportCaption(alt string) string {
+	a := strings.TrimSpace(alt)
+	switch strings.ToLower(a) {
+	case "", "image", "img", "图片", "图像", "pasted image", "screenshot", "截图":
+		return ""
+	}
+	if !strings.ContainsAny(a, " \t") {
+		if ext := strings.ToLower(path.Ext(a)); ext != "" {
+			switch ext {
+			case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".heic", ".avif", ".tif", ".tiff":
+				return ""
+			}
+		}
+	}
+	return a
+}
+
 func imageCaptionSide(style ImageStyle, alt string, width float32) float32 {
-	if !style.Caption || strings.TrimSpace(alt) == "" || width < 260 {
+	if !style.Caption || exportCaption(alt) == "" || width < 260 {
 		return 0
 	}
 	return style.CaptionSide

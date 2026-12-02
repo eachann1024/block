@@ -475,7 +475,7 @@ func renderDOCXPicture(b *model.Block, raw []byte, ext string, cfg image.Config,
 	run := assets.addImage(raw, ext, targetW, targetH, b.ImageAlt, crop, is)
 	figure := `<w:p><w:pPr><w:keepNext/><w:spacing w:after="0"/></w:pPr>` + run + "</w:p>"
 	caption := ""
-	if alt := strings.TrimSpace(b.ImageAlt); alt != "" && is.Caption {
+	if alt := exportCaption(b.ImageAlt); alt != "" && is.Caption {
 		alt = strings.ReplaceAll(is.CaptionPrefix, "{n}", fmt.Sprintf("%02d", ord)) + alt
 		jc := "left"
 		if is.CaptionCenter {

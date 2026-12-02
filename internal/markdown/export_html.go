@@ -1718,7 +1718,7 @@ func renderHTMLFigure(out *strings.Builder, b *model.Block, notePath string, ord
 	if is.Offset > 0 && is.Border.A > 0 {
 		out.WriteString("</div>")
 	}
-	if capText := strings.TrimSpace(b.ImageAlt); capText != "" && is.Caption {
+	if capText := exportCaption(b.ImageAlt); capText != "" && is.Caption {
 		if is.CaptionPrefix != "" {
 			capText = strings.ReplaceAll(is.CaptionPrefix, "{n}", fmt.Sprintf("%02d", max(ord, 1))) + capText
 		}

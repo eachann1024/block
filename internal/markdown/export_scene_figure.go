@@ -66,7 +66,7 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	}
 	var capLay *ui.TextLayout
 	capH := float32(0)
-	alt := strings.TrimSpace(b.ImageAlt)
+	alt := exportCaption(b.ImageAlt)
 	if is.Caption && alt != "" && pb.img != nil {
 		text := alt
 		if is.CaptionPrefix != "" {
