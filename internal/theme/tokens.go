@@ -119,7 +119,7 @@ const (
 	TitleBarTitleMaxWidth float32 = 240
 
 	// Settings pages: centred content column, flat sections with hairline rows.
-	SettingsContentMaxWidth float32 = 880
+	SettingsContentMaxWidth float32 = 740
 	// Below-paragraph annotation card content measure.
 	AnnotBelowContentMaxWidth float32 = 600
 	SettingsRowHeight         float32 = 40

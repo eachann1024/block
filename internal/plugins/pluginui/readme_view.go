@@ -422,7 +422,7 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 		// The embedded editor uses this as a budget. The page itself flexes within Settings.
 		pageW = theme.SettingsContentMaxWidth
 		if winW, _ := c.Size(); winW > 0 {
-			pad := theme.SettingsPagePad
+			pad := theme.SettingsPagePadX
 			if winW <= theme.SettingsContentMaxWidth {
 				pad = theme.SettingsPagePadNarrow
 			}

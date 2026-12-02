@@ -966,7 +966,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		}
 	})
 
-	padX := theme.SettingsPagePad
+	padX := theme.SettingsPagePadX
 	if glassShell {
 		if winW, _ := c.Size(); winW > 0 && winW <= theme.SettingsContentMaxWidth {
 			padX = theme.SettingsPagePadNarrow
