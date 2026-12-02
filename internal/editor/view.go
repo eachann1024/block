@@ -2813,23 +2813,41 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 			omitted = len(rows) - (maxPreviewCSVDataRows + 1)
 			rows = rows[:maxPreviewCSVDataRows+1]
 		}
-		if omitted > 0 {
-			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
-				grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border).FillWidth()
+		maxCols := 0
+		for _, row := range rows {
+			maxCols = max(maxCols, len(row))
+		}
+		renderCSVTable := func() {
+			drawGrid := func(minW float32) {
+				grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border)
+				if minW > 0 {
+					grid.MinWidth(minW)
+				} else {
+					grid.FillWidth()
+				}
 				if appUi.IsProbeEnabled() {
 					appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
 				}
 				renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
+			}
+			if maxCols > 6 {
+				minW := float32(maxCols) * 80 * s.zoom()
+				appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().Children(func() {
+					drawGrid(minW)
+				})
+				return
+			}
+			drawGrid(0)
+		}
+		if omitted > 0 {
+			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
+				renderCSVTable()
 				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 行", "%d more rows omitted"), omitted)).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 			})
 			return
 		}
-		grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border).FillWidth()
-		if appUi.IsProbeEnabled() {
-			appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
-		}
-		renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
+		renderCSVTable()
 		return
 	}
 

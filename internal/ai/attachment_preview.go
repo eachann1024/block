@@ -359,21 +359,28 @@ func (c *Controller) renderMessageImageTile(
 func (c *Controller) renderComposerAttachments(cUI *ui.Context, pal theme.Palette, atts []model.Attachment) {
 	images, files := splitAttachmentsByKind(atts)
 	ais := pal.AISurface()
+	_, vpH := cUI.Size()
+	maxAttH := float32(152)
+	if vpH > 0 {
+		maxAttH = min(max(vpH*0.22, 96), 180)
+	}
 
-	if len(images) > 0 {
-		ui.Row(cUI.Key("ai-composer-att-images")).FillWidth().Gap(theme.Space8).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
-			for _, ia := range images {
-				c.renderComposerImageTile(cUI, pal, ais, ia.idx, ia.att)
-			}
-		})
-	}
-	if len(files) > 0 {
-		ui.Row(cUI.Key("ai-composer-att-files")).FillWidth().Gap(theme.Space6).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
-			for _, fa := range files {
-				c.renderComposerFileChip(cUI, pal, ais, fa.idx, fa.att)
-			}
-		})
-	}
+	bui.Scroll(cUI.Key("ai-composer-att-scroll")).Column().FillWidth().MaxHeight(maxAttH).Children(func() {
+		if len(images) > 0 {
+			ui.Row(cUI.Key("ai-composer-att-images")).FillWidth().Gap(theme.Space8).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
+				for _, ia := range images {
+					c.renderComposerImageTile(cUI, pal, ais, ia.idx, ia.att)
+				}
+			})
+		}
+		if len(files) > 0 {
+			ui.Row(cUI.Key("ai-composer-att-files")).FillWidth().Gap(theme.Space6).Wrap().Padding(0, 0, theme.Space4, 0).Children(func() {
+				for _, fa := range files {
+					c.renderComposerFileChip(cUI, pal, ais, fa.idx, fa.att)
+				}
+			})
+		}
+	})
 }
 
 func (c *Controller) renderComposerImageTile(cUI *ui.Context, pal theme.Palette, ais theme.AISurfaceColors, idx int, att model.Attachment) {

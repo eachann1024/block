@@ -277,6 +277,9 @@ func main() {
 				_ = ws.QuickNote().Flush()
 				return
 			}
+			if ws.Modals().HasActiveModal() || ws.Modals().IsSettingsOpen() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
+				return
+			}
 			ws.SaveActiveDocument()
 		},
 		OnQuickNote: func() {

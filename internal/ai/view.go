@@ -888,8 +888,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 
 	// Keep a consistent default minimum height across backends so switching
 	// providers or filtering never shifts the popover under the cursor.
-	listMaxH := listPadY*2 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
-	overhead := headerH + footerH + sepW
+	listMaxH := theme.Space6 + theme.Space8 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
+	overhead := headerH + footerH + sepW + 2
 	effectiveListH := min(listMaxH, max(maxH-overhead, 64))
 	popH := min(effectiveListH+overhead, maxH)
 
@@ -1168,7 +1168,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						}
 					}
 					deckList.Children(func() {
-						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8, 48)
+						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
 						if len(visible) == 0 {
 							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
 								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
@@ -3426,7 +3426,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						}
 					}
 					models.Children(func() {
-						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8, 48)
+						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
 						if len(configuredOrder) == 0 {
 							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
 								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)

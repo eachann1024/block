@@ -2,8 +2,10 @@ package app
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -569,11 +571,11 @@ func (s *TabSurface) Render(
 			}
 			s.reparseSVG()
 			c.Key("svg-preview-stage")
-			stage := blockui.Scroll(c).Fill().Background(previewBG)
+			stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
 			blockui.Probe(stage, "svg-preview-stage")
 			stage.Children(func() {
 				vpW, vpH := previewStageSize(c, stage)
-				ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+				ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
 					card := ui.Column(c).Padding(theme.Space24).Center().Gap(theme.Space10)
 					if glassShell {
 						blockui.GroupCardSurface(card)
@@ -614,11 +616,11 @@ func (s *TabSurface) Render(
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")
-		stage := blockui.Scroll(c).Fill().Background(previewBG)
+		stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
 		blockui.Probe(stage, "image-preview-stage")
 		stage.Children(func() {
 			vpW, vpH := previewStageSize(c, stage)
-			ui.Column(c).FillWidth().MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+			ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
 				card := ui.Column(c).Padding(theme.Space16).Center().Gap(theme.Space10)
 				if glassShell {
 					blockui.GroupCardSurface(card)
@@ -702,6 +704,12 @@ type PageHistoryView struct {
 	cleanCachedText string
 	cleanCachedDoc  *model.Doc
 	previewScroll   ui.ScrollState
+	timelineScroll  ui.ScrollState
+	revealSelected  bool
+	diffHeights     []float32
+	diffPrefix      []float32
+	diffWidthBucket int
+	diffCacheID     string
 }
 
 // HistoryToast represents the undoable banner shown at the top of the note after restoring a snapshot.
@@ -749,6 +757,12 @@ func (h *PageHistoryView) OpenForNote(
 	h.cleanCachedText = ""
 	h.cleanCachedDoc = nil
 	h.previewScroll = ui.ScrollState{}
+	h.timelineScroll = ui.ScrollState{}
+	h.revealSelected = false
+	h.diffHeights = nil
+	h.diffPrefix = nil
+	h.diffWidthBucket = 0
+	h.diffCacheID = ""
 	if len(h.Entries) > 0 {
 		h.SelectVersion(h.Entries[0].ID, loadSnap, diffFn)
 	}
@@ -840,6 +854,7 @@ func (h *PageHistoryView) Navigate(
 	}
 	if h.Entries[next].ID != h.SelectedID {
 		h.SelectVersion(h.Entries[next].ID, loadSnap, diffFn)
+		h.revealSelected = true
 	}
 }
 
@@ -1039,22 +1054,38 @@ func (h *PageHistoryView) Render(
 							return
 						}
 						const estDiffRowPitch float32 = 34
-						firstIdx, lastIdx := 0, len(h.DiffLines)
-						if len(h.DiffLines) > 160 && !blockui.IsProbeEnabled() {
+						const diffRowGap float32 = 8
+						nDiff := len(h.DiffLines)
+						widthBucket := int(previewBounds.W) / 8
+						if len(h.diffHeights) != nDiff || h.diffCacheID != h.SelectedID || h.diffWidthBucket != widthBucket {
+							h.diffCacheID = h.SelectedID
+							h.diffWidthBucket = widthBucket
+							h.diffHeights = make([]float32, nDiff)
+							h.diffPrefix = make([]float32, nDiff+1)
+							for i := 0; i < nDiff; i++ {
+								h.diffHeights[i] = estDiffRowPitch
+								h.diffPrefix[i+1] = h.diffPrefix[i] + estDiffRowPitch
+							}
+						}
+						firstIdx, lastIdx := 0, nDiff
+						if nDiff > 160 && !blockui.IsProbeEnabled() {
 							vpH := previewBounds.H
 							if vpH <= 0 {
 								vpH = 900
 							}
 							scrollY := max(h.previewScroll.Y, 0)
-							firstIdx = max(int((scrollY-400)/estDiffRowPitch), 0)
-							lastIdx = min(int((scrollY+vpH+400)/estDiffRowPitch)+1, len(h.DiffLines))
-							if firstIdx >= lastIdx {
-								firstIdx = max(lastIdx-1, 0)
+							topTarget := max(scrollY-400, 0)
+							botTarget := scrollY + vpH + 400
+							firstIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i+1] > topTarget })
+							lastIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i] >= botTarget })
+							if lastIdx <= firstIdx {
+								lastIdx = min(firstIdx+1, nDiff)
 							}
 						}
 						if firstIdx > 0 {
-							ui.Box(c.Key("hist-diff-top")).FillWidth().Height(max(float32(firstIdx)*estDiffRowPitch-8, 0))
+							ui.Box(c.Key("hist-diff-top")).FillWidth().Height(max(h.diffPrefix[firstIdx]-diffRowGap, 0))
 						}
+						heightChanged := false
 						for ix := firstIdx; ix < lastIdx; ix++ {
 							dl := h.DiffLines[ix]
 							c.Key(fmt.Sprintf("hist-diff-%d", ix))
@@ -1075,9 +1106,22 @@ func (h *PageHistoryView) Render(
 							row.Children(func() {
 								ui.Text(c, prefix+dl.Text).Font(codeFont).FontSize(theme.FontBody).LineHeight(1.5).TextColor(fg).Grow(1).MinWidth(0)
 							})
+							if rb := row.Bounds(); rb.H > 0 {
+								measured := rb.H + diffRowGap
+								if math.Abs(float64(measured-h.diffHeights[ix])) > 0.5 {
+									h.diffHeights[ix] = measured
+									heightChanged = true
+								}
+							}
 						}
-						if rem := len(h.DiffLines) - lastIdx; rem > 0 {
-							ui.Box(c.Key("hist-diff-bot")).FillWidth().Height(max(float32(rem)*estDiffRowPitch-8, 0))
+						if heightChanged {
+							for i := firstIdx; i < nDiff; i++ {
+								h.diffPrefix[i+1] = h.diffPrefix[i] + h.diffHeights[i]
+							}
+						}
+						if lastIdx < nDiff {
+							botH := h.diffPrefix[nDiff] - h.diffPrefix[lastIdx]
+							ui.Box(c.Key("hist-diff-bot")).FillWidth().Height(max(botH-diffRowGap, 0))
 						}
 					})
 				})
@@ -1099,7 +1143,7 @@ func (h *PageHistoryView) Render(
 					ui.Text(c, fmt.Sprintf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries))).
 						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 				})
-				blockui.Scroll(c).Grow(1).MinHeight(0).FillWidth().Padding(8).Children(func() {
+				blockui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(8).Children(func() {
 					ui.Column(c).FillWidth().Gap(4).Children(func() {
 						for ix, entry := range h.Entries {
 							entry := entry
@@ -1113,6 +1157,10 @@ func (h *PageHistoryView) Render(
 							btn := ui.ButtonBase(c).FillWidth().Padding(8, 10, 8, 10).Radius(theme.RadiusMD).
 								Cursor(ui.CursorPointer).Label(lbl).
 								Transition(blockui.CascadeItemTransition(ix, true))
+							if sel && h.revealSelected {
+								btn.ScrollIntoView()
+								h.revealSelected = false
+							}
 							rowHover := btn.Hovered()
 							rowPress := btn.Pressed()
 							rowBG := ui.Transparent
