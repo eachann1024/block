@@ -49,7 +49,7 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 					}
 					if glassShell {
 						btn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).Shrink(0)
-						if hovered || pressed || btn.Focused() {
+						if hovered || pressed || btn.FocusVisible() {
 							blockui.GlassControlSurface(btn, hovered, pressed, false)
 						}
 					} else {

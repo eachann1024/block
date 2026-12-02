@@ -588,7 +588,7 @@ func renderTitlebarGhostAction(ctx *ui.Context, opts titlebarGhostActionOpts) ui
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		btn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).Shrink(1).MinWidth(0)
-		if hov || prs || btn.Focused() {
+		if hov || prs || btn.FocusVisible() {
 			bui.GlassControlSurface(btn, hov, prs, false)
 		}
 		fg = pal.GlassTextColor(fg, pal.Glass(false).ControlBG)

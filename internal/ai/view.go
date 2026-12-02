@@ -1324,7 +1324,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 									Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(chevLbl + " " + p.Name)
 								if glassShell {
 									chevBtn.Radius(theme.RadiusPill).Expanded(isExpanded)
-									if chevBtn.Hovered() || chevBtn.Pressed() || chevBtn.Focused() {
+									if chevBtn.Hovered() || chevBtn.Pressed() || chevBtn.FocusVisible() {
 										bui.GlassControlSurface(chevBtn, chevBtn.Hovered(), chevBtn.Pressed(), isExpanded)
 									}
 								} else if chevBtn.Hovered() {

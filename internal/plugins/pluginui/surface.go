@@ -243,7 +243,7 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 						}
 						if glassShell {
 							hdr.Radius(theme.RadiusListG)
-							if hdr.Hovered() || hdr.Pressed() || hdr.Focused() {
+							if hdr.Hovered() || hdr.Pressed() || hdr.FocusVisible() {
 								bui.GlassControlSurface(hdr, hdr.Hovered(), hdr.Pressed(), false).Radius(theme.RadiusListG)
 							}
 						} else {
