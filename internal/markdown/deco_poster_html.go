@@ -126,19 +126,32 @@ func posterHTMLBlock(_ *htmlDecoCtx, b *model.Block, _ int, st *htmlRenderState)
 }
 
 func posterHTMLEnd(c *htmlDecoCtx) string {
+	if !c.Watermark {
+		return ""
+	}
 	seed := c.Vars.expand("{title}") + "|" + c.Vars.expand("{date}")
 	bars, totalW := buildPosterBarcode(seed, 112)
 	if len(bars) == 0 {
 		return ""
 	}
+	wm := c.Vars.expand("{watermark}")
 	var sb strings.Builder
-	sb.WriteString(`<div class="dk-poster-barcode"><a class="dk-poster-barcode-inner" href="` + posterSiteURL + `" target="_blank" rel="noopener">`)
+	sb.WriteString(`<div class="dk-poster-barcode">`)
+	if wm == posterSiteLabel {
+		sb.WriteString(`<a class="dk-poster-barcode-inner" href="` + posterSiteURL + `" target="_blank" rel="noopener">`)
+	} else {
+		sb.WriteString(`<div class="dk-poster-barcode-inner">`)
+	}
 	sb.WriteString(fmt.Sprintf(`<svg width="%.0f" height="18" viewBox="0 0 %.1f 18" fill="#141414" aria-hidden="true">`, totalW, totalW))
 	for _, bar := range bars {
 		sb.WriteString(fmt.Sprintf(`<rect x="%.1f" y="0" width="%.1f" height="18"/>`, bar.x, bar.w))
 	}
 	sb.WriteString(`</svg>`)
-	sb.WriteString(`<span class="dk-poster-barcode-label">` + escapeHTMLText(posterSiteLabel) + `</span>`)
-	sb.WriteString(`</a></div>`)
+	sb.WriteString(`<span class="dk-poster-barcode-label">` + escapeHTMLText(wm) + `</span>`)
+	if wm == posterSiteLabel {
+		sb.WriteString(`</a></div>`)
+	} else {
+		sb.WriteString(`</div></div>`)
+	}
 	return sb.String()
 }

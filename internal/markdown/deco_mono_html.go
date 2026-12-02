@@ -83,5 +83,8 @@ func monoHTMLBlock(c *htmlDecoCtx, b *model.Block, idx int, st *htmlRenderState)
 }
 
 func monoHTMLEnd(c *htmlDecoCtx) string {
+	if !c.Watermark {
+		return ""
+	}
 	return `<div class="dk-mono-fleuron" aria-hidden="true">❦</div>`
 }

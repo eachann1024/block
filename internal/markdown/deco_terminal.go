@@ -19,13 +19,15 @@ func init() {
 }
 
 type terminalDecoData struct {
-	titleBarH  float32
-	statusBarH float32
-	promptY    float32
-	endPromptY float32
-	fileName   string
-	wordCount  int
-	imgHeaders map[int]terminalImgHeader
+	titleBarH     float32
+	statusBarH    float32
+	promptY       float32
+	endPromptY    float32
+	fileName      string
+	wordCount     int
+	showWatermark bool
+	watermarkText string
+	imgHeaders    map[int]terminalImgHeader
 }
 
 type terminalImgHeader struct {
@@ -120,6 +122,8 @@ func terminalSceneDeco(sc *exportScene) {
 	data.endPromptY = sc.bodyBottom + 14
 
 	// Hide default footer; we draw the vim status bar pinned to the bottom of cardRect.
+	data.showWatermark = sc.footer.present
+	data.watermarkText = sc.vars.expand("{watermark}")
 	sc.footer.present = false
 
 	// Resize cardRect and page height cleanly.
@@ -465,11 +469,15 @@ func terminalOverDeco(p *ui.Painter, sc *exportScene, from, to float32) {
 			p.TextLayout(pLay, cr.X+cr.W-pctW, barY+(data.statusBarH-ph)*0.5, pathCol)
 
 			infoTxt := fmt.Sprintf("%d 字 · utf-8", data.wordCount)
+			if data.showWatermark && data.watermarkText != "" {
+				infoTxt = fmt.Sprintf("%s · %s", data.watermarkText, infoTxt)
+			}
+			infoW := maxFloat32(cr.W*0.52, 200)
 			iLay := ui.ShapeRichTextWith([]ui.Span{{
 				Text: infoTxt, Font: fontMonoCJK, Size: 11.5, Color: dimCol,
-			}}, ff, ui.TextShape{Width: 200, Align: ui.End})
+			}}, ff, ui.TextShape{Width: infoW, Align: ui.End})
 			_, ih := iLay.Size()
-			p.TextLayout(iLay, cr.X+cr.W-pctW-212, barY+(data.statusBarH-ih)*0.5, dimCol)
+			p.TextLayout(iLay, cr.X+cr.W-pctW-infoW-12, barY+(data.statusBarH-ih)*0.5, dimCol)
 		})
 	}
 

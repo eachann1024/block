@@ -95,6 +95,7 @@ type Controller struct {
 	savedPath     string
 	copied        bool
 	actionRunning bool
+	inputFocused  bool
 
 	services ui.Services
 
@@ -597,15 +598,21 @@ func (c *Controller) Render(ctx *ui.Context) {
 	}
 	c.mu.Unlock()
 
-	// Keyboard shortcuts: Esc close, Cmd+C copy, Cmd+S save.
-	switch {
-	case ctx.Shortcut(0, ui.KeyEscape):
-		c.Close()
-		return
-	case ctx.Shortcut(ui.Cmd, ui.KeyC):
-		c.triggerCopy()
-	case ctx.Shortcut(ui.Cmd, ui.KeyS):
-		c.triggerSave()
+	// Keyboard shortcuts: Esc close, Cmd+C copy, Cmd+S save (disabled while editing text inputs).
+	c.mu.Lock()
+	inputFocused := c.inputFocused
+	c.inputFocused = false
+	c.mu.Unlock()
+	if !inputFocused {
+		switch {
+		case ctx.Shortcut(0, ui.KeyEscape):
+			c.Close()
+			return
+		case ctx.Shortcut(ui.Cmd, ui.KeyC):
+			c.triggerCopy()
+		case ctx.Shortcut(ui.Cmd, ui.KeyS):
+			c.triggerSave()
+		}
 	}
 
 	c.mu.Lock()
@@ -1239,12 +1246,19 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 
 func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	next := text
+	focused := false
 	ui.Box(ctx).FillWidth().Padding(0, 0, 10, 0).Children(func() {
-		internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+		in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 			ID:          "export-watermark-text",
 			Placeholder: "cooool.top",
 		}).FillWidth()
+		focused = in.Focused()
 	})
+	if focused {
+		c.mu.Lock()
+		c.inputFocused = true
+		c.mu.Unlock()
+	}
 	if next != text {
 		c.SetWatermarkText(next)
 	}
@@ -1253,12 +1267,14 @@ func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, hint string) {
 	next := hint
 	regen := false
+	focused := false
 	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
 		ui.Row(ctx).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 				ID:          "export-ai-hint",
 				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
 			}).Grow(1).MinWidth(0)
+			focused = in.Focused()
 			if in.Submitted() && !loading {
 				regen = true
 			}
@@ -1286,6 +1302,11 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 	})
+	if focused {
+		c.mu.Lock()
+		c.inputFocused = true
+		c.mu.Unlock()
+	}
 	if next != hint || regen {
 		c.mu.Lock()
 		c.aiHint = next

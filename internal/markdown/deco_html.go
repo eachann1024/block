@@ -42,6 +42,7 @@ type htmlDecoCtx struct {
 	Vars      templateVars
 	Title     string
 	ShowTitle bool
+	Watermark bool
 	Width     int
 	Blocks    []model.Block // projected body blocks, in render order
 	d         htmlThemeDeco

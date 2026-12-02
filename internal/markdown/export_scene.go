@@ -1077,9 +1077,13 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 		ruleCol:    orC(fs.RuleColor, pal.Divider),
 		swatches:   fs.Swatches,
 	}
+	sideW := w * 0.6
+	if center != "" {
+		sideW = w * 0.34
+	}
 	var maxH float32
 	if left != "" {
-		out.leftLay = ui.ShapeRichTextWith(makeSpan(left), ff, ui.TextShape{Width: w * 0.6})
+		out.leftLay = ui.ShapeRichTextWith(makeSpan(left), ff, ui.TextShape{Width: sideW})
 		_, lh := out.leftLay.Size()
 		maxH = maxFloat32(maxH, lh)
 	}
@@ -1095,7 +1099,7 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 		maxH = maxFloat32(maxH, ch)
 	}
 	if right != "" {
-		out.rightLay = ui.ShapeRichTextWith(makeSpan(right), ff, ui.TextShape{Width: w * 0.6})
+		out.rightLay = ui.ShapeRichTextWith(makeSpan(right), ff, ui.TextShape{Width: sideW})
 		_, rh := out.rightLay.Size()
 		maxH = maxFloat32(maxH, rh)
 	}

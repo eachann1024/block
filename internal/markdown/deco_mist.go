@@ -176,8 +176,8 @@ func mistUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 
 	// Second soft pill segment beside TitleMarkBar under the title.
 	if sc.showTitle && sc.title.present && inBand(sc.title.bottomY-30, sc.title.bottomY+4, from, to, 8) {
-		barY := sc.title.textY + sc.title.h + 14
-		p.Fill(ui.Rect{X: sc.title.x + 42, Y: barY, W: 14, H: 4}, rgbHex(0xb9c8de), 2)
+		barY := sc.title.textY + sc.title.h + 18
+		p.Fill(ui.Rect{X: sc.title.x + 54, Y: barY, W: 14, H: 4}, rgbHex(0xb9c8de), 2)
 	}
 
 	// Subtle dual-pill accent bar when title is hidden (-notitle).

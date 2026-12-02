@@ -114,20 +114,21 @@ func posterDecoScene(sc *exportScene) {
 		st.bgDigits = "01"
 	}
 
-	// 3. Deterministic barcode for footer left with cooool.top label.
+	// 3. Deterministic barcode for footer left with watermark label.
 	if sc.footer.present {
 		ink := rgbHex(0x141414)
+		wmLabel := sc.vars.expand("{watermark}")
 		seed := sc.vars.expand("{title}") + "|" + sc.vars.expand("{date}")
 		st.barcode, st.barcodeW = buildPosterBarcode(seed, 112)
 		f := ui.Font{Family: fontMono, Size: 9, Weight: 600, LineHeight: 1.1}
 		st.barcodeLabel = ui.ShapeRichTextWith([]ui.Span{{
-			Text:          posterSiteLabel,
+			Text:          wmLabel,
 			Font:          fontMono,
 			Size:          9,
 			Weight:        600,
 			LetterSpacing: 1.4,
 			Color:         ink,
-		}}, f, ui.TextShape{Width: 160})
+		}}, f, ui.TextShape{Width: maxFloat32(sc.contentWidth*0.55, 160)})
 		// Replace footer left text with the barcode + site label; keep right text as the sole date.
 		sc.footer.leftLay = nil
 		// Ensure enough vertical room below footer line for barcode (18) + gap (4) + label (11).

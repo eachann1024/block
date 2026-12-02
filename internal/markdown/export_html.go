@@ -38,6 +38,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	css := buildHTMLStylesheet(pal, legacy, width, title, showTitle)
 	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	dc := newHTMLDecoCtx(pal, legacy, vars, title, showTitle, width, bodyBlocks)
+	dc.Watermark = watermark
 	dc.AI = prefs.AIDecoData
 	css += dc.css()
 
@@ -869,7 +870,7 @@ func renderHTMLFooter(pal PaperThemeSpec, legacy bool, vars templateVars) string
 	case FooterDashed:
 		bdr = fmt.Sprintf("padding-top:14px;border-top:1.5px dashed %s;", rc)
 	}
-	style := fmt.Sprintf(`%smargin-top:%.0fpx;font-family:%s;font-size:%.0fpx;letter-spacing:%.2fem;color:%s`,
+	style := fmt.Sprintf(`%smargin-top:%.0fpx;font-family:%s;font-size:%.0fpx;letter-spacing:%.2fem;color:%s;overflow-wrap:anywhere;gap:16px`,
 		bdr, orF(fs.Gap, 24), fam, sz, fs.Track, col)
 
 	if fs.Rule == FooterFlank && center != "" {

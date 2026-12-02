@@ -1056,6 +1056,12 @@ func renderDOCXFooter(pal PaperThemeSpec, legacy bool, vars templateVars, conten
 			bdr, famXML, col, hp, docxTextXML(center),
 		)
 	}
+	if center != "" {
+		return fmt.Sprintf(
+			`<w:p><w:pPr>%s<w:tabs><w:tab w:val="center" w:pos="%d"/><w:tab w:val="right" w:pos="%d"/></w:tabs><w:spacing w:before="280" w:after="0"/></w:pPr><w:r><w:rPr>%s<w:color w:val="%s"/><w:sz w:val="%d"/></w:rPr>%s</w:r><w:r><w:tab/></w:r><w:r><w:rPr>%s<w:color w:val="%s"/><w:sz w:val="%d"/></w:rPr>%s</w:r><w:r><w:tab/></w:r><w:r><w:rPr>%s<w:color w:val="%s"/><w:sz w:val="%d"/></w:rPr>%s</w:r></w:p>`,
+			bdr, docxTwips(contentW/2), docxTwips(contentW), famXML, col, hp, docxTextXML(left), famXML, col, hp, docxTextXML(center), famXML, rCol, hp, docxTextXML(right),
+		)
+	}
 	return fmt.Sprintf(
 		`<w:p><w:pPr>%s<w:tabs><w:tab w:val="right" w:pos="%d"/></w:tabs><w:spacing w:before="280" w:after="0"/></w:pPr><w:r><w:rPr>%s<w:color w:val="%s"/><w:sz w:val="%d"/></w:rPr>%s</w:r><w:r><w:tab/></w:r><w:r><w:rPr>%s<w:color w:val="%s"/><w:sz w:val="%d"/></w:rPr>%s</w:r></w:p>`,
 		bdr, docxTwips(contentW), famXML, col, hp, docxTextXML(left), famXML, rCol, hp, docxTextXML(right),
@@ -1125,7 +1131,8 @@ func docxTextXML(s string) string {
 func escapeXMLText(s string) string {
 	var b strings.Builder
 	for _, r := range s {
-		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
+		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') ||
+			(r >= 0xD800 && r <= 0xDFFF) || r == 0xFFFE || r == 0xFFFF {
 			continue
 		}
 		switch r {

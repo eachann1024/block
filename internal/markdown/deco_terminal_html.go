@@ -139,7 +139,13 @@ func renderTerminalHTMLCodeBlock(b *model.Block) string {
 func terminalHTMLEnd(c *htmlDecoCtx) string {
 	fileName := terminalHTMLFileName(c)
 	words := countDocStats(c.Blocks).words
+	info := fmt.Sprintf("%d 字 · utf-8", words)
+	if c.Watermark {
+		if wm := c.Vars.expand("{watermark}"); wm != "" {
+			info = fmt.Sprintf("%s · %s", escapeHTMLText(wm), info)
+		}
+	}
 	return fmt.Sprintf(`<div class="dk-term-endprompt"><span class="dk-term-path">~/notes</span><span class="dk-term-dollar"> $ </span><span class="dk-term-cursor"></span></div>`+
-		`<div class="dk-term-vimbar"><div class="dk-term-vim-left"><span class="dk-term-vim-mode">NORMAL</span><span class="dk-term-vim-file">%s</span></div><div class="dk-term-vim-right"><span class="dk-term-vim-info">%d 字 · utf-8</span><span class="dk-term-vim-pct">100%%</span></div></div>`+"\n",
-		escapeHTMLText(fileName), words)
+		`<div class="dk-term-vimbar"><div class="dk-term-vim-left"><span class="dk-term-vim-mode">NORMAL</span><span class="dk-term-vim-file">%s</span></div><div class="dk-term-vim-right"><span class="dk-term-vim-info">%s</span><span class="dk-term-vim-pct">100%%</span></div></div>`+"\n",
+		escapeHTMLText(fileName), info)
 }
