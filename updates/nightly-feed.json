@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T14:00:35.715Z",
-  "latest_version": "1.0.1011",
-  "latest_tag": "v1.0.1011",
+  "updated_at": "2026-12-02T14:20:01.308Z",
+  "latest_version": "1.0.1012",
+  "latest_tag": "v1.0.1012",
   "releases": [
+    {
+      "version": "1.0.1012",
+      "tag": "v1.0.1012",
+      "published_at": "2026-12-02T14:20:00Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1012",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "AI 对话：会话发起满 1 小时且闲置 30 分钟后自动开启新会话。"
+        ],
+        "improvements": [],
+        "fixes": [
+          "界面：为较宽的 CSV 和图片增加了横向滚动，改进了动态差异高度的展示，为保存菜单添加了保护检查，并修正了 AI 面板的边界范围。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "AI Chat: Automatically starts a new conversation after a session has lasted 1 hour and remained idle for 30 minutes."
+        ],
+        "improvements": [],
+        "fixes": [
+          "Interface: Added horizontal scrolling for wide CSV files and images, improved dynamic diff height rendering, added a safeguard for the save menu, and fixed AI panel bounds."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-macos-arm64.dmg",
+          "size": 25742572,
+          "sha256": "aec0d040623e8c75fdbb278dc7bb57befc0d4e14cc3ba9b77012da2c5c01583d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-macos-x64.dmg",
+          "size": 28018806,
+          "sha256": "d5f835f8625f36c99a1865fa4ac3d424b04bbb53fcdec26b6151e98ef5d4a4c6"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-windows-x64-setup.exe",
+          "size": 22946905,
+          "sha256": "fb6adff9aa30f30ecef88a2d47135c8966e91a32e1a46fb08aabcf651f1e6796"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-linux-x64.deb",
+          "size": 18025724,
+          "sha256": "5d1532904fc78365e74194489bb15d16a2101765a60c5bb2867f0572cd0cb8a8"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-linux-x64.AppImage",
+          "size": 32684536,
+          "sha256": "9abd35b5689564da82847c8dd5edec1e3817ea75021e7e2c5c677a8c83aa3b2b"
+        }
+      ]
+    },
     {
       "version": "1.0.1011",
       "tag": "v1.0.1011",
@@ -32,38 +94,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-macos-arm64.dmg",
-          "size": 25740812,
-          "sha256": "8e2b2e65beaec0ca4d57246a4c51869acd79ed4f69e8fa0016d08f2915797e72"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-macos-x64.dmg",
-          "size": 28011539,
-          "sha256": "c3bab5ee84ed8cd384233c3ace4ec5323ea8f9a84105e7e88c63645e8203ab1f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-windows-x64-setup.exe",
-          "size": 22941635,
-          "sha256": "a8933a6bb7732d1661b29d373ad549e1f0274314b28f2540276261b036c066ab"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-linux-x64.deb",
-          "size": 18030124,
-          "sha256": "edd4989cc9b9ff8048899dc84942703b16802a763762be2eb96839a0b60006b6"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1011/block-linux-x64.AppImage",
-          "size": 32668152,
-          "sha256": "471e6a7c9b4c57f70fa62abd8713933db0da308671bfb00e96b4ce6fcf03ce87"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1010",
@@ -2033,33 +2064,6 @@
           "Tables: Drag selections no longer flicker when crossing cells.",
           "Plugin Store: Packaged icons now display correctly, and the featured list is simpler."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.962",
-      "tag": "v1.0.962",
-      "published_at": "2026-11-27T14:13:21Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.962",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件接口：插件现在可以启用表单自动保存并添加链接按钮。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin API: Plugins can now enable form autosave and add link buttons."
-        ],
-        "improvements": [],
-        "fixes": [],
         "other": []
       },
       "assets": []
