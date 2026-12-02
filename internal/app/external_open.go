@@ -215,6 +215,7 @@ func (w *Workspace) activateExternalTab(clean string) {
 		w.state.OpenTabs = append(w.state.OpenTabs, clean)
 	}
 	w.state.ActiveTab = clean
+	w.recentNotes.Touch(clean)
 
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab

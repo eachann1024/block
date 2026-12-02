@@ -42,6 +42,14 @@ func (h *NavHistory) Push(path string) {
 	h.cursor = len(h.entries) - 1
 }
 
+// Current returns the current history entry, or "" when empty.
+func (h *NavHistory) Current() string {
+	if h == nil || h.cursor < 0 || h.cursor >= len(h.entries) {
+		return ""
+	}
+	return h.entries[h.cursor]
+}
+
 // CanBack reports whether there is a previous entry.
 func (h *NavHistory) CanBack() bool {
 	return h.cursor > 0 && len(h.entries) > 1
@@ -204,6 +212,119 @@ func (h *NavHistory) RemoveUnder(target string) {
 	} else {
 		h.cursor = newCursor
 	}
+}
+
+// RecentNoteHistory tracks active notes in most-recently-selected order (newest at tail)
+// so deleting the active file returns to the previously selected surviving file.
+type RecentNoteHistory struct {
+	entries []string
+}
+
+// NewRecentNoteHistory creates an empty MRU note history.
+func NewRecentNoteHistory() *RecentNoteHistory {
+	return &RecentNoteHistory{}
+}
+
+// Touch moves path to the most-recent position.
+func (r *RecentNoteHistory) Touch(path string) {
+	if r == nil || path == "" {
+		return
+	}
+	clean := filepath.Clean(path)
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		if r.entries[i] == clean {
+			r.entries = append(r.entries[:i], r.entries[i+1:]...)
+		}
+	}
+	const maxRecentEntries = 128
+	r.entries = append(r.entries, clean)
+	if len(r.entries) > maxRecentEntries {
+		r.entries = append([]string(nil), r.entries[len(r.entries)-maxRecentEntries:]...)
+	}
+}
+
+// Remove drops a single note path from MRU history.
+func (r *RecentNoteHistory) Remove(path string) {
+	if r == nil || path == "" || len(r.entries) == 0 {
+		return
+	}
+	clean := filepath.Clean(path)
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		if r.entries[i] == clean {
+			r.entries = append(r.entries[:i], r.entries[i+1:]...)
+		}
+	}
+}
+
+// RemoveUnder drops target and any descendant paths under target/.
+func (r *RecentNoteHistory) RemoveUnder(target string) {
+	if r == nil || target == "" || len(r.entries) == 0 {
+		return
+	}
+	cleanTarget := filepath.Clean(target)
+	sepPrefix := cleanTarget + string(filepath.Separator)
+	next := r.entries[:0]
+	for _, p := range r.entries {
+		cp := filepath.Clean(p)
+		if cp == cleanTarget || strings.HasPrefix(cp, sepPrefix) {
+			continue
+		}
+		next = append(next, p)
+	}
+	r.entries = next
+}
+
+// Rebase updates entries matching oldPrefix (or under oldPrefix/) to newPrefix, keeping latest order.
+func (r *RecentNoteHistory) Rebase(oldPrefix, newPrefix string) {
+	if r == nil || oldPrefix == "" || newPrefix == "" || len(r.entries) == 0 {
+		return
+	}
+	cleanFrom := filepath.Clean(oldPrefix)
+	cleanTo := filepath.Clean(newPrefix)
+	sepPrefix := cleanFrom + string(filepath.Separator)
+	changed := false
+	for i, p := range r.entries {
+		cp := filepath.Clean(p)
+		if cp == cleanFrom {
+			r.entries[i] = cleanTo
+			changed = true
+		} else if strings.HasPrefix(cp, sepPrefix) {
+			r.entries[i] = filepath.Join(cleanTo, strings.TrimPrefix(cp, sepPrefix))
+			changed = true
+		}
+	}
+	if !changed {
+		return
+	}
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		p := r.entries[i]
+		for j := len(r.entries) - 1; j > i; j-- {
+			if r.entries[j] == p {
+				r.entries = append(r.entries[:i], r.entries[i+1:]...)
+				break
+			}
+		}
+	}
+}
+
+// CandidatesDesc returns entries from most recently selected to oldest.
+func (r *RecentNoteHistory) CandidatesDesc() []string {
+	if r == nil || len(r.entries) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(r.entries))
+	for i := len(r.entries) - 1; i >= 0; i-- {
+		out = append(out, r.entries[i])
+	}
+	return out
+}
+
+// Clear resets the MRU history.
+func (r *RecentNoteHistory) Clear() {
+	if r == nil {
+		return
+	}
+	r.entries = nil
 }
 
 // ClosedTabEntry records a closed tab path together with its original strip index.

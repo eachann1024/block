@@ -80,6 +80,7 @@ type Workspace struct {
 	surfaces    map[string]*TabSurface
 	tabBindings map[string]model.VerifiedFileTarget
 	nav         *NavHistory
+	recentNotes *RecentNoteHistory
 	closed      *ClosedTabs
 	tabOps      TabStripOps
 
@@ -212,6 +213,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		surfaces:             make(map[string]*TabSurface),
 		tabBindings:          make(map[string]model.VerifiedFileTarget),
 		nav:                  NewNavHistory(),
+		recentNotes:          NewRecentNoteHistory(),
 		closed:               NewClosedTabs(),
 		tabMenu:              NewTabMenuState(),
 		sidebarUI:            NewSidebarUIState(),
@@ -1375,6 +1377,7 @@ func (w *Workspace) hydrateInitialWorkspace() {
 			_ = w.ensureTabLoaded(active)
 		}
 		w.nav.Push(active)
+		w.recentNotes.Touch(active)
 	}
 	if w.state.Folder != "" {
 		notes, dirs := countWorkspaceEntries(w.Entries())
@@ -2923,6 +2926,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		}
 	}
 	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, prevActive, clean)
+	w.recentNotes.Touch(clean)
 
 	var evictedSess *editor.Session
 	var evictedPath string
@@ -3202,8 +3206,12 @@ func (w *Workspace) RejectBatchPlan(planID string) error {
 			w.noteSource = noteSourceView{}
 		}
 		w.state.OpenTabs, w.state.ActiveTab, _ = w.tabOps.CloseTab(w.state.OpenTabs, w.state.ActiveTab, drop)
+		w.recentNotes.Remove(drop)
 	}
 	active := w.state.ActiveTab
+	if active != "" {
+		w.recentNotes.Touch(active)
+	}
 	w.mu.Unlock()
 	w.emitNoteOpenedIfChanged(active)
 	w.RequestRedraw()
@@ -3403,6 +3411,7 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.noteSource = noteSourceView{}
 		w.closed = NewClosedTabs()
 		w.nav = NewNavHistory()
+		w.recentNotes = NewRecentNoteHistory()
 		w.historyToast = nil
 		if w.historyView != nil {
 			w.historyView.Close()
@@ -3410,6 +3419,7 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.tabMenu.Close()
 		w.sidebarUI.ClosePopups()
 		w.sidebarUI.FocusDir = ""
+		w.sidebarUI.RevealNotePath = ""
 		w.sidebarUI.CancelRename()
 		w.sidebarUI.ClearDrag()
 		w.lastNotifiedNote = next.ActiveTab
@@ -3649,6 +3659,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.noteSource = noteSourceView{}
 			w.closed = NewClosedTabs()
 			w.nav = NewNavHistory()
+			w.recentNotes = NewRecentNoteHistory()
 			w.historyToast = nil
 			if w.historyView != nil {
 				w.historyView.Close()
@@ -3660,6 +3671,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.sidebarUI.MoveHoverHold = false
 			w.sidebarUI.ConfirmForgetNotebook = ""
 			w.sidebarUI.FocusDir = ""
+			w.sidebarUI.RevealNotePath = ""
 			w.sidebarUI.ExpandedDirs = make(map[string]bool)
 			w.sidebarUI.CancelRename()
 			w.sidebarUI.ClearDrag()
@@ -4514,10 +4526,12 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 		w.state.ActiveTab = next
 	}
 	w.nav.Rebase(cleanFrom, cleanTo)
+	w.recentNotes.Rebase(cleanFrom, cleanTo)
 	w.closed.Rebase(cleanFrom, cleanTo)
 	w.sidebarUI.ExpandedDirs = rebasePathMap(w.sidebarUI.ExpandedDirs, cleanFrom, cleanTo)
 	w.sidebarUI.FocusDir, _ = rebase(w.sidebarUI.FocusDir)
 	w.sidebarUI.RevealRoot, _ = rebase(w.sidebarUI.RevealRoot)
+	w.sidebarUI.RevealNotePath, _ = rebase(w.sidebarUI.RevealNotePath)
 	if w.historyView != nil {
 		w.historyView.NotePath, _ = rebase(w.historyView.NotePath)
 	}
@@ -4634,8 +4648,26 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	}
 }
 
+func (w *Workspace) expandAncestorsLocked(clean string) {
+	if w.state.Folder == "" || !strings.HasPrefix(clean, w.state.Folder+string(filepath.Separator)) {
+		return
+	}
+	dir := filepath.Dir(clean)
+	for dir != "" && dir != w.state.Folder && strings.HasPrefix(dir, w.state.Folder) {
+		w.sidebarUI.ExpandedDirs[dir] = true
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+}
+
 func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	cleanTarget := filepath.Clean(target)
+	if w.loader != nil {
+		w.loader.cancelUnder(cleanTarget)
+	}
 	if sup := w.Plugins(); sup != nil {
 		if nbRoot := w.ActiveNotebook(); nbRoot != "" {
 			if rel := sidebarRelPath(nbRoot, cleanTarget); rel != "" {
@@ -4645,11 +4677,19 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	}
 	prefix := cleanTarget + string(filepath.Separator)
 	matches := func(p string) bool {
+		if p == "" {
+			return false
+		}
 		cp := filepath.Clean(p)
 		return cp == cleanTarget || strings.HasPrefix(cp, prefix)
 	}
 
 	var toClose []*editor.Session
+	var closedSurfaces []string
+	var candidates []string
+	var wasActiveDeleted bool
+	activeIdx := -1
+
 	w.mu.Lock()
 	for k, s := range w.sessions {
 		if matches(k) {
@@ -4661,9 +4701,10 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 		delete(w.draftTabs, k)
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
+			delete(w.lastDiskCleanRev, filepath.Clean(k))
+			delete(w.lastExternalConflictFP, filepath.Clean(k))
 		}
 	}
-	var closedSurfaces []string
 	for k := range w.surfaces {
 		if matches(k) {
 			closedSurfaces = append(closedSurfaces, k)
@@ -4680,11 +4721,13 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	}
 	w.closed.RemoveUnder(cleanTarget)
 	w.nav.RemoveUnder(cleanTarget)
+	w.recentNotes.RemoveUnder(cleanTarget)
 
-	activeIdx := -1
+	prevActive := w.state.ActiveTab
+	wasActiveDeleted = prevActive != "" && matches(prevActive)
 	surviving := make([]string, 0, len(w.state.OpenTabs))
 	for i, t := range w.state.OpenTabs {
-		if t == w.state.ActiveTab {
+		if t == prevActive {
 			activeIdx = i
 		}
 		if !matches(t) {
@@ -4692,8 +4735,24 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 		}
 	}
 	w.state.OpenTabs = surviving
-	nextActive := w.state.ActiveTab
-	if matches(w.state.ActiveTab) {
+	if wasActiveDeleted {
+		seenCand := make(map[string]bool)
+		addCand := func(p string) {
+			if p == "" {
+				return
+			}
+			cp := filepath.Clean(p)
+			if matches(cp) || seenCand[cp] {
+				return
+			}
+			seenCand[cp] = true
+			candidates = append(candidates, cp)
+		}
+		// 1. Previously selected files (MRU).
+		for _, p := range w.recentNotes.CandidatesDesc() {
+			addCand(p)
+		}
+		// 2. Remaining open tabs when MRU has no surviving target.
 		if len(surviving) > 0 {
 			pick := activeIdx
 			if pick < 0 {
@@ -4702,11 +4761,19 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			if pick >= len(surviving) {
 				pick = len(surviving) - 1
 			}
-			nextActive = surviving[pick]
-		} else {
-			nextActive = ""
+			addCand(surviving[pick])
+			for i := pick - 1; i >= 0; i-- {
+				addCand(surviving[i])
+			}
+			for i := pick + 1; i < len(surviving); i++ {
+				addCand(surviving[i])
+			}
 		}
-		w.state.ActiveTab = nextActive
+		// 3. Tree neighbors before rescan: same-folder up then down, then visible tree up then down.
+		for _, p := range neighborFilesForDeletedPath(w.entries, w.sidebarUI.ExpandedDirs, cleanTarget, prevActive) {
+			addCand(p)
+		}
+		w.state.ActiveTab = ""
 	}
 	if w.historyToast != nil && matches(w.historyToast.NotePath) {
 		w.historyToast = nil
@@ -4719,6 +4786,27 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	}
 	if w.sidebarUI.FocusDir != "" && matches(w.sidebarUI.FocusDir) {
 		w.sidebarUI.FocusDir = ""
+	}
+	for k := range w.sidebarUI.ExpandedDirs {
+		if matches(k) {
+			delete(w.sidebarUI.ExpandedDirs, k)
+		}
+	}
+	if w.sidebarUI.RevealRoot != "" && matches(w.sidebarUI.RevealRoot) {
+		w.sidebarUI.RevealRoot = ""
+	}
+	if w.sidebarUI.RevealNotePath != "" && matches(w.sidebarUI.RevealNotePath) {
+		w.sidebarUI.RevealNotePath = ""
+	}
+	if w.sidebarUI.RenamingPath != "" && matches(w.sidebarUI.RenamingPath) {
+		w.sidebarUI.CancelRename()
+	}
+	if (w.sidebarUI.ContextOpen && matches(w.sidebarUI.ContextPath)) ||
+		(w.sidebarUI.IconPickerOpen && matches(w.sidebarUI.IconPickerPath)) {
+		w.sidebarUI.ClosePopups()
+	}
+	if w.sidebarUI.DropTargetPath != "" && matches(w.sidebarUI.DropTargetPath) {
+		w.sidebarUI.ClearDrag()
 	}
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
@@ -4733,7 +4821,59 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 		}
 	}
 
-	if active != "" {
+	if wasActiveDeleted {
+		var chosen string
+		var stalePaths []string
+		for _, cand := range candidates {
+			info, err := os.Stat(cand)
+			if err != nil || !info.Mode().IsRegular() {
+				if errors.Is(err, os.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+					stalePaths = append(stalePaths, cand)
+				}
+				continue
+			}
+			if err := w.ensureTabLoaded(cand); err != nil {
+				continue
+			}
+			chosen = cand
+			break
+		}
+
+		w.mu.Lock()
+		for _, sp := range stalePaths {
+			w.recentNotes.Remove(sp)
+			w.nav.RemovePath(sp)
+		}
+		if chosen != "" && w.state.ActiveTab == "" {
+			if !slices.Contains(w.state.OpenTabs, chosen) {
+				slot := activeIdx
+				if slot < 0 {
+					slot = 0
+				}
+				if slot > len(w.state.OpenTabs) {
+					slot = len(w.state.OpenTabs)
+				}
+				w.state.OpenTabs = slices.Insert(w.state.OpenTabs, slot, chosen)
+			}
+			w.state.ActiveTab = chosen
+			w.sidebarUI.FocusDir = ""
+			w.expandAncestorsLocked(chosen)
+			w.sidebarUI.RevealNotePath = chosen
+			w.recentNotes.Touch(chosen)
+			if w.nav.Current() != chosen {
+				w.nav.Push(chosen)
+			}
+		}
+		tabs = append([]string(nil), w.state.OpenTabs...)
+		active = w.state.ActiveTab
+		w.mu.Unlock()
+
+		if chosen != "" {
+			if sess := w.SessionFor(chosen); sess != nil {
+				sess.ClearFocus()
+			}
+		}
+	} else if active != "" {
 		_ = w.ensureTabLoaded(active)
 	}
 	w.persistTabs(tabs, active)
@@ -4795,6 +4935,10 @@ func (w *Workspace) CloseTab(path string) {
 	}
 	w.state.OpenTabs = nextTabs
 	w.state.ActiveTab = nextActive
+	w.recentNotes.Remove(clean)
+	if nextActive != "" && nextActive != prevActive {
+		w.recentNotes.Touch(nextActive)
+	}
 	closedSess := w.sessions[clean]
 	delete(w.sessions, clean)
 	delete(w.surfaces, clean)
@@ -4923,6 +5067,7 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
 	var closedSessions []*editor.Session
 	for _, p := range closedPaths {
+		w.recentNotes.Remove(p)
 		if s := w.sessions[p]; s != nil {
 			closedSessions = append(closedSessions, s)
 		}
@@ -4945,6 +5090,9 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 	}
 	w.state.OpenTabs = nextTabs
 	w.state.ActiveTab = nextActive
+	if nextActive != "" {
+		w.recentNotes.Touch(nextActive)
+	}
 	tabs := append([]string(nil), nextTabs...)
 	w.mu.Unlock()
 
@@ -5000,6 +5148,7 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	var closedSessions []*editor.Session
 	for _, p := range closedPaths {
 		closedSet[p] = true
+		w.recentNotes.Remove(p)
 		if s := w.sessions[p]; s != nil {
 			closedSessions = append(closedSessions, s)
 		}
@@ -5022,6 +5171,9 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	}
 	w.state.OpenTabs = nextTabs
 	w.state.ActiveTab = nextActive
+	if nextActive != "" {
+		w.recentNotes.Touch(nextActive)
+	}
 	tabs := append([]string(nil), nextTabs...)
 	w.mu.Unlock()
 
@@ -5078,6 +5230,7 @@ func (w *Workspace) CloseAllTabs() {
 	}
 	w.state.OpenTabs = nil
 	w.state.ActiveTab = ""
+	w.recentNotes.Clear()
 	w.mu.Unlock()
 	for _, s := range closedSessions {
 		s.Close()

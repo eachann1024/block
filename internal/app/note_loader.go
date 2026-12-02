@@ -138,6 +138,24 @@ func (c *noteDocCache) Invalidate(path string) {
 	}
 }
 
+func (c *noteDocCache) InvalidateUnder(target string) {
+	if c == nil || target == "" {
+		return
+	}
+	clean := filepath.Clean(target)
+	prefix := clean + string(filepath.Separator)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for k, elem := range c.items {
+		if k == clean || strings.HasPrefix(k, prefix) {
+			ev := elem.Value.(*cachedNoteEntry)
+			c.curBytes -= ev.approxBytes
+			c.ll.Remove(elem)
+			delete(c.items, k)
+		}
+	}
+}
+
 func (c *noteDocCache) GetVerified(clean string, binding model.VerifiedFileTarget, hasBind bool) (cachedNoteEntry, bool) {
 	if c == nil || clean == "" {
 		return cachedNoteEntry{}, false
@@ -261,6 +279,24 @@ func (l *noteLoader) cancelActive() {
 	l.mu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+}
+
+func (l *noteLoader) cancelUnder(target string) {
+	if l == nil || target == "" {
+		return
+	}
+	clean := filepath.Clean(target)
+	prefix := clean + string(filepath.Separator)
+	l.mu.Lock()
+	lp := l.loadingPath
+	match := lp != "" && (lp == clean || strings.HasPrefix(lp, prefix))
+	l.mu.Unlock()
+	if match {
+		l.cancelActive()
+	}
+	if l.cache != nil {
+		l.cache.InvalidateUnder(clean)
 	}
 }
 

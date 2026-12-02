@@ -23,6 +23,8 @@ type SidebarUIState struct {
 	// RevealRoot is the folder most recently expanded by the user; its visible
 	// descendants unfold top-down as one sequence.
 	RevealRoot string
+	// RevealNotePath scrolls the sidebar tree once so the auto-selected note is visible.
+	RevealNotePath string
 
 	RenamingPath    string
 	RenamingDir     bool
@@ -705,6 +707,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						if !anyDragOver && p.State.DropTargetPath != "" {
 							p.State.ClearDrag()
 						}
+						if p.State.RevealNotePath != "" && p.State.findFlatRowIndex(rows, p.State.RevealNotePath) < 0 {
+							p.State.RevealNotePath = ""
+						}
 						p.State.PendingMiddleOpenPath = ""
 					})
 				})
@@ -1228,6 +1233,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	btn := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).Padding(0, 8, 0, rowLeftPad).Gap(rowGap).
 		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		FocusRing(false).Role(ui.RoleTreeItem).Selected(highlighted).Label(entry.Name)
+	if !entry.IsDir && p.State.RevealNotePath != "" && filepath.Clean(p.State.RevealNotePath) == filepath.Clean(entry.Path) {
+		blockui.RevealActiveItem(btn)
+		p.State.RevealNotePath = ""
+	}
 	p.State.TreeDragGate.Attach(btn, entry.Path, treeDragItem{Path: entry.Path, IsDir: entry.IsDir}, blockui.DefaultDragThreshold)
 	if !entry.IsDir {
 		btn.ObserveInput(func(ev ui.InputEvent) {
