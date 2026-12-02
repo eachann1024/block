@@ -119,7 +119,7 @@ jobs:
           AUTOFIX_REPORT: ${{ runner.temp }}/autofix-report.md
         run: node scripts/ci/autofix.mjs
       - name: Notify owner when repair failed
-        if: always() && (steps.guard.outputs.loop == 'yes' || steps.fix.outputs.status != 'fixed' && steps.fix.outputs.status != 'clean')
+        if: ${{ !cancelled() && (steps.guard.outputs.loop == 'yes' || (steps.fix.outputs.status != 'fixed' && steps.fix.outputs.status != 'clean')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

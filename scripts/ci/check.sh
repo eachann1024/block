@@ -15,7 +15,7 @@ echo "==> Checking linux/amd64"
 go vet ./...
 go build -o "$out_dir/" ./cmd/...
 
-echo "==> Checking windows/amd64, darwin/arm64 & darwin/amd64 in parallel"
+echo "==> Checking windows/amd64, darwin/arm64 & darwin/amd64 and running go test in parallel"
 (
   GOOS=windows GOARCH=amd64 go vet ./...
   GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/block
@@ -27,9 +27,12 @@ pid_win=$!
   GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/block
 ) &
 pid_mac=$!
+(
+  go test ./...
+) &
+pid_test=$!
 
 wait "$pid_win"
 wait "$pid_mac"
+wait "$pid_test"
 wait "$pid_lint"
-echo "==> Running go test ./..."
-go test ./...
