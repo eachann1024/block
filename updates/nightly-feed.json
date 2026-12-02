@@ -1,10 +1,74 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T15:18:32.546Z",
-  "latest_version": "1.0.1013",
-  "latest_tag": "v1.0.1013",
+  "updated_at": "2026-12-02T15:44:53.064Z",
+  "latest_version": "1.0.1014",
+  "latest_tag": "v1.0.1014",
   "releases": [
+    {
+      "version": "1.0.1014",
+      "tag": "v1.0.1014",
+      "published_at": "2026-12-02T15:44:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1014",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI 对话：全屏模式下，欢迎标题、正文、输入框和卡片文字会同步放大。",
+          "主题：主题插件配色现在能适配毛玻璃外壳及其他组件。"
+        ],
+        "fixes": [
+          "编辑器：块的焦点切换以及点击空白区域不再导致编辑器和思维导图布局抖动。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI Chat: Full-screen mode now enlarges the welcome title, body text, input field, and card text.",
+          "Themes: Theme plugins now adapt their colors to the frosted glass shell and other components."
+        ],
+        "fixes": [
+          "Editor: Block focus and blur, and clicks on blank areas, no longer cause layout jitter in the editor and mind maps."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-macos-arm64.dmg",
+          "size": 25764867,
+          "sha256": "861d4c84e77298714115057768a45941fe48807bc674a5a6984f907176499c42"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-macos-x64.dmg",
+          "size": 28057341,
+          "sha256": "cf95fc5c5586c57f70c3b9d225cd49c454bec52857252d480beb43ce439278e4"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-windows-x64-setup.exe",
+          "size": 22980313,
+          "sha256": "92904e5adf179adf90a91bf1f0fe7f22bf89f0af47c7843a2fbb343dfdb8ff6c"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-linux-x64.deb",
+          "size": 18069816,
+          "sha256": "3116b0f2ef0c64bc9ccdc4b799459b04f170e9f27591038c57896ef4ee46807b"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1014/block-linux-x64.AppImage",
+          "size": 32700920,
+          "sha256": "f200e0999886ccab4d5d566201944d97de49b523a085fe61852e57517192d5b2"
+        }
+      ]
+    },
     {
       "version": "1.0.1013",
       "tag": "v1.0.1013",
@@ -38,38 +102,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-macos-arm64.dmg",
-          "size": 25759205,
-          "sha256": "d5cb6efd9c24151f242c798f8a13d2b621a3ea0d543f5bb77907b445103d2cdb"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-macos-x64.dmg",
-          "size": 28041990,
-          "sha256": "86ab29db6ee0ebc3cb1ffc8cc4aa7216362252195249e6113b25a008f0232d7f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-windows-x64-setup.exe",
-          "size": 22954259,
-          "sha256": "6027ab4fb9c6ed445b7a329f8aca36eb1de257f23f33100e9d7fcf7a9f62b765"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-linux-x64.deb",
-          "size": 18046362,
-          "sha256": "46b897cbfed121b7b60a0c877858a7c95731853a405b289b44dad220d5d47a33"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-linux-x64.AppImage",
-          "size": 32700920,
-          "sha256": "61e7ba4f5f4a4b6550d402e15470da9ff6c1bee7d6a7b4aff8369f669e72adb1"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1012",
@@ -2024,37 +2057,6 @@
           "Other: Internal memory handling code was added, with no visible change in the app.",
           "Other: Plugin documentation sync now extracts dispatched host methods by parsing the source, so the generated docs stay accurate."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.964",
-      "tag": "v1.0.964",
-      "published_at": "2026-11-27T16:04:13Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.964",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "编辑器：色块图中间层会按内容保底高度并裁切溢出，避免文字超出区域。",
-          "编辑器：明细列表按最高分类固定高度，悬停切换分类时不再抖动。",
-          "编辑器：色块图底排加宽并每行排列三个，大小改用紧凑格式显示，避免内容被截断。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Editor: Treemap middle layers now maintain a minimum height based on their content and clip overflow to prevent text from spilling out.",
-          "Editor: The detail list now keeps a consistent height based on the tallest category, preventing it from shifting when hovering between categories.",
-          "Editor: Treemap bottom row items are wider and wrap three per row; compact size formatting prevents values from being cut off."
-        ],
-        "other": []
       },
       "assets": []
     }
