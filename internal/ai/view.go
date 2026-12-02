@@ -623,13 +623,54 @@ func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, 
 	})
 }
 
+func distinctModelGroups(opts []ModelOption) int {
+	seen := make(map[string]struct{}, 4)
+	for _, m := range opts {
+		if g := strings.TrimSpace(m.Group); g != "" {
+			seen[g] = struct{}{}
+		}
+	}
+	return len(seen)
+}
+
+func estimateModelListHeight(opts []ModelOption, rowH, gap, padY float32, showGroups bool) float32 {
+	h := padY * 2
+	if len(opts) == 0 {
+		return h
+	}
+	items := 0
+	lastGroup := ""
+	for i, m := range opts {
+		if showGroups {
+			if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
+				lastGroup = grp
+				topPad := theme.Space6
+				if i == 0 {
+					topPad = theme.Space2
+				}
+				h += topPad + theme.LineMeta + theme.Space2
+				items++
+			}
+		}
+		h += rowH
+		items++
+	}
+	if items > 1 {
+		h += float32(items-1) * gap
+	}
+	return h
+}
+
 func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
 	open := c.deckOpen
 	trigger := c.deckTriggerBox
 	panelBox := c.panelBox
-	visible := c.visibleBackendsLocked()
+	visible := c.configuredBackendsLocked()
 	selected := c.selectedBackendLocked()
+	if len(visible) > 0 && !slices.Contains(visible, selected) {
+		selected = visible[0]
+	}
 	search := c.deckSearch
 	models := append([]ModelOption(nil), c.backendModels[selected]...)
 	mStatus := c.modelStatus[selected]
@@ -661,6 +702,13 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	}
 
 	glassShell := theme.GlassShellEnabled()
+	g := pal.Glass(false)
+	sepW := float32(1)
+	sepCol := pal.Hairline
+	if glassShell {
+		sepW = theme.GlassBorderWidth
+		sepCol = g.SettingsRowDivider
+	}
 	wide := fullscreen || panelW >= 500
 	var targetW float32
 	switch {
@@ -679,13 +727,12 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	// Light single-column deck: search and backend tabs share one header row,
 	// the model list keeps a consistent default height across backends, and
 	// thinking level sits in a quiet footer.
-	panelPad := theme.Space4
 	headerH := float32(34)
 	tabSz, tabIco := theme.HeightChrome, float32(15)
 	rowH := theme.HeightControl
 	rowPX := theme.Space8
 	listGap := theme.Space2
-	listPadY := theme.Space2
+	listPadY := theme.Space6
 	maxRows := 7
 	if wide {
 		headerH = 38
@@ -744,15 +791,19 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	// Keep a consistent default height across backends (matching maxRows) so
 	// switching providers or filtering never shifts the header under the cursor.
 	listMaxH := listPadY*2 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
-	overhead := panelPad*2 + headerH + footerH + 2
+	overhead := headerH + footerH + sepW*2
 	effectiveListH := min(listMaxH, max(maxH-overhead, 64))
 	popH := min(effectiveListH+overhead, maxH)
 	pl := bui.ResolvePlacement(spec, popW, popH, winW, winH)
 
+	showBackendTabs := len(visible) > 1
+	allContentH := estimateModelListHeight(models, rowH, listGap, theme.Space6, distinctModelGroups(models) >= 2)
+	showSearch := allContentH > effectiveListH || lowQ != "" || c.deckSearchHandle.Focused(cUI)
+
 	ais := pal.AISurface()
 	ui.Overlay(cUI, func() {
 		panel := ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(pl.X).Top(pl.Y).
-			Width(popW).MaxHeight(maxH).Padding(panelPad).Clip().
+			Width(popW).MaxHeight(maxH).Clip().
 			TransformOrigin(pl.OriginX, pl.OriginY).
 			Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
 		panel = bui.FloatingSurface(panel, bui.FloatingPopover)
@@ -767,159 +818,169 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				*deckCursor = len(filtered) - 1
 			}
 			centerCol.Children(func() {
-				// 1. Header: search input + backend tabs + settings.
-				ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space2, 0, theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
-					q := search
-					sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
-						Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-						CaretColor(pal.Accent).CaretWidth(2).
-						Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
-						Bind(&c.deckSearchHandle).AutoFocus()
-					bui.Probe(sInput, "ai-deck-search")
-					if sInput.Changed() {
-						*deckCursor = 0
-						c.deckScroll.Y = 0
-						lowQ = strings.TrimSpace(q)
-						filtered = filterDeckModels(lowQ)
-						c.mu.Lock()
-						c.deckSearch = q
-						c.mu.Unlock()
-					}
-					sInput.OnTextKey(func(k ui.TextKey) bool {
-						switch k.Key {
-						case ui.KeyEscape:
+				// 1. Header: optional search input + multi-backend tabs + refresh/settings.
+				ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
+					BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+					if showSearch {
+						icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
+						q := search
+						sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
+							Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+							CaretColor(pal.Accent).CaretWidth(2).
+							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
+							Bind(&c.deckSearchHandle).AutoFocus()
+						bui.Probe(sInput, "ai-deck-search")
+						if sInput.Changed() {
+							*deckCursor = 0
+							c.deckScroll.Y = 0
+							lowQ = strings.TrimSpace(q)
+							filtered = filterDeckModels(lowQ)
 							c.mu.Lock()
-							c.deckOpen = false
+							c.deckSearch = q
 							c.mu.Unlock()
-							return true
-						case ui.KeyDown:
-							if len(filtered) > 0 {
-								*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
-							}
-							return true
-						case ui.KeyUp:
-							if len(filtered) > 0 {
-								if *deckCursor <= 0 {
-									*deckCursor = len(filtered) - 1
-								} else {
-									*deckCursor--
-								}
-							}
-							return true
-						case ui.KeyEnter:
-							if *deckCursor >= 0 && *deckCursor < len(filtered) {
-								pickVal := filtered[*deckCursor].Value
+						}
+						sInput.OnTextKey(func(k ui.TextKey) bool {
+							switch k.Key {
+							case ui.KeyEscape:
 								c.mu.Lock()
-								if c.isConvStreamingLocked(c.currentID) {
-									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
-								} else {
-									_ = c.setBackendModelLocked(selected, pickVal)
-									c.deckOpen = false
-								}
+								c.deckOpen = false
 								c.mu.Unlock()
 								return true
+							case ui.KeyDown:
+								if len(filtered) > 0 {
+									*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
+								}
+								return true
+							case ui.KeyUp:
+								if len(filtered) > 0 {
+									if *deckCursor <= 0 {
+										*deckCursor = len(filtered) - 1
+									} else {
+										*deckCursor--
+									}
+								}
+								return true
+							case ui.KeyEnter:
+								if *deckCursor >= 0 && *deckCursor < len(filtered) {
+									pickVal := filtered[*deckCursor].Value
+									c.mu.Lock()
+									if c.isConvStreamingLocked(c.currentID) {
+										c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
+									} else {
+										_ = c.setBackendModelLocked(selected, pickVal)
+										c.deckOpen = false
+									}
+									c.mu.Unlock()
+									return true
+								}
 							}
+							return false
+						})
+					} else {
+						hdrTitle := backendLabel(selected)
+						if len(visible) == 0 {
+							hdrTitle = theme.Tr("模型", "Models")
 						}
-						return false
-					})
+						ui.Text(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					}
 
 					ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-						for _, kind := range visible {
-							k := kind
-							cardID := "ai-backend-" + backendProbeSuffix(k)
-							active := k == selected
-							ready := k == model.BackendBuiltin || func() bool {
-								c.mu.RLock()
-								st, ok := c.backendStatuses[k]
-								c.mu.RUnlock()
-								return ok && (st.State == BackendStateReady || st.State == BackendStateInstalled)
-							}()
-							btn := ui.ButtonBase(cUI.Key(cardID)).Size(tabSz, tabSz).Shrink(0).Center().
-								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-								Label(backendLabel(k))
-							bui.Tooltip(cUI, btn, backendLabel(k))
-							hovered := btn.Hovered()
-							pressed := btn.Pressed()
-							bg := ui.Transparent
-							if active || pressed {
-								bg = ais.SelectedBG
-							} else if hovered {
-								bg = ais.HoverBG
-							}
-							badgeRing := pal.Menu
-							if glassShell && (active || hovered || pressed) {
-								bui.GlassControlSurface(btn, hovered, pressed, active)
-								g := pal.Glass(false)
-								badgeRing = g.ControlHoverBG.Over(pal.Menu)
-								if active {
-									badgeRing = g.CapsuleActiveBG.Over(pal.Menu)
+						if showBackendTabs {
+							for _, kind := range visible {
+								k := kind
+								cardID := "ai-backend-" + backendProbeSuffix(k)
+								active := k == selected
+								ready := k == model.BackendBuiltin || func() bool {
+									c.mu.RLock()
+									st, ok := c.backendStatuses[k]
+									c.mu.RUnlock()
+									return ok && (st.State == BackendStateReady || st.State == BackendStateInstalled)
+								}()
+								btn := ui.ButtonBase(cUI.Key(cardID)).Size(tabSz, tabSz).Shrink(0).Center().
+									Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+									Label(backendLabel(k))
+								bui.Tooltip(cUI, btn, backendLabel(k))
+								hovered := btn.Hovered()
+								pressed := btn.Pressed()
+								bg := ui.Transparent
+								if active || pressed {
+									bg = ais.SelectedBG
+								} else if hovered {
+									bg = ais.HoverBG
 								}
-							} else {
-								bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-							}
-							bui.TactileButton(btn, hovered, pressed, false)
-							bui.Probe(btn, cardID)
-							btn.Children(func() {
-								icCol := pal.Placeholder
-								if active || hovered || pressed {
-									icCol = pal.Text
-								}
-								icons.Brand(cUI, k, tabIco, icCol)
-								dot := ui.Box(cUI.Key("dot-"+cardID)).Absolute().Right(3).Bottom(3).Size(theme.Space4, theme.Space4).
-									Radius(theme.RadiusPill).Background(pal.TextSecondary)
-								if glassShell {
-									dot.Right(theme.Space2).Bottom(theme.Space2).Size(theme.Space6, theme.Space6).Border(1, badgeRing)
-								}
-								targetDot := float32(0)
-								if !ready {
-									targetDot = 1.0
-									if hovered || active {
-										targetDot = 1.25
+								badgeRing := pal.Menu
+								if glassShell && (active || hovered || pressed) {
+									bui.GlassControlSurface(btn, hovered, pressed, active)
+									badgeRing = g.ControlHoverBG.Over(pal.Menu)
+									if active {
+										badgeRing = g.CapsuleActiveBG.Over(pal.Menu)
 									}
-								}
-								dotSc := dot.AnimateTo("dotSc", targetDot, bui.SpringTactile)
-								if dotSc > 0.02 {
-									dot.Scale(dotSc, dotSc).Opacity(min(dotSc, 1))
 								} else {
-									dot.Opacity(0)
+									bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 								}
-							})
-							if btn.Clicked() {
-								c.mu.Lock()
-								if c.isConvStreamingLocked(c.currentID) {
-									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换 Agent", "Wait for the current response before changing agent"), false)
-									c.mu.Unlock()
-								} else {
-									changed := c.selectedBackendLocked() != k
-									c.selectBackendLocked(k)
-									if changed {
-										c.deckSearch = ""
-										c.deckScroll.Y = 0
-										*deckCursor = -1
+								bui.TactileButton(btn, hovered, pressed, false)
+								bui.Probe(btn, cardID)
+								btn.Children(func() {
+									icCol := pal.Placeholder
+									if active || hovered || pressed {
+										icCol = pal.Text
 									}
-									shouldRefresh := !c.mockResponder
-									c.mu.Unlock()
-									if shouldRefresh {
-										c.refreshModelsAsync(k)
+									icons.Brand(cUI, k, tabIco, icCol)
+									dot := ui.Box(cUI.Key("dot-"+cardID)).Absolute().Right(3).Bottom(3).Size(theme.Space4, theme.Space4).
+										Radius(theme.RadiusPill).Background(pal.TextSecondary)
+									if glassShell {
+										dot.Right(theme.Space2).Bottom(theme.Space2).Size(theme.Space6, theme.Space6).Border(1, badgeRing)
 									}
-									if changed {
-										c.mu.RLock()
-										selected = c.selectedBackendLocked()
-										models = append([]ModelOption(nil), c.backendModels[selected]...)
-										mStatus = c.modelStatus[selected]
-										curModel = c.effectiveBackendModelLocked(selected)
-										curThinking = c.backendThinkingLocked(selected)
-										c.mu.RUnlock()
-										lowQ = ""
-										filtered = models
-										c.requestRedraw()
+									targetDot := float32(0)
+									if !ready {
+										targetDot = 1.0
+										if hovered || active {
+											targetDot = 1.25
+										}
+									}
+									dotSc := dot.AnimateTo("dotSc", targetDot, bui.SpringTactile)
+									if dotSc > 0.02 {
+										dot.Scale(dotSc, dotSc).Opacity(min(dotSc, 1))
+									} else {
+										dot.Opacity(0)
+									}
+								})
+								if btn.Clicked() {
+									c.mu.Lock()
+									if c.isConvStreamingLocked(c.currentID) {
+										c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换 Agent", "Wait for the current response before changing agent"), false)
+										c.mu.Unlock()
+									} else {
+										changed := c.selectedBackendLocked() != k
+										c.selectBackendLocked(k)
+										if changed {
+											c.deckSearch = ""
+											c.deckScroll.Y = 0
+											*deckCursor = -1
+										}
+										shouldRefresh := !c.mockResponder
+										c.mu.Unlock()
+										if shouldRefresh {
+											c.refreshModelsAsync(k)
+										}
+										if changed {
+											c.mu.RLock()
+											selected = c.selectedBackendLocked()
+											models = append([]ModelOption(nil), c.backendModels[selected]...)
+											mStatus = c.modelStatus[selected]
+											curModel = c.effectiveBackendModelLocked(selected)
+											curThinking = c.backendThinkingLocked(selected)
+											c.mu.RUnlock()
+											lowQ = ""
+											filtered = models
+											c.requestRedraw()
+										}
 									}
 								}
 							}
-						}
 
-						ui.Box(cUI).Size(1, 14).Shrink(0).Margin(0, 3).Background(pal.Hairline)
+							ui.Box(cUI).Size(sepW, 14).Shrink(0).Margin(0, 3).Background(sepCol)
+						}
 
 						isLoading := mStatus == "loading"
 						refLbl := theme.Tr("刷新模型列表", "Refresh models")
@@ -1000,8 +1061,21 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				})
 
 				// 2. Model list with a leading check for the active model.
-				bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
-					FillWidth().Height(effectiveListH).Padding(listPadY, 0).Gap(listGap).Children(func() {
+				deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
+					FillWidth().Height(effectiveListH).Padding(theme.Space6).Gap(listGap)
+				if glassShell {
+					if mask, ok := theme.GlassScrollEdgeMask(c.deckScroll.Y > 0.5, c.deckScroll.Y < c.deckScroll.MaxY-0.5, effectiveListH); ok {
+						deckList.MaskLinearGradient(mask)
+					}
+				}
+				deckList.Children(func() {
+					emptyDeckH := max(effectiveListH-theme.Space6*2, 48)
+					if len(visible) == 0 {
+						ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
+							ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						})
+						return
+					}
 					if len(models) == 0 && mStatus == "loading" {
 						renderDeckModelSkeleton(cUI, pal, rowH, rowPX, listGap, min(maxRows, 6))
 						return
@@ -1013,22 +1087,25 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						} else if strings.HasPrefix(mStatus, "error:") {
 							msg = theme.Tr("无法获取模型", "Models unavailable")
 						}
-						ui.Box(cUI).Height(36).PaddingX(theme.Space8).AlignItems(ui.Center).Children(func() {
+						ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
 							ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						})
 						return
 					}
+					showGroups := distinctModelGroups(filtered) >= 2
 					lastGroup := ""
 					for idx, m := range filtered {
-						if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
-							lastGroup = grp
-							topPad := theme.Space6
-							if idx == 0 {
-								topPad = theme.Space2
+						if showGroups {
+							if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
+								lastGroup = grp
+								topPad := theme.Space6
+								if idx == 0 {
+									topPad = theme.Space2
+								}
+								ui.Box(cUI.Key(fmt.Sprintf("ai-model-grp-%d-%s", idx, grp))).FillWidth().Padding(topPad, rowPX, theme.Space2, rowPX).Children(func() {
+									ui.Text(cUI, grp).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+								})
 							}
-							ui.Box(cUI.Key(fmt.Sprintf("ai-model-grp-%d-%s", idx, grp))).FillWidth().Padding(topPad, rowPX, theme.Space2, rowPX).Children(func() {
-								ui.Text(cUI, grp).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-							})
 						}
 						active := m.Value == curModel
 						highlighted := idx == *deckCursor
@@ -1037,6 +1114,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							AlignItems(ui.Center).Radius(theme.RadiusMD).
 							Cursor(ui.CursorPointer).Label(m.Label).
 							Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
+						bui.Tooltip(cUI, row, m.Label)
 						bui.RevealOnHighlight(row, highlighted)
 						hovered := highlighted || (*deckCursor < 0 && row.Hovered())
 						pressed := row.Pressed()
@@ -1070,7 +1148,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							if lowQ != "" {
 								marks = fuzzy.HighlightRanges(m.Label, lowQ)
 							}
-							bui.HighlightedText(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+							bui.HighlightedTextMiddle(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
 						})
 						if row.Clicked() {
 							c.mu.Lock()
@@ -1086,9 +1164,9 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				})
 
 				// 3. Footer: quiet thinking-level text segments.
-				ui.Row(cUI).FillWidth().Height(footerH).Padding(theme.Space2, theme.Space2, 0, theme.Space8).Gap(theme.Space8).
+				ui.Row(cUI).FillWidth().Height(footerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space8).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
-					BorderWidth(1, 0, 0, 0).BorderColor(ais.HoverBG).Children(func() {
+					BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
 					ui.Text(cUI, theme.Tr("思考", "Thinking")).FontSize(theme.FontSmall).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 					ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 						for _, lv := range []struct{ id, label string }{
@@ -2965,13 +3043,13 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	activeKind := c.annotMenuBackend
 	annotCfg := c.annotCfg
 	query := strings.TrimSpace(c.annotMenuSearch)
-	enabledOrder := c.visibleBackendsLocked()
+	configuredOrder := c.configuredBackendsLocked()
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
-	if activeKind == "" || !slices.Contains(enabledOrder, activeKind) {
-		if slices.Contains(enabledOrder, annotCfg.Backend) {
+	if activeKind == "" || !slices.Contains(configuredOrder, activeKind) {
+		if slices.Contains(configuredOrder, annotCfg.Backend) {
 			activeKind = annotCfg.Backend
-		} else if len(enabledOrder) > 0 {
-			activeKind = enabledOrder[0]
+		} else if len(configuredOrder) > 0 {
+			activeKind = configuredOrder[0]
 		} else {
 			activeKind = model.BackendBuiltin
 		}
@@ -2981,6 +3059,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	c.mu.RUnlock()
 	_ = recognized
 	_ = backends
+
 	winW, winH := cUI.Size()
 	if winW <= 0 {
 		winW = 1100
@@ -2991,12 +3070,14 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	if trigger.W <= 0 {
 		trigger = ui.Rect{X: max(winW-220, 16), Y: max(winH-120, 80), W: 180, H: 34}
 	}
-	popW := min(float32(520), max(winW-16, 260))
-	widePop := popW >= 460
-	targetH := float32(256)
-	if !widePop {
-		targetH = 292
+
+	isMultiBackend := len(configuredOrder) > 1
+	popW := min(float32(316), max(winW-16, 260))
+	if isMultiBackend {
+		popW = min(float32(364), max(winW-16, 260))
 	}
+	showLeftRail := isMultiBackend && popW >= 340
+	targetH := float32(296)
 	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(6).WithMargin(8)
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
 	popH := min(targetH, maxH)
@@ -3004,6 +3085,75 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
+	g := pal.Glass(false)
+	sepW := float32(1)
+	sepCol := pal.Hairline
+	if glassShell {
+		sepW = theme.GlassBorderWidth
+		sepCol = g.SettingsRowDivider
+	}
+
+	searchH := float32(38)
+	if showLeftRail {
+		searchH = 40
+	}
+	topRailH := float32(0)
+	if isMultiBackend && !showLeftRail {
+		topRailH = 40
+	}
+	footerH := theme.HeightCompact + theme.Space6*2 + sepW
+	listViewportNoSearch := max(popH-footerH-topRailH, 64)
+	allContentH := estimateModelListHeight(choices, theme.HeightControl, theme.Space2, theme.Space6, distinctModelGroups(choices) >= 2)
+	showSearch := allContentH > listViewportNoSearch || query != "" || c.annotSearchHandle.Focused(cUI)
+	scrollH := listViewportNoSearch
+	if showSearch {
+		scrollH = max(listViewportNoSearch-searchH, 64)
+	}
+
+	renderBackendBtn := func(bk model.BackendKind) {
+		id := "annotation-backend-" + backendProbeSuffix(bk)
+		sel := bk == activeKind
+		btnRad := theme.RadiusMD
+		if glassShell {
+			btnRad = theme.RadiusListG
+		}
+		btn := ui.ButtonBase(cUI.Key(id)).Size(theme.HeightControl, theme.HeightControl).Shrink(0).Center().
+			Radius(btnRad).Cursor(ui.CursorPointer).Label(backendLabel(bk))
+		bui.Tooltip(cUI, btn, backendLabel(bk))
+		hovered := btn.Hovered()
+		pressed := btn.Pressed()
+		bg := ui.Transparent
+		if sel || pressed {
+			bg = ais.SelectedBG
+		} else if hovered {
+			bg = ais.HoverBG
+		}
+		if glassShell && sel {
+			bui.GlassListSelectedSurface(btn)
+		} else if glassShell && (hovered || pressed) {
+			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusListG)
+		} else {
+			bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		}
+		bui.TactileButton(btn, hovered, pressed, false)
+		bui.Probe(btn, id)
+		btn.Children(func() {
+			icCol := pal.TextSecondary
+			if sel || hovered || pressed {
+				icCol = pal.Text
+			}
+			icons.Brand(cUI, bk, theme.IconAction, icCol)
+		})
+		if btn.Clicked() {
+			c.mu.Lock()
+			c.annotMenuBackend = bk
+			c.annotMenuSearch = ""
+			c.annotMenuScroll.Y = 0
+			c.mu.Unlock()
+			c.refreshAnnotationModelsAsync(bk)
+		}
+	}
+
 	ui.Overlay(cUI, func() {
 		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(popW).Height(popH).
 			AlignItems(ui.Stretch).Clip().
@@ -3013,61 +3163,24 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		bui.Probe(panel, "annotation-model-menu")
 
 		panel.Children(func() {
-			// 1. Left enabled backend icon rail (recessed surface, full height).
-			rail := ui.Column(cUI).Width(46).Shrink(0).Padding(theme.Space6, 0).Gap(theme.Space6).AlignItems(ui.Center)
-			if !glassShell {
-				rail.Background(ais.RailBG)
-			}
-			rail.Children(func() {
-				for _, b := range enabledOrder {
-					bk := b
-					id := "annotation-backend-" + backendProbeSuffix(bk)
-					sel := bk == activeKind
-					ui.Box(cUI.Key("wrap-" + id)).FillWidth().Height(34).Center().Children(func() {
-						btn := ui.ButtonBase(cUI.Key(id)).Size(34, 34).Center().Radius(theme.RadiusMD).
-							Cursor(ui.CursorPointer).Label(backendLabel(bk))
-						bui.Tooltip(cUI, btn, backendLabel(bk))
-						hovered := btn.Hovered()
-						pressed := btn.Pressed()
-						bg := ui.Transparent
-						if sel || pressed {
-							bg = ais.SelectedBG
-						} else if hovered {
-							bg = ais.HoverBG
-						}
-						if glassShell {
-							btn.Radius(theme.RadiusPill)
-							if sel || hovered || pressed {
-								bui.GlassControlSurface(btn, hovered, pressed, sel)
-							}
-						} else {
-							bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-						}
-						bui.TactileButton(btn, hovered, pressed, false)
-						bui.Probe(btn, id)
-						btn.Children(func() {
-							icCol := pal.TextSecondary
-							if sel || hovered || pressed {
-								icCol = pal.Text
-							}
-							icons.Brand(cUI, bk, 16, icCol)
-						})
-						if sel && !glassShell {
-							ui.Box(cUI).Absolute().Right(0).Top(8).Size(2.5, 18).
-								Radius(theme.RadiusPill).Background(pal.Accent)
-						}
-						if btn.Clicked() {
-							c.mu.Lock()
-							c.annotMenuBackend = bk
-							c.annotMenuSearch = ""
-							c.mu.Unlock()
-							c.refreshAnnotationModelsAsync(bk)
-						}
-					})
+			// 1. Left full-height tinted glass rail (only when multiple backends are configured).
+			if showLeftRail {
+				railBG := ais.RailBG
+				if glassShell {
+					railBG = g.SegmentTrackBG
 				}
-			})
+				rail := ui.Column(cUI).Width(44).Shrink(0).Background(railBG).
+					Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
+					AlignItems(ui.Center).
+					BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
+				rail.Children(func() {
+					for _, b := range configuredOrder {
+						renderBackendBtn(b)
+					}
+				})
+			}
 
-			// 2. Center model search + list (+ compact bottom thinking row when !widePop)
+			// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
 			annotCol := ui.Column(cUI).Grow(1).MinWidth(0)
 			type annotModelCursorKey struct{}
 			annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
@@ -3115,95 +3228,147 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 				*annotCursor = len(filteredAnnot) - 1
 			}
 			annotCol.Children(func() {
-				search := ui.Row(cUI).FillWidth().Height(40).PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center)
-				if glassShell {
-					search.Width(ui.Auto).AlignSelf(ui.Stretch).Margin(theme.Space4, theme.Space4, 0, theme.Space4)
-					bui.GlassControlSurface(search, search.Hovered(), false, c.annotSearchHandle.Focused(cUI))
+				if isMultiBackend && !showLeftRail {
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(topRailH).PaddingX(theme.Space6).Gap(theme.Space4).
+						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+						for _, b := range configuredOrder {
+							renderBackendBtn(b)
+						}
+					})
 				}
-				search.Children(func() {
-					icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
-						Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-						CaretColor(pal.Accent).CaretWidth(2).
-						Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
-					bui.Probe(in, "annotation-model-search")
-					if in.Changed() {
-						*annotCursor = 0
-						c.annotMenuScroll.Y = 0
-						query = strings.TrimSpace(c.annotMenuSearch)
-						filteredAnnot = filterAnnotChoices(query)
-					}
-					in.OnTextKey(func(k ui.TextKey) bool {
-						switch k.Key {
-						case ui.KeyEscape:
-							c.mu.Lock()
-							c.annotMenuOpen = false
-							c.mu.Unlock()
-							return true
-						case ui.KeyDown:
-							if len(filteredAnnot) > 0 {
-								*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
-							}
-							return true
-						case ui.KeyUp:
-							if len(filteredAnnot) > 0 {
-								if *annotCursor <= 0 {
-									*annotCursor = len(filteredAnnot) - 1
-								} else {
-									*annotCursor--
-								}
-							}
-							return true
-						case ui.KeyEnter:
-							if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
-								pickVal := filteredAnnot[*annotCursor].opt.Value
+
+				if showSearch {
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
+						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+						icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+						in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
+							Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+							CaretColor(pal.Accent).CaretWidth(2).
+							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
+						bui.Probe(in, "annotation-model-search")
+						if in.Changed() {
+							*annotCursor = 0
+							c.annotMenuScroll.Y = 0
+							query = strings.TrimSpace(c.annotMenuSearch)
+							filteredAnnot = filterAnnotChoices(query)
+						}
+						in.OnTextKey(func(k ui.TextKey) bool {
+							switch k.Key {
+							case ui.KeyEscape:
 								c.mu.Lock()
-								next := c.annotCfg
-								next.Backend = activeKind
-								if activeKind == model.BackendBuiltin {
-									if prov, _ := splitProviderModelRef(pickVal); prov != "" {
-										next.Provider = prov
-									} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
-										next.Provider = np
-									}
-								} else {
-									next.Provider = ""
-								}
-								next.Model = pickVal
-								_ = c.saveAnnotationConfigLocked(next)
 								c.annotMenuOpen = false
 								c.mu.Unlock()
 								return true
+							case ui.KeyDown:
+								if len(filteredAnnot) > 0 {
+									*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
+								}
+								return true
+							case ui.KeyUp:
+								if len(filteredAnnot) > 0 {
+									if *annotCursor <= 0 {
+										*annotCursor = len(filteredAnnot) - 1
+									} else {
+										*annotCursor--
+									}
+								}
+								return true
+							case ui.KeyEnter:
+								if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
+									pickVal := filteredAnnot[*annotCursor].opt.Value
+									c.mu.Lock()
+									next := c.annotCfg
+									next.Backend = activeKind
+									if activeKind == model.BackendBuiltin {
+										if prov, _ := splitProviderModelRef(pickVal); prov != "" {
+											next.Provider = prov
+										} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
+											next.Provider = np
+										}
+									} else {
+										next.Provider = ""
+									}
+									next.Model = pickVal
+									_ = c.saveAnnotationConfigLocked(next)
+									c.annotMenuOpen = false
+									c.mu.Unlock()
+									return true
+								}
 							}
+							return false
+						})
+						isAnnotLoading := status == "loading"
+						annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
+						if isAnnotLoading {
+							annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
 						}
-						return false
+						annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+							ID:       "annotation-model-refresh",
+							Label:    annotRefTip,
+							Tooltip:  annotRefTip,
+							Variant:  bui.IconPlain,
+							Size:     26,
+							IconSize: theme.IconInline,
+							Loading:  isAnnotLoading,
+						})
+						if annotRefBtn.Clicked() && !isAnnotLoading {
+							c.forceRefreshAnnotationModelsAsync(activeKind)
+						}
 					})
-					isAnnotLoading := status == "loading"
-					annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
-					if isAnnotLoading {
-						annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
-					}
-					annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
-						ID:       "annotation-model-refresh",
-						Label:    annotRefTip,
-						Tooltip:  annotRefTip,
-						Variant:  bui.IconPlain,
-						Size:     26,
-						IconSize: theme.IconInline,
-						Loading:  isAnnotLoading,
-					})
-					if annotRefBtn.Clicked() && !isAnnotLoading {
-						c.forceRefreshAnnotationModelsAsync(activeKind)
-					}
-				})
+				}
 
 				models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
 					Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6).Gap(theme.Space2)
 				if glassShell {
-					models.Gap(theme.GlassGroupGap)
+					if mask, ok := theme.GlassScrollEdgeMask(c.annotMenuScroll.Y > 0.5, c.annotMenuScroll.Y < c.annotMenuScroll.MaxY-0.5, scrollH); ok {
+						models.MaskLinearGradient(mask)
+					}
 				}
 				models.Children(func() {
-					renderModel := func(pos int, entry indexedAnnotChoice) {
+					emptyAnnotH := max(scrollH-theme.Space6*2, 48)
+					if len(configuredOrder) == 0 {
+						ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+							ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						})
+						return
+					}
+					if len(filteredAnnot) == 0 {
+						msg := theme.Tr("暂无可选模型", "No models available")
+						if status == "loading" {
+							msg = theme.Tr("正在获取模型…", "Loading models…")
+						} else if query != "" && len(choices) > 0 {
+							msg = theme.Tr("无匹配模型", "No matching models")
+						} else if strings.HasPrefix(status, "error:") {
+							msg = theme.Tr("无法获取模型", "Models unavailable")
+						}
+						ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+							ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						})
+						return
+					}
+
+					filteredOpts := make([]ModelOption, len(filteredAnnot))
+					for i, entry := range filteredAnnot {
+						filteredOpts[i] = entry.opt
+					}
+					showGroupHeaders := distinctModelGroups(filteredOpts) >= 2
+					lastGroup := ""
+					for pos, entry := range filteredAnnot {
+						if showGroupHeaders {
+							if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
+								lastGroup = group
+								topPad := theme.Space6
+								if pos == 0 {
+									topPad = theme.Space2
+								}
+								ui.Box(cUI.Key(fmt.Sprintf("annotation-model-grp-%d-%s", pos, group))).FillWidth().
+									Padding(topPad, theme.Space10, theme.Space2, theme.Space10).Children(func() {
+									ui.Text(cUI, group).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+										TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+								})
+							}
+						}
+
 						idx, opt := entry.idx, entry.opt
 						isAct := annotCfg.Backend == activeKind && annotCfg.Model == opt.Value
 						if !isAct && annotCfg.Backend == activeKind && activeKind == model.BackendBuiltin {
@@ -3222,9 +3387,10 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						}
 						highlighted := pos == *annotCursor
 						rowID := fmt.Sprintf("annotation-model-%d", idx)
-						row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().Height(34).PaddingX(10).Gap(8).
+						row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
 							AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
 							Transition(probeSafeTransition(bui.CascadeItemTransition(pos, false)))
+						bui.Tooltip(cUI, row, opt.Label)
 						bui.RevealOnHighlight(row, highlighted)
 						hovered := highlighted || (*annotCursor < 0 && row.Hovered())
 						pressed := row.Pressed()
@@ -3253,9 +3419,11 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							if query != "" {
 								marks = fuzzy.HighlightRanges(opt.Label, query)
 							}
-							bui.HighlightedText(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+							bui.HighlightedTextMiddle(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
 							if isAct {
-								icons.DrawAnimated(cUI, icons.Check, 14, pal.MinimalIconColors(pal.Text), isAct)
+								ui.Box(cUI).Shrink(0).Center().Children(func() {
+									icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
+								})
 							}
 						})
 						if row.Clicked() {
@@ -3277,96 +3445,17 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							c.mu.Unlock()
 						}
 					}
-					renderGroupTitle := func(pos int, group string) {
-						topPad := theme.Space6
-						if pos == 0 || glassShell {
-							topPad = theme.Space2
-						}
-						ui.Box(cUI.Key(fmt.Sprintf("annotation-model-grp-%d-%s", pos, group))).FillWidth().
-							Padding(topPad, theme.Space10, theme.Space2, theme.Space10).Children(func() {
-							label := ui.Text(cUI, group).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-								TextColor(pal.TextSecondary).SingleLine()
-							if glassShell {
-								label.Ellipsis("…")
-							}
-						})
-					}
-					if glassShell {
-						for start := 0; start < len(filteredAnnot); {
-							group := strings.TrimSpace(filteredAnnot[start].opt.Group)
-							end := start + 1
-							for end < len(filteredAnnot) && strings.TrimSpace(filteredAnnot[end].opt.Group) == group {
-								end++
-							}
-							card := ui.Column(cUI.Key(fmt.Sprintf("annotation-model-card-%d-%s", start, group))).
-								FillWidth().MinWidth(0).Gap(theme.Space2).Padding(theme.Space4)
-							bui.GroupCardSurface(card).Children(func() {
-								if group != "" {
-									renderGroupTitle(start, group)
-								}
-								for pos := start; pos < end; pos++ {
-									renderModel(pos, filteredAnnot[pos])
-								}
-							})
-							start = end
-						}
-					} else {
-						lastGroup := ""
-						for pos, entry := range filteredAnnot {
-							if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
-								lastGroup = group
-								renderGroupTitle(pos, group)
-							}
-							renderModel(pos, entry)
-						}
-					}
-					if len(filteredAnnot) == 0 {
-						msg := theme.Tr("暂无可选模型", "No models available")
-						if query != "" && len(choices) > 0 {
-							msg = theme.Tr("无匹配模型", "No matching models")
-						} else if status == "loading" {
-							msg = theme.Tr("正在获取模型…", "Loading models…")
-						} else if strings.HasPrefix(status, "error:") {
-							msg = theme.Tr("无法获取模型", "Models unavailable")
-						}
-						ui.Box(cUI).Padding(8).Children(func() {
-							ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
-					}
 				})
 
-				if !widePop {
-					levels := []string{"low", "medium", "high"}
-					lvIdx := 2
-					for i, lv := range levels {
-						if annotCfg.Thinking == lv {
-							lvIdx = i
-						}
-					}
-					ui.Row(cUI).FillWidth().Padding(6, 10).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(cUI, theme.Tr("思考强度", "Thinking")).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-						if bui.SegmentedControl(cUI, "annotation-thinking-compact", &lvIdx, []bui.SegmentOption{
-							{ID: "annotation-thinking-low", Label: "Low"},
-							{ID: "annotation-thinking-medium", Label: "Medium"},
-							{ID: "annotation-thinking-high", Label: "High"},
-						}) {
-							c.mu.Lock()
-							next := c.annotCfg
-							next.Thinking = levels[lvIdx]
-							_ = c.saveAnnotationConfigLocked(next)
-							c.mu.Unlock()
-						}
+				// 3. Bottom thinking level bar (full-width hairline top border + icon + 3 equal buttons).
+				ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+					BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+					thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
+					bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+					thinkTip.Children(func() {
+						icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
 					})
-				}
-			})
-
-			// 3. Right Thinking Level column in wide mode
-			if widePop {
-				ui.Column(cUI).Width(140).Shrink(0).Children(func() {
-					ui.Row(cUI).FillWidth().Height(40).PaddingX(10).AlignItems(ui.Center).Children(func() {
-						ui.Text(cUI, theme.Tr("思考强度", "Thinking Level")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-					})
-					ui.Column(cUI).FillWidth().Padding(8).Gap(4).Children(func() {
+					ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 						for _, lv := range []struct{ id, label string }{
 							{"low", "Low"},
 							{"medium", "Medium"},
@@ -3375,9 +3464,8 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 							level := lv.id
 							isAct := annotCfg.Thinking == level || (annotCfg.Thinking == "" && level == "high")
 							btnID := "annotation-thinking-" + level
-							btn := ui.ButtonBase(cUI.Key(btnID)).FillWidth().Height(34).PaddingX(10).
-								AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).
-								Cursor(ui.CursorPointer).Label(lv.label)
+							btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
+								Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.label)
 							hovered := btn.Hovered()
 							pressed := btn.Pressed()
 							bg := ui.Transparent
@@ -3390,18 +3478,21 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								bui.GlassListSelectedSurface(btn)
 							} else {
 								bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+								if glassShell {
+									btn.Radius(theme.RadiusListG)
+								}
 							}
-							bui.TactileCard(btn, hovered, pressed, false, false)
+							bui.TactileButton(btn, hovered, pressed, false)
 							bui.Probe(btn, btnID)
 							btn.Children(func() {
+								col := pal.TextSecondary
 								fw := theme.WeightRegular
 								if isAct {
-									fw = theme.WeightControl
+									col, fw = pal.Text, theme.WeightControl
+								} else if hovered || pressed {
+									col = pal.Text
 								}
-								ui.Text(cUI, lv.label).FontSize(theme.FontBody).FontWeight(fw).TextColor(pal.Text)
-								if isAct {
-									icons.DrawAnimated(cUI, icons.Check, 14, pal.MinimalIconColors(pal.Text), isAct)
-								}
+								ui.Text(cUI, lv.label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
 							})
 							if btn.Clicked() {
 								c.mu.Lock()
@@ -3413,7 +3504,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						}
 					})
 				})
-			}
+			})
 		})
 
 		if panel.OverlayShortcut(0, ui.KeyEscape) || ((!anchor.Valid() || !anchor.PressedInside()) && panel.PressedOutside()) {

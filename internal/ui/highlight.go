@@ -41,8 +41,20 @@ func BuildHighlightSpans(text string, marks [][2]int, hlBG ui.Color) []ui.Span {
 
 // HighlightedText renders single-line ellipsized text with search highlight ranges.
 func HighlightedText(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color) ui.Element {
+	return highlightedText(c, text, marks, size, weight, fg, hlBG, false)
+}
+
+// HighlightedTextMiddle renders single-line middle-truncated ellipsized text with search highlight ranges.
+func HighlightedTextMiddle(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color) ui.Element {
+	return highlightedText(c, text, marks, size, weight, fg, hlBG, true)
+}
+
+func highlightedText(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color, truncateMiddle bool) ui.Element {
 	if len(marks) == 0 {
 		el := ui.Text(c, text).FontSize(size).TextColor(fg).SingleLine().Ellipsis("…")
+		if truncateMiddle {
+			el.TruncateMiddle()
+		}
 		if weight > 0 {
 			el.FontWeight(weight)
 		}
@@ -50,6 +62,9 @@ func HighlightedText(c *ui.Context, text string, marks [][2]int, size float32, w
 	}
 	spans := BuildHighlightSpans(text, marks, hlBG)
 	el := ui.RichText(c, spans...).FontSize(size).TextColor(fg).SingleLine().Ellipsis("…")
+	if truncateMiddle {
+		el.TruncateMiddle()
+	}
 	if weight > 0 {
 		el.FontWeight(weight)
 	}

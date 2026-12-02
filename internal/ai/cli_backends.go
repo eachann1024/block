@@ -519,6 +519,65 @@ func (c *Controller) priorityOrderLocked(recognized []model.BackendKind) []model
 	return order
 }
 
+func isProviderEntryConfigured(e ProviderEntry) bool {
+	if !e.Enabled {
+		return false
+	}
+	baseURL := strings.TrimSpace(e.BaseURL)
+	if baseURL == "" {
+		return false
+	}
+	endpoint, err := providerEndpoint(baseURL)
+	if err != nil {
+		return false
+	}
+	keyReq := !loopbackProviderHost(endpoint.Hostname())
+	if p := findProviderPreset(e.ID); p != nil && !p.KeyRequired {
+		keyReq = false
+	}
+	if keyReq && strings.TrimSpace(e.APIKey) == "" {
+		return false
+	}
+	return true
+}
+
+func (c *Controller) isBackendConfiguredLocked(kind model.BackendKind) bool {
+	if !isBackendEnabled(c.backendsCfg, kind) {
+		return false
+	}
+	if kind == model.BackendBuiltin {
+		for _, e := range orderedProviderEntries(c.providerCfg) {
+			if isProviderEntryConfigured(e) {
+				return true
+			}
+		}
+		return false
+	}
+	if !c.isBackendRecognizedLocked(kind) {
+		return false
+	}
+	if ov, ok := c.statusOverrides[kind]; ok {
+		return ov.State == BackendStateReady || ov.State == BackendStateInstalled
+	}
+	if st, ok := c.backendStatuses[kind]; ok {
+		return st.State == BackendStateReady || st.State == BackendStateInstalled
+	}
+	opt := c.backendsCfg.Adapters[string(kind)]
+	_, installed := resolveConfiguredCLIBinary(string(kind), opt.BinaryPath)
+	return installed
+}
+
+func (c *Controller) configuredBackendsLocked() []model.BackendKind {
+	visible := c.visibleBackendsLocked()
+	var out []model.BackendKind
+	for _, k := range visible {
+		if c.isBackendConfiguredLocked(k) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 func (c *Controller) visibleBackendsLocked() []model.BackendKind {
 	recognized := c.recognizedBackendsLocked()
 	order := c.priorityOrderLocked(recognized)
@@ -991,23 +1050,24 @@ func listModelsForBackend(ctx context.Context, kind model.BackendKind, cfg model
 	switch kind {
 	case model.BackendBuiltin:
 		entries := orderedProviderEntries(cfg)
-		var enabledEntries []ProviderEntry
+		var configuredEntries []ProviderEntry
 		for _, e := range entries {
-			if e.Enabled && strings.TrimSpace(e.BaseURL) != "" {
-				enabledEntries = append(enabledEntries, e)
+			if isProviderEntryConfigured(e) {
+				configuredEntries = append(configuredEntries, e)
 			}
 		}
-		if len(enabledEntries) <= 1 {
-			subCfg := resolveProviderExecutionConfig(cfg)
-			if len(enabledEntries) == 1 {
-				e := enabledEntries[0]
-				subCfg = model.AIProviderConfig{
-					Enabled:  true,
-					Provider: e.ID,
-					Protocol: e.Protocol,
-					BaseURL:  e.BaseURL,
-					APIKey:   e.APIKey,
-				}
+		if len(configuredEntries) == 0 {
+			return nil, nil
+		}
+		normPrimary := normalizeProviderConfig(cfg).Provider
+		if len(configuredEntries) == 1 {
+			e := configuredEntries[0]
+			subCfg := model.AIProviderConfig{
+				Enabled:  true,
+				Provider: e.ID,
+				Protocol: e.Protocol,
+				BaseURL:  e.BaseURL,
+				APIKey:   e.APIKey,
 			}
 			ids, err := listBuiltinModels(ctx, subCfg)
 			if err != nil {
@@ -1015,14 +1075,17 @@ func listModelsForBackend(ctx context.Context, kind model.BackendKind, cfg model
 			}
 			out := make([]ModelOption, 0, len(ids))
 			for _, id := range ids {
-				out = append(out, ModelOption{Value: id, Label: id})
+				val := e.ID + "::" + id
+				if e.ID == normPrimary {
+					val = id
+				}
+				out = append(out, ModelOption{Value: val, Label: id})
 			}
 			return out, nil
 		}
 		var out []ModelOption
 		var firstErr error
-		normPrimary := normalizeProviderConfig(cfg).Provider
-		for _, e := range enabledEntries {
+		for _, e := range configuredEntries {
 			subCfg := model.AIProviderConfig{
 				Enabled:  true,
 				Provider: e.ID,
@@ -1051,6 +1114,17 @@ func listModelsForBackend(ctx context.Context, kind model.BackendKind, cfg model
 		}
 		if len(out) == 0 && firstErr != nil {
 			return nil, firstErr
+		}
+		groups := make(map[string]struct{})
+		for _, opt := range out {
+			if opt.Group != "" {
+				groups[opt.Group] = struct{}{}
+			}
+		}
+		if len(groups) <= 1 {
+			for i := range out {
+				out[i].Group = ""
+			}
 		}
 		return out, nil
 	case model.BackendDsh:
