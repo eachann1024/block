@@ -14,16 +14,16 @@ type PaperStyle struct {
 	NoTitleBar NoTitleBarStyle
 	Lead       LeadStyle
 	Heading    HeadingStyle
-	Sub       SubHeadStyle
-	Inline    InlineStyle
-	Quote     QuoteStyle
-	Callout   CalloutStyle
-	Code      CodeStyle
-	Table     TableStyle
-	List      ListStyle
-	Divider   DividerStyle
-	Image     ImageStyle
-	Footer    FooterStyle
+	Sub        SubHeadStyle
+	Inline     InlineStyle
+	Quote      QuoteStyle
+	Callout    CalloutStyle
+	Code       CodeStyle
+	Table      TableStyle
+	List       ListStyle
+	Divider    DividerStyle
+	Image      ImageStyle
+	Footer     FooterStyle
 	// Sections wraps every H2-delimited run of blocks in its own card (Mist).
 	Sections *SectionCards
 	// Justify sets body paragraphs flush on both edges.
@@ -190,13 +190,13 @@ type TitleAccent struct {
 type HeadPrefix uint8
 
 const (
-	HeadPrefixNone   HeadPrefix = iota
-	HeadPrefixDot               // round dot alternating Accent / Accent2
-	HeadPrefixTag               // ordinal in a filled tag, a rule fills the rest of the line
-	HeadPrefixLabel             // "01 —" label line above with a fading rule
-	HeadPrefixNumber            // small ordinal before the heading text
-	HeadPrefixHashes            // markdown hashes, "## "
-	HeadPrefixOutline           // plain section number "1" set inline in Accent
+	HeadPrefixNone    HeadPrefix = iota
+	HeadPrefixDot                // round dot alternating Accent / Accent2
+	HeadPrefixTag                // ordinal in a filled tag, a rule fills the rest of the line
+	HeadPrefixLabel              // "01 —" label line above with a fading rule
+	HeadPrefixNumber             // small ordinal before the heading text
+	HeadPrefixHashes             // markdown hashes, "## "
+	HeadPrefixOutline            // plain section number "1" set inline in Accent
 )
 
 type HeadingStyle struct {
@@ -445,9 +445,9 @@ type TableStyle struct {
 	HeaderTrack float32
 	HeaderFont  string
 	HeaderWt    int
-	PadX, PadY  float32 // 0 = 10 / 7
-	Size        float32 // 0 = 14
-	Leading     float32 // 0 = 1.45
+	PadX, PadY  float32  // 0 = 10 / 7
+	Size        float32  // 0 = 14
+	Leading     float32  // 0 = 1.45
 	FirstColor  ui.Color // first column text colour
 	Secondary   ui.Color // colour for columns after the first
 }

@@ -201,23 +201,23 @@ type paintedImage struct {
 type exportScene struct {
 	width, height float32
 	// deco holds whatever a theme's themeDeco.Scene hook computed for its painters.
-	deco any
-	marginLeft    float32
-	contentWidth  float32
-	pal           PaperThemeSpec
-	legacy        bool
-	showTitle     bool
-	bodyBottom    float32
-	cardRect      ui.Rect
-	cardLabelLay  *ui.TextLayout
-	sections      []ui.Rect
-	ornaments     []ornamentScene
-	meta          metaScene
-	title         titleScene
-	noTitleBar    noTitleBarScene
-	blocks        []paintedBlock
-	footer        footerScene
-	vars          templateVars
+	deco         any
+	marginLeft   float32
+	contentWidth float32
+	pal          PaperThemeSpec
+	legacy       bool
+	showTitle    bool
+	bodyBottom   float32
+	cardRect     ui.Rect
+	cardLabelLay *ui.TextLayout
+	sections     []ui.Rect
+	ornaments    []ornamentScene
+	meta         metaScene
+	title        titleScene
+	noTitleBar   noTitleBarScene
+	blocks       []paintedBlock
+	footer       footerScene
+	vars         templateVars
 }
 
 type spanStyleOpts struct {

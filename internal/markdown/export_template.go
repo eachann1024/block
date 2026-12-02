@@ -327,7 +327,10 @@ func countDocStats(blocks []model.Block) docStats {
 	for i := range blocks {
 		b := &blocks[i]
 		if b.Kind == model.BlockImage {
-			st.images++
+			// Embedded videos, PDFs and other files are not pictures.
+			if kind, ext := classifyFileCard(b.ImageSrc); kind == fileKindImage || ext == "FILE" {
+				st.images++
+			}
 			continue
 		}
 		text := b.Code

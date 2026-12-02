@@ -109,7 +109,14 @@ func neonPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	if sc.title.present {
 		barY := sc.title.textY + sc.title.h + 14
 		if inBand(barY-6, barY+8, from, to, 8) {
-			barW := minFloat32(sc.title.w*0.42, 220)
+			// As long as the title text, like every rule under a heading.
+			barW := float32(0)
+			if sc.title.layout != nil {
+				for _, ln := range sc.title.layout.Lines() {
+					barW = maxFloat32(barW, ln.Rect.X+ln.Rect.W)
+				}
+			}
+			barW = minFloat32(maxFloat32(barW, 48), sc.title.w)
 			p.FillGradient(ui.Rect{X: sc.title.x, Y: barY - 2, W: barW, H: 6}, ui.LinearGradient{
 				Angle: 90,
 				From:  pink.Alpha(0.28),
