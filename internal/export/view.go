@@ -1107,9 +1107,9 @@ func formatDimensionLabel(f model.ExportFormat, st model.ExportTheme, pw, ph int
 	switch f {
 	case model.ExportPNG:
 		if pw > 0 && ph > 0 {
-			return fmt.Sprintf("%s × %s px · %.2g×", fmtInt(pw), fmtInt(ph), float32(pw)/exportPageWidth)
+			return fmt.Sprintf("%s × %s px", fmtInt(pw), fmtInt(ph))
 		}
-		return fmt.Sprintf(theme.Tr("%g px 纸宽 · %g×", "%g px page · %g×"), exportPageWidth, exportRasterScale)
+		return fmt.Sprintf(theme.Tr("%g px 纸宽", "%g px page"), exportPageWidth)
 	case model.ExportPDF:
 		if pw > 0 && ph > 0 {
 			ptW := int(float32(pw)/exportRasterScale + 0.5)
