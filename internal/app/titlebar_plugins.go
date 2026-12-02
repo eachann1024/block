@@ -271,12 +271,12 @@ func renderPluginOverflowMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, 
 	}
 	spec := blockui.PlaceBelow(anchor).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	popH := min(estimateMenuHeight(navItems)+theme.LineSmall+theme.Space8+1, maxH)
-	ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+	popH := min(blockui.EstimateMenuHeight(navItems)+theme.LineSmall+theme.Space8+1, maxH)
+	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 	c.Key("titlebar-plugin-menu")
-	card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 	navigateTitlebarMenu(c, card, navItems, p.MenuState)
 	// Always consume bare P at the menu layer while open so it never fires a background
 	// plugin shortcut, and ignore key-repeat via ShortcutRepeated so holding P does not

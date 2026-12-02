@@ -851,7 +851,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		Width(theme.OutlineHoverCardWidth).
 		Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
 		Gap(theme.Space6).
-		TransformOrigin(0, 0.5).
+		TransformOrigin(1, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		HandleInput(s.forwardRailScroll)
 	appUi.FloatingSurface(card, appUi.FloatingPopover)
@@ -921,7 +921,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 	panel := ui.Column(c.Key("outline-popover")).
 		Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH).
 		Clip().
-		TransformOrigin(0, 0.5).
+		TransformOrigin(1, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
 	appUi.FloatingSurface(panel, appUi.FloatingPopover)

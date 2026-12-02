@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -334,7 +335,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 		layer := ui.Column(c.Key(id + "-layer")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Modal().Role(ui.RoleDialog).Label(displayName)
+			Modal().Role(ui.RoleDialog).Label(displayName).
+			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
 		Probe(layer, id)
 
@@ -925,7 +927,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				padL := tb.Left + theme.GlassShellPad
 				padR := tb.Right + theme.GlassShellPad
 				ui.Row(c.Key(id+"-toolbar-band")).FillWidth().Height(headerH).Shrink(0).
-					Padding(0, padR, 0, padL).AlignItems(ui.Center).Children(func() {
+					Padding(0, padR, 0, padL).AlignItems(ui.Center).
+					Transition(lightboxChromeTransition()).Children(func() {
 					toolbarEl = ui.Row(c.Key(id+"-toolbar")).FillWidth().MinWidth(0).
 						Padding(0, theme.Space4, 0, theme.Space12).Gap(theme.Space8).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween)
@@ -940,7 +943,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 				toolbarEl = ui.Row(c.Key(id+"-toolbar")).
 					FillWidth().Height(headerH).Shrink(0).
 					Padding(0, padR, 0, padL).Gap(theme.Space12).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween).Background(toolbarBG)
+					AlignItems(ui.Center).Justify(ui.SpaceBetween).Background(toolbarBG).
+					Transition(lightboxChromeTransition())
 				Probe(toolbarEl, id+"-toolbar")
 				st.toolbarHovered = toolbarEl.Hovered()
 				toolbarEl.Children(renderToolbarContent)
@@ -1318,7 +1322,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					}
 
 					prevBtn = renderLightboxNavButton(c, id+"-prev", icons.ChevronLeft, navSize, theme.Tr("上一个", "Previous"), prevShortcut, immersiveMedia).
-						Absolute().Left(theme.Space16).Top(navTop)
+						Absolute().Left(theme.Space16).Top(navTop).
+						Transition(lightboxChromeTransition())
 					if !glassMode {
 						Elevate(prevBtn, theme.ElevationDialog)
 					}
@@ -1330,7 +1335,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					}
 
 					nextBtn = renderLightboxNavButton(c, id+"-next", icons.ChevronRight, navSize, theme.Tr("下一个", "Next"), nextShortcut, immersiveMedia).
-						Absolute().Right(theme.Space16).Top(navTop)
+						Absolute().Right(theme.Space16).Top(navTop).
+						Transition(lightboxChromeTransition())
 					if !glassMode {
 						Elevate(nextBtn, theme.ElevationDialog)
 					}
@@ -1348,7 +1354,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					renderTopChrome()
 				})
 				if multi && !chromeHidden {
-					ui.Column(c.Key(id + "-floating-bottom")).Absolute().Left(0).Right(0).Bottom(0).Children(func() {
+					ui.Column(c.Key(id + "-floating-bottom")).Absolute().Left(0).Right(0).Bottom(0).
+						Transition(lightboxChromeTransition()).Children(func() {
 						renderFilmstrip()
 					})
 				}
@@ -1373,6 +1380,33 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		}
 		local.mountedFrames++
 	})
+}
+
+func lightboxLayerTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     140 * time.Millisecond,
+		ExitDuration: 110 * time.Millisecond,
+		Ease:         motionEase,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
+}
+
+func lightboxChromeTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		ExitDuration: 140 * time.Millisecond,
+		Ease:         motionEase,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
 }
 
 func renderLightboxToolbarIcon(

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -805,8 +806,9 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			placeholderH = opts.MaxHeight
 		}
 
-		loadingIndicator := func() {
-			ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
+		loadingIndicator := func(key string) {
+			ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
+				Transition(videoBadgeTransition()).Children(func() {
 				if glassMode {
 					badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
 					FloatingSurface(badge, FloatingMediaTooltip).Radius(theme.RadiusPill)
@@ -844,34 +846,34 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 			case player != nil:
 				ui.Video(c, player).FillWidth().Height(placeholderH).Fit(ui.Contain).Label(opts.Label)
-				loadingIndicator()
+				loadingIndicator(opts.ID + "-loading-badge")
 			}
 
-			// Buffering spinner overlay when video is loading or stalling.
-			if !opts.HideVideo && player != nil && player.Ready() && player.Buffering() {
-				loadingIndicator()
-			}
-
-			// Center translucent play/replay badge when paused & ready.
-			if !opts.HideVideo && player != nil && player.Ready() && !player.Playing() && !st.BoostActive {
-				ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
-					badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
-					if glassMode {
-						FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
-					} else {
-						badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
-						Elevate(badge, theme.ElevationPopover)
-					}
-					badge.Children(func() {
-						glyph := svgVidPlay
-						if player.Ended() {
-							glyph = svgVidReplay
+			// Center badge: buffering takes priority over paused so two glass badges never overlap.
+			if !opts.HideVideo && player != nil && player.Ready() {
+				if player.Buffering() {
+					loadingIndicator(opts.ID + "-buffering-badge")
+				} else if !player.Playing() && !st.BoostActive {
+					ui.Box(c.Key(opts.ID + "-pause-badge")).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
+						Transition(videoBadgeTransition()).Children(func() {
+						badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
+						if glassMode {
+							FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
+						} else {
+							badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
+							Elevate(badge, theme.ElevationPopover)
 						}
-						if glyph != nil {
-							ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(pal.ImageOverlayBadgeFG())
-						}
+						badge.Children(func() {
+							glyph := svgVidPlay
+							if player.Ended() {
+								glyph = svgVidReplay
+							}
+							if glyph != nil {
+								ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(pal.ImageOverlayBadgeFG())
+							}
+						})
 					})
-				})
+				}
 			}
 
 			// Floating top-center OSD pill: persistent during 3x hold boost, transient for seek/volume/speed/loop.
@@ -957,7 +959,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		dock := ui.Column(c.Key(opts.ID + "-dock")).MinWidth(0)
 		if darkDock {
 			dock.Absolute().Left(0).Right(0).Bottom(opts.BottomInset).
-				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16)
+				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16).
+				Transition(videoChromeTransition())
 			if glassMode {
 				dock.Left(theme.Space8).Right(theme.Space8).Bottom(max(opts.BottomInset, theme.Space8))
 				FloatingSurface(dock, FloatingMediaChrome)
@@ -1183,7 +1186,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				}
 				tray := ui.Row(c.Key(opts.ID+"-speed-tray")).FillWidth().
 					Padding(theme.Space6, theme.Space10, theme.Space8, theme.Space10).
-					Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End)
+					Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End).
+					Transition(videoSpeedTrayTransition())
 				if glassMode {
 					trayBG = pal.Glass(false).SegmentTrackBG
 					if darkDock {
@@ -1363,6 +1367,14 @@ func renderVideoScrubber(
 	}
 
 	expanded := hovered || st.Scrubbing
+	targetHover := float32(0)
+	if expanded {
+		targetHover = 1
+	}
+	hoverT := targetHover
+	if !testing.Testing() {
+		hoverT = scrubber.AnimateTo("hover", targetHover, SpringTactile)
+	}
 	trackCol := pal.Hairline
 	hoverCol := pal.TextSecondary.Alpha(0.18)
 	thumbRing := pal.Paper
@@ -1378,10 +1390,7 @@ func renderVideoScrubber(
 	scrubber.Draw(func(p *ui.Painter, r ui.Rect) {
 		tw := max(r.W-2*padX, 1)
 		tx := r.X + padX
-		th := theme.VideoScrubberTrackH
-		if expanded {
-			th = theme.VideoScrubberTrackHoverH
-		}
+		th := theme.VideoScrubberTrackH + (theme.VideoScrubberTrackHoverH-theme.VideoScrubberTrackH)*hoverT
 		ty := r.Y + (r.H-th)*0.5
 		p.Fill(ui.Rect{X: tx, Y: ty, W: tw, H: th}, trackCol, th*0.5)
 		if hovered && hasPos && dur > 0 {
@@ -1392,11 +1401,9 @@ func renderVideoScrubber(
 		if fw > 0 {
 			p.Fill(ui.Rect{X: tx, Y: ty, W: fw, H: th}, fillCol, th*0.5)
 		}
-		if expanded || dur > 0 {
-			thumbSize := theme.VideoScrubberThumbSize
-			if !expanded {
-				thumbSize = theme.VideoScrubberTrackHoverH + theme.Space2
-			}
+		if hoverT > 0.01 || dur > 0 {
+			baseThumb := theme.VideoScrubberTrackHoverH + theme.Space2
+			thumbSize := baseThumb + (theme.VideoScrubberThumbSize-baseThumb)*hoverT
 			cx := tx + fw
 			thumbR := ui.Rect{
 				X: cx - thumbSize*0.5,
@@ -1405,8 +1412,9 @@ func renderVideoScrubber(
 				H: thumbSize,
 			}
 			p.Fill(thumbR, fillCol, thumbSize*0.5)
-			if expanded {
-				p.Stroke(thumbR, thumbRing, thumbSize*0.5, ringWidth)
+			if hoverT > 0.01 {
+				ringCol := thumbRing.Alpha(float32(thumbRing.A) / 255.0 * hoverT)
+				p.Stroke(thumbR, ringCol, thumbSize*0.5, ringWidth)
 			}
 		}
 	})
@@ -1420,7 +1428,8 @@ func renderVideoScrubber(
 		scrubber.Children(func() {
 			tip := ui.Row(c.Key(id + "-tip")).
 				Absolute().Left(tipLeft).Top(-theme.HeightMicro - theme.Space2).
-				Width(tipW).Height(theme.HeightMicro).Center().IgnoreInput(true)
+				Width(tipW).Height(theme.HeightMicro).Center().IgnoreInput(true).
+				Transition(videoTipTransition())
 			if theme.GlassShellEnabled() {
 				FloatingSurface(tip, FloatingMediaTooltip).Radius(theme.RadiusPill)
 			} else {
@@ -1432,6 +1441,58 @@ func renderVideoScrubber(
 					TextColor(pal.ImageOverlayBadgeFG()).SingleLine(), "tnum")
 			})
 		})
+	}
+}
+
+func videoBadgeTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     140 * time.Millisecond,
+		ExitDuration: 110 * time.Millisecond,
+		Ease:         motionEase,
+		Enter:        &ui.Motion{Opacity: 0, Scale: 0.94},
+		Exit:         &ui.Motion{Opacity: 0, Scale: 0.94},
+	}
+}
+
+func videoChromeTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     160 * time.Millisecond,
+		ExitDuration: 140 * time.Millisecond,
+		Ease:         motionEase,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
+}
+
+func videoSpeedTrayTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     150 * time.Millisecond,
+		ExitDuration: 110 * time.Millisecond,
+		Ease:         motionEase,
+		Enter:        &ui.Motion{Collapse: true, Opacity: 0},
+		Exit:         &ui.Motion{Collapse: true, Opacity: 0},
+	}
+}
+
+func videoTipTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     120 * time.Millisecond,
+		ExitDuration: 90 * time.Millisecond,
+		Ease:         motionEase,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
 	}
 }
 

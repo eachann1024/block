@@ -1589,7 +1589,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				},
 			}
 			menuW := min(float32(228), max(vpW-16, 1))
-			estH := estimateMenuHeight(items)
+			estH := blockui.EstimateMenuHeight(items)
 			anchor := p.State.SortFilterBounds
 			if anchor.W <= 0 {
 				anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
@@ -1597,10 +1597,10 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			spec := blockui.PlaceBelow(anchor)
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 			popH := min(estH, maxH)
-			ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 			c.Key("sidebar-sort-filter-menu")
-			card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 			blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
 			blockui.Probe(card, "sidebar-sort-filter-menu")
 			card.Children(func() {
@@ -1620,8 +1620,18 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				menuW = ClampSidebarWidth(*p.Width)
 			}
 			menuW = min(menuW, max(vpW-16, 1))
+			avail := p.State.notebookAvail()
+			missingCount := 0
+			for _, nb := range p.Notebooks {
+				if avail.Missing(nb) {
+					missingCount++
+				}
+			}
 			rowCount := len(p.Notebooks) + 1
-			estH := theme.MenuPadding*2 + float32(rowCount)*theme.MenuItemHeight + float32(max(rowCount-1, 0))*theme.MenuGap
+			if missingCount > 0 && p.OnForgetNotebook != nil {
+				rowCount++
+			}
+			estH := theme.MenuPadding*2 + float32(rowCount)*blockui.MenuRowHeight() + float32(max(rowCount-1, 0))*theme.MenuGap
 			if len(p.Notebooks) > 0 {
 				estH += 7 + theme.MenuGap
 			}
@@ -1632,10 +1642,10 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			spec := blockui.PlaceAbove(anchor)
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 			popH := min(estH, maxH)
-			ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 			c.Key("notebook-switcher-pop")
-			card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 			icPlus := icons.FolderPlus
 			add := blockui.MenuItemSpec{
 				ID:    "add-notebook",
@@ -1649,16 +1659,6 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				},
 			}
 			choices := make([]blockui.MenuItemSpec, 0, len(p.Notebooks)+1)
-			avail := p.State.notebookAvail()
-			missingCount := 0
-			for _, nb := range p.Notebooks {
-				if avail.Missing(nb) {
-					missingCount++
-				}
-			}
-			if missingCount > 0 && p.OnForgetNotebook != nil {
-				estH += theme.MenuItemHeight + theme.MenuGap
-			}
 			for _, nb := range p.Notebooks {
 				choices = append(choices, blockui.MenuItemSpec{OnClick: func() {
 					if avail.Missing(nb) {
@@ -2117,14 +2117,14 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 
 			}
 
-			estH := estimateMenuHeight(items)
+			estH := blockui.EstimateMenuHeight(items)
 			mainSpec := blockui.PlaceAtPoint(p.State.ContextX, p.State.ContextY)
 			maxH := blockui.MaxHeightForSpec(mainSpec, vpW, vpH, 304)
 			popH := min(estH, maxH)
-			ox, oy := blockui.ResolveOrigin(mainSpec, menuW, popH, vpW, vpH)
+			mainPl := blockui.ResolvePlacement(mainSpec, menuW, popH, vpW, vpH)
 
 			c.Key("tree-menu-pop")
-			mainCard := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+			mainCard := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(mainPl.X).Top(mainPl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), mainPl)
 			if !p.State.MoveSubmenuOpen {
 				blockui.NavigateMenu(c, mainCard, items, &p.State.MenuCursor)
 			}
@@ -2133,6 +2133,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
 					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 						for i, it := range items {
+							it.HoverScope = "sidebar-ctx-main"
 							el := blockui.MenuRow(c, it, i == p.State.MenuCursor || it.ID == "tree-move-row" && p.State.MoveSubmenuOpen)
 							if it.ID == "tree-move-row" {
 								if b := el.Bounds(); b.W > 0 {
@@ -2158,14 +2159,14 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			hasSub := p.State.MoveSubmenuOpen && rowRect.W > 0
 			if hasSub {
 				choices := moveNotebookMenuItems(p, targetPath)
-				subEstH := estimateMenuHeight(choices)
+				subEstH := blockui.EstimateMenuHeight(choices)
 				subSpec := blockui.PlaceBelow(rowRect).WithAlignX(blockui.CascadeRight(8))
 				subMaxH := min(max(vpH-16, 1), float32(300))
 				subPopH := min(subEstH, subMaxH)
-				sox, soy := blockui.ResolveOrigin(subSpec, menuW, subPopH, vpW, vpH)
+				subPl := blockui.ResolvePlacement(subSpec, menuW, subPopH, vpW, vpH)
 
 				c.Key("tree-move-pop")
-				subCard = blockui.MenuSurface(ui.Column(c).Absolute().Left(sox).Top(soy).Width(menuW).MaxHeight(subMaxH).Role(ui.RoleMenu))
+				subCard = blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(subPl.X).Top(subPl.Y).Width(menuW).MaxHeight(subMaxH).Role(ui.RoleMenu)), subPl)
 				blockui.Probe(subCard, "tree-move-pop")
 				if subCard.OverlayShortcut(0, ui.KeyLeft) {
 					p.State.MoveSubmenuOpen = false
@@ -2179,6 +2180,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 					blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(subMaxH)).Children(func() {
 						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 							for i, item := range choices {
+								item.HoverScope = "sidebar-ctx-move"
 								blockui.MenuRow(c, item, i == p.State.MoveCursor)
 							}
 						})

@@ -1422,7 +1422,7 @@ func lastNonEmptyLine(s string) string {
 
 // --- Paper Live Preview Rendering ---
 
-func (s *Session) paintInlineAIOutline(c *ui.Context, el ui.Element, blockID model.BlockID, topGap float32) {
+func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, topGap float32) {
 	ai := s.inlineAI
 	if ai == nil || ai.Status != aiStatusInput {
 		return
@@ -1442,21 +1442,23 @@ func (s *Session) paintInlineAIOutline(c *ui.Context, el ui.Element, blockID mod
 	rightInset := s.rightContentInset()
 	bleed := s.bandBleed()
 	padY := s.scale(3)
-	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
-		ring := ui.Rect{
-			X: r.X + leftGutter - bleed,
-			Y: r.Y + topGap - padY,
-			W: max(r.W-leftGutter-rightInset+2*bleed, 0),
-			H: max(r.H-topGap+2*padY, 0),
-		}
-		p.StrokeDashed(ring, pal.Accent.Alpha(0.85), 10, 1)
-		if ai.Parts[0].BlockID == blockID {
-			ai.PreviewRect = ring
-		} else {
-			ai.PreviewRect = unionRect(ai.PreviewRect, ring)
-		}
-		appUi.RecordBounds("inline-ai-preview", ai.PreviewRect)
-	})
+	ui.Box(c.Key(fmt.Sprintf("inline-ai-outline-%d", blockID))).
+		Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
+		DrawOver(func(p *ui.Painter, r ui.Rect) {
+			ring := ui.Rect{
+				X: r.X + leftGutter - bleed,
+				Y: r.Y + topGap - padY,
+				W: max(r.W-leftGutter-rightInset+2*bleed, 0),
+				H: max(r.H-topGap+2*padY, 0),
+			}
+			p.StrokeDashed(ring, pal.Accent.Alpha(0.85), 10, 1)
+			if ai.Parts[0].BlockID == blockID {
+				ai.PreviewRect = ring
+			} else {
+				ai.PreviewRect = unionRect(ai.PreviewRect, ring)
+			}
+			appUi.RecordBounds("inline-ai-preview", ai.PreviewRect)
+		})
 }
 
 func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool) (handled bool, hovered bool) {
@@ -1760,11 +1762,13 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 
 	spec := appUi.PlaceBelow(trigger).WithViewport(vp).
 		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(10).WithMargin(12)
-	x, y := appUi.ResolveOrigin(spec, panelW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := ui.Column(c.Key("inline-ai")).Absolute().Left(x).Top(y).Width(panelW).
-			Gap(0).Transition(appUi.PopupTransition())
+		shell := appUi.ApplyPlacementMotion(
+			ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).Gap(0),
+			pl,
+		)
 		appUi.FloatingSurface(shell, appUi.FloatingPopover)
 		appUi.Probe(shell, "inline-ai")
 		s.recordOverlayPanel(sizeKey, shell)

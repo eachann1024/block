@@ -91,10 +91,7 @@ func (s *Session) overlayBtnBounds(key string) (ui.Rect, bool) {
 }
 
 func editorMenuRowHeight() float32 {
-	if theme.GlassShellEnabled() {
-		return theme.GlassMenuItemHeight
-	}
-	return theme.MenuItemHeight
+	return appUi.MenuRowHeight()
 }
 
 func estimateEditorMenuHeight(itemCount, sepCount int) float32 {
@@ -178,7 +175,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	ui.Overlay(c, func() {
 		bar := ui.Column(c.Key("find-bar")).Absolute().Top(topY).Right(rightX).MaxWidth(maxBarW).
 			Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).
-			Transition(appUi.PopoverSpringTransition())
+			TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransition())
 		appUi.FloatingSurface(bar, appUi.FloatingFindBar)
 		if glassShell {
 			bar.Width(barW)
@@ -847,11 +844,13 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 					estW = r.W
 				}
 			}
-			anchorX, anchorY := appUi.ResolveOrigin(spec, estW, barH, winW, winH)
+			pl := appUi.ResolvePlacement(spec, estW, barH, winW, winH)
 
-			bar := ui.Row(c.Key("selection-toolbar")).Absolute().Left(anchorX).Top(anchorY).
-				Height(barH).PaddingX(padX).Gap(theme.Space2).AlignItems(ui.Center).
-				Transition(appUi.PopoverSpringTransition())
+			bar := appUi.ApplyPlacementMotion(
+				ui.Row(c.Key("selection-toolbar")).Absolute().Left(pl.X).Top(pl.Y).
+					Height(barH).PaddingX(padX).Gap(theme.Space2).AlignItems(ui.Center),
+				pl,
+			)
 			if glassShell {
 				appUi.GlassCapsuleSurface(bar)
 			} else {
@@ -1052,10 +1051,10 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 			},
 		})
 	}
-	estH := min(estimateEditorMenuHeight(len(overflow), sepCount), maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	estH := min(appUi.EstimateMenuHeight(specs), maxH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.MenuSurface(ui.Column(c.Key("toolbar-more-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("toolbar-more-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 	appUi.NavigateMenu(c, panel, specs, &s.toolbarMoreIndex)
 	appUi.Probe(panel, "toolbar-more-menu")
 	s.recordOverlayPanel("toolbar-more-menu", panel)
@@ -1120,9 +1119,9 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, max(rawH+32, 380))
 	_, measH := s.measuredOrEstSize("palette-panel", menuW, rawH)
 	estH := min(measH, maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.MenuSurface(ui.Column(c.Key("palette-panel")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("palette-panel")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 	cur := ui.Local(panel, localMenuCursorKey{}, func() int { return -1 })
 	appUi.ObserveMenuPointer(c, panel, cur)
 	if totalChoices > 0 {
@@ -1281,11 +1280,13 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	}
 	_, cardH := s.measuredOrEstSize("format-link-card", cardW, 48)
 	spec := s.toolbarDropSpec("tb-link", appUi.AlignLeft, 4, vp)
-	x, y := appUi.ResolveOrigin(spec, cardW, cardH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, cardW, cardH, winW, winH)
 
-	card := ui.Row(c.Key("format-link-card")).Absolute().Left(x).Top(y).Width(cardW).
-		Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-		Transition(appUi.PopoverSpringTransition())
+	card := appUi.ApplyPlacementMotion(
+		ui.Row(c.Key("format-link-card")).Absolute().Left(pl.X).Top(pl.Y).Width(cardW).
+			Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center),
+		pl,
+	)
 	appUi.FloatingSurface(card, appUi.FloatingPopover)
 	appUi.Probe(card, "format-link-card")
 	s.recordOverlayPanel("format-link-card", card)
@@ -1362,9 +1363,9 @@ func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect, winW, winH flo
 		h = 2*theme.Space6 + 1 + float32(rows)*itemW - theme.Space4
 	}
 	spec := s.toolbarDropSpec("tb-reaction", appUi.AlignCenter, 6, vp)
-	x, y := appUi.ResolveOrigin(spec, w, h, winW, winH)
+	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 
-	bar := appUi.MenuSurface(ui.Row(c.Key("annotate-reactions")).Absolute().Left(x).Top(y)).
+	bar := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Row(c.Key("annotate-reactions")).Absolute().Left(pl.X).Top(pl.Y)), pl).
 		Padding(theme.Space6, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center)
 	if glassShell {
 		bar.Width(w).Wrap()
@@ -1455,10 +1456,10 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 		s.commentFocusPending = true
 		return
 	}
-	x, y := appUi.ResolveOrigin(spec, w, h, winW, winH)
+	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 
-	card := appUi.FocusedPopoverSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(x).Top(y).Width(w).
-		Padding(theme.Space4, theme.Space6, theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.End))
+	card := appUi.ApplyPlacementMotion(appUi.FocusedPopoverSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(pl.X).Top(pl.Y).Width(w).
+		Padding(theme.Space4, theme.Space6, theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.End)), pl)
 	appUi.Probe(card, "annotate-composer")
 	s.recordOverlayPanel("annotate-composer", card)
 
@@ -1623,10 +1624,10 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 304)
 	rawH := theme.MenuPadding*2 + float32(len(allCalloutKinds))*rowH + float32(len(allCalloutKinds)-1)*theme.MenuGap
 	estH := min(rawH, maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := appUi.MenuSurface(ui.Column(c.Key("callout-kind-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("callout-kind-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		appUi.ObserveMenuPointer(c, shell, &s.calloutMenuIndex)
 		total := len(allCalloutKinds)
 		down := shell.OverlayShortcut(0, ui.KeyDown)
@@ -1773,10 +1774,10 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		}
 	}
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := appUi.MenuSurface(ui.Column(c.Key("block-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("block-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
 			fk := s.doc.Blocks[s.focusedBlock].Kind
 			if fk == model.BlockCode || fk == model.BlockRawHTML {
@@ -1958,7 +1959,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignRight}).WithGap(6).WithMargin(8).WithReserveHeight(304)
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 304)
 	estH := min(estimateEditorMenuHeight(len(codeLanguages), 0), maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	specs := make([]appUi.MenuItemSpec, 0, len(codeLanguages))
 	for i, lang := range codeLanguages {
@@ -1979,7 +1980,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		shell := appUi.MenuSurface(ui.Column(c.Key("code-lang-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)).
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("code-lang-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl).
 			Focusable().AutoFocus()
 		cur := ui.Local(shell, localMenuCursorKey{}, func() int {
 			s.codeLangScroll = ui.ScrollState{}
@@ -3089,7 +3090,7 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 	ui.Overlay(c, func() {
 		picker := appUi.MenuSurface(ui.Row(c.Key("foot-reaction-picker-"+targetAnn.ID))).
 			Padding(theme.Space4, theme.Space6).Gap(theme.Space4).AlignItems(ui.Center).
-			AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).Margin(theme.Space4, 0)
+			AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).AttachedOrigin().Margin(theme.Space4, 0)
 		if glassShell {
 			picker.MaxWidth(max(vp.W-2*theme.Space8, 0)).Wrap()
 		}

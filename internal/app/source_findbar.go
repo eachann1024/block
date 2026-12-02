@@ -38,6 +38,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 		itemRadius = theme.RadiusListG
 	}
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
+	bar.TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
 	blockui.Probe(bar, "source-find-bar")
 
 	bar.Children(func() {
@@ -118,7 +119,8 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 
 func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar) {
 	pal := theme.Ocean()
-	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c.Key("source-find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center).
+		Transition(blockui.CascadeItemTransition(0, true)).Children(func() {
 		ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
 
 		in := ui.TextInputBase(c.Key("source-find-replace-input"), f.Replacement()).Width(sourceFindInputW).Height(theme.HeightCompact).

@@ -386,18 +386,20 @@ func ModalSpringTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{Y: -4, Opacity: 0.15},
-		Exit:         &ui.Motion{Y: -3, Opacity: 0},
+		Enter:        &ui.Motion{Y: -4, Scale: 0.98, Opacity: 0},
+		Exit:         &ui.Motion{Y: -3, Scale: 0.99, Opacity: 0},
 	}
 }
 
-// popoverOpenAnim is a quick spring with a slight bounce, as macOS 26 menus
-// bloom out of the control that opened them.
-var popoverOpenAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.14}}
+// popoverOpenAnim is a smooth ease-out curve for anchored menus and popovers
+// without spring overshoot that would jitter 0.5px borders and 1px dividers.
+var popoverOpenAnim = ui.Animation{Duration: 180 * time.Millisecond, Ease: treeDrawerEase}
 
 // menuHoverMatch is the identity the hover pill of a menu row shares with the
 // pill of the row hovered a frame before, so it slides from there.
 type menuHoverMatch struct{}
+
+type scopedMenuHoverMatch struct{ scope string }
 
 var hoverSlideAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond}}
 
@@ -405,11 +407,21 @@ var hoverSlideAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.
 // pointer or keyboard left to the one it reached, as macOS 26 menus do; with
 // nothing to slide from it fades in.
 func MenuHoverPillTransition() ui.ElementTransition {
+	return MenuHoverPillTransitionFor("")
+}
+
+// MenuHoverPillTransitionFor scopes the hover pill match identity so sibling or
+// nested menus open at the same time do not slide the pill across menus.
+func MenuHoverPillTransitionFor(scope string) ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
+	var match any = menuHoverMatch{}
+	if scope != "" {
+		match = scopedMenuHoverMatch{scope: scope}
+	}
 	return ui.ElementTransition{
-		Match:        menuHoverMatch{},
+		Match:        match,
 		Colors:       true,
 		Animation:    &hoverSlideAnim,
 		ExitDuration: -1, // the old pill vanishes at once so a slide leaves no trail
@@ -433,9 +445,15 @@ func SelectionPillTransition(match any) ui.ElementTransition {
 
 var selectionSlideAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 300 * time.Millisecond, Bounce: 0.08}}
 
-// PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars:
-// they bloom in from slightly smaller and softly blurred, and shrink away on close.
+// PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars
+// with a smooth scale-and-fade bloom without offscreen blur passes.
 func PopoverSpringTransition() ui.ElementTransition {
+	return PopoverSpringTransitionDir(0, -5)
+}
+
+// PopoverSpringTransitionDir animates a popover entering from offset (dx, dy)
+// and retreating halfway on exit, snapping immediately under tests.
+func PopoverSpringTransitionDir(dx, dy float32) ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
@@ -445,13 +463,34 @@ func PopoverSpringTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{Y: -6, Scale: 0.9, Opacity: 0, Blur: 3, Flip: true},
-		Exit:         &ui.Motion{Y: -3, Scale: 0.96, Opacity: 0, Blur: 2, Flip: true},
+		Enter:        &ui.Motion{X: dx, Y: dy, Scale: 0.96, Opacity: 0, Flip: true},
+		Exit:         &ui.Motion{X: dx * 0.5, Y: dy * 0.5, Scale: 0.98, Opacity: 0, Flip: true},
 	}
 }
 
-// OutlinePopoverTransition blooms the left-side outline card/panel smoothly
-// from its leading rail origin without vertical jump or overshoot.
+// PopoverTransitionForPlacement returns the directional popover transition
+// matching a resolved anchor placement.
+func PopoverTransitionForPlacement(p ResolvedPlacement) ui.ElementTransition {
+	return PopoverSpringTransitionDir(p.EnterX, p.EnterY)
+}
+
+// TooltipFadeTransition fades tooltips cleanly in and out.
+func TooltipFadeTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Duration:     100 * time.Millisecond,
+		ExitDuration: 90 * time.Millisecond,
+		Ease:         motionEase,
+		Colors:       true,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
+}
+
+// OutlinePopoverTransition blooms the outline card/panel smoothly
+// from its right-hand rail origin without vertical jump or overshoot.
 func OutlinePopoverTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
@@ -462,8 +501,8 @@ func OutlinePopoverTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{X: -4, Opacity: 0.15},
-		Exit:         &ui.Motion{Opacity: 0},
+		Enter:        &ui.Motion{X: 6, Opacity: 0},
+		Exit:         &ui.Motion{X: 4, Opacity: 0},
 	}
 }
 

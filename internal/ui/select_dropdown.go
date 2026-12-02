@@ -206,18 +206,21 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 		WithMargin(theme.Space8).
 		WithReserveHeight(min(reserveH, capH))
 	maxH := MaxHeightForSpec(spec, winW, winH, capH)
-	x, y := ResolveOrigin(spec, popW, min(estH, maxH), winW, winH)
+	pl := ResolvePlacement(spec, popW, min(estH, maxH), winW, winH)
 
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key(id + "-select-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		c.Key(id + "-select-menu")
-		panel := MenuSurface(
-			Scroll(c, &state.Scroll).
-				Absolute().
-				Left(x).
-				Top(y).
-				Width(popW).
-				MaxHeight(maxH),
+		panel := ApplyPlacementMotion(
+			MenuSurface(
+				Scroll(c, &state.Scroll).
+					Absolute().
+					Left(pl.X).
+					Top(pl.Y).
+					Width(popW).
+					MaxHeight(maxH),
+			),
+			pl,
 		)
 		ObserveMenuPointer(c, panel, &state.Cursor)
 		if id != "" {

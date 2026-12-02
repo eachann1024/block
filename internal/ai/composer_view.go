@@ -395,11 +395,16 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	if glassShell {
 		inset = theme.GlassShellPad
 	}
+	originX, originY := float32(0.5), float32(1)
+	pickerTrans := bui.PopoverSpringTransitionDir(0, 5)
 	if below {
 		padTop, padBottom = theme.Space4, 0
+		originX, originY = 0.5, 0
+		pickerTrans = bui.PopoverSpringTransitionDir(0, -5)
 	}
 	wrap := ui.Column(cUI.Key("ai-picker-wrap")).FillWidth().Padding(padTop, inset, padBottom, inset).
-		Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+		TransformOrigin(originX, originY).
+		Transition(probeSafeTransition(pickerTrans))
 	if fullscreen {
 		wrap.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}

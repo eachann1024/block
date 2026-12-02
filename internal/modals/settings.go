@@ -2161,17 +2161,17 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	}
 	listH := float32(48)
 	if rowCount > 0 {
-		listH = min(float32(min(rowCount, 7))*34, listCapH)
+		listH = min(float32(min(rowCount, 7))*fontPickerRowH, listCapH)
 	}
 	popH := min(listH+54, maxH)
-	x, y := internalui.ResolveOrigin(spec, popW, popH, winW, winH)
+	pl := internalui.ResolvePlacement(spec, popW, popH, winW, winH)
 
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key("font-picker-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
-		panel := ui.Column(c.Key("font-picker-menu-" + role)).Absolute().Left(x).Top(y).
-			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip().
-			Transition(internalui.PopoverSpringTransition())
+		panel := ui.Column(c.Key("font-picker-menu-" + role)).Absolute().Left(pl.X).Top(pl.Y).
+			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip()
+		internalui.ApplyPlacementMotion(panel, pl)
 		internalui.FloatingSurface(panel, internalui.FloatingMenu)
 		internalui.ApplyUIFontFeatures(panel)
 		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
@@ -2696,14 +2696,15 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 		WithGap(theme.Space6).WithMargin(theme.Space8)
 	maxH := internalui.MaxHeightForSpec(spec, winW, winH, 320)
 	estH := min(float32(rows)*(theme.MenuItemHeight+theme.MenuGap)+theme.MenuPadding*2, maxH)
-	x, y := internalui.ResolveOrigin(spec, popW, estH, winW, winH)
+	pl := internalui.ResolvePlacement(spec, popW, estH, winW, winH)
 
 	var drill, exclude string
 	goBack := false
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key("settings-ignore-search-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		c.Key("settings-ignore-search-menu")
-		panel := internalui.MenuSurface(internalui.Scroll(c, &state.Scroll).Absolute().Left(x).Top(y).Width(popW).MaxHeight(maxH))
+		panel := internalui.MenuSurface(internalui.Scroll(c, &state.Scroll).Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH))
+		internalui.ApplyPlacementMotion(panel, pl)
 		internalui.Probe(panel, "settings-ignore-search-picker-menu")
 		panel.Children(func() {
 			if dir != "" {

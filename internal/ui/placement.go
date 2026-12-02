@@ -159,9 +159,26 @@ func MaxHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float32 {
 	return max(AvailableHeightForSpec(spec, winW, winH, capH), MinScrollHeight)
 }
 
+// ResolvedPlacement holds the rounded top-left coordinate along with the
+// transform origin and directional entrance offset derived from anchor layout.
+type ResolvedPlacement struct {
+	X, Y             float32
+	OriginX, OriginY float32
+	EnterX, EnterY   float32
+	Above            bool
+	FlippedX         bool
+}
+
 // ResolveOrigin computes the exact rounded top-left window coordinate (x, y)
 // for a floating surface of size (menuW, menuH) inside (winW, winH).
 func ResolveOrigin(spec PlacementSpec, menuW, menuH, winW, winH float32) (float32, float32) {
+	p := ResolvePlacement(spec, menuW, menuH, winW, winH)
+	return p.X, p.Y
+}
+
+// ResolvePlacement computes the rounded top-left coordinate, transform origin,
+// and directional entrance offset for a floating surface of size (menuW, menuH).
+func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) ResolvedPlacement {
 	minX, maxX, minY, maxY := safeLimits(spec, winW, winH)
 	pointAnchor := spec.Trigger.W <= 0 && spec.Trigger.H <= 0
 	left := spec.Trigger.X
@@ -209,7 +226,41 @@ func ResolveOrigin(spec PlacementSpec, menuW, menuH, winW, winH float32) (float3
 		} else {
 			y = fitAxis(spec.Trigger.Y, menuH, minY, maxY, false)
 		}
-		return float32(math.Round(float64(x))), float32(math.Round(float64(y)))
+		rx := float32(math.Round(float64(x)))
+		ry := float32(math.Round(float64(y)))
+		if spec.AlignX.Kind == AlignCascadeRight {
+			flippedX := rawX < spec.Trigger.X
+			originX, enterX := float32(0), float32(-5)
+			if flippedX {
+				originX, enterX = 1, 5
+			}
+			return ResolvedPlacement{
+				X:        rx,
+				Y:        ry,
+				OriginX:  originX,
+				OriginY:  0.12,
+				EnterX:   enterX,
+				EnterY:   0,
+				FlippedX: flippedX,
+			}
+		}
+		originX := float32(0)
+		if x+menuW*0.5 < spec.Trigger.X {
+			originX = 1
+		}
+		above := y+menuH*0.5 < spec.Trigger.Y
+		originY, enterY := float32(0), float32(-4)
+		if above {
+			originY, enterY = 1, 4
+		}
+		return ResolvedPlacement{
+			X:       rx,
+			Y:       ry,
+			OriginX: originX,
+			OriginY: originY,
+			EnterY:  enterY,
+			Above:   above,
+		}
 	}
 
 	endAnchor := spec.AlignX.Kind == AlignRight && rawX == right
@@ -222,12 +273,35 @@ func ResolveOrigin(spec PlacementSpec, menuW, menuH, winW, winH float32) (float3
 		needH = spec.ReserveHeight
 	}
 	needH = min(needH, roomY)
+	above := placeAbove(spec, spaceAbove, spaceBelow, needH)
 	var idealY float32
-	if placeAbove(spec, spaceAbove, spaceBelow, needH) {
+	if above {
 		idealY = spec.Trigger.Y - spec.Gap - menuH
 	} else {
 		idealY = spec.Trigger.Y + spec.Trigger.H + spec.Gap
 	}
 	y := fitAxis(idealY, menuH, minY, maxY, false)
-	return float32(math.Round(float64(x))), float32(math.Round(float64(y)))
+	originY, enterY := float32(0), float32(-5)
+	if above {
+		originY, enterY = 1, 5
+	}
+	originX := float32(0.5)
+	if menuW > 0 {
+		cx := spec.Trigger.X + spec.Trigger.W*0.5
+		originX = max(min((cx-x)/menuW, 0.94), 0.06)
+	}
+	return ResolvedPlacement{
+		X:       float32(math.Round(float64(x))),
+		Y:       float32(math.Round(float64(y))),
+		OriginX: originX,
+		OriginY: originY,
+		EnterY:  enterY,
+		Above:   above,
+	}
+}
+
+// ApplyPlacementMotion sets the resolved transform origin and directional
+// popover transition on el.
+func ApplyPlacementMotion(el ui.Element, p ResolvedPlacement) ui.Element {
+	return el.TransformOrigin(p.OriginX, p.OriginY).Transition(PopoverTransitionForPlacement(p))
 }

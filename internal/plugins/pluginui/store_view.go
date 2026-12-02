@@ -150,19 +150,18 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element) {
 	}
 	vpW, vpH := c.Size()
 	menuW := min(theme.StoreFilterMenuWidth, max(vpW-theme.Space16, 1))
-	rows := float32(len(items) - 1)
-	estH := theme.MenuPadding*2 + rows*theme.MenuItemHeight + rows*theme.MenuGap + 7
+	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeFilterAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
 		WithGap(theme.Space6)
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
 	popH := min(estH, maxH)
-	ox, oy := bui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 	ui.Overlay(c, func() {
 		scrim := ui.Box(c.Key("app-store-filter-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		c.Key("app-store-filter-menu")
-		card := bui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(c, card, items, &ctrl.storeFilterCursor)
 		bui.Probe(card, "app-store-filter-menu")

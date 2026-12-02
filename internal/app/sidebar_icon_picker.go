@@ -43,6 +43,11 @@ type iconPickerRailSelectionMatch struct{}
 // strictly above the icon while capping height to available vertical room so
 // clamping never pulls the popover back on top of the icon.
 func placeIconPicker(iconRect, rowRect ui.Rect, anchor string, popW, popH, vpW, vpH float32) (ox, oy, finalH float32) {
+	ox, oy, finalH, _, _, _, _ = placeIconPickerWithMotion(iconRect, rowRect, anchor, popW, popH, vpW, vpH)
+	return ox, oy, finalH
+}
+
+func placeIconPickerWithMotion(iconRect, rowRect ui.Rect, anchor string, popW, popH, vpW, vpH float32) (ox, oy, finalH, originX, originY, enterX, enterY float32) {
 	const (
 		margin float32 = 8
 		gapX   float32 = 6
@@ -72,7 +77,7 @@ func placeIconPicker(iconRect, rowRect ui.Rect, anchor string, popW, popH, vpW, 
 				if rowRect.H > 0 && rowRect.Y <= sideRef.Y && rowRect.Y+rowRect.H >= sideRef.Y+sideRef.H {
 					anchorY = rowRect.Y
 				}
-				return round(rightOfRef), round(clampY(anchorY, finalH)), finalH
+				return round(rightOfRef), round(clampY(anchorY, finalH)), finalH, 0, 0, -6, 0
 			}
 		}
 	}
@@ -99,13 +104,13 @@ func placeIconPicker(iconRect, rowRect ui.Rect, anchor string, popW, popH, vpW, 
 		if oy+finalH > vpH-margin {
 			oy = max(vpH-margin-finalH, rectAnchor.Y+rectAnchor.H+2)
 		}
-	} else {
-		if spaceAbove > 0 {
-			finalH = min(finalH, max(spaceAbove, 120))
-		}
-		oy = max(rectAnchor.Y-gapY-finalH, margin)
+		return round(ox), round(oy), finalH, 0, 0, 0, -6
 	}
-	return round(ox), round(oy), finalH
+	if spaceAbove > 0 {
+		finalH = min(finalH, max(spaceAbove, 120))
+	}
+	oy = max(rectAnchor.Y-gapY-finalH, margin)
+	return round(ox), round(oy), finalH, 0, 1, 0, 6
 }
 
 func iconPickerLocale() string {
@@ -209,7 +214,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 
 	popW := min(iconPickerWidth, max(vpW-16, 220))
 	popH := min(iconPickerMaxHeight, max(vpH-16, iconPickerMinHeight))
-	ox, oy, finalH := placeIconPicker(p.State.IconPickerIconBounds, p.State.IconPickerRowBounds, p.State.IconPickerAnchor, popW, popH, vpW, vpH)
+	ox, oy, finalH, originX, originY, enterX, enterY := placeIconPickerWithMotion(p.State.IconPickerIconBounds, p.State.IconPickerRowBounds, p.State.IconPickerAnchor, popW, popH, vpW, vpH)
 
 	catIcons := make(map[string][]plugins.FileIconDef, len(pack.Pack.Categories))
 	for _, ic := range pack.Pack.Icons {
@@ -256,7 +261,7 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 	card := blockui.PopoverSurface(
 		ui.Column(c).Absolute().Left(ox).Top(oy).Width(popW).Height(finalH).Clip().Role(ui.RoleDialog).
 			Label(theme.Tr("选择图标", "Choose Icon")),
-	)
+	).TransformOrigin(originX, originY).Transition(blockui.PopoverSpringTransitionDir(enterX, enterY))
 	blockui.Probe(card, "sidebar-icon-picker")
 
 	renderIconCell := func(keyPrefix string, ic plugins.FileIconDef, allowReveal bool) {

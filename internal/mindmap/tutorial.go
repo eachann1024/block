@@ -337,8 +337,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 		layer.Children(func() {
 			card := ui.Column(c.Key("mm-tut-card-"+id)).
 				Width(modalW).Padding(padY, padX).
-				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide")).
-				Transition(bui.ModalSpringTransition())
+				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide"))
 			if theme.GlassShellEnabled() {
 				card.Gap(theme.GlassGroupGap)
 			} else {

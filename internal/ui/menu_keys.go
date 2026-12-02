@@ -8,7 +8,7 @@ import (
 func glassContextMenu(el ui.Element, build func(*ui.Menu)) {
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
-			MenuSurface(panel.NoShadow())
+			MenuSurface(panel.NoShadow()).AttachedOrigin()
 		},
 		Item: func(item ui.Element) {
 			item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).

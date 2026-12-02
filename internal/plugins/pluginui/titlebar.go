@@ -909,11 +909,11 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 	}
 	spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
-	ox, oy := bui.ResolveOrigin(spec, popW, min(float32(200), maxH), vpW, vpH)
+	pl := bui.ResolvePlacement(spec, popW, min(float32(200), maxH), vpW, vpH)
 
-	card := bui.PopoverSurface(ui.Column(ctx.Key("plugin-tb-err-popover-" + pluginID)).
-		Absolute().Left(ox).Top(oy).Width(popW).MaxHeight(maxH).Padding(theme.Space16).Gap(theme.Space10).
-		Role(ui.RoleDialog))
+	card := bui.ApplyPlacementMotion(bui.PopoverSurface(ui.Column(ctx.Key("plugin-tb-err-popover-"+pluginID)).
+		Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH).Padding(theme.Space16).Gap(theme.Space10).
+		Role(ui.RoleDialog)), pl)
 	bui.Probe(card, "plugin-tb-err-popover-"+pluginID)
 	card.Children(func() {
 		ui.Text(ctx, headline).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -1021,11 +1021,11 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 	}
 	spec := bui.PlaceBelow(anchor).WithAlignX(bui.AlignX{Kind: bui.AlignRight})
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	estH := estimatePluginMenuHeight(items)
-	ox, oy := bui.ResolveOrigin(spec, menuW, min(estH, maxH), vpW, vpH)
+	estH := bui.EstimateMenuHeight(items)
+	pl := bui.ResolvePlacement(spec, menuW, min(estH, maxH), vpW, vpH)
 
-	panel := bui.MenuSurface(ui.Column(ctx.Key("plugin-tb-more-menu")).
-		Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+	panel := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(ctx.Key("plugin-tb-more-menu")).
+		Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 	bui.NavigateMenu(ctx, panel, items, &c.titlebarMenuCursor)
 	bui.Probe(panel, "plugin-tb-more-menu")
 	panel.Children(func() {
@@ -1232,15 +1232,7 @@ func (c *Controller) buildPluginMoreMenuItems(
 }
 
 func estimatePluginMenuHeight(items []bui.MenuItemSpec) float32 {
-	h := theme.MenuPadding*2 + 2
-	for _, it := range items {
-		if it.Separator {
-			h += 7
-		} else {
-			h += theme.MenuItemHeight + theme.MenuGap
-		}
-	}
-	return h
+	return bui.EstimateMenuHeight(items)
 }
 
 func splitHeaderActions(page *plugins.UIPage) (primary *plugins.UIButton, secondary []plugins.UIButton) {

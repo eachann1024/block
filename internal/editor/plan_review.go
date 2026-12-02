@@ -479,14 +479,13 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 
 	peek := planPeekNone
 	ui.Overlay(c, func() {
-		bar := ui.Row(c.Key("plan-review-bar")).Absolute().Top(top).Right(right)
+		bar := ui.Row(c.Key("plan-review-bar")).Absolute().Top(top).Right(right).
+			TransformOrigin(1, 1).Transition(appUi.PopoverSpringTransitionDir(0, 4))
 		if glassShell {
 			appUi.GlassCapsuleSurface(bar).PaddingX(theme.Space4).
-				MaxWidth(max(winW-right-vp.X-theme.Space8, 0)).Gap(theme.Space2).AlignItems(ui.Center).
-				Transition(appUi.PopoverSpringTransition())
+				MaxWidth(max(winW-right-vp.X-theme.Space8, 0)).Gap(theme.Space2).AlignItems(ui.Center)
 		} else {
 			appUi.MenuSurface(bar).Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center)
-			appUi.Elevate(bar, theme.ElevationPopover)
 		}
 		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {

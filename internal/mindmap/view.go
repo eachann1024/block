@@ -4393,7 +4393,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if theme.GlassShellEnabled() {
 		canvas.PopoverMenu(buildContextMenu, ui.PopoverMenuOptions{
 			Panel: func(panel ui.Element) {
-				bui.MenuSurface(panel.Background(ui.Transparent).NoShadow())
+				bui.MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
 			},
 			Item: func(item ui.Element) {
 				item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).Gap(theme.Space8).Radius(theme.RadiusListG)
@@ -5753,12 +5753,12 @@ func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifie
 func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, cw, ch float32, cb Callbacks) {
 	pal := theme.Ocean()
 	status := st.resolveLinkStatusCached(c.Now(), n.Link, cb)
-	lb := nodeLinkBadgeCircle(n)
-	sx, sy := st.Camera.WorldToScreen(lb.cx, lb.cy)
 	scale := st.Camera.Scale
 	if scale <= 0 {
 		scale = 1
 	}
+	lb := nodeLinkBadgeCircleAtScale(n, scale)
+	sx, sy := st.Camera.WorldToScreen(lb.cx, lb.cy)
 
 	// Split link into a readable title (file name without extension) and a dim directory hint.
 	link := strings.TrimSpace(n.Link)
@@ -5808,7 +5808,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 
 	tip := ui.Row(c.Key("mm-link-tip-" + id)).Absolute().Left(tx).Top(ty).
 		MaxWidth(maxTipW).Height(tipH).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).
-		IgnoreInput(true)
+		IgnoreInput(true).Transition(bui.TooltipFadeTransition())
 	if glassShell {
 		bui.FloatingSurface(tip, bui.FloatingTooltip)
 		if status == LinkStatusBroken {
@@ -5838,7 +5838,8 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Shrink(0).
-		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
+		TransformOrigin(0, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
 	buttonH := theme.HeightMicro
 	if glassShell {
 		bui.GlassCapsuleSurface(bar)
@@ -5942,7 +5943,8 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Shrink(0).
-		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
+		TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
 	buttonH := theme.HeightMicro + theme.Space4
 	if glassShell {
 		bui.GlassCapsuleSurface(hud)
@@ -6041,6 +6043,7 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 	}
 	bar := ui.Row(c.Key("mm-find-bar-" + id)).Absolute().Top(theme.Space8).Right(insetRight).
 		Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()).
 		Bind(&st.FindBarHandle)
 	if glassShell && st.LastCanvasW > 0 {
 		bar.Width(min(328, max(st.LastCanvasW-2*theme.GlassShellPad, 1))).MinWidth(0)
@@ -6423,7 +6426,8 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 		}
 	}
 	panel := ui.Column(c.Key("mm-exp-menu-" + id)).Absolute().Top(menuTop).Right(theme.Space8).
-		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding)
+		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(panel, bui.FloatingMenu)
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
@@ -6689,17 +6693,25 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		sh := targetNode.H * scale
 		px := clampFloat32(sx, theme.Space8, max(theme.Space8, st.LastCanvasW-popW-theme.Space8))
 		py := sy + sh + theme.Space8
+		placedAbove := false
 		if py+estH > st.LastCanvasH-theme.Space8 {
 			above := sy - estH - theme.Space8
 			if above >= theme.Space8 {
 				py = above
+				placedAbove = true
 			} else {
 				py = clampFloat32(py, theme.Space8, max(theme.Space8, st.LastCanvasH-estH-theme.Space8))
 			}
 		}
 		panel.Left(px).Top(py)
+		if placedAbove {
+			panel.TransformOrigin(0, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
+		} else {
+			panel.TransformOrigin(0, 0).Transition(bui.PopoverSpringTransition())
+		}
 	} else {
-		panel.Top(theme.Space12).Right(theme.Space12)
+		panel.Top(theme.Space12).Right(theme.Space12).
+			TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	}
 
 	panel.Children(func() {
@@ -7047,9 +7059,9 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 		panel.Right(theme.GlassShellPad)
 	}
 	if st.effectiveCfg().ShowHints {
-		panel.Bottom(theme.Space8)
+		panel.Bottom(theme.Space8).TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
 	} else {
-		panel.Top(theme.Space8) // opened from the header ? button
+		panel.Top(theme.Space8).TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()) // opened from the header ? button
 	}
 	panel.Width(panelWidth).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8)
 	if glassShell {
@@ -7151,7 +7163,8 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 		inset = theme.GlassShellPad
 	}
 	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(inset).Right(inset).
-		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4)
+		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(card, bui.FloatingPopover)
 	if card.OverlayShortcut(0, ui.KeyEscape) {
 		st.ImportResult = nil

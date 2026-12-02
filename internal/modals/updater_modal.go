@@ -1053,7 +1053,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 		WithMargin(theme.Space8).
 		WithReserveHeight(estH)
 	maxH := internalui.MaxHeightForSpec(spec, winW, winH, estH+theme.Space16)
-	x, y := internalui.ResolveOrigin(spec, popW, min(estH, maxH), winW, winH)
+	pl := internalui.ResolvePlacement(spec, popW, min(estH, maxH), winW, winH)
 
 	mirrorMs, mirrorSt, mirrorKind := updaterChannelHealth(snap, updater.ChannelMirror)
 	githubMs, githubSt, githubKind := updaterChannelHealth(snap, updater.ChannelGitHub)
@@ -1082,8 +1082,9 @@ func (m *Manager) renderUpdaterSourcePopover(
 
 		panel := internalui.MenuSurface(
 			ui.Column(c.Key("updater-source-menu-menu")).
-				Absolute().Left(x).Top(y).Width(popW).MaxHeight(maxH),
+				Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH),
 		).Padding(theme.Space6).Gap(theme.Space4)
+		internalui.ApplyPlacementMotion(panel, pl)
 		internalui.Probe(panel, "updater-source-menu-menu")
 
 		panel.Children(func() {

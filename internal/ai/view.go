@@ -352,7 +352,8 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 	if len(convs) > 0 {
 		estH = min(float32(len(convs))*rowH+float32(max(len(convs)-1, 0))*theme.Space2+menuPad*2+2, maxH)
 	}
-	x, y := bui.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := bui.ResolvePlacement(spec, menuW, estH, winW, winH)
+	x, y := pl.X, pl.Y
 	scrimBox := ui.Rect{X: panelBox.X, Y: panelBox.Y + headerH, W: panelBox.W, H: max(panelBox.H-headerH, 0)}
 	if fullscreen {
 		// Full-screen mode docks history as a full-height right drawer instead of a small popover.
@@ -387,8 +388,12 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		if fullscreen {
 			panel.Height(maxH)
 		}
-		panel = panel.Padding(menuPad).Gap(theme.Space2).Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+		panel = panel.Padding(menuPad).Gap(theme.Space2).Clip()
+		if fullscreen {
+			panel.TransformOrigin(1, 0.5).Transition(probeSafeTransition(bui.PopoverSpringTransitionDir(6, 0)))
+		} else {
+			panel.TransformOrigin(pl.OriginX, pl.OriginY).Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
+		}
 		kind := bui.FloatingMenu
 		if fullscreen {
 			kind = bui.FloatingDrawer
@@ -716,13 +721,14 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	overhead := panelPad*2 + headerH + footerH + 2
 	effectiveListH := min(listMaxH, max(maxH-overhead, 64))
 	popH := min(effectiveListH+overhead, maxH)
-	x, y := bui.ResolveOrigin(spec, popW, popH, winW, winH)
+	pl := bui.ResolvePlacement(spec, popW, popH, winW, winH)
 
 	ais := pal.AISurface()
 	ui.Overlay(cUI, func() {
-		panel := ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(x).Top(y).
+		panel := ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(pl.X).Top(pl.Y).
 			Width(popW).MaxHeight(maxH).Padding(panelPad).Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+			TransformOrigin(pl.OriginX, pl.OriginY).
+			Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
 		panel = bui.FloatingSurface(panel, bui.FloatingPopover)
 		bui.Probe(panel, "ai-deck")
 
@@ -2911,14 +2917,15 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(6).WithMargin(8)
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
 	popH := min(targetH, maxH)
-	x, y := bui.ResolveOrigin(spec, popW, popH, winW, winH)
+	pl := bui.ResolvePlacement(spec, popW, popH, winW, winH)
 
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
 	ui.Overlay(cUI, func() {
-		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(x).Top(y).Width(popW).Height(popH).
+		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(popW).Height(popH).
 			AlignItems(ui.Stretch).Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+			TransformOrigin(pl.OriginX, pl.OriginY).
+			Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
 		panel = bui.FloatingSurface(panel, bui.FloatingMenu)
 		bui.Probe(panel, "annotation-model-menu")
 

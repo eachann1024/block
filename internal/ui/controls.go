@@ -691,6 +691,7 @@ type MenuItemSpec struct {
 	Disabled      bool
 	HasSubmenu    bool
 	SuppressHover bool
+	HoverScope    string
 	OnClick       func()
 }
 
@@ -765,7 +766,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	row.Children(func() {
 		if hoverPill.A > 0 {
 			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).Transition(MenuHoverPillTransition())
+				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).Transition(MenuHoverPillTransitionFor(item.HoverScope))
 		}
 		if item.Icon != nil || item.CustomIcon != nil {
 			var ic theme.IconColors
@@ -837,6 +838,32 @@ func menuItemHeight() float32 {
 		return theme.GlassMenuItemHeight
 	}
 	return theme.MenuItemHeight
+}
+
+// MenuRowHeight returns the active menu row height for the current shell mode.
+func MenuRowHeight() float32 {
+	return menuItemHeight()
+}
+
+// EstimateMenuHeight computes the total outer height of a menu containing items,
+// accounting for padding, inter-item gaps, separators, and glass borders.
+func EstimateMenuHeight(items []MenuItemSpec) float32 {
+	h := theme.MenuPadding * 2
+	rowH := menuItemHeight()
+	for i, it := range items {
+		if i > 0 {
+			h += theme.MenuGap
+		}
+		if it.Separator {
+			h += 1 + 2*theme.MenuSeparatorMarginY
+		} else {
+			h += rowH
+		}
+	}
+	if theme.GlassShellEnabled() {
+		h += theme.GlassBorderWidth * 2
+	}
+	return h
 }
 
 // InlineConfirmOptions configures an in-place two-step confirmation bar inside a row.

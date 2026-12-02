@@ -896,8 +896,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				Width(searchDialogWidth).
 				MaxWidthPercent(100).MaxHeightPercent(100).
 				Clip().
-				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes")).
-				Transition(internalui.ModalSpringTransition())
+				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
 			internalui.FloatingSurface(card, internalui.FloatingModal)
 			if !theme.GlassShellEnabled() {
 				card.Radius(searchModalRadius)
@@ -1220,7 +1219,7 @@ func renderScopeMenuPopoverView(
 		menuMaxH = min(searchScopeMenuH, max(vpH-96, 120))
 	}
 	ui.PopoverBase(c.Key("search-scope-menu"), trigger, &st.scopeMenuOpen, func(panel ui.Element) {
-		panel.AttachTo(trigger, ui.AnchorBottomRight, ui.AnchorTopRight).Margin(4, 0, 0, 0)
+		panel.AttachTo(trigger, ui.AnchorBottomRight, ui.AnchorTopRight).AttachedOrigin().Margin(4, 0, 0, 0)
 		internalui.MenuSurface(panel).Width(searchScopeMenuW).MaxHeight(menuMaxH).Column().
 			Transition(internalui.PopoverSpringTransition())
 		internalui.ObserveMenuPointer(c, panel, &st.scopeCursor)

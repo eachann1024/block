@@ -210,12 +210,12 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 		spec = spec.WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	}
 	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
-	popH := min(estimateMenuHeight(m.Items)+m.HeaderH, maxH)
-	ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+	popH := min(blockui.EstimateMenuHeight(m.Items)+m.HeaderH, maxH)
+	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 	c.Key(m.Key)
-	card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 	navigateTitlebarMenu(c, card, m.Items, p.MenuState)
 	blockui.Probe(card, m.Key)
 	card.Children(func() {

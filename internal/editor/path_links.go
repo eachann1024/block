@@ -2242,7 +2242,7 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 		pill := appUi.FloatingSurface(
 			ui.Row(c.Key("inline-path-tooltip")).Absolute().Left(x).Top(y).MaxWidth(maxW).
 				Padding(theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-				IgnoreInput(true),
+				IgnoreInput(true).Transition(appUi.TooltipFadeTransition()),
 			appUi.FloatingTooltip,
 		).Radius(theme.RadiusPill)
 		if glassShell {

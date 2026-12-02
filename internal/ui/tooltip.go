@@ -2,7 +2,6 @@ package ui
 
 import (
 	"strings"
-	"time"
 
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
@@ -67,12 +66,7 @@ func (s TooltipSpec) accessibilityText() string {
 }
 
 func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSpec) {
-	tip.Transition(ui.ElementTransition{
-		Duration: 100 * time.Millisecond,
-		Colors:   true,
-		Enter:    &ui.Motion{},
-		Exit:     &ui.Motion{},
-	})
+	tip.Transition(TooltipFadeTransition()).AttachedOrigin()
 	FloatingSurface(tip, FloatingTooltip)
 	if spec.Pill {
 		tip.Radius(theme.RadiusPill)

@@ -171,27 +171,18 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 
 	vpW, vpH := c.Size()
 	menuW := min(theme.TableMenuWidth, max(vpW-theme.Space16, 1))
-	rowCount := 0
-	sepCount := 0
-	for _, it := range items {
-		if it.Separator {
-			sepCount++
-		} else {
-			rowCount++
-		}
-	}
-	estH := theme.MenuPadding*2 + float32(rowCount)*theme.MenuItemHeight + float32(max(rowCount-1, 0))*theme.MenuGap + float32(sepCount)*7
+	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
 		WithGap(theme.Space6)
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
 	popH := min(estH, maxH)
-	ox, oy := bui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 	ui.Overlay(c, func() {
 		scrim := ui.Box(c.Key("app-store-dev-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		c.Key("app-store-dev-menu")
-		card := bui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(c, card, items, &ctrl.storeDevMenuCursor)
 		bui.Probe(card, "app-store-dev-menu")

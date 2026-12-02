@@ -1289,6 +1289,7 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, onUndo func(), onDismiss func
 		row.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
 	}
 	blockui.Probe(row, "history-toast")
+	row.Transition(blockui.TooltipFadeTransition())
 	row.Children(func() {
 		message := ui.Text(c, t.Message).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
 		if glassShell {

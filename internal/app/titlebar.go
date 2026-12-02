@@ -625,7 +625,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		showExpand := !p.SidebarWide && !p.AIImmersive
 		showNav := !p.InSettings && !p.AIImmersive
 		if showExpand || showNav {
-			leftCap := blockui.ToolbarCapsule(c,
+			leftCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			leftCap.Children(func() {
@@ -683,7 +683,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		}
 		tabSlot.Children(func() {
 			c.Key("titlebar-tabs")
-			centerCap := blockui.ToolbarCapsule(c,
+			centerCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
 			)
 			blockui.Probe(centerCap, "titlebar-tabs")
@@ -737,7 +737,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		if p.InSettings {
 			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
 			if hasTrailing {
-				rightCap := blockui.ToolbarCapsule(c,
+				rightCap := blockui.GlassToolbarCapsuleSurface(
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
@@ -760,7 +760,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				})
 			}
 		} else if !p.AIImmersive && hasTitlebarTail(p) {
-			rightCap := blockui.ToolbarCapsule(c,
+			rightCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			rightCap.Children(func() {
@@ -1038,7 +1038,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			items, legacyProbeIDs := buildPageMenuItems(p, surface, vpW, availW)
 			estH := estimateMenuHeight(items)
 			if len(stats) > 0 {
-				estH += float32(len(stats))*theme.MenuItemHeight + 7 + float32(len(stats)+1)*theme.MenuGap
+				estH += float32(len(stats))*blockui.MenuRowHeight() + 7 + float32(len(stats)+1)*theme.MenuGap
 			}
 			anchor := p.MenuState.PageMenuAnchor
 			if anchor.W <= 0 {
@@ -1047,11 +1047,11 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			spec := blockui.PlaceBelow(anchor).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
 			popH := min(estH, maxH)
-			ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 			c.Key("page-more-menu")
-			card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 			navigateTitlebarMenu(c, card, items, p.MenuState)
 			blockui.Probe(card, "page-more-menu")
 			card.Children(func() {
@@ -1098,11 +1098,11 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			spec := blockui.PlaceAtPoint(p.MenuState.TabMenuX, p.MenuState.TabMenuY)
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 			popH := min(estH, maxH)
-			ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 			c.Key("tab-context-menu")
-			card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 			navigateTitlebarMenu(c, card, items, p.MenuState)
 			blockui.Probe(card, "tab-context-menu")
 			card.Children(func() {
@@ -1186,11 +1186,11 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 	spec := blockui.PlaceBelow(anchor)
 	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 	popH := min(estH, maxH)
-	ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 	c.Key("ext-path-menu")
-	card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 	navigateTitlebarMenu(c, card, items, p.MenuState)
 	blockui.Probe(card, "ext-path-menu")
 	card.Children(func() {
@@ -1242,18 +1242,7 @@ func renderPageStat(c *ui.Context, st PageMenuStat) {
 }
 
 func estimateMenuHeight(items []blockui.MenuItemSpec) float32 {
-	h := theme.MenuPadding * 2
-	for i, it := range items {
-		if i > 0 {
-			h += theme.MenuGap
-		}
-		if it.Separator {
-			h += 7
-		} else {
-			h += theme.MenuItemHeight
-		}
-	}
-	return h
+	return blockui.EstimateMenuHeight(items)
 }
 
 // buildPageMenuItems builds the titlebar "more" menu tailored to the active surface.

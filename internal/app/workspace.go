@@ -6569,6 +6569,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
+		blockui.ClearWebViewHoles()
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
 		blockui.Probe(root, "workspace-root")
@@ -6586,6 +6587,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	// Full-window Page History stage covers the entire window when active.
 	if w.IsPageHistoryOpen() {
+		blockui.ClearWebViewHoles()
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
 		if feats := theme.UIFontFeatures(); len(feats) > 0 {
@@ -7273,6 +7275,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
 					}
 					settingsCard.Children(func() {
+						blockui.ClearWebViewHoles()
 						ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
 							w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
 								w.ToggleSidebar(vpW)
@@ -7285,6 +7288,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 				})
 			} else if aiImmersive {
+				blockui.ClearWebViewHoles()
 				if layout.ChatDocked {
 					w.chatDockP = 0
 					// Shares its Match with the docked AI panel, so toggling fullscreen
@@ -7316,6 +7320,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 					activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
 					(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
+				if !useWebView && activeStage == nil {
+					blockui.ClearWebViewHoles()
+				}
 
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
 					Padding(0, cardPadRight, cardPadBottom, cardLeft).

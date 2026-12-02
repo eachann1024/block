@@ -1603,10 +1603,10 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 380)
 	_, measH := s.measuredOrEstSize("table-menu", menuW, estimateEditorMenuHeight(itemCount+extraRows, sepCount))
 	estH := min(measH, maxH)
-	x, y := appUi.ResolveOrigin(spec, menuW, estH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
-		shell := appUi.MenuSurface(ui.Column(c.Key("table-menu")).Absolute().Left(x).Top(y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu))
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("table-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		shell.Focusable().AutoFocus()
 		cur := ui.Local(shell, localMenuCursorKey{}, func() int { return -1 })
 		appUi.NavigateMenu(c, shell, entries, cur)

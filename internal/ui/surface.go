@@ -1,12 +1,48 @@
 package ui
 
 import (
+	"sync"
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/plugins/glass"
 )
+
+var (
+	webViewHoleMu   sync.RWMutex
+	webViewHoleRect ui.Rect
+)
+
+// SetWebViewHole records the active native WebView hole bounds in window DIPs
+// so shader-backed glass floating above a WebView avoids sampling the hole's
+// transparent black pixels and turning muddy gray.
+func SetWebViewHole(r ui.Rect) {
+	webViewHoleMu.Lock()
+	webViewHoleRect = r
+	webViewHoleMu.Unlock()
+}
+
+// ClearWebViewHoles clears the recorded WebView hole when no WebView is visible.
+func ClearWebViewHoles() {
+	webViewHoleMu.Lock()
+	webViewHoleRect = ui.Rect{}
+	webViewHoleMu.Unlock()
+}
+
+func overlapsWebViewHole(box ui.Rect) bool {
+	webViewHoleMu.RLock()
+	hole := webViewHoleRect
+	webViewHoleMu.RUnlock()
+	if hole.W <= 0 || hole.H <= 0 || box.W <= 0 || box.H <= 0 {
+		return false
+	}
+	const pad float32 = 4
+	return box.X < hole.X+hole.W+pad &&
+		box.X+box.W > hole.X-pad &&
+		box.Y < hole.Y+hole.H+pad &&
+		box.Y+box.H > hole.Y-pad
+}
 
 func applyThemeShadows(el ui.Element, shadows []theme.Shadow) ui.Element {
 	for _, s := range shadows {
@@ -22,6 +58,7 @@ type glassSurfaceMaterial struct {
 	effect        ui.Material
 	tint          ui.Color
 	solid         ui.Color
+	webViewBG     ui.Color
 	accessibleRim ui.Color
 }
 
@@ -41,6 +78,10 @@ func (m glassSurfaceMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4
 		p.Stroke(box, m.accessibleRim, radii[0], theme.GlassAccessibleBorderWidth)
 		return
 	}
+	if m.effect != nil && m.webViewBG.A > 0 && overlapsWebViewHole(box) {
+		p.FillRadii(box, radii, m.webViewBG)
+		return
+	}
 	if m.effect != nil {
 		m.effect.PaintMaterial(p, box, radii)
 	}
@@ -50,9 +91,13 @@ func (m glassSurfaceMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4
 }
 
 func glassSurfaceFill(el ui.Element, effect ui.Material, tint, solid ui.Color) ui.Element {
+	return glassSurfaceFillWithFallback(el, effect, tint, solid, ui.Transparent)
+}
+
+func glassSurfaceFillWithFallback(el ui.Element, effect ui.Material, tint, solid, webViewBG ui.Color) ui.Element {
 	solid.A = 255
 	return el.Material(glassSurfaceMaterial{
-		effect: effect, tint: tint, solid: solid,
+		effect: effect, tint: tint, solid: solid, webViewBG: webViewBG,
 		accessibleRim: theme.Ocean().GlassOutlineOn(solid),
 	})
 }
@@ -74,17 +119,19 @@ const (
 )
 
 func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
-	return applyGlassSurface(el, radius, glass.Blur{Radius: blur}, tint, solid, border, topHighlight, shadows, clip)
+	return applyGlassSurface(el, radius, glass.Blur{Radius: blur}, tint, solid, tint, border, topHighlight, shadows, clip)
 }
 
 // applyLiquidSurface lays menus and popovers on refracting Liquid Glass: the
 // lens rim bends what is under the edge, and a light tint keeps rows legible.
+// When floating above a native WebView hole (where framebuffer pixels are empty),
+// it falls back to MenuBG so the surface stays bright and crisp instead of gray.
 func applyLiquidSurface(el ui.Element, g theme.GlassColors, solid ui.Color) ui.Element {
-	return applyGlassSurface(el, theme.RadiusMenuG, glass.Glass{}, g.MenuTint, solid, g.MenuBorder, ui.Transparent, g.MenuShadows, false)
+	return applyGlassSurface(el, theme.RadiusMenuG, glass.Glass{}, g.MenuTint, solid, g.MenuBG, g.MenuBorder, ui.Transparent, g.MenuShadows, false)
 }
 
-func applyGlassSurface(el ui.Element, radius float32, effect ui.Material, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
-	glassSurfaceFill(el.Radius(radius), effect, tint, solid).
+func applyGlassSurface(el ui.Element, radius float32, effect ui.Material, tint, solid, webViewBG, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
+	glassSurfaceFillWithFallback(el.Radius(radius), effect, tint, solid, webViewBG).
 		Border(theme.GlassBorderWidth, border)
 	if clip {
 		el.Clip()
@@ -174,7 +221,7 @@ func GlassDrawerSurface(el ui.Element) ui.Element {
 func GlassCapsuleSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	glassSurfaceFill(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Tint: g.CapsuleTint}, ui.Transparent, pal.Menu)
+	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Tint: g.CapsuleTint}, ui.Transparent, pal.Menu, g.MenuBG)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
@@ -213,7 +260,7 @@ func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]f
 func GlassToolbarCapsuleSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	glassSurfaceFill(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), hoverGlassMaterial{glass: glass.Glass{Tint: g.CapsuleTint}, lift: g.CapsuleHoverLift, rim: g.CapsuleHoverRim}, ui.Transparent, pal.Menu)
+	glassSurfaceFillWithFallback(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), hoverGlassMaterial{glass: glass.Glass{Tint: g.CapsuleTint}, lift: g.CapsuleHoverLift, rim: g.CapsuleHoverRim}, ui.Transparent, pal.Menu, g.MenuBG)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 

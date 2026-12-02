@@ -60,7 +60,7 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 			}
 			card.Width(width).MaxHeight(height).
 				Left(layout.Offset.X).Top(layout.Offset.Y).
-				Role(ui.RoleDialog).Label(title).Transition(ModalSpringTransition())
+				Role(ui.RoleDialog).Label(title)
 			FloatingSurface(card, FloatingModal)
 			Probe(card, id)
 			modalDepth++
@@ -80,7 +80,7 @@ func ModalLayer(c *ui.Context, id string) ui.Element {
 	ui.Box(c.Key(id + "-scrim")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
 		Background(theme.Ocean().Scrim()).Transition(scrimMotion)
 	layer := ui.Column(c.Key(id + "-layer")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-		AlignItems(ui.Center).Modal()
+		AlignItems(ui.Center).Modal().Transition(ModalSpringTransition())
 	ApplyUIFontFeatures(layer)
 	return layer
 }

@@ -1164,5 +1164,8 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, errMsg)
 		return
 	}
-	ui.WebView(c.Key("plugin-stage-webview-"+stage.PluginID+"-"+stage.StageID), wv).Fill()
+	ui.WebView(c.Key("plugin-stage-webview-"+stage.PluginID+"-"+stage.StageID), wv).Fill().
+		DrawOver(func(_ *ui.Painter, r ui.Rect) {
+			blockui.SetWebViewHole(r)
+		})
 }

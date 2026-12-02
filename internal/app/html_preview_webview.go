@@ -1249,7 +1249,10 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill()
+		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().
+			DrawOver(func(_ *ui.Painter, r ui.Rect) {
+				blockui.SetWebViewHole(r)
+			})
 	})
 }
 

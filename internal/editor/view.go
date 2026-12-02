@@ -242,7 +242,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				pal := theme.Ocean()
 				col.PopoverMenu(buildContextMenu, ui.PopoverMenuOptions{
 					Panel: func(panel ui.Element) {
-						appUi.MenuSurface(panel.Background(ui.Transparent).NoShadow())
+						appUi.MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
 					},
 					Item: func(item ui.Element) {
 						item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).Gap(theme.Space8).Radius(theme.RadiusListG)
@@ -955,13 +955,12 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	blankPara := isPlainEmptyParagraph(b)
 	listCtx := meta.List
 
-	if s.inlineAI != nil {
-		s.paintInlineAIOutline(c, row, id, topGap)
-	}
-
 	gripHoverBG := pal.Editor().GripHoverBG
 
 	row.Children(func() {
+		if s.inlineAI != nil {
+			s.paintInlineAIOutline(c, id, topGap)
+		}
 		if isHighlighted {
 			s.revealJump(c, topGap+s.matchLineOffsetInBlock(idx, b, topGap))
 		}
@@ -3842,7 +3841,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	borderW := s.scale(theme.ImageSelectBorderWidth)
 	picBorder := pal.Hairline
 	if borderHighlighted {
-		picBorder = pal.Accent
+		picBorder = ui.Transparent
 	}
 	isVideo := IsSupportedVideoPath(b.ImageSrc)
 	if s.previewMedia != nil {
@@ -3906,7 +3905,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					isFocused = true
 					_, _, _, imgSelected = s.blockSelectionSpanRange(idx)
 					borderHighlighted = true
-					picBorder = pal.Accent
+					picBorder = ui.Transparent
 					picBox.Border(1, picBorder)
 					if s.needsDetachedSelectionFocus() {
 						s.multiSelFocusPending = true
@@ -4108,7 +4107,8 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				pctText := fmt.Sprintf("%d%%", int(math.Round(float64(widthPct))))
 				badge := ui.Row(c.Key(fmt.Sprintf("img-pct-%d", id))).Absolute().
 					Right(theme.Space12).Bottom(theme.Space10).Height(theme.HeightCompact).
-					PaddingX(theme.Space8).Center().IgnoreInput(true)
+					PaddingX(theme.Space8).Center().IgnoreInput(true).
+					Transition(appUi.TooltipFadeTransition())
 				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
 				if !theme.GlassShellEnabled() {
 					badge.Radius(theme.RadiusSM)
@@ -4158,13 +4158,15 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 		}
 		barW = 2*padX + buttons*theme.GlassCapsuleBtnSize + dividers*(1+2*theme.Space2) + (buttons+dividers-1)*theme.Space4
 	}
-	x, y := appUi.ResolveOrigin(spec, barW, barH, winW, winH)
+	pl := appUi.ResolvePlacement(spec, barW, barH, winW, winH)
 
 	ui.Overlay(c, func() {
-		bar := ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(x).Top(y).
-			Height(barH).PaddingX(padX).Gap(theme.Space4).AlignItems(ui.Center).
-			Cursor(ui.CursorDefault).
-			Transition(appUi.PopoverSpringTransition())
+		bar := appUi.ApplyPlacementMotion(
+			ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(pl.X).Top(pl.Y).
+				Height(barH).PaddingX(padX).Gap(theme.Space4).AlignItems(ui.Center).
+				Cursor(ui.CursorDefault),
+			pl,
+		)
 		if glassShell {
 			appUi.GlassCapsuleSurface(bar)
 		} else {
