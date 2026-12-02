@@ -2983,9 +2983,9 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	}
 
 	var trigAnchor ui.Element
-	bui.SettingsGroup(cUI, theme.Tr("普通功能", "General Features"), nil, func() {
+	bui.SettingsGroup(cUI, theme.Tr("模型设置", "Models"), nil, func() {
 
-		bui.SettingsRow(cUI, theme.Tr("标注功能", "Annotations"), func() {
+		bui.SettingsRow(cUI, theme.Tr("默认模型", "Default Model"), func() {
 			glassShell := theme.GlassShellEnabled()
 			trigH := theme.HeightControl
 			trigRad := theme.RadiusMD
@@ -3062,7 +3062,6 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		}
 
 		c.renderDeepAISettingRow(cUI)
-		c.renderWebSearchSettingRow(cUI)
 	})
 	return trigAnchor
 }
@@ -3134,7 +3133,8 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	footerH := theme.HeightCompact + theme.Space6*2 + sepW
 	listViewportNoSearch := max(popH-footerH-topRailH, 64)
 	allContentH := estimateModelListHeight(choices, theme.HeightControl, theme.Space2, theme.Space6, distinctModelGroups(choices) >= 2)
-	showSearch := allContentH > listViewportNoSearch || query != "" || c.annotSearchHandle.Focused(cUI)
+	showSearch := true // keeps the refresh button reachable even for short lists
+	_ = allContentH
 	scrollH := listViewportNoSearch
 	if showSearch {
 		scrollH = max(listViewportNoSearch-searchH, 64)

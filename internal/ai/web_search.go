@@ -18,8 +18,6 @@ import (
 	"unicode/utf8"
 
 	"block/internal/theme"
-	bui "block/internal/ui"
-	"github.com/egoist/mygo/ui"
 	"golang.org/x/net/html"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
@@ -27,7 +25,6 @@ import (
 )
 
 const (
-	webSearchConfigFile  = "ai-web.json"
 	webDefaultMaxResults = 6
 	webMaxResultsCap     = 10
 	webDefaultMaxChars   = 12000
@@ -38,10 +35,6 @@ const (
 )
 
 const webSearchPromptHint = "已开启联网搜索与网页读取：遇到实时或外部信息（如天气预报、新闻、汇率、价格、最新版软件、公开资料）或用户提供链接时，直接调用 `webSearch` 搜索，必要时用 `webFetch` 读取靠前网页正文获取精确数据，不要回答“没有工具/无法联网”。"
-
-type webSearchConfig struct {
-	Enabled bool `json:"enabled"`
-}
 
 // webSearchResult is a single organic result returned by the built-in search service.
 type webSearchResult struct {
@@ -65,34 +58,13 @@ type webFetchResponse struct {
 	Truncated bool   `json:"truncated,omitempty"`
 }
 
+// Web search is always on; the old toggle and its config file are ignored.
 func (c *Controller) loadWebSearchConfigLocked() {
-	cfg := webSearchConfig{Enabled: true}
-	_ = c.readJSONFile(webSearchConfigFile, &cfg)
-	c.webSearch = cfg.Enabled
-}
-
-// SetWebSearch toggles built-in web search and web page reading across AI turns.
-func (c *Controller) SetWebSearch(on bool) {
-	c.mu.Lock()
-	c.webSearch = on
-	_ = c.writeJSONFile(webSearchConfigFile, webSearchConfig{Enabled: on})
-	c.mu.Unlock()
-	c.requestRedraw()
+	c.webSearch = true
 }
 
 func (c *Controller) webSearchEnabled() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.webSearch
-}
-
-func (c *Controller) renderWebSearchSettingRow(cUI *ui.Context) {
-	on := c.webSearchEnabled()
-	bui.SettingsRow(cUI, theme.Tr("联网搜索", "Web Search"), func() {
-		if bui.Switch(cUI, "ai-web-search-switch", theme.Tr("联网搜索", "Web Search"), &on) {
-			c.SetWebSearch(on)
-		}
-	})
+	return true
 }
 
 func formatLocalDate() string {

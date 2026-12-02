@@ -465,7 +465,36 @@ func builtinReady(cfg model.AIProviderConfig) bool {
 
 // IsLiveProviderReady reports whether the built-in provider is configured and mock mode is disabled.
 func (c *Controller) IsLiveProviderReady() bool {
-	return !c.IsMockEnabled() && builtinReady(normalizeProviderConfig(c.ProviderConfig()))
+	if c.IsMockEnabled() {
+		return false
+	}
+	msg, _ := validateProviderConfig(c.defaultModelConfig())
+	return msg == ""
+}
+
+// defaultModelConfig resolves the provider config for single-shot features
+// (annotations, inline rewrite, export accents, plugins). It follows the
+// "默认模型" picker in Settings and falls back to the main provider.
+func (c *Controller) defaultModelConfig() model.AIProviderConfig {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.annotCfg.Backend == "" || c.annotCfg.Backend == model.BackendBuiltin {
+		if strings.TrimSpace(c.annotCfg.Model) != "" {
+			if cfg, err := c.annotationBuiltinConfigLocked(); err == nil && strings.TrimSpace(cfg.Model) != "" {
+				return cfg
+			}
+		}
+	}
+	return resolveProviderExecutionConfig(c.providerCfg)
+}
+
+func (c *Controller) defaultModelThinking() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.annotCfg.Backend == "" || c.annotCfg.Backend == model.BackendBuiltin {
+		return c.annotCfg.Thinking
+	}
+	return ""
 }
 
 // RefreshBuiltinModels queries the configured built-in provider's /models endpoint and caches the result.
@@ -504,7 +533,7 @@ func (c *Controller) annotationBuiltinConfigLocked() (model.AIProviderConfig, er
 	if !ok {
 		entry, ok = latestEnabledProviderEntry(cfg)
 		if !ok {
-			return cfg, errors.New(theme.Tr("标注使用的供应商尚未配置", "The annotation provider is not configured"))
+			return cfg, errors.New(theme.Tr("默认模型的供应商尚未配置", "The default model provider is not configured"))
 		}
 		if targetProv != entry.ID {
 			_, rawModel = splitProviderModelRef(entry.Model)
@@ -552,7 +581,7 @@ func (c *Controller) StreamPrompt(ctx context.Context, systemPrompt, userPrompt 
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cfg := resolveProviderExecutionConfig(c.ProviderConfig())
+	cfg := c.defaultModelConfig()
 	if msg, _ := validateProviderConfig(cfg); msg != "" {
 		return "", errors.New(msg)
 	}
@@ -563,7 +592,7 @@ func (c *Controller) StreamPrompt(ctx context.Context, systemPrompt, userPrompt 
 	msgs = append(msgs, map[string]any{"role": "user", "content": userPrompt})
 
 	events := make(chan sseEvent, 32)
-	go streamBuiltinCompletion(ctx, cfg, msgs, nil, "", events)
+	go streamBuiltinCompletion(ctx, cfg, msgs, nil, c.defaultModelThinking(), events)
 
 	var sb strings.Builder
 	for ev := range events {
