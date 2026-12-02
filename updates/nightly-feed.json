@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T08:16:11.045Z",
-  "latest_version": "1.0.1005",
-  "latest_tag": "v1.0.1005",
+  "updated_at": "2026-12-02T08:27:03.565Z",
+  "latest_version": "1.0.1006",
+  "latest_tag": "v1.0.1006",
   "releases": [
+    {
+      "version": "1.0.1006",
+      "tag": "v1.0.1006",
+      "published_at": "2026-12-02T08:27:02Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1006",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "导入导出：正式简报主题新增编号标题、信息栏和图号。"
+        ],
+        "improvements": [
+          "导入导出：Journal 标题和小标题的波浪线现在与文字等长。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Import & Export: Formal briefing documents can now use numbered headings, information bars, and figure numbers."
+        ],
+        "improvements": [
+          "Import & Export: Journal title and subtitle underlines now match the length of the text."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-macos-arm64.dmg",
+          "size": 25356155,
+          "sha256": "dafb807284850aff41610c1c2622da1a9687f9de5d8b7d7d39d88864b557501f"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-macos-x64.dmg",
+          "size": 27541544,
+          "sha256": "43f51644546bc888d09aef9f781feeb390455688e570cf80a36d5c5323bd231f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-windows-x64-setup.exe",
+          "size": 22529163,
+          "sha256": "cc216070ed5a1258fd393004afb040fe06e95d0f43d4c6a012723edc166725e3"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-linux-x64.deb",
+          "size": 17717448,
+          "sha256": "ec863ba3e33160f93979a75dd88d213be7744a057555489e8bd84d78e1f8aedb"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-linux-x64.AppImage",
+          "size": 32319992,
+          "sha256": "6093055c66684dacc8f788cef831191b3289fab9bbaafa1360508234bf96f097"
+        }
+      ]
+    },
     {
       "version": "1.0.1005",
       "tag": "v1.0.1005",
@@ -30,38 +92,7 @@
           "Development tools: New worktrees automatically exclude the agent instruction files from untracked files."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-macos-arm64.dmg",
-          "size": 25349345,
-          "sha256": "354adeb025774819f36d1f47b72b00b3d5e9fa3dfd39826de34e61260090658f"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-macos-x64.dmg",
-          "size": 27533075,
-          "sha256": "89d483437fa7cb09ad2bd6a4f3a1565d0f55297905089e8c5a9bcbb040ca76a7"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-windows-x64-setup.exe",
-          "size": 22528247,
-          "sha256": "628295fb4092875c869f613207525b2e01f9794eecfe44238ba5754984aff0e9"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-linux-x64.deb",
-          "size": 17702724,
-          "sha256": "ed6fca10a3c749c4bba8d48fa275ebb5386881b88c8e471e34a2d8ec84eb24a4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-linux-x64.AppImage",
-          "size": 32307704,
-          "sha256": "28f52875f9a556455cb59d0811f5444787464f62b857069c5c5d79a9a91253f7"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1004",
@@ -1864,41 +1895,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.955",
-      "tag": "v1.0.955",
-      "published_at": "2026-11-27T10:14:46Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.955",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "插件商店：应用现在会拦截 Python 窗口程序，并支持升级已停止维护的插件。",
-          "编辑器：多行批注改写内容现在会按带相对缩进的 Markdown 块解析。",
-          "编辑器：按 Tab 键会让焦点留在编辑器中，并缩进选中的多个列表块。"
-        ],
-        "other": [
-          "插件接口：插件 ID 检查现在会在 CI 中运行，也能在不含 Git 元数据的检出目录中执行。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Plugin Store: The app now blocks Python windowed executables and can upgrade plugins installed before they were retired.",
-          "Editor: Multi-line annotation rewrites now parse as Markdown blocks with relative indentation.",
-          "Editor: Pressing Tab keeps focus in the editor and indents selected blocks in multi-block lists."
-        ],
-        "other": [
-          "Plugin API: Plugin ID checks now run in CI and work in checkouts without Git metadata."
-        ]
       },
       "assets": []
     }
