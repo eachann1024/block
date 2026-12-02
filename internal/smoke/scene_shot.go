@@ -376,6 +376,12 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
 		tt.Type("Ocean")
+	case "ai-models":
+		ws.AI().SeedModelDeckPreview()
+		for i := 0; i < 8; i++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
 	case "ai":
 		ws.AI().SeedScenePreview(false)
 		tt.Frame()
@@ -402,7 +408,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
 	}
 
 	tt.Frame()

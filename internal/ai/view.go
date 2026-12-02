@@ -633,6 +633,44 @@ func distinctModelGroups(opts []ModelOption) int {
 	return len(seen)
 }
 
+// Model group headers: groups after the first get a hairline divider and
+// extra air above, and the label is an accent-tinted, bolder caption so
+// provider sections read apart at a glance (glass and paper shells alike).
+const (
+	modelGroupGapAbove = theme.Space8
+	modelGroupPadAbove = theme.Space8
+)
+
+func modelGroupHeaderHeight(first bool) float32 {
+	h := theme.LineMeta + theme.Space4
+	if first {
+		return h + theme.Space2
+	}
+	return h + modelGroupGapAbove + 1 + modelGroupPadAbove
+}
+
+func renderModelGroupHeader(cUI *ui.Context, pal theme.Palette, key, label string, first bool, padX float32) {
+	ui.Column(cUI.Key(key)).FillWidth().MinWidth(0).Children(func() {
+		if !first {
+			line := pal.Hairline
+			if theme.GlassShellEnabled() {
+				line = pal.Glass(false).SettingsRowDivider
+			}
+			ui.Box(cUI).FillWidth().Height(modelGroupGapAbove)
+			ui.Box(cUI).FillWidth().Height(1).Margin(0, padX).Background(line)
+		}
+		top := theme.Space2
+		if !first {
+			top = modelGroupPadAbove
+		}
+		ui.Row(cUI).FillWidth().MinWidth(0).Padding(top, padX, theme.Space4, padX).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+			ui.Box(cUI).Width(5).Height(5).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
+			ui.Text(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
+				TextColor(pal.Accent).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		})
+	})
+}
+
 func estimateModelListHeight(opts []ModelOption, rowH, gap, padY float32, showGroups bool) float32 {
 	h := padY * 2
 	if len(opts) == 0 {
@@ -644,11 +682,7 @@ func estimateModelListHeight(opts []ModelOption, rowH, gap, padY float32, showGr
 		if showGroups {
 			if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
 				lastGroup = grp
-				topPad := theme.Space6
-				if i == 0 {
-					topPad = theme.Space2
-				}
-				h += topPad + theme.LineMeta + theme.Space2
+				h += modelGroupHeaderHeight(i == 0)
 				items++
 			}
 		}
@@ -1121,13 +1155,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 						if showGroups {
 							if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
 								lastGroup = grp
-								topPad := theme.Space6
-								if idx == 0 {
-									topPad = theme.Space2
-								}
-								ui.Box(cUI.Key(fmt.Sprintf("ai-model-grp-%d-%s", idx, grp))).FillWidth().Padding(topPad, rowPX, theme.Space2, rowPX).Children(func() {
-									ui.Text(cUI, grp).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-								})
+								renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
 							}
 						}
 						active := isModelOptionSelected(selected, curModel, "", normPrimary, m.Value)
@@ -3387,15 +3415,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 						if showGroupHeaders {
 							if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
 								lastGroup = group
-								topPad := theme.Space6
-								if pos == 0 {
-									topPad = theme.Space2
-								}
-								ui.Box(cUI.Key(fmt.Sprintf("annotation-model-grp-%d-%s", pos, group))).FillWidth().
-									Padding(topPad, theme.Space10, theme.Space2, theme.Space10).Children(func() {
-									ui.Text(cUI, group).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-										TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-								})
+								renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
 							}
 						}
 

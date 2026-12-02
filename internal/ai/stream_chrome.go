@@ -682,3 +682,20 @@ func (c *Controller) SeedScenePreview(streaming bool) {
 	c.scrollToBottomForce = true
 	c.streamCache = nil
 }
+
+// SeedModelDeckPreview opens the composer model picker with two provider
+// groups so offscreen scene shots can check group header spacing.
+func (c *Controller) SeedModelDeckPreview() {
+	c.SeedScenePreview(false)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.backendModels[model.BackendBuiltin] = []ModelOption{
+		{Value: "deepseek::deepseek-flash", Label: "deepseek-flash", Group: "DeepSeek"},
+		{Value: "deepseek::deepseek-v4-pro", Label: "deepseek-v4-pro", Group: "DeepSeek"},
+		{Value: "openai::r/deepseek-flash", Label: "r/deepseek-flash", Group: "OpenAI 兼容"},
+		{Value: "openai::r/claude-haiku-5-5", Label: "r/claude-haiku-5-5", Group: "OpenAI 兼容"},
+		{Value: "openai::r/claude-sonnet-5-5", Label: "r/claude-sonnet-5-5", Group: "OpenAI 兼容"},
+	}
+	c.modelStatus[model.BackendBuiltin] = "ok"
+	c.deckOpen = true
+}
