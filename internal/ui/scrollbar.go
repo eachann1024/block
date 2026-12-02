@@ -64,7 +64,10 @@ type scrollHideState struct {
 	tracked         *ui.ScrollState
 	lastX           float32
 	lastY           float32
-	showUntil       time.Time
+	lastMaxX        float32
+	lastMaxY        float32
+	showVUntil      time.Time
+	showHUntil      time.Time
 	hoverQuietUntil time.Time
 	initialized     bool
 	visible         bool
@@ -153,8 +156,11 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 		local.tracked = st
 		local.lastX = st.X
 		local.lastY = st.Y
+		local.lastMaxX = st.MaxX
+		local.lastMaxY = st.MaxY
 		local.initialized = true
-		local.showUntil = time.Time{}
+		local.showVUntil = time.Time{}
+		local.showHUntil = time.Time{}
 		local.hoverQuietUntil = time.Time{}
 		local.holdingBar = false
 		local.sawScrollInput = false
@@ -162,7 +168,10 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 	} else if !scrollable {
 		local.lastX = st.X
 		local.lastY = st.Y
-		local.showUntil = time.Time{}
+		local.lastMaxX = st.MaxX
+		local.lastMaxY = st.MaxY
+		local.showVUntil = time.Time{}
+		local.showHUntil = time.Time{}
 		local.hoverQuietUntil = time.Time{}
 		local.holdingBar = false
 		local.sawScrollInput = false
@@ -170,14 +179,28 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 	} else {
 		dx := math.Abs(float64(st.X - local.lastX))
 		dy := math.Abs(float64(st.Y - local.lastY))
-		if dx > 0.1 || dy > 0.1 {
+		maxXChanged := math.Abs(float64(st.MaxX-local.lastMaxX)) > 0.5
+		maxYChanged := math.Abs(float64(st.MaxY-local.lastMaxY)) > 0.5
+		if dx > 0.1 {
 			local.lastX = st.X
-			local.lastY = st.Y
-			local.showUntil = now.Add(ScrollHideDelay)
-			if dx > 0.5 || dy > 0.5 {
+			if canH && (local.sawScrollInput || local.holdingBar || !maxXChanged) {
+				local.showHUntil = now.Add(ScrollHideDelay)
+			}
+			if dx > 0.5 && (local.sawScrollInput || local.holdingBar || !maxXChanged) {
 				local.hoverQuietUntil = now.Add(HoverScrollSuppressDelay)
 			}
 		}
+		if dy > 0.1 {
+			local.lastY = st.Y
+			if canV && (local.sawScrollInput || local.holdingBar || !maxYChanged) {
+				local.showVUntil = now.Add(ScrollHideDelay)
+			}
+			if dy > 0.5 && (local.sawScrollInput || local.holdingBar || !maxYChanged) {
+				local.hoverQuietUntil = now.Add(HoverScrollSuppressDelay)
+			}
+		}
+		local.lastMaxX = st.MaxX
+		local.lastMaxY = st.MaxY
 		if local.sawScrollInput {
 			local.sawScrollInput = false
 			local.hoverQuietUntil = now.Add(HoverScrollSuppressDelay)
@@ -187,16 +210,23 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 			local.holdingBar = false
 		}
 
-		overV, overH := pointerOverTrackEdges(el, resolveTrackWidth(c), canV, canH)
+		activeV := canV && !local.showVUntil.IsZero() && now.Before(local.showVUntil)
+		activeH := canH && !local.showHUntil.IsZero() && now.Before(local.showHUntil)
+		overV, overH := pointerOverTrackEdges(el, resolveTrackWidth(c), activeV || local.holdingBar, activeH || local.holdingBar)
 		overBar = overV || overH
 		if overBar && el.PressedInside() && primaryDown {
 			local.holdingBar = true
 		}
-		if overBar || local.holdingBar {
-			local.showUntil = now.Add(ScrollHideDelay)
+		if overV || (local.holdingBar && activeV) {
+			local.showVUntil = now.Add(ScrollHideDelay)
+		}
+		if overH || (local.holdingBar && activeH) {
+			local.showHUntil = now.Add(ScrollHideDelay)
 		}
 
-		local.visible = !local.showUntil.IsZero() && now.Before(local.showUntil)
+		showV := canV && !local.showVUntil.IsZero() && now.Before(local.showVUntil)
+		showH := canH && !local.showHUntil.IsZero() && now.Before(local.showHUntil)
+		local.visible = showV || showH
 	}
 
 	if !local.hoverQuietUntil.IsZero() {
@@ -207,8 +237,11 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 		}
 	}
 
-	if local.visible {
+	showV := canV && !local.showVUntil.IsZero() && now.Before(local.showVUntil)
+	showH := canH && !local.showHUntil.IsZero() && now.Before(local.showHUntil)
+	if showV || showH {
 		el.Scrollbars(true)
+		el.ScrollbarAxes(showH, showV)
 		el.KeepScrollbars(!el.Hovered())
 		if overBar || local.holdingBar {
 			el.ScrollbarStyle(resolveHotScrollbarStyle(c))
@@ -216,7 +249,11 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 			pal := theme.Ocean()
 			el.ScrollbarStyle(accessibleScrollbarStyle(StandardScrollbarStyle(pal), pal, c.Preferences()))
 		}
-		scheduleScrollHideFrame(c, now, local.showUntil)
+		nextUntil := local.showVUntil
+		if !showV || (showH && local.showHUntil.Before(nextUntil)) {
+			nextUntil = local.showHUntil
+		}
+		scheduleScrollHideFrame(c, now, nextUntil)
 	} else {
 		el.Scrollbars(false)
 		el.KeepScrollbars(false)

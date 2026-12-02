@@ -640,12 +640,14 @@ func (c *Controller) Render(ctx *ui.Context) {
 	stageW := max(0, vpW-sideW)
 	stageH := max(0, vpH-theme.TitleBarHeight)
 	minScale := minFitScale
+	borderPad := float32(0)
 	if glassShell {
 		stageW = max(0, stageW-3*theme.GlassShellPad)
 		stageH = max(0, vpH-2*theme.GlassShellPad)
+		borderPad = 2
 		minScale = 0
 	}
-	room := max(180, stageW-previewPadX*2)
+	room := max(180, stageW-borderPad-previewPadX*2)
 	scale := computeFitScale(room, pw, minScale)
 
 	ctx.Key("export-view")
@@ -743,15 +745,19 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme) {
 	glassShell := theme.GlassShellEnabled()
 	padTop := previewPadTop
+	borderPad := float32(0)
 	statusMaxW := float32(520)
 	if glassShell {
 		padTop += theme.GlassTopOverlayClear
-		statusMaxW = min(statusMaxW, max(viewportW-2*previewPadX, 0))
+		borderPad = 2
+		statusMaxW = min(statusMaxW, max(viewportW-borderPad-2*previewPadX, 0))
 	}
+	innerW := max(0, viewportW-borderPad)
+	innerH := max(0, viewportH-borderPad)
 	drawW := float32(pw) / exportRasterScale * scale
 	drawH := float32(ph) / exportRasterScale * scale
-	contentW := max(viewportW, drawW+previewPadX*2)
-	contentH := max(viewportH, drawH+padTop+previewPadBottom)
+	contentW := max(innerW, drawW+previewPadX*2)
+	contentH := max(innerH, drawH+padTop+previewPadBottom)
 
 	stageBG := pal.Export().StageBG
 	stage := ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().Background(stageBG)
