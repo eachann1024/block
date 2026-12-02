@@ -1,10 +1,92 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T12:32:18.665Z",
-  "latest_version": "1.0.1009",
-  "latest_tag": "v1.0.1009",
+  "updated_at": "2026-12-02T13:09:53.612Z",
+  "latest_version": "1.0.1010",
+  "latest_tag": "v1.0.1010",
   "releases": [
+    {
+      "version": "1.0.1010",
+      "tag": "v1.0.1010",
+      "published_at": "2026-12-02T13:09:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1010",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "侧边栏：顶部操作区调整为搜索、新建和收起三个按钮。",
+          "AI 功能：单次 AI 调用（标注、改写、导出点缀与插件）现默认跟随「默认模型」，联网搜索保持常开，模型列表刷新按钮改为常驻显示。",
+          "界面：统一了应用内各处菜单弹层的玻璃质感样式与过渡动效。"
+        ],
+        "improvements": [
+          "标题栏：精简了拓展按钮的右键菜单，并支持将插件自定义菜单项置顶显示在取消固定选项之前。",
+          "AI 对话：模型列表分组之间增加了间距与分隔线，并将分组名称调整为强调色加粗样式。",
+          "设置：增加了设置页面两侧的留白宽度。"
+        ],
+        "fixes": [
+          "导出：恢复了海报页脚的条形码与品牌网址标识。",
+          "AI 对话：统一了模型选择器的玻璃质感布局，并修复了选中状态与提示信息显示问题。",
+          "插件：消除了液态玻璃卡片内清单的双层边框，并统一了数据块的留白与分隔样式。",
+          "AI 对话：优化了全屏与退出全屏的切换动画，消除了逐帧重排导致的卡顿。",
+          "界面：滚动条在闲置时会自动隐藏，并修复了导出预览区域出现的轻微横向溢出问题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Sidebar: Updated the top bar to display Search, New, and Collapse buttons.",
+          "AI Features: Single AI actions (annotations, rewriting, export decoration, and plugins) now follow the default model, web search stays enabled by default, and the model list refresh button remains visible.",
+          "Interface: Unified menu popovers across the application with consistent glass styling and transition animations."
+        ],
+        "improvements": [
+          "Title Bar: Simplified the extension button context menu and allowed custom plugin items to appear above the Unpin option.",
+          "AI Chat: Added spacing and dividers between model list groups, with bold accent-colored group titles.",
+          "Settings: Increased the horizontal margin width on the settings page."
+        ],
+        "fixes": [
+          "Export: Restored the poster footer barcode along with its cooool.top label.",
+          "AI Chat: Unified the model picker with a frosted glass layout and fixed item selection and tooltip display.",
+          "Plugins: Removed double borders on checklists inside frosted glass cards and standardized data block spacing and dividers.",
+          "AI Chat: Optimized the fullscreen toggle animation to eliminate frame-by-frame layout reflow stutter.",
+          "Interface: Scrollbars now hide automatically when idle, and a minor horizontal overflow in the export preview area has been fixed."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-macos-arm64.dmg",
+          "size": 25737874,
+          "sha256": "ea83ea155aa5a8b597d4b92c01d82c59ac7ec23aea8d4af7c2627c95d3fae29d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-macos-x64.dmg",
+          "size": 28010477,
+          "sha256": "96a3174a33b8a1885624f5306d7e3ae44ea1e844b5e8139ae0e9484295212881"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-windows-x64-setup.exe",
+          "size": 22938170,
+          "sha256": "7715a8dff5cf22d910c5601eef71c5a98fd12489a186aa578b74b2df4596d708"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-linux-x64.deb",
+          "size": 18029664,
+          "sha256": "c27fc5986db460bb598e725b84c3314c975a77f0a0e97739019c8fdd1b72b3bd"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1010/block-linux-x64.AppImage",
+          "size": 32664056,
+          "sha256": "3be1a5575588282648fd01b89b7128a622c8d5e1122eb4edd3666bde400b0894"
+        }
+      ]
+    },
     {
       "version": "1.0.1009",
       "tag": "v1.0.1009",
@@ -44,38 +126,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-macos-arm64.dmg",
-          "size": 25730261,
-          "sha256": "33ebefa54e3da051b9e267523e2109f108f0436eb10dd836351e977c0c0e5949"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-macos-x64.dmg",
-          "size": 27999369,
-          "sha256": "8e9ce8cdddf7548bcbf594f7c26de6249853e7361c037e9278972e2c8b5d490c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-windows-x64-setup.exe",
-          "size": 22924550,
-          "sha256": "8e60cbfb67112e6cc2b7f79f3e72c32491e7f1aa999414278b6287da3cd151ff"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-linux-x64.deb",
-          "size": 18027726,
-          "sha256": "1e4c5a892ab5cbdd6907ce940e433f476be421fe45f9c93c7c5d880ca813bd17"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-linux-x64.AppImage",
-          "size": 32659960,
-          "sha256": "f1b3d8438b927f34ceddaeb0ef29d1a0f078fb93bf55b884fd366c08de0064e4"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1008",
@@ -2010,37 +2061,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.960",
-      "tag": "v1.0.960",
-      "published_at": "2026-11-27T13:34:48Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.960",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "插件接口：运行时现在可以正确处理插件发起的文件复制请求。"
-        ],
-        "other": [
-          "其他：发版检查现在可以正确处理取消忽略规则。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Plugin API: The runtime now dispatches file copy requests from plugins correctly."
-        ],
-        "other": [
-          "Other: Release checks now account for negated ignore rules correctly."
-        ]
       },
       "assets": []
     }
