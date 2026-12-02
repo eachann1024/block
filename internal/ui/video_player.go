@@ -19,6 +19,7 @@ const (
 	videoBoostRate         = 3.0
 	videoRightHoldDelay    = 220 * time.Millisecond
 	videoOSDDuration       = 1100 * time.Millisecond
+	videoScrubSeekInterval = 90 * time.Millisecond
 	videoBoostSourceNone   = 0
 	videoBoostSourceKey    = 1
 	videoBoostSourceMouse  = 2
@@ -77,10 +78,13 @@ type VideoControlState struct {
 	RightKeyPending bool
 	RightKeyDownAt  time.Time
 	SavedVolume     float64
+	SavedPosition   time.Duration
 
-	Scrubbing     bool
-	ScrubTarget   time.Duration
-	VolScrubbing  bool
+	Scrubbing      bool
+	ScrubTarget    time.Duration
+	lastScrubSeek  time.Time
+	lastSeekTarget time.Duration
+	VolScrubbing   bool
 	SpeedMenuOpen bool
 	DockHovered   bool
 
@@ -96,6 +100,7 @@ func (s *VideoControlState) ResetTransient() {
 		return
 	}
 	s.Scrubbing = false
+	s.lastScrubSeek = time.Time{}
 	s.VolScrubbing = false
 	s.SpeedMenuOpen = false
 	s.RightKeyPending = false
@@ -1256,19 +1261,27 @@ func renderVideoScrubber(
 	}
 
 	if dur > 0 && (pressed || dragging) {
-		if !st.Scrubbing && onInteract != nil {
+		wasScrubbing := st.Scrubbing
+		if !wasScrubbing && onInteract != nil {
 			onInteract()
 		}
 		st.Scrubbing = true
 		if hasPos {
 			st.ScrubTarget = time.Duration(float64(dur) * hoverRatio)
-			target.Seek(st.ScrubTarget)
+			now := time.Now()
+			if !wasScrubbing || st.lastScrubSeek.IsZero() || now.Sub(st.lastScrubSeek) >= videoScrubSeekInterval {
+				target.Seek(st.ScrubTarget)
+				st.lastScrubSeek = now
+				st.lastSeekTarget = st.ScrubTarget
+			}
 			pos = st.ScrubTarget
 		}
 	} else if st.Scrubbing {
 		st.Scrubbing = false
-		if dur > 0 {
+		st.lastScrubSeek = time.Time{}
+		if dur > 0 && st.ScrubTarget != st.lastSeekTarget {
 			target.Seek(st.ScrubTarget)
+			st.lastSeekTarget = st.ScrubTarget
 		}
 	}
 

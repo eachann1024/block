@@ -250,9 +250,76 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	})
 
 	now := c.Now()
-	px, py, over := body.PointerPosition()
-	bodyH := body.Bounds().H
-	inVertBounds := over && py >= 0 && (bodyH <= 0 || py <= bodyH)
+	var px, py float32
+	var over, inVertBounds bool
+	// Only track full-body pointer position while a floating card is open.
+	// Calling body.PointerPosition() sets flagTrackPointer on the workspace root,
+	// forcing a full-window Metal redraw on every pixel of pointer movement.
+	if ef.active != edgeSideNone {
+		px, py, over = body.PointerPosition()
+		bodyH := body.Bounds().H
+		inVertBounds = over && py >= 0 && (bodyH <= 0 || py <= bodyH)
+	}
+
+	editorBusy := activeSess != nil && activeSess.IsBusyForEdgeFloat()
+	editorScrolling := activeSess != nil && activeSess.IsScrollingRecently(now)
+
+	renderHotZones := func() {
+		if canLeft {
+			prevHover := ef.leftZoneHovered
+			ef.leftZoneHovered = renderEdgeHotZone(
+				c,
+				"edge-hotzone-left",
+				false,
+				theme.Tr("贴边唤出浮动侧栏", "Float Sidebar"),
+				func() {
+					if ef.active == edgeSideLeft {
+						ef.closeSide(w, edgeSideLeft, true)
+					} else {
+						ef.openSide(edgeSideLeft, activeSess, true)
+					}
+					c.Invalidate()
+				},
+			)
+			if ef.leftZoneHovered && !prevHover && ef.active != edgeSideLeft &&
+				!ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
+				ef.openSide(edgeSideLeft, activeSess, true)
+				c.Invalidate()
+			}
+		}
+
+		if canRight {
+			prevHover := ef.rightZoneHovered
+			ef.rightZoneHovered = renderEdgeHotZone(
+				c,
+				"edge-hotzone-right",
+				true,
+				theme.Tr("贴边唤出浮动 AI", "Float AI Panel"),
+				func() {
+					if ef.active == edgeSideRight {
+						ef.closeSide(w, edgeSideRight, true)
+					} else {
+						ef.openSide(edgeSideRight, activeSess, true)
+					}
+					c.Invalidate()
+				},
+			)
+			if ef.rightZoneHovered && !prevHover && ef.active != edgeSideRight &&
+				!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
+				ef.openSide(edgeSideRight, activeSess, true)
+				c.Invalidate()
+			}
+		}
+	}
+
+	// When no card is open, render the narrow 8px edge hot-zones before the floating
+	// cards so hovering an edge opens its card immediately on the very same frame
+	// without attaching flagTrackPointer to the full workspace body.
+	hotZonesRendered := false
+	if ef.active == edgeSideNone {
+		renderHotZones()
+		hotZonesRendered = true
+	}
 
 	inLeftZone := canLeft && ((inVertBounds && px >= 0 && px <= theme.EdgeHotZoneWidth) || ef.leftZoneHovered)
 	inRightZone := canRight && ((inVertBounds && px >= vpW-theme.EdgeHotZoneWidth && px <= vpW) || ef.rightZoneHovered)
@@ -263,9 +330,6 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	if !inRightZone {
 		ef.suppressRightUntilLeave = false
 	}
-
-	editorBusy := activeSess != nil && activeSess.IsBusyForEdgeFloat()
-	editorScrolling := activeSess != nil && activeSess.IsScrollingRecently(now)
 
 	// 1. Instant edge hover summoning (opens floating card as soon as pointer enters outer strip).
 	switch {
@@ -391,64 +455,26 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		})
 	}
 
-	// 5. Invisible Left & Right Edge Hot-Zones.
-	if canLeft {
-		prevHover := ef.leftZoneHovered
-		ef.leftZoneHovered = renderEdgeHotZone(
-			c,
-			"edge-hotzone-left",
-			false,
-			theme.Tr("贴边唤出浮动侧栏", "Float Sidebar"),
-			func() {
-				if ef.active == edgeSideLeft {
-					ef.closeSide(w, edgeSideLeft, true)
-				} else {
-					ef.openSide(edgeSideLeft, activeSess, true)
-				}
-				c.Invalidate()
-			},
-		)
-		if ef.leftZoneHovered && !prevHover && ef.active != edgeSideLeft &&
-			!ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
-			ef.openSide(edgeSideLeft, activeSess, true)
-			c.Invalidate()
-		}
-	}
-
-	if canRight {
-		prevHover := ef.rightZoneHovered
-		ef.rightZoneHovered = renderEdgeHotZone(
-			c,
-			"edge-hotzone-right",
-			true,
-			theme.Tr("贴边唤出浮动 AI", "Float AI Panel"),
-			func() {
-				if ef.active == edgeSideRight {
-					ef.closeSide(w, edgeSideRight, true)
-				} else {
-					ef.openSide(edgeSideRight, activeSess, true)
-				}
-				c.Invalidate()
-			},
-		)
-		if ef.rightZoneHovered && !prevHover && ef.active != edgeSideRight &&
-			!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
-			ef.openSide(edgeSideRight, activeSess, true)
-			c.Invalidate()
-		}
+	// 5. Invisible Left & Right Edge Hot-Zones (rendered here when a card is open).
+	if !hotZonesRendered {
+		renderHotZones()
 	}
 }
 
 // renderEdgeHotZone is the invisible window-edge sensor that summons a
 // floating card; it draws nothing so the edge stays clean.
 func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label string, onClick func()) bool {
+	pad := float32(0)
+	if theme.GlassShellEnabled() {
+		pad = theme.GlassShellPad
+	}
 	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Top(0).Bottom(0).
-		Width(theme.EdgeHotZoneWidth).
+		Width(theme.EdgeHotZoneWidth + pad).
 		Cursor(ui.CursorPointer).KeepFocus().Label(label)
 	if rightEdge {
-		zone.Right(0)
+		zone.Right(-pad)
 	} else {
-		zone.Left(0)
+		zone.Left(-pad)
 	}
 	blockui.Probe(zone, zoneID)
 	if zone.Clicked() && onClick != nil {

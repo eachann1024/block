@@ -28,9 +28,10 @@ const (
 	// HighlightLimit is the maximum UTF-8 text length (128 KiB) eligible for syntax highlighting.
 	HighlightLimit = 128 * 1024
 
-	lineLimit       = 200 * 1024
-	sourceLineLimit = 2 * 1024 * 1024
-	sniffBytes      = 4096
+	eagerImagePreviewBytes int64 = 4 * 1024 * 1024
+	lineLimit                    = 200 * 1024
+	sourceLineLimit              = 2 * 1024 * 1024
+	sniffBytes                   = 4096
 )
 
 var (
@@ -48,6 +49,33 @@ var rasterImageExts = map[string]bool{
 	"bmp":  true,
 	"ico":  true,
 	"avif": true,
+	"apng": true,
+}
+
+var animatedImageExts = map[string]bool{
+	"gif":  true,
+	"webp": true,
+	"avif": true,
+	"apng": true,
+}
+
+var videoExts = map[string]bool{
+	"mp4":  true,
+	"m4v":  true,
+	"mov":  true,
+	"webm": true,
+	"mkv":  true,
+	"ogv":  true,
+}
+
+var audioExts = map[string]bool{
+	"mp3":  true,
+	"m4a":  true,
+	"wav":  true,
+	"ogg":  true,
+	"flac": true,
+	"aac":  true,
+	"opus": true,
 }
 
 var knownTextExts = map[string]bool{
@@ -112,6 +140,26 @@ func IsHTMLPath(path string) bool {
 func IsImagePath(path string) bool {
 	ext := extOf(path)
 	return ext == "svg" || rasterImageExts[ext]
+}
+
+// IsVideoPath reports whether path has a supported video extension.
+func IsVideoPath(path string) bool {
+	return videoExts[extOf(path)]
+}
+
+// IsAudioPath reports whether path has a supported audio extension.
+func IsAudioPath(path string) bool {
+	return audioExts[extOf(path)]
+}
+
+// IsPDFPath reports whether path has a .pdf extension (case-insensitive).
+func IsPDFPath(path string) bool {
+	return extOf(path) == "pdf"
+}
+
+// IsAnimatedImagePath reports whether path has an animated-capable image extension.
+func IsAnimatedImagePath(path string) bool {
+	return animatedImageExts[extOf(path)]
 }
 
 // LanguageTagForPath maps a file path's extension to its canonical language tag.
@@ -355,50 +403,27 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 	}
 
 	rawSize := info.Size()
-	if IsImagePath(path) && !IsSVGPath(path) {
-		if rawSize > PreviewLimit {
-			return model.ClassifiedFile{
-				Kind:    model.OpenKindBlocked,
-				Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-				RawSize: rawSize,
-			}, nil
-		}
-		data, err := io.ReadAll(io.LimitReader(f, PreviewLimit+1))
-		if err != nil {
-			return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
-		}
-		if int64(len(data)) > PreviewLimit {
-			return model.ClassifiedFile{
-				Kind:    model.OpenKindBlocked,
-				Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-				RawSize: int64(len(data)),
-			}, nil
-		}
+	if IsVideoPath(path) || IsAudioPath(path) || IsPDFPath(path) {
 		return model.ClassifiedFile{
-			Kind:         model.OpenKindPreview,
-			PreviewBytes: data,
-			RawSize:      int64(len(data)),
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
 		}, nil
 	}
 
-	if rawSize > TextLimit {
-		if IsSVGPath(path) {
-			if rawSize > PreviewLimit {
-				return model.ClassifiedFile{
-					Kind:    model.OpenKindBlocked,
-					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-					RawSize: rawSize,
-				}, nil
-			}
-			data, err := io.ReadAll(io.LimitReader(f, PreviewLimit+1))
+	if IsImagePath(path) && !IsSVGPath(path) {
+		if rawSize <= eagerImagePreviewBytes && !IsAnimatedImagePath(path) {
+			data, err := io.ReadAll(io.LimitReader(f, eagerImagePreviewBytes+1))
 			if err != nil {
 				return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
 			}
-			if int64(len(data)) > PreviewLimit {
+			if int64(len(data)) > eagerImagePreviewBytes {
+				size := int64(len(data))
+				if fi, sErr := f.Stat(); sErr == nil && fi.Size() > size {
+					size = fi.Size()
+				}
 				return model.ClassifiedFile{
-					Kind:    model.OpenKindBlocked,
-					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-					RawSize: int64(len(data)),
+					Kind:    model.OpenKindPreview,
+					RawSize: size,
 				}, nil
 			}
 			return model.ClassifiedFile{
@@ -407,14 +432,20 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 				RawSize:      int64(len(data)),
 			}, nil
 		}
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}, nil
+	}
+
+	if rawSize > TextLimit {
+		if IsSVGPath(path) {
+			return model.ClassifiedFile{
+				Kind:    model.OpenKindPreview,
+				RawSize: rawSize,
+			}, nil
+		}
 		if IsHTMLPath(path) {
-			if rawSize > PreviewLimit {
-				return model.ClassifiedFile{
-					Kind:    model.OpenKindBlocked,
-					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-					RawSize: rawSize,
-				}, nil
-			}
 			return model.ClassifiedFile{
 				Kind:    model.OpenKindPreview,
 				RawSize: rawSize,
@@ -436,22 +467,18 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 	}
 
 	if IsSVGPath(path) {
-		data, err := io.ReadAll(io.LimitReader(f, PreviewLimit+1))
+		data, err := io.ReadAll(io.LimitReader(f, TextLimit+1))
 		if err != nil {
 			return model.ClassifiedFile{}, fmt.Errorf("%s: %w", theme.Tr("无法读取", "Cannot read"), err)
 		}
-		if int64(len(data)) > PreviewLimit {
-			return model.ClassifiedFile{
-				Kind:    model.OpenKindBlocked,
-				Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-				RawSize: int64(len(data)),
-			}, nil
-		}
 		if int64(len(data)) > TextLimit {
+			size := int64(len(data))
+			if fi, sErr := f.Stat(); sErr == nil && fi.Size() > size {
+				size = fi.Size()
+			}
 			return model.ClassifiedFile{
-				Kind:         model.OpenKindPreview,
-				PreviewBytes: data,
-				RawSize:      int64(len(data)),
+				Kind:    model.OpenKindPreview,
+				RawSize: size,
 			}, nil
 		}
 		return classifyBytes(path, data), nil
@@ -466,13 +493,6 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 			size := int64(len(data))
 			if fi, sErr := f.Stat(); sErr == nil && fi.Size() > size {
 				size = fi.Size()
-			}
-			if size > PreviewLimit {
-				return model.ClassifiedFile{
-					Kind:    model.OpenKindBlocked,
-					Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-					RawSize: size,
-				}, nil
 			}
 			return model.ClassifiedFile{
 				Kind:    model.OpenKindPreview,
@@ -533,13 +553,6 @@ func classifyOverLimitSample(path string, rawSize int64, sample []byte) model.Cl
 		}
 	}
 	if IsHTMLPath(path) {
-		if rawSize > PreviewLimit {
-			return model.ClassifiedFile{
-				Kind:    model.OpenKindBlocked,
-				Reason:  theme.Tr("文件超过预览大小上限", "File exceeds preview size limit"),
-				RawSize: rawSize,
-			}
-		}
 		return model.ClassifiedFile{
 			Kind:    model.OpenKindPreview,
 			RawSize: rawSize,

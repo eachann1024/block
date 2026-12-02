@@ -32,9 +32,10 @@ const (
 	SurfaceHTML
 	SurfaceCode
 	SurfaceBlocked
+	SurfaceMediaPreview
 )
 
-// TabSurface stores per-tab state for non-Markdown open files (raster images, SVG, HTML, code/text, or blocked).
+// TabSurface stores per-tab state for non-Markdown open files (raster images, SVG, HTML, media/PDF, code/text, or blocked).
 type TabSurface struct {
 	Path            string
 	Kind            model.OpenKind
@@ -42,6 +43,9 @@ type TabSurface struct {
 	HasSource       bool
 	IsSVG           bool
 	IsHTML          bool
+	IsVideo         bool
+	IsAudio         bool
+	IsPDF           bool
 	SavedText       string
 	DiskFingerprint int64
 	FileSize        int64
@@ -120,6 +124,9 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	}
 	isSVG := files.IsSVGPath(path) || src.SVG
 	isHTML := files.IsHTMLPath(path) || src.HTML || strings.EqualFold(src.Language, "html")
+	isVideo := files.IsVideoPath(path)
+	isAudio := files.IsAudioPath(path)
+	isPDF := files.IsPDFPath(path)
 	fileSize := cf.RawSize
 	if fileSize == 0 {
 		switch {
@@ -142,11 +149,11 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		savedText = ""
 	}
 	var previewBytes []byte
-	if !isSVG && !isHTML && len(cf.PreviewBytes) > 0 {
+	if !isSVG && !isHTML && !isVideo && !isAudio && !isPDF && len(cf.PreviewBytes) > 0 {
 		previewBytes = cf.PreviewBytes
 	}
 	var htmlRev uint64
-	if isHTML {
+	if isHTML || isSVG || isVideo || isAudio || isPDF {
 		htmlRev = nextHTMLPreviewRev()
 	}
 	s := &TabSurface{
@@ -156,6 +163,9 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		HasSource:       hasSource,
 		IsSVG:           isSVG,
 		IsHTML:          isHTML,
+		IsVideo:         isVideo,
+		IsAudio:         isAudio,
+		IsPDF:           isPDF,
 		HTMLPreviewRev:  htmlRev,
 		SavedText:       savedText,
 		DiskFingerprint: diskFP,
@@ -282,6 +292,26 @@ func (s *TabSurface) ensureImageLoaded() {
 	s.imgMu.Unlock()
 }
 
+// UsesWebViewPreview reports whether this surface renders its preview inside a WebView.
+func (s *TabSurface) UsesWebViewPreview() bool {
+	if s == nil || s.Kind == model.OpenKindBlocked {
+		return false
+	}
+	if s.IsHTML {
+		return !s.HTMLShowSource || !s.HasSource
+	}
+	if s.IsVideo || s.IsAudio || s.IsPDF {
+		return true
+	}
+	if s.IsSVG {
+		return !s.SVGShowSource || !s.HasSource
+	}
+	if s.Kind == model.OpenKindPreview {
+		return files.IsAnimatedImagePath(s.Path) || s.FileSize > 4*1024*1024
+	}
+	return false
+}
+
 // TitlebarSurface maps this tab surface to its contextual titlebar tool set.
 func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 	if s == nil {
@@ -291,6 +321,9 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 	case model.OpenKindBlocked:
 		return SurfaceBlocked
 	case model.OpenKindPreview:
+		if s.IsVideo || s.IsAudio || s.IsPDF {
+			return SurfaceMediaPreview
+		}
 		if s.IsSVG {
 			return SurfaceSVG
 		}
@@ -438,11 +471,11 @@ func (s *TabSurface) IsPreviewZoomActive() bool {
 	if s == nil {
 		return false
 	}
+	if s.IsVideo || s.IsAudio || s.IsPDF || s.IsHTML {
+		return false
+	}
 	if s.IsSVG {
 		return !s.SVGShowSource || !s.HasSource
-	}
-	if s.IsHTML {
-		return false
 	}
 	return s.Kind == model.OpenKindPreview
 }
@@ -562,7 +595,7 @@ func (s *TabSurface) Render(
 		}
 		s.renderSourceEditor(c)
 
-	case s.Kind == model.OpenKindPreview && !s.IsHTML:
+	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		c.Key("image-preview-stage")
 		stage := blockui.Scroll(c).Fill().Background(pal.Shell)

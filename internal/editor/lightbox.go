@@ -34,6 +34,11 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 	if s == nil || s.doc == nil {
 		return nil
 	}
+	m := s.ensureMediaLoader()
+	rev := s.DocRevision()
+	if m.docMediaDoc == s.doc && m.docMediaRev == rev {
+		return m.docMedia
+	}
 	var out []docMediaEntry
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
@@ -52,6 +57,9 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 			isVideo:  IsSupportedVideoPath(src),
 		})
 	}
+	m.docMediaDoc = s.doc
+	m.docMediaRev = rev
+	m.docMedia = out
 	return out
 }
 
@@ -130,19 +138,23 @@ func (s *Session) copyLocalMedia(svc ui.Services, src string, isVideo bool) bool
 	}
 	if !isVideo {
 		if path, ok := media.LocalTarget(s.mediaDir(), src); ok {
-			if raw, err := os.ReadFile(path); err == nil && len(raw) > 0 {
-				if bytes.HasPrefix(raw, docPNGMagicHeader) {
-					svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, raw))))
-					return true
-				}
-				if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
-					var buf bytes.Buffer
-					if err := png.Encode(&buf, img); err == nil {
-						svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, buf.Bytes()))))
-						return true
+			go func(p string) {
+				if raw, err := os.ReadFile(p); err == nil && len(raw) > 0 {
+					if bytes.HasPrefix(raw, docPNGMagicHeader) {
+						svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, raw))))
+						return
+					}
+					if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
+						var buf bytes.Buffer
+						if err := png.Encode(&buf, img); err == nil {
+							svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, buf.Bytes()))))
+							return
+						}
 					}
 				}
-			}
+				svc.WriteClipboard(p)
+			}(path)
+			return true
 		}
 	}
 	if href := media.WebLink(src); href != "" {

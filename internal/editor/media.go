@@ -640,8 +640,7 @@ func (s *Session) pruneOrphanVideoPlayers() {
 	// Evict paused, non-active, non-lightbox players that have been off-screen for a while.
 	if s.imageFrameGen > videoOffscreenEvictGens {
 		for src, p := range s.videoPlayers {
-			// Keep a video paused midway: closing it would lose its position.
-			if p != nil && (p.Playing() || p.Position() > 0) {
+			if p != nil && p.Playing() {
 				continue
 			}
 			if src == s.activeVideoSrc || s.isLightboxVideoSrc(src) {
@@ -650,6 +649,9 @@ func (s *Session) pruneOrphanVideoPlayers() {
 			last := s.videoLastFrame[src]
 			if last > 0 && last+videoOffscreenEvictGens < s.imageFrameGen {
 				if p != nil {
+					if pos := p.Position(); pos > 0 {
+						s.videoCtrlState(src).SavedPosition = pos
+					}
 					if st := s.videoCtrlStates[src]; st != nil {
 						st.EndPlayerBoost(p)
 					}
@@ -738,6 +740,9 @@ func (s *Session) makeRoomForVideo(src string, needed int64, force bool) bool {
 	}
 	for _, k := range victims {
 		if p := s.videoPlayers[k]; p != nil {
+			if pos := p.Position(); pos > 0 {
+				s.videoCtrlState(k).SavedPosition = pos
+			}
 			if st := s.videoCtrlStates[k]; st != nil {
 				st.EndPlayerBoost(p)
 			}
@@ -831,12 +836,24 @@ func (s *Session) resolveVideoPlayerWithOptions(src string, force, allowLoad boo
 			s.requestRedraw()
 			return nil, false
 		}
-		if !s.makeRoomForVideo(src, int64(len(res.raw)), force) {
-			m.sizes[src] = int64(len(res.raw))
+		weight := int64(len(res.raw))
+		if res.filePath != "" {
+			weight = videoStreamMemoryWeight
+		}
+		if !s.makeRoomForVideo(src, weight, force) {
+			m.sizes[src] = weight
 			return nil, false
 		}
 		delete(m.sizes, src)
-		player, err := video.OpenData(res.raw)
+		var (
+			player *ui.VideoPlayer
+			err    error
+		)
+		if res.filePath != "" {
+			player, err = video.Open(res.filePath)
+		} else {
+			player, err = video.OpenData(res.raw)
+		}
 		if err != nil {
 			s.videoFailed[src] = true
 			return nil, false
@@ -847,8 +864,11 @@ func (s *Session) resolveVideoPlayerWithOptions(src string, force, allowLoad boo
 		if s.videoBytes == nil {
 			s.videoBytes = make(map[string]int64)
 		}
-		s.videoBytes[src] = int64(len(res.raw))
+		s.videoBytes[src] = weight
 		player.Pause()
+		if st := s.videoCtrlStates[src]; st != nil && st.SavedPosition > 0 {
+			player.Seek(st.SavedPosition)
+		}
 		if vw, vh := player.Size(); vw > 0 && vh > 0 {
 			if s.videoAspect == nil {
 				s.videoAspect = make(map[string]float32)

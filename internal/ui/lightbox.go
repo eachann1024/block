@@ -949,7 +949,11 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					stripScroll := ScrollHorizontal(c.Key(id + "-filmstrip-scroll")).Shrink(1).MinWidth(0)
 					stripScroll.Children(func() {
 						ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-							for i, it := range items {
+							const filmstripHalfWindow = 20
+							startIdx := max(0, st.Index-filmstripHalfWindow)
+							endIdx := min(len(items), st.Index+filmstripHalfWindow+1)
+							for i := startIdx; i < endIdx; i++ {
+								it := items[i]
 								idx := i
 								isSelected := idx == st.Index
 								thumbID := fmt.Sprintf("%s-thumb-%d", id, idx)

@@ -814,10 +814,27 @@ func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface Titleba
 				p.OnSelectHTMLSource(htmlIdx == 1)
 			}
 		}
+	case SurfaceMediaPreview:
+		renderOpenExternalButton(c, p, availW)
 	case SurfaceCode:
 		if showStatus {
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
 		}
+	}
+}
+
+func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) {
+	vpW, _ := c.Size()
+	if isNarrowTitlebar(vpW, availW) {
+		return
+	}
+	openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+		ID:          "media-open-external",
+		Tooltip:     theme.Tr("用默认应用打开", "Open in Default App"),
+		ChromeHover: true,
+	})
+	if openBtn.Clicked() && p.OnOpenExternal != nil {
+		p.OnOpenExternal()
 	}
 }
 

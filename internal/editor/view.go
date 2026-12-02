@@ -2791,15 +2791,37 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 }
 
 func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src string) {
+	const (
+		maxPreviewCSVDataRows  = 100
+		maxPreviewMermaidEdges = 120
+	)
 	pal := theme.Ocean()
 	f14 := s.scale(14)
 	prev := s.cachedCodePreviewFor(id, canon, src)
 	if canon == "csv" && len(prev.csvRows) > 0 {
+		rows := prev.csvRows
+		omitted := 0
+		if len(rows) > maxPreviewCSVDataRows+1 {
+			omitted = len(rows) - (maxPreviewCSVDataRows + 1)
+			rows = rows[:maxPreviewCSVDataRows+1]
+		}
+		if omitted > 0 {
+			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
+				grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border).FillWidth()
+				if appUi.IsProbeEnabled() {
+					appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
+				}
+				renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
+				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 行", "%d more rows omitted"), omitted)).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
+			})
+			return
+		}
 		grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border).FillWidth()
 		if appUi.IsProbeEnabled() {
 			appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
 		}
-		renderPlainTableRows(c, grid, prev.csvRows, f14, s.zoom(), func(cell string) string { return cell })
+		renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
 		return
 	}
 
@@ -2830,7 +2852,13 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 				return
 			}
 			if len(edges) > 0 {
-				for eIdx, e := range edges {
+				renderEdges := edges
+				omitted := 0
+				if len(renderEdges) > maxPreviewMermaidEdges {
+					omitted = len(renderEdges) - maxPreviewMermaidEdges
+					renderEdges = renderEdges[:maxPreviewMermaidEdges]
+				}
+				for eIdx, e := range renderEdges {
 					row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap()
 					row.Children(func() {
 						mermaidNodeBox(c, labels[e.From], f14)
@@ -2841,6 +2869,10 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 						ui.Text(c, arrow).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
 						mermaidNodeBox(c, labels[e.To], f14)
 					})
+				}
+				if omitted > 0 {
+					ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 条连接", "%d more connections omitted"), omitted)).
+						FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				}
 			} else {
 				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()

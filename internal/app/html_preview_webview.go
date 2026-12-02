@@ -5,8 +5,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"block/internal/files"
 	"block/internal/theme"
@@ -25,22 +28,112 @@ import (
 )
 
 const (
-	htmlPreviewScheme           = "block-html"
-	htmlPreviewWinHostSuffix    = ".block-html.localhost"
-	htmlPreviewMaxCached        = 3
+	htmlPreviewMaxCached        = 6
 	htmlPreviewPlaceholderCardW = float32(440)
-	htmlPreviewCSP              = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'none'; frame-src 'self'; object-src 'none'; base-uri 'self'"
+	htmlPreviewShellName        = "__block_shell.html"
+	htmlPreviewPathPrefix       = "/__p/"
+	htmlPreviewCSP              = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; object-src 'self' data: blob:; base-uri 'self'"
 )
 
-const htmlPreviewOfflineRulesJSON = `[
-  {"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
-  {"trigger":{"url-filter":"^http://[^/]+\\.block-html\\.localhost/"},"action":{"type":"ignore-previous-rules"}},
-  {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}
-]`
+const htmlPreviewPreloadScript = `(function(){
+  var imgCount = 0;
+  function enhance(root) {
+    if (!root || root.nodeType !== 1 && root.nodeType !== 9) return;
+    if (root.tagName === 'IMG') {
+      if (root.__blkSeen) return;
+      root.__blkSeen = 1;
+      imgCount++;
+      if (!root.hasAttribute('decoding')) root.setAttribute('decoding', 'async');
+      if (imgCount > 6 && !root.hasAttribute('loading')) root.setAttribute('loading', 'lazy');
+      return;
+    }
+    if (root.tagName === 'VIDEO') {
+      if (!root.hasAttribute('preload')) root.setAttribute('preload', 'metadata');
+      return;
+    }
+    if (!root.querySelectorAll) return;
+    var imgs = root.querySelectorAll('img');
+    for (var i = 0; i < imgs.length; i++) {
+      var im = imgs[i];
+      if (im.__blkSeen) continue;
+      im.__blkSeen = 1;
+      imgCount++;
+      if (!im.hasAttribute('decoding')) im.setAttribute('decoding', 'async');
+      if (imgCount > 6 && !im.hasAttribute('loading')) im.setAttribute('loading', 'lazy');
+    }
+    var vids = root.querySelectorAll('video');
+    for (var j = 0; j < vids.length; j++) {
+      var vd = vids[j];
+      if (!vd.hasAttribute('preload')) vd.setAttribute('preload', 'metadata');
+    }
+  }
+  try {
+    var obs = new MutationObserver(function(muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) {
+          if (added[j].nodeType === 1) enhance(added[j]);
+        }
+      }
+    });
+    obs.observe(document.documentElement || document, { childList: true, subtree: true });
+    document.addEventListener('DOMContentLoaded', function() {
+      enhance(document);
+      obs.disconnect();
+    }, { once: true });
+  } catch (_) {}
+})();`
+
+type previewShellKind uint8
+
+const (
+	previewKindHTML previewShellKind = iota
+	previewKindPDF
+	previewKindVideo
+	previewKindAudio
+	previewKindImage
+)
+
+func classifyPreviewShellKind(surf *TabSurface) previewShellKind {
+	if surf == nil {
+		return previewKindHTML
+	}
+	switch {
+	case surf.IsHTML:
+		return previewKindHTML
+	case surf.IsPDF:
+		return previewKindPDF
+	case surf.IsVideo:
+		return previewKindVideo
+	case surf.IsAudio:
+		return previewKindAudio
+	default:
+		return previewKindImage
+	}
+}
+
+type previewThemeColors struct {
+	bg     string
+	fg     string
+	cardBg string
+	border string
+}
+
+func previewThemeFromPalette(pal theme.Palette) previewThemeColors {
+	return previewThemeColors{
+		bg:     stagePaletteHex(pal.Paper),
+		fg:     stagePaletteHex(pal.Text),
+		cardBg: stagePaletteHex(pal.Card),
+		border: stagePaletteHex(pal.Hairline),
+	}
+}
 
 var (
 	htmlPreviewRuntimeOnce sync.Once
 	htmlPreviewRuntimeErr  error
+	htmlPreviewPort        int
+	htmlPreviewBaseHost    string
+	htmlPreviewServer      *http.Server
 
 	htmlPreviewRulesMu      sync.Mutex
 	htmlPreviewRulesState   uint8 // 0=idle, 1=compiling, 2=done
@@ -53,7 +146,10 @@ type htmlPreviewSession struct {
 	dir         string
 	entryName   string
 	filePath    string
+	kind        previewShellKind
+	isSVG       bool
 	getLiveHTML func() (string, bool)
+	getTheme    func() previewThemeColors
 }
 
 var htmlPreviewSessions = struct {
@@ -99,14 +195,43 @@ func lookupHTMLPreviewSession(token string) (*htmlPreviewSession, bool) {
 	return sess, ok
 }
 
-// RegisterHTMLPreviewRuntime registers the read-only block-html:// protocol once.
+// RegisterHTMLPreviewRuntime starts the in-process read-only 127.0.0.1 HTTP/1.1 streaming server once.
 func RegisterHTMLPreviewRuntime() error {
 	htmlPreviewRuntimeOnce.Do(func() {
-		if err := mygo.Protocol.Handle(htmlPreviewScheme, http.HandlerFunc(serveHTMLPreviewProtocol)); err != nil {
+		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
 			htmlPreviewRuntimeErr = err
+			return
 		}
+		tcpAddr, ok := ln.Addr().(*net.TCPAddr)
+		if !ok || tcpAddr.Port <= 0 {
+			_ = ln.Close()
+			htmlPreviewRuntimeErr = errors.New("failed to determine local preview server port")
+			return
+		}
+		htmlPreviewPort = tcpAddr.Port
+		htmlPreviewBaseHost = fmt.Sprintf("127.0.0.1:%d", htmlPreviewPort)
+		srv := &http.Server{
+			Handler:           http.HandlerFunc(serveHTMLPreviewHTTP),
+			ReadHeaderTimeout: 10 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		htmlPreviewServer = srv
+		go func() {
+			if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				files.LogWarnf("local preview http server stopped: %v", serveErr)
+			}
+		}()
 	})
 	return htmlPreviewRuntimeErr
+}
+
+func buildHTMLPreviewOfflineRulesJSON(port int) string {
+	return fmt.Sprintf(`[
+  {"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
+  {"trigger":{"url-filter":"^http://127\\.0\\.0\\.1:%d/"},"action":{"type":"ignore-previous-rules"}},
+  {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}
+]`, port)
 }
 
 // PrewarmHTMLPreviewContentRules compiles the offline content rules off the main
@@ -116,6 +241,12 @@ func PrewarmHTMLPreviewContentRules(onReady func()) ([]*mygo.ContentRules, bool)
 	if !mygo.App.IsReady() {
 		return nil, true
 	}
+	if err := RegisterHTMLPreviewRuntime(); err != nil {
+		files.LogWarnf("register html preview runtime before content rules failed: %v", err)
+		return nil, true
+	}
+	port := htmlPreviewPort
+
 	htmlPreviewRulesMu.Lock()
 	switch htmlPreviewRulesState {
 	case 2:
@@ -138,7 +269,8 @@ func PrewarmHTMLPreviewContentRules(onReady func()) ([]*mygo.ContentRules, bool)
 		}
 		htmlPreviewRulesMu.Unlock()
 		go func() {
-			rules, err := mygo.CompileContentRules("block-html-offline", htmlPreviewOfflineRulesJSON)
+			rulesJSON := buildHTMLPreviewOfflineRulesJSON(port)
+			rules, err := mygo.CompileContentRules("block-html-offline", rulesJSON)
 			if err != nil {
 				files.LogWarnf("compile html preview offline content rules failed: %v", err)
 			}
@@ -154,21 +286,6 @@ func PrewarmHTMLPreviewContentRules(onReady func()) ([]*mygo.ContentRules, bool)
 		}()
 		return nil, false
 	}
-}
-
-func parseHTMLPreviewHost(rawHost string) (string, bool) {
-	host := strings.TrimSpace(rawHost)
-	if host == "" || strings.ContainsAny(host, ":/\\@\x00\r\n") {
-		return "", false
-	}
-	lower := strings.ToLower(host)
-	if strings.HasSuffix(lower, htmlPreviewWinHostSuffix) {
-		host = host[:len(host)-len(htmlPreviewWinHostSuffix)]
-	}
-	if host == "" || host == "." || host == ".." || strings.Contains(host, "..") || strings.ContainsAny(host, "/\\:") {
-		return "", false
-	}
-	return strings.ToLower(host), true
 }
 
 func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
@@ -198,33 +315,101 @@ func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
 	return clean, nil
 }
 
-func htmlPreviewContentType(relPath string, data []byte) string {
+func htmlPreviewContentTypeForFile(relPath string, f *os.File) string {
 	ext := strings.ToLower(path.Ext(relPath))
 	switch ext {
 	case ".html", ".htm":
 		return "text/html; charset=utf-8"
 	case ".xhtml":
 		return "application/xhtml+xml; charset=utf-8"
-	default:
-		if mt := mime.TypeByExtension(ext); mt != "" {
-			return mt
-		}
-		if len(data) > 0 {
-			return http.DetectContentType(data)
-		}
-		return "application/octet-stream"
+	case ".js", ".mjs", ".cjs":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".json":
+		return "application/json; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml; charset=utf-8"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".avif":
+		return "image/avif"
+	case ".apng":
+		return "image/apng"
+	case ".bmp":
+		return "image/bmp"
+	case ".ico":
+		return "image/x-icon"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".mov":
+		return "video/quicktime"
+	case ".webm":
+		return "video/webm"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".ogv":
+		return "video/ogg"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg":
+		return "audio/ogg"
+	case ".flac":
+		return "audio/flac"
+	case ".aac":
+		return "audio/aac"
+	case ".opus":
+		return "audio/opus"
+	case ".pdf":
+		return "application/pdf"
+	case ".wasm":
+		return "application/wasm"
+	case ".woff2":
+		return "font/woff2"
+	case ".woff":
+		return "font/woff"
+	case ".ttf":
+		return "font/ttf"
+	case ".otf":
+		return "font/otf"
+	case ".glb":
+		return "model/gltf-binary"
+	case ".gltf":
+		return "model/gltf+json"
 	}
+	if mt := mime.TypeByExtension(ext); mt != "" {
+		return mt
+	}
+	if f != nil {
+		var buf [512]byte
+		n, _ := f.Read(buf[:])
+		_, _ = f.Seek(0, io.SeekStart)
+		if n > 0 {
+			return http.DetectContentType(buf[:n])
+		}
+	}
+	return "application/octet-stream"
 }
 
 var errHTMLPreviewPathBlocked = errors.New("html preview asset path blocked")
 
-func openHTMLPreviewFile(baseDir, relPath string) ([]byte, error) {
+func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error) {
 	if strings.TrimSpace(baseDir) == "" {
-		return nil, errHTMLPreviewPathBlocked
+		return nil, nil, errHTMLPreviewPathBlocked
 	}
 	root, err := os.OpenRoot(baseDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer root.Close()
 
@@ -233,52 +418,226 @@ func openHTMLPreviewFile(baseDir, relPath string) ([]byte, error) {
 		prefix := path.Join(parts[:i]...)
 		info, err := root.Lstat(prefix)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return nil, fmt.Errorf("%w: parent directory must not be a symlink", errHTMLPreviewPathBlocked)
+			return nil, nil, fmt.Errorf("%w: parent directory must not be a symlink", errHTMLPreviewPathBlocked)
 		}
 	}
 
 	info, err := root.Lstat(relPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: target must be a regular non-symlink file", errHTMLPreviewPathBlocked)
-	}
-	if info.Size() > files.PreviewLimit {
-		return nil, fmt.Errorf("%w: asset exceeds size limit", errHTMLPreviewPathBlocked)
+		return nil, nil, fmt.Errorf("%w: target must be a regular non-symlink file", errHTMLPreviewPathBlocked)
 	}
 
 	f, err := root.Open(relPath)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	defer f.Close()
 
 	actual, err := f.Stat()
 	if err != nil || !os.SameFile(info, actual) {
-		return nil, fmt.Errorf("%w: file changed during open", errHTMLPreviewPathBlocked)
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%w: file changed during open", errHTMLPreviewPathBlocked)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, files.PreviewLimit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > files.PreviewLimit {
-		return nil, fmt.Errorf("%w: asset exceeds size limit", errHTMLPreviewPathBlocked)
-	}
-	return data, nil
+	return f, actual, nil
 }
 
-func setHTMLPreviewHeaders(h http.Header) {
+func setHTMLPreviewSecurityHeaders(h http.Header) {
 	h.Set("Content-Security-Policy", htmlPreviewCSP)
-	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "same-origin")
 }
 
-func serveHTMLPreviewProtocol(w http.ResponseWriter, r *http.Request) {
-	setHTMLPreviewHeaders(w.Header())
+func parsePreviewTokenAndPath(urlPath string) (token string, rest string, ok bool) {
+	if !strings.HasPrefix(urlPath, htmlPreviewPathPrefix) {
+		return "", "", false
+	}
+	tail := urlPath[len(htmlPreviewPathPrefix):]
+	slash := strings.IndexByte(tail, '/')
+	if slash <= 0 {
+		return "", "", false
+	}
+	token = tail[:slash]
+	rest = tail[slash:]
+	if len(token) != 32 {
+		return "", "", false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", "", false
+		}
+	}
+	return token, rest, true
+}
+
+func etagMatches(ifNoneMatch, etag string) bool {
+	if strings.TrimSpace(ifNoneMatch) == "" || etag == "" {
+		return false
+	}
+	if strings.TrimSpace(ifNoneMatch) == "*" {
+		return true
+	}
+	for _, part := range strings.Split(ifNoneMatch, ",") {
+		p := strings.TrimSpace(part)
+		p = strings.TrimPrefix(p, "W/")
+		if p == etag {
+			return true
+		}
+	}
+	return false
+}
+
+func renderPreviewShellHTML(sess *htmlPreviewSession, rev string) string {
+	tc := previewThemeColors{bg: "#ffffff", fg: "#1a1a1a", cardBg: "#f7f7f7", border: "#e2e2e2"}
+	if sess.getTheme != nil {
+		tc = sess.getTheme()
+	}
+	escapedSrc := "./" + url.PathEscape(sess.entryName)
+	if rev != "" {
+		escapedSrc += "?v=" + url.QueryEscape(rev)
+	}
+	escapedTitle := html.EscapeString(sess.entryName)
+
+	switch sess.kind {
+	case previewKindVideo:
+		return fmt.Sprintf(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%%;height:100%%;overflow:hidden;background:%s;color:%s;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+body{display:flex;align-items:center;justify-content:center}
+video{max-width:100%%;max-height:100%%;width:100%%;height:100%%;object-fit:contain;outline:none;background:transparent}
+#err{display:none;padding:16px 24px;border-radius:10px;background:%s;border:1px solid %s;font-size:14px}
+</style></head><body>
+<video id="v" controls playsinline preload="metadata" src="%s"></video>
+<div id="err">当前视频格式不支持预览</div>
+<script>
+var v=document.getElementById('v'),err=document.getElementById('err');
+v.addEventListener('error',function(){v.style.display='none';err.style.display='block';});
+window.__blockSetTheme=function(bg,fg,cardBg,border){
+  document.documentElement.style.background=bg;
+  document.body.style.background=bg;
+  document.body.style.color=fg;
+  err.style.background=cardBg;
+  err.style.borderColor=border;
+};
+window.addEventListener('keydown',function(e){
+  if(e.metaKey||e.ctrlKey||e.altKey)return;
+  if(e.code==='Space'){e.preventDefault();v.paused?v.play():v.pause();}
+  else if(e.code==='ArrowLeft'){e.preventDefault();v.currentTime=Math.max(0,v.currentTime-5);}
+  else if(e.code==='ArrowRight'){e.preventDefault();v.currentTime=Math.min(v.duration||Infinity,v.currentTime+5);}
+  else if(e.code==='ArrowUp'){e.preventDefault();v.volume=Math.min(1,v.volume+0.1);}
+  else if(e.code==='ArrowDown'){e.preventDefault();v.volume=Math.max(0,v.volume-0.1);}
+  else if(e.key==='m'||e.key==='M'){e.preventDefault();v.muted=!v.muted;}
+  else if(e.key==='f'||e.key==='F'){e.preventDefault();if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}}
+});
+</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(escapedSrc))
+
+	case previewKindAudio:
+		return fmt.Sprintf(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%%;height:100%%;overflow:hidden;background:%s;color:%s;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+body{display:flex;align-items:center;justify-content:center;padding:24px}
+#card{width:min(460px,100%%);padding:24px;border-radius:14px;background:%s;border:1px solid %s;display:flex;flex-direction:column;gap:16px}
+#title{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+audio{width:100%%;outline:none}
+</style></head><body>
+<div id="card"><div id="title">%s</div><audio controls preload="metadata" src="%s"></audio></div>
+<script>
+var card=document.getElementById('card');
+window.__blockSetTheme=function(bg,fg,cardBg,border){
+  document.documentElement.style.background=bg;
+  document.body.style.background=bg;
+  document.body.style.color=fg;
+  card.style.background=cardBg;
+  card.style.borderColor=border;
+};
+</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, escapedTitle, html.EscapeString(escapedSrc))
+
+	default: // previewKindImage (SVG + raster/animated images)
+		return fmt.Sprintf(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%%;height:100%%;overflow:hidden;background:%s;color:%s;user-select:none;-webkit-user-select:none}
+#stage{width:100%%;height:100%%;display:flex;align-items:center;justify-content:center;cursor:grab;overflow:hidden}
+#stage.dragging{cursor:grabbing}
+#img{max-width:100%%;max-height:100%%;transform-origin:center center;will-change:transform;pointer-events:none}
+</style></head><body>
+<div id="stage"><img id="img" src="%s" alt="%s" decoding="async"></div>
+<script>
+var stage=document.getElementById('stage'),img=document.getElementById('img');
+var scale=1,fitMode=true,tx=0,ty=0,dragging=false,sx=0,sy=0;
+function apply(){
+  if(fitMode){
+    img.style.maxWidth='100%%';
+    img.style.maxHeight='100%%';
+    img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')';
+  }else{
+    img.style.maxWidth='none';
+    img.style.maxHeight='none';
+    img.style.transform='translate('+tx+'px,'+ty+'px) scale('+scale+')';
+  }
+}
+window.__blockSetZoom=function(z,fit){
+  fitMode=!!fit;
+  scale=fitMode?1:Math.max(0.1,Math.min(16,Number(z)||1));
+  if(fitMode){tx=0;ty=0;}
+  apply();
+};
+window.__blockSetTheme=function(bg,fg){
+  document.documentElement.style.background=bg;
+  document.body.style.background=bg;
+  document.body.style.color=fg;
+};
+stage.addEventListener('wheel',function(e){
+  e.preventDefault();
+  fitMode=false;
+  var sens=e.ctrlKey?0.01:0.0025;
+  var factor=Math.exp(-e.deltaY*sens);
+  var prev=scale;
+  scale=Math.max(0.1,Math.min(16,scale*factor));
+  var ratio=scale/prev;
+  var rect=stage.getBoundingClientRect();
+  var cx=e.clientX-(rect.left+rect.width/2);
+  var cy=e.clientY-(rect.top+rect.height/2);
+  tx=cx-(cx-tx)*ratio;
+  ty=cy-(cy-ty)*ratio;
+  apply();
+},{passive:false});
+stage.addEventListener('mousedown',function(e){
+  if(e.button!==0)return;
+  dragging=true;sx=e.clientX-tx;sy=e.clientY-ty;
+  stage.classList.add('dragging');
+});
+window.addEventListener('mousemove',function(e){
+  if(!dragging)return;
+  tx=e.clientX-sx;ty=e.clientY-sy;
+  apply();
+});
+window.addEventListener('mouseup',function(){
+  if(!dragging)return;
+  dragging=false;
+  stage.classList.remove('dragging');
+});
+stage.addEventListener('dblclick',function(){
+  fitMode=true;scale=1;tx=0;ty=0;
+  apply();
+});
+apply();
+</script></body></html>`, tc.bg, tc.fg, html.EscapeString(escapedSrc), escapedTitle)
+	}
+}
+
+func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
+	setHTMLPreviewSecurityHeaders(w.Header())
 
 	if r == nil || r.URL == nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
@@ -288,18 +647,8 @@ func serveHTMLPreviewProtocol(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if r.URL.User != nil || r.URL.Port() != "" {
+	if r.URL.User != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	token, hostOK := parseHTMLPreviewHost(r.URL.Host)
-	if !hostOK {
-		http.Error(w, "bad request", http.StatusBadRequest)
-		return
-	}
-	sess, ok := lookupHTMLPreviewSession(token)
-	if !ok || sess == nil || sess.page == nil || mygo.CallerPage(r.Context()) != sess.page {
-		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
@@ -308,16 +657,65 @@ func serveHTMLPreviewProtocol(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
-	relPath, err := normalizeHTMLPreviewRelPath(r.URL.Path, sess.entryName)
+
+	token, restPath, ok := parsePreviewTokenAndPath(r.URL.Path)
+	if !ok {
+		// Support root-relative asset URLs (e.g. /assets/app.js) referenced by
+		// same-origin preview pages via their same-origin Referer token.
+		if ref := strings.TrimSpace(r.Referer()); ref != "" && htmlPreviewBaseHost != "" {
+			if refURL, err := url.Parse(ref); err == nil &&
+				strings.EqualFold(refURL.Scheme, "http") &&
+				strings.EqualFold(refURL.Host, htmlPreviewBaseHost) {
+				if refToken, _, refOK := parsePreviewTokenAndPath(refURL.Path); refOK {
+					token = refToken
+					restPath = r.URL.Path
+					ok = true
+				}
+			}
+		}
+	}
+	if !ok {
+		if r.URL.Path == "/favicon.ico" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	sess, ok := lookupHTMLPreviewSession(token)
+	if !ok || sess == nil {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	relPath, err := normalizeHTMLPreviewRelPath(restPath, sess.entryName)
 	if err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
+	if relPath == htmlPreviewShellName && sess.kind != previewKindHTML && sess.kind != previewKindPDF {
+		shellHTML := renderPreviewShellHTML(sess, r.URL.Query().Get("v"))
+		data := []byte(shellHTML)
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(data)
+		}
 		return
 	}
 
 	if relPath == sess.entryName && sess.getLiveHTML != nil {
 		if live, hasLive := sess.getLiveHTML(); hasLive {
 			data := []byte(live)
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			if sess.isSVG {
+				w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+			} else {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			}
 			w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 			w.WriteHeader(http.StatusOK)
 			if r.Method != http.MethodHead {
@@ -327,7 +725,7 @@ func serveHTMLPreviewProtocol(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	data, err := openHTMLPreviewFile(sess.dir, relPath)
+	f, info, err := openHTMLPreviewFile(sess.dir, relPath)
 	if err != nil {
 		switch {
 		case errors.Is(err, errHTMLPreviewPathBlocked):
@@ -335,17 +733,28 @@ func serveHTMLPreviewProtocol(w http.ResponseWriter, r *http.Request) {
 		case os.IsNotExist(err):
 			http.Error(w, "not found", http.StatusNotFound)
 		default:
-			http.Error(w, "unable to read html preview asset", http.StatusInternalServerError)
+			http.Error(w, "unable to read preview asset", http.StatusInternalServerError)
 		}
 		return
 	}
+	defer f.Close()
 
-	w.Header().Set("Content-Type", htmlPreviewContentType(relPath, data))
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
+	etag := fmt.Sprintf("\"%x-%x\"", info.Size(), info.ModTime().UnixNano())
+	w.Header().Set("ETag", etag)
+
+	isEntryDoc := relPath == sess.entryName && (sess.kind == previewKindHTML || sess.isSVG)
+	if isEntryDoc {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else {
+		w.Header().Set("Cache-Control", "private, max-age=300, must-revalidate")
+		if etagMatches(r.Header.Get("If-None-Match"), etag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
 	}
+
+	w.Header().Set("Content-Type", htmlPreviewContentTypeForFile(relPath, f))
+	http.ServeContent(w, r, filepath.Base(relPath), info.ModTime(), f)
 }
 
 func isExternalHTTPURL(rawURL string) bool {
@@ -362,43 +771,46 @@ func isAllowedHTMLPreviewNavigation(rawURL, token string) bool {
 	if strings.EqualFold(trimmed, "about:blank") {
 		return true
 	}
-	if strings.TrimSpace(token) == "" {
+	if strings.TrimSpace(token) == "" || htmlPreviewBaseHost == "" {
 		return false
 	}
 	u, err := url.Parse(trimmed)
-	if err != nil || u.User != nil || u.Port() != "" {
+	if err != nil || u.User != nil {
 		return false
 	}
-	switch strings.ToLower(u.Scheme) {
-	case htmlPreviewScheme:
-		host, ok := parseHTMLPreviewHost(u.Host)
-		return ok && strings.EqualFold(host, token)
-	case "http":
-		if !strings.HasSuffix(strings.ToLower(u.Host), htmlPreviewWinHostSuffix) {
-			return false
-		}
-		host, ok := parseHTMLPreviewHost(u.Host)
-		return ok && strings.EqualFold(host, token)
-	default:
+	if !strings.EqualFold(u.Scheme, "http") {
 		return false
 	}
+	if !strings.EqualFold(u.Host, htmlPreviewBaseHost) {
+		return false
+	}
+	return strings.HasPrefix(u.Path, htmlPreviewPathPrefix+token+"/")
 }
 
-func htmlPreviewEntryURL(token, entryName string, rev uint64) string {
-	return fmt.Sprintf("%s://%s/%s?v=%d", htmlPreviewScheme, token, url.PathEscape(entryName), rev)
+func htmlPreviewEntryURL(token, entryName string, kind previewShellKind, rev uint64) string {
+	target := entryName
+	if kind != previewKindHTML && kind != previewKindPDF {
+		target = htmlPreviewShellName
+	}
+	return fmt.Sprintf("http://%s%s%s/%s?v=%d", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, url.PathEscape(target), rev)
 }
 
 type htmlPreviewEntry struct {
-	path      string
-	token     string
-	win       *mygo.Window
-	wv        *mygo.WebView
-	page      *mygo.Page
-	unsubNav  func()
-	entryName string
-	lastRev   uint64
-	lastUsed  uint64
-	surf      atomic.Pointer[TabSurface]
+	path        string
+	token       string
+	win         *mygo.Window
+	wv          *mygo.WebView
+	page        *mygo.Page
+	unsubNav    func()
+	entryName   string
+	kind        previewShellKind
+	lastRev     uint64
+	lastUsed    uint64
+	pageZoom    float64
+	lastZoom    float32
+	lastZoomFit bool
+	zoomSynced  bool
+	surf        atomic.Pointer[TabSurface]
 }
 
 func (e *htmlPreviewEntry) destroy() {
@@ -425,6 +837,7 @@ type htmlPreviewController struct {
 	useClock  uint64
 	failedWin *mygo.Window
 	failedErr map[string]string
+	lastTheme previewThemeColors
 }
 
 func newHTMLPreviewController(w *Workspace) *htmlPreviewController {
@@ -435,26 +848,36 @@ func newHTMLPreviewController(w *Workspace) *htmlPreviewController {
 	}
 }
 
+func (c *htmlPreviewController) currentTheme() previewThemeColors {
+	c.mu.Lock()
+	tc := c.lastTheme
+	c.mu.Unlock()
+	return tc
+}
+
 func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette, surf *TabSurface, rev uint64) (*htmlPreviewEntry, string, bool) {
 	if c == nil || surf == nil || strings.TrimSpace(surf.Path) == "" {
 		return nil, "", false
 	}
 	cleanPath := filepath.Clean(surf.Path)
+	kind := classifyPreviewShellKind(surf)
+	tc := previewThemeFromPalette(pal)
 
 	c.mu.Lock()
+	c.lastTheme = tc
 	if win == nil || win.IsDestroyed() {
 		c.mu.Unlock()
 		return nil, "", false
 	}
 	if existing, ok := c.entries[cleanPath]; ok {
-		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win {
+		if existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win && existing.kind == kind {
 			c.useClock++
 			existing.lastUsed = c.useClock
 			existing.surf.Store(surf)
 			needReload := existing.lastRev != rev
 			existing.lastRev = rev
 			page := existing.page
-			targetURL := htmlPreviewEntryURL(existing.token, existing.entryName, rev)
+			targetURL := htmlPreviewEntryURL(existing.token, existing.entryName, existing.kind, rev)
 			c.mu.Unlock()
 			if needReload && page != nil {
 				if err := page.LoadURL(targetURL); err != nil {
@@ -501,13 +924,21 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		return nil, err.Error(), false
 	}
 
+	pageOpts := mygo.PageOptions{
+		Untrusted:        true,
+		ContentRules:     rules,
+		DevTools:         mygo.DevToolsDisabled,
+		PinchZoom:        true,
+		PictureInPicture: true,
+		SwipeNavigation:  true,
+	}
+	if kind == previewKindHTML {
+		pageOpts.PreloadScript = htmlPreviewPreloadScript
+	}
+
 	wv, err := win.NewWebView(mygo.WebViewOptions{
-		BackgroundColor: stagePaletteHex(pal.Paper),
-		Page: mygo.PageOptions{
-			Untrusted:    true,
-			ContentRules: rules,
-			DevTools:     mygo.DevToolsDisabled,
-		},
+		BackgroundColor: tc.bg,
+		Page:            pageOpts,
 	})
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
@@ -531,7 +962,9 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		wv:        wv,
 		page:      page,
 		entryName: entryName,
+		kind:      kind,
 		lastRev:   rev,
+		pageZoom:  1.0,
 	}
 	entry.surf.Store(surf)
 
@@ -540,6 +973,8 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		dir:       baseDir,
 		entryName: entryName,
 		filePath:  cleanPath,
+		kind:      kind,
+		isSVG:     surf.IsSVG,
 		getLiveHTML: func() (string, bool) {
 			s := entry.surf.Load()
 			if s == nil || !s.HasSource || !s.IsDirty() {
@@ -547,6 +982,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			}
 			return s.CurrentText(), true
 		},
+		getTheme: c.currentTheme,
 	})
 
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
@@ -579,7 +1015,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		entry.destroy()
 		return nil, "", false
 	}
-	if existing, ok := c.entries[cleanPath]; ok && existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win {
+	if existing, ok := c.entries[cleanPath]; ok && existing.wv != nil && !existing.wv.IsDestroyed() && existing.win == win && existing.kind == kind {
 		c.useClock++
 		existing.lastUsed = c.useClock
 		existing.surf.Store(surf)
@@ -616,11 +1052,48 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		old.destroy()
 	}
 
-	targetURL := htmlPreviewEntryURL(token, entryName, rev)
+	targetURL := htmlPreviewEntryURL(token, entryName, kind, rev)
 	if err := page.LoadURL(targetURL); err != nil {
 		files.LogWarnf("load html preview URL %s failed: %v", targetURL, err)
 	}
 	return entry, "", false
+}
+
+// AdjustZoom adjusts the WebView page zoom factor for an active preview entry (Cmd+/Cmd-/Cmd0).
+func (c *htmlPreviewController) AdjustZoom(p string, delta int) bool {
+	if c == nil || strings.TrimSpace(p) == "" {
+		return false
+	}
+	cleanPath := filepath.Clean(p)
+	c.mu.Lock()
+	entry := c.entries[cleanPath]
+	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() || entry.page == nil {
+		c.mu.Unlock()
+		return false
+	}
+	z := entry.pageZoom
+	if z <= 0 {
+		z = 1.0
+	}
+	switch {
+	case delta > 0:
+		z *= 1.1
+	case delta < 0:
+		z /= 1.1
+	default:
+		z = 1.0
+	}
+	if z < 0.25 {
+		z = 0.25
+	} else if z > 4.0 {
+		z = 4.0
+	}
+	entry.pageZoom = z
+	page := entry.page
+	c.mu.Unlock()
+
+	page.SetZoomFactor(z)
+	return true
 }
 
 func (c *htmlPreviewController) recordFailure(win *mygo.Window, cleanPath, errMsg string) {
@@ -691,6 +1164,9 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 
 				if onOpenInBrowser != nil {
 					openLabel := theme.Tr("在浏览器中打开", "Open in Browser")
+					if surf != nil && !surf.IsHTML {
+						openLabel = theme.Tr("用默认应用打开", "Open in Default App")
+					}
 					openBtn := ui.ButtonBase(uiCtx.Key("html-preview-open-browser-btn")).
 						Height(theme.HeightControl).Padding(0, theme.Space16).
 						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
@@ -710,7 +1186,7 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 	})
 }
 
-// Render displays the native HTML preview WebView for surf, or a themed placeholder when headless or unavailable.
+// Render displays the native preview WebView for surf, or a themed placeholder when headless or unavailable.
 func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
 	if c == nil || surf == nil {
 		return
@@ -733,6 +1209,24 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
 		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
 		return
+	}
+
+	if entry.kind == previewKindImage && entry.page != nil {
+		c.mu.Lock()
+		changed := !entry.zoomSynced || entry.lastZoom != surf.Zoom || entry.lastZoomFit != surf.ZoomFitMode
+		if changed {
+			entry.lastZoom = surf.Zoom
+			entry.lastZoomFit = surf.ZoomFitMode
+			entry.zoomSynced = true
+		}
+		page := entry.page
+		c.mu.Unlock()
+		if changed {
+			js := fmt.Sprintf("window.__blockSetZoom&&window.__blockSetZoom(%g,%t);", surf.Zoom, surf.ZoomFitMode)
+			go func() {
+				_, _ = page.Eval(js)
+			}()
+		}
 	}
 
 	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
@@ -758,26 +1252,45 @@ func (c *htmlPreviewController) ClosePath(p string) {
 	}
 }
 
-// NotifyThemeChanged updates the background color of all active HTML preview WebViews.
+// NotifyThemeChanged updates the background color and shell theme of all active preview WebViews.
 func (c *htmlPreviewController) NotifyThemeChanged(pal theme.Palette) {
 	if c == nil {
 		return
 	}
-	bg := stagePaletteHex(pal.Paper)
+	tc := previewThemeFromPalette(pal)
+	type target struct {
+		wv    *mygo.WebView
+		page  *mygo.Page
+		shell bool
+	}
 	c.mu.Lock()
-	views := make([]*mygo.WebView, 0, len(c.entries))
+	c.lastTheme = tc
+	targets := make([]target, 0, len(c.entries))
 	for _, entry := range c.entries {
 		if entry != nil && entry.wv != nil && !entry.wv.IsDestroyed() {
-			views = append(views, entry.wv)
+			targets = append(targets, target{
+				wv:    entry.wv,
+				page:  entry.page,
+				shell: entry.kind != previewKindHTML && entry.kind != previewKindPDF,
+			})
 		}
 	}
 	c.mu.Unlock()
-	for _, wv := range views {
-		_ = wv.SetBackgroundColor(bg)
+
+	themeJS := fmt.Sprintf("window.__blockSetTheme&&window.__blockSetTheme(%s,%s,%s,%s);",
+		strconv.Quote(tc.bg), strconv.Quote(tc.fg), strconv.Quote(tc.cardBg), strconv.Quote(tc.border))
+	for _, t := range targets {
+		_ = t.wv.SetBackgroundColor(tc.bg)
+		if t.shell && t.page != nil {
+			p := t.page
+			go func() {
+				_, _ = p.Eval(themeJS)
+			}()
+		}
 	}
 }
 
-// DestroyAll destroys all active HTML preview WebViews and unregisters their tokens.
+// DestroyAll destroys all active preview WebViews and unregisters their tokens.
 func (c *htmlPreviewController) DestroyAll() {
 	if c == nil {
 		return

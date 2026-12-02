@@ -126,7 +126,41 @@ func (s *TabSurface) PageMenuStats() []PageMenuStat {
 		})
 		return stats
 
+	case SurfaceMediaPreview:
+		var stats []PageMenuStat
+		if s.FileSize > 0 {
+			stats = append(stats, PageMenuStat{
+				ID:    "page-stat-size",
+				Label: theme.Tr("大小", "Size"),
+				Value: formatFileBytes(s.FileSize),
+			})
+		}
+		if ext := upperFileExt(s.Path); ext != "" {
+			stats = append(stats, PageMenuStat{
+				ID:     "page-stat-format",
+				Label:  theme.Tr("格式", "Format"),
+				Badges: []string{ext},
+			})
+		}
+		return stats
+
 	default: // SurfaceCode, SurfaceHTML
+		if s.IsHTML && !s.HasSource {
+			var stats []PageMenuStat
+			if s.FileSize > 0 {
+				stats = append(stats, PageMenuStat{
+					ID:    "page-stat-size",
+					Label: theme.Tr("大小", "Size"),
+					Value: formatFileBytes(s.FileSize),
+				})
+			}
+			stats = append(stats, PageMenuStat{
+				ID:     "page-stat-format",
+				Label:  theme.Tr("格式", "Format"),
+				Badges: []string{"HTML", theme.Tr("只读", "Read-only")},
+			})
+			return stats
+		}
 		text := s.CurrentText()
 		return []PageMenuStat{
 			{

@@ -1484,12 +1484,13 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 	w.stageCtrl.NotifyThemeChanged(mode)
 }
 
-// RenderHTMLPreview renders the native WebView preview (or headless placeholder) for an HTML TabSurface.
+// RenderHTMLPreview renders the native WebView preview (or headless placeholder) for a WebView-backed TabSurface.
 func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface) {
 	if w == nil || w.htmlPreviewCtrl == nil || surf == nil {
 		return
 	}
 	path := surf.Path
+	isHTML := surf.IsHTML
 	onOpenBrowser := func() {
 		if path == "" {
 			return
@@ -1499,15 +1500,26 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 			return
 		}
 		go func(target string) {
-			if err := openFileInDefaultBrowser(target); err != nil {
-				files.LogWarnf("open html in default browser failed: path=%s err=%v", target, err)
+			if isHTML {
+				if err := openFileInDefaultBrowser(target); err != nil {
+					files.LogWarnf("open html in default browser failed: path=%s err=%v", target, err)
+				}
+				return
+			}
+			if err := mygo.Shell.OpenPath(target); err != nil {
+				files.LogWarnf("open file in default app failed: path=%s err=%v", target, err)
 			}
 		}(path)
 	}
 	var onSwitchSource func()
-	if surf.HasSource {
+	if surf.IsHTML && surf.HasSource {
 		onSwitchSource = func() {
 			surf.HTMLShowSource = true
+			w.RequestRedraw()
+		}
+	} else if surf.IsSVG && surf.HasSource {
+		onSwitchSource = func() {
+			surf.SVGShowSource = true
 			w.RequestRedraw()
 		}
 	}
@@ -2910,6 +2922,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	var evictedSess *editor.Session
 	var evictedPath string
 	var evictedBind model.VerifiedFileTarget
+	var evictedSurfacePath string
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
@@ -2930,6 +2943,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 		if sf := w.surfaces[prevActive]; sf != nil && !sf.IsDirty() {
 			delete(w.surfaces, prevActive)
 			delete(w.tabBindings, prevClean)
+			evictedSurfacePath = prevActive
 		}
 	}
 
@@ -2960,6 +2974,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if evictedSess != nil {
 		w.cacheCleanSessionForEviction(evictedPath, evictedSess, evictedBind)
 		evictedSess.Close()
+	}
+	if evictedSurfacePath != "" && w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.ClosePath(evictedSurfacePath)
 	}
 	for _, ts := range trimList {
 		ts.TrimInactiveCaches()
@@ -3391,6 +3408,9 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.lastNotifiedNote = next.ActiveTab
 	}
 	w.mu.Unlock()
+	if switched && w.htmlPreviewCtrl != nil {
+		w.htmlPreviewCtrl.DestroyAll()
+	}
 
 	w.bindNotebookTracker(clean)
 	w.bgSaveMu.Unlock()
@@ -3639,6 +3659,9 @@ func (w *Workspace) ForgetNotebook(root string) {
 		}
 		w.mu.Unlock()
 		if switched {
+			if w.htmlPreviewCtrl != nil {
+				w.htmlPreviewCtrl.DestroyAll()
+			}
 			w.bindNotebookTracker(next.Folder)
 		}
 	}
@@ -4358,9 +4381,11 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	}
 	w.sessions = nextSessions
 
+	var rebasedSurfacePaths []string
 	nextSurfaces := make(map[string]*TabSurface, len(w.surfaces))
 	for k, surf := range w.surfaces {
 		if next, ok := rebase(k); ok {
+			rebasedSurfacePaths = append(rebasedSurfacePaths, k)
 			surf.Path = next
 			nextSurfaces[next] = surf
 		} else {
@@ -4395,6 +4420,12 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	active := w.state.ActiveTab
 	folder := w.state.Folder
 	w.mu.Unlock()
+
+	if w.htmlPreviewCtrl != nil {
+		for _, oldPath := range rebasedSurfacePaths {
+			w.htmlPreviewCtrl.ClosePath(oldPath)
+		}
+	}
 
 	for _, rs := range renamedSessions {
 		if rs.sess != nil {
@@ -4449,8 +4480,10 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
 		}
 	}
+	var closedSurfaces []string
 	for k := range w.surfaces {
 		if matches(k) {
+			closedSurfaces = append(closedSurfaces, k)
 			delete(w.surfaces, k)
 		}
 	}
@@ -4510,6 +4543,11 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 
 	for _, s := range toClose {
 		s.Close()
+	}
+	if w.htmlPreviewCtrl != nil {
+		for _, p := range closedSurfaces {
+			w.htmlPreviewCtrl.ClosePath(p)
+		}
 	}
 
 	if active != "" {
@@ -6137,9 +6175,14 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 			return
 		}
 	}
-	if surf := w.ActiveSurface(); !inSettings && surf != nil && surf.HandlePreviewZoom(delta) {
-		w.RequestRedraw()
-		return
+	if surf := w.ActiveSurface(); !inSettings && surf != nil {
+		if surf.HandlePreviewZoom(delta) {
+			w.RequestRedraw()
+			return
+		}
+		if surf.UsesWebViewPreview() && w.htmlPreviewCtrl != nil && w.htmlPreviewCtrl.AdjustZoom(surf.Path, delta) {
+			return
+		}
 	}
 	// Native menu clicks carry no frame context, so use the target of the last frame.
 	zoomEditor := w.zoomEditor.Load()
@@ -7073,7 +7116,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				},
 				OnSelectSVGSource: func(showSource bool) {
 					if activeSurf != nil {
+						wasSource := activeSurf.SVGShowSource
 						activeSurf.SVGShowSource = showSource
+						if wasSource && !showSource {
+							activeSurf.BumpHTMLPreviewRev()
+						}
 						w.RequestRedraw()
 					}
 				},
@@ -7343,7 +7390,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if w.pluginUI != nil {
 											w.pluginUI.setEditorFocus(activeTab, false)
 										}
-										if activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource) {
+										useWebView := (activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
+											activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
+											(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled())
+										if useWebView {
 											w.RenderHTMLPreview(c, paperPal, activeSurf)
 										} else {
 											activeSurf.Render(

@@ -1,19 +1,24 @@
 package editor
 
 import (
+	"io"
 	"sync"
 
 	"block/internal/media"
+	"block/internal/model"
 )
 
 const (
 	maxConcurrentVideoLoad  = 2
 	videoOffscreenEvictGens = 180
+	videoStreamMemoryWeight = 4 * 1024 * 1024
 )
 
 type videoLoadResult struct {
-	raw []byte
-	err error
+	filePath string
+	fileSize int64
+	raw      []byte
+	err      error
 }
 
 // mediaLoaderState holds async video loading and orphan-pruning cache state for a Session.
@@ -27,6 +32,9 @@ type mediaLoaderState struct {
 	orphanChecked     bool
 	orphanDocRev      uint64
 	orphanPlayerCount int
+	docMediaDoc       *model.Doc
+	docMediaRev       uint64
+	docMedia          []docMediaEntry
 }
 
 func (s *Session) ensureMediaLoader() *mediaLoaderState {
@@ -54,6 +62,9 @@ func (s *Session) resetVideoLoader() {
 	m.orphanChecked = false
 	m.orphanDocRev = 0
 	m.orphanPlayerCount = 0
+	m.docMediaDoc = nil
+	m.docMediaRev = 0
+	m.docMedia = nil
 	m.mu.Unlock()
 }
 
@@ -150,31 +161,39 @@ func (s *Session) enqueueVideoLoad(src string, force bool) {
 	m.mu.Unlock()
 
 	go func() {
-		raw, err := readAndValidateLocalVideo(dir, src)
+		res := readAndValidateLocalVideo(dir, src)
 		m.mu.Lock()
 		if m.epoch != epoch {
 			m.mu.Unlock()
 			return
 		}
 		delete(m.loading, src)
-		m.ready[src] = videoLoadResult{raw: raw, err: err}
+		m.ready[src] = res
 		m.mu.Unlock()
 		s.requestRedraw()
 	}()
 }
 
-func readAndValidateLocalVideo(dir, src string) ([]byte, error) {
-	f, _, err := media.OpenLocal(dir, src, media.MaxVideoBytes)
+func readAndValidateLocalVideo(dir, src string) videoLoadResult {
+	f, info, err := media.OpenLocal(dir, src, 1<<62)
 	if err != nil {
-		return nil, err
+		return videoLoadResult{err: err}
 	}
-	raw, readErr := media.ReadFile(f, media.MaxVideoBytes)
+	head, readErr := io.ReadAll(io.LimitReader(f, 64))
 	_ = f.Close()
 	if readErr != nil {
-		return nil, readErr
+		return videoLoadResult{err: readErr}
 	}
-	if !media.IsVideo(raw) {
-		return nil, media.ErrInvalid
+	if !media.IsVideo(head) {
+		return videoLoadResult{err: media.ErrInvalid}
 	}
-	return raw, nil
+	absPath, ok := media.LocalTarget(dir, src)
+	if !ok || absPath == "" {
+		return videoLoadResult{err: media.ErrInvalid}
+	}
+	var fileSize int64
+	if info != nil {
+		fileSize = info.Size()
+	}
+	return videoLoadResult{filePath: absPath, fileSize: fileSize}
 }

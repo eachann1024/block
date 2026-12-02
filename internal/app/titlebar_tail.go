@@ -36,6 +36,8 @@ func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSou
 		return plugins.TitlebarModeSVGPreview
 	case SurfaceImagePreview:
 		return plugins.TitlebarModeImagePreview
+	case SurfaceMediaPreview:
+		return plugins.TitlebarModeOther
 	default:
 		return plugins.TitlebarModeOther
 	}
