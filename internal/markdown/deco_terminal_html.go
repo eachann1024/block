@@ -56,6 +56,9 @@ func terminalHTMLCSS(c *htmlDecoCtx) string {
 .dk-term-imgtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dk-term-imgbody{padding:6px}
 .dk-term-imgbody figure{margin:0 auto!important}
+.dk-term-imgbox:has(.file-card){background:none;border:0;margin:0}
+.dk-term-imgbox:has(.file-card)>.dk-term-imgbar{display:none}
+.dk-term-imgbox:has(.file-card)>.dk-term-imgbody{padding:0}
 .paper table{border-collapse:collapse;border:1px solid #3f8a47}
 .paper th,.paper td{border:1px solid #3f8a47}
 .paper thead th{border-bottom:3px double #7ee787}
