@@ -4,6 +4,9 @@
  *
  * Usage:
  *   bun run ship -- -m "<commit msg>" --files <f1> <f2> ... [--dry-run] [--no-build] [--ci-build]
+ *
+ * Runs on "main" or on a short-lived worktree branch "wt/<task>": either way the
+ * commit is rebased onto origin/main and pushed as HEAD:main.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -302,8 +305,8 @@ async function main() {
 
   const files = validateFiles(rawFiles);
   const branch = run("git", ["rev-parse", "--abbrev-ref", "HEAD"], { capture: true }).stdout.trim();
-  if (branch !== "main") {
-    fail(`Current branch is "${branch}". Block develops and ships on "main" only.`);
+  if (branch !== "main" && !branch.startsWith("wt/")) {
+    fail(`Current branch is "${branch}". Ship from "main" or a worktree branch "wt/<task>".`);
   }
 
   const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
@@ -326,7 +329,7 @@ async function main() {
       console.log(`[dry-run] Step 3: git pull --rebase --autostash origin main (preserving other staged files)`);
       if (!noBuild) console.log(`[dry-run] Step 4: bun run ${buildScript}`);
     }
-    console.log(`[dry-run] Step 5: git push origin main`);
+    console.log(`[dry-run] Step 5: git push origin HEAD:main`);
     console.log(`[dry-run] Step 6: Poll/trigger gh workflow release.yml for HEAD`);
     return;
   }
@@ -354,8 +357,8 @@ async function main() {
   }
 
   const prevMaxId = getMaxReleaseRunId();
-  console.log("[ship] Pushing main to origin...");
-  run("git", ["push", "origin", "main"]);
+  console.log(`[ship] Pushing ${branch} to origin/main...`);
+  run("git", ["push", "origin", "HEAD:main"]);
 
   const headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
   console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
