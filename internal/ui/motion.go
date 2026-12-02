@@ -391,21 +391,24 @@ func ModalSpringTransition() ui.ElementTransition {
 	}
 }
 
-// PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars
-// with a brief slide toward their resting anchor.
+// popoverOpenAnim is a quick spring with a slight bounce, as macOS 26 menus
+// bloom out of the control that opened them.
+var popoverOpenAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.14}}
+
+// PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars:
+// they bloom in from slightly smaller and softly blurred, and shrink away on close.
 func PopoverSpringTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
 	return ui.ElementTransition{
-		Duration:     110 * time.Millisecond,
-		Ease:         motionEase,
-		ExitDuration: 70 * time.Millisecond,
+		Animation:    &popoverOpenAnim,
+		ExitDuration: 120 * time.Millisecond,
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{Y: -3, Opacity: 0.15, Flip: true},
-		Exit:         &ui.Motion{Y: -3, Opacity: 0, Flip: true},
+		Enter:        &ui.Motion{Y: -6, Scale: 0.9, Opacity: 0, Blur: 3, Flip: true},
+		Exit:         &ui.Motion{Y: -3, Scale: 0.96, Opacity: 0, Blur: 2, Flip: true},
 	}
 }
 
