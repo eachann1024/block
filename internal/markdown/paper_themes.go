@@ -338,7 +338,7 @@ func briefTheme() PaperThemeSpec {
 			List:    ListStyle{BulletSize: 6, BulletColor: navy, NumberColor: navy, TodoBorder: grey, TodoCheck: navy, TodoFill: true},
 			Quote:   QuoteStyle{Kind: QuoteBar, BarW: 3, PadX: 18, PadY: 4},
 			Code:    CodeStyle{BorderW: 1, Size: 13.5},
-			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i}　", CaptionSize: 13, CaptionColor: grey},
+			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i}　", CaptionSize: 13, CaptionColor: grey, CaptionPrefixBold: true, CaptionPrefixColor: rgbHex(0x1f2733)},
 			Divider: DividerStyle{Color: rule},
 			Footer:  FooterStyle{Left: "cooool.top", Right: "{date}", Rule: FooterLine, RuleColor: rule, Family: fontSans, Size: 12, Color: grey},
 		},

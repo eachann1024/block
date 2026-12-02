@@ -145,6 +145,25 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbHex(0xffffff), Border: rgbHex(0xe6e2dc), Radius: 16, InnerRadius: 10,
 			Shadow: rgbaHex(0x1e2d46, 0.06), Caption: true, CaptionColor: rgbHex(0x8a94a6)}
 
+	case model.ExportThemeBrief:
+		navy, grey := rgbHex(0x1f4b8f), rgbHex(0x5b6472)
+		st.Callout = CalloutStyle{Custom: true,
+			Labels:      [5]string{"提示", "技巧", "重要", "警告", "当心"},
+			LabelPos:    CalloutLabelAbove,
+			LabelFamily: fontSans, LabelSize: 12, LabelTrack: 0.08, LabelWeight: 700,
+			Bar: 3, Radius: 4, PadX: 16, PadY: 12, Gap: 10,
+			Tones: [5]CalloutTone{
+				{BG: rgbHex(0xf3f6fa), Label: navy},
+				{BG: rgbHex(0xf2f7f4), Label: rgbHex(0x2d6a4f)},
+				{BG: rgbHex(0xf4f3fa), Label: rgbHex(0x4c3f91)},
+				{BG: rgbHex(0xfaf6ef), Label: rgbHex(0x9a6324)},
+				{BG: rgbHex(0xfaf2f2), Label: rgbHex(0xa63232)},
+			}}
+		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletRing, 5, grey
+		ls.DoneFG = grey
+		in.StrikeColor, in.UnderColor = grey, navy
+		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0xf3f6fa), navy, 3
+
 	case model.ExportThemeInk:
 		gold, light := rgbHex(0xc8a66a), rgbHex(0xf2efe8)
 		st.Sub = SubHeadStyle{Size: 15, Track: 0.3, Color: gold, Weight: 400}

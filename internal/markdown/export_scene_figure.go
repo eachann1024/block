@@ -77,7 +77,29 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 		if pal.Style.TextGlow.A > 0 {
 			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
 		}
-		capLay = ui.ShapeRichTextWith([]ui.Span{sp}, ui.Font{Family: fam, Size: sz, LineHeight: 1.45}, ui.TextShape{Width: capWidth, Align: align})
+		spans := []ui.Span{sp}
+		if (is.CaptionPrefixBold || is.CaptionPrefixColor.A > 0) && is.CaptionPrefix != "" {
+			prefix := imageCaptionText(ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: is.CaptionPrefix}, "", ord)
+			if prefix != "" && len(text) >= len(prefix) && text[:len(prefix)] == prefix {
+				pSp := sp
+				pSp.Text = prefix
+				if is.CaptionPrefixBold {
+					pSp.Weight = 700
+				}
+				if is.CaptionPrefixColor.A > 0 {
+					pSp.Color = is.CaptionPrefixColor
+				}
+				rest := text[len(prefix):]
+				if rest != "" {
+					rSp := sp
+					rSp.Text = rest
+					spans = []ui.Span{pSp, rSp}
+				} else {
+					spans = []ui.Span{pSp}
+				}
+			}
+		}
+		capLay = ui.ShapeRichTextWith(spans, ui.Font{Family: fam, Size: sz, LineHeight: 1.45}, ui.TextShape{Width: capWidth, Align: align})
 		_, capH = capLay.Size()
 	}
 

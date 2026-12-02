@@ -355,6 +355,9 @@ type ImageStyle struct {
 	CaptionSide   float32 // reserved caption width; 0 places it below the picture
 	// CaptionAlways numbers pictures without alt text too, using the trimmed prefix.
 	CaptionAlways bool
+	// CaptionPrefixBold and CaptionPrefixColor style the prefix ("图 1") separately from the alt text.
+	CaptionPrefixBold  bool
+	CaptionPrefixColor ui.Color
 }
 
 type QuoteKind uint8

@@ -157,8 +157,9 @@ type paintedBlock struct {
 	imgOffset  float32
 	imgCorners bool
 
-	table *paintedTable
-	img   *paintedImage
+	table    *paintedTable
+	img      *paintedImage
+	rawSpans []model.Span
 
 	fileCard bool
 	fileKind string
@@ -1283,6 +1284,7 @@ func appendSceneBlocks(
 				textY:     y,
 				layout:    lay,
 				textColor: pCol,
+				rawSpans:  b.Spans,
 			})
 			lastGap = pGap
 			y += th + lastGap
