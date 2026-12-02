@@ -2012,6 +2012,10 @@ type tableRowUIKey struct {
 	row int
 }
 
+type tableRowSkipUIKey struct {
+	start int
+}
+
 type tableCellPosKey struct {
 	row int
 	col int
@@ -2028,15 +2032,16 @@ type cachedCodeSyntax struct {
 }
 
 type cachedCodePreview struct {
-	code      string
-	canon     string
-	csvRows   [][]string
-	mathText  string
-	mathErr   string
-	mmdNodes  []string
-	mmdLabels map[string]string
-	mmdEdges  []codepreview.MermaidEdge
-	mmdErr    string
+	code         string
+	canon        string
+	csvRows      [][]string
+	csvTruncated bool
+	mathText     string
+	mathErr      string
+	mmdNodes     []string
+	mmdLabels    map[string]string
+	mmdEdges     []codepreview.MermaidEdge
+	mmdErr       string
 }
 
 func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Block, baseSize float32, baseWeight int) {
@@ -2778,6 +2783,8 @@ func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark
 	return spans, ranges
 }
 
+const maxPreviewCSVDataRows = 100
+
 func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cachedCodePreview {
 	if s.codePreviewCache == nil {
 		s.codePreviewCache = make(map[model.BlockID]cachedCodePreview)
@@ -2788,7 +2795,7 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 	entry := cachedCodePreview{code: src, canon: canon}
 	switch canon {
 	case "csv":
-		entry.csvRows = codepreview.ParseCSV(src)
+		entry.csvRows, entry.csvTruncated = codepreview.ParseCSVLimited(src, maxPreviewCSVDataRows+1)
 	case "latex":
 		entry.mathText, entry.mathErr = codepreview.FormatMath(src)
 	case "mermaid":
@@ -2800,7 +2807,6 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 
 func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src string) {
 	const (
-		maxPreviewCSVDataRows  = 100
 		maxPreviewMermaidEdges = 120
 	)
 	pal := theme.Ocean()
@@ -2808,10 +2814,10 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 	prev := s.cachedCodePreviewFor(id, canon, src)
 	if canon == "csv" && len(prev.csvRows) > 0 {
 		rows := prev.csvRows
-		omitted := 0
+		truncated := prev.csvTruncated
 		if len(rows) > maxPreviewCSVDataRows+1 {
-			omitted = len(rows) - (maxPreviewCSVDataRows + 1)
 			rows = rows[:maxPreviewCSVDataRows+1]
+			truncated = true
 		}
 		maxCols := 0
 		for _, row := range rows {
@@ -2839,10 +2845,10 @@ func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src 
 			}
 			drawGrid(0)
 		}
-		if omitted > 0 {
+		if truncated {
 			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
 				renderCSVTable()
-				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 行", "%d more rows omitted"), omitted)).
+				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余行（仅展示前 %d 行）", "Remaining rows omitted (showing first %d rows)"), maxPreviewCSVDataRows)).
 					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 			})
 			return
@@ -3085,26 +3091,146 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
 						}
 						wasZero := !ok || prev.h <= 0
-						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H}
+						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H, rowH: prev.rowH}
 						if wasZero && showChrome {
 							c.Invalidate()
 						}
 					}
 					s.paintTableSelectionFrames(p, gr, id, tbl, colWidths, pal, tblCols)
 				})
+				cellOffsets := buildTableCellOffsets(tbl)
 				grid.Children(func() {
-					for rIdx := range tbl.Rows {
+					numRows := len(tbl.Rows)
+					geom, hasGeom := s.tableGridGeoms[id]
+					virtualize := numRows > 40 && hasGeom && geom.h > 0 && s.scrollRect.H > 0
+
+					rowHeightAt := func(r int) float32 {
+						if r < len(geom.rowH) && geom.rowH[r] > 0 {
+							return geom.rowH[r]
+						}
+						return tMinRowH
+					}
+
+					var mountRow []bool
+					if virtualize {
+						mountRow = make([]bool, numRows)
+						relTop := s.bodyScroll.Y - geom.docY
+						relBot := s.bodyScroll.Y + s.scrollRect.H - geom.docY
+						visStart := numRows
+						visEnd := -1
+						var y float32
+						for r := 0; r < numRows; r++ {
+							rh := rowHeightAt(r)
+							if y+rh >= relTop && visStart == numRows {
+								visStart = r
+							}
+							if y <= relBot {
+								visEnd = r
+							}
+							y += rh + appUi.TableGridRuleWidth
+						}
+						if visStart >= numRows {
+							visStart = numRows - 1
+						}
+						if visEnd < 0 {
+							visEnd = 0
+						}
+						const tableRowOverscan = 8
+						visStart = max(0, visStart-tableRowOverscan)
+						visEnd = min(numRows-1, visEnd+tableRowOverscan)
+
+						mountRow[0] = true
+						for r := visStart; r <= visEnd; r++ {
+							mountRow[r] = true
+						}
+						if s.tableActiveBlock == id && s.tableActiveRow >= 0 && s.tableActiveRow < numRows {
+							mountRow[s.tableActiveRow] = true
+						}
+						if s.jump.block == id && s.jump.row >= 0 && s.jump.row < numRows {
+							mountRow[s.jump.row] = true
+						}
+						if selLo, selHi, _, hasBlockSel := s.blockSelectionSpanRange(idx); hasBlockSel && len(cellOffsets) == numRows {
+							rowForOffset := func(off int) int {
+								found := 0
+								for r := 0; r < numRows; r++ {
+									if len(cellOffsets[r]) > 0 && cellOffsets[r][0] <= off {
+										found = r
+									} else if len(cellOffsets[r]) > 0 {
+										break
+									}
+								}
+								return found
+							}
+							mountRow[rowForOffset(selLo)] = true
+							mountRow[rowForOffset(selHi)] = true
+						}
+					}
+
+					renderRow := func(rIdx int) {
 						row := tbl.Rows[rIdx]
 						rowEl := appUi.TableGridRow(c.Key(tableRowUIKey{row: rIdx})).MinHeight(tMinRowH)
+						if numRows > 40 {
+							rowIdx := rIdx
+							rowEl.DrawOver(func(_ *ui.Painter, rr ui.Rect) {
+								if rr.H <= 0 {
+									return
+								}
+								if s.tableGridGeoms == nil {
+									s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
+								}
+								g := s.tableGridGeoms[id]
+								if len(g.rowH) < numRows {
+									grown := make([]float32, numRows)
+									copy(grown, g.rowH)
+									g.rowH = grown
+								}
+								if math.Abs(float64(g.rowH[rowIdx]-rr.H)) > 0.5 {
+									g.rowH[rowIdx] = rr.H
+									s.tableGridGeoms[id] = g
+								}
+							})
+						}
 						rowEl.Children(func() {
 							for cIdx, colW := range colWidths {
 								if cIdx < len(row) {
-									s.renderTableCell(c, idx, id, tbl, rIdx, cIdx, colW, headerBG, needHScroll, readOnly, gridRow, grid)
+									cellBase := 0
+									if rIdx < len(cellOffsets) && cIdx < len(cellOffsets[rIdx]) {
+										cellBase = cellOffsets[rIdx][cIdx]
+									}
+									s.renderTableCell(c, idx, id, tbl, rIdx, cIdx, cellBase, colW, headerBG, needHScroll, readOnly, gridRow, grid)
 								} else {
 									tableGridCell(c, rIdx, cIdx, colW, needHScroll).Background(pal.Paper)
 								}
 							}
 						})
+					}
+
+					if !virtualize {
+						for rIdx := range tbl.Rows {
+							renderRow(rIdx)
+						}
+						return
+					}
+					for rIdx := 0; rIdx < numRows; {
+						if mountRow[rIdx] {
+							renderRow(rIdx)
+							rIdx++
+							continue
+						}
+						skipStart := rIdx
+						var skippedH float32
+						skippedCount := 0
+						for rIdx < numRows && !mountRow[rIdx] {
+							skippedH += rowHeightAt(rIdx)
+							skippedCount++
+							rIdx++
+						}
+						if skippedCount > 1 {
+							skippedH += float32(skippedCount-1) * appUi.TableGridRuleWidth
+						}
+						if skippedH > 0 {
+							ui.Box(c.Key(tableRowSkipUIKey{start: skipStart})).FillWidth().Height(skippedH).Background(pal.Paper)
+						}
 					}
 				})
 			}
@@ -3197,7 +3323,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	})
 }
 
-func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx int, colW float32, headerBG ui.Color, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
+func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx, cellBase int, colW float32, headerBG ui.Color, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
 	pal := theme.Ocean()
 	tFontSz, tLineH, _, _, _, tPadY, tPadX := s.tableMetrics()
 	cell := &tbl.Rows[rIdx][cIdx]
@@ -3206,7 +3332,6 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 		s.tableActiveBlock == blockID && s.tableActiveRow == rIdx && s.tableActiveCol == cIdx &&
 		!s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag)
 
-	cellBase := tableCellStartOffset(tbl, rIdx, cIdx)
 	cellLen := len([]rune(cell.PlainText()))
 	selLo, selHi, _, hasBlockSel := s.blockSelectionSpanRange(blockIdx)
 	cellSelected := hasBlockSel && (s.hasMultiBlockSelection() || !(selLo >= cellBase && selHi <= cellBase+cellLen)) &&

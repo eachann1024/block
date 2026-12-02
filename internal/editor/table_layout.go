@@ -11,6 +11,8 @@ import (
 )
 
 type cachedTableCols struct {
+	docRev uint64
+	tblPtr *model.TableData
 	hash   uint64
 	rows   int
 	cols   int
@@ -63,6 +65,7 @@ func tableContentHash(tbl *model.TableData) uint64 {
 type tableGridGeom struct {
 	docY float32
 	h    float32
+	rowH []float32
 }
 
 func tableCellTextWeight(tbl *model.TableData, row, col int) int {
@@ -97,10 +100,22 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	if s.tableColCache == nil {
 		s.tableColCache = make(map[model.BlockID]cachedTableCols)
 	}
-	tblHash := tableContentHash(tbl)
 	cached, ok := s.tableColCache[id]
-	if !ok || cached.hash != tblHash || cached.rows != len(tbl.Rows) || cached.cols != cols ||
-		cached.font != edFont || cached.fontSz != tFontSz || cached.padX != tPadX || len(cached.wantW) != cols {
+	metaMatch := ok && cached.rows == len(tbl.Rows) && cached.cols == cols &&
+		cached.font == edFont && cached.fontSz == tFontSz && cached.padX == tPadX && len(cached.wantW) == cols
+	fastHit := metaMatch && cached.tblPtr == tbl && cached.docRev == s.docRev
+	var tblHash uint64
+	needRecompute := !fastHit
+	if !fastHit {
+		tblHash = tableContentHash(tbl)
+		if metaMatch && cached.hash == tblHash {
+			cached.tblPtr = tbl
+			cached.docRev = s.docRev
+			s.tableColCache[id] = cached
+			needRecompute = false
+		}
+	}
+	if needRecompute {
 		wantW := make([]float32, cols)
 		for c := 0; c < cols; c++ {
 			wantW[c] = tMinColW
@@ -136,6 +151,8 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 		}
 		prevFit := cached
 		cached = cachedTableCols{
+			docRev:    s.docRev,
+			tblPtr:    tbl,
 			fitAvail:  prevFit.fitAvail,
 			fitPinned: prevFit.fitPinned,
 			fitWidths: prevFit.fitWidths,

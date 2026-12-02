@@ -2309,6 +2309,29 @@ func (s *Session) hitTableCellCoords(blockID model.BlockID, wx, wy float32) (bes
 	return bestR, bestC, ok
 }
 
+func buildTableCellOffsets(tbl *model.TableData) [][]int {
+	if tbl == nil || len(tbl.Rows) == 0 {
+		return nil
+	}
+	offsets := make([][]int, len(tbl.Rows))
+	pos := 0
+	for rIdx, row := range tbl.Rows {
+		rowOffs := make([]int, len(row))
+		for cIdx, cell := range row {
+			rowOffs[cIdx] = pos
+			pos += utf8.RuneCountInString(cell.PlainText())
+			if cIdx+1 < len(row) {
+				pos++
+			}
+		}
+		offsets[rIdx] = rowOffs
+		if rIdx+1 < len(tbl.Rows) {
+			pos++
+		}
+	}
+	return offsets
+}
+
 func tableCellStartOffset(tbl *model.TableData, targetRow, targetCol int) int {
 	if tbl == nil {
 		return 0

@@ -70,10 +70,17 @@ var mathPreviewReplacer = strings.NewReplacer(
 // --- Preview Parsers (CSV, Mermaid, LaTeX) ---
 
 func ParseCSV(src string) [][]string {
-	var rows [][]string
+	rows, _ := ParseCSVLimited(src, 0)
+	return rows
+}
+
+func ParseCSVLimited(src string, maxRows int) (rows [][]string, truncated bool) {
 	for line := range strings.SplitSeq(src, "\n") {
 		if strings.TrimSpace(line) == "" {
 			continue
+		}
+		if maxRows > 0 && len(rows) >= maxRows {
+			return rows, true
 		}
 		if !strings.ContainsRune(line, '"') {
 			cells := strings.Split(line, ",")
@@ -104,7 +111,7 @@ func ParseCSV(src string) [][]string {
 		cells = append(cells, strings.TrimSpace(cur.String()))
 		rows = append(rows, cells)
 	}
-	return rows
+	return rows, false
 }
 
 type MermaidEdge struct {
