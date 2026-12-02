@@ -10,7 +10,7 @@
  * Ship from inside the worktree with the usual `bun run ship`.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, symlinkSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, symlinkSync } from "node:fs";
 import { resolve, join } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -48,6 +48,12 @@ if (cmd === "new") {
   for (const f of LINKED) {
     if (existsSync(join(ROOT, f))) symlinkSync(join(ROOT, f), join(dir, f));
   }
+  // .gitignore's "/.agents/" only matches a directory, not the symlink.
+  const common = resolve(ROOT, git(["rev-parse", "--git-common-dir"], { capture: true }).stdout.trim());
+  const exclude = join(common, "info", "exclude");
+  const have = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+  const missing = LINKED.filter((f) => !have.split("\n").includes(`/${f}`));
+  if (missing.length) appendFileSync(exclude, (have && !have.endsWith("\n") ? "\n" : "") + missing.map((f) => `/${f}\n`).join(""));
   console.log(`[wt] Ready: ${dir} (branch wt/${name})`);
 } else if (cmd === "done") {
   const name = taskName(raw);
