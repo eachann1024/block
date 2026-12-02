@@ -75,8 +75,8 @@ func loadExportImage(notePath, src string, remainingBytes int) (*exportImage, bo
 	}
 	img = shrinkExportImage(img)
 	b := img.Bounds()
-	entry = &exportImage{info: info, raw: raw, img: img, cfg: cfg, format: format, cost: len(raw) + 8*b.Dx()*b.Dy()}
-	const cacheBytes = 128 << 20
+	entry = &exportImage{info: info, raw: raw, img: img, cfg: cfg, format: format, cost: len(raw) + 4*b.Dx()*b.Dy()}
+	const cacheBytes = 512 << 20
 	if entry.cost > cacheBytes {
 		return entry, true
 	}

@@ -67,6 +67,9 @@ type Controller struct {
 	previewCancel  context.CancelFunc
 	previewRunning bool
 
+	previewCache  []previewCacheEntry
+	previewDocRev uint64
+
 	previewFontEpoch uint64
 	exportDataRev    uint64
 	cachedExports    map[model.ExportFormat]cachedExportPayload
@@ -235,6 +238,9 @@ func (c *Controller) openPreview(title, notePath string, wholeDoc, selectionDoc 
 		c.selectionDoc = nil
 	}
 	c.useSelection = preferSelection && c.selectionDoc != nil
+	c.previewDocRev++
+	c.previewCache = nil
+	c.previewBitmap, c.previewW, c.previewH = nil, 0, 0
 	theme.EnsureBuiltinCodeFonts()
 	c.previewFontEpoch = theme.FontEpoch()
 	c.exportDataRev++
@@ -258,6 +264,7 @@ func (c *Controller) Close() {
 	c.open = false
 	c.wholeDoc, c.selectionDoc = nil, nil
 	c.previewBitmap = nil
+	c.previewCache = nil
 	c.exportDataRev++
 	c.cachedExports = nil
 	if c.previewCancel != nil {
@@ -836,21 +843,21 @@ func (c *Controller) renderSidebar(
 					noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
 				}
 				noticeRow.Children(func() {
-						ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-						if savedPath != "" {
-							ctx.Key("export-reveal")
-							rev := ui.ButtonBase(ctx).Shrink(0).Cursor(ui.CursorPointer).
-								Label("export-reveal")
-							internalui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
-							rev.Children(func() {
-								ui.Text(ctx, revealLabel()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
-							})
-							internalui.Probe(rev, "export-reveal")
-							if rev.Clicked() {
-								c.revealSaved()
-							}
+					ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if savedPath != "" {
+						ctx.Key("export-reveal")
+						rev := ui.ButtonBase(ctx).Shrink(0).Cursor(ui.CursorPointer).
+							Label("export-reveal")
+						internalui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
+						rev.Children(func() {
+							ui.Text(ctx, revealLabel()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+						})
+						internalui.Probe(rev, "export-reveal")
+						if rev.Clicked() {
+							c.revealSaved()
 						}
-					})
+					}
+				})
 			}
 
 			ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
