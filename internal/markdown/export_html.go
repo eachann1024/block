@@ -36,7 +36,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	title := resolveTitleText(doc, notePath, prefs)
 	vars := newTemplateVars(notePath, title, time.Now().UTC())
 	css := buildHTMLStylesheet(pal, legacy, width, title, showTitle)
-	bodyBlocks := projectExportPreviews(exportBodyBlocks(doc.Blocks, title, showTitle))
+	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	dc := newHTMLDecoCtx(pal, legacy, vars, title, showTitle, width, bodyBlocks)
 	css += dc.css()
 
@@ -1198,6 +1198,9 @@ func renderHTMLBlock(out *strings.Builder, b *model.Block, notePath string, pal 
 		renderHTMLCallout(out, b, st.calloutOrd, pal, legacy)
 
 	case b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML:
+		if isMermaidCodeBlock(b) && renderHTMLMermaid(out, b, st.deco.Width, pal, legacy) {
+			return
+		}
 		if isMindMapCodeBlock(b) && renderHTMLMindMap(out, b, pal, legacy, &st.imageBytes) {
 			return
 		}
@@ -1632,7 +1635,7 @@ func renderHTMLFigure(out *strings.Builder, b *model.Block, notePath string, ord
 	}
 	entry, ok := loadExportImage(notePath, b.ImageSrc, *budget)
 	if !ok {
-		out.WriteString("<p>" + escapeHTMLText(b.ImageAlt) + "</p>\n")
+		renderHTMLFileCard(out, b, notePath, pal)
 		return
 	}
 	*budget -= len(entry.raw)

@@ -488,3 +488,188 @@ func formatFileSize(n int64) string {
 		return fmt.Sprintf("%d B", n)
 	}
 }
+
+func renderHTMLFileCard(out *strings.Builder, b *model.Block, notePath string, pal PaperThemeSpec) {
+	kind, ext := classifyFileCard(b.ImageSrc)
+	name := resolveFileCardName(b.ImageAlt, b.ImageSrc)
+	info := resolveFileCardInfo(notePath, b.ImageSrc)
+
+	accent := fileCardAccent(kind, pal)
+	cardBG := pal.CodeBG
+	if cardBG.A == 0 {
+		cardBG = pal.InnerCanvas
+	}
+	borderCol := pal.CodeBorder
+	if borderCol.A == 0 {
+		borderCol = pal.Divider
+	}
+	titleCol := pal.Title
+	if titleCol.A == 0 {
+		titleCol = pal.Text
+	}
+	secCol := pal.Secondary
+	if secCol.A == 0 {
+		secCol = pal.Text
+	}
+	pillBG := fileCardWithAlpha(accent, 26)
+	if pal.Dark {
+		pillBG = fileCardWithAlpha(accent, 42)
+	}
+
+	r := pal.BlockRadius()
+	iconR := minFloat32(r, 8)
+	if iconR < 4 && r > 0 {
+		iconR = r
+	}
+	pillR := minFloat32(r, 4)
+
+	borderCSS := ""
+	if borderCol.A > 0 {
+		borderCSS = fmt.Sprintf("border:1px solid %s;", uiColorCSS(borderCol))
+	}
+
+	out.WriteString(fmt.Sprintf(
+		`<div class="file-card" style="display:flex;align-items:center;gap:14px;padding:12px 14px;min-height:68px;box-sizing:border-box;margin:14px 0;background:%s;%sborder-radius:%.0fpx">`,
+		uiColorCSS(cardBG), borderCSS, r,
+	))
+	out.WriteString(fmt.Sprintf(
+		`<div style="flex-shrink:0;width:44px;height:44px;border-radius:%.0fpx;background:%s;display:flex;align-items:center;justify-content:center">%s</div>`,
+		iconR, uiColorCSS(pillBG), fileCardIconSVG(kind, uiColorCSS(accent)),
+	))
+	out.WriteString(`<div style="flex:1;min-width:0">`)
+	out.WriteString(fmt.Sprintf(
+		`<div style="font-family:%s;font-size:14.5px;font-weight:600;line-height:1.35;color:%s;word-break:break-word">%s</div>`,
+		htmlFontStack(pal.BodyFamily), uiColorCSS(titleCol), escapeHTMLText(name),
+	))
+	out.WriteString(`<div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">`)
+	out.WriteString(fmt.Sprintf(
+		`<span style="display:inline-flex;align-items:center;padding:2px 6px;min-height:18px;box-sizing:border-box;border-radius:%.0fpx;background:%s;color:%s;font-family:%s;font-size:10.5px;font-weight:700;line-height:1.2;letter-spacing:.5px">%s</span>`,
+		pillR, uiColorCSS(pillBG), uiColorCSS(accent), htmlFontStack(fontMono), escapeHTMLText(ext),
+	))
+	if info != "" {
+		out.WriteString(fmt.Sprintf(
+			`<span style="font-family:%s;font-size:12px;line-height:1.35;color:%s">%s</span>`,
+			htmlFontStack(pal.BodyFamily), uiColorCSS(secCol), escapeHTMLText(info),
+		))
+	}
+	out.WriteString(`</div></div>`)
+	if kind == fileKindVideo || kind == fileKindAudio {
+		out.WriteString(fileCardRightDecoSVG(kind, accent, pal.Dark))
+	}
+	out.WriteString("</div>\n")
+}
+
+func fileCardIconSVG(kind, fg string) string {
+	var inner string
+	switch kind {
+	case fileKindVideo:
+		inner = fmt.Sprintf(
+			`<rect x="11" y="14" width="22" height="16" rx="3" fill="none" stroke="%s" stroke-width="1.7"/>`+
+				`<polygon points="19,17.5 27,22 19,26.5" fill="%s"/>`,
+			fg, fg,
+		)
+	case fileKindAudio:
+		inner = fmt.Sprintf(
+			`<path d="M17 27V15L29 13V25" fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`+
+				`<rect x="13" y="25" width="5.5" height="4.5" rx="2.2" fill="%s"/>`+
+				`<rect x="25" y="23" width="5.5" height="4.5" rx="2.2" fill="%s"/>`,
+			fg, fg, fg,
+		)
+	case fileKindPDF:
+		inner = fileCardFoldedDocSVG(fg) + fmt.Sprintf(
+			`<rect x="16" y="25" width="12" height="3.2" rx="1" fill="%s"/>`+
+				`<line x1="16" y1="21" x2="26" y2="21" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`,
+			fg, fg,
+		)
+	case fileKindDoc:
+		inner = fileCardFoldedDocSVG(fg) + fmt.Sprintf(
+			`<line x1="16" y1="20" x2="28" y2="20" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`+
+				`<line x1="16" y1="24" x2="28" y2="24" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`+
+				`<line x1="16" y1="28" x2="24" y2="28" stroke="%s" stroke-width="1.5" stroke-linecap="round"/>`,
+			fg, fg, fg,
+		)
+	case fileKindSheet:
+		inner = fmt.Sprintf(
+			`<rect x="12" y="13" width="20" height="18" rx="2" fill="none" stroke="%s" stroke-width="1.6"/>`+
+				`<line x1="12" y1="19" x2="32" y2="19" stroke="%s" stroke-width="1.4"/>`+
+				`<line x1="12" y1="25" x2="32" y2="25" stroke="%s" stroke-width="1.4"/>`+
+				`<line x1="19" y1="13" x2="19" y2="31" stroke="%s" stroke-width="1.4"/>`,
+			fg, fg, fg, fg,
+		)
+	case fileKindSlide:
+		inner = fmt.Sprintf(
+			`<rect x="11" y="13" width="22" height="14" rx="2" fill="none" stroke="%s" stroke-width="1.6"/>`+
+				`<path d="M22 27V32M17 32H27" fill="none" stroke="%s" stroke-width="1.6" stroke-linecap="round"/>`+
+				`<rect x="16" y="20" width="3" height="4.5" rx="0.8" fill="%s"/>`+
+				`<rect x="20.5" y="17" width="3" height="7.5" rx="0.8" fill="%s"/>`+
+				`<rect x="25" y="18.5" width="3" height="6" rx="0.8" fill="%s"/>`,
+			fg, fg, fg, fg, fg,
+		)
+	case fileKindArchive:
+		inner = fmt.Sprintf(
+			`<rect x="12" y="13" width="20" height="18" rx="2.5" fill="none" stroke="%s" stroke-width="1.6"/>`+
+				`<line x1="12" y1="18.5" x2="32" y2="18.5" stroke="%s" stroke-width="1.4"/>`+
+				`<rect x="20.2" y="20.5" width="3.6" height="1.4" rx="0.5" fill="%s"/>`+
+				`<rect x="20.2" y="23.1" width="3.6" height="1.4" rx="0.5" fill="%s"/>`+
+				`<rect x="20.2" y="25.7" width="3.6" height="1.4" rx="0.5" fill="%s"/>`+
+				`<rect x="20.2" y="28.3" width="3.6" height="1.4" rx="0.5" fill="%s"/>`,
+			fg, fg, fg, fg, fg, fg,
+		)
+	case fileKindCode:
+		inner = fmt.Sprintf(
+			`<path d="M17 17L12 22L17 27" fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`+
+				`<path d="M27 17L32 22L27 27" fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`+
+				`<line x1="24" y1="16" x2="20" y2="28" stroke="%s" stroke-width="1.6" stroke-linecap="round"/>`,
+			fg, fg, fg,
+		)
+	case fileKindImage:
+		inner = fmt.Sprintf(
+			`<rect x="12" y="14" width="20" height="16" rx="2" fill="none" stroke="%s" stroke-width="1.6"/>`+
+				`<path d="M15 27L20 21L24 25L27 22L30 27" fill="none" stroke="%s" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`+
+				`<line x1="13" y1="13" x2="31" y2="31" stroke="%s" stroke-width="1.8" stroke-linecap="round"/>`,
+			fg, fg, fg,
+		)
+	default:
+		inner = fileCardFoldedDocSVG(fg) + fmt.Sprintf(`<circle cx="22" cy="25" r="2" fill="%s"/>`, fg)
+	}
+	return fmt.Sprintf(`<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">%s</svg>`, inner)
+}
+
+func fileCardFoldedDocSVG(fg string) string {
+	return fmt.Sprintf(
+		`<path d="M13.5 11.5H25L30.5 17V32.5H13.5Z" fill="none" stroke="%s" stroke-width="1.6" stroke-linejoin="round"/>`+
+			`<path d="M25 11.5V17H30.5" fill="none" stroke="%s" stroke-width="1.4" stroke-linejoin="round"/>`,
+		fg, fg,
+	)
+}
+
+func fileCardRightDecoSVG(kind string, accent ui.Color, dark bool) string {
+	switch kind {
+	case fileKindVideo:
+		ringBG := fileCardWithAlpha(accent, 22)
+		if dark {
+			ringBG = fileCardWithAlpha(accent, 38)
+		}
+		ringStroke := fileCardWithAlpha(accent, 110)
+		return fmt.Sprintf(
+			`<svg width="32" height="32" viewBox="0 0 32 32" style="flex-shrink:0" aria-hidden="true">`+
+				`<circle cx="16" cy="16" r="14" fill="%s" stroke="%s" stroke-width="1.2"/>`+
+				`<polygon points="12.5,10.5 22,16 12.5,21.5" fill="%s"/>`+
+				`</svg>`,
+			uiColorCSS(ringBG), uiColorCSS(ringStroke), uiColorCSS(accent),
+		)
+	case fileKindAudio:
+		heights := []float32{8, 16, 22, 12, 18, 10}
+		col := uiColorCSS(fileCardWithAlpha(accent, 190))
+		var sb strings.Builder
+		sb.WriteString(`<svg width="34" height="24" viewBox="0 0 34 24" style="flex-shrink:0" aria-hidden="true">`)
+		for i, h := range heights {
+			bx := 1.2 + float32(i)*5.8
+			by := (24 - h) * 0.5
+			sb.WriteString(fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="2.6" height="%.1f" rx="1.3" fill="%s"/>`, bx, by, h, col))
+		}
+		sb.WriteString(`</svg>`)
+		return sb.String()
+	}
+	return ""
+}

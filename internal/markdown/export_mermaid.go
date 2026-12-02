@@ -1,8 +1,10 @@
 package markdown
 
 import (
+	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"block/internal/codepreview"
 	"block/internal/model"
@@ -13,23 +15,27 @@ import (
 const maxMermaidDiagramNodes = 30
 
 type paintedDiagram struct {
-	nodes      []paintedDiagramNode
-	edges      []paintedDiagramEdge
-	nodeFill   ui.Color
-	nodeStroke ui.Color
-	nodeText   ui.Color
-	edgeCol    ui.Color
-	labelBG    ui.Color
-	labelText  ui.Color
-	rectRadius float32
-	strokeW    float32
-	terminal   bool
+	nodes         []paintedDiagramNode
+	edges         []paintedDiagramEdge
+	nodeFill      ui.Color
+	nodeStroke    ui.Color
+	nodeText      ui.Color
+	edgeCol       ui.Color
+	labelBG       ui.Color
+	labelText     ui.Color
+	rectRadius    float32
+	strokeW       float32
+	terminal      bool
+	fontFamily    string
+	fontSize      float32
+	labelFontSize float32
 }
 
 type paintedDiagramNode struct {
 	rect   ui.Rect
 	shape  codepreview.MermaidShape
 	layout *ui.TextLayout
+	label  string
 	textX  float32
 	textY  float32
 }
@@ -40,6 +46,7 @@ type paintedDiagramEdge struct {
 	arrowDirX      float32 // unit vector pointing into target
 	arrowDirY      float32
 	labelLay       *ui.TextLayout
+	label          string
 	labelRect      ui.Rect
 	labelX         float32
 	labelY         float32
@@ -84,9 +91,24 @@ func mermaidFallbackTable(src string) *model.TableData {
 }
 
 func buildPaintedMermaidDiagram(b *model.Block, bx, by, avail float32, pal PaperThemeSpec, legacy bool) (paintedBlock, bool) {
-	g, errMsg := codepreview.ParseMermaidGraph(b.Code)
-	if errMsg != "" || len(g.Nodes) == 0 || len(g.Nodes) > maxMermaidDiagramNodes {
+	diagram, w, h, ok := layoutMermaidDiagram(b.Code, avail, pal)
+	if !ok {
 		return paintedBlock{}, false
+	}
+	return paintedBlock{
+		kind:    model.BlockCode,
+		x:       bx,
+		y:       by,
+		w:       w,
+		h:       h,
+		diagram: diagram,
+	}, true
+}
+
+func layoutMermaidDiagram(code string, avail float32, pal PaperThemeSpec) (*paintedDiagram, float32, float32, bool) {
+	g, errMsg := codepreview.ParseMermaidGraph(code)
+	if errMsg != "" || len(g.Nodes) == 0 || len(g.Nodes) > maxMermaidDiagramNodes {
+		return nil, 0, 0, false
 	}
 
 	dir := g.Direction
@@ -159,14 +181,7 @@ func buildPaintedMermaidDiagram(b *model.Block, bx, by, avail float32, pal Paper
 		e.labelY += offY
 	}
 
-	return paintedBlock{
-		kind:    model.BlockCode,
-		x:       bx,
-		y:       by,
-		w:       avail,
-		h:       res.totalH + padY*2,
-		diagram: res.diagram,
-	}, true
+	return res.diagram, avail, res.totalH + padY*2, true
 }
 
 type mermaidTopo struct {
@@ -482,6 +497,7 @@ func layoutMermaidPass(
 			rect:   ui.Rect{W: w, H: h},
 			shape:  shape,
 			layout: lay,
+			label:  lbl,
 			textX:  (w - lw) * 0.5,
 			textY:  (h - lh) * 0.5,
 		}
@@ -873,6 +889,7 @@ func layoutMermaidPass(
 			lpadX := 5 * scale
 			lpadY := 2 * scale
 			pe.labelLay = lay
+			pe.label = e.Label
 			pe.labelRect = ui.Rect{
 				X: mid.X - lw*0.5 - lpadX,
 				Y: mid.Y - lh*0.5 - lpadY,
@@ -888,17 +905,20 @@ func layoutMermaidPass(
 
 	return mermaidLayoutResult{
 		diagram: &paintedDiagram{
-			nodes:      nodes,
-			edges:      edges,
-			nodeFill:   nodeFill,
-			nodeStroke: nodeStroke,
-			nodeText:   pal.Text,
-			edgeCol:    edgeCol,
-			labelBG:    labelBG,
-			labelText:  labelText,
-			rectRadius: rectRadius,
-			strokeW:    1.3,
-			terminal:   isTerm,
+			nodes:         nodes,
+			edges:         edges,
+			nodeFill:      nodeFill,
+			nodeStroke:    nodeStroke,
+			nodeText:      pal.Text,
+			edgeCol:       edgeCol,
+			labelBG:       labelBG,
+			labelText:     labelText,
+			rectRadius:    rectRadius,
+			strokeW:       1.3,
+			terminal:      isTerm,
+			fontFamily:    fam,
+			fontSize:      fontSize,
+			labelFontSize: labelFontSize,
 		},
 		totalW: totalW,
 		totalH: totalH,
@@ -1019,4 +1039,139 @@ func paintDiagramBlock(p *ui.Painter, b paintedBlock) {
 			p.TextLayout(n.layout, ox+n.textX, oy+n.textY, d.nodeText)
 		}
 	}
+}
+
+func renderHTMLMermaid(out *strings.Builder, b *model.Block, pageWidth int, pal PaperThemeSpec, legacy bool) bool {
+	avail := float32(pageWidth) - pal.PadLeft - pal.PadRight
+	if !legacy && pal.Style.Sections != nil {
+		avail -= pal.Style.Sections.PadX * 2
+	} else if pal.Card != nil {
+		avail -= pal.Card.Inset * 2
+	}
+	if avail < 240 {
+		avail = 240
+	}
+
+	d, w, h, ok := layoutMermaidDiagram(b.Code, avail, pal)
+	if !ok {
+		if tbl := mermaidFallbackTable(b.Code); tbl != nil {
+			renderHTMLTable(out, tbl, pal, legacy)
+			return true
+		}
+		return false
+	}
+
+	edgeCol := uiColorCSS(d.edgeCol)
+	nodeFill := uiColorCSS(d.nodeFill)
+	nodeStroke := uiColorCSS(d.nodeStroke)
+	nodeText := uiColorCSS(d.nodeText)
+	labelBG := uiColorCSS(d.labelBG)
+	labelText := uiColorCSS(d.labelText)
+	fontFam := escapeAttrValue(htmlFontStack(d.fontFamily))
+
+	out.WriteString(fmt.Sprintf(
+		`<div class="mermaid-diagram" style="margin:16px 0"><svg viewBox="0 0 %.1f %.1f" width="%.1f" style="max-width:100%%;height:auto;display:block;margin:0 auto" role="img">`,
+		w, h, w,
+	))
+
+	// 1. Edges and arrowheads.
+	const arrowLen = float32(8.0)
+	const arrowHalfW = float32(4.0)
+	for _, e := range d.edges {
+		dash := ""
+		if e.dashed {
+			dash = ` stroke-dasharray="5 4"`
+		}
+		out.WriteString(fmt.Sprintf(
+			`<path d="M %.1f %.1f C %.1f %.1f %.1f %.1f %.1f %.1f" fill="none" stroke="%s" stroke-width="%.1f" stroke-linecap="round" stroke-linejoin="round"%s/>`,
+			e.p0.X, e.p0.Y, e.c1.X, e.c1.Y, e.c2.X, e.c2.Y, e.p3.X, e.p3.Y, edgeCol, d.strokeW, dash,
+		))
+		dx, dy := e.arrowDirX, e.arrowDirY
+		px, py := -dy, dx
+		tipX, tipY := e.arrowTip.X, e.arrowTip.Y
+		baseX := tipX - dx*arrowLen
+		baseY := tipY - dy*arrowLen
+		out.WriteString(fmt.Sprintf(
+			`<polygon points="%.1f,%.1f %.1f,%.1f %.1f,%.1f" fill="%s"/>`,
+			tipX, tipY,
+			baseX+px*arrowHalfW, baseY+py*arrowHalfW,
+			baseX-px*arrowHalfW, baseY-py*arrowHalfW,
+			edgeCol,
+		))
+	}
+
+	// 2. Edge labels.
+	for _, e := range d.edges {
+		if e.label == "" {
+			continue
+		}
+		lr := e.labelRect
+		out.WriteString(fmt.Sprintf(
+			`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="3" fill="%s"/>`,
+			lr.X, lr.Y, lr.W, lr.H, labelBG,
+		))
+		writeSVGCenteredText(out, e.label, lr.X+lr.W*0.5, lr.Y+lr.H*0.5, fontFam, d.labelFontSize, 400, labelText)
+	}
+
+	// 3. Nodes.
+	for _, n := range d.nodes {
+		r := n.rect
+		cx := r.X + r.W*0.5
+		cy := r.Y + r.H*0.5
+		switch n.shape {
+		case codepreview.MermaidShapeDiamond:
+			out.WriteString(fmt.Sprintf(
+				`<polygon points="%.1f,%.1f %.1f,%.1f %.1f,%.1f %.1f,%.1f" fill="%s" stroke="%s" stroke-width="%.1f" stroke-linejoin="round"/>`,
+				cx, r.Y, r.X+r.W, cy, cx, r.Y+r.H, r.X, cy,
+				nodeFill, nodeStroke, d.strokeW,
+			))
+		case codepreview.MermaidShapeCircle:
+			rad := float32(math.Min(float64(r.W), float64(r.H))) * 0.5
+			out.WriteString(fmt.Sprintf(
+				`<circle cx="%.1f" cy="%.1f" r="%.1f" fill="%s" stroke="%s" stroke-width="%.1f"/>`,
+				cx, cy, rad, nodeFill, nodeStroke, d.strokeW,
+			))
+		case codepreview.MermaidShapeRound:
+			rad := maxFloat32(d.rectRadius, r.H*0.42)
+			if d.terminal {
+				rad = 4
+			}
+			out.WriteString(fmt.Sprintf(
+				`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="%.1f"/>`,
+				r.X, r.Y, r.W, r.H, rad, rad, nodeFill, nodeStroke, d.strokeW,
+			))
+		default:
+			out.WriteString(fmt.Sprintf(
+				`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" rx="%.1f" ry="%.1f" fill="%s" stroke="%s" stroke-width="%.1f"/>`,
+				r.X, r.Y, r.W, r.H, d.rectRadius, d.rectRadius, nodeFill, nodeStroke, d.strokeW,
+			))
+		}
+		if n.label != "" {
+			writeSVGCenteredText(out, n.label, cx, cy, fontFam, d.fontSize, 500, nodeText)
+		}
+	}
+
+	out.WriteString("</svg></div>\n")
+	return true
+}
+
+func writeSVGCenteredText(out *strings.Builder, text string, cx, cy float32, fontFam string, fontSize float32, weight int, fill string) {
+	lines := strings.Split(text, "\n")
+	if len(lines) == 1 {
+		out.WriteString(fmt.Sprintf(
+			`<text x="%.1f" y="%.1f" text-anchor="middle" dominant-baseline="central" font-family="%s" font-size="%.1f" font-weight="%d" fill="%s">%s</text>`,
+			cx, cy, fontFam, fontSize, weight, fill, escapeHTMLText(text),
+		))
+		return
+	}
+	lineH := fontSize * 1.3
+	startY := cy - float32(len(lines)-1)*lineH*0.5
+	out.WriteString(fmt.Sprintf(
+		`<text x="%.1f" text-anchor="middle" dominant-baseline="central" font-family="%s" font-size="%.1f" font-weight="%d" fill="%s">`,
+		cx, fontFam, fontSize, weight, fill,
+	))
+	for i, line := range lines {
+		out.WriteString(fmt.Sprintf(`<tspan x="%.1f" y="%.1f">%s</tspan>`, cx, startY+float32(i)*lineH, escapeHTMLText(line)))
+	}
+	out.WriteString(`</text>`)
 }
