@@ -4074,9 +4074,8 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				pctText := fmt.Sprintf("%d%%", int(math.Round(float64(widthPct))))
 				badge := ui.Row(c.Key(fmt.Sprintf("img-pct-%d", id))).Absolute().
 					Right(theme.Space12).Bottom(theme.Space10).Height(theme.HeightCompact).
-					PaddingX(theme.Space8).Center().Radius(theme.RadiusSM).
-					Background(pal.TooltipBG).Border(1, pal.TooltipBorder).IgnoreInput(true)
-				appUi.Elevate(badge, theme.ElevationRaised)
+					PaddingX(theme.Space8).Center().IgnoreInput(true)
+				appUi.FloatingSurface(badge, appUi.FloatingTooltip).Radius(theme.RadiusSM)
 				badge.Children(func() {
 					t := ui.Text(c, pctText).FontSize(theme.FontBody).FontWeight(theme.WeightMono).
 						TextColor(pal.Text).SingleLine()
@@ -4114,21 +4113,12 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	barW, barH := s.measuredOrEstSize("image-toolbar", 150, 38)
 	x, y := appUi.ResolveOrigin(spec, barW, barH, winW, winH)
 
-	imgToolbarBorder := pal.Hairline
-	if pal.Dark || theme.IsSkinActive() {
-		imgToolbarBorder = pal.MenuBorder
-	}
 	ui.Overlay(c, func() {
 		bar := ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(x).Top(y).
 			Height(38).PaddingX(theme.Space6).Gap(theme.Space4).AlignItems(ui.Center).
 			Cursor(ui.CursorDefault).
 			Transition(appUi.PopoverSpringTransition())
-		if theme.GlassShellEnabled() {
-			appUi.GlassMenuSurface(bar)
-		} else {
-			bar.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, imgToolbarBorder)
-			appUi.Elevate(bar, theme.ElevationPopover)
-		}
+		appUi.FloatingSurface(bar, appUi.FloatingPopover)
 		appUi.Probe(bar, "image-toolbar")
 		s.recordOverlayPanel("image-toolbar", bar)
 

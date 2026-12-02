@@ -336,12 +336,10 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 				Transition(bui.ModalSpringTransition())
 			if theme.GlassShellEnabled() {
 				card.Gap(theme.GlassGroupGap)
-				bui.GlassModalSurface(card)
 			} else {
-				card.Gap(theme.Space12).Radius(theme.RadiusXL).
-					Background(pal.Menu).Border(1, pal.MenuBorder)
-				bui.Elevate(card, theme.ElevationDialog)
+				card.Gap(theme.Space12)
 			}
+			bui.FloatingSurface(card, bui.FloatingModal)
 			bui.Probe(card, "mm-tut-card-"+id)
 
 			if card.PressedOutside() {
@@ -401,12 +399,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					if !playing {
 						ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
 							badge := ui.Box(c).Size(theme.HeightLarge+theme.Space8, theme.HeightLarge+theme.Space8)
-							if theme.GlassShellEnabled() {
-								bui.GlassMenuSurface(badge).Radius(theme.RadiusPill)
-							} else {
-								badge.Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
-								bui.Elevate(badge, theme.ElevationPopover)
-							}
+							bui.FloatingSurface(badge, bui.FloatingPopover).Radius(theme.RadiusPill)
 							badge.Draw(func(p *ui.Painter, r ui.Rect) {
 								drawPlayGlyph(p, r, pal.Text)
 							})

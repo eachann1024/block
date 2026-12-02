@@ -136,12 +136,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		bar := ui.Column(c.Key("find-bar")).Absolute().Top(topY).Right(rightX).MaxWidth(maxBarW).
 			Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).
 			Transition(appUi.PopoverSpringTransition())
-		if theme.GlassShellEnabled() {
-			appUi.GlassMenuSurface(bar)
-		} else {
-			bar.Radius(theme.RadiusXL).Background(pal.Menu).Border(theme.FindBarBorderWidth, pal.MenuBorder)
-			appUi.Elevate(bar, theme.ElevationPopover)
-		}
+		appUi.FloatingSurface(bar, appUi.FloatingFindBar)
 		appUi.Probe(bar, "find-bar")
 		s.recordOverlayPanel("find-bar", bar)
 
@@ -786,19 +781,10 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 			}
 			anchorX, anchorY := appUi.ResolveOrigin(spec, estW, 38, winW, winH)
 
-			toolbarBorder := pal.Hairline
-			if pal.Dark || theme.IsSkinActive() {
-				toolbarBorder = pal.MenuBorder
-			}
 			bar := ui.Row(c.Key("selection-toolbar")).Absolute().Left(anchorX).Top(anchorY).
 				Height(38).Padding(theme.Space4, theme.Space6).Gap(theme.Space2).AlignItems(ui.Center).
 				Transition(appUi.PopoverSpringTransition())
-			if theme.GlassShellEnabled() {
-				appUi.GlassMenuSurface(bar)
-			} else {
-				bar.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, toolbarBorder)
-				appUi.Elevate(bar, theme.ElevationPopover)
-			}
+			appUi.FloatingSurface(bar, appUi.FloatingPopover)
 			bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				s.toolbarRect = r
 				if s.overlayPanelRects == nil {
@@ -1202,12 +1188,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	card := ui.Row(c.Key("format-link-card")).Absolute().Left(x).Top(y).Width(cardW).
 		Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
 		Transition(appUi.PopoverSpringTransition())
-	if theme.GlassShellEnabled() {
-		appUi.GlassMenuSurface(card)
-	} else {
-		card.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder.Alpha(0.6))
-		appUi.Elevate(card, theme.ElevationPopover)
-	}
+	appUi.FloatingSurface(card, appUi.FloatingPopover)
 	appUi.Probe(card, "format-link-card")
 	s.recordOverlayPanel("format-link-card", card)
 

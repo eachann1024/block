@@ -31,7 +31,6 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 	if !*open {
 		return
 	}
-	pal := theme.Ocean()
 	w, h := c.Size()
 	margin := theme.ModalMargin
 	top := min(float32(96), max(h/4, 0))
@@ -62,12 +61,7 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 			card.Width(width).MaxHeight(height).
 				Left(layout.Offset.X).Top(layout.Offset.Y).
 				Role(ui.RoleDialog).Label(title).Transition(ModalSpringTransition())
-			if theme.GlassShellEnabled() {
-				GlassModalSurface(card)
-			} else {
-				card.Radius(theme.ModalRadius).Background(pal.Menu)
-				Elevate(card, theme.ElevationDialog)
-			}
+			FloatingSurface(card, FloatingModal)
 			Probe(card, id)
 			modalDepth++
 			defer func() { modalDepth-- }()

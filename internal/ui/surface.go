@@ -43,6 +43,83 @@ func (m frostedMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]floa
 	}
 }
 
+// FloatingKind identifies the visual tier of a floating overlay surface.
+type FloatingKind uint8
+
+const (
+	FloatingTooltip FloatingKind = iota
+	FloatingMenu
+	FloatingPopover
+	FloatingFindBar
+	FloatingModal
+	FloatingDrawer
+	FloatingLightboxCard
+)
+
+func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
+	el.Radius(radius).
+		Material(frostedMaterial{blur: blur, tint: tint, solid: solid}).
+		Border(0.5, border)
+	if clip {
+		el.Clip()
+	}
+	if topHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, topHighlight)
+	}
+	return applyThemeShadows(el, shadows)
+}
+
+// FloatingSurface is the single entry point for styling floating overlays
+// (tooltips, menus, popovers, find bars, modals, drawers, and lightbox cards).
+// In Liquid Glass mode it applies frosted backdrop blur + calibrated theme
+// tokens; in classic solid mode it applies solid palette fills, borders, and
+// elevation shadows.
+func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
+	pal := theme.Ocean()
+	if kind == FloatingLightboxCard {
+		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		return Elevate(el, theme.ElevationDialog)
+	}
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		switch kind {
+		case FloatingTooltip:
+			// Frosted like menus: a refracting bezel on a short text bubble bends
+			// whatever is underneath into a smeared band along its bottom edge.
+			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.TooltipBG, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, true)
+		case FloatingModal:
+			return GlassModalSurface(el)
+		case FloatingDrawer:
+			return GlassDrawerSurface(el)
+		default:
+			return GlassMenuSurface(el)
+		}
+	}
+	switch kind {
+	case FloatingTooltip:
+		el.Radius(theme.RadiusLG).Background(pal.TooltipBG).Clip()
+		return Elevate(el, theme.ElevationPopover)
+	case FloatingMenu:
+		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		return Elevate(el, theme.ElevationPopover)
+	case FloatingPopover:
+		el.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		return Elevate(el, theme.ElevationPopover)
+	case FloatingFindBar:
+		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(theme.FindBarBorderWidth, pal.MenuBorder)
+		return Elevate(el, theme.ElevationPopover)
+	case FloatingModal:
+		el.Radius(theme.ModalRadius).Background(pal.Menu)
+		return Elevate(el, theme.ElevationDialog)
+	case FloatingDrawer:
+		el.Radius(theme.ModalRadius).Background(pal.Menu).Clip()
+		return Elevate(el, theme.ElevationDialog)
+	default:
+		el.Radius(theme.RadiusLG).Background(pal.Menu)
+		return Elevate(el, theme.ElevationPopover)
+	}
+}
+
 // GlassSlabSurface styles el as a Scheme C floating glass slab (sidebar, AI panel,
 // docked settings sidebar) with 18px radius, translucent tint, hairline edge,
 // top specular highlight, and elevation shadow.
@@ -61,14 +138,7 @@ func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
 func GlassDrawerSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	el.Radius(theme.RadiusSlab).
-		Material(frostedMaterial{blur: g.ModalBlurRadius, tint: g.ModalBG, solid: pal.Menu}).
-		Border(0.5, g.ModalBorder).
-		Clip()
-	if g.ModalTopHighlight.A > 0 {
-		el.InsetShadow(0, 1, 0, 0, g.ModalTopHighlight)
-	}
-	return applyThemeShadows(el, g.ModalShadows)
+	return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, true)
 }
 
 // GlassCapsuleSurface styles el as a Scheme C floating 36px Liquid Glass capsule
@@ -104,13 +174,7 @@ func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Elemen
 func GlassModalSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	el.Radius(theme.RadiusSlab).
-		Material(frostedMaterial{blur: g.ModalBlurRadius, tint: g.ModalBG, solid: pal.Menu}).
-		Border(0.5, g.ModalBorder)
-	if g.ModalTopHighlight.A > 0 {
-		el.InsetShadow(0, 1, 0, 0, g.ModalTopHighlight)
-	}
-	return applyThemeShadows(el, g.ModalShadows)
+	return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, false)
 }
 
 // GlassMenuSurface styles el as a Scheme C floating glass menu or popover (14px radius,
@@ -118,13 +182,7 @@ func GlassModalSurface(el ui.Element) ui.Element {
 func GlassMenuSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	el.Radius(theme.RadiusMenuG).
-		Material(frostedMaterial{blur: g.MenuBlurRadius, tint: g.MenuBG, solid: pal.Menu}).
-		Border(0.5, g.MenuBorder)
-	if g.MenuTopHighlight.A > 0 {
-		el.InsetShadow(0, 1, 0, 0, g.MenuTopHighlight)
-	}
-	return applyThemeShadows(el, g.MenuShadows)
+	return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.Menu, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, false)
 }
 
 // GlassAIInputSurface styles the AI composer box as a Scheme C 18px glass card.
@@ -274,26 +332,14 @@ func Card(c *ui.Context, children func()) ui.Element {
 // PopoverSurface styles el as a floating popover (link card, image menu,
 // comment composer): frosted glass menu in Liquid Glass mode, solid card in solid mode.
 func PopoverSurface(el ui.Element) ui.Element {
-	if theme.GlassShellEnabled() {
-		el.Transition(PopupTransition())
-		ApplyUIFontFeatures(el)
-		return GlassMenuSurface(el)
-	}
-	pal := theme.Ocean()
-	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
+	el.Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
-	return Elevate(el, theme.ElevationPopover)
+	return FloatingSurface(el, FloatingPopover)
 }
 
 // FocusedPopoverSurface styles el as a focused floating input popover.
 func FocusedPopoverSurface(el ui.Element) ui.Element {
-	if theme.GlassShellEnabled() {
-		el.Transition(PopupTransition())
-		ApplyUIFontFeatures(el)
-		return GlassMenuSurface(el)
-	}
-	pal := theme.Ocean()
-	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
+	el.Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
-	return Elevate(el, theme.ElevationPopover)
+	return FloatingSurface(el, FloatingPopover)
 }

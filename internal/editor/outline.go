@@ -854,12 +854,7 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 		TransformOrigin(0, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		HandleInput(s.forwardRailScroll)
-	if theme.GlassShellEnabled() {
-		appUi.GlassMenuSurface(card)
-	} else {
-		card.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
-		appUi.Elevate(card, theme.ElevationPopover)
-	}
+	appUi.FloatingSurface(card, appUi.FloatingPopover)
 	appUi.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
@@ -921,12 +916,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 		TransformOrigin(0, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
-	if glassShell {
-		appUi.GlassMenuSurface(panel)
-	} else {
-		panel.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
-		appUi.Elevate(panel, theme.ElevationPopover)
-	}
+	appUi.FloatingSurface(panel, appUi.FloatingPopover)
 	appUi.Probe(panel, "outline-popover")
 
 	var (

@@ -406,11 +406,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		Clip().
 		TextColor(pal.Text).
 		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
-	if theme.GlassShellEnabled() {
-		internalui.GlassModalSurface(root)
-	} else {
-		root.Radius(searchModalRadius).Background(pal.Menu).Border(1, pal.MenuBorder)
-	}
+	internalui.FloatingSurface(root, internalui.FloatingModal).Radius(searchModalRadius)
 	internalui.Probe(root, "search-window")
 	internalui.ApplyUIFontFeatures(root)
 

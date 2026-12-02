@@ -2231,13 +2231,12 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	}
 
 	ui.Overlay(c, func() {
-		pill := appUi.Elevate(
+		pill := appUi.FloatingSurface(
 			ui.Row(c.Key("inline-path-tooltip")).Absolute().Left(x).Top(y).MaxWidth(maxW).
 				Padding(theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-				Radius(theme.RadiusPill).Background(pal.TooltipBG).Border(1, pal.TooltipBorder).
 				IgnoreInput(true),
-			theme.ElevationPopover,
-		)
+			appUi.FloatingTooltip,
+		).Radius(theme.RadiusPill)
 		s.recordOverlayPanel("inline-path-tooltip", pill)
 		pill.Children(func() {
 			ui.Text(c.Key("path-tip-trigger"), trigger).

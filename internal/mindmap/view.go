@@ -5702,13 +5702,8 @@ func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Nod
 	pal := theme.Ocean()
 	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Absolute().Left(theme.Space10).Bottom(theme.Space10).
 		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
-	if theme.GlassShellEnabled() {
-		bui.GlassCapsuleSurface(bar)
-	} else {
-		bar.Height(theme.HeightChrome).PaddingX(theme.Space2).
-			Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(bar, theme.ElevationPopover)
-	}
+	bar.Height(theme.HeightChrome)
+	bui.FloatingSurface(bar, bui.FloatingPopover).Radius(theme.RadiusPill)
 	bar.Children(func() {
 		renderPillBtn := func(key string, icon icons.Icon, label string, active, warn bool, onClick func()) {
 			btn := ui.ButtonBase(c.Key(key)).
@@ -5790,13 +5785,8 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Absolute().Right(theme.Space10).Bottom(theme.Space10).
 		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2))
-	if theme.GlassShellEnabled() {
-		bui.GlassCapsuleSurface(hud)
-	} else {
-		hud.Height(theme.HeightChrome).
-			Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(hud, theme.ElevationPopover)
-	}
+	hud.Height(theme.HeightChrome)
+	bui.FloatingSurface(hud, bui.FloatingPopover).Radius(theme.RadiusPill)
 	hud.Children(func() {
 		anyFolded := st.hasAnyFolded()
 		foldIcon := icons.FoldAll
@@ -5879,12 +5869,7 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 	bar := ui.Row(c.Key("mm-find-bar-"+id)).Absolute().Top(theme.Space8).Right(theme.Space10).
 		Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
 		Bind(&st.FindBarHandle)
-	if theme.GlassShellEnabled() {
-		bui.GlassMenuSurface(bar)
-	} else {
-		bar.PaddingX(theme.Space6).Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(bar, theme.ElevationPopover)
-	}
+	bui.FloatingSurface(bar, bui.FloatingFindBar)
 	bar.Children(func() {
 		icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
 		prevQuery := st.FindQuery
@@ -6232,12 +6217,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 
 	panel := ui.Column(c.Key("mm-exp-menu-"+id)).Absolute().Top(theme.Space6).Right(theme.Space8).
 		Width(228).MaxHeight(maxMenuH).Padding(theme.MenuPadding)
-	if theme.GlassShellEnabled() {
-		bui.GlassMenuSurface(panel)
-	} else {
-		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(panel, theme.ElevationPopover)
-	}
+	bui.FloatingSurface(panel, bui.FloatingMenu)
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
 		scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
@@ -6477,12 +6457,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 	panel := ui.Column(c.Key("mm-link-pop-"+id)).Absolute().
 		Width(popW).Padding(theme.Space12).Gap(theme.Space8).
 		Bind(&st.LinkPanelHandle)
-	if theme.GlassShellEnabled() {
-		bui.GlassMenuSurface(panel)
-	} else {
-		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(panel, theme.ElevationPopover)
-	}
+	bui.FloatingSurface(panel, bui.FloatingPopover)
 
 	// Anchor popover cleanly near the target node when in Map view, flipping above if near bottom edge.
 	if st.View == ViewMap && st.LastCanvasW > 0 && st.LastCanvasH > 0 {
@@ -6831,12 +6806,7 @@ func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callba
 	}
 	panel.
 		Width(356).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8)
-	if theme.GlassShellEnabled() {
-		bui.GlassMenuSurface(panel)
-	} else {
-		panel.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(panel, theme.ElevationPopover)
-	}
+	bui.FloatingSurface(panel, bui.FloatingPopover)
 	panel.Children(func() {
 		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 		hdr.Children(func() {
@@ -6916,12 +6886,7 @@ func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callba
 	pal := theme.Ocean()
 	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(theme.Space12).Right(theme.Space12).
 		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4)
-	if theme.GlassShellEnabled() {
-		bui.GlassMenuSurface(card)
-	} else {
-		card.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
-		bui.Elevate(card, theme.ElevationPopover)
-	}
+	bui.FloatingSurface(card, bui.FloatingPopover)
 	if card.OverlayShortcut(0, ui.KeyEscape) {
 		st.ImportResult = nil
 		st.ImportUndoBefore = ""

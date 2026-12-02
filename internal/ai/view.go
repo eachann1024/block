@@ -371,15 +371,11 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		}
 		panel = panel.Padding(theme.MenuPadding).Gap(theme.Space2).Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
-		if theme.GlassShellEnabled() {
-			if fullscreen {
-				panel = bui.GlassDrawerSurface(panel)
-			} else {
-				panel = bui.GlassMenuSurface(panel)
-			}
-		} else {
-			panel = bui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
+		kind := bui.FloatingMenu
+		if fullscreen {
+			kind = bui.FloatingDrawer
 		}
+		panel = bui.FloatingSurface(panel, kind)
 		type histMenuCursorKey struct{}
 		histCursor := ui.Local(panel, histMenuCursorKey{}, func() int { return -1 })
 		bui.ObserveMenuPointer(cUI, panel, histCursor)
@@ -704,11 +700,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		panel := ui.Column(cUI.Key("ai-agent-deck")).Absolute().Left(x).Top(y).
 			Width(popW).MaxHeight(maxH).Padding(panelPad).Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
-		if theme.GlassShellEnabled() {
-			panel = bui.GlassMenuSurface(panel)
-		} else {
-			panel = bui.Elevate(panel.Radius(theme.RadiusLG).Background(pal.Menu), theme.ElevationPopover)
-		}
+		panel = bui.FloatingSurface(panel, bui.FloatingPopover)
 		bui.Probe(panel, "ai-deck")
 
 		panel.Children(func() {
@@ -2827,11 +2819,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(x).Top(y).Width(popW).Height(popH).
 			AlignItems(ui.Stretch).Clip().
 			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
-		if theme.GlassShellEnabled() {
-			panel = bui.GlassMenuSurface(panel)
-		} else {
-			panel = bui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
-		}
+		panel = bui.FloatingSurface(panel, bui.FloatingMenu)
 		bui.Probe(panel, "annotation-model-menu")
 
 		panel.Children(func() {

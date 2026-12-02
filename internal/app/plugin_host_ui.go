@@ -850,16 +850,9 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 					Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
 					Gap(theme.Space10).
 					Transition(blockui.ToastBannerTransition())
-				if glassShell {
-					blockui.GlassMenuSurface(card)
-					if t.Tone == "error" {
-						card.Border(1, borderCol)
-					}
-				} else {
-					card.Radius(theme.RadiusLG).
-						Background(pal.Menu).
-						Border(1, borderCol)
-					blockui.Elevate(card, theme.ElevationPopover)
+				blockui.FloatingSurface(card, blockui.FloatingPopover)
+				if !glassShell || t.Tone == "error" {
+					card.Border(1, borderCol)
 				}
 				if isCompact {
 					card.AlignItems(ui.Center)

@@ -2151,11 +2151,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 		panel := ui.Column(c.Key("font-picker-menu-"+role)).Absolute().Left(x).Top(y).
 			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip().
 			Transition(internalui.PopoverSpringTransition())
-		if theme.GlassShellEnabled() {
-			internalui.GlassMenuSurface(panel)
-		} else {
-			internalui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
-		}
+		internalui.FloatingSurface(panel, internalui.FloatingMenu)
 		internalui.ApplyUIFontFeatures(panel)
 		internalui.ObserveMenuPointer(c, panel, &m.fontCursor)
 		internalui.Probe(panel, "font-picker-menu")

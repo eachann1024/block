@@ -654,6 +654,16 @@ func (p Palette) SidebarIconTileHover() ui.Color {
 	return ui.RGBA(0, 0, 0, 0.07)
 }
 
+// IconTileActive returns the translucent accent fill and border shown behind an
+// active icon tile (for example while its icon picker is open).
+func (p Palette) IconTileActive() (bg, border ui.Color) {
+	bg = p.Accent.Alpha(0.14)
+	if p.Dark {
+		bg = p.Accent.Alpha(0.24)
+	}
+	return bg, p.Accent.Alpha(0.45)
+}
+
 // EditorSelectionBG returns the unified soft translucent selection fill shared by
 // empty-line bands and inline text selection pills (Option B).
 func (p Palette) EditorSelectionBG() ui.Color {

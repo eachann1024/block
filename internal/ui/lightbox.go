@@ -1623,9 +1623,8 @@ func renderLightboxStatusCard(
 		Width(theme.EmptyActionWidth).
 		Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24).
 		Gap(theme.Space10).AlignItems(ui.Center).
-		Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder).
 		Transition(ModalSpringTransition())
-	Elevate(card, theme.ElevationDialog)
+	FloatingSurface(card, FloatingLightboxCard)
 	Probe(card, cardID)
 
 	card.Children(func() {
@@ -1680,9 +1679,8 @@ func renderLightboxFileCard(
 		cardH := min(theme.LightboxMaxTextHeight, max(maxStageH, 1))
 		card := ui.Column(c.Key(cardID)).
 			Width(cardW).MaxHeight(cardH).Shrink(0).
-			Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder).
 			Clip().Transition(ModalSpringTransition())
-		Elevate(card, theme.ElevationDialog)
+		FloatingSurface(card, FloatingLightboxCard)
 		Probe(card, cardID)
 
 		card.Children(func() {
@@ -1734,9 +1732,8 @@ func renderLightboxFileCard(
 		Width(cardW).Shrink(0).
 		Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24).
 		Gap(theme.Space10).AlignItems(ui.Center).
-		Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder).
 		Transition(ModalSpringTransition())
-	Elevate(card, theme.ElevationDialog)
+	FloatingSurface(card, FloatingLightboxCard)
 	Probe(card, cardID)
 
 	card.Children(func() {

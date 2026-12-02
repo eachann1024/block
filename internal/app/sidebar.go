@@ -793,11 +793,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 							tileBD := ui.Transparent
 							switch {
 							case nbPickerTarget:
-								tileBG = pal.Accent.Alpha(0.14)
-								if pal.Dark {
-									tileBG = pal.Accent.Alpha(0.24)
-								}
-								tileBD = pal.Accent.Alpha(0.45)
+								tileBG, tileBD = pal.IconTileActive()
 							case iHov || iPrs:
 								tileBG = pal.SidebarIconTileHover()
 							}
@@ -1365,11 +1361,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			tileBD := ui.Transparent
 			switch {
 			case iconPickerTarget:
-				tileBG = pal.Accent.Alpha(0.14)
-				if pal.Dark {
-					tileBG = pal.Accent.Alpha(0.24)
-				}
-				tileBD = pal.Accent.Alpha(0.45)
+				tileBG, tileBD = pal.IconTileActive()
 			case iHov || iPrs:
 				tileBG = pal.SidebarIconTileHover()
 			}
@@ -1796,11 +1788,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 										tileBD := ui.Transparent
 										switch {
 										case rowPickerTarget:
-											tileBG = pal.Accent.Alpha(0.14)
-											if pal.Dark {
-												tileBG = pal.Accent.Alpha(0.24)
-											}
-											tileBD = pal.Accent.Alpha(0.45)
+											tileBG, tileBD = pal.IconTileActive()
 										case iHov || iPrs:
 											tileBG = pal.SidebarIconTileHover()
 										}

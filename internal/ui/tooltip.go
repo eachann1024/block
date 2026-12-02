@@ -66,30 +66,18 @@ func (s TooltipSpec) accessibilityText() string {
 	return strings.Join(parts, " · ")
 }
 
-func styleTooltipSurface(tip, anchor ui.Element, pal theme.Palette, spec TooltipSpec) {
-	radius := theme.RadiusLG
-	if theme.GlassShellEnabled() {
-		radius = theme.RadiusMenuG
-	}
-	if spec.Pill {
-		radius = theme.RadiusPill
-	}
+func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSpec) {
 	tip.Transition(ui.ElementTransition{
 		Duration: 100 * time.Millisecond,
 		Colors:   true,
 		Enter:    &ui.Motion{},
 		Exit:     &ui.Motion{},
-	}).Radius(radius).Clip()
-	if theme.GlassShellEnabled() {
-		g := pal.Glass(false)
-		// Frosted like menus: a refracting bezel on a short text bubble bends
-		// whatever is underneath into a smeared band along its bottom edge.
-		tip.Material(frostedMaterial{blur: g.MenuBlurRadius, tint: g.MenuBG, solid: pal.TooltipBG}).Border(0.5, g.MenuBorder)
-	} else {
-		tip.Background(pal.TooltipBG)
+	})
+	FloatingSurface(tip, FloatingTooltip)
+	if spec.Pill {
+		tip.Radius(theme.RadiusPill)
 	}
 	ApplyUIFontFeatures(tip)
-	Elevate(tip, theme.ElevationPopover)
 	if spec.Placement == TooltipAbove {
 		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, theme.TooltipOffset, 0)
 	} else {

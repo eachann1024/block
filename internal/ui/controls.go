@@ -846,19 +846,11 @@ func PopupTransition() ui.ElementTransition {
 // MenuSurface styles el as a dropdown/context-menu surface: frosted glass menu
 // in Liquid Glass mode, solid card in classic solid mode.
 func MenuSurface(el ui.Element) ui.Element {
-	if theme.GlassShellEnabled() {
-		el.Padding(theme.MenuPadding).Gap(theme.MenuGap).
-			Cursor(ui.CursorDefault).
-			Transition(PopupTransition())
-		ApplyUIFontFeatures(el)
-		return GlassMenuSurface(el)
-	}
-	pal := theme.Ocean()
-	el.Background(pal.Menu).Radius(theme.RadiusXL).Padding(theme.MenuPadding).Gap(theme.MenuGap).
+	el.Padding(theme.MenuPadding).Gap(theme.MenuGap).
 		Cursor(ui.CursorDefault).
 		Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
-	return Elevate(el, theme.ElevationPopover)
+	return FloatingSurface(el, FloatingMenu)
 }
 
 // VerticalResizeHandle renders a vertical splitter adjusting width within [minW, maxW].

@@ -1988,12 +1988,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	if notice != "" {
 		noticeRow := ui.Row(c.Key("quick-notice")).Absolute().Right(theme.Space16).Bottom(theme.Space16).MaxWidth(360).Height(30).PaddingX(theme.Space12).
 			AlignItems(ui.Center).Transition(internalui.PopoverSpringTransition())
-		if theme.GlassShellEnabled() {
-			internalui.GlassMenuSurface(noticeRow).Radius(theme.RadiusPill)
-		} else {
-			noticeRow.Radius(theme.RadiusPill).Background(pal.Menu).Border(1, pal.MenuBorder)
-			internalui.Elevate(noticeRow, theme.ElevationPopover)
-		}
+		internalui.FloatingSurface(noticeRow, internalui.FloatingPopover).Radius(theme.RadiusPill)
 		noticeRow.Children(func() {
 			ui.Text(c, notice).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 		})

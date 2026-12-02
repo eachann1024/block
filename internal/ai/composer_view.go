@@ -400,11 +400,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	}
 	wrap.Children(func() {
 		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Clip()
-		if theme.GlassShellEnabled() {
-			card = bui.GlassMenuSurface(card)
-		} else {
-			card = bui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
-		}
+		card = bui.FloatingSurface(card, bui.FloatingMenu)
 		type pickerNavKey struct{}
 		type pickerNavState struct {
 			lastSelected int
