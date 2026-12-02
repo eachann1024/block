@@ -1515,9 +1515,40 @@ func (s *Session) imageRowBlankClick(idx int, pt ui.Point) bool {
 	return !s.pointHitsImageChrome(b.ID, pt.X, pt.Y)
 }
 
-// dismissImageBlockFocus drops image focus and selection so the floating
-// toolbar and selection frame can hide.
+// atomicRowBlankClick is an unmodified click whose row is an image, divider, or
+// preview-only code block (such as MindMap) while the pointer landed in the
+// surrounding blank margin outside the block's interactive content area.
+// Shift-clicks stay selection extensions.
+func (s *Session) atomicRowBlankClick(idx int, pt ui.Point) bool {
+	if s.lastPressMods&ui.Shift != 0 || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
+		return false
+	}
+	b := &s.doc.Blocks[idx]
+	if b.Kind == model.BlockImage {
+		return s.imageRowBlankClick(idx, pt)
+	}
+	if b.Kind != model.BlockDivider && !s.isPreviewOnlyCodeBlock(idx) {
+		return false
+	}
+	if tr, ok := s.blockTextRect(b.ID); ok && tr.W > 0 && tr.H > 0 {
+		return pt.X < tr.X || pt.X > tr.X+tr.W || pt.Y < tr.Y || pt.Y > tr.Y+tr.H
+	}
+	r, ok := s.blockRect(b.ID)
+	if !ok || r.W <= 0 || r.H <= 0 {
+		return false
+	}
+	left := r.X + s.leftContentGutter() + float32(min(max(b.Indent, 0), 12))*s.indentStep()
+	right := r.X + r.W - s.rightContentInset()
+	if right < left {
+		return false
+	}
+	return pt.X < left || pt.X > right || pt.Y < r.Y || pt.Y > r.Y+r.H
+}
+
+// dismissImageBlockFocus drops image/atomic block focus and selection so the
+// floating toolbar and selection frame can hide.
 func (s *Session) dismissImageBlockFocus() {
+	s.clearMindMapFocus()
 	s.ClearFocus()
 	s.selAnchor = Position{}
 	s.selHead = Position{}
@@ -1578,10 +1609,12 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			return
 		}
 		if !readOnly && s.isAboveFirstVisibleBlock(pt.Y) {
-			if s.imageRowBlankClick(firstVis, pt) {
+			if s.atomicRowBlankClick(firstVis, pt) {
 				s.dismissImageBlockFocus()
 			} else {
+				s.clearOtherMindMapFocus(s.doc.Blocks[firstVis].ID)
 				s.FocusBlock(firstVis)
+				s.focusPreventScroll = true
 			}
 			s.scheduleRebuild(c)
 			return
@@ -1590,13 +1623,22 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			lastBlk := &s.doc.Blocks[lastVis]
 			switch lastBlk.Kind {
 			case model.BlockDivider, model.BlockImage, model.BlockTable, model.BlockCode, model.BlockRawHTML:
-				s.insertOrFocusBottomParagraph()
+				if s.insertOrFocusBottomParagraph() {
+					s.focusPreventScroll = true
+				}
+				if s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
+					s.clearOtherMindMapFocus(s.doc.Blocks[s.focusedBlock].ID)
+				} else {
+					s.clearMindMapFocus()
+				}
 			default:
 				endOff := s.blockSelectionLen(lastVis)
+				s.clearOtherMindMapFocus(lastBlk.ID)
 				s.focusedBlock = lastVis
 				s.selAnchor = Position{Block: lastVis, Offset: endOff}
 				s.selHead = s.selAnchor
 				s.focusPending = true
+				s.focusPreventScroll = true
 				s.selSyncPending = true
 				s.multiSelFocusPending = false
 			}
@@ -1608,11 +1650,12 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			return
 		}
 		if k := s.doc.Blocks[idx].Kind; k == model.BlockDivider || k == model.BlockImage || s.isPreviewOnlyCodeBlock(idx) {
-			if k == model.BlockImage && s.imageRowBlankClick(idx, pt) {
+			if s.atomicRowBlankClick(idx, pt) {
 				s.dismissImageBlockFocus()
 				s.scheduleRebuild(c)
 				return
 			}
+			s.clearOtherMindMapFocus(s.doc.Blocks[idx].ID)
 			s.FocusBlock(idx)
 			s.focusPreventScroll = true
 			if readOnly && !s.isMindMapBlock(idx) {
@@ -1628,11 +1671,12 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 	}
 
 	idx := clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
-	if !dragged && s.imageRowBlankClick(idx, pt) {
+	if !dragged && s.atomicRowBlankClick(idx, pt) {
 		s.dismissImageBlockFocus()
 		s.scheduleRebuild(c)
 		return
 	}
+	s.clearOtherMindMapFocus(s.doc.Blocks[idx].ID)
 	s.focusedBlock = idx
 	s.tableTextSelBlock = 0
 	if mode == mouseSelText && s.lastPressClicks < 3 && s.hasNonEmptySelection() {

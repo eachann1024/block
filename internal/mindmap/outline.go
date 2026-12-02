@@ -521,7 +521,12 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 	if !cb.ReadOnly {
 		// Dropping a row on the title makes it the first item under it.
 		if dragged, over := ui.DragOver[outlineDragItem](titleRow); over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), activeRoot) {
-			titleRow.Background(pal.Accent.Alpha(0.1)).Border(1, pal.Accent.Alpha(0.5))
+			titleRow.Background(pal.Accent.Alpha(0.1))
+			titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if r.W > 1 && r.H > 1 {
+					p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), theme.RadiusSM, 1)
+				}
+			})
 		}
 		if dropped, ok := ui.Drop[outlineDragItem](titleRow); ok {
 			st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: rootID, selEnd: int(DropInside)}
@@ -766,7 +771,14 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				}
 			}
 			if inRange && theme.GlassShellEnabled() {
-				bui.GlassListSelectedSurface(row)
+				g := pal.Glass(false)
+				row.Background(g.ListSelectedBG)
+				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					if r.W > 1 && r.H > 1 {
+						half := theme.GlassBorderWidth * 0.5
+						p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.RadiusSM, theme.GlassBorderWidth)
+					}
+				})
 			} else if inRange {
 				row.Background(pal.EditorSelectionBG())
 			} else if focused {
@@ -1087,19 +1099,29 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					ind.Left(left)
 				}
 
-				// Link jump button and hover/focus row-tail quick actions.
-				showActions := !cb.ReadOnly && (rowHovered || focused || taFocused || st.LinkNodeID == node.ID)
-				if hasLink || showActions {
-					trail := ui.Row(c.Key(fmt.Sprintf("mm-out-trail-%s-%d", id, node.ID))).
-						Height(theme.LineTitle).AlignItems(ui.Center).Gap(theme.Space2).
+				// Link jump button stays in-flow; hover/focus quick actions float over the right edge
+				// so the TextArea width never shrinks and re-wraps on hover/focus transitions.
+				if hasLink {
+					linkTrail := ui.Row(c.Key(fmt.Sprintf("mm-out-trail-%s-%d", id, node.ID))).
+						Height(theme.LineTitle).AlignItems(ui.Center).
 						Margin(0, 0, 0, theme.Space4).Shrink(0)
-					trail.Children(func() {
-						if hasLink {
-							st.renderOutlineLinkBadge(c, fmt.Sprintf("mm-out-link-%s-%d", id, node.ID), node, false, cb)
-						}
-						if showActions {
-							st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
-						}
+					linkTrail.Children(func() {
+						st.renderOutlineLinkBadge(c, fmt.Sprintf("mm-out-link-%s-%d", id, node.ID), node, false, cb)
+					})
+				}
+				showActions := !cb.ReadOnly && (rowHovered || focused || taFocused || st.LinkNodeID == node.ID)
+				if showActions {
+					rightOffset := theme.Space6
+					if hasLink {
+						rightOffset += theme.HeightMicro + theme.Space4
+					}
+					actOverlay := ui.Row(c.Key(fmt.Sprintf("mm-out-act-wrap-%s-%d", id, node.ID))).
+						Absolute().Top(theme.Space2).Right(rightOffset).
+						Height(theme.LineTitle).AlignItems(ui.Center).Gap(theme.Space2).
+						PaddingX(theme.Space2).Radius(theme.RadiusSM).
+						Background(pal.Paper.Alpha(0.92)).ZIndex(3)
+					actOverlay.Children(func() {
+						st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
 					})
 				}
 			})

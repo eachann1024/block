@@ -951,6 +951,9 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 		// 2. Control dock (scrubber + controls row).
 		if opts.HideVideo || player == nil {
+			if !opts.InLightbox && opts.HideVideo {
+				ui.Box(c.Key(opts.ID + "-dock-ph")).FillWidth().Height(InlineVideoDockHeight())
+			}
 			return
 		}
 		if opts.InLightbox && opts.ChromeHidden && !st.Scrubbing && !st.VolScrubbing && !st.SpeedMenuOpen && player.Playing() {
@@ -1308,6 +1311,16 @@ func renderVideoGlyphButton(c *ui.Context, id string, glyph *ui.SVG, tip, shortc
 		}
 	})
 	return btn
+}
+
+// InlineVideoDockHeight returns the exact height of the inline video control dock
+// (scrubber + controls row + top hairline border when GlassShell is disabled).
+func InlineVideoDockHeight() float32 {
+	h := theme.VideoScrubberHeight + theme.VideoControlBarHeight
+	if !theme.GlassShellEnabled() {
+		h += 1
+	}
+	return h
 }
 
 func renderVideoScrubber(

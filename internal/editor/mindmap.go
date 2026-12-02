@@ -117,6 +117,28 @@ func (s *Session) hasMindMapStateMatching(pred func(*mindmap.BlockState) bool) b
 	return false
 }
 
+func (s *Session) clearMindMapFocus() {
+	if s == nil || len(s.mindMapStates) == 0 {
+		return
+	}
+	for _, st := range s.mindMapStates {
+		if st != nil {
+			st.ClearFocus()
+		}
+	}
+}
+
+func (s *Session) clearOtherMindMapFocus(keepID model.BlockID) {
+	if s == nil || len(s.mindMapStates) == 0 {
+		return
+	}
+	for id, st := range s.mindMapStates {
+		if st != nil && id != keepID {
+			st.ClearFocus()
+		}
+	}
+}
+
 // HasMindMapFocus reports whether any live MindMap block currently owns keyboard focus.
 func (s *Session) HasMindMapFocus(c *ui.Context) bool {
 	return c != nil && s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {

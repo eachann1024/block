@@ -903,18 +903,19 @@ func (s *Session) videoCardPlaceholderHeight(b *model.Block, maxHeight float32) 
 		widthPct = b.ImageWidth
 	}
 	mediaW := s.mediaBlockWidth(b, widthPct)
+	dockH := appUi.InlineVideoDockHeight()
 	if mediaW <= 0 {
 		defaultH := theme.VideoPlaceholderHeight
 		if maxHeight > 0 && defaultH > maxHeight {
-			return maxHeight
+			defaultH = maxHeight
 		}
-		return defaultH
+		return defaultH + dockH
 	}
 	h := mediaW * aspect
 	if maxHeight > 0 && h > maxHeight {
 		h = maxHeight
 	}
-	return clampFloat32(h, 80, 2400)
+	return clampFloat32(h, 80, 2400) + dockH
 }
 
 func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
@@ -981,7 +982,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		} else if unavailable {
 			label = theme.Tr("视频无法播放", "Video unavailable")
 		}
-		cardH := s.videoPlaceholderHeight(b, theme.VideoMaxInlineHeight, 0, 0)
+		cardH := s.videoCardPlaceholderHeight(b, theme.VideoMaxInlineHeight)
 		card := ui.Column(c.Key(fmt.Sprintf("preview-video-card-%d", id))).FillWidth().
 			Height(cardH).Center().Gap(theme.Space10).
 			Padding(theme.Space16, theme.Space20).Background(pal.CodeBlockBG)
@@ -1034,7 +1035,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	// A card only waiting for player budget keeps the video's known height.
 	fallbackH := float32(64)
 	if !s.videoFailed[b.ImageSrc] && s.videoAspect[b.ImageSrc] > 0 {
-		fallbackH = s.videoPlaceholderHeight(b, 0, 0, 0)
+		fallbackH = s.videoCardPlaceholderHeight(b, 0)
 	}
 	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(fallbackH).PaddingX(theme.Space16).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Cursor(ui.CursorPointer)

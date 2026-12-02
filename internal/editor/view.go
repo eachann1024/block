@@ -1534,10 +1534,14 @@ func spanLinkAtOffset(b *model.Block, off int) string {
 
 func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
 	pal := theme.Ocean()
-	draft := b.PlainText()
+	origPlain := b.PlainText()
+	draft := origPlain
+	isDecorated := false
 	if dec, _, ok := s.matchBlockDecorator(b); ok {
+		isDecorated = true
 		draft = decoratorDisplayText(draft, dec)
 	}
+	decoratedOverride := isDecorated && draft != origPlain
 	st := s.richInputState(b.ID)
 
 	wrap := ui.Box(c.Key("edit-wrap")).FillWidth()
@@ -1587,10 +1591,19 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 			}
 		}
 
+		var richSpans []ui.Span
+		var richCodeRanges []appUi.RichCodeRange
+		if decoratedOverride {
+			blockLinks = nil
+		} else {
+			richSpans = s.buildPureDisplaySpans(b, fontSize, weight)
+			richCodeRanges = blockCodeRanges(b, fontSize)
+		}
+
 		in := appUi.RichInput(c, st, appUi.RichInputOptions{
 			Key:               "input",
 			Text:              draft,
-			Spans:             s.buildPureDisplaySpans(b, fontSize, weight),
+			Spans:             richSpans,
 			Font:              edFont,
 			FontSize:          fontSize,
 			FontWeight:        weight,
@@ -1613,7 +1626,7 @@ func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block
 			Caret:         s.selHead.Offset,
 			Bands:         s.blockHighlightBands(idx, b, pal, multiSel || s.toolbarPop == "comment"),
 			Links:         blockLinks,
-			CodeRanges:    blockCodeRanges(b, fontSize),
+			CodeRanges:    richCodeRanges,
 			CodeBG:        pal.InlineCodeBG,
 			CodeHoverBG:   pal.InlineCodeHoverBG,
 			CodeEditBG:    pal.InlineCodeEditBG,
@@ -2491,7 +2504,8 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				oldCode := draft
 				handle := *s.blockHandle(id)
 				svc := c.Services()
-				ta := ui.TextAreaBase(c.Key("code-input"), &draft).Lines(1, 500).FillWidth().
+				maxLines := max(500, strings.Count(draft, "\n")+10)
+				ta := ui.TextAreaBase(c.Key("code-input"), &draft).Lines(1, maxLines).FillWidth().
 					Padding(0).BorderWidth(0).Background(ui.Transparent).
 					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
@@ -2680,7 +2694,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 				spans, _ := s.cachedCodeSyntaxFor(id, b.Code, canon, dark)
 				var rt ui.Element
 				if len(spans) == 0 {
-					rt = ui.Text(c.Key("code-empty"), codePlaceholder).PreserveSpaces().
+					rt = ui.Text(c.Key("code-empty"), codePlaceholder).PreserveSpaces().SingleLine().
 						Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(pal.Placeholder).FillWidth()
 					if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
 						selFill := pal.EditorSelectionBG()
@@ -3839,7 +3853,7 @@ func (s *Session) imagePlaceholderHeight(b *model.Block, widthPct float32) float
 	if imgW <= 0 {
 		return defaultH
 	}
-	return clampFloat32(imgW*aspect, defaultH, 2400)
+	return clampFloat32(imgW*aspect, s.scale(24), 2400)
 }
 
 func (s *Session) videoPlaceholderHeight(b *model.Block, maxHeight float32, vw, vh int) float32 {

@@ -171,10 +171,20 @@ func (s *Session) tryBlankMarginInsert(wx, wy float32) bool {
 		return false
 	}
 	if s.isAboveFirstVisibleBlock(wy) {
-		return s.insertTopParagraph()
+		if s.insertTopParagraph() {
+			s.clearMindMapFocus()
+			s.focusPreventScroll = true
+			return true
+		}
+		return false
 	}
 	if s.isBelowLastVisibleBlock(wy) {
-		return s.insertOrFocusBottomParagraph()
+		if s.insertOrFocusBottomParagraph() {
+			s.clearMindMapFocus()
+			s.focusPreventScroll = true
+			return true
+		}
+		return false
 	}
 	return false
 }

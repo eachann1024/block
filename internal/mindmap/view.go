@@ -748,6 +748,26 @@ func (st *BlockState) cancelViewFocus() {
 	st.CanvasHandle.CancelFocus()
 }
 
+// ClearFocus releases any active or pending keyboard focus inside this MindMap block
+// without scrolling the note or discarding node data.
+func (st *BlockState) ClearFocus() {
+	if st == nil {
+		return
+	}
+	st.cancelViewFocus()
+	st.EditFocusPending = false
+	st.FindFocusPending = false
+	st.LinkFocusPending = false
+	st.OutlineFocusPending = false
+	st.OutlineHandle.CancelFocus()
+	st.SourceHandle.CancelFocus()
+	st.EditHandle.CancelFocus()
+	st.FindHandle.CancelFocus()
+	st.FindBarHandle.CancelFocus()
+	st.LinkHandle.CancelFocus()
+	st.LinkPanelHandle.CancelFocus()
+}
+
 // focusCanvas hands keyboard focus back to the active view (Map canvas,
 // outline row, or source) on the next frame, always without scrolling the note.
 func (st *BlockState) focusCanvas(c *ui.Context, cb Callbacks) {
@@ -3461,9 +3481,6 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
-		if st.lastInlineFocused {
-			card.Border(1, borderCol)
-		}
 	} else {
 		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, borderCol)
 	}
@@ -3471,10 +3488,13 @@ func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg 
 		st.inlineCardRect = cr
 		st.inlineCardRectValid = true
 	}
-	card.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W > 0 && r.H > 0 {
 			st.inlineCardRect = r
 			st.inlineCardRectValid = true
+		}
+		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
+			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent, theme.RadiusMenuG, 1)
 		}
 		if bui.IsProbeEnabled() {
 			bui.RecordBounds("mm-card-"+id, r)

@@ -5,6 +5,7 @@ import (
 	"math/bits"
 	"slices"
 
+	"block/internal/codepreview"
 	"block/internal/model"
 )
 
@@ -278,13 +279,26 @@ func (s *Session) estimateVirtBlockHeight(b *model.Block) float32 {
 	case model.BlockDivider:
 		return s.scale(24)
 	case model.BlockCode:
+		canon := codepreview.CanonicalLanguage(b.Language)
+		if canon == "mindmap" {
+			cfg := s.effectiveMindMapConfig()
+			h := cfg.InlineHeightDIP()
+			if h <= 0 {
+				h = 360
+			}
+			return s.scale(h + 84)
+		}
 		lines := 1
 		for i := 0; i < len(b.Code); i++ {
 			if b.Code[i] == '\n' {
 				lines++
 			}
 		}
-		return s.scale(36) + float32(lines)*s.scale(20)
+		est := s.scale(36) + float32(lines)*s.scale(20)
+		if codepreview.IsPreviewLanguage(canon) && !b.ShowSource && est < s.scale(180) {
+			return s.scale(180)
+		}
+		return est
 	case model.BlockImage:
 		return s.scale(240)
 	case model.BlockTable:
