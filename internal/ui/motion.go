@@ -395,6 +395,30 @@ func ModalSpringTransition() ui.ElementTransition {
 // bloom out of the control that opened them.
 var popoverOpenAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 280 * time.Millisecond, Bounce: 0.14}}
 
+// menuHoverMatch is the identity the hover pill of a menu row shares with the
+// pill of the row hovered a frame before, so it slides from there.
+type menuHoverMatch struct{}
+
+var hoverSlideAnim = ui.Animation{Spring: ui.SpringOptions{Duration: 220 * time.Millisecond}}
+
+// MenuHoverPillTransition slides a menu's hover highlight from the row the
+// pointer or keyboard left to the one it reached, as macOS 26 menus do; with
+// nothing to slide from it fades in.
+func MenuHoverPillTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Match:        menuHoverMatch{},
+		Colors:       true,
+		Animation:    &hoverSlideAnim,
+		ExitDuration: 90 * time.Millisecond,
+		ExitEase:     motionEase,
+		Enter:        &ui.Motion{Opacity: 0},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
+}
+
 // PopoverSpringTransition animates anchored menus, Model Deck, Font Picker, and toolbars:
 // they bloom in from slightly smaller and softly blurred, and shrink away on close.
 func PopoverSpringTransition() ui.ElementTransition {

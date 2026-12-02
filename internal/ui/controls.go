@@ -710,6 +710,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		cursor = ui.CursorDefault
 	}
 	glassMode := theme.GlassShellEnabled()
+	hoverPill := ui.Transparent
 	menuItemH := menuItemHeight()
 	menuItemRad := theme.RadiusSM
 	if glassMode {
@@ -746,6 +747,10 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		}
 		fg = pal.GlassTextColor(fg, bg)
 		muted = pal.TextSecondary
+		// A plain hover paints a pill that slides between rows instead of the row's own fill.
+		if hovered && !pressed && !item.Checked && !item.Danger && !theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			hoverPill, bg = bg, ui.Transparent
+		}
 		applyGlassControlColors(row, pal, c.Preferences(), bg, ui.Transparent)
 		glassControlFocus(row, pal, bg)
 	} else {
@@ -758,6 +763,10 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		row.Opacity(theme.DisabledOpacity)
 	}
 	row.Children(func() {
+		if hoverPill.A > 0 {
+			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).Transition(MenuHoverPillTransition())
+		}
 		if item.Icon != nil || item.CustomIcon != nil {
 			var ic theme.IconColors
 			lit := active || item.Checked
