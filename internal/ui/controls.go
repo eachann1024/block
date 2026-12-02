@@ -766,7 +766,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	row.Children(func() {
 		if hoverPill.A > 0 {
 			ui.Box(c.Key("menu-hover-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).Transition(MenuHoverPillTransitionFor(item.HoverScope))
+				Radius(menuItemRad).Background(hoverPill).IgnoreInput(true).ZIndex(-1).Transition(MenuHoverPillTransitionFor(item.HoverScope))
 		}
 		if item.Icon != nil || item.CustomIcon != nil {
 			var ic theme.IconColors

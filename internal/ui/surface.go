@@ -394,7 +394,7 @@ func SlidingSelectionPill(c *ui.Context, match any) ui.Element {
 	g := theme.Ocean().Glass(false)
 	return ui.Box(c.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Radius(theme.RadiusListG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
-		IgnoreInput(true).Transition(SelectionPillTransition(match))
+		IgnoreInput(true).ZIndex(-1).Transition(SelectionPillTransition(match))
 }
 
 // GroupCardSurface styles el as a Liquid Glass grouped block: one solid card per

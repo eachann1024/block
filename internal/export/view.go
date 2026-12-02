@@ -1216,7 +1216,7 @@ func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 	g := theme.Ocean().Glass(false)
 	return ui.Box(ctx.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 		Radius(theme.RadiusMenuG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
-		IgnoreInput(true).Transition(internalui.SelectionPillTransition(match))
+		IgnoreInput(true).ZIndex(-1).Transition(internalui.SelectionPillTransition(match))
 }
 
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
