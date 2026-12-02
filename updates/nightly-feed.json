@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T08:27:03.565Z",
-  "latest_version": "1.0.1006",
-  "latest_tag": "v1.0.1006",
+  "updated_at": "2026-12-02T08:39:41.863Z",
+  "latest_version": "1.0.1007",
+  "latest_tag": "v1.0.1007",
   "releases": [
+    {
+      "version": "1.0.1007",
+      "tag": "v1.0.1007",
+      "published_at": "2026-12-02T08:39:41Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1007",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "导入导出：新增主题专属装饰挂钩和导出预览工具，并提供内置全块示例。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Import & Export: Theme specific decoration hooks and an export preview tool with examples for every built in block are now available."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1007/block-macos-arm64.dmg",
+          "size": 25357209,
+          "sha256": "042ccd098b26ec0b42df18c0c2b9c2960dfb6a618f0c3ea4d69ff72ba782ef3b"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1007/block-macos-x64.dmg",
+          "size": 27545827,
+          "sha256": "2adf7c8f569ce9664310d2f457961a7cd47209c0d2756fe1dd79750dd7a2d1c9"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1007/block-windows-x64-setup.exe",
+          "size": 22530221,
+          "sha256": "ac6d439a8c278115a9a0bb458dcb9602ec2dec262f3a29a216cf294d55ca654c"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1007/block-linux-x64.deb",
+          "size": 17718898,
+          "sha256": "c9c188254902facf4b8b22585e9bbbf8abea7e20e133914574c9ccdaeac43074"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1007/block-linux-x64.AppImage",
+          "size": 32319992,
+          "sha256": "9624e30121632fec93e0f05c10621afcfdb36d9aadda0e59be16b5f82739210d"
+        }
+      ]
+    },
     {
       "version": "1.0.1006",
       "tag": "v1.0.1006",
@@ -34,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-macos-arm64.dmg",
-          "size": 25356155,
-          "sha256": "dafb807284850aff41610c1c2622da1a9687f9de5d8b7d7d39d88864b557501f"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-macos-x64.dmg",
-          "size": 27541544,
-          "sha256": "43f51644546bc888d09aef9f781feeb390455688e570cf80a36d5c5323bd231f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-windows-x64-setup.exe",
-          "size": 22529163,
-          "sha256": "cc216070ed5a1258fd393004afb040fe06e95d0f43d4c6a012723edc166725e3"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-linux-x64.deb",
-          "size": 17717448,
-          "sha256": "ec863ba3e33160f93979a75dd88d213be7744a057555489e8bd84d78e1f8aedb"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1006/block-linux-x64.AppImage",
-          "size": 32319992,
-          "sha256": "6093055c66684dacc8f788cef831191b3289fab9bbaafa1360508234bf96f097"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1005",
@@ -1865,33 +1892,6 @@
         ],
         "improvements": [
           "Settings: Anonymous usage statistics have been moved, and About Block now includes a link to the privacy policy."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.956",
-      "tag": "v1.0.956",
-      "published_at": "2026-11-27T10:23:19Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.956",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "表格：列和行手柄菜单更加简洁易用。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Tables: The column and row handle menus are simpler to use."
         ],
         "fixes": [],
         "other": []
