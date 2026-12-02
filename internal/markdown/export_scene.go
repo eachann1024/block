@@ -167,6 +167,8 @@ type paintedBlock struct {
 	fileName    string
 	fileInfo    string
 	calloutKind model.CalloutKind
+	headLevel   int
+	headOrd     int
 }
 
 type paintedTable struct {
@@ -219,6 +221,8 @@ type exportScene struct {
 	blocks       []paintedBlock
 	footer       footerScene
 	vars         templateVars
+	titleText    string
+	now          time.Time
 }
 
 type spanStyleOpts struct {
@@ -1243,6 +1247,9 @@ func appendSceneBlocks(
 				st.h3Count++
 			}
 			pb, topGap, afterGap := buildPaintedHeading(b, lvl, st.h2Count, st.h3Count, bx, y, avail, pal, legacy, i == 0 && suppressFirstHeadingGap)
+			pb.headLevel = lvl
+			pb.headOrd = st.h2Count
+			pb.rawSpans = b.Spans
 			y = pb.y + pb.h + afterGap
 			lastGap = afterGap
 			_ = topGap

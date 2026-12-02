@@ -16,7 +16,7 @@ func applyBlockStyles(s *PaperThemeSpec) {
 	case model.ExportThemeMono:
 		ink, grey := rgbHex(0x111111), rgbHex(0x7a776f)
 		paper := rgbHex(0xfaf8f3)
-		st.Sub = SubHeadStyle{Prefix: "§  ", PrefixColor: grey, PrefixFont: fontSerif, Size: 18, Weight: 600}
+		st.Sub = SubHeadStyle{Prefix: "§ ", PrefixColor: rgbHex(0x9a968c), PrefixFont: fontSerif, Size: 19, Weight: 600}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"○ 提示", "◐ 技巧", "● 重要", "警告", "当心"},
 			LabelPos: CalloutLabelColumn, LabelW: 84, LabelFamily: fontSans, LabelSize: 12, LabelTrack: 0.14, LabelWeight: 500,
@@ -34,7 +34,7 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		in.StrikeColor, in.UnderColor, in.UnderThick = grey, ink, 0.5
 		in.CodeBG, in.CodeFG, in.CodeRadius = rgbaHex(0x111111, 0.06), ink, -1
 		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbHex(0x1c1b19), BorderW: 0.5, Radius: 0.01,
-			Caption: true, CaptionPrefix: "图 {n} · ", CaptionFamily: fontSerif, CaptionItalic: true, CaptionColor: grey, CaptionCenter: true}
+			Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i} · ", CaptionFamily: fontSerif, CaptionItalic: true, CaptionColor: grey, CaptionCenter: true}
 
 	case model.ExportThemeJournal:
 		brown := rgbHex(0x6b5b44)
@@ -97,9 +97,8 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		ls.TodoBorder, ls.TodoCheck, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = ink, red, 0.01, rgbHex(0x5a5244), true
 		in.StrikeColor, in.UnderColor = red, ink
 		in.CodeBG, in.CodeRadius = rgbaHex(0xffffff, 0.35), -1
-		st.Divider = DividerStyle{Kind: DividerText, Text: "❦", Track: 1, Color: rgbHex(0x5a5244)}
 		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbHex(0x23201b), BorderW: 0.5, Radius: 0.01,
-			Caption: true, CaptionPrefix: "图 · ", CaptionFamily: fontSerif, CaptionColor: rgbHex(0x5a5244)}
+			Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i} · ", CaptionFamily: fontSerif, CaptionColor: rgbHex(0x5a5244)}
 
 	case model.ExportThemePoster:
 		ink, orange, paper := rgbHex(0x141414), rgbHex(0xe2471b), rgbHex(0xf2efe9)
