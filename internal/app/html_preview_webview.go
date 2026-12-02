@@ -1204,7 +1204,7 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 }
 
 // Render displays the native preview WebView for surf, or a themed placeholder when headless or unavailable.
-func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, topRadius float32, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
 	if c == nil || surf == nil {
 		return
 	}
@@ -1249,7 +1249,7 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().Radius(topRadius, topRadius, 0, 0)
+		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill()
 	})
 }
 

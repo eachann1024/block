@@ -1485,7 +1485,7 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 }
 
 // RenderHTMLPreview renders the native WebView preview (or headless placeholder) for a WebView-backed TabSurface.
-func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface, topRadius float32) {
+func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface) {
 	if w == nil || w.htmlPreviewCtrl == nil || surf == nil {
 		return
 	}
@@ -1523,7 +1523,7 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 			w.RequestRedraw()
 		}
 	}
-	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, topRadius, onOpenBrowser, onSwitchSource)
+	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, onOpenBrowser, onSwitchSource)
 }
 
 func (w *Workspace) activePluginStage() *plugins.ActiveStage {
@@ -7349,21 +7349,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
 							hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
 							editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
-							var previewTop, nativePreviewRadius float32
+							var previewTop float32
 							if glassShell && !editorHandlesTopClear {
-								switch {
-								case activeStage == nil && !hasTopBanner && useWebView && tbSurface == SurfaceHTML:
-									// The paper's scroll edge fades the native page under the capsules.
-									if c.Preferences().ReduceTransparency {
-										mainCol.Padding(theme.GlassTopOverlayClear+theme.Space8, 0, 0, 0)
-									} else {
-										// The native layer also needs the paper's rounded top corners.
-										nativePreviewRadius = cardRad - theme.GlassBorderWidth
-									}
-								case activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)):
+								if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)) {
 									previewTop = theme.GlassTopOverlayClear
-								default:
-									mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+								} else {
+									topClear := theme.GlassTopOverlayClear
+									if c.Preferences().ReduceTransparency {
+										topClear += theme.Space8
+									}
+									mainCol.Padding(topClear, 0, 0, 0)
 								}
 							}
 							mainCol.Children(func() {
@@ -7416,7 +7411,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											w.pluginUI.setEditorFocus(activeTab, false)
 										}
 										if useWebView {
-											w.RenderHTMLPreview(c, paperPal, activeSurf, nativePreviewRadius)
+											w.RenderHTMLPreview(c, paperPal, activeSurf)
 										} else {
 											activeSurf.Render(
 												c, previewTop,
