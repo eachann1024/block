@@ -1,10 +1,76 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T16:25:05.404Z",
-  "latest_version": "1.0.1015",
-  "latest_tag": "v1.0.1015",
+  "updated_at": "2026-12-02T17:46:41.017Z",
+  "latest_version": "1.0.1016",
+  "latest_tag": "v1.0.1016",
   "releases": [
+    {
+      "version": "1.0.1016",
+      "tag": "v1.0.1016",
+      "published_at": "2026-12-02T17:46:40Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1016",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "插件商店：下架 block-file-icons，并为已安装的下架插件显示已下架标识与卸载引导。"
+        ],
+        "improvements": [],
+        "fixes": [
+          "编辑器：清除继承的 UI 字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
+          "标题栏：在玻璃胶囊与下方弹出菜单之间留出 6px 的呼吸空隙。",
+          "界面：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Plugin Store: Delisted block-file-icons and added a delisted badge with uninstall guidance for already-installed delisted plugins."
+        ],
+        "improvements": [],
+        "fixes": [
+          "Editor: Fixed an issue where Inter characters rendered as boxes in embedded views by clearing inherited UI font features.",
+          "Titlebar: Added a 6px spacing gap between the glass pill and the popup menu below it.",
+          "Interface: Removed the color band and divider line in the top titlebar of the mind map outline and similar views in glass mode."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-macos-arm64.dmg",
+          "size": 25758610,
+          "sha256": "58137ce26e42cbab1ff16742b71728159bfc10b2f9d2d81c032f7c02687226f0"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-macos-x64.dmg",
+          "size": 28038172,
+          "sha256": "d67766f2c69e4c3ec1ca422c792866b2ee8afb49a57edfcdd6ca170e24a1f91c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-windows-x64-setup.exe",
+          "size": 22955748,
+          "sha256": "85f2e546ab0dda5c63611f145357b46a7bfa8c0939d54104105863160e15c30c"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-linux-x64.deb",
+          "size": 18046694,
+          "sha256": "dc262d0720025f8b2727007d1968860110a72b9ef5ed77cfb816ef6744fa9404"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-linux-x64.AppImage",
+          "size": 32700920,
+          "sha256": "bf5930cf226c6b78953410f1f797816d1a50603ba386ec293ed51a6cd8aeb64a"
+        }
+      ]
+    },
     {
       "version": "1.0.1015",
       "tag": "v1.0.1015",
@@ -40,38 +106,7 @@
           "Plugin API: Block no longer supports title bar plugins."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-macos-arm64.dmg",
-          "size": 25756427,
-          "sha256": "77eefd043e963ae97614c4672993cf75925a37280f29196967188041d4d08bbd"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-macos-x64.dmg",
-          "size": 28034913,
-          "sha256": "946135e781f8730e07a4b7b2a8bba424a63d9642b565d8309ccfab2b41f2dcad"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-windows-x64-setup.exe",
-          "size": 22952063,
-          "sha256": "25926c4ed7c4a4e620c48088b3899eb00ce2b7f4bfeecbc167cd536cfdb22700"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-linux-x64.deb",
-          "size": 18042256,
-          "sha256": "6aac3f7c84d1e630e4d8172f7464541fdc9efe515a80412c18720406c8743307"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1015/block-linux-x64.AppImage",
-          "size": 32705016,
-          "sha256": "a57eda321f9f363ac9e77c4bf7a6c3c96fa85dc514e25d71f8af05ba3ac09959"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1014",
@@ -2022,33 +2057,6 @@
           "Notebooks: Each notebook now has a durable ID, and replaced stashes are stored outside the notebook."
         ],
         "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.966",
-      "tag": "v1.0.966",
-      "published_at": "2026-11-27T16:59:28Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.966",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "自动更新：macOS 更新会在后台预先准备，重启后安装更快。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Updates: macOS updates now prepare in the background, making restart-to-update faster."
-        ],
         "fixes": [],
         "other": []
       },
