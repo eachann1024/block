@@ -390,10 +390,15 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	}
 
 	padTop, padBottom := float32(0), theme.Space4
+	inset := theme.AIComposerInset
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		inset = theme.GlassShellPad
+	}
 	if below {
 		padTop, padBottom = theme.Space4, 0
 	}
-	wrap := ui.Column(cUI.Key("ai-picker-wrap")).FillWidth().Padding(padTop, theme.AIComposerInset, padBottom, theme.AIComposerInset).
+	wrap := ui.Column(cUI.Key("ai-picker-wrap")).FillWidth().Padding(padTop, inset, padBottom, inset).
 		Transition(probeSafeTransition(bui.PopoverSpringTransition()))
 	if fullscreen {
 		wrap.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
@@ -461,7 +466,14 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				} else if hovered {
 					bg = ais.HoverBG
 				}
-				bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+				if glassShell && isSel {
+					bui.GlassListSelectedSurface(row)
+				} else {
+					bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+					if glassShell {
+						row.Radius(theme.RadiusListG)
+					}
+				}
 				bui.TactileCard(row, hovered, pressed, false, false)
 				bui.Probe(row, rowID)
 				row.Children(func() {
@@ -485,7 +497,10 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 						if pickQ != "" && len(labelMarks) == 0 {
 							hintMarks = fuzzy.HighlightRanges(it.hint, pickQ)
 						}
-						bui.HighlightedText(cUI, it.hint, hintMarks, theme.FontBody, 0, pal.TextSecondary, pal.SearchHighlight).Shrink(0)
+						hint := bui.HighlightedText(cUI, it.hint, hintMarks, theme.FontBody, 0, pal.TextSecondary, pal.SearchHighlight).Shrink(0)
+						if glassShell {
+							hint.Shrink(1).MinWidth(0)
+						}
 					}
 					if it.kind == pickFolder {
 						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), active)
@@ -502,6 +517,9 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 					c.mu.Unlock()
 				}
 			}).FillWidth().Height(listH)
+			if glassShell {
+				pickerListEl.PaddingX(theme.MenuPadding)
+			}
 			bui.AutoHideScrollbars(cUI, pickerListEl)
 		})
 	})
@@ -542,14 +560,15 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		ph = theme.Tr("继续追问…", "Ask a follow-up…")
 	}
 
-	padTop := theme.Space8
-	if theme.GlassShellEnabled() {
-		padTop = theme.GlassGroupGap
+	glassShell := theme.GlassShellEnabled()
+	padTop, inset := theme.Space8, theme.AIComposerInset
+	if glassShell {
+		padTop, inset = theme.GlassGroupGap, theme.GlassShellPad
 	}
 	if pickerOpen && !centered {
 		padTop = 0
 	}
-	outer := ui.Column(cUI.Key("ai-composer-outer")).FillWidth().Padding(padTop, theme.AIComposerInset, theme.AIComposerInset, theme.AIComposerInset)
+	outer := ui.Column(cUI.Key("ai-composer-outer")).FillWidth().Padding(padTop, inset, inset, inset)
 	if fullscreen {
 		outer.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}
@@ -558,7 +577,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	var deckAnchor ui.Element
 	outer.Children(func() {
 		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Padding(theme.Space12).Gap(theme.Space8)
-		if theme.GlassShellEnabled() {
+		if glassShell {
 			bui.GlassAIInputSurface(shell, shell.FocusWithin())
 		} else {
 			shell.Radius(theme.RadiusXL).Background(ais.ComposerBG)
@@ -619,6 +638,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			inputEl.OnPaste(func(string) bool {
 				return c.handleComposerPaste(svc)
 			})
+			bui.GlassInputEditMenu(inputEl)
 
 			composingNow := inputEl.Composing()
 			inputEl.OnTextKey(func(k ui.TextKey) bool {
@@ -731,7 +751,11 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			actionsRow.Children(func() {
 				deckAnchor = c.renderDeckTrigger(cUI, pal)
 
-				ui.Row(cUI).AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+				actionButtons := ui.Row(cUI).AlignItems(ui.Center).Gap(theme.Space4)
+				if glassShell {
+					actionButtons.Shrink(0)
+				}
+				actionButtons.Children(func() {
 					if onPickAttachments != nil {
 						attachTip := theme.Tr("添加图片或文件", "Attach image or file")
 						attachBtn := bui.IconButton(cUI, icons.Image, bui.IconButtonOptions{
@@ -743,6 +767,9 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 							IconSize:     theme.IconInline,
 							Disabled:     busy,
 						})
+						if glassShell {
+							bui.GlassControlSurface(attachBtn, !busy && attachBtn.Hovered(), !busy && attachBtn.Pressed(), false)
+						}
 						if attachBtn.Clicked() {
 							onPickAttachments()
 						}
@@ -854,15 +881,25 @@ func (c *Controller) renderSelectionChip(cUI *ui.Context, pal theme.Palette, sel
 	if sel == nil {
 		return
 	}
+	glassShell := theme.GlassShellEnabled()
 	label := selectionExcerpt(sel, 16)
 	chip := bui.ChipSurface(ui.Row(cUI.Key("ai-selection-chip")), false)
+	if glassShell {
+		if sel.PlainPreview != "" {
+			label = sel.PlainPreview
+		}
+		bui.GlassControlSurface(chip, chip.Hovered(), false, false).MaxWidthPercent(100).MinWidth(0)
+	}
 	bui.Probe(chip, "ai-selection-chip")
 	if sel.PlainPreview != "" {
 		bui.Tooltip(cUI, chip, sel.PlainPreview)
 	}
 	chip.Children(func() {
 		icons.Draw(cUI, icons.Quote, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-		ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+		preview := ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+		if glassShell {
+			preview.Shrink(1).MinWidth(0).Ellipsis("…")
+		}
 		xBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 			ID:       "ai-selection-chip-x",
 			Label:    theme.Tr("移除选中内容", "Remove selection"),
@@ -894,7 +931,11 @@ func (c *Controller) renderDraftChip(cUI *ui.Context, pal theme.Palette, id stri
 		border = pal.BtnBorder
 		bg = ais.HoverBG
 	}
-	bui.AnimateSurfaceColors(chip, bg, border, true)
+	if theme.GlassShellEnabled() {
+		bui.GlassControlSurface(chip, hovered, false, false)
+	} else {
+		bui.AnimateSurfaceColors(chip, bg, border, true)
+	}
 	chip.Children(func() {
 		icons.DrawAnimated(cUI, ic, theme.IconAction, pal.DuoIconColors(pal.Accent), hovered)
 		ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
@@ -952,10 +993,14 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		maxTrigW = min(max(panelW-68, 140), 340)
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	ais := pal.AISurface()
-	btn := ui.ButtonBase(cUI.Key("ai-deck-trigger")).Height(theme.AIComposerActionSize).PaddingX(theme.Space6).Gap(theme.Space4).Margin(0, 0, 0, -theme.Space6).
-		MaxWidth(maxTrigW).Shrink(1).MinWidth(0).
+	btn := ui.ButtonBase(cUI.Key("ai-deck-trigger")).Height(theme.AIComposerActionSize).PaddingX(theme.Space6).Gap(theme.Space4).
+		Shrink(1).MinWidth(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(label)
+	if !glassShell {
+		btn.Margin(0, 0, 0, -theme.Space6).MaxWidth(maxTrigW)
+	}
 	bui.Tooltip(cUI, btn, tipText)
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
@@ -967,7 +1012,11 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	} else if hovered {
 		bg = ais.HoverBG
 	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	if glassShell {
+		bui.GlassControlSurface(btn, hovered, pressed, open).PaddingX(theme.Space8)
+	} else {
+		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	bui.TactileCard(btn, hovered, pressed, false, false)
 	if b := btn.Bounds(); b.W > 0 {
 		c.mu.Lock()

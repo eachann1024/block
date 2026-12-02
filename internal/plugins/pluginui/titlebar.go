@@ -271,7 +271,12 @@ func (c *Controller) renderPluginTitlebarTrailing(
 	vpW, _ := ctx.Size()
 	narrowTitlebar := vpW > 0 && vpW < 860
 
-	ui.Row(ctx.Key("plugin-tb-controls-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	controls := ui.Row(ctx.Key("plugin-tb-controls-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell && vpW > 0 {
+		controls.MaxWidth(vpW * 0.52).MinWidth(0).Gap(theme.Space4)
+	}
+	controls.Children(func() {
 		hasLeadingContent := false
 
 		// ② Status slot: strictly 1 item following priority:
@@ -317,9 +322,14 @@ func (c *Controller) renderPluginTitlebarTrailing(
 		switch {
 		case uninstBusy:
 			hasLeadingContent = true
-			ui.Row(ctx.Key("plugin-tb-uninstalling-" + pluginID)).Height(theme.HeightChrome).PaddingX(theme.Space8).
-				Gap(theme.Space6).Radius(theme.RadiusSM).Background(pal.DangerSurface).
-				AlignItems(ui.Center).Shrink(0).Children(func() {
+			status := ui.Row(ctx.Key("plugin-tb-uninstalling-" + pluginID)).Height(theme.HeightChrome).PaddingX(theme.Space8).
+				Gap(theme.Space6).Radius(theme.RadiusSM).AlignItems(ui.Center).Shrink(0)
+			if glassShell {
+				bui.GlassControlSurface(status, false, false, false).Height(theme.GlassCapsuleBtnSize)
+			} else {
+				status.Background(pal.DangerSurface)
+			}
+			status.Children(func() {
 				ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Danger).Label(theme.Tr("卸载中", "Uninstalling"))
 				ui.Text(ctx, theme.Tr("卸载中…", "Uninstalling…")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightControl).TextColor(pal.Danger).SingleLine()
@@ -455,7 +465,12 @@ func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, d
 	case hov:
 		bg = fg.Alpha(0.14)
 	}
-	bui.AnimateSurfaceColors(btn, bg, bd, hasBD)
+	if theme.GlassShellEnabled() {
+		bui.GlassControlSurface(btn, hov, prs, open).Height(theme.GlassCapsuleBtnSize)
+		fg = pal.GlassTextColor(fg, pal.Glass(false).ControlBG)
+	} else {
+		bui.AnimateSurfaceColors(btn, bg, bd, hasBD)
+	}
 	bui.TactileButton(btn, hov, prs, false)
 	if !open && detail != "" {
 		bui.Tooltip(ctx, btn, theme.Tr("点击查看失败原因", "Click to view error details"))
@@ -570,7 +585,17 @@ func renderTitlebarGhostAction(ctx *ui.Context, opts titlebarGhostActionOpts) ui
 			fg = pal.Text
 		}
 	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		btn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).Shrink(1).MinWidth(0)
+		if hov || prs || btn.Focused() {
+			bui.GlassControlSurface(btn, hov, prs, false)
+		}
+		fg = pal.GlassTextColor(fg, pal.Glass(false).ControlBG)
+		bui.Tooltip(ctx, btn, opts.Label)
+	} else {
+		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	bui.TactileButton(btn, hov, prs, opts.Disabled)
 	if opts.Disabled {
 		btn.Opacity(theme.DisabledOpacity)
@@ -581,8 +606,13 @@ func renderTitlebarGhostAction(ctx *ui.Context, opts titlebarGhostActionOpts) ui
 		} else if opts.LeadingCustom != nil {
 			opts.LeadingCustom(theme.IconInline, pal.DuoIconColors(fg), hov || prs)
 		}
-		ui.Text(ctx, opts.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).MaxWidth(150).SingleLine().Ellipsis("…")
+		label := ui.Text(ctx, opts.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…")
+		if glassShell {
+			label.Shrink(1).MinWidth(0)
+		} else {
+			label.MaxWidth(150)
+		}
 	})
 	if opts.ID != "" {
 		bui.Probe(btn, opts.ID)
@@ -710,15 +740,25 @@ func (c *Controller) renderRunningActionPill(
 	} else if hov {
 		bg = pal.ShellChrome().Hover
 	}
-	bui.AnimateSurfaceColors(pill, bg, ui.Transparent, false)
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		bui.GlassControlSurface(pill, hov, prs, true).Height(theme.GlassCapsuleBtnSize).Shrink(1).MinWidth(0)
+	} else {
+		bui.AnimateSurfaceColors(pill, bg, ui.Transparent, false)
+	}
 	if canCancel {
 		bui.TactileButton(pill, hov, prs, false)
 		bui.Tooltip(ctx, pill, theme.Tr("点击取消当前任务", "Click to cancel task"))
 	}
 	pill.Children(func() {
 		ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Accent).Label(verb)
-		ui.Text(ctx, verb).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(pal.Accent).MaxWidth(150).SingleLine().Ellipsis("…")
+		label := ui.Text(ctx, verb).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine().Ellipsis("…")
+		if glassShell {
+			label.Shrink(1).MinWidth(0)
+		} else {
+			label.MaxWidth(150)
+		}
 		if progressText != "" {
 			ui.Text(ctx, progressText).Font("monospace").FontSize(theme.FontSmall).
 				FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).TextColor(pal.Accent).SingleLine().Shrink(0)
@@ -735,6 +775,9 @@ func (c *Controller) renderRunningActionPill(
 			}
 			chip := ui.Box(ctx).Size(theme.PluginCancelChipSize, theme.PluginCancelChipSize).
 				Radius(theme.RadiusSM).Center().Shrink(0)
+			if glassShell {
+				chip.Radius(theme.RadiusPill)
+			}
 			bui.AnimateSurfaceColors(chip, chipBG, ui.Transparent, false)
 			chip.Children(func() {
 				ui.Box(ctx).Size(theme.PluginCancelStopSize, theme.PluginCancelStopSize).
@@ -769,6 +812,10 @@ func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, d
 		opts.ChromeHover = true
 		opts.Size = theme.HeightChrome
 		opts.Radius = theme.RadiusSM
+		if theme.GlassShellEnabled() {
+			opts.Size = theme.GlassCapsuleBtnSize
+			opts.Radius = theme.RadiusPill
+		}
 	}
 	btn := bui.IconButton(ctx, icons.More, opts)
 	if open {
@@ -883,7 +930,11 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 		if copied {
 			copyLabel = theme.Tr("已复制", "Copied")
 		}
-		ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+		actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center)
+		if theme.GlassShellEnabled() {
+			actions.Wrap().Gap(theme.Space6)
+		}
+		actions.Children(func() {
 			copyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-"+pluginID, copyLabel)
 			if copyBtn.Clicked() {
 				ctx.Services().WriteClipboard(detail)
@@ -913,6 +964,9 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 }
 
 func renderPopoverTextLink(ctx *ui.Context, id, label string) ui.Element {
+	if theme.GlassShellEnabled() {
+		return bui.SettingsTextAction(ctx, id, label, nil).Height(theme.HeightMicro)
+	}
 	pal := theme.Ocean()
 	btn := ui.ButtonBase(ctx.Key(id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
 		Radius(theme.RadiusXS).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)

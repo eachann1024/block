@@ -301,8 +301,14 @@ func renderPageCardsWithScope(
 					if hasBadge || hasMeta || cd.Collapsible || mergedChecklist {
 						trailing = func() {
 							if hasBadge {
-								ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-									Background(pal.Selected).AlignItems(ui.Center).Shrink(0).Children(func() {
+								badge := ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
+									AlignItems(ui.Center).Shrink(0)
+								if theme.GlassShellEnabled() {
+									bui.ChipSurface(badge, false).PaddingX(theme.Space8)
+								} else {
+									badge.Background(pal.Selected)
+								}
+								badge.Children(func() {
 									ui.Text(c, cd.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 										FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 								})
@@ -1574,15 +1580,33 @@ func renderLogThumbZoomOverlay(
 		drawW = max(float32(math.Round(float64(sw*scale))), 64)
 		drawH = max(float32(math.Round(float64(sh*scale))), 64)
 	}
+	glassShell := theme.GlassShellEnabled()
+	pad, frameRadius := theme.Space6, theme.RadiusMD
+	frameBG, frameBorder := pal.Shell, pal.Hairline
+	if glassShell {
+		pad = theme.GlassShellPad
+		frameRadius = theme.RadiusSlab - pad
+		g := pal.Glass(false)
+		frameBG, frameBorder = g.ControlBG, g.ControlBorder
+		if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			frameBG = frameBG.Over(pal.Card)
+			frameBorder = pal.GlassOutlineOn(frameBG)
+		}
+	}
 	ui.Overlay(c, func() {
-		card := bui.PopoverSurface(ui.Column(c.Key(rowKey+"-zoom-pop"))).
+		card := ui.Column(c.Key(rowKey+"-zoom-pop")).
 			IgnoreInput(true).
-			Padding(theme.Space6).Gap(theme.Space6).
+			Padding(pad).Gap(theme.Space6).
 			AttachTo(thumb, ui.AnchorTopLeft, ui.AnchorBottomLeft).
 			Margin(theme.Space6, 0)
+		if glassShell {
+			bui.FloatingSurface(card, bui.FloatingLightboxCard).Transition(bui.PopupTransition())
+		} else {
+			bui.PopoverSurface(card)
+		}
 		card.Children(func() {
-			frame := ui.Box(c).Size(drawW, drawH).Radius(theme.RadiusMD).Clip().
-				Background(pal.Shell).Border(1, pal.Hairline).Center()
+			frame := ui.Box(c).Size(drawW, drawH).Radius(frameRadius).Clip().
+				Background(frameBG).Border(1, frameBorder).Center()
 			frame.Children(func() {
 				ui.Image(c, asset.Image).Fill().Fit(ui.Contain)
 			})
@@ -1704,6 +1728,11 @@ func renderLogEntries(
 		titleLine = theme.LineBody
 	}
 
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		rowRadius = theme.RadiusListG
+		rowBG = ui.Transparent
+	}
 	listCol := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6)
 	var copyState *logListCopyState
 	var now time.Time
@@ -1771,7 +1800,7 @@ func renderLogEntries(
 					Radius(rowRadius).Background(rowBG).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween).
 					Cursor(ui.CursorPointer).Disabled(rowDisabled).Label(e.Title)
-				if e.Ratio <= 0 {
+				if e.Ratio <= 0 && !glassShell {
 					if row.Pressed() {
 						row.Background(pal.Selected)
 					} else if row.Hovered() {
@@ -1783,8 +1812,15 @@ func renderLogEntries(
 					Height(rowHeight).PaddingX(rowPadX).Gap(rowGap).
 					Radius(rowRadius).Background(rowBG).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween)
-				if e.Ratio <= 0 && row.Hovered() {
+				if e.Ratio <= 0 && row.Hovered() && !glassShell {
 					row.Background(pal.Hover)
+				}
+			}
+			if glassShell && e.Ratio <= 0 {
+				if isCopied || row.Pressed() {
+					bui.GlassListSelectedSurface(row)
+				} else if row.Hovered() {
+					row.Background(pal.Glass(false).MenuHoverBG)
 				}
 			}
 
@@ -1857,7 +1893,14 @@ func renderLogEntries(
 					} else if rowHovered {
 						thumbBorder = pal.BtnBorder
 					}
-					thumb.Background(pal.Card).Border(1, thumbBorder)
+					if glassShell {
+						bui.ChipSurface(thumb, false).Size(thumbSize, thumbSize).Padding(0).Radius(theme.RadiusSM)
+						if thumb.Hovered() && asset.Image != nil {
+							thumb.Border(theme.GlassBorderWidth, thumbBorder)
+						}
+					} else {
+						thumb.Background(pal.Card).Border(1, thumbBorder)
+					}
 					thumb.Children(func() {
 						switch {
 						case asset.Image != nil:
@@ -1885,9 +1928,17 @@ func renderLogEntries(
 						}
 					})
 					if hasStatus || hasTime {
-						ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Shrink(0).Children(func() {
+						meta := ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Shrink(0)
+						if glassShell {
+							meta.Gap(theme.Space6).Shrink(1).MinWidth(0)
+						}
+						meta.Children(func() {
 							if hasStatus {
-								ui.Row(c).Width(statusColW).Gap(theme.Space4).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Children(func() {
+								status := ui.Row(c).Width(statusColW).Gap(theme.Space4).Justify(ui.End).AlignItems(ui.Center).Shrink(0)
+								if glassShell {
+									status.Shrink(1).MinWidth(0)
+								}
+								status.Children(func() {
 									switch {
 									case isCopied:
 										icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Success))
@@ -1909,7 +1960,11 @@ func renderLogEntries(
 								})
 							}
 							if hasTime {
-								ui.Row(c).Width(timeColW).Justify(ui.End).AlignItems(ui.Center).Shrink(0).Children(func() {
+								timeLabel := ui.Row(c).Width(timeColW).Justify(ui.End).AlignItems(ui.Center).Shrink(0)
+								if glassShell {
+									timeLabel.Shrink(1).MinWidth(0)
+								}
+								timeLabel.Children(func() {
 									if strings.TrimSpace(e.Time) != "" {
 										if sidebar {
 											ui.Text(c, e.Time).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
@@ -2404,6 +2459,9 @@ func renderActionsItem(
 			btnRow := ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center)
 			if fb.SidebarLayout {
 				btnRow.Justify(ui.Start)
+				if theme.GlassShellEnabled() {
+					btnRow.Wrap()
+				}
 			} else {
 				btnRow.Wrap().Justify(ui.End)
 			}
@@ -2445,9 +2503,20 @@ func renderActionCallout(c *ui.Context, id, message, tone string) {
 	if tone == "warning" {
 		bg, border, fg = pal.WarningSurface, pal.Warning.Alpha(0.40), pal.Warning
 	}
+	borderWidth := float32(1)
+	if theme.GlassShellEnabled() {
+		borderWidth = theme.GlassBorderWidth
+		if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			borderWidth = theme.GlassAccessibleBorderWidth
+			border = pal.GlassOutlineOn(bg)
+		} else {
+			bg = fg.Alpha(0.10)
+		}
+		fg = pal.GlassTextColor(fg, bg)
+	}
 	ui.Row(c.Key(id)).FillWidth().MinWidth(0).
 		Padding(theme.Space8, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
-		Background(bg).Border(1, border).AlignItems(ui.Center).
+		Background(bg).Border(borderWidth, border).AlignItems(ui.Center).
 		Transition(bui.CascadeRowTransition(0)).Children(func() {
 		ui.Text(c, message).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			TextColor(fg).Grow(1).MinWidth(0)
@@ -2612,7 +2681,7 @@ func renderChecklistFolderRows(
 		})
 		return
 	}
-	chkCard := ui.Column(c.Key("plugin-chk-card-"+pluginID+"-"+item.ID)).FillWidth().MinWidth(0).Clip()
+	chkCard := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0).Clip()
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(chkCard)
 	} else {

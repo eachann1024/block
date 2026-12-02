@@ -317,13 +317,17 @@ func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bo
 	ais := pal.AISurface()
 	baseBorder := ais.ComposerBorder
 	secondaryHue := pal.SyntaxType
+	composerRadius := theme.RadiusXL
+	if theme.GlassShellEnabled() {
+		composerRadius = theme.RadiusSlab
+	}
 
 	shell.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 2 || r.H <= 2 {
 			return
 		}
 		const inset float32 = 0.5
-		rad := max(theme.RadiusXL-inset, 0)
+		rad := max(composerRadius-inset, 0)
 		if cache.path == nil || cache.rect != r || cache.rad != rad {
 			cache.rect = r
 			cache.rad = rad
@@ -488,6 +492,10 @@ func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, prev
 		if lines := recentThinkPreviewLines(preview); len(lines) > 0 {
 			prevBox := ui.Column(cUI.Key("ai-process-live-think-preview-"+turnKey)).FillWidth().
 				Padding(0, theme.Space8, 0, theme.Space24+theme.Space4).Gap(theme.Space2).Clip()
+			fadeBG := pal.Paper
+			if theme.GlassShellEnabled() {
+				fadeBG = pal.Glass(false).SettingsCardBG
+			}
 			prevBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if r.W <= 0 || r.H <= 0 {
 					return
@@ -497,8 +505,8 @@ func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, prev
 				fadeRect := ui.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}
 				p.FillGradient(fadeRect, ui.LinearGradient{
 					Angle: 90,
-					From:  pal.Paper.Alpha(0),
-					To:    pal.Paper,
+					From:  fadeBG.Alpha(0),
+					To:    fadeBG,
 				}, 0)
 			})
 			prevBox.Children(func() {

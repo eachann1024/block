@@ -300,8 +300,13 @@ func renderStoreHero(
 			p.Stroke(bounds, borderCol, theme.RadiusXL, 1)
 		})
 
-		cardW := card.Bounds().W
-		showArt := cardW <= 0 || cardW >= theme.StoreHeroMinArtWidth
+		glassShell := theme.GlassShellEnabled()
+		var cardW float32
+		showArt := true
+		if !glassShell {
+			cardW = card.Bounds().W
+			showArt = cardW <= 0 || cardW >= theme.StoreHeroMinArtWidth
+		}
 		var heroArt *ui.SVG
 		if showArt {
 			heroArt = ctrl.storeArtSVG(c, entry, "hero.svg")
@@ -322,6 +327,9 @@ func renderStoreHero(
 				copyCol := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Justify(ui.SpaceBetween).Gap(theme.Space12)
 				if showArt {
 					copyCol.MaxWidth(theme.StoreHeroCopyMaxW)
+					if glassShell {
+						copyCol.Basis(theme.StoreHeroCopyMaxW)
+					}
 				}
 				copyCol.Children(func() {
 					ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
@@ -352,7 +360,11 @@ func renderStoreHero(
 						}
 					})
 
-					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					actions := ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center)
+					if glassShell {
+						actions.Wrap()
+					}
+					actions.Children(func() {
 						pHandled, pHovered := renderStoreHeroPrimaryAction(c, ctrl, slide.card, hc, busy, hasSettings, installingID, onSelectTab)
 						if pHandled {
 							actionHandled = true
@@ -383,9 +395,14 @@ func renderStoreHero(
 						artH = theme.StoreHeroArtH
 						artW = artH * (460.0 / 220.0)
 					}
-					artBox := ui.Box(c.Key("app-store-hero-art-"+entry.ID)).
-						Size(artW, artH).Shrink(0).Center().PassThrough().
+					artBox := ui.Box(c.Key("app-store-hero-art-" + entry.ID)).Center().PassThrough().
 						Transition(bui.CarouselArtParallaxTransition(dir))
+					if glassShell {
+						artBox.Basis(0).Grow(1).MinWidth(0).MaxWidth(artW).
+							Height(artH).MaxHeightPercent(100).Clip()
+					} else {
+						artBox.Size(artW, artH).Shrink(0)
+					}
 					hoverTarget := float32(0)
 					if hovered && !c.Preferences().ReduceMotion {
 						hoverTarget = 1
@@ -396,7 +413,12 @@ func renderStoreHero(
 					}
 					artBox.Children(func() {
 						if heroArt != nil {
-							ui.Image(c, heroArt.WithDark(theme.IsDark())).Size(artW, artH)
+							image := ui.Image(c, heroArt.WithDark(theme.IsDark()))
+							if glassShell {
+								image.Fill().MinWidth(0).Fit(ui.Contain)
+							} else {
+								image.Size(artW, artH)
+							}
 							return
 						}
 						DrawDuoSpecAnimated(c, entry.Icon, min(artW, artH, theme.StoreHeroFallbackGlyph), pal.DuoIconColors(hc.AccentBG), false)

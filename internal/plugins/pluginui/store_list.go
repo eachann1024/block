@@ -14,9 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// App Store listing (designs: 方案 A 紧凑列表). One grouped card holds a row per
-// plugin; while ordered by downloads each row carries its rank, so the most
-// downloaded plugin always sits on top.
+// App Store listing. When ordered by downloads, each plugin carries its rank.
 
 const (
 	storeRankWidth   float32 = 18
@@ -28,8 +26,11 @@ const (
 )
 
 func storeListFrame(c *ui.Context, id string) ui.Element {
-	return ui.Column(c.Key(id)).FillWidth().MinWidth(0).Padding(storeListPad).
-		Radius(theme.RadiusXL).Background(theme.Ocean().StoreCard().BG)
+	list := ui.Column(c.Key(id)).FillWidth().MinWidth(0)
+	if theme.GlassShellEnabled() {
+		return list.Gap(theme.GlassGroupGap)
+	}
+	return list.Padding(storeListPad).Radius(theme.RadiusXL).Background(theme.Ocean().StoreCard().BG)
 }
 
 func storeRowDivider(c *ui.Context, ranked bool) {
@@ -80,10 +81,18 @@ func renderStoreRow(
 	row := ui.ButtonBase(c.Key(id)).FillWidth().MinWidth(0).
 		Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center).
 		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(name)
+	glassShell := theme.GlassShellEnabled()
 	hovered, pressed := row.Hovered(), row.Pressed()
-	rowBG := sc.BG
+	rowBG, hoverBG, iconRadius := sc.BG, sc.HoverBG, theme.RadiusLG
+	if glassShell {
+		bui.GroupCardSurface(row)
+		g := pal.Glass(false)
+		rowBG = g.SettingsCardBG
+		hoverBG = g.MenuHoverBG.Over(rowBG)
+		iconRadius = theme.RadiusMenuG - theme.Space6
+	}
 	if hovered || pressed {
-		rowBG = sc.HoverBG
+		rowBG = hoverBG
 	}
 	bui.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 	bui.TactileCard(row, hovered, pressed, false, false)
@@ -108,7 +117,7 @@ func renderStoreRow(
 		}
 		renderStorePluginIcon(
 			c, ctrl, entry,
-			theme.StoreIconBoxSize, theme.StoreIconGlyphSize, theme.RadiusLG,
+			theme.StoreIconBoxSize, theme.StoreIconGlyphSize, iconRadius,
 			iconBG, iconBorder, iconColors, hovered || pressed,
 		)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
@@ -191,8 +200,12 @@ func renderStoreSkeleton(c *ui.Context) {
 				if i > 0 {
 					storeRowDivider(c, true)
 				}
-				ui.Row(c.Key("app-store-skeleton-"+strconv.Itoa(i))).FillWidth().MinWidth(0).
-					Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+				row := ui.Row(c.Key("app-store-skeleton-"+strconv.Itoa(i))).FillWidth().MinWidth(0).
+					Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center)
+				if theme.GlassShellEnabled() {
+					bui.GroupCardSurface(row)
+				}
+				row.Children(func() {
 					bar(storeRankWidth, theme.StoreSkeletonLineH)
 					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize).Radius(theme.RadiusLG)
 					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {

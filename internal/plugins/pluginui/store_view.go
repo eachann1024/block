@@ -60,10 +60,15 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	}
 	query := ctrl.storeQuery
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
+	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).
 		Width(theme.StoreSearchFieldWidth).MaxWidthPercent(100).MinWidth(0).Height(theme.HeightControl).
-		Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).Gap(theme.Space4).
-		Radius(theme.RadiusMD).Background(bg)
+		Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).Gap(theme.Space4)
+	if glassShell {
+		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
+	} else {
+		field.Radius(theme.RadiusMD).Background(bg)
+	}
 	var filterBtn ui.Element
 	field.Children(func() {
 		input := ui.TextInput(c.Key("app-store-search"), &query).
@@ -73,6 +78,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 			Background(ui.Transparent).Border(0, ui.Transparent).
 			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).
 			Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors"))
+		bui.GlassInputEditMenu(input)
 		ctrl.storeSearchFocused = input.Focused()
 		bui.Probe(input, "app-store-search")
 		if input.Changed() {
@@ -80,11 +86,15 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		}
 
 		filtered := ctrl.storeSource != "" || ctrl.storeSort != ""
+		filterRadius := theme.RadiusSM
+		if glassShell {
+			filterRadius = theme.RadiusPill
+		}
 		filterBtn = bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
 			ID:          "app-store-filter",
 			Size:        theme.StoreFilterButtonSize,
 			IconSize:    theme.IconRow,
-			Radius:      theme.RadiusSM,
+			Radius:      filterRadius,
 			Tooltip:     theme.Tr("来源与排序", "Source & Sort"),
 			Active:      ctrl.storeFilterOpen,
 			ActiveStyle: bui.ActiveAccent,
@@ -271,6 +281,7 @@ func renderStoreCategoryTabs(
 		})
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
 		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
 			for _, t := range tabs {
@@ -283,7 +294,9 @@ func renderStoreCategoryTabs(
 					Label(tab.label).Shrink(0)
 				hovered := btn.Hovered()
 				pressed := btn.Pressed()
-				if active || pressed {
+				if glassShell {
+					bui.GlassControlSurface(btn, hovered, pressed, active)
+				} else if active || pressed {
 					btn.Background(pal.Selected)
 				} else if hovered {
 					btn.Background(pal.Hover)
@@ -427,6 +440,12 @@ func renderStoreUnreviewed(c *ui.Context) {
 
 func renderStoreAuthor(c *ui.Context, author string, bg ui.Color) {
 	pal := theme.Ocean()
+	if theme.GlassShellEnabled() {
+		label := ui.Text(c, author).MinWidth(0).Shrink(1).FontSize(theme.FontMeta).
+			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+		bui.Tooltip(c, label, author)
+		return
+	}
 	fullWidth, _ := c.MeasureText(0, ui.Span{Text: author, Size: theme.FontMeta})
 	wrapper := ui.Box(c).MinWidth(0).MaxWidth(fullWidth).Shrink(1).Clip()
 	wrapper.DrawOver(func(p *ui.Painter, bounds ui.Rect) {

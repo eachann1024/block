@@ -429,6 +429,9 @@ func (c *Controller) renderComposerImageTile(cUI *ui.Context, pal theme.Palette,
 			xBG = pal.Danger
 		}
 		xBtn.Background(xBG)
+		if theme.GlassShellEnabled() {
+			xBtn.Border(1, ais.MediaFrameBG)
+		}
 		if !hovered && !xHover {
 			xBtn.Opacity(0.78)
 		}
@@ -464,7 +467,11 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 		border = pal.Accent
 		bg = ais.HoverBG
 	}
-	bui.AnimateSurfaceColors(chip, bg, border, true)
+	if theme.GlassShellEnabled() {
+		bui.GlassControlSurface(chip, hovered, false, false)
+	} else {
+		bui.AnimateSurfaceColors(chip, bg, border, true)
+	}
 	bui.Probe(chip, "ai-attachment-chip")
 
 	chip.Children(func() {

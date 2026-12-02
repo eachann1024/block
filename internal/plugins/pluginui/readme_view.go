@@ -417,11 +417,24 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 	source := storeAppSource(ctrl, entry, installedApp, isInstalled)
 
 	page := ui.Column(c.Key("app-store-detail-" + entry.ID)).FillWidth().MinWidth(0).Gap(theme.Space24)
-	pageW := page.Bounds().W
-	if pageW <= 0 {
-		if vpW, _ := c.Size(); vpW > 0 {
-			pageW = vpW - theme.SidebarDefaultWidth - 2*theme.Space24
-			c.Invalidate()
+	var pageW float32
+	if theme.GlassShellEnabled() {
+		// The embedded editor uses this as a budget. The page itself flexes within Settings.
+		pageW = theme.SettingsContentMaxWidth
+		if winW, _ := c.Size(); winW > 0 {
+			pad := theme.SettingsPagePad
+			if winW <= theme.SettingsContentMaxWidth {
+				pad = theme.SettingsPagePadNarrow
+			}
+			pageW = min(pageW, max(winW-2*(theme.GlassShellPad+pad), 1))
+		}
+	} else {
+		pageW = page.Bounds().W
+		if pageW <= 0 {
+			if vpW, _ := c.Size(); vpW > 0 {
+				pageW = vpW - theme.SidebarDefaultWidth - 2*theme.Space24
+				c.Invalidate()
+			}
 		}
 	}
 

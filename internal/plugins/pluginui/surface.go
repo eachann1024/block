@@ -39,22 +39,40 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 	scope := surfaceRenderScope(pluginID, surface)
 	bodyGap := theme.Space12
 	cardGap := theme.Space16
+	sidebar := strings.HasPrefix(string(surface), plugins.SurfacePrefixSidebarSection)
+	panel := strings.HasPrefix(string(surface), plugins.SurfacePrefixPanel)
+	glassShell := theme.GlassShellEnabled()
 	if surface == plugins.SurfaceSettingsPage {
 		bodyGap = theme.SettingsSectionGap
 		cardGap = theme.SettingsSectionGap
-	} else if strings.HasPrefix(string(surface), plugins.SurfacePrefixSidebarSection) {
+	} else if glassShell {
+		bodyGap = theme.GlassGroupGap
+		cardGap = theme.GlassGroupGap
+	} else if sidebar {
 		bodyGap = theme.Space6
 		cardGap = theme.Space8
 	}
 
 	ui.Column(ctx.Key("plugin-surface-body-" + scope)).FillWidth().MinWidth(0).Gap(bodyGap).Children(func() {
 		if vs.Error != "" {
-			ui.Row(ctx.Key("plugin-error-"+scope)).FillWidth().MinWidth(0).
+			errorRow := ui.Row(ctx.Key("plugin-error-"+scope)).FillWidth().MinWidth(0).
 				Padding(theme.Space10, theme.Space12).Gap(theme.Space12).Radius(theme.RadiusMD).
 				Background(pal.DangerSurface).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Transition(bui.CascadeRowTransition(0)).Children(func() {
+				Transition(bui.CascadeRowTransition(0))
+			errorColor := pal.Danger
+			if glassShell {
+				bg := pal.Danger.Alpha(0.10)
+				border := pal.Danger.Alpha(0.32)
+				if theme.GlassUsesOpaqueSurface(ctx.Preferences()) {
+					bg = pal.DangerSurface
+					border = pal.GlassOutlineOn(bg)
+				}
+				errorRow.Background(bg).Border(theme.GlassBorderWidth, border)
+				errorColor = pal.GlassTextColor(errorColor, bg)
+			}
+			errorRow.Children(func() {
 				ui.Text(ctx, vs.Error).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					TextColor(pal.Danger).Grow(1).MinWidth(0)
+					TextColor(errorColor).Grow(1).MinWidth(0)
 				busy := vs.Loading || vs.BusyAction != ""
 				label := theme.Tr("重新加载", "Reload")
 				if busy {
@@ -100,13 +118,8 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 				page = &cloned
 			}
 			fb := actionFeedbackFromView(vs)
-			if strings.HasPrefix(string(surface), plugins.SurfacePrefixSidebarSection) ||
-				strings.HasPrefix(string(surface), plugins.SurfacePrefixPanel) {
-				fb.CompactLayout = true
-			}
-			if strings.HasPrefix(string(surface), plugins.SurfacePrefixSidebarSection) {
-				fb.SidebarLayout = true
-			}
+			fb.CompactLayout = sidebar || panel
+			fb.SidebarLayout = sidebar
 			renderPageCardsWithScope(
 				ctx,
 				scope,
@@ -188,8 +201,13 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	bui.Scroll(ctx.Key("plugin-sidebar-sections")).FillWidth().MaxHeight(240).Shrink(1).Children(func() {
-		ui.Column(ctx).FillWidth().Padding(theme.Space6, theme.TreeOuterPadX, theme.Space4, theme.TreeOuterPadX).Gap(theme.Space8).Children(func() {
+		list := ui.Column(ctx).FillWidth().Padding(theme.Space6, theme.TreeOuterPadX, theme.Space4, theme.TreeOuterPadX).Gap(theme.Space8)
+		if glassShell {
+			list.Padding(theme.Space4, theme.GlassShellPad).Gap(theme.GlassGroupGap)
+		}
+		list.Children(func() {
 			for _, sec := range sections {
 				s := sec
 				key := "plugin-sidebar-sec-" + s.PluginID + "-" + s.ID
@@ -198,11 +216,7 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 				if s.Collapsible && bindings != nil && bindings.IsCardExpanded != nil {
 					expanded = bindings.IsCardExpanded("__sidebar_sec__:"+s.ID, s.DefaultCollapsed)
 				}
-				card := ui.Column(ctx.Key(key)).FillWidth().Shrink(0).
-					Padding(theme.Space8).Gap(theme.Space6).
-					Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
-				bui.Probe(card, key)
-				card.Children(func() {
+				renderCard := func() {
 					headerRow := func(hdrActive bool) {
 						DrawDuoSpecAnimated(ctx, s.Icon, theme.IconRow, pal.DuoIconColors(pal.Text), hdrActive)
 						ui.Text(ctx, s.Title).
@@ -227,7 +241,14 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 						} else if hdr.Hovered() {
 							bg = pal.Hover
 						}
-						bui.AnimateSurfaceColors(hdr, bg, ui.Transparent, false)
+						if glassShell {
+							hdr.Radius(theme.RadiusListG)
+							if hdr.Hovered() || hdr.Pressed() || hdr.Focused() {
+								bui.GlassControlSurface(hdr, hdr.Hovered(), hdr.Pressed(), false).Radius(theme.RadiusListG)
+							}
+						} else {
+							bui.AnimateSurfaceColors(hdr, bg, ui.Transparent, false)
+						}
 						hdrActive := hdr.Hovered() || hdr.Pressed()
 						hdr.Children(func() { headerRow(hdrActive) })
 						if hdr.Clicked() && bindings != nil && bindings.ToggleCardExpanded != nil {
@@ -241,7 +262,17 @@ func (c *Controller) RenderSidebarSections(ctx *ui.Context) {
 					if expanded {
 						c.renderSurface(ctx, s.PluginID, s.Surface, s.Title)
 					}
-				})
+				}
+				ctx.Key(key)
+				if glassShell {
+					card := bui.SettingsSection(ctx, renderCard).Shrink(0).Padding(theme.Space8).Gap(theme.Space6)
+					bui.Probe(card, key)
+				} else {
+					card := ui.Column(ctx).FillWidth().Shrink(0).Padding(theme.Space8).Gap(theme.Space6).
+						Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
+					bui.Probe(card, key)
+					card.Children(renderCard)
+				}
 			}
 		})
 	})

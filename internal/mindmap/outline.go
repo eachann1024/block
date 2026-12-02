@@ -320,8 +320,11 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	if st.OutlineFocusPending {
 		focusIDAtStart = st.OutlineFocusID
 	}
-	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().
-		Background(pal.Paper).Padding(padY, padX)
+	glassShell := theme.GlassShellEnabled()
+	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX)
+	if !glassShell {
+		scr.Background(pal.Paper)
+	}
 	// Keep wheel/trackpad scrolling inside the outline: once it is at an end (or
 	// has nothing to scroll), swallow the rest instead of scrolling the note.
 	scr.HandleInput(func(ev ui.InputEvent) bool {
@@ -339,6 +342,9 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 		}
 		outer.Children(func() {
 			col := ui.Column(c.Key("mm-out-col-" + id)).FillWidth().Gap(theme.Space2)
+			if glassShell {
+				col.Gap(theme.GlassGroupGap)
+			}
 			if fullscreen {
 				col.MaxWidth(theme.EditorStandardWidth)
 			}
@@ -354,37 +360,46 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 					sections = activeRoot.Children
 				}
 				for secIdx, section := range sections {
-					if secIdx > 0 {
+					if secIdx > 0 && !glassShell {
 						ui.Box(c.Key(fmt.Sprintf("mm-out-sec-gap-%s-%d", id, section.ID))).FillWidth().Height(theme.Space16)
 					}
-					// Editable heading for the active root (root topic or zoomed branch).
-					st.renderOutlineTitle(c, id, section, fullscreen, &focusJustMoved, cb)
+					renderSection := func() {
+						// Editable heading for the active root (root topic or zoomed branch).
+						st.renderOutlineTitle(c, id, section, fullscreen, &focusJustMoved, cb)
 
-					// Recursive branch items (or subtle add prompt when branch has no children).
-					if len(section.Children) == 0 && !cb.ReadOnly {
-						addBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-empty-add-%s-%d", id, section.ID))).
-							FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).
-							AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
-							Cursor(ui.CursorPointer).Label(theme.Tr("添加分支", "Add item"))
-						if addBtn.Hovered() || addBtn.Pressed() {
-							addBtn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
+						// Recursive branch items (or subtle add prompt when branch has no children).
+						if len(section.Children) == 0 && !cb.ReadOnly {
+							addBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-empty-add-%s-%d", id, section.ID))).
+								FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).
+								AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
+								Cursor(ui.CursorPointer).Label(theme.Tr("添加分支", "Add item"))
+							if addBtn.Hovered() || addBtn.Pressed() {
+								addBtn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
+							}
+							addBtn.Children(func() {
+								icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
+								ui.Text(c, theme.Tr("点击添加第一个分支，或在标题按 ↵", "Click to add first item, or press Enter in title")).
+									FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+							})
+							if addBtn.Clicked() {
+								st.pushUndo()
+								st.OutlineUndoNodeID = 0
+								created := &Node{ID: st.allocID(), Text: "", Parent: section}
+								section.Children = append(section.Children, created)
+								st.commitChange(cb)
+								st.focusOutlineNode(created.ID, 0)
+								c.Invalidate()
+							}
+						} else {
+							st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb)
 						}
-						addBtn.Children(func() {
-							icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
-							ui.Text(c, theme.Tr("点击添加第一个分支，或在标题按 ↵", "Click to add first item, or press Enter in title")).
-								FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-						})
-						if addBtn.Clicked() {
-							st.pushUndo()
-							st.OutlineUndoNodeID = 0
-							created := &Node{ID: st.allocID(), Text: "", Parent: section}
-							section.Children = append(section.Children, created)
-							st.commitChange(cb)
-							st.focusOutlineNode(created.ID, 0)
-							c.Invalidate()
-						}
+					}
+					if glassShell {
+						card := ui.Column(c.Key(fmt.Sprintf("mm-out-section-%s-%d", id, section.ID))).FillWidth().MinWidth(0).
+							Padding(theme.Space4).Gap(theme.Space2)
+						bui.GroupCardSurface(card).Children(renderSection)
 					} else {
-						st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb)
+						renderSection()
 					}
 				}
 				if !cb.ReadOnly && activeRoot == st.Root {
@@ -396,6 +411,15 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 			st.tabFocusClaimedThisFrame = true
 		}
 	})
+
+	if glassShell && !c.Preferences().ReduceTransparency {
+		if st.OutlineScroll.Y > theme.Space2 {
+			bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.Paper).Height(theme.Space16).ZIndex(0)
+		}
+		if st.OutlineScroll.MaxY-st.OutlineScroll.Y > theme.Space2 {
+			bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.Paper, theme.Space16)
+		}
+	}
 
 	// Only discard earlier requests that could not find their target. A click
 	// in this pass can change which rows are built in the next pass.
@@ -741,7 +765,9 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					}
 				}
 			}
-			if inRange {
+			if inRange && theme.GlassShellEnabled() {
+				bui.GlassListSelectedSurface(row)
+			} else if inRange {
 				row.Background(pal.EditorSelectionBG())
 			} else if focused {
 				bgAlpha := float32(0.045)

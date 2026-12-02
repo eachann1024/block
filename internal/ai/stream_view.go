@@ -401,6 +401,8 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 }
 
 func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, fullscreen bool, chrome *streamChromeState) {
+	glassShell := theme.GlassShellEnabled()
+	glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences())
 	c.mu.Lock()
 	if c.streamCache == nil {
 		c.streamCache = newChatStreamCache()
@@ -414,6 +416,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	panelW := c.panelWidth
 	if !fullscreen && c.renderWidth > 0 {
 		panelW = c.renderWidth
+	} else if glassShell && fullscreen {
+		winW, _ := cUI.Size()
+		panelW = max(winW-2*theme.GlassShellPad, 1)
 	}
 	if c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen {
 		c.streamCache.lastWidth = panelW
@@ -490,8 +495,21 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	c.mu.Unlock()
 
 	scrollWrap := ui.Column(cUI.Key("ai-chat-scroll-wrap")).FillWidth().Grow(1).MinHeight(0)
-	drawScrollEdgeMasks(scrollWrap, &c.messagesScroll, pal)
+	if !glassShell {
+		drawScrollEdgeMasks(scrollWrap, &c.messagesScroll, pal)
+	} else if h := scrollWrap.LayoutBounds().H; glassEdges && c.messagesScroll.Y > theme.Space2 && h > 0 {
+		// Fade the text itself so it remains readable only below the floating header.
+		fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
+		fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
+		scrollWrap.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{Color: ui.Transparent, At: 0}, {Color: ui.Transparent, At: fadeStart},
+			{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
+		}})
+	}
 	scrollWrap.Children(func() {
+		if glassEdges && c.messagesScroll.MaxY-c.messagesScroll.Y > theme.Space2 {
+			bui.GlassBottomScrollEdge(cUI, "ai-composer-scroll-edge", pal.Glass(false).SlabBG, theme.Space24).ZIndex(4)
+		}
 		scroll := bui.Scroll(cUI.Key("ai-chat-scroll"), &c.messagesScroll).FillWidth().Grow(1).MinHeight(0)
 		bui.Probe(scroll, "ai-chat-scroll")
 		scroll.ObserveInput(func(ev ui.InputEvent) {
@@ -519,6 +537,12 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		scroll.Children(func() {
 			skipScrollBottom := false
 			m := chatMetricsFor(fullscreen)
+			if glassEdges {
+				m.padTop += theme.GlassTitlebarHeight
+			}
+			if glassShell {
+				m.innerGap = max(m.innerGap, theme.GlassGroupGap)
+			}
 			outer := ui.Column(cUI).FillWidth().Padding(m.padTop, m.padX, m.padBottom, m.padX).Gap(0).Selectable()
 			if fullscreen {
 				outer.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
@@ -606,7 +630,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 									}
 								}
 							}
-							if theme.GlassShellEnabled() && len(t.cards) > 1 {
+							if glassShell && len(t.cards) > 1 {
 								ui.Column(cUI).FillWidth().Gap(theme.GlassGroupGap).Children(renderCards)
 							} else {
 								renderCards()
@@ -711,12 +735,19 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 				bubble := ui.Box(cUI).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12)
 				if theme.GlassShellEnabled() {
 					bui.GlassUserBubbleSurface(bubble)
+					if theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
+						bubble.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar))
+					}
 				} else {
 					bubble.Radius(theme.RadiusXL).Background(ais.UserBubbleBG)
 				}
 				bui.Probe(bubble, "ai-user-message")
 				bubble.Children(func() {
-					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(20.0 / 14.0).TextColor(pal.Text)
+					lineHeight := float32(20.0 / 14.0)
+					if theme.GlassShellEnabled() {
+						lineHeight = m.lineHeight()
+					}
+					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)
 				})
 			}
 		})
@@ -1183,9 +1214,12 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	headline, toolSummary, toolCount := formatProcessHeadline(steps, outcome, thinkSecs)
 
 	ais := pal.AISurface()
-	// 无底无框：过程是正文的辅助信息，不能比回答更显眼。
-	card := ui.Column(cUI.Key("ai-process-card-" + turnKey)).FillWidth().Gap(6).
+	glassShell := theme.GlassShellEnabled()
+	card := ui.Column(cUI.Key("ai-process-card-" + turnKey)).FillWidth().Gap(theme.Space6).
 		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	if glassShell {
+		bui.GroupCardSurface(card).Padding(theme.Space4)
+	}
 	bui.Probe(card, "ai-process-card")
 	bui.RevealOnExpand(card, expanded)
 
@@ -1202,7 +1236,14 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				lineText += " · " + toolSummary
 			}
 			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-" + turnKey)).FillWidth().MinHeight(28).
-				PaddingX(0).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(headline)
+				PaddingX(0).Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(headline)
+			if glassShell {
+				toggleBtn.PaddingX(theme.Space8).Radius(theme.RadiusListG)
+				bui.Tooltip(cUI, toggleBtn, lineText)
+				if toggleBtn.Hovered() || toggleBtn.Pressed() {
+					toggleBtn.Background(pal.Hover)
+				}
+			}
 			bui.Probe(toggleBtn, "ai-process-toggle")
 			toggleBtn.Children(func() {
 				chev := icons.ChevronRight
@@ -1210,8 +1251,13 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 					chev = icons.ChevronDown
 				}
 				chevActive := toggleBtn.Hovered() || toggleBtn.Pressed()
-				ui.Text(cUI.Key("ai-process-headline-"+turnKey), lineText).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-				icons.DrawAnimated(cUI, chev, 12, pal.HoverIconColors(chevActive), chevActive)
+				label := ui.Text(cUI.Key("ai-process-headline-"+turnKey), lineText).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0)
+				if glassShell {
+					label.Grow(1).MinWidth(0).FixedLineHeight(theme.LineBody).MaxLines(2)
+				} else {
+					label.SingleLine().Ellipsis("…")
+				}
+				icons.DrawAnimated(cUI, chev, theme.IconMicro, pal.HoverIconColors(chevActive), chevActive).Shrink(0)
 			})
 			if toggleBtn.Clicked() {
 				c.mu.Lock()
@@ -1284,7 +1330,14 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 						} else if hovered {
 							bg = pal.Hover
 						}
-						bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
+						if glassShell && detailOpen {
+							bui.GlassListSelectedSurface(row)
+						} else {
+							bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
+							if glassShell {
+								row.Radius(theme.RadiusListG)
+							}
+						}
 						bui.TactileCard(row, hovered, pressed, detailOpen, false)
 						bui.Probe(row, chipID)
 
@@ -1306,6 +1359,9 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 								ui.Text(cUI, detail).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 							} else {
 								stepTitle := ui.Text(cUI, st.Title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
+								if glassShell {
+									stepTitle.Shrink(1).MinWidth(0).Ellipsis("…")
+								}
 								if detail == "" {
 									// 无详情时由标题占满剩余宽度，避免整行被居中。
 									stepTitle.Grow(1).MinWidth(0)
@@ -1379,9 +1435,17 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 					if i >= 6 {
 						break
 					}
-					chip := ui.Box(cUI.Key("ai-process-note-"+turnKey+"-"+n)).Padding(3, 8).Transition(probeSafeTransition(bui.LiveTrailItemTransition())).Radius(theme.RadiusSM).Background(ais.CapsuleBG).Border(1, ais.CapsuleBorder)
+					chip := ui.Box(cUI.Key("ai-process-note-"+turnKey+"-"+n)).Padding(3, theme.Space8).Transition(probeSafeTransition(bui.LiveTrailItemTransition()))
+					if glassShell {
+						bui.GlassControlSurface(chip, false, false, false).MaxWidthPercent(100).MinWidth(0)
+					} else {
+						chip.Radius(theme.RadiusSM).Background(ais.CapsuleBG).Border(1, ais.CapsuleBorder)
+					}
 					chip.Children(func() {
-						ui.Text(cUI, n+".md").FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+						label := ui.Text(cUI, n+".md").FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+						if glassShell {
+							label.Shrink(1).MinWidth(0).Ellipsis("…").TruncateMiddle()
+						}
 					})
 				}
 			})
@@ -1394,6 +1458,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 // its title swept by a shimmer and swapped with a short slide as steps arrive,
 // over a trail of icons for the steps already finished.
 func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnKey string, steps []model.ProcessStep, expanded bool) bool {
+	glassShell := theme.GlassShellEnabled()
 	if len(steps) == 0 {
 		return false
 	}
@@ -1409,15 +1474,21 @@ func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnK
 	slot.Children(func() {
 		// 按步骤身份换 key：新步骤进来时旧行上滑淡出、新行自下滑入；同一步内容增长不重播动画。
 		row := ui.Row(cUI.Key("ai-process-live-row-" + turnKey + "-" + liveID + "|" + live.Title)).FillWidth().Height(28).
-			PaddingX(0).Gap(8).AlignItems(ui.Center).
+			PaddingX(0).Gap(theme.Space8).AlignItems(ui.Center).
 			Transition(probeSafeTransition(bui.LiveStepSwapTransition()))
+		if glassShell {
+			row.PaddingX(theme.Space8)
+		}
 		row.Children(func() {
 			if live.ID == "streaming" {
 				bui.SparkleLoader(cUI, 14, pal.TextSecondary, pal.Accent)
 			} else {
 				icons.DrawAnimated(cUI, processStepIcon(live.Kind), 14, pal.DuoIconColors(pal.TextSecondary), true)
 			}
-			bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.Text, pal.TextSecondary.Mix(pal.Paper, 0.55))
+			title := bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.Text, pal.TextSecondary.Mix(pal.Paper, 0.55))
+			if glassShell {
+				title.Shrink(1).MinWidth(0).Clip()
+			}
 			detail := strings.TrimSpace(live.Detail)
 			if p := plainInline(live.Detail, nil, false); live.ID != "streaming" && p != "" {
 				detail = p
@@ -1436,6 +1507,10 @@ func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnK
 		PaddingX(6).MinHeight(22).Gap(6).AlignItems(ui.Center).
 		Wrap().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 		Label(fmt.Sprintf(theme.Tr("%d 个已完成步骤", "%d finished steps"), liveIdx))
+	if glassShell {
+		bui.GlassControlSurface(trail, trail.Hovered(), trail.Pressed(), expanded).
+			MaxWidthPercent(100).Margin(0, theme.Space8, 0, theme.Space24+theme.Space6)
+	}
 	bui.Probe(trail, "ai-process-trail")
 	hovered := trail.Hovered() || trail.Pressed() || expanded
 	trail.Children(func() {

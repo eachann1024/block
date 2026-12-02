@@ -280,16 +280,21 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 		c.After(40 * time.Millisecond)
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	winW, winH := c.Size()
 	margin := theme.Space20
+	padX, padY := theme.Space20, theme.Space16
+	if glassShell {
+		padX, padY = theme.GlassShellPad, theme.GlassShellPad
+	}
 	modalW := min(float32(660), max(winW-margin*2, float32(320)))
-	stageW := max(modalW-theme.Space20*2, float32(280))
+	stageW := max(modalW-padX*2, float32(280))
 	maxStageH := max(winH-float32(190), float32(180))
 	stageH := min(stageW*9.0/16.0, maxStageH)
 	// Keep clean 16:9 framing when height-constrained.
 	if stageH < stageW*9.0/16.0 {
 		stageW = stageH * 16.0 / 9.0
-		modalW = stageW + theme.Space20*2
+		modalW = stageW + padX*2
 	}
 
 	closeAndRestore := func() {
@@ -331,7 +336,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 
 		layer.Children(func() {
 			card := ui.Column(c.Key("mm-tut-card-"+id)).
-				Width(modalW).Padding(theme.Space16, theme.Space20, theme.Space16, theme.Space20).
+				Width(modalW).Padding(padY, padX).
 				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide")).
 				Transition(bui.ModalSpringTransition())
 			if theme.GlassShellEnabled() {
@@ -350,6 +355,11 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 			card.Children(func() {
 				// 1. Minimal header: title on left, close button on right (no redundant subtitle).
 				hdr := ui.Row(c.Key("mm-tut-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween)
+				btnRadius := theme.RadiusSM
+				if glassShell {
+					hdr.PaddingX(theme.Space4)
+					btnRadius = theme.RadiusPill
+				}
 				hdr.Children(func() {
 					ui.Text(c, theme.Tr("思维导图快捷键", "Mind Map Shortcuts")).
 						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
@@ -362,7 +372,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 						Shortcut: "Esc",
 						Size:     theme.HeightChrome,
 						IconSize: theme.IconInline,
-						Radius:   theme.RadiusSM,
+						Radius:   btnRadius,
 					})
 					if closeBtn.Clicked() {
 						closeAndRestore()
@@ -374,9 +384,9 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 					Size(stageW, stageH).
 					Background(pal.SettingsBG).
 					Cursor(ui.CursorPointer).Clip()
-				if theme.GlassShellEnabled() {
+				if glassShell {
 					g := pal.Glass(false)
-					stage.Radius(theme.RadiusMenuG).Border(1, g.SettingsCardBorder)
+					stage.Radius(theme.RadiusSlab-padX).Border(0.5, g.SettingsCardBorder)
 				} else {
 					stage.Radius(theme.RadiusLG).Border(1, pal.Hairline)
 				}
@@ -440,8 +450,14 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 
 				// 3. Flat bottom bar: 5 chapter pills on left, playback + primary dismiss on right.
 				foot := ui.Row(c.Key("mm-tut-foot-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+				if glassShell {
+					foot.PaddingX(theme.Space4).Wrap()
+				}
 				foot.Children(func() {
 					chaptersRow := ui.Row(c.Key("mm-tut-chs-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(1).MinWidth(0)
+					if glassShell {
+						chaptersRow.Wrap()
+					}
 					chaptersRow.Children(func() {
 						for i, ch := range tutorialChapters {
 							idx := i
@@ -450,7 +466,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							lbl := theme.Tr(chapter.Zh, chapter.En)
 							keyTip := mmShortcutLabel(chapter.KeyZh, chapter.KeyEn)
 
-							btn := ui.ButtonBase(c.Key("mm-tut-ch-"+id+"-"+chapter.En)).
+							btn := ui.ButtonBase(c.Key("mm-tut-ch-" + id + "-" + chapter.En)).
 								Height(theme.HeightCompact).PaddingX(theme.Space10).
 								Center().Cursor(ui.CursorPointer).Shrink(0).Label(lbl)
 							hov := btn.Hovered()
@@ -532,6 +548,9 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 							IconSize: theme.IconInline,
 							Radius:   theme.RadiusMD,
 						})
+						if glassShell {
+							bui.GlassControlSurface(replayBtn, replayBtn.Hovered(), replayBtn.Pressed(), false)
+						}
 						if replayBtn.Clicked() {
 							tp.seek(0, true, now)
 							c.Invalidate()

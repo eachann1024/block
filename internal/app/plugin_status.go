@@ -17,14 +17,22 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	c.Key("plugin-status-strip")
-	strip := ui.Column(c).FillWidth().Shrink(0).Background(pal.Paper)
+	strip := ui.Column(c).FillWidth().Shrink(0)
+	if glassShell {
+		strip.Padding(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad)
+	} else {
+		strip.Background(pal.Paper)
+	}
 	strip.Children(func() {
-		ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+		if !glassShell {
+			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+		}
 		row := ui.Row(c).FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space16).
 			Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.End)
 		blockui.Probe(row, "plugin-status-strip")
-		row.Children(func() {
+		renderItems := func() {
 			for _, it := range items {
 				item := it
 				key := "plugin-status-" + item.PluginID + "-" + item.ID
@@ -39,7 +47,14 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 					} else if hovered {
 						bg = pal.Hover
 					}
-					blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+					if glassShell {
+						btn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).Shrink(0)
+						if hovered || pressed || btn.Focused() {
+							blockui.GlassControlSurface(btn, hovered, pressed, false)
+						}
+					} else {
+						blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+					}
 					if item.Tooltip != "" {
 						blockui.RichTooltip(c, btn, blockui.TooltipSpec{
 							Placement: blockui.TooltipAbove,
@@ -77,6 +92,9 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 				} else {
 					wrap := ui.Row(c.Key(key)).Height(theme.HeightMicro).Padding(0, theme.Space4).
 						Gap(theme.Space4).AlignItems(ui.Center)
+					if glassShell {
+						wrap.Shrink(0)
+					}
 					if item.Tooltip != "" {
 						blockui.RichTooltip(c, wrap, blockui.TooltipSpec{
 							Placement: blockui.TooltipAbove,
@@ -97,6 +115,16 @@ func renderPluginStatusStrip(c *ui.Context, sup *plugins.Supervisor, getSelectio
 					blockui.Probe(wrap, key)
 				}
 			}
-		})
+		}
+		if glassShell {
+			blockui.GlassCapsuleSurface(row).PaddingX(theme.Space4).Children(func() {
+				blockui.ScrollHorizontal(c.Key("plugin-status-scroll")).Fill().MinWidth(0).Children(func() {
+					ui.Row(c).FillHeight().MinWidthPercent(100).Gap(theme.Space4).
+						AlignItems(ui.Center).Justify(ui.End).Children(renderItems)
+				})
+			})
+		} else {
+			row.Children(renderItems)
+		}
 	})
 }

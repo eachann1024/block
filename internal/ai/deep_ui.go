@@ -236,7 +236,7 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 	pal := theme.Ocean()
 	key := fmt.Sprintf("ai-deep-%d-%d", b.SourceLine(), b.Index)
 	if b.Open {
-		ui.Row(cUI.Key(key+"-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
+		ui.Row(cUI.Key(key + "-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
 			AlignItems(ui.Center).Children(func() {
 			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
 			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontMeta, theme.WeightControl, pal.TextSecondary, pal.Text)
@@ -274,7 +274,7 @@ func renderDeepBlock(cUI *ui.Context, pal theme.Palette, key string, m deepNode,
 	t := deepType(m)
 	title := deepStr(m, "title")
 	sub := deepStr(m, "sub", "subtitle")
-	ui.Column(cUI.Key(key+"-sec")).FillWidth().Gap(theme.Space8).Children(func() {
+	ui.Column(cUI.Key(key + "-sec")).FillWidth().Gap(theme.Space8).Children(func() {
 		if t != "fold" && t != "callout" && (title != "" || sub != "") {
 			ui.Column(cUI).FillWidth().Gap(theme.Space2).Children(func() {
 				if title != "" {
@@ -332,7 +332,7 @@ func renderDeepText(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 }
 
 func renderDeepBullets(cUI *ui.Context, pal theme.Palette, key string, pts []string, dot ui.Color) {
-	ui.Column(cUI.Key(key+"-pts")).FillWidth().Gap(theme.Space4).Children(func() {
+	ui.Column(cUI.Key(key + "-pts")).FillWidth().Gap(theme.Space4).Children(func() {
 		for i, p := range pts {
 			ui.Row(cUI.Key(fmt.Sprintf("%s-pt%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
 				ui.Box(cUI).Size(5, 5).Margin(7, 0, 0, 0).Radius(theme.RadiusPill).Background(dot).Shrink(0)
@@ -344,7 +344,7 @@ func renderDeepBullets(cUI *ui.Context, pal theme.Palette, key string, pts []str
 
 func renderDeepKPI(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	items := deepNodes(deepArr(m, "items"))
-	ui.Row(cUI.Key(key+"-kpi")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
+	ui.Row(cUI.Key(key + "-kpi")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
 		for i, it := range items {
 			fg, _ := deepTone(pal, deepStr(it, "tone"))
 			tile := ui.Column(cUI.Key(fmt.Sprintf("%s-k%d", key, i))).Basis(116).Grow(1).MinWidth(0).
@@ -379,7 +379,7 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 	if maxV <= 0 {
 		maxV = 1
 	}
-	ui.Column(cUI.Key(key+"-bars")).FillWidth().Gap(theme.Space8).Children(func() {
+	ui.Column(cUI.Key(key + "-bars")).FillWidth().Gap(theme.Space8).Children(func() {
 		for i, it := range items {
 			v, _ := deepNum(it, "v", "value")
 			label := deepStr(it, "l", "label", "name")
@@ -460,12 +460,12 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 	pad := (hi - lo) * 0.08
 	lo, hi = lo-pad, hi+pad
 	unit := deepStr(m, "yUnit", "unit")
-	ui.Column(cUI.Key(key+"-line")).FillWidth().Gap(theme.Space6).Children(func() {
+	ui.Column(cUI.Key(key + "-line")).FillWidth().Gap(theme.Space6).Children(func() {
 		ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Children(func() {
 			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
 			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
 		})
-		chart := ui.Box(cUI.Key(key+"-chart")).FillWidth().Height(132)
+		chart := ui.Box(cUI.Key(key + "-chart")).FillWidth().Height(132)
 		chart.Draw(func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
 				return
@@ -523,7 +523,7 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 }
 
 func renderDeepLegend(cUI *ui.Context, pal theme.Palette, key string, each func(yield func(string, ui.Color))) {
-	ui.Row(cUI.Key(key+"-legend")).FillWidth().Wrap().Gap(theme.Space12).Children(func() {
+	ui.Row(cUI.Key(key + "-legend")).FillWidth().Wrap().Gap(theme.Space12).Children(func() {
 		each(func(name string, col ui.Color) {
 			ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
@@ -545,7 +545,7 @@ func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	if total <= 0 {
 		return
 	}
-	ui.Row(cUI.Key(key+"-share")).FillWidth().Wrap().Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
+	ui.Row(cUI.Key(key + "-share")).FillWidth().Wrap().Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
 		ring := ui.Box(cUI.Key(key+"-ring")).Size(104, 104).Shrink(0)
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
@@ -672,7 +672,12 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 
 func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	items := deepNodes(deepArr(m, "items", "cards"))
-	ui.Row(cUI.Key(key+"-cards")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
+	glassShell := theme.GlassShellEnabled()
+	row := ui.Row(cUI.Key(key + "-cards")).FillWidth().Wrap().Gap(theme.Space8)
+	if glassShell {
+		row.Gap(theme.GlassGroupGap)
+	}
+	row.Children(func() {
 		for i, it := range items {
 			fg, surface := deepTone(pal, deepStr(it, "tone"))
 			pick := deepBool(it, "pick", "best", "recommended")
@@ -681,9 +686,17 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				bd = pal.Accent
 			}
 			card := ui.Column(cUI.Key(fmt.Sprintf("%s-c%d", key, i))).Basis(200).Grow(1).MinWidth(0).
-				Gap(theme.Space6).Padding(theme.Space10, theme.Space12).Border(1, bd).Radius(theme.RadiusMD)
-			if card.Hovered() {
-				card.Background(pal.Hover)
+				Gap(theme.Space6).Padding(theme.Space10, theme.Space12)
+			if glassShell {
+				bui.GroupCardSurface(card)
+				if pick {
+					card.Border(1, bd)
+				}
+			} else {
+				card.Border(1, bd).Radius(theme.RadiusMD)
+				if card.Hovered() {
+					card.Background(pal.Hover)
+				}
 			}
 			card.Children(func() {
 				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
@@ -711,7 +724,7 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 
 func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "steps")
-	ui.Column(cUI.Key(key+"-steps")).FillWidth().Children(func() {
+	ui.Column(cUI.Key(key + "-steps")).FillWidth().Children(func() {
 		for i, raw := range items {
 			var label, sub, state string
 			switch v := raw.(type) {
@@ -768,7 +781,7 @@ func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 
 func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "checks", "checklist")
-	ui.Column(cUI.Key(key+"-checks")).FillWidth().Gap(theme.Space6).Children(func() {
+	ui.Column(cUI.Key(key + "-checks")).FillWidth().Gap(theme.Space6).Children(func() {
 		for i, raw := range items {
 			label, ok := "", false
 			switch v := raw.(type) {
@@ -799,7 +812,7 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 
 func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "tags")
-	ui.Row(cUI.Key(key+"-tags")).FillWidth().Wrap().Gap(theme.Space6).Children(func() {
+	ui.Row(cUI.Key(key + "-tags")).FillWidth().Wrap().Gap(theme.Space6).Children(func() {
 		for _, raw := range items {
 			label, tone := "", ""
 			switch v := raw.(type) {
@@ -882,7 +895,7 @@ func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNo
 	if sides[1].name == "" {
 		sides[1].name = theme.Tr("顾虑", "Cons")
 	}
-	ui.Row(cUI.Key(key+"-pc")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
+	ui.Row(cUI.Key(key + "-pc")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
 		for si, s := range sides {
 			if len(s.pts) == 0 {
 				continue
@@ -907,7 +920,7 @@ func renderDeepGroup(cUI *ui.Context, pal theme.Palette, key string, m deepNode,
 	if c, ok := deepNum(m, "cols"); ok && c >= 3 {
 		basis = 150
 	}
-	ui.Row(cUI.Key(key+"-grp")).FillWidth().Wrap().Gap(theme.Space12).AlignItems(ui.Start).Children(func() {
+	ui.Row(cUI.Key(key + "-grp")).FillWidth().Wrap().Gap(theme.Space12).AlignItems(ui.Start).Children(func() {
 		for i, k := range kids {
 			ui.Column(cUI.Key(fmt.Sprintf("%s-g%d", key, i))).Basis(basis).Grow(1).MinWidth(0).Children(func() {
 				renderDeepBlock(cUI, pal, fmt.Sprintf("%s-g%d", key, i), k, depth+1)
@@ -922,13 +935,13 @@ func renderDeepFold(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 	if title == "" {
 		title = theme.Tr("展开详情", "Details")
 	}
-	wrap := ui.Column(cUI.Key(key+"-fold")).FillWidth().Gap(theme.Space8)
+	wrap := ui.Column(cUI.Key(key + "-fold")).FillWidth().Gap(theme.Space8)
 	open := ui.Local(wrap, deepFoldKey{}, func() bool { return deepBool(m, "open") })
 	if open == nil {
 		return
 	}
 	wrap.Children(func() {
-		head := ui.ButtonBase(cUI.Key(key+"-fold-head")).FillWidth().Height(theme.HeightCompact).PaddingX(theme.Space6).
+		head := ui.ButtonBase(cUI.Key(key + "-fold-head")).FillWidth().Height(theme.HeightCompact).PaddingX(theme.Space6).
 			Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(title)
 		head.Expanded(*open)
 		hovered := head.Hovered()
@@ -966,7 +979,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 	if len(tabs) == 0 {
 		return
 	}
-	wrap := ui.Column(cUI.Key(key+"-tabs")).FillWidth().Gap(theme.Space10)
+	wrap := ui.Column(cUI.Key(key + "-tabs")).FillWidth().Gap(theme.Space10)
 	sel := ui.Local(wrap, deepTabsKey{}, func() int { return 0 })
 	if sel == nil {
 		return
@@ -975,7 +988,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 		*sel = 0
 	}
 	wrap.Children(func() {
-		ui.Row(cUI.Key(key+"-tabbar")).FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
+		ui.Row(cUI.Key(key + "-tabbar")).FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
 			Background(pal.CodeBlockBG).Radius(theme.RadiusMD).Children(func() {
 			for i, tb := range tabs {
 				label := deepStr(tb, "label", "l", "name", "title")

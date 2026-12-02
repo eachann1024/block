@@ -136,6 +136,8 @@ func (h *pluginHostUI) currentOrClosingPanel() *pluginPanelRef {
 	return h.lastPanel
 }
 
+type pluginPanelScrollKey struct{}
+
 // renderDockedPanel must run every frame, open or not, so the shared dock
 // motion animates a plugin panel opened or closed through the plugin API;
 // wrap styles its surface (the glass slab) inside the moving slot.
@@ -171,6 +173,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 			}
 
 			glassShell := theme.GlassShellEnabled()
+			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
 			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
 				TextColor(pal.Text)
 			if !glassShell {
@@ -187,7 +190,9 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 				header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
 					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
 					AlignItems(ui.Center)
-				if !glassShell {
+				if glassEdges {
+					header.Absolute().Top(0).Left(0).Right(0).ZIndex(5).PassThrough()
+				} else if !glassShell {
 					header.Background(pal.Paper)
 				}
 				header.Children(func() {
@@ -198,16 +203,18 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 					if glassShell {
 						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
 					}
-					ui.Text(c, panel.Title).
+					title := ui.Text(c, panel.Title).
 						FontSize(titleSize).
 						FixedLineHeight(titleLine).
 						FontWeight(titleWeight).
 						TextColor(titleColor).
-						MaxWidth(theme.TitleBarTitleMaxWidth).
 						Shrink(1).
 						MinWidth(0).
 						SingleLine().
 						Ellipsis("…")
+					if !glassShell {
+						title.MaxWidth(theme.TitleBarTitleMaxWidth)
+					}
 					ui.Spacer(c)
 					renderActions := func() {
 						btnSize := float32(0)
@@ -237,11 +244,41 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 					}
 				})
 
-				body := blockui.Scroll(c.Key("plugin-panel-body-"+panel.PluginID+"-"+panel.ID)).
-					Grow(1).MinHeight(0).FillWidth().Padding(theme.Space12, theme.Space16)
-				body.Children(func() {
+				body := ui.Scroll(c.Key("plugin-panel-body-" + panel.PluginID + "-" + panel.ID)).
+					Grow(1).MinHeight(0).FillWidth()
+				if glassEdges {
+					scroll := ui.Local(body, pluginPanelScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
+					blockui.AutoHideScrollbars(c, body, scroll)
+					if scroll.Y > theme.Space2 {
+						blockui.GlassTopScrollEdge(c, "plugin-panel-top-edge", pal.Glass(false).SlabBG)
+						if h := body.LayoutBounds().H; h > 0 {
+							fadeStart := min((hdrHeight-theme.Space8)/h, 1)
+							fadeEnd := min((hdrHeight+theme.Space12)/h, 1)
+							body.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+								{Color: ui.Transparent, At: 0}, {Color: ui.Transparent, At: fadeStart},
+								{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
+							}})
+						}
+					}
+				} else {
+					blockui.AutoHideScrollbars(c, body).Padding(theme.Space12, theme.Space16)
+				}
+				renderBody := func() {
 					if h.w.pluginsUI != nil {
 						h.w.pluginsUI.RenderSurface(c, panel.PluginID, plugins.PanelSurface(panel.ID))
+					}
+				}
+				body.Children(func() {
+					if glassShell {
+						padTop := theme.Space4
+						if glassEdges {
+							padTop += hdrHeight
+						}
+						ui.Column(c.Key("plugin-panel-content")).FillWidth().MinWidth(0).
+							Padding(padTop, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad).
+							Children(renderBody)
+					} else {
+						renderBody()
 					}
 				})
 			})

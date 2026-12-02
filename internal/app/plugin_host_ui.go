@@ -805,13 +805,17 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
+	inset := theme.Space16
+	if glassShell {
+		inset = theme.GlassShellPad
+	}
 	vpW, _ := c.Size()
 	bannerW := theme.ToastBannerWidth
-	if vpW > 0 && vpW < bannerW+2*theme.Space16 {
-		bannerW = max(vpW-2*theme.Space16, 1)
+	if vpW > 0 && vpW < bannerW+2*inset {
+		bannerW = max(vpW-2*inset, 1)
 	}
 
-	glassShell := theme.GlassShellEnabled()
 	toastTop := theme.TitleBarHeight + theme.Space12
 	if glassShell {
 		toastTop = theme.GlassTopOverlayClear + theme.Space8
@@ -820,7 +824,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 	ui.Overlay(c, func() {
 		stack := ui.Column(c.Key("global-toast-layer")).Absolute().
 			Top(toastTop).
-			Right(theme.Space16).
+			Right(inset).
 			Width(bannerW).
 			Gap(theme.Space8).
 			AlignItems(ui.Stretch).
@@ -851,7 +855,14 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 					Gap(theme.Space10).
 					Transition(blockui.ToastBannerTransition())
 				blockui.FloatingSurface(card, blockui.FloatingPopover)
-				if !glassShell || t.Tone == "error" {
+				closeRadius := float32(0)
+				if glassShell {
+					closeRadius = theme.RadiusPill
+					card.Padding(theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad, theme.Space12)
+					if t.Tone == "error" {
+						card.Border(theme.GlassBorderWidth, borderCol)
+					}
+				} else {
 					card.Border(1, borderCol)
 				}
 				if isCompact {
@@ -909,14 +920,17 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 									MinWidth(0).
 									MaxLines(2)
 							} else {
-								ui.Text(c, toastSingleLineText(t.Message)).
+								message := ui.Text(c, toastSingleLineText(t.Message)).
 									FontSize(theme.FontSmall).
 									FixedLineHeight(theme.LineSmall).
 									FontWeight(theme.WeightControl).
 									TextColor(pal.Text).
-									MinWidth(0).
-									SingleLine().
-									Ellipsis("…")
+									MinWidth(0)
+								if glassShell {
+									message.MaxLines(2)
+								} else {
+									message.SingleLine().Ellipsis("…")
+								}
 								if hasBody {
 									ui.Text(c, t.Body).
 										FontSize(theme.FontSmall).
@@ -968,6 +982,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 						ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
 						Variant:  blockui.IconPlain,
 						Size:     theme.HeightMicro,
+						Radius:   closeRadius,
 						IconSize: theme.IconInline,
 						Label:    theme.Tr("关闭提示", "Dismiss"),
 						Tooltip:  theme.Tr("关闭", "Dismiss"),

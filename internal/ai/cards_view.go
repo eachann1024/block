@@ -168,7 +168,7 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, conv
 	total := len(qcard.Questions)
 	last := qi+1 >= total
 
-	card := ui.Column(cUI.Key("ai-question-card-"+qKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+	card := ui.Column(cUI.Key("ai-question-card-" + qKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
 		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
@@ -365,7 +365,7 @@ func (c *Controller) renderApprovalCard(cUI *ui.Context, pal theme.Palette, conv
 	submitted := st.submitted
 	c.mu.Unlock()
 
-	card := ui.Column(cUI.Key("ai-approval-card-"+aKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+	card := ui.Column(cUI.Key("ai-approval-card-" + aKey)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
 		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
@@ -541,7 +541,7 @@ func (c *Controller) renderDeferredDraftBanner(cUI *ui.Context, pal theme.Palett
 	if fullscreen {
 		row.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 	}
-	row.Children(func() {
+	renderContents := func() {
 		ui.Text(cUI, theme.Tr("上一条未完成的草稿可恢复。", "An unfinished draft can be restored.")).
 			FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 		histIc := icons.History
@@ -551,6 +551,15 @@ func (c *Controller) renderDeferredDraftBanner(cUI *ui.Context, pal theme.Palett
 		}
 		if btn.Clicked() {
 			c.restoreDeferredDraft()
+		}
+	}
+	row.Children(func() {
+		if theme.GlassShellEnabled() {
+			card := ui.Row(cUI.Key("ai-deferred-draft-card")).FillWidth().MinWidth(0).
+				Padding(theme.Space8).Gap(theme.Space8).AlignItems(ui.Center)
+			bui.GroupCardSurface(card).Children(renderContents)
+		} else {
+			renderContents()
 		}
 	})
 }

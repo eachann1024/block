@@ -122,6 +122,7 @@ func renderStoreDetailTabs(
 	installed plugins.InstalledApp,
 ) {
 	pal := theme.Ocean()
+	glassShell := theme.GlassShellEnabled()
 	activeTab := preview.activeTab
 	if activeTab == "" {
 		activeTab = storeDetailTabReadme
@@ -148,7 +149,9 @@ func renderStoreDetailTabs(
 					Label(tab.label).Shrink(0)
 				hovered := btn.Hovered()
 				pressed := btn.Pressed()
-				if active {
+				if glassShell {
+					bui.GlassControlSurface(btn, hovered, pressed, active)
+				} else if active {
 					btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
 				} else if pressed {
 					btn.Background(pal.Selected).Border(1, ui.Transparent)
@@ -182,7 +185,9 @@ func renderStoreDetailTabs(
 				}
 			}
 		})
-		ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+		if !glassShell {
+			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+		}
 	})
 }
 
@@ -207,7 +212,11 @@ func renderStoreDetailChangelog(
 	mdEditor := preview.changelogEditor
 	preview.changelogMu.Unlock()
 
-	ui.Column(c.Key("app-store-detail-changelog")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+	groupGap := theme.Space12
+	if theme.GlassShellEnabled() {
+		groupGap = theme.GlassGroupGap
+	}
+	ui.Column(c.Key("app-store-detail-changelog")).FillWidth().MinWidth(0).Gap(groupGap).Children(func() {
 		if len(doc.Releases) > 0 {
 			installedVer := ""
 			if isInstalled {
@@ -261,7 +270,7 @@ func renderStoreChangelogCard(
 	isCurrent := installedVer != "" && ver == installedVer
 	notes := rel.NotesForLanguage(showEn)
 
-	card := ui.Column(c.Key("store-changelog-ver-"+ver)).FillWidth().MinWidth(0).Gap(theme.Space10)
+	card := ui.Column(c.Key("store-changelog-ver-" + ver)).FillWidth().MinWidth(0).Gap(theme.Space10)
 	if theme.GlassShellEnabled() {
 		card.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 		bui.GroupCardSurface(card)
@@ -359,7 +368,7 @@ func renderStoreChangelogCard(
 					continue
 				}
 				grp := g
-				ui.Column(c.Key("store-cl-sec-"+ver+"-"+grp.id)).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+				ui.Column(c.Key("store-cl-sec-" + ver + "-" + grp.id)).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).AlignItems(ui.Center).
 						Radius(theme.RadiusSM).Background(grp.bg).Shrink(0).Children(func() {
 						ui.Text(c, grp.title).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
