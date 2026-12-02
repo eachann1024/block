@@ -28,7 +28,8 @@ const (
 	maxPanelWidth         float32 = theme.AIPanelMaxWidth
 	streamRedrawInterval          = 16 * time.Millisecond
 	draftPersistDelay             = 300 * time.Millisecond
-	conversationIdleLimit         = 24 * time.Hour
+	conversationAgeLimit          = time.Hour
+	conversationIdleLimit         = 30 * time.Minute
 	chatPersistDelay              = 400 * time.Millisecond
 	pickerRefreshCooldown         = 30 * time.Second
 )
@@ -1881,19 +1882,29 @@ func (c *Controller) NewConversation() {
 	c.requestRedraw()
 }
 
-// conversationIdle reports whether conv has been inactive for conversationIdleLimit.
-// Conversations saved before LastActiveAt existed fall back to their ID, which is
-// the creation time in Unix milliseconds; other IDs carry no time and never expire.
+// conversationIdle reports whether conv was started at least conversationAgeLimit ago
+// and its latest activity is at least conversationIdleLimit ago.
+// Conversations saved before CreatedAt/LastActiveAt existed fall back to their ID,
+// which is the creation time in Unix milliseconds; other IDs carry no time and never expire.
 func conversationIdle(conv *model.Conversation, now time.Time) bool {
+	const minTimestampID = 1_000_000_000_000
+	var fallback int64
+	if conv.ID >= minTimestampID {
+		fallback = int64(conv.ID)
+	}
+	created := conv.CreatedAt
+	if created <= 0 {
+		created = fallback
+	}
 	last := conv.LastActiveAt
 	if last <= 0 {
-		const minTimestampID = 1_000_000_000_000
-		if conv.ID < minTimestampID {
-			return false
-		}
-		last = int64(conv.ID)
+		last = created
 	}
-	return now.Sub(time.UnixMilli(last)) >= conversationIdleLimit
+	if created <= 0 || last <= 0 {
+		return false
+	}
+	return now.Sub(time.UnixMilli(created)) >= conversationAgeLimit &&
+		now.Sub(time.UnixMilli(last)) >= conversationIdleLimit
 }
 
 // rotateIdleConversationLocked moves an idle conversation to history and starts a
@@ -2351,6 +2362,7 @@ func (c *Controller) SendPrompt(text string) {
 		if conv.Notebook == "" && scope.root != "" {
 			conv.Notebook = normalizeNotebookRoot(scope.root)
 		}
+		conv.LastActiveAt = time.Now().UnixMilli()
 		c.persistChatsLocked()
 	} else {
 		isNewConv := c.currentID == 0
@@ -2504,7 +2516,8 @@ func (c *Controller) stopConvStreamingLocked(convID uint64) {
 
 func (c *Controller) pushMessageLocked(msg model.ChatMessage) {
 	if c.currentID == 0 {
-		id := uint64(time.Now().UnixMilli())
+		nowMs := time.Now().UnixMilli()
+		id := uint64(nowMs)
 		if id == 0 {
 			id = 1
 		}
@@ -2513,10 +2526,11 @@ func (c *Controller) pushMessageLocked(msg model.ChatMessage) {
 		}
 		title := conversationTitleFromMessage(msg)
 		conv := model.Conversation{
-			ID:       id,
-			Title:    title,
-			Notebook: c.activeNotebook,
-			Backend:  c.selectedBackendLocked(),
+			ID:        id,
+			Title:     title,
+			Notebook:  c.activeNotebook,
+			Backend:   c.selectedBackendLocked(),
+			CreatedAt: nowMs,
 		}
 		c.convs = append([]model.Conversation{conv}, c.convs...)
 		c.currentID = id
@@ -2541,6 +2555,7 @@ func (c *Controller) recordTurnOutcomeForConvLocked(convID uint64, outcome strin
 		Role:    "turn_outcome",
 		Content: outcome,
 	})
+	conv.LastActiveAt = time.Now().UnixMilli()
 	c.persistChatsLocked()
 }
 
