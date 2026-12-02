@@ -35,7 +35,7 @@ const sample = "# 金铲铲\n\n" +
 	"```go\nfunc main() {\n\tfmt.Println(\"4 dragons\")\n}\n```\n\n" +
 	"```csv\n阶段,等级,金币\n前期,4,30\n中期,7,50\n```\n\n" +
 	"```latex\nE = mc^2\n```\n\n" +
-	"```mermaid\ngraph LR\nA[强化卡] --> B[4 龙]\nB --> C[上分]\n```\n\n" +
+	"```mermaid\ngraph TD\nA(开局强化卡) --> B{经济是否够}\nB -->|够| C[直接拉 8 级]\nB -->|不够| D[连败攒利息]\nC --> E[凑齐 4 龙]\nD --> E\nE --> F[补核心装备]\nF -->|血量告急| D\nF --> G((稳步上分))\n```\n\n" +
 	"<div>raw html block</div>\n\n" +
 	"###### 小结\n\n后期用定制或者杰作熔铸提高上限。\n"
 

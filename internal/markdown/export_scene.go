@@ -171,6 +171,7 @@ type paintedBlock struct {
 	headOrd     int
 	imgSrc      string
 	imgAlt      string
+	diagram     *paintedDiagram
 }
 
 type paintedTable struct {
@@ -407,7 +408,7 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 	title := resolveTitleText(doc, notePath, prefs)
 	now := time.Now().UTC()
 	vars := newTemplateVars(notePath, title, now)
-	bodyBlocks := projectExportPreviews(exportBodyBlocks(doc.Blocks, title, showTitle))
+	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	vars.stats = countDocStats(bodyBlocks)
 
 	sc := exportScene{
@@ -1208,6 +1209,33 @@ func appendSceneBlocks(
 			sc.blocks = append(sc.blocks, pb)
 
 		case b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML:
+			if isMermaidCodeBlock(b) {
+				if pb, ok := buildPaintedMermaidDiagram(b, bx, y, avail, pal, legacy); ok {
+					lastGap = 16
+					y += pb.h + lastGap
+					sc.blocks = append(sc.blocks, pb)
+					if b.ShowSource {
+						cb := buildPaintedCode(b, bx, y, avail, pal, legacy)
+						lastGap = 18
+						y += cb.h + lastGap
+						sc.blocks = append(sc.blocks, cb)
+					}
+					continue
+				}
+				if tbl := mermaidFallbackTable(b.Code); tbl != nil {
+					pb := buildPaintedTable(tbl, bx, y, avail, pal, legacy)
+					lastGap = 16
+					y += pb.h + lastGap
+					sc.blocks = append(sc.blocks, pb)
+					if b.ShowSource {
+						cb := buildPaintedCode(b, bx, y, avail, pal, legacy)
+						lastGap = 18
+						y += cb.h + lastGap
+						sc.blocks = append(sc.blocks, cb)
+					}
+					continue
+				}
+			}
 			if isMindMapCodeBlock(b) {
 				if pb, ok := buildPaintedMindMap(b, bx, y, avail, pal, legacy, &st.imagePixels); ok {
 					lastGap = 18

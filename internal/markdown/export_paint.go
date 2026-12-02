@@ -240,7 +240,7 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 						x := b.quoteLeft + float32(level)*16
 						p.Line(x+1, b.y, x+1, b.y+b.h, 2, sc.pal.QuoteBar)
 					}
-					if hasDeco && deco.Block != nil && deco.Block(p, &sc, &b) {
+					if hasDeco && deco.Block != nil && b.diagram == nil && deco.Block(p, &sc, &b) {
 						continue
 					}
 					paintSceneBlock(p, b, sc.pal, sc.legacy)
@@ -986,6 +986,9 @@ func paintSceneBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy b
 
 	case b.kind == model.BlockTable && b.table != nil:
 		paintTableBlock(p, b)
+
+	case b.diagram != nil:
+		paintDiagramBlock(p, b)
 
 	case b.kind == model.BlockCode || b.kind == model.BlockRawHTML:
 		paintCodeBlock(p, b, radius)

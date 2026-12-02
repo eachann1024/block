@@ -115,6 +115,10 @@ func exportBodyBlocks(blocks []model.Block, title string, showTitle bool) []mode
 // projectExportPreviews gives styled exports the same code preview content as
 // the editor. Each row stays editable in HTML and Word.
 func projectExportPreviews(blocks []model.Block) []model.Block {
+	return projectExportPreviewsWith(blocks, false)
+}
+
+func projectExportPreviewsWith(blocks []model.Block, keepMermaid bool) []model.Block {
 	projected := make([]model.Block, 0, len(blocks))
 	for _, b := range blocks {
 		if b.Kind != model.BlockCode {
@@ -124,6 +128,10 @@ func projectExportPreviews(blocks []model.Block) []model.Block {
 		var rows [][]string
 		var aligns []model.ColAlign
 		lang := codepreview.CanonicalLanguage(b.Language)
+		if lang == "mermaid" && keepMermaid {
+			projected = append(projected, b)
+			continue
+		}
 		switch lang {
 		case "csv":
 			rows = codepreview.ParseCSV(b.Code)
