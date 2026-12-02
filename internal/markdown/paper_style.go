@@ -65,6 +65,7 @@ const (
 	OrnamentSeal                              // ring of diameter W holding Text over Text2, tilted by Angle
 	OrnamentTape                              // washi strip W×H centred X from the page centre, at Y
 	OrnamentRegMarks                          // corner print registration crosshairs (+) at top-left and top-right
+	OrnamentTopBar                            // full-width bar H tall along the page's top edge
 )
 
 type Ornament struct {
@@ -145,6 +146,10 @@ type TitleStyle struct {
 	Glow      ui.Color
 	// Accent styles the title's last word (Poster block, Neon glowing word).
 	Accent *TitleAccent
+	// Star, when opaque, is a hand-drawn star after the title's last line (Journal).
+	Star ui.Color
+	// Facts is a ruled row under the title: date, word count, pictures or reading time (Brief).
+	Facts bool
 }
 
 // NoTitleBarKind draws a restrained geometric header skeleton when ShowTitle is false.
@@ -191,6 +196,7 @@ const (
 	HeadPrefixLabel             // "01 —" label line above with a fading rule
 	HeadPrefixNumber            // small ordinal before the heading text
 	HeadPrefixHashes            // markdown hashes, "## "
+	HeadPrefixOutline           // plain section number "1" set inline in Accent
 )
 
 type HeadingStyle struct {
@@ -207,6 +213,8 @@ type HeadingStyle struct {
 	PrefixFont  string
 	TopGap      float32 // space above H2; 0 = 12
 	Glow        ui.Color
+	// Wavy draws a hand-drawn wave under the H2 text, as long as the text.
+	Wavy bool
 }
 
 // HighlightStyle restyles the default (yellow) ==highlight== into the theme's marker.
@@ -248,6 +256,7 @@ const (
 	SubMarkDashUnder         // dashed rule under the text (Journal)
 	SubMarkBand              // marker band behind the lower half of the text (Riso)
 	SubMarkSquare            // small filled square before the text (Poster)
+	SubMarkWavy              // wave under the text, as long as the text (Journal)
 )
 
 // SubHeadStyle is the treatment of H3 and below; zero keeps the H2 look at a smaller size.
@@ -263,6 +272,10 @@ type SubHeadStyle struct {
 	Mark        SubMark
 	MarkColor   ui.Color
 	TopGap      float32
+	// Dot, when opaque, is a small round dot before the text.
+	Dot ui.Color
+	// Outline prefixes the H2.H3 section number ("1.1") in PrefixColor.
+	Outline bool
 }
 
 // CalloutLabelPos places the callout's label.
@@ -332,7 +345,7 @@ type ImageStyle struct {
 	Angle         float32
 	Tape          ui.Color // washi strip across the top edge
 	Caption       bool     // show alt text as a caption
-	CaptionPrefix string   // e.g. "图 · ", "FIG.01 " ("{n}" = two-digit ordinal)
+	CaptionPrefix string   // e.g. "图 · ", "FIG.01 " ("{n}" = two-digit ordinal, "{i}" = plain)
 	CaptionFamily string
 	CaptionSize   float32 // 0 = 12
 	CaptionItalic bool
@@ -340,6 +353,8 @@ type ImageStyle struct {
 	CaptionColor  ui.Color // 0 = Secondary
 	CaptionCenter bool
 	CaptionSide   float32 // reserved caption width; 0 places it below the picture
+	// CaptionAlways numbers pictures without alt text too, using the trimmed prefix.
+	CaptionAlways bool
 }
 
 type QuoteKind uint8

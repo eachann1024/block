@@ -19,7 +19,8 @@ import (
 //	{date} 2026.11.18  {dateCN} 2026年11月18日  {dateEN} NOV 18, 2026
 //	{file} note.md     {FILE} NOTE              {title} the document title
 type templateVars struct {
-	r *strings.Replacer
+	r     *strings.Replacer
+	stats docStats
 }
 
 func newTemplateVars(notePath, title string, now time.Time) templateVars {
@@ -296,4 +297,58 @@ func imageCaptionSide(style ImageStyle, alt string, width float32) float32 {
 // exportSubHeadingSize continues the scale below the third-level heading.
 func exportSubHeadingSize(size float32, level int) float32 {
 	return max(size-float32(level-3)*1.4, 11)
+}
+
+// imageCaptionText is the caption under picture ord: the theme prefix
+// ("{n}" two-digit, "{i}" plain ordinal) followed by the alt text. Without alt
+// text only CaptionAlways themes show a caption, the trimmed prefix alone.
+func imageCaptionText(is ImageStyle, alt string, ord int) string {
+	if !is.Caption {
+		return ""
+	}
+	ord = max(ord, 1)
+	prefix := strings.NewReplacer("{n}", fmt.Sprintf("%02d", ord), "{i}", fmt.Sprint(ord)).Replace(is.CaptionPrefix)
+	if alt == "" {
+		if !is.CaptionAlways {
+			return ""
+		}
+		return strings.TrimRight(strings.TrimSpace(prefix), "·:：—-")
+	}
+	return prefix + alt
+}
+
+// docStats counts what the Facts row reports about the body.
+type docStats struct {
+	words, images int
+}
+
+func countDocStats(blocks []model.Block) docStats {
+	var st docStats
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Kind == model.BlockImage {
+			st.images++
+			continue
+		}
+		text := b.Code
+		for _, sp := range b.Spans {
+			text += sp.Text
+		}
+		inWord := false
+		for _, r := range text {
+			switch {
+			case unicode.Is(unicode.Han, r):
+				st.words++
+				inWord = false
+			case unicode.IsLetter(r) || unicode.IsDigit(r):
+				if !inWord {
+					st.words++
+				}
+				inWord = true
+			default:
+				inWord = false
+			}
+		}
+	}
+	return st
 }

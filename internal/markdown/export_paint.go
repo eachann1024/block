@@ -418,6 +418,11 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 				p.Line(x, y0, x, y1, w, o.Color)
 			}
 
+		case OrnamentTopBar:
+			if h := orF(o.H, 6); h >= from {
+				p.Fill(ui.Rect{W: pageRect.W, H: h}, o.Color, 0)
+			}
+
 		case OrnamentRegMarks:
 			arm := orF(o.Size, 14) * 0.5
 			cy := o.Y + arm
@@ -672,11 +677,13 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 		p.Fill(ui.Rect{X: x, Y: ty + th + 18, W: 48, H: 4}, ruleCol, 2)
 
 	case TitleMarkWavy:
-		ww := w * orF(t.ruleWidth, 0.42)
-		if ww < 96 {
-			ww = 96
+		// As long as the widest line of the title, not the measure.
+		ww := float32(0)
+		for _, ln := range t.layout.Lines() {
+			ww = maxFloat32(ww, ln.Rect.X+ln.Rect.W)
 		}
-		paintWaveLine(p, x+1, ty+th+14, ww, 3.8, 15, 2.2, ruleCol)
+		ww = minFloat32(maxFloat32(ww, 48), w)
+		paintWaveLine(p, tx+1, ty+th+14, ww-2, 3.8, 15, 2.2, ruleCol)
 
 	case TitleMarkDoubleRule:
 		dc := orC(t.ruleCol, pal.Divider)
@@ -722,6 +729,54 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 		}
 	}
 	p.TextLayout(t.layout, tx, ty, titleCol)
+
+	if t.star.A > 0 {
+		if lines := t.layout.Lines(); len(lines) > 0 {
+			last := lines[len(lines)-1]
+			r := maxFloat32(t.fontSize*0.26, 9)
+			sx := tx + last.Rect.X + last.Rect.W + r + 10
+			if sx+r <= x+w {
+				paintStar(p, sx, ty+last.Rect.Y+r+2, r, t.star, pal.Accent)
+			}
+		}
+	}
+	if len(t.facts) > 0 {
+		fy := t.factsY
+		p.Fill(ui.Rect{X: x, Y: fy, W: w, H: 2}, pal.Title, 0)
+		p.Fill(ui.Rect{X: x, Y: fy + t.factsH - 1, W: w, H: 1}, pal.Divider, 0)
+		cw := w / float32(len(t.facts))
+		for i, c := range t.facts {
+			cx := x + float32(i)*cw
+			if i > 0 {
+				p.Fill(ui.Rect{X: cx, Y: fy + 2, W: 1, H: t.factsH - 3}, pal.Divider.Alpha(0.7), 0)
+				cx += 16
+			}
+			_, lh := c.label.Size()
+			p.TextLayout(c.label, cx, fy+12, pal.Secondary)
+			p.TextLayout(c.value, cx, fy+12+lh+2, pal.Text)
+		}
+	}
+}
+
+// paintStar draws a five-pointed star of outer radius r centred on (cx, cy).
+func paintStar(p *ui.Painter, cx, cy, r float32, fill, stroke ui.Color) {
+	path := &ui.Path{}
+	for i := 0; i < 10; i++ {
+		rad := r
+		if i%2 == 1 {
+			rad = r * 0.45
+		}
+		a := float64(i)*math.Pi/5 - math.Pi/2
+		px, py := cx+rad*float32(math.Cos(a)), cy+rad*float32(math.Sin(a))
+		if i == 0 {
+			path.MoveTo(px, py)
+		} else {
+			path.LineTo(px, py)
+		}
+	}
+	path.Close().Join(ui.RoundJoin)
+	p.FillPath(path, fill)
+	p.StrokePath(path, 1.2, stroke)
 }
 
 func paintNoTitleBar(p *ui.Painter, sc exportScene) {
@@ -979,9 +1034,20 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 				p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
 			}
 		}
+		if b.headWavy && b.layout != nil {
+			tw, th := b.layout.Size()
+			paintWaveLine(p, b.textX+1, b.textY+th+4, maxFloat32(tw-2, 24), 2.4, 12, 1.7, b.accentCol)
+		}
 		if b.headRule {
 			p.Line(b.x, b.y+b.h-1, b.x+b.w, b.y+b.h-1, 1, b.headRuleCol)
 		}
+	}
+	if !legacy && b.subDot.A > 0 && b.layout != nil {
+		_, lh := b.layout.Size()
+		if lines := b.layout.Lines(); len(lines) > 0 && lines[0].Rect.H > 0 {
+			lh = lines[0].Rect.H
+		}
+		p.Fill(ui.Rect{X: b.x, Y: b.textY + lh*0.5 - 4, W: 8, H: 8}, b.subDot, 4)
 	}
 	if !legacy && b.subMark != SubMarkNone && b.layout != nil {
 		tw, th := b.layout.Size()
@@ -992,6 +1058,8 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 			p.Fill(ui.Rect{X: b.x, Y: b.textY + th*0.5 - 7, W: 14, H: 14}, b.accentCol, 0)
 		case SubMarkDashUnder:
 			drawStyledLine(p, b.textX, b.textY+th+3, b.textX+tw, b.textY+th+3, 1.5, LineDashed, b.accentCol)
+		case SubMarkWavy:
+			paintWaveLine(p, b.textX+1, b.textY+th+4, maxFloat32(tw-2, 24), 2.2, 10, 1.5, b.accentCol)
 		}
 	}
 	if b.layout != nil {

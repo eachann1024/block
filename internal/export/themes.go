@@ -54,6 +54,7 @@ var (
 		model.ExportThemePress,
 		model.ExportThemePoster,
 		model.ExportThemeMist,
+		model.ExportThemeBrief,
 	}
 	darkThemes = []model.ExportTheme{
 		model.ExportThemeInk,
@@ -65,7 +66,7 @@ var (
 	}
 )
 
-// LightThemes returns the 6 light paper styles in sidebar display order.
+// LightThemes returns the 7 light paper styles in sidebar display order.
 func LightThemes() []model.ExportTheme {
 	return append([]model.ExportTheme(nil), lightThemes...)
 }
@@ -75,7 +76,7 @@ func DarkThemes() []model.ExportTheme {
 	return append([]model.ExportTheme(nil), darkThemes...)
 }
 
-// AllThemes returns all 12 paper styles (6 light followed by 6 dark).
+// AllThemes returns all 13 paper styles (7 light followed by 6 dark).
 func AllThemes() []model.ExportTheme {
 	out := make([]model.ExportTheme, 0, len(lightThemes)+len(darkThemes))
 	out = append(out, lightThemes...)
@@ -83,7 +84,7 @@ func AllThemes() []model.ExportTheme {
 	return out
 }
 
-// ThemeGroup returns either the 6 dark or 6 light paper styles.
+// ThemeGroup returns either the 6 dark or 7 light paper styles.
 func ThemeGroup(dark bool) []model.ExportTheme {
 	if dark {
 		return DarkThemes()
@@ -117,6 +118,8 @@ func ThemeLabel(t model.ExportTheme) string {
 		return theme.Tr("大字海报", "Poster")
 	case model.ExportThemeMist:
 		return theme.Tr("雾面卡片", "Mist")
+	case model.ExportThemeBrief:
+		return theme.Tr("正式简报", "Brief")
 	case model.ExportThemeInk:
 		return theme.Tr("墨黑", "Ink")
 	case model.ExportThemeKraft:

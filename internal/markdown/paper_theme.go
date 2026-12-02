@@ -107,7 +107,7 @@ func rgbaHex(v uint32, a float32) ui.Color {
 	return c
 }
 
-// NormalizeExportTheme resolves t to one of the 12 supported ExportTheme values (defaulting to Mono).
+// NormalizeExportTheme resolves t to one of the 13 supported ExportTheme values (defaulting to Mono).
 func NormalizeExportTheme(t model.ExportTheme) model.ExportTheme {
 	switch t {
 	case model.ExportThemeMono,
@@ -116,6 +116,7 @@ func NormalizeExportTheme(t model.ExportTheme) model.ExportTheme {
 		model.ExportThemePress,
 		model.ExportThemePoster,
 		model.ExportThemeMist,
+		model.ExportThemeBrief,
 		model.ExportThemeInk,
 		model.ExportThemeKraft,
 		model.ExportThemeNeon,
@@ -137,6 +138,7 @@ func ThemeWebFontFamilies(t model.ExportTheme) []string {
 	case model.ExportThemeMono,
 		model.ExportThemePress,
 		model.ExportThemeMist,
+		model.ExportThemeBrief,
 		model.ExportThemeInk,
 		model.ExportThemeFilm,
 		model.ExportThemeNight:
@@ -151,7 +153,7 @@ func ThemeWebFontFamilies(t model.ExportTheme) []string {
 	}
 }
 
-// PaperTheme returns the paper theme specification for any of the 12 ExportTheme styles.
+// PaperTheme returns the paper theme specification for any of the 13 ExportTheme styles.
 func PaperTheme(t model.ExportTheme) PaperThemeSpec {
 	switch NormalizeExportTheme(t) {
 	case model.ExportThemeJournal:
@@ -164,6 +166,8 @@ func PaperTheme(t model.ExportTheme) PaperThemeSpec {
 		return posterTheme()
 	case model.ExportThemeMist:
 		return mistTheme()
+	case model.ExportThemeBrief:
+		return briefTheme()
 	case model.ExportThemeInk:
 		return inkTheme()
 	case model.ExportThemeKraft:

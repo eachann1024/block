@@ -102,9 +102,9 @@ func journalTheme() PaperThemeSpec {
 				{Kind: OrnamentTape, Color: rgbaHex(0xf2ba60, 0.55), Y: 49, W: 120, H: 30, Angle: -3},
 				{Kind: OrnamentStamp, Text: "{date}", Family: fontKai, Size: 22, Italic: true, Color: orange, X: 100, Y: 84, Angle: 6, BottomWhenNoTitle: true},
 			},
-			Title:   TitleStyle{Weight: 400, RuleWidth: 0.5, RuleColor: rgbHex(0xe08a1e)},
+			Title:   TitleStyle{Weight: 400, RuleColor: rgbHex(0xe08a1e), Star: rgbHex(0xfcd34d)},
 			Lead:    LeadStyle{Color: brown, Family: fontKai, Weight: 600},
-			Heading: HeadingStyle{Prefix: HeadPrefixDot, Weight: 400, Accent: rgbHex(0xf2ba60), Accent2: rgbHex(0x9fc5e8), TopGap: 18},
+			Heading: HeadingStyle{Prefix: HeadPrefixDot, Weight: 400, Accent: rgbHex(0xf2ba60), Accent2: rgbHex(0x9fc5e8), TopGap: 18, Wavy: true},
 			Inline: InlineStyle{Highlight: &HighlightStyle{BG: rgbaHex(0xfccd46, 0.75)},
 				LinkColor: orange, LinkWavy: true},
 			Table: TableStyle{Rules: true, Outer: 1.5, OuterRadius: 8, HeadSep: 1, HeadSepLine: LineDashed, RowSep: 1, RowSepLine: LineDashed,
@@ -294,6 +294,53 @@ func mistTheme() PaperThemeSpec {
 			Code:    CodeStyle{BorderW: -1, Size: 13.5},
 			Divider: DividerStyle{Kind: DividerText, Text: "·  ·  ·", Color: soft},
 			Footer:  FooterStyle{Center: "cooool.top · {date}", Rule: FooterNone, Family: fontSans, Size: 11, Track: 0.2, Color: rgbHex(0x9aa3b2), Gap: 24},
+		},
+	})
+}
+
+func briefTheme() PaperThemeSpec {
+	navy := rgbHex(0x1f4b8f)
+	ink := rgbHex(0x101820)
+	grey := rgbHex(0x5b6472)
+	rule, hair := rgbHex(0xd5dae1), rgbHex(0xe3e7ec)
+	return finishSpec(PaperThemeSpec{
+		Theme:       model.ExportThemeBrief,
+		Canvas:      rgbHex(0xffffff),
+		Text:        rgbHex(0x1f2733),
+		Title:       ink,
+		Secondary:   grey,
+		Accent:      navy,
+		CodeBG:      rgbHex(0xf3f6fa),
+		CodeBorder:  hair,
+		QuoteBG:     rgbHex(0xf3f6fa),
+		QuoteFG:     rgbHex(0x2c3440),
+		QuoteBar:    navy,
+		TableBorder: hair,
+		Divider:     rule,
+		PadTop:      56, PadRight: 72, PadBottom: 44, PadLeft: 72,
+		BodySize: 17, Leading: 1.85, TitleSize: 40,
+		HeadSizes:   [3]float32{30, 24, 18},
+		Mark:        TitleMarkNone,
+		TitleFamily: fontSerif, HeadingFamily: fontSans, BodyFamily: fontSans,
+		TitleBold: true,
+		Radius:    4,
+		Style: PaperStyle{
+			Ornaments:  []Ornament{{Kind: OrnamentTopBar, H: 6, Color: navy}},
+			Meta:       MetaStyle{Left: "笔记 · 简报", Right: "{date}", Family: fontSans, Size: 12, Track: 0.12, Color: navy, RightColor: grey, Gap: 20},
+			Title:      TitleStyle{Weight: 700, Leading: 1.3, Facts: true, Gap: 28},
+			NoTitleBar: NoTitleBarStyle{Kind: NoTitleBarTickRule, Color: navy, Color2: rule},
+			Lead:       LeadStyle{Color: rgbHex(0x2c3440), Weight: 500},
+			Heading:    HeadingStyle{Prefix: HeadPrefixOutline, Weight: 700, Underline: true, RuleColor: hair, TopGap: 26},
+			Sub:        SubHeadStyle{Outline: true, PrefixColor: grey, Size: 18, Weight: 700, Color: ink, TopGap: 14},
+			Inline:     InlineStyle{LinkColor: navy, Highlight: &HighlightStyle{BG: rgbaHex(0x1f4b8f, 0.12)}},
+			Table: TableStyle{Rules: true, HeadSep: 1, RowSep: 1, Bottom: 1, RuleColor: hair, StrongColor: rgbHex(0xc9d0d9),
+				HeaderBG: rgbHex(0xf3f6fa), HeaderFG: rgbHex(0x2c3440), HeaderWt: 700, HeaderSize: 15, Size: 15, PadX: 14, PadY: 10},
+			List:    ListStyle{BulletSize: 6, BulletColor: navy, NumberColor: navy, TodoBorder: grey, TodoCheck: navy, TodoFill: true},
+			Quote:   QuoteStyle{Kind: QuoteBar, BarW: 3, PadX: 18, PadY: 4},
+			Code:    CodeStyle{BorderW: 1, Size: 13.5},
+			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i}　", CaptionSize: 13, CaptionColor: grey},
+			Divider: DividerStyle{Color: rule},
+			Footer:  FooterStyle{Left: "cooool.top", Right: "{date}", Rule: FooterLine, RuleColor: rule, Family: fontSans, Size: 12, Color: grey},
 		},
 	})
 }

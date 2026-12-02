@@ -38,7 +38,7 @@ func applyBlockStyles(s *PaperThemeSpec) {
 
 	case model.ExportThemeJournal:
 		brown := rgbHex(0x6b5b44)
-		st.Sub = SubHeadStyle{Mark: SubMarkDashUnder, MarkColor: rgbHex(0xe08a1e), Size: 21, Color: rgbHex(0x3b3223), Weight: 400}
+		st.Sub = SubHeadStyle{Mark: SubMarkWavy, MarkColor: rgbHex(0x7fa9d4), Dot: rgbHex(0x9fc5e8), Size: 21, Color: rgbHex(0x3b3223), Weight: 400}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"提示｜", "技巧｜", "重要｜", "警告｜", "当心｜"},
 			LabelPos: CalloutLabelInline, LabelFamily: fontKai, LabelWeight: 400,

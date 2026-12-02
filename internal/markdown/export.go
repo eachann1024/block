@@ -38,6 +38,7 @@ func parseExportThemeName(raw string) (model.ExportTheme, bool) {
 		model.ExportThemePress,
 		model.ExportThemePoster,
 		model.ExportThemeMist,
+		model.ExportThemeBrief,
 		model.ExportThemeInk,
 		model.ExportThemeKraft,
 		model.ExportThemeNeon,

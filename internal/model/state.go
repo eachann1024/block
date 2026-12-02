@@ -82,7 +82,7 @@ const (
 	ExportZIP      ExportFormat = "zip"
 )
 
-// ExportTheme enumerates the 12 paper styles (6 light + 6 dark) from thinkly-fast/src/export/palette.rs.
+// ExportTheme enumerates the 13 paper styles (7 light + 6 dark).
 type ExportTheme string
 
 const (
@@ -92,6 +92,7 @@ const (
 	ExportThemePress    ExportTheme = "press"
 	ExportThemePoster   ExportTheme = "poster"
 	ExportThemeMist     ExportTheme = "mist"
+	ExportThemeBrief    ExportTheme = "brief"
 	ExportThemeInk      ExportTheme = "ink"
 	ExportThemeKraft    ExportTheme = "kraft"
 	ExportThemeNeon     ExportTheme = "neon"

@@ -127,6 +127,17 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				paintThumbText(p, "2026", fontMono, 8, 500, ox, oy, spec.Secondary)
 			})
 
+		case model.ExportThemeBrief:
+			p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: 3}, spec.Accent, 0)
+			paintThumbText(p, "简报", fontSerif, 14, 700, r.X+10, r.Y+9, spec.Title)
+			p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + 30, W: r.W - 20, H: 1.5}, spec.Title, 0)
+			for i := 0; i < 3; i++ {
+				cx := r.X + 10 + float32(i)*(r.W-20)/3
+				p.Fill(ui.Rect{X: cx + 2, Y: r.Y + 35, W: (r.W-20)/3 - 8, H: 3}, spec.Divider, 1)
+			}
+			paintThumbText(p, "1", fontSans, 8.5, 700, r.X+10, r.Y+r.H-17, spec.Accent)
+			p.Fill(ui.Rect{X: r.X + 20, Y: r.Y + r.H - 12, W: r.W - 30, H: 2}, spec.Divider, 1)
+
 		case model.ExportThemeMist:
 			p.FillGradient(r, ui.LinearGradient{
 				Angle: 160,

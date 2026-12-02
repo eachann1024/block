@@ -1,9 +1,6 @@
 package markdown
 
 import (
-	"fmt"
-	"strings"
-
 	"block/internal/model"
 
 	"github.com/egoist/mygo/ui"
@@ -66,12 +63,7 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	}
 	var capLay *ui.TextLayout
 	capH := float32(0)
-	alt := exportCaption(b.ImageAlt)
-	if is.Caption && alt != "" && pb.img != nil {
-		text := alt
-		if is.CaptionPrefix != "" {
-			text = strings.ReplaceAll(is.CaptionPrefix, "{n}", fmt.Sprintf("%02d", max(ord, 1))) + alt
-		}
+	if text := imageCaptionText(is, exportCaption(b.ImageAlt), ord); text != "" && pb.img != nil {
 		fam := orS(is.CaptionFamily, pal.BodyFamily)
 		sz := orF(is.CaptionSize, 12)
 		align := ui.Start

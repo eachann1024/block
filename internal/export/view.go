@@ -793,8 +793,8 @@ func (c *Controller) renderSidebar(
 							darkIdx = 1
 						}
 						if picked, changed := renderExportSegmented(ctx, pal, "export-appearance", darkIdx, []segChoice{
-							{ID: "export-appearance-light", Label: theme.Tr("浅色 · 6", "Light · 6"), Enabled: true},
-							{ID: "export-appearance-dark", Label: theme.Tr("深色 · 6", "Dark · 6"), Enabled: true},
+							{ID: "export-appearance-light", Label: theme.Tr(fmt.Sprintf("浅色 · %d", len(lightThemes)), fmt.Sprintf("Light · %d", len(lightThemes))), Enabled: true},
+							{ID: "export-appearance-dark", Label: theme.Tr(fmt.Sprintf("深色 · %d", len(darkThemes)), fmt.Sprintf("Dark · %d", len(darkThemes))), Enabled: true},
 						}); changed {
 							c.setDarkGroup(picked == 1)
 						}

@@ -18,11 +18,11 @@ import (
 
 func TestThemeSpecAll12ThemesAndSwatches(t *testing.T) {
 	all := AllThemes()
-	if len(all) != 12 {
-		t.Fatalf("expected 12 themes, got %d", len(all))
+	if len(all) != 13 {
+		t.Fatalf("expected 13 themes, got %d", len(all))
 	}
-	if len(LightThemes()) != 6 || len(DarkThemes()) != 6 {
-		t.Fatalf("expected 6 light + 6 dark themes")
+	if len(LightThemes()) != 7 || len(DarkThemes()) != 6 {
+		t.Fatalf("expected 7 light + 6 dark themes")
 	}
 
 	seen := make(map[model.ExportTheme]bool)
@@ -181,7 +181,7 @@ func TestExportViewUIWithTester(t *testing.T) {
 	if ctrl.ActiveStyle() != model.ExportThemeKraft {
 		t.Fatalf("expected Kraft style, got %q", ctrl.ActiveStyle())
 	}
-	if err := tt.Click("浅色 · 6"); err != nil {
+	if err := tt.Click("浅色 · 7"); err != nil {
 		t.Fatalf("click light group: %v", err)
 	}
 	if err := tt.Click("export-style-journal"); err != nil {

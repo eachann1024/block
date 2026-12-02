@@ -46,6 +46,15 @@ type titleScene struct {
 	ruleWidth    float32
 	ruleThick    float32
 	ruleCol      ui.Color
+	star         ui.Color
+	facts        []factCell
+	factsY       float32
+	factsH       float32
+}
+
+// factCell is one label-over-value column of the title's Facts row.
+type factCell struct {
+	label, value *ui.TextLayout
 }
 
 type noTitleBarScene struct {
@@ -112,6 +121,8 @@ type paintedBlock struct {
 	headPrefix  HeadPrefix
 	headRule    bool
 	headRuleCol ui.Color
+	headWavy    bool
+	subDot      ui.Color
 
 	quoteKind   QuoteKind
 	quoteAngle  float32
@@ -372,6 +383,7 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 	now := time.Now().UTC()
 	vars := newTemplateVars(notePath, title, now)
 	bodyBlocks := projectExportPreviews(exportBodyBlocks(doc.Blocks, title, showTitle))
+	vars.stats = countDocStats(bodyBlocks)
 
 	sc := exportScene{
 		width:     pageW,
@@ -408,7 +420,7 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 					sc.meta = ms
 					y += adv
 				}
-				ts, adv := buildTitleScene(pal, legacy, title, padLeft, y, contentW)
+				ts, adv := buildTitleScene(pal, legacy, vars, title, padLeft, y, contentW)
 				sc.title = ts
 				if len(intro) > 0 {
 					y += adv
@@ -467,7 +479,7 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 		cardTop := y
 		y = cardTop + effectivePadTop(pal, legacy, showTitle)
 		if showTitle {
-			ts, adv := buildTitleScene(pal, legacy, title, padLeft, y, contentW)
+			ts, adv := buildTitleScene(pal, legacy, vars, title, padLeft, y, contentW)
 			sc.title = ts
 			y += adv
 		} else if nb, adv := buildNoTitleBarScene(pal, legacy, padLeft, y, contentW); nb.present {
@@ -509,7 +521,7 @@ func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, pref
 					y += adv
 				}
 			}
-			ts, adv := buildTitleScene(pal, legacy, title, padLeft, y, contentW)
+			ts, adv := buildTitleScene(pal, legacy, vars, title, padLeft, y, contentW)
 			sc.title = ts
 			y += adv
 		} else if nb, adv := buildNoTitleBarScene(pal, legacy, padLeft, y, contentW); nb.present {
@@ -783,7 +795,7 @@ func buildMetaScene(pal PaperThemeSpec, vars templateVars, x, y, w float32) (met
 	return out, out.h + orF(ms.Gap, 24)
 }
 
-func buildTitleScene(pal PaperThemeSpec, legacy bool, title string, x, y, w float32) (titleScene, float32) {
+func buildTitleScene(pal PaperThemeSpec, legacy bool, vars templateVars, title string, x, y, w float32) (titleScene, float32) {
 	ts := pal.Style.Title
 	sz := pal.TitleSize
 	weight := ts.Weight
@@ -850,6 +862,7 @@ func buildTitleScene(pal PaperThemeSpec, legacy bool, title string, x, y, w floa
 		ruleWidth: ts.RuleWidth,
 		ruleThick: ts.RuleThick,
 		ruleCol:   ts.RuleColor,
+		star:      ts.Star,
 	}
 
 	if legacy {
@@ -875,8 +888,43 @@ func buildTitleScene(pal PaperThemeSpec, legacy bool, title string, x, y, w floa
 		defGap = 52
 	}
 	out.bottomY = textY + th + markH
+	if ts.Facts {
+		out.factsY = out.bottomY + 22
+		out.facts, out.factsH = buildFactCells(pal, vars, w)
+		out.bottomY = out.factsY + out.factsH
+	}
 	gap := orF(ts.Gap, defGap)
 	return out, (out.bottomY - y) + gap
+}
+
+// buildFactCells lays out the Facts row: date, length, then pictures or reading time.
+func buildFactCells(pal PaperThemeSpec, vars templateVars, w float32) ([]factCell, float32) {
+	st := vars.stats
+	third := [2]string{theme.Tr("阅读", "Read"), theme.Tr(fmt.Sprintf("约 %d 分钟", max(st.words/400, 1)), fmt.Sprintf("~%d min", max(st.words/250, 1)))}
+	if st.images > 0 {
+		third = [2]string{theme.Tr("图片", "Pictures"), theme.Tr(fmt.Sprintf("%d 张", st.images), fmt.Sprint(st.images))}
+	}
+	rows := [][2]string{
+		{theme.Tr("日期", "Date"), vars.expand(theme.Tr("{dateCN}", "{dateEN}"))},
+		{theme.Tr("字数", "Length"), theme.Tr(fmt.Sprintf("%d 字", st.words), fmt.Sprintf("%d words", st.words))},
+		third,
+	}
+	cellW := w/float32(len(rows)) - 16
+	var cells []factCell
+	var h float32
+	for _, r := range rows {
+		lf := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.4}
+		vf := ui.Font{Family: pal.BodyFamily, Size: 15, Weight: 500, LineHeight: 1.4}
+		c := factCell{
+			label: ui.ShapeRichTextWith([]ui.Span{{Text: r[0], Font: pal.BodyFamily, Size: 12}}, lf, ui.TextShape{Width: cellW}),
+			value: ui.ShapeRichTextWith([]ui.Span{{Text: r[1], Font: pal.BodyFamily, Size: 15, Weight: 500}}, vf, ui.TextShape{Width: cellW}),
+		}
+		_, lh := c.label.Size()
+		_, vh := c.value.Size()
+		h = maxFloat32(h, lh+2+vh)
+		cells = append(cells, c)
+	}
+	return cells, h + 24
 }
 
 func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz float32, weight int) []ui.Span {
@@ -1030,6 +1078,7 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 type layoutCounters struct {
 	num         listNumbering
 	h2Count     int
+	h3Count     int
 	quoteOrd    int
 	calloutOrd  int
 	imageOrd    int
@@ -1166,10 +1215,14 @@ func appendSceneBlocks(
 
 		case b.Kind.IsHeading():
 			lvl := b.Kind.HeadingLevel()
-			if lvl == 2 {
+			switch lvl {
+			case 2:
 				st.h2Count++
+				st.h3Count = 0
+			case 3:
+				st.h3Count++
 			}
-			pb, topGap, afterGap := buildPaintedHeading(b, lvl, st.h2Count, bx, y, avail, pal, legacy, i == 0 && suppressFirstHeadingGap)
+			pb, topGap, afterGap := buildPaintedHeading(b, lvl, st.h2Count, st.h3Count, bx, y, avail, pal, legacy, i == 0 && suppressFirstHeadingGap)
 			y = pb.y + pb.h + afterGap
 			lastGap = afterGap
 			_ = topGap
@@ -1228,7 +1281,7 @@ func appendSceneBlocks(
 
 func buildPaintedHeading(
 	b *model.Block,
-	lvl, h2Idx int,
+	lvl, h2Idx, h3Idx int,
 	bx, curY, avail float32,
 	pal PaperThemeSpec,
 	legacy bool,
@@ -1326,6 +1379,24 @@ func buildPaintedHeading(
 		}
 		spans = append(spans, ps)
 	}
+	if !legacy && lvl == 2 && hs.Prefix == HeadPrefixOutline {
+		spans = append(spans, ui.Span{
+			Text:   fmt.Sprintf("%d   ", max(h2Idx, 1)),
+			Font:   orS(hs.PrefixFont, headFam),
+			Size:   sz,
+			Weight: weight,
+			Color:  orC(hs.PrefixColor, orC(hs.Accent, pal.Accent)),
+		})
+	}
+	if isSub && lvl == 3 && sub.Outline {
+		spans = append(spans, ui.Span{
+			Text:   fmt.Sprintf("%d.%d   ", max(h2Idx, 1), max(h3Idx, 1)),
+			Font:   orS(sub.PrefixFont, headFam),
+			Size:   sz,
+			Weight: 500,
+			Color:  orC(sub.PrefixColor, pal.Secondary),
+		})
+	}
 	if isSub && sub.Prefix != "" {
 		ps := ui.Span{
 			Text:   sub.Prefix,
@@ -1352,9 +1423,15 @@ func buildPaintedHeading(
 			textAvail = maxFloat32(avail-22, 60)
 		}
 	}
+	if isSub && sub.Dot.A > 0 {
+		pb.subDot = sub.Dot
+		pb.textX = bx + 18
+		textAvail = maxFloat32(avail-18, 60)
+	}
 	if lvl == 2 && !legacy {
 		pb.headPrefix = hs.Prefix
 		pb.headRule = hs.Underline
+		pb.headWavy = hs.Wavy
 		switch hs.Prefix {
 		case HeadPrefixDot:
 			dotCol := orC(hs.Accent, pal.Accent)
@@ -1417,6 +1494,9 @@ func buildPaintedHeading(
 	}
 	if pb.subMark == SubMarkDashUnder {
 		botPad = 6
+	}
+	if pb.headWavy || pb.subMark == SubMarkWavy {
+		botPad = 10
 	}
 	pb.h = (pb.textY - y) + th + botPad
 

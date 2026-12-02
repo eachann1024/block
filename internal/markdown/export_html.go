@@ -1718,10 +1718,7 @@ func renderHTMLFigure(out *strings.Builder, b *model.Block, notePath string, ord
 	if is.Offset > 0 && is.Border.A > 0 {
 		out.WriteString("</div>")
 	}
-	if capText := exportCaption(b.ImageAlt); capText != "" && is.Caption {
-		if is.CaptionPrefix != "" {
-			capText = strings.ReplaceAll(is.CaptionPrefix, "{n}", fmt.Sprintf("%02d", max(ord, 1))) + capText
-		}
+	if capText := imageCaptionText(is, exportCaption(b.ImageAlt), ord); capText != "" {
 		var capCSS strings.Builder
 		capCSS.WriteString(fmt.Sprintf("margin-top:8px;font-family:%s;font-size:%.1fpx;color:%s;",
 			htmlFontStack(orS(is.CaptionFamily, pal.BodyFamily)), orF(is.CaptionSize, 12), uiColorCSS(orC(is.CaptionColor, pal.Secondary))))
