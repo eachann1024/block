@@ -104,7 +104,9 @@ func risoHalftoneSVG(cls string, radius, step, maxDot, minDot float64, fill stri
 func risoStarburstHTML(c *htmlDecoCtx) string {
 	stats := countDocStats(c.Blocks)
 	label := ""
-	if stats.images > 0 {
+	if c.AI != nil && strings.TrimSpace(c.AI.Sticker) != "" {
+		label = strings.TrimSpace(c.AI.Sticker)
+	} else if stats.images > 0 {
 		label = fmt.Sprintf("No.%02d", stats.images)
 	} else if d := c.Vars.expand("{date}"); len(d) >= 5 {
 		label = d[len(d)-5:]

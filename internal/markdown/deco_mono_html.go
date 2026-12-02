@@ -28,6 +28,7 @@ func monoHTMLCSS(c *htmlDecoCtx) string {
 .dk-mono-date{display:flex;align-items:center;gap:14px;margin:-18px 0 26px}
 .dk-mono-date-rule{width:40px;height:0.8px;background:#111111;flex-shrink:0}
 .dk-mono-date-txt{font-family:%s;font-size:13px;letter-spacing:.18em;color:#7a776f;line-height:1.3}
+.dk-mono-sub{font-family:%s;font-size:14px;font-style:italic;line-height:1.45;color:#7a776f;margin:-16px 0 24px}
 .dk-mono-dropcap p::first-letter{float:left;font-family:%s;font-size:52px;font-weight:700;line-height:.92;color:#111111;margin:4px 10px 0 0}
 .dk-mono-dropcap p::after{content:"";display:block;clear:both}
 .dk-mono-h2{display:flex;align-items:baseline;gap:10px;margin:22px 0 8px}
@@ -38,7 +39,7 @@ func monoHTMLCSS(c *htmlDecoCtx) string {
 .dk-mono-fleuron{text-align:center;font-family:%s;font-size:16px;line-height:1.2;color:#8c877c;margin:20px 0 -8px}
 .paper .doc-footer{position:relative}
 .paper .doc-footer::before{content:"\2014  1  \2014";position:absolute;left:50%%;transform:translateX(-50%%);color:#8c877c;pointer-events:none}
-`, serif, serif, serif, serif, serif, serif, serif)
+`, serif, serif, serif, serif, serif, serif, serif, serif)
 }
 
 func monoHTMLTop(c *htmlDecoCtx) string {
@@ -57,8 +58,14 @@ func monoHTMLAfterHeader(c *htmlDecoCtx) string {
 	}
 	now := time.Now()
 	dateStr := theme.Tr(formatChineseUpperDate(now), strings.ToUpper(now.Format("Jan 2, 2006")))
-	return fmt.Sprintf(`<div class="dk-mono-date" aria-hidden="true"><span class="dk-mono-date-rule"></span><span class="dk-mono-date-txt">%s</span></div>`,
+	out := fmt.Sprintf(`<div class="dk-mono-date" aria-hidden="true"><span class="dk-mono-date-rule"></span><span class="dk-mono-date-txt">%s</span></div>`,
 		escapeHTMLText(dateStr))
+	if c.AI != nil {
+		if sub := strings.TrimSpace(c.AI.Subtitle); sub != "" {
+			out += fmt.Sprintf(`<div class="dk-mono-sub">%s</div>`, escapeHTMLText(sub))
+		}
+	}
+	return out
 }
 
 func monoHTMLBlock(c *htmlDecoCtx, b *model.Block, idx int, st *htmlRenderState) (before, after string, replaced bool) {

@@ -20,6 +20,7 @@ func posterHTMLCSS(c *htmlDecoCtx) string {
 	return `
 .dk-poster-bgnum-anchor{position:relative;height:0;overflow:visible;pointer-events:none;z-index:0}
 .dk-poster-bgnum{position:absolute;top:12px;right:-118px;width:238px;height:208px;pointer-events:none;z-index:0}
+.dk-poster-pill{display:inline-block;padding:5px 12px;border:1.5px solid #e2471b;border-radius:999px;font-family:'HarmonyOS Sans SC',-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:13px;font-weight:700;letter-spacing:.08em;line-height:1.2;color:#e2471b;margin:-6px 0 18px}
 .dk-poster-h2{display:flex;align-items:baseline;gap:12px;margin:20px 0 8px}
 .dk-poster-h2-num{font-family:'HarmonyOS Sans SC',-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;font-size:42px;font-weight:900;line-height:1;color:#e2471b;flex-shrink:0}
 .dk-poster-h2 h2{margin:0 !important}
@@ -52,6 +53,15 @@ func posterHTMLAfterHeader(c *htmlDecoCtx) string {
 
 	const digitW, digitH, gap = 110.0, 200.0, 14.0
 	var sb strings.Builder
+	if c.ShowTitle && c.AI != nil {
+		pillText := strings.TrimSpace(c.AI.Sticker)
+		if pillText == "" {
+			pillText = strings.TrimSpace(c.AI.Subtitle)
+		}
+		if pillText != "" {
+			sb.WriteString(`<div class="dk-poster-pill">` + escapeHTMLText(pillText) + `</div>`)
+		}
+	}
 	sb.WriteString(`<div class="dk-poster-bgnum-anchor" aria-hidden="true"><svg class="dk-poster-bgnum" viewBox="0 0 238 208" fill="none" stroke="rgba(20,20,20,0.09)" stroke-width="2.2">`)
 	for i, ch := range strings.TrimSpace(digits) {
 		dx := 2.0 + float64(i)*(digitW+gap)

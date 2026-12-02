@@ -344,7 +344,7 @@ Rules:
 
 // ensureAIDecoLocked checks cache or starts an async AI generation when aiDeco is enabled for PNG.
 func (c *Controller) ensureAIDecoLocked() {
-	if !c.aiDeco || c.format != model.ExportPNG || !c.open {
+	if !c.aiDeco || !formatSupportsAIDeco(c.format) || !c.open {
 		return
 	}
 	doc := c.activeDocLocked()

@@ -342,7 +342,7 @@ func (c *Controller) SetFormat(f model.ExportFormat) {
 	c.notice = ""
 	c.savedPath = ""
 	c.savePreferencesLocked()
-	if f == model.ExportPNG {
+	if formatSupportsAIDeco(f) {
 		c.ensureAIDecoLocked()
 	}
 	if wmChanged || densityChanged || c.aiDeco {
@@ -532,7 +532,7 @@ func (c *Controller) activeDocLocked() *model.Doc {
 func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 	showTitle := c.showTitle
 	watermark := c.watermark && formatSupportsWatermark(c.format)
-	aiDeco := c.aiDeco && c.format == model.ExportPNG
+	aiDeco := c.aiDeco && formatSupportsAIDeco(c.format)
 	var aiData *model.ExportAIDeco
 	if aiDeco && c.aiDecoData != nil {
 		aiData = cloneAIDeco(c.aiDecoData)
@@ -919,7 +919,7 @@ func (c *Controller) renderSidebar(
 								c.ToggleWatermark()
 							}
 						}
-						if format == model.ExportPNG {
+						if formatSupportsAIDeco(format) {
 							c.mu.Lock()
 							aiDeco := c.aiDeco
 							aiReady := c.isAIReadyLocked()
@@ -1287,6 +1287,10 @@ func isSupportedFormat(f model.ExportFormat) bool {
 
 func formatSupportsWatermark(f model.ExportFormat) bool {
 	return f != model.ExportMarkdown && f != model.ExportZIP
+}
+
+func formatSupportsAIDeco(f model.ExportFormat) bool {
+	return f == model.ExportPNG || f == model.ExportHTML
 }
 
 func exportExtension(f model.ExportFormat) string {

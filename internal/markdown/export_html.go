@@ -38,6 +38,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	css := buildHTMLStylesheet(pal, legacy, width, title, showTitle)
 	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	dc := newHTMLDecoCtx(pal, legacy, vars, title, showTitle, width, bodyBlocks)
+	dc.AI = prefs.AIDecoData
 	css += dc.css()
 
 	var bodyOut strings.Builder

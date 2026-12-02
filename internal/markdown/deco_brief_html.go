@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"fmt"
+	"strings"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -9,8 +10,9 @@ import (
 
 func init() {
 	registerHTMLThemeDeco(model.ExportThemeBrief, htmlThemeDeco{
-		CSS:   briefHTMLCSS,
-		Block: briefHTMLBlock,
+		CSS:         briefHTMLCSS,
+		AfterHeader: briefHTMLAfterHeader,
+		Block:       briefHTMLBlock,
 	})
 }
 
@@ -22,7 +24,23 @@ func briefHTMLCSS(c *htmlDecoCtx) string {
 `, htmlFontStack(fontSans), uiColorCSS(c.Pal.Accent))
 }
 
+func briefHTMLAfterHeader(c *htmlDecoCtx) string {
+	if c.AI == nil || len(c.Blocks) == 0 {
+		return ""
+	}
+	summary := strings.TrimSpace(c.AI.Summary)
+	if summary == "" {
+		return ""
+	}
+	label := escapeHTMLText(theme.Tr("摘要", "Summary"))
+	return fmt.Sprintf(`<div class="dk-brief-summary"><div class="dk-brief-summary-label">%s</div><p>%s</p></div>`,
+		label, escapeHTMLText(summary))
+}
+
 func briefHTMLBlock(c *htmlDecoCtx, b *model.Block, idx int, st *htmlRenderState) (before, after string, replaced bool) {
+	if c.AI != nil && strings.TrimSpace(c.AI.Summary) != "" {
+		return "", "", false
+	}
 	if st.h2Count > 0 || b.Kind != model.BlockParagraph || len(b.Spans) == 0 || exportQuoteLevels(b) != 0 {
 		return "", "", false
 	}
