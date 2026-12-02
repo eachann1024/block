@@ -7193,8 +7193,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 2. Main Split Body.
 		body := ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).FillWidth()
+		// Glass columns are spaced by the docked panels themselves, so a closed
+		// panel collapses its gap too instead of leaving an extra margin.
+		var dockGap float32
 		if glassShell {
-			body.Gap(theme.GlassShellPad)
+			dockGap = theme.GlassShellPad
 		}
 		body.Children(func() {
 			// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
@@ -7208,7 +7211,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				glassBrandFn = func() { renderBrandBand("sidebar-brand-band", max(dockedSidebarWidth, SidebarMinW)) }
 			}
 			if !layout.SidebarDrawer {
-				blockui.DockPanel(c, "docked-sidebar-slot", !aiImmersive && layout.SidebarDocked, layout.SidebarWidth, false, func() {
+				blockui.DockPanelGap(c, "docked-sidebar-slot", !aiImmersive && layout.SidebarDocked, layout.SidebarWidth, dockGap, false, func() {
 					if inSettings {
 						settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
 							Transition(blockui.PanelContentSwapTransition())
@@ -7482,7 +7485,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				// In Liquid Glass mode, docked AI and plugin panels float as independent
 				// 18px glass slabs beside the solid paper card.
 				if glassShell {
-					blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
+					blockui.DockPanelGap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, func() {
 						chatW := w.ai.PanelWidth()
 						maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
 						if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
@@ -7500,7 +7503,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					})
 					if w.pluginUI != nil && layout.ChatDocked && pluginPanelOpen {
 						pluginSlab := blockui.GlassSlabSurface(
-							ui.Row(c.Key("plugin-glass-slab")).FillHeight().Shrink(0),
+							ui.Row(c.Key("plugin-glass-slab")).FillHeight().Shrink(0).Margin(0, 0, 0, dockGap),
 							glassActive,
 						)
 						pluginSlab.Children(func() {

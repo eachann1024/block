@@ -656,62 +656,69 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		}
 
 		// 2. Center glass capsule: tab strip / single note title / settings breadcrumb.
-		c.Key("titlebar-tabs")
-		centerCap := blockui.GlassCapsuleSurface(
-			ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
-		)
-		blockui.Probe(centerCap, "titlebar-tabs")
-		centerW := centerCap.Bounds().W
+		// The capsule hugs its tabs, so the tab budget comes from the growing slot
+		// around it; sizing tabs from the capsule itself would pin them at minimum.
+		tabSlot := ui.Row(c.Key("titlebar-tabs-slot")).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+			AlignItems(ui.Center).DragWindow()
+		centerW := tabSlot.Bounds().W
 		if p.MenuState != nil {
 			p.MenuState.pluginCenterW = centerW
 		}
-		centerCap.Children(func() {
-			if p.InSettings {
-				if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
+		tabSlot.Children(func() {
+			c.Key("titlebar-tabs")
+			centerCap := blockui.GlassCapsuleSurface(
+				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
+			)
+			blockui.Probe(centerCap, "titlebar-tabs")
+			centerCap.Children(func() {
+				if p.InSettings {
+					if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
+						return
+					}
+					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space8).DragWindow().Children(func() {
+						ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+						ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
+						ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					})
 					return
 				}
-				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space8).DragWindow().Children(func() {
-					ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-					ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-					ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-				})
-				return
-			}
-			if len(p.Tabs) == 0 {
-				drag := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space8).DragWindow()
-				drag.Children(func() {
-					if p.NotebookPath != "" {
-						nbTitle := noteDisplayTitle(p.NotebookPath, true)
-						renderTitlebarNotebookIcon(c, p, nbTitle, drag)
-						ui.Text(c, nbTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-					} else {
-						ui.Text(c, "Block").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).SingleLine()
-					}
-				})
-				return
-			}
-
-			multi := len(p.Tabs) > 1
-			renderTabStrip(c, p, centerW, availW, viewportResized)
-
-			if multi {
-				newTabBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
-					ID:          "tab-new",
-					Size:        theme.GlassCapsuleBtnSize,
-					IconSize:    theme.IconAction,
-					Radius:      theme.RadiusPill,
-					Tooltip:     theme.Tr("新建标签页", "New Tab"),
-					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
-					ChromeHover: true,
-				})
-				if newTabBtn.Clicked() && p.OnNewNote != nil {
-					p.OnNewNote()
+				if len(p.Tabs) == 0 {
+					drag := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space8).DragWindow()
+					drag.Children(func() {
+						if p.NotebookPath != "" {
+							nbTitle := noteDisplayTitle(p.NotebookPath, true)
+							renderTitlebarNotebookIcon(c, p, nbTitle, drag)
+							ui.Text(c, nbTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+						} else {
+							ui.Text(c, "Block").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).SingleLine()
+						}
+					})
+					return
 				}
-			}
+
+				multi := len(p.Tabs) > 1
+				renderTabStrip(c, p, centerW, availW, viewportResized)
+
+				if multi {
+					newTabBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
+						ID:          "tab-new",
+						Size:        theme.GlassCapsuleBtnSize,
+						IconSize:    theme.IconAction,
+						Radius:      theme.RadiusPill,
+						Tooltip:     theme.Tr("新建标签页", "New Tab"),
+						Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
+						ChromeHover: true,
+					})
+					if newTabBtn.Clicked() && p.OnNewNote != nil {
+						p.OnNewNote()
+					}
+				}
+			})
+
 		})
 
 		// 3. Draggable gap between center capsule and right capsule.
-		ui.Box(c).Grow(1).MinWidth(theme.Space16).FillHeight().DragWindow()
+		ui.Box(c).Width(theme.Space16).Shrink(0).FillHeight().DragWindow()
 
 		// 4. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {

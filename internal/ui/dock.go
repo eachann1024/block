@@ -7,6 +7,20 @@ import "github.com/egoist/mygo/ui"
 // moves, content keeps its full width and slides in with the panel's inner
 // edge; at rest the panel takes its content's natural width. Call it every
 // frame, open or not, so a closing panel can finish leaving.
+// DockPanelGap is DockPanel with a gap on the side facing the main column that
+// collapses together with the panel, so a closed panel leaves no stray gap.
+func DockPanelGap(c *ui.Context, key string, open bool, width, gap float32, fromRight bool, content func()) {
+	DockPanel(c, key, open, width+gap, fromRight, func() {
+		row := ui.Row(c.Key(key + "-gap")).Shrink(0).FillHeight()
+		if fromRight {
+			row.Padding(0, 0, 0, gap)
+		} else {
+			row.Padding(0, gap, 0, 0)
+		}
+		row.Children(content)
+	})
+}
+
 func DockPanel(c *ui.Context, key string, open bool, width float32, fromRight bool, content func()) {
 	target := float32(0)
 	if open {
