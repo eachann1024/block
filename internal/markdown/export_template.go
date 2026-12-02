@@ -23,7 +23,7 @@ type templateVars struct {
 	stats docStats
 }
 
-func newTemplateVars(notePath, title string, now time.Time) templateVars {
+func newTemplateVars(notePath, title, watermark string, now time.Time) templateVars {
 	if now.IsZero() {
 		now = time.Now()
 	}
@@ -35,6 +35,15 @@ func newTemplateVars(notePath, title string, now time.Time) templateVars {
 	if stem == "" {
 		stem = "untitled"
 	}
+	customWM := strings.TrimSpace(watermark)
+	wm := customWM
+	pressWM := customWM
+	filmWM := customWM
+	if customWM == "" {
+		wm = watermarkLabel
+		pressWM = watermarkLabel + " 编辑部 出品"
+		filmWM = watermarkLabel + " FILM"
+	}
 	return templateVars{r: strings.NewReplacer(
 		"{date}", now.Format("2006.01.02"),
 		"{dateCN}", now.Format("2006年1月2日"),
@@ -42,6 +51,9 @@ func newTemplateVars(notePath, title string, now time.Time) templateVars {
 		"{file}", file,
 		"{FILE}", strings.ToUpper(stem),
 		"{title}", title,
+		"{watermark}", wm,
+		"{watermarkPress}", pressWM,
+		"{watermarkFilm}", filmWM,
 	)}
 }
 

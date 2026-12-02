@@ -166,7 +166,7 @@ func exportDOCX(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	var body strings.Builder
 
 	title := resolveTitleText(doc, notePath, prefs)
-	vars := newTemplateVars(notePath, title, time.Now().UTC())
+	vars := newTemplateVars(notePath, title, prefs.WatermarkText, time.Now().UTC())
 	if showTitle {
 		if !legacy {
 			body.WriteString(renderDOCXMeta(pal, vars, contentW))
@@ -1026,7 +1026,7 @@ func renderDOCXFooter(pal PaperThemeSpec, legacy bool, vars templateVars, conten
 	if legacy {
 		return fmt.Sprintf(
 			`<w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="6" w:space="6" w:color="%s"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="%d"/></w:tabs><w:spacing w:before="280" w:after="0"/></w:pPr><w:r><w:rPr><w:color w:val="%s"/><w:sz w:val="21"/></w:rPr>%s<w:tab/>%s</w:r></w:p>`,
-			docxHex(pal.Divider), docxTwips(contentW), docxHex(pal.Secondary), docxTextXML(watermarkLabel), docxTextXML(vars.expand("{date}")),
+			docxHex(pal.Divider), docxTwips(contentW), docxHex(pal.Secondary), docxTextXML(vars.expand("{watermark}")), docxTextXML(vars.expand("{date}")),
 		)
 	}
 	fs := pal.Style.Footer
@@ -1034,7 +1034,7 @@ func renderDOCXFooter(pal PaperThemeSpec, legacy bool, vars templateVars, conten
 	center := vars.expand(fs.Center)
 	right := vars.expand(fs.Right)
 	if left == "" && center == "" && right == "" {
-		left = watermarkLabel
+		left = vars.expand("{watermark}")
 		right = vars.expand("{date}")
 	}
 	bdr := ""

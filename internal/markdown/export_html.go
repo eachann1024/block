@@ -34,7 +34,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	showTitle := resolveShowTitle(prefs)
 	watermark := resolveWatermark(prefs)
 	title := resolveTitleText(doc, notePath, prefs)
-	vars := newTemplateVars(notePath, title, time.Now().UTC())
+	vars := newTemplateVars(notePath, title, prefs.WatermarkText, time.Now().UTC())
 	css := buildHTMLStylesheet(pal, legacy, width, title, showTitle)
 	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	dc := newHTMLDecoCtx(pal, legacy, vars, title, showTitle, width, bodyBlocks)
@@ -841,14 +841,14 @@ func renderHTMLHeader(pal PaperThemeSpec, legacy bool, title string, compact boo
 func renderHTMLFooter(pal PaperThemeSpec, legacy bool, vars templateVars) string {
 	if legacy {
 		return fmt.Sprintf(`<footer class="doc-footer" style="padding-top:16px;border-top:1px solid %s"><span>%s</span><span>%s</span></footer>`,
-			uiColorCSS(pal.Divider), watermarkLabel, vars.expand("{date}"))
+			uiColorCSS(pal.Divider), escapeHTMLText(vars.expand("{watermark}")), escapeHTMLText(vars.expand("{date}")))
 	}
 	fs := pal.Style.Footer
 	left := vars.expand(fs.Left)
 	center := vars.expand(fs.Center)
 	right := vars.expand(fs.Right)
 	if left == "" && center == "" && right == "" {
-		left = watermarkLabel
+		left = vars.expand("{watermark}")
 		right = vars.expand("{date}")
 	}
 	if fs.Upper {

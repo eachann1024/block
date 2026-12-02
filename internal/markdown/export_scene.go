@@ -409,7 +409,7 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 	showFooter := resolveWatermark(prefs)
 	title := resolveTitleText(doc, notePath, prefs)
 	now := time.Now().UTC()
-	vars := newTemplateVars(notePath, title, now)
+	vars := newTemplateVars(notePath, title, prefs.WatermarkText, now)
 	bodyBlocks := projectExportPreviewsWith(exportBodyBlocks(doc.Blocks, title, showTitle), true)
 	vars.stats = countDocStats(bodyBlocks)
 
@@ -1009,7 +1009,7 @@ func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz floa
 func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, w float32) footerScene {
 	if legacy {
 		ff := ui.Font{Family: pal.BodyFamily, Size: 14, LineHeight: 1.4}
-		left := ui.ShapeRichTextWith([]ui.Span{{Text: watermarkLabel, Font: pal.BodyFamily, Size: 14}}, ff, ui.TextShape{Width: w / 2})
+		left := ui.ShapeRichTextWith([]ui.Span{{Text: vars.expand("{watermark}"), Font: pal.BodyFamily, Size: 14}}, ff, ui.TextShape{Width: w / 2})
 		right := ui.ShapeRichTextWith([]ui.Span{{Text: vars.expand("{date}"), Font: pal.BodyFamily, Size: 14}}, ff, ui.TextShape{Width: w / 2})
 		_, lh := left.Size()
 		return footerScene{
@@ -1033,7 +1033,7 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 	center := vars.expand(fs.Center)
 	right := vars.expand(fs.Right)
 	if left == "" && center == "" && right == "" {
-		left = watermarkLabel
+		left = vars.expand("{watermark}")
 		right = vars.expand("{date}")
 	}
 	if fs.Upper {

@@ -129,9 +129,10 @@ type ExportPreferences struct {
 	Style       ExportTheme   `json:"style,omitempty"`
 	LightStyle  ExportTheme   `json:"light_style,omitempty"`
 	DarkStyle   ExportTheme   `json:"dark_style,omitempty"`
-	ShowTitle   *bool         `json:"show_title,omitempty"`
-	Watermark   *bool         `json:"watermark,omitempty"`
-	AIDeco      *bool         `json:"ai_deco,omitempty"`
+	ShowTitle     *bool         `json:"show_title,omitempty"`
+	Watermark     *bool         `json:"watermark,omitempty"`
+	WatermarkText string        `json:"watermark_text,omitempty"`
+	AIDeco        *bool         `json:"ai_deco,omitempty"`
 	IncludeMeta bool          `json:"includeMeta,omitempty"`
 	Width       int           `json:"width,omitempty"`
 	Title       string        `json:"-"`

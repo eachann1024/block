@@ -66,7 +66,7 @@ func monoTheme() PaperThemeSpec {
 			Quote:      QuoteStyle{Kind: QuoteIndent, Indent: 32, Italic: true},
 			Code:       CodeStyle{BorderW: 0.7, Size: 13, Leading: 1.8, Label: rgbHex(0x9a968c)},
 			Divider:    DividerStyle{Kind: DividerText, Text: "·   ·   ·"},
-			Footer:     FooterStyle{Left: "cooool.top", Center: "— 1 —", Right: "{date}", Rule: FooterNone, Family: fontSerif, Size: 12, Color: rgbHex(0x9a968c)},
+			Footer:     FooterStyle{Left: "{watermark}", Center: "— 1 —", Right: "{date}", Rule: FooterNone, Family: fontSerif, Size: 12, Color: rgbHex(0x9a968c)},
 		},
 	})
 }
@@ -115,7 +115,7 @@ func journalTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteSticky, Width: 330, Angle: 1.6, Family: fontKai, Size: 19, Leading: 1.7, PadX: 22, PadY: 18},
 			Code:    CodeStyle{BorderW: 1.5, Dashed: true, Label: rgbHex(0x6f8aa6)},
 			Divider: DividerStyle{Kind: DividerText, Text: "✿  ✿  ✿", Color: rgbHex(0xe0a95a)},
-			Footer:  FooterStyle{Left: "cooool.top", Right: "{dateCN}", Rule: FooterDashed, RuleColor: rgbHex(0xd8c9a4), Family: fontKai, Size: 14, Color: muted},
+			Footer:  FooterStyle{Left: "{watermark}", Right: "{dateCN}", Rule: FooterDashed, RuleColor: rgbHex(0xd8c9a4), Family: fontKai, Size: 14, Color: muted},
 		},
 	})
 }
@@ -159,7 +159,7 @@ func risoTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteOffset, Accent: blue, Weight: 700, Size: 20, Leading: 1.6, PadX: 24, PadY: 18},
 			Code:    CodeStyle{BorderW: 2, Size: 13, Leading: 1.7, FG: blue, Label: pink},
 			Divider: DividerStyle{Kind: DividerRepeat, Text: "■ ", Color: pink},
-			Footer: FooterStyle{Left: "cooool.top", Right: "{date}", Rule: FooterLine, RuleColor: blue, Family: fontMono, Size: 11, Track: 0.12,
+			Footer: FooterStyle{Left: "{watermark}", Right: "{date}", Rule: FooterLine, RuleColor: blue, Family: fontMono, Size: 11, Track: 0.12,
 				Color: blue, Swatches: []ui.Color{blue, pink}},
 		},
 	})
@@ -206,7 +206,7 @@ func pressTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuotePull, Family: fontSerif, Weight: 900, Size: 24, Leading: 1.5, Accent: ink, PadY: 20},
 			Code:    CodeStyle{BorderW: 0.5, Size: 12, Leading: 1.6},
 			Divider: DividerStyle{Kind: DividerText, Text: "＊　＊　＊", Color: red},
-			Footer:  FooterStyle{Left: "cooool.top 编辑部 出品", Center: "第 1 版 · 共 1 版", Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontSerif, Size: 12, Track: 0.1, Color: rgbHex(0x5a5244)},
+			Footer:  FooterStyle{Left: "{watermarkPress}", Center: "第 1 版 · 共 1 版", Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontSerif, Size: 12, Track: 0.1, Color: rgbHex(0x5a5244)},
 			Justify: true,
 		},
 	})
@@ -250,7 +250,7 @@ func posterTheme() PaperThemeSpec {
 			Quote:      QuoteStyle{Kind: QuoteIndent, Weight: 900, Size: 34, Leading: 1.25, Accent: orange, Indent: 0, PadY: 6},
 			Code:       CodeStyle{BorderW: -1, Size: 12, Leading: 1.6, FG: paper, Label: orange},
 			Divider:    DividerStyle{Width: 6, Color: ink},
-			Footer:     FooterStyle{Left: "cooool.top", Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontMono, Size: 11, Track: 0.2, Color: ink},
+			Footer:     FooterStyle{Left: "{watermark}", Right: "{date}", Rule: FooterLine, RuleColor: ink, Family: fontMono, Size: 11, Track: 0.2, Color: ink},
 		},
 	})
 }
@@ -294,7 +294,7 @@ func mistTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteBigMark, Card: true, Accent: soft, PadX: 28, PadY: 20},
 			Code:    CodeStyle{BorderW: 1, Size: 13.5},
 			Divider: DividerStyle{Kind: DividerText, Text: "·  ·  ·", Color: soft},
-			Footer:  FooterStyle{Center: "cooool.top · {date}", Rule: FooterNone, Family: fontSans, Size: 11, Track: 0.2, Color: rgbHex(0x9aa3b2), Gap: 24},
+			Footer:  FooterStyle{Center: "{watermark} · {date}", Rule: FooterNone, Family: fontSans, Size: 11, Track: 0.2, Color: rgbHex(0x9aa3b2), Gap: 24},
 		},
 	})
 }
@@ -341,7 +341,7 @@ func briefTheme() PaperThemeSpec {
 			Code:    CodeStyle{BorderW: 1, Size: 13.5},
 			Image:   ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: "图 {i}　", CaptionSize: 13, CaptionColor: grey, CaptionPrefixBold: true, CaptionPrefixColor: rgbHex(0x1f2733)},
 			Divider: DividerStyle{Color: rule},
-			Footer:  FooterStyle{Left: "cooool.top", Right: "{date}", Rule: FooterLine, RuleColor: rule, Family: fontSans, Size: 12, Color: grey},
+			Footer:  FooterStyle{Left: "{watermark}", Right: "{date}", Rule: FooterLine, RuleColor: rule, Family: fontSans, Size: 12, Color: grey},
 		},
 	})
 }
@@ -382,7 +382,7 @@ func inkTheme() PaperThemeSpec {
 			Quote:      QuoteStyle{Kind: QuoteBar, BarW: 2, Italic: true, Accent: gold, Size: 19, Leading: 1.85, PadX: 22, PadY: 6},
 			Code:       CodeStyle{Kind: CodeBox, BorderW: 0.8, FG: rgbHex(0xdcd7cc), Label: gold, Size: 13.5, Leading: 1.75},
 			Divider:    DividerStyle{Kind: DividerText, Text: "◆", Color: gold},
-			Footer:     FooterStyle{Center: "·  cooool.top  ·", Rule: FooterNone, Family: fontSerif, Size: 12, Track: 0.3, Color: rgbHex(0x9a9488)},
+			Footer:     FooterStyle{Center: "·  {watermark}  ·", Rule: FooterNone, Family: fontSerif, Size: 12, Track: 0.3, Color: rgbHex(0x9a9488)},
 		},
 	})
 }
@@ -427,7 +427,7 @@ func kraftTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteBar, BarW: 2.5, Size: 21, Leading: 1.78, Accent: gold, PadX: 22, PadY: 12},
 			Code:    CodeStyle{BorderW: 1, Dashed: true, Size: 14, FG: rgbHex(0xece3cf), Label: gold},
 			Divider: DividerStyle{Kind: DividerText, Text: "◆", Color: gold},
-			Footer:  FooterStyle{Center: "cooool.top · {date}", Rule: FooterFlank, RuleColor: gold, Family: fontKai, Size: 15, Color: muted},
+			Footer:  FooterStyle{Center: "{watermark} · {date}", Rule: FooterFlank, RuleColor: gold, Family: fontKai, Size: 15, Color: muted},
 		},
 	})
 }
@@ -481,7 +481,7 @@ func neonTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteBar, BarW: 2.5, Size: 19, Accent: pink, Glow: rgbaHex(0xff3d8b, 0.85), PadX: 22, PadY: 4},
 			Code:    CodeStyle{BorderW: 1, Size: 13.5, FG: rgbHex(0xe2def4), Label: pink},
 			Divider: DividerStyle{Color: rgbaHex(0xff3d8b, 0.6), EndColor: rgbaHex(0x7dd3fc, 0.5)},
-			Footer:  FooterStyle{Left: "— SIGNAL END —", Right: "cooool.top", Rule: FooterNone, Family: fontMono, Size: 11, Track: 0.24, Color: rgbHex(0x7b7598), RightColor: pink, Gap: 24},
+			Footer:  FooterStyle{Left: "— SIGNAL END —", Right: "{watermark}", Rule: FooterNone, Family: fontMono, Size: 11, Track: 0.24, Color: rgbHex(0x7b7598), RightColor: pink, Gap: 24},
 		},
 	})
 }
@@ -531,7 +531,7 @@ func filmTheme() PaperThemeSpec {
 			Quote:   QuoteStyle{Kind: QuoteFramed, Accent: red, Label: "SCENE {n}", Family: fontSerif, Italic: true, Size: 20, Leading: 1.75, PadX: 26, PadY: 22},
 			Code:    CodeStyle{BorderW: 0.75, Size: 13.5, FG: amber, Label: red},
 			Divider: DividerStyle{Kind: DividerRepeat, Text: "▪ ", Color: rgbHex(0x4a3e35)},
-			Footer:  FooterStyle{Left: "cooool.top FILM", Right: "{date}", Rule: FooterLine, RuleColor: frame, Family: fontMono, Size: 11, Track: 0.2, Color: rgbHex(0x9a8f80), RightColor: red},
+			Footer:  FooterStyle{Left: "{watermarkFilm}", Right: "{date}", Rule: FooterLine, RuleColor: frame, Family: fontMono, Size: 11, Track: 0.2, Color: rgbHex(0x9a8f80), RightColor: red},
 		},
 	})
 }
@@ -576,7 +576,7 @@ func nightTheme() PaperThemeSpec {
 			Quote:      QuoteStyle{Kind: QuoteBar, BarW: 2, Family: fontSerif, Italic: true, Size: 20, Accent: amber, PadX: 22, PadY: 4},
 			Code:       CodeStyle{BorderW: 1, Size: 13.5, FG: rgbHex(0xede1cb)},
 			Divider:    DividerStyle{Kind: DividerText, Text: "☾", Color: rgbHex(0xa89478)},
-			Footer:     FooterStyle{Center: "cooool.top · {date}", Rule: FooterNone, Family: fontSerif, Size: 14, Color: rgbHex(0xa08c70)},
+			Footer:     FooterStyle{Center: "{watermark} · {date}", Rule: FooterNone, Family: fontSerif, Size: 14, Color: rgbHex(0xa08c70)},
 		},
 	})
 }

@@ -35,6 +35,7 @@ type persistedPrefs struct {
 	DarkStyle       model.ExportTheme  `json:"dark_style"`
 	ShowTitle       *bool              `json:"show_title"`
 	Watermark       *bool              `json:"watermark"`
+	WatermarkText   string             `json:"watermark_text,omitempty"`
 	AIDeco          *bool              `json:"ai_deco,omitempty"`
 	ExportDirectory string             `json:"export_directory,omitempty"`
 }
@@ -52,14 +53,15 @@ type Controller struct {
 	selectionDoc *model.Doc
 	useSelection bool
 
-	format     model.ExportFormat
-	style      model.ExportTheme
-	lightStyle model.ExportTheme
-	darkStyle  model.ExportTheme
-	showTitle  bool
-	watermark  bool
-	aiDeco     bool
-	exportDir  string
+	format        model.ExportFormat
+	style         model.ExportTheme
+	lightStyle    model.ExportTheme
+	darkStyle     model.ExportTheme
+	showTitle     bool
+	watermark     bool
+	watermarkText string
+	aiDeco        bool
+	exportDir     string
 
 	aiReadyFn     func() bool
 	aiCompleteFn  func(ctx context.Context, systemPrompt, userPrompt string) (string, error)
@@ -139,6 +141,7 @@ func (c *Controller) loadPreferencesLocked() {
 	if p.Watermark != nil {
 		c.watermark = *p.Watermark
 	}
+	c.watermarkText = strings.TrimSpace(p.WatermarkText)
 	if p.AIDeco != nil {
 		c.aiDeco = *p.AIDeco
 	}
@@ -175,6 +178,7 @@ func (c *Controller) savePreferencesLocked() {
 		DarkStyle:       c.darkStyle,
 		ShowTitle:       &showTitle,
 		Watermark:       &watermark,
+		WatermarkText:   strings.TrimSpace(c.watermarkText),
 		AIDeco:          &aiDeco,
 		ExportDirectory: c.exportDir,
 	}
@@ -482,6 +486,30 @@ func (c *Controller) ToggleWatermark() {
 	c.notifyRedraw()
 }
 
+func (c *Controller) WatermarkText() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.watermarkText
+}
+
+func (c *Controller) SetWatermarkText(text string) {
+	c.mu.Lock()
+	if c.watermarkText == text {
+		c.mu.Unlock()
+		return
+	}
+	c.watermarkText = text
+	c.exportDataRev++
+	clear(c.cachedExports)
+	c.copied = false
+	c.notice = ""
+	c.savedPath = ""
+	c.savePreferencesLocked()
+	c.queuePreviewLocked()
+	c.mu.Unlock()
+	c.notifyRedraw()
+}
+
 func (c *Controller) AIDeco() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -543,9 +571,10 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 		Style:       c.style,
 		LightStyle:  c.lightStyle,
 		DarkStyle:   c.darkStyle,
-		ShowTitle:   &showTitle,
-		Watermark:   &watermark,
-		AIDeco:      &aiDeco,
+		ShowTitle:     &showTitle,
+		Watermark:     &watermark,
+		WatermarkText: c.watermarkText,
+		AIDeco:        &aiDeco,
 		IncludeMeta: showTitle,
 		Width:       int(exportPageWidth),
 		Title:       c.title,
@@ -587,6 +616,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 	hasSelection := c.selectionDoc != nil
 	showTitle := c.showTitle
 	watermark := c.watermark
+	watermarkText := c.watermarkText
 	bm := c.previewBitmap
 	pw := c.previewW
 	ph := c.previewH
@@ -639,7 +669,7 @@ func (c *Controller) Render(ctx *ui.Context) {
 		}
 		row.Children(func() {
 			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, format, style)
-			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, notice, savedPath, copied, busy, sideW)
+			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
 		})
 	})
 }
@@ -839,6 +869,7 @@ func (c *Controller) renderSidebar(
 	hasSelection bool,
 	showTitle bool,
 	watermark bool,
+	watermarkText string,
 	notice string,
 	savedPath string,
 	copied bool,
@@ -918,6 +949,9 @@ func (c *Controller) renderSidebar(
 							wmVal := watermark
 							if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
 								c.ToggleWatermark()
+							}
+							if watermark {
+								c.renderWatermarkInput(ctx, watermarkText)
 							}
 						}
 						if formatSupportsAIDeco(format) {
@@ -1195,6 +1229,19 @@ func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label strin
 		changed = internalui.TogglePill(ctx, id, id, value, disabled)
 	})
 	return changed
+}
+
+func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
+	next := text
+	ui.Box(ctx).FillWidth().Padding(0, 0, 10, 0).Children(func() {
+		internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+			ID:          "export-watermark-text",
+			Placeholder: "cooool.top",
+		}).FillWidth()
+	})
+	if next != text {
+		c.SetWatermarkText(next)
+	}
 }
 
 func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, hint string) {
