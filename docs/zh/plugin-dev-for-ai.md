@@ -1161,6 +1161,7 @@ serve((method, params) => {
 7. **`host.ui.open_panel` / `host.ui.close_panel` / `host.ui.toggle_panel`**（代码检查 `"ui:panels"`，默认放行，无需显式声明；需在 `contributes.panels` 中声明 `id`）
    - 参数：`{"id": "<panel_id>"}`（`id` 须为本插件声明的 `panels[].id`）。
    - 返回：`open_panel` / `close_panel` 返回 `{"ok": true}`；`toggle_panel` 返回 `{"ok": true, "open": true|false}`（由宿主原子切换并回传当前开关态，避免插件自维护状态与宿主关闭按钮失步）。
+   - 动画：无论从哪里唤起，面板都由宿主按与自身侧栏一致的系统原生动效（macOS / Windows / Linux 各自曲线）展开与收起，插件无需也无法自行做面板动画。
 8. **`host.ui.refresh`**（无需权限，仅要求目标表面属于 `"settings_page"` 或本插件 `contributes` 声明的表面）
    - 参数：`{"surface": "panel:outline"}`（异步触发对应表面的后台 `plugin.render` 重绘；用户在当前笔记本中尚未打开过的表面不会渲染，首次打开时自然加载最新内容）。
    - 返回：`{"ok": true}`；若调用时的笔记本上下文与当前打开笔记本不匹配，可能返回 `{"ok": true, "skipped": true}`。

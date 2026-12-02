@@ -136,8 +136,11 @@ func (h *pluginHostUI) currentOrClosingPanel() *pluginPanelRef {
 	return h.lastPanel
 }
 
-func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin float32) {
-	blockui.DockPanel(c, "docked-plugin-slot", open, width, true, func() {
+// renderDockedPanel must run every frame, open or not, so the shared dock
+// motion animates a plugin panel opened or closed through the plugin API;
+// wrap styles its surface (the glass slab) inside the moving slot.
+func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, wrap func(ui.Element) ui.Element) float32 {
+	return blockui.DockPanelGap(c, "docked-plugin-slot", open, width, gap, true, func() {
 		ref := h.currentOrClosingPanel()
 		if ref == nil {
 			return
@@ -157,84 +160,90 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 		sbCollapsed := h.w.state.SidebarCollapsed
 		h.w.mu.RUnlock()
 		maxW := ChatLimit(vpW-cardHorizMargin, sbW, sbCollapsed, ChatMinW, ChatMaxW)
-		if blockui.VerticalResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true) {
-			h.setPanelWidth(pw)
-			c.Invalidate()
+		host := ui.Row(c.Key("plugin-panel-host")).FillHeight().Shrink(0)
+		if wrap != nil {
+			host = wrap(host)
 		}
-
-		glassShell := theme.GlassShellEnabled()
-		col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
-			TextColor(pal.Text)
-		if !glassShell {
-			col.Background(pal.Paper)
-		}
-		blockui.Probe(col, "plugin-side-panel")
-		col.Children(func() {
-			hdrHeight := theme.TitleBarHeight
-			rightPad := theme.Space12
-			if glassShell {
-				hdrHeight = theme.GlassTopOverlayClear
-				rightPad = theme.Space8
+		host.Children(func() {
+			if blockui.VerticalResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true) {
+				h.setPanelWidth(pw)
+				c.Invalidate()
 			}
-			header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
-				Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
-				AlignItems(ui.Center)
+
+			glassShell := theme.GlassShellEnabled()
+			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
+				TextColor(pal.Text)
 			if !glassShell {
-				header.Background(pal.Paper)
+				col.Background(pal.Paper)
 			}
-			header.Children(func() {
-				if len(panel.Icon.StrokePaths) > 0 {
-					pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
-				}
-				titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
+			blockui.Probe(col, "plugin-side-panel")
+			col.Children(func() {
+				hdrHeight := theme.TitleBarHeight
+				rightPad := theme.Space12
 				if glassShell {
-					titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
+					hdrHeight = theme.GlassTopOverlayClear
+					rightPad = theme.Space8
 				}
-				ui.Text(c, panel.Title).
-					FontSize(titleSize).
-					FixedLineHeight(titleLine).
-					FontWeight(titleWeight).
-					TextColor(titleColor).
-					MaxWidth(theme.TitleBarTitleMaxWidth).
-					Shrink(1).
-					MinWidth(0).
-					SingleLine().
-					Ellipsis("…")
-				ui.Spacer(c)
-				renderActions := func() {
-					btnSize := float32(0)
-					btnRad := float32(0)
+				header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
+					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
+					AlignItems(ui.Center)
+				if !glassShell {
+					header.Background(pal.Paper)
+				}
+				header.Children(func() {
+					if len(panel.Icon.StrokePaths) > 0 {
+						pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
+					}
+					titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
 					if glassShell {
-						btnSize = theme.GlassCapsuleBtnSize
-						btnRad = theme.RadiusPill
+						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
 					}
-					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-						ID:      "plugin-panel-close",
-						Label:   theme.Tr("关闭面板", "Close panel"),
-						Tooltip: theme.Tr("关闭", "Close"),
-						Size:    btnSize,
-						Radius:  btnRad,
-					})
-					if closeBtn.Clicked() {
-						h.closePanelLocal(panel.PluginID, panel.ID)
+					ui.Text(c, panel.Title).
+						FontSize(titleSize).
+						FixedLineHeight(titleLine).
+						FontWeight(titleWeight).
+						TextColor(titleColor).
+						MaxWidth(theme.TitleBarTitleMaxWidth).
+						Shrink(1).
+						MinWidth(0).
+						SingleLine().
+						Ellipsis("…")
+					ui.Spacer(c)
+					renderActions := func() {
+						btnSize := float32(0)
+						btnRad := float32(0)
+						if glassShell {
+							btnSize = theme.GlassCapsuleBtnSize
+							btnRad = theme.RadiusPill
+						}
+						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+							ID:      "plugin-panel-close",
+							Label:   theme.Tr("关闭面板", "Close panel"),
+							Tooltip: theme.Tr("关闭", "Close"),
+							Size:    btnSize,
+							Radius:  btnRad,
+						})
+						if closeBtn.Clicked() {
+							h.closePanelLocal(panel.PluginID, panel.ID)
+						}
 					}
-				}
-				if glassShell {
-					capRow := blockui.GlassCapsuleSurface(
-						ui.Row(c.Key("plugin-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
-					)
-					capRow.Children(renderActions)
-				} else {
-					renderActions()
-				}
-			})
+					if glassShell {
+						capRow := blockui.GlassCapsuleSurface(
+							ui.Row(c.Key("plugin-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+						)
+						capRow.Children(renderActions)
+					} else {
+						renderActions()
+					}
+				})
 
-			body := blockui.Scroll(c.Key("plugin-panel-body-" + panel.PluginID + "-" + panel.ID)).
-				Grow(1).MinHeight(0).FillWidth().Padding(theme.Space12, theme.Space16)
-			body.Children(func() {
-				if h.w.pluginsUI != nil {
-					h.w.pluginsUI.RenderSurface(c, panel.PluginID, plugins.PanelSurface(panel.ID))
-				}
+				body := blockui.Scroll(c.Key("plugin-panel-body-"+panel.PluginID+"-"+panel.ID)).
+					Grow(1).MinHeight(0).FillWidth().Padding(theme.Space12, theme.Space16)
+				body.Children(func() {
+					if h.w.pluginsUI != nil {
+						h.w.pluginsUI.RenderSurface(c, panel.PluginID, plugins.PanelSurface(panel.ID))
+					}
+				})
 			})
 		})
 	})

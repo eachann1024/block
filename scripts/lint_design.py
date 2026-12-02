@@ -17,6 +17,10 @@ RULES = [
 ]
 NON_UI_RULES = [
     (re.compile(r"\bui\.Switch(?:Base)?\("), "raw switch -> internal/ui.Switch / SwitchWithOptions / TogglePill"),
+    (re.compile(r"\b(?:DockPanel|DockPanelGap|renderDockedPanel)\(c,\s*(?:\"[^\"]*\",\s*)?true\b"),
+     "side panel open must follow state: call blockui.DockPanel every frame with open=<state>, never only while open"),
+    (re.compile(r"""AnimateTo\(\s*"dockOpen"|RevealTo\([^)]*"dock"""),
+     "hand-rolled dock motion -> blockui.DockPanel / DockPanelGap (shared OS-native panel motion)"),
 ]
 
 ICON_CONST_RE = re.compile(

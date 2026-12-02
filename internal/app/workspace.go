@@ -7475,7 +7475,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								})
 							})
 							if w.pluginUI != nil {
-								w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin)
+								w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
 							}
 						}
 					})
@@ -7501,14 +7501,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							w.ai.RenderPanel(c)
 						})
 					})
-					if w.pluginUI != nil && layout.ChatDocked && pluginPanelOpen {
-						pluginSlab := blockui.GlassSlabSurface(
-							ui.Row(c.Key("plugin-glass-slab")).FillHeight().Shrink(0).Margin(0, 0, 0, dockGap),
-							glassActive,
-						)
-						pluginSlab.Children(func() {
-							w.pluginUI.renderDockedPanel(c, true, layout.ChatWidth, vpW, cardHorizMargin)
-						})
+					if w.pluginUI != nil {
+						pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
+							func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
+						w.chatDockP = max(w.chatDockP, pluginP)
 					}
 				}
 			}
