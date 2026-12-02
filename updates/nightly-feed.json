@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T08:04:58.966Z",
-  "latest_version": "1.0.1004",
-  "latest_tag": "v1.0.1004",
+  "updated_at": "2026-12-02T08:16:11.045Z",
+  "latest_version": "1.0.1005",
+  "latest_tag": "v1.0.1005",
   "releases": [
+    {
+      "version": "1.0.1005",
+      "tag": "v1.0.1005",
+      "published_at": "2026-12-02T08:16:10Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1005",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "开发工具：新建工作区时会自动将代理说明文件加入本地排除项，避免显示为未跟踪文件。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Development tools: New worktrees automatically exclude the agent instruction files from untracked files."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-macos-arm64.dmg",
+          "size": 25349345,
+          "sha256": "354adeb025774819f36d1f47b72b00b3d5e9fa3dfd39826de34e61260090658f"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-macos-x64.dmg",
+          "size": 27533075,
+          "sha256": "89d483437fa7cb09ad2bd6a4f3a1565d0f55297905089e8c5a9bcbb040ca76a7"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-windows-x64-setup.exe",
+          "size": 22528247,
+          "sha256": "628295fb4092875c869f613207525b2e01f9794eecfe44238ba5754984aff0e9"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-linux-x64.deb",
+          "size": 17702724,
+          "sha256": "ed6fca10a3c749c4bba8d48fa275ebb5386881b88c8e471e34a2d8ec84eb24a4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1005/block-linux-x64.AppImage",
+          "size": 32307704,
+          "sha256": "28f52875f9a556455cb59d0811f5444787464f62b857069c5c5d79a9a91253f7"
+        }
+      ]
+    },
     {
       "version": "1.0.1004",
       "tag": "v1.0.1004",
@@ -44,38 +102,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-macos-arm64.dmg",
-          "size": 25349360,
-          "sha256": "69464b0c0fd8b31ea3bae0bc7826405181d6f1df151c17651c08fdd6ed69be9a"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-macos-x64.dmg",
-          "size": 27533079,
-          "sha256": "720999bf8f0c947c9f864ca5b38d2622ef9fed5fb9d01a6b5294494d107ac069"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-windows-x64-setup.exe",
-          "size": 22528249,
-          "sha256": "742949da2da1b4a143fce8f4d38b7e14e0d9428972948b1385cecb70212502f5"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-linux-x64.deb",
-          "size": 17703114,
-          "sha256": "b8afd83bb1104307643beaa5a7a91e7e41a569f2c60ea164db7d8cb075eae748"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-linux-x64.AppImage",
-          "size": 32307704,
-          "sha256": "d0c49d27f6b4d4c55852b66288a49a140aa242edcaf9e994f3c29ee91bba6e27"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1003",
@@ -1871,45 +1898,6 @@
         ],
         "other": [
           "Plugin API: Plugin ID checks now run in CI and work in checkouts without Git metadata."
-        ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.954",
-      "tag": "v1.0.954",
-      "published_at": "2026-11-27T10:05:35Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.954",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "插件接口：文件列表方法现在会报告结果是否被截断。",
-          "设置：不再显示侧边栏丰富装饰选项。"
-        ],
-        "fixes": [
-          "插件商店：已停止维护的插件安装现在会标记为需要更新。",
-          "插件商店：已停止维护插件的操作控件和状态说明更加清晰。"
-        ],
-        "other": [
-          "插件接口：已移除外部插件运行环境。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Plugin API: The filesystem listing method now reports when its results are truncated.",
-          "Settings: The rich sidebar decoration option is no longer shown."
-        ],
-        "fixes": [
-          "Plugin Store: Retired plugin installations are now marked as needing updates.",
-          "Plugin Store: Controls and status for retired plugins are now clearer."
-        ],
-        "other": [
-          "Plugin API: The external plugin runtime has been removed."
         ]
       },
       "assets": []
