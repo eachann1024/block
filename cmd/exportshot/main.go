@@ -61,6 +61,7 @@ func main() {
 	out := flag.String("out", ".", "output directory")
 	md := flag.String("md", "", "note to render (default: built-in sample)")
 	noTitle := flag.Bool("notitle", false, "hide the title")
+	asHTML := flag.Bool("html", false, "also write <theme>.html (HTML export)")
 	flag.Parse()
 	os.MkdirAll(*out, 0o755)
 	path := *md
@@ -80,6 +81,17 @@ func main() {
 	show := !*noTitle
 	for _, th := range themes {
 		prefs := model.ExportPreferences{Format: model.ExportPNG, Style: model.ExportTheme(th), ShowTitle: &show}
+		if *asHTML {
+			hp := prefs
+			hp.Format = model.ExportHTML
+			if data, err := markdown.ExportDocument(doc, path, model.ExportHTML, hp); err == nil {
+				name := filepath.Join(*out, th+".html")
+				os.WriteFile(name, data, 0o644)
+				fmt.Println(name)
+			} else {
+				fmt.Fprintln(os.Stderr, th, err)
+			}
+		}
 		img, _, _, err := markdown.RenderExportPreview(context.Background(), doc, path, prefs)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, th, err)

@@ -22,6 +22,7 @@ type htmlRenderState struct {
 	calloutOrd int
 	imageOrd   int
 	imageBytes int
+	deco       *htmlDecoCtx
 }
 
 func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) string {
@@ -35,6 +36,9 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	title := resolveTitleText(doc, notePath, prefs)
 	vars := newTemplateVars(notePath, title, time.Now().UTC())
 	css := buildHTMLStylesheet(pal, legacy, width, title, showTitle)
+	bodyBlocks := projectExportPreviews(exportBodyBlocks(doc.Blocks, title, showTitle))
+	dc := newHTMLDecoCtx(pal, legacy, vars, title, showTitle, width, bodyBlocks)
+	css += dc.css()
 
 	var bodyOut strings.Builder
 	bodyOut.WriteString(`<div class="page">`)
@@ -42,9 +46,9 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 	if !legacy {
 		bodyOut.WriteString(renderHTMLOrnaments(pal, legacy, vars, showTitle))
 	}
+	bodyOut.WriteString(dc.page())
 
-	bodyBlocks := projectExportPreviews(exportBodyBlocks(doc.Blocks, title, showTitle))
-	st := htmlRenderState{imageBytes: maxExportImageBytes}
+	st := htmlRenderState{imageBytes: maxExportImageBytes, deco: dc}
 
 	switch {
 	case !legacy && pal.Style.Sections != nil:
@@ -58,10 +62,12 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 			} else {
 				bodyOut.WriteString(`<section class="paper-section">`)
 			}
+			bodyOut.WriteString(dc.top())
 			if showTitle {
 				bodyOut.WriteString(renderHTMLMeta(pal, vars))
 				bodyOut.WriteString(renderHTMLHeader(pal, legacy, title, len(intro) == 0))
 			}
+			bodyOut.WriteString(dc.afterHeader())
 			renderHTMLBlockSlice(&bodyOut, intro, notePath, pal, legacy, &st)
 			bodyOut.WriteString(`</section>`)
 		}
@@ -71,6 +77,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 			renderHTMLBlockSlice(&bodyOut, run, notePath, pal, legacy, &st)
 			bodyOut.WriteString(`</section>`)
 		}
+		bodyOut.WriteString(dc.end())
 		if watermark {
 			bodyOut.WriteString(renderHTMLFooter(pal, legacy, vars))
 		}
@@ -81,13 +88,16 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 		}
 		bodyOut.WriteString(`<article class="paper">`)
 		bodyOut.WriteString(renderHTMLCardLabel(pal, vars))
+		bodyOut.WriteString(dc.top())
 		if showTitle {
 			bodyOut.WriteString(renderHTMLHeader(pal, legacy, title, false))
 		} else {
 			bodyOut.WriteString(renderHTMLNoTitleBar(pal, legacy))
 		}
+		bodyOut.WriteString(dc.afterHeader())
 		renderHTMLBlockSlice(&bodyOut, bodyBlocks, notePath, pal, legacy, &st)
 		bodyOut.WriteString(renderHTMLRelocatedOrnaments(pal, legacy, vars, showTitle))
+		bodyOut.WriteString(dc.end())
 		bodyOut.WriteString(`</article>`)
 		if watermark {
 			bodyOut.WriteString(renderHTMLFooter(pal, legacy, vars))
@@ -98,6 +108,7 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 		if !legacy {
 			bodyOut.WriteString(renderHTMLCardLabel(pal, vars))
 		}
+		bodyOut.WriteString(dc.top())
 		if showTitle {
 			if !legacy {
 				bodyOut.WriteString(renderHTMLMeta(pal, vars))
@@ -106,8 +117,10 @@ func exportHTML(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 		} else {
 			bodyOut.WriteString(renderHTMLNoTitleBar(pal, legacy))
 		}
+		bodyOut.WriteString(dc.afterHeader())
 		renderHTMLBlockSlice(&bodyOut, bodyBlocks, notePath, pal, legacy, &st)
 		bodyOut.WriteString(renderHTMLRelocatedOrnaments(pal, legacy, vars, showTitle))
+		bodyOut.WriteString(dc.end())
 		if watermark {
 			bodyOut.WriteString(renderHTMLFooter(pal, legacy, vars))
 		} else {
@@ -158,7 +171,12 @@ func renderHTMLBlockSlice(out *strings.Builder, blocks []model.Block, notePath s
 		}
 		st.num.next(b)
 		lead := !legacy && (pal.Style.Lead.Weight > 0 || pal.Style.Lead.Color.A > 0 || pal.Style.Lead.Family != "") && isLeadParagraph(blocks, i)
-		renderHTMLBlock(out, b, notePath, pal, legacy, st, lead, i > 0)
+		before, after, replaced := st.deco.block(b, i, st)
+		out.WriteString(before)
+		if !replaced {
+			renderHTMLBlock(out, b, notePath, pal, legacy, st, lead, i > 0)
+		}
+		out.WriteString(after)
 	}
 	out.WriteString(strings.Repeat("</div>\n", depth))
 }
