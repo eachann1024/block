@@ -65,6 +65,10 @@ func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element) (float32, f
 		s.edgeLastScrollY = s.bodyScroll.Y
 		s.edgeScrollQuietAt = now.Add(edgeScrollSuppressWindow)
 		s.hoverScrollQuietAt = now.Add(hoverScrollSuppressWindow)
+		if x, y, over := root.PointerPosition(); over {
+			pt := ui.Point{X: x, Y: y}
+			s.typingPointer = &pt
+		}
 	}
 	if !s.hoverScrollQuietAt.IsZero() {
 		if rem := s.hoverScrollQuietAt.Sub(now); rem > 0 {

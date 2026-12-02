@@ -3054,7 +3054,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 
 	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
 	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
-	showChrome := !readOnly && (isHovered || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
+	showChrome := !readOnly && ((isHovered && s.typingPointer == nil) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
 		gridRow := ui.Row(c.Key("table-grid-row")).FillWidth().AlignItems(ui.Stretch)
 		gridRow.Children(func() {
