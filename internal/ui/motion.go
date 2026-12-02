@@ -412,7 +412,7 @@ func MenuHoverPillTransition() ui.ElementTransition {
 		Match:        menuHoverMatch{},
 		Colors:       true,
 		Animation:    &hoverSlideAnim,
-		ExitDuration: 90 * time.Millisecond,
+		ExitDuration: -1, // the old pill vanishes at once so a slide leaves no trail
 		ExitEase:     motionEase,
 		Enter:        &ui.Motion{Opacity: 0},
 		Exit:         &ui.Motion{Opacity: 0},

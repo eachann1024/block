@@ -992,6 +992,15 @@ func (c *Controller) renderStyleGrid(ctx *ui.Context, pal theme.Palette, current
 	})
 }
 
+type exportThemeSelectionMatch struct{ ctrl *Controller }
+
+func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
+	g := theme.Ocean().Glass(false)
+	return ui.Box(ctx.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		Radius(theme.RadiusMenuG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
+		IgnoreInput(true).Transition(internalui.SelectionPillTransition(match))
+}
+
 func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
 	spec := ThemeSpec(st)
 	glassShell := theme.GlassShellEnabled()
@@ -1021,10 +1030,13 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 		bg = pal.Hover
 		fg = pal.Text
 	}
+	slidePill := glassShell && selected && internalui.SlidesSelection(ctx)
 	thumbRadius := theme.RadiusSM
 	if glassShell {
 		thumbRadius = theme.RadiusMD
-		if selected {
+		if slidePill {
+			btn.Radius(theme.RadiusMenuG)
+		} else if selected {
 			internalui.GlassListSelectedSurface(btn).Radius(theme.RadiusMenuG)
 		} else {
 			internalui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusMenuG)
@@ -1037,6 +1049,9 @@ func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st mod
 	chipBorder := pal.Export().ChipBorder
 
 	btn.Children(func() {
+		if slidePill {
+			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
+		}
 		ui.Box(ctx).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
 			Radius(thumbRadius).
 			Draw(func(p *ui.Painter, r ui.Rect) {
