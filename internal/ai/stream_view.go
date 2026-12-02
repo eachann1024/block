@@ -485,6 +485,8 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	}
 	needScrollBottom := c.scrollToBottom && convID != 0
 	forceScrollBottom := c.scrollToBottomForce && convID != 0
+	emptyCentered := c.emptyCentered
+	composerDockH := c.composerDockH
 	expandedSnap := make(map[string]bool, len(turns))
 	for i := range turns {
 		k := turns[i].key
@@ -507,9 +509,6 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		}})
 	}
 	scrollWrap.Children(func() {
-		if glassEdges && c.messagesScroll.MaxY-c.messagesScroll.Y > theme.Space2 {
-			bui.GlassBottomScrollEdge(cUI, "ai-composer-scroll-edge", pal.Glass(false).SlabBG, theme.Space24).ZIndex(4)
-		}
 		scroll := bui.Scroll(cUI.Key("ai-chat-scroll"), &c.messagesScroll).FillWidth().Grow(1).MinHeight(0)
 		bui.Probe(scroll, "ai-chat-scroll")
 		scroll.ObserveInput(func(ev ui.InputEvent) {
@@ -539,6 +538,13 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			m := chatMetricsFor(fullscreen)
 			if glassEdges {
 				m.padTop += theme.GlassTitlebarHeight
+				if !emptyCentered {
+					dockH := composerDockH
+					if dockH <= 0 {
+						dockH = 124
+					}
+					m.padBottom += dockH
+				}
 			}
 			if glassShell {
 				m.innerGap = max(m.innerGap, theme.GlassGroupGap)

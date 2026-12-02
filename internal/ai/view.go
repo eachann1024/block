@@ -98,6 +98,7 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 		c.mu.Unlock()
 	}
 
+	floatingComposer := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !centered
 	panel.Children(func() {
 		c.renderPanelHeader(cUI, pal, fullscreen, blocked, panelW)
 
@@ -110,12 +111,37 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && c.messagesScroll.Y > theme.Space2 {
 			bui.GlassTopScrollEdge(cUI, "ai-header-scroll-edge", pal.Glass(false).SlabBG)
 		}
-		c.renderTurnError(cUI, pal, fullscreen)
-		c.renderDeferredDraftBanner(cUI, pal, fullscreen)
-		if !centered {
-			c.renderPicker(cUI, pal, fullscreen, false)
+		if floatingComposer {
+			dock := ui.Column(cUI.Key("ai-composer-dock")).Absolute().Bottom(0).Left(0).Right(0).ZIndex(5).PassThrough()
+			dock.Children(func() {
+				c.renderPicker(cUI, pal, fullscreen, false)
+				dockBase := ui.Column(cUI.Key("ai-composer-dock-base")).FillWidth().PassThrough()
+				if h := dockBase.LayoutBounds().H; h > 0 {
+					c.mu.Lock()
+					changed := math.Abs(float64(h-c.composerDockH)) > 0.5
+					c.composerDockH = h
+					c.mu.Unlock()
+					if changed {
+						c.requestRedraw()
+					}
+				}
+				dockBase.Children(func() {
+					c.renderTurnError(cUI, pal, fullscreen)
+					c.renderDeferredDraftBanner(cUI, pal, fullscreen)
+					c.renderComposerArea(cUI, pal, fullscreen, panelW, centered)
+				})
+			})
+		} else {
+			c.mu.Lock()
+			c.composerDockH = 0
+			c.mu.Unlock()
+			c.renderTurnError(cUI, pal, fullscreen)
+			c.renderDeferredDraftBanner(cUI, pal, fullscreen)
+			if !centered {
+				c.renderPicker(cUI, pal, fullscreen, false)
+			}
+			c.renderComposerArea(cUI, pal, fullscreen, panelW, centered)
 		}
-		c.renderComposerArea(cUI, pal, fullscreen, panelW, centered)
 		tail := ui.Column(cUI.Key("ai-composer-tail")).FillWidth().MinHeight(0)
 		if centered {
 			tail.Grow(1)

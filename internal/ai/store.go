@@ -155,6 +155,7 @@ type Controller struct {
 	composerHandle      ui.Handle
 	composerComposing   bool
 	composerSelectEnd   bool
+	composerDockH       float32
 	messagesList        ui.ListState
 	messagesScroll      ui.ScrollState
 	scrollToBottom      bool

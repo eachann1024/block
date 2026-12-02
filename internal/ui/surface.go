@@ -354,7 +354,7 @@ func GlassAIInputSurface(el ui.Element, focused bool) ui.Element {
 	if focused {
 		bd = g.AIInputFocusBorder
 	}
-	glassSurfaceFill(el.Radius(theme.RadiusSlab), nil, g.AIInputBG, g.AIInputBG.Over(pal.Card)).
+	glassSurfaceFill(el.Radius(theme.RadiusSlab), glass.Blur{Radius: g.MenuBlurRadius}, g.AIInputBG, g.AIInputBG.Over(pal.Card)).
 		Border(theme.GlassBorderWidth, bd)
 	if g.AIInputTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.AIInputTopHighlight)

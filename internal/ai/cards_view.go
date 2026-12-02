@@ -484,7 +484,7 @@ func (c *Controller) renderTurnError(cUI *ui.Context, pal theme.Palette, fullscr
 	}
 
 	m := chatMetricsFor(fullscreen)
-	box := ui.Row(cUI.Key("ai-turn-error")).FillWidth().Padding(theme.Space10, m.padX).Gap(theme.Space8).AlignItems(ui.Start)
+	box := ui.Row(cUI.Key("ai-turn-error")).FillWidth().Padding(theme.Space10, m.padX).Gap(theme.Space8).AlignItems(ui.Start).PassThrough()
 	if fullscreen {
 		box.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 	}
@@ -537,7 +537,7 @@ func (c *Controller) renderDeferredDraftBanner(cUI *ui.Context, pal theme.Palett
 	}
 
 	m := chatMetricsFor(fullscreen)
-	row := ui.Row(cUI.Key("ai-deferred-banner")).FillWidth().Padding(theme.Space4, m.padX).Gap(theme.Space8).AlignItems(ui.Center)
+	row := ui.Row(cUI.Key("ai-deferred-banner")).FillWidth().Padding(theme.Space4, m.padX).Gap(theme.Space8).AlignItems(ui.Center).PassThrough()
 	if fullscreen {
 		row.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 	}

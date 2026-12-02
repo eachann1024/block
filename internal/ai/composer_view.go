@@ -403,6 +403,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		pickerTrans = bui.PopoverSpringTransitionDir(0, -5)
 	}
 	wrap := ui.Column(cUI.Key("ai-picker-wrap")).FillWidth().Padding(padTop, inset, padBottom, inset).
+		PassThrough().
 		TransformOrigin(originX, originY).
 		Transition(probeSafeTransition(pickerTrans))
 	if fullscreen {
@@ -580,7 +581,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	if pickerOpen && !centered {
 		padTop = 0
 	}
-	outer := ui.Column(cUI.Key("ai-composer-outer")).FillWidth().Padding(padTop, inset, inset, inset)
+	outer := ui.Column(cUI.Key("ai-composer-outer")).FillWidth().Padding(padTop, inset, inset, inset).PassThrough()
 	if fullscreen {
 		outer.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}
