@@ -1324,7 +1324,8 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	slidePill := glassShell && highlighted && !dragOverHere && blockui.SlidesSelection(c)
 	if glassShell {
 		if slidePill {
-			// The capsule is drawn as the row's first child so it can slide.
+			// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
+			btn.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if highlighted && !dragOverHere {
 			blockui.GlassListSelectedSurface(btn)
 		} else {

@@ -282,7 +282,8 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		}
 		slidePill := glassShell && selected && blockui.SlidesSelection(c)
 		if slidePill {
-			// The capsule is drawn as the cell's first child so it can slide.
+			// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
+			cell.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if glassShell && selected {
 			blockui.GlassListSelectedSurface(cell)
 		} else {
@@ -364,7 +365,8 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						}
 						slidePill := glassShell && active && blockui.SlidesSelection(c)
 						if slidePill {
-							// The capsule is drawn as the button's first child so it can slide.
+							// Clear the accent fill .Selected(true) applies so only the sliding capsule draws.
+							cb.Background(ui.Transparent)
 						} else if glassShell && active {
 							blockui.GlassListSelectedSurface(cb)
 						} else {
