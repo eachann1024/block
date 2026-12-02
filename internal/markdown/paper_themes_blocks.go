@@ -105,16 +105,16 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		st.Sub = SubHeadStyle{Mark: SubMarkSquare, MarkColor: orange, Weight: 900, Size: 20}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:      [5]string{"NOTE / 提示", "TIP / 技巧", "IMPORTANT / 重要", "WARNING / 警告", "CAUTION / 当心"},
-			LabelFamily: fontMono, LabelSize: 11, LabelTrack: 0.2, LabelWeight: 500,
-			Bar: -1, PadX: 12, PadY: 10, Gap: 6,
+			LabelFamily: fontMono, LabelSize: 11, LabelTrack: 0.2, LabelWeight: 700,
+			Bar: -1, BorderW: 2.5, PadX: 14, PadY: 10, Gap: 6,
 			Tones: [5]CalloutTone{
-				{Label: ink, TopRule: ink, TopRuleW: 3},
-				{Label: ink, TopRule: ink, TopRuleW: 3},
-				{Label: orange, TopRule: orange, TopRuleW: 3, Bold: true},
-				{BG: ink, Label: orange, FG: paper, Bold: true},
-				{BG: orange, Label: paper, FG: paper, Bold: true},
+				{Border: ink, Label: ink},
+				{Border: ink, Label: orange},
+				{Border: orange, Label: orange, Bold: true},
+				{BG: ink, Border: ink, Label: orange, FG: paper, Bold: true},
+				{BG: orange, Border: orange, Label: paper, FG: paper, Bold: true},
 			}}
-		ls.Number, ls.NumberColor = NumberPadded, ink
+		ls.Number, ls.NumberColor, ls.NumberFont, ls.NumberSize = NumberPadded, orange, fontSans, 18
 		ls.Bullet2Glyph, ls.Bullet2Color = "/", orange
 		ls.TodoFill, ls.TodoCheck, ls.TodoBorder, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = true, ink, ink, 0.01, rgbHex(0x8a8a8a), true
 		in.StrikeColor, in.UnderColor, in.UnderThick = orange, ink, 3

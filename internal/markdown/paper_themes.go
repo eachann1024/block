@@ -147,8 +147,7 @@ func risoTheme() PaperThemeSpec {
 		Radius:    0,
 		Style: PaperStyle{
 			Substrate:  []SubstrateLayer{{Kind: SubstrateGrain, Color: rgbaHex(0x281e14, 0.06), Gap: 3, Size: 0.6}},
-			Ornaments:  []Ornament{{Kind: OrnamentRegMarks, Color: rgbaHex(0x1d3fa8, 0.55), X: 24, Y: 20, Size: 14}},
-			Title:      TitleStyle{Weight: 900, Leading: 1.15, RuleColor: pink, Gap: 44},
+			Title:      TitleStyle{Weight: 900, Leading: 1.15, RuleColor: rgbaHex(0xff5aa8, 0.36), Gap: 44},
 			NoTitleBar: NoTitleBarStyle{Kind: NoTitleBarOverprint, Color: blue, Color2: rgbaHex(0xff5aa8, 0.85)},
 			Lead:       LeadStyle{Color: blue, Weight: 700},
 			Heading:    HeadingStyle{Prefix: HeadPrefixTag, Weight: 800, Color: blue, Accent: blue, TagFG: rgbHex(0xffffff), RuleColor: blue, PrefixFont: fontMono, TopGap: 20},
@@ -251,7 +250,7 @@ func posterTheme() PaperThemeSpec {
 			Lead:       LeadStyle{Color: ink, Weight: 800},
 			Heading:    HeadingStyle{Weight: 900, TopGap: 22},
 			Inline:     InlineStyle{BoldWeight: 900, BoldColor: ink, Highlight: &HighlightStyle{FG: orange, Weight: 700}, LinkColor: ink, LinkDeco: orange, LinkThick: 3, LinkOffset: 2},
-			Table:      TableStyle{Rules: true, Top: 6, HeadSep: 1, RowSep: 1, Bottom: 1, RuleColor: rgbHex(0xc9c5bd), StrongColor: ink, HeaderWt: 900, HeaderSize: 13, HeaderUpper: true, PadX: 6},
+			Table:      TableStyle{Rules: true, Top: 4, HeadSep: 0, RowSep: 1, Bottom: 2, RuleColor: rgbHex(0xc9c5bd), StrongColor: ink, HeaderBG: ink, HeaderFG: paper, HeaderWt: 900, HeaderSize: 13, HeaderUpper: true, PadX: 10, PadY: 8},
 			List:       ListStyle{Bullet: BulletArrow, BulletColor: orange, NumberColor: orange, NumberFont: fontMono, TodoBorder: ink, TodoCheck: orange},
 			Quote:      QuoteStyle{Kind: QuoteIndent, Weight: 900, Size: 34, Leading: 1.25, Accent: orange, Indent: 0, PadY: 6},
 			Code:       CodeStyle{BorderW: -1, Size: 12, Leading: 1.6, FG: paper, Label: orange},

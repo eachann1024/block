@@ -94,9 +94,13 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			paintWashiStrip(p, cx+2, card.Y, 32, 9, 3, rgbaHex(0xf0b45a, 0.65))
 
 		case model.ExportThemeRiso:
-			p.Fill(ui.Rect{X: r.X + 12, Y: r.Y + 15, W: minFloat32(76, r.W-24), H: 24}, spec.Accent2, 0)
+			p.Fill(ui.Rect{X: r.X + 12, Y: r.Y + 15, W: minFloat32(76, r.W-24), H: 24}, rgbaHex(0xff5aa8, 0.36), 0)
+			paintThumbText(p, "孔版", fontSans, 17, 900, r.X+17, r.Y+14, rgbaHex(0xff5aa8, 0.65))
 			paintThumbText(p, "孔版", fontSans, 17, 900, r.X+15, r.Y+12, spec.Accent)
 			paintThumbText(p, "01", fontMono, 9, 600, r.X+r.W-22, r.Y+r.H-15, spec.Accent)
+			// Mini corner registration dots.
+			p.FillPath((&ui.Path{}).Circle(r.X+7, r.Y+7, 2), spec.Accent)
+			p.FillPath((&ui.Path{}).Circle(r.X+r.W-7, r.Y+7, 2), spec.Accent2)
 
 		case model.ExportThemePress:
 			paintThumbCentered(p, "块 报", fontSerif, 14, 900, r.X, r.Y+6, r.W, spec.Title)
@@ -121,7 +125,11 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				{Text: "大", Font: fontSans, Size: 24, Weight: 900, Color: spec.Title},
 				{Text: "字", Font: fontSans, Size: 24, Weight: 900, Color: spec.Canvas, Background: spec.Accent, PaddingX: 3, PaddingY: 1},
 			}, f, ui.TextShape{Width: r.W - 16})
-			p.TextLayout(lay, r.X+10, r.Y+10, spec.Title)
+			p.TextLayout(lay, r.X+10, r.Y+8, spec.Title)
+			// Mini barcode at bottom-left.
+			for i, w := range []float32{2, 1, 2.5, 1, 1.5, 2} {
+				p.Fill(ui.Rect{X: r.X + 10 + float32(i)*4.5, Y: r.Y + r.H - 12, W: w, H: 6}, spec.Title, 0)
+			}
 			ox, oy := r.X+r.W-8, r.Y+10
 			p.Transform(ui.Rotation(90), ox, oy, func() {
 				paintThumbText(p, "2026", fontMono, 8, 500, ox, oy, spec.Secondary)
