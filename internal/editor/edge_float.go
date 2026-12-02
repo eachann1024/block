@@ -9,8 +9,10 @@ import (
 )
 
 const (
-	edgeScrollSuppressWindow  = 350 * time.Millisecond
-	hoverScrollSuppressWindow = 140 * time.Millisecond
+	edgeScrollSuppressWindow     = 350 * time.Millisecond
+	hoverScrollSuppressWindow    = 140 * time.Millisecond
+	scrollDetectEpsilon          = 0.05
+	scrollRevealPointerThreshold = 4
 )
 
 // SetEdgeFloatInsets sets target left/right safe insets so floating edge panels
@@ -50,24 +52,29 @@ func (s *Session) IsScrollingRecently(now time.Time) bool {
 // IsScrollingForHover reports whether the document is actively scrolling or just scrolled,
 // suppressing transient block/table hover chrome, link span mounting, and backdrop path churn.
 func (s *Session) IsScrollingForHover(now time.Time) bool {
-	if s.edgeScrollInit && math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > 0.5 {
+	if s.edgeScrollInit && math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon {
 		return true
 	}
 	return !s.hoverScrollQuietAt.IsZero() && now.Before(s.hoverScrollQuietAt)
 }
 
-func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element) (float32, float32) {
+func (s *Session) handlesSuppressedByPointer() bool {
+	return s.typingPointer != nil || s.scrollHideHandles
+}
+
+func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element, ptrX, ptrY float32, ptrOver bool) (float32, float32) {
 	now := c.Now()
 	if !s.edgeScrollInit {
 		s.edgeScrollInit = true
 		s.edgeLastScrollY = s.bodyScroll.Y
-	} else if math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > 0.5 {
+	} else if math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon {
 		s.edgeLastScrollY = s.bodyScroll.Y
 		s.edgeScrollQuietAt = now.Add(edgeScrollSuppressWindow)
 		s.hoverScrollQuietAt = now.Add(hoverScrollSuppressWindow)
-		if x, y, over := root.PointerPosition(); over {
-			pt := ui.Point{X: x, Y: y}
-			s.typingPointer = &pt
+		s.scrollHideHandles = true
+		if ptrOver {
+			s.scrollHidePointer = ui.Point{X: ptrX, Y: ptrY}
+			s.scrollHidePointerSet = true
 		}
 	}
 	if !s.hoverScrollQuietAt.IsZero() {
@@ -75,6 +82,19 @@ func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element) (float32, f
 			c.After(rem + 5*time.Millisecond)
 		} else {
 			s.hoverScrollQuietAt = time.Time{}
+		}
+	}
+	if s.scrollHideHandles {
+		if s.IsScrollingForHover(now) {
+			if ptrOver {
+				s.scrollHidePointer = ui.Point{X: ptrX, Y: ptrY}
+				s.scrollHidePointerSet = true
+			}
+		} else if !ptrOver {
+			s.scrollHidePointerSet = false
+		} else if !s.scrollHidePointerSet || math.Hypot(float64(ptrX-s.scrollHidePointer.X), float64(ptrY-s.scrollHidePointer.Y)) >= scrollRevealPointerThreshold {
+			s.scrollHideHandles = false
+			s.scrollHidePointerSet = false
 		}
 	}
 	left := appUi.SpringPanelTo(root, "edgeInsetL", s.edgeInsetLeft)

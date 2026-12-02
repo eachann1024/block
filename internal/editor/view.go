@@ -96,16 +96,18 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.editorRect = rb
 	}
 	root.ObserveInput(s.onGutterInput)
-	if !readOnly || s.typingPointer != nil {
-		x, y, over := root.PointerPosition()
-		if s.typingPointer != nil && over && *s.typingPointer != (ui.Point{X: x, Y: y}) {
+	var ptrX, ptrY float32
+	var ptrOver bool
+	if !readOnly || s.handlesSuppressedByPointer() {
+		ptrX, ptrY, ptrOver = root.PointerPosition()
+		if s.typingPointer != nil && ptrOver && *s.typingPointer != (ui.Point{X: ptrX, Y: ptrY}) {
 			s.typingPointer = nil
 		}
 	}
 	s.frameRoot = root
 	defer func() { s.frameRoot = ui.Element{} }()
 
-	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root)
+	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root, ptrX, ptrY, ptrOver)
 	canvasWidth := max(viewportWidth-animEdgeL-animEdgeR, 0)
 	s.viewportWidth = max(canvasWidth, 240)
 	editorBounds := s.editorRect
@@ -929,7 +931,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	isDraggingBlock := s.dragBlockID != 0
 	isDraggingAny := isDraggingBlock || s.isMouseDragging() || s.isTableExtending()
 	tableWholeActive := b.Kind == model.BlockTable && s.isTableWholeSelected(id)
-	showIdleHandles := !overlayBlocking && !isDraggingAny && s.typingPointer == nil
+	showIdleHandles := !overlayBlocking && !isDraggingAny && !s.handlesSuppressedByPointer()
 	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。
 	gripMenuOpen := s.blockMenu != nil && s.blockMenu.Mode == menuHandle && s.blockMenu.BlockIdx == idx
 	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
@@ -3054,7 +3056,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 
 	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
 	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
-	showChrome := !readOnly && ((isHovered && s.typingPointer == nil) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
+	showChrome := !readOnly && ((isHovered && !s.handlesSuppressedByPointer()) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
 		gridRow := ui.Row(c.Key("table-grid-row")).FillWidth().AlignItems(ui.Stretch)
 		gridRow.Children(func() {

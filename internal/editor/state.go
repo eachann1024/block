@@ -185,7 +185,10 @@ type Session struct {
 	folded             map[model.BlockID]bool
 	foldTails          map[model.BlockID]model.BlockID
 	trailingPlus       bool
-	typingPointer      *ui.Point
+	typingPointer        *ui.Point
+	scrollHideHandles    bool
+	scrollHidePointer    ui.Point
+	scrollHidePointerSet bool
 	// soloAddID/soloAddAt track when the persistent add button of a
 	// single-blank-line document first appeared, to play its hover intro.
 	soloAddID model.BlockID

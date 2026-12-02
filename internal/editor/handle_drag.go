@@ -31,8 +31,9 @@ func (s *Session) onGutterInput(ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		s.typingPointer = nil
+		s.scrollHideHandles = false
+		s.scrollHidePointerSet = false
 		return
-	case ui.InputScroll:
 	case ui.InputText, ui.InputCompose:
 		if ev.Text == "" {
 			return
