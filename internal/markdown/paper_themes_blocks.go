@@ -165,46 +165,48 @@ func applyBlockStyles(s *PaperThemeSpec) {
 		in.CodeBG, in.CodeFG, in.CodeRadius = rgbHex(0xf3f6fa), navy, 3
 
 	case model.ExportThemeInk:
-		gold, light := rgbHex(0xc8a66a), rgbHex(0xf2efe8)
-		st.Sub = SubHeadStyle{Size: 15, Track: 0.3, Color: gold, Weight: 400}
+		gold, light := rgbHex(0xc8a66a), rgbHex(0xf6f3ec)
+		st.Sub = SubHeadStyle{Prefix: "◆ ", PrefixColor: rgbaHex(0xc8a66a, 0.75), Size: 16, Track: 0.22, Color: gold, Weight: 400}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:   [5]string{"提示", "技巧", "重要", "警告", "当心"},
-			LabelPos: CalloutLabelColumn, LabelW: 56, LabelSize: 12, LabelTrack: 0.4, LabelWeight: 400,
-			Bar: -1, BorderW: 0.5, PadY: 8, Gap: 8,
+			LabelPos: CalloutLabelColumn, LabelW: 56, LabelSize: 12, LabelTrack: 0.35, LabelWeight: 400,
+			Bar: -1, BorderW: 0.6, PadX: 14, PadY: 10, Gap: 10,
 			Tones: [5]CalloutTone{
-				{Label: rgbHex(0x8f8a7f)}, {Label: rgbHex(0xa9b58a)}, {Label: gold, FG: light},
-				{Border: gold, Label: rgbHex(0xe0b46a), FG: light},
-				{BG: light, Label: rgbHex(0x8a2e22), FG: rgbHex(0x141311)},
+				{BG: rgbaHex(0xc8a66a, 0.04), Border: rgbaHex(0xc8a66a, 0.25), Label: rgbHex(0xa8a296), FG: rgbHex(0xe4dfd4)},
+				{BG: rgbaHex(0xa9b58a, 0.05), Border: rgbaHex(0xa9b58a, 0.35), Label: rgbHex(0xb8c499), FG: rgbHex(0xe4dfd4)},
+				{BG: rgbaHex(0xc8a66a, 0.08), Border: rgbaHex(0xc8a66a, 0.5), Label: gold, FG: light},
+				{BG: rgbaHex(0xe0b46a, 0.1), Border: gold, Label: rgbHex(0xe8be74), FG: light},
+				{BG: light, Border: gold, Label: rgbHex(0xa83224), FG: rgbHex(0x141311), Bold: true},
 			}}
 		ls.Number, ls.NumberColor, ls.NumberFont = NumberRoman, gold, fontSerif
-		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletDash, 1, rgbHex(0x6a665d)
-		ls.TodoBorder, ls.TodoCheck, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = rgbHex(0x8f8a7f), gold, 0.01, rgbHex(0x6a665d), true
-		in.StrikeColor, in.UnderColor = rgbHex(0x6a665d), gold
-		in.CodeBG, in.CodeFG = rgbaHex(0xc8a66a, 0.1), gold
-		st.Image = ImageStyle{Frame: ImageFrameBorder, Border: rgbHex(0x3a3732), BorderW: 0.5, Radius: 0.01,
-			Caption: true, CaptionPrefix: "— ", CaptionFamily: fontSerif, CaptionItalic: true, CaptionTrack: 0.1, CaptionColor: rgbHex(0x7d786e)}
+		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletDash, 1.2, rgbaHex(0xc8a66a, 0.65)
+		ls.TodoBorder, ls.TodoCheck, ls.TodoRadius, ls.DoneFG, ls.DoneStrike = gold, gold, 0.01, rgbHex(0x8a857b), true
+		in.StrikeColor, in.UnderColor = rgbHex(0x7d786e), gold
+		in.CodeBG, in.CodeFG = rgbaHex(0xc8a66a, 0.14), rgbHex(0xd8b878)
+		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbHex(0x1b1a17), Border: rgbaHex(0xc8a66a, 0.55), BorderW: 1, Radius: 1, InnerRadius: 0.01,
+			Caption: true, CaptionPrefix: "— ", CaptionFamily: fontSerif, CaptionItalic: true, CaptionTrack: 0.12, CaptionColor: rgbHex(0xa49e92), CaptionCenter: true}
 
 	case model.ExportThemeKraft:
-		gold, bright, muted := rgbHex(0xc9a352), rgbHex(0xd6b05c), rgbHex(0xa89b80)
-		light := rgbHex(0xf2e9d2)
+		gold, bright, muted := rgbHex(0xc9a352), rgbHex(0xd6b05c), rgbHex(0xb8ab8f)
+		light := rgbHex(0xf8f0dc)
 		st.Sub = SubHeadStyle{Prefix: "✦ ", PrefixColor: gold, Color: light, Size: 21, Weight: 400}
 		st.Callout = CalloutStyle{Custom: true,
 			Labels:      [5]string{"❋ 提示", "❋ 技巧", "✦ 重要", "▲ 警告", "✕ 当心"},
 			LabelFamily: fontKai, LabelSize: 14, LabelWeight: 400,
 			Bar: -1, Radius: 6, PadX: 16, PadY: 12, Gap: 10,
 			Tones: [5]CalloutTone{
-				{Border: rgbaHex(0xc9a352, 0.6), Dashed: true, Label: muted},
-				{Border: rgbaHex(0xa9be78, 0.7), Dashed: true, Label: rgbHex(0xb5c48a)},
-				{BG: rgbaHex(0xd6b05c, 0.08), Border: gold, Label: bright, FG: light},
-				{BG: rgbaHex(0xd08a4a, 0.12), Border: rgbHex(0xd08a4a), Label: rgbHex(0xe6a466), FG: light},
+				{BG: rgbaHex(0xc9a352, 0.04), Border: rgbaHex(0xc9a352, 0.6), Dashed: true, Label: muted, FG: rgbHex(0xf0e7d4)},
+				{BG: rgbaHex(0xa9be78, 0.05), Border: rgbaHex(0xa9be78, 0.7), Dashed: true, Label: rgbHex(0xb5c48a), FG: rgbHex(0xf0e7d4)},
+				{BG: rgbaHex(0xd6b05c, 0.1), Border: gold, Label: bright, FG: light},
+				{BG: rgbaHex(0xd08a4a, 0.14), Border: rgbHex(0xd08a4a), Label: rgbHex(0xe6a466), FG: light},
 				{BG: gold, Label: rgbHex(0x5a3a12), FG: rgbHex(0x1d1b18), Bold: true},
 			}}
 		ls.Number, ls.NumberShape, ls.NumberStroke, ls.NumberColor, ls.NumberSize = NumberBare, NumberShapeCircle, gold, bright, 13
 		ls.Bullet2, ls.Bullet2Size, ls.Bullet2Color = BulletRing, 6, gold
 		ls.Todo, ls.TodoBorder, ls.TodoCheck, ls.DoneStrike = TodoBox, gold, bright, true
 		in.StrikeColor, in.UnderColor = gold, gold
-		in.CodeBG, in.CodeFG = rgbaHex(0x000000, 0.25), bright
-		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbaHex(0x000000, 0.25), Border: gold, Radius: 4, Angle: -1.2, Corners: true,
+		in.CodeBG, in.CodeFG = rgbaHex(0x000000, 0.3), bright
+		st.Image = ImageStyle{Frame: ImageFrameMat, Pad: 10, BG: rgbaHex(0x000000, 0.28), Border: rgbaHex(0xc9a352, 0.6), BorderW: 1, Radius: 3, Angle: -1.0, Corners: false,
 			Caption: true, CaptionFamily: fontKai, CaptionSize: 15, CaptionColor: muted, CaptionCenter: true}
 
 	case model.ExportThemeNeon:

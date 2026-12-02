@@ -154,13 +154,20 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			paintThumbText(p, "Mist", fontSerif, 11, 500, c1.X+8, c1.Y+5, spec.Title)
 
 		case model.ExportThemeInk:
-			paintThumbText(p, "“", fontSerif, 30, 400, r.X+10, r.Y+2, rgbHex(0x3a3833))
-			f := ui.Font{Family: fontSerif, Size: 13, Weight: 400, LineHeight: 1.2}
-			lay := ui.ShapeRichTextWith([]ui.Span{{
-				Text: "墨 黑", Font: fontSerif, Size: 13, LetterSpacing: 2,
-			}}, f, ui.TextShape{Width: r.W - 24})
-			p.TextLayout(lay, r.X+14, r.Y+20, spec.Title)
-			p.Line(r.X+14, r.Y+40, r.X+14+(r.W-28)*0.36, r.Y+40, 1, spec.Accent)
+			// 双线金框
+			p.Stroke(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, rgbaHex(0xc8a66a, 0.6), 0, 0.8)
+			p.Stroke(ui.Rect{X: r.X + 7, Y: r.Y + 7, W: r.W - 14, H: r.H - 14}, rgbaHex(0xc8a66a, 0.3), 0, 0.5)
+			paintThumbCentered(p, "墨 金", fontSerif, 13, 400, r.X+8, r.Y+18, r.W-16, spec.Title)
+			// 标题下金色细线+菱形
+			cx := r.X + r.W*0.5
+			p.Line(cx-18, r.Y+38, cx-4, r.Y+38, 0.8, spec.Accent)
+			p.Line(cx+4, r.Y+38, cx+18, r.Y+38, 0.8, spec.Accent)
+			dm := (&ui.Path{}).MoveTo(cx, r.Y+35.5).LineTo(cx+2.5, r.Y+38).LineTo(cx, r.Y+40.5).LineTo(cx-2.5, r.Y+38).Close()
+			p.FillPath(dm, spec.Accent)
+			// 右上朱红小印章
+			sr := ui.Rect{X: r.X + r.W - 22, Y: r.Y + 12, W: 11, H: 11}
+			p.Stroke(sr, rgbHex(0xc04632), 1.5, 1)
+			paintThumbCentered(p, "墨", fontSerif, 7, 700, sr.X, sr.Y+1.5, sr.W, rgbHex(0xd0533e))
 
 		case model.ExportThemeKraft:
 			grid := rgbaHex(0xd6b05c, 0.12)
@@ -172,11 +179,16 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			}
 			frame := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
 			p.Stroke(frame, spec.Accent2, 4, 1)
-			paintThumbText(p, "黑卡", fontKai, 14, 400, r.X+12, r.Y+16, spec.Title)
-			scx, scy := r.X+r.W-22, r.Y+22
-			ring := (&ui.Path{}).Circle(scx, scy, 11)
-			p.StrokePath(ring, 1.1, spec.Accent2)
-			paintThumbCentered(p, "11·18", fontMono, 6.5, 500, scx-11, scy-4, 22, spec.Accent2)
+			// 右侧书签丝带
+			rx := r.X + r.W - 20
+			rib := (&ui.Path{}).MoveTo(rx, r.Y+5).LineTo(rx+8, r.Y+5).LineTo(rx+8, r.Y+24).LineTo(rx+4, r.Y+20).LineTo(rx, r.Y+24).Close()
+			p.FillPath(rib, rgbHex(0x8e2f24))
+			paintThumbText(p, "黑卡", fontKai, 14, 400, r.X+12, r.Y+18, spec.Title)
+			// 红色火漆印
+			scx, scy := r.X+r.W-26, r.Y+36
+			p.FillPath((&ui.Path{}).Circle(scx, scy, 8), rgbHex(0x9e2b1f))
+			p.StrokePath((&ui.Path{}).Circle(scx, scy, 5.5), 0.7, rgbaHex(0xf2e9d2, 0.45))
+			paintThumbCentered(p, "B", fontSerif, 7.5, 700, scx-6, scy-4.5, 12, rgbHex(0xf2e9d2))
 
 		case model.ExportThemeNeon:
 			p.FillRadialGradient(r, ui.RadialGradient{
