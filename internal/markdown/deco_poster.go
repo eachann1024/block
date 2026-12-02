@@ -24,24 +24,77 @@ type posterH2Num struct {
 	h   float32
 }
 
-type posterBar struct {
-	x float32
-	w float32
+type posterQRRun struct {
+	x int
+	y int
+	w int
+}
+
+const (
+	posterSiteURL  = "https://block.cooool.top"
+	posterQRModule = float32(2.0)
+)
+
+// Standard ISO/IEC 18004 QR Code (Version 2-M, 25x25) for https://block.cooool.top.
+var posterSiteQR = [25]string{
+	"#######.....##..#.#######",
+	"#.....#....#.####.#.....#",
+	"#.###.#.#.###.#.#.#.###.#",
+	"#.###.#.####.##...#.###.#",
+	"#.###.#.###.##..#.#.###.#",
+	"#.....#.##.#.####.#.....#",
+	"#######.#.#.#.#.#.#######",
+	"........###.#.#.#........",
+	"#.#####......##...#####..",
+	".##..#..#..###..#..#...#.",
+	"#.#.#.#..##.#.####..##.##",
+	".#.#.#............#.....#",
+	"###...####...#.#.##.#.###",
+	"#.####.##.#.##..#..#.#.#.",
+	"#....###.##..###.#.###.##",
+	"#.###...#...#...##.##...#",
+	"#..##.#.....###.#####.#..",
+	"........#.#...###...##...",
+	"#######....##.#.#.#.#.###",
+	"#.....#.#..#...##...##..#",
+	"#.###.#.#..##########.#..",
+	"#.###.#.###.##..###.#####",
+	"#.###.#.##..#####....##.#",
+	"#.....#...#.#.###.####..#",
+	"#######.###..##..#.######",
+}
+
+func buildPosterQRRuns() []posterQRRun {
+	var runs []posterQRRun
+	for y, row := range posterSiteQR {
+		start := -1
+		for x := 0; x < len(row); x++ {
+			if row[x] == '#' {
+				if start < 0 {
+					start = x
+				}
+			} else if start >= 0 {
+				runs = append(runs, posterQRRun{x: start, y: y, w: x - start})
+				start = -1
+			}
+		}
+		if start >= 0 {
+			runs = append(runs, posterQRRun{x: start, y: y, w: len(row) - start})
+		}
+	}
+	return runs
 }
 
 type posterDecoState struct {
-	h2Nums      map[int]posterH2Num // block index -> big orange ordinal
-	bgDigits    string              // huge hollow outline digits on right edge
-	barcode     []posterBar
-	barcodeW    float32
-	barcodeDate *ui.TextLayout
-	pillLay     *ui.TextLayout
-	pillRect    ui.Rect
+	h2Nums   map[int]posterH2Num // block index -> big orange ordinal
+	bgDigits string              // huge hollow outline digits on right edge
+	qrRuns   []posterQRRun
+	pillLay  *ui.TextLayout
+	pillRect ui.Rect
 }
 
 func posterDecoScene(sc *exportScene) {
 	orange := rgbHex(0xe2471b)
-	ink := rgbHex(0x141414)
 	st := &posterDecoState{
 		h2Nums: make(map[int]posterH2Num),
 	}
@@ -110,63 +163,26 @@ func posterDecoScene(sc *exportScene) {
 		st.bgDigits = "01"
 	}
 
-	// 3. Deterministic barcode for footer left from title + date.
+	// 3. Scannable QR code for footer left linking to https://block.cooool.top.
 	if sc.footer.present {
-		dateStr := sc.vars.expand("{date}")
-		seed := sc.vars.expand("{title}") + "|" + dateStr
-		st.barcode, st.barcodeW = buildPosterBarcode(seed, 112)
-		f := ui.Font{Family: fontMono, Size: 9, Weight: 600, LineHeight: 1.1}
-		st.barcodeDate = ui.ShapeRichTextWith([]ui.Span{{
-			Text:          dateStr,
-			Font:          fontMono,
-			Size:          9,
-			Weight:        600,
-			LetterSpacing: 1.4,
-			Color:         ink,
-		}}, f, ui.TextShape{Width: 160})
-		// Replace footer left text with the barcode + date; keep right text as brand/date.
+		st.qrRuns = buildPosterQRRuns()
+		// Replace footer left text with the QR code; keep right text as the sole date.
 		sc.footer.leftLay = nil
-		// Ensure enough vertical room below footer line for barcode (18) + gap (4) + date (11).
-		minFooterH := float32(46)
+		qrTop := float32(12)
+		qrSize := float32(len(posterSiteQR)) * posterQRModule
+		minFooterH := qrTop + qrSize
 		if sc.footer.h < minFooterH {
 			extra := minFooterH - sc.footer.h
 			sc.footer.h = minFooterH
 			sc.height += extra
 		}
+		if sc.footer.rightLay != nil {
+			_, rh := sc.footer.rightLay.Size()
+			sc.footer.textY = sc.footer.y + qrTop + qrSize - rh
+		}
 	}
 
 	sc.deco = st
-}
-
-func buildPosterBarcode(seed string, maxW float32) ([]posterBar, float32) {
-	if seed == "" {
-		seed = "block"
-	}
-	var bars []posterBar
-	var x float32
-	// Fixed start guard bars.
-	bars = append(bars, posterBar{x: 0, w: 2}, posterBar{x: 4, w: 1})
-	x = 7
-	// Deterministic FNV-1a style mixing over seed bytes.
-	var h uint32 = 2166136261
-	for i := 0; i < len(seed); i++ {
-		h ^= uint32(seed[i])
-		h *= 16777619
-	}
-	for step := 0; x < maxW-10 && step < 64; step++ {
-		h ^= uint32(seed[step%len(seed)]) + uint32(step)*31
-		h *= 16777619
-		bw := float32(1 + (h % 3))                  // 1, 2, or 3 px
-		gap := float32(1.5 + float32((h>>4)%3)*0.8) // 1.5, 2.3, or 3.1 px
-		if x+bw > maxW-8 {
-			break
-		}
-		bars = append(bars, posterBar{x: x, w: bw})
-		x += bw + gap
-	}
-	// Fixed end guard bars.
-	bars = append(bars, posterBar{x: x, w: 1}, posterBar{x: x + 3, w: 2})
-	return bars, x + 5
 }
 
 func posterDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
@@ -296,7 +312,7 @@ func posterDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 
 func posterDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	st, ok := sc.deco.(*posterDecoState)
-	if !ok || !sc.footer.present || len(st.barcode) == 0 {
+	if !ok || !sc.footer.present || len(st.qrRuns) == 0 {
 		return
 	}
 	f := sc.footer
@@ -304,12 +320,14 @@ func posterDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		return
 	}
 	ink := rgbHex(0x141414)
-	barY := f.y + 10
-	barH := float32(18)
-	for _, bar := range st.barcode {
-		p.Fill(ui.Rect{X: f.x + bar.x, Y: barY, W: bar.w, H: barH}, ink, 0)
-	}
-	if st.barcodeDate != nil {
-		p.TextLayout(st.barcodeDate, f.x, barY+barH+4, ink)
+	qrY := f.y + 12
+	mod := posterQRModule
+	for _, r := range st.qrRuns {
+		p.Fill(ui.Rect{
+			X: f.x + float32(r.x)*mod,
+			Y: qrY + float32(r.y)*mod,
+			W: float32(r.w) * mod,
+			H: mod,
+		}, ink, 0)
 	}
 }
