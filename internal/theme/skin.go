@@ -333,14 +333,20 @@ func GlassShellEnabled() bool {
 }
 
 // SkinRepaintsShell reports whether the active skin replaces p's window surfaces.
-// A skin that leaves the stock dark surfaces untouched only recolors accents, so
-// the shell keeps the built-in dark ground, borders, shadows, and brand artwork.
+// A skin that leaves the stock surfaces untouched only recolors accents, so
+// the shell keeps the built-in ground, borders, shadows, and brand artwork.
 func (p Palette) SkinRepaintsShell() bool {
 	if !skinActive() {
 		return false
 	}
-	return !p.Dark || p.Shell != OceanDark.Shell || p.Sidebar != OceanDark.Sidebar ||
-		p.Paper != OceanDark.Paper || p.Card != OceanDark.Card
+	if p.Dark {
+		return p.Shell != OceanDark.Shell || p.Sidebar != OceanDark.Sidebar ||
+			p.Paper != OceanDark.Paper || p.Card != OceanDark.Card ||
+			p.Menu != OceanDark.Menu || p.SettingsBG != OceanDark.SettingsBG
+	}
+	return p.Shell != OceanLight.Shell || p.Sidebar != OceanLight.Sidebar ||
+		p.Paper != OceanLight.Paper || p.Card != OceanLight.Card ||
+		p.Menu != OceanLight.Menu || p.SettingsBG != OceanLight.SettingsBG
 }
 
 // ActiveSkinOwner returns the plugin ID that owns the currently active theme skin.
@@ -399,14 +405,23 @@ func ApplySkinPalette(base Palette, surface string) Palette {
 	// writing surface follows the skin's dark palette instead of staying light.
 	skipSurface := normSurface == "paper" && out.Dark && surfaceOverridesLightBackground(skin.Surfaces["paper"])
 
+	applied := make(map[string]bool)
 	if out.Dark {
-		applyColorMap(&out, skin.Dark)
+		applyColorMap(&out, skin.Dark, applied)
 	} else {
-		applyColorMap(&out, skin.Light)
+		applyColorMap(&out, skin.Light, applied)
 	}
 	if normSurface != "" && !skipSurface {
 		if surfColors, ok := skin.Surfaces[normSurface]; ok {
-			applyColorMap(&out, surfColors)
+			applyColorMap(&out, surfColors, applied)
+		}
+	}
+	if applied["Paper"] || applied["Shell"] {
+		if !applied["Card"] {
+			out.Card = out.Paper
+		}
+		if !applied["Menu"] {
+			out.Menu = out.Paper
 		}
 	}
 	// Ensure floating menus/popovers remain opaque even if a custom skin specifies
@@ -555,7 +570,7 @@ var paletteColorSetters = map[string]func(*Palette, ui.Color){
 	"SyntaxLiteral":       func(p *Palette, c ui.Color) { p.SyntaxLiteral = c },
 }
 
-func applyColorMap(p *Palette, colors map[string]string) {
+func applyColorMap(p *Palette, colors map[string]string, applied map[string]bool) {
 	for k, raw := range colors {
 		setter, ok := paletteColorSetters[k]
 		if !ok {
@@ -566,5 +581,8 @@ func applyColorMap(p *Palette, colors map[string]string) {
 			continue
 		}
 		setter(p, c)
+		if applied != nil {
+			applied[k] = true
+		}
 	}
 }

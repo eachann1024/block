@@ -1554,6 +1554,9 @@ var allCalloutKinds = []model.CalloutKind{
 }
 
 func calloutTone(kind model.CalloutKind, dark bool) theme.CalloutColors {
+	if pal := theme.Ocean(); pal.Dark == dark {
+		return pal.Callout(kind)
+	}
 	if dark {
 		return theme.OceanDark.Callout(kind)
 	}

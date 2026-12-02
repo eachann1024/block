@@ -219,21 +219,21 @@ func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd ui.Color) {
 	if p.Dark {
 		switch {
 		case focused:
-			bg = ui.RGBA(0xff, 0xff, 0xff, 0.095)
+			bg = p.Text.Alpha(0.095)
 		case hovered:
-			bg = ui.RGBA(0xff, 0xff, 0xff, 0.085)
+			bg = p.Text.Alpha(0.085)
 		default:
-			bg = ui.RGBA(0xff, 0xff, 0xff, 0.065)
+			bg = p.Text.Alpha(0.065)
 		}
 		return bg, bd
 	}
 	switch {
 	case focused:
-		bg = ui.RGBA(17, 17, 16, 0.075)
+		bg = p.Text.Alpha(0.075)
 	case hovered:
-		bg = ui.RGBA(17, 17, 16, 0.07)
+		bg = p.Text.Alpha(0.07)
 	default:
-		bg = ui.RGBA(17, 17, 16, 0.055)
+		bg = p.Text.Alpha(0.055)
 	}
 	return bg, bd
 }

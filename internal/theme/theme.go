@@ -649,9 +649,9 @@ func (p Palette) TintedDuoIconColors(t IconTint, line ui.Color, accentHover bool
 // an interactive sidebar file icon on hover or while its picker is open.
 func (p Palette) SidebarIconTileHover() ui.Color {
 	if p.Dark {
-		return ui.RGBA(0xff, 0xff, 0xff, 0.10)
+		return p.Text.Alpha(0.10)
 	}
-	return ui.RGBA(0, 0, 0, 0.07)
+	return p.Text.Alpha(0.07)
 }
 
 // IconTileActive returns the translucent accent fill and border shown behind an
@@ -681,9 +681,9 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	base.Dark = p.Dark
 	base.Background = p.Paper
 	if p.Dark {
-		base.Surface = ui.RGBA(0xff, 0xff, 0xff, 0.065)
+		base.Surface = p.Text.Alpha(0.065)
 	} else {
-		base.Surface = ui.RGBA(17, 17, 16, 0.055)
+		base.Surface = p.Text.Alpha(0.055)
 	}
 	base.SurfaceHover = p.Hover
 	base.SurfacePressed = p.Selected

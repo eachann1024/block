@@ -10,6 +10,12 @@ type EdgeFloatColors struct {
 
 // EdgeFloat returns the floating card colour set for p.
 func (p Palette) EdgeFloat() EdgeFloatColors {
+	if p.SkinRepaintsShell() {
+		if p.Dark {
+			return EdgeFloatColors{CardBorder: p.BtnBorder}
+		}
+		return EdgeFloatColors{CardBorder: p.Hairline}
+	}
 	if p.Dark {
 		return EdgeFloatColors{
 			CardBorder: ui.Hex("#343944"),

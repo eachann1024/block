@@ -45,7 +45,10 @@ func (p Palette) GlassTextColor(fg, bg ui.Color) ui.Color {
 	if contrastRatio(fg.Over(bg), bg) >= 4.5 {
 		return fg
 	}
-	ink := readableOn(bg, p.Text, OceanLight.Paper, OceanLight.Text)
+	ink := readableOn(bg, p.Text, p.Paper, p.Text)
+	if contrastRatio(ink.Over(bg), bg) < 4.5 {
+		ink = readableOn(bg, ink, ui.Hex("#ffffff"), ui.Hex("#000000"))
+	}
 	for mix := float32(0.25); mix < 1; mix += 0.25 {
 		col := fg.Mix(ink, mix)
 		if contrastRatio(col.Over(bg), bg) >= 4.5 {
@@ -164,6 +167,68 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 				slabBG = p.Sidebar.Alpha(0.60)
 			}
 		}
+		if p.SkinRepaintsShell() {
+			slabBorder := p.SidebarBorder
+			if slabBorder.A == 0 {
+				slabBorder = p.Hairline
+			}
+			return GlassColors{
+				ShellBG:                shellBG,
+				SlabBG:                 slabBG,
+				SlabBorder:             slabBorder,
+				SlabTopHighlight:       p.Text.Alpha(0.14),
+				SlabShadows:            []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}},
+				PaperBorder:            p.Hairline,
+				CapsuleBG:              p.Card.Alpha(0.76),
+				CapsuleTint:            p.Card.Alpha(0.76),
+				CapsuleHoverLift:       p.Text.Alpha(0.055),
+				CapsuleHoverRim:        p.Text.Alpha(0.23),
+				CapsuleBorder:          p.BtnBorder,
+				CapsuleTopHighlight:    p.Text.Alpha(0.14),
+				CapsuleShadows:         []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}},
+				CapsuleActiveBG:        p.Selected,
+				CapsuleActiveHighlight: p.Text.Alpha(0.12),
+				CapsuleActiveBorder:    ui.Transparent,
+				CapsuleActiveFG:        p.Text,
+				CapsuleHoverBG:         p.Hover,
+				ControlBG:              p.Card.Alpha(0.74),
+				ControlHoverBG:         p.Hover.Over(p.Card).Alpha(0.88),
+				ControlBorder:          p.BtnBorder,
+				ControlTopHighlight:    p.Text.Alpha(0.12),
+				AIInputBG:              p.Card.Alpha(0.80),
+				AIInputBorder:          p.BtnBorder,
+				AIInputFocusBorder:     p.Text.Alpha(0.24),
+				AIInputTopHighlight:    p.Text.Alpha(0.14),
+				AIUserBubbleBG:         p.Selected,
+				AIUserBubbleHighlight:  p.Text.Alpha(0.08),
+				ModalBG:                p.Menu.Alpha(0.92),
+				ModalTint:              p.Menu.Alpha(0.92),
+				ModalBorder:            p.MenuBorder,
+				ModalTopHighlight:      p.Text.Alpha(0.14),
+				ModalShadows:           []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.48)}},
+				MenuBG:                 p.Menu.Alpha(0.96),
+				MenuTint:               p.Menu.Alpha(0.78),
+				MenuBorder:             p.MenuBorder,
+				MenuTopHighlight:       p.Text.Alpha(0.14),
+				MenuHoverBG:            p.MenuHover,
+				MenuShadows:            []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}},
+				ListSelectedBG:         p.Selected,
+				ListSelectedBorder:     p.SelectedBorder,
+				SegmentTrackBG:         p.Shell.Alpha(0.65),
+				SegmentActiveBG:        p.Card,
+				SegmentActiveHighlight: p.Text.Alpha(0.12),
+				SettingsCanvasBG:       p.Paper,
+				SettingsCardBG:         darkSettingsCardBG(p),
+				SettingsCardBorder:     p.Hairline,
+				SettingsRowDivider:     p.Hairline,
+				PrimaryBtnBG:           p.Text,
+				PrimaryBtnHoverBG:      p.Text.Mix(p.Paper, 0.10),
+				PrimaryBtnFG:           p.Paper,
+				CapsuleBlurRadius:      14,
+				ModalBlurRadius:        24,
+				MenuBlurRadius:         18,
+			}
+		}
 		return GlassColors{
 			ShellBG:                shellBG,
 			SlabBG:                 slabBG,
@@ -241,6 +306,68 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 	// keeps one continuous white slab; grouped cards step softly off paper.
 	settingsCanvasBG := p.Paper
 	settingsCardBG := lightSettingsCardBG(p)
+	if p.SkinRepaintsShell() {
+		slabBorder := p.SidebarBorder
+		if slabBorder.A == 0 {
+			slabBorder = p.Hairline
+		}
+		return GlassColors{
+			ShellBG:                shellBG,
+			SlabBG:                 slabBG,
+			SlabBorder:             slabBorder,
+			SlabTopHighlight:       p.Paper.Mix(ui.Hex("#ffffff"), 0.45).Alpha(0.72),
+			SlabShadows:            []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.07)}},
+			PaperBorder:            p.Hairline,
+			CapsuleBG:              p.Card.Alpha(0.86),
+			CapsuleTint:            p.Card.Alpha(0.86),
+			CapsuleHoverLift:       p.Text.Alpha(0.035),
+			CapsuleHoverRim:        p.Text.Alpha(0.15),
+			CapsuleBorder:          p.BtnBorder,
+			CapsuleTopHighlight:    p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.80),
+			CapsuleShadows:         []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.05)}},
+			CapsuleActiveBG:        p.Selected,
+			CapsuleActiveHighlight: ui.Transparent,
+			CapsuleActiveBorder:    p.SelectedBorder,
+			CapsuleActiveFG:        p.Text,
+			CapsuleHoverBG:         p.Hover,
+			ControlBG:              p.Card.Alpha(0.90),
+			ControlHoverBG:         p.Paper.Alpha(0.98),
+			ControlBorder:          p.BtnBorder,
+			ControlTopHighlight:    p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.80),
+			AIInputBG:              p.Card.Alpha(0.92),
+			AIInputBorder:          p.BtnBorder,
+			AIInputFocusBorder:     p.Text.Alpha(0.24),
+			AIInputTopHighlight:    p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.80),
+			AIUserBubbleBG:         p.Selected,
+			AIUserBubbleHighlight:  p.Paper.Mix(ui.Hex("#ffffff"), 0.45).Alpha(0.60),
+			ModalBG:                p.Menu.Alpha(0.94),
+			ModalTint:              p.Menu.Alpha(0.94),
+			ModalBorder:            p.MenuBorder,
+			ModalTopHighlight:      p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.82),
+			ModalShadows:           []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 16, 40, 0, ui.RGBA(0, 0, 0, 0.16)}},
+			MenuBG:                 p.Menu.Alpha(0.97),
+			MenuTint:               p.Menu.Alpha(0.82),
+			MenuBorder:             p.MenuBorder,
+			MenuTopHighlight:       p.Paper.Mix(ui.Hex("#ffffff"), 0.50).Alpha(0.82),
+			MenuHoverBG:            p.MenuHover,
+			MenuShadows:            []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.14)}},
+			ListSelectedBG:         p.Selected,
+			ListSelectedBorder:     p.SelectedBorder,
+			SegmentTrackBG:         p.Selected,
+			SegmentActiveBG:        p.Paper,
+			SegmentActiveHighlight: ui.Transparent,
+			SettingsCanvasBG:       settingsCanvasBG,
+			SettingsCardBG:         settingsCardBG,
+			SettingsCardBorder:     p.Hairline,
+			SettingsRowDivider:     p.Hairline,
+			PrimaryBtnBG:           p.Text,
+			PrimaryBtnHoverBG:      p.Text.Mix(p.Paper, 0.14),
+			PrimaryBtnFG:           p.Paper,
+			CapsuleBlurRadius:      14,
+			ModalBlurRadius:        24,
+			MenuBlurRadius:         18,
+		}
+	}
 	return GlassColors{
 		ShellBG:                shellBG,
 		SlabBG:                 slabBG,

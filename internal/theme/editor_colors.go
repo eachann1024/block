@@ -106,8 +106,10 @@ func (tc TableColors) CellTint(name string) (ui.Color, bool) {
 func (p Palette) Table() TableColors {
 	if p.Dark {
 		selectedTint := ui.Hex("#1f2b40")
+		handleActiveFG := ui.Hex("#141820")
 		if skinActive() {
 			selectedTint = p.SelectionBG.Alpha(0.55).Over(p.Paper)
+			handleActiveFG = p.AccentText
 		}
 		return TableColors{
 			Border:          p.MenuBorder,
@@ -119,7 +121,7 @@ func (p Palette) Table() TableColors {
 			HandleBorder:    p.BtnBorder,
 			HandleFG:        p.TextSecondary,
 			HandleActiveBG:  p.Accent,
-			HandleActiveFG:  ui.Hex("#141820"),
+			HandleActiveFG:  handleActiveFG,
 			TintSlate:       ui.Hex("#2a2d32"),
 			TintOcean:       ui.Hex("#1f2d46"),
 			TintEmerald:     ui.Hex("#1c3329"),
@@ -192,11 +194,15 @@ type CodeBlockColors struct {
 // CodeBlock returns the code block text and language/copy pill colours.
 func (p Palette) CodeBlock() CodeBlockColors {
 	if p.Dark {
+		pillBG := ui.Hex("#2a2a2a")
+		if p.SkinRepaintsShell() {
+			pillBG = p.Card
+		}
 		return CodeBlockColors{
 			TextFG:      p.Text,
 			PillFG:      p.TextSecondary,
 			PillHoverFG: p.Text,
-			PillBG:      ui.Hex("#2a2a2a"),
+			PillBG:      pillBG,
 			PillHoverBG: p.Selected,
 		}
 	}
@@ -237,9 +243,13 @@ func (p Palette) Editor() EditorColors {
 		if skinActive() {
 			diffTint = p.SelectionBG.Alpha(0.42)
 		}
+		resizeHandleBG := ui.RGBA(34, 34, 34, 0.85)
+		if p.SkinRepaintsShell() {
+			resizeHandleBG = p.Card.Alpha(0.88)
+		}
 		return EditorColors{
 			GripHoverBG:      p.CodeBlockBG,
-			ResizeHandleBG:   ui.RGBA(34, 34, 34, 0.85),
+			ResizeHandleBG:   resizeHandleBG,
 			InlineAIDiffTint: diffTint,
 			JumpRing:         p.Accent.Alpha(0.68),
 			BgDotStandard:    p.Text.Alpha(0.16),
@@ -248,9 +258,13 @@ func (p Palette) Editor() EditorColors {
 			BgGridHigh:       p.Text.Alpha(0.18),
 		}
 	}
+	resizeHandleBG := ui.RGBA(255, 255, 255, 0.85)
+	if p.SkinRepaintsShell() {
+		resizeHandleBG = p.Paper.Alpha(0.88)
+	}
 	return EditorColors{
 		GripHoverBG:      p.CodeBlockBG,
-		ResizeHandleBG:   ui.RGBA(255, 255, 255, 0.85),
+		ResizeHandleBG:   resizeHandleBG,
 		InlineAIDiffTint: p.Hover.Over(p.Paper).Alpha(0.72),
 		JumpRing:         p.Accent.Alpha(0.58),
 		BgDotStandard:    p.Text.Alpha(0.18),

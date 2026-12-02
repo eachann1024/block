@@ -50,6 +50,10 @@ type UpdaterPalette struct {
 // UpdaterColors returns the Light or Dark semantic colors for the updater UI.
 func (p Palette) UpdaterColors() UpdaterPalette {
 	if p.Dark {
+		signalBarOff := ui.Hex("#3d3d3d")
+		if p.SkinRepaintsShell() {
+			signalBarOff = p.Text.Alpha(0.14)
+		}
 		return UpdaterPalette{
 			BadgeDot:          p.Accent,
 			VersionPillBG:     p.SelectionBG,
@@ -72,9 +76,13 @@ func (p Palette) UpdaterColors() UpdaterPalette {
 			BadgeDangerBorder: ui.Hex("#572d2d"),
 			BadgeAccentFG:     p.Accent,
 			BadgeAccentBG:     p.Accent.Alpha(0.16),
-			SignalBarOff:      ui.Hex("#3d3d3d"),
+			SignalBarOff:      signalBarOff,
 			Mark:              catMark,
 		}
+	}
+	signalBarOff := ui.Hex("#dde0e5")
+	if p.SkinRepaintsShell() {
+		signalBarOff = p.Text.Alpha(0.14)
 	}
 	return UpdaterPalette{
 		BadgeDot:          p.Accent,
@@ -98,7 +106,7 @@ func (p Palette) UpdaterColors() UpdaterPalette {
 		BadgeDangerBorder: ui.Hex("#f2c9c9"),
 		BadgeAccentFG:     p.Accent,
 		BadgeAccentBG:     p.Accent.Alpha(0.12),
-		SignalBarOff:      ui.Hex("#dde0e5"),
+		SignalBarOff:      signalBarOff,
 		Mark:              catMark,
 	}
 }

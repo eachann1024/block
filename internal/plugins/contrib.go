@@ -2705,6 +2705,39 @@ func (s *Supervisor) clearPluginThemeSkin(pluginID string) {
 		s.contrib.saveLocked()
 	}
 	s.contrib.mu.Unlock()
+	if theme.ActiveSkin() != nil {
+		return
+	}
+	for _, a := range s.enabledContribs() {
+		if a.Manifest.ID == pluginID || !a.Manifest.HasPermission(PermUIAppearance) || len(a.Manifest.Contributes.Themes) == 0 {
+			continue
+		}
+		s.contrib.mu.RLock()
+		st, ok := s.contrib.themeSkins[a.Manifest.ID]
+		s.contrib.mu.RUnlock()
+		base := a.Manifest.Contributes.Themes[0]
+		if ok && strings.TrimSpace(st.ID) != "" {
+			if foundTheme, found := a.Manifest.Contributes.themeByID(st.ID); found {
+				base = foundTheme
+			}
+		}
+		spec, err := loadPluginThemeSkin(a.InstallDir, base.File)
+		if err != nil {
+			continue
+		}
+		theme.SetActiveSkin(a.Manifest.ID, spec)
+		s.contrib.mu.Lock()
+		s.contrib.themeSkins[a.Manifest.ID] = ThemeSkinState{ID: base.ID, Enabled: true, SkinID: spec.ID}
+		for pid, prev := range s.contrib.themeSkins {
+			if pid != a.Manifest.ID && prev.Enabled {
+				prev.Enabled = false
+				s.contrib.themeSkins[pid] = prev
+			}
+		}
+		s.contrib.saveLocked()
+		s.contrib.mu.Unlock()
+		return
+	}
 }
 
 func (s *Supervisor) clearAllThemeSkins() {

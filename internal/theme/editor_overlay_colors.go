@@ -89,5 +89,17 @@ func (p Palette) ReactionPill(active bool) ReactionPillColors {
 		c.BG = ui.Hex("#dceafb")
 		c.Border = ui.Hex("#8cb3ec")
 	}
+	if skinActive() {
+		c = ReactionPillColors{
+			FG:      p.Accent,
+			BG:      p.SelectionBG.Alpha(0.45).Over(p.Paper),
+			HoverBG: p.SelectionBG,
+			Border:  p.SelectedBorder,
+		}
+		if active {
+			c.BG = p.SelectionBG
+			c.Border = p.Accent
+		}
+	}
 	return c
 }

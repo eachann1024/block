@@ -86,11 +86,7 @@ func tooltipPalette(c *ui.Context) theme.Palette {
 	}
 	if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		// Test the text against the least favorable backdrop under the tint.
-		backdrop := theme.OceanLight.Text
-		if pal.Dark {
-			backdrop = theme.OceanLight.Paper
-		}
-		pal.TooltipBG = pal.Glass(false).MenuBG.Over(backdrop)
+		pal.TooltipBG = pal.Glass(false).MenuBG.Over(pal.Text)
 	} else {
 		pal.TooltipBG.A = 255
 	}

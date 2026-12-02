@@ -199,7 +199,7 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
 			}
 		}
-		return StoreHeroColors{
+		res := StoreHeroColors{
 			BGStart:           ui.Hex("#f7fdfb"),
 			BGMid:             ui.Hex("#ebf8f4"),
 			BGEnd:             ui.Hex("#ddf2ec"),
@@ -215,6 +215,11 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
 			SurfaceBtnBorder:  ui.RGBA(120, 184, 172, 0.36),
 		}
+		if p.SkinRepaintsShell() {
+			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
+			res.SurfaceBtnHoverBG = p.Paper.Alpha(0.96)
+		}
+		return res
 	case StoreHeroToneViolet:
 		if p.Dark {
 			return StoreHeroColors{
@@ -234,7 +239,7 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
 			}
 		}
-		return StoreHeroColors{
+		res := StoreHeroColors{
 			BGStart:           ui.Hex("#f9fafc"),
 			BGMid:             ui.Hex("#f1f4f8"),
 			BGEnd:             ui.Hex("#e7ecf3"),
@@ -250,6 +255,11 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
 			SurfaceBtnBorder:  ui.RGBA(158, 170, 192, 0.36),
 		}
+		if p.SkinRepaintsShell() {
+			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
+			res.SurfaceBtnHoverBG = p.Paper.Alpha(0.96)
+		}
+		return res
 	default: // StoreHeroToneOcean
 		if p.Dark {
 			return StoreHeroColors{
@@ -269,7 +279,7 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
 			}
 		}
-		return StoreHeroColors{
+		res := StoreHeroColors{
 			BGStart:           ui.Hex("#fffdf9"),
 			BGMid:             ui.Hex("#fdf5eb"),
 			BGEnd:             ui.Hex("#f7e8dc"),
@@ -285,6 +295,11 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
 			SurfaceBtnBorder:  ui.RGBA(205, 162, 142, 0.36),
 		}
+		if p.SkinRepaintsShell() {
+			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
+			res.SurfaceBtnHoverBG = p.Paper.Alpha(0.96)
+		}
+		return res
 	}
 }
 
@@ -300,6 +315,20 @@ type DotPagerColors struct {
 
 // DotPager returns the DotPager colour set for p.
 func (p Palette) DotPager() DotPagerColors {
+	if p.SkinRepaintsShell() {
+		trackBG := p.Shell
+		if p.Dark {
+			trackBG = p.Card
+		}
+		return DotPagerColors{
+			TrackBG:          trackBG,
+			TrackBorder:      p.Hairline,
+			Idle:             p.TextSecondary.Alpha(0.45),
+			Hover:            p.TextSecondary,
+			Core:             p.Paper,
+			CloseHoverBorder: p.Danger.Alpha(0.55),
+		}
+	}
 	if p.Dark {
 		return DotPagerColors{
 			TrackBG:          ui.Hex("#24272f"),
@@ -327,6 +356,13 @@ type KeycapColors struct {
 
 // Keycap returns the Keycap colour set for p.
 func (p Palette) Keycap() KeycapColors {
+	if p.SkinRepaintsShell() {
+		bg := p.CodeBG
+		if bg == p.Paper {
+			bg = p.Paper.Mix(p.Text, 0.05)
+		}
+		return KeycapColors{BG: bg}
+	}
 	if p.Dark {
 		return KeycapColors{BG: ui.Hex("#292b2f")}
 	}
@@ -341,6 +377,12 @@ type ExportColors struct {
 
 // Export returns the Export modal colour set for p.
 func (p Palette) Export() ExportColors {
+	if p.SkinRepaintsShell() {
+		return ExportColors{
+			StageBG:    p.Shell,
+			ChipBorder: p.BtnBorder,
+		}
+	}
 	if p.Dark {
 		return ExportColors{
 			StageBG:    ui.Hex("#121316"),
@@ -374,6 +416,13 @@ func (p Palette) AI() AIColors {
 			InfoBannerBG:     ui.Hex("#1f2b40"),
 			InfoBannerBorder: ui.Hex("#31456a"),
 			InfoBannerFG:     ui.Hex("#9dbcf5"),
+		}
+	}
+	if skinActive() {
+		return AIColors{
+			InfoBannerBG:     p.SelectionBG.Alpha(0.45).Over(p.Paper),
+			InfoBannerBorder: p.SelectedBorder,
+			InfoBannerFG:     p.Accent,
 		}
 	}
 	return AIColors{
