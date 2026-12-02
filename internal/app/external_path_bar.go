@@ -386,10 +386,10 @@ func renderExternalPathBar(
 				AlignItems(ui.Center).Gap(theme.Space2).Clip().
 				Label(theme.Tr("文件路径", "File Path"))
 			if glassShell {
-				nav.Shrink(1).Height(theme.HeightControl).PaddingX(theme.Space10)
+				nav.Shrink(1).MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10)
 				blockui.GlassControlSurface(nav, false, false, false)
 			} else {
-				nav.Grow(1).FillHeight()
+				nav.Grow(1).MinWidth(0).FillHeight()
 			}
 			blockui.Probe(nav, "external-path-nav")
 
