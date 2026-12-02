@@ -158,9 +158,10 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 	pal := theme.Ocean()
 	renderTitlebarAnchoredMenu(c, p, scrim, titlebarMenuSpec{
-		Key:     "brand-menu",
-		Anchor:  p.MenuState.BrandMenuAnchor,
-		Width:   SidebarDefaultW,
+		Key:            "brand-menu",
+		Anchor:         p.MenuState.BrandMenuAnchor,
+		InGlassCapsule: !p.SidebarWide,
+		Width:          SidebarDefaultW,
 		Items:   buildBrandMenuItems(c, p),
 		HeaderH: brandMenuHeaderH + 7 + theme.MenuGap*2,
 		Header: func() {
@@ -182,13 +183,14 @@ func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 }
 
 type titlebarMenuSpec struct {
-	Key        string
-	Anchor     ui.Rect
-	AlignRight bool
-	Width      float32
-	Items      []blockui.MenuItemSpec
-	HeaderH    float32
-	Header     func()
+	Key            string
+	Anchor         ui.Rect
+	InGlassCapsule bool
+	AlignRight     bool
+	Width          float32
+	Items          []blockui.MenuItemSpec
+	HeaderH        float32
+	Header         func()
 }
 
 // renderTitlebarAnchoredMenu drops a keyboard-navigable menu card below a titlebar button.
@@ -203,7 +205,7 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 		}
 		anchor = ui.Rect{X: ax, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 	}
-	spec := blockui.PlaceBelow(anchor)
+	spec := placeBelowTitlebarAnchor(anchor, m.InGlassCapsule)
 	if m.AlignRight {
 		spec = spec.WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 	}

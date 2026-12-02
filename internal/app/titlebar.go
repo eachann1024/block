@@ -1096,6 +1096,19 @@ func resolvePageMenuStats(p TitlebarProps, surface TitlebarSurfaceKind) []PageMe
 	return p.PageStats()
 }
 
+// placeBelowTitlebarAnchor positions a menu below a titlebar button. When the
+// button sits centered inside a glass capsule, its bottom edge is inset from
+// the capsule rim by (GlassCapsuleHeight - anchor.H)/2, so we include that
+// inset plus a clear breathing gap to keep the menu from kissing the capsule.
+func placeBelowTitlebarAnchor(anchor ui.Rect, inGlassCapsule bool) blockui.PlacementSpec {
+	spec := blockui.PlaceBelow(anchor)
+	if inGlassCapsule && theme.GlassShellEnabled() {
+		inset := max((theme.GlassCapsuleHeight-anchor.H)*0.5, 0)
+		spec = spec.WithGap(inset + theme.Space6)
+	}
+	return spec
+}
+
 func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 	vpW, vpH := c.Size()
 
@@ -1175,7 +1188,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			if anchor.W <= 0 {
 				anchor = ui.Rect{X: vpW - 40, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 			}
-			spec := blockui.PlaceBelow(anchor).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
+			spec := placeBelowTitlebarAnchor(anchor, true).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
 			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 460)
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
@@ -1340,7 +1353,7 @@ func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 	if anchor.W <= 0 {
 		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
 	}
-	spec := blockui.PlaceBelow(anchor)
+	spec := placeBelowTitlebarAnchor(anchor, true)
 	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
 	popH := min(estH, maxH)
 	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
