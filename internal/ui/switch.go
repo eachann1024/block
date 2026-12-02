@@ -288,7 +288,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	}
 
 	sw := ui.SwitchBase(c, valPtr).Size(trackW, hitH).Shrink(0).
-		Cursor(cursor).Disabled(blocked).DimDisabled(false).Label(opts.Label)
+		Cursor(cursor).Disabled(blocked).DimDisabled(false).Label(opts.Label).FocusRing(false)
 
 	// Guard against any value mutation while busy or disabled.
 	if blocked && *valPtr != prev {
@@ -303,7 +303,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	}
 	hovered := sw.Hovered() && !blocked
 	pressed := sw.Pressed() && !blocked
-	focused := sw.Focused() && !isDisabled
+	focused := sw.FocusVisible() && !isDisabled
 
 	if isDisabled {
 		sw.Opacity(theme.DisabledOpacity)
@@ -382,7 +382,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 				W: trackRect.W + 6,
 				H: trackRect.H + 6,
 			}
-			p.Stroke(ringRect, pal.Accent, trackR+3, 2)
+			p.Stroke(ringRect, pal.Accent, trackR+3, 1.5)
 		}
 
 		// Base track surface: quiet grey when off (design V4 方案 C).
@@ -393,17 +393,10 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		case hovered:
 			trackCol = pal.SwitchTrackHover
 		}
-		if glassMode {
-			trackCol = glassControlBackground(g, hovered, pressed, false)
-			if useOpaque {
-				trackCol = trackCol.Over(pal.Card)
-			}
+		if useOpaque {
+			trackCol = glassControlBackground(g, hovered, pressed, false).Over(pal.Card)
 		}
 		p.Fill(trackRect, trackCol, trackR)
-		if !glassMode && opts.Size == SwitchHero && fillA < 0.5 {
-			p.Stroke(ui.Rect{X: trackRect.X + 0.5, Y: trackRect.Y + 0.5, W: trackRect.W - 1, H: trackRect.H - 1},
-				pal.BtnBorder, trackR-0.5, 1)
-		}
 
 		// Animated light-accent fill sweeping from left (trackH -> trackW).
 		if fillA > 0.005 {
@@ -432,12 +425,9 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 			})
 		}
 
-		if glassMode {
-			rim, width := g.ControlBorder, theme.GlassBorderWidth
-			if useOpaque {
-				rim, width = pal.GlassOutlineOn(trackCol), theme.GlassAccessibleBorderWidth
-			}
-			p.Stroke(trackRect, rim, trackR, width)
+		// Opaque (accessibility) glass keeps a contrast rim; otherwise the fill alone reads.
+		if useOpaque {
+			p.Stroke(trackRect, pal.GlassOutlineOn(trackCol), trackR, theme.GlassAccessibleBorderWidth)
 		}
 
 		// Failed state inner danger ring (1.5px inset).
