@@ -92,6 +92,10 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	} else {
 		root = ui.Box(c.Key("editor-root")).Fill().Background(pal.Paper).Bind(&s.rootHandle)
 	}
+	// Clear inherited UI-only OpenType features (e.g. macOS ss06/ss07) so editor
+	// fonts like bundled Inter (where ss06 enables squared glyphs) keep native
+	// character shapes when embedded inside settings or modal trees.
+	root.FontFeatures()
 	if rb := root.Bounds(); rb.W > 0 && rb.H > 0 {
 		s.editorRect = rb
 	}
