@@ -2,6 +2,7 @@ package ui
 
 import (
 	"math"
+	"runtime"
 	"testing"
 	"time"
 
@@ -39,7 +40,100 @@ var (
 		Oklab:     true,
 		NonMotion: true,
 	}
+
+	dockOpenAnim, dockCloseAnim = nativeDockAnimations(runtime.GOOS)
 )
+
+type aiPanelMatch struct{}
+
+func nativeDockAnimations(goos string) (open, close ui.Animation) {
+	switch goos {
+	case "darwin":
+		// Core Animation default curve (NSSplitView sidebar collapse).
+		ease := ui.CubicBezier(0.25, 0.1, 0.25, 1)
+		return ui.Animation{Duration: 250 * time.Millisecond, Ease: ease},
+			ui.Animation{Duration: 200 * time.Millisecond, Ease: ease}
+	case "windows":
+		// Fluent 2 accelerate/decelerate curves.
+		return ui.Animation{Duration: 250 * time.Millisecond, Ease: ui.CubicBezier(0, 0, 0, 1)},
+			ui.Animation{Duration: 167 * time.Millisecond, Ease: ui.CubicBezier(0.7, 0, 1, 0.5)}
+	default:
+		// libadwaita adw_spring_params_new(1, 0.5, 500) critically damped spring.
+		spring := ui.Animation{Spring: ui.SpringOptions{Mass: 0.5, Stiffness: 500, Damping: 31.6227766}}
+		return spring, spring
+	}
+}
+
+// DockAnimation returns the OS-native open or close animation for docked panels.
+func DockAnimation(open bool) ui.Animation {
+	if open {
+		return dockOpenAnim
+	}
+	return dockCloseAnim
+}
+
+// DockRevealTo animates a docked panel's 0–1 reveal progress using the
+// OS-native open/close curve, snapping immediately under tests.
+func DockRevealTo(el ui.Element, key string, open bool) float32 {
+	target := float32(0)
+	if open {
+		target = 1
+	}
+	if testing.Testing() {
+		return target
+	}
+	return el.AnimateTo(key, target, DockAnimation(open))
+}
+
+// AIDockMorphTransition morphs the AI panel frame between the docked sidebar
+// and the full-screen AI stage using shared-element geometry.
+func AIDockMorphTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Match:        aiPanelMatch{},
+		Fly:          true,
+		Colors:       true,
+		Animation:    &dockOpenAnim,
+		ExitDuration: dockCloseAnim.Duration,
+		ExitEase:     dockCloseAnim.Ease,
+	}
+}
+
+// AIStageMorphTransition morphs the full-screen AI stage from and back to the
+// docked AI panel, with a fallback slide/fade when no match is present.
+func AIStageMorphTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Match:        aiPanelMatch{},
+		Fly:          true,
+		Colors:       true,
+		Animation:    &dockOpenAnim,
+		ExitDuration: dockCloseAnim.Duration,
+		ExitEase:     dockCloseAnim.Ease,
+		Enter:        &ui.Motion{X: 24, Scale: 0.97, Opacity: 0.02},
+		Exit:         &ui.Motion{X: 24, Scale: 0.97, Opacity: 0},
+	}
+}
+
+// StageCrossfadeTransition cross-fades primary stages using the OS-native dock
+// timing.
+func StageCrossfadeTransition() ui.ElementTransition {
+	if testing.Testing() {
+		return ui.ElementTransition{Duration: -1}
+	}
+	return ui.ElementTransition{
+		Colors:       true,
+		Animation:    &dockOpenAnim,
+		ExitDuration: dockCloseAnim.Duration,
+		ExitEase:     dockCloseAnim.Ease,
+		Enter:        &ui.Motion{Opacity: 0.02},
+		Exit:         &ui.Motion{Opacity: 0},
+	}
+}
 
 // TreeDrawerProgress animates a sidebar folder drawer between 0 (collapsed) and
 // 1 (expanded), snapping immediately during tests.

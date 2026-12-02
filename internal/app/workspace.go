@@ -54,6 +54,7 @@ type Workspace struct {
 	sidebarExpandCuePending bool
 	wasSidebarDocked        bool
 	wasInSettings           bool
+	chatDockP               float32 // docked AI slot reveal progress last frame; render goroutine only
 	zoomPct                 int
 	appZoomPct              int
 	zoomEditor              atomic.Bool
@@ -7276,8 +7277,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				})
 			} else if aiImmersive {
 				if layout.ChatDocked {
+					w.chatDockP = 0
+					// Shares its Match with the docked AI panel, so toggling fullscreen
+					// grows the panel out of its side slot and shrinks it back.
 					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
-						Transition(blockui.SurfaceStageTransition())
+						TransformOrigin(1, 0.5).Transition(blockui.AIStageMorphTransition())
 					if glassShell {
 						blockui.GlassSlabSurface(immCol, glassActive)
 					}
@@ -7290,7 +7294,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				cardHorizMargin := cardLeft + cardPadRight
 				effMainW := max(layout.MainWidth-cardHorizMargin, 0)
 				minMainW := float32(0)
-				if !layout.ChatDocked {
+				// Keep the floor off until the AI slot finishes closing, or it would
+				// shove the closing panel out instead of letting it slide away.
+				if !layout.ChatDocked && w.chatDockP <= 0 {
 					minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
 				}
 				aiOpen := w.ai.IsOpen()
@@ -7300,7 +7306,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+					Padding(0, cardPadRight, cardPadBottom, cardLeft).
+					Transition(blockui.StageCrossfadeTransition()).Children(func() {
 					cardElev := theme.ElevationCard
 					if pal.Dark && pal.SkinRepaintsShell() {
 						cardElev = theme.ElevationDialog
@@ -7454,15 +7461,18 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
 							RenderGlassTitlebarOverlay(c, tbProps)
 						} else {
-							blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
-								chatW := w.ai.PanelWidth()
-								maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
-								if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
-									w.ai.SyncPanelWidth(chatW)
-									c.Invalidate()
-								}
-								w.ai.SetRenderWidth(layout.ChatWidth)
-								w.ai.RenderPanel(c)
+							w.chatDockP = blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
+								ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
+									Transition(blockui.AIDockMorphTransition()).Children(func() {
+									chatW := w.ai.PanelWidth()
+									maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
+									if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
+										w.ai.SyncPanelWidth(chatW)
+										c.Invalidate()
+									}
+									w.ai.SetRenderWidth(layout.ChatWidth)
+									w.ai.RenderPanel(c)
+								})
 							})
 							if w.pluginUI != nil {
 								w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin)
@@ -7474,7 +7484,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				// In Liquid Glass mode, docked AI and plugin panels float as independent
 				// 18px glass slabs beside the solid paper card.
 				if glassShell {
-					blockui.DockPanelGap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, func() {
+					w.chatDockP = blockui.DockPanelGap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, func() {
 						chatW := w.ai.PanelWidth()
 						maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
 						if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
@@ -7482,7 +7492,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							c.Invalidate()
 						}
 						aiSlab := blockui.GlassSlabSurface(
-							ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0),
+							ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
+								Transition(blockui.AIDockMorphTransition()),
 							glassActive,
 						)
 						aiSlab.Children(func() {
