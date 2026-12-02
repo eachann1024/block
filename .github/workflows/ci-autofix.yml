@@ -1,4 +1,4 @@
-# CI 在 main 上失败时自动修复：模型顺序直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（当前 gpt-6-luna → deepseek-flash）。
+# CI 在 main 上失败时自动修复：模型顺序直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → deepseek-flash）。
 # 修好就以 github-actions[bot] 推一个 "fix(ci): autofix" 提交；修不好才开 Issue 并指派仓库主人（这一步才会发邮件）。
 # 想只在修不好时收到邮件，需要在 GitHub 通知设置里关闭 Actions 的邮件通知。
 

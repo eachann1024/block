@@ -1,5 +1,5 @@
 // CI 挂了以后自动修：先在最新 main 上重跑检查，还挂就按 release-notes.mjs 的模型顺序
-// （CHANGELOG_PROVIDERS，当前 gpt-6-luna → deepseek-flash）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
+// （CHANGELOG_PROVIDERS，当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → deepseek-flash）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
 // 结果写到 GITHUB_OUTPUT：status=clean|fixed|failed；失败说明写到 AUTOFIX_REPORT。
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -115,7 +115,7 @@ async function ask(provider, messages) {
     headers: provider.headers,
     redirect: "error",
     signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-    body: JSON.stringify({ model: provider.model, temperature: 0.1, messages }),
+    body: JSON.stringify({ model: provider.model, temperature: 0.1, ...(provider.reasoningEffort ? { reasoning_effort: provider.reasoningEffort } : {}), messages }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
