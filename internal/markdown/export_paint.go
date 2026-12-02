@@ -966,7 +966,9 @@ func paintSceneBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy b
 		}
 
 	case b.kind == model.BlockImage:
-		if b.frame.W > 0 {
+		if b.fileCard {
+			paintFileCard(p, b, pal)
+		} else if b.frame.W > 0 {
 			paintFigure(p, b)
 		} else if b.img != nil {
 			if radius > 0.5 {

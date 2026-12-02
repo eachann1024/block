@@ -159,6 +159,12 @@ type paintedBlock struct {
 
 	table *paintedTable
 	img   *paintedImage
+
+	fileCard bool
+	fileKind string
+	fileExt  string
+	fileName string
+	fileInfo string
 }
 
 type paintedTable struct {
@@ -2092,30 +2098,7 @@ func buildRawImage(b *model.Block, notePath string, bx, by, avail float32, pal P
 			}, true
 		}
 	}
-	label := b.ImageAlt
-	if label == "" {
-		label = b.ImageSrc
-	}
-	if label == "" {
-		label = "Image"
-	}
-	font := ui.Font{Family: pal.BodyFamily, Size: 14, LineHeight: 1.5}
-	lay := ui.ShapeRichTextWith([]ui.Span{{Text: "[Image] " + label, Font: pal.BodyFamily, Size: 14}}, font, ui.TextShape{Width: avail - 24})
-	_, th := lay.Size()
-	bh := th + 20
-	return paintedBlock{
-		kind:      model.BlockImage,
-		x:         bx,
-		y:         by,
-		w:         avail,
-		h:         bh,
-		textX:     bx + 12,
-		textY:     by + 10,
-		layout:    lay,
-		textColor: pal.Secondary,
-		bgColor:   pal.CodeBG,
-		borderCol: pal.CodeBorder,
-	}, true
+	return buildFileCard(b, notePath, bx, by, avail, pal), true
 }
 
 func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperThemeSpec, legacy bool) paintedBlock {
@@ -2193,6 +2176,9 @@ func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperTheme
 
 			fam := pal.BodyFamily
 			sz := bodySz
+			if t.NoHeaderRow && len(t.Rows) == 1 && cols == 1 && t.CellAlign(0, 0) == model.ColAlignCenter {
+				sz = pal.BodySize + 3
+			}
 			weight := 400
 			track := float32(0)
 			fg := pal.Text

@@ -24,7 +24,8 @@ import (
 const sample = "# 金铲铲\n\n" +
 	"天梯 4 龙是这个版本最稳的上分思路：前期靠三张强化卡攒经济，中期凑齐 4 龙成型，后期用**定制**或者*杰作熔铸*把上限拉满，参考 [攻略站](https://example.com)、`lvl 8`、==重点==、~~旧思路~~。\n\n" +
 	"## 天梯 4 龙\n\n### 卡组\n\n" +
-	"![三张强化卡：解锁天梯、绝处逢生、经验叠叠](picture.png)\n\n![](picture.png)\n\n![对局录像](replay.mp4)\n\n" +
+	"![三张强化卡：解锁天梯、绝处逢生、经验叠叠](picture.png)\n\n![](picture.png)\n\n" +
+	"![对局录像](replay.mp4)\n\n![S14 天梯 4 龙完整运营手册与装备优先级对照表](guide.pdf)\n\n![实战语音复盘](bgm.mp3)\n\n![阵容素材包](assets.zip)\n\n![缺失的截图](missing.png)\n\n![远程示意图](https://example.invalid/x.png)\n\n" +
 	"#### 运营节奏\n\n- 前期连败攒钱\n  - 二级要点缩进\n- 中期补齐 4 龙\n\n1. 先拿强化卡\n2. 再补装备\n\n- [x] 开局锁 4 龙\n- [ ] 中期补装备\n\n" +
 	"## 核心装备\n\n日炎夜刃及蓝 buff 是阵容的核心装备，优先给主 C。\n\n" +
 	"| 装备 | 给谁 | 阶段 |\n| --- | --- | --- |\n| 日炎夜刃 | 主 C | 中期 |\n| 蓝 buff | 主 C | 中期 |\n| 杰作熔铸 | 任意 | 后期 |\n\n" +
@@ -48,6 +49,9 @@ func writeSample(dir string) string {
 	f, _ := os.Create(filepath.Join(dir, "picture.png"))
 	png.Encode(f, img)
 	f.Close()
+	os.WriteFile(filepath.Join(dir, "guide.pdf"), make([]byte, 256*1024), 0o644)
+	os.WriteFile(filepath.Join(dir, "bgm.mp3"), make([]byte, 3*1024*1024), 0o644)
+	os.WriteFile(filepath.Join(dir, "assets.zip"), make([]byte, 48*1024), 0o644)
 	path := filepath.Join(dir, "金铲铲.md")
 	os.WriteFile(path, []byte(sample), 0o644)
 	return path

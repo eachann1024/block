@@ -37,6 +37,9 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	if !ok {
 		return pb, false
 	}
+	if pb.fileCard {
+		return buildFileCard(b, notePath, bx, by, avail, pal), true
+	}
 
 	// The picture's own rect.
 	picX, picW := pb.x, pb.w
