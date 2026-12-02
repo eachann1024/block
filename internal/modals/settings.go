@@ -507,7 +507,6 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	}
 	pal := theme.Ocean()
 	chrome := pal.ShellChrome()
-	glassActive := theme.WindowGlassActive(c, m.currentState().WindowGlassOn())
 	tab := m.ActiveSettingsTab()
 	sbW := theme.SidebarDefaultWidth
 	if m.SidebarWidth != nil && *m.SidebarWidth > 0 {
@@ -524,21 +523,19 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
-			btn.Radius(theme.RadiusListG)
-		}
-		if active {
-			if glassShell {
-				g := pal.Glass(false)
-				btn.Background(g.ListSelectedBG).Border(0.5, g.ListSelectedBorder)
-			} else {
-				btn.Background(pal.Selected).Border(1, ui.Transparent)
-			}
+			styleGlassListRow(btn, pal, active || pressed, hovered)
+		} else if active {
+			btn.Background(pal.Selected).Border(1, ui.Transparent)
 		} else if pressed || hovered {
 			btn.Background(pal.Hover).Border(0.5, ui.Transparent)
 		} else {
 			btn.Border(0.5, ui.Transparent)
 		}
 		internalui.TactileCard(btn, hovered, pressed, active, false)
+	}
+	footerPadLeft := theme.Space12
+	if glassShell {
+		footerPadLeft = theme.Space8
 	}
 
 	// The docked slot and its open/close motion belong to the workspace shell.
@@ -551,7 +548,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		}
 		col.Children(func() {
 			sbScroll := internalui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
-			if glassActive {
+			if glassShell {
 				topFade := m.settingsSidebarScroll.Y > 0.5
 				botFade := m.settingsSidebarScroll.MaxY > 0.5 && m.settingsSidebarScroll.Y < m.settingsSidebarScroll.MaxY-0.5
 				if mask, ok := theme.GlassScrollEdgeMask(topFade, botFade, sbScroll.Bounds().H); ok {
@@ -564,12 +561,8 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 					sbPadTop, sbPadLeft = 0, theme.Space8
 				}
 				ui.Column(c).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2).Children(func() {
-					backRadius := theme.RadiusSM
-					if glassShell {
-						backRadius = theme.RadiusListG
-					}
 					backRow := ui.ButtonBase(c.Key("settings-sidebar-back")).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(backRadius).
+						Margin(0, 0, theme.Space8, 0).AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).
 						Cursor(ui.CursorPointer).Label(theme.Tr("返回", "Back"))
 					backHov := backRow.Hovered()
 					backPress := backRow.Pressed()
@@ -579,7 +572,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						backBG = pal.Hover
 						backFG = pal.Text
 					}
-					internalui.AnimateSurfaceColors(backRow, backBG, ui.Transparent, false)
+					if glassShell {
+						styleNavRow(backRow, false, backHov, backPress)
+					} else {
+						internalui.AnimateSurfaceColors(backRow, backBG, ui.Transparent, false)
+					}
 					internalui.TactileCard(backRow, backHov, backPress, false, false)
 					backRow.Children(func() {
 						icons.DrawAnimated(c, icons.ArrowLeft, theme.IconAction, pal.DuoIconColors(backFG), backHov || backPress)
@@ -590,178 +587,178 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						m.CloseSettings()
 					}
 
-				for i, spec := range settingsTabs {
-					active := tab == spec.id
-					navID := "settings-tab-" + spec.id
-					title := theme.Tr(spec.zh, spec.en)
-					btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-						AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-						Label(title).Transition(internalui.CascadeRowTransition(i))
-					hovered := btn.Hovered()
-					pressed := btn.Pressed()
-					styleNavRow(btn, active, hovered, pressed)
-					btn.Children(func() {
-						ic := pal.DuoIconColors(pal.TextSecondary)
-						if active || hovered || pressed {
-							ic = pal.DuoIconColors(pal.Text)
-						}
-						icons.DrawAnimated(c, spec.icon, theme.IconAction, ic, active || hovered || pressed)
-						col := pal.TextSecondary
-						weight := theme.WeightRegular
-						if active {
-							col = pal.Text
-							weight = theme.WeightControl
-						} else if hovered || pressed {
-							col = pal.Text
-						}
-						ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					})
-					internalui.Probe(btn, navID)
-					if btn.Clicked() {
-						if isDrawer && onDismissDrawer != nil {
-							onDismissDrawer()
-						}
-						m.selectSettingsTab(spec.id)
-					}
-				}
-
-				if m.PluginHost != nil {
-					pluginNavs := m.PluginHost.NavEntries()
-					if len(pluginNavs) > 0 {
-						ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
-						baseIdx := len(settingsTabs)
-						installedHeaderRendered := false
-						renderInstalledHeader := func() {
-							if installedHeaderRendered {
-								return
+					for i, spec := range settingsTabs {
+						active := tab == spec.id
+						navID := "settings-tab-" + spec.id
+						title := theme.Tr(spec.zh, spec.en)
+						btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
+							AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+							Label(title).Transition(internalui.CascadeRowTransition(i))
+						hovered := btn.Hovered()
+						pressed := btn.Pressed()
+						styleNavRow(btn, active, hovered, pressed)
+						btn.Children(func() {
+							ic := pal.DuoIconColors(pal.TextSecondary)
+							if active || hovered || pressed {
+								ic = pal.DuoIconColors(pal.Text)
 							}
-							installedHeaderRendered = true
-							ui.Box(c.Key("settings-store-divider")).FillWidth().Height(theme.Space8)
-							ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
-								Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
-									FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-								ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
-									FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
-									TextColor(pal.TextSecondary).SingleLine().Grow(1)
-								addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
-									ID:       "settings-installed-add",
-									Label:    theme.Tr("安装插件", "Install plugins"),
-									Tooltip:  theme.Tr("安装插件", "Install plugins"),
-									Variant:  internalui.IconPlain,
-									IconSize: theme.IconAction,
+							icons.DrawAnimated(c, spec.icon, theme.IconAction, ic, active || hovered || pressed)
+							col := pal.TextSecondary
+							weight := theme.WeightRegular
+							if active {
+								col = pal.Text
+								weight = theme.WeightControl
+							} else if hovered || pressed {
+								col = pal.Text
+							}
+							ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						})
+						internalui.Probe(btn, navID)
+						if btn.Clicked() {
+							if isDrawer && onDismissDrawer != nil {
+								onDismissDrawer()
+							}
+							m.selectSettingsTab(spec.id)
+						}
+					}
+
+					if m.PluginHost != nil {
+						pluginNavs := m.PluginHost.NavEntries()
+						if len(pluginNavs) > 0 {
+							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
+							baseIdx := len(settingsTabs)
+							installedHeaderRendered := false
+							renderInstalledHeader := func() {
+								if installedHeaderRendered {
+									return
+								}
+								installedHeaderRendered = true
+								ui.Box(c.Key("settings-store-divider")).FillWidth().Height(theme.Space8)
+								ui.Row(c.Key("settings-installed-header")).FillWidth().Height(theme.SettingsSectionTitleH).
+									Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontMeta).
+										FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+									ui.Text(c, strconv.Itoa(m.PluginHost.InstalledCount())).Font("monospace").
+										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).
+										TextColor(pal.TextSecondary).SingleLine().Grow(1)
+									addBtn := internalui.IconButton(c, icons.Plus, internalui.IconButtonOptions{
+										ID:       "settings-installed-add",
+										Label:    theme.Tr("安装插件", "Install plugins"),
+										Tooltip:  theme.Tr("安装插件", "Install plugins"),
+										Variant:  internalui.IconPlain,
+										IconSize: theme.IconAction,
+									})
+									if addBtn.Clicked() {
+										if isDrawer && onDismissDrawer != nil {
+											onDismissDrawer()
+										}
+										m.selectSettingsTab(TabAppStore)
+									}
 								})
-								if addBtn.Clicked() {
+							}
+							for j, entry := range pluginNavs {
+								ent := entry
+								if strings.HasPrefix(ent.TabID, TabPluginPrefix) {
+									renderInstalledHeader()
+								}
+								active := tab == ent.TabID
+								navID := "settings-tab-" + ent.TabID
+								btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
+									AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+									Label(ent.Title).Transition(internalui.CascadeRowTransition(baseIdx + j))
+								hovered := btn.Hovered()
+								pressed := btn.Pressed()
+								styleNavRow(btn, active, hovered, pressed)
+								isPlugin := strings.HasPrefix(ent.TabID, TabPluginPrefix)
+								disabled := isPlugin && !ent.StatusDot
+								iconSize := theme.IconAction
+								if isPlugin {
+									iconSize = theme.IconRow
+								}
+								btn.Children(func() {
+									lit := ent.Lit || active || hovered || pressed
+									ic := pal.DuoIconColors(pal.TextSecondary)
+									if disabled && !active && !hovered && !pressed {
+										ic = pal.DuoIconColors(pal.Placeholder)
+										lit = false
+									} else if lit {
+										ic = pal.DuoIconColors(pal.Text)
+									}
+									if ent.DrawIcon != nil {
+										if disabled {
+											ui.Box(c).Shrink(0).Opacity(theme.DisabledOpacity).Children(func() {
+												ent.DrawIcon(c, iconSize, ic, lit)
+											})
+										} else {
+											ent.DrawIcon(c, iconSize, ic, lit)
+										}
+									}
+									col := pal.TextSecondary
+									weight := theme.WeightRegular
+									if disabled && !active && !hovered && !pressed {
+										col = pal.Placeholder
+									} else if active {
+										col = pal.Text
+										weight = theme.WeightControl
+									} else if hovered || pressed {
+										col = pal.Text
+									}
+									ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+										ui.Text(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+										if ent.Beta {
+											betaCol := pal.TextSecondary
+											if disabled {
+												betaCol = pal.Placeholder
+											}
+											ui.Text(c, "Beta").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+												FontWeight(theme.WeightRegular).TextColor(betaCol).SingleLine().Shrink(0)
+										}
+									})
+									if ent.UpdateCount > 0 {
+										ui.Row(c).Height(theme.Space16).MinWidth(theme.Space16).PaddingX(theme.Space4).Justify(ui.Center).
+											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0).Children(func() {
+											ui.Text(c, strconv.Itoa(ent.UpdateCount)).FontSize(theme.FontMicro).LineHeight(1).
+												FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Shrink(0)
+										})
+									} else if ent.CountText != "" {
+										ui.Text(c, ent.CountText).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+									} else if isPlugin && ent.Starting {
+										ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
+									} else if isPlugin && ent.HasError {
+										ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+											TextColor(pal.Danger).SingleLine().Shrink(0)
+									} else if disabled {
+										status := ent.DisabledLabel
+										if status == "" {
+											status = theme.Tr("未启用", "Disabled")
+										}
+										ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
+											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
+											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
+												Radius(theme.RadiusPill).Background(pal.Warning)
+											ui.Text(c, status).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
+										})
+									}
+								})
+								internalui.Probe(btn, navID)
+								if btn.Clicked() {
 									if isDrawer && onDismissDrawer != nil {
 										onDismissDrawer()
 									}
-									m.selectSettingsTab(TabAppStore)
+									m.selectSettingsTab(ent.TabID)
 								}
-							})
-						}
-						for j, entry := range pluginNavs {
-							ent := entry
-							if strings.HasPrefix(ent.TabID, TabPluginPrefix) {
+							}
+							if !installedHeaderRendered {
 								renderInstalledHeader()
 							}
-							active := tab == ent.TabID
-							navID := "settings-tab-" + ent.TabID
-							btn := ui.ButtonBase(c.Key(navID)).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).Gap(theme.Space8).
-								AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-								Label(ent.Title).Transition(internalui.CascadeRowTransition(baseIdx + j))
-							hovered := btn.Hovered()
-							pressed := btn.Pressed()
-							styleNavRow(btn, active, hovered, pressed)
-							isPlugin := strings.HasPrefix(ent.TabID, TabPluginPrefix)
-							disabled := isPlugin && !ent.StatusDot
-							iconSize := theme.IconAction
-							if isPlugin {
-								iconSize = theme.IconRow
-							}
-							btn.Children(func() {
-								lit := ent.Lit || active || hovered || pressed
-								ic := pal.DuoIconColors(pal.TextSecondary)
-								if disabled && !active && !hovered && !pressed {
-									ic = pal.DuoIconColors(pal.Placeholder)
-									lit = false
-								} else if lit {
-									ic = pal.DuoIconColors(pal.Text)
-								}
-								if ent.DrawIcon != nil {
-									if disabled {
-										ui.Box(c).Shrink(0).Opacity(theme.DisabledOpacity).Children(func() {
-											ent.DrawIcon(c, iconSize, ic, lit)
-										})
-									} else {
-										ent.DrawIcon(c, iconSize, ic, lit)
-									}
-								}
-								col := pal.TextSecondary
-								weight := theme.WeightRegular
-								if disabled && !active && !hovered && !pressed {
-									col = pal.Placeholder
-								} else if active {
-									col = pal.Text
-									weight = theme.WeightControl
-								} else if hovered || pressed {
-									col = pal.Text
-								}
-								ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-									ui.Text(c, ent.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(weight).TextColor(col).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-									if ent.Beta {
-										betaCol := pal.TextSecondary
-										if disabled {
-											betaCol = pal.Placeholder
-										}
-										ui.Text(c, "Beta").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											FontWeight(theme.WeightRegular).TextColor(betaCol).SingleLine().Shrink(0)
-									}
-								})
-								if ent.UpdateCount > 0 {
-									ui.Row(c).Height(theme.Space16).MinWidth(theme.Space16).PaddingX(theme.Space4).Justify(ui.Center).
-										AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0).Children(func() {
-										ui.Text(c, strconv.Itoa(ent.UpdateCount)).FontSize(theme.FontMicro).LineHeight(1).
-											FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Shrink(0)
-									})
-								} else if ent.CountText != "" {
-									ui.Text(c, ent.CountText).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-								} else if isPlugin && ent.Starting {
-									ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
-								} else if isPlugin && ent.HasError {
-									ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										TextColor(pal.Danger).SingleLine().Shrink(0)
-								} else if disabled {
-									status := ent.DisabledLabel
-									if status == "" {
-										status = theme.Tr("未启用", "Disabled")
-									}
-									ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
-										AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
-										ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
-											Radius(theme.RadiusPill).Background(pal.Warning)
-										ui.Text(c, status).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
-									})
-								}
-							})
-							internalui.Probe(btn, navID)
-							if btn.Clicked() {
-								if isDrawer && onDismissDrawer != nil {
-									onDismissDrawer()
-								}
-								m.selectSettingsTab(ent.TabID)
-							}
-						}
-						if !installedHeaderRendered {
-							renderInstalledHeader()
 						}
 					}
-				}
 				})
 			})
 			ui.Column(c.Key("settings-about-footer")).FillWidth().Shrink(0).
-				Padding(theme.Space8, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space8).Children(func() {
+				Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {
 				active := tab == "about"
 				navID := "settings-tab-about"
 				title := theme.Tr("关于与隐私", "About & Privacy")
@@ -799,14 +796,10 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				st := m.currentState()
 				sbSpec := EffectiveShortcut(st, "toggle_sidebar")
 				ui.Column(c.Key("settings-drawer-footer")).FillWidth().Shrink(0).
-					Padding(theme.Space8, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space8).Children(func() {
-					dismissRadius := theme.RadiusMD
-					if glassShell {
-						dismissRadius = theme.RadiusListG
-					}
+					Padding(theme.Space8, theme.Space8, theme.Space8, footerPadLeft).Gap(theme.Space8).Children(func() {
 					dismissBtn := ui.ButtonBase(c.Key("settings-drawer-dismiss")).FillWidth().Height(theme.HeightControl).
 						PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-						Radius(dismissRadius).Cursor(ui.CursorPointer).
+						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
 						Label(theme.Tr("收起浮窗导航", "Collapse Navigation"))
 					dHov := dismissBtn.Hovered()
 					dPress := dismissBtn.Pressed()
@@ -816,7 +809,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						dBG = pal.Selected
 						dFG = pal.Text
 					}
-					internalui.AnimateSurfaceColors(dismissBtn, dBG, ui.Transparent, false)
+					if glassShell {
+						internalui.GlassControlSurface(dismissBtn, dHov, dPress, false)
+					} else {
+						internalui.AnimateSurfaceColors(dismissBtn, dBG, ui.Transparent, false)
+					}
 					internalui.TactileCard(dismissBtn, dHov, dPress, false, false)
 					dismissBtn.Children(func() {
 						ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).MinWidth(0).Shrink(1).Children(func() {
@@ -939,8 +936,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		m.wasStoreDetail = inStoreDetail
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	canvasBG := pal.ShellChrome().Card
-	if theme.GlassShellEnabled() {
+	if glassShell {
 		canvasBG = pal.Glass(false).SettingsCanvasBG
 	}
 
@@ -969,7 +967,11 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	})
 
 	padX := theme.SettingsPagePad
-	if b := root.Bounds(); b.W > 0 && b.W < 560 {
+	if glassShell {
+		if winW, _ := c.Size(); winW > 0 && winW <= theme.SettingsContentMaxWidth {
+			padX = theme.SettingsPagePadNarrow
+		}
+	} else if b := root.Bounds(); b.W > 0 && b.W < 560 {
 		padX = theme.SettingsPagePadNarrow
 	} else if b.W <= 0 {
 		if winW, _ := c.Size(); winW > 0 && winW < 560 {
@@ -996,6 +998,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	if listing {
 		padTop = theme.StorePagePadding
 		contentGap = theme.Space24
+		if glassShell {
+			padTop = padX
+		}
 	} else if hideBodyHeader {
 		padTop = theme.SettingsPagePad
 	}
@@ -1022,7 +1027,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 							title.Children(func() {
 								ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 									titleSize, titleLine := theme.FontHeading, theme.LineHeading
-									if listing {
+									if listing || glassShell {
 										titleSize, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 									}
 									ui.Text(c, m.resolveSettingsTabTitle(tab)).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
@@ -1083,6 +1088,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 				})
 			})
 		})
+		if glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences()) && scroll.Y < scroll.MaxY-0.5 {
+			internalui.GlassBottomScrollEdge(c, "settings-bottom-scroll-edge", canvasBG, theme.Space16).ZIndex(4)
+		}
 	})
 
 	if m.fontPickerOpen != "" {
@@ -1417,7 +1425,11 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 									verBG = pal.Hover
 								}
 							}
-							internalui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
+							if theme.GlassShellEnabled() && !copied {
+								internalui.GlassControlSurface(verBtn, verHover, verPress, false)
+							} else {
+								internalui.AnimateSurfaceColors(verBtn, verBG, verBD, true)
+							}
 							internalui.TactileButton(verBtn, verHover, verPress, false)
 							internalui.Probe(verBtn, "settings-about-version")
 							verBtn.Children(func() {
@@ -1459,7 +1471,9 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 						}
 						btn := ui.ButtonBase(c.Key("settings-open-updater")).Height(theme.HeightCompact).PaddingX(theme.Space10).
 							Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(btnLabel)
-						if btn.Hovered() || btn.Pressed() {
+						if theme.GlassShellEnabled() {
+							internalui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
+						} else if btn.Hovered() || btn.Pressed() {
 							btn.Background(pal.Selected)
 						}
 						btn.Children(func() {
@@ -1530,8 +1544,12 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 				hintRow := ui.Row(c.Key("settings-update-channel-hint")).
 					FillWidth().MinWidth(0).Margin(0, 0, theme.Space12, 0).
 					Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween).
-					Radius(theme.RadiusLG).Background(pal.Shell)
+					AlignItems(ui.Center).Justify(ui.SpaceBetween)
+				if theme.GlassShellEnabled() {
+					hintRow.Radius(theme.RadiusListG).Background(pal.Warning.Alpha(0.08))
+				} else {
+					hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
+				}
 				internalui.Probe(hintRow, "settings-update-channel-hint")
 				hintRow.Children(func() {
 					ui.Text(c, hintText).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -1723,7 +1741,12 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 	} else if hovered {
 		bg = pal.Hover
 	}
-	internalui.AnimateSurfaceColors(btn, bg, borderCol, true)
+	if theme.GlassShellEnabled() {
+		btn.MaxWidthPercent(100)
+		internalui.GlassControlSurface(btn, hovered, pressed, open)
+	} else {
+		internalui.AnimateSurfaceColors(btn, bg, borderCol, true)
+	}
 	internalui.TactileCard(btn, hovered, pressed, open, false)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if m.fontTriggerRects == nil {
@@ -2148,7 +2171,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key("font-picker-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
-		panel := ui.Column(c.Key("font-picker-menu-"+role)).Absolute().Left(x).Top(y).
+		panel := ui.Column(c.Key("font-picker-menu-" + role)).Absolute().Left(x).Top(y).
 			Width(popW).MaxHeight(maxH).Padding(theme.Space6).Gap(theme.Space4).Clip().
 			Transition(internalui.PopoverSpringTransition())
 		internalui.FloatingSurface(panel, internalui.FloatingMenu)
@@ -2158,77 +2181,81 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
-			ui.Row(c.Key("font-picker-search-bar")).FillWidth().Padding(theme.Space2, theme.Space8, theme.Space6, theme.Space8).Gap(theme.Space8).
-				AlignItems(ui.Center).
-				Children(func() {
-					icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					in := ui.TextInput(c.Key("font-picker-search"), &m.fontQuery).
-						Placeholder(theme.Tr("搜索字体", "Search fonts")).
-						PlaceholderColor(pal.Placeholder).
-						Label(theme.Tr("搜索字体", "Search fonts")).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-						Height(theme.HeightCompact).Padding(0).
-						Background(ui.Transparent).Border(0, ui.Transparent).
-						Bind(&m.fontSearchHandle).AutoFocus().Grow(1).MinWidth(0)
-					internalui.Probe(in, "font-picker-search")
-					if in.Changed() {
-						m.fontCursor = 0
-						m.fontScroll.Y = 0
-						fonts = m.filteredFonts()
-						curRows := len(fonts)
-						if role == "body" && strings.TrimSpace(m.fontQuery) == "" {
-							curRows++
-						}
-						curListH := float32(48)
-						if curRows > 0 {
-							curListH = min(float32(min(curRows, 7))*fontPickerRowH, listCapH)
-						}
-						nx, ny := internalui.ResolveOrigin(spec, popW, min(curListH+54, maxH), winW, winH)
-						panel.Left(nx).Top(ny)
+			searchBar := ui.Row(c.Key("font-picker-search-bar")).FillWidth().Padding(theme.Space2, theme.Space8, theme.Space6, theme.Space8).Gap(theme.Space8).
+				AlignItems(ui.Center)
+			if theme.GlassShellEnabled() {
+				searchBar.Padding(0, theme.Space10)
+				internalui.GlassControlSurface(searchBar, searchBar.Hovered(), false, searchBar.FocusWithin())
+			}
+			searchBar.Children(func() {
+				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+				in := ui.TextInput(c.Key("font-picker-search"), &m.fontQuery).
+					Placeholder(theme.Tr("搜索字体", "Search fonts")).
+					PlaceholderColor(pal.Placeholder).
+					Label(theme.Tr("搜索字体", "Search fonts")).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
+					Height(theme.HeightCompact).Padding(0).
+					Background(ui.Transparent).Border(0, ui.Transparent).
+					Bind(&m.fontSearchHandle).AutoFocus().Grow(1).MinWidth(0)
+				internalui.Probe(in, "font-picker-search")
+				if in.Changed() {
+					m.fontCursor = 0
+					m.fontScroll.Y = 0
+					fonts = m.filteredFonts()
+					curRows := len(fonts)
+					if role == "body" && strings.TrimSpace(m.fontQuery) == "" {
+						curRows++
 					}
-					in.OnTextKey(func(k ui.TextKey) bool {
-						hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""
-						total := len(fonts)
-						if hasDef {
-							total++
+					curListH := float32(48)
+					if curRows > 0 {
+						curListH = min(float32(min(curRows, 7))*fontPickerRowH, listCapH)
+					}
+					nx, ny := internalui.ResolveOrigin(spec, popW, min(curListH+54, maxH), winW, winH)
+					panel.Left(nx).Top(ny)
+				}
+				in.OnTextKey(func(k ui.TextKey) bool {
+					hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""
+					total := len(fonts)
+					if hasDef {
+						total++
+					}
+					switch k.Key {
+					case ui.KeyDown:
+						if total > 0 {
+							m.fontCursor = (m.fontCursor + 1 + total) % total
+							m.fontScrollToCursor = true
 						}
-						switch k.Key {
-						case ui.KeyDown:
-							if total > 0 {
-								m.fontCursor = (m.fontCursor + 1 + total) % total
-								m.fontScrollToCursor = true
+						return true
+					case ui.KeyUp:
+						if total > 0 {
+							if m.fontCursor <= 0 {
+								m.fontCursor = total - 1
+							} else {
+								m.fontCursor--
 							}
-							return true
-						case ui.KeyUp:
-							if total > 0 {
-								if m.fontCursor <= 0 {
-									m.fontCursor = total - 1
-								} else {
-									m.fontCursor--
-								}
-								m.fontScrollToCursor = true
-							}
-							return true
-						case ui.KeyEnter:
-							if m.fontCursor >= 0 && m.fontCursor < total {
-								if hasDef {
-									if m.fontCursor == 0 {
-										m.selectFont(role, "")
-									} else {
-										m.selectFont(role, fonts[m.fontCursor-1].Name)
-									}
-								} else {
-									m.selectFont(role, fonts[m.fontCursor].Name)
-								}
-							}
-							return true
-						case ui.KeyEscape:
-							m.fontPickerOpen = ""
-							return true
+							m.fontScrollToCursor = true
 						}
-						return false
-					})
+						return true
+					case ui.KeyEnter:
+						if m.fontCursor >= 0 && m.fontCursor < total {
+							if hasDef {
+								if m.fontCursor == 0 {
+									m.selectFont(role, "")
+								} else {
+									m.selectFont(role, fonts[m.fontCursor-1].Name)
+								}
+							} else {
+								m.selectFont(role, fonts[m.fontCursor].Name)
+							}
+						}
+						return true
+					case ui.KeyEscape:
+						m.fontPickerOpen = ""
+						return true
+					}
+					return false
 				})
+			})
 
 			hasDefaultRow := role == "body" && strings.TrimSpace(m.fontQuery) == ""
 			curRows := len(fonts)
@@ -2253,8 +2280,14 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 				}
 				m.fontScrollToCursor = false
 			}
-			internalui.Scroll(c.Key("font-picker-list-"+role), &m.fontScroll).
-				FillWidth().Height(curListH).Gap(0).Children(func() {
+			fontList := internalui.Scroll(c.Key("font-picker-list-"+role), &m.fontScroll).
+				FillWidth().Height(curListH).Gap(0)
+			if theme.GlassShellEnabled() {
+				if mask, ok := theme.GlassScrollEdgeMask(m.fontScroll.Y > 0.5, m.fontScroll.Y < m.fontScroll.MaxY-0.5, curListH); ok {
+					fontList.MaskLinearGradient(mask)
+				}
+			}
+			fontList.Children(func() {
 				if curRows == 0 {
 					ui.Row(c).FillWidth().Height(48).PaddingX(10).AlignItems(ui.Center).Children(func() {
 						ui.Text(c, theme.Tr("没有匹配的字体", "No matching fonts")).FontSize(theme.FontBody).TextColor(pal.MenuMuted)
@@ -2288,7 +2321,11 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 						if defHighlighted || defHov {
 							defBG = pal.MenuHover
 						}
-						internalui.AnimateSurfaceColors(defRow, defBG, ui.Transparent, false)
+						if theme.GlassShellEnabled() {
+							styleGlassListRow(defRow, pal, defHighlighted || defPressed || (m.fontCursor < 0 && defSelected), defHov)
+						} else {
+							internalui.AnimateSurfaceColors(defRow, defBG, ui.Transparent, false)
+						}
 						defRow.Children(func() {
 							ui.Row(c).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 								ui.Text(c, defPrimary).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
@@ -2317,7 +2354,12 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					if highlighted || hovered {
 						bg = pal.MenuHover
 					}
-					internalui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+					if theme.GlassShellEnabled() {
+						row.Gap(theme.Space8)
+						styleGlassListRow(row, pal, highlighted || pressed || (m.fontCursor < 0 && selected), hovered)
+					} else {
+						internalui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+					}
 					row.Children(func() {
 						var marks [][2]int
 						if strings.TrimSpace(m.fontQuery) != "" {
@@ -2397,7 +2439,11 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		})
 
 		// Hidden folders grid.
-		ui.Column(c.Key("settings-folders-hidden")).FillWidth().Children(func() {
+		hiddenCol := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
+		if theme.GlassShellEnabled() {
+			internalui.GroupCardSurface(hiddenCol).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+		}
+		hiddenCol.Children(func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden Folders"), nil)
 			rules := st.FolderRules
 			removeAssets := false
@@ -2471,7 +2517,10 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		})
 
 		// Global search exclusions grid.
-		ignoreCol := ui.Column(c.Key("settings-ignore-search")).FillWidth()
+		ignoreCol := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
+		if theme.GlassShellEnabled() {
+			internalui.GroupCardSurface(ignoreCol).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+		}
 		internalui.Probe(ignoreCol, "settings-ignore-search")
 		ignoreCol.Children(func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded Folders"), nil)
@@ -3115,7 +3164,14 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 	if !recording && (hovered || pressed) {
 		trayBG = pal.Hover
 	}
-	internalui.AnimateSurfaceColors(btn, trayBG, borderCol, true)
+	if theme.GlassShellEnabled() {
+		internalui.GlassControlSurface(btn, hovered, pressed, recording)
+		if recording {
+			btn.Border(1, pal.Accent)
+		}
+	} else {
+		internalui.AnimateSurfaceColors(btn, trayBG, borderCol, true)
+	}
 	internalui.TactileCard(btn, hovered, pressed, recording, false)
 	btn.Children(func() {
 		if recording {

@@ -221,12 +221,22 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 
 	title := updaterModalTitle(snap, showEn)
 	wasSourceMenuOpen := m.updaterSourceMenu.Open
-
-	internalui.Dialog(c, "updater-modal", title, &open, internalui.ModalLayout{
+	glassShell := theme.GlassShellEnabled()
+	layout := internalui.ModalLayout{
 		Width:     theme.UpdaterModalWidth,
 		MaxHeight: theme.UpdaterModalMaxHeight,
 		Centered:  true,
-	}, func() {
+		NoScroll:  glassShell,
+	}
+	notesMaxHeight := theme.UpdaterNotesMaxHeight
+	if glassShell {
+		if _, winH := c.Size(); winH > 0 {
+			const chromeHeight = theme.Space20*3 + theme.Space16 + theme.UpdaterHeaderIconBox + theme.HeightLarge
+			notesMaxHeight = max(1, min(notesMaxHeight, min(layout.MaxHeight, winH-2*theme.ModalMarginCentered)-chromeHeight))
+		}
+	}
+
+	internalui.Dialog(c, "updater-modal", title, &open, layout, func() {
 		ui.Column(c).FillWidth().Clip().Padding(theme.Space20, 0, theme.Space16, 0).Gap(theme.Space20).Children(func() {
 			// 1. Light Header: App Icon + Title/Version + optional View Toggle + Close.
 			ui.Row(c.Key("updater-header")).FillWidth().PaddingX(theme.Space20).
@@ -286,87 +296,104 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 				})
 			})
 
-			// 2. Scrollable Release Notes Body (cardless, divider-free two-column list).
-			notesScroll := internalui.Scroll(c.Key("updater-notes-scroll"), &m.updaterScroll).
-				Column().FillWidth().MaxHeight(theme.UpdaterNotesMaxHeight).
-				PaddingX(theme.Space20).Gap(theme.Space16)
-			internalui.Probe(notesScroll, "updater-notes-scroll")
-			notesScroll.Children(func() {
-				if snap.Status == updater.StatusError {
-					if snap.AllRoutesUnavailable() {
-						errMsg := updaterTr(showEn, "更新源均不可用", "All update sources offline")
-						ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(uPal.BadgeDangerFG).FillWidth()
-					} else {
-						errMsg := strings.TrimSpace(snap.ErrorMessage)
-						if errMsg == "" {
-							errMsg = updaterTr(showEn, "更新请求失败，请检查网络或切换更新源", "Update failed; check network or switch update source")
-						}
-						errEl := ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.Danger).FillWidth().SingleLine().Ellipsis("…")
-						internalui.WrappedTooltip(c, errEl, errMsg)
-					}
+			// The notes scroll independently of the header and update actions.
+			renderNotes := func() {
+				notesScroll := internalui.Scroll(c.Key("updater-notes-scroll"), &m.updaterScroll).
+					Column().FillWidth().MaxHeight(notesMaxHeight).
+					PaddingX(theme.Space20).Gap(theme.Space16)
+				if glassShell {
+					notesScroll.Gap(theme.GlassGroupGap)
 				}
-
-				if snap.WaitingForStable && !snap.HasActionableUpdate() &&
-					snap.Status != updater.StatusChecking && snap.Status != updater.StatusError {
-					hintRow := ui.Row(c.Key("updater-waiting-stable-hint")).
-						FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween)
-					if theme.GlassShellEnabled() {
-						g := pal.Glass(false)
-						hintRow.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
-					} else {
-						hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
-					}
-					internalui.Probe(hintRow, "updater-waiting-stable-hint")
-					hintRow.Children(func() {
-						msg := fmt.Sprintf(
-							updaterTr(showEn, "已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"),
-							snap.CurrentVersion,
-						)
-						ui.Text(c, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
-						stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
-							ID:          "updater-stay-nightly",
-							Label:       updaterTr(showEn, "留在每夜版", "Stay on Nightly"),
-							Style:       internalui.ButtonSecondary,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space10,
-							CompactText: true,
-						})
-						if stayBtn.Clicked() {
-							if m.updaterPreview != nil {
-								m.updaterPreview.ReleaseChannel = updater.ReleaseNightly
-								m.updaterPreview.WaitingForStable = false
-							} else if m.Updater != nil {
-								m.Updater.SetReleaseChannel(updater.ReleaseNightly)
+				internalui.Probe(notesScroll, "updater-notes-scroll")
+				notesScroll.Children(func() {
+					if snap.Status == updater.StatusError {
+						if snap.AllRoutesUnavailable() {
+							errMsg := updaterTr(showEn, "更新源均不可用", "All update sources offline")
+							ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(uPal.BadgeDangerFG).FillWidth()
+						} else {
+							errMsg := strings.TrimSpace(snap.ErrorMessage)
+							if errMsg == "" {
+								errMsg = updaterTr(showEn, "更新请求失败，请检查网络或切换更新源", "Update failed; check network or switch update source")
+							}
+							errEl := ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(pal.Danger).FillWidth()
+							if glassShell {
+								errEl.MinWidth(0)
+							} else {
+								errEl.SingleLine().Ellipsis("…")
+								internalui.WrappedTooltip(c, errEl, errMsg)
 							}
 						}
-					})
-				}
+					}
 
-				if snap.ViewMode == updater.ViewByVersion && len(snap.Notes.Versions) > 0 {
-					renderVersionHangingList(c, snap.Notes.Versions, showEn, pal)
-					return
-				}
+					if snap.WaitingForStable && !snap.HasActionableUpdate() &&
+						snap.Status != updater.StatusChecking && snap.Status != updater.StatusError {
+						hintRow := ui.Row(c.Key("updater-waiting-stable-hint")).
+							FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space12).
+							AlignItems(ui.Center).Justify(ui.SpaceBetween)
+						if glassShell {
+							internalui.GroupCardSurface(hintRow)
+						} else {
+							hintRow.Radius(theme.RadiusLG).Background(pal.Shell)
+						}
+						internalui.Probe(hintRow, "updater-waiting-stable-hint")
+						hintRow.Children(func() {
+							msg := fmt.Sprintf(
+								updaterTr(showEn, "已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"),
+								snap.CurrentVersion,
+							)
+							ui.Text(c, msg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
+							stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+								ID:          "updater-stay-nightly",
+								Label:       updaterTr(showEn, "留在每夜版", "Stay on Nightly"),
+								Style:       internalui.ButtonSecondary,
+								Height:      theme.HeightCompact,
+								PaddingX:    theme.Space10,
+								CompactText: true,
+							})
+							if stayBtn.Clicked() {
+								if m.updaterPreview != nil {
+									m.updaterPreview.ReleaseChannel = updater.ReleaseNightly
+									m.updaterPreview.WaitingForStable = false
+								} else if m.Updater != nil {
+									m.Updater.SetReleaseChannel(updater.ReleaseNightly)
+								}
+							}
+						})
+					}
 
-				tagged := snap.Notes.TaggedForLanguage(showEn)
-				if tagged.IsEmpty() {
-					if snap.Status == updater.StatusError {
+					if snap.ViewMode == updater.ViewByVersion && len(snap.Notes.Versions) > 0 {
+						renderVersionHangingList(c, snap.Notes.Versions, showEn, pal)
 						return
 					}
-					emptyMsg := updaterTr(showEn, "暂无可展示的更新日志", "No release notes available yet")
-					if snap.Status == updater.StatusChecking {
-						emptyMsg = updaterTr(showEn, "正在获取更新日志…", "Loading release notes…")
+
+					tagged := snap.Notes.TaggedForLanguage(showEn)
+					if tagged.IsEmpty() {
+						if snap.Status == updater.StatusError {
+							return
+						}
+						emptyMsg := updaterTr(showEn, "暂无可展示的更新日志", "No release notes available yet")
+						if snap.Status == updater.StatusChecking {
+							emptyMsg = updaterTr(showEn, "正在获取更新日志…", "Loading release notes…")
+						}
+						ui.Row(c).FillWidth().PaddingY(theme.Space16).Justify(ui.Center).Children(func() {
+							ui.Text(c, emptyMsg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+						})
+						return
 					}
-					ui.Row(c).FillWidth().PaddingY(theme.Space16).Justify(ui.Center).Children(func() {
-						ui.Text(c, emptyMsg).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
-					})
-					return
-				}
-				renderTaggedHangingList(c, tagged, snap.Notes.VersionCount > 1, showEn, pal)
-			})
+					renderTaggedHangingList(c, tagged, snap.Notes.VersionCount > 1, showEn, pal)
+				})
+			}
+			if glassShell {
+				ui.Column(c.Key("updater-notes-wrap")).FillWidth().MinWidth(0).Clip().Children(func() {
+					renderNotes()
+					renderGlassScrollEdges(c, "updater-notes-edge", &m.updaterScroll, pal.Glass(false).ModalBG)
+				})
+			} else {
+				renderNotes()
+			}
 
 			// 3. Divider-free Footer: Source Picker (hidden during download/install) + State Actions.
 			ui.Column(c.Key("updater-footer")).FillWidth().PaddingX(theme.Space20).Children(func() {
@@ -415,8 +442,12 @@ func renderTaggedHangingList(
 			continue
 		}
 		grp := g
-		ui.Row(c.Key("merged-grp-"+grp.id)).FillWidth().MinWidth(0).
-			Gap(theme.Space12).AlignItems(ui.Start).Children(func() {
+		group := ui.Row(c.Key("merged-grp-" + grp.id)).FillWidth().MinWidth(0).
+			Gap(theme.Space12).AlignItems(ui.Start)
+		if theme.GlassShellEnabled() {
+			internalui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
+		}
+		group.Children(func() {
 			ui.Row(c).Width(colW).Height(theme.LineBody).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
 					Radius(theme.RadiusPill).Background(grp.dot).Shrink(0)
@@ -459,8 +490,12 @@ func renderVersionHangingList(
 		flat = append(flat, sec.Fixes...)
 		flat = append(flat, sec.Other...)
 
-		ui.Row(c.Key("updater-ver-"+entry.Version)).FillWidth().MinWidth(0).
-			Gap(theme.Space12).AlignItems(ui.Start).Children(func() {
+		group := ui.Row(c.Key("updater-ver-" + entry.Version)).FillWidth().MinWidth(0).
+			Gap(theme.Space12).AlignItems(ui.Start)
+		if theme.GlassShellEnabled() {
+			internalui.GroupCardSurface(group).Padding(theme.GlassGroupPadY, theme.Space12)
+		}
+		group.Children(func() {
 			ui.Row(c).Width(theme.UpdaterVerColWidth).Height(theme.LineBody).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0).Children(func() {
 				ui.Box(c).Size(theme.UpdaterBadgeDotSize, theme.UpdaterBadgeDotSize).
 					Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
@@ -574,13 +609,13 @@ func (m *Manager) renderUpdaterFooter(
 					speed = fmt.Sprintf("%.1f MB/s", snap.SpeedMBps)
 				}
 			}
-			renderUpdaterProgressButton(c, label, speed, pct, pal, uPal, false, theme.UpdaterModalWidth-theme.Space20*2-76)
+			renderUpdaterProgressButton(c, label, speed, pct, pal, uPal, false)
 		})
 
 	case updater.StatusInstalling:
 		ui.Row(c.Key("updater-footer-installing")).FillWidth().AlignItems(ui.Center).Children(func() {
 			label := updaterTr(showEn, "正在保存笔记并重启…", "Saving notes and restarting…")
-			renderUpdaterProgressButton(c, label, "", 100, pal, uPal, true, theme.UpdaterModalWidth-theme.Space20*2)
+			renderUpdaterProgressButton(c, label, "", 100, pal, uPal, true)
 		})
 
 	case updater.StatusReady:
@@ -822,7 +857,6 @@ func renderUpdaterProgressButton(
 	pal theme.Palette,
 	uPal theme.UpdaterPalette,
 	fillWidth bool,
-	fallbackW float32,
 ) {
 	pct = max(0, min(pct, 100))
 	a11yLabel := label
@@ -830,22 +864,24 @@ func renderUpdaterProgressButton(
 		a11yLabel = label + " · " + trailing
 	}
 	track := ui.Box(c.Key("updater-progress-track")).
-		Height(theme.HeightLarge).Radius(theme.RadiusMD).
-		Background(uPal.ProgressTrack).Clip().
+		Height(theme.HeightLarge).Radius(theme.RadiusMD).Clip().
 		Disabled(true).DimDisabled(false).
 		Role(ui.RoleProgress).Label(a11yLabel)
+	if theme.GlassShellEnabled() {
+		internalui.GlassControlSurface(track, false, false, false)
+	} else {
+		track.Background(uPal.ProgressTrack)
+	}
 	if fillWidth {
 		track.FillWidth()
 	} else {
 		track.Grow(1).MinWidth(0)
 	}
-	if b := track.Bounds(); b.W > 0 {
-		fallbackW = b.W
-	}
-	renderRow := func(useFallbackW bool, fg ui.Color) {
+	renderRow := func(inFill bool, fg ui.Color) {
 		row := ui.Row(c).Absolute().Left(0).Top(0).Bottom(0).PaddingX(theme.Space12)
-		if useFallbackW {
-			row.Width(fallbackW)
+		if inFill {
+			// The clip is pct% of the track, but both text layers use the full track width.
+			row.WidthPercent(100 * 100 / pct)
 		} else {
 			row.Right(0)
 		}
@@ -940,7 +976,11 @@ func (m *Manager) renderUpdaterSourcePicker(
 	case hovered || open:
 		bg = pal.Hover
 	}
-	internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	if theme.GlassShellEnabled() {
+		internalui.GlassControlSurface(btn, hovered, pressed, open)
+	} else {
+		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	internalui.TactileButton(btn, hovered, pressed, false)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		m.updaterSourceMenu.TriggerRect = r
@@ -1070,7 +1110,11 @@ func (m *Manager) renderUpdaterSourcePopover(
 					rBG = pal.Hover
 					rFG = pal.Text
 				}
-				internalui.AnimateSurfaceColors(reprobeBtn, rBG, ui.Transparent, false)
+				if theme.GlassShellEnabled() {
+					internalui.GlassControlSurface(reprobeBtn, rHover, rPress, anyProbing)
+				} else {
+					internalui.AnimateSurfaceColors(reprobeBtn, rBG, ui.Transparent, false)
+				}
 				reprobeBtn.Children(func() {
 					if anyProbing {
 						ui.Spinner(c).FontSize(theme.IconMicro).TextColor(pal.Accent)
@@ -1129,7 +1173,11 @@ func (m *Manager) renderUpdaterSourcePopover(
 			case aHover:
 				aBG = pal.Hover
 			}
-			internalui.AnimateSurfaceColors(autoBtn, aBG, aBD, hasABD)
+			if theme.GlassShellEnabled() {
+				styleGlassListRow(autoBtn, pal, isAuto || aPress, aHover)
+			} else {
+				internalui.AnimateSurfaceColors(autoBtn, aBG, aBD, hasABD)
+			}
 			internalui.Probe(autoBtn, "updater-src-auto")
 			autoBtn.Children(func() {
 				zapColors := pal.LitDuoIconColors(pal.Accent)
@@ -1231,7 +1279,11 @@ func (m *Manager) renderUpdaterSourcePopover(
 				} else if rHover {
 					rBG = pal.Hover
 				}
-				internalui.AnimateSurfaceColors(rowBtn, rBG, ui.Transparent, false)
+				if theme.GlassShellEnabled() {
+					styleGlassListRow(rowBtn, pal, checked || rPress, rHover)
+				} else {
+					internalui.AnimateSurfaceColors(rowBtn, rBG, ui.Transparent, false)
+				}
 				internalui.Probe(rowBtn, route.id)
 				rowBtn.Children(func() {
 					renderSignalBars(c, bars, barCol, uPal.SignalBarOff)
@@ -1282,14 +1334,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 						Border(1, uPal.BadgeDangerBorder).
 						Shrink(0).Label(updaterTr(showEn, "反馈", "Feedback"))
 					if theme.GlassShellEnabled() {
-						g := pal.Glass(false)
-						if fbBtn.Pressed() {
-							fbBtn.Background(g.CapsuleActiveBG)
-						} else if fbBtn.Hovered() {
-							fbBtn.Background(g.ControlHoverBG)
-						} else {
-							fbBtn.Background(g.ControlBG)
-						}
+						internalui.GlassControlSurface(fbBtn, fbBtn.Hovered(), fbBtn.Pressed(), false)
 					} else {
 						fbBtn.Background(pal.Paper)
 						if fbBtn.Pressed() {

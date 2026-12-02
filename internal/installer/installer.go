@@ -142,7 +142,7 @@ func Run() int {
 }
 
 func (s *setup) open() {
-	win := mygo.NewWindow(mygo.WindowOptions{
+	opts := mygo.WindowOptions{
 		Title:             s.tr.title,
 		Width:             windowWidth,
 		Height:            windowHeight,
@@ -155,7 +155,11 @@ func (s *setup) open() {
 		BackgroundColor:   "light-dark(#ffffff, #181818)",
 		Content:           ui.View(s.render),
 		Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
-	})
+	}
+	if theme.GlassShellEnabled() && theme.WindowGlassSupported() {
+		opts.Vibrancy = mygo.VibrancyGlass
+	}
+	win := mygo.NewWindow(opts)
 	s.mu.Lock()
 	s.win = win
 	s.mu.Unlock()
@@ -429,26 +433,48 @@ func (s *setup) render(c *ui.Context) {
 	pal := theme.Ocean()
 	snap := s.snapshot()
 	busy := snap.stage == stageInstalling
+	glassShell := theme.GlassShellEnabled()
+	cardBG := pal.Paper
 
-	ui.Column(c).Fill().Background(pal.Paper).Children(func() {
+	root := ui.Column(c).Fill()
+	if glassShell {
+		if theme.WindowGlassActive(c, true) {
+			c.Root().Background(ui.Transparent)
+		}
+		bui.FloatingSurface(root, bui.FloatingModal).Padding(theme.GlassShellPad).Gap(theme.GlassShellPad).Clip()
+		cardBG = pal.Glass(false).SettingsCardBG
+	} else {
+		root.Background(pal.Paper)
+	}
+	root.Children(func() {
 		ui.Row(c).FillWidth().Height(titlebarH).Shrink(0).AlignItems(ui.Center).PaddingX(theme.Space6).Gap(theme.Space2).Children(func() {
 			ui.Box(c).Fill().DragWindow()
 			minBtn := bui.IconButton(c, icons.Minus, bui.IconButtonOptions{
 				ID: "setup-minimize", Label: s.tr.minimize, Variant: bui.IconPlain,
 			})
+			if glassShell {
+				bui.GlassControlSurface(minBtn, minBtn.Hovered(), minBtn.Pressed(), false)
+			}
 			if minBtn.Clicked() {
 				s.minimizeWindow()
 			}
 			closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 				ID: "setup-close", Label: s.tr.close, Variant: bui.IconPlain, Disabled: busy,
 			})
+			if glassShell {
+				bui.GlassControlSurface(closeBtn, !busy && closeBtn.Hovered(), !busy && closeBtn.Pressed(), false)
+			}
 			if closeBtn.Clicked() {
 				s.closeWindow()
 			}
 		})
 
-		ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).DragWindow().Children(func() {
-			s.renderIcon(c, snap.stage == stageDone)
+		main := ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).DragWindow()
+		if glassShell {
+			bui.GroupCardSurface(main).MinHeight(0)
+		}
+		main.Children(func() {
+			s.renderIcon(c, snap.stage == stageDone, cardBG)
 			ui.Box(c).Size(1, theme.Space12).Shrink(0)
 			ui.Text(c, "Block").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
@@ -462,10 +488,14 @@ func (s *setup) render(c *ui.Context) {
 			})
 		})
 
+		showLocation := !snap.update && (snap.stage == stageReady || snap.stage == stageError)
 		footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).AlignItems(ui.Center).
 			Justify(ui.SpaceBetween).Gap(theme.Space12).PaddingX(theme.Space16)
+		if glassShell && showLocation {
+			bui.GroupCardSurface(footer)
+		}
 		footer.Children(func() {
-			if snap.update || (snap.stage != stageReady && snap.stage != stageError) {
+			if !showLocation {
 				return
 			}
 			ui.Text(c, snap.dir).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -478,6 +508,9 @@ func (s *setup) render(c *ui.Context) {
 				PaddingX:    theme.Space8,
 				CompactText: true,
 			})
+			if glassShell {
+				bui.GlassControlSurface(change, change.Hovered(), change.Pressed(), false)
+			}
 			if change.Clicked() {
 				s.chooseDir()
 			}
@@ -485,7 +518,7 @@ func (s *setup) render(c *ui.Context) {
 	})
 }
 
-func (s *setup) renderIcon(c *ui.Context, done bool) {
+func (s *setup) renderIcon(c *ui.Context, done bool, ringBG ui.Color) {
 	pal := theme.Ocean()
 	box := ui.Box(c.Key("setup-icon")).Size(iconSize, iconSize).Shrink(0)
 	box.Children(func() {
@@ -499,7 +532,7 @@ func (s *setup) renderIcon(c *ui.Context, done bool) {
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		const ring = 2
 		outer := ui.Rect{X: r.X + r.W - badgeSize + 6, Y: r.Y + r.H - badgeSize + 6, W: badgeSize, H: badgeSize}
-		p.Fill(outer, pal.Paper, badgeSize/2)
+		p.Fill(outer, ringBG, badgeSize/2)
 		inner := ui.Rect{X: outer.X + ring, Y: outer.Y + ring, W: outer.W - 2*ring, H: outer.H - 2*ring}
 		p.Fill(inner, pal.Accent, inner.W/2)
 		cx, cy := inner.X+inner.W/2, inner.Y+inner.H/2
@@ -549,8 +582,13 @@ func (s *setup) renderAction(c *ui.Context, snap snapshot) {
 			s.closeWindow()
 		}
 	case stageError:
-		ui.Text(c, snap.errText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-			TextColor(pal.Danger).SingleLine().Ellipsis("…")
+		text := ui.Text(c, snap.errText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			TextColor(pal.Danger).Ellipsis("…")
+		if theme.GlassShellEnabled() {
+			text.FillWidth().MinWidth(0).MaxLines(2).TextAlign(ui.Center)
+		} else {
+			text.SingleLine()
+		}
 		ui.Box(c).Size(1, theme.Space8).Shrink(0)
 		btn := bui.BtnRetry(c, "setup-retry", bui.PresetOptions{Label: s.tr.retry, MinWidth: 120, Height: theme.HeightControl})
 		if btn.Clicked() {

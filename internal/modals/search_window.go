@@ -81,7 +81,7 @@ func (s *SearchWindowController) AttachDesktop() {
 		s.mu.Unlock()
 
 		x, y := centeredSearchWindowPos(int(searchWindowWidth), int(searchWindowHeight))
-		win := mygo.NewWindow(mygo.WindowOptions{
+		opts := mygo.WindowOptions{
 			Title:             theme.Tr("搜索", "Search"),
 			X:                 x,
 			Y:                 y,
@@ -98,7 +98,14 @@ func (s *SearchWindowController) AttachDesktop() {
 			BackgroundColor:   "light-dark(#ffffff, #222222)",
 			Content:           ui.View(s.RenderView),
 			Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
-		})
+		}
+		if theme.GlassShellEnabled() {
+			opts.CornerRadius = int(theme.RadiusSlab)
+			if theme.WindowGlassSupported() && s.currentState().WindowGlassOn() {
+				opts.Vibrancy = mygo.VibrancyGlass
+			}
+		}
+		win := mygo.NewWindow(opts)
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if IsAppQuitting() {
 				return
@@ -401,12 +408,22 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		s.runSearch()
 	}
 	wasScopeOpen := s.st.scopeMenuOpen
+	if c.Vibrancy() {
+		if theme.WindowGlassActive(c, s.currentState().WindowGlassOn()) {
+			c.Root().Background(ui.Transparent)
+		} else {
+			c.Root().Background(pal.Menu)
+		}
+	}
 
 	root := ui.Column(c.Key("search-window")).Fill().
 		Clip().
 		TextColor(pal.Text).
 		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
-	internalui.FloatingSurface(root, internalui.FloatingModal).Radius(searchModalRadius)
+	internalui.FloatingSurface(root, internalui.FloatingModal)
+	if !theme.GlassShellEnabled() {
+		root.Radius(searchModalRadius)
+	}
 	internalui.Probe(root, "search-window")
 	internalui.ApplyUIFontFeatures(root)
 

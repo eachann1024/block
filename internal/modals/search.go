@@ -898,7 +898,10 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				Clip().
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes")).
 				Transition(internalui.ModalSpringTransition())
-			internalui.FloatingSurface(card, internalui.FloatingModal).Radius(searchModalRadius)
+			internalui.FloatingSurface(card, internalui.FloatingModal)
+			if !theme.GlassShellEnabled() {
+				card.Radius(searchModalRadius)
+			}
 			internalui.Probe(card, "search-modal")
 
 			card.Children(func() {
@@ -1021,6 +1024,7 @@ func renderSearchHeaderView(
 	cb searchHeaderCallbacks,
 ) ui.Element {
 	var scopeTrigger ui.Element
+	glassShell := theme.GlassShellEnabled()
 	ui.Row(c.Key("search-header")).FillWidth().Height(searchHeaderHeight).Shrink(0).
 		Padding(0, 16, 0, 16).Gap(10).AlignItems(ui.Center).
 		Children(func() {
@@ -1029,23 +1033,33 @@ func renderSearchHeaderView(
 
 			ph := st.searchPlaceholderParts(activeNotebook)
 			var in ui.Element
-			ui.Box(c.Key("search-input-wrap")).Grow(1).MinWidth(0).Height(30).Clip().Children(func() {
+			inputPad, placeholderRight := theme.Space2, float32(0)
+			inputWrap := ui.Box(c.Key("search-input-wrap")).Grow(1).MinWidth(0).Height(30).Clip()
+			if glassShell {
+				inputPad, placeholderRight = theme.Space10, theme.Space10
+				internalui.GlassControlSurface(inputWrap, inputWrap.Hovered(), false, false)
+			}
+			inputWrap.Children(func() {
 				in = ui.TextInputBase(c.Key("search-input"), query).
-					FillWidth().Height(30).Padding(0, 0, 0, theme.Space2).
+					FillWidth().Height(30).Padding(0, placeholderRight, 0, inputPad).
 					Label(theme.Tr("搜索", "Search")).
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 					Bind(inputHandle).AutoFocus()
+				internalui.GlassInputEditMenu(in)
 				internalui.Probe(in, "search-input")
 
 				if *query == "" && !in.Composing() {
 					phRow := ui.Row(c.Key("search-placeholder")).
-						Absolute().Top(0).Bottom(0).Left(theme.Space2).Right(0).
+						Absolute().Top(0).Bottom(0).Left(inputPad).Right(placeholderRight).
 						AlignItems(ui.Center).Gap(theme.Space4).IgnoreInput(true)
 					phRow.Children(func() {
-						ui.Text(c, ph.prefix).
+						prefix := ui.Text(c, ph.prefix).
 							FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 							TextColor(pal.Placeholder).SingleLine().Shrink(0)
+						if glassShell {
+							prefix.MinWidth(0).Shrink(1).Ellipsis("…")
+						}
 						if ph.keycap != "" {
 							internalui.Keycap(c, ph.keycap)
 						}
@@ -1159,12 +1173,23 @@ func renderSearchHeaderView(
 				bg = pal.Hover
 				bd = pal.SelectedBorder
 			}
-			internalui.AnimateSurfaceColors(scopeTrigger, bg, bd, true)
+			if glassShell {
+				scopeTrigger.MaxWidthPercent(46).MinWidth(0).Shrink(1)
+				internalui.GlassControlSurface(scopeTrigger, hovered, pressed, st.scopeMenuOpen)
+			} else {
+				internalui.AnimateSurfaceColors(scopeTrigger, bg, bd, true)
+			}
 			internalui.TactileCard(scopeTrigger, hovered, pressed, st.scopeMenuOpen, false)
 			scopeTrigger.Children(func() {
 				iconActive := st.scopeMenuOpen || hovered || pressed
 				icons.DrawAnimated(c, icons.Folder, theme.IconRow, pal.DuoIconColors(line), iconActive)
-				ui.Box(c).MaxWidth(136).Children(func() {
+				labelBox := ui.Box(c)
+				if glassShell {
+					labelBox.MinWidth(0).Shrink(1)
+				} else {
+					labelBox.MaxWidth(136)
+				}
+				labelBox.Children(func() {
 					ui.Text(c, scopeLabel).FontSize(theme.FontBody).LineHeight(20.0 / 14.0).
 						TextColor(pal.Text).SingleLine().Ellipsis("…")
 				})
@@ -1299,95 +1324,108 @@ func renderSearchBodyView(
 		return
 	}
 
-	scroll := internalui.Scroll(c.Key("search-results"), &st.resultsScroll).
-		FillWidth().
-		Padding(8, theme.ScrollGutter, 8, 8).Gap(2).
-		Transition(internalui.SurfaceStageTransition())
-	if fillHeight {
-		scroll.Grow(1).MinHeight(0)
-	} else {
-		if maxBodyH <= 0 {
-			maxBodyH = searchMaxBodyHeight
+	glassShell := theme.GlassShellEnabled()
+	renderResults := func() {
+		scroll := internalui.Scroll(c.Key("search-results"), &st.resultsScroll).
+			FillWidth().
+			Padding(8, theme.ScrollGutter, 8, 8).Gap(2).
+			Transition(internalui.SurfaceStageTransition())
+		if glassShell {
+			scroll.MinWidth(0).Padding(theme.Space8, theme.Space16).Gap(theme.GlassGroupGap)
 		}
-		scroll.MinHeight(emptyH).MaxHeight(maxBodyH)
-	}
-	scroll.Children(func() {
-		groups := []struct {
-			titleGroup bool
-			label      string
-		}{
-			{true, theme.Tr("标题匹配", "Title Matches")},
-			{false, theme.Tr("正文匹配", "Content Matches")},
+		if fillHeight {
+			scroll.Grow(1).MinHeight(0)
+		} else {
+			if maxBodyH <= 0 {
+				maxBodyH = searchMaxBodyHeight
+			}
+			scroll.MinHeight(emptyH).MaxHeight(maxBodyH)
 		}
-		hasRows := false
-		rowOrder := 0
-		for _, g := range groups {
-			var indices []int
-			total := 0
-			for ix := range hits {
-				meta := hitMetaAt(st, ix, hits[ix], query)
-				if meta.titleMatch == g.titleGroup {
-					indices = append(indices, ix)
-					cnt := meta.count
-					if cnt < 1 {
-						cnt = 1
+		scroll.Children(func() {
+			groups := []struct {
+				titleGroup bool
+				label      string
+			}{
+				{true, theme.Tr("标题匹配", "Title Matches")},
+				{false, theme.Tr("正文匹配", "Content Matches")},
+			}
+			hasRows := false
+			rowOrder := 0
+			for _, g := range groups {
+				var indices []int
+				total := 0
+				for ix := range hits {
+					meta := hitMetaAt(st, ix, hits[ix], query)
+					if meta.titleMatch == g.titleGroup {
+						indices = append(indices, ix)
+						cnt := meta.count
+						if cnt < 1 {
+							cnt = 1
+						}
+						total += cnt
 					}
-					total += cnt
 				}
-			}
-			if len(indices) == 0 {
-				continue
-			}
-			tag := ""
-			if !g.titleGroup {
-				if theme.IsEn() {
-					if total == 1 {
-						tag = "1 match"
+				if len(indices) == 0 {
+					continue
+				}
+				tag := ""
+				if !g.titleGroup {
+					if theme.IsEn() {
+						if total == 1 {
+							tag = "1 match"
+						} else {
+							tag = fmt.Sprintf("%d matches", total)
+						}
 					} else {
-						tag = fmt.Sprintf("%d matches", total)
+						tag = fmt.Sprintf("%d 处", total)
 					}
-				} else {
-					tag = fmt.Sprintf("%d 处", total)
 				}
-			}
-			pt := float32(6)
-			if hasRows {
-				pt = 10
-				if theme.GlassShellEnabled() {
-					pt = theme.GlassGroupGap
+				pt := float32(6)
+				if hasRows {
+					pt = 10
 				}
-			}
-			hasRows = true
-			ui.Row(c).FillWidth().Shrink(0).Padding(pt, 12, 2, 12).Gap(theme.Space8).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, g.label).FontSize(theme.FontMeta).LineHeight(16.0 / 12.0).
-					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-				if tag != "" {
-					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-						internalui.MetaBadge(c, tag)
-					})
+				if glassShell {
+					pt = theme.Space4
 				}
-			})
-			if theme.GlassShellEnabled() {
-				gl := pal.Glass(false)
-				ui.Column(c).FillWidth().Padding(theme.Space4).Gap(theme.Space2).
-					Radius(theme.RadiusMenuG).Background(gl.ControlBG).Border(1, gl.ControlBorder).
-					Children(func() {
-						for _, ix := range indices {
-							meta := hitMetaAt(st, ix, hits[ix], query)
-							renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
-							rowOrder++
+				hasRows = true
+				renderGroup := func() {
+					ui.Row(c).FillWidth().Shrink(0).Padding(pt, 12, 2, 12).Gap(theme.Space8).
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+						ui.Text(c, g.label).FontSize(theme.FontMeta).LineHeight(16.0 / 12.0).
+							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						if tag != "" {
+							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+								internalui.MetaBadge(c, tag)
+							})
 						}
 					})
-			} else {
-				for _, ix := range indices {
-					meta := hitMetaAt(st, ix, hits[ix], query)
-					renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
-					rowOrder++
+					for _, ix := range indices {
+						meta := hitMetaAt(st, ix, hits[ix], query)
+						renderSearchHitRowView(c, pal, st, ix, rowOrder, hits[ix], meta, ix == selected, onOpenHit)
+						rowOrder++
+					}
+				}
+				if glassShell {
+					group := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space4).Gap(theme.Space2)
+					internalui.GroupCardSurface(group).Children(renderGroup)
+				} else {
+					renderGroup()
 				}
 			}
+		})
+	}
+	if glassShell {
+		frame := ui.Column(c.Key("search-results-wrap")).FillWidth().MinWidth(0).Clip()
+		if fillHeight {
+			frame.Grow(1).MinHeight(0)
 		}
-	})
+		frame.Children(func() {
+			renderResults()
+			renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, pal.Glass(false).ModalBG)
+		})
+	} else {
+		renderResults()
+	}
 }
 
 func renderSearchEmpty(c *ui.Context, pal theme.Palette, hint string, fillHeight bool, emptyH float32) {
@@ -1427,22 +1465,14 @@ func renderSearchHitRowView(
 		label = filepath.Base(hit.Path)
 	}
 
-	rowRadius := float32(theme.RadiusMD)
-	if theme.GlassShellEnabled() {
-		rowRadius = theme.RadiusListG
-	}
+	glassShell := theme.GlassShellEnabled()
 	row := ui.ButtonBase(c.Key(rowKey)).FillWidth().Padding(8, 12, 8, 12).Gap(2).
-		Radius(rowRadius).Cursor(ui.CursorPointer).TabStop(false).Label(label).
+		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label).
 		Transition(internalui.CascadeItemTransition(orderIdx, false))
 	hovered := row.Hovered()
 	pressed := row.Pressed()
-	if theme.GlassShellEnabled() {
-		switch {
-		case selected, pressed:
-			internalui.GlassListSelectedSurface(row)
-		case hovered:
-			row.Background(pal.Glass(false).ControlHoverBG)
-		}
+	if glassShell {
+		styleGlassListRow(row, pal, selected || pressed, hovered)
 	} else {
 		switch {
 		case selected, pressed:
@@ -1482,7 +1512,13 @@ func renderSearchHitRowView(
 					internalui.HighlightedText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight)
 				})
 				if right != "" {
-					ui.Box(c).MaxWidth(220).Shrink(0).Children(func() {
+					metaBox := ui.Box(c)
+					if glassShell {
+						metaBox.MaxWidthPercent(40).MinWidth(0).Shrink(1)
+					} else {
+						metaBox.MaxWidth(220).Shrink(0)
+					}
+					metaBox.Children(func() {
 						internalui.HighlightedText(c, right, rightMarks, theme.FontMeta, 0, pal.TextSecondary, pal.SearchHighlight)
 					})
 				}
@@ -1507,7 +1543,7 @@ func renderSearchFooter(c *ui.Context, pal theme.Palette, dragWindow bool) {
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
 		row.Radius(0, 0, theme.RadiusSlab-1, theme.RadiusSlab-1).
-			Background(g.ControlBG).BorderWidth(1, 0, 0, 0).BorderColor(g.ControlBorder)
+			Background(g.MenuHoverBG).BorderWidth(0.5, 0, 0, 0).BorderColor(g.ModalBorder)
 	} else {
 		row.Radius(0, 0, searchModalRadius-1, searchModalRadius-1).
 			Background(pal.Sidebar)

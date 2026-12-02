@@ -648,8 +648,11 @@ func feedbackAttachmentIcon(k feedback.Kind, name string) icons.Icon {
 }
 
 func feedbackRowName(c *ui.Context, name string) {
-	ui.Text(c, name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+	text := ui.Text(c, name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 		TextColor(theme.Ocean().Text).SingleLine().Grow(1).MinWidth(0)
+	if theme.GlassShellEnabled() {
+		text.Ellipsis("…").TruncateMiddle()
+	}
 }
 
 func feedbackHeader(c *ui.Context, key string, body func()) {
@@ -763,68 +766,87 @@ func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
 			}
 		})
 
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space16).Children(func() {
-			cats := []struct {
-				code string
-				zh   string
-				en   string
-				phZh string
-				phEn string
-			}{
-				{"bug", "问题反馈", "Bug", "描述遇到的问题或复现步骤…", "Describe the issue or steps to reproduce…"},
-				{"idea", "功能建议", "Feature idea", "描述希望新增或改进的功能…", "Describe the feature or improvement…"},
-				{"other", "其他", "Other", "写下你的想法或问题…", "Write your feedback…"},
-			}
-			catIdx := 0
-			segOpts := make([]internalui.SegmentOption, len(cats))
-			for i, cat := range cats {
-				if m.feedbackCategory == cat.code {
-					catIdx = i
+		sectionGap := theme.Space16
+		if theme.GlassShellEnabled() {
+			sectionGap = theme.GlassGroupGap
+		}
+		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(sectionGap).Children(func() {
+			renderMessage := func() {
+				cats := []struct {
+					code string
+					zh   string
+					en   string
+					phZh string
+					phEn string
+				}{
+					{"bug", "问题反馈", "Bug", "描述遇到的问题或复现步骤…", "Describe the issue or steps to reproduce…"},
+					{"idea", "功能建议", "Feature idea", "描述希望新增或改进的功能…", "Describe the feature or improvement…"},
+					{"other", "其他", "Other", "写下你的想法或问题…", "Write your feedback…"},
 				}
-				segOpts[i] = internalui.SegmentOption{
-					ID:    "feedback-cat-" + cat.code,
-					Label: theme.Tr(cat.zh, cat.en),
+				catIdx := 0
+				segOpts := make([]internalui.SegmentOption, len(cats))
+				for i, cat := range cats {
+					if m.feedbackCategory == cat.code {
+						catIdx = i
+					}
+					segOpts[i] = internalui.SegmentOption{
+						ID:    "feedback-cat-" + cat.code,
+						Label: theme.Tr(cat.zh, cat.en),
+					}
 				}
-			}
-			activePH := theme.Tr(cats[catIdx].phZh, cats[catIdx].phEn)
-			if internalui.SegmentedControlWithOptions(c, "feedback-cat-seg", &catIdx, segOpts, internalui.SegmentedControlOptions{
-				FillWidth:     true,
-				Quiet:         true,
-				TrackHeight:   theme.HeightLarge,
-				TrackPadding:  theme.Space4,
-				SegmentHeight: theme.HeightCompact,
-				SegmentRadius: theme.RadiusSM,
-			}) {
-				m.feedbackCategory = cats[catIdx].code
-				m.feedbackErr = ""
-				m.persistFeedbackDraft()
-			}
-
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-				feedbackFieldLabel(c, theme.Tr("内容", "Message"))
-				msgH := float32(72)
-				if strings.Contains(m.feedbackMessage, updaterDiagMarker) {
-					msgH = 136
-				}
-				msgIn := ui.TextArea(c.Key("feedback-message"), &m.feedbackMessage).
-					Placeholder(activePH).PlaceholderColor(pal.Placeholder).
-					Label(theme.Tr("反馈内容", "Feedback message")).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					Padding(theme.Space8, theme.Space10).Radius(theme.RadiusMD).TextColor(pal.Text).
-					FillWidth().MinWidth(0).Height(msgH)
-				feedbackInputChrome(msgIn)
-				internalui.AutoHideScrollbars(c, msgIn)
-				internalui.Probe(msgIn, "feedback-message")
-				if msgIn.Changed() {
+				activePH := theme.Tr(cats[catIdx].phZh, cats[catIdx].phEn)
+				if internalui.SegmentedControlWithOptions(c, "feedback-cat-seg", &catIdx, segOpts, internalui.SegmentedControlOptions{
+					FillWidth:     true,
+					Quiet:         true,
+					TrackHeight:   theme.HeightLarge,
+					TrackPadding:  theme.Space4,
+					SegmentHeight: theme.HeightCompact,
+					SegmentRadius: theme.RadiusSM,
+				}) {
+					m.feedbackCategory = cats[catIdx].code
 					m.feedbackErr = ""
 					m.persistFeedbackDraft()
 				}
-			})
+
+				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+					feedbackFieldLabel(c, theme.Tr("内容", "Message"))
+					msgH := float32(72)
+					if strings.Contains(m.feedbackMessage, updaterDiagMarker) {
+						msgH = 136
+					}
+					msgIn := ui.TextArea(c.Key("feedback-message"), &m.feedbackMessage).
+						Placeholder(activePH).PlaceholderColor(pal.Placeholder).
+						Label(theme.Tr("反馈内容", "Feedback message")).
+						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						Padding(theme.Space8, theme.Space10).Radius(theme.RadiusMD).TextColor(pal.Text).
+						FillWidth().MinWidth(0).Height(msgH)
+					feedbackInputChrome(msgIn)
+					if theme.GlassShellEnabled() {
+						msgIn.Radius(theme.RadiusListG)
+					}
+					internalui.AutoHideScrollbars(c, msgIn)
+					internalui.Probe(msgIn, "feedback-message")
+					if msgIn.Changed() {
+						m.feedbackErr = ""
+						m.persistFeedbackDraft()
+					}
+				})
+			}
+			if theme.GlassShellEnabled() {
+				message := ui.Column(c.Key("feedback-message-group")).FillWidth().MinWidth(0).Gap(theme.Space12)
+				internalui.GroupCardSurface(message).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).Children(renderMessage)
+			} else {
+				renderMessage()
+			}
 
 			m.renderFeedbackAttachments(c)
 			m.renderFeedbackLogChoice(c)
 
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+			contact := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6)
+			if theme.GlassShellEnabled() {
+				internalui.GroupCardSurface(contact).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+			}
+			contact.Children(func() {
 				feedbackFieldLabel(c, theme.Tr("回复邮箱（选填）", "Reply email (optional)"))
 				contactIn := ui.TextInput(c.Key("feedback-contact"), &m.feedbackContact).
 					Placeholder("name@example.com").PlaceholderColor(pal.Placeholder).
@@ -861,9 +883,17 @@ func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
 
 func feedbackInputChrome(in ui.Element) {
 	pal := theme.Ocean()
-	bg, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
-	in.Background(bg)
-	if in.Focused() {
+	focused := in.Focused()
+	if theme.GlassShellEnabled() {
+		internalui.GlassControlSurface(in, in.Hovered(), false, focused)
+		if focused {
+			in.Border(0.5, pal.Accent)
+		}
+	} else {
+		bg, _ := pal.InputSurfaceColors(focused, in.Hovered())
+		in.Background(bg)
+	}
+	if focused {
 		internalui.ApplyInputFocusHalo(in)
 	}
 }
@@ -876,7 +906,11 @@ func (m *Manager) renderFeedbackAttachments(c *ui.Context) {
 	over := m.feedbackOverLimit()
 	totalOver := total > feedback.MaxTotalBytes
 
-	ui.Column(c.Key("feedback-attachments")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+	attachments := ui.Column(c.Key("feedback-attachments")).FillWidth().MinWidth(0).Gap(theme.Space6)
+	if theme.GlassShellEnabled() {
+		internalui.GroupCardSurface(attachments).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+	}
+	attachments.Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 			feedbackFieldLabel(c, theme.Tr("附件", "Attachments"))
 			switch {
@@ -894,8 +928,13 @@ func (m *Manager) renderFeedbackAttachments(c *ui.Context) {
 		})
 
 		if count > 0 || len(fb.pending) > 0 {
-			ui.Column(c.Key("feedback-attachment-list")).FillWidth().MinWidth(0).Radius(theme.RadiusMD).
-				Border(1, pal.Hairline).Clip().Children(func() {
+			list := ui.Column(c.Key("feedback-attachment-list")).FillWidth().MinWidth(0).Clip()
+			if theme.GlassShellEnabled() {
+				list.Gap(theme.Space2)
+			} else {
+				list.Radius(theme.RadiusMD).Border(1, pal.Hairline)
+			}
+			list.Children(func() {
 				for i, a := range fb.attachments {
 					m.renderFeedbackAttachmentRow(c, i, a)
 				}
@@ -903,7 +942,7 @@ func (m *Manager) renderFeedbackAttachments(c *ui.Context) {
 					row := ui.Row(c.Key("feedback-attachment-pending")).FillWidth().Height(feedbackRowHeight).
 						Padding(0, theme.Space8, 0, theme.Space6).Gap(theme.Space10).AlignItems(ui.Center).
 						Transition(internalui.CascadeRowTransition(count))
-					if count > 0 {
+					if count > 0 && !theme.GlassShellEnabled() {
 						row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
 					}
 					row.Children(func() {
@@ -972,9 +1011,17 @@ func (m *Manager) renderFeedbackAttachmentRow(c *ui.Context, index int, a feedba
 	}
 	row := ui.Row(c.Key("feedback-att-"+a.ID)).FillWidth().Height(feedbackRowHeight).
 		Padding(0, theme.Space8, 0, theme.Space6).Gap(theme.Space10).AlignItems(ui.Center).
-		Background(bg).Transition(internalui.CascadeRowTransition(index))
-	if index > 0 {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+		Transition(internalui.CascadeRowTransition(index))
+	if theme.GlassShellEnabled() {
+		tileBG = pal.Hover
+		if over {
+			row.Radius(theme.RadiusListG).Background(pal.Danger.Alpha(0.10))
+		}
+	} else {
+		row.Background(bg)
+		if index > 0 {
+			row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+		}
 	}
 	row.Children(func() {
 		feedbackTile(c, feedbackAttachmentIcon(a.Kind, a.Name), tileFG, tileBG)
@@ -998,8 +1045,7 @@ func (m *Manager) renderFeedbackLogChoice(c *ui.Context) {
 	hasLog := len(fb.log.Lines) > 0
 	logBox := ui.Column(c.Key("feedback-log")).FillWidth().MinWidth(0)
 	if theme.GlassShellEnabled() {
-		g := pal.Glass(false)
-		logBox.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+		internalui.GroupCardSurface(logBox)
 	} else {
 		logBox.Radius(theme.RadiusMD).Background(pal.HintBand).Border(1, pal.Hairline)
 	}
@@ -1073,8 +1119,7 @@ func (m *Manager) renderFeedbackLog(c *ui.Context) {
 			}
 			maskCard := ui.Column(c).FillWidth().MinWidth(0).Clip()
 			if theme.GlassShellEnabled() {
-				g := pal.Glass(false)
-				maskCard.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+				internalui.GroupCardSurface(maskCard)
 			} else {
 				maskCard.Radius(theme.RadiusMD).Border(1, pal.Hairline)
 			}
@@ -1100,8 +1145,7 @@ func (m *Manager) renderFeedbackLog(c *ui.Context) {
 			box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
 				Height(220).Padding(theme.Space8, theme.Space10)
 			if theme.GlassShellEnabled() {
-				g := pal.Glass(false)
-				box.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+				internalui.GroupCardSurface(box)
 			} else {
 				box.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
 			}
@@ -1192,9 +1236,8 @@ func (m *Manager) renderFeedbackSending(c *ui.Context, snap feedback.Snapshot) {
 			msgPreview := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space10)
 			fadeBG := pal.Shell
 			if theme.GlassShellEnabled() {
-				g := pal.Glass(false)
-				msgPreview.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
-				fadeBG = g.ControlBG
+				internalui.GroupCardSurface(msgPreview)
+				fadeBG = pal.Glass(false).SettingsCardBG
 			} else {
 				msgPreview.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
 			}
@@ -1206,8 +1249,7 @@ func (m *Manager) renderFeedbackSending(c *ui.Context, snap feedback.Snapshot) {
 			if len(snap.Parts) > 0 {
 				partsBox := ui.Column(c.Key("feedback-parts")).FillWidth().MinWidth(0).Clip()
 				if theme.GlassShellEnabled() {
-					g := pal.Glass(false)
-					partsBox.Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+					internalui.GroupCardSurface(partsBox)
 				} else {
 					partsBox.Radius(theme.RadiusMD).Border(1, pal.Hairline)
 				}
@@ -1266,7 +1308,14 @@ func renderFeedbackPart(c *ui.Context, index int, p feedback.Part) {
 	}
 	row := ui.Column(c.Key("feedback-part-"+p.ID)).FillWidth().MinWidth(0).MinHeight(feedbackRowHeight).
 		Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space6).Gap(theme.Space4).Justify(ui.Center).
-		Background(bg).Transition(internalui.CascadeRowTransition(index))
+		Transition(internalui.CascadeRowTransition(index))
+	if theme.GlassShellEnabled() {
+		if failed {
+			row.Background(pal.Danger.Alpha(0.10))
+		}
+	} else {
+		row.Background(bg)
+	}
 	if index > 0 {
 		row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
 	}

@@ -17,6 +17,29 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func styleGlassListRow(row ui.Element, pal theme.Palette, selected, hovered bool) {
+	if selected {
+		internalui.GlassListSelectedSurface(row)
+		return
+	}
+	row.Radius(theme.RadiusListG).Border(0.5, ui.Transparent)
+	if hovered {
+		row.Background(pal.Glass(false).MenuHoverBG)
+	}
+}
+
+func renderGlassScrollEdges(c *ui.Context, key string, scroll *ui.ScrollState, bg ui.Color) {
+	if !theme.GlassShellEnabled() || theme.GlassUsesOpaqueSurface(c.Preferences()) {
+		return
+	}
+	if scroll.Y > 0.5 {
+		internalui.GlassTopScrollEdge(c, key+"-top", bg).Height(theme.Space16)
+	}
+	if scroll.Y < scroll.MaxY-0.5 {
+		internalui.GlassBottomScrollEdge(c, key+"-bottom", bg, theme.Space16).ZIndex(4)
+	}
+}
+
 // HasActiveModal reports whether any modal dialog is currently open.
 func (m *Manager) HasActiveModal() bool {
 	return m.searchOpen || m.aboutOpen || m.feedbackOpen || m.IsPerformanceOpen() ||
@@ -116,7 +139,11 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 						verBG = pal.Hover
 					}
 				}
-				internalui.AnimateSurfaceColors(verBtn, verBG, ui.Transparent, false)
+				if theme.GlassShellEnabled() {
+					internalui.GlassControlSurface(verBtn, verHover, verPress, copied)
+				} else {
+					internalui.AnimateSurfaceColors(verBtn, verBG, ui.Transparent, false)
+				}
 				internalui.TactileButton(verBtn, verHover, verPress, false)
 				internalui.Probe(verBtn, "about-version")
 				verBtn.Children(func() {
@@ -262,67 +289,97 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 	open := true
 	title := theme.Tr("历史版本对比", "Version History")
 
-	internalui.ModalCard(c, "history-modal", title, &open, 780, 560, func() {
+	glassShell := theme.GlassShellEnabled()
+	const headerHeight = 48
+	layout := internalui.ModalLayout{Width: 780, MaxHeight: 560}
+	bodyHeight := historyDiffViewHeight
+	if glassShell {
+		layout.Centered, layout.NoScroll = true, true
+		if _, winH := c.Size(); winH > 0 {
+			chromeHeight := float32(headerHeight)
+			if m.historyConfirmRestore {
+				chromeHeight += theme.HeightLarge + 2*theme.Space10 + theme.Space12
+			}
+			bodyHeight = min(bodyHeight, max(min(layout.MaxHeight, winH-2*theme.ModalMarginCentered)-chromeHeight, 1))
+		}
+	}
+
+	internalui.Dialog(c, "history-modal", title, &open, layout, func() {
 		// Header.
-		ui.Row(c.Key("history-header")).FillWidth().Height(48).PaddingX(20).Gap(theme.Space12).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).
-			Children(func() {
-				noteTitle := filepath.Base(m.historyNotePath)
-				showBadge := true
-				if noteTitle == "" || noteTitle == "." {
-					noteTitle = title
-					showBadge = false
-				}
-				ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
-						TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-					if showBadge {
-						ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-							internalui.MetaBadge(c, theme.Tr("历史", "History"))
-						})
-					}
-				})
-
-				ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-					modeIdx := 0
-					if m.historyMode == "clean" {
-						modeIdx = 1
-					}
-					if internalui.SegmentedControl(c, "history-mode-seg", &modeIdx, []internalui.SegmentOption{
-						{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
-						{ID: "history-mode-clean", Label: theme.Tr("快照全文", "Snapshot")},
-					}) {
-						if modeIdx == 0 {
-							m.historyMode = "diff"
-						} else {
-							m.historyMode = "clean"
-						}
-					}
-
-					histIc := icons.History
-					restoreBtn := internalui.ActionButton(c, "history-restore", theme.Tr("恢复此版本", "Restore"), &histIc, internalui.ButtonPrimary, m.historySelectedID == "")
-					if restoreBtn.Clicked() {
-						m.historyConfirmRestore = true
-					}
-					cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
-						ID:    "history-close",
-						Label: theme.Tr("关闭", "Close"),
+		header := ui.Row(c.Key("history-header")).FillWidth().Height(headerHeight).PaddingX(theme.Space20).Gap(theme.Space12).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween)
+		if glassShell {
+			header.Shrink(0).PaddingX(theme.Space16)
+		}
+		header.Children(func() {
+			noteTitle := filepath.Base(m.historyNotePath)
+			showBadge := true
+			if noteTitle == "" || noteTitle == "." {
+				noteTitle = title
+				showBadge = false
+			}
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, noteTitle).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).
+					TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				if showBadge {
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+						internalui.MetaBadge(c, theme.Tr("历史", "History"))
 					})
-					if cls.Clicked() {
-						m.CloseHistory()
-					}
-				})
+				}
 			})
+
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+				modeIdx := 0
+				if m.historyMode == "clean" {
+					modeIdx = 1
+				}
+				if internalui.SegmentedControl(c, "history-mode-seg", &modeIdx, []internalui.SegmentOption{
+					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
+					{ID: "history-mode-clean", Label: theme.Tr("快照全文", "Snapshot")},
+				}) {
+					if modeIdx == 0 {
+						m.historyMode = "diff"
+					} else {
+						m.historyMode = "clean"
+					}
+				}
+
+				histIc := icons.History
+				restoreBtn := internalui.ActionButton(c, "history-restore", theme.Tr("恢复此版本", "Restore"), &histIc, internalui.ButtonPrimary, m.historySelectedID == "")
+				if restoreBtn.Clicked() {
+					m.historyConfirmRestore = true
+				}
+				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+					ID:    "history-close",
+					Label: theme.Tr("关闭", "Close"),
+				})
+				if cls.Clicked() {
+					m.CloseHistory()
+				}
+			})
+		})
 
 		// Confirmation banner if restoring.
 		if m.historyConfirmRestore {
-			ui.Row(c.Key("history-confirm-bar")).FillWidth().Padding(10, 20, 10, 20).
-				Background(pal.WarningSurface).BorderWidth(0, 0, 1, 0).BorderColor(pal.Warning).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).
-				Transition(internalui.CascadeItemTransition(0, false)).Children(func() {
-				ui.Text(c, theme.Tr("确认用选中的历史快照覆盖当前笔记内容？", "Replace current note with this historical snapshot?")).
+			bar := ui.Row(c.Key("history-confirm-bar")).Padding(10, 20, 10, 20).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).
+				Transition(internalui.CascadeItemTransition(0, false))
+			if glassShell {
+				bar.AlignSelf(ui.Stretch).MinWidth(0).Shrink(0).Margin(0, theme.Space16, 0, theme.Space16).
+					Padding(theme.Space10, theme.Space12).Radius(theme.RadiusMenuG).
+					Background(pal.Warning.Alpha(0.12)).Border(0.5, pal.Warning.Alpha(0.35))
+			} else {
+				bar.FillWidth().Background(pal.WarningSurface).BorderWidth(0, 0, 1, 0).BorderColor(pal.Warning)
+			}
+			bar.Children(func() {
+				prompt := ui.Text(c, theme.Tr("确认用选中的历史快照覆盖当前笔记内容？", "Replace current note with this historical snapshot?")).
 					FontSize(theme.FontBody).TextColor(pal.Text)
-				ui.Row(c).Gap(8).Children(func() {
+				buttons := ui.Row(c).Gap(theme.Space8)
+				if glassShell {
+					prompt.Grow(1).MinWidth(0)
+					buttons.Shrink(0)
+				}
+				buttons.Children(func() {
 					cancelBtn := internalui.BtnCancel(c, "history-cancel-restore", internalui.PresetOptions{})
 					if cancelBtn.Clicked() {
 						m.historyConfirmRestore = false
@@ -337,76 +394,78 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 		}
 
 		// Two-column body: snapshot list + diff/preview pane.
-		ui.Row(c).FillWidth().Height(440).Children(func() {
+		body := ui.Row(c).FillWidth().Height(bodyHeight)
+		if glassShell {
+			body.MinWidth(0).Padding(theme.Space12, theme.Space16, theme.Space16, theme.Space16).Gap(theme.GlassGroupGap)
+		}
+		body.Children(func() {
 			// Left snapshot list.
-			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(10).Gap(4).
-				BorderWidth(0, 1, 0, 0)
-			if theme.GlassShellEnabled() {
-				g := pal.Glass(false)
-				listCol.Background(g.ControlBG).BorderColor(g.ControlBorder)
+			listCol := internalui.Scroll(c.Key("history-list")).Width(220).FillHeight().Padding(10).Gap(4)
+			if glassShell {
+				internalui.GroupCardSurface(listCol).WidthPercent(32).MaxWidth(220).MinWidth(0).Shrink(0).
+					Padding(theme.Space8).Clip()
 			} else {
-				listCol.Background(pal.Sidebar).BorderColor(pal.SidebarBorder)
+				listCol.BorderWidth(0, 1, 0, 0).Background(pal.Sidebar).BorderColor(pal.SidebarBorder)
 			}
 			listCol.Children(func() {
-					if len(m.historySnapshots) == 0 {
-						ui.Text(c, theme.Tr("暂无历史快照", "No history snapshots")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						return
+				if len(m.historySnapshots) == 0 {
+					ui.Text(c, theme.Tr("暂无历史快照", "No history snapshots")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+					return
+				}
+				for i, snap := range m.historySnapshots {
+					s := snap
+					selected := s.ID == m.historySelectedID
+					rowID := fmt.Sprintf("history-snap-%d", i)
+					ts := time.Unix(s.Timestamp, 0).Format("01-02 15:04:05")
+					if s.Timestamp <= 0 {
+						ts = s.ID
 					}
-					for i, snap := range m.historySnapshots {
-						s := snap
-						selected := s.ID == m.historySelectedID
-						rowID := fmt.Sprintf("history-snap-%d", i)
-						ts := time.Unix(s.Timestamp, 0).Format("01-02 15:04:05")
-						if s.Timestamp <= 0 {
-							ts = s.ID
-						}
-						rowRadius := float32(theme.RadiusMD)
-						if theme.GlassShellEnabled() {
-							rowRadius = theme.RadiusListG
-						}
-						row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(8, 10, 8, 10).Gap(2).
-							Radius(rowRadius).Cursor(ui.CursorPointer).Label(ts).
-							Transition(internalui.CascadeItemTransition(i, false))
-						hovered := row.Hovered()
-						pressed := row.Pressed()
-						if theme.GlassShellEnabled() {
-							if selected || pressed {
-								internalui.GlassListSelectedSurface(row)
-							} else if hovered {
-								row.Background(pal.Glass(false).ControlHoverBG).Border(1, ui.Transparent)
-							} else {
-								row.Border(1, ui.Transparent)
+					row := ui.ButtonBase(c.Key(rowID)).FillWidth().Padding(8, 10, 8, 10).Gap(2).
+						Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(ts).
+						Transition(internalui.CascadeItemTransition(i, false))
+					hovered := row.Hovered()
+					pressed := row.Pressed()
+					if glassShell {
+						row.MinWidth(0)
+						styleGlassListRow(row, pal, selected || pressed, hovered)
+					} else if selected {
+						row.Background(pal.Selected).Border(1, pal.SelectedBorder)
+					} else if pressed {
+						row.Background(pal.Selected).Border(1, ui.Transparent)
+					} else if hovered {
+						row.Background(pal.Hover).Border(1, ui.Transparent)
+					} else {
+						row.Border(1, ui.Transparent)
+					}
+					internalui.TactileCard(row, hovered, pressed, selected, false)
+					row.Children(func() {
+						ui.Column(c).FillWidth().Gap(2).Children(func() {
+							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+							sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
+							if s.Summary != "" {
+								sub = s.Summary
 							}
-						} else if selected {
-							row.Background(pal.Selected).Border(1, pal.SelectedBorder)
-						} else if pressed {
-							row.Background(pal.Selected).Border(1, ui.Transparent)
-						} else if hovered {
-							row.Background(pal.Hover).Border(1, ui.Transparent)
-						} else {
-							row.Border(1, ui.Transparent)
-						}
-						internalui.TactileCard(row, hovered, pressed, selected, false)
-						row.Children(func() {
-							ui.Column(c).FillWidth().Gap(2).Children(func() {
-								ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
-								sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
-								if s.Summary != "" {
-									sub = s.Summary
-								}
-								ui.Text(c, sub).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-							})
+							detail := ui.Text(c, sub).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+							if glassShell {
+								stamp.MinWidth(0).Ellipsis("…")
+								detail.MinWidth(0).Ellipsis("…")
+							}
 						})
-						internalui.Probe(row, rowID)
-						if row.Clicked() {
-							m.selectHistorySnapshot(s.ID)
-						}
+					})
+					internalui.Probe(row, rowID)
+					if row.Clicked() {
+						m.selectHistorySnapshot(s.ID)
 					}
-				})
+				}
+			})
 
 			// Right preview/diff pane.
-			internalui.Scroll(c.Key("history-preview"), &m.historyScroll).Grow(1).FillHeight().
-				Padding(14, 18, 14, 18).Gap(4).Children(func() {
+			preview := internalui.Scroll(c.Key("history-preview"), &m.historyScroll).Grow(1).FillHeight().
+				Padding(14, 18, 14, 18).Gap(4)
+			if glassShell {
+				internalui.GroupCardSurface(preview).MinWidth(0).Padding(theme.Space12).Clip()
+			}
+			preview.Children(func() {
 				ui.Column(c.Key("history-stage-" + m.historySelectedID + "-" + m.historyMode)).
 					FillWidth().Gap(4).Transition(internalui.SurfaceStageTransition()).Children(func() {
 					if m.historyErr != "" {
@@ -474,7 +533,10 @@ func (m *Manager) renderHistoryDiffRow(c *ui.Context, pal theme.Palette, idx int
 	}
 	row := ui.Row(c.Key(fmt.Sprintf("history-diff-row-%d", idx))).FillWidth().Padding(2, 6, 2, 6).Radius(theme.RadiusXS).Background(bg).Gap(8)
 	row.Children(func() {
-		ui.Text(c, prefix+dl.Text).FontSize(theme.FontBody).TextColor(fg)
+		text := ui.Text(c, prefix+dl.Text).FontSize(theme.FontBody).TextColor(fg)
+		if theme.GlassShellEnabled() {
+			text.Grow(1).MinWidth(0)
+		}
 	})
 	if trackHeight {
 		row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -779,9 +841,14 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
 	title := theme.Tr("导出笔记", "Export Note")
+	glassShell := theme.GlassShellEnabled()
 
 	internalui.ModalCard(c, "export-modal", title, &open, 520, 480, func() {
-		ui.Column(c).FillWidth().Padding(22).Gap(16).Children(func() {
+		body := ui.Column(c).FillWidth().Padding(22).Gap(theme.Space16)
+		if glassShell {
+			body.MinWidth(0).Padding(theme.ModalPad).Gap(theme.GlassGroupGap)
+		}
+		body.Children(func() {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
 				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
@@ -806,7 +873,11 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				{model.ExportDOCX, "Word (DOCX)", icons.FileWord},
 				{model.ExportZIP, "ZIP", icons.FileArchive},
 			}
-			ui.Column(c).FillWidth().Gap(8).Children(func() {
+			formatGroup := ui.Column(c).FillWidth().Gap(theme.Space8)
+			if glassShell {
+				internalui.GroupCardSurface(formatGroup).MinWidth(0).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+			}
+			formatGroup.Children(func() {
 				ui.Text(c, theme.Tr("导出格式", "Format")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
 				ui.Row(c).FillWidth().Wrap().Gap(8).Children(func() {
 					for _, item := range formats {
@@ -830,37 +901,51 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				})
 			})
 
-			// Theme & Metadata options.
-			themeIdx := 0
-			switch m.exportTheme {
-			case "light":
-				themeIdx = 1
-			case "dark":
-				themeIdx = 2
-			}
-			dialogRow(c, theme.Tr("导出主题", "Theme"), func() {
-				if internalui.SegmentedControl(c, "export-theme-seg", &themeIdx, []internalui.SegmentOption{
-					{Label: theme.Tr("跟随当前", "Current")},
-					{Label: theme.Tr("浅色", "Light")},
-					{Label: theme.Tr("深色", "Dark")},
-				}) {
-					m.exportTheme = []string{"current", "light", "dark"}[themeIdx]
+			// Theme and metadata belong with the output path.
+			renderOutputOptions := func() {
+				themeIdx := 0
+				switch m.exportTheme {
+				case "light":
+					themeIdx = 1
+				case "dark":
+					themeIdx = 2
 				}
-			})
-			dialogRow(c, theme.Tr("包含前置元数据", "Include Frontmatter"), func() {
-				internalui.TogglePill(c, "export-include-meta", theme.Tr("包含元数据", "Include Frontmatter"), &m.exportIncludeMeta, false)
-			})
+				dialogRow(c, theme.Tr("导出主题", "Theme"), func() {
+					if internalui.SegmentedControl(c, "export-theme-seg", &themeIdx, []internalui.SegmentOption{
+						{Label: theme.Tr("跟随当前", "Current")},
+						{Label: theme.Tr("浅色", "Light")},
+						{Label: theme.Tr("深色", "Dark")},
+					}) {
+						m.exportTheme = []string{"current", "light", "dark"}[themeIdx]
+					}
+				})
+				dialogRow(c, theme.Tr("包含前置元数据", "Include Frontmatter"), func() {
+					internalui.TogglePill(c, "export-include-meta", theme.Tr("包含元数据", "Include Frontmatter"), &m.exportIncludeMeta, false)
+				})
 
-			// Output path.
-			ui.Column(c).FillWidth().Gap(6).Children(func() {
-				ui.Text(c, theme.Tr("输出路径", "Output Path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-				in := ui.TextInput(c.Key("export-out-path"), &m.exportOutPath).
-					Placeholder("note.md").PlaceholderColor(pal.Placeholder).Label(theme.Tr("输出路径", "Output Path")).FillWidth()
-				internalui.Probe(in, "export-out-path")
-				if in.Submitted() {
-					m.runExport()
-				}
-			})
+				// Output path.
+				ui.Column(c).FillWidth().Gap(6).Children(func() {
+					ui.Text(c, theme.Tr("输出路径", "Output Path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+					in := ui.TextInput(c.Key("export-out-path"), &m.exportOutPath).
+						Placeholder("note.md").PlaceholderColor(pal.Placeholder).Label(theme.Tr("输出路径", "Output Path")).FillWidth()
+					if glassShell {
+						internalui.GlassControlSurface(in, in.Hovered(), false, in.Focused())
+						if in.Focused() {
+							in.Border(0.5, pal.Accent)
+						}
+					}
+					internalui.Probe(in, "export-out-path")
+					if in.Submitted() {
+						m.runExport()
+					}
+				})
+			}
+			if glassShell {
+				outputGroup := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8)
+				internalui.GroupCardSurface(outputGroup).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).Children(renderOutputOptions)
+			} else {
+				renderOutputOptions()
+			}
 
 			// Footer status + action.
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(10).Children(func() {

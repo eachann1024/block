@@ -966,18 +966,20 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 		})
 
 		// Metrics bar (Storage, Memory RSS, CPU, Scan time).
-		metricsBar := ui.Row(c.Key("perf-metrics")).FillWidth().MinHeight(38).Wrap().Gap(12).
+		metricsBar := ui.Row(c.Key("perf-metrics")).MinHeight(38).Wrap().Gap(12).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween)
 		if theme.GlassShellEnabled() {
-			g := pal.Glass(false)
-			metricsBar.Margin(theme.Space12, theme.Space20, 0, theme.Space20).
-				Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).
-				Radius(theme.RadiusMenuG).Background(g.ControlBG).Border(1, g.ControlBorder)
+			internalui.GroupCardSurface(metricsBar).AlignSelf(ui.Stretch).MinWidth(0).Margin(theme.Space12, theme.Space20, 0, theme.Space20).
+				Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 		} else {
-			metricsBar.Padding(6, 20).Background(pal.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+			metricsBar.FillWidth().Padding(6, 20).Background(pal.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
 		}
 		metricsBar.Children(func() {
-			ui.Row(c).Gap(20).Wrap().AlignItems(ui.Center).Children(func() {
+			totals := ui.Row(c).Gap(theme.Space20).Wrap().AlignItems(ui.Center)
+			if theme.GlassShellEnabled() {
+				totals.MinWidth(0).Shrink(1)
+			}
+			totals.Children(func() {
 				perfMetric(c, theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
 				perfMetric(c, theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
 				perfMetric(c, "CPU", fmt.Sprintf("%.1f%%", cpu))
