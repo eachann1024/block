@@ -1,10 +1,82 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T11:32:40.209Z",
-  "latest_version": "1.0.1008",
-  "latest_tag": "v1.0.1008",
+  "updated_at": "2026-12-02T12:32:18.665Z",
+  "latest_version": "1.0.1009",
+  "latest_tag": "v1.0.1009",
   "releases": [
+    {
+      "version": "1.0.1009",
+      "tag": "v1.0.1009",
+      "published_at": "2026-12-02T12:32:17Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1009",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "标题栏：扩展托盘已整合至页面菜单中，并支持拖拽排序和调整位置。",
+          "导入导出：现已支持在所有主题中自定义页脚水印文字。"
+        ],
+        "improvements": [
+          "AI 对话：玻璃输入框现改为悬浮显示，并移除了底部的滚动遮罩栏。",
+          "AI 对话：优化了玻璃质感模型选择器及单服务商下的界面布局。"
+        ],
+        "fixes": [
+          "编辑器：仅在真正拖动选区或块时才隐藏块把手，消除点击时的闪烁问题。",
+          "设置：打开设置窗口时现在默认显示外观标签页。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Titlebar: The extension tray is now unified into the page menu with support for drag-and-drop reordering and positioning.",
+          "Import & Export: Added support for custom footer watermark text across all themes."
+        ],
+        "improvements": [
+          "AI Chat: The glass input box now floats over the conversation with the bottom scroll mask bar removed.",
+          "AI Chat: Refined the glass model picker and its layout when using a single provider."
+        ],
+        "fixes": [
+          "Editor: Block handles now hide only when actually dragging a selection or block, eliminating flicker on click.",
+          "Settings: Opening Settings now defaults to the Appearance tab."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-macos-arm64.dmg",
+          "size": 25730261,
+          "sha256": "33ebefa54e3da051b9e267523e2109f108f0436eb10dd836351e977c0c0e5949"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-macos-x64.dmg",
+          "size": 27999369,
+          "sha256": "8e9ce8cdddf7548bcbf594f7c26de6249853e7361c037e9278972e2c8b5d490c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-windows-x64-setup.exe",
+          "size": 22924550,
+          "sha256": "8e60cbfb67112e6cc2b7f79f3e72c32491e7f1aa999414278b6287da3cd151ff"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-linux-x64.deb",
+          "size": 18027726,
+          "sha256": "1e4c5a892ab5cbdd6907ce940e433f476be421fe45f9c93c7c5d880ca813bd17"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1009/block-linux-x64.AppImage",
+          "size": 32659960,
+          "sha256": "f1b3d8438b927f34ceddaeb0ef29d1a0f078fb93bf55b884fd366c08de0064e4"
+        }
+      ]
+    },
     {
       "version": "1.0.1008",
       "tag": "v1.0.1008",
@@ -166,38 +238,7 @@
           "Themes: Registered bundled UI and editor fonts under Block brand aliases."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1008/block-macos-arm64.dmg",
-          "size": 25709541,
-          "sha256": "14e347abf16ee2085fa958a5a2f072d8a56863663b1b7b824174264dd1460d2c"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1008/block-macos-x64.dmg",
-          "size": 27981326,
-          "sha256": "f696bf85a62aeede32446fba330495f33f45114bd302cf7840fd60e35a8b4fe1"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1008/block-windows-x64-setup.exe",
-          "size": 22901669,
-          "sha256": "5056f4fdb803a05faca15dcf91c01b8e1e684620b7851ee8735087b2aeef877d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1008/block-linux-x64.deb",
-          "size": 18010926,
-          "sha256": "6f949304e30fd1c6b5173f47d36eab58201ca4c2d8e5216ec2429bf8cc7723af"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1008/block-linux-x64.AppImage",
-          "size": 32643576,
-          "sha256": "9007eda82b7a8624d840b519c4c9ac630c3150b1aa43ad52feb9c4322f3b0c57"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1007",
@@ -2000,33 +2041,6 @@
         "other": [
           "Other: Release checks now account for negated ignore rules correctly."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.959",
-      "tag": "v1.0.959",
-      "published_at": "2026-11-27T13:17:56Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.959",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "设置：新增「关于与隐私」设置标签页，并简化了「关于」弹窗。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Settings: The About and Privacy options are now available in a settings tab, and the About modal has been simplified."
-        ],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
