@@ -78,7 +78,7 @@ function buildPlistKeys(version, { markdownExtensions, documentExtensions }) {
     ["CFBundleDevelopmentRegion", "en"],
     ["CFBundleLocalizations", ["en", "zh_CN", "zh_TW", "ja"]],
     ["CFBundleAllowMixedLocalizations", true],
-    ["LSMinimumSystemVersion", "12.0"],
+    ["LSMinimumSystemVersion", "13.0"],
     ["NSHighResolutionCapable", true],
     ["NSHumanReadableCopyright", "Copyright © 2026 Block Contributors"],
     ["NSPrincipalClass", "NSApplication"],

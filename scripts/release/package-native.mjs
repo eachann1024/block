@@ -11,6 +11,8 @@ import { applyReleasePlanVersion, readPackageVersion, ROOT } from "./select-rele
 const RELEASE_DIR = resolve(ROOT, "dist/release");
 const DEB_DEPENDS = [
   "libc6",
+  "libgtk-3-0",
+  "libcairo2",
   "libxkbcommon0",
   "libxkbcommon-x11-0",
   "libxcb1",

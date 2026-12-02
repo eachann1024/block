@@ -120,14 +120,27 @@ type cachedParsedMarkdown struct {
 	ems        float32
 }
 
+type scrollBottomSignature struct {
+	convID          uint64
+	turnCount       int
+	partialLen      int
+	partialThinkLen int
+	partialStepsLen int
+	lastReplyCount  int
+	lastReplyBytes  int
+}
+
 type chatStreamCache struct {
-	convID         uint64
-	lastWidth      float32
-	lastFullscreen bool
-	msgs           []cachedMsgEntry
-	turns          []cachedTurn
-	turnHeights    map[string]float32
-	mdMeta         map[string]cachedParsedMarkdown
+	convID             uint64
+	lastWidth          float32
+	lastFullscreen     bool
+	msgs               []cachedMsgEntry
+	turns              []cachedTurn
+	turnHeights        map[string]float32
+	mdMeta             map[string]cachedParsedMarkdown
+	lastScrollSig      scrollBottomSignature
+	lastScrollSigValid bool
+	lastScrollContentH float32
 }
 
 func newChatStreamCache() *chatStreamCache {
@@ -457,6 +470,25 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 		c.lastScrollMaxY = 0
 		c.scrollToBottom = convID != 0
 		c.scrollToBottomForce = convID != 0
+		c.streamCache.lastScrollSigValid = false
+		c.streamCache.lastScrollContentH = 0
+	}
+	lastScrollSig := c.streamCache.lastScrollSig
+	lastScrollSigValid := c.streamCache.lastScrollSigValid
+	lastScrollContentH := c.streamCache.lastScrollContentH
+	scrollSig := scrollBottomSignature{
+		convID:          convID,
+		turnCount:       len(turns),
+		partialLen:      len(partial),
+		partialThinkLen: len(partialThink),
+		partialStepsLen: len(partialSteps),
+	}
+	if len(turns) > 0 {
+		lastTurn := &turns[len(turns)-1]
+		scrollSig.lastReplyCount = len(lastTurn.replies)
+		for _, rep := range lastTurn.replies {
+			scrollSig.lastReplyBytes += len(rep.content)
+		}
 	}
 	wasRevealing := chrome != nil && chrome.lastReplyRevealing
 	if chrome != nil {
@@ -535,6 +567,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 
 		scroll.Children(func() {
 			skipScrollBottom := false
+			contentH := float32(0)
 			m := chatMetricsFor(fullscreen)
 			if glassEdges {
 				m.padTop += theme.GlassTitlebarHeight
@@ -559,7 +592,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 					return
 				}
 
-				const virtualizeThreshold = 20
+				const virtualizeThreshold = 8
 				contentW := panelW - 2*m.padX
 				if fullscreen {
 					winW, _ := cUI.Size()
@@ -578,7 +611,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 						!turnStreaming &&
 						!t.hasInteractive &&
 						!expandedSnap[t.key] &&
-						(h > 0 || (scrollY > overscan && ti < len(turns)-12))
+						(h > 0 || (scrollY > overscan && ti < len(turns)-4))
 					if canVirtualize {
 						phH := h
 						if phH <= 0 {
@@ -677,17 +710,30 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 						curY += t.estimateHeight(m, contentW)
 					}
 				}
+				contentH = curY
 			})
 			anchor := ui.Box(cUI.Key("ai-chat-bottom")).Height(0)
 			if needScrollBottom && !skipScrollBottom {
-				var scrollAnim *ui.Animation
-				if (streaming || (chrome != nil && chrome.lastReplyRevealing)) && !forceScrollBottom {
-					scrollAnim = streamingScrollAnimation()
+				revealing := chrome != nil && chrome.lastReplyRevealing
+				sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
+				revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
+				if forceScrollBottom || sigChanged || revealHeightChanged {
+					var scrollAnim *ui.Animation
+					if (streaming || revealing) && !forceScrollBottom {
+						scrollAnim = streamingScrollAnimation()
+					}
+					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
+						Block:     ui.ScrollEnd,
+						Animation: scrollAnim,
+					})
+					c.mu.Lock()
+					if c.streamCache != nil && c.streamCache.convID == convID {
+						c.streamCache.lastScrollSig = scrollSig
+						c.streamCache.lastScrollSigValid = true
+						c.streamCache.lastScrollContentH = contentH
+					}
+					c.mu.Unlock()
 				}
-				anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-					Block:     ui.ScrollEnd,
-					Animation: scrollAnim,
-				})
 			}
 		})
 	})

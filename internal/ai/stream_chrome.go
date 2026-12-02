@@ -352,7 +352,7 @@ func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bo
 				{Color: baseBorder.Alpha(0), At: 1.00},
 			},
 		})
-		p.AnimationFrameRate(60)
+		p.AnimationFrame()
 	})
 }
 
