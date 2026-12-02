@@ -1122,8 +1122,8 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected list-guide-%d-0 on nested list item", nestedID)
 		}
 
-		// 5-state semantic Callout dropdown (`callout-pill` -> `callout-opt-3` Warning)
-		if err := clickTarget(tt, "callout-pill"); err != nil {
+		// 5-state semantic Callout dropdown (`callout-icon` -> `callout-opt-3` Warning)
+		if err := clickTarget(tt, "callout-icon"); err != nil {
 			return "", err
 		}
 		if _, ok := blockui.TargetBounds("callout-kind-menu"); !ok {
@@ -1495,7 +1495,6 @@ func RunAll(baseTempDir string) (*Report, error) {
 			"tree-row:" + jitterNote,
 			"tab:" + jitterNote,
 			"callout-icon",
-			"callout-pill",
 		}
 		for _, blk := range sess.Doc().Blocks {
 			trackedProbes = append(trackedProbes, fmt.Sprintf("block-%d", blk.ID))

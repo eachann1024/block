@@ -1578,7 +1578,7 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 		curKind = model.CalloutNote
 	}
 
-	trigger, ok := s.overlayBtnBounds(fmt.Sprintf("callout-pill-%d", b.ID))
+	trigger, ok := s.overlayBtnBounds(fmt.Sprintf("callout-icon-%d", b.ID))
 	if !ok {
 		trigger = s.blockRectValue(b.ID)
 	}

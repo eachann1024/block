@@ -1528,8 +1528,8 @@ func TestCalloutFiveStateHeaderMenuAndImageResize(t *testing.T) {
 	s.FocusBlock(0)
 	tt := ui.NewTester(makeSessionView(s, false), 900, 700)
 
-	// Open 5-state Callout menu via header pill click.
-	clickProbe(t, tt, "callout-pill")
+	// Open 5-state Callout menu via header icon click.
+	clickProbe(t, tt, "callout-icon")
 	if _, ok := appUi.TargetBounds("callout-kind-menu"); !ok {
 		t.Fatalf("expected callout-kind-menu open")
 	}

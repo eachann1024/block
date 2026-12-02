@@ -1339,7 +1339,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 		wrap.Padding(s.scale(6), s.scale(12)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
 	} else if b.Kind == model.BlockCallout {
 		st := calloutTone(b.Callout, dark)
-		wrap.Padding(s.scale(38), s.scale(16), s.scale(12), s.scale(44)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
+		wrap.Padding(s.scale(10), s.scale(16), s.scale(10), s.scale(44)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
 	} else if qDepth > 0 {
 		qStep := s.scale(16)
 		qBarW := max(2, s.scale(3))
@@ -1365,8 +1365,10 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 				curKind = model.CalloutNote
 			}
 			cBtnSz := s.scale(26)
-			hdr := ui.Row(c.Key("callout-hdr")).Absolute().Top(s.scale(7)).Left(s.scale(10)).Height(cBtnSz).
-				Gap(s.scale(3)).AlignItems(ui.Center)
+			// 图标与首行文字垂直居中对齐
+			hdrTop := s.scale(10) + (fontSize*lh-cBtnSz)/2
+			hdr := ui.Row(c.Key("callout-hdr")).Absolute().Top(hdrTop).Left(s.scale(10)).Height(cBtnSz).
+				AlignItems(ui.Center)
 			hdr.Children(func() {
 				toggleMenu := func() {
 					if readOnly {
@@ -1385,8 +1387,9 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 						}
 					}
 				}
-				iconBtn := ui.ButtonBase(c.Key(fmt.Sprintf("callout-icon-%d", b.ID))).Size(cBtnSz, cBtnSz).Center().
-					Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(theme.Tr("点击切换标注类型", "Click to switch callout type"))
+				iconID := fmt.Sprintf("callout-icon-%d", b.ID)
+				iconBtn := ui.ButtonBase(c.Key(iconID)).Size(cBtnSz, cBtnSz).Center().
+					Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(calloutLabel(curKind))
 				iconHovered := iconBtn.Hovered()
 				iconPressed := iconBtn.Pressed()
 				iconBG, iconBD := ui.Transparent, ui.Transparent
@@ -1403,31 +1406,8 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 					icons.DrawAnimated(c, icons.Callout, s.scale(16), calloutIC, open || iconHovered || iconPressed)
 				})
 				appUi.Probe(iconBtn, "callout-icon")
+				s.recordOverlayBtn(iconID, iconBtn)
 				if iconBtn.Clicked() {
-					toggleMenu()
-				}
-
-				pillID := fmt.Sprintf("callout-pill-%d", b.ID)
-				pillBtn := ui.ButtonBase(c.Key(pillID)).Height(cBtnSz).PaddingX(s.scale(4)).Gap(s.scale(4)).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(calloutLabel(curKind))
-				pillHovered := pillBtn.Hovered()
-				pillPressed := pillBtn.Pressed()
-				pillBG, pillBD := ui.Transparent, ui.Transparent
-				if open {
-					pillBG, pillBD = pal.Paper, st.Accent
-				} else if pillHovered || pillPressed {
-					pillBG, pillBD = pal.Paper, st.Border
-				}
-				appUi.AnimateSurfaceColors(pillBtn, pillBG, pillBD, true)
-				appUi.TactileCard(pillBtn, pillHovered, pillPressed, open, false)
-				pillBtn.Children(func() {
-					ui.Text(c, calloutLabel(curKind)).FontSize(s.scale(14)).FontWeight(theme.WeightTitle).TextColor(st.Text).SingleLine()
-					icons.DrawAnimated(c, icons.TbChevron, s.scale(theme.IconInline), pal.TintedIconColors(st.Text), open || pillHovered || pillPressed)
-				})
-				appUi.Probe(pillBtn, pillID)
-				appUi.Probe(pillBtn, "callout-pill")
-				s.recordOverlayBtn(pillID, pillBtn)
-				if pillBtn.Clicked() {
 					toggleMenu()
 				}
 			})
