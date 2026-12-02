@@ -28,6 +28,7 @@ type PluginNavEntry struct {
 	CountText     string
 	UpdateCount   int
 	DisabledLabel string
+	Delisted      bool
 	Beta          bool
 	Lit           bool
 	StatusDot     bool

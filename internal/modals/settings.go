@@ -728,6 +728,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									} else if isPlugin && ent.HasError {
 										ui.Text(c, theme.Tr("失败", "Failed")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 											TextColor(pal.Danger).SingleLine().Shrink(0)
+									} else if isPlugin && ent.Delisted {
+										ui.Row(c).Height(theme.Space20).PaddingX(theme.Space8).Gap(theme.Space6).
+											AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.WarningSurface).Shrink(0).Children(func() {
+											ui.Box(c).Width(theme.UpdaterBadgeDotSize).Height(theme.UpdaterBadgeDotSize).
+												Radius(theme.RadiusPill).Background(pal.Warning)
+											ui.Text(c, theme.Tr("已下架", "Delisted")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+												FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine().Shrink(0)
+										})
 									} else if disabled {
 										status := ent.DisabledLabel
 										if status == "" {
@@ -2197,8 +2205,9 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					if curRows > 0 {
 						curListH = min(float32(min(curRows, 7))*fontPickerRowH, listCapH)
 					}
-					nx, ny := internalui.ResolveOrigin(spec, popW, min(curListH+54, maxH), winW, winH)
-					panel.Left(nx).Top(ny)
+					npl := internalui.ResolvePlacement(spec, popW, min(curListH+54, maxH), winW, winH)
+					panel.Left(npl.X).Top(npl.Y)
+					internalui.ApplyPlacementMotion(panel, npl)
 				}
 				in.OnTextKey(func(k ui.TextKey) bool {
 					hasDef := role == "body" && strings.TrimSpace(m.fontQuery) == ""

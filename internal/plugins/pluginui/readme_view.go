@@ -20,6 +20,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	storedata "block/store"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -466,6 +467,9 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 					}
 					if storeAppIsBeta(entry, installedApp, isInstalled) {
 						bui.BetaBadge(c, true)
+					}
+					if storedata.Blocklisted(entry.ID, entry.Repo) || (catalog != nil && !inCatalog && isInstalled) {
+						bui.DelistedBadge(c, true)
 					}
 				})
 				if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {

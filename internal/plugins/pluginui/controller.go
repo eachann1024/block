@@ -10,6 +10,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	storedata "block/store"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -258,6 +259,7 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 			TabID:         modals.TabPluginPrefix + app.Manifest.ID,
 			Title:         app.Manifest.Name.Resolve(locale),
 			Beta:          app.Manifest.Beta,
+			Delisted:      storedata.Blocklisted(app.Manifest.ID, app.Manifest.Repo),
 			Lit:           lit,
 			Starting:      starting,
 			StatusDot:     app.Enabled,
@@ -368,17 +370,18 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 		})
 		return
 	}
+	delisted := storedata.Blocklisted(inst.Manifest.ID, inst.Manifest.Repo)
 	if !inst.Manifest.HasSettingsPage() {
 		if onSelectTab != nil {
 			c.openInstalledPluginReadme(inst)
 			onSelectTab(modals.TabAppStore)
 			return
 		}
-		renderPluginDormantOverview(ctx, c, inst)
+		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 		return
 	}
 	if !inst.Enabled {
-		renderPluginDormantOverview(ctx, c, inst)
+		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 		return
 	}
 
@@ -390,8 +393,11 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 	}
 	ui.Column(ctx.Key("plugin-tab-body-" + pluginID)).FillWidth().MinWidth(0).Gap(tabGap).Children(func() {
 		if vs.Page == nil {
-			renderPluginDormantOverview(ctx, c, inst)
+			renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 			return
+		}
+		if delisted {
+			renderPluginDelistedBanner(ctx, c, inst, onSelectTab)
 		}
 
 		if vs.Page.RefreshIntervalMs > 0 {
@@ -414,6 +420,50 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 	})
 }
 
+func renderPluginDelistedBanner(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
+	pal := theme.Ocean()
+	pluginID := inst.Manifest.ID
+	uninstBusy := ctrl.sup.IsPluginUninstalling(pluginID)
+	bannerRadius := theme.RadiusXL
+	if theme.GlassShellEnabled() {
+		bannerRadius = theme.RadiusMenuG
+	}
+	ui.Row(ctx.Key("plugin-delisted-banner-"+pluginID)).FillWidth().MinWidth(0).
+		Padding(theme.CardPadY, theme.CardPadX).Gap(theme.Space12).AlignItems(ui.Center).
+		Radius(bannerRadius).Background(pal.WarningSurface).Border(1, pal.Warning).Children(func() {
+		ui.Box(ctx).Width(theme.HeightLarge).Height(theme.HeightLarge).Shrink(0).
+			Radius(theme.RadiusLG).Background(pal.Card).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			icons.Draw(ctx, icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
+		})
+		ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+			ui.Text(ctx, theme.Tr("该插件已下架", "This plugin has been delisted")).
+				FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Text(ctx, theme.Tr("商店不再提供此插件的更新与支持，建议卸载", "No longer available or maintained in the App Store. Uninstalling is recommended.")).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		})
+		label := theme.Tr("卸载", "Uninstall")
+		if uninstBusy {
+			label = theme.Tr("卸载中…", "Uninstalling…")
+		}
+		btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+			ID:       "plugin-delisted-uninstall-" + pluginID,
+			Label:    label,
+			Style:    bui.ButtonDanger,
+			Disabled: uninstBusy,
+			Loading:  uninstBusy,
+			Height:   theme.HeightControl,
+		})
+		if btn.Clicked() && !uninstBusy {
+			ctrl.uninstallPlugin(pluginID, func() {
+				if onSelectTab != nil {
+					onSelectTab(modals.TabAppStore)
+				}
+			})
+		}
+	})
+}
+
 func pluginUpdateRequiredLabel() string {
 	return theme.Tr("需要更新", "Update required")
 }
@@ -423,7 +473,7 @@ func renderPluginUpdateRequired(ctx *ui.Context) {
 		TextColor(theme.Ocean().Warning).SingleLine().Shrink(0)
 }
 
-func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp) {
+func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
 	pal := theme.Ocean()
 	locale := ctrl.sup.Locale()
 	summary := strings.TrimSpace(inst.Manifest.Summary.Resolve(locale))
@@ -446,6 +496,9 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 
 	ui.Column(ctx.Key("plugin-dormant-wrap-" + inst.Manifest.ID)).FillWidth().MinWidth(0).
 		Gap(theme.SettingsSectionGap).Transition(bui.SurfaceStageTransition()).Children(func() {
+		if storedata.Blocklisted(inst.Manifest.ID, inst.Manifest.Repo) {
+			renderPluginDelistedBanner(ctx, ctrl, inst, onSelectTab)
+		}
 		if !inst.Enabled {
 			appName := strings.TrimSpace(inst.Manifest.Name.Resolve(locale))
 			bannerTitle := theme.Tr("插件已停用", "Plugin disabled")

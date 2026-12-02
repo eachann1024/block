@@ -105,6 +105,15 @@ func ChipSurface(el ui.Element, active bool) ui.Element {
 
 // BetaBadge renders an Ocean Paper borderless "Beta" status pill for preview plugins/features.
 func BetaBadge(c *ui.Context, compact bool) {
+	warningStatusPill(c, "Beta", compact)
+}
+
+// DelistedBadge renders a warning status pill for installed plugins removed from the App Store.
+func DelistedBadge(c *ui.Context, compact bool) {
+	warningStatusPill(c, theme.Tr("已下架", "Delisted"), compact)
+}
+
+func warningStatusPill(c *ui.Context, label string, compact bool) {
 	pal := theme.Ocean()
 	h := theme.HeightMicro
 	padX := theme.Space8
@@ -122,7 +131,7 @@ func BetaBadge(c *ui.Context, compact bool) {
 		badge.Background(pal.WarningSurface)
 	}
 	badge.Children(func() {
-		ui.Text(c, "Beta").
+		ui.Text(c, label).
 			FontSize(theme.FontMeta).
 			FixedLineHeight(theme.LineMeta).
 			FontWeight(theme.WeightRegular).
