@@ -1,10 +1,76 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T14:20:01.308Z",
-  "latest_version": "1.0.1012",
-  "latest_tag": "v1.0.1012",
+  "updated_at": "2026-12-02T15:18:32.546Z",
+  "latest_version": "1.0.1013",
+  "latest_tag": "v1.0.1013",
   "releases": [
+    {
+      "version": "1.0.1013",
+      "tag": "v1.0.1013",
+      "published_at": "2026-12-02T15:18:31Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1013",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI 对话：收紧了对话轮次虚拟化与滚动锚点保护机制以提升滚动稳定性，并对齐了 macOS 与 Linux 的打包依赖。",
+          "设置：放宽了设置页顶部玻璃胶囊的左右内边距，并恢复了设置正文的宽度。",
+          "界面：精简了动画开销，缓存了配色与标签页状态，并减少了不必要的界面重绘。",
+          "编辑器：为长表格启用了虚拟化渲染，预计算了单元格偏移量，并限制了 CSV 解析范围以提升大表格性能。",
+          "思维导图与导出：缓存了思维导图布局，预热了主题缩略图，并对导出时的水印更新增加了防抖处理。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "AI Chat: Tightened message turn virtualization and scroll-anchor guards for more stable scrolling, and aligned macOS and Linux package dependencies.",
+          "Settings: Widened the horizontal padding of the top glass capsule in Settings and restored the settings body width.",
+          "Interface: Lightened animations, cached palettes and tabs, and reduced unnecessary frame rebuilds for smoother rendering.",
+          "Editor: Virtualized tall tables, precomputed cell offsets, and bounded CSV parsing to improve large-table performance.",
+          "Mind Map & Export: Cached mind map layouts, prewarmed theme thumbnails, and debounced watermark updates."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-macos-arm64.dmg",
+          "size": 25759205,
+          "sha256": "d5cb6efd9c24151f242c798f8a13d2b621a3ea0d543f5bb77907b445103d2cdb"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-macos-x64.dmg",
+          "size": 28041990,
+          "sha256": "86ab29db6ee0ebc3cb1ffc8cc4aa7216362252195249e6113b25a008f0232d7f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-windows-x64-setup.exe",
+          "size": 22954259,
+          "sha256": "6027ab4fb9c6ed445b7a329f8aca36eb1de257f23f33100e9d7fcf7a9f62b765"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-linux-x64.deb",
+          "size": 18046362,
+          "sha256": "46b897cbfed121b7b60a0c877858a7c95731853a405b289b44dad220d5d47a33"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1013/block-linux-x64.AppImage",
+          "size": 32700920,
+          "sha256": "61e7ba4f5f4a4b6550d402e15470da9ff6c1bee7d6a7b4aff8369f669e72adb1"
+        }
+      ]
+    },
     {
       "version": "1.0.1012",
       "tag": "v1.0.1012",
@@ -34,38 +100,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-macos-arm64.dmg",
-          "size": 25742572,
-          "sha256": "aec0d040623e8c75fdbb278dc7bb57befc0d4e14cc3ba9b77012da2c5c01583d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-macos-x64.dmg",
-          "size": 28018806,
-          "sha256": "d5f835f8625f36c99a1865fa4ac3d424b04bbb53fcdec26b6151e98ef5d4a4c6"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-windows-x64-setup.exe",
-          "size": 22946905,
-          "sha256": "fb6adff9aa30f30ecef88a2d47135c8966e91a32e1a46fb08aabcf651f1e6796"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-linux-x64.deb",
-          "size": 18025724,
-          "sha256": "5d1532904fc78365e74194489bb15d16a2101765a60c5bb2867f0572cd0cb8a8"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1012/block-linux-x64.AppImage",
-          "size": 32684536,
-          "sha256": "9abd35b5689564da82847c8dd5edec1e3817ea75021e7e2c5c677a8c83aa3b2b"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1011",
@@ -2018,51 +2053,6 @@
           "Editor: Treemap middle layers now maintain a minimum height based on their content and clip overflow to prevent text from spilling out.",
           "Editor: The detail list now keeps a consistent height based on the tallest category, preventing it from shifting when hovering between categories.",
           "Editor: Treemap bottom row items are wider and wrap three per row; compact size formatting prevents values from being cut off."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.963",
-      "tag": "v1.0.963",
-      "published_at": "2026-11-27T15:22:47Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.963",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件：启用的插件可以排除工作区目录，避免扫描其中的文件。",
-          "工作区：Block 会跟踪移出应用的文件夹，并在应用重新获得焦点或唤醒时同步。",
-          "插件商店：开发者条目会链接到文档首页，AI 功能也会在悬停时显示提示。"
-        ],
-        "improvements": [
-          "插件商店：商店插画改用仓库素材和共享目录数据。",
-          "应用：退出过程更加顺畅，状态更新对界面响应的影响也更小。",
-          "插件商店：现在会优先从 jsDelivr 加载插画。"
-        ],
-        "fixes": [
-          "表格：跨单元格拖动选择时不再闪烁。",
-          "插件商店：现在可以正确显示打包内置的图标，精选列表也更加简洁。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugins: Enabled plugins can exclude workspace directories from file scanning.",
-          "Workspace: Block tracks folders moved outside the app and syncs them when the app regains focus or wakes.",
-          "Plugin Store: Developer entries link to the documentation home, and AI features show a hint on hover."
-        ],
-        "improvements": [
-          "Plugin Store: Store artwork now comes from repository assets and shared catalog data.",
-          "App: Quitting is more responsive, and state updates cause less delay in the interface.",
-          "Plugin Store: Artwork now loads from jsDelivr first."
-        ],
-        "fixes": [
-          "Tables: Drag selections no longer flicker when crossing cells.",
-          "Plugin Store: Packaged icons now display correctly, and the featured list is simpler."
         ],
         "other": []
       },
