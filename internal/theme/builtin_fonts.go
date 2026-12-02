@@ -10,13 +10,15 @@ import (
 // DefaultCodeFontName is the family name of the bundled JetBrains Mono font.
 const DefaultCodeFontName = "JetBrains Mono"
 
-// DefaultUIFontName is the family name of the bundled Geist font used for
-// chrome: sidebar, title bar, menus, settings, and buttons.
-const DefaultUIFontName = "Geist"
+// DefaultUIFontName is the in-app brand alias the bundled Geist faces are
+// registered under for chrome: sidebar, title bar, menus, settings, and
+// buttons. Font files and their OFL notice ship unmodified.
+const DefaultUIFontName = "Block UI"
 
-// DefaultEditorFontName is the family name of the bundled Inter font used
-// for editor body text in the default sans-serif mode.
-const DefaultEditorFontName = "Inter"
+// DefaultEditorFontName is the in-app brand alias the bundled Inter faces are
+// registered under for editor body text in the default sans-serif mode.
+// Font files and their OFL notice ship unmodified.
+const DefaultEditorFontName = "Block Sans"
 
 // Bundled JetBrains Mono v2.304 static weights (SIL Open Font License 1.1).
 var builtinCodeFontPaths = []string{
