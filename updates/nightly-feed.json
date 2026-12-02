@@ -1,10 +1,84 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T07:11:34.259Z",
-  "latest_version": "1.0.1002",
-  "latest_tag": "v1.0.1002",
+  "updated_at": "2026-12-02T07:38:18.797Z",
+  "latest_version": "1.0.1003",
+  "latest_tag": "v1.0.1003",
   "releases": [
+    {
+      "version": "1.0.1003",
+      "tag": "v1.0.1003",
+      "published_at": "2026-12-02T07:38:18Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1003",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "编辑器：浮层恢复真实毛玻璃效果，分组卡片留有间距，更多界面适配了玻璃效果。",
+          "导出：切换选项时保留原有预览并缓存渲染结果，同时扩大图片解码缓存。",
+          "标签栏：标签按可用宽度展开，收起面板后不再留下多余边距。",
+          "顶栏：胶囊采用折射玻璃效果，路径条与顶栏对齐，插件角标增加描边，并改善了玻璃效果的可读性和正文滚动淡出效果。",
+          "侧边栏：透明窗口下的装饰显示得更清晰。"
+        ],
+        "fixes": [
+          "外部路径条：弹性子项现在会保留最小宽度。",
+          "导出：导出文档时会隐藏粘贴或生成图片的占位图注，例如“image”和文件名。",
+          "提示气泡：移除了提示气泡底部的灰带。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Editor: Floating panels now use true frosted glass, grouped cards have clearer spacing, and glass styling is applied across more interfaces.",
+          "Export: Switching export options preserves the previous preview, rendered results are cached, and image decoding uses a larger cache.",
+          "Tabs: Tabs expand to use the available width, and collapsed panels no longer leave extra spacing.",
+          "Title Bar: The capsule uses refractive glass, the path bar aligns with the title bar, plugin badges have outlines, and glass readability and scrolling fade effects are improved.",
+          "Sidebar: Decorative elements are clearer on transparent windows."
+        ],
+        "fixes": [
+          "External Path Bar: Flexible items now retain a minimum width.",
+          "Export: Placeholder captions for pasted or generated images, such as “image” and filenames, are hidden in exported documents.",
+          "Tooltips: The gray strip at the bottom of tooltip bubbles has been removed."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-macos-arm64.dmg",
+          "size": 25344238,
+          "sha256": "f25f8f70c14a040b866c5b0f3c3ead34a02cc8972bce49851dc9781679b63619"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-macos-x64.dmg",
+          "size": 27536729,
+          "sha256": "59a07e4c405d885e5f0cf3b17e404ce68df6bf3e21ec3934a38871485fb870e5"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-windows-x64-setup.exe",
+          "size": 22527499,
+          "sha256": "33097294b0e4eee38b6818b369b46b009918f3fce672ede926aeafc1821bc6e7"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-linux-x64.deb",
+          "size": 17710128,
+          "sha256": "636bf01885290b6292fc86f14fe0135fb70baf24f2fcdf3b216d2d139a1965d4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-linux-x64.AppImage",
+          "size": 32315896,
+          "sha256": "3b6a8c305879cb7df5921de1ab50043f7432d645dcf277cf2d2a3ce8f01d39cd"
+        }
+      ]
+    },
     {
       "version": "1.0.1002",
       "tag": "v1.0.1002",
@@ -40,38 +114,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-macos-arm64.dmg",
-          "size": 25299254,
-          "sha256": "9b1a8c3cf5edea0cc1eafa72160d2a791399ac15539e7d1e49b6e0f43b6563f1"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-macos-x64.dmg",
-          "size": 27513588,
-          "sha256": "382f0414a0ce50e0540ea232753a04587f8a76e4c2d01e0bc5fd72210e4433b8"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-windows-x64-setup.exe",
-          "size": 22519723,
-          "sha256": "5883ad4860afaf361d614a12ef22bee793987c9c44a6e2a89d073474fb4c759d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-linux-x64.deb",
-          "size": 17683400,
-          "sha256": "f5f8aab6272ccd453446855cd57dac96a0fd984ed0e655b1447a5237c3b7023c"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1002/block-linux-x64.AppImage",
-          "size": 32283128,
-          "sha256": "9a39b731c43826ca8bff1979904a8494e2d067457bdb8a1a1a9aaf3c981b97c7"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1001",
@@ -1854,33 +1897,6 @@
         "fixes": [
           "Editor: Fixed text selection inconsistencies across soft-wrapped lines and unified tab character widths across platforms.",
           "Source Mode: Unified code font fallback behavior across operating systems and fixed an issue with tab arrow state observation."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.952",
-      "tag": "v1.0.952",
-      "published_at": "2026-11-27T08:18:38Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.952",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "编辑器：修复了滚动时可能导致应用崩溃的问题。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Editor: Scrolling no longer causes the application to crash."
         ],
         "other": []
       },
