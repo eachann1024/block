@@ -1,73 +1,77 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T17:46:41.017Z",
-  "latest_version": "1.0.1016",
-  "latest_tag": "v1.0.1016",
+  "updated_at": "2026-12-02T18:14:53.370Z",
+  "latest_version": "1.0.1017",
+  "latest_tag": "v1.0.1017",
   "releases": [
     {
-      "version": "1.0.1016",
-      "tag": "v1.0.1016",
-      "published_at": "2026-12-02T17:46:40Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1016",
+      "version": "1.0.1017",
+      "tag": "v1.0.1017",
+      "published_at": "2026-12-02T18:14:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1017",
       "prerelease": true,
       "channel": "nightly",
       "zh": {
         "highlights": "",
         "new": [
-          "插件商店：下架 block-file-icons，并为已安装的下架插件显示已下架标识与卸载引导。"
+          "插件商店：下架 block-file-icons 插件，并为已安装的下架插件显示已下架标识与卸载引导。"
         ],
-        "improvements": [],
+        "improvements": [
+          "全屏模式：统一为全窗沉浸布局，思维导图全屏铺满整窗且顶部栏与窗口控制按钮同行，预览顶栏拆分为左右胶囊并将关闭按钮移至左侧。"
+        ],
         "fixes": [
-          "编辑器：清除继承的 UI 字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
-          "标题栏：在玻璃胶囊与下方弹出菜单之间留出 6px 的呼吸空隙。",
-          "界面：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
+          "编辑器：清除根节点继承的界面字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
+          "标题栏：为玻璃胶囊下方弹出的菜单留出 6px 间距。",
+          "界面外观：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
         ],
         "other": []
       },
       "en": {
         "highlights": "",
         "new": [
-          "Plugin Store: Delisted block-file-icons and added a delisted badge with uninstall guidance for already-installed delisted plugins."
+          "Plugin Store: Delisted the block-file-icons plugin and added a delisted badge with uninstall guidance for installed delisted plugins."
         ],
-        "improvements": [],
+        "improvements": [
+          "Fullscreen: Unified fullscreen into a full-window immersive layout, expanding the mind map across the whole window with its header aligned with the window controls, and splitting the preview top bar into left and right capsules with the close button moved to the left."
+        ],
         "fixes": [
-          "Editor: Fixed an issue where Inter characters rendered as boxes in embedded views by clearing inherited UI font features.",
-          "Titlebar: Added a 6px spacing gap between the glass pill and the popup menu below it.",
-          "Interface: Removed the color band and divider line in the top titlebar of the mind map outline and similar views in glass mode."
+          "Editor: Cleared inherited UI font features on the editor root so Inter characters no longer render as boxes when embedded.",
+          "Title Bar: Added a 6px gap between the glass capsule and popup menus below it.",
+          "Appearance: Removed the top title bar color band and divider line in glass mode for the mind map outline and similar views."
         ],
         "other": []
       },
       "assets": [
         {
           "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-macos-arm64.dmg",
-          "size": 25758610,
-          "sha256": "58137ce26e42cbab1ff16742b71728159bfc10b2f9d2d81c032f7c02687226f0"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-macos-arm64.dmg",
+          "size": 25769032,
+          "sha256": "c27b2a5fc60ee57ec42de3272b98a4aec646e2c5aeeadcb960ca27f408255553"
         },
         {
           "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-macos-x64.dmg",
-          "size": 28038172,
-          "sha256": "d67766f2c69e4c3ec1ca422c792866b2ee8afb49a57edfcdd6ca170e24a1f91c"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-macos-x64.dmg",
+          "size": 28051431,
+          "sha256": "c2d4e7af2bcf6ea54b19e90e19ae13976b035787676651fb0c3ad1a5983a8b60"
         },
         {
           "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-windows-x64-setup.exe",
-          "size": 22955748,
-          "sha256": "85f2e546ab0dda5c63611f145357b46a7bfa8c0939d54104105863160e15c30c"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-windows-x64-setup.exe",
+          "size": 22973066,
+          "sha256": "747773000779fccb7d15b1602eb4a81dfdb165bd7d1143e5bea3283a6e238708"
         },
         {
           "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-linux-x64.deb",
-          "size": 18046694,
-          "sha256": "dc262d0720025f8b2727007d1968860110a72b9ef5ed77cfb816ef6744fa9404"
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-linux-x64.deb",
+          "size": 18064580,
+          "sha256": "a84dc5e81e15efcf7de014cc5b64b5ac89a440da4671c07116597e61423859b6"
         },
         {
           "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1016/block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1017/block-linux-x64.AppImage",
           "size": 32700920,
-          "sha256": "bf5930cf226c6b78953410f1f797816d1a50603ba386ec293ed51a6cd8aeb64a"
+          "sha256": "17db7e07f398c136366ff1210becfb84919e8569c1d71df31d13b7947828224b"
         }
       ]
     },
