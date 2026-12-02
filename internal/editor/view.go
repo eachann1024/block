@@ -832,15 +832,6 @@ func (s *Session) renderBlockRow(c *ui.Context, idx int, readOnly bool) bool {
 	})
 }
 
-func (s *Session) rowLeftX(id model.BlockID) float32 {
-	if r, ok := s.blockRect(id); ok && r.W > 0 {
-		return r.X
-	}
-	outerW := s.outerFlowWidth()
-	flowW := min(s.viewportWidth, outerW)
-	return s.editorRect.X + s.edgeInsetLeft + max((s.viewportWidth-flowW)*0.5, 0)
-}
-
 func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta frameBlockMeta) bool {
 	pal := theme.Ocean()
 	b := &s.doc.Blocks[idx]
@@ -871,18 +862,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	isHovered := !s.IsScrollingForHover(c.Now()) && row.Hovered()
 	isFocused := s.focusedBlock == idx
 	hasBlockFocus := isFocused && isAtomic && (row.FocusWithin() || s.detachedFocus.Focused(c))
-	hasTextFocus := isFocused && !isAtomic && (row.FocusWithin() || s.focusPending)
 	hoveredForHandles := isHovered
-	if isHovered && hasTextFocus && !s.minimal && !readOnly {
-		// The active editor keeps its gutter quiet while the pointer is over text.
-		// Never call row.PointerPosition() here: setting flagTrackPointer on row marks
-		// it interactive in mygo and intercepts clicks/drags meant for editor-canvas.
-		if pt, over := s.windowPointerStatus(); over {
-			hoveredForHandles = pt.X-s.rowLeftX(id) < s.leftContentGutter()
-		} else {
-			hoveredForHandles = false
-		}
-	}
 	isHighlighted := s.jump.block == id && s.jump.row < 0
 	deleteArmed := idx == 0 && s.firstLineDeleteArmed && s.canArmFirstLineDelete()
 
@@ -935,7 +915,7 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。
 	gripMenuOpen := s.blockMenu != nil && s.blockMenu.Mode == menuHandle && s.blockMenu.BlockIdx == idx
 	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
-	showBlankAdd := !s.minimal && !readOnly && showIdleHandles && (hoveredForHandles || (!hasTextFocus && s.hoveredBlock == idx))
+	showBlankAdd := !s.minimal && !readOnly && showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)
 	// A document that is just one blank line keeps its add button visible;
 	// it enters by playing the hover animation once instead of popping in.
 	soloBlank := !s.minimal && !readOnly && len(s.doc.Blocks) == 1 && isPlainEmptyParagraph(b) &&
