@@ -1314,7 +1314,13 @@ func (c *Controller) AddProviderEntry(presetID, name string, proto model.Protoco
 	if proto == "" {
 		proto = model.ProtocolOpenAI
 	}
-	if p := findProviderPreset(presetID); p != nil {
+	if p := managedProviderPreset(presetID); p != nil {
+		proto = p.Protocol
+		trimmedURL = p.BaseURL
+		if trimmedName == "" {
+			trimmedName = theme.Tr(p.Zh, p.En)
+		}
+	} else if p := findProviderPreset(presetID); p != nil {
 		if trimmedName == "" {
 			trimmedName = theme.Tr(p.Zh, p.En)
 		}

@@ -1308,14 +1308,15 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 								ui.Text(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 									FontWeight(theme.WeightRegular).TextColor(pal.Text).
 									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-								if p.Host != "" && (glassShell || secW >= 380) {
+								showHost := !p.KeyOnly && p.Host != "" && (glassShell || secW >= 380)
+								if showHost {
 									host := ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 									if glassShell {
 										host.Grow(1).Basis(0).MinWidth(0)
 									}
 								}
-								if !glassShell || p.Host == "" {
+								if !glassShell || !showHost {
 									ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 								}
 							})
@@ -1631,49 +1632,51 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		detail.Padding(theme.Space2, 0, theme.Space16, indentLeft)
 	}
 	detail.Children(func() {
-		// Protocol
-		protoIdx := 0
-		if p.Protocol == model.ProtocolAnthropic {
-			protoIdx = 1
-		}
-		renderProtoControls := func() {
-			if bui.SettingsSegmented(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
-				{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI 协议", "OpenAI")},
-				{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude 协议", "Claude")},
-			}) {
-				nextProto := model.ProtocolOpenAI
-				if protoIdx == 1 {
-					nextProto = model.ProtocolAnthropic
+		if !p.KeyOnly {
+			// Protocol
+			protoIdx := 0
+			if p.Protocol == model.ProtocolAnthropic {
+				protoIdx = 1
+			}
+			renderProtoControls := func() {
+				if bui.SettingsSegmented(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
+					{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI 协议", "OpenAI")},
+					{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude 协议", "Claude")},
+				}) {
+					nextProto := model.ProtocolOpenAI
+					if protoIdx == 1 {
+						nextProto = model.ProtocolAnthropic
+					}
+					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
+						prof.Protocol = nextProto
+					})
 				}
-				_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
-					prof.Protocol = nextProto
-				})
 			}
-		}
-		renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
+			renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
 
-		// Base URL
-		renderBaseURLInput := func() {
-			u := p.BaseURL
-			var in ui.Element
-			if glassShell {
-				in = bui.TextInput(cUI, &u, bui.TextInputOptions{
-					ID:          "ai-settings-baseurl-" + p.ID,
-					Placeholder: "https://api.example.com/v1",
-					Height:      theme.HeightControl,
-				}).Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
-			} else {
-				in = ui.TextInput(cUI.Key("ai-settings-baseurl-"+p.ID), &u).Grow(1).MinWidth(0).FillWidth().
-					FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
+			// Base URL
+			renderBaseURLInput := func() {
+				u := p.BaseURL
+				var in ui.Element
+				if glassShell {
+					in = bui.TextInput(cUI, &u, bui.TextInputOptions{
+						ID:          "ai-settings-baseurl-" + p.ID,
+						Placeholder: "https://api.example.com/v1",
+						Height:      theme.HeightControl,
+					}).Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
+				} else {
+					in = ui.TextInput(cUI.Key("ai-settings-baseurl-"+p.ID), &u).Grow(1).MinWidth(0).FillWidth().
+						FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
+				}
+				bui.Probe(in, "ai-settings-baseurl")
+				if in.Changed() {
+					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
+						prof.BaseURL = u
+					})
+				}
 			}
-			bui.Probe(in, "ai-settings-baseurl")
-			if in.Changed() {
-				_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
-					prof.BaseURL = u
-				})
-			}
+			renderAISettingsField(cUI, pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
 		}
-		renderAISettingsField(cUI, pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
 
 		// API Key
 		renderAPIKeyControls := func() {
@@ -2124,34 +2127,37 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 			})
 
 			// Stacked full-width fields
+			selManaged := managedProviderPreset(selPreset) != nil
 			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-					nm := draftName
-					nmIn := ui.TextInput(cUI.Key("ai-add-provider-name"), &nm).FillWidth().MinWidth(0).
-						FontSize(theme.FontBody).Placeholder(theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint")).PlaceholderColor(pal.Placeholder)
-					bui.Probe(nmIn, "ai-add-provider-name")
-					if nmIn.Changed() {
-						c.mu.Lock()
-						c.addProvName = nm
-						c.mu.Unlock()
-					}
-				})
+				if !selManaged {
+					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+						nm := draftName
+						nmIn := ui.TextInput(cUI.Key("ai-add-provider-name"), &nm).FillWidth().MinWidth(0).
+							FontSize(theme.FontBody).Placeholder(theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint")).PlaceholderColor(pal.Placeholder)
+						bui.Probe(nmIn, "ai-add-provider-name")
+						if nmIn.Changed() {
+							c.mu.Lock()
+							c.addProvName = nm
+							c.mu.Unlock()
+						}
+					})
 
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-					u := draftURL
-					uIn := ui.TextInput(cUI.Key("ai-add-provider-baseurl"), &u).FillWidth().MinWidth(0).
-						FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
-					bui.Probe(uIn, "ai-add-provider-baseurl")
-					if uIn.Changed() {
-						c.mu.Lock()
-						c.addProvBaseURL = u
-						c.addProvTestOK = false
-						c.addProvTestErr = ""
-						c.mu.Unlock()
-					}
-				})
+					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+						u := draftURL
+						uIn := ui.TextInput(cUI.Key("ai-add-provider-baseurl"), &u).FillWidth().MinWidth(0).
+							FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
+						bui.Probe(uIn, "ai-add-provider-baseurl")
+						if uIn.Changed() {
+							c.mu.Lock()
+							c.addProvBaseURL = u
+							c.addProvTestOK = false
+							c.addProvTestErr = ""
+							c.mu.Unlock()
+						}
+					})
+				}
 
 				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
 					ui.Text(cUI, theme.Tr("API 密钥", "API Key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
@@ -2228,7 +2234,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					subIc := icons.Check
 					submitBtn := bui.ActionButton(cUI, "ai-add-provider-submit", theme.Tr("添加并启用", "Add & Enable"), &subIc, bui.ButtonPrimary, false)
 					if submitBtn.Clicked() {
-						if strings.TrimSpace(draftURL) == "" {
+						if !selManaged && strings.TrimSpace(draftURL) == "" {
 							c.mu.Lock()
 							c.addProvTestErr = theme.Tr("请填写接口地址", "Please enter a Base URL")
 							c.mu.Unlock()

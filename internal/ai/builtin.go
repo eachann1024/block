@@ -36,6 +36,7 @@ type ProviderPreset struct {
 	BrandColor  ui.Color
 	Icon        icons.Icon
 	KeyRequired bool
+	KeyOnly     bool
 }
 
 var providerPresets = []ProviderPreset{
@@ -49,6 +50,7 @@ var providerPresets = []ProviderPreset{
 		BrandColor:  ui.Hex("#4d6bfe"), // design:allow brand
 		Icon:        icons.ProvDeepseek,
 		KeyRequired: true,
+		KeyOnly:     true,
 	},
 	{
 		ID:          "openai",
@@ -85,6 +87,7 @@ type ProviderEntry struct {
 	Model      string
 	Enabled    bool
 	Custom     bool
+	KeyOnly    bool
 	BrandColor ui.Color
 	Icon       icons.Icon
 }
@@ -96,6 +99,23 @@ func findProviderPreset(id string) *ProviderPreset {
 	for i := range providerPresets {
 		if providerPresets[i].ID == id {
 			return &providerPresets[i]
+		}
+	}
+	return nil
+}
+
+func managedProviderPreset(id string) *ProviderPreset {
+	trimmed := strings.ToLower(strings.TrimSpace(id))
+	if trimmed == "" {
+		return nil
+	}
+	if p := findProviderPreset(trimmed); p != nil && p.KeyOnly {
+		return p
+	}
+	for i := range providerPresets {
+		p := &providerPresets[i]
+		if p.KeyOnly && strings.HasPrefix(trimmed, p.ID+"-") {
+			return p
 		}
 	}
 	return nil
@@ -192,7 +212,10 @@ func normalizeProviderConfig(cfg model.AIProviderConfig) model.AIProviderConfig 
 	cfg.BaseURL = strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	cfg.APIKey = strings.TrimSpace(cfg.APIKey)
 	cfg.Model = strings.TrimSpace(cfg.Model)
-	if p := findProviderPreset(cfg.Provider); p != nil {
+	if p := managedProviderPreset(cfg.Provider); p != nil {
+		cfg.Protocol = p.Protocol
+		cfg.BaseURL = p.BaseURL
+	} else if p := findProviderPreset(cfg.Provider); p != nil {
 		if cfg.Protocol == "" {
 			cfg.Protocol = p.Protocol
 		}
@@ -308,7 +331,11 @@ func orderedProviderEntries(cfg model.AIProviderConfig) []ProviderEntry {
 		pr := profs[id]
 		proto := pr.Protocol
 		baseURL := strings.TrimRight(strings.TrimSpace(pr.BaseURL), "/")
-		if preset := findProviderPreset(id); preset != nil {
+		managed := managedProviderPreset(id)
+		if managed != nil {
+			proto = managed.Protocol
+			baseURL = managed.BaseURL
+		} else if preset := findProviderPreset(id); preset != nil {
 			if proto == "" {
 				proto = preset.Protocol
 			}
@@ -330,6 +357,7 @@ func orderedProviderEntries(cfg model.AIProviderConfig) []ProviderEntry {
 			Model:      strings.TrimSpace(pr.Model),
 			Enabled:    isProviderProfileEnabled(norm, id, pr),
 			Custom:     pr.Custom || findProviderPreset(id) == nil,
+			KeyOnly:    managed != nil,
 			BrandColor: col,
 			Icon:       ic,
 		})
@@ -793,36 +821,36 @@ func listBuiltinModels(ctx context.Context, cfg model.AIProviderConfig) ([]strin
 	return ids, nil
 }
 
-// testBuiltinConnection performs a minimal completion check against the configured endpoint.
+// testBuiltinConnection checks endpoint reachability and API key auth via GET /models
+// without triggering a billable model completion request.
 func testBuiltinConnection(ctx context.Context, cfg model.AIProviderConfig) error {
 	cfg = resolveProviderExecutionConfig(cfg)
-	if strings.TrimSpace(cfg.Model) == "" && strings.TrimSpace(cfg.BaseURL) != "" {
-		if ids, err := listBuiltinModels(ctx, cfg); err == nil && len(ids) > 0 {
-			cfg.Model = ids[0]
-		} else if cfg.Protocol == model.ProtocolAnthropic {
-			cfg.Model = "claude-3-5-haiku-latest"
-		}
+	if strings.TrimSpace(cfg.BaseURL) == "" {
+		return errors.New(theme.Tr("请前往「设置 › AI Agent」配置供应商与接口地址", "Go to Settings › AI Agent to configure a provider and Base URL"))
 	}
-	if msg, _ := validateProviderConfig(cfg); msg != "" {
-		return errors.New(msg)
-	}
-	path := "/chat/completions"
-	body := map[string]any{
-		"model":      cfg.Model,
-		"max_tokens": 8,
-		"messages":   []map[string]any{{"role": "user", "content": "ping"}},
-	}
-	if cfg.Protocol == model.ProtocolAnthropic {
-		path = "/messages"
-	}
-	resp, err := doJSONRequest(ctx, cfg, path, body)
+	endpoint, err := providerEndpoint(cfg.BaseURL)
 	if err != nil {
-		files.LogWarnf("ai connection test failed: provider=%s model=%s err=%v", cfg.Provider, cfg.Model, err)
+		return err
+	}
+	keyReq := !loopbackProviderHost(endpoint.Hostname())
+	if p := findProviderPreset(cfg.Provider); p != nil && !p.KeyRequired {
+		keyReq = false
+	}
+	if keyReq && strings.TrimSpace(cfg.APIKey) == "" {
+		return errors.New(theme.Tr("请前往「设置 › AI Agent」填写 API 密钥", "Go to Settings › AI Agent to enter an API Key"))
+	}
+	path := "/models"
+	if cfg.Protocol == model.ProtocolAnthropic {
+		path = "/models?limit=1"
+	}
+	resp, err := doJSONRequest(ctx, cfg, path, nil)
+	if err != nil {
+		files.LogWarnf("ai connection test failed: provider=%s err=%v", cfg.Provider, err)
 		return errors.New(formatProviderError(err.Error()))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		files.LogWarnf("ai connection test failed: provider=%s model=%s status=%d", cfg.Provider, cfg.Model, resp.StatusCode)
+		files.LogWarnf("ai connection test failed: provider=%s status=%d", cfg.Provider, resp.StatusCode)
 		return errors.New(readHTTPError(resp))
 	}
 	return nil
