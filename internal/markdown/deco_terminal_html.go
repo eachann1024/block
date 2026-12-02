@@ -50,7 +50,7 @@ func terminalHTMLCSS(c *htmlDecoCtx) string {
 .dk-term-code-body{display:table;width:100%%;border-collapse:collapse}
 .dk-term-code-row{display:table-row}
 .dk-term-ln{display:table-cell;width:38px;min-width:38px;padding:0 6px 0 2px;text-align:right;vertical-align:top;color:#3a7a42;font-family:%s;font-size:12px;line-height:1.98;border-right:1px solid rgba(63,138,71,0.45);user-select:none}
-.dk-term-lc{display:table-cell;padding-left:10px;white-space:pre-wrap;word-break:break-word}
+.dk-term-lc{display:table-cell;padding-left:10px;white-space:pre-wrap;tab-size:4;word-break:break-word}
 .dk-term-imgbox{margin:18px 0;background:#0a170c;border:1px solid #3f8a47;border-radius:2px;overflow:hidden}
 .dk-term-imgbar{display:flex;align-items:center;justify-content:space-between;height:24px;padding:0 8px;background:#0d2410;border-bottom:1px solid #3f8a47;font-family:%s;font-size:11.5px;color:#5fb067}
 .dk-term-imgtitle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -88,6 +88,10 @@ func terminalHTMLBlock(c *htmlDecoCtx, b *model.Block, idx int, st *htmlRenderSt
 		return renderTerminalHTMLCodeBlock(b), "", true
 
 	case model.BlockImage:
+		// Embedded files (video, PDF, …) render as shared file cards, not images.
+		if kind, _ := classifyFileCard(b.ImageSrc); kind != fileKindImage {
+			return "", "", false
+		}
 		imgName := terminalImageName(b.ImageSrc, b.ImageAlt)
 		before := fmt.Sprintf(`<div class="dk-term-imgbox"><div class="dk-term-imgbar"><span class="dk-term-imgtitle">[img] %s</span></div><div class="dk-term-imgbody">`,
 			escapeHTMLText(imgName))
