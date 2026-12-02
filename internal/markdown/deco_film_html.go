@@ -70,7 +70,7 @@ func filmHTMLPage(c *htmlDecoCtx) string {
 	right.WriteString(`<div class="dk-film-edge dk-film-edge-r" aria-hidden="true">`)
 	for i := 0; i < 14; i++ {
 		n := 12 + i
-		left.WriteString(fmt.Sprintf(`<span>BLOCK 400 · %s · ▸ %dA</span>`, fileUpper, n))
+		left.WriteString(fmt.Sprintf(`<span>ISO 400 · %s · ▸ %dA</span>`, fileUpper, n))
 		right.WriteString(fmt.Sprintf(`<span>▸ %d · ▸ %dA · ▸ %d</span>`, n, n, n+1))
 	}
 	left.WriteString(`</div>`)

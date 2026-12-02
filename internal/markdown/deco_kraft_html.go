@@ -132,5 +132,5 @@ func kraftHTMLSealChar(c *htmlDecoCtx) string {
 			}
 		}
 	}
-	return "B"
+	return "✦"
 }

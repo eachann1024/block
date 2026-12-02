@@ -248,5 +248,5 @@ func kraftSealChar(sc *exportScene) string {
 			}
 		}
 	}
-	return "B"
+	return "✦"
 }

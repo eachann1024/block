@@ -103,7 +103,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.FillPath((&ui.Path{}).Circle(r.X+r.W-7, r.Y+7, 2), spec.Accent2)
 
 		case model.ExportThemePress:
-			paintThumbCentered(p, "块 报", fontSerif, 14, 900, r.X, r.Y+6, r.W, spec.Title)
+			paintThumbCentered(p, "报 刊", fontSerif, 14, 900, r.X, r.Y+6, r.W, spec.Title)
 			ry := r.Y + 25
 			p.Fill(ui.Rect{X: r.X + 10, Y: ry, W: r.W - 20, H: 2}, spec.Title, 0)
 			p.Line(r.X+10, ry+4, r.X+r.W-10, ry+4, 0.7, spec.Title)
@@ -203,7 +203,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			scx, scy := r.X+r.W-26, r.Y+36
 			p.FillPath((&ui.Path{}).Circle(scx, scy, 8), rgbHex(0x9e2b1f))
 			p.StrokePath((&ui.Path{}).Circle(scx, scy, 5.5), 0.7, rgbaHex(0xf2e9d2, 0.45))
-			paintThumbCentered(p, "B", fontSerif, 7.5, 700, scx-6, scy-4.5, 12, rgbHex(0xf2e9d2))
+			paintThumbCentered(p, "✦", fontSerif, 7.5, 700, scx-6, scy-4.5, 12, rgbHex(0xf2e9d2))
 
 		case model.ExportThemeNeon:
 			p.FillRadialGradient(r, ui.RadialGradient{

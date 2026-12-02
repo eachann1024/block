@@ -204,7 +204,7 @@ func filmPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	frameNum := 12
 	for y := float32(110); y < sc.height-80; y += step {
 		if inBand(y, y+260, from, to, 24) {
-			leftText := fmt.Sprintf("BLOCK 400 · %s · ▸ %dA", d.fileUpper, frameNum)
+			leftText := fmt.Sprintf("ISO 400 · %s · ▸ %dA", d.fileUpper, frameNum)
 			leftLay := ui.ShapeRichTextWith([]ui.Span{{
 				Text: leftText, Font: fontMono, Size: 9, Weight: 500, LetterSpacing: 2.4,
 			}}, edgeFont, ui.TextShape{Width: 320})
