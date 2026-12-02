@@ -16,10 +16,10 @@ const MAGPIE_ORIGIN = "http://100.115.90.80:3425";
 const MAC_MAGPIE_CHAT_URL = "http://100.118.27.43:3425/v1/chat/completions";
 
 // 按顺序尝试，前一个失败才换下一个：
-// Mac Magpie agy-cli/gemini-4-hydrogen（maotiao 账号，high，Mac 离线就跳过）→ VPS Magpie gpt-6-luna（codex 账号，high）→ VPS Magpie claude-haiku-5-5（medium 兜底）→ VPS Magpie deepseek-flash（付费）。
+// Mac Magpie agy-cli/gemini-4-hydrogen（maotiao 账号，medium，Mac 离线就跳过）→ VPS Magpie gpt-6-luna（codex 账号，high）→ VPS Magpie claude-haiku-5-5（medium 兜底）→ VPS Magpie deepseek-flash（付费）。
 // 不要用 Google AI Studio 的 Gemini key，用户的 key 不可用。
 export const CHANGELOG_PROVIDERS = [
-  { model: "agy-cli/gemini-4-hydrogen", via: "mac", reasoningEffort: "high" },
+  { model: "agy-cli/gemini-4-hydrogen", via: "mac", reasoningEffort: "medium" },
   { model: "gpt-6-luna", via: "magpie", reasoningEffort: "high" },
   { model: "claude-haiku-5-5", via: "magpie", reasoningEffort: "medium" },
   { model: "deepseek-flash", via: "magpie" },
