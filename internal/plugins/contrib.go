@@ -185,11 +185,12 @@ type Contributes struct {
 // TitlebarButtonContrib is an icon button in the titlebar right rail. Clicking
 // runs Command (a declared command id) or toggles Panel (a declared panel id).
 type TitlebarButtonContrib struct {
-	ID      string        `json:"id"`
-	Icon    DuoIconSpec   `json:"icon"`
-	Tooltip LocalizedText `json:"tooltip"`
-	Command string        `json:"command,omitempty"`
-	Panel   string        `json:"panel,omitempty"`
+	ID            string        `json:"id"`
+	Icon          DuoIconSpec   `json:"icon"`
+	Tooltip       LocalizedText `json:"tooltip"`
+	Command       string        `json:"command,omitempty"`
+	Panel         string        `json:"panel,omitempty"`
+	DefaultPinned *bool         `json:"default_pinned,omitempty"`
 }
 
 // SettingsSectionContrib appends a card rendered from surface
@@ -2249,15 +2250,16 @@ func (r *contribRegistry) runningCommandNote(pluginID string) (string, bool) {
 // Resolved contributions for UI code
 
 type ResolvedTitlebarButton struct {
-	PluginID string
-	ID       string
-	SlotID   string
-	Icon     DuoIconSpec
-	Tooltip  string
-	Command  string
-	Panel    string
-	Badge    string
-	Active   bool
+	PluginID      string
+	ID            string
+	SlotID        string
+	Icon          DuoIconSpec
+	Tooltip       string
+	Command       string
+	Panel         string
+	Badge         string
+	Active        bool
+	DefaultPinned bool
 }
 
 type ResolvedSection struct {
@@ -2553,7 +2555,8 @@ func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 				continue
 			}
 			rb := ResolvedTitlebarButton{PluginID: a.Manifest.ID, ID: b.ID, SlotID: slot, Icon: b.Icon,
-				Tooltip: b.Tooltip.Resolve(loc), Command: b.Command, Panel: b.Panel}
+				Tooltip: b.Tooltip.Resolve(loc), Command: b.Command, Panel: b.Panel,
+				DefaultPinned: b.DefaultPinned == nil || *b.DefaultPinned}
 			s.contrib.mu.RLock()
 			rb.Badge = s.contrib.badges[slot]
 			rb.Active = s.contrib.active[slot]

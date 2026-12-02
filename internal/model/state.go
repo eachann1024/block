@@ -269,10 +269,18 @@ type AppState struct {
 	BrandDeco            BrandDeco                      `json:"brand_deco,omitzero"`
 	TreeSort             TreeSortMode                   `json:"tree_sort,omitempty"`
 	OutlineView          OutlineViewMode                `json:"outline_view,omitempty"`
-	PinnedPluginButtons  []string                       `json:"pinned_plugin_buttons,omitempty"`
-	WindowGlass          *bool                          `json:"window_glass,omitempty"`
-	MindMapTutorialSeen  bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
+	PinnedPluginButtons   []string                       `json:"pinned_plugin_buttons,omitempty"`
+	UnpinnedPluginButtons []string                       `json:"unpinned_plugin_buttons,omitempty"`
+	PluginToolbarPosition string                         `json:"plugin_toolbar_position,omitempty"`
+	WindowGlass           *bool                          `json:"window_glass,omitempty"`
+	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
 }
+
+const (
+	PluginToolbarBeforeBuiltin = ""
+	PluginToolbarAfterAI       = "after_ai"
+	PluginToolbarLeftRail      = "left_rail"
+)
 
 // WindowGlassOn reports whether the sidebar and titlebar show the system window
 // material; unset means on.

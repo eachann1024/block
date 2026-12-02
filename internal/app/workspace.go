@@ -332,8 +332,10 @@ func NewWorkspace(dataDir string) *Workspace {
 		},
 		GetPinnedTitlebarSlots: func() []string {
 			w.mu.RLock()
-			defer w.mu.RUnlock()
-			return append([]string(nil), w.state.PinnedPluginButtons...)
+			pinned := append([]string(nil), w.state.PinnedPluginButtons...)
+			unpinned := append([]string(nil), w.state.UnpinnedPluginButtons...)
+			w.mu.RUnlock()
+			return EffectivePinnedPluginSlots(pinned, unpinned, w.pluginTitlebarButtons())
 		},
 		GetLocale: func() string {
 			return string(theme.Language())
@@ -7543,15 +7545,19 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnOpenPluginStore: func() {
 					w.OpenSettings("app-store")
 				},
-				OnOpenAbout:       w.modals.OpenAbout,
-				PluginButtons:     w.pluginTitlebarButtons(),
-				PinnedPluginSlots: stSnap.PinnedPluginButtons,
-				OnTogglePinPlugin: w.togglePinnedPluginButton,
-				OnPluginButton:    w.onPluginTitlebarButton,
-				PluginPageMenu:    w.pluginPageMenuItems(),
-				OnPluginMenuItem:  w.onPluginPageMenuItem,
-				PluginTabMenu:     w.pluginTabMenuItems(),
-				OnPluginTabMenu:   w.onPluginTabMenuItem,
+				OnOpenAbout:                w.modals.OpenAbout,
+				PluginButtons:              w.pluginTitlebarButtons(),
+				PinnedPluginSlots:          stSnap.PinnedPluginButtons,
+				UnpinnedPluginSlots:        stSnap.UnpinnedPluginButtons,
+				PluginToolbarPosition:      stSnap.PluginToolbarPosition,
+				OnTogglePinPlugin:          w.togglePinnedPluginButton,
+				OnReorderPluginButton:      w.reorderPluginTitlebarButton,
+				OnSetPluginToolbarPosition: w.setPluginToolbarPosition,
+				OnPluginButton:             w.onPluginTitlebarButton,
+				PluginPageMenu:             w.pluginPageMenuItems(),
+				OnPluginMenuItem:           w.onPluginPageMenuItem,
+				PluginTabMenu:              w.pluginTabMenuItems(),
+				OnPluginTabMenu:            w.onPluginTabMenuItem,
 			}
 			if !glassShell {
 				RenderTitlebar(c, tbProps)
@@ -8529,15 +8535,9 @@ func (w *Workspace) togglePinnedPluginButton(slotID string) bool {
 	if slotID == "" {
 		return false
 	}
-	var activeSlots map[string]bool
-	if buttons := w.pluginTitlebarButtons(); len(buttons) > 0 {
-		activeSlots = make(map[string]bool, len(buttons))
-		for _, b := range buttons {
-			activeSlots[pluginButtonSlotID(b)] = true
-		}
-	}
+	buttons := w.pluginTitlebarButtons()
 	next, err := w.updateStateSync(func(s *model.AppState) {
-		s.PinnedPluginButtons = TogglePinnedPluginSlot(s.PinnedPluginButtons, slotID, activeSlots)
+		s.PinnedPluginButtons, s.UnpinnedPluginButtons = TogglePinnedPluginSlot(s.PinnedPluginButtons, s.UnpinnedPluginButtons, buttons, slotID)
 	})
 	if err != nil {
 		files.LogWarnf("pinned plugin buttons save failed: %v", err)
@@ -8548,6 +8548,55 @@ func (w *Workspace) togglePinnedPluginButton(slotID string) bool {
 	}
 	w.mu.Lock()
 	w.state.PinnedPluginButtons = next.PinnedPluginButtons
+	w.state.UnpinnedPluginButtons = next.UnpinnedPluginButtons
+	w.mu.Unlock()
+	w.RequestRedraw()
+	return true
+}
+
+func (w *Workspace) reorderPluginTitlebarButton(slotID, targetSlotID string, after, targetPinned bool) bool {
+	slotID = strings.TrimSpace(slotID)
+	targetSlotID = strings.TrimSpace(targetSlotID)
+	if slotID == "" {
+		return false
+	}
+	buttons := w.pluginTitlebarButtons()
+	next, err := w.updateStateSync(func(s *model.AppState) {
+		s.PinnedPluginButtons, s.UnpinnedPluginButtons = ReorderPluginSlot(s.PinnedPluginButtons, s.UnpinnedPluginButtons, buttons, slotID, targetSlotID, after, targetPinned)
+	})
+	if err != nil {
+		files.LogWarnf("reorder plugin titlebar buttons save failed: %v", err)
+		msg := theme.Tr("保存拓展排序失败", "Failed to save extension order")
+		w.notify(msg, "error")
+		w.RequestRedraw()
+		return false
+	}
+	w.mu.Lock()
+	w.state.PinnedPluginButtons = next.PinnedPluginButtons
+	w.state.UnpinnedPluginButtons = next.UnpinnedPluginButtons
+	w.mu.Unlock()
+	w.RequestRedraw()
+	return true
+}
+
+func (w *Workspace) setPluginToolbarPosition(pos string) bool {
+	switch pos {
+	case model.PluginToolbarBeforeBuiltin, model.PluginToolbarAfterAI, model.PluginToolbarLeftRail:
+	default:
+		pos = ""
+	}
+	next, err := w.updateStateSync(func(s *model.AppState) {
+		s.PluginToolbarPosition = pos
+	})
+	if err != nil {
+		files.LogWarnf("plugin toolbar position save failed: %v", err)
+		msg := theme.Tr("保存工具栏位置失败", "Failed to save toolbar position")
+		w.notify(msg, "error")
+		w.RequestRedraw()
+		return false
+	}
+	w.mu.Lock()
+	w.state.PluginToolbarPosition = next.PluginToolbarPosition
 	w.mu.Unlock()
 	w.RequestRedraw()
 	return true

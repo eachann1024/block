@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 
 	"block/internal/files"
 	"block/internal/icons"
+	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
@@ -24,13 +26,12 @@ type TabMenuState struct {
 	MenuRevealCursor bool
 	// Persistent trigger handles bound to live titlebar elements so Escape restores
 	// focus without registering new handles each frame.
-	MenuTrigger           *ui.Handle
-	BrandTrigger          ui.Handle
-	PluginOverflowTrigger ui.Handle
-	PageMoreTrigger       ui.Handle
-	PluginCtxTrigger      ui.Handle
-	TabCtxTrigger         ui.Handle
-	ExtPathTrigger        ui.Handle
+	MenuTrigger      *ui.Handle
+	BrandTrigger     ui.Handle
+	PageMoreTrigger  ui.Handle
+	PluginCtxTrigger ui.Handle
+	TabCtxTrigger    ui.Handle
+	ExtPathTrigger   ui.Handle
 
 	TabMenuOpen  bool
 	TabMenuIndex int
@@ -45,11 +46,9 @@ type TabMenuState struct {
 	PageMenuOpen   bool
 	PageMenuAnchor ui.Rect
 
-	// Brand menu (cat mark) and the overflow / context menus for plugin titlebar buttons.
+	// Brand menu (cat mark) and context menu for plugin titlebar buttons.
 	BrandMenuOpen     bool
 	BrandMenuAnchor   ui.Rect
-	PluginMenuOpen    bool
-	PluginMenuAnchor  ui.Rect
 	HoverPluginSlotID string
 	PluginCtxOpen     bool
 	PluginCtxSlotID   string
@@ -68,13 +67,15 @@ type TabMenuState struct {
 	lastViewportW   float32
 	revealActiveTab bool
 
-	TabScroll       ui.ScrollState
-	LastActiveTab   string
-	LastTabCount    int
-	DragTargetPath  string
-	DragAfter       bool
-	TabDragGate     blockui.DragGate
-	MiddleClosePath string
+	TabScroll            ui.ScrollState
+	LastActiveTab        string
+	LastTabCount         int
+	DragTargetPath       string
+	DragAfter            bool
+	TabDragGate          blockui.DragGate
+	PluginDragGate       blockui.DragGate
+	PluginMoreHoverSince time.Time
+	MiddleClosePath      string
 }
 
 type tabDragItem struct {
@@ -92,12 +93,12 @@ func (s *TabMenuState) Close() bool {
 	s.TabMenuOpen = false
 	s.PageMenuOpen = false
 	s.BrandMenuOpen = false
-	s.PluginMenuOpen = false
 	s.HoverPluginSlotID = ""
 	s.PluginCtxOpen = false
 	s.PluginCtxSlotID = ""
 	s.ExtPathMenuOpen = false
 	s.ExtPathMenuPath = ""
+	s.PluginMoreHoverSince = time.Time{}
 	s.MenuCursor = -1
 	s.MenuCursorID = ""
 	s.MenuRevealCursor = false
@@ -117,7 +118,7 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 }
 
 func (s *TabMenuState) anyOpen() bool {
-	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen
+	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen
 }
 
 // navigateTitlebarMenu reconciles the keyboard cursor against stable MenuItemSpec IDs
@@ -261,15 +262,19 @@ type TitlebarProps struct {
 	OnToggleSourceWrap func()
 	OnOpenInBrowser    func()
 
-	HiddenSlots       map[string]bool
-	PluginButtons     []plugins.ResolvedTitlebarButton
-	PinnedPluginSlots []string
-	OnTogglePinPlugin func(slotID string) bool
-	OnPluginButton    func(plugins.ResolvedTitlebarButton)
-	PluginPageMenu    []plugins.ResolvedMenuItem
-	OnPluginMenuItem  func(plugins.ResolvedMenuItem)
-	PluginTabMenu     []plugins.ResolvedMenuItem
-	OnPluginTabMenu   func(item plugins.ResolvedMenuItem, path string)
+	HiddenSlots                map[string]bool
+	PluginButtons              []plugins.ResolvedTitlebarButton
+	PinnedPluginSlots          []string
+	UnpinnedPluginSlots        []string
+	PluginToolbarPosition      string
+	OnTogglePinPlugin          func(slotID string) bool
+	OnReorderPluginButton      func(slotID, targetSlotID string, after, targetPinned bool) bool
+	OnSetPluginToolbarPosition func(pos string) bool
+	OnPluginButton             func(plugins.ResolvedTitlebarButton)
+	PluginPageMenu             []plugins.ResolvedMenuItem
+	OnPluginMenuItem           func(plugins.ResolvedMenuItem)
+	PluginTabMenu              []plugins.ResolvedMenuItem
+	OnPluginTabMenu            func(item plugins.ResolvedMenuItem, path string)
 
 	// Brand mark: version shown in its tooltip and menu, plus the update hint it carries.
 	AppVersion        string
@@ -379,6 +384,25 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			left.MinWidth(leftW)
 		}
 		blockui.Probe(left, "titlebar-left")
+		if !p.InSettings && !p.AIImmersive && p.OnSetPluginToolbarPosition != nil {
+			leftDropOver := false
+			if dragged, over := ui.DragOver[pluginButtonDragItem](left); over && dragged.SlotID != "" {
+				leftDropOver = true
+			}
+			if dropped, ok := ui.Drop[pluginButtonDragItem](left); ok && dropped.SlotID != "" {
+				if dropped.FromTray && p.OnReorderPluginButton != nil {
+					p.OnReorderPluginButton(dropped.SlotID, "", true, true)
+				}
+				p.OnSetPluginToolbarPosition(model.PluginToolbarLeftRail)
+			}
+			if leftDropOver {
+				accent := pal.Accent
+				left.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					blockui.RecordBounds("titlebar-left", r)
+					pt.Fill(ui.Rect{X: r.X + r.W - 2, Y: r.Y + 6, W: 2, H: max(r.H-12, 12)}, accent, 1)
+				})
+			}
+		}
 		left.Children(func() {
 			if p.AIImmersive {
 				return
@@ -390,37 +414,41 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			} else if p.HasUpdate {
 				renderHiddenMarkUpdateButton(c, p)
 			}
-			if !p.SidebarWide {
-				return
-			}
-			ui.Spacer(c)
+			if p.SidebarWide {
+				ui.Spacer(c)
 
-			if !p.InSettings {
-				ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
-					backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
-						ID:          "nav-back",
-						Size:        26,
-						IconSize:    16,
-						Tooltip:     theme.Tr("后退", "Back"),
-						Shortcut:    blockui.FormatShortcutDisplay("cmd-["),
-						Disabled:    !p.CanBack,
-						ChromeHover: true,
+				if !p.InSettings {
+					ui.Row(c).Gap(2).AlignItems(ui.Center).Shrink(0).Children(func() {
+						backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+							ID:          "nav-back",
+							Size:        26,
+							IconSize:    16,
+							Tooltip:     theme.Tr("后退", "Back"),
+							Shortcut:    blockui.FormatShortcutDisplay("cmd-["),
+							Disabled:    !p.CanBack,
+							ChromeHover: true,
+						})
+						if backBtn.Clicked() && p.CanBack && p.OnBack != nil {
+							p.OnBack()
+						}
+						fwdBtn := blockui.IconButton(c, icons.ArrowRight, blockui.IconButtonOptions{
+							ID:          "nav-forward",
+							Size:        26,
+							IconSize:    16,
+							Tooltip:     theme.Tr("前进", "Forward"),
+							Shortcut:    blockui.FormatShortcutDisplay("cmd-]"),
+							Disabled:    !p.CanForward,
+							ChromeHover: true,
+						})
+						if fwdBtn.Clicked() && p.CanForward && p.OnForward != nil {
+							p.OnForward()
+						}
 					})
-					if backBtn.Clicked() && p.CanBack && p.OnBack != nil {
-						p.OnBack()
-					}
-					fwdBtn := blockui.IconButton(c, icons.ArrowRight, blockui.IconButtonOptions{
-						ID:          "nav-forward",
-						Size:        26,
-						IconSize:    16,
-						Tooltip:     theme.Tr("前进", "Forward"),
-						Shortcut:    blockui.FormatShortcutDisplay("cmd-]"),
-						Disabled:    !p.CanForward,
-						ChromeHover: true,
-					})
-					if fwdBtn.Clicked() && p.CanForward && p.OnForward != nil {
-						p.OnForward()
-					}
+				}
+			}
+			if !p.InSettings && p.PluginToolbarPosition == model.PluginToolbarLeftRail {
+				ui.Row(c).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+					renderPluginTitlebarButtons(c, p, true, false, availW)
 				})
 			}
 		})
@@ -625,13 +653,37 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	compact := isTightTitlebar(availW)
 
 	bar.Children(func() {
-		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav.
+		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav + optional left-rail plugins.
 		showExpand := !p.SidebarWide && !p.AIImmersive
 		showNav := !p.InSettings && !p.AIImmersive
-		if showExpand || showNav {
+		leftPluginsEnabled := !p.InSettings && !p.AIImmersive && p.PluginToolbarPosition == model.PluginToolbarLeftRail
+		hasLeftPlugins := false
+		if leftPluginsEnabled {
+			leftInline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
+			hasLeftPlugins = len(leftInline) > 0
+		}
+		if showExpand || showNav || hasLeftPlugins {
 			leftCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
+			if !p.InSettings && !p.AIImmersive && p.OnSetPluginToolbarPosition != nil {
+				leftCapDropOver := false
+				if dragged, over := ui.DragOver[pluginButtonDragItem](leftCap); over && dragged.SlotID != "" {
+					leftCapDropOver = true
+				}
+				if dropped, ok := ui.Drop[pluginButtonDragItem](leftCap); ok && dropped.SlotID != "" {
+					if dropped.FromTray && p.OnReorderPluginButton != nil {
+						p.OnReorderPluginButton(dropped.SlotID, "", true, true)
+					}
+					p.OnSetPluginToolbarPosition(model.PluginToolbarLeftRail)
+				}
+				if leftCapDropOver {
+					accent := pal.Accent
+					leftCap.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+						pt.Fill(ui.Rect{X: r.X + r.W - 2, Y: r.Y + 6, W: 2, H: max(r.H-12, 12)}, accent, 1)
+					})
+				}
+			}
 			leftCap.Children(func() {
 				if showExpand {
 					navProps := p
@@ -672,6 +724,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					if fwdBtn.Clicked() && p.CanForward && p.OnForward != nil {
 						p.OnForward()
 					}
+				}
+				if leftPluginsEnabled {
+					renderPluginTitlebarButtons(c, p, showExpand || showNav, false, availW)
 				}
 			})
 		}
@@ -1014,7 +1069,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		if p.MenuState == nil || !p.MenuState.anyOpen() {
 			return
 		}
-		if p.InSettings && (p.MenuState.PluginMenuOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen) {
+		if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen) {
 			p.MenuState.Close()
 			return
 		}
@@ -1023,65 +1078,126 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			renderBrandMenu(c, p, scrim)
 			return
 		}
-		if p.MenuState.PluginMenuOpen {
-			renderPluginOverflowMenu(c, p, scrim, availW)
-			return
-		}
 		if p.MenuState.PluginCtxOpen {
 			renderPluginContextMenu(c, p, scrim, availW)
 			return
 		}
 		if p.MenuState.PageMenuOpen {
 			surface := resolveTitlebarSurface(p)
-			if surface == SurfaceEmpty {
+			_, tray, pinnedSet := splitPluginTitlebarButtons(p, vpW, availW)
+			if surface == SurfaceEmpty && len(tray) == 0 {
 				p.MenuState.Close()
 				return
 			}
-			menuW := min(float32(232), max(vpW-16, 1))
-			stats := resolvePageMenuStats(p, surface)
-			items, legacyProbeIDs := buildPageMenuItems(p, surface, vpW, availW)
+			menuW := min(float32(244), max(vpW-16, 1))
+			var stats []PageMenuStat
+			var items []blockui.MenuItemSpec
+			var legacyProbeIDs map[string]string
+			if surface != SurfaceEmpty {
+				stats = resolvePageMenuStats(p, surface)
+				items, legacyProbeIDs = buildPageMenuItems(p, surface, vpW, availW)
+			}
+			navItems := make([]blockui.MenuItemSpec, 0, len(items)+len(tray))
+			navItems = append(navItems, items...)
+			trayStartIdx := len(navItems)
+			for _, raw := range tray {
+				b := raw
+				slotID := pluginButtonSlotID(b)
+				navItems = append(navItems, blockui.MenuItemSpec{
+					ID:      "titlebar-plugin-menu:" + slotID,
+					Label:   pluginButtonLabel(b),
+					Checked: b.Active,
+					OnClick: func() {
+						if b.Panel == "" {
+							p.MenuState.CloseAndRestoreFocus(c)
+						} else {
+							p.MenuState.Close()
+						}
+						if p.OnPluginButton != nil {
+							p.OnPluginButton(b)
+						}
+					},
+				})
+			}
+
+			hasAbove := len(stats) > 0 || len(items) > 0
 			estH := estimateMenuHeight(items)
 			if len(stats) > 0 {
 				estH += float32(len(stats))*blockui.MenuRowHeight() + 7 + float32(len(stats)+1)*theme.MenuGap
+			}
+			traySectionH := float32(0)
+			if len(tray) > 0 {
+				visibleTrayRows := min(len(tray), 5)
+				traySectionH = theme.LineSmall + theme.Space6 + float32(visibleTrayRows)*theme.MenuItemHeight + float32(max(visibleTrayRows-1, 0))*theme.MenuGap + theme.MenuGap
+				if hasAbove {
+					traySectionH += 7 + theme.MenuGap
+				}
+				estH += traySectionH
 			}
 			anchor := p.MenuState.PageMenuAnchor
 			if anchor.W <= 0 {
 				anchor = ui.Rect{X: vpW - 40, Y: 6, W: theme.ChromeBoxSize, H: theme.ChromeBoxSize}
 			}
 			spec := blockui.PlaceBelow(anchor).WithAlignX(blockui.AlignX{Kind: blockui.AlignRight})
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 360)
+			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 460)
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
 			c.Key("page-more-menu")
 			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
 				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-			navigateTitlebarMenu(c, card, items, p.MenuState)
+			navigateTitlebarMenu(c, card, navItems, p.MenuState)
+			if len(tray) > 0 && card.OverlayShortcut(0, ui.KeyP) && !c.ShortcutRepeated() && p.OnTogglePinPlugin != nil {
+				targetSlot := ""
+				if idx := p.MenuState.MenuCursor - trayStartIdx; idx >= 0 && idx < len(tray) {
+					targetSlot = pluginButtonSlotID(tray[idx])
+				} else if p.MenuState.HoverPluginSlotID != "" {
+					for _, b := range tray {
+						if pluginButtonSlotID(b) == p.MenuState.HoverPluginSlotID {
+							targetSlot = p.MenuState.HoverPluginSlotID
+							break
+						}
+					}
+				}
+				if targetSlot != "" {
+					p.OnTogglePinPlugin(targetSlot)
+				}
+			}
 			blockui.Probe(card, "page-more-menu")
+			innerMaxH := blockui.MenuInnerMaxHeight(maxH)
+			topScrollMaxH := innerMaxH
+			if traySectionH > 0 {
+				topScrollMaxH = max(innerMaxH-traySectionH, theme.MenuItemHeight*2)
+			}
 			card.Children(func() {
-				blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-						if len(stats) > 0 {
-							for _, st := range stats {
-								renderPageStat(c, st)
+				if hasAbove {
+					blockui.Scroll(c).FillWidth().MaxHeight(topScrollMaxH).Children(func() {
+						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+							if len(stats) > 0 {
+								for _, st := range stats {
+									renderPageStat(c, st)
+								}
+								blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
 							}
-							blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
-						}
-						for i, it := range items {
-							row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
-							if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-								blockui.RevealActiveItem(row)
+							for i, it := range items {
+								row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+									blockui.RevealActiveItem(row)
+								}
+								if blockui.IsProbeEnabled() && legacyProbeIDs[it.ID] != "" {
+									id, legacyID := it.ID, legacyProbeIDs[it.ID]
+									row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+										blockui.RecordBounds(id, r)
+										blockui.RecordBounds(legacyID, r)
+									})
+								}
 							}
-							if blockui.IsProbeEnabled() && legacyProbeIDs[it.ID] != "" {
-								id, legacyID := it.ID, legacyProbeIDs[it.ID]
-								row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-									blockui.RecordBounds(id, r)
-									blockui.RecordBounds(legacyID, r)
-								})
-							}
-						}
+						})
 					})
-				})
+				}
+				if len(tray) > 0 {
+					renderPageMoreExtensionsSection(c, p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
+				}
 			})
 			if scrim.OverlayShortcut(0, ui.KeyEscape) {
 				p.MenuState.CloseAndRestoreFocus(c)
@@ -1138,7 +1254,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		blockui.ReserveMenuNavKeys(c)
 		c.Shortcut(0, ui.KeyTab)
 		c.Shortcut(ui.Shift, ui.KeyTab)
-		if p.MenuState.PluginMenuOpen {
+		if p.MenuState.PageMenuOpen {
 			c.Shortcut(0, ui.KeyP)
 		}
 	}
@@ -1283,16 +1399,44 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		return items
 	}
 
-	// Plugin page_menu items apply to every surface (notes, code, images…).
+	// Plugin page_menu items apply to every surface (notes, code, images…),
+	// deduplicated against visible plugin titlebar buttons from the same plugin.
+	isDuplicateOfPluginButton := func(pm plugins.ResolvedMenuItem) bool {
+		for _, b := range p.PluginButtons {
+			if slotHidden(p, pluginButtonSlotID(b)) || b.PluginID != pm.PluginID {
+				continue
+			}
+			if pm.Command != "" && b.Command != "" && pm.Command == b.Command {
+				return true
+			}
+			if b.Panel != "" && len(pm.Icon.StrokePaths) > 0 && slices.Equal(pm.Icon.StrokePaths, b.Icon.StrokePaths) {
+				if pm.ID == b.ID || pm.ID == b.Panel || pm.ID == "show" || pm.ID == "open" || pm.ID == "toggle" ||
+					strings.Contains(strings.ToLower(pm.Command), strings.ToLower(b.Panel)) ||
+					strings.Contains(pm.Title, "面板") || strings.Contains(strings.ToLower(pm.Title), "panel") {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	appendPluginPageItems := func(items []blockui.MenuItemSpec) []blockui.MenuItemSpec {
 		if len(p.PluginPageMenu) == 0 {
 			return items
 		}
+		filtered := make([]plugins.ResolvedMenuItem, 0, len(p.PluginPageMenu))
+		for _, pm := range p.PluginPageMenu {
+			if !isDuplicateOfPluginButton(pm) {
+				filtered = append(filtered, pm)
+			}
+		}
+		if len(filtered) == 0 {
+			return items
+		}
 		items = appendSep(items)
 		if legacyProbeIDs == nil {
-			legacyProbeIDs = make(map[string]string, len(p.PluginPageMenu))
+			legacyProbeIDs = make(map[string]string, len(filtered))
 		}
-		for _, pm := range p.PluginPageMenu {
+		for _, pm := range filtered {
 			pmItem := pm
 			id := "page-plugin:" + pmItem.PluginID + "/" + pmItem.ID
 			legacyProbeIDs[id] = "page-plugin-" + pmItem.PluginID + "-" + pmItem.ID
@@ -1439,7 +1583,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if p.CanFormatJSON {
 			items = append(items, item("page-format-json", theme.Tr("格式化 JSON", "Format JSON"), "", &icFormat, p.OnFormatJSON))
 		}
-		if surface == SurfaceHTML || surface == SurfaceSVG {
+		if (surface == SurfaceHTML || surface == SurfaceSVG) && narrow {
 			items = append(items, item("page-open-browser", theme.Tr("在浏览器中打开", "Open in Browser"), "", &icOpen, p.OnOpenInBrowser))
 		}
 	case SurfaceImagePreview:
@@ -1449,7 +1593,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 
 	items = appendPluginPageItems(items)
 	items = appendSep(items)
-	if surface != SurfaceHTML {
+	if surface != SurfaceHTML && !(surface == SurfaceMediaPreview && !narrow) {
 		items = append(items, item("page-open-external", theme.Tr("用默认应用打开", "Open in Default App"), "", &icOpen, p.OnOpenExternal))
 	}
 	items = append(items,

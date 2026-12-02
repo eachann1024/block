@@ -83,6 +83,7 @@ const (
 	Pencil           Icon = "pencil"
 	Sparkles         Icon = "sparkles"
 	Star             Icon = "star"
+	Pin              Icon = "pin"
 	Close            Icon = "close"
 	More             Icon = "more"
 	FindSearch       Icon = "search"
@@ -321,6 +322,11 @@ func loadSVG(rel string) *ui.SVG {
 	return loadSVGWithStroke(rel, strokeBucketDefault)
 }
 
+var inlineIconSVGs = map[string][]byte{
+	"icons/pin.fill.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="black" fill-rule="evenodd" stroke="none"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/></g></svg>`),
+	"icons/pin.line.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><g fill="none" stroke="black" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 3.5L20.5 9.5L19 11L15.5 12.5L14.5 16.5L7.5 9.5L11.5 8.5L13 5Z"/><path d="M11 13L4.5 19.5"/></g></svg>`),
+}
+
 func loadSVGWithStroke(rel string, bucket strokeBucket) *ui.SVG {
 	key := svgCacheKey{rel: rel, bucket: bucket}
 	svgMu.RLock()
@@ -330,6 +336,12 @@ func loadSVGWithStroke(rel string, bucket strokeBucket) *ui.SVG {
 		return cached
 	}
 	raw, err := assets.Read(rel)
+	if err != nil || len(raw) == 0 {
+		if inline, ok := inlineIconSVGs[rel]; ok {
+			raw = inline
+			err = nil
+		}
+	}
 	var parsed *ui.SVG
 	if err == nil && len(raw) > 0 {
 		data := compensateSVGStroke(raw, bucket)

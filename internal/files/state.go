@@ -189,9 +189,9 @@ func normalizeState(st *model.AppState) {
 		}
 	}
 
+	seenPinned := make(map[string]bool, len(st.PinnedPluginButtons))
 	if len(st.PinnedPluginButtons) > 0 {
 		cleanPinned := make([]string, 0, len(st.PinnedPluginButtons))
-		seenPinned := make(map[string]bool, len(st.PinnedPluginButtons))
 		for _, id := range st.PinnedPluginButtons {
 			id = strings.TrimSpace(id)
 			if id == "" || seenPinned[id] {
@@ -199,11 +199,28 @@ func normalizeState(st *model.AppState) {
 			}
 			seenPinned[id] = true
 			cleanPinned = append(cleanPinned, id)
-			if len(cleanPinned) >= 3 {
-				break
-			}
 		}
 		st.PinnedPluginButtons = cleanPinned
+	}
+
+	if len(st.UnpinnedPluginButtons) > 0 {
+		cleanUnpinned := make([]string, 0, len(st.UnpinnedPluginButtons))
+		seenUnpinned := make(map[string]bool, len(st.UnpinnedPluginButtons))
+		for _, id := range st.UnpinnedPluginButtons {
+			id = strings.TrimSpace(id)
+			if id == "" || seenPinned[id] || seenUnpinned[id] {
+				continue
+			}
+			seenUnpinned[id] = true
+			cleanUnpinned = append(cleanUnpinned, id)
+		}
+		st.UnpinnedPluginButtons = cleanUnpinned
+	}
+
+	switch st.PluginToolbarPosition {
+	case model.PluginToolbarBeforeBuiltin, model.PluginToolbarAfterAI, model.PluginToolbarLeftRail:
+	default:
+		st.PluginToolbarPosition = model.PluginToolbarBeforeBuiltin
 	}
 
 	if st.BrandDeco.Motion != "" {
