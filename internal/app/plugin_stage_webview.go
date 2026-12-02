@@ -78,14 +78,26 @@ func stageChromeFor(tb ui.TitleBar, zoom float32, fullWindow bool) stageChrome {
 	if !fullWindow {
 		return stageChrome{}
 	}
+	if zoom <= 0 {
+		zoom = 1
+	}
+	tb.Height *= zoom
 	tb.Left *= zoom
 	tb.Right *= zoom
 	out := stageChrome{Height: theme.TitleBarHeight}
 	if theme.IsMacOS() {
 		if blockui.MacTrafficLightClear() {
 			out.Left = max(theme.TrafficLeadingMacOS, tb.Left+12)
+			// traffic_lights_darwin.go scales the traffic-light center line by zoom,
+			// while mygo's TitleBar.Height reports the creation-time 100% band height.
+			if tb.Height > 0 {
+				out.Height = max(out.Height, tb.Height*zoom)
+			}
 		}
 		return out
+	}
+	if tb.Height > 0 {
+		out.Height = max(out.Height, tb.Height)
 	}
 	if tb.Left > 0 {
 		out.Left = tb.Left + 8
