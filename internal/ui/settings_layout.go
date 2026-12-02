@@ -112,14 +112,22 @@ func SettingsTextAction(c *ui.Context, id, label string, leading *icons.Icon) ui
 	} else if hov {
 		bg = pal.Hover
 	}
-	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	fg := pal.Accent
+	if theme.GlassShellEnabled() {
+		bg = glassGhostBackground(pal.Glass(false), hov, prs, false)
+		fg = pal.GlassTextColor(fg, bg)
+		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+		glassControlFocus(btn, pal, bg)
+	} else {
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	Probe(btn, id)
 	btn.Children(func() {
 		if leading != nil {
-			icons.Draw(c, *leading, theme.IconMicro, pal.DuoIconColors(pal.Accent))
+			icons.Draw(c, *leading, theme.IconMicro, pal.DuoIconColors(fg))
 		}
 		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
-			TextColor(pal.Accent).SingleLine()
+			TextColor(fg).SingleLine()
 	})
 	return btn
 }
@@ -133,10 +141,14 @@ func SettingsSegmented(c *ui.Context, id string, active *int, options []SegmentO
 // addresses): monospace FontMeta on CodeBG with RadiusXS and 2×6 padding.
 func MonoChip(c *ui.Context, text string) ui.Element {
 	pal := theme.Ocean()
-	return ui.Row(c).Padding(theme.MonoChipPadY, theme.MonoChipPadX).
-		AlignItems(ui.Center).Radius(theme.RadiusXS).Background(pal.CodeBG).Shrink(0).
-		Children(func() {
-			ui.Text(c, text).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine()
-		})
+	chip := ui.Row(c).Padding(theme.MonoChipPadY, theme.MonoChipPadX).AlignItems(ui.Center).Shrink(0)
+	if theme.GlassShellEnabled() {
+		styleMetadataBadge(c, chip, pal, theme.RadiusXS)
+	} else {
+		chip.Radius(theme.RadiusXS).Background(pal.CodeBG)
+	}
+	return chip.Children(func() {
+		ui.Text(c, text).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine()
+	})
 }

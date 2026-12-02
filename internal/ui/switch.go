@@ -44,9 +44,9 @@ const (
 // standard switch; Loading and Error act as ergonomic aliases for Phase so
 // callers never misconfigure busy or failed states.
 type SwitchOptions struct {
-	ID       string
-	Label    string
-	Value    *bool
+	ID          string
+	Label       string
+	Value       *bool
 	Size        SwitchSize
 	Phase       SwitchPhase
 	Loading     bool   // alias for Phase = SwitchBusy
@@ -312,6 +312,13 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		Tooltip(c, sw, opts.Tooltip)
 	}
 
+	glassMode := theme.GlassShellEnabled()
+	prefs := c.Preferences()
+	useOpaque := glassMode && theme.GlassUsesOpaqueSurface(prefs)
+	var g theme.GlassColors
+	if glassMode {
+		g = pal.Glass(false)
+	}
 	stateKey := opts.ID
 	if stateKey == "" {
 		stateKey = opts.PluckKey
@@ -319,7 +326,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	if stateKey == "" && opts.Label != "" {
 		stateKey = "anon:" + opts.Label
 	}
-	reduceMotion := testing.Testing() || c.Preferences().ReduceMotion
+	reduceMotion := testing.Testing() || prefs.ReduceMotion
 	now := time.Now()
 	if stateKey != "" {
 		updateSwitchState(stateKey, opts.PluckKey, curOn, phase, pressed, opts.ErrorKey, now, reduceMotion)
@@ -386,10 +393,14 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		case hovered:
 			trackCol = pal.SwitchTrackHover
 		}
+		if glassMode {
+			trackCol = glassControlBackground(g, hovered, pressed, false)
+			if useOpaque {
+				trackCol = trackCol.Over(pal.Card)
+			}
+		}
 		p.Fill(trackRect, trackCol, trackR)
-		// Hero switches sit on the shell titlebar, where the quiet off track blends in:
-		// outline it so the off state still reads as a control.
-		if opts.Size == SwitchHero && fillA < 0.5 {
+		if !glassMode && opts.Size == SwitchHero && fillA < 0.5 {
 			p.Stroke(ui.Rect{X: trackRect.X + 0.5, Y: trackRect.Y + 0.5, W: trackRect.W - 1, H: trackRect.H - 1},
 				pal.BtnBorder, trackR-0.5, 1)
 		}
@@ -413,8 +424,20 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 					W: fillW,
 					H: trackRect.H,
 				}
-				p.Fill(fillRect, pal.Accent.Alpha(fillAlpha*clamp01(fillA)), trackR)
+				fillCol := pal.Accent.Alpha(fillAlpha * clamp01(fillA))
+				if useOpaque {
+					fillCol = fillCol.Over(trackCol)
+				}
+				p.Fill(fillRect, fillCol, trackR)
 			})
+		}
+
+		if glassMode {
+			rim, width := g.ControlBorder, theme.GlassBorderWidth
+			if useOpaque {
+				rim, width = pal.GlassOutlineOn(trackCol), theme.GlassAccessibleBorderWidth
+			}
+			p.Stroke(trackRect, rim, trackR, width)
 		}
 
 		// Failed state inner danger ring (1.5px inset).
@@ -455,6 +478,9 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 
 		// Knob colour follows the fill: grey off, accent on. No shadow, no border.
 		knobCol := pal.SwitchKnobOff.Mix(pal.Accent, clamp01(fillRatio)*clamp01(fillA/fillAlphaTarget(true, SwitchIdle)))
+		if useOpaque {
+			knobCol = pal.GlassTextColor(knobCol, trackCol)
+		}
 		p.Fill(knobRect, knobCol, knobR)
 
 		// Busy spinner arc centered inside the knob.

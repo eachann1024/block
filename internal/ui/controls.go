@@ -145,7 +145,27 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 			bgCol = pal.Hover
 		}
 	}
-	AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		bgCol = glassGhostBackground(g, hovered, pressed, opts.Active)
+		if opts.Danger && (hovered || pressed || opts.Active) {
+			bgCol = glassToneBackground(pal.Danger, hovered, pressed)
+		}
+		if opts.CardBorder {
+			bgCol = glassControlBackground(g, hovered, pressed, opts.Active)
+			bdCol = g.ControlBorder
+		}
+		if opts.Active && opts.ActiveStyle != ActiveAccentFlat {
+			bdCol = g.ListSelectedBorder
+		}
+		if opts.Radius <= 0 {
+			btn.Radius(theme.RadiusPill)
+		}
+		applyGlassControlColors(btn, pal, c.Preferences(), bgCol, bdCol)
+		glassControlFocus(btn, pal, bgCol)
+	} else {
+		AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
+	}
 	TactileButton(btn, hovered, pressed, isDisabled)
 	if opts.Disabled && !opts.Loading {
 		btn.Opacity(theme.DisabledOpacity)
@@ -369,7 +389,31 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	default:
 		fg, bg, bd = pal.SecondaryButtonColors(opts.SecondaryShellBG, hovered, pressed)
 	}
-	AnimateSurfaceColors(btn, bg, bd, hasBorder)
+	if glassMode {
+		g := pal.Glass(false)
+		switch opts.Style {
+		case ButtonPrimary, ButtonModalDanger:
+			bg = bg.Alpha(0.96)
+		case ButtonDanger:
+			if inFooter {
+				bg = bg.Alpha(0.96)
+			} else {
+				bg = glassToneBackground(pal.Danger, hovered, pressed)
+			}
+		case ButtonSuccess:
+			bg = glassToneBackground(pal.Success, hovered, pressed)
+		case ButtonGhost:
+			bg = glassGhostBackground(g, hovered, pressed, false)
+		case ButtonSecondary, ButtonModalCancel:
+			bg = glassControlBackground(g, hovered, pressed, false)
+			bd = g.ControlBorder
+		}
+		fg = pal.GlassTextColor(fg, bg)
+		applyGlassControlColors(btn, pal, c.Preferences(), bg, bd)
+		glassControlFocus(btn, pal, bg)
+	} else {
+		AnimateSurfaceColors(btn, bg, bd, hasBorder)
+	}
 	TactileButton(btn, hovered, pressed, isDisabled)
 	if opts.Disabled && !opts.Loading {
 		btn.Opacity(theme.DisabledOpacity)
@@ -497,27 +541,41 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	glassMode := theme.GlassShellEnabled()
 	segRad := opts.SegmentRadius
-	if segRad <= 0 {
-		if glassMode {
-			segRad = theme.RadiusPill
-		} else {
-			segRad = theme.RadiusSM
-		}
-	}
 	trackRad := theme.RadiusMD
 	trackBG := pal.SegmentedTrackBG()
+	var g theme.GlassColors
+	var prefs ui.Preferences
 	if glassMode {
-		trackRad = theme.RadiusPill
-		trackBG = pal.Glass(false).SegmentTrackBG
-	} else if opts.CardTrack {
-		trackBG = pal.Card
-	} else if opts.ShellTrack {
-		trackBG = pal.Shell
+		g = pal.Glass(false)
+		prefs = c.Preferences()
+		borderWidth := theme.GlassBorderWidth
+		if theme.GlassUsesOpaqueSurface(prefs) {
+			borderWidth = theme.GlassAccessibleBorderWidth
+		}
+		segH = min(segH, max(trackH-2*(trackPad+borderWidth), 0))
+		if segRad <= 0 {
+			segRad = segH / 2
+		}
+		trackRad = segRad + trackPad + borderWidth
+		trackBG = g.SegmentTrackBG
+	} else {
+		if segRad <= 0 {
+			segRad = theme.RadiusSM
+		}
+		if opts.CardTrack {
+			trackBG = pal.Card
+		} else if opts.ShellTrack {
+			trackBG = pal.Shell
+		}
 	}
 	labelSize, labelLine := theme.FontSmall, theme.LineSmall
 	seg := ui.SegmentedBase(c, active, len(options))
-	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(trackRad).
-		Background(trackBG)
+	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(trackRad)
+	if glassMode {
+		applyGlassControlColors(track, pal, prefs, trackBG, g.ControlBorder)
+	} else {
+		track.Background(trackBG)
+	}
 	if opts.FillWidth {
 		track.FillWidth()
 	}
@@ -543,25 +601,36 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			pressed := item.Pressed() && !disabled
 			isAct := i == *active
 			bg := ui.Transparent
-			if isAct {
-				if glassMode {
-					g := pal.Glass(false)
-					bg = g.SegmentActiveBG
+			if glassMode {
+				bg = glassGhostBackground(g, hovered, pressed, false)
+				if isAct {
+					bg = g.SegmentActiveBG.Alpha(0.86)
+					if g.SegmentActiveBG.A < 255 {
+						bg = g.SegmentActiveBG
+					}
+					if pressed {
+						bg = g.CapsuleActiveBG
+					}
 					if g.SegmentActiveHighlight.A > 0 {
 						item.InsetShadow(0, 1, 0, 0, g.SegmentActiveHighlight)
 					} else {
 						ElevateSubtle(item)
 					}
-				} else {
+				}
+				applyGlassControlColors(item, pal, prefs, bg, ui.Transparent)
+				glassControlFocus(item, pal, bg)
+			} else {
+				switch {
+				case isAct:
 					bg = pal.SegmentedActiveBG()
 					ElevateSubtle(item)
+				case pressed:
+					bg = pal.Selected
+				case hovered:
+					bg = pal.Hover
 				}
-			} else if pressed {
-				bg = pal.Selected
-			} else if hovered {
-				bg = pal.Hover
+				AnimateSurfaceColors(item, bg, ui.Transparent, false)
 			}
-			AnimateSurfaceColors(item, bg, ui.Transparent, false)
 			TactileCard(item, hovered, pressed, isAct, disabled)
 			if opt.ID != "" {
 				Probe(item, opt.ID)
@@ -640,10 +709,10 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	if item.Disabled {
 		cursor = ui.CursorDefault
 	}
-	menuItemH := theme.MenuItemHeight
+	glassMode := theme.GlassShellEnabled()
+	menuItemH := menuItemHeight()
 	menuItemRad := theme.RadiusSM
-	if theme.GlassShellEnabled() {
-		menuItemH = theme.GlassMenuItemHeight
+	if glassMode {
 		menuItemRad = theme.RadiusListG
 	}
 	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).PaddingX(theme.Space10).Gap(theme.Space8).
@@ -665,13 +734,26 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	case pressed:
 		bg = pal.Selected
 	case hovered:
-		if theme.GlassShellEnabled() {
-			bg = pal.Glass(false).MenuHoverBG
-		} else {
-			bg = pal.MenuHover
-		}
+		bg = pal.MenuHover
 	}
-	AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	muted := pal.MenuMuted
+	if glassMode {
+		g := pal.Glass(false)
+		bg = glassGhostBackground(g, hovered, pressed, item.Checked)
+		if item.Danger && active {
+			bg = glassToneBackground(pal.Danger, hovered, pressed)
+			fg, iconLine = pal.MenuDangerFG, pal.MenuDangerFG
+		}
+		fg = pal.GlassTextColor(fg, bg)
+		muted = pal.TextSecondary
+		applyGlassControlColors(row, pal, c.Preferences(), bg, ui.Transparent)
+		glassControlFocus(row, pal, bg)
+	} else {
+		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	}
+	if item.Danger && active {
+		muted = fg
+	}
 	if item.Disabled {
 		row.Opacity(theme.DisabledOpacity)
 	}
@@ -680,9 +762,6 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			var ic theme.IconColors
 			lit := active || item.Checked
 			switch {
-			case item.Danger && active:
-				ic = pal.TintedIconColors(pal.MenuDangerHoverFG)
-				lit = false
 			case item.Danger:
 				ic = pal.TintedIconColors(iconLine)
 				lit = false
@@ -703,40 +782,36 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			label.Grow(1).MinWidth(0)
 		}
 		if item.Hint != "" {
-			hintCol := pal.MenuMuted
-			if item.Danger && active {
-				hintCol = pal.MenuDangerHoverFG
-			}
 			hint := ui.Text(c, item.Hint).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				TextColor(hintCol).SingleLine().Shrink(0)
+				TextColor(muted).SingleLine().Shrink(0)
 			if item.HintFlex {
 				hint.Grow(1).Basis(0).MinWidth(theme.Space24 * 5).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
 			}
 		} else if item.Shortcut != "" {
-			hintCol := pal.MenuMuted
-			if item.Danger && active {
-				hintCol = pal.MenuDangerHoverFG
-			}
 			ShortcutLabel(c, item.Shortcut, ShortcutLabelStyle{
 				FontSize:   theme.FontMeta,
 				LineHeight: theme.LineMeta,
-				Color:      hintCol,
+				Color:      muted,
 				IsShortcut: true,
 			})
 		}
 		if item.HasSubmenu {
-			chevCol := pal.MenuMuted
-			chevIC := pal.DuoIconColors(chevCol)
+			chevIC := pal.DuoIconColors(pal.MenuMuted)
 			chevLit := active
 			if item.Danger && active {
-				chevCol = pal.MenuDangerHoverFG
-				chevIC = pal.TintedIconColors(chevCol)
+				chevIC = pal.TintedIconColors(fg)
 				chevLit = false
+			} else if glassMode {
+				chevIC = pal.DuoIconColors(muted)
 			}
 			icons.DrawAnimated(c, icons.TbChevronRight, theme.IconInline, chevIC, chevLit)
 		}
 		if item.Checked {
-			icons.Draw(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Accent))
+			checkColor := pal.Accent
+			if glassMode {
+				checkColor = pal.GlassTextColor(checkColor, bg)
+			}
+			icons.Draw(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(checkColor))
 		}
 	})
 	if item.ID != "" {
@@ -746,6 +821,13 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		item.OnClick()
 	}
 	return row
+}
+
+func menuItemHeight() float32 {
+	if theme.GlassShellEnabled() {
+		return theme.GlassMenuItemHeight
+	}
+	return theme.MenuItemHeight
 }
 
 // InlineConfirmOptions configures an in-place two-step confirmation bar inside a row.
@@ -790,6 +872,11 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			cancelBtn.Background(pal.MenuHover)
 			cancelFG = pal.Text
 		}
+		if theme.GlassShellEnabled() {
+			bg := glassGhostBackground(pal.Glass(false), cancelHover, cancelPress, false)
+			applyGlassControlColors(cancelBtn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			glassControlFocus(cancelBtn, pal, bg)
+		}
 		cancelBtn.Children(func() {
 			ui.Text(c, cancelText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineMeta).
 				FontWeight(theme.WeightControl).TextColor(cancelFG).SingleLine()
@@ -825,6 +912,19 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			var bg ui.Color
 			confirmFG, bg = pal.InkPrimaryColors(confirmHover, confirmPress)
 			confirmBtn.Background(bg)
+		}
+		if theme.GlassShellEnabled() {
+			var bg ui.Color
+			if opts.Danger {
+				bg = glassToneBackground(pal.Danger, confirmHover, confirmPress)
+				confirmFG = pal.MenuDangerFG
+			} else {
+				confirmFG, bg = pal.InkPrimaryColors(confirmHover, confirmPress)
+				bg = bg.Alpha(0.96)
+			}
+			confirmFG = pal.GlassTextColor(confirmFG, bg)
+			applyGlassControlColors(confirmBtn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			glassControlFocus(confirmBtn, pal, bg)
 		}
 		confirmBtn.Children(func() {
 			ui.Text(c, confirmText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineMeta).
@@ -923,6 +1023,17 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 			}
 			if lineW <= 0 {
 				return
+			}
+			if theme.GlassShellEnabled() {
+				if hovered && !held {
+					color = pal.BtnBorder
+				}
+				if theme.GlassUsesOpaqueSurface(p.Preferences()) {
+					lineW = max(lineW, theme.GlassAccessibleBorderWidth)
+					if !held {
+						color = pal.GlassOutlineOn(pal.Sidebar)
+					}
+				}
 			}
 			edge := r.X + r.W*0.5
 			lineX := edge - lineW/2

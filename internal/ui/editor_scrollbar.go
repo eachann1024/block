@@ -17,7 +17,7 @@ import (
 // StandardScrollbarStyle is the resting style every window theme installs
 // (uiTheme.ScrollbarStyle). Thumb / Hover / Active come from pal.
 func StandardScrollbarStyle(pal theme.Palette) ui.ScrollbarStyle {
-	return ui.ScrollbarStyle{
+	style := ui.ScrollbarStyle{
 		TrackWidth: theme.ScrollThumbWidth + 2*theme.ScrollEdgeInset,
 		ThumbWidth: theme.ScrollThumbWidth,
 		Square:     true,
@@ -27,6 +27,13 @@ func StandardScrollbarStyle(pal theme.Palette) ui.ScrollbarStyle {
 		Hover:      pal.ScrollThumbHover,
 		Active:     pal.ScrollThumbHover,
 	}
+	if theme.GlassShellEnabled() {
+		style.Square = false
+		style.Thumb = pal.ScrollThumbHover
+		style.Hover = pal.TextSecondary.Alpha(0.75)
+		style.Active = pal.TextSecondary
+	}
+	return style
 }
 
 // HotScrollbarStyle is StandardScrollbarStyle widened to
@@ -36,6 +43,17 @@ func HotScrollbarStyle(pal theme.Palette) ui.ScrollbarStyle {
 	s.TrackWidth = theme.ScrollThumbHoverWidth + 2*theme.ScrollEdgeInset
 	s.ThumbWidth = theme.ScrollThumbHoverWidth
 	return s
+}
+
+func accessibleScrollbarStyle(style ui.ScrollbarStyle, pal theme.Palette, prefs ui.Preferences) ui.ScrollbarStyle {
+	if theme.GlassShellEnabled() && theme.GlassUsesOpaqueSurface(prefs) {
+		style.ThumbWidth = max(style.ThumbWidth, theme.Space4)
+		style.TrackWidth = max(style.TrackWidth, style.ThumbWidth+2*theme.ScrollEdgeInset)
+		style.Thumb = pal.TextSecondary
+		style.Hover = pal.Text
+		style.Active = pal.Text
+	}
+	return style
 }
 
 // EditorScrollbars gives a codeed.View wrapper the same scroll-only vertical
@@ -131,8 +149,9 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 	}
 
 	pal := theme.Ocean()
-	restStyle := StandardScrollbarStyle(pal)
-	hotStyle := HotScrollbarStyle(pal)
+	prefs := c.Preferences()
+	restStyle := accessibleScrollbarStyle(StandardScrollbarStyle(pal), pal, prefs)
+	hotStyle := accessibleScrollbarStyle(HotScrollbarStyle(pal), pal, prefs)
 	hotTrackW := hotStyle.TrackWidth
 
 	_, _, canV := h.verticalMetrics(st, float64(b.H))

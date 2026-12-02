@@ -51,21 +51,21 @@ type uiVideoTarget struct {
 	p *ui.VideoPlayer
 }
 
-func (t uiVideoTarget) Play()                  { t.p.Play() }
-func (t uiVideoTarget) Pause()                 { t.p.Pause() }
-func (t uiVideoTarget) Playing() bool          { return t.p.Playing() }
-func (t uiVideoTarget) Ended() bool            { return t.p.Ended() }
+func (t uiVideoTarget) Play()                   { t.p.Play() }
+func (t uiVideoTarget) Pause()                  { t.p.Pause() }
+func (t uiVideoTarget) Playing() bool           { return t.p.Playing() }
+func (t uiVideoTarget) Ended() bool             { return t.p.Ended() }
 func (t uiVideoTarget) Duration() time.Duration { return t.p.Duration() }
 func (t uiVideoTarget) Position() time.Duration { return t.p.Position() }
-func (t uiVideoTarget) Seek(d time.Duration)   { t.p.Seek(d) }
-func (t uiVideoTarget) Rate() float64          { return t.p.Rate() }
-func (t uiVideoTarget) SetRate(r float64)      { t.p.SetRate(r) }
-func (t uiVideoTarget) Volume() float64        { return t.p.Volume() }
-func (t uiVideoTarget) SetVolume(v float64)    { t.p.SetVolume(v) }
-func (t uiVideoTarget) Muted() bool            { return t.p.Muted() }
-func (t uiVideoTarget) SetMuted(m bool)        { t.p.SetMuted(m) }
-func (t uiVideoTarget) Loop() bool             { return t.p.Loop() }
-func (t uiVideoTarget) SetLoop(loop bool)      { t.p.SetLoop(loop) }
+func (t uiVideoTarget) Seek(d time.Duration)    { t.p.Seek(d) }
+func (t uiVideoTarget) Rate() float64           { return t.p.Rate() }
+func (t uiVideoTarget) SetRate(r float64)       { t.p.SetRate(r) }
+func (t uiVideoTarget) Volume() float64         { return t.p.Volume() }
+func (t uiVideoTarget) SetVolume(v float64)     { t.p.SetVolume(v) }
+func (t uiVideoTarget) Muted() bool             { return t.p.Muted() }
+func (t uiVideoTarget) SetMuted(m bool)         { t.p.SetMuted(m) }
+func (t uiVideoTarget) Loop() bool              { return t.p.Loop() }
+func (t uiVideoTarget) SetLoop(loop bool)       { t.p.SetLoop(loop) }
 
 // VideoControlState stores per-player UI and playback control state shared
 // between inline video players and the full-window media lightbox.
@@ -85,8 +85,8 @@ type VideoControlState struct {
 	lastScrubSeek  time.Time
 	lastSeekTarget time.Duration
 	VolScrubbing   bool
-	SpeedMenuOpen bool
-	DockHovered   bool
+	SpeedMenuOpen  bool
+	DockHovered    bool
 
 	OSDText      string
 	OSDUntil     time.Time
@@ -510,13 +510,13 @@ func clampFloat64(v, lo, hi float64) float64 {
 
 // VideoPlayerOptions configures RenderVideoPlayer for inline or lightbox usage.
 type VideoPlayerOptions struct {
-	ID                string
-	Label             string
-	PlayProbeID       string
-	MaxHeight         float32
-	PlaceholderHeight float32
-	StageWidth        float32
-	StageHeight     float32
+	ID                 string
+	Label              string
+	PlayProbeID        string
+	MaxHeight          float32
+	PlaceholderHeight  float32
+	StageWidth         float32
+	StageHeight        float32
 	InLightbox         bool
 	FillMode           bool
 	HideVideo          bool
@@ -625,15 +625,15 @@ func HandleVideoShortcuts(c *ui.Context, overlay *ui.Element, player *ui.VideoPl
 // Inline media SVGs parsed once so video controls stay razor sharp across DPI scales
 // without adding extra icon asset files.
 var (
-	videoIconsOnce  sync.Once
-	svgVidPlay      *ui.SVG
-	svgVidPause     *ui.SVG
-	svgVidReplay    *ui.SVG
-	svgVidRewind    *ui.SVG
-	svgVidForward   *ui.SVG
-	svgVidVolHigh   *ui.SVG
-	svgVidVolLow    *ui.SVG
-	svgVidVolMute   *ui.SVG
+	videoIconsOnce   sync.Once
+	svgVidPlay       *ui.SVG
+	svgVidPause      *ui.SVG
+	svgVidReplay     *ui.SVG
+	svgVidRewind     *ui.SVG
+	svgVidForward    *ui.SVG
+	svgVidVolHigh    *ui.SVG
+	svgVidVolLow     *ui.SVG
+	svgVidVolMute    *ui.SVG
 	svgVidLoop       *ui.SVG
 	svgVidExpand     *ui.SVG
 	svgVidExitExpand *ui.SVG
@@ -678,8 +678,18 @@ func DrawMediaExpandBadge(c *ui.Context, id string, tooltip string, visible bool
 	if btn.Hovered() || btn.Pressed() {
 		bg = pal.ImageOverlayBadgeHoverBG()
 	}
-	btn.Background(bg)
-	Elevate(btn, theme.ElevationRaised)
+	if theme.GlassShellEnabled() {
+		FloatingSurface(btn, FloatingMediaTooltip).Radius(theme.RadiusListG)
+		if btn.Pressed() {
+			btn.BorderColor(pal.LightboxChromeFG().Alpha(0.65))
+		} else if btn.Hovered() {
+			btn.BorderColor(pal.LightboxChromeFG().Alpha(0.35))
+		}
+		applyMediaControlColors(c, btn, pal, ui.Transparent, ui.Transparent, true)
+	} else {
+		btn.Background(bg)
+		Elevate(btn, theme.ElevationRaised)
+	}
 	if tooltip != "" {
 		Tooltip(c, btn, tooltip)
 	}
@@ -734,6 +744,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 	st.DockHovered = false
 	darkDock := opts.InLightbox
+	glassMode := theme.GlassShellEnabled()
 
 	var root ui.Element
 	if opts.InLightbox {
@@ -794,6 +805,19 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			placeholderH = opts.MaxHeight
 		}
 
+		loadingIndicator := func() {
+			ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
+				if glassMode {
+					badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
+					FloatingSurface(badge, FloatingMediaTooltip).Radius(theme.RadiusPill)
+					badge.Children(func() {
+						SparkleLoader(c, theme.IconChrome, pal.LightboxChromeFG(), pal.LightboxChromeMutedFG())
+					})
+				} else {
+					SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
+				}
+			})
+		}
 		stage.Children(func() {
 			switch {
 			case opts.HideVideo:
@@ -820,24 +844,24 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 			case player != nil:
 				ui.Video(c, player).FillWidth().Height(placeholderH).Fit(ui.Contain).Label(opts.Label)
-				ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
-					SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
-				})
+				loadingIndicator()
 			}
 
 			// Buffering spinner overlay when video is loading or stalling.
 			if !opts.HideVideo && player != nil && player.Ready() && player.Buffering() {
-				ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
-					SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
-				})
+				loadingIndicator()
 			}
 
 			// Center translucent play/replay badge when paused & ready.
 			if !opts.HideVideo && player != nil && player.Ready() && !player.Playing() && !st.BoostActive {
 				ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
-					badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center().
-						Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
-					Elevate(badge, theme.ElevationPopover)
+					badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
+					if glassMode {
+						FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
+					} else {
+						badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
+						Elevate(badge, theme.ElevationPopover)
+					}
 					badge.Children(func() {
 						glyph := svgVidPlay
 						if player.Ended() {
@@ -856,9 +880,13 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				ui.Row(c).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
 					pill := ui.Row(c.Key(opts.ID+"-osd")).
 						Padding(theme.Space6, theme.Space12).Gap(theme.Space6).
-						AlignItems(ui.Center).Radius(theme.RadiusPill).
-						Background(pal.ImageOverlayBadgeBG())
-					Elevate(pill, theme.ElevationPopover)
+						AlignItems(ui.Center)
+					if glassMode {
+						FloatingSurface(pill, FloatingMediaTooltip).Radius(theme.RadiusPill)
+					} else {
+						pill.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
+						Elevate(pill, theme.ElevationPopover)
+					}
 					pill.Children(func() {
 						if st.BoostActive {
 							if svgVidFastSpeed != nil {
@@ -929,9 +957,17 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		dock := ui.Column(c.Key(opts.ID + "-dock")).MinWidth(0)
 		if darkDock {
 			dock.Absolute().Left(0).Right(0).Bottom(opts.BottomInset).
-				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16).
-				Background(pal.LightboxChromeBG()).
-				BorderWidth(1, 0, 0, 0).BorderColor(pal.LightboxChromeBorder()).Clip()
+				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16)
+			if glassMode {
+				dock.Left(theme.Space8).Right(theme.Space8).Bottom(max(opts.BottomInset, theme.Space8))
+				FloatingSurface(dock, FloatingMediaChrome)
+			} else {
+				dock.Background(pal.LightboxChromeBG()).
+					BorderWidth(1, 0, 0, 0).BorderColor(pal.LightboxChromeBorder()).Clip()
+			}
+		} else if glassMode {
+			g := pal.Glass(false)
+			applyGlassControlColors(dock.FillWidth(), pal, c.Preferences(), g.SegmentTrackBG, ui.Transparent)
 		} else {
 			dock.FillWidth().Background(pal.Paper).BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
 		}
@@ -948,7 +984,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			renderVideoScrubber(c, opts.ID+"-scrubber", pal, darkDock, target, st, pos, dur, opts.OnInteract)
 
 			// Controls row.
-			bar := ui.Row(c.Key(opts.ID+"-controls")).FillWidth().MinWidth(0).
+			bar := ui.Row(c.Key(opts.ID + "-controls")).FillWidth().MinWidth(0).
 				Height(theme.VideoControlBarHeight).PaddingX(theme.Space10).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 			bar.Children(func() {
@@ -1032,7 +1068,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						shownRate = videoBoostRate
 					}
 					rateText := formatPlaybackRate(shownRate)
-					speedBtn := ui.ButtonBase(c.Key(opts.ID+"-speed")).
+					speedBtn := ui.ButtonBase(c.Key(opts.ID + "-speed")).
 						Height(theme.HeightMicro).PaddingX(theme.Space6).
 						Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 						Label(theme.Tr("倍速", "Speed"))
@@ -1054,7 +1090,20 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						speedBG = pal.Hover
 						speedFG = pal.Text
 					}
-					AnimateSurfaceColors(speedBtn, speedBG, ui.Transparent, false)
+					if glassMode {
+						if speedBtn.Pressed() {
+							speedBG = pal.LightboxChromeActive()
+							if !darkDock {
+								speedBG = pal.Glass(false).CapsuleActiveBG
+							}
+						}
+						if !darkDock {
+							speedFG = pal.GlassTextColor(speedFG, speedBG)
+						}
+						applyMediaControlColors(c, speedBtn.Radius(theme.RadiusPill), pal, speedBG, ui.Transparent, darkDock)
+					} else {
+						AnimateSurfaceColors(speedBtn, speedBG, ui.Transparent, false)
+					}
 					RichTooltip(c, speedBtn, TooltipSpec{
 						Placement: TooltipAbove,
 						Rows: []TooltipRow{
@@ -1132,10 +1181,19 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					trayBorder = pal.LightboxChromeBorder()
 					trayMuted = pal.LightboxChromeMutedFG()
 				}
-				ui.Row(c.Key(opts.ID+"-speed-tray")).FillWidth().
+				tray := ui.Row(c.Key(opts.ID+"-speed-tray")).FillWidth().
 					Padding(theme.Space6, theme.Space10, theme.Space8, theme.Space10).
-					Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End).
-					Background(trayBG).BorderWidth(1, 0, 0, 0).BorderColor(trayBorder).Children(func() {
+					Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.End)
+				if glassMode {
+					trayBG = pal.Glass(false).SegmentTrackBG
+					if darkDock {
+						trayBG = pal.LightboxKeycapBG()
+					}
+					applyMediaControlColors(c, tray.Radius(theme.RadiusListG), pal, trayBG, ui.Transparent, darkDock)
+				} else {
+					tray.Background(trayBG).BorderWidth(1, 0, 0, 0).BorderColor(trayBorder)
+				}
+				tray.Children(func() {
 					ui.Text(c, theme.Tr("倍速", "Speed")).
 						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 						TextColor(trayMuted).Margin(0, theme.Space6, 0, 0).SingleLine()
@@ -1164,7 +1222,14 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 							bg = pal.Hover
 							fg = pal.Text
 						}
-						AnimateSurfaceColors(optBtn, bg, ui.Transparent, false)
+						if glassMode {
+							if !darkDock {
+								fg = pal.GlassTextColor(fg, bg)
+							}
+							applyMediaControlColors(c, optBtn.Radius(theme.RadiusPill), pal, bg, ui.Transparent, darkDock)
+						} else {
+							AnimateSurfaceColors(optBtn, bg, ui.Transparent, false)
+						}
 						optBtn.Children(func() {
 							ApplyUIFontFeatures(ui.Text(c, lbl).
 								FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -1215,7 +1280,14 @@ func renderVideoGlyphButton(c *ui.Context, id string, glyph *ui.SVG, tip, shortc
 			fg = pal.Text
 		}
 	}
-	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	if theme.GlassShellEnabled() {
+		if !dark {
+			fg = pal.GlassTextColor(fg, bg)
+		}
+		applyMediaControlColors(c, btn.Radius(theme.RadiusPill), pal, bg, ui.Transparent, dark)
+	} else {
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	if tip != "" {
 		if shortcut != "" {
 			RichTooltip(c, btn, TooltipSpec{
@@ -1299,6 +1371,10 @@ func renderVideoScrubber(
 		hoverCol = pal.LightboxChromeFG().Alpha(0.32)
 		thumbRing = pal.LightboxChromeFG()
 	}
+	fillCol, ringWidth := pal.Accent, float32(1.5)
+	if theme.GlassShellEnabled() {
+		trackCol, fillCol, thumbRing, ringWidth = videoGlassSliderColors(c, pal, dark)
+	}
 	scrubber.Draw(func(p *ui.Painter, r ui.Rect) {
 		tw := max(r.W-2*padX, 1)
 		tx := r.X + padX
@@ -1314,7 +1390,7 @@ func renderVideoScrubber(
 		}
 		fw := tw * progress
 		if fw > 0 {
-			p.Fill(ui.Rect{X: tx, Y: ty, W: fw, H: th}, pal.Accent, th*0.5)
+			p.Fill(ui.Rect{X: tx, Y: ty, W: fw, H: th}, fillCol, th*0.5)
 		}
 		if expanded || dur > 0 {
 			thumbSize := theme.VideoScrubberThumbSize
@@ -1328,9 +1404,9 @@ func renderVideoScrubber(
 				W: thumbSize,
 				H: thumbSize,
 			}
-			p.Fill(thumbR, pal.Accent, thumbSize*0.5)
+			p.Fill(thumbR, fillCol, thumbSize*0.5)
 			if expanded {
-				p.Stroke(thumbR, thumbRing, thumbSize*0.5, 1.5)
+				p.Stroke(thumbR, thumbRing, thumbSize*0.5, ringWidth)
 			}
 		}
 	})
@@ -1342,10 +1418,14 @@ func renderVideoScrubber(
 		tipW := float32(46)
 		tipLeft := min(max(px-tipW*0.5, padX), max(bounds.W-padX-tipW, padX))
 		scrubber.Children(func() {
-			tip := ui.Row(c.Key(id+"-tip")).
-				Absolute().Left(tipLeft).Top(-theme.HeightMicro-theme.Space2).
-				Width(tipW).Height(theme.HeightMicro).Center().
-				Radius(theme.RadiusXS).Background(pal.ImageOverlayBadgeBG()).IgnoreInput(true)
+			tip := ui.Row(c.Key(id + "-tip")).
+				Absolute().Left(tipLeft).Top(-theme.HeightMicro - theme.Space2).
+				Width(tipW).Height(theme.HeightMicro).Center().IgnoreInput(true)
+			if theme.GlassShellEnabled() {
+				FloatingSurface(tip, FloatingMediaTooltip).Radius(theme.RadiusPill)
+			} else {
+				tip.Radius(theme.RadiusXS).Background(pal.ImageOverlayBadgeBG())
+			}
 			tip.Children(func() {
 				ApplyUIFontFeatures(ui.Text(c, tipText).
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
@@ -1402,6 +1482,10 @@ func renderVideoVolumeSlider(
 		trackCol = pal.LightboxChromeTrack()
 		thumbRing = pal.LightboxChromeFG()
 	}
+	fillCol, ringWidth := pal.Accent, float32(1)
+	if theme.GlassShellEnabled() {
+		trackCol, fillCol, thumbRing, ringWidth = videoGlassSliderColors(c, pal, dark)
+	}
 	slider.Draw(func(p *ui.Painter, r ui.Rect) {
 		tw := max(r.W-2*padX, 1)
 		tx := r.X + padX
@@ -1410,7 +1494,7 @@ func renderVideoVolumeSlider(
 		p.Fill(ui.Rect{X: tx, Y: ty, W: tw, H: th}, trackCol, th*0.5)
 		fw := tw * shownVol
 		if fw > 0 {
-			p.Fill(ui.Rect{X: tx, Y: ty, W: fw, H: th}, pal.Accent, th*0.5)
+			p.Fill(ui.Rect{X: tx, Y: ty, W: fw, H: th}, fillCol, th*0.5)
 		}
 		thumbSize := theme.Space8
 		if expanded {
@@ -1423,9 +1507,24 @@ func renderVideoVolumeSlider(
 			W: thumbSize,
 			H: thumbSize,
 		}
-		p.Fill(thumbR, pal.Accent, thumbSize*0.5)
+		p.Fill(thumbR, fillCol, thumbSize*0.5)
 		if expanded {
-			p.Stroke(thumbR, thumbRing, thumbSize*0.5, 1)
+			p.Stroke(thumbR, thumbRing, thumbSize*0.5, ringWidth)
 		}
 	})
+}
+
+func videoGlassSliderColors(c *ui.Context, pal theme.Palette, dark bool) (track, fill, ring ui.Color, ringWidth float32) {
+	base, track := pal.Card, pal.BtnBorder
+	if dark {
+		base, track = pal.LightboxPopoverBG(), pal.LightboxChromeTrack()
+	}
+	base.A = 255
+	fill = pal.GlassTextColor(pal.Accent, base)
+	ring, ringWidth = base, theme.GlassBadgeRingWidth
+	if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+		track = track.Over(base)
+		ringWidth = theme.GlassAccessibleBorderWidth
+	}
+	return track, fill, ring, ringWidth
 }

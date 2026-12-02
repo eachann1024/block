@@ -5,6 +5,26 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func glassContextMenu(el ui.Element, build func(*ui.Menu)) {
+	el.PopoverMenu(build, ui.PopoverMenuOptions{
+		Panel: func(panel ui.Element) {
+			MenuSurface(panel.NoShadow())
+		},
+		Item: func(item ui.Element) {
+			item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).
+				Gap(theme.Space8).Radius(theme.RadiusListG)
+		},
+	})
+}
+
+// GlassInputEditMenu gives a raw text input the glass edit context menu
+// (cut/copy/paste/select all) in Liquid Glass mode; solid mode keeps the default.
+func GlassInputEditMenu(in ui.Element) {
+	if theme.GlassShellEnabled() {
+		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
+	}
+}
+
 // MenuInnerMaxHeight returns the inner scroll viewport cap for a MenuSurface
 // of outer MaxHeight maxH (accounting for top/bottom MenuPadding and 1px border).
 func MenuInnerMaxHeight(maxH float32) float32 {

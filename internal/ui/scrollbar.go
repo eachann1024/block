@@ -60,10 +60,10 @@ const (
 )
 
 type scrollHideState struct {
-	fallback         ui.ScrollState
-	tracked          *ui.ScrollState
-	lastX            float32
-	lastY            float32
+	fallback        ui.ScrollState
+	tracked         *ui.ScrollState
+	lastX           float32
+	lastY           float32
 	showUntil       time.Time
 	hoverQuietUntil time.Time
 	initialized     bool
@@ -212,6 +212,9 @@ func attachScrollHide(c *ui.Context, el ui.Element, axes scrollAxes, track ...*u
 		el.KeepScrollbars(!el.Hovered())
 		if overBar || local.holdingBar {
 			el.ScrollbarStyle(resolveHotScrollbarStyle(c))
+		} else if theme.GlassShellEnabled() && theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			pal := theme.Ocean()
+			el.ScrollbarStyle(accessibleScrollbarStyle(StandardScrollbarStyle(pal), pal, c.Preferences()))
 		}
 		scheduleScrollHideFrame(c, now, local.showUntil)
 	} else {
@@ -228,7 +231,8 @@ func resolveTrackWidth(c *ui.Context) float32 {
 }
 
 func resolveHotScrollbarStyle(c *ui.Context) ui.ScrollbarStyle {
-	hot := HotScrollbarStyle(theme.Ocean())
+	pal := theme.Ocean()
+	hot := HotScrollbarStyle(pal)
 	if th := c.Theme(); th != nil {
 		if th.ScrollbarStyle.Thumb != (ui.Color{}) {
 			hot.Thumb = th.ScrollbarStyle.Thumb
@@ -240,7 +244,7 @@ func resolveHotScrollbarStyle(c *ui.Context) ui.ScrollbarStyle {
 			hot.Active = th.ScrollbarStyle.Active
 		}
 	}
-	return hot
+	return accessibleScrollbarStyle(hot, pal, c.Preferences())
 }
 
 func scheduleScrollHideFrame(c *ui.Context, now, until time.Time) {

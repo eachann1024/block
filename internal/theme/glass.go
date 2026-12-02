@@ -11,6 +11,12 @@ import (
 // Windows 11 Mica) through the shell ground (sidebar + titlebar), while the
 // floating paper card stays opaque for reading.
 
+const (
+	GlassBorderWidth           float32 = 0.5
+	GlassAccessibleBorderWidth float32 = 2
+	GlassBadgeRingWidth        float32 = 1
+)
+
 var glassAtLaunch atomic.Bool
 
 // WindowGlassSupported reports whether the OS draws a window material at all.
@@ -18,11 +24,40 @@ func WindowGlassSupported() bool {
 	return runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 }
 
+// GlassUsesOpaqueSurface reports whether desktop accessibility settings call
+// for solid glass surfaces and stronger outlines.
+func GlassUsesOpaqueSurface(prefs ui.Preferences) bool {
+	return prefs.ReduceTransparency || prefs.HighContrast
+}
+
 // WindowGlassActive reports whether window translucency is enabled in user
-// preferences, backed by a live OS material, and not suppressed by Reduce Transparency
-// or a classic solid shell skin.
+// preferences, backed by a live OS material, and allowed by the current skin
+// and desktop accessibility settings.
 func WindowGlassActive(c *ui.Context, prefOn bool) bool {
-	return GlassShellEnabled() && WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !c.Preferences().ReduceTransparency
+	return GlassShellEnabled() && WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !GlassUsesOpaqueSurface(c.Preferences())
+}
+
+// GlassTextColor keeps semantic text readable over a glass control tint. The
+// tint is composited over the menu color unless the caller supplies an opaque
+// sample of a different surface, such as a media bar.
+func (p Palette) GlassTextColor(fg, bg ui.Color) ui.Color {
+	bg = bg.Over(p.Menu)
+	if contrastRatio(fg.Over(bg), bg) >= 4.5 {
+		return fg
+	}
+	ink := readableOn(bg, p.Text, OceanLight.Paper, OceanLight.Text)
+	for mix := float32(0.25); mix < 1; mix += 0.25 {
+		col := fg.Mix(ink, mix)
+		if contrastRatio(col.Over(bg), bg) >= 4.5 {
+			return col
+		}
+	}
+	return ink
+}
+
+// GlassOutlineOn supplies a visible edge for an accessibility surface.
+func (p Palette) GlassOutlineOn(bg ui.Color) ui.Color {
+	return p.GlassTextColor(p.Text, bg).Alpha(0.65)
 }
 
 // GlassColors holds the complete Scheme C Liquid Glass material token set

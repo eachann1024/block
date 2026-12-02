@@ -550,15 +550,23 @@ func renderBentoTile(
 					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
-					btnW := btn.Bounds().W
+					showCount := item.FileCount > 0
+					glassMode := theme.GlassShellEnabled()
+					if !glassMode {
+						btnW := btn.Bounds().W
+						showCount = showCount && (btnW == 0 || btnW >= 140)
+					}
 					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(c, FormatPercent(item.Bytes, totalBytes)).Font("monospace").
 							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(tc.SubText).Shrink(0).SingleLine()
-						if item.FileCount > 0 && (btnW == 0 || btnW >= 140) {
-							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-								MetaBadge(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount))
-							})
+						if showCount {
+							label := fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)
+							if glassMode {
+								MetaBadge(c, label)
+							} else {
+								ui.Row(c).Shrink(0).Children(func() { MetaBadge(c, label) })
+							}
 						}
 					})
 				})

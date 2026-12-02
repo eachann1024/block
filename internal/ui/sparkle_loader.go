@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,8 +15,13 @@ const sparkleCycle = 1800 * time.Millisecond
 // star eases through a quarter turn while breathing, and a small companion star
 // twinkles out of phase. It repaints from the painter's clock without rebuilding the view.
 func SparkleLoader(c *ui.Context, size float32, main, accent ui.Color) ui.Element {
+	reduceMotion := theme.GlassShellEnabled() && c.Preferences().ReduceMotion
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		t := float32(p.Now().UnixMilli()%sparkleCycle.Milliseconds()) / float32(sparkleCycle.Milliseconds())
+		t := float32(0.25)
+		if !reduceMotion {
+			t = float32(p.Now().UnixMilli()%sparkleCycle.Milliseconds()) / float32(sparkleCycle.Milliseconds())
+			p.AnimationFrameRate(60)
+		}
 		s := r.W / 20
 
 		// Main star: eased quarter turn (seamless thanks to 4-fold symmetry) and a breath.
@@ -32,8 +38,6 @@ func SparkleLoader(c *ui.Context, size float32, main, accent ui.Color) ui.Elemen
 		var spark ui.Path
 		sparklePath(&spark, r.X+16*s, r.Y+4*s, small, -turn)
 		p.FillPath(&spark, accent.Alpha(0.35+0.65*tw))
-
-		p.AnimationFrameRate(60)
 	})
 }
 

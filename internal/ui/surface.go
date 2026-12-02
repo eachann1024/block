@@ -13,34 +13,39 @@ func applyThemeShadows(el ui.Element, shadows []theme.Shadow) ui.Element {
 	return el
 }
 
-// frostedMaterial composites a real backdrop Gaussian blur with a translucent
-// frosted tint fill so modals, menus, drawers, and capsules stay legible over
-// vivid photos or dense text while preserving real backdrop blur.
-type frostedMaterial struct {
-	blur  float32
-	tint  ui.Color
-	solid ui.Color
+// glassSurfaceMaterial paints a tint and optional backdrop effect as one fill.
+// Desktop accessibility preferences replace both with a solid fill and an
+// inset outline, without changing the surface's layout.
+type glassSurfaceMaterial struct {
+	effect        ui.Material
+	tint          ui.Color
+	solid         ui.Color
+	accessibleRim ui.Color
 }
 
-func (m frostedMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+func (m glassSurfaceMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	if box.W <= 0 || box.H <= 0 {
 		return
 	}
-	if p.Preferences().ReduceTransparency {
-		col := m.solid
-		if col.A == 0 {
-			col = m.tint
-			col.A = 255
-		}
-		p.FillRadii(box, radii, col)
+	if theme.GlassUsesOpaqueSurface(p.Preferences()) {
+		p.FillRadii(box, radii, m.solid)
+		p.Stroke(box, m.accessibleRim, radii[0], theme.GlassAccessibleBorderWidth)
 		return
 	}
-	if m.blur > 0 {
-		glass.Blur{Radius: m.blur}.PaintMaterial(p, box, radii)
+	if m.effect != nil {
+		m.effect.PaintMaterial(p, box, radii)
 	}
 	if m.tint.A > 0 {
 		p.FillRadii(box, radii, m.tint)
 	}
+}
+
+func glassSurfaceFill(el ui.Element, effect ui.Material, tint, solid ui.Color) ui.Element {
+	solid.A = 255
+	return el.Material(glassSurfaceMaterial{
+		effect: effect, tint: tint, solid: solid,
+		accessibleRim: theme.Ocean().GlassOutlineOn(solid),
+	})
 }
 
 // FloatingKind identifies the visual tier of a floating overlay surface.
@@ -54,12 +59,14 @@ const (
 	FloatingModal
 	FloatingDrawer
 	FloatingLightboxCard
+	FloatingMediaChrome
+	FloatingMediaToolbar
+	FloatingMediaTooltip
 )
 
 func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
-	el.Radius(radius).
-		Material(frostedMaterial{blur: blur, tint: tint, solid: solid}).
-		Border(0.5, border)
+	glassSurfaceFill(el.Radius(radius), glass.Blur{Radius: blur}, tint, solid).
+		Border(theme.GlassBorderWidth, border)
 	if clip {
 		el.Clip()
 	}
@@ -76,26 +83,31 @@ func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, borde
 // elevation shadows.
 func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 	pal := theme.Ocean()
-	if kind == FloatingLightboxCard {
-		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
-		return Elevate(el, theme.ElevationDialog)
-	}
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
 		switch kind {
 		case FloatingTooltip:
-			// Frosted like menus: a refracting bezel on a short text bubble bends
-			// whatever is underneath into a smeared band along its bottom edge.
 			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.TooltipBG, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, true)
-		case FloatingModal:
-			return GlassModalSurface(el)
-		case FloatingDrawer:
-			return GlassDrawerSurface(el)
+		case FloatingModal, FloatingDrawer, FloatingLightboxCard:
+			return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, kind == FloatingDrawer)
+		case FloatingMediaChrome:
+			return applyFrostedSurface(el, theme.RadiusSlab, g.MenuBlurRadius, pal.LightboxChromeBG(), pal.LightboxPopoverBG(), pal.LightboxChromeBorder(), ui.Transparent, pal.LightboxPopoverShadows(), false)
+		case FloatingMediaToolbar:
+			return applyFrostedSurface(el.Height(theme.GlassCapsuleHeight), theme.RadiusPill, g.MenuBlurRadius, pal.LightboxChromeBG(), pal.LightboxPopoverBG(), pal.LightboxChromeBorder(), ui.Transparent, g.CapsuleShadows, false)
+		case FloatingMediaTooltip:
+			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, pal.LightboxPopoverBG(), pal.LightboxPopoverBG(), pal.LightboxChromeBorder(), ui.Transparent, pal.LightboxPopoverShadows(), true)
 		default:
-			return GlassMenuSurface(el)
+			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.Menu, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, false)
 		}
 	}
 	switch kind {
+	case FloatingLightboxCard:
+		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		return Elevate(el, theme.ElevationDialog)
+	case FloatingMediaChrome, FloatingMediaToolbar:
+		return ElevateLightboxPopover(el.Radius(theme.RadiusXL).Background(pal.LightboxChromeBG()).Border(1, pal.LightboxChromeBorder()))
+	case FloatingMediaTooltip:
+		return ElevateLightboxPopover(el.Radius(theme.RadiusLG).Background(pal.LightboxPopoverBG()).Border(1, pal.LightboxChromeBorder()).Clip())
 	case FloatingTooltip:
 		el.Radius(theme.RadiusLG).Background(pal.TooltipBG).Clip()
 		return Elevate(el, theme.ElevationPopover)
@@ -124,75 +136,121 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 // docked settings sidebar) with 18px radius, translucent tint, hairline edge,
 // top specular highlight, and elevation shadow.
 func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
-	g := theme.Ocean().Glass(vibrancy)
-	el.Radius(theme.RadiusSlab).Background(g.SlabBG).Border(0.5, g.SlabBorder).Clip()
+	pal := theme.Ocean()
+	g := pal.Glass(vibrancy)
+	glassSurfaceFill(el.Radius(theme.RadiusSlab), nil, g.SlabBG, pal.Sidebar).
+		Border(theme.GlassBorderWidth, g.SlabBorder).Clip()
 	if g.SlabTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.SlabTopHighlight)
 	}
 	return applyThemeShadows(el, g.SlabShadows)
 }
 
-// GlassDrawerSurface styles el as a floating glass drawer hovering over paper content
-// (narrow sidebar drawer, edge-summoned sidebar/AI card, AI history drawer) with
-// frosted backdrop blur + calibrated tint, 18px radius, top specular rim, and dialog elevation.
+// GlassDrawerSurface is the compatibility wrapper for floating drawers.
 func GlassDrawerSurface(el ui.Element) ui.Element {
-	pal := theme.Ocean()
-	g := pal.Glass(false)
-	return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, true)
+	return FloatingSurface(el, FloatingDrawer)
 }
 
-// GlassCapsuleSurface styles el as a Scheme C floating 36px Liquid Glass capsule
-// (titlebar nav, tab strip, action cluster, AI panel header actions).
-// It uses the system-measured Liquid Glass shader (bezel refraction and rim
-// light), not a tinted blur, so content scrolling underneath bends through it.
+// GlassCapsuleSurface styles titlebar and panel capsules with refracting glass.
 func GlassCapsuleSurface(el ui.Element) ui.Element {
-	g := theme.Ocean().Glass(false)
-	el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).Material(glass.Glass{})
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	glassSurfaceFill(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Tint: g.CapsuleTint}, ui.Transparent, pal.Menu)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
-// GlassControlSurface styles el as a pill-shaped glass control sitting on a glass slab
-// (sidebar search field, new note button, notebook switcher, settings icon button).
+func glassControlBackground(g theme.GlassColors, hovered, pressed, active bool) ui.Color {
+	switch {
+	case active || pressed:
+		return g.CapsuleActiveBG
+	case hovered:
+		return g.ControlHoverBG
+	default:
+		return g.ControlBG
+	}
+}
+
+func glassGhostBackground(g theme.GlassColors, hovered, pressed, active bool) ui.Color {
+	if !hovered && !pressed && !active {
+		return ui.Transparent
+	}
+	if pressed || active {
+		return g.CapsuleActiveBG
+	}
+	return g.MenuHoverBG
+}
+
+func applyGlassControlColors(el ui.Element, pal theme.Palette, prefs ui.Preferences, bg, border ui.Color) ui.Element {
+	borderWidth := theme.GlassBorderWidth
+	if theme.GlassUsesOpaqueSurface(prefs) {
+		if bg.A > 0 {
+			bg = bg.Over(pal.Card)
+			bg.A = 255
+		}
+		if border.A > 0 {
+			border = pal.GlassOutlineOn(bg)
+			borderWidth = theme.GlassAccessibleBorderWidth
+		}
+	}
+	// Transparent states leave the surrounding glass panel visible.
+	if bg.A > 0 {
+		el.Background(bg)
+	}
+	if border.A > 0 {
+		el.Border(borderWidth, border)
+	}
+	return el
+}
+
+func glassControlFocus(el ui.Element, pal theme.Palette, bg ui.Color) ui.Element {
+	return el.FocusRing(true).FocusRingOffset(-theme.Space2).FocusRingColor(pal.GlassTextColor(pal.Accent, bg))
+}
+
+func glassToneBackground(tone ui.Color, hovered, pressed bool) ui.Color {
+	switch {
+	case pressed:
+		return tone.Alpha(0.22)
+	case hovered:
+		return tone.Alpha(0.16)
+	default:
+		return tone.Alpha(0.11)
+	}
+}
+
+// GlassControlSurface styles a pill control on a sidebar or panel slab.
 func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	bg := g.ControlBG
-	if active {
-		bg = g.CapsuleActiveBG
-	} else if hovered || pressed {
-		bg = g.ControlHoverBG
-	}
-	el.Radius(theme.RadiusPill).Background(bg).Border(0.5, g.ControlBorder)
+	bg := glassControlBackground(g, hovered, pressed, active)
+	glassSurfaceFill(el.Radius(theme.RadiusPill), nil, bg, bg.Over(pal.Sidebar)).
+		Border(theme.GlassBorderWidth, g.ControlBorder)
+	glassControlFocus(el, pal, bg)
 	if g.ControlTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.ControlTopHighlight)
 	}
 	return el
 }
 
-// GlassModalSurface styles el as a Scheme C floating glass modal dialog (18px radius,
-// frosted backdrop blur + calibrated tint, specular top rim, and deep dialog shadow).
+// GlassModalSurface is the compatibility wrapper for floating modal dialogs.
 func GlassModalSurface(el ui.Element) ui.Element {
-	pal := theme.Ocean()
-	g := pal.Glass(false)
-	return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, false)
+	return FloatingSurface(el, FloatingModal)
 }
 
-// GlassMenuSurface styles el as a Scheme C floating glass menu or popover (14px radius,
-// frosted backdrop blur + calibrated tint, hairline border, top rim highlight, and popover shadow).
+// GlassMenuSurface is the compatibility wrapper for floating menus and popovers.
 func GlassMenuSurface(el ui.Element) ui.Element {
-	pal := theme.Ocean()
-	g := pal.Glass(false)
-	return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.Menu, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, false)
+	return FloatingSurface(el, FloatingMenu)
 }
 
 // GlassAIInputSurface styles the AI composer box as a Scheme C 18px glass card.
 func GlassAIInputSurface(el ui.Element, focused bool) ui.Element {
-	g := theme.Ocean().Glass(false)
+	pal := theme.Ocean()
+	g := pal.Glass(false)
 	bd := g.AIInputBorder
 	if focused {
 		bd = g.AIInputFocusBorder
 	}
-	el.Radius(theme.RadiusSlab).Background(g.AIInputBG).Border(0.5, bd)
+	glassSurfaceFill(el.Radius(theme.RadiusSlab), nil, g.AIInputBG, g.AIInputBG.Over(pal.Card)).
+		Border(theme.GlassBorderWidth, bd)
 	if g.AIInputTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.AIInputTopHighlight)
 	}
@@ -211,9 +269,10 @@ func GlassUserBubbleSurface(el ui.Element) ui.Element {
 
 // GlassListSelectedSurface highlights a selected row inside a glass slab.
 func GlassListSelectedSurface(el ui.Element) ui.Element {
-	g := theme.Ocean().Glass(false)
-	el.Radius(theme.RadiusListG).Background(g.ListSelectedBG).Border(0.5, g.ListSelectedBorder)
-	return el
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	return glassSurfaceFill(el.Radius(theme.RadiusListG), nil, g.ListSelectedBG, g.ListSelectedBG.Over(pal.Sidebar)).
+		Border(theme.GlassBorderWidth, g.ListSelectedBorder)
 }
 
 // GroupCardSurface styles el as a Liquid Glass grouped block: one solid card per

@@ -101,7 +101,20 @@ func DropdownSelect(
 	} else {
 		_, bg, _ = pal.SecondaryButtonColors(false, hovered || open, pressed)
 	}
-	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		bd := ui.Transparent
+		if state.Borderless {
+			bg = glassGhostBackground(g, hovered, pressed, open)
+		} else {
+			bg = glassControlBackground(g, hovered, pressed, open)
+			bd = g.ControlBorder
+		}
+		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, bd)
+		glassControlFocus(btn, pal, bg)
+	} else {
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
 	TactileCard(btn, hovered, pressed, open, false)
 
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -180,14 +193,20 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 	if state.PreferAbove {
 		spec = PlaceAbove(state.TriggerRect)
 	}
+	estH := float32(len(options))*(menuItemHeight()+theme.MenuGap) + theme.MenuPadding*2
+	reserveH := float32(len(options))*30 + theme.Space12
+	if theme.GlassShellEnabled() {
+		// The gap is only between rows; the floating menu adds a hairline on each edge.
+		estH += theme.GlassBorderWidth*2 - theme.MenuGap
+		reserveH = estH
+	}
 	spec = spec.
 		WithAlignX(alignX).
 		WithGap(theme.Space6).
 		WithMargin(theme.Space8).
-		WithReserveHeight(min(float32(len(options))*30+theme.Space12, capH))
+		WithReserveHeight(min(reserveH, capH))
 	maxH := MaxHeightForSpec(spec, winW, winH, capH)
-	estH := min(float32(len(options))*(theme.MenuItemHeight+theme.MenuGap)+theme.MenuPadding*2, maxH)
-	x, y := ResolveOrigin(spec, popW, estH, winW, winH)
+	x, y := ResolveOrigin(spec, popW, min(estH, maxH), winW, winH)
 
 	ui.Overlay(c, func() {
 		backdrop := ui.Box(c.Key(id + "-select-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)

@@ -218,21 +218,21 @@ type RichInputState struct {
 	align        ui.Align
 	lastRect     ui.Rect
 
-	services        ui.Services
-	readOnly        bool
-	suppressNavKeys bool
-	suppressKey     func(key ui.Key, mods ui.Modifiers) bool
-	links           []RichLinkRange
-	codeRanges      []RichCodeRange
-	codeEdge        RichCodeEdge
-	onChange        func(newText string, anchor, caret int)
-	onSelect        func(anchor, caret int)
-	onCopy          func(ui.Services) bool
-	onCut           func(ui.Services) bool
-	onPaste         func(svc ui.Services, pastedText string) bool
-	onPastePlain    func(svc ui.Services, pastedText string) bool
-	onKey           func(key ui.Key, mods ui.Modifiers, curText string, anchor, caret int) bool
-	onText          func(text string, anchor, caret int) bool
+	services         ui.Services
+	readOnly         bool
+	suppressNavKeys  bool
+	suppressKey      func(key ui.Key, mods ui.Modifiers) bool
+	links            []RichLinkRange
+	codeRanges       []RichCodeRange
+	codeEdge         RichCodeEdge
+	onChange         func(newText string, anchor, caret int)
+	onSelect         func(anchor, caret int)
+	onCopy           func(ui.Services) bool
+	onCut            func(ui.Services) bool
+	onPaste          func(svc ui.Services, pastedText string) bool
+	onPastePlain     func(svc ui.Services, pastedText string) bool
+	onKey            func(key ui.Key, mods ui.Modifiers, curText string, anchor, caret int) bool
+	onText           func(text string, anchor, caret int) bool
 	onEdge           func(RichEdge) bool
 	onOpenLink       func(url string)
 	onResolveCmdLink func(pt ui.Point, lay *ui.TextLayout, text string) string
@@ -2368,7 +2368,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 		box.Focusable().ReadOnly(true)
 	}
 	box.HandleInput(st.handleInput)
-	box.ContextMenu(func(m *ui.Menu) {
+	buildContextMenu := func(m *ui.Menu) {
 		if !opts.ReadOnly {
 			m.EditItems()
 			if opts.OnContextMenu != nil {
@@ -2387,7 +2387,12 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 		if opts.OnContextMenu != nil {
 			opts.OnContextMenu(m)
 		}
-	})
+	}
+	if theme.GlassShellEnabled() {
+		glassContextMenu(box, buildContextMenu)
+	} else {
+		box.ContextMenu(buildContextMenu)
+	}
 
 	bands := opts.Bands
 	selRange := opts.SelRange

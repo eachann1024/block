@@ -226,18 +226,23 @@ func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Elem
 // and 11px secondary text. Use it for every inline shortcut hint.
 func Keycap(c *ui.Context, label string) ui.Element {
 	pal := theme.Ocean()
-	return ui.Row(c).Height(theme.KeycapHeight).Padding(0, theme.KeycapPadX, 0, theme.KeycapPadX).
-		Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Radius(theme.RadiusXS).Background(pal.Shell).
-		Children(func() {
-			ShortcutLabel(c, label, ShortcutLabelStyle{
-				FontSize:   theme.KeycapFontSize,
-				LineHeight: theme.LineMeta,
-				FontWeight: theme.WeightRegular,
-				Color:      pal.TextSecondary,
-				IsShortcut: true,
-			})
+	key := ui.Row(c).Height(theme.KeycapHeight).Padding(0, theme.KeycapPadX, 0, theme.KeycapPadX).
+		Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		applyGlassControlColors(key.Radius(theme.RadiusSM), pal, c.Preferences(), g.SegmentTrackBG, g.ControlBorder)
+	} else {
+		key.Radius(theme.RadiusXS).Background(pal.Shell)
+	}
+	return key.Children(func() {
+		ShortcutLabel(c, label, ShortcutLabelStyle{
+			FontSize:   theme.KeycapFontSize,
+			LineHeight: theme.LineMeta,
+			FontWeight: theme.WeightRegular,
+			Color:      pal.TextSecondary,
+			IsShortcut: true,
 		})
+	})
 }
 
 // ShortcutKeycap formats a shortcut spec (e.g. "cmd-k") and renders it as a Keycap.

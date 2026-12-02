@@ -85,6 +85,26 @@ func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSp
 	}
 }
 
+func tooltipPalette(c *ui.Context) theme.Palette {
+	pal := theme.Ocean()
+	if !theme.GlassShellEnabled() {
+		return pal
+	}
+	if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
+		// Test the text against the least favorable backdrop under the tint.
+		backdrop := theme.OceanLight.Text
+		if pal.Dark {
+			backdrop = theme.OceanLight.Paper
+		}
+		pal.TooltipBG = pal.Glass(false).MenuBG.Over(backdrop)
+	} else {
+		pal.TooltipBG.A = 255
+	}
+	pal.TooltipAccent = pal.GlassTextColor(pal.TooltipAccent, pal.TooltipBG)
+	pal.TooltipDanger = pal.GlassTextColor(pal.TooltipDanger, pal.TooltipBG)
+	return pal
+}
+
 func renderTooltipShortcutPill(c *ui.Context, pal theme.Palette, shortcut string, _ bool) {
 	ShortcutLabel(c, shortcut, ShortcutLabelStyle{
 		Font:       "monospace",
@@ -137,7 +157,7 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 	if desc := spec.accessibilityText(); desc != "" {
 		anchor.Description(desc)
 	}
-	pal := theme.Ocean()
+	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, spec)
 		if len(spec.Rows) == 1 {
@@ -196,7 +216,7 @@ func WrappedTooltip(c *ui.Context, anchor ui.Element, text string) {
 		return
 	}
 	anchor.Description(text)
-	pal := theme.Ocean()
+	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: TooltipAbove})
 		width, _ := c.Size()
@@ -265,7 +285,7 @@ func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Elem
 		a11y = append(a11y, note)
 	}
 	anchor.Description(strings.Join(a11y, " · "))
-	pal := theme.Ocean()
+	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: spec.Placement})
 		width, _ := c.Size()

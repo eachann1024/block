@@ -28,6 +28,10 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 		Cursor(cursor).Disabled(disabled).DimDisabled(false).Label(label)
 	hovered := row.Hovered() && !disabled
 	pressed := row.Pressed() && !disabled
+	glassMode := theme.GlassShellEnabled()
+	if glassMode {
+		glassControlFocus(row, pal, ui.Transparent)
+	}
 	if disabled {
 		row.Opacity(theme.DisabledOpacity)
 	}
@@ -44,7 +48,23 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 			bd = pal.BtnBorder.Mix(pal.Text, 0.25)
 		}
 		box := ui.Box(c).Size(theme.CheckboxSize, theme.CheckboxSize).Shrink(0).Radius(theme.RadiusXS).Center()
-		AnimateSurfaceColors(box, bg, bd, true)
+		tickColor := pal.AccentText
+		if glassMode {
+			g := pal.Glass(false)
+			if *value {
+				bg = bg.Alpha(0.92)
+				tickColor = pal.GlassTextColor(tickColor, bg)
+			} else {
+				bg = glassControlBackground(g, hovered, pressed, false)
+				bd = g.ControlBorder
+				if hovered || pressed {
+					bd = pal.BtnBorder.Mix(pal.Text, 0.20)
+				}
+			}
+			applyGlassControlColors(box, pal, c.Preferences(), bg, bd)
+		} else {
+			AnimateSurfaceColors(box, bg, bd, true)
+		}
 		TactileButton(box, hovered, pressed, disabled)
 		box.Children(func() {
 			target := float32(0)
@@ -53,7 +73,7 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 			}
 			p := SpringTo(box, "cbTick", target)
 			if p > 0.02 {
-				tick := icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.AccentText))
+				tick := icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(tickColor))
 				tick.Opacity(min(p, 1)).Scale(0.6+0.4*p, 0.6+0.4*p)
 			}
 		})
@@ -87,8 +107,9 @@ func ProgressBarWithColor(c *ui.Context, id string, percent, height float32, fil
 	if height <= 2 {
 		radius = 0
 	}
+	trackBG, fill := progressTrackColors(c, pal, fill)
 	track := ui.Box(c.Key(id)).FillWidth().Height(height).Shrink(0).Radius(radius).
-		Background(pal.Hairline).Clip().Role(ui.RoleProgress)
+		Background(trackBG).Clip().Role(ui.RoleProgress)
 	shown := SpringTo(track, "pbPct", percent)
 	track.Children(func() {
 		ui.Box(c).WidthPercent(max(0, min(shown, 100))).Height(height).Radius(radius).Background(fill)
@@ -106,14 +127,16 @@ func ProgressBarIndeterminate(c *ui.Context, id string, height float32, fill ui.
 	if height <= 2 {
 		radius = 0
 	}
+	trackBG, fill := progressTrackColors(c, pal, fill)
+	reduceMotion := theme.GlassShellEnabled() && c.Preferences().ReduceMotion
 	return ui.Box(c.Key(id)).FillWidth().Height(height).Shrink(0).Radius(radius).
-		Background(pal.Hairline).Clip().Role(ui.RoleProgress).Draw(func(p *ui.Painter, r ui.Rect) {
+		Background(trackBG).Clip().Role(ui.RoleProgress).Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}
 		segW := r.W * 0.34
 		t := float32(0.35)
-		if !testing.Testing() {
+		if !testing.Testing() && !reduceMotion {
 			ms := indeterminateBarCycle.Milliseconds()
 			raw := float32(p.Now().UnixMilli()%ms) / float32(ms)
 			// Ease in-out sweep across the full width.
@@ -130,4 +153,16 @@ func ProgressBarIndeterminate(c *ui.Context, id string, height float32, fill ui.
 		rad := min(radius, min(barR.W, r.H)*0.5)
 		p.Fill(barR, fill, rad)
 	})
+}
+
+func progressTrackColors(c *ui.Context, pal theme.Palette, fill ui.Color) (ui.Color, ui.Color) {
+	if !theme.GlassShellEnabled() {
+		return pal.Hairline, fill
+	}
+	track := pal.Glass(false).SegmentTrackBG
+	if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+		track = track.Over(pal.Card)
+		fill = pal.GlassTextColor(fill, track)
+	}
+	return track, fill
 }

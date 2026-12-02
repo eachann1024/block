@@ -33,7 +33,11 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element {
 	if opts.ID != "" {
 		c.Key(opts.ID)
 	}
+	glassMode := theme.GlassShellEnabled()
 	in := ui.TextInputBase(c, value)
+	if opts.Disabled && glassMode {
+		in.Disabled(true)
+	}
 	StyleTextInput(in, opts.Height)
 	if opts.Placeholder != "" {
 		in.Placeholder(opts.Placeholder)
@@ -46,6 +50,9 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element {
 	}
 	if opts.Disabled {
 		in.Disabled(true).DimDisabled(false).Opacity(theme.DisabledOpacity)
+	}
+	if glassMode {
+		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
 	}
 	if opts.AutoFocus {
 		in.AutoFocus()
@@ -64,18 +71,11 @@ func StyleTextInput(in ui.Element, height float32) ui.Element {
 	if h <= 0 {
 		h = theme.InputHeight
 	}
-	focused := in.Focused()
-	hovered := in.Hovered()
-	bg, bd := pal.InputSurfaceColors(focused, hovered)
 	in.Height(h).Padding(0, theme.InputPadX).Radius(theme.RadiusSM).
 		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 		TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
 		FocusRing(false)
-	AnimateSurfaceColors(in, bg, bd, false)
-	if focused {
-		ApplyInputFocusHalo(in)
-	}
-	return in
+	return styleInputSurface(in, pal, theme.RadiusPill)
 }
 
 // TextArea renders a multi-line form field sharing TextInput's RadiusSM corners,
@@ -84,7 +84,11 @@ func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 	if opts.ID != "" {
 		c.Key(opts.ID)
 	}
+	glassMode := theme.GlassShellEnabled()
 	in := ui.TextAreaBase(c, value)
+	if opts.Disabled && glassMode {
+		in.Disabled(true)
+	}
 	StyleTextArea(in, opts.Height)
 	if opts.Placeholder != "" {
 		in.Placeholder(opts.Placeholder)
@@ -94,6 +98,9 @@ func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 	}
 	if opts.Disabled {
 		in.Disabled(true).DimDisabled(false).Opacity(theme.DisabledOpacity)
+	}
+	if glassMode {
+		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
 	}
 	if opts.AutoFocus {
 		in.AutoFocus()
@@ -109,9 +116,6 @@ func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 // a TextAreaBase/TextArea element. Pass height > 0 to fix the box height.
 func StyleTextArea(in ui.Element, height float32) ui.Element {
 	pal := theme.Ocean()
-	focused := in.Focused()
-	hovered := in.Hovered()
-	bg, bd := pal.InputSurfaceColors(focused, hovered)
 	in.Padding(theme.InputMultiLinePadY, theme.InputPadX).Radius(theme.RadiusSM).
 		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 		TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
@@ -119,7 +123,29 @@ func StyleTextArea(in ui.Element, height float32) ui.Element {
 	if height > 0 {
 		in.Height(height)
 	}
-	AnimateSurfaceColors(in, bg, bd, false)
+	return styleInputSurface(in, pal, theme.RadiusListG)
+}
+
+func styleInputSurface(in ui.Element, pal theme.Palette, glassRadius float32) ui.Element {
+	focused, hovered := in.Focused(), in.Hovered()
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		disabled := in.IsDisabled()
+		focused = focused && !disabled
+		bg := glassControlBackground(g, hovered && !disabled, false, false)
+		bd := g.ControlBorder
+		if focused {
+			bd = pal.GlassTextColor(pal.Accent, bg)
+		} else if hovered && !disabled {
+			bd = g.ControlBorder.Mix(pal.Text, 0.10)
+		}
+		glassSurfaceFill(in.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
+			Border(theme.GlassBorderWidth, bd).
+			PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
+	} else {
+		bg, bd := pal.InputSurfaceColors(focused, hovered)
+		AnimateSurfaceColors(in, bg, bd, false)
+	}
 	if focused {
 		ApplyInputFocusHalo(in)
 	}

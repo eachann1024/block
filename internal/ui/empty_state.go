@@ -39,14 +39,32 @@ func emptyStageGutter(paneW float32) float32 {
 
 func emptyStage(c *ui.Context, bg ui.Color, width float32, fill bool, content func()) ui.Element {
 	stage := ui.Column(c).Fill().AlignItems(ui.Center).Background(bg)
-	stage.Padding(0, emptyStageGutter(stage.Bounds().W))
+	glassMode := theme.GlassShellEnabled()
+	if !glassMode {
+		stage.Padding(0, emptyStageGutter(stage.Bounds().W))
+	}
 	stage.Children(func() {
 		ui.Box(c).FillWidth().Grow(theme.EmptyLiftTop).Shrink(1)
-		col := ui.Column(c).MaxWidth(width).MinWidth(0).Shrink(0).AlignItems(ui.Start)
-		if fill {
-			col.FillWidth()
+		if glassMode {
+			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+				gutter := func() {
+					ui.Box(c).WidthPercent(10).MinWidth(theme.Space24).MaxWidth(emptyStageGutter(0)).Shrink(0)
+				}
+				gutter()
+				col := ui.Column(c).MaxWidth(width).MinWidth(0).Shrink(1).AlignItems(ui.Start)
+				if fill {
+					col.Grow(1).MinWidth(0)
+				}
+				col.Children(content)
+				gutter()
+			})
+		} else {
+			col := ui.Column(c).MaxWidth(width).MinWidth(0).Shrink(0).AlignItems(ui.Start)
+			if fill {
+				col.FillWidth()
+			}
+			col.Children(content)
 		}
-		col.Children(content)
 		ui.Box(c).FillWidth().Grow(theme.EmptyLiftBottom).Shrink(1)
 	})
 	return stage
@@ -113,7 +131,13 @@ func emptyActionRow(c *ui.Context, id, label string, lead func(active bool), sho
 	case hovered:
 		bg = pal.Hover
 	}
-	AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	if theme.GlassShellEnabled() {
+		bg = glassGhostBackground(pal.Glass(false), hovered, pressed, false)
+		applyGlassControlColors(row.Radius(theme.RadiusListG), pal, c.Preferences(), bg, ui.Transparent)
+		glassControlFocus(row, pal, bg)
+	} else {
+		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	}
 	row.Children(func() {
 		if lead != nil {
 			lead(hovered || pressed)
@@ -159,7 +183,14 @@ func GhostRow(c *ui.Context, id, label string, glyph icons.Icon) ui.Element {
 	if hovered {
 		fg, bg = pal.Text, pal.Selected
 	}
-	AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		bg = glassControlBackground(g, row.Hovered(), row.Pressed(), false)
+		applyGlassControlColors(row.Radius(theme.RadiusListG), pal, c.Preferences(), bg, g.ControlBorder)
+		glassControlFocus(row, pal, bg)
+	} else {
+		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+	}
 	row.Children(func() {
 		icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(fg), hovered)
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).

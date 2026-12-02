@@ -79,11 +79,32 @@ func AppMarkButton(c *ui.Context, o AppMarkOptions) ui.Element {
 	case pressed || hovered:
 		bg = pal.ShellChrome().Hover
 	}
-	// Always reserve the 1px border box (transparent when inactive) so opening the
-	// brand menu never changes the auto-sized wordmark width or shifts adjacent controls.
-	AnimateSurfaceColors(btn, bg, border, true)
+	glassMode := theme.GlassShellEnabled()
+	var g theme.GlassColors
+	if glassMode {
+		g = pal.Glass(false)
+		prefs := c.Preferences()
+		width := theme.GlassBorderWidth
+		if theme.GlassUsesOpaqueSurface(prefs) {
+			width = theme.GlassAccessibleBorderWidth
+		}
+		// Keep the auto-sized wordmark stable when the active rim appears.
+		btn.Border(width, ui.Transparent)
+		bg = glassGhostBackground(g, hovered, pressed, o.Active)
+		if o.Active {
+			border = g.ListSelectedBorder
+		}
+		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, prefs, bg, border)
+		glassControlFocus(btn, pal, bg)
+	} else {
+		// Reserve the border so opening the menu does not shift the wordmark.
+		AnimateSurfaceColors(btn, bg, border, true)
+	}
 	TactileButton(btn, hovered, pressed, false)
 	fg := pal.Text.Alpha(0.55)
+	if glassMode {
+		fg = pal.TextSecondary
+	}
 	if o.Active || hovered || pressed {
 		fg = pal.Text
 	}
@@ -100,12 +121,26 @@ func AppMarkButton(c *ui.Context, o AppMarkOptions) ui.Element {
 		// DrawOver replaces the smoke probe's, so record its bounds here too.
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			RecordBounds(id, r)
-			pt.Fill(ui.Rect{X: r.X + r.W - size - 2, Y: r.Y + 2, W: size, H: size}, dot, size/2)
+			rect := ui.Rect{X: r.X + r.W - size - 2, Y: r.Y + 2, W: size, H: size}
+			if glassMode {
+				ground := g.CapsuleBG.Over(g.ShellBG)
+				if theme.GlassUsesOpaqueSurface(pt.Preferences()) {
+					ground = pal.Menu
+				}
+				paintBadgeRing(pt, rect, bg.Over(ground))
+			}
+			pt.Fill(rect, dot, size/2)
 		})
 	} else {
 		Probe(btn, id)
 	}
 	return btn
+}
+
+func paintBadgeRing(p *ui.Painter, badge ui.Rect, background ui.Color) {
+	ring := theme.GlassBadgeRingWidth
+	outer := ui.Rect{X: badge.X - ring, Y: badge.Y - ring, W: badge.W + 2*ring, H: badge.H + 2*ring}
+	p.Fill(outer, background, outer.H/2)
 }
 
 // MonogramBadge renders an 18x18 rounded semantic badge showing the first rune of title
