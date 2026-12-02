@@ -165,7 +165,6 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		title = displayConversationTitle(*conv)
 	}
 	histOpen := c.historyOpen
-	showClose := c.titlebarButtonHidden
 	c.mu.RUnlock()
 
 	glassShell := theme.GlassShellEnabled()
@@ -264,19 +263,6 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		})
 		if fsBtn.Clicked() {
 			c.ToggleFullscreen()
-		}
-
-		if showClose {
-			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
-				ID:      "ai-chat-close",
-				Label:   theme.Tr("关闭 AI Agent 面板", "Close AI Agent panel"),
-				Tooltip: theme.Tr("关闭", "Close"),
-				Size:    btnSize,
-				Radius:  btnRad,
-			})
-			if closeBtn.Clicked() {
-				c.SetOpen(false)
-			}
 		}
 	}
 	header.Children(func() {

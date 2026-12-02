@@ -333,13 +333,6 @@ func NewWorkspace(dataDir string) *Workspace {
 		GetActiveNote: func() string {
 			return w.State().ActiveTab
 		},
-		GetPinnedTitlebarSlots: func() []string {
-			w.mu.RLock()
-			pinned := append([]string(nil), w.state.PinnedPluginButtons...)
-			unpinned := append([]string(nil), w.state.UnpinnedPluginButtons...)
-			w.mu.RUnlock()
-			return EffectivePinnedPluginSlots(pinned, unpinned, w.pluginTitlebarButtons())
-		},
 		GetLocale: func() string {
 			return string(theme.Language())
 		},
@@ -7162,8 +7155,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	inSettings := w.modals.IsSettingsOpen()
 	aiImmersive := layout.ChatFullscreen && !inSettings
-	hiddenTitlebarSlots := w.pluginHiddenTitlebarSlots()
-	w.ai.SetTitlebarButtonHidden(plugins.IsManageableTitlebarSlot(plugins.TitlebarSlotAI) && hiddenTitlebarSlots != nil && hiddenTitlebarSlots[plugins.TitlebarSlotAI])
 	sidebarWide := layout.SidebarDocked
 	sidebarAutoHidden := layout.SidebarYielded && !layout.SidebarDrawer
 	dockedSidebarWidth := float32(0)
@@ -7570,7 +7561,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						})
 					}()
 				},
-				HiddenSlots:     w.pluginHiddenTitlebarSlots(),
 				AppVersion:      updater.CurrentVersion(),
 				HasUpdate:       brandHasUpdate,
 				UpdateChecking:  brandUpdateChecking,
@@ -8296,14 +8286,6 @@ func (w *Workspace) renderPluginSidebarSections(c *ui.Context) {
 	if w.pluginsUI != nil {
 		w.pluginsUI.RenderSidebarSections(c)
 	}
-}
-
-func (w *Workspace) pluginHiddenTitlebarSlots() map[string]bool {
-	sup := w.Plugins()
-	if sup == nil {
-		return nil
-	}
-	return sup.HiddenTitlebarSlots()
 }
 
 func (w *Workspace) pluginTitlebarButtons() []plugins.ResolvedTitlebarButton {

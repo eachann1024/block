@@ -155,9 +155,7 @@
 | `host.secrets.get` | `system:secrets` | 从系统凭据库读取插件隔离凭据 | [§4.3](protocol-and-ui.md) |
 | `host.secrets.set` | `system:secrets` | 向系统凭据库写入或更新插件隔离凭据 | [§4.3](protocol-and-ui.md) |
 | `host.secrets.delete` | `system:secrets` | 从系统凭据库删除指定凭据 | [§4.3](protocol-and-ui.md) |
-| `host.titlebar.get_items` | `ui:titlebar`（默认放行，无需声明） | 获取可管理顶栏槽位（含 `group`/`preview`）与按模式分组的顺序 `groups` | [§7.4 · 1](ui-contributions.md) |
-| `host.titlebar.set_hidden` | 运行时查 `ui:titlebar`（默认放行）+ `contributes.titlebar_manager: true`（声明时清单须显式声明 `ui:titlebar`） | 持久化设置隐藏的顶栏槽位（按插件隔离；忽略 `locked` 项与不可管理槽位） | [§7.4 · 2](ui-contributions.md) |
-| `host.titlebar.set_button` | `ui:titlebar`（默认放行，无需声明）+ `contributes.titlebar_buttons` | 更新本插件顶栏按钮的角标文本与激活高亮态 | [§7.4 · 3](ui-contributions.md) |
+| `host.titlebar.set_button` | `ui:titlebar`（默认放行，无需声明）+ `contributes.titlebar_buttons` | 更新本插件顶栏按钮的角标文本与激活高亮态 | [§7.4 · 1](ui-contributions.md) |
 | `host.menubar.set` | `ui:menubar`（默认放行，无需声明）+ `contributes.menubar_items` | 更新系统菜单栏图标标题、提示与动态菜单条目 | [§7.4 · 12](ui-contributions.md) |
 | `host.status.set` | `ui:status`（默认放行，无需声明）+ `contributes.status_items` | 更新底部状态栏条目的文案、提示与图标 | [§7.4 · 4](ui-contributions.md) |
 | `host.ui.toast` | 无需权限 | 在窗口右上角弹出应用内通知横幅（可选操作回调） | [§7.4 · 5](ui-contributions.md) |
@@ -447,7 +445,7 @@
      "value": true
    }
    ```
-   - **`icon`（可选，需 `"item_icons"` 能力；`kv` 的每行 `rows[].icon` 同理）**：行首图标。二选一：`{"name": "<宿主内置图标名>"}`（小写字母、数字与 `-`，未知名称渲染为空白），或与 `DuoIconSpec` 同形的内联矢量 `{"view_box": "0 0 24 24", "stroke_paths": [...], "fill_paths": [...], "accent_paths": [...]}`；可加 `tooltip`。第三种为文字胶囊 `{"chip": "统一发送", "dot": true}`（`chip` 最多 16 字，`dot` 加强调圆点，不可与图标字段混用）：行首只绘制圆点，`icon_strip` 中绘制为顶栏同款胶囊。`host.titlebar.get_items` 返回的 `items[].icon` 可直接透传。
+   - **`icon`（可选，需 `"item_icons"` 能力；`kv` 的每行 `rows[].icon` 同理）**：行首图标。二选一：`{"name": "<宿主内置图标名>"}`（小写字母、数字与 `-`，未知名称渲染为空白），或与 `DuoIconSpec` 同形的内联矢量 `{"view_box": "0 0 24 24", "stroke_paths": [...], "fill_paths": [...], "accent_paths": [...]}`；可加 `tooltip`。第三种为文字胶囊 `{"chip": "统一发送", "dot": true}`（`chip` 最多 16 字，`dot` 加强调圆点，不可与图标字段混用）：行首只绘制圆点，`icon_strip` 中绘制为顶栏同款胶囊。
 7. **`actions`（卡片内操作按钮行）**：含非空 `buttons` 数组。支持 `button_link` 时，`variant: "link"` 使用强调色文字、透明底、无边框，点击区至少 28 px 高并提供键盘焦点环。旧宿主可用 `secondary`。按钮的 `id`、`label`、`variant` 为必填，`icon`、`busy_label`、`success_label`、`error_label`、`retry_label` 可选（文案禁 Emoji）：
    ```json
    {

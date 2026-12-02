@@ -126,12 +126,11 @@ type Controller struct {
 
 	services ui.Services
 
-	open                 bool
-	fullscreen           bool
-	panelWidth           float32
-	renderWidth          float32
-	titlebarButtonHidden bool
-	emptyCentered        bool
+	open          bool
+	fullscreen    bool
+	panelWidth    float32
+	renderWidth   float32
+	emptyCentered bool
 
 	providerCfg   model.AIProviderConfig
 	providerError error
@@ -940,17 +939,6 @@ func (c *Controller) BlocksEscape() bool {
 	defer c.mu.RUnlock()
 	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
 	return c.historyOpen || c.deckOpen || c.lightboxOpen || pickerOpen || c.composerComposing
-}
-
-// SetTitlebarButtonHidden records whether the top-right AI titlebar button is hidden.
-func (c *Controller) SetTitlebarButtonHidden(hidden bool) {
-	c.mu.Lock()
-	if c.titlebarButtonHidden == hidden {
-		c.mu.Unlock()
-		return
-	}
-	c.titlebarButtonHidden = hidden
-	c.mu.Unlock()
 }
 
 // IsLightboxOpen reports whether the full-window AI attachment lightbox is currently open

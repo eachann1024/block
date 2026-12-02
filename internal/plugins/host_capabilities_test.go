@@ -1129,30 +1129,15 @@ func TestPhase2BBackdropDecoratorsTitlebarAndRemovedRPCs(t *testing.T) {
 		t.Fatalf("valid block_decorators failed: %v", err)
 	}
 
-	// 3. TitlebarManager validation + auto warmup + host.titlebar.set_hidden gating.
-	mMgrNoPerm := baseManifest("mgr-noperm")
-	mMgrNoPerm.Contributes = &Contributes{TitlebarManager: true}
-	if err := mMgrNoPerm.Validate(); err == nil {
-		t.Fatalf("expected titlebar_manager without ui:titlebar to fail")
-	}
-
-	mMgr := baseManifest("custom-titlebar-mgr")
-	mMgr.Permissions = []Permission{PermUITitlebar}
-	mMgr.Contributes = &Contributes{TitlebarManager: true}
-	if err := mMgr.Validate(); err != nil {
-		t.Fatalf("valid titlebar_manager failed: %v", err)
-	}
-	if !shouldAutoWarmupPlugin(mMgr) {
-		t.Fatalf("expected titlebar_manager plugin to auto-warmup")
-	}
+	// 3. Non-button ui:titlebar plugin without contributions should not auto-warmup.
 	mOnlyPerm := baseManifest("other-tb-perm")
 	mOnlyPerm.Category = CategoryTools
 	mOnlyPerm.Permissions = []Permission{PermUITitlebar}
 	if shouldAutoWarmupPlugin(mOnlyPerm) {
-		t.Fatalf("expected non-manager ui:titlebar plugin without buttons not to auto-warmup")
+		t.Fatalf("expected ui:titlebar plugin without buttons not to auto-warmup")
 	}
 
-	// Supervisor integration checks for ActiveBackdrop, ActiveBlockDecorators, TitlebarHidden, and removed RPCs.
+	// Supervisor integration checks for ActiveBackdrop, ActiveBlockDecorators, and removed RPCs.
 	sup := NewSupervisor(SupervisorConfig{
 		AppDataDir: t.TempDir(),
 		GetLocale:  func() string { return "en" },
@@ -1161,17 +1146,14 @@ func TestPhase2BBackdropDecoratorsTitlebarAndRemovedRPCs(t *testing.T) {
 	sup.installed = []InstalledApp{
 		{Manifest: mPaper, Enabled: true},
 		{Manifest: mDecOK, Enabled: true},
-		{Manifest: mMgr, Enabled: true},
 		{Manifest: mOnlyPerm, Enabled: true},
 	}
 	sup.mu.Unlock()
 
 	rtPaper := &Runtime{manifest: mPaper, exited: make(chan struct{}), reaped: make(chan struct{})}
-	rtMgr := &Runtime{manifest: mMgr, exited: make(chan struct{}), reaped: make(chan struct{})}
 	rtOther := &Runtime{manifest: mOnlyPerm, exited: make(chan struct{}), reaped: make(chan struct{})}
 	sup.mu.Lock()
 	sup.runtimes[mPaper.ID] = rtPaper
-	sup.runtimes[mMgr.ID] = rtMgr
 	sup.runtimes[mOnlyPerm.ID] = rtOther
 	sup.mu.Unlock()
 
@@ -1218,25 +1200,16 @@ func TestPhase2BBackdropDecoratorsTitlebarAndRemovedRPCs(t *testing.T) {
 		t.Fatalf("unexpected ActiveBlockDecorators: %+v", decs)
 	}
 
-	// host.titlebar.set_hidden only allowed for TitlebarManager
-	if _, rerr, handled := sup.dispatchContribHostMethod(rtOther, "host.titlebar.set_hidden", json.RawMessage(`{"hidden":["feedback"]}`)); !handled || rerr == nil {
-		t.Fatalf("expected non-titlebar_manager host.titlebar.set_hidden to be rejected: handled=%v err=%v", handled, rerr)
-	}
-	if _, rerr, handled := sup.dispatchContribHostMethod(rtMgr, "host.titlebar.set_hidden", json.RawMessage(`{"hidden":["feedback","more"]}`)); !handled || rerr != nil {
-		t.Fatalf("titlebar_manager host.titlebar.set_hidden failed: handled=%v err=%v", handled, rerr)
-	}
-	if !sup.TitlebarHidden(TitlebarSlotFeedback) || sup.TitlebarHidden(TitlebarSlotMore) {
-		t.Fatalf("unexpected TitlebarHidden state: feedback=%v more=%v", sup.TitlebarHidden(TitlebarSlotFeedback), sup.TitlebarHidden(TitlebarSlotMore))
-	}
-
 	// Removed RPCs must return unknown host method (-32601)
 	for _, removed := range []string{
 		"host.ui.editor_background",
 		"host.ui.set_editor_background",
 		"host.ui.mindmap_state",
 		"host.ui.set_mindmap",
+		"host.titlebar.get_items",
+		"host.titlebar.set_hidden",
 	} {
-		if _, rerr, handled := sup.dispatchContribHostMethod(rtPaper, removed, json.RawMessage(`{}`)); !handled || rerr == nil || rerr.Code != -32601 {
+		if _, rerr, handled := sup.dispatchContribHostMethod(rtOther, removed, json.RawMessage(`{}`)); !handled || rerr == nil || rerr.Code != -32601 {
 			t.Fatalf("expected removed RPC %s to return -32601, got handled=%v err=%v", removed, handled, rerr)
 		}
 	}

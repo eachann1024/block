@@ -30,7 +30,7 @@
 4. **严禁编造未定义字段或非法键值**：`manifest.json`（`<= 256 KiB` 禁重复键）与 `UIPage` 启用 `DisallowUnknownFields`；`id` 须匹配 `^[a-z0-9][a-z0-9-]{1,47}$` 且不得为 `block-diagnostics`；`surfaces` 仅允许 `["settings_page"]` 或空数组；`category` 选 5 个展示分类之一，纯语言扩展必填 `"language"`，禁用已停用的 `sync` / `publish`（见 [清单与权限](manifest.md) 的「字段约束」）。
 5. **交互式插件必须使用内置沙盒**。入口字段见 [清单与权限](manifest.md) 的「字段约束」。`stdout` 仅输出按行分隔的 JSON-RPC 2.0，日志写入 `stderr` 并即时刷新；`entry.js` 按 ES module 加载且 `serve` / `callHost` 为同步接口（不得传入返回 Promise 的 `async` 回调）。
 6. **读写数据通过宿主 RPC 访问授权路径**：沙盒自身仅挂载只读 `/plugin` 与 `/runtime`，无法直接打开宿主机绝对路径；状态持久化使用 `host.storage.*`，读写 `data_dir`、`downloads_dir`、笔记本或授权目录使用 `host.fs.*` 与 `host.notes.*`。可用环境变量见下文「进程通信、环境变量与强制校验细则」。
-7. **禁过度申请权限、禁忽略关闭信号**：仅按需声明 5 类 15 项敏感权限，移除非必需的默认放行权限（`titlebar_manager`、`block_decorators`、`themes`、`stages` 仍需显式声明对应 `ui:*` 权限，删权限时同步删对应 `permission_reasons`），敏感权限建议填 `permission_reasons`；收到 `plugin.shutdown` 须在 2s 内退出且不再调 `host.*`（见 [清单与权限](manifest.md) 的「字段约束」与下文「超时与体积上限」）。
+7. **禁过度申请权限、禁忽略关闭信号**：仅按需声明 5 类 15 项敏感权限，移除非必需的默认放行权限（`block_decorators`、`themes`、`stages` 仍需显式声明对应 `ui:*` 权限，删权限时同步删对应 `permission_reasons`），敏感权限建议填 `permission_reasons`；收到 `plugin.shutdown` 须在 2s 内退出且不再调 `host.*`（见 [清单与权限](manifest.md) 的「字段约束」与下文「超时与体积上限」）。
 8. **禁让初始页按钮在空/默认配置下崩溃或执行破坏性操作**：`block-plugin-check` 会以无参与默认值渲染、逐项切换选项并调用初始页全部 `header_actions` 与顶层 `actions`，且忽略 `visible_when`；配置未齐时应安全返回 `{"ok": false, "status": "..."}`（见 [检查与上架](check-and-store.md) 的「本地协议检查命令」）。
 
 ### 1.3 标准开发步骤（标「不可跳过」的严禁省略）

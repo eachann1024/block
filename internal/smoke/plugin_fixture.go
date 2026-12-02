@@ -53,7 +53,6 @@ func installSmokePluginFixture(baseTempDir, dataDir string) error {
 		Surfaces: []plugins.Surface{plugins.SurfaceSettingsPage},
 		Icon:     icon,
 		Contributes: &plugins.Contributes{
-			TitlebarManager: true,
 			TitlebarButtons: []plugins.TitlebarButtonContrib{
 				{
 					ID:      "toggle_panel",
@@ -87,14 +86,6 @@ func installSmokePluginFixture(baseTempDir, dataDir string) error {
 				{
 					ID:    "open_panel",
 					Title: plugins.LocalizedText{Zh: "打开烟测面板", En: "Open Smoke Panel"},
-				},
-				{
-					ID:    "hide_slots",
-					Title: plugins.LocalizedText{Zh: "隐藏顶栏反馈与 AI", En: "Hide Feedback and AI"},
-				},
-				{
-					ID:    "restore_slots",
-					Title: plugins.LocalizedText{Zh: "恢复顶栏图标", En: "Restore Titlebar Icons"},
 				},
 				{
 					ID:    "insert_note",
@@ -209,12 +200,11 @@ function handleAction({ action_id, surface }) {
   let result = { ok: true };
   switch (action_id) {
     case 'apply_hide':
-      callHost('host.titlebar.set_hidden', { hidden: ['feedback', 'ai', 'more'] });
-      result = { ...result, tone: 'success', status: '已隐藏反馈与 AI' };
+      triggerToast();
+      result = { ...result, tone: 'success', status: '已触发设置页动作' };
       break;
     case 'apply_restore':
-      callHost('host.titlebar.set_hidden', { hidden: [] });
-      result = { ...result, tone: 'success', status: '已恢复顶栏图标' };
+      result = { ...result, tone: 'success', status: '已重置状态' };
       break;
     case 'panel_open_dialog':
       callHost('host.ui.open_dialog', { id: 'confirm_box' });
@@ -247,12 +237,6 @@ function handleCommand(id) {
     case 'open_panel':
       callHost('host.ui.open_panel', { id: 'inspector' });
       return { ok: true, tone: 'info' };
-    case 'hide_slots':
-      callHost('host.titlebar.set_hidden', { hidden: ['feedback', 'ai', 'more'] });
-      return { ok: true, tone: 'success', status: '已隐藏顶栏图标' };
-    case 'restore_slots':
-      callHost('host.titlebar.set_hidden', { hidden: [] });
-      return { ok: true, tone: 'success', status: '已恢复顶栏图标' };
     case 'insert_note':
       callHost('host.editor.insert', { text: '` + smokePluginInsertMarker + `' });
       return { ok: true, tone: 'success', status: '已插入烟测标记' };
@@ -381,7 +365,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 		return "", fmt.Errorf("expected titlebar-more visible before hiding")
 	}
 
-	// 2) Settings appearance plugin section -> hide feedback & AI, attempt to hide more (must stay visible).
+	// 2) Settings appearance plugin section -> trigger action and verify toast appears.
 	ws.OpenSettings("appearance")
 	tt.Frame()
 	hideActionID := "plugin-act-" + smokePluginID + "-settings_section-titlebar_ctrl-apply_hide"
@@ -393,17 +377,15 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 		return "", err
 	}
 	tt.ClickAt(hideRect.X+hideRect.W*0.5, hideRect.Y+hideRect.H*0.5)
-	if err := waitUntil(5*time.Second, func() bool {
-		tt.Frame()
-		return sup.TitlebarHidden(plugins.TitlebarSlotFeedback) && sup.TitlebarHidden(plugins.TitlebarSlotAI)
-	}); err != nil {
-		return "", fmt.Errorf("host.titlebar.set_hidden did not hide feedback/ai: %w", err)
+	if _, err := waitForProbe(tt, "global-toast", 5*time.Second); err != nil {
+		return "", fmt.Errorf("appearance settings plugin action did not trigger toast: %w", err)
 	}
-	if sup.TitlebarHidden(plugins.TitlebarSlotMore) {
-		return "", fmt.Errorf("titlebar-more must never be hidden")
+	if _, ok := blockui.TargetBounds("global-toast-close"); ok {
+		_ = clickTarget(tt, "global-toast-close")
+		_ = waitForProbeGone(tt, "global-toast", 2*time.Second)
 	}
 
-	// Return to workspace and verify titlebar-feedback & titlebar-ai are gone while titlebar-more remains.
+	// Return to workspace and verify titlebar controls remain visible.
 	if err := clickTarget(tt, "settings-sidebar-back"); err != nil {
 		if err := clickTarget(tt, "settings-back"); err != nil {
 			return "", err
@@ -412,17 +394,11 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	tt.Frame()
 	tt.Advance(popupSettle)
 	tt.Frame()
-	if _, ok := blockui.TargetBounds("titlebar-feedback"); ok {
-		return "", fmt.Errorf("expected titlebar-feedback hidden in titlebar")
-	}
-	if _, ok := blockui.TargetBounds("titlebar-ai"); ok {
-		return "", fmt.Errorf("expected titlebar-ai hidden in titlebar")
-	}
 	if _, ok := blockui.TargetBounds("titlebar-more"); !ok {
-		return "", fmt.Errorf("expected titlebar-more to stay visible when plugin requested hiding it")
+		return "", fmt.Errorf("expected titlebar-more to stay visible")
 	}
 
-	// 3) Command Palette (Cmd+Shift+P): keyboard navigation + Escape close, then empty filter -> filter & run restore_slots.
+	// 3) Command Palette (Cmd+Shift+P): keyboard navigation + Escape close, then empty filter -> filter & run show_toast.
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	if _, err := waitForProbe(tt, "command-palette", 3*time.Second); err != nil {
 		return "", fmt.Errorf("command palette did not open on Cmd+Shift+P: %w", err)
@@ -443,7 +419,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 		return "", fmt.Errorf("command palette did not close on Escape: %w", err)
 	}
 
-	// Re-open command palette, verify empty state on unmatched query, then filter and execute restore_slots.
+	// Re-open command palette, verify empty state on unmatched query, then filter and execute show_toast.
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyP)
 	if _, err := waitForProbe(tt, "command-palette-input", 3*time.Second); err != nil {
 		return "", err
@@ -457,28 +433,19 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	}
 	tt.Key(ui.Cmd, ui.KeyA)
 	tt.Key(0, ui.KeyBackspace)
-	tt.Type("恢复顶栏图标")
+	tt.Type("显示烟测提示")
 	if _, err := waitForProbe(tt, "command-palette-item-0", 3*time.Second); err != nil {
-		return "", fmt.Errorf("expected filtered restore command in palette: %w", err)
+		return "", fmt.Errorf("expected filtered toast command in palette: %w", err)
 	}
 	tt.Key(0, ui.KeyEnter)
 	if err := waitForProbeGone(tt, "command-palette", 3*time.Second); err != nil {
 		return "", fmt.Errorf("command palette stayed open after pressing Enter: %w", err)
 	}
-	if err := waitUntil(5*time.Second, func() bool {
-		tt.Frame()
-		return !sup.TitlebarHidden(plugins.TitlebarSlotFeedback) && !sup.TitlebarHidden(plugins.TitlebarSlotAI)
-	}); err != nil {
-		return "", fmt.Errorf("restore_slots command did not restore hidden titlebar slots: %w", err)
-	}
-	if _, err := waitForProbe(tt, "titlebar-feedback", 3*time.Second); err != nil {
-		return "", fmt.Errorf("titlebar-feedback did not reappear after restore: %w", err)
-	}
-	if _, err := waitForProbe(tt, "titlebar-ai", 3*time.Second); err != nil {
-		return "", fmt.Errorf("titlebar-ai did not reappear after restore: %w", err)
+	if _, err := waitForProbe(tt, "global-toast", 5*time.Second); err != nil {
+		return "", fmt.Errorf("show_toast command did not trigger toast: %w", err)
 	}
 
-	// Dismiss the status toast produced by restore_slots if shown.
+	// Dismiss the status toast produced by show_toast if shown.
 	tt.Frame()
 	if _, ok := blockui.TargetBounds("global-toast-close"); ok {
 		_ = clickTarget(tt, "global-toast-close")

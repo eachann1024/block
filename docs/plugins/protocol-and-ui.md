@@ -151,9 +151,7 @@ This table lists all 81 `host.*` JSON-RPC methods currently dispatched by the ho
 | `host.secrets.get` | `system:secrets` | Read a plugin-isolated credential from the OS keychain | [§4.3](protocol-and-ui.md) |
 | `host.secrets.set` | `system:secrets` | Store or update a plugin-isolated credential | [§4.3](protocol-and-ui.md) |
 | `host.secrets.delete` | `system:secrets` | Delete a stored credential from the OS keychain | [§4.3](protocol-and-ui.md) |
-| `host.titlebar.get_items` | `ui:titlebar` (default-allowed) | Get manageable titlebar slots (`group`/`preview`) and per-mode `groups` order | [§7.4 · 1](ui-contributions.md) |
-| `host.titlebar.set_hidden` | Runtime `ui:titlebar` (default-allowed) + `contributes.titlebar_manager: true` (manifest requires explicit `ui:titlebar`) | Persist hidden titlebar slot IDs (per-plugin; ignores `locked` and non-manageable slots) | [§7.4 · 2](ui-contributions.md) |
-| `host.titlebar.set_button` | `ui:titlebar` (default-allowed) + `contributes.titlebar_buttons` | Update badge text and active highlight of a titlebar button | [§7.4 · 3](ui-contributions.md) |
+| `host.titlebar.set_button` | `ui:titlebar` (default-allowed) + `contributes.titlebar_buttons` | Update badge text and active highlight of a titlebar button | [§7.4 · 1](ui-contributions.md) |
 | `host.menubar.set` | `ui:menubar` (default-allowed) + `contributes.menubar_items` | Update OS menu bar icon title, tooltip, and dynamic menu | [§7.4 · 12](ui-contributions.md) |
 | `host.status.set` | `ui:status` (default-allowed) + `contributes.status_items` | Update text, tooltip, and icon of a status bar item | [§7.4 · 4](ui-contributions.md) |
 | `host.ui.toast` | None | Show an in-app top-right notification banner | [§7.4 · 5](ui-contributions.md) |

@@ -43,13 +43,7 @@ func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSou
 }
 
 func hasTitlebarTail(p TitlebarProps) bool {
-	if len(p.Tabs) > 0 || !slotHidden(p, plugins.TitlebarSlotFeedback) ||
-		(p.AIEnabled && !slotHidden(p, plugins.TitlebarSlotAI)) {
-		return true
-	}
-	return slices.ContainsFunc(p.PluginButtons, func(b plugins.ResolvedTitlebarButton) bool {
-		return !slotHidden(p, pluginButtonSlotID(b))
-	})
+	return true
 }
 
 // renderTitlebarTail renders the right rail (thinkly-fast render_titlebar_tail):
@@ -74,8 +68,8 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		surface = SurfaceNote
 	}
 	_, tray, _ := splitPluginTitlebarButtons(p, vpW, availW)
-	showFeedback := !slotHidden(p, plugins.TitlebarSlotFeedback)
-	showAI := p.AIEnabled && !slotHidden(p, plugins.TitlebarSlotAI)
+	showFeedback := true
+	showAI := p.AIEnabled
 	showMore := surface != SurfaceEmpty || len(tray) > 0
 	hasBuiltinTail := showFeedback || showAI || showMore
 	pos := p.PluginToolbarPosition
@@ -407,8 +401,7 @@ func renderAIButton(c *ui.Context, p TitlebarProps) {
 
 // renderPageMorePill is thinkly-fast titlebar_split_pill: the page more button,
 // joined with the annotation send segment when the note has annotations. Its
-// sub-items follow plugins.TitlebarPillSlots(group) so real layout and
-// host.titlebar.get_items order always stay aligned.
+// sub-items follow plugins.TitlebarPillSlots(group).
 func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW float32) {
 	pal := theme.Ocean()
 	vpW, _ := c.Size()
@@ -416,7 +409,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 	pillSubs := plugins.TitlebarPillSlots(group)
 	sendIdx := slices.Index(pillSubs, plugins.TitlebarSlotSendAll)
 	moreIdx := slices.Index(pillSubs, plugins.TitlebarSlotMore)
-	hasSendAction := sendIdx >= 0 && p.ActiveSurface == SurfaceNote && p.AnnotHasAny && !slotHidden(p, plugins.TitlebarSlotSendAll)
+	hasSendAction := sendIdx >= 0 && p.ActiveSurface == SurfaceNote && p.AnnotHasAny
 	split := hasSendAction && !narrow
 	sendAfterMore := sendIdx >= 0 && moreIdx >= 0 && sendIdx > moreIdx
 	foldedSendAttention := hasSendAction && narrow && (p.AnnotDrafts > 0 || p.AnnotGenerating)

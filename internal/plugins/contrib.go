@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"math"
 	"os"
 	"path"
@@ -25,7 +24,7 @@ import (
 // UI contribution permissions. Each contribution kind in manifest.contributes
 // requires its matching permission so the install sheet can show it.
 const (
-	PermUITitlebar   Permission = "ui:titlebar"   // titlebar buttons + titlebar layout control
+	PermUITitlebar   Permission = "ui:titlebar"   // titlebar icon buttons
 	PermUISettings   Permission = "ui:settings"   // sections inside built-in settings tabs
 	PermUICommands   Permission = "ui:commands"   // commands, shortcuts, page / editor / tab menu items
 	PermUIPanels     Permission = "ui:panels"     // side panels
@@ -77,8 +76,8 @@ func contribPermissionLabel(p Permission, en bool) (string, bool) {
 func contribPermissionDescription(p Permission, en bool) (string, bool) {
 	descs := map[Permission][2]string{
 		PermUITitlebar: {
-			"在窗口顶栏右侧添加图标按钮，或调整顶栏控件的显隐布局。",
-			"Add icon buttons to the titlebar right rail or control titlebar item visibility.",
+			"在窗口顶栏右侧添加图标按钮。",
+			"Add icon buttons to the titlebar right rail.",
 		},
 		PermUISettings: {
 			"在内置设置页（AI、外观、文件夹、快捷键）末尾嵌入专属设置卡片。",
@@ -160,7 +159,6 @@ var SettingsSectionTabs = []string{"ai", "appearance", "folders", "shortcuts"}
 // Contributes declares where a plugin places UI or language extensions in the host.
 type Contributes struct {
 	TitlebarButtons  []TitlebarButtonContrib  `json:"titlebar_buttons,omitempty"`
-	TitlebarManager  bool                     `json:"titlebar_manager,omitempty"`
 	SettingsSections []SettingsSectionContrib `json:"settings_sections,omitempty"`
 	Commands         []CommandContrib         `json:"commands,omitempty"`
 	PageMenu         []MenuContrib            `json:"page_menu,omitempty"`
@@ -326,7 +324,7 @@ type ThemeSkinState struct {
 }
 
 func (c *Contributes) hasRuntimeContributions() bool {
-	return c != nil && (len(c.TitlebarButtons) > 0 || c.TitlebarManager || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
+	return c != nil && (len(c.TitlebarButtons) > 0 || len(c.SettingsSections) > 0 || len(c.Commands) > 0 ||
 		len(c.PageMenu) > 0 || len(c.EditorMenu) > 0 || len(c.SidebarMenu) > 0 || len(c.TabMenu) > 0 ||
 		len(c.Panels) > 0 || len(c.SidebarSections) > 0 || len(c.FileBadges) > 0 || len(c.FileIcons) > 0 ||
 		len(c.Backdrops) > 0 || len(c.BlockDecorators) > 0 || len(c.Themes) > 0 || len(c.Stages) > 0 ||
@@ -691,9 +689,6 @@ func (m *Manifest) validateContributes() error {
 		if lim.n(*c) > lim.max {
 			return fmt.Errorf("contributes.%s allows at most %d entries", lim.kind, lim.max)
 		}
-	}
-	if c.TitlebarManager && !m.HasDeclaredPermission(PermUITitlebar) {
-		return fmt.Errorf("contributes.titlebar_manager requires permission %q", PermUITitlebar)
 	}
 	if len(c.TitlebarButtons) > 3 {
 		return errors.New("contributes.titlebar_buttons allows at most 3 buttons")
@@ -1125,16 +1120,14 @@ func validBackdropTint(t string) bool {
 // ---------------------------------------------------------------------------
 // Titlebar slots
 
-// Built-in titlebar slot ids and surface groups. TitlebarSlotMore is the page
-// "…" button and can never be hidden. TitlebarSlotPlugins marks where enabled
-// plugin titlebar buttons expand in the right rail's left-to-right order.
+// Built-in titlebar slot ids and surface groups. TitlebarSlotPlugins marks where
+// enabled plugin titlebar buttons expand in the right rail's left-to-right order.
 const (
 	TitlebarSlotFeedback = "feedback"
 	TitlebarSlotAI       = "ai"
 	TitlebarSlotSendAll  = "send_all"
 	TitlebarSlotWrap     = "wrap"
 	TitlebarSlotZoom     = "zoom"
-	TitlebarSlotReveal   = "reveal"
 	TitlebarSlotMore     = "more"
 
 	TitlebarSlotPlugins = "plugin:"
@@ -1143,25 +1136,6 @@ const (
 	TitlebarGroupSource   = "source"
 	TitlebarGroupPreview  = "preview"
 )
-
-// TitlebarSlot describes one titlebar item for host.titlebar.get_items.
-type TitlebarSlot struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Locked  bool     `json:"locked"`
-	Hidden  bool     `json:"hidden"`
-	Plugin  string   `json:"plugin,omitempty"`
-	Icon    *UIIcon  `json:"icon,omitempty"`
-	Group   string   `json:"group"`
-	Preview []UIIcon `json:"preview"`
-}
-
-// TitlebarGroup describes one titlebar mode group and its left-to-right slot order.
-type TitlebarGroup struct {
-	ID    string   `json:"id"`
-	Label string   `json:"label"`
-	Order []string `json:"order"`
-}
 
 // TitlebarControlKind identifies whether a titlebar slot control renders as an
 // icon glyph or a text/dot chip.
@@ -1172,8 +1146,7 @@ const (
 	TitlebarControlChip
 )
 
-// TitlebarControlDef describes one visual control inside a built-in titlebar slot,
-// shared between real titlebar rendering and host.titlebar.get_items previews.
+// TitlebarControlDef describes one visual control inside a built-in titlebar slot.
 type TitlebarControlDef struct {
 	ID       string
 	Kind     TitlebarControlKind
@@ -1184,30 +1157,19 @@ type TitlebarControlDef struct {
 	Dot      bool
 }
 
-// Localized returns the control's label for en (true = English, false = Chinese).
-func (d TitlebarControlDef) Localized(en bool) string {
-	if en {
-		return d.En
-	}
-	return d.Zh
-}
-
 // UIText returns the control's label for the active UI language.
 func (d TitlebarControlDef) UIText() string {
 	return theme.Tr(d.Zh, d.En)
 }
 
-// TitlebarSlotDef describes one built-in titlebar slot, shared between real
-// titlebar rendering, manageability/lock enforcement, and host.titlebar.get_items.
+// TitlebarSlotDef describes one built-in titlebar slot used by titlebar rendering.
 type TitlebarSlotDef struct {
-	ID         string
-	Zh         string
-	En         string
-	Group      string
-	Icon       icons.Icon
-	Locked     bool
-	Manageable bool
-	Controls   []TitlebarControlDef
+	ID       string
+	Zh       string
+	En       string
+	Group    string
+	Icon     icons.Icon
+	Controls []TitlebarControlDef
 }
 
 // UIText returns the slot's label for the active UI language.
@@ -1237,55 +1199,50 @@ func PluginTitlebarSlotID(pluginID, buttonID string) string {
 
 var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 	{
-		ID:         TitlebarSlotFeedback,
-		Zh:         "反馈",
-		En:         "Feedback",
-		Group:      TitlebarGroupMarkdown,
-		Icon:       icons.MessageSquare,
-		Manageable: true,
+		ID:    TitlebarSlotFeedback,
+		Zh:    "反馈",
+		En:    "Feedback",
+		Group: TitlebarGroupMarkdown,
+		Icon:  icons.MessageSquare,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotFeedback, Kind: TitlebarControlIcon, Icon: icons.MessageSquare, Zh: "反馈", En: "Feedback"},
 		},
 	},
 	{
-		ID:         TitlebarSlotAI,
-		Zh:         "AI Agent",
-		En:         "AI Agent",
-		Group:      TitlebarGroupMarkdown,
-		Icon:       icons.Sparkles,
-		Manageable: true,
+		ID:    TitlebarSlotAI,
+		Zh:    "AI Agent",
+		En:    "AI Agent",
+		Group: TitlebarGroupMarkdown,
+		Icon:  icons.Sparkles,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotAI, Kind: TitlebarControlIcon, Icon: icons.Sparkles, Zh: "AI Agent", En: "AI Agent"},
 		},
 	},
 	{
-		ID:         TitlebarSlotSendAll,
-		Zh:         "统一发送批注",
-		En:         "Send All Annotations",
-		Group:      TitlebarGroupMarkdown,
-		Manageable: true,
+		ID:    TitlebarSlotSendAll,
+		Zh:    "统一发送批注",
+		En:    "Send All Annotations",
+		Group: TitlebarGroupMarkdown,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotSendAll, Kind: TitlebarControlChip, Zh: "统一发送", En: "Send all", Dot: true},
 		},
 	},
 	{
-		ID:         TitlebarSlotWrap,
-		Zh:         "自动换行",
-		En:         "Word Wrap",
-		Group:      TitlebarGroupSource,
-		Icon:       icons.Wrap,
-		Manageable: true,
+		ID:    TitlebarSlotWrap,
+		Zh:    "自动换行",
+		En:    "Word Wrap",
+		Group: TitlebarGroupSource,
+		Icon:  icons.Wrap,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotWrap, Kind: TitlebarControlIcon, Icon: icons.Wrap, Zh: "自动换行", En: "Word Wrap"},
 		},
 	},
 	{
-		ID:         TitlebarSlotZoom,
-		Zh:         "缩放",
-		En:         "Zoom",
-		Group:      TitlebarGroupPreview,
-		Icon:       icons.TbPlus,
-		Manageable: true,
+		ID:    TitlebarSlotZoom,
+		Zh:    "缩放",
+		En:    "Zoom",
+		Group: TitlebarGroupPreview,
+		Icon:  icons.TbPlus,
 		Controls: []TitlebarControlDef{
 			{ID: "out", Kind: TitlebarControlIcon, Icon: icons.TbMinus, Zh: "缩小", En: "Zoom Out", Shortcut: "cmd--"},
 			{ID: "pct", Kind: TitlebarControlChip, Zh: "100%", En: "100%"},
@@ -1294,19 +1251,11 @@ var titlebarBuiltinSlotDefs = []TitlebarSlotDef{
 		},
 	},
 	{
-		ID:         TitlebarSlotReveal,
-		Zh:         "在文件夹中显示",
-		En:         "Reveal in Folder",
-		Manageable: false,
-	},
-	{
-		ID:         TitlebarSlotMore,
-		Zh:         "页面操作",
-		En:         "Page Actions",
-		Group:      TitlebarGroupMarkdown,
-		Icon:       icons.More,
-		Locked:     true,
-		Manageable: true,
+		ID:    TitlebarSlotMore,
+		Zh:    "页面操作",
+		En:    "Page Actions",
+		Group: TitlebarGroupMarkdown,
+		Icon:  icons.More,
 		Controls: []TitlebarControlDef{
 			{ID: TitlebarSlotMore, Kind: TitlebarControlIcon, Icon: icons.More, Zh: "页面操作", En: "Page Actions"},
 		},
@@ -1334,15 +1283,6 @@ func TitlebarSlotControls(slotID string) []TitlebarControlDef {
 		return nil
 	}
 	return def.Controls
-}
-
-// IsManageableTitlebarSlot reports whether slotID can be hidden by a titlebar
-// manager plugin (plugin button slots or built-in manageable, non-locked slots).
-func IsManageableTitlebarSlot(slotID string) bool {
-	if def, ok := titlebarBuiltinSlotByID[slotID]; ok {
-		return def.Manageable && !def.Locked
-	}
-	return strings.HasPrefix(slotID, TitlebarSlotPlugins)
 }
 
 type titlebarTailEntry struct {
@@ -1443,95 +1383,6 @@ func TitlebarPillSlots(group string) []string {
 		}
 	}
 	return []string{TitlebarSlotMore}
-}
-
-// OrderByPinned places items whose slot ID appears in pinned first (in pinned
-// order), followed by the remaining items in their original relative order.
-func OrderByPinned[T any](items []T, slotID func(T) string, pinned []string) []T {
-	if len(items) <= 1 || len(pinned) == 0 {
-		out := make([]T, len(items))
-		copy(out, items)
-		return out
-	}
-	bySlot := make(map[string]T, len(items))
-	for _, it := range items {
-		id := slotID(it)
-		if _, exists := bySlot[id]; !exists {
-			bySlot[id] = it
-		}
-	}
-	ordered := make([]T, 0, len(items))
-	used := make(map[string]bool, len(items))
-	for _, slot := range pinned {
-		if used[slot] {
-			continue
-		}
-		if it, ok := bySlot[slot]; ok {
-			ordered = append(ordered, it)
-			used[slot] = true
-		}
-	}
-	for _, it := range items {
-		id := slotID(it)
-		if !used[id] {
-			ordered = append(ordered, it)
-			used[id] = true
-		}
-	}
-	return ordered
-}
-
-func previewIconsFromSingle(ic *UIIcon) []UIIcon {
-	if ic == nil {
-		return []UIIcon{}
-	}
-	return []UIIcon{*ic}
-}
-
-func previewIconsFromControls(controls []TitlebarControlDef, en bool) []UIIcon {
-	out := make([]UIIcon, 0, len(controls))
-	for _, ctrl := range controls {
-		switch ctrl.Kind {
-		case TitlebarControlIcon:
-			out = append(out, UIIcon{Name: string(ctrl.Icon)})
-		case TitlebarControlChip:
-			out = append(out, UIIcon{Chip: ctrl.Localized(en), Dot: ctrl.Dot})
-		}
-	}
-	return out
-}
-
-func rowIconFromSlotDef(def TitlebarSlotDef, en bool) *UIIcon {
-	if def.Icon != "" {
-		return &UIIcon{Name: string(def.Icon)}
-	}
-	if len(def.Controls) > 0 && def.Controls[0].Kind == TitlebarControlChip {
-		ctrl := def.Controls[0]
-		return &UIIcon{Chip: ctrl.Localized(en), Dot: ctrl.Dot}
-	}
-	return nil
-}
-
-func builtinTitlebarSlots(en bool) []TitlebarSlot {
-	out := make([]TitlebarSlot, 0, len(titlebarBuiltinSlotDefs))
-	for _, def := range titlebarBuiltinSlotDefs {
-		if !def.Manageable {
-			continue
-		}
-		label := def.Zh
-		if en {
-			label = def.En
-		}
-		out = append(out, TitlebarSlot{
-			ID:      def.ID,
-			Label:   label,
-			Locked:  def.Locked,
-			Icon:    rowIconFromSlotDef(def, en),
-			Group:   def.Group,
-			Preview: previewIconsFromControls(def.Controls, en),
-		})
-	}
-	return out
 }
 
 // ---------------------------------------------------------------------------
@@ -1738,8 +1589,6 @@ type UIHost interface {
 type contribRegistry struct {
 	mu              sync.RWMutex
 	path            string
-	hidden          map[string]bool                                            // legacy global titlebar slot id -> hidden
-	hiddenBy        map[string]map[string]bool                                 // plugin id -> hidden titlebar slot ids
 	backdropBy      map[string]EditorBackdropState                             // plugin id -> custom vector or paper backdrop
 	themeSkins      map[string]ThemeSkinState                                  // plugin id -> theme skin state
 	fileBadges      map[string]map[string]map[string]map[string]FileBadgeEntry // pluginID -> notebookRoot -> badgeID -> relPath -> entry
@@ -1766,22 +1615,18 @@ type statusOverlay struct {
 }
 
 type contribFile struct {
-	TitlebarHidden   []string                                                   `json:"titlebar_hidden,omitempty"`
-	TitlebarHiddenBy map[string][]string                                        `json:"titlebar_hidden_by,omitempty"`
-	EditorBackdrops  map[string]EditorBackdropState                             `json:"editor_backdrops,omitempty"`
-	ThemeSkins       map[string]ThemeSkinState                                  `json:"theme_skins,omitempty"`
-	FileBadges       map[string]map[string]map[string]map[string]FileBadgeEntry `json:"file_badges,omitempty"`
-	FileIcons        map[string]map[string]map[string]FileIconEntry             `json:"file_icons,omitempty"`
-	FileIconPrefs    map[string]FileIconPrefs                                   `json:"file_icon_prefs,omitempty"`
-	FileIconRecents  map[string][]string                                        `json:"file_icon_recents,omitempty"`
-	WarmedUp         map[string]string                                          `json:"warmed_up,omitempty"`
-	MenubarHidden    []string                                                   `json:"menubar_hidden,omitempty"`
+	EditorBackdrops map[string]EditorBackdropState                             `json:"editor_backdrops,omitempty"`
+	ThemeSkins      map[string]ThemeSkinState                                  `json:"theme_skins,omitempty"`
+	FileBadges      map[string]map[string]map[string]map[string]FileBadgeEntry `json:"file_badges,omitempty"`
+	FileIcons       map[string]map[string]map[string]FileIconEntry             `json:"file_icons,omitempty"`
+	FileIconPrefs   map[string]FileIconPrefs                                   `json:"file_icon_prefs,omitempty"`
+	FileIconRecents map[string][]string                                        `json:"file_icon_recents,omitempty"`
+	WarmedUp        map[string]string                                          `json:"warmed_up,omitempty"`
+	MenubarHidden   []string                                                   `json:"menubar_hidden,omitempty"`
 }
 
 func newContribRegistry(appDataDir string) *contribRegistry {
 	r := &contribRegistry{
-		hidden:          map[string]bool{},
-		hiddenBy:        map[string]map[string]bool{},
 		backdropBy:      map[string]EditorBackdropState{},
 		themeSkins:      map[string]ThemeSkinState{},
 		fileBadges:      map[string]map[string]map[string]map[string]FileBadgeEntry{},
@@ -1803,23 +1648,6 @@ func newContribRegistry(appDataDir string) *contribRegistry {
 		if b, err := os.ReadFile(r.path); err == nil {
 			var f contribFile
 			if json.Unmarshal(b, &f) == nil {
-				for _, id := range f.TitlebarHidden {
-					if IsManageableTitlebarSlot(id) {
-						r.hidden[id] = true
-					}
-				}
-				for pluginID, slots := range f.TitlebarHiddenBy {
-					if strings.TrimSpace(pluginID) == "" {
-						continue
-					}
-					m := make(map[string]bool, len(slots))
-					for _, id := range slots {
-						if IsManageableTitlebarSlot(id) {
-							m[id] = true
-						}
-					}
-					r.hiddenBy[pluginID] = m
-				}
 				for pluginID, bd := range f.EditorBackdrops {
 					if strings.TrimSpace(pluginID) != "" {
 						r.backdropBy[pluginID] = bd
@@ -1962,30 +1790,6 @@ func (r *contribRegistry) saveLocked() {
 	if r.path == "" {
 		return
 	}
-	var ids []string
-	if len(r.hiddenBy) == 0 && len(r.hidden) > 0 {
-		ids = make([]string, 0, len(r.hidden))
-		for id, h := range r.hidden {
-			if h {
-				ids = append(ids, id)
-			}
-		}
-		slices.Sort(ids)
-	}
-	var hiddenBy map[string][]string
-	if len(r.hiddenBy) > 0 {
-		hiddenBy = make(map[string][]string, len(r.hiddenBy))
-		for pluginID, slots := range r.hiddenBy {
-			list := make([]string, 0, len(slots))
-			for id, h := range slots {
-				if h && IsManageableTitlebarSlot(id) {
-					list = append(list, id)
-				}
-			}
-			slices.Sort(list)
-			hiddenBy[pluginID] = list
-		}
-	}
 	var backdrops map[string]EditorBackdropState
 	if len(r.backdropBy) > 0 {
 		backdrops = make(map[string]EditorBackdropState, len(r.backdropBy))
@@ -2100,16 +1904,14 @@ func (r *contribRegistry) saveLocked() {
 	}
 	slices.Sort(menubarHidden)
 	b, _ := json.MarshalIndent(contribFile{
-		TitlebarHidden:   ids,
-		TitlebarHiddenBy: hiddenBy,
-		EditorBackdrops:  backdrops,
-		ThemeSkins:       themeSkins,
-		FileBadges:       fileBadges,
-		FileIcons:        fileIcons,
-		FileIconPrefs:    fileIconPrefs,
-		FileIconRecents:  fileIconRecents,
-		WarmedUp:         warmed,
-		MenubarHidden:    menubarHidden,
+		EditorBackdrops: backdrops,
+		ThemeSkins:      themeSkins,
+		FileBadges:      fileBadges,
+		FileIcons:       fileIcons,
+		FileIconPrefs:   fileIconPrefs,
+		FileIconRecents: fileIconRecents,
+		WarmedUp:        warmed,
+		MenubarHidden:   menubarHidden,
 	}, "", "  ")
 	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
 	tmp := r.path + ".tmp"
@@ -2140,36 +1942,12 @@ func (r *contribRegistry) markWarmedUp(pluginID, version string) {
 	r.mu.Unlock()
 }
 
-// forgetPlugin drops every overlay and hidden flag a plugin left behind, so a
-// later reinstall with the same ID starts clean. clearLegacyTitlebar is true
-// only when the uninstalled plugin itself owned legacy global titlebar hides
-// and no other legacy titlebar-manager plugin remains installed.
-func (r *contribRegistry) forgetPlugin(pluginID string, clearLegacyTitlebar bool) {
+// forgetPlugin drops every overlay and state entry a plugin left behind, so a
+// later reinstall with the same ID starts clean.
+func (r *contribRegistry) forgetPlugin(pluginID string) {
 	slotPrefix := "plugin:" + pluginID + "/"
 	r.mu.Lock()
 	changed := false
-	for id := range r.hidden {
-		if strings.HasPrefix(id, slotPrefix) {
-			delete(r.hidden, id)
-			changed = true
-		}
-	}
-	if _, ok := r.hiddenBy[pluginID]; ok {
-		delete(r.hiddenBy, pluginID)
-		changed = true
-	}
-	for _, slots := range r.hiddenBy {
-		for id := range slots {
-			if strings.HasPrefix(id, slotPrefix) {
-				delete(slots, id)
-				changed = true
-			}
-		}
-	}
-	if clearLegacyTitlebar && len(r.hiddenBy) == 0 && len(r.hidden) > 0 {
-		clear(r.hidden)
-		changed = true
-	}
 	if _, ok := r.backdropBy[pluginID]; ok {
 		delete(r.backdropBy, pluginID)
 		changed = true
@@ -2408,10 +2186,6 @@ func (s *Supervisor) enabledContribs() []InstalledApp {
 	return out
 }
 
-func isTitlebarManagerManifest(m Manifest) bool {
-	return m.Contributes != nil && m.Contributes.TitlebarManager
-}
-
 func (s *Supervisor) isRuntimeActiveLocked(pluginID string, rt *Runtime) bool {
 	if s.stopping || rt == nil || rt.closed.Load() || s.runtimes[pluginID] != rt {
 		return false
@@ -2424,166 +2198,14 @@ func (s *Supervisor) isRuntimeActiveLocked(pluginID string, rt *Runtime) bool {
 	return false
 }
 
-func (s *Supervisor) enabledTitlebarManagerIDs() []string {
-	if s == nil {
-		return nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var ids []string
-	for _, a := range s.installed {
-		if a.Enabled && isTitlebarManagerManifest(a.Manifest) && a.Manifest.HasPermission(PermUITitlebar) {
-			ids = append(ids, a.Manifest.ID)
-		}
-	}
-	return ids
-}
-
-// TitlebarHidden reports whether a titlebar slot is hidden by an enabled
-// titlebar-manager plugin. Locked or unmanageable slots are never hidden, and
-// disabling or uninstalling all titlebar manager plugins immediately restores
-// built-in slots.
-func (s *Supervisor) TitlebarHidden(slotID string) bool {
-	if s == nil || s.contrib == nil || !IsManageableTitlebarSlot(slotID) {
-		return false
-	}
-	enabledManagerIDs := s.enabledTitlebarManagerIDs()
-	if len(enabledManagerIDs) == 0 {
-		return false
-	}
-	s.contrib.mu.RLock()
-	defer s.contrib.mu.RUnlock()
-	if len(s.contrib.hiddenBy) > 0 {
-		for _, pid := range enabledManagerIDs {
-			if s.contrib.hiddenBy[pid][slotID] {
-				return true
-			}
-		}
-		return false
-	}
-	return s.contrib.hidden[slotID]
-}
-
-// TitlebarSlots lists manageable built-in and plugin titlebar slots with hidden state.
-func (s *Supervisor) TitlebarSlots() []TitlebarSlot {
-	loc := s.Locale()
-	en := strings.HasPrefix(strings.ToLower(loc), "en")
-	slots := builtinTitlebarSlots(en)
-	for _, a := range s.enabledContribs() {
-		for _, b := range a.Manifest.Contributes.TitlebarButtons {
-			ic := IconFromSpec(b.Icon)
-			slots = append(slots, TitlebarSlot{
-				ID:      PluginTitlebarSlotID(a.Manifest.ID, b.ID),
-				Label:   b.Tooltip.Resolve(loc),
-				Plugin:  a.Manifest.ID,
-				Icon:    ic,
-				Group:   TitlebarGroupMarkdown,
-				Preview: previewIconsFromSingle(ic),
-			})
-		}
-	}
-	hidden := s.HiddenTitlebarSlots()
-	for i := range slots {
-		if !slots[i].Locked && hidden[slots[i].ID] {
-			slots[i].Hidden = true
-		}
-	}
-	return slots
-}
-
-// TitlebarGroups returns localized titlebar groups with their real left-to-right
-// slot order (expanding TitlebarSlotPlugins into active plugin button slot ids
-// sorted with pinned buttons first).
-func (s *Supervisor) TitlebarGroups() []TitlebarGroup {
-	en := strings.HasPrefix(strings.ToLower(s.Locale()), "en")
-	var pluginSlots []string
-	for _, a := range s.enabledContribs() {
-		for _, b := range a.Manifest.Contributes.TitlebarButtons {
-			pluginSlots = append(pluginSlots, PluginTitlebarSlotID(a.Manifest.ID, b.ID))
-		}
-	}
-	var pinned []string
-	if s != nil && s.cfg.GetPinnedTitlebarSlots != nil {
-		pinned = s.cfg.GetPinnedTitlebarSlots()
-	}
-	orderedPlugins := OrderByPinned(pluginSlots, func(id string) string { return id }, pinned)
-	groups := make([]TitlebarGroup, 0, len(titlebarGroupDefs))
-	for _, def := range titlebarGroupDefs {
-		label := def.zh
-		if en {
-			label = def.en
-		}
-		order := make([]string, 0, len(def.tail)+len(orderedPlugins)+1)
-		for _, entry := range def.tail {
-			if len(entry.pillSubs) > 0 {
-				order = append(order, entry.pillSubs...)
-			} else if entry.slot == TitlebarSlotPlugins {
-				order = append(order, orderedPlugins...)
-			} else {
-				order = append(order, entry.slot)
-			}
-		}
-		groups = append(groups, TitlebarGroup{
-			ID:    def.id,
-			Label: label,
-			Order: order,
-		})
-	}
-	return groups
-}
-
-// HiddenTitlebarSlots merges hidden manageable slot ids across enabled
-// titlebar-manager plugins without allocating display labels or previews.
-func (s *Supervisor) HiddenTitlebarSlots() map[string]bool {
-	if s == nil || s.contrib == nil {
-		return nil
-	}
-	enabledManagerIDs := s.enabledTitlebarManagerIDs()
-	if len(enabledManagerIDs) == 0 {
-		return nil
-	}
-	s.contrib.mu.RLock()
-	defer s.contrib.mu.RUnlock()
-	var hidden map[string]bool
-	add := func(id string) {
-		if !IsManageableTitlebarSlot(id) {
-			return
-		}
-		if hidden == nil {
-			hidden = make(map[string]bool)
-		}
-		hidden[id] = true
-	}
-	if len(s.contrib.hiddenBy) > 0 {
-		for _, pid := range enabledManagerIDs {
-			for id, h := range s.contrib.hiddenBy[pid] {
-				if h {
-					add(id)
-				}
-			}
-		}
-		return hidden
-	}
-	for id, h := range s.contrib.hidden {
-		if h {
-			add(id)
-		}
-	}
-	return hidden
-}
-
 // TitlebarButtons returns visible plugin titlebar buttons in install order.
 func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 	loc := s.Locale()
-	hidden := s.HiddenTitlebarSlots()
 	var out []ResolvedTitlebarButton
 	for _, a := range s.enabledContribs() {
 		var cmdShortcuts map[string]string
 		for _, b := range a.Manifest.Contributes.TitlebarButtons {
 			slot := PluginTitlebarSlotID(a.Manifest.ID, b.ID)
-			if hidden[slot] {
-				continue
-			}
 			rb := ResolvedTitlebarButton{PluginID: a.Manifest.ID, ID: b.ID, SlotID: slot, Icon: b.Icon,
 				Tooltip: b.Tooltip.Resolve(loc), Command: b.Command, Panel: b.Panel,
 				DefaultPinned: b.DefaultPinned == nil || *b.DefaultPinned}
@@ -3461,82 +3083,6 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		}
 	}()
 	switch method {
-	case "host.titlebar.get_items":
-		if !m.HasPermission(PermUITitlebar) {
-			return nil, missingPerm(PermUITitlebar), true
-		}
-		return map[string]any{
-			"items":  s.TitlebarSlots(),
-			"groups": s.TitlebarGroups(),
-		}, nil, true
-
-	case "host.titlebar.set_hidden":
-		if !m.HasPermission(PermUITitlebar) {
-			return nil, missingPerm(PermUITitlebar), true
-		}
-		if !isTitlebarManagerManifest(m) {
-			return nil, rpcErr(-32602, "manifest must declare contributes.titlebar_manager"), true
-		}
-		var p struct {
-			Hidden []string `json:"hidden"`
-		}
-		if e := decode(&p); e != nil {
-			return nil, e, true
-		}
-		manageable := map[string]bool{}
-		locked := map[string]bool{}
-		for _, def := range titlebarBuiltinSlotDefs {
-			if !def.Manageable {
-				continue
-			}
-			if def.Locked {
-				locked[def.ID] = true
-				continue
-			}
-			manageable[def.ID] = true
-		}
-		// Keep hidden preferences for installed-but-currently-disabled plugin
-		// buttons so toggling another slot does not drop them before re-enable.
-		s.mu.RLock()
-		for _, a := range s.installed {
-			if a.Manifest.Contributes == nil {
-				continue
-			}
-			for _, b := range a.Manifest.Contributes.TitlebarButtons {
-				manageable[PluginTitlebarSlotID(a.Manifest.ID, b.ID)] = true
-			}
-		}
-		s.mu.RUnlock()
-		next := map[string]bool{}
-		for _, id := range p.Hidden {
-			if locked[id] || !manageable[id] {
-				continue
-			}
-			next[id] = true
-		}
-		s.mu.RLock()
-		if !s.isRuntimeActiveLocked(m.ID, rt) {
-			s.mu.RUnlock()
-			return nil, rpcErr(-32603, "plugin runtime is no longer active"), true
-		}
-		s.contrib.mu.Lock()
-		prev, existed := s.contrib.hiddenBy[m.ID]
-		clearLegacy := len(s.contrib.hidden) > 0
-		if !existed || !maps.Equal(next, prev) || clearLegacy {
-			s.contrib.hiddenBy[m.ID] = next
-			if clearLegacy {
-				clear(s.contrib.hidden)
-			}
-			s.contrib.saveLocked()
-		}
-		s.contrib.mu.Unlock()
-		s.mu.RUnlock()
-		return map[string]any{
-			"ok":     true,
-			"items":  s.TitlebarSlots(),
-			"groups": s.TitlebarGroups(),
-		}, nil, true
-
 	case "host.titlebar.set_button":
 		if !m.HasPermission(PermUITitlebar) {
 			return nil, missingPerm(PermUITitlebar), true

@@ -8,7 +8,7 @@
 
 ## 7. UI contributions（宿主界面扩展贡献）
 
-插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、顶栏布局管理、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](manifest.md)。
+插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](manifest.md)。
 
 ### 7.1 多表面（Surfaces）渲染与状态隔离
 
@@ -30,7 +30,6 @@
 1. **`titlebar_buttons`**（最多 **3** 个）：在顶栏拓展工具栏挂载图标按钮。需填写 `id`、`icon`、`tooltip`，且在 `command` 与 `panel` 中**二选一**；可选布尔值 `default_pinned`（默认为 `true`；设为 `false` 时首次安装默认收纳在页面「…」菜单底部的「拓展」区）以及可选右键菜单 `menu`（最多 8 项 `MenuContrib`，含 `id`、`title`、`command` 与可选 `icon`，右键该顶栏按钮时显示在宿主「取消固定」之前）。顶栏不再限制 3 个固定上限，用户可右键取消固定、拖拽排序或拖动拓展工具栏位置。菜单行文字取 `tooltip`（缺省为 `id`），因此务必填写可读的 `tooltip`。
    - `id`（必填）、`icon`（必填 `DuoIconSpec`）、`tooltip`（必填 `LocalizedText`）。
    - `command`（可选）与 `panel`（可选）：**必须且只能二选一**，分别引用同清单 `commands[].id` 或 `panels[].id`（点击时执行命令或切换面板）。
-1.1. **`titlebar_manager`**（`contributes` 顶层可选布尔值，须在 `manifest.permissions` 中声明 `"ui:titlebar"`）：设为 `true` 时允许该插件调用 `host.titlebar.set_hidden` 隐藏或恢复顶栏槽位。
 2. **`settings_sections`**：在内置设置标签页末尾追加一张声明式设置分区卡片（单卡片标题与分区标题一致时宿主自动去重）。
    - **允许但不建议**：插件设置应放在插件自己的设置页（`manifest.surfaces: ["settings_page"]`），用户在插件页里就能找到全部选项；只有确实属于宿主某个内置页的单项（极少数）才考虑用本扩展点，且不要把同一组设置在两处重复展示。
    - `id`（必填）、`title`（必填 `LocalizedText`）、`icon`（可选 `DuoIconSpec`，缺省回退 `manifest.icon`）。
@@ -140,62 +139,12 @@
 
 ### 7.4 通用 UI 贡献宿主方法（Plugin -> Host）
 
-> 注：下述标注「`ui:*`（默认放行，无需声明）」的方法在宿主运行时按对应权限校验，但因属于默认放行权限，通常无需在 `manifest.permissions` 中重复声明；明确标注「须显式声明」或涉及编辑器读写的方法必须声明在 `manifest.permissions` 中。完整 79 个 `host.*` 方法索引见 [宿主方法总表](protocol-and-ui.md#宿主方法总表)。
+> 注：下述标注「`ui:*`（默认放行，无需声明）」的方法在宿主运行时按对应权限校验，但因属于默认放行权限，通常无需在 `manifest.permissions` 中重复声明；明确标注「须显式声明」或涉及编辑器读写的方法必须声明在 `manifest.permissions` 中。完整 77 个 `host.*` 方法索引见 [宿主方法总表](protocol-and-ui.md#宿主方法总表)。
 
-1. **`host.titlebar.get_items`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；参数 `{}`）
-   - 返回：
-     ```json
-     {
-       "items": [
-         {
-           "id": "send_all",
-           "label": "统一发送批注",
-           "locked": false,
-           "hidden": false,
-           "icon": {"chip": "统一发送", "dot": true},
-           "group": "markdown",
-           "preview": [{"chip": "统一发送", "dot": true}]
-         },
-         {
-           "id": "wrap",
-           "label": "自动换行",
-           "locked": false,
-           "hidden": false,
-           "icon": {"name": "wrap"},
-           "group": "source",
-           "preview": [{"name": "wrap"}]
-         },
-         {
-           "id": "zoom",
-           "label": "缩放",
-           "locked": false,
-           "hidden": false,
-           "icon": {"name": "tb-plus"},
-           "group": "preview",
-           "preview": [{"name": "tb-minus"}, {"chip": "100%"}, {"name": "tb-plus"}, {"chip": "适应"}]
-         }
-       ],
-       "groups": [
-         {"id": "markdown", "label": "Markdown", "order": ["plugin:my-plugin/btn", "feedback", "ai", "send_all", "more"]},
-         {"id": "source", "label": "源码模式", "order": ["wrap", "plugin:my-plugin/btn", "feedback", "ai", "more"]},
-         {"id": "preview", "label": "图片预览", "order": ["zoom", "plugin:my-plugin/btn", "feedback", "ai", "more"]}
-       ]
-     }
-     ```
-   - `items[].plugin`：仅在插件按钮槽位上返回所属插件 ID，内置槽位省略。
-   - `items[].icon` 为该槽位在设置行使用的图标：内置槽位为宿主图标名 `{"name": ...}`（`send_all` 为文字胶囊 `{"chip": "统一发送", "dot": true}`），插件按钮为其声明的内联矢量（`view_box` / `stroke_paths` 等），可直接透传到 `switch.icon`。
-   - `items[].group` 为该槽位在设置页归属的分组 ID（`"markdown"`、`"source"` 或 `"preview"`；插件按钮归属 `"markdown"`）。
-   - `items[].preview` 与真实顶栏绘制共用同一份控件定义，为该槽位在顶栏右侧实际绘制的 `UIIcon` 数组，可直接展开透传到 `icon_strip.icons`：例如 `zoom` 为 `[{"name": "tb-minus"}, {"chip": "100%"}, {"name": "tb-plus"}, {"chip": "适应"}]`（英文为 `"Fit"`），`send_all` 为 `[{"chip": "统一发送", "dot": true}]`，插件按钮为单元素内联矢量数组。
-   - `groups` 与真实顶栏模式规则同源，按从左到右真实顶栏顺序描述各模式分组：`id`（`"markdown"` | `"source"` | `"preview"`）、`label`（随语言本地化：`"Markdown"` / `"源码模式"` (`"Source Mode"`) / `"图片预览"` (`"Image Preview"`)）与 `order`（从左到右真实槽位 ID，已将启用中的插件按钮按置顶优先、再按安装顺序展开为 `"plugin:<pluginID>/<buttonID>"`，同一个插件按钮可以同时出现在多个模式组的 `order` 里；`"markdown"` 组中的组合胶囊子项 `send_all`、`more` 顺序与真实绘制同源）。旧宿主不返回 `group`、`preview` 与 `groups`（更早版本亦无 `icon`）。
-   - 内置可管理槽位 ID：`"feedback"`、`"ai"`、`"send_all"`、`"wrap"`、`"zoom"`、`"more"`（`locked: true`）；插件按钮槽位 ID 为 `"plugin:<pluginID>/<buttonID>"`。`"reveal"` 仅出现在页面 `…` 菜单与标签页右键菜单中、不在顶栏展示，属于不可管理项，不会在 `items` 或 `groups[].order` 中返回。
-2. **`host.titlebar.set_hidden`**（运行时检查 `"ui:titlebar"` 默认放行；清单若声明 `contributes.titlebar_manager: true` 须同时显式声明 `"ui:titlebar"`，且仅声明了 `titlebar_manager: true` 的插件可调用）
-   - 参数：`{"hidden": ["feedback", "plugin:my-plugin/btn"]}`（隐藏状态按调用插件隔离持久化于 `<BlockAppData>/plugins/contrib-state.json`，停用管理插件时会收回它的隐藏效果）。
-   - **锁定与不可管理校验**：宿主按槽位定义中的 `locked` 标记统一拒绝隐藏锁定项（如 `"more"`），并忽略未知或不可管理槽位（如 `"reveal"`；原有页面 `…` 菜单与标签页右键菜单仍保留该项）。
-   - 返回：`{"ok": true, "items": [...], "groups": [...]}`（返回更新后的完整槽位列表与分组顺序）。
-3. **`host.titlebar.set_button`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；需在 `contributes.titlebar_buttons` 中声明 `id`）
+1. **`host.titlebar.set_button`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；需在 `contributes.titlebar_buttons` 中声明 `id`）
    - 参数：`{"id": "<button_id>", "badge": "3", "active": true}`（`id` 必填且须为本插件声明的 `titlebar_buttons[].id`；`badge` 可选，会去首尾空白并截断至最多 3 个 Unicode 字符；`active` 可选布尔值）。
    - 返回：`{"ok": true}`。
-4. **`host.status.set`**（代码检查 `"ui:status"`，默认放行，无需显式声明；需在 `contributes.status_items` 中声明 `id`）
+2. **`host.status.set`**（代码检查 `"ui:status"`，默认放行，无需显式声明；需在 `contributes.status_items` 中声明 `id`）
    - 参数：`{"id": "<item_id>", "text": "Synced", "tooltip": "上次同步 10:00", "icon": {...}, "show_plugin_icon": true, "clear_icon": false}`（`id` 必填且须为本插件声明的 `status_items[].id`；`text` 禁止含 Emoji 并截断至 40 个字符；`tooltip` 截断至 200 个字符；`icon` / `show_plugin_icon` / `clear_icon` 均为可选）。
    - 返回：`{"ok": true}`。
 5. **`host.ui.toast`**（无需权限，开放给所有插件）

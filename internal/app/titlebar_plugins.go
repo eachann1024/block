@@ -198,19 +198,6 @@ func insertSlotInList(list []string, slotID, targetSlotID string, after bool) []
 	return out
 }
 
-// EffectivePinnedPluginSlots returns the ordered list of currently pinned plugin slot IDs.
-func EffectivePinnedPluginSlots(pinned, unpinned []string, buttons []plugins.ResolvedTitlebarButton) []string {
-	pinnedList, _, _ := partitionPluginButtons(buttons, pinned, unpinned)
-	if len(pinnedList) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(pinnedList))
-	for _, b := range pinnedList {
-		out = append(out, pluginButtonSlotID(b))
-	}
-	return out
-}
-
 // TogglePinnedPluginSlot moves slotID between pinned and unpinned lists with no cap.
 func TogglePinnedPluginSlot(pinned, unpinned []string, buttons []plugins.ResolvedTitlebarButton, slotID string) (nextPinned, nextUnpinned []string) {
 	slotID = strings.TrimSpace(slotID)
@@ -246,17 +233,11 @@ func ReorderPluginSlot(pinned, unpinned []string, buttons []plugins.ResolvedTitl
 	return nextPinned, nextUnpinned
 }
 
-// splitPluginTitlebarButtons drops user-hidden buttons, partitions into pinned vs unpinned,
+// splitPluginTitlebarButtons partitions plugin buttons into pinned vs unpinned,
 // budgets only pinned buttons against free titlebar width, and places width-overflowed pinned
 // buttons ahead of unpinned buttons in tray.
 func splitPluginTitlebarButtons(p TitlebarProps, vpW, availW float32) (inline, tray []plugins.ResolvedTitlebarButton, pinnedSet map[string]bool) {
-	visible := make([]plugins.ResolvedTitlebarButton, 0, len(p.PluginButtons))
-	for _, b := range p.PluginButtons {
-		if !slotHidden(p, pluginButtonSlotID(b)) {
-			visible = append(visible, b)
-		}
-	}
-	pinnedList, unpinnedList, pinnedSet := partitionPluginButtons(visible, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
+	pinnedList, unpinnedList, pinnedSet := partitionPluginButtons(p.PluginButtons, p.PinnedPluginSlots, p.UnpinnedPluginSlots)
 	limit := pluginInlineLimit(p, vpW, availW, len(pinnedList))
 	inline = pinnedList[:limit]
 	overflowCount := len(pinnedList) - limit

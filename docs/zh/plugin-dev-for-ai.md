@@ -26,7 +26,7 @@
 4. **严禁编造未定义字段或非法键值**：`manifest.json`（`<= 256 KiB` 禁重复键）与 `UIPage` 启用 `DisallowUnknownFields`；`id` 须匹配 `^[a-z0-9][a-z0-9-]{1,47}$` 且不得为 `block-diagnostics`；`surfaces` 仅允许 `["settings_page"]` 或空数组；`category` 选 5 个展示分类之一，纯语言扩展必填 `"language"`，禁用已停用的 `sync` / `publish`（见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」）。
 5. **交互式插件必须使用内置沙盒**。入口字段见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」。`stdout` 仅输出按行分隔的 JSON-RPC 2.0，日志写入 `stderr` 并即时刷新；`entry.js` 按 ES module 加载且 `serve` / `callHost` 为同步接口（不得传入返回 Promise 的 `async` 回调）。
 6. **读写数据通过宿主 RPC 访问授权路径**：沙盒自身仅挂载只读 `/plugin` 与 `/runtime`，无法直接打开宿主机绝对路径；状态持久化使用 `host.storage.*`，读写 `data_dir`、`downloads_dir`、笔记本或授权目录使用 `host.fs.*` 与 `host.notes.*`。可用环境变量见下文「进程通信、环境变量与强制校验细则」。
-7. **禁过度申请权限、禁忽略关闭信号**：仅按需声明 5 类 15 项敏感权限，移除非必需的默认放行权限（`titlebar_manager`、`block_decorators`、`themes`、`stages` 仍需显式声明对应 `ui:*` 权限，删权限时同步删对应 `permission_reasons`），敏感权限建议填 `permission_reasons`；收到 `plugin.shutdown` 须在 2s 内退出且不再调 `host.*`（见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」与下文「超时与体积上限」）。
+7. **禁过度申请权限、禁忽略关闭信号**：仅按需声明 5 类 15 项敏感权限，移除非必需的默认放行权限（`block_decorators`、`themes`、`stages` 仍需显式声明对应 `ui:*` 权限，删权限时同步删对应 `permission_reasons`），敏感权限建议填 `permission_reasons`；收到 `plugin.shutdown` 须在 2s 内退出且不再调 `host.*`（见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」与下文「超时与体积上限」）。
 8. **禁让初始页按钮在空/默认配置下崩溃或执行破坏性操作**：`block-plugin-check` 会以无参与默认值渲染、逐项切换选项并调用初始页全部 `header_actions` 与顶层 `actions`，且忽略 `visible_when`；配置未齐时应安全返回 `{"ok": false, "status": "..."}`（见 [检查与上架](https://docs.block.cooool.top/zh/plugins/check-and-store) 的「本地协议检查命令」）。
 
 ### 1.3 标准开发步骤（标「不可跳过」的严禁省略）
@@ -262,7 +262,7 @@ example-sync/
     - `"events:note_saved"`：订阅笔记保存事件（`plugin.event`）
     - `"events:system"`：订阅系统唤醒、网络变化、焦点事件、笔记本改名/移除生命周期事件（`notebook.renamed` / `notebook.removed`，须同时具备笔记读取/写入/保存事件权限之一）及 `host.scheduler.*` 后台定时任务
     - `"events:workspace"`：订阅工作区 `note.opened` / `theme.changed` / `locale.changed` 事件（仅投递给已启动的沙盒）
-  - **默认放行权限（共 12 项）**：插件私有存储 `"storage"`、9 项 `"ui:*"` 界面权限（`"ui:titlebar"`、`"ui:settings"`、`"ui:commands"`、`"ui:panels"`、`"ui:status"`、`"ui:notify"`、`"ui:sidebar"`、`"ui:appearance"`、`"ui:menubar"`）和系统的 `"system:notify"`、`"system:badge"`。部分扩展需要显式声明权限。`titlebar_manager` 需要 `"ui:titlebar"`，`block_decorators` 需要 `"ui:appearance"` 或 `"editor:write"`，`themes` 需要 `"ui:appearance"`，`stages` 需要 `"ui:appearance"`、`"ui:commands"` 或 `"ui:panels"`。`contributes.ignored_dirs` 和 `host.sidebar.*_ignored_dirs` 都需要显式声明 `"ui:sidebar"`，安装和更新时无须确认。删除冗余权限时，同步删除 `permission_reasons` 中对应的键。纯声明式语言扩展的 `permissions` 必须为空数组。
+  - **默认放行权限（共 12 项）**：插件私有存储 `"storage"`、9 项 `"ui:*"` 界面权限（`"ui:titlebar"`、`"ui:settings"`、`"ui:commands"`、`"ui:panels"`、`"ui:status"`、`"ui:notify"`、`"ui:sidebar"`、`"ui:appearance"`、`"ui:menubar"`）和系统的 `"system:notify"`、`"system:badge"`。部分扩展需要显式声明权限。`block_decorators` 需要 `"ui:appearance"` 或 `"editor:write"`，`themes` 需要 `"ui:appearance"`，`stages` 需要 `"ui:appearance"`、`"ui:commands"` 或 `"ui:panels"`。`contributes.ignored_dirs` 和 `host.sidebar.*_ignored_dirs` 都需要显式声明 `"ui:sidebar"`，安装和更新时无须确认。删除冗余权限时，同步删除 `permission_reasons` 中对应的键。纯声明式语言扩展的 `permissions` 必须为空数组。
 - `network_domains`：可选字符串数组（最多 64 项、不区分大小写去重），限制 `host.http.request` 目标主机与重定向目标：支持精确主机（`"api.example.com"`，允许任意端口）、显式端口形式（`"127.0.0.1:8080"`，匹配 URL 中显式填写的端口）或单前缀通配（`"*.example.com"`，仅匹配子域而不含裸域），禁止协议前缀、路径与空白。无论是否配置本字段，运行时都会拦截未指定地址、链路本地与 `0.0.0.0/8`；配置本字段后，普通域名若解析到私网或回环 IP 同样会被拒绝（显式 IP 字面量与 `localhost` / `*.localhost` 除外）。
 - `exec_allowlist`：可选字符串数组（最多 8 项、区分大小写去重与运行时匹配）。`host.exec.run` 仅允许从宿主 `PATH` 启动列表内的裸程序名（如 `"git"` 或 `"rclone"`）。程序名须匹配 `^[a-zA-Z0-9._-]+$`，禁止 `.`、`..`、路径分隔符以及以下禁用名单（剥离 `.exe` / `.cmd` / `.bat` / `.com` 后按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript`，以及匹配 `^(pythonw?|pyw?)[0-9]+(\.[0-9]+)*$` 的版本化 Python 解释器名称。
 - `contributes`：可选对象，向宿主顶栏、内置设置标签页、命令面板/快捷键、菜单、侧边面板、状态栏、弹窗或声明式语言语法（`languages`）注入扩展贡献，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions) 与 [语言扩展](https://docs.block.cooool.top/zh/plugins/languages)。
@@ -432,9 +432,7 @@ example-sync/
 | `host.secrets.get` | `system:secrets` | 从系统凭据库读取插件隔离凭据 | [§4.3](https://docs.block.cooool.top/zh/plugins/protocol-and-ui) |
 | `host.secrets.set` | `system:secrets` | 向系统凭据库写入或更新插件隔离凭据 | [§4.3](https://docs.block.cooool.top/zh/plugins/protocol-and-ui) |
 | `host.secrets.delete` | `system:secrets` | 从系统凭据库删除指定凭据 | [§4.3](https://docs.block.cooool.top/zh/plugins/protocol-and-ui) |
-| `host.titlebar.get_items` | `ui:titlebar`（默认放行，无需声明） | 获取可管理顶栏槽位（含 `group`/`preview`）与按模式分组的顺序 `groups` | [§7.4 · 1](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
-| `host.titlebar.set_hidden` | 运行时查 `ui:titlebar`（默认放行）+ `contributes.titlebar_manager: true`（声明时清单须显式声明 `ui:titlebar`） | 持久化设置隐藏的顶栏槽位（按插件隔离；忽略 `locked` 项与不可管理槽位） | [§7.4 · 2](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
-| `host.titlebar.set_button` | `ui:titlebar`（默认放行，无需声明）+ `contributes.titlebar_buttons` | 更新本插件顶栏按钮的角标文本与激活高亮态 | [§7.4 · 3](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
+| `host.titlebar.set_button` | `ui:titlebar`（默认放行，无需声明）+ `contributes.titlebar_buttons` | 更新本插件顶栏按钮的角标文本与激活高亮态 | [§7.4 · 1](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
 | `host.menubar.set` | `ui:menubar`（默认放行，无需声明）+ `contributes.menubar_items` | 更新系统菜单栏图标标题、提示与动态菜单条目 | [§7.4 · 12](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
 | `host.status.set` | `ui:status`（默认放行，无需声明）+ `contributes.status_items` | 更新底部状态栏条目的文案、提示与图标 | [§7.4 · 4](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
 | `host.ui.toast` | 无需权限 | 在窗口右上角弹出应用内通知横幅（可选操作回调） | [§7.4 · 5](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
@@ -724,7 +722,7 @@ example-sync/
      "value": true
    }
    ```
-   - **`icon`（可选，需 `"item_icons"` 能力；`kv` 的每行 `rows[].icon` 同理）**：行首图标。二选一：`{"name": "<宿主内置图标名>"}`（小写字母、数字与 `-`，未知名称渲染为空白），或与 `DuoIconSpec` 同形的内联矢量 `{"view_box": "0 0 24 24", "stroke_paths": [...], "fill_paths": [...], "accent_paths": [...]}`；可加 `tooltip`。第三种为文字胶囊 `{"chip": "统一发送", "dot": true}`（`chip` 最多 16 字，`dot` 加强调圆点，不可与图标字段混用）：行首只绘制圆点，`icon_strip` 中绘制为顶栏同款胶囊。`host.titlebar.get_items` 返回的 `items[].icon` 可直接透传。
+   - **`icon`（可选，需 `"item_icons"` 能力；`kv` 的每行 `rows[].icon` 同理）**：行首图标。二选一：`{"name": "<宿主内置图标名>"}`（小写字母、数字与 `-`，未知名称渲染为空白），或与 `DuoIconSpec` 同形的内联矢量 `{"view_box": "0 0 24 24", "stroke_paths": [...], "fill_paths": [...], "accent_paths": [...]}`；可加 `tooltip`。第三种为文字胶囊 `{"chip": "统一发送", "dot": true}`（`chip` 最多 16 字，`dot` 加强调圆点，不可与图标字段混用）：行首只绘制圆点，`icon_strip` 中绘制为顶栏同款胶囊。
 7. **`actions`（卡片内操作按钮行）**：含非空 `buttons` 数组。支持 `button_link` 时，`variant: "link"` 使用强调色文字、透明底、无边框，点击区至少 28 px 高并提供键盘焦点环。旧宿主可用 `secondary`。按钮的 `id`、`label`、`variant` 为必填，`icon`、`busy_label`、`success_label`、`error_label`、`retry_label` 可选（文案禁 Emoji）：
    ```json
    {
@@ -940,7 +938,7 @@ serve((method, params) => {
 
 ## 7. UI contributions（宿主界面扩展贡献）
 
-插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、顶栏布局管理、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest)。
+插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest)。
 
 ### 7.1 多表面（Surfaces）渲染与状态隔离
 
@@ -962,7 +960,6 @@ serve((method, params) => {
 1. **`titlebar_buttons`**（最多 **3** 个）：在顶栏拓展工具栏挂载图标按钮。需填写 `id`、`icon`、`tooltip`，且在 `command` 与 `panel` 中**二选一**；可选布尔值 `default_pinned`（默认为 `true`；设为 `false` 时首次安装默认收纳在页面「…」菜单底部的「拓展」区）以及可选右键菜单 `menu`（最多 8 项 `MenuContrib`，含 `id`、`title`、`command` 与可选 `icon`，右键该顶栏按钮时显示在宿主「取消固定」之前）。顶栏不再限制 3 个固定上限，用户可右键取消固定、拖拽排序或拖动拓展工具栏位置。菜单行文字取 `tooltip`（缺省为 `id`），因此务必填写可读的 `tooltip`。
    - `id`（必填）、`icon`（必填 `DuoIconSpec`）、`tooltip`（必填 `LocalizedText`）。
    - `command`（可选）与 `panel`（可选）：**必须且只能二选一**，分别引用同清单 `commands[].id` 或 `panels[].id`（点击时执行命令或切换面板）。
-1.1. **`titlebar_manager`**（`contributes` 顶层可选布尔值，须在 `manifest.permissions` 中声明 `"ui:titlebar"`）：设为 `true` 时允许该插件调用 `host.titlebar.set_hidden` 隐藏或恢复顶栏槽位。
 2. **`settings_sections`**：在内置设置标签页末尾追加一张声明式设置分区卡片（单卡片标题与分区标题一致时宿主自动去重）。
    - **允许但不建议**：插件设置应放在插件自己的设置页（`manifest.surfaces: ["settings_page"]`），用户在插件页里就能找到全部选项；只有确实属于宿主某个内置页的单项（极少数）才考虑用本扩展点，且不要把同一组设置在两处重复展示。
    - `id`（必填）、`title`（必填 `LocalizedText`）、`icon`（可选 `DuoIconSpec`，缺省回退 `manifest.icon`）。
@@ -1072,62 +1069,12 @@ serve((method, params) => {
 
 ### 7.4 通用 UI 贡献宿主方法（Plugin -> Host）
 
-> 注：下述标注「`ui:*`（默认放行，无需声明）」的方法在宿主运行时按对应权限校验，但因属于默认放行权限，通常无需在 `manifest.permissions` 中重复声明；明确标注「须显式声明」或涉及编辑器读写的方法必须声明在 `manifest.permissions` 中。完整 79 个 `host.*` 方法索引见 [宿主方法总表](https://docs.block.cooool.top/zh/plugins/protocol-and-ui#宿主方法总表)。
+> 注：下述标注「`ui:*`（默认放行，无需声明）」的方法在宿主运行时按对应权限校验，但因属于默认放行权限，通常无需在 `manifest.permissions` 中重复声明；明确标注「须显式声明」或涉及编辑器读写的方法必须声明在 `manifest.permissions` 中。完整 77 个 `host.*` 方法索引见 [宿主方法总表](https://docs.block.cooool.top/zh/plugins/protocol-and-ui#宿主方法总表)。
 
-1. **`host.titlebar.get_items`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；参数 `{}`）
-   - 返回：
-     ```json
-     {
-       "items": [
-         {
-           "id": "send_all",
-           "label": "统一发送批注",
-           "locked": false,
-           "hidden": false,
-           "icon": {"chip": "统一发送", "dot": true},
-           "group": "markdown",
-           "preview": [{"chip": "统一发送", "dot": true}]
-         },
-         {
-           "id": "wrap",
-           "label": "自动换行",
-           "locked": false,
-           "hidden": false,
-           "icon": {"name": "wrap"},
-           "group": "source",
-           "preview": [{"name": "wrap"}]
-         },
-         {
-           "id": "zoom",
-           "label": "缩放",
-           "locked": false,
-           "hidden": false,
-           "icon": {"name": "tb-plus"},
-           "group": "preview",
-           "preview": [{"name": "tb-minus"}, {"chip": "100%"}, {"name": "tb-plus"}, {"chip": "适应"}]
-         }
-       ],
-       "groups": [
-         {"id": "markdown", "label": "Markdown", "order": ["plugin:my-plugin/btn", "feedback", "ai", "send_all", "more"]},
-         {"id": "source", "label": "源码模式", "order": ["wrap", "plugin:my-plugin/btn", "feedback", "ai", "more"]},
-         {"id": "preview", "label": "图片预览", "order": ["zoom", "plugin:my-plugin/btn", "feedback", "ai", "more"]}
-       ]
-     }
-     ```
-   - `items[].plugin`：仅在插件按钮槽位上返回所属插件 ID，内置槽位省略。
-   - `items[].icon` 为该槽位在设置行使用的图标：内置槽位为宿主图标名 `{"name": ...}`（`send_all` 为文字胶囊 `{"chip": "统一发送", "dot": true}`），插件按钮为其声明的内联矢量（`view_box` / `stroke_paths` 等），可直接透传到 `switch.icon`。
-   - `items[].group` 为该槽位在设置页归属的分组 ID（`"markdown"`、`"source"` 或 `"preview"`；插件按钮归属 `"markdown"`）。
-   - `items[].preview` 与真实顶栏绘制共用同一份控件定义，为该槽位在顶栏右侧实际绘制的 `UIIcon` 数组，可直接展开透传到 `icon_strip.icons`：例如 `zoom` 为 `[{"name": "tb-minus"}, {"chip": "100%"}, {"name": "tb-plus"}, {"chip": "适应"}]`（英文为 `"Fit"`），`send_all` 为 `[{"chip": "统一发送", "dot": true}]`，插件按钮为单元素内联矢量数组。
-   - `groups` 与真实顶栏模式规则同源，按从左到右真实顶栏顺序描述各模式分组：`id`（`"markdown"` | `"source"` | `"preview"`）、`label`（随语言本地化：`"Markdown"` / `"源码模式"` (`"Source Mode"`) / `"图片预览"` (`"Image Preview"`)）与 `order`（从左到右真实槽位 ID，已将启用中的插件按钮按置顶优先、再按安装顺序展开为 `"plugin:<pluginID>/<buttonID>"`，同一个插件按钮可以同时出现在多个模式组的 `order` 里；`"markdown"` 组中的组合胶囊子项 `send_all`、`more` 顺序与真实绘制同源）。旧宿主不返回 `group`、`preview` 与 `groups`（更早版本亦无 `icon`）。
-   - 内置可管理槽位 ID：`"feedback"`、`"ai"`、`"send_all"`、`"wrap"`、`"zoom"`、`"more"`（`locked: true`）；插件按钮槽位 ID 为 `"plugin:<pluginID>/<buttonID>"`。`"reveal"` 仅出现在页面 `…` 菜单与标签页右键菜单中、不在顶栏展示，属于不可管理项，不会在 `items` 或 `groups[].order` 中返回。
-2. **`host.titlebar.set_hidden`**（运行时检查 `"ui:titlebar"` 默认放行；清单若声明 `contributes.titlebar_manager: true` 须同时显式声明 `"ui:titlebar"`，且仅声明了 `titlebar_manager: true` 的插件可调用）
-   - 参数：`{"hidden": ["feedback", "plugin:my-plugin/btn"]}`（隐藏状态按调用插件隔离持久化于 `<BlockAppData>/plugins/contrib-state.json`，停用管理插件时会收回它的隐藏效果）。
-   - **锁定与不可管理校验**：宿主按槽位定义中的 `locked` 标记统一拒绝隐藏锁定项（如 `"more"`），并忽略未知或不可管理槽位（如 `"reveal"`；原有页面 `…` 菜单与标签页右键菜单仍保留该项）。
-   - 返回：`{"ok": true, "items": [...], "groups": [...]}`（返回更新后的完整槽位列表与分组顺序）。
-3. **`host.titlebar.set_button`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；需在 `contributes.titlebar_buttons` 中声明 `id`）
+1. **`host.titlebar.set_button`**（代码检查 `"ui:titlebar"`，默认放行，无需显式声明；需在 `contributes.titlebar_buttons` 中声明 `id`）
    - 参数：`{"id": "<button_id>", "badge": "3", "active": true}`（`id` 必填且须为本插件声明的 `titlebar_buttons[].id`；`badge` 可选，会去首尾空白并截断至最多 3 个 Unicode 字符；`active` 可选布尔值）。
    - 返回：`{"ok": true}`。
-4. **`host.status.set`**（代码检查 `"ui:status"`，默认放行，无需显式声明；需在 `contributes.status_items` 中声明 `id`）
+2. **`host.status.set`**（代码检查 `"ui:status"`，默认放行，无需显式声明；需在 `contributes.status_items` 中声明 `id`）
    - 参数：`{"id": "<item_id>", "text": "Synced", "tooltip": "上次同步 10:00", "icon": {...}, "show_plugin_icon": true, "clear_icon": false}`（`id` 必填且须为本插件声明的 `status_items[].id`；`text` 禁止含 Emoji 并截断至 40 个字符；`tooltip` 截断至 200 个字符；`icon` / `show_plugin_icon` / `clear_icon` 均为可选）。
    - 返回：`{"ok": true}`。
 5. **`host.ui.toast`**（无需权限，开放给所有插件）
@@ -1212,7 +1159,7 @@ serve((method, params) => {
 
 语言扩展插件用于为 Block 补充代码语法高亮与编辑辅助，采用**纯声明式、零子进程、零权限**模型在宿主机内直接运行：
 
-- **零进程与零权限**：当 `manifest.category` 为 `"language"`、`contributes.languages` 非空、且未声明 `entry`、`permissions`（必须为空数组，即使只填 `"storage"` 也会失去免入口资格）、`surfaces` 以及 `contributes` 中除 `languages` 外的任何运行时贡献（包括 `titlebar_buttons`、`titlebar_manager`、`settings_sections`、`commands`、`*_menu`、`panels`、`sidebar_sections`、`file_badges`、`file_icons`、`backdrops`、`block_decorators`、`themes`、`stages`、`status_items`、`dialogs`、`menubar_items`）时，插件以纯声明式模式加载，不启动任何运行时或子进程，安装页也不展示危险权限提示。
+- **零进程与零权限**：当 `manifest.category` 为 `"language"`、`contributes.languages` 非空、且未声明 `entry`、`permissions`（必须为空数组，即使只填 `"storage"` 也会失去免入口资格）、`surfaces` 以及 `contributes` 中除 `languages` 外的任何运行时贡献（包括 `titlebar_buttons`、`settings_sections`、`commands`、`*_menu`、`panels`、`sidebar_sections`、`file_badges`、`file_icons`、`backdrops`、`block_decorators`、`themes`、`stages`、`status_items`、`dialogs`、`menubar_items`）时，插件以纯声明式模式加载，不启动任何运行时或子进程，安装页也不展示危险权限提示。
 - **双场景同步生效**：编译后的语法同时作用于**打开其他文件夹时的源码编辑器**与 **Markdown 代码块**（按 `aliases` 与 `id` 匹配语言标识）。
 - **内置语言与覆盖顺序**：主程序已内置 C、C++、C#、Java、Kotlin、Scala、Groovy/Gradle（含 `Jenkinsfile`）、Swift、Dart、Go（含 `go.mod` / `go.sum`）、Rust、Python（含 `requirements.txt`）、Ruby、PHP、Lua、R、Elixir、HEEx/EEx、JavaScript、TypeScript、HTML、Vue、Svelte、Astro、Handlebars/Mustache、EJS、Go/Helm 模板、CSS/SCSS/Less、JSON/JSONC/JSONL、YAML（含 Clash/Stash `.stoverride`）、TOML、INI/Properties/systemd/xcconfig、Dotenv（`.env` / `.env.*`）、Surge/代理规则（`.sgmodule` / `.lpx` / `.plugin` / `.module` / `.list` 及 Surge `.conf`）、Nginx、Apache/htaccess、HAProxy、Caddyfile、SSH Config、Crontab、Procfile、Ignore（`.gitignore` 等）、Hosts、HTTP 请求、XML（含 `.ps1xml`）、Property List（含 `.entitlements` / `.strings` / `.pbxproj`）、SQL、Prisma、GraphQL、Protobuf、Thrift、Shell、PowerShell、Windows Batch、Dockerfile、Makefile、CMake、Justfile、HCL、Nix、Zig、ERB、Jinja、Diff、Markdown 等常用语言，无需安装插件；语言扩展只需覆盖小众语言。已启用插件声明的文件名、后缀或标识与内置语言重名时，**插件优先**。
 - **生命周期**：首次安装纯声明式语言扩展时**自动启用**；纯声明式语言扩展不占用侧栏设置页，可在应用商店详情页管理与卸载（卸载或停用后编辑器与代码块高亮**实时生效**，移除对应语言注册）。若插件声明了运行时入口、权限或界面表面，则遵循 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」与交互式插件生命周期。已安装的旧版 Go Modules 和 Property List 扩展仍可管理，并按安装来源显示认证状态。卸载后由主程序提供高亮。
@@ -1383,7 +1330,7 @@ example-lang/
 CGO_ENABLED=0 go -C /path/to/block run ./cmd/block-plugin-check [-bilingual] /绝对路径/到你的插件目录
 ```
 
-`-bilingual` 须放在目录路径之前，单次只接收一个插件目录。终端输出 `[PASS] Plugin "<id>" passed all Block App Store checks.` 且退出码为 `0` 表示本地协议检查通过。若清单声明了已默认放行的权限（如 `storage`、`ui:*`、`system:notify`、`system:badge`），校验器会输出 `[WARN]` 提示删减（不阻断通过；注意 `titlebar_manager`、`block_decorators`、`themes`、`stages` 在清单校验阶段仍需要对应 `ui:*` 权限，勿据此误删）。
+`-bilingual` 须放在目录路径之前，单次只接收一个插件目录。终端输出 `[PASS] Plugin "<id>" passed all Block App Store checks.` 且退出码为 `0` 表示本地协议检查通过。若清单声明了已默认放行的权限（如 `storage`、`ui:*`、`system:notify`、`system:badge`），校验器会输出 `[WARN]` 提示删减（不阻断通过；注意 `block_decorators`、`themes`、`stages` 在清单校验阶段仍需要对应 `ui:*` 权限，勿据此误删）。
 
 - **自动检查流水**：在临时笔记本与插件数据目录中执行（目录安装完成后，按语言各自起算 20 秒整轮 RPC 预算，其中 `plugin.initialize` 单独执行与桌面端一致的 **15 秒**预算）：依次校验 `manifest.json`（含 `network_domains`、`exec_allowlist`、`permission_reasons` 键匹配、字数与禁 Emoji 规则，以及 `ignored_dirs` 的权限与目录名约束）、`languages` / `file_icons` / `themes` / `stages`（含 `web/` 静态外网字面量与体积校验）、目录安装（含纯声明式语言包）、初始化、无参初始渲染、携带完整默认值渲染、递归收集卡片顶层与 `group` 内的 `segmented`/`select`/`switch` 并逐项单值切换渲染（不做多控件组合，不遍历 `checklist`）、调用初始页全部 `header_actions` 与顶层 `actions` 按钮（不判断 `visible_when` 与折叠状态；对返回的 `open_path`/`reveal_path` 仅以 `os.Stat` 验证存在性，`ok: false` 仍可通过）、在声明 `"events:note_saved"` 时直接发送 `note.saved` 事件（不走桌面队列）以及 `plugin.shutdown` 回收（纯声明式语言扩展无运行时入口，只校验清单、目录安装、双语文档与语法编译；`entry.js` / `entry.wasm` 在内置 `wazero` + `quickjs-ng` 沙盒中实跑验证）。
 - **双语门禁**：当 `manifest.repo` 属于官方组织（`blockmd-plugins/*`）时，校验器会自动启用双语检查（`verified.json` 1:1 绑定由商店采集器执行；官方仓库 CI 建议显式追加 `-bilingual`，避免清单漏写 `repo` 时跳过检查；社区插件也可追加 `-bilingual` 主动开启）：

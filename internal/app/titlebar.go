@@ -273,7 +273,6 @@ type TitlebarProps struct {
 	OnToggleSourceWrap func()
 	OnOpenInBrowser    func()
 
-	HiddenSlots                map[string]bool
 	PluginButtons              []plugins.ResolvedTitlebarButton
 	PinnedPluginSlots          []string
 	UnpinnedPluginSlots        []string
@@ -297,13 +296,6 @@ type TitlebarProps struct {
 	OnOpenUpdater     func()
 	OnOpenPluginStore func()
 	OnOpenAbout       func()
-}
-
-func slotHidden(p TitlebarProps, slotID string) bool {
-	if !plugins.IsManageableTitlebarSlot(slotID) || p.HiddenSlots == nil {
-		return false
-	}
-	return p.HiddenSlots[slotID]
 }
 
 func noteDisplayTitle(p string, isDir bool) string {
@@ -982,7 +974,7 @@ func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) {
 
 func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) {
 	vpW, _ := c.Size()
-	if slotHidden(p, plugins.TitlebarSlotWrap) || isNarrowTitlebar(vpW, availW) {
+	if isNarrowTitlebar(vpW, availW) {
 		return
 	}
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotWrap)
@@ -998,7 +990,7 @@ func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) {
 }
 
 func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32) {
-	if slotHidden(p, plugins.TitlebarSlotZoom) || isTightTitlebar(availW) {
+	if isTightTitlebar(availW) {
 		return
 	}
 	pal := theme.Ocean()
@@ -1448,7 +1440,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	// deduplicated against visible plugin titlebar buttons from the same plugin.
 	isDuplicateOfPluginButton := func(pm plugins.ResolvedMenuItem) bool {
 		for _, b := range p.PluginButtons {
-			if slotHidden(p, pluginButtonSlotID(b)) || b.PluginID != pm.PluginID {
+			if b.PluginID != pm.PluginID {
 				continue
 			}
 			if pm.Command != "" && b.Command != "" && pm.Command == b.Command {
@@ -1503,7 +1495,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 
 	if surface == SurfaceNote {
 		var items []blockui.MenuItemSpec
-		if narrow && p.AnnotHasAny && !slotHidden(p, plugins.TitlebarSlotSendAll) {
+		if narrow && p.AnnotHasAny {
 			enabled := p.AnnotDrafts > 0 && !p.AnnotGenerating && p.OnSendAnnotations != nil
 			sendLabel := theme.Tr("统一发送批注", "Send All Annotations")
 			sendHint := ""
@@ -1555,7 +1547,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 
 	var items []blockui.MenuItemSpec
 	appendZoomItems := func() {
-		if !tight || slotHidden(p, plugins.TitlebarSlotZoom) {
+		if !tight {
 			return
 		}
 		items = append(items,
@@ -1602,7 +1594,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 		if surface == SurfaceSVG && !p.SVGShowSource {
 			appendZoomItems()
 		}
-		if narrow && !slotHidden(p, plugins.TitlebarSlotWrap) && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
+		if narrow && (surface != SurfaceSVG || p.SVGShowSource) && (surface != SurfaceHTML || (p.HTMLShowSource && p.HTMLHasSource)) {
 			items = append(items, blockui.MenuItemSpec{
 				ID:      "page-source-wrap",
 				Label:   theme.Tr("自动换行", "Word Wrap"),

@@ -1,4 +1,5 @@
 [
   "block-lang-gomod",
-  "block-lang-plist"
+  "block-lang-plist",
+  "block-titlebar"
 ]

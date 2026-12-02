@@ -123,9 +123,8 @@ type SupervisorConfig struct {
 	HostVersion          string
 	GetNotebookRoot        func() string
 	GetNotebooks           func() []string
-	GetActiveNote          func() string
-	GetPinnedTitlebarSlots func() []string
-	GetLocale              func() string
+	GetActiveNote        func() string
+	GetLocale            func() string
 	GetTheme             func() string
 	GetPerfSnapshot      func(refreshDisk bool) (*PerfSnapshot, error)
 	PickDirectory        func(title, defaultPath string, onPicked func(path string))
@@ -1116,8 +1115,7 @@ func shouldAutoWarmupPlugin(m Manifest) bool {
 	if m.Contributes == nil {
 		return false
 	}
-	if m.Contributes.TitlebarManager ||
-		len(m.Contributes.Backdrops) > 0 ||
+	if len(m.Contributes.Backdrops) > 0 ||
 		len(m.Contributes.BlockDecorators) > 0 ||
 		len(m.Contributes.Themes) > 0 ||
 		len(m.Contributes.Stages) > 0 ||
@@ -1771,13 +1769,6 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 
 	go func() {
 		s.mu.Lock()
-		wasTitlebarMgr := false
-		for _, a := range s.installed {
-			if a.Manifest.ID == pluginID && isTitlebarManagerManifest(a.Manifest) {
-				wasTitlebarMgr = true
-				break
-			}
-		}
 		s.installEpoch[pluginID]++
 		rt := s.runtimes[pluginID]
 		delete(s.runtimes, pluginID)
@@ -1830,20 +1821,13 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		s.storeErr = ""
 		delete(s.uninstallErrors, pluginID)
 		s.deleteViewsForPluginLocked(pluginID)
-		hasRemainingTitlebarMgr := false
-		for _, a := range s.installed {
-			if isTitlebarManagerManifest(a.Manifest) {
-				hasRemainingTitlebarMgr = true
-				break
-			}
-		}
 		langSnap := append([]InstalledApp(nil), s.installed...)
 		langSeq := NextLanguageSyncSeq()
 		ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 		s.mu.Unlock()
 		s.notifyIgnoredDirsChanged(ignoredDirsChanged)
 		SyncActiveLanguagesSeq(langSnap, langSeq)
-		s.contrib.forgetPlugin(pluginID, wasTitlebarMgr && !hasRemainingTitlebarMgr)
+		s.contrib.forgetPlugin(pluginID)
 		s.clearPluginThemeSkin(pluginID)
 		s.closeStageForPlugin(pluginID)
 		s.clearPluginScheduler(pluginID)
