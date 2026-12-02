@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"block/internal/icons"
@@ -63,6 +64,15 @@ func titlebarTabCustomIcon(p TitlebarProps, path string) (plugins.ResolvedFileIc
 
 // multiTabNaturalWidths is each pill's width with its full title (capped at tabMaxW).
 func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
+	glass := theme.GlassShellEnabled()
+	tabsKey := strings.Join(p.Tabs, "\x00")
+	iconsLen := len(p.FileIcons)
+	if m := p.MenuState; m != nil && m.natWidths != nil && len(m.natWidths) == len(p.Tabs) &&
+		m.natTabsKey == tabsKey && m.natActiveTab == p.ActiveTab &&
+		m.natGlassShell == glass && m.natNotebookPath == p.NotebookPath &&
+		m.natFileIconsLen == iconsLen {
+		return m.natWidths
+	}
 	dirSuffixes := tabDirSuffixes(p.Tabs)
 	out := make([]float32, len(p.Tabs))
 	for i, path := range p.Tabs {
@@ -73,7 +83,7 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 			w += theme.Space6 + sw
 		}
 		if isExternalFile(path, p.NotebookPath) {
-			if theme.GlassShellEnabled() && path == p.ActiveTab {
+			if glass && path == p.ActiveTab {
 				w += theme.HeightMicro + theme.Space4 + theme.Space6 - theme.Space10
 			} else {
 				w += theme.IconMicro + theme.Space6
@@ -81,10 +91,18 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 		} else if _, ok := titlebarTabCustomIcon(p, path); ok {
 			w += theme.IconInline + theme.Space6
 		}
-		if !theme.GlassShellEnabled() {
+		if !glass {
 			w = min(w, tabMaxW)
 		}
 		out[i] = w
+	}
+	if m := p.MenuState; m != nil {
+		m.natTabsKey = tabsKey
+		m.natActiveTab = p.ActiveTab
+		m.natGlassShell = glass
+		m.natNotebookPath = p.NotebookPath
+		m.natFileIconsLen = iconsLen
+		m.natWidths = out
 	}
 	return out
 }

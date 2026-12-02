@@ -57,6 +57,6 @@ func ShimmerText(c *ui.Context, text string, size float32, weight int, base, hig
 			}
 			p.Glyphs(glyphs[i:i+1], r.X, baseline, col)
 		}
-		p.AnimationFrameRate(60)
+		p.AnimationFrame()
 	})
 }

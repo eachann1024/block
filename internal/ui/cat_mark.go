@@ -17,8 +17,12 @@ const catMarkDetailSize float32 = 48
 // looping on its own: it repaints from the painter's clock without rebuilding the view.
 func CatMark(c *ui.Context, size float32, colors theme.CatMarkColors) ui.Element {
 	detail := size >= catMarkDetailSize
+	reduceMotion := c.Preferences().ReduceMotion
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
-		phase := float32(p.Now().UnixMilli()%catMarkCycle.Milliseconds()) / float32(catMarkCycle.Milliseconds())
+		phase := float32(0)
+		if !reduceMotion {
+			phase = float32(p.Now().UnixMilli()%catMarkCycle.Milliseconds()) / float32(catMarkCycle.Milliseconds())
+		}
 		s := r.W / 24
 		at := func(x, y float32) (float32, float32) { return r.X + x*s, r.Y + y*s }
 
@@ -56,8 +60,11 @@ func CatMark(c *ui.Context, size float32, colors theme.CatMarkColors) ui.Element
 			}
 		}
 
+		if reduceMotion {
+			return
+		}
 		if catMarkMoving(phase) {
-			p.AnimationFrameRate(60)
+			p.AnimationFrame()
 		} else {
 			p.After(time.Duration((catMarkNextMove(phase) - phase) * float32(catMarkCycle)))
 		}

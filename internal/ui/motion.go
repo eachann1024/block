@@ -181,11 +181,7 @@ func pressScale(el ui.Element, pressed bool, pressedScale float32) ui.Element {
 	if pressed {
 		target = pressedScale
 	}
-	scale := el.AnimateTo("pressScale", target, SpringTactile)
-	if !almostZero(scale-1, 0.001) {
-		el.Scale(scale, scale)
-	}
-	return el
+	return el.AnimatePose(ui.Pose{Scale: target}, SpringTactile)
 }
 
 // AnimateSurfaceColors applies the current interaction state during the same frame.

@@ -76,7 +76,11 @@ type EditorScrollbars struct {
 	lastBounds  ui.Rect
 	lastWrapH   float64
 	lastScale   float32
+	hotWidth    float32
+	hotAnimAt   time.Time
 }
+
+const scrollFadeOutDuration = 180 * time.Millisecond
 
 // Prepare runs before codeed.View each frame. It disables codeed's built-in
 // scrollbars so text wrap width never shifts and returns the constant wrapper
@@ -103,6 +107,8 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 		h.overBar = false
 		h.holdingBar = false
 		h.dragGrab = 0
+		h.hotWidth = 0
+		h.hotAnimAt = time.Time{}
 	}
 
 	maxYChanged := math.Abs(maxY-h.lastMaxY) > 0.5
@@ -262,12 +268,62 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 		if !scrollable {
 			return
 		}
+		pNow := p.Now()
+		reduceMotion := p.Preferences().ReduceMotion
+		needFrame := false
+
+		// Smooth hover width interpolation.
+		targetW := restStyle.ThumbWidth
+		if h.hot {
+			targetW = hotStyle.ThumbWidth
+		}
+		if reduceMotion || h.hotWidth <= 0 || h.hotAnimAt.IsZero() {
+			h.hotWidth = targetW
+		} else if dt := pNow.Sub(h.hotAnimAt).Seconds(); dt > 0 {
+			if dt > 0.1 {
+				dt = 0.1
+			}
+			t := float32(1 - math.Exp(-dt*22))
+			h.hotWidth += (targetW - h.hotWidth) * t
+			if math.Abs(float64(targetW-h.hotWidth)) <= 0.1 {
+				h.hotWidth = targetW
+			} else {
+				needFrame = true
+			}
+		} else if math.Abs(float64(targetW-h.hotWidth)) > 0.1 {
+			needFrame = true
+		}
+		h.hotAnimAt = pNow
+
 		style := restStyle
 		if h.hot {
 			style = hotStyle
 		}
+		style.ThumbWidth = h.hotWidth
+		style.TrackWidth = h.hotWidth + 2*theme.ScrollEdgeInset
+
+		// Smooth fade-out during the last scrollFadeOutDuration before auto-hide.
+		if !reduceMotion && !h.holdingBar && !h.overBar && !h.showUntil.IsZero() {
+			rem := h.showUntil.Sub(pNow)
+			if rem <= 0 {
+				return
+			}
+			if rem < scrollFadeOutDuration {
+				alpha := float32(rem) / float32(scrollFadeOutDuration)
+				style.Thumb = style.Thumb.Alpha(alpha)
+				style.Hover = style.Hover.Alpha(alpha)
+				style.Active = style.Active.Alpha(alpha)
+				needFrame = true
+			} else {
+				p.After(rem - scrollFadeOutDuration)
+			}
+		}
+
 		bar := verticalEditorScrollbar(r, vH, cH, st.ScrollY(), style)
 		p.ScrollbarThumb(bar, ui.ScrollbarState{Hovered: h.hot})
+		if needFrame {
+			p.AnimationFrame()
+		}
 	})
 
 	if changed {

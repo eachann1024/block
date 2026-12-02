@@ -1839,18 +1839,21 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			}
 		}
 	}
-	if qnSkin != nil && strings.TrimSpace(qnSkin.FlashAccent) != "" && !saveFlashAt.IsZero() {
+	if qnSkin != nil && strings.TrimSpace(qnSkin.FlashAccent) != "" && !saveFlashAt.IsZero() && !c.Preferences().ReduceMotion {
 		if el := now.Sub(saveFlashAt).Seconds(); el >= 0 && el < 0.9 {
 			if flashColor, err := theme.ParseHexColor(qnSkin.FlashAccent); err == nil {
-				alpha := float32(1.0 - el/0.9)
 				root.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					if r.W <= 2 || r.H <= 2 {
 						return
 					}
+					el := p.Now().Sub(saveFlashAt).Seconds()
+					if el < 0 || el >= 0.9 {
+						return
+					}
+					alpha := float32(1.0 - el/0.9)
 					p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, flashColor.Alpha(0.75*alpha), 0, 2)
-					p.AnimationFrameRate(60)
+					p.AnimationFrame()
 				})
-				c.After(16 * time.Millisecond)
 			}
 		}
 	}

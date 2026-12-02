@@ -76,6 +76,13 @@ type TabMenuState struct {
 	PluginDragGate       blockui.DragGate
 	PluginMoreHoverSince time.Time
 	MiddleClosePath      string
+
+	natTabsKey      string
+	natActiveTab    string
+	natGlassShell   bool
+	natNotebookPath string
+	natFileIconsLen int
+	natWidths       []float32
 }
 
 type tabDragItem struct {
@@ -1805,8 +1812,9 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 	nudgeEnd := nudgeStart + nudgeDur
 	activeMotionEnd := max(ringEnd, nudgeEnd)
 
+	reduceMotion := c.Preferences().ReduceMotion
 	if cueActive && !testing.Testing() {
-		if elapsedMs < activeMotionEnd {
+		if !reduceMotion && elapsedMs < activeMotionEnd {
 			c.AnimationFrame()
 		} else {
 			remaining := cueHold - now.Sub(p.SidebarExpandCueAt)
@@ -1838,7 +1846,7 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 		pillTarget = 1
 	}
 	pillP := pillTarget
-	if !testing.Testing() {
+	if !testing.Testing() && !reduceMotion {
 		pillP = btn.AnimateTo("sidebarExpandPill", pillTarget, ui.Animation{
 			Duration: theme.SidebarExpandCuePillMs * time.Millisecond,
 			Ease:     ui.CubicBezier(0.22, 1, 0.36, 1),

@@ -249,10 +249,17 @@ func cloneThemeSkinSpec(spec *ThemeSkinSpec) *ThemeSkinSpec {
 	return &cp
 }
 
+type skinPaletteCacheKey struct {
+	skin        *ThemeSkinSpec
+	dark        bool
+	normSurface string
+}
+
 var (
-	skinMu          sync.RWMutex
-	activeSkin      *ThemeSkinSpec
-	activeSkinOwner string
+	skinMu           sync.RWMutex
+	activeSkin       *ThemeSkinSpec
+	activeSkinOwner  string
+	skinPaletteCache map[skinPaletteCacheKey]Palette
 )
 
 // SetActiveSkin activates spec on behalf of pluginID across the workspace.
@@ -265,6 +272,7 @@ func SetActiveSkin(pluginID string, spec *ThemeSkinSpec) {
 	skinMu.Lock()
 	activeSkin = cp
 	activeSkinOwner = strings.TrimSpace(pluginID)
+	skinPaletteCache = nil
 	skinMu.Unlock()
 	maybeEnsureHarmonyFont(cp.Fonts.Serif, cp.Fonts.Display)
 	BumpFontEpoch()
@@ -278,6 +286,7 @@ func ClearActiveSkin(pluginID string) {
 	if activeSkin != nil && (owner == "" || activeSkinOwner == owner) {
 		activeSkin = nil
 		activeSkinOwner = ""
+		skinPaletteCache = nil
 		changed = true
 	}
 	skinMu.Unlock()
@@ -364,15 +373,21 @@ func ActiveDisplayFont() string {
 // ApplySkinPalette overlays the currently active theme skin onto base for surface
 // ("paper", "chrome", or ""). When no skin is active, base is returned unchanged.
 func ApplySkinPalette(base Palette, surface string) Palette {
+	normSurface := strings.ToLower(strings.TrimSpace(surface))
 	skinMu.RLock()
 	skin := activeSkin
-	skinMu.RUnlock()
 	if skin == nil {
+		skinMu.RUnlock()
 		return base
 	}
+	cacheKey := skinPaletteCacheKey{skin: skin, dark: base.Dark, normSurface: normSurface}
+	if cached, ok := skinPaletteCache[cacheKey]; ok {
+		skinMu.RUnlock()
+		return cached
+	}
+	skinMu.RUnlock()
 
 	out := base
-	normSurface := strings.ToLower(strings.TrimSpace(surface))
 	switch normSurface {
 	case "chrome":
 		if skin.ChromeDark && !out.Dark {
@@ -406,6 +421,14 @@ func ApplySkinPalette(base Palette, surface string) Palette {
 		base.A = 255
 		out.Menu = out.Menu.Over(base)
 	}
+	skinMu.Lock()
+	if activeSkin == skin {
+		if skinPaletteCache == nil {
+			skinPaletteCache = make(map[skinPaletteCacheKey]Palette, 6)
+		}
+		skinPaletteCache[cacheKey] = out
+	}
+	skinMu.Unlock()
 	return out
 }
 

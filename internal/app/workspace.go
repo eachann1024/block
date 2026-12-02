@@ -129,6 +129,8 @@ type Workspace struct {
 	persistWindowBounds bool
 	mainBoundsTimer     *time.Timer
 	autoSaveTimer       *time.Timer
+	autoSaveDirtySig    uint64
+	lastRenderedSess    *editor.Session
 	sidebarWidthTimer   *time.Timer
 	pendingSidebarWidth float32
 	hasPendingSidebarW  bool
@@ -5734,6 +5736,32 @@ func (w *Workspace) markSelfWriteWindow(d time.Duration) {
 	w.mu.Unlock()
 }
 
+func (w *Workspace) dirtySessionsSignatureLocked() uint64 {
+	var sig uint64
+	for p, sess := range w.sessions {
+		if sess == nil || w.virtualPreview[p] || w.draftTabs[p] {
+			continue
+		}
+		srcDirty := w.noteSourceDirtyLocked(p)
+		if !sess.Dirty() && !srcDirty {
+			continue
+		}
+		var h uint64 = 14695981039346656037
+		for i := 0; i < len(p); i++ {
+			h ^= uint64(p[i])
+			h *= 1099511628211
+		}
+		h ^= sess.DocRev() + 0x9e3779b97f4a7c15
+		h *= 1099511628211
+		if srcDirty {
+			h ^= uint64(len(w.noteSource.text)) + 0xbf58476d1ce4e5b9
+			h *= 1099511628211
+		}
+		sig += h
+	}
+	return sig
+}
+
 func (w *Workspace) flushOrScheduleDirtySessions() {
 	if !w.hasDirtyNonVirtualSession() {
 		return
@@ -5744,16 +5772,22 @@ func (w *Workspace) flushOrScheduleDirtySessions() {
 		w.FlushDirtySessions()
 		return
 	}
+	sig := w.dirtySessionsSignatureLocked()
 	if w.autoSaveTimer != nil {
-		w.autoSaveTimer.Reset(workspaceAutoSaveDebounce)
+		if sig != w.autoSaveDirtySig {
+			w.autoSaveDirtySig = sig
+			w.autoSaveTimer.Reset(workspaceAutoSaveDebounce)
+		}
 		w.mu.Unlock()
 		return
 	}
+	w.autoSaveDirtySig = sig
 	w.autoSaveTimer = time.AfterFunc(workspaceAutoSaveDebounce, func() {
 		mygo.RunOnMain(func() {
 			w.syncNoteSourceBuffer()
 			w.mu.Lock()
 			w.autoSaveTimer = nil
+			w.autoSaveDirtySig = 0
 			w.saveGeneration++
 			generation := w.saveGeneration
 			var batch []pendingSessionSave
@@ -7849,12 +7883,25 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if headlessLock {
 													w.headlessMainMu.Unlock()
 												}
+												w.lastRenderedSess = activeSess
 											case activeTab != "" && w.loader != nil && w.loader.isLoading(filepath.Clean(activeTab)):
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
+												if prevSess := w.lastRenderedSess; prevSess != nil {
+													headlessLock := !mygo.App.IsReady()
+													if headlessLock {
+														w.headlessMainMu.Lock()
+													}
+													prevSess.Render(c, effMainW, true)
+													if headlessLock {
+														w.headlessMainMu.Unlock()
+													}
+												} else {
+													ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
+												}
 											default:
+												w.lastRenderedSess = nil
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus("", false)
 												}
