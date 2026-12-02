@@ -50,6 +50,7 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 	if secCol.A == 0 {
 		secCol = pal.Text
 	}
+	titleCol, secCol = fileCardReadable(cardBG, titleCol, secCol)
 
 	const (
 		padX     float32 = 14
@@ -511,6 +512,7 @@ func renderHTMLFileCard(out *strings.Builder, b *model.Block, notePath string, p
 	if secCol.A == 0 {
 		secCol = pal.Text
 	}
+	titleCol, secCol = fileCardReadable(cardBG, titleCol, secCol)
 	pillBG := fileCardWithAlpha(accent, 26)
 	if pal.Dark {
 		pillBG = fileCardWithAlpha(accent, 42)
@@ -672,4 +674,19 @@ func fileCardRightDecoSVG(kind string, accent ui.Color, dark bool) string {
 		return sb.String()
 	}
 	return ""
+}
+
+// fileCardReadable swaps the card's text colours for light or dark ones when
+// they would vanish into the card (Poster's black code box under black ink).
+func fileCardReadable(bg, title, sec ui.Color) (ui.Color, ui.Color) {
+	luma := func(c ui.Color) float32 {
+		return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
+	}
+	if d := luma(title) - luma(bg); d > 0.4 || d < -0.4 {
+		return title, sec
+	}
+	if luma(bg) < 0.5 {
+		return ui.RGB(245, 242, 236), ui.RGBA(245, 242, 236, 0.68)
+	}
+	return ui.RGB(24, 22, 20), ui.RGBA(24, 22, 20, 0.62)
 }
