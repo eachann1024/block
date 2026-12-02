@@ -20,6 +20,15 @@ function fail(msg, code = 1) {
   process.exit(code);
 }
 
+// Autostash pops that conflict exit 0 and leave other sessions' unshipped
+// work in a broken, unbuildable state, so every pull is checked for them.
+const autostashConflicts = new Set();
+function checkAutostashConflicts() {
+  const unmerged = run("git", ["diff", "--name-only", "--diff-filter=U"], { capture: true, allowFail: true }).stdout.trim();
+  const markers = run("git", ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", "--", "*.go", "*.mjs", "*.ts"], { capture: true, allowFail: true }).stdout.trim();
+  for (const f of `${unmerged}\n${markers}`.split("\n").filter(Boolean)) autostashConflicts.add(f);
+}
+
 function run(cmd, args, opts = {}) {
   const res = spawnSync(cmd, args, {
     cwd: ROOT,
@@ -286,6 +295,7 @@ function commitAndRebase(files, message) {
     }
     fail(`git pull --rebase --autostash origin main failed (exit ${pullRes.status}); rebase aborted and workspace restored.`);
   }
+  checkAutostashConflicts();
 
   if (stagedBefore.length > 0) {
     const toRestore = stagedBefore.filter((f) => {
@@ -368,6 +378,7 @@ async function main() {
       run("git", ["rebase", "--abort"], { capture: true, allowFail: true });
       fail("Rebase onto the newer origin/main conflicted; rebase aborted, commit kept locally.");
     }
+    checkAutostashConflicts();
     if (useArchive) {
       runCheckAndBuildInArchive(true, buildScript);
     } else {
@@ -383,6 +394,10 @@ async function main() {
   console.log(`  Commit:  ${headSha}`);
   console.log(`  Version: v${pkg.version}`);
   console.log(`  Release: ${releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
+  if (autostashConflicts.size > 0) {
+    console.error(`[ship] ERROR: shipped, but putting back other uncommitted work hit merge conflicts in: ${[...autostashConflicts].join(", ")}. That work cannot build or ship until the conflict markers are resolved (originals stay in git stash). Tell the user.`);
+    process.exitCode = 1;
+  }
 }
 
 main().catch((err) => fail(err?.message || String(err)));
