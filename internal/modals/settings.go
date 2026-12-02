@@ -710,9 +710,9 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 									}
 								})
 								if ent.UpdateCount > 0 {
-									ui.Row(c).Height(theme.Space20).MinWidth(theme.Space20).PaddingX(theme.Space6).Justify(ui.Center).
+									ui.Row(c).Height(theme.Space16).MinWidth(theme.Space16).PaddingX(theme.Space4).Justify(ui.Center).
 										AlignItems(ui.Center).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0).Children(func() {
-										ui.Text(c, strconv.Itoa(ent.UpdateCount)).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										ui.Text(c, strconv.Itoa(ent.UpdateCount)).FontSize(theme.FontMicro).LineHeight(1).
 											FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Shrink(0)
 									})
 								} else if ent.CountText != "" {
