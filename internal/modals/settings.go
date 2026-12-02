@@ -910,7 +910,7 @@ func (m *Manager) CloseSettingsTitlebarOverlays() bool {
 
 func settingsGroupGap() float32 {
 	if theme.GlassShellEnabled() {
-		return theme.GlassGroupGap
+		return theme.Space20
 	}
 	return theme.SettingsCardGap
 }
@@ -1155,10 +1155,11 @@ func (m *Manager) renderSettingsAITab(c *ui.Context) {
 		if m.RenderAISettings != nil {
 			m.RenderAISettings(c)
 		} else {
-			internalui.SettingsSection(c, func() {
-				internalui.SettingsSectionTitle(c, theme.Tr("AI Agent", "AI Agent"), nil)
-				ui.Text(c, theme.Tr("在工作区接入 AI 提供商与模型配置。", "Configure AI providers and model backends in the workspace.")).
-					FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+			internalui.SettingsGroup(c, theme.Tr("AI Agent", "AI Agent"), nil, func() {
+				internalui.SettingsRowFrame(ui.Row(c)).Children(func() {
+					ui.Text(c, theme.Tr("在工作区接入 AI 提供商与模型配置。", "Configure AI providers and model backends in the workspace.")).
+						FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+				})
 			})
 		}
 		if m.PluginHost != nil {
@@ -1173,8 +1174,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 
 	ui.Column(c.Key("settings-appearance-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Card 1: Theme & Language (app_settings_tabs.rs:64-66).
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("主题与语言", "Theme & Language"), nil)
+		internalui.SettingsGroup(c, theme.Tr("主题与语言", "Theme & Language"), nil, func() {
 
 			curTheme := st.Theme
 			if curTheme == "" {
@@ -1326,8 +1326,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 			cdDisplay = resolvedCodeFontName(m.fontFamilies)
 		}
 
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("编辑器", "Editor"), nil)
+		internalui.SettingsGroup(c, theme.Tr("编辑器", "Editor"), nil, func() {
 
 			internalui.SettingsRow(c, theme.Tr("正文字体", "Body Font"), func() {
 				m.fontPickerTrigger(c, "settings-body-font-trigger", "body", edDisplay, false)
@@ -1601,8 +1600,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 		})
 
 		// Card 2: Privacy.
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("隐私", "Privacy"), nil)
+		internalui.SettingsGroup(c, theme.Tr("隐私", "Privacy"), nil, func() {
 
 			telemetryOn := !st.TelemetryOff
 			telemetryLabel := theme.Tr("匿名使用统计", "Anonymous Usage Stats")
@@ -2401,8 +2399,7 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 
 	ui.Column(c.Key("settings-folders-body")).FillWidth().Gap(settingsGroupGap()).Children(func() {
 		// Sidebar visibility card.
-		internalui.SettingsSection(c.Key("settings-folders-sidebar"), func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("侧栏", "Sidebar"), nil)
+		internalui.SettingsGroup(c.Key("settings-folders-sidebar"), theme.Tr("侧栏", "Sidebar"), nil, func() {
 
 			showRow := internalui.SettingsRowFrame(ui.Row(c.Key("folder-row-non-md"))).Justify(ui.SpaceBetween)
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -2439,121 +2436,127 @@ func (m *Manager) renderSettingsFoldersTab(c *ui.Context) {
 		})
 
 		// Hidden folders grid.
-		hiddenCol := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
-		if theme.GlassShellEnabled() {
-			internalui.GroupCardSurface(hiddenCol).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
-		}
-		hiddenCol.Children(func() {
+		hiddenWrap := ui.Column(c.Key("settings-folders-hidden")).FillWidth().MinWidth(0)
+		hiddenWrap.Children(func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("隐藏的文件夹", "Hidden Folders"), nil)
-			rules := st.FolderRules
-			removeAssets := false
-			removeRuleIdx := -1
-			seenIDs := make(map[string]int, len(rules))
-			internalui.FolderTileGrid(c, "settings-folders-hidden-grid", func() {
-				if hideAssets {
-					if internalui.FolderTile(c, internalui.FolderTileSpec{
-						ID:       "settings-hide-assets",
-						Name:     assetsName,
-						FullName: assetsName,
-					}) {
-						removeAssets = true
+			hiddenCol := ui.Column(c.Key("settings-folders-hidden-card")).FillWidth().MinWidth(0)
+			if theme.GlassShellEnabled() {
+				internalui.GroupCardSurface(hiddenCol).Padding(theme.Space12)
+			}
+			hiddenCol.Children(func() {
+				rules := st.FolderRules
+				removeAssets := false
+				removeRuleIdx := -1
+				seenIDs := make(map[string]int, len(rules))
+				internalui.FolderTileGrid(c, "settings-folders-hidden-grid", func() {
+					if hideAssets {
+						if internalui.FolderTile(c, internalui.FolderTileSpec{
+							ID:       "settings-hide-assets",
+							Name:     assetsName,
+							FullName: assetsName,
+						}) {
+							removeAssets = true
+						}
 					}
-				}
-				for i, r := range rules {
-					if hideAssets && !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
-						continue
+					for i, r := range rules {
+						if hideAssets && !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
+							continue
+						}
+						baseID := "folder-rule-del-" + r.Pattern
+						note := ""
+						if r.Regex {
+							baseID = "folder-rule-del-re-" + r.Pattern
+							note = theme.Tr("正则", "Regex")
+						}
+						id := baseID
+						if seenIDs[baseID] > 0 {
+							id = fmt.Sprintf("%s-%d", baseID, i)
+						}
+						seenIDs[baseID]++
+						if internalui.FolderTile(c, internalui.FolderTileSpec{
+							ID:       id,
+							Name:     r.Pattern,
+							FullName: r.Pattern,
+							Shown:    !r.Hidden,
+							Note:     note,
+						}) {
+							removeRuleIdx = i
+						}
 					}
-					baseID := "folder-rule-del-" + r.Pattern
-					note := ""
-					if r.Regex {
-						baseID = "folder-rule-del-re-" + r.Pattern
-						note = theme.Tr("正则", "Regex")
-					}
-					id := baseID
-					if seenIDs[baseID] > 0 {
-						id = fmt.Sprintf("%s-%d", baseID, i)
-					}
-					seenIDs[baseID]++
-					if internalui.FolderTile(c, internalui.FolderTileSpec{
-						ID:       id,
-						Name:     r.Pattern,
-						FullName: r.Pattern,
-						Shown:    !r.Hidden,
-						Note:     note,
-					}) {
-						removeRuleIdx = i
-					}
-				}
-				m.renderFolderRuleAdd(c, assetsName)
-			})
-			if removeAssets {
-				m.mutateState(func(s *model.AppState) {
-					v := false
-					s.HideAssetsFolder = &v
+					m.renderFolderRuleAdd(c, assetsName)
 				})
-				next := make([]model.FolderRule, 0, len(rules))
-				changed := false
-				for _, r := range rules {
-					if !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
-						changed = true
-						continue
+				if removeAssets {
+					m.mutateState(func(s *model.AppState) {
+						v := false
+						s.HideAssetsFolder = &v
+					})
+					next := make([]model.FolderRule, 0, len(rules))
+					changed := false
+					for _, r := range rules {
+						if !r.Regex && r.Hidden && strings.EqualFold(r.Pattern, assetsName) {
+							changed = true
+							continue
+						}
+						next = append(next, r)
 					}
-					next = append(next, r)
-				}
-				if changed {
+					if changed {
+						m.saveFolderRules(next)
+					}
+				} else if removeRuleIdx >= 0 {
+					next := make([]model.FolderRule, 0, len(rules)-1)
+					next = append(next, rules[:removeRuleIdx]...)
+					next = append(next, rules[removeRuleIdx+1:]...)
 					m.saveFolderRules(next)
 				}
-			} else if removeRuleIdx >= 0 {
-				next := make([]model.FolderRule, 0, len(rules)-1)
-				next = append(next, rules[:removeRuleIdx]...)
-				next = append(next, rules[removeRuleIdx+1:]...)
-				m.saveFolderRules(next)
-			}
-			if m.folderRuleError != "" {
-				ui.Row(c).FillWidth().Padding(theme.Space6, 0, 0, 0).Children(func() {
-					ui.Text(c, m.folderRuleError).FontSize(theme.FontMeta).TextColor(pal.Danger)
-				})
-			}
+				if m.folderRuleError != "" {
+					ui.Row(c).FillWidth().Padding(theme.Space6, 0, 0, 0).Children(func() {
+						ui.Text(c, m.folderRuleError).FontSize(theme.FontMeta).TextColor(pal.Danger)
+					})
+				}
+			})
 		})
 
 		// Global search exclusions grid.
-		ignoreCol := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
-		if theme.GlassShellEnabled() {
-			internalui.GroupCardSurface(ignoreCol).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
-		}
-		internalui.Probe(ignoreCol, "settings-ignore-search")
-		ignoreCol.Children(func() {
+		ignoreWrap := ui.Column(c.Key("settings-ignore-search")).FillWidth().MinWidth(0)
+		internalui.Probe(ignoreWrap, "settings-ignore-search")
+		ignoreWrap.Children(func() {
 			internalui.SettingsSectionTitle(c, theme.Tr("不参与搜索的文件夹", "Excluded Folders"), nil)
-			notebooks := m.knownNotebooks(st)
-			labels := searchIgnoreLabels(st.IgnoredSearchFolders, notebooks)
-			removePath := ""
-			internalui.FolderTileGrid(c, "settings-ignore-search-grid", func() {
-				for i, folderPath := range st.IgnoredSearchFolders {
-					if internalui.FolderTile(c, internalui.FolderTileSpec{
-						ID:       fmt.Sprintf("folder-search-ignore-%d", i),
-						Name:     labels[i],
-						FullName: folderPath,
-					}) {
-						removePath = folderPath
+			ignoreCol := ui.Column(c.Key("settings-ignore-search-card")).FillWidth().MinWidth(0)
+			if theme.GlassShellEnabled() {
+				internalui.GroupCardSurface(ignoreCol).Padding(theme.Space12)
+			}
+			ignoreCol.Children(func() {
+				notebooks := m.knownNotebooks(st)
+				labels := searchIgnoreLabels(st.IgnoredSearchFolders, notebooks)
+				removePath := ""
+				internalui.FolderTileGrid(c, "settings-ignore-search-grid", func() {
+					for i, folderPath := range st.IgnoredSearchFolders {
+						if internalui.FolderTile(c, internalui.FolderTileSpec{
+							ID:       fmt.Sprintf("folder-search-ignore-%d", i),
+							Name:     labels[i],
+							FullName: folderPath,
+						}) {
+							removePath = folderPath
+						}
 					}
+					if len(notebooks) == 0 {
+						m.searchIgnorePicker.Open = false
+						return
+					}
+					if internalui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude Folder"), &m.searchIgnorePicker.TriggerRect) {
+						m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
+						m.searchIgnorePicker.Cursor = -1
+						m.searchIgnoreDir = ""
+						m.searchIgnoreLoaded = ""
+					}
+				})
+				if removePath != "" {
+					m.toggleSearchIgnoreFolder(removePath)
 				}
-				if len(notebooks) == 0 {
-					m.searchIgnorePicker.Open = false
-					return
-				}
-				if internalui.FolderAddTile(c, "settings-ignore-search-add", theme.Tr("添加不参与搜索的文件夹", "Exclude Folder"), &m.searchIgnorePicker.TriggerRect) {
-					m.searchIgnorePicker.Open = !m.searchIgnorePicker.Open
-					m.searchIgnorePicker.Cursor = -1
-					m.searchIgnoreDir = ""
-					m.searchIgnoreLoaded = ""
+				if len(notebooks) > 0 {
+					m.renderSearchIgnoreMenu(c, st, notebooks, hideAssets, assetsName, showHidden)
 				}
 			})
-			if removePath != "" {
-				m.toggleSearchIgnoreFolder(removePath)
-			}
-			if len(notebooks) > 0 {
-				m.renderSearchIgnoreMenu(c, st, notebooks, hideAssets, assetsName, showHidden)
-			}
 		})
 
 		if m.PluginHost != nil {
@@ -2983,13 +2986,11 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 		m.renderShortcutConflictNotice(c)
 
 		if m.shortcutScope == 0 || m.shortcutScope == 1 {
-			internalui.SettingsSection(c, func() {
-				var trailing func()
-				if !hasPlugins {
-					trailing = resetAll
-				}
-				internalui.SettingsSectionTitle(c, theme.Tr("全局", "Global"), trailing)
-
+			var trailing func()
+			if !hasPlugins {
+				trailing = resetAll
+			}
+			internalui.SettingsGroup(c, theme.Tr("全局", "Global"), trailing, func() {
 				internalui.SettingsRow(c, theme.Tr("全局唤出", "Global Summon"), func() {
 					m.shortcutRecorderTray(c, "settings-rec-search", "global_summon", searchSpec)
 				})
@@ -2998,8 +2999,7 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				})
 			})
 
-			internalui.SettingsSection(c, func() {
-				internalui.SettingsSectionTitle(c, theme.Tr("应用内", "In App"), nil)
+			internalui.SettingsGroup(c, theme.Tr("应用内", "In App"), nil, func() {
 				internalui.SettingsRow(c, theme.Tr("搜索笔记", "Search Notes"), func() {
 					m.shortcutRecorderTray(c, "settings-keycap-search", "search", EffectiveShortcut(st, "search"))
 				})
@@ -3049,11 +3049,10 @@ func (m *Manager) renderSettingsShortcutsTab(c *ui.Context) {
 				groups[idx].cmds = append(groups[idx].cmds, cmd)
 			}
 			for _, grp := range groups {
-				internalui.SettingsSection(c, func() {
-					internalui.SettingsSectionTitle(c, grp.name, func() {
-						ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).SingleLine()
-					})
+				internalui.SettingsGroup(c, grp.name, func() {
+					ui.Text(c, theme.Tr("插件", "Plugin")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						TextColor(pal.TextSecondary).SingleLine()
+				}, func() {
 					for _, cmd := range grp.cmds {
 						action := PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID)
 						eff := EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.CommandID, cmd.DefaultShortcut)
@@ -3090,29 +3089,28 @@ func (m *Manager) renderPluginShortcutsSection(c *ui.Context, pluginID string) {
 		}
 	}
 	ui.Box(c.Key("plugin-shortcuts-wrap-"+pluginID)).FillWidth().Margin(settingsGroupGap(), 0, 0, 0).Children(func() {
-		internalui.SettingsSection(c, func() {
-			internalui.SettingsSectionTitle(c, theme.Tr("快捷键", "Shortcuts"), func() {
-				if customized {
-					if internalui.SettingsTextAction(c, "plugin-shortcuts-reset-"+pluginID, theme.Tr("恢复默认", "Reset"), nil).Clicked() {
-						m.recordingShortcut = ""
-						m.shortcutConflictNotice = ""
-						m.mutateState(func(s *model.AppState) {
-							if s.CustomShortcuts == nil {
-								return
-							}
-							for _, cmd := range cmds {
-								delete(s.CustomShortcuts, PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID))
-							}
-							if len(s.CustomShortcuts) == 0 {
-								s.CustomShortcuts = nil
-							}
-						})
-					}
+		internalui.SettingsGroup(c, theme.Tr("快捷键", "Shortcuts"), func() {
+			if customized {
+				if internalui.SettingsTextAction(c, "plugin-shortcuts-reset-"+pluginID, theme.Tr("恢复默认", "Reset"), nil).Clicked() {
+					m.recordingShortcut = ""
+					m.shortcutConflictNotice = ""
+					m.mutateState(func(s *model.AppState) {
+						if s.CustomShortcuts == nil {
+							return
+						}
+						for _, cmd := range cmds {
+							delete(s.CustomShortcuts, PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID))
+						}
+						if len(s.CustomShortcuts) == 0 {
+							s.CustomShortcuts = nil
+						}
+					})
 				}
-				if internalui.SettingsTextAction(c, "plugin-shortcuts-all-"+pluginID, theme.Tr("全部快捷键", "All Shortcuts"), nil).Clicked() {
-					m.selectSettingsTab("shortcuts")
-				}
-			})
+			}
+			if internalui.SettingsTextAction(c, "plugin-shortcuts-all-"+pluginID, theme.Tr("全部快捷键", "All Shortcuts"), nil).Clicked() {
+				m.selectSettingsTab("shortcuts")
+			}
+		}, func() {
 			m.renderShortcutConflictNotice(c)
 			for _, cmd := range cmds {
 				action := PluginCommandShortcutAction(cmd.PluginID, cmd.CommandID)

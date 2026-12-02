@@ -284,72 +284,70 @@ func renderPageCardsWithScope(
 					expanded = !cd.DefaultCollapsed
 				}
 			}
-			bui.SettingsSection(c, func() {
-				addFolderList := len(visibleItems) == 1 &&
-					visibleItems[0].Kind == plugins.KindChecklist &&
-					visibleItems[0].AddFolder &&
-					strings.TrimSpace(visibleItems[0].Label) == ""
-				mergedChecklist := addFolderList || len(visibleItems) == 1 &&
-					visibleItems[0].Kind == plugins.KindChecklist &&
-					strings.TrimSpace(visibleItems[0].Label) == "" &&
-					len(visibleItems[0].Options) > 1
-				hasTitle := strings.TrimSpace(cd.Title) != ""
-				hasBadge := strings.TrimSpace(cd.Badge) != ""
-				hasMeta := strings.TrimSpace(cd.Meta) != ""
-				if hasTitle || hasBadge || hasMeta || cd.Collapsible || mergedChecklist {
-					var trailing func()
-					if hasBadge || hasMeta || cd.Collapsible || mergedChecklist {
-						trailing = func() {
-							if hasBadge {
-								badge := ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-									AlignItems(ui.Center).Shrink(0)
-								if theme.GlassShellEnabled() {
-									bui.ChipSurface(badge, false).PaddingX(theme.Space8)
-								} else {
-									badge.Background(pal.Selected)
-								}
-								badge.Children(func() {
-									ui.Text(c, cd.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
-								})
-							}
-							if hasMeta {
-								ui.Text(c, cd.Meta).
-									FontSize(theme.FontSmall).
-									FixedLineHeight(theme.LineSmall).
-									TextColor(pal.TextSecondary).
-									Shrink(0).
-									SingleLine()
-							}
-							if mergedChecklist {
-								if addFolderList {
-									renderChecklistAddFolderAction(c, pluginID, visibleItems[0], bindings, fb.BusyAction != "")
-								} else {
-									renderChecklistSelectAllAction(c, pluginID, visibleItems[0], values, fb.BusyAction != "", onChange)
-								}
-							}
-							if cd.Collapsible {
-								toggleLabel := theme.Tr("展开配置", "Expand")
-								toggleIcon := icons.ChevronDown
-								if expanded {
-									toggleLabel = theme.Tr("收起配置", "Collapse")
-									toggleIcon = icons.ChevronUp
-								}
-								toggleBtn := bui.IconButton(c, toggleIcon, bui.IconButtonOptions{
-									ID:       "plugin-card-toggle-" + pluginID + "-" + cd.ID,
-									Label:    toggleLabel,
-									Tooltip:  toggleLabel,
-									Variant:  bui.IconChrome,
-									IconSize: theme.IconInline,
-								})
-								if toggleBtn.Clicked() && bindings != nil && bindings.ToggleCardExpanded != nil {
-									bindings.ToggleCardExpanded(cd.ID, cd.DefaultCollapsed)
-								}
-							}
+			addFolderList := len(visibleItems) == 1 &&
+				visibleItems[0].Kind == plugins.KindChecklist &&
+				visibleItems[0].AddFolder &&
+				strings.TrimSpace(visibleItems[0].Label) == ""
+			mergedChecklist := addFolderList || len(visibleItems) == 1 &&
+				visibleItems[0].Kind == plugins.KindChecklist &&
+				strings.TrimSpace(visibleItems[0].Label) == "" &&
+				len(visibleItems[0].Options) > 1
+			hasTitle := strings.TrimSpace(cd.Title) != ""
+			hasBadge := strings.TrimSpace(cd.Badge) != ""
+			hasMeta := strings.TrimSpace(cd.Meta) != ""
+			hasHeader := hasTitle || hasBadge || hasMeta || cd.Collapsible || mergedChecklist
+			var trailing func()
+			if hasBadge || hasMeta || cd.Collapsible || mergedChecklist {
+				trailing = func() {
+					if hasBadge {
+						badge := ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
+							AlignItems(ui.Center).Shrink(0)
+						if theme.GlassShellEnabled() {
+							bui.ChipSurface(badge, false).PaddingX(theme.Space8)
+						} else {
+							badge.Background(pal.Selected)
+						}
+						badge.Children(func() {
+							ui.Text(c, cd.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+								FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+						})
+					}
+					if hasMeta {
+						ui.Text(c, cd.Meta).
+							FontSize(theme.FontSmall).
+							FixedLineHeight(theme.LineSmall).
+							TextColor(pal.TextSecondary).
+							Shrink(0).
+							SingleLine()
+					}
+					if mergedChecklist {
+						if addFolderList {
+							renderChecklistAddFolderAction(c, pluginID, visibleItems[0], bindings, fb.BusyAction != "")
+						} else {
+							renderChecklistSelectAllAction(c, pluginID, visibleItems[0], values, fb.BusyAction != "", onChange)
 						}
 					}
-					bui.SettingsSectionTitle(c, cd.Title, trailing)
+					if cd.Collapsible {
+						toggleLabel := theme.Tr("展开配置", "Expand")
+						toggleIcon := icons.ChevronDown
+						if expanded {
+							toggleLabel = theme.Tr("收起配置", "Collapse")
+							toggleIcon = icons.ChevronUp
+						}
+						toggleBtn := bui.IconButton(c, toggleIcon, bui.IconButtonOptions{
+							ID:       "plugin-card-toggle-" + pluginID + "-" + cd.ID,
+							Label:    toggleLabel,
+							Tooltip:  toggleLabel,
+							Variant:  bui.IconChrome,
+							IconSize: theme.IconInline,
+						})
+						if toggleBtn.Clicked() && bindings != nil && bindings.ToggleCardExpanded != nil {
+							bindings.ToggleCardExpanded(cd.ID, cd.DefaultCollapsed)
+						}
+					}
 				}
+			}
+			renderItems := func() {
 				if expanded {
 					ui.Column(c.Key("plugin-card-body-" + pluginID + "-" + cd.ID)).FillWidth().MinWidth(0).
 						Transition(bui.CascadeRowTransition(0)).Children(func() {
@@ -367,7 +365,22 @@ func renderPageCardsWithScope(
 						}
 					})
 				}
-			})
+			}
+			if !fb.SidebarLayout && hasHeader && theme.GlassShellEnabled() {
+				ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+					bui.SettingsSectionTitle(c, cd.Title, trailing)
+					if expanded {
+						bui.SettingsSection(c, renderItems)
+					}
+				})
+			} else {
+				bui.SettingsSection(c, func() {
+					if hasHeader {
+						bui.SettingsSectionTitle(c, cd.Title, trailing)
+					}
+					renderItems()
+				})
+			}
 		}
 		if fb.AutosaveMessage != "" {
 			renderActionCallout(c, "plugin-autosave-callout-"+pluginID, fb.AutosaveMessage, fb.AutosaveTone)
@@ -1598,6 +1611,7 @@ func renderLogThumbZoomOverlay(
 			IgnoreInput(true).
 			Padding(pad).Gap(theme.Space6).
 			AttachTo(thumb, ui.AnchorTopLeft, ui.AnchorBottomLeft).
+			AttachedOrigin().
 			Margin(theme.Space6, 0)
 		if glassShell {
 			bui.FloatingSurface(card, bui.FloatingLightboxCard).Transition(bui.PopupTransition())

@@ -1205,7 +1205,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	root := ui.Column(cUI.Key("ai-settings-section")).FillWidth().MinWidth(0).Gap(theme.SettingsSectionGap)
+	sectionGap := theme.SettingsSectionGap
+	if glassShell {
+		sectionGap = theme.Space20
+	}
+	root := ui.Column(cUI.Key("ai-settings-section")).FillWidth().MinWidth(0).Gap(sectionGap)
 	bui.Probe(root, "ai-settings-section")
 
 	var secW float32
@@ -1254,7 +1258,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 
 			providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0)
 			if glassShell {
-				providers.Gap(theme.GlassGroupGap)
+				providers.Gap(theme.Space10)
 			}
 			providers.Children(func() {
 				for _, entry := range provEntries {
@@ -1265,7 +1269,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 
 					card := ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0)
 					if glassShell {
-						bui.GroupCardSurface(card).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+						bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
 					}
 					card.Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
@@ -1362,17 +1366,15 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 			bui.SettingsSection(cUI, renderProviders)
 		}
 
-		// 2. Local CLI Agents: flat hairline-separated rows + "+ 添加" text action.
-		bui.SettingsSection(cUI, func() {
-			bui.SettingsSectionTitle(cUI, theme.Tr("本机 Agent", "Local Agents"), func() {
-				plusIcon := icons.Plus
-				addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
-				addAgBtn.Label(theme.Tr("添加 Agent", "Add Agent"))
-				if addAgBtn.Clicked() {
-					c.openAddAgentModal()
-				}
-			})
-
+		// 2. Local CLI Agents: grouped card + "+ 添加" text action.
+		bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local Agents"), func() {
+			plusIcon := icons.Plus
+			addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
+			addAgBtn.Label(theme.Tr("添加 Agent", "Add Agent"))
+			if addAgBtn.Clicked() {
+				c.openAddAgentModal()
+			}
+		}, func() {
 			ui.Column(cUI.Key("ai-agents-card")).FillWidth().MinWidth(0).Children(func() {
 				if len(cliAgents) == 0 {
 					bui.SettingsRowFrame(ui.Row(cUI.Key("ai-agents-empty"))).MinHeight(theme.SettingsListRowHeight).
@@ -1396,7 +1398,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					return
 				}
 
-				for _, kind := range cliAgents {
+				for idx, kind := range cliAgents {
 					k := kind
 					opt := backends.Adapters[string(k)]
 					enabled := isBackendEnabled(backends, k)
@@ -1418,7 +1420,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 						verTag = theme.Tr("未检测到 CLI", "CLI not found")
 					}
 
-					ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0).Children(func() {
+					agItem := ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0)
+					if idx > 0 && glassShell {
+						agItem.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
+					}
+					agItem.Children(func() {
 						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
@@ -1611,8 +1617,14 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		indentLeft = theme.Space16
 	}
 
-	ui.Column(cUI.Key("prov-detail-"+p.ID)).FillWidth().MinWidth(0).
-		Padding(theme.Space2, 0, theme.Space16, indentLeft).Gap(theme.Space10).Children(func() {
+	detail := ui.Column(cUI.Key("prov-detail-" + p.ID)).FillWidth().MinWidth(0).Gap(theme.Space10)
+	if glassShell {
+		detail.Padding(theme.Space12, 0, theme.Space10, 0).
+			BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
+	} else {
+		detail.Padding(theme.Space2, 0, theme.Space16, indentLeft)
+	}
+	detail.Children(func() {
 		// Protocol
 		protoIdx := 0
 		if p.Protocol == model.ProtocolAnthropic {
@@ -1637,8 +1649,17 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		// Base URL
 		renderBaseURLInput := func() {
 			u := p.BaseURL
-			in := ui.TextInput(cUI.Key("ai-settings-baseurl-"+p.ID), &u).Grow(1).MinWidth(0).FillWidth().
-				FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
+			var in ui.Element
+			if glassShell {
+				in = bui.TextInput(cUI, &u, bui.TextInputOptions{
+					ID:          "ai-settings-baseurl-" + p.ID,
+					Placeholder: "https://api.example.com/v1",
+					Height:      theme.HeightControl,
+				}).Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
+			} else {
+				in = ui.TextInput(cUI.Key("ai-settings-baseurl-"+p.ID), &u).Grow(1).MinWidth(0).FillWidth().
+					FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
+			}
 			bui.Probe(in, "ai-settings-baseurl")
 			if in.Changed() {
 				_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
@@ -1652,10 +1673,20 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		renderAPIKeyControls := func() {
 			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				k := p.APIKey
-				in := ui.TextInput(cUI.Key("ai-settings-apikey-"+p.ID), &k).Grow(1).MinWidth(0).
-					FontSize(theme.FontBody).Placeholder("sk-…").PlaceholderColor(pal.Placeholder)
-				if !showKey {
-					in.Password()
+				var in ui.Element
+				if glassShell {
+					in = bui.TextInput(cUI, &k, bui.TextInputOptions{
+						ID:          "ai-settings-apikey-" + p.ID,
+						Placeholder: "sk-…",
+						Password:    !showKey,
+						Height:      theme.HeightControl,
+					}).Grow(1).MinWidth(0).Radius(theme.RadiusMD)
+				} else {
+					in = ui.TextInput(cUI.Key("ai-settings-apikey-"+p.ID), &k).Grow(1).MinWidth(0).
+						FontSize(theme.FontBody).Placeholder("sk-…").PlaceholderColor(pal.Placeholder)
+					if !showKey {
+						in.Password()
+					}
 				}
 				bui.Probe(in, "ai-settings-apikey")
 				if in.Changed() {
@@ -2755,28 +2786,38 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 	}
 
 	var trigAnchor ui.Element
-	bui.SettingsSection(cUI, func() {
-		bui.SettingsSectionTitle(cUI, theme.Tr("普通功能", "General Features"), nil)
+	bui.SettingsGroup(cUI, theme.Tr("普通功能", "General Features"), nil, func() {
 
 		bui.SettingsRow(cUI, theme.Tr("标注功能", "Annotations"), func() {
-			trig := ui.ButtonBase(cUI.Key("annotation-model-trigger")).Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space8).
+			glassShell := theme.GlassShellEnabled()
+			trigH := theme.HeightControl
+			trigRad := theme.RadiusMD
+			if glassShell {
+				trigH = theme.HeightCompact
+				trigRad = theme.RadiusPill
+			}
+			trig := ui.ButtonBase(cUI.Key("annotation-model-trigger")).Height(trigH).PaddingX(theme.Space12).Gap(theme.Space8).
 				MaxWidth(360).Shrink(1).MinWidth(0).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(trigRad).Cursor(ui.CursorPointer).
 				Label(lbl)
 			bui.Tooltip(cUI, trig, annotTipText)
 			trigAnchor = trig
 			ais := pal.AISurface()
 			hovered := trig.Hovered()
 			pressed := trig.Pressed()
-			bg := ais.CapsuleBG
-			if annotOpen {
-				bg = settingsSelectedSurface(pal)
-			} else if pressed {
-				bg = ais.SelectedBG
-			} else if hovered {
-				bg = ais.HoverBG
+			if glassShell {
+				bui.GlassControlSurface(trig, hovered, pressed, annotOpen).Radius(theme.RadiusPill)
+			} else {
+				bg := ais.CapsuleBG
+				if annotOpen {
+					bg = settingsSelectedSurface(pal)
+				} else if pressed {
+					bg = ais.SelectedBG
+				} else if hovered {
+					bg = ais.HoverBG
+				}
+				bui.AnimateSurfaceColors(trig, bg, ui.Transparent, false)
 			}
-			bui.AnimateSurfaceColors(trig, bg, ui.Transparent, false)
 			bui.TactileCard(trig, hovered, pressed, false, false)
 			trig.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				c.mu.Lock()

@@ -37,10 +37,28 @@ func FolderTile(c *ui.Context, s FolderTileSpec) (removed bool) {
 
 	hov := tile.Hovered()
 	bg := pal.Card
-	if hov {
+	bd := ui.Transparent
+	hasBorder := false
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		hasBorder = true
+		bd = g.SettingsCardBorder
+		if pal.Dark {
+			bg = pal.Hover.Over(g.SettingsCardBG)
+			if hov {
+				bg = pal.Selected.Over(g.SettingsCardBG)
+			}
+		} else {
+			bg = pal.Paper
+			if hov {
+				bg = pal.Hover.Over(pal.Paper)
+			}
+		}
+		tile.Border(theme.GlassBorderWidth, bd)
+	} else if hov {
 		bg = pal.Hover
 	}
-	AnimateSurfaceColors(tile, bg, ui.Transparent, false)
+	AnimateSurfaceColors(tile, bg, bd, hasBorder)
 
 	if s.FullName != "" && (s.FullName != s.Name || utf8.RuneCountInString(s.Name) > 16) {
 		RichTooltip(c, tile, TooltipSpec{

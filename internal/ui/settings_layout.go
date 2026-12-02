@@ -20,8 +20,10 @@ func inSettingsSection() bool {
 	return len(settingsSectionRows) > 0
 }
 
-// SettingsSection renders a borderless settings section column; place
-// SettingsSectionTitle first, then SettingsRow / SettingsRowFrame children.
+// SettingsSection renders a settings card column; place SettingsRow /
+// SettingsRowFrame children inside. For titled groups in Liquid Glass mode,
+// prefer SettingsGroup / SettingsGroupWithIcon so the section heading sits
+// cleanly above the soft-paper card.
 func SettingsSection(c *ui.Context, children func()) ui.Element {
 	nested := len(settingsSectionRows) > 0
 	settingsSectionRows = append(settingsSectionRows, 0)
@@ -33,13 +35,38 @@ func SettingsSection(c *ui.Context, children func()) ui.Element {
 	}()
 	col := ui.Column(c).FillWidth().MinWidth(0)
 	if !nested && theme.GlassShellEnabled() {
-		GroupCardSurface(col).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX, theme.GlassGroupPadY, theme.GlassGroupPadX)
+		GroupCardSurface(col).Padding(theme.Space4, theme.GlassGroupPadX, theme.Space4, theme.GlassGroupPadX)
 	}
 	return col.Children(children)
 }
 
-// SettingsSectionTitle renders a section heading (FontBody, title weight,
-// primary text) with an optional trailing action (e.g. SettingsTextAction) on the right.
+// SettingsGroup renders a titled settings section: in Liquid Glass mode the
+// heading sits directly on the paper canvas above a soft-paper card; in classic
+// solid mode it renders as a single flat section column.
+func SettingsGroup(c *ui.Context, title string, trailing func(), children func()) ui.Element {
+	return SettingsGroupWithIcon(c, nil, title, trailing, children)
+}
+
+// SettingsGroupWithIcon is SettingsGroup with an optional leading icon slot.
+func SettingsGroupWithIcon(c *ui.Context, leading func(), title string, trailing func(), children func()) ui.Element {
+	if !theme.GlassShellEnabled() {
+		return SettingsSection(c, func() {
+			if title != "" || leading != nil || trailing != nil {
+				SettingsSectionTitleWithIcon(c, leading, title, trailing)
+			}
+			children()
+		})
+	}
+	return ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+		if title != "" || leading != nil || trailing != nil {
+			SettingsSectionTitleWithIcon(c, leading, title, trailing)
+		}
+		SettingsSection(c, children)
+	})
+}
+
+// SettingsSectionTitle renders a section heading with an optional trailing
+// action (e.g. SettingsTextAction) on the right.
 func SettingsSectionTitle(c *ui.Context, title string, trailing func()) {
 	SettingsSectionTitleWithIcon(c, nil, title, trailing)
 }
@@ -57,14 +84,23 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	}
 	hdr := ui.Row(c).FillWidth().MinWidth(0).
 		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).
-		MinHeight(theme.SettingsSectionTitleH).Margin(0, 0, theme.Space8, 0)
+		MinHeight(theme.SettingsSectionTitleH).Margin(0, 0, theme.Space6, 0)
+	titleSize, titleLine := theme.FontBody, theme.LineBody
+	titleWeight := theme.WeightTitle
+	titleColor := pal.Text
+	if theme.GlassShellEnabled() && !inCard {
+		hdr.Padding(0, theme.Space4)
+		titleSize, titleLine = theme.FontSmall, theme.LineSmall
+		titleWeight = theme.WeightControl
+		titleColor = pal.TextSecondary
+	}
 	hdr.Children(func() {
 		ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			if leading != nil {
 				leading()
 			}
-			ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).
-				TextColor(pal.Text).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+			ui.Text(c, title).FontSize(titleSize).FixedLineHeight(titleLine).FontWeight(titleWeight).
+				TextColor(titleColor).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
 		})
 		if trailing != nil {
 			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space4).Children(trailing)
@@ -72,12 +108,18 @@ func SettingsSectionTitleWithIcon(c *ui.Context, leading func(), title string, t
 	})
 }
 
-// SettingsRowFrame styles a borderless settings row with standard minimum height.
+// SettingsRowFrame styles a settings row with standard minimum height and, in
+// Liquid Glass grouped cards, a whisper-thin top hairline between sibling rows.
 func SettingsRowFrame(el ui.Element) ui.Element {
 	if n := len(settingsSectionRows); n > 0 {
+		isFirst := settingsSectionRows[n-1] == 0
 		settingsSectionRows[n-1]++
 		el.FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
 			AlignItems(ui.Center).Gap(theme.Space16)
+		if !isFirst && theme.GlassShellEnabled() {
+			el.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
+				BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
+		}
 		return el
 	}
 	if settingsStandaloneHasTitle {

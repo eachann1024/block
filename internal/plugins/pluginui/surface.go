@@ -43,8 +43,13 @@ func (c *Controller) renderSurface(ctx *ui.Context, pluginID string, surface plu
 	panel := strings.HasPrefix(string(surface), plugins.SurfacePrefixPanel)
 	glassShell := theme.GlassShellEnabled()
 	if surface == plugins.SurfaceSettingsPage {
-		bodyGap = theme.SettingsSectionGap
-		cardGap = theme.SettingsSectionGap
+		if glassShell {
+			bodyGap = theme.Space20
+			cardGap = theme.Space20
+		} else {
+			bodyGap = theme.SettingsSectionGap
+			cardGap = theme.SettingsSectionGap
+		}
 	} else if glassShell {
 		bodyGap = theme.GlassGroupGap
 		cardGap = theme.GlassGroupGap
@@ -156,35 +161,33 @@ func (c *Controller) RenderSettingsSections(ctx *ui.Context, tab string, onSelec
 			continue
 		}
 		ctx.Key("plugin-settings-sec-" + s.PluginID + "-" + s.ID)
-		bui.SettingsSection(ctx, func() {
-			if strings.TrimSpace(s.Title) != "" {
-				var lead func()
-				if len(s.Icon.StrokePaths) > 0 {
-					icSpec := s.Icon
-					lead = func() {
-						DrawDuoSpec(ctx, icSpec, theme.IconRow, pal.DuoIconColors(pal.Text))
-					}
+		var lead, trail func()
+		if strings.TrimSpace(s.Title) != "" {
+			if len(s.Icon.StrokePaths) > 0 {
+				icSpec := s.Icon
+				lead = func() {
+					DrawDuoSpec(ctx, icSpec, theme.IconRow, pal.DuoIconColors(pal.Text))
 				}
-				var trail func()
-				if onSelectTab != nil {
-					trail = func() {
-						jump := ui.ButtonBase(ctx.Key("plugin-sec-jump-"+s.PluginID+"-"+s.ID)).
-							Padding(theme.Space2, theme.Space6).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-							Label(theme.Tr("前往插件设置", "Open plugin settings"))
-						if jump.Hovered() {
-							jump.Background(pal.Hover)
-						}
-						jump.Children(func() {
-							jumpActive := jump.Hovered() || jump.Pressed()
-							icons.DrawAnimated(ctx, icons.TbChevronRight, theme.IconMicro, pal.HoverIconColors(jumpActive), jumpActive)
-						})
-						if jump.Clicked() {
-							onSelectTab(modals.TabPluginPrefix + s.PluginID)
-						}
-					}
-				}
-				bui.SettingsSectionTitleWithIcon(ctx, lead, s.Title, trail)
 			}
+			if onSelectTab != nil {
+				trail = func() {
+					jump := ui.ButtonBase(ctx.Key("plugin-sec-jump-"+s.PluginID+"-"+s.ID)).
+						Padding(theme.Space2, theme.Space6).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+						Label(theme.Tr("前往插件设置", "Open plugin settings"))
+					if jump.Hovered() {
+						jump.Background(pal.Hover)
+					}
+					jump.Children(func() {
+						jumpActive := jump.Hovered() || jump.Pressed()
+						icons.DrawAnimated(ctx, icons.TbChevronRight, theme.IconMicro, pal.HoverIconColors(jumpActive), jumpActive)
+					})
+					if jump.Clicked() {
+						onSelectTab(modals.TabPluginPrefix + s.PluginID)
+					}
+				}
+			}
+		}
+		bui.SettingsGroupWithIcon(ctx, lead, s.Title, trail, func() {
 			c.renderSurface(ctx, s.PluginID, s.Surface, s.Title)
 		})
 	}

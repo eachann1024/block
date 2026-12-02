@@ -384,7 +384,11 @@ func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func
 
 	vs := c.sup.EnsurePluginView(pluginID)
 
-	ui.Column(ctx.Key("plugin-tab-body-" + pluginID)).FillWidth().MinWidth(0).Gap(theme.SettingsSectionGap).Children(func() {
+	tabGap := theme.SettingsSectionGap
+	if theme.GlassShellEnabled() {
+		tabGap = theme.Space20
+	}
+	ui.Column(ctx.Key("plugin-tab-body-" + pluginID)).FillWidth().MinWidth(0).Gap(tabGap).Children(func() {
 		if vs.Page == nil {
 			renderPluginDormantOverview(ctx, c, inst)
 			return

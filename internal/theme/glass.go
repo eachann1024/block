@@ -131,6 +131,7 @@ type GlassColors struct {
 	SettingsCanvasBG   ui.Color
 	SettingsCardBG     ui.Color
 	SettingsCardBorder ui.Color
+	SettingsRowDivider ui.Color
 
 	// Primary solid pill button on glass.
 	PrimaryBtnBG      ui.Color
@@ -209,8 +210,9 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 			SegmentActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
 			SegmentActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
 			SettingsCanvasBG:       p.Paper,
-			SettingsCardBG:         ui.Hex("#222222"),
-			SettingsCardBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.08),
+			SettingsCardBG:         darkSettingsCardBG(p),
+			SettingsCardBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.075),
+			SettingsRowDivider:     ui.RGBA(0xff, 0xff, 0xff, 0.06),
 			PrimaryBtnBG:           ui.Hex("#ececec"),
 			PrimaryBtnHoverBG:      ui.Hex("#ffffff"),
 			PrimaryBtnFG:           ui.Hex("#181818"),
@@ -221,7 +223,7 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 	}
 
 	// Light mode Scheme C (calibrated against OceanLight for >= 4.68:1 contrast).
-	shellBG := ui.Hex("#e9edf3")
+	shellBG := ui.Hex("#efefef")
 	slabBG := ui.RGBA(0xfa, 0xfa, 0xfa, 0.90)
 	if p.SkinRepaintsShell() {
 		shellBG = p.Shell
@@ -235,11 +237,10 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 			slabBG = p.Sidebar.Alpha(0.80)
 		}
 	}
-	// Grouped block cards (white) need a visibly tinted ground to float on.
-	settingsCanvasBG := ui.Hex("#f1f3f6")
-	if p.SkinRepaintsShell() {
-		settingsCanvasBG = p.Paper
-	}
+	// Settings canvas matches the reading paper so switching workspace ↔ settings
+	// keeps one continuous white slab; grouped cards step softly off paper.
+	settingsCanvasBG := p.Paper
+	settingsCardBG := lightSettingsCardBG(p)
 	return GlassColors{
 		ShellBG:                shellBG,
 		SlabBG:                 slabBG,
@@ -259,10 +260,10 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 		CapsuleActiveBorder:    ui.RGBA(0, 0, 0, 0.07),
 		CapsuleActiveFG:        ui.Hex("#111110"),
 		CapsuleHoverBG:         ui.RGBA(0x11, 0x11, 0x10, 0.045),
-		ControlBG:              ui.RGBA(0xff, 0xff, 0xff, 0.76),
-		ControlHoverBG:         ui.RGBA(0xff, 0xff, 0xff, 0.94),
+		ControlBG:              ui.RGBA(0xff, 0xff, 0xff, 0.88),
+		ControlHoverBG:         ui.RGBA(0xff, 0xff, 0xff, 0.98),
 		ControlBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.10),
-		ControlTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.84),
+		ControlTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.88),
 		AIInputBG:              ui.RGBA(0xff, 0xff, 0xff, 0.86),
 		AIInputBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.14),
 		AIInputFocusBorder:     ui.RGBA(0x11, 0x11, 0x10, 0.24),
@@ -286,8 +287,9 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 		SegmentActiveBG:        ui.Hex("#ffffff"),
 		SegmentActiveHighlight: ui.Transparent,
 		SettingsCanvasBG:       settingsCanvasBG,
-		SettingsCardBG:         ui.Hex("#ffffff"),
-		SettingsCardBorder:     ui.RGBA(0x11, 0x11, 0x10, 0.08),
+		SettingsCardBG:         settingsCardBG,
+		SettingsCardBorder:     ui.RGBA(0x11, 0x11, 0x10, 0.065),
+		SettingsRowDivider:     ui.RGBA(0x11, 0x11, 0x10, 0.06),
 		PrimaryBtnBG:           ui.Hex("#111110"),
 		PrimaryBtnHoverBG:      ui.Hex("#262624"),
 		PrimaryBtnFG:           ui.Hex("#ffffff"),
@@ -295,6 +297,23 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 		ModalBlurRadius:        24,
 		MenuBlurRadius:         18,
 	}
+}
+
+func lightSettingsCardBG(p Palette) ui.Color {
+	if p.SkinRepaintsShell() {
+		if p.CodeBG != p.Paper {
+			return p.CodeBG
+		}
+		return p.Paper.Mix(p.Text, 0.035)
+	}
+	return ui.Hex("#f7f7f6")
+}
+
+func darkSettingsCardBG(p Palette) ui.Color {
+	if p.SkinRepaintsShell() && p.Card != p.Paper {
+		return p.Card
+	}
+	return ui.Hex("#222222")
 }
 
 // SetWindowGlassAtLaunch records whether the main window was created with a material.
