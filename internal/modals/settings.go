@@ -1271,17 +1271,6 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				}
 			})
 
-			markHidden := st.BrandDeco.HideMark
-			markLabel := theme.Tr("隐藏品牌标识", "Hide Brand Mark")
-			internalui.SettingsRow(c, markLabel, func() {
-				if internalui.Switch(c, "settings-brand-mark", markLabel, &markHidden) {
-					hide := markHidden
-					m.mutateState(func(s *model.AppState) {
-						s.BrandDeco.HideMark = hide
-					})
-				}
-			})
-
 			if theme.GlassShellEnabled() && theme.WindowGlassSupported() {
 				glassOn := st.WindowGlassOn()
 				glassLabel := theme.Tr("窗口透明", "Window Translucency")

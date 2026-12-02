@@ -335,7 +335,6 @@ type BrandDeco struct {
 	PinDark  string           `json:"pin_dark,omitempty"`
 	HideOrb  bool             `json:"hide_orb,omitempty"`
 	HideCat  bool             `json:"hide_cat,omitempty"`
-	HideMark bool             `json:"hide_mark,omitempty"`
 }
 
 // EffectiveDensity resolves the element density, honoring the legacy Motion value.

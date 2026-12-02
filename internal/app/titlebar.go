@@ -174,7 +174,6 @@ type TitlebarProps struct {
 	RenderSettingsLeading  func(c *ui.Context) bool
 	RenderSettingsTrailing func(c *ui.Context)
 	RenderSettingsOverlays func(c *ui.Context)
-	HideMark               bool
 	AIImmersive            bool
 	AIEnabled              bool
 	AIOpen                 bool
@@ -282,7 +281,6 @@ type TitlebarProps struct {
 	OnOpenUpdater     func()
 	OnOpenPluginStore func()
 	OnOpenAbout       func()
-	OnHideMark        func()
 }
 
 func slotHidden(p TitlebarProps, slotID string) bool {
@@ -331,17 +329,15 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		leftLead = max(80, tb.Left+12)
 	}
 
-	if p.SidebarWide && !p.HideMark {
+	hideMark := false
+	if p.SidebarWide && !p.InSettings {
 		// A narrowed sidebar keeps Back/Forward aligned with its edge; the brand mark yields.
-		need := leftLead + theme.ChromeBoxSize + brandMarkGap + blockui.AppMarkButtonWidth + 6
-		if !p.InSettings {
-			need += 26*2 + 2
-		}
-		p.HideMark = p.SidebarWidth < min(need, SidebarDefaultW)
+		need := leftLead + theme.ChromeBoxSize + brandMarkGap + blockui.AppMarkButtonWidth + 6 + 26*2 + 2
+		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
 	}
 
 	leftW := leftLead + theme.ChromeBoxSize + 6
-	if !p.HideMark {
+	if !hideMark {
 		leftW += brandMarkGap + blockui.AppMarkButtonWidth
 	}
 	if p.AIImmersive {
@@ -389,7 +385,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			}
 			renderSidebarToggleButton(c, p)
 
-			if !p.HideMark {
+			if !hideMark {
 				renderBrandMark(c, p)
 			} else if p.HasUpdate {
 				renderHiddenMarkUpdateButton(c, p)
@@ -564,8 +560,8 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
 		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 	}
-	hideMark := p.HideMark
-	if !hideMark {
+	hideMark := false
+	if !p.InSettings {
 		need := leftLead + blockui.AppMarkButtonWidth + theme.GlassCapsuleBtnSize + theme.Space16
 		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
 	}
@@ -643,7 +639,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 						navProps.SidebarExpandCueAt = time.Time{}
 					}
 					renderSidebarToggleButton(c, navProps)
-					if !p.HideMark && !p.InSettings && !compact {
+					if !p.InSettings && !compact {
 						renderBrandMark(c, p)
 					} else if p.HasUpdate && !compact {
 						renderHiddenMarkUpdateButton(c, p)
@@ -1016,10 +1012,6 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			p.RenderSettingsOverlays(c)
 		}
 		if p.MenuState == nil || !p.MenuState.anyOpen() {
-			return
-		}
-		if p.HideMark && p.MenuState.BrandMenuOpen {
-			p.MenuState.Close()
 			return
 		}
 		if p.InSettings && (p.MenuState.PluginMenuOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen) {
