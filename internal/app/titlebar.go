@@ -789,7 +789,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
 						return
 					}
-					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space8).DragWindow().Children(func() {
+					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space16).DragWindow().Children(func() {
 						ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 						ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 						ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
@@ -839,7 +839,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
 			if hasTrailing {
 				rightCap := blockui.GlassToolbarCapsuleSurface(
-					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center),
+					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
 					if p.RenderSettingsTrailing != nil {

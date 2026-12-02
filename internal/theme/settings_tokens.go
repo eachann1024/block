@@ -13,7 +13,6 @@ const (
 	SettingsCardTitlePadTop    = Space12
 	SettingsCardTitlePadBottom = Space4
 	SettingsPagePad            = Space20
-	SettingsPagePadX   float32 = 48
 	SettingsPagePadNarrow      = Space16
 	SettingsPagePadBottom      = Space24
 

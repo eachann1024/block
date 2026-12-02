@@ -45,7 +45,7 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 		}
 		locale := c.sup.Locale()
 		isBeta := storeAppIsBeta(entry, installedApp, isInstalled)
-		row := ui.Row(ctx.Key("store-tb-crumb")).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space6).DragWindow()
+		row := ui.Row(ctx.Key("store-tb-crumb")).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).Padding(0, theme.Space16, 0, theme.Space10).DragWindow()
 		row.Children(func() {
 			backBtn := ui.ButtonBase(ctx.Key("store-tb-back")).Height(theme.HeightChrome).
 				Padding(0, theme.Space6, 0, theme.Space4).Gap(theme.Space2).
@@ -96,7 +96,7 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 		title = inst.Manifest.Name.Resolve(c.sup.Locale())
 		isBeta = inst.Manifest.Beta
 	}
-	row := ui.Row(ctx.Key("plugin-tb-crumb-" + pluginID)).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space6).DragWindow()
+	row := ui.Row(ctx.Key("plugin-tb-crumb-" + pluginID)).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space16).DragWindow()
 	row.Children(func() {
 		ui.Text(ctx, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 		ui.Text(ctx, "/").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
@@ -274,7 +274,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 	controls := ui.Row(ctx.Key("plugin-tb-controls-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell && vpW > 0 {
-		controls.MaxWidth(vpW * 0.52).MinWidth(0).Gap(theme.Space4)
+		controls.MaxWidth(vpW * 0.52).MinWidth(0).Gap(theme.Space6)
 	}
 	controls.Children(func() {
 		hasLeadingContent := false
