@@ -9,17 +9,21 @@ import (
 	"block/internal/media"
 
 	"github.com/egoist/mygo/ui"
+	xdraw "golang.org/x/image/draw"
 )
 
 const (
 	maxExportImageRefs   = 128
 	maxExportImageBytes  = 64 << 20
-	maxExportImagePixels = 48_000_000
+	maxExportImagePixels = 96_000_000
+	// 导出画布宽约 2000px，原图再大也看不出差别，超出就先缩小，省内存也省预算。
+	maxExportImageSide = 2400
 )
 
 type exportImage struct {
 	info   os.FileInfo
 	raw    []byte
+	img    image.Image
 	cfg    image.Config
 	format string
 	cost   int
@@ -65,11 +69,13 @@ func loadExportImage(notePath, src string, remainingBytes int) (*exportImage, bo
 	if err != nil {
 		return nil, false
 	}
-	_, cfg, format, err := media.DecodeRaster(raw)
+	img, cfg, format, err := media.DecodeRaster(raw)
 	if err != nil {
 		return nil, false
 	}
-	entry = &exportImage{info: info, raw: raw, cfg: cfg, format: format, cost: len(raw) + 4*cfg.Width*cfg.Height}
+	img = shrinkExportImage(img)
+	b := img.Bounds()
+	entry = &exportImage{info: info, raw: raw, img: img, cfg: cfg, format: format, cost: len(raw) + 8*b.Dx()*b.Dy()}
 	const cacheBytes = 128 << 20
 	if entry.cost > cacheBytes {
 		return entry, true
@@ -92,8 +98,26 @@ func loadExportImage(notePath, src string, remainingBytes int) (*exportImage, bo
 }
 
 func (e *exportImage) loadBitmap() *ui.Bitmap {
-	e.bitmapOnce.Do(func() { e.bitmap, _ = ui.DecodeBitmap(e.raw) })
+	e.bitmapOnce.Do(func() {
+		if e.img != nil {
+			e.bitmap = ui.NewBitmap(e.img)
+		}
+	})
 	return e.bitmap
+}
+
+func shrinkExportImage(img image.Image) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	side := max(w, h)
+	if side <= maxExportImageSide {
+		return img
+	}
+	nw := max(1, w*maxExportImageSide/side)
+	nh := max(1, h*maxExportImageSide/side)
+	dst := image.NewRGBA(image.Rect(0, 0, nw, nh))
+	xdraw.CatmullRom.Scale(dst, dst.Bounds(), img, b, xdraw.Src, nil)
+	return dst
 }
 
 func takeExportBitmap(notePath, src string, pixels *int) *ui.Bitmap {
@@ -104,7 +128,7 @@ func takeExportBitmap(notePath, src string, pixels *int) *ui.Bitmap {
 	if !ok {
 		return nil
 	}
-	count := entry.cfg.Width * entry.cfg.Height
+	count := entry.img.Bounds().Dx() * entry.img.Bounds().Dy()
 	if count > *pixels {
 		return nil
 	}
