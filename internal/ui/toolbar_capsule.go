@@ -10,13 +10,19 @@ import (
 const (
 	toolbarCapsulePressScale    float32 = 1.03
 	toolbarCapsulePressDuration         = 150 * time.Millisecond
+	toolbarCapsulePressDelay            = 60 * time.Millisecond
+	toolbarCapsuleDragCancelPx  float32 = 3
 )
 
 type toolbarCapsuleKey struct{}
 type toolbarCapsuleAnimKey struct{}
 
 type toolbarCapsuleState struct {
-	pressed bool
+	pressed  bool
+	canceled bool
+	downAt   time.Time
+	downX    float32
+	downY    float32
 }
 
 // ToolbarCapsule styles a titlebar glass capsule and gives it a subtle
@@ -36,10 +42,18 @@ func ToolbarCapsule(c *ui.Context, el ui.Element) ui.Element {
 		case ui.InputPointerDown:
 			if ev.Button == 0 {
 				local.pressed = true
+				local.canceled = false
+				local.downAt = ev.Time
+				if local.downAt.IsZero() && c != nil {
+					local.downAt = c.Now()
+				}
+				local.downX = ev.X
+				local.downY = ev.Y
 			}
 		case ui.InputPointerUp:
 			if ev.Button == 0 {
 				local.pressed = false
+				local.canceled = false
 			}
 		}
 	})
@@ -47,15 +61,38 @@ func ToolbarCapsule(c *ui.Context, el ui.Element) ui.Element {
 	hovered := el.Hovered()
 	if !hovered || (c != nil && !c.WindowActive()) {
 		local.pressed = false
+		local.canceled = false
 	} else if c != nil {
 		if win := ensureWindowScrollInput(c); win != nil && !win.primaryDown {
 			local.pressed = false
+			local.canceled = false
 		}
 	}
 
 	var target float32
-	if local.pressed && hovered {
-		target = 1
+	if local.pressed && !local.canceled && hovered {
+		var now time.Time
+		if c != nil {
+			now = c.Now()
+		} else {
+			now = time.Now()
+		}
+		elapsed := now.Sub(local.downAt)
+		if elapsed < toolbarCapsulePressDelay {
+			if px, py, ok := el.PointerPosition(); ok {
+				dx := px - local.downX
+				dy := py - local.downY
+				if dx*dx+dy*dy > toolbarCapsuleDragCancelPx*toolbarCapsuleDragCancelPx {
+					local.pressed = false
+					local.canceled = true
+				}
+			}
+			if !local.canceled && c != nil {
+				c.After(toolbarCapsulePressDelay - elapsed)
+			}
+		} else {
+			target = 1
+		}
 	}
 	progress := el.Animate(toolbarCapsuleAnimKey{}, target, toolbarCapsulePressDuration)
 	if progress > 0.0001 {
