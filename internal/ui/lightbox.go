@@ -658,9 +658,12 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					}
 					Probe(zoomCluster, id+"-zoom")
 
+					// Inner buttons stay inset from the cluster edge so the active
+					// 「适应」 pill never sits flush against the capsule outline.
 					zoomButtonH := theme.HeightMicro
-					if glassMode && darkChrome {
-						zoomButtonH = theme.GlassCapsuleBtnSize
+					if glassMode {
+						zoomButtonH = theme.HeightMicro
+						zoomCluster.PaddingX(theme.Space4).Gap(0)
 					}
 					zoomCluster.Children(func() {
 						outBtn := renderLightboxToolbarIcon(c, id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom Out"), "-", theme.HeightMicro, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
@@ -671,6 +674,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						pctBtn := ui.ButtonBase(c.Key(id + "-zoom-pct")).
 							Height(zoomButtonH).PaddingX(theme.Space6).
 							Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(pctText)
+						if glassMode {
+							pctBtn.Radius(theme.RadiusPill)
+						}
 						if glassMode {
 							styleLightboxToolbarButton(c, pctBtn, pal, darkChrome, false, false)
 						} else if pctBtn.Hovered() {
@@ -711,6 +717,9 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							Height(zoomButtonH).PaddingX(theme.Space6).
 							Center().Radius(theme.RadiusXS).Border(1, ui.Transparent).
 							Cursor(ui.CursorPointer).Label(fitLabel)
+						if glassMode {
+							fitBtn.Radius(theme.RadiusPill).PaddingX(theme.Space8)
+						}
 						if glassMode {
 							styleLightboxToolbarButton(c, fitBtn, pal, darkChrome, st.FitMode, false)
 						} else if st.FitMode {
