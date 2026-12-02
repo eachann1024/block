@@ -1242,6 +1242,12 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 								}
 								drawW = max(iw*effectiveZoom, 4)
 								drawH = max(ih*effectiveZoom, 4)
+								if drawW > availW && drawW <= availW+1 {
+									drawW = availW
+								}
+								if drawH > availH && drawH <= availH+1 {
+									drawH = availH
+								}
 
 								overflows := drawW > availW+1 || drawH > availH+1
 								cursor := ui.CursorZoomIn
@@ -1371,9 +1377,15 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			(nextBtn.Valid() && nextBtn.PressedInside()) ||
 			(filmstripEl.Valid() && filmstripEl.PressedInside())
 
-		stageOverflow := canZoom && (drawW > max(stageW-2*stagePadX, 1) || drawH > max(stageH-stagePadTop-stagePadBottom, 1))
-		overStageScrollbar := stageOverflow && stageEl.Valid() &&
-			pointerOverScrollbarTrack(c, stageEl, axisVertical|axisHorizontal)
+		var stageBarAxes scrollAxes
+		if canZoom && st.Scroll.MaxY > 0.5 {
+			stageBarAxes |= axisVertical
+		}
+		if canZoom && st.Scroll.MaxX > 0.5 {
+			stageBarAxes |= axisHorizontal
+		}
+		overStageScrollbar := stageBarAxes != 0 && stageEl.Valid() &&
+			pointerOverScrollbarTrack(c, stageEl, stageBarAxes)
 
 		if local.mountedFrames > 0 && (layer.PressedInside() || scrim.PressedInside()) && !clickedInteractive && !overStageScrollbar {
 			closeLightbox()

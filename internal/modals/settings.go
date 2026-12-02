@@ -2755,7 +2755,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 					HasSubmenu: entry.HasChildren && !done,
 					Disabled:   done,
 					OnClick: func() {
-						if dir != "" && entry.HasChildren {
+						if entry.HasChildren {
 							drill = entry.Path
 						} else {
 							exclude = entry.Path

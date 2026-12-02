@@ -141,7 +141,12 @@ func (m *Manager) OpenFeedback() {
 	m.feedbackOpen = true
 	go func() {
 		log := files.ReadDiagnosticLog(feedbackLogLines)
-		m.postFeedback(func() { m.fb.log = log })
+		m.postFeedback(func() {
+			if log.Text != m.fb.log.Text {
+				m.fb.logScroll = ui.ScrollState{}
+			}
+			m.fb.log = log
+		})
 	}()
 	m.requestRedraw()
 }
@@ -241,7 +246,12 @@ func (m *Manager) OpenFeedbackForUpdater(diagnostics string) {
 	m.feedbackOpen = true
 	go func() {
 		log := files.ReadDiagnosticLog(feedbackLogLines)
-		m.postFeedback(func() { m.fb.log = log })
+		m.postFeedback(func() {
+			if log.Text != m.fb.log.Text {
+				m.fb.logScroll = ui.ScrollState{}
+			}
+			m.fb.log = log
+		})
 	}()
 	m.requestRedraw()
 }

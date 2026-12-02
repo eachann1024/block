@@ -81,6 +81,7 @@ func (p *CommandPalette) Open() {
 	p.query = ""
 	p.lastQuery = ""
 	p.selected = 0
+	p.scroll = ui.ScrollState{}
 	p.revealSelected = false
 	p.focusPending = true
 	p.cacheValid = false
@@ -92,6 +93,7 @@ func (p *CommandPalette) Close() {
 	p.query = ""
 	p.lastQuery = ""
 	p.selected = 0
+	p.scroll = ui.ScrollState{}
 	p.revealSelected = false
 	p.focusPending = false
 	p.cacheValid = false

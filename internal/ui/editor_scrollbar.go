@@ -65,6 +65,7 @@ type EditorScrollbars struct {
 	initialized bool
 	lastState   *codeed.State
 	lastScrollY float64
+	lastMaxY    float64
 	showUntil   time.Time
 	visible     bool
 	hot         bool
@@ -88,10 +89,14 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 	now := c.Now()
 	h.findOpen = findOpen
 
+	vH, cH, canV := h.verticalMetrics(st, h.lastWrapH)
+	maxY := max(cH-vH, 0)
+	curY := st.ScrollY()
 	if !h.initialized || h.lastState != st {
 		h.initialized = true
 		h.lastState = st
-		h.lastScrollY = st.ScrollY()
+		h.lastScrollY = curY
+		h.lastMaxY = maxY
 		h.showUntil = time.Time{}
 		h.visible = false
 		h.hot = false
@@ -100,14 +105,14 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 		h.dragGrab = 0
 	}
 
-	_, _, canV := h.verticalMetrics(st, h.lastWrapH)
-	curY := st.ScrollY()
+	maxYChanged := math.Abs(maxY-h.lastMaxY) > 0.5
 	if math.Abs(curY-h.lastScrollY) > 0.1 {
 		h.lastScrollY = curY
-		if canV {
+		if canV && (h.holdingBar || !maxYChanged) {
 			h.showUntil = now.Add(ScrollHideDelay)
 		}
 	}
+	h.lastMaxY = maxY
 	if !canV {
 		h.showUntil = time.Time{}
 		h.overBar = false
@@ -115,8 +120,8 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 	}
 
 	timedVisible := !h.showUntil.IsZero() && now.Before(h.showUntil)
-	h.visible = canV && (findOpen || timedVisible || h.overBar || h.holdingBar)
-	h.hot = canV && (h.overBar || h.holdingBar)
+	h.visible = canV && (timedVisible || h.holdingBar)
+	h.hot = h.visible && (h.overBar || h.holdingBar)
 
 	st.NoScrollbars = true
 	st.KeepScrollbars = false
@@ -154,23 +159,27 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 	hotStyle := accessibleScrollbarStyle(HotScrollbarStyle(pal), pal, prefs)
 	hotTrackW := hotStyle.TrackWidth
 
-	_, _, canV := h.verticalMetrics(st, float64(b.H))
+	vH, cH, canV := h.verticalMetrics(st, float64(b.H))
+	maxY := max(cH-vH, 0)
 	curY := st.ScrollY()
+	maxYChanged := math.Abs(maxY-h.lastMaxY) > 0.5
 	if math.Abs(curY-h.lastScrollY) > 0.1 {
 		h.lastScrollY = curY
-		if canV {
+		if canV && (h.holdingBar || !maxYChanged) {
 			h.showUntil = now.Add(ScrollHideDelay)
 		}
 	}
+	h.lastMaxY = maxY
 
-	overV, _ := pointerOverTrackEdges(wrapper, hotTrackW, canV, false)
+	activeTimed := canV && !h.showUntil.IsZero() && now.Before(h.showUntil)
+	overV, _ := pointerOverTrackEdges(wrapper, hotTrackW, activeTimed || h.holdingBar, false)
 
 	wrapper.HandleInput(func(ev ui.InputEvent) bool {
 		wb := h.lastBounds
 		vH, cH, scrollable := h.verticalMetrics(st, float64(wb.H))
 		switch ev.Kind {
 		case ui.InputPointerDown:
-			if ev.Button != 0 || !scrollable || wb.W <= 0 || wb.H <= 0 || ev.X < wb.W-hotTrackW {
+			if ev.Button != 0 || !scrollable || (!h.visible && !h.holdingBar) || wb.W <= 0 || wb.H <= 0 || ev.X < wb.W-hotTrackW {
 				return false
 			}
 			bar := verticalEditorScrollbar(ui.Rect{W: wb.W, H: wb.H}, vH, cH, st.ScrollY(), hotStyle)
@@ -230,8 +239,8 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 	}
 
 	nextTimed := !h.showUntil.IsZero() && now.Before(h.showUntil)
-	nextVisible := canV && (h.findOpen || nextTimed || overV || h.holdingBar)
-	nextHot := canV && (overV || h.holdingBar)
+	nextVisible := canV && (nextTimed || h.holdingBar)
+	nextHot := nextVisible && (overV || h.holdingBar)
 
 	changed := nextVisible != h.visible || nextHot != h.hot
 	h.overBar = overV
