@@ -200,6 +200,11 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 			p.Transform(transform, 0, 0, func() {
 				paintSubstrate(p, page, from, to, sc.pal, sc.legacy, tiles)
 				paintCardsAndSections(p, sc, from, to)
+				deco, hasDeco := themeDecos[sc.pal.Theme]
+				hasDeco = hasDeco && !sc.legacy
+				if hasDeco && deco.Under != nil {
+					deco.Under(p, &sc, from, to)
+				}
 				paintOrnaments(p, sc, page, from, to)
 				if sc.meta.present && sc.meta.y+sc.meta.h+32 >= from && sc.meta.y-32 <= to {
 					paintMeta(p, sc.meta, sc.pal)
@@ -235,10 +240,16 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 						x := b.quoteLeft + float32(level)*16
 						p.Line(x+1, b.y, x+1, b.y+b.h, 2, sc.pal.QuoteBar)
 					}
+					if hasDeco && deco.Block != nil && deco.Block(p, &sc, &b) {
+						continue
+					}
 					paintSceneBlock(p, b, sc.pal, sc.legacy)
 				}
 				if sc.footer.present && sc.footer.y+sc.footer.h+32 >= from && sc.footer.y-32 <= to {
 					paintFooter(p, sc.footer)
+				}
+				if hasDeco && deco.Over != nil {
+					deco.Over(p, &sc, from, to)
 				}
 			})
 		})

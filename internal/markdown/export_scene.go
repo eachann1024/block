@@ -193,6 +193,8 @@ type paintedImage struct {
 
 type exportScene struct {
 	width, height float32
+	// deco holds whatever a theme's themeDeco.Scene hook computed for its painters.
+	deco any
 	marginLeft    float32
 	contentWidth  float32
 	pal           PaperThemeSpec
@@ -371,6 +373,14 @@ func toUISpansWith(spans []model.Span, pal PaperThemeSpec, legacy bool, o spanSt
 }
 
 func buildExportScene(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) exportScene {
+	sc := buildExportSceneLayout(ctx, doc, notePath, prefs)
+	if d, ok := themeDecos[sc.pal.Theme]; ok && !sc.legacy && d.Scene != nil && ctx.Err() == nil {
+		d.Scene(&sc)
+	}
+	return sc
+}
+
+func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string, prefs model.ExportPreferences) exportScene {
 	theme.EnsureBuiltinCodeFonts()
 	pal, legacy := resolveExportPaper(prefs)
 	if !legacy {
