@@ -196,7 +196,16 @@ func renderPluginOverflowButton(c *ui.Context, p TitlebarProps, overflow []plugi
 	}
 	hovered, pressed := btn.Hovered(), btn.Pressed()
 	bgCol, bdCol, hasBorder := ui.Transparent, ui.Transparent, open
-	if open {
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		hasBorder = false
+		switch {
+		case open || pressed:
+			bgCol = g.CapsuleActiveBG
+		case hovered:
+			bgCol = g.CapsuleHoverBG
+		}
+	} else if open {
 		bgCol = pal.Selected
 		bdCol = pal.SelectedBorder
 	} else if pressed || hovered {
@@ -279,7 +288,16 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	pressed := btn.Pressed()
 	active := b.Active || ctxOpen
 	bgCol, bdCol, hasBorder := ui.Transparent, ui.Transparent, active
-	if active {
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		hasBorder = false
+		switch {
+		case active || pressed:
+			bgCol = g.CapsuleActiveBG
+		case hovered:
+			bgCol = g.CapsuleHoverBG
+		}
+	} else if active {
 		bgCol = pal.Selected
 		bdCol = pal.SelectedBorder
 	} else if pressed || hovered {

@@ -79,6 +79,8 @@ type GlassColors struct {
 	// Floating titlebar / AI header glass capsules.
 	CapsuleBG              ui.Color
 	CapsuleTint            ui.Color
+	CapsuleHoverLift       ui.Color // brightens a titlebar capsule under the pointer
+	CapsuleHoverRim        ui.Color // lit rim of a titlebar capsule under the pointer
 	CapsuleBorder          ui.Color
 	CapsuleTopHighlight    ui.Color
 	CapsuleShadows         []Shadow
@@ -170,6 +172,8 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 			PaperBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.06),
 			CapsuleBG:              ui.RGBA(0x36, 0x38, 0x3e, 0.62),
 			CapsuleTint:            ui.RGBA(0x36, 0x38, 0x3e, 0.62),
+			CapsuleHoverLift:       ui.RGBA(0xff, 0xff, 0xff, 0.03),
+			CapsuleHoverRim:        ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			CapsuleBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.12),
 			CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
 			CapsuleShadows:         []Shadow{{0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.28)}},
@@ -245,6 +249,8 @@ func (p Palette) Glass(vibrancy bool) GlassColors {
 		PaperBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.07),
 		CapsuleBG:              ui.RGBA(0xff, 0xff, 0xff, 0.82),
 		CapsuleTint:            ui.RGBA(0xff, 0xff, 0xff, 0.82),
+		CapsuleHoverLift:       ui.RGBA(0xff, 0xff, 0xff, 0.03),
+		CapsuleHoverRim:        ui.RGBA(0xff, 0xff, 0xff, 0.18),
 		CapsuleBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.09),
 		CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.88),
 		CapsuleShadows:         []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.05)}},

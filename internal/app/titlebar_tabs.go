@@ -224,11 +224,21 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 	active := p.NotebookIconPickerActive
 	tileBG := ui.Transparent
 	tileBD := ui.Transparent
-	switch {
-	case active:
-		tileBG, tileBD = pal.IconTileActive()
-	case iHov || iPrs:
-		tileBG = pal.SidebarIconTileHover()
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		switch {
+		case active || iPrs:
+			tileBG = g.CapsuleActiveBG
+		case iHov:
+			tileBG = g.CapsuleHoverBG
+		}
+	} else {
+		switch {
+		case active:
+			tileBG, tileBD = pal.IconTileActive()
+		case iHov || iPrs:
+			tileBG = pal.SidebarIconTileHover()
+		}
 	}
 	blockui.AnimateSurfaceColors(iconBtn, tileBG, tileBD, false)
 	blockui.TactileButton(iconBtn, iHov || active, iPrs, false)
@@ -266,13 +276,25 @@ func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
 	pressed := btn.Pressed()
 	bg := ui.Transparent
 	fg := pal.TextSecondary
-	switch {
-	case pressed || open:
-		bg = pal.Selected
-		fg = pal.Text
-	case hovered:
-		bg = pal.Hover
-		fg = pal.Text
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		switch {
+		case pressed || open:
+			bg = g.CapsuleActiveBG
+			fg = pal.Text
+		case hovered:
+			bg = g.CapsuleHoverBG
+			fg = pal.Text
+		}
+	} else {
+		switch {
+		case pressed || open:
+			bg = pal.Selected
+			fg = pal.Text
+		case hovered:
+			bg = pal.Hover
+			fg = pal.Text
+		}
 	}
 	blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	blockui.TactileButton(btn, hovered || open, pressed, false)

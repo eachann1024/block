@@ -625,7 +625,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		showExpand := !p.SidebarWide && !p.AIImmersive
 		showNav := !p.InSettings && !p.AIImmersive
 		if showExpand || showNav {
-			leftCap := blockui.GlassCapsuleSurface(
+			leftCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			leftCap.Children(func() {
@@ -683,7 +683,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		}
 		tabSlot.Children(func() {
 			c.Key("titlebar-tabs")
-			centerCap := blockui.GlassCapsuleSurface(
+			centerCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
 			)
 			blockui.Probe(centerCap, "titlebar-tabs")
@@ -737,7 +737,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		if p.InSettings {
 			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
 			if hasTrailing {
-				rightCap := blockui.GlassCapsuleSurface(
+				rightCap := blockui.GlassToolbarCapsuleSurface(
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
@@ -760,7 +760,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 				})
 			}
 		} else if !p.AIImmersive && hasTitlebarTail(p) {
-			rightCap := blockui.GlassCapsuleSurface(
+			rightCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			rightCap.Children(func() {
@@ -1695,9 +1695,22 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 		bdCol = pal.Accent.Alpha(0.56 * pillP)
 		hasBorder = true
 	case p.SidebarFloating:
-		bgCol = pal.Selected
+		if theme.GlassShellEnabled() {
+			bgCol = pal.Glass(false).CapsuleActiveBG
+		} else {
+			bgCol = pal.Selected
+		}
 	case hovered || pressed:
-		bgCol = pal.ShellChrome().Hover
+		if theme.GlassShellEnabled() {
+			g := pal.Glass(false)
+			if pressed {
+				bgCol = g.CapsuleActiveBG
+			} else {
+				bgCol = g.CapsuleHoverBG
+			}
+		} else {
+			bgCol = pal.ShellChrome().Hover
+		}
 	}
 	blockui.AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
 	blockui.TactileButton(btn, hovered, pressed, false)

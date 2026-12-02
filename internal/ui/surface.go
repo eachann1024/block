@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"time"
+
 	"block/internal/theme"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
@@ -21,6 +23,13 @@ type glassSurfaceMaterial struct {
 	tint          ui.Color
 	solid         ui.Color
 	accessibleRim ui.Color
+}
+
+func (m glassSurfaceMaterial) BuildMaterial(e ui.Element) ui.Material {
+	if b, ok := m.effect.(ui.MaterialBuilder); ok {
+		m.effect = b.BuildMaterial(e)
+	}
+	return m
 }
 
 func (m glassSurfaceMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
@@ -166,6 +175,45 @@ func GlassCapsuleSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
 	glassSurfaceFill(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), glass.Glass{Tint: g.CapsuleTint}, ui.Transparent, pal.Menu)
+	return applyThemeShadows(el, g.CapsuleShadows)
+}
+
+type toolbarCapsuleHoverKey struct{}
+
+// hoverGlassMaterial lights the glass rim on pointer hover without calling
+// Element.Pressed(), which would mark the capsule container clickable and
+// block window dragging on its padding and inter-button gaps.
+type hoverGlassMaterial struct {
+	glass     glass.Glass
+	lift, rim ui.Color
+	hover     float32
+}
+
+func (m hoverGlassMaterial) BuildMaterial(e ui.Element) ui.Material {
+	target := float32(0)
+	if e.Hovered() {
+		target = 1
+	}
+	m.hover = e.Animate(toolbarCapsuleHoverKey{}, target, 120*time.Millisecond)
+	return m
+}
+
+func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	m.glass.PaintMaterial(p, box, radii)
+	if m.hover <= 0 {
+		return
+	}
+	p.FillRadii(box, radii, m.lift.Alpha(m.hover))
+	p.Stroke(box, m.rim.Alpha(m.hover), radii[0], 1)
+}
+
+// GlassToolbarCapsuleSurface styles the window titlebar's capsules: the glass
+// lights its rim while the pointer is over it, without intercepting window
+// drags on the capsule's padding or gaps.
+func GlassToolbarCapsuleSurface(el ui.Element) ui.Element {
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	glassSurfaceFill(el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill), hoverGlassMaterial{glass: glass.Glass{Tint: g.CapsuleTint}, lift: g.CapsuleHoverLift, rim: g.CapsuleHoverRim}, ui.Transparent, pal.Menu)
 	return applyThemeShadows(el, g.CapsuleShadows)
 }
 
