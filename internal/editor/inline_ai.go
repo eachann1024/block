@@ -1766,10 +1766,11 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 
 	ui.Overlay(c, func() {
 		shell := appUi.ApplyPlacementMotion(
-			ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).Gap(0),
+			appUi.MenuShellSurface(
+				ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).Gap(0),
+			),
 			pl,
 		)
-		appUi.FloatingSurface(shell, appUi.FloatingPopover)
 		appUi.Probe(shell, "inline-ai")
 		s.recordOverlayPanel(sizeKey, shell)
 

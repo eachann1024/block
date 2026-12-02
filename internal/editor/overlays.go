@@ -1283,11 +1283,12 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	pl := appUi.ResolvePlacement(spec, cardW, cardH, winW, winH)
 
 	card := appUi.ApplyPlacementMotion(
-		ui.Row(c.Key("format-link-card")).Absolute().Left(pl.X).Top(pl.Y).Width(cardW).
-			Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center),
+		appUi.MenuShellSurface(
+			ui.Row(c.Key("format-link-card")).Absolute().Left(pl.X).Top(pl.Y).Width(cardW).
+				Padding(theme.Space8, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center),
+		),
 		pl,
 	)
-	appUi.FloatingSurface(card, appUi.FloatingPopover)
 	appUi.Probe(card, "format-link-card")
 	s.recordOverlayPanel("format-link-card", card)
 
@@ -1458,7 +1459,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 	}
 	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 
-	card := appUi.ApplyPlacementMotion(appUi.FocusedPopoverSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(pl.X).Top(pl.Y).Width(w).
+	card := appUi.ApplyPlacementMotion(appUi.MenuShellSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(pl.X).Top(pl.Y).Width(w).
 		Padding(theme.Space4, theme.Space6, theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.End)), pl)
 	appUi.Probe(card, "annotate-composer")
 	s.recordOverlayPanel("annotate-composer", card)
@@ -3086,15 +3087,31 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, _, _ := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport(c)
+	anchorRect := anchor.Bounds()
+	w := min(float32(268), max(vp.W-16, 200))
+	w, h := s.measuredOrEstSize("foot-reaction-picker", w, 40)
+	if glassShell {
+		const frameWidth = 2*theme.Space6 + 1
+		itemW := theme.HeightCompact + theme.Space4
+		w = min(frameWidth+float32(len(reactionEmojis))*itemW-theme.Space4, max(vp.W-2*theme.Space8, 0))
+		cols := max(1, int((w-frameWidth+theme.Space4)/itemW))
+		rows := (len(reactionEmojis) + cols - 1) / cols
+		h = 2*theme.Space4 + 1 + float32(rows)*itemW - theme.Space4
+	}
+	spec := appUi.PlaceBelow(anchorRect).WithViewport(vp).
+		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(theme.Space4).WithMargin(theme.Space8)
+	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 	ui.Overlay(c, func() {
-		picker := appUi.MenuSurface(ui.Row(c.Key("foot-reaction-picker-"+targetAnn.ID))).
-			Padding(theme.Space4, theme.Space6).Gap(theme.Space4).AlignItems(ui.Center).
-			AttachTo(anchor, ui.AnchorBottomLeft, ui.AnchorTopLeft).AttachedOrigin().Margin(theme.Space4, 0)
+		picker := appUi.ApplyPlacementMotion(
+			appUi.MenuSurface(ui.Row(c.Key("foot-reaction-picker-"+targetAnn.ID)).Absolute().Left(pl.X).Top(pl.Y)),
+			pl,
+		).Padding(theme.Space4, theme.Space6).Gap(theme.Space4).AlignItems(ui.Center)
 		if glassShell {
-			picker.MaxWidth(max(vp.W-2*theme.Space8, 0)).Wrap()
+			picker.Width(w).Wrap()
 		}
 		appUi.Probe(picker, "foot-reaction-picker")
+		s.recordOverlayPanel("foot-reaction-picker", picker)
 		picker.Children(func() {
 			for eIdx, emoji := range reactionEmojis {
 				btnID := fmt.Sprintf("foot-pick-emoji-%s-%d", targetAnn.ID, eIdx)

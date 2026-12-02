@@ -847,14 +847,13 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 	}
 	cardItem := items[cardIdx]
 
-	card := ui.Column(c.Key("outline-hovercard")).
+	card := appUi.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
 		Width(theme.OutlineHoverCardWidth).
 		Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).
-		Gap(theme.Space6).
+		Gap(theme.Space6)).
 		TransformOrigin(1, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		HandleInput(s.forwardRailScroll)
-	appUi.FloatingSurface(card, appUi.FloatingPopover)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		card.Padding(theme.Space6, theme.Space8)
@@ -918,13 +917,11 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 
 func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
 	glassShell := theme.GlassShellEnabled()
-	panel := ui.Column(c.Key("outline-popover")).
-		Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH).
-		Clip().
+	panel := appUi.MenuShellSurface(ui.Column(c.Key("outline-popover")).
+		Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH)).
 		TransformOrigin(1, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
-	appUi.FloatingSurface(panel, appUi.FloatingPopover)
 	appUi.Probe(panel, "outline-popover")
 
 	var (

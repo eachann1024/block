@@ -205,56 +205,55 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 		WithGap(theme.Space6).
 		WithMargin(theme.Space8).
 		WithReserveHeight(min(reserveH, capH))
-	maxH := MaxHeightForSpec(spec, winW, winH, capH)
-	pl := ResolvePlacement(spec, popW, min(estH, maxH), winW, winH)
 
-	ui.Overlay(c, func() {
-		backdrop := ui.Box(c.Key(id + "-select-backdrop")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		c.Key(id + "-select-menu")
-		panel := ApplyPlacementMotion(
-			MenuSurface(
-				Scroll(c, &state.Scroll).
-					Absolute().
-					Left(pl.X).
-					Top(pl.Y).
-					Width(popW).
-					MaxHeight(maxH),
-			),
-			pl,
-		)
-		ObserveMenuPointer(c, panel, &state.Cursor)
-		if id != "" {
-			Probe(panel, id+"-menu")
-		}
+	menuID := ""
+	if id != "" {
+		menuID = id + "-menu"
+	}
+	hoverScope := menuID
+	if hoverScope == "" {
+		hoverScope = "select-menu"
+	}
 
-		panel.Children(func() {
-			for idx, opt := range options {
-				i := idx
-				o := opt
-				rowID := o.ID
-				if rowID == "" && id != "" {
-					rowID = id + "-opt-" + o.Value
-				}
-				MenuRow(c, MenuItemSpec{
-					ID:      rowID,
-					Label:   o.Label,
-					Hint:    o.Hint,
-					Checked: o.Value == curVal,
-					OnClick: func() {
-						pickedIdx = i
-					},
-				}, state.Cursor == i)
-			}
-		})
-
-		if pickedIdx >= 0 && pickedIdx < len(options) {
-			state.Open = false
-		} else {
-			pickedIdx = -1
-			if backdrop.Clicked() || backdrop.OverlayShortcut(0, ui.KeyEscape) {
+	FloatingMenuPanel(c, FloatingMenuPanelOptions{
+		ID:           menuID,
+		Spec:         spec,
+		Width:        popW,
+		EstHeight:    estH,
+		MaxHeightCap: capH,
+		Role:         ui.RoleMenu,
+		OnClose: func() {
+			if pickedIdx < 0 {
 				state.Open = false
 			}
-		}
+		},
+	}, func(panel ui.Element, layout FloatingMenuLayout) {
+		ObserveMenuPointer(c, panel, &state.Cursor)
+		panel.Children(func() {
+			Scroll(c, &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+					for idx, opt := range options {
+						i := idx
+						o := opt
+						rowID := o.ID
+						if rowID == "" && id != "" {
+							rowID = id + "-opt-" + o.Value
+						}
+						MenuRow(c, MenuItemSpec{
+							ID:         rowID,
+							Label:      o.Label,
+							Hint:       o.Hint,
+							Checked:    o.Value == curVal,
+							HoverScope: hoverScope,
+							OnClick: func() {
+								pickedIdx = i
+								state.Open = false
+							},
+						}, state.Cursor == i)
+					}
+				})
+			})
+		})
 	})
 	return pickedIdx
 }

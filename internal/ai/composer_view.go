@@ -410,8 +410,8 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		wrap.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}
 	wrap.Children(func() {
-		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Clip()
-		card = bui.FloatingSurface(card, bui.FloatingMenu)
+		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH)
+		card = bui.MenuShellSurface(card)
 		type pickerNavKey struct{}
 		type pickerNavState struct {
 			lastSelected int

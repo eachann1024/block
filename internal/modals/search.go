@@ -1213,65 +1213,75 @@ func renderScopeMenuPopoverView(
 	inputHandle *ui.Handle,
 	onPickScope func(idx int),
 ) {
-	_, vpH := c.Size()
-	menuMaxH := searchScopeMenuH
-	if vpH > 0 {
-		menuMaxH = min(searchScopeMenuH, max(vpH-96, 120))
+	if !st.scopeMenuOpen {
+		return
 	}
-	ui.PopoverBase(c.Key("search-scope-menu"), trigger, &st.scopeMenuOpen, func(panel ui.Element) {
-		panel.AttachTo(trigger, ui.AnchorBottomRight, ui.AnchorTopRight).AttachedOrigin().Margin(4, 0, 0, 0)
-		internalui.MenuSurface(panel).Width(searchScopeMenuW).MaxHeight(menuMaxH).Column().
-			Transition(internalui.PopoverSpringTransition())
+	estH := min(searchScopeMenuH, float32(len(st.folders)+1)*32+theme.MenuPadding*2+12)
+	spec := internalui.PlaceBelow(trigger.Bounds()).WithGap(4).WithAlignX(internalui.AlignX{Kind: internalui.AlignRight})
+	internalui.FloatingMenuPanel(c, internalui.FloatingMenuPanelOptions{
+		ID:           "search-scope-menu",
+		Spec:         spec,
+		Width:        searchScopeMenuW,
+		EstHeight:    estH,
+		MaxHeightCap: searchScopeMenuH,
+		Role:         ui.RoleMenu,
+		Inline:       true,
+		DisableEsc:   true,
+	}, func(panel ui.Element, layout internalui.FloatingMenuLayout) {
 		internalui.ObserveMenuPointer(c, panel, &st.scopeCursor)
-		internalui.Probe(panel, "search-scope-menu")
 
 		folderIcon := icons.Folder
 		suppressHover := st.scopeCursor >= 0
-		internalui.Scroll(c.Key("search-scope-scroll"), &st.scopeScroll).
-			FillWidth().MaxHeight(internalui.MenuInnerMaxHeight(menuMaxH)).
-			Children(func() {
-				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-					internalui.MenuRow(c, internalui.MenuItemSpec{
-						ID:            "search-scope-0",
-						Label:         theme.Tr("全部", "All"),
-						Icon:          &folderIcon,
-						Checked:       st.scopeFolder == "",
-						SuppressHover: suppressHover,
-						OnClick: func() {
-							if onPickScope != nil {
-								onPickScope(0)
-							}
-							if inputHandle != nil {
-								inputHandle.Focus()
-							}
-						},
-					}, st.scopeCursor == 0).TabStop(false)
-
-					if len(st.folders) > 0 {
-						internalui.MenuRow(c, internalui.MenuItemSpec{Separator: true}, false)
-					}
-
-					for i, folderPath := range st.folders {
-						idx := i + 1
-						fp := folderPath
+		panel.Children(func() {
+			internalui.Scroll(c.Key("search-scope-scroll"), &st.scopeScroll).
+				FillWidth().MaxHeight(layout.InnerMaxHeight).
+				Children(func() {
+					ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
 						internalui.MenuRow(c, internalui.MenuItemSpec{
-							ID:            fmt.Sprintf("search-scope-%d", idx),
-							Label:         searchFolderName(fp),
+							ID:            "search-scope-0",
+							Label:         theme.Tr("全部", "All"),
 							Icon:          &folderIcon,
-							Checked:       cleanPathEqual(st.scopeFolder, fp),
+							Checked:       st.scopeFolder == "",
 							SuppressHover: suppressHover,
 							OnClick: func() {
 								if onPickScope != nil {
-									onPickScope(idx)
+									onPickScope(0)
 								}
 								if inputHandle != nil {
 									inputHandle.Focus()
 								}
 							},
-						}, st.scopeCursor == idx).TabStop(false)
-					}
+						}, st.scopeCursor == 0).TabStop(false)
+
+						if len(st.folders) > 0 {
+							internalui.MenuRow(c, internalui.MenuItemSpec{Separator: true}, false)
+						}
+
+						for i, folderPath := range st.folders {
+							idx := i + 1
+							fp := folderPath
+							internalui.MenuRow(c, internalui.MenuItemSpec{
+								ID:            fmt.Sprintf("search-scope-%d", idx),
+								Label:         searchFolderName(fp),
+								Icon:          &folderIcon,
+								Checked:       cleanPathEqual(st.scopeFolder, fp),
+								SuppressHover: suppressHover,
+								OnClick: func() {
+									if onPickScope != nil {
+										onPickScope(idx)
+									}
+									if inputHandle != nil {
+										inputHandle.Focus()
+									}
+								},
+							}, st.scopeCursor == idx).TabStop(false)
+						}
+					})
 				})
-			})
+		})
+		if panel.PressedOutside() && !trigger.Pressed() {
+			st.scopeMenuOpen = false
+		}
 	})
 }
 

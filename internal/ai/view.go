@@ -372,59 +372,14 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 	}
 	historyMaxH := min(max(winH-140, 160), capH)
 	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(inset)
-	maxH := bui.MaxHeightForSpec(spec, winW, winH, historyMaxH)
 	rowH, menuPad := theme.HeightControl, theme.MenuPadding
 	estH := float32(44)
 	if len(convs) > 0 {
-		estH = min(float32(len(convs))*rowH+float32(max(len(convs)-1, 0))*theme.Space2+menuPad*2+2, maxH)
-	}
-	pl := bui.ResolvePlacement(spec, menuW, estH, winW, winH)
-	x, y := pl.X, pl.Y
-	scrimBox := ui.Rect{X: panelBox.X, Y: panelBox.Y + headerH, W: panelBox.W, H: max(panelBox.H-headerH, 0)}
-	if fullscreen {
-		// Full-screen mode docks history as a full-height right drawer instead of a small popover.
-		menuW = min(theme.AIHistoryDrawerWidth, max(panelBox.W-2*inset, 1))
-		x = panelBox.X + panelBox.W - menuW - inset
-		y = scrimBox.Y
-		maxH = max(scrimBox.H-inset, 48)
-		rowH = theme.AIHistoryDrawerRowHeight
-		if glassShell {
-			menuPad = theme.GlassShellPad
-		}
+		estH = float32(len(convs))*rowH + float32(max(len(convs)-1, 0))*theme.Space2 + menuPad*2 + 2
 	}
 
-	ui.Overlay(cUI, func() {
-		scrim := ui.Box(cUI.Key("ai-history-scrim")).Absolute().
-			Left(scrimBox.X).Top(scrimBox.Y).Width(scrimBox.W).Height(scrimBox.H).
-			Background(pal.Scrim()).
-			Transition(ui.ElementTransition{
-				Duration: time.Duration(theme.MotionMs) * time.Millisecond,
-				Ease:     ui.EaseOut,
-				Enter:    &ui.Motion{Opacity: 0.01},
-				Exit:     &ui.Motion{},
-			})
-		if scrim.Clicked() {
-			c.mu.Lock()
-			c.historyOpen = false
-			c.mu.Unlock()
-		}
-
-		panel := ui.Column(cUI.Key("ai-history-popover")).Absolute().Left(x).Top(y).
-			Width(menuW).MaxHeight(maxH)
-		if fullscreen {
-			panel.Height(maxH)
-		}
-		panel = panel.Padding(menuPad).Gap(theme.Space2).Clip()
-		if fullscreen {
-			panel.TransformOrigin(1, 0.5).Transition(probeSafeTransition(bui.PopoverSpringTransitionDir(6, 0)))
-		} else {
-			panel.TransformOrigin(pl.OriginX, pl.OriginY).Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
-		}
-		kind := bui.FloatingMenu
-		if fullscreen {
-			kind = bui.FloatingDrawer
-		}
-		panel = bui.FloatingSurface(panel, kind)
+	renderHistoryBody := func(panel ui.Element, innerH float32) {
+		panel.Padding(menuPad).Gap(theme.Space2)
 		type histMenuCursorKey struct{}
 		histCursor := ui.Local(panel, histMenuCursorKey{}, func() int { return -1 })
 		bui.ObserveMenuPointer(cUI, panel, histCursor)
@@ -451,7 +406,6 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 				return
 			}
 		}
-		bui.Probe(panel, "ai-history-list")
 
 		panel.Children(func() {
 			if len(convs) == 0 {
@@ -460,10 +414,6 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 				return
 			}
 
-			innerH := bui.MenuInnerMaxHeight(maxH)
-			if glassShell && fullscreen {
-				innerH -= 2 * (menuPad - theme.MenuPadding)
-			}
 			bui.Scroll(cUI.Key("ai-history-scroll"), &c.historyScroll).
 				FillWidth().MaxHeight(max(innerH, 48)).Children(func() {
 				ui.Column(cUI).FillWidth().Gap(2).Children(func() {
@@ -524,6 +474,66 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 				})
 			})
 		})
+	}
+
+	if !fullscreen {
+		bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
+			ID:            "ai-history-list",
+			Spec:          spec,
+			Width:         menuW,
+			EstHeight:     estH,
+			MaxHeightCap:  historyMaxH,
+			NoPadding:     true,
+			DisableMotion: bui.IsProbeEnabled(),
+			OnClose: func() {
+				c.mu.Lock()
+				c.historyOpen = false
+				c.mu.Unlock()
+			},
+		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
+			renderHistoryBody(panel, layout.InnerMaxHeight)
+		})
+		return
+	}
+
+	// Full-screen mode docks history as a full-height right drawer instead of a small popover.
+	scrimBox := ui.Rect{X: panelBox.X, Y: panelBox.Y + headerH, W: panelBox.W, H: max(panelBox.H-headerH, 0)}
+	menuW = min(theme.AIHistoryDrawerWidth, max(panelBox.W-2*inset, 1))
+	x := panelBox.X + panelBox.W - menuW - inset
+	y := scrimBox.Y
+	maxH := max(scrimBox.H-inset, 48)
+	rowH = theme.AIHistoryDrawerRowHeight
+	if glassShell {
+		menuPad = theme.GlassShellPad
+	}
+
+	ui.Overlay(cUI, func() {
+		scrim := ui.Box(cUI.Key("ai-history-scrim")).Absolute().
+			Left(scrimBox.X).Top(scrimBox.Y).Width(scrimBox.W).Height(scrimBox.H).
+			Background(pal.Scrim()).
+			Transition(ui.ElementTransition{
+				Duration: time.Duration(theme.MotionMs) * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Opacity: 0.01},
+				Exit:     &ui.Motion{},
+			})
+		if scrim.Clicked() {
+			c.mu.Lock()
+			c.historyOpen = false
+			c.mu.Unlock()
+		}
+
+		panel := ui.Column(cUI.Key("ai-history-popover")).Absolute().Left(x).Top(y).
+			Width(menuW).MaxHeight(maxH).Height(maxH).
+			TransformOrigin(1, 0.5).Transition(probeSafeTransition(bui.PopoverSpringTransitionDir(6, 0)))
+		panel = bui.FloatingSurface(panel, bui.FloatingDrawer)
+		bui.Probe(panel, "ai-history-list")
+
+		innerH := bui.MenuInnerMaxHeight(maxH)
+		if glassShell {
+			innerH -= 2 * (menuPad - theme.MenuPadding)
+		}
+		renderHistoryBody(panel, innerH)
 
 		if panel.OverlayShortcut(0, ui.KeyEscape) || (!anchor.PressedInside() && panel.PressedOutside()) {
 			c.mu.Lock()
@@ -695,7 +705,7 @@ func estimateModelListHeight(opts []ModelOption, rowH, gap, padY float32, showGr
 	return h
 }
 
-func isModelOptionSelected(activeKind model.BackendKind, curModel, curProvider, normPrimary, optValue string) bool {
+func isModelOptionSelected(activeKind model.BackendKind, curModel, curProvider, normPrimary, optValue string, allOptions ...ModelOption) bool {
 	if curModel == optValue {
 		return true
 	}
@@ -703,17 +713,42 @@ func isModelOptionSelected(activeKind model.BackendKind, curModel, curProvider, 
 		return false
 	}
 	curProv, curPure := splitProviderModelRef(strings.TrimSpace(curModel))
-	if curProv == "" {
-		curProv = strings.TrimSpace(curProvider)
-	}
-	if curProv == "" {
-		curProv = normPrimary
-	}
 	optProv, optPure := splitProviderModelRef(optValue)
-	if optProv == "" {
-		optProv = normPrimary
+	if curPure == "" || curPure != optPure {
+		return false
 	}
-	return curPure != "" && curPure == optPure && curProv == optProv
+	effCurProv := curProv
+	if effCurProv == "" {
+		effCurProv = strings.TrimSpace(curProvider)
+	}
+	if effCurProv == "" {
+		effCurProv = normPrimary
+	}
+	effOptProv := optProv
+	if effOptProv == "" {
+		effOptProv = normPrimary
+	}
+	if effCurProv == effOptProv {
+		return true
+	}
+	// Fallback: when stored curModel has no provider:: prefix and effCurProv+curPure
+	// does not match any option in allOptions, match by exact pure model name.
+	if curProv == "" && len(allOptions) > 0 {
+		for _, o := range allOptions {
+			if o.Value == curModel {
+				return false
+			}
+			op, om := splitProviderModelRef(o.Value)
+			if op == "" {
+				op = normPrimary
+			}
+			if om == curPure && op == effCurProv {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func needsModelLabelTooltip(label string) bool {
@@ -735,6 +770,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	mStatus := c.modelStatus[selected]
 	curModel := c.effectiveBackendModelLocked(selected)
 	curThinking := c.backendThinkingLocked(selected)
+	curProvider := strings.TrimSpace(c.providerCfg.Provider)
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	c.mu.RUnlock()
 
@@ -856,7 +892,6 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 	overhead := headerH + footerH + sepW
 	effectiveListH := min(listMaxH, max(maxH-overhead, 64))
 	popH := min(effectiveListH+overhead, maxH)
-	pl := bui.ResolvePlacement(spec, popW, popH, winW, winH)
 
 	showTopBackendTabs := isMultiBackend && !showLeftRail
 	allContentH := estimateModelListHeight(models, rowH, listGap, listPadY, distinctModelGroups(models) >= 2)
@@ -931,354 +966,356 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		}
 	}
 
-	ui.Overlay(cUI, func() {
-		panel := ui.Row(cUI.Key("ai-agent-deck")).Absolute().Left(pl.X).Top(pl.Y).
-			Width(popW).Height(popH).AlignItems(ui.Stretch).Clip().
-			TransformOrigin(pl.OriginX, pl.OriginY).
-			Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
-		panel = bui.FloatingSurface(panel, bui.FloatingPopover)
-		bui.Probe(panel, "ai-deck")
-
+	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
+		ID:            "ai-deck",
+		Spec:          spec,
+		Width:         popW,
+		EstHeight:     popH,
+		MaxHeightCap:  max(winH-16, bui.MinScrollHeight),
+		NoPadding:     true,
+		FixedHeight:   true,
+		DisableMotion: bui.IsProbeEnabled(),
+		OnClose: func() {
+			c.mu.Lock()
+			c.deckOpen = false
+			c.mu.Unlock()
+		},
+	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			// 1. Left full-height tinted glass rail (only when multiple configured backends exist).
-			if showLeftRail {
-				railBG := ais.RailBG
-				if glassShell {
-					railBG = g.SegmentTrackBG
-				}
-				rail := ui.Column(cUI).Width(44).Shrink(0).Background(railBG).
-					Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
-					AlignItems(ui.Center).
-					BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
-				rail.Children(func() {
-					for _, kind := range visible {
-						renderBackendTab(kind, theme.HeightControl, theme.IconAction)
+			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+				// 1. Left full-height rail (only when multiple configured backends exist).
+				if showLeftRail {
+					rail := ui.Column(cUI).Width(44).Shrink(0).
+						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
+						AlignItems(ui.Center).
+						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
+					if !glassShell {
+						rail.Background(ais.RailBG)
 					}
-				})
-			}
-
-			centerCol := ui.Column(cUI).Grow(1).MinWidth(0)
-			type deckModelCursorKey struct{}
-			deckCursor := ui.Local(centerCol, deckModelCursorKey{}, func() int { return -1 })
-			bui.ObserveMenuPointer(cUI, centerCol, deckCursor)
-			if *deckCursor >= len(filtered) {
-				*deckCursor = len(filtered) - 1
-			}
-			centerCol.Children(func() {
-				// 2. Header: optional search input + narrow multi-backend tabs + refresh/settings.
-				ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
-					BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-					if showSearch {
-						icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
-						q := search
-						sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
-							Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-							CaretColor(pal.Accent).CaretWidth(2).
-							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
-							Bind(&c.deckSearchHandle).AutoFocus()
-						bui.Probe(sInput, "ai-deck-search")
-						if sInput.Changed() {
-							*deckCursor = 0
-							c.deckScroll.Y = 0
-							lowQ = strings.TrimSpace(q)
-							filtered = filterDeckModels(lowQ)
-							c.mu.Lock()
-							c.deckSearch = q
-							c.mu.Unlock()
+					rail.Children(func() {
+						for _, kind := range visible {
+							renderBackendTab(kind, theme.HeightControl, theme.IconAction)
 						}
-						sInput.OnTextKey(func(k ui.TextKey) bool {
-							switch k.Key {
-							case ui.KeyEscape:
+					})
+				}
+
+				centerCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				type deckModelCursorKey struct{}
+				deckCursor := ui.Local(centerCol, deckModelCursorKey{}, func() int { return -1 })
+				bui.ObserveMenuPointer(cUI, centerCol, deckCursor)
+				if *deckCursor >= len(filtered) {
+					*deckCursor = len(filtered) - 1
+				}
+				centerCol.Children(func() {
+					// 2. Header: optional search input + narrow multi-backend tabs + refresh/settings.
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
+						BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+						if showSearch {
+							icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
+							q := search
+							sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
+								Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+								CaretColor(pal.Accent).CaretWidth(2).
+								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
+								Bind(&c.deckSearchHandle).AutoFocus()
+							bui.Probe(sInput, "ai-deck-search")
+							if sInput.Changed() {
+								*deckCursor = 0
+								c.deckScroll.Y = 0
+								lowQ = strings.TrimSpace(q)
+								filtered = filterDeckModels(lowQ)
+								c.mu.Lock()
+								c.deckSearch = q
+								c.mu.Unlock()
+							}
+							sInput.OnTextKey(func(k ui.TextKey) bool {
+								switch k.Key {
+								case ui.KeyEscape:
+									c.mu.Lock()
+									c.deckOpen = false
+									c.mu.Unlock()
+									return true
+								case ui.KeyDown:
+									if len(filtered) > 0 {
+										*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
+									}
+									return true
+								case ui.KeyUp:
+									if len(filtered) > 0 {
+										if *deckCursor <= 0 {
+											*deckCursor = len(filtered) - 1
+										} else {
+											*deckCursor--
+										}
+									}
+									return true
+								case ui.KeyEnter:
+									if *deckCursor >= 0 && *deckCursor < len(filtered) {
+										pickVal := filtered[*deckCursor].Value
+										c.mu.Lock()
+										if c.isConvStreamingLocked(c.currentID) {
+											c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
+										} else {
+											_ = c.setBackendModelLocked(selected, pickVal)
+											c.deckOpen = false
+										}
+										c.mu.Unlock()
+										return true
+									}
+								}
+								return false
+							})
+						} else {
+							hdrTitle := backendLabel(selected)
+							if len(visible) == 0 {
+								hdrTitle = theme.Tr("模型", "Models")
+							}
+							ui.Text(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						}
+
+						ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+							if showTopBackendTabs {
+								for _, kind := range visible {
+									renderBackendTab(kind, tabSz, tabIco)
+								}
+								ui.Box(cUI).Size(sepW, 14).Shrink(0).Margin(0, 3).Background(sepCol)
+							}
+
+							isLoading := mStatus == "loading"
+							refLbl := theme.Tr("刷新模型列表", "Refresh models")
+							if isLoading {
+								refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
+							}
+							refBtn := ui.ButtonBase(cUI.Key("ai-deck-refresh")).Size(tabSz, tabSz).Shrink(0).Center().
+								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(isLoading).DimDisabled(false).Label(refLbl)
+							if isLoading {
+								refBtn.Cursor(ui.CursorDefault)
+							}
+							bui.Tooltip(cUI, refBtn, refLbl)
+							refHov := !isLoading && refBtn.Hovered()
+							refPrs := !isLoading && refBtn.Pressed()
+							refBG := ui.Transparent
+							if refPrs {
+								refBG = ais.SelectedBG
+							} else if refHov {
+								refBG = ais.HoverBG
+							}
+							if glassShell && (refHov || refPrs) {
+								bui.GlassControlSurface(refBtn, refHov, refPrs, false).Radius(theme.RadiusListG)
+							} else {
+								bui.AnimateSurfaceColors(refBtn, refBG, ui.Transparent, false)
+							}
+							bui.TactileButton(refBtn, refHov, refPrs, false)
+							bui.Probe(refBtn, "ai-deck-refresh")
+							refBtn.Children(func() {
+								if isLoading {
+									ui.Spinner(cUI).FontSize(tabIco).TextColor(pal.Accent)
+								} else {
+									icCol := pal.Placeholder
+									if refHov || refPrs {
+										icCol = pal.Text
+									}
+									icons.DrawAnimated(cUI, icons.Refresh, tabIco, pal.DuoIconColors(icCol), refHov || refPrs)
+								}
+							})
+							if refBtn.Clicked() && !isLoading {
+								c.forceRefreshModelsAsync(selected)
+							}
+
+							setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
+							setBtn := ui.ButtonBase(cUI.Key("ai-deck-settings")).Size(tabSz, tabSz).Shrink(0).Center().
+								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(setLbl)
+							bui.Tooltip(cUI, setBtn, setLbl)
+							setHov := setBtn.Hovered()
+							setPrs := setBtn.Pressed()
+							setBG := ui.Transparent
+							if setPrs {
+								setBG = ais.SelectedBG
+							} else if setHov {
+								setBG = ais.HoverBG
+							}
+							if glassShell && (setHov || setPrs) {
+								bui.GlassControlSurface(setBtn, setHov, setPrs, false).Radius(theme.RadiusListG)
+							} else {
+								bui.AnimateSurfaceColors(setBtn, setBG, ui.Transparent, false)
+							}
+							bui.TactileButton(setBtn, setHov, setPrs, false)
+							bui.Probe(setBtn, "ai-deck-settings")
+							setBtn.Children(func() {
+								icCol := pal.Placeholder
+								if setHov || setPrs {
+									icCol = pal.Text
+								}
+								icons.DrawAnimated(cUI, icons.Sliders, tabIco, pal.DuoIconColors(icCol), setHov || setPrs)
+							})
+							if setBtn.Clicked() {
 								c.mu.Lock()
 								c.deckOpen = false
 								c.mu.Unlock()
-								return true
-							case ui.KeyDown:
-								if len(filtered) > 0 {
-									*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
-								}
-								return true
-							case ui.KeyUp:
-								if len(filtered) > 0 {
-									if *deckCursor <= 0 {
-										*deckCursor = len(filtered) - 1
-									} else {
-										*deckCursor--
-									}
-								}
-								return true
-							case ui.KeyEnter:
-								if *deckCursor >= 0 && *deckCursor < len(filtered) {
-									pickVal := filtered[*deckCursor].Value
-									c.mu.Lock()
-									if c.isConvStreamingLocked(c.currentID) {
-										c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
-									} else {
-										_ = c.setBackendModelLocked(selected, pickVal)
-										c.deckOpen = false
-									}
-									c.mu.Unlock()
-									return true
+								if c.host != nil {
+									c.host.OpenSettings("ai")
 								}
 							}
-							return false
 						})
-					} else {
-						hdrTitle := backendLabel(selected)
+					})
+
+					// 3. Model list (aligned flush with group titles, trailing check for active model).
+					deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
+						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(listGap)
+					if glassShell {
+						if mask, ok := theme.GlassScrollEdgeMask(c.deckScroll.Y > 0.5, c.deckScroll.Y < c.deckScroll.MaxY-0.5, effectiveListH); ok {
+							deckList.MaskLinearGradient(mask)
+						}
+					}
+					deckList.Children(func() {
+						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8, 48)
 						if len(visible) == 0 {
-							hdrTitle = theme.Tr("模型", "Models")
+							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							})
+							return
 						}
-						ui.Text(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					}
-
-					ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-						if showTopBackendTabs {
-							for _, kind := range visible {
-								renderBackendTab(kind, tabSz, tabIco)
-							}
-							ui.Box(cUI).Size(sepW, 14).Shrink(0).Margin(0, 3).Background(sepCol)
+						if len(models) == 0 && mStatus == "loading" {
+							renderDeckModelSkeleton(cUI, pal, rowH, rowPX, listGap, min(maxRows, 6))
+							return
 						}
-
-						isLoading := mStatus == "loading"
-						refLbl := theme.Tr("刷新模型列表", "Refresh models")
-						if isLoading {
-							refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
-						}
-						refBtn := ui.ButtonBase(cUI.Key("ai-deck-refresh")).Size(tabSz, tabSz).Shrink(0).Center().
-							Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(isLoading).DimDisabled(false).Label(refLbl)
-						if isLoading {
-							refBtn.Cursor(ui.CursorDefault)
-						}
-						bui.Tooltip(cUI, refBtn, refLbl)
-						refHov := !isLoading && refBtn.Hovered()
-						refPrs := !isLoading && refBtn.Pressed()
-						refBG := ui.Transparent
-						if refPrs {
-							refBG = ais.SelectedBG
-						} else if refHov {
-							refBG = ais.HoverBG
-						}
-						if glassShell && (refHov || refPrs) {
-							bui.GlassControlSurface(refBtn, refHov, refPrs, false).Radius(theme.RadiusListG)
-						} else {
-							bui.AnimateSurfaceColors(refBtn, refBG, ui.Transparent, false)
-						}
-						bui.TactileButton(refBtn, refHov, refPrs, false)
-						bui.Probe(refBtn, "ai-deck-refresh")
-						refBtn.Children(func() {
-							if isLoading {
-								ui.Spinner(cUI).FontSize(tabIco).TextColor(pal.Accent)
-							} else {
-								icCol := pal.Placeholder
-								if refHov || refPrs {
-									icCol = pal.Text
-								}
-								icons.DrawAnimated(cUI, icons.Refresh, tabIco, pal.DuoIconColors(icCol), refHov || refPrs)
-							}
-						})
-						if refBtn.Clicked() && !isLoading {
-							c.forceRefreshModelsAsync(selected)
-						}
-
-						setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
-						setBtn := ui.ButtonBase(cUI.Key("ai-deck-settings")).Size(tabSz, tabSz).Shrink(0).Center().
-							Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(setLbl)
-						bui.Tooltip(cUI, setBtn, setLbl)
-						setHov := setBtn.Hovered()
-						setPrs := setBtn.Pressed()
-						setBG := ui.Transparent
-						if setPrs {
-							setBG = ais.SelectedBG
-						} else if setHov {
-							setBG = ais.HoverBG
-						}
-						if glassShell && (setHov || setPrs) {
-							bui.GlassControlSurface(setBtn, setHov, setPrs, false).Radius(theme.RadiusListG)
-						} else {
-							bui.AnimateSurfaceColors(setBtn, setBG, ui.Transparent, false)
-						}
-						bui.TactileButton(setBtn, setHov, setPrs, false)
-						bui.Probe(setBtn, "ai-deck-settings")
-						setBtn.Children(func() {
-							icCol := pal.Placeholder
-							if setHov || setPrs {
-								icCol = pal.Text
-							}
-							icons.DrawAnimated(cUI, icons.Sliders, tabIco, pal.DuoIconColors(icCol), setHov || setPrs)
-						})
-						if setBtn.Clicked() {
-							c.mu.Lock()
-							c.deckOpen = false
-							c.mu.Unlock()
-							if c.host != nil {
-								c.host.OpenSettings("ai")
-							}
-						}
-					})
-				})
-
-				// 3. Model list (aligned flush with group titles, trailing check for active model).
-				deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
-					Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(listGap)
-				if glassShell {
-					if mask, ok := theme.GlassScrollEdgeMask(c.deckScroll.Y > 0.5, c.deckScroll.Y < c.deckScroll.MaxY-0.5, effectiveListH); ok {
-						deckList.MaskLinearGradient(mask)
-					}
-				}
-				deckList.Children(func() {
-					emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8, 48)
-					if len(visible) == 0 {
-						ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
-							ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
-						return
-					}
-					if len(models) == 0 && mStatus == "loading" {
-						renderDeckModelSkeleton(cUI, pal, rowH, rowPX, listGap, min(maxRows, 6))
-						return
-					}
-					if len(filtered) == 0 {
-						msg := theme.Tr("暂无可选模型", "No models available")
-						if lowQ != "" {
-							msg = theme.Tr("无匹配模型", "No matching models")
-						} else if strings.HasPrefix(mStatus, "error:") {
-							msg = theme.Tr("无法获取模型", "Models unavailable")
-						}
-						ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
-							ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
-						return
-					}
-					showGroups := distinctModelGroups(filtered) >= 2
-					lastGroup := ""
-					for idx, m := range filtered {
-						if showGroups {
-							if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
-								lastGroup = grp
-								renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
-							}
-						}
-						active := isModelOptionSelected(selected, curModel, "", normPrimary, m.Value)
-						highlighted := idx == *deckCursor
-						mID := fmt.Sprintf("ai-model-%d", idx)
-						row := ui.ButtonBase(cUI.Key(mID)).FillWidth().MinWidth(0).Height(rowH).PaddingX(rowPX).Gap(theme.Space8).
-							AlignItems(ui.Center).Radius(theme.RadiusMD).
-							Cursor(ui.CursorPointer).Label(m.Label).
-							Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
-						if needsModelLabelTooltip(m.Label) {
-							bui.Tooltip(cUI, row, m.Label)
-						}
-						bui.RevealOnHighlight(row, highlighted)
-						hovered := highlighted || (*deckCursor < 0 && row.Hovered())
-						pressed := row.Pressed()
-						bg := ui.Transparent
-						if active || pressed {
-							bg = ais.SelectedBG
-						} else if hovered {
-							bg = ais.HoverBG
-						}
-						if glassShell && active {
-							bui.GlassListSelectedSurface(row)
-						} else {
-							bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-							if glassShell {
-								row.Radius(theme.RadiusListG)
-							}
-						}
-						bui.TactileCard(row, hovered, pressed, false, false)
-						bui.Probe(row, mID)
-						row.Children(func() {
-							fw := theme.WeightRegular
-							if active {
-								fw = theme.WeightControl
-							}
-							var marks [][2]int
+						if len(filtered) == 0 {
+							msg := theme.Tr("暂无可选模型", "No models available")
 							if lowQ != "" {
-								marks = fuzzy.HighlightRanges(m.Label, lowQ)
+								msg = theme.Tr("无匹配模型", "No matching models")
+							} else if strings.HasPrefix(mStatus, "error:") {
+								msg = theme.Tr("无法获取模型", "Models unavailable")
 							}
-							bui.HighlightedTextMiddle(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
-							if active {
-								ui.Box(cUI).Shrink(0).Center().Children(func() {
-									icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), active)
-								})
-							}
-						})
-						if row.Clicked() {
-							c.mu.Lock()
-							if c.isConvStreamingLocked(c.currentID) {
-								c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
-							} else {
-								_ = c.setBackendModelLocked(selected, m.Value)
-								c.deckOpen = false
-							}
-							c.mu.Unlock()
+							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							})
+							return
 						}
-					}
-				})
-
-				// 4. Footer: Plan B thinking level bar (icon + 3 equal buttons).
-				ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
-					BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
-					thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-					bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
-					thinkTip.Children(func() {
-						icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-					})
-					ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-						for _, lv := range []struct{ id, label string }{
-							{"low", "Low"},
-							{"medium", "Medium"},
-							{"high", "High"},
-						} {
-							level := lv.id
-							isAct := curThinking == level || (curThinking == "" && level == "high")
-							btnID := "ai-thinking-" + level
-							btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
-								Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.label)
-							hovered := btn.Hovered()
-							pressed := btn.Pressed()
+						showGroups := distinctModelGroups(filtered) >= 2
+						lastGroup := ""
+						for idx, m := range filtered {
+							if showGroups {
+								if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
+									lastGroup = grp
+									renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
+								}
+							}
+							active := isModelOptionSelected(selected, curModel, curProvider, normPrimary, m.Value, models...)
+							highlighted := idx == *deckCursor
+							mID := fmt.Sprintf("ai-model-%d", idx)
+							row := ui.ButtonBase(cUI.Key(mID)).FillWidth().MinWidth(0).Height(rowH).PaddingX(rowPX).Gap(theme.Space8).
+								AlignItems(ui.Center).Radius(theme.RadiusMD).
+								Cursor(ui.CursorPointer).Label(m.Label).
+								Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
+							if needsModelLabelTooltip(m.Label) {
+								bui.Tooltip(cUI, row, m.Label)
+							}
+							bui.RevealOnHighlight(row, highlighted)
+							hovered := highlighted || (*deckCursor < 0 && row.Hovered())
+							pressed := row.Pressed()
 							bg := ui.Transparent
-							if isAct || pressed {
+							if active || pressed {
 								bg = ais.SelectedBG
 							} else if hovered {
 								bg = ais.HoverBG
 							}
-							if glassShell && isAct {
-								bui.GlassListSelectedSurface(btn)
+							if glassShell && active {
+								bui.GlassListSelectedSurface(row)
 							} else {
-								bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 								if glassShell {
-									btn.Radius(theme.RadiusListG)
+									row.Radius(theme.RadiusListG)
 								}
 							}
-							bui.TactileButton(btn, hovered, pressed, false)
-							bui.Probe(btn, btnID)
-							btn.Children(func() {
-								col := pal.TextSecondary
+							bui.TactileCard(row, hovered, pressed, false, false)
+							bui.Probe(row, mID)
+							row.Children(func() {
 								fw := theme.WeightRegular
-								if isAct {
-									col, fw = pal.Text, theme.WeightControl
-								} else if hovered || pressed {
-									col = pal.Text
+								if active {
+									fw = theme.WeightControl
 								}
-								ui.Text(cUI, lv.label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+								var marks [][2]int
+								if lowQ != "" {
+									marks = fuzzy.HighlightRanges(m.Label, lowQ)
+								}
+								bui.HighlightedTextMiddle(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+								if active {
+									ui.Box(cUI).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), active)
+									})
+								}
 							})
-							if btn.Clicked() {
+							if row.Clicked() {
 								c.mu.Lock()
-								_ = c.setBackendThinkingLocked(selected, level)
+								if c.isConvStreamingLocked(c.currentID) {
+									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
+								} else {
+									_ = c.setBackendModelLocked(selected, m.Value)
+									c.deckOpen = false
+								}
 								c.mu.Unlock()
 							}
 						}
 					})
+
+					// 4. Footer: Plan B thinking level bar (icon + 3 equal buttons).
+					ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+						BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+						thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
+						bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+						thinkTip.Children(func() {
+							icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+						})
+						ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+							for _, lv := range []struct{ id, label string }{
+								{"low", "Low"},
+								{"medium", "Medium"},
+								{"high", "High"},
+							} {
+								level := lv.id
+								isAct := curThinking == level || (curThinking == "" && level == "high")
+								btnID := "ai-thinking-" + level
+								btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
+									Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.label)
+								hovered := btn.Hovered()
+								pressed := btn.Pressed()
+								bg := ui.Transparent
+								if isAct || pressed {
+									bg = ais.SelectedBG
+								} else if hovered {
+									bg = ais.HoverBG
+								}
+								if glassShell && isAct {
+									bui.GlassListSelectedSurface(btn)
+								} else {
+									bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+									if glassShell {
+										btn.Radius(theme.RadiusListG)
+									}
+								}
+								bui.TactileButton(btn, hovered, pressed, false)
+								bui.Probe(btn, btnID)
+								btn.Children(func() {
+									col := pal.TextSecondary
+									fw := theme.WeightRegular
+									if isAct {
+										col, fw = pal.Text, theme.WeightControl
+									} else if hovered || pressed {
+										col = pal.Text
+									}
+									ui.Text(cUI, lv.label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+								})
+								if btn.Clicked() {
+									c.mu.Lock()
+									_ = c.setBackendThinkingLocked(selected, level)
+									c.mu.Unlock()
+								}
+							}
+						})
+					})
 				})
 			})
 		})
-
-		if panel.OverlayShortcut(0, ui.KeyEscape) || (!anchor.PressedInside() && panel.PressedOutside()) {
-			c.mu.Lock()
-			c.deckOpen = false
-			c.mu.Unlock()
-		}
 	})
 }
 
@@ -3138,7 +3175,6 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 	spec := bui.PlaceAbove(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(6).WithMargin(8)
 	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
 	popH := min(targetH, maxH)
-	pl := bui.ResolvePlacement(spec, popW, popH, winW, winH)
 
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
@@ -3212,300 +3248,233 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 		}
 	}
 
-	ui.Overlay(cUI, func() {
-		panel := ui.Row(cUI.Key("annotation-model-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(popW).Height(popH).
-			AlignItems(ui.Stretch).Clip().
-			TransformOrigin(pl.OriginX, pl.OriginY).
-			Transition(probeSafeTransition(bui.PopoverTransitionForPlacement(pl)))
-		panel = bui.FloatingSurface(panel, bui.FloatingMenu)
-		bui.Probe(panel, "annotation-model-menu")
-
+	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
+		ID:            "annotation-model-menu",
+		Spec:          spec,
+		Width:         popW,
+		EstHeight:     targetH,
+		MaxHeightCap:  targetH,
+		NoPadding:     true,
+		FixedHeight:   true,
+		DisableMotion: bui.IsProbeEnabled(),
+		OnClose: func() {
+			c.mu.Lock()
+			c.annotMenuOpen = false
+			c.mu.Unlock()
+		},
+	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			// 1. Left full-height tinted glass rail (only when multiple backends are configured).
-			if showLeftRail {
-				railBG := ais.RailBG
-				if glassShell {
-					railBG = g.SegmentTrackBG
-				}
-				rail := ui.Column(cUI).Width(44).Shrink(0).Background(railBG).
-					Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
-					AlignItems(ui.Center).
-					BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
-				rail.Children(func() {
-					for _, b := range configuredOrder {
-						renderBackendBtn(b)
+			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+				// 1. Left full-height rail (only when multiple backends are configured).
+				if showLeftRail {
+					rail := ui.Column(cUI).Width(44).Shrink(0).
+						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
+						AlignItems(ui.Center).
+						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
+					if !glassShell {
+						rail.Background(ais.RailBG)
 					}
-				})
-			}
-
-			// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
-			annotCol := ui.Column(cUI).Grow(1).MinWidth(0)
-			type annotModelCursorKey struct{}
-			annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
-			bui.ObserveMenuPointer(cUI, annotCol, annotCursor)
-			type indexedAnnotChoice struct {
-				idx   int
-				opt   ModelOption
-				score int
-			}
-			type annotFilterCacheKey struct{}
-			type annotFilterCache struct {
-				valid    bool
-				query    string
-				count    int
-				hash     uint64
-				filtered []indexedAnnotChoice
-			}
-			annotCache := ui.Local(annotCol, annotFilterCacheKey{}, func() annotFilterCache { return annotFilterCache{} })
-			filterAnnotChoices := func(rawQ string) []indexedAnnotChoice {
-				q := strings.TrimSpace(rawQ)
-				mh := hashModelOptions64(choices)
-				if annotCache.valid && annotCache.query == q && annotCache.count == len(choices) && annotCache.hash == mh {
-					return annotCache.filtered
-				}
-				var out []indexedAnnotChoice
-				for idx, m := range choices {
-					if q == "" {
-						out = append(out, indexedAnnotChoice{idx: idx, opt: m})
-					} else if sc, ok := fuzzy.Score(q, []string{m.Label, m.Value}, []string{m.Group}, true); ok {
-						out = append(out, indexedAnnotChoice{idx: idx, opt: m, score: sc})
-					}
-				}
-				if q != "" {
-					sort.SliceStable(out, func(i, j int) bool {
-						return out[i].score > out[j].score
-					})
-				}
-				*annotCache = annotFilterCache{
-					valid: true, query: q, count: len(choices), hash: mh, filtered: out,
-				}
-				return out
-			}
-			filteredAnnot := filterAnnotChoices(query)
-			if *annotCursor >= len(filteredAnnot) {
-				*annotCursor = len(filteredAnnot) - 1
-			}
-			annotCol.Children(func() {
-				if isMultiBackend && !showLeftRail {
-					ui.Row(cUI).FillWidth().MinWidth(0).Height(topRailH).PaddingX(theme.Space6).Gap(theme.Space4).
-						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+					rail.Children(func() {
 						for _, b := range configuredOrder {
 							renderBackendBtn(b)
 						}
 					})
 				}
 
-				if showSearch {
-					ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
-						AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
-						icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-						in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
-							Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
-							CaretColor(pal.Accent).CaretWidth(2).
-							Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
-						bui.Probe(in, "annotation-model-search")
-						if in.Changed() {
-							*annotCursor = 0
-							c.annotMenuScroll.Y = 0
-							query = strings.TrimSpace(c.annotMenuSearch)
-							filteredAnnot = filterAnnotChoices(query)
+				// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
+				annotCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				type annotModelCursorKey struct{}
+				annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
+				bui.ObserveMenuPointer(cUI, annotCol, annotCursor)
+				type indexedAnnotChoice struct {
+					idx   int
+					opt   ModelOption
+					score int
+				}
+				type annotFilterCacheKey struct{}
+				type annotFilterCache struct {
+					valid    bool
+					query    string
+					count    int
+					hash     uint64
+					filtered []indexedAnnotChoice
+				}
+				annotCache := ui.Local(annotCol, annotFilterCacheKey{}, func() annotFilterCache { return annotFilterCache{} })
+				filterAnnotChoices := func(rawQ string) []indexedAnnotChoice {
+					q := strings.TrimSpace(rawQ)
+					mh := hashModelOptions64(choices)
+					if annotCache.valid && annotCache.query == q && annotCache.count == len(choices) && annotCache.hash == mh {
+						return annotCache.filtered
+					}
+					var out []indexedAnnotChoice
+					for idx, m := range choices {
+						if q == "" {
+							out = append(out, indexedAnnotChoice{idx: idx, opt: m})
+						} else if sc, ok := fuzzy.Score(q, []string{m.Label, m.Value}, []string{m.Group}, true); ok {
+							out = append(out, indexedAnnotChoice{idx: idx, opt: m, score: sc})
 						}
-						in.OnTextKey(func(k ui.TextKey) bool {
-							switch k.Key {
-							case ui.KeyEscape:
-								c.mu.Lock()
-								c.annotMenuOpen = false
-								c.mu.Unlock()
-								return true
-							case ui.KeyDown:
-								if len(filteredAnnot) > 0 {
-									*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
-								}
-								return true
-							case ui.KeyUp:
-								if len(filteredAnnot) > 0 {
-									if *annotCursor <= 0 {
-										*annotCursor = len(filteredAnnot) - 1
-									} else {
-										*annotCursor--
-									}
-								}
-								return true
-							case ui.KeyEnter:
-								if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
-									pickVal := filteredAnnot[*annotCursor].opt.Value
+					}
+					if q != "" {
+						sort.SliceStable(out, func(i, j int) bool {
+							return out[i].score > out[j].score
+						})
+					}
+					*annotCache = annotFilterCache{
+						valid: true, query: q, count: len(choices), hash: mh, filtered: out,
+					}
+					return out
+				}
+				filteredAnnot := filterAnnotChoices(query)
+				if *annotCursor >= len(filteredAnnot) {
+					*annotCursor = len(filteredAnnot) - 1
+				}
+				annotCol.Children(func() {
+					if isMultiBackend && !showLeftRail {
+						ui.Row(cUI).FillWidth().MinWidth(0).Height(topRailH).PaddingX(theme.Space6).Gap(theme.Space4).
+							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+							for _, b := range configuredOrder {
+								renderBackendBtn(b)
+							}
+						})
+					}
+
+					if showSearch {
+						ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
+							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+							icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+							in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
+								Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+								CaretColor(pal.Accent).CaretWidth(2).
+								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
+							bui.Probe(in, "annotation-model-search")
+							if in.Changed() {
+								*annotCursor = 0
+								c.annotMenuScroll.Y = 0
+								query = strings.TrimSpace(c.annotMenuSearch)
+								filteredAnnot = filterAnnotChoices(query)
+							}
+							in.OnTextKey(func(k ui.TextKey) bool {
+								switch k.Key {
+								case ui.KeyEscape:
 									c.mu.Lock()
-									next := c.annotCfg
-									next.Backend = activeKind
-									if activeKind == model.BackendBuiltin {
-										if prov, _ := splitProviderModelRef(pickVal); prov != "" {
-											next.Provider = prov
-										} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
-											next.Provider = np
-										}
-									} else {
-										next.Provider = ""
-									}
-									next.Model = pickVal
-									_ = c.saveAnnotationConfigLocked(next)
 									c.annotMenuOpen = false
 									c.mu.Unlock()
 									return true
+								case ui.KeyDown:
+									if len(filteredAnnot) > 0 {
+										*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
+									}
+									return true
+								case ui.KeyUp:
+									if len(filteredAnnot) > 0 {
+										if *annotCursor <= 0 {
+											*annotCursor = len(filteredAnnot) - 1
+										} else {
+											*annotCursor--
+										}
+									}
+									return true
+								case ui.KeyEnter:
+									if *annotCursor >= 0 && *annotCursor < len(filteredAnnot) {
+										pickVal := filteredAnnot[*annotCursor].opt.Value
+										c.mu.Lock()
+										next := c.annotCfg
+										next.Backend = activeKind
+										if activeKind == model.BackendBuiltin {
+											if prov, _ := splitProviderModelRef(pickVal); prov != "" {
+												next.Provider = prov
+											} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
+												next.Provider = np
+											}
+										} else {
+											next.Provider = ""
+										}
+										next.Model = pickVal
+										_ = c.saveAnnotationConfigLocked(next)
+										c.annotMenuOpen = false
+										c.mu.Unlock()
+										return true
+									}
+								}
+								return false
+							})
+							isAnnotLoading := status == "loading"
+							annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
+							if isAnnotLoading {
+								annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
+							}
+							annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
+								ID:       "annotation-model-refresh",
+								Label:    annotRefTip,
+								Tooltip:  annotRefTip,
+								Variant:  bui.IconPlain,
+								Size:     26,
+								IconSize: theme.IconInline,
+								Loading:  isAnnotLoading,
+							})
+							if annotRefBtn.Clicked() && !isAnnotLoading {
+								c.forceRefreshAnnotationModelsAsync(activeKind)
+							}
+						})
+					}
+
+					models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
+						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
+					if glassShell {
+						if mask, ok := theme.GlassScrollEdgeMask(c.annotMenuScroll.Y > 0.5, c.annotMenuScroll.Y < c.annotMenuScroll.MaxY-0.5, scrollH); ok {
+							models.MaskLinearGradient(mask)
+						}
+					}
+					models.Children(func() {
+						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8, 48)
+						if len(configuredOrder) == 0 {
+							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							})
+							return
+						}
+						if len(filteredAnnot) == 0 {
+							msg := theme.Tr("暂无可选模型", "No models available")
+							if status == "loading" {
+								msg = theme.Tr("正在获取模型…", "Loading models…")
+							} else if query != "" && len(choices) > 0 {
+								msg = theme.Tr("无匹配模型", "No matching models")
+							} else if strings.HasPrefix(status, "error:") {
+								msg = theme.Tr("无法获取模型", "Models unavailable")
+							}
+							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							})
+							return
+						}
+
+						filteredOpts := make([]ModelOption, len(filteredAnnot))
+						for i, entry := range filteredAnnot {
+							filteredOpts[i] = entry.opt
+						}
+						showGroupHeaders := distinctModelGroups(filteredOpts) >= 2
+						lastGroup := ""
+						for pos, entry := range filteredAnnot {
+							if showGroupHeaders {
+								if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
+									lastGroup = group
+									renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
 								}
 							}
-							return false
-						})
-						isAnnotLoading := status == "loading"
-						annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
-						if isAnnotLoading {
-							annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
-						}
-						annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
-							ID:       "annotation-model-refresh",
-							Label:    annotRefTip,
-							Tooltip:  annotRefTip,
-							Variant:  bui.IconPlain,
-							Size:     26,
-							IconSize: theme.IconInline,
-							Loading:  isAnnotLoading,
-						})
-						if annotRefBtn.Clicked() && !isAnnotLoading {
-							c.forceRefreshAnnotationModelsAsync(activeKind)
-						}
-					})
-				}
 
-				models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
-					Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
-				if glassShell {
-					if mask, ok := theme.GlassScrollEdgeMask(c.annotMenuScroll.Y > 0.5, c.annotMenuScroll.Y < c.annotMenuScroll.MaxY-0.5, scrollH); ok {
-						models.MaskLinearGradient(mask)
-					}
-				}
-				models.Children(func() {
-					emptyAnnotH := max(scrollH-theme.Space6-theme.Space8, 48)
-					if len(configuredOrder) == 0 {
-						ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
-							ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
-						return
-					}
-					if len(filteredAnnot) == 0 {
-						msg := theme.Tr("暂无可选模型", "No models available")
-						if status == "loading" {
-							msg = theme.Tr("正在获取模型…", "Loading models…")
-						} else if query != "" && len(choices) > 0 {
-							msg = theme.Tr("无匹配模型", "No matching models")
-						} else if strings.HasPrefix(status, "error:") {
-							msg = theme.Tr("无法获取模型", "Models unavailable")
-						}
-						ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
-							ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-						})
-						return
-					}
-
-					filteredOpts := make([]ModelOption, len(filteredAnnot))
-					for i, entry := range filteredAnnot {
-						filteredOpts[i] = entry.opt
-					}
-					showGroupHeaders := distinctModelGroups(filteredOpts) >= 2
-					lastGroup := ""
-					for pos, entry := range filteredAnnot {
-						if showGroupHeaders {
-							if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
-								lastGroup = group
-								renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
+							idx, opt := entry.idx, entry.opt
+							isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value, choices...)
+							highlighted := pos == *annotCursor
+							rowID := fmt.Sprintf("annotation-model-%d", idx)
+							row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
+								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
+								Transition(probeSafeTransition(bui.CascadeItemTransition(pos, false)))
+							if needsModelLabelTooltip(opt.Label) {
+								bui.Tooltip(cUI, row, opt.Label)
 							}
-						}
-
-						idx, opt := entry.idx, entry.opt
-						isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value)
-						highlighted := pos == *annotCursor
-						rowID := fmt.Sprintf("annotation-model-%d", idx)
-						row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
-							AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
-							Transition(probeSafeTransition(bui.CascadeItemTransition(pos, false)))
-						if needsModelLabelTooltip(opt.Label) {
-							bui.Tooltip(cUI, row, opt.Label)
-						}
-						bui.RevealOnHighlight(row, highlighted)
-						hovered := highlighted || (*annotCursor < 0 && row.Hovered())
-						pressed := row.Pressed()
-						bg := ui.Transparent
-						if isAct || pressed {
-							bg = ais.SelectedBG
-						} else if hovered {
-							bg = ais.HoverBG
-						}
-						if glassShell && isAct {
-							bui.GlassListSelectedSurface(row)
-						} else {
-							bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-							if glassShell {
-								row.Radius(theme.RadiusListG)
-							}
-						}
-						bui.TactileCard(row, hovered, pressed, false, false)
-						bui.Probe(row, rowID)
-						row.Children(func() {
-							fw := theme.WeightRegular
-							if isAct {
-								fw = theme.WeightControl
-							}
-							var marks [][2]int
-							if query != "" {
-								marks = fuzzy.HighlightRanges(opt.Label, query)
-							}
-							bui.HighlightedTextMiddle(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
-							if isAct {
-								ui.Box(cUI).Shrink(0).Center().Children(func() {
-									icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
-								})
-							}
-						})
-						if row.Clicked() {
-							c.mu.Lock()
-							next := c.annotCfg
-							next.Backend = activeKind
-							if activeKind == model.BackendBuiltin {
-								if prov, _ := splitProviderModelRef(opt.Value); prov != "" {
-									next.Provider = prov
-								} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
-									next.Provider = np
-								}
-							} else {
-								next.Provider = ""
-							}
-							next.Model = opt.Value
-							_ = c.saveAnnotationConfigLocked(next)
-							c.annotMenuOpen = false
-							c.mu.Unlock()
-						}
-					}
-				})
-
-				// 3. Bottom thinking level bar (full-width hairline top border + icon + 3 equal buttons).
-				ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
-					BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
-					thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
-					bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
-					thinkTip.Children(func() {
-						icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-					})
-					ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-						for _, lv := range []struct{ id, label string }{
-							{"low", "Low"},
-							{"medium", "Medium"},
-							{"high", "High"},
-						} {
-							level := lv.id
-							isAct := annotCfg.Thinking == level || (annotCfg.Thinking == "" && level == "high")
-							btnID := "annotation-thinking-" + level
-							btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
-								Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.label)
-							hovered := btn.Hovered()
-							pressed := btn.Pressed()
+							bui.RevealOnHighlight(row, highlighted)
+							hovered := highlighted || (*annotCursor < 0 && row.Hovered())
+							pressed := row.Pressed()
 							bg := ui.Transparent
 							if isAct || pressed {
 								bg = ais.SelectedBG
@@ -3513,43 +3482,112 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								bg = ais.HoverBG
 							}
 							if glassShell && isAct {
-								bui.GlassListSelectedSurface(btn)
+								bui.GlassListSelectedSurface(row)
 							} else {
-								bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 								if glassShell {
-									btn.Radius(theme.RadiusListG)
+									row.Radius(theme.RadiusListG)
 								}
 							}
-							bui.TactileButton(btn, hovered, pressed, false)
-							bui.Probe(btn, btnID)
-							btn.Children(func() {
-								col := pal.TextSecondary
+							bui.TactileCard(row, hovered, pressed, false, false)
+							bui.Probe(row, rowID)
+							row.Children(func() {
 								fw := theme.WeightRegular
 								if isAct {
-									col, fw = pal.Text, theme.WeightControl
-								} else if hovered || pressed {
-									col = pal.Text
+									fw = theme.WeightControl
 								}
-								ui.Text(cUI, lv.label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+								var marks [][2]int
+								if query != "" {
+									marks = fuzzy.HighlightRanges(opt.Label, query)
+								}
+								bui.HighlightedTextMiddle(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+								if isAct {
+									ui.Box(cUI).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
+									})
+								}
 							})
-							if btn.Clicked() {
+							if row.Clicked() {
 								c.mu.Lock()
 								next := c.annotCfg
-								next.Thinking = level
+								next.Backend = activeKind
+								if activeKind == model.BackendBuiltin {
+									if prov, _ := splitProviderModelRef(opt.Value); prov != "" {
+										next.Provider = prov
+									} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
+										next.Provider = np
+									}
+								} else {
+									next.Provider = ""
+								}
+								next.Model = opt.Value
 								_ = c.saveAnnotationConfigLocked(next)
+								c.annotMenuOpen = false
 								c.mu.Unlock()
 							}
 						}
 					})
+
+					// 3. Bottom thinking level bar (full-width hairline top border + icon + 3 equal buttons).
+					ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+						BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+						thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
+						bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+						thinkTip.Children(func() {
+							icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+						})
+						ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+							for _, lv := range []struct{ id, label string }{
+								{"low", "Low"},
+								{"medium", "Medium"},
+								{"high", "High"},
+							} {
+								level := lv.id
+								isAct := annotCfg.Thinking == level || (annotCfg.Thinking == "" && level == "high")
+								btnID := "annotation-thinking-" + level
+								btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
+									Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.label)
+								hovered := btn.Hovered()
+								pressed := btn.Pressed()
+								bg := ui.Transparent
+								if isAct || pressed {
+									bg = ais.SelectedBG
+								} else if hovered {
+									bg = ais.HoverBG
+								}
+								if glassShell && isAct {
+									bui.GlassListSelectedSurface(btn)
+								} else {
+									bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+									if glassShell {
+										btn.Radius(theme.RadiusListG)
+									}
+								}
+								bui.TactileButton(btn, hovered, pressed, false)
+								bui.Probe(btn, btnID)
+								btn.Children(func() {
+									col := pal.TextSecondary
+									fw := theme.WeightRegular
+									if isAct {
+										col, fw = pal.Text, theme.WeightControl
+									} else if hovered || pressed {
+										col = pal.Text
+									}
+									ui.Text(cUI, lv.label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+								})
+								if btn.Clicked() {
+									c.mu.Lock()
+									next := c.annotCfg
+									next.Thinking = level
+									_ = c.saveAnnotationConfigLocked(next)
+									c.mu.Unlock()
+								}
+							}
+						})
+					})
 				})
 			})
 		})
-
-		if panel.OverlayShortcut(0, ui.KeyEscape) || ((!anchor.Valid() || !anchor.PressedInside()) && panel.PressedOutside()) {
-			c.mu.Lock()
-			c.annotMenuOpen = false
-			c.mu.Unlock()
-		}
 	})
 }
 

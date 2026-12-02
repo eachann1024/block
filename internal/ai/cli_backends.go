@@ -758,6 +758,32 @@ func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string 
 				return stored
 			}
 		}
+		if kind == model.BackendBuiltin {
+			storedProv, storedPure := splitProviderModelRef(stored)
+			if storedProv == "" && storedPure != "" {
+				normPrimary := normalizeProviderConfig(c.providerCfg).Provider
+				curProv := strings.TrimSpace(c.providerCfg.Provider)
+				if curProv == "" {
+					curProv = normPrimary
+				}
+				if curProv != "" {
+					for _, ch := range choices {
+						optProv, optPure := splitProviderModelRef(ch.Value)
+						if optProv == "" {
+							optProv = normPrimary
+						}
+						if optProv == curProv && optPure == storedPure {
+							return ch.Value
+						}
+					}
+				}
+				for _, ch := range choices {
+					if _, optPure := splitProviderModelRef(ch.Value); optPure == storedPure {
+						return ch.Value
+					}
+				}
+			}
+		}
 	}
 	if len(choices) > 0 {
 		return choices[0].Value
