@@ -1,10 +1,82 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T07:38:18.797Z",
-  "latest_version": "1.0.1003",
-  "latest_tag": "v1.0.1003",
+  "updated_at": "2026-12-02T08:04:58.966Z",
+  "latest_version": "1.0.1004",
+  "latest_tag": "v1.0.1004",
   "releases": [
+    {
+      "version": "1.0.1004",
+      "tag": "v1.0.1004",
+      "published_at": "2026-12-02T08:04:58Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1004",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "浮层：应用内浮层的透明度、模糊、底色和描边现在保持一致。",
+          "标签栏：外部文件现在通过标签上的「文件位置」按钮查看路径，顶部路径条已移除。",
+          "侧栏与 AI 对话：面板现在使用原生动效，侧栏与全屏 AI 之间可通过共享元素过渡。",
+          "菜单与浮层：展开时会从略小且带模糊的状态弹出，收起时会缩小并淡出。",
+          "侧边面板：插件面板在唤起或重新挂载时现在也会以原生动效展开。"
+        ],
+        "fixes": [
+          "快捷键：已移除复制 Markdown 的快捷键，避免与复制路径冲突。",
+          "菜单与浮层：底色不透明度已调高，正文不再透出干扰。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Floating panels: Transparency, blur, background, and borders are now consistent across the app.",
+          "Tabs: External files now show a file location button that opens a location popover, replacing the path bar.",
+          "Sidebar and AI Chat: Panels now use native animations, with a shared element transition between the sidebar and full screen AI.",
+          "Menus and popovers: They now spring open from a slightly smaller, blurred state and shrink away when closed.",
+          "Side panels: Plugin panels now open with native animations when launched or reattached."
+        ],
+        "fixes": [
+          "Shortcuts: The shortcut for copying Markdown has been removed to avoid conflicting with copy path.",
+          "Menus and popovers: Their backgrounds are now more opaque, preventing text behind them from showing through."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-macos-arm64.dmg",
+          "size": 25349360,
+          "sha256": "69464b0c0fd8b31ea3bae0bc7826405181d6f1df151c17651c08fdd6ed69be9a"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-macos-x64.dmg",
+          "size": 27533079,
+          "sha256": "720999bf8f0c947c9f864ca5b38d2622ef9fed5fb9d01a6b5294494d107ac069"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-windows-x64-setup.exe",
+          "size": 22528249,
+          "sha256": "742949da2da1b4a143fce8f4d38b7e14e0d9428972948b1385cecb70212502f5"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-linux-x64.deb",
+          "size": 17703114,
+          "sha256": "b8afd83bb1104307643beaa5a7a91e7e41a569f2c60ea164db7d8cb075eae748"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1004/block-linux-x64.AppImage",
+          "size": 32307704,
+          "sha256": "d0c49d27f6b4d4c55852b66288a49a140aa242edcaf9e994f3c29ee91bba6e27"
+        }
+      ]
+    },
     {
       "version": "1.0.1003",
       "tag": "v1.0.1003",
@@ -46,38 +118,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-macos-arm64.dmg",
-          "size": 25344238,
-          "sha256": "f25f8f70c14a040b866c5b0f3c3ead34a02cc8972bce49851dc9781679b63619"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-macos-x64.dmg",
-          "size": 27536729,
-          "sha256": "59a07e4c405d885e5f0cf3b17e404ce68df6bf3e21ec3934a38871485fb870e5"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-windows-x64-setup.exe",
-          "size": 22527499,
-          "sha256": "33097294b0e4eee38b6818b369b46b009918f3fce672ede926aeafc1821bc6e7"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-linux-x64.deb",
-          "size": 17710128,
-          "sha256": "636bf01885290b6292fc86f14fe0135fb70baf24f2fcdf3b216d2d139a1965d4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1003/block-linux-x64.AppImage",
-          "size": 32315896,
-          "sha256": "3b6a8c305879cb7df5921de1ab50043f7432d645dcf277cf2d2a3ce8f01d39cd"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1002",
@@ -1870,35 +1911,6 @@
         "other": [
           "Plugin API: The external plugin runtime has been removed."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.953",
-      "tag": "v1.0.953",
-      "published_at": "2026-11-27T08:52:25Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.953",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "编辑器：修复了自动换行时文本选区不一致的问题，并统一了各平台下的制表符宽度。",
-          "源码模式：统一了各操作系统下的代码字体回退机制，并修复了制表符箭头的状态监听问题。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Editor: Fixed text selection inconsistencies across soft-wrapped lines and unified tab character widths across platforms.",
-          "Source Mode: Unified code font fallback behavior across operating systems and fixed an issue with tab arrow state observation."
-        ],
-        "other": []
       },
       "assets": []
     }
