@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"block/internal/icons"
-	"block/internal/model"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
@@ -509,21 +508,44 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 	vpW, _ := c.Size()
 	slotID := p.MenuState.PluginCtxSlotID
 	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
-	found := false
-	for _, b := range inline {
-		if pluginButtonSlotID(b) == slotID {
-			found = true
+	var target *plugins.ResolvedTitlebarButton
+	for i := range inline {
+		if pluginButtonSlotID(inline[i]) == slotID {
+			target = &inline[i]
 			break
 		}
 	}
-	if !found {
+	if target == nil {
 		p.MenuState.Close()
 		return
 	}
-	icPin := icons.Pin
-	icManage := icons.Plug
 	var items []blockui.MenuItemSpec
+	for _, pm := range target.Menu {
+		pmItem := pm
+		spec := blockui.MenuItemSpec{
+			ID:       "titlebar-plugin-ctx-custom:" + pmItem.PluginID + "/" + pmItem.ID,
+			Label:    pmItem.Title,
+			Shortcut: pmItem.Shortcut,
+			OnClick: func() {
+				p.MenuState.Close()
+				if p.OnPluginMenuItem != nil {
+					p.OnPluginMenuItem(pmItem)
+				}
+			},
+		}
+		if len(pmItem.Icon.StrokePaths) > 0 {
+			icSpec := pmItem.Icon
+			spec.CustomIcon = func(c *ui.Context, size float32, colors theme.IconColors) {
+				pluginui.DrawDuoSpec(c, icSpec, size, colors)
+			}
+		}
+		items = append(items, spec)
+	}
 	if p.OnTogglePinPlugin != nil {
+		if len(items) > 0 {
+			items = append(items, blockui.MenuItemSpec{Separator: true})
+		}
+		icPin := icons.Pin
 		items = append(items, blockui.MenuItemSpec{
 			ID:    "titlebar-plugin-ctx-pin",
 			Label: theme.Tr("取消固定", "Unpin from Titlebar"),
@@ -534,74 +556,6 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 					p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
 				}
 				p.MenuState.CloseAndRestoreFocus(c)
-			},
-		})
-	}
-	if p.OnSetPluginToolbarPosition != nil {
-		if len(items) > 0 {
-			items = append(items, blockui.MenuItemSpec{Separator: true})
-		}
-		switch p.PluginToolbarPosition {
-		case model.PluginToolbarLeftRail:
-			items = append(items, blockui.MenuItemSpec{
-				ID:    "titlebar-plugin-ctx-pos-right",
-				Label: theme.Tr("移回右侧栏", "Move to Right Rail"),
-				OnClick: func() {
-					p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
-					p.MenuState.CloseAndRestoreFocus(c)
-				},
-			})
-		case model.PluginToolbarAfterAI:
-			items = append(items,
-				blockui.MenuItemSpec{
-					ID:    "titlebar-plugin-ctx-pos-before",
-					Label: theme.Tr("移至内置按钮前", "Move Before Built-in"),
-					OnClick: func() {
-						p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
-						p.MenuState.CloseAndRestoreFocus(c)
-					},
-				},
-				blockui.MenuItemSpec{
-					ID:    "titlebar-plugin-ctx-pos-left",
-					Label: theme.Tr("移至左侧栏", "Move to Left Rail"),
-					OnClick: func() {
-						p.OnSetPluginToolbarPosition(model.PluginToolbarLeftRail)
-						p.MenuState.CloseAndRestoreFocus(c)
-					},
-				},
-			)
-		default:
-			items = append(items,
-				blockui.MenuItemSpec{
-					ID:    "titlebar-plugin-ctx-pos-after-ai",
-					Label: theme.Tr("移至 AI 右侧", "Move After AI"),
-					OnClick: func() {
-						p.OnSetPluginToolbarPosition(model.PluginToolbarAfterAI)
-						p.MenuState.CloseAndRestoreFocus(c)
-					},
-				},
-				blockui.MenuItemSpec{
-					ID:    "titlebar-plugin-ctx-pos-left",
-					Label: theme.Tr("移至左侧栏", "Move to Left Rail"),
-					OnClick: func() {
-						p.OnSetPluginToolbarPosition(model.PluginToolbarLeftRail)
-						p.MenuState.CloseAndRestoreFocus(c)
-					},
-				},
-			)
-		}
-	}
-	if p.OnOpenPluginStore != nil {
-		if len(items) > 0 {
-			items = append(items, blockui.MenuItemSpec{Separator: true})
-		}
-		items = append(items, blockui.MenuItemSpec{
-			ID:    "titlebar-plugin-ctx-manage",
-			Label: theme.Tr("管理插件…", "Manage Plugins…"),
-			Icon:  &icManage,
-			OnClick: func() {
-				p.MenuState.Close()
-				p.OnOpenPluginStore()
 			},
 		})
 	}

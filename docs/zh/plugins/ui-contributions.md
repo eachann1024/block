@@ -27,7 +27,7 @@
 - 所有 `LocalizedText`（`title`、`tooltip` 等）均须同时提供非空 `zh` 与 `en`，且禁止包含 Emoji；所有 `icon`（`DuoIconSpec`）须满足 `view_box == "0 0 24 24"` 且至少包含 1 条 `stroke_paths`；三层路径合计最多 16 条、路径数据合计最多 4096 字节。
 - 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`status_items` 4、`dialogs` 16、`menubar_items` 2。
 
-1. **`titlebar_buttons`**（最多 **3** 个）：在顶栏右侧挂载图标按钮。顶栏有空位时所有插件按钮都直接显示，仅在空间不足时把放不下的按钮收起；用户可在「更多插件」菜单（点星标或在选中/悬停行按 `P`）或右键/聚焦顶栏插件图标（按 `P` / `Shift+F10`）固定常用按钮（最多固定 3 个，优先展示；槽位满时优先回收已停用/卸载项，有效项满 3 个时替换最早固定项并提示），其余按声明顺序收进顶栏的「更多插件」菜单（带计数角标、插件图标与活跃/角标提示）。菜单行文字取 `tooltip`（缺省为 `id`），因此务必填写可读的 `tooltip`。
+1. **`titlebar_buttons`**（最多 **3** 个）：在顶栏拓展工具栏挂载图标按钮。需填写 `id`、`icon`、`tooltip`，且在 `command` 与 `panel` 中**二选一**；可选布尔值 `default_pinned`（默认为 `true`；设为 `false` 时首次安装默认收纳在页面「…」菜单底部的「拓展」区）以及可选右键菜单 `menu`（最多 8 项 `MenuContrib`，含 `id`、`title`、`command` 与可选 `icon`，右键该顶栏按钮时显示在宿主「取消固定」之前）。顶栏不再限制 3 个固定上限，用户可右键取消固定、拖拽排序或拖动拓展工具栏位置。菜单行文字取 `tooltip`（缺省为 `id`），因此务必填写可读的 `tooltip`。
    - `id`（必填）、`icon`（必填 `DuoIconSpec`）、`tooltip`（必填 `LocalizedText`）。
    - `command`（可选）与 `panel`（可选）：**必须且只能二选一**，分别引用同清单 `commands[].id` 或 `panels[].id`（点击时执行命令或切换面板）。
 1.1. **`titlebar_manager`**（`contributes` 顶层可选布尔值，须在 `manifest.permissions` 中声明 `"ui:titlebar"`）：设为 `true` 时允许该插件调用 `host.titlebar.set_hidden` 隐藏或恢复顶栏槽位。

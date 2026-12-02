@@ -191,6 +191,7 @@ type TitlebarButtonContrib struct {
 	Command       string        `json:"command,omitempty"`
 	Panel         string        `json:"panel,omitempty"`
 	DefaultPinned *bool         `json:"default_pinned,omitempty"`
+	Menu          []MenuContrib `json:"menu,omitempty"`
 }
 
 // SettingsSectionContrib appends a card rendered from surface
@@ -715,6 +716,33 @@ func (m *Manifest) validateContributes() error {
 		}
 		if b.Panel != "" && !c.hasPanel(b.Panel) {
 			return fmt.Errorf("contributes.titlebar_buttons %q references unknown panel %q", b.ID, b.Panel)
+		}
+		if len(b.Menu) > 8 {
+			return fmt.Errorf("contributes.titlebar_buttons %q menu allows at most 8 entries", b.ID)
+		}
+		seenMenu := map[string]bool{}
+		for _, it := range b.Menu {
+			if !contribIDRe.MatchString(it.ID) {
+				return fmt.Errorf("contributes.titlebar_buttons %q menu invalid id %q", b.ID, it.ID)
+			}
+			if seenMenu[it.ID] {
+				return fmt.Errorf("contributes.titlebar_buttons %q menu duplicate id %q", b.ID, it.ID)
+			}
+			seenMenu[it.ID] = true
+			if err := validateContribText("contributes.titlebar_buttons.menu.title", it.Title); err != nil {
+				return err
+			}
+			if !c.hasCommand(it.Command) {
+				return fmt.Errorf("contributes.titlebar_buttons %q menu %q references unknown command %q", b.ID, it.ID, it.Command)
+			}
+			if it.Icon != nil {
+				if err := validateContribIcon("contributes.titlebar_buttons.menu.icon", *it.Icon); err != nil {
+					return err
+				}
+			}
+			if len(it.Targets) > 0 {
+				return fmt.Errorf("contributes.titlebar_buttons %q menu %q: targets is only allowed in sidebar_menu", b.ID, it.ID)
+			}
 		}
 	}
 	for _, s := range c.SettingsSections {
@@ -2260,6 +2288,7 @@ type ResolvedTitlebarButton struct {
 	Badge         string
 	Active        bool
 	DefaultPinned bool
+	Menu          []ResolvedMenuItem
 }
 
 type ResolvedSection struct {
@@ -2549,6 +2578,7 @@ func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 	hidden := s.HiddenTitlebarSlots()
 	var out []ResolvedTitlebarButton
 	for _, a := range s.enabledContribs() {
+		var cmdShortcuts map[string]string
 		for _, b := range a.Manifest.Contributes.TitlebarButtons {
 			slot := PluginTitlebarSlotID(a.Manifest.ID, b.ID)
 			if hidden[slot] {
@@ -2557,6 +2587,31 @@ func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 			rb := ResolvedTitlebarButton{PluginID: a.Manifest.ID, ID: b.ID, SlotID: slot, Icon: b.Icon,
 				Tooltip: b.Tooltip.Resolve(loc), Command: b.Command, Panel: b.Panel,
 				DefaultPinned: b.DefaultPinned == nil || *b.DefaultPinned}
+			if len(b.Menu) > 0 {
+				if cmdShortcuts == nil {
+					cmdShortcuts = make(map[string]string, len(a.Manifest.Contributes.Commands))
+					for _, cmd := range a.Manifest.Contributes.Commands {
+						if cmd.Shortcut != "" {
+							cmdShortcuts[cmd.ID] = cmd.Shortcut
+						}
+					}
+				}
+				rb.Menu = make([]ResolvedMenuItem, 0, len(b.Menu))
+				for _, it := range b.Menu {
+					var ic DuoIconSpec
+					if it.Icon != nil {
+						ic = *it.Icon
+					}
+					rb.Menu = append(rb.Menu, ResolvedMenuItem{
+						PluginID: a.Manifest.ID,
+						ID:       it.ID,
+						Title:    it.Title.Resolve(loc),
+						Command:  it.Command,
+						Shortcut: cmdShortcuts[it.Command],
+						Icon:     ic,
+					})
+				}
+			}
 			s.contrib.mu.RLock()
 			rb.Badge = s.contrib.badges[slot]
 			rb.Active = s.contrib.active[slot]
