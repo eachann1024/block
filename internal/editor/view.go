@@ -908,8 +908,8 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 	}
 
 	overlayBlocking := s.hasAnyOverlayOpen() || s.hoveredAnnotID != "" || s.imgResizeBlock != 0 || s.isTableExtending()
-	isDraggingBlock := s.dragBlockID != 0
-	isDraggingAny := isDraggingBlock || s.isMouseDragging() || s.isTableExtending()
+	isDraggingBlock := s.dragActive && s.dragBlockID != 0
+	isDraggingAny := isDraggingBlock || s.isMouseActivelyDragging() || s.isTableExtending()
 	tableWholeActive := b.Kind == model.BlockTable && s.isTableWholeSelected(id)
 	showIdleHandles := !overlayBlocking && !isDraggingAny && !s.handlesSuppressedByPointer()
 	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。

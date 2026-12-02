@@ -47,6 +47,12 @@ func (s *Session) isMouseDragging() bool {
 	return s.mouseMode != mouseSelNone
 }
 
+// isMouseActivelyDragging reports whether a pointer press on the canvas or text
+// has crossed the drag threshold, so plain clicks never flash idle gutter handles.
+func (s *Session) isMouseActivelyDragging() bool {
+	return s.mouseMode != mouseSelNone && s.mouseDragged
+}
+
 func (s *Session) hasMultiBlockSelection() bool {
 	if !s.hasNonEmptySelection() {
 		return false
