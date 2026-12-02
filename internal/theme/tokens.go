@@ -117,7 +117,6 @@ const (
 	SelectCompactMinWidth float32 = 144
 
 	TitleBarTitleMaxWidth float32 = 240
-	ExternalPathBarHeight float32 = 36 // Scheme C top breadcrumb path bar for external files
 
 	// Settings pages: centred content column, flat sections with hairline rows.
 	SettingsContentMaxWidth float32 = 880

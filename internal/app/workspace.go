@@ -80,10 +80,9 @@ type Workspace struct {
 	closed      *ClosedTabs
 	tabOps      TabStripOps
 
-	tabMenu    *TabMenuState
-	sidebarUI  *SidebarUIState
-	edgeFloat  EdgeFloatController
-	extPathBar ExternalPathBarState
+	tabMenu   *TabMenuState
+	sidebarUI *SidebarUIState
+	edgeFloat EdgeFloatController
 
 	exportCtrl   *export.Controller
 	historyView  *PageHistoryView
@@ -7080,6 +7079,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 					}
 				},
+				OnCopyPath:   func(string) { w.notifyPathCopied() },
 				OnRevealPath: w.revealInShell,
 				NoteStats:    noteStats,
 				PageStats: func() []PageMenuStat {
@@ -7336,15 +7336,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							c.SetTheme(&paperTheme)
 							mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-							hasTopBanner := (activeTab != "" && isExternalFile(activeTab, activeNB)) || (toast != nil && toast.Active && toast.NotePath == activeTab)
+							hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
 							editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
 							if glassShell && !editorHandlesTopClear {
 								mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
 							}
 							mainCol.Children(func() {
-								if activeTab != "" && isExternalFile(activeTab, activeNB) {
-									renderExternalPathBar(c, activeTab, &w.extPathBar, w.openDirInShell, w.revealInShell, w.notifyPathCopied)
-								}
 								if toast != nil && toast.Active && toast.NotePath == activeTab {
 									toast.RenderBanner(
 										c,

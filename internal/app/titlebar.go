@@ -30,12 +30,17 @@ type TabMenuState struct {
 	PageMoreTrigger       ui.Handle
 	PluginCtxTrigger      ui.Handle
 	TabCtxTrigger         ui.Handle
+	ExtPathTrigger        ui.Handle
 
 	TabMenuOpen  bool
 	TabMenuIndex int
 	TabMenuPath  string
 	TabMenuX     float32
 	TabMenuY     float32
+
+	ExtPathMenuOpen   bool
+	ExtPathMenuPath   string
+	ExtPathMenuAnchor ui.Rect
 
 	PageMenuOpen   bool
 	PageMenuAnchor ui.Rect
@@ -91,6 +96,8 @@ func (s *TabMenuState) Close() bool {
 	s.HoverPluginSlotID = ""
 	s.PluginCtxOpen = false
 	s.PluginCtxSlotID = ""
+	s.ExtPathMenuOpen = false
+	s.ExtPathMenuPath = ""
 	s.MenuCursor = -1
 	s.MenuCursorID = ""
 	s.MenuRevealCursor = false
@@ -110,7 +117,7 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 }
 
 func (s *TabMenuState) anyOpen() bool {
-	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginMenuOpen || s.PluginCtxOpen
+	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen
 }
 
 // navigateTitlebarMenu reconciles the keyboard cursor against stable MenuItemSpec IDs
@@ -242,6 +249,7 @@ type TitlebarProps struct {
 	OnFormatJSON       func()
 	OnCopyImage        func()
 	OnOpenExternal     func()
+	OnCopyPath         func(path string)
 	OnRevealPath       func(path string)
 	NoteStats          func() (characters, blocks int)
 	PageStats          func() []PageMenuStat
@@ -997,7 +1005,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			p.MenuState.Close()
 			return
 		}
-		if p.InSettings && (p.MenuState.PluginMenuOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen) {
+		if p.InSettings && (p.MenuState.PluginMenuOpen || p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen) {
 			p.MenuState.Close()
 			return
 		}
@@ -1109,6 +1117,12 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			} else if card.PressedOutside() {
 				p.MenuState.Close()
 			}
+			return
+		}
+
+		if p.MenuState.ExtPathMenuOpen {
+			renderExtPathMenu(c, p, scrim, vpW, vpH)
+			return
 		}
 	})
 	if p.MenuState != nil && p.MenuState.anyOpen() {
@@ -1118,6 +1132,81 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		if p.MenuState.PluginMenuOpen {
 			c.Shortcut(0, ui.KeyP)
 		}
+	}
+}
+
+func renderExtPathMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
+	absPath := p.MenuState.ExtPathMenuPath
+	if absPath == "" || absPath != p.ActiveTab || !isExternalFile(absPath, p.NotebookPath) {
+		p.MenuState.Close()
+		return
+	}
+	pal := theme.Ocean()
+	displayPath := theme.DisplayFolderPath(absPath)
+	copyIcon := icons.Copy
+	revealIcon := icons.FolderReveal
+	items := []blockui.MenuItemSpec{
+		{
+			ID:    "ext-path-copy",
+			Icon:  &copyIcon,
+			Label: theme.Tr("复制路径", "Copy Path"),
+			OnClick: func() {
+				c.Services().WriteClipboard(absPath)
+				if p.OnCopyPath != nil {
+					p.OnCopyPath(absPath)
+				}
+				p.MenuState.Close()
+			},
+		},
+		{
+			ID:       "ext-path-reveal",
+			Icon:     &revealIcon,
+			Label:    revealFileLabel(),
+			Disabled: p.OnRevealPath == nil,
+			OnClick: func() {
+				if p.OnRevealPath != nil {
+					p.OnRevealPath(absPath)
+				}
+				p.MenuState.Close()
+			},
+		},
+	}
+
+	menuW := min(float32(320), max(vpW-16, 1))
+	estH := estimateMenuHeight(items) + 44
+	anchor := p.MenuState.ExtPathMenuAnchor
+	if anchor.W <= 0 {
+		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
+	}
+	spec := blockui.PlaceBelow(anchor)
+	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
+	popH := min(estH, maxH)
+	ox, oy := blockui.ResolveOrigin(spec, menuW, popH, vpW, vpH)
+
+	c.Key("ext-path-menu")
+	card := blockui.MenuSurface(ui.Column(c).Absolute().Left(ox).Top(oy).Width(menuW).MaxHeight(maxH).
+		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu))
+	navigateTitlebarMenu(c, card, items, p.MenuState)
+	blockui.Probe(card, "ext-path-menu")
+	card.Children(func() {
+		ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+			ui.Box(c).FillWidth().Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Children(func() {
+				ui.Text(c, displayPath).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).Wrap()
+			})
+			blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+			for i, it := range items {
+				row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+				if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+					blockui.RevealActiveItem(row)
+				}
+			}
+		})
+	})
+	if scrim.OverlayShortcut(0, ui.KeyEscape) {
+		p.MenuState.CloseAndRestoreFocus(c)
+	} else if card.PressedOutside() {
+		p.MenuState.Close()
 	}
 }
 

@@ -215,11 +215,7 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 	tileBD := ui.Transparent
 	switch {
 	case active:
-		tileBG = pal.Accent.Alpha(0.14)
-		if pal.Dark {
-			tileBG = pal.Accent.Alpha(0.24)
-		}
-		tileBD = pal.Accent.Alpha(0.45)
+		tileBG, tileBD = pal.IconTileActive()
 	case iHov || iPrs:
 		tileBG = pal.SidebarIconTileHover()
 	}
@@ -245,6 +241,57 @@ func renderTitlebarNotebookIcon(c *ui.Context, p TitlebarProps, nbTitle string, 
 	}
 }
 
+func renderExtPathButton(c *ui.Context, p TitlebarProps, path string) {
+	pal := theme.Ocean()
+	open := p.MenuState != nil && p.MenuState.ExtPathMenuOpen && p.MenuState.ExtPathMenuPath == path
+	btn := ui.ButtonBase(c.Key("tab-ext-path:"+path)).
+		Size(22, 22).Shrink(0).Center().Radius(theme.RadiusPill).
+		Cursor(ui.CursorPointer).FocusRing(false).
+		Label(theme.Tr("文件位置", "File Location"))
+	if p.MenuState != nil {
+		btn.Bind(&p.MenuState.ExtPathTrigger)
+	}
+	hovered := btn.Hovered()
+	pressed := btn.Pressed()
+	bg := ui.Transparent
+	fg := pal.TextSecondary
+	switch {
+	case pressed || open:
+		bg = pal.Selected
+		fg = pal.Text
+	case hovered:
+		bg = pal.Hover
+		fg = pal.Text
+	}
+	blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	blockui.TactileButton(btn, hovered || open, pressed, false)
+	if !open {
+		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
+			Placement: blockui.TooltipBelow,
+			Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("文件位置", "File Location")}},
+		})
+	}
+	btn.Children(func() {
+		icons.DrawAnimated(c, icons.FolderReveal, theme.IconInline, pal.DuoIconColors(fg), hovered || pressed || open)
+	})
+	blockui.Probe(btn, "tab-ext-path")
+	b := btn.Bounds()
+	if open && p.MenuState != nil && b.W > 0 {
+		p.MenuState.ExtPathMenuAnchor = b
+	}
+	if btn.Clicked() && p.MenuState != nil {
+		if open {
+			p.MenuState.Close()
+		} else {
+			p.MenuState.Close()
+			p.MenuState.ExtPathMenuOpen = true
+			p.MenuState.ExtPathMenuPath = path
+			p.MenuState.ExtPathMenuAnchor = b
+			p.MenuState.MenuTrigger = &p.MenuState.ExtPathTrigger
+		}
+	}
+}
+
 // renderSingleTab renders the notebook badge + breadcrumb + active page title on the drag area.
 // In narrow windows or tight center cells, the notebook prefix collapses so the filename stays readable.
 func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, availW float32) {
@@ -265,14 +312,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			Padding(0, theme.Space10, 0, theme.Space10).Gap(theme.Space6).Radius(theme.RadiusPill).
 			AlignItems(ui.Center).Clip().DragWindow().
 			Role(ui.RoleTab).AccessSelected(true).Label(title)
-		if external {
-			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-				Rows: []blockui.TooltipRow{
-					{Trigger: theme.DisplayFolderPath(path)},
-					{Detail: theme.Tr("不在当前文件夹", "Outside current folder")},
-				},
-			})
-		} else if nbTitle != "" {
+		if !external && nbTitle != "" {
 			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
 				Rows: []blockui.TooltipRow{
 					{Trigger: nbTitle + " / " + title},
@@ -281,7 +321,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		}
 		pill.Children(func() {
 			if external {
-				icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), pill.Hovered() || pill.Pressed())
+				renderExtPathButton(c, p, path)
 			} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
 				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
 					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
@@ -324,14 +364,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	pill := ui.Row(c).Height(tabPillH).MinWidth(0).MaxWidth(singleTabMaxW).Shrink(1).
 		Padding(0, 8, 0, 6).Gap(theme.Space6).Radius(theme.RadiusMD).AlignItems(ui.Center).Clip().DragWindow().
 		Role(ui.RoleTab).AccessSelected(true).Label(title)
-	if external {
-		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-			Rows: []blockui.TooltipRow{
-				{Trigger: theme.DisplayFolderPath(path)},
-				{Detail: theme.Tr("不在当前文件夹", "Outside current folder")},
-			},
-		})
-	} else if compactCrumb && nbTitle != "" {
+	if !external && compactCrumb && nbTitle != "" {
 		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
 			Rows: []blockui.TooltipRow{
 				{Trigger: nbTitle + " / " + title},
@@ -340,7 +373,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	}
 	pill.Children(func() {
 		if external {
-			icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), pill.Hovered() || pill.Pressed())
+			renderExtPathButton(c, p, path)
 		} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
 			pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
 				pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
@@ -369,15 +402,18 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	if dirSuffix != "" {
 		a11yLabel = label + " · " + dirSuffix
 	}
+	pillPadL := float32(0)
+	if active && external {
+		pillPadL = theme.Space4
+	}
 	c.Key("tab:" + path)
-	pill := ui.Row(c).MaxWidth(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, 0).Gap(theme.Space6).
+	pill := ui.Row(c).MaxWidth(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, pillPadL).Gap(theme.Space6).
 		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(tabTransition())
-	if (external || dirSuffix != "") && (p.MenuState == nil || !p.MenuState.TabMenuOpen) {
-		rows := []blockui.TooltipRow{{Trigger: theme.DisplayFolderPath(path)}}
-		if external {
-			rows = append(rows, blockui.TooltipRow{Detail: theme.Tr("不在当前文件夹", "Outside current folder")})
-		}
-		blockui.RichTooltip(c, pill, blockui.TooltipSpec{Rows: rows})
+	showPathTip := (external && !active) || (!external && dirSuffix != "")
+	if showPathTip && (p.MenuState == nil || (!p.MenuState.TabMenuOpen && !p.MenuState.ExtPathMenuOpen)) {
+		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
+			Rows: []blockui.TooltipRow{{Trigger: theme.DisplayFolderPath(path)}},
+		})
 	}
 	pill.ObserveInput(func(ev ui.InputEvent) {
 		if ev.Kind == ui.InputPointerDown && ev.Button == 2 && p.MenuState != nil {
@@ -487,7 +523,12 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 
 	var sel ui.Element
 	pill.Children(func() {
-		sel = ui.ButtonBase(c.Key("tab-select:"+path)).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, theme.Space10).Gap(theme.Space6).
+		selPadL := theme.Space10
+		if active && external {
+			renderExtPathButton(c, p, path)
+			selPadL = 0
+		}
+		sel = ui.ButtonBase(c.Key("tab-select:"+path)).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, selPadL).Gap(theme.Space6).
 			AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).
 			FocusRing(false).Role(ui.RoleTab).AccessSelected(active).Label(a11yLabel)
 		if p.OnReorderTab != nil {
@@ -501,11 +542,13 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 			sel.Bind(&p.MenuState.TabCtxTrigger)
 		}
 		sel.Children(func() {
-			if external {
+			if external && !active {
 				icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), hovered || sel.Pressed())
-			} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
-				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
-					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active || hovered || sel.Pressed())
+			} else if !external {
+				if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
+					pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
+						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active || hovered || sel.Pressed())
+				}
 			}
 			tabLabel(c, label, fg)
 			if dirSuffix != "" {

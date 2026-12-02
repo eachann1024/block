@@ -54,7 +54,7 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 ### Layout & Control Baselines
 
 - **Window & paper card shell**: Default first-launch main window size `1280×800` (`WindowMinW` `760`, `WindowMinH` `560`). The floating paper card uses `theme.RadiusLG` (`10px`) with `theme.Space4` (`4px`) outer margin on the right, bottom, and left when the sidebar is collapsed (`0` on the left when docked).
-- **Top bar height**: `36px` (`TitleBarHeight` and `ExternalPathBarHeight`), with macOS traffic lights vertically centered (`TrafficX` `16`, `TrafficY` `11`) and a `240px` left column aligned with the sidebar.
+- **Top bar height**: `36px` (`TitleBarHeight`), with macOS traffic lights vertically centered (`TrafficX` `16`, `TrafficY` `11`) and a `240px` left column aligned with the sidebar.
 - **Left sidebar width**: default `240px` (`SidebarDefaultWidth`), resizable `210–420px`; list row height `32px` (`HeightControl`, `2px` gap), radius `theme.RadiusSM` (`6px`), text `FontBody` (`13px`) / `WeightRegular` (`400`) / `LineBody` (`20px`), leading icon `IconRow` (`16px`).
 - **Default control radius**: Theme default `base.Radius` is `theme.RadiusSM` (`6px`). Radius scale tokens: `RadiusXS` (`4px`), `RadiusBadge` (`5px`), `RadiusSM` (`6px`), `RadiusMD` (`8px`), `RadiusLG` (`10px`), `RadiusXL` (`14px`), `RadiusPill` (`999px`).
 - **Settings layout & cards**: Left category sidebar (`240px` at a `1280px` window, scaling with window width from `180px`; content keeps `580px`) + right centered card column (`SettingsContentMaxWidth` `880px`, `SettingsRowHeight` `40px`, `SettingsListRowHeight` `44px`) over `settings-bg`. Group cards use `paper` fill, `1px solid hairline` border, `theme.RadiusLG` (`10px`), and subtle elevation shadows.
