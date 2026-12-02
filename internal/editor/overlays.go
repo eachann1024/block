@@ -110,7 +110,11 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	}
 	pal := theme.Ocean()
 	vp, winW, _ := s.overlayViewport(c)
-	topY := clampFloat32(vp.Y+theme.FindBarTopOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-theme.FindBarHeight-theme.Space6, vp.Y+theme.Space8))
+	topOffset := theme.FindBarTopOffset
+	if !s.embedded && !s.minimal && theme.GlassShellEnabled() {
+		topOffset += theme.GlassTopOverlayClear
+	}
+	topY := clampFloat32(vp.Y+topOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-theme.FindBarHeight-theme.Space6, vp.Y+theme.Space8))
 	insetRight := float32(20)
 	if vp.W > 0 && vp.W < 420 {
 		insetRight = 8

@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"sort"
 	"time"
 
@@ -257,6 +258,51 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		nbTitle = noteDisplayTitle(p.NotebookPath, true)
 	}
 
+	title := tabTitle(path)
+	if theme.GlassShellEnabled() {
+		c.Key("tab:" + path)
+		pill := ui.Row(c).Height(tabPillH).MinWidth(0).MaxWidth(singleTabMaxW).Shrink(1).
+			Padding(0, theme.Space10, 0, theme.Space10).Gap(theme.Space6).Radius(theme.RadiusPill).
+			AlignItems(ui.Center).Clip().DragWindow().
+			Role(ui.RoleTab).AccessSelected(true).Label(title)
+		if external {
+			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
+				Rows: []blockui.TooltipRow{
+					{Trigger: theme.DisplayFolderPath(path)},
+					{Detail: theme.Tr("不在当前文件夹", "Outside current folder")},
+				},
+			})
+		} else if nbTitle != "" {
+			blockui.RichTooltip(c, pill, blockui.TooltipSpec{
+				Rows: []blockui.TooltipRow{
+					{Trigger: nbTitle + " / " + title},
+				},
+			})
+		}
+		pill.Children(func() {
+			if external {
+				icons.DrawAnimated(c, icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), pill.Hovered() || pill.Pressed())
+			} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
+				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
+					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
+			} else {
+				icons.DrawAnimated(c, icons.FileIconOrDefault(filepath.Base(path)), theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
+			}
+			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if dirty {
+				tabDirtyDot(c)
+			}
+		})
+		if blockui.IsProbeEnabled() {
+			pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+				blockui.RecordBounds("tab-0", r)
+				blockui.RecordBounds("tab:"+path, r)
+			})
+		}
+		return
+	}
+
 	if nbTitle != "" && !compactCrumb {
 		crumbGap := float32(7)
 		if p.NotebookIconPicker && p.OnClickNotebookIcon != nil {
@@ -274,7 +320,6 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
 	}
 
-	title := tabTitle(path)
 	c.Key("tab:" + path)
 	pill := ui.Row(c).Height(tabPillH).MinWidth(0).MaxWidth(singleTabMaxW).Shrink(1).
 		Padding(0, 8, 0, 6).Gap(theme.Space6).Radius(theme.RadiusMD).AlignItems(ui.Center).Clip().DragWindow().
@@ -391,7 +436,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 				pill.InsetShadow(0, 1, 0, 0, g.CapsuleActiveHighlight)
 			}
 			if g.CapsuleActiveBorder.A > 0 {
-				pill.Border(1, g.CapsuleActiveBorder)
+				pill.Border(0.5, g.CapsuleActiveBorder)
 			}
 			fg = g.CapsuleActiveFG
 		case hovered || tabCtxOpen || isDropTarget:

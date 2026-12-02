@@ -539,15 +539,14 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	renderTitlebarMenus(c, p, availW)
 }
 
-// RenderGlassSidebarHeader draws the top 44px row inside the floating glass
-// sidebar slab (traffic-light clearance on macOS, optional brand mark, drag space,
-// and the circular collapse-sidebar toggle).
+// RenderGlassSidebarHeader draws the top 52px row inside the floating glass
+// sidebar slab (center-aligned at Y=34 with traffic lights and floating capsules).
 func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	tb := c.TitleBar()
 	leftLead := theme.Space8
 	if blockui.MacTrafficLightClear() {
-		// Sidebar slab already sits 8px inside the window shell; clear the traffic lights cleanly.
-		leftLead = max(float32(72), tb.Left+theme.Space4)
+		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
+		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 	}
 	hideMark := p.HideMark
 	if !hideMark {
@@ -579,7 +578,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 	leftLead := theme.GlassShellPad
 	if !p.SidebarWide && blockui.MacTrafficLightClear() {
-		leftLead = max(float32(76), tb.Left+theme.Space8)
+		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 	}
 	rightLead := theme.GlassShellPad
 	if !theme.IsMacOS() && tb.Right > 0 {
@@ -1540,8 +1539,14 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 		}
 	}
 
-	btn := ui.ButtonBase(c.Key("sidebar-toggle")).Height(theme.ChromeBoxSize).Shrink(0).
-		AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusMD).
+	toggleSize := theme.ChromeBoxSize
+	toggleRad := theme.RadiusMD
+	if theme.GlassShellEnabled() {
+		toggleSize = theme.GlassCapsuleBtnSize
+		toggleRad = theme.RadiusPill
+	}
+	btn := ui.ButtonBase(c.Key("sidebar-toggle")).Height(toggleSize).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.Center).Radius(toggleRad).
 		Cursor(ui.CursorPointer).Label(tip)
 	blockui.RichTooltip(c, btn, blockui.TooltipSpec{
 		Placement: blockui.TooltipBelow,
@@ -1568,7 +1573,7 @@ func renderSidebarToggleButton(c *ui.Context, p TitlebarProps) {
 		pillP = 1
 	}
 
-	basePad := (theme.ChromeBoxSize - theme.IconChrome) / 2
+	basePad := (toggleSize - theme.IconChrome) / 2
 	padL := basePad + (theme.Space8-basePad)*pillP
 	padR := basePad + (theme.Space10-basePad)*pillP
 	btn.Padding(0, padR, 0, padL)

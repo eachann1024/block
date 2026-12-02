@@ -67,14 +67,19 @@ func renderBrandMark(c *ui.Context, p TitlebarProps) {
 // wordmark is hidden: a download glyph with a dot appears only while an update waits.
 func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps) {
 	status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
-	btn := blockui.IconButton(c, icons.Download, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "titlebar-update",
 		Size:        26,
 		IconSize:    16,
 		Label:       status,
 		Tooltip:     status,
 		ChromeHover: true,
-	}).Margin(0, 0, 0, brandMarkGap)
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	btn := blockui.IconButton(c, icons.Download, opts).Margin(0, 0, 0, brandMarkGap)
 	dot, size := theme.Ocean().UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
 	btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 		blockui.RecordBounds("titlebar-update", r)

@@ -914,13 +914,14 @@ func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items
 }
 
 func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
+	glassShell := theme.GlassShellEnabled()
 	panel := ui.Column(c.Key("outline-popover")).
 		Width(theme.OutlinePanelWidth).MaxHeight(panelMaxH).
 		Clip().
 		TransformOrigin(0, 0.5).
 		Transition(appUi.OutlinePopoverTransition()).
 		Bind(&s.outlinePanelHandle)
-	if theme.GlassShellEnabled() {
+	if glassShell {
 		appUi.GlassMenuSurface(panel)
 	} else {
 		panel.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
@@ -943,9 +944,23 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				if inFocusNow {
 					inBorder = pal.Accent
 				}
+				inRad := theme.RadiusMD
+				inBG := pal.Paper
+				inBW := float32(1)
+				inPadX := theme.Space8
+				if glassShell {
+					g := pal.Glass(false)
+					inRad = theme.RadiusPill
+					inBG = g.ControlBG
+					inBW = 0.5
+					inPadX = theme.Space10
+					if !inFocusNow {
+						inBorder = g.ControlBorder
+					}
+				}
 				ui.Row(c).Grow(1).MinWidth(0).Height(theme.HeightCompact).
-					PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
-					Radius(theme.RadiusMD).Background(pal.Paper).Border(1, inBorder).
+					PaddingX(inPadX).Gap(theme.Space6).AlignItems(ui.Center).
+					Radius(inRad).Background(inBG).Border(inBW, inBorder).
 					Children(func() {
 						icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
 						in := ui.TextInputBase(c.Key("outline-filter-input"), &s.outlineFilter).
@@ -1043,10 +1058,14 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
 					indent := outlinePanelIndent(item.Level)
+					rowRad := theme.RadiusMD
+					if glassShell {
+						rowRad = theme.RadiusListG
+					}
 					row := ui.ButtonBase(c.Key(origIdx)).
 						FillWidth().Height(theme.HeightCompact).
 						Padding(0, theme.Space8-1, 0, indent-1).Gap(theme.Space6).
-						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+						AlignItems(ui.Center).Radius(rowRad).Cursor(ui.CursorPointer).
 						KeepFocus().FocusRing(false).Label(item.Title)
 					rowHovered := row.Hovered()
 					rowPressed := row.Pressed()

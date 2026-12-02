@@ -449,8 +449,10 @@ func main() {
 		tbHeight := int(app.TitlebarHeight)
 		trafficPt := &mygo.Point{X: int(theme.TrafficX), Y: int(theme.TrafficY)}
 		if theme.GlassShellEnabled() {
-			tbHeight = int(theme.GlassShellPad + theme.GlassTitlebarHeight)
-			trafficPt = &mygo.Point{X: int(theme.TrafficX) + 4, Y: int(theme.TrafficY) + 11}
+			// Window pad (8) + paper capsule top (8) + capsule half (18) = 34px center line.
+			// 12px traffic lights sit at Y=28 (center 34px), X=22 (14px inside the 8px-padded sidebar).
+			tbHeight = int(theme.GlassTitlebarHeight)
+			trafficPt = &mygo.Point{X: 22, Y: 28}
 		}
 		winOpts := mygo.WindowOptions{
 			Title:                "Block",

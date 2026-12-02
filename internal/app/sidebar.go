@@ -631,7 +631,11 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				rowMenuBefore := sidebarContextSnapshot(p.State)
 				treeFocus.Children(func() {
 					c.Key("file-tree-root")
-					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, theme.TreeOuterPadX, 8, theme.TreeOuterPadX)
+					treePadX := theme.TreeOuterPadX
+					if glassShell {
+						treePadX = theme.Space8
+					}
+					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, 8, treePadX)
 					blockui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
 					if glassActive {
@@ -926,12 +930,12 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	glassShell := theme.GlassShellEnabled()
 	scSearch := blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
 
-	hdrPadL, hdrPadR, hdrGap := float32(12), float32(8), float32(2)
+	hdrPadT, hdrPadL, hdrPadR, hdrGap := theme.Space4, float32(12), float32(8), float32(2)
 	if glassShell {
-		hdrPadL, hdrPadR, hdrGap = theme.Space8, theme.Space8, theme.Space6
+		hdrPadT, hdrPadL, hdrPadR, hdrGap = 0, theme.Space8, theme.Space8, theme.Space6
 	}
 	ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
-		Padding(theme.Space4, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
+		Padding(hdrPadT, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
 		searchLabel := theme.Tr("搜索", "Search")
 		c.Key("search-button")
 		searchRad := theme.RadiusSM
@@ -995,45 +999,6 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnOpenSearch()
 		}
 
-		btnRad := theme.RadiusSM
-		if glassShell {
-			btnRad = theme.RadiusPill
-		}
-		sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
-			ID:          "sidebar-sort-filter",
-			Size:        28,
-			IconSize:    16,
-			Radius:      btnRad,
-			Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
-			Active:      p.State.SortFilterOpen,
-			ActiveStyle: blockui.ActiveAccent,
-			ChromeHover: !p.FloatingCard,
-			RestColor:   mutedFG,
-		})
-		if b := sortBtn.Bounds(); b.W > 0 {
-			p.State.SortFilterBounds = b
-		}
-		if sortBtn.Clicked() {
-			next := !p.State.SortFilterOpen
-			p.State.ClosePopups()
-			p.State.SortFilterOpen = next
-		}
-
-		folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
-			ID:          "new-folder",
-			Size:        28,
-			IconSize:    16,
-			Radius:      btnRad,
-			Tooltip:     theme.Tr("新建文件夹", "New Folder"),
-			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
-			Disabled:    p.ActiveNotebook == "",
-			ChromeHover: !p.FloatingCard,
-			RestColor:   mutedFG,
-		})
-		if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
-			p.OnNewFolder()
-		}
-
 		if glassShell {
 			c.Key("new-note")
 			noteBtn := ui.ButtonBase(c).Size(theme.HeightControl, theme.HeightControl).Shrink(0).
@@ -1060,6 +1025,41 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 				p.OnNewNote()
 			}
 		} else {
+			sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
+				ID:          "sidebar-sort-filter",
+				Size:        28,
+				IconSize:    16,
+				Radius:      theme.RadiusSM,
+				Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
+				Active:      p.State.SortFilterOpen,
+				ActiveStyle: blockui.ActiveAccent,
+				ChromeHover: !p.FloatingCard,
+				RestColor:   mutedFG,
+			})
+			if b := sortBtn.Bounds(); b.W > 0 {
+				p.State.SortFilterBounds = b
+			}
+			if sortBtn.Clicked() {
+				next := !p.State.SortFilterOpen
+				p.State.ClosePopups()
+				p.State.SortFilterOpen = next
+			}
+
+			folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
+				ID:          "new-folder",
+				Size:        28,
+				IconSize:    16,
+				Radius:      theme.RadiusSM,
+				Tooltip:     theme.Tr("新建文件夹", "New Folder"),
+				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+				Disabled:    p.ActiveNotebook == "",
+				ChromeHover: !p.FloatingCard,
+				RestColor:   mutedFG,
+			})
+			if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
+				p.OnNewFolder()
+			}
+
 			noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
 				ID:          "new-note",
 				Size:        28,
@@ -1076,6 +1076,52 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			}
 		}
 	})
+
+	if glassShell {
+		sectionTitle := theme.Tr("笔记", "Notes")
+		if p.ActiveNotebook != "" {
+			sectionTitle = noteDisplayTitle(p.ActiveNotebook, true)
+		}
+		ui.Row(c.Key("sidebar-section-bar")).FillWidth().Height(theme.Space24).Shrink(0).
+			Padding(0, theme.Space8, theme.Space2, theme.Space16).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, sectionTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
+				Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
+				ID:          "sidebar-sort-filter",
+				Size:        theme.HeightMicro,
+				IconSize:    theme.IconAction,
+				Radius:      theme.RadiusPill,
+				Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
+				Active:      p.State.SortFilterOpen,
+				ActiveStyle: blockui.ActiveAccent,
+				ChromeHover: !p.FloatingCard,
+				RestColor:   pal.TextSecondary,
+			})
+			if b := sortBtn.Bounds(); b.W > 0 {
+				p.State.SortFilterBounds = b
+			}
+			if sortBtn.Clicked() {
+				next := !p.State.SortFilterOpen
+				p.State.ClosePopups()
+				p.State.SortFilterOpen = next
+			}
+			folderBtn := blockui.IconButton(c, icons.FolderPlus, blockui.IconButtonOptions{
+				ID:          "new-folder",
+				Size:        theme.HeightMicro,
+				IconSize:    theme.IconAction,
+				Radius:      theme.RadiusPill,
+				Tooltip:     theme.Tr("新建文件夹", "New Folder"),
+				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
+				Disabled:    p.ActiveNotebook == "",
+				ChromeHover: !p.FloatingCard,
+				RestColor:   pal.TextSecondary,
+			})
+			if folderBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewFolder != nil {
+				p.OnNewFolder()
+			}
+		})
+	}
 }
 
 func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.Element, suppressHover bool) bool {

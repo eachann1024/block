@@ -229,6 +229,9 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 
 func (s *Session) findJumpTopClearance() float32 {
 	clearance := theme.FindBarTopOffset + theme.FindBarHeight + theme.FindBarJumpGap
+	if !s.embedded && !s.minimal && theme.GlassShellEnabled() {
+		clearance += theme.GlassTopOverlayClear
+	}
 	if r, ok := s.overlayPanelRects["find-bar"]; ok && r.H > 0 && s.scrollRect.H > 0 && r.Y >= s.scrollRect.Y {
 		measured := (r.Y - s.scrollRect.Y) + r.H + theme.FindBarJumpGap
 		clearance = max(clearance, measured)
@@ -243,7 +246,11 @@ func (s *Session) jumpTopClearance() float32 {
 	if s.findOpen {
 		return s.findJumpTopClearance()
 	}
-	return s.scale(theme.Space24)
+	top := s.scale(theme.Space24)
+	if !s.embedded && !s.minimal && theme.GlassShellEnabled() {
+		top += theme.GlassTopOverlayClear
+	}
+	return top
 }
 
 func (s *Session) baseCanvasTopPad() float32 {
@@ -253,7 +260,11 @@ func (s *Session) baseCanvasTopPad() float32 {
 	if s.minimal {
 		return minimalTopPad
 	}
-	return s.scale(editorTopPad)
+	pad := s.scale(editorTopPad)
+	if theme.GlassShellEnabled() {
+		pad += theme.GlassTopOverlayClear
+	}
+	return pad
 }
 
 // canvasTopPad stays fixed while the find bar is open: the bar floats over the

@@ -7265,14 +7265,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						theme.ElevationCard,
 					)
 					if glassShell {
-						settingsCard.Border(1, pal.Glass(false).PaperBorder)
+						settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
 					}
 					settingsCard.Children(func() {
-						bodyWrap := ui.Column(c.Key("stage-settings-body")).Fill()
-						if glassShell {
-							bodyWrap.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
-						}
-						bodyWrap.Children(func() {
+						ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
 							w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
 								w.ToggleSidebar(vpW)
 							})
@@ -7324,18 +7320,22 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						cardElev,
 					)
 					if glassShell {
-						panelCard.Border(1, pal.Glass(false).PaperBorder)
+						panelCard.Border(0.5, pal.Glass(false).PaperBorder)
 					}
 					blockui.Probe(panelCard, "workspace-panel-card")
+					paperEdgeBG := chrome.Card
 					panelCard.Children(func() {
 						theme.WithSurface("paper", func() {
 							paperPal := theme.Ocean()
+							paperEdgeBG = paperPal.Paper
 							paperTheme := paperPal.ToUITheme("")
 							paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
 							c.SetTheme(&paperTheme)
 							mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-							if glassShell {
+							hasTopBanner := (activeTab != "" && isExternalFile(activeTab, activeNB)) || (toast != nil && toast.Active && toast.NotePath == activeTab)
+							editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
+							if glassShell && !editorHandlesTopClear {
 								mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
 							}
 							mainCol.Children(func() {
@@ -7459,7 +7459,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						})
 
 						if glassShell {
-							blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", chrome.Card)
+							blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
 							RenderGlassTitlebarOverlay(c, tbProps)
 						} else {
 							blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {

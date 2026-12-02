@@ -487,7 +487,7 @@ func renderUpdaterBulletText(c *ui.Context, text, verTag string, pal theme.Palet
 	var spans []ui.Span
 	if prefix, rest, ok := splitUpdaterNotePrefix(text); ok {
 		spans = append(spans,
-			ui.Span{Text: prefix, Size: theme.FontBody, Color: pal.Placeholder},
+			ui.Span{Text: prefix, Size: theme.FontBody, Color: pal.TextSecondary},
 			ui.Span{Text: rest, Size: theme.FontBody, Color: pal.Text},
 		)
 	} else {

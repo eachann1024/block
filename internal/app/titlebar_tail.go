@@ -157,8 +157,14 @@ func renderPluginOverflowButton(c *ui.Context, p TitlebarProps, overflow []plugi
 		a11yLabel = fmt.Sprintf(theme.Tr("更多插件（%d 个已收起，含提醒：%s）", "More Plugins (%d folded, attention: %s)"), len(overflow), attentionLabel)
 	}
 	c.Key(id)
-	btn := ui.ButtonBase(c).Size(theme.ChromeBoxSize, theme.ChromeBoxSize).Shrink(0).Center().
-		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(a11yLabel)
+	boxSize := theme.ChromeBoxSize
+	boxRad := theme.RadiusMD
+	if theme.GlassShellEnabled() {
+		boxSize = theme.GlassCapsuleBtnSize
+		boxRad = theme.RadiusPill
+	}
+	btn := ui.ButtonBase(c).Size(boxSize, boxSize).Shrink(0).Center().
+		Radius(boxRad).Cursor(ui.CursorPointer).Label(a11yLabel)
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.PluginOverflowTrigger)
 	}
@@ -203,7 +209,11 @@ func renderPluginOverflowButton(c *ui.Context, p TitlebarProps, overflow []plugi
 			if attention {
 				badgeBG, badgeFG = pal.Accent, pal.AccentText
 			}
-			ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
+			badgeInset := float32(0)
+			if theme.GlassShellEnabled() {
+				badgeInset = 1
+			}
+			ui.Box(c).Absolute().Top(badgeInset).Right(badgeInset).Height(13).MinWidth(13).PaddingX(theme.Space2).
 				Center().Radius(theme.RadiusPill).Background(badgeBG).IgnoreInput(true).
 				Children(func() {
 					ui.Text(c, countText).FontSize(theme.FontMicro).LineHeight(1).
@@ -236,8 +246,14 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 	key := "titlebar-plugin:" + slotID
 	legacyProbeID := "titlebar-plugin-" + b.PluginID + "-" + b.ID
 	c.Key(key)
-	btn := ui.ButtonBase(c).Size(theme.ChromeBoxSize, theme.ChromeBoxSize).Shrink(0).Center().
-		Radius(theme.RadiusMD).Cursor(ui.CursorPointer)
+	boxSize := theme.ChromeBoxSize
+	boxRad := theme.RadiusMD
+	if theme.GlassShellEnabled() {
+		boxSize = theme.GlassCapsuleBtnSize
+		boxRad = theme.RadiusPill
+	}
+	btn := ui.ButtonBase(c).Size(boxSize, boxSize).Shrink(0).Center().
+		Radius(boxRad).Cursor(ui.CursorPointer)
 	if ctxOpen {
 		btn.Bind(&p.MenuState.PluginCtxTrigger)
 	}

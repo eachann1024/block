@@ -529,14 +529,14 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		if active {
 			if glassShell {
 				g := pal.Glass(false)
-				btn.Background(g.ListSelectedBG).Border(1, g.ListSelectedBorder)
+				btn.Background(g.ListSelectedBG).Border(0.5, g.ListSelectedBorder)
 			} else {
 				btn.Background(pal.Selected).Border(1, ui.Transparent)
 			}
 		} else if pressed || hovered {
-			btn.Background(pal.Hover).Border(1, ui.Transparent)
+			btn.Background(pal.Hover).Border(0.5, ui.Transparent)
 		} else {
-			btn.Border(1, ui.Transparent)
+			btn.Border(0.5, ui.Transparent)
 		}
 		internalui.TactileCard(btn, hovered, pressed, active, false)
 	}
@@ -559,7 +559,11 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 				}
 			}
 			sbScroll.Children(func() {
-				ui.Column(c).FillWidth().Padding(theme.Space4, theme.Space8, theme.Space8, theme.Space12).Gap(theme.Space2).Children(func() {
+				sbPadTop, sbPadLeft := theme.Space4, theme.Space12
+				if glassShell {
+					sbPadTop, sbPadLeft = 0, theme.Space8
+				}
+				ui.Column(c).FillWidth().Padding(sbPadTop, theme.Space8, theme.Space8, sbPadLeft).Gap(theme.Space2).Children(func() {
 					backRadius := theme.RadiusSM
 					if glassShell {
 						backRadius = theme.RadiusListG
@@ -994,6 +998,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 		contentGap = theme.Space24
 	} else if hideBodyHeader {
 		padTop = theme.SettingsPagePad
+	}
+	if theme.GlassShellEnabled() && !showCloseBtn {
+		padTop += theme.GlassTopOverlayClear
 	}
 
 	root.Children(func() {
