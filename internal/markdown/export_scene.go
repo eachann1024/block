@@ -416,6 +416,8 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 		legacy:    legacy,
 		showTitle: showTitle,
 		vars:      vars,
+		titleText: title,
+		now:       now,
 	}
 
 	st := layoutCounters{imagePixels: maxExportImagePixels}
