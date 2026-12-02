@@ -271,8 +271,10 @@ type SidebarProps struct {
 	Width          *float32
 	MaxWidth       float32
 	OnWidthChanged func(w float32)
-	FloatingCard   bool
-	Glass          bool
+	FloatingCard     bool
+	Glass            bool
+	RenderGlassTop   func()
+	RenderGlassBrand func()
 
 	ActiveNotebook string
 	Notebooks      []string
@@ -554,15 +556,27 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 		w = ClampSidebarWidth(*p.Width)
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	c.Key("sidebar")
 	root := ui.Row(c).Width(w).FillHeight().Shrink(0)
-	if p.FloatingCard {
+	if p.FloatingCard && !glassShell {
 		root.Background(pal.Sidebar)
 	}
 	blockui.Probe(root, "sidebar")
 	root.Children(func() {
 		col := ui.Column(c).Grow(1).MinWidth(0).FillHeight()
+		if glassShell && !p.FloatingCard {
+			blockui.GlassSlabSurface(col, glassActive)
+		}
 		col.Children(func() {
+			if glassShell && !p.FloatingCard {
+				if p.RenderGlassBrand != nil {
+					p.RenderGlassBrand()
+				}
+				if p.RenderGlassTop != nil {
+					p.RenderGlassTop()
+				}
+			}
 			// 0. Top action bar: Search field + Sort/Filter + New Folder + New Page.
 			renderSidebarHeaderBar(c, p)
 
@@ -692,8 +706,14 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			}
 
 			// 3. Footer: Notebook Switcher + Settings Button.
-			footer := ui.Row(c).FillWidth().Height(48).Shrink(0).Padding(0, 8, 8, 12).Gap(4).AlignItems(ui.Center)
-			if p.FloatingCard {
+			footerH := float32(48)
+			footerPadL, footerPadR, footerGap := float32(12), float32(8), float32(4)
+			if glassShell {
+				footerH = theme.GlassFooterCtrlH + theme.Space8
+				footerPadL, footerPadR, footerGap = theme.Space8, theme.Space8, theme.Space6
+			}
+			footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).Padding(0, footerPadR, theme.Space8, footerPadL).Gap(footerGap).AlignItems(ui.Center)
+			if p.FloatingCard && !glassShell {
 				footer.Background(pal.Sidebar)
 				if !glassActive {
 					footer.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
@@ -716,19 +736,31 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					swPadL = 6
 					swGap = 6
 				}
+				swH := float32(32)
+				swRad := theme.RadiusSM
+				swPadR := float32(8)
+				if glassShell {
+					swH = theme.GlassFooterCtrlH
+					swRad = theme.RadiusPill
+					swPadR = theme.Space12
+				}
 				c.Key("notebook-switcher")
-				sw := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(32).Padding(0, 8, 0, swPadL).Gap(swGap).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+				sw := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(swH).Padding(0, swPadR, 0, swPadL).Gap(swGap).
+					AlignItems(ui.Center).Radius(swRad).Cursor(ui.CursorPointer).
 					Label(nbTitle)
 				swHovered := sw.Hovered()
 				swPressed := sw.Pressed()
-				swBG := ui.Transparent
-				if p.State.SwitcherOpen {
-					swBG = pal.Selected
-				} else if swPressed || swHovered {
-					swBG = chrome.Hover
+				if glassShell {
+					blockui.GlassControlSurface(sw, swHovered, swPressed, p.State.SwitcherOpen)
+				} else {
+					swBG := ui.Transparent
+					if p.State.SwitcherOpen {
+						swBG = pal.Selected
+					} else if swPressed || swHovered {
+						swBG = chrome.Hover
+					}
+					blockui.AnimateSurfaceColors(sw, swBG, ui.Transparent, false)
 				}
-				blockui.AnimateSurfaceColors(sw, swBG, ui.Transparent, false)
 				blockui.TactileCard(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
 				var nbIconClicked bool
 				var nbIconRect ui.Rect
@@ -832,18 +864,41 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 				}
 
-				setBtn := blockui.IconButton(c, icons.Sliders, blockui.IconButtonOptions{
-					ID:          "settings-button",
-					Size:        28,
-					IconSize:    16,
-					Radius:      theme.RadiusSM,
-					Tooltip:     theme.Tr("设置", "Settings"),
-					Shortcut:    blockui.FormatShortcutDisplay("cmd-,"),
-					Active:      p.SettingsOpen,
-					ChromeHover: !p.FloatingCard,
-				})
-				if setBtn.Clicked() && p.OnOpenSettings != nil {
-					p.OnOpenSettings()
+				if glassShell {
+					c.Key("settings-button")
+					setBtn := ui.ButtonBase(c).Size(theme.GlassFooterCtrlH, theme.GlassFooterCtrlH).Shrink(0).
+						Center().Cursor(ui.CursorPointer).Label(theme.Tr("设置", "Settings"))
+					setHov, setPrs := setBtn.Hovered(), setBtn.Pressed()
+					blockui.GlassControlSurface(setBtn, setHov, setPrs, p.SettingsOpen)
+					blockui.TactileButton(setBtn, setHov, setPrs, false)
+					blockui.RichTooltip(c, setBtn, blockui.TooltipSpec{
+						Placement: blockui.TooltipAbove,
+						Rows: []blockui.TooltipRow{{
+							Trigger:  theme.Tr("设置", "Settings"),
+							Shortcut: blockui.FormatShortcutDisplay("cmd-,"),
+						}},
+					})
+					setBtn.Children(func() {
+						icons.DrawAnimated(c, icons.Sliders, theme.IconChrome, pal.DuoIconColors(pal.Text), setHov || setPrs || p.SettingsOpen)
+					})
+					blockui.Probe(setBtn, "settings-button")
+					if setBtn.Clicked() && p.OnOpenSettings != nil {
+						p.OnOpenSettings()
+					}
+				} else {
+					setBtn := blockui.IconButton(c, icons.Sliders, blockui.IconButtonOptions{
+						ID:          "settings-button",
+						Size:        28,
+						IconSize:    16,
+						Radius:      theme.RadiusSM,
+						Tooltip:     theme.Tr("设置", "Settings"),
+						Shortcut:    blockui.FormatShortcutDisplay("cmd-,"),
+						Active:      p.SettingsOpen,
+						ChromeHover: !p.FloatingCard,
+					})
+					if setBtn.Clicked() && p.OnOpenSettings != nil {
+						p.OnOpenSettings()
+					}
 				}
 			})
 		})
@@ -868,14 +923,25 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 	pal := theme.Ocean()
 	chrome := pal.ShellChrome()
+	glassShell := theme.GlassShellEnabled()
 	scSearch := blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutSearch, "cmd-k"))
 
+	hdrPadL, hdrPadR, hdrGap := float32(12), float32(8), float32(2)
+	if glassShell {
+		hdrPadL, hdrPadR, hdrGap = theme.Space8, theme.Space8, theme.Space6
+	}
 	ui.Row(c.Key("sidebar-header-bar")).FillWidth().Shrink(0).
-		Padding(4, 8, 4, 12).Gap(2).AlignItems(ui.Center).Children(func() {
+		Padding(theme.Space4, hdrPadR, theme.Space6, hdrPadL).Gap(hdrGap).AlignItems(ui.Center).Children(func() {
 		searchLabel := theme.Tr("搜索", "Search")
 		c.Key("search-button")
+		searchRad := theme.RadiusSM
+		searchPadX := theme.Space8
+		if glassShell {
+			searchRad = theme.RadiusPill
+			searchPadX = theme.Space12
+		}
 		searchBtn := ui.ButtonBase(c).Grow(1).MinWidth(0).Height(theme.HeightControl).
-			PaddingX(8).Gap(8).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
+			PaddingX(searchPadX).Gap(theme.Space8).AlignItems(ui.Center).Radius(searchRad).Cursor(ui.CursorPointer).
 			Label(searchLabel)
 		sHov := searchBtn.Hovered()
 		sPress := searchBtn.Pressed()
@@ -884,22 +950,33 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			hoverBG = pal.Hover
 		}
 		mutedFG := pal.Text.Alpha(0.55)
+		if glassShell {
+			mutedFG = pal.TextSecondary
+		}
 		sBG := ui.Transparent
 		sBD := ui.Transparent
 		sFG := mutedFG
 		sIcon := pal.DuoIconColors(mutedFG)
-		switch {
-		case p.SearchOpen:
-			sBG = pal.Selected
-			sBD = pal.SelectedBorder
-			sFG = pal.Text
-			sIcon = pal.LitDuoIconColors(pal.Text)
-		case sHov || sPress:
-			sBG = hoverBG
-			sFG = pal.Text
-			sIcon = pal.DuoIconColors(pal.Text)
+		if glassShell {
+			blockui.GlassControlSurface(searchBtn, sHov, sPress, p.SearchOpen)
+			if p.SearchOpen || sHov || sPress {
+				sFG = pal.Text
+				sIcon = pal.DuoIconColors(pal.Text)
+			}
+		} else {
+			switch {
+			case p.SearchOpen:
+				sBG = pal.Selected
+				sBD = pal.SelectedBorder
+				sFG = pal.Text
+				sIcon = pal.LitDuoIconColors(pal.Text)
+			case sHov || sPress:
+				sBG = hoverBG
+				sFG = pal.Text
+				sIcon = pal.DuoIconColors(pal.Text)
+			}
+			blockui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
 		}
-		blockui.AnimateSurfaceColors(searchBtn, sBG, sBD, true)
 		blockui.TactileCard(searchBtn, sHov, sPress, p.SearchOpen, false)
 		blockui.RichTooltip(c, searchBtn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
@@ -918,11 +995,15 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnOpenSearch()
 		}
 
+		btnRad := theme.RadiusSM
+		if glassShell {
+			btnRad = theme.RadiusPill
+		}
 		sortBtn := blockui.IconButton(c, icons.SortFilter, blockui.IconButtonOptions{
 			ID:          "sidebar-sort-filter",
 			Size:        28,
 			IconSize:    16,
-			Radius:      theme.RadiusSM,
+			Radius:      btnRad,
 			Tooltip:     theme.Tr("排序与筛选", "Sort & Filter"),
 			Active:      p.State.SortFilterOpen,
 			ActiveStyle: blockui.ActiveAccent,
@@ -942,7 +1023,7 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			ID:          "new-folder",
 			Size:        28,
 			IconSize:    16,
-			Radius:      theme.RadiusSM,
+			Radius:      btnRad,
 			Tooltip:     theme.Tr("新建文件夹", "New Folder"),
 			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Disabled:    p.ActiveNotebook == "",
@@ -953,19 +1034,46 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			p.OnNewFolder()
 		}
 
-		noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
-			ID:          "new-note",
-			Size:        28,
-			IconSize:    16,
-			Radius:      theme.RadiusSM,
-			Tooltip:     theme.Tr("新建页面", "New Page"),
-			Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
-			Disabled:    p.ActiveNotebook == "",
-			ChromeHover: !p.FloatingCard,
-			RestColor:   mutedFG,
-		})
-		if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
-			p.OnNewNote()
+		if glassShell {
+			c.Key("new-note")
+			noteBtn := ui.ButtonBase(c).Size(theme.HeightControl, theme.HeightControl).Shrink(0).
+				Center().Cursor(ui.CursorPointer).Disabled(p.ActiveNotebook == "").
+				Label(theme.Tr("新建页面", "New Page"))
+			nHov, nPrs := noteBtn.Hovered() && p.ActiveNotebook != "", noteBtn.Pressed() && p.ActiveNotebook != ""
+			blockui.GlassControlSurface(noteBtn, nHov, nPrs, false)
+			blockui.TactileButton(noteBtn, nHov, nPrs, p.ActiveNotebook == "")
+			if p.ActiveNotebook == "" {
+				noteBtn.Opacity(theme.DisabledOpacity)
+			}
+			blockui.RichTooltip(c, noteBtn, blockui.TooltipSpec{
+				Placement: blockui.TooltipBelow,
+				Rows: []blockui.TooltipRow{{
+					Trigger:  theme.Tr("新建页面", "New Page"),
+					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+				}},
+			})
+			noteBtn.Children(func() {
+				icons.DrawAnimated(c, icons.NotePlus, theme.IconChrome, pal.DuoIconColors(pal.Text), nHov || nPrs)
+			})
+			blockui.Probe(noteBtn, "new-note")
+			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
+				p.OnNewNote()
+			}
+		} else {
+			noteBtn := blockui.IconButton(c, icons.NotePlus, blockui.IconButtonOptions{
+				ID:          "new-note",
+				Size:        28,
+				IconSize:    16,
+				Radius:      theme.RadiusSM,
+				Tooltip:     theme.Tr("新建页面", "New Page"),
+				Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+				Disabled:    p.ActiveNotebook == "",
+				ChromeHover: !p.FloatingCard,
+				RestColor:   mutedFG,
+			})
+			if noteBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
+				p.OnNewNote()
+			}
 		}
 	})
 }
@@ -1130,6 +1238,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	if p.FloatingCard {
 		hoverBG = pal.Hover
 	}
+	glassShell := theme.GlassShellEnabled()
+	if glassShell {
+		btn.Radius(theme.RadiusListG)
+	}
 	rowBG := ui.Transparent
 	rowBD := ui.Transparent
 	switch {
@@ -1139,9 +1251,20 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 	case isDropReorder:
 		rowBG = hoverBG
 	case highlighted:
-		rowBG = pal.Selected
+		if glassShell {
+			g := pal.Glass(false)
+			rowBG = g.ListSelectedBG
+			rowBD = g.ListSelectedBorder
+		} else {
+			rowBG = pal.Selected
+		}
 	case focused || pressed:
-		rowBG = pal.Selected
+		if glassShell {
+			g := pal.Glass(false)
+			rowBG = g.ListSelectedBG
+		} else {
+			rowBG = pal.Selected
+		}
 	case menuTarget || iconPickerTarget || hovered:
 		rowBG = hoverBG
 	}

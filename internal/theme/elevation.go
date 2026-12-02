@@ -47,6 +47,9 @@ func (p Palette) Shadows(e Elevation) []Shadow {
 		}
 		return []Shadow{{0, 4, 14, 0, ui.RGBA(0x14, 0x18, 0x20, 0.06)}}
 	case ElevationDialog:
+		if GlassShellEnabled() {
+			return p.Glass(false).ModalShadows
+		}
 		if p.Dark {
 			return []Shadow{{0, 3, 10, 0, ui.RGBA(0, 0, 0, 0.24)}, {0, 14, 36, 0, ui.RGBA(0, 0, 0, 0.40)}}
 		}

@@ -454,18 +454,48 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 	st := m.currentState()
 	showDockedSidebar := !st.SidebarCollapsed && sbW+theme.SettingsContentFloor <= vpW+0.5
 
+	glassShell := theme.GlassShellEnabled()
 	ground := pal.ShellChrome().Ground
-	if theme.WindowGlassActive(c, st.WindowGlassOn()) {
+	glassActive := theme.WindowGlassActive(c, st.WindowGlassOn())
+	if glassShell {
+		ground = pal.Glass(glassActive).ShellBG
+		if glassActive {
+			c.Root().Background(ui.Transparent)
+		}
+	} else if glassActive {
 		ground = pal.GlassGround(ground)
 		c.Root().Background(ui.Transparent)
 	}
 	standaloneRoot := ui.Row(c.Key("settings-standalone-root")).Fill().Background(ground)
+	if glassShell {
+		standaloneRoot.Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
+	}
 	internalui.ApplyUIFontFeatures(standaloneRoot)
 	standaloneRoot.Children(func() {
 		if showDockedSidebar {
-			m.RenderSettingsSidebar(c, false, nil)
+			if glassShell {
+				sbSlab := internalui.GlassSlabSurface(ui.Row(c.Key("settings-standalone-sb")).FillHeight().Shrink(0), glassActive)
+				sbSlab.Children(func() {
+					m.RenderSettingsSidebar(c, false, nil)
+				})
+			} else {
+				m.RenderSettingsSidebar(c, false, nil)
+			}
 		}
-		m.renderSettingsBody(c, false, nil, true)
+		if glassShell {
+			bodyCard := internalui.Elevate(
+				ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
+					Radius(theme.RadiusSlab).Clip().
+					Background(pal.Glass(false).SettingsCanvasBG).
+					Border(1, pal.Glass(false).PaperBorder),
+				theme.ElevationCard,
+			)
+			bodyCard.Children(func() {
+				m.renderSettingsBody(c, false, nil, true)
+			})
+		} else {
+			m.renderSettingsBody(c, false, nil, true)
+		}
 	})
 }
 
@@ -491,9 +521,18 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		sbW = theme.SettingsSidebarWidth(sbW, winW)
 	}
 
+	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
+		if glassShell {
+			btn.Radius(theme.RadiusListG)
+		}
 		if active {
-			btn.Background(pal.Selected).Border(1, ui.Transparent)
+			if glassShell {
+				g := pal.Glass(false)
+				btn.Background(g.ListSelectedBG).Border(1, g.ListSelectedBorder)
+			} else {
+				btn.Background(pal.Selected).Border(1, ui.Transparent)
+			}
 		} else if pressed || hovered {
 			btn.Background(pal.Hover).Border(1, ui.Transparent)
 		} else {
@@ -507,7 +546,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	internalui.ApplyUIFontFeatures(wrap)
 	wrap.Children(func() {
 		col := ui.Column(c.Key("settings-sidebar")).Width(sbW).FillHeight().Shrink(0)
-		if isDrawer {
+		if isDrawer && !glassShell {
 			col.Background(pal.Sidebar)
 		}
 		col.Children(func() {
@@ -812,6 +851,19 @@ func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context) bool {
 	return m.PluginHost.RenderTitlebarLeading(c, tab, m.selectSettingsTab)
 }
 
+// HasSettingsTitlebarTrailing reports whether the active settings tab renders
+// trailing controls in the titlebar (plugin pages and store detail views).
+func (m *Manager) HasSettingsTitlebarTrailing() bool {
+	if !m.settingsOpen || m.PluginHost == nil {
+		return false
+	}
+	tab := m.ActiveSettingsTab()
+	if !IsPluginSystemTab(tab) {
+		return false
+	}
+	return !m.PluginHost.StoreListing(tab)
+}
+
 // RenderSettingsTitlebarTrailing renders the unified right-side controls
 // (status, primary action / running progress, compact switch, more menu) in the
 // window titlebar for plugin and App Store detail tabs.
@@ -869,6 +921,9 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 
 	canvasBG := pal.ShellChrome().Card
+	if theme.GlassShellEnabled() {
+		canvasBG = pal.Glass(false).SettingsCanvasBG
+	}
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
 		TabStop(false).Bind(&m.settingsFocusHandle)
@@ -1197,7 +1252,7 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				}
 			})
 
-			if theme.WindowGlassSupported() {
+			if theme.GlassShellEnabled() && theme.WindowGlassSupported() {
 				glassOn := st.WindowGlassOn()
 				glassLabel := theme.Tr("窗口透明", "Window Translucency")
 				internalui.SettingsRow(c, glassLabel, func() {

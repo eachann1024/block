@@ -62,6 +62,7 @@ type ThemeSkinAIIndicator struct {
 // ThemeSkinSpec describes a declarative plugin theme skin loaded from JSON.
 type ThemeSkinSpec struct {
 	ID          string                       `json:"id"`
+	ShellStyle  string                       `json:"shell_style,omitempty"` // "" (default glass) | "glass" | "solid"
 	Fonts       ThemeSkinFonts               `json:"fonts,omitempty"`
 	ChromeDark  bool                         `json:"chrome_dark,omitempty"`
 	Light       map[string]string            `json:"light,omitempty"`
@@ -149,8 +150,14 @@ func validateThemeSkinSpec(spec *ThemeSkinSpec) error {
 	if !skinIDRe.MatchString(spec.ID) {
 		return fmt.Errorf("theme skin id %q must match %s", spec.ID, skinIDRe.String())
 	}
-	if len(spec.Light) == 0 && len(spec.Dark) == 0 && len(spec.Surfaces) == 0 {
-		return errors.New("theme skin must define at least one of light, dark, or surfaces colors")
+	spec.ShellStyle = strings.ToLower(strings.TrimSpace(spec.ShellStyle))
+	switch spec.ShellStyle {
+	case "", "glass", "solid":
+	default:
+		return fmt.Errorf("theme skin shell_style %q must be \"glass\" or \"solid\"", spec.ShellStyle)
+	}
+	if len(spec.Light) == 0 && len(spec.Dark) == 0 && len(spec.Surfaces) == 0 && spec.ShellStyle == "" {
+		return errors.New("theme skin must define shell_style or at least one of light, dark, or surfaces colors")
 	}
 	for _, field := range []struct {
 		name string
@@ -296,6 +303,24 @@ func skinActive() bool {
 // IsSkinActive reports whether a theme skin is currently active.
 func IsSkinActive() bool {
 	return skinActive()
+}
+
+// ActiveShellStyle returns the active plugin skin's requested shell style
+// ("glass", "solid", or "" when using the host default).
+func ActiveShellStyle() string {
+	skinMu.RLock()
+	defer skinMu.RUnlock()
+	if activeSkin == nil {
+		return ""
+	}
+	return activeSkin.ShellStyle
+}
+
+// GlassShellEnabled reports whether the Liquid Glass floating shell (Scheme C)
+// is active. It defaults to true unless an enabled plugin theme skin explicitly
+// opts into the classic "solid" shell.
+func GlassShellEnabled() bool {
+	return ActiveShellStyle() != "solid"
 }
 
 // SkinRepaintsShell reports whether the active skin replaces p's window surfaces.

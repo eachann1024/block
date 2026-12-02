@@ -520,14 +520,28 @@ func (c *Controller) Render(ctx *ui.Context) {
 	room := max(180, stageW-previewPadX*2)
 	scale := computeFitScale(room, pw)
 
+	glassShell := theme.GlassShellEnabled()
 	ctx.Key("export-view")
-	root := ui.Column(ctx).Fill().Background(pal.Shell).TextColor(pal.Text).Label("export-view")
+	rootBG := pal.Shell
+	if glassShell {
+		rootBG = pal.Glass(false).ShellBG
+	}
+	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label("export-view")
+	if glassShell {
+		root.Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
+	}
 	internalui.Probe(root, "export-view")
 
 	root.Children(func() {
-		c.renderHeader(ctx, pal, title, format, style, pw, ph, vpW)
-		ui.Row(ctx).FillWidth().Grow(1).MinHeight(0).Children(func() {
-			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr)
+		if !glassShell {
+			c.renderHeader(ctx, pal, title, format, style, pw, ph, vpW)
+		}
+		row := ui.Row(ctx).FillWidth().Grow(1).MinHeight(0)
+		if glassShell {
+			row.Gap(theme.GlassShellPad)
+		}
+		row.Children(func() {
+			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, format, style, vpW)
 			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, notice, savedPath, copied, busy, sideW)
 		})
 	})
@@ -606,17 +620,24 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 	})
 }
 
-func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string) {
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme, vpW float32) {
 	drawW := float32(pw) / exportRasterScale * scale
 	drawH := float32(ph) / exportRasterScale * scale
 	contentW := max(viewportW, drawW+previewPadX*2)
 	contentH := max(viewportH, drawH+previewPadTop+previewPadBottom)
 
+	glassShell := theme.GlassShellEnabled()
 	stageBG := pal.Export().StageBG
 	stage := ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().Background(stageBG)
+	if glassShell {
+		stage.Radius(theme.RadiusSlab).Clip().Border(1, pal.Glass(false).PaperBorder)
+	}
 	stage.Children(func() {
 		ctx.Key("export-stage")
 		scroller := internalui.ScrollBoth(ctx).Fill().Label("export-stage")
+		if glassShell {
+			scroller.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+		}
 		internalui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
 			inner := ui.Column(ctx).Size(contentW, contentH).Shrink(0).Center().
@@ -648,6 +669,51 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 				}
 			})
 		})
+		if glassShell {
+			tb := ctx.TitleBar()
+			leftLead := theme.GlassShellPad
+			if internalui.MacTrafficLightClear() {
+				leftLead = max(float32(76), tb.Left+theme.Space8)
+			}
+			dimLabel := formatDimensionLabel(format, style, pw, ph)
+			ui.Row(ctx.Key("export-glass-bar")).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(theme.GlassShellPad).
+				Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow().Children(func() {
+				backCap := internalui.GlassCapsuleSurface(
+					ui.Row(ctx.Key("export-glass-back")).Shrink(0).PaddingX(theme.Space4).AlignItems(ui.Center),
+				)
+				backCap.Children(func() {
+					backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
+						ID:      "export-back",
+						Label:   "export-back",
+						Tooltip: theme.Tr("返回", "Back"),
+						Size:    theme.GlassCapsuleBtnSize,
+						Radius:  theme.RadiusPill,
+					})
+					if backBtn.Clicked() {
+						c.Close()
+					}
+				})
+				titleCap := internalui.GlassCapsuleSurface(
+					ui.Row(ctx.Key("export-glass-title")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center).DragWindow(),
+				)
+				titleCap.Children(func() {
+					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+					ui.Text(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					if vpW <= 0 || vpW >= 780 {
+						ui.Text(ctx, theme.Tr("· 导出预览", "· Export Preview")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					}
+				})
+				ui.Box(ctx).Grow(1).MinWidth(theme.Space12).FillHeight().DragWindow()
+				if dimLabel != "" {
+					dimCap := internalui.GlassCapsuleSurface(
+						ui.Row(ctx.Key("export-glass-dim")).Shrink(0).PaddingX(theme.Space12).AlignItems(ui.Center),
+					)
+					dimCap.Children(func() {
+						ui.Text(ctx, dimLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+					})
+				}
+			})
+		}
 	})
 }
 
@@ -667,8 +733,12 @@ func (c *Controller) renderSidebar(
 	sideW float32,
 ) {
 	sidebar := ui.Column(ctx.Key("export-sidebar")).Width(sideW).Shrink(0).FillHeight().
-		Background(pal.Paper).BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder).
 		Transition(internalui.DockedPanelTransition(true))
+	if theme.GlassShellEnabled() {
+		internalui.GlassSlabSurface(sidebar, false)
+	} else {
+		sidebar.Background(pal.Paper).BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder)
+	}
 	sidebar.Children(func() {
 		ctx.Key("export-options")
 		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label("export-options")

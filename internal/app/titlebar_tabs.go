@@ -381,13 +381,34 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	tabCtxOpen := p.MenuState != nil && p.MenuState.TabMenuOpen && p.MenuState.TabMenuPath == path
 	chrome := pal.ShellChrome()
 	fg := pal.TextSecondary
-	switch {
-	case active:
-		blockui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
-		fg = pal.Text
-	case hovered || tabCtxOpen || isDropTarget:
-		pill.Background(chrome.Hover)
-		fg = pal.Text
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		pill.Radius(theme.RadiusPill)
+		switch {
+		case active:
+			pill.Background(g.CapsuleActiveBG)
+			if g.CapsuleActiveHighlight.A > 0 {
+				pill.InsetShadow(0, 1, 0, 0, g.CapsuleActiveHighlight)
+			}
+			if g.CapsuleActiveBorder.A > 0 {
+				pill.Border(1, g.CapsuleActiveBorder)
+			}
+			fg = g.CapsuleActiveFG
+		case hovered || tabCtxOpen || isDropTarget:
+			pill.Background(g.CapsuleHoverBG)
+			fg = pal.Text
+		default:
+			fg = pal.Text
+		}
+	} else {
+		switch {
+		case active:
+			blockui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
+			fg = pal.Text
+		case hovered || tabCtxOpen || isDropTarget:
+			pill.Background(chrome.Hover)
+			fg = pal.Text
+		}
 	}
 
 	closeHover, closeClicked := false, false

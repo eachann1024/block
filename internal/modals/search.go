@@ -895,11 +895,15 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 			card = ui.Column(c.Key("search-modal")).
 				Width(searchDialogWidth).
 				MaxWidthPercent(100).MaxHeightPercent(100).
-				Radius(searchModalRadius).Background(pal.Menu).
-				Border(1, pal.MenuBorder).Clip().
+				Clip().
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes")).
 				Transition(internalui.ModalSpringTransition())
-			internalui.Elevate(card, theme.ElevationDialog)
+			if theme.GlassShellEnabled() {
+				internalui.GlassModalSurface(card)
+			} else {
+				card.Radius(searchModalRadius).Background(pal.Menu).Border(1, pal.MenuBorder)
+				internalui.Elevate(card, theme.ElevationDialog)
+			}
 			internalui.Probe(card, "search-modal")
 
 			card.Children(func() {

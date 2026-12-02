@@ -252,7 +252,9 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	inSec := inSettingsSection()
 	inDlg := inModal()
 	inFooter := inModalFooter()
+	glassMode := theme.GlassShellEnabled()
 	pillStyle := opts.Pill || inFooter ||
+		(glassMode && opts.Radius <= 0 && !opts.CompactText && opts.Style != ButtonLink && opts.Style != ButtonGhost) ||
 		(inDlg && opts.Radius <= 0 && opts.Grow == 0 && !opts.CompactText &&
 			opts.Style != ButtonLink && (opts.Height <= 0 || opts.Height >= theme.HeightCompact))
 
@@ -493,19 +495,28 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	if segH <= 0 {
 		segH = theme.SegmentItemHeight
 	}
+	glassMode := theme.GlassShellEnabled()
 	segRad := opts.SegmentRadius
 	if segRad <= 0 {
-		segRad = theme.RadiusSM
+		if glassMode {
+			segRad = theme.RadiusPill
+		} else {
+			segRad = theme.RadiusSM
+		}
 	}
+	trackRad := theme.RadiusMD
 	trackBG := pal.SegmentedTrackBG()
-	if opts.CardTrack {
+	if glassMode {
+		trackRad = theme.RadiusPill
+		trackBG = pal.Glass(false).SegmentTrackBG
+	} else if opts.CardTrack {
 		trackBG = pal.Card
 	} else if opts.ShellTrack {
 		trackBG = pal.Shell
 	}
 	labelSize, labelLine := theme.FontSmall, theme.LineSmall
 	seg := ui.SegmentedBase(c, active, len(options))
-	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(theme.RadiusMD).
+	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(trackRad).
 		Background(trackBG)
 	if opts.FillWidth {
 		track.FillWidth()
@@ -533,8 +544,18 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			isAct := i == *active
 			bg := ui.Transparent
 			if isAct {
-				bg = pal.SegmentedActiveBG()
-				ElevateSubtle(item)
+				if glassMode {
+					g := pal.Glass(false)
+					bg = g.SegmentActiveBG
+					if g.SegmentActiveHighlight.A > 0 {
+						item.InsetShadow(0, 1, 0, 0, g.SegmentActiveHighlight)
+					} else {
+						ElevateSubtle(item)
+					}
+				} else {
+					bg = pal.SegmentedActiveBG()
+					ElevateSubtle(item)
+				}
 			} else if pressed {
 				bg = pal.Selected
 			} else if hovered {
@@ -619,9 +640,15 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	if item.Disabled {
 		cursor = ui.CursorDefault
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(theme.MenuItemHeight).PaddingX(theme.Space10).Gap(theme.Space8).
+	menuItemH := theme.MenuItemHeight
+	menuItemRad := theme.RadiusSM
+	if theme.GlassShellEnabled() {
+		menuItemH = theme.GlassMenuItemHeight
+		menuItemRad = theme.RadiusListG
+	}
+	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).PaddingX(theme.Space10).Gap(theme.Space8).
 		AlignItems(ui.Center).Justify(ui.Start).
-		Radius(theme.RadiusSM).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
+		Radius(menuItemRad).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
 	RevealOnHighlight(row, highlighted && !item.Disabled)
 	rawHover := row.Hovered() && !item.SuppressHover
 	hovered := (rawHover || highlighted) && !item.Disabled
@@ -812,9 +839,16 @@ func PopupTransition() ui.ElementTransition {
 	return PopoverSpringTransition()
 }
 
-// MenuSurface styles el as a dropdown/context-menu surface: menu fill, RadiusXL,
-// 4px padding, 2px row gap, a hairline ring, popover elevation and short popup motion.
+// MenuSurface styles el as a dropdown/context-menu surface: frosted glass menu
+// in Liquid Glass mode, solid card in classic solid mode.
 func MenuSurface(el ui.Element) ui.Element {
+	if theme.GlassShellEnabled() {
+		el.Padding(theme.MenuPadding).Gap(theme.MenuGap).
+			Cursor(ui.CursorDefault).
+			Transition(PopupTransition())
+		ApplyUIFontFeatures(el)
+		return GlassMenuSurface(el)
+	}
 	pal := theme.Ocean()
 	el.Background(pal.Menu).Radius(theme.RadiusXL).Padding(theme.MenuPadding).Gap(theme.MenuGap).
 		Cursor(ui.CursorDefault).
@@ -839,6 +873,12 @@ func ResizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 // floating cards that already carry their own 1px rounded contour.
 func SeamlessResizeHandle(c *ui.Context, id string, width *float32, minW, maxW, reset float32) bool {
 	return resizeHandle(c, id, width, minW, maxW, false, reset, false)
+}
+
+// SeamlessInvertResizeHandle is SeamlessResizeHandle for a right-docked floating
+// slab (such as the Liquid Glass AI panel), dragging inward without an idle divider.
+func SeamlessInvertResizeHandle(c *ui.Context, id string, width *float32, minW, maxW, reset float32) bool {
+	return resizeHandle(c, id, width, minW, maxW, true, reset, false)
 }
 
 func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32, idleLine bool) bool {

@@ -699,7 +699,12 @@ func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m cha
 				c.renderUserMessageAttachments(cUI, pal, convID, idx, atts, !hasText)
 			}
 			if hasText || len(atts) == 0 {
-				bubble := ui.Box(cUI).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusXL).Background(ais.UserBubbleBG)
+				bubble := ui.Box(cUI).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12)
+				if theme.GlassShellEnabled() {
+					bui.GlassUserBubbleSurface(bubble)
+				} else {
+					bubble.Radius(theme.RadiusXL).Background(ais.UserBubbleBG)
+				}
 				bui.Probe(bubble, "ai-user-message")
 				bubble.Children(func() {
 					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(20.0 / 14.0).TextColor(pal.Text)

@@ -45,8 +45,11 @@ func titlebarSurfaceMode(surface TitlebarSurfaceKind, svgShowSource, htmlShowSou
 // notes show feedback, AI, then the page more pill; other surfaces put their
 // context tools before feedback and AI.
 func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
+	glassMode := theme.GlassShellEnabled()
 	pad := float32(titlebarActionTrailing)
-	if !theme.IsMacOS() {
+	if glassMode {
+		pad = 0
+	} else if !theme.IsMacOS() {
 		pad = 0
 		if rightInset > 0 {
 			pad = rightInset + 8
@@ -62,7 +65,11 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 	showAI := p.AIEnabled && !slotHidden(p, plugins.TitlebarSlotAI)
 	showMore := surface != SurfaceEmpty
 	hasBuiltinTail := showFeedback || showAI || showMore
-	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(4).Padding(0, pad, 0, 0)
+	tailGap := float32(4)
+	if glassMode {
+		tailGap = theme.Space2
+	}
+	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	tail.Children(func() {
 		if surface != SurfaceNote {
@@ -307,14 +314,19 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 	if p.FeedbackOpen {
 		tip = ""
 	}
-	btn := blockui.IconButton(c, def.Icon, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "titlebar-feedback",
 		Label:       label,
 		Tooltip:     tip,
 		Active:      p.FeedbackOpen,
 		ActiveStyle: blockui.ActiveAccentFlat,
 		ChromeHover: true,
-	})
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	btn := blockui.IconButton(c, def.Icon, opts)
 	if p.HasFeedbackDraft && !p.FeedbackOpen {
 		dot := theme.Ocean().Accent
 		// DrawOver replaces the smoke probe's, so record its bounds here too.
@@ -331,14 +343,19 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 func renderAIButton(c *ui.Context, p TitlebarProps) {
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotAI)
 	sc := nonEmptyOr(p.ShortcutAI, "cmd-j")
-	btn := blockui.IconButton(c, def.Icon, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "titlebar-ai",
 		Tooltip:     def.UIText(),
 		Shortcut:    blockui.FormatShortcutDisplay(sc),
 		Active:      p.AIOpen,
 		ActiveStyle: blockui.ActiveAccent,
 		ChromeHover: true,
-	})
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	btn := blockui.IconButton(c, def.Icon, opts)
 	if btn.Clicked() && p.OnToggleAI != nil {
 		p.OnToggleAI()
 	}
@@ -397,14 +414,20 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 						moreTip = moreLabel
 					}
 				}
+				moreSize := theme.HeightChrome - inset
+				moreRad := theme.RadiusMD - inset
+				if theme.GlassShellEnabled() {
+					moreSize = theme.GlassCapsuleBtnSize
+					moreRad = theme.RadiusPill
+				}
 				btn := blockui.IconButton(c, moreDef.Icon, blockui.IconButtonOptions{
 					ID:          "titlebar-more",
 					Label:       moreLabel,
 					Tooltip:     moreTip,
 					Active:      open,
 					ActiveStyle: blockui.ActiveAccent,
-					Size:        theme.HeightChrome - inset,
-					Radius:      theme.RadiusMD - inset,
+					Size:        moreSize,
+					Radius:      moreRad,
 					ChromeHover: !split,
 				})
 				if p.MenuState != nil {

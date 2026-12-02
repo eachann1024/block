@@ -333,20 +333,27 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	efPal := pal.EdgeFloat()
 	ef.cardHovered = false
 
+	glassShell := theme.GlassShellEnabled()
+
 	// 3. Rounded Floating Left Sidebar Card.
 	if canLeft && ef.active == edgeSideLeft {
 		c.Key("edge-float-sidebar")
 		cardBox := ui.Row(c).Absolute().
 			Left(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
-			Width(leftCardW).Radius(theme.RadiusLG).Clip().
-			Background(pal.Sidebar).Border(1, efPal.CardBorder).
+			Width(leftCardW).
 			Bind(&ef.leftCardHandle)
 		if inSettings {
 			cardBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
 		} else {
 			cardBox.Transition(blockui.EdgeFloatCardTransition(false))
 		}
-		card := blockui.Elevate(cardBox, theme.ElevationDrawer)
+		var card ui.Element
+		if glassShell {
+			card = blockui.GlassDrawerSurface(cardBox)
+		} else {
+			cardBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar).Border(1, efPal.CardBorder)
+			card = blockui.Elevate(cardBox, theme.ElevationDrawer)
+		}
 		ef.cardHovered = card.Hovered()
 		blockui.Probe(card, "edge-float-sidebar")
 		card.Children(func() {
@@ -364,15 +371,18 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	// 4. Rounded Floating Right AI Card.
 	if canRight && ef.active == edgeSideRight {
 		c.Key("edge-float-ai")
-		card := blockui.Elevate(
-			ui.Column(c).Absolute().
-				Right(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
-				Width(rightCardW).Radius(theme.RadiusLG).Clip().
-				Background(pal.Paper).Border(1, efPal.CardBorder).
-				Bind(&ef.rightCardHandle).
-				Transition(blockui.EdgeFloatCardTransition(true)),
-			theme.ElevationDrawer,
-		)
+		aiBox := ui.Column(c).Absolute().
+			Right(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
+			Width(rightCardW).
+			Bind(&ef.rightCardHandle).
+			Transition(blockui.EdgeFloatCardTransition(true))
+		var card ui.Element
+		if glassShell {
+			card = blockui.GlassDrawerSurface(aiBox)
+		} else {
+			aiBox.Radius(theme.RadiusLG).Clip().Background(pal.Paper).Border(1, efPal.CardBorder)
+			card = blockui.Elevate(aiBox, theme.ElevationDrawer)
+		}
 		ef.cardHovered = card.Hovered()
 		blockui.Probe(card, "edge-float-ai")
 		card.Children(func() {

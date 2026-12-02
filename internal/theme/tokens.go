@@ -14,8 +14,20 @@ const (
 	RadiusMD      float32 = 8   // buttons, inputs, icon buttons, segmented tracks
 	RadiusLG      float32 = 10  // cards, popovers, tooltips, image frames
 	RadiusXL      float32 = 14  // dialogs, menus, panels, window-level surfaces
+	RadiusSlab    float32 = 18  // Liquid Glass floating slabs, solid paper cards, and glass modals
+	RadiusMenuG   float32 = 14  // Liquid Glass floating menus, popovers, and settings group cards
+	RadiusListG   float32 = 10  // Liquid Glass sidebar rows and menu rows
 	RadiusPill    float32 = 999 // switches, pills, round dots
 	RadiusXLInner         = RadiusXL - 1
+
+	// Liquid Glass shell geometry tokens (Scheme C).
+	GlassShellPad        float32 = 8  // outer window shell padding & inter-column gap
+	GlassCapsuleHeight   float32 = 36 // floating titlebar & AI header glass capsule height
+	GlassCapsuleBtnSize  float32 = 28 // circular icon button inside a glass capsule
+	GlassFooterCtrlH     float32 = 36 // sidebar footer notebook switcher & settings button
+	GlassTitlebarHeight  float32 = 44 // sidebar top bar & floating capsule row height
+	GlassMenuItemHeight  float32 = 32 // floating glass menu row height
+	GlassTopOverlayClear float32 = 52 // top inset inside glass paper card below floating capsules
 
 	// EditorSelectionRadius is the editor's text-selection pill corner (tuned
 	// against the 16px editor line; see designs/selection-styles).

@@ -446,6 +446,12 @@ func main() {
 			return existing
 		}
 		resolved := ws.ResolveMainWindowOptions()
+		tbHeight := int(app.TitlebarHeight)
+		trafficPt := &mygo.Point{X: int(theme.TrafficX), Y: int(theme.TrafficY)}
+		if theme.GlassShellEnabled() {
+			tbHeight = int(theme.GlassShellPad + theme.GlassTitlebarHeight)
+			trafficPt = &mygo.Point{X: int(theme.TrafficX) + 4, Y: int(theme.TrafficY) + 11}
+		}
 		winOpts := mygo.WindowOptions{
 			Title:                "Block",
 			Width:                resolved.Rect.Width,
@@ -456,8 +462,8 @@ func main() {
 			Maximized:            resolved.Maximized,
 			FullScreen:           resolved.Fullscreen,
 			TitleBarStyle:        mygo.TitleBarHidden,
-			TitleBarHeight:       int(app.TitlebarHeight),
-			TrafficLightPosition: &mygo.Point{X: int(theme.TrafficX), Y: int(theme.TrafficY)},
+			TitleBarHeight:       tbHeight,
+			TrafficLightPosition: trafficPt,
 			BackgroundColor:      "light-dark(#f0f2f4, #14191e)",
 			Content:              ui.View(ws.Render),
 			Page:                 mygo.PageOptions{DevTools: mygo.DevToolsDisabled},

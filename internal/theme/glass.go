@@ -15,14 +15,244 @@ var glassAtLaunch atomic.Bool
 
 // WindowGlassSupported reports whether the OS draws a window material at all.
 func WindowGlassSupported() bool {
-	// Window translucency is paused for now; keep the implementation for later.
-	return false && (runtime.GOOS == "darwin" || runtime.GOOS == "windows")
+	return runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 }
 
 // WindowGlassActive reports whether window translucency is enabled in user
-// preferences, backed by a live OS material, and not suppressed by Reduce Transparency.
+// preferences, backed by a live OS material, and not suppressed by Reduce Transparency
+// or a classic solid shell skin.
 func WindowGlassActive(c *ui.Context, prefOn bool) bool {
-	return WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !c.Preferences().ReduceTransparency
+	return GlassShellEnabled() && WindowGlassSupported() && prefOn && c != nil && c.Vibrancy() && !c.Preferences().ReduceTransparency
+}
+
+// GlassColors holds the complete Scheme C Liquid Glass material token set
+// for dark and light modes, covering window shell, floating slabs, solid paper,
+// floating capsules, glass controls, modals, menus, list selection, and AI inputs.
+type GlassColors struct {
+	// Outer window shell ground (translucent over OS vibrancy, rich neutral fallback without).
+	ShellBG ui.Color
+
+	// Floating glass slabs (sidebar, AI panel, floating drawers).
+	SlabBG           ui.Color
+	SlabBorder       ui.Color
+	SlabTopHighlight ui.Color
+	SlabShadows      []Shadow
+
+	// Solid paper card hairline border (light mode).
+	PaperBorder ui.Color
+
+	// Floating titlebar / AI header glass capsules.
+	CapsuleBG              ui.Color
+	CapsuleTint            ui.Color
+	CapsuleBorder          ui.Color
+	CapsuleTopHighlight    ui.Color
+	CapsuleShadows         []Shadow
+	CapsuleActiveBG        ui.Color
+	CapsuleActiveHighlight ui.Color
+	CapsuleActiveBorder    ui.Color
+	CapsuleActiveFG        ui.Color
+	CapsuleHoverBG         ui.Color
+
+	// Glass pill controls on slabs (search field, new note button, footer switcher/settings, secondary buttons).
+	ControlBG           ui.Color
+	ControlHoverBG      ui.Color
+	ControlBorder       ui.Color
+	ControlTopHighlight ui.Color
+
+	// AI composer glass card & user message bubble.
+	AIInputBG             ui.Color
+	AIInputBorder         ui.Color
+	AIInputFocusBorder    ui.Color
+	AIInputTopHighlight   ui.Color
+	AIUserBubbleBG        ui.Color
+	AIUserBubbleHighlight ui.Color
+
+	// Floating glass overlays (modals, command palette, popovers, menus).
+	ModalBG           ui.Color
+	ModalTint         ui.Color
+	ModalBorder       ui.Color
+	ModalTopHighlight ui.Color
+	ModalShadows      []Shadow
+
+	MenuBG           ui.Color
+	MenuTint         ui.Color
+	MenuBorder       ui.Color
+	MenuTopHighlight ui.Color
+	MenuHoverBG      ui.Color
+	MenuShadows      []Shadow
+
+	// Sidebar & list selection pill on glass slabs.
+	ListSelectedBG     ui.Color
+	ListSelectedBorder ui.Color
+
+	// Segmented control glass track & active thumb.
+	SegmentTrackBG         ui.Color
+	SegmentActiveBG        ui.Color
+	SegmentActiveHighlight ui.Color
+
+	// Settings group card over settings canvas.
+	SettingsCanvasBG   ui.Color
+	SettingsCardBG     ui.Color
+	SettingsCardBorder ui.Color
+
+	// Primary solid pill button on glass.
+	PrimaryBtnBG      ui.Color
+	PrimaryBtnHoverBG ui.Color
+	PrimaryBtnFG      ui.Color
+
+	// Backdrop blur radii (DIPs) for shader-backed glass.
+	CapsuleBlurRadius float32
+	ModalBlurRadius   float32
+	MenuBlurRadius    float32
+}
+
+// Glass returns the Scheme C Liquid Glass token set for p.
+// When vibrancy is true, the window shell and glass slabs let the OS desktop
+// material shine through; otherwise they use calibrated opaque-backed tints
+// so contrast stays crisp on Linux and with Reduce Transparency.
+func (p Palette) Glass(vibrancy bool) GlassColors {
+	if p.Dark {
+		shellBG := ui.Hex("#13151a")
+		slabBG := ui.RGBA(0x18, 0x1a, 0x20, 0.88)
+		if p.SkinRepaintsShell() {
+			shellBG = p.Shell
+			slabBG = p.Sidebar.Alpha(0.86)
+		}
+		if vibrancy {
+			shellBG = ui.RGBA(0x18, 0x19, 0x1c, 0.34)
+			slabBG = ui.RGBA(0x13, 0x13, 0x13, 0.55)
+			if p.SkinRepaintsShell() {
+				shellBG = p.Shell.Alpha(0.42)
+				slabBG = p.Sidebar.Alpha(0.60)
+			}
+		}
+		return GlassColors{
+			ShellBG:                shellBG,
+			SlabBG:                 slabBG,
+			SlabBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.10),
+			SlabTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.16),
+			SlabShadows:            []Shadow{{0, 8, 24, 0, ui.RGBA(0, 0, 0, 0.22)}},
+			PaperBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.06),
+			CapsuleBG:              ui.RGBA(0x6e, 0x6e, 0x6e, 0.35),
+			CapsuleTint:            ui.RGBA(0x4a, 0x4c, 0x52, 0.42),
+			CapsuleBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.10),
+			CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
+			CapsuleShadows:         []Shadow{{0, 2, 8, 0, ui.RGBA(0, 0, 0, 0.25)}},
+			CapsuleActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
+			CapsuleActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
+			CapsuleActiveBorder:    ui.Transparent,
+			CapsuleActiveFG:        ui.Hex("#ffffff"),
+			CapsuleHoverBG:         ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			ControlBG:              ui.RGBA(0x6e, 0x6e, 0x6e, 0.35),
+			ControlHoverBG:         ui.RGBA(0x82, 0x82, 0x88, 0.44),
+			ControlBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.10),
+			ControlTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.16),
+			AIInputBG:              ui.RGBA(0x6e, 0x6e, 0x6e, 0.35),
+			AIInputBorder:          ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			AIInputFocusBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.24),
+			AIInputTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.18),
+			AIUserBubbleBG:         ui.RGBA(0xeb, 0xeb, 0xf5, 0.16),
+			AIUserBubbleHighlight:  ui.RGBA(0xff, 0xff, 0xff, 0.10),
+			ModalBG:                ui.RGBA(0x26, 0x26, 0x28, 0.84),
+			ModalTint:              ui.RGBA(0x26, 0x26, 0x28, 0.72),
+			ModalBorder:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.18),
+			ModalShadows:           []Shadow{{0, 24, 64, 0, ui.RGBA(0, 0, 0, 0.45)}},
+			MenuBG:                 ui.RGBA(0x26, 0x26, 0x28, 0.88),
+			MenuTint:               ui.RGBA(0x26, 0x26, 0x28, 0.76),
+			MenuBorder:             ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.18),
+			MenuHoverBG:            ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			MenuShadows:            []Shadow{{0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.42)}},
+			ListSelectedBG:         ui.RGBA(0xff, 0xff, 0xff, 0.12),
+			ListSelectedBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.14),
+			SegmentTrackBG:         ui.RGBA(0x6e, 0x6e, 0x6e, 0.28),
+			SegmentActiveBG:        ui.RGBA(0xeb, 0xeb, 0xf5, 0.22),
+			SegmentActiveHighlight: ui.RGBA(0xff, 0xff, 0xff, 0.14),
+			SettingsCanvasBG:       p.Paper,
+			SettingsCardBG:         ui.Hex("#222222"),
+			SettingsCardBorder:     ui.RGBA(0xff, 0xff, 0xff, 0.08),
+			PrimaryBtnBG:           ui.Hex("#ececec"),
+			PrimaryBtnHoverBG:      ui.Hex("#ffffff"),
+			PrimaryBtnFG:           ui.Hex("#181818"),
+			CapsuleBlurRadius:      12,
+			ModalBlurRadius:        22,
+			MenuBlurRadius:         18,
+		}
+	}
+
+	// Light mode Scheme C (calibrated against OceanLight for >= 4.68:1 contrast).
+	shellBG := ui.Hex("#e9edf3")
+	slabBG := ui.RGBA(0xfa, 0xfa, 0xfa, 0.90)
+	if p.SkinRepaintsShell() {
+		shellBG = p.Shell
+		slabBG = p.Sidebar.Alpha(0.90)
+	}
+	if vibrancy {
+		shellBG = ui.RGBA(0xf1, 0xf1, 0xf1, 0.46)
+		slabBG = ui.RGBA(0xfa, 0xfa, 0xfa, 0.80)
+		if p.SkinRepaintsShell() {
+			shellBG = p.Shell.Alpha(0.50)
+			slabBG = p.Sidebar.Alpha(0.80)
+		}
+	}
+	settingsCanvasBG := p.SettingsBG
+	if p.SkinRepaintsShell() {
+		settingsCanvasBG = p.Paper
+	}
+	return GlassColors{
+		ShellBG:                shellBG,
+		SlabBG:                 slabBG,
+		SlabBorder:             ui.RGBA(0x11, 0x11, 0x10, 0.10),
+		SlabTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.72),
+		SlabShadows:            []Shadow{{0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.09)}},
+		PaperBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.08),
+		CapsuleBG:              ui.RGBA(0xff, 0xff, 0xff, 0.78),
+		CapsuleTint:            ui.RGBA(0xff, 0xff, 0xff, 0.66),
+		CapsuleBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.10),
+		CapsuleTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.72),
+		CapsuleShadows:         []Shadow{{0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.12)}},
+		CapsuleActiveBG:        ui.RGBA(0x11, 0x11, 0x10, 0.08),
+		CapsuleActiveHighlight: ui.Transparent,
+		CapsuleActiveBorder:    ui.RGBA(0, 0, 0, 0.10),
+		CapsuleActiveFG:        ui.Hex("#111110"),
+		CapsuleHoverBG:         ui.RGBA(0x11, 0x11, 0x10, 0.05),
+		ControlBG:              ui.RGBA(0xff, 0xff, 0xff, 0.78),
+		ControlHoverBG:         ui.RGBA(0xff, 0xff, 0xff, 0.92),
+		ControlBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.15),
+		ControlTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.78),
+		AIInputBG:              ui.RGBA(0xff, 0xff, 0xff, 0.86),
+		AIInputBorder:          ui.RGBA(0x11, 0x11, 0x10, 0.20),
+		AIInputFocusBorder:     ui.RGBA(0x11, 0x11, 0x10, 0.28),
+		AIInputTopHighlight:    ui.RGBA(0xff, 0xff, 0xff, 0.82),
+		AIUserBubbleBG:         ui.RGBA(0x11, 0x11, 0x10, 0.06),
+		AIUserBubbleHighlight:  ui.RGBA(0xff, 0xff, 0xff, 0.65),
+		ModalBG:                ui.RGBA(0xff, 0xff, 0xff, 0.94),
+		ModalTint:              ui.RGBA(0xff, 0xff, 0xff, 0.82),
+		ModalBorder:            ui.RGBA(0x11, 0x11, 0x10, 0.10),
+		ModalTopHighlight:      ui.RGBA(0xff, 0xff, 0xff, 0.78),
+		ModalShadows:           []Shadow{{0, 2, 6, 0, ui.RGBA(0, 0, 0, 0.08)}, {0, 12, 32, 0, ui.RGBA(0, 0, 0, 0.14)}},
+		MenuBG:                 ui.RGBA(0xff, 0xff, 0xff, 0.96),
+		MenuTint:               ui.RGBA(0xff, 0xff, 0xff, 0.86),
+		MenuBorder:             ui.Hex("#e4e4e4"),
+		MenuTopHighlight:       ui.RGBA(0xff, 0xff, 0xff, 0.78),
+		MenuHoverBG:            ui.RGBA(0x11, 0x11, 0x10, 0.06),
+		MenuShadows:            []Shadow{{0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.05)}, {0, 6, 20, 0, ui.RGBA(0, 0, 0, 0.09)}},
+		ListSelectedBG:         ui.RGBA(0x11, 0x11, 0x10, 0.08),
+		ListSelectedBorder:     ui.RGBA(0, 0, 0, 0.10),
+		SegmentTrackBG:         ui.RGBA(0x11, 0x11, 0x10, 0.08),
+		SegmentActiveBG:        ui.Hex("#ffffff"),
+		SegmentActiveHighlight: ui.Transparent,
+		SettingsCanvasBG:       settingsCanvasBG,
+		SettingsCardBG:         ui.Hex("#ffffff"),
+		SettingsCardBorder:     ui.RGBA(0x11, 0x11, 0x10, 0.10),
+		PrimaryBtnBG:           ui.Hex("#111110"),
+		PrimaryBtnHoverBG:      ui.Hex("#262624"),
+		PrimaryBtnFG:           ui.Hex("#ffffff"),
+		CapsuleBlurRadius:      12,
+		ModalBlurRadius:        22,
+		MenuBlurRadius:         18,
+	}
 }
 
 // SetWindowGlassAtLaunch records whether the main window was created with a material.

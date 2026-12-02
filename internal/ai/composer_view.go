@@ -554,8 +554,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	ais := pal.AISurface()
 	var deckAnchor ui.Element
 	outer.Children(func() {
-		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Padding(theme.Space12).Gap(theme.Space8).Radius(theme.RadiusXL).
-			Background(ais.ComposerBG)
+		shell := ui.Column(cUI.Key("ai-composer-shell")).FillWidth().Padding(theme.Space12).Gap(theme.Space8)
+		if theme.GlassShellEnabled() {
+			bui.GlassAIInputSurface(shell, shell.FocusWithin())
+		} else {
+			shell.Radius(theme.RadiusXL).Background(ais.ComposerBG)
+		}
 		dragOver := shell.FileDragOver()
 		applyComposerStreamingRim(shell, pal, streaming)
 		var chipOrActionPressed bool

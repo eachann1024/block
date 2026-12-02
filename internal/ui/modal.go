@@ -60,10 +60,14 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 				card = Scroll(c.Key(id)).Column()
 			}
 			card.Width(width).MaxHeight(height).
-				Left(layout.Offset.X).Top(layout.Offset.Y).Radius(theme.ModalRadius).
-				Background(pal.Menu).
+				Left(layout.Offset.X).Top(layout.Offset.Y).
 				Role(ui.RoleDialog).Label(title).Transition(ModalSpringTransition())
-			Elevate(card, theme.ElevationDialog)
+			if theme.GlassShellEnabled() {
+				GlassModalSurface(card)
+			} else {
+				card.Radius(theme.ModalRadius).Background(pal.Menu)
+				Elevate(card, theme.ElevationDialog)
+			}
 			Probe(card, id)
 			modalDepth++
 			defer func() { modalDepth-- }()

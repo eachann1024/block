@@ -539,6 +539,224 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	renderTitlebarMenus(c, p, availW)
 }
 
+// RenderGlassSidebarHeader draws the top 44px row inside the floating glass
+// sidebar slab (traffic-light clearance on macOS, optional brand mark, drag space,
+// and the circular collapse-sidebar toggle).
+func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
+	tb := c.TitleBar()
+	leftLead := theme.Space8
+	if blockui.MacTrafficLightClear() {
+		// Sidebar slab already sits 8px inside the window shell; clear the traffic lights cleanly.
+		leftLead = max(float32(72), tb.Left+theme.Space4)
+	}
+	hideMark := p.HideMark
+	if !hideMark {
+		need := leftLead + blockui.AppMarkButtonWidth + theme.GlassCapsuleBtnSize + theme.Space16
+		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
+	}
+	c.Key("titlebar-left")
+	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
+		Padding(0, theme.Space8, 0, leftLead).Gap(theme.Space6).AlignItems(ui.Center).DragWindow()
+	blockui.Probe(hdr, "titlebar-left")
+	hdr.Children(func() {
+		if !hideMark {
+			renderBrandMark(c, p)
+		} else if p.HasUpdate {
+			renderHiddenMarkUpdateButton(c, p)
+		}
+		ui.Spacer(c)
+		renderSidebarToggleButton(c, p)
+	})
+}
+
+// RenderGlassTitlebarOverlay draws the Scheme C floating Liquid Glass capsules
+// hovering at the top of the solid paper card (navigation capsule, tab/breadcrumb
+// capsule, and right action capsule) while leaving empty space draggable.
+func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
+	pal := theme.Ocean()
+	tb := c.TitleBar()
+	vpW, _ := c.Size()
+
+	leftLead := theme.GlassShellPad
+	if !p.SidebarWide && blockui.MacTrafficLightClear() {
+		leftLead = max(float32(76), tb.Left+theme.Space8)
+	}
+	rightLead := theme.GlassShellPad
+	if !theme.IsMacOS() && tb.Right > 0 {
+		rightLead = tb.Right + theme.Space8
+	}
+
+	leftW := leftLead
+	if p.SidebarWide {
+		leftW = max(p.SidebarWidth, SidebarMinW)
+	}
+	availW := titlebarAvailableWidth(vpW, leftW, tb.Right)
+	viewportResized := false
+	if m := p.MenuState; m != nil && vpW > 0 {
+		if m.lastViewportW > 0 && vpW != m.lastViewportW {
+			viewportResized = true
+			if vpW < m.lastViewportW {
+				m.revealActiveTab = true
+			}
+			c.Invalidate()
+		}
+		m.lastViewportW = vpW
+	}
+
+	c.Key("titlebar")
+	bar := ui.Row(c).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(rightLead).
+		Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow()
+	blockui.Probe(bar, "titlebar")
+
+	bar.Children(func() {
+		// 1. Left glass capsule: expand sidebar (when collapsed) + Back/Forward nav.
+		showExpand := !p.SidebarWide && !p.AIImmersive
+		showNav := !p.InSettings && !p.AIImmersive
+		if showExpand || showNav {
+			leftCap := blockui.GlassCapsuleSurface(
+				ui.Row(c.Key("glass-cap-nav")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+			)
+			leftCap.Children(func() {
+				if showExpand {
+					renderSidebarToggleButton(c, p)
+					if !p.HideMark && !p.InSettings {
+						renderBrandMark(c, p)
+					} else if p.HasUpdate {
+						renderHiddenMarkUpdateButton(c, p)
+					}
+				}
+				if showNav {
+					backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+						ID:          "nav-back",
+						Size:        theme.GlassCapsuleBtnSize,
+						IconSize:    theme.IconChrome,
+						Radius:      theme.RadiusPill,
+						Tooltip:     theme.Tr("后退", "Back"),
+						Shortcut:    blockui.FormatShortcutDisplay("cmd-["),
+						Disabled:    !p.CanBack,
+						ChromeHover: true,
+					})
+					if backBtn.Clicked() && p.CanBack && p.OnBack != nil {
+						p.OnBack()
+					}
+					fwdBtn := blockui.IconButton(c, icons.ArrowRight, blockui.IconButtonOptions{
+						ID:          "nav-forward",
+						Size:        theme.GlassCapsuleBtnSize,
+						IconSize:    theme.IconChrome,
+						Radius:      theme.RadiusPill,
+						Tooltip:     theme.Tr("前进", "Forward"),
+						Shortcut:    blockui.FormatShortcutDisplay("cmd-]"),
+						Disabled:    !p.CanForward,
+						ChromeHover: true,
+					})
+					if fwdBtn.Clicked() && p.CanForward && p.OnForward != nil {
+						p.OnForward()
+					}
+				}
+			})
+		}
+
+		// 2. Center glass capsule: tab strip / single note title / settings breadcrumb.
+		c.Key("titlebar-tabs")
+		centerCap := blockui.GlassCapsuleSurface(
+			ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
+		)
+		blockui.Probe(centerCap, "titlebar-tabs")
+		centerW := centerCap.Bounds().W
+		if p.MenuState != nil {
+			p.MenuState.pluginCenterW = centerW
+		}
+		centerCap.Children(func() {
+			if p.InSettings {
+				if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
+					return
+				}
+				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space8).DragWindow().Children(func() {
+					ui.Text(c, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					ui.Text(c, "/").FontSize(theme.FontBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
+					ui.Text(c, localizeSettingsTabLabel(p.SettingsTabLabel)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				})
+				return
+			}
+			if len(p.Tabs) == 0 {
+				drag := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space8).DragWindow()
+				drag.Children(func() {
+					if p.NotebookPath != "" {
+						nbTitle := noteDisplayTitle(p.NotebookPath, true)
+						renderTitlebarNotebookIcon(c, p, nbTitle, drag)
+						ui.Text(c, nbTitle).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					} else {
+						ui.Text(c, "Block").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text).SingleLine()
+					}
+				})
+				return
+			}
+
+			multi := len(p.Tabs) > 1
+			renderTabStrip(c, p, centerW, availW, viewportResized)
+
+			if multi {
+				newTabBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
+					ID:          "tab-new",
+					Size:        theme.GlassCapsuleBtnSize,
+					IconSize:    theme.IconAction,
+					Radius:      theme.RadiusPill,
+					Tooltip:     theme.Tr("新建标签页", "New Tab"),
+					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewTab, "cmd-t")),
+					ChromeHover: true,
+				})
+				if newTabBtn.Clicked() && p.OnNewNote != nil {
+					p.OnNewNote()
+				}
+			}
+		})
+
+		// 3. Draggable gap between center capsule and right capsule.
+		ui.Box(c).Grow(1).MinWidth(theme.Space16).FillHeight().DragWindow()
+
+		// 4. Right glass capsule: settings trailing controls or workspace actions.
+		if p.InSettings {
+			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
+			if hasTrailing {
+				rightCap := blockui.GlassCapsuleSurface(
+					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center),
+				)
+				rightCap.Children(func() {
+					if p.RenderSettingsTrailing != nil {
+						p.RenderSettingsTrailing(c)
+					}
+					if !p.SidebarWide {
+						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+							ID:          "settings-back",
+							Size:        theme.GlassCapsuleBtnSize,
+							Radius:      theme.RadiusPill,
+							Label:       theme.Tr("关闭设置", "Close Settings"),
+							Tooltip:     theme.Tr("关闭设置", "Close Settings"),
+							ChromeHover: true,
+						})
+						if closeBtn.Clicked() && p.OnCloseSettings != nil {
+							p.OnCloseSettings()
+						}
+					}
+				})
+			}
+		} else if !p.AIImmersive {
+			rightCap := blockui.GlassCapsuleSurface(
+				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+			)
+			rightCap.Children(func() {
+				renderTitlebarTail(c, p, 0, availW)
+			})
+		}
+	})
+
+	if p.DeferMenus != nil {
+		p.DeferMenus(func() { renderTitlebarMenus(c, p, availW) })
+		return
+	}
+	renderTitlebarMenus(c, p, availW)
+}
+
 func renderSourceStatusText(c *ui.Context, status string, isError bool) {
 	pal := theme.Ocean()
 	col := pal.TextSecondary

@@ -6769,16 +6769,25 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	w.chromePopups = w.chromePopups[:0]
 	w.sidebarPopupsQueued = false
 	shellGround := chrome.Ground
+	glassShell := theme.GlassShellEnabled()
 	glassActive := w.syncWindowGlass(c, stSnap)
-	if glassActive {
+	if glassShell {
+		shellGround = pal.Glass(glassActive).ShellBG
+		if glassActive {
+			// The framework fills the root with the opaque theme background every
+			// frame and on each SetTheme; it is cleared again after the children
+			// build so modals and popovers keep the opaque theme background.
+			c.Root().Background(ui.Transparent)
+		}
+	} else if glassActive {
 		shellGround = pal.GlassGround(chrome.Ground)
-		// The framework fills the root with the opaque theme background every
-		// frame and on each SetTheme; it is cleared again after the children
-		// build so modals and popovers keep the opaque theme background.
 		c.Root().Background(ui.Transparent)
 	}
 	c.Key("workspace-root")
 	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
+	if glassShell {
+		root.Padding(theme.GlassShellPad)
+	}
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
 		root.FontFeatures(feats...)
 	}
@@ -6810,19 +6819,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	root.Children(func() {
-		// Window-wide top brand sky/landscape band painted strictly at ZIndex(-1)
-		// above shellGround and underneath the titlebar, sidebar controls, and paper card.
-		// Plugin full-editor backdrops stay confined to the editor/empty paper canvas
-		// (never painting over the sidebar or titlebar).
-		if !aiImmersive {
+		renderBrandBand := func(key string, sceneW float32) {
 			now := time.Now()
 			scID := blockui.ResolveBrandScene(stSnap.BrandDeco, pal.Dark, now)
 			pauseBrandAnim := !c.WindowActive() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
-			sceneW := float32(0)
-			if sidebarWide {
-				sceneW = max(dockedSidebarWidth, SidebarMinW)
-			}
-			brandBand := ui.Box(c.Key("workspace-brand-band")).
+			brandBand := ui.Box(c.Key(key)).
 				Absolute().Left(0).Top(0).Right(0).Height(blockui.BrandBandHeight).
 				IgnoreInput(true).ZIndex(-1).Clip()
 			blockui.PaintBrandSceneBand(c, brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{
@@ -6834,11 +6835,22 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				Now:        now,
 				SkinChrome: pal.SkinRepaintsShell(),
 				SkinAccent: pal.Accent,
-				Glass:      glassActive,
+				Glass:      glassActive || glassShell,
 			})
 		}
 
-		// 1. Top 40px Titlebar (hidden in AI Immersive full-window mode).
+		// Classic solid mode paints the window-wide top brand band behind the full-width titlebar.
+		if !aiImmersive && !glassShell {
+			sceneW := float32(0)
+			if sidebarWide {
+				sceneW = max(dockedSidebarWidth, SidebarMinW)
+			}
+			renderBrandBand("workspace-brand-band", sceneW)
+		}
+
+		// 1. Build titlebar props; classic solid mode draws the full-width top bar,
+		// while Liquid Glass mode floats capsules inside the paper card and header inside the sidebar slab.
+		var tbProps TitlebarProps
 		if aiImmersive {
 			w.tabMenu.Close()
 		} else {
@@ -6849,7 +6861,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			tbNBPickerActive := tbNBPicker && w.sidebarUI != nil && w.sidebarUI.IconPickerOpen &&
 				w.sidebarUI.IconPickerAnchor == "titlebar" &&
 				filepath.Clean(w.sidebarUI.IconPickerPath) == filepath.Clean(activeNB)
-			RenderTitlebar(c, TitlebarProps{
+			var settingsTrailing func(c *ui.Context)
+			if inSettings && w.modals.HasSettingsTitlebarTrailing() {
+				settingsTrailing = w.modals.RenderSettingsTitlebarTrailing
+			}
+			tbProps = TitlebarProps{
 				DeferMenus:               w.deferChromePopup,
 				SidebarWide:              sidebarWide,
 				SidebarAutoHidden:        sidebarAutoHidden,
@@ -6859,7 +6875,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				InSettings:               inSettings,
 				SettingsTabLabel:         w.modals.ActiveSettingsTabTitle(),
 				RenderSettingsLeading:    w.modals.RenderSettingsTitlebarLeading,
-				RenderSettingsTrailing:   w.modals.RenderSettingsTitlebarTrailing,
+				RenderSettingsTrailing:   settingsTrailing,
 				RenderSettingsOverlays:   w.modals.RenderSettingsTitlebarOverlays,
 				AIImmersive:              aiImmersive,
 				AIEnabled:                aiEnabled,
@@ -7122,28 +7138,51 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnPluginMenuItem:  w.onPluginPageMenuItem,
 				PluginTabMenu:     w.pluginTabMenuItems(),
 				OnPluginTabMenu:   w.onPluginTabMenuItem,
-			})
+			}
+			if !glassShell {
+				RenderTitlebar(c, tbProps)
+			}
 		}
 
 		// 2. Main Split Body.
 		body := ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).FillWidth()
+		if glassShell {
+			body.Gap(theme.GlassShellPad)
+		}
 		body.Children(func() {
 			// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
 			// One persistent slot keeps its width across workspace ↔ settings and only
 			// cross-fades its content, so the main column never collapses and regrows.
 			// Skipped while the narrow drawer shows the same sidebar, so the two never
 			// render it in one frame.
+			var glassTopFn, glassBrandFn func()
+			if glassShell && !aiImmersive {
+				glassTopFn = func() { RenderGlassSidebarHeader(c, tbProps) }
+				glassBrandFn = func() { renderBrandBand("sidebar-brand-band", max(dockedSidebarWidth, SidebarMinW)) }
+			}
 			if !layout.SidebarDrawer {
 				blockui.DockPanel(c, "docked-sidebar-slot", !aiImmersive && layout.SidebarDocked, layout.SidebarWidth, false, func() {
 					if inSettings {
-						ui.Row(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
-							Transition(blockui.PanelContentSwapTransition()).Children(func() {
+						settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
+							Transition(blockui.PanelContentSwapTransition())
+						if glassShell {
+							blockui.GlassSlabSurface(settingsSbWrap, glassActive)
+						}
+						settingsSbWrap.Children(func() {
+							if glassShell {
+								if glassBrandFn != nil {
+									glassBrandFn()
+								}
+								if glassTopFn != nil {
+									glassTopFn()
+								}
+							}
 							w.modals.RenderSettingsSidebar(c, false, nil)
 						})
 					} else {
 						ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
 							Transition(blockui.PanelContentSwapTransition()).Children(func() {
-							w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false)
+							w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
 						})
 					}
 				})
@@ -7151,55 +7190,95 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 			// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
 			cardLeft := theme.Space4
-			if layout.SidebarDocked {
+			if layout.SidebarDocked || glassShell {
 				cardLeft = 0
+			}
+			cardPadRight, cardPadBottom := theme.Space4, theme.Space4
+			if glassShell {
+				cardPadRight, cardPadBottom = 0, 0
 			}
 			aiEligible := aiEnabled && !inSettings && !aiImmersive && w.ai.IsOpen() && activeSurf == nil && activeSess != nil && activeSess.IsMarkdownNote()
 			if !aiEligible {
 				w.syncAIEditorSelectionHidden(activeTab)
 			}
 			if inSettings {
-				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-theme.Space4, 0)
+				minMainW := max(min(layout.ContentFloor, vpW)-cardLeft-cardPadRight, 0)
 				ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
-					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
+					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+					settingsRad := theme.RadiusLG
+					settingsBG := chrome.Card
+					if glassShell {
+						settingsRad = theme.RadiusSlab
+						settingsBG = pal.Glass(false).SettingsCanvasBG
+					}
 					settingsCard := blockui.Elevate(
-						ui.Column(c.Key("stage-settings")).Fill().Radius(theme.RadiusLG).Clip().
-							Background(chrome.Card).
+						ui.Column(c.Key("stage-settings")).Fill().Radius(settingsRad).Clip().
+							Background(settingsBG).
 							Transition(blockui.SurfaceStageTransition()),
 						theme.ElevationCard,
 					)
+					if glassShell {
+						settingsCard.Border(1, pal.Glass(false).PaperBorder)
+					}
 					settingsCard.Children(func() {
-						w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
-							w.ToggleSidebar(vpW)
+						bodyWrap := ui.Column(c.Key("stage-settings-body")).Fill()
+						if glassShell {
+							bodyWrap.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+						}
+						bodyWrap.Children(func() {
+							w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
+								w.ToggleSidebar(vpW)
+							})
 						})
+						if glassShell {
+							blockui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
+							RenderGlassTitlebarOverlay(c, tbProps)
+						}
 					})
 				})
 			} else if aiImmersive {
 				if layout.ChatDocked {
-					ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
-						Transition(blockui.SurfaceStageTransition()).Children(func() {
+					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
+						Transition(blockui.SurfaceStageTransition())
+					if glassShell {
+						blockui.GlassSlabSurface(immCol, glassActive)
+					}
+					immCol.Children(func() {
 						w.ai.SetRenderWidth(layout.ChatWidth)
 						w.ai.RenderPanel(c)
 					})
 				}
 			} else {
-				cardHorizMargin := cardLeft + theme.Space4
+				cardHorizMargin := cardLeft + cardPadRight
 				effMainW := max(layout.MainWidth-cardHorizMargin, 0)
 				minMainW := float32(0)
 				if !layout.ChatDocked {
 					minMainW = max(min(layout.ContentFloor, vpW)-cardHorizMargin, 0)
 				}
+				aiOpen := w.ai.IsOpen()
+				if aiOpen && w.pluginUI != nil {
+					w.pluginUI.closePanelLocal("", "")
+				}
+				pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+
 				ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-					Padding(0, theme.Space4, theme.Space4, cardLeft).Children(func() {
+					Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
 					cardElev := theme.ElevationCard
 					if pal.Dark && pal.SkinRepaintsShell() {
 						cardElev = theme.ElevationDialog
 					}
+					cardRad := theme.RadiusLG
+					if glassShell {
+						cardRad = theme.RadiusSlab
+					}
 					panelCard := blockui.Elevate(
-						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(theme.RadiusLG).Clip().
+						ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
 							Background(chrome.Card),
 						cardElev,
 					)
+					if glassShell {
+						panelCard.Border(1, pal.Glass(false).PaperBorder)
+					}
 					blockui.Probe(panelCard, "workspace-panel-card")
 					panelCard.Children(func() {
 						theme.WithSurface("paper", func() {
@@ -7209,6 +7288,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							c.SetTheme(&paperTheme)
 							mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 								Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
+							if glassShell {
+								mainCol.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+							}
 							mainCol.Children(func() {
 								if activeTab != "" && isExternalFile(activeTab, activeNB) {
 									renderExternalPathBar(c, activeTab, &w.extPathBar, w.openDirInShell, w.revealInShell, w.notifyPathCopied)
@@ -7326,26 +7408,56 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							c.SetTheme(&uiTheme)
 						})
 
-						aiOpen := w.ai.IsOpen()
-						if aiOpen && w.pluginUI != nil {
-							w.pluginUI.closePanelLocal("", "")
-						}
-						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
-						blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
-							chatW := w.ai.PanelWidth()
-							maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
-							if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
-								w.ai.SyncPanelWidth(chatW)
-								c.Invalidate()
+						if glassShell {
+							blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", chrome.Card)
+							RenderGlassTitlebarOverlay(c, tbProps)
+						} else {
+							blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
+								chatW := w.ai.PanelWidth()
+								maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
+								if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
+									w.ai.SyncPanelWidth(chatW)
+									c.Invalidate()
+								}
+								w.ai.SetRenderWidth(layout.ChatWidth)
+								w.ai.RenderPanel(c)
+							})
+							if w.pluginUI != nil {
+								w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin)
 							}
-							w.ai.SetRenderWidth(layout.ChatWidth)
-							w.ai.RenderPanel(c)
-						})
-						if w.pluginUI != nil {
-							w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin)
 						}
 					})
 				})
+
+				// In Liquid Glass mode, docked AI and plugin panels float as independent
+				// 18px glass slabs beside the solid paper card.
+				if glassShell {
+					blockui.DockPanel(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, func() {
+						chatW := w.ai.PanelWidth()
+						maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
+						if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
+							w.ai.SyncPanelWidth(chatW)
+							c.Invalidate()
+						}
+						aiSlab := blockui.GlassSlabSurface(
+							ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0),
+							glassActive,
+						)
+						aiSlab.Children(func() {
+							w.ai.SetRenderWidth(layout.ChatWidth)
+							w.ai.RenderPanel(c)
+						})
+					})
+					if w.pluginUI != nil && layout.ChatDocked && pluginPanelOpen {
+						pluginSlab := blockui.GlassSlabSurface(
+							ui.Row(c.Key("plugin-glass-slab")).FillHeight().Shrink(0),
+							glassActive,
+						)
+						pluginSlab.Children(func() {
+							w.pluginUI.renderDockedPanel(c, true, layout.ChatWidth, vpW, cardHorizMargin)
+						})
+					}
+				}
 			}
 
 			// Scheme A Edge-Summoned Floating Sidebar / AI Cards & Colored Edge Hot-Zones.
@@ -7367,14 +7479,19 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				c.Key("sidebar-drawer-panel")
 				drawerBox := ui.Row(c).Absolute().
 					Left(theme.EdgeFloatInset).Top(0).Bottom(theme.EdgeFloatInset).
-					Width(drawerW).Radius(theme.RadiusLG).Clip().
-					Background(pal.Sidebar)
+					Width(drawerW)
 				if inSettings {
 					drawerBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
 				} else {
 					drawerBox.Transition(blockui.EdgeFloatCardTransition(false))
 				}
-				drawer := blockui.Elevate(drawerBox, theme.ElevationDrawer)
+				var drawer ui.Element
+				if glassShell {
+					drawer = blockui.GlassDrawerSurface(drawerBox)
+				} else {
+					drawerBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar)
+					drawer = blockui.Elevate(drawerBox, theme.ElevationDrawer)
+				}
 				drawer.Children(func() {
 					if inSettings {
 						w.modals.RenderSettingsSidebar(c, true, func() {
@@ -7384,7 +7501,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							w.triggerSidebarExpandCue()
 						})
 					} else {
-						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true)
+						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil)
 					}
 				})
 				renderEdgeHotZone(
@@ -7823,6 +7940,8 @@ func (w *Workspace) renderSidebarColumn(
 	entries []model.FileEntry,
 	activeNote string,
 	isDrawer bool,
+	renderGlassTop func(),
+	renderGlassBrand func(),
 ) {
 	hideNonMD := true
 	if stSnap.HideNonMarkdownFiles != nil {
@@ -7834,12 +7953,14 @@ func (w *Workspace) renderSidebarColumn(
 	}
 	w.sidebarPopupsQueued = true
 	RenderSidebar(c, SidebarProps{
-		DeferPopups:  w.deferChromePopup,
-		State:        w.sidebarUI,
-		Width:        &w.sidebarWidth,
-		MaxWidth:     w.sidebarMaxWidth(),
-		FloatingCard: isDrawer,
-		Glass:        stSnap.WindowGlassOn(),
+		DeferPopups:      w.deferChromePopup,
+		State:            w.sidebarUI,
+		Width:            &w.sidebarWidth,
+		MaxWidth:         w.sidebarMaxWidth(),
+		FloatingCard:     isDrawer,
+		Glass:            stSnap.WindowGlassOn(),
+		RenderGlassTop:   renderGlassTop,
+		RenderGlassBrand: renderGlassBrand,
 		OnWidthChanged: func(nw float32) {
 			w.scheduleSaveSidebarWidth(ClampSidebarWidth(nw))
 		},

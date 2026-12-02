@@ -70,7 +70,11 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.emptyCentered = centered
 	c.mu.Unlock()
 
-	panel := ui.Column(cUI.Key("ai-chat-panel")).FillHeight().Background(pal.Paper).TextColor(pal.Text)
+	glassShell := theme.GlassShellEnabled()
+	panel := ui.Column(cUI.Key("ai-chat-panel")).FillHeight().TextColor(pal.Text)
+	if !glassShell {
+		panel.Background(pal.Paper)
+	}
 	if fullscreen {
 		panel.FillWidth().Grow(1)
 	} else {
@@ -135,8 +139,14 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 	showClose := c.titlebarButtonHidden
 	c.mu.RUnlock()
 
+	glassShell := theme.GlassShellEnabled()
 	leftPad := theme.AIChatPadX
 	rightPad := theme.Space12
+	hdrHeight := theme.TitleBarHeight
+	if glassShell {
+		hdrHeight = theme.GlassTopOverlayClear
+		rightPad = theme.Space8
+	}
 	if fullscreen {
 		tb := cUI.TitleBar()
 		if theme.IsMacOS() {
@@ -147,32 +157,31 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		}
 	}
 
-	header := ui.Row(cUI.Key("ai-header")).FillWidth().Height(theme.TitleBarHeight).Shrink(0).
+	header := ui.Row(cUI.Key("ai-header")).FillWidth().Height(hdrHeight).Shrink(0).
 		Padding(0, rightPad, 0, leftPad).Gap(theme.Space4).
-		AlignItems(ui.Center).Background(pal.Paper)
+		AlignItems(ui.Center)
+	if !glassShell {
+		header.Background(pal.Paper)
+	}
 	if fullscreen {
 		header.DragWindow()
 	}
 
 	var histAnchor ui.Element
-	header.Children(func() {
-		ui.Text(cUI, title).
-			FontSize(theme.FontSmall).
-			LineHeight(theme.LineSmall / theme.FontSmall).
-			FontWeight(theme.WeightControl).
-			TextColor(pal.TextSecondary).
-			MaxWidth(theme.TitleBarTitleMaxWidth).
-			Shrink(1).
-			MinWidth(0).
-			SingleLine().
-			Ellipsis("…")
-		ui.Spacer(cUI)
-
+	renderHeaderButtons := func() {
+		btnSize := float32(0)
+		btnRad := float32(0)
+		if glassShell {
+			btnSize = theme.GlassCapsuleBtnSize
+			btnRad = theme.RadiusPill
+		}
 		if !blocked {
 			newBtn := bui.IconButton(cUI, icons.AiPlus, bui.IconButtonOptions{
-				ID:      "ai-new-chat",
-				Label:   theme.Tr("新建会话", "New chat"),
-				Tooltip: theme.Tr("新建会话", "New chat"),
+				ID:       "ai-new-chat",
+				Label:    theme.Tr("新建会话", "New chat"),
+				Tooltip:  theme.Tr("新建会话", "New chat"),
+				Size:     btnSize,
+				Radius:   btnRad,
 			})
 			if newBtn.Clicked() {
 				c.NewConversation()
@@ -181,10 +190,12 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 
 		if !blocked {
 			histBtn := bui.IconButton(cUI, icons.History, bui.IconButtonOptions{
-				ID:      "ai-history-toggle",
-				Label:   theme.Tr("历史会话", "Chat history"),
-				Tooltip: theme.Tr("历史会话", "Chat history"),
-				Active:  histOpen,
+				ID:       "ai-history-toggle",
+				Label:    theme.Tr("历史会话", "Chat history"),
+				Tooltip:  theme.Tr("历史会话", "Chat history"),
+				Active:   histOpen,
+				Size:     btnSize,
+				Radius:   btnRad,
 			})
 			histAnchor = histBtn
 			if b := histBtn.Bounds(); b.W > 0 {
@@ -210,10 +221,12 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 			fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
 		}
 		fsBtn := bui.IconButton(cUI, fsIcon, bui.IconButtonOptions{
-			ID:      "ai-fullscreen-toggle",
-			Label:   fsTip,
-			Tooltip: fsTip,
-			Active:  fullscreen,
+			ID:       "ai-fullscreen-toggle",
+			Label:    fsTip,
+			Tooltip:  fsTip,
+			Active:   fullscreen,
+			Size:     btnSize,
+			Radius:   btnRad,
 		})
 		if fsBtn.Clicked() {
 			c.ToggleFullscreen()
@@ -221,13 +234,41 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 
 		if showClose {
 			closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
-				ID:      "ai-chat-close",
-				Label:   theme.Tr("关闭 AI Agent 面板", "Close AI Agent panel"),
-				Tooltip: theme.Tr("关闭", "Close"),
+				ID:       "ai-chat-close",
+				Label:    theme.Tr("关闭 AI Agent 面板", "Close AI Agent panel"),
+				Tooltip:  theme.Tr("关闭", "Close"),
+				Size:     btnSize,
+				Radius:   btnRad,
 			})
 			if closeBtn.Clicked() {
 				c.SetOpen(false)
 			}
+		}
+	}
+	header.Children(func() {
+		titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall/theme.FontSmall, theme.WeightControl, pal.TextSecondary
+		if glassShell {
+			titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody/theme.FontBody, theme.WeightTitle, pal.Text
+		}
+		ui.Text(cUI, title).
+			FontSize(titleSize).
+			LineHeight(titleLine).
+			FontWeight(titleWeight).
+			TextColor(titleColor).
+			MaxWidth(theme.TitleBarTitleMaxWidth).
+			Shrink(1).
+			MinWidth(0).
+			SingleLine().
+			Ellipsis("…")
+		ui.Spacer(cUI)
+
+		if glassShell {
+			capRow := bui.GlassCapsuleSurface(
+				ui.Row(cUI.Key("ai-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+			)
+			capRow.Children(renderHeaderButtons)
+		} else {
+			renderHeaderButtons()
 		}
 	})
 
@@ -328,10 +369,17 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 		if fullscreen {
 			panel.Height(maxH)
 		}
-		panel = bui.Elevate(panel.Padding(theme.MenuPadding).Gap(theme.Space2).
-			Radius(theme.RadiusXL).Background(pal.Menu).
-			Clip().
-			Transition(probeSafeTransition(bui.PopoverSpringTransition())), theme.ElevationPopover)
+		panel = panel.Padding(theme.MenuPadding).Gap(theme.Space2).Clip().
+			Transition(probeSafeTransition(bui.PopoverSpringTransition()))
+		if theme.GlassShellEnabled() {
+			if fullscreen {
+				panel = bui.GlassDrawerSurface(panel)
+			} else {
+				panel = bui.GlassMenuSurface(panel)
+			}
+		} else {
+			panel = bui.Elevate(panel.Radius(theme.RadiusXL).Background(pal.Menu), theme.ElevationPopover)
+		}
 		type histMenuCursorKey struct{}
 		histCursor := ui.Local(panel, histMenuCursorKey{}, func() int { return -1 })
 		bui.ObserveMenuPointer(cUI, panel, histCursor)

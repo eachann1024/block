@@ -2,8 +2,143 @@ package ui
 
 import (
 	"block/internal/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
+
+func applyThemeShadows(el ui.Element, shadows []theme.Shadow) ui.Element {
+	for _, s := range shadows {
+		el.Shadow(s.X, s.Y, s.Blur, s.Spread, s.Color)
+	}
+	return el
+}
+
+// GlassSlabSurface styles el as a Scheme C floating glass slab (sidebar, AI panel,
+// docked settings sidebar) with 18px radius, translucent tint, hairline edge,
+// top specular highlight, and elevation shadow.
+func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
+	g := theme.Ocean().Glass(vibrancy)
+	el.Radius(theme.RadiusSlab).Background(g.SlabBG).Border(1, g.SlabBorder).Clip()
+	if g.SlabTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.SlabTopHighlight)
+	}
+	return applyThemeShadows(el, g.SlabShadows)
+}
+
+// GlassDrawerSurface styles el as a floating glass drawer hovering over paper content
+// (narrow sidebar drawer, edge-summoned sidebar/AI card, AI history drawer) with
+// backdrop blur, 18px radius, top specular rim, and dialog elevation.
+func GlassDrawerSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusSlab).
+		Material(glass.Blur{Radius: g.ModalBlurRadius}).
+		Background(g.ModalBG).
+		Border(1, g.ModalBorder).
+		Clip()
+	if g.ModalTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.ModalTopHighlight)
+	}
+	return applyThemeShadows(el, g.ModalShadows)
+}
+
+// GlassCapsuleSurface styles el as a Scheme C floating 36px Liquid Glass capsule
+// (titlebar nav, tab strip, action cluster, AI panel header actions).
+func GlassCapsuleSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill).
+		Material(glass.Glass{Tint: g.CapsuleTint, Clarity: 0.15}).
+		Border(1, g.CapsuleBorder)
+	if g.CapsuleTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.CapsuleTopHighlight)
+	}
+	return applyThemeShadows(el, g.CapsuleShadows)
+}
+
+// GlassControlSurface styles el as a pill-shaped glass control sitting on a glass slab
+// (sidebar search field, new note button, notebook switcher, settings icon button).
+func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Element {
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	bg := g.ControlBG
+	if active {
+		bg = g.CapsuleActiveBG
+	} else if hovered || pressed {
+		bg = g.ControlHoverBG
+	}
+	el.Radius(theme.RadiusPill).Background(bg).Border(1, g.ControlBorder)
+	if g.ControlTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.ControlTopHighlight)
+	}
+	return el
+}
+
+// GlassModalSurface styles el as a Scheme C floating glass modal dialog (18px radius,
+// frosted backdrop blur, specular top rim, and deep dialog shadow).
+func GlassModalSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusSlab).
+		Material(glass.Blur{Radius: g.ModalBlurRadius}).
+		Background(g.ModalBG).
+		Border(1, g.ModalBorder)
+	if g.ModalTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.ModalTopHighlight)
+	}
+	return applyThemeShadows(el, g.ModalShadows)
+}
+
+// GlassMenuSurface styles el as a Scheme C floating glass menu or popover (14px radius,
+// frosted backdrop blur, hairline border, top rim highlight, and popover shadow).
+func GlassMenuSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusMenuG).
+		Material(glass.Blur{Radius: g.MenuBlurRadius}).
+		Background(g.MenuBG).
+		Border(1, g.MenuBorder)
+	if g.MenuTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.MenuTopHighlight)
+	}
+	return applyThemeShadows(el, g.MenuShadows)
+}
+
+// GlassAIInputSurface styles the AI composer box as a Scheme C 18px glass card.
+func GlassAIInputSurface(el ui.Element, focused bool) ui.Element {
+	g := theme.Ocean().Glass(false)
+	bd := g.AIInputBorder
+	if focused {
+		bd = g.AIInputFocusBorder
+	}
+	el.Radius(theme.RadiusSlab).Background(g.AIInputBG).Border(1, bd)
+	if g.AIInputTopHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.AIInputTopHighlight)
+	}
+	return el
+}
+
+// GlassUserBubbleSurface styles an AI user message bubble on a glass slab.
+func GlassUserBubbleSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusSlab).Background(g.AIUserBubbleBG)
+	if g.AIUserBubbleHighlight.A > 0 {
+		el.InsetShadow(0, 1, 0, 0, g.AIUserBubbleHighlight)
+	}
+	return el
+}
+
+// GlassListSelectedSurface highlights a selected row inside a glass slab.
+func GlassListSelectedSurface(el ui.Element) ui.Element {
+	g := theme.Ocean().Glass(false)
+	el.Radius(theme.RadiusListG).Background(g.ListSelectedBG).Border(1, g.ListSelectedBorder)
+	return el
+}
+
+// GlassTopScrollEdge returns a soft macOS-style scroll edge overlay element that
+// fades scrolling paper content gently underneath floating titlebar capsules.
+func GlassTopScrollEdge(c *ui.Context, key string, bg ui.Color) ui.Element {
+	return ui.Box(c.Key(key)).Absolute().Left(0).Top(0).Right(0).
+		Height(theme.GlassTopOverlayClear + theme.Space12).
+		IgnoreInput(true).
+		Material(glass.ScrollEdge{Background: bg})
+}
 
 // Elevate applies the shared shadow stack for level to el.
 func Elevate(el ui.Element, level theme.Elevation) ui.Element {
@@ -62,9 +197,16 @@ func ElevateLightboxPopover(el ui.Element) ui.Element {
 	return el
 }
 
-// CardSurface styles el as an Ocean Paper borderless card surface.
+// CardSurface styles el as an Ocean Paper card surface (14px subtle-bordered card
+// in Liquid Glass mode, borderless card in classic solid mode).
 func CardSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		el.Padding(theme.CardPadY, theme.CardPadX, theme.CardPadY, theme.CardPadX).Gap(theme.CardGap).
+			Radius(theme.RadiusMenuG).Background(g.SettingsCardBG).Border(1, g.SettingsCardBorder)
+		return el
+	}
 	el.Padding(theme.CardPadY, theme.CardPadX, theme.CardPadY, theme.CardPadX).Gap(theme.CardGap).
 		Radius(theme.RadiusLG).Background(pal.Card)
 	return el
@@ -75,18 +217,27 @@ func Card(c *ui.Context, children func()) ui.Element {
 	return CardSurface(ui.Column(c).FillWidth().MinWidth(0)).Children(children)
 }
 
-// PopoverSurface styles el as a floating borderless popover (link card, image menu,
-// comment composer): menu fill, RadiusLG, popover elevation and motion.
+// PopoverSurface styles el as a floating popover (link card, image menu,
+// comment composer): frosted glass menu in Liquid Glass mode, solid card in solid mode.
 func PopoverSurface(el ui.Element) ui.Element {
+	if theme.GlassShellEnabled() {
+		el.Transition(PopupTransition())
+		ApplyUIFontFeatures(el)
+		return GlassMenuSurface(el)
+	}
 	pal := theme.Ocean()
 	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return Elevate(el, theme.ElevationPopover)
 }
 
-// FocusedPopoverSurface styles el as a focused floating input popover: menu fill,
-// RadiusLG, popover elevation and motion.
+// FocusedPopoverSurface styles el as a focused floating input popover.
 func FocusedPopoverSurface(el ui.Element) ui.Element {
+	if theme.GlassShellEnabled() {
+		el.Transition(PopupTransition())
+		ApplyUIFontFeatures(el)
+		return GlassMenuSurface(el)
+	}
 	pal := theme.Ocean()
 	el.Background(pal.Menu).Radius(theme.RadiusLG).Transition(PopupTransition())
 	ApplyUIFontFeatures(el)
