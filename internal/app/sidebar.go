@@ -1776,12 +1776,18 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 							case confirming || rowHover || kbActive || nbDrop:
 								nbBG = pal.MenuHover
 							}
-							if theme.GlassShellEnabled() && checked {
+							slidePill := theme.GlassShellEnabled() && checked && blockui.SlidesSelection(c)
+							if slidePill {
+								// The capsule is drawn as the row's first child so it can slide.
+							} else if theme.GlassShellEnabled() && checked {
 								blockui.GlassListSelectedSurface(row)
 							} else {
 								blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
 							}
 							row.Children(func() {
+								if slidePill {
+									blockui.SlidingSelectionPill(c, notebookSwitcherSelectionMatch{})
+								}
 								sel := ui.ButtonBase(c).Grow(1).MinWidth(0).FillHeight().Gap(selGap).AlignItems(ui.Center).
 									Cursor(ui.CursorPointer).Label(noteDisplayTitle(nb, true))
 								if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
@@ -2282,3 +2288,5 @@ func renderTreeFileBadges(c *ui.Context, badges []plugins.ResolvedFileBadge, pal
 // sidebarSelectionMatch is the identity the file tree's selection capsule
 // shares between rows, so it slides to the newly opened note.
 type sidebarSelectionMatch struct{}
+
+type notebookSwitcherSelectionMatch struct{}

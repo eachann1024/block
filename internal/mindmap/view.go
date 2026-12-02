@@ -6806,10 +6806,14 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							FillWidth().Height(linkCandidateRowH).PaddingX(theme.Space8).Radius(theme.RadiusSM).
 							AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(cand.Title)
 						rowHot := row.Hovered() || row.Pressed()
+						type mindmapLinkPickerSelectionMatch struct{ id string }
+						slide := isActive && glassShell && bui.SlidesSelection(c)
 						if glassShell {
 							row.Radius(theme.RadiusListG)
 						}
-						if isActive && glassShell {
+						if slide {
+							// Sliding selection pill is drawn as the row's first child.
+						} else if isActive && glassShell {
 							bui.GlassListSelectedSurface(row)
 						} else if isActive {
 							row.Background(pal.SelectionBG)
@@ -6817,6 +6821,9 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 							row.Background(pal.MenuHover)
 						}
 						row.Children(func() {
+							if slide {
+								bui.SlidingSelectionPill(c, mindmapLinkPickerSelectionMatch{id: id})
+							}
 							icCol := pal.TextSecondary
 							if isActive {
 								icCol = pal.Accent

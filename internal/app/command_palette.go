@@ -23,6 +23,8 @@ const (
 	commandPaletteMinBodyH  float32 = 120
 )
 
+type commandPaletteSelectionMatch struct{}
+
 // PaletteItem represents a single executable entry inside CommandPalette.
 type PaletteItem struct {
 	ID       string
@@ -269,8 +271,11 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 						Radius(rowRad).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
 					hovered := row.Hovered()
 					pressed := row.Pressed()
+					slidePill := glassShell && selected && blockui.SlidesSelection(c)
 					if glassShell {
 						switch {
+						case slidePill:
+							// The capsule is drawn as the row's first child so it can slide.
 						case selected, pressed:
 							blockui.GlassListSelectedSurface(row)
 						case hovered:
@@ -290,6 +295,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 						p.revealSelected = false
 					}
 					row.Children(func() {
+						if slidePill {
+							blockui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
+						}
 						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
 							if item.Icon != nil && len(item.Icon.StrokePaths) > 0 {
 								ic := pal.DuoIconColors(pal.TextSecondary)

@@ -1082,8 +1082,11 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						rowBG = hoverBG
 						textCol = pal.Text
 					}
+					slide := glassShell && isActive && appUi.SlidesSelection(c)
 					if glassShell {
-						if isActive {
+						if slide {
+							// Drawn as the row's first child so the capsule can slide.
+						} else if isActive {
 							appUi.GlassListSelectedSurface(row)
 						} else {
 							row.Background(rowBG).Border(0.5, ui.Transparent)
@@ -1093,6 +1096,9 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					}
 
 					row.Children(func() {
+						if slide {
+							appUi.SlidingSelectionPill(c, outlineSelectionMatch{session: s})
+						}
 						barCol := ui.Transparent
 						if isActive {
 							barCol = pal.Accent
@@ -1360,6 +1366,8 @@ func (s *Session) updateOutlineHoverState(
 		}
 	}
 }
+
+type outlineSelectionMatch struct{ session *Session }
 
 func outlinePanelIndent(level int) float32 {
 	switch {

@@ -28,6 +28,12 @@ const (
 	iconPickerCols              = 6
 )
 
+type iconPickerCellSelectionMatch struct {
+	recent bool
+}
+
+type iconPickerRailSelectionMatch struct{}
+
 // placeIconPicker resolves (x, y, maxH) for the icon picker popover so it never
 // obscures the clicked icon.
 //
@@ -269,7 +275,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 		case hovered || pressed:
 			bg = hoverBG
 		}
-		if glassShell && selected {
+		slidePill := glassShell && selected && blockui.SlidesSelection(c)
+		if slidePill {
+			// The capsule is drawn as the cell's first child so it can slide.
+		} else if glassShell && selected {
 			blockui.GlassListSelectedSurface(cell)
 		} else {
 			blockui.AnimateSurfaceColors(cell, bg, bd, false)
@@ -294,6 +303,9 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 			spec = *ic.Spec
 		}
 		cell.Children(func() {
+			if slidePill {
+				blockui.SlidingSelectionPill(c, iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
+			}
 			pluginui.DrawFileIconAnimated(c, ic.Ref, spec, 20, colors, hovered || pressed || selected)
 		})
 		blockui.Probe(cell, "icon-picker-cell:"+ic.ID)
@@ -345,7 +357,10 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 						case hov || prs:
 							bg = hoverBG
 						}
-						if glassShell && active {
+						slidePill := glassShell && active && blockui.SlidesSelection(c)
+						if slidePill {
+							// The capsule is drawn as the button's first child so it can slide.
+						} else if glassShell && active {
 							blockui.GlassListSelectedSurface(cb)
 						} else {
 							blockui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
@@ -368,7 +383,14 @@ func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element
 								spec = *def.Spec
 							}
 							cb.Children(func() {
+								if slidePill {
+									blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
+								}
 								pluginui.DrawFileIconAnimated(c, def.Ref, spec, theme.IconAction, colors, active || hov || prs)
+							})
+						} else if slidePill {
+							cb.Children(func() {
+								blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 							})
 						}
 						blockui.Probe(cb, "icon-rail:"+cat.ID)

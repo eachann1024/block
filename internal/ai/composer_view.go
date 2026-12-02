@@ -466,7 +466,11 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				} else if hovered {
 					bg = ais.HoverBG
 				}
-				if glassShell && isSel {
+				type aiComposerPickerSelectionMatch struct{}
+				slide := glassShell && isSel && bui.SlidesSelection(cUI)
+				if slide {
+					row.Radius(theme.RadiusListG)
+				} else if glassShell && isSel {
 					bui.GlassListSelectedSurface(row)
 				} else {
 					bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
@@ -477,6 +481,9 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				bui.TactileCard(row, hovered, pressed, false, false)
 				bui.Probe(row, rowID)
 				row.Children(func() {
+					if slide {
+						bui.SlidingSelectionPill(cUI, aiComposerPickerSelectionMatch{})
+					}
 					ic := icons.Sparkles
 					switch it.kind {
 					case pickFolder:

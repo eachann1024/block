@@ -1184,12 +1184,18 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 					} else if highlighted || rowHovered {
 						rowBG = hoverBG
 					}
-					if glassShell && curFG == name {
+					slide := glassShell && curFG == name && appUi.SlidesSelection(c)
+					if slide {
+						// Drawn as the row's first child so the capsule can slide.
+					} else if glassShell && curFG == name {
 						appUi.GlassListSelectedSurface(row)
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					}
 					row.Children(func() {
+						if slide {
+							appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
+						}
 						ui.Box(c).Size(theme.IconAction, theme.IconAction).Radius(theme.RadiusXS).Background(sw.FG).Border(1, pal.Hairline)
 						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).SingleLine()
 						if curFG == name {
@@ -1228,12 +1234,18 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 					} else if highlighted || rowHovered {
 						rowBG = hoverBG
 					}
-					if glassShell && curBG == bgName {
+					slide := glassShell && curBG == bgName && appUi.SlidesSelection(c)
+					if slide {
+						// Drawn as the row's first child so the capsule can slide.
+					} else if glassShell && curBG == bgName {
 						appUi.GlassListSelectedSurface(row)
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					}
 					row.Children(func() {
+						if slide {
+							appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
+						}
 						ui.Box(c).Size(theme.IconAction, theme.IconAction).Radius(theme.RadiusXS).Background(swatchCol).Border(1, pal.BtnBorder)
 						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).SingleLine()
 						if curBG == bgName {
@@ -1661,8 +1673,11 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 						} else if highlighted || rowHovered {
 							rowBG = hoverBG
 						}
+						slide := glassShell && checked && appUi.SlidesSelection(c)
 						if glassShell {
-							if checked {
+							if slide {
+								// Drawn as the row's first child so the capsule can slide.
+							} else if checked {
 								appUi.GlassListSelectedSurface(row)
 							} else {
 								row.Background(rowBG).Border(0.5, ui.Transparent)
@@ -1671,6 +1686,9 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 							appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 						}
 						row.Children(func() {
+							if slide {
+								appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
+							}
 							kindIC := pal.TintedIconColors(st.Accent)
 							kindIC.Fill = st.IconFill
 							icons.Draw(c, calloutIcon(kind), theme.IconRow, kindIC)
@@ -2563,9 +2581,12 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			btn := ui.ButtonBase(c.Key(fmt.Sprintf("ann-turn-%s-%d", id, turnIdx))).FillWidth().MinWidth(0).
 				Radius(theme.RadiusSM).Padding(theme.Space2, theme.Space4).AlignItems(ui.Start).Gap(theme.Space8).
 				Cursor(ui.CursorPointer).Label(label)
+			slide := theme.GlassShellEnabled() && isActive && appUi.SlidesSelection(c)
 			if theme.GlassShellEnabled() {
 				btn.Radius(theme.RadiusListG)
-				if isActive {
+				if slide {
+					// Drawn as the row's first child so the capsule can slide.
+				} else if isActive {
 					appUi.GlassListSelectedSurface(btn)
 				} else {
 					btn.Border(0.5, ui.Transparent)
@@ -2576,7 +2597,12 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			} else if btn.Hovered() {
 				btn.Background(pal.Hover)
 			}
-			btn.Children(rowFn)
+			btn.Children(func() {
+				if slide {
+					appUi.SlidingSelectionPill(c, annotTurnSelectionMatch{session: s, id: id})
+				}
+				rowFn()
+			})
 			if btn.Clicked() {
 				s.setAnnotationVersion(id, turnIdx)
 			}
@@ -3113,6 +3139,14 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 			c.Invalidate()
 		}
 	})
+}
+
+type colorFGSelectionMatch struct{ session *Session }
+type colorBGSelectionMatch struct{ session *Session }
+type calloutKindSelectionMatch struct{ session *Session }
+type annotTurnSelectionMatch struct {
+	session *Session
+	id      string
 }
 
 func clampFloat32(v, lo, hi float32) float32 {

@@ -425,9 +425,15 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 						Transition(internalui.CascadeItemTransition(i, false))
 					hovered := row.Hovered()
 					pressed := row.Pressed()
+					type historySnapshotSelectionMatch struct{}
+					slide := glassShell && selected && internalui.SlidesSelection(c)
 					if glassShell {
 						row.MinWidth(0)
-						styleGlassListRow(row, pal, selected || pressed, hovered)
+						if slide {
+							styleGlassListRow(row, pal, false, hovered)
+						} else {
+							styleGlassListRow(row, pal, selected || pressed, hovered)
+						}
 					} else if selected {
 						row.Background(pal.Selected).Border(1, pal.SelectedBorder)
 					} else if pressed {
@@ -439,6 +445,9 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					}
 					internalui.TactileCard(row, hovered, pressed, selected, false)
 					row.Children(func() {
+						if slide {
+							internalui.SlidingSelectionPill(c, historySnapshotSelectionMatch{})
+						}
 						ui.Column(c).FillWidth().Gap(2).Children(func() {
 							stamp := ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 							sub := internalui.FormatBytesIEC(uint64(max(s.Size, 0)))
