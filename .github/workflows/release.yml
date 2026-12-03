@@ -4,32 +4,8 @@
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'updates/feed.json'
-      - 'updates/nightly-feed.json'
-      - '.ai-map.md'
-      - 'docs/**'
-      - 'README.md'
-      - 'README.zh-CN.md'
-      - 'AGENTS.md'
-      - 'DESIGN.md'
-      - '.github/pull_request_template.md'
-      - '.github/workflows/ci.yml'
-      - '.github/workflows/ci-autofix.yml'
-      - '.github/workflows/docs-site.yml'
-      - '.github/workflows/pr-media.yml'
-      - '.github/workflows/prune-release-assets.yml'
-      - '.github/workflows/promote-stable.yml'
-      - 'scripts/lint_design.py'
-      - 'scripts/gen_ai_map.py'
-      - 'scripts/dump_ai_state.py'
-      - 'scripts/fast-check.sh'
-      - 'scripts/build_readme_svgs.py'
-      - '**/*_test.go'
   schedule:
-    # 每日兜底补偿：若此前 push 触发失败、被取消或命中 300 文件路径过滤上限，自动从上一版补发积压改动。
+    # 每日定时发版：由 select-release.mjs --preflight 无变更短路，日常 push 只跑极速 ci.yml。
     - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
@@ -67,12 +43,7 @@ jobs:
     name: Select version and release notes
     if: >-
       github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' ||
-        github.event_name == 'schedule' ||
-        (github.event_name == 'push' &&
-          !(github.event.commits[1] == null &&
-            github.event.head_commit.author.name == 'github-actions[bot]' &&
-            startsWith(github.event.head_commit.message, 'chore(release): v'))))
+      (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')
     runs-on: ubuntu-24.04
     environment: release-notes
     timeout-minutes: 15
@@ -87,6 +58,7 @@ jobs:
       release_tag: ${{ steps.check.outputs.release_tag || steps.preflight.outputs.release_tag }}
       auto_bump: ${{ steps.check.outputs.auto_bump || 'false' }}
       sync_only_tag: ${{ steps.check.outputs.sync_only_tag || steps.preflight.outputs.sync_only_tag || '' }}
+      verify_windows: ${{ steps.win_verify.outputs.run || 'no' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,7 +73,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name == 'push' || github.event_name == 'schedule' || inputs.publish == true }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish == true }}
           FORCE: ${{ inputs.force == true }}
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
         run: node scripts/release/select-release.mjs --preflight
@@ -162,7 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RELEASE_CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || 'nightly' }}
-          PUBLISH: ${{ github.event_name == 'push' || github.event_name == 'schedule' || inputs.publish == true }}
+          PUBLISH: ${{ github.event_name == 'schedule' || inputs.publish == true }}
           FORCE: ${{ inputs.force == true }}
           BLOCK_USE_PREFLIGHT: "1"
           BLOCK_PREFLIGHT_PATH: ${{ runner.temp }}/release-preflight.json
@@ -170,6 +142,26 @@ jobs:
           MAGPIE_REACHABLE: ${{ steps.magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
           MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
         run: node scripts/release/select-release.mjs
+      - name: Decide Windows installer verification
+        id: win_verify
+        if: steps.check.outputs.should_build == 'yes'
+        env:
+          CHANNEL: ${{ steps.check.outputs.channel || steps.preflight.outputs.channel || 'nightly' }}
+        run: |
+          if [ "$CHANNEL" = "stable" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          prev_tag="$(git tag --sort=-creatordate --list 'v*' | head -n 1)"
+          if [ -z "$prev_tag" ]; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$prev_tag"..HEAD -- internal/installer scripts/release | grep -q .; then
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=no" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v4
         if: steps.check.outputs.should_build == 'yes'
         with:
@@ -206,7 +198,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/go-build
-          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ github.sha }}
+          key: go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ hashFiles('go.sum') }}
           restore-keys: |
             go-build-release-${{ runner.os }}-${{ runner.arch }}-go1.27-
             go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
@@ -380,11 +372,13 @@ jobs:
           wait "$pid_deb"
           wait "$pid_win"
       - name: Build the setup verification client
+        if: needs.prepare.outputs.verify_windows == 'yes'
         env:
           GOOS: windows
           GOARCH: amd64
         run: go build -o "$RUNNER_TEMP/setup-verify/mygo-automation.exe" github.com/egoist/mygo/plugins/automation/cmd/mygo-automation
       - uses: actions/upload-artifact@v4
+        if: needs.prepare.outputs.verify_windows == 'yes'
         with:
           name: setup-verify-tools
           path: ${{ runner.temp }}/setup-verify/mygo-automation.exe
@@ -415,7 +409,10 @@ jobs:
   verify-windows-installer:
     name: Verify Windows setup
     needs: [prepare, release-linux-windows]
-    if: needs.prepare.outputs.should_build == 'yes' && github.ref == 'refs/heads/main'
+    if: >-
+      needs.prepare.outputs.should_build == 'yes' &&
+      needs.prepare.outputs.verify_windows == 'yes' &&
+      github.ref == 'refs/heads/main'
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -456,7 +453,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       needs.release-macos.result == 'success' &&
       needs.release-linux-windows.result == 'success' &&
-      needs.verify-windows-installer.result == 'success'
+      (needs.verify-windows-installer.result == 'success' || needs.verify-windows-installer.result == 'skipped')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
