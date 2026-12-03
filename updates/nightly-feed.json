@@ -1,10 +1,80 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-02T18:29:43.225Z",
-  "latest_version": "1.0.1018",
-  "latest_tag": "v1.0.1018",
+  "updated_at": "2026-12-03T07:46:09.383Z",
+  "latest_version": "1.0.1019",
+  "latest_tag": "v1.0.1019",
   "releases": [
+    {
+      "version": "1.0.1019",
+      "tag": "v1.0.1019",
+      "published_at": "2026-12-03T07:46:08Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1019",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "自动更新：新增自动下载开关，重命名每日版界面，并支持每日版在 3 天后自动晋升。"
+        ],
+        "improvements": [
+          "速记：收紧顶栏并将其融入正文卡片，以释放更多内容空间。",
+          "速记：在斜杠菜单中隐藏导图、图表和公式分组及其分割线。"
+        ],
+        "fixes": [
+          "插件界面：调整毛玻璃外壳标题栏内边距，并刷新 AI 导图。",
+          "编辑器与设置：修复图钉图标缺失、输入时手柄抑制以及持续集成测试失败的问题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Updates: Added an auto-download toggle, renamed the Daily UI, and configured daily releases to promote after 3 days."
+        ],
+        "improvements": [
+          "Quick Notes: Tightened the top bar and integrated it into the body card to free up content space.",
+          "Quick Notes: Hid the mind map, chart, and formula groups along with their dividers in the slash menu."
+        ],
+        "fixes": [
+          "Plugin UI: Adjusted the glass shell titlebar padding and refreshed the AI map.",
+          "Editor & Settings: Fixed the missing pin icon, typing handle suppression, and CI test failures."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-macos-arm64.dmg",
+          "size": 25763163,
+          "sha256": "d3e3d288d91a3d86df3de7bf8071e79953e3d6cb780e90781449df090f069288"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-macos-x64.dmg",
+          "size": 28054263,
+          "sha256": "0326a6826fb1d61c45f781d71b438ab8623be7fd29f697644cd389ede752637a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-windows-x64-setup.exe",
+          "size": 22976998,
+          "sha256": "e1d09f46b940f80a29b31ae7403fe6b17c6b9613aedc0c61e2da326b32afda1a"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-linux-x64.deb",
+          "size": 18069066,
+          "sha256": "0885361e1aab23468934efe4d3c92234841d22791227d1847f855da85f371dcd"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-linux-x64.AppImage",
+          "size": 32705016,
+          "sha256": "8b2153023412971795618614b9f5d9d737e47970d37bf52d5acfba27487d9214"
+        }
+      ]
+    },
     {
       "version": "1.0.1018",
       "tag": "v1.0.1018",
@@ -44,38 +114,81 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-macos-arm64.dmg",
-          "size": 25768479,
-          "sha256": "62ffd12d3188de3515e36d8a17ec00dd742f84fe144a2448e62e28ed5dcfc0a6"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-macos-x64.dmg",
-          "size": 28051064,
-          "sha256": "0665f3f963f4b80492ae9737a2b29e8898bf374a0ccaf1c10f344450d9df5e56"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-windows-x64-setup.exe",
-          "size": 22973585,
-          "sha256": "9cb5783c5caf1810be11c029f15adf78ada87eefc03d6d25ad3bc2898dfe0b59"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-linux-x64.deb",
-          "size": 18058968,
-          "sha256": "a0cfdffe49a269f377f041f342f5aaa0df4fffbd57520889bd28f65672a394a6"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1018/block-linux-x64.AppImage",
-          "size": 32705016,
-          "sha256": "48dd78e123cd52f0cab4f4ca732b04c26e98b356d6440e993bf4c4a20c2676ba"
-        }
-      ]
+      "assets": []
+    },
+    {
+      "version": "1.0.1017",
+      "tag": "v1.0.1017",
+      "published_at": "2026-12-02T18:14:52Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1017",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "插件商店：下架 block-file-icons 插件，并为已安装的下架插件显示已下架标识与卸载引导。"
+        ],
+        "improvements": [
+          "全屏模式：统一为全窗沉浸布局，思维导图全屏铺满整窗且顶部栏与窗口控制按钮同行，预览顶栏拆分为左右胶囊并将关闭按钮移至左侧。"
+        ],
+        "fixes": [
+          "编辑器：清除根节点继承的界面字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
+          "标题栏：为玻璃胶囊下方弹出的菜单留出 6px 间距。",
+          "界面外观：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Plugin Store: Delisted the block-file-icons plugin and added a delisted badge with uninstall guidance for installed delisted plugins."
+        ],
+        "improvements": [
+          "Fullscreen: Unified fullscreen into a full-window immersive layout, expanding the mind map across the whole window with its header aligned with the window controls, and splitting the preview top bar into left and right capsules with the close button moved to the left."
+        ],
+        "fixes": [
+          "Editor: Cleared inherited UI font features on the editor root so Inter characters no longer render as boxes when embedded.",
+          "Title Bar: Added a 6px gap between the glass capsule and popup menus below it.",
+          "Appearance: Removed the top title bar color band and divider line in glass mode for the mind map outline and similar views."
+        ],
+        "other": []
+      },
+      "assets": []
+    },
+    {
+      "version": "1.0.1016",
+      "tag": "v1.0.1016",
+      "published_at": "2026-12-02T17:46:40Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1016",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "插件商店：下架 block-file-icons，并为已安装的下架插件显示已下架标识与卸载引导。"
+        ],
+        "improvements": [],
+        "fixes": [
+          "编辑器：清除继承的 UI 字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
+          "标题栏：在玻璃胶囊与下方弹出菜单之间留出 6px 的呼吸空隙。",
+          "界面：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Plugin Store: Delisted block-file-icons and added a delisted badge with uninstall guidance for already-installed delisted plugins."
+        ],
+        "improvements": [],
+        "fixes": [
+          "Editor: Fixed an issue where Inter characters rendered as boxes in embedded views by clearing inherited UI font features.",
+          "Titlebar: Added a 6px spacing gap between the glass pill and the popup menu below it.",
+          "Interface: Removed the color band and divider line in the top titlebar of the mind map outline and similar views in glass mode."
+        ],
+        "other": []
+      },
+      "assets": []
     },
     {
       "version": "1.0.1015",
@@ -1925,145 +2038,6 @@
         "fixes": [
           "Mind Maps: Items in the export menu and link popover are now left aligned."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.969",
-      "tag": "v1.0.969",
-      "published_at": "2026-11-27T19:31:37Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.969",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "设置：应用商店导航项现在会显示待更新插件的数量。",
-          "全局搜索：可以通过文件夹选择器排除搜索范围内的子文件夹。",
-          "思维导图：聚焦或全屏显示导图时，可以用快捷键切换视图、进入全屏和更改布局。",
-          "外观：可以开启窗口半透明效果，让系统材质显示在侧边栏和标题栏后方。"
-        ],
-        "improvements": [
-          "自动更新：更新弹窗加宽，窗口最小尺寸也有所增大。",
-          "思维导图：优化了链接悬停提示的外观。",
-          "思维导图：快捷栏中的“编辑链接”操作现在采用中性样式。",
-          "思维导图：悬停节点时才会显示折叠和添加按钮。",
-          "思维导图：优化了快捷栏胶囊按钮的内边距，并恢复了链接节点的高亮效果。",
-          "思维导图：快捷栏移除了多余的“子节点”按钮。",
-          "主题：优化了深色模式对比度、皮肤界面、工具提示和品牌场景。",
-          "思维导图：折叠标记改为胶囊形状，折叠和添加操作也调整为常见的导图交互方式。",
-          "大纲：大纲栏现已移至左侧，弹出提示也会显示在大纲栏上方。"
-        ],
-        "fixes": [
-          "编辑器：修复了 macOS 上中日韩标点影响行内代码间距的问题，并收紧了标签块内边距。",
-          "主题：插件皮肤现在可以重绘应用背景、侧边栏和标题栏。",
-          "插件接口：加强了笔记本身份校验和文件安全保护，并新增了供插件删除数据的接口。",
-          "插件：插件网络请求和商店现在支持 macOS 系统代理。",
-          "插件商店：更新结果现在只会通过右上角的提示显示。",
-          "插件权限：权限弹窗底部操作栏会保持固定；只有新增权限时才会提示更新。",
-          "插件：使用系统代理前会先执行 IP 策略检查，并遵循环境变量中的 NO_PROXY 设置。",
-          "编辑器：代码高亮和提示框现在会沿用纸张表面及当前皮肤的颜色。",
-          "主题：启用皮肤时，深色模式下的书写区域会保持深色。",
-          "插件商店：目录会自动刷新，因此打开商店前就能看到更新数量提示。",
-          "表格：单元格内容仍可容纳时，行内样式或文本变化不会再导致列宽不稳定。",
-          "窗口：系统窗口材质现在可以透过应用外壳显示。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Settings: The App Store navigation item now shows the number of pending plugin updates.",
-          "Global Search: You can exclude nested folders from search using a folder picker.",
-          "Mind Map: New shortcuts switch views, enter fullscreen, and change the layout when a mind map is focused or fullscreen.",
-          "Appearance: You can enable window translucency to show system material behind the sidebar and titlebar."
-        ],
-        "improvements": [
-          "Updater: The updater modal is wider, and the minimum window size is larger.",
-          "Mind Map: Link hover tooltips have a refined appearance.",
-          "Mind Map: The Edit Link quick bar action now uses a neutral style.",
-          "Mind Map: Fold and add buttons appear only when you hover over a node.",
-          "Mind Map: The quick bar has improved pill spacing and restores the linked node highlight.",
-          "Mind Map: The quick bar no longer includes a redundant Child button.",
-          "Theme: Dark mode contrast, skin chrome, tooltips, and the brand scene have been refined.",
-          "Mind Map: Fold badges use a capsule shape, and fold and add actions align with common mind map conventions.",
-          "Outline: The outline rail is now on the left, and popup tooltips appear above it."
-        ],
-        "fixes": [
-          "Editor: CJK punctuation no longer affects inline code spacing on macOS, and chip padding is tighter.",
-          "Themes: Plugin skins can repaint the shell background, sidebar, and titlebar.",
-          "Plugin API: Notebook identity checks and file safety guards have been strengthened, and plugins can delete data through the host API.",
-          "Plugins: Plugin HTTP requests and the store now support the macOS system proxy.",
-          "Plugin Store: Update results now appear only in the top right toast.",
-          "Plugin Permissions: The permission modal footer stays in place, and update prompts appear only when new permissions are added.",
-          "Plugins: IP policy checks run before system proxy use, and the environment’s NO_PROXY setting is honored.",
-          "Editor: Code highlights and callouts now follow the paper surface and active skin colors.",
-          "Themes: The writing surface stays dark in dark mode when a skin is active.",
-          "Plugin Store: The catalog refreshes automatically so the update badge appears before you open the store.",
-          "Tables: Column widths stay stable when inline styles or text change in cells that still fit.",
-          "Window: System window material now shows through the shell."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.968",
-      "tag": "v1.0.968",
-      "published_at": "2026-11-27T18:02:14Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.968",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "性能：打开性能窗口时，应用会保持空闲，并通过原生方式读取内存用量。",
-          "自动更新：更新程序会探测可用来源、自动选择下载路径，并提供诊断反馈。"
-        ],
-        "fixes": [
-          "笔记本：改进笔记本身份校验、清理、暂存恢复和同步性能。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Performance: The app stays idle while the Performance modal is open, and memory usage is read natively.",
-          "Updates: The updater probes available sources, routes downloads automatically, and provides diagnostic feedback."
-        ],
-        "fixes": [
-          "Notebooks: Notebook identity checks, cleanup, stash recovery, and sync performance are improved."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.967",
-      "tag": "v1.0.967",
-      "published_at": "2026-11-27T17:19:00Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.967",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "笔记本：每个笔记本现在都有持久化 ID，被替换的暂存内容会存储在笔记本之外。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Notebooks: Each notebook now has a durable ID, and replaced stashes are stored outside the notebook."
-        ],
-        "improvements": [],
-        "fixes": [],
         "other": []
       },
       "assets": []
