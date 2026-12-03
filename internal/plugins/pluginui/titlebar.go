@@ -159,9 +159,12 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		}
 
 		if entry.ID == plugins.DiagnosticsPluginID {
-			ui.Text(ctx, theme.Tr("已内置于 Block", "Built into Block")).
+			txt := ui.Text(ctx, theme.Tr("已内置于 Block", "Built into Block")).
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(theme.Ocean().TextSecondary).SingleLine()
+			if theme.GlassShellEnabled() {
+				txt.PaddingX(theme.Space8)
+			}
 			return
 		}
 
@@ -290,7 +293,11 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			// Progress is integrated directly into the running primary action control.
 		case starting:
 			hasLeadingContent = true
-			ui.Row(ctx.Key("plugin-tb-starting-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			startRow := ui.Row(ctx.Key("plugin-tb-starting-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+			if glassShell {
+				startRow.Padding(0, 0, 0, theme.Space6)
+			}
+			startRow.Children(func() {
 				ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Accent).Label(theme.Tr("启动中", "Starting"))
 				ui.Text(ctx, theme.Tr("启动中…", "Starting…")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).SingleLine()
@@ -303,8 +310,11 @@ func (c *Controller) renderPluginTitlebarTrailing(
 		case declarative && inst.Enabled:
 			if exts := formatLanguageExtensions(inst); exts != "" {
 				hasLeadingContent = true
-				ui.Text(ctx, exts).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				extText := ui.Text(ctx, exts).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				if glassShell {
+					extText.Padding(0, 0, 0, theme.Space6)
+				}
 			}
 		case live:
 			statusText, statusTone := resolvePluginTitlebarStatus(vs)
@@ -411,26 +421,34 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			// ④ Light enable switch (28x16, same as settings rows). Reflects actual
 			// persisted enabled state; when startup failed, stays ON with error ring
 			// so toggling OFF disables cleanly.
-			switchVal := inst.Enabled
-			phase := bui.SwitchIdle
-			if starting {
-				phase = bui.SwitchBusy
-			} else if failed {
-				phase = bui.SwitchError
+			renderSwitch := func() {
+				switchVal := inst.Enabled
+				phase := bui.SwitchIdle
+				if starting {
+					phase = bui.SwitchBusy
+				} else if failed {
+					phase = bui.SwitchError
+				}
+				if bui.SwitchWithOptions(ctx, bui.SwitchOptions{
+					ID:          "plugin-hdr-enable-" + pluginID,
+					Label:       theme.Tr("启用插件", "Enable Plugin"),
+					Value:       &switchVal,
+					Size:        bui.SwitchHero,
+					Phase:       phase,
+					ErrorKey:    vs.Error,
+					AsyncEnable: !declarative,
+					Disabled:    pluginBusyAny,
+					Tooltip:     theme.Tr("启用或停用插件", "Enable or disable plugin"),
+				}) {
+					c.CloseTitlebarOverlays()
+					c.sup.SetPluginEnabled(pluginID, switchVal)
+				}
 			}
-			if bui.SwitchWithOptions(ctx, bui.SwitchOptions{
-				ID:          "plugin-hdr-enable-" + pluginID,
-				Label:       theme.Tr("启用插件", "Enable Plugin"),
-				Value:       &switchVal,
-				Size:        bui.SwitchHero,
-				Phase:       phase,
-				ErrorKey:    vs.Error,
-				AsyncEnable: !declarative,
-				Disabled:    pluginBusyAny,
-				Tooltip:     theme.Tr("启用或停用插件", "Enable or disable plugin"),
-			}) {
-				c.CloseTitlebarOverlays()
-				c.sup.SetPluginEnabled(pluginID, switchVal)
+			if glassShell && !hasLeadingContent {
+				// Keep the 16pt switch concentric with the 36pt glass capsule (4 + 6 = 10pt left inset).
+				ui.Row(ctx.Key("plugin-hdr-enable-pad-" + pluginID)).Padding(0, 0, 0, theme.Space6).AlignItems(ui.Center).Shrink(0).Children(renderSwitch)
+			} else {
+				renderSwitch()
 			}
 		}
 
@@ -524,7 +542,11 @@ func drawDangerAlertIcon(ctx *ui.Context, size float32, col ui.Color) {
 func (c *Controller) renderTitlebarPendingStatus(ctx *ui.Context, pluginID string, count int) {
 	pal := theme.Ocean()
 	suffix := theme.Tr(" 项待处理", " pending")
-	ui.Row(ctx.Key("plugin-tb-pending-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	row := ui.Row(ctx.Key("plugin-tb-pending-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+	if theme.GlassShellEnabled() {
+		row.Padding(0, 0, 0, theme.Space6)
+	}
+	row.Children(func() {
 		ui.Box(ctx).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
 			Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
 		ui.Row(ctx).Gap(0).AlignItems(ui.Center).Children(func() {
