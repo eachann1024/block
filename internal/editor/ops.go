@@ -5684,8 +5684,15 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 		return allHandleMenuItems(s.blockMenu.BlockIdx, n, hasFM, blk)
 	}
 	all := slices.DeleteFunc(allSlashItems(), func(it blockMenuItem) bool {
-		return (s.minimal && it.Kind == cmdImage) || (s.aiDisabled && it.Kind == cmdAI)
+		if s.minimal {
+			switch it.Kind {
+			case cmdImage, cmdCodeMindMap, cmdCodeMermaid, cmdCodeMath:
+				return true
+			}
+		}
+		return s.aiDisabled && it.Kind == cmdAI
 	})
+	all = trimMenuSeparators(all)
 	q := strings.TrimSpace(s.blockMenu.Filter)
 	if q == "" {
 		return all
@@ -5721,6 +5728,22 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 		hits[i] = s.item
 	}
 	return hits
+}
+
+func trimMenuSeparators(items []blockMenuItem) []blockMenuItem {
+	out := items[:0]
+	for _, it := range items {
+		if it.Separator {
+			if len(out) == 0 || out[len(out)-1].Separator {
+				continue
+			}
+		}
+		out = append(out, it)
+	}
+	for len(out) > 0 && out[len(out)-1].Separator {
+		out = out[:len(out)-1]
+	}
+	return out
 }
 
 func (s *Session) openSlashMenu(idx int, triggerRect ui.Rect) {
