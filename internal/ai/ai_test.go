@@ -1694,6 +1694,10 @@ func TestBackgroundStreamAndPlanIsolationAcrossNotebookSwitch(t *testing.T) {
 	reqCount := 0
 	var reqMu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.NotFound(w, r)
+			return
+		}
 		reqMu.Lock()
 		reqCount++
 		turnStep := reqCount

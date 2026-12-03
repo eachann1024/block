@@ -107,11 +107,12 @@ func TestWorkspaceCopyMarkdownShortcutAndSaveFlush(t *testing.T) {
 
 	tt := ui.NewTester(ws.Render, 1100, 700)
 
-	// Alt+Cmd+C (Ctrl+Alt+C on Win/Linux) copies full note Markdown when nothing is selected.
+	// Alt+Cmd+C shortcut was intentionally removed to avoid conflicting with Copy Path;
+	// verify it no longer overwrites the clipboard.
 	tt.SetClipboard("stale")
 	tt.Key(ui.Cmd|ui.Alt, ui.KeyC)
-	if got := tt.Clipboard(); !strings.Contains(got, "# Hello") || !strings.Contains(got, "**World**") {
-		t.Fatalf("Alt+Cmd+C got clipboard %q", got)
+	if got := tt.Clipboard(); got != "stale" {
+		t.Fatalf("expected Alt+Cmd+C not to overwrite clipboard, got %q", got)
 	}
 
 	// Cmd+S / Ctrl+S flushes dirty note immediately to disk.

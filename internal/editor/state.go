@@ -186,6 +186,7 @@ type Session struct {
 	foldTails          map[model.BlockID]model.BlockID
 	trailingPlus       bool
 	typingPointer        *ui.Point
+	typingHidePending    bool
 	scrollHideHandles    bool
 	scrollHidePointer    ui.Point
 	scrollHidePointerSet bool

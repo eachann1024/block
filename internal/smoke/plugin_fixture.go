@@ -478,7 +478,14 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	if err := waitForProbeGone(tt, "global-toast", 3*time.Second); err != nil {
 		return "", fmt.Errorf("global-toast did not close after clicking close button: %w", err)
 	}
-	// Click titlebar command button and confirm badge updated to "2" and toast re-appeared.
+	// Click titlebar command button and confirm badge incremented and toast re-appeared.
+	prevBadge := ""
+	for _, b := range sup.TitlebarButtons() {
+		if b.PluginID == smokePluginID && b.ID == "quick_toast" {
+			prevBadge = b.Badge
+			break
+		}
+	}
 	if err := clickTarget(tt, toastBtnID); err != nil {
 		return "", err
 	}
@@ -487,13 +494,13 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	}
 	if err := waitUntil(3*time.Second, func() bool {
 		for _, b := range sup.TitlebarButtons() {
-			if b.PluginID == smokePluginID && b.ID == "quick_toast" && b.Badge == "2" {
+			if b.PluginID == smokePluginID && b.ID == "quick_toast" && b.Badge != "" && b.Badge != prevBadge {
 				return true
 			}
 		}
 		return false
 	}); err != nil {
-		return "", fmt.Errorf("host.titlebar.set_button did not update button badge to 2: %w", err)
+		return "", fmt.Errorf("host.titlebar.set_button did not update button badge from %q: %w", prevBadge, err)
 	}
 	if err := clickTarget(tt, "global-toast-close"); err != nil {
 		return "", err

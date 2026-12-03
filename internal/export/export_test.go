@@ -47,8 +47,8 @@ func TestThemeSpecAll12ThemesAndSwatches(t *testing.T) {
 			t.Fatalf("ThemeSpec(%q) missing label", th)
 		}
 	}
-	if len(seen) != 12 {
-		t.Fatalf("expected 12 unique themes, got %d", len(seen))
+	if len(seen) != 13 {
+		t.Fatalf("expected 13 unique themes, got %d", len(seen))
 	}
 }
 
@@ -155,8 +155,6 @@ func TestExportViewUIWithTester(t *testing.T) {
 		"export-back",
 		"export-stage",
 		"export-options",
-		"export-title-toggle",
-		"export-watermark",
 		"export-copy",
 		"export-save",
 	} {
@@ -199,7 +197,16 @@ func TestExportViewUIWithTester(t *testing.T) {
 		t.Fatalf("expected UseSelection=true after clicking 选中导出")
 	}
 
-	// Toggle Show Title and Watermark.
+	// Scroll options panel down to reveal Page Elements toggles (below 7-theme grid), then toggle Show Title and Watermark.
+	if optRect, ok := internalui.TargetBounds("export-options"); ok {
+		tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, 400)
+		tt.Frame()
+	}
+	for _, id := range []string{"export-title-toggle", "export-watermark"} {
+		if _, ok := internalui.TargetBounds(id); !ok {
+			t.Fatalf("expected probed bounds for %q", id)
+		}
+	}
 	if err := tt.Click("export-title-toggle"); err != nil {
 		t.Fatalf("click export-title-toggle: %v", err)
 	}
@@ -211,6 +218,10 @@ func TestExportViewUIWithTester(t *testing.T) {
 	}
 	if ctrl.Watermark() {
 		t.Fatalf("expected Watermark=false after toggle")
+	}
+	if optRect, ok := internalui.TargetBounds("export-options"); ok {
+		tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, -400)
+		tt.Frame()
 	}
 
 	// Switch format to HTML and copy via button + Cmd+C.

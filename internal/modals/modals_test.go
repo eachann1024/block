@@ -776,6 +776,9 @@ func TestFontPickerSortOrderAndFoldersListOrder(t *testing.T) {
 	// Every notebook is searchable by default; excluding one goes through the add menu.
 	clickProbe("settings-ignore-search-add")
 	clickProbe("settings-ignore-search-opt-0")
+	if _, ok := internalui.TargetBounds("settings-ignore-search-exclude-current"); ok {
+		clickProbe("settings-ignore-search-exclude-current")
+	}
 	if !slices.Contains(state.IgnoredSearchFolders, nbActive) {
 		t.Fatalf("expected active notebook excluded from search, got %v", state.IgnoredSearchFolders)
 	}

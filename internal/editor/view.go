@@ -104,7 +104,14 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	var ptrOver bool
 	if !readOnly || s.handlesSuppressedByPointer() {
 		ptrX, ptrY, ptrOver = root.PointerPosition()
-		if s.typingPointer != nil && ptrOver && *s.typingPointer != (ui.Point{X: ptrX, Y: ptrY}) {
+		if s.typingHidePending {
+			s.typingHidePending = false
+			if ptrOver {
+				s.typingPointer = &ui.Point{X: ptrX, Y: ptrY}
+			} else {
+				s.typingPointer = &ui.Point{X: -1, Y: -1}
+			}
+		} else if s.typingPointer != nil && ptrOver && *s.typingPointer != (ui.Point{X: ptrX, Y: ptrY}) {
 			s.typingPointer = nil
 		}
 	}

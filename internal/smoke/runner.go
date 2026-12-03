@@ -1410,13 +1410,13 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if !ws.Export().IsOpen() {
 			return "", fmt.Errorf("expected full-window export stage open")
 		}
-		for _, id := range []string{"export-view", "export-back", "export-stage", "export-options", "export-title-toggle", "export-watermark", "export-save"} {
+		for _, id := range []string{"export-view", "export-back", "export-stage", "export-options", "export-save"} {
 			if _, ok := blockui.TargetBounds(id); !ok {
 				return "", fmt.Errorf("expected probe %q in A-Export view", id)
 			}
 		}
 
-		// Switch to Dark · 6 -> Neon, then Light · 7 -> Journal, toggle watermark, click export-save -> export-back
+		// Switch to Dark · 6 -> Neon, then Light · 7 -> Journal, scroll options to toggle watermark, click export-save -> export-back
 		if err := tt.Click("深色 · 6"); err != nil {
 			return "", fmt.Errorf("click dark theme tab: %w", err)
 		}
@@ -1431,6 +1431,15 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		if err := clickTarget(tt, "export-style-journal"); err != nil {
 			return "", err
+		}
+		if optRect, ok := blockui.TargetBounds("export-options"); ok {
+			tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, 400)
+			tt.Frame()
+		}
+		for _, id := range []string{"export-title-toggle", "export-watermark"} {
+			if _, ok := blockui.TargetBounds(id); !ok {
+				return "", fmt.Errorf("expected probe %q in A-Export view", id)
+			}
 		}
 		if err := clickTarget(tt, "export-watermark"); err != nil {
 			return "", err

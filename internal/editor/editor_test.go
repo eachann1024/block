@@ -1493,8 +1493,8 @@ func TestEmptyLineHintBandKeycapsAndOverlaySuppressesHandles(t *testing.T) {
 	if !ok {
 		t.Fatal("expected active block bounds")
 	}
-	appUi.ResetSmoke()
 	tt.Move(body.X+body.W/2, body.Y+body.H/2)
+	appUi.ResetSmoke()
 	tt.Type("x")
 	if s.Doc().Blocks[2].PlainText() == "Body line" {
 		t.Fatal("expected typing to edit the active block")
@@ -1795,12 +1795,16 @@ func TestEditorRenderingParity(t *testing.T) {
 		t.Fatalf("input TextRanges mismatch: %+v", ranges)
 	}
 
-	// Top padding 64px in rendered layout + clicking unfocused rich block focuses it.
+	// Top padding 64px (+ GlassTopOverlayClear in glass shell) in rendered layout + clicking unfocused rich block focuses it.
 	s.FocusBlock(0)
 	tt := ui.NewTester(makeSessionView(s, false), 900, 600)
+	wantY := float64(64)
+	if theme.GlassShellEnabled() {
+		wantY += float64(theme.GlassTopOverlayClear)
+	}
 	r1, ok := appUi.TargetBounds("block-1")
-	if !ok || math.Abs(float64(r1.Y-64)) > 0.5 {
-		t.Fatalf("expected block-1 at Y=64, got %+v (ok=%v)", r1, ok)
+	if !ok || math.Abs(float64(r1.Y)-wantY) > 0.5 {
+		t.Fatalf("expected block-1 at Y=%.0f, got %+v (ok=%v)", wantY, r1, ok)
 	}
 	clickProbe(t, tt, "block-2")
 	if s.FocusedBlockIndex() != 1 {

@@ -389,7 +389,8 @@ func TestSingleTabTitleStyleHasNoBackground(t *testing.T) {
 		t.Fatalf("expected single tab background to match titlebar shell %+v, got %+v", wantShell, gotSingle)
 	}
 
-	// Once a second tab opens, the active tab renders on the paper surface (#ffffff).
+	// Once a second tab opens, the active tab renders on its active pill surface
+	// (glass CapsuleActiveBG over shell in glass mode, or paper #ffffff in solid mode).
 	tabs = []string{"/notes/claude.md", "/notes/other.md"}
 	tt.Frame()
 
@@ -399,9 +400,12 @@ func TestSingleTabTitleStyleHasNoBackground(t *testing.T) {
 	}
 	imgMulti := tt.Image()
 	gotMulti := imgMulti.RGBAAt(int(rMulti.X+4), int(rMulti.Y+rMulti.H/2))
-	wantPaper := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
-	if gotMulti != wantPaper {
-		t.Fatalf("expected multi-tab active pill background %+v, got %+v", wantPaper, gotMulti)
+	wantActive := color.RGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+	if theme.GlassShellEnabled() {
+		wantActive = color.RGBA{R: 0xe1, G: 0xe1, B: 0xe1, A: 0xff}
+	}
+	if gotMulti != wantActive {
+		t.Fatalf("expected multi-tab active pill background %+v, got %+v", wantActive, gotMulti)
 	}
 }
 
@@ -526,9 +530,13 @@ func TestBrandSceneStaysBehindCardAndTransparentSearch(t *testing.T) {
 		t.Fatal("expected workspace-panel-card bounds")
 	}
 	img := tt.Image()
-	// Sample inside the top 48px of the floating paper card (y = 60, inside the 88px brand scene band):
-	// must be exact dark card surface #181818, never covered by the #222222 / hill wave band.
-	gotCardTop := img.RGBAAt(int(cardRect.X+120), int(cardRect.Y+20))
+	// Sample inside the top of the floating paper card (below the floating glass titlebar capsule,
+	// still inside the 88px brand scene band): must be exact dark card surface #181818, never covered by the #222222 / hill wave band.
+	sampleOffsetY := float32(20)
+	if theme.GlassShellEnabled() {
+		sampleOffsetY = 60
+	}
+	gotCardTop := img.RGBAAt(int(cardRect.X+120), int(cardRect.Y+sampleOffsetY))
 	wantCard := color.RGBA{R: 0x18, G: 0x18, B: 0x18, A: 0xff}
 	if gotCardTop != wantCard {
 		t.Fatalf("expected top of workspace-panel-card to cover brand scene with %+v, got %+v", wantCard, gotCardTop)

@@ -2729,6 +2729,7 @@ func (m *Manager) renderSearchIgnoreMenu(c *ui.Context, st model.AppState, noteb
 					}
 					exBtn := ui.ButtonBase(c.Key("settings-ignore-search-exclude-current")).Height(theme.MenuItemHeight).PaddingX(theme.Space10).
 						AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("排除此文件夹", "Exclude This Folder"))
+					internalui.Probe(exBtn, "settings-ignore-search-exclude-current")
 					if exBtn.Hovered() {
 						exBtn.Background(pal.MenuHover)
 					}

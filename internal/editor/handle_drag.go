@@ -31,6 +31,7 @@ func (s *Session) onGutterInput(ev ui.InputEvent) {
 	switch ev.Kind {
 	case ui.InputPointerDown:
 		s.typingPointer = nil
+		s.typingHidePending = false
 		s.scrollHideHandles = false
 		s.scrollHidePointerSet = false
 		return
@@ -53,6 +54,7 @@ func (s *Session) onGutterInput(ev ui.InputEvent) {
 	default:
 		return
 	}
+	s.typingHidePending = true
 	s.typingPointer = &ui.Point{X: ev.X, Y: ev.Y}
 }
 
