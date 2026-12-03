@@ -1808,12 +1808,12 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	if winH <= 0 {
 		winH = quickDefaultHeight
 	}
-	const headerHeight = theme.HeightLarge + theme.Space8
+	const headerHeight = theme.HeightControl
 	glassShell := theme.GlassShellEnabled()
 	editorW, editorH := winW, winH-headerHeight
 	if glassShell {
 		editorW = max(winW-2*theme.GlassShellPad, 1)
-		editorH -= 3 * theme.GlassShellPad
+		editorH -= 2 * theme.GlassShellPad
 	}
 	if sess != nil {
 		sess.SetMinCanvasHeight(max(editorH, 0))
@@ -1826,7 +1826,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 
 	root := ui.Column(c.Key("quick-note-root")).Fill().TextColor(pal.Text).Clip()
 	if glassShell {
-		root.Background(pal.Glass(false).ShellBG).Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
+		root.Background(pal.Glass(false).ShellBG).Padding(theme.GlassShellPad)
 	} else {
 		root.Background(pal.Paper)
 	}
@@ -1858,31 +1858,22 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 		}
 	}
 	internalui.Probe(root, "quick-note-root")
-	root.Children(func() {
+	renderBody := func() {
 		headerBG := pal.Paper
 		headerDark := pal.Dark
-		headerTinted := false
 		if qnSkin != nil && strings.TrimSpace(qnSkin.HeaderTint) != "" {
 			if tint, err := theme.ParseHexColor(qnSkin.HeaderTint); err == nil {
 				headerBG = tint
-				headerTinted = true
 				lum := (0.299*float64(tint.R) + 0.587*float64(tint.G) + 0.114*float64(tint.B)) / 255.0
 				headerDark = lum <= 0.5
 			}
 		}
-		// The drag region contains the dismiss button, page picker, and save button.
+		// Slim integrated drag strip: dismiss dot, centered bead pager, and single save action.
 		header := ui.Row(c.Key("quick-header")).FillWidth().Height(headerHeight).Shrink(0).
-			Padding(0, 12, 0, 16).AlignItems(ui.Center).Justify(ui.SpaceBetween).KeepFocus()
-		if glassShell {
-			internalui.FloatingSurface(header, internalui.FloatingPopover).PaddingX(theme.Space12)
-			if borderAccent.A > 0 {
-				header.Border(0.5, borderAccent.Alpha(0.35))
-			}
-		} else {
-			header.Background(headerBG)
-			if borderAccent.A > 0 {
-				header.BorderWidth(0, 0, 1, 0).BorderColor(borderAccent.Alpha(0.35))
-			}
+			PaddingX(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).KeepFocus().
+			Background(headerBG)
+		if borderAccent.A > 0 {
+			header.BorderWidth(0, 0, 1, 0).BorderColor(borderAccent.Alpha(0.35))
 		}
 		internalui.ApplyUIFontFeatures(header)
 		header.DragWindow()
@@ -1908,23 +1899,13 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			return true
 		})
 		header.Children(func() {
-			if glassShell && headerTinted {
-				tint := headerBG
-				if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
-					tint = tint.Alpha(0.82)
-				}
-				ui.Box(c.Key("quick-header-tint")).Absolute().Top(0).Right(0).Bottom(0).Left(0).
-					IgnoreInput(true).ZIndex(-1).Radius(theme.RadiusMenuG).Background(tint)
-			}
 			badgeText := ""
 			if qnSkin != nil {
 				badgeText = strings.TrimSpace(qnSkin.BadgeText.Resolve(string(theme.Language())))
 			}
-			leftRow := ui.Row(c.Key("quick-header-left")).AlignItems(ui.Center).Gap(theme.Space8)
-			if glassShell {
-				// Reserve the center for the note pager, even with a long skin badge.
-				leftRow.MaxWidthPercent(37).MinWidth(0)
-			}
+			// Reserve the center for the note pager, even with a long skin badge.
+			leftRow := ui.Row(c.Key("quick-header-left")).AlignItems(ui.Center).Gap(theme.Space8).
+				MaxWidthPercent(37).MinWidth(0)
 			leftRow.Children(func() {
 				closeBtn := internalui.WindowDismissDot(
 					c,
@@ -1932,10 +1913,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 					theme.Tr("关闭", "Close"),
 					theme.Tr("隐藏速记", "Hide Quick Note"),
 					"Esc",
-				).Margin(0, 0, 0, -4).KeepFocus()
-				if glassShell {
-					closeBtn.Margin(0)
-				}
+				).KeepFocus()
 				if closeBtn.Clicked() {
 					q.Hide()
 				}
@@ -1953,15 +1931,10 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 						}
 					}
 					badge := ui.Row(c.Key("quick-skin-badge")).Height(20).PaddingX(theme.Space8).AlignItems(ui.Center).
-						Radius(theme.RadiusPill).Background(badgeBG)
-					if glassShell {
-						badge.Shrink(1).MinWidth(0)
-					}
+						Radius(theme.RadiusPill).Background(badgeBG).Shrink(1).MinWidth(0)
 					badge.Children(func() {
-						label := ui.Text(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).SingleLine()
-						if glassShell {
-							label.Shrink(1).MinWidth(0).Ellipsis("…")
-						}
+						ui.Text(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).
+							SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 					})
 				}
 			})
@@ -2000,7 +1973,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			}
 			saveBtn := internalui.IconButton(c, saveIcon, internalui.IconButtonOptions{
 				ID:        "quick-save",
-				Size:      theme.HeightCompact,
+				Size:      theme.HeightChrome,
 				IconSize:  theme.IconChrome,
 				Label:     theme.Tr("存入正式笔记", "Save to Note"),
 				Tooltip:   saveTip,
@@ -2008,9 +1981,6 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				Active:    savedFlash,
 				AlwaysDuo: !savedFlash,
 			}).KeepFocus()
-			if glassShell {
-				internalui.GlassControlSurface(saveBtn, saveBtn.Hovered(), saveBtn.Pressed(), savedFlash)
-			}
 			saveBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				internalui.RecordBounds("quick-save", r)
 				internalui.RecordBounds("save-to-note", r)
@@ -2023,19 +1993,25 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 		// Minimal full-featured Block Markdown editor per slot.
 		editorBox := ui.Box(c.Key(fmt.Sprintf("quick-editor-slot-%d", activeSlot))).
 			Grow(1).FillWidth().Clip().Transition(internalui.SurfaceStageTransition())
-		if glassShell {
-			edge := pal.Glass(false).PaperBorder
-			if borderAccent.A > 0 {
-				edge = borderAccent
-			}
-			editorBox.Radius(theme.RadiusSlab).Background(pal.Paper).Border(0.5, edge)
-		}
 		internalui.Probe(editorBox, "quick-note-editor")
 		editorBox.Children(func() {
 			if sess != nil {
 				sess.Render(c, editorW, false)
 			}
 		})
+	}
+	root.Children(func() {
+		if glassShell {
+			edge := pal.Glass(false).PaperBorder
+			if borderAccent.A > 0 {
+				edge = borderAccent
+			}
+			ui.Column(c.Key("quick-paper-card")).Grow(1).FillWidth().Clip().
+				Radius(theme.RadiusSlab).Background(pal.Paper).Border(0.5, edge).
+				Children(renderBody)
+		} else {
+			renderBody()
+		}
 	})
 
 	q.scheduleSyncActiveSlot()
