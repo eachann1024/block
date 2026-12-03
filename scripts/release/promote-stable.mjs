@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,6 +16,7 @@ import { compareVersions, getReleases, gh, REPO, ROOT, versionFromTag } from "./
 import { parseReleaseBody } from "./update-feed.mjs";
 
 const FAILED_CONCLUSIONS = new Set(["failure", "timed_out", "startup_failure", "action_required"]);
+export const MIN_STABLE_AGE_HOURS = 72 - 2;
 
 function summary(line) {
   console.log(line);
@@ -137,14 +137,26 @@ function localStableFeedVersion() {
   }
 }
 
-function hoursSinceLastStableFeedWrite() {
-  try {
-    const ts = Number(execFileSync("git", ["log", "-1", "--format=%ct", "--", "updates/feed.json"], { cwd: ROOT, encoding: "utf8" }).trim());
-    if (!(ts > 0)) return Infinity;
-    return (Date.now() / 1000 - ts) / 3600;
-  } catch {
-    return Infinity;
+export function hoursSinceReleasePublished(release, nowMs = Date.now()) {
+  const raw = release?.published_at || release?.created_at || "";
+  if (!raw) return -1;
+  const ts = Date.parse(raw);
+  if (!Number.isFinite(ts)) return -1;
+  return (nowMs - ts) / 3600000;
+}
+
+export function filterMatureCandidates(candidates, { nowMs = Date.now(), minAgeHours = MIN_STABLE_AGE_HOURS } = {}) {
+  const mature = [];
+  const immature = [];
+  for (const cand of candidates) {
+    const ageHours = hoursSinceReleasePublished(cand, nowMs);
+    if (ageHours >= minAgeHours) {
+      mature.push(cand);
+    } else {
+      immature.push({ release: cand, ageHours });
+    }
   }
+  return { mature, immature };
 }
 
 function buildPromotedBody({ allReleases, targetRelease, latestStableVer }) {
@@ -236,15 +248,6 @@ async function main() {
       writeOutputs({ promoted: dryRun ? "no" : "yes", release_tag: latestStable.tag_name, version: latestStableVer });
       return;
     }
-    // 定时任务每天跑一次，但距上次稳定版不足 3 天就跳过，避免按月内日期计算导致间隔不均。
-    if (process.env.PROMOTE_SCHEDULED === "true") {
-      const hours = hoursSinceLastStableFeedWrite();
-      if (hours < 72 - 2) {
-        summary(`距上次稳定版仅 ${hours.toFixed(1)} 小时，未满 3 天，跳过。`);
-        writeOutputs({ promoted: "no", release_tag: latestStable?.tag_name || "", version: latestStableVer || "" });
-        return;
-      }
-    }
   }
 
   let candidates;
@@ -281,9 +284,21 @@ async function main() {
   }
 
   if (candidates.length === 0) {
-    summary(`当前没有比最新稳定版 (${latestStable?.tag_name || "无"}) 更新的每夜版，跳过升级。`);
+    summary(`当前没有比最新稳定版 (${latestStable?.tag_name || "无"}) 更新的每日版，跳过升级。`);
     writeOutputs({ promoted: "no", release_tag: latestStable?.tag_name || "", version: latestStableVer || "" });
     return;
+  }
+
+  if (!requestedTag && process.env.PROMOTE_SCHEDULED === "true") {
+    const { mature, immature } = filterMatureCandidates(candidates);
+    if (mature.length === 0) {
+      const newest = immature[0];
+      const ageLabel = newest && newest.ageHours >= 0 ? `${newest.ageHours.toFixed(1)} 小时` : "未知时长";
+      summary(`最近一个每日版 ${newest?.release?.tag_name || "未知"} 已发布 ${ageLabel}，未满 3 天，跳过升级。`);
+      writeOutputs({ promoted: "no", release_tag: latestStable?.tag_name || "", version: latestStableVer || "" });
+      return;
+    }
+    candidates = mature;
   }
 
   let selected = null;
@@ -325,11 +340,11 @@ async function main() {
   }
 
   for (const reason of skippedReasons) {
-    summary(`跳过每夜版 ${reason}`);
+    summary(`跳过每日版 ${reason}`);
   }
 
   if (!selected) {
-    const msg = "没有找到符合发布健康标准的每夜版，本次不升级稳定版。";
+    const msg = "没有找到符合发布健康标准的每日版，本次不升级稳定版。";
     if (requestedTag) {
       throw new Error(skippedReasons[0] || msg);
     }
@@ -346,7 +361,7 @@ async function main() {
   });
 
   if (dryRun) {
-    summary(`[dry-run] 将把每夜版 ${tag} (${commit.slice(0, 7)}) 升为稳定版。`);
+    summary(`[dry-run] 将把每日版 ${tag} (${commit.slice(0, 7)}) 升为稳定版。`);
     writeOutputs({ promoted: "no", release_tag: tag, version });
     return;
   }
@@ -384,7 +399,7 @@ async function main() {
   });
 
   writeOutputs({ promoted: "yes", release_tag: tag, version });
-  summary(`已将每夜版 ${tag} 升为稳定版（上一稳定版：${latestStable?.tag_name || "无"}）。`);
+  summary(`已将每日版 ${tag} 升为稳定版（上一稳定版：${latestStable?.tag_name || "无"}）。`);
 }
 
 const isMain =

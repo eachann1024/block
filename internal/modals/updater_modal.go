@@ -347,7 +347,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 								TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 							stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 								ID:          "updater-stay-nightly",
-								Label:       updaterTr(showEn, "留在每夜版", "Stay on Nightly"),
+								Label:       updaterTr(showEn, "留在每日版", "Stay on Daily"),
 								Style:       internalui.ButtonSecondary,
 								Height:      theme.HeightCompact,
 								PaddingX:    theme.Space10,

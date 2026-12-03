@@ -42,6 +42,7 @@ type Snapshot struct {
 	ReleaseURL          string
 	SourceMode          SourceMode
 	ReleaseChannel      ReleaseChannel
+	AutoDownload        bool
 	InstalledChannel    ReleaseChannel
 	LatestStableVersion string
 	WaitingForStable    bool
@@ -140,10 +141,12 @@ type Config struct {
 	InitialReleaseChannel ReleaseChannel
 	// ChannelChosen is true once the user has explicitly picked a channel (persisted value present).
 	ChannelChosen           bool
+	AutoDownloadOff         bool
 	LastUpdatedFrom         string
 	IsEn                    func() bool
 	OnSourceModeChanged     func(SourceMode)
 	OnReleaseChannelChanged func(ReleaseChannel)
+	OnAutoDownloadChanged   func(bool)
 	FlushBeforeUpdate       func(fromVersion string) error
 	QuitApp                 func(startInstaller func() error) error
 	OnChange                func()
@@ -157,6 +160,7 @@ type Service struct {
 	status                Status
 	sourceMode            SourceMode
 	releaseChannel        ReleaseChannel
+	autoDownload          bool
 	activeChannel         string
 	fetchLatencyMs        int64
 	mirrorProbe           ChannelProbe
@@ -216,6 +220,7 @@ func NewService(cfg Config) *Service {
 		status:          StatusIdle,
 		sourceMode:      NormalizeSourceMode(string(cfg.InitialSourceMode)),
 		releaseChannel:  NormalizeReleaseChannel(string(cfg.InitialReleaseChannel)),
+		autoDownload:    !cfg.AutoDownloadOff,
 		channelChosen:   cfg.ChannelChosen,
 		mirrorProbe:     DefaultChannelProbe(ChannelMirror),
 		githubProbe:     DefaultChannelProbe(ChannelGitHub),
@@ -551,6 +556,7 @@ func (s *Service) Snapshot() Snapshot {
 		ReleaseURL:          relURL,
 		SourceMode:          s.sourceMode,
 		ReleaseChannel:      s.releaseChannel,
+		AutoDownload:        s.autoDownload,
 		InstalledChannel:    s.installedChannelLocked(cur),
 		LatestStableVersion: s.latestStableVersionLocked(),
 		WaitingForStable:    s.waitingForStableLocked(cur),
@@ -649,6 +655,23 @@ func (s *Service) SetReleaseChannel(ch ReleaseChannel) {
 	}
 	s.notify()
 	s.CheckAsync(false)
+}
+
+// SetAutoDownload toggles automatic background downloading of available updates and persists it.
+func (s *Service) SetAutoDownload(enabled bool) {
+	s.mu.Lock()
+	if s.autoDownload == enabled {
+		s.mu.Unlock()
+		return
+	}
+	s.autoDownload = enabled
+	s.mu.Unlock()
+
+	logInfo("config.auto_download_changed", "enabled", enabled)
+	if s.cfg.OnAutoDownloadChanged != nil {
+		s.cfg.OnAutoDownloadChanged(enabled)
+	}
+	s.notify()
 }
 
 func setChannelProbing(cp *ChannelProbe) {
@@ -999,7 +1022,7 @@ func (s *Service) StartAutomatic() {
 func (s *Service) runScheduledCycle() {
 	s.CheckAsyncWithAfter(false, func() {
 		s.mu.Lock()
-		shouldAutoDownload := s.status == StatusAvailable && s.inPlace && s.targetAsset != nil && !s.downloadRunning
+		shouldAutoDownload := s.autoDownload && s.status == StatusAvailable && s.inPlace && s.targetAsset != nil && !s.downloadRunning
 		s.mu.Unlock()
 		if shouldAutoDownload {
 			s.StartDownload()

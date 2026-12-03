@@ -1442,7 +1442,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 							badgeBG := uPal.BadgeAccentBG
 							badgeFG := uPal.BadgeAccentFG
 							if instCh == updater.ReleaseNightly {
-								badgeLabel = theme.Tr("每夜版", "Nightly")
+								badgeLabel = theme.Tr("每日版", "Daily")
 								badgeBG = uPal.BadgeWarnBG
 								badgeFG = uPal.BadgeWarnFG
 							}
@@ -1514,7 +1514,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			internalui.SettingsRow(c, theme.Tr("更新通道", "Update Channel"), func() {
 				if internalui.SettingsSegmented(c, "settings-update-channel-seg", &chIdx, []internalui.SegmentOption{
 					{ID: "settings-upd-ch-stable", Label: theme.Tr("稳定版", "Stable")},
-					{ID: "settings-upd-ch-nightly", Label: theme.Tr("每夜版", "Nightly")},
+					{ID: "settings-upd-ch-nightly", Label: theme.Tr("每日版", "Daily")},
 				}) {
 					picked := chModes[chIdx]
 					if m.Updater != nil {
@@ -1531,7 +1531,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 			showStayNightly := false
 			switch {
 			case relCh == updater.ReleaseNightly:
-				hintText = theme.Tr("每次改动都会推送新版本，可能不稳定", "Every change pushes a new build and may be unstable.")
+				hintText = theme.Tr("每天自动推送最新改动，可能不稳定", "Pushes new builds daily; may be unstable.")
 			case waitingForStable:
 				hintText = fmt.Sprintf(theme.Tr("已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"), curVer)
 				showStayNightly = true
@@ -1553,7 +1553,7 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 					if showStayNightly {
 						stayBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 							ID:          "settings-stay-nightly",
-							Label:       theme.Tr("留在每夜版", "Stay on Nightly"),
+							Label:       theme.Tr("留在每日版", "Stay on Daily"),
 							Style:       internalui.ButtonSecondary,
 							Height:      theme.HeightChrome,
 							PaddingX:    theme.Space10,
@@ -1571,6 +1571,24 @@ func (m *Manager) renderSettingsAboutTab(c *ui.Context) {
 					}
 				})
 			}
+
+			autoDownloadOn := !st.UpdateAutoDownloadOff
+			if m.Updater != nil {
+				autoDownloadOn = snap.AutoDownload
+			}
+			autoDownloadLabel := theme.Tr("自动下载更新", "Auto-download updates")
+			internalui.SettingsRow(c, autoDownloadLabel, func() {
+				if internalui.TogglePill(c, "settings-update-auto-download-pill", autoDownloadLabel, &autoDownloadOn, false) {
+					enabled := autoDownloadOn
+					if m.Updater != nil {
+						m.Updater.SetAutoDownload(enabled)
+					} else {
+						m.mutateState(func(s *model.AppState) {
+							s.UpdateAutoDownloadOff = !enabled
+						})
+					}
+				}
+			})
 
 			srcMode := updater.NormalizeSourceMode(st.UpdateSource)
 			if m.Updater != nil {

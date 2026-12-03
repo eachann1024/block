@@ -261,6 +261,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		InitialSourceMode:     updater.NormalizeSourceMode(st.UpdateSource),
 		InitialReleaseChannel: updater.NormalizeReleaseChannel(st.UpdateChannel),
 		ChannelChosen:         st.UpdateChannel != "",
+		AutoDownloadOff:       st.UpdateAutoDownloadOff,
 		LastUpdatedFrom:       st.LastUpdatedFrom,
 		IsEn:                  theme.IsEn,
 		OnSourceModeChanged: func(mode updater.SourceMode) {
@@ -275,6 +276,15 @@ func NewWorkspace(dataDir string) *Workspace {
 		OnReleaseChannelChanged: func(ch updater.ReleaseChannel) {
 			if next, err := w.updateStateSync(func(s *model.AppState) {
 				s.UpdateChannel = string(ch)
+			}); err == nil {
+				w.mu.Lock()
+				w.state = next
+				w.mu.Unlock()
+			}
+		},
+		OnAutoDownloadChanged: func(enabled bool) {
+			if next, err := w.updateStateSync(func(s *model.AppState) {
+				s.UpdateAutoDownloadOff = !enabled
 			}); err == nil {
 				w.mu.Lock()
 				w.state = next
