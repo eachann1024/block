@@ -11,7 +11,6 @@ on:
       tag:
         description: Release tag to prune
         required: true
-        default: v1.0.355
         type: string
 
 permissions:

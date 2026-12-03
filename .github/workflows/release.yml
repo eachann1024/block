@@ -56,7 +56,6 @@ jobs:
       channel: ${{ steps.check.outputs.channel || steps.preflight.outputs.channel || 'nightly' }}
       version: ${{ steps.check.outputs.version || steps.preflight.outputs.version }}
       release_tag: ${{ steps.check.outputs.release_tag || steps.preflight.outputs.release_tag }}
-      auto_bump: ${{ steps.check.outputs.auto_bump || 'false' }}
       sync_only_tag: ${{ steps.check.outputs.sync_only_tag || steps.preflight.outputs.sync_only_tag || '' }}
       verify_windows: ${{ steps.win_verify.outputs.run || 'no' }}
     steps:
@@ -448,12 +447,16 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: [prepare, release-macos, release-linux-windows, verify-windows-installer]
+    # 必须带状态函数：否则默认的 success() 会让按条件跳过的 Windows 实装连带跳过发布。
     if: >-
-      needs.prepare.outputs.should_build == 'yes' &&
+      !cancelled() &&
       github.ref == 'refs/heads/main' &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.should_build == 'yes' &&
       needs.release-macos.result == 'success' &&
       needs.release-linux-windows.result == 'success' &&
-      (needs.verify-windows-installer.result == 'success' || needs.verify-windows-installer.result == 'skipped')
+      (needs.verify-windows-installer.result == 'success' ||
+      (needs.verify-windows-installer.result == 'skipped' && needs.prepare.outputs.verify_windows == 'no'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

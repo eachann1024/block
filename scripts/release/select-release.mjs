@@ -536,7 +536,6 @@ async function main() {
     channel,
     version,
     release_tag: tag,
-    auto_bump: autoBump,
   });
   const notesLabel = notes.source === "polished" && notes.model
     ? `AI 模型 ${notes.model}`
