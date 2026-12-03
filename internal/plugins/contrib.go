@@ -1943,7 +1943,9 @@ func (r *contribRegistry) markWarmedUp(pluginID, version string) {
 }
 
 // forgetPlugin drops every overlay and state entry a plugin left behind, so a
-// later reinstall with the same ID starts clean.
+// later reinstall with the same ID starts clean. Custom file icons, their
+// prefs and recents are user data and survive so a reinstall restores them;
+// they only render while the plugin is enabled.
 func (r *contribRegistry) forgetPlugin(pluginID string) {
 	slotPrefix := "plugin:" + pluginID + "/"
 	r.mu.Lock()
@@ -1958,18 +1960,6 @@ func (r *contribRegistry) forgetPlugin(pluginID string) {
 	}
 	if _, ok := r.fileBadges[pluginID]; ok {
 		delete(r.fileBadges, pluginID)
-		changed = true
-	}
-	if _, ok := r.fileIcons[pluginID]; ok {
-		delete(r.fileIcons, pluginID)
-		changed = true
-	}
-	if _, ok := r.fileIconPrefs[pluginID]; ok {
-		delete(r.fileIconPrefs, pluginID)
-		changed = true
-	}
-	if _, ok := r.fileIconRecents[pluginID]; ok {
-		delete(r.fileIconRecents, pluginID)
 		changed = true
 	}
 	if _, ok := r.warmedUp[pluginID]; ok {

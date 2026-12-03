@@ -864,6 +864,7 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 	var p struct {
 		NotebookRoot string                    `json:"notebook_root"`
 		Clear        bool                      `json:"clear"`
+		ClearAll     bool                      `json:"clear_all"`
 		Patch        bool                      `json:"patch"`
 		Entries      map[string]*FileIconEntry `json:"entries"`
 		Prefs        *FileIconPrefs            `json:"prefs"`
@@ -871,7 +872,7 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 	if e := decode(&p); e != nil {
 		return nil, e, true
 	}
-	updateEntries := p.Clear || p.Patch || p.Entries != nil
+	updateEntries := !p.ClearAll && (p.Clear || p.Patch || p.Entries != nil)
 	var nbKey string
 	if updateEntries {
 		nbRoot, err := rt.resolveNotebookRoot(p.NotebookRoot)
@@ -938,7 +939,13 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 		s.contrib.fileIconPrefs[m.ID] = cur
 	}
 	count := 0
-	if updateEntries {
+	if p.ClearAll {
+		for _, byRoot := range s.contrib.fileIcons[m.ID] {
+			count += len(byRoot)
+		}
+		delete(s.contrib.fileIcons, m.ID)
+		delete(s.contrib.fileIconRecents, m.ID)
+	} else if updateEntries {
 		var next map[string]FileIconEntry
 		if p.Clear {
 			next = nil
