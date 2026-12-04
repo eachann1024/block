@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T11:57:23.344Z",
-  "latest_version": "1.0.1031",
-  "latest_tag": "v1.0.1031",
+  "updated_at": "2026-12-04T17:08:00.779Z",
+  "latest_version": "1.0.1032",
+  "latest_tag": "v1.0.1032",
   "releases": [
+    {
+      "version": "1.0.1032",
+      "tag": "v1.0.1032",
+      "published_at": "2026-12-04T17:08:00Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1032",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "主界面搜索：预览改用编辑器的渲染方式并标出全部命中；从搜索结果打开含多处命中的笔记时，会自动打开查找栏并填入关键词；搜索框加宽，截图工具支持搜索场景。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: Previews now use the editor’s rendering and highlight every match. Opening a note with multiple matches from search opens the find bar with the search term filled in; the search field is wider, and the screenshot tool supports search."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-macos-arm64.dmg",
+          "size": 25806989,
+          "sha256": "c4ed4956f8ed11ef99eb1dead1d5e5be3fcbc1816d86dc2a1d52a0c8804c5acf"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-macos-x64.dmg",
+          "size": 28089842,
+          "sha256": "7712db78dd30b70e62021c264251e4a31c559b4088f9634fcdec5d9c28beab2f"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-windows-x64-setup.exe",
+          "size": 22992101,
+          "sha256": "9aee75a8bcf611e9c538075841551a8195e4a63253517d4182155399d98f2b6e"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-linux-x64.deb",
+          "size": 18072776,
+          "sha256": "a35a9fcf52c733e9eb577b23a320f8ec03561a9b72fb8db0dc5cf4da392c9309"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-linux-x64.AppImage",
+          "size": 32729592,
+          "sha256": "6720dcd4727d519da3dac4494bb03d0f013ecc87aca085168ee2ecaa2611edcb"
+        }
+      ]
+    },
     {
       "version": "1.0.1031",
       "tag": "v1.0.1031",
@@ -32,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-macos-arm64.dmg",
-          "size": 25803080,
-          "sha256": "e21672d499c2dfd169df6c3a858c38f28af15d31c7b27b969f964d2d74641316"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-macos-x64.dmg",
-          "size": 28087108,
-          "sha256": "cceefd40186e570df4aed2320e446acaa5f6b8165d1fe16e85c58d6ac8bd2107"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-windows-x64-setup.exe",
-          "size": 22992033,
-          "sha256": "00c5bcaa07ef5492b2ff3559ccd674247ab0b41176c9e8da49fac2f8f7df946e"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-linux-x64.deb",
-          "size": 18077286,
-          "sha256": "01b667e547d165fb7704cbd97bc6babda84fbcaf76921e7e64ae06ae52ff4766"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-linux-x64.AppImage",
-          "size": 32729592,
-          "sha256": "9fe1d8b20cc162765ac810a936817dddad3a507b54956f8284f3a0e2c46bf670"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1030",
@@ -1968,39 +1995,6 @@
         "other": [
           "Plugin API: Internal logging for media handling in the plugin interface was added."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.982",
-      "tag": "v1.0.982",
-      "published_at": "2026-11-28T06:50:44Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.982",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "插件接口：插件可以注册不显示在快捷键列表和命令面板中的隐藏命令。",
-          "菜单栏：点击设置菜单项可以显示 Block，用户也可以隐藏菜单栏中的插件图标。"
-        ],
-        "fixes": [
-          "导入导出：纸张主题导出时不再自动调整单元格数字对齐方式，也不会使用过大的字体。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Plugin API: Plugins can register hidden commands that stay out of the shortcut list and command palette.",
-          "Menu Bar: The Settings menu item can reveal Block, and users can hide plugin icons from the menu bar."
-        ],
-        "fixes": [
-          "Export: Paper theme exports no longer apply automatic numeric alignment to individual cells or use oversized fonts."
-        ],
-        "other": []
       },
       "assets": []
     }
