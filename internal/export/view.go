@@ -757,7 +757,7 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 }
 
 func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
-	tb := ctx.TitleBar()
+	tb := internalui.TitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
 	leftLead := float32(12)
 	leftMinW := float32(140)
@@ -880,7 +880,7 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 		})
 		if glassShell {
 			internalui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
-			tb := ctx.TitleBar()
+			tb := internalui.TitleBar(ctx)
 			leftLead := theme.GlassShellPad
 			if internalui.MacTrafficLightClear() {
 				leftLead = max(float32(76), tb.Left+theme.Space8)
@@ -959,7 +959,7 @@ func (c *Controller) renderSidebar(
 		Transition(internalui.DockedPanelTransition(true))
 	if glassShell {
 		internalui.GlassSlabSurface(sidebar, false)
-		if !theme.IsMacOS() && ctx.TitleBar().Right > 0 {
+		if !theme.IsMacOS() && internalui.TitleBar(ctx).Right > 0 {
 			sidebar.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
 		}
 	} else {

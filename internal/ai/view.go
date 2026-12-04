@@ -176,7 +176,7 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		rightPad = theme.GlassShellPad
 	}
 	if fullscreen {
-		tb := cUI.TitleBar()
+		tb := bui.TitleBar(cUI)
 		if theme.IsMacOS() {
 			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 			rightPad = theme.TitleBarActionTrailing()

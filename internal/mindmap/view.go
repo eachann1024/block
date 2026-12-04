@@ -3675,7 +3675,7 @@ func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, 
 	if winW > 0 && winH > 0 {
 		st.fsWinW, st.fsWinH = winW, winH
 	}
-	tb := c.TitleBar()
+	tb := bui.TitleBar(c)
 	st.fsHeaderH = max(tb.Height, mindMapHeaderHeight())
 
 	overlayBG := pal.Paper
@@ -3839,7 +3839,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 	hdrH := mindMapHeaderHeight()
 	var tb ui.TitleBar
 	if fullscreen {
-		tb = c.TitleBar()
+		tb = bui.TitleBar(c)
 		hdrH = max(tb.Height, hdrH)
 	}
 	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).

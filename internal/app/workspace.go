@@ -1460,6 +1460,29 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 				}
 			},
 		)
+		if blockui.CustomWindowControls() {
+			blockui.SetWindowControlHooks(blockui.WindowControlHooks{
+				IsMaximized: func() bool {
+					cur := w.Window()
+					return cur != nil && cur.IsMaximized()
+				},
+				Minimize: func() {
+					if cur := w.Window(); cur != nil {
+						cur.Minimize()
+					}
+				},
+				ToggleMaximize: func() {
+					if cur := w.Window(); cur != nil {
+						cur.ToggleMaximize()
+					}
+				},
+				Close: func() {
+					if cur := w.Window(); cur != nil {
+						cur.Close()
+					}
+				},
+			})
+		}
 	}
 }
 
@@ -6965,6 +6988,7 @@ func (w *Workspace) Render(c *ui.Context) {
 
 	theme.WithSurface("chrome", func() {
 		w.renderWorkspaceChrome(c)
+		blockui.RenderWindowControls(c)
 	})
 }
 

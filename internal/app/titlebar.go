@@ -331,7 +331,7 @@ func localizeSettingsTabLabel(tab string) string {
 // plus any anchored tab context menu or page "More" menu.
 func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	pal := theme.Ocean()
-	tb := c.TitleBar()
+	tb := blockui.TitleBar(c)
 	leftLead := float32(10)
 	if blockui.MacTrafficLightClear() {
 		leftLead = max(80, tb.Left+12)
@@ -585,7 +585,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 // RenderGlassSidebarHeader draws the top 52px row inside the floating glass
 // sidebar slab (center-aligned at Y=34 with traffic lights and floating capsules).
 func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
-	tb := c.TitleBar()
+	tb := blockui.TitleBar(c)
 	leftLead := theme.Space8
 	if blockui.MacTrafficLightClear() {
 		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
@@ -650,7 +650,7 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 // capsule, and right action capsule) while leaving empty space draggable.
 func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 	pal := theme.Ocean()
-	tb := c.TitleBar()
+	tb := blockui.TitleBar(c)
 	vpW, _ := c.Size()
 
 	leftLead := theme.GlassShellPad

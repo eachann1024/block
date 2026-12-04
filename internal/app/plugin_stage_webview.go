@@ -1170,7 +1170,7 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, "")
 		return
 	}
-	w.stageCtrl.updateChrome(stageChromeFor(c.TitleBar(), c.Zoom(), stage.FullWindow))
+	w.stageCtrl.updateChrome(stageChromeFor(blockui.TitleBar(c), c.Zoom(), stage.FullWindow))
 	wv, errMsg := w.stageCtrl.ensureWebView(win, sup, stage, pal)
 	if wv == nil || wv.IsDestroyed() {
 		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, errMsg)

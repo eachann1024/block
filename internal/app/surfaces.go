@@ -877,7 +877,7 @@ func (h *PageHistoryView) Render(
 	onConfirmRestore func(snapID, content string),
 ) {
 	pal := theme.Ocean()
-	tb := c.TitleBar()
+	tb := blockui.TitleBar(c)
 	vpW, _ := c.Size()
 	if vpW <= 0 {
 		vpW = 1100

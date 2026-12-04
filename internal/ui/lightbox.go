@@ -489,7 +489,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		st.toolbarHovered = false
 
 		vpWinW, vpWinH := c.Size()
-		tb := c.TitleBar()
+		tb := TitleBar(c)
 		titleClearance := lightboxTitlebarClearance(tb)
 		toolbarTopGap := lightboxToolbarTopGap(titleClearance)
 		isWinFS := isWindowFullscreen()

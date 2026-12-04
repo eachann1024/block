@@ -467,6 +467,7 @@ func main() {
 			Maximized:            resolved.Maximized,
 			FullScreen:           resolved.Fullscreen,
 			TitleBarStyle:        mygo.TitleBarHidden,
+			HideWindowButtons:    blockui.CustomWindowControls(),
 			TitleBarHeight:       tbHeight,
 			TrafficLightPosition: trafficPt,
 			BackgroundColor:      "light-dark(#f0f2f4, #14191e)",
