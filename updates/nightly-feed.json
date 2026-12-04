@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T09:52:19.624Z",
-  "latest_version": "1.0.1028",
-  "latest_tag": "v1.0.1028",
+  "updated_at": "2026-12-04T10:14:49.882Z",
+  "latest_version": "1.0.1029",
+  "latest_tag": "v1.0.1029",
   "releases": [
+    {
+      "version": "1.0.1029",
+      "tag": "v1.0.1029",
+      "published_at": "2026-12-04T10:14:49Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1029",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "文件树：删除笔记后会显示撤销操作，也可以在文件树中按 Cmd+Z 撤销删除。",
+          "全局通知：操作按钮现在显示在右下角。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "File Tree: Deleting a note now shows an undo action, and Cmd+Z in the file tree can undo the deletion.",
+          "Notifications: Action buttons in global notifications now appear in the bottom right."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-macos-arm64.dmg",
+          "size": 25793834,
+          "sha256": "68e2ddf016090f9b46a1c97bab7287c86d8027d7dd904b1af96953a5350b7137"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-macos-x64.dmg",
+          "size": 28079644,
+          "sha256": "6afcb5bc57448db89b842c710841821a8b4f2a2b253b856ebbaab8251c60554d"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-windows-x64-setup.exe",
+          "size": 22992390,
+          "sha256": "0e6891719a11700e4899a17de3eefe0dc63e429918fe979ed642ec5aeb431288"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-linux-x64.deb",
+          "size": 18062264,
+          "sha256": "0fe06adbe781b6963ab59c55ff493fe21c48c14a56ac22e9fd420a9b29fd81a1"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-linux-x64.AppImage",
+          "size": 32717304,
+          "sha256": "3c45468932b1b304669c7b05c93adf62e680534cd3b9cd3e1b9e5e490e2525fd"
+        }
+      ]
+    },
     {
       "version": "1.0.1028",
       "tag": "v1.0.1028",
@@ -32,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-macos-arm64.dmg",
-          "size": 25788943,
-          "sha256": "1f01ece5dc36eddab59b5eceb9a187c61573ba5628046b3feec25f17b7df48e9"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-macos-x64.dmg",
-          "size": 28063732,
-          "sha256": "109736a87ca18ae187ed286770e06ea620769bc6fb0af1c9d74df5cd5cfcb1d0"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-windows-x64-setup.exe",
-          "size": 22991451,
-          "sha256": "f585553421a0bf60bdf1173a1f66e1fdbce7fa29fae5c1c98c83a54374b38a48"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-linux-x64.deb",
-          "size": 18069896,
-          "sha256": "409b217328aba213e98249885576b0e7a1b564d57733d04b68d4cc84e0ea8f9c"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-linux-x64.AppImage",
-          "size": 32713208,
-          "sha256": "4e825e2a4b434593373d1be69a5ce97b3d14ab84bd5141855bf7fe4b995f27a3"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1027",
@@ -1970,33 +1999,6 @@
         "fixes": [
           "Window: Cards no longer show a hairline border in glass mode.",
           "Editor: Pending changes in the editor, outline, and plugins are now committed correctly."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.979",
-      "tag": "v1.0.979",
-      "published_at": "2026-11-28T05:30:00Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.979",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "思维导图：快捷键教程现在仅在用户主动点击时打开，启动时不会自动弹出。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Mind Map: The shortcut tutorial now opens only when clicked and no longer appears automatically at startup."
         ],
         "other": []
       },
