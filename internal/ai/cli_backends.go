@@ -241,6 +241,7 @@ func cliCommand(ctx context.Context, bin string, args ...string) *exec.Cmd {
 func cliCommandAt(ctx context.Context, exe string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Env = append(envWithout(os.Environ(), "PATH"), "PATH="+enrichedPATH())
+	hideCLIConsole(cmd)
 	return cmd
 }
 
