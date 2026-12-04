@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T06:38:00.023Z",
-  "latest_version": "1.0.1021",
-  "latest_tag": "v1.0.1021",
+  "updated_at": "2026-12-04T07:22:34.936Z",
+  "latest_version": "1.0.1022",
+  "latest_tag": "v1.0.1022",
   "releases": [
+    {
+      "version": "1.0.1022",
+      "tag": "v1.0.1022",
+      "published_at": "2026-12-04T07:22:34Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1022",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI 对话与插件：在 Windows 上后台调用 AI 命令行工具和插件命令时，不再显示命令提示符窗口。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI Chat and Plugins: Background calls to AI command line tools and plugin commands no longer show a command prompt window on Windows."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-macos-arm64.dmg",
+          "size": 25764222,
+          "sha256": "7a2bc548c9c02188aa24acb0bc62b35616071afcee4b7b72c8d508aeae9bc8b2"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-macos-x64.dmg",
+          "size": 28055291,
+          "sha256": "1920174e39730754b75420a76a06bfbf7354ba9454b11ab7e1733d96bcc4cb61"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-windows-x64-setup.exe",
+          "size": 22978593,
+          "sha256": "6144748e5462fb8bc83d6991d088e412ce9f791f9f21d6d5c08ca3be75d2fbd0"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-linux-x64.deb",
+          "size": 18068652,
+          "sha256": "27af82d012ee7d8db516805c6f5dfed10c17ffc016364f9491ed2cbe2a2b16ae"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-linux-x64.AppImage",
+          "size": 32709112,
+          "sha256": "3b2db847b9ee20bfe3a79187ef4478df2fe95bdf05349925f418813105817e6b"
+        }
+      ]
+    },
     {
       "version": "1.0.1021",
       "tag": "v1.0.1021",
@@ -32,38 +90,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-macos-arm64.dmg",
-          "size": 25764191,
-          "sha256": "6d2277d681e9e789b40ee474bc2906101d7615cf1423b67cb160269783a3bda0"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-macos-x64.dmg",
-          "size": 28055322,
-          "sha256": "f0075384e61003e10e6a7f0914332c32e7eed4d8144589d447b32b13dcaa1bb9"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-windows-x64-setup.exe",
-          "size": 22978557,
-          "sha256": "19246b54fcc629282564c27285823e24110d9e7fbeb84810b1a98aa2f80fbf5d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-linux-x64.deb",
-          "size": 18069192,
-          "sha256": "097572c8ed40bfd086fec6c58275a1871a4a9d5421291788913991250de1006e"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-linux-x64.AppImage",
-          "size": 32709112,
-          "sha256": "ee478d5e9e470abcd1f8fca3eeca07ea6f4be7be0fb74ee0c28de65b12d50ae7"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1020",
@@ -2008,35 +2035,6 @@
         ],
         "fixes": [
           "Mind Map: The map now stays vertically centered after the window enters or exits fullscreen."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.972",
-      "tag": "v1.0.972",
-      "published_at": "2026-11-27T20:15:25Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.972",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "笔记本与插件：现在会校验笔记本根目录句柄、限制插件数据删除范围，并更安全地处理恢复过程。",
-          "编辑器：全屏编辑器背景现在限制在编辑区域内，并与边框对齐。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Notebooks & Plugins: The app now verifies notebook root handles, limits plugin data deletion, and handles recovery more safely.",
-          "Editor: The full editor backdrop now stays within the editor canvas and aligns with its border."
         ],
         "other": []
       },
