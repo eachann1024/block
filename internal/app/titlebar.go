@@ -662,7 +662,11 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 	}
 	rightLead := theme.GlassShellPad
-	if !theme.IsMacOS() && tb.Right > 0 {
+	if blockui.WindowControlsDrawn() {
+		// tb.Right is in window coordinates and this row sits inside the card,
+		// GlassShellPad in: the conversion and the capsule gap cancel out.
+		rightLead = tb.Right
+	} else if !theme.IsMacOS() && tb.Right > 0 {
 		rightLead = tb.Right + theme.Space8
 	}
 

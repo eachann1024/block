@@ -188,6 +188,17 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 	header := ui.Row(cUI.Key("ai-header")).FillWidth().Height(hdrHeight).Shrink(0).
 		Padding(0, rightPad, 0, leftPad).Gap(theme.Space4).
 		AlignItems(ui.Center)
+	if !fullscreen && bui.WindowControlsDrawn() {
+		// Docked against the window's right edge, the header runs under the
+		// drawn window controls: keep its buttons clear of them.
+		if vpW, _ := cUI.Size(); vpW > 0 {
+			if r := header.LayoutBounds(); r.W > 0 {
+				if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
+					header.Padding(0, max(rightPad, bui.TitleBar(cUI).Right-edge+theme.Space8), 0, leftPad)
+				}
+			}
+		}
+	}
 	if !glassShell {
 		header.Background(pal.Paper)
 	} else if !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {

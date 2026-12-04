@@ -44,14 +44,21 @@ func currentWindowControlHooks() *WindowControlHooks {
 	return windowControlsHooks
 }
 
+// WindowControlsDrawn reports whether the drawn window controls are on screen.
+func WindowControlsDrawn() bool { return windowControlsShown() }
+
 func windowControlsShown() bool {
 	return CustomWindowControls() && currentWindowControlHooks() != nil && !isWindowFullscreen()
 }
 
 func windowControlsGeometry() (btn, padX, gap, top, right, h float32, capsule bool) {
 	if theme.GlassShellEnabled() {
+		// The titlebar capsules float GlassShellPad inside the paper card, which
+		// itself sits GlassShellPad inside the window: match both insets so the
+		// controls line up with them instead of straddling the card's corner.
+		inset := 2 * theme.GlassShellPad
 		return theme.GlassCapsuleBtnSize, theme.Space4, theme.Space2,
-			theme.GlassShellPad, theme.GlassShellPad, theme.GlassCapsuleHeight, true
+			inset, inset, theme.GlassCapsuleHeight, true
 	}
 	return theme.ChromeBoxSize, 0, theme.Space2,
 		(theme.TitleBarHeight - theme.ChromeBoxSize) / 2, theme.Space8, theme.ChromeBoxSize, false
