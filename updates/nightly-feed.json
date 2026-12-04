@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-03T07:46:09.383Z",
-  "latest_version": "1.0.1019",
-  "latest_tag": "v1.0.1019",
+  "updated_at": "2026-12-04T01:00:01.076Z",
+  "latest_version": "1.0.1020",
+  "latest_tag": "v1.0.1020",
   "releases": [
+    {
+      "version": "1.0.1020",
+      "tag": "v1.0.1020",
+      "published_at": "2026-12-04T01:00:00Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1020",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "插件商店：block-file-icons 已重新上架，并回到推荐轮播首位。",
+          "插件接口：卸载插件时会保留其自定义图标数据，插件也可以设置文件图标或清除全部笔记本的图标。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Plugin Store: block-file-icons is available again and now appears first in the featured carousel.",
+          "Plugin API: Uninstalling a plugin now preserves its custom icon data, and plugins can set file icons or clear icons across all notebooks."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-macos-arm64.dmg",
+          "size": 25763465,
+          "sha256": "5153fa688e651cf162c33d1524b5798f71d28355b3de2fccaf42b702627c1202"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-macos-x64.dmg",
+          "size": 28053531,
+          "sha256": "8023881b6f755e48d8bf0db8cd8d80ea895c549c6b23e5366278bb922870ee53"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-windows-x64-setup.exe",
+          "size": 22977221,
+          "sha256": "a8ebf04033011e27ac72f36c076bf334e585a1ef1b1d446809338c486944d3d7"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-linux-x64.deb",
+          "size": 18069782,
+          "sha256": "a918d129b7d276ab9d377784e3ab04920f98cc1d8c43ba6ea302c040ffd53e10"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-linux-x64.AppImage",
+          "size": 32709112,
+          "sha256": "be8fd55d67a2e765d5da27eac48e0af6d2e1686d59d282e6ab9ce07ea0fd4809"
+        }
+      ]
+    },
     {
       "version": "1.0.1019",
       "tag": "v1.0.1019",
@@ -42,38 +102,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-macos-arm64.dmg",
-          "size": 25763163,
-          "sha256": "d3e3d288d91a3d86df3de7bf8071e79953e3d6cb780e90781449df090f069288"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-macos-x64.dmg",
-          "size": 28054263,
-          "sha256": "0326a6826fb1d61c45f781d71b438ab8623be7fd29f697644cd389ede752637a"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-windows-x64-setup.exe",
-          "size": 22976998,
-          "sha256": "e1d09f46b940f80a29b31ae7403fe6b17c6b9613aedc0c61e2da326b32afda1a"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-linux-x64.deb",
-          "size": 18069066,
-          "sha256": "0885361e1aab23468934efe4d3c92234841d22791227d1847f855da85f371dcd"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1019/block-linux-x64.AppImage",
-          "size": 32705016,
-          "sha256": "8b2153023412971795618614b9f5d9d737e47970d37bf52d5acfba27487d9214"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1018",
@@ -2007,37 +2036,6 @@
         ],
         "improvements": [],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.970",
-      "tag": "v1.0.970",
-      "published_at": "2026-11-27T19:44:23Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.970",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "导入导出：导出的文件现在会直接保存到“下载”文件夹，并在文件管理器中显示。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "思维导图：导出菜单和链接弹出框中的项目现在改为左对齐。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Import & Export: Exported files are now saved directly to Downloads and revealed in the file manager."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Mind Maps: Items in the export menu and link popover are now left aligned."
-        ],
         "other": []
       },
       "assets": []
