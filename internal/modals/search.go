@@ -1047,15 +1047,21 @@ func renderSearchHeaderView(
 	ui.Row(c.Key("search-header")).FillWidth().Height(searchHeaderHeight).Shrink(0).
 		Padding(0, 16, 0, 16).Gap(10).AlignItems(ui.Center).
 		Children(func() {
-			searchIcon := icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-			internalui.Probe(searchIcon, "search-header-icon")
+			drawSearchIcon := func() {
+				searchIcon := icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+				internalui.Probe(searchIcon, "search-header-icon")
+			}
+			if !glassShell {
+				drawSearchIcon()
+			}
 
 			ph := st.searchPlaceholderParts(activeNotebook)
 			var in ui.Element
 			inputPad, placeholderRight := theme.Space2, float32(0)
 			inputWrap := ui.Box(c.Key("search-input-wrap")).Grow(1).MinWidth(0).Height(30).Clip()
 			if glassShell {
-				inputPad, placeholderRight = theme.Space10, theme.Space10
+				// 玻璃外壳下输入框是一枚胶囊，放大镜收进胶囊左侧，文字从图标后开始。
+				inputPad, placeholderRight = theme.Space10+theme.IconRow+theme.Space8, theme.Space10
 				internalui.GlassControlSurface(inputWrap, inputWrap.Hovered(), false, false)
 			}
 			inputWrap.Children(func() {
@@ -1089,6 +1095,10 @@ func renderSearchHeaderView(
 						}
 					})
 					internalui.Probe(phRow, "search-placeholder")
+				}
+				if glassShell {
+					ui.Row(c.Key("search-input-icon")).Absolute().Top(0).Bottom(0).Left(theme.Space10).
+						AlignItems(ui.Center).IgnoreInput(true).Children(drawSearchIcon)
 				}
 			})
 
