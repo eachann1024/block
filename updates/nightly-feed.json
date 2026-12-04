@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T10:22:38.649Z",
-  "latest_version": "1.0.1030",
-  "latest_tag": "v1.0.1030",
+  "updated_at": "2026-12-04T11:57:23.344Z",
+  "latest_version": "1.0.1031",
+  "latest_tag": "v1.0.1031",
   "releases": [
+    {
+      "version": "1.0.1031",
+      "tag": "v1.0.1031",
+      "published_at": "2026-12-04T11:57:22Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1031",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "提示条：操作按钮现在与右侧关闭按钮对齐。",
+          "搜索：结果现在以紧凑列表和预览并排显示，预览会展示完整命中行及行号。独立搜索窗口已移除底栏，并可从输入框四周拖动。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Notice Bar: Action buttons now align with the close button at the right edge.",
+          "Search: Results now appear in a compact list beside a preview showing the full matching line and its line number. The standalone window no longer has a footer and can be dragged from around the input field."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-macos-arm64.dmg",
+          "size": 25803080,
+          "sha256": "e21672d499c2dfd169df6c3a858c38f28af15d31c7b27b969f964d2d74641316"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-macos-x64.dmg",
+          "size": 28087108,
+          "sha256": "cceefd40186e570df4aed2320e446acaa5f6b8165d1fe16e85c58d6ac8bd2107"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-windows-x64-setup.exe",
+          "size": 22992033,
+          "sha256": "00c5bcaa07ef5492b2ff3559ccd674247ab0b41176c9e8da49fac2f8f7df946e"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-linux-x64.deb",
+          "size": 18077286,
+          "sha256": "01b667e547d165fb7704cbd97bc6babda84fbcaf76921e7e64ae06ae52ff4766"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1031/block-linux-x64.AppImage",
+          "size": 32729592,
+          "sha256": "9fe1d8b20cc162765ac810a936817dddad3a507b54956f8284f3a0e2c46bf670"
+        }
+      ]
+    },
     {
       "version": "1.0.1030",
       "tag": "v1.0.1030",
@@ -30,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-macos-arm64.dmg",
-          "size": 25801655,
-          "sha256": "b506cd34dbcfbd2419bb0aa98cfc7ff77523418cdf5c236120f1cf623e44c8a8"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-macos-x64.dmg",
-          "size": 28082365,
-          "sha256": "299f3915b2264cd7137107d2030db7fd2dd33d8ec783be55f11abfb57dc959dd"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-windows-x64-setup.exe",
-          "size": 22992115,
-          "sha256": "f93fa5e1d9eff28b9d45f5e7b45eebcc35be632bf4593d46ab6f60f74e2b00c6"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-linux-x64.deb",
-          "size": 18064462,
-          "sha256": "9f5a4083317ebefb92cfa51596463e7400d6a4531dc40b43a1cbb3c2baa61cb4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-linux-x64.AppImage",
-          "size": 32721400,
-          "sha256": "bf87dfa1061b69812ad237f9602520edf37753d7b1e12f1e77ae301b19f3346c"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1029",
@@ -1971,33 +2000,6 @@
         "fixes": [
           "Export: Paper theme exports no longer apply automatic numeric alignment to individual cells or use oversized fonts."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.981",
-      "tag": "v1.0.981",
-      "published_at": "2026-11-28T06:28:35Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.981",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "界面外观：支持暂停窗口半透明效果，侧边栏装饰默认采用简约样式。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Appearance: Users can pause window translucency, and the sidebar now defaults to minimal decoration."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
