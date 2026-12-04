@@ -74,7 +74,7 @@ func renderStoreRow(
 	sc := pal.StoreCard()
 	entry := card.entry
 	name := entry.Name.Resolve(locale)
-	busy := installingID == entry.ID
+	busy := ctrl.sup.IsInstalling(entry.ID)
 	hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
 
 	id := "app-store-card-" + entry.ID

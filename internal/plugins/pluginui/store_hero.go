@@ -233,7 +233,7 @@ func renderStoreHero(
 	hc := pal.StoreHero(slide.spec.Tone)
 	name := entry.Name.Resolve(locale)
 	summary := strings.TrimSpace(entry.Summary.Resolve(locale))
-	busy := installingID == entry.ID
+	busy := ctrl.sup.IsInstalling(entry.ID)
 	hasSettings := slide.card.isInstalled &&
 		slide.card.installed.Manifest.HasSettingsPage() &&
 		entry.ID != plugins.DiagnosticsPluginID

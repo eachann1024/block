@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestFirstInstallRequiresExplicitEnable(t *testing.T) {
+func TestFirstInstallEnablesByDefault(t *testing.T) {
 	src := t.TempDir()
 	m := Manifest{
 		App: TargetApp, SchemaVersion: CurrentSchemaVersion, ID: "fixture-plugin",
@@ -31,13 +31,7 @@ func TestFirstInstallRequiresExplicitEnable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if installed.Enabled || store.IsEnabled(m.ID) {
-		t.Fatal("newly installed plugin was enabled")
-	}
-	if err := store.SetEnabled(m.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	if !store.IsEnabled(m.ID) {
-		t.Fatal("explicit enable did not persist")
+	if !installed.Enabled || !store.IsEnabled(m.ID) {
+		t.Fatal("newly installed plugin was not enabled")
 	}
 }

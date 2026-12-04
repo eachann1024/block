@@ -61,7 +61,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	if ctrl.sup != nil {
 		locale = ctrl.sup.Locale()
 	}
-	busy := installingID != ""
+	busy := ctrl.sup.StoreBusy()
 
 	items := make([]bui.MenuItemSpec, 0, len(devPlugins)+6)
 	if len(devPlugins) > 0 {

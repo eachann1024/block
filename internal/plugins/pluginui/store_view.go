@@ -26,7 +26,7 @@ const (
 // in the button's menu so the header stays light.
 func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	pal := theme.Ocean()
-	refreshing, installingID, _, _ := ctrl.sup.StoreStatus()
+	refreshing, _, _, _ := ctrl.sup.StoreStatus()
 	batchUpdating := ctrl.sup.IsBatchUpdating()
 	updatable := updatableStoreEntries(ctrl)
 	if !refreshing && (batchUpdating || len(updatable) > 0) {
@@ -42,7 +42,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 				break
 			}
 		}
-		disabled := (installingID != "" && !batchUpdating) || (!batchUpdating && allBusy)
+		disabled := (ctrl.sup.StoreBusy() && !batchUpdating) || (!batchUpdating && allBusy)
 		upAllBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:       "app-store-update-all",
 			Label:    label,

@@ -459,7 +459,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	pal := theme.Ocean()
 	locale := c.sup.Locale()
 	_, installingID, _, _ := c.sup.StoreStatus()
-	busy := installingID != ""
+	busy := installingID != "" || c.sup.IsInstalling(prompt.pluginID)
 
 	modalTitle := theme.Tr("确认插件权限", "Confirm Plugin Permissions")
 	if prompt.sourceChanged {

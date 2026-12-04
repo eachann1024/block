@@ -200,6 +200,8 @@ type Supervisor struct {
 	catalogInteractive bool
 	catalogRefreshedAt time.Time
 	installingID       string
+	// storeInstalling 记录正在并行安装的商店插件，互不阻塞；installingID 只留给独占操作。
+	storeInstalling    map[string]bool
 	batchUpdating      bool
 	replacingID        string
 	stopping           bool
@@ -262,6 +264,7 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 		idleTimeout:              defaultRuntimeIdleTimeout,
 		idleSweepInterval:        defaultRuntimeIdleSweepInterval,
 		installEpoch:             make(map[string]uint64),
+		storeInstalling:          make(map[string]bool),
 		runtimes:                 make(map[string]*Runtime),
 		views:                    make(map[viewKey]*PluginViewState),
 		lastViewRoot:             make(map[surfaceKey]string),
@@ -1187,6 +1190,41 @@ func (s *Supervisor) StoreStatus() (refreshing bool, installingID string, errMsg
 	return s.storeRefreshing, s.installingID, s.storeErr, s.storeNotice
 }
 
+// IsInstalling reports whether pluginID is being installed or updated, either
+// in its own parallel install or as the current step of Update All.
+func (s *Supervisor) IsInstalling(pluginID string) bool {
+	if pluginID == "" {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.storeInstalling[pluginID] || s.installingID == pluginID
+}
+
+// StoreBusy reports whether any install, update or uninstall is running.
+// Exclusive operations (Update All, manual/dev installs) wait for it.
+func (s *Supervisor) StoreBusy() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.storeBusyLocked()
+}
+
+func (s *Supervisor) storeBusyLocked() bool {
+	return s.installingID != "" || len(s.storeInstalling) > 0
+}
+
+// clearReplacingLocked clears replacingID only when it belongs to one of ids,
+// so one finished install never clobbers another plugin's in-flight replace.
+func (s *Supervisor) clearReplacingLocked(ids ...string) string {
+	for _, id := range ids {
+		if id != "" && s.replacingID == id {
+			s.replacingID = ""
+			return id
+		}
+	}
+	return ""
+}
+
 // IsBatchUpdating reports whether an Update All operation is in progress.
 func (s *Supervisor) IsBatchUpdating() bool {
 	s.mu.RLock()
@@ -1373,7 +1411,7 @@ func (s *Supervisor) InstallEntryConfirmedAsync(entry StoreAppEntry, approvedPer
 // permissions are skipped and returned via onDone so the UI can prompt the user.
 func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled func(pluginID string), onDone func(escalated []StoreAppEntry)) {
 	s.mu.Lock()
-	if s.stopping || s.installingID != "" {
+	if s.stopping || s.storeBusyLocked() {
 		s.mu.Unlock()
 		return
 	}
@@ -1548,7 +1586,7 @@ func (s *Supervisor) StageManualInstallAsync(spec string, onNeedsConfirm func(*S
 		return false
 	}
 	s.mu.Lock()
-	if s.stopping || s.installingID != "" {
+	if s.stopping || s.storeBusyLocked() {
 		s.mu.Unlock()
 		return false
 	}
@@ -1563,7 +1601,7 @@ func (s *Supervisor) StageManualInstallAsync(spec string, onNeedsConfirm func(*S
 		defer cancel()
 		staged, err := s.store.StageManualSource(ctx, spec)
 		if err != nil {
-			s.finishInstallAsync(nil, err, nil, false)
+			s.finishInstallAsync("__manual__", nil, err, nil, false)
 			return
 		}
 		if !staged.NeedsConfirmation() {
@@ -1583,7 +1621,7 @@ func (s *Supervisor) StageManualInstallAsync(spec string, onNeedsConfirm func(*S
 				approved = staged.Previous.Permissions
 			}
 			inst, commitErr := s.store.CommitStagedPlugin(staged, approved)
-			s.finishInstallAsync(inst, commitErr, onInstalled, staged.IsUpdate)
+			s.finishInstallAsync("__manual__", inst, commitErr, onInstalled, staged.IsUpdate)
 			return
 		}
 		s.mu.Lock()
@@ -1620,12 +1658,21 @@ func (s *Supervisor) startInstallAsync(
 	install func(context.Context) (*InstalledApp, error),
 	onInstalled func(pluginID string),
 ) bool {
+	exclusive := strings.HasPrefix(installingKey, "__")
 	s.mu.Lock()
-	if s.stopping || s.installingID != "" {
+	if s.stopping || s.installingID != "" || s.storeInstalling[installingKey] {
 		s.mu.Unlock()
 		return false
 	}
-	s.installingID = installingKey
+	if exclusive {
+		if len(s.storeInstalling) > 0 {
+			s.mu.Unlock()
+			return false
+		}
+		s.installingID = installingKey
+	} else {
+		s.storeInstalling[installingKey] = true
+	}
 	s.storeErr = ""
 	s.storeNotice = ""
 	s.mu.Unlock()
@@ -1635,7 +1682,7 @@ func (s *Supervisor) startInstallAsync(
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		inst, err := install(ctx)
-		s.finishInstallAsync(inst, err, onInstalled, wasUpdate)
+		s.finishInstallAsync(installingKey, inst, err, onInstalled, wasUpdate)
 	}()
 	return true
 }
@@ -1654,15 +1701,25 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []In
 	return langSnap
 }
 
-func (s *Supervisor) finishInstallAsync(inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
+func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
 	installedList, _ := s.store.ListInstalled()
 	locale := s.Locale()
 	isEn := normalizeLocale(locale) == "en"
 
 	s.mu.Lock()
-	prevReplacing := s.replacingID
-	s.installingID = ""
-	s.replacingID = ""
+	var prevReplacing string
+	if s.storeInstalling[installingKey] {
+		delete(s.storeInstalling, installingKey)
+		instID := ""
+		if inst != nil {
+			instID = inst.Manifest.ID
+		}
+		prevReplacing = s.clearReplacingLocked(installingKey, instID)
+	} else {
+		prevReplacing = s.replacingID
+		s.installingID = ""
+		s.replacingID = ""
+	}
 	if err != nil {
 		msg := formatStoreError(err, locale)
 		s.storeErr = msg
@@ -1740,7 +1797,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 	key := viewKey{pluginID: pluginID, notebookRoot: nbRoot, surface: SurfaceSettingsPage}
 
 	s.mu.Lock()
-	if s.installingID != "" {
+	if s.storeBusyLocked() {
 		s.mu.Unlock()
 		return
 	}

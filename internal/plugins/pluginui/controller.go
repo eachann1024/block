@@ -532,7 +532,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 					if entry != nil && storeEntryHasUpdate(*entry, inst) {
 						_, installingID, _, _ := ctrl.sup.StoreStatus()
 						renderStoreCardAction(ctx, ctrl, storeCard{entry: *entry, installed: inst, isInstalled: true},
-							installingID == entry.ID, false, installingID, nil)
+							ctrl.sup.IsInstalling(entry.ID), false, installingID, nil)
 					}
 					return
 				}

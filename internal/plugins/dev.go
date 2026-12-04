@@ -97,7 +97,7 @@ func (s *Supervisor) StageDevInstallAsync(dir string, onNeedsConfirm func(*Stage
 		return false
 	}
 	s.mu.Lock()
-	if s.stopping || s.installingID != "" {
+	if s.stopping || s.storeBusyLocked() {
 		s.mu.Unlock()
 		return false
 	}
@@ -110,7 +110,7 @@ func (s *Supervisor) StageDevInstallAsync(dir string, onNeedsConfirm func(*Stage
 	go func() {
 		staged, err := s.store.stageDevDirectory(dir)
 		if err != nil {
-			s.finishInstallAsync(nil, err, nil, false)
+			s.finishInstallAsync("__dev__", nil, err, nil, false)
 			return
 		}
 		needsConfirm := staged.NeedsConfirmation() || (staged.IsUpdate && staged.SourceChanged)
@@ -131,7 +131,7 @@ func (s *Supervisor) StageDevInstallAsync(dir string, onNeedsConfirm func(*Stage
 				approved = staged.Previous.Permissions
 			}
 			inst, commitErr := s.store.CommitStagedPlugin(staged, approved)
-			s.finishInstallAsync(inst, commitErr, onInstalled, staged.IsUpdate)
+			s.finishInstallAsync("__dev__", inst, commitErr, onInstalled, staged.IsUpdate)
 			return
 		}
 		s.mu.Lock()
@@ -327,7 +327,7 @@ func (s *Supervisor) autoInstallDevPlugin(dir, id string) (error, bool) {
 		s.mu.Unlock()
 		return nil, false
 	}
-	if s.installingID != "" || s.isPluginBusyLocked(id) {
+	if s.storeBusyLocked() || s.isPluginBusyLocked(id) {
 		s.mu.Unlock()
 		return nil, true
 	}

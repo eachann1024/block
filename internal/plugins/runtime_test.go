@@ -115,7 +115,7 @@ serve(() => {
 	sup.mu.RUnlock()
 
 	// finishInstallAsync fails -> clears replacingID and resets/reloads the waiting view.
-	sup.finishInstallAsync(nil, errors.New("network error"), nil, true)
+	sup.finishInstallAsync("", nil, errors.New("network error"), nil, true)
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		sup.mu.RLock()

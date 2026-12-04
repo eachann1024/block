@@ -135,7 +135,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 	if !ok {
 		return
 	}
-	busy := installingID == entry.ID
+	busy := c.sup.IsInstalling(entry.ID)
 	ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if !isInstalled {
 			lbl := theme.Tr("安装", "Install")
@@ -209,7 +209,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			}
 
 			target := storeDetailMenuTargetPrefix + entry.ID
-			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, installingID != "", false)
+			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy(), false)
 			return
 		}
 
@@ -219,7 +219,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			uninstLbl = theme.Tr("卸载中…", "Uninstalling…")
 		}
 		trashIc := icons.Trash
-		uninstDisabled := installingID != "" || uninstBusy || pluginBusy
+		uninstDisabled := c.sup.StoreBusy() || uninstBusy || pluginBusy
 		uninstBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 			ID:       "app-store-detail-uninstall",
 			Label:    uninstLbl,
@@ -1129,7 +1129,7 @@ func (c *Controller) buildStoreDetailMoreMenuItems(
 	if mb, ok := c.buildMenubarToggleItem("app-store-detail-menubar", entry.ID); ok {
 		items = append(items, mb, bui.MenuItemSpec{Separator: true})
 	}
-	items = append(items, c.buildUninstallMenuItem("app-store-detail-uninstall", entry.ID, installingID != "", nil))
+	items = append(items, c.buildUninstallMenuItem("app-store-detail-uninstall", entry.ID, c.sup.StoreBusy(), nil))
 	return items
 }
 

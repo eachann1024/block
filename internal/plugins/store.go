@@ -1845,7 +1845,7 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 		}
 	}
 	if !wasInstalled {
-		if err := s.SetEnabled(m.ID, m.IsDeclarativeOnly()); err != nil {
+		if err := s.SetEnabled(m.ID, true); err != nil {
 			return nil, err
 		}
 	}
@@ -2171,6 +2171,10 @@ func ExtractPluginArchive(data []byte, hintURL, destDir string) error {
 		}
 		if count >= maxPackagePaths {
 			return errors.New("plugin archive contains too many entries")
+		}
+		// git archive / GitHub 源码包会带 pax_global_header 等元数据条目，不是文件，跳过。
+		if hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeXHeader {
+			continue
 		}
 		name, err := budget.addPath(hdr.Name)
 		if err != nil {
