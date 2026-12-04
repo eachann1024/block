@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T07:22:34.936Z",
-  "latest_version": "1.0.1022",
-  "latest_tag": "v1.0.1022",
+  "updated_at": "2026-12-04T07:39:29.129Z",
+  "latest_version": "1.0.1023",
+  "latest_tag": "v1.0.1023",
   "releases": [
+    {
+      "version": "1.0.1023",
+      "tag": "v1.0.1023",
+      "published_at": "2026-12-04T07:39:28Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1023",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "插件商店：支持并行安装插件，安装后默认启用，并兼容带 PAX 头的插件包。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Plugin Store: Plugins can now be installed in parallel, are enabled by default after installation, and support packages with PAX headers."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-macos-arm64.dmg",
+          "size": 25766539,
+          "sha256": "bc27a0e57cbb6f801a746a46ab27a025abf7f0e7aa994ba25adaa3897295dc23"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-macos-x64.dmg",
+          "size": 28056937,
+          "sha256": "8aac998df9a106c34f00fe41d090c4483642661cfe759b7f37ffe696b3e9bbb3"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-windows-x64-setup.exe",
+          "size": 22980642,
+          "sha256": "a6ae33dedd08aff1cac2ef4c68873378cc364eeaa39af8b0c2f12858fe9f330b"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-linux-x64.deb",
+          "size": 18070476,
+          "sha256": "a475eb74b0e540118ce7cf6c3868a7de203bc58ba4b061e24fe1ceda92540365"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-linux-x64.AppImage",
+          "size": 32705016,
+          "sha256": "acd49c3bd3f63e6db93adb492f12c5f9ca2b1d65dc240410dae69b65ce275798"
+        }
+      ]
+    },
     {
       "version": "1.0.1022",
       "tag": "v1.0.1022",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-macos-arm64.dmg",
-          "size": 25764222,
-          "sha256": "7a2bc548c9c02188aa24acb0bc62b35616071afcee4b7b72c8d508aeae9bc8b2"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-macos-x64.dmg",
-          "size": 28055291,
-          "sha256": "1920174e39730754b75420a76a06bfbf7354ba9454b11ab7e1733d96bcc4cb61"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-windows-x64-setup.exe",
-          "size": 22978593,
-          "sha256": "6144748e5462fb8bc83d6991d088e412ce9f791f9f21d6d5c08ca3be75d2fbd0"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-linux-x64.deb",
-          "size": 18068652,
-          "sha256": "27af82d012ee7d8db516805c6f5dfed10c17ffc016364f9491ed2cbe2a2b16ae"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1022/block-linux-x64.AppImage",
-          "size": 32709112,
-          "sha256": "3b2db847b9ee20bfe3a79187ef4478df2fe95bdf05349925f418813105817e6b"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1021",
@@ -1996,45 +2023,6 @@
         "fixes": [
           "Mind Map: Node text is now vertically centered inside its box.",
           "Plugin Page: The breadcrumb slash and text are now vertically aligned."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.973",
-      "tag": "v1.0.973",
-      "published_at": "2026-11-27T20:35:11Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.973",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "导入导出：纸张主题导出时可以按需加载适用于中日韩文字和拉丁文字的网页字体。",
-          "AI 对话：新增隐藏的深度 AI 模式，支持组合式原生回复组件。"
-        ],
-        "improvements": [
-          "侧边栏：侧边栏和标题栏现在会显示窗口材质，并以渐隐的品牌色带和列表边缘淡出效果呈现。",
-          "设置：新用户默认关闭侧边栏装饰，并开启窗口半透明效果。"
-        ],
-        "fixes": [
-          "思维导图：窗口进入或退出全屏后，思维导图现在会保持垂直居中。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Import & Export: Paper theme exports can now load unified CJK and Latin webfonts on demand.",
-          "AI Chat: A hidden deep AI mode now supports composable native reply components."
-        ],
-        "improvements": [
-          "Sidebar: The sidebar and titlebar now show the window material, with a softly fading brand band and edge-fading lists.",
-          "Settings: New users now start with sidebar decoration off and window translucency on."
-        ],
-        "fixes": [
-          "Mind Map: The map now stays vertically centered after the window enters or exits fullscreen."
         ],
         "other": []
       },
