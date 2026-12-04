@@ -152,39 +152,39 @@ type Session struct {
 	navCarryX float32
 	navCarry  bool
 
-	blockHandles       map[model.BlockID]ui.Handle
-	richInputs         map[model.BlockID]*appUi.RichInputState
-	tableInputs        map[tableCellKey]*appUi.RichInputState
-	canvasLayoutOrigin ui.Point
-	hasCanvasOrigin    bool
-	blockDocRects      map[model.BlockID]ui.Rect
-	blockTextDocRects  map[model.BlockID]ui.Rect
-	tableCellDocRects  map[tableCellKey]tableCellGeom
-	textLayoutCache    map[model.BlockID]cachedBlockLayout
-	tableCellLayouts   map[tableCellKey]cachedCellLayout
-	codeSyntaxCache    map[model.BlockID]cachedCodeSyntax
-	codePreviewCache   map[model.BlockID]cachedCodePreview
-	tableColCache      map[model.BlockID]cachedTableCols
-	tableGridGeoms     map[model.BlockID]tableGridGeom
-	tableHScrolls      map[model.BlockID]*ui.ScrollState
-	blockIdxCache      map[model.BlockID]int
-	blockIdxRev        uint64
-	frameBlocks        []frameBlockMeta
-	frameBlocksRev     uint64
-	frameBlocksLen     int
-	frameBlocksFoldSig uint64
-	frameBlocksDragKey model.BlockID
-	docRev             uint64
-	docRevAtomic       atomic.Uint64
-	outlineRev         uint64
-	outlineLen         int
-	outlineCache       []model.OutlineItem
-	lastVirtSig        float32
-	virtReady          bool
-	virtIndex          *virtHeightIndex
-	folded             map[model.BlockID]bool
-	foldTails          map[model.BlockID]model.BlockID
-	trailingPlus       bool
+	blockHandles         map[model.BlockID]ui.Handle
+	richInputs           map[model.BlockID]*appUi.RichInputState
+	tableInputs          map[tableCellKey]*appUi.RichInputState
+	canvasLayoutOrigin   ui.Point
+	hasCanvasOrigin      bool
+	blockDocRects        map[model.BlockID]ui.Rect
+	blockTextDocRects    map[model.BlockID]ui.Rect
+	tableCellDocRects    map[tableCellKey]tableCellGeom
+	textLayoutCache      map[model.BlockID]cachedBlockLayout
+	tableCellLayouts     map[tableCellKey]cachedCellLayout
+	codeSyntaxCache      map[model.BlockID]cachedCodeSyntax
+	codePreviewCache     map[model.BlockID]cachedCodePreview
+	tableColCache        map[model.BlockID]cachedTableCols
+	tableGridGeoms       map[model.BlockID]tableGridGeom
+	tableHScrolls        map[model.BlockID]*ui.ScrollState
+	blockIdxCache        map[model.BlockID]int
+	blockIdxRev          uint64
+	frameBlocks          []frameBlockMeta
+	frameBlocksRev       uint64
+	frameBlocksLen       int
+	frameBlocksFoldSig   uint64
+	frameBlocksDragKey   model.BlockID
+	docRev               uint64
+	docRevAtomic         atomic.Uint64
+	outlineRev           uint64
+	outlineLen           int
+	outlineCache         []model.OutlineItem
+	lastVirtSig          float32
+	virtReady            bool
+	virtIndex            *virtHeightIndex
+	folded               map[model.BlockID]bool
+	foldTails            map[model.BlockID]model.BlockID
+	trailingPlus         bool
 	typingPointer        *ui.Point
 	typingHidePending    bool
 	scrollHideHandles    bool
@@ -293,8 +293,14 @@ type Session struct {
 	edgeScrollInit     bool
 	edgeScrollQuietAt  time.Time
 	hoverScrollQuietAt time.Time
-	bgStyle            BackgroundStyle
-	blockDecorators    []BlockDecorator
+	// lastScrollInputAt is the frame time of the last wheel or key input in
+	// the body scroll; scrollInputSeen marks one since the last frame.
+	scrollInputSeen   bool
+	lastScrollInputAt time.Time
+	// railWheelTo is where wheel notches over margin cards glide the body to.
+	railWheelTo     float32
+	bgStyle         BackgroundStyle
+	blockDecorators []BlockDecorator
 
 	// Annotations
 	annotations           []*model.Annotation

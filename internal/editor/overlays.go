@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf16"
 
 	"block/internal/codepreview"
@@ -2778,6 +2779,18 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 func (s *Session) forwardRailScroll(ev ui.InputEvent) bool {
 	if ev.Kind != ui.InputScroll || ev.Mods&ui.Ctrl != 0 {
 		return false
+	}
+	if !ev.Precise {
+		// A wheel notch glides as it does over the page itself.
+		from := s.bodyScroll.Y
+		if s.bodyScroll.Scrolling() {
+			from = s.railWheelTo
+		}
+		if next := min(max(from+ev.DY, 0), s.bodyScroll.MaxY); next != from {
+			s.railWheelTo = next
+			s.bodyScroll.ScrollTo(s.bodyScroll.X, next, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
+		}
+		return true
 	}
 	next := min(max(s.bodyScroll.Y+ev.DY, 0), s.bodyScroll.MaxY)
 	if next != s.bodyScroll.Y {

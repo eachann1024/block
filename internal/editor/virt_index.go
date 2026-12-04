@@ -4,9 +4,11 @@ import (
 	"math"
 	"math/bits"
 	"slices"
+	"time"
 
 	"block/internal/codepreview"
 	"block/internal/model"
+	"github.com/egoist/mygo/ui"
 )
 
 // forceVirtInTests allows internal tests/benchmarks to exercise the virtualized
@@ -32,6 +34,18 @@ type virtHeightIndex struct {
 	flowTop  float32
 	flowX    float32
 	flowW    float32
+
+	// debt is how much shorter than the index the page is laid out from block
+	// debtFrom on: a block above the viewport that measures taller (or shorter)
+	// than estimated shrinks (or grows) the gap above the rendered window
+	// instead of moving bodyScroll, because any app write to the ScrollState
+	// cancels mygo's wheel glide and swallows the rest of the notch.
+	// debtRoom is how far the gap drawn last frame can still shrink; gapped
+	// tells whether there was such a gap at all.
+	debt     float32
+	debtFrom int
+	debtRoom float32
+	gapped   bool
 }
 
 func (v *virtHeightIndex) valid(n int, docRev uint64, virtSig float32, foldRev uint64, dragKey model.BlockID) bool {
@@ -140,7 +154,7 @@ func (s *Session) virtWindow(y0, y1 float32) (lo, hi int) {
 		return 0, n
 	}
 	const slack = 600
-	base := s.bodyScroll.Y - s.scrollRect.Y - s.virtIndex.flowTop
+	base := s.bodyScroll.Y + s.virtIndex.debt - s.scrollRect.Y - s.virtIndex.flowTop
 	lo = max(s.virtIndex.findIndexAtY(y0+base-slack)-1, 0)
 	hi = min(s.virtIndex.findIndexAtY(y1+base+slack)+2, n)
 	return lo, hi
@@ -352,6 +366,7 @@ func (s *Session) ensureVirtIndex(virtSig float32, frameMeta []frameBlockMeta) *
 	if s.virtIndex.valid(n, s.docRev, virtSig, foldSig, dragKey) {
 		return s.virtIndex
 	}
+	s.settleVirtDebt()
 	s.virtIndex.rebase(s.doc.Blocks, s.docRev, virtSig, foldSig, dragKey, s.defaultVirtBlockHeight())
 	// Seed hidden blocks (height 0) when fold or collapsed drag is active.
 	if frameMeta != nil {
@@ -452,11 +467,68 @@ func (s *Session) recordVirtMeasuredHeight(idx int, h float32) {
 	if !changed {
 		return
 	}
-	if s.bodyScroll.Y > 0 && topY+oldH <= s.bodyScroll.Y+1 {
-		nextY := s.bodyScroll.Y + delta
-		if nextY < 0 {
-			nextY = 0
+	if s.bodyScroll.Y > 0 && topY-s.virtDebtAt(idx)+oldH <= s.bodyScroll.Y+1 {
+		v := s.virtIndex
+		if v.gapped && idx >= v.debtFrom && delta <= v.debtRoom {
+			// Absorbed by the gap above: the page stays put and a wheel glide
+			// on its way keeps going.
+			v.debt += delta
+			v.debtRoom -= delta
+			return
 		}
-		s.bodyScroll.Y = nextY
+		s.shiftScrollAnchors(delta)
+	}
+}
+
+// virtDebtSettleQuiet is how long after the last scroll input the absorbed
+// height may move into bodyScroll: past a wheel notch's glide.
+const virtDebtSettleQuiet = 400 * time.Millisecond
+
+// virtDebtAt returns how far above its index offset block idx is laid out.
+func (s *Session) virtDebtAt(idx int) float32 {
+	if v := s.virtIndex; v != nil && idx >= v.debtFrom {
+		return v.debt
+	}
+	return 0
+}
+
+// canSettleVirtDebt reports whether nothing is scrolling or dragging, so moving
+// the absorbed height into bodyScroll cancels nothing the user sees.
+func (s *Session) canSettleVirtDebt(now time.Time) bool {
+	return now.Sub(s.lastScrollInputAt) > virtDebtSettleQuiet && !s.IsScrollingForHover(now) &&
+		!s.bodyScroll.Scrolling() && s.mouseMode == mouseSelNone && !s.dragActive && s.tableExtend == nil
+}
+
+// settleVirtDebt gives the gap above the rendered window its full height back
+// and scrolls by as much, which leaves the page where it shows.
+func (s *Session) settleVirtDebt() {
+	v := s.virtIndex
+	if v == nil || v.debt == 0 {
+		return
+	}
+	d := v.debt
+	v.debt, v.debtRoom = 0, 0
+	s.shiftScrollAnchors(d)
+}
+
+// shiftScrollAnchors scrolls by delta because the content above the viewport
+// changed height by as much, carrying along what remembers scroll offsets so
+// the move reads as no scroll at all.
+func (s *Session) shiftScrollAnchors(delta float32) {
+	nextY := max(s.bodyScroll.Y+delta, 0)
+	delta = nextY - s.bodyScroll.Y
+	if delta == 0 {
+		return
+	}
+	s.bodyScroll.Y = nextY
+	if s.bodyScroll.Scrolling() {
+		s.bodyScroll.ScrollTo(s.bodyScroll.X, nextY, ui.Animation{})
+	}
+	s.lastPressScrollY += delta
+	s.mouseStartDocPt.Y += delta
+	s.edgeLastScrollY += delta
+	s.outlineLastScrollY += delta
+	if s.tableExtend != nil {
+		s.tableExtend.startScrollY += delta
 	}
 }

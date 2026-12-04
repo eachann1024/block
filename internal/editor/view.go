@@ -284,6 +284,9 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
 					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
+					if !canVirt {
+						s.settleVirtDebt()
+					}
 					s.lastVirtSig = virtSig
 					s.virtReady = true
 
@@ -338,9 +341,17 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						if viewH <= 0 {
 							viewH = s.viewportHeight
 						}
+						if s.scrollInputSeen {
+							s.scrollInputSeen = false
+							s.lastScrollInputAt = c.Now()
+						}
+						if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
+							s.settleVirtDebt()
+						}
 						overscan := max(viewH*0.5, 400)
-						visTopY := max(s.bodyScroll.Y-vi.flowTop-overscan, 0)
-						visBotY := max(s.bodyScroll.Y-vi.flowTop+viewH+overscan, 0)
+						logicalY := s.bodyScroll.Y + vi.debt
+						visTopY := max(logicalY-vi.flowTop-overscan, 0)
+						visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
 						visStart := vi.findIndexAtY(visTopY)
 						visEnd := vi.findIndexAtY(visBotY)
 						if visEnd < visStart {
@@ -377,8 +388,20 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							emitIdx(pinned[p])
 							p++
 						}
-						if visStart > cursor {
-							emitGap(cursor, visStart)
+						// The gap right above the rendered window absorbs the height
+						// blocks above the viewport gained since their estimate.
+						gapH := vi.rangeHeight(cursor, visStart)
+						if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
+							s.settleVirtDebt()
+						}
+						vi.debtFrom = visStart
+						vi.gapped = visStart > cursor && gapH > 0
+						vi.debtRoom = 0
+						if vi.gapped {
+							vi.debtRoom = gapH - vi.debt
+							ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID})).FillWidth().Height(vi.debtRoom)
+							cursor = visStart
+						} else if visStart > cursor {
 							cursor = visStart
 						}
 						for i := visStart; i <= visEnd; i++ {

@@ -59,7 +59,7 @@ func (s *Session) blockRect(id model.BlockID) (ui.Rect, bool) {
 				}
 				docR := ui.Rect{
 					X: s.virtIndex.flowX,
-					Y: s.virtIndex.flowTop + s.virtIndex.offsetY(idx),
+					Y: s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx),
 					W: w,
 					H: h,
 				}
