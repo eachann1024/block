@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T08:08:44.751Z",
-  "latest_version": "1.0.1026",
-  "latest_tag": "v1.0.1026",
+  "updated_at": "2026-12-04T08:43:31.975Z",
+  "latest_version": "1.0.1027",
+  "latest_tag": "v1.0.1027",
   "releases": [
+    {
+      "version": "1.0.1027",
+      "tag": "v1.0.1027",
+      "published_at": "2026-12-04T08:43:31Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1027",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "窗口按钮：窗口按钮现已移入纸面卡片并与顶栏胶囊对齐，AI 面板停靠右侧时会自动让位。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Window Controls: The window buttons now sit inside the paper card, align with the top bar capsule, and make room when the AI panel is docked on the right."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-macos-arm64.dmg",
+          "size": 25788274,
+          "sha256": "dc6dbf85a8cf06d6627aec53983b30e786f9c43c5b731204a5584c92bcde0bef"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-macos-x64.dmg",
+          "size": 28059945,
+          "sha256": "6371d5f2ff22b2896927bc4c1b87e15d4d9345ae87c16c9feb80bb959afe34a8"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-windows-x64-setup.exe",
+          "size": 22989377,
+          "sha256": "0f954b9a2fd0ac3b45e2852c8e4f6f3c4f655ee53419ef1f9e8b0af47e56662b"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-linux-x64.deb",
+          "size": 18075744,
+          "sha256": "0c2484f7cddb15687e2c61269cc893d9dfcc823241bb9bcff7b5953ccbbfbe5b"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-linux-x64.AppImage",
+          "size": 32721400,
+          "sha256": "4cabd563a0fdd8080e2fe9be67c8bbc45230a5e6c909c7e0495087db5dca17ac"
+        }
+      ]
+    },
     {
       "version": "1.0.1026",
       "tag": "v1.0.1026",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1026/block-macos-arm64.dmg",
-          "size": 25787676,
-          "sha256": "3a61db4a99f60490b0a2723e322d5e336507b9c48341cf973c9eff0f5b9e20f7"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1026/block-macos-x64.dmg",
-          "size": 28059521,
-          "sha256": "5899ee159ae7609a653179ef73210767b2e931a0f82f11d24d6918cd29f8ec75"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1026/block-windows-x64-setup.exe",
-          "size": 22988701,
-          "sha256": "71ddbfcfeb0225461557a8c72554dc933a5b97db225ef076bd6151419340c7d6"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1026/block-linux-x64.deb",
-          "size": 18068256,
-          "sha256": "3a991efdfc2f6832bf5c736aa853e6becdc803278f07e736644c28f1844589c8"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1026/block-linux-x64.AppImage",
-          "size": 32713208,
-          "sha256": "dad4a463c7fd206f16933fcadbcfe6a2f33e2cb3e8093116e249868db19b2a83"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1025",
@@ -1974,33 +2001,6 @@
         "fixes": [
           "Mind Map: Node selection highlights now update live while you drag a marquee selection.",
           "Mind Map: The tutorial video player is mounted immediately, enabling instant autoplay of the 10.5-second high-contrast tutorial."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.977",
-      "tag": "v1.0.977",
-      "published_at": "2026-11-27T22:39:27Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.977",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "插件接口：重命名会保留目标文件名的大小写；路径被占用时，缺失计时器会重置。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Plugin API: Renames preserve the destination file name’s capitalization, and the missing-path timer resets when that path becomes occupied."
         ],
         "other": []
       },
