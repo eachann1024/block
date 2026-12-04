@@ -877,8 +877,8 @@ func TestSearchTabTogglesCurrentAndAllWithShortcutPlaceholder(t *testing.T) {
 		tt.HasText("输入关键词搜索标题与正文") || tt.HasText("输入关键词搜索全部笔记的标题与正文") {
 		t.Fatalf("did not expect legacy folder, footer Tab hint, or empty-query prompt text, texts=%v", tt.Texts())
 	}
-	if emptyRect, ok := internalui.TargetBounds("search-empty"); !ok || emptyRect.H < searchEmptyHeight-1 {
-		t.Fatalf("expected generous reserved empty body height >= %.0f, got ok=%v rect=%+v", searchEmptyHeight, ok, emptyRect)
+	if _, ok := internalui.TargetBounds("search-empty"); ok {
+		t.Fatalf("expected no reserved empty body before typing")
 	}
 
 	// Verify header icon, input, placeholder, and scope button share the same vertical center.

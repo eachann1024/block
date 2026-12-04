@@ -845,6 +845,24 @@ func (m *Manager) moveSearchSelection(delta int) {
 	stepHitSelection(&m.searchSelected, len(m.searchHits), m.searchState(), delta)
 }
 
+// widenSearchScope 把范围从当前笔记本切到全部并重搜。
+func (m *Manager) widenSearchScope() {
+	if m.resetScopeAll() {
+		m.runSearch()
+		m.searchInputHandle.Focus()
+	}
+}
+
+// openSelectedOrWiden：有结果就打开选中项；当前范围没结果时，回车等于「去全部笔记本搜」。
+func (m *Manager) openSelectedOrWiden() {
+	st := m.searchState()
+	if len(m.searchHits) == 0 && strings.TrimSpace(m.searchQuery) != "" && st.scopeFolder != "" && m.searchErr == "" {
+		m.widenSearchScope()
+		return
+	}
+	m.openSearchHit(m.searchSelected)
+}
+
 func (m *Manager) openSearchHit(idx int) {
 	if idx < 0 || idx >= len(m.searchHits) {
 		return
@@ -876,7 +894,9 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 
 	_, vpH := c.Size()
 	topPad := float32(96)
-	if vpH > 0 && vpH < 360 {
+	if vpH >= 360 {
+		topPad = max(topPad, vpH*0.18)
+	} else if vpH > 0 {
 		topPad = max(float32(16), (vpH-220)*0.25)
 	}
 	maxBodyH := searchMaxBodyHeight
@@ -917,7 +937,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						},
 						onOpenSelected: func() {
 							m.ensureFreshSearchHits()
-							m.openSearchHit(m.searchSelected)
+							m.openSelectedOrWiden()
 						},
 						onToggleScope: func() {
 							if m.toggleScope() {
@@ -935,6 +955,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				renderSearchBodyView(
 					c, pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
 					false, maxBodyH, m.SearchFn != nil,
+					m.widenSearchScope,
 					func(idx int) {
 						if !st.isResultFresh(m.searchQuery) {
 							m.ensureFreshSearchHits()
@@ -944,7 +965,6 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						m.openSearchHit(idx)
 					},
 				)
-				renderSearchFooter(c, pal, false)
 			})
 		})
 
@@ -974,7 +994,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				}
 				m.searchInputHandle.Focus()
 			} else {
-				m.openSearchHit(m.searchSelected)
+				m.openSelectedOrWiden()
 			}
 		}
 		if backdrop.OverlayShortcut(0, ui.KeyTab) {
@@ -1296,6 +1316,7 @@ func renderSearchBodyView(
 	fillHeight bool,
 	maxBodyH float32,
 	allowEmptyFoldersSearch bool,
+	onSearchAll func(),
 	onOpenHit func(idx int),
 ) {
 	emptyH := searchEmptyHeight
@@ -1303,13 +1324,13 @@ func renderSearchBodyView(
 		emptyH = maxBodyH
 	}
 	if errMsg != "" {
+		if !fillHeight {
+			renderSearchNotice(c, pal, "search-error", errMsg, pal.Danger)
+			return
+		}
 		box := ui.Box(c.Key("search-error")).FillWidth().Center().Padding(16).
 			Transition(internalui.SurfaceStageTransition())
-		if fillHeight {
-			box.Grow(1).MinHeight(0)
-		} else {
-			box.Height(emptyH)
-		}
+		box.Grow(1).MinHeight(0)
 		box.Children(func() {
 			ui.Text(c, errMsg).FontSize(theme.FontSmall).TextColor(pal.Danger)
 		})
@@ -1320,15 +1341,32 @@ func renderSearchBodyView(
 	if len(st.folders) == 0 && len(hits) == 0 {
 		// Still allow SearchFn-backed tests when no folders are configured on disk.
 		if !asked || !allowEmptyFoldersSearch {
-			renderSearchEmpty(c, pal, theme.Tr("请先在主窗口打开文件夹", "Open a folder in the main window first"), fillHeight, emptyH)
+			hint := theme.Tr("请先在主窗口打开文件夹", "Open a folder in the main window first")
+			if !fillHeight {
+				renderSearchNotice(c, pal, "search-empty", hint, pal.TextSecondary)
+				return
+			}
+			renderSearchEmpty(c, pal, hint, fillHeight, emptyH)
 			return
 		}
 	}
 	if !asked {
-		renderSearchEmpty(c, pal, "", fillHeight, emptyH)
+		// 未输入时不预留结果区：弹窗只剩输入框，有结果再往下长。
+		if fillHeight {
+			renderSearchEmpty(c, pal, "", fillHeight, emptyH)
+		}
 		return
 	}
 	if len(hits) == 0 {
+		if !fillHeight {
+			if st.scopeFolder != "" && onSearchAll != nil {
+				renderSearchWidenRow(c, pal, st.scopeLabel(), onSearchAll)
+				return
+			}
+			renderSearchNotice(c, pal, "search-empty",
+				theme.Tr("没有找到「"+strings.TrimSpace(query)+"」", "No results for \""+strings.TrimSpace(query)+"\""), pal.TextSecondary)
+			return
+		}
 		renderSearchEmpty(c, pal, theme.Tr("没有找到匹配的笔记", "No matching notes found"), fillHeight, emptyH)
 		return
 	}
@@ -1348,7 +1386,7 @@ func renderSearchBodyView(
 			if maxBodyH <= 0 {
 				maxBodyH = searchMaxBodyHeight
 			}
-			scroll.MinHeight(emptyH).MaxHeight(maxBodyH)
+			scroll.MaxHeight(maxBodyH)
 		}
 		scroll.Children(func() {
 			groups := []struct {
@@ -1435,6 +1473,50 @@ func renderSearchBodyView(
 	} else {
 		renderResults()
 	}
+}
+
+// renderSearchNotice 用一行说明代替整块空白，弹窗只长到刚好放下这一行。
+func renderSearchNotice(c *ui.Context, pal theme.Palette, key, text string, color ui.Color) {
+	pad := float32(8)
+	if theme.GlassShellEnabled() {
+		pad = theme.Space8
+	}
+	wrap := ui.Column(c.Key(key)).FillWidth().MinWidth(0).Padding(0, pad, pad, pad).
+		Transition(internalui.SurfaceStageTransition())
+	internalui.Probe(wrap, key)
+	wrap.Children(func() {
+		ui.Box(c).FillWidth().MinWidth(0).Padding(10, 12, 10, 12).Children(func() {
+			ui.Text(c, text).FontSize(theme.FontSmall).TextColor(color).SingleLine().Ellipsis("…")
+		})
+	})
+}
+
+// renderSearchWidenRow 在当前范围没搜到时，给一步「去全部笔记本搜」，回车或点击即切换。
+func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, onSearchAll func()) {
+	pad := float32(8)
+	if theme.GlassShellEnabled() {
+		pad = theme.Space8
+	}
+	label := theme.Tr(scope+" 里没有，去全部笔记本搜", "Nothing in "+scope+", search all notebooks")
+	ui.Column(c.Key("search-widen-wrap")).FillWidth().MinWidth(0).Padding(0, pad, pad, pad).
+		Transition(internalui.SurfaceStageTransition()).Children(func() {
+		row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Padding(10, 12, 10, 12).Gap(8).
+			AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
+		hovered := row.Hovered()
+		if theme.GlassShellEnabled() {
+			styleGlassListRow(row, pal, true, hovered)
+		} else {
+			row.Background(pal.Selected)
+		}
+		internalui.Probe(row, "search-widen")
+		row.Children(func() {
+			ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			internalui.Keycap(c, "↵")
+		})
+		if row.Clicked() {
+			onSearchAll()
+		}
+	})
 }
 
 func renderSearchEmpty(c *ui.Context, pal theme.Palette, hint string, fillHeight bool, emptyH float32) {
