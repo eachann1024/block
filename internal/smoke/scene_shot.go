@@ -371,6 +371,22 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				tt.Frame()
 			}
 		}
+	case "search", "search-open":
+		ws.Modals().OpenSearch(false)
+		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
+		tt.Type("Ocean")
+		for i := 0; i < 6; i++ {
+			tt.Advance(150 * time.Millisecond)
+			tt.Frame()
+		}
+		if scene == "search-open" {
+			tt.Key(0, ui.KeyEnter)
+			for i := 0; i < 4; i++ {
+				tt.Advance(150 * time.Millisecond)
+				tt.Frame()
+			}
+		}
 	case "find":
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
@@ -416,7 +432,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, search, search-open, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()

@@ -2112,7 +2112,7 @@ func (w *Workspace) OpenFromSearch(hit model.SearchHit) error {
 		return err
 	}
 	if sess := w.SessionFor(clean); sess != nil {
-		sess.JumpToSearchHit(hit)
+		sess.OpenSearchHit(hit)
 		w.RequestRedraw()
 	}
 	return nil

@@ -594,7 +594,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
 		s.CopySelection(svc)
 	}
-	if s.previewMedia != nil {
+	if s.previewMedia != nil || s.findBarHidden {
 		return
 	}
 	if appUi.MatchShortcut(c, FindShortcut()) {

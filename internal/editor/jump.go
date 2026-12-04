@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -33,6 +34,41 @@ func (s *Session) JumpToSearchHit(hit model.SearchHit) {
 	if target, ok := source.Locate(line, column, hit.Query); ok {
 		s.jumpTo(target.Block, target.Row, target.Column)
 	}
+}
+
+// OpenSearchHit 从搜索结果打开笔记：跳到命中处；笔记里不止一处命中时，
+// 顺手打开查找栏并填好关键词，停在这一处，回车或 ⌘G 就能跳下一处。
+func (s *Session) OpenSearchHit(hit model.SearchHit) {
+	q := strings.TrimSpace(hit.Query)
+	if s == nil || s.doc == nil || hit.Line <= 0 || q == "" {
+		s.JumpToSearchHit(hit)
+		return
+	}
+	prevQuery := s.findQuery
+	s.findQuery = q
+	s.refreshFindMatches()
+	if len(s.findMatches) < 2 {
+		s.findQuery = prevQuery
+		s.JumpToSearchHit(hit)
+		return
+	}
+	cur := 0
+	source := markdown.MapSource(s.doc)
+	line, column := files.ResolveSearchMatch(source.Text, hit)
+	if target, ok := source.Locate(line, column, hit.Query); ok {
+		cur = sort.Search(len(s.findMatches), func(i int) bool { return s.findMatches[i].BlockIdx >= target.Block })
+		if cur == len(s.findMatches) {
+			cur = 0
+		}
+	}
+	s.findOpen = true
+	s.findBarHidden = false
+	s.findReplaceOpen = false
+	s.findFocusPending = true
+	s.blockMenu = nil
+	s.toolbarPop = ""
+	s.findCurrent = cur
+	s.gotoCurrentFindMatch()
 }
 
 // JumpToSourcePos jumps to a 1-based Markdown source line and optional 1-based rune column,
@@ -248,7 +284,7 @@ func (s *Session) findJumpTopClearance() float32 {
 }
 
 func (s *Session) jumpTopClearance() float32 {
-	if s.findOpen {
+	if s.findOpen && !s.findBarHidden {
 		return s.findJumpTopClearance()
 	}
 	top := s.scale(theme.Space24)

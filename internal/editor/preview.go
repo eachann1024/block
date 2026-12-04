@@ -2,6 +2,8 @@ package editor
 
 import (
 	"net/url"
+	"strings"
+	"unicode/utf8"
 
 	"block/internal/model"
 	appUi "block/internal/ui"
@@ -29,6 +31,49 @@ func NewReadOnlyPreview(doc *model.Doc, codec model.MarkdownCodec, media func(sr
 	}
 	session.previewMedia = media
 	return session
+}
+
+// NewNotePreview 是搜索右栏用的只读笔记预览：和编辑器一样的渲染，笔记里的本地图片照常显示，
+// 没有工作区、批注和查找栏，也不抢弹窗的快捷键。
+func NewNotePreview(notePath string, doc *model.Doc, codec model.MarkdownCodec) *Session {
+	session := NewSession(notePath, doc, codec, nil)
+	session.SetMinimal(true)
+	session.embedded = true
+	session.readOnly = true
+	session.findBarHidden = true
+	return session
+}
+
+// HighlightSearch 在只读预览里标出 query 的每一处并滚到第一处，不显示查找栏。
+// 多个词的关键词整串找不到时，退到其中最长的那个词。返回标出的处数。
+func (s *Session) HighlightSearch(query string) int {
+	if s == nil {
+		return 0
+	}
+	q := strings.TrimSpace(query)
+	s.findBarHidden = true
+	s.findOpen = q != ""
+	s.findQuery = q
+	s.refreshFindMatches()
+	if len(s.findMatches) == 0 {
+		if fields := strings.Fields(q); len(fields) > 1 {
+			longest := ""
+			for _, f := range fields {
+				if utf8.RuneCountInString(f) > utf8.RuneCountInString(longest) {
+					longest = f
+				}
+			}
+			s.findQuery = longest
+			s.refreshFindMatches()
+		}
+	}
+	s.findCurrent = 0
+	if len(s.findMatches) == 0 {
+		s.findOpen = false
+		return 0
+	}
+	s.jumpToFindMatch(s.findMatches[0])
+	return len(s.findMatches)
 }
 
 // SetPreviewMediaHooks connects a read-only preview session (such as the App Store

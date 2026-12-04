@@ -121,7 +121,7 @@ func (s *Session) findCountText() string {
 }
 
 func (s *Session) renderFindBar(c *ui.Context) {
-	if !s.findOpen {
+	if !s.findOpen || s.findBarHidden {
 		return
 	}
 	pal := theme.Ocean()

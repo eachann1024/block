@@ -246,7 +246,9 @@ type Session struct {
 	findCurrent      int
 	findInputHandle  ui.Handle
 	findFocusPending bool
-	findToggleAt     time.Time
+	// findBarHidden 用在只读预览里：照常标出命中，但不画查找栏。
+	findBarHidden bool
+	findToggleAt  time.Time
 	// Replace row of the find bar
 	findReplace             string
 	findReplaceOpen         bool

@@ -3,11 +3,14 @@ package modals
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
+	"block/internal/editor"
 	"block/internal/files"
+	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
 	internalui "block/internal/ui"
@@ -16,10 +19,12 @@ import (
 
 const (
 	searchSplitHeight        float32 = 392 // 有结果时 App 内搜索框结果区的高度（加输入框约 444）
-	searchListWidthDialog    float32 = 240
-	searchListWidthWindow    float32 = 256
+	searchListWidthDialog    float32 = 224
+	searchListWidthWindow    float32 = 240
 	searchPreviewMinCardW    float32 = 560 // 比这窄就只留列表，不放预览
+	searchPreviewPadX        float32 = theme.Space20
 	searchPreviewMaxBytes            = 2 << 20
+	searchPreviewRenderBytes         = 512 << 10 // 比这大的笔记不整篇渲染，只列命中的行
 	searchPreviewMaxExcerpts         = 6
 	searchPreviewLineCap             = 480
 )
@@ -33,15 +38,20 @@ type searchExcerpt struct {
 }
 
 // searchPreview 缓存当前选中结果的预览，换选中项或改关键词才重新读文件。
+// 一般是整篇笔记用编辑器同款渲染（doc）；文件太大或读不出来时退回只列命中的行（excerpts）。
 type searchPreview struct {
 	key      string
+	doc      *editor.Session
 	excerpts []searchExcerpt
-	lines    int // 文件里命中的行数
+	lines    int // 命中处数（整篇渲染时）或命中行数（只列命中行时）
 }
+
+var searchPreviewCodec = markdown.NewCodec()
 
 func (st *searchPaletteState) previewFor(hit model.SearchHit, query string) *searchPreview {
 	key := hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line)
 	if st.preview.key != key {
+		st.closePreview()
 		st.preview = buildSearchPreview(hit, query)
 		st.preview.key = key
 		st.previewScroll.X, st.previewScroll.Y = 0, 0
@@ -49,9 +59,36 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string) *sea
 	return &st.preview
 }
 
+func (st *searchPaletteState) closePreview() {
+	if st.preview.doc != nil {
+		st.preview.doc.ClosePreview()
+	}
+	st.preview = searchPreview{}
+}
+
+// noteDocForPreview 把文件内容变成可渲染的文档；不是 Markdown 的文件整篇当代码块显示。
+func noteDocForPreview(path, content string) *model.Doc {
+	if files.IsMarkdown(path) {
+		return searchPreviewCodec.Parse(content)
+	}
+	fence := "```"
+	for strings.Contains(content, fence) {
+		fence += "`"
+	}
+	lang := strings.TrimPrefix(strings.ToLower(filepath.Ext(path)), ".")
+	return searchPreviewCodec.Parse(fence + lang + "\n" + strings.TrimRight(content, "\n") + "\n" + fence + "\n")
+}
+
 func buildSearchPreview(hit model.SearchHit, query string) searchPreview {
 	q := strings.TrimSpace(query)
 	var pv searchPreview
+	if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewRenderBytes {
+		if raw, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(raw) {
+			pv.doc = editor.NewNotePreview(hit.Path, noteDocForPreview(hit.Path, string(raw)), searchPreviewCodec)
+			pv.lines = pv.doc.HighlightSearch(q)
+			return pv
+		}
+	}
 	if q != "" {
 		if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewMaxBytes {
 			if raw, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(raw) {
@@ -140,14 +177,10 @@ func wrappedHighlight(c *ui.Context, text string, marks [][2]int, size, lineH fl
 	return el
 }
 
-// renderSearchPreview 是方案 B 右边的预览：标题、在哪、命中的几行完整显示并标出第几行，
-// 底部提示回车打开到哪一行。
-func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, bg, divider ui.Color) {
+// renderSearchPreview 是右边的预览：顶上一行「在哪 · 几处」，下面整篇笔记按编辑器的样子渲染、
+// 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
+func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg, divider ui.Color) {
 	pv := st.previewFor(hit, query)
-	label := hit.Title
-	if label == "" {
-		label = searchFolderName(hit.Path)
-	}
 	info := meta.folder
 	switch {
 	case pv.lines > 0:
@@ -160,17 +193,26 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 		Background(bg).BorderWidth(0, 0, 0, 0.5).BorderColor(divider)
 	internalui.Probe(pane, "search-preview")
 	pane.Children(func() {
+		if info != "" {
+			ui.Text(c, info).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").FillWidth().MinWidth(0).Shrink(0).
+				Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX)
+		}
 		scroll := internalui.Scroll(c.Key("search-preview-scroll"), &st.previewScroll).
 			FillWidth().Grow(1).MinHeight(0).
-			Padding(theme.Space16, theme.Space20, theme.Space12, theme.Space20).Gap(theme.Space12)
+			Padding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX).Gap(theme.Space12)
 		scroll.Children(func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
-				wrappedHighlight(c, label, meta.titleMarks, theme.FontEditor, theme.LineTitle, theme.WeightTitle, pal.Text, pal.SearchHighlight)
-				if info != "" {
-					ui.Text(c, info).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
-				}
-			})
+			if pv.doc != nil {
+				ui.Column(c.Key("search-preview-doc:" + pv.key)).FillWidth().MinWidth(0).Children(func() {
+					pv.doc.Render(c, max(paneW-2*searchPreviewPadX, 160), true)
+				})
+				return
+			}
+			label := hit.Title
+			if label == "" {
+				label = searchFolderName(hit.Path)
+			}
+			wrappedHighlight(c, label, meta.titleMarks, theme.FontEditor, theme.LineTitle, theme.WeightTitle, pal.Text, pal.SearchHighlight)
 			for i, ex := range pv.excerpts {
 				ui.Column(c.Key(fmt.Sprintf("search-excerpt-%d", i))).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
 					where := theme.Tr("开头", "Beginning")
@@ -193,7 +235,7 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 			open = theme.Tr(fmt.Sprintf("打开到第 %d 行", hit.Line), fmt.Sprintf("Open at line %d", hit.Line))
 		}
 		ui.Row(c.Key("search-preview-open")).FillWidth().Shrink(0).
-			Padding(theme.Space8, theme.Space20, theme.Space12, theme.Space20).
+			Padding(theme.Space8, searchPreviewPadX, theme.Space12, searchPreviewPadX).
 			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 			internalui.Keycap(c, "↵")
 			ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()

@@ -22,8 +22,8 @@ import (
 )
 
 const (
-	searchDialogWidth   float32 = 640
-	searchWindowWidth   float32 = 680
+	searchDialogWidth   float32 = 720
+	searchWindowWidth   float32 = 760
 	searchWindowHeight  float32 = 460
 	searchMinBodyHeight float32 = 96
 	searchEmptyHeight   float32 = 280
@@ -1472,7 +1472,7 @@ func renderSearchBodyView(
 			renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, listEdgeBG)
 		})
 		if showPreview {
-			renderSearchPreview(c, pal, st, hits[selected], hitMetaAt(st, selected, hits[selected], query), query, paneBG, divider)
+			renderSearchPreview(c, pal, st, hits[selected], hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG, divider)
 		}
 	})
 }
