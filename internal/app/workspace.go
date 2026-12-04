@@ -92,6 +92,8 @@ type Workspace struct {
 	exportCtrl   *export.Controller
 	historyView  *PageHistoryView
 	historyToast *HistoryToast
+	// trashUndoLast is the most recent sidebar trash that can still be undone.
+	trashUndoLast *trashUndo
 
 	// chromePopups holds sidebar/titlebar menu overlays queued during a frame;
 	// they are flushed after the editor so menus stack above editor toolbars.
@@ -4505,9 +4507,88 @@ func (w *Workspace) syncRenamedNotebooksAfterFSChange(oldPath, newPath string) {
 	}
 }
 
-// TrashWorkspaceItem moves path to Trash and closes any affected tabs.
+// TrashWorkspaceItem moves path to Trash, closes any affected tabs and offers
+// a short undo (toast button or Cmd+Z in the file tree).
 func (w *Workspace) TrashWorkspaceItem(path string) error {
-	return w.trashWorkspaceItem(path, func() error { return files.TrashItem(path) })
+	clean := filepath.Clean(path)
+	w.mu.RLock()
+	wasActive := w.state.ActiveTab != "" && filepath.Clean(w.state.ActiveTab) == clean
+	w.mu.RUnlock()
+	var landed string
+	err := w.trashWorkspaceItem(path, func() error {
+		var trashErr error
+		landed, trashErr = files.TrashItemUndoable(path)
+		return trashErr
+	})
+	if err != nil || landed == "" {
+		return err
+	}
+	w.offerTrashUndo(clean, landed, wasActive)
+	return nil
+}
+
+// trashUndoWindow is how long Cmd+Z can still bring back the last trashed item.
+const trashUndoWindow = 8 * time.Second
+
+type trashUndo struct {
+	original  string
+	landed    string
+	wasActive bool
+	msg       string
+	at        time.Time
+}
+
+func (w *Workspace) offerTrashUndo(original, landed string, wasActive bool) {
+	msg := theme.Tr("已移到废纸篓：", "Moved to Trash: ") + filepath.Base(original)
+	w.mu.Lock()
+	prev := w.trashUndoLast
+	w.trashUndoLast = &trashUndo{original: original, landed: landed, wasActive: wasActive, msg: msg, at: time.Now()}
+	w.mu.Unlock()
+	if prev != nil && w.pluginUI != nil {
+		w.pluginUI.dismissHostToast(prev.msg)
+	}
+	label := theme.Tr("撤回", "Undo") + "  " + blockui.FormatShortcutDisplay("cmd-z")
+	w.notifyBanner(plugins.ToastRequest{
+		Message:  msg,
+		Tone:     "info",
+		Action:   &plugins.ToastAction{ID: "undo_trash", Label: label},
+		OnAction: func() { w.undoLastTrash(false) },
+		Duration: trashUndoWindow,
+	})
+}
+
+// UndoLastTrashShortcut restores the last trashed item when Cmd+Z comes
+// within trashUndoWindow; it reports whether there was anything to undo.
+func (w *Workspace) UndoLastTrashShortcut() bool {
+	return w.undoLastTrash(true)
+}
+
+func (w *Workspace) undoLastTrash(checkWindow bool) bool {
+	w.mu.Lock()
+	u := w.trashUndoLast
+	if u == nil || (checkWindow && time.Since(u.at) > trashUndoWindow) {
+		w.mu.Unlock()
+		return false
+	}
+	w.trashUndoLast = nil
+	w.mu.Unlock()
+	if w.pluginUI != nil {
+		w.pluginUI.dismissHostToast(u.msg)
+	}
+	if err := files.RestoreTrashedItem(u.landed, u.original); err != nil {
+		files.LogErrorf("undo trash failed: path=%s err=%v", u.original, err)
+		w.setNotice(theme.Tr("撤回失败：", "Undo failed: ") + err.Error())
+		return true
+	}
+	files.LogInfof("note restored from trash by user: path=%s", u.original)
+	w.RescanNotebook()
+	if u.wasActive {
+		if info, err := os.Stat(u.original); err == nil && !info.IsDir() {
+			_ = w.openNoteInternal(u.original, false, true, 0)
+		}
+	}
+	w.RequestRedraw()
+	return true
 }
 
 func (w *Workspace) trashWorkspaceItem(path string, moveToTrash func() error) error {
@@ -8587,6 +8668,7 @@ func (w *Workspace) renderSidebarColumn(
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)
 		},
+		OnUndoTrash: w.UndoLastTrashShortcut,
 		OnRevealItem: func(path string) {
 			if mygo.App.IsReady() {
 				mygo.Shell.ShowItemInFolder(path)

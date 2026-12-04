@@ -1560,6 +1560,9 @@ type ToastRequest struct {
 	Action        *ToastAction
 	ActionBinding *ToastActionBinding
 	OnAction      func() // Host-internal action callback when PluginID == ""
+	// Duration is a host-internal override for how long the toast stays;
+	// 0 keeps the tone default (action toasts stay until dismissed).
+	Duration time.Duration
 }
 
 // UIHost is implemented by the app so plugins can drive host UI. All methods

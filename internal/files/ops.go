@@ -340,20 +340,80 @@ func TrashItem(path string) error {
 	return trashFallback(path)
 }
 
+// TrashItemUndoable moves path to Trash like TrashItem and also returns where
+// it landed so the caller can put it back. landed is "" when the platform
+// trashes the item without telling where (then undo is not possible).
+func TrashItemUndoable(path string) (landed string, err error) {
+	if _, err := os.Lstat(path); err != nil {
+		return "", err
+	}
+	if mygo.App.IsReady() {
+		landed, err := mygo.Shell.TrashItemResult(path)
+		if err == nil {
+			return landed, nil
+		}
+		if !errors.Is(err, errors.ErrUnsupported) {
+			return "", err
+		}
+		err = mygo.Shell.TrashItem(path)
+		if err == nil {
+			return "", nil
+		}
+		if !errors.Is(err, errors.ErrUnsupported) {
+			return "", err
+		}
+	}
+	return trashFallbackResult(path)
+}
+
+// RestoreTrashedItem moves a trashed item at landed back to original. It
+// refuses to overwrite anything that now sits at original.
+func RestoreTrashedItem(landed, original string) error {
+	if landed == "" || original == "" {
+		return os.ErrInvalid
+	}
+	if _, err := os.Lstat(landed); err != nil {
+		return err
+	}
+	if _, err := os.Lstat(original); err == nil {
+		return os.ErrExist
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(original), 0o755); err != nil {
+		return err
+	}
+	if err := os.Rename(landed, original); err != nil {
+		return err
+	}
+	// The fallback Trash wraps each item in its own item-* dir; drop it.
+	if parent := filepath.Dir(landed); strings.HasPrefix(filepath.Base(parent), "item-") &&
+		filepath.Dir(parent) == filepath.Join(AppDataDir(), "Trash") {
+		_ = os.Remove(parent)
+	}
+	return nil
+}
+
 func trashFallback(path string) error {
+	_, err := trashFallbackResult(path)
+	return err
+}
+
+func trashFallbackResult(path string) (string, error) {
 	trashDir := filepath.Join(AppDataDir(), "Trash")
 	if err := os.MkdirAll(trashDir, 0o700); err != nil {
-		return err
+		return "", err
 	}
 	recoveryDir, err := os.MkdirTemp(trashDir, "item-")
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := os.Rename(path, filepath.Join(recoveryDir, filepath.Base(path))); err != nil {
+	landed := filepath.Join(recoveryDir, filepath.Base(path))
+	if err := os.Rename(path, landed); err != nil {
 		_ = os.Remove(recoveryDir)
-		return err
+		return "", err
 	}
-	return nil
+	return landed, nil
 }
 
 // TrashVerifiedItemAt moves name inside an already-verified parent dir handle

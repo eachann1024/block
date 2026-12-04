@@ -597,6 +597,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)
 		},
+		OnUndoTrash: w.UndoLastTrashShortcut,
 		OnRevealItem: func(path string) {
 			w.revealInShell(path)
 		},

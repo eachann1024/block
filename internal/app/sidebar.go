@@ -314,6 +314,7 @@ type SidebarProps struct {
 	OnReorderSibling        func(parentDir, srcPath, targetPath string, after bool)
 	OnReorderNotebooks      func(fromIdx, toIdx int)
 	OnTrashItem             func(path string)
+	OnUndoTrash             func() bool
 	OnRevealItem            func(path string)
 	OnSwitchNotebook        func(root string)
 	OnForgetNotebook        func(root string)
@@ -635,6 +636,10 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						if target != "" && p.OnTrashItem != nil {
 							p.OnTrashItem(target)
+						}
+					case blockui.TreeKeyUndoTrash:
+						if p.OnUndoTrash != nil {
+							p.OnUndoTrash()
 						}
 					}
 				}

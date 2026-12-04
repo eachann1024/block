@@ -302,6 +302,9 @@ func (h *pluginHostUI) toastReq(req plugins.ToastRequest) plugins.ToastResult {
 	bindingCopy := cloneToastActionBinding(req.ActionBinding)
 	hasAction := actCopy != nil || req.OnAction != nil
 	dur := toastDurationFor(normTone, hasAction)
+	if req.PluginID == "" && req.Duration > 0 {
+		dur = req.Duration
+	}
 	actKey := buildToastActionKey(actCopy, bindingCopy, req.OnAction != nil)
 
 	h.mu.Lock()
@@ -652,6 +655,23 @@ func (h *pluginHostUI) setToastHovered(id uint64, hovered bool) {
 	}
 	if t.remaining > 0 {
 		h.startVisibleToastTimerLocked(idx)
+	}
+}
+
+// dismissHostToast removes the visible or queued host toast showing msg.
+func (h *pluginHostUI) dismissHostToast(msg string) {
+	var id uint64
+	h.mu.Lock()
+	for _, list := range [][]pluginToast{h.visibleToastsQ, h.queuedToasts} {
+		for _, t := range list {
+			if t.PluginID == "" && t.Message == msg {
+				id = t.ID
+			}
+		}
+	}
+	h.mu.Unlock()
+	if id != 0 {
+		h.finishToast(id)
 	}
 }
 

@@ -351,6 +351,7 @@ const (
 	TreeKeyNone TreeKeyAction = iota
 	TreeKeyRename
 	TreeKeyTrash
+	TreeKeyUndoTrash
 )
 
 // MatchTreeShortcut routes file-tree keyboard bindings (Enter / F2 rename,
@@ -361,6 +362,9 @@ func MatchTreeShortcut(el ui.Element) TreeKeyAction {
 	}
 	if el.Shortcut(ui.Cmd, ui.KeyBackspace) || el.Shortcut(0, ui.KeyDelete) {
 		return TreeKeyTrash
+	}
+	if el.Shortcut(ui.Cmd, ui.KeyZ) {
+		return TreeKeyUndoTrash
 	}
 	return TreeKeyNone
 }
