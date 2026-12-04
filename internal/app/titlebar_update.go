@@ -1,0 +1,108 @@
+package app
+
+import (
+	"fmt"
+	"math"
+
+	"block/internal/icons"
+	"block/internal/modals"
+	"block/internal/theme"
+	blockui "block/internal/ui"
+	"block/internal/updater"
+	"github.com/egoist/mygo/ui"
+)
+
+func showTitlebarUpdate(status updater.Status) bool {
+	switch status {
+	case updater.StatusDownloading, updater.StatusReady, updater.StatusInstalling:
+		return true
+	default:
+		return false
+	}
+}
+
+func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
+	snap := p.Update
+	if !showTitlebarUpdate(snap.Status) {
+		return
+	}
+
+	opts := blockui.ActionButtonOptions{
+		ID:       "titlebar-update-action",
+		Style:    blockui.ButtonGhost,
+		Height:   theme.HeightChrome,
+		PaddingX: theme.Space8,
+		Radius:   theme.RadiusSM,
+	}
+	if theme.GlassShellEnabled() {
+		opts.Radius = theme.RadiusPill
+	}
+	var action func()
+	var tooltip string
+	switch snap.Status {
+	case updater.StatusDownloading:
+		opts.Label = fmt.Sprintf("%d%%", snap.Percent)
+		tooltip = theme.Tr("正在下载更新", "Downloading update")
+		if snap.LatestVersion != "" {
+			tooltip = fmt.Sprintf(theme.Tr("正在下载 v%s", "Downloading v%s"), snap.LatestVersion)
+		}
+		speed, remaining := modals.UpdaterDownloadRate(snap, theme.IsEn())
+		if speed != "" {
+			tooltip += " · " + speed
+		}
+		if remaining != "" {
+			tooltip += " · " + remaining
+		}
+		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " · " + opts.Label
+		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
+			renderTitlebarUpdateRing(c, size, snap.Percent)
+		}
+		action = p.OnOpenUpdater
+	case updater.StatusReady:
+		refresh := icons.Refresh
+		opts.Label = theme.Tr("重启更新", "Restart to Update")
+		opts.Leading = &refresh
+		opts.Style = blockui.ButtonPrimary
+		opts.Radius = theme.RadiusPill
+		action = p.OnInstallUpdate
+	case updater.StatusInstalling:
+		opts.Label = theme.Tr("正在重启…", "Restarting…")
+		opts.Loading = true
+	}
+	btn := blockui.ActionButtonWithOptions(c, opts).Shrink(0)
+	if tooltip != "" {
+		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
+			Placement: blockui.TooltipBelow,
+			Rows:      []blockui.TooltipRow{{Trigger: tooltip}},
+		})
+	}
+	if btn.Clicked() && action != nil {
+		action()
+	}
+}
+
+func renderTitlebarUpdateRing(c *ui.Context, size float32, percent int) {
+	colors := theme.Ocean().UpdaterColors()
+	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		const stroke = 1.5
+		x, y := r.X+r.W/2, r.Y+r.H/2
+		radius := (min(r.W, r.H) - stroke) / 2
+		var circle ui.Path
+		circle.Circle(x, y, radius)
+		p.StrokePath(&circle, stroke, colors.ProgressTrack)
+		if percent >= 100 {
+			p.StrokePath(&circle, stroke, colors.ProgressFill)
+		} else if percent > 0 {
+			const circleSegments = 32
+			sweep := float64(percent) * 2 * math.Pi / 100
+			segments := (percent*circleSegments + 99) / 100
+			var arc ui.Path
+			arc.MoveTo(x, y-radius).Cap(ui.RoundCap)
+			for i := 1; i <= segments; i++ {
+				angle := sweep*float64(i)/float64(segments) - math.Pi/2
+				arc.LineTo(x+radius*float32(math.Cos(angle)), y+radius*float32(math.Sin(angle)))
+			}
+			p.StrokePath(&arc, stroke, colors.ProgressFill)
+		}
+	})
+}

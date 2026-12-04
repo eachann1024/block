@@ -558,6 +558,7 @@ func downloadOneSource(
 			return rErr
 		}
 	}
+	transferDuration := time.Since(started)
 
 	if err := f.Sync(); err != nil {
 		return err
@@ -569,6 +570,10 @@ func downloadOneSource(
 	if gotHex != strings.ToLower(expectedSHA) {
 		logError("download.checksum_mismatch", "channel", cand.Channel, "url", cand.URL, "expected", expectedSHA[:16], "got", gotHex[:16])
 		return fmt.Errorf("checksum mismatch from %s", cand.Channel)
+	}
+	if onProgress != nil {
+		speed := float64(written) / (1024 * 1024 * transferDuration.Seconds())
+		onProgress(written, written, speed, cand.Channel, true)
 	}
 	return nil
 }

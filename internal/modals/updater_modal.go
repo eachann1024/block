@@ -2,7 +2,9 @@ package modals
 
 import (
 	"fmt"
+	"math"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"block/internal/icons"
@@ -14,8 +16,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const updaterProgressDelay = 3 * time.Second
+
 // OpenUpdater opens the application update dialog and triggers an initial check if idle.
 func (m *Manager) OpenUpdater() {
+	m.updaterProgressCheck = time.Time{}
 	m.updaterOpen = true
 	m.updaterPreview = nil
 	m.updaterSourceMenu = internalui.DropdownSelectState{
@@ -31,12 +36,15 @@ func (m *Manager) OpenUpdater() {
 	m.requestRedraw()
 }
 
-// OpenUpdaterPreview opens the application update dialog with a caller-supplied
-// snapshot for offscreen layout and snapshot verification without mutating the updater service.
+// OpenUpdaterPreview opens an offscreen preview of the updater dialog.
 func (m *Manager) OpenUpdaterPreview(snap updater.Snapshot) {
-	cp := snap
-	m.updaterOpen = true
-	m.updaterPreview = &cp
+	m.SetUpdaterPreview(snap, true)
+}
+
+// SetUpdaterPreview supplies an offscreen snapshot for the titlebar and optional dialog.
+func (m *Manager) SetUpdaterPreview(snap updater.Snapshot, openDialog bool) {
+	m.updaterOpen = openDialog
+	m.updaterPreview = &snap
 	m.updaterSourceMenu = internalui.DropdownSelectState{
 		PreferAbove: true,
 		AlignLeft:   true,
@@ -60,6 +68,57 @@ func (m *Manager) IsUpdaterOpen() bool {
 	return m.updaterOpen
 }
 
+func (m *Manager) startUpdaterDownload(c *ui.Context) {
+	if m.Updater != nil && m.Updater.StartDownload() {
+		m.updaterProgressCheck = c.Now().Add(updaterProgressDelay)
+		c.After(updaterProgressDelay)
+		m.CloseUpdater()
+	}
+}
+
+func (m *Manager) checkUpdaterProgress(c *ui.Context, snap updater.Snapshot) {
+	if m.updaterProgressCheck.IsZero() {
+		return
+	}
+	if snap.Status != updater.StatusDownloading {
+		m.updaterProgressCheck = time.Time{}
+		return
+	}
+	if wait := m.updaterProgressCheck.Sub(c.Now()); wait > 0 {
+		c.After(wait)
+		return
+	}
+	m.updaterProgressCheck = time.Time{}
+	if snap.SpeedMBps < 1 && !m.updaterOpen {
+		m.OpenUpdater()
+	}
+}
+
+// UpdaterSnapshot returns the update state used by the dialog and titlebar.
+func (m *Manager) UpdaterSnapshot() updater.Snapshot {
+	if m.updaterPreview != nil {
+		return *m.updaterPreview
+	}
+	if m.Updater != nil {
+		return m.Updater.Snapshot()
+	}
+	cur := updater.CurrentVersion()
+	st := m.currentState()
+	return updater.Snapshot{
+		Status:           updater.StatusUpToDate,
+		CurrentVersion:   cur,
+		LatestVersion:    cur,
+		SourceMode:       updater.NormalizeSourceMode(st.UpdateSource),
+		ReleaseChannel:   updater.NormalizeReleaseChannel(st.UpdateChannel),
+		InstalledChannel: updater.BuildReleaseChannel(),
+		ViewMode:         updater.ViewMerged,
+		Notes: updater.AggregatedNotes{
+			FromVersion: cur,
+			ToVersion:   cur,
+		},
+	}
+}
+
 func updaterTr(showEn bool, zh, en string) string {
 	if showEn {
 		return en
@@ -71,11 +130,44 @@ func formatMegabytes(bytes int64) string {
 	return fmt.Sprintf("%.1f MB", float64(bytes)/(1024.0*1024.0))
 }
 
+// UpdaterDownloadRate formats the current download speed and remaining time for both views.
+func UpdaterDownloadRate(snap updater.Snapshot, showEn bool) (speed, remaining string) {
+	if snap.Preparing {
+		return "", ""
+	}
+	if snap.SpeedMBps <= 0 {
+		return "— MB/s", ""
+	}
+	if snap.SpeedMBps < 0.1 {
+		speed = "< 0.1 MB/s"
+	} else {
+		speed = fmt.Sprintf("%.1f MB/s", snap.SpeedMBps)
+	}
+	if snap.TotalBytes <= snap.DownloadedBytes {
+		return speed, ""
+	}
+	seconds := float64(snap.TotalBytes-snap.DownloadedBytes) / (snap.SpeedMBps * 1024 * 1024)
+	switch {
+	case seconds < 60:
+		remaining = fmt.Sprintf(updaterTr(showEn, "约 %.0f 秒", "About %.0f s"), math.Ceil(seconds))
+	case seconds < 3600:
+		remaining = fmt.Sprintf(updaterTr(showEn, "约 %.0f 分钟", "About %.0f min"), math.Ceil(seconds/60))
+	default:
+		remaining = fmt.Sprintf(updaterTr(showEn, "约 %.0f 小时", "About %.0f hr"), math.Ceil(seconds/3600))
+	}
+	return speed, remaining
+}
+
 func updaterModalTitle(snap updater.Snapshot, showEn bool) string {
 	switch snap.Status {
 	case updater.StatusReady:
 		return updaterTr(showEn, "新版本已就绪", "Update Ready")
-	case updater.StatusAvailable, updater.StatusDownloading, updater.StatusInstalling:
+	case updater.StatusDownloading:
+		if snap.Preparing {
+			return updaterTr(showEn, "正在准备更新…", "Preparing update…")
+		}
+		return updaterTr(showEn, "正在下载更新", "Downloading Update")
+	case updater.StatusAvailable, updater.StatusInstalling:
 		return updaterTr(showEn, "发现新版本", "Update Available")
 	case updater.StatusUpToDate:
 		return updaterTr(showEn, "已是最新版本", "Up to Date")
@@ -185,35 +277,11 @@ func updaterSignalStyle(
 	}
 }
 
-func (m *Manager) renderUpdaterModal(c *ui.Context) {
+func (m *Manager) renderUpdaterModal(c *ui.Context, snap updater.Snapshot) {
 	pal := theme.Ocean()
 	uPal := pal.UpdaterColors()
 	open := true
 	showEn := theme.IsEn()
-
-	var snap updater.Snapshot
-	switch {
-	case m.updaterPreview != nil:
-		snap = *m.updaterPreview
-	case m.Updater != nil:
-		snap = m.Updater.Snapshot()
-	default:
-		cur := updater.CurrentVersion()
-		st := m.currentState()
-		snap = updater.Snapshot{
-			Status:           updater.StatusUpToDate,
-			CurrentVersion:   cur,
-			LatestVersion:    cur,
-			SourceMode:       updater.NormalizeSourceMode(st.UpdateSource),
-			ReleaseChannel:   updater.NormalizeReleaseChannel(st.UpdateChannel),
-			InstalledChannel: updater.BuildReleaseChannel(),
-			ViewMode:         updater.ViewMerged,
-			Notes: updater.AggregatedNotes{
-				FromVersion: cur,
-				ToVersion:   cur,
-			},
-		}
-	}
 
 	if snap.Status == updater.StatusDownloading || snap.Status == updater.StatusInstalling {
 		m.updaterSourceMenu.Open = false
@@ -259,7 +327,7 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 				})
 
 				ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0).Children(func() {
-					if snap.Notes.VersionCount > 1 {
+					if snap.Status != updater.StatusDownloading && snap.Notes.VersionCount > 1 {
 						isByVer := snap.ViewMode == updater.ViewByVersion
 						toggleIc := icons.History
 						toggleTip := updaterTr(showEn, "按版本查看", "By Version")
@@ -386,7 +454,9 @@ func (m *Manager) renderUpdaterModal(c *ui.Context) {
 					renderTaggedHangingList(c, tagged, snap.Notes.VersionCount > 1, showEn, pal)
 				})
 			}
-			if glassShell {
+			if snap.Status == updater.StatusDownloading {
+				renderUpdaterDownloadProgress(c, snap, showEn, pal)
+			} else if glassShell {
 				ui.Column(c.Key("updater-notes-wrap")).FillWidth().MinWidth(0).Clip().Children(func() {
 					renderNotes()
 					renderGlassScrollEdges(c, "updater-notes-edge", &m.updaterScroll, pal.Glass(false).ModalBG)
@@ -586,37 +656,28 @@ func (m *Manager) renderUpdaterFooter(
 ) {
 	switch snap.Status {
 	case updater.StatusDownloading:
-		ui.Row(c.Key("updater-footer-downloading")).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			abortBtn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
+		ui.Row(c.Key("updater-footer-downloading")).FillWidth().Justify(ui.End).Children(func() {
+			cancel := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 				ID:       "updater-abort-download",
-				Label:    updaterTr(showEn, "取消", "Cancel"),
+				Label:    updaterTr(showEn, "取消下载", "Cancel Download"),
 				Style:    internalui.ButtonGhost,
 				Height:   theme.HeightLarge,
 				PaddingX: theme.Space12,
 			})
-			if abortBtn.Clicked() && m.Updater != nil {
+			if cancel.Clicked() && m.updaterPreview == nil && m.Updater != nil {
 				m.Updater.CancelDownload()
 			}
-
-			var label, speed string
-			pct := float32(snap.Percent)
-			if snap.Preparing {
-				label = updaterTr(showEn, "正在准备更新…", "Preparing update…")
-				pct = 100
-			} else {
-				label = fmt.Sprintf("%s %d%%", updaterTr(showEn, "下载中", "Downloading"), snap.Percent)
-				if snap.SpeedMBps > 0.05 {
-					speed = fmt.Sprintf("%.1f MB/s", snap.SpeedMBps)
-				}
-			}
-			renderUpdaterProgressButton(c, label, speed, pct, pal, uPal, false)
 		})
 
 	case updater.StatusInstalling:
-		ui.Row(c.Key("updater-footer-installing")).FillWidth().AlignItems(ui.Center).Children(func() {
-			label := updaterTr(showEn, "正在保存笔记并重启…", "Saving notes and restarting…")
-			renderUpdaterProgressButton(c, label, "", 100, pal, uPal, true)
+		label := updaterTr(showEn, "正在保存笔记并重启…", "Saving notes and restarting…")
+		track := ui.Box(c.Key("updater-progress-track")).FillWidth().Height(theme.HeightLarge).
+			Radius(theme.RadiusMD).Background(uPal.ProgressFill).Center().Role(ui.RoleProgress).Label(label)
+		track.Children(func() {
+			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine().Ellipsis("…")
 		})
+		internalui.Probe(track, "updater-progress-track")
 
 	case updater.StatusReady:
 		ui.Row(c.Key("updater-footer-ready")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
@@ -839,76 +900,40 @@ func renderUpdaterAvailablePrimaryButton(c *ui.Context, m *Manager, snap updater
 	}
 	btn := internalui.ActionButtonWithOptions(c, internalui.ActionButtonOptions{
 		ID:       "updater-submit",
-		Label:    updaterTr(showEn, "立即更新", "Update Now"),
+		Label:    updaterTr(showEn, "下载更新", "Download Update"),
 		Style:    internalui.ButtonPrimary,
 		Height:   theme.HeightLarge,
 		PaddingX: theme.Space12,
 	})
-	if btn.Clicked() && m.Updater != nil {
-		m.Updater.StartDownload()
+	if btn.Clicked() && m.updaterPreview == nil {
+		m.startUpdaterDownload(c)
 	}
 }
 
-func renderUpdaterProgressButton(
-	c *ui.Context,
-	label string,
-	trailing string,
-	pct float32,
-	pal theme.Palette,
-	uPal theme.UpdaterPalette,
-	fillWidth bool,
-) {
-	pct = max(0, min(pct, 100))
-	a11yLabel := label
-	if trailing != "" {
-		a11yLabel = label + " · " + trailing
+func renderUpdaterDownloadProgress(c *ui.Context, snap updater.Snapshot, showEn bool, pal theme.Palette) {
+	percent := fmt.Sprintf("%d%%", snap.Percent)
+	sizes := formatMegabytes(snap.DownloadedBytes)
+	if snap.TotalBytes > 0 {
+		sizes += " / " + formatMegabytes(snap.TotalBytes)
 	}
-	track := ui.Box(c.Key("updater-progress-track")).
-		Height(theme.HeightLarge).Radius(theme.RadiusMD).Clip().
-		Disabled(true).DimDisabled(false).
-		Role(ui.RoleProgress).Label(a11yLabel)
-	if theme.GlassShellEnabled() {
-		internalui.GlassControlSurface(track, false, false, false)
-	} else {
-		track.Background(uPal.ProgressTrack)
+	metrics := []string{sizes}
+	speed, remaining := UpdaterDownloadRate(snap, showEn)
+	if speed != "" {
+		metrics = append(metrics, speed)
 	}
-	if fillWidth {
-		track.FillWidth()
-	} else {
-		track.Grow(1).MinWidth(0)
+	if remaining != "" {
+		metrics = append(metrics, remaining)
 	}
-	renderRow := func(inFill bool, fg ui.Color) {
-		row := ui.Row(c).Absolute().Left(0).Top(0).Bottom(0).PaddingX(theme.Space12)
-		if inFill {
-			// The clip is pct% of the track, but both text layers use the full track width.
-			row.WidthPercent(100 * 100 / pct)
-		} else {
-			row.Right(0)
-		}
-		if trailing == "" {
-			row.Center().Children(func() {
-				ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…")
-			})
-			return
-		}
-		row.Justify(ui.SpaceBetween).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(fg).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-			ui.Text(c, trailing).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				FontWeight(theme.WeightControl).TextColor(fg).Shrink(0).SingleLine()
+	ui.Column(c.Key("updater-download-details")).FillWidth().PaddingX(theme.Space20).Gap(theme.Space8).Children(func() {
+		bar := internalui.ProgressBar(c, "updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
+		internalui.Probe(bar, "updater-progress-track")
+		ui.Row(c).FillWidth().Gap(theme.Space12).Justify(ui.SpaceBetween).Children(func() {
+			ui.Text(c, strings.Join(metrics, " · ")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).MinWidth(0)
+			ui.Text(c, percent).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
 		})
-	}
-	track.Children(func() {
-		renderRow(false, pal.Text)
-		if pct > 0 {
-			ui.Box(c.Key("updater-progress-fill")).Absolute().Left(0).Top(0).Bottom(0).
-				WidthPercent(pct).Background(uPal.ProgressFill).Clip().Children(func() {
-				renderRow(true, pal.AccentText)
-			})
-		}
 	})
-	internalui.Probe(track, "updater-progress-track")
 }
 
 func (m *Manager) openUpdaterDiagnosticsFeedback(snap updater.Snapshot, showEn bool) {

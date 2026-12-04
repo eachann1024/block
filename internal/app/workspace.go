@@ -7329,7 +7329,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		if aiImmersive {
 			w.tabMenu.Close()
 		} else {
-			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := w.brandUpdateHint()
+			updateSnap := w.modals.UpdaterSnapshot()
+			brandHasUpdate, brandUpdateChecking, brandUpdateTip, brandUpdateMenuLabel, brandUpdateHint := brandUpdateHint(updateSnap)
 			tbIconPack := w.pluginSidebarFileIconPack()
 			tbNBIcon := w.pluginNotebookIcon(activeNB)
 			tbNBPicker := activeNB != "" && tbIconPack != nil && tbIconPack.Picker
@@ -7601,6 +7602,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				UpdateTooltip:   brandUpdateTip,
 				UpdateMenuLabel: brandUpdateMenuLabel,
 				UpdateHint:      brandUpdateHint,
+				Update:          updateSnap,
+				OnInstallUpdate: func() {
+					if w.updater != nil {
+						w.updater.InstallNow()
+					}
+				},
 				OnOpenUpdater: func() {
 					// OpenUpdater already initiates a check when StatusIdle; only force a
 					// manual refresh if the updater was already settled at UpToDate/Error.
@@ -8684,11 +8691,7 @@ func (w *Workspace) setPluginToolbarPosition(pos string) bool {
 
 // brandUpdateHint reports whether the titlebar brand mark should carry the update dot,
 // whether an update check is currently in flight, and concise labels for tooltip & menu.
-func (w *Workspace) brandUpdateHint() (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
-	if w.updater == nil {
-		return false, false, "", "", ""
-	}
-	snap := w.updater.Snapshot()
+func brandUpdateHint(snap updater.Snapshot) (hasUpdate, checking bool, tip, menuLabel, menuHint string) {
 	if snap.Status == updater.StatusChecking {
 		return false, true, "", theme.Tr("正在检查更新…", "Checking for Updates…"), ""
 	}
@@ -8701,25 +8704,18 @@ func (w *Workspace) brandUpdateHint() (hasUpdate, checking bool, tip, menuLabel,
 	}
 	switch snap.Status {
 	case updater.StatusDownloading:
-		return true, false,
-			fmt.Sprintf(theme.Tr("正在下载 %s · %d%%", "Downloading %s · %d%%"), nonEmptyOr(ver, theme.Tr("更新", "update")), snap.Percent),
-			theme.Tr("正在下载更新", "Downloading Update"),
-			fmt.Sprintf("%d%%", snap.Percent)
+		return false, false, "", theme.Tr("正在下载更新", "Downloading Update"), fmt.Sprintf("%d%%", snap.Percent)
 	case updater.StatusInstalling:
-		return true, false,
-			theme.Tr("正在保存笔记并重启…", "Saving notes and restarting…"),
-			theme.Tr("正在重启安装…", "Restarting to Install…"),
-			""
+		return false, false, "", theme.Tr("正在重启安装…", "Restarting to Install…"), ""
 	case updater.StatusReady:
-		return true, false,
-			fmt.Sprintf(theme.Tr("新版本 %s 已就绪", "Update %s is ready"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
-			theme.Tr("新版本已就绪", "Update Ready"),
-			ver
-	default:
+		return false, false, "", theme.Tr("新版本已就绪", "Update Ready"), ver
+	case updater.StatusAvailable:
 		return true, false,
 			fmt.Sprintf(theme.Tr("发现新版本 %s", "Update %s available"), nonEmptyOr(ver, theme.Tr("更新", "update"))),
 			theme.Tr("发现新版本", "Update Available"),
 			ver
+	default:
+		return false, false, "", "", ""
 	}
 }
 

@@ -392,8 +392,16 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.Frame()
 			tt.Advance(20 * time.Millisecond)
 		}
-	case "updater-ready", "updater-downloading", "updater-installing", "updater-error", "updater-versions", "updater-ready-en", "updater-source-menu":
-		if scene == "updater-ready-en" {
+	case "updater-titlebar-downloading", "updater-titlebar-preparing", "updater-titlebar-ready", "updater-titlebar-installing",
+		"updater-titlebar-downloading-solid", "updater-titlebar-ready-solid":
+		if strings.HasSuffix(scene, "-solid") {
+			theme.SetActiveSkin("scene-shot", &theme.ThemeSkinSpec{ShellStyle: "solid"})
+			defer theme.ClearActiveSkin("scene-shot")
+		}
+		status := strings.TrimSuffix(strings.TrimPrefix(scene, "updater-titlebar-"), "-solid")
+		ws.Modals().SetUpdaterPreview(updaterShotSnapshot("updater-"+status, ""), false)
+	case "updater-ready", "updater-downloading", "updater-installing", "updater-error", "updater-versions", "updater-ready-en", "updater-downloading-en", "updater-source-menu":
+		if strings.HasSuffix(scene, "-en") {
 			theme.SetLanguage(model.LangEn)
 		}
 		ws.Modals().OpenUpdaterPreview(updaterShotSnapshot(scene, filepath.Join(dataDir, "logs", "updater-install.log")))
@@ -408,7 +416,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-source-menu)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()
@@ -540,12 +548,18 @@ func updaterShotSnapshot(scene, logPath string) updater.Snapshot {
 		Notes:          notes,
 	}
 	switch scene {
-	case "updater-downloading":
+	case "updater-downloading", "updater-downloading-en":
 		snap.Status = updater.StatusDownloading
 		snap.Percent = 42
-		snap.SpeedMBps = 3.1
+		snap.SpeedMBps = 0.6
 		snap.DownloadedBytes = 5_637_144
 		snap.TotalBytes = 13_421_772
+	case "updater-preparing":
+		snap.Status = updater.StatusDownloading
+		snap.Preparing = true
+		snap.Percent = 100
+		snap.DownloadedBytes = 13_421_772
+		snap.TotalBytes = snap.DownloadedBytes
 	case "updater-installing":
 		snap.Status = updater.StatusInstalling
 		snap.Percent = 100

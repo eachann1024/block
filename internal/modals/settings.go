@@ -255,11 +255,12 @@ type Manager struct {
 	exportErr         string
 
 	// Updater modal state.
-	Updater           *updater.Service
-	updaterOpen       bool
-	updaterScroll     ui.ScrollState
-	updaterSourceMenu internalui.DropdownSelectState
-	updaterPreview    *updater.Snapshot
+	Updater              *updater.Service
+	updaterOpen          bool
+	updaterScroll        ui.ScrollState
+	updaterSourceMenu    internalui.DropdownSelectState
+	updaterPreview       *updater.Snapshot
+	updaterProgressCheck time.Time
 }
 
 // NewManager creates a modal and settings manager bound to `dataDir` and `host`.

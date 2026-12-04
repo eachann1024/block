@@ -15,6 +15,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -293,7 +294,9 @@ type TitlebarProps struct {
 	UpdateTooltip     string
 	UpdateMenuLabel   string
 	UpdateHint        string
+	Update            updater.Snapshot
 	OnOpenUpdater     func()
+	OnInstallUpdate   func()
 	OnOpenPluginStore func()
 	OnOpenAbout       func()
 }
@@ -558,6 +561,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				if p.RenderSettingsTrailing != nil {
 					p.RenderSettingsTrailing(c)
 				}
+				renderTitlebarUpdate(c, p)
 				if !p.SidebarWide {
 					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 						ID:          "settings-back",
@@ -835,7 +839,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 		// 3. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {
-			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide
+			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide || showTitlebarUpdate(p.Update.Status)
 			if hasTrailing {
 				rightCap := blockui.GlassToolbarCapsuleSurface(
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
@@ -844,6 +848,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					if p.RenderSettingsTrailing != nil {
 						p.RenderSettingsTrailing(c)
 					}
+					renderTitlebarUpdate(c, p)
 					if !p.SidebarWide {
 						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 							ID:          "settings-back",

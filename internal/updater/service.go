@@ -1230,21 +1230,20 @@ func (s *Service) checkAsyncInternal(manual bool, onDone func(), retestGen uint6
 	}()
 }
 
-// StartDownload downloads and verifies the available update in the background.
-func (s *Service) StartDownload() {
+// StartDownload starts downloading and verifying the update and reports whether it started.
+func (s *Service) StartDownload() bool {
 	if os.Getenv("BLOCK_MOCK_UPDATE") == "1" {
-		s.runMockDownload()
-		return
+		return s.runMockDownload()
 	}
 
 	s.mu.Lock()
 	if s.downloadRunning || s.installRunning || s.status == StatusReady {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	if s.latestEntry == nil || s.cfg.DataDir == "" {
 		s.mu.Unlock()
-		return
+		return false
 	}
 	if s.targetAsset == nil {
 		ver := s.latestEntry.Version
@@ -1259,7 +1258,7 @@ func (s *Service) StartDownload() {
 		s.mu.Unlock()
 		logError("download.missing_platform_asset", "version", ver, "os", runtime.GOOS, "arch", runtime.GOARCH)
 		s.notify()
-		return
+		return false
 	}
 	entry := *s.latestEntry
 	asset := *s.targetAsset
@@ -1392,6 +1391,7 @@ func (s *Service) StartDownload() {
 		s.mu.Unlock()
 		s.notify()
 	}()
+	return true
 }
 
 // InstallNow flushes workspace state and performs atomic in-place replacement & relaunch.
@@ -1564,12 +1564,14 @@ func (s *Service) installMockUpdate() {
 	s.mu.Unlock()
 }
 
-func (s *Service) runMockDownload() {
+func (s *Service) runMockDownload() bool {
 	s.mu.Lock()
-	if s.downloadRunning {
+	if s.downloadRunning || s.installRunning || s.status == StatusReady {
 		s.mu.Unlock()
-		return
+		return false
 	}
+	s.downloadGen++
+	dlGen := s.downloadGen
 	s.downloadRunning = true
 	s.status = StatusDownloading
 	tot := int64(13_421_772)
@@ -1584,7 +1586,7 @@ func (s *Service) runMockDownload() {
 		for step := 1; step <= 10; step++ {
 			time.Sleep(80 * time.Millisecond)
 			s.mu.Lock()
-			if !s.downloadRunning {
+			if !s.downloadRunning || dlGen != s.downloadGen {
 				s.mu.Unlock()
 				return
 			}
@@ -1594,10 +1596,15 @@ func (s *Service) runMockDownload() {
 			s.notify()
 		}
 		s.mu.Lock()
+		if !s.downloadRunning || dlGen != s.downloadGen {
+			s.mu.Unlock()
+			return
+		}
 		s.downloadRunning = false
 		s.speedMBps = 0
 		s.status = StatusReady
 		s.mu.Unlock()
 		s.notify()
 	}()
+	return true
 }

@@ -1291,7 +1291,7 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	availSnap := updaterTestSnapshot()
 	availSnap.Status = updater.StatusAvailable
 	renderSnap(availSnap)
-	if !tt.HasText("发现新版本") || !tt.HasText("v1.0.940 → v1.0.942") || !tt.HasText("稍后") || !tt.HasText("立即更新") {
+	if !tt.HasText("发现新版本") || !tt.HasText("v1.0.940 → v1.0.942") || !tt.HasText("稍后") || !tt.HasText("下载更新") {
 		t.Fatalf("expected Available InPlace actions and version arrow, texts=%v", tt.Texts())
 	}
 	if err := tt.Click("稍后"); err != nil {
@@ -1322,9 +1322,11 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	dlSnap := updaterTestSnapshot()
 	dlSnap.Status = updater.StatusDownloading
 	dlSnap.Percent = 42
+	dlSnap.DownloadedBytes = 42 * 1024 * 1024
+	dlSnap.TotalBytes = 100 * 1024 * 1024
 	dlSnap.SpeedMBps = 3.1
 	renderSnap(dlSnap)
-	if !tt.HasText("下载中 42% · 3.1 MB/s") || !tt.HasText("取消") {
+	if !tt.HasText("42%") || !tt.HasText("42.0 MB / 100.0 MB · 3.1 MB/s · 约 19 秒") || !tt.HasText("取消下载") {
 		t.Fatalf("expected Downloading progress and cancel, texts=%v", tt.Texts())
 	}
 	if _, ok := internalui.TargetBounds("updater-source-btn"); ok {
@@ -1352,15 +1354,16 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	m.OpenUpdater()
 	internalui.ClearTargets()
 	tt.Frame()
-	if err := tt.Click("立即更新"); err != nil {
+	if err := tt.Click("下载更新"); err != nil {
 		t.Fatal(err)
 	}
-	if svc.Snapshot().Status != updater.StatusDownloading {
-		t.Fatalf("expected StatusDownloading after clicking '立即更新', got %q", svc.Snapshot().Status)
+	if svc.Snapshot().Status != updater.StatusDownloading || m.IsUpdaterOpen() {
+		t.Fatalf("expected background download, got status %q, modal open %v", svc.Snapshot().Status, m.IsUpdaterOpen())
 	}
+	m.OpenUpdater()
 	internalui.ClearTargets()
 	tt.Frame()
-	if err := tt.Click("取消"); err != nil {
+	if err := tt.Click("取消下载"); err != nil {
 		t.Fatal(err)
 	}
 	if svc.Snapshot().Status != updater.StatusAvailable {
@@ -1507,7 +1510,7 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 				}
 			}
 			if abortRect, hasAbort := targets["updater-abort-download"]; hasAbort {
-				if progRect, hasProg := targets["updater-progress-track"]; hasProg && abortRect.X+abortRect.W > progRect.X+eps {
+				if progRect, hasProg := targets["updater-progress-track"]; hasProg && progRect.Y+progRect.H > abortRect.Y+eps {
 					t.Fatalf("%s (vpW=%d): updater-abort-download %+v overlaps updater-progress-track %+v", sc.name, vpW, abortRect, progRect)
 				}
 			}
