@@ -1147,24 +1147,50 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 			p.State.CancelRename()
 			c.Invalidate()
 		}
+		// Mirror the normal row's padding, gap, chevron and icon box so the
+		// label does not jump sideways when entering or leaving rename.
+		renamePickerOn := p.FileIconPack != nil && p.FileIconPack.Picker && p.OnSetFileIcon != nil && sidebarRelPath(p.ActiveNotebook, entry.Path) != ""
+		renamePad, renameGap := indent, theme.Space6
+		if renamePickerOn {
+			renameGap = theme.Space4
+			if !entry.IsDir {
+				renamePad = max(indent-3, theme.Space4)
+			}
+		}
 		c.Key("tree-rename:" + entry.Path)
-		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, indent).Gap(theme.Space6).AlignItems(ui.Center)
+		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, renamePad).Gap(renameGap).AlignItems(ui.Center)
 		if glassShell {
 			blockui.GlassControlSurface(box, false, false, false).Radius(theme.RadiusListG).Border(0.5, pal.Accent)
 		} else {
 			box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Accent)
 		}
 		box.Children(func() {
-			rel := sidebarRelPath(p.ActiveNotebook, entry.Path)
-			if customIcon, ok := p.FileIcons[rel]; ok {
-				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconRow,
-					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Accent, false), true)
-			} else {
-				glyph := icons.FileIconOrDefault(filepath.Base(entry.Path))
-				if entry.IsDir {
-					glyph = icons.FolderIcon(filepath.Base(entry.Path), r.Expanded)
+			if entry.IsDir {
+				chev := ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center()
+				if r.Expanded {
+					chev.Rotate(90)
 				}
-				icons.DrawAnimated(c, glyph, theme.IconRow, pal.DuoIconColors(pal.Accent), true)
+				chev.Children(func() {
+					icons.DrawAnimated(c, icons.TbChevronRight, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), true)
+				})
+			}
+			drawIcon := func() {
+				rel := sidebarRelPath(p.ActiveNotebook, entry.Path)
+				if customIcon, ok := p.FileIcons[rel]; ok {
+					pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconRow,
+						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Accent, false), true)
+				} else {
+					glyph := icons.FileIconOrDefault(filepath.Base(entry.Path))
+					if entry.IsDir {
+						glyph = icons.FolderIcon(filepath.Base(entry.Path), r.Expanded)
+					}
+					icons.DrawAnimated(c, glyph, theme.IconRow, pal.DuoIconColors(pal.Accent), true)
+				}
+			}
+			if renamePickerOn {
+				ui.Box(c).Size(theme.IconButtonBox, theme.IconButtonBox).Shrink(0).Center().Children(drawIcon)
+			} else {
+				drawIcon()
 			}
 			c.Key("tree-rename-input")
 			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).TextColor(pal.Text).
