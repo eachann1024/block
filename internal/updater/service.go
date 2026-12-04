@@ -1584,7 +1584,7 @@ func (s *Service) runMockDownload() bool {
 
 	go func() {
 		for step := 1; step <= 10; step++ {
-			time.Sleep(80 * time.Millisecond)
+			time.Sleep(time.Second)
 			s.mu.Lock()
 			if !s.downloadRunning || dlGen != s.downloadGen {
 				s.mu.Unlock()
