@@ -458,7 +458,8 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 						s.runSearch()
 					}
 				},
-				onClose: s.Hide,
+				onClose:    s.Hide,
+				dragWindow: true,
 			},
 		)
 		renderSearchBodyView(
@@ -475,7 +476,6 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				s.openHit(idx)
 			},
 		)
-		renderSearchFooter(c, pal, true)
 	})
 
 	if scopeTrigger.Valid() {

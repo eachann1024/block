@@ -1,0 +1,212 @@
+package modals
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"block/internal/files"
+	"block/internal/model"
+	"block/internal/theme"
+	internalui "block/internal/ui"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	searchSplitHeight        float32 = 392 // 有结果时 App 内搜索框结果区的高度（加输入框约 444）
+	searchListWidthDialog    float32 = 240
+	searchListWidthWindow    float32 = 256
+	searchPreviewMinCardW    float32 = 560 // 比这窄就只留列表，不放预览
+	searchPreviewMaxBytes            = 2 << 20
+	searchPreviewMaxExcerpts         = 6
+	searchPreviewLineCap             = 480
+)
+
+// searchExcerpt 是预览里的一段：文件里命中的一整行（太长时截取命中附近）。
+// line 为 0 表示只有标题命中，这段是笔记开头。
+type searchExcerpt struct {
+	line  int
+	text  string
+	marks [][2]int
+}
+
+// searchPreview 缓存当前选中结果的预览，换选中项或改关键词才重新读文件。
+type searchPreview struct {
+	key      string
+	excerpts []searchExcerpt
+	lines    int // 文件里命中的行数
+}
+
+func (st *searchPaletteState) previewFor(hit model.SearchHit, query string) *searchPreview {
+	key := hit.Path + "\x00" + strings.TrimSpace(query) + "\x00" + strconv.Itoa(hit.Line)
+	if st.preview.key != key {
+		st.preview = buildSearchPreview(hit, query)
+		st.preview.key = key
+		st.previewScroll.X, st.previewScroll.Y = 0, 0
+	}
+	return &st.preview
+}
+
+func buildSearchPreview(hit model.SearchHit, query string) searchPreview {
+	q := strings.TrimSpace(query)
+	var pv searchPreview
+	if q != "" {
+		if info, err := os.Stat(hit.Path); err == nil && info.Size() <= searchPreviewMaxBytes {
+			if raw, err := os.ReadFile(hit.Path); err == nil && utf8.Valid(raw) {
+				for i, line := range strings.Split(string(raw), "\n") {
+					line = strings.TrimRight(line, "\r")
+					marks := files.FindBodyHighlights(line, q)
+					if len(marks) == 0 {
+						continue
+					}
+					pv.lines++
+					if len(pv.excerpts) < searchPreviewMaxExcerpts {
+						text, m := clipPreviewLine(line, marks)
+						pv.excerpts = append(pv.excerpts, searchExcerpt{line: i + 1, text: text, marks: m})
+					}
+				}
+			}
+		}
+	}
+	if len(pv.excerpts) == 0 && strings.TrimSpace(hit.Snippet) != "" {
+		text, m := clipPreviewLine(hit.Snippet, files.FindBodyHighlights(hit.Snippet, q))
+		pv.excerpts = []searchExcerpt{{line: hit.Line, text: text, marks: m}}
+		if hit.Line > 0 {
+			pv.lines = 1
+		}
+	}
+	return pv
+}
+
+// clipPreviewLine 去掉行首空白；行太长时只留命中附近一段，前后补「…」。
+func clipPreviewLine(line string, marks [][2]int) (string, [][2]int) {
+	trimmed := strings.TrimLeft(line, " \t")
+	shift := len(line) - len(trimmed)
+	start, end := 0, len(trimmed)
+	if len(trimmed) > searchPreviewLineCap {
+		first := 0
+		if len(marks) > 0 {
+			first = max(marks[0][0]-shift, 0)
+		}
+		start = max(first-searchPreviewLineCap/4, 0)
+		for start > 0 && !utf8.RuneStart(trimmed[start]) {
+			start--
+		}
+		end = min(start+searchPreviewLineCap, len(trimmed))
+		for end < len(trimmed) && !utf8.RuneStart(trimmed[end]) {
+			end--
+		}
+	}
+	prefix, suffix := "", ""
+	if start > 0 {
+		prefix = "…"
+	}
+	if end < len(trimmed) {
+		suffix = "…"
+	}
+	text := prefix + trimmed[start:end] + suffix
+	off := shift + start - len(prefix)
+	var out [][2]int
+	for _, r := range marks {
+		s, e := r[0]-off, r[1]-off
+		lo, hi := len(prefix), len(prefix)+end-start
+		s, e = max(s, lo), min(e, hi)
+		if s < e {
+			out = append(out, [2]int{s, e})
+		}
+	}
+	return text, out
+}
+
+func searchMatchCountText(n int) string {
+	if theme.IsEn() {
+		if n == 1 {
+			return "1 match"
+		}
+		return fmt.Sprintf("%d matches", n)
+	}
+	return fmt.Sprintf("%d 处", n)
+}
+
+// wrappedHighlight 是会自动换行的高亮文字，预览里用来完整显示命中的那一行。
+func wrappedHighlight(c *ui.Context, text string, marks [][2]int, size, lineH float32, weight int, fg, hl ui.Color) ui.Element {
+	el := ui.RichText(c, internalui.BuildHighlightSpans(text, marks, hl)...).
+		FontSize(size).FixedLineHeight(lineH).TextColor(fg).FillWidth().MinWidth(0)
+	if weight > 0 {
+		el.FontWeight(weight)
+	}
+	return el
+}
+
+// renderSearchPreview 是方案 B 右边的预览：标题、在哪、命中的几行完整显示并标出第几行，
+// 底部提示回车打开到哪一行。
+func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, bg, divider ui.Color) {
+	pv := st.previewFor(hit, query)
+	label := hit.Title
+	if label == "" {
+		label = searchFolderName(hit.Path)
+	}
+	info := meta.folder
+	switch {
+	case pv.lines > 0:
+		info = joinSearchMeta(info, searchMatchCountText(pv.lines))
+	case meta.titleMatch:
+		info = joinSearchMeta(info, theme.Tr("标题匹配", "Title match"))
+	}
+
+	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
+		Background(bg).BorderWidth(0, 0, 0, 0.5).BorderColor(divider)
+	internalui.Probe(pane, "search-preview")
+	pane.Children(func() {
+		scroll := internalui.Scroll(c.Key("search-preview-scroll"), &st.previewScroll).
+			FillWidth().Grow(1).MinHeight(0).
+			Padding(theme.Space16, theme.Space20, theme.Space12, theme.Space20).Gap(theme.Space12)
+		scroll.Children(func() {
+			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
+				wrappedHighlight(c, label, meta.titleMarks, theme.FontEditor, theme.LineTitle, theme.WeightTitle, pal.Text, pal.SearchHighlight)
+				if info != "" {
+					ui.Text(c, info).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+				}
+			})
+			for i, ex := range pv.excerpts {
+				ui.Column(c.Key(fmt.Sprintf("search-excerpt-%d", i))).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+					where := theme.Tr("开头", "Beginning")
+					if ex.line > 0 {
+						where = theme.Tr(fmt.Sprintf("第 %d 行", ex.line), fmt.Sprintf("Line %d", ex.line))
+					}
+					ui.Text(c, where).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine()
+					wrappedHighlight(c, ex.text, ex.marks, theme.FontBody, theme.LineBody, theme.WeightRegular, pal.Text, pal.SearchHighlight)
+				})
+			}
+			if pv.lines > len(pv.excerpts) {
+				more := pv.lines - len(pv.excerpts)
+				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			}
+		})
+		open := theme.Tr("打开", "Open")
+		if hit.Line > 0 {
+			open = theme.Tr(fmt.Sprintf("打开到第 %d 行", hit.Line), fmt.Sprintf("Open at line %d", hit.Line))
+		}
+		ui.Row(c.Key("search-preview-open")).FillWidth().Shrink(0).
+			Padding(theme.Space8, theme.Space20, theme.Space12, theme.Space20).
+			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			internalui.Keycap(c, "↵")
+			ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		})
+	})
+}
+
+func joinSearchMeta(a, b string) string {
+	switch {
+	case a == "":
+		return b
+	case b == "":
+		return a
+	}
+	return a + " · " + b
+}
