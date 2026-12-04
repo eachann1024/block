@@ -1193,7 +1193,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 				drawIcon()
 			}
 			c.Key("tree-rename-input")
-			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).TextColor(pal.Text).
+			inp := ui.TextInput(c, &p.State.RenameBuffer).Grow(1).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
 				BorderWidth(0).Background(ui.Transparent).Padding(0)
 			if glassShell {
 				inp.MinWidth(0)
