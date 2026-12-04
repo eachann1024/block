@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T10:14:49.882Z",
-  "latest_version": "1.0.1029",
-  "latest_tag": "v1.0.1029",
+  "updated_at": "2026-12-04T10:22:38.649Z",
+  "latest_version": "1.0.1030",
+  "latest_tag": "v1.0.1030",
   "releases": [
+    {
+      "version": "1.0.1030",
+      "tag": "v1.0.1030",
+      "published_at": "2026-12-04T10:22:37Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1030",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "搜索弹窗：背景遮罩改为系统式模糊效果，未输入时显示空状态图和 Tab 范围提示，输入框提示也已缩短。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search dialog: The backdrop now uses system-style blur, and the empty search state shows an illustration and a Tab scope hint; the input placeholder is shorter."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-macos-arm64.dmg",
+          "size": 25801655,
+          "sha256": "b506cd34dbcfbd2419bb0aa98cfc7ff77523418cdf5c236120f1cf623e44c8a8"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-macos-x64.dmg",
+          "size": 28082365,
+          "sha256": "299f3915b2264cd7137107d2030db7fd2dd33d8ec783be55f11abfb57dc959dd"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-windows-x64-setup.exe",
+          "size": 22992115,
+          "sha256": "f93fa5e1d9eff28b9d45f5e7b45eebcc35be632bf4593d46ab6f60f74e2b00c6"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-linux-x64.deb",
+          "size": 18064462,
+          "sha256": "9f5a4083317ebefb92cfa51596463e7400d6a4531dc40b43a1cbb3c2baa61cb4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1030/block-linux-x64.AppImage",
+          "size": 32721400,
+          "sha256": "bf87dfa1061b69812ad237f9602520edf37753d7b1e12f1e77ae301b19f3346c"
+        }
+      ]
+    },
     {
       "version": "1.0.1029",
       "tag": "v1.0.1029",
@@ -32,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-macos-arm64.dmg",
-          "size": 25793834,
-          "sha256": "68e2ddf016090f9b46a1c97bab7287c86d8027d7dd904b1af96953a5350b7137"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-macos-x64.dmg",
-          "size": 28079644,
-          "sha256": "6afcb5bc57448db89b842c710841821a8b4f2a2b253b856ebbaab8251c60554d"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-windows-x64-setup.exe",
-          "size": 22992390,
-          "sha256": "0e6891719a11700e4899a17de3eefe0dc63e429918fe979ed642ec5aeb431288"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-linux-x64.deb",
-          "size": 18062264,
-          "sha256": "0fe06adbe781b6963ab59c55ff493fe21c48c14a56ac22e9fd420a9b29fd81a1"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1029/block-linux-x64.AppImage",
-          "size": 32717304,
-          "sha256": "3c45468932b1b304669c7b05c93adf62e680534cd3b9cd3e1b9e5e490e2525fd"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1028",
@@ -1971,35 +1998,6 @@
           "Appearance: Users can pause window translucency, and the sidebar now defaults to minimal decoration."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.980",
-      "tag": "v1.0.980",
-      "published_at": "2026-11-28T06:17:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.980",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "主窗口：玻璃模式下的卡片不再显示细线边框。",
-          "编辑器：编辑器、大纲和插件中的待处理更改现在可以正确提交。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Window: Cards no longer show a hairline border in glass mode.",
-          "Editor: Pending changes in the editor, outline, and plugins are now committed correctly."
-        ],
         "other": []
       },
       "assets": []
