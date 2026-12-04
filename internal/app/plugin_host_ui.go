@@ -974,7 +974,8 @@ func (h *pluginHostUI) renderToast(c *ui.Context) {
 							if t.Action != nil && strings.TrimSpace(t.Action.Label) != "" {
 								actLabel = t.Action.Label
 							}
-							ui.Row(c).FillWidth().Margin(theme.Space4, 0, 0, 0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+							// The button reaches under the close button so its right edge lines up with ×.
+							ui.Row(c).FillWidth().Margin(theme.Space4, -(theme.HeightMicro+theme.Space10), 0, 0).AlignItems(ui.Center).Justify(ui.End).Children(func() {
 								btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 									ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
 									Label:       actLabel,
