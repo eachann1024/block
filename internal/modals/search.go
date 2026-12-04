@@ -27,6 +27,7 @@ const (
 	searchWindowHeight  float32 = 460
 	searchMinBodyHeight float32 = 96
 	searchEmptyHeight   float32 = 280
+	searchIdleHeight    float32 = 236
 	searchMaxBodyHeight float32 = 460
 	searchModalRadius   float32 = 12
 	searchHeaderHeight  float32 = 52
@@ -431,19 +432,9 @@ type searchPlaceholderSpec struct {
 }
 
 func (st *searchPaletteState) searchPlaceholderParts(active string) searchPlaceholderSpec {
-	if st.scopeFolder != "" {
-		return searchPlaceholderSpec{
-			prefix: theme.Tr("搜索标题与正文，按", "Search titles & content,"),
-			keycap: "Tab",
-			suffix: theme.Tr("搜全部", "for all"),
-		}
-	}
-	if st.currentNotebookScope(active) != "" {
-		return searchPlaceholderSpec{
-			prefix: theme.Tr("搜索全部，按", "Search all,"),
-			keycap: "Tab",
-			suffix: theme.Tr("切回当前", "for current"),
-		}
+	// Tab 怎么切范围写在未输入时的空状态里，输入框只留一句短提示。
+	if st.scopeFolder == "" && st.currentNotebookScope(active) != "" {
+		return searchPlaceholderSpec{prefix: theme.Tr("搜索全部笔记本", "Search all notebooks")}
 	}
 	return searchPlaceholderSpec{
 		prefix: theme.Tr("搜索标题与正文", "Search titles and content"),
@@ -955,6 +946,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				renderSearchBodyView(
 					c, pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
 					false, maxBodyH, m.SearchFn != nil,
+					m.searchActiveNotebookPath(),
 					m.widenSearchScope,
 					func(idx int) {
 						if !st.isResultFresh(m.searchQuery) {
@@ -1326,6 +1318,7 @@ func renderSearchBodyView(
 	fillHeight bool,
 	maxBodyH float32,
 	allowEmptyFoldersSearch bool,
+	activeNotebook string,
 	onSearchAll func(),
 	onOpenHit func(idx int),
 ) {
@@ -1361,10 +1354,7 @@ func renderSearchBodyView(
 		}
 	}
 	if !asked {
-		// 未输入时不预留结果区：弹窗只剩输入框，有结果再往下长。
-		if fillHeight {
-			renderSearchEmpty(c, pal, "", fillHeight, emptyH)
-		}
+		renderSearchIdle(c, pal, st, activeNotebook, fillHeight)
 		return
 	}
 	if len(hits) == 0 {
@@ -1483,6 +1473,55 @@ func renderSearchBodyView(
 	} else {
 		renderResults()
 	}
+}
+
+// renderSearchIdle 是还没输入时的空状态：一张「笔记 + 放大镜」小图、
+// 说明这次在哪搜，以及按 Tab 能换到哪。让搜索框看起来是一个完整的框，而不是一条。
+func renderSearchIdle(c *ui.Context, pal theme.Palette, st *searchPaletteState, activeNotebook string, fillHeight bool) {
+	title := theme.Tr("在全部笔记本里找", "Search every notebook")
+	tabHint := ""
+	if st.scopeFolder != "" {
+		title = theme.Tr("在「"+st.scopeLabel()+"」里找", "Search in "+st.scopeLabel())
+		tabHint = theme.Tr("改搜全部笔记本", "search all notebooks")
+	} else if cur := st.currentNotebookScope(activeNotebook); cur != "" {
+		tabHint = theme.Tr("只搜「"+searchFolderName(cur)+"」", "only "+searchFolderName(cur))
+	}
+
+	box := ui.Column(c.Key("search-idle")).FillWidth().MinWidth(0).
+		AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space12).
+		Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24).
+		Transition(internalui.SurfaceStageTransition())
+	if fillHeight {
+		box.Grow(1).MinHeight(0)
+	} else {
+		box.Height(searchIdleHeight)
+	}
+	internalui.Probe(box, "search-idle")
+	box.Children(func() {
+		const tile, badge float32 = 64, 30
+		ui.Box(c.Key("search-idle-art")).Size(tile+8, tile+8).Shrink(0).IgnoreInput(true).Children(func() {
+			ui.Box(c).Absolute().Left(0).Top(0).Size(tile, tile).
+				Radius(theme.RadiusXL).Background(pal.Shell).Center().Children(func() {
+				icons.Draw(c, icons.Note, theme.StoreEmptyIconGlyph, pal.DuoIconColors(pal.TextSecondary))
+			})
+			ui.Box(c).Absolute().Right(0).Bottom(0).Size(badge, badge).
+				Radius(badge/2).Background(pal.Menu).Border(1.5, pal.Shell).Center().Children(func() {
+				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.Accent))
+			})
+		})
+		ui.Column(c).AlignItems(ui.Center).Gap(theme.Space4).MinWidth(0).Children(func() {
+			ui.Text(c, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Text(c, theme.Tr("标题和正文都会搜到", "Matches titles and note content")).
+				FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		})
+		if tabHint != "" {
+			ui.Row(c.Key("search-idle-tab")).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+				internalui.Keycap(c, "Tab")
+				ui.Text(c, tabHint).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+			})
+		}
+	})
 }
 
 // renderSearchNotice 用一行说明代替整块空白，弹窗只长到刚好放下这一行。

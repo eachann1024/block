@@ -2,6 +2,7 @@ package ui
 
 import (
 	"block/internal/theme"
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -77,12 +78,35 @@ func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, bod
 // overlay. The renderer can retire each visual independently on dismissal.
 func ModalLayer(c *ui.Context, id string) ui.Element {
 	scrimMotion := ScrimFadeTransition()
+	pal := theme.Ocean()
 	ui.Box(c.Key(id + "-scrim")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-		Background(theme.Ocean().Scrim()).Transition(scrimMotion)
+		Material(scrimMaterial{blur: glass.Blur{Radius: theme.ScrimBlurRadius}, tint: pal.ScrimBlurTint(), flat: pal.Scrim()}).
+		Transition(scrimMotion)
 	layer := ui.Column(c.Key(id + "-layer")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
 		AlignItems(ui.Center).Modal().Transition(ModalSpringTransition())
 	ApplyUIFontFeatures(layer)
 	return layer
+}
+
+// scrimMaterial blurs the window behind a modal, the way macOS frosts what a
+// sheet or Spotlight floats over. With Reduce Transparency, or over a native
+// WebView whose pixels cannot be sampled, it falls back to the flat dim.
+type scrimMaterial struct {
+	blur glass.Blur
+	tint ui.Color
+	flat ui.Color
+}
+
+func (m scrimMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
+	if box.W <= 0 || box.H <= 0 {
+		return
+	}
+	if theme.GlassUsesOpaqueSurface(p.Preferences()) || overlapsWebViewHole(box) {
+		p.FillRadii(box, radii, m.flat)
+		return
+	}
+	m.blur.PaintMaterial(p, box, radii)
+	p.FillRadii(box, radii, m.tint)
 }
 
 // ModalBody wraps standard modal content with Space20 padding and Space16

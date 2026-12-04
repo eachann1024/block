@@ -867,15 +867,18 @@ func TestSearchTabTogglesCurrentAndAllWithShortcutPlaceholder(t *testing.T) {
 	if !cleanPathEqual(st.scopeFolder, nbCurrent) {
 		t.Fatalf("expected default scope to be current notebook %q, got %q", nbCurrent, st.scopeFolder)
 	}
-	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "搜索标题与正文，按", keycap: "Tab", suffix: "搜全部"}) {
+	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "搜索标题与正文"}) {
 		t.Fatalf("unexpected current-notebook placeholder parts: %+v", got)
 	}
-	if !tt.HasText("Tab") || !tt.HasText("搜全部") {
-		t.Fatalf("expected inline Tab keycap placeholder rendered, texts=%v", tt.Texts())
+	if !tt.HasText("Tab") || !tt.HasText("改搜全部笔记本") {
+		t.Fatalf("expected idle Tab hint rendered, texts=%v", tt.Texts())
 	}
 	if tt.HasText("全部文件夹") || tt.HasText("当前 / 全部") || tt.HasText("切换文件夹") ||
 		tt.HasText("输入关键词搜索标题与正文") || tt.HasText("输入关键词搜索全部笔记的标题与正文") {
 		t.Fatalf("did not expect legacy folder, footer Tab hint, or empty-query prompt text, texts=%v", tt.Texts())
+	}
+	if _, ok := internalui.TargetBounds("search-idle"); !ok {
+		t.Fatalf("expected idle empty state before typing")
 	}
 	if _, ok := internalui.TargetBounds("search-empty"); ok {
 		t.Fatalf("expected no reserved empty body before typing")
@@ -909,7 +912,7 @@ func TestSearchTabTogglesCurrentAndAllWithShortcutPlaceholder(t *testing.T) {
 	if got := st.scopeLabel(); got != "全部" {
 		t.Fatalf("expected All scope label '全部', got %q", got)
 	}
-	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "搜索全部，按", keycap: "Tab", suffix: "切回当前"}) {
+	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "搜索全部笔记本"}) {
 		t.Fatalf("unexpected All placeholder parts: %+v", got)
 	}
 
@@ -946,14 +949,14 @@ func TestSearchTabTogglesCurrentAndAllWithShortcutPlaceholder(t *testing.T) {
 	// English labels and fallback placeholder when no active notebook exists.
 	theme.SetLanguage(model.LangEn)
 	defer theme.SetLanguage(model.LangZh)
-	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "Search titles & content,", keycap: "Tab", suffix: "for all"}) {
+	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "Search titles and content"}) {
 		t.Fatalf("unexpected en current placeholder parts: %+v", got)
 	}
 	tt.Key(0, ui.KeyTab)
 	if got := st.scopeLabel(); got != "All" {
 		t.Fatalf("expected en All scope label 'All', got %q", got)
 	}
-	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "Search all,", keycap: "Tab", suffix: "for current"}) {
+	if got := st.searchPlaceholderParts(nbCurrent); got != (searchPlaceholderSpec{prefix: "Search all notebooks"}) {
 		t.Fatalf("unexpected en All placeholder parts: %+v", got)
 	}
 	if got := st.searchPlaceholderParts(""); got != (searchPlaceholderSpec{prefix: "Search titles and content"}) {

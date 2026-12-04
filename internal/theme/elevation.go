@@ -82,6 +82,20 @@ func (p Palette) Scrim() ui.Color {
 	return ui.RGBA(0x20, 0x24, 0x2c, 0.18)
 }
 
+// ScrimBlurRadius is how far the modal backdrop blurs what sits behind it,
+// like macOS sheets and Spotlight: the window stays readable as shape and
+// color, but its text no longer competes with the dialog.
+const ScrimBlurRadius float32 = 14
+
+// ScrimBlurTint is the light wash laid over the blurred backdrop. The blur
+// already separates the dialog, so it is much lighter than Scrim.
+func (p Palette) ScrimBlurTint() ui.Color {
+	if p.Dark {
+		return ui.RGBA(0, 0, 0, 0.26)
+	}
+	return ui.RGBA(0xf4, 0xf5, 0xf7, 0.22)
+}
+
 // LightboxScrim is the deeper dimming layer behind full-window media previews.
 func (p Palette) LightboxScrim() ui.Color {
 	if p.Dark {
