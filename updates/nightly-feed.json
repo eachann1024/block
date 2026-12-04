@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T01:00:01.076Z",
-  "latest_version": "1.0.1020",
-  "latest_tag": "v1.0.1020",
+  "updated_at": "2026-12-04T06:38:00.023Z",
+  "latest_version": "1.0.1021",
+  "latest_tag": "v1.0.1021",
   "releases": [
+    {
+      "version": "1.0.1021",
+      "tag": "v1.0.1021",
+      "published_at": "2026-12-04T06:37:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1021",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "侧边栏：重命名输入行的边距、箭头和图标盒现在与普通行对齐，切换时不再抖动。",
+          "侧边栏：重命名输入行的行高现在与普通行一致，文字不再上下跳动。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Sidebar: The rename input row now aligns its margins, arrow, and icon box with regular rows, preventing jitter when switching.",
+          "Sidebar: The rename input row now matches the height of regular rows, preventing text from shifting vertically."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-macos-arm64.dmg",
+          "size": 25764191,
+          "sha256": "6d2277d681e9e789b40ee474bc2906101d7615cf1423b67cb160269783a3bda0"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-macos-x64.dmg",
+          "size": 28055322,
+          "sha256": "f0075384e61003e10e6a7f0914332c32e7eed4d8144589d447b32b13dcaa1bb9"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-windows-x64-setup.exe",
+          "size": 22978557,
+          "sha256": "19246b54fcc629282564c27285823e24110d9e7fbeb84810b1a98aa2f80fbf5d"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-linux-x64.deb",
+          "size": 18069192,
+          "sha256": "097572c8ed40bfd086fec6c58275a1871a4a9d5421291788913991250de1006e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1021/block-linux-x64.AppImage",
+          "size": 32709112,
+          "sha256": "ee478d5e9e470abcd1f8fca3eeca07ea6f4be7be0fb74ee0c28de65b12d50ae7"
+        }
+      ]
+    },
     {
       "version": "1.0.1020",
       "tag": "v1.0.1020",
@@ -32,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-macos-arm64.dmg",
-          "size": 25763465,
-          "sha256": "5153fa688e651cf162c33d1524b5798f71d28355b3de2fccaf42b702627c1202"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-macos-x64.dmg",
-          "size": 28053531,
-          "sha256": "8023881b6f755e48d8bf0db8cd8d80ea895c549c6b23e5366278bb922870ee53"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-windows-x64-setup.exe",
-          "size": 22977221,
-          "sha256": "a8ebf04033011e27ac72f36c076bf334e585a1ef1b1d446809338c486944d3d7"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-linux-x64.deb",
-          "size": 18069782,
-          "sha256": "a918d129b7d276ab9d377784e3ab04920f98cc1d8c43ba6ea302c040ffd53e10"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1020/block-linux-x64.AppImage",
-          "size": 32709112,
-          "sha256": "be8fd55d67a2e765d5da27eac48e0af6d2e1686d59d282e6ab9ce07ea0fd4809"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1019",
@@ -2009,33 +2038,6 @@
           "Notebooks & Plugins: The app now verifies notebook root handles, limits plugin data deletion, and handles recovery more safely.",
           "Editor: The full editor backdrop now stays within the editor canvas and aligns with its border."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.971",
-      "tag": "v1.0.971",
-      "published_at": "2026-11-27T19:58:33Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.971",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "编辑器：支持将背景应用于整个窗口，同时保持浮层独立。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Editor: Users can apply a backdrop across the entire window while keeping overlays isolated."
-        ],
-        "improvements": [],
-        "fixes": [],
         "other": []
       },
       "assets": []
