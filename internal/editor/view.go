@@ -2362,8 +2362,15 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 	if glassShell {
 		cardRadius = theme.RadiusMenuG
 	}
+	// Frontmatter has no language to switch, so it skips the 34px header band and
+	// floats only a Copy button over its top-right corner on hover.
+	frontmatter := isFrontmatterBlock(idx, b)
+	padTop, padBottom := s.scale(34), s.scale(10)
+	if frontmatter {
+		padTop, padBottom = s.scale(12), s.scale(12)
+	}
 	card := ui.Column(c.Key("code-card")).FillWidth().Radius(cardRadius).
-		Background(pal.CodeBlockBG).Padding(s.scale(34), s.scale(12), s.scale(10), s.scale(12)).Gap(s.scale(8))
+		Background(pal.CodeBlockBG).Padding(padTop, s.scale(12), padBottom, s.scale(12)).Gap(s.scale(8))
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
 	if (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly) {
 		accent := pal.Accent
@@ -2469,6 +2476,9 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					if copyBtn.Clicked() {
 						c.Services().WriteClipboard(b.Code)
 						s.codeCopiedBlock = id
+					}
+					if frontmatter {
+						return
 					}
 
 					codeCols := pal.CodeBlock()

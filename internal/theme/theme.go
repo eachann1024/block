@@ -714,6 +714,11 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 	return base
 }
 
+// windowsCJKFonts leads with Microsoft YaHei UI: the same glyphs as Microsoft
+// YaHei with tighter vertical metrics, so Chinese doesn't sink below the Latin
+// baseline or loosen mixed lines.
+const windowsCJKFonts = "Microsoft YaHei UI, Microsoft YaHei"
+
 // DefaultUIFontStack is the chrome stack: sidebar, title bar, menus,
 // settings, and buttons. On macOS the native system font (SF Pro via system-ui)
 // leads with PingFang SC immediately following for CJK and fullwidth punctuation.
@@ -727,7 +732,7 @@ func DefaultUIFontStack() string {
 	case "js":
 		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "windows":
-		return DefaultUIFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return DefaultUIFontName + ", Segoe UI, " + windowsCJKFonts + ", Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
 		return DefaultUIFontName + ", " + DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
@@ -741,7 +746,7 @@ func DefaultEditorFontStack() string {
 	case "darwin", "js":
 		return DefaultEditorFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "windows":
-		return DefaultEditorFontName + ", Segoe UI, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return DefaultEditorFontName + ", " + windowsCJKFonts + ", Segoe UI, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
 		return DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
@@ -751,6 +756,11 @@ func DefaultEditorFontStack() string {
 // JetBrains Mono (which also supplies arrow, box-drawing, and geometric symbol
 // coverage before falling back to system monospace faces).
 func DefaultCodeFontStack() string {
+	if runtime.GOOS == "windows" {
+		// Without a CJK face in the list, Chinese in code falls to whatever the
+		// system locale picks (SimSun or a Japanese face on non-Chinese Windows).
+		return DefaultCodeFontName + ", Cascadia Mono, Consolas, " + windowsCJKFonts + ", monospace"
+	}
 	return DefaultCodeFontName + ", Menlo, Monaco, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
 }
 
