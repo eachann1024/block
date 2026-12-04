@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T07:39:29.129Z",
-  "latest_version": "1.0.1023",
-  "latest_tag": "v1.0.1023",
+  "updated_at": "2026-12-04T07:49:05.601Z",
+  "latest_version": "1.0.1024",
+  "latest_tag": "v1.0.1024",
   "releases": [
+    {
+      "version": "1.0.1024",
+      "tag": "v1.0.1024",
+      "published_at": "2026-12-04T07:49:05Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1024",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "编辑器：长文档和批注栏向上滚动时，不再因高度测量补偿而中断平滑滚动。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Editor: Height measurement compensation no longer interrupts smooth upward scrolling in long documents or the comments pane."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1024/block-macos-arm64.dmg",
+          "size": 25766848,
+          "sha256": "caf430ca2fe9d6012438d8acd0d021f6eb422cbd3a93e44f15cfabfe144e06b9"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1024/block-macos-x64.dmg",
+          "size": 28057408,
+          "sha256": "4df17eee01315b0a9bd630de7fd9f5d3cf683819224e62570c575468f501df7c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1024/block-windows-x64-setup.exe",
+          "size": 22983005,
+          "sha256": "8243f54b0d00bdfa26c40848ecf3ce658c9b45c75ea9de748705f6eb327154d4"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1024/block-linux-x64.deb",
+          "size": 18073646,
+          "sha256": "f740974c6e7d0875c16604303f4f35d24cf7787cf29112b878baad51c11d1487"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1024/block-linux-x64.AppImage",
+          "size": 32709112,
+          "sha256": "1ce358fc16b3cf9cf33a54a9768b1b33194cf8c7f1a5e51b3e87dce08beb8e9c"
+        }
+      ]
+    },
     {
       "version": "1.0.1023",
       "tag": "v1.0.1023",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-macos-arm64.dmg",
-          "size": 25766539,
-          "sha256": "bc27a0e57cbb6f801a746a46ab27a025abf7f0e7aa994ba25adaa3897295dc23"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-macos-x64.dmg",
-          "size": 28056937,
-          "sha256": "8aac998df9a106c34f00fe41d090c4483642661cfe759b7f37ffe696b3e9bbb3"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-windows-x64-setup.exe",
-          "size": 22980642,
-          "sha256": "a6ae33dedd08aff1cac2ef4c68873378cc364eeaa39af8b0c2f12858fe9f330b"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-linux-x64.deb",
-          "size": 18070476,
-          "sha256": "a475eb74b0e540118ce7cf6c3868a7de203bc58ba4b061e24fe1ceda92540365"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1023/block-linux-x64.AppImage",
-          "size": 32705016,
-          "sha256": "acd49c3bd3f63e6db93adb492f12c5f9ca2b1d65dc240410dae69b65ce275798"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1022",
@@ -1988,41 +2015,6 @@
           "Plugin API: Plugin file access now verifies the expected data directory and handles missing files more strictly.",
           "AI Chat: UI formatting breaks are preserved across CLI tool turns, with more robust fallback behavior.",
           "Mind Map: Escape now cancels as expected, shortcuts work across platforms, and modifier keys no longer get stuck while typing."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.974",
-      "tag": "v1.0.974",
-      "published_at": "2026-11-27T20:54:16Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.974",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "AI 对话：结构化回复在首轮对话中默认使用深度 UI。",
-          "导入导出：导出 HTML 和 DOCX 时会嵌入子集 TrueType 字体，支持 WOFF2 和 ODTTF 格式。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "思维导图：节点文字现在会在框内垂直居中。",
-          "插件页面：面包屑中的斜杠与文字现在会垂直对齐。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "AI Chat: Structured replies now use the deep UI by default on the first turn.",
-          "Import & Export: HTML and DOCX exports now embed subsets of TrueType fonts in WOFF2 or ODTTF format."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Mind Map: Node text is now vertically centered inside its box.",
-          "Plugin Page: The breadcrumb slash and text are now vertically aligned."
         ],
         "other": []
       },
