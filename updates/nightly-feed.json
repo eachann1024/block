@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T08:43:31.975Z",
-  "latest_version": "1.0.1027",
-  "latest_tag": "v1.0.1027",
+  "updated_at": "2026-12-04T09:52:19.624Z",
+  "latest_version": "1.0.1028",
+  "latest_tag": "v1.0.1028",
   "releases": [
+    {
+      "version": "1.0.1028",
+      "tag": "v1.0.1028",
+      "published_at": "2026-12-04T09:52:18Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1028",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "搜索弹窗：未输入内容时不再留白；无搜索结果时会显示一行提示，按回车可搜索所有笔记本。快捷键栏已移除，弹窗位置上移至距顶部 18% 处。",
+          "搜索弹窗：放大镜图标已移入玻璃外壳下方的输入框胶囊内。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search dialog: The dialog no longer leaves a blank area when the query is empty. When there are no results, it shows a one-line prompt, and pressing Enter searches all notebooks. The shortcut bar has been removed, and the dialog is positioned 18% from the top.",
+          "Search dialog: The magnifying glass icon now sits inside the input pill beneath the glass shell."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-macos-arm64.dmg",
+          "size": 25788943,
+          "sha256": "1f01ece5dc36eddab59b5eceb9a187c61573ba5628046b3feec25f17b7df48e9"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-macos-x64.dmg",
+          "size": 28063732,
+          "sha256": "109736a87ca18ae187ed286770e06ea620769bc6fb0af1c9d74df5cd5cfcb1d0"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-windows-x64-setup.exe",
+          "size": 22991451,
+          "sha256": "f585553421a0bf60bdf1173a1f66e1fdbce7fa29fae5c1c98c83a54374b38a48"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-linux-x64.deb",
+          "size": 18069896,
+          "sha256": "409b217328aba213e98249885576b0e7a1b564d57733d04b68d4cc84e0ea8f9c"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1028/block-linux-x64.AppImage",
+          "size": 32713208,
+          "sha256": "4e825e2a4b434593373d1be69a5ce97b3d14ab84bd5141855bf7fe4b995f27a3"
+        }
+      ]
+    },
     {
       "version": "1.0.1027",
       "tag": "v1.0.1027",
@@ -30,38 +90,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-macos-arm64.dmg",
-          "size": 25788274,
-          "sha256": "dc6dbf85a8cf06d6627aec53983b30e786f9c43c5b731204a5584c92bcde0bef"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-macos-x64.dmg",
-          "size": 28059945,
-          "sha256": "6371d5f2ff22b2896927bc4c1b87e15d4d9345ae87c16c9feb80bb959afe34a8"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-windows-x64-setup.exe",
-          "size": 22989377,
-          "sha256": "0f954b9a2fd0ac3b45e2852c8e4f6f3c4f655ee53419ef1f9e8b0af47e56662b"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-linux-x64.deb",
-          "size": 18075744,
-          "sha256": "0c2484f7cddb15687e2c61269cc893d9dfcc823241bb9bcff7b5953ccbbfbe5b"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1027/block-linux-x64.AppImage",
-          "size": 32721400,
-          "sha256": "4cabd563a0fdd8080e2fe9be67c8bbc45230a5e6c909c7e0495087db5dca17ac"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1026",
@@ -1968,39 +1997,6 @@
         "improvements": [],
         "fixes": [
           "Mind Map: The shortcut tutorial now opens only when clicked and no longer appears automatically at startup."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.978",
-      "tag": "v1.0.978",
-      "published_at": "2026-11-28T05:15:20Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.978",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "AI 对话：所有 AI 后端默认支持网页搜索和网页内容获取。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "思维导图：拖动框选时，节点选中高亮会实时更新。",
-          "思维导图：教程视频播放器会立即加载，可即时自动播放时长为 10.5 秒的高对比度教程。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "AI Chat: All AI backends now support web search and web fetching by default."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Mind Map: Node selection highlights now update live while you drag a marquee selection.",
-          "Mind Map: The tutorial video player is mounted immediately, enabling instant autoplay of the 10.5-second high-contrast tutorial."
         ],
         "other": []
       },
