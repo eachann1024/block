@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-05T09:04:52.617Z",
+  "updated_at": "2026-12-05T09:54:31.270Z",
   "latest_version": "1.0.1034",
   "latest_tag": "v1.0.1034",
   "releases": [
@@ -1092,13 +1092,38 @@
       "tag": "v1.0.1005",
       "published_at": "2026-12-02T08:16:10Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1005",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
-        "improvements": [],
-        "fixes": [],
+        "improvements": [
+          "浮层：应用内浮层的透明度、模糊、底色和描边现在保持一致。",
+          "标签栏：外部文件现在通过标签上的「文件位置」按钮查看路径，顶部路径条已移除。",
+          "侧栏与 AI 对话：面板现在使用原生动效，侧栏与全屏 AI 之间可通过共享元素过渡。",
+          "菜单与浮层：展开时会从略小且带模糊的状态弹出，收起时会缩小并淡出。",
+          "侧边面板：插件面板在唤起或重新挂载时现在也会以原生动效展开。",
+          "编辑器：浮层恢复真实毛玻璃效果，分组卡片留有间距，更多界面适配了玻璃效果。",
+          "导出：切换选项时保留原有预览并缓存渲染结果，同时扩大图片解码缓存。",
+          "标签栏：标签按可用宽度展开，收起面板后不再留下多余边距。",
+          "顶栏：胶囊采用折射玻璃效果，路径条与顶栏对齐，插件角标增加描边，并改善了玻璃效果的可读性和正文滚动淡出效果。",
+          "侧边栏：透明窗口下的装饰显示得更清晰。",
+          "设置：侧栏中的应用商店更新角标现在更小。",
+          "侧边栏：最小宽度现已增加至 240 像素。",
+          "预览：本地预览现采用流式 HTTP 传输并减少重复重绘，浏览器也能预览所有文件。",
+          "主窗口：应用现在采用液态玻璃浮动外观，并支持主题插件选择实心外壳样式。"
+        ],
+        "fixes": [
+          "快捷键：已移除复制 Markdown 的快捷键，避免与复制路径冲突。",
+          "菜单与浮层：底色不透明度已调高，正文不再透出干扰。",
+          "外部路径条：弹性子项现在会保留最小宽度。",
+          "导出：导出文档时会隐藏粘贴或生成图片的占位图注，例如“image”和文件名。",
+          "提示气泡：移除了提示气泡底部的灰带。",
+          "导入导出：长图导出现在按缩放后的像素尺寸计算预算，避免后续图片被替换为占位图。",
+          "编辑器：标题折叠状态现在按笔记记忆，切换页面后仍保持折叠。",
+          "设置：设置侧边栏现在会随窗口缩放。",
+          "主题：皮肤未更改深色底色时，会沿用默认深色外壳，只应用强调色。"
+        ],
         "other": [
           "开发工具：新建工作区时会自动将代理说明文件加入本地排除项，避免显示为未跟踪文件。"
         ]
@@ -1106,8 +1131,33 @@
       "en": {
         "highlights": "",
         "new": [],
-        "improvements": [],
-        "fixes": [],
+        "improvements": [
+          "Floating panels: Transparency, blur, background, and borders are now consistent across the app.",
+          "Tabs: External files now show a file location button that opens a location popover, replacing the path bar.",
+          "Sidebar and AI Chat: Panels now use native animations, with a shared element transition between the sidebar and full screen AI.",
+          "Menus and popovers: They now spring open from a slightly smaller, blurred state and shrink away when closed.",
+          "Side panels: Plugin panels now open with native animations when launched or reattached.",
+          "Editor: Floating panels now use true frosted glass, grouped cards have clearer spacing, and glass styling is applied across more interfaces.",
+          "Export: Switching export options preserves the previous preview, rendered results are cached, and image decoding uses a larger cache.",
+          "Tabs: Tabs expand to use the available width, and collapsed panels no longer leave extra spacing.",
+          "Title Bar: The capsule uses refractive glass, the path bar aligns with the title bar, plugin badges have outlines, and glass readability and scrolling fade effects are improved.",
+          "Sidebar: Decorative elements are clearer on transparent windows.",
+          "Settings: The app store update badge in the settings sidebar is now smaller.",
+          "Sidebar: The minimum sidebar width is now 240 pixels.",
+          "Preview: Local previews now stream over HTTP with fewer redraws, and the browser can preview all files.",
+          "Window: The app now uses a Liquid Glass floating shell, and theme plugins can choose a solid shell style."
+        ],
+        "fixes": [
+          "Shortcuts: The shortcut for copying Markdown has been removed to avoid conflicting with copy path.",
+          "Menus and popovers: Their backgrounds are now more opaque, preventing text behind them from showing through.",
+          "External Path Bar: Flexible items now retain a minimum width.",
+          "Export: Placeholder captions for pasted or generated images, such as “image” and filenames, are hidden in exported documents.",
+          "Tooltips: The gray strip at the bottom of tooltip bubbles has been removed.",
+          "Export: Long image exports now budget based on scaled pixel dimensions, preventing later images from being replaced with placeholders.",
+          "Editor: Heading fold states are now remembered per note and stay folded when you switch pages.",
+          "Settings: The settings sidebar now scales with the window.",
+          "Themes: Skins that leave the dark background unchanged now retain the default dark shell and apply only their accent color."
+        ],
         "other": [
           "Development tools: New worktrees automatically exclude the agent instruction files from untracked files."
         ]
