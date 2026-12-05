@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-04T17:08:00.779Z",
-  "latest_version": "1.0.1032",
-  "latest_tag": "v1.0.1032",
+  "updated_at": "2026-12-05T08:56:54.739Z",
+  "latest_version": "1.0.1033",
+  "latest_tag": "v1.0.1033",
   "releases": [
+    {
+      "version": "1.0.1033",
+      "tag": "v1.0.1033",
+      "published_at": "2026-12-05T08:56:53Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1033",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "安装包：Linux 应用镜像现在无需修改 Go 程序文件即可正常启动。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [],
+        "other": [
+          "Installer: The Linux AppImage can now start without modifying the Go binary."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-macos-arm64.dmg",
+          "size": 25806983,
+          "sha256": "251b4ccad33af086a1fa7150130fa443b90dea0a90933f5dd9cc666aa72450fd"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-macos-x64.dmg",
+          "size": 28089826,
+          "sha256": "f928cf80a4fe3fde7c8c086b74a472769c933675bf6c9abfd03d2c9b94055d10"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-windows-x64-setup.exe",
+          "size": 22992088,
+          "sha256": "10c1da650062a9cb2da54c134868aa35d6f5c858c0f9b9debb363ef82d1282a6"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-linux-x64.deb",
+          "size": 18072772,
+          "sha256": "9ab8b2dadd06033298504b44fe39c02be24d615466e86478e1eb1e5c8c94d18f"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-linux-x64.AppImage",
+          "size": 32729592,
+          "sha256": "e11229f02f51b4ddabd79a32a17692c392349db98dfb84a679f6ead6a69d9512"
+        }
+      ]
+    },
     {
       "version": "1.0.1032",
       "tag": "v1.0.1032",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-macos-arm64.dmg",
-          "size": 25806989,
-          "sha256": "c4ed4956f8ed11ef99eb1dead1d5e5be3fcbc1816d86dc2a1d52a0c8804c5acf"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-macos-x64.dmg",
-          "size": 28089842,
-          "sha256": "7712db78dd30b70e62021c264251e4a31c559b4088f9634fcdec5d9c28beab2f"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-windows-x64-setup.exe",
-          "size": 22992101,
-          "sha256": "9aee75a8bcf611e9c538075841551a8195e4a63253517d4182155399d98f2b6e"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-linux-x64.deb",
-          "size": 18072776,
-          "sha256": "a35a9fcf52c733e9eb577b23a320f8ec03561a9b72fb8db0dc5cf4da392c9309"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1032/block-linux-x64.AppImage",
-          "size": 32729592,
-          "sha256": "6720dcd4727d519da3dac4494bb03d0f013ecc87aca085168ee2ecaa2611edcb"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1031",
@@ -1960,41 +1987,6 @@
           "Mind Map: Scrolling on the top toolbar and bottom status bar no longer scrolls the surrounding note."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.983",
-      "tag": "v1.0.983",
-      "published_at": "2026-11-28T18:47:56Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.983",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "思维导图：工具栏中的任务进度胶囊已移除。"
-        ],
-        "fixes": [
-          "编辑器：粘贴 HTML 内容时不再带入主题背景色，原有高亮会统一转换为黄色。"
-        ],
-        "other": [
-          "插件接口：插件界面中新增了媒体处理的日志记录。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Mind Map: The task progress capsule has been removed from the toolbar."
-        ],
-        "fixes": [
-          "Editor: Pasting HTML content no longer brings in theme background colors, and existing highlights are converted to yellow."
-        ],
-        "other": [
-          "Plugin API: Internal logging for media handling in the plugin interface was added."
-        ]
       },
       "assets": []
     }
