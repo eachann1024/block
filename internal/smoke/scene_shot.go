@@ -261,6 +261,22 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	if err := os.WriteFile(sampleNotePath, []byte(sampleContent), 0o644); err != nil {
 		return SceneShotResult{}, err
 	}
+	if scene == "search-table" {
+		rows := []string{"# 账号表", "", "| 名称 | Key | 密钥 | 用途 |", "| --- | --- | --- | --- |"}
+		for i := 1; i <= 30; i++ {
+			secret := "—"
+			if i%3 == 0 {
+				secret = fmt.Sprintf("密钥: %d7aa03418602dc9ec65296adeacc655abcdef", i)
+			}
+			if i == 18 || i == 25 {
+				secret = fmt.Sprintf("Zephyr 密钥: %d7aa03418602dc9ec65296", i)
+			}
+			rows = append(rows, fmt.Sprintf("| svc-%d | sk-%d-13b9dc19438341cd-e6zona-a5abc268ffee0011 | %s | 第 %d 个服务的用途 |", i, i, secret, i))
+		}
+		if err := os.WriteFile(filepath.Join(nbDir, "账号表.md"), []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+			return SceneShotResult{}, err
+		}
+	}
 	if err := os.WriteFile(filepath.Join(nbDir, "Projects", "Roadmap.md"), []byte("# Roadmap\n\n- Q4 Release\n"), 0o644); err != nil {
 		return SceneShotResult{}, err
 	}
@@ -371,20 +387,32 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				tt.Frame()
 			}
 		}
-	case "search", "search-open":
+	case "search", "search-open", "search-table":
 		ws.Modals().OpenSearch(false)
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
-		tt.Type("Ocean")
+		if scene == "search-table" {
+			tt.Type("Zephyr")
+		} else {
+			tt.Type("Ocean")
+		}
 		for i := 0; i < 6; i++ {
 			tt.Advance(150 * time.Millisecond)
 			tt.Frame()
 		}
-		if scene == "search-open" {
+		if scene == "search-open" || scene == "search-table" {
 			tt.Key(0, ui.KeyEnter)
 			for i := 0; i < 4; i++ {
 				tt.Advance(150 * time.Millisecond)
 				tt.Frame()
+			}
+			if scene == "search-table" {
+				// 查找栏已带好关键词，再按回车应跳到下一处。
+				tt.Key(0, ui.KeyEnter)
+				for i := 0; i < 4; i++ {
+					tt.Advance(150 * time.Millisecond)
+					tt.Frame()
+				}
 			}
 		}
 	case "find":
@@ -432,7 +460,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, search, search-open, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()

@@ -2335,6 +2335,26 @@ func (s *Session) rangeHasAnnotation(id model.BlockID, start, end int) bool {
 	return false
 }
 
+// tableCellFindBands 把落在这一格里的查找命中换成格内坐标的高亮，当前那处用强调色加描边。
+func (s *Session) tableCellFindBands(blockIdx, cellBase, cellLen int) []appUi.RichBand {
+	matches, first := s.findMatchesForBlock(blockIdx)
+	var out []appUi.RichBand
+	pal := theme.Ocean()
+	for i, m := range matches {
+		lo, hi := max(m.StartRune-cellBase, 0), min(m.EndRune-cellBase, cellLen)
+		if hi <= lo {
+			continue
+		}
+		band := appUi.RichBand{Start: lo, End: hi, Fill: pal.FindMatch, Radius: theme.RadiusXS, TintOver: true}
+		if first+i == s.findCurrent {
+			band.Fill = pal.FindActive
+			band.Ring = pal.FindRing
+		}
+		out = append(out, band)
+	}
+	return out
+}
+
 func (s *Session) rangeHasFindMatch(idx, start, end int) bool {
 	if !s.findOpen {
 		return false
@@ -3459,6 +3479,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 					}}
 				}
 			}
+			cellBands = append(cellBands, s.tableCellFindBands(blockIdx, cellBase, cellLen)...)
 			if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {
 				jLo := clampInt(s.jump.startRune, 0, cellLen)
 				jHi := clampInt(s.jump.endRune, 0, cellLen)
@@ -3698,6 +3719,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 						}}
 					}
 				}
+				cellBands = append(cellBands, s.tableCellFindBands(blockIdx, cellBase, cellLen)...)
 				if jumpTarget && s.jump.endRune > s.jump.startRune && s.jump.startRune >= 0 && cellLen > 0 {
 					jLo := clampInt(s.jump.startRune, 0, cellLen)
 					jHi := clampInt(s.jump.endRune, 0, cellLen)

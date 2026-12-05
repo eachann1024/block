@@ -253,7 +253,7 @@ func (s *Session) jumpToFindMatch(m findMatch) {
 			for c, cell := range cells {
 				end := offset + utf8.RuneCountInString(cell.PlainText())
 				if m.StartRune >= offset && m.EndRune <= end {
-					s.jumpToRange(m.BlockIdx, r, c, -1, -1)
+					s.jumpToRange(m.BlockIdx, r, c, m.StartRune-offset, m.EndRune-offset)
 					return
 				}
 				offset = end + 1 // Tab between cells, newline between rows.
