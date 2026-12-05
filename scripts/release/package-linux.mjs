@@ -27,12 +27,12 @@ function linkedLibraries(binary) {
   const combined = `${listed.stdout ?? ""}\n${listed.stderr ?? ""}`;
   if (listed.status !== 0) {
     if (/not a dynamic executable|statically linked/i.test(combined)) {
-      return { dynamic: false, paths: [] };
+      return [];
     }
     throw new Error(`ldd failed for ${binary}: ${combined.trim()}`);
   }
   if (/not a dynamic executable|statically linked/i.test(combined)) {
-    return { dynamic: false, paths: [] };
+    return [];
   }
   const paths = [];
   for (const line of (listed.stdout ?? "").split("\n")) {
@@ -42,7 +42,7 @@ function linkedLibraries(binary) {
     if (!path || HOST_LIB.test(basename(path))) continue;
     paths.push(path);
   }
-  return { dynamic: true, paths };
+  return paths;
 }
 
 function soname(path) {
@@ -75,18 +75,17 @@ function dlopenLibraries(binary) {
 }
 
 function collectLibraries(binary) {
-  const linked = linkedLibraries(binary);
   const seen = new Map();
-  const queue = [...linked.paths, ...dlopenLibraries(binary)];
+  const queue = [...linkedLibraries(binary), ...dlopenLibraries(binary)];
   while (queue.length > 0) {
     const path = queue.pop();
     if (seen.has(path)) continue;
     seen.set(path, soname(path));
-    for (const next of linkedLibraries(path).paths) {
+    for (const next of linkedLibraries(path)) {
       if (!seen.has(next)) queue.push(next);
     }
   }
-  return { dynamic: linked.dynamic, libs: seen };
+  return seen;
 }
 
 function writeAppDir(binary, appDir) {
@@ -99,13 +98,12 @@ function writeAppDir(binary, appDir) {
   copyFileSync(binary, staged);
   chmodSync(staged, 0o755);
 
-  const { dynamic, libs } = collectLibraries(binary);
+  const libs = collectLibraries(binary);
   for (const [path, name] of libs) {
     copyFileSync(path, join(libDir, name));
   }
-  if (dynamic) {
-    run("patchelf", ["--set-rpath", "$ORIGIN/../lib", staged]);
-  }
+  // Never patchelf the Go binary: rewriting its headers makes it segfault before main().
+  // AppRun's LD_LIBRARY_PATH already points it at usr/lib.
   for (const name of libs.values()) {
     run("patchelf", ["--set-rpath", "$ORIGIN", join(libDir, name)]);
   }
@@ -154,6 +152,8 @@ function writeAppDir(binary, appDir) {
     "",
   ].join("\n"));
   chmodSync(join(appDir, "AppRun"), 0o755);
+  // Fail the release if the packaged app cannot even start.
+  run(join(appDir, "AppRun"), ["--version"]);
 }
 
 export async function packageLinux() {
