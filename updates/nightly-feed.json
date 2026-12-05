@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-05T09:54:31.270Z",
-  "latest_version": "1.0.1034",
-  "latest_tag": "v1.0.1034",
+  "updated_at": "2026-12-05T16:59:49.034Z",
+  "latest_version": "1.0.1035",
+  "latest_tag": "v1.0.1035",
   "releases": [
+    {
+      "version": "1.0.1035",
+      "tag": "v1.0.1035",
+      "published_at": "2026-12-05T16:59:47Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1035",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "表格：表格单元格中的查找命中会标黄，当前命中会加强调；跳转到命中位置时，关键词会短暂闪烁。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Tables: Search matches in table cells are highlighted, the current match is emphasized, and jumping to a match briefly flashes its keyword."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-macos-arm64.dmg",
+          "size": 25809585,
+          "sha256": "04fa2170f3c244405381ec4d7193ce2ff8134e3c11c546176568d6525eae2c87"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-macos-x64.dmg",
+          "size": 28092012,
+          "sha256": "9fff01509e475ebd716661365cab56c79a202a6d8a8ba642d8e31359c757b14e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-windows-x64-setup.exe",
+          "size": 22994220,
+          "sha256": "d03450868354f2fd4b7b7cc07215580da59c1441419b6ff03e853f81ae613437"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-linux-x64.deb",
+          "size": 18073554,
+          "sha256": "07154aaefe2095b080aab86b493c11574635aaf454db94669e95221d1aa51db5"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-linux-x64.AppImage",
+          "size": 32725496,
+          "sha256": "c5d30deb23f7161e5cbd7b7196fdae8cfbcbe43c7f5cda23d16a933b62c359c9"
+        }
+      ]
+    },
     {
       "version": "1.0.1034",
       "tag": "v1.0.1034",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-macos-arm64.dmg",
-          "size": 25806975,
-          "sha256": "06fb8f1171183b0932253b1164a4529cb7175bd1652c61332022e88a568cdbfb"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-macos-x64.dmg",
-          "size": 28089827,
-          "sha256": "c0f903fb85f30261112da933d7c9fadef18acae31024fb37d720c8e969113791"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-windows-x64-setup.exe",
-          "size": 22992090,
-          "sha256": "d4589268ee045ffa028579c5b5b9337448f14c2dd108d529bcbdf60576a8e788"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-linux-x64.deb",
-          "size": 18072870,
-          "sha256": "368a9b36104d7bde2bc834605c0a485abd3e06234b038c33f361533628595808"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-linux-x64.AppImage",
-          "size": 32729592,
-          "sha256": "d4328316075741d6682dd852cf71b4848f4017cd2e21cfd02ae5326a0d4e5480"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1033",
@@ -1975,39 +2002,6 @@
           "Mind Map Outline: Vertical lines no longer collapse items; use the arrow to collapse them.",
           "Editor: Deleting a video block now stops and releases its player."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.985",
-      "tag": "v1.0.985",
-      "published_at": "2026-11-29T05:20:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.985",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "导图：用户可以拖动空白处框选主题，也可以按住空格键拖动平移画布。",
-          "导图大纲：清空中心主题标题后按退格键，或点击垃圾桶按钮，即可删除中心主题。",
-          "导图大纲：中心主题支持框选删除、使用 ⌘D 复制，以及使用 ⌥↑ 或 ⌥↓ 调整顺序。",
-          "导图大纲：拖动圆点即可调整条目顺序和层级；使用 Shift+↑ 或 Shift+↓ 可多选条目并批量操作；粘贴多行文本会自动拆分为多个条目。快捷键入口已移至工具栏。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Mind Maps: Users can drag across empty space to select nodes, and drag with the space bar held to pan the map.",
-          "Mind Map Outline: Users can delete the central topic by clearing its title and pressing Backspace or clicking the trash button.",
-          "Mind Map Outline: Users can select the central topic to delete or copy it with ⌘D, and change its order with ⌥↑ or ⌥↓.",
-          "Mind Map Outline: Users can drag the handles to change item order and hierarchy, select multiple lines with Shift+↑ or Shift+↓ for batch actions, and paste multiple lines to create separate items. The keyboard shortcut entry is now in the toolbar."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
