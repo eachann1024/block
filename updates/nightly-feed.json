@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-05T08:56:54.739Z",
-  "latest_version": "1.0.1033",
-  "latest_tag": "v1.0.1033",
+  "updated_at": "2026-12-05T09:04:52.617Z",
+  "latest_version": "1.0.1034",
+  "latest_tag": "v1.0.1034",
   "releases": [
+    {
+      "version": "1.0.1034",
+      "tag": "v1.0.1034",
+      "published_at": "2026-12-05T09:04:51Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1034",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "安装包：最低支持的 macOS 版本统一为 13.0，避免在 macOS 12 上安装后无法打开。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Installer: The minimum supported macOS version is now 13.0, preventing installation on macOS 12 where Block cannot open."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-macos-arm64.dmg",
+          "size": 25806975,
+          "sha256": "06fb8f1171183b0932253b1164a4529cb7175bd1652c61332022e88a568cdbfb"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-macos-x64.dmg",
+          "size": 28089827,
+          "sha256": "c0f903fb85f30261112da933d7c9fadef18acae31024fb37d720c8e969113791"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-windows-x64-setup.exe",
+          "size": 22992090,
+          "sha256": "d4589268ee045ffa028579c5b5b9337448f14c2dd108d529bcbdf60576a8e788"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-linux-x64.deb",
+          "size": 18072870,
+          "sha256": "368a9b36104d7bde2bc834605c0a485abd3e06234b038c33f361533628595808"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1034/block-linux-x64.AppImage",
+          "size": 32729592,
+          "sha256": "d4328316075741d6682dd852cf71b4848f4017cd2e21cfd02ae5326a0d4e5480"
+        }
+      ]
+    },
     {
       "version": "1.0.1033",
       "tag": "v1.0.1033",
@@ -30,38 +88,7 @@
           "Installer: The Linux AppImage can now start without modifying the Go binary."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-macos-arm64.dmg",
-          "size": 25806983,
-          "sha256": "251b4ccad33af086a1fa7150130fa443b90dea0a90933f5dd9cc666aa72450fd"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-macos-x64.dmg",
-          "size": 28089826,
-          "sha256": "f928cf80a4fe3fde7c8c086b74a472769c933675bf6c9abfd03d2c9b94055d10"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-windows-x64-setup.exe",
-          "size": 22992088,
-          "sha256": "10c1da650062a9cb2da54c134868aa35d6f5c858c0f9b9debb363ef82d1282a6"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-linux-x64.deb",
-          "size": 18072772,
-          "sha256": "9ab8b2dadd06033298504b44fe39c02be24d615466e86478e1eb1e5c8c94d18f"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1033/block-linux-x64.AppImage",
-          "size": 32729592,
-          "sha256": "e11229f02f51b4ddabd79a32a17692c392349db98dfb84a679f6ead6a69d9512"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1032",
@@ -1931,61 +1958,6 @@
           "Mind Map Outline: Users can drag the handles to change item order and hierarchy, select multiple lines with Shift+↑ or Shift+↓ for batch actions, and paste multiple lines to create separate items. The keyboard shortcut entry is now in the toolbar."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.984",
-      "tag": "v1.0.984",
-      "published_at": "2026-11-28T20:33:58Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.984",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "标题栏：可以隐藏 cooool.top 品牌标识，隐藏后若有可用更新，原位置会显示更新图标。",
-          "思维导图：支持多个中心主题，每个一级标题各自成为一棵独立的树，缩放范围放宽到 5%~800%。",
-          "思维导图：在中心主题上按回车或 Shift+回车、通过右键菜单、或点击大纲底部按钮，都可以新建中心主题。",
-          "思维导图：中心主题可以按住拖动摆放，位置会写入源码；不能拖进其他主题内部，重叠时会自动让开，拖动单个主题时画布随之平移。"
-        ],
-        "improvements": [
-          "思维导图：右键菜单已精简，去掉了与快捷键和工具栏按钮重复的项。",
-          "思维导图：看过教程后底栏教程按钮会永久隐藏，入口仍保留在快捷键面板中。",
-          "设置：标题栏开关改名为「隐藏品牌标识」。",
-          "编辑器：图片块浮动工具栏已精简，去掉了全屏、更换、裁剪和尺寸操作。",
-          "插件商店：未审核插件改为显示中性的社区徽标，安装前的权限弹窗会列出可能的效果并声明第三方归属。",
-          "思维导图：在空白处按住拖动即可直接平移画布，框选改为 Shift/⌘+拖动。"
-        ],
-        "fixes": [
-          "思维导图：多中心主题的导图点击「折叠所有分支」后，不会再连隐藏的总根一起折叠而导致整张图消失。",
-          "思维导图：大纲滚动到底或无需滚动时，不会再带动外层笔记一起滚动。",
-          "思维导图：在顶部工具栏和底部状态栏上滚动，不会再带动外层笔记一起滚动。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Titlebar: You can now hide the cooool.top brand mark; when it is hidden and an update is available, an update icon appears in its place.",
-          "Mind Map: Maps now support multiple central topics, with each level-1 heading forming its own independent tree, and the zoom range has been widened to 5%–800%.",
-          "Mind Map: New central topics can be created by pressing Enter or Shift+Enter on a central topic, from the context menu, or with the button at the bottom of the outline.",
-          "Mind Map: Central topics can be dragged into place and their positions are saved to the source; they cannot be dropped inside other topics, overlapping topics move aside automatically, and dragging a single topic pans the canvas."
-        ],
-        "improvements": [
-          "Mind Map: The context menu has been trimmed by removing items that duplicate existing shortcuts and toolbar buttons.",
-          "Mind Map: The tutorial button in the bottom bar is now hidden permanently after the tutorial has been viewed, and the entry remains available in the shortcuts panel.",
-          "Settings: The titlebar switch is now labeled \"Hide brand mark\".",
-          "Editor: The image block floating toolbar has been simplified by removing the fullscreen, replace, crop, and size actions.",
-          "Plugin Store: Unreviewed plugins now show a neutral community badge, and the permission dialog shown before installation lists the possible effects and states third-party attribution.",
-          "Mind Map: Dragging on empty canvas now pans the map directly, and box selection has moved to Shift/⌘+drag."
-        ],
-        "fixes": [
-          "Mind Map: On maps with multiple central topics, \"Collapse all branches\" no longer collapses the hidden overall root and makes the entire map disappear.",
-          "Mind Map: Scrolling the outline to its end, or when no scrolling is needed, no longer scrolls the surrounding note.",
-          "Mind Map: Scrolling on the top toolbar and bottom status bar no longer scrolls the surrounding note."
-        ],
         "other": []
       },
       "assets": []
