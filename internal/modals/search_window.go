@@ -674,18 +674,19 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		})
 	}
 
-	// Fallback shortcuts when the search input does not hold keyboard focus.
-	if root.Shortcut(0, ui.KeyDown) {
+	// Window-level navigation shortcuts so Up/Down/Enter/Tab always control the
+	// search results (never scrolling the preview pane) even if focus leaves the input.
+	if c.Shortcut(0, ui.KeyDown) {
 		if !s.st.stepScopeMenu(true) {
 			stepHitSelection(&s.selected, len(s.hits), &s.st, 1)
 		}
 	}
-	if root.Shortcut(0, ui.KeyUp) {
+	if c.Shortcut(0, ui.KeyUp) {
 		if !s.st.stepScopeMenu(false) {
 			stepHitSelection(&s.selected, len(s.hits), &s.st, -1)
 		}
 	}
-	if root.Shortcut(0, ui.KeyEnter) {
+	if c.Shortcut(0, ui.KeyEnter) {
 		if s.st.scopeMenuOpen {
 			if s.st.acceptScopeCursor() {
 				s.runSearch()
@@ -703,17 +704,17 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 			}
 		}
 	}
-	if root.Shortcut(0, ui.KeyTab) {
+	if c.Shortcut(0, ui.KeyTab) {
 		if s.st.toggleScope(activeNotebook) {
 			s.runSearch()
 		}
 	}
-	if root.Shortcut(ui.Shift, ui.KeyTab) {
+	if c.Shortcut(ui.Shift, ui.KeyTab) {
 		if s.st.toggleScope(activeNotebook) {
 			s.runSearch()
 		}
 	}
-	if root.Shortcut(ui.Cmd, ui.Key0) {
+	if c.Shortcut(ui.Cmd, ui.Key0) {
 		if s.st.resetScopeAll() {
 			s.runSearch()
 		}
