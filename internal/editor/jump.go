@@ -23,6 +23,33 @@ type editorJump struct {
 	revision           uint64
 	pending            bool
 	shownAt            time.Time
+	// settles 是落地复查补滚的次数：长表格没画出来的行先按估算高度排，
+	// 动画滚到一半真实高度才出来，终点会偏，停下后发现目标不在屏幕里就再滚一次。
+	settles int
+}
+
+const maxJumpSettles = 3
+
+// settleJump 在跳转滚动停下后确认目标真的落在可视区；不在就重新发起一次滚动。
+func (s *Session) settleJump(c *ui.Context) {
+	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScroll.Scrolling() {
+		return
+	}
+	var r ui.Rect
+	var ok bool
+	if s.jump.row >= 0 {
+		r, ok = s.tableCellRect(s.jump.block, s.jump.row, s.jump.col)
+	} else {
+		r, ok = s.blockRect(s.jump.block)
+	}
+	top, bottom := s.scrollRect.Y, s.scrollRect.Y+s.scrollRect.H
+	if ok && r.H > 0 && r.Y >= top-1 && r.Y+min(r.H, theme.Space24) <= bottom+1 {
+		s.jump.settles = maxJumpSettles
+		return
+	}
+	s.jump.settles++
+	s.jump.pending = true
+	c.AnimationFrame()
 }
 
 func (s *Session) JumpToSearchHit(hit model.SearchHit) {
@@ -393,7 +420,12 @@ func (s *Session) jumpHighlight(c *ui.Context) float32 {
 	fade := appUI.FadeColor.Duration
 	elapsed := c.Now().Sub(s.jump.shownAt)
 	if elapsed < jumpHighlightHold {
-		c.After(jumpHighlightHold - elapsed)
+		s.settleJump(c)
+		if s.jump.settles < maxJumpSettles {
+			c.AnimationFrame()
+		} else {
+			c.After(jumpHighlightHold - elapsed)
+		}
 		return 1
 	}
 	if elapsed >= jumpHighlightHold+fade {

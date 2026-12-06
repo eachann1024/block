@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -220,6 +221,53 @@ func (st *searchPaletteState) consumeAsyncResult(hits *[]model.SearchHit, select
 
 func (st *searchPaletteState) isResultFresh(query string) bool {
 	return st.appliedGen == st.searchGen.Load() && st.appliedQuery == strings.TrimSpace(query)
+}
+
+// searchPassthroughActions 是搜索框开着时也要照常生效的 App 快捷键：
+// 弹窗会挂起外面登记的快捷键，所以由搜索框自己接住，先收起再交给工作区执行。
+var searchPassthroughActions = []string{"settings", "toggle_sidebar", "new_note", "new_tab", "toggle_ai", "find", "quick_note"}
+
+func (m *Manager) handleSearchAppShortcuts(backdrop ui.Element) {
+	st := m.currentState()
+	match := func(spec string) bool {
+		mods, key, ok := internalui.ParseShortcut(spec)
+		return ok && backdrop.OverlayShortcut(mods, key)
+	}
+	// 再按一次搜索快捷键就收起，和 Spotlight 一样。
+	if match(EffectiveShortcut(st, "search")) {
+		m.CloseSearch()
+		return
+	}
+	if m.SearchShortcutFn == nil {
+		return
+	}
+	run := func(action string) {
+		m.CloseSearch()
+		m.SearchShortcutFn(action)
+	}
+	for _, action := range searchPassthroughActions {
+		spec := EffectiveShortcut(st, action)
+		switch action {
+		case "settings":
+			spec = internalui.SettingsShortcut
+		case "new_tab":
+			spec = "cmd-t"
+		}
+		if spec != "" && match(spec) {
+			run(action)
+			return
+		}
+	}
+	if backdrop.OverlayShortcut(ui.Cmd, ui.KeyBackslash) {
+		run("toggle_sidebar")
+		return
+	}
+	for n := 1; n <= 9; n++ {
+		if backdrop.OverlayShortcut(ui.Cmd, ui.Key0+ui.Key(n)) {
+			run("tab_" + strconv.Itoa(n))
+			return
+		}
+	}
 }
 
 // SetOpenFromSearchFn sets the workspace action for opening a selected hit.
@@ -1008,6 +1056,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyF4)) {
 			m.CloseSearch()
 		}
+		m.handleSearchAppShortcuts(backdrop)
 		if !wasScopeOpen && (card.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape)) {
 			m.CloseSearch()
 		}

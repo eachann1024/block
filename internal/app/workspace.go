@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1145,6 +1146,7 @@ func (w *Workspace) wireModalCallbacks() {
 		})
 	}
 	w.modals.OnForgetNotebook = w.ForgetNotebook
+	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
 	w.modals.SetOpenFromSearchFn(func(hit model.SearchHit) {
 		_ = w.OpenFromSearch(hit)
 	})
@@ -9034,4 +9036,36 @@ func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
 		HeadBlock:    head.Block,
 		HeadOffset:   head.Offset,
 	})
+}
+
+// runSearchPassthroughShortcut 执行搜索框开着时按下的 App 快捷键，搜索框已经收起。
+func (w *Workspace) runSearchPassthroughShortcut(action string) {
+	w.mu.Lock()
+	vpW := w.lastViewportW
+	w.mu.Unlock()
+	switch action {
+	case "settings":
+		w.ToggleSettings()
+	case "toggle_sidebar":
+		w.ToggleSidebar(vpW)
+	case "new_note":
+		_, _ = w.CreateNewNote()
+	case "new_tab":
+		w.OpenNewTab()
+	case "toggle_ai":
+		if w.ai.Enabled() {
+			w.ToggleAIPanel()
+		}
+	case "find":
+		w.TriggerFind(false)
+	case "quick_note":
+		w.quick.TriggerHotkey()
+	default:
+		if n, ok := strings.CutPrefix(action, "tab_"); ok {
+			if i, err := strconv.Atoi(n); err == nil {
+				w.SelectTabOneBased(i)
+			}
+		}
+	}
+	w.RequestRedraw()
 }

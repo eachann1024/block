@@ -273,7 +273,16 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			}
 			rows = append(rows, fmt.Sprintf("| svc-%d | sk-%d-13b9dc19438341cd-e6zona-a5abc268ffee0011 | %s | 第 %d 个服务的用途 |", i, i, secret, i))
 		}
-		if err := os.WriteFile(filepath.Join(nbDir, "账号表.md"), []byte(strings.Join(rows, "\n")+"\n"), 0o644); err != nil {
+		content := []byte(strings.Join(rows, "\n") + "\n")
+		// BLOCK_SHOT_NOTE 可换成一篇真实笔记（先自行脱敏）来复现搜索问题。
+		if src := strings.TrimSpace(os.Getenv("BLOCK_SHOT_NOTE")); src != "" {
+			raw, err := os.ReadFile(src)
+			if err != nil {
+				return SceneShotResult{}, err
+			}
+			content = raw
+		}
+		if err := os.WriteFile(filepath.Join(nbDir, "账号表.md"), content, 0o644); err != nil {
 			return SceneShotResult{}, err
 		}
 	}
@@ -392,13 +401,38 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
 		if scene == "search-table" {
-			tt.Type("Zephyr")
+			q := strings.TrimSpace(os.Getenv("BLOCK_SHOT_QUERY"))
+			if q == "" {
+				q = "Zephyr"
+			}
+			tt.Type(q)
 		} else {
 			tt.Type("Ocean")
 		}
 		for i := 0; i < 6; i++ {
 			tt.Advance(150 * time.Millisecond)
 			tt.Frame()
+		}
+		// BLOCK_SHOT_PRESS：搜索框开着时按一个快捷键（如 cmd-n），看它是否照常生效。
+		if spec := os.Getenv("BLOCK_SHOT_PRESS"); spec != "" && scene == "search" {
+			if mods, key, ok := blockui.ParseShortcut(spec); ok {
+				tt.Key(mods, key)
+				for i := 0; i < 4; i++ {
+					tt.Advance(150 * time.Millisecond)
+					tt.Frame()
+				}
+			}
+		}
+		// BLOCK_SHOT_MORE：预览出来后再接着打字、按 ↓，用来确认预览没抢走输入框的键盘。
+		if more := os.Getenv("BLOCK_SHOT_MORE"); more != "" && scene == "search" {
+			tt.Type(more)
+			tt.Advance(150 * time.Millisecond)
+			tt.Frame()
+			tt.Key(0, ui.KeyDown)
+			for i := 0; i < 4; i++ {
+				tt.Advance(150 * time.Millisecond)
+				tt.Frame()
+			}
 		}
 		if scene == "search-open" || scene == "search-table" {
 			tt.Key(0, ui.KeyEnter)
@@ -407,11 +441,21 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				tt.Frame()
 			}
 			if scene == "search-table" {
-				// 查找栏已带好关键词，再按回车应跳到下一处。
-				tt.Key(0, ui.KeyEnter)
-				for i := 0; i < 4; i++ {
-					tt.Advance(150 * time.Millisecond)
-					tt.Frame()
+				// 查找栏已带好关键词，再按回车应跳到下一处；BLOCK_SHOT_ENTERS 控制按几次。
+				// 负数表示按 Shift+回车往回跳。
+				enters, mods := 1, ui.Modifiers(0)
+				if n, err := strconv.Atoi(os.Getenv("BLOCK_SHOT_ENTERS")); err == nil {
+					enters = n
+				}
+				if enters < 0 {
+					enters, mods = -enters, ui.Shift
+				}
+				for k := 0; k < enters; k++ {
+					tt.Key(mods, ui.KeyEnter)
+					for i := 0; i < 4; i++ {
+						tt.Advance(150 * time.Millisecond)
+						tt.Frame()
+					}
 				}
 			}
 		}
