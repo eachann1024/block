@@ -345,6 +345,10 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(1)
 				return
 			}
+			if ws.SearchWindow().IsFocused() || ws.Modals().IsSearchOpen() {
+				ws.StepAppZoom(1)
+				return
+			}
 			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {
 				return
 			}
@@ -356,6 +360,10 @@ func main() {
 			}
 			if ws.QuickNote().IsFocused() {
 				ws.QuickNote().HandleZoomShortcut(-1)
+				return
+			}
+			if ws.SearchWindow().IsFocused() || ws.Modals().IsSearchOpen() {
+				ws.StepAppZoom(-1)
 				return
 			}
 			if ws.Modals().HasActiveModal() || ws.Export().IsOpen() || ws.IsPageHistoryOpen() {

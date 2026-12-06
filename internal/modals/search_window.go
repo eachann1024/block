@@ -21,6 +21,8 @@ type SearchWindowController struct {
 	host model.WorkspaceHost
 
 	GetState                 func() model.AppState
+	GetAppZoom               func() float32
+	OnStepAppZoom            func(delta int)
 	GetSearchBounds          func() *model.SavedWindowBounds
 	OnSearchBoundsChanged    func(model.SavedWindowBounds)
 	OnSearchListWidthChanged func(width float32)
@@ -492,8 +494,23 @@ func (s *SearchWindowController) openHit(idx int) {
 	}
 }
 
-// RenderView renders the standalone 680x460 floating search window.
+func (s *SearchWindowController) currentAppZoom() float32 {
+	if s.GetAppZoom != nil {
+		if z := s.GetAppZoom(); isFiniteFloat32(z) && z > 0 {
+			return z
+		}
+	}
+	if st := s.currentState(); st.AppZoom != nil && isFiniteFloat32(*st.AppZoom) && *st.AppZoom > 0 {
+		return *st.AppZoom
+	}
+	return 1.0
+}
+
+// RenderView renders the standalone resizable floating search window.
 func (s *SearchWindowController) RenderView(c *ui.Context) {
+	if appZoom := s.currentAppZoom(); c.Zoom() != appZoom {
+		c.SetZoom(appZoom)
+	}
 	pal := theme.Ocean()
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
@@ -570,8 +587,9 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 						s.runSearch()
 					}
 				},
-				onClose:    s.Hide,
-				dragWindow: true,
+				onStepAppZoom: s.OnStepAppZoom,
+				onClose:       s.Hide,
+				dragWindow:    true,
 			},
 		)
 		vpW, _ := c.Size()
@@ -647,6 +665,16 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	if root.Shortcut(ui.Cmd, ui.Key0) {
 		if s.st.resetScopeAll() {
 			s.runSearch()
+		}
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
+		if s.OnStepAppZoom != nil {
+			s.OnStepAppZoom(1)
+		}
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyMinus) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
+		if s.OnStepAppZoom != nil {
+			s.OnStepAppZoom(-1)
 		}
 	}
 	if !theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyQ) {

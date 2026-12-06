@@ -1039,6 +1039,10 @@ func (w *Workspace) wireSearchWindowCallbacks() {
 		defer w.mu.RUnlock()
 		return w.state
 	}
+	w.searchWin.GetAppZoom = func() float32 {
+		return float32(w.AppZoomPct()) / 100.0
+	}
+	w.searchWin.OnStepAppZoom = w.StepAppZoom
 	w.searchWin.GetSearchBounds = func() *model.SavedWindowBounds {
 		w.mu.RLock()
 		defer w.mu.RUnlock()
@@ -1189,6 +1193,7 @@ func (w *Workspace) wireModalCallbacks() {
 	}
 	w.modals.OnForgetNotebook = w.ForgetNotebook
 	w.modals.SearchShortcutFn = w.runSearchPassthroughShortcut
+	w.modals.OnStepAppZoom = w.StepAppZoom
 	w.modals.SetOpenFromSearchFn(func(hit model.SearchHit) {
 		_ = w.OpenFromSearch(hit)
 	})
@@ -5657,6 +5662,18 @@ func (w *Workspace) SetAppZoomPct(pct int) {
 		st.AppZoom = &zz
 	})
 	w.RequestRedraw()
+	if w.searchWin != nil {
+		w.searchWin.Invalidate()
+	}
+}
+
+// StepAppZoom steps the whole-interface zoom up (+1) or down (-1) by one step.
+func (w *Workspace) StepAppZoom(delta int) {
+	if delta > 0 {
+		w.SetAppZoomPct(w.AppZoomPct() + MainZoomStepPct)
+	} else if delta < 0 {
+		w.SetAppZoomPct(w.AppZoomPct() - MainZoomStepPct)
+	}
 }
 
 // AppZoomPct returns the zoom percentage of the whole interface (default 100).

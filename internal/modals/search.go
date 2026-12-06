@@ -1094,7 +1094,8 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 								m.runSearch()
 							}
 						},
-						onClose: m.CloseSearch,
+						onStepAppZoom: m.OnStepAppZoom,
+						onClose:       m.CloseSearch,
 					},
 				)
 				renderSearchBodyView(
@@ -1165,6 +1166,16 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				m.runSearch()
 			}
 		}
+		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyEqual) || backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
+			if m.OnStepAppZoom != nil {
+				m.OnStepAppZoom(1)
+			}
+		}
+		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyMinus) || backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
+			if m.OnStepAppZoom != nil {
+				m.OnStepAppZoom(-1)
+			}
+		}
 		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyF4)) {
 			m.CloseSearch()
 		}
@@ -1183,6 +1194,7 @@ type searchHeaderCallbacks struct {
 	onOpenSelected  func()
 	onToggleScope   func()
 	onResetScopeAll func()
+	onStepAppZoom   func(delta int)
 	onClose         func()
 	// dragWindow 让独立搜索小窗能按住输入框四周拖动（小窗没有标题栏和底栏）。
 	dragWindow bool
@@ -1293,6 +1305,20 @@ func renderSearchHeaderView(
 				if k.Mods == ui.Cmd {
 					if cb.onResetScopeAll != nil {
 						cb.onResetScopeAll()
+					}
+					return true
+				}
+			case ui.KeyEqual:
+				if k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift {
+					if cb.onStepAppZoom != nil {
+						cb.onStepAppZoom(1)
+					}
+					return true
+				}
+			case ui.KeyMinus:
+				if k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift {
+					if cb.onStepAppZoom != nil {
+						cb.onStepAppZoom(-1)
 					}
 					return true
 				}

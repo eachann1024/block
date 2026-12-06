@@ -143,6 +143,8 @@ type Manager struct {
 	SearchFn              func(query string, allNotebooks bool) ([]model.SearchHit, error)
 	// SearchShortcutFn 执行搜索框开着时按下的 App 快捷键（搜索框已先收起）。
 	SearchShortcutFn func(action string)
+	// OnStepAppZoom steps the global app UI zoom (+1 / -1) without closing the search modal.
+	OnStepAppZoom func(delta int)
 	ListHistoryFn         func(notePath string) ([]model.HistorySnapshot, error)
 	ReadHistoryFn         func(notePath, snapID string) (string, error)
 	DiffLinesFn           func(oldText, newText string) []model.DiffLine
