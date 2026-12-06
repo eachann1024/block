@@ -1108,7 +1108,13 @@ func parseImageLineWithDefs(line string, defs map[string]refDef, used map[string
 		return model.Block{}, false
 	}
 	s := strings.TrimSpace(line)
-	if !strings.HasPrefix(s, "![") || strings.ContainsRune(s, '\n') {
+	if strings.ContainsRune(s, '\n') {
+		return model.Block{}, false
+	}
+	if strings.HasPrefix(s, "[![") {
+		return parseLinkedImageLineWithDefs(s, defs, used)
+	}
+	if !strings.HasPrefix(s, "![") {
 		return model.Block{}, false
 	}
 	st := newInlineScanState(s)
@@ -1129,6 +1135,38 @@ func parseImageLineWithDefs(line string, defs map[string]refDef, used map[string
 	}, true
 }
 
+func parseLinkedImageLineWithDefs(s string, defs map[string]refDef, used map[string]bool) (model.Block, bool) {
+	if !strings.HasPrefix(s, "[![") || strings.ContainsRune(s, '\n') {
+		return model.Block{}, false
+	}
+	st := newInlineScanState(s)
+	label, linkDest, _, linkRefKey, consumed, ok := tryParseLinkOrImageWithTitleRefAt(st, 0, defs, false)
+	if !ok || consumed != len(s) || linkDest == "" {
+		return model.Block{}, false
+	}
+	inner := strings.TrimSpace(label)
+	if !strings.HasPrefix(inner, "![") {
+		return model.Block{}, false
+	}
+	var innerUsed map[string]bool
+	if used != nil {
+		innerUsed = make(map[string]bool, 1)
+	}
+	img, imgOK := parseImageLineWithDefs(inner, defs, innerUsed)
+	if !imgOK {
+		return model.Block{}, false
+	}
+	if used != nil {
+		if linkRefKey != "" {
+			used[linkRefKey] = true
+		}
+		for k := range innerUsed {
+			used[k] = true
+		}
+	}
+	return img, true
+}
+
 func parseImageLine(line string) (model.Block, bool) {
 	s := strings.TrimSpace(line)
 	if s == "" || strings.ContainsRune(s, '\n') {
@@ -1136,6 +1174,9 @@ func parseImageLine(line string) (model.Block, bool) {
 	}
 	if strings.HasPrefix(s, "<") {
 		return parseHTMLImageLine(s)
+	}
+	if strings.HasPrefix(s, "[![") && strings.HasSuffix(s, ")") {
+		return parseLinkedImageLineWithDefs(s, nil, nil)
 	}
 	if !strings.HasPrefix(s, "![") || !strings.HasSuffix(s, ")") {
 		return model.Block{}, false
@@ -2340,6 +2381,24 @@ func blockquoteNeedsStructuredParse(inner []string) bool {
 	return false
 }
 
+func blockquoteHasBlockImage(inner []string, defs map[string]refDef) bool {
+	for i, line := range inner {
+		trimmed := strings.TrimLeft(line, " \t")
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := parseImageLineWithDefs(line, defs, nil); ok {
+			return true
+		}
+		if strings.HasPrefix(trimmed, "<") {
+			if _, _, ok := parseMultiLineHTMLImageBlock(inner[i:]); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[string]bool, startLine, depth int) ([]model.Block, int, bool) {
 	if len(lines) == 0 {
 		return nil, 0, false
@@ -2370,7 +2429,7 @@ func parseBlockquoteBlocks(lines []string, defs map[string]refDef, usedOut map[s
 		return nil, 0, false
 	}
 	origSrc := strings.Join(lines[:end], "")
-	if blockquoteNeedsStructuredParse(inner) {
+	if blockquoteNeedsStructuredParse(inner) || blockquoteHasBlockImage(inner, defs) {
 		var innerBuf strings.Builder
 		for _, l := range inner {
 			innerBuf.WriteString(l)

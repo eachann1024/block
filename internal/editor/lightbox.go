@@ -42,20 +42,44 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 	var out []docMediaEntry
 	for i := range s.doc.Blocks {
 		b := &s.doc.Blocks[i]
-		if b.Kind != model.BlockImage {
+		if b.Kind == model.BlockImage {
+			src := strings.TrimSpace(b.ImageSrc)
+			if src == "" {
+				continue
+			}
+			out = append(out, docMediaEntry{
+				blockID:  b.ID,
+				blockIdx: i,
+				src:      src,
+				alt:      strings.TrimSpace(b.ImageAlt),
+				isVideo:  IsSupportedVideoPath(src),
+			})
 			continue
 		}
-		src := strings.TrimSpace(b.ImageSrc)
-		if src == "" {
+		if len(b.Spans) == 0 {
 			continue
 		}
-		out = append(out, docMediaEntry{
-			blockID:  b.ID,
-			blockIdx: i,
-			src:      src,
-			alt:      strings.TrimSpace(b.ImageAlt),
-			isVideo:  IsSupportedVideoPath(src),
-		})
+		var seen map[string]bool
+		for _, sp := range b.Spans {
+			src := strings.TrimSpace(sp.ImageSrc)
+			if src == "" {
+				continue
+			}
+			if seen == nil {
+				seen = make(map[string]bool, 2)
+			}
+			if seen[src] {
+				continue
+			}
+			seen[src] = true
+			out = append(out, docMediaEntry{
+				blockID:  b.ID,
+				blockIdx: i,
+				src:      src,
+				alt:      strings.TrimSpace(sp.Text),
+				isVideo:  IsSupportedVideoPath(src),
+			})
+		}
 	}
 	m.docMediaDoc = s.doc
 	m.docMediaRev = rev
@@ -86,6 +110,11 @@ func (s *Session) CloseLightbox() {
 
 // OpenMediaLightbox opens the full-window media lightbox focused on the given image/video block.
 func (s *Session) OpenMediaLightbox(blockID model.BlockID) {
+	s.OpenMediaLightboxBySrc(blockID, "")
+}
+
+// OpenMediaLightboxBySrc opens the full-window media lightbox focused on the matching block and optional image src.
+func (s *Session) OpenMediaLightboxBySrc(blockID model.BlockID, src string) {
 	if s == nil || s.previewMedia != nil || s.doc == nil {
 		return
 	}
@@ -93,11 +122,20 @@ func (s *Session) OpenMediaLightbox(blockID model.BlockID) {
 	if len(entries) == 0 {
 		return
 	}
+	src = strings.TrimSpace(src)
 	idx := -1
 	for i, e := range entries {
-		if e.blockID == blockID {
+		if e.blockID == blockID && (src == "" || e.src == src) {
 			idx = i
 			break
+		}
+	}
+	if idx < 0 && src != "" {
+		for i, e := range entries {
+			if e.src == src {
+				idx = i
+				break
+			}
 		}
 	}
 	if idx < 0 {

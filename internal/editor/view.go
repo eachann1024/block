@@ -1431,6 +1431,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 		showInlineDiff := s.blockHasInlineRewrite(idx) && s.annotInlineEditBlock != b.ID
 		if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) && !showInlineDiff {
 			s.renderEditableTextBlock(c, idx, b, fontSize, weight, lh, deleteArmed)
+			s.renderInlineSpanImages(c, b, readOnly)
 			return
 		}
 		textCol := pal.Text
@@ -1551,6 +1552,174 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 		rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			s.recordBlockTextWinRect(b.ID, r)
 		})
+		s.renderInlineSpanImages(c, b, readOnly)
+	})
+}
+
+func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly bool) {
+	if b == nil || len(b.Spans) == 0 {
+		return
+	}
+	type inlineImgItem struct {
+		src        string
+		alt        string
+		link       string
+		imgSrc     ui.ImageSource
+		hasImage   bool
+		loading    bool
+		isRemote   bool
+		natW, natH float32
+		isBadge    bool
+	}
+	var items []inlineImgItem
+	for _, sp := range b.Spans {
+		src := strings.TrimSpace(sp.ImageSrc)
+		if src == "" || IsSupportedVideoPath(src) {
+			continue
+		}
+		it := inlineImgItem{
+			src:  src,
+			alt:  strings.TrimSpace(sp.Text),
+			link: strings.TrimSpace(sp.Link),
+		}
+		if s.previewMedia != nil {
+			asset := s.previewMedia(src, false, true)
+			it.imgSrc = asset.Image
+			it.hasImage = asset.Image != nil
+			it.loading = asset.Loading
+		} else {
+			it.imgSrc, it.hasImage = s.resolveImageSource(src)
+			if !it.hasImage {
+				it.loading = s.isImageLoading(src)
+				it.isRemote = isRemoteImageSource(src)
+			}
+		}
+		if it.hasImage {
+			it.natW, it.natH = ui.ImageSize(it.imgSrc)
+			it.isBadge = it.natW > 0 && it.natH > 0 && it.natH <= 64 && it.natW <= 360
+		}
+		items = append(items, it)
+	}
+	if len(items) == 0 {
+		return
+	}
+
+	pal := theme.Ocean()
+	col := ui.Column(c.Key(fmt.Sprintf("inline-imgs-%d", b.ID))).FillWidth().Gap(theme.Space8).Margin(theme.Space8, 0, 0, 0)
+	col.Children(func() {
+		for i := 0; i < len(items); {
+			if items[i].isBadge {
+				start := i
+				for i < len(items) && items[i].isBadge {
+					i++
+				}
+				row := ui.Row(c.Key(fmt.Sprintf("inline-badges-%d-%d", b.ID, start))).FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6)
+				row.Children(func() {
+					for j := start; j < i; j++ {
+						it := items[j]
+						bw, bh := it.natW, it.natH
+						if bh > 36 {
+							scale := 36 / bh
+							bw *= scale
+							bh = 36
+						}
+						box := ui.Box(c.Key(fmt.Sprintf("inline-badge-%d-%d", b.ID, j))).
+							Width(bw).Height(bh).Radius(theme.RadiusXS).Clip()
+						if it.link != "" {
+							box.Cursor(ui.CursorPointer)
+						} else if s.previewMedia != nil && s.onPreviewMediaOpen != nil {
+							box.Cursor(ui.CursorZoomIn)
+						}
+						box.Children(func() {
+							ui.Image(c, themedImageSource(it.imgSrc, pal.Dark)).FillWidth().FillHeight()
+						})
+						if box.Clicked() {
+							if it.link != "" {
+								s.openBlockLink(c.Services(), it.link)
+							} else if s.previewMedia != nil && s.onPreviewMediaOpen != nil {
+								s.onPreviewMediaOpen(it.src, false)
+							}
+						} else if box.DoubleClicked() && s.previewMedia == nil {
+							s.OpenMediaLightboxBySrc(b.ID, it.src)
+						}
+					}
+				})
+				continue
+			}
+
+			it := items[i]
+			idxItem := i
+			i++
+			previewExpandable := s.previewMedia != nil && it.hasImage && s.onPreviewMediaOpen != nil
+			docExpandable := s.previewMedia == nil && it.hasImage
+			box := ui.Box(c.Key(fmt.Sprintf("inline-img-%d-%d", b.ID, idxItem))).
+				FillWidth().Radius(theme.RadiusSM).Clip().Border(1, pal.Hairline)
+			if it.hasImage && it.natW > 0 {
+				box.MaxWidth(it.natW)
+			}
+			if previewExpandable || (docExpandable && readOnly) {
+				box.Cursor(ui.CursorZoomIn)
+			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly {
+				box.Cursor(ui.CursorPointer)
+			}
+			hovered := box.Hovered()
+			expandClicked := false
+			box.Children(func() {
+				if it.hasImage {
+					ui.Image(c, themedImageSource(it.imgSrc, pal.Dark)).FillWidth()
+					if previewExpandable {
+						if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered) {
+							expandClicked = true
+						}
+					} else if docExpandable {
+						if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered) {
+							expandClicked = true
+						}
+					}
+				} else {
+					phActive := hovered && !it.loading && it.isRemote && !readOnly
+					phBG := pal.CodeBlockBG
+					if phActive {
+						phBG = pal.Hover
+					}
+					phH := s.scale(48)
+					if it.loading {
+						phH = s.scale(56)
+					}
+					ph := ui.Row(c.Key(fmt.Sprintf("inline-img-ph-%d-%d", b.ID, idxItem))).
+						FillWidth().Height(phH).Center().Gap(theme.Space8).PaddingX(theme.Space12)
+					appUi.AnimateSurfaceColors(ph, phBG, ui.Transparent, false)
+					ph.Children(func() {
+						if it.loading {
+							appUi.SparkleLoader(c, theme.IconAction, pal.Accent, pal.AccentHover)
+						} else {
+							icons.DrawAnimated(c, icons.Image, 18, pal.HoverIconColors(phActive), phActive)
+						}
+						lbl := it.alt
+						if lbl == "" {
+							lbl = it.src
+						}
+						if it.loading && lbl == "" {
+							lbl = theme.Tr("正在加载图片…", "Loading image…")
+						} else if phActive {
+							lbl = theme.Tr("点击重试 · ", "Click to retry · ") + lbl
+						}
+						txtCol := pal.TextSecondary
+						if phActive {
+							txtCol = pal.Text
+						}
+						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).SingleLine()
+					})
+				}
+			})
+			if previewExpandable && (expandClicked || box.Clicked()) {
+				s.onPreviewMediaOpen(it.src, false)
+			} else if docExpandable && (expandClicked || box.DoubleClicked() || (readOnly && box.Clicked())) {
+				s.OpenMediaLightboxBySrc(b.ID, it.src)
+			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly && box.Clicked() {
+				s.retryImageLoad(it.src)
+			}
+		}
 	})
 }
 
@@ -4030,6 +4199,18 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 	}
 	// Never hit live remote hosts synchronously on the UI thread or inside offline tests/probes.
 	if isRemote && (s.host == nil || testing.Testing() || appUi.IsProbeEnabled()) {
+		if s.host == nil && !testing.Testing() && !appUi.IsProbeEnabled() {
+			if raw, ct, ok := peekRemoteImageRaw(src); ok {
+				s.imageMu.Unlock()
+				if decoded, err := decodeEditorImage(raw, src, ct); err == nil {
+					s.imageMu.Lock()
+					s.storeCachedImageLocked(src, decoded)
+					s.imageMu.Unlock()
+					return decoded, true
+				}
+				return nil, false
+			}
+		}
 		s.imageMu.Unlock()
 		return nil, false
 	}
