@@ -144,6 +144,8 @@ func main() {
 		blockui.EnableSmokeMode()
 	}
 	ws := app.NewWorkspace(dataDirFlag)
+	installCrashOutput()
+	installCrashOutput()
 	if !isIsolatedRun {
 		theme.SetHarmonyFontEnsurer(func() {
 			if mygo.App.IsReady() {
