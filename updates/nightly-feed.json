@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T12:02:59.421Z",
-  "latest_version": "1.0.1042",
-  "latest_tag": "v1.0.1042",
+  "updated_at": "2026-12-06T12:11:21.080Z",
+  "latest_version": "1.0.1043",
+  "latest_tag": "v1.0.1043",
   "releases": [
+    {
+      "version": "1.0.1043",
+      "tag": "v1.0.1043",
+      "published_at": "2026-12-06T12:11:20Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1043",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "搜索：应用内搜索和全局搜索界面现支持使用 Cmd 加号或减号调整全局缩放。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: The in-app and global search windows now support Cmd+ and Cmd− to adjust the app-wide zoom level."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-macos-arm64.dmg",
+          "size": 25915550,
+          "sha256": "550032827795c559b51e26027fffa19c638a05bb62c011c7343965e953cc5f18"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-macos-x64.dmg",
+          "size": 28178334,
+          "sha256": "2be38b0c07a843539d519a3f8100438148c83cbbf670bb62030e5e7d6ff1766b"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-windows-x64-setup.exe",
+          "size": 23098564,
+          "sha256": "68d9df621bb9737e9c31ec48292cf60cb269d986f389f84ef62fc07a70211889"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-linux-x64.deb",
+          "size": 18159566,
+          "sha256": "d7abc078f8994dda20ff5943a462854624cf614872529ef0fd57437e0fd1f921"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-linux-x64.AppImage",
+          "size": 32807416,
+          "sha256": "e43b02444bf2f596745dae895ed6e92d66b1fb922e8cb5974622f35fa02504f4"
+        }
+      ]
+    },
     {
       "version": "1.0.1042",
       "tag": "v1.0.1042",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1042/block-macos-arm64.dmg",
-          "size": 25915983,
-          "sha256": "b4f995d64d2aa002090d6f8a07832256bdcdd5ed6ea65e7f32bfdefc93c90e69"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1042/block-macos-x64.dmg",
-          "size": 28172169,
-          "sha256": "2b5759e948a54f548fd287312a765480e628621fc176407de88f89ec34fe986c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1042/block-windows-x64-setup.exe",
-          "size": 23097823,
-          "sha256": "d6c0b897e1140058c48c249af8d21f401b8f656b0a158716a81a7f46b9b67228"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1042/block-linux-x64.deb",
-          "size": 18156686,
-          "sha256": "e02cf6a571293fb054b8af78fff07a75eba3e26cc0b2ab369a651f74cd1fe273"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1042/block-linux-x64.AppImage",
-          "size": 32811512,
-          "sha256": "7c59df34081eb46f4cb39629f373d1d3f78d7e659c08687f63ac5e8e0ad81abd"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1041",
@@ -2177,35 +2204,6 @@
         "fixes": [
           "Settings: Folder input tiles no longer show a duplicate border, and their contents align with the folder names."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.993",
-      "tag": "v1.0.993",
-      "published_at": "2026-12-01T07:22:03Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.993",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "AI 对话：当前会话闲置 24 小时后，应用会自动开启新会话。",
-          "快捷键：光标位于编辑器外时，缩放快捷键现在会调整整个界面的缩放比例。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "AI Chat: The app starts a new conversation after the current session has been idle for 24 hours.",
-          "Shortcuts: Zoom shortcuts now scale the entire interface when the cursor is outside the editor."
-        ],
-        "improvements": [],
-        "fixes": [],
         "other": []
       },
       "assets": []
