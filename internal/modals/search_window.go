@@ -200,9 +200,28 @@ func (s *SearchWindowController) AttachDesktop() {
 			}
 		}
 		win := mygo.NewWindow(opts)
+		EnsureWindowSurfaceFocus(win)
+		installSearchWindowKeyMonitor(
+			win,
+			func() { s.Hide() },
+			func() {
+				if s.st.scopeMenuOpen {
+					s.st.scopeMenuOpen = false
+					s.inputHandle.Focus()
+					win.Invalidate()
+					return
+				}
+				s.Hide()
+			},
+		)
 		if hasExplicit || rect.X != 0 || rect.Y != 0 {
 			win.SetBounds(rect)
 		}
+		win.OnFocus(func() {
+			EnsureWindowSurfaceFocus(win)
+			s.inputHandle.Focus()
+			win.Invalidate()
+		})
 		win.OnMove(func() { s.scheduleSaveBounds() })
 		win.OnResize(func() { s.scheduleSaveBounds() })
 		win.OnClose(func(e *mygo.CloseEvent) {
@@ -210,16 +229,6 @@ func (s *SearchWindowController) AttachDesktop() {
 				return
 			}
 			e.PreventDefault()
-			s.mu.Lock()
-			scopeOpen := s.st.scopeMenuOpen
-			if scopeOpen {
-				s.st.scopeMenuOpen = false
-			}
-			s.mu.Unlock()
-			if scopeOpen {
-				win.Invalidate()
-				return
-			}
 			s.Hide()
 		})
 		win.OnBlur(func() {
@@ -239,6 +248,7 @@ func (s *SearchWindowController) AttachDesktop() {
 		if vis {
 			win.Show()
 			win.Focus()
+			EnsureWindowSurfaceFocus(win)
 			s.inputHandle.Focus()
 		}
 	}
@@ -300,6 +310,7 @@ func (s *SearchWindowController) Open() {
 		}
 		win.Show()
 		win.Focus()
+		EnsureWindowSurfaceFocus(win)
 		s.inputHandle.Focus()
 		win.Invalidate()
 	}
@@ -721,13 +732,27 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
 		s.Hide()
+		return
 	}
 	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "global_summon")); ok {
-		if root.Shortcut(mods, key) && MarkSearchTriggered() {
+		if c.Shortcut(mods, key) && MarkSearchTriggered() {
 			s.Hide()
+			return
 		}
 	}
-	if !wasScopeOpen && root.Shortcut(0, ui.KeyEscape) {
-		s.Hide()
+	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "search")); ok {
+		if c.Shortcut(mods, key) {
+			s.Hide()
+			return
+		}
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		if s.st.scopeMenuOpen || wasScopeOpen {
+			s.st.scopeMenuOpen = false
+			s.inputHandle.Focus()
+		} else {
+			s.Hide()
+		}
+		return
 	}
 }

@@ -1178,9 +1178,22 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 		}
 		if backdrop.OverlayShortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && backdrop.OverlayShortcut(ui.Ctrl, ui.KeyF4)) {
 			m.CloseSearch()
+			return
 		}
 		m.handleSearchAppShortcuts(backdrop)
-		if !wasScopeOpen && !wasResizing && !anyResizing && (card.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape)) {
+		if !m.searchOpen {
+			return
+		}
+		if backdrop.OverlayShortcut(0, ui.KeyEscape) {
+			if st.scopeMenuOpen || wasScopeOpen {
+				st.scopeMenuOpen = false
+				m.searchInputHandle.Focus()
+			} else if !wasResizing && !anyResizing {
+				m.CloseSearch()
+			}
+			return
+		}
+		if !wasScopeOpen && !wasResizing && !anyResizing && card.PressedOutside() {
 			m.CloseSearch()
 		}
 	})

@@ -218,6 +218,7 @@ func main() {
 			w.Restore()
 			w.Show()
 			w.Focus()
+			modals.EnsureWindowSurfaceFocus(w)
 		}
 		if mygo.App.IsReady() {
 			mygo.App.Focus()
@@ -297,7 +298,7 @@ func main() {
 			ws.OpenExportStage()
 		},
 		OnCloseTab: func(win *mygo.Window) {
-			if ws.SearchWindow().IsFocused() {
+			if ws.SearchWindow().IsFocused() || ws.SearchWindow().IsVisible() {
 				ws.SearchWindow().Hide()
 				return
 			}
@@ -498,6 +499,7 @@ func main() {
 		}
 		winOpts.Vibrancy = app.MainWindowVibrancy(ws.State())
 		win := mygo.NewWindow(winOpts)
+		modals.EnsureWindowSurfaceFocus(win)
 		app.InitWindowGlass(win, winOpts.Vibrancy)
 		app.InitTrafficLights(win, trafficPt.X, trafficPt.Y)
 		ws.AttachWindow(win)

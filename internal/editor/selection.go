@@ -1062,7 +1062,7 @@ func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) b
 			s.selSyncPending = !s.readOnly
 			s.multiSelFocusPending = false
 			s.closeTransientOverlays()
-			return true
+			return !s.findBarHidden
 		}
 	}
 	return false
