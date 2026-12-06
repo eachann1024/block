@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-05T16:59:49.034Z",
-  "latest_version": "1.0.1035",
-  "latest_tag": "v1.0.1035",
+  "updated_at": "2026-12-06T08:36:34.221Z",
+  "latest_version": "1.0.1036",
+  "latest_tag": "v1.0.1036",
   "releases": [
+    {
+      "version": "1.0.1036",
+      "tag": "v1.0.1036",
+      "published_at": "2026-12-06T08:36:33Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1036",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "主界面搜索：搜索框打开时仍可使用应用快捷键；跳转滚动后会检查目标是否在屏内，长表格中必要时会继续滚动。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: App shortcuts remain available while the search box is open, and navigation checks that its target is visible after scrolling, with additional scrolling for long tables when needed."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-macos-arm64.dmg",
+          "size": 25811243,
+          "sha256": "19e07c60111b9d88d67dea17e90d609f31ef284d06f000683d65fd7ffc0ae7d0"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-macos-x64.dmg",
+          "size": 28094289,
+          "sha256": "65c9dfb8dacb0e750b57c845384c1853a3c9cf005d1bfd539d3556517c47175b"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-windows-x64-setup.exe",
+          "size": 22995561,
+          "sha256": "a6cd40d42a57d03271eae4265a1a7cf684a0c5b13f576402a0e9f7d80394d7ab"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-linux-x64.deb",
+          "size": 18084858,
+          "sha256": "8d2d3b3f97b6dbbaf8b2cdb1c8a351f220778e2a81ed78d3272986fa9f845859"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-linux-x64.AppImage",
+          "size": 32733688,
+          "sha256": "a086d8162d81a501acc68ccb68eac0f8a5c334653f1260213406281e8b1c6f15"
+        }
+      ]
+    },
     {
       "version": "1.0.1035",
       "tag": "v1.0.1035",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-macos-arm64.dmg",
-          "size": 25809585,
-          "sha256": "04fa2170f3c244405381ec4d7193ce2ff8134e3c11c546176568d6525eae2c87"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-macos-x64.dmg",
-          "size": 28092012,
-          "sha256": "9fff01509e475ebd716661365cab56c79a202a6d8a8ba642d8e31359c757b14e"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-windows-x64-setup.exe",
-          "size": 22994220,
-          "sha256": "d03450868354f2fd4b7b7cc07215580da59c1441419b6ff03e853f81ae613437"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-linux-x64.deb",
-          "size": 18073554,
-          "sha256": "07154aaefe2095b080aab86b493c11574635aaf454db94669e95221d1aa51db5"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1035/block-linux-x64.AppImage",
-          "size": 32725496,
-          "sha256": "c5d30deb23f7161e5cbd7b7196fdae8cfbcbe43c7f5cda23d16a933b62c359c9"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1034",
@@ -1970,37 +1997,6 @@
         "improvements": [],
         "fixes": [
           "Editor: The block handle now remains visible and highlighted while the block menu is open."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.986",
-      "tag": "v1.0.986",
-      "published_at": "2026-11-29T05:40:01Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.986",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "导图大纲：折叠箭头与上级竖线分开，点击箭头不再误折叠上级。",
-          "导图大纲：点击竖线不再折叠内容，折叠操作仅通过箭头完成。",
-          "编辑器：删除视频块时会停止播放并释放播放器。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Mind Map Outline: Clicking a collapse arrow no longer collapses its parent item.",
-          "Mind Map Outline: Vertical lines no longer collapse items; use the arrow to collapse them.",
-          "Editor: Deleting a video block now stops and releases its player."
         ],
         "other": []
       },
