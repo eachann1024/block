@@ -7823,7 +7823,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									Transition(blockui.SurfaceStageTransition()),
 								theme.ElevationCard,
 							)
-							if glassShell {
+							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 								settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
 							}
 							settingsCard.Children(func() {
@@ -7875,7 +7875,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									Background(chrome.Card),
 								cardElev,
 							)
-							if glassShell {
+							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 								panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
 							}
 							blockui.Probe(panelCard, "workspace-panel-card")

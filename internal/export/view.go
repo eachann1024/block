@@ -816,12 +816,15 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 
 func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme) {
 	glassShell := theme.GlassShellEnabled()
+	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
 	borderPad := float32(0)
 	statusMaxW := float32(520)
 	if glassShell {
 		padTop += theme.GlassTopOverlayClear
-		borderPad = 2
+		if stageBorder {
+			borderPad = 2
+		}
 		statusMaxW = min(statusMaxW, max(viewportW-borderPad-2*previewPadX, 0))
 	}
 	innerW := max(0, viewportW-borderPad)
@@ -834,7 +837,10 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 	stageBG := pal.Export().StageBG
 	stage := ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().Background(stageBG)
 	if glassShell {
-		stage.Radius(theme.RadiusSlab).Clip().Border(1, pal.Glass(false).PaperBorder)
+		stage.Radius(theme.RadiusSlab).Clip()
+		if stageBorder {
+			stage.Border(1, pal.Glass(false).PaperBorder)
+		}
 	}
 	stage.Children(func() {
 		ctx.Key("export-stage")

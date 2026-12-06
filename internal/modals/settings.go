@@ -489,10 +489,12 @@ func (m *Manager) RenderSettings(c *ui.Context) {
 			bodyCard := internalui.Elevate(
 				ui.Column(c.Key("settings-standalone-body")).Grow(1).MinWidth(0).FillHeight().
 					Radius(theme.RadiusSlab).Clip().
-					Background(pal.Glass(false).SettingsCanvasBG).
-					Border(1, pal.Glass(false).PaperBorder),
+					Background(pal.Glass(false).SettingsCanvasBG),
 				theme.ElevationCard,
 			)
+			if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+				bodyCard.Border(1, pal.Glass(false).PaperBorder)
+			}
 			bodyCard.Children(func() {
 				m.renderSettingsBody(c, false, nil, true)
 			})
