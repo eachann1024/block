@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
 )
@@ -93,31 +94,7 @@ func (c *Controller) saveAIDecoCacheLocked() {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(c.dataDir, 0o755); err != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(c.dataDir, ".export-ai-cache-*.tmp")
-	if err != nil {
-		return
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		_ = tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	if err := os.Rename(tmpPath, filepath.Join(c.dataDir, aiDecoCacheFilename)); err != nil {
-		return
-	}
-	cleanup = false
+	_ = files.WriteFileAtomic(filepath.Join(c.dataDir, aiDecoCacheFilename), append(raw, '\n'), 0o600)
 }
 
 func aiDecoLang() string {

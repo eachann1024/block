@@ -569,7 +569,7 @@ func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnl
 				}
 				dest, writeErr := files.ReserveUniqueFile(filepath.Join(targetDir, fileName))
 				if writeErr == nil {
-					if writeErr = writeFileAtomic(dest, data, 0o644); writeErr != nil {
+					if writeErr = files.WriteFileAtomic(dest, data, 0o644); writeErr != nil {
 						_ = os.Remove(dest)
 					}
 				}
@@ -628,43 +628,6 @@ func readFileBounded(path string, maxBytes int64) ([]byte, error) {
 		return nil, fmt.Errorf("file exceeds %d MiB import size limit", maxBytes/(1024*1024))
 	}
 	return data, nil
-}
-
-// writeFileAtomic writes data to a sibling temporary file, flushes and closes it,
-// then atomically renames it into place so an interrupted/ENOSPC write never truncates
-// or corrupts an existing destination file.
-func writeFileAtomic(dest string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(dest)
-	tmp, err := os.CreateTemp(dir, ".mindmap-export-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Chmod(tmpPath, perm); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }
 
 func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block, isFocused, _ bool, readOnly bool) {

@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/theme"
 )
@@ -1916,11 +1917,7 @@ func (r *contribRegistry) saveLocked() {
 		WarmedUp:        warmed,
 		MenubarHidden:   menubarHidden,
 	}, "", "  ")
-	_ = os.MkdirAll(filepath.Dir(r.path), 0o755)
-	tmp := r.path + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		_ = os.Rename(tmp, r.path)
-	}
+	_ = files.WriteFileAtomic(r.path, b, 0o644)
 }
 
 func (r *contribRegistry) isWarmedUp(pluginID, version string) bool {

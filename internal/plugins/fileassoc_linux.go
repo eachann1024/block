@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"block/internal/files"
 )
 
 const (
@@ -115,7 +117,7 @@ func ensureLinuxAppImageIcon(dataHome string) {
 		}
 		dst := filepath.Join(dataHome, "icons", "hicolor", size, "apps", "block.png")
 		if _, err := os.Stat(dst); err != nil {
-			_ = writeFileAtomic(dst, data, 0o644)
+			_ = files.WriteFileAtomic(dst, data, 0o644)
 		}
 		installedAny = true
 	}
@@ -124,7 +126,7 @@ func ensureLinuxAppImageIcon(dataHome string) {
 		if data, err := os.ReadFile(src); err == nil {
 			dst := filepath.Join(dataHome, "icons", "hicolor", "256x256", "apps", "block.png")
 			if _, err := os.Stat(dst); err != nil {
-				_ = writeFileAtomic(dst, data, 0o644)
+				_ = files.WriteFileAtomic(dst, data, 0o644)
 			}
 		}
 	}
@@ -657,7 +659,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	prevHelperBytes, hadPrevHelper := readFileIfExists(helperDesktop)
 	rollbackFailure := func() {
 		if hadPrevHelper {
-			_ = writeFileAtomic(helperDesktop, prevHelperBytes, 0o644)
+			_ = files.WriteFileAtomic(helperDesktop, prevHelperBytes, 0o644)
 		} else {
 			_ = os.Remove(helperDesktop)
 		}
@@ -673,7 +675,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	}
 
 	desktopContent := buildLinuxHelperDesktopContent(execPath, mimeList)
-	if err := writeFileAtomic(helperDesktop, []byte(desktopContent), 0o644); err != nil {
+	if err := files.WriteFileAtomic(helperDesktop, []byte(desktopContent), 0o644); err != nil {
 		rollbackFailure()
 		return fmt.Errorf("write %s: %w", helperDesktopName, err)
 	}
@@ -698,7 +700,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 				return fmt.Errorf("remove unverified %s: %w", helperDesktopName, rmErr)
 			}
 		} else {
-			if err := writeFileAtomic(helperDesktop, []byte(buildLinuxHelperDesktopContent(execPath, mimeList)), 0o644); err != nil {
+			if err := files.WriteFileAtomic(helperDesktop, []byte(buildLinuxHelperDesktopContent(execPath, mimeList)), 0o644); err != nil {
 				rollbackFailure()
 				return fmt.Errorf("rewrite verified %s: %w", helperDesktopName, err)
 			}

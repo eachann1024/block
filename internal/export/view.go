@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/markdown"
 	"block/internal/model"
@@ -199,31 +200,7 @@ func (c *Controller) savePreferencesLocked() {
 	if err != nil {
 		return
 	}
-	if err := os.MkdirAll(c.dataDir, 0o755); err != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(c.dataDir, ".export-prefs-*.tmp")
-	if err != nil {
-		return
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(append(raw, '\n')); err != nil {
-		_ = tmp.Close()
-		return
-	}
-	if err := tmp.Close(); err != nil {
-		return
-	}
-	if err := os.Rename(tmpPath, filepath.Join(c.dataDir, exportPrefsFilename)); err != nil {
-		return
-	}
-	cleanup = false
+	_ = files.WriteFileAtomic(filepath.Join(c.dataDir, exportPrefsFilename), append(raw, '\n'), 0o600)
 }
 
 func (c *Controller) notifyRedraw() {
