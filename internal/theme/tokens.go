@@ -278,6 +278,8 @@ const (
 	StoreCardPadX                  = Space20
 	StoreCardPadBottom             = StoreCardInnerGap
 	StoreCardActionWidth   float32 = 72 // uniform width for App Store card action buttons
+	StoreUpdateGlyphSize   float32 = 14 // crisp circular upward-arrow badge inside update buttons
+	StoreUpdateRailHeight  float32 = 2.5 // sleek bottom speed rail inside updating progress buttons
 	StoreTitleWidth        float32 = 120
 	StoreSearchWidth       float32 = 192
 	StoreSearchFieldWidth  float32 = 280 // search field with the inline source/sort button

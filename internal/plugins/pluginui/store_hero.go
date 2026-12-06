@@ -539,17 +539,31 @@ func renderStoreHeroPrimaryAction(
 	pal := theme.Ocean()
 	entry := card.entry
 	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
+	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
 
-	if hasUpdate {
-		label := theme.Tr("更新", "Update")
-		if busy {
-			label = theme.Tr("更新中", "Updating")
-		}
+	if hasUpdate || updating || done {
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)
-		disabled := (installingID != "" && !busy) || (pluginBusy && !busy)
-		btn := renderStoreHeroAccentButton(c, "app-store-hero-primary-"+entry.ID, label, hc, true, disabled, busy)
+		disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
+		btn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
+			ID:              "app-store-hero-primary-" + entry.ID,
+			Label:           theme.Tr("更新", "Update"),
+			BusyLabel:       theme.Tr("更新中", "Updating"),
+			DoneLabel:       theme.Tr("已更新", "Updated"),
+			Disabled:        disabled,
+			Updating:        updating,
+			Done:            done,
+			Progress:        prog,
+			StartedAt:       startedAt,
+			Height:          theme.HeightControl,
+			PaddingX:        theme.Space16,
+			Radius:          theme.RadiusMD,
+			CustomBG:        hc.AccentBG,
+			CustomHoverBG:   hc.AccentHoverBG,
+			CustomPressedBG: hc.AccentPressedBG,
+			CustomFG:        hc.AccentFG,
+		})
 		hovered = btn.Hovered()
-		if btn.Clicked() && !busy && !disabled {
+		if btn.Clicked() && !updating && !done && !disabled {
 			handled = true
 			ctrl.closeStoreMenus()
 			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)

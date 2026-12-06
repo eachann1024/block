@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -1430,7 +1431,36 @@ func isFastRetryableArchiveErr(err error) bool {
 		strings.Contains(msg, "sha256 mismatch")
 }
 
+type installProgressKey struct{}
+
+// InstallProgressFunc receives monotonic install/update progress in [0, 1].
+type InstallProgressFunc func(progress float32)
+
+// WithInstallProgress attaches a progress callback to ctx for archive download
+// and extraction stages.
+func WithInstallProgress(ctx context.Context, fn InstallProgressFunc) context.Context {
+	if fn == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, installProgressKey{}, fn)
+}
+
+func reportInstallProgress(ctx context.Context, p float32) {
+	if ctx == nil {
+		return
+	}
+	if fn, ok := ctx.Value(installProgressKey{}).(InstallProgressFunc); ok && fn != nil {
+		if p < 0 {
+			p = 0
+		} else if p > 1 {
+			p = 1
+		}
+		fn(p)
+	}
+}
+
 func (s *StoreManager) installArchive(ctx context.Context, archiveURL *url.URL, expectedSHA256, source string, entry *StoreAppEntry, policy installPolicy) (*InstalledApp, error) {
+	reportInstallProgress(ctx, 0.08)
 	if err := s.EnsureDirs(); err != nil {
 		return nil, err
 	}
@@ -1438,6 +1468,7 @@ func (s *StoreManager) installArchive(ctx context.Context, archiveURL *url.URL, 
 	if err != nil {
 		return nil, err
 	}
+	reportInstallProgress(ctx, 0.86)
 	tmpExtract, err := os.MkdirTemp(s.CacheRoot, "extract-*")
 	if err != nil {
 		return nil, err
@@ -1451,6 +1482,7 @@ func (s *StoreManager) installArchive(ctx context.Context, archiveURL *url.URL, 
 	if err != nil {
 		return nil, err
 	}
+	reportInstallProgress(ctx, 0.94)
 	return s.installDirectory(pluginRoot, source, entry, policy)
 }
 
@@ -1580,17 +1612,44 @@ func (s *StoreManager) fetchArchiveBytes(ctx context.Context, targetURL, canonic
 	if resp.ContentLength > maxArchiveBytes {
 		return nil, errors.New("plugin archive exceeds download limit")
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxArchiveBytes+1))
-	if err != nil {
-		errURL := targetURL
-		if resp.Request != nil && resp.Request.URL != nil {
-			errURL = resp.Request.URL
+	reportInstallProgress(ctx, 0.12)
+	var data []byte
+	if resp.ContentLength > 0 && resp.ContentLength <= maxArchiveBytes {
+		data = make([]byte, 0, resp.ContentLength)
+	}
+	limited := io.LimitReader(resp.Body, maxArchiveBytes+1)
+	buf := make([]byte, 16*1024)
+	for {
+		n, readErr := limited.Read(buf)
+		if n > 0 {
+			data = append(data, buf[:n]...)
+			if int64(len(data)) > maxArchiveBytes {
+				return nil, errors.New("plugin archive exceeds download limit")
+			}
+			var frac float64
+			if resp.ContentLength > 0 {
+				frac = float64(len(data)) / float64(resp.ContentLength)
+				if frac > 1 {
+					frac = 1
+				}
+				reportInstallProgress(ctx, float32(0.12+0.72*frac))
+			} else {
+				frac = 1 - math.Exp(-float64(len(data))/(256*1024))
+				reportInstallProgress(ctx, float32(0.12+0.66*frac))
+			}
 		}
-		return nil, sanitizeHTTPError(err, errURL)
+		if readErr == io.EOF {
+			break
+		}
+		if readErr != nil {
+			errURL := targetURL
+			if resp.Request != nil && resp.Request.URL != nil {
+				errURL = resp.Request.URL
+			}
+			return nil, sanitizeHTTPError(readErr, errURL)
+		}
 	}
-	if int64(len(data)) > maxArchiveBytes {
-		return nil, errors.New("plugin archive exceeds download limit")
-	}
+	reportInstallProgress(ctx, 0.84)
 	return data, nil
 }
 

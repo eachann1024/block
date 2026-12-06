@@ -172,23 +172,26 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			renderPluginUpdateRequired(ctx)
 		}
 		hasUpdate := storeEntryHasUpdate(entry, installedApp)
+		updating, done, prog, startedAt := c.storeUpdateState(ctx, entry, installedApp, true)
 		pluginBusy := c.sup.IsPluginBusyAnyNotebook(entry.ID)
-		if hasUpdate {
-			lbl := theme.Tr("更新", "Update")
-			if busy {
-				lbl = theme.Tr("更新中…", "Updating…")
-			}
-			upIc := icons.Refresh
-			upBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
-				ID:       "app-store-detail-update",
-				Label:    lbl,
-				Leading:  &upIc,
-				Style:    bui.ButtonAccentOutline,
-				Height:   theme.HeightCompact,
-				Disabled: (installingID != "" && !busy) || (pluginBusy && !busy),
-				Loading:  busy,
+		if hasUpdate || updating || done {
+			disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
+			upBtn := bui.UpdateActionButton(ctx, bui.UpdateActionOptions{
+				ID:          "app-store-detail-update",
+				Label:       theme.Tr("更新", "Update"),
+				BusyLabel:   theme.Tr("更新中", "Updating"),
+				DoneLabel:   theme.Tr("已更新", "Updated"),
+				CompactText: true,
+				Disabled:    disabled,
+				Updating:    updating,
+				Done:        done,
+				Progress:    prog,
+				StartedAt:   startedAt,
+				Height:      theme.HeightCompact,
+				MinWidth:    theme.StoreCardActionWidth,
+				PaddingX:    theme.Space8,
 			})
-			if upBtn.Clicked() && !busy && !pluginBusy {
+			if upBtn.Clicked() && !updating && !done && !disabled {
 				c.RequestInstallEntry(entry, c.clearPluginState)
 			}
 		}

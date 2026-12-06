@@ -45,6 +45,10 @@ type Controller struct {
 	storeHeroLastSwitch   time.Time
 	storeHeroElapsed      time.Duration
 	storeHeroPaused       bool
+	storeWasUpdating      map[string]bool
+	storeUpdateDoneAt     map[string]time.Time
+	storeBatchWasUpdating bool
+	storeBatchDoneAt      time.Time
 	storeArtMu            sync.Mutex
 	storeArt              map[storeArtKey]*ui.SVG
 	onSuggestPlugin       func(category plugins.Category)
@@ -79,9 +83,11 @@ func NewController(sup *plugins.Supervisor) *Controller {
 		sup.StartCatalogAutoRefresh()
 	}
 	return &Controller{
-		sup:            sup,
-		logMedia:       newLogMediaStore(),
-		drafts:         make(map[string]map[string]string),
+		sup:               sup,
+		logMedia:          newLogMediaStore(),
+		storeWasUpdating:  make(map[string]bool),
+		storeUpdateDoneAt: make(map[string]time.Time),
+		drafts:            make(map[string]map[string]string),
 		lastSynced:     make(map[string]map[string]string),
 		secretRevealed: make(map[string]map[string]bool),
 		selectStates:   make(map[string]map[string]*bui.DropdownSelectState),

@@ -202,7 +202,13 @@ type Supervisor struct {
 	installingID       string
 	// storeInstalling 记录正在并行安装的商店插件，互不阻塞；installingID 只留给独占操作。
 	storeInstalling    map[string]bool
+	installProgress    map[string]float32
+	installStartedAt   map[string]time.Time
+	installLastNotify  map[string]time.Time
 	batchUpdating      bool
+	batchTotal         int
+	batchCompleted     int
+	batchStartedAt     time.Time
 	replacingID        string
 	stopping           bool
 	storeErr           string
@@ -265,6 +271,9 @@ func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 		idleSweepInterval:        defaultRuntimeIdleSweepInterval,
 		installEpoch:             make(map[string]uint64),
 		storeInstalling:          make(map[string]bool),
+		installProgress:          make(map[string]float32),
+		installStartedAt:         make(map[string]time.Time),
+		installLastNotify:        make(map[string]time.Time),
 		runtimes:                 make(map[string]*Runtime),
 		views:                    make(map[viewKey]*PluginViewState),
 		lastViewRoot:             make(map[surfaceKey]string),
@@ -1232,6 +1241,82 @@ func (s *Supervisor) IsBatchUpdating() bool {
 	return s.batchUpdating
 }
 
+// InstallProgress returns the current install/update progress [0, 1], start
+// timestamp, and active flag for pluginID.
+func (s *Supervisor) InstallProgress(pluginID string) (progress float32, startedAt time.Time, active bool) {
+	if pluginID == "" {
+		return 0, time.Time{}, false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.storeInstalling[pluginID] && s.installingID != pluginID {
+		return 0, time.Time{}, false
+	}
+	return s.installProgress[pluginID], s.installStartedAt[pluginID], true
+}
+
+// BatchUpdateProgress returns the aggregate progress [0, 1], completed count,
+// total count, batch start time, and active flag for an active Update All run.
+func (s *Supervisor) BatchUpdateProgress() (progress float32, completed, total int, startedAt time.Time, active bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if !s.batchUpdating {
+		return 0, 0, 0, time.Time{}, false
+	}
+	total = s.batchTotal
+	completed = s.batchCompleted
+	startedAt = s.batchStartedAt
+	if total <= 0 {
+		return 0.1, completed, total, startedAt, true
+	}
+	cur := s.installProgress[s.installingID]
+	progress = (float32(completed) + cur) / float32(total)
+	if progress < 0 {
+		progress = 0
+	} else if progress > 1 {
+		progress = 1
+	}
+	return progress, completed, total, startedAt, true
+}
+
+func (s *Supervisor) setInstallProgress(pluginID string, p float32) {
+	if pluginID == "" {
+		return
+	}
+	if p < 0 {
+		p = 0
+	} else if p > 1 {
+		p = 1
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if !s.storeInstalling[pluginID] && s.installingID != pluginID {
+		s.mu.Unlock()
+		return
+	}
+	prev := s.installProgress[pluginID]
+	if p <= prev {
+		s.mu.Unlock()
+		return
+	}
+	s.installProgress[pluginID] = p
+	last := s.installLastNotify[pluginID]
+	shouldNotify := last.IsZero() || now.Sub(last) >= 32*time.Millisecond || p-prev >= 0.05 || p >= 0.94
+	if shouldNotify {
+		s.installLastNotify[pluginID] = now
+	}
+	s.mu.Unlock()
+	if shouldNotify {
+		s.notifyChanged()
+	}
+}
+
+func (s *Supervisor) clearInstallProgressLocked(pluginID string) {
+	delete(s.installProgress, pluginID)
+	delete(s.installStartedAt, pluginID)
+	delete(s.installLastNotify, pluginID)
+}
+
 func (s *Supervisor) ClearStoreMessage() {
 	s.mu.Lock()
 	if s.storeErr == "" && s.storeNotice == "" {
@@ -1436,7 +1521,12 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		return
 	}
 	s.batchUpdating = true
+	s.batchTotal = len(queue)
+	s.batchCompleted = 0
+	s.batchStartedAt = time.Now()
 	s.installingID = queue[0].ID
+	s.installProgress[queue[0].ID] = 0.08
+	s.installStartedAt[queue[0].ID] = s.batchStartedAt
 	s.storeErr = ""
 	s.storeNotice = ""
 	s.mu.Unlock()
@@ -1449,7 +1539,11 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		for _, entry := range queue {
 			s.mu.Lock()
 			if s.stopping {
+				s.clearInstallProgressLocked(s.installingID)
 				s.batchUpdating = false
+				s.batchTotal = 0
+				s.batchCompleted = 0
+				s.batchStartedAt = time.Time{}
 				s.installingID = ""
 				s.replacingID = ""
 				s.mu.Unlock()
@@ -1457,14 +1551,21 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 				return
 			}
 			s.installingID = entry.ID
+			s.installProgress[entry.ID] = 0.08
+			s.installStartedAt[entry.ID] = time.Now()
 			s.mu.Unlock()
 			s.notifyChanged()
 
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			ctx = WithInstallProgress(ctx, func(p float32) {
+				s.setInstallProgress(entry.ID, p)
+			})
 			inst, err := s.store.UpdateEntryNoEscalation(ctx, entry)
 			cancel()
 			if err != nil {
 				s.mu.Lock()
+				s.clearInstallProgressLocked(entry.ID)
+				s.batchCompleted++
 				var reloadTargets []viewKey
 				if s.replacingID == entry.ID {
 					s.replacingID = ""
@@ -1485,6 +1586,8 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 
 			installedList, _ := s.store.ListInstalled()
 			s.mu.Lock()
+			s.clearInstallProgressLocked(entry.ID)
+			s.batchCompleted++
 			if s.replacingID == entry.ID || (inst != nil && s.replacingID == inst.Manifest.ID) {
 				s.replacingID = ""
 			}
@@ -1506,7 +1609,11 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 		}
 
 		s.mu.Lock()
+		s.clearInstallProgressLocked(s.installingID)
 		s.batchUpdating = false
+		s.batchTotal = 0
+		s.batchCompleted = 0
+		s.batchStartedAt = time.Time{}
 		s.installingID = ""
 		prevReplacing := s.replacingID
 		s.replacingID = ""
@@ -1673,6 +1780,8 @@ func (s *Supervisor) startInstallAsync(
 	} else {
 		s.storeInstalling[installingKey] = true
 	}
+	s.installProgress[installingKey] = 0.08
+	s.installStartedAt[installingKey] = time.Now()
 	s.storeErr = ""
 	s.storeNotice = ""
 	s.mu.Unlock()
@@ -1681,6 +1790,9 @@ func (s *Supervisor) startInstallAsync(
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
+		ctx = WithInstallProgress(ctx, func(p float32) {
+			s.setInstallProgress(installingKey, p)
+		})
 		inst, err := install(ctx)
 		s.finishInstallAsync(installingKey, inst, err, onInstalled, wasUpdate)
 	}()
@@ -1707,6 +1819,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 	isEn := normalizeLocale(locale) == "en"
 
 	s.mu.Lock()
+	s.clearInstallProgressLocked(installingKey)
 	var prevReplacing string
 	if s.storeInstalling[installingKey] {
 		delete(s.storeInstalling, installingKey)

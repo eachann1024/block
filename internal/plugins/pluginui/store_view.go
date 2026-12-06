@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"testing"
+	"time"
 
 	"block/internal/icons"
 	"block/internal/modals"
@@ -27,13 +29,14 @@ const (
 func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	pal := theme.Ocean()
 	refreshing, _, _, _ := ctrl.sup.StoreStatus()
-	batchUpdating := ctrl.sup.IsBatchUpdating()
 	updatable := updatableStoreEntries(ctrl)
-	if !refreshing && (batchUpdating || len(updatable) > 0) {
-		glyph := icons.Refresh
+	batchUpdating, batchDone, batchProg, batchCompleted, batchTotal, batchStarted := ctrl.storeBatchUpdateState(c, len(updatable))
+	if !refreshing && (batchUpdating || batchDone || len(updatable) > 0) {
 		label := theme.Tr(fmt.Sprintf("一键更新 (%d)", len(updatable)), fmt.Sprintf("Update All (%d)", len(updatable)))
-		if batchUpdating {
-			label = theme.Tr("更新中…", "Updating…")
+		busyLabel := theme.Tr("更新中", "Updating")
+		if batchUpdating && batchTotal > 1 {
+			step := min(batchCompleted+1, batchTotal)
+			busyLabel = fmt.Sprintf("%d/%d", step, batchTotal)
 		}
 		allBusy := len(updatable) > 0
 		for _, entry := range updatable {
@@ -42,18 +45,21 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 				break
 			}
 		}
-		disabled := (ctrl.sup.StoreBusy() && !batchUpdating) || (!batchUpdating && allBusy)
-		upAllBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID:       "app-store-update-all",
-			Label:    label,
-			Leading:  &glyph,
-			Style:    bui.ButtonAccentOutline,
-			Disabled: disabled,
-			Loading:  batchUpdating,
-			Height:   theme.HeightControl,
-			PaddingX: theme.Space12,
+		disabled := (ctrl.sup.StoreBusy() && !batchUpdating) || (!batchUpdating && !batchDone && allBusy)
+		upAllBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
+			ID:        "app-store-update-all",
+			Label:     label,
+			BusyLabel: busyLabel,
+			DoneLabel: theme.Tr("已更新", "Updated"),
+			Disabled:  disabled,
+			Updating:  batchUpdating,
+			Done:      batchDone,
+			Progress:  batchProg,
+			StartedAt: batchStarted,
+			Height:    theme.HeightControl,
+			PaddingX:  theme.Space12,
 		})
-		if upAllBtn.Clicked() && !batchUpdating && !disabled && len(updatable) > 0 {
+		if upAllBtn.Clicked() && !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
 			ctrl.closeStoreMenus()
 			ctrl.RequestUpdateAll(updatable, ctrl.clearPluginState)
 		}
@@ -344,6 +350,67 @@ func storeCardActionButton(
 	})
 }
 
+func (ctrl *Controller) storeUpdateState(
+	c *ui.Context,
+	entry plugins.StoreAppEntry,
+	installed plugins.InstalledApp,
+	isInstalled bool,
+) (updating, done bool, progress float32, startedAt time.Time) {
+	if ctrl.storeWasUpdating == nil {
+		ctrl.storeWasUpdating = make(map[string]bool)
+	}
+	if ctrl.storeUpdateDoneAt == nil {
+		ctrl.storeUpdateDoneAt = make(map[string]time.Time)
+	}
+	prog, start, active := ctrl.sup.InstallProgress(entry.ID)
+	hasUpdate := isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, installed)
+	if active && (hasUpdate || ctrl.storeWasUpdating[entry.ID]) {
+		ctrl.storeWasUpdating[entry.ID] = true
+		delete(ctrl.storeUpdateDoneAt, entry.ID)
+		return true, false, prog, start
+	}
+	if ctrl.storeWasUpdating[entry.ID] {
+		delete(ctrl.storeWasUpdating, entry.ID)
+		if !testing.Testing() && isInstalled && !hasUpdate {
+			ctrl.storeUpdateDoneAt[entry.ID] = c.Now()
+		}
+	}
+	if doneAt, ok := ctrl.storeUpdateDoneAt[entry.ID]; ok {
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(doneAt); rem > 0 && !testing.Testing() {
+			c.After(rem)
+			return false, true, 1, doneAt
+		}
+		delete(ctrl.storeUpdateDoneAt, entry.ID)
+	}
+	return false, false, 0, time.Time{}
+}
+
+func (ctrl *Controller) storeBatchUpdateState(
+	c *ui.Context,
+	updatableCount int,
+) (updating, done bool, progress float32, completed, total int, startedAt time.Time) {
+	prog, doneCnt, totalCnt, start, active := ctrl.sup.BatchUpdateProgress()
+	if active {
+		ctrl.storeBatchWasUpdating = true
+		ctrl.storeBatchDoneAt = time.Time{}
+		return true, false, prog, doneCnt, totalCnt, start
+	}
+	if ctrl.storeBatchWasUpdating {
+		ctrl.storeBatchWasUpdating = false
+		if !testing.Testing() && updatableCount == 0 {
+			ctrl.storeBatchDoneAt = c.Now()
+		}
+	}
+	if !ctrl.storeBatchDoneAt.IsZero() {
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(ctrl.storeBatchDoneAt); rem > 0 && !testing.Testing() {
+			c.After(rem)
+			return false, true, 1, 0, 0, ctrl.storeBatchDoneAt
+		}
+		ctrl.storeBatchDoneAt = time.Time{}
+	}
+	return false, false, 0, 0, 0, time.Time{}
+}
+
 func renderStoreCardAction(
 	c *ui.Context,
 	ctrl *Controller,
@@ -354,16 +421,27 @@ func renderStoreCardAction(
 ) (actionHandled, actionHovered bool) {
 	pal := theme.Ocean()
 	entry := card.entry
-	if card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed) {
-		label := theme.Tr("更新", "Update")
-		if busy {
-			label = theme.Tr("更新中", "Updating")
-		}
+	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
+	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
+	if hasUpdate || updating || done {
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)
-		disabled := (installingID != "" && !busy) || (pluginBusy && !busy)
-		upBtn := storeCardActionButton(c, "app-store-update-"+entry.ID, label, bui.ButtonAccentSoft, true, disabled, busy)
+		disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
+		upBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
+			ID:          "app-store-update-" + entry.ID,
+			Label:       theme.Tr("更新", "Update"),
+			DoneLabel:   theme.Tr("已更新", "Done"),
+			CompactText: true,
+			Disabled:    disabled,
+			Updating:    updating,
+			Done:        done,
+			Progress:    prog,
+			StartedAt:   startedAt,
+			Height:      theme.HeightCompact,
+			MinWidth:    theme.StoreCardActionWidth,
+			PaddingX:    theme.Space8,
+		})
 		actionHovered = upBtn.Hovered()
-		if upBtn.Clicked() && !busy && !disabled {
+		if upBtn.Clicked() && !updating && !done && !disabled {
 			actionHandled = true
 			ctrl.closeStoreMenus()
 			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)

@@ -247,3 +247,75 @@ func (p Palette) InputFocusHalo() []Shadow {
 	}
 	return []Shadow{{0, 0, 0, InputFocusHaloSpread, p.Accent.Alpha(alpha)}}
 }
+
+// UpdateActionPalette holds semantic surface, badge, and high-speed progress
+// colours for actionable plugin update buttons across the App Store.
+type UpdateActionPalette struct {
+	FG           ui.Color
+	BG           ui.Color
+	HoverBG      ui.Color
+	PressedBG    ui.Color
+	BadgeDisc    ui.Color
+	TrackBG      ui.Color
+	TrackBorder  ui.Color
+	FillStart    ui.Color
+	FillEnd      ui.Color
+	RailFill     ui.Color
+	RailTip      ui.Color
+	Sheen        ui.Color
+	ProgressText ui.Color
+	DoneBG       ui.Color
+	DoneTrackBG  ui.Color
+	DoneBorder   ui.Color
+	DoneFG       ui.Color
+}
+
+// UpdateActionColors returns light or dark semantic tokens for store update
+// buttons and their live progress-bar state.
+func (p Palette) UpdateActionColors() UpdateActionPalette {
+	fg := p.AccentText
+	if fg.A == 0 {
+		fg = readableOn(p.Accent, ui.Hex("#ffffff"), ui.Hex("#111622"), ui.Hex("#ffffff"))
+	}
+	doneFG := readableOn(p.Success, ui.Hex("#ffffff"), ui.Hex("#111622"), ui.Hex("#ffffff"))
+	if p.Dark {
+		return UpdateActionPalette{
+			FG:           fg,
+			BG:           p.Accent,
+			HoverBG:      p.AccentHover,
+			PressedBG:    p.AccentPressed,
+			BadgeDisc:    fg.Alpha(0.20),
+			TrackBG:      p.Accent.Alpha(0.14),
+			TrackBorder:  p.Accent.Alpha(0.36),
+			FillStart:    p.Accent.Alpha(0.20),
+			FillEnd:      p.Accent.Alpha(0.34),
+			RailFill:     p.Accent,
+			RailTip:      ui.RGBA(255, 255, 255, 0.85),
+			Sheen:        ui.RGBA(255, 255, 255, 0.16),
+			ProgressText: p.Text,
+			DoneBG:       p.Success,
+			DoneTrackBG:  p.Success.Alpha(0.16),
+			DoneBorder:   p.Success.Alpha(0.42),
+			DoneFG:       doneFG,
+		}
+	}
+	return UpdateActionPalette{
+		FG:           fg,
+		BG:           p.Accent,
+		HoverBG:      p.AccentHover,
+		PressedBG:    p.AccentPressed,
+		BadgeDisc:    fg.Alpha(0.24),
+		TrackBG:      p.Accent.Alpha(0.09),
+		TrackBorder:  p.Accent.Alpha(0.28),
+		FillStart:    p.Accent.Alpha(0.16),
+		FillEnd:      p.Accent.Alpha(0.28),
+		RailFill:     p.Accent,
+		RailTip:      ui.RGBA(255, 255, 255, 0.92),
+		Sheen:        ui.RGBA(255, 255, 255, 0.42),
+		ProgressText: p.AccentPressed,
+		DoneBG:       p.Success,
+		DoneTrackBG:  p.Success.Alpha(0.12),
+		DoneBorder:   p.Success.Alpha(0.34),
+		DoneFG:       doneFG,
+	}
+}
