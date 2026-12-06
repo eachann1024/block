@@ -8751,7 +8751,13 @@ func (w *Workspace) renderSidebarColumn(
 		},
 		OnForgetNotebook: w.ForgetNotebook,
 		OnChooseNotebook: w.ChooseNotebookDialog,
-		RequestRedraw:    w.RequestRedraw,
+		OnDropFiles: func() func([]string) {
+			if w.acceptsWorkspaceFileDrop() {
+				return w.handleSidebarFileDrop
+			}
+			return nil
+		}(),
+		RequestRedraw: w.RequestRedraw,
 		OnOpenSettings: func() {
 			w.OpenSettings("appearance")
 		},

@@ -37,6 +37,7 @@ type SidebarUIState struct {
 	DropAfter      bool
 	DropIntoDir    bool
 	TreeDragGate   blockui.DragGate
+	FileDragOver   bool
 
 	PendingMiddleOpenPath string
 	NBDragTarget          string
@@ -319,6 +320,7 @@ type SidebarProps struct {
 	OnSwitchNotebook        func(root string)
 	OnForgetNotebook        func(root string)
 	OnChooseNotebook        func()
+	OnDropFiles             func(paths []string)
 	RequestRedraw           func()
 	OnOpenSettings          func()
 	FileBadges              map[string][]plugins.ResolvedFileBadge
@@ -572,10 +574,13 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 	}
 	blockui.Probe(root, "sidebar")
 	root.Children(func() {
-		col := ui.Column(c).Grow(1).MinWidth(0).FillHeight()
+		col := ui.Column(c.Key("sidebar-body")).Grow(1).MinWidth(0).FillHeight()
 		if glassShell && !p.FloatingCard {
 			blockui.GlassSlabSurface(col, glassActive)
 		}
+		allowFileDrop := p.OnDropFiles != nil
+		fileDragOver := allowFileDrop && col.FileDragOver()
+		p.State.FileDragOver = fileDragOver
 		col.Children(func() {
 			if glassShell && !p.FloatingCard {
 				if p.RenderGlassBrand != nil {
@@ -956,7 +961,15 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					}
 				}
 			})
+			if fileDragOver {
+				renderSidebarFileDropOverlay(c, p, pal, glassShell)
+			}
 		})
+		if allowFileDrop {
+			if dropped := col.DroppedFiles(); len(dropped) > 0 {
+				p.OnDropFiles(dropped)
+			}
+		}
 
 		// Right-edge resize splitter (omitted inside rounded floating edge card).
 		if !p.FloatingCard && p.Width != nil {
@@ -973,6 +986,42 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 		return
 	}
 	renderSidebarPopups(c, p)
+}
+
+func renderSidebarFileDropOverlay(c *ui.Context, p SidebarProps, pal theme.Palette, glassShell bool) {
+	drop := pal.SidebarDrop()
+	outerRad := float32(0)
+	switch {
+	case glassShell && !p.FloatingCard:
+		outerRad = theme.RadiusSlab
+	case glassShell && p.FloatingCard:
+		outerRad = theme.ModalRadius
+	case p.FloatingCard:
+		outerRad = theme.RadiusLG
+	}
+	renderCue := func() {
+		ui.Box(c).Size(theme.SettingsRowHeight, theme.SettingsRowHeight).Shrink(0).Center().
+			Radius(theme.RadiusLG).Background(drop.BadgeBG).Border(1, drop.BadgeBorder).Children(func() {
+			icons.Draw(c, icons.FolderPlus, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
+		})
+		ui.Text(c, theme.Tr("松开以添加并切换文件夹", "Drop to add & switch folder")).
+			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			FontWeight(theme.WeightControl).TextColor(drop.Text).TextAlign(ui.Center)
+	}
+	overlay := ui.Column(c.Key("sidebar-file-drop-overlay")).
+		Absolute().Fill().PassThrough().
+		Background(drop.ScrimBG).
+		Transition(blockui.ScrimFadeTransition())
+	if outerRad > 0 {
+		overlay.Radius(outerRad).Border(theme.ImageSelectBorderWidth, drop.Border).
+			Center().Padding(theme.Space16).Gap(theme.Space10).Children(renderCue)
+		return
+	}
+	overlay.Padding(theme.Space8).Children(func() {
+		ui.Column(c).Fill().Radius(theme.RadiusMD).
+			Background(drop.SurfaceBG).Border(theme.ImageSelectBorderWidth, drop.Border).
+			Center().Padding(theme.Space12).Gap(theme.Space10).Children(renderCue)
+	})
 }
 
 func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {

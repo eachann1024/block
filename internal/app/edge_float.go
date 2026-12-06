@@ -436,6 +436,9 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				w.renderFloatingSidebarCard(c, leftCardW, stSnap, activeNB, notebooks, entries, activeTab)
 			}
 		})
+		if !inSettings && w.sidebarUI != nil && w.sidebarUI.FileDragOver {
+			ef.cardHovered = true
+		}
 	}
 
 	// 4. Rounded Floating Right AI Card.
@@ -606,7 +609,13 @@ func (w *Workspace) renderFloatingSidebarCard(
 		},
 		OnForgetNotebook: w.ForgetNotebook,
 		OnChooseNotebook: w.ChooseNotebookDialog,
-		RequestRedraw:    w.RequestRedraw,
+		OnDropFiles: func() func([]string) {
+			if w.acceptsWorkspaceFileDrop() {
+				return w.handleSidebarFileDrop
+			}
+			return nil
+		}(),
+		RequestRedraw: w.RequestRedraw,
 		OnOpenSettings: func() {
 			w.edgeFloat.DismissAll(w)
 			w.OpenSettings("appearance")

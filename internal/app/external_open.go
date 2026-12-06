@@ -229,11 +229,71 @@ func (w *Workspace) activateExternalTab(clean string) {
 	w.RequestRedraw()
 }
 
+func (w *Workspace) acceptsWorkspaceFileDrop() bool {
+	return !w.modals.HasActiveModal() &&
+		!w.hasActivePluginModal() &&
+		!w.palette.IsOpen() &&
+		!w.exportCtrl.IsOpen() &&
+		!w.IsPageHistoryOpen() &&
+		(w.ai == nil || !w.ai.IsLightboxOpen()) &&
+		(w.pluginsUI == nil || !w.pluginsUI.IsStoreLightboxOpen()) &&
+		(w.ActiveSession() == nil || !w.ActiveSession().IsLightboxOpen())
+}
+
+// handleSidebarFileDrop handles OS files/folders dropped onto the sidebar:
+// dropped directories are added as notebooks and the first one becomes active.
+func (w *Workspace) handleSidebarFileDrop(paths []string) {
+	if len(paths) == 0 || !w.acceptsWorkspaceFileDrop() {
+		return
+	}
+	var dirs []string
+	var fallbackFiles []string
+	seenDirs := make(map[string]struct{}, len(paths))
+	for _, raw := range paths {
+		clean := ResolveExternalPath(raw, "")
+		if clean == "" {
+			continue
+		}
+		info, err := os.Stat(clean)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			if _, ok := seenDirs[clean]; !ok {
+				seenDirs[clean] = struct{}{}
+				dirs = append(dirs, clean)
+			}
+			continue
+		}
+		fallbackFiles = append(fallbackFiles, clean)
+	}
+	if len(dirs) > 0 {
+		for i := len(dirs) - 1; i >= 1; i-- {
+			_ = w.RegisterNotebook(dirs[i])
+		}
+		if err := w.SetNotebook(dirs[0]); err != nil {
+			w.notify(theme.Tr("添加文件夹失败", "Failed to add folder"), "error")
+		}
+		return
+	}
+	opened := false
+	for _, f := range fallbackFiles {
+		if files.IsMarkdown(f) {
+			if w.OpenExternalFile(f) == nil {
+				opened = true
+			}
+		}
+	}
+	if !opened && len(fallbackFiles) > 0 {
+		w.setNotice(theme.Tr("请拖拽文件夹到侧栏以添加笔记本", "Drop a folder onto the sidebar to add a notebook"))
+	}
+}
+
 func (w *Workspace) handleWindowFileDrop(e *mygo.FileDropEvent) {
 	if e == nil || len(e.Paths) == 0 {
 		return
 	}
-	if w.modals.HasActiveModal() || w.hasActivePluginModal() || w.palette.IsOpen() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() || (w.ai != nil && w.ai.IsLightboxOpen()) || (w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen()) || (w.ActiveSession() != nil && w.ActiveSession().IsLightboxOpen()) {
+	if !w.acceptsWorkspaceFileDrop() {
 		return
 	}
 	// Drop points are window DIPs; laid-out bounds are zoomed content units.

@@ -78,6 +78,39 @@ func (p Palette) ShellChrome() ShellChromeColors {
 	}
 }
 
+// SidebarDropColors holds Ocean Paper tokens for the external-folder drag-over
+// cue layered over the sidebar while dragging folders from the OS file manager.
+type SidebarDropColors struct {
+	ScrimBG     ui.Color
+	SurfaceBG   ui.Color
+	Border      ui.Color
+	BadgeBG     ui.Color
+	BadgeBorder ui.Color
+	Text        ui.Color
+}
+
+// SidebarDrop returns the sidebar external-drop overlay palette for p.
+func (p Palette) SidebarDrop() SidebarDropColors {
+	if p.Dark {
+		return SidebarDropColors{
+			ScrimBG:     p.Sidebar.Mix(p.Accent, 0.12).Alpha(0.90),
+			SurfaceBG:   p.Sidebar.Mix(p.Accent, 0.16).Alpha(0.92),
+			Border:      p.Accent.Alpha(0.72),
+			BadgeBG:     p.Accent.Alpha(0.18),
+			BadgeBorder: p.Accent.Alpha(0.32),
+			Text:        p.SelectionFG,
+		}
+	}
+	return SidebarDropColors{
+		ScrimBG:     p.Sidebar.Mix(p.SelectionBG, 0.28).Alpha(0.90),
+		SurfaceBG:   p.Paper.Mix(p.SelectionBG, 0.35).Alpha(0.92),
+		Border:      p.Accent.Alpha(0.65),
+		BadgeBG:     p.SelectionBG.Alpha(0.85),
+		BadgeBorder: p.Accent.Alpha(0.28),
+		Text:        p.SelectionFG,
+	}
+}
+
 // StoreCardColors holds surface, icon badge, footer, and chip colours for App Store
 // tinted paper cards (Scheme A: recessed tile lifting to crisp paper on hover).
 type StoreCardColors struct {
