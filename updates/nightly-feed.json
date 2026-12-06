@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T11:15:21.560Z",
-  "latest_version": "1.0.1038",
-  "latest_tag": "v1.0.1038",
+  "updated_at": "2026-12-06T11:28:51.787Z",
+  "latest_version": "1.0.1039",
+  "latest_tag": "v1.0.1039",
   "releases": [
+    {
+      "version": "1.0.1039",
+      "tag": "v1.0.1039",
+      "published_at": "2026-12-06T11:28:51Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1039",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "窗口：最小宽度从 760 像素降低到 710 像素。",
+          "侧边栏：最小宽度从 240 像素降低到 190 像素，窗口最小宽度恢复为 760 像素。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Window: The minimum window width is reduced from 760 to 710 pixels.",
+          "Sidebar: The minimum sidebar width is reduced from 240 to 190 pixels, and the minimum window width is restored to 760 pixels."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-macos-arm64.dmg",
+          "size": 25848638,
+          "sha256": "fd5c683b2bfb7faea16a63fe64da498d0dbab769375b220a0e0a6e5d7744d735"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-macos-x64.dmg",
+          "size": 28110911,
+          "sha256": "211fc81b8ed379b02812ade73be3638ac154fe5dd965d2ccf0fcce8feb356e79"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-windows-x64-setup.exe",
+          "size": 23017952,
+          "sha256": "cf02a18049b3cce1e889a75e31affa5368c38cc46315b2a82ebd3d5b9e275590"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-linux-x64.deb",
+          "size": 18097242,
+          "sha256": "19ebdd1220a090d8a0349b93d453c36077be1970c4444bb527f80e78c10ba3fc"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-linux-x64.AppImage",
+          "size": 32741880,
+          "sha256": "c05b95b623807ada6a53f565cd82f69b7456745e14f4459901746e3a45274507"
+        }
+      ]
+    },
     {
       "version": "1.0.1038",
       "tag": "v1.0.1038",
@@ -32,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-macos-arm64.dmg",
-          "size": 25848253,
-          "sha256": "d324c1d6ba4032e8ecdf40945f2f04b2c3b9978ab49c32ba56c7c6017b50eb6e"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-macos-x64.dmg",
-          "size": 28110741,
-          "sha256": "dab6ac65160fac055ea45f9bdcdd86ed77ad62316a4c78ed52039536e718112a"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-windows-x64-setup.exe",
-          "size": 23018031,
-          "sha256": "f9396a5cf716575ae91b2110ce1a1a382a6f7ab493f01c072f6a89ffe63e1733"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-linux-x64.deb",
-          "size": 18096908,
-          "sha256": "13f5a6c4c5487a19d370e68771aa1eef8464107d8c63da945e2d2f33a193f613"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-linux-x64.AppImage",
-          "size": 32741880,
-          "sha256": "7bb8c161cd9518414c7a5566f81063f647c5c727205897b1310e3c63c583a4c8"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1037",
@@ -2210,33 +2239,6 @@
           "Installer: Installers on all three platforms now ship with the OFL license files for the bundled fonts.",
           "Lightbox: Dark-mode overlay shadows now come from a single shared definition, with no visible change in appearance."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.989",
-      "tag": "v1.0.989",
-      "published_at": "2026-12-01T03:48:03Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.989",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "侧边栏：打开文件夹切换器时，内容不再抖动。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Sidebar: The content no longer jitters when the folder switcher is open."
-        ],
-        "other": []
       },
       "assets": []
     }
