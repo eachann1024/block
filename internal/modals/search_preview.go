@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	searchListMinWidth       float32 = 240
-	searchListMaxWidth       float32 = 360
+	searchListDefaultWidth   float32 = 280
+	searchListMinWidth       float32 = 180
+	searchListMaxWidth       float32 = 520
+	searchPreviewMinWidth    float32 = 240
 	searchPreviewMinCardW    float32 = 560 // 比这窄就只留列表，不放预览
 	searchPreviewPadX        float32 = theme.Space20
 	searchPreviewMaxBytes            = 2 << 20
@@ -178,7 +180,7 @@ func wrappedHighlight(c *ui.Context, text string, marks [][2]int, size, lineH fl
 
 // renderSearchPreview 是右边的预览：顶上一行「在哪 · 几处」，下面整篇笔记按编辑器的样子渲染、
 // 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
-func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg, divider ui.Color) {
+func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg ui.Color) {
 	pv := st.previewFor(hit, query)
 	info := meta.folder
 	switch {
@@ -189,7 +191,7 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 	}
 
 	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
-		Background(bg).BorderWidth(0, 0, 0, 0.5).BorderColor(divider)
+		Background(bg)
 	internalui.Probe(pane, "search-preview")
 	pane.Children(func() {
 		if info != "" {

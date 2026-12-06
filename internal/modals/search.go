@@ -89,6 +89,9 @@ type searchPaletteState struct {
 	preview           searchPreview
 	revealSelected    bool
 	hitMeta           []searchHitMeta
+	listWidth         float32
+	listResizing      bool
+	listWidthDirty    bool
 
 	searchGen     atomic.Uint64
 	appliedGen    uint64
@@ -357,12 +360,49 @@ func (m *Manager) CloseSearch() {
 	}
 	m.searchDialogResizing = false
 	st := m.searchState()
+	if st.listWidthDirty && st.listWidth > 0 {
+		st.listWidthDirty = false
+		m.persistSearchListWidth(st.listWidth)
+	}
+	st.listResizing = false
 	st.scopeMenuOpen = false
 	st.searchGen.Add(1)
 	st.cancelSearch()
 	st.clearAsync()
 	m.searchOpen = false
 	m.requestRedraw()
+}
+
+func (m *Manager) persistSearchListWidth(w float32) {
+	if !isFiniteFloat32(w) || w <= 0 {
+		return
+	}
+	clamped := min(max(w, searchListMinWidth), searchListMaxWidth)
+	m.mutateState(func(st *model.AppState) {
+		v := clamped
+		st.SearchListWidth = &v
+	})
+}
+
+func (st *searchPaletteState) syncListWidth(saved *float32) {
+	if st.listResizing || st.listWidthDirty {
+		return
+	}
+	if saved != nil && isFiniteFloat32(*saved) && *saved > 0 {
+		st.listWidth = min(max(*saved, searchListMinWidth), searchListMaxWidth)
+	} else {
+		st.listWidth = searchListDefaultWidth
+	}
+}
+
+func resolveSearchListWidth(cardW, desiredW float32) (displayW, minW, maxW float32) {
+	minW = searchListMinWidth
+	maxW = min(searchListMaxWidth, max(minW, cardW-searchPreviewMinWidth))
+	if !isFiniteFloat32(desiredW) || desiredW <= 0 {
+		desiredW = searchListDefaultWidth
+	}
+	displayW = min(max(desiredW, minW), maxW)
+	return displayW, minW, maxW
 }
 
 func (m *Manager) persistSearchDialogSize() {
@@ -994,6 +1034,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 	wasScopeOpen := st.scopeMenuOpen
 
 	vpW, vpH := c.Size()
+	st.syncListWidth(m.currentState().SearchListWidth)
 	savedW, savedH := m.searchDialogW, m.searchDialogH
 	if savedW <= 0 || savedH <= 0 {
 		if saved := m.currentState().SearchDialogSize; saved != nil &&
@@ -1069,8 +1110,9 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						m.searchSelected = idx
 						m.openSearchHit(idx)
 					},
+					m.persistSearchListWidth,
 				)
-				anyResizing = m.renderSearchDialogResizeHandles(c, cardW, cardH, minW, minH, maxW, maxH)
+				anyResizing = m.renderSearchDialogResizeHandles(c, cardW, cardH, minW, minH, maxW, maxH) || st.listResizing
 			})
 		})
 
@@ -1502,6 +1544,7 @@ func renderSearchBodyView(
 	activeNotebook string,
 	onSearchAll func(),
 	onOpenHit func(idx int),
+	onPersistListWidth func(float32),
 ) {
 	emptyH := searchEmptyHeight
 	if errMsg != "" {
@@ -1557,7 +1600,7 @@ func renderSearchBodyView(
 		cardW = vpW
 	}
 	showPreview := cardW >= searchPreviewMinCardW
-	listW := min(max(cardW*0.33, searchListMinWidth), searchListMaxWidth)
+	listW, listMinW, listMaxW := resolveSearchListWidth(cardW, st.listWidth)
 	divider, paneBG := pal.Hairline, pal.Paper
 	listEdgeBG := pal.Menu
 	if glassShell {
@@ -1634,8 +1677,71 @@ func renderSearchBodyView(
 			renderGlassScrollEdges(c, "search-results-edge", &st.resultsScroll, listEdgeBG)
 		})
 		if showPreview {
-			renderSearchPreview(c, pal, st, hits[selected], hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG, divider)
+			renderSearchListResizeHandle(c, pal, st, listW, listMinW, listMaxW, divider, onPersistListWidth)
+			renderSearchPreview(c, pal, st, hits[selected], hitMetaAt(st, selected, hits[selected], query), query, cardW-listW, paneBG)
+		} else {
+			st.listResizing = false
 		}
+	})
+}
+
+func renderSearchListResizeHandle(
+	c *ui.Context,
+	pal theme.Palette,
+	st *searchPaletteState,
+	displayW, minW, maxW float32,
+	divider ui.Color,
+	onPersist func(float32),
+) {
+	wasResizing := st.listResizing
+	slot := ui.Box(c.Key("search-list-resize-slot")).Width(0).FillHeight().Shrink(0).ZIndex(1)
+	slot.Children(func() {
+		hitW := theme.ResizeHitWidth
+		h := ui.Box(c.Key("search-list-resize")).
+			Absolute().Left(-hitW/2).Top(0).Bottom(0).Width(hitW).
+			Cursor(ui.CursorResizeColumn)
+
+		dx, _, held := h.Dragged()
+		if held && dx != 0 {
+			next := min(max(displayW+dx, minW), maxW)
+			if next != st.listWidth {
+				st.listWidth = next
+				st.listWidthDirty = true
+			}
+		}
+		if h.DoubleClicked() {
+			reset := min(max(searchListDefaultWidth, minW), maxW)
+			st.listWidth = reset
+			st.listWidthDirty = false
+			if onPersist != nil {
+				onPersist(reset)
+			}
+		}
+
+		st.listResizing = held
+		if wasResizing && !held && st.listWidthDirty {
+			st.listWidthDirty = false
+			if onPersist != nil && st.listWidth > 0 {
+				onPersist(st.listWidth)
+			}
+		}
+
+		hovered := h.Hovered()
+		h.Draw(func(p *ui.Painter, r ui.Rect) {
+			lineW, color := float32(0.5), divider
+			switch {
+			case held:
+				lineW, color = theme.ResizeLineWidth, pal.Accent
+			case hovered:
+				lineW, color = theme.ResizeLineWidth, pal.MenuBorder
+				if theme.GlassShellEnabled() {
+					color = pal.BtnBorder
+				}
+			}
+			edge := r.X + r.W*0.5
+			p.Fill(ui.Rect{X: edge - lineW/2, Y: r.Y, W: lineW, H: r.H}, color, 0)
+		})
+		internalui.Probe(h, "search-list-resize")
 	})
 }
 

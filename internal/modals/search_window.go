@@ -20,11 +20,12 @@ import (
 type SearchWindowController struct {
 	host model.WorkspaceHost
 
-	GetState              func() model.AppState
-	GetSearchBounds       func() *model.SavedWindowBounds
-	OnSearchBoundsChanged func(model.SavedWindowBounds)
-	SearchFn              func(query string, allNotebooks bool) ([]model.SearchHit, error)
-	OnOpenHit             func(hit model.SearchHit)
+	GetState                 func() model.AppState
+	GetSearchBounds          func() *model.SavedWindowBounds
+	OnSearchBoundsChanged    func(model.SavedWindowBounds)
+	OnSearchListWidthChanged func(width float32)
+	SearchFn                 func(query string, allNotebooks bool) ([]model.SearchHit, error)
+	OnOpenHit                func(hit model.SearchHit)
 
 	mu          sync.Mutex
 	win         *mygo.Window
@@ -314,15 +315,37 @@ func (s *SearchWindowController) Hide() {
 	}
 	s.visible = false
 	s.st.scopeMenuOpen = false
+	var flushListW float32
+	if s.st.listWidthDirty && s.st.listWidth > 0 {
+		s.st.listWidthDirty = false
+		flushListW = s.st.listWidth
+	}
+	s.st.listResizing = false
 	s.st.searchGen.Add(1)
 	s.st.cancelSearch()
 	s.st.clearAsync()
 	win := s.win
 	s.mu.Unlock()
 
+	if flushListW > 0 {
+		s.persistListWidth(flushListW)
+	}
 	if win != nil {
 		s.persistBoundsNow(win)
 		win.Hide()
+	}
+}
+
+func (s *SearchWindowController) persistListWidth(w float32) {
+	if !isFiniteFloat32(w) || w <= 0 {
+		return
+	}
+	clamped := min(max(w, searchListMinWidth), searchListMaxWidth)
+	s.mu.Lock()
+	cb := s.OnSearchListWidthChanged
+	s.mu.Unlock()
+	if cb != nil {
+		cb(clamped)
 	}
 }
 
@@ -486,8 +509,11 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		s.runSearch()
 	}
 	wasScopeOpen := s.st.scopeMenuOpen
+	stSnapshot := s.currentState()
+	s.st.syncListWidth(stSnapshot.SearchListWidth)
+	glassActive := c.Vibrancy() && theme.WindowGlassActive(c, stSnapshot.WindowGlassOn())
 	if c.Vibrancy() {
-		if theme.WindowGlassActive(c, s.currentState().WindowGlassOn()) {
+		if glassActive {
 			c.Root().Background(ui.Transparent)
 		} else {
 			c.Root().Background(pal.Menu)
@@ -498,9 +524,10 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		Clip().
 		TextColor(pal.Text).
 		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
-	internalui.FloatingSurface(root, internalui.FloatingModal)
-	if !theme.GlassShellEnabled() {
-		root.Radius(searchModalRadius)
+	if glassActive {
+		root.Background(pal.Glass(true).ModalBG)
+	} else {
+		root.Background(pal.Menu)
 	}
 	internalui.Probe(root, "search-window")
 	internalui.ApplyUIFontFeatures(root)
@@ -566,6 +593,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				s.selected = idx
 				s.openHit(idx)
 			},
+			s.persistListWidth,
 		)
 	})
 

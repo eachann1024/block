@@ -270,6 +270,7 @@ type AppState struct {
 	QuickWindowBounds    *SavedWindowBounds             `json:"quick_window_bounds,omitempty"`
 	SearchWindowBounds   *SavedWindowBounds             `json:"search_window_bounds,omitempty"`
 	SearchDialogSize     *SavedModalSize                `json:"search_dialog_size,omitempty"`
+	SearchListWidth      *float32                       `json:"search_list_width,omitempty"`
 	FeedbackDraft        *FeedbackDraft                 `json:"feedback_draft,omitempty"`
 	UpdateSource         string                         `json:"update_source,omitempty"`
 	UpdateChannel         string                         `json:"update_channel,omitempty"`

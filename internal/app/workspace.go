@@ -1071,6 +1071,16 @@ func (w *Workspace) wireSearchWindowCallbacks() {
 			st.SearchWindowBounds = &c
 		})
 	}
+	w.searchWin.OnSearchListWidthChanged = func(width float32) {
+		v := width
+		w.mu.Lock()
+		w.state.SearchListWidth = &v
+		w.mu.Unlock()
+		w.updateStateAsync(func(st *model.AppState) {
+			c := v
+			st.SearchListWidth = &c
+		})
+	}
 	w.searchWin.OnOpenHit = func(hit model.SearchHit) {
 		if w.OnRevealMainWindow != nil {
 			w.OnRevealMainWindow()
