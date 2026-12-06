@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T11:39:54.863Z",
-  "latest_version": "1.0.1040",
-  "latest_tag": "v1.0.1040",
+  "updated_at": "2026-12-06T11:50:34.380Z",
+  "latest_version": "1.0.1041",
+  "latest_tag": "v1.0.1041",
   "releases": [
+    {
+      "version": "1.0.1041",
+      "tag": "v1.0.1041",
+      "published_at": "2026-12-06T11:50:33Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1041",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "编辑器：图片缩放控制点现在居中显示在边框上并增加了立体感，默认高度更紧凑，悬停时会展开。",
+          "搜索：搜索弹窗尺寸增大，可在窗口内居中缩放；应用还会记住动态调整后的窗口宽高。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Editor: Image resize handles now sit centered on the image border with added elevation, and their compact default height expands on hover.",
+          "Search: The search window is larger and scales around the center within its parent window; the app also remembers dynamically adjusted window dimensions."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1041/block-macos-arm64.dmg",
+          "size": 25913033,
+          "sha256": "5931c655cb0b7f01106d51f3ab254a8c0c2a03514036052818918f7389b0ff63"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1041/block-macos-x64.dmg",
+          "size": 28165556,
+          "sha256": "93d6fb7afd316fe5282a7fad971218f557f8ad2a369692bca8a7906e8ec20f34"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1041/block-windows-x64-setup.exe",
+          "size": 23093318,
+          "sha256": "27a5f441a2381c44a3d8258ec265cec96ff4970832586f695b00476e5f0b3f4a"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1041/block-linux-x64.deb",
+          "size": 18153030,
+          "sha256": "bf45866dc1e2d2e6969d23951ceb08bed4ca137c6c2194ed368f278763208de4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1041/block-linux-x64.AppImage",
+          "size": 32815608,
+          "sha256": "e517d13dd45d72a3e46e2da14d8619d60bfccd0e2a76b9ee49f583dea616b405"
+        }
+      ]
+    },
     {
       "version": "1.0.1040",
       "tag": "v1.0.1040",
@@ -34,38 +94,7 @@
           "Crash Logs: The app now records crash stacks when it exits unexpectedly, helping diagnose crashes while dragging the sidebar."
         ]
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-macos-arm64.dmg",
-          "size": 25903655,
-          "sha256": "4489708bbf6286202b1c0a146ce1e0d340be648a4e52baf79d3ef2d4bdfb4f51"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-macos-x64.dmg",
-          "size": 28148159,
-          "sha256": "28359a9a3a6dac31cdb2ea5e720a5f7fcc4908e8ecbca97bf25cdb46049384ed"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-windows-x64-setup.exe",
-          "size": 23086739,
-          "sha256": "db81e994b0b75eebcc8fa727777a6c4c6608d9e226229a6b044d8a46ed30cd8d"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-linux-x64.deb",
-          "size": 18153772,
-          "sha256": "448b50ee891aa154dd0d711a83e1964bd26cedb3f4ea9457d4d0a8c22f5e68eb"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-linux-x64.AppImage",
-          "size": 32803320,
-          "sha256": "32f875b0f953b71499a37dbaf5ef830830c42aa9b8a897d11460840ef1f93207"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1039",
@@ -2175,33 +2204,6 @@
         "new": [],
         "improvements": [
           "Interface: Main information and short metadata now appear in side-by-side columns with consistent labels."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.991",
-      "tag": "v1.0.991",
-      "published_at": "2026-12-01T04:57:56Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.991",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "侧边栏：文件夹切换器打开时仅高亮当前文件夹，不再显示边框。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Sidebar: The folder switcher now highlights the selected folder without showing a border."
         ],
         "fixes": [],
         "other": []
