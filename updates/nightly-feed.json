@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T12:17:12.721Z",
-  "latest_version": "1.0.1044",
-  "latest_tag": "v1.0.1044",
+  "updated_at": "2026-12-06T12:27:37.066Z",
+  "latest_version": "1.0.1045",
+  "latest_tag": "v1.0.1045",
   "releases": [
+    {
+      "version": "1.0.1045",
+      "tag": "v1.0.1045",
+      "published_at": "2026-12-06T12:27:36Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1045",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "插件商店：更新了插件更新标识，并加快了进度条动效。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Plugin Store: The store now has an updated plugin update indicator and a faster progress bar animation."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1045/block-macos-arm64.dmg",
+          "size": 25945893,
+          "sha256": "799aa34b07b95957edc99a6888e64282f608b8972ccbdf15de0ffcd9296de4a0"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1045/block-macos-x64.dmg",
+          "size": 28171301,
+          "sha256": "df5a48664f8d4d9fe0743f91393e6b14933f2cea839a277b6310581cfd2cf308"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1045/block-windows-x64-setup.exe",
+          "size": 23113376,
+          "sha256": "caf1dc646fed261de3657f4dcc966c86c2d6bcb663ad9830d1bcd28f831de590"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1045/block-linux-x64.deb",
+          "size": 18161210,
+          "sha256": "86fff73937df2e91e9d9aa4aff0229705489155f0b3ca562e865de965ca3658e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1045/block-linux-x64.AppImage",
+          "size": 32831992,
+          "sha256": "cc04d684099c7cc52dae58f547db4ff4293a53eedab44cd3b703e06c9ab5311f"
+        }
+      ]
+    },
     {
       "version": "1.0.1044",
       "tag": "v1.0.1044",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-macos-arm64.dmg",
-          "size": 25918305,
-          "sha256": "ff35f7db2a3e6b82f2981eaab2ba13bac4813bf67df26194488498bfea38eae2"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-macos-x64.dmg",
-          "size": 28180753,
-          "sha256": "1bce5a588c14d782347be6796d5df94621034a9b58f26e7b66cff8bd603140e0"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-windows-x64-setup.exe",
-          "size": 23099788,
-          "sha256": "3eba3615457fc4a154c50a8644253b8decc3a4b626e09cf782409c57f0710412"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-linux-x64.deb",
-          "size": 18151302,
-          "sha256": "b540606c7067af22ef23973f6f17e5746bc29f39168630bb2b7d89863c507ac4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-linux-x64.AppImage",
-          "size": 32811512,
-          "sha256": "d9da1084358011c15d2d1766e4015400949244dd4039a9ea6e76ade94ff37892"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1043",
@@ -2169,33 +2196,6 @@
         "new": [],
         "improvements": [
           "AI Chat: The panel now uses a more spacious, borderless layout, centers new conversations in full-screen mode, and exits full-screen mode when you press Esc."
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.995",
-      "tag": "v1.0.995",
-      "published_at": "2026-12-01T08:22:52Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.995",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "主界面：界面字体、字号、设置页和弹窗整体调整为更紧凑的风格。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Main Interface: The interface typography, sizing, settings pages, and dialogs now follow a more compact style."
         ],
         "fixes": [],
         "other": []
