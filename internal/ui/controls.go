@@ -1013,6 +1013,24 @@ func SeamlessInvertResizeHandle(c *ui.Context, id string, width *float32, minW, 
 	return resizeHandle(c, id, width, minW, maxW, true, reset, false)
 }
 
+// drawGlassResizeGrip paints the Liquid Glass splitter: a vertically centred
+// pill sitting in the inter-card gap, growing while dragged.
+func drawGlassResizeGrip(p *ui.Painter, r ui.Rect, held bool, pal theme.Palette) {
+	gripW, gripH := float32(4), float32(36)
+	fill := pal.Text.Alpha(0.32)
+	if held {
+		gripH, fill = 56, pal.Accent
+	}
+	if theme.GlassUsesOpaqueSurface(p.Preferences()) && !held {
+		gripW = max(gripW, theme.GlassAccessibleBorderWidth*2)
+		fill = pal.GlassOutlineOn(pal.Sidebar)
+	}
+	gripH = min(gripH, max(r.H-16, 16))
+	cx := r.X + r.W*0.5
+	grip := ui.Rect{X: cx - gripW/2, Y: r.Y + (r.H-gripH)/2, W: gripW, H: gripH}
+	p.Fill(grip, fill, gripW/2)
+}
+
 func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, invert bool, reset float32, idleLine bool) bool {
 	pal := theme.Ocean()
 	if id != "" {
@@ -1058,6 +1076,12 @@ func resizeHandle(c *ui.Context, id string, width *float32, minW, maxW float32, 
 				lineW, color = theme.ResizeLineWidth, pal.MenuBorder
 			}
 			if lineW <= 0 {
+				return
+			}
+			// Liquid Glass floats cards apart, so a seamless splitter reads as a
+			// short capsule grip in the gap rather than a full-height rule.
+			if !idleLine && theme.GlassShellEnabled() {
+				drawGlassResizeGrip(p, r, held, pal)
 				return
 			}
 			if theme.GlassShellEnabled() {
