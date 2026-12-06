@@ -364,6 +364,9 @@ func HighlightRanges(text, query string) [][2]int {
 			return ranges
 		}
 	}
+	if ranges := FindPinyinRanges(text, q); len(ranges) > 0 {
+		return ranges
+	}
 	if ranges := SubsequenceRanges(text, q); len(ranges) > 0 {
 		return ranges
 	}
@@ -387,6 +390,8 @@ func highlightTokens(text string, tokens []string) [][2]int {
 			continue
 		}
 		if r := FindFoldRanges(text, tok); len(r) > 0 {
+			all = append(all, r...)
+		} else if r := FindPinyinRanges(text, tok); len(r) > 0 {
 			all = append(all, r...)
 		} else if r := SubsequenceRanges(text, tok); len(r) > 0 {
 			all = append(all, r...)
@@ -574,6 +579,18 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 		return best, true
 	}
 
+	// Primary exact full-pinyin matches (4900..5500) rank below primary literal matches
+	// and above secondary literal substring matches (4500..4800).
+	bestPinyinPrimary := 0
+	for _, p := range rawPrimary {
+		if sc, _, ok := scorePinyinPrimary(p, q); ok && sc > bestPinyinPrimary {
+			bestPinyinPrimary = sc
+		}
+	}
+	if bestPinyinPrimary >= 4900 {
+		return bestPinyinPrimary, true
+	}
+
 	rawSecondary := make([]string, 0, len(secondary))
 	lowSecondary := make([]string, 0, len(secondary))
 	for _, s := range secondary {
@@ -618,7 +635,15 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 				case strings.Contains(lp, tok):
 					tokBest = max(tokBest, 70)
 				default:
-					if sc := SubsequenceScore(rawPrimary[i], tok); sc > 0 {
+					if sc, mode, ok := scorePinyinPrimary(rawPrimary[i], tok); ok {
+						if mode == pinyinModeExactFull {
+							tokBest = max(tokBest, 66)
+						} else if sc >= 3000 {
+							tokBest = max(tokBest, 54)
+						} else {
+							tokBest = max(tokBest, 42)
+						}
+					} else if sc := SubsequenceScore(rawPrimary[i], tok); sc > 0 {
 						tokBest = max(tokBest, min(sc/3+20, 55))
 					}
 				}
@@ -627,6 +652,14 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 				for i, ls := range lowSecondary {
 					if strings.Contains(ls, tok) {
 						tokBest = max(tokBest, 40)
+					} else if sc, mode, ok := scorePinyinPrimary(rawSecondary[i], tok); ok && (mode <= pinyinModeAcronym || fuzzySecondary) {
+						if mode == pinyinModeExactFull {
+							tokBest = max(tokBest, 36)
+						} else if sc >= 3000 {
+							tokBest = max(tokBest, 28)
+						} else {
+							tokBest = max(tokBest, 22)
+						}
 					} else if fuzzySecondary {
 						if sc := SubsequenceScore(rawSecondary[i], tok); sc > 0 {
 							tokBest = max(tokBest, min(sc/5+10, 30))
@@ -647,6 +680,10 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 		}
 	}
 
+	if bestPinyinPrimary > 0 {
+		return bestPinyinPrimary, true
+	}
+
 	bestFuzzyPrimary := 0
 	for _, p := range rawPrimary {
 		if sc := SubsequenceScore(p, q); sc > bestFuzzyPrimary {
@@ -655,6 +692,20 @@ func scoreCore(q string, primary, secondary []string, fuzzySecondary bool) (int,
 	}
 	if bestFuzzyPrimary > 0 {
 		return 2000 + min(bestFuzzyPrimary, 900), true
+	}
+
+	// Secondary pinyin fallback (strictly below primary fuzzy matches).
+	bestPinyinSecondary := 0
+	for _, s := range rawSecondary {
+		if sc, mode, ok := scorePinyinPrimary(s, q); ok && (mode <= pinyinModeAcronym || fuzzySecondary) {
+			mapped := 1450 + min(sc/15, 380)
+			if mapped > bestPinyinSecondary {
+				bestPinyinSecondary = mapped
+			}
+		}
+	}
+	if bestPinyinSecondary > 0 {
+		return bestPinyinSecondary, true
 	}
 
 	if fuzzySecondary && len(rawSecondary) > 0 {

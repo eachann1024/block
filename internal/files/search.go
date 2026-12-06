@@ -33,23 +33,26 @@ type rankedSearchHit struct {
 }
 
 type searchQuerySpec struct {
-	raw          string
-	folded       string
-	isASCII      bool
-	kmpLPS       []int
-	rawTokens    []string
-	foldedTokens []string
-	tokenASCII   []bool
-	tokenLPS     [][]int
+	raw             string
+	folded          string
+	isASCII         bool
+	pinyinBody      bool
+	kmpLPS          []int
+	rawTokens       []string
+	foldedTokens    []string
+	tokenASCII      []bool
+	tokenPinyinBody []bool
+	tokenLPS        [][]int
 }
 
 func compileSearchQuery(q string) searchQuerySpec {
 	foldedQ := fuzzy.FoldString(q)
 	isASCII := fuzzy.IsASCII(foldedQ)
 	spec := searchQuerySpec{
-		raw:     q,
-		folded:  foldedQ,
-		isASCII: isASCII,
+		raw:        q,
+		folded:     foldedQ,
+		isASCII:    isASCII,
+		pinyinBody: fuzzy.CanMatchBodyPinyin(q),
 	}
 	if isASCII && len(foldedQ) >= 8 {
 		spec.kmpLPS = buildKMPTable(foldedQ)
@@ -67,6 +70,7 @@ func compileSearchQuery(q string) searchQuerySpec {
 			spec.rawTokens = append(spec.rawTokens, rt)
 			spec.foldedTokens = append(spec.foldedTokens, ft)
 			spec.tokenASCII = append(spec.tokenASCII, tokASCII)
+			spec.tokenPinyinBody = append(spec.tokenPinyinBody, fuzzy.CanMatchBodyPinyin(rt))
 			if tokASCII && len(ft) >= 8 {
 				spec.tokenLPS = append(spec.tokenLPS, buildKMPTable(ft))
 			} else {
@@ -322,7 +326,7 @@ func matchTitleOrPath(stem, relStem string, spec searchQuerySpec) (matched bool,
 	}
 
 	if sc, ok := fuzzy.Score(spec.raw, []string{stem}, nil, false); ok {
-		if len(spec.foldedTokens) > 1 && sc >= 3500 {
+		if sc >= 4900 || (len(spec.foldedTokens) > 1 && sc >= 3500) {
 			return true, 3, 0, sc
 		}
 		return true, 4, 0, sc
@@ -334,7 +338,7 @@ func matchTitleOrPath(stem, relStem string, spec searchQuerySpec) (matched bool,
 			pos := utf8.RuneCountInString(relStem[:ranges[0][0]])
 			return true, 3, 0, 5000 - min(pos*2, 400)
 		}
-		if len(spec.foldedTokens) > 1 || strings.Contains(spec.raw, "/") {
+		if len(spec.foldedTokens) > 1 || strings.Contains(spec.raw, "/") || len(fuzzy.FindPinyinRanges(relStem, spec.raw)) > 0 {
 			if sc, ok := fuzzy.Score(spec.raw, []string{relStem}, nil, false); ok {
 				return true, 5, 0, sc
 			}
@@ -374,11 +378,12 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 	if len(data) > 0 && (!skipBody || titleMatched) {
 		multiTok := len(spec.foldedTokens) > 1
 		var (
-			hasSameLine    bool
-			sameLineNum    int
-			sameLineCol    int
-			sameLineRanges [][2]int
-			sameLineBytes  []byte
+			hasSameLine       bool
+			sameLineNum       int
+			sameLineCol       int
+			sameLineRanges    [][2]int
+			sameLineBytes     []byte
+			sameLineUsedPy    bool
 
 			hasFirstTok   bool
 			firstTokLine  int
@@ -387,6 +392,13 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 			firstTokBytes []byte
 			seenTokens    []bool
 			seenCount     int
+			seenUsedPy    bool
+
+			hasPinyinLine  bool
+			pinyinLineNum  int
+			pinyinLineCol  int
+			pinyinLineEnd  int
+			pinyinLineByte []byte
 		)
 		if multiTok {
 			seenTokens = make([]bool, len(spec.foldedTokens))
@@ -427,8 +439,22 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 				}
 				break
 			}
+			if !hasPinyinLine && spec.pinyinBody && len(lineBytes) > 0 {
+				ps, pe, pok, perr := fuzzy.FindFirstBodyPinyinRangeCtx(ctx, lineBytes, spec.raw)
+				if perr != nil {
+					return rankedSearchHit{}, false, perr
+				}
+				if pok {
+					hasPinyinLine = true
+					pinyinLineNum = lineNum
+					pinyinLineCol = ps
+					pinyinLineEnd = pe
+					pinyinLineByte = lineBytes
+				}
+			}
 			if multiTok && len(lineBytes) > 0 {
-				lineAll := !hasSameLine
+				lineAll := !hasSameLine || sameLineUsedPy
+				lineUsedPy := false
 				firstStart, firstEnd := -1, 0
 				var curLineRanges [][2]int
 				if lineAll {
@@ -439,10 +465,22 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 					if tokErr != nil {
 						return rankedSearchHit{}, false, tokErr
 					}
+					tokPy := false
+					if !tokOK && spec.tokenPinyinBody[ti] {
+						ts, te, tokOK, tokErr = fuzzy.FindFirstBodyPinyinRangeCtx(ctx, lineBytes, spec.rawTokens[ti])
+						if tokErr != nil {
+							return rankedSearchHit{}, false, tokErr
+						}
+						tokPy = tokOK
+					}
 					if tokOK {
 						if !seenTokens[ti] {
 							seenTokens[ti] = true
 							seenCount++
+						}
+						if tokPy {
+							lineUsedPy = true
+							seenUsedPy = true
 						}
 						if firstStart < 0 || ts < firstStart {
 							firstStart, firstEnd = ts, te
@@ -454,12 +492,13 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 						lineAll = false
 					}
 				}
-				if lineAll && firstStart >= 0 {
+				if lineAll && firstStart >= 0 && (!hasSameLine || (sameLineUsedPy && !lineUsedPy)) {
 					hasSameLine = true
 					sameLineNum = lineNum
 					sameLineCol = firstStart
 					sameLineRanges = curLineRanges
 					sameLineBytes = lineBytes
+					sameLineUsedPy = lineUsedPy
 				}
 				if !hasFirstTok && firstStart >= 0 {
 					hasFirstTok = true
@@ -474,8 +513,8 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 			}
 		}
 
-		if !bodyMatched && multiTok {
-			if hasSameLine {
+		if !bodyMatched {
+			if multiTok && hasSameLine && !sameLineUsedPy {
 				bodyMatched = true
 				bodyTier = 1
 				matchLine, matchColumn = sameLineNum, sameLineCol
@@ -483,9 +522,33 @@ func inspectSearchFile(ctx context.Context, entry os.DirEntry, info os.FileInfo,
 				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
 					mStart, mEnd = ranges[0][0], ranges[0][1]
 				}
-			} else if seenCount == len(spec.foldedTokens) && hasFirstTok {
+			} else if multiTok && seenCount == len(spec.foldedTokens) && hasFirstTok && !seenUsedPy {
 				bodyMatched = true
 				bodyTier = 2
+				matchLine, matchColumn = firstTokLine, firstTokCol
+				lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
+				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+					mStart, mEnd = ranges[0][0], ranges[0][1]
+				}
+			} else if hasPinyinLine {
+				bodyMatched = true
+				bodyTier = 3
+				matchLine, matchColumn = pinyinLineNum, pinyinLineCol
+				lineSnippet = snippetAround(string(pinyinLineByte), pinyinLineCol, pinyinLineEnd)
+				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+					mStart, mEnd = ranges[0][0], ranges[0][1]
+				}
+			} else if multiTok && hasSameLine {
+				bodyMatched = true
+				bodyTier = 3
+				matchLine, matchColumn = sameLineNum, sameLineCol
+				lineSnippet = snippetAroundRanges(string(sameLineBytes), sameLineRanges)
+				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
+					mStart, mEnd = ranges[0][0], ranges[0][1]
+				}
+			} else if multiTok && seenCount == len(spec.foldedTokens) && hasFirstTok {
+				bodyMatched = true
+				bodyTier = 4
 				matchLine, matchColumn = firstTokLine, firstTokCol
 				lineSnippet = snippetAround(string(firstTokBytes), firstTokCol, firstTokEnd)
 				if ranges := FindBodyHighlights(lineSnippet, spec.raw); len(ranges) > 0 {
@@ -720,7 +783,8 @@ func FindTitleHighlights(title, query string) [][2]int {
 }
 
 // FindBodyHighlights returns merged UTF-8 byte ranges in text matching query:
-// exact substring first, then multi-token substrings (never char-level fuzzy).
+// exact substring first, then multi-token (literal or body-pinyin), then strict body-pinyin
+// (never char-level fuzzy).
 func FindBodyHighlights(text, query string) [][2]int {
 	q := strings.TrimSpace(query)
 	if q == "" || text == "" {
@@ -729,7 +793,10 @@ func FindBodyHighlights(text, query string) [][2]int {
 	if exact := FindFoldMatches(text, q); len(exact) > 0 {
 		return exact
 	}
-	return findTokenFoldMatches(text, q)
+	if toks := findTokenFoldMatches(text, q); len(toks) > 0 {
+		return toks
+	}
+	return fuzzy.FindBodyPinyinRanges(text, q)
 }
 
 func findTokenFoldMatches(text, query string) [][2]int {
@@ -739,14 +806,18 @@ func findTokenFoldMatches(text, query string) [][2]int {
 	}
 	var all [][2]int
 	for _, tok := range tokens {
-		all = append(all, FindFoldMatches(text, tok)...)
+		if r := FindFoldMatches(text, tok); len(r) > 0 {
+			all = append(all, r...)
+		} else if r := fuzzy.FindBodyPinyinRanges(text, tok); len(r) > 0 {
+			all = append(all, r...)
+		}
 	}
 	return fuzzy.MergeRanges(all)
 }
 
 // ResolveSearchMatch revalidates a search result against the open note. If edits
 // moved the match, prefer the occurrence nearest its original line and column:
-// exact phrase first, then lines containing all query tokens, then any token.
+// exact phrase first, then lines containing all query tokens, then any token or body-pinyin match.
 func ResolveSearchMatch(text string, hit model.SearchHit) (line, column int) {
 	if hit.Line <= 0 || hit.Query == "" {
 		return hit.Line, hit.Column
@@ -757,7 +828,7 @@ func ResolveSearchMatch(text string, hit model.SearchHit) (line, column int) {
 	tokens := fuzzy.Tokens(hit.Query)
 	if len(tokens) > 1 {
 		if l, c, ok := resolveSearchMatchWith(text, hit, func(raw, q string) [][2]int {
-			if !fuzzy.ContainsAllTokens(raw, tokens) {
+			if !containsAllBodyTokens(raw, tokens) {
 				return nil
 			}
 			return FindBodyHighlights(raw, q)
@@ -768,7 +839,22 @@ func ResolveSearchMatch(text string, hit model.SearchHit) (line, column int) {
 			return l, c
 		}
 	}
+	if l, c, ok := resolveSearchMatchWith(text, hit, FindBodyHighlights); ok {
+		return l, c
+	}
 	return hit.Line, hit.Column
+}
+
+func containsAllBodyTokens(raw string, tokens []string) bool {
+	for _, tok := range tokens {
+		if tok == "" {
+			continue
+		}
+		if len(FindFoldMatches(raw, tok)) == 0 && len(fuzzy.FindBodyPinyinRanges(raw, tok)) == 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func resolveSearchMatchWith(text string, hit model.SearchHit, matcher func(string, string) [][2]int) (line, column int, found bool) {

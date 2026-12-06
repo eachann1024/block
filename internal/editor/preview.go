@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/model"
 	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -55,6 +56,28 @@ func (s *Session) HighlightSearch(query string) int {
 	s.findOpen = q != ""
 	s.findQuery = q
 	s.refreshFindMatches()
+	if len(s.findMatches) == 0 && s.doc != nil && q != "" {
+		// Fall back to unified body search highlights (multi-token and strict body-pinyin)
+		// so pinyin matches highlight and scroll to the matched Han text in the preview.
+		for idx := range s.doc.Blocks {
+			plain := s.doc.Blocks[idx].PlainText()
+			if plain == "" {
+				continue
+			}
+			for _, br := range files.FindBodyHighlights(plain, q) {
+				if br[0] < 0 || br[1] > len(plain) || br[0] >= br[1] {
+					continue
+				}
+				startRune := utf8.RuneCountInString(plain[:br[0]])
+				endRune := startRune + utf8.RuneCountInString(plain[br[0]:br[1]])
+				s.findMatches = append(s.findMatches, findMatch{
+					BlockIdx:  idx,
+					StartRune: startRune,
+					EndRune:   endRune,
+				})
+			}
+		}
+	}
 	if len(s.findMatches) == 0 {
 		if fields := strings.Fields(q); len(fields) > 1 {
 			longest := ""

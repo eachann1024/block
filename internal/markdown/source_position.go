@@ -107,9 +107,13 @@ func (m SourceMap) Locate(line, column int, query string) (SourceTarget, bool) {
 			target.Block, blockRange = i, r
 			break
 		}
+		if len(fuzzy.FindBodyPinyinRanges(block.PlainText(), query)) > 0 {
+			target.Block, blockRange = i, r
+			break
+		}
 		if len(queryTokens) > 1 && matchedTokenBlock < 0 {
 			for _, tok := range queryTokens {
-				if strings.Contains(plain, tok) {
+				if strings.Contains(plain, tok) || len(fuzzy.FindBodyPinyinRanges(block.PlainText(), tok)) > 0 {
 					matchedTokenBlock, matchedTokenRange = i, r
 					break
 				}
