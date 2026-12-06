@@ -4130,12 +4130,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					c.Invalidate()
 				}
 				if borderHighlighted && r.W > borderW && r.H > borderW {
-					p.Stroke(ui.Rect{
-						X: r.X + borderW*0.5,
-						Y: r.Y + borderW*0.5,
-						W: r.W - borderW,
-						H: r.H - borderW,
-					}, pal.Accent, theme.RadiusSM, borderW)
+					p.Stroke(r, pal.Accent, picRadius, borderW)
 				}
 				if imgSelected && s.hasMultiBlockSelection() {
 					p.Fill(r, pal.SelectionBG.Alpha(0.28), theme.RadiusSM)
@@ -4230,7 +4225,11 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					availW = stdW
 				}
 				hitW := s.scale(theme.ImageResizeHitWidth)
-				edgeOffset := -hitW*0.5 + borderW*0.5
+				strokeW := float32(1)
+				if borderHighlighted {
+					strokeW = borderW
+				}
+				edgeOffset := -hitW*0.5 + strokeW*0.5
 
 				anyHeld := false
 				for _, side := range []struct {
@@ -4261,12 +4260,26 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						} else if hovered {
 							pillFill = pal.AccentHover
 						}
+						targetExpand := float32(0)
+						if hovered || held {
+							targetExpand = 1
+						}
+						expandT := appUi.RevealTo(h, "resizeExpand", targetExpand)
+						pillW := s.scale(theme.ImageResizePillWidth + (theme.ImageResizePillHoverWidth-theme.ImageResizePillWidth)*expandT)
+						pillH := s.scale(theme.ImageResizePillHeight + (theme.ImageResizePillHoverHeight-theme.ImageResizePillHeight)*expandT)
+						maxHPct := clampFloat32(
+							theme.ImageResizePillMaxHeightPct+(theme.ImageResizePillHoverMaxHeightPct-theme.ImageResizePillMaxHeightPct)*expandT,
+							0, 100,
+						)
 						h.Children(func() {
-							ui.Box(c).Width(s.scale(theme.ImageResizePillWidth)).
-								HeightPercent(theme.ImageResizePillHeightPct).
-								MinHeight(s.scale(theme.ImageResizePillMinHeight)).
-								MaxHeightPercent(100).
-								Radius(theme.RadiusPill).Background(pillFill).IgnoreInput(true)
+							pill := ui.Box(c).
+								Width(pillW).
+								Height(pillH).
+								MaxHeightPercent(maxHPct).
+								Radius(theme.RadiusPill).
+								Background(pillFill).
+								IgnoreInput(true)
+							appUi.Elevate(pill, theme.ElevationRaised)
 						})
 						appUi.Probe(h, side.probe)
 						if held {

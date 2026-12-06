@@ -175,13 +175,16 @@ const (
 	// the picture, so a long image can be resized from almost any point on
 	// its edge.
 	ImageResizeHitHeightPct float32 = 96
-	ImageResizePillWidth    float32 = 5
-	// ImageResizePillHeightPct is the visible grip as a percentage of the
-	// drag target (about 40% of the picture). ImageResizePillMinHeight keeps
-	// a very flat picture's grip from shrinking to a sliver; the grip is
-	// also capped at the target, so it never grows past the picture.
-	ImageResizePillHeightPct float32 = 42
-	ImageResizePillMinHeight float32 = 26
+	// ImageResizePillWidth / ImageResizePillHeight define the compact resting
+	// grip centered on the image border; on hover or drag the grip smoothly
+	// expands to the Hover dimensions. MaxHeightPct caps the pill on very flat
+	// images so it stays proportional and still expands smoothly on hover.
+	ImageResizePillWidth              float32 = 4.5
+	ImageResizePillHeight             float32 = 36
+	ImageResizePillMaxHeightPct       float32 = 48
+	ImageResizePillHoverWidth         float32 = 6.5
+	ImageResizePillHoverHeight        float32 = 68
+	ImageResizePillHoverMaxHeightPct  float32 = 80
 
 	// Table border handles, seam splitters & context menu metrics (Scheme A).
 	TableSelectBorderWidth float32 = 1.5
