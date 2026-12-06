@@ -14,6 +14,7 @@ RULES = [
     (re.compile(r"\bRadius\(\s*[1-9]|\bRadius:\s+[1-9]"), "raw radius -> theme.Radius*"),
     (re.compile(r"\bFontSize\(\s*[0-9]|\bFontSize:\s+[0-9]"), "raw font size -> theme.Font*"),
     (re.compile(r"\bFontWeight\(\s*[0-9]|\bFontWeight:\s+[0-9]"), "raw font weight -> theme.Weight*"),
+    (re.compile(r"(?:\.|^\s*)Selected\("), "raw .Selected(...) paints accent fill -> use .AccessSelected(...) and style with theme.Selected / GlassListSelectedSurface"),
 ]
 NON_UI_RULES = [
     (re.compile(r"\bui\.Switch(?:Base)?\("), "raw switch -> internal/ui.Switch / SwitchWithOptions / TogglePill"),
@@ -416,6 +417,31 @@ def check_bilingual_text(rel: str, text: str, lines: list[str]) -> list[str]:
     return problems
 
 
+def _strip_line_comment(line: str) -> str:
+    in_str: str | None = None
+    i = 0
+    n = len(line)
+    while i < n:
+        ch = line[i]
+        if in_str:
+            if in_str == "`":
+                if ch == "`":
+                    in_str = None
+            elif ch == "\\":
+                i += 2
+                continue
+            elif ch == in_str:
+                in_str = None
+            i += 1
+            continue
+        if ch in ('"', "'", "`"):
+            in_str = ch
+        elif ch == "/" and i + 1 < n and line[i + 1] == "/":
+            return line[:i]
+        i += 1
+    return line
+
+
 def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[str]) -> list[str]:
     problems: list[str] = []
     lines = text.splitlines()
@@ -424,12 +450,13 @@ def check_text(rel: str, text: str, valid_icons: set[str], valid_mascots: set[st
         for no, line in enumerate(lines, 1):
             if "design:allow" in line or line.lstrip().startswith("//"):
                 continue
+            code = _strip_line_comment(line)
             for pat, hint in RULES:
-                if pat.search(line):
+                if pat.search(code):
                     problems.append(f"{rel}:{no}: {hint}")
             if not is_ui_pkg:
                 for pat, hint in NON_UI_RULES:
-                    if pat.search(line):
+                    if pat.search(code):
                         problems.append(f"{rel}:{no}: {hint}")
         problems.extend(check_row_flex_min_width(rel, lines))
     problems.extend(check_icon_literals(rel, text, lines, valid_icons, valid_mascots))

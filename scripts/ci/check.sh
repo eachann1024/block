@@ -6,6 +6,7 @@ out_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-bins"
 mkdir -p "$out_dir"
 
 (
+  python3 scripts/lint_design_test.py
   python3 scripts/lint_design.py
   python3 scripts/lint_plugin_ids.py
 ) &
