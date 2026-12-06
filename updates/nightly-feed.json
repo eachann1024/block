@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T08:36:34.221Z",
-  "latest_version": "1.0.1036",
-  "latest_tag": "v1.0.1036",
+  "updated_at": "2026-12-06T09:22:15.570Z",
+  "latest_version": "1.0.1037",
+  "latest_tag": "v1.0.1037",
   "releases": [
+    {
+      "version": "1.0.1037",
+      "tag": "v1.0.1037",
+      "published_at": "2026-12-06T09:22:14Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1037",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "玻璃模式：拖拽条改为居中的胶囊把手。",
+          "玻璃模式：拖拽把手居中显示在卡片间隙，并加入展开动画。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Glass Mode: The drag bar is now a centered capsule handle.",
+          "Glass Mode: The drag handle is centered in the gap between cards and now has an expansion animation."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-macos-arm64.dmg",
+          "size": 25812674,
+          "sha256": "6998d924cd5d7aaf2e4c8c596766f021800d15aa0e7794db2e79f748582177a9"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-macos-x64.dmg",
+          "size": 28097367,
+          "sha256": "381c26ce3adfee6c71c7e4646803eb40e7b626d9e0e33c6fdd787827ab3c1d5c"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-windows-x64-setup.exe",
+          "size": 22998265,
+          "sha256": "4bf2482817f42c9dded3f55fdfe84cc6cdeb5f66017243ee2ae37d6491b81bac"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-linux-x64.deb",
+          "size": 18085410,
+          "sha256": "d9ef6ee752d148c4a849a2a7491430bbe4e576fce971e70f6da805962948ac09"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-linux-x64.AppImage",
+          "size": 32729592,
+          "sha256": "64082e0d282e6c6b46bec0fbb7686c90658dce5313419a7e4f3d37c34cd7da41"
+        }
+      ]
+    },
     {
       "version": "1.0.1036",
       "tag": "v1.0.1036",
@@ -30,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-macos-arm64.dmg",
-          "size": 25811243,
-          "sha256": "19e07c60111b9d88d67dea17e90d609f31ef284d06f000683d65fd7ffc0ae7d0"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-macos-x64.dmg",
-          "size": 28094289,
-          "sha256": "65c9dfb8dacb0e750b57c845384c1853a3c9cf005d1bfd539d3556517c47175b"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-windows-x64-setup.exe",
-          "size": 22995561,
-          "sha256": "a6cd40d42a57d03271eae4265a1a7cf684a0c5b13f576402a0e9f7d80394d7ab"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-linux-x64.deb",
-          "size": 18084858,
-          "sha256": "8d2d3b3f97b6dbbaf8b2cdb1c8a351f220778e2a81ed78d3272986fa9f845859"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1036/block-linux-x64.AppImage",
-          "size": 32733688,
-          "sha256": "a086d8162d81a501acc68ccb68eac0f8a5c334653f1260213406281e8b1c6f15"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1035",
@@ -1970,33 +1999,6 @@
         "improvements": [],
         "fixes": [
           "AI Chat: The Agy installation and sign-in instructions are corrected, and Block now detects whether you are signed in."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.987",
-      "tag": "v1.0.987",
-      "published_at": "2026-11-29T05:50:39Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.987",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "编辑器：打开块菜单时，块手柄会保持可见并高亮。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Editor: The block handle now remains visible and highlighted while the block menu is open."
         ],
         "other": []
       },
