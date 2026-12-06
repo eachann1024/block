@@ -199,13 +199,13 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 }
 
 // GlassSlabSurface styles el as a Scheme C floating glass slab (sidebar, AI panel,
-// docked settings sidebar) with 18px radius, translucent tint, hairline edge,
-// top specular highlight, and elevation shadow.
+// docked settings sidebar) with 18px radius, translucent tint, top specular
+// highlight, and elevation shadow. Under Reduce Transparency / Increase Contrast,
+// glassSurfaceFill replaces the tint with an opaque fill and accessible outline.
 func GlassSlabSurface(el ui.Element, vibrancy bool) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(vibrancy)
-	glassSurfaceFill(el.Radius(theme.RadiusSlab), nil, g.SlabBG, pal.Sidebar).
-		Border(theme.GlassBorderWidth, g.SlabBorder).Clip()
+	glassSurfaceFill(el.Radius(theme.RadiusSlab), nil, g.SlabBG, pal.Sidebar).Clip()
 	if g.SlabTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.SlabTopHighlight)
 	}
@@ -333,6 +333,23 @@ func GlassControlSurface(el ui.Element, hovered, pressed, active bool) ui.Elemen
 	if g.ControlTopHighlight.A > 0 {
 		el.InsetShadow(0, 1, 0, 0, g.ControlTopHighlight)
 	}
+	return el
+}
+
+// GlassBareControlSurface is GlassControlSurface without its outline: a soft
+// fill (or none, when ghost) that only lights up on hover and press. Under
+// Reduce Transparency / Increase Contrast, glassSurfaceFill paints a solid
+// control fill and accessible outline even when ghost is idle.
+func GlassBareControlSurface(el ui.Element, hovered, pressed, active, ghost bool) ui.Element {
+	pal := theme.Ocean()
+	g := pal.Glass(false)
+	solidBG := glassControlBackground(g, hovered, pressed, active)
+	bg := solidBG
+	if ghost {
+		bg = glassGhostBackground(g, hovered, pressed, active)
+	}
+	glassSurfaceFill(el.Radius(theme.RadiusPill), nil, bg, solidBG.Over(pal.Sidebar))
+	glassControlFocus(el, pal, bg)
 	return el
 }
 

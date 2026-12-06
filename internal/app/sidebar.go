@@ -663,9 +663,6 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					treeScroll.Children(func() {
 						if p.ActiveNotebook == "" {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
-							if glassShell {
-								blockui.GroupCardSurface(choices).Padding(theme.Space4)
-							}
 							choices.Children(func() {
 								if blockui.GhostRow(c, "sidebar-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen).Clicked() && p.OnChooseNotebook != nil {
 									p.OnChooseNotebook()
@@ -675,9 +672,6 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						if len(rows) == 0 {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
-							if glassShell {
-								blockui.GroupCardSurface(choices).Padding(theme.Space4)
-							}
 							choices.Children(func() {
 								if blockui.GhostRow(c, "sidebar-empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus).Clicked() && p.OnNewNote != nil {
 									p.OnNewNote()
@@ -705,7 +699,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						files := ui.Column(c).FillWidth().Gap(rowGap)
 						if glassShell {
-							blockui.GroupCardSurface(files).Padding(theme.Space4)
+							files.Padding(theme.Space4, 0)
 						}
 						files.Children(func() {
 							if canVirtTree {
@@ -785,7 +779,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				swHovered := sw.Hovered()
 				swPressed := sw.Pressed()
 				if glassShell {
-					blockui.GlassControlSurface(sw, swHovered, swPressed, p.State.SwitcherOpen)
+					blockui.GlassBareControlSurface(sw, swHovered, swPressed, p.State.SwitcherOpen, false)
 				} else {
 					swBG := ui.Transparent
 					if p.State.SwitcherOpen {
@@ -905,7 +899,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					sortBtn := ui.ButtonBase(c).Size(theme.GlassFooterCtrlH, theme.GlassFooterCtrlH).Shrink(0).
 						Center().Cursor(ui.CursorPointer).Label(theme.Tr("排序与筛选", "Sort & Filter"))
 					sortHov, sortPrs := sortBtn.Hovered(), sortBtn.Pressed()
-					blockui.GlassControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen)
+					blockui.GlassBareControlSurface(sortBtn, sortHov, sortPrs, p.State.SortFilterOpen, true)
 					blockui.TactileButton(sortBtn, sortHov, sortPrs, false)
 					blockui.RichTooltip(c, sortBtn, blockui.TooltipSpec{
 						Placement: blockui.TooltipAbove,
@@ -930,7 +924,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					setBtn := ui.ButtonBase(c).Size(theme.GlassFooterCtrlH, theme.GlassFooterCtrlH).Shrink(0).
 						Center().Cursor(ui.CursorPointer).Label(theme.Tr("设置", "Settings"))
 					setHov, setPrs := setBtn.Hovered(), setBtn.Pressed()
-					blockui.GlassControlSurface(setBtn, setHov, setPrs, p.SettingsOpen)
+					blockui.GlassBareControlSurface(setBtn, setHov, setPrs, p.SettingsOpen, true)
 					blockui.TactileButton(setBtn, setHov, setPrs, false)
 					blockui.RichTooltip(c, setBtn, blockui.TooltipSpec{
 						Placement: blockui.TooltipAbove,
