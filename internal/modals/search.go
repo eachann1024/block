@@ -23,20 +23,26 @@ import (
 )
 
 const (
-	searchDialogWidth   float32 = 720
-	searchWindowWidth   float32 = 760
-	searchWindowHeight  float32 = 460
-	searchMinBodyHeight float32 = 96
-	searchEmptyHeight   float32 = 280
-	searchIdleHeight    float32 = 236
-	searchMaxBodyHeight float32 = 460
-	searchModalRadius   float32 = 12
-	searchHeaderHeight  float32 = 52
-	searchScopeMenuW    float32 = 236
-	searchScopeMenuH    float32 = 304
-	searchMaxHits               = 50
-	searchHotkeyWindow          = 250 * time.Millisecond
-	searchInputDebounce         = 80 * time.Millisecond
+	searchDialogDefaultW float32 = 960
+	searchDialogDefaultH float32 = 640
+	searchDialogMinW     float32 = 540
+	searchDialogMinH     float32 = 360
+	searchDialogMargin   float32 = theme.Space24
+	searchWindowWidth    float32 = 960
+	searchWindowHeight   float32 = 640
+	searchWindowMinWidth float32 = 540
+	searchWindowMinH     float32 = 380
+	searchEmptyHeight    float32 = 280
+	searchModalRadius    float32 = 12
+	searchHeaderHeight   float32 = 52
+	searchScopeMenuW     float32 = 236
+	searchScopeMenuH     float32 = 304
+	searchResizeEdgeHit  float32 = 6
+	searchResizeCorner   float32 = 12
+	searchMaxHits                = 50
+	searchHotkeyWindow           = 250 * time.Millisecond
+	searchInputDebounce          = 80 * time.Millisecond
+	searchBoundsDebounce         = 250 * time.Millisecond
 )
 
 var (
@@ -317,6 +323,16 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 	m.searchOpen = true
 	m.searchSelected = 0
 	m.searchErr = ""
+	m.searchDialogResizing = false
+	m.searchDialogDirty = false
+	if saved := m.currentState().SearchDialogSize; saved != nil &&
+		isFiniteFloat32(saved.Width, saved.Height) && saved.Width > 0 && saved.Height > 0 {
+		m.searchDialogW = saved.Width
+		m.searchDialogH = saved.Height
+	} else {
+		m.searchDialogW = 0
+		m.searchDialogH = 0
+	}
 	if strings.TrimSpace(m.searchQuery) != "" {
 		m.runSearch()
 	} else {
@@ -336,6 +352,10 @@ func (m *Manager) CloseSearch() {
 	if !m.searchOpen {
 		return
 	}
+	if m.searchDialogDirty {
+		m.persistSearchDialogSize()
+	}
+	m.searchDialogResizing = false
 	st := m.searchState()
 	st.scopeMenuOpen = false
 	st.searchGen.Add(1)
@@ -343,6 +363,47 @@ func (m *Manager) CloseSearch() {
 	st.clearAsync()
 	m.searchOpen = false
 	m.requestRedraw()
+}
+
+func (m *Manager) persistSearchDialogSize() {
+	m.searchDialogDirty = false
+	w, h := m.searchDialogW, m.searchDialogH
+	m.mutateState(func(st *model.AppState) {
+		if w > 0 && h > 0 && isFiniteFloat32(w, h) {
+			st.SearchDialogSize = &model.SavedModalSize{Width: w, Height: h}
+		} else {
+			st.SearchDialogSize = nil
+		}
+	})
+}
+
+func resolveSearchDialogSize(vpW, vpH, savedW, savedH float32) (cardW, cardH, minW, minH, maxW, maxH float32) {
+	maxW = searchDialogDefaultW
+	if vpW > 0 {
+		maxW = max(vpW-searchDialogMargin*2, 320)
+	}
+	maxH = searchDialogDefaultH
+	if vpH > 0 {
+		maxH = max(vpH-searchDialogMargin*2, 260)
+	}
+	minW = min(searchDialogMinW, maxW)
+	minH = min(searchDialogMinH, maxH)
+
+	defW := searchDialogDefaultW
+	defH := searchDialogDefaultH
+	if vpW > 0 {
+		defW = min(max(vpW*0.72, minW), min(searchDialogDefaultW, maxW))
+	}
+	if vpH > 0 {
+		defH = min(max(vpH*0.72, minH), min(searchDialogDefaultH, maxH))
+	}
+
+	if savedW > 0 && savedH > 0 && isFiniteFloat32(savedW, savedH) {
+		cardW = min(max(savedW, minW), maxW)
+		cardH = min(max(savedH, minH), maxH)
+		return cardW, cardH, minW, minH, maxW, maxH
+	}
+	return defW, defH, minW, minH, maxW, maxH
 }
 
 // IsSearchOpen reports whether the global search modal is open.
@@ -932,28 +993,31 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 	}
 	wasScopeOpen := st.scopeMenuOpen
 
-	_, vpH := c.Size()
-	topPad := float32(96)
-	if vpH >= 360 {
-		topPad = max(topPad, vpH*0.18)
-	} else if vpH > 0 {
-		topPad = max(float32(16), (vpH-220)*0.25)
+	vpW, vpH := c.Size()
+	savedW, savedH := m.searchDialogW, m.searchDialogH
+	if savedW <= 0 || savedH <= 0 {
+		if saved := m.currentState().SearchDialogSize; saved != nil &&
+			isFiniteFloat32(saved.Width, saved.Height) && saved.Width > 0 && saved.Height > 0 {
+			savedW, savedH = saved.Width, saved.Height
+			m.searchDialogW, m.searchDialogH = savedW, savedH
+		}
 	}
-	maxBodyH := searchMaxBodyHeight
-	if vpH > 0 {
-		maxCardH := max(vpH-topPad-24, searchHeaderHeight+searchMinBodyHeight)
-		maxBodyH = min(searchMaxBodyHeight, max(maxCardH-searchHeaderHeight, searchMinBodyHeight))
-	}
+	cardW, cardH, minW, minH, maxW, maxH := resolveSearchDialogSize(vpW, vpH, savedW, savedH)
 
 	var scopeTrigger ui.Element
 	var card ui.Element
+	wasResizing := m.searchDialogResizing
+	anyResizing := false
 
 	ui.Overlay(c, func() {
-		backdrop := internalui.ModalLayer(c, "search-modal").Padding(topPad, 24, 24, 24)
+		backdrop := internalui.ModalLayer(c, "search-modal").
+			Padding(searchDialogMargin).
+			Justify(ui.Center)
 
 		backdrop.Children(func() {
 			card = ui.Column(c.Key("search-modal")).
-				Width(searchDialogWidth).
+				Width(cardW).
+				Height(cardH).
 				MaxWidthPercent(100).MaxHeightPercent(100).
 				Clip().
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
@@ -994,7 +1058,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 				)
 				renderSearchBodyView(
 					c, pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
-					false, maxBodyH, m.SearchFn != nil,
+					true, cardW, m.SearchFn != nil,
 					m.searchActiveNotebookPath(),
 					m.widenSearchScope,
 					func(idx int) {
@@ -1006,8 +1070,14 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 						m.openSearchHit(idx)
 					},
 				)
+				anyResizing = m.renderSearchDialogResizeHandles(c, cardW, cardH, minW, minH, maxW, maxH)
 			})
 		})
+
+		m.searchDialogResizing = anyResizing
+		if wasResizing && !anyResizing && m.searchDialogDirty {
+			m.persistSearchDialogSize()
+		}
 
 		if scopeTrigger.Valid() {
 			renderScopeMenuPopoverView(c, pal, st, scopeTrigger, &m.searchInputHandle, func(idx int) {
@@ -1057,7 +1127,7 @@ func (m *Manager) renderSearchModal(c *ui.Context) {
 			m.CloseSearch()
 		}
 		m.handleSearchAppShortcuts(backdrop)
-		if !wasScopeOpen && (card.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape)) {
+		if !wasScopeOpen && !wasResizing && !anyResizing && (card.PressedOutside() || backdrop.OverlayShortcut(0, ui.KeyEscape)) {
 			m.CloseSearch()
 		}
 	})
@@ -1362,6 +1432,62 @@ func renderScopeMenuPopoverView(
 	})
 }
 
+func (m *Manager) renderSearchDialogResizeHandles(c *ui.Context, cardW, cardH, minW, minH, maxW, maxH float32) bool {
+	anyHeld := false
+	applyDrag := func(h ui.Element, dirX, dirY float32) {
+		dx, dy, held := h.Dragged()
+		if held {
+			anyHeld = true
+			curW := m.searchDialogW
+			curH := m.searchDialogH
+			if curW <= 0 {
+				curW = cardW
+			}
+			if curH <= 0 {
+				curH = cardH
+			}
+			// Scale symmetrically (*2) so the dragged edge follows the cursor 1:1 while the dialog stays dead-center.
+			nextW := min(max(curW+dx*dirX*2, minW), maxW)
+			nextH := min(max(curH+dy*dirY*2, minH), maxH)
+			if nextW != curW || nextH != curH {
+				m.searchDialogW = nextW
+				m.searchDialogH = nextH
+				m.searchDialogDirty = true
+			}
+		}
+		if h.DoubleClicked() && (m.searchDialogW > 0 || m.searchDialogH > 0) {
+			m.searchDialogW = 0
+			m.searchDialogH = 0
+			m.persistSearchDialogSize()
+		}
+	}
+
+	edge := searchResizeEdgeHit
+	corner := searchResizeCorner
+
+	// 4 edges (inset by corner size so corners take priority)
+	left := ui.Box(c.Key("search-resize-w")).Absolute().Left(0).Top(corner).Bottom(corner).Width(edge).Cursor(ui.CursorResizeEW)
+	applyDrag(left, -1, 0)
+	right := ui.Box(c.Key("search-resize-e")).Absolute().Right(0).Top(corner).Bottom(corner).Width(edge).Cursor(ui.CursorResizeEW)
+	applyDrag(right, 1, 0)
+	top := ui.Box(c.Key("search-resize-n")).Absolute().Top(0).Left(corner).Right(corner).Height(edge).Cursor(ui.CursorResizeNS)
+	applyDrag(top, 0, -1)
+	bottom := ui.Box(c.Key("search-resize-s")).Absolute().Bottom(0).Left(corner).Right(corner).Height(edge).Cursor(ui.CursorResizeNS)
+	applyDrag(bottom, 0, 1)
+
+	// 4 corners
+	nw := ui.Box(c.Key("search-resize-nw")).Absolute().Left(0).Top(0).Size(corner, corner).Cursor(ui.CursorResizeNWSE)
+	applyDrag(nw, -1, -1)
+	ne := ui.Box(c.Key("search-resize-ne")).Absolute().Right(0).Top(0).Size(corner, corner).Cursor(ui.CursorResizeNESW)
+	applyDrag(ne, 1, -1)
+	sw := ui.Box(c.Key("search-resize-sw")).Absolute().Left(0).Bottom(0).Size(corner, corner).Cursor(ui.CursorResizeNESW)
+	applyDrag(sw, -1, 1)
+	se := ui.Box(c.Key("search-resize-se")).Absolute().Right(0).Bottom(0).Size(corner, corner).Cursor(ui.CursorResizeNWSE)
+	applyDrag(se, 1, 1)
+
+	return anyHeld
+}
+
 func renderSearchBodyView(
 	c *ui.Context,
 	pal theme.Palette,
@@ -1371,22 +1497,19 @@ func renderSearchBodyView(
 	selected int,
 	errMsg string,
 	fillHeight bool,
-	maxBodyH float32,
+	cardWidth float32,
 	allowEmptyFoldersSearch bool,
 	activeNotebook string,
 	onSearchAll func(),
 	onOpenHit func(idx int),
 ) {
 	emptyH := searchEmptyHeight
-	if maxBodyH > 0 && maxBodyH < emptyH {
-		emptyH = maxBodyH
-	}
 	if errMsg != "" {
 		if !fillHeight {
 			renderSearchNotice(c, pal, "search-error", errMsg, pal.Danger)
 			return
 		}
-		box := ui.Box(c.Key("search-error")).FillWidth().Center().Padding(16).
+		box := ui.Box(c.Key("search-error")).FillWidth().Center().Padding(theme.Space16).
 			Transition(internalui.SurfaceStageTransition())
 		box.Grow(1).MinHeight(0)
 		box.Children(func() {
@@ -1413,31 +1536,28 @@ func renderSearchBodyView(
 		return
 	}
 	if len(hits) == 0 {
-		if !fillHeight {
-			if st.scopeFolder != "" && onSearchAll != nil {
-				renderSearchWidenRow(c, pal, st.scopeLabel(), onSearchAll)
-				return
-			}
-			renderSearchNotice(c, pal, "search-empty",
-				theme.Tr("没有找到「"+strings.TrimSpace(query)+"」", "No results for \""+strings.TrimSpace(query)+"\""), pal.TextSecondary)
+		if st.scopeFolder != "" && onSearchAll != nil {
+			renderSearchWidenRow(c, pal, st.scopeLabel(), fillHeight, onSearchAll)
 			return
 		}
-		renderSearchEmpty(c, pal, theme.Tr("没有找到匹配的笔记", "No matching notes found"), fillHeight, emptyH)
+		hint := theme.Tr("没有找到「"+strings.TrimSpace(query)+"」", "No results for \""+strings.TrimSpace(query)+"\"")
+		if !fillHeight {
+			renderSearchNotice(c, pal, "search-empty", hint, pal.TextSecondary)
+			return
+		}
+		renderSearchEmpty(c, pal, hint, fillHeight, emptyH)
 		return
 	}
 
 	// 方案 B：左边列表挑，右边预览命中的几行；窗口太窄时只留列表。
 	glassShell := theme.GlassShellEnabled()
 	vpW, _ := c.Size()
-	cardW := vpW
-	if !fillHeight {
-		cardW = min(searchDialogWidth, vpW-48)
+	cardW := cardWidth
+	if cardW <= 0 {
+		cardW = vpW
 	}
 	showPreview := cardW >= searchPreviewMinCardW
-	listW := searchListWidthDialog
-	if fillHeight {
-		listW = searchListWidthWindow
-	}
+	listW := min(max(cardW*0.33, searchListMinWidth), searchListMaxWidth)
 	divider, paneBG := pal.Hairline, pal.Paper
 	listEdgeBG := pal.Menu
 	if glassShell {
@@ -1451,14 +1571,7 @@ func renderSearchBodyView(
 	split := ui.Row(c.Key("search-split")).FillWidth().MinWidth(0).AlignItems(ui.Stretch).
 		BorderWidth(0.5, 0, 0, 0).BorderColor(divider).
 		Transition(internalui.SurfaceStageTransition())
-	if fillHeight {
-		split.Grow(1).MinHeight(0)
-	} else {
-		if maxBodyH <= 0 {
-			maxBodyH = searchMaxBodyHeight
-		}
-		split.Height(min(maxBodyH, searchSplitHeight))
-	}
+	split.Grow(1).MinHeight(0)
 	split.Children(func() {
 		list := ui.Column(c.Key("search-results-wrap")).FillHeight().MinWidth(0).Clip()
 		if showPreview {
@@ -1542,11 +1655,7 @@ func renderSearchIdle(c *ui.Context, pal theme.Palette, st *searchPaletteState, 
 		AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space12).
 		Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24).
 		Transition(internalui.SurfaceStageTransition())
-	if fillHeight {
-		box.Grow(1).MinHeight(0)
-	} else {
-		box.Height(searchIdleHeight)
-	}
+	box.Grow(1).MinHeight(0)
 	internalui.Probe(box, "search-idle")
 	box.Children(func() {
 		const tile, badge float32 = 64, 30
@@ -1592,15 +1701,36 @@ func renderSearchNotice(c *ui.Context, pal theme.Palette, key, text string, colo
 }
 
 // renderSearchWidenRow 在当前范围没搜到时，给一步「去全部笔记本搜」，回车或点击即切换。
-func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, onSearchAll func()) {
-	pad := float32(8)
-	if theme.GlassShellEnabled() {
-		pad = theme.Space8
-	}
+func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, fillHeight bool, onSearchAll func()) {
 	label := theme.Tr(scope+" 里没有，去全部笔记本搜", "Nothing in "+scope+", search all notebooks")
+	if fillHeight {
+		wrap := ui.Column(c.Key("search-widen-wrap")).FillWidth().MinWidth(0).Grow(1).MinHeight(0).
+			AlignItems(ui.Center).Justify(ui.Center).Padding(theme.Space24).
+			Transition(internalui.SurfaceStageTransition())
+		wrap.Children(func() {
+			row := ui.ButtonBase(c.Key("search-widen")).Padding(theme.Space10, theme.Space16, theme.Space10, theme.Space16).Gap(theme.Space10).
+				AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
+			hovered := row.Hovered()
+			if theme.GlassShellEnabled() {
+				styleGlassListRow(row, pal, true, hovered)
+			} else {
+				row.Background(pal.Selected)
+			}
+			internalui.Probe(row, "search-widen")
+			row.Children(func() {
+				ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine().Ellipsis("…")
+				internalui.Keycap(c, "↵")
+			})
+			if row.Clicked() {
+				onSearchAll()
+			}
+		})
+		return
+	}
+	pad := float32(theme.Space8)
 	ui.Column(c.Key("search-widen-wrap")).FillWidth().MinWidth(0).Padding(0, pad, pad, pad).
 		Transition(internalui.SurfaceStageTransition()).Children(func() {
-		row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Padding(10, 12, 10, 12).Gap(8).
+		row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).Gap(theme.Space8).
 			AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
 		hovered := row.Hovered()
 		if theme.GlassShellEnabled() {

@@ -15,19 +15,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// SearchWindowController manages the standalone 680x460 floating search panel
+// SearchWindowController manages the standalone resizable floating search panel
 // summoned by the global hotkey when the main window is visible but inactive.
 type SearchWindowController struct {
 	host model.WorkspaceHost
 
-	GetState  func() model.AppState
-	SearchFn  func(query string, allNotebooks bool) ([]model.SearchHit, error)
-	OnOpenHit func(hit model.SearchHit)
+	GetState              func() model.AppState
+	GetSearchBounds       func() *model.SavedWindowBounds
+	OnSearchBoundsChanged func(model.SavedWindowBounds)
+	SearchFn              func(query string, allNotebooks bool) ([]model.SearchHit, error)
+	OnOpenHit             func(hit model.SearchHit)
 
 	mu          sync.Mutex
 	win         *mygo.Window
 	visible     bool
 	shownAt     time.Time
+	savedBounds *model.SavedWindowBounds
+	boundsTimer *time.Timer
 	query       string
 	lastQuery   string
 	hits        []model.SearchHit
@@ -63,7 +67,93 @@ func (s *SearchWindowController) scanOptions() files.ScanOptions {
 	return opts
 }
 
-// AttachDesktop registers the hidden standalone 680x460 floating search panel window.
+func (s *SearchWindowController) currentSavedBounds() *model.SavedWindowBounds {
+	s.mu.Lock()
+	var cached *model.SavedWindowBounds
+	if s.savedBounds != nil {
+		cp := *s.savedBounds
+		if cp.DisplayID != nil {
+			did := *cp.DisplayID
+			cp.DisplayID = &did
+		}
+		cached = &cp
+	}
+	getFn := s.GetSearchBounds
+	s.mu.Unlock()
+	if cached != nil {
+		return cached
+	}
+	if getFn != nil {
+		return getFn()
+	}
+	return nil
+}
+
+func (s *SearchWindowController) resolveBounds() (mygo.Rectangle, bool) {
+	saved := s.currentSavedBounds()
+	if !mygo.App.IsReady() {
+		return resolveFloatingWindowBoundsFromDisplays(saved, nil, nil, int(searchWindowWidth), int(searchWindowHeight), int(searchWindowMinWidth), int(searchWindowMinH))
+	}
+	displays := mygo.Screen.Displays()
+	pt := mygo.Screen.CursorScreenPoint()
+	return resolveFloatingWindowBoundsFromDisplays(saved, displays, &pt, int(searchWindowWidth), int(searchWindowHeight), int(searchWindowMinWidth), int(searchWindowMinH))
+}
+
+func (s *SearchWindowController) persistBoundsNow(win *mygo.Window) {
+	b, ok := captureFloatingWindowBounds(win, int(searchWindowMinWidth), int(searchWindowMinH))
+	if !ok {
+		return
+	}
+	s.mu.Lock()
+	prev := s.savedBounds
+	getBounds := s.GetSearchBounds
+	if prev == nil && getBounds != nil {
+		prev = getBounds()
+	}
+	if quickBoundsEqual(prev, &b) {
+		s.mu.Unlock()
+		return
+	}
+	cp := b
+	if b.DisplayID != nil {
+		did := *b.DisplayID
+		cp.DisplayID = &did
+	}
+	s.savedBounds = &cp
+	onBounds := s.OnSearchBoundsChanged
+	s.mu.Unlock()
+	if onBounds != nil {
+		onBounds(cp)
+	}
+}
+
+func (s *SearchWindowController) scheduleSaveBounds() {
+	s.mu.Lock()
+	if !s.visible || s.win == nil {
+		s.mu.Unlock()
+		return
+	}
+	if s.boundsTimer != nil {
+		s.boundsTimer.Reset(searchBoundsDebounce)
+		s.mu.Unlock()
+		return
+	}
+	s.boundsTimer = time.AfterFunc(searchBoundsDebounce, func() {
+		mygo.RunOnMain(func() {
+			s.mu.Lock()
+			s.boundsTimer = nil
+			vis := s.visible
+			w := s.win
+			s.mu.Unlock()
+			if vis && w != nil {
+				s.persistBoundsNow(w)
+			}
+		})
+	})
+	s.mu.Unlock()
+}
+
+// AttachDesktop registers the hidden standalone resizable floating search panel window.
 func (s *SearchWindowController) AttachDesktop() {
 	s.mu.Lock()
 	already := s.win != nil
@@ -80,18 +170,19 @@ func (s *SearchWindowController) AttachDesktop() {
 		}
 		s.mu.Unlock()
 
-		x, y := centeredSearchWindowPos(int(searchWindowWidth), int(searchWindowHeight))
+		rect, hasExplicit := s.resolveBounds()
 		opts := mygo.WindowOptions{
 			Title:             theme.Tr("搜索", "Search"),
-			X:                 x,
-			Y:                 y,
-			Width:             int(searchWindowWidth),
-			Height:            int(searchWindowHeight),
+			X:                 rect.X,
+			Y:                 rect.Y,
+			Width:             rect.Width,
+			Height:            rect.Height,
+			MinWidth:          int(searchWindowMinWidth),
+			MinHeight:         int(searchWindowMinH),
 			Hidden:            true,
 			Panel:             true,
-			Frameless:         true,
-			CornerRadius:      int(searchModalRadius),
-			DisableResize:     true,
+			TitleBarStyle:     mygo.TitleBarHidden,
+			HideWindowButtons: true,
 			DisableMinimize:   true,
 			DisableMaximize:   true,
 			DisableFullScreen: true,
@@ -100,12 +191,16 @@ func (s *SearchWindowController) AttachDesktop() {
 			Page:              mygo.PageOptions{DevTools: mygo.DevToolsDisabled},
 		}
 		if theme.GlassShellEnabled() {
-			opts.CornerRadius = int(theme.RadiusSlab)
 			if theme.WindowGlassSupported() && s.currentState().WindowGlassOn() {
 				opts.Vibrancy = mygo.VibrancyGlass
 			}
 		}
 		win := mygo.NewWindow(opts)
+		if hasExplicit || rect.X != 0 || rect.Y != 0 {
+			win.SetBounds(rect)
+		}
+		win.OnMove(func() { s.scheduleSaveBounds() })
+		win.OnResize(func() { s.scheduleSaveBounds() })
 		win.OnClose(func(e *mygo.CloseEvent) {
 			if IsAppQuitting() {
 				return
@@ -149,23 +244,6 @@ func (s *SearchWindowController) AttachDesktop() {
 	} else {
 		mygo.App.WhenReady(create)
 	}
-}
-
-func centeredSearchWindowPos(w, h int) (int, int) {
-	if !mygo.App.IsReady() {
-		return 0, 0
-	}
-	pt := mygo.Screen.CursorScreenPoint()
-	d := mygo.Screen.DisplayNearestPoint(pt)
-	area := d.WorkArea
-	if area.Width <= 0 || area.Height <= 0 {
-		d = mygo.Screen.PrimaryDisplay()
-		area = d.WorkArea
-	}
-	if area.Width <= 0 || area.Height <= 0 {
-		return 0, 0
-	}
-	return area.X + max((area.Width-w)/2, 0), area.Y + max((area.Height-h)/2, 0)
 }
 
 // IsVisible reports whether the standalone search window is currently shown.
@@ -212,14 +290,9 @@ func (s *SearchWindowController) Open() {
 	s.mu.Unlock()
 
 	if win != nil {
-		x, y := centeredSearchWindowPos(int(searchWindowWidth), int(searchWindowHeight))
-		if x != 0 || y != 0 {
-			win.SetBounds(mygo.Rectangle{
-				X:      x,
-				Y:      y,
-				Width:  int(searchWindowWidth),
-				Height: int(searchWindowHeight),
-			})
+		rect, hasExplicit := s.resolveBounds()
+		if hasExplicit || rect.X != 0 || rect.Y != 0 {
+			win.SetBounds(rect)
 		}
 		win.Show()
 		win.Focus()
@@ -228,12 +301,16 @@ func (s *SearchWindowController) Open() {
 	}
 }
 
-// Hide hides the standalone floating search window.
+// Hide hides the standalone floating search window and persists its last bounds.
 func (s *SearchWindowController) Hide() {
 	s.mu.Lock()
 	if !s.visible && !s.st.scopeMenuOpen {
 		s.mu.Unlock()
 		return
+	}
+	if s.boundsTimer != nil {
+		s.boundsTimer.Stop()
+		s.boundsTimer = nil
 	}
 	s.visible = false
 	s.st.scopeMenuOpen = false
@@ -244,6 +321,7 @@ func (s *SearchWindowController) Hide() {
 	s.mu.Unlock()
 
 	if win != nil {
+		s.persistBoundsNow(win)
 		win.Hide()
 	}
 }
@@ -446,6 +524,13 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				},
 				onOpenSelected: func() {
 					s.ensureFreshHits()
+					if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
+						if s.st.resetScopeAll() {
+							s.runSearch()
+						}
+						s.inputHandle.Focus()
+						return
+					}
 					s.openHit(s.selected)
 				},
 				onToggleScope: func() {
@@ -462,11 +547,17 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 				dragWindow: true,
 			},
 		)
+		vpW, _ := c.Size()
 		renderSearchBodyView(
 			c, pal, &s.st, s.query, s.hits, s.selected, s.errMsg,
-			true, 0, s.SearchFn != nil,
+			true, vpW, s.SearchFn != nil,
 			activeNotebook,
-			nil,
+			func() {
+				if s.st.resetScopeAll() {
+					s.runSearch()
+				}
+				s.inputHandle.Focus()
+			},
 			func(idx int) {
 				if !s.st.isResultFresh(s.query) {
 					s.ensureFreshHits()
@@ -504,7 +595,15 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 			}
 			s.inputHandle.Focus()
 		} else {
-			s.openHit(s.selected)
+			s.ensureFreshHits()
+			if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
+				if s.st.resetScopeAll() {
+					s.runSearch()
+				}
+				s.inputHandle.Focus()
+			} else {
+				s.openHit(s.selected)
+			}
 		}
 	}
 	if root.Shortcut(0, ui.KeyTab) {

@@ -18,9 +18,8 @@ import (
 )
 
 const (
-	searchSplitHeight        float32 = 392 // 有结果时 App 内搜索框结果区的高度（加输入框约 444）
-	searchListWidthDialog    float32 = 224
-	searchListWidthWindow    float32 = 240
+	searchListMinWidth       float32 = 240
+	searchListMaxWidth       float32 = 360
 	searchPreviewMinCardW    float32 = 560 // 比这窄就只留列表，不放预览
 	searchPreviewPadX        float32 = theme.Space20
 	searchPreviewMaxBytes            = 2 << 20

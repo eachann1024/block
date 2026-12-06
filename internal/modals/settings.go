@@ -206,16 +206,20 @@ type Manager struct {
 	perfState      perfExtraState
 
 	// Search modal state.
-	searchPalette     searchPaletteState
-	onOpenSearchHit   func(hit model.SearchHit)
-	searchOpen        bool
-	searchQuery       string
-	searchLastQuery   string
-	searchAllNB       bool
-	searchHits        []model.SearchHit
-	searchSelected    int
-	searchErr         string
-	searchInputHandle ui.Handle
+	searchPalette        searchPaletteState
+	onOpenSearchHit      func(hit model.SearchHit)
+	searchOpen           bool
+	searchQuery          string
+	searchLastQuery      string
+	searchAllNB          bool
+	searchHits           []model.SearchHit
+	searchSelected       int
+	searchErr            string
+	searchInputHandle    ui.Handle
+	searchDialogW        float32
+	searchDialogH        float32
+	searchDialogResizing bool
+	searchDialogDirty    bool
 
 	// About modal state.
 	aboutOpen     bool

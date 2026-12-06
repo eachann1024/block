@@ -620,11 +620,15 @@ func findDisplayForSavedBounds(saved model.SavedWindowBounds, displays []mygo.Di
 }
 
 func resolveQuickWindowBoundsFromDisplays(saved *model.SavedWindowBounds, displays []mygo.Display, cursor *mygo.Point) (mygo.Rectangle, bool) {
+	return resolveFloatingWindowBoundsFromDisplays(saved, displays, cursor, quickDefaultWidth, quickDefaultHeight, quickMinWidth, quickMinHeight)
+}
+
+func resolveFloatingWindowBoundsFromDisplays(saved *model.SavedWindowBounds, displays []mygo.Display, cursor *mygo.Point, defaultW, defaultH, minW, minH int) (mygo.Rectangle, bool) {
 	if saved != nil &&
 		isFiniteFloat32(saved.X, saved.Y, saved.Width, saved.Height) &&
 		saved.Width > 0 && saved.Height > 0 {
-		width := max(saved.Width, float32(quickMinWidth))
-		height := max(saved.Height, float32(quickMinHeight))
+		width := max(saved.Width, float32(minW))
+		height := max(saved.Height, float32(minH))
 		x := saved.X
 		y := saved.Y
 
@@ -632,10 +636,10 @@ func resolveQuickWindowBoundsFromDisplays(saved *model.SavedWindowBounds, displa
 			area := displayWorkArea(d)
 			dx, dy := float32(area.X), float32(area.Y)
 			dw, dh := float32(area.Width), float32(area.Height)
-			if dw >= float32(quickMinWidth) {
+			if dw >= float32(minW) {
 				width = min(width, dw)
 			}
-			if dh >= float32(quickMinHeight) {
+			if dh >= float32(minH) {
 				height = min(height, dh)
 			}
 			minX := dx - width + 80
@@ -677,8 +681,8 @@ func resolveQuickWindowBoundsFromDisplays(saved *model.SavedWindowBounds, displa
 		}
 		area := displayWorkArea(target)
 		if area.Width > 0 && area.Height > 0 {
-			w := min(quickDefaultWidth, max(area.Width, quickMinWidth))
-			h := min(quickDefaultHeight, max(area.Height, quickMinHeight))
+			w := min(defaultW, max(area.Width, minW))
+			h := min(defaultH, max(area.Height, minH))
 			return mygo.Rectangle{
 				X:      area.X + max((area.Width-w)/2, 0),
 				Y:      area.Y + max((area.Height-h)/2, 0),
@@ -688,7 +692,7 @@ func resolveQuickWindowBoundsFromDisplays(saved *model.SavedWindowBounds, displa
 		}
 	}
 
-	return mygo.Rectangle{Width: quickDefaultWidth, Height: quickDefaultHeight}, false
+	return mygo.Rectangle{Width: defaultW, Height: defaultH}, false
 }
 
 func isRectVisibleOnDisplays(r mygo.Rectangle, displays []mygo.Display) bool {
@@ -707,11 +711,15 @@ func isRectVisibleOnDisplays(r mygo.Rectangle, displays []mygo.Display) bool {
 }
 
 func captureQuickWindowBounds(win *mygo.Window) (model.SavedWindowBounds, bool) {
+	return captureFloatingWindowBounds(win, 320, 260)
+}
+
+func captureFloatingWindowBounds(win *mygo.Window, minW, minH int) (model.SavedWindowBounds, bool) {
 	if win == nil {
 		return model.SavedWindowBounds{}, false
 	}
 	r := win.Bounds()
-	if r.Width < 320 || r.Height < 260 {
+	if r.Width < minW || r.Height < minH {
 		return model.SavedWindowBounds{}, false
 	}
 	b := model.SavedWindowBounds{

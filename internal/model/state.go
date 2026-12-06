@@ -71,6 +71,12 @@ type SavedWindowBounds struct {
 	Maximized  bool    `json:"maximized,omitempty"`
 }
 
+// SavedModalSize remembers a centered in-window modal's preferred logical width and height.
+type SavedModalSize struct {
+	Width  float32 `json:"width"`
+	Height float32 `json:"height"`
+}
+
 type ExportFormat string
 
 const (
@@ -262,6 +268,8 @@ type AppState struct {
 	CodeFont             string                         `json:"code_font,omitempty"`
 	LineHeight           LineHeightMode                 `json:"line_height,omitempty"`
 	QuickWindowBounds    *SavedWindowBounds             `json:"quick_window_bounds,omitempty"`
+	SearchWindowBounds   *SavedWindowBounds             `json:"search_window_bounds,omitempty"`
+	SearchDialogSize     *SavedModalSize                `json:"search_dialog_size,omitempty"`
 	FeedbackDraft        *FeedbackDraft                 `json:"feedback_draft,omitempty"`
 	UpdateSource         string                         `json:"update_source,omitempty"`
 	UpdateChannel         string                         `json:"update_channel,omitempty"`

@@ -1039,6 +1039,38 @@ func (w *Workspace) wireSearchWindowCallbacks() {
 		defer w.mu.RUnlock()
 		return w.state
 	}
+	w.searchWin.GetSearchBounds = func() *model.SavedWindowBounds {
+		w.mu.RLock()
+		defer w.mu.RUnlock()
+		if w.state.SearchWindowBounds == nil {
+			return nil
+		}
+		cp := *w.state.SearchWindowBounds
+		if cp.DisplayID != nil {
+			did := *cp.DisplayID
+			cp.DisplayID = &did
+		}
+		return &cp
+	}
+	w.searchWin.OnSearchBoundsChanged = func(b model.SavedWindowBounds) {
+		cp := b
+		if b.DisplayID != nil {
+			did := *b.DisplayID
+			cp.DisplayID = &did
+		}
+		w.mu.Lock()
+		w.state.SearchWindowBounds = &cp
+		w.mu.Unlock()
+		saved := cp
+		w.updateStateAsync(func(st *model.AppState) {
+			c := saved
+			if saved.DisplayID != nil {
+				did := *saved.DisplayID
+				c.DisplayID = &did
+			}
+			st.SearchWindowBounds = &c
+		})
+	}
 	w.searchWin.OnOpenHit = func(hit model.SearchHit) {
 		if w.OnRevealMainWindow != nil {
 			w.OnRevealMainWindow()
