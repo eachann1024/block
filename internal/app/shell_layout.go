@@ -7,7 +7,7 @@ const (
 	NoteFloor            float32 = 480
 	ThreeColumnNoteFloor float32 = 560
 	SettingsFloor        float32 = theme.SettingsContentFloor
-	WindowMinW           float32 = 710
+	WindowMinW           float32 = 760
 	WindowMinH           float32 = 560
 
 	SidebarMinW     float32 = theme.SidebarMinWidth
