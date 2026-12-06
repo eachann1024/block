@@ -3828,7 +3828,7 @@ func boolToBorder(v bool) float32 {
 const (
 	maxSessionCachedImages = 64
 	maxSessionImagePixels  = 128_000_000
-	maxConcurrentImageLoad = 4
+	maxConcurrentImageLoad = 6
 )
 
 func (s *Session) touchImageOrderLocked(src string) {
@@ -3961,10 +3961,56 @@ func (s *Session) peekCachedImage(src string) (ui.ImageSource, bool) {
 	return cached, ok
 }
 
+func (s *Session) isImageLoading(src string) bool {
+	if src == "" {
+		return false
+	}
+	s.imageMu.Lock()
+	loading := s.imageLoading[src]
+	s.imageMu.Unlock()
+	return loading
+}
+
+func (s *Session) canResolveImageSource(src string) bool {
+	if strings.TrimSpace(src) == "" {
+		return false
+	}
+	if isDataImageURI(src) || isRemoteImageSource(src) {
+		return true
+	}
+	return canResolveLocalImageInScope(s.mediaDir(), s.projectRootDir(), src)
+}
+
+func (s *Session) retryImageLoad(src string) {
+	if src == "" {
+		return
+	}
+	s.imageMu.Lock()
+	delete(s.imageFailed, src)
+	s.imageMu.Unlock()
+	s.requestRedraw()
+}
+
+func themedImageSource(src ui.ImageSource, dark bool) ui.ImageSource {
+	if svg, ok := src.(*ui.SVG); ok && svg != nil {
+		return svg.WithDark(dark)
+	}
+	return src
+}
+
 func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
-	dir := s.mediaDir()
-	if _, err := media.RelativePath(dir, src); err != nil {
+	if strings.TrimSpace(src) == "" {
 		return nil, false
+	}
+	isData := isDataImageURI(src)
+	isRemote := !isData && isRemoteImageSource(src)
+	dir := s.mediaDir()
+	projectRoot := ""
+	if !isData && !isRemote {
+		projectRoot = s.projectRootDir()
+		if !canResolveLocalImageInScope(dir, projectRoot, src) {
+			return nil, false
+		}
 	}
 	s.imageMu.Lock()
 	if s.imageLastFrame == nil {
@@ -3982,6 +4028,21 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		s.imageMu.Unlock()
 		return nil, false
 	}
+	// Never hit live remote hosts synchronously on the UI thread or inside offline tests/probes.
+	if isRemote && (s.host == nil || testing.Testing() || appUi.IsProbeEnabled()) {
+		s.imageMu.Unlock()
+		return nil, false
+	}
+	loadImg := func() (ui.ImageSource, error) {
+		switch {
+		case isData:
+			return loadDataURIImage(src)
+		case isRemote:
+			return loadRemoteImage(src)
+		default:
+			return loadLocalImageInScope(dir, projectRoot, src)
+		}
+	}
 	if s.host != nil && !testing.Testing() && !appUi.IsProbeEnabled() {
 		if s.imageLoading == nil {
 			s.imageLoading = make(map[string]bool)
@@ -3994,7 +4055,7 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		epoch := s.imageEpoch
 		s.imageMu.Unlock()
 		go func() {
-			decoded, err := loadLocalImage(dir, src)
+			decoded, err := loadImg()
 			s.imageMu.Lock()
 			if s.imageEpoch != epoch {
 				s.imageMu.Unlock()
@@ -4013,7 +4074,7 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 	}
 	s.imageMu.Unlock()
 
-	decoded, err := loadLocalImage(dir, src)
+	decoded, err := loadImg()
 	s.imageMu.Lock()
 	defer s.imageMu.Unlock()
 	if err != nil {
@@ -4055,13 +4116,20 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	var imgSrc ui.ImageSource
 	var animation *ui.VideoPlayer
 	hasImage := false
+	imgLoading := false
+	isRemoteImg := false
 	if !isVideo {
 		if s.previewMedia != nil {
 			asset := s.previewMedia(b.ImageSrc, false, true)
 			imgSrc, animation = asset.Image, asset.Animation
 			hasImage = imgSrc != nil || animation != nil
+			imgLoading = asset.Loading
 		} else {
 			imgSrc, hasImage = s.resolveImageSource(b.ImageSrc)
+			if !hasImage {
+				imgLoading = s.isImageLoading(b.ImageSrc)
+				isRemoteImg = isRemoteImageSource(b.ImageSrc)
+			}
 		}
 	}
 	previewExpandable := s.previewMedia != nil && !isVideo && hasImage && s.onPreviewMediaOpen != nil
@@ -4069,7 +4137,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 	picCursor := ui.CursorDefault
 	if previewExpandable || (docExpandable && readOnly) {
 		picCursor = ui.CursorZoomIn
-	} else if !readOnly && (isVideo || !hasImage) {
+	} else if !readOnly && (isVideo || (!hasImage && !imgLoading)) {
 		picCursor = ui.CursorPointer
 	}
 
@@ -4118,8 +4186,12 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						s.selSyncPending = false
 					}
 					s.scheduleRebuild(c)
-					if !isVideo && !hasImage && mods&(ui.Shift|ui.Alt|ui.Cmd) == 0 {
-						s.RequestPickImages(id, true)
+					if !isVideo && !hasImage && !imgLoading && mods&(ui.Shift|ui.Alt|ui.Cmd) == 0 {
+						if isRemoteImg {
+							s.retryImageLoad(b.ImageSrc)
+						} else {
+							s.RequestPickImages(id, true)
+						}
 					}
 				}
 			}
@@ -4157,9 +4229,9 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						ui.Video(c, animation).FillWidth().Label(b.ImageAlt)
 					}
 				} else if hasImage {
-					ui.Image(c, imgSrc).FillWidth()
+					ui.Image(c, themedImageSource(imgSrc, pal.Dark)).FillWidth()
 				} else {
-					phActive := picHovered && !dragging
+					phActive := picHovered && !dragging && !imgLoading
 					phBG := pal.CodeBlockBG
 					if phActive {
 						phBG = pal.Hover
@@ -4172,17 +4244,25 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						if phActive {
 							txtCol = pal.Text
 						}
-						icons.DrawAnimated(c, icons.Image, 20, icCol, phActive)
+						if imgLoading {
+							appUi.SparkleLoader(c, theme.IconAction, pal.Accent, pal.AccentHover)
+						} else {
+							icons.DrawAnimated(c, icons.Image, 20, icCol, phActive)
+						}
 						lbl := b.ImageAlt
 						if lbl == "" {
 							lbl = b.ImageSrc
 						}
 						if lbl == "" {
-							if !readOnly {
+							if imgLoading {
+								lbl = theme.Tr("正在加载图片…", "Loading image…")
+							} else if !readOnly {
 								lbl = theme.Tr("上传图片", "Upload image")
 							} else {
 								lbl = theme.Tr("图片", "Image")
 							}
+						} else if isRemoteImg && !imgLoading && phActive && !readOnly {
+							lbl = theme.Tr("点击重试 · ", "Click to retry · ") + lbl
 						}
 						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol)
 					})

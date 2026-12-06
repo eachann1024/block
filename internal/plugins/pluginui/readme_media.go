@@ -3,6 +3,7 @@ package pluginui
 import (
 	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"image"
 	_ "image/gif"
@@ -20,7 +21,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"block/internal/editor"
@@ -252,15 +252,72 @@ func (m *readmeMedia) decodeImage(data []byte) ui.ImageSource {
 			}
 		}
 		m.pixels.Add(-pixels)
-	} else if err != nil && len(data) <= 256<<10 {
-		if svg, err := ui.ParseSVG(data); err == nil {
-			w, h := svg.Size()
-			if w > 0 && h > 0 && w <= 4096 && h <= 4096 {
-				return svg
-			}
+	} else if err != nil && len(data) <= 1<<20 {
+		if svg, err := parseSafeReadmeSVG(data); err == nil {
+			return svg
 		}
 	}
 	return nil
+}
+
+func parseSafeReadmeSVG(raw []byte) (*ui.SVG, error) {
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+	depth, nodes := 0, 0
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch tok := token.(type) {
+		case xml.Directive:
+			s := strings.TrimSpace(string(tok))
+			upper := strings.ToUpper(s)
+			if !strings.HasPrefix(upper, "DOCTYPE") || strings.ContainsRune(s, '[') || strings.Contains(upper, "ENTITY") {
+				return nil, errReadmeMedia
+			}
+			rest := strings.TrimSpace(upper[len("DOCTYPE"):])
+			if !strings.HasPrefix(rest, "SVG") {
+				return nil, errReadmeMedia
+			}
+		case xml.StartElement:
+			localName := strings.ToLower(tok.Name.Local)
+			if depth == 0 && (nodes != 0 || localName != "svg") {
+				return nil, errReadmeMedia
+			}
+			if localName == "script" {
+				return nil, errReadmeMedia
+			}
+			depth++
+			nodes++
+			if depth > 64 || nodes > 16_384 {
+				return nil, errReadmeMedia
+			}
+			if localName != "a" {
+				for _, attr := range tok.Attr {
+					if strings.EqualFold(attr.Name.Local, "href") && !strings.HasPrefix(strings.TrimSpace(attr.Value), "#") {
+						return nil, errReadmeMedia
+					}
+				}
+			}
+		case xml.EndElement:
+			depth--
+		}
+	}
+	if depth != 0 || nodes == 0 {
+		return nil, errReadmeMedia
+	}
+	svg, err := ui.ParseSVG(raw)
+	if err != nil {
+		return nil, err
+	}
+	w, h := svg.Size()
+	if !(w > 0 && h > 0 && w <= 4096 && h <= 4096) {
+		return nil, errReadmeMedia
+	}
+	return svg, nil
 }
 
 var errReadmeMedia = errors.New("README media unavailable")
@@ -304,7 +361,7 @@ func (m *readmeMedia) read(src string, limit int64) ([]byte, error) {
 	}
 	if strings.EqualFold(ref.Hostname(), "github.com") {
 		parts := strings.SplitN(ref.EscapedPath(), "/", 6)
-		if len(parts) == 6 && parts[3] == "blob" {
+		if len(parts) == 6 && (parts[3] == "blob" || parts[3] == "raw") {
 			rawJoined := "/" + parts[1] + "/" + parts[2] + "/" + parts[4] + "/" + parts[5]
 			if parsedRaw, err := url.Parse("https://raw.githubusercontent.com" + rawJoined); err == nil {
 				ref = parsedRaw
@@ -315,18 +372,65 @@ func (m *readmeMedia) read(src string, limit int64) ([]byte, error) {
 }
 
 func fetchRepositoryMedia(ctx context.Context, ref *url.URL, limit int64) ([]byte, error) {
-	primaryCtx, primaryCancel := context.WithTimeout(ctx, 8*time.Second)
-	data, err := fetchReadmeMediaURL(primaryCtx, ref.String(), limit)
-	primaryCancel()
-	if err == nil {
-		return data, nil
+	fallback := rawGitHubToJsDelivr(ref)
+	if fallback == "" {
+		primaryCtx, primaryCancel := context.WithTimeout(ctx, 8*time.Second)
+		defer primaryCancel()
+		return fetchReadmeMediaURL(primaryCtx, ref.String(), limit)
 	}
-	if fallback := rawGitHubToJsDelivr(ref); fallback != "" {
-		cdnCtx, cdnCancel := context.WithTimeout(ctx, 8*time.Second)
-		defer cdnCancel()
-		return fetchReadmeMediaURL(cdnCtx, fallback, limit)
+	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	type fetchRes struct {
+		data []byte
+		err  error
 	}
-	return nil, err
+	ch := make(chan fetchRes, 2)
+	launch := func(u string) {
+		go func() {
+			data, err := fetchReadmeMediaURL(reqCtx, u, limit)
+			ch <- fetchRes{data: data, err: err}
+		}()
+	}
+	launch(ref.String())
+	timer := time.NewTimer(1500 * time.Millisecond)
+	defer timer.Stop()
+	launchedFallback := false
+	completed := 0
+	var lastErr error
+	for completed < 2 {
+		if !launchedFallback {
+			select {
+			case res := <-ch:
+				completed++
+				if res.err == nil {
+					return res.data, nil
+				}
+				lastErr = res.err
+				launchedFallback = true
+				launch(fallback)
+			case <-timer.C:
+				launchedFallback = true
+				launch(fallback)
+			case <-reqCtx.Done():
+				return nil, errReadmeMedia
+			}
+		} else {
+			select {
+			case res := <-ch:
+				completed++
+				if res.err == nil {
+					return res.data, nil
+				}
+				lastErr = res.err
+			case <-reqCtx.Done():
+				return nil, errReadmeMedia
+			}
+		}
+	}
+	if lastErr == nil {
+		lastErr = errReadmeMedia
+	}
+	return nil, lastErr
 }
 
 func fetchReadmeMediaURL(ctx context.Context, rawURL string, limit int64) ([]byte, error) {
@@ -334,6 +438,8 @@ func fetchReadmeMediaURL(ctx context.Context, rawURL string, limit int64) ([]byt
 	if err != nil {
 		return nil, errReadmeMedia
 	}
+	req.Header.Set("User-Agent", "Block/1.0")
+	req.Header.Set("Accept", "image/*,*/*;q=0.8")
 	resp, err := readmeMediaClient.Do(req)
 	if err != nil {
 		return nil, errReadmeMedia
@@ -350,11 +456,22 @@ func rawGitHubToJsDelivr(u *url.URL) string {
 		return ""
 	}
 	escaped := strings.TrimPrefix(u.EscapedPath(), "/")
-	parts := strings.SplitN(escaped, "/", 4)
-	if len(parts) < 4 || parts[0] == "" || parts[1] == "" || parts[2] == "" || parts[3] == "" {
+	parts := strings.Split(escaped, "/")
+	if len(parts) < 4 || parts[0] == "" || parts[1] == "" {
 		return ""
 	}
-	return "https://cdn.jsdelivr.net/gh/" + parts[0] + "/" + parts[1] + "@" + parts[2] + "/" + parts[3]
+	var ref, rest string
+	if len(parts) >= 6 && parts[2] == "refs" && (parts[3] == "heads" || parts[3] == "tags") && parts[4] != "" {
+		ref = parts[4]
+		rest = strings.Join(parts[5:], "/")
+	} else {
+		ref = parts[2]
+		rest = strings.Join(parts[3:], "/")
+	}
+	if ref == "" || rest == "" {
+		return ""
+	}
+	return "https://cdn.jsdelivr.net/gh/" + parts[0] + "/" + parts[1] + "@" + ref + "/" + rest
 }
 
 func readEmbeddedMedia(fsys fs.FS, sub, name string, limit int64) ([]byte, error) {
@@ -412,35 +529,124 @@ var privateMediaNetworks = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"),
 	netip.MustParsePrefix("100.64.0.0/10"),
 	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
 	netip.MustParsePrefix("2001::/32"),
 	netip.MustParsePrefix("2002::/16"),
 }
 
+var readmeFakeIPNetwork = netip.MustParsePrefix("198.18.0.0/15")
+
 var publicIPv6Network = netip.MustParsePrefix("2000::/3")
+
+func validateReadmeMediaAddr(addr netip.Addr, allowFakeIP bool) error {
+	ip := addr.Unmap().WithZone("")
+	if !ip.IsValid() || !ip.IsGlobalUnicast() || ip.IsPrivate() || (ip.Is6() && !publicIPv6Network.Contains(ip)) {
+		return errReadmeMedia
+	}
+	if !allowFakeIP && readmeFakeIPNetwork.Contains(ip) {
+		return errReadmeMedia
+	}
+	for _, subnet := range privateMediaNetworks {
+		if subnet.Contains(ip) {
+			return errReadmeMedia
+		}
+	}
+	return nil
+}
+
+func isConfiguredReadmeProxyAddr(addr string) bool {
+	for _, sample := range []string{"https://example.com", "http://example.com"} {
+		req, err := http.NewRequest(http.MethodGet, sample, nil)
+		if err != nil {
+			continue
+		}
+		p, err := plugins.ProxyForRequest(req)
+		if err != nil || p == nil {
+			continue
+		}
+		pHost := p.Host
+		if _, _, err := net.SplitHostPort(pHost); err != nil {
+			switch strings.ToLower(p.Scheme) {
+			case "https":
+				pHost = net.JoinHostPort(pHost, "443")
+			case "socks5", "socks5h":
+				pHost = net.JoinHostPort(pHost, "1080")
+			default:
+				pHost = net.JoinHostPort(pHost, "80")
+			}
+		}
+		if strings.EqualFold(pHost, addr) {
+			return true
+		}
+	}
+	return false
+}
 
 var readmeMediaClient = &http.Client{
 	Transport: &http.Transport{
-		DialContext: (&net.Dialer{
-			Timeout: 5 * time.Second,
-			Control: func(_, addr string, _ syscall.RawConn) error {
-				host, _, err := net.SplitHostPort(addr)
-				if err != nil {
-					return err
-				}
-				ip, err := netip.ParseAddr(host)
-				ip = ip.Unmap()
-				if err != nil || !ip.IsGlobalUnicast() || ip.IsPrivate() || (ip.Is6() && !publicIPv6Network.Contains(ip)) {
-					return errReadmeMedia
-				}
-				for _, subnet := range privateMediaNetworks {
-					if subnet.Contains(ip) {
-						return errReadmeMedia
+		Proxy: func(req *http.Request) (*url.URL, error) {
+			if req != nil && req.URL != nil {
+				host := strings.TrimSuffix(strings.TrimSpace(req.URL.Hostname()), ".")
+				if ip, err := netip.ParseAddr(host); err == nil {
+					if err := validateReadmeMediaAddr(ip, false); err != nil {
+						return nil, err
 					}
 				}
-				return nil
-			},
-		}).DialContext,
+			}
+			proxyURL, err := plugins.ProxyForRequest(req)
+			if err != nil || proxyURL == nil || req == nil || req.URL == nil {
+				return proxyURL, err
+			}
+			host := strings.TrimSuffix(strings.TrimSpace(req.URL.Hostname()), ".")
+			if _, perr := netip.ParseAddr(host); perr != nil {
+				ips, lerr := net.DefaultResolver.LookupNetIP(req.Context(), "ip", host)
+				if lerr == nil && len(ips) > 0 {
+					for _, ip := range ips {
+						if verr := validateReadmeMediaAddr(ip, true); verr != nil {
+							return nil, verr
+						}
+					}
+				}
+			}
+			return proxyURL, nil
+		},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			dialer := &net.Dialer{Timeout: 5 * time.Second}
+			if isConfiguredReadmeProxyAddr(addr) {
+				return dialer.DialContext(ctx, network, addr)
+			}
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			trimmed := strings.TrimSuffix(strings.TrimSpace(host), ".")
+			if ip, err := netip.ParseAddr(trimmed); err == nil {
+				if err := validateReadmeMediaAddr(ip, false); err != nil {
+					return nil, err
+				}
+				return dialer.DialContext(ctx, network, addr)
+			}
+			ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+			if err != nil || len(ips) == 0 {
+				return nil, errReadmeMedia
+			}
+			for _, ip := range ips {
+				if err := validateReadmeMediaAddr(ip, true); err != nil {
+					return nil, err
+				}
+			}
+			var lastErr error
+			for _, ip := range ips {
+				conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+				if err == nil {
+					return conn, nil
+				}
+				lastErr = err
+			}
+			if lastErr == nil {
+				lastErr = errReadmeMedia
+			}
+			return nil, lastErr
+		},
 		DisableKeepAlives: true,
 	},
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {

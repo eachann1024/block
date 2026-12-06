@@ -25,7 +25,7 @@ const maxImportedFiles = 64
 
 // IsSupportedVideoPath reports whether path has a video file extension Block can embed and play.
 func IsSupportedVideoPath(path string) bool {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	switch strings.ToLower(filepath.Ext(stripMediaQueryFragment(path))) {
 	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ogv":
 		return true
 	default:

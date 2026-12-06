@@ -31,7 +31,7 @@ import (
 const (
 	maxLogMediaEntries = 64
 	maxLogMediaBytes   = 10 << 20
-	maxLogMediaSVG     = 512 << 10
+	maxLogMediaSVG     = 1 << 20
 	maxLogMediaPixels  = 8_000_000
 	maxLogMediaTotalPx = 96_000_000
 	logMediaRetryTTL   = 60 * time.Second
@@ -321,9 +321,21 @@ func parseLogMediaSVG(raw []byte) (*ui.SVG, error) {
 		}
 		switch tok := token.(type) {
 		case xml.Directive:
-			return nil, media.ErrInvalid
+			s := strings.TrimSpace(string(tok))
+			upper := strings.ToUpper(s)
+			if !strings.HasPrefix(upper, "DOCTYPE") || strings.ContainsRune(s, '[') || strings.Contains(upper, "ENTITY") {
+				return nil, media.ErrInvalid
+			}
+			rest := strings.TrimSpace(upper[len("DOCTYPE"):])
+			if !strings.HasPrefix(rest, "SVG") {
+				return nil, media.ErrInvalid
+			}
 		case xml.StartElement:
-			if depth == 0 && (nodes != 0 || tok.Name.Local != "svg") {
+			localName := strings.ToLower(tok.Name.Local)
+			if depth == 0 && (nodes != 0 || localName != "svg") {
+				return nil, media.ErrInvalid
+			}
+			if localName == "script" {
 				return nil, media.ErrInvalid
 			}
 			depth++
@@ -331,9 +343,11 @@ func parseLogMediaSVG(raw []byte) (*ui.SVG, error) {
 			if depth > 64 || nodes > 8192 {
 				return nil, media.ErrInvalid
 			}
-			for _, attr := range tok.Attr {
-				if attr.Name.Local == "href" && !strings.HasPrefix(strings.TrimSpace(attr.Value), "#") {
-					return nil, media.ErrInvalid
+			if localName != "a" {
+				for _, attr := range tok.Attr {
+					if strings.EqualFold(attr.Name.Local, "href") && !strings.HasPrefix(strings.TrimSpace(attr.Value), "#") {
+						return nil, media.ErrInvalid
+					}
 				}
 			}
 		case xml.EndElement:

@@ -1164,86 +1164,216 @@ func plainImageAltFromMarkdown(alt string) string {
 }
 
 func parseHTMLImageLine(s string) (model.Block, bool) {
-	name, attrs, closed, _, consumed, ok := parseTagRaw(s)
-	if !ok || closed {
-		return model.Block{}, false
-	}
+	rest := strings.TrimSpace(s)
 	align := model.ImageAlignLeft
-	rest := strings.TrimSpace(s[consumed:])
-	closing := ""
-	if name == "p" || name == "div" {
-		if a := attrVal(attrs, "align"); a != "" {
-			if parsed := parseImageAlign(a); parsed != "" {
-				align = parsed
-			}
-		} else if ta := cssProp(attrs, "text-align"); ta != "" {
-			if parsed := parseImageAlign(ta); parsed != "" {
-				align = parsed
-			}
-		}
-		closing = "</" + name + ">"
-		name, attrs, closed, _, consumed, ok = parseTagRaw(rest)
+	var closings []string
+
+	// Unwrap common single-image HTML containers (<p>, <div>, <center>, <figure>, <a>, <picture>).
+	for depth := 0; depth < 5; depth++ {
+		name, attrs, closed, empty, consumed, ok := parseTagRaw(rest)
 		if !ok || closed {
 			return model.Block{}, false
 		}
+		switch name {
+		case "p", "div", "figure":
+			if empty {
+				return model.Block{}, false
+			}
+			if align == model.ImageAlignLeft {
+				if a := attrVal(attrs, "align"); a != "" {
+					if parsed := parseImageAlign(a); parsed != "" {
+						align = parsed
+					}
+				} else if ta := cssProp(attrs, "text-align"); ta != "" {
+					if parsed := parseImageAlign(ta); parsed != "" {
+						align = parsed
+					}
+				}
+			}
+			closings = append(closings, "</"+name+">")
+			rest = strings.TrimSpace(rest[consumed:])
+			continue
+		case "center":
+			if empty {
+				return model.Block{}, false
+			}
+			if align == model.ImageAlignLeft {
+				align = model.ImageAlignCenter
+			}
+			closings = append(closings, "</center>")
+			rest = strings.TrimSpace(rest[consumed:])
+			continue
+		case "a":
+			if empty {
+				return model.Block{}, false
+			}
+			closings = append(closings, "</a>")
+			rest = strings.TrimSpace(rest[consumed:])
+			continue
+		case "picture":
+			if empty {
+				return model.Block{}, false
+			}
+			closings = append(closings, "</picture>")
+			rest = strings.TrimSpace(rest[consumed:])
+			// Skip zero or more <source ...> children inside <picture>.
+			for {
+				sn, _, sClosed, _, sConsumed, sOK := parseTagRaw(rest)
+				if !sOK || sClosed || sn != "source" {
+					break
+				}
+				rest = strings.TrimSpace(rest[sConsumed:])
+			}
+			continue
+		}
+
+		if name != "img" && name != "video" {
+			return model.Block{}, false
+		}
 		rest = strings.TrimSpace(rest[consumed:])
-	}
-	if name != "img" && name != "video" {
-		return model.Block{}, false
-	}
-	if name == "video" {
-		if closing != "" {
-			restLower := strings.ToLower(rest)
-			endVideo := strings.Index(restLower, "</video>")
-			if endVideo < 0 {
+		if name == "video" {
+			if len(closings) > 0 {
+				restLower := strings.ToLower(rest)
+				endVideo := strings.Index(restLower, "</video>")
+				if endVideo < 0 {
+					return model.Block{}, false
+				}
+				rest = strings.TrimSpace(rest[endVideo+len("</video>"):])
+			} else if strings.EqualFold(rest, "</video>") {
+				rest = ""
+			} else if rest != "" {
 				return model.Block{}, false
 			}
-			rest = strings.TrimSpace(rest[endVideo+len("</video>"):])
-			if !strings.EqualFold(rest, closing) {
+		}
+		for i := len(closings) - 1; i >= 0; i-- {
+			want := closings[i]
+			if len(rest) < len(want) || !strings.EqualFold(rest[:len(want)], want) {
 				return model.Block{}, false
 			}
-		} else if rest != "" && !strings.EqualFold(rest, "</video>") {
+			rest = strings.TrimSpace(rest[len(want):])
+		}
+		if rest != "" {
 			return model.Block{}, false
 		}
-	} else if closing != "" {
-		if !strings.EqualFold(rest, closing) {
+		src := strings.TrimSpace(attrVal(attrs, "src"))
+		if src == "" {
 			return model.Block{}, false
 		}
-	} else if rest != "" {
-		return model.Block{}, false
-	}
-	src := strings.TrimSpace(attrVal(attrs, "src"))
-	if src == "" {
-		return model.Block{}, false
-	}
-	alt := attrVal(attrs, "alt")
-	if alt == "" && name == "video" {
-		alt = attrVal(attrs, "title")
-	}
-	w := parseImageWidth(attrVal(attrs, "width"))
-	if w == 0 {
-		if sw := cssProp(attrs, "width"); sw != "" {
-			w = parseImageWidth(sw)
+		alt := attrVal(attrs, "alt")
+		if alt == "" && name == "video" {
+			alt = attrVal(attrs, "title")
 		}
-	}
-	if align == model.ImageAlignLeft {
-		if a := attrVal(attrs, "align"); a != "" {
-			if parsed := parseImageAlign(a); parsed != "" {
-				align = parsed
+		w := parseImageWidth(attrVal(attrs, "width"))
+		if w == 0 {
+			if sw := cssProp(attrs, "width"); sw != "" {
+				w = parseImageWidth(sw)
 			}
 		}
+		if align == model.ImageAlignLeft {
+			if a := attrVal(attrs, "align"); a != "" {
+				if parsed := parseImageAlign(a); parsed != "" {
+					align = parsed
+				}
+			}
+		}
+		crop := parseImageCrop(attrVal(attrs, "data-crop"))
+		return model.Block{
+			ID:         model.NewBlockID(),
+			Kind:       model.BlockImage,
+			ImageSrc:   src,
+			ImageAlt:   alt,
+			ImageTitle: attrVal(attrs, "title"),
+			ImageWidth: w,
+			ImageAlign: align,
+			ImageCrop:  crop,
+		}, true
 	}
-	crop := parseImageCrop(attrVal(attrs, "data-crop"))
-	return model.Block{
-		ID:         model.NewBlockID(),
-		Kind:       model.BlockImage,
-		ImageSrc:   src,
-		ImageAlt:   alt,
-		ImageTitle: attrVal(attrs, "title"),
-		ImageWidth: w,
-		ImageAlign: align,
-		ImageCrop:  crop,
-	}, true
+	return model.Block{}, false
+}
+
+// parseMultiLineHTMLImageBlock parses multi-line single-image HTML wrappers such as
+// <p align="center">\n  <img ...>\n</p> or <picture>\n  <source ...>\n  <img ...>\n</picture>.
+func parseMultiLineHTMLImageBlock(lines []string) (model.Block, int, bool) {
+	if len(lines) < 2 {
+		return model.Block{}, 0, false
+	}
+	first := trimLineEnding(lines[0])
+	body := strings.TrimLeft(first, " ")
+	if len(first)-len(body) > 3 || !strings.HasPrefix(body, "<") {
+		return model.Block{}, 0, false
+	}
+	name, _, closed, empty, _, ok := parseTagRaw(body)
+	if !ok || closed || empty {
+		return model.Block{}, 0, false
+	}
+	switch name {
+	case "p", "div", "center", "figure", "picture", "a":
+	default:
+		return model.Block{}, 0, false
+	}
+	openNeedle := "<" + name
+	closeNeedle := "</" + name + ">"
+	limit := min(len(lines), 32)
+	depth := 0
+	end := -1
+	for j := 0; j < limit; j++ {
+		ln := trimLineEnding(lines[j])
+		if j > 0 && strings.TrimSpace(ln) == "" {
+			break
+		}
+		rest := strings.ToLower(ln)
+		for len(rest) > 0 {
+			at := strings.IndexByte(rest, '<')
+			if at < 0 {
+				break
+			}
+			rest = rest[at:]
+			if strings.HasPrefix(rest, closeNeedle) {
+				depth--
+				rest = rest[len(closeNeedle):]
+				if depth <= 0 {
+					end = j + 1
+					break
+				}
+			} else if strings.HasPrefix(rest, openNeedle) && len(rest) > len(openNeedle) {
+				c := rest[len(openNeedle)]
+				if c == '>' || c == '/' || c == ' ' || c == '\t' || c == '\r' || c == '\n' {
+					beforeGt, _, _ := strings.Cut(rest[len(openNeedle):], ">")
+					if !strings.HasSuffix(beforeGt, "/") {
+						depth++
+					}
+					rest = rest[len(openNeedle):]
+				} else {
+					rest = rest[1:]
+				}
+			} else {
+				rest = rest[1:]
+			}
+		}
+		if end > 0 {
+			break
+		}
+	}
+	if end < 2 {
+		return model.Block{}, 0, false
+	}
+	var joined strings.Builder
+	for j := 0; j < end; j++ {
+		part := strings.TrimSpace(trimLineEnding(lines[j]))
+		if part == "" {
+			continue
+		}
+		if joined.Len() > 0 && !strings.HasSuffix(joined.String(), ">") && !strings.HasPrefix(part, "<") {
+			joined.WriteByte(' ')
+		}
+		joined.WriteString(part)
+	}
+	img, ok := parseHTMLImageLine(joined.String())
+	if !ok {
+		return model.Block{}, 0, false
+	}
+	img.CleanSource = strings.Join(lines[:end], "")
+	return img, end, true
 }
 
 // List marker classification.
@@ -2833,6 +2963,13 @@ func parseBlocksWithLinesAt(lines []string, defs map[string]refDef, usedLabels m
 			appendBlock(img, 1)
 			i++
 			continue
+		}
+		if startsLT {
+			if img, count, ok := parseMultiLineHTMLImageBlock(lines[i:]); ok {
+				appendBlock(img, count)
+				i += count
+				continue
+			}
 		}
 		if count := consumedRefDefLines(lines[i:], usedLabels, consumedOut); count > 0 {
 			if refLines != nil {

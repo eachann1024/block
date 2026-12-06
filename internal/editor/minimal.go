@@ -376,7 +376,7 @@ func (s *Session) handleGlobalBlockShortcuts(c *ui.Context) {
 
 // IsSupportedImagePath reports whether path has an image file extension Block can embed.
 func IsSupportedImagePath(path string) bool {
-	switch strings.ToLower(filepath.Ext(strings.TrimSpace(path))) {
+	switch strings.ToLower(filepath.Ext(stripMediaQueryFragment(path))) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".avif":
 		return true
 	default:

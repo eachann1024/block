@@ -132,29 +132,70 @@ func (s *Session) mediaExpandedState(src string) (thisExpanded bool, anyLightbox
 	return false, true
 }
 
+func writeRasterImageToClipboard(svc ui.Services, raw []byte) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	if bytes.HasPrefix(raw, docPNGMagicHeader) {
+		svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, raw))))
+		return true
+	}
+	if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err == nil {
+			svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, buf.Bytes()))))
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Session) copyLocalMedia(svc ui.Services, src string, isVideo bool) bool {
 	if s == nil {
 		return false
 	}
 	if !isVideo {
+		if raw, _, ok := peekRemoteImageRaw(src); ok && len(raw) > 0 {
+			fallbackURL := media.WebLink(src)
+			go func(b []byte, href string) {
+				if writeRasterImageToClipboard(svc, b) {
+					return
+				}
+				if href != "" {
+					svc.WriteClipboard(href)
+				}
+			}(raw, fallbackURL)
+			return true
+		}
+		if isDataImageURI(src) {
+			if raw, _, err := decodeDataURIImageBytes(src); err == nil && len(raw) > 0 {
+				go func(b []byte) {
+					if !writeRasterImageToClipboard(svc, b) {
+						svc.WriteClipboard(src)
+					}
+				}(raw)
+				return true
+			}
+		}
 		if path, ok := media.LocalTarget(s.mediaDir(), src); ok {
 			go func(p string) {
-				if raw, err := os.ReadFile(p); err == nil && len(raw) > 0 {
-					if bytes.HasPrefix(raw, docPNGMagicHeader) {
-						svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, raw))))
-						return
-					}
-					if img, _, err := image.Decode(bytes.NewReader(raw)); err == nil {
-						var buf bytes.Buffer
-						if err := png.Encode(&buf, img); err == nil {
-							svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, buf.Bytes()))))
-							return
-						}
-					}
+				if raw, err := os.ReadFile(p); err == nil && writeRasterImageToClipboard(svc, raw) {
+					return
 				}
 				svc.WriteClipboard(p)
 			}(path)
 			return true
+		}
+		if rootDir, rel, ok := resolveProjectScopedMedia(s.mediaDir(), s.projectRootDir(), src); ok {
+			if path, ok := media.LocalTarget(rootDir, rel); ok {
+				go func(p string) {
+					if raw, err := os.ReadFile(p); err == nil && writeRasterImageToClipboard(svc, raw) {
+						return
+					}
+					svc.WriteClipboard(p)
+				}(path)
+				return true
+			}
 		}
 	}
 	if href := media.WebLink(src); href != "" {
@@ -257,7 +298,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				imgSrc, hasImage = s.peekCachedImage(entry.src)
 			}
 			if hasImage && imgSrc != nil {
-				item.Image = imgSrc
+				item.Image = themedImageSource(imgSrc, theme.IsDark())
 				sw, sh := ui.ImageSize(imgSrc)
 				item.ImageW = int(math.Round(float64(sw)))
 				item.ImageH = int(math.Round(float64(sh)))
@@ -265,9 +306,9 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 					item.Meta = fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)
 				}
 			} else {
-				_, pathErr := media.RelativePath(s.mediaDir(), entry.src)
+				resolvable := s.canResolveImageSource(entry.src)
 				s.imageMu.Lock()
-				item.Unavailable = s.imageFailed[entry.src] || pathErr != nil
+				item.Unavailable = s.imageFailed[entry.src] || !resolvable
 				// Queued for a decode slot counts as loading, not as failed.
 				item.Loading = !item.Unavailable && (dist <= lightboxImageWindow || s.imageLoading[entry.src])
 				s.imageMu.Unlock()
