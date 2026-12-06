@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T09:35:26.515Z",
-  "latest_version": "1.0.1037",
-  "latest_tag": "v1.0.1037",
+  "updated_at": "2026-12-06T11:15:21.560Z",
+  "latest_version": "1.0.1038",
+  "latest_tag": "v1.0.1038",
   "releases": [
+    {
+      "version": "1.0.1038",
+      "tag": "v1.0.1038",
+      "published_at": "2026-12-06T11:15:20Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1038",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "纸面卡片：玻璃纸面卡片已取消描边。",
+          "侧边栏：玻璃侧边栏已取消描边，并加入内层卡片。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Paper Cards: Glass paper cards no longer have outlines.",
+          "Sidebar: The glass sidebar no longer has an outline and now includes inner cards."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-macos-arm64.dmg",
+          "size": 25848253,
+          "sha256": "d324c1d6ba4032e8ecdf40945f2f04b2c3b9978ab49c32ba56c7c6017b50eb6e"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-macos-x64.dmg",
+          "size": 28110741,
+          "sha256": "dab6ac65160fac055ea45f9bdcdd86ed77ad62316a4c78ed52039536e718112a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-windows-x64-setup.exe",
+          "size": 23018031,
+          "sha256": "f9396a5cf716575ae91b2110ce1a1a382a6f7ab493f01c072f6a89ffe63e1733"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-linux-x64.deb",
+          "size": 18096908,
+          "sha256": "13f5a6c4c5487a19d370e68771aa1eef8464107d8c63da945e2d2f33a193f613"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1038/block-linux-x64.AppImage",
+          "size": 32741880,
+          "sha256": "7bb8c161cd9518414c7a5566f81063f647c5c727205897b1310e3c63c583a4c8"
+        }
+      ]
+    },
     {
       "version": "1.0.1037",
       "tag": "v1.0.1037",
@@ -32,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-macos-arm64.dmg",
-          "size": 25812674,
-          "sha256": "6998d924cd5d7aaf2e4c8c596766f021800d15aa0e7794db2e79f748582177a9"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-macos-x64.dmg",
-          "size": 28097367,
-          "sha256": "381c26ce3adfee6c71c7e4646803eb40e7b626d9e0e33c6fdd787827ab3c1d5c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-windows-x64-setup.exe",
-          "size": 22998265,
-          "sha256": "4bf2482817f42c9dded3f55fdfe84cc6cdeb5f66017243ee2ae37d6491b81bac"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-linux-x64.deb",
-          "size": 18085410,
-          "sha256": "d9ef6ee752d148c4a849a2a7491430bbe4e576fce971e70f6da805962948ac09"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1037/block-linux-x64.AppImage",
-          "size": 32729592,
-          "sha256": "64082e0d282e6c6b46bec0fbb7686c90658dce5313419a7e4f3d37c34cd7da41"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1036",
@@ -2206,33 +2235,6 @@
         "improvements": [],
         "fixes": [
           "Sidebar: The content no longer jitters when the folder switcher is open."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.988",
-      "tag": "v1.0.988",
-      "published_at": "2026-12-01T02:48:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.988",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI 对话：修正 Agy 的安装与登录指引，并增加登录状态检测。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI Chat: The Agy installation and sign-in instructions are corrected, and Block now detects whether you are signed in."
         ],
         "other": []
       },
