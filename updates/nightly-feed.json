@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T11:28:51.787Z",
-  "latest_version": "1.0.1039",
-  "latest_tag": "v1.0.1039",
+  "updated_at": "2026-12-06T11:39:54.863Z",
+  "latest_version": "1.0.1040",
+  "latest_tag": "v1.0.1040",
   "releases": [
+    {
+      "version": "1.0.1040",
+      "tag": "v1.0.1040",
+      "published_at": "2026-12-06T11:39:54Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1040",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "搜索：拼音模糊匹配与文本高亮、结果定位现在保持一致，并支持多音字、混拼和分级处理噪音。"
+        ],
+        "fixes": [],
+        "other": [
+          "崩溃日志：应用闪退时会记录崩溃堆栈，便于排查拖动侧栏时发生的闪退。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: Pinyin fuzzy matching now stays consistent with text highlighting and result positioning, including polyphonic characters, mixed input, and graded noise handling."
+        ],
+        "fixes": [],
+        "other": [
+          "Crash Logs: The app now records crash stacks when it exits unexpectedly, helping diagnose crashes while dragging the sidebar."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-macos-arm64.dmg",
+          "size": 25903655,
+          "sha256": "4489708bbf6286202b1c0a146ce1e0d340be648a4e52baf79d3ef2d4bdfb4f51"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-macos-x64.dmg",
+          "size": 28148159,
+          "sha256": "28359a9a3a6dac31cdb2ea5e720a5f7fcc4908e8ecbca97bf25cdb46049384ed"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-windows-x64-setup.exe",
+          "size": 23086739,
+          "sha256": "db81e994b0b75eebcc8fa727777a6c4c6608d9e226229a6b044d8a46ed30cd8d"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-linux-x64.deb",
+          "size": 18153772,
+          "sha256": "448b50ee891aa154dd0d711a83e1964bd26cedb3f4ea9457d4d0a8c22f5e68eb"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1040/block-linux-x64.AppImage",
+          "size": 32803320,
+          "sha256": "32f875b0f953b71499a37dbaf5ef830830c42aa9b8a897d11460840ef1f93207"
+        }
+      ]
+    },
     {
       "version": "1.0.1039",
       "tag": "v1.0.1039",
@@ -32,38 +94,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-macos-arm64.dmg",
-          "size": 25848638,
-          "sha256": "fd5c683b2bfb7faea16a63fe64da498d0dbab769375b220a0e0a6e5d7744d735"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-macos-x64.dmg",
-          "size": 28110911,
-          "sha256": "211fc81b8ed379b02812ade73be3638ac154fe5dd965d2ccf0fcce8feb356e79"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-windows-x64-setup.exe",
-          "size": 23017952,
-          "sha256": "cf02a18049b3cce1e889a75e31affa5368c38cc46315b2a82ebd3d5b9e275590"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-linux-x64.deb",
-          "size": 18097242,
-          "sha256": "19ebdd1220a090d8a0349b93d453c36077be1970c4444bb527f80e78c10ba3fc"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1039/block-linux-x64.AppImage",
-          "size": 32741880,
-          "sha256": "c05b95b623807ada6a53f565cd82f69b7456745e14f4459901746e3a45274507"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1038",
@@ -2174,71 +2205,6 @@
         ],
         "fixes": [],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.990",
-      "tag": "v1.0.990",
-      "published_at": "2026-12-01T04:31:18Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.990",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "编辑器调色板：右键点击调色板按钮会重新应用上次使用的颜色，该选择在重启后依然保留。"
-        ],
-        "improvements": [
-          "图片查看器：顶部工具栏去掉了底部分隔线，深色模式下的快捷键卡片样式也重新调整。",
-          "主题：界面改用内置的 Geist 字体，编辑器正文改用 Inter 字体，代码字体保持不变，中文等字符依旧回退到系统字体。",
-          "编辑器调色板：更多格式菜单里的调色板同样支持右键重新应用上次使用的颜色。"
-        ],
-        "fixes": [
-          "编辑器：所有块的左边缘现在都与段落文字的起点对齐。",
-          "图片查看器：适应按钮现在总能将图片适配到窗口，图片上不再显示打开和全屏图标。",
-          "编辑器图片：修复了图片缓存反复加载造成的闪烁，占位图也会保持原始宽高比。",
-          "视频：视频占位图保持原始宽高比，正在使用的媒体缓存不会再被清理。",
-          "编辑器图片：图片缩放手柄改为悬停时显示，并会随图片大小一起缩放。",
-          "图片工具栏：点击图片旁边的空白区域即可关闭浮动工具栏。",
-          "大纲与菜单：在大纲、提示块和插件菜单中选中某项时，内容不再发生位移。",
-          "图片查看器：窗口较矮时，快捷键卡片的间距会收窄。",
-          "编辑器图片：图片滚出可视区域后会及时回收超额的缓存。",
-          "视频：播放占用的预算现在按视频的实际大小释放。",
-          "图片查看器：优先加载当前查看的媒体，排队等待中的媒体不再误报加载失败。"
-        ],
-        "other": [
-          "安装包：三个平台的安装包都附带所内置字体的 OFL 许可证文件。",
-          "图片查看器：深色模式下的浮层阴影统一由一处定义，显示效果保持不变。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Editor Palette: Right-clicking a color button now reapplies the last colors you used, and that choice persists across sessions."
-        ],
-        "improvements": [
-          "Lightbox: The top toolbar no longer draws a bottom border, and the dark-mode shortcut card has been restyled.",
-          "Themes: The interface now uses the bundled Geist font and editor text uses Inter, while code keeps its existing font and Chinese text still falls back to platform fonts.",
-          "Editor Palette: The palette inside the More Formatting menu also reapplies the last used colors on right-click."
-        ],
-        "fixes": [
-          "Editor: The left edge of every block now aligns with the start of paragraph text.",
-          "Lightbox: The fit button now always fits the image, and the open and fullscreen icons are hidden for images.",
-          "Editor Images: Flicker from repeated image cache reloading is fixed, and placeholders keep their original aspect ratio.",
-          "Video: Video placeholders keep their aspect ratio, and caches for media in active use are protected from being cleared.",
-          "Editor Images: The image resize grips appear on hover and scale along with the picture.",
-          "Image Toolbar: Clicking the blank area beside an image closes the floating image toolbar.",
-          "Outline & Menus: Selecting an item in the outline, callout blocks or plugin menu no longer shifts the content.",
-          "Lightbox: Shortcut card spacing is tightened in short windows.",
-          "Editor Images: Excess image cache is released promptly once images scroll out of view.",
-          "Video: Playback budget is now released according to each video's actual size.",
-          "Lightbox: The currently viewed media loads first, and queued media no longer reports false loading failures."
-        ],
-        "other": [
-          "Installer: Installers on all three platforms now ship with the OFL license files for the bundled fonts.",
-          "Lightbox: Dark-mode overlay shadows now come from a single shared definition, with no visible change in appearance."
-        ]
       },
       "assets": []
     }
