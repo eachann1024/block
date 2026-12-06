@@ -345,7 +345,11 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(1)
 				return
 			}
-			if ws.SearchWindow().IsFocused() || ws.Modals().IsSearchOpen() {
+			if ws.SearchWindow().IsFocused() {
+				ws.SearchWindow().HandleZoomShortcut(1)
+				return
+			}
+			if ws.Modals().IsSearchOpen() {
 				ws.StepAppZoom(1)
 				return
 			}
@@ -362,7 +366,11 @@ func main() {
 				ws.QuickNote().HandleZoomShortcut(-1)
 				return
 			}
-			if ws.SearchWindow().IsFocused() || ws.Modals().IsSearchOpen() {
+			if ws.SearchWindow().IsFocused() {
+				ws.SearchWindow().HandleZoomShortcut(-1)
+				return
+			}
+			if ws.Modals().IsSearchOpen() {
 				ws.StepAppZoom(-1)
 				return
 			}

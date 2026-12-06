@@ -21,8 +21,8 @@ type SearchWindowController struct {
 	host model.WorkspaceHost
 
 	GetState                 func() model.AppState
-	GetAppZoom               func() float32
-	OnStepAppZoom            func(delta int)
+	GetSearchZoom            func() float32
+	OnSearchZoomChanged      func(zoom float32)
 	GetSearchBounds          func() *model.SavedWindowBounds
 	OnSearchBoundsChanged    func(model.SavedWindowBounds)
 	OnSearchListWidthChanged func(width float32)
@@ -33,6 +33,7 @@ type SearchWindowController struct {
 	win         *mygo.Window
 	visible     bool
 	shownAt     time.Time
+	zoom        float32
 	savedBounds *model.SavedWindowBounds
 	boundsTimer *time.Timer
 	query       string
@@ -494,22 +495,61 @@ func (s *SearchWindowController) openHit(idx int) {
 	}
 }
 
-func (s *SearchWindowController) currentAppZoom() float32 {
-	if s.GetAppZoom != nil {
-		if z := s.GetAppZoom(); isFiniteFloat32(z) && z > 0 {
-			return z
+func (s *SearchWindowController) currentZoom() float32 {
+	if s.GetSearchZoom != nil {
+		if z := s.GetSearchZoom(); isFiniteFloat32(z) && z > 0 {
+			return float32(snapQuickZoomPct(z)) / 100.0
 		}
 	}
-	if st := s.currentState(); st.AppZoom != nil && isFiniteFloat32(*st.AppZoom) && *st.AppZoom > 0 {
-		return *st.AppZoom
+	s.mu.Lock()
+	z := s.zoom
+	s.mu.Unlock()
+	if isFiniteFloat32(z) && z > 0 {
+		return float32(snapQuickZoomPct(z)) / 100.0
+	}
+	if st := s.currentState(); st.SearchWindowZoom != nil && isFiniteFloat32(*st.SearchWindowZoom) && *st.SearchWindowZoom > 0 {
+		return float32(snapQuickZoomPct(*st.SearchWindowZoom)) / 100.0
 	}
 	return 1.0
 }
 
+func (s *SearchWindowController) setSearchZoom(z float32) float32 {
+	snapped := float32(snapQuickZoomPct(z)) / 100.0
+	s.mu.Lock()
+	s.zoom = snapped
+	onChanged := s.OnSearchZoomChanged
+	win := s.win
+	s.mu.Unlock()
+	if onChanged != nil {
+		onChanged(snapped)
+	}
+	if win != nil {
+		win.Invalidate()
+	}
+	return snapped
+}
+
+// StepZoom adjusts the standalone search window zoom in 10% increments within [70%, 200%].
+func (s *SearchWindowController) StepZoom(deltaPct int) float32 {
+	cur := snapQuickZoomPct(s.currentZoom())
+	next := max(quickMinZoomPct, min(cur+deltaPct, quickMaxZoomPct))
+	return s.setSearchZoom(float32(next) / 100.0)
+}
+
+// HandleZoomShortcut steps the standalone search window zoom (+1 / -1) independently from the main window.
+func (s *SearchWindowController) HandleZoomShortcut(delta int) {
+	switch {
+	case delta > 0:
+		s.StepZoom(quickStepZoomPct)
+	case delta < 0:
+		s.StepZoom(-quickStepZoomPct)
+	}
+}
+
 // RenderView renders the standalone resizable floating search window.
 func (s *SearchWindowController) RenderView(c *ui.Context) {
-	if appZoom := s.currentAppZoom(); c.Zoom() != appZoom {
-		c.SetZoom(appZoom)
+	if z := s.currentZoom(); c.Zoom() != z {
+		c.SetZoom(z)
 	}
 	pal := theme.Ocean()
 	uiTheme := pal.ToUITheme("")
@@ -587,7 +627,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 						s.runSearch()
 					}
 				},
-				onStepAppZoom: s.OnStepAppZoom,
+				onStepAppZoom: s.HandleZoomShortcut,
 				onClose:       s.Hide,
 				dragWindow:    true,
 			},
@@ -668,14 +708,10 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		}
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
-		if s.OnStepAppZoom != nil {
-			s.OnStepAppZoom(1)
-		}
+		s.HandleZoomShortcut(1)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyMinus) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
-		if s.OnStepAppZoom != nil {
-			s.OnStepAppZoom(-1)
-		}
+		s.HandleZoomShortcut(-1)
 	}
 	if !theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyQ) {
 		if mygo.App.IsReady() {

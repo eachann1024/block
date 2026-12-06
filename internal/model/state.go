@@ -264,6 +264,7 @@ type AppState struct {
 	EditorZoom           *float32                       `json:"editor_zoom,omitempty"`
 	AppZoom              *float32                       `json:"app_zoom,omitempty"`
 	QuickEditorZoom      *float32                       `json:"quick_editor_zoom,omitempty"`
+	SearchWindowZoom     *float32                       `json:"search_window_zoom,omitempty"`
 	EditorFont           string                         `json:"editor_font,omitempty"`
 	CodeFont             string                         `json:"code_font,omitempty"`
 	LineHeight           LineHeightMode                 `json:"line_height,omitempty"`

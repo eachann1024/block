@@ -1039,10 +1039,24 @@ func (w *Workspace) wireSearchWindowCallbacks() {
 		defer w.mu.RUnlock()
 		return w.state
 	}
-	w.searchWin.GetAppZoom = func() float32 {
-		return float32(w.AppZoomPct()) / 100.0
+	w.searchWin.GetSearchZoom = func() float32 {
+		w.mu.RLock()
+		defer w.mu.RUnlock()
+		if w.state.SearchWindowZoom != nil && *w.state.SearchWindowZoom > 0 {
+			return *w.state.SearchWindowZoom
+		}
+		return 1.0
 	}
-	w.searchWin.OnStepAppZoom = w.StepAppZoom
+	w.searchWin.OnSearchZoomChanged = func(zoom float32) {
+		z := zoom
+		w.mu.Lock()
+		w.state.SearchWindowZoom = &z
+		w.mu.Unlock()
+		w.updateStateAsync(func(st *model.AppState) {
+			zz := z
+			st.SearchWindowZoom = &zz
+		})
+	}
 	w.searchWin.GetSearchBounds = func() *model.SavedWindowBounds {
 		w.mu.RLock()
 		defer w.mu.RUnlock()
@@ -5662,9 +5676,6 @@ func (w *Workspace) SetAppZoomPct(pct int) {
 		st.AppZoom = &zz
 	})
 	w.RequestRedraw()
-	if w.searchWin != nil {
-		w.searchWin.Invalidate()
-	}
 }
 
 // StepAppZoom steps the whole-interface zoom up (+1) or down (-1) by one step.
