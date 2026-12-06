@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T12:11:21.080Z",
-  "latest_version": "1.0.1043",
-  "latest_tag": "v1.0.1043",
+  "updated_at": "2026-12-06T12:17:12.721Z",
+  "latest_version": "1.0.1044",
+  "latest_tag": "v1.0.1044",
   "releases": [
+    {
+      "version": "1.0.1044",
+      "tag": "v1.0.1044",
+      "published_at": "2026-12-06T12:17:12Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1044",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "主界面搜索：全局搜索窗口可独立于主界面调整大小，且其尺寸会单独保存。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Search: The global search window can now be resized independently of the main window, and its size is saved separately."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-macos-arm64.dmg",
+          "size": 25918305,
+          "sha256": "ff35f7db2a3e6b82f2981eaab2ba13bac4813bf67df26194488498bfea38eae2"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-macos-x64.dmg",
+          "size": 28180753,
+          "sha256": "1bce5a588c14d782347be6796d5df94621034a9b58f26e7b66cff8bd603140e0"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-windows-x64-setup.exe",
+          "size": 23099788,
+          "sha256": "3eba3615457fc4a154c50a8644253b8decc3a4b626e09cf782409c57f0710412"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-linux-x64.deb",
+          "size": 18151302,
+          "sha256": "b540606c7067af22ef23973f6f17e5746bc29f39168630bb2b7d89863c507ac4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1044/block-linux-x64.AppImage",
+          "size": 32811512,
+          "sha256": "d9da1084358011c15d2d1766e4015400949244dd4039a9ea6e76ade94ff37892"
+        }
+      ]
+    },
     {
       "version": "1.0.1043",
       "tag": "v1.0.1043",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-macos-arm64.dmg",
-          "size": 25915550,
-          "sha256": "550032827795c559b51e26027fffa19c638a05bb62c011c7343965e953cc5f18"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-macos-x64.dmg",
-          "size": 28178334,
-          "sha256": "2be38b0c07a843539d519a3f8100438148c83cbbf670bb62030e5e7d6ff1766b"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-windows-x64-setup.exe",
-          "size": 23098564,
-          "sha256": "68d9df621bb9737e9c31ec48292cf60cb269d986f389f84ef62fc07a70211889"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-linux-x64.deb",
-          "size": 18159566,
-          "sha256": "d7abc078f8994dda20ff5943a462854624cf614872529ef0fd57437e0fd1f921"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1043/block-linux-x64.AppImage",
-          "size": 32807416,
-          "sha256": "e43b02444bf2f596745dae895ed6e92d66b1fb922e8cb5974622f35fa02504f4"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1042",
@@ -2171,39 +2198,6 @@
           "Main Interface: The interface typography, sizing, settings pages, and dialogs now follow a more compact style."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.994",
-      "tag": "v1.0.994",
-      "published_at": "2026-12-01T07:53:16Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.994",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "设置：文件夹设置改为宫格布局，隐藏规则和重名文件夹的显示更加清晰。",
-          "AI 对话：回复默认使用普通文本，数据和图表仍使用组件呈现。"
-        ],
-        "fixes": [
-          "设置：文件夹输入格不再显示重复边框，内容与文件夹名称对齐。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Settings: Folder settings now use a grid layout, with clearer hidden rules and duplicate folder names.",
-          "AI Chat: Replies now use plain text by default, while data and charts use components."
-        ],
-        "fixes": [
-          "Settings: Folder input tiles no longer show a duplicate border, and their contents align with the folder names."
-        ],
         "other": []
       },
       "assets": []
