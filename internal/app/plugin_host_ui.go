@@ -819,32 +819,65 @@ func toastNeedsFullTooltip(toast pluginToast, hasAction bool) bool {
 	return strings.Count(toast.Message, "\n") >= 2 || toastTextUnits(toast.Message) > 68
 }
 
-func (h *pluginHostUI) renderToast(c *ui.Context) {
+type toastLayoutSpec struct {
+	TopRightOccupied  bool // top-right corner holds a capsule, header action, or window controls
+	FullBleedTitlebar bool // full-window stage with classic TitleBarHeight (e.g. Page History)
+	NoTitlebarChrome  bool // full-window stage without a host titlebar band
+}
+
+func hasWindowTopRightControls(c *ui.Context) bool {
+	if blockui.WindowControlsDrawn() {
+		return true
+	}
+	return !theme.IsMacOS() && blockui.TitleBar(c).Right > 0
+}
+
+func resolveToastPlacement(c *ui.Context, spec toastLayoutSpec) (top, right float32) {
+	if theme.GlassShellEnabled() && !spec.FullBleedTitlebar {
+		// Floating capsules sit GlassShellPad inside a card that sits GlassShellPad
+		// inside the window; matching 2*GlassShellPad aligns the toast's right edge
+		// with them and lets it rise into the empty top-right corner when absent.
+		right = 2 * theme.GlassShellPad
+		if spec.TopRightOccupied {
+			top = theme.GlassTopOverlayClear + theme.Space8
+		} else {
+			top = 2 * theme.GlassShellPad
+		}
+		return top, right
+	}
+
+	right = theme.Space16
+	if trailing := theme.TitleBarActionTrailing(); trailing > 0 {
+		right = trailing
+	}
+	if spec.NoTitlebarChrome && !spec.TopRightOccupied {
+		top = theme.Space12
+	} else {
+		top = theme.TitleBarHeight + theme.Space12
+	}
+	return top, right
+}
+
+func (h *pluginHostUI) renderToast(c *ui.Context, spec toastLayoutSpec) {
 	visible := h.visibleToasts()
 	if len(visible) == 0 {
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	inset := theme.Space16
-	if glassShell {
-		inset = theme.GlassShellPad
-	}
+	toastTop, rightInset := resolveToastPlacement(c, spec)
 	vpW, _ := c.Size()
 	bannerW := theme.ToastBannerWidth
-	if vpW > 0 && vpW < bannerW+2*inset {
-		bannerW = max(vpW-2*inset, 1)
-	}
-
-	toastTop := theme.TitleBarHeight + theme.Space12
-	if glassShell {
-		toastTop = theme.GlassTopOverlayClear + theme.Space8
+	if vpW > 0 && vpW < bannerW+2*rightInset {
+		bannerW = max(vpW-2*rightInset, 1)
 	}
 
 	ui.Overlay(c, func() {
-		stack := ui.Column(c.Key("global-toast-layer")).Absolute().
-			Top(toastTop).
-			Right(inset).
+		stack := ui.Column(c.Key("global-toast-layer")).Absolute()
+		animTop := blockui.SpringPanelTo(stack, "toast-top", toastTop)
+		animRight := blockui.SpringPanelTo(stack, "toast-right", rightInset)
+		stack.Top(animTop).
+			Right(animRight).
 			Width(bannerW).
 			Gap(theme.Space8).
 			AlignItems(ui.Stretch).

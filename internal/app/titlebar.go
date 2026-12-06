@@ -843,8 +843,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 
 		// 3. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {
-			hasTrailing := p.RenderSettingsTrailing != nil || !p.SidebarWide || showTitlebarUpdate(p.Update.Status)
-			if hasTrailing {
+			if glassTitlebarHasRightCapsule(p) {
 				rightCap := blockui.GlassToolbarCapsuleSurface(
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 				)
@@ -868,7 +867,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					}
 				})
 			}
-		} else if !p.AIImmersive && hasTitlebarTail(p) {
+		} else if glassTitlebarHasRightCapsule(p) {
 			rightCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c.Key("glass-cap-tail")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
@@ -883,6 +882,13 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		return
 	}
 	renderTitlebarMenus(c, p, availW)
+}
+
+func glassTitlebarHasRightCapsule(p TitlebarProps) bool {
+	if p.InSettings {
+		return p.RenderSettingsTrailing != nil || !p.SidebarWide || showTitlebarUpdate(p.Update.Status)
+	}
+	return !p.AIImmersive && hasTitlebarTail(p)
 }
 
 func renderSourceStatusText(c *ui.Context, status string, isError bool) {

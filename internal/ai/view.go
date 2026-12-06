@@ -179,7 +179,9 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		tb := bui.TitleBar(cUI)
 		if theme.IsMacOS() {
 			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
-			rightPad = theme.TitleBarActionTrailing()
+			if !glassShell {
+				rightPad = theme.TitleBarActionTrailing()
+			}
 		} else if tb.Right > 0 {
 			rightPad = tb.Right + theme.Space8
 		}

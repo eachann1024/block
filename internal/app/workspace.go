@@ -7162,7 +7162,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				w.exportCtrl.Render(c)
 			})
 			if w.pluginUI != nil {
-				w.pluginUI.renderToast(c)
+				w.pluginUI.renderToast(c, toastLayoutSpec{
+					TopRightOccupied: !theme.GlassShellEnabled() || hasWindowTopRightControls(c),
+				})
 			}
 			blockui.RenderSmokeHUD(c)
 		})
@@ -7240,7 +7242,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				)
 			})
 			w.modals.RenderModals(c)
-			w.renderPluginOverlays(c)
+			w.renderPluginOverlays(c, toastLayoutSpec{
+				TopRightOccupied:  true,
+				FullBleedTitlebar: true,
+			})
 			blockui.RenderSmokeHUD(c)
 		})
 		return
@@ -7256,7 +7261,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				w.RenderPluginStage(c, pal)
 			})
 			w.modals.RenderModals(c)
-			w.renderPluginOverlays(c)
+			w.renderPluginOverlays(c, toastLayoutSpec{
+				TopRightOccupied: hasWindowTopRightControls(c),
+				NoTitlebarChrome: true,
+			})
 			blockui.RenderSmokeHUD(c)
 		})
 		return
@@ -8235,7 +8243,21 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Feedback, Performance, Updater).
 		w.modals.RenderModals(c)
-		w.renderPluginOverlays(c)
+		topRightOccupied := true
+		if glassShell {
+			switch {
+			case aiImmersive:
+				topRightOccupied = true
+			case inSettings:
+				topRightOccupied = glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c)
+			default:
+				rightPanelDocked := (layout.ChatDocked && (w.ai.IsOpen() || (w.pluginUI != nil && w.pluginUI.hasOpenPanel()))) || w.chatDockP > 0
+				topRightOccupied = rightPanelDocked || glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c)
+			}
+		}
+		w.renderPluginOverlays(c, toastLayoutSpec{
+			TopRightOccupied: topRightOccupied,
+		})
 
 		// 4. Visual Smoke HUD (click ripple + step banner when smoke mode is enabled).
 		blockui.RenderSmokeHUD(c)
@@ -8577,13 +8599,13 @@ func notebookRel(root, path string) string {
 	return rel
 }
 
-func (w *Workspace) renderPluginOverlays(c *ui.Context) {
+func (w *Workspace) renderPluginOverlays(c *ui.Context, toastSpec toastLayoutSpec) {
 	if w.pluginsUI != nil {
 		w.pluginsUI.RenderPermissionModal(c)
 	}
 	if w.pluginUI != nil {
 		w.pluginUI.renderDialog(c)
-		w.pluginUI.renderToast(c)
+		w.pluginUI.renderToast(c, toastSpec)
 	}
 	if w.palette.IsOpen() {
 		var items []PaletteItem
