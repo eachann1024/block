@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"block/internal/files"
 )
 
 const linuxCustomMIMEPrefix = "application/x-block-ext-"
@@ -2183,7 +2185,7 @@ func syncLinuxScopePinsSidecar(configHome, desktopID, dataHome string, committed
 	for _, p := range pairs {
 		b.WriteString(p + "\n")
 	}
-	return writeFileAtomic(sidecar, []byte(b.String()), 0o644)
+	return files.WriteFileAtomic(sidecar, []byte(b.String()), 0o644)
 }
 
 // linuxScopeExplicitlyUninstalled reports whether an OS package uninstaller
@@ -2944,7 +2946,7 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 
 	rollbackAll := func() {
 		if hadPrevDesktop {
-			_ = writeFileAtomic(desktopPath, prevDesktopBytes, 0o644)
+			_ = files.WriteFileAtomic(desktopPath, prevDesktopBytes, 0o644)
 		} else {
 			_ = os.Remove(desktopPath)
 		}
@@ -2960,7 +2962,7 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 	}
 
 	content := buildMainLinuxDesktopContent(opts.ExecPath, mimeList)
-	if err := writeFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
+	if err := files.WriteFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
 		rollbackAll()
 		return fmt.Errorf("write %s: %w", desktopPath, err)
 	}
@@ -2980,7 +2982,7 @@ func InstallLinuxDesktopEntry(opts LinuxDesktopInstallOptions) error {
 		// removing pins so a failure never drops default protection while the
 		// .desktop entry still claims those MIME types.
 		content = buildMainLinuxDesktopContent(opts.ExecPath, mimeList)
-		if err := writeFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
+		if err := files.WriteFileAtomic(desktopPath, []byte(content), 0o644); err != nil {
 			rollbackAll()
 			return fmt.Errorf("rewrite verified %s: %w", desktopPath, err)
 		}
@@ -3125,7 +3127,7 @@ func SyncSystemLinuxDesktop() error {
 	desktopPath := filepath.Join(desktopDir, "block.desktop")
 	if raw, err := os.ReadFile(desktopPath); err == nil && strings.Contains(string(raw), "MimeType=") {
 		clean := buildMainLinuxDesktopContent("block", nil)
-		if err := writeFileAtomic(desktopPath, []byte(clean), 0o644); err != nil {
+		if err := files.WriteFileAtomic(desktopPath, []byte(clean), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", desktopPath, err)
 		}
 	}

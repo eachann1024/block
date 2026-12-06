@@ -75,13 +75,7 @@ func pruneLogs(path, prev string, cutoff time.Time) {
 	if keepFrom == 0 {
 		return
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw[keepFrom:], 0o644); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = WriteFileAtomic(path, raw[keepFrom:], 0o644)
 }
 
 // ReadDiagnosticLog returns the newest maxLines log entries inside the

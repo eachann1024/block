@@ -526,11 +526,8 @@ func (q *QuickNoteController) saveMetaLocked() {
 		return
 	}
 	target := filepath.Join(dir, "names.json")
-	tmp := target + ".tmp"
-	if os.WriteFile(tmp, b, 0o644) == nil {
-		if os.Rename(tmp, target) == nil {
-			q.metaDirty = false
-		}
+	if files.WriteFileAtomic(target, b, 0o644) == nil {
+		q.metaDirty = false
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"block/assets"
+	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
@@ -587,23 +588,11 @@ func (c *Controller) readJSONFile(name string, dst any) bool {
 }
 
 func (c *Controller) writeJSONFile(name string, v any) error {
-	if err := os.MkdirAll(c.dataDir, 0o755); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	p := c.filePath(name)
-	tmp := fmt.Sprintf("%s.tmp.%d", p, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return files.WriteFileAtomic(c.filePath(name), data, 0o600)
 }
 
 func configureBackendBinaries(cfg *model.AIBackendsConfig) {

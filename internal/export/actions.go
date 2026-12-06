@@ -99,38 +99,6 @@ func hasExportMedia(doc *model.Doc) bool {
 	return false
 }
 
-func writeExportFileAtomic(outPath string, data []byte) error {
-	dir := filepath.Dir(outPath)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	tmp, err := os.CreateTemp(dir, ".block-export-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, outPath); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
 func (c *Controller) copyWithCache(req exportRequest, services ui.Services) (int, error) {
 	if req.doc == nil {
 		return 0, errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
@@ -218,7 +186,7 @@ func (c *Controller) saveRequest(req exportRequest, outPath string) error {
 	}
 	data, err := c.exportBytes(req, req.format)
 	if err == nil {
-		err = writeExportFileAtomic(outPath, data)
+		err = files.WriteFileAtomic(outPath, data, 0o644)
 	}
 	elapsed := time.Since(start).Round(time.Millisecond)
 	if err != nil {

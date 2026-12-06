@@ -21,6 +21,7 @@ import (
 	"time"
 	"unsafe"
 
+	"block/internal/files"
 	"block/internal/updater"
 	"github.com/ebitengine/purego"
 	"golang.org/x/sys/unix"
@@ -304,7 +305,7 @@ func installMacAssocWatchAgent(appDataDir, scopeKey, helperExecPath, watchPath s
 	if cur, err := os.ReadFile(plistPath); err == nil && bytes.Equal(cur, want) {
 		return
 	}
-	if err := writeFileAtomic(plistPath, want, 0o644); err != nil {
+	if err := files.WriteFileAtomic(plistPath, want, 0o644); err != nil {
 		return
 	}
 	domain := fmt.Sprintf("gui/%d", os.Getuid())
@@ -1534,7 +1535,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	}
 
 	plistBytes := buildMacHelperInfoPlist(helperBundleID, appVer, mainAppPath, exePath, bareExts)
-	if err := writeFileAtomic(filepath.Join(stagedApp, "Contents", "Info.plist"), plistBytes, 0o644); err != nil {
+	if err := files.WriteFileAtomic(filepath.Join(stagedApp, "Contents", "Info.plist"), plistBytes, 0o644); err != nil {
 		return fmt.Errorf("write staged Info.plist: %w", err)
 	}
 

@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"block/internal/files"
 )
 
 const (
@@ -152,7 +154,7 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 	}
 	discardPreparedStage(dataDir)
 	raw, _ := json.Marshal(preparedStageRecord{Path: stage, Bundle: bundle, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256})
-	if err := writeFileAtomic(preparedRecordPath(dataDir), raw, 0o600); err != nil {
+	if err := files.WriteFileAtomic(preparedRecordPath(dataDir), raw, 0o600); err != nil {
 		_ = os.RemoveAll(stage)
 		return err
 	}
@@ -472,7 +474,7 @@ func downloadAndStageInternal(
 			if err != nil {
 				return err
 			}
-			if err := writeFileAtomic(readyRecordPath(dataDir), raw, 0o600); err != nil {
+			if err := files.WriteFileAtomic(readyRecordPath(dataDir), raw, 0o600); err != nil {
 				logError("ready.persist_failed", "version", entry.Version, "err", err)
 				return err
 			}
@@ -930,37 +932,6 @@ func RestoreReadyForChannel(dataDir, runningVersion string, ch ReleaseChannel) (
 	}
 	logInfo("restore.ready_ok", "version", rec.Version, "archive", rec.ArchivePath)
 	return &rec, true
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, ".tmp-ready-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }
 
 func matchOfficialReleaseAsset(release ReleaseEntry, rec *VerifiedRecord, fileSize int64) (*ReleaseAsset, bool) {

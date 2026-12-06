@@ -683,42 +683,7 @@ func saveFileAssocState(appDataDir string, st fileAssocState) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(fileAssocStatePath(appDataDir), raw, 0o644)
-}
-
-// writeFileAtomic creates an exclusive random temp file in dst's directory,
-// writes data, sets permissions, and atomically renames into place.
-func writeFileAtomic(dst string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(dst)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".block-assoc-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}
-	if _, err := tmp.Write(data); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, dst); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
+	return files.WriteFileAtomic(fileAssocStatePath(appDataDir), raw, 0o644)
 }
 
 func unionSortedStrings(groups ...[]string) []string {
