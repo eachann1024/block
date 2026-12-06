@@ -1,10 +1,70 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T12:51:00.217Z",
-  "latest_version": "1.0.1047",
-  "latest_tag": "v1.0.1047",
+  "updated_at": "2026-12-06T13:13:33.620Z",
+  "latest_version": "1.0.1048",
+  "latest_tag": "v1.0.1048",
   "releases": [
+    {
+      "version": "1.0.1048",
+      "tag": "v1.0.1048",
+      "published_at": "2026-12-06T13:13:32Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1048",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "通知提示：提示消息右缘与右上角胶囊对齐；没有右上角图标时会自动上移。",
+          "编辑器：行内图片可以在详情、引用和徽章中正常显示，链接图片和引用图片也能正确解析。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Notifications: Toasts now align with the right edge of the top-right pill and move up automatically when no top-right icon is present.",
+          "Editor: Inline images now render in details, quotes, and badges, and linked or quoted images are parsed correctly."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-macos-arm64.dmg",
+          "size": 25973771,
+          "sha256": "e2e4d9a610ed985ebe1863e5a4b71131710e7ae2f67bf4e5a12ecd856cd5ac20"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-macos-x64.dmg",
+          "size": 28226212,
+          "sha256": "c2cb84a47ab740bb29ee4f785a90207998e8b0e706f3d5e9b0f712596fdb0c2b"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-windows-x64-setup.exe",
+          "size": 23164912,
+          "sha256": "3a1c06baa1c5b502f80e3386a68e4e0ed3d3835066016e525a7215125c850eaa"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-linux-x64.deb",
+          "size": 18197576,
+          "sha256": "1cc7d0f028f73cbee6199249ebbc523694b77e0860e632ef81bd7f6fc2939ff5"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-linux-x64.AppImage",
+          "size": 32860664,
+          "sha256": "f4ff40b7eb9e8736102e0805b885a068baf87e4ea69fc9fd32f0fa58490dddc9"
+        }
+      ]
+    },
     {
       "version": "1.0.1047",
       "tag": "v1.0.1047",
@@ -30,38 +90,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-macos-arm64.dmg",
-          "size": 25969522,
-          "sha256": "f819a69ef275814eb7799004a28cc15bb2a91af8d5c82d7a968023930757bc6d"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-macos-x64.dmg",
-          "size": 28220521,
-          "sha256": "5ad6028fe41038d8bc0053dc3f296c0bad7a33d2934b52922e3dfbb090e6f294"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-windows-x64-setup.exe",
-          "size": 23149990,
-          "sha256": "37114acfb0f9d325a3ed95e67fa08976b253eca02ea354a3d65818d768546ea5"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-linux-x64.deb",
-          "size": 18200942,
-          "sha256": "d4bb38090d2c2c9c9902609457d3fbbd132f38ad3482be6040dd270be7c8d955"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-linux-x64.AppImage",
-          "size": 32848376,
-          "sha256": "2d233fdcd2d0879c69001436765cda190c9c6ad705a48b0179ae1e1233b0ce47"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1046",
@@ -2144,59 +2173,6 @@
           "Lightbox: Dark-mode overlay shadows now come from a single shared definition, with no visible change in appearance.",
           "Plugin API: Internal logging for media handling in the plugin interface was added."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.998",
-      "tag": "v1.0.998",
-      "published_at": "2026-12-01T16:33:23Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.998",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "主题：官方主题列表现已收录暖纸主题。",
-          "AI 对话：新增对六种本地智能体的支持，并自动隐藏未检测到的智能体。",
-          "HTML 预览：HTML 文件现支持原生网页预览和源码两种模式，源码单行长度上限也有所提高。"
-        ],
-        "improvements": [
-          "字体：代码、正文和界面字体链现已补全开源符号的回退支持。",
-          "设置：设置卡片和侧栏选中项不再显示边框，正文字体默认选项现标为“默认”。",
-          "界面：全局移除了界面框架、控件、输入框和分隔线的边框。",
-          "侧栏：增加标签或拖入文件时，侧栏不再自动收起。",
-          "侧栏：拖放、调整宽度、修改设置或后台刷新时，侧栏和设置导航不再意外收起。",
-          "菜单：菜单路径和插件版本号会尽可能完整显示，仅在空间不足时才从中间省略。",
-          "标签栏：标签名、文件名和路径会尽可能完整显示，仅在空间不足时才从中间省略。"
-        ],
-        "fixes": [
-          "AI 对话：模型弹层现会显示智能体图标，安装器窗口的按钮间距也已调整。",
-          "HTML 预览：网页引擎的离线规则现改为异步编译，避免渲染帧阻塞主线程。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Themes: The official theme catalog now includes the Block Warm Paper theme.",
-          "AI Chat: Block now supports six additional local agents and hides agents that are not detected.",
-          "HTML Preview: HTML files now support native WebView preview and source modes, with a higher single-line source limit."
-        ],
-        "improvements": [
-          "Fonts: Open-source symbols now have fallback support across code, body, and interface font chains.",
-          "Settings: Settings cards and selected sidebar items no longer have borders, and the default body font is labeled “Default.”.",
-          "Interface: Borders have been removed from chrome, controls, inputs, and dividers throughout the app.",
-          "Sidebar: Adding tabs or dragging in files no longer causes the sidebar to collapse automatically.",
-          "Sidebar: Drag and drop, resizing, settings changes, and background refreshes no longer unexpectedly collapse the sidebar or settings navigation.",
-          "Menus: Menu paths and plugin version numbers now show as much text as space allows, using middle truncation only when needed.",
-          "Tabs: Tab names, file names, and paths now show as much text as space allows, using middle truncation only when needed."
-        ],
-        "fixes": [
-          "AI Chat: The model popover now displays the Agent icon, and the installer window buttons have improved spacing.",
-          "HTML Preview: WebKit offline rules now compile asynchronously to prevent rendering frames from deadlocking the main thread."
-        ],
-        "other": []
       },
       "assets": []
     }
