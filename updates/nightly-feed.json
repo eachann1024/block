@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T12:41:12.706Z",
-  "latest_version": "1.0.1046",
-  "latest_tag": "v1.0.1046",
+  "updated_at": "2026-12-06T12:51:00.217Z",
+  "latest_version": "1.0.1047",
+  "latest_tag": "v1.0.1047",
   "releases": [
+    {
+      "version": "1.0.1047",
+      "tag": "v1.0.1047",
+      "published_at": "2026-12-06T12:50:59Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1047",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "编辑器：现在支持远程图片、数据 URI 图片、SVG 图片和多行 HTML 图片，并提供代理和 CDN 回退。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Editor: The editor now supports remote, data URI, SVG, and multiline HTML images, with proxy and CDN fallbacks."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-macos-arm64.dmg",
+          "size": 25969522,
+          "sha256": "f819a69ef275814eb7799004a28cc15bb2a91af8d5c82d7a968023930757bc6d"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-macos-x64.dmg",
+          "size": 28220521,
+          "sha256": "5ad6028fe41038d8bc0053dc3f296c0bad7a33d2934b52922e3dfbb090e6f294"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-windows-x64-setup.exe",
+          "size": 23149990,
+          "sha256": "37114acfb0f9d325a3ed95e67fa08976b253eca02ea354a3d65818d768546ea5"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-linux-x64.deb",
+          "size": 18200942,
+          "sha256": "d4bb38090d2c2c9c9902609457d3fbbd132f38ad3482be6040dd270be7c8d955"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1047/block-linux-x64.AppImage",
+          "size": 32848376,
+          "sha256": "2d233fdcd2d0879c69001436765cda190c9c6ad705a48b0179ae1e1233b0ce47"
+        }
+      ]
+    },
     {
       "version": "1.0.1046",
       "tag": "v1.0.1046",
@@ -36,38 +94,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1046/block-macos-arm64.dmg",
-          "size": 25955452,
-          "sha256": "3d21872cd43eb31549d26c66252334940b1da2a85c8af9f8815faaa1c80809cd"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1046/block-macos-x64.dmg",
-          "size": 28187355,
-          "sha256": "c03174f2ec51dec167289bf40be27528c088be2aa5828cc19964f957dabf37e4"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1046/block-windows-x64-setup.exe",
-          "size": 23118535,
-          "sha256": "fa7acb7a8fe5a0b0cb1723b9d732b3be65d329ae6697927439afc1da5874d81e"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1046/block-linux-x64.deb",
-          "size": 18182052,
-          "sha256": "1e72308abeccef620132dcdd4668818d6ae2eb221234e0238b150fb1ea9ae876"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1046/block-linux-x64.AppImage",
-          "size": 32827896,
-          "sha256": "efd05f21dba70b9f9b7800085c0ab25a9901e84ce6242b5840a40dfe9cfc96cb"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1045",
@@ -2168,41 +2195,6 @@
         "fixes": [
           "AI Chat: The model popover now displays the Agent icon, and the installer window buttons have improved spacing.",
           "HTML Preview: WebKit offline rules now compile asynchronously to prevent rendering frames from deadlocking the main thread."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.997",
-      "tag": "v1.0.997",
-      "published_at": "2026-12-01T15:25:53Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.997",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "侧边栏：最小宽度可缩至 184 像素，默认宽度仍为 240 像素。",
-          "侧边栏：最小宽度调整为 190 像素。",
-          "侧边栏：最小宽度调整为 210 像素，并移除无效的隐藏搜索文字选项。"
-        ],
-        "fixes": [
-          "AI 对话：模型弹层中的思考档位按钮间距增大。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Sidebar: The minimum width can now be reduced to 184 pixels, while the default remains 240 pixels.",
-          "Sidebar: The minimum width is now 190 pixels.",
-          "Sidebar: The minimum width is now 210 pixels, and the ineffective option to hide search text has been removed."
-        ],
-        "fixes": [
-          "AI Chat: The thinking level buttons in the model dialog now have more spacing."
         ],
         "other": []
       },
