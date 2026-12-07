@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T04:26:30.186Z",
-  "latest_version": "1.0.1049",
-  "latest_tag": "v1.0.1049",
+  "updated_at": "2026-12-07T05:11:06.000Z",
+  "latest_version": "1.0.1050",
+  "latest_tag": "v1.0.1050",
   "releases": [
+    {
+      "version": "1.0.1050",
+      "tag": "v1.0.1050",
+      "published_at": "2026-12-07T05:11:05Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1050",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI 对话：现在可在不同平台发现 CLI 智能体，并更新了设置指南。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI Chat: CLI agents are now discovered across platforms, and the setup guide has been updated."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-macos-arm64.dmg",
+          "size": 25981528,
+          "sha256": "d88b6c01601b89ab4081853be8020c0aec8ffce151541dc5ee9a7eb6d69da666"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-macos-x64.dmg",
+          "size": 28229523,
+          "sha256": "889c8db5a98d8311211b3fbb1eb89aa75d9f11293c31eee5509499d333cb3952"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-windows-x64-setup.exe",
+          "size": 23173315,
+          "sha256": "54c9bb4948c41f55ce8dd27d4a63206adcfecc143cf56bcd36a2b4af10781ff3"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-linux-x64.deb",
+          "size": 18206344,
+          "sha256": "f859b9fe1839ac297f2dcae44d052357b563b0d8247ede0fdd78853639ab1e68"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-linux-x64.AppImage",
+          "size": 32868856,
+          "sha256": "82c3c3a3be5279f51fea87a0cf7c1ee6d1d827a26d0f92cbbca781a0d40d325c"
+        }
+      ]
+    },
     {
       "version": "1.0.1049",
       "tag": "v1.0.1049",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-macos-arm64.dmg",
-          "size": 25971676,
-          "sha256": "0e48046663cf2e9c194d74bad196cc38027b6d44cb5e4b7c617a1e727d51468a"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-macos-x64.dmg",
-          "size": 28225904,
-          "sha256": "be15d62769c7b33c092bfb8759c1b9c77ef7d36d8031c3e0e578f8542355f667"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-windows-x64-setup.exe",
-          "size": 23162273,
-          "sha256": "f03d5f4ba1feeae5aaca9d3996f533ff9bf868c7fa00ab01092affd9c2841fca"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-linux-x64.deb",
-          "size": 18202638,
-          "sha256": "c3c733806bd65b975a35e47ace2eebf97c36bd8eb86e5d14198ccf589c8e2729"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-linux-x64.AppImage",
-          "size": 32860664,
-          "sha256": "1177b36f119c706a190cd6c5912df57a06f2975894457eb175037f408813f457"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1048",
@@ -1971,35 +1998,6 @@
           "Window: The app now uses a Liquid Glass floating shell, and theme plugins can choose a solid shell style."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1000",
-      "tag": "v1.0.1000",
-      "published_at": "2026-12-01T18:15:43Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1000",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "设置：设置侧边栏现在会随窗口缩放。",
-          "主题：皮肤未更改深色底色时，会沿用默认深色外壳，只应用强调色。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Settings: The settings sidebar now scales with the window.",
-          "Themes: Skins that leave the dark background unchanged now retain the default dark shell and apply only their accent color."
-        ],
         "other": []
       },
       "assets": []
