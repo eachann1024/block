@@ -4,6 +4,7 @@ import (
 	"block/internal/icons"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"block/internal/updater"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -101,8 +102,12 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps) {
 		blockui.RecordBounds("titlebar-update", r)
 		paintTitlebarBadgeDot(pt, r, size, theme.Space2, dot, rim)
 	})
-	if btn.Clicked() && p.OnOpenUpdater != nil {
-		p.OnOpenUpdater()
+	if btn.Clicked() {
+		if p.Update.Status == updater.StatusReady && p.OnInstallUpdate != nil {
+			p.OnInstallUpdate()
+		} else if p.OnOpenUpdater != nil {
+			p.OnOpenUpdater()
+		}
 	}
 }
 

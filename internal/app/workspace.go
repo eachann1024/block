@@ -557,6 +557,23 @@ func (w *Workspace) ResumeTelemetrySession() {
 	}
 }
 
+// RecordLastUpdatedFrom persists the current version before an exit-triggered update
+// so the next launch can still summarize the version transition accurately.
+func (w *Workspace) RecordLastUpdatedFrom(fromVersion string) {
+	if fromVersion == "" {
+		return
+	}
+	if next, err := w.updateStateSync(func(s *model.AppState) {
+		if s.LastUpdatedFrom == "" || updater.CompareVersion(fromVersion, s.LastUpdatedFrom) > 0 {
+			s.LastUpdatedFrom = fromVersion
+		}
+	}); err == nil {
+		w.mu.Lock()
+		w.state = next
+		w.mu.Unlock()
+	}
+}
+
 // Start the installer only once MyGo has completed the cancellable quit checks.
 func quitForUpdate(startInstaller func() error) error {
 	if !mygo.App.IsReady() {

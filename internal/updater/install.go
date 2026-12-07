@@ -82,64 +82,209 @@ func stageRecordPath(dataDir string) string {
 	return filepath.Join(updatesRoot(dataDir), "install-stage.json")
 }
 
-// preparedStageRecord tracks a macOS swap stage built ahead of time so clicking restart is instant.
+// preparedStageRecord tracks a prepared update stage (and its optional exit-watcher)
+// built ahead of time so clicking restart is instant and closing/killing the app still applies it.
 type preparedStageRecord struct {
 	Path        string `json:"path"`
 	Bundle      string `json:"bundle"`
 	Version     string `json:"version"`
 	ArchivePath string `json:"archive_path"`
 	SHA256      string `json:"sha256"`
+	ParentPID   int    `json:"parent_pid,omitempty"`
+	WatcherPID  int    `json:"watcher_pid,omitempty"`
 }
 
 func preparedRecordPath(dataDir string) string {
 	return filepath.Join(updatesRoot(dataDir), "prepared-stage.json")
 }
 
+func validPreparedStagePath(dataDir, p string) bool {
+	if p == "" || !filepath.IsAbs(p) {
+		return false
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		return stageDirPattern.MatchString(filepath.Base(p))
+	case "linux":
+		return strings.HasPrefix(filepath.Base(p), "block-appimage-update-")
+	case "windows":
+		return filepath.Clean(p) == filepath.Clean(filepath.Join(updatesRoot(dataDir), "win-exit-stage"))
+	default:
+		return false
+	}
+}
+
 func readPreparedStage(dataDir string) (preparedStageRecord, bool) {
 	var p preparedStageRecord
 	raw, err := os.ReadFile(preparedRecordPath(dataDir))
-	if err != nil || json.Unmarshal(raw, &p) != nil || !stageDirPattern.MatchString(filepath.Base(p.Path)) {
+	if err != nil || json.Unmarshal(raw, &p) != nil || !validPreparedStagePath(dataDir, p.Path) {
 		return p, false
 	}
 	return p, true
 }
 
-// discardPreparedStage removes a prepared stage directory and its record.
+func writePreparedStage(dataDir string, p preparedStageRecord) error {
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	return files.WriteFileAtomic(preparedRecordPath(dataDir), raw, 0o600)
+}
+
+func disarmPreparedStage(p preparedStageRecord) {
+	if p.Path != "" {
+		_ = os.WriteFile(filepath.Join(p.Path, "cancel"), []byte("1\n"), 0o600)
+	}
+	if p.WatcherPID > 0 {
+		stopWatcherProcess(p.WatcherPID)
+	}
+}
+
+// discardPreparedStage disarms any active exit-watcher and removes the prepared stage directory and record.
 func discardPreparedStage(dataDir string) {
 	if p, ok := readPreparedStage(dataDir); ok {
+		disarmPreparedStage(p)
 		_ = os.RemoveAll(p.Path)
 	}
 	_ = os.Remove(preparedRecordPath(dataDir))
 }
 
-// usablePreparedStage returns a prepared stage matching rec and the running bundle, if still intact.
+func isPreparedWatcherActive(p preparedStageRecord) bool {
+	return p.ParentPID == os.Getpid() && p.WatcherPID > 0 && isProcessAlive(p.WatcherPID)
+}
+
+// usablePreparedStage returns a prepared stage matching rec and the running app, if still intact.
 func usablePreparedStage(dataDir string, rec *VerifiedRecord) (preparedStageRecord, bool) {
 	p, ok := readPreparedStage(dataDir)
 	if !ok || rec == nil || p.Version != rec.Version || p.ArchivePath != rec.ArchivePath || p.SHA256 != rec.SHA256 {
 		return p, false
 	}
-	bundle, err := installedMacBundle()
-	if err != nil || bundle != p.Bundle || filepath.Dir(p.Path) != filepath.Dir(bundle) {
+	switch runtime.GOOS {
+	case "darwin":
+		bundle, err := installedMacBundle()
+		if err != nil || bundle != p.Bundle || filepath.Dir(p.Path) != filepath.Dir(bundle) {
+			return p, false
+		}
+		if st, err := os.Lstat(filepath.Join(p.Path, "next.bundle")); err != nil || !st.IsDir() {
+			return p, false
+		}
+		if st, err := os.Lstat(filepath.Join(p.Path, "install.sh")); err != nil || !st.Mode().IsRegular() {
+			return p, false
+		}
+		return p, true
+	case "linux":
+		target := strings.TrimSpace(os.Getenv("APPIMAGE"))
+		if target == "" || target != p.Bundle {
+			return p, false
+		}
+		if st, err := os.Lstat(filepath.Join(p.Path, "install.sh")); err != nil || !st.Mode().IsRegular() {
+			return p, false
+		}
+		return p, true
+	case "windows":
+		if p.Bundle != rec.ArchivePath {
+			return p, false
+		}
+		if st, err := os.Lstat(filepath.Join(p.Path, "watch.ps1")); err != nil || !st.Mode().IsRegular() {
+			return p, false
+		}
+		return p, true
+	default:
 		return p, false
 	}
-	if st, err := os.Lstat(filepath.Join(p.Path, "next.bundle")); err != nil || !st.IsDir() {
-		return p, false
-	}
-	if st, err := os.Lstat(filepath.Join(p.Path, "install.sh")); err != nil || !st.Mode().IsRegular() {
-		return p, false
-	}
-	return p, true
 }
 
-// PrepareInstall does the slow verification, DMG unpack, copy and signature check in the background
-// so InstallReady only has to flush notes and quit. Only macOS needs it; other platforms no-op.
+func spawnExitWatcher(dataDir string, cmd *exec.Cmd) (int, error) {
+	installLogPath := InstallLogFilePath(dataDir)
+	_ = os.MkdirAll(filepath.Dir(installLogPath), 0o755)
+	logFile, _ := os.OpenFile(installLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	configureDetachedProcess(cmd)
+	if logFile != nil {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+		defer logFile.Close()
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	return pid, nil
+}
+
+func armUnixStageWatcher(dataDir string, p preparedStageRecord) (preparedStageRecord, error) {
+	if os.Getenv("BLOCK_MOCK_UPDATE") == "1" || os.Getenv("MYGO_AUTOMATION") != "" {
+		return p, nil
+	}
+	if isPreparedWatcherActive(p) {
+		return p, nil
+	}
+	// Stop any stale watcher from an earlier run before re-arming for this PID.
+	if p.WatcherPID > 0 {
+		stopWatcherProcess(p.WatcherPID)
+	}
+	_ = os.Remove(filepath.Join(p.Path, "cancel"))
+	_ = os.Remove(filepath.Join(p.Path, "relaunch"))
+
+	scriptPath := filepath.Join(p.Path, "install.sh")
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		if err := os.WriteFile(scriptPath, []byte(macSwapInstallerScript), 0o700); err != nil {
+			return p, err
+		}
+		cmd = exec.Command("/bin/sh", scriptPath, p.Bundle, p.Path, fmt.Sprintf("%d", os.Getpid()), p.Version, readyRecordPath(dataDir), preparedRecordPath(dataDir))
+	case "linux":
+		if err := os.WriteFile(scriptPath, []byte(linuxAppImageInstallerScript), 0o700); err != nil {
+			return p, err
+		}
+		cmd = exec.Command("/bin/sh", scriptPath, p.Bundle, p.ArchivePath, fmt.Sprintf("%d", os.Getpid()), p.Path, readyRecordPath(dataDir), preparedRecordPath(dataDir))
+	default:
+		return p, nil
+	}
+	pid, err := spawnExitWatcher(dataDir, cmd)
+	if err != nil {
+		logWarn("prepare.watcher_start_failed", "version", p.Version, "err", err)
+		return p, err
+	}
+	p.ParentPID = os.Getpid()
+	p.WatcherPID = pid
+	if err := writePreparedStage(dataDir, p); err != nil {
+		disarmPreparedStage(p)
+		return p, err
+	}
+	logInfo("prepare.watcher_armed", "version", p.Version, "watcher_pid", pid, "stage", p.Path)
+	return p, nil
+}
+
+// PrepareInstall does the slow verification, unpack, copy and signature check in the background
+// and arms a detached exit-watcher so clicking restart is instant AND closing or force-killing
+// the app still applies the verified update cleanly.
 func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) error {
-	if runtime.GOOS != "darwin" || rec == nil || !rec.InPlace {
+	if rec == nil || !rec.InPlace {
 		return nil
 	}
-	if _, ok := usablePreparedStage(dataDir, rec); ok {
+	if p, ok := usablePreparedStage(dataDir, rec); ok {
+		if isPreparedWatcherActive(p) {
+			return nil
+		}
+		switch runtime.GOOS {
+		case "darwin", "linux":
+			_, _ = armUnixStageWatcher(dataDir, p)
+			return nil
+		case "windows":
+			if os.Getenv("BLOCK_MOCK_UPDATE") == "1" || os.Getenv("MYGO_AUTOMATION") != "" {
+				return nil
+			}
+			if armed, err := armWindowsExitUpdater(dataDir, rec); err == nil && armed.WatcherPID > 0 {
+				_ = writePreparedStage(dataDir, armed)
+				logInfo("prepare.watcher_armed", "version", rec.Version, "watcher_pid", armed.WatcherPID, "stage", armed.Path)
+			}
+			return nil
+		}
 		return nil
 	}
+
 	start := time.Now()
 	if !alreadyVerified {
 		if err := validateReadyFromOfficialSource(dataDir, CurrentVersion(), rec); err != nil {
@@ -147,18 +292,69 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 			return err
 		}
 	}
-	bundle, stage, err := buildMacStage(rec, false)
-	if err != nil {
-		logWarn("prepare.failed", "version", rec.Version, "err", err)
-		return err
+
+	switch runtime.GOOS {
+	case "darwin":
+		bundle, stage, err := buildMacStage(rec, false)
+		if err != nil {
+			logWarn("prepare.failed", "version", rec.Version, "err", err)
+			return err
+		}
+		discardPreparedStage(dataDir)
+		p := preparedStageRecord{Path: stage, Bundle: bundle, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256}
+		if err := writePreparedStage(dataDir, p); err != nil {
+			_ = os.RemoveAll(stage)
+			return err
+		}
+		_, _ = armUnixStageWatcher(dataDir, p)
+		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds())
+		return nil
+
+	case "linux":
+		target := strings.TrimSpace(os.Getenv("APPIMAGE"))
+		if target == "" || !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".appimage") {
+			return nil
+		}
+		if err := os.Chmod(rec.ArchivePath, 0o755); err != nil {
+			return err
+		}
+		stage, err := os.MkdirTemp("", "block-appimage-update-*")
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stage, "install.sh"), []byte(linuxAppImageInstallerScript), 0o700); err != nil {
+			_ = os.RemoveAll(stage)
+			return err
+		}
+		discardPreparedStage(dataDir)
+		p := preparedStageRecord{Path: stage, Bundle: target, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256}
+		if err := writePreparedStage(dataDir, p); err != nil {
+			_ = os.RemoveAll(stage)
+			return err
+		}
+		_, _ = armUnixStageWatcher(dataDir, p)
+		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds())
+		return nil
+
+	case "windows":
+		if os.Getenv("BLOCK_MOCK_UPDATE") == "1" || os.Getenv("MYGO_AUTOMATION") != "" {
+			return nil
+		}
+		discardPreparedStage(dataDir)
+		armed, err := armWindowsExitUpdater(dataDir, rec)
+		if err != nil {
+			logWarn("prepare.watcher_start_failed", "version", rec.Version, "err", err)
+			return err
+		}
+		if armed.WatcherPID > 0 {
+			if err := writePreparedStage(dataDir, armed); err != nil {
+				disarmPreparedStage(armed)
+				return err
+			}
+			logInfo("prepare.watcher_armed", "version", rec.Version, "watcher_pid", armed.WatcherPID, "stage", armed.Path)
+		}
+		return nil
 	}
-	discardPreparedStage(dataDir)
-	raw, _ := json.Marshal(preparedStageRecord{Path: stage, Bundle: bundle, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256})
-	if err := files.WriteFileAtomic(preparedRecordPath(dataDir), raw, 0o600); err != nil {
-		_ = os.RemoveAll(stage)
-		return err
-	}
-	logInfo("prepare.ok", "version", rec.Version, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds())
 	return nil
 }
 
@@ -1061,20 +1257,14 @@ target="$1"
 stage="$2"
 parent_pid="$3"
 target_ver="$4"
+ready_file="${5:-}"
+prepared_file="${6:-}"
 ts() { date "+%Y-%m-%dT%H:%M:%S%z"; }
 log() { printf "%s [install.sh] %s\n" "$(ts)" "$*"; }
 
-log "begin target=$target stage=$stage parent_pid=$parent_pid target_ver=$target_ver"
-count=0
-while kill -0 "$parent_pid" 2>/dev/null; do
-  count=$((count + 1))
-  if [ "$count" -gt 240 ]; then
-    log "ERROR timed out waiting for parent_pid=$parent_pid to exit"
-    exit 1
-  fi
-  sleep 0.25
-done
-log "parent exited after $((count * 250))ms"
+swapping=0
+echo "$$" > "$stage/watcher.pid"
+log "armed target=$target stage=$stage parent_pid=$parent_pid target_ver=$target_ver"
 
 remove_stage() {
   rm -rf "$stage"
@@ -1092,20 +1282,57 @@ rollback() {
     fi
   fi
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" >/dev/null 2>&1 || true
-  /usr/bin/open "$target" || true
+  if [ -f "$stage/relaunch" ]; then
+    /usr/bin/open "$target" || true
+  fi
   remove_stage
   log "rollback complete"
 }
-abort() {
+on_signal() {
   trap - HUP INT TERM
-  rollback
-  exit 1
+  if [ "$swapping" -eq 1 ]; then
+    rollback
+  else
+    log "watcher stopped before swap"
+  fi
+  exit 0
 }
-trap abort HUP INT TERM
+trap on_signal HUP INT TERM
 
+while kill -0 "$parent_pid" 2>/dev/null; do
+  if [ -f "$stage/cancel" ]; then
+    log "watcher canceled for stage=$stage"
+    exit 0
+  fi
+  if [ ! -d "$stage/next.bundle" ]; then
+    log "stage missing while waiting; exiting"
+    exit 0
+  fi
+  sleep 0.5
+done
+
+if [ -f "$stage/cancel" ] || [ ! -d "$stage/next.bundle" ]; then
+  log "watcher canceled or stage missing after parent exit; skipping swap"
+  exit 0
+fi
+if [ ! -d "$target" ]; then
+  log "WARN target bundle missing ($target); skipping swap"
+  exit 0
+fi
+
+relaunch=0
+if [ -f "$stage/relaunch" ]; then
+  relaunch=1
+fi
+log "parent exited; begin swap (relaunch=$relaunch)"
+
+swapping=1
 if ! mv "$target" "$stage/previous.bundle"; then
   log "ERROR mv current bundle to previous.bundle failed"
-  /usr/bin/open "$target" || true
+  swapping=0
+  if [ "$relaunch" -eq 1 ]; then
+    /usr/bin/open "$target" || true
+  fi
   remove_stage
   exit 1
 fi
@@ -1115,6 +1342,16 @@ if ! mv "$stage/next.bundle" "$target"; then
   exit 1
 fi
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$target" >/dev/null 2>&1 || true
+
+if [ "$relaunch" -eq 0 ]; then
+  [ -n "$ready_file" ] && rm -f "$ready_file" || true
+  [ -n "$prepared_file" ] && rm -f "$prepared_file" || true
+  swapping=0
+  remove_stage
+  log "silent exit update to v$target_ver succeeded"
+  exit 0
+fi
+
 log "bundle swapped into place; launching updated app"
 opened=0
 for attempt in 1 2 3 4 5; do
@@ -1145,6 +1382,7 @@ while [ ! -f "$stage/started" ]; do
   fi
   sleep 1
 done
+swapping=0
 log "handshake confirmed ($stage/started); update to v$target_ver succeeded"
 remove_stage
 `
@@ -1154,19 +1392,54 @@ set -eu
 target="$1"
 next_bin="$2"
 parent_pid="$3"
+stage="${4:-}"
+ready_file="${5:-}"
+prepared_file="${6:-}"
 ts() { date "+%Y-%m-%dT%H:%M:%S%z"; }
 log() { printf "%s [install-linux.sh] %s\n" "$(ts)" "$*"; }
 
-log "waiting for parent_pid=$parent_pid"
-count=0
-while kill -0 "$parent_pid" 2>/dev/null; do
-  count=$((count + 1))
-  if [ "$count" -gt 240 ]; then
-    log "ERROR timed out waiting for parent exit"
-    exit 1
+swapping=0
+if [ -n "$stage" ] && [ -d "$stage" ]; then
+  echo "$$" > "$stage/watcher.pid"
+fi
+log "armed parent_pid=$parent_pid target=$target"
+
+on_signal() {
+  trap - HUP INT TERM
+  if [ "$swapping" -eq 0 ]; then
+    log "watcher stopped before swap"
+    exit 0
   fi
-  sleep 0.25
+  exit 1
+}
+trap on_signal HUP INT TERM
+
+while kill -0 "$parent_pid" 2>/dev/null; do
+  if [ -n "$stage" ] && [ -f "$stage/cancel" ]; then
+    log "watcher canceled"
+    exit 0
+  fi
+  if [ ! -f "$next_bin" ]; then
+    log "staged binary missing; exiting"
+    exit 0
+  fi
+  sleep 0.5
 done
+
+if [ -n "$stage" ] && [ -f "$stage/cancel" ]; then
+  log "watcher canceled after parent exit; skipping swap"
+  exit 0
+fi
+if [ ! -f "$next_bin" ]; then
+  log "staged binary missing after parent exit; skipping swap"
+  exit 0
+fi
+
+relaunch=1
+if [ -n "$stage" ] && [ ! -f "$stage/relaunch" ]; then
+  relaunch=0
+fi
+log "parent exited; begin swap (relaunch=$relaunch)"
 
 target_dir="$(dirname "$target")"
 target_base="$(basename "$target")"
@@ -1190,6 +1463,7 @@ rollback() {
   fi
 }
 
+swapping=1
 cp "$next_bin" "$staged"
 chmod 755 "$staged"
 if [ -f "$target" ]; then
@@ -1201,6 +1475,17 @@ if ! mv -f "$staged" "$target"; then
   exit 1
 fi
 swapped=1
+
+if [ "$relaunch" -eq 0 ]; then
+  rm -f "$backup" "$next_bin"
+  [ -n "$ready_file" ] && rm -f "$ready_file" || true
+  [ -n "$prepared_file" ] && rm -f "$prepared_file" || true
+  [ -n "$stage" ] && rm -rf "$stage" || true
+  swapping=0
+  log "silent exit update of AppImage succeeded"
+  exit 0
+fi
+
 log "swapped AppImage at $target; relaunching"
 "$target" >/dev/null 2>&1 &
 new_pid=$!
@@ -1212,11 +1497,15 @@ if ! kill -0 "$new_pid" 2>/dev/null; then
   exit 1
 fi
 rm -f "$backup" "$next_bin"
+[ -n "$ready_file" ] && rm -f "$ready_file" || true
+[ -n "$prepared_file" ] && rm -f "$prepared_file" || true
+[ -n "$stage" ] && rm -rf "$stage" || true
+swapping=0
 log "updated AppImage running (pid=$new_pid)"
 `
 
 // InstallReady verifies the staged package, flushes workspace data via flushBeforeQuit,
-// spawns the platform atomic replacement helper, and invokes quitApp.
+// spawns (or signals) the platform atomic replacement helper, and invokes quitApp.
 func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQuit func() error, quitApp func(func() error) error) error {
 	if rec == nil || quitApp == nil {
 		return errors.New("no staged update ready to install")
@@ -1224,11 +1513,7 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 	fromVer := CurrentVersion()
 	logInfo("install.begin", "from_version", fromVer, "to_version", rec.Version, "archive", rec.ArchivePath)
 
-	var prepared preparedStageRecord
-	fastPath := false
-	if runtime.GOOS == "darwin" {
-		prepared, fastPath = usablePreparedStage(dataDir, rec)
-	}
+	prepared, fastPath := usablePreparedStage(dataDir, rec)
 	if !fastPath {
 		if err := validateReadyFromOfficialSource(dataDir, fromVer, rec); err != nil {
 			logError("install.verification_failed", "version", rec.Version, "archive", rec.ArchivePath, "err", err)
@@ -1241,6 +1526,29 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 
 	switch runtime.GOOS {
 	case "darwin":
+		if fastPath && isPreparedWatcherActive(prepared) {
+			flushStart := time.Now()
+			if flushBeforeQuit != nil {
+				if err := flushBeforeQuit(); err != nil {
+					return fmt.Errorf("cannot save changes before updating: %w", err)
+				}
+			}
+			logInfo("install.flush_ok", "elapsed_ms", time.Since(flushStart).Milliseconds())
+			stRaw, _ := json.Marshal(installStageRecord{Path: prepared.Path, FromVersion: fromVer, Version: rec.Version})
+			return quitApp(func() error {
+				if err := os.WriteFile(stageRecordPath(dataDir), stRaw, 0o600); err != nil {
+					return err
+				}
+				if err := os.WriteFile(filepath.Join(prepared.Path, "relaunch"), []byte("1\n"), 0o600); err != nil {
+					_ = os.Remove(stageRecordPath(dataDir))
+					return err
+				}
+				_ = os.Remove(preparedRecordPath(dataDir))
+				logInfo("install.watcher_signaled_relaunch", "watcher_pid", prepared.WatcherPID, "stage", prepared.Path)
+				return nil
+			})
+		}
+
 		var bundle, stage string
 		if fastPath {
 			bundle, stage = prepared.Bundle, prepared.Path
@@ -1255,6 +1563,11 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 			if bundle, stage, err = buildMacStage(rec, isEn); err != nil {
 				return err
 			}
+		}
+		_ = os.Remove(filepath.Join(stage, "cancel"))
+		if err := os.WriteFile(filepath.Join(stage, "relaunch"), []byte("1\n"), 0o600); err != nil {
+			_ = os.RemoveAll(stage)
+			return err
 		}
 		scriptPath := filepath.Join(stage, "install.sh")
 
@@ -1273,7 +1586,7 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 		logInfo("install.flush_ok", "elapsed_ms", time.Since(flushStart).Milliseconds())
 
 		logFile, _ := os.OpenFile(installLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		cmd := exec.Command("/bin/sh", scriptPath, bundle, stage, fmt.Sprintf("%d", os.Getpid()), rec.Version)
+		cmd := exec.Command("/bin/sh", scriptPath, bundle, stage, fmt.Sprintf("%d", os.Getpid()), rec.Version, readyRecordPath(dataDir), preparedRecordPath(dataDir))
 		configureDetachedProcess(cmd)
 		if logFile != nil {
 			cmd.Stdout = logFile
@@ -1295,6 +1608,21 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 			}
 			return errors.New("请打开已下载的安装包完成更新")
 		}
+		if fastPath && isPreparedWatcherActive(prepared) {
+			if flushBeforeQuit != nil {
+				if err := flushBeforeQuit(); err != nil {
+					return fmt.Errorf("cannot save changes before updating: %w", err)
+				}
+			}
+			return quitApp(func() error {
+				if err := os.WriteFile(filepath.Join(prepared.Path, "relaunch"), []byte("1\n"), 0o600); err != nil {
+					return err
+				}
+				_ = os.Remove(preparedRecordPath(dataDir))
+				logInfo("install.watcher_signaled_relaunch", "watcher_pid", prepared.WatcherPID, "stage", prepared.Path)
+				return nil
+			})
+		}
 		if err := os.Chmod(rec.ArchivePath, 0o755); err != nil {
 			logError("install.chmod_failed", "err", err)
 			return err
@@ -1305,6 +1633,11 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 		}
 		scriptPath := filepath.Join(stage, "install.sh")
 		if err := os.WriteFile(scriptPath, []byte(linuxAppImageInstallerScript), 0o700); err != nil {
+			_ = os.RemoveAll(stage)
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(stage, "relaunch"), []byte("1\n"), 0o600); err != nil {
+			_ = os.RemoveAll(stage)
 			return err
 		}
 		if flushBeforeQuit != nil {
@@ -1314,13 +1647,11 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 			}
 		}
 		logFile, _ := os.OpenFile(installLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-		cmd := exec.Command("/bin/sh", scriptPath, target, rec.ArchivePath, fmt.Sprintf("%d", os.Getpid()))
+		cmd := exec.Command("/bin/sh", scriptPath, target, rec.ArchivePath, fmt.Sprintf("%d", os.Getpid()), stage, readyRecordPath(dataDir), preparedRecordPath(dataDir))
 		configureDetachedProcess(cmd)
 		if logFile != nil {
 			cmd.Stdout = logFile
 			cmd.Stderr = logFile
-		}
-		if logFile != nil {
 			defer logFile.Close()
 		}
 		err = startInstallerOnQuit(dataDir, cmd, quitApp)
@@ -1338,15 +1669,31 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 				return fmt.Errorf("cannot save changes before updating: %w", err)
 			}
 		}
+		// Mark relaunch on any active exit-watcher before launching the /UPDATE installer
+		// so both don't race to run NSIS. Restore if launch fails (e.g. UAC canceled).
+		relaunchMarker := ""
+		if fastPath && prepared.Path != "" {
+			relaunchMarker = filepath.Join(prepared.Path, "relaunch")
+			_ = os.WriteFile(relaunchMarker, []byte("1\n"), 0o600)
+		}
 		// Launch the silent updater BEFORE quitting so any UAC cancellation
 		// (only needed for legacy/machine-wide Program Files installs) keeps
 		// Block open and ready.
 		if err := launchWindowsUpdater(rec.ArchivePath); err != nil {
+			if relaunchMarker != "" {
+				_ = os.Remove(relaunchMarker)
+			}
 			logError("install.windows_launch_failed", "err", err)
 			return err
 		}
 		logInfo("install.windows_installer_launched", "path", rec.ArchivePath)
-		return quitApp(func() error { return nil })
+		return quitApp(func() error {
+			if fastPath {
+				disarmPreparedStage(prepared)
+				_ = os.Remove(preparedRecordPath(dataDir))
+			}
+			return nil
+		})
 	}
 
 	return errors.New("unsupported platform for automatic install")

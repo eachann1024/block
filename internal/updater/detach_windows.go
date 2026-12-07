@@ -17,9 +17,12 @@ import (
 func configureDetachedProcess(_ *exec.Cmd) {}
 
 const (
-	winCreateNoWindow  = 0x08000000
-	winDetachedProcess = 0x00000008
-	winSWHide          = 0
+	winCreateNoWindow       = 0x08000000
+	winDetachedProcess      = 0x00000008
+	winSWHide               = 0
+	winProcessSynchronize   = 0x00100000
+	winProcessTerminate     = 0x0001
+	winWaitTimeout          = 0x00000102
 )
 
 var (
@@ -27,6 +30,107 @@ var (
 	shellExecuteW = shell32DLL.NewProc("ShellExecuteW")
 	isUserAnAdmin = shell32DLL.NewProc("IsUserAnAdmin")
 )
+
+func isProcessAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	h, err := syscall.OpenProcess(winProcessSynchronize, false, uint32(pid))
+	if err != nil {
+		return false
+	}
+	defer syscall.CloseHandle(h)
+	ev, err := syscall.WaitForSingleObject(h, 0)
+	return err == nil && ev == winWaitTimeout
+}
+
+func stopWatcherProcess(pid int) {
+	if pid <= 0 {
+		return
+	}
+	h, err := syscall.OpenProcess(winProcessTerminate, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer syscall.CloseHandle(h)
+	_ = syscall.TerminateProcess(h, 0)
+}
+
+// armWindowsExitUpdater starts a hidden detached PowerShell watcher for
+// UAC-free per-user installs so closing or force-killing Block still applies
+// the verified update silently without reopening the app.
+func armWindowsExitUpdater(dataDir string, rec *VerifiedRecord) (preparedStageRecord, error) {
+	if rec == nil || !rec.InPlace || !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".exe") {
+		return preparedStageRecord{}, nil
+	}
+	params, needUAC := windowsUpdaterPlan()
+	if needUAC {
+		// Machine-wide installs need a UAC prompt; don't pop UAC unexpectedly after exit/kill.
+		return preparedStageRecord{}, nil
+	}
+	// Strip /UPDATE so NSIS runs silently (/S /D=...) without reopening Block.
+	silentParams := strings.TrimSpace(strings.Replace(params, " /UPDATE", "", 1))
+	if silentParams == "" {
+		silentParams = "/S"
+	}
+
+	stage := filepath.Join(updatesRoot(dataDir), "win-exit-stage")
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		return preparedStageRecord{}, err
+	}
+	_ = os.Remove(filepath.Join(stage, "cancel"))
+	_ = os.Remove(filepath.Join(stage, "relaunch"))
+
+	psScript := filepath.Join(stage, "watch.ps1")
+	body := fmt.Sprintf(`$ErrorActionPreference = 'SilentlyContinue'
+$parentPid = %d
+$stage = '%s'
+$installer = '%s'
+$readyFile = '%s'
+$preparedFile = '%s'
+$silentArgs = '%s'
+try { Wait-Process -Id $parentPid } catch {}
+if (Test-Path (Join-Path $stage 'cancel')) { exit 0 }
+if (Test-Path (Join-Path $stage 'relaunch')) { exit 0 }
+if (-not (Test-Path $installer)) { exit 0 }
+Remove-Item -Force -ErrorAction SilentlyContinue $readyFile, $preparedFile
+Start-Process -FilePath $installer -ArgumentList $silentArgs -WindowStyle Hidden
+`, os.Getpid(),
+		escapePSString(stage),
+		escapePSString(rec.ArchivePath),
+		escapePSString(readyRecordPath(dataDir)),
+		escapePSString(preparedRecordPath(dataDir)),
+		escapePSString(silentParams),
+	)
+	if err := os.WriteFile(psScript, []byte(body), 0o600); err != nil {
+		return preparedStageRecord{}, err
+	}
+
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", psScript)
+	cmd.Dir = stage
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: winCreateNoWindow | winDetachedProcess,
+	}
+	if err := cmd.Start(); err != nil {
+		return preparedStageRecord{}, fmt.Errorf("failed to start windows exit updater: %w", err)
+	}
+	watcherPID := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	return preparedStageRecord{
+		Path:        stage,
+		Bundle:      rec.ArchivePath,
+		Version:     rec.Version,
+		ArchivePath: rec.ArchivePath,
+		SHA256:      rec.SHA256,
+		ParentPID:   os.Getpid(),
+		WatcherPID:  watcherPID,
+	}, nil
+}
+
+func escapePSString(s string) string {
+	return strings.ReplaceAll(s, "'", "''")
+}
 
 // launchWindowsUpdater starts the NSIS setup executable completely silently
 // (/S /UPDATE). Per-user and writable installations update directly with zero

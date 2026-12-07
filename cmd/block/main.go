@@ -657,6 +657,9 @@ func main() {
 		ws.StopExternalSync()
 		modals.SetAppQuitting(true)
 		ws.FlushWindowBounds()
+		if u := ws.Updater(); u != nil && u.Snapshot().Status == updater.StatusReady {
+			ws.RecordLastUpdatedFrom(updater.CurrentVersion())
+		}
 		ws.FlushPendingState()
 		ws.AI().Flush()
 		ws.MarkCleanExit()

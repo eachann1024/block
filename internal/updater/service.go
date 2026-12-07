@@ -1432,16 +1432,20 @@ func (s *Service) InstallNow() {
 		}, s.cfg.QuitApp)
 
 		if err != nil {
+			rearm := false
 			s.mu.Lock()
 			s.installRunning = false
 			if errors.Is(err, errStagedIntegrity) {
 				_ = os.Remove(readyRecordPath(dataDir))
+				discardPreparedStage(dataDir)
 				s.readyRecord = nil
 				s.status = StatusError
 			} else if _, ok := os.Stat(rec.ArchivePath); ok == nil {
 				s.status = StatusReady
+				rearm = rec.InPlace
 			} else {
 				_ = os.Remove(readyRecordPath(dataDir))
+				discardPreparedStage(dataDir)
 				s.readyRecord = nil
 				s.status = StatusError
 			}
@@ -1449,6 +1453,11 @@ func (s *Service) InstallNow() {
 			s.lastErrorSanitized = sanitizeDiagString(err.Error(), dataDir)
 			s.mu.Unlock()
 			s.notify()
+			if rearm {
+				go func(dir string, r VerifiedRecord) {
+					_ = PrepareInstall(dir, &r, true)
+				}(dataDir, rec)
+			}
 		}
 	}()
 }
