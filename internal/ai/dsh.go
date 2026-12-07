@@ -22,11 +22,105 @@ func dshVersion(ctx context.Context) (string, error) {
 }
 
 func dshCredentialError() error {
-	return errors.New(theme.Tr("请为 Block 的启动环境设置 DEEPSEEK_API_KEY。", "Set DEEPSEEK_API_KEY in Block's launch environment."))
+	return errors.New(theme.Tr("dsh 还没有登录：请先在 dsh 里登录 DeepSeek 账号，或设置 DEEPSEEK_API_KEY。", "dsh is not signed in: sign in to DeepSeek in dsh, or set DEEPSEEK_API_KEY."))
 }
 
-func dshCLIArgs(settingsDir string, nativeTools bool) ([]string, error) {
-	if platformLookupEnv("DEEPSEEK_API_KEY") == "" {
+const (
+	dshProviderAPIKey  = "deepseek-official"
+	dshProviderAccount = "deepseek-account"
+)
+
+// dshAuth is what dsh itself would find: the key from the launch environment,
+// $DSH_HOME/.env or the credentials file, or a signed-in DeepSeek account.
+type dshAuth struct {
+	envKey          string // value to pass as DEEPSEEK_API_KEY; empty when dsh reads the key itself
+	credentialsPath string // the user's $DSH_HOME/.credentials.yaml, when it exists
+	storedKey       bool
+	account         bool
+}
+
+func (a dshAuth) ready() bool { return a.envKey != "" || a.storedKey || a.account }
+
+func (a dshAuth) provider() string {
+	if a.envKey != "" || a.storedKey || !a.account {
+		return dshProviderAPIKey
+	}
+	return dshProviderAccount
+}
+
+func userDshHome() string {
+	if v := platformLookupEnv("DSH_HOME"); v != "" {
+		return v
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(home, ".dsh")
+}
+
+// yamlKeyLine matches a mapping key line such as `  DEEPSEEK_API_KEY: ...`, quoted or not.
+func yamlKeyLine(line, key string) bool {
+	t := strings.TrimSpace(line)
+	for _, q := range []string{"", `"`, "'"} {
+		if strings.HasPrefix(t, q+key+q+":") {
+			return true
+		}
+	}
+	return false
+}
+
+func resolveDshAuth() dshAuth {
+	var auth dshAuth
+	auth.envKey = platformLookupEnv("DEEPSEEK_API_KEY")
+	home := userDshHome()
+	if home == "" {
+		return auth
+	}
+	if auth.envKey == "" {
+		if data, err := os.ReadFile(filepath.Join(home, ".env")); err == nil {
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimPrefix(strings.TrimSpace(line), "export ")
+				name, value, ok := strings.Cut(line, "=")
+				if ok && strings.TrimSpace(name) == "DEEPSEEK_API_KEY" {
+					auth.envKey = strings.Trim(strings.TrimSpace(value), `"'`)
+				}
+			}
+		}
+	}
+	path := filepath.Join(home, ".credentials.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return auth
+	}
+	auth.credentialsPath = path
+	section := ""
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+		if line == "" || strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		if line[0] != ' ' && line[0] != '\t' {
+			section, _, _ = strings.Cut(strings.TrimSpace(line), ":")
+			continue
+		}
+		switch section {
+		case "refs":
+			if yamlKeyLine(line, "DEEPSEEK_API_KEY") {
+				auth.storedKey = true
+			}
+		case "records":
+			if yamlKeyLine(line, "deepseek-account-platform/default") {
+				auth.account = true
+			}
+		}
+	}
+	return auth
+}
+
+func yamlQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+func dshCLIArgs(settingsDir string, nativeTools bool, auth dshAuth) ([]string, error) {
+	if !auth.ready() {
 		return nil, dshCredentialError()
 	}
 
@@ -45,6 +139,16 @@ func dshCLIArgs(settingsDir string, nativeTools bool) ([]string, error) {
 		} {
 			fmt.Fprintf(&patch, "- id: %s\n  disabled: true\n", id)
 		}
+		// The text-only profile runs under a private DSH_HOME, so point it at the
+		// user's own sign-in instead of an empty store.
+		if auth.credentialsPath != "" {
+			fmt.Fprintf(&patch, "- insert:\n    - id: credentials\n      name: '@deepseek-ai/dsh-credentials-local'\n      config:\n        path: %s\n        watch: false\n", yamlQuote(auth.credentialsPath))
+			if auth.provider() == dshProviderAccount {
+				patch.WriteString("    - id: authorization\n      name: '@deepseek-ai/dsh-authorization'\n")
+				patch.WriteString("    - id: deepseek-account\n      name: '@deepseek-ai/dsh-deepseek-account'\n")
+				patch.WriteString("    - id: llm-deepseek-account\n      name: '@deepseek-ai/dsh-llm-deepseek-account'\n")
+			}
+		}
 	}
 	path := filepath.Join(settingsDir, "block-dsh.yaml")
 	if err := os.WriteFile(path, []byte(patch.String()), 0o600); err != nil {
@@ -53,7 +157,7 @@ func dshCLIArgs(settingsDir string, nativeTools bool) ([]string, error) {
 	return []string{"--profile", profile, "--patch", path}, nil
 }
 
-func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin io.Writer, dir, prompt, modelName string) error {
+func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin io.Writer, dir, prompt, modelName, provider string) error {
 	nativeTools := turn.nativeTools
 	var session [16]byte
 	if _, err := rand.Read(session[:]); err != nil {
@@ -210,12 +314,16 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 			case "turn/end":
 				var data struct {
 					Reason struct {
-						Kind  string
-						Error any
+						Kind   string
+						Error  any
+						Reason struct{ Reason string }
 					}
 				}
 				if err := json.Unmarshal(event.Data, &data); err != nil {
 					return err
+				}
+				if data.Reason.Reason.Reason == "deepseek-account/signed-out" {
+					return errors.New(theme.Tr("DeepSeek 账号登录已失效，请在 dsh 里重新登录。", "Your DeepSeek sign-in has expired. Sign in again in dsh."))
 				}
 				if data.Reason.Kind != "completed" {
 					detail := rpcErrorMessage(data.Reason.Error)
@@ -236,7 +344,7 @@ func (c *Controller) streamDsh(turn *assistantTurn, scanner *lineReader, stdin i
 	if modelName == "" || modelName == "default" {
 		modelName = "deepseek-flash"
 	}
-	config := map[string]any{"cwd": dir, "provider": "deepseek-official", "model": modelName}
+	config := map[string]any{"cwd": dir, "provider": provider, "model": modelName}
 	if nativeTools {
 		config["approvalRequests"] = true
 	}

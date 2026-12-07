@@ -323,7 +323,7 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 		if err != nil {
 			return BackendStatus{State: BackendStateError, Message: err.Error()}
 		}
-		if platformLookupEnv("DEEPSEEK_API_KEY") == "" {
+		if !resolveDshAuth().ready() {
 			return BackendStatus{State: BackendStateUnauth, Version: ver, Message: dshCredentialError().Error()}
 		}
 		return BackendStatus{State: BackendStateReady, Version: ver}
@@ -1891,6 +1891,7 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 	}
 
 	var args, extraEnv []string
+	var dsh dshAuth
 	switch kind {
 	case model.BackendClaude:
 		mcpCfg, _ := json.Marshal(map[string]any{
@@ -1927,7 +1928,8 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 		args = []string{"-c", config, "-c", fmt.Sprintf("features.shell_tool=%t", turn.nativeTools), "app-server"}
 
 	case model.BackendDsh:
-		args, err = dshCLIArgs(dir, turn.nativeTools)
+		dsh = resolveDshAuth()
+		args, err = dshCLIArgs(dir, turn.nativeTools, dsh)
 		if err != nil {
 			return err
 		}
@@ -1970,13 +1972,15 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 		cmd.Env = append(cmd.Env, "BLOCK_MCP_TOKEN="+bridge.token)
 	}
 	if kind == model.BackendDsh {
-		if strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
-			if key := platformLookupEnv("DEEPSEEK_API_KEY"); key != "" {
-				cmd.Env = append(envWithout(cmd.Env, "DEEPSEEK_API_KEY"), "DEEPSEEK_API_KEY="+key)
-			}
+		if dsh.envKey != "" && strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
+			cmd.Env = append(envWithout(cmd.Env, "DEEPSEEK_API_KEY"), "DEEPSEEK_API_KEY="+dsh.envKey)
 		}
 		if !turn.nativeTools {
-			cmd.Env = append(cmd.Env, "DSH_HOME="+filepath.Join(dir, "dsh-home"))
+			cmd.Env = append(envWithout(cmd.Env, "DSH_HOME"), "DSH_HOME="+filepath.Join(dir, "dsh-home"))
+		} else if strings.TrimSpace(os.Getenv("DSH_HOME")) == "" {
+			if home := platformLookupEnv("DSH_HOME"); home != "" {
+				cmd.Env = append(cmd.Env, "DSH_HOME="+home)
+			}
 		}
 	}
 
@@ -2008,7 +2012,7 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 	case model.BackendCodex:
 		err = c.streamCodex(turn, scanner, stdin, workDir, prompt, modelName)
 	case model.BackendDsh:
-		err = c.streamDsh(turn, scanner, stdin, workDir, prompt, modelName)
+		err = c.streamDsh(turn, scanner, stdin, workDir, prompt, modelName, dsh.provider())
 	case model.BackendAgy:
 		err = c.streamAgy(turn, scanner, stdin, workDir, prompt, modelName, bridge)
 	case model.BackendClaude, model.BackendPi:
