@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T08:46:48.057Z",
+  "updated_at": "2026-12-07T10:38:53.304Z",
   "latest_version": "1.0.1054",
   "latest_tag": "v1.0.1054",
   "releases": [
@@ -686,16 +686,33 @@
       "tag": "v1.0.1031",
       "published_at": "2026-12-04T11:57:22Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1031",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
         "improvements": [
           "提示条：操作按钮现在与右侧关闭按钮对齐。",
-          "搜索：结果现在以紧凑列表和预览并排显示，预览会展示完整命中行及行号。独立搜索窗口已移除底栏，并可从输入框四周拖动。"
+          "搜索：结果现在以紧凑列表和预览并排显示，预览会展示完整命中行及行号。独立搜索窗口已移除底栏，并可从输入框四周拖动。",
+          "搜索弹窗：背景遮罩改为系统式模糊效果，未输入时显示空状态图和 Tab 范围提示，输入框提示也已缩短。",
+          "文件树：删除笔记后会显示撤销操作，也可以在文件树中按 Cmd+Z 撤销删除。",
+          "全局通知：操作按钮现在显示在右下角。",
+          "搜索弹窗：未输入内容时不再留白；无搜索结果时会显示一行提示，按回车可搜索所有笔记本。快捷键栏已移除，弹窗位置上移至距顶部 18% 处。",
+          "搜索弹窗：放大镜图标已移入玻璃外壳下方的输入框胶囊内。",
+          "标题栏：现在会显示更新进度，并提供重启入口。",
+          "标题栏：Windows 标题栏按钮改为自绘胶囊形样式，替代系统方形按钮。",
+          "插件商店：支持并行安装插件，安装后默认启用，并兼容带 PAX 头的插件包。",
+          "插件商店：block-file-icons 已重新上架，并回到推荐轮播首位。",
+          "插件接口：卸载插件时会保留其自定义图标数据，插件也可以设置文件图标或清除全部笔记本的图标。"
         ],
-        "fixes": [],
+        "fixes": [
+          "窗口按钮：窗口按钮现已移入纸面卡片并与顶栏胶囊对齐，AI 面板停靠右侧时会自动让位。",
+          "编辑器：属性块不再显示空白顶栏。Windows 中文界面改用微软雅黑 UI，代码字体也补充了中文后备字体。",
+          "编辑器：长文档和批注栏向上滚动时，不再因高度测量补偿而中断平滑滚动。",
+          "AI 对话与插件：在 Windows 上后台调用 AI 命令行工具和插件命令时，不再显示命令提示符窗口。",
+          "侧边栏：重命名输入行的边距、箭头和图标盒现在与普通行对齐，切换时不再抖动。",
+          "侧边栏：重命名输入行的行高现在与普通行一致，文字不再上下跳动。"
+        ],
         "other": []
       },
       "en": {
@@ -703,9 +720,26 @@
         "new": [],
         "improvements": [
           "Notice Bar: Action buttons now align with the close button at the right edge.",
-          "Search: Results now appear in a compact list beside a preview showing the full matching line and its line number. The standalone window no longer has a footer and can be dragged from around the input field."
+          "Search: Results now appear in a compact list beside a preview showing the full matching line and its line number. The standalone window no longer has a footer and can be dragged from around the input field.",
+          "Search dialog: The backdrop now uses system-style blur, and the empty search state shows an illustration and a Tab scope hint; the input placeholder is shorter.",
+          "File Tree: Deleting a note now shows an undo action, and Cmd+Z in the file tree can undo the deletion.",
+          "Notifications: Action buttons in global notifications now appear in the bottom right.",
+          "Search dialog: The dialog no longer leaves a blank area when the query is empty. When there are no results, it shows a one-line prompt, and pressing Enter searches all notebooks. The shortcut bar has been removed, and the dialog is positioned 18% from the top.",
+          "Search dialog: The magnifying glass icon now sits inside the input pill beneath the glass shell.",
+          "Title Bar: The title bar now shows update progress and provides a restart entry.",
+          "Title Bar: Windows title bar buttons now use a custom pill shape instead of the system’s square buttons.",
+          "Plugin Store: Plugins can now be installed in parallel, are enabled by default after installation, and support packages with PAX headers.",
+          "Plugin Store: block-file-icons is available again and now appears first in the featured carousel.",
+          "Plugin API: Uninstalling a plugin now preserves its custom icon data, and plugins can set file icons or clear icons across all notebooks."
         ],
-        "fixes": [],
+        "fixes": [
+          "Window Controls: The window buttons now sit inside the paper card, align with the top bar capsule, and make room when the AI panel is docked on the right.",
+          "Editor: Property blocks no longer display an empty top bar. Windows uses Microsoft YaHei UI for Chinese interface text and includes a Chinese fallback font for code.",
+          "Editor: Height measurement compensation no longer interrupts smooth upward scrolling in long documents or the comments pane.",
+          "AI Chat and Plugins: Background calls to AI command line tools and plugin commands no longer show a command prompt window on Windows.",
+          "Sidebar: The rename input row now aligns its margins, arrow, and icon box with regular rows, preventing jitter when switching.",
+          "Sidebar: The rename input row now matches the height of regular rows, preventing text from shifting vertically."
+        ],
         "other": []
       },
       "assets": []
