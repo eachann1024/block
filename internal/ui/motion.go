@@ -146,7 +146,7 @@ func TreeDrawerProgress(el ui.Element, key string, expanded bool) (float32, bool
 		p = 1
 	}
 	if settled || almostZero(p-target, 0.001) {
-		return target, settled
+		return target, true
 	}
 	return p, false
 }
@@ -291,13 +291,13 @@ func SettingsDrawerGenieTransition() ui.ElementTransition {
 }
 
 // SpringPanelTo animates a layout scalar (such as handle-safe editor insets)
-// smoothly on SpringPanel, snapping immediately under tests or within 0.25 DIP.
+// smoothly on SpringPanel, snapping immediately under tests or once settled.
 func SpringPanelTo(el ui.Element, key string, target float32) float32 {
 	if testing.Testing() {
 		return target
 	}
 	v := el.AnimateTo(key, target, SpringPanel)
-	if almostZero(v-target, 0.25) {
+	if el.Settled(key) || almostZero(v-target, 0.05) {
 		return target
 	}
 	return v
@@ -318,31 +318,42 @@ func ScrimFadeTransition() ui.ElementTransition {
 	}
 }
 
-// CascadeRowTransition reveals a row in parallel with its siblings.
-func CascadeRowTransition(_ int) ui.ElementTransition {
-	return rowRevealTransition(true)
+// CascadeRowTransition reveals a row with a light staggered delay by index.
+func CascadeRowTransition(idx int) ui.ElementTransition {
+	return rowRevealTransition(idx, true)
 }
 
-// TreeRevealTransition reveals expanded tree rows together.
-func TreeRevealTransition(_ int) ui.ElementTransition {
-	return rowRevealTransition(true)
+// TreeRevealTransition reveals expanded tree rows with a light staggered delay.
+func TreeRevealTransition(idx int) ui.ElementTransition {
+	return rowRevealTransition(idx, true)
 }
 
-// CascadeItemTransition reveals an item without collapsing its layout slot.
-func CascadeItemTransition(_ int, _ bool) ui.ElementTransition {
-	return rowRevealTransition(false)
+// CascadeItemTransition reveals an item with a light staggered delay without collapsing its layout slot.
+func CascadeItemTransition(idx int, _ bool) ui.ElementTransition {
+	return rowRevealTransition(idx, false)
 }
 
-func rowRevealTransition(collapse bool) ui.ElementTransition {
+func rowRevealTransition(idx int, collapse bool) ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
+	if idx < 0 {
+		idx = 0
+	} else if idx > 8 {
+		idx = 8
+	}
+	anim := ui.Animation{
+		Duration: 120 * time.Millisecond,
+		Ease:     motionEase,
+		Delay:    time.Duration(idx) * 16 * time.Millisecond,
+	}
 	return ui.ElementTransition{
-		Duration:     100 * time.Millisecond,
-		Ease:         motionEase,
+		Animation:    &anim,
 		ExitDuration: 70 * time.Millisecond,
+		ExitEase:     motionEase,
+		ExitDelay:    -1,
 		Position:     true,
-		Enter:        &ui.Motion{Opacity: 0.15, Collapse: collapse},
+		Enter:        &ui.Motion{Opacity: 0.01, Collapse: collapse},
 		Exit:         &ui.Motion{Opacity: 0, Collapse: collapse},
 	}
 }
@@ -373,7 +384,7 @@ func ModalSpringTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{Y: -4, Scale: 0.98, Opacity: 0},
+		Enter:        &ui.Motion{Y: -4, Scale: 0.98, Opacity: 0.01},
 		Exit:         &ui.Motion{Y: -3, Scale: 0.99, Opacity: 0},
 	}
 }
@@ -450,7 +461,7 @@ func PopoverSpringTransitionDir(dx, dy float32) ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{X: dx, Y: dy, Scale: 0.96, Opacity: 0, Flip: true},
+		Enter:        &ui.Motion{X: dx, Y: dy, Scale: 0.96, Opacity: 0.01, Flip: true},
 		Exit:         &ui.Motion{X: dx * 0.5, Y: dy * 0.5, Scale: 0.98, Opacity: 0, Flip: true},
 	}
 }
@@ -471,7 +482,7 @@ func TooltipFadeTransition() ui.ElementTransition {
 		ExitDuration: 90 * time.Millisecond,
 		Ease:         motionEase,
 		Colors:       true,
-		Enter:        &ui.Motion{Opacity: 0},
+		Enter:        &ui.Motion{Opacity: 0.01},
 		Exit:         &ui.Motion{Opacity: 0},
 	}
 }
@@ -488,7 +499,7 @@ func OutlinePopoverTransition() ui.ElementTransition {
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{X: 6, Opacity: 0},
+		Enter:        &ui.Motion{X: 6, Opacity: 0.01},
 		Exit:         &ui.Motion{X: 4, Opacity: 0},
 	}
 }
@@ -642,8 +653,10 @@ func CarouselArtParallaxTransition(dir int) ui.ElementTransition {
 	return ui.ElementTransition{
 		Duration:     420 * time.Millisecond,
 		Ease:         treeDrawerEase,
-		ExitDuration: -1,
+		ExitDuration: 240 * time.Millisecond,
+		ExitEase:     ui.CubicBezier(0.32, 0, 0.2, 1),
 		Enter:        &ui.Motion{X: 22 * d, Scale: 0.96, Opacity: 0.01},
+		Exit:         &ui.Motion{X: -22 * d, Scale: 0.96, Opacity: 0},
 	}
 }
 

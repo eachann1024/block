@@ -36,3 +36,4 @@ debug*
 *.debug
 *.trace
 __pycache__/
+/.ai-map.md

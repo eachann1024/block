@@ -135,7 +135,7 @@ func SettingsRow(c *ui.Context, label string, control func()) ui.Element {
 	pal := theme.Ocean()
 	return SettingsRowFrame(ui.Row(c)).Justify(ui.SpaceBetween).Children(func() {
 		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
-			TextColor(pal.Text).SingleLine().Shrink(0)
+			TextColor(pal.Text).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
 		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
 	})
 }

@@ -462,6 +462,21 @@ func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.E
 	return root
 }
 
+type iconAnimState struct {
+	engaged    bool
+	gen        uint32
+	restFill   ui.Color
+	restShade  ui.Color
+	restLine   ui.Color
+	restDetail ui.Color
+	restAccent ui.Color
+}
+
+type iconColorChannelKey struct {
+	slot string
+	gen  uint32
+}
+
 // DrawAnimated renders a 5-layer icon whose geometry stays fixed while its semantic
 // layers light up in staggered Ocean-blue order on active/hover and fade back together.
 func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColors, active bool) ui.Element {
@@ -471,9 +486,70 @@ func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColo
 	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
 	root := ui.Box(c).Size(size, size).Shrink(0)
 
+	lit := active && colors.Lit
+	state := ui.Local(root, "icoAnimState", func() iconAnimState { return iconAnimState{} })
+	if state != nil && !state.engaged && !lit {
+		root.Children(func() {
+			if colors.Fill.A > 0 && layers.fill != nil {
+				ui.Icon(c, layers.fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
+			}
+			if colors.Shade.A > 0 && layers.shade != nil {
+				ui.Icon(c, layers.shade).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Shade)
+			}
+			if colors.Line.A > 0 && layers.line != nil {
+				ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
+			}
+			if colors.Detail.A > 0 && layers.detail != nil {
+				ui.Icon(c, layers.detail).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Detail)
+			}
+			if colors.Accent.A > 0 && layers.accent != nil {
+				ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
+			}
+		})
+		return root
+	}
+
+	var gen uint32
+	if state != nil {
+		if !state.engaged && lit {
+			restChanged := state.restFill != colors.Fill ||
+				state.restShade != colors.Shade ||
+				state.restLine != colors.Line ||
+				state.restDetail != colors.Detail ||
+				state.restAccent != colors.Accent
+			if restChanged {
+				state.gen++
+				state.restFill = colors.Fill
+				state.restShade = colors.Shade
+				state.restLine = colors.Line
+				state.restDetail = colors.Detail
+				state.restAccent = colors.Accent
+			}
+			state.engaged = true
+			gen = state.gen
+			if layers.fill != nil {
+				root.AnimateColor(iconColorChannelKey{"icoFill", gen}, colors.Fill, IconFadeOut)
+			}
+			if layers.shade != nil {
+				root.AnimateColor(iconColorChannelKey{"icoShade", gen}, colors.Shade, IconFadeOut)
+			}
+			if layers.line != nil {
+				root.AnimateColor(iconColorChannelKey{"icoLine", gen}, colors.Line, IconFadeOut)
+			}
+			if layers.detail != nil {
+				root.AnimateColor(iconColorChannelKey{"icoDetail", gen}, colors.Detail, IconFadeOut)
+			}
+			if layers.accent != nil {
+				root.AnimateColor(iconColorChannelKey{"icoAcc", gen}, colors.Accent, IconFadeOut)
+			}
+		} else {
+			gen = state.gen
+		}
+	}
+
 	fillTarget, shadeTarget, lineTarget, detailTarget, accTarget := colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent
 	fillAnim, shadeAnim, lineAnim, detailAnim, accAnim := IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut
-	if active && colors.Lit {
+	if lit {
 		fillTarget = colors.LitFill
 		shadeTarget = colors.LitShade
 		detailTarget = colors.LitDetail
@@ -485,20 +561,44 @@ func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColo
 	}
 
 	var fillCol, shadeCol, lineCol, detailCol, accCol ui.Color
+	allSettled := true
+	fillKey := iconColorChannelKey{"icoFill", gen}
+	shadeKey := iconColorChannelKey{"icoShade", gen}
+	lineKey := iconColorChannelKey{"icoLine", gen}
+	detailKey := iconColorChannelKey{"icoDetail", gen}
+	accKey := iconColorChannelKey{"icoAcc", gen}
 	if layers.fill != nil {
-		fillCol = root.AnimateColor("icoFill", fillTarget, fillAnim)
+		fillCol = root.AnimateColor(fillKey, fillTarget, fillAnim)
+		if !root.Settled(fillKey) {
+			allSettled = false
+		}
 	}
 	if layers.shade != nil {
-		shadeCol = root.AnimateColor("icoShade", shadeTarget, shadeAnim)
+		shadeCol = root.AnimateColor(shadeKey, shadeTarget, shadeAnim)
+		if !root.Settled(shadeKey) {
+			allSettled = false
+		}
 	}
 	if layers.line != nil {
-		lineCol = root.AnimateColor("icoLine", lineTarget, lineAnim)
+		lineCol = root.AnimateColor(lineKey, lineTarget, lineAnim)
+		if !root.Settled(lineKey) {
+			allSettled = false
+		}
 	}
 	if layers.detail != nil {
-		detailCol = root.AnimateColor("icoDetail", detailTarget, detailAnim)
+		detailCol = root.AnimateColor(detailKey, detailTarget, detailAnim)
+		if !root.Settled(detailKey) {
+			allSettled = false
+		}
 	}
 	if layers.accent != nil {
-		accCol = root.AnimateColor("icoAcc", accTarget, accAnim)
+		accCol = root.AnimateColor(accKey, accTarget, accAnim)
+		if !root.Settled(accKey) {
+			allSettled = false
+		}
+	}
+	if state != nil && !lit && allSettled {
+		state.engaged = false
 	}
 
 	root.Children(func() {

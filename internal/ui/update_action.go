@@ -184,10 +184,13 @@ func renderUpdateIdleSurface(
 	glyphSize := theme.StoreUpdateGlyphSize
 	discCol := fg.Alpha(0.22)
 	btn.Children(func() {
-		drawUpdateGlyph(c, glyphSize, discCol, fg, lift)
-		ui.Text(c, opts.Label).
-			FontSize(fontSize).FixedLineHeight(lineHeight).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		ui.Row(c.Key("update-idle-content")).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.Center).
+			Transition(PanelContentSwapTransition()).Children(func() {
+			drawUpdateGlyph(c, glyphSize, discCol, fg, lift)
+			ui.Text(c, opts.Label).
+				FontSize(fontSize).FixedLineHeight(lineHeight).
+				FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		})
 	})
 }
 
@@ -202,14 +205,14 @@ func renderUpdateProgressSurface(
 ) {
 	now := c.Now()
 	target := computeFastUpdateTarget(opts.Progress, opts.StartedAt, now, opts.Done)
-	if opts.Updating && !opts.Done && !testing.Testing() {
-		c.After(45 * time.Millisecond)
-	}
 	shown := target
 	if !testing.Testing() {
 		shown = btn.AnimateTo("upProg", target, updateProgressAnim)
 	}
 	shown = min(max(shown, 0.06), 1)
+	if opts.Updating && !opts.Done && !testing.Testing() && shown < 0.99 {
+		c.After(updateFastAnimMs * time.Millisecond)
+	}
 	pct := int(math.Round(float64(shown * 100)))
 	if opts.Done {
 		pct = 100
@@ -302,23 +305,26 @@ func renderUpdateProgressSurface(
 	})
 
 	btn.Children(func() {
-		if opts.Done {
-			icons.Draw(c, icons.Check, checkSize, pal.MinimalIconColors(textCol))
-			if opts.DoneLabel != "" {
-				ui.Text(c, opts.DoneLabel).
+		ui.Row(c.Key("update-prog-content")).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).
+			Transition(PanelContentSwapTransition()).Children(func() {
+			if opts.Done {
+				icons.Draw(c, icons.Check, checkSize, pal.MinimalIconColors(textCol))
+				if opts.DoneLabel != "" {
+					ui.Text(c, opts.DoneLabel).
+						FontSize(fontSize).FixedLineHeight(lineHeight).
+						FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
+				}
+				return
+			}
+			if opts.BusyLabel != "" {
+				ui.Text(c, opts.BusyLabel).
 					FontSize(fontSize).FixedLineHeight(lineHeight).
 					FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 			}
-			return
-		}
-		if opts.BusyLabel != "" {
-			ui.Text(c, opts.BusyLabel).
+			ui.Text(c, fmt.Sprintf("%d%%", pct)).Font("monospace").
 				FontSize(fontSize).FixedLineHeight(lineHeight).
 				FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
-		}
-		ui.Text(c, fmt.Sprintf("%d%%", pct)).Font("monospace").
-			FontSize(fontSize).FixedLineHeight(lineHeight).
-			FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
+		})
 	})
 }
 

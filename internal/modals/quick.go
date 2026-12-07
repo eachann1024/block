@@ -2030,10 +2030,11 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	q.scheduleSyncActiveSlot()
 
 	if notice != "" {
-		noticeRow := ui.Row(c.Key("quick-notice")).Absolute().Right(theme.Space16).Bottom(theme.Space16).MaxWidth(360).PaddingX(theme.Space12).
+		noticeRow := ui.Row(c.Key("quick-notice")).Absolute().Right(theme.Space16).Bottom(theme.Space16).
+			MaxWidth(min(360, max(winW-2*theme.Space16, 1))).PaddingX(theme.Space12).
 			AlignItems(ui.Center).Transition(internalui.TooltipFadeTransition())
 		if glassShell {
-			noticeRow.MaxWidth(min(360, max(winW-2*theme.Space16, 1))).MinHeight(theme.HeightCompact).Padding(theme.Space6, theme.Space12)
+			noticeRow.MinHeight(theme.HeightCompact).Padding(theme.Space6, theme.Space12)
 			internalui.FloatingSurface(noticeRow, internalui.FloatingTooltip)
 		} else {
 			noticeRow.Height(30)
@@ -2044,7 +2045,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			if glassShell {
 				text.MinWidth(0).MaxLines(3).Ellipsis("…")
 			} else {
-				text.SingleLine()
+				text.MinWidth(0).SingleLine().Ellipsis("…")
 			}
 		})
 		internalui.ApplyUIFontFeatures(noticeRow)

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -258,6 +259,7 @@ type skinPaletteCacheKey struct {
 var (
 	skinMu           sync.RWMutex
 	activeSkin       *ThemeSkinSpec
+	activeSkinFlag   atomic.Bool
 	activeSkinOwner  string
 	skinPaletteCache map[skinPaletteCacheKey]Palette
 )
@@ -271,6 +273,7 @@ func SetActiveSkin(pluginID string, spec *ThemeSkinSpec) {
 	cp := cloneThemeSkinSpec(spec)
 	skinMu.Lock()
 	activeSkin = cp
+	activeSkinFlag.Store(true)
 	activeSkinOwner = strings.TrimSpace(pluginID)
 	skinPaletteCache = nil
 	skinMu.Unlock()
@@ -285,6 +288,7 @@ func ClearActiveSkin(pluginID string) {
 	changed := false
 	if activeSkin != nil && (owner == "" || activeSkinOwner == owner) {
 		activeSkin = nil
+		activeSkinFlag.Store(false)
 		activeSkinOwner = ""
 		skinPaletteCache = nil
 		changed = true
@@ -304,9 +308,7 @@ func ActiveSkin() *ThemeSkinSpec {
 
 // skinActive reports whether a theme skin is active without cloning it.
 func skinActive() bool {
-	skinMu.RLock()
-	defer skinMu.RUnlock()
-	return activeSkin != nil
+	return activeSkinFlag.Load()
 }
 
 // IsSkinActive reports whether a theme skin is currently active.
@@ -376,10 +378,25 @@ func ActiveDisplayFont() string {
 	return strings.TrimSpace(activeSkin.Fonts.Display)
 }
 
+func normalizeSurface(surface string) string {
+	switch surface {
+	case "", "paper", "chrome":
+		return surface
+	default:
+		return strings.ToLower(strings.TrimSpace(surface))
+	}
+}
+
 // ApplySkinPalette overlays the currently active theme skin onto base for surface
 // ("paper", "chrome", or ""). When no skin is active, base is returned unchanged.
 func ApplySkinPalette(base Palette, surface string) Palette {
-	normSurface := strings.ToLower(strings.TrimSpace(surface))
+	if !activeSkinFlag.Load() {
+		return base
+	}
+	return applySkinPaletteNormalized(base, normalizeSurface(surface))
+}
+
+func applySkinPaletteNormalized(base Palette, normSurface string) Palette {
 	skinMu.RLock()
 	skin := activeSkin
 	if skin == nil {

@@ -56,6 +56,7 @@ type Workspace struct {
 	wasSidebarDocked        bool
 	wasInSettings           bool
 	wasAIImmersive          bool
+	wasFullWindowStage      bool
 	chatDockP               float32 // docked AI slot reveal progress last frame; render goroutine only
 	zoomPct                 int
 	appZoomPct              int
@@ -7160,6 +7161,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
+		w.mu.Lock()
+		w.wasFullWindowStage = true
+		w.mu.Unlock()
 		blockui.ClearWebViewHoles()
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
@@ -7180,6 +7184,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	// Full-window Page History stage covers the entire window when active.
 	if w.IsPageHistoryOpen() {
+		w.mu.Lock()
+		w.wasFullWindowStage = true
+		w.mu.Unlock()
 		blockui.ClearWebViewHoles()
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
@@ -7260,6 +7267,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 	activeStage := w.activePluginStage()
 	if activeStage != nil && activeStage.FullWindow {
+		w.mu.Lock()
+		w.wasFullWindowStage = true
+		w.mu.Unlock()
 		c.Key("workspace-root")
 		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
 		blockui.Probe(root, "workspace-root")
@@ -7301,7 +7311,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.sidebarPinned = false
 	}
 	aiImmersiveNow := layout.ChatFullscreen && !inSettingsNow
-	exitedAIImmersive := w.wasAIImmersive && !aiImmersiveNow
+	exitedAIImmersive := (w.wasAIImmersive && !aiImmersiveNow) || w.wasFullWindowStage
+	w.wasFullWindowStage = false
 	autoYielded := w.wasInSettings == inSettingsNow &&
 		w.wasSidebarDocked && layout.SidebarYielded && !layout.SidebarDrawer && !aiImmersiveNow
 	w.wasSidebarDocked = layout.SidebarDocked
@@ -7855,33 +7866,36 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						glassTopFn = func() { RenderGlassSidebarHeader(c, tbProps) }
 						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", dockedSidebarWidth) }
 					}
-					if !layout.SidebarDrawer {
-						blockui.DockPanelGapSnap(c, "docked-sidebar-slot", layout.SidebarDocked, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
-							if inSettings {
-								settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
-									Transition(blockui.PanelContentSwapTransition())
-								if glassShell {
-									blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
-								}
-								settingsSbWrap.Children(func() {
-									if glassShell {
-										glassBrandFn()
-										glassTopFn()
-										ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-											w.modals.RenderSettingsSidebar(c, false, nil)
-										})
-									} else {
-										w.modals.RenderSettingsSidebar(c, false, nil)
-									}
-								})
-							} else {
-								ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
-									Transition(blockui.PanelContentSwapTransition()).Children(func() {
-									w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
-								})
+					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
+					blockui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
+						if layout.SidebarDrawer {
+							ui.Box(c.Key("docked-sidebar-drawer-placeholder")).Width(layout.SidebarWidth).FillHeight()
+							return
+						}
+						if inSettings {
+							settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
+								Transition(blockui.PanelContentSwapTransition())
+							if glassShell {
+								blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
 							}
-						})
-					}
+							settingsSbWrap.Children(func() {
+								if glassShell {
+									glassBrandFn()
+									glassTopFn()
+									ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
+										w.modals.RenderSettingsSidebar(c, false, nil)
+									})
+								} else {
+									w.modals.RenderSettingsSidebar(c, false, nil)
+								}
+							})
+						} else {
+							ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
+								Transition(blockui.PanelContentSwapTransition()).Children(func() {
+								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
+							})
+						}
+					})
 
 					// Right Floating Paper Card (Settings Canvas, or Note Editor + Docked AI Panel).
 					cardLeft := theme.Space4

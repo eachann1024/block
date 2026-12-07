@@ -102,7 +102,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	root.ObserveInput(s.onGutterInput)
 	var ptrX, ptrY float32
 	var ptrOver bool
-	if !readOnly || s.handlesSuppressedByPointer() {
+	if s.needsRootPointer() {
 		ptrX, ptrY, ptrOver = root.PointerPosition()
 		if s.typingHidePending {
 			s.typingHidePending = false

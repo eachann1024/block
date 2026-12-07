@@ -18,9 +18,10 @@ const catMarkDetailSize float32 = 48
 func CatMark(c *ui.Context, size float32, colors theme.CatMarkColors) ui.Element {
 	detail := size >= catMarkDetailSize
 	reduceMotion := c.Preferences().ReduceMotion
+	active := c.WindowActive()
 	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		phase := float32(0)
-		if !reduceMotion {
+		if !reduceMotion && active {
 			phase = float32(p.Now().UnixMilli()%catMarkCycle.Milliseconds()) / float32(catMarkCycle.Milliseconds())
 		}
 		s := r.W / 24
@@ -60,7 +61,7 @@ func CatMark(c *ui.Context, size float32, colors theme.CatMarkColors) ui.Element
 			}
 		}
 
-		if reduceMotion {
+		if reduceMotion || !active {
 			return
 		}
 		if catMarkMoving(phase) {

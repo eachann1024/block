@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"block/internal/model"
 	"block/internal/theme"
@@ -34,9 +35,16 @@ type BackgroundStyle struct {
 	Backdrop *BackdropSpec
 }
 
+type backdropSVGSliceKey struct {
+	layer  string
+	ptr    *string
+	length int
+}
+
 var (
-	backdropSVGMu    sync.RWMutex
-	backdropSVGCache = make(map[string]*ui.SVG)
+	backdropSVGMu       sync.RWMutex
+	backdropSVGCache    = make(map[string]*ui.SVG)
+	backdropSVGPtrCache = make(map[backdropSVGSliceKey]*ui.SVG)
 )
 
 const (
@@ -48,6 +56,18 @@ func cachedBackdropSVG(layer string, paths []string) *ui.SVG {
 	if len(paths) == 0 {
 		return nil
 	}
+	sliceKey := backdropSVGSliceKey{
+		layer:  layer,
+		ptr:    unsafe.SliceData(paths),
+		length: len(paths),
+	}
+	backdropSVGMu.RLock()
+	if cached, ok := backdropSVGPtrCache[sliceKey]; ok {
+		backdropSVGMu.RUnlock()
+		return cached
+	}
+	backdropSVGMu.RUnlock()
+
 	var b strings.Builder
 	hasPath := false
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">`)
@@ -67,6 +87,12 @@ func cachedBackdropSVG(layer string, paths []string) *ui.SVG {
 		b.WriteString(`"/>`)
 	}
 	if !hasPath {
+		backdropSVGMu.Lock()
+		if len(backdropSVGPtrCache) >= maxBackdropSVGCache {
+			clear(backdropSVGPtrCache)
+		}
+		backdropSVGPtrCache[sliceKey] = nil
+		backdropSVGMu.Unlock()
 		return nil
 	}
 	b.WriteString(`</g></svg>`)
@@ -76,6 +102,12 @@ func cachedBackdropSVG(layer string, paths []string) *ui.SVG {
 	cached, ok := backdropSVGCache[raw]
 	backdropSVGMu.RUnlock()
 	if ok {
+		backdropSVGMu.Lock()
+		if len(backdropSVGPtrCache) >= maxBackdropSVGCache {
+			clear(backdropSVGPtrCache)
+		}
+		backdropSVGPtrCache[sliceKey] = cached
+		backdropSVGMu.Unlock()
 		return cached
 	}
 	parsed, err := ui.ParseSVG([]byte(raw))
@@ -86,7 +118,11 @@ func cachedBackdropSVG(layer string, paths []string) *ui.SVG {
 	if len(backdropSVGCache) >= maxBackdropSVGCache {
 		clear(backdropSVGCache)
 	}
+	if len(backdropSVGPtrCache) >= maxBackdropSVGCache {
+		clear(backdropSVGPtrCache)
+	}
 	backdropSVGCache[raw] = parsed
+	backdropSVGPtrCache[sliceKey] = parsed
 	backdropSVGMu.Unlock()
 	return parsed
 }

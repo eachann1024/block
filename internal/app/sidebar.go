@@ -377,33 +377,34 @@ func renderTreeEntries(c *ui.Context, p SidebarProps, entries []model.FileEntry,
 			if renderTreeRow(c, p, row, treeFocus, suppressHover) {
 				*anyDragOver = true
 			}
-			if !exp && progress <= 0.001 {
+			if !exp && (settled || progress <= 0.001) {
 				return
 			}
-			if exp && settled && progress >= 0.999 {
-				c.Key("tree-drawer:" + e.Path)
-				ui.Column(c).FillWidth().Padding(rowGap, 0, 0, 0).Gap(rowGap).Children(func() {
-					renderTreeEntries(c, p, e.Children, depth+1, rowGap, treeFocus, suppressHover, anyDragOver)
-				})
-				return
+			animating := !(exp && settled && progress >= 0.999)
+			var drawerH, op, slideY float32
+			if animating {
+				visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
+				if visCount <= 0 {
+					return
+				}
+				drawerH = float32(visCount) * theme.TreeRowPitch * progress
+				op = progress
+				if !exp {
+					op = progress * progress
+				}
+				slideY = (1 - progress) * -6
 			}
-
-			visCount := countVisibleDescendants(e.Children, p.State.ExpandedDirs)
-			if visCount <= 0 {
-				return
-			}
-			drawerH := float32(visCount) * theme.TreeRowPitch * progress
-			op := progress
-			if !exp {
-				op = progress * progress
-			}
-			slideY := (1 - progress) * -6
 
 			c.Key("tree-drawer:" + e.Path)
-			drawer := ui.Box(c).FillWidth().Height(drawerH).Clip()
+			drawer := ui.Box(c).FillWidth()
+			if animating {
+				drawer.Height(drawerH).Clip()
+			}
 			drawer.Children(func() {
-				inner := ui.Column(c).FillWidth().Padding(rowGap, 0, 0, 0).Gap(rowGap).
-					Opacity(op).Translate(0, slideY)
+				inner := ui.Column(c).FillWidth().Padding(rowGap, 0, 0, 0).Gap(rowGap)
+				if animating {
+					inner.Opacity(op).Translate(0, slideY)
+				}
 				inner.Children(func() {
 					renderTreeEntries(c, p, e.Children, depth+1, rowGap, treeFocus, suppressHover || !exp, anyDragOver)
 				})

@@ -3826,7 +3826,12 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 	opacity := float32(1)
 	if !streaming && glintProg > 0 {
 		opacity = max(1-glintProg, 0)
-		cUI.After(16 * time.Millisecond)
+		if !cUI.Preferences().ReduceMotion {
+			cUI.After(16 * time.Millisecond)
+		} else if glintProg < 1 {
+			remMs := max(int64(float32(1300)*(1-glintProg))+20, 20)
+			cUI.After(time.Duration(remMs) * time.Millisecond)
+		}
 	}
 	ais := pal.AISurface()
 	card := ui.Row(cUI.Key("ai-skin-indicator")).FillWidth().Height(36).PaddingX(theme.Space12).
@@ -3849,7 +3854,6 @@ func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.Theme
 			p.AnimationFrameRate(60)
 		} else if glintProg > 0 {
 			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent.Alpha(0.75*opacity), theme.RadiusMD, 1.5)
-			p.AnimationFrameRate(60)
 		}
 	})
 	card.Children(func() {

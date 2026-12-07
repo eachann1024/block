@@ -128,12 +128,9 @@ func placeAbove(spec PlacementSpec, spaceAbove, spaceBelow, needH float32) bool 
 	return spaceBelow < needH && spaceAbove > spaceBelow
 }
 
-func fitAxis(raw, size, minV, maxV float32, pinEnd bool) float32 {
+func fitAxis(raw, size, minV, maxV float32) float32 {
 	room := max(maxV-minV, 0)
 	if size >= room {
-		if pinEnd {
-			return maxV - size
-		}
 		return minV
 	}
 	return max(min(raw, maxV-size), minV)
@@ -156,7 +153,13 @@ func AvailableHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float3
 }
 
 func MaxHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float32 {
-	return max(AvailableHeightForSpec(spec, winW, winH, capH), MinScrollHeight)
+	_, _, minY, maxY := safeLimits(spec, winW, winH)
+	room := max(maxY-minY, 0)
+	minH := MinScrollHeight
+	if room < minH {
+		minH = room
+	}
+	return max(AvailableHeightForSpec(spec, winW, winH, capH), minH)
 }
 
 // ResolvedPlacement holds the rounded top-left coordinate along with the
@@ -219,12 +222,12 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 	}
 
 	if spec.AlignX.Kind == AlignCascadeRight || pointAnchor {
-		x := fitAxis(rawX, menuW, minX, maxX, false)
+		x := fitAxis(rawX, menuW, minX, maxX)
 		var y float32
 		if pointAnchor {
-			y = fitAxis(spec.Trigger.Y+spec.Trigger.H+spec.Gap, menuH, minY, maxY, false)
+			y = fitAxis(spec.Trigger.Y+spec.Trigger.H+spec.Gap, menuH, minY, maxY)
 		} else {
-			y = fitAxis(spec.Trigger.Y, menuH, minY, maxY, false)
+			y = fitAxis(spec.Trigger.Y, menuH, minY, maxY)
 		}
 		rx := float32(math.Round(float64(x)))
 		ry := float32(math.Round(float64(y)))
@@ -263,8 +266,7 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 		}
 	}
 
-	endAnchor := spec.AlignX.Kind == AlignRight && rawX == right
-	x := fitAxis(rawX, menuW, minX, maxX, endAnchor)
+	x := fitAxis(rawX, menuW, minX, maxX)
 
 	spaceAbove, spaceBelow := verticalSpace(spec, minY, maxY)
 	roomY := max(maxY-minY, 0)
@@ -280,7 +282,7 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 	} else {
 		idealY = spec.Trigger.Y + spec.Trigger.H + spec.Gap
 	}
-	y := fitAxis(idealY, menuH, minY, maxY, false)
+	y := fitAxis(idealY, menuH, minY, maxY)
 	originY, enterY := float32(0), float32(-5)
 	if above {
 		originY, enterY = 1, 5

@@ -2433,7 +2433,18 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 	cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd
 	var localPtr ui.Point
 	var hasLocalPtr bool
-	if len(codeRanges) > 0 || len(opts.Links) > 0 {
+	hasHoverLink := false
+	if len(opts.Links) > 0 && box.Hovered() {
+		for _, lr := range opts.Links {
+			if lr.End > lr.Start && !lr.ModifierOnly {
+				hasHoverLink = true
+				break
+			}
+		}
+	}
+	needPointer := (len(opts.Links) > 0 && ((cmdActive && opts.OnOpenLink != nil) || hasHoverLink)) ||
+		(len(codeRanges) > 0 && opts.CodeHoverBG.A > 0 && box.Hovered())
+	if needPointer {
 		lx, ly, over := box.PointerPosition()
 		if over {
 			localPtr = ui.Point{X: lx, Y: ly}

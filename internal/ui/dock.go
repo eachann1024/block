@@ -58,7 +58,7 @@ func DockPanelSnap(c *ui.Context, key string, open bool, width float32, fromRigh
 	} else if p > 1 {
 		p = 1
 	}
-	if !entering && almostZero(p-target, 0.002) {
+	if !entering && (slot.Settled("dockOpen") || almostZero(p-target, 0.0005)) {
 		p = target
 	}
 	if p <= 0 && !entering {

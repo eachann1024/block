@@ -62,6 +62,13 @@ func (s *Session) handlesSuppressedByPointer() bool {
 	return s.typingPointer != nil || s.scrollHideHandles
 }
 
+func (s *Session) needsRootPointer() bool {
+	if s.typingHidePending || s.handlesSuppressedByPointer() {
+		return true
+	}
+	return s.edgeScrollInit && math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon
+}
+
 func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element, ptrX, ptrY float32, ptrOver bool) (float32, float32) {
 	now := c.Now()
 	if !s.edgeScrollInit {

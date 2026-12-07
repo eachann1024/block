@@ -10,15 +10,29 @@ import (
 // sparkleCycle is one loop of the sparkle loader: a quarter turn with a breath and a twinkle.
 const sparkleCycle = 1800 * time.Millisecond
 
+type sparkleStartKey struct{}
+
 // SparkleLoader draws a looping four-point sparkle for "AI is working" rows. The main
 // star eases through a quarter turn while breathing, and a small companion star
 // twinkles out of phase. It repaints from the painter's clock without rebuilding the view.
 func SparkleLoader(c *ui.Context, size float32, main, accent ui.Color) ui.Element {
 	reduceMotion := c.Preferences().ReduceMotion
-	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+	box := ui.Box(c).Size(size, size).Shrink(0)
+	start := ui.Local(box, sparkleStartKey{}, func() time.Time { return c.Now() })
+	return box.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := float32(0.25)
 		if !reduceMotion {
-			t = float32(p.Now().UnixMilli()%sparkleCycle.Milliseconds()) / float32(sparkleCycle.Milliseconds())
+			if start != nil && start.IsZero() {
+				*start = p.Now()
+			}
+			var elapsed time.Duration
+			if start != nil {
+				elapsed = p.Now().Sub(*start)
+			}
+			if elapsed < 0 {
+				elapsed = 0
+			}
+			t = float32(elapsed.Milliseconds()%sparkleCycle.Milliseconds()) / float32(sparkleCycle.Milliseconds())
 			p.AnimationFrame()
 		}
 		s := r.W / 20

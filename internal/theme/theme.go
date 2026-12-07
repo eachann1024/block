@@ -975,9 +975,10 @@ func WithSurface(surface string, fn func()) {
 	if fn == nil {
 		return
 	}
+	norm := normalizeSurface(surface)
 	surfaceMu.Lock()
 	prev := surfaceOverlay
-	surfaceOverlay = surface
+	surfaceOverlay = norm
 	surfaceMu.Unlock()
 	defer func() {
 		surfaceMu.Lock()
@@ -992,13 +993,13 @@ func Ocean() Palette {
 	if IsDark() {
 		base = OceanDark
 	}
-	if ActiveSkin() == nil {
+	if !skinActive() {
 		return base
 	}
 	surfaceMu.RLock()
 	surface := surfaceOverlay
 	surfaceMu.RUnlock()
-	return ApplySkinPalette(base, surface)
+	return applySkinPaletteNormalized(base, surface)
 }
 
 // relLuminance returns the WCAG relative luminance of c (alpha ignored).

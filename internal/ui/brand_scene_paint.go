@@ -71,8 +71,8 @@ func (fr *brandSceneFrame) requestAnim(p *ui.Painter) {
 }
 
 const (
-	brandSceneFrameRate         = 30
-	brandSceneMinimalFrameRate  = 10
+	brandSceneFrameRate         = 15
+	brandSceneMinimalFrameRate  = 6
 	brandSceneMaxDt             = 100 * time.Millisecond
 	brandSceneSwitchDur         = 900 * time.Millisecond
 	brandSceneFadeInDur         = 520 * time.Millisecond
@@ -179,12 +179,13 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 			}
 		}
 
-		dt := wall.Sub(st.lastWall)
-		if dt < 0 {
-			dt = 0
-		} else if dt > brandSceneMaxDt {
-			dt = brandSceneMaxDt
+		rawDt := wall.Sub(st.lastWall)
+		if rawDt < 0 {
+			rawDt = 0
+		} else if rawDt > 300*time.Millisecond {
+			rawDt = 300 * time.Millisecond
 		}
+		dt := min(rawDt, brandSceneMaxDt)
 		st.lastWall = wall
 
 		if reduced {
@@ -217,7 +218,7 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 			st.dCalm = moveToward(st.dCalm, targetCalm, densStep)
 			st.dRich = moveToward(st.dRich, targetRich, densStep)
 			if !opts.PauseAnim {
-				st.elapsed += dt.Seconds() * float64(st.rate)
+				st.elapsed += rawDt.Seconds() * float64(st.rate)
 			}
 		}
 	}
@@ -270,7 +271,7 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 	if !reduced {
 		if inTransition {
 			animFPS = -1
-		} else if !opts.PauseAnim && curSc != nil && st.rate > 0 && artEase > 0.002 {
+		} else if !opts.PauseAnim && curSc != nil && st.rate > 0 && artEase > 0.002 && wm > 0.002 {
 			// Minimal keeps only slow landscape motion, so it redraws far less often to save power.
 			animFPS = brandSceneFrameRate
 			if opts.Motion.Density == BrandDensityMinimal {
@@ -564,9 +565,11 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 			})
 			skyBox.Draw(func(p *ui.Painter, r ui.Rect) {
 				fr := &st.frame
-				fr.requestAnim(p)
 				if !fr.ready || !fr.hasSky {
 					return
+				}
+				if fr.inTrans {
+					fr.requestAnim(p)
 				}
 				if fr.prevSc != nil && fr.alphaOut > 0.002 {
 					paintSceneSky(p, fr.prevSc, r, fr.alphaOut*skyScale(fr.prevSc), fr.effGround, fr.prevRemap)
@@ -589,10 +592,10 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 			artBox.Children(func() {
 				ui.Box(c.Key("brand-band-art-draw")).Fill().IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) {
 					fr := &st.frame
-					fr.requestAnim(p)
 					if !fr.ready || fr.artEase <= 0.002 || fr.artW <= 0 {
 						return
 					}
+					fr.requestAnim(p)
 					paintBrandSceneArtLayers(p, r, fr, opts, 1.0)
 				})
 			})
@@ -603,10 +606,10 @@ func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground u
 				Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
 				Draw(func(p *ui.Painter, r ui.Rect) {
 					fr := &st.frame
-					fr.requestAnim(p)
 					if !fr.ready || fr.artEase <= 0.002 || fr.artW <= 0 || r.W <= fr.artW {
 						return
 					}
+					fr.requestAnim(p)
 					paintBrandSceneSpill(p, r, fr, spillScale)
 				})
 		}

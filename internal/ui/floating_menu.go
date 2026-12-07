@@ -63,7 +63,11 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		estH = maxH
 	}
 	popH := min(estH, maxH)
-	pl := ResolvePlacement(opts.Spec, opts.Width, popH, vpW, vpH)
+	menuW := opts.Width
+	if maxW := max(vpW-theme.Space8*2, 1); menuW > maxW {
+		menuW = maxW
+	}
+	pl := ResolvePlacement(opts.Spec, menuW, popH, vpW, vpH)
 	layout := FloatingMenuLayout{
 		Placement:      pl,
 		MaxHeight:      maxH,
@@ -76,7 +80,7 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		if opts.ID != "" {
 			c.Key(opts.ID)
 		}
-		card := ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(opts.Width)
+		card := ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW)
 		if opts.FixedHeight {
 			card.Height(popH)
 		} else {

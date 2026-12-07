@@ -85,7 +85,7 @@ func DropdownSelect(
 	if state.Compact {
 		btn.Width(compactSelectWidth(c, options, placeholder)).Shrink(0)
 	} else {
-		btn.MinWidth(180).Shrink(1)
+		btn.Width(180).MinWidth(0).Shrink(1)
 	}
 
 	hovered := btn.Hovered()

@@ -1275,10 +1275,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	if hasLink {
 		estW = 354
 	}
-	cardW := min(estW, max(vp.W-16, 220))
-	if glassShell {
-		cardW = min(estW, max(vp.W-2*theme.Space8, 0))
-	}
+	cardW := min(estW, max(vp.W-2*theme.Space8, 1))
 	_, cardH := s.measuredOrEstSize("format-link-card", cardW, 48)
 	spec := s.toolbarDropSpec("tb-link", appUi.AlignLeft, 4, vp)
 	pl := appUi.ResolvePlacement(spec, cardW, cardH, winW, winH)
@@ -1294,12 +1291,12 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	s.recordOverlayPanel("format-link-card", card)
 
 	card.Children(func() {
-		in := ui.TextInputBase(c.Key("link-input"), &s.linkDraft).Grow(1).Height(theme.HeightCompact).
+		in := ui.TextInputBase(c.Key("link-input"), &s.linkDraft).Grow(1).MinWidth(0).Height(theme.HeightCompact).
 			Padding(0, theme.Space8).Radius(theme.RadiusSM).Border(1, pal.BtnBorder).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
 			Bind(&s.linkInputHandle)
 		if glassShell {
-			appUi.GlassControlSurface(in.MinWidth(0).PaddingX(theme.Space10), in.Hovered(), false, false)
+			appUi.GlassControlSurface(in.PaddingX(theme.Space10), in.Hovered(), false, false)
 			if in.Focused() {
 				in.Border(0.5, pal.Accent)
 			}

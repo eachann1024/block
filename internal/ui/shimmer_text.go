@@ -16,6 +16,7 @@ type shimmerTextCache struct {
 	font   ui.Font
 	glyphs []ui.Glyph
 	width  float32
+	start  time.Time
 }
 
 // ShimmerText draws a single-line label whose glyphs a soft highlight band sweeps
@@ -24,7 +25,7 @@ type shimmerTextCache struct {
 func ShimmerText(c *ui.Context, text string, size float32, weight int, base, highlight ui.Color) ui.Element {
 	font := ui.Font{Family: c.Theme().Font, Size: size, Weight: weight}
 	box := ui.Box(c).Shrink(0)
-	cache := ui.Local(box, shimmerTextKey{}, func() shimmerTextCache { return shimmerTextCache{} })
+	cache := ui.Local(box, shimmerTextKey{}, func() shimmerTextCache { return shimmerTextCache{start: c.Now()} })
 	if cache.text != text || cache.font != font || cache.glyphs == nil {
 		cache.text, cache.font = text, font
 		cache.glyphs = ui.Shape(text, font)
@@ -42,8 +43,15 @@ func ShimmerText(c *ui.Context, text string, size float32, weight int, base, hig
 			p.Glyphs(glyphs, r.X, baseline, base)
 			return
 		}
+		if cache.start.IsZero() {
+			cache.start = p.Now()
+		}
+		elapsed := p.Now().Sub(cache.start)
+		if elapsed < 0 {
+			elapsed = 0
+		}
 		band := max(r.W*0.45, size*2.5)
-		t := float32(p.Now().UnixMilli()%shimmerCycle.Milliseconds()) / float32(shimmerCycle.Milliseconds())
+		t := float32(elapsed.Milliseconds()%shimmerCycle.Milliseconds()) / float32(shimmerCycle.Milliseconds())
 		center := -band + t*(r.W+band*2)
 		for i := range glyphs {
 			g := glyphs[i]

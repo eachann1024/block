@@ -124,7 +124,7 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 			LineHeight: theme.LineSmall,
 			FontWeight: triggerWeight,
 			Color:      triggerCol,
-		})
+		}).MinWidth(0).Shrink(1).Ellipsis("…")
 	}
 	if row.Detail != "" {
 		ShortcutLabel(c, row.Detail, ShortcutLabelStyle{
@@ -132,7 +132,7 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 			LineHeight: theme.LineSmall,
 			FontWeight: theme.WeightRegular,
 			Color:      pal.TooltipSecondaryFG(),
-		})
+		}).MinWidth(0).Shrink(1).Ellipsis("…")
 	}
 	if row.Shortcut != "" {
 		renderTooltipShortcutPill(c, pal, row.Shortcut, pill)
@@ -150,6 +150,10 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, spec)
+		width, _ := c.Size()
+		if width > 0 {
+			tip.MaxWidth(max(width-2*theme.Space12, 1))
+		}
 		if len(spec.Rows) == 1 {
 			row := spec.Rows[0]
 			gap := theme.TooltipGapDefault
@@ -162,14 +166,14 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 			}
 			tip.Padding(theme.TooltipPadY, padX, theme.TooltipPadY, padX).AlignItems(ui.Center).Justify(ui.Center)
 			tip.Children(func() {
-				ui.Row(c).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
+				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(gap).Children(func() {
 					renderTooltipRow(c, pal, row, spec.Pill)
 				})
 			})
 			return
 		}
 		tip.Children(func() {
-			ui.Column(c).AlignItems(ui.Stretch).Shrink(0).Children(func() {
+			ui.Column(c).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				for i, r := range spec.Rows {
 					row := r
 					if i > 0 {
@@ -179,7 +183,7 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 					if row.Shortcut != "" || row.SplitDetail {
 						gap = theme.TooltipGapDefault
 					}
-					ui.Row(c).Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space12).AlignItems(ui.Center).Gap(gap).Shrink(0).Children(func() {
+					ui.Row(c).MinWidth(0).Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space12).AlignItems(ui.Center).Gap(gap).Children(func() {
 						renderTooltipRow(c, pal, row, false)
 					})
 				}

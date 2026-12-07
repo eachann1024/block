@@ -185,6 +185,12 @@ func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confir
 	if confirmLbl == "" {
 		confirmLbl = theme.Tr("确定", "Confirm")
 	}
+	_, winH := c.Size()
+	reservedH := 2*theme.ModalPad + theme.ModalSectionGap + theme.ModalFooterTopGap + theme.HeightCompact
+	maxContentH := float32(420)
+	if winH > 0 {
+		maxContentH = max(winH-2*theme.ModalMarginCentered-reservedH, 1)
+	}
 	wasOpen := *open
 	Dialog(c, opts.ID, opts.Title, open, ModalLayout{
 		Width:    opts.Width,
@@ -192,11 +198,13 @@ func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confir
 		NoScroll: true,
 	}, func() {
 		ModalBody(c, func() {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
-				ModalTitle(c, opts.Title)
-				if opts.Description != "" {
-					ModalDescription(c, opts.Description)
-				}
+			Scroll(c.Key(opts.ID + "-content")).Column().FillWidth().MinWidth(0).MinHeight(0).Shrink(1).MaxHeight(maxContentH).Children(func() {
+				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
+					ModalTitle(c, opts.Title)
+					if opts.Description != "" {
+						ModalDescription(c, opts.Description)
+					}
+				})
 			})
 			ModalFooter(c, func() {
 				cancelBtn := ActionButtonWithOptions(c, ActionButtonOptions{
@@ -222,7 +230,7 @@ func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confir
 					confirmed = true
 					*open = false
 				}
-			})
+			}).Shrink(0)
 		})
 	})
 	if wasOpen && !*open && !confirmed {

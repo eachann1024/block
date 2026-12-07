@@ -5974,6 +5974,8 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		inset = theme.GlassShellPad
+	}
+	if cw > 0 {
 		maxTipW = min(maxTipW, max(cw-2*inset, 1))
 	}
 	const tipH float32 = 30
@@ -6596,12 +6598,13 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 
 	glassShell := theme.GlassShellEnabled()
 	menuWidth, menuTop := float32(228), theme.Space6
+	menuInset := theme.Space8
 	rowRadius, rowHeight := theme.RadiusSM, theme.MenuItemHeight
 	if glassShell {
-		menuTop, rowRadius, rowHeight = theme.GlassShellPad, theme.RadiusListG, theme.GlassMenuItemHeight
-		if st.LastCanvasW > 0 {
-			menuWidth = min(menuWidth, max(st.LastCanvasW-2*theme.GlassShellPad, 1))
-		}
+		menuTop, menuInset, rowRadius, rowHeight = theme.GlassShellPad, theme.GlassShellPad, theme.RadiusListG, theme.GlassMenuItemHeight
+	}
+	if st.LastCanvasW > 0 {
+		menuWidth = min(menuWidth, max(st.LastCanvasW-2*menuInset, 1))
 	}
 	panel := ui.Column(c.Key("mm-exp-menu-" + id)).Absolute().Top(menuTop).Right(theme.Space8).
 		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
@@ -6816,9 +6819,13 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		linkCandidateGap  float32 = theme.Space2
 	)
 	glassShell := theme.GlassShellEnabled()
+	popInset := theme.Space8
+	if glassShell {
+		popInset = theme.GlassShellPad
+	}
 	linkListMaxH := float32(160)
-	if glassShell && st.LastCanvasH > 0 {
-		frameH := float32(124) + theme.Space8 + 2*theme.GlassShellPad
+	if st.LastCanvasH > 0 {
+		frameH := float32(124) + theme.Space8 + 2*popInset
 		if st.LinkBrokenNotice {
 			frameH += 34
 		}
@@ -6845,8 +6852,8 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 	}
 
 	popW := float32(312)
-	if glassShell && st.LastCanvasW > 0 {
-		popW = min(popW, max(st.LastCanvasW-2*theme.GlassShellPad, 1))
+	if st.LastCanvasW > 0 {
+		popW = min(popW, max(st.LastCanvasW-2*popInset, 1))
 	}
 	estH := float32(124)
 	if st.LinkBrokenNotice {
@@ -6859,6 +6866,9 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 	panel := ui.Column(c.Key("mm-link-pop-" + id)).Absolute().
 		Width(popW).Padding(theme.Space12).Gap(theme.Space8).
 		Bind(&st.LinkPanelHandle)
+	if st.LastCanvasH > 0 {
+		panel.MaxHeight(max(st.LastCanvasH-2*popInset, 1)).Clip()
+	}
 	bui.FloatingSurface(panel, bui.FloatingPopover)
 
 	// Anchor popover cleanly near the target node when in Map view, flipping above if near bottom edge.

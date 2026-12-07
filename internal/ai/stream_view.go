@@ -1525,7 +1525,7 @@ func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnK
 	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		// 按步骤身份换 key：新步骤进来时旧行上滑淡出、新行自下滑入；同一步内容增长不重播动画。
-		row := ui.Row(cUI.Key("ai-process-live-row-" + turnKey + "-" + liveID + "|" + live.Title)).FillWidth().Height(28).
+		row := ui.Row(cUI.Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID))).FillWidth().Height(28).
 			PaddingX(0).Gap(theme.Space8).AlignItems(ui.Center).
 			Transition(probeSafeTransition(bui.LiveStepSwapTransition()))
 		if glassShell {

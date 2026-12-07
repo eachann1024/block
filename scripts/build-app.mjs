@@ -199,7 +199,7 @@ function assembleMacBundle(bundle, executable, profile) {
   writeFileSync(join(bundle, "Contents/Info.plist"), plist());
   const resources = join(bundle, "Contents/Resources");
   mkdirSync(resources, { recursive: true });
-  cpSync(join(root, "assets/app-icon/AppIcon.icns"), join(resources, "AppIcon.icns"));
+  cpSync(join(root, "resources/AppIcon.icns"), join(resources, "AppIcon.icns"));
   const docIcon = join(root, "assets/app-icon/DocumentIcon.icns");
   if (pathExists(docIcon)) {
     cpSync(docIcon, join(resources, "DocumentIcon.icns"));

@@ -138,9 +138,10 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 	_, vpH := c.Size()
 	maxCardH := commandPaletteMaxHeight
 	if vpH > 0 {
-		maxCardH = min(commandPaletteMaxHeight, max(vpH-40, commandPaletteHeaderH+commandPaletteFooterH+commandPaletteMinBodyH))
+		availH := max(vpH-2*theme.ModalMarginCentered, 1)
+		maxCardH = min(commandPaletteMaxHeight, availH)
 	}
-	maxBodyH := max(maxCardH-commandPaletteHeaderH-commandPaletteFooterH-2, commandPaletteMinBodyH)
+	maxBodyH := max(maxCardH-commandPaletteHeaderH-commandPaletteFooterH-2, 0)
 
 	runSelected := func() {
 		if p.query != p.lastQuery {

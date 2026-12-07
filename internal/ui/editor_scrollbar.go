@@ -78,9 +78,13 @@ type EditorScrollbars struct {
 	lastScale   float32
 	hotWidth    float32
 	hotAnimAt   time.Time
+	fadeInAt    time.Time
 }
 
-const scrollFadeOutDuration = 180 * time.Millisecond
+const (
+	scrollFadeInDuration  = 80 * time.Millisecond
+	scrollFadeOutDuration = 180 * time.Millisecond
+)
 
 // Prepare runs before codeed.View each frame. It disables codeed's built-in
 // scrollbars so text wrap width never shifts and returns the constant wrapper
@@ -109,6 +113,7 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 		h.dragGrab = 0
 		h.hotWidth = 0
 		h.hotAnimAt = time.Time{}
+		h.fadeInAt = time.Time{}
 	}
 
 	maxYChanged := math.Abs(maxY-h.lastMaxY) > 0.5
@@ -125,8 +130,12 @@ func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen boo
 		h.holdingBar = false
 	}
 
+	prevVisible := h.visible
 	timedVisible := !h.showUntil.IsZero() && now.Before(h.showUntil)
 	h.visible = canV && (timedVisible || h.holdingBar)
+	if !prevVisible && h.visible {
+		h.fadeInAt = now
+	}
 	h.hot = h.visible && (h.overBar || h.holdingBar)
 
 	st.NoScrollbars = true
@@ -249,6 +258,9 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 	nextHot := nextVisible && (overV || h.holdingBar)
 
 	changed := nextVisible != h.visible || nextHot != h.hot
+	if !h.visible && nextVisible {
+		h.fadeInAt = now
+	}
 	h.overBar = overV
 	h.visible = nextVisible
 	h.hot = nextHot
@@ -302,21 +314,34 @@ func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *cod
 		style.ThumbWidth = h.hotWidth
 		style.TrackWidth = h.hotWidth + 2*theme.ScrollEdgeInset
 
-		// Smooth fade-out during the last scrollFadeOutDuration before auto-hide.
+		// Smooth fade-in on appear and fade-out during the last scrollFadeOutDuration before auto-hide.
+		alpha := float32(1)
+		if !reduceMotion && !h.fadeInAt.IsZero() {
+			elapsed := pNow.Sub(h.fadeInAt)
+			if elapsed < scrollFadeInDuration {
+				if elapsed < 0 {
+					elapsed = 0
+				}
+				alpha *= float32(elapsed) / float32(scrollFadeInDuration)
+				needFrame = true
+			}
+		}
 		if !reduceMotion && !h.holdingBar && !h.overBar && !h.showUntil.IsZero() {
 			rem := h.showUntil.Sub(pNow)
 			if rem <= 0 {
 				return
 			}
 			if rem < scrollFadeOutDuration {
-				alpha := float32(rem) / float32(scrollFadeOutDuration)
-				style.Thumb = style.Thumb.Alpha(alpha)
-				style.Hover = style.Hover.Alpha(alpha)
-				style.Active = style.Active.Alpha(alpha)
+				alpha *= float32(rem) / float32(scrollFadeOutDuration)
 				needFrame = true
 			} else {
 				p.After(rem - scrollFadeOutDuration)
 			}
+		}
+		if alpha < 1 {
+			style.Thumb = style.Thumb.Alpha(alpha)
+			style.Hover = style.Hover.Alpha(alpha)
+			style.Active = style.Active.Alpha(alpha)
 		}
 
 		bar := verticalEditorScrollbar(r, vH, cH, st.ScrollY(), style)
