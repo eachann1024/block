@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T08:23:39.679Z",
-  "latest_version": "1.0.1053",
-  "latest_tag": "v1.0.1053",
+  "updated_at": "2026-12-07T08:46:48.057Z",
+  "latest_version": "1.0.1054",
+  "latest_tag": "v1.0.1054",
   "releases": [
+    {
+      "version": "1.0.1054",
+      "tag": "v1.0.1054",
+      "published_at": "2026-12-07T08:46:47Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1054",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI 对话：DSH 后端现在可以识别账号和已保存的密钥，不再强制要求设置环境变量。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "AI Chat: The DSH backend now recognizes your account and saved key, so it no longer requires an environment variable."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1054/block-macos-arm64.dmg",
+          "size": 25978941,
+          "sha256": "6e4ddc7f64a8d8e3e0e7affef30ca3cbfb6166cb4d1411523a0c7330b20f2203"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1054/block-macos-x64.dmg",
+          "size": 28251464,
+          "sha256": "4b47da023b0f4d1452964fd71bc54185df468f2430b6fe0a2f66e17e75c069d7"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1054/block-windows-x64-setup.exe",
+          "size": 23186640,
+          "sha256": "fb8c080db4e6c913ae923c621f9dff83d4f615dba81db2b310521f7a59c914cb"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1054/block-linux-x64.deb",
+          "size": 18229652,
+          "sha256": "ee577dd80f8048174475aa2ae7e4cc95e34a78a88b06e177d7462ffbc89dac25"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1054/block-linux-x64.AppImage",
+          "size": 32893432,
+          "sha256": "827acb9773785ef92f2d48100bfb3a405d23e9112d4ae8bd318eef2c8715dfff"
+        }
+      ]
+    },
     {
       "version": "1.0.1053",
       "tag": "v1.0.1053",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-macos-arm64.dmg",
-          "size": 25976460,
-          "sha256": "297381de18050ea7de72660b18faf245b0786d3da395ad24caec4a70bb3cbe7a"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-macos-x64.dmg",
-          "size": 28248343,
-          "sha256": "39909d94dd22f3080889ba464d10d5e19865c37f52e21988be45e4b3c1ce1a01"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-windows-x64-setup.exe",
-          "size": 23184697,
-          "sha256": "d712ce4c07802600769cae0982ec532a34e175bf30a60fc72da9ef8618feffff"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-linux-x64.deb",
-          "size": 18228768,
-          "sha256": "3db10cc0dc282e5d471fbbff28f9e30cdd5b976f4f2e7b5d7da1dca91748f2d6"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-linux-x64.AppImage",
-          "size": 32893432,
-          "sha256": "965b09dcaaa5ba4d2ca4cf25e25a87e6e27da71e87119185f1d78db084222961"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1052",
@@ -1932,47 +1959,6 @@
         "other": [
           "Development tools: New worktrees automatically exclude the agent instruction files from untracked files."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1004",
-      "tag": "v1.0.1004",
-      "published_at": "2026-12-02T08:04:58Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1004",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "浮层：应用内浮层的透明度、模糊、底色和描边现在保持一致。",
-          "标签栏：外部文件现在通过标签上的「文件位置」按钮查看路径，顶部路径条已移除。",
-          "侧栏与 AI 对话：面板现在使用原生动效，侧栏与全屏 AI 之间可通过共享元素过渡。",
-          "菜单与浮层：展开时会从略小且带模糊的状态弹出，收起时会缩小并淡出。",
-          "侧边面板：插件面板在唤起或重新挂载时现在也会以原生动效展开。"
-        ],
-        "fixes": [
-          "快捷键：已移除复制 Markdown 的快捷键，避免与复制路径冲突。",
-          "菜单与浮层：底色不透明度已调高，正文不再透出干扰。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Floating panels: Transparency, blur, background, and borders are now consistent across the app.",
-          "Tabs: External files now show a file location button that opens a location popover, replacing the path bar.",
-          "Sidebar and AI Chat: Panels now use native animations, with a shared element transition between the sidebar and full screen AI.",
-          "Menus and popovers: They now spring open from a slightly smaller, blurred state and shrink away when closed.",
-          "Side panels: Plugin panels now open with native animations when launched or reattached."
-        ],
-        "fixes": [
-          "Shortcuts: The shortcut for copying Markdown has been removed to avoid conflicting with copy path.",
-          "Menus and popovers: Their backgrounds are now more opaque, preventing text behind them from showing through."
-        ],
-        "other": []
       },
       "assets": []
     }
