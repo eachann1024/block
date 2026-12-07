@@ -26,7 +26,7 @@ func dshCredentialError() error {
 }
 
 func dshCLIArgs(settingsDir string, nativeTools bool) ([]string, error) {
-	if strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
+	if platformLookupEnv("DEEPSEEK_API_KEY") == "" {
 		return nil, dshCredentialError()
 	}
 

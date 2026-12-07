@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -68,10 +69,18 @@ func enrichedPATH() string {
 	var parts []string
 	seen := make(map[string]bool)
 	add := func(dir string) {
-		if dir == "" || seen[dir] {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
 			return
 		}
-		seen[dir] = true
+		key := filepath.Clean(dir)
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if seen[key] {
+			return
+		}
+		seen[key] = true
 		parts = append(parts, dir)
 	}
 	if cur := os.Getenv("PATH"); cur != "" {
@@ -79,39 +88,9 @@ func enrichedPATH() string {
 			add(p)
 		}
 	}
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		for _, rel := range []string{
-			".npm-global/bin",
-			".local/share/fnm/aliases/default/bin",
-			".local/bin",
-			".bun/bin",
-			".cargo/bin",
-			".opencode/bin",
-			".kimi-code/bin",
-			".volta/bin",
-			".yarn/bin",
-			"Library/pnpm",
-			".local/share/pnpm",
-		} {
-			add(filepath.Join(home, rel))
-		}
-		// Apps opened from the Dock do not inherit the shell PATH that nvm edits.
-		nvmBins, _ := filepath.Glob(filepath.Join(home, ".nvm/versions/node/*/bin"))
-		slices.Reverse(nvmBins)
-		for _, dir := range nvmBins {
-			add(dir)
-		}
-	}
-	for _, fixed := range []string{
-		"/opt/homebrew/bin",
-		"/usr/local/bin",
-		"/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
-		"/usr/bin",
-		"/bin",
-		"/usr/sbin",
-		"/sbin",
-	} {
-		add(fixed)
+	home, _ := os.UserHomeDir()
+	for _, dir := range platformExtraPATHDirs(home) {
+		add(dir)
 	}
 	return strings.Join(parts, string(os.PathListSeparator))
 }
@@ -129,8 +108,15 @@ func setCustomCLIBinaryPath(kind model.BackendKind, customPath string) {
 
 func expandHomePath(p string) string {
 	p = strings.TrimSpace(p)
-	if strings.HasPrefix(p, "~/") {
+	if len(p) >= 2 && ((p[0] == '"' && p[len(p)-1] == '"') || (p[0] == '\'' && p[len(p)-1] == '\'')) {
+		p = strings.TrimSpace(p[1 : len(p)-1])
+	}
+	p = expandPlatformEnv(p)
+	if p == "~" || strings.HasPrefix(p, "~/") || (runtime.GOOS == "windows" && strings.HasPrefix(p, `~\`)) {
 		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			if p == "~" {
+				return home
+			}
 			return filepath.Join(home, p[2:])
 		}
 	}
@@ -139,11 +125,8 @@ func expandHomePath(p string) string {
 
 func resolveAutoCLIBinary(bin string) (string, bool) {
 	for _, dir := range filepath.SplitList(enrichedPATH()) {
-		cand := filepath.Join(dir, bin)
-		info, err := os.Stat(cand)
-		if err == nil && !info.IsDir() {
-			path, err := filepath.Abs(cand)
-			return path, err == nil
+		if path, ok := findPlatformExecutable(filepath.Join(dir, bin)); ok {
+			return path, true
 		}
 	}
 	return "", false
@@ -157,18 +140,28 @@ func resolveCLIBinary(bin string) (string, bool) {
 }
 
 func resolveConfiguredCLIBinary(bin, path string) (string, bool) {
-	if path == "" {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
 		return resolveAutoCLIBinary(bin)
 	}
-	path, err := filepath.Abs(expandHomePath(path))
-	if err != nil {
-		return "", false
-	}
-	info, err := os.Stat(path)
-	return path, err == nil && !info.IsDir()
+	resolved, errMsg := validatePlatformCustomBinary(expandHomePath(trimmed))
+	return resolved, errMsg == ""
 }
 
-// AgentDriverGuide returns CLI install and sign-in commands for the Add Agent wizard.
+func defaultBinaryPathPlaceholder(kind model.BackendKind) string {
+	bin := string(kind)
+	if runtime.GOOS == "windows" {
+		switch kind {
+		case model.BackendClaude, model.BackendKimi, model.BackendOpenCode, model.BackendAgy:
+			return `%USERPROFILE%\.local\bin\` + bin + ".exe"
+		default:
+			return `%APPDATA%\npm\` + bin + ".cmd"
+		}
+	}
+	return "/usr/local/bin/" + bin
+}
+
+// AgentDriverGuide returns OS-appropriate CLI install and sign-in commands for the Add Agent wizard.
 func AgentDriverGuide(kind model.BackendKind) (installCmd, loginCmd string) {
 	switch kind {
 	case model.BackendCodex:
@@ -180,8 +173,18 @@ func AgentDriverGuide(kind model.BackendKind) (installCmd, loginCmd string) {
 	case model.BackendPi:
 		return "npm install -g --ignore-scripts @earendil-works/pi-coding-agent", "pi"
 	case model.BackendAgy:
-		return "brew install --cask antigravity-cli", "agy"
+		switch runtime.GOOS {
+		case "windows":
+			return "irm https://antigravity.google/cli/install.ps1 | iex", "agy"
+		case "darwin":
+			return "brew install --cask antigravity-cli", "agy"
+		default:
+			return "curl -fsSL https://antigravity.google/cli/install.sh | bash", "agy"
+		}
 	case model.BackendCursor:
+		if runtime.GOOS == "windows" {
+			return "irm 'https://cursor.com/install?win32=true' | iex", "cursor-agent login"
+		}
 		return "curl https://cursor.com/install -fsS | bash", "cursor-agent login"
 	case model.BackendCopilot:
 		return "npm install -g @github/copilot", "copilot login"
@@ -204,22 +207,15 @@ func ProbeBackendWithPath(kind model.BackendKind, customPath string) BackendStat
 	if trimmed == "" {
 		return ProbeBackend(kind)
 	}
-	cand := expandHomePath(trimmed)
-	info, err := os.Stat(cand)
-	if err != nil {
+	resolved, errMsg := validatePlatformCustomBinary(expandHomePath(trimmed))
+	if errMsg != "" {
 		return BackendStatus{
 			State:   BackendStateMissing,
-			Message: theme.Tr("指定的可执行文件不存在", "Specified executable path does not exist"),
-		}
-	}
-	if info.IsDir() {
-		return BackendStatus{
-			State:   BackendStateMissing,
-			Message: theme.Tr("指定路径是文件夹，请填写可执行文件路径", "Specified path is a directory; enter an executable path"),
+			Message: errMsg,
 		}
 	}
 	prevVal, hadPrev := customCLIBinaryPaths.Load(string(kind))
-	customCLIBinaryPaths.Store(string(kind), cand)
+	customCLIBinaryPaths.Store(string(kind), resolved)
 	defer func() {
 		if hadPrev {
 			customCLIBinaryPaths.Store(string(kind), prevVal)
@@ -248,11 +244,14 @@ func cliCommandAt(ctx context.Context, exe string, args ...string) *exec.Cmd {
 func envWithout(env []string, dropKeys ...string) []string {
 	out := make([]string, 0, len(env))
 	for _, entry := range env {
+		name, _, hasEq := strings.Cut(entry, "=")
 		skip := false
-		for _, k := range dropKeys {
-			if strings.HasPrefix(entry, k+"=") {
-				skip = true
-				break
+		if hasEq {
+			for _, k := range dropKeys {
+				if (runtime.GOOS == "windows" && strings.EqualFold(name, k)) || name == k {
+					skip = true
+					break
+				}
 			}
 		}
 		if !skip {
@@ -278,7 +277,7 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 	if !isCLIInstalled(kind) {
 		return BackendStatus{State: BackendStateMissing}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
 	switch kind {
@@ -324,7 +323,7 @@ func ProbeBackend(kind model.BackendKind) BackendStatus {
 		if err != nil {
 			return BackendStatus{State: BackendStateError, Message: err.Error()}
 		}
-		if strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
+		if platformLookupEnv("DEEPSEEK_API_KEY") == "" {
 			return BackendStatus{State: BackendStateUnauth, Version: ver, Message: dshCredentialError().Error()}
 		}
 		return BackendStatus{State: BackendStateReady, Version: ver}
@@ -463,15 +462,12 @@ func (c *Controller) isCLIDetectedLocked(kind model.BackendKind) bool {
 	if ok && st.State != BackendStateMissing {
 		return true
 	}
-	if ok && strings.TrimSpace(c.backendsCfg.Adapters[string(kind)].BinaryPath) == "" {
-		return false
-	}
-	if !ok {
-		if path := c.backendsCfg.Adapters[string(kind)].BinaryPath; path != "" {
-			if _, found := resolveConfiguredCLIBinary(string(kind), path); found {
-				return true
-			}
+	if path := strings.TrimSpace(c.backendsCfg.Adapters[string(kind)].BinaryPath); path != "" {
+		if _, found := resolveConfiguredCLIBinary(string(kind), path); found {
+			return true
 		}
+	} else if ok {
+		return false
 	}
 	_, found := resolveAutoCLIBinary(string(kind))
 	return found
@@ -1973,8 +1969,15 @@ func (c *Controller) runCLIAdapterProcess(turn *assistantTurn, kind model.Backen
 	if kind == model.BackendCodex {
 		cmd.Env = append(cmd.Env, "BLOCK_MCP_TOKEN="+bridge.token)
 	}
-	if kind == model.BackendDsh && !turn.nativeTools {
-		cmd.Env = append(cmd.Env, "DSH_HOME="+filepath.Join(dir, "dsh-home"))
+	if kind == model.BackendDsh {
+		if strings.TrimSpace(os.Getenv("DEEPSEEK_API_KEY")) == "" {
+			if key := platformLookupEnv("DEEPSEEK_API_KEY"); key != "" {
+				cmd.Env = append(envWithout(cmd.Env, "DEEPSEEK_API_KEY"), "DEEPSEEK_API_KEY="+key)
+			}
+		}
+		if !turn.nativeTools {
+			cmd.Env = append(cmd.Env, "DSH_HOME="+filepath.Join(dir, "dsh-home"))
+		}
 	}
 
 	usesRPCStdin := kind == model.BackendCodex || kind == model.BackendDsh || kind == model.BackendAgy || isACPAgent(kind)

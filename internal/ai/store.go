@@ -282,6 +282,8 @@ type Controller struct {
 	addAgentHasStatus bool
 	addAgentCopiedCmd string
 	addAgentErr       string
+	addAgentShowAll   bool
+	addAgentScroll    ui.ScrollState
 
 	annotCfg            model.AnnotationConfig
 	deepAI              bool
@@ -1655,6 +1657,11 @@ func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName, binaryPa
 	opt.ThinkingLevel = thinking
 	c.backendsCfg.Adapters[string(kind)] = opt
 	setCustomCLIBinaryPath(kind, opt.BinaryPath)
+	if opt.BinaryPath != "" {
+		if st, ok := c.backendStatuses[kind]; ok && st.State == BackendStateMissing {
+			delete(c.backendStatuses, kind)
+		}
+	}
 	c.settingsExpandedAg = kind
 	c.ensureValidSelectionLocked()
 	err := c.writeJSONFile("ai-backends.json", c.backendsCfg)
