@@ -7463,7 +7463,6 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			pad := theme.GlassShellPad
 			ui.Box(c.Key("shell-drag-top")).Absolute().Left(0).Right(0).Top(0).Height(pad).DragWindow()
 			ui.Box(c.Key("shell-drag-bottom")).Absolute().Left(0).Right(0).Bottom(0).Height(pad).DragWindow()
-			ui.Box(c.Key("shell-drag-left")).Absolute().Left(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 			ui.Box(c.Key("shell-drag-right")).Absolute().Right(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
 		}
 		renderBrandBand := func(key string, sceneW float32) {
