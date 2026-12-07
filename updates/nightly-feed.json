@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T07:17:55.540Z",
-  "latest_version": "1.0.1051",
-  "latest_tag": "v1.0.1051",
+  "updated_at": "2026-12-07T07:22:55.264Z",
+  "latest_version": "1.0.1052",
+  "latest_tag": "v1.0.1052",
   "releases": [
+    {
+      "version": "1.0.1052",
+      "tag": "v1.0.1052",
+      "published_at": "2026-12-07T07:22:54Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1052",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "主窗口：现在可以拖动玻璃壳外圈留白来移动窗口。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Main Window: You can now drag the space around the glass shell to move the window."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-macos-arm64.dmg",
+          "size": 25980328,
+          "sha256": "cb3ac7454bd8f2f6c6fe404ef633d323ee2be3ce031155aa5c5c7c0070fc9160"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-macos-x64.dmg",
+          "size": 28226153,
+          "sha256": "a0fc76982c7ad9d347cd361159e454bb883fc0235be69ba613382fff11ff8e43"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-windows-x64-setup.exe",
+          "size": 23174102,
+          "sha256": "fd466f42e757ceaad438aa1ca3d170bbb8ecf46857a75bcd6d92bd616b9bda94"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-linux-x64.deb",
+          "size": 18200118,
+          "sha256": "7f8e2c35fae9666a8b5869701bcd8f1ff9b15821e269221008caf688b1d8f03a"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-linux-x64.AppImage",
+          "size": 32877048,
+          "sha256": "455544c0babad517dafefae31ef9f6059f8c65300ed9ec91ca2f20f7e54fbe41"
+        }
+      ]
+    },
     {
       "version": "1.0.1051",
       "tag": "v1.0.1051",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-macos-arm64.dmg",
-          "size": 25981618,
-          "sha256": "299ca1519095d5bfd201c80ad2dff9ff34c3b525c28c06ef7ee880dfc67f529b"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-macos-x64.dmg",
-          "size": 28229156,
-          "sha256": "fcceb4bbda0d40accc1ea5803d805248168d28e58e8020d2466c49fdee3f14da"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-windows-x64-setup.exe",
-          "size": 23173693,
-          "sha256": "21dd0a2197492c7b422a5e9803b59527662e232b756143d22f01ea76d84aeafb"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-linux-x64.deb",
-          "size": 18198526,
-          "sha256": "665863a2dabf1fa47b3c6c91abdd828c74a3763920d0d16496176ec93c2869e7"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-linux-x64.AppImage",
-          "size": 32872952,
-          "sha256": "794223999e36e5fa9e334af009164e2b973b5db2f7e825909c9455b7f4f1dd9c"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1050",
@@ -1960,43 +1987,6 @@
           "External Path Bar: Flexible items now retain a minimum width.",
           "Export: Placeholder captions for pasted or generated images, such as “image” and filenames, are hidden in exported documents.",
           "Tooltips: The gray strip at the bottom of tooltip bubbles has been removed."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1002",
-      "tag": "v1.0.1002",
-      "published_at": "2026-12-02T07:11:32Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1002",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "设置：侧栏中的应用商店更新角标现在更小。",
-          "侧边栏：最小宽度现已增加至 240 像素。",
-          "预览：本地预览现采用流式 HTTP 传输并减少重复重绘，浏览器也能预览所有文件。"
-        ],
-        "fixes": [
-          "导入导出：长图导出现在按缩放后的像素尺寸计算预算，避免后续图片被替换为占位图。",
-          "编辑器：标题折叠状态现在按笔记记忆，切换页面后仍保持折叠。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Settings: The app store update badge in the settings sidebar is now smaller.",
-          "Sidebar: The minimum sidebar width is now 240 pixels.",
-          "Preview: Local previews now stream over HTTP with fewer redraws, and the browser can preview all files."
-        ],
-        "fixes": [
-          "Export: Long image exports now budget based on scaled pixel dimensions, preventing later images from being replaced with placeholders.",
-          "Editor: Heading fold states are now remembered per note and stay folded when you switch pages."
         ],
         "other": []
       },
