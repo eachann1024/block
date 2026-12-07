@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T07:22:55.264Z",
-  "latest_version": "1.0.1052",
-  "latest_tag": "v1.0.1052",
+  "updated_at": "2026-12-07T08:23:39.679Z",
+  "latest_version": "1.0.1053",
+  "latest_tag": "v1.0.1053",
   "releases": [
+    {
+      "version": "1.0.1053",
+      "tag": "v1.0.1053",
+      "published_at": "2026-12-07T08:23:38Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1053",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "自动更新：更新就绪后，关闭或强制退出应用即可自动完成更新。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Updates: The app now completes a ready update automatically when you close or force quit it."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-macos-arm64.dmg",
+          "size": 25976460,
+          "sha256": "297381de18050ea7de72660b18faf245b0786d3da395ad24caec4a70bb3cbe7a"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-macos-x64.dmg",
+          "size": 28248343,
+          "sha256": "39909d94dd22f3080889ba464d10d5e19865c37f52e21988be45e4b3c1ce1a01"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-windows-x64-setup.exe",
+          "size": 23184697,
+          "sha256": "d712ce4c07802600769cae0982ec532a34e175bf30a60fc72da9ef8618feffff"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-linux-x64.deb",
+          "size": 18228768,
+          "sha256": "3db10cc0dc282e5d471fbbff28f9e30cdd5b976f4f2e7b5d7da1dca91748f2d6"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1053/block-linux-x64.AppImage",
+          "size": 32893432,
+          "sha256": "965b09dcaaa5ba4d2ca4cf25e25a87e6e27da71e87119185f1d78db084222961"
+        }
+      ]
+    },
     {
       "version": "1.0.1052",
       "tag": "v1.0.1052",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-macos-arm64.dmg",
-          "size": 25980328,
-          "sha256": "cb3ac7454bd8f2f6c6fe404ef633d323ee2be3ce031155aa5c5c7c0070fc9160"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-macos-x64.dmg",
-          "size": 28226153,
-          "sha256": "a0fc76982c7ad9d347cd361159e454bb883fc0235be69ba613382fff11ff8e43"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-windows-x64-setup.exe",
-          "size": 23174102,
-          "sha256": "fd466f42e757ceaad438aa1ca3d170bbb8ecf46857a75bcd6d92bd616b9bda94"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-linux-x64.deb",
-          "size": 18200118,
-          "sha256": "7f8e2c35fae9666a8b5869701bcd8f1ff9b15821e269221008caf688b1d8f03a"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1052/block-linux-x64.AppImage",
-          "size": 32877048,
-          "sha256": "455544c0babad517dafefae31ef9f6059f8c65300ed9ec91ca2f20f7e54fbe41"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1051",
@@ -1944,49 +1971,6 @@
         "fixes": [
           "Shortcuts: The shortcut for copying Markdown has been removed to avoid conflicting with copy path.",
           "Menus and popovers: Their backgrounds are now more opaque, preventing text behind them from showing through."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1003",
-      "tag": "v1.0.1003",
-      "published_at": "2026-12-02T07:38:18Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1003",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "编辑器：浮层恢复真实毛玻璃效果，分组卡片留有间距，更多界面适配了玻璃效果。",
-          "导出：切换选项时保留原有预览并缓存渲染结果，同时扩大图片解码缓存。",
-          "标签栏：标签按可用宽度展开，收起面板后不再留下多余边距。",
-          "顶栏：胶囊采用折射玻璃效果，路径条与顶栏对齐，插件角标增加描边，并改善了玻璃效果的可读性和正文滚动淡出效果。",
-          "侧边栏：透明窗口下的装饰显示得更清晰。"
-        ],
-        "fixes": [
-          "外部路径条：弹性子项现在会保留最小宽度。",
-          "导出：导出文档时会隐藏粘贴或生成图片的占位图注，例如“image”和文件名。",
-          "提示气泡：移除了提示气泡底部的灰带。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Editor: Floating panels now use true frosted glass, grouped cards have clearer spacing, and glass styling is applied across more interfaces.",
-          "Export: Switching export options preserves the previous preview, rendered results are cached, and image decoding uses a larger cache.",
-          "Tabs: Tabs expand to use the available width, and collapsed panels no longer leave extra spacing.",
-          "Title Bar: The capsule uses refractive glass, the path bar aligns with the title bar, plugin badges have outlines, and glass readability and scrolling fade effects are improved.",
-          "Sidebar: Decorative elements are clearer on transparent windows."
-        ],
-        "fixes": [
-          "External Path Bar: Flexible items now retain a minimum width.",
-          "Export: Placeholder captions for pasted or generated images, such as “image” and filenames, are hidden in exported documents.",
-          "Tooltips: The gray strip at the bottom of tooltip bubbles has been removed."
         ],
         "other": []
       },
