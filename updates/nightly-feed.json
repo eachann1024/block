@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-07T05:11:06.000Z",
-  "latest_version": "1.0.1050",
-  "latest_tag": "v1.0.1050",
+  "updated_at": "2026-12-07T07:17:55.540Z",
+  "latest_version": "1.0.1051",
+  "latest_tag": "v1.0.1051",
   "releases": [
+    {
+      "version": "1.0.1051",
+      "tag": "v1.0.1051",
+      "published_at": "2026-12-07T07:17:54Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1051",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "设置：内置设置页不再重复显示顶栏已有的标题。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Settings: The built-in settings page no longer repeats the title shown in the top bar."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-macos-arm64.dmg",
+          "size": 25981618,
+          "sha256": "299ca1519095d5bfd201c80ad2dff9ff34c3b525c28c06ef7ee880dfc67f529b"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-macos-x64.dmg",
+          "size": 28229156,
+          "sha256": "fcceb4bbda0d40accc1ea5803d805248168d28e58e8020d2466c49fdee3f14da"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-windows-x64-setup.exe",
+          "size": 23173693,
+          "sha256": "21dd0a2197492c7b422a5e9803b59527662e232b756143d22f01ea76d84aeafb"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-linux-x64.deb",
+          "size": 18198526,
+          "sha256": "665863a2dabf1fa47b3c6c91abdd828c74a3763920d0d16496176ec93c2869e7"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1051/block-linux-x64.AppImage",
+          "size": 32872952,
+          "sha256": "794223999e36e5fa9e334af009164e2b973b5db2f7e825909c9455b7f4f1dd9c"
+        }
+      ]
+    },
     {
       "version": "1.0.1050",
       "tag": "v1.0.1050",
@@ -30,38 +88,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-macos-arm64.dmg",
-          "size": 25981528,
-          "sha256": "d88b6c01601b89ab4081853be8020c0aec8ffce151541dc5ee9a7eb6d69da666"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-macos-x64.dmg",
-          "size": 28229523,
-          "sha256": "889c8db5a98d8311211b3fbb1eb89aa75d9f11293c31eee5509499d333cb3952"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-windows-x64-setup.exe",
-          "size": 23173315,
-          "sha256": "54c9bb4948c41f55ce8dd27d4a63206adcfecc143cf56bcd36a2b4af10781ff3"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-linux-x64.deb",
-          "size": 18206344,
-          "sha256": "f859b9fe1839ac297f2dcae44d052357b563b0d8247ede0fdd78853639ab1e68"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1050/block-linux-x64.AppImage",
-          "size": 32868856,
-          "sha256": "82c3c3a3be5279f51fea87a0cf7c1ee6d1d827a26d0f92cbbca781a0d40d325c"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1049",
@@ -1971,33 +1998,6 @@
           "Export: Long image exports now budget based on scaled pixel dimensions, preventing later images from being replaced with placeholders.",
           "Editor: Heading fold states are now remembered per note and stay folded when you switch pages."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1001",
-      "tag": "v1.0.1001",
-      "published_at": "2026-12-02T06:51:47Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1001",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "主窗口：应用现在采用液态玻璃浮动外观，并支持主题插件选择实心外壳样式。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Window: The app now uses a Liquid Glass floating shell, and theme plugins can choose a solid shell style."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
