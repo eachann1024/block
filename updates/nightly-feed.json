@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-06T13:13:33.620Z",
-  "latest_version": "1.0.1048",
-  "latest_tag": "v1.0.1048",
+  "updated_at": "2026-12-07T04:26:30.186Z",
+  "latest_version": "1.0.1049",
+  "latest_tag": "v1.0.1049",
   "releases": [
+    {
+      "version": "1.0.1049",
+      "tag": "v1.0.1049",
+      "published_at": "2026-12-07T04:26:29Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1049",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "文件保存：文件写入现在统一采用原子写入方式。"
+        ],
+        "fixes": [
+          "主窗口：在 Windows 和 Linux 上关闭主窗口现在会退出应用，并清除已销毁窗口的引用。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "File Saving: File writes now use a consistent atomic write method."
+        ],
+        "fixes": [
+          "Main Window: Closing the main window now quits the app on Windows and Linux, and destroyed window references are cleared."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-macos-arm64.dmg",
+          "size": 25971676,
+          "sha256": "0e48046663cf2e9c194d74bad196cc38027b6d44cb5e4b7c617a1e727d51468a"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-macos-x64.dmg",
+          "size": 28225904,
+          "sha256": "be15d62769c7b33c092bfb8759c1b9c77ef7d36d8031c3e0e578f8542355f667"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-windows-x64-setup.exe",
+          "size": 23162273,
+          "sha256": "f03d5f4ba1feeae5aaca9d3996f533ff9bf868c7fa00ab01092affd9c2841fca"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-linux-x64.deb",
+          "size": 18202638,
+          "sha256": "c3c733806bd65b975a35e47ace2eebf97c36bd8eb86e5d14198ccf589c8e2729"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1049/block-linux-x64.AppImage",
+          "size": 32860664,
+          "sha256": "1177b36f119c706a190cd6c5912df57a06f2975894457eb175037f408813f457"
+        }
+      ]
+    },
     {
       "version": "1.0.1048",
       "tag": "v1.0.1048",
@@ -32,38 +94,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-macos-arm64.dmg",
-          "size": 25973771,
-          "sha256": "e2e4d9a610ed985ebe1863e5a4b71131710e7ae2f67bf4e5a12ecd856cd5ac20"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-macos-x64.dmg",
-          "size": 28226212,
-          "sha256": "c2cb84a47ab740bb29ee4f785a90207998e8b0e706f3d5e9b0f712596fdb0c2b"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-windows-x64-setup.exe",
-          "size": 23164912,
-          "sha256": "3a1c06baa1c5b502f80e3386a68e4e0ed3d3835066016e525a7215125c850eaa"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-linux-x64.deb",
-          "size": 18197576,
-          "sha256": "1cc7d0f028f73cbee6199249ebbc523694b77e0860e632ef81bd7f6fc2939ff5"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1048/block-linux-x64.AppImage",
-          "size": 32860664,
-          "sha256": "f4ff40b7eb9e8736102e0805b885a068baf87e4ea69fc9fd32f0fa58490dddc9"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1047",
@@ -1970,209 +2001,6 @@
           "Themes: Skins that leave the dark background unchanged now retain the default dark shell and apply only their accent color."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.999",
-      "tag": "v1.0.999",
-      "published_at": "2026-12-01T17:29:26Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.999",
-      "prerelease": false,
-      "channel": "stable",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件商店：新增插件开发入口，支持一键安装开发文件夹中的插件，并在文件改动后自动重新安装。",
-          "主题：官方主题列表现已收录暖纸主题。",
-          "AI 对话：新增对六种本地智能体的支持，并自动隐藏未检测到的智能体。",
-          "HTML 预览：HTML 文件现支持原生网页预览和源码两种模式，源码单行长度上限也有所提高。",
-          "AI 对话：当前会话闲置 24 小时后，应用会自动开启新会话。",
-          "快捷键：光标位于编辑器外时，缩放快捷键现在会调整整个界面的缩放比例。",
-          "编辑器调色板：右键点击调色板按钮会重新应用上次使用的颜色，该选择在重启后依然保留。",
-          "标题栏：可以隐藏 cooool.top 品牌标识，隐藏后若有可用更新，原位置会显示更新图标。",
-          "思维导图：支持多个中心主题，每个一级标题各自成为一棵独立的树，缩放范围放宽到 5%~800%。",
-          "思维导图：在中心主题上按回车或 Shift+回车、通过右键菜单、或点击大纲底部按钮，都可以新建中心主题。",
-          "思维导图：中心主题可以按住拖动摆放，位置会写入源码；不能拖进其他主题内部，重叠时会自动让开，拖动单个主题时画布随之平移。",
-          "AI 对话：所有 AI 后端默认支持网页搜索和网页内容获取。",
-          "编辑器：首次使用思维导图时，可查看快捷键动画教程。"
-        ],
-        "improvements": [
-          "主界面：提升了长文滚动、大型侧栏浏览、大文件与视频打开，以及后台切换文件的速度。",
-          "字体：代码、正文和界面字体链现已补全开源符号的回退支持。",
-          "设置：设置卡片和侧栏选中项不再显示边框，正文字体默认选项现标为“默认”。",
-          "界面：全局移除了界面框架、控件、输入框和分隔线的边框。",
-          "侧栏：增加标签或拖入文件时，侧栏不再自动收起。",
-          "侧栏：拖放、调整宽度、修改设置或后台刷新时，侧栏和设置导航不再意外收起。",
-          "菜单：菜单路径和插件版本号会尽可能完整显示，仅在空间不足时才从中间省略。",
-          "标签栏：标签名、文件名和路径会尽可能完整显示，仅在空间不足时才从中间省略。",
-          "侧边栏：最小宽度可缩至 184 像素，默认宽度仍为 240 像素。",
-          "侧边栏：最小宽度调整为 190 像素。",
-          "侧边栏：最小宽度调整为 210 像素，并移除无效的隐藏搜索文字选项。",
-          "AI 对话：面板改为去框留白布局，全屏时新会话居中显示，按 Esc 可退出全屏。",
-          "主界面：界面字体、字号、设置页和弹窗整体调整为更紧凑的风格。",
-          "设置：文件夹设置改为宫格布局，隐藏规则和重名文件夹的显示更加清晰。",
-          "AI 对话：回复默认使用普通文本，数据和图表仍使用组件呈现。",
-          "界面：主要信息与简短元数据现在采用左右分栏，并统一使用标签。",
-          "侧边栏：文件夹切换器打开时仅高亮当前文件夹，不再显示边框。",
-          "图片查看器：顶部工具栏去掉了底部分隔线，深色模式下的快捷键卡片样式也重新调整。",
-          "主题：界面改用内置的 Geist 字体，编辑器正文改用 Inter 字体，代码字体保持不变，中文等字符依旧回退到系统字体。",
-          "编辑器调色板：更多格式菜单里的调色板同样支持右键重新应用上次使用的颜色。",
-          "导图：用户可以拖动空白处框选主题，也可以按住空格键拖动平移画布。",
-          "导图大纲：清空中心主题标题后按退格键，或点击垃圾桶按钮，即可删除中心主题。",
-          "导图大纲：中心主题支持框选删除、使用 ⌘D 复制，以及使用 ⌥↑ 或 ⌥↓ 调整顺序。",
-          "导图大纲：拖动圆点即可调整条目顺序和层级；使用 Shift+↑ 或 Shift+↓ 可多选条目并批量操作；粘贴多行文本会自动拆分为多个条目。快捷键入口已移至工具栏。",
-          "思维导图：右键菜单已精简，去掉了与快捷键和工具栏按钮重复的项。",
-          "思维导图：看过教程后底栏教程按钮会永久隐藏，入口仍保留在快捷键面板中。",
-          "设置：标题栏开关改名为「隐藏品牌标识」。",
-          "编辑器：图片块浮动工具栏已精简，去掉了全屏、更换、裁剪和尺寸操作。",
-          "插件商店：未审核插件改为显示中性的社区徽标，安装前的权限弹窗会列出可能的效果并声明第三方归属。",
-          "思维导图：在空白处按住拖动即可直接平移画布，框选改为 Shift/⌘+拖动。",
-          "思维导图：工具栏中的任务进度胶囊已移除。",
-          "插件接口：插件可以注册不显示在快捷键列表和命令面板中的隐藏命令。",
-          "菜单栏：点击设置菜单项可以显示 Block，用户也可以隐藏菜单栏中的插件图标。",
-          "界面外观：支持暂停窗口半透明效果，侧边栏装饰默认采用简约样式。"
-        ],
-        "fixes": [
-          "插件商店：补齐列表底板，行间圆角处不再露出缺口。",
-          "编辑器：源码视图缩放现在只作用于编辑器。",
-          "插件接口：插件舞台现在提供窗口按钮避让变量。",
-          "AI 对话：模型弹层现会显示智能体图标，安装器窗口的按钮间距也已调整。",
-          "HTML 预览：网页引擎的离线规则现改为异步编译，避免渲染帧阻塞主线程。",
-          "AI 对话：模型弹层中的思考档位按钮间距增大。",
-          "设置：文件夹输入格不再显示重复边框，内容与文件夹名称对齐。",
-          "编辑器：所有块的左边缘现在都与段落文字的起点对齐。",
-          "图片查看器：适应按钮现在总能将图片适配到窗口，图片上不再显示打开和全屏图标。",
-          "编辑器图片：修复了图片缓存反复加载造成的闪烁，占位图也会保持原始宽高比。",
-          "视频：视频占位图保持原始宽高比，正在使用的媒体缓存不会再被清理。",
-          "编辑器图片：图片缩放手柄改为悬停时显示，并会随图片大小一起缩放。",
-          "图片工具栏：点击图片旁边的空白区域即可关闭浮动工具栏。",
-          "大纲与菜单：在大纲、提示块和插件菜单中选中某项时，内容不再发生位移。",
-          "图片查看器：窗口较矮时，快捷键卡片的间距会收窄。",
-          "编辑器图片：图片滚出可视区域后会及时回收超额的缓存。",
-          "视频：播放占用的预算现在按视频的实际大小释放。",
-          "图片查看器：优先加载当前查看的媒体，排队等待中的媒体不再误报加载失败。",
-          "侧边栏：打开文件夹切换器时，内容不再抖动。",
-          "AI 对话：修正 Agy 的安装与登录指引，并增加登录状态检测。",
-          "编辑器：打开块菜单时，块手柄会保持可见并高亮。",
-          "导图大纲：折叠箭头与上级竖线分开，点击箭头不再误折叠上级。",
-          "导图大纲：点击竖线不再折叠内容，折叠操作仅通过箭头完成。",
-          "编辑器：删除视频块时会停止播放并释放播放器。",
-          "思维导图：多中心主题的导图点击「折叠所有分支」后，不会再连隐藏的总根一起折叠而导致整张图消失。",
-          "思维导图：大纲滚动到底或无需滚动时，不会再带动外层笔记一起滚动。",
-          "思维导图：在顶部工具栏和底部状态栏上滚动，不会再带动外层笔记一起滚动。",
-          "编辑器：粘贴 HTML 内容时不再带入主题背景色，原有高亮会统一转换为黄色。",
-          "导入导出：纸张主题导出时不再自动调整单元格数字对齐方式，也不会使用过大的字体。",
-          "主窗口：玻璃模式下的卡片不再显示细线边框。",
-          "编辑器：编辑器、大纲和插件中的待处理更改现在可以正确提交。",
-          "思维导图：快捷键教程现在仅在用户主动点击时打开，启动时不会自动弹出。",
-          "思维导图：拖动框选时，节点选中高亮会实时更新。",
-          "思维导图：教程视频播放器会立即加载，可即时自动播放时长为 10.5 秒的高对比度教程。",
-          "插件接口：重命名会保留目标文件名的大小写；路径被占用时，缺失计时器会重置。",
-          "插件接口：文件访问现在能更可靠地识别笔记本根目录、规范化路径，并避免目录替换后误报目录缺失。"
-        ],
-        "other": [
-          "安装包：三个平台的安装包都附带所内置字体的 OFL 许可证文件。",
-          "图片查看器：深色模式下的浮层阴影统一由一处定义，显示效果保持不变。",
-          "插件接口：插件界面中新增了媒体处理的日志记录。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Store: Developers can open the plugin development tools and install a plugin from a development folder with one click; Block also reinstalls it automatically when its files change.",
-          "Themes: The official theme catalog now includes the Block Warm Paper theme.",
-          "AI Chat: Block now supports six additional local agents and hides agents that are not detected.",
-          "HTML Preview: HTML files now support native WebView preview and source modes, with a higher single-line source limit.",
-          "AI Chat: The app starts a new conversation after the current session has been idle for 24 hours.",
-          "Shortcuts: Zoom shortcuts now scale the entire interface when the cursor is outside the editor.",
-          "Editor Palette: Right-clicking a color button now reapplies the last colors you used, and that choice persists across sessions.",
-          "Titlebar: You can now hide the cooool.top brand mark; when it is hidden and an update is available, an update icon appears in its place.",
-          "Mind Map: Maps now support multiple central topics, with each level-1 heading forming its own independent tree, and the zoom range has been widened to 5%–800%.",
-          "Mind Map: New central topics can be created by pressing Enter or Shift+Enter on a central topic, from the context menu, or with the button at the bottom of the outline.",
-          "Mind Map: Central topics can be dragged into place and their positions are saved to the source; they cannot be dropped inside other topics, overlapping topics move aside automatically, and dragging a single topic pans the canvas.",
-          "AI Chat: All AI backends now support web search and web fetching by default.",
-          "Editor: New users can view an animated tutorial for mind map shortcuts during first use."
-        ],
-        "improvements": [
-          "App: Scrolling through very long notes, browsing large sidebars, opening large files and videos, and switching files in the background are faster.",
-          "Fonts: Open-source symbols now have fallback support across code, body, and interface font chains.",
-          "Settings: Settings cards and selected sidebar items no longer have borders, and the default body font is labeled “Default.”.",
-          "Interface: Borders have been removed from chrome, controls, inputs, and dividers throughout the app.",
-          "Sidebar: Adding tabs or dragging in files no longer causes the sidebar to collapse automatically.",
-          "Sidebar: Drag and drop, resizing, settings changes, and background refreshes no longer unexpectedly collapse the sidebar or settings navigation.",
-          "Menus: Menu paths and plugin version numbers now show as much text as space allows, using middle truncation only when needed.",
-          "Tabs: Tab names, file names, and paths now show as much text as space allows, using middle truncation only when needed.",
-          "Sidebar: The minimum width can now be reduced to 184 pixels, while the default remains 240 pixels.",
-          "Sidebar: The minimum width is now 190 pixels.",
-          "Sidebar: The minimum width is now 210 pixels, and the ineffective option to hide search text has been removed.",
-          "AI Chat: The panel now uses a more spacious, borderless layout, centers new conversations in full-screen mode, and exits full-screen mode when you press Esc.",
-          "Main Interface: The interface typography, sizing, settings pages, and dialogs now follow a more compact style.",
-          "Settings: Folder settings now use a grid layout, with clearer hidden rules and duplicate folder names.",
-          "AI Chat: Replies now use plain text by default, while data and charts use components.",
-          "Interface: Main information and short metadata now appear in side-by-side columns with consistent labels.",
-          "Sidebar: The folder switcher now highlights the selected folder without showing a border.",
-          "Lightbox: The top toolbar no longer draws a bottom border, and the dark-mode shortcut card has been restyled.",
-          "Themes: The interface now uses the bundled Geist font and editor text uses Inter, while code keeps its existing font and Chinese text still falls back to platform fonts.",
-          "Editor Palette: The palette inside the More Formatting menu also reapplies the last used colors on right-click.",
-          "Mind Maps: Users can drag across empty space to select nodes, and drag with the space bar held to pan the map.",
-          "Mind Map Outline: Users can delete the central topic by clearing its title and pressing Backspace or clicking the trash button.",
-          "Mind Map Outline: Users can select the central topic to delete or copy it with ⌘D, and change its order with ⌥↑ or ⌥↓.",
-          "Mind Map Outline: Users can drag the handles to change item order and hierarchy, select multiple lines with Shift+↑ or Shift+↓ for batch actions, and paste multiple lines to create separate items. The keyboard shortcut entry is now in the toolbar.",
-          "Mind Map: The context menu has been trimmed by removing items that duplicate existing shortcuts and toolbar buttons.",
-          "Mind Map: The tutorial button in the bottom bar is now hidden permanently after the tutorial has been viewed, and the entry remains available in the shortcuts panel.",
-          "Settings: The titlebar switch is now labeled \"Hide brand mark\".",
-          "Editor: The image block floating toolbar has been simplified by removing the fullscreen, replace, crop, and size actions.",
-          "Plugin Store: Unreviewed plugins now show a neutral community badge, and the permission dialog shown before installation lists the possible effects and states third-party attribution.",
-          "Mind Map: Dragging on empty canvas now pans the map directly, and box selection has moved to Shift/⌘+drag.",
-          "Mind Map: The task progress capsule has been removed from the toolbar.",
-          "Plugin API: Plugins can register hidden commands that stay out of the shortcut list and command palette.",
-          "Menu Bar: The Settings menu item can reveal Block, and users can hide plugin icons from the menu bar.",
-          "Appearance: Users can pause window translucency, and the sidebar now defaults to minimal decoration."
-        ],
-        "fixes": [
-          "Plugin Store: The list background now fills the rounded gaps between rows.",
-          "Editor: Zoom in source view now affects only the editor.",
-          "Plugin API: Plugin stages now provide a variable that lets content avoid window buttons.",
-          "AI Chat: The model popover now displays the Agent icon, and the installer window buttons have improved spacing.",
-          "HTML Preview: WebKit offline rules now compile asynchronously to prevent rendering frames from deadlocking the main thread.",
-          "AI Chat: The thinking level buttons in the model dialog now have more spacing.",
-          "Settings: Folder input tiles no longer show a duplicate border, and their contents align with the folder names.",
-          "Editor: The left edge of every block now aligns with the start of paragraph text.",
-          "Lightbox: The fit button now always fits the image, and the open and fullscreen icons are hidden for images.",
-          "Editor Images: Flicker from repeated image cache reloading is fixed, and placeholders keep their original aspect ratio.",
-          "Video: Video placeholders keep their aspect ratio, and caches for media in active use are protected from being cleared.",
-          "Editor Images: The image resize grips appear on hover and scale along with the picture.",
-          "Image Toolbar: Clicking the blank area beside an image closes the floating image toolbar.",
-          "Outline & Menus: Selecting an item in the outline, callout blocks or plugin menu no longer shifts the content.",
-          "Lightbox: Shortcut card spacing is tightened in short windows.",
-          "Editor Images: Excess image cache is released promptly once images scroll out of view.",
-          "Video: Playback budget is now released according to each video's actual size.",
-          "Lightbox: The currently viewed media loads first, and queued media no longer reports false loading failures.",
-          "Sidebar: The content no longer jitters when the folder switcher is open.",
-          "AI Chat: The Agy installation and sign-in instructions are corrected, and Block now detects whether you are signed in.",
-          "Editor: The block handle now remains visible and highlighted while the block menu is open.",
-          "Mind Map Outline: Clicking a collapse arrow no longer collapses its parent item.",
-          "Mind Map Outline: Vertical lines no longer collapse items; use the arrow to collapse them.",
-          "Editor: Deleting a video block now stops and releases its player.",
-          "Mind Map: On maps with multiple central topics, \"Collapse all branches\" no longer collapses the hidden overall root and makes the entire map disappear.",
-          "Mind Map: Scrolling the outline to its end, or when no scrolling is needed, no longer scrolls the surrounding note.",
-          "Mind Map: Scrolling on the top toolbar and bottom status bar no longer scrolls the surrounding note.",
-          "Editor: Pasting HTML content no longer brings in theme background colors, and existing highlights are converted to yellow.",
-          "Export: Paper theme exports no longer apply automatic numeric alignment to individual cells or use oversized fonts.",
-          "Window: Cards no longer show a hairline border in glass mode.",
-          "Editor: Pending changes in the editor, outline, and plugins are now committed correctly.",
-          "Mind Map: The shortcut tutorial now opens only when clicked and no longer appears automatically at startup.",
-          "Mind Map: Node selection highlights now update live while you drag a marquee selection.",
-          "Mind Map: The tutorial video player is mounted immediately, enabling instant autoplay of the 10.5-second high-contrast tutorial.",
-          "Plugin API: Renames preserve the destination file name’s capitalization, and the missing-path timer resets when that path becomes occupied.",
-          "Plugin API: File access now recognizes notebook roots more reliably, normalizes paths, and avoids missing directory alerts when a directory is replaced."
-        ],
-        "other": [
-          "Installer: Installers on all three platforms now ship with the OFL license files for the bundled fonts.",
-          "Lightbox: Dark-mode overlay shadows now come from a single shared definition, with no visible change in appearance.",
-          "Plugin API: Internal logging for media handling in the plugin interface was added."
-        ]
       },
       "assets": []
     }
