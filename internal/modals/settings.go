@@ -1012,7 +1012,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 
 	contentGap := settingsGroupGap()
-	hideBodyHeader := !showCloseBtn && (isPluginPage || inStoreDetail)
+	// 顶栏面包屑已显示「设置 / 页名」，内置页不再重复画大标题；商店列表保留（带搜索等控件）。
+	hideBodyHeader := !showCloseBtn && (isPluginPage || inStoreDetail || !IsPluginSystemTab(tab))
 	padTop := theme.SettingsPagePad
 	if listing {
 		padTop = theme.StorePagePadding
