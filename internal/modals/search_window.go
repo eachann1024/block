@@ -231,6 +231,14 @@ func (s *SearchWindowController) AttachDesktop() {
 			e.PreventDefault()
 			s.Hide()
 		})
+		win.OnClosed(func() {
+			s.mu.Lock()
+			if s.win == win {
+				s.win = nil
+				s.visible = false
+			}
+			s.mu.Unlock()
+		})
 		win.OnBlur(func() {
 			s.mu.Lock()
 			vis := s.visible

@@ -341,6 +341,18 @@ func (m *pluginMenubar) destroy(mt *menubarTray) {
 	mt.tray.Destroy()
 }
 
+func (m *pluginMenubar) destroyAll() {
+	if m == nil || !mygo.App.IsReady() {
+		return
+	}
+	mygo.RunOnMain(func() {
+		for key, mt := range m.trays {
+			m.destroy(mt)
+			delete(m.trays, key)
+		}
+	})
+}
+
 func (m *pluginMenubar) buildMenu(it plugins.ResolvedMenubarItem) *mygo.Menu {
 	var items []*mygo.MenuItem
 	separator := func() {

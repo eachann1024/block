@@ -1510,7 +1510,14 @@ func (w *Workspace) AttachWindow(win *mygo.Window) {
 			w.RequestRedraw()
 		})
 		win.OnHide(func() { w.FlushWindowBounds() })
-		win.OnClosed(func() { w.CleanupPluginStage() })
+		win.OnClosed(func() {
+			w.mu.Lock()
+			if w.win == win {
+				w.win = nil
+			}
+			w.mu.Unlock()
+			w.CleanupPluginStage()
+		})
 		win.OnFileDrop(w.handleWindowFileDrop)
 		blockui.SetWindowFullscreenProvider(
 			func() bool {

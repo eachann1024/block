@@ -421,7 +421,7 @@ func (w *Workspace) FlushWindowBounds() {
 	win := w.win
 	persist := w.persistWindowBounds
 	w.mu.Unlock()
-	if persist && win != nil {
+	if persist && win != nil && !win.IsDestroyed() {
 		w.persistMainBoundsNow(win)
 	}
 }

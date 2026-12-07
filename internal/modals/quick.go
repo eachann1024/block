@@ -894,6 +894,14 @@ func (q *QuickNoteController) AttachDesktop() {
 			e.PreventDefault()
 			q.Hide()
 		})
+		win.OnClosed(func() {
+			q.mu.Lock()
+			if q.win == win {
+				q.win = nil
+				q.visible = false
+			}
+			q.mu.Unlock()
+		})
 
 		q.mu.Lock()
 		q.win = win

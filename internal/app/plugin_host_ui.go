@@ -135,6 +135,9 @@ func (h *pluginHostUI) HostClosing() {
 	if h.w != nil && h.w.pluginsUI != nil {
 		h.w.pluginsUI.ClearPermissionPrompts()
 	}
+	if h.menubar != nil {
+		h.menubar.destroyAll()
+	}
 }
 
 // onMainWait runs fn on the UI thread and waits for it, unless the host starts

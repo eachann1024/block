@@ -432,7 +432,7 @@ func main() {
 					return
 				}
 				mainWin := ws.Window()
-				mainVisible := mainWin != nil && !mygo.App.IsHidden() && mainWin.IsVisible() && !mainWin.IsMinimized()
+				mainVisible := mainWin != nil && !mainWin.IsDestroyed() && !mygo.App.IsHidden() && mainWin.IsVisible() && !mainWin.IsMinimized()
 				if !mainVisible {
 					ws.SearchWindow().Hide()
 					revealMainWindow()
@@ -455,13 +455,14 @@ func main() {
 	syncMenu(st)
 
 	openMainWindow = func() *mygo.Window {
-		if existing := ws.Window(); existing != nil {
+		if existing := ws.Window(); existing != nil && !existing.IsDestroyed() {
 			if !hiddenFlag {
 				if mygo.App.IsReady() && !existing.IsFullScreen() && !existing.IsMaximized() &&
 					!app.IsMainRectVisibleOnDisplays(existing.Bounds(), mygo.Screen.Displays()) {
 					resolved := ws.ResolveMainWindowOptions()
 					existing.SetBounds(resolved.Rect)
 				}
+				existing.Restore()
 				existing.Show()
 				existing.Focus()
 			}
@@ -526,10 +527,16 @@ func main() {
 				app.ScheduleMemoryRelease(1500 * time.Millisecond)
 				return
 			}
-			ws.FlushWindowBounds()
-			if err := ws.FlushDirtySessions(); err != nil {
-				e.PreventDefault()
-				return
+			// On Windows/Linux (and isolated runs), closing the main window must quit
+			// the entire app rather than leaving hidden Quick Note / Search panels alive.
+			// Route through App.Quit() so OnBeforeQuit flushes or cancels cleanly while
+			// the main window is still intact.
+			e.PreventDefault()
+			mygo.App.Quit()
+		})
+		win.OnClosed(func() {
+			if !isQuitting && (runtime.GOOS != "darwin" || isIsolatedRun) {
+				mygo.App.Quit()
 			}
 		})
 		return win
@@ -624,7 +631,7 @@ func main() {
 	mygo.App.OnActivate(func(hasVisibleWindows bool) {
 		if !hiddenFlag {
 			mainWin := ws.Window()
-			if !hasVisibleWindows || mainWin == nil || !mainWin.IsVisible() {
+			if !hasVisibleWindows || mainWin == nil || mainWin.IsDestroyed() || !mainWin.IsVisible() {
 				openMainWindow()
 			}
 		}
