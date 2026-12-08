@@ -6662,7 +6662,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 					}
 				})
 
-				ui.Box(c).FillWidth().Height(1).Margin(theme.Space4, theme.Space2).Background(pal.MenuSeparator)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
 				// Quick clipboard copy actions.
 				renderClipRow := func(key string, icon icons.Icon, label string, onClick func()) {
@@ -6695,7 +6695,7 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 					st.copyMarkdownToClipboard(c, cb)
 				})
 
-				ui.Box(c).FillWidth().Height(1).Margin(theme.Space4, theme.Space2).Background(pal.MenuSeparator)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
 				ui.Text(c, theme.Tr("导出文件", "Export file")).
 					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
@@ -6725,13 +6725,13 @@ func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight flo
 				renderFmtRow("FreeMind", "mm", FormatFreeMind)
 				renderFmtRow("XMind", "xmind", FormatXMind)
 
-				ui.Box(c).FillWidth().Height(1).Margin(theme.Space4, theme.Space2).Background(pal.MenuSeparator)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
 				renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
 				renderFmtRow("PDF", "pdf", FormatPDF)
 
 				if !cb.ReadOnly {
-					ui.Box(c).FillWidth().Height(1).Margin(theme.Space4, theme.Space2).Background(pal.MenuSeparator)
+					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 					impRow := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-imp-"+id)).
 						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
 						AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(theme.Tr("导入文件", "Import File")))

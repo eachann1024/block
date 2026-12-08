@@ -2075,7 +2075,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 							}
 						}
 						if len(p.Notebooks) > 0 {
-							ui.Box(c).FillWidth().Height(1).MarginY(3).Background(pal.MenuSeparator)
+							blockui.MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
 						}
 						blockui.MenuRow(c, add, p.State.MenuCursor == len(p.Notebooks))
 					})

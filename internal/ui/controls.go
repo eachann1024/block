@@ -695,13 +695,27 @@ type MenuItemSpec struct {
 	OnClick       func()
 }
 
+// MenuDivider is the Liquid Glass hairline between menu groups: inset to the
+// row content and melting into the glass at both ends instead of cutting the
+// surface edge to edge.
+func MenuDivider(c *ui.Context, line ui.Color, marginY float32) ui.Element {
+	clear := line
+	clear.A = 0
+	return ui.Box(c).FillWidth().Height(1).Shrink(0).
+		Margin(marginY, theme.MenuSeparatorInset).
+		LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+			{Color: clear, At: 0}, {Color: line, At: theme.MenuSeparatorFade},
+			{Color: line, At: 1 - theme.MenuSeparatorFade}, {Color: clear, At: 1},
+		}})
+}
+
 // MenuRow renders one dropdown/context-menu row (thinkly-fast ui/dropdown.rs):
 // 28px tall, radius 8, 18px leading icon, neutral hover, solid red danger hover,
 // tinted checked row with a 16px text-coloured check.
 func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	pal := theme.Ocean()
 	if item.Separator {
-		return ui.Box(c).FillWidth().Height(1).Shrink(0).MarginY(theme.MenuSeparatorMarginY).Background(pal.MenuSeparator)
+		return MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
 	}
 	if item.ID != "" {
 		c.Key(item.ID)

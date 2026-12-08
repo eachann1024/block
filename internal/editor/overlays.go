@@ -1209,7 +1209,7 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 					}
 				}
 
-				ui.Box(c).FillWidth().Height(1).MarginY(theme.Space4).Background(pal.MenuSeparator)
+				appUi.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 				ui.Text(c, theme.Tr("高亮背景", "Highlight")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
 					TextColor(pal.MenuMuted).Padding(theme.Space4, theme.Space10)
 

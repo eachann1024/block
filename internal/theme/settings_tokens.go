@@ -49,6 +49,10 @@ const (
 
 	// Menu & tooltip spacing tokens replacing raw literals in internal/ui.
 	MenuSeparatorMarginY float32 = 3
+	// MenuSeparatorInset lines the hairline up with the row content; MenuSeparatorFade
+	// is the share of its length that melts into the glass at each end.
+	MenuSeparatorInset float32 = Space10
+	MenuSeparatorFade  float32 = 0.22
 	InlineConfirmPadX            = Space8
 	TooltipPadY          float32 = 5
 	TooltipPadXCompact           = Space10
