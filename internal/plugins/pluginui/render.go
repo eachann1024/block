@@ -1845,11 +1845,7 @@ func renderLogEntries(
 				}
 			}
 			if glassShell && e.Ratio <= 0 {
-				if isCopied || row.Pressed() {
-					bui.GlassListSelectedSurface(row)
-				} else if row.Hovered() {
-					row.Background(pal.Glass(false).MenuHoverBG)
-				}
+				bui.GlassListRowSurface(row, isCopied || row.Pressed(), row.Hovered())
 			}
 
 			if e.Ratio > 0 {

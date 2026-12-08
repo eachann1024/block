@@ -17,17 +17,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func styleGlassListRow(row ui.Element, pal theme.Palette, selected, hovered bool) {
-	if selected {
-		internalui.GlassListSelectedSurface(row)
-		return
-	}
-	row.Radius(theme.RadiusListG).Border(0.5, ui.Transparent)
-	if hovered {
-		row.Background(pal.Glass(false).MenuHoverBG)
-	}
-}
-
 func renderGlassScrollEdges(c *ui.Context, key string, scroll *ui.ScrollState, bg ui.Color) {
 	if !theme.GlassShellEnabled() || theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		return
@@ -433,11 +422,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 					slide := glassShell && selected && internalui.SlidesSelection(c)
 					if glassShell {
 						row.MinWidth(0)
-						if slide {
-							styleGlassListRow(row, pal, false, hovered)
-						} else {
-							styleGlassListRow(row, pal, selected || pressed, hovered)
-						}
+						internalui.GlassListRowSurface(row, !slide && (selected || pressed), hovered)
 					} else if selected {
 						row.Background(pal.Selected).Border(1, pal.SelectedBorder)
 					} else if pressed {

@@ -1185,10 +1185,9 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						rowBG = hoverBG
 					}
 					slide := glassShell && curFG == name && appUi.SlidesSelection(c)
-					if slide {
-						// Drawn as the row's first child so the capsule can slide.
-					} else if glassShell && curFG == name {
-						appUi.GlassListSelectedSurface(row)
+					if glassShell {
+						// A sliding capsule, drawn as the row's first child, is the selection surface.
+						appUi.GlassListRowSurface(row, !slide && (curFG == name || rowPressed), curFG != name && (highlighted || rowHovered))
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					}
@@ -1235,10 +1234,9 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						rowBG = hoverBG
 					}
 					slide := glassShell && curBG == bgName && appUi.SlidesSelection(c)
-					if slide {
-						// Drawn as the row's first child so the capsule can slide.
-					} else if glassShell && curBG == bgName {
-						appUi.GlassListSelectedSurface(row)
+					if glassShell {
+						// A sliding capsule, drawn as the row's first child, is the selection surface.
+						appUi.GlassListRowSurface(row, !slide && (curBG == bgName || rowPressed), curBG != bgName && (highlighted || rowHovered))
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
 					}
@@ -1684,13 +1682,8 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 						}
 						slide := glassShell && checked && appUi.SlidesSelection(c)
 						if glassShell {
-							if slide {
-								// Drawn as the row's first child so the capsule can slide.
-							} else if checked {
-								appUi.GlassListSelectedSurface(row)
-							} else {
-								row.Background(rowBG).Border(0.5, ui.Transparent)
-							}
+							// A sliding capsule, drawn as the row's first child, is the selection surface.
+							appUi.GlassListRowSurface(row, !slide && (checked || rowPressed), !checked && (highlighted || rowHovered))
 						} else {
 							appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 						}
@@ -2592,17 +2585,8 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 				Cursor(ui.CursorPointer).Label(label)
 			slide := theme.GlassShellEnabled() && isActive && appUi.SlidesSelection(c)
 			if theme.GlassShellEnabled() {
-				btn.Radius(theme.RadiusListG)
-				if slide {
-					// Drawn as the row's first child so the capsule can slide.
-				} else if isActive {
-					appUi.GlassListSelectedSurface(btn)
-				} else {
-					btn.Border(0.5, ui.Transparent)
-					if btn.Hovered() {
-						btn.Background(pal.Glass(false).MenuHoverBG)
-					}
-				}
+				// A sliding capsule, drawn as the row's first child, is the selection surface.
+				appUi.GlassListRowSurface(btn, isActive && !slide, !isActive && btn.Hovered())
 			} else if btn.Hovered() {
 				btn.Background(pal.Hover)
 			}

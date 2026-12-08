@@ -7014,20 +7014,12 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 						type mindmapLinkPickerSelectionMatch struct{ id string }
 						slide := isActive && glassShell && bui.SlidesSelection(c)
 						if glassShell {
-							row.Radius(theme.RadiusListG)
-						}
-						if slide {
-							// Sliding selection pill is drawn as the row's first child.
-						} else if isActive && glassShell {
-							bui.GlassListSelectedSurface(row)
+							// A sliding capsule, drawn as the row's first child, is the selection surface.
+							bui.GlassListRowSurface(row, isActive && !slide, !isActive && rowHot)
 						} else if isActive {
 							row.Background(pal.SelectionBG)
 						} else if rowHot {
-							if glassShell {
-								row.Background(pal.Glass(false).MenuHoverBG)
-							} else {
-								row.Background(pal.MenuHover)
-							}
+							row.Background(pal.MenuHover)
 						}
 						row.Children(func() {
 							if slide {

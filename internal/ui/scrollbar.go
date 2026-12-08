@@ -81,6 +81,25 @@ func Scroll(c *ui.Context, track ...*ui.ScrollState) ui.Element {
 	return attachScrollHide(c, ui.Scroll(c), axisVertical, track...)
 }
 
+// ScrollEdgeFade fades the content of scroll area el out toward each edge that
+// has more content beyond it, on the Liquid Glass shell; elsewhere it does
+// nothing. height is the area's viewport height, or 0 for the height it was
+// laid out at on the last frame.
+func ScrollEdgeFade(el ui.Element, scroll *ui.ScrollState, height float32) ui.Element {
+	if scroll == nil || !theme.GlassShellEnabled() {
+		return el
+	}
+	if height <= 0 {
+		height = el.Bounds().H
+	}
+	top := scroll.Y > 0.5
+	bottom := scroll.MaxY > 0.5 && scroll.Y < scroll.MaxY-0.5
+	if mask, ok := theme.GlassScrollEdgeMask(top, bottom, height); ok {
+		el.MaskLinearGradient(mask)
+	}
+	return el
+}
+
 // ScrollHorizontal creates a horizontal scroll container whose scrollbar stays
 // hidden when idle and appears only while scrolling.
 func ScrollHorizontal(c *ui.Context, track ...*ui.ScrollState) ui.Element {

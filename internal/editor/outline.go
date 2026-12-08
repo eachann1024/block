@@ -1065,6 +1065,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						listHoveredID = item.BlockID
 					}
 
+					// Hot: under the pointer, or the heading the editor's pointer is over.
+					rowHot := rowHovered || (s.outlineHoverBlockID != 0 && item.BlockID == s.outlineHoverBlockID)
 					rowBG, rowBD := ui.Transparent, ui.Transparent
 					textCol := pal.TextSecondary
 					fontW := theme.WeightRegular
@@ -1075,19 +1077,14 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 					} else if rowPressed {
 						rowBG = pal.Selected
 						textCol = pal.Text
-					} else if rowHovered || (s.outlineHoverBlockID != 0 && item.BlockID == s.outlineHoverBlockID) {
+					} else if rowHot {
 						rowBG = hoverBG
 						textCol = pal.Text
 					}
 					slide := glassShell && isActive && appUi.SlidesSelection(c)
 					if glassShell {
-						if slide {
-							// Drawn as the row's first child so the capsule can slide.
-						} else if isActive {
-							appUi.GlassListSelectedSurface(row)
-						} else {
-							row.Background(rowBG).Border(0.5, ui.Transparent)
-						}
+						// A sliding capsule, drawn as the row's first child, is the selection surface.
+						appUi.GlassListRowSurface(row, !slide && (isActive || rowPressed), !isActive && rowHot)
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
 					}

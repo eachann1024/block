@@ -1167,11 +1167,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 					// 3. Model list (aligned flush with group titles, trailing check for active model).
 					deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
 						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(listGap)
-					if glassShell {
-						if mask, ok := theme.GlassScrollEdgeMask(c.deckScroll.Y > 0.5, c.deckScroll.Y < c.deckScroll.MaxY-0.5, effectiveListH); ok {
-							deckList.MaskLinearGradient(mask)
-						}
-					}
+					bui.ScrollEdgeFade(deckList, &c.deckScroll, effectiveListH)
 					deckList.Children(func() {
 						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
 						if len(visible) == 0 {
@@ -3515,11 +3511,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 
 					models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
 						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
-					if glassShell {
-						if mask, ok := theme.GlassScrollEdgeMask(c.annotMenuScroll.Y > 0.5, c.annotMenuScroll.Y < c.annotMenuScroll.MaxY-0.5, scrollH); ok {
-							models.MaskLinearGradient(mask)
-						}
-					}
+					bui.ScrollEdgeFade(models, &c.annotMenuScroll, scrollH)
 					models.Children(func() {
 						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
 						if len(configuredOrder) == 0 {

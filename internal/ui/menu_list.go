@@ -77,11 +77,7 @@ func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 		c.Key(opts.ID)
 	}
 	list := Scroll(c, scroll).FillWidth().Height(opts.Height).Gap(theme.MenuGap)
-	if theme.GlassShellEnabled() {
-		if mask, ok := theme.GlassScrollEdgeMask(scroll.Y > 0.5, scroll.Y < scroll.MaxY-0.5, opts.Height); ok {
-			list.MaskLinearGradient(mask)
-		}
-	}
+	ScrollEdgeFade(list, scroll, opts.Height)
 	list.Children(func() {
 		if opts.Count <= 0 {
 			if opts.EmptyText != "" {

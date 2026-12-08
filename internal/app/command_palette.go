@@ -275,23 +275,8 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					hovered := row.Hovered()
 					pressed := row.Pressed()
 					slidePill := glassShell && selected && blockui.SlidesSelection(c)
-					if glassShell {
-						switch {
-						case slidePill:
-							// The capsule is drawn as the row's first child so it can slide.
-						case selected, pressed:
-							blockui.GlassListSelectedSurface(row)
-						case hovered:
-							row.Background(pal.Glass(false).MenuHoverBG)
-						}
-					} else {
-						switch {
-						case selected, pressed:
-							row.Background(pal.Selected)
-						case hovered:
-							row.Background(pal.Hover)
-						}
-					}
+					// A sliding capsule, drawn as the row's first child, is the selection surface.
+					blockui.ListRowSurface(row, !slidePill && (selected || pressed), !slidePill && hovered)
 					blockui.TactileCard(row, hovered, pressed, selected, false)
 					if selected && p.revealSelected {
 						blockui.RevealActiveItem(row)

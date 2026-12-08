@@ -1929,11 +1929,7 @@ func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, fillHe
 			row := ui.ButtonBase(c.Key("search-widen")).Padding(theme.Space10, theme.Space16, theme.Space10, theme.Space16).Gap(theme.Space10).
 				AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
 			hovered := row.Hovered()
-			if theme.GlassShellEnabled() {
-				styleGlassListRow(row, pal, true, hovered)
-			} else {
-				row.Background(pal.Selected)
-			}
+			internalui.ListRowSurface(row, true, hovered)
 			internalui.Probe(row, "search-widen")
 			row.Children(func() {
 				ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine().Ellipsis("…")
@@ -1951,11 +1947,7 @@ func renderSearchWidenRow(c *ui.Context, pal theme.Palette, scope string, fillHe
 		row := ui.ButtonBase(c.Key("search-widen")).FillWidth().Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12).Gap(theme.Space8).
 			AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label)
 		hovered := row.Hovered()
-		if theme.GlassShellEnabled() {
-			styleGlassListRow(row, pal, true, hovered)
-		} else {
-			row.Background(pal.Selected)
-		}
+		internalui.ListRowSurface(row, true, hovered)
 		internalui.Probe(row, "search-widen")
 		row.Children(func() {
 			ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
@@ -2007,23 +1999,13 @@ func renderSearchHitRowView(
 		label = filepath.Base(hit.Path)
 	}
 
-	glassShell := theme.GlassShellEnabled()
 	row := ui.ButtonBase(c.Key(rowKey)).FillWidth().Shrink(0).
 		Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10).Gap(1).
 		Radius(theme.RadiusMD).Cursor(ui.CursorPointer).TabStop(false).Label(label).
 		Transition(internalui.CascadeItemTransition(orderIdx, false))
 	hovered := row.Hovered()
 	pressed := row.Pressed()
-	if glassShell {
-		styleGlassListRow(row, pal, selected || pressed, hovered)
-	} else {
-		switch {
-		case selected, pressed:
-			row.Background(pal.Selected)
-		case hovered:
-			row.Background(pal.Hover)
-		}
-	}
+	internalui.ListRowSurface(row, selected || pressed, hovered)
 	internalui.TactileCard(row, hovered, pressed, selected, false)
 
 	if selected && st.revealSelected {

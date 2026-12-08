@@ -397,6 +397,40 @@ func GlassListSelectedSurface(el ui.Element) ui.Element {
 		Border(theme.GlassBorderWidth, g.ListSelectedBorder)
 }
 
+// GlassListRowSurface paints a selectable row on the Liquid Glass shell: the
+// selected capsule, or a hover wash, on the list radius. Every state keeps the
+// same hairline border width, so a row's content never shifts as the selection
+// moves. A row whose selection is drawn by SlidingSelectionPill passes selected
+// false.
+func GlassListRowSurface(el ui.Element, selected, hovered bool) ui.Element {
+	if selected {
+		return GlassListSelectedSurface(el)
+	}
+	el.Radius(theme.RadiusListG).Border(theme.GlassBorderWidth, ui.Transparent)
+	if hovered {
+		el.Background(theme.Ocean().Glass(false).MenuHoverBG)
+	}
+	return el
+}
+
+// ListRowSurface paints a selectable row (list item, nav entry, picker option)
+// for its state on either shell: GlassListRowSurface on Liquid Glass, and the
+// palette's Selected and Hover fills on the classic solid shell. Rows whose
+// classic look differs call GlassListRowSurface for the glass half only.
+func ListRowSurface(el ui.Element, selected, hovered bool) ui.Element {
+	if theme.GlassShellEnabled() {
+		return GlassListRowSurface(el, selected, hovered)
+	}
+	pal := theme.Ocean()
+	switch {
+	case selected:
+		el.Background(pal.Selected)
+	case hovered:
+		el.Background(pal.Hover)
+	}
+	return el
+}
+
 // SlidesSelection reports whether a selected list row should draw
 // SlidingSelectionPill instead of GlassListSelectedSurface: not with the
 // opaque surfaces of Reduce Transparency or Increase Contrast.

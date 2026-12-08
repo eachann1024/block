@@ -600,7 +600,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 	glassShell := theme.GlassShellEnabled()
 	styleNavRow := func(btn ui.Element, active, hovered, pressed bool) {
 		if glassShell {
-			styleGlassListRow(btn, pal, active || pressed, hovered)
+			internalui.GlassListRowSurface(btn, active || pressed, hovered)
 		} else if active {
 			btn.Background(pal.Selected).Border(1, ui.Transparent)
 		} else if pressed || hovered {
@@ -625,13 +625,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 		}
 		col.Children(func() {
 			sbScroll := internalui.Scroll(c.Key("settings-sidebar-scroll"), &m.settingsSidebarScroll).Grow(1).MinHeight(0).FillWidth()
-			if glassShell {
-				topFade := m.settingsSidebarScroll.Y > 0.5
-				botFade := m.settingsSidebarScroll.MaxY > 0.5 && m.settingsSidebarScroll.Y < m.settingsSidebarScroll.MaxY-0.5
-				if mask, ok := theme.GlassScrollEdgeMask(topFade, botFade, sbScroll.Bounds().H); ok {
-					sbScroll.MaskLinearGradient(mask)
-				}
-			}
+			internalui.ScrollEdgeFade(sbScroll, &m.settingsSidebarScroll, 0)
 			sbScroll.Children(func() {
 				sbPadTop, sbPadLeft := theme.Space4, theme.Space12
 				if glassShell {

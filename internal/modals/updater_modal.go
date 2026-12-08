@@ -1200,7 +1200,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 				aBG = pal.Hover
 			}
 			if theme.GlassShellEnabled() {
-				styleGlassListRow(autoBtn, pal, isAuto || aPress, aHover)
+				internalui.GlassListRowSurface(autoBtn, isAuto || aPress, aHover)
 			} else {
 				internalui.AnimateSurfaceColors(autoBtn, aBG, aBD, hasABD)
 			}
@@ -1306,7 +1306,7 @@ func (m *Manager) renderUpdaterSourcePopover(
 					rBG = pal.Hover
 				}
 				if theme.GlassShellEnabled() {
-					styleGlassListRow(rowBtn, pal, checked || rPress, rHover)
+					internalui.GlassListRowSurface(rowBtn, checked || rPress, rHover)
 				} else {
 					internalui.AnimateSurfaceColors(rowBtn, rBG, ui.Transparent, false)
 				}

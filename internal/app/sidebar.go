@@ -659,13 +659,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 					treeScroll := blockui.Scroll(c, &p.State.treeScroll).Fill().Padding(0, treePadX, theme.Space8, treePadX)
 					blockui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
-					if glassShell {
-						topFade := p.State.treeScroll.Y > 0.5
-						botFade := p.State.treeScroll.MaxY > 0.5 && p.State.treeScroll.Y < p.State.treeScroll.MaxY-0.5
-						if mask, ok := theme.GlassScrollEdgeMask(topFade, botFade, scrollBounds.H); ok {
-							treeScroll.MaskLinearGradient(mask)
-						}
-					}
+					blockui.ScrollEdgeFade(treeScroll, &p.State.treeScroll, scrollBounds.H)
 					treeScroll.Children(func() {
 						if p.ActiveNotebook == "" {
 							choices := ui.Column(c).FillWidth().Padding(theme.Space8, 0, 0, 0)
@@ -1925,10 +1919,9 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 								nbBG = pal.MenuHover
 							}
 							slidePill := theme.GlassShellEnabled() && checked && blockui.SlidesSelection(c)
-							if slidePill {
-								// The capsule is drawn as the row's first child so it can slide.
-							} else if theme.GlassShellEnabled() && checked {
-								blockui.GlassListSelectedSurface(row)
+							if theme.GlassShellEnabled() {
+								// A sliding capsule, drawn as the row's first child, is the selection surface.
+								blockui.GlassListRowSurface(row, checked && !slidePill, !checked && nbBG.A > 0)
 							} else {
 								blockui.AnimateSurfaceColors(row, nbBG, ui.Transparent, false)
 							}

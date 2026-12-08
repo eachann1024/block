@@ -159,22 +159,12 @@ func sourceFindOption(c *ui.Context, on *bool, label, tip string) {
 	color := pal.TextSecondary
 	if theme.GlassShellEnabled() {
 		blockui.Tooltip(c, b, tip)
-		b.Radius(theme.RadiusListG)
-		if *on {
-			blockui.GlassListSelectedSurface(b)
-			color = pal.Accent
-		} else if b.Hovered() {
-			b.Background(pal.Glass(false).MenuHoverBG)
-		}
 	} else {
 		b.Tooltip(tip)
-		switch {
-		case *on:
-			b.Background(pal.Selected)
-			color = pal.Accent
-		case b.Hovered():
-			b.Background(pal.Hover)
-		}
+	}
+	blockui.ListRowSurface(b, *on, b.Hovered())
+	if *on {
+		color = pal.Accent
 	}
 	b.Children(func() {
 		ui.Text(c, label).FontSize(theme.FontMeta).TextColor(color).SingleLine()
