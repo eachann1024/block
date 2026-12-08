@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T14:14:03.728Z",
-  "latest_version": "1.0.1069",
-  "latest_tag": "v1.0.1069",
+  "updated_at": "2026-12-08T14:27:04.684Z",
+  "latest_version": "1.0.1070",
+  "latest_tag": "v1.0.1070",
   "releases": [
+    {
+      "version": "1.0.1070",
+      "tag": "v1.0.1070",
+      "published_at": "2026-12-08T14:27:03Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1070",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "快捷键：文本框聚焦时，插件快捷键现在会交由宿主处理，因此可以在查找栏使用复制路径命令。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Shortcuts: Plugin shortcuts now reach the host when a text field has focus, so Copy Path works in the search bar."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-macos-arm64.dmg",
+          "size": 26112168,
+          "sha256": "8f8780a3ce9d24022a2fd045c73c512a6c4afa1d9d5a34b8bc30d06f02c035e6"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-macos-x64.dmg",
+          "size": 28430921,
+          "sha256": "34a01cc641a85ad40f9f31aa63ce6a8ec025838549838f088e7df2f480379838"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-windows-x64-setup.exe",
+          "size": 23310850,
+          "sha256": "43c74189933e90bed010d4ad42ae39985dd1cf4949b79b43c943e7fef1c80a82"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-linux-x64.deb",
+          "size": 18322278,
+          "sha256": "6284640dc5657d69fca56defdc67a9c8a7f794c6f4d0dfdf8090aa1bcff067cc"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-linux-x64.AppImage",
+          "size": 33008120,
+          "sha256": "f44128aa345b6f76a448d26ce3c0f4715dee839283394e8db2a59bcd1768db1e"
+        }
+      ]
+    },
     {
       "version": "1.0.1069",
       "tag": "v1.0.1069",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1069/block-macos-arm64.dmg",
-          "size": 26107534,
-          "sha256": "f813fffd9433770b707808ad87c8fdf6f34ea2b819530089d6e5e02713436142"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1069/block-macos-x64.dmg",
-          "size": 28425345,
-          "sha256": "b22f435f4b3bac6fd0c2e75a04fdbbadcdf5ac122fcf0a07fb9330817c236476"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1069/block-windows-x64-setup.exe",
-          "size": 23302310,
-          "sha256": "1cf3a6363f072c38ec72fcd1c32e580d1fea82a8d15ac0f51f017c79b2eb6a65"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1069/block-linux-x64.deb",
-          "size": 18326874,
-          "sha256": "4aeba281a85778da9c42ec2ecf72a749a3ed493b7f1164b854c98f8fdd498063"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1069/block-linux-x64.AppImage",
-          "size": 32999928,
-          "sha256": "8e7b849311ac2e135a9610b22df64ca450a349f1df84c8f994a22f0d54a6a1ee"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1068",
@@ -1471,35 +1498,6 @@
           "Sidebar: The rename input row now aligns its margins, arrow, and icon box with regular rows, preventing jitter when switching.",
           "Sidebar: The rename input row now matches the height of regular rows, preventing text from shifting vertically."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1020",
-      "tag": "v1.0.1020",
-      "published_at": "2026-12-04T01:00:00Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1020",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "插件商店：block-file-icons 已重新上架，并回到推荐轮播首位。",
-          "插件接口：卸载插件时会保留其自定义图标数据，插件也可以设置文件图标或清除全部笔记本的图标。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Plugin Store: block-file-icons is available again and now appears first in the featured carousel.",
-          "Plugin API: Uninstalling a plugin now preserves its custom icon data, and plugins can set file icons or clear icons across all notebooks."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
