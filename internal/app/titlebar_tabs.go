@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,21 +13,244 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
 
 // Tab metrics (thinkly-fast app_tabs_menu.rs / app_tabs.rs).
 const (
-	tabAnimMs      = 100
-	tabBasisW      = 220
-	tabMinW        = 76
-	tabMaxW        = 220
-	tabCloseSlot   = 18
-	singleTabMaxW  = 240
-	tabPillH       = 28
-	tabStripGap    = 6
-	tabDragSpacerW = 16
+	tabAnimMs           = 100
+	tabBasisW           = 220
+	tabMinW             = 76
+	tabMaxW             = 220
+	tabCloseSlot        = 18
+	singleTabMaxW       = 240
+	tabPillH            = 28
+	tabStripGap         = 6
+	tabDragSpacerW      = 16
+	tabGhostMinW        = 96
+	tabGhostMaxW        = 180
+	tabGhostDefaultExtW = 124
+	tabGhostHysteresis  = 8
 )
+
+var tabFileDropOptions = transfer.DropOptions{
+	Formats:    []transfer.Format{transfer.FileList},
+	Operations: transfer.Copy,
+}
+
+// tabBarDragPayload unifies sidebar note drags and tab-reorder drags on a
+// single ui.DragOver / ui.Drop registration because mygo stores one accepts
+// predicate per element.
+type tabBarDragPayload interface {
+	tabBarDragInfo() (path string, isTab bool)
+}
+
+func (d treeDragItem) tabBarDragInfo() (string, bool) {
+	if d.IsDir {
+		return "", false
+	}
+	return d.Path, false
+}
+
+func (d tabDragItem) tabBarDragInfo() (string, bool) {
+	return d.Path, true
+}
+
+func ghostPillWidth(c *ui.Context, label string, external bool) float32 {
+	if external && label == "" {
+		return tabGhostDefaultExtW
+	}
+	w, _ := c.MeasureText(0, ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightRegular})
+	w += 2*theme.Space10 + theme.IconInline + theme.Space6 + 4
+	return min(max(w, tabGhostMinW), tabGhostMaxW)
+}
+
+func shouldShowGhostSlot(p TitlebarProps, m *TabMenuState) bool {
+	if m == nil || !m.GhostActive {
+		return false
+	}
+	if m.GhostSourcePath != "" {
+		if srcIdx := slices.Index(p.Tabs, m.GhostSourcePath); srcIdx >= 0 {
+			if m.GhostIndex == srcIdx || m.GhostIndex == srcIdx+1 {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func recordTabGhostMid(m *TabMenuState, ix, total int, r ui.Rect) {
+	if m == nil || m.GhostActive || r.W <= 0 || ix < 0 || ix >= total {
+		return
+	}
+	if len(m.ghostTabMids) != total {
+		m.ghostTabMids = make([]float32, total)
+	}
+	m.ghostTabMids[ix] = r.X + r.W*0.5
+}
+
+func computeTabInsertIndex(m *TabMenuState, tabCount int, winX float32) int {
+	if tabCount <= 0 {
+		return 0
+	}
+	if m == nil || len(m.ghostTabMids) != tabCount {
+		return tabCount
+	}
+	if m.GhostActive && m.GhostIndex >= 0 && m.GhostIndex <= tabCount {
+		keep := true
+		if m.GhostIndex > 0 && winX < m.ghostTabMids[m.GhostIndex-1]-tabGhostHysteresis {
+			keep = false
+		}
+		if m.GhostIndex < tabCount && winX > m.ghostTabMids[m.GhostIndex]+tabGhostHysteresis {
+			keep = false
+		}
+		if keep {
+			return m.GhostIndex
+		}
+	}
+	for i, mid := range m.ghostTabMids {
+		if winX < mid {
+			return i
+		}
+	}
+	return tabCount
+}
+
+func handleTitlebarTabDrop(c *ui.Context, p TitlebarProps, containerEl ui.Element) bool {
+	m := p.MenuState
+	if p.InSettings || p.AIImmersive {
+		m.ClearGhost()
+		return false
+	}
+
+	b := containerEl.Bounds()
+	px, _, hasPos := containerEl.PointerPosition()
+	resolveInsertIdx := func(overNow bool) int {
+		winX := b.X + b.W
+		// External OS drags update rt.pointerX/Y without always setting rt.pointerIn,
+		// so accept local px within bounds whenever a drag is confirmed over containerEl.
+		if hasPos || (overNow && b.W > 0 && px >= 0 && px <= b.W) {
+			winX = b.X + px
+			if m != nil {
+				m.ghostLastHitX = winX
+				m.ghostHasHitX = true
+			}
+		} else if m != nil && m.ghostHasHitX {
+			winX = m.ghostLastHitX
+		}
+		return computeTabInsertIndex(m, len(p.Tabs), winX)
+	}
+
+	activeOver := false
+
+	// 1 & 2. Unified in-app drag-in: sidebar note (treeDragItem) + tab reorder (tabDragItem).
+	if p.OnDropNoteToTab != nil || (len(p.Tabs) > 1 && p.OnReorderTab != nil) {
+		if dragged, over := ui.DragOver[tabBarDragPayload](containerEl); over && dragged != nil {
+			path, isTab := dragged.tabBarDragInfo()
+			if path != "" && ((!isTab && p.OnDropNoteToTab != nil) || (isTab && len(p.Tabs) > 1 && p.OnReorderTab != nil)) {
+				insertIdx := resolveInsertIdx(true)
+				activeOver = true
+				if m != nil {
+					label := tabTitle(path)
+					ext := isTab && isExternalFile(path, p.NotebookPath)
+					m.GhostActive = true
+					m.GhostIndex = insertIdx
+					m.GhostLabel = label
+					m.GhostExternal = ext
+					m.GhostSourcePath = path
+					m.GhostWidth = ghostPillWidth(c, label, ext)
+				}
+			}
+		}
+		if dropped, ok := ui.Drop[tabBarDragPayload](containerEl); ok && dropped != nil {
+			insertIdx := resolveInsertIdx(false)
+			path, isTab := dropped.tabBarDragInfo()
+			m.ClearGhost()
+			if path != "" {
+				if !isTab && p.OnDropNoteToTab != nil {
+					p.OnDropNoteToTab(path, insertIdx)
+				} else if isTab && len(p.Tabs) > 1 && p.OnReorderTab != nil {
+					srcIdx := slices.Index(p.Tabs, path)
+					if srcIdx >= 0 && insertIdx != srcIdx && insertIdx != srcIdx+1 {
+						if insertIdx <= 0 {
+							if p.Tabs[0] != path {
+								p.OnReorderTab(path, p.Tabs[0], false)
+							}
+						} else {
+							targetIdx := min(insertIdx-1, len(p.Tabs)-1)
+							if p.Tabs[targetIdx] != path {
+								p.OnReorderTab(path, p.Tabs[targetIdx], true)
+							}
+						}
+					}
+				}
+			}
+			return false
+		}
+	}
+
+	// 3. External OS file drag-in (e.g. Finder).
+	if p.AcceptsFileDrop && p.OnDropFilesToTab != nil {
+		if _, over := ui.DataDragOver(containerEl, tabFileDropOptions); over {
+			insertIdx := resolveInsertIdx(true)
+			activeOver = true
+			if m != nil {
+				label := theme.Tr("松手打开标签", "Drop to open")
+				m.GhostActive = true
+				m.GhostIndex = insertIdx
+				m.GhostLabel = label
+				m.GhostExternal = true
+				m.GhostSourcePath = ""
+				m.GhostWidth = ghostPillWidth(c, label, true)
+			}
+		}
+		if dropped, ok := ui.DropData(containerEl, tabFileDropOptions); ok {
+			insertIdx := resolveInsertIdx(false)
+			m.ClearGhost()
+			if paths, err := dropped.Data.Files(); err == nil && len(paths) > 0 {
+				p.OnDropFilesToTab(paths, insertIdx)
+			}
+			return false
+		}
+	}
+
+	if !activeOver {
+		m.ClearGhost()
+		return false
+	}
+	return m != nil && m.GhostActive
+}
+
+func renderTabGhostPill(c *ui.Context, p TitlebarProps, m *TabMenuState) {
+	if m == nil || !m.GhostActive {
+		return
+	}
+	pal := theme.Ocean()
+	w := m.GhostWidth
+	if w <= 0 {
+		w = tabGhostDefaultExtW
+	}
+	radius := theme.RadiusMD
+	if theme.GlassShellEnabled() {
+		radius = theme.RadiusPill
+	}
+	c.Key("tab-ghost-slot")
+	ghost := ui.Row(c).Width(w).Height(tabPillH).Shrink(0).
+		PaddingX(theme.Space10).Gap(theme.Space6).
+		Radius(radius).AlignItems(ui.Center).Justify(ui.Start).Clip().
+		Background(pal.Accent.Alpha(0.11)).
+		Border(1, pal.Accent.Alpha(0.65)).
+		Transition(tabTransition())
+	ghost.Children(func() {
+		icon := icons.FileIconOrDefault(filepath.Base(m.GhostSourcePath))
+		if m.GhostExternal {
+			icon = icons.LinkOpen
+		}
+		icons.DrawAnimated(c, icon, theme.IconInline, pal.DuoIconColors(pal.Accent), false)
+		tabLabel(c, m.GhostLabel, pal.Accent)
+	})
+}
 
 // tabTransition is the short open/close/reflow motion of a multi-tab pill.
 func tabTransition() ui.ElementTransition {
@@ -110,12 +334,12 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 // multiTabWidths fits pills into the tab cell: all keep their natural width when it
 // fits; otherwise only the longest ones shrink to a shared cap (min tabMinW, past
 // which the strip scrolls), so short tabs never strand space a long title needs.
-func multiTabWidths(natural []float32, centerW float32) []float32 {
+func multiTabWidths(natural []float32, centerW, ghostReserveW float32) []float32 {
 	out := append([]float32(nil), natural...)
 	if centerW <= 0 || len(natural) == 0 {
 		return out
 	}
-	avail := centerW - multiTabStripChrome(len(natural))
+	avail := centerW - multiTabStripChrome(len(natural)) - ghostReserveW
 	sorted := append([]float32(nil), natural...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i] < sorted[j] })
 	limit := sorted[len(sorted)-1]
@@ -161,8 +385,17 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			c.After(16 * time.Millisecond)
 		}
 	}
+	showGhost := shouldShowGhostSlot(p, p.MenuState)
+	ghostReserveW := float32(0)
+	if showGhost && p.MenuState != nil {
+		gw := p.MenuState.GhostWidth
+		if gw <= 0 {
+			gw = tabGhostDefaultExtW
+		}
+		ghostReserveW = gw + tabStripGap
+	}
 	natural := multiTabNaturalWidths(c, p)
-	tabWs := multiTabWidths(natural, centerW)
+	tabWs := multiTabWidths(natural, centerW, ghostReserveW)
 	if m := p.MenuState; m != nil {
 		m.tabsNeedW = 0
 		if len(p.Tabs) > 1 {
@@ -191,12 +424,24 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 	blockui.Probe(strip, "titlebar-tab-strip")
 	strip.Children(func() {
 		if len(p.Tabs) == 1 {
+			if showGhost && p.MenuState.GhostIndex <= 0 {
+				renderTabGhostPill(c, p, p.MenuState)
+			}
 			renderSingleTab(c, p, p.Tabs[0], centerW, availW)
+			if showGhost && p.MenuState.GhostIndex >= 1 {
+				renderTabGhostPill(c, p, p.MenuState)
+			}
 			return
 		}
 		dirSuffixes := tabDirSuffixes(p.Tabs)
 		for ix, tabPath := range p.Tabs {
+			if showGhost && p.MenuState.GhostIndex == ix {
+				renderTabGhostPill(c, p, p.MenuState)
+			}
 			renderMultiTab(c, p, ix, tabPath, dirSuffixes[tabPath], tabWs[ix], shouldReveal, middleClosePath)
+		}
+		if showGhost && p.MenuState.GhostIndex >= len(p.Tabs) {
+			renderTabGhostPill(c, p, p.MenuState)
 		}
 	})
 	if p.MenuState != nil {
@@ -392,6 +637,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 				tabDirtyDot(c)
 			}
 		})
+		recordTabGhostMid(p.MenuState, 0, 1, pill.Bounds())
 		if blockui.IsProbeEnabled() {
 			pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				blockui.RecordBounds("tab-0", r)
@@ -442,6 +688,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			tabDirtyDot(c)
 		}
 	})
+	recordTabGhostMid(p.MenuState, 0, 1, pill.Bounds())
 	if blockui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds("tab-0", r)
@@ -479,41 +726,10 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		}
 	})
 
-	isDropTarget := false
-	dropAfter := false
-	if p.OnReorderTab != nil {
-		if dragged, over := ui.DragOver[tabDragItem](pill); over && dragged.Path != "" && dragged.Path != path {
-			b := pill.Bounds()
-			px, _, hasPos := pill.PointerPosition()
-			if hasPos && b.W > 0 {
-				dropAfter = px >= b.W*0.5
-			} else if p.MenuState != nil && p.MenuState.DragTargetPath == path {
-				dropAfter = p.MenuState.DragAfter
-			}
-			isDropTarget = true
-			if p.MenuState != nil {
-				p.MenuState.DragTargetPath = path
-				p.MenuState.DragAfter = dropAfter
-			}
-		}
-		if dropped, ok := ui.Drop[tabDragItem](pill); ok {
-			after := dropAfter
-			if !isDropTarget && p.MenuState != nil && p.MenuState.DragTargetPath == path {
-				after = p.MenuState.DragAfter
-			} else {
-				b := pill.Bounds()
-				if px, _, hasPos := pill.PointerPosition(); hasPos && b.W > 0 {
-					after = px >= b.W*0.5
-				}
-			}
-			if p.MenuState != nil {
-				p.MenuState.DragTargetPath = ""
-				p.MenuState.DragAfter = false
-			}
-			if dropped.Path != "" && dropped.Path != path {
-				p.OnReorderTab(dropped.Path, path, after)
-			}
-		}
+	recordTabGhostMid(p.MenuState, ix, len(p.Tabs), pill.Bounds())
+	isDraggingSelf := p.MenuState != nil && p.MenuState.GhostActive && p.MenuState.GhostSourcePath == path
+	if isDraggingSelf {
+		pill.Opacity(0.38)
 	}
 
 	hovered := pill.Hovered()
@@ -533,7 +749,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 				pill.Border(0.5, g.CapsuleActiveBorder)
 			}
 			fg = g.CapsuleActiveFG
-		case hovered || tabCtxOpen || isDropTarget:
+		case hovered || tabCtxOpen:
 			pill.Background(g.CapsuleHoverBG)
 			fg = pal.Text
 		default:
@@ -544,7 +760,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		case active:
 			blockui.Elevate(pill.Background(pal.Paper), theme.ElevationCard)
 			fg = pal.Text
-		case hovered || tabCtxOpen || isDropTarget:
+		case hovered || tabCtxOpen:
 			pill.Background(chrome.Hover)
 			fg = pal.Text
 		}
@@ -632,19 +848,10 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	if shouldReveal && active {
 		blockui.RevealActiveItem(pill)
 	}
-	if isDropTarget || blockui.IsProbeEnabled() {
-		pill.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			if blockui.IsProbeEnabled() {
-				blockui.RecordBounds(fmt.Sprintf("tab-%d", ix), r)
-				blockui.RecordBounds("tab:"+path, r)
-			}
-			if isDropTarget {
-				x := r.X
-				if dropAfter {
-					x = r.X + r.W - 2
-				}
-				pt.Fill(ui.Rect{X: x, Y: r.Y + 2, W: 2, H: max(r.H-4, 8)}, pal.Accent, 1)
-			}
+	if blockui.IsProbeEnabled() {
+		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+			blockui.RecordBounds(fmt.Sprintf("tab-%d", ix), r)
+			blockui.RecordBounds("tab:"+path, r)
 		})
 	}
 

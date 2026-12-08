@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 
 	"block/internal/files"
 	"block/internal/theme"
@@ -229,6 +230,114 @@ func (w *Workspace) activateExternalTab(clean string) {
 	w.RequestRedraw()
 }
 
+// OpenExternalFilesAtTabIndex opens a batch of external files at insertIdx
+// (or appends to the end when insertIdx < 0) and activates the first opened tab.
+func (w *Workspace) OpenExternalFilesAtTabIndex(paths []string, insertIdx int) int {
+	if len(paths) == 0 || !w.acceptsWorkspaceFileDrop() {
+		return 0
+	}
+	w.recordRecentTabDrop(paths)
+
+	var validFiles []string
+	seen := make(map[string]struct{}, len(paths))
+	hasDir := false
+	for _, raw := range paths {
+		clean := ResolveExternalPath(raw, "")
+		if clean == "" {
+			continue
+		}
+		info, err := os.Stat(clean)
+		if err != nil {
+			continue
+		}
+		if info.IsDir() {
+			hasDir = true
+			continue
+		}
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		seen[clean] = struct{}{}
+		validFiles = append(validFiles, clean)
+	}
+	if len(validFiles) == 0 {
+		if hasDir {
+			w.setNotice(theme.Tr("请拖拽文件夹到侧栏以添加笔记本", "Drop a folder onto the sidebar to add a notebook"))
+		}
+		return 0
+	}
+
+	slot := insertIdx
+	if slot < 0 {
+		w.mu.RLock()
+		slot = len(w.state.OpenTabs)
+		w.mu.RUnlock()
+	}
+
+	opened := 0
+	firstOpened := ""
+	for _, filePath := range validFiles {
+		clean := filePath
+		w.mu.RLock()
+		if existing := findExistingTabForFile(w.state.OpenTabs, clean); existing != "" {
+			clean = existing
+		}
+		w.mu.RUnlock()
+
+		if err := w.ensureTabLoaded(clean); err != nil {
+			continue
+		}
+
+		w.mu.Lock()
+		if nextTabs, changed := w.tabOps.InsertOrMoveTab(w.state.OpenTabs, clean, slot); changed {
+			w.state.OpenTabs = nextTabs
+		}
+		w.mu.Unlock()
+
+		slot++
+		opened++
+		if firstOpened == "" {
+			firstOpened = clean
+		}
+	}
+
+	if opened > 0 && firstOpened != "" {
+		w.activateExternalTab(firstOpened)
+	}
+	return opened
+}
+
+func (w *Workspace) recordRecentTabDrop(paths []string) {
+	norm := make([]string, 0, len(paths))
+	for _, raw := range paths {
+		if clean := ResolveExternalPath(raw, ""); clean != "" {
+			norm = append(norm, clean)
+		}
+	}
+	w.mu.Lock()
+	w.recentTabDropPaths = norm
+	w.recentTabDropAt = time.Now()
+	w.mu.Unlock()
+}
+
+func (w *Workspace) isRecentTabDrop(paths []string) bool {
+	if len(paths) == 0 {
+		return false
+	}
+	norm := make([]string, 0, len(paths))
+	for _, raw := range paths {
+		if clean := ResolveExternalPath(raw, ""); clean != "" {
+			norm = append(norm, clean)
+		}
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	if w.recentTabDropAt.IsZero() || time.Since(w.recentTabDropAt) > 200*time.Millisecond {
+		return false
+	}
+	return stringSlicesEqual(w.recentTabDropPaths, norm)
+}
+
 func (w *Workspace) acceptsWorkspaceFileDrop() bool {
 	return !w.modals.HasActiveModal() &&
 		!w.hasActivePluginModal() &&
@@ -291,6 +400,9 @@ func (w *Workspace) handleSidebarFileDrop(paths []string) {
 
 func (w *Workspace) handleWindowFileDrop(e *mygo.FileDropEvent) {
 	if e == nil || len(e.Paths) == 0 {
+		return
+	}
+	if w.isRecentTabDrop(e.Paths) {
 		return
 	}
 	if !w.acceptsWorkspaceFileDrop() {

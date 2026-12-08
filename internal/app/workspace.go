@@ -87,6 +87,9 @@ type Workspace struct {
 	closed      *ClosedTabs
 	tabOps      TabStripOps
 
+	recentTabDropPaths []string
+	recentTabDropAt    time.Time
+
 	tabMenu   *TabMenuState
 	sidebarUI *SidebarUIState
 	edgeFloat EdgeFloatController
@@ -2858,6 +2861,35 @@ func (w *Workspace) canOpenSyncFast(clean string) bool {
 		return false
 	}
 	return info.Size() <= syncOpenThresholdBytes
+}
+
+// OpenNoteAtTabIndex opens a note in a new tab (or activates it if already open)
+// and places its tab at insertIdx.
+func (w *Workspace) OpenNoteAtTabIndex(path string, insertIdx int) error {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	if clean == "" || clean == "." {
+		return nil
+	}
+	if info, err := os.Stat(clean); err == nil && info.IsDir() {
+		return nil
+	}
+	if err := w.openNoteInternal(clean, true, true, 0); err != nil {
+		return err
+	}
+	tabPath := w.canonicalOpenTabPath(clean)
+	w.mu.Lock()
+	nextTabs, changed := w.tabOps.InsertOrMoveTab(w.state.OpenTabs, tabPath, insertIdx)
+	if changed {
+		w.state.OpenTabs = nextTabs
+	}
+	tabs := append([]string(nil), w.state.OpenTabs...)
+	active := w.state.ActiveTab
+	w.mu.Unlock()
+	if changed {
+		w.persistTabs(tabs, active)
+		w.RequestRedraw()
+	}
+	return nil
 }
 
 func (w *Workspace) openNoteInternalPos(absPath string, forceNewTab bool, recordNav bool, lineHint, colHint int) error {
@@ -7656,6 +7688,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnCloseAll:    w.CloseAllTabs,
 				OnReorderTab: func(srcPath, targetPath string, after bool) {
 					w.ReorderTab(srcPath, targetPath, after)
+				},
+				AcceptsFileDrop: w.acceptsWorkspaceFileDrop(),
+				OnDropNoteToTab: func(path string, insertIdx int) {
+					_ = w.OpenNoteAtTabIndex(path, insertIdx)
+				},
+				OnDropFilesToTab: func(paths []string, insertIdx int) {
+					w.OpenExternalFilesAtTabIndex(paths, insertIdx)
 				},
 				OnNewNote: func() {
 					_, _ = w.CreateNewNote()

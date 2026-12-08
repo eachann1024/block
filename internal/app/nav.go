@@ -665,3 +665,45 @@ func (TabStripOps) MoveToIndex(tabs []string, path string, targetIdx int) ([]str
 	res = append(res, out[targetIdx:]...)
 	return res, true
 }
+
+// InsertOrMoveTab inserts path at insertIdx (clamped to [0, len(tabs)]),
+// or moves an existing tab to that slot.
+func (TabStripOps) InsertOrMoveTab(tabs []string, path string, insertIdx int) ([]string, bool) {
+	if path == "" {
+		return tabs, false
+	}
+	if insertIdx < 0 {
+		insertIdx = 0
+	}
+	if insertIdx > len(tabs) {
+		insertIdx = len(tabs)
+	}
+	curIdx := -1
+	for i, t := range tabs {
+		if t == path {
+			curIdx = i
+			break
+		}
+	}
+	if curIdx >= 0 {
+		if curIdx < insertIdx {
+			insertIdx--
+		}
+		if insertIdx == curIdx {
+			return tabs, false
+		}
+		out := make([]string, 0, len(tabs))
+		out = append(out, tabs[:curIdx]...)
+		out = append(out, tabs[curIdx+1:]...)
+		res := make([]string, 0, len(tabs))
+		res = append(res, out[:insertIdx]...)
+		res = append(res, path)
+		res = append(res, out[insertIdx:]...)
+		return res, true
+	}
+	res := make([]string, 0, len(tabs)+1)
+	res = append(res, tabs[:insertIdx]...)
+	res = append(res, path)
+	res = append(res, tabs[insertIdx:]...)
+	return res, true
+}

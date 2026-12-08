@@ -84,6 +84,31 @@ type TabMenuState struct {
 	natNotebookPath string
 	natFileIconsLen int
 	natWidths       []float32
+
+	// Ghost slot drag-and-drop state (Ghost Slot Reflow).
+	GhostActive     bool
+	GhostIndex      int
+	GhostLabel      string
+	GhostExternal   bool
+	GhostSourcePath string
+	GhostWidth      float32
+	ghostTabMids    []float32
+	ghostLastHitX   float32
+	ghostHasHitX    bool
+}
+
+// ClearGhost resets all transient tab-bar ghost slot drag state.
+func (s *TabMenuState) ClearGhost() {
+	if s == nil {
+		return
+	}
+	s.GhostActive = false
+	s.GhostIndex = 0
+	s.GhostLabel = ""
+	s.GhostExternal = false
+	s.GhostSourcePath = ""
+	s.GhostWidth = 0
+	s.ghostHasHitX = false
 }
 
 type tabDragItem struct {
@@ -250,6 +275,9 @@ type TitlebarProps struct {
 	OnCloseRight       func(pivotPath string)
 	OnCloseAll         func()
 	OnReorderTab       func(srcPath, targetPath string, after bool)
+	AcceptsFileDrop    bool
+	OnDropNoteToTab    func(path string, insertIdx int)
+	OnDropFilesToTab   func(paths []string, insertIdx int)
 	OnNewNote          func()
 	OnNewTab           func()
 	OnToggleFeedback   func()
@@ -467,6 +495,10 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 		if p.MenuState != nil {
 			p.MenuState.pluginCenterW = centerW
 		}
+		ghostActive := handleTitlebarTabDrop(c, p, center)
+		if ghostActive {
+			center.Radius(theme.RadiusMD).Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
+		}
 		center.Children(func() {
 			if p.InSettings {
 				if p.RenderSettingsLeading != nil && p.RenderSettingsLeading(c) {
@@ -481,6 +513,11 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				return
 			}
 			if len(p.Tabs) == 0 {
+				if ghostActive && p.MenuState != nil {
+					renderTabGhostPill(c, p, p.MenuState)
+					ui.Box(c).Grow(1).MinWidth(16).FillHeight().DragWindow()
+					return
+				}
 				dragGap := float32(7)
 				if p.NotebookPath != "" && p.NotebookIconPicker && p.OnClickNotebookIcon != nil {
 					dragGap = 5
@@ -519,32 +556,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 				}
 			}
 
-			dragSpacer := ui.Box(c).Grow(1).MinWidth(16).FillHeight().DragWindow()
-			if multi && p.OnReorderTab != nil && len(p.Tabs) > 0 {
-				lastTab := p.Tabs[len(p.Tabs)-1]
-				spacerDrop := false
-				if dragged, over := ui.DragOver[tabDragItem](dragSpacer); over && dragged.Path != "" && dragged.Path != lastTab {
-					spacerDrop = true
-					if p.MenuState != nil {
-						p.MenuState.DragTargetPath = lastTab
-						p.MenuState.DragAfter = true
-					}
-				}
-				if dropped, ok := ui.Drop[tabDragItem](dragSpacer); ok {
-					if p.MenuState != nil {
-						p.MenuState.DragTargetPath = ""
-						p.MenuState.DragAfter = false
-					}
-					if dropped.Path != "" && dropped.Path != lastTab {
-						p.OnReorderTab(dropped.Path, lastTab, true)
-					}
-				}
-				if spacerDrop {
-					dragSpacer.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
-						pt.Fill(ui.Rect{X: rect.X, Y: rect.Y + 6, W: 2, H: max(rect.H-12, 12)}, pal.Accent, 1)
-					})
-				}
-			}
+			ui.Box(c).Grow(1).MinWidth(16).FillHeight().DragWindow()
 		})
 
 		// 3. Right tail: Settings plugin/store controls + close button (when docked sidebar's
@@ -785,11 +797,15 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		if p.MenuState != nil {
 			p.MenuState.pluginCenterW = centerW
 		}
+		ghostActive := handleTitlebarTabDrop(c, p, tabSlot)
 		tabSlot.Children(func() {
 			c.Key("titlebar-tabs")
 			centerCap := blockui.GlassToolbarCapsuleSurface(
 				ui.Row(c).Shrink(1).MinWidth(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center).Clip(),
 			)
+			if ghostActive {
+				centerCap.Border(1, pal.Accent.Alpha(0.45)).Background(pal.Accent.Alpha(0.06))
+			}
 			blockui.Probe(centerCap, "titlebar-tabs")
 			centerCap.Children(func() {
 				if p.InSettings {
@@ -804,6 +820,10 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					return
 				}
 				if len(p.Tabs) == 0 {
+					if ghostActive && p.MenuState != nil {
+						renderTabGhostPill(c, p, p.MenuState)
+						return
+					}
 					drag := ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space8).DragWindow()
 					drag.Children(func() {
 						if p.NotebookPath != "" {
