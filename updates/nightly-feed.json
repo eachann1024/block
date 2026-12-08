@@ -1,10 +1,427 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T14:38:29.328Z",
-  "latest_version": "1.0.1071",
-  "latest_tag": "v1.0.1071",
+  "updated_at": "2026-12-08T20:19:50.666Z",
+  "latest_version": "1.0.1072",
+  "latest_tag": "v1.0.1072",
   "releases": [
+    {
+      "version": "1.0.1072",
+      "tag": "v1.0.1072",
+      "published_at": "2026-12-08T20:19:49Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1072",
+      "prerelease": false,
+      "channel": "stable",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "侧边栏：现在可以将文件夹拖到侧边栏，拖动时会显示提示。",
+          "自动更新：更新准备就绪后，关闭或强制退出应用即可自动完成更新安装。",
+          "搜索：可以复制搜索预览中选中的内容；搜索词会保留并全选，最长保留五分钟。",
+          "标签栏：可以将侧边栏笔记和外部文件拖到临时标签位，在标签页中打开。",
+          "侧边栏：右键菜单现在可以隐藏自定义图标。",
+          "导出与打印：导出面板新增打印操作，可在苹果电脑、视窗和 Linux 系统上使用原生 PDF 打印。",
+          "设置：现在可以在苹果电脑和 Linux 系统上将 Block 设为默认 Markdown 应用。"
+        ],
+        "improvements": [
+          "玻璃模式：拖拽条改为居中的胶囊把手。",
+          "玻璃模式：拖拽把手现在位于卡片间隙中央，并带有展开动画。",
+          "玻璃模式：纸面卡片不再显示描边。",
+          "侧边栏：玻璃模式下移除了侧栏描边和内层卡片。",
+          "窗口：最小宽度现在为 710 像素。",
+          "侧边栏：最小宽度现在为 190 像素，同时窗口最小宽度为 760 像素。",
+          "搜索：拼音模糊匹配与搜索高亮和跳转保持一致，支持多音字和混拼输入。",
+          "编辑器：图片缩放把手现在居中于边框，视觉层级更清晰，并会在悬停时展开。",
+          "搜索：搜索弹窗尺寸增大，支持缩放和居中；全局搜索窗口会记住窗口尺寸。",
+          "搜索：可以拖动结果分隔线调整列表宽度，调整后的宽度会被记住。",
+          "搜索：应用内和全局搜索现在都支持用 Cmd 加减调整界面缩放。",
+          "搜索：全局搜索窗口现在有独立缩放比例，并会单独保存。",
+          "插件商店：更新标识得到升级，进度条动画更新更快。",
+          "AI：CLI 智能体发现现在支持不同平台，并更新了设置指南。",
+          "玻璃模式：可以拖动玻璃外壳的留白区域移动窗口。",
+          "菜单：分隔线改为液态玻璃细线，与内容缩进对齐且两端渐隐。",
+          "页面菜单：「复制 Markdown」现在改名为「复制笔记」。",
+          "控件：移除了毛玻璃胶囊内文件与预览缩放控件、分段控件的多余边框。",
+          "输入框：链接、AI 设置、导出、反馈、搜索和插件界面中的输入文字现在与边缘留有更多间距。",
+          "视频：封面帧提取现在共用缓存，五个平台均接入了封面预览。",
+          "视频播放器：播放按键始终控制播放；播放按钮加入两版新设计和彩蛋；视频标签页会跟随浅色或深色主题。",
+          "播放器：底栏改为胶囊样式，悬停播放器时会显示暂停键，循环播放选项移入右键菜单。",
+          "插件权限：权限指引可以打开对应的系统设置，权限提示弹窗会在 30 秒后超时。",
+          "安全：Unix 系统上的 AI 凭据现在会加密保存，Linux 支持通过提示解锁系统凭据。",
+          "文件关联：视窗和 Linux 系统现在会注册 Block 协议地址，并按条件启用代码格式关联。",
+          "设置：新增开机启动和关闭到托盘选项，并支持清除全局快捷键。",
+          "通知：通知条改为新的胶囊样式，并移除了提示气泡。",
+          "菜单：字体菜单和 AI 提及选择器的行间距有所增加。",
+          "编辑器：列表行的选中和悬停样式更加统一，滚动区域边缘会渐隐。",
+          "通知：通知现在显示在右上角浮层停靠区。",
+          "查找：查找栏现在显示在右上角浮层停靠区。",
+          "自动更新：更新器现在支持增量更新。"
+        ],
+        "fixes": [
+          "表格：表格格子里的搜索命中现在会标黄，当前命中会加强调，跳转到命中时格内关键词也会闪现。",
+          "搜索：搜索框打开时应用快捷键仍可使用；执行快捷键前会先收起搜索框。",
+          "搜索：Esc 和 Cmd-W 现在可以稳定关闭全局搜索窗口。",
+          "搜索：全局搜索窗口现在可以用上下方向键切换结果。",
+          "编辑器：现在支持远程图片、数据 URI、SVG 和多行 HTML 图片，并提供代理与 CDN 回退。",
+          "通知：提示现在与右上角工具栏胶囊右缘对齐；右上角没有图标时会自动上移。",
+          "编辑器：详情、引用和徽标中的行内 span 图片现在可以正常显示；链接图片和引用图片也能正确解析。",
+          "应用：Windows 和 Linux 上关闭主窗口现在会退出应用，并会清理已销毁窗口的引用。",
+          "设置：内置设置页不再重复显示顶栏已有的标题。",
+          "AI：DSH 现在能识别账号登录或已保存的密钥，不再强制要求环境变量。",
+          "侧边栏：文件夹内文件的图标现在与父文件夹图标对齐。",
+          "视频：视频标签页现在使用内置播放器，并移除了 WebView 原生控件和画中画。",
+          "播放器：移除了播放和暂停提示条；暂停后，只有将鼠标移到画面中央时才会显示播放键。",
+          "速记：隐藏应用后，速记小窗现在仍会留在桌面上。",
+          "搜索：视窗和 Linux 系统上的悬浮搜索窗口现在可以正常获得焦点。",
+          "通知：苹果电脑上的通知设置链接现在会直达 Block 自己的通知开关。",
+          "插件快捷键：查找栏、行内 AI 或斜杠菜单打开时，复制路径等插件快捷键现在仍可使用。",
+          "插件快捷键：文本框聚焦时，插件快捷键现在会正常传递；例如可以在查找栏中使用复制路径。"
+        ],
+        "other": [
+          "崩溃日志：Go 崩溃堆栈现在会写入日志文件，便于排查问题。",
+          "文件处理：文件写入现在统一使用原子写入方式。",
+          "安装包：苹果电脑上的默认 Markdown 应用集成现在支持在关闭 CGO 的情况下打包。",
+          "安装包：生成视窗系统的增量更新时，现在会从安装程序中提取更新后的可执行文件。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Sidebar: You can now drag folders onto the sidebar, which shows a cue while you drag.",
+          "Updates: The app can now finish installing an update automatically after it is ready when you close or force quit the app.",
+          "Search: You can copy selected text from search previews, and the search term is retained and selected for up to five minutes.",
+          "Tabs: You can drag sidebar notes and external files into a temporary tab slot to open them in tabs.",
+          "Sidebar: The context menu lets you hide custom icons.",
+          "Export & Print: The export panel now offers native PDF printing on macOS, Windows, and Linux.",
+          "Settings: You can set Block as the default Markdown app on macOS and Linux."
+        ],
+        "improvements": [
+          "Glass Mode: The drag handle is now a centered capsule.",
+          "Glass Mode: The drag handle sits in the gap between cards and has an opening animation.",
+          "Glass Mode: Paper cards no longer have outlines.",
+          "Sidebar: Glass Mode removes outlines and nested cards from the sidebar.",
+          "Window: The minimum width is now 710 pixels.",
+          "Sidebar: The minimum width is now 190 pixels, while the minimum window width is 760 pixels.",
+          "Search: Pinyin fuzzy matching now aligns with search highlighting and navigation, including polyphonic characters and mixed input.",
+          "Editor: Image resize grips are centered on the border, raised visually, and expand on hover.",
+          "Search: The search dialog is larger and can be resized and centered; the global search window remembers its dimensions.",
+          "Search: You can drag the results divider to resize the list, and its width is remembered.",
+          "Search: Cmd-plus and Cmd-minus now adjust the interface zoom in both in-app and global search.",
+          "Search: The global search window now has an independent zoom level that is saved separately.",
+          "Plugin Store: Update indicators have been upgraded, and the progress bar animates more quickly.",
+          "AI: CLI agent discovery works across platforms, with an updated setup guide.",
+          "Glass Mode: You can drag the outer margin of the glass shell to move the window.",
+          "Menus: Dividers use a fine glass line that aligns with content and fades at both ends.",
+          "Page Menu: “Copy Markdown” is now labeled “Copy Note.”.",
+          "Controls: Redundant borders have been removed from file and preview zoom controls and segmented controls inside glass capsules.",
+          "Text Fields: Input text now has more space from the edge in link, AI settings, export, feedback, search, and plugin interfaces.",
+          "Video: Cover frame extraction now shares a cache, with cover previews available across five platforms.",
+          "Video Player: Playback keys always control playback, the play button has two new designs and an easter egg, and video tabs follow the light or dark theme.",
+          "Video Player: The bottom bar now has a pill design, the pause button appears when you hover over the player, and loop playback is available in the context menu.",
+          "Plugin Permissions: Permission guidance can open the relevant system settings, and permission prompts time out after 30 seconds.",
+          "Security: AI credentials are encrypted on Unix systems, and Linux supports unlocking secrets through a prompt.",
+          "File Associations: Windows and Linux now register Block URI schemes, and code format associations are enabled according to their conditions.",
+          "Settings: You can configure autostart and close-to-tray behavior, and clear global hotkeys.",
+          "Notifications: The notification bar now has a redesigned pill style and no longer shows tooltips.",
+          "Menus: The font menu and AI mention picker now have more space between rows.",
+          "Editor: Selected and hovered list rows now have consistent styling, and scroll areas fade at their edges.",
+          "Notifications: Notifications now appear in a top-right overlay dock.",
+          "Find: Find bars now appear in the top-right overlay dock.",
+          "Updates: The updater now supports incremental updates."
+        ],
+        "fixes": [
+          "Tables: Search matches in table cells are highlighted, the current match is emphasized, and its keyword flashes when you navigate to it.",
+          "Search: App shortcuts now work while the search box is open; search hides before the selected shortcut runs.",
+          "Search: Esc and Cmd-W now close the global search window reliably.",
+          "Search: The up and down arrow keys now move through results in the global search window.",
+          "Editor: Remote, data URI, SVG, and multiline HTML images are supported, with proxy and CDN fallback.",
+          "Notifications: Toasts now align with the top-right toolbar capsule and move up when that corner has no icon.",
+          "Editor: Inline span images now render in details, quotes, and badges; linked and quoted images are parsed correctly.",
+          "App: Closing the main window now quits the app on Windows and Linux, and references to destroyed windows are cleared.",
+          "Settings: The built-in settings page no longer repeats the title already shown in the top bar.",
+          "AI: DSH now recognizes its own login through an account or saved key and no longer requires an environment variable.",
+          "Sidebar: File icons inside folders now align with the parent folder icon.",
+          "Video: Video tabs now use the built-in player without native WebView controls or picture-in-picture.",
+          "Video Player: The play and pause hint bar has been removed. While paused, the center play button appears only when you move the pointer to the middle of the video.",
+          "Quick Notes: The quick note window now stays on the desktop when you hide the app.",
+          "Search: The floating search window now receives focus correctly on Windows and Linux.",
+          "Notifications: The macOS notification settings link now opens Block’s own notification switch.",
+          "Plugin Shortcuts: Plugin shortcuts such as Copy Path now work while find bars, inline AI, or slash menus are open.",
+          "Plugin Shortcuts: Plugin shortcuts now work when a text field is focused, including Copy Path from the find bar."
+        ],
+        "other": [
+          "Crash Logs: Go crash stacks are now written to a log file to help investigate crashes.",
+          "File Handling: File writes now use a shared atomic write method.",
+          "Installer: The macOS default Markdown app integration now supports packaging with CGO disabled.",
+          "Installer: Windows delta generation now extracts the updated executable from the installer."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64.dmg",
+          "size": 26275267,
+          "sha256": "72b2edfb5b60ad2120084b6f6a9cafafd77176e19178709813f7a699a864e5d8"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64.dmg",
+          "size": 28592530,
+          "sha256": "273a086c630285d6267240f057419ca7a058a17d226f2bb2de76e59c8ede091e"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-windows-x64-setup.exe",
+          "size": 23459138,
+          "sha256": "4a3cdc579225bc76a8cf2467c735fbb313c6138a6c55169ebef05842e83b15f0"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64.deb",
+          "size": 18443210,
+          "sha256": "0c2d17dda62cf185ce6f6eee11a91b6532ba6932cbbc09d700a362b027c88c66"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64.AppImage",
+          "size": 33110520,
+          "sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005"
+        }
+      ],
+      "deltas": [
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1071",
+          "from_sha256": "f39f4e24664f7fe85e8b89a792b30850dce2f9830350b24d8da4c7975e1ce6ca",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 18730165,
+          "sha256": "e7f6255a85743ed863b6d46ceedf37e0ebc2afc75a08bd6645e3f7e1a412e070"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1070",
+          "from_sha256": "f44128aa345b6f76a448d26ce3c0f4715dee839283394e8db2a59bcd1768db1e",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 18738477,
+          "sha256": "4baecb2967eade380e8b93e0008b96e7ef67e82efe7d5907f88c2290d05253ad"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1069",
+          "from_sha256": "8e7b849311ac2e135a9610b22df64ca450a349f1df84c8f994a22f0d54a6a1ee",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 18739553,
+          "sha256": "beb18219a0c3df2388b22f720d8e8f22d1e4fe46b2f2f60151c4754d63ca6b86"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1034",
+          "from_sha256": "d4328316075741d6682dd852cf71b4848f4017cd2e21cfd02ae5326a0d4e5480",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "size": 18808665,
+          "sha256": "99fd420714edbcda5b5de66a525dd769744ad28d36b2d422ef9fb98907fac2bf"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1031",
+          "from_sha256": "9fe1d8b20cc162765ac810a936817dddad3a507b54956f8284f3a0e2c46bf670",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "size": 18744709,
+          "sha256": "607bd9e6eb301f536f958d7ca658e2aaefd1afa68d048fe8dc6c5747c002442a"
+        },
+        {
+          "asset": "block-linux-x64.AppImage",
+          "from_version": "1.0.1019",
+          "from_sha256": "8b2153023412971795618614b9f5d9d737e47970d37bf52d5acfba27487d9214",
+          "to_sha256": "5a69fb1566f003fbb9af5b484e6c28d9e79f70fecaec7ea4341b6d398fd55005",
+          "format": "bpatch-xz-v1",
+          "name": "block-linux-x64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-linux-x64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "size": 18888053,
+          "sha256": "afbf40f1749fa4ca1f660fa59f8cea12c281f3eefb926df599d9eab69e2f920f"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1071",
+          "from_sha256": "ad38ca8a5037c78fcefbb57c0703e57a7a14487a02f0dc0e7ee7f0ae296f193b",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 1831965,
+          "sha256": "1ad395ecbd03f20bdf039174f17fb39b1e4b7670d9e260685a990ceab37e1eac"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1070",
+          "from_sha256": "6a4ac15ecc997997cb54466547a48e694210975368d6d6477459449c2f7b303f",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 1866581,
+          "sha256": "897004590a555dbbdb147ca7014658c143472a7632e53a0557cbe77245fb4ba0"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1069",
+          "from_sha256": "70dda2ce466ee0aa3142d197a5b12deaabc1340c0093650d16080a4e759aa85e",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 1927405,
+          "sha256": "ccd9d79118c1a8da482a0bf011313b22e647426df183ae9f923f531e810cdb41"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1034",
+          "from_sha256": "e21484dea92ba71928ecefb3ef461a1692740965e2978bc4cdd95de18d090a3c",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "size": 2972329,
+          "sha256": "9e260cfe5b172b14a5136836b515373ec49fb45574f719747572471a5c3eee06"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1031",
+          "from_sha256": "43f6cdc384fd2304078e3db0bdb0b465a66b82a722981291648b0ff8188edc8b",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "size": 2986193,
+          "sha256": "7597ff5580dd35ac3d45f6ba92a252cb751c864e6e0fcd3ec4252a4b11667ca6"
+        },
+        {
+          "asset": "block-macos-arm64.dmg",
+          "from_version": "1.0.1019",
+          "from_sha256": "ec9ef12e994b648efbdf4835d7a5e59999f8be4679d71b8e3d78a72f46e04176",
+          "to_sha256": "02c436c9faf2676bbdbe6d126295a42a0c070d7f655caa0a2e5fd7f179c280ff",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-arm64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-arm64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "size": 3055393,
+          "sha256": "bee415603adee547f572f278fc1e7be0284198dee37da41cfe5bc27debbba049"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1071",
+          "from_sha256": "6e797fa7d8fceed1b0d0208519c80bc16d64cdd6e3dfe9d2712a8601781b9b6d",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 1982069,
+          "sha256": "cf185004008bb069e25815a541097b6b6d740c537ec03fae0d562d7a7b5220a8"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1070",
+          "from_sha256": "13b04ff189086d2960f3346075a84fb6cb78187b656edf82634bcce83b5953b8",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 2035077,
+          "sha256": "dde7e3e934468ca43385cf69ed6902ffcb9908bde39eee2eb6a6b22a3224d994"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1069",
+          "from_sha256": "02d8739604f143bca707e37cd073ca7d4aae0315a49710851c208cbb7c05bfdb",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 2112253,
+          "sha256": "5934895e4df94178cb3214156370044e72a571b2412b8f7067136322a9c40bd4"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1034",
+          "from_sha256": "7c09c12afc5f98ae59943e577813a08c2f53f772fa223d437f1505ac82c5844d",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1034-to-1.0.1072.bpatch",
+          "size": 3322801,
+          "sha256": "1bb56146cbe5d049a5ce3fcafe55e9b5165b946b43697513d911375f39f0fa2f"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1031",
+          "from_sha256": "50cf05fc49d4857fd5e06358290263e693992b9243bf821729de9f682d64a70f",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1031-to-1.0.1072.bpatch",
+          "size": 3328333,
+          "sha256": "deb44a2bac1f434fa4c55e7bd1115c0a88077cef86bbf319bef8f38eabbc58f6"
+        },
+        {
+          "asset": "block-macos-x64.dmg",
+          "from_version": "1.0.1019",
+          "from_sha256": "7e9f0a8b63d9584f5a16df6632809bcae9a0e7d8c82b0c42d52e33bbb20d3552",
+          "to_sha256": "f51bca412cbc2bcb67badf0d3d883a93ede4bb3df902dbe51b2c2fb3807e2b3e",
+          "format": "bpatch-xz-v1",
+          "name": "block-macos-x64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-macos-x64-delta-1.0.1019-to-1.0.1072.bpatch",
+          "size": 3384705,
+          "sha256": "b32a9ada113766461f5ea4e452ae82805a22680946cda69e7b1665f78c126e39"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1071",
+          "from_sha256": "ae7ed6819e8e980570ad950e626caf4fce9c8ba5b8eb6098037add3de63018b6",
+          "to_sha256": "1f7bab66eaca81069a9291ae5e8874d01fc4e87790505e81df2b1db52b883431",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-windows-x64-delta-1.0.1071-to-1.0.1072.bpatch",
+          "size": 1562185,
+          "sha256": "51f54b93ad74a2eac5a0c8880ee604d5b7e61efc6182453159b2487c33165b00"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1070",
+          "from_sha256": "bf0d0dcf37f11319e5b8443b12454476e567c2c4c5b9c524a74c500fb0c58252",
+          "to_sha256": "1f7bab66eaca81069a9291ae5e8874d01fc4e87790505e81df2b1db52b883431",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-windows-x64-delta-1.0.1070-to-1.0.1072.bpatch",
+          "size": 1624805,
+          "sha256": "262fa7e4e8cc6fcaeb8228906e52712fd4913c8b377ab791cd93555b288a1e8f"
+        },
+        {
+          "asset": "block-windows-x64-setup.exe",
+          "from_version": "1.0.1069",
+          "from_sha256": "c7d43e6ea02c89e5e587e06a54c44bc4acece5d9b2e3922aca7bbc4dd9e4f535",
+          "to_sha256": "1f7bab66eaca81069a9291ae5e8874d01fc4e87790505e81df2b1db52b883431",
+          "format": "bpatch-xz-v1",
+          "name": "block-windows-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1072/block-windows-x64-delta-1.0.1069-to-1.0.1072.bpatch",
+          "size": 1651949,
+          "sha256": "be8f31461f2f82c6c5e15b401648ab28dcfe110857e4e0ba325fe7fc8abbda32"
+        }
+      ]
+    },
     {
       "version": "1.0.1071",
       "tag": "v1.0.1071",
@@ -34,38 +451,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-macos-arm64.dmg",
-          "size": 26119355,
-          "sha256": "747fc81259c71cc1bfcd3f7f3f74413ed130f474b4fe5cbfc4fbc6af45ce9380"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-macos-x64.dmg",
-          "size": 28438776,
-          "sha256": "918c46d9a130fde735b3e57873bdcb16bd2bcb4a2e2e3f53d49156119a885e23"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-windows-x64-setup.exe",
-          "size": 23324622,
-          "sha256": "9b9302bd4b2a3f2594e4ee68ae3d533ccd31281eb88eef430f5f605414f2e297"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-linux-x64.deb",
-          "size": 18325724,
-          "sha256": "cacaea02781288543eaddfec903406fc314c0d7b4d44c3af3c93ad49bc2628bf"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-linux-x64.AppImage",
-          "size": 33020408,
-          "sha256": "f39f4e24664f7fe85e8b89a792b30850dce2f9830350b24d8da4c7975e1ce6ca"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1070",
@@ -1473,33 +1859,6 @@
           "Plugin Store: Plugins can now be installed in parallel, are enabled by default after installation, and support packages with PAX headers."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1022",
-      "tag": "v1.0.1022",
-      "published_at": "2026-12-04T07:22:34Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1022",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI 对话与插件：在 Windows 上后台调用 AI 命令行工具和插件命令时，不再显示命令提示符窗口。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "AI Chat and Plugins: Background calls to AI command line tools and plugin commands no longer show a command prompt window on Windows."
-        ],
         "other": []
       },
       "assets": []
