@@ -343,6 +343,25 @@ Var BLOCK_FAIL_REASON
   Pop $3
 !macroend
 
+; Register a custom URI scheme (e.g. block://, blockmd://) under ROOT\Software\Classes.
+!macro INST_REGISTER_URI_SCHEME ROOT SCHEME DESC
+  WriteRegStr ${ROOT} "Software\Classes\${SCHEME}" "" "${DESC}"
+  WriteRegStr ${ROOT} "Software\Classes\${SCHEME}" "URL Protocol" ""
+  WriteRegStr ${ROOT} "Software\Classes\${SCHEME}\DefaultIcon" "" '"$INSTDIR\block.exe",0'
+  WriteRegStr ${ROOT} "Software\Classes\${SCHEME}\shell\open\command" "" '"$INSTDIR\block.exe" "%1"'
+!macroend
+
+; Remove a custom URI scheme under ROOT\Software\Classes ONLY if its open command
+; points to this uninstalled "$INSTDIR\block.exe" "%1".
+!macro UN_CLEAN_URI_SCHEME ROOT SCHEME LABEL_PREFIX
+  ClearErrors
+  ReadRegStr $2 ${ROOT} "Software\Classes\${SCHEME}\shell\open\command" ""
+  StrCmp $2 '"$INSTDIR\block.exe" "%1"' 0 ${LABEL_PREFIX}_done
+  DeleteRegKey ${ROOT} "Software\Classes\${SCHEME}"
+  ${LABEL_PREFIX}_done:
+    ClearErrors
+!macroend
+
 ; Clean one HKLM ProgID and its OpenWithProgids entries if its shell\open\command
 ; points to "$INSTDIR\block.exe" "%1".
 !macro UN_CLEAN_HKLM_PROGID PROGID LABEL_PREFIX
@@ -862,6 +881,8 @@ Section "Install"
     WriteRegStr HKLM "$BLOCK_UNINSTALL_KEY" "BlockShortcutPath" "$BLOCK_SHORTCUT_PATH"
     WriteRegDWORD HKLM "$BLOCK_UNINSTALL_KEY" "NoModify" 1
     WriteRegDWORD HKLM "$BLOCK_UNINSTALL_KEY" "NoRepair" 1
+    !insertmacro INST_REGISTER_URI_SCHEME HKLM "block" "URL:Block Protocol"
+    !insertmacro INST_REGISTER_URI_SCHEME HKLM "blockmd" "URL:Block Protocol"
     Goto inst_reg_done
 
   inst_reg_user:
@@ -877,6 +898,8 @@ Section "Install"
     WriteRegStr HKCU "$BLOCK_UNINSTALL_KEY" "BlockShortcutPath" "$BLOCK_SHORTCUT_PATH"
     WriteRegDWORD HKCU "$BLOCK_UNINSTALL_KEY" "NoModify" 1
     WriteRegDWORD HKCU "$BLOCK_UNINSTALL_KEY" "NoRepair" 1
+    !insertmacro INST_REGISTER_URI_SCHEME HKCU "block" "URL:Block Protocol"
+    !insertmacro INST_REGISTER_URI_SCHEME HKCU "blockmd" "URL:Block Protocol"
 
   inst_reg_done:
   !include "${ASSOC_NSH}"
@@ -1000,6 +1023,8 @@ Section "Uninstall"
 
     DeleteRegKey HKCU "Software\Block\UserAssoc\$BLOCK_SCOPE_ID"
     !insertmacro UN_CLEAN_HKCU_CLASSES_ROOT un_hkcu_cls
+    !insertmacro UN_CLEAN_URI_SCHEME HKCU "block" un_hkcu_uri_block
+    !insertmacro UN_CLEAN_URI_SCHEME HKCU "blockmd" un_hkcu_uri_blockmd
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
     Goto un_done
 
@@ -1051,6 +1076,8 @@ Section "Uninstall"
     !insertmacro UN_CLEAN_HKLM_PROGID "$R1" un_hklm_scoped
     !insertmacro UN_CLEAN_HKLM_PROGID "Block.Machine.Document" un_hklm_legacy_machine
     !insertmacro UN_CLEAN_HKLM_PROGID "Block.Document" un_hklm_legacy_doc
+    !insertmacro UN_CLEAN_URI_SCHEME HKLM "block" un_hklm_uri_block
+    !insertmacro UN_CLEAN_URI_SCHEME HKLM "blockmd" un_hklm_uri_blockmd
 
     ; Immediately clean every Block.* per-user ProgID across all currently loaded
     ; user hives (HKU\<SID>_Classes and HKU\<SID>\Software\Classes) whose open

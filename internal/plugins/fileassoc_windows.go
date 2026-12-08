@@ -33,9 +33,10 @@ func LinuxHelperDesktopID() string {
 }
 
 var (
-	winShell32DLL     = syscall.NewLazyDLL("shell32.dll")
-	winSHChangeNotif  = winShell32DLL.NewProc("SHChangeNotify")
-	winReconciledOnce atomic.Bool
+	winShell32DLL       = syscall.NewLazyDLL("shell32.dll")
+	winSHChangeNotif    = winShell32DLL.NewProc("SHChangeNotify")
+	winReconciledOnce   atomic.Bool
+	winBlockURISchemes  = []string{"block", "blockmd"}
 )
 
 func normalizeWinPath(p string) string {
@@ -669,12 +670,16 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	// missing or cleared.
 	liveRegistered := winRegisteredExtensionsForProgID(progID)
 
+	// Synchronize custom URI schemes (block://, blockmd://) under HKCU when
+	// owned by this installation (or not already covered by HKLM for this path).
+	uriChanged, uriErr := syncWinURISchemes(exePath, machineProgID)
+
 	// If no HKCU delta extensions are needed (e.g. machine-wide NSIS install
 	// already covers everything), remove any stale HKCU entries owned by this
 	// scope while PRESERVING any ProgID still referenced as a user default.
 	if len(desired) == 0 {
-		changed := false
-		var firstErr error
+		changed := uriChanged
+		firstErr := uriErr
 		keptSelfExts := make([]string, 0)
 		selfRefs := winUserDefaultExtensionsForProgID(progID)
 		staleCandidates := unionSortedStrings(scopePrev.Extensions, liveRegistered)
@@ -770,6 +775,8 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		scopePrev.ExecutablePath == exePath &&
 		equalStringSlices(scopePrev.Extensions, desired) &&
 		winProgIDMatches(progID, exePath) &&
+		!uriChanged &&
+		uriErr == nil &&
 		(!firstRun || (equalStringSlices(liveRegistered, desired) && winAllExtensionsRegistered(desired, progID))) {
 		return nil
 	}
@@ -784,7 +791,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	}
 	desiredSet := make(map[string]struct{}, len(desired))
 	registered := make([]string, 0, len(desired))
-	var firstErr error
+	firstErr := uriErr
 	for _, ext := range desired {
 		desiredSet[ext] = struct{}{}
 		if err := setWinOpenWithProgid(ext, progID); err != nil {
@@ -909,6 +916,7 @@ func cleanupPlatformFileAssociations(appDataDir string, _ bool) error {
 		}
 		deleteRegTree(registry.CURRENT_USER, `Software\Classes\`+pid)
 	}
+	cleanupWinURISchemes(exePath)
 	notifyWinAssocChanged()
 	if firstErr != nil {
 		_ = saveWinScopeState(appDataDir, prev, ownedProgID, winAssocScopeState{
@@ -978,6 +986,106 @@ func winAllExtensionsRegistered(exts []string, progID string) bool {
 		}
 	}
 	return true
+}
+
+func winURISchemeCommandExe(root registry.Key, scheme string) string {
+	k, err := registry.OpenKey(root, `Software\Classes\`+scheme+`\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	cmd, _, err := k.GetStringValue("")
+	if err != nil {
+		return ""
+	}
+	return extractWinCommandExePath(cmd)
+}
+
+func winURISchemeMatches(root registry.Key, scheme, exePath string) bool {
+	rootKey, err := registry.OpenKey(root, `Software\Classes\`+scheme, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	_, _, protoErr := rootKey.GetStringValue("URL Protocol")
+	rootKey.Close()
+	if protoErr != nil {
+		return false
+	}
+	cmdKey, err := registry.OpenKey(root, `Software\Classes\`+scheme+`\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer cmdKey.Close()
+	val, _, err := cmdKey.GetStringValue("")
+	return err == nil && val == winOpenCommand(exePath)
+}
+
+func winURISchemeOwnedByCurrentScope(scheme, currentExe string) bool {
+	cmdExe := winURISchemeCommandExe(registry.CURRENT_USER, scheme)
+	if cmdExe == "" {
+		return true
+	}
+	if normalizeWinPath(cmdExe) == normalizeWinPath(currentExe) {
+		return true
+	}
+	if _, statErr := os.Stat(cmdExe); errors.Is(statErr, os.ErrNotExist) {
+		return true
+	}
+	return false
+}
+
+func registerWinURIScheme(scheme, exePath string) error {
+	openCmd := winOpenCommand(exePath)
+	iconVal := fmt.Sprintf(`"%s",0`, exePath)
+	schemeRoot := `Software\Classes\` + scheme
+	if err := setRegDefault(registry.CURRENT_USER, schemeRoot, "URL:Block Protocol"); err != nil {
+		return err
+	}
+	if err := setRegString(registry.CURRENT_USER, schemeRoot, "URL Protocol", ""); err != nil {
+		return err
+	}
+	if err := setRegDefault(registry.CURRENT_USER, schemeRoot+`\DefaultIcon`, iconVal); err != nil {
+		return err
+	}
+	if err := setRegDefault(registry.CURRENT_USER, schemeRoot+`\shell\open\command`, openCmd); err != nil {
+		return err
+	}
+	return nil
+}
+
+func syncWinURISchemes(exePath, machineProgID string) (changed bool, firstErr error) {
+	for _, scheme := range winBlockURISchemes {
+		if machineProgID != "" && winURISchemeMatches(registry.LOCAL_MACHINE, scheme, exePath) {
+			continue
+		}
+		if !winURISchemeOwnedByCurrentScope(scheme, exePath) {
+			continue
+		}
+		if winURISchemeMatches(registry.CURRENT_USER, scheme, exePath) {
+			continue
+		}
+		if err := registerWinURIScheme(scheme, exePath); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		changed = true
+	}
+	return changed, firstErr
+}
+
+func cleanupWinURISchemes(exePath string) {
+	normExe := normalizeWinPath(exePath)
+	if normExe == "" {
+		return
+	}
+	for _, scheme := range winBlockURISchemes {
+		cmdExe := winURISchemeCommandExe(registry.CURRENT_USER, scheme)
+		if cmdExe != "" && normalizeWinPath(cmdExe) == normExe {
+			deleteRegTree(registry.CURRENT_USER, `Software\Classes\`+scheme)
+		}
+	}
 }
 
 // registerWinProgID registers Block's dedicated ProgID under HKCU\Software\Classes

@@ -148,7 +148,13 @@ func removeLegacyLinuxCustomMIME(dataHome string) error {
 	return nil
 }
 
+var linuxBlockURISchemeMIMEs = []string{
+	"x-scheme-handler/block",
+	"x-scheme-handler/blockmd",
+}
+
 func buildLinuxHelperDesktopContent(execPath string, mimeList []string) string {
+	allMIMEs := unionSortedStrings(mimeList, linuxBlockURISchemeMIMEs)
 	return strings.Join([]string{
 		linuxManagedMarker,
 		"[Desktop Entry]",
@@ -157,7 +163,7 @@ func buildLinuxHelperDesktopContent(execPath string, mimeList []string) string {
 		"Exec=" + buildLinuxDesktopExecLine(execPath),
 		"Icon=block",
 		"Categories=Office;TextEditor;Utility;",
-		"MimeType=" + strings.Join(mimeList, ";") + ";",
+		"MimeType=" + strings.Join(allMIMEs, ";") + ";",
 		"NoDisplay=true",
 		"Terminal=false",
 		"StartupWMClass=block",

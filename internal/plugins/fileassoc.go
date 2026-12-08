@@ -63,6 +63,41 @@ func isSafeAssocExtension(ext string) bool {
 	return true
 }
 
+// CoreDocumentAssocExtensions returns the core document file extensions
+// (Markdown formats plus plain text .txt) registered by default in OS
+// "Open With" stores when code/config file associations are disabled.
+func CoreDocumentAssocExtensions() []string {
+	seen := make(map[string]struct{}, 16)
+	add := func(raw string) {
+		ext, ok := normalizeAssocExtension(raw)
+		if !ok || !isSafeAssocExtension(ext) {
+			return
+		}
+		seen[ext] = struct{}{}
+	}
+	for _, ext := range files.MarkdownExtensions() {
+		add(ext)
+	}
+	add(".txt")
+	out := make([]string, 0, len(seen))
+	for ext := range seen {
+		out = append(out, ext)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// DefaultRuntimeAssocExtensions returns the built-in extensions used by
+// runtime OS "Open With" synchronization. When RegisterCodeAssociations() is
+// false (the default), only core document extensions (Markdown + .txt) are
+// included; when enabled, all built-in code/config extensions are included.
+func DefaultRuntimeAssocExtensions() []string {
+	if RegisterCodeAssociations() {
+		return BuiltinAssocExtensions()
+	}
+	return CoreDocumentAssocExtensions()
+}
+
 // BuiltinAssocExtensions automatically aggregates every safe file extension
 // supported by Block out of the box (Markdown, MyGo built-in languages,
 // Block's embedded declarative grammars, and known text formats). Adding a new
@@ -209,7 +244,8 @@ type fileAssocRequest struct {
 }
 
 var (
-	fileAssocEnabled atomic.Bool
+	fileAssocEnabled  atomic.Bool
+	registerCodeAssoc atomic.Bool
 
 	fileAssocMu      sync.Mutex
 	fileAssocCond    = sync.NewCond(&fileAssocMu)
@@ -218,6 +254,19 @@ var (
 	fileAssocLastGen uint64
 	fileAssocPend    fileAssocRequest
 )
+
+// SetRegisterCodeAssociations controls whether runtime OS "Open With"
+// synchronization registers built-in code and configuration file extensions in
+// addition to core document extensions (Markdown and .txt). Defaults to false.
+func SetRegisterCodeAssociations(enabled bool) {
+	registerCodeAssoc.Store(enabled)
+}
+
+// RegisterCodeAssociations reports whether built-in code and configuration
+// file extensions are included in runtime OS "Open With" synchronization.
+func RegisterCodeAssociations() bool {
+	return registerCodeAssoc.Load()
+}
 
 // SetFileAssociationSyncEnabled controls whether active language extension
 // changes synchronize OS "Open With" file associations. It is disabled by
@@ -305,7 +354,7 @@ func SyncCurrentExecFileAssociations(appDataDir string) error {
 		files.LogWarnf("file association sync skipped: failed to read persisted plugin state under %s: %v", dir, loadErr)
 		return loadErr
 	}
-	managedExts := unionSortedStrings(BuiltinAssocExtensions(), pluginExts)
+	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts)
 	if syncErr := syncPlatformFileAssociations(dir, managedExts); syncErr != nil {
 		files.LogWarnf("file association sync failed: %v", syncErr)
 		return syncErr
@@ -348,7 +397,7 @@ func SyncLinuxUserFileAssociations(appDataDir string, requireDesktopSession bool
 	if loadErr != nil {
 		return fmt.Errorf("read persisted plugin state: %w", loadErr)
 	}
-	managedExts := unionSortedStrings(BuiltinAssocExtensions(), pluginExts)
+	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts)
 	return syncPlatformFileAssociations(dir, managedExts)
 }
 
@@ -405,7 +454,7 @@ func collectPluginAssocExtensions(snap *languageSnapshot) []string {
 }
 
 func collectManagedAssocExtensions(snap *languageSnapshot) []string {
-	return unionSortedStrings(BuiltinAssocExtensions(), collectPluginAssocExtensions(snap))
+	return unionSortedStrings(DefaultRuntimeAssocExtensions(), collectPluginAssocExtensions(snap))
 }
 
 func isPathWithinDir(parent, child string) bool {
@@ -538,7 +587,7 @@ func runFileAssociationWorker() {
 		skip := false
 		if req.useDiskState {
 			if diskExts, loadErr := loadPersistedPluginAssocExtensions(req.appDataDir); loadErr == nil {
-				exts = unionSortedStrings(BuiltinAssocExtensions(), diskExts)
+				exts = unionSortedStrings(DefaultRuntimeAssocExtensions(), diskExts)
 			} else {
 				files.LogWarnf("file association sync skipped: failed to read persisted plugin state under %s: %v", req.appDataDir, loadErr)
 				skip = true
