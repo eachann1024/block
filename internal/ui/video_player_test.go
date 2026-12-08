@@ -145,8 +145,12 @@ func TestVideoControlMouseRightHold3xBoostAndRestore(t *testing.T) {
 	st := &VideoControlState{BaseRate: 1.25, SavedVolume: 1.0}
 
 	st.UpdateMouseBoost(v, true, now)
+	if st.BoostActive || v.rate != 1.25 {
+		t.Fatalf("mouse right press should wait before boosting: boost=%v rate=%v", st.BoostActive, v.rate)
+	}
+	st.UpdateMouseBoost(v, true, now.Add(videoRightHoldDelay))
 	if !st.BoostActive || st.BoostSource != videoBoostSourceMouse || v.rate != 3.0 {
-		t.Fatalf("mouse right hold should engage 3x immediately: boost=%v src=%d rate=%v", st.BoostActive, st.BoostSource, v.rate)
+		t.Fatalf("mouse right hold should engage 3x after the hold delay: boost=%v src=%d rate=%v", st.BoostActive, st.BoostSource, v.rate)
 	}
 
 	st.UpdateMouseBoost(v, false, now.Add(400*time.Millisecond))
