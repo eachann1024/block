@@ -655,7 +655,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			bui.GlassInputEditMenu(inputEl)
 
 			composingNow := inputEl.Composing()
-			inputEl.OnTextKey(func(k ui.TextKey) bool {
+			inputEl.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				c.mu.Lock()
 				curText := k.Text()
 				c.draftText = curText
@@ -737,7 +737,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				}
 				c.mu.Unlock()
 				return false
-			})
+			}))
 
 			if selectEnd {
 				n := utf8.RuneCountInString(draft)

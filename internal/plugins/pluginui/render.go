@@ -850,7 +850,7 @@ func renderItem(
 					FontSize(theme.FontBody).
 					FixedLineHeight(theme.LineBody).
 					TextColor(pal.Text).CaretColor(pal.Accent).
-					PlaceholderColor(pal.Placeholder)
+					PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
 			})
 			well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
 			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())

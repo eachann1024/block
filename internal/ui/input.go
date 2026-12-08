@@ -45,7 +45,8 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 		}
 		el := ui.TextInputBase(c, value).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder)
+			TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
+			OnTextKey(TakeHostChord)
 		if opts.Disabled {
 			el.Disabled(true).DimDisabled(false)
 		}
@@ -138,7 +139,7 @@ func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 		c.Key(opts.ID)
 	}
 	glassMode := theme.GlassShellEnabled()
-	in := ui.TextAreaBase(c, value)
+	in := ui.TextAreaBase(c, value).OnTextKey(TakeHostChord)
 	if opts.Disabled && glassMode {
 		in.Disabled(true)
 	}

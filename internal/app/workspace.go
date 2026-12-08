@@ -57,25 +57,31 @@ type Workspace struct {
 	wasInSettings           bool
 	wasAIImmersive          bool
 	wasFullWindowStage      bool
-	chatDockP               float32 // docked AI slot reveal progress last frame; render goroutine only
-	zoomPct                 int
-	appZoomPct              int
-	zoomEditor              atomic.Bool
-	entries                 []model.FileEntry
-	entriesRevision         uint64
-	lastScanErr             string
-	virtualPreview          map[string]bool                 // createNote preview tabs not yet written to disk
-	draftTabs               map[string]bool                 // blank new-tab drafts not yet written to disk
-	draftSeq                uint64                          // monotonic counter for unique draft tab paths
-	pluginInsertInFlight    map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
-	autoSaveDeferred        map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
-	diskWriteSeq            map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
-	lastDiskMarkdown        map[string]diskMarkdownSnapshot // disk text and its block-editor representation
-	lastDiskCleanRev        map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
-	lastExternalConflictFP  map[string]int64
-	headlessMainMu          sync.Mutex     // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
-	ghostTitle              string         // title typed on the no-note ghost page
-	noteSource              noteSourceView // editable Markdown source view of the active note
+	// 文本框里按下的插件快捷键（见 blockui.TakeHostChord）：上一帧插件快捷键可用时才认领，
+	// 下一帧在 handlePluginCommandShortcuts 里执行。
+	pluginChordArmed       atomic.Bool
+	pluginChordPending     atomic.Pointer[pluginChord]
+	pluginChordFrame       *pluginChord // render goroutine only
+	pluginChordTaker       func(mods ui.Modifiers, key ui.Key) bool
+	chatDockP              float32 // docked AI slot reveal progress last frame; render goroutine only
+	zoomPct                int
+	appZoomPct             int
+	zoomEditor             atomic.Bool
+	entries                []model.FileEntry
+	entriesRevision        uint64
+	lastScanErr            string
+	virtualPreview         map[string]bool                 // createNote preview tabs not yet written to disk
+	draftTabs              map[string]bool                 // blank new-tab drafts not yet written to disk
+	draftSeq               uint64                          // monotonic counter for unique draft tab paths
+	pluginInsertInFlight   map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
+	autoSaveDeferred       map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
+	diskWriteSeq           map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
+	lastDiskMarkdown       map[string]diskMarkdownSnapshot // disk text and its block-editor representation
+	lastDiskCleanRev       map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
+	lastExternalConflictFP map[string]int64
+	headlessMainMu         sync.Mutex     // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
+	ghostTitle             string         // title typed on the no-note ghost page
+	noteSource             noteSourceView // editable Markdown source view of the active note
 
 	codec       *markdown.Codec
 	loader      *noteLoader
@@ -6862,6 +6868,8 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 }
 
 func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
+	w.pluginChordArmed.Store(false)
+	w.pluginChordFrame = w.pluginChordPending.Swap(nil)
 	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
 		return
 	}
@@ -7078,14 +7086,26 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 	// 带修饰键的插件快捷键（如复制路径 ⌘⇧C）照常生效。
 	textFocused := c.FocusTakesText() ||
 		(sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()))
+	run := func(pluginID, commandID string) {
+		sup.RunCommandAsync(pluginID, commandID, plugins.CommandContext{
+			Note:      sup.ActiveNoteRel(),
+			File:      w.ActiveNotePath(),
+			Selection: w.activeSelectionText(),
+			Source:    "shortcut",
+		})
+	}
+	w.armPluginChords()
+	if p := w.pluginChordFrame; p != nil {
+		w.pluginChordFrame = nil
+		if sess == nil || !sess.CapturesMindMapShortcut(c, p.mods, p.key) {
+			run(p.pluginID, p.commandID)
+			return
+		}
+	}
 	st := w.State()
 	for _, cmd := range sup.Commands() {
-		spec := modals.EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.ID, cmd.Shortcut)
-		if spec == "" {
-			continue
-		}
-		mods, key, ok := blockui.ParseShortcut(spec)
-		if !ok || isHostReservedShortcut(mods, key) {
+		mods, key, ok := w.pluginCommandChord(st, cmd)
+		if !ok {
 			continue
 		}
 		if sess != nil && (sess.CapturesOutlineNavKey(c, key, mods) || sess.CapturesMindMapShortcut(c, mods, key)) {
@@ -7097,15 +7117,68 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 			}
 		}
 		if c.Shortcut(mods, key) {
-			sup.RunCommandAsync(cmd.PluginID, cmd.ID, plugins.CommandContext{
-				Note:      sup.ActiveNoteRel(),
-				File:      w.ActiveNotePath(),
-				Selection: w.activeSelectionText(),
-				Source:    "shortcut",
-			})
+			run(cmd.PluginID, cmd.ID)
 			return
 		}
 	}
+}
+
+type pluginChord struct {
+	pluginID, commandID string
+	mods                ui.Modifiers
+	key                 ui.Key
+}
+
+func (w *Workspace) pluginCommandChord(st model.AppState, cmd plugins.ResolvedCommand) (ui.Modifiers, ui.Key, bool) {
+	spec := modals.EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.ID, cmd.Shortcut)
+	if spec == "" {
+		return 0, 0, false
+	}
+	mods, key, ok := blockui.ParseShortcut(spec)
+	if !ok || isHostReservedShortcut(mods, key) {
+		return 0, 0, false
+	}
+	return mods, key, true
+}
+
+// armPluginChords 让获得焦点的文本框在本帧之后把插件快捷键交给宿主
+// （mygo 文本框会把 ⌘⇧C 等当编辑键吞掉，窗口级 Shortcut 收不到）。
+func (w *Workspace) armPluginChords() {
+	if w.pluginChordTaker == nil {
+		w.pluginChordTaker = w.takePluginChord
+	}
+	blockui.SetHostChordHandler(w.pluginChordTaker)
+	w.pluginChordArmed.Store(true)
+}
+
+func (w *Workspace) takePluginChord(mods ui.Modifiers, key ui.Key) bool {
+	if !w.pluginChordArmed.Load() || mods&(ui.Cmd|ui.Ctrl|ui.Alt) == 0 ||
+		isTextInputReservedShortcut(mods, key) || isTextCaretKey(key) {
+		return false
+	}
+	sup := w.Plugins()
+	if sup == nil {
+		return false
+	}
+	st := w.State()
+	for _, cmd := range sup.Commands() {
+		m, k, ok := w.pluginCommandChord(st, cmd)
+		if ok && m == mods && k == key {
+			w.pluginChordPending.Store(&pluginChord{pluginID: cmd.PluginID, commandID: cmd.ID, mods: mods, key: key})
+			return true
+		}
+	}
+	return false
+}
+
+// isTextCaretKey 是文本框里配任何修饰键都用来移光标、选字或删字的键。
+func isTextCaretKey(key ui.Key) bool {
+	switch key {
+	case ui.KeyLeft, ui.KeyRight, ui.KeyUp, ui.KeyDown, ui.KeyHome, ui.KeyEnd,
+		ui.KeyPageUp, ui.KeyPageDown, ui.KeyBackspace, ui.KeyDelete, ui.KeyEnter, ui.KeyTab, ui.KeyEscape:
+		return true
+	}
+	return false
 }
 
 func isTextInputReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
@@ -9111,7 +9184,7 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
 			Placeholder(theme.Tr("未命名", "Untitled")).PlaceholderColor(pal.ListBullet).
 			FontSize(theme.FontDisplay).FixedLineHeight(theme.LineDisplay).FontWeight(theme.WeightTitle).
-			TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2)
+			TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).OnTextKey(blockui.TakeHostChord)
 		if allowAutoFocus {
 			in.AutoFocus()
 		}

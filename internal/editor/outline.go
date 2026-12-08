@@ -978,7 +978,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 							s.outlineInputComposing = false
 						}
 					})
-					in.OnTextKey(func(k ui.TextKey) bool {
+					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
 							return true
 						}
@@ -1009,7 +1009,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 							return s.escapeOutlinePanel(c, true)
 						}
 						return false
-					})
+					}))
 					inputFocused = in.Focused()
 				})
 

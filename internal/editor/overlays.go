@@ -222,7 +222,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 					in.MinWidth(0).Shrink(1)
 				}
 				appUi.Probe(in, "find-input")
-				in.OnTextKey(func(k ui.TextKey) bool {
+				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 					if k.Key == ui.KeyEnter {
 						if k.Mods == ui.Shift {
 							s.FindPrev()
@@ -268,7 +268,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						return true
 					}
 					return false
-				})
+				}))
 				if s.findFocusPending {
 					in.Focus()
 					s.findFocusPending = false
@@ -349,7 +349,7 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 			in.MinWidth(0).Shrink(1)
 		}
 		appUi.Probe(in, "find-replace-input")
-		in.OnTextKey(func(k ui.TextKey) bool {
+		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == ui.Cmd:
 				s.ReplaceAllFind()
@@ -382,7 +382,7 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 				return true
 			}
 			return false
-		})
+		}))
 		if s.findReplaceFocusPending {
 			in.Focus()
 			s.findReplaceFocusPending = false
@@ -1305,7 +1305,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 				well.Border(0.5, pal.Accent)
 			}
 		}
-		in.OnTextKey(func(k ui.TextKey) bool {
+		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEscape {
 				s.toolbarPop = ""
 				return true
@@ -1314,7 +1314,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 				return true
 			}
 			return false
-		})
+		}))
 		if s.linkFocusPending {
 			in.Focus()
 			s.linkFocusPending = false
@@ -1487,7 +1487,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 			Bind(&s.commentHandle)
 		appUi.AutoHideScrollbars(c, in)
 		composing := in.Composing()
-		in.OnTextKey(func(k ui.TextKey) bool {
+		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			if composing {
 				return false
 			}
@@ -1505,7 +1505,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 				return true
 			}
 			return false
-		})
+		}))
 		if s.commentFocusPending {
 			in.Focus()
 			s.commentFocusPending = false
@@ -2711,7 +2711,7 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 			appUi.AutoHideScrollbars(c, in)
 			appUi.Probe(in, "ann-followup-"+id)
 			composing := in.Composing()
-			in.OnTextKey(func(k ui.TextKey) bool {
+			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 				if composing {
 					return false
 				}
@@ -2728,7 +2728,7 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 					return true
 				}
 				return false
-			})
+			}))
 			if in.Focused() {
 				s.frameTabChildFocused = true
 			}
@@ -2798,7 +2798,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 		Bind(&s.editingHandle)
 	appUi.AutoHideScrollbars(c, in)
 	composing := in.Composing()
-	in.OnTextKey(func(k ui.TextKey) bool {
+	in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 		if composing {
 			return false
 		}
@@ -2817,7 +2817,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 			return true
 		}
 		return false
-	})
+	}))
 	if in.Focused() {
 		s.frameTabChildFocused = true
 	}

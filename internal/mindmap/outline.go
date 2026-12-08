@@ -568,7 +568,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 				st.OutlineComposing = false
 			}
 		})
-		ta.OnTextKey(func(k ui.TextKey) bool {
+		ta.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyUnknown || liveComposing {
 				return false
 			}
@@ -675,7 +675,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 				}
 			}
 			return false
-		})
+		}))
 
 		if st.OutlineFocusPending && st.OutlineFocusID == rootID {
 			if st.OutlineFocusPreventScroll {
@@ -893,7 +893,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						st.OutlineComposing = false
 					}
 				})
-				ta.OnTextKey(func(k ui.TextKey) bool {
+				ta.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 					if k.Key == ui.KeyUnknown || liveComposing {
 						return false
 					}
@@ -1023,7 +1023,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						}
 					}
 					return false
-				})
+				}))
 
 				if st.OutlineFocusPending && st.OutlineFocusID == nodeID {
 					if st.OutlineFocusPreventScroll {

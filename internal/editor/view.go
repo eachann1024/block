@@ -2838,7 +2838,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					}
 				})
 				prevCode := b.Code
-				ta.OnTextKey(func(k ui.TextKey) bool {
+				ta.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 					if !(liveCodeComposing || (codeComposing && k.Text() == prevCode)) && s.outlinePanelCapturesNav(nil) && isOutlineNavKey(k.Key, k.Mods) && s.handleOutlinePanelKey(c, k.Key, k.Mods) {
 						return true
 					}
@@ -2892,7 +2892,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						}
 					}
 					return false
-				})
+				}))
 				if s.focusPending {
 					ta.Focus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
 					s.focusPending = false

@@ -5382,7 +5382,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					st.EditCompose = ""
 				}
 			})
-			input.OnTextKey(func(k ui.TextKey) bool {
+			input.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key == ui.KeyUnknown || st.EditCompose != "" {
 					return false
 				}
@@ -5457,7 +5457,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 					}
 				}
 				return false
-			})
+			}))
 			if input.FocusLeft() && !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil {
 				st.finishEdit(true, cb)
 			}
@@ -6237,7 +6237,7 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 			FontSize(theme.FontSmall).TextColor(pal.Text).
 			Placeholder(theme.Tr("查找节点或链接…", "Find nodes or links…")).
 			PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
-			Bind(&st.FindHandle)
+			Bind(&st.FindHandle).OnTextKey(bui.TakeHostChord)
 		if glassShell && st.LastCanvasW > 0 {
 			inp.Width(ui.Auto).Grow(1).Shrink(1).MinWidth(0)
 		}
@@ -6437,7 +6437,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 				st.SourceComposing = false
 			}
 		})
-		ta.OnTextKey(func(k ui.TextKey) bool {
+		ta.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyUnknown || liveSourceComposing {
 				return false
 			}
@@ -6462,7 +6462,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 				return true
 			}
 			return false
-		})
+		}))
 		bui.AutoHideScrollbars(c, ta, &st.SourceScroll)
 		if !cb.ReadOnly && (ta.Changed() || draft != prev) {
 			st.SyncSource(draft, Config{})
@@ -6924,7 +6924,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 				FontSize(theme.FontSmall).TextColor(pal.Text).
 				Placeholder(theme.Tr("输入笔记路径或 https://…", "Note path or https://…")).
 				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
-				Bind(&st.LinkHandle)
+				Bind(&st.LinkHandle).OnTextKey(bui.TakeHostChord)
 		})
 		well.FillWidth().Height(theme.HeightControl).
 			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)

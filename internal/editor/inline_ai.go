@@ -1819,7 +1819,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						in.MinWidth(0).Shrink(1)
 					}
 					appUi.Probe(in, "inline-ai-input")
-					in.OnTextKey(func(k ui.TextKey) bool {
+					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEscape && k.Mods == 0 {
 							s.aiEscape()
 							return true
@@ -1833,7 +1833,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 							return true
 						}
 						return false
-					})
+					}))
 					if ai.FocusPending {
 						in.Focus()
 						ai.FocusPending = false

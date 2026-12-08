@@ -1033,7 +1033,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								c.deckSearch = q
 								c.mu.Unlock()
 							}
-							sInput.OnTextKey(func(k ui.TextKey) bool {
+							sInput.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
@@ -1069,7 +1069,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 									}
 								}
 								return false
-							})
+							}))
 						} else {
 							hdrTitle := backendLabel(selected)
 							if len(visible) == 0 {
@@ -3444,7 +3444,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								query = strings.TrimSpace(c.annotMenuSearch)
 								filteredAnnot = filterAnnotChoices(query)
 							}
-							in.OnTextKey(func(k ui.TextKey) bool {
+							in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
@@ -3488,7 +3488,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 									}
 								}
 								return false
-							})
+							}))
 							isAnnotLoading := status == "loading"
 							annotRefTip := theme.Tr("刷新模型列表", "Refresh models")
 							if isAnnotLoading {
