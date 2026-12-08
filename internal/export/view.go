@@ -654,6 +654,8 @@ func (c *Controller) Render(ctx *ui.Context) {
 			c.triggerCopy()
 		case ctx.Shortcut(ui.Cmd, ui.KeyS):
 			c.triggerSave()
+		case ctx.Shortcut(ui.Cmd, ui.KeyP):
+			c.triggerPrint()
 		}
 	}
 
@@ -1081,23 +1083,33 @@ func (c *Controller) renderSidebar(
 				})
 			}
 
-			ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-				saveLbl := saveButtonLabel(format)
-				saveBtn := renderFooterButton(ctx, pal, "export-save", saveLbl, icons.Download, true, busy)
-				if saveBtn.Clicked() {
-					c.triggerSave()
-				}
+			ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
+				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Children(func() {
+					saveLbl := saveButtonLabel(format)
+					saveBtn := renderFooterButton(ctx, pal, "export-save", saveLbl, icons.Download, true, busy)
+					if saveBtn.Clicked() {
+						c.triggerSave()
+					}
+				})
 
-				copyIcon := icons.Copy
-				copyLbl := theme.Tr("复制", "Copy")
-				if copied {
-					copyIcon = icons.Check
-					copyLbl = theme.Tr("已复制", "Copied")
-				}
-				copyBtn := renderFooterButton(ctx, pal, "export-copy", copyLbl, copyIcon, false, busy)
-				if copyBtn.Clicked() {
-					c.triggerCopy()
-				}
+				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+					copyIcon := icons.Copy
+					copyLbl := theme.Tr("复制", "Copy")
+					if copied {
+						copyIcon = icons.Check
+						copyLbl = theme.Tr("已复制", "Copied")
+					}
+					copyBtn := renderFooterButton(ctx, pal, "export-copy", copyLbl, copyIcon, false, busy)
+					if copyBtn.Clicked() {
+						c.triggerCopy()
+					}
+
+					printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy).
+						Tooltip(theme.Tr("打印当前文档", "Print document"))
+					if printBtn.Clicked() {
+						c.triggerPrint()
+					}
+				})
 			})
 		})
 	})
@@ -1371,14 +1383,13 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 
 func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, glyph icons.Icon, primary, disabled bool) ui.Element {
 	style := internalui.ButtonSecondary
-	var grow float32
-	var shrink *float32
 	if primary {
 		style = internalui.ButtonPrimary
-		grow = 1
-	} else {
-		z := float32(0)
-		shrink = &z
+	}
+	var leading *icons.Icon
+	if glyph != "" {
+		g := glyph
+		leading = &g
 	}
 	padX := theme.Space16
 	if theme.GlassShellEnabled() {
@@ -1388,13 +1399,12 @@ func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, gl
 		ID:                 id,
 		Label:              label,
 		AccessibilityLabel: id,
-		Leading:            &glyph,
+		Leading:            leading,
 		Style:              style,
 		Disabled:           disabled,
 		Height:             38,
 		PaddingX:           padX,
-		Grow:               grow,
-		Shrink:             shrink,
+		Grow:               1,
 		SecondaryShellBG:   true,
 	})
 }

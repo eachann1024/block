@@ -11,6 +11,7 @@ import (
 	"block/internal/files"
 	"block/internal/markdown"
 	"block/internal/model"
+	"block/internal/systemintegration"
 	"block/internal/theme"
 
 	"github.com/egoist/mygo"
@@ -316,6 +317,125 @@ func (c *Controller) finishAction() {
 	c.actionRunning = false
 	c.mu.Unlock()
 	c.notifyRedraw()
+}
+
+const (
+	printTempSubdir = "block-print"
+	printTempMaxAge = time.Hour
+)
+
+// Print renders the current document as PDF using active export styles into a
+// temporary directory and invokes the platform native print dialog.
+func (c *Controller) Print() error {
+	c.mu.Lock()
+	c.flushWatermarkPendingLocked()
+	req, title := c.requestLocked(), c.title
+	c.mu.Unlock()
+	return c.printRequest(req, title)
+}
+
+func (c *Controller) triggerPrint() {
+	c.mu.Lock()
+	if !c.open || c.actionRunning {
+		c.mu.Unlock()
+		return
+	}
+	c.flushWatermarkPendingLocked()
+	req, title := c.requestLocked(), c.title
+	if !mygo.App.IsReady() {
+		c.mu.Unlock()
+		_ = c.printRequest(req, title)
+		return
+	}
+	c.actionRunning = true
+	c.notice = theme.Tr("正在准备打印…", "Preparing to print…")
+	c.savedPath = ""
+	c.copied = false
+	c.mu.Unlock()
+	c.notifyRedraw()
+
+	go func() {
+		defer c.finishAction()
+		_ = c.printRequest(req, title)
+	}()
+}
+
+func (c *Controller) printRequest(req exportRequest, title string) error {
+	start := time.Now()
+	files.LogInfof("export started: target=print format=%s", model.ExportPDF)
+	var (
+		data    []byte
+		tmpPath string
+		err     error
+	)
+	if req.doc == nil {
+		err = errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
+	} else {
+		data, err = c.exportBytes(req, model.ExportPDF)
+	}
+	if err == nil {
+		tmpPath, err = writeTempPrintPDF(title, data)
+	}
+	if err == nil {
+		err = systemintegration.PrintPDF(tmpPath)
+	}
+	elapsed := time.Since(start).Round(time.Millisecond)
+	if err != nil {
+		files.LogErrorf("export failed: target=print format=%s elapsed=%s err=%v", model.ExportPDF, elapsed, err)
+	} else {
+		files.LogInfof("export succeeded: target=print format=%s bytes=%d elapsed=%s", model.ExportPDF, len(data), elapsed)
+	}
+	c.mu.Lock()
+	if c.isCurrentRequestLocked(req) {
+		c.savedPath = ""
+		c.copied = false
+		if err != nil {
+			c.notice = err.Error()
+		} else {
+			c.notice = theme.Tr("已打开打印", "Print dialog opened")
+		}
+	}
+	c.mu.Unlock()
+	c.notifyRedraw()
+	return err
+}
+
+func writeTempPrintPDF(title string, data []byte) (string, error) {
+	dir := filepath.Join(os.TempDir(), printTempSubdir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	cleanupStalePrintFiles(dir, printTempMaxAge)
+	name := suggestedExportFilename(title, model.ExportPDF)
+	tmpPath, err := files.ReserveUniqueFile(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	if err := files.WriteFileAtomic(tmpPath, data, 0o600); err != nil {
+		_ = os.Remove(tmpPath)
+		return "", err
+	}
+	return tmpPath, nil
+}
+
+func cleanupStalePrintFiles(dir string, maxAge time.Duration) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if info.ModTime().Before(cutoff) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
 }
 
 func (c *Controller) defaultExportDirLocked() string {
