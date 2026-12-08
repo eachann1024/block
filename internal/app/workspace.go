@@ -7074,10 +7074,10 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 		return
 	}
 	sess := w.ActiveSession()
-	if sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()) {
-		return
-	}
-	textFocused := c.FocusTakesText()
+	// 查找栏、行内 AI、斜杠菜单开着时只让出它们要用的裸键和文本编辑键，
+	// 带修饰键的插件快捷键（如复制路径 ⌘⇧C）照常生效。
+	textFocused := c.FocusTakesText() ||
+		(sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()))
 	st := w.State()
 	for _, cmd := range sup.Commands() {
 		spec := modals.EffectivePluginCommandShortcut(st, cmd.PluginID, cmd.ID, cmd.Shortcut)
