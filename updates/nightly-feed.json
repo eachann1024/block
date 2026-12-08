@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T08:03:24.149Z",
-  "latest_version": "1.0.1059",
-  "latest_tag": "v1.0.1059",
+  "updated_at": "2026-12-08T08:21:05.147Z",
+  "latest_version": "1.0.1060",
+  "latest_tag": "v1.0.1060",
   "releases": [
+    {
+      "version": "1.0.1060",
+      "tag": "v1.0.1060",
+      "published_at": "2026-12-08T08:21:04Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1060",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "视频：封面帧提取现已统一使用缓存，并接入五端封面预览。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Video: Cover frame extraction now uses a shared cache, and cover previews are available across all five platforms."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1060/block-macos-arm64.dmg",
+          "size": 26045886,
+          "sha256": "ebe4a2319ecb1de72feb6a735da3d7004a8148b1cecfe3d515cecf109ca18509"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1060/block-macos-x64.dmg",
+          "size": 28325044,
+          "sha256": "e108044ccf0e995c0dc2b87200f9be3f17dbd115702dd41f438a99851fb1a085"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1060/block-windows-x64-setup.exe",
+          "size": 23257153,
+          "sha256": "123ba3a4474ecba4a45cac00b733468c2ae67caa2814852b968e9df926e79045"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1060/block-linux-x64.deb",
+          "size": 18282816,
+          "sha256": "5c55dbe36307dcbb3381d25e15dfe5aaad16e46a14f7c9c91f56807743d0c83d"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1060/block-linux-x64.AppImage",
+          "size": 32950776,
+          "sha256": "cde06ab5d822e770c5da47d6b1f433a383b1a51b230dffea060b906255a1e0d8"
+        }
+      ]
+    },
     {
       "version": "1.0.1059",
       "tag": "v1.0.1059",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-macos-arm64.dmg",
-          "size": 26003603,
-          "sha256": "d6be7d0122e993dd9656ad1b0a37e7454b2241584b3945c6c2f888e366d173a5"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-macos-x64.dmg",
-          "size": 28273064,
-          "sha256": "b541cc27255796408bde10a9e787866149e1153a45130823ecf515d2c9b53773"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-windows-x64-setup.exe",
-          "size": 23203849,
-          "sha256": "c75b5d1503530f6d259688b4824a9df6aa1557af2b73fb14ba5e9b215d900520"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-linux-x64.deb",
-          "size": 18246170,
-          "sha256": "e8b3cfa79a513bbbb759ae8cc71c2dfbbd17aef65d0a7ba38b23477a2fe3fbca"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-linux-x64.AppImage",
-          "size": 32918008,
-          "sha256": "5044cf95b6a6221ec218a07a667c73b909bb7cf4afbc7477deac1fada5aec0f3"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1058",
@@ -1740,57 +1767,6 @@
         "fixes": [
           "Interface: Eliminated unnecessary idle wakeups from the editor scrollbar, fixed edge-blocking issues in the lightbox, and cleared stale scroll positions in modals.",
           "Export: Prevented shortcuts from triggering while typing in export inputs, unified custom watermark behavior across Poster and Terminal styles, and refined the footer layout."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1010",
-      "tag": "v1.0.1010",
-      "published_at": "2026-12-02T13:09:52Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1010",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "侧边栏：顶部操作区调整为搜索、新建和收起三个按钮。",
-          "AI 功能：单次 AI 调用（标注、改写、导出点缀与插件）现默认跟随「默认模型」，联网搜索保持常开，模型列表刷新按钮改为常驻显示。",
-          "界面：统一了应用内各处菜单弹层的玻璃质感样式与过渡动效。"
-        ],
-        "improvements": [
-          "标题栏：精简了拓展按钮的右键菜单，并支持将插件自定义菜单项置顶显示在取消固定选项之前。",
-          "AI 对话：模型列表分组之间增加了间距与分隔线，并将分组名称调整为强调色加粗样式。",
-          "设置：增加了设置页面两侧的留白宽度。"
-        ],
-        "fixes": [
-          "导出：恢复了海报页脚的条形码与品牌网址标识。",
-          "AI 对话：统一了模型选择器的玻璃质感布局，并修复了选中状态与提示信息显示问题。",
-          "插件：消除了液态玻璃卡片内清单的双层边框，并统一了数据块的留白与分隔样式。",
-          "AI 对话：优化了全屏与退出全屏的切换动画，消除了逐帧重排导致的卡顿。",
-          "界面：滚动条在闲置时会自动隐藏，并修复了导出预览区域出现的轻微横向溢出问题。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Sidebar: Updated the top bar to display Search, New, and Collapse buttons.",
-          "AI Features: Single AI actions (annotations, rewriting, export decoration, and plugins) now follow the default model, web search stays enabled by default, and the model list refresh button remains visible.",
-          "Interface: Unified menu popovers across the application with consistent glass styling and transition animations."
-        ],
-        "improvements": [
-          "Title Bar: Simplified the extension button context menu and allowed custom plugin items to appear above the Unpin option.",
-          "AI Chat: Added spacing and dividers between model list groups, with bold accent-colored group titles.",
-          "Settings: Increased the horizontal margin width on the settings page."
-        ],
-        "fixes": [
-          "Export: Restored the poster footer barcode along with its cooool.top label.",
-          "AI Chat: Unified the model picker with a frosted glass layout and fixed item selection and tooltip display.",
-          "Plugins: Removed double borders on checklists inside frosted glass cards and standardized data block spacing and dividers.",
-          "AI Chat: Optimized the fullscreen toggle animation to eliminate frame-by-frame layout reflow stutter.",
-          "Interface: Scrollbars now hide automatically when idle, and a minor horizontal overflow in the export preview area has been fixed."
         ],
         "other": []
       },
