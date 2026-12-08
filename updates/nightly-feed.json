@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T14:27:04.684Z",
-  "latest_version": "1.0.1070",
-  "latest_tag": "v1.0.1070",
+  "updated_at": "2026-12-08T14:38:29.328Z",
+  "latest_version": "1.0.1071",
+  "latest_tag": "v1.0.1071",
   "releases": [
+    {
+      "version": "1.0.1071",
+      "tag": "v1.0.1071",
+      "published_at": "2026-12-08T14:38:28Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1071",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "右上角停靠栏：新增悬浮停靠栏，提示消息现在会显示在这里。"
+        ],
+        "improvements": [
+          "右上角停靠栏：查找栏现在会显示在这里。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Corner Dock: The top-right overlay dock now hosts toast notifications."
+        ],
+        "improvements": [
+          "Corner Dock: Find bars now appear in the top-right dock."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-macos-arm64.dmg",
+          "size": 26119355,
+          "sha256": "747fc81259c71cc1bfcd3f7f3f74413ed130f474b4fe5cbfc4fbc6af45ce9380"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-macos-x64.dmg",
+          "size": 28438776,
+          "sha256": "918c46d9a130fde735b3e57873bdcb16bd2bcb4a2e2e3f53d49156119a885e23"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-windows-x64-setup.exe",
+          "size": 23324622,
+          "sha256": "9b9302bd4b2a3f2594e4ee68ae3d533ccd31281eb88eef430f5f605414f2e297"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-linux-x64.deb",
+          "size": 18325724,
+          "sha256": "cacaea02781288543eaddfec903406fc314c0d7b4d44c3af3c93ad49bc2628bf"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1071/block-linux-x64.AppImage",
+          "size": 33020408,
+          "sha256": "f39f4e24664f7fe85e8b89a792b30850dce2f9830350b24d8da4c7975e1ce6ca"
+        }
+      ]
+    },
     {
       "version": "1.0.1070",
       "tag": "v1.0.1070",
@@ -30,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-macos-arm64.dmg",
-          "size": 26112168,
-          "sha256": "8f8780a3ce9d24022a2fd045c73c512a6c4afa1d9d5a34b8bc30d06f02c035e6"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-macos-x64.dmg",
-          "size": 28430921,
-          "sha256": "34a01cc641a85ad40f9f31aa63ce6a8ec025838549838f088e7df2f480379838"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-windows-x64-setup.exe",
-          "size": 23310850,
-          "sha256": "43c74189933e90bed010d4ad42ae39985dd1cf4949b79b43c943e7fef1c80a82"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-linux-x64.deb",
-          "size": 18322278,
-          "sha256": "6284640dc5657d69fca56defdc67a9c8a7f794c6f4d0dfdf8090aa1bcff067cc"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1070/block-linux-x64.AppImage",
-          "size": 33008120,
-          "sha256": "f44128aa345b6f76a448d26ce3c0f4715dee839283394e8db2a59bcd1768db1e"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1069",
@@ -1468,35 +1499,6 @@
         "improvements": [],
         "fixes": [
           "AI Chat and Plugins: Background calls to AI command line tools and plugin commands no longer show a command prompt window on Windows."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1021",
-      "tag": "v1.0.1021",
-      "published_at": "2026-12-04T06:37:59Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1021",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "侧边栏：重命名输入行的边距、箭头和图标盒现在与普通行对齐，切换时不再抖动。",
-          "侧边栏：重命名输入行的行高现在与普通行一致，文字不再上下跳动。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [],
-        "fixes": [
-          "Sidebar: The rename input row now aligns its margins, arrow, and icon box with regular rows, preventing jitter when switching.",
-          "Sidebar: The rename input row now matches the height of regular rows, preventing text from shifting vertically."
         ],
         "other": []
       },
