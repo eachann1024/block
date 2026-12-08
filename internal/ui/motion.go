@@ -504,19 +504,23 @@ func OutlinePopoverTransition() ui.ElementTransition {
 	}
 }
 
-// ToastBannerTransition slides top-right notification banners in from the right edge.
+var toastEnterAnim = ui.Animation{Duration: 240 * time.Millisecond, Ease: treeDrawerEase}
+
+// ToastBannerTransition floats top-right Liquid Glass notification banners in
+// with a gentle downward drop and micro-scale settle, lifting crisply away on exit.
 func ToastBannerTransition() ui.ElementTransition {
 	if testing.Testing() {
 		return ui.ElementTransition{Duration: -1}
 	}
 	return ui.ElementTransition{
-		Animation:    &SpringPanel,
-		ExitDuration: 110 * time.Millisecond,
+		Animation:    &toastEnterAnim,
+		ExitDuration: 130 * time.Millisecond,
 		ExitEase:     motionEase,
 		Colors:       true,
 		Shadows:      true,
-		Enter:        &ui.Motion{X: 16, Opacity: 0.08},
-		Exit:         &ui.Motion{X: 12, Opacity: 0},
+		Position:     true,
+		Enter:        &ui.Motion{X: 4, Y: -10, Scale: 0.96, Opacity: 0.01},
+		Exit:         &ui.Motion{Y: -6, Scale: 0.97, Opacity: 0},
 	}
 }
 

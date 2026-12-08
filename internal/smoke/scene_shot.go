@@ -464,6 +464,40 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(200 * time.Millisecond)
 		tt.Type("Ocean")
+	case "toast":
+		ws.ShowToast(plugins.ToastRequest{
+			Message: "系统已关闭 Block 的通知权限，开启后可接收提醒。",
+			Tone:    "warning",
+			Action:  &plugins.ToastAction{ID: "open-system-settings", Label: "前往系统设置"},
+			OnAction: func() {},
+		})
+		ws.ShowToast(plugins.ToastRequest{
+			Message:  "已自动同步「Ocean Paper」到云端工作区",
+			Tone:     "info",
+			Duration: 4 * time.Second,
+		})
+		tt.Frame()
+		tt.Advance(1100 * time.Millisecond)
+		tt.Frame()
+	case "toast-tones":
+		ws.ShowToast(plugins.ToastRequest{
+			Message:  "已导出 PDF 到桌面",
+			Tone:     "success",
+			Duration: 4 * time.Second,
+		})
+		ws.ShowToast(plugins.ToastRequest{
+			Message:  "网络连接较慢，正在重试同步",
+			Tone:     "warning",
+			Duration: 6 * time.Second,
+		})
+		ws.ShowToast(plugins.ToastRequest{
+			Message: "保存失败：无法写入目标文件夹",
+			Body:    "请检查磁盘空间或目录权限后重试。",
+			Tone:    "error",
+		})
+		tt.Frame()
+		tt.Advance(1200 * time.Millisecond)
+		tt.Frame()
 	case "ai-models":
 		ws.AI().SeedModelDeckPreview()
 		for i := 0; i < 8; i++ {
@@ -504,7 +538,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()

@@ -436,10 +436,17 @@ const (
 	VideoOSDVolumeBarH       float32 = 4
 
 	// Top-right notification banner & plugin permission confirmation modal metrics.
-	ToastBannerWidth         float32 = 360
-	ToastBannerMinHeight     float32 = 44
-	ToastBannerIconBox       float32 = 20
-	PermissionModalWidth     float32 = 460
-	PermissionModalMaxHeight float32 = 540
-	PermissionModalIconBox   float32 = 36
+	ToastBannerWidth          float32 = 360
+	ToastBannerActionWidth    float32 = 396 // expanded card width for action/body toasts to avoid orphan wraps
+	ToastBannerPillMinWidth   float32 = 188 // sleek compact Liquid Glass pill minimum width
+	ToastBannerMinHeight      float32 = 44
+	ToastBannerPillMinHeight  float32 = 38  // compact single-line Liquid Glass pill height
+	ToastBannerIconBox        float32 = 20
+	ToastBannerActionHeight   float32 = 26  // refined pill CTA button height
+	ToastBannerCloseSize      float32 = 24  // circular close button hosting the embedded countdown ring
+	ToastBannerCloseRingWidth float32 = 1.5 // countdown progress ring stroke width around close button
+	ToastFXSkyHeight          float32 = 16  // ambient snowfall sky band extending above card top (clears 52px topbar capsules)
+	PermissionModalWidth      float32 = 460
+	PermissionModalMaxHeight  float32 = 540
+	PermissionModalIconBox    float32 = 36
 )

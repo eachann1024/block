@@ -1361,19 +1361,34 @@ func (t *HistoryToast) RenderBanner(c *ui.Context, onUndo func(), onDismiss func
 		} else {
 			message.SingleLine().Ellipsis("…")
 		}
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(8).Children(func() {
+		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 			if t.CanUndo {
 				undoIc := icons.TbReset
-				undoBtn := blockui.ActionButton(c, "history-toast-undo", theme.Tr("撤销恢复", "Undo Restore"), &undoIc, blockui.ButtonSecondary, false)
+				undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+					ID:          "history-toast-undo",
+					Label:       theme.Tr("撤销恢复", "Undo Restore"),
+					Leading:     &undoIc,
+					Style:       blockui.ButtonSecondary,
+					CompactText: true,
+					Pill:        glassShell,
+					Height:      theme.ToastBannerActionHeight,
+					PaddingX:    theme.Space10,
+				})
 				if undoBtn.Clicked() && onUndo != nil {
 					onUndo()
 				}
 			}
+			closeRadius := theme.RadiusSM
+			if glassShell {
+				closeRadius = theme.RadiusPill
+			}
 			closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 				ID:       "history-toast-dismiss",
-				Size:     26,
-				IconSize: 14,
-				Tooltip:  theme.Tr("关闭提示", "Dismiss"),
+				Variant:  blockui.IconPlain,
+				Size:     theme.ToastBannerCloseSize,
+				Radius:   closeRadius,
+				IconSize: theme.IconMicro,
+				Label:    theme.Tr("关闭提示", "Dismiss"),
 			})
 			if closeBtn.Clicked() && onDismiss != nil {
 				onDismiss()

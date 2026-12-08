@@ -5938,6 +5938,11 @@ func (w *Workspace) notifyBanner(req plugins.ToastRequest) {
 	}
 }
 
+// ShowToast displays a host notification banner in the top-right toast stack.
+func (w *Workspace) ShowToast(req plugins.ToastRequest) {
+	w.notifyBanner(req)
+}
+
 func (w *Workspace) notifyPathCopied() {
 	w.notify(theme.Tr("已复制路径", "Copied path"), "success")
 }
