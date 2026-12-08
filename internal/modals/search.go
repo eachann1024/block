@@ -43,11 +43,13 @@ const (
 	searchHotkeyWindow           = 250 * time.Millisecond
 	searchInputDebounce          = 80 * time.Millisecond
 	searchBoundsDebounce         = 250 * time.Millisecond
+	searchQueryRetention         = 5 * time.Minute
 )
 
 var (
 	searchTriggerStart = time.Now()
 	lastSearchTrigger  atomic.Int64
+	searchNow          = time.Now
 )
 
 func searchNowMS() int64 {
@@ -92,6 +94,7 @@ type searchPaletteState struct {
 	listWidth         float32
 	listResizing      bool
 	listWidthDirty    bool
+	closedAt          time.Time
 
 	searchGen     atomic.Uint64
 	appliedGen    uint64
@@ -219,13 +222,50 @@ func (st *searchPaletteState) consumeAsyncResult(hits *[]model.SearchHit, select
 	st.asyncErr = ""
 	st.asyncMu.Unlock()
 
-	st.appliedGen = resGen
-	st.appliedQuery = resQuery
+	st.applySearchHits(resGen, resQuery, resHits, resMeta, resErr, hits, selected, errMsg)
+}
+
+func (st *searchPaletteState) markClosed(now time.Time) {
+	st.closedAt = now
+}
+
+func (st *searchPaletteState) queryExpired(now time.Time) bool {
+	return !st.closedAt.IsZero() && now.Sub(st.closedAt) >= searchQueryRetention
+}
+
+func (st *searchPaletteState) applySearchHits(
+	gen uint64,
+	normQuery string,
+	resHits []model.SearchHit,
+	resMeta []searchHitMeta,
+	resErr string,
+	hits *[]model.SearchHit,
+	selected *int,
+	errMsg *string,
+) {
+	prevQuery := st.appliedQuery
+	prevPath := ""
+	if prevQuery != "" && prevQuery == normQuery && *selected >= 0 && *selected < len(*hits) {
+		prevPath = (*hits)[*selected].Path
+	}
+	st.appliedGen = gen
+	st.appliedQuery = normQuery
 	*hits = resHits
 	st.hitMeta = resMeta
 	*errMsg = resErr
-	*selected = 0
-	st.resultsScroll.Y = 0
+	nextSel := 0
+	if prevPath != "" {
+		for i, h := range resHits {
+			if cleanPathEqual(h.Path, prevPath) {
+				nextSel = i
+				break
+			}
+		}
+	}
+	*selected = nextSel
+	if nextSel == 0 {
+		st.resultsScroll.Y = 0
+	}
 }
 
 func (st *searchPaletteState) isResultFresh(query string) bool {
@@ -305,14 +345,37 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 		if strings.TrimSpace(m.searchQuery) != "" && !cleanPathEqual(before, st.scopeFolder) {
 			m.runSearch()
 		}
-		m.searchInputHandle.Focus()
+		if m.searchQuery != "" {
+			m.searchInputHandle.SelectAll()
+		} else {
+			m.searchInputHandle.Focus()
+		}
 		m.requestRedraw()
 		return
 	}
 
+	expired := st.queryExpired(searchNow())
+	if expired {
+		m.searchQuery = ""
+		m.searchLastQuery = ""
+		m.searchHits = nil
+		m.searchSelected = 0
+		m.searchErr = ""
+		st.hitMeta = nil
+		st.resultsScroll.Y = 0
+		st.closePreview()
+	}
+
+	keepQuery := !expired && m.searchQuery != ""
 	st.folders = folders
 	active := m.searchActiveNotebookPath()
-	if allNotebooks || active == "" || !containsCleanPath(folders, active) {
+	if allNotebooks {
+		st.scopeFolder = ""
+	} else if keepQuery && (st.scopeFolder == "" || containsCleanPath(folders, st.scopeFolder)) {
+		if st.scopeFolder != "" {
+			st.scopeFolder = findCleanPath(folders, st.scopeFolder)
+		}
+	} else if active == "" || !containsCleanPath(folders, active) {
 		st.scopeFolder = ""
 	} else {
 		st.scopeFolder = findCleanPath(folders, active)
@@ -321,10 +384,14 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 	st.scopeMenuOpen = false
 	st.scopeCursor = 0
 	st.revealScopeCursor = false
-	st.resultsScroll.Y = 0
+	if !keepQuery {
+		st.resultsScroll.Y = 0
+		m.searchSelected = 0
+	} else if m.searchSelected < 0 || m.searchSelected >= len(m.searchHits) {
+		m.searchSelected = 0
+	}
 
 	m.searchOpen = true
-	m.searchSelected = 0
 	m.searchErr = ""
 	m.searchDialogResizing = false
 	m.searchDialogDirty = false
@@ -346,7 +413,11 @@ func (m *Manager) OpenSearch(allNotebooks bool) {
 		m.searchHits = nil
 		st.hitMeta = nil
 	}
-	m.searchInputHandle.Focus()
+	if keepQuery {
+		m.searchInputHandle.SelectAll()
+	} else {
+		m.searchInputHandle.Focus()
+	}
 	m.requestRedraw()
 }
 
@@ -366,6 +437,10 @@ func (m *Manager) CloseSearch() {
 	}
 	st.listResizing = false
 	st.scopeMenuOpen = false
+	st.markClosed(searchNow())
+	if st.preview.doc != nil {
+		st.preview.doc.PauseAllVideos()
+	}
 	st.searchGen.Add(1)
 	st.cancelSearch()
 	st.clearAsync()
@@ -930,14 +1005,8 @@ func (m *Manager) runSearchSync(gen uint64, folders []string) {
 		m.SearchFn,
 		m.host,
 	)
-	st.appliedGen = gen
-	st.appliedQuery = strings.TrimSpace(m.searchQuery)
 	m.searchAllNB = st.scopeFolder == ""
-	m.searchErr = errMsg
-	m.searchHits = hits
-	st.hitMeta = meta
-	m.searchSelected = 0
-	st.resultsScroll.Y = 0
+	st.applySearchHits(gen, strings.TrimSpace(m.searchQuery), hits, meta, errMsg, &m.searchHits, &m.searchSelected, &m.searchErr)
 }
 
 func (m *Manager) ensureFreshSearchHits() {

@@ -115,7 +115,38 @@ func buildSearchPreview(hit model.SearchHit, query string) searchPreview {
 			pv.lines = 1
 		}
 	}
+	pv.doc = editor.NewNotePreview(hit.Path, excerptDocForPreview(hit, pv.excerpts), searchPreviewCodec)
+	pv.doc.HighlightSearch(q)
 	return pv
+}
+
+func excerptDocForPreview(hit model.SearchHit, excerpts []searchExcerpt) *model.Doc {
+	label := hit.Title
+	if label == "" {
+		label = searchFolderName(hit.Path)
+	}
+	var blocks []model.Block
+	if label != "" {
+		b := model.Block{ID: model.NewBlockID(), Kind: model.BlockHeading3}
+		b.SetText(label)
+		blocks = append(blocks, b)
+	}
+	for _, ex := range excerpts {
+		where := theme.Tr("开头", "Beginning")
+		if ex.line > 0 {
+			where = theme.Tr(fmt.Sprintf("第 %d 行", ex.line), fmt.Sprintf("Line %d", ex.line))
+		}
+		meta := model.Block{ID: model.NewBlockID(), Kind: model.BlockQuote}
+		meta.SetText(where)
+		blocks = append(blocks, meta)
+		body := model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph}
+		body.SetText(ex.text)
+		blocks = append(blocks, body)
+	}
+	if len(blocks) == 0 {
+		return model.NewEmptyDoc()
+	}
+	return &model.Doc{Blocks: blocks}
 }
 
 // clipPreviewLine 去掉行首空白；行太长时只留命中附近一段，前后补「…」。
@@ -168,16 +199,6 @@ func searchMatchCountText(n int) string {
 	return fmt.Sprintf("%d 处", n)
 }
 
-// wrappedHighlight 是会自动换行的高亮文字，预览里用来完整显示命中的那一行。
-func wrappedHighlight(c *ui.Context, text string, marks [][2]int, size, lineH float32, weight int, fg, hl ui.Color) ui.Element {
-	el := ui.RichText(c, internalui.BuildHighlightSpans(text, marks, hl)...).
-		FontSize(size).FixedLineHeight(lineH).TextColor(fg).FillWidth().MinWidth(0)
-	if weight > 0 {
-		el.FontWeight(weight)
-	}
-	return el
-}
-
 // renderSearchPreview 是右边的预览：顶上一行「在哪 · 几处」，下面整篇笔记按编辑器的样子渲染、
 // 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
 func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg ui.Color) {
@@ -207,25 +228,8 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 				ui.Column(c.Key("search-preview-doc:" + pv.key)).FillWidth().MinWidth(0).Children(func() {
 					pv.doc.Render(c, max(paneW-2*searchPreviewPadX, 160), true)
 				})
-				return
 			}
-			label := hit.Title
-			if label == "" {
-				label = searchFolderName(hit.Path)
-			}
-			wrappedHighlight(c, label, meta.titleMarks, theme.FontEditor, theme.LineTitle, theme.WeightTitle, pal.Text, pal.SearchHighlight)
-			for i, ex := range pv.excerpts {
-				ui.Column(c.Key(fmt.Sprintf("search-excerpt-%d", i))).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
-					where := theme.Tr("开头", "Beginning")
-					if ex.line > 0 {
-						where = theme.Tr(fmt.Sprintf("第 %d 行", ex.line), fmt.Sprintf("Line %d", ex.line))
-					}
-					ui.Text(c, where).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine()
-					wrappedHighlight(c, ex.text, ex.marks, theme.FontBody, theme.LineBody, theme.WeightRegular, pal.Text, pal.SearchHighlight)
-				})
-			}
-			if pv.lines > len(pv.excerpts) {
+			if len(pv.excerpts) > 0 && pv.lines > len(pv.excerpts) {
 				more := pv.lines - len(pv.excerpts)
 				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
 					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)

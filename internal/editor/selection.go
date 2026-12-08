@@ -145,7 +145,7 @@ func (s *Session) needsDetachedSelectionFocus() bool {
 	if s.isMouseDragging() {
 		return false
 	}
-	if s.toolbarPop == "link" || s.toolbarPop == "comment" || s.findOpen || s.inlineAI != nil || s.editingAnnotID != "" {
+	if s.toolbarPop == "link" || s.toolbarPop == "comment" || s.hasVisibleFindBar() || s.inlineAI != nil || s.editingAnnotID != "" {
 		return false
 	}
 	if s.readOnly && s.hasNonEmptySelection() {

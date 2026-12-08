@@ -36,13 +36,14 @@ type SearchWindowController struct {
 	zoom        float32
 	savedBounds *model.SavedWindowBounds
 	boundsTimer *time.Timer
-	query       string
-	lastQuery   string
-	hits        []model.SearchHit
-	selected    int
-	errMsg      string
-	inputHandle ui.Handle
-	st          searchPaletteState
+	query            string
+	lastQuery        string
+	hits             []model.SearchHit
+	selected         int
+	errMsg           string
+	selectAllOnFocus bool
+	inputHandle      ui.Handle
+	st               searchPaletteState
 }
 
 // NewSearchWindowController creates a standalone floating SearchWindowController.
@@ -219,7 +220,15 @@ func (s *SearchWindowController) AttachDesktop() {
 		}
 		win.OnFocus(func() {
 			EnsureWindowSurfaceFocus(win)
-			s.inputHandle.Focus()
+			s.mu.Lock()
+			selectAll := s.selectAllOnFocus && s.query != ""
+			s.selectAllOnFocus = false
+			s.mu.Unlock()
+			if selectAll {
+				s.inputHandle.SelectAll()
+			} else {
+				s.inputHandle.Focus()
+			}
 			win.Invalidate()
 		})
 		win.OnMove(func() { s.scheduleSaveBounds() })
@@ -252,12 +261,17 @@ func (s *SearchWindowController) AttachDesktop() {
 		s.mu.Lock()
 		s.win = win
 		vis := s.visible
+		selectAll := s.selectAllOnFocus && s.query != ""
 		s.mu.Unlock()
 		if vis {
 			win.Show()
 			win.Focus()
 			EnsureWindowSurfaceFocus(win)
-			s.inputHandle.Focus()
+			if selectAll {
+				s.inputHandle.SelectAll()
+			} else {
+				s.inputHandle.Focus()
+			}
 		}
 	}
 
@@ -284,33 +298,68 @@ func (s *SearchWindowController) IsFocused() bool {
 	return vis && win != nil && win.IsFocused()
 }
 
-// Open resets and shows the standalone 680x460 floating search window centered on the active display.
+// Open shows the standalone floating search window, keeping the previous query
+// (selected for immediate overwrite) for up to 5 minutes after hiding.
 func (s *SearchWindowController) Open() {
 	RecordSearchTriggered()
 	s.AttachDesktop()
 
 	folders := s.notebookFolders()
+	now := searchNow()
 	s.mu.Lock()
-	s.query = ""
-	s.lastQuery = ""
-	s.hits = nil
-	s.selected = 0
-	s.errMsg = ""
+	expired := s.st.queryExpired(now)
+	keepQuery := !expired && s.query != ""
 	s.st.folders = folders
-	s.st.scopeFolder = ""
+	if !keepQuery {
+		s.query = ""
+		s.lastQuery = ""
+		s.hits = nil
+		s.selected = 0
+		s.errMsg = ""
+		s.st.scopeFolder = ""
+		s.st.resultsScroll.Y = 0
+		s.st.hitMeta = nil
+		s.st.closePreview()
+		s.selectAllOnFocus = false
+	} else {
+		s.lastQuery = s.query
+		s.errMsg = ""
+		if s.selected < 0 || s.selected >= len(s.hits) {
+			s.selected = 0
+		}
+		if s.st.scopeFolder != "" {
+			if containsCleanPath(folders, s.st.scopeFolder) {
+				s.st.scopeFolder = findCleanPath(folders, s.st.scopeFolder)
+			} else {
+				s.st.scopeFolder = ""
+			}
+		}
+		s.selectAllOnFocus = true
+	}
 	s.st.scopeMenuOpen = false
 	s.st.scopeCursor = 0
 	s.st.revealScopeCursor = false
-	s.st.resultsScroll.Y = 0
-	s.st.hitMeta = nil
-	s.st.searchGen.Add(1)
-	s.st.cancelSearch()
-	s.st.clearAsync()
+	needRefresh := keepQuery && strings.TrimSpace(s.query) != ""
+	if !needRefresh {
+		gen := s.st.searchGen.Add(1)
+		s.st.appliedGen = gen
+		s.st.appliedQuery = ""
+		s.st.cancelSearch()
+		s.st.clearAsync()
+	}
 	s.visible = true
-	s.shownAt = time.Now()
+	s.shownAt = now
 	win := s.win
 	s.mu.Unlock()
 
+	if needRefresh {
+		s.runSearch()
+	}
+	if keepQuery {
+		s.inputHandle.SelectAll()
+	} else {
+		s.inputHandle.Focus()
+	}
 	if win != nil {
 		rect, hasExplicit := s.resolveBounds()
 		if hasExplicit || rect.X != 0 || rect.Y != 0 {
@@ -319,7 +368,6 @@ func (s *SearchWindowController) Open() {
 		win.Show()
 		win.Focus()
 		EnsureWindowSurfaceFocus(win)
-		s.inputHandle.Focus()
 		win.Invalidate()
 	}
 }
@@ -336,7 +384,12 @@ func (s *SearchWindowController) Hide() {
 		s.boundsTimer = nil
 	}
 	s.visible = false
+	s.selectAllOnFocus = false
 	s.st.scopeMenuOpen = false
+	s.st.markClosed(searchNow())
+	if s.st.preview.doc != nil {
+		s.st.preview.doc.PauseAllVideos()
+	}
 	var flushListW float32
 	if s.st.listWidthDirty && s.st.listWidth > 0 {
 		s.st.listWidthDirty = false
@@ -463,13 +516,7 @@ func (s *SearchWindowController) runSearchSync(gen uint64, folders []string) {
 		s.SearchFn,
 		s.host,
 	)
-	s.st.appliedGen = gen
-	s.st.appliedQuery = strings.TrimSpace(s.query)
-	s.errMsg = errMsg
-	s.hits = hits
-	s.st.hitMeta = meta
-	s.selected = 0
-	s.st.resultsScroll.Y = 0
+	s.st.applySearchHits(gen, strings.TrimSpace(s.query), hits, meta, errMsg, &s.hits, &s.selected, &s.errMsg)
 }
 
 func (s *SearchWindowController) ensureFreshHits() {
@@ -614,8 +661,13 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 		scopeTrigger = renderSearchHeaderView(
 			c, pal, &s.st, activeNotebook, &s.query, &s.lastQuery, &s.inputHandle,
 			searchHeaderCallbacks{
-				onRunSearch:    s.runSearch,
-				onInputChanged: s.runSearchDebounced,
+				onRunSearch: s.runSearch,
+				onInputChanged: func() {
+					s.mu.Lock()
+					s.selectAllOnFocus = false
+					s.mu.Unlock()
+					s.runSearchDebounced()
+				},
 				onMoveSelection: func(delta int) {
 					stepHitSelection(&s.selected, len(s.hits), &s.st, delta)
 				},

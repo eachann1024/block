@@ -905,6 +905,10 @@ func (s *Session) IsFindOpen() bool {
 	return s.findOpen
 }
 
+func (s *Session) hasVisibleFindBar() bool {
+	return s.findOpen && !s.findBarHidden
+}
+
 func (s *Session) FindMatchCount() int {
 	return len(s.findMatches)
 }
@@ -1499,7 +1503,7 @@ func (s *Session) hasNonOutlineBlockingOverlay() bool {
 	return s.blockMenu != nil ||
 		s.toolbarPop != "" ||
 		s.inlineAI != nil ||
-		s.findOpen ||
+		s.hasVisibleFindBar() ||
 		s.codeLangMenuBlock != 0 ||
 		s.calloutMenuBlock != 0 ||
 		s.imagePopKind != "" ||

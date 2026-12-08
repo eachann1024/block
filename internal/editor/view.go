@@ -590,7 +590,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	// Only register window-level clipboard/selectAll shortcuts when no editor input
 	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
 	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
-	canGlobalClip := s.inlineAI == nil && !s.findOpen && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused
+	canGlobalClip := s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused
 	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
 		s.CopySelection(svc)
 	}
@@ -1545,7 +1545,7 @@ func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, is
 		}
 		if pathCursor {
 			rt.Cursor(ui.CursorPointer)
-		} else if !readOnly {
+		} else {
 			rt.Cursor(ui.CursorText)
 		}
 		s.recordBlockTextLayoutBounds(b.ID, rt)
@@ -2969,9 +2969,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 						})
 					}
 				}
-				if !readOnly {
-					rt.Cursor(ui.CursorText)
-				}
+				rt.Cursor(ui.CursorText)
 				s.recordBlockTextLayoutBounds(id, rt)
 				rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					s.recordBlockTextWinRect(id, r)
@@ -3349,7 +3347,7 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				grid.Children(func() {
 					numRows := len(tbl.Rows)
 					geom, hasGeom := s.tableGridGeoms[id]
-					virtualize := numRows > 40 && hasGeom && geom.h > 0 && s.scrollRect.H > 0
+					virtualize := !s.embedded && numRows > 40 && hasGeom && geom.h > 0 && s.scrollRect.H > 0
 
 					rowHeightAt := func(r int) float32 {
 						if r < len(geom.rowH) && geom.rowH[r] > 0 {
@@ -3594,9 +3592,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			appUi.RecordBounds("search-target-cell", r)
 		}
 	})
-	if !readOnly {
-		box.Cursor(ui.CursorText)
-	}
+	box.Cursor(ui.CursorText)
 	_ = headerBG
 	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, pal, pal.Table(), isCellFocused, cellSelected)
 	if jumpTarget {
@@ -3955,7 +3951,7 @@ func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.Blo
 			}
 			if cellPathCursor {
 				t.Cursor(ui.CursorPointer)
-			} else if !readOnly {
+			} else {
 				t.Cursor(ui.CursorText)
 			}
 			if cellAlign != ui.Start {
