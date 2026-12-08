@@ -127,20 +127,10 @@ func (s *Session) renderFindBar(c *ui.Context) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	vp, winW, _ := s.overlayViewport(c)
-	topOffset := theme.FindBarTopOffset
-	if !s.embedded && !s.minimal && glassShell {
-		topOffset += theme.GlassTopOverlayClear
-	}
-	barH := theme.FindBarHeight
-	if glassShell && s.findReplaceOpen && !s.readOnly {
-		barH += theme.HeightControl + theme.Space4
-	}
-	topY := clampFloat32(vp.Y+topOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-barH-theme.Space6, vp.Y+theme.Space8))
 	insetRight := float32(20)
 	if glassShell || (vp.W > 0 && vp.W < 420) {
 		insetRight = theme.Space8
 	}
-	rightX := max(winW-(vp.X+vp.W), 0) + insetRight
 	maxBarW := max(vp.W-insetRight*2, 220)
 	inputW := float32(180)
 	if vp.W > 0 && vp.W < 420 {
@@ -173,159 +163,185 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		inputW = max(barW-chromeW, 0)
 	}
 
-	ui.Overlay(c, func() {
-		bar := ui.Column(c.Key("find-bar")).Absolute().Top(topY).Right(rightX).MaxWidth(maxBarW).
-			Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).
-			TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransition())
-		appUi.FloatingSurface(bar, appUi.FloatingFindBar)
-		if glassShell {
-			bar.Width(barW)
+	hosted := appUi.HasCornerDockHost(c)
+	if !hosted {
+		topOffset := theme.FindBarTopOffset
+		if !s.embedded && !s.minimal && glassShell {
+			topOffset += theme.GlassTopOverlayClear
 		}
-		appUi.Probe(bar, "find-bar")
-		s.recordOverlayPanel("find-bar", bar)
+		barH := theme.FindBarHeight
+		if glassShell && s.findReplaceOpen && !s.readOnly {
+			barH += theme.HeightControl + theme.Space4
+		}
+		topY := clampFloat32(vp.Y+topOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-barH-theme.Space6, vp.Y+theme.Space8))
+		rightX := max(winW-(vp.X+vp.W), 0) + insetRight
+		appUi.SetCornerDockAnchor(c, appUi.CornerDockEditor, appUi.CornerDockAnchor{
+			Top:   topY,
+			Right: rightX,
+			Snap:  true,
+		})
+	}
 
-		bar.Children(func() {
-			row := ui.Row(c.Key("find-row")).Gap(theme.Space4).AlignItems(ui.Center)
+	appUi.RegisterCornerDockItem(c, appUi.CornerDockEditor, appUi.CornerDockItem{
+		Key:   "find-bar",
+		Order: appUi.CornerDockOrderFindBar,
+		Render: func(c *ui.Context) {
+			bar := ui.Column(c.Key("find-bar")).MaxWidth(maxBarW).
+				Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).
+				TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransition())
+			appUi.FloatingSurface(bar, appUi.FloatingFindBar)
 			if glassShell {
-				row.FillWidth()
+				bar.Width(barW)
 			}
-			row.Children(func() {
-				if canReplace {
-					glyph, label := icons.ChevronRight, theme.Tr("展开替换", "Show replace")
-					if s.findReplaceOpen {
-						glyph, label = icons.ChevronDown, theme.Tr("收起替换", "Hide replace")
+			appUi.Probe(bar, "find-bar")
+			s.recordOverlayPanel("find-bar", bar)
+
+			bar.Children(func() {
+				row := ui.Row(c.Key("find-row")).Gap(theme.Space4).AlignItems(ui.Center)
+				if glassShell {
+					row.FillWidth()
+				}
+				row.Children(func() {
+					if canReplace {
+						glyph, label := icons.ChevronRight, theme.Tr("展开替换", "Show replace")
+						if s.findReplaceOpen {
+							glyph, label = icons.ChevronDown, theme.Tr("收起替换", "Hide replace")
+						}
+						toggle := appUi.IconButton(c, glyph, appUi.IconButtonOptions{
+							ID:       "find-replace-toggle",
+							Label:    label,
+							Tooltip:  label,
+							Shortcut: formatShortcutDisplay("⌥⌘F", "Ctrl+H"),
+							Size:     theme.HeightControl,
+							IconSize: theme.IconInline,
+						})
+						if toggle.Clicked() {
+							s.findReplaceOpen = !s.findReplaceOpen
+							if s.findReplaceOpen {
+								s.findReplaceFocusPending = true
+							} else {
+								s.findFocusPending = true
+							}
+						}
 					}
-					toggle := appUi.IconButton(c, glyph, appUi.IconButtonOptions{
-						ID:       "find-replace-toggle",
-						Label:    label,
-						Tooltip:  label,
-						Shortcut: formatShortcutDisplay("⌥⌘F", "Ctrl+H"),
+					icons.DrawAnimated(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), s.findQuery != "")
+
+					in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
+						Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
+						Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
+						Bind(&s.findInputHandle)
+					if glassShell {
+						in.MinWidth(0).Shrink(1)
+					}
+					appUi.Probe(in, "find-input")
+					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+						if k.Key == ui.KeyEnter {
+							if k.Mods == ui.Shift {
+								s.FindPrev()
+							} else {
+								s.FindNext()
+							}
+							return true
+						}
+						if k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift) {
+							if k.Mods == ui.Shift {
+								s.FindPrev()
+							} else {
+								s.FindNext()
+							}
+							return true
+						}
+						if theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) {
+							if k.Mods&ui.Shift != 0 {
+								s.FindPrev()
+							} else {
+								s.FindNext()
+							}
+							return true
+						}
+						if canReplace && ((!theme.IsMacOS() && k.Mods == ui.Cmd && k.Key == ui.KeyH) ||
+							(theme.IsMacOS() && k.Mods == ui.Cmd|ui.Alt && k.Key == ui.KeyF)) {
+							s.findReplaceOpen = true
+							s.findReplaceFocusPending = true
+							c.Invalidate()
+							return true
+						}
+						if k.Key == ui.KeyEscape {
+							s.CloseFind()
+							return true
+						}
+						if k.Key == ui.KeyTab && k.Mods == 0 && canReplace {
+							s.findReplaceOpen = true
+							s.findReplaceFocusPending = true
+							c.Invalidate()
+							return true
+						}
+						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
+							return true
+						}
+						return false
+					}))
+					if s.findFocusPending {
+						in.Focus()
+						s.findFocusPending = false
+					}
+					if in.Changed() {
+						s.SetFindQuery(s.findQuery)
+					}
+
+					ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, s.findCountText()).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+					})
+
+					ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)
+
+					prevBtn := appUi.IconButton(c, icons.ChevronUp, appUi.IconButtonOptions{
+						ID:       "find-prev",
+						Label:    theme.Tr("上一处", "Previous match"),
+						Tooltip:  theme.Tr("上一处", "Previous match"),
+						Shortcut: formatShortcutDisplay("⇧↩", "Shift+Enter"),
+						Size:     theme.HeightControl,
+						IconSize: theme.IconInline,
+						Disabled: len(s.findMatches) == 0,
+					})
+					if prevBtn.Clicked() {
+						s.FindPrev()
+					}
+
+					nextBtn := appUi.IconButton(c, icons.ChevronDown, appUi.IconButtonOptions{
+						ID:       "find-next",
+						Label:    theme.Tr("下一处", "Next match"),
+						Tooltip:  theme.Tr("下一处", "Next match"),
+						Shortcut: formatShortcutDisplay("↩", "Enter"),
+						Size:     theme.HeightControl,
+						IconSize: theme.IconInline,
+						Disabled: len(s.findMatches) == 0,
+					})
+					if nextBtn.Clicked() {
+						s.FindNext()
+					}
+
+					closeBtn := appUi.IconButton(c, icons.Close, appUi.IconButtonOptions{
+						ID:       "find-close",
+						Label:    theme.Tr("关闭查找", "Close find"),
+						Tooltip:  theme.Tr("关闭查找", "Close find"),
+						Shortcut: "Esc",
 						Size:     theme.HeightControl,
 						IconSize: theme.IconInline,
 					})
-					if toggle.Clicked() {
-						s.findReplaceOpen = !s.findReplaceOpen
-						if s.findReplaceOpen {
-							s.findReplaceFocusPending = true
-						} else {
-							s.findFocusPending = true
-						}
-					}
-				}
-				icons.DrawAnimated(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), s.findQuery != "")
-
-				in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
-					Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-					Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
-					Bind(&s.findInputHandle)
-				if glassShell {
-					in.MinWidth(0).Shrink(1)
-				}
-				appUi.Probe(in, "find-input")
-				in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyEnter {
-						if k.Mods == ui.Shift {
-							s.FindPrev()
-						} else {
-							s.FindNext()
-						}
-						return true
-					}
-					if k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift) {
-						if k.Mods == ui.Shift {
-							s.FindPrev()
-						} else {
-							s.FindNext()
-						}
-						return true
-					}
-					if theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) {
-						if k.Mods&ui.Shift != 0 {
-							s.FindPrev()
-						} else {
-							s.FindNext()
-						}
-						return true
-					}
-					if canReplace && ((!theme.IsMacOS() && k.Mods == ui.Cmd && k.Key == ui.KeyH) ||
-						(theme.IsMacOS() && k.Mods == ui.Cmd|ui.Alt && k.Key == ui.KeyF)) {
-						s.findReplaceOpen = true
-						s.findReplaceFocusPending = true
-						c.Invalidate()
-						return true
-					}
-					if k.Key == ui.KeyEscape {
+					if closeBtn.Clicked() {
 						s.CloseFind()
-						return true
 					}
-					if k.Key == ui.KeyTab && k.Mods == 0 && canReplace {
-						s.findReplaceOpen = true
-						s.findReplaceFocusPending = true
-						c.Invalidate()
-						return true
-					}
-					if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
-						return true
-					}
-					return false
-				}))
-				if s.findFocusPending {
-					in.Focus()
-					s.findFocusPending = false
-				}
-				if in.Changed() {
-					s.SetFindQuery(s.findQuery)
-				}
-
-				ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, s.findCountText()).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
 				})
-
-				ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)
-
-				prevBtn := appUi.IconButton(c, icons.ChevronUp, appUi.IconButtonOptions{
-					ID:       "find-prev",
-					Label:    theme.Tr("上一处", "Previous match"),
-					Tooltip:  theme.Tr("上一处", "Previous match"),
-					Shortcut: formatShortcutDisplay("⇧↩", "Shift+Enter"),
-					Size:     theme.HeightControl,
-					IconSize: theme.IconInline,
-					Disabled: len(s.findMatches) == 0,
-				})
-				if prevBtn.Clicked() {
-					s.FindPrev()
-				}
-
-				nextBtn := appUi.IconButton(c, icons.ChevronDown, appUi.IconButtonOptions{
-					ID:       "find-next",
-					Label:    theme.Tr("下一处", "Next match"),
-					Tooltip:  theme.Tr("下一处", "Next match"),
-					Shortcut: formatShortcutDisplay("↩", "Enter"),
-					Size:     theme.HeightControl,
-					IconSize: theme.IconInline,
-					Disabled: len(s.findMatches) == 0,
-				})
-				if nextBtn.Clicked() {
-					s.FindNext()
-				}
-
-				closeBtn := appUi.IconButton(c, icons.Close, appUi.IconButtonOptions{
-					ID:       "find-close",
-					Label:    theme.Tr("关闭查找", "Close find"),
-					Tooltip:  theme.Tr("关闭查找", "Close find"),
-					Shortcut: "Esc",
-					Size:     theme.HeightControl,
-					IconSize: theme.IconInline,
-				})
-				if closeBtn.Clicked() {
-					s.CloseFind()
+				if canReplace && s.findReplaceOpen {
+					s.renderFindReplaceRow(c, inputW)
 				}
 			})
-			if canReplace && s.findReplaceOpen {
-				s.renderFindReplaceRow(c, inputW)
-			}
-		})
+		},
 	})
+	if !hosted {
+		appUi.RenderCornerDocks(c)
+	}
 }
 
 func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {

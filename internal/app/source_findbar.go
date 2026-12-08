@@ -40,6 +40,15 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
 	bar.TransformOrigin(1, 0).Transition(blockui.PopoverSpringTransitionDir(0, -4))
 	blockui.Probe(bar, "source-find-bar")
+	if h := bar.Bounds().H; h > 0 {
+		blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
+			Key:   "source-findbar-spacer",
+			Order: blockui.CornerDockOrderFindBar,
+			Render: func(c *ui.Context) {
+				ui.Box(c.Key("source-findbar-spacer")).Width(1).Height(h).PassThrough()
+			},
+		})
+	}
 
 	bar.Children(func() {
 		ui.Column(c).Gap(theme.Space4).Children(func() {
