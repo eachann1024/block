@@ -124,6 +124,9 @@ type Workspace struct {
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
 	OnAppMenuOrHotkeysChanged func(st model.AppState)
+	// OnCloseToTrayChanged is notified whenever Settings updates CloseToTray or language
+	// so main.go can create, update, or destroy the background system tray entry.
+	OnCloseToTrayChanged func(st model.AppState)
 	// OnRevealMainWindow restores, shows, and focuses the main workspace window.
 	OnRevealMainWindow func()
 	// OnCloseMainWindow closes the main workspace window (hiding to background on macOS).
@@ -1200,6 +1203,11 @@ func (w *Workspace) wireModalCallbacks() {
 			!shortcutsMapEqual(prevState.CustomShortcuts, next.CustomShortcuts) {
 			if w.OnAppMenuOrHotkeysChanged != nil {
 				w.OnAppMenuOrHotkeysChanged(next)
+			}
+		}
+		if prevState.CloseToTray != next.CloseToTray || prevState.Language != next.Language {
+			if w.OnCloseToTrayChanged != nil {
+				w.OnCloseToTrayChanged(next)
 			}
 		}
 		if w.searchWin != nil {

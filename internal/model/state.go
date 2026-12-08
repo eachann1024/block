@@ -286,6 +286,9 @@ type AppState struct {
 	PluginToolbarPosition string                         `json:"plugin_toolbar_position,omitempty"`
 	WindowGlass           *bool                          `json:"window_glass,omitempty"`
 	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
+	AssociateCodeFormats  bool                           `json:"associate_code_formats,omitempty"`
+	LaunchAtLogin         bool                           `json:"launch_at_login,omitempty"`
+	CloseToTray           bool                           `json:"close_to_tray,omitempty"`
 }
 
 const (

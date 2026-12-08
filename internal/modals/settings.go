@@ -18,6 +18,8 @@ import (
 	"block/internal/fuzzy"
 	"block/internal/icons"
 	"block/internal/model"
+	"block/internal/plugins"
+	"block/internal/systemintegration"
 	"block/internal/theme"
 	internalui "block/internal/ui"
 	"block/internal/updater"
@@ -29,6 +31,7 @@ const (
 	defaultSearchShortcut  = "cmd-shift-k"
 	defaultQuickShortcut   = "alt-n"
 	pluginShortcutDisabled = "-"
+	globalShortcutDisabled = "none"
 )
 
 // PluginCommandShortcutAction returns the CustomShortcuts key for a plugin command.
@@ -91,20 +94,32 @@ func EffectiveShortcut(st model.AppState, action string) string {
 	switch action {
 	case "global_summon":
 		if v := strings.TrimSpace(st.ShortcutSearch); v != "" {
+			if strings.EqualFold(v, globalShortcutDisabled) {
+				return ""
+			}
 			return v
 		}
 		if st.CustomShortcuts != nil {
 			if v := strings.TrimSpace(st.CustomShortcuts[action]); v != "" {
+				if strings.EqualFold(v, globalShortcutDisabled) {
+					return ""
+				}
 				return v
 			}
 		}
 		return defaultSearchShortcut
 	case "quick_note":
 		if v := strings.TrimSpace(st.ShortcutQuick); v != "" {
+			if strings.EqualFold(v, globalShortcutDisabled) {
+				return ""
+			}
 			return v
 		}
 		if st.CustomShortcuts != nil {
 			if v := strings.TrimSpace(st.CustomShortcuts[action]); v != "" {
+				if strings.EqualFold(v, globalShortcutDisabled) {
+					return ""
+				}
 				return v
 			}
 		}
@@ -633,7 +648,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						}
 					}
 
-					if m.PluginHost != nil {
+		if m.PluginHost != nil {
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
 							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
@@ -976,9 +991,15 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 			m.justRecordedPasses = 4
 			return
 		}
-		if (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete) && ev.Mods == 0 && IsPluginCommandShortcutAction(m.recordingShortcut) {
-			m.clearRecordedPluginShortcut(m.recordingShortcut)
-			return
+		if (ev.Key == ui.KeyBackspace || ev.Key == ui.KeyDelete) && ev.Mods == 0 {
+			if IsPluginCommandShortcutAction(m.recordingShortcut) {
+				m.clearRecordedPluginShortcut(m.recordingShortcut)
+				return
+			}
+			if m.recordingShortcut == "global_summon" || m.recordingShortcut == "quick_note" {
+				m.clearRecordedGlobalShortcut(m.recordingShortcut)
+				return
+			}
 		}
 		if spec, ok := inputEventToShortcutSpec(ev); ok {
 			m.applyRecordedShortcut(m.recordingShortcut, spec)
@@ -1365,6 +1386,63 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					})
 				}
 			})
+		})
+
+		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
+			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
+				if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("前往系统设置", "Open Settings"), nil).Clicked() {
+					go func() {
+						if err := systemintegration.OpenDefaultAppsSettings(); err != nil {
+							files.LogWarnf("open default apps settings failed: %v", err)
+						}
+					}()
+				}
+			})
+
+			assocOn := st.AssociateCodeFormats
+			assocLabel := theme.Tr("关联代码与配置文件格式", "Associate Code & Config Formats")
+			internalui.SettingsRow(c, assocLabel, func() {
+				if internalui.Switch(c, "settings-associate-code-formats", assocLabel, &assocOn) {
+					on := assocOn
+					m.mutateState(func(s *model.AppState) {
+						s.AssociateCodeFormats = on
+					})
+					plugins.SetRegisterCodeAssociations(on)
+					go func() {
+						if err := plugins.SyncCurrentExecFileAssociations(files.AppDataDir()); err != nil {
+							files.LogWarnf("sync file associations failed: %v", err)
+						}
+					}()
+				}
+			})
+
+			autoStartOn := st.LaunchAtLogin
+			autoStartLabel := theme.Tr("开机自启动", "Launch at Login")
+			internalui.SettingsRow(c, autoStartLabel, func() {
+				if internalui.Switch(c, "settings-launch-at-login", autoStartLabel, &autoStartOn) {
+					on := autoStartOn
+					if err := systemintegration.SetAutoStart(on); err != nil {
+						files.LogWarnf("set auto start (%v) failed: %v", on, err)
+					} else {
+						m.mutateState(func(s *model.AppState) {
+							s.LaunchAtLogin = on
+						})
+					}
+				}
+			})
+
+			if !theme.IsMacOS() {
+				closeToTrayOn := st.CloseToTray
+				closeToTrayLabel := theme.Tr("关闭窗口保持后台运行", "Keep Running in Background on Close")
+				internalui.SettingsRow(c, closeToTrayLabel, func() {
+					if internalui.Switch(c, "settings-close-to-tray", closeToTrayLabel, &closeToTrayOn) {
+						on := closeToTrayOn
+						m.mutateState(func(s *model.AppState) {
+							s.CloseToTray = on
+						})
+					}
+				})
+			}
 		})
 
 		if m.PluginHost != nil {
@@ -3176,7 +3254,11 @@ func (m *Manager) shortcutRecorderTray(c *ui.Context, id, kind, spec string) {
 	if recording {
 		accLabel = theme.Tr("按下快捷键…", "Press shortcut…")
 	} else if emptySpec {
-		accLabel = theme.Tr("点击设置", "Click to set")
+		if kind == "global_summon" || kind == "quick_note" {
+			accLabel = theme.Tr("未设置", "Not Set")
+		} else {
+			accLabel = theme.Tr("点击设置", "Click to set")
+		}
 	}
 	trayBG := ui.Transparent
 	borderCol := ui.Transparent
@@ -3417,6 +3499,15 @@ func setPluginCommandShortcut(s *model.AppState, action, defaultSpec, spec strin
 		return
 	}
 	setActionShortcut(s, action, spec)
+}
+
+func (m *Manager) clearRecordedGlobalShortcut(action string) {
+	m.recordingShortcut = ""
+	m.justRecordedPasses = 4
+	m.shortcutConflictNotice = ""
+	m.mutateState(func(s *model.AppState) {
+		setActionShortcut(s, action, globalShortcutDisabled)
+	})
 }
 
 func (m *Manager) clearRecordedPluginShortcut(action string) {

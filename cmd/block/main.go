@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"block/assets"
 	"block/internal/app"
 	"block/internal/editor"
 	"block/internal/files"
@@ -194,6 +195,12 @@ func main() {
 	}
 
 	st := ws.State()
+	plugins.SetRegisterCodeAssociations(st.AssociateCodeFormats)
+	if !isIsolatedRun && strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
+		go func() {
+			_ = plugins.SyncCurrentExecFileAssociations(files.AppDataDir())
+		}()
+	}
 	switch st.Theme {
 	case model.ThemeDark:
 		mygo.Theme.SetSource(mygo.ThemeDark)
@@ -454,6 +461,66 @@ func main() {
 	ws.OnAppMenuOrHotkeysChanged = syncMenuAndHotkeys
 	syncMenu(st)
 
+	var bgTray *mygo.Tray
+	var bgTrayOffClick func()
+	destroyBgTray := func() {
+		if bgTrayOffClick != nil {
+			bgTrayOffClick()
+			bgTrayOffClick = nil
+		}
+		if bgTray != nil {
+			bgTray.Destroy()
+			bgTray = nil
+		}
+	}
+	syncTray := func(cur model.AppState) {
+		if runtime.GOOS == "darwin" || isIsolatedRun || !mygo.App.IsReady() {
+			return
+		}
+		mygo.RunOnMain(func() {
+			if !cur.CloseToTray || isQuitting {
+				destroyBgTray()
+				return
+			}
+			if bgTray == nil {
+				iconData, err := assets.Read("app-icon/icon-48.png")
+				if err != nil {
+					files.LogWarnf("tray icon load failed: %v", err)
+					return
+				}
+				tray, err := mygo.NewTray(mygo.TrayOptions{
+					ID:      "block.app.tray",
+					Icon:    iconData,
+					ToolTip: "Block",
+				})
+				if err != nil {
+					files.LogWarnf("tray create failed: %v", err)
+					return
+				}
+				bgTray = tray
+				bgTrayOffClick = tray.OnClick(func() {
+					revealMainWindow()
+				})
+			}
+			bgTray.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+				{
+					Label: theme.Tr("打开 Block", "Open Block"),
+					Click: func(*mygo.MenuItem, *mygo.Window) {
+						revealMainWindow()
+					},
+				},
+				mygo.Separator(),
+				{
+					Label: theme.Tr("退出 Block", "Quit Block"),
+					Click: func(*mygo.MenuItem, *mygo.Window) {
+						mygo.App.Quit()
+					},
+				},
+			}))
+		})
+	}
+	ws.OnCloseToTrayChanged = syncTray
+
 	openMainWindow = func() *mygo.Window {
 		if existing := ws.Window(); existing != nil && !existing.IsDestroyed() {
 			if !hiddenFlag {
@@ -517,7 +584,7 @@ func main() {
 			if isQuitting {
 				return
 			}
-			if runtime.GOOS == "darwin" && !isIsolatedRun {
+			if (runtime.GOOS == "darwin" || (ws.State().CloseToTray && bgTray != nil)) && !isIsolatedRun {
 				if err := ws.FlushDirtySessions(); err != nil {
 					e.PreventDefault()
 					return
@@ -527,15 +594,15 @@ func main() {
 				app.ScheduleMemoryRelease(1500 * time.Millisecond)
 				return
 			}
-			// On Windows/Linux (and isolated runs), closing the main window must quit
-			// the entire app rather than leaving hidden Quick Note / Search panels alive.
-			// Route through App.Quit() so OnBeforeQuit flushes or cancels cleanly while
-			// the main window is still intact.
+			// On Windows/Linux without an active background tray (and isolated runs),
+			// closing the main window must quit the entire app rather than leaving
+			// hidden Quick Note / Search panels alive. Route through App.Quit() so
+			// OnBeforeQuit flushes or cancels cleanly while the main window is still intact.
 			e.PreventDefault()
 			mygo.App.Quit()
 		})
 		win.OnClosed(func() {
-			if !isQuitting && (runtime.GOOS != "darwin" || isIsolatedRun) {
+			if !isQuitting && ((runtime.GOOS != "darwin" && (!ws.State().CloseToTray || bgTray == nil)) || isIsolatedRun) {
 				mygo.App.Quit()
 			}
 		})
@@ -623,7 +690,7 @@ func main() {
 	}
 
 	mygo.App.OnWindowAllClosed(func() {
-		if runtime.GOOS != "darwin" || isIsolatedRun {
+		if (runtime.GOOS != "darwin" && (!ws.State().CloseToTray || bgTray == nil)) || isIsolatedRun {
 			mygo.App.Quit()
 		}
 	})
@@ -667,6 +734,7 @@ func main() {
 			sup.ShutdownAll()
 		}
 		ws.CleanupPluginStage()
+		destroyBgTray()
 		files.ShutdownFileDialogs()
 		plugins.WaitFileAssociationSyncTimeout(50 * time.Millisecond)
 	})
@@ -712,6 +780,7 @@ func main() {
 		ws.QuickNote().AttachDesktop()
 		ws.SearchWindow().AttachDesktop()
 		syncMenuAndHotkeys(ws.State())
+		syncTray(ws.State())
 		if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {
 			ws.Updater().StartAutomatic()
 		}
