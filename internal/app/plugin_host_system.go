@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"block/internal/files"
@@ -35,6 +36,16 @@ var pluginNativeNotifications = struct {
 	gate    chan struct{}
 	notices []*mygo.Notification
 }{gate: make(chan struct{}, 1)}
+
+var pluginNotificationDeniedNotice struct {
+	mu     sync.Mutex
+	lastAt time.Time
+}
+
+const (
+	pluginNotificationDeniedThrottle = 10 * time.Minute
+	pluginSecretTimeout              = 30 * time.Second
+)
 
 type pluginNotificationTarget struct {
 	PluginID    string
@@ -288,6 +299,7 @@ func (h *pluginHostUI) showNativePluginNotification(ctx context.Context, target 
 	}
 	if err := systemintegration.CheckNotificationPermission(ctx); err != nil {
 		if errors.Is(err, mygo.ErrNotificationsDenied) {
+			h.notifyNotificationPermissionDenied()
 			return plugins.ErrSystemUnavailable
 		}
 		return err
@@ -329,9 +341,40 @@ func (h *pluginHostUI) showNativePluginNotification(ctx context.Context, target 
 		retainPluginNotification(note)
 	}
 	if errors.Is(err, mygo.ErrNotificationsDenied) {
+		h.notifyNotificationPermissionDenied()
 		return plugins.ErrSystemUnavailable
 	}
 	return err
+}
+
+func (h *pluginHostUI) notifyNotificationPermissionDenied() {
+	if h == nil || h.w == nil {
+		return
+	}
+	pluginNotificationDeniedNotice.mu.Lock()
+	if !pluginNotificationDeniedNotice.lastAt.IsZero() && time.Since(pluginNotificationDeniedNotice.lastAt) < pluginNotificationDeniedThrottle {
+		pluginNotificationDeniedNotice.mu.Unlock()
+		return
+	}
+	pluginNotificationDeniedNotice.lastAt = time.Now()
+	pluginNotificationDeniedNotice.mu.Unlock()
+
+	h.w.notifyBanner(plugins.ToastRequest{
+		Message: theme.Tr(
+			"系统已关闭 Block 的通知权限，开启后可接收提醒。",
+			"System notifications are turned off for Block. Enable them to receive alerts.",
+		),
+		Tone: "warning",
+		Action: &plugins.ToastAction{
+			ID:    "open_notification_settings",
+			Label: theme.Tr("前往系统设置", "Open Settings"),
+		},
+		OnAction: func() {
+			go func() {
+				_ = systemintegration.OpenNotificationSettings()
+			}()
+		},
+	})
 }
 
 func retainPluginNotification(note *mygo.Notification) {
@@ -704,7 +747,7 @@ func (h *pluginHostUI) Secret(method, account, value string) (string, bool, erro
 		err   error
 	}
 	done := make(chan response, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), pluginSecretTimeout)
 	defer cancel()
 	go func() {
 		const service = "Block plugin credentials"

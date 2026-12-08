@@ -669,6 +669,15 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					})
 				}
 
+				if permissionPromptNeedsOSConfirmation(prompt.requested) {
+					ui.Text(ctx, theme.Tr(
+						"部分系统能力首次使用时，操作系统还会弹出原生确认框。",
+						"Some system capabilities will also ask for an OS confirmation on first use.",
+					)).
+						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						TextColor(pal.TextSecondary).MinWidth(0)
+				}
+
 				if prompt.isUpdate && !prompt.sourceChanged && len(prompt.existing) > 0 {
 					labels := make([]string, 0, len(prompt.existing))
 					for _, p := range prompt.existing {
@@ -741,4 +750,14 @@ func permissionPromptIsThirdParty(prompt pendingPermissionPrompt) bool {
 		entry = prompt.staged.CatalogEntry
 	}
 	return entry == nil || !(entry.Verified && plugins.IsOfficialRepo(entry.Repo))
+}
+
+func permissionPromptNeedsOSConfirmation(requested []plugins.Permission) bool {
+	for _, p := range requested {
+		switch p {
+		case plugins.PermSystemNotify, plugins.PermSystemSecrets, plugins.PermSystemDialogs:
+			return true
+		}
+	}
+	return false
 }
