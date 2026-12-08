@@ -510,6 +510,9 @@ type SegmentedControlOptions struct {
 	CardTrack     bool
 	// Quiet: transparent track with a hairline ring and FontSmall labels (settings pages).
 	Quiet bool
+	// InCapsule: frameless pill segments meant to sit directly inside a glass
+	// toolbar capsule without drawing a nested outer border track.
+	InCapsule bool
 }
 
 // SegmentedControl renders an Ocean Paper segmented radio track.
@@ -527,19 +530,28 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	if id != "" {
 		c.Key(id)
 	}
+	glassMode := theme.GlassShellEnabled()
+	inCapsule := glassMode && opts.InCapsule
 	trackH := opts.TrackHeight
 	if trackH <= 0 {
-		trackH = theme.SegmentTrackHeight
+		if inCapsule {
+			trackH = theme.GlassCapsuleBtnSize
+		} else {
+			trackH = theme.SegmentTrackHeight
+		}
 	}
 	trackPad := opts.TrackPadding
-	if trackPad <= 0 {
+	if trackPad <= 0 && !inCapsule {
 		trackPad = theme.Space2
 	}
 	segH := opts.SegmentHeight
 	if segH <= 0 {
-		segH = theme.SegmentItemHeight
+		if inCapsule {
+			segH = trackH
+		} else {
+			segH = theme.SegmentItemHeight
+		}
 	}
-	glassMode := theme.GlassShellEnabled()
 	segRad := opts.SegmentRadius
 	trackRad := theme.RadiusMD
 	trackBG := pal.SegmentedTrackBG()
@@ -548,16 +560,25 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	if glassMode {
 		g = pal.Glass(false)
 		prefs = c.Preferences()
-		borderWidth := theme.GlassBorderWidth
-		if theme.GlassUsesOpaqueSurface(prefs) {
-			borderWidth = theme.GlassAccessibleBorderWidth
+		if inCapsule {
+			segH = min(segH, trackH)
+			if segRad <= 0 {
+				segRad = theme.RadiusPill
+			}
+			trackRad = theme.RadiusPill
+			trackBG = ui.Transparent
+		} else {
+			borderWidth := theme.GlassBorderWidth
+			if theme.GlassUsesOpaqueSurface(prefs) {
+				borderWidth = theme.GlassAccessibleBorderWidth
+			}
+			segH = min(segH, max(trackH-2*(trackPad+borderWidth), 0))
+			if segRad <= 0 {
+				segRad = segH / 2
+			}
+			trackRad = segRad + trackPad + borderWidth
+			trackBG = g.SegmentTrackBG
 		}
-		segH = min(segH, max(trackH-2*(trackPad+borderWidth), 0))
-		if segRad <= 0 {
-			segRad = segH / 2
-		}
-		trackRad = segRad + trackPad + borderWidth
-		trackBG = g.SegmentTrackBG
 	} else {
 		if segRad <= 0 {
 			segRad = theme.RadiusSM
@@ -572,7 +593,9 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	seg := ui.SegmentedBase(c, active, len(options))
 	track := seg.Track.Height(trackH).Padding(trackPad).Gap(theme.Space2).AlignItems(ui.Center).Radius(trackRad)
 	if glassMode {
-		applyGlassControlColors(track, pal, prefs, trackBG, g.ControlBorder)
+		if !inCapsule {
+			applyGlassControlColors(track, pal, prefs, trackBG, g.ControlBorder)
+		}
 	} else {
 		track.Background(trackBG)
 	}
@@ -603,21 +626,29 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 			bg := ui.Transparent
 			if glassMode {
 				bg = glassGhostBackground(g, hovered, pressed, false)
+				border := ui.Transparent
 				if isAct {
-					bg = g.SegmentActiveBG.Alpha(0.86)
-					if g.SegmentActiveBG.A < 255 {
-						bg = g.SegmentActiveBG
-					}
-					if pressed {
+					if inCapsule {
 						bg = g.CapsuleActiveBG
-					}
-					if g.SegmentActiveHighlight.A > 0 {
-						item.InsetShadow(0, 1, 0, 0, g.SegmentActiveHighlight)
+						if theme.GlassUsesOpaqueSurface(prefs) {
+							border = g.CapsuleActiveBorder
+						}
 					} else {
-						ElevateSubtle(item)
+						bg = g.SegmentActiveBG.Alpha(0.86)
+						if g.SegmentActiveBG.A < 255 {
+							bg = g.SegmentActiveBG
+						}
+						if pressed {
+							bg = g.CapsuleActiveBG
+						}
+						if g.SegmentActiveHighlight.A > 0 {
+							item.InsetShadow(0, 1, 0, 0, g.SegmentActiveHighlight)
+						} else {
+							ElevateSubtle(item)
+						}
 					}
 				}
-				applyGlassControlColors(item, pal, prefs, bg, ui.Transparent)
+				applyGlassControlColors(item, pal, prefs, bg, border)
 				glassControlFocus(item, pal, bg)
 			} else {
 				switch {

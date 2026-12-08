@@ -918,6 +918,9 @@ func renderSourceStatusText(c *ui.Context, status string, isError bool) {
 		col = pal.Danger
 	}
 	txt := ui.Text(c, status).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(col).MaxWidth(140).SingleLine().Ellipsis("…")
+	if theme.GlassShellEnabled() {
+		txt.PaddingX(theme.Space6)
+	}
 	if isError {
 		blockui.RichTooltip(c, txt, blockui.TooltipSpec{
 			Danger:    true,
@@ -930,121 +933,165 @@ func renderSourceStatusText(c *ui.Context, status string, isError bool) {
 	}
 }
 
-func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind, availW float32) {
+func renderNonNoteTitlebarChrome(c *ui.Context, p TitlebarProps, surface TitlebarSurfaceKind, availW float32) bool {
 	vpW, _ := c.Size()
 	isReadOnlyHint := p.SourceStatus == theme.Tr("只读预览", "Read-only")
 	isSaveError := p.SourceStatus != "" && !isReadOnlyHint
 	showStatus := isSaveError || (p.SourceStatus != "" && (vpW <= 0 || (vpW >= 860 && (availW <= 0 || availW >= 620))))
+	rendered := false
+	segOpts := blockui.SegmentedControlOptions{InCapsule: true}
 	switch surface {
 	case SurfaceSVG:
 		if showStatus {
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
+			rendered = true
 		}
-		renderOpenInBrowserButton(c, p, availW)
+		if renderOpenInBrowserButton(c, p, availW) {
+			rendered = true
+		}
 		svgIdx := 0
 		if p.SVGShowSource {
 			svgIdx = 1
 		}
-		if blockui.SegmentedControl(c, "svg-mode", &svgIdx, []blockui.SegmentOption{
+		if blockui.SegmentedControlWithOptions(c, "svg-mode", &svgIdx, []blockui.SegmentOption{
 			{ID: "svg-mode-preview", Label: theme.Tr("预览", "Preview")},
 			{ID: "svg-mode-source", Label: theme.Tr("源码", "Source")},
-		}) && p.OnSelectSVGSource != nil {
+		}, segOpts) && p.OnSelectSVGSource != nil {
 			p.OnSelectSVGSource(svgIdx == 1)
 		}
+		rendered = true
 	case SurfaceHTML:
 		if showStatus {
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
+			rendered = true
 		}
-		renderOpenInBrowserButton(c, p, availW)
+		if renderOpenInBrowserButton(c, p, availW) {
+			rendered = true
+		}
 		if p.HTMLHasSource {
 			htmlIdx := 0
 			if p.HTMLShowSource {
 				htmlIdx = 1
 			}
-			if blockui.SegmentedControl(c, "html-mode", &htmlIdx, []blockui.SegmentOption{
+			if blockui.SegmentedControlWithOptions(c, "html-mode", &htmlIdx, []blockui.SegmentOption{
 				{ID: "html-mode-preview", Label: theme.Tr("预览", "Preview")},
 				{ID: "html-mode-source", Label: theme.Tr("源码", "Source")},
-			}) && p.OnSelectHTMLSource != nil {
+			}, segOpts) && p.OnSelectHTMLSource != nil {
 				p.OnSelectHTMLSource(htmlIdx == 1)
 			}
+			rendered = true
 		}
 	case SurfaceMediaPreview:
-		renderOpenExternalButton(c, p, availW)
+		if renderOpenExternalButton(c, p, availW) {
+			rendered = true
+		}
 	case SurfaceCode:
 		if showStatus {
 			renderSourceStatusText(c, p.SourceStatus, isSaveError)
+			rendered = true
 		}
 	}
+	return rendered
 }
 
-func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) {
+func renderOpenExternalButton(c *ui.Context, p TitlebarProps, availW float32) bool {
 	vpW, _ := c.Size()
 	if isNarrowTitlebar(vpW, availW) {
-		return
+		return false
 	}
-	openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "media-open-external",
 		Tooltip:     theme.Tr("用默认应用打开", "Open in Default App"),
 		ChromeHover: true,
-	})
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	openBtn := blockui.IconButton(c, icons.LinkOpen, opts)
 	if openBtn.Clicked() && p.OnOpenExternal != nil {
 		p.OnOpenExternal()
 	}
+	return true
 }
 
-func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) {
+func renderOpenInBrowserButton(c *ui.Context, p TitlebarProps, availW float32) bool {
 	vpW, _ := c.Size()
 	if isNarrowTitlebar(vpW, availW) {
-		return
+		return false
 	}
-	openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "html-browser",
 		Tooltip:     theme.Tr("在浏览器中打开", "Open in Browser"),
 		ChromeHover: true,
-	})
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	openBtn := blockui.IconButton(c, icons.LinkOpen, opts)
 	if openBtn.Clicked() && p.OnOpenInBrowser != nil {
 		p.OnOpenInBrowser()
 	}
+	return true
 }
 
-func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) {
+func renderSourceWrapButton(c *ui.Context, p TitlebarProps, availW float32) bool {
 	vpW, _ := c.Size()
 	if isNarrowTitlebar(vpW, availW) {
-		return
+		return false
 	}
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotWrap)
-	btn := blockui.IconButton(c, def.Icon, blockui.IconButtonOptions{
+	opts := blockui.IconButtonOptions{
 		ID:          "tb-source-wrap",
 		Tooltip:     def.UIText(),
 		ChromeHover: true,
 		Active:      p.SourceWrap,
-	})
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size = theme.GlassCapsuleBtnSize
+		opts.Radius = theme.RadiusPill
+	}
+	btn := blockui.IconButton(c, def.Icon, opts)
 	if btn.Clicked() && p.OnToggleSourceWrap != nil {
 		p.OnToggleSourceWrap()
 	}
+	return true
 }
 
-func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32) {
+func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32) bool {
 	if isTightTitlebar(availW) {
-		return
+		return false
 	}
 	pal := theme.Ocean()
+	glassMode := theme.GlassShellEnabled()
 	c.Key(id)
-	cluster := ui.Row(c).Height(28).PaddingX(4).Gap(2).AlignItems(ui.Center).
-		Radius(theme.RadiusMD).Background(pal.Card).Border(1, pal.BtnBorder)
+	cluster := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2)
+	if glassMode {
+		cluster.Height(theme.GlassCapsuleBtnSize)
+	} else {
+		cluster.Height(theme.HeightCompact).PaddingX(theme.Space4).
+			Radius(theme.RadiusMD).Background(pal.Card).Border(1, pal.BtnBorder)
+	}
 	blockui.Probe(cluster, id)
 	cluster.Children(func() {
 		for _, part := range plugins.TitlebarSlotControls(plugins.TitlebarSlotZoom) {
 			tip := part.UIText()
 			switch part.ID {
 			case "out":
-				outBtn := blockui.IconButton(c, part.Icon, blockui.IconButtonOptions{
+				outOpts := blockui.IconButtonOptions{
 					ID:       id + "-out",
-					Size:     22,
-					IconSize: 13,
+					Size:     theme.HeightMicro,
+					IconSize: theme.IconInline,
 					Tooltip:  tip,
 					Shortcut: blockui.FormatShortcutDisplay(part.Shortcut),
-				})
+				}
+				if glassMode {
+					outOpts.Size = theme.GlassCapsuleBtnSize
+					outOpts.Radius = theme.RadiusPill
+					outOpts.ChromeHover = true
+				}
+				outBtn := blockui.IconButton(c, part.Icon, outOpts)
 				if outBtn.Clicked() && p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.0 / 1.2)
 				}
@@ -1054,39 +1101,70 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 					pct = tip
 				}
 				c.Key(id + "-pct")
-				pctBtn := ui.ButtonBase(c).Height(22).PaddingX(6).Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(pct)
-				if pctBtn.Hovered() {
+				pctBtn := ui.ButtonBase(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(pct)
+				if glassMode {
+					pctBtn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill)
+					blockui.GlassBareControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false, true)
+					blockui.TactileButton(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false)
+				} else if pctBtn.Hovered() {
 					pctBtn.Background(pal.Hover)
 				}
 				pctBtn.Children(func() {
-					ui.Text(c, pct).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+					if glassMode {
+						blockui.ApplyUIFontFeatures(
+							ui.Text(c, pct).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine(),
+							"tnum",
+						)
+					} else {
+						ui.Text(c, pct).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+					}
 				})
 				blockui.Probe(pctBtn, id+"-pct")
 				if pctBtn.Clicked() && p.OnPreviewActual != nil {
 					p.OnPreviewActual()
 				}
 			case "in":
-				inBtn := blockui.IconButton(c, part.Icon, blockui.IconButtonOptions{
+				inOpts := blockui.IconButtonOptions{
 					ID:       id + "-in",
-					Size:     22,
-					IconSize: 13,
+					Size:     theme.HeightMicro,
+					IconSize: theme.IconInline,
 					Tooltip:  tip,
 					Shortcut: blockui.FormatShortcutDisplay(part.Shortcut),
-				})
+				}
+				if glassMode {
+					inOpts.Size = theme.GlassCapsuleBtnSize
+					inOpts.Radius = theme.RadiusPill
+					inOpts.ChromeHover = true
+				}
+				inBtn := blockui.IconButton(c, part.Icon, inOpts)
 				if inBtn.Clicked() && p.OnPreviewZoomStep != nil {
 					p.OnPreviewZoomStep(1.2)
 				}
 			case "fit":
 				c.Key(id + "-fit")
-				fitBtn := ui.ButtonBase(c).Height(22).PaddingX(6).Center().Radius(theme.RadiusXS).Border(1, ui.Transparent).Cursor(ui.CursorPointer).
-					Label(tip)
-				if p.PreviewZoomFit {
-					fitBtn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-				} else if fitBtn.Hovered() {
-					fitBtn.Background(pal.Hover)
+				fitBtn := ui.ButtonBase(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(tip)
+				if glassMode {
+					fitBtn.Height(theme.GlassCapsuleBtnSize).PaddingX(theme.Space10).Radius(theme.RadiusPill)
+					blockui.GlassBareControlSurface(fitBtn, fitBtn.Hovered(), fitBtn.Pressed(), p.PreviewZoomFit, !p.PreviewZoomFit)
+					blockui.TactileButton(fitBtn, fitBtn.Hovered(), fitBtn.Pressed(), false)
+				} else {
+					fitBtn.Border(1, ui.Transparent)
+					if p.PreviewZoomFit {
+						fitBtn.Background(pal.Selected).Border(1, pal.SelectedBorder)
+					} else if fitBtn.Hovered() {
+						fitBtn.Background(pal.Hover)
+					}
 				}
 				fitBtn.Children(func() {
-					ui.Text(c, tip).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+					if glassMode {
+						fg := pal.TextSecondary
+						if p.PreviewZoomFit || fitBtn.Hovered() || fitBtn.Pressed() {
+							fg = pal.Text
+						}
+						ui.Text(c, tip).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+					} else {
+						ui.Text(c, tip).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+					}
 				})
 				blockui.Probe(fitBtn, id+"-fit")
 				if fitBtn.Clicked() && p.OnPreviewFit != nil {
@@ -1095,6 +1173,7 @@ func renderZoomCluster(c *ui.Context, id string, p TitlebarProps, availW float32
 			}
 		}
 	})
+	return true
 }
 
 func revealFileLabel() string {

@@ -80,30 +80,54 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 	}
 	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
+	renderCapsuleDivider := func() {
+		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
+	}
 	tail.Children(func() {
+		hasContextTools := false
+		contextDividerDrawn := false
 		if surface != SurfaceNote {
-			renderNonNoteTitlebarChrome(c, p, surface, availW)
+			hasContextTools = renderNonNoteTitlebarChrome(c, p, surface, availW)
+		}
+		ensureContextDivider := func() {
+			if glassMode && hasContextTools && !contextDividerDrawn {
+				renderCapsuleDivider()
+				contextDividerDrawn = true
+			}
 		}
 		plugins.ForEachTitlebarTailSlot(group, func(slotID string) {
 			switch slotID {
 			case plugins.TitlebarSlotWrap:
-				renderSourceWrapButton(c, p, availW)
+				if renderSourceWrapButton(c, p, availW) {
+					hasContextTools = true
+				}
 			case plugins.TitlebarSlotZoom:
+				if !isTightTitlebar(availW) && glassMode && hasContextTools {
+					renderCapsuleDivider()
+				}
 				zoomID := "tb-img-zoom"
 				if surface == SurfaceSVG {
 					zoomID = "tb-svg-zoom"
 				}
-				renderZoomCluster(c, zoomID, p, availW)
+				if renderZoomCluster(c, zoomID, p, availW) {
+					hasContextTools = true
+				}
 			case plugins.TitlebarSlotPlugins:
 				if pos != model.PluginToolbarLeftRail && pos != model.PluginToolbarAfterAI {
+					inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
+					if len(inline) > 0 {
+						ensureContextDivider()
+					}
 					renderPluginTitlebarButtons(c, p, false, hasBuiltinTail, availW)
 				}
 			case plugins.TitlebarSlotFeedback:
 				if showFeedback {
+					ensureContextDivider()
 					renderFeedbackButton(c, p)
 				}
 			case plugins.TitlebarSlotAI:
 				if showAI {
+					ensureContextDivider()
 					renderAIButton(c, p)
 				}
 				if pos == model.PluginToolbarAfterAI {
@@ -116,6 +140,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 					pluginsRenderedAfterAI = true
 				}
 				if showMore {
+					ensureContextDivider()
 					renderPageMorePill(c, p, group, availW)
 				}
 			}

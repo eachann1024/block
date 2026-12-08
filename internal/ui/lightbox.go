@@ -644,29 +644,19 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						zoomBorder = pal.LightboxChromeBorder()
 					}
 					zoomCluster := ui.Row(c.Key(id + "-zoom")).
-						Height(theme.HeightCompact).PaddingX(theme.Space4).Gap(theme.Space2).
-						AlignItems(ui.Center).Radius(theme.RadiusMD)
+						AlignItems(ui.Center).Gap(theme.Space2)
+					zoomButtonH := theme.HeightMicro
 					if glassMode {
-						if !darkChrome {
-							g := pal.Glass(false)
-							zoomBG, zoomBorder = g.SegmentTrackBG, g.ControlBorder
-						}
-						zoomCluster.Radius(theme.RadiusPill)
-						applyMediaControlColors(c, zoomCluster, pal, zoomBG, zoomBorder, darkChrome)
+						zoomButtonH = theme.GlassCapsuleBtnSize
+						zoomCluster.Height(theme.GlassCapsuleBtnSize)
 					} else {
-						zoomCluster.Background(zoomBG).Border(1, zoomBorder)
+						zoomCluster.Height(theme.HeightCompact).PaddingX(theme.Space4).
+							Radius(theme.RadiusMD).Background(zoomBG).Border(1, zoomBorder)
 					}
 					Probe(zoomCluster, id+"-zoom")
 
-					// Inner buttons stay inset from the cluster edge so the active
-					// 「适应」 pill never sits flush against the capsule outline.
-					zoomButtonH := theme.HeightMicro
-					if glassMode {
-						zoomButtonH = theme.HeightMicro
-						zoomCluster.PaddingX(theme.Space4).Gap(0)
-					}
 					zoomCluster.Children(func() {
-						outBtn := renderLightboxToolbarIcon(c, id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom Out"), "-", theme.HeightMicro, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
+						outBtn := renderLightboxToolbarIcon(c, id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom Out"), "-", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
 						if outBtn.Clicked() {
 							stepZoom(1.0 / lightboxZoomStep)
 						}
@@ -676,8 +666,6 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(pctText)
 						if glassMode {
 							pctBtn.Radius(theme.RadiusPill)
-						}
-						if glassMode {
 							styleLightboxToolbarButton(c, pctBtn, pal, darkChrome, false, false)
 						} else if pctBtn.Hovered() {
 							if darkChrome {
@@ -694,9 +682,12 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							}},
 						})
 						pctBtn.Children(func() {
-							ui.Text(c, pctText).
-								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).TextColor(titleFG).SingleLine()
+							ApplyUIFontFeatures(
+								ui.Text(c, pctText).
+									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+									FontWeight(theme.WeightControl).TextColor(titleFG).SingleLine(),
+								"tnum",
+							)
 						})
 						Probe(pctBtn, id+"-zoom-pct")
 						if pctBtn.Clicked() {
@@ -707,7 +698,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							}
 						}
 
-						inBtn := renderLightboxToolbarIcon(c, id+"-zoom-in", icons.TbPlus, theme.Tr("放大", "Zoom In"), "=", theme.HeightMicro, theme.IconInline, darkChrome, false, false, effectiveZoom >= lightboxMaxZoom-0.001)
+						inBtn := renderLightboxToolbarIcon(c, id+"-zoom-in", icons.TbPlus, theme.Tr("放大", "Zoom In"), "=", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom >= lightboxMaxZoom-0.001)
 						if inBtn.Clicked() {
 							stepZoom(lightboxZoomStep)
 						}
@@ -718,9 +709,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							Center().Radius(theme.RadiusXS).Border(1, ui.Transparent).
 							Cursor(ui.CursorPointer).Label(fitLabel)
 						if glassMode {
-							fitBtn.Radius(theme.RadiusPill).PaddingX(theme.Space8)
-						}
-						if glassMode {
+							fitBtn.Radius(theme.RadiusPill).PaddingX(theme.Space10)
 							styleLightboxToolbarButton(c, fitBtn, pal, darkChrome, st.FitMode, false)
 						} else if st.FitMode {
 							if darkChrome {
@@ -743,15 +732,26 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 							}},
 						})
 						fitBtn.Children(func() {
+							fitFG := titleFG
+							if glassMode && !st.FitMode && !fitBtn.Hovered() && !fitBtn.Pressed() {
+								fitFG = mutedFG
+							}
 							ui.Text(c, fitLabel).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).TextColor(titleFG).SingleLine()
+								FontWeight(theme.WeightControl).TextColor(fitFG).SingleLine()
 						})
 						Probe(fitBtn, id+"-zoom-fit")
 						if fitBtn.Clicked() {
 							setFitZoom()
 						}
 					})
+					if glassMode {
+						divCol := pal.Hairline
+						if darkChrome {
+							divCol = pal.LightboxChromeBorder()
+						}
+						ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(divCol)
+					}
 				}
 
 				isImageItem := !item.IsVideo && (item.IsImage || item.IsAnimation)
@@ -1475,7 +1475,10 @@ func renderLightboxToolbarIcon(
 	pal := theme.Ocean()
 	glassMode := theme.GlassShellEnabled()
 	if glassMode {
-		size, iconSize = theme.GlassCapsuleBtnSize, theme.IconChrome
+		size = theme.GlassCapsuleBtnSize
+		if iconSize <= 0 || iconSize == theme.IconAction {
+			iconSize = theme.IconChrome
+		}
 	}
 	btn := ui.ButtonBase(c.Key(id)).
 		Size(size, size).Center().

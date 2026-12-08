@@ -3927,9 +3927,7 @@ func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb
 							fg = pal.Text
 						}
 						if glass {
-							if active || hov || prs {
-								bui.GlassControlSurface(btn, hov, prs, active)
-							}
+							bui.GlassBareControlSurface(btn, hov, prs, active, !active)
 						} else {
 							bg := ui.Transparent
 							border := ui.Transparent
@@ -6179,19 +6177,20 @@ func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 			Height(buttonH).MinWidth(42).PaddingX(theme.Space4).
 			Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).Shrink(0).
 			Label(theme.Tr("适配画布", "Fit to view")))
-		if pctBtn.Hovered() || pctBtn.Pressed() {
-			if glassShell {
-				bui.GlassControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false)
-			} else {
-				pctBtn.Background(pal.Hover)
-			}
+		if glassShell {
+			bui.GlassBareControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false, true)
+		} else if pctBtn.Hovered() || pctBtn.Pressed() {
+			pctBtn.Background(pal.Hover)
 		}
 		bui.TooltipShortcut(c, pctBtn,
 			theme.Tr("点击适配画布（"+mmShortcutLabel("⌘⇧0", "Ctrl+Shift+0")+" 还原 100%）", "Click to fit ("+mmShortcutLabel("⌘⇧0", "Ctrl+Shift+0")+" 100%)"),
 			mmShortcutLabel("⌘0", "Ctrl+0"))
 		pctBtn.Children(func() {
-			ui.Text(c, fmt.Sprintf("%d%%", scalePct)).
-				FontSize(theme.FontMeta).FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
+			bui.ApplyUIFontFeatures(
+				ui.Text(c, fmt.Sprintf("%d%%", scalePct)).
+					FontSize(theme.FontMeta).FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine(),
+				"tnum",
+			)
 		})
 		if pctBtn.Clicked() {
 			st.FitCanvas()
