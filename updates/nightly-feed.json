@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T06:55:21.346Z",
-  "latest_version": "1.0.1055",
-  "latest_tag": "v1.0.1055",
+  "updated_at": "2026-12-08T07:32:33.440Z",
+  "latest_version": "1.0.1056",
+  "latest_tag": "v1.0.1056",
   "releases": [
+    {
+      "version": "1.0.1056",
+      "tag": "v1.0.1056",
+      "published_at": "2026-12-08T07:32:32Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1056",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "标签栏：支持将侧边栏笔记和外部文件拖到空白标签位，以标签页方式打开。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Tabs: Users can drag sidebar notes and external files into an empty tab slot to open them as tabs."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-macos-arm64.dmg",
+          "size": 25997991,
+          "sha256": "ec7b58a093309a10740077470cfdbb7fce0778d43d5b3a212b2d36cafab0fa7c"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-macos-x64.dmg",
+          "size": 28267981,
+          "sha256": "fd2f806196ca5f04bfd04e1abed1a71a2afa2110176b1563bb399648aa211e53"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-windows-x64-setup.exe",
+          "size": 23199043,
+          "sha256": "dec364fa237f812da588f1d9a4649a31190607b49b8e23f69b5622bd65a2eb45"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-linux-x64.deb",
+          "size": 18245570,
+          "sha256": "a00a2a609bf26e528d63d0c8a24c7c925eeea831917e3ead5c737e005d141c37"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-linux-x64.AppImage",
+          "size": 32913912,
+          "sha256": "d53fef091da856d4cf25c0a09dfd1a9ebb3d35772933733f9542cabb81b6ac7d"
+        }
+      ]
+    },
     {
       "version": "1.0.1055",
       "tag": "v1.0.1055",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1055/block-macos-arm64.dmg",
-          "size": 25981931,
-          "sha256": "47662dc18db5a14cbf39587cd8cf932de33e16b024dd4945ebbf34fb9b5362cb"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1055/block-macos-x64.dmg",
-          "size": 28251145,
-          "sha256": "d92e1c79fd6edf660440ac62141049f351219911c28cd94cacab7778e2db8ca1"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1055/block-windows-x64-setup.exe",
-          "size": 23187413,
-          "sha256": "5fa06ecb798ccc93d8ee2616d51ae477a604dda8de8f51049ae656c8935230e5"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1055/block-linux-x64.deb",
-          "size": 18234008,
-          "sha256": "eda6ba0c357721532494ff897362af9c9bfa57e47245d33378efc0693cce4ee0"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1055/block-linux-x64.AppImage",
-          "size": 32901624,
-          "sha256": "78b21f1967ab8c42493b96cbb637085aed70c319ff0f26eeddf2b1e8d0b6163a"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1054",
@@ -1910,37 +1937,6 @@
           "Import & Export: Theme specific decoration hooks and an export preview tool with examples for every built in block are now available."
         ],
         "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1006",
-      "tag": "v1.0.1006",
-      "published_at": "2026-12-02T08:27:02Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1006",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "导入导出：正式简报主题新增编号标题、信息栏和图号。"
-        ],
-        "improvements": [
-          "导入导出：Journal 标题和小标题的波浪线现在与文字等长。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Import & Export: Formal briefing documents can now use numbered headings, information bars, and figure numbers."
-        ],
-        "improvements": [
-          "Import & Export: Journal title and subtitle underlines now match the length of the text."
-        ],
         "fixes": [],
         "other": []
       },
