@@ -1,10 +1,82 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T08:58:21.953Z",
-  "latest_version": "1.0.1064",
-  "latest_tag": "v1.0.1064",
+  "updated_at": "2026-12-08T10:34:58.853Z",
+  "latest_version": "1.0.1065",
+  "latest_tag": "v1.0.1065",
   "releases": [
+    {
+      "version": "1.0.1065",
+      "tag": "v1.0.1065",
+      "published_at": "2026-12-08T10:34:58Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1065",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "导出：导出面板新增打印操作，可在 macOS、Linux 和 Windows 上使用原生 PDF 打印。",
+          "设置：新增系统设置区，可配置开机启动和关闭至托盘，也可清除全局快捷键。"
+        ],
+        "improvements": [
+          "权限：权限指引现在会链接到相应的系统设置，密钥提示会在 30 秒后超时。",
+          "AI 对话：Linux 现在可通过系统密钥提示解锁凭据，Unix 系统上的 AI 凭据也会加密保存。",
+          "文件关联：Windows 和 Linux 现在可注册 Block 的 URI 协议；代码格式关联仅在满足条件时启用。"
+        ],
+        "fixes": [
+          "搜索：Windows 和 Linux 上的浮动搜索窗口现在可以正确获得焦点。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Export: The export panel now includes a Print action with native PDF printing on macOS, Linux, and Windows.",
+          "Settings: A new system settings section lets you configure startup launch and closing to the tray, and clear global hotkeys."
+        ],
+        "improvements": [
+          "Permissions: Permission guidance now links to the relevant OS settings, and secret prompts time out after 30 seconds.",
+          "AI Chat: Linux can now unlock credentials through the system secret prompt, and AI credentials are encrypted on Unix systems.",
+          "File Associations: Windows and Linux can now register Block URI schemes, and code format associations are enabled only when the required conditions are met."
+        ],
+        "fixes": [
+          "Search: Floating search windows now receive focus correctly on Windows and Linux."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-macos-arm64.dmg",
+          "size": 26090923,
+          "sha256": "c7c25918a93e975c23cbe6c79fbd490f6ccd710758e3de4e87d5212c0eee7829"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-macos-x64.dmg",
+          "size": 28375145,
+          "sha256": "7962579a86dc24a5256d2a3d6002fab8dd0525fd06bbe6b539fef3964dfeb437"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-windows-x64-setup.exe",
+          "size": 23283665,
+          "sha256": "8e080607e284136a4de7d37739d4ee465850c2bae0b4d4f53c991251e6dfd95e"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-linux-x64.deb",
+          "size": 18317760,
+          "sha256": "4cf77a15993b54d35c2708e0b5ecbfff384490b7e6dd242ae1a71fc39568b4db"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-linux-x64.AppImage",
+          "size": 32991736,
+          "sha256": "33decf74b08e0ec6796ae1aedf83a4ff4c52d13da535232b37441c4d4d366858"
+        }
+      ]
+    },
     {
       "version": "1.0.1064",
       "tag": "v1.0.1064",
@@ -34,38 +106,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1064/block-macos-arm64.dmg",
-          "size": 26065546,
-          "sha256": "6cfe543f5f516d27cc3f3f276c0914f8879d82510c465266175bf28820aacc15"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1064/block-macos-x64.dmg",
-          "size": 28348611,
-          "sha256": "8b56b455c7f3cbdb09af4a74f0a4b1c8892edefee2e2b21192c7fadad91f102d"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1064/block-windows-x64-setup.exe",
-          "size": 23276000,
-          "sha256": "63f1b0821c9ec1066831266ed077cf1809223c8fd7958aa93f68f242246e8035"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1064/block-linux-x64.deb",
-          "size": 18290640,
-          "sha256": "a495209532c77875915fca945f5791cda84368be9a58b52f0f87bdc5b7d10b61"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1064/block-linux-x64.AppImage",
-          "size": 32967160,
-          "sha256": "fcf221d427adbad15f047d6a7c136fea8d15c5882f5736c0e3dfaeafdeca7eb1"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1063",
@@ -1720,43 +1761,6 @@
           "Interface: Removed the color band and divider line in the top titlebar of the mind map outline and similar views in glass mode."
         ],
         "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1015",
-      "tag": "v1.0.1015",
-      "published_at": "2026-12-02T16:25:04Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1015",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "侧边栏：筛选按钮不再显示状态圆点。"
-        ],
-        "fixes": [
-          "菜单与列表：毛玻璃背景不再遮挡文字，列表滑动时也不再出现不透明底色。",
-          "速记：顶栏皮肤不再遮挡按钮，导图链接列表也不再与毛玻璃背景撞色。"
-        ],
-        "other": [
-          "插件接口：Block 不再支持标题栏插件。"
-        ]
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "Sidebar: The filter button no longer displays a status dot."
-        ],
-        "fixes": [
-          "Menus and lists: Frosted glass backgrounds no longer obscure text or show an opaque fill while scrolling.",
-          "Quick Notes: The toolbar skin no longer covers buttons, and mind map link lists no longer clash with frosted glass backgrounds."
-        ],
-        "other": [
-          "Plugin API: Block no longer supports title bar plugins."
-        ]
       },
       "assets": []
     }
