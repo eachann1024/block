@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T08:31:50.598Z",
-  "latest_version": "1.0.1061",
-  "latest_tag": "v1.0.1061",
+  "updated_at": "2026-12-08T08:38:12.704Z",
+  "latest_version": "1.0.1062",
+  "latest_tag": "v1.0.1062",
   "releases": [
+    {
+      "version": "1.0.1062",
+      "tag": "v1.0.1062",
+      "published_at": "2026-12-08T08:38:11Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1062",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "视频播放器：播放按键始终控制播放，播放键采用两版新设计并加入彩蛋，视频标签页会跟随浅色或深色主题。"
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Video Player: Playback keys always control playback, the play button has two new designs with an Easter egg, and the video tab follows the light or dark theme."
+        ],
+        "improvements": [],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-macos-arm64.dmg",
+          "size": 26057250,
+          "sha256": "37ae7e305890277b4fbc52ed57ccb26a3a124683dc2f766b788e05327a4b83b6"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-macos-x64.dmg",
+          "size": 28344887,
+          "sha256": "75f593a1bef8d21cbff9e63375f26b1660cf5606b59f035e856df8d7fa8a1412"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-windows-x64-setup.exe",
+          "size": 23271642,
+          "sha256": "d6fa6f80fbd762796d73c03bdeeb4b0d8c9fa81c67f68b2a4f7756e481131ddb"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-linux-x64.deb",
+          "size": 18286988,
+          "sha256": "28792959f12b61d532ad69ce8485d9f37443932b01c762d1a26fa003b588efc4"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-linux-x64.AppImage",
+          "size": 32954872,
+          "sha256": "5127ee7e63a9e3304c5f021c022ceee716843748d1274a9edfe6bd3860239389"
+        }
+      ]
+    },
     {
       "version": "1.0.1061",
       "tag": "v1.0.1061",
@@ -34,38 +92,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1061/block-macos-arm64.dmg",
-          "size": 26046352,
-          "sha256": "acf7184570c880f870ca9a340503d8715a484f0b1453da9a4afb5de0d3d3cf6c"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1061/block-macos-x64.dmg",
-          "size": 28328393,
-          "sha256": "d18fe04336ebb6527d71dbbb6872288079795735fa4c84de2c8375b0c3c4951c"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1061/block-windows-x64-setup.exe",
-          "size": 23261019,
-          "sha256": "6c015cc0f6e291bd58b99052541c38c090e1246c86d4dda71692ebe50e004dd3"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1061/block-linux-x64.deb",
-          "size": 18285422,
-          "sha256": "c126892be579b38ed9631510b426fa21dd81587dfe3c322e06ecbe507e556ef2"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1061/block-linux-x64.AppImage",
-          "size": 32954872,
-          "sha256": "69b3ba5ff5a02259aa9364c47f3744cc4a66965d2866f55a789a75afd2e2d76e"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1060",
@@ -1739,37 +1766,6 @@
           "Mind Map & Export: Cached mind map layouts, prewarmed theme thumbnails, and debounced watermark updates."
         ],
         "fixes": [],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1012",
-      "tag": "v1.0.1012",
-      "published_at": "2026-12-02T14:20:00Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1012",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "AI 对话：会话发起满 1 小时且闲置 30 分钟后自动开启新会话。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "界面：为较宽的 CSV 和图片增加了横向滚动，改进了动态差异高度的展示，为保存菜单添加了保护检查，并修正了 AI 面板的边界范围。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "AI Chat: Automatically starts a new conversation after a session has lasted 1 hour and remained idle for 30 minutes."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Interface: Added horizontal scrolling for wide CSV files and images, improved dynamic diff height rendering, added a safeguard for the save menu, and fixed AI panel bounds."
-        ],
         "other": []
       },
       "assets": []
