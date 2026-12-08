@@ -17,12 +17,12 @@ import (
 func configureDetachedProcess(_ *exec.Cmd) {}
 
 const (
-	winCreateNoWindow       = 0x08000000
-	winDetachedProcess      = 0x00000008
-	winSWHide               = 0
-	winProcessSynchronize   = 0x00100000
-	winProcessTerminate     = 0x0001
-	winWaitTimeout          = 0x00000102
+	winCreateNoWindow     = 0x08000000
+	winDetachedProcess    = 0x00000008
+	winSWHide             = 0
+	winProcessSynchronize = 0x00100000
+	winProcessTerminate   = 0x0001
+	winWaitTimeout        = 0x00000102
 )
 
 var (
@@ -56,11 +56,260 @@ func stopWatcherProcess(pid int) {
 	_ = syscall.TerminateProcess(h, 0)
 }
 
+// isWindowsDeltaEligible reports whether the running Windows binary is a writable,
+// UAC-free per-user installation eligible for in-place delta executable replacement.
+func isWindowsDeltaEligible() (string, bool) {
+	_, needUAC := windowsUpdaterPlan()
+	if needUAC {
+		return "", false
+	}
+	exe, err := os.Executable()
+	if err != nil || strings.TrimSpace(exe) == "" {
+		return "", false
+	}
+	dir := cleanWinDir(filepath.Dir(exe))
+	if dir == "" || isWindowsMachineInstalledDir(dir) || isWindowsUnderProgramFiles(dir) || !canWriteWindowsDir(dir) {
+		return "", false
+	}
+	st, err := os.Stat(exe)
+	if err != nil || !st.Mode().IsRegular() {
+		return "", false
+	}
+	return exe, true
+}
+
+func windowsDeltaSwapScript(parentPID int, stage, stagedNew, targetExe, targetVersion, readyFile, preparedFile string) string {
+	return fmt.Sprintf("\xEF\xBB\xBF"+`$ErrorActionPreference = 'SilentlyContinue'
+$parentPid = %d
+$stage = '%s'
+$stagedNew = '%s'
+$targetExe = '%s'
+$targetVersion = '%s'
+$readyFile = '%s'
+$preparedFile = '%s'
+
+function Write-Log([string]$msg) {
+    $ts = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ssK')
+    Write-Output "$ts [delta-win.ps1] $msg"
+}
+
+function Write-UpdateError([string]$msg) {
+    Write-Log "ERROR $msg"
+    try {
+        New-Item -Path 'HKCU:\Software\Block' -Force -ErrorAction SilentlyContinue | Out-Null
+        Set-ItemProperty -Path 'HKCU:\Software\Block' -Name 'LastUpdateError' -Value $msg -Type String -ErrorAction SilentlyContinue
+    } catch {}
+}
+
+function Restore-OldExe([string]$oldPath, [string]$dstPath) {
+    for ($r = 0; $r -lt 20; $r++) {
+        try {
+            if (Test-Path -LiteralPath $dstPath) {
+                Remove-Item -LiteralPath $dstPath -Force -ErrorAction Stop
+            }
+            Move-Item -LiteralPath $oldPath -Destination $dstPath -Force -ErrorAction Stop
+            return $true
+        } catch {
+            Start-Sleep -Milliseconds 150
+        }
+    }
+    return $false
+}
+
+function Clear-StagedFiles([bool]$removeStaged) {
+    Remove-Item -LiteralPath $readyFile -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $preparedFile -Force -ErrorAction SilentlyContinue
+    if ($removeStaged) {
+        Remove-Item -LiteralPath $stagedNew -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Write-Log "armed parent_pid=$parentPid target=$targetExe version=$targetVersion"
+try { Wait-Process -Id $parentPid -ErrorAction SilentlyContinue } catch {}
+
+if (Test-Path -LiteralPath (Join-Path $stage 'cancel')) {
+    Write-Log "canceled before swap"
+    exit 0
+}
+$relaunch = Test-Path -LiteralPath (Join-Path $stage 'relaunch')
+if (-not (Test-Path -LiteralPath $stagedNew)) {
+    Clear-StagedFiles $false
+    if ($relaunch) {
+        Write-UpdateError "Incremental update failed: staged executable is missing"
+        try { Start-Process -FilePath $targetExe } catch {}
+        exit 1
+    }
+    Write-Log "staged file missing; exiting"
+    exit 0
+}
+
+$targetDir = Split-Path -Parent $targetExe
+$localNew = "$targetExe.new"
+$oldExe = "$targetExe.old"
+
+try {
+    Copy-Item -LiteralPath $stagedNew -Destination $localNew -Force -ErrorAction Stop
+} catch {
+    Clear-StagedFiles $true
+    Write-UpdateError "Incremental update failed: unable to stage new block.exe"
+    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
+    exit 1
+}
+
+$movedOld = $false
+for ($i = 0; $i -lt 60; $i++) {
+    try {
+        if (Test-Path -LiteralPath $oldExe) {
+            Remove-Item -LiteralPath $oldExe -Force -ErrorAction Stop
+        }
+        Move-Item -LiteralPath $targetExe -Destination $oldExe -Force -ErrorAction Stop
+        $movedOld = $true
+        break
+    } catch {
+        Start-Sleep -Milliseconds 250
+    }
+}
+if (-not $movedOld) {
+    Remove-Item -LiteralPath $localNew -Force -ErrorAction SilentlyContinue
+    Clear-StagedFiles $true
+    Write-UpdateError "Incremental update failed: unable to replace running block.exe"
+    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
+    exit 1
+}
+
+try {
+    Move-Item -LiteralPath $localNew -Destination $targetExe -Force -ErrorAction Stop
+} catch {
+    Remove-Item -LiteralPath $localNew -Force -ErrorAction SilentlyContinue
+    [void](Restore-OldExe $oldExe $targetExe)
+    Clear-StagedFiles $true
+    Write-UpdateError "Incremental update failed: unable to move new block.exe into place"
+    if ($relaunch) { try { Start-Process -FilePath $targetExe } catch {} }
+    exit 1
+}
+
+# Best-effort update of HKCU Uninstall DisplayVersion.
+try {
+    $normTargetDir = $targetDir.TrimEnd('\', '/').ToLowerInvariant()
+    $uninstRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path -LiteralPath $uninstRoot) {
+        Get-ChildItem -LiteralPath $uninstRoot -ErrorAction SilentlyContinue | ForEach-Object {
+            if ($_.PSChildName -eq 'Block' -or $_.PSChildName -like 'Block-*') {
+                $props = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+                if ($props -and $props.InstallLocation) {
+                    $loc = ([string]$props.InstallLocation).Trim().TrimEnd('\', '/').ToLowerInvariant()
+                    if ($loc -eq $normTargetDir) {
+                        Set-ItemProperty -LiteralPath $_.PSPath -Name 'DisplayVersion' -Value $targetVersion -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+        }
+    }
+} catch {}
+
+if ($relaunch) {
+    try {
+        $proc = Start-Process -FilePath $targetExe -WorkingDirectory $targetDir -PassThru -ErrorAction Stop
+        Start-Sleep -Milliseconds 1500
+        if ($proc.HasExited -and $proc.ExitCode -ne 0) {
+            throw "updated block.exe exited immediately with code $($proc.ExitCode)"
+        }
+    } catch {
+        Write-Log "WARN relaunch failed ($($_.Exception.Message)); rolling back"
+        [void](Restore-OldExe $oldExe $targetExe)
+        Clear-StagedFiles $true
+        Write-UpdateError "Incremental update failed to launch new version and rolled back"
+        try { Start-Process -FilePath $targetExe -WorkingDirectory $targetDir } catch {}
+        exit 1
+    }
+}
+
+Clear-StagedFiles $true
+Remove-Item -LiteralPath $oldExe -Force -ErrorAction SilentlyContinue
+Write-Log "delta update to v$targetVersion succeeded (relaunch=$relaunch)"
+`, parentPID,
+		escapePSString(stage),
+		escapePSString(stagedNew),
+		escapePSString(targetExe),
+		escapePSString(targetVersion),
+		escapePSString(readyFile),
+		escapePSString(preparedFile),
+	)
+}
+
+func startHiddenPowerShellScript(dataDir, stage, psScript string) (int, error) {
+	installLogPath := InstallLogFilePath(dataDir)
+	_ = os.MkdirAll(filepath.Dir(installLogPath), 0o755)
+	logFile, _ := os.OpenFile(installLogPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", psScript)
+	cmd.Dir = stage
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: winCreateNoWindow | winDetachedProcess,
+	}
+	if logFile != nil {
+		cmd.Stdout = logFile
+		cmd.Stderr = logFile
+		defer logFile.Close()
+	}
+	if err := cmd.Start(); err != nil {
+		return 0, err
+	}
+	pid := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	return pid, nil
+}
+
 // armWindowsExitUpdater starts a hidden detached PowerShell watcher for
 // UAC-free per-user installs so closing or force-killing Block still applies
 // the verified update silently without reopening the app.
 func armWindowsExitUpdater(dataDir string, rec *VerifiedRecord) (preparedStageRecord, error) {
-	if rec == nil || !rec.InPlace || !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".exe") {
+	if rec == nil || !rec.InPlace {
+		return preparedStageRecord{}, nil
+	}
+	if rec.ApplyMode == ApplyModeDeltaExe {
+		targetExe, ok := isWindowsDeltaEligible()
+		if !ok || filepath.Base(rec.ArchivePath) != deltaWindowsStagedName {
+			return preparedStageRecord{}, nil
+		}
+		stage := filepath.Join(updatesRoot(dataDir), "win-exit-stage")
+		if err := os.MkdirAll(stage, 0o700); err != nil {
+			return preparedStageRecord{}, err
+		}
+		_ = os.Remove(filepath.Join(stage, "cancel"))
+		_ = os.Remove(filepath.Join(stage, "relaunch"))
+
+		psScript := filepath.Join(stage, "watch.ps1")
+		body := windowsDeltaSwapScript(
+			os.Getpid(),
+			stage,
+			rec.ArchivePath,
+			targetExe,
+			rec.Version,
+			readyRecordPath(dataDir),
+			preparedRecordPath(dataDir),
+		)
+		if err := os.WriteFile(psScript, []byte(body), 0o600); err != nil {
+			return preparedStageRecord{}, err
+		}
+		watcherPID, err := startHiddenPowerShellScript(dataDir, stage, psScript)
+		if err != nil {
+			return preparedStageRecord{}, fmt.Errorf("failed to start windows delta exit updater: %w", err)
+		}
+		return preparedStageRecord{
+			Path:        stage,
+			Bundle:      rec.ArchivePath,
+			Version:     rec.Version,
+			ArchivePath: rec.ArchivePath,
+			SHA256:      rec.SHA256,
+			ApplyMode:   ApplyModeDeltaExe,
+			ParentPID:   os.Getpid(),
+			WatcherPID:  watcherPID,
+		}, nil
+	}
+
+	if !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".exe") {
 		return preparedStageRecord{}, nil
 	}
 	params, needUAC := windowsUpdaterPlan()
@@ -82,7 +331,7 @@ func armWindowsExitUpdater(dataDir string, rec *VerifiedRecord) (preparedStageRe
 	_ = os.Remove(filepath.Join(stage, "relaunch"))
 
 	psScript := filepath.Join(stage, "watch.ps1")
-	body := fmt.Sprintf(`$ErrorActionPreference = 'SilentlyContinue'
+	body := fmt.Sprintf("\xEF\xBB\xBF"+`$ErrorActionPreference = 'SilentlyContinue'
 $parentPid = %d
 $stage = '%s'
 $installer = '%s'
@@ -106,17 +355,10 @@ Start-Process -FilePath $installer -ArgumentList $silentArgs -WindowStyle Hidden
 		return preparedStageRecord{}, err
 	}
 
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", psScript)
-	cmd.Dir = stage
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: winCreateNoWindow | winDetachedProcess,
-	}
-	if err := cmd.Start(); err != nil {
+	watcherPID, err := startHiddenPowerShellScript(dataDir, stage, psScript)
+	if err != nil {
 		return preparedStageRecord{}, fmt.Errorf("failed to start windows exit updater: %w", err)
 	}
-	watcherPID := cmd.Process.Pid
-	_ = cmd.Process.Release()
 	return preparedStageRecord{
 		Path:        stage,
 		Bundle:      rec.ArchivePath,
@@ -126,6 +368,44 @@ Start-Process -FilePath $installer -ArgumentList $silentArgs -WindowStyle Hidden
 		ParentPID:   os.Getpid(),
 		WatcherPID:  watcherPID,
 	}, nil
+}
+
+// launchWindowsDeltaUpdater spawns a hidden detached PowerShell helper that waits for
+// the running Block PID to exit, atomically swaps block.exe with automatic rollback,
+// updates HKCU Uninstall DisplayVersion, and relaunches the updated binary.
+func launchWindowsDeltaUpdater(dataDir string, rec *VerifiedRecord) error {
+	if rec == nil || rec.ApplyMode != ApplyModeDeltaExe {
+		return fmt.Errorf("invalid Windows delta update record")
+	}
+	targetExe, ok := isWindowsDeltaEligible()
+	if !ok {
+		return fmt.Errorf("current Windows installation does not support in-place delta replacement")
+	}
+	stage := filepath.Join(updatesRoot(dataDir), "win-exit-stage")
+	if err := os.MkdirAll(stage, 0o700); err != nil {
+		return err
+	}
+	_ = os.Remove(filepath.Join(stage, "cancel"))
+	if err := os.WriteFile(filepath.Join(stage, "relaunch"), []byte("1\n"), 0o600); err != nil {
+		return err
+	}
+	psScript := filepath.Join(stage, "apply-delta.ps1")
+	body := windowsDeltaSwapScript(
+		os.Getpid(),
+		stage,
+		rec.ArchivePath,
+		targetExe,
+		rec.Version,
+		readyRecordPath(dataDir),
+		preparedRecordPath(dataDir),
+	)
+	if err := os.WriteFile(psScript, []byte(body), 0o600); err != nil {
+		return err
+	}
+	if _, err := startHiddenPowerShellScript(dataDir, stage, psScript); err != nil {
+		return fmt.Errorf("failed to launch windows delta updater: %w", err)
+	}
+	return nil
 }
 
 func escapePSString(s string) string {

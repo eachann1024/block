@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_ASSETS } from "./allowed-assets.mjs";
+import { isDeltaAsset, parseDeltaAssetName, RELEASE_ASSETS } from "./allowed-assets.mjs";
 import {
   compareVersions,
   fetchReleasePage,
@@ -14,10 +14,21 @@ import {
 export const FEED_PATH = resolve(ROOT, "updates/feed.json");
 export const NIGHTLY_FEED_PATH = resolve(ROOT, "updates/nightly-feed.json");
 export const MAX_FEED_RELEASES = 50;
+export const BPATCH_HEADER_SIZE = 80;
 
 const ASSET_ORDER = new Map(RELEASE_ASSETS.map((name, index) => [name, index]));
 const SHA256_DIGEST_RE = /^sha256:([0-9a-f]{64})$/i;
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/i;
+const VALID_DELTA_FORMATS = new Set(["bpatch-br-v1", "bpatch-xz-v1"]);
+const BPATCH_MAGIC = Buffer.from("BPATCH01", "ascii");
+const CODEC_TO_FORMAT = {
+  1: "bpatch-br-v1",
+  2: "bpatch-xz-v1",
+};
+const KIND_NAMES = {
+  1: "file",
+  2: "mac-bundle",
+};
 
 function emptyLangNotes() {
   return {
@@ -141,6 +152,318 @@ function extractSha256(asset, fallbackHashes = {}) {
   return "";
 }
 
+function getGithubToken() {
+  return (process.env.GH_TOKEN || process.env.GITHUB_TOKEN || "").trim();
+}
+
+export function parseBpatchHeader(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(input);
+  if (buf.length < BPATCH_HEADER_SIZE) {
+    throw new Error(`BPATCH01 header too short: got ${buf.length} bytes, need ${BPATCH_HEADER_SIZE}`);
+  }
+  if (!buf.subarray(0, 8).equals(BPATCH_MAGIC)) {
+    throw new Error(`Invalid BPATCH01 magic: ${buf.subarray(0, 8).toString("hex")}`);
+  }
+  const codec = buf.readUInt8(8);
+  const kind = buf.readUInt8(9);
+  const flags = buf.readUInt16BE(10);
+  const reserved = buf.readUInt32BE(12);
+  const format = CODEC_TO_FORMAT[codec];
+  if (!format) {
+    throw new Error(`Unsupported BPATCH01 codec: ${codec}`);
+  }
+  const kindName = KIND_NAMES[kind];
+  if (!kindName) {
+    throw new Error(`Unsupported BPATCH01 kind: ${kind}`);
+  }
+  const from_sha256 = buf.subarray(16, 48).toString("hex").toLowerCase();
+  const to_sha256 = buf.subarray(48, 80).toString("hex").toLowerCase();
+  return {
+    format,
+    codec,
+    kind,
+    kind_name: kindName,
+    flags,
+    reserved,
+    from_sha256,
+    to_sha256,
+  };
+}
+
+async function readFirstBytes(res, count) {
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    return Buffer.from(ab).subarray(0, count);
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < count) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        chunks.push(Buffer.from(value));
+        total += value.byteLength;
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+  return Buffer.concat(chunks, total).subarray(0, count);
+}
+
+export async function fetchRemoteBpatchHeader(asset, { repo = REPO, attempts = 3 } = {}) {
+  const token = getGithubToken();
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      let targetUrl = String(asset?.browser_download_url || "").trim();
+      let useAuth = false;
+
+      if (token && asset?.id) {
+        const apiUrl = `https://api.github.com/repos/${repo}/releases/assets/${asset.id}`;
+        const redirectRes = await fetch(apiUrl, {
+          headers: {
+            Accept: "application/octet-stream",
+            Authorization: `Bearer ${token}`,
+            "User-Agent": "block-release-feed",
+            "X-GitHub-Api-Version": "2022-11-28",
+          },
+          redirect: "manual",
+        });
+        if (redirectRes.status >= 300 && redirectRes.status < 400 && redirectRes.headers.get("location")) {
+          targetUrl = redirectRes.headers.get("location");
+          await redirectRes.body?.cancel?.().catch(() => {});
+          useAuth = false;
+        } else if (redirectRes.ok) {
+          const headBuf = await readFirstBytes(redirectRes, BPATCH_HEADER_SIZE);
+          return parseBpatchHeader(headBuf);
+        } else {
+          await redirectRes.body?.cancel?.().catch(() => {});
+        }
+      }
+
+      if (!targetUrl) {
+        throw new Error(`Delta asset ${asset?.name || "(unknown)"} has no downloadable URL`);
+      }
+
+      // 手动跟随重定向，确保跨主机跳转时不转发 GitHub Authorization 头。
+      let currentUrl = targetUrl;
+      let currentAuth = useAuth;
+      let response = null;
+      for (let hops = 0; hops < 6; hops += 1) {
+        const headers = {
+          Range: `bytes=0-${BPATCH_HEADER_SIZE - 1}`,
+          "User-Agent": "block-release-feed",
+        };
+        if (currentAuth && token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+        const res = await fetch(currentUrl, { headers, redirect: "manual" });
+        if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+          const nextUrl = new URL(res.headers.get("location"), currentUrl).toString();
+          await res.body?.cancel?.().catch(() => {});
+          const sameOrigin = new URL(nextUrl).origin === new URL(currentUrl).origin;
+          currentAuth = currentAuth && sameOrigin;
+          currentUrl = nextUrl;
+          continue;
+        }
+        response = res;
+        break;
+      }
+
+      if (!response) {
+        throw new Error(`Too many redirects fetching header for ${asset?.name}`);
+      }
+      if (response.status !== 206 && response.status !== 200) {
+        await response.body?.cancel?.().catch(() => {});
+        throw new Error(`HTTP ${response.status} fetching range header for ${asset?.name}`);
+      }
+      const headBuf = await readFirstBytes(response, BPATCH_HEADER_SIZE);
+      return parseBpatchHeader(headBuf);
+    } catch (err) {
+      lastError = err;
+      if (attempt < attempts) {
+        await new Promise((r) => setTimeout(r, 800 * attempt));
+      }
+    }
+  }
+  throw lastError;
+}
+
+function normalizeDeltaMeta(entry) {
+  if (!entry || typeof entry !== "object") return null;
+  const format = String(entry.format || "").trim();
+  const fromSha = String(entry.from_sha256 || "").trim().toLowerCase();
+  const toSha = String(entry.to_sha256 || "").trim().toLowerCase();
+  const sha256 = String(entry.sha256 || "").trim().toLowerCase();
+  if (!VALID_DELTA_FORMATS.has(format)) return null;
+  if (!SHA256_HEX_RE.test(fromSha) || !SHA256_HEX_RE.test(toSha)) return null;
+  return {
+    format,
+    from_sha256: fromSha,
+    to_sha256: toSha,
+    ...(SHA256_HEX_RE.test(sha256) ? { sha256 } : {}),
+    ...(typeof entry.kind === "number" ? { kind: entry.kind } : {}),
+  };
+}
+
+export function loadDeltaManifests(manifestsPath) {
+  const byName = new Map();
+  if (!manifestsPath) return byName;
+  const resolved = resolve(manifestsPath);
+  if (!existsSync(resolved)) return byName;
+
+  const files = [];
+  const st = statSync(resolved);
+  if (st.isFile()) {
+    files.push(resolved);
+  } else if (st.isDirectory()) {
+    for (const entry of readdirSync(resolved)) {
+      if (/^deltas-.*\.json$/i.test(entry)) {
+        files.push(join(resolved, entry));
+      }
+    }
+  }
+
+  for (const filePath of files.sort()) {
+    try {
+      const parsed = JSON.parse(readFileSync(filePath, "utf8"));
+      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.deltas) ? parsed.deltas : [];
+      for (const item of items) {
+        const name = String(item?.name || "").trim();
+        if (!isDeltaAsset(name)) continue;
+        const meta = normalizeDeltaMeta(item);
+        if (meta) byName.set(name, meta);
+      }
+    } catch (err) {
+      console.warn(`::warning title=update-feed::Failed to parse delta manifest ${filePath}: ${err?.message || err}`);
+    }
+  }
+  return byName;
+}
+
+export function loadCachedFeedDeltas(feedPaths = [NIGHTLY_FEED_PATH, FEED_PATH]) {
+  const byTag = new Map();
+  for (const feedPath of feedPaths) {
+    if (!feedPath || !existsSync(feedPath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(feedPath, "utf8"));
+      const releases = Array.isArray(parsed?.releases) ? parsed.releases : [];
+      for (const rel of releases) {
+        const tag = String(rel?.tag || "").trim();
+        const deltas = Array.isArray(rel?.deltas) ? rel.deltas : [];
+        if (!tag || deltas.length === 0) continue;
+        let tagMap = byTag.get(tag);
+        if (!tagMap) {
+          tagMap = new Map();
+          byTag.set(tag, tagMap);
+        }
+        for (const delta of deltas) {
+          const name = String(delta?.name || "").trim();
+          const sha256 = String(delta?.sha256 || "").trim().toLowerCase();
+          if (!isDeltaAsset(name) || !SHA256_HEX_RE.test(sha256)) continue;
+          const meta = normalizeDeltaMeta(delta);
+          if (meta && !tagMap.has(name)) {
+            tagMap.set(name, { ...meta, sha256 });
+          }
+        }
+      }
+    } catch {}
+  }
+  return byTag;
+}
+
+function headerKindMatchesTarget(kind, target) {
+  if (typeof kind !== "number") return true;
+  if (target.startsWith("macos-")) return kind === 2;
+  return kind === 1;
+}
+
+export async function resolveDeltaMetadataForRelease(
+  release,
+  {
+    repo = REPO,
+    fallbackHashes = {},
+    deltaManifestsDir = "",
+    existingFeedPaths = [NIGHTLY_FEED_PATH, FEED_PATH],
+    fetchHeader = fetchRemoteBpatchHeader,
+  } = {},
+) {
+  const tag = String(release?.tag_name || "").trim();
+  const version = versionFromTag(tag);
+  const rawAssets = Array.isArray(release?.assets) ? release.assets : [];
+  const deltaAssets = rawAssets.filter((a) => {
+    if (!a?.name || !isDeltaAsset(a.name)) return false;
+    const parsed = parseDeltaAssetName(a.name);
+    if (!parsed) return false;
+    if (version && (parsed.toVersion !== version || compareVersions(parsed.fromVersion, version) >= 0)) {
+      return false;
+    }
+    return Number(a.size) > 0;
+  });
+
+  const resolved = new Map();
+  if (deltaAssets.length === 0) return resolved;
+
+  const localManifests = loadDeltaManifests(deltaManifestsDir);
+  const cachedByTag = loadCachedFeedDeltas(existingFeedPaths);
+  const cachedForTag = cachedByTag.get(tag) || new Map();
+
+  const pendingRemote = [];
+  for (const asset of deltaAssets) {
+    const assetSha = extractSha256(asset, fallbackHashes);
+    if (!assetSha) continue;
+
+    // 1. 本地 --delta-manifests（发版时直接命中，0 额外请求）
+    const localMeta = localManifests.get(asset.name);
+    if (localMeta && (!localMeta.sha256 || localMeta.sha256 === assetSha)) {
+      resolved.set(asset.name, localMeta);
+      continue;
+    }
+
+    // 2. 现有 feed.json / nightly-feed.json 同 tag 同 name 同 sha256 缓存
+    const cachedMeta = cachedForTag.get(asset.name);
+    if (cachedMeta && cachedMeta.sha256 === assetSha) {
+      resolved.set(asset.name, cachedMeta);
+      continue;
+    }
+
+    // 3. 远端 HTTP Range: bytes=0-79 读取 BPATCH01 80 字节头
+    pendingRemote.push(asset);
+  }
+
+  const concurrency = 4;
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(concurrency, pendingRemote.length) }, async () => {
+    while (cursor < pendingRemote.length) {
+      const asset = pendingRemote[cursor++];
+      const parsedName = parseDeltaAssetName(asset.name);
+      try {
+        const header = await fetchHeader(asset, { repo });
+        if (!headerKindMatchesTarget(header.kind, parsedName.target)) {
+          console.warn(
+            `::warning title=update-feed::Skipping ${asset.name}: BPATCH01 kind=${header.kind} mismatches target ${parsedName.target}`,
+          );
+          continue;
+        }
+        const meta = normalizeDeltaMeta(header);
+        if (meta) {
+          resolved.set(asset.name, meta);
+        }
+      } catch (err) {
+        console.warn(
+          `::warning title=update-feed::Failed to read BPATCH01 header for ${asset.name}: ${err?.message || err}`,
+        );
+      }
+    }
+  });
+  await Promise.all(workers);
+
+  return resolved;
+}
+
 function formatLatestAssets(rawAssets, fallbackHashes) {
   if (!Array.isArray(rawAssets)) return [];
   return rawAssets
@@ -152,6 +475,58 @@ function formatLatestAssets(rawAssets, fallbackHashes) {
       sha256: extractSha256(asset, fallbackHashes),
     }))
     .sort((a, b) => ASSET_ORDER.get(a.name) - ASSET_ORDER.get(b.name));
+}
+
+function formatLatestDeltas(release, { repo, version, tag, formattedAssets, fallbackHashes, deltaMeta }) {
+  const rawAssets = Array.isArray(release?.assets) ? release.assets : [];
+  if (rawAssets.length === 0 || !deltaMeta || deltaMeta.size === 0) return [];
+
+  const fullSizeByAsset = new Map(
+    (formattedAssets || []).map((a) => [a.name, Number(a.size) || 0]),
+  );
+  const out = [];
+  for (const asset of rawAssets) {
+    if (!asset?.name || !isDeltaAsset(asset.name)) continue;
+    const parsed = parseDeltaAssetName(asset.name);
+    if (!parsed) continue;
+    if (parsed.toVersion !== version || compareVersions(parsed.fromVersion, version) >= 0) continue;
+
+    const sha256 = extractSha256(asset, fallbackHashes);
+    const size = Number(asset.size) || 0;
+    if (!sha256 || size <= 0) continue;
+
+    const fullSize = fullSizeByAsset.get(parsed.asset) || 0;
+    if (fullSize > 0 && size >= fullSize) continue;
+
+    const expectedUrl = `https://github.com/${repo}/releases/download/${tag}/${asset.name}`;
+    const downloadUrl = String(asset.browser_download_url || "").trim() || expectedUrl;
+    if (downloadUrl !== expectedUrl) continue;
+
+    const meta = deltaMeta.get(asset.name);
+    if (!meta || !VALID_DELTA_FORMATS.has(meta.format)) continue;
+    if (!SHA256_HEX_RE.test(meta.from_sha256) || !SHA256_HEX_RE.test(meta.to_sha256)) continue;
+    if (!headerKindMatchesTarget(meta.kind, parsed.target)) continue;
+
+    out.push({
+      asset: parsed.asset,
+      from_version: parsed.fromVersion,
+      from_sha256: meta.from_sha256,
+      to_sha256: meta.to_sha256,
+      format: meta.format,
+      name: asset.name,
+      browser_download_url: downloadUrl,
+      size,
+      sha256,
+    });
+  }
+
+  out.sort(
+    (a, b) =>
+      a.asset.localeCompare(b.asset)
+      || compareVersions(b.from_version, a.from_version)
+      || a.name.localeCompare(b.name),
+  );
+  return out;
 }
 
 function countTrustedAssets(release, fallbackHashes = {}, fallbackHashesTag = "") {
@@ -167,15 +542,9 @@ function releasePreferenceScore(release, version, fallbackHashes = {}, fallbackH
   return score;
 }
 
-export function buildFeedFromReleases(
+function selectSortedReleases(
   rawReleases,
-  {
-    repo = REPO,
-    updatedAt = new Date().toISOString(),
-    fallbackHashes = {},
-    fallbackHashesTag = "",
-    includePrerelease = false,
-  } = {},
+  { fallbackHashes = {}, fallbackHashesTag = "", includePrerelease = false } = {},
 ) {
   const byVersion = new Map();
   for (const release of rawReleases || []) {
@@ -192,9 +561,27 @@ export function buildFeedFromReleases(
     }
   }
 
-  const sorted = Array.from(byVersion.entries())
+  return Array.from(byVersion.entries())
     .sort(([a], [b]) => compareVersions(b, a))
     .slice(0, MAX_FEED_RELEASES);
+}
+
+export function buildFeedFromReleases(
+  rawReleases,
+  {
+    repo = REPO,
+    updatedAt = new Date().toISOString(),
+    fallbackHashes = {},
+    fallbackHashesTag = "",
+    includePrerelease = false,
+    deltaMetadataByTag = new Map(),
+  } = {},
+) {
+  const sorted = selectSortedReleases(rawReleases, {
+    fallbackHashes,
+    fallbackHashesTag,
+    includePrerelease,
+  });
 
   const coveredPlatforms = new Set();
   const releases = sorted.map(([version, release], index) => {
@@ -212,6 +599,18 @@ export function buildFeedFromReleases(
       keptAssets = formattedAssets.filter((a) => a.sha256 && !coveredPlatforms.has(a.name));
       for (const a of keptAssets) coveredPlatforms.add(a.name);
     }
+
+    const deltas = index === 0
+      ? formatLatestDeltas(release, {
+          repo,
+          version,
+          tag,
+          formattedAssets: keptAssets,
+          fallbackHashes: matchingFallbackHashes,
+          deltaMeta: deltaMetadataByTag.get(tag) || null,
+        })
+      : [];
+
     const entry = {
       version,
       tag,
@@ -226,6 +625,7 @@ export function buildFeedFromReleases(
       zh: parsed.zh,
       en: parsed.en,
       assets: keptAssets,
+      ...(deltas.length > 0 ? { deltas } : {}),
     };
     return entry;
   });
@@ -289,12 +689,14 @@ export function fetchGithubReleaseByTag(tag, repo = REPO) {
   return JSON.parse(raw);
 }
 
-export function syncFeedFromGithub({
+export async function syncFeedFromGithub({
   repo = REPO,
   outPath = FEED_PATH,
   write = true,
   tagRelease = null,
   fallbackHashes = {},
+  deltaManifestsDir = "",
+  existingFeedPaths = [NIGHTLY_FEED_PATH, FEED_PATH],
   updatedAt = new Date().toISOString(),
   includePrerelease = false,
 } = {}) {
@@ -305,12 +707,28 @@ export function syncFeedFromGithub({
     merged.unshift(tagRelease);
     releases.splice(0, releases.length, ...merged);
   }
+  const fallbackHashesTag = tagRelease?.tag_name || "";
+  const sorted = selectSortedReleases(releases, { fallbackHashes, fallbackHashesTag, includePrerelease });
+  const deltaMetadataByTag = new Map();
+  if (sorted.length > 0) {
+    const [, latestRelease] = sorted[0];
+    const latestTag = String(latestRelease.tag_name || "").trim();
+    const hashes = !fallbackHashesTag || latestTag === fallbackHashesTag ? fallbackHashes : {};
+    const meta = await resolveDeltaMetadataForRelease(latestRelease, {
+      repo,
+      fallbackHashes: hashes,
+      deltaManifestsDir,
+      existingFeedPaths,
+    });
+    deltaMetadataByTag.set(latestTag, meta);
+  }
   const feed = buildFeedFromReleases(releases, {
     repo,
     updatedAt,
     fallbackHashes,
-    fallbackHashesTag: tagRelease?.tag_name || "",
+    fallbackHashesTag,
     includePrerelease,
+    deltaMetadataByTag,
   });
   const json = formatFeedJson(feed);
   if (write) {
@@ -320,13 +738,15 @@ export function syncFeedFromGithub({
   return { feed, json };
 }
 
-export function syncBothFeedsFromGithub({
+export async function syncBothFeedsFromGithub({
   repo = REPO,
   stableOutPath = FEED_PATH,
   nightlyOutPath = NIGHTLY_FEED_PATH,
   write = true,
   tagRelease = null,
   fallbackHashes = {},
+  deltaManifestsDir = "",
+  existingFeedPaths = [NIGHTLY_FEED_PATH, FEED_PATH],
   updatedAt = new Date().toISOString(),
 } = {}) {
   const releases = fetchGithubReleases(repo, { includePrerelease: true, preserveStableTop: true });
@@ -335,20 +755,40 @@ export function syncBothFeedsFromGithub({
     merged.unshift(tagRelease);
     releases.splice(0, releases.length, ...merged);
   }
+  const fallbackHashesTag = tagRelease?.tag_name || "";
+  const deltaMetadataByTag = new Map();
+  for (const includePrerelease of [false, true]) {
+    const sorted = selectSortedReleases(releases, { fallbackHashes, fallbackHashesTag, includePrerelease });
+    if (sorted.length === 0) continue;
+    const [, latestRelease] = sorted[0];
+    const latestTag = String(latestRelease.tag_name || "").trim();
+    if (deltaMetadataByTag.has(latestTag)) continue;
+    const hashes = !fallbackHashesTag || latestTag === fallbackHashesTag ? fallbackHashes : {};
+    const meta = await resolveDeltaMetadataForRelease(latestRelease, {
+      repo,
+      fallbackHashes: hashes,
+      deltaManifestsDir,
+      existingFeedPaths,
+    });
+    deltaMetadataByTag.set(latestTag, meta);
+  }
+
   const stableFeed = buildFeedFromReleases(releases, {
     repo,
     updatedAt,
     fallbackHashes,
-    fallbackHashesTag: tagRelease?.tag_name || "",
+    fallbackHashesTag,
     includePrerelease: false,
+    deltaMetadataByTag,
   });
   const stableJson = formatFeedJson(stableFeed);
   const nightlyFeed = buildFeedFromReleases(releases, {
     repo,
     updatedAt,
     fallbackHashes,
-    fallbackHashesTag: tagRelease?.tag_name || "",
+    fallbackHashesTag,
     includePrerelease: true,
+    deltaMetadataByTag,
   });
   const nightlyJson = formatFeedJson(nightlyFeed);
   if (write) {
@@ -363,6 +803,14 @@ export function syncBothFeedsFromGithub({
   };
 }
 
+function readArgValue(args, flag) {
+  const eq = args.find((a) => a.startsWith(`${flag}=`));
+  if (eq) return eq.slice(flag.length + 1).trim();
+  const idx = args.indexOf(flag);
+  if (idx >= 0 && args[idx + 1]) return args[idx + 1].trim();
+  return "";
+}
+
 const isMain =
   import.meta.main ??
   (Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
@@ -370,16 +818,20 @@ const isMain =
 if (isMain) {
   const args = process.argv.slice(2);
   if (!args.includes("--sync-from-github")) {
-    console.error("Usage: node scripts/release/update-feed.mjs --sync-from-github [--channel stable|nightly|all] [--out <path>]");
+    console.error(
+      "Usage: node scripts/release/update-feed.mjs --sync-from-github [--channel stable|nightly|all] [--out <path>] [--delta-manifests <dir>]",
+    );
     process.exit(1);
   }
-  const outIdx = args.indexOf("--out");
-  const chIdx = args.indexOf("--channel");
-  const channel = chIdx >= 0 && args[chIdx + 1] ? args[chIdx + 1].trim().toLowerCase() : "all";
-  if (outIdx >= 0 && args[outIdx + 1]) {
-    const outPath = resolve(ROOT, args[outIdx + 1]);
+  const outArg = readArgValue(args, "--out");
+  const channel = (readArgValue(args, "--channel") || "all").toLowerCase();
+  const deltaManifestsArg = readArgValue(args, "--delta-manifests");
+  const deltaManifestsDir = deltaManifestsArg ? resolve(ROOT, deltaManifestsArg) : "";
+
+  if (outArg) {
+    const outPath = resolve(ROOT, outArg);
     const includePrerelease = channel === "nightly";
-    const { feed } = syncFeedFromGithub({ outPath, write: true, includePrerelease });
+    const { feed } = await syncFeedFromGithub({ outPath, write: true, includePrerelease, deltaManifestsDir });
     if (!existsSync(outPath)) {
       throw new Error(`Failed to write feed file: ${outPath}`);
     }
@@ -387,10 +839,10 @@ if (isMain) {
   } else if (channel === "stable" || channel === "nightly") {
     const includePrerelease = channel === "nightly";
     const outPath = includePrerelease ? NIGHTLY_FEED_PATH : FEED_PATH;
-    const { feed } = syncFeedFromGithub({ outPath, write: true, includePrerelease });
+    const { feed } = await syncFeedFromGithub({ outPath, write: true, includePrerelease, deltaManifestsDir });
     console.log(`Synced ${feed.releases.length} ${channel} releases to ${outPath} (latest: ${feed.latest_tag || "none"})`);
   } else {
-    const { stable, nightly } = syncBothFeedsFromGithub({ write: true });
+    const { stable, nightly } = await syncBothFeedsFromGithub({ write: true, deltaManifestsDir });
     console.log(
       `Synced ${stable.feed.releases.length} stable (${stable.feed.latest_tag || "none"}) and ${nightly.feed.releases.length} nightly (${nightly.feed.latest_tag || "none"}) releases.`,
     );

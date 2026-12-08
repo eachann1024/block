@@ -101,7 +101,7 @@ export function goRelease({ goos, goarch, outFile = releaseBinaryPath(goos, goar
     `-X block/internal/updater.BuildChannel=${channel}`,
     ...feedbackLdflags(ROOT),
   ];
-  run("go", ["build", `-ldflags=${ldflagParts.join(" ")}`, "-o", outFile, "./cmd/block"], {
+  run("go", ["build", "-trimpath", `-ldflags=${ldflagParts.join(" ")}`, "-o", outFile, "./cmd/block"], {
     env: {
       ...process.env,
       CGO_ENABLED: "0",

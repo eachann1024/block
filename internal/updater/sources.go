@@ -620,6 +620,18 @@ func parseFeedBytes(raw []byte, stableOnly bool) ([]ReleaseEntry, error) {
 			logWarn("check.feed_assets_rejected", "version", r.Version, "tag", r.Tag, "raw_assets", len(r.Assets))
 		}
 		r.Assets = filtered
+		if len(r.Deltas) > 0 {
+			filteredDeltas := make([]DeltaAsset, 0, len(r.Deltas))
+			for _, d := range r.Deltas {
+				if IsTrustedDeltaAsset(r.Tag, d) {
+					d.SHA256 = d.EffectiveSHA256()
+					d.FromSHA256 = normalizeSHA256Hex(d.FromSHA256)
+					d.ToSHA256 = normalizeSHA256Hex(d.ToSHA256)
+					filteredDeltas = append(filteredDeltas, d)
+				}
+			}
+			r.Deltas = filteredDeltas
+		}
 		out = append(out, r)
 	}
 	if len(out) == 0 {
@@ -709,9 +721,14 @@ func FetchReleaseByTag(ctx context.Context, tag string) (*ReleaseEntry, error) {
 
 // FetchReleaseByTagForChannel retrieves one authoritative published release directly from GitHub by exact tag.
 func FetchReleaseByTagForChannel(ctx context.Context, tag string, ch ReleaseChannel) (*ReleaseEntry, error) {
+	rel, _, err := fetchOfficialReleaseRawByTagForChannel(ctx, tag, ch)
+	return rel, err
+}
+
+func fetchOfficialReleaseRawByTagForChannel(ctx context.Context, tag string, ch ReleaseChannel) (*ReleaseEntry, []ReleaseAsset, error) {
 	cleanTag := strings.TrimSpace(tag)
 	if cleanTag == "" {
-		return nil, errReleaseNotFound
+		return nil, nil, errReleaseNotFound
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -719,7 +736,7 @@ func FetchReleaseByTagForChannel(ctx context.Context, tag string, ch ReleaseChan
 	endpoint := fmt.Sprintf("https://api.github.com/repos/%s/releases/tags/%s", PublicRepo, url.PathEscape(cleanTag))
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req.Header.Set("User-Agent", "Block-Updater/"+CurrentVersion())
 	req.Header.Set("Cache-Control", "no-cache")
@@ -733,39 +750,41 @@ func FetchReleaseByTagForChannel(ctx context.Context, tag string, ch ReleaseChan
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return nil, fmt.Errorf("%w: HTTP 404", errReleaseNotFound)
+		return nil, nil, fmt.Errorf("%w: HTTP 404", errReleaseNotFound)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFeedBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(raw) > maxFeedBytes {
-		return nil, errors.New("release metadata exceeds the size limit")
+		return nil, nil, errors.New("release metadata exceeds the size limit")
 	}
 	var item ghAPIRawRelease
 	if err := json.Unmarshal(raw, &item); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	stableOnly := NormalizeReleaseChannel(string(ch)) == ReleaseStable
 	if item.Draft || (stableOnly && item.Prerelease) {
-		return nil, fmt.Errorf("%w: release is not published for this channel", errReleaseRejected)
+		return nil, nil, fmt.Errorf("%w: release is not published for this channel", errReleaseRejected)
 	}
 	ver, parsedTag, _, ok := ParseReleaseTag(item.TagName)
 	if !ok {
-		return nil, fmt.Errorf("%w: release tag is invalid", errReleaseRejected)
+		return nil, nil, fmt.Errorf("%w: release tag is invalid", errReleaseRejected)
 	}
 	zh, en := ParseReleaseBody(item.Body)
 	filtered := make([]ReleaseAsset, 0, len(item.Assets))
+	rawAssets := make([]ReleaseAsset, 0, len(item.Assets))
 	for _, a := range item.Assets {
+		a.SHA256 = a.EffectiveSHA256()
+		rawAssets = append(rawAssets, a)
 		if IsTrustedReleaseAsset(a, parsedTag) {
-			a.SHA256 = a.EffectiveSHA256()
 			filtered = append(filtered, a)
 		}
 	}
@@ -787,7 +806,7 @@ func FetchReleaseByTagForChannel(ctx context.Context, tag string, ch ReleaseChan
 		Zh:          zh,
 		En:          en,
 		Assets:      filtered,
-	}, nil
+	}, rawAssets, nil
 }
 
 func summarizeChannelProbe(channel string, nodes []NodeProbe) ChannelProbe {

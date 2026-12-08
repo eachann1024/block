@@ -437,6 +437,7 @@ func (s *Service) readyAllowedForChannelLocked(rec *VerifiedRecord) bool {
 }
 
 func (s *Service) dropReadyLocked() {
+	prev := s.readyRecord
 	s.readyRecord = nil
 	if s.status == StatusReady {
 		s.status = StatusIdle
@@ -445,6 +446,7 @@ func (s *Service) dropReadyLocked() {
 		_ = os.Remove(readyRecordPath(s.cfg.DataDir))
 		discardPreparedStage(s.cfg.DataDir)
 	}
+	cleanupDeltaBundleStage(prev)
 }
 
 func (s *Service) currentReleaseChannel() ReleaseChannel {
@@ -1305,15 +1307,21 @@ func (s *Service) StartDownload() bool {
 				s.percent = 100
 				s.preparing = true
 				s.lastPhase = "prepare"
-			} else if s.totalBytes > 0 {
-				pct := int(dl * 100 / s.totalBytes)
-				if pct > 99 {
-					pct = 99
+			} else {
+				s.preparing = false
+				s.lastPhase = "download"
+				if s.totalBytes > 0 {
+					pct := int(dl * 100 / s.totalBytes)
+					if pct > 99 {
+						pct = 99
+					}
+					if pct < 0 {
+						pct = 0
+					}
+					s.percent = pct
+				} else {
+					s.percent = 0
 				}
-				if pct < 0 {
-					pct = 0
-				}
-				s.percent = pct
 			}
 			if ch != "" {
 				s.activeChannel = ch
@@ -1330,7 +1338,8 @@ func (s *Service) StartDownload() bool {
 		})
 		if err == nil && inPlace && rec != nil {
 			// Build the swap stage now (status still shows preparing) so restart is instant later.
-			_ = PrepareInstall(dataDir, rec, false)
+			// Delta records were just verified and materialized in downloadAndApplyDelta.
+			_ = PrepareInstall(dataDir, rec, rec.ApplyMode != ApplyModeFull)
 		}
 
 		var probeOtherChannel string
@@ -1438,6 +1447,7 @@ func (s *Service) InstallNow() {
 			if errors.Is(err, errStagedIntegrity) {
 				_ = os.Remove(readyRecordPath(dataDir))
 				discardPreparedStage(dataDir)
+				cleanupDeltaBundleStage(&rec)
 				s.readyRecord = nil
 				s.status = StatusError
 			} else if _, ok := os.Stat(rec.ArchivePath); ok == nil {
@@ -1446,6 +1456,7 @@ func (s *Service) InstallNow() {
 			} else {
 				_ = os.Remove(readyRecordPath(dataDir))
 				discardPreparedStage(dataDir)
+				cleanupDeltaBundleStage(&rec)
 				s.readyRecord = nil
 				s.status = StatusError
 			}

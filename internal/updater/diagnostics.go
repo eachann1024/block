@@ -273,6 +273,10 @@ var allowedUpdaterLogKV = map[string]bool{
 	"os":                  true,
 	"arch":                true,
 	"asset":               true,
+	"format":              true,
+	"apply_mode":          true,
+	"delta_bytes":         true,
+	"full_bytes":          true,
 }
 
 func isAllowedUpdaterEvent(event string) bool {
@@ -392,7 +396,7 @@ func SanitizeUpdaterLogLine(line, dataDir string) string {
 		case allowedUpdaterLogKV[k]:
 			cleanVal := strings.TrimSpace(v)
 			if k == "asset" {
-				if !allowlistedInstallers[cleanVal] {
+				if !allowlistedInstallers[cleanVal] && !isDeltaAssetName(cleanVal) {
 					cleanVal = "<asset>"
 				}
 			} else if !isSafeScalarToken(cleanVal) {

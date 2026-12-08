@@ -56,23 +56,50 @@ type ReleaseAsset struct {
 	Digest      string `json:"digest,omitempty"`
 }
 
+func normalizeSHA256Hex(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if len(s) != 64 {
+		return ""
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return ""
+		}
+	}
+	return s
+}
+
 // EffectiveSHA256 returns the lowercase 64-character hex SHA-256 digest if present.
 func (a ReleaseAsset) EffectiveSHA256() string {
 	raw := strings.TrimSpace(a.SHA256)
 	if raw == "" {
 		raw = strings.TrimPrefix(strings.TrimSpace(a.Digest), "sha256:")
 	}
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	if len(raw) != 64 {
-		return ""
+	return normalizeSHA256Hex(raw)
+}
+
+// DeltaAsset describes one incremental binary patch attached to a release.
+type DeltaAsset struct {
+	Asset       string `json:"asset"`
+	FromVersion string `json:"from_version"`
+	FromSHA256  string `json:"from_sha256"`
+	ToSHA256    string `json:"to_sha256"`
+	Format      string `json:"format"`
+	Name        string `json:"name"`
+	DownloadURL string `json:"browser_download_url"`
+	Size        int64  `json:"size,omitempty"`
+	SHA256      string `json:"sha256,omitempty"`
+	Digest      string `json:"digest,omitempty"`
+}
+
+// EffectiveSHA256 returns the lowercase 64-character hex SHA-256 digest of the delta patch file.
+func (d DeltaAsset) EffectiveSHA256() string {
+	raw := strings.TrimSpace(d.SHA256)
+	if raw == "" {
+		raw = strings.TrimPrefix(strings.TrimSpace(d.Digest), "sha256:")
 	}
-	for i := 0; i < len(raw); i++ {
-		c := raw[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return ""
-		}
-	}
-	return raw
+	return normalizeSHA256Hex(raw)
 }
 
 // ReleaseEntry represents one published version in updates/feed.json or GitHub Releases.
@@ -86,6 +113,7 @@ type ReleaseEntry struct {
 	Zh          LocalizedNotes `json:"zh"`
 	En          LocalizedNotes `json:"en"`
 	Assets      []ReleaseAsset `json:"assets,omitempty"`
+	Deltas      []DeltaAsset   `json:"deltas,omitempty"`
 }
 
 // IsNightly reports whether this release entry is marked as a nightly prerelease.

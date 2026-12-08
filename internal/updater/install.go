@@ -57,6 +57,10 @@ type VerifiedRecord struct {
 	Channel        string         `json:"channel,omitempty"`
 	ReleaseChannel ReleaseChannel `json:"release_channel,omitempty"`
 	InPlace        bool           `json:"in_place"`
+	ApplyMode      string         `json:"apply_mode,omitempty"`
+	DeltaAssetName string         `json:"delta_asset_name,omitempty"`
+	DeltaSHA256    string         `json:"delta_sha256,omitempty"`
+	TargetSHA256   string         `json:"target_sha256,omitempty"`
 }
 
 // EffectiveReleaseChannel returns the normalized release channel associated with this staged record.
@@ -90,6 +94,7 @@ type preparedStageRecord struct {
 	Version     string `json:"version"`
 	ArchivePath string `json:"archive_path"`
 	SHA256      string `json:"sha256"`
+	ApplyMode   string `json:"apply_mode,omitempty"`
 	ParentPID   int    `json:"parent_pid,omitempty"`
 	WatcherPID  int    `json:"watcher_pid,omitempty"`
 }
@@ -156,7 +161,7 @@ func isPreparedWatcherActive(p preparedStageRecord) bool {
 // usablePreparedStage returns a prepared stage matching rec and the running app, if still intact.
 func usablePreparedStage(dataDir string, rec *VerifiedRecord) (preparedStageRecord, bool) {
 	p, ok := readPreparedStage(dataDir)
-	if !ok || rec == nil || p.Version != rec.Version || p.ArchivePath != rec.ArchivePath || p.SHA256 != rec.SHA256 {
+	if !ok || rec == nil || p.Version != rec.Version || p.ArchivePath != rec.ArchivePath || p.SHA256 != rec.SHA256 || p.ApplyMode != rec.ApplyMode {
 		return p, false
 	}
 	switch runtime.GOOS {
@@ -183,6 +188,9 @@ func usablePreparedStage(dataDir string, rec *VerifiedRecord) (preparedStageReco
 		return p, true
 	case "windows":
 		if p.Bundle != rec.ArchivePath {
+			return p, false
+		}
+		if st, err := os.Stat(rec.ArchivePath); err != nil || !st.Mode().IsRegular() {
 			return p, false
 		}
 		if st, err := os.Lstat(filepath.Join(p.Path, "watch.ps1")); err != nil || !st.Mode().IsRegular() {
@@ -295,19 +303,29 @@ func PrepareInstall(dataDir string, rec *VerifiedRecord, alreadyVerified bool) e
 
 	switch runtime.GOOS {
 	case "darwin":
-		bundle, stage, err := buildMacStage(rec, false)
+		var bundle, stage string
+		var err error
+		if rec.ApplyMode == ApplyModeDeltaBundle {
+			bundle, stage, err = reuseMacDeltaStage(rec)
+		} else {
+			bundle, stage, err = buildMacStage(rec, false)
+		}
 		if err != nil {
 			logWarn("prepare.failed", "version", rec.Version, "err", err)
 			return err
 		}
-		discardPreparedStage(dataDir)
-		p := preparedStageRecord{Path: stage, Bundle: bundle, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256}
+		if prev, ok := readPreparedStage(dataDir); ok && filepath.Clean(prev.Path) != filepath.Clean(stage) {
+			discardPreparedStage(dataDir)
+		}
+		p := preparedStageRecord{Path: stage, Bundle: bundle, Version: rec.Version, ArchivePath: rec.ArchivePath, SHA256: rec.SHA256, ApplyMode: rec.ApplyMode}
 		if err := writePreparedStage(dataDir, p); err != nil {
-			_ = os.RemoveAll(stage)
+			if rec.ApplyMode != ApplyModeDeltaBundle {
+				_ = os.RemoveAll(stage)
+			}
 			return err
 		}
 		_, _ = armUnixStageWatcher(dataDir, p)
-		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "elapsed_ms", time.Since(start).Milliseconds())
+		logInfo("prepare.ok", "version", rec.Version, "stage", stage, "apply_mode", rec.ApplyMode, "elapsed_ms", time.Since(start).Milliseconds())
 		return nil
 
 	case "linux":
@@ -560,6 +578,32 @@ func downloadAndStageInternal(
 		logError("download.untrusted_metadata", "version", entry.Version, "asset", asset.Name)
 		return nil, nil, errors.New("release asset metadata is invalid")
 	}
+
+	// Attempt zero-traffic local preflight + incremental delta update first;
+	// on any non-cancellation failure, silently clean up and fall back to full download.
+	if inPlace {
+		if sel, skipReason := selectDeltaForDownload(entry, asset, CurrentVersion()); sel != nil {
+			rec, deltaErr := downloadAndApplyDelta(ctx, dataDir, entry, asset, sel, mode, mirrorHint, githubHint, onProgress, commitGuard...)
+			if deltaErr == nil {
+				return rec, nil, nil
+			}
+			if errors.Is(deltaErr, context.Canceled) {
+				logInfo("download.cancelled", "version", entry.Version, "asset", sel.Delta.Name)
+				return nil, nil, context.Canceled
+			}
+			logWarn("download.delta_fallback",
+				"version", entry.Version,
+				"asset", sel.Delta.Name,
+				"reason", sanitizeDiagString(deltaErr.Error(), dataDir),
+			)
+			if onProgress != nil {
+				onProgress(0, asset.Size, 0, "", false)
+			}
+		} else if skipReason != "" && len(entry.Deltas) > 0 {
+			logInfo("download.delta_skipped", "version", entry.Version, "asset", asset.Name, "reason", skipReason)
+		}
+	}
+
 	cands := CandidateAssetURLsRouted(asset.DownloadURL, mode, mirrorHint, githubHint)
 	if len(cands) == 0 {
 		logError("download.untrusted_url", "version", entry.Version, "url", asset.DownloadURL)
@@ -1069,12 +1113,30 @@ func acknowledgeStartupAndClean(dataDir, runningVersion, lastUpdatedFrom string)
 		}
 	}
 
+	if runtime.GOOS == "windows" {
+		for _, candidate := range []string{resolvedExe, exe} {
+			cleanExe := filepath.Clean(strings.TrimSpace(candidate))
+			if cleanExe == "" || cleanExe == "." {
+				continue
+			}
+			for _, suffix := range []string{".old", ".new"} {
+				rem := cleanExe + suffix
+				if _, err := os.Stat(rem); err == nil {
+					if rErr := os.Remove(rem); rErr == nil {
+						logInfo("startup.cleaned_windows_delta_backup", "file", filepath.Base(rem))
+					}
+				}
+			}
+		}
+	}
+
 	var keepVer string
 	if raw, err := os.ReadFile(readyRecordPath(dataDir)); err == nil {
 		var rec VerifiedRecord
 		if json.Unmarshal(raw, &rec) == nil && CompareVersion(rec.Version, runningVersion) > 0 {
 			keepVer = rec.Version
 		} else {
+			cleanupDeltaBundleStage(&rec)
 			_ = os.Remove(readyRecordPath(dataDir))
 		}
 	}
@@ -1124,6 +1186,11 @@ func RestoreReadyForChannel(dataDir, runningVersion string, ch ReleaseChannel) (
 	relCh := NormalizeReleaseChannel(string(ch))
 	if err := validateReadyFromOfficialSourceForChannel(dataDir, runningVersion, &rec, relCh); err != nil {
 		logWarn("restore.untrusted_update", "err", err)
+		if errors.Is(err, errStagedIntegrity) {
+			_ = os.Remove(readyRecordPath(dataDir))
+			discardPreparedStage(dataDir)
+			cleanupDeltaBundleStage(&rec)
+		}
 		return nil, false
 	}
 	logInfo("restore.ready_ok", "version", rec.Version, "archive", rec.ArchivePath)
@@ -1170,6 +1237,9 @@ func validateReadyFromOfficialSourceForChannel(dataDir, runningVersion string, r
 	asset := ReleaseAsset{Name: rec.AssetName, DownloadURL: rec.DownloadURL, SHA256: rec.SHA256}
 	if !rec.InPlace || !IsTrustedReleaseAsset(asset, rec.Tag) {
 		return fmt.Errorf("%w: staged update metadata is invalid", errStagedIntegrity)
+	}
+	if rec.ApplyMode != ApplyModeFull {
+		return validateDeltaReadyFromOfficialSourceForChannel(dataDir, rec, relCh)
 	}
 	expected := filepath.Join(updatesRoot(dataDir), rec.Version, rec.AssetName)
 	if filepath.Clean(rec.ArchivePath) != expected {
@@ -1558,6 +1628,13 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 				return err
 			}
 			logInfo("install.prepared_stage", "stage", stage)
+		} else if rec.ApplyMode == ApplyModeDeltaBundle {
+			var err error
+			if bundle, stage, err = reuseMacDeltaStage(rec); err != nil {
+				return err
+			}
+			_ = os.Remove(preparedRecordPath(dataDir))
+			logInfo("install.delta_bundle_stage", "stage", stage)
 		} else {
 			var err error
 			if bundle, stage, err = buildMacStage(rec, isEn); err != nil {
@@ -1661,6 +1738,37 @@ func InstallReady(dataDir string, rec *VerifiedRecord, isEn bool, flushBeforeQui
 		return err
 
 	case "windows":
+		if rec.ApplyMode == ApplyModeDeltaExe {
+			if filepath.Base(rec.ArchivePath) != deltaWindowsStagedName {
+				return errors.New("invalid Windows delta update file")
+			}
+			if flushBeforeQuit != nil {
+				if err := flushBeforeQuit(); err != nil {
+					return fmt.Errorf("cannot save changes before updating: %w", err)
+				}
+			}
+			if fastPath && isPreparedWatcherActive(prepared) {
+				return quitApp(func() error {
+					if err := os.WriteFile(filepath.Join(prepared.Path, "relaunch"), []byte("1\n"), 0o600); err != nil {
+						return err
+					}
+					_ = os.Remove(preparedRecordPath(dataDir))
+					logInfo("install.watcher_signaled_relaunch", "watcher_pid", prepared.WatcherPID, "stage", prepared.Path)
+					return nil
+				})
+			}
+			if fastPath {
+				disarmPreparedStage(prepared)
+				_ = os.Remove(preparedRecordPath(dataDir))
+			}
+			if err := launchWindowsDeltaUpdater(dataDir, rec); err != nil {
+				logError("install.windows_delta_launch_failed", "err", err)
+				return err
+			}
+			logInfo("install.windows_delta_launched", "path", rec.ArchivePath)
+			return quitApp(func() error { return nil })
+		}
+
 		if !strings.HasSuffix(strings.ToLower(rec.ArchivePath), ".exe") {
 			return errors.New("invalid Windows installer")
 		}
@@ -1773,6 +1881,38 @@ func buildMacStage(rec *VerifiedRecord, isEn bool) (bundle, stage string, err er
 	if err := os.WriteFile(scriptPath, []byte(macSwapInstallerScript), 0o700); err != nil {
 		_ = os.RemoveAll(stage)
 		logError("install.write_script_failed", "err", err)
+		return "", "", err
+	}
+	return bundle, stage, nil
+}
+
+// reuseMacDeltaStage validates and arms an already-materialized macOS delta stage directory
+// (skipping DMG hdiutil attach and ditto) so it flows into macSwapInstallerScript directly.
+func reuseMacDeltaStage(rec *VerifiedRecord) (bundle, stage string, err error) {
+	bundle, err = installedMacBundle()
+	if err != nil {
+		return "", "", err
+	}
+	if livesInUpdateStage(bundle) || strings.Contains(bundle, "/AppTranslocation/") || strings.HasPrefix(bundle, "/Volumes/") {
+		return "", "", errors.New("cannot apply macOS delta update from read-only or staged bundle")
+	}
+	cleanArchive := filepath.Clean(rec.ArchivePath)
+	stage = filepath.Dir(cleanArchive)
+	if filepath.Base(cleanArchive) != "next.bundle" ||
+		filepath.Dir(stage) != filepath.Dir(bundle) ||
+		!stageDirPattern.MatchString(filepath.Base(stage)) {
+		return "", "", fmt.Errorf("%w: invalid macOS delta stage path", errStagedIntegrity)
+	}
+	stageInfo, err := os.Lstat(stage)
+	if err != nil || !stageInfo.IsDir() || stageInfo.Mode()&os.ModeSymlink != 0 {
+		return "", "", fmt.Errorf("%w: invalid macOS delta stage directory", errStagedIntegrity)
+	}
+	st, err := os.Lstat(cleanArchive)
+	if err != nil || !st.IsDir() || st.Mode()&os.ModeSymlink != 0 {
+		return "", "", fmt.Errorf("%w: staged macOS delta bundle is missing", errStagedIntegrity)
+	}
+	scriptPath := filepath.Join(stage, "install.sh")
+	if err := os.WriteFile(scriptPath, []byte(macSwapInstallerScript), 0o700); err != nil {
 		return "", "", err
 	}
 	return bundle, stage, nil

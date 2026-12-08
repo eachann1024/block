@@ -2,7 +2,14 @@ import assert from "node:assert/strict";
 import { appendFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { RELEASE_ASSETS } from "./allowed-assets.mjs";
+import {
+  DELTA_TARGET_ASSETS,
+  deltaAssetName,
+  isAllowedReleaseAsset,
+  isDeltaAsset,
+  RELEASE_ASSETS,
+} from "./allowed-assets.mjs";
+import { windowsInstallerChangedSince } from "./generate-deltas.mjs";
 import {
   buildFeedsForTag,
   fetchReleaseById,
@@ -53,9 +60,17 @@ function parseArgs(argv) {
 
 async function verifyCandidateAssets(release) {
   const remoteAssets = Array.isArray(release?.assets) ? release.assets : [];
-  if (remoteAssets.length !== RELEASE_ASSETS.length) {
-    return { ok: false, reason: `附件数量为 ${remoteAssets.length}，期望 ${RELEASE_ASSETS.length}` };
+  const seen = new Set();
+  for (const asset of remoteAssets) {
+    if (!asset?.name || !isAllowedReleaseAsset(asset.name)) {
+      return { ok: false, reason: `存在允许名单外的附件 ${asset?.name || "(空)"}` };
+    }
+    if (seen.has(asset.name)) {
+      return { ok: false, reason: `存在重复附件 ${asset.name}` };
+    }
+    seen.add(asset.name);
   }
+
   const fallbackHashes = {};
   for (const name of RELEASE_ASSETS) {
     const matches = remoteAssets.filter((a) => a?.name === name);
@@ -78,7 +93,67 @@ async function verifyCandidateAssets(release) {
       return { ok: false, reason: `安装包 ${name} 缺少摘要信息` };
     }
   }
+
+  for (const asset of remoteAssets) {
+    if (!isDeltaAsset(asset.name)) continue;
+    if (asset.state !== "uploaded" || !(Number(asset.size) > 0)) {
+      return { ok: false, reason: `增量补丁 ${asset.name} 未上传完成` };
+    }
+    if (asset.digest && /^sha256:[0-9a-f]{64}$/i.test(asset.digest.trim())) {
+      fallbackHashes[asset.name] = asset.digest.trim().slice("sha256:".length).toLowerCase();
+    } else if (asset.id) {
+      const hex = await sha256RemoteAsset(asset.id);
+      if (/^[0-9a-f]{64}$/i.test(hex)) {
+        fallbackHashes[asset.name] = hex.toLowerCase();
+      }
+    }
+  }
+
   return { ok: true, fallbackHashes };
+}
+
+async function detectMissingStableDeltas(targetRelease, prevStableRelease, targetVersion) {
+  const empty = { missingLinuxWin: [], missingMacos: [] };
+  if (!prevStableRelease?.tag_name) return empty;
+  const prevVersion = versionFromTag(prevStableRelease.tag_name);
+  if (!prevVersion || compareVersions(prevVersion, targetVersion) >= 0) return empty;
+
+  let prevFull = prevStableRelease;
+  if (!Array.isArray(prevFull.assets) && prevFull.id) {
+    try {
+      prevFull = fetchReleaseById(prevFull.id);
+    } catch {}
+  }
+  const prevAssetNames = new Set(
+    (Array.isArray(prevFull?.assets) ? prevFull.assets : [])
+      .filter((a) => a?.name && (!a.state || a.state === "uploaded") && Number(a.size) > 0)
+      .map((a) => a.name),
+  );
+  const targetAssetNames = new Set(
+    (Array.isArray(targetRelease?.assets) ? targetRelease.assets : [])
+      .filter((a) => a?.name && (!a.state || a.state === "uploaded") && Number(a.size) > 0)
+      .map((a) => a.name),
+  );
+
+  const missingLinuxWin = [];
+  const missingMacos = [];
+  for (const [target, installerName] of Object.entries(DELTA_TARGET_ASSETS)) {
+    if (prevAssetNames.size > 0 && !prevAssetNames.has(installerName)) continue;
+    const expectedDelta = deltaAssetName({ target, fromVersion: prevVersion, toVersion: targetVersion });
+    if (targetAssetNames.has(expectedDelta)) continue;
+    if (target === "windows-x64") {
+      const guard = await windowsInstallerChangedSince(prevStableRelease.tag_name, {
+        headRef: targetRelease.tag_name || "HEAD",
+      });
+      if (guard.changed) continue;
+    }
+    if (target.startsWith("macos-")) {
+      missingMacos.push(target);
+    } else {
+      missingLinuxWin.push(target);
+    }
+  }
+  return { missingLinuxWin, missingMacos };
 }
 
 function inspectCommitHealth(commit) {
@@ -367,16 +442,17 @@ async function main() {
   }
 
   // 写入前重新读取远端：若期间已有更高的稳定版发布，放弃本次升稳，避免把官网下载指针退回旧版。
-  const freshStableVer = getReleases()
+  const freshStables = getReleases()
     .filter((r) => r && !r.draft && !r.prerelease && versionFromTag(r.tag_name))
-    .map((r) => versionFromTag(r.tag_name))
-    .sort(compareVersions)
-    .at(-1) || null;
+    .sort((a, b) => compareVersions(versionFromTag(a.tag_name), versionFromTag(b.tag_name)));
+  const freshLatestStable = freshStables.at(-1) || null;
+  const freshStableVer = freshLatestStable ? versionFromTag(freshLatestStable.tag_name) : null;
   if (freshStableVer && compareVersions(freshStableVer, version) >= 0) {
     summary(`期间已发布稳定版 v${freshStableVer}，不再升级 ${tag}。`);
     writeOutputs({ promoted: "no", release_tag: `v${freshStableVer}`, version: freshStableVer });
     return;
   }
+  const prevStableForDelta = freshLatestStable || latestStable;
 
   const promotedRelease = JSON.parse(
     gh(
@@ -392,14 +468,40 @@ async function main() {
   );
   assert.equal(promotedRelease.prerelease, false, `Failed to clear prerelease flag on ${tag}`);
 
-  writebackVersionCommit(version, tag, {
+  await writebackVersionCommit(version, tag, {
     sourceCommit: commit,
     subject: `chore(release): ${tag} (stable)`,
     buildFeeds: () => buildFeedsForTag(tag, fallbackHashes),
   });
 
-  writeOutputs({ promoted: "yes", release_tag: tag, version });
-  summary(`已将每日版 ${tag} 升为稳定版（上一稳定版：${latestStable?.tag_name || "无"}）。`);
+  let missingLinuxWin = [];
+  let missingMacos = [];
+  try {
+    ({ missingLinuxWin, missingMacos } = await detectMissingStableDeltas(
+      promotedRelease,
+      prevStableForDelta,
+      version,
+    ));
+  } catch (err) {
+    console.warn(`::warning title=promote-stable::Failed to inspect missing deltas: ${err?.message || err}`);
+  }
+
+  writeOutputs({
+    promoted: "yes",
+    release_tag: tag,
+    version,
+    prev_stable_tag: prevStableForDelta?.tag_name || "",
+    need_backfill_linux_win: missingLinuxWin.length > 0 ? "yes" : "no",
+    need_backfill_macos: missingMacos.length > 0 ? "yes" : "no",
+    missing_linux_win_targets: missingLinuxWin.join(","),
+    missing_macos_targets: missingMacos.join(","),
+  });
+  summary(`已将每日版 ${tag} 升为稳定版（上一稳定版：${prevStableForDelta?.tag_name || "无"}）。`);
+  if (missingLinuxWin.length > 0 || missingMacos.length > 0) {
+    summary(
+      `检测到缺少从 ${prevStableForDelta?.tag_name} 到 ${tag} 的增量补丁（Linux/Windows: ${missingLinuxWin.join(", ") || "无"}；macOS: ${missingMacos.join(", ") || "无"}），将按需补齐并刷新 feed。`,
+    );
+  }
 }
 
 const isMain =

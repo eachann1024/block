@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// 唯一名单：GitHub Release 只放这 5 个安装包。不要 Windows ARM、Linux arm64、rpm、校验和、压缩包或 blockmap。
-// The only GitHub Release assets are these 5 installers.
+// 唯一名单：GitHub Release 必须包含这 5 个全量安装包，且只允许额外附带符合精确命名规范的 .bpatch 增量补丁。
+// Required GitHub Release assets are these 5 installers; only allowlisted .bpatch delta patches may accompany them.
 export const INSTALLERS = [
   "block-macos-arm64.dmg",
   "block-macos-x64.dmg",
@@ -13,8 +13,44 @@ export const INSTALLERS = [
 
 export const RELEASE_ASSETS = [...INSTALLERS];
 
+export const DELTA_TARGET_ASSETS = {
+  "macos-arm64": "block-macos-arm64.dmg",
+  "macos-x64": "block-macos-x64.dmg",
+  "windows-x64": "block-windows-x64-setup.exe",
+  "linux-x64": "block-linux-x64.AppImage",
+};
+
+export const DELTA_ASSET_RE =
+  /^block-(macos-arm64|macos-x64|windows-x64|linux-x64)-delta-(\d+\.\d+\.\d+)-to-(\d+\.\d+\.\d+)\.bpatch$/;
+
+export function parseDeltaAssetName(name) {
+  if (typeof name !== "string") return null;
+  const match = DELTA_ASSET_RE.exec(name);
+  if (!match) return null;
+  const [, target, fromVersion, toVersion] = match;
+  const asset = DELTA_TARGET_ASSETS[target];
+  if (!asset) return null;
+  return { target, asset, fromVersion, toVersion };
+}
+
+export function isDeltaAsset(name) {
+  return parseDeltaAssetName(name) !== null;
+}
+
+export function isAllowedReleaseAsset(name) {
+  return RELEASE_ASSETS.includes(name) || isDeltaAsset(name);
+}
+
+export function deltaAssetName({ target, fromVersion, toVersion }) {
+  const name = `block-${target}-delta-${fromVersion}-to-${toVersion}.bpatch`;
+  if (!parseDeltaAssetName(name)) {
+    throw new Error(`Invalid delta asset name: ${name}`);
+  }
+  return name;
+}
+
 export function assertReleaseAsset(name) {
-  if (!RELEASE_ASSETS.includes(name)) {
+  if (!isAllowedReleaseAsset(name)) {
     throw new Error(`Refusing to upload ${name}; it is not on the release allowlist`);
   }
 }

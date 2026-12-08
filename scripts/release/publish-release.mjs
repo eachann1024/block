@@ -4,7 +4,12 @@ import { createHash } from "node:crypto";
 import { appendFileSync, createReadStream, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertReleaseAsset, RELEASE_ASSETS } from "./allowed-assets.mjs";
+import {
+  assertReleaseAsset,
+  isAllowedReleaseAsset,
+  parseDeltaAssetName,
+  RELEASE_ASSETS,
+} from "./allowed-assets.mjs";
 import {
   compareVersions,
   getReleases,
@@ -134,13 +139,39 @@ function uploadReleaseAsset(releaseId, name, filePath) {
   );
 }
 
-export async function verifyReleaseAssets(release, assets, assetSizes, fallbackHashes, tag) {
+export async function verifyReleaseAssets(
+  release,
+  assets,
+  assetSizes,
+  fallbackHashes,
+  tag,
+  { allowExtraRemoteDeltas = false } = {},
+) {
   const remoteAssets = release?.assets ?? [];
-  assert.equal(
-    remoteAssets.length,
-    assets.length,
-    `Release ${tag} has ${remoteAssets.length} assets, expected exactly ${assets.length}.`,
-  );
+  const seenRemote = new Set();
+  for (const remote of remoteAssets) {
+    assert.ok(
+      remote?.name && isAllowedReleaseAsset(remote.name),
+      `Release ${tag} contains non-allowlisted asset: ${remote?.name || "(empty)"}`,
+    );
+    assert.ok(!seenRemote.has(remote.name), `Release ${tag} has duplicate asset: ${remote.name}`);
+    seenRemote.add(remote.name);
+  }
+  for (const requiredName of RELEASE_ASSETS) {
+    assert.ok(assets.includes(requiredName), `Expected asset list for ${tag} is missing required installer ${requiredName}.`);
+  }
+  if (!allowExtraRemoteDeltas) {
+    assert.equal(
+      remoteAssets.length,
+      assets.length,
+      `Release ${tag} has ${remoteAssets.length} assets, expected exactly ${assets.length}.`,
+    );
+  } else {
+    assert.ok(
+      remoteAssets.length >= RELEASE_ASSETS.length,
+      `Release ${tag} has ${remoteAssets.length} assets, fewer than ${RELEASE_ASSETS.length} required installers.`,
+    );
+  }
   for (const name of assets) {
     const matches = remoteAssets.filter((asset) => asset?.name === name);
     assert.equal(matches.length, 1, `Release ${tag} must have exactly one asset named ${name}.`);
@@ -200,9 +231,9 @@ function feedLatestVersion(jsonText) {
   }
 }
 
-export function writebackVersionCommit(version, tag, { buildFeeds, buildFeed, sourceCommit = "", subject = "" }) {
+export async function writebackVersionCommit(version, tag, { buildFeeds, buildFeed, sourceCommit = "", subject = "" }) {
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const feeds = buildFeeds ? buildFeeds() : { stable: buildFeed() };
+    const feeds = buildFeeds ? await buildFeeds() : { stable: await buildFeed() };
     const head = JSON.parse(gh(["api", `repos/${REPO}/git/ref/heads/main`])).object.sha;
     const commit = JSON.parse(gh(["api", `repos/${REPO}/git/commits/${head}`]));
     const files = {};
@@ -263,16 +294,29 @@ export function writebackVersionCommit(version, tag, { buildFeeds, buildFeed, so
   }
 }
 
-export function buildFeedsForTag(tag, fallbackHashes) {
+export async function buildFeedsForTag(tag, fallbackHashes, { deltaManifestsDir = "" } = {}) {
   // 每次重试都重新读取远端发布状态，避免并发升稳后用过期的 prerelease 标记回写清单。
   const fresh = fetchGithubReleaseByTag(tag);
   assert.ok(fresh && !fresh.draft, `Published release ${tag} not found`);
   return fresh.prerelease
-    ? { nightly: syncFeedFromGithub({ includePrerelease: true, write: false, tagRelease: fresh, fallbackHashes }) }
-    : syncBothFeedsFromGithub({ write: false, tagRelease: fresh, fallbackHashes });
+    ? {
+        nightly: await syncFeedFromGithub({
+          includePrerelease: true,
+          write: false,
+          tagRelease: fresh,
+          fallbackHashes,
+          deltaManifestsDir,
+        }),
+      }
+    : await syncBothFeedsFromGithub({
+        write: false,
+        tagRelease: fresh,
+        fallbackHashes,
+        deltaManifestsDir,
+      });
 }
 
-export async function syncPublishedRelease(tag) {
+export async function syncPublishedRelease(tag, { deltaManifestsDir = "" } = {}) {
   const version = versionFromTag(tag);
   assert.ok(version, `Invalid release tag for sync-only: ${tag}`);
   const publishedRelease = fetchGithubReleaseByTag(tag);
@@ -280,16 +324,16 @@ export async function syncPublishedRelease(tag) {
   const isNightly = Boolean(publishedRelease.prerelease);
   const fallbackHashes = {};
   for (const asset of publishedRelease.assets ?? []) {
-    if (!asset?.name || !RELEASE_ASSETS.includes(asset.name)) continue;
+    if (!asset?.name || !isAllowedReleaseAsset(asset.name)) continue;
     if (asset.digest && /^sha256:[0-9a-f]{64}$/i.test(asset.digest.trim())) continue;
     if (asset.id) {
       fallbackHashes[asset.name] = await sha256RemoteAsset(asset.id);
     }
   }
   const sourceCommit = resolveRemoteTagCommit(tag) || "";
-  writebackVersionCommit(version, tag, {
+  await writebackVersionCommit(version, tag, {
     sourceCommit,
-    buildFeeds: () => buildFeedsForTag(tag, fallbackHashes),
+    buildFeeds: () => buildFeedsForTag(tag, fallbackHashes, { deltaManifestsDir }),
   });
   if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `is_stable=${isNightly ? "no" : "yes"}\n`);
@@ -299,7 +343,14 @@ export async function syncPublishedRelease(tag) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
 }
 
-export async function publishRelease({ skipWriteback = false } = {}) {
+function resolveDeltaManifestsDir(explicitDir) {
+  const raw = (explicitDir || process.env.BLOCK_DELTA_MANIFESTS_DIR || "").trim();
+  if (raw) return resolve(ROOT, raw);
+  const defaultDir = resolve(ROOT, "dist/release-deltas");
+  return existsSync(defaultDir) ? defaultDir : "";
+}
+
+export async function publishRelease({ skipWriteback = false, deltaManifestsDir = "" } = {}) {
   const planPath = resolve(ROOT, "release-plan.json");
   assert.ok(existsSync(planPath), "release-plan.json not found");
   const plan = JSON.parse(readFileSync(planPath, "utf8"));
@@ -315,16 +366,27 @@ export async function publishRelease({ skipWriteback = false } = {}) {
   assert.equal(tag, `v${version}`);
   assert.notEqual(tag, "v0.1.0");
 
+  const resolvedDeltaManifestsDir = resolveDeltaManifestsDir(deltaManifestsDir);
+  const deltaAssets = [];
   for (const name of readdirSync(RELEASE_DIR)) {
-    if (!RELEASE_ASSETS.includes(name)) {
+    if (RELEASE_ASSETS.includes(name)) continue;
+    const parsedDelta = parseDeltaAssetName(name);
+    const isValidDeltaForVersion =
+      Boolean(parsedDelta)
+      && parsedDelta.toVersion === version
+      && compareVersions(parsedDelta.fromVersion, version) < 0;
+    if (isValidDeltaForVersion) {
+      deltaAssets.push(name);
+    } else {
       console.log(`Skipping ${name}`);
       rmSync(join(RELEASE_DIR, name), { force: true });
     }
   }
-  const assets = RELEASE_ASSETS.filter((name) => {
+  deltaAssets.sort();
+  const assets = [...RELEASE_ASSETS, ...deltaAssets];
+  for (const name of assets) {
     assertReleaseAsset(name);
-    return true;
-  });
+  }
   const assetPathMap = {};
   const assetSizes = {};
   for (const name of assets) {
@@ -359,7 +421,9 @@ export async function publishRelease({ skipWriteback = false } = {}) {
       `Published release ${tag} tag commit (${remoteTagCommit || "missing"}) does not match planned commit ${commit}.`,
     );
     publishedRelease = fetchReleaseById(existingPublished.id);
-    await verifyReleaseAssets(publishedRelease, assets, assetSizes, fallbackHashes, tag);
+    await verifyReleaseAssets(publishedRelease, assets, assetSizes, fallbackHashes, tag, {
+      allowExtraRemoteDeltas: true,
+    });
   } else {
     let draft = null;
     let createdDraftId = null;
@@ -462,9 +526,9 @@ export async function publishRelease({ skipWriteback = false } = {}) {
   }
 
   if (!skipWriteback) {
-    writebackVersionCommit(version, tag, {
+    await writebackVersionCommit(version, tag, {
       sourceCommit: commit,
-      buildFeeds: () => buildFeedsForTag(tag, fallbackHashes),
+      buildFeeds: () => buildFeedsForTag(tag, fallbackHashes, { deltaManifestsDir: resolvedDeltaManifestsDir }),
     });
   }
 
@@ -473,16 +537,28 @@ export async function publishRelease({ skipWriteback = false } = {}) {
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n`);
 }
 
+function readArgValue(args, flag) {
+  const eq = args.find((a) => a.startsWith(`${flag}=`));
+  if (eq) return eq.slice(flag.length + 1).trim();
+  const idx = args.indexOf(flag);
+  if (idx >= 0 && args[idx + 1]) return args[idx + 1].trim();
+  return "";
+}
+
 const isMain =
   import.meta.main ??
   (Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url));
 
 if (isMain) {
-  if (process.argv.includes("--sync-only")) {
-    const tagIdx = process.argv.indexOf("--tag");
-    const tag = (tagIdx >= 0 ? process.argv[tagIdx + 1] : "") || process.env.RELEASE_TAG || "";
-    await syncPublishedRelease(tag);
+  const args = process.argv.slice(2);
+  const deltaManifestsDir = readArgValue(args, "--delta-manifests");
+  if (args.includes("--sync-only")) {
+    const tag = readArgValue(args, "--tag") || process.env.RELEASE_TAG || "";
+    await syncPublishedRelease(tag, { deltaManifestsDir });
   } else {
-    await publishRelease({ skipWriteback: process.argv.includes("--no-writeback") });
+    await publishRelease({
+      skipWriteback: args.includes("--no-writeback"),
+      deltaManifestsDir,
+    });
   }
 }
