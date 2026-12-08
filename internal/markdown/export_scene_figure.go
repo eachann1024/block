@@ -9,6 +9,9 @@ import (
 // buildPaintedImage lays out an image (or its placeholder) inside the theme's
 // figure frame, with the alt text as a caption when the theme asks for one.
 func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, pal PaperThemeSpec, legacy bool, ord int, pixels *int) (paintedBlock, bool) {
+	if kind, _ := classifyFileCard(b.ImageSrc); kind == fileKindVideo {
+		return buildFileCard(b, notePath, bx, by, avail, pal, pixels), true
+	}
 	is := pal.Style.Image
 	if legacy || (is.Frame == ImageFrameNone && !is.Caption && is.Shadow.A == 0) {
 		return buildRawImage(b, notePath, bx, by, avail, pal, pixels)
@@ -38,7 +41,7 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 		return pb, false
 	}
 	if pb.fileCard {
-		return buildFileCard(b, notePath, bx, by, avail, pal), true
+		return buildFileCard(b, notePath, bx, by, avail, pal, pixels), true
 	}
 
 	// The picture's own rect.

@@ -2152,7 +2152,7 @@ func buildRawImage(b *model.Block, notePath string, bx, by, avail float32, pal P
 			}, true
 		}
 	}
-	return buildFileCard(b, notePath, bx, by, avail, pal), true
+	return buildFileCard(b, notePath, bx, by, avail, pal, pixels), true
 }
 
 func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperThemeSpec, legacy bool) paintedBlock {

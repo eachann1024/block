@@ -300,6 +300,7 @@ type Block struct {
 	ImageWidth       float32     `json:"imageWidth,omitempty"` // Percentage 10..100 or 0 for auto
 	ImageAlign       ImageAlign  `json:"imageAlign,omitempty"`
 	ImageCrop        ImageCrop   `json:"imageCrop,omitempty"`
+	ImagePoster      string      `json:"imagePoster,omitempty"`
 	Table            *TableData  `json:"table,omitempty"`
 	CleanSource      string      `json:"-"` // Preserved verbatim when block is untouched
 	Dirty            bool        `json:"-"`

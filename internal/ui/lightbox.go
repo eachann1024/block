@@ -236,8 +236,12 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 	itemHasActiveVideo := func(it LightboxItem) bool {
 		return it.IsVideo && it.Video != nil && !it.Loading && !it.Unavailable
 	}
+	itemHasVideoPoster := func(it LightboxItem) bool {
+		return it.IsVideo && it.Video == nil && it.Image != nil && !it.Unavailable
+	}
 	canZoom := itemCanZoom(item)
 	activeVideo := itemHasActiveVideo(item)
+	videoPosterPreview := itemHasVideoPoster(item)
 
 	closeLightbox := func() {
 		if item.Video != nil {
@@ -322,7 +326,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 	ui.Overlay(c, func() {
 		loadVideoIcons()
-		immersiveMedia := activeVideo || canZoom
+		immersiveMedia := activeVideo || canZoom || videoPosterPreview
 		scrimColor := pal.LightboxScrim()
 		if immersiveMedia {
 			scrimColor = pal.LightboxStageBG()
@@ -941,7 +945,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 					ui.Box(c).Grow(1).Shrink(1).MinWidth(0).Height(headerH).DragWindow()
 
-					rightCapsule := ui.Row(c.Key(id+"-toolbar-right")).Height(toolbarH).Shrink(0).
+					rightCapsule := ui.Row(c.Key(id + "-toolbar-right")).Height(toolbarH).Shrink(0).
 						PaddingX(theme.Space4).Gap(actionGap).AlignItems(ui.Center)
 					FloatingSurface(rightCapsule, FloatingMediaToolbar)
 					Probe(rightCapsule, id+"-toolbar-right")
@@ -1077,6 +1081,18 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 									switch {
 									case it.IsImage && !it.IsAnimation && it.Image != nil && !it.Unavailable:
 										ui.Image(c, it.Image).Fill().Fit(ui.Cover).Clip()
+									case it.IsVideo && it.Image != nil && !it.Unavailable:
+										ui.Image(c, it.Image).Fill().Fit(ui.Cover).Clip()
+										badge := ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true)
+										badge.Children(func() {
+											pill := ui.Box(c).Size(theme.HeightMicro, theme.HeightMicro).Center().
+												Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
+											pill.Children(func() {
+												if svgVidPlay != nil {
+													ui.Icon(c, svgVidPlay).Size(theme.IconMicro, theme.IconMicro).TextColor(pal.ImageOverlayBadgeFG())
+												}
+											})
+										})
 									case it.Loading:
 										ui.Spinner(c).FontSize(theme.IconInline).TextColor(pal.Accent)
 									case it.IsVideo:
@@ -1156,6 +1172,55 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 						Center().
 						Children(func() {
 							switch {
+							case item.IsVideo && item.Video == nil && item.Image != nil && !item.Unavailable:
+								vidKey := item.ID
+								if vidKey == "" {
+									vidKey = fmt.Sprintf("idx-%d", st.Index)
+								}
+								var onToggleFS func()
+								if canWinFS {
+									onToggleFS = func() {
+										wakeChrome()
+										toggleWindowFullscreen()
+									}
+								}
+								var onRequestPlay func()
+								if cb.OnRequestLoad != nil {
+									idxCopy := st.Index
+									onRequestPlay = func() {
+										st.Video.PendingPlay = true
+										cb.OnRequestLoad(idxCopy)
+									}
+								}
+								bottomInset := float32(0)
+								if multi {
+									bottomInset = theme.LightboxFilmstripThumb + theme.Space12*2 + theme.Space8
+								}
+								topInset := theme.Space16
+								if !chromeHidden {
+									topInset = headerH + theme.Space12
+								}
+								contentEl = RenderVideoPlayer(c, nil, &st.Video, VideoPlayerOptions{
+									ID:                 id + "-video-" + vidKey,
+									Label:              displayName,
+									StageWidth:         max(stageW, 240),
+									StageHeight:        max(stageH, 180),
+									InLightbox:         true,
+									FillMode:           st.VideoFillMode,
+									IsFullscreen:       isWinFS,
+									ChromeHidden:       chromeHidden,
+									TopInset:           topInset,
+									BottomInset:        bottomInset,
+									Poster:             item.Image,
+									PosterLoading:      item.Loading,
+									OnRequestPlay:      onRequestPlay,
+									OnToggleFullscreen: onToggleFS,
+									OnToggleFill: func() {
+										st.VideoFillMode = !st.VideoFillMode
+									},
+									OnInteract: wakeChrome,
+								})
+
 							case item.Loading:
 								msg := theme.Tr("正在加载预览…", "Loading preview…")
 								if item.IsVideo {
@@ -1217,6 +1282,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 									ChromeHidden:       chromeHidden,
 									TopInset:           topInset,
 									BottomInset:        bottomInset,
+									Poster:             item.Image,
 									OnToggleFullscreen: onToggleFS,
 									OnToggleFill: func() {
 										st.VideoFillMode = !st.VideoFillMode

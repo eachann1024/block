@@ -1,6 +1,7 @@
 package markdown
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"os"
@@ -28,11 +29,16 @@ const (
 	fileKindOther   = "other"
 )
 
-func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal PaperThemeSpec) paintedBlock {
-	kind, ext := classifyFileCard(b.ImageSrc)
-	name := resolveFileCardName(b.ImageAlt, b.ImageSrc)
-	info := resolveFileCardInfo(notePath, b.ImageSrc)
+type fileCardPalette struct {
+	accent    ui.Color
+	cardBG    ui.Color
+	borderCol ui.Color
+	titleCol  ui.Color
+	secCol    ui.Color
+	pillBG    ui.Color
+}
 
+func resolveFileCardPalette(kind string, pal PaperThemeSpec) fileCardPalette {
 	accent := fileCardAccent(kind, pal)
 	cardBG := pal.CodeBG
 	if cardBG.A == 0 {
@@ -51,6 +57,132 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 		secCol = pal.Text
 	}
 	titleCol, secCol = fileCardReadable(cardBG, titleCol, secCol)
+	pillBG := fileCardWithAlpha(accent, 26)
+	if pal.Dark {
+		pillBG = fileCardWithAlpha(accent, 42)
+	}
+	return fileCardPalette{
+		accent:    accent,
+		cardBG:    cardBG,
+		borderCol: borderCol,
+		titleCol:  titleCol,
+		secCol:    secCol,
+		pillBG:    pillBG,
+	}
+}
+
+func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeSpec) (nameLay, extLay, infoLay *ui.TextLayout, nameH, contentH float32) {
+	nameFont := ui.Font{Family: pal.BodyFamily, Size: 14.5, Weight: 600, LineHeight: 1.35}
+	nameSpan := ui.Span{Text: name, Font: pal.BodyFamily, Size: 14.5, Weight: 600}
+	nameLay = ui.ShapeRichTextWith([]ui.Span{nameSpan}, nameFont, ui.TextShape{Width: textMaxW})
+	_, nameH = nameLay.Size()
+
+	extFont := ui.Font{Family: fontMono, Size: 10.5, Weight: 700, LineHeight: 1.2}
+	extSpan := ui.Span{Text: ext, Font: fontMono, Size: 10.5, Weight: 700, LetterSpacing: 0.5}
+	extLay = ui.ShapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: 90})
+	extW, extH := extLay.Size()
+
+	pillW := extW + 12
+	pillH := maxFloat32(extH+4, 18)
+
+	var infoH float32
+	if info != "" {
+		infoMaxW := maxFloat32(textMaxW-pillW-8, 60)
+		infoFont := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
+		infoSpan := ui.Span{Text: info, Font: pal.BodyFamily, Size: 12}
+		infoLay = ui.ShapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
+		_, infoH = infoLay.Size()
+	}
+
+	metaRowH := maxFloat32(pillH, infoH)
+	contentH = nameH + 6 + metaRowH
+	return nameLay, extLay, infoLay, nameH, contentH
+}
+
+func buildVideoPosterCard(b *model.Block, name, ext, info string, bx, by, avail float32, pal PaperThemeSpec, cols fileCardPalette, posterBM *ui.Bitmap) (paintedBlock, bool) {
+	bw, bh := posterBM.Size()
+	if bw <= 0 || bh <= 0 {
+		return paintedBlock{}, false
+	}
+	posterW := avail
+	posterH := posterW * float32(bh) / float32(bw)
+	maxPosterH := avail * 0.75
+	if posterH > maxPosterH {
+		posterH = maxPosterH
+	}
+	if posterH < 96 {
+		posterH = 96
+	}
+
+	sx, sy, sw, sh := float32(0), float32(0), float32(bw), float32(bh)
+	targetAR := posterW / posterH
+	srcAR := float32(bw) / float32(bh)
+	if srcAR < targetAR {
+		cropH := float32(bw) / targetAR
+		sy = (float32(bh) - cropH) * 0.5
+		sh = cropH
+	} else if srcAR > targetAR {
+		cropW := float32(bh) * targetAR
+		sx = (float32(bw) - cropW) * 0.5
+		sw = cropW
+	}
+
+	const (
+		padX float32 = 14
+		padY float32 = 12
+	)
+	textX := bx + padX
+	textMaxW := maxFloat32(avail-padX*2, 80)
+	nameLay, extLay, infoLay, nameH, contentH := shapeFileCardMeta(name, ext, info, textMaxW, pal)
+	textY := by + posterH + padY
+	cardH := posterH + padY*2 + contentH
+
+	return paintedBlock{
+		kind:      model.BlockImage,
+		x:         bx,
+		y:         by,
+		w:         avail,
+		h:         cardH,
+		textX:     textX,
+		textY:     textY,
+		layout:    nameLay,
+		textColor: cols.titleCol,
+		bgColor:   cols.cardBG,
+		borderCol: cols.borderCol,
+		accentCol: cols.accent,
+		labelLay:  extLay,
+		label2Lay: infoLay,
+		labelX:    textX,
+		labelY:    textY + nameH + 6,
+		labelCol:  cols.secCol,
+		labelBG:   cols.pillBG,
+		radius:    pal.BlockRadius(),
+		img: &paintedImage{
+			bitmap: posterBM,
+			src:    ui.Rect{X: sx, Y: sy, W: sw, H: sh},
+			dst:    ui.Rect{X: bx, Y: by, W: posterW, H: posterH},
+		},
+		fileCard: true,
+		fileKind: fileKindVideo,
+		fileExt:  ext,
+		fileName: name,
+		fileInfo: info,
+	}, true
+}
+
+func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal PaperThemeSpec, pixels *int) paintedBlock {
+	kind, ext := classifyFileCard(b.ImageSrc)
+	name := resolveFileCardName(b.ImageAlt, b.ImageSrc)
+	info := resolveFileCardInfo(notePath, b.ImageSrc)
+	cols := resolveFileCardPalette(kind, pal)
+
+	if kind == fileKindVideo {
+		if posterBM := takeExportVideoPosterBitmap(notePath, b.ImageSrc, b.ImagePoster, pixels); posterBM != nil {
+			if pb, ok := buildVideoPosterCard(b, name, ext, info, bx, by, avail, pal, cols, posterBM); ok {
+				return pb
+			}
+		}
+	}
 
 	const (
 		padX     float32 = 14
@@ -67,39 +199,10 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 
 	textX := bx + padX + iconSize + iconGap
 	textMaxW := maxFloat32(avail-padX*2-iconSize-iconGap-rightReserve, 80)
+	nameLay, extLay, infoLay, nameH, contentH := shapeFileCardMeta(name, ext, info, textMaxW, pal)
 
-	nameFont := ui.Font{Family: pal.BodyFamily, Size: 14.5, Weight: 600, LineHeight: 1.35}
-	nameSpan := ui.Span{Text: name, Font: pal.BodyFamily, Size: 14.5, Weight: 600}
-	nameLay := ui.ShapeRichTextWith([]ui.Span{nameSpan}, nameFont, ui.TextShape{Width: textMaxW})
-	_, nameH := nameLay.Size()
-
-	extFont := ui.Font{Family: fontMono, Size: 10.5, Weight: 700, LineHeight: 1.2}
-	extSpan := ui.Span{Text: ext, Font: fontMono, Size: 10.5, Weight: 700, LetterSpacing: 0.5}
-	extLay := ui.ShapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: 90})
-	extW, extH := extLay.Size()
-
-	pillW := extW + 12
-	pillH := maxFloat32(extH+4, 18)
-
-	var infoLay *ui.TextLayout
-	var infoH float32
-	if info != "" {
-		infoMaxW := maxFloat32(textMaxW-pillW-8, 60)
-		infoFont := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
-		infoSpan := ui.Span{Text: info, Font: pal.BodyFamily, Size: 12}
-		infoLay = ui.ShapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
-		_, infoH = infoLay.Size()
-	}
-
-	metaRowH := maxFloat32(pillH, infoH)
-	contentH := nameH + 6 + metaRowH
 	cardH := maxFloat32(contentH+padY*2, minH)
 	textY := by + (cardH-contentH)*0.5
-
-	pillBG := fileCardWithAlpha(accent, 26)
-	if pal.Dark {
-		pillBG = fileCardWithAlpha(accent, 42)
-	}
 
 	return paintedBlock{
 		kind:      model.BlockImage,
@@ -110,16 +213,16 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 		textX:     textX,
 		textY:     textY,
 		layout:    nameLay,
-		textColor: titleCol,
-		bgColor:   cardBG,
-		borderCol: borderCol,
-		accentCol: accent,
+		textColor: cols.titleCol,
+		bgColor:   cols.cardBG,
+		borderCol: cols.borderCol,
+		accentCol: cols.accent,
 		labelLay:  extLay,
 		label2Lay: infoLay,
 		labelX:    textX,
 		labelY:    textY + nameH + 6,
-		labelCol:  secCol,
-		labelBG:   pillBG,
+		labelCol:  cols.secCol,
+		labelBG:   cols.pillBG,
 		radius:    pal.BlockRadius(),
 		fileCard:  true,
 		fileKind:  kind,
@@ -129,10 +232,73 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 	}
 }
 
+func paintFileCardFooterMeta(p *ui.Painter, b paintedBlock) {
+	if b.layout != nil {
+		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+	}
+
+	pillX := b.labelX
+	pillY := b.labelY
+	var pillW, pillH float32
+	if b.labelLay != nil {
+		ew, eh := b.labelLay.Size()
+		pillW = ew + 12
+		pillH = maxFloat32(eh+4, 18)
+		pillR := minFloat32(b.radius, 4)
+		p.Fill(ui.Rect{X: pillX, Y: pillY, W: pillW, H: pillH}, b.labelBG, pillR)
+		p.TextLayout(b.labelLay, pillX+6, pillY+(pillH-eh)*0.5, b.accentCol)
+	}
+
+	if b.label2Lay != nil {
+		_, ih := b.label2Lay.Size()
+		infoX := pillX + pillW + 8
+		infoY := pillY + (pillH-ih)*0.5
+		p.TextLayout(b.label2Lay, infoX, infoY, b.labelCol)
+	}
+}
+
 func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 	rect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}
 	r := b.radius
 	p.Fill(rect, b.bgColor, r)
+
+	if b.img != nil && b.img.bitmap != nil {
+		p.Clip(rect, r, func() {
+			p.ImageRegion(b.img.bitmap, b.img.src, b.img.dst, ui.ImageOptions{})
+			if b.borderCol.A > 0 {
+				divY := b.img.dst.Y + b.img.dst.H
+				p.Line(b.x, divY, b.x+b.w, divY, 1, b.borderCol)
+			}
+			cx := b.img.dst.X + b.img.dst.W*0.5
+			cy := b.img.dst.Y + b.img.dst.H*0.5
+			scrimBase, iconBase := pal.Text, pal.Canvas
+			if pal.Dark {
+				scrimBase, iconBase = pal.Canvas, pal.Text
+			}
+			if scrimBase.A == 0 {
+				scrimBase = ui.RGB(18, 22, 28)
+			}
+			if iconBase.A == 0 {
+				iconBase = ui.RGB(248, 248, 248)
+			}
+			const badgeR float32 = 26
+			badgeRect := ui.Rect{X: cx - badgeR, Y: cy - badgeR, W: badgeR * 2, H: badgeR * 2}
+			p.Fill(badgeRect, fileCardWithAlpha(scrimBase, 140), badgeR)
+			p.Stroke(badgeRect, fileCardWithAlpha(iconBase, 210), badgeR, 1.5)
+			tri := (&ui.Path{}).
+				MoveTo(cx-6, cy-10).
+				LineTo(cx+11, cy).
+				LineTo(cx-6, cy+10).
+				Close()
+			p.FillPath(tri, fileCardWithAlpha(iconBase, 235))
+		})
+		paintFileCardFooterMeta(p, b)
+		if b.borderCol.A > 0 {
+			p.Stroke(rect, b.borderCol, r, 1)
+		}
+		return
+	}
+
 	if b.borderCol.A > 0 {
 		p.Stroke(rect, b.borderCol, r, 1)
 	}
@@ -152,29 +318,7 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 		iconR = r
 	}
 	paintFileCardIcon(p, b.fileKind, iconRect, b.accentCol, b.labelBG, iconR)
-
-	if b.layout != nil {
-		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
-	}
-
-	pillX := b.labelX
-	pillY := b.labelY
-	var pillW, pillH float32
-	if b.labelLay != nil {
-		ew, eh := b.labelLay.Size()
-		pillW = ew + 12
-		pillH = maxFloat32(eh+4, 18)
-		pillR := minFloat32(r, 4)
-		p.Fill(ui.Rect{X: pillX, Y: pillY, W: pillW, H: pillH}, b.labelBG, pillR)
-		p.TextLayout(b.labelLay, pillX+6, pillY+(pillH-eh)*0.5, b.accentCol)
-	}
-
-	if b.label2Lay != nil {
-		_, ih := b.label2Lay.Size()
-		infoX := pillX + pillW + 8
-		infoY := pillY + (pillH-ih)*0.5
-		p.TextLayout(b.label2Lay, infoX, infoY, b.labelCol)
-	}
+	paintFileCardFooterMeta(p, b)
 
 	if b.fileKind == fileKindVideo || b.fileKind == fileKindAudio {
 		paintFileCardRightDeco(p, b.fileKind, b.x+b.w-padX-18, b.y+b.h*0.5, b.accentCol, pal.Dark)
@@ -490,73 +634,111 @@ func formatFileSize(n int64) string {
 	}
 }
 
-func renderHTMLFileCard(out *strings.Builder, b *model.Block, notePath string, pal PaperThemeSpec) {
+func renderHTMLFileCard(out *strings.Builder, b *model.Block, notePath string, pal PaperThemeSpec, budget *int) {
 	kind, ext := classifyFileCard(b.ImageSrc)
 	name := resolveFileCardName(b.ImageAlt, b.ImageSrc)
 	info := resolveFileCardInfo(notePath, b.ImageSrc)
-
-	accent := fileCardAccent(kind, pal)
-	cardBG := pal.CodeBG
-	if cardBG.A == 0 {
-		cardBG = pal.InnerCanvas
-	}
-	borderCol := pal.CodeBorder
-	if borderCol.A == 0 {
-		borderCol = pal.Divider
-	}
-	titleCol := pal.Title
-	if titleCol.A == 0 {
-		titleCol = pal.Text
-	}
-	secCol := pal.Secondary
-	if secCol.A == 0 {
-		secCol = pal.Text
-	}
-	titleCol, secCol = fileCardReadable(cardBG, titleCol, secCol)
-	pillBG := fileCardWithAlpha(accent, 26)
-	if pal.Dark {
-		pillBG = fileCardWithAlpha(accent, 42)
-	}
+	cols := resolveFileCardPalette(kind, pal)
 
 	r := pal.BlockRadius()
+	pillR := minFloat32(r, 4)
+
+	borderCSS := ""
+	if cols.borderCol.A > 0 {
+		borderCSS = fmt.Sprintf("border:1px solid %s;", uiColorCSS(cols.borderCol))
+	}
+
+	if kind == fileKindVideo && budget != nil && *budget > 0 {
+		if poster, ok := loadExportVideoPoster(notePath, b.ImageSrc, b.ImagePoster, *budget); ok && len(poster.raw) <= *budget {
+			if mime := media.ImageMIME(poster.format); mime != "" {
+				*budget -= len(poster.raw)
+				dataURI := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(poster.raw)
+				var cardCSS strings.Builder
+				cardCSS.WriteString("overflow:hidden;box-sizing:border-box;margin:14px 0;")
+				if b.ImageWidth > 0 && b.ImageWidth <= 100 {
+					cardCSS.WriteString(fmt.Sprintf("width:%.6g%%;max-width:100%%;", b.ImageWidth))
+					switch b.ImageAlign {
+					case model.ImageAlignCenter:
+						cardCSS.WriteString("margin-inline:auto;")
+					case model.ImageAlignRight:
+						cardCSS.WriteString("margin-left:auto;")
+					}
+				}
+				cardCSS.WriteString(fmt.Sprintf("background:%s;%sborder-radius:%.0fpx;", uiColorCSS(cols.cardBG), borderCSS, r))
+
+				posterBorderCSS := ""
+				if cols.borderCol.A > 0 {
+					posterBorderCSS = fmt.Sprintf("border-bottom:1px solid %s;", uiColorCSS(cols.borderCol))
+				}
+
+				out.WriteString(fmt.Sprintf(`<div class="file-card" style="%s">`, cardCSS.String()))
+				out.WriteString(fmt.Sprintf(`<div style="position:relative;overflow:hidden;%s">`, posterBorderCSS))
+				out.WriteString(fmt.Sprintf(
+					`<img src="%s" alt="%s" style="display:block;width:100%%;height:auto;max-height:480px;object-fit:cover">`,
+					escapeAttrValue(dataURI), escapeAttrValue(name),
+				))
+				out.WriteString(
+					`<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">` +
+						`<svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true">` +
+						`<circle cx="28" cy="28" r="26" fill="rgba(15,23,42,0.52)" stroke="rgba(255,255,255,0.86)" stroke-width="1.5"/>` +
+						`<polygon points="23,18 40,28 23,38" fill="#ffffff"/>` +
+						`</svg></div>`,
+				)
+				out.WriteString(`</div>`)
+				out.WriteString(`<div style="padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">`)
+				out.WriteString(fmt.Sprintf(
+					`<div style="flex:1;min-width:160px;font-family:%s;font-size:14.5px;font-weight:600;line-height:1.35;color:%s;word-break:break-word">%s</div>`,
+					htmlFontStack(pal.BodyFamily), uiColorCSS(cols.titleCol), escapeHTMLText(name),
+				))
+				out.WriteString(`<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">`)
+				out.WriteString(fmt.Sprintf(
+					`<span style="display:inline-flex;align-items:center;padding:2px 6px;min-height:18px;box-sizing:border-box;border-radius:%.0fpx;background:%s;color:%s;font-family:%s;font-size:10.5px;font-weight:700;line-height:1.2;letter-spacing:.5px">%s</span>`,
+					pillR, uiColorCSS(cols.pillBG), uiColorCSS(cols.accent), htmlFontStack(fontMono), escapeHTMLText(ext),
+				))
+				if info != "" {
+					out.WriteString(fmt.Sprintf(
+						`<span style="font-family:%s;font-size:12px;line-height:1.35;color:%s">%s</span>`,
+						htmlFontStack(pal.BodyFamily), uiColorCSS(cols.secCol), escapeHTMLText(info),
+					))
+				}
+				out.WriteString("</div></div></div>\n")
+				return
+			}
+		}
+	}
+
 	iconR := minFloat32(r, 8)
 	if iconR < 4 && r > 0 {
 		iconR = r
 	}
-	pillR := minFloat32(r, 4)
-
-	borderCSS := ""
-	if borderCol.A > 0 {
-		borderCSS = fmt.Sprintf("border:1px solid %s;", uiColorCSS(borderCol))
-	}
 
 	out.WriteString(fmt.Sprintf(
 		`<div class="file-card" style="display:flex;align-items:center;gap:14px;padding:12px 14px;min-height:68px;box-sizing:border-box;margin:14px 0;background:%s;%sborder-radius:%.0fpx">`,
-		uiColorCSS(cardBG), borderCSS, r,
+		uiColorCSS(cols.cardBG), borderCSS, r,
 	))
 	out.WriteString(fmt.Sprintf(
 		`<div style="flex-shrink:0;width:44px;height:44px;border-radius:%.0fpx;background:%s;display:flex;align-items:center;justify-content:center">%s</div>`,
-		iconR, uiColorCSS(pillBG), fileCardIconSVG(kind, uiColorCSS(accent)),
+		iconR, uiColorCSS(cols.pillBG), fileCardIconSVG(kind, uiColorCSS(cols.accent)),
 	))
 	out.WriteString(`<div style="flex:1;min-width:0">`)
 	out.WriteString(fmt.Sprintf(
 		`<div style="font-family:%s;font-size:14.5px;font-weight:600;line-height:1.35;color:%s;word-break:break-word">%s</div>`,
-		htmlFontStack(pal.BodyFamily), uiColorCSS(titleCol), escapeHTMLText(name),
+		htmlFontStack(pal.BodyFamily), uiColorCSS(cols.titleCol), escapeHTMLText(name),
 	))
 	out.WriteString(`<div style="display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">`)
 	out.WriteString(fmt.Sprintf(
 		`<span style="display:inline-flex;align-items:center;padding:2px 6px;min-height:18px;box-sizing:border-box;border-radius:%.0fpx;background:%s;color:%s;font-family:%s;font-size:10.5px;font-weight:700;line-height:1.2;letter-spacing:.5px">%s</span>`,
-		pillR, uiColorCSS(pillBG), uiColorCSS(accent), htmlFontStack(fontMono), escapeHTMLText(ext),
+		pillR, uiColorCSS(cols.pillBG), uiColorCSS(cols.accent), htmlFontStack(fontMono), escapeHTMLText(ext),
 	))
 	if info != "" {
 		out.WriteString(fmt.Sprintf(
 			`<span style="font-family:%s;font-size:12px;line-height:1.35;color:%s">%s</span>`,
-			htmlFontStack(pal.BodyFamily), uiColorCSS(secCol), escapeHTMLText(info),
+			htmlFontStack(pal.BodyFamily), uiColorCSS(cols.secCol), escapeHTMLText(info),
 		))
 	}
 	out.WriteString(`</div></div>`)
 	if kind == fileKindVideo || kind == fileKindAudio {
-		out.WriteString(fileCardRightDecoSVG(kind, accent, pal.Dark))
+		out.WriteString(fileCardRightDecoSVG(kind, cols.accent, pal.Dark))
 	}
 	out.WriteString("</div>\n")
 }

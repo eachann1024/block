@@ -1,8 +1,12 @@
 package editor
 
 import (
+	"context"
+	"image"
 	"io"
+	"strings"
 	"sync"
+	"time"
 
 	"block/internal/media"
 	"block/internal/model"
@@ -10,8 +14,10 @@ import (
 
 const (
 	maxConcurrentVideoLoad  = 2
+	maxConcurrentPosterLoad = 2
 	videoOffscreenEvictGens = 180
 	videoStreamMemoryWeight = 4 * 1024 * 1024
+	videoPosterTimeout      = 15 * time.Second
 )
 
 type videoLoadResult struct {
@@ -21,6 +27,13 @@ type videoLoadResult struct {
 	err      error
 }
 
+type videoPosterLoadResult struct {
+	img    image.Image
+	width  int
+	height int
+	err    error
+}
+
 // mediaLoaderState holds async video loading and orphan-pruning cache state for a Session.
 type mediaLoaderState struct {
 	mu                sync.Mutex
@@ -28,6 +41,8 @@ type mediaLoaderState struct {
 	loading           map[string]bool
 	ready             map[string]videoLoadResult
 	sizes             map[string]int64 // videos read once but turned away for lack of budget
+	posterLoading     map[string]bool
+	posterReady       map[string]videoPosterLoadResult
 	openFrameGen      uint64
 	orphanChecked     bool
 	orphanDocRev      uint64
@@ -40,9 +55,11 @@ type mediaLoaderState struct {
 func (s *Session) ensureMediaLoader() *mediaLoaderState {
 	if s.mediaLoader == nil {
 		s.mediaLoader = &mediaLoaderState{
-			loading: make(map[string]bool),
-			ready:   make(map[string]videoLoadResult),
-			sizes:   make(map[string]int64),
+			loading:       make(map[string]bool),
+			ready:         make(map[string]videoLoadResult),
+			sizes:         make(map[string]int64),
+			posterLoading: make(map[string]bool),
+			posterReady:   make(map[string]videoPosterLoadResult),
 		}
 	}
 	return s.mediaLoader
@@ -58,6 +75,8 @@ func (s *Session) resetVideoLoader() {
 	clear(m.loading)
 	clear(m.ready)
 	clear(m.sizes)
+	clear(m.posterLoading)
+	clear(m.posterReady)
 	m.openFrameGen = 0
 	m.orphanChecked = false
 	m.orphanDocRev = 0
@@ -92,6 +111,11 @@ func (s *Session) forgetLoadedVideo(src string) {
 	m.mu.Lock()
 	delete(m.ready, src)
 	delete(m.sizes, src)
+	for k := range m.posterReady {
+		if videoPosterKeyMatches(k, src) {
+			delete(m.posterReady, k)
+		}
+	}
 	m.mu.Unlock()
 }
 
@@ -196,4 +220,138 @@ func readAndValidateLocalVideo(dir, src string) videoLoadResult {
 		fileSize = info.Size()
 	}
 	return videoLoadResult{filePath: absPath, fileSize: fileSize}
+}
+
+func videoPosterKey(src, explicitPoster string) string {
+	src = strings.TrimSpace(src)
+	explicitPoster = strings.TrimSpace(explicitPoster)
+	if explicitPoster == "" {
+		return src
+	}
+	return src + "\x00" + explicitPoster
+}
+
+func videoPosterKeyMatches(key, src string) bool {
+	if src == "" {
+		return false
+	}
+	return key == src || strings.HasPrefix(key, src+"\x00") || strings.HasSuffix(key, "\x00"+src)
+}
+
+func (s *Session) takeReadyVideoPoster(key string) (videoPosterLoadResult, bool) {
+	if s.mediaLoader == nil || key == "" {
+		return videoPosterLoadResult{}, false
+	}
+	m := s.mediaLoader
+	m.mu.Lock()
+	res, ok := m.posterReady[key]
+	if ok {
+		delete(m.posterReady, key)
+	}
+	m.mu.Unlock()
+	return res, ok
+}
+
+func (s *Session) isVideoPosterQueued(key string) bool {
+	if s.mediaLoader == nil || key == "" {
+		return false
+	}
+	m := s.mediaLoader
+	m.mu.Lock()
+	_, ready := m.posterReady[key]
+	loading := m.posterLoading[key]
+	m.mu.Unlock()
+	return loading || ready
+}
+
+func (s *Session) enqueueVideoPosterLoad(src, explicitPoster string) bool {
+	key := videoPosterKey(src, explicitPoster)
+	if key == "" {
+		return false
+	}
+	dir := s.mediaDir()
+	projectRoot := s.projectRootDir()
+	m := s.ensureMediaLoader()
+	m.mu.Lock()
+	if m.posterLoading[key] {
+		m.mu.Unlock()
+		return true
+	}
+	if _, ready := m.posterReady[key]; ready {
+		m.mu.Unlock()
+		return true
+	}
+	if len(m.posterLoading) >= maxConcurrentPosterLoad {
+		m.mu.Unlock()
+		return false
+	}
+	m.posterLoading[key] = true
+	epoch := m.epoch
+	m.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), videoPosterTimeout)
+		defer cancel()
+		res := loadVideoPosterImage(ctx, dir, projectRoot, src, explicitPoster)
+		m.mu.Lock()
+		if m.epoch != epoch {
+			m.mu.Unlock()
+			return
+		}
+		delete(m.posterLoading, key)
+		m.posterReady[key] = res
+		m.mu.Unlock()
+		s.requestRedraw()
+	}()
+	return true
+}
+
+func loadVideoPosterImage(ctx context.Context, dir, projectRoot, src, explicitPoster string) videoPosterLoadResult {
+	if ep := strings.TrimSpace(explicitPoster); ep != "" {
+		if f, err := openLocalImageFile(dir, projectRoot, ep, media.MaxImageBytes); err == nil {
+			raw, readErr := media.ReadFile(f, media.MaxImageBytes)
+			_ = f.Close()
+			if readErr == nil && len(raw) > 0 {
+				if img, _, _, decErr := media.DecodeRaster(raw); decErr == nil && img != nil {
+					b := img.Bounds()
+					if b.Dx() > 0 && b.Dy() > 0 {
+						return videoPosterLoadResult{img: img, width: b.Dx(), height: b.Dy()}
+					}
+				}
+			}
+		}
+	}
+
+	// Never download remote HTTP videos to extract a poster frame.
+	if media.WebLink(src) != "" {
+		return videoPosterLoadResult{err: media.ErrNoPoster}
+	}
+	vRes := readAndValidateLocalVideo(dir, src)
+	if vRes.err != nil || vRes.filePath == "" {
+		err := vRes.err
+		if err == nil {
+			err = media.ErrNoPoster
+		}
+		return videoPosterLoadResult{err: err}
+	}
+	pr, err := media.ExtractVideoPoster(ctx, vRes.filePath)
+	if err != nil {
+		return videoPosterLoadResult{err: err}
+	}
+	if len(pr.JPEG) == 0 {
+		return videoPosterLoadResult{err: media.ErrNoPoster}
+	}
+	img, _, _, err := media.DecodeRaster(pr.JPEG)
+	if err != nil || img == nil {
+		if err == nil {
+			err = media.ErrNoPoster
+		}
+		return videoPosterLoadResult{err: err}
+	}
+	w, h := pr.Width, pr.Height
+	if w <= 0 || h <= 0 {
+		b := img.Bounds()
+		w, h = b.Dx(), b.Dy()
+	}
+	return videoPosterLoadResult{img: img, width: w, height: h}
 }

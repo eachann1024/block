@@ -516,7 +516,7 @@ func blockMatchesCleanSource(b *model.Block, defs map[string]refDef) bool {
 	if p.Language != b.Language || p.Code != b.Code {
 		return false
 	}
-	if p.ImageSrc != b.ImageSrc || p.ImageAlt != b.ImageAlt || p.ImageTitle != b.ImageTitle || p.ImageWidth != b.ImageWidth || p.ImageAlign != b.ImageAlign || p.ImageCrop != b.ImageCrop {
+	if p.ImageSrc != b.ImageSrc || p.ImageAlt != b.ImageAlt || p.ImageTitle != b.ImageTitle || p.ImageWidth != b.ImageWidth || p.ImageAlign != b.ImageAlign || p.ImageCrop != b.ImageCrop || p.ImagePoster != b.ImagePoster {
 		return false
 	}
 	if p.Indent != expectedIndent {
@@ -890,6 +890,45 @@ func serializeImageBlock(b *model.Block, out *strings.Builder) {
 	hasAlign := align != model.ImageAlignLeft
 	hasCrop := !b.ImageCrop.IsZero()
 	hasNewlineAlt := strings.ContainsAny(b.ImageAlt, "\n\r")
+
+	if b.ImagePoster != "" {
+		var vid strings.Builder
+		vid.WriteString(`<video src="`)
+		vid.WriteString(escapeAttrValue(b.ImageSrc))
+		vid.WriteString(`" poster="`)
+		vid.WriteString(escapeAttrValue(b.ImagePoster))
+		vid.WriteByte('"')
+		if b.ImageAlt != "" {
+			vid.WriteString(` alt="`)
+			vid.WriteString(escapeAttrValue(b.ImageAlt))
+			vid.WriteByte('"')
+		}
+		if b.ImageTitle != "" {
+			vid.WriteString(` title="`)
+			vid.WriteString(escapeAttrValue(b.ImageTitle))
+			vid.WriteByte('"')
+		}
+		if hasWidth {
+			vid.WriteString(` width="`)
+			vid.WriteString(formatFloat(b.ImageWidth))
+			vid.WriteString(`%"`)
+		}
+		vid.WriteString(` controls></video>`)
+		switch align {
+		case model.ImageAlignCenter:
+			out.WriteString(`<p align="center">`)
+			out.WriteString(vid.String())
+			out.WriteString("</p>\n")
+		case model.ImageAlignRight:
+			out.WriteString(`<p align="right">`)
+			out.WriteString(vid.String())
+			out.WriteString("</p>\n")
+		default:
+			out.WriteString(vid.String())
+			out.WriteByte('\n')
+		}
+		return
+	}
 
 	if !hasWidth && !hasAlign && !hasCrop && !hasNewlineAlt {
 		out.WriteString(fmt.Sprintf("![%s]%s\n", serializeStandaloneImageAlt(b.ImageAlt), formatRefDefInline(refDef{dest: b.ImageSrc, title: b.ImageTitle}, false, false)))

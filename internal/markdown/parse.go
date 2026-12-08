@@ -1300,6 +1300,10 @@ func parseHTMLImageLine(s string) (model.Block, bool) {
 		if src == "" {
 			return model.Block{}, false
 		}
+		var poster string
+		if name == "video" {
+			poster = strings.TrimSpace(attrVal(attrs, "poster"))
+		}
 		alt := attrVal(attrs, "alt")
 		if alt == "" && name == "video" {
 			alt = attrVal(attrs, "title")
@@ -1319,14 +1323,15 @@ func parseHTMLImageLine(s string) (model.Block, bool) {
 		}
 		crop := parseImageCrop(attrVal(attrs, "data-crop"))
 		return model.Block{
-			ID:         model.NewBlockID(),
-			Kind:       model.BlockImage,
-			ImageSrc:   src,
-			ImageAlt:   alt,
-			ImageTitle: attrVal(attrs, "title"),
-			ImageWidth: w,
-			ImageAlign: align,
-			ImageCrop:  crop,
+			ID:          model.NewBlockID(),
+			Kind:        model.BlockImage,
+			ImageSrc:    src,
+			ImageAlt:    alt,
+			ImageTitle:  attrVal(attrs, "title"),
+			ImageWidth:  w,
+			ImageAlign:  align,
+			ImageCrop:   crop,
+			ImagePoster: poster,
 		}, true
 	}
 	return model.Block{}, false

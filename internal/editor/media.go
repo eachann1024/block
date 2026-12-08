@@ -270,6 +270,27 @@ func (s *Session) RequestPickImages(blockID model.BlockID, replace bool) {
 	s.OnPickImages(blockID, replace)
 }
 
+func (s *Session) clearVideoPosterForSrc(src string) {
+	if src == "" {
+		return
+	}
+	for k := range s.videoPosterCache {
+		if videoPosterKeyMatches(k, src) {
+			delete(s.videoPosterCache, k)
+		}
+	}
+	for k := range s.videoPosterLoading {
+		if videoPosterKeyMatches(k, src) {
+			delete(s.videoPosterLoading, k)
+		}
+	}
+	for k := range s.videoPosterFailed {
+		if videoPosterKeyMatches(k, src) {
+			delete(s.videoPosterFailed, k)
+		}
+	}
+}
+
 func (s *Session) invalidateImageCache(src string) {
 	if src == "" {
 		return
@@ -283,6 +304,8 @@ func (s *Session) invalidateImageCache(src string) {
 	s.imageMu.Unlock()
 	delete(s.videoAspect, src)
 	delete(s.videoLastFrame, src)
+	delete(s.videoPlayRequested, src)
+	s.clearVideoPosterForSrc(src)
 	s.forgetLoadedVideo(src)
 }
 
@@ -312,6 +335,7 @@ func (s *Session) insertImportedBlocks(inserted []model.Block, targetID model.Bl
 		updated := orig
 		updated.ImageSrc = inserted[0].ImageSrc
 		updated.ImageAlt = inserted[0].ImageAlt
+		updated.ImagePoster = ""
 		updated.ImageCrop = model.ImageCrop{}
 		if updated.ImageWidth <= 0 {
 			updated.ImageWidth = inserted[0].ImageWidth
@@ -613,6 +637,10 @@ func (s *Session) closeVideoPlayers() {
 	s.activeVideoSrc = ""
 	clear(s.videoFailed)
 	clear(s.videoBytes)
+	clear(s.videoPosterCache)
+	clear(s.videoPosterLoading)
+	clear(s.videoPosterFailed)
+	clear(s.videoPlayRequested)
 }
 
 func (s *Session) isLightboxVideoSrc(src string) bool {
@@ -660,6 +688,7 @@ func (s *Session) pruneOrphanVideoPlayers() {
 				delete(s.videoPlayers, src)
 				delete(s.videoBytes, src)
 				delete(s.videoLastFrame, src)
+				delete(s.videoPlayRequested, src)
 			}
 		}
 	}
@@ -701,6 +730,8 @@ func (s *Session) pruneOrphanVideoPlayers() {
 		delete(s.videoAspect, src)
 		delete(s.videoLastFrame, src)
 		delete(s.videoBytes, src)
+		delete(s.videoPlayRequested, src)
+		s.clearVideoPosterForSrc(src)
 		if s.activeVideoSrc == src {
 			s.activeVideoSrc = ""
 		}
@@ -751,6 +782,7 @@ func (s *Session) makeRoomForVideo(src string, needed int64, force bool) bool {
 		delete(s.videoPlayers, k)
 		delete(s.videoBytes, k)
 		delete(s.videoLastFrame, k)
+		delete(s.videoPlayRequested, k)
 	}
 	return true
 }
@@ -918,6 +950,50 @@ func (s *Session) videoCardPlaceholderHeight(b *model.Block, maxHeight float32) 
 	return clampFloat32(h, 80, 2400) + dockH
 }
 
+func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool) (ui.ImageSource, bool, bool) {
+	if strings.TrimSpace(src) == "" {
+		return nil, false, true
+	}
+	if s.videoPosterCache == nil {
+		s.videoPosterCache = make(map[string]ui.ImageSource)
+	}
+	if s.videoPosterLoading == nil {
+		s.videoPosterLoading = make(map[string]bool)
+	}
+	if s.videoPosterFailed == nil {
+		s.videoPosterFailed = make(map[string]bool)
+	}
+	key := videoPosterKey(src, explicitPoster)
+	if img, ok := s.videoPosterCache[key]; ok && img != nil {
+		return img, true, false
+	}
+	if s.videoPosterFailed[key] {
+		return nil, false, true
+	}
+	if res, ready := s.takeReadyVideoPoster(key); ready {
+		delete(s.videoPosterLoading, key)
+		if res.err != nil || res.img == nil {
+			s.videoPosterFailed[key] = true
+			return nil, false, true
+		}
+		bm := ui.NewBitmap(res.img)
+		s.videoPosterCache[key] = bm
+		if res.width > 0 && res.height > 0 {
+			if s.videoAspect == nil {
+				s.videoAspect = make(map[string]float32)
+			}
+			s.videoAspect[src] = float32(res.height) / float32(res.width)
+		}
+		return bm, true, false
+	}
+	if allowLoad && !s.videoPosterLoading[key] && !s.isVideoPosterQueued(key) {
+		if s.enqueueVideoPosterLoad(src, explicitPoster) {
+			s.videoPosterLoading[key] = true
+		}
+	}
+	return nil, false, false
+}
+
 func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
 	pal := theme.Ocean()
 	lbl := strings.TrimSpace(b.ImageAlt)
@@ -929,53 +1005,79 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	}
 
 	allowLoad := !s.IsScrollingForHover(c.Now())
-	player, ok := s.resolveVideoPlayerWithOptions(b.ImageSrc, false, allowLoad)
-	if ok {
-		ctrlState := s.videoCtrlState(b.ImageSrc)
-		thisExpanded, anyLightboxOpen := s.mediaExpandedState(b.ImageSrc)
-		handleKeys := !anyLightboxOpen && !thisExpanded &&
-			((s.previewMedia != nil && (s.activeVideoSrc == b.ImageSrc || (s.activeVideoSrc == "" && player.Playing()))) ||
-				(s.previewMedia == nil && !s.hasBlockingOverlay() && s.activeVideoSrc == b.ImageSrc && s.hasFocusedBlockID(id)))
-		vw, vh := player.Size()
-		var maxH float32
-		if s.previewMedia != nil {
-			maxH = theme.VideoMaxInlineHeight
+	if s.previewMedia != nil {
+		var previewPoster ui.ImageSource
+		if ep := strings.TrimSpace(b.ImagePoster); ep != "" {
+			if pAsset := s.previewMedia(ep, false, true); pAsset.Image != nil {
+				previewPoster = pAsset.Image
+			} else if img, ok := s.resolveImageSource(ep); ok && img != nil {
+				previewPoster = img
+			}
 		}
-		opts := appUi.VideoPlayerOptions{
-			ID:                fmt.Sprintf("video-stage-%d", id),
-			Label:             lbl,
-			PlayProbeID:       fmt.Sprintf("video-play-%d", id),
-			MaxHeight:         maxH,
-			PlaceholderHeight: s.videoPlaceholderHeight(b, maxH, vw, vh),
-			HideVideo:         thisExpanded,
-			HandleKeyboard:    handleKeys,
-			OnInteract: func() {
-				s.activeVideoSrc = b.ImageSrc
-			},
-		}
-		if s.previewMedia != nil {
+		player, ok := s.resolveVideoPlayerWithOptions(b.ImageSrc, false, allowLoad)
+		if ok {
+			ctrlState := s.videoCtrlState(b.ImageSrc)
+			thisExpanded, anyLightboxOpen := s.mediaExpandedState(b.ImageSrc)
+			handleKeys := !anyLightboxOpen && !thisExpanded &&
+				(s.activeVideoSrc == b.ImageSrc || (s.activeVideoSrc == "" && player.Playing()))
+			vw, vh := player.Size()
+			opts := appUi.VideoPlayerOptions{
+				ID:                fmt.Sprintf("video-stage-%d", id),
+				Label:             lbl,
+				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
+				MaxHeight:         theme.VideoMaxInlineHeight,
+				PlaceholderHeight: s.videoPlaceholderHeight(b, theme.VideoMaxInlineHeight, vw, vh),
+				HideVideo:         thisExpanded,
+				HandleKeyboard:    handleKeys,
+				Poster:            previewPoster,
+				OnInteract: func() {
+					s.activeVideoSrc = b.ImageSrc
+				},
+			}
 			if s.onPreviewMediaOpen != nil {
 				opts.OnExpand = func() {
 					s.activeVideoSrc = b.ImageSrc
 					s.onPreviewMediaOpen(b.ImageSrc, true)
 				}
 			}
-		} else {
-			opts.OnExpand = func() {
-				s.activeVideoSrc = b.ImageSrc
-				s.OpenMediaLightbox(id)
-			}
-			opts.OnOpenExternal = func() {
-				s.openBlockLink(c.Services(), b.ImageSrc)
-			}
+			appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+			return
 		}
-		appUi.RenderVideoPlayer(c, player, ctrlState, opts)
-		return
-	}
 
-	if s.previewMedia != nil {
 		asset := s.previewMedia(b.ImageSrc, true, false)
 		unavailable := asset.Unavailable || asset.Video != nil || s.videoFailed[b.ImageSrc]
+		if previewPoster != nil && !unavailable {
+			ctrlState := s.videoCtrlState(b.ImageSrc)
+			thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
+			opts := appUi.VideoPlayerOptions{
+				ID:                fmt.Sprintf("video-stage-%d", id),
+				Label:             lbl,
+				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
+				MaxHeight:         theme.VideoMaxInlineHeight,
+				PlaceholderHeight: s.videoPlaceholderHeight(b, theme.VideoMaxInlineHeight, 0, 0),
+				HideVideo:         thisExpanded,
+				Poster:            previewPoster,
+				PosterLoading:     asset.Loading,
+				OnInteract: func() {
+					s.activeVideoSrc = b.ImageSrc
+				},
+				OnRequestPlay: func() {
+					s.activeVideoSrc = b.ImageSrc
+					ctrlState.PendingPlay = true
+					s.previewMedia(b.ImageSrc, true, true)
+				},
+			}
+			if s.onPreviewMediaOpen != nil {
+				opts.OnExpand = func() {
+					s.activeVideoSrc = b.ImageSrc
+					s.previewMedia(b.ImageSrc, true, true)
+					s.onPreviewMediaOpen(b.ImageSrc, true)
+				}
+			}
+			appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
+			return
+		}
+
 		label := theme.Tr("播放视频", "Play video")
 		if asset.Loading {
 			label = theme.Tr("正在加载视频…", "Loading video…")
@@ -1021,6 +1123,108 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			s.activeVideoSrc = b.ImageSrc
 			s.previewMedia(b.ImageSrc, true, true)
 		}
+		return
+	}
+
+	// Local document mode: Click-to-Play poster facade avoids spawning OS video
+	// decoders until the user explicitly requests playback.
+	poster, posterOK, posterFailed := s.resolveVideoPoster(b.ImageSrc, b.ImagePoster, allowLoad)
+	playRequested := s.videoPlayRequested[b.ImageSrc]
+	if !playRequested {
+		if posterOK {
+			ctrlState := s.videoCtrlState(b.ImageSrc)
+			thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
+			opts := appUi.VideoPlayerOptions{
+				ID:                fmt.Sprintf("video-stage-%d", id),
+				Label:             lbl,
+				PlayProbeID:       fmt.Sprintf("video-play-%d", id),
+				PlaceholderHeight: s.videoPlaceholderHeight(b, 0, 0, 0),
+				HideVideo:         thisExpanded,
+				Poster:            poster,
+				OnInteract: func() {
+					s.activeVideoSrc = b.ImageSrc
+				},
+				OnRequestPlay: func() {
+					s.activeVideoSrc = b.ImageSrc
+					if s.videoPlayRequested == nil {
+						s.videoPlayRequested = make(map[string]bool)
+					}
+					s.videoPlayRequested[b.ImageSrc] = true
+					ctrlState.PendingPlay = true
+					s.resolveVideoPlayerWithOptions(b.ImageSrc, true, true)
+					c.Invalidate()
+				},
+				OnExpand: func() {
+					s.activeVideoSrc = b.ImageSrc
+					s.OpenMediaLightbox(id)
+				},
+			}
+			appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
+			return
+		}
+		if !posterFailed {
+			phH := s.videoCardPlaceholderHeight(b, 0)
+			ui.Box(c.Key(fmt.Sprintf("video-placeholder-%d", id))).FillWidth().Height(phH).Background(pal.CodeBlockBG)
+			return
+		}
+	}
+
+	var player *ui.VideoPlayer
+	var ok bool
+	if playRequested {
+		player, ok = s.resolveVideoPlayerWithOptions(b.ImageSrc, true, true)
+	} else {
+		player, ok = s.resolveVideoPlayerWithOptions(b.ImageSrc, false, allowLoad)
+	}
+	if ok {
+		ctrlState := s.videoCtrlState(b.ImageSrc)
+		thisExpanded, anyLightboxOpen := s.mediaExpandedState(b.ImageSrc)
+		handleKeys := !anyLightboxOpen && !thisExpanded &&
+			!s.hasBlockingOverlay() && s.activeVideoSrc == b.ImageSrc && s.hasFocusedBlockID(id)
+		vw, vh := player.Size()
+		opts := appUi.VideoPlayerOptions{
+			ID:                fmt.Sprintf("video-stage-%d", id),
+			Label:             lbl,
+			PlayProbeID:       fmt.Sprintf("video-play-%d", id),
+			PlaceholderHeight: s.videoPlaceholderHeight(b, 0, vw, vh),
+			HideVideo:         thisExpanded,
+			HandleKeyboard:    handleKeys,
+			Poster:            poster,
+			OnInteract: func() {
+				s.activeVideoSrc = b.ImageSrc
+			},
+			OnExpand: func() {
+				s.activeVideoSrc = b.ImageSrc
+				s.OpenMediaLightbox(id)
+			},
+			OnOpenExternal: func() {
+				s.openBlockLink(c.Services(), b.ImageSrc)
+			},
+		}
+		appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+		return
+	}
+
+	if playRequested && posterOK && !s.videoFailed[b.ImageSrc] && !s.videoWaitsForRoom(b.ImageSrc) {
+		ctrlState := s.videoCtrlState(b.ImageSrc)
+		thisExpanded, _ := s.mediaExpandedState(b.ImageSrc)
+		opts := appUi.VideoPlayerOptions{
+			ID:                fmt.Sprintf("video-stage-%d", id),
+			Label:             lbl,
+			PlayProbeID:       fmt.Sprintf("video-play-%d", id),
+			PlaceholderHeight: s.videoPlaceholderHeight(b, 0, 0, 0),
+			HideVideo:         thisExpanded,
+			Poster:            poster,
+			PosterLoading:     true,
+			OnInteract: func() {
+				s.activeVideoSrc = b.ImageSrc
+			},
+			OnExpand: func() {
+				s.activeVideoSrc = b.ImageSrc
+				s.OpenMediaLightbox(id)
+			},
+		}
+		appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
 		return
 	}
 

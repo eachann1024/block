@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -21,6 +22,7 @@ import (
 	"time"
 
 	"block/internal/files"
+	"block/internal/media"
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
@@ -31,6 +33,7 @@ const (
 	htmlPreviewMaxCached        = 6
 	htmlPreviewPlaceholderCardW = float32(440)
 	htmlPreviewShellName        = "__block_shell.html"
+	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
 	htmlPreviewCSP              = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; object-src 'self' data: blob:; base-uri 'self'"
 )
@@ -505,6 +508,11 @@ func renderPreviewShellHTML(sess *htmlPreviewSession, rev string) string {
 
 	switch sess.kind {
 	case previewKindVideo:
+		posterSrc := "./" + htmlPreviewVideoPosterName
+		if rev != "" {
+			posterSrc += "?v=" + url.QueryEscape(rev)
+		}
+		videoSrc := escapedSrc + "#t=0.001"
 		return fmt.Sprintf(`<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
@@ -514,7 +522,7 @@ body{display:flex;align-items:center;justify-content:center}
 video{max-width:100%%;max-height:100%%;width:100%%;height:100%%;object-fit:contain;outline:none;background:transparent}
 #err{display:none;padding:16px 24px;border-radius:10px;background:%s;border:1px solid %s;font-size:14px}
 </style></head><body>
-<video id="v" controls playsinline preload="metadata" src="%s"></video>
+<video id="v" controls playsinline preload="metadata" poster="%s" src="%s"></video>
 <div id="err">当前视频格式不支持预览</div>
 <script>
 var v=document.getElementById('v'),err=document.getElementById('err');
@@ -536,7 +544,7 @@ window.addEventListener('keydown',function(e){
   else if(e.key==='m'||e.key==='M'){e.preventDefault();v.muted=!v.muted;}
   else if(e.key==='f'||e.key==='F'){e.preventDefault();if(document.fullscreenElement){document.exitFullscreen();}else if(v.requestFullscreen){v.requestFullscreen();}}
 });
-</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(escapedSrc))
+</script></body></html>`, tc.bg, tc.fg, tc.cardBg, tc.border, html.EscapeString(posterSrc), html.EscapeString(videoSrc))
 
 	case previewKindAudio:
 		return fmt.Sprintf(`<!doctype html>
@@ -703,6 +711,33 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
 			_, _ = w.Write(data)
+		}
+		return
+	}
+
+	if relPath == htmlPreviewVideoPosterName && sess.kind == previewKindVideo {
+		entryAbsPath := sess.filePath
+		if entryAbsPath == "" && sess.dir != "" && sess.entryName != "" {
+			entryAbsPath = filepath.Join(sess.dir, sess.entryName)
+		}
+		if entryAbsPath == "" {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		res, err := media.ExtractVideoPoster(ctx, entryAbsPath)
+		if err != nil || len(res.JPEG) == 0 {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "private, max-age=3600")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Length", strconv.Itoa(len(res.JPEG)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(res.JPEG)
 		}
 		return
 	}

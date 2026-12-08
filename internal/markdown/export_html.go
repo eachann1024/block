@@ -1637,7 +1637,7 @@ func renderHTMLFigure(out *strings.Builder, b *model.Block, notePath string, ord
 	}
 	entry, ok := loadExportImage(notePath, b.ImageSrc, *budget)
 	if !ok {
-		renderHTMLFileCard(out, b, notePath, pal)
+		renderHTMLFileCard(out, b, notePath, pal, budget)
 		return
 	}
 	*budget -= len(entry.raw)

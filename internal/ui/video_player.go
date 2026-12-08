@@ -93,6 +93,8 @@ type VideoControlState struct {
 	OSDUntil     time.Time
 	OSDVolume    float64
 	OSDHasVolume bool
+
+	PendingPlay bool
 }
 
 // ResetTransient clears transient gesture/OSD state while preserving BaseRate and SavedVolume.
@@ -109,6 +111,7 @@ func (s *VideoControlState) ResetTransient() {
 	s.OSDText = ""
 	s.OSDUntil = time.Time{}
 	s.OSDHasVolume = false
+	s.PendingPlay = false
 }
 
 func (s *VideoControlState) effectiveBaseRate(target videoControlTarget) float64 {
@@ -533,6 +536,9 @@ type VideoPlayerOptions struct {
 	OnToggleFill       func()
 	OnOpenExternal     func()
 	OnInteract         func()
+	Poster             ui.ImageSource
+	PosterLoading      bool
+	OnRequestPlay      func()
 }
 
 // HandleVideoShortcuts processes video keyboard controls (Space/K, Left/Right, Hold-Right 3x,
@@ -732,6 +738,12 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 	now := c.Now()
 	target := uiVideoTarget{p: player}
 
+	// Auto-start playback once a deferred decoder finishes warming up after click-to-play.
+	if player != nil && player.Ready() && st.PendingPlay {
+		st.PendingPlay = false
+		player.Play()
+	}
+
 	// Keep the UI ticking smoothly while playing or while an OSD pill is visible.
 	if player != nil && player.Playing() {
 		c.After(100 * time.Millisecond)
@@ -820,6 +832,28 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				}
 			})
 		}
+		playBadge := func(key string, glyph *ui.SVG) {
+			ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
+				Transition(videoBadgeTransition()).Children(func() {
+				badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
+				if glassMode {
+					FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
+				} else {
+					badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
+					Elevate(badge, theme.ElevationPopover)
+				}
+				badge.Children(func() {
+					if glyph != nil {
+						ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(pal.ImageOverlayBadgeFG())
+					}
+				})
+			})
+		}
+		posterFit := ui.Contain
+		if opts.FillMode {
+			posterFit = ui.Cover
+		}
+		facadeMode := !opts.HideVideo && player == nil && opts.Poster != nil
 		stage.Children(func() {
 			switch {
 			case opts.HideVideo:
@@ -845,8 +879,31 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				}
 
 			case player != nil:
-				ui.Video(c, player).FillWidth().Height(placeholderH).Fit(ui.Contain).Label(opts.Label)
+				if opts.InLightbox {
+					ui.Video(c, player).Fill().Fit(posterFit).Label(opts.Label)
+				} else {
+					ui.Video(c, player).FillWidth().Height(placeholderH).Fit(ui.Contain).Label(opts.Label)
+				}
+				if opts.Poster != nil {
+					ui.Image(c, opts.Poster).Absolute().Top(0).Right(0).Bottom(0).Left(0).
+						Fit(posterFit).IgnoreInput(true).Label(opts.Label)
+				}
 				loadingIndicator(opts.ID + "-loading-badge")
+
+			case facadeMode:
+				if opts.InLightbox {
+					ui.Image(c, opts.Poster).Fill().Fit(posterFit).Label(opts.Label)
+				} else {
+					imgEl := ui.Image(c, opts.Poster).FillWidth().Height(placeholderH).Fit(posterFit).Label(opts.Label)
+					if opts.MaxHeight > 0 {
+						imgEl.MaxHeight(opts.MaxHeight)
+					}
+				}
+				if opts.PosterLoading {
+					loadingIndicator(opts.ID + "-poster-loading-badge")
+				} else {
+					playBadge(opts.ID+"-poster-play-badge", svgVidPlay)
+				}
 			}
 
 			// Center badge: buffering takes priority over paused so two glass badges never overlap.
@@ -854,25 +911,11 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				if player.Buffering() {
 					loadingIndicator(opts.ID + "-buffering-badge")
 				} else if !player.Playing() && !st.BoostActive {
-					ui.Box(c.Key(opts.ID + "-pause-badge")).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
-						Transition(videoBadgeTransition()).Children(func() {
-						badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
-						if glassMode {
-							FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
-						} else {
-							badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
-							Elevate(badge, theme.ElevationPopover)
-						}
-						badge.Children(func() {
-							glyph := svgVidPlay
-							if player.Ended() {
-								glyph = svgVidReplay
-							}
-							if glyph != nil {
-								ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(pal.ImageOverlayBadgeFG())
-							}
-						})
-					})
+					glyph := svgVidPlay
+					if player.Ended() {
+						glyph = svgVidReplay
+					}
+					playBadge(opts.ID+"-pause-badge", glyph)
 				}
 			}
 
@@ -947,11 +990,31 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				st.SpeedMenuOpen = false
 				st.TogglePlayPause(target, now)
 			}
+		} else if facadeMode {
+			if stage.DoubleClicked() {
+				if opts.OnInteract != nil {
+					opts.OnInteract()
+				}
+				if opts.InLightbox && opts.OnToggleFullscreen != nil {
+					opts.OnToggleFullscreen()
+				} else if opts.InLightbox && opts.OnToggleFill != nil {
+					opts.OnToggleFill()
+				} else if !opts.InLightbox && opts.OnExpand != nil {
+					opts.OnExpand()
+				}
+			} else if stage.Clicked() {
+				if opts.OnInteract != nil {
+					opts.OnInteract()
+				}
+				if !opts.PosterLoading && opts.OnRequestPlay != nil {
+					opts.OnRequestPlay()
+				}
+			}
 		}
 
 		// 2. Control dock (scrubber + controls row).
 		if opts.HideVideo || player == nil {
-			if !opts.InLightbox && opts.HideVideo {
+			if !opts.InLightbox && (opts.HideVideo || facadeMode) {
 				ui.Box(c.Key(opts.ID + "-dock-ph")).FillWidth().Height(InlineVideoDockHeight())
 			}
 			return

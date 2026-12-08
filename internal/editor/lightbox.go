@@ -27,6 +27,7 @@ type docMediaEntry struct {
 	blockIdx int
 	src      string
 	alt      string
+	poster   string
 	isVideo  bool
 }
 
@@ -52,6 +53,7 @@ func (s *Session) collectDocMedia() []docMediaEntry {
 				blockIdx: i,
 				src:      src,
 				alt:      strings.TrimSpace(b.ImageAlt),
+				poster:   strings.TrimSpace(b.ImagePoster),
 				isVideo:  IsSupportedVideoPath(src),
 			})
 			continue
@@ -145,6 +147,10 @@ func (s *Session) OpenMediaLightboxBySrc(blockID model.BlockID, src string) {
 	entry := entries[idx]
 	if entry.isVideo {
 		s.activeVideoSrc = entry.src
+		if s.videoPlayRequested == nil {
+			s.videoPlayRequested = make(map[string]bool)
+		}
+		s.videoPlayRequested[entry.src] = true
 	}
 	s.lightbox.Open = true
 	s.lightbox.Index = idx
@@ -271,6 +277,10 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 	// Resolve the active item first so neighbours never take its decode slot or
 	// player budget.
 	if active := entries[activeIdx]; active.isVideo {
+		if s.videoPlayRequested == nil {
+			s.videoPlayRequested = make(map[string]bool)
+		}
+		s.videoPlayRequested[active.src] = true
 		s.resolveVideoPlayerFor(active.src, true)
 	} else {
 		s.resolveImageSource(active.src)
@@ -295,6 +305,17 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 		}
 		if entry.isVideo {
 			item.IsVideo = true
+			dist := i - activeIdx
+			if dist < 0 {
+				dist = -dist
+			}
+			if dist <= lightboxImageWindow {
+				if poster, ok, _ := s.resolveVideoPoster(entry.src, entry.poster, true); ok && poster != nil {
+					item.Image = poster
+				}
+			} else if poster := s.videoPosterCache[videoPosterKey(entry.src, entry.poster)]; poster != nil {
+				item.Image = poster
+			}
 			var player *ui.VideoPlayer
 			var ok bool
 			if i == activeIdx {
@@ -367,7 +388,24 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 			}
 			if idx >= 0 && idx < len(entries) && entries[idx].isVideo {
 				s.activeVideoSrc = entries[idx].src
+				if s.videoPlayRequested == nil {
+					s.videoPlayRequested = make(map[string]bool)
+				}
+				s.videoPlayRequested[entries[idx].src] = true
 			}
+			c.Invalidate()
+		},
+		OnRequestLoad: func(idx int) {
+			if idx < 0 || idx >= len(entries) || !entries[idx].isVideo {
+				return
+			}
+			src := entries[idx].src
+			s.activeVideoSrc = src
+			if s.videoPlayRequested == nil {
+				s.videoPlayRequested = make(map[string]bool)
+			}
+			s.videoPlayRequested[src] = true
+			s.resolveVideoPlayerFor(src, true)
 			c.Invalidate()
 		},
 		OnCopy: func(idx int) bool {
