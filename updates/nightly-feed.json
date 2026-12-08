@@ -1,10 +1,72 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T07:32:33.440Z",
-  "latest_version": "1.0.1056",
-  "latest_tag": "v1.0.1056",
+  "updated_at": "2026-12-08T07:48:14.603Z",
+  "latest_version": "1.0.1057",
+  "latest_tag": "v1.0.1057",
   "releases": [
+    {
+      "version": "1.0.1057",
+      "tag": "v1.0.1057",
+      "published_at": "2026-12-08T07:48:13Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1057",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "菜单：分割线现在与内容缩进对齐，并在两端淡出。",
+          "页面菜单：「复制 Markdown」现已更名为「复制笔记」。",
+          "侧边栏：文件夹内的文件图标现在与父文件夹图标对齐。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Menus: Menu dividers now align with the content and fade at both ends.",
+          "Page Menu: “Copy Markdown” is now labeled “Copy Note.”.",
+          "Sidebar: File icons inside folders now align with their parent folder icons."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1057/block-macos-arm64.dmg",
+          "size": 25995481,
+          "sha256": "7bdb69def6976aca6bf046d5a75d47771b5f9f8f47845fa1717ae947837de779"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1057/block-macos-x64.dmg",
+          "size": 28268215,
+          "sha256": "07a854bda01406e772f15ca1121286c7872c10fea332e7e7180d57f463e6078a"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1057/block-windows-x64-setup.exe",
+          "size": 23198857,
+          "sha256": "c0a3c6f31555ed799a9521ef4135bf21bf2a5af41da433b956a9278131f611c9"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1057/block-linux-x64.deb",
+          "size": 18245188,
+          "sha256": "8a58b351d2b8f6ff539a595a8ba46eb9a2d18ceff5f32b6690ceda55c8853055"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1057/block-linux-x64.AppImage",
+          "size": 32909816,
+          "sha256": "2a41a1c6716faccd543ef7427816bf65b643f4572b67240ffda591bc586019e9"
+        }
+      ]
+    },
     {
       "version": "1.0.1056",
       "tag": "v1.0.1056",
@@ -30,38 +92,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-macos-arm64.dmg",
-          "size": 25997991,
-          "sha256": "ec7b58a093309a10740077470cfdbb7fce0778d43d5b3a212b2d36cafab0fa7c"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-macos-x64.dmg",
-          "size": 28267981,
-          "sha256": "fd2f806196ca5f04bfd04e1abed1a71a2afa2110176b1563bb399648aa211e53"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-windows-x64-setup.exe",
-          "size": 23199043,
-          "sha256": "dec364fa237f812da588f1d9a4649a31190607b49b8e23f69b5622bd65a2eb45"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-linux-x64.deb",
-          "size": 18245570,
-          "sha256": "a00a2a609bf26e528d63d0c8a24c7c925eeea831917e3ead5c737e005d141c37"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1056/block-linux-x64.AppImage",
-          "size": 32913912,
-          "sha256": "d53fef091da856d4cf25c0a09dfd1a9ebb3d35772933733f9542cabb81b6ac7d"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1055",
@@ -1912,33 +1943,6 @@
           "Release Script: Automatically rebases, re-verifies, and retries when a release push is preempted by a concurrent session.",
           "Themes: Registered bundled UI and editor fonts under Block brand aliases."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1007",
-      "tag": "v1.0.1007",
-      "published_at": "2026-12-02T08:39:41Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1007",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "导入导出：新增主题专属装饰挂钩和导出预览工具，并提供内置全块示例。"
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Import & Export: Theme specific decoration hooks and an export preview tool with examples for every built in block are now available."
-        ],
-        "improvements": [],
-        "fixes": [],
-        "other": []
       },
       "assets": []
     }
