@@ -939,15 +939,13 @@ func (m *Manager) renderExportModal(c *ui.Context) {
 				// Output path.
 				ui.Column(c).FillWidth().Gap(6).Children(func() {
 					ui.Text(c, theme.Tr("输出路径", "Output Path")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-					in := ui.TextInput(c.Key("export-out-path"), &m.exportOutPath).
-						Placeholder("note.md").PlaceholderColor(pal.Placeholder).Label(theme.Tr("输出路径", "Output Path")).FillWidth()
-					if glassShell {
-						internalui.GlassControlSurface(in, in.Hovered(), false, in.Focused())
-						if in.Focused() {
-							in.Border(0.5, pal.Accent)
-						}
-					}
-					internalui.Probe(in, "export-out-path")
+					frame, in := internalui.TextInput(c, &m.exportOutPath, internalui.TextInputOptions{
+						ID:          "export-out-path",
+						Placeholder: "note.md",
+						Label:       theme.Tr("输出路径", "Output Path"),
+						Height:      theme.HeightControl,
+					})
+					frame.FillWidth()
 					if in.Submitted() {
 						m.runExport()
 					}

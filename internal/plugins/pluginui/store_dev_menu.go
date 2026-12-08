@@ -236,24 +236,22 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 		bui.ModalBody(c, func() {
 			bui.ModalTitle(c, title)
 
-			in := ui.TextInput(c.Key("app-store-manual-input"), &spec).
-				Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).
-				Label(theme.Tr("插件来源", "Plugin Source")).
-				FontSize(theme.FontBody).
-				FixedLineHeight(theme.LineBody).
-				Height(theme.HeightControl).
-				Padding(0, theme.Space12).
-				Radius(theme.RadiusMD).
-				TextColor(pal.Text).
-				PlaceholderColor(pal.Placeholder).
-				FillWidth().
-				MinWidth(0)
-			inBG, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
-			in.Background(inBG)
+			well, in := bui.InputWell(c, "app-store-manual-input-well", theme.Space12, theme.Space12, func() ui.Element {
+				return ui.TextInputBase(c.Key("app-store-manual-input"), &spec).
+					Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).
+					Label(theme.Tr("插件来源", "Plugin Source")).
+					FontSize(theme.FontBody).
+					FixedLineHeight(theme.LineBody).
+					TextColor(pal.Text).CaretColor(pal.Accent).
+					PlaceholderColor(pal.Placeholder)
+			})
+			well.Height(theme.HeightControl).Radius(theme.RadiusMD).FillWidth().MinWidth(0)
+			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
+			well.Background(inBG)
 			if in.Focused() {
-				bui.ApplyInputFocusHalo(in)
+				bui.ApplyInputFocusHalo(well)
 			}
-			bui.Probe(in, "app-store-manual-input")
+			bui.Probe(well, "app-store-manual-input")
 			if ctrl.storeLinkFocusPending {
 				in.Focus()
 				ctrl.storeLinkFocusPending = false

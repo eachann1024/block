@@ -6915,15 +6915,21 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		}
 
 		prevDraft := st.LinkDraft
-		inp := ui.TextInputBase(c.Key("mm-link-in-"+id), &st.LinkDraft).
-			FillWidth().Height(theme.HeightControl).PaddingX(theme.Space8).
-			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder).
-			FontSize(theme.FontSmall).TextColor(pal.Text).
-			Placeholder(theme.Tr("输入笔记路径或 https://…", "Note path or https://…")).
-			PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
-			Bind(&st.LinkHandle)
+		linkPadX := theme.Space8
 		if glassShell {
-			bui.GlassControlSurface(inp, inp.Hovered(), false, inp.Focused())
+			linkPadX = theme.Space12
+		}
+		well, inp := bui.InputWell(c, "mm-link-well-"+id, linkPadX, linkPadX, func() ui.Element {
+			return ui.TextInputBase(c.Key("mm-link-in-"+id), &st.LinkDraft).
+				FontSize(theme.FontSmall).TextColor(pal.Text).
+				Placeholder(theme.Tr("输入笔记路径或 https://…", "Note path or https://…")).
+				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
+				Bind(&st.LinkHandle)
+		})
+		well.FillWidth().Height(theme.HeightControl).
+			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)
+		if glassShell {
+			bui.GlassControlSurface(well, well.Hovered(), false, inp.Focused())
 		}
 		if st.LinkFocusPending {
 			st.LinkFocusPending = false

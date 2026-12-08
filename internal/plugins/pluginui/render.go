@@ -843,22 +843,20 @@ func renderItem(
 		}
 		renderInputControl := func() {
 			inputID := "plugin-in-" + pluginID + "-" + item.ID
-			in := ui.TextInput(c.Key(inputID), &draft).
-				Placeholder(item.Placeholder).
-				Label(item.Label).
-				FontSize(theme.FontBody).
-				FixedLineHeight(theme.LineBody).
-				Height(theme.HeightControl).
-				Padding(0, theme.Space10).
-				Radius(theme.RadiusMD).
-				TextColor(pal.Text).
-				PlaceholderColor(pal.Placeholder).
-				Grow(1).
-				MinWidth(0)
-			inBG, _ := pal.InputSurfaceColors(in.Focused(), in.Hovered())
-			in.Background(inBG)
+			well, in := bui.InputWell(c, inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
+				return ui.TextInputBase(c.Key(inputID), &draft).
+					Placeholder(item.Placeholder).
+					Label(item.Label).
+					FontSize(theme.FontBody).
+					FixedLineHeight(theme.LineBody).
+					TextColor(pal.Text).CaretColor(pal.Accent).
+					PlaceholderColor(pal.Placeholder)
+			})
+			well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
+			well.Background(inBG)
 			if in.Focused() {
-				bui.ApplyInputFocusHalo(in)
+				bui.ApplyInputFocusHalo(well)
 				if bindings != nil && bindings.SetInputFocus != nil {
 					bindings.SetInputFocus(item.ID)
 				}
@@ -866,7 +864,7 @@ func renderItem(
 			if item.Kind == plugins.KindSecret && !secretShown {
 				in.Password()
 			}
-			bui.Probe(in, inputID)
+			bui.Probe(well, inputID)
 			if in.Changed() {
 				values[item.ID] = draft
 				if bindings != nil && bindings.OnDraftChanged != nil {

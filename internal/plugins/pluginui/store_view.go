@@ -69,7 +69,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).
 		Width(theme.StoreSearchFieldWidth).MaxWidthPercent(100).MinWidth(0).Height(theme.HeightControl).
-		Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).Gap(theme.Space4)
+		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
 	if glassShell {
 		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
 	} else {
@@ -79,7 +79,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	field.Children(func() {
 		input := ui.TextInput(c.Key("app-store-search"), &query).
 			Grow(1).MinWidth(0).Height(theme.HeightControl).
-			Padding(0, 0, 0, theme.Space12).FontSize(theme.FontBody).
+			Padding(0).FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).
 			Background(ui.Transparent).Border(0, ui.Transparent).
 			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).

@@ -266,9 +266,13 @@ func (c *Controller) renderQuestionCard(cUI *ui.Context, pal theme.Palette, m ch
 			}
 
 			custom := customVal
-			in := ui.TextInput(cUI.Key(fmt.Sprintf("ai-q-custom-%s-%d", qKey, qi)), &custom).
-				FillWidth().FontSize(theme.FontBody).Placeholder(theme.Tr("其他补充…", "Something else…")).PlaceholderColor(pal.Placeholder)
-			bui.Probe(in, "ai-question-custom")
+			frame, in := bui.TextInput(cUI, &custom, bui.TextInputOptions{
+				ID:          fmt.Sprintf("ai-q-custom-%s-%d", qKey, qi),
+				Placeholder: theme.Tr("其他补充…", "Something else…"),
+				Height:      theme.HeightControl,
+			})
+			frame.FillWidth().Radius(theme.RadiusMD)
+			bui.Probe(frame, "ai-question-custom")
 			if in.Changed() {
 				c.mu.Lock()
 				st.customText[qi] = custom

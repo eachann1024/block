@@ -1291,14 +1291,20 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 	s.recordOverlayPanel("format-link-card", card)
 
 	card.Children(func() {
-		in := ui.TextInputBase(c.Key("link-input"), &s.linkDraft).Grow(1).MinWidth(0).Height(theme.HeightCompact).
-			Padding(0, theme.Space8).Radius(theme.RadiusSM).Border(1, pal.BtnBorder).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
-			Bind(&s.linkInputHandle)
+		linkPadX := theme.Space8
 		if glassShell {
-			appUi.GlassControlSurface(in.PaddingX(theme.Space10), in.Hovered(), false, false)
+			linkPadX = theme.Space10
+		}
+		well, in := appUi.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
+			return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
+				Bind(&s.linkInputHandle)
+		})
+		well.Grow(1).MinWidth(0).Height(theme.HeightCompact).Radius(theme.RadiusSM).Border(1, pal.BtnBorder)
+		if glassShell {
+			appUi.GlassControlSurface(well, well.Hovered(), false, false)
 			if in.Focused() {
-				in.Border(0.5, pal.Accent)
+				well.Border(0.5, pal.Accent)
 			}
 		}
 		in.OnTextKey(func(k ui.TextKey) bool {

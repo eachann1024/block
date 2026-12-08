@@ -864,14 +864,15 @@ func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
 			}
 			contact.Children(func() {
 				feedbackFieldLabel(c, theme.Tr("回复邮箱（选填）", "Reply email (optional)"))
-				contactIn := ui.TextInput(c.Key("feedback-contact"), &m.feedbackContact).
-					Placeholder("name@example.com").PlaceholderColor(pal.Placeholder).
-					Label(theme.Tr("回复邮箱", "Reply email")).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					Height(theme.HeightControl).Padding(0, theme.Space10).Radius(theme.RadiusMD).TextColor(pal.Text).
-					FillWidth().MinWidth(0)
-				feedbackInputChrome(contactIn)
-				internalui.Probe(contactIn, "feedback-contact")
+				contactWell, contactIn := internalui.InputWell(c, "feedback-contact-well", theme.Space10, theme.Space10, func() ui.Element {
+					return ui.TextInputBase(c.Key("feedback-contact"), &m.feedbackContact).
+						Placeholder("name@example.com").PlaceholderColor(pal.Placeholder).
+						Label(theme.Tr("回复邮箱", "Reply email")).
+						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent)
+				})
+				contactWell.Height(theme.HeightControl).Radius(theme.RadiusMD).FillWidth().MinWidth(0)
+				feedbackWellChrome(contactWell, contactIn)
+				internalui.Probe(contactWell, "feedback-contact")
 				if contactIn.Changed() {
 					m.feedbackErr = ""
 					m.persistFeedbackDraft()
@@ -895,6 +896,25 @@ func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
 			}
 		})
 	})
+}
+
+// feedbackWellChrome is feedbackInputChrome for an input hosted in an
+// InputWell: the frame goes on the well, the focus state comes from the input.
+func feedbackWellChrome(well, in ui.Element) {
+	pal := theme.Ocean()
+	focused := in.Focused()
+	if theme.GlassShellEnabled() {
+		internalui.GlassControlSurface(well, well.Hovered(), false, focused)
+		if focused {
+			well.Border(0.5, pal.Accent)
+		}
+	} else {
+		bg, _ := pal.InputSurfaceColors(focused, well.Hovered())
+		well.Background(bg)
+	}
+	if focused {
+		internalui.ApplyInputFocusHalo(well)
+	}
 }
 
 func feedbackInputChrome(in ui.Element) {

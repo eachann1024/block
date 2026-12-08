@@ -1297,10 +1297,11 @@ func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	next := text
 	focused := false
 	ui.Box(ctx).FillWidth().Padding(0, 0, 10, 0).Children(func() {
-		in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+		frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 			ID:          "export-watermark-text",
 			Placeholder: "cooool.top",
-		}).FillWidth()
+		})
+		frame.FillWidth()
 		focused = in.Focused()
 	})
 	if focused {
@@ -1319,10 +1320,11 @@ func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, load
 	focused := false
 	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
 		ui.Row(ctx).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
+			frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 				ID:          "export-ai-hint",
 				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
-			}).Grow(1).MinWidth(0)
+			})
+			frame.Grow(1).MinWidth(0)
 			focused = in.Focused()
 			if in.Submitted() && !loading {
 				regen = true

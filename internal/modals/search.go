@@ -1318,12 +1318,16 @@ func renderSearchHeaderView(
 			internalui.GlassControlSurface(inputWrap, inputWrap.Hovered(), false, false)
 		}
 		inputWrap.Children(func() {
-			in = ui.TextInputBase(c.Key("search-input"), query).
-				FillWidth().Height(30).Padding(0, placeholderRight, 0, inputPad).
-				Label(theme.Tr("搜索", "Search")).
-				FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-				TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
-				Bind(inputHandle).AutoFocus()
+			// The inset lives on a host box: an input clips its text to its own
+			// border box, so padding on the input lets text run under the icon.
+			ui.Box(c.Key("search-input-inset")).FillWidth().Height(30).Padding(0, placeholderRight, 0, inputPad).Children(func() {
+				in = ui.TextInputBase(c.Key("search-input"), query).
+					FillWidth().Height(30).Padding(0).
+					Label(theme.Tr("搜索", "Search")).
+					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
+					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
+					Bind(inputHandle).AutoFocus()
+			})
 			internalui.GlassInputEditMenu(in)
 			internalui.Probe(in, "search-input")
 

@@ -27,55 +27,108 @@ type TextAreaOptions struct {
 }
 
 // TextInput renders a single-line form field: HeightCompact (28), RadiusSM,
-// 1px BtnBorder, Space8 horizontal padding, FontBody text, Placeholder tint,
+// 1px BtnBorder, Space8 horizontal inset, FontBody text, Placeholder tint,
 // and an accent border + translucent outer halo whenever focused (keyboard or pointer).
-func TextInput(c *ui.Context, value *string, opts TextInputOptions) ui.Element {
-	if opts.ID != "" {
-		c.Key(opts.ID)
-	}
+//
+// It returns the frame (size it, lay it out) and the input inside it (read
+// Changed, Focused, Submitted from it). See InputWell for why they are split.
+func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in ui.Element) {
 	glassMode := theme.GlassShellEnabled()
-	in := ui.TextInputBase(c, value)
-	if opts.Disabled && glassMode {
-		in.Disabled(true)
+	pal := theme.Ocean()
+	wellKey := ""
+	if opts.ID != "" {
+		wellKey = opts.ID + "-well"
 	}
-	StyleTextInput(in, opts.Height)
-	if opts.Placeholder != "" {
-		in.Placeholder(opts.Placeholder)
+	frame, in = InputWell(c, wellKey, theme.InputPadX, theme.InputPadX, func() ui.Element {
+		if opts.ID != "" {
+			c.Key(opts.ID)
+		}
+		el := ui.TextInputBase(c, value).
+			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+			TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder)
+		if opts.Disabled {
+			el.Disabled(true).DimDisabled(false)
+		}
+		if opts.Placeholder != "" {
+			el.Placeholder(opts.Placeholder)
+		}
+		if opts.Label != "" {
+			el.Label(opts.Label)
+		}
+		if opts.Password {
+			el.Password()
+		}
+		if opts.AutoFocus {
+			el.AutoFocus()
+		}
+		return el
+	})
+	h := opts.Height
+	if h <= 0 {
+		h = theme.InputHeight
 	}
-	if opts.Label != "" {
-		in.Label(opts.Label)
-	}
-	if opts.Password {
-		in.Password()
-	}
+	frame.Height(h).Radius(theme.RadiusSM)
+	styleInputWell(frame, in, pal, theme.RadiusPill)
 	if opts.Disabled {
-		in.Disabled(true).DimDisabled(false).Opacity(theme.DisabledOpacity)
+		frame.Opacity(theme.DisabledOpacity)
 	}
 	if glassMode {
 		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
 	}
-	if opts.AutoFocus {
-		in.AutoFocus()
-	}
 	if opts.ID != "" {
-		Probe(in, opts.ID)
+		Probe(frame, opts.ID)
 	}
-	return in
+	return frame, in
 }
 
-// StyleTextInput applies the standard single-line input frame and focus halo to
-// a TextInputBase/TextInput element. Pass height <= 0 for theme.InputHeight.
-func StyleTextInput(in ui.Element, height float32) ui.Element {
-	pal := theme.Ocean()
-	h := height
-	if h <= 0 {
-		h = theme.InputHeight
+// InputWell hosts a single-line input inside a row that owns the frame and
+// the horizontal inset. MyGo clips an input's text to its border box, so when
+// the input itself carries the padding a long value scrolls right up to the
+// frame edge. With the inset on the well, text stops where the padding starts.
+//
+// build creates the input; InputWell strips its frame and padding and lets it
+// fill the well. Give the returned well the size, background, border, radius
+// and focus halo; keep text styling and input handling on the input.
+func InputWell(c *ui.Context, key string, padLeft, padRight float32, build func() ui.Element) (well, in ui.Element) {
+	if key != "" {
+		c.Key(key)
 	}
-	in.Height(h).Padding(0, theme.InputPadX).Radius(theme.RadiusSM).
-		FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-		TextColor(pal.Text).CaretColor(pal.Accent).PlaceholderColor(pal.Placeholder).
-		FocusRing(false)
-	return styleInputSurface(in, pal, theme.RadiusPill)
+	well = ui.Row(c).Padding(0, padRight, 0, padLeft).AlignItems(ui.Center).Cursor(ui.CursorText)
+	well.Children(func() {
+		in = build().Padding(0).Background(ui.Transparent).BorderWidth(0).Radius(0).
+			Grow(1).MinWidth(0).FillHeight().FocusRing(false)
+	})
+	if well.Clicked() {
+		in.Focus()
+	}
+	return well, in
+}
+
+// styleInputWell paints the standard input frame on well from the state of the
+// input it hosts: the same surface styleInputSurface gives a bare input.
+func styleInputWell(well, in ui.Element, pal theme.Palette, glassRadius float32) {
+	focused, hovered := in.Focused(), well.Hovered()
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		disabled := in.IsDisabled()
+		focused = focused && !disabled
+		bg := glassControlBackground(g, hovered && !disabled, false, false)
+		bd := g.ControlBorder
+		if focused {
+			bd = pal.GlassTextColor(pal.Accent, bg)
+		} else if hovered && !disabled {
+			bd = g.ControlBorder.Mix(pal.Text, 0.10)
+		}
+		glassSurfaceFill(well.Radius(glassRadius), nil, bg, bg.Over(pal.Card)).
+			Border(theme.GlassBorderWidth, bd)
+		in.PlaceholderColor(pal.GlassTextColor(pal.TextSecondary, bg))
+	} else {
+		bg, bd := pal.InputSurfaceColors(focused, hovered)
+		AnimateSurfaceColors(well, bg, bd, false)
+	}
+	if focused {
+		ApplyInputFocusHalo(well)
+	}
 }
 
 // TextArea renders a multi-line form field sharing TextInput's RadiusSM corners,

@@ -1910,18 +1910,13 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 			// Base URL
 			renderBaseURLInput := func() {
 				u := p.BaseURL
-				var in ui.Element
-				if glassShell {
-					in = bui.TextInput(cUI, &u, bui.TextInputOptions{
-						ID:          "ai-settings-baseurl-" + p.ID,
-						Placeholder: "https://api.example.com/v1",
-						Height:      theme.HeightControl,
-					}).Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
-				} else {
-					in = ui.TextInput(cUI.Key("ai-settings-baseurl-"+p.ID), &u).Grow(1).MinWidth(0).FillWidth().
-						FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
-				}
-				bui.Probe(in, "ai-settings-baseurl")
+				frame, in := bui.TextInput(cUI, &u, bui.TextInputOptions{
+					ID:          "ai-settings-baseurl-" + p.ID,
+					Placeholder: "https://api.example.com/v1",
+					Height:      theme.HeightControl,
+				})
+				frame.Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
+				bui.Probe(frame, "ai-settings-baseurl")
 				if in.Changed() {
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.BaseURL = u
@@ -1936,22 +1931,14 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 		renderAPIKeyControls := func() {
 			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				k := p.APIKey
-				var in ui.Element
-				if glassShell {
-					in = bui.TextInput(cUI, &k, bui.TextInputOptions{
-						ID:          "ai-settings-apikey-" + p.ID,
-						Placeholder: "sk-…",
-						Password:    !showKey,
-						Height:      theme.HeightControl,
-					}).Grow(1).MinWidth(0).Radius(theme.RadiusMD)
-				} else {
-					in = ui.TextInput(cUI.Key("ai-settings-apikey-"+p.ID), &k).Grow(1).MinWidth(0).
-						FontSize(theme.FontBody).Placeholder("sk-…").PlaceholderColor(pal.Placeholder)
-					if !showKey {
-						in.Password()
-					}
-				}
-				bui.Probe(in, "ai-settings-apikey")
+				frame, in := bui.TextInput(cUI, &k, bui.TextInputOptions{
+					ID:          "ai-settings-apikey-" + p.ID,
+					Placeholder: "sk-…",
+					Password:    !showKey,
+					Height:      theme.HeightControl,
+				})
+				frame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
+				bui.Probe(frame, "ai-settings-apikey")
 				if in.Changed() {
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.APIKey = k
@@ -2098,9 +2085,12 @@ func (c *Controller) renderAddedAgentDetailRows(cUI *ui.Context, pal theme.Palet
 		renderBinControls := func() {
 			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				bp := opt.BinaryPath
-				in := ui.TextInput(cUI.Key("ai-agent-binpath-"+suffix), &bp).Grow(1).MinWidth(0).
-					FontSize(theme.FontBody).Placeholder(autoBin).PlaceholderColor(pal.Placeholder)
-				bui.Probe(in, "ai-agent-binpath-"+suffix)
+				frame, in := bui.TextInput(cUI, &bp, bui.TextInputOptions{
+					ID:          "ai-agent-binpath-" + suffix,
+					Placeholder: autoBin,
+					Height:      theme.HeightControl,
+				})
+				frame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
 				if in.Changed() {
 					c.mu.Lock()
 					c.resetAgentProbeStateLocked(k)
@@ -2388,9 +2378,12 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
 						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						nm := draftName
-						nmIn := ui.TextInput(cUI.Key("ai-add-provider-name"), &nm).FillWidth().MinWidth(0).
-							FontSize(theme.FontBody).Placeholder(theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint")).PlaceholderColor(pal.Placeholder)
-						bui.Probe(nmIn, "ai-add-provider-name")
+						nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
+							ID:          "ai-add-provider-name",
+							Placeholder: theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint"),
+							Height:      theme.HeightControl,
+						})
+						nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
 						if nmIn.Changed() {
 							c.mu.Lock()
 							c.addProvName = nm
@@ -2401,9 +2394,12 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
 						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						u := draftURL
-						uIn := ui.TextInput(cUI.Key("ai-add-provider-baseurl"), &u).FillWidth().MinWidth(0).
-							FontSize(theme.FontBody).Placeholder("https://api.example.com/v1").PlaceholderColor(pal.Placeholder)
-						bui.Probe(uIn, "ai-add-provider-baseurl")
+						uFrame, uIn := bui.TextInput(cUI, &u, bui.TextInputOptions{
+							ID:          "ai-add-provider-baseurl",
+							Placeholder: "https://api.example.com/v1",
+							Height:      theme.HeightControl,
+						})
+						uFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
 						if uIn.Changed() {
 							c.mu.Lock()
 							c.addProvBaseURL = u
@@ -2418,12 +2414,13 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 					ui.Text(cUI, theme.Tr("API 密钥", "API Key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 						k := draftKey
-						kIn := ui.TextInput(cUI.Key("ai-add-provider-apikey"), &k).Grow(1).MinWidth(0).
-							FontSize(theme.FontBody).Placeholder("sk-…").PlaceholderColor(pal.Placeholder)
-						if !showKey {
-							kIn.Password()
-						}
-						bui.Probe(kIn, "ai-add-provider-apikey")
+						kFrame, kIn := bui.TextInput(cUI, &k, bui.TextInputOptions{
+							ID:          "ai-add-provider-apikey",
+							Placeholder: "sk-…",
+							Password:    !showKey,
+							Height:      theme.HeightControl,
+						})
+						kFrame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
 						if kIn.Changed() {
 							c.mu.Lock()
 							c.addProvAPIKey = k
@@ -2968,9 +2965,12 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
 					ui.Text(cUI, theme.Tr("显示名称", "Display Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
-					nmIn := ui.TextInput(cUI.Key("ai-add-agent-name"), &nm).FillWidth().MinWidth(0).
-						FontSize(theme.FontBody).Placeholder(backendLabel(selKind)).PlaceholderColor(pal.Placeholder)
-					bui.Probe(nmIn, "ai-add-agent-name")
+					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
+						ID:          "ai-add-agent-name",
+						Placeholder: backendLabel(selKind),
+						Height:      theme.HeightControl,
+					})
+					nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
 					if nmIn.Changed() {
 						c.mu.Lock()
 						c.addAgentName = nm
@@ -2985,9 +2985,12 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						ph = theme.Tr("留空自动从 PATH 查找，或输入如 ", "Auto-resolve from PATH, or enter e.g. ") + defaultBinaryPathPlaceholder(selKind)
 					}
 					bp := draftBin
-					bpIn := ui.TextInput(cUI.Key("ai-add-agent-binpath"), &bp).FillWidth().MinWidth(0).
-						FontSize(theme.FontBody).Placeholder(ph).PlaceholderColor(pal.Placeholder)
-					bui.Probe(bpIn, "ai-add-agent-binpath")
+					bpFrame, bpIn := bui.TextInput(cUI, &bp, bui.TextInputOptions{
+						ID:          "ai-add-agent-binpath",
+						Placeholder: ph,
+						Height:      theme.HeightControl,
+					})
+					bpFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
 					if bpIn.Changed() {
 						c.mu.Lock()
 						c.addAgentBinPath = bp
