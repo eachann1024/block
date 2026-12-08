@@ -33,11 +33,12 @@ var fileIconIDRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,31}$`)
 // FileIconPackContrib declares a custom icon pack and optional interactive
 // sidebar file/folder icon picker contributed by a ui:sidebar plugin.
 type FileIconPackContrib struct {
-	ID       string        `json:"id"`
-	Title    LocalizedText `json:"title,omitempty"`
-	Pack     string        `json:"pack"`
-	Picker   bool          `json:"picker,omitempty"`
-	SyncTabs bool          `json:"sync_tabs,omitempty"`
+	ID          string        `json:"id"`
+	Title       LocalizedText `json:"title,omitempty"`
+	Pack        string        `json:"pack"`
+	Picker      bool          `json:"picker,omitempty"`
+	SyncTabs    bool          `json:"sync_tabs,omitempty"`
+	ContextMenu *bool         `json:"context_menu,omitempty"`
 }
 
 // FileIconPack is the JSON schema of a plugin's custom icon pack file.
@@ -73,8 +74,9 @@ type FileIconEntry struct {
 
 // FileIconPrefs stores optional plugin-controlled UI preferences for its icon pack.
 type FileIconPrefs struct {
-	Picker   *bool `json:"picker,omitempty"`
-	SyncTabs *bool `json:"sync_tabs,omitempty"`
+	Picker      *bool `json:"picker,omitempty"`
+	SyncTabs    *bool `json:"sync_tabs,omitempty"`
+	ContextMenu *bool `json:"context_menu,omitempty"`
 }
 
 // ResolvedFileIcon is the host-ready custom icon resolved for one file or folder.
@@ -89,14 +91,15 @@ type ResolvedFileIcon struct {
 
 // ResolvedFileIconPack is the active picker icon pack and runtime metadata ready for UI rendering.
 type ResolvedFileIconPack struct {
-	PluginID string
-	PackID   string
-	Title    string
-	Picker   bool
-	SyncTabs bool
-	Recent   []string
-	Pack     *FileIconPack
-	ByID     map[string]FileIconDef
+	PluginID    string
+	PackID      string
+	Title       string
+	Picker      bool
+	SyncTabs    bool
+	ContextMenu bool
+	Recent      []string
+	Pack        *FileIconPack
+	ByID        map[string]FileIconDef
 }
 
 type cachedFileIconPack struct {
@@ -400,6 +403,10 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 		}
 		picker := spec.Picker
 		syncTabs := spec.SyncTabs
+		contextMenu := true
+		if spec.ContextMenu != nil {
+			contextMenu = *spec.ContextMenu
+		}
 		var recent []string
 		s.contrib.mu.RLock()
 		if pref, ok := s.contrib.fileIconPrefs[a.Manifest.ID]; ok {
@@ -408,6 +415,9 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 			}
 			if pref.SyncTabs != nil {
 				syncTabs = *pref.SyncTabs
+			}
+			if pref.ContextMenu != nil {
+				contextMenu = *pref.ContextMenu
 			}
 		}
 		if rec := s.contrib.fileIconRecents[a.Manifest.ID]; len(rec) > 0 {
@@ -424,14 +434,15 @@ func (s *Supervisor) ActiveFileIconPicker() *ResolvedFileIconPack {
 			title = a.Manifest.Name.Resolve(loc)
 		}
 		return &ResolvedFileIconPack{
-			PluginID: a.Manifest.ID,
-			PackID:   spec.ID,
-			Title:    title,
-			Picker:   picker,
-			SyncTabs: syncTabs,
-			Recent:   recent,
-			Pack:     pack,
-			ByID:     byID,
+			PluginID:    a.Manifest.ID,
+			PackID:      spec.ID,
+			Title:       title,
+			Picker:      picker,
+			SyncTabs:    syncTabs,
+			ContextMenu: contextMenu,
+			Recent:      recent,
+			Pack:        pack,
+			ByID:        byID,
 		}
 	}
 	return nil
@@ -796,10 +807,15 @@ func (s *Supervisor) RenameNotebookRoot(oldRoot, newRoot string) {
 	}
 }
 
-func (s *Supervisor) resolveFileIconPrefsLocked(m Manifest) (picker, syncTabs bool) {
+func (s *Supervisor) resolveFileIconPrefsLocked(m Manifest) (picker, syncTabs, contextMenu bool) {
+	contextMenu = true
 	if m.Contributes != nil && len(m.Contributes.FileIcons) > 0 {
-		picker = m.Contributes.FileIcons[0].Picker
-		syncTabs = m.Contributes.FileIcons[0].SyncTabs
+		fi := m.Contributes.FileIcons[0]
+		picker = fi.Picker
+		syncTabs = fi.SyncTabs
+		if fi.ContextMenu != nil {
+			contextMenu = *fi.ContextMenu
+		}
 	}
 	if pref, ok := s.contrib.fileIconPrefs[m.ID]; ok {
 		if pref.Picker != nil {
@@ -808,8 +824,11 @@ func (s *Supervisor) resolveFileIconPrefsLocked(m Manifest) (picker, syncTabs bo
 		if pref.SyncTabs != nil {
 			syncTabs = *pref.SyncTabs
 		}
+		if pref.ContextMenu != nil {
+			contextMenu = *pref.ContextMenu
+		}
 	}
-	return picker, syncTabs
+	return picker, syncTabs, contextMenu
 }
 
 func (s *Supervisor) handleSidebarGetFileIcons(m Manifest, rt *Runtime, decode func(any) *rpcError) (any, *rpcError, bool) {
@@ -829,7 +848,7 @@ func (s *Supervisor) handleSidebarGetFileIcons(m Manifest, rt *Runtime, decode f
 	nbKey := cleanNotebookKey(nbRoot)
 	out := map[string]FileIconEntry{}
 	var recent []string
-	var picker, syncTabs bool
+	var picker, syncTabs, contextMenu bool
 	s.contrib.mu.RLock()
 	if nbKey != "" {
 		for rel, ent := range s.contrib.fileIcons[m.ID][nbKey] {
@@ -841,15 +860,16 @@ func (s *Supervisor) handleSidebarGetFileIcons(m Manifest, rt *Runtime, decode f
 	} else {
 		recent = []string{}
 	}
-	picker, syncTabs = s.resolveFileIconPrefsLocked(m)
+	picker, syncTabs, contextMenu = s.resolveFileIconPrefsLocked(m)
 	s.contrib.mu.RUnlock()
 	return map[string]any{
 		"entries":       out,
 		"recent":        recent,
 		"notebook_root": nbRoot,
 		"prefs": map[string]bool{
-			"picker":    picker,
-			"sync_tabs": syncTabs,
+			"picker":       picker,
+			"sync_tabs":    syncTabs,
+			"context_menu": contextMenu,
 		},
 	}, nil, true
 }
@@ -936,6 +956,10 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 			v := *p.Prefs.SyncTabs
 			cur.SyncTabs = &v
 		}
+		if p.Prefs.ContextMenu != nil {
+			v := *p.Prefs.ContextMenu
+			cur.ContextMenu = &v
+		}
 		s.contrib.fileIconPrefs[m.ID] = cur
 	}
 	count := 0
@@ -993,7 +1017,7 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 	} else if nbKey != "" {
 		count = len(s.contrib.fileIcons[m.ID][nbKey])
 	}
-	picker, syncTabs := s.resolveFileIconPrefsLocked(m)
+	picker, syncTabs, contextMenu := s.resolveFileIconPrefsLocked(m)
 	s.contrib.saveLocked()
 	s.contrib.mu.Unlock()
 	s.mu.RUnlock()
@@ -1002,8 +1026,9 @@ func (s *Supervisor) handleSidebarSetFileIcons(m Manifest, rt *Runtime, decode f
 		"ok":    true,
 		"count": count,
 		"prefs": map[string]bool{
-			"picker":    picker,
-			"sync_tabs": syncTabs,
+			"picker":       picker,
+			"sync_tabs":    syncTabs,
+			"context_menu": contextMenu,
 		},
 	}, nil, true
 }

@@ -1749,7 +1749,11 @@ func newContribRegistry(appDataDir string) *contribRegistry {
 						v := *pref.SyncTabs
 						cp.SyncTabs = &v
 					}
-					if cp.Picker != nil || cp.SyncTabs != nil {
+					if pref.ContextMenu != nil {
+						v := *pref.ContextMenu
+						cp.ContextMenu = &v
+					}
+					if cp.Picker != nil || cp.SyncTabs != nil || cp.ContextMenu != nil {
 						r.fileIconPrefs[pluginID] = cp
 					}
 				}
@@ -1873,7 +1877,11 @@ func (r *contribRegistry) saveLocked() {
 				v := *pref.SyncTabs
 				cp.SyncTabs = &v
 			}
-			if cp.Picker != nil || cp.SyncTabs != nil {
+			if pref.ContextMenu != nil {
+				v := *pref.ContextMenu
+				cp.ContextMenu = &v
+			}
+			if cp.Picker != nil || cp.SyncTabs != nil || cp.ContextMenu != nil {
 				fileIconPrefs[pid] = cp
 			}
 		}

@@ -2170,7 +2170,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 						},
 					},
 				)
-				if p.FileIconPack != nil && p.OnSetFileIcon != nil && sidebarRelPath(p.ActiveNotebook, targetPath) != "" {
+				if p.FileIconPack != nil && p.FileIconPack.ContextMenu && p.OnSetFileIcon != nil && sidebarRelPath(p.ActiveNotebook, targetPath) != "" {
 					icChangeIcon := icons.Sparkles
 					rowBounds := p.State.ContextRowBounds
 					iconBounds := p.State.ContextIconBounds
