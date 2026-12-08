@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T11:02:03.681Z",
+  "updated_at": "2026-12-08T12:30:42.336Z",
   "latest_version": "1.0.1067",
   "latest_tag": "v1.0.1067",
   "releases": [
@@ -982,25 +982,33 @@
       "tag": "v1.0.1034",
       "published_at": "2026-12-05T09:04:51Z",
       "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1034",
-      "prerelease": true,
-      "channel": "nightly",
+      "prerelease": false,
+      "channel": "stable",
       "zh": {
         "highlights": "",
         "new": [],
-        "improvements": [],
+        "improvements": [
+          "主界面搜索：预览改用编辑器的渲染方式并标出全部命中；从搜索结果打开含多处命中的笔记时，会自动打开查找栏并填入关键词；搜索框加宽，截图工具支持搜索场景。"
+        ],
         "fixes": [
           "安装包：最低支持的 macOS 版本统一为 13.0，避免在 macOS 12 上安装后无法打开。"
         ],
-        "other": []
+        "other": [
+          "安装包：Linux 应用镜像现在无需修改 Go 程序文件即可正常启动。"
+        ]
       },
       "en": {
         "highlights": "",
         "new": [],
-        "improvements": [],
+        "improvements": [
+          "Search: Previews now use the editor’s rendering and highlight every match. Opening a note with multiple matches from search opens the find bar with the search term filled in; the search field is wider, and the screenshot tool supports search."
+        ],
         "fixes": [
           "Installer: The minimum supported macOS version is now 13.0, preventing installation on macOS 12 where Block cannot open."
         ],
-        "other": []
+        "other": [
+          "Installer: The Linux AppImage can now start without modifying the Go binary."
+        ]
       },
       "assets": []
     },
