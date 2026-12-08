@@ -1,10 +1,76 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T12:30:42.336Z",
-  "latest_version": "1.0.1067",
-  "latest_tag": "v1.0.1067",
+  "updated_at": "2026-12-08T13:40:07.716Z",
+  "latest_version": "1.0.1068",
+  "latest_tag": "v1.0.1068",
   "releases": [
+    {
+      "version": "1.0.1068",
+      "tag": "v1.0.1068",
+      "published_at": "2026-12-08T13:40:06Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1068",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [
+          "默认应用：macOS 和 Linux 用户现在可以将 Block 设为默认 Markdown 应用。"
+        ],
+        "improvements": [
+          "设置与 AI 对话：字体菜单和 AI 对话中的 @ 选择器现在有更宽松的条目间距。"
+        ],
+        "fixes": [],
+        "other": [
+          "安装包：macOS 版本现在支持在禁用 CGO 的环境中打包。"
+        ]
+      },
+      "en": {
+        "highlights": "",
+        "new": [
+          "Default App: Users on macOS and Linux can set Block as their default Markdown app."
+        ],
+        "improvements": [
+          "Settings and AI Chat: The font menu and the @ picker in AI Chat now have more spacing between items."
+        ],
+        "fixes": [],
+        "other": [
+          "Installer: macOS builds now support packaging with CGO disabled."
+        ]
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1068/block-macos-arm64.dmg",
+          "size": 26109140,
+          "sha256": "7209220e6ec307964cb0c8160bcee964fc5f00b53f6f6f11c3b329f1e4950ca4"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1068/block-macos-x64.dmg",
+          "size": 28424585,
+          "sha256": "18af407a5db0c5e1a97a25cff65562a6699724cb0ba2ce3268cb269022789fdd"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1068/block-windows-x64-setup.exe",
+          "size": 23305772,
+          "sha256": "a7dcc366564c8c3040ff6adc35e73a93a3e053199acc2ec47fe8e0d7913371dc"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1068/block-linux-x64.deb",
+          "size": 18330126,
+          "sha256": "943c9ccc65f33fb311cfc418e21dc3898f6da13b0819687ee3984ded61955c4d"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1068/block-linux-x64.AppImage",
+          "size": 33004024,
+          "sha256": "800fabf21779849ba1c58d8b8bde2764d089d09f2e4cf981c00cdf323f45c086"
+        }
+      ]
+    },
     {
       "version": "1.0.1067",
       "tag": "v1.0.1067",
@@ -30,38 +96,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1067/block-macos-arm64.dmg",
-          "size": 26101936,
-          "sha256": "f389e9b8c1d940604c30e3df9ef3790d06aba3e219d68ce1657bc687e5e95de3"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1067/block-macos-x64.dmg",
-          "size": 28426312,
-          "sha256": "d50dc632a01fcbe2422e5eacdf213ab89589277fc888d6e017321fb9e76eac89"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1067/block-windows-x64-setup.exe",
-          "size": 23305459,
-          "sha256": "5228aee7ad2f32e20b60113fa02d1516921966f31a8bab21aebffdb221d1b149"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1067/block-linux-x64.deb",
-          "size": 18332918,
-          "sha256": "6c485c9b91e9a3dbfb4fe4533b2f360ce1ec8155d257ec306ecb9059c715dbc8"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1067/block-linux-x64.AppImage",
-          "size": 32995832,
-          "sha256": "09a88cc9cf3245a6ecfa89b5ab48c03e7ef821672eac0c5313eb9bde03d4c0b0"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1066",
@@ -1708,47 +1743,6 @@
           "Release Script: Automatically rebases, re-verifies, and retries when a release push is preempted by a concurrent session.",
           "Themes: Registered bundled UI and editor fonts under Block brand aliases."
         ]
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1018",
-      "tag": "v1.0.1018",
-      "published_at": "2026-12-02T18:29:42Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1018",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件商店：下架文件图标插件，并为已安装的已下架插件显示状态标识与卸载引导。"
-        ],
-        "improvements": [
-          "导图与预览：将全屏模式统一为全窗沉浸布局，思维导图铺满整窗且顶部栏与窗口控制按钮同行，预览顶栏拆分为左右胶囊并将关闭按钮移至左侧。",
-          "预览：为缩放按钮组内部按钮与胶囊边缘增加均匀内边距，使选中状态不再紧贴边缘。"
-        ],
-        "fixes": [
-          "编辑器：清除编辑器根节点继承的界面字体特性，修复嵌入场景下部分字符显示为方框的问题。",
-          "标题栏：为顶部玻璃胶囊下方的弹出菜单留出 6 像素的呼吸间距，避免紧贴边缘。",
-          "界面外观：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Store: Delisted the file icons plugin and added a delisted badge with uninstall guidance for already-installed delisted plugins."
-        ],
-        "improvements": [
-          "Mind Map & Preview: Unified fullscreen into an immersive full-window layout where the mind map fills the window with its header aligned beside the window controls, and the preview top bar is split into left and right capsules with the close button moved to the left.",
-          "Preview: Added even padding between the zoom control buttons and the capsule edge so the selected state no longer touches the border."
-        ],
-        "fixes": [
-          "Editor: Cleared inherited UI font features on the editor root to fix characters rendering as boxes in embedded views.",
-          "Title Bar: Added a 6px breathing gap below the glass capsule for dropdown menus.",
-          "Appearance: Removed the top title bar color band and divider line in glass mode across the mind map outline and similar views."
-        ],
-        "other": []
       },
       "assets": []
     }
