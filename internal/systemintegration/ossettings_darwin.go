@@ -4,11 +4,15 @@ package systemintegration
 
 import "os/exec"
 
-// OpenNotificationSettings opens macOS System Settings directly to the
-// Notifications pane, falling back to the top-level System Settings app if
-// the deep link is unavailable on the host macOS version.
+const darwinBlockBundleID = "dev.eachann.block"
+
+// OpenNotificationSettings opens macOS System Settings directly on Block's own
+// notification switches, falling back to the Notifications list and then the
+// top-level System Settings app on older macOS versions.
 func OpenNotificationSettings() error {
 	return openFirstDarwin(
+		[]string{"x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + darwinBlockBundleID},
+		[]string{"x-apple.systempreferences:com.apple.preference.notifications?id=" + darwinBlockBundleID},
 		[]string{"x-apple.systempreferences:com.apple.Notifications-Settings.extension"},
 		[]string{"-b", "com.apple.systempreferences"},
 		[]string{"/System/Applications/System Settings.app"},
