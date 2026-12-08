@@ -2,101 +2,99 @@
 
 package systemintegration
 
-/*
-#cgo LDFLAGS: -framework CoreServices -framework CoreFoundation
-#include <CoreFoundation/CoreFoundation.h>
-#include <CoreServices/CoreServices.h>
-#include <stdlib.h>
-
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-
-static char* copyCFStringUTF8(CFStringRef str) {
-	if (str == NULL) {
-		return NULL;
-	}
-	CFIndex len = CFStringGetLength(str);
-	CFIndex maxSize = CFStringGetMaximumSizeForEncoding(len, kCFStringEncodingUTF8) + 1;
-	char *buf = (char*)malloc((size_t)maxSize);
-	if (buf == NULL) {
-		return NULL;
-	}
-	if (!CFStringGetCString(str, buf, maxSize, kCFStringEncodingUTF8)) {
-		free(buf);
-		return NULL;
-	}
-	return buf;
-}
-
-static char* blockCurrentBundleID(void) {
-	CFBundleRef bundle = CFBundleGetMainBundle();
-	if (bundle == NULL) {
-		return NULL;
-	}
-	CFStringRef id = CFBundleGetIdentifier(bundle);
-	return copyCFStringUTF8(id);
-}
-
-static char* blockDefaultHandlerForUTI(const char *uti) {
-	if (uti == NULL) {
-		return NULL;
-	}
-	CFStringRef cfUTI = CFStringCreateWithCString(kCFAllocatorDefault, uti, kCFStringEncodingUTF8);
-	if (cfUTI == NULL) {
-		return NULL;
-	}
-	CFStringRef handler = LSCopyDefaultRoleHandlerForContentType(cfUTI, kLSRolesAll);
-	CFRelease(cfUTI);
-	if (handler == NULL) {
-		return NULL;
-	}
-	char *res = copyCFStringUTF8(handler);
-	CFRelease(handler);
-	return res;
-}
-
-static OSStatus blockSetDefaultHandlerForUTI(const char *uti, const char *bundleID) {
-	if (uti == NULL || bundleID == NULL) {
-		return paramErr;
-	}
-	CFStringRef cfUTI = CFStringCreateWithCString(kCFAllocatorDefault, uti, kCFStringEncodingUTF8);
-	CFStringRef cfBundleID = CFStringCreateWithCString(kCFAllocatorDefault, bundleID, kCFStringEncodingUTF8);
-	if (cfUTI == NULL || cfBundleID == NULL) {
-		if (cfUTI != NULL) CFRelease(cfUTI);
-		if (cfBundleID != NULL) CFRelease(cfBundleID);
-		return paramErr;
-	}
-	OSStatus status = LSSetDefaultRoleHandlerForContentType(cfUTI, kLSRolesAll, cfBundleID);
-	CFRelease(cfUTI);
-	CFRelease(cfBundleID);
-	return status;
-}
-
-#pragma clang diagnostic pop
-*/
-import "C"
-
 import (
 	"errors"
 	"fmt"
 	"strings"
-	"unsafe"
+	"sync"
+
+	"github.com/ebitengine/purego"
 )
+
+// The app is built with CGO_ENABLED=0, so LaunchServices is reached through
+// purego instead of cgo.
 
 const (
 	darwinMarkdownUTI       = "net.daringfireball.markdown"
 	darwinPublicMarkdownUTI = "public.markdown"
+
+	kCFStringEncodingUTF8 = 0x08000100
+	kLSRolesAll           = 0xFFFFFFFF
 )
 
 var errDarwinNotInAppBundle = errors.New("current process is not running inside a macOS .app bundle")
 
+var lsAPI struct {
+	once sync.Once
+	err  error
+
+	strCreate   func(alloc uintptr, cstr *byte, enc uint32) uintptr
+	strGetCStr  func(str uintptr, buf *byte, size int, enc uint32) bool
+	release     func(ref uintptr)
+	mainBundle  func() uintptr
+	bundleID    func(bundle uintptr) uintptr
+	copyHandler func(uti uintptr, role uint32) uintptr
+	setHandler  func(uti uintptr, role uint32, bundleID uintptr) int32
+}
+
+func loadLaunchServices() error {
+	lsAPI.once.Do(func() {
+		cf, err := purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		if err != nil {
+			lsAPI.err = err
+			return
+		}
+		cs, err := purego.Dlopen("/System/Library/Frameworks/CoreServices.framework/CoreServices", purego.RTLD_LAZY|purego.RTLD_GLOBAL)
+		if err != nil {
+			lsAPI.err = err
+			return
+		}
+		defer func() {
+			if r := recover(); r != nil {
+				lsAPI.err = fmt.Errorf("load LaunchServices: %v", r)
+			}
+		}()
+		purego.RegisterLibFunc(&lsAPI.strCreate, cf, "CFStringCreateWithCString")
+		purego.RegisterLibFunc(&lsAPI.strGetCStr, cf, "CFStringGetCString")
+		purego.RegisterLibFunc(&lsAPI.release, cf, "CFRelease")
+		purego.RegisterLibFunc(&lsAPI.mainBundle, cf, "CFBundleGetMainBundle")
+		purego.RegisterLibFunc(&lsAPI.bundleID, cf, "CFBundleGetIdentifier")
+		purego.RegisterLibFunc(&lsAPI.copyHandler, cs, "LSCopyDefaultRoleHandlerForContentType")
+		purego.RegisterLibFunc(&lsAPI.setHandler, cs, "LSSetDefaultRoleHandlerForContentType")
+	})
+	return lsAPI.err
+}
+
+func cfString(s string) uintptr {
+	b := append([]byte(s), 0)
+	return lsAPI.strCreate(0, &b[0], kCFStringEncodingUTF8)
+}
+
+func goString(ref uintptr) string {
+	if ref == 0 {
+		return ""
+	}
+	buf := make([]byte, 1024)
+	if !lsAPI.strGetCStr(ref, &buf[0], len(buf), kCFStringEncodingUTF8) {
+		return ""
+	}
+	n := 0
+	for n < len(buf) && buf[n] != 0 {
+		n++
+	}
+	return strings.TrimSpace(string(buf[:n]))
+}
+
 func currentDarwinBundleID() (string, error) {
-	cID := C.blockCurrentBundleID()
-	if cID == nil {
+	if err := loadLaunchServices(); err != nil {
+		return "", err
+	}
+	bundle := lsAPI.mainBundle()
+	if bundle == 0 {
 		return "", errDarwinNotInAppBundle
 	}
-	defer C.free(unsafe.Pointer(cID))
-	id := strings.TrimSpace(C.GoString(cID))
+	// CFBundleGetIdentifier follows the Get rule: not ours to release.
+	id := goString(lsAPI.bundleID(bundle))
 	if id == "" {
 		return "", errDarwinNotInAppBundle
 	}
@@ -104,24 +102,32 @@ func currentDarwinBundleID() (string, error) {
 }
 
 func defaultDarwinHandlerForUTI(uti string) string {
-	cUTI := C.CString(uti)
-	defer C.free(unsafe.Pointer(cUTI))
-	cHandler := C.blockDefaultHandlerForUTI(cUTI)
-	if cHandler == nil {
+	ref := cfString(uti)
+	if ref == 0 {
 		return ""
 	}
-	defer C.free(unsafe.Pointer(cHandler))
-	return strings.TrimSpace(C.GoString(cHandler))
+	defer lsAPI.release(ref)
+	handler := lsAPI.copyHandler(ref, kLSRolesAll)
+	if handler == 0 {
+		return ""
+	}
+	defer lsAPI.release(handler)
+	return goString(handler)
 }
 
 func setDarwinHandlerForUTI(uti, bundleID string) error {
-	cUTI := C.CString(uti)
-	defer C.free(unsafe.Pointer(cUTI))
-	cBundleID := C.CString(bundleID)
-	defer C.free(unsafe.Pointer(cBundleID))
-	status := C.blockSetDefaultHandlerForUTI(cUTI, cBundleID)
-	if status != 0 {
-		return fmt.Errorf("LSSetDefaultRoleHandlerForContentType(%s) failed: OSStatus %d", uti, int(status))
+	utiRef, idRef := cfString(uti), cfString(bundleID)
+	if utiRef != 0 {
+		defer lsAPI.release(utiRef)
+	}
+	if idRef != 0 {
+		defer lsAPI.release(idRef)
+	}
+	if utiRef == 0 || idRef == 0 {
+		return fmt.Errorf("set default handler for %s: bad string", uti)
+	}
+	if status := lsAPI.setHandler(utiRef, kLSRolesAll, idRef); status != 0 {
+		return fmt.Errorf("LSSetDefaultRoleHandlerForContentType(%s) failed: OSStatus %d", uti, status)
 	}
 	return nil
 }
@@ -134,10 +140,7 @@ func IsDefaultMarkdownApp() (bool, error) {
 		return false, err
 	}
 	handler := defaultDarwinHandlerForUTI(darwinMarkdownUTI)
-	if handler == "" {
-		return false, nil
-	}
-	return strings.EqualFold(handler, bundleID), nil
+	return handler != "" && strings.EqualFold(handler, bundleID), nil
 }
 
 // SetDefaultMarkdownApp sets this running Block app bundle as the default
