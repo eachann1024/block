@@ -1283,6 +1283,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 									TopInset:           topInset,
 									BottomInset:        bottomInset,
 									Poster:             item.Image,
+									CaptureKeys:        true,
 									OnToggleFullscreen: onToggleFS,
 									OnToggleFill: func() {
 										st.VideoFillMode = !st.VideoFillMode

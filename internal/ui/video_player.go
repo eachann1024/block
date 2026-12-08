@@ -94,6 +94,13 @@ type VideoControlState struct {
 	OSDVolume    float64
 	OSDHasVolume bool
 
+	pulseAt       time.Time
+	pulsePlaying  bool
+	toggleBurstAt time.Time
+	toggleBurst   int
+	confettiAt    time.Time
+	wasEnded      bool
+
 	PendingPlay bool
 }
 
@@ -112,6 +119,8 @@ func (s *VideoControlState) ResetTransient() {
 	s.OSDUntil = time.Time{}
 	s.OSDHasVolume = false
 	s.PendingPlay = false
+	s.pulseAt = time.Time{}
+	s.confettiAt = time.Time{}
 }
 
 func (s *VideoControlState) effectiveBaseRate(target videoControlTarget) float64 {
@@ -160,14 +169,17 @@ func (s *VideoControlState) TogglePlayPause(target videoControlTarget, now time.
 		target.Seek(0)
 		target.Play()
 		s.showOSD(theme.Tr("重新播放", "Replay"), now)
+		s.notePlayToggle(true, now)
 		return
 	}
 	if target.Playing() {
 		target.Pause()
 		s.showOSD(theme.Tr("已暂停", "Paused"), now)
+		s.notePlayToggle(false, now)
 	} else {
 		target.Play()
 		s.showOSD(theme.Tr("播放", "Playing"), now)
+		s.notePlayToggle(true, now)
 	}
 }
 
@@ -329,7 +341,14 @@ func (s *VideoControlState) SetBaseRate(target videoControlTarget, rate float64,
 			target.SetRate(rate)
 		}
 	}
-	s.showOSD(formatPlaybackRate(rate), now)
+	label := formatPlaybackRate(rate)
+	switch {
+	case rate <= 0.5:
+		label += theme.Tr(" · 慢慢看", " · Slow and steady")
+	case rate >= videoBoostRate:
+		label += theme.Tr(" · 起飞", " · Liftoff")
+	}
+	s.showOSD(label, now)
 }
 
 // StepRate moves to the next slower (dir < 0) or faster (dir > 0) preset playback speed.
@@ -539,11 +558,22 @@ type VideoPlayerOptions struct {
 	Poster             ui.ImageSource
 	PosterLoading      bool
 	OnRequestPlay      func()
+	// FollowTheme paints a lightbox-style stage with the app's light or dark theme instead of the theater dark.
+	FollowTheme bool
+	// CaptureKeys makes the player hold the keyboard focus: a click anywhere in it, buttons included,
+	// returns focus to the player so Space and friends always drive playback, never the last button pressed.
+	CaptureKeys bool
 }
 
 // HandleVideoShortcuts processes video keyboard controls (Space/K, Left/Right, Hold-Right 3x,
 // Up/Down volume, M mute, R loop, F expand, J/L ±10s, Home/End, 0-9 jump, ,/. frame step, </> speed).
 func HandleVideoShortcuts(c *ui.Context, overlay *ui.Element, player *ui.VideoPlayer, st *VideoControlState, allowVolume bool, onExpand func()) {
+	handleVideoShortcuts(c, nil, overlay, player, st, allowVolume, onExpand)
+}
+
+// handleVideoShortcuts is HandleVideoShortcuts with an optional focus scope: keys registered on it
+// beat a focused button inside the player, so Space never presses that button instead of playing.
+func handleVideoShortcuts(c *ui.Context, scope, overlay *ui.Element, player *ui.VideoPlayer, st *VideoControlState, allowVolume bool, onExpand func()) {
 	if player == nil || st == nil {
 		return
 	}
@@ -551,10 +581,21 @@ func HandleVideoShortcuts(c *ui.Context, overlay *ui.Element, player *ui.VideoPl
 	now := c.Now()
 
 	match := func(mods ui.Modifiers, key ui.Key) bool {
-		if overlay != nil && overlay.Valid() {
-			return overlay.OverlayShortcut(mods, key)
+		inScope := false
+		if scope != nil && scope.Valid() {
+			inScope = scope.Shortcut(mods, key)
 		}
-		return c.Shortcut(mods, key)
+		var outer bool
+		if overlay != nil && overlay.Valid() {
+			outer = overlay.OverlayShortcut(mods, key)
+		} else {
+			outer = c.Shortcut(mods, key)
+		}
+		return inScope || outer
+	}
+
+	if match(0, ui.KeyV) && !c.ShortcutRepeated() {
+		st.toggleVideoPlayStyle(now)
 	}
 
 	// Keep hold-right 3x boost responsive across frames.
@@ -756,17 +797,36 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 	}
 
 	st.DockHovered = false
-	darkDock := opts.InLightbox
+	floatingDock := opts.InLightbox
+	darkDock := opts.InLightbox && !opts.FollowTheme
+	// chromeDark: chrome sits on a dark ground (theater stage or the dark theme).
+	chromeDark := darkDock || pal.Dark
 	glassMode := theme.GlassShellEnabled()
+	stageBG := pal.LightboxStageBG()
+	if opts.FollowTheme {
+		stageBG = pal.Paper
+	}
 
 	var root ui.Element
 	if opts.InLightbox {
 		root = ui.Box(c.Key(opts.ID)).
 			Width(max(opts.StageWidth, 240)).
 			Height(max(opts.StageHeight, 180)).
-			Background(pal.LightboxStageBG()).Clip()
+			Background(stageBG).Clip()
 	} else {
 		root = ui.Column(c.Key(opts.ID)).FillWidth().MinWidth(0).Background(pal.CodeBlockBG)
+	}
+
+	var keyScope *ui.Element
+	if opts.CaptureKeys && player != nil && !opts.HideVideo {
+		root.TabStop(false).FocusRing(false)
+		if opts.HandleKeyboard {
+			root.AutoFocus()
+		}
+		if root.PressedInside() {
+			root.Focus(ui.FocusOptions{PreventScroll: true})
+		}
+		keyScope = &root
 	}
 
 	if opts.HandleKeyboard && player != nil && !opts.HideVideo {
@@ -775,14 +835,36 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		if opts.InLightbox && opts.OnToggleFullscreen != nil {
 			onF = opts.OnToggleFullscreen
 		}
-		HandleVideoShortcuts(c, opts.KeyboardOverlay, player, st, allowVol, onF)
+		handleVideoShortcuts(c, keyScope, opts.KeyboardOverlay, player, st, allowVol, onF)
+	}
+
+	// Easter egg: a burst of sparks when the video plays through to its natural end.
+	if player != nil && player.Ready() {
+		ended := player.Ended()
+		if ended && !st.wasEnded && !player.Loop() && player.Duration() > 0 {
+			st.confettiAt = now
+		}
+		st.wasEnded = ended
+	}
+	playProgress := float32(0)
+	if player != nil {
+		if d := player.Duration(); d > 0 {
+			p := player.Position()
+			if player.Ended() {
+				p = d
+			}
+			if st.Scrubbing {
+				p = st.ScrubTarget
+			}
+			playProgress = float32(clampFloat64(float64(p)/float64(d), 0, 1))
+		}
 	}
 
 	root.Children(func() {
 		// 1. Video visual stage.
 		stage := ui.Box(c.Key(opts.ID + "-stage")).Center().Clip()
 		if opts.InLightbox {
-			stage.Fill().Background(pal.LightboxStageBG())
+			stage.Fill().Background(stageBG)
 		} else {
 			stage.FillWidth().Background(pal.AISurface().MediaFrameBG)
 			if opts.MaxHeight > 0 {
@@ -830,23 +912,6 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				} else {
 					SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
 				}
-			})
-		}
-		playBadge := func(key string, glyph *ui.SVG) {
-			ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
-				Transition(videoBadgeTransition()).Children(func() {
-				badge := ui.Box(c).Size(theme.VideoPlayBadgeSize, theme.VideoPlayBadgeSize).Center()
-				if glassMode {
-					FloatingSurface(badge, FloatingMediaChrome).Radius(theme.RadiusPill)
-				} else {
-					badge.Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeBG())
-					Elevate(badge, theme.ElevationPopover)
-				}
-				badge.Children(func() {
-					if glyph != nil {
-						ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(pal.ImageOverlayBadgeFG())
-					}
-				})
 			})
 		}
 		posterFit := ui.Contain
@@ -902,7 +967,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				if opts.PosterLoading {
 					loadingIndicator(opts.ID + "-poster-loading-badge")
 				} else {
-					playBadge(opts.ID+"-poster-play-badge", svgVidPlay)
+					renderVideoCenterBadge(c, opts.ID+"-poster-play-badge", svgVidPlay, 0, chromeDark)
 				}
 			}
 
@@ -915,8 +980,12 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					if player.Ended() {
 						glyph = svgVidReplay
 					}
-					playBadge(opts.ID+"-pause-badge", glyph)
+					renderVideoCenterBadge(c, opts.ID+"-pause-badge", glyph, playProgress, chromeDark)
 				}
+			}
+			if !opts.HideVideo && player != nil {
+				renderVideoPulse(c, opts.ID+"-pulse", st, now, chromeDark)
+				renderVideoConfetti(c, opts.ID+"-confetti", st, now)
 			}
 
 			// Floating top-center OSD pill: persistent during 3x hold boost, transient for seek/volume/speed/loop.
@@ -1023,7 +1092,12 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			return
 		}
 		dock := ui.Column(c.Key(opts.ID + "-dock")).MinWidth(0)
-		if darkDock {
+		if floatingDock && !darkDock {
+			dock.Absolute().Left(theme.Space8).Right(theme.Space8).Bottom(max(opts.BottomInset, theme.Space8)).
+				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16).
+				Transition(videoChromeTransition())
+			FloatingSurface(dock, FloatingPopover)
+		} else if darkDock {
 			dock.Absolute().Left(0).Right(0).Bottom(opts.BottomInset).
 				Padding(theme.Space4, theme.Space16, theme.Space6, theme.Space16).
 				Transition(videoChromeTransition())
@@ -1068,7 +1142,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						playIcon = svgVidReplay
 						playTip = theme.Tr("重新播放", "Replay")
 					}
-					playBtn := renderVideoGlyphButton(c, opts.ID+"-play", playIcon, playTip, "Space", false, darkDock)
+					playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, playProgress, chromeDark)
 					if opts.PlayProbeID != "" {
 						Probe(playBtn, opts.PlayProbeID)
 					}

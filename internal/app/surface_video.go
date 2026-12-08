@@ -75,7 +75,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		return
 	}
 	c.Key("video-preview-stage")
-	stage := ui.Box(c).Fill().Background(pal.LightboxStageBG())
+	stage := ui.Box(c).Fill().Background(pal.Paper)
 	blockui.Probe(stage, "video-preview-stage")
 	stage.Children(func() {
 		w, h := previewStageSize(c, stage)
@@ -85,6 +85,8 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 			StageWidth:      w,
 			StageHeight:     h,
 			InLightbox:      true,
+			FollowTheme:     true,
+			CaptureKeys:     true,
 			FillMode:        s.videoFill,
 			HandleKeyboard:  true,
 			AllowVolumeKeys: true,

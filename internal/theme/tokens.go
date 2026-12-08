@@ -425,7 +425,14 @@ const (
 	VideoVolumeSliderW       float32 = 64
 	VideoMaxInlineHeight     float32 = 480
 	VideoPlaceholderHeight   float32 = 180
-	VideoPlayBadgeSize       float32 = 52
+	VideoPlayBadgeSize       float32 = 68
+	VideoPlayBadgeHalo       float32 = 88
+	VideoPlayBadgeGlyph      float32 = 26
+	VideoPlayRingWidth       float32 = 3
+	VideoPlayRingGap         float32 = 4
+	VideoPlayButtonSize      float32 = 32
+	VideoPlayButtonRingWidth float32 = 2
+	VideoPulseSize           float32 = 140
 	VideoOSDVolumeBarW       float32 = 72
 	VideoOSDVolumeBarH       float32 = 4
 
