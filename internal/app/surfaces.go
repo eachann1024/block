@@ -79,6 +79,11 @@ type TabSurface struct {
 	// shown as the titlebar zoom percentage.
 	FitScale float32
 
+	videoPlayer *ui.VideoPlayer
+	videoCtrl   blockui.VideoControlState
+	videoFailed bool
+	videoFill   bool
+
 	code        *codeed.State
 	codeVersion uint64
 	codeLangGen uint64
@@ -302,7 +307,10 @@ func (s *TabSurface) UsesWebViewPreview() bool {
 	if s.IsHTML {
 		return !s.HTMLShowSource || !s.HasSource
 	}
-	if s.IsVideo || s.IsAudio || s.IsPDF {
+	if s.IsVideo {
+		return false
+	}
+	if s.IsAudio || s.IsPDF {
 		return true
 	}
 	if s.IsSVG {
@@ -612,6 +620,9 @@ func (s *TabSurface) Render(
 			return
 		}
 		s.renderSourceEditor(c)
+
+	case s.IsVideo:
+		s.renderVideoPreview(c, onOpenExternal)
 
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()

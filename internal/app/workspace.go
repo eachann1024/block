@@ -116,6 +116,7 @@ type Workspace struct {
 	pluginUI        *pluginHostUI
 	stageCtrl       *pluginStageController
 	htmlPreviewCtrl *htmlPreviewController
+	videoSurf       *TabSurface // video tab with an open player; released when another tab takes focus
 	palette         CommandPalette
 	quick           *modals.QuickNoteController
 	searchWin       *modals.SearchWindowController
@@ -7425,6 +7426,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	activeSurf := w.SurfaceFor(activeTab)
+	if w.videoSurf != nil && w.videoSurf != activeSurf {
+		w.videoSurf.releaseVideo()
+		w.videoSurf = nil
+	}
+	if activeSurf != nil && activeSurf.IsVideo {
+		w.videoSurf = activeSurf
+	}
 	var activeSess *editor.Session
 	var noteStats func() (characters, blocks int)
 	if activeSurf == nil {
@@ -8016,7 +8024,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
-							activeSurf.IsVideo || activeSurf.IsAudio || activeSurf.IsPDF ||
+							activeSurf.IsAudio || activeSurf.IsPDF ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
 						if !useWebView && activeStage == nil {
 							blockui.ClearWebViewHoles()
