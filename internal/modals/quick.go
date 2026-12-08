@@ -871,6 +871,7 @@ func (q *QuickNoteController) AttachDesktop() {
 		if hasExplicit || rect.X != 0 || rect.Y != 0 {
 			win.SetBounds(rect)
 		}
+		keepWindowOnAppHide(win)
 		win.OnFocus(func() {
 			q.mu.Lock()
 			sess := q.sessions[q.activeSlot]
