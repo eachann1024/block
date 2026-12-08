@@ -452,7 +452,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				return
 			}
 
-			listH := min(float32(len(items))*36, max(pickerMaxH-32, 36))
+			listH := min(bui.MenuListHeight(len(items), 36), max(pickerMaxH-32, 36))
 			c.pickerList.Key = func(i int) any {
 				return fmt.Sprintf("%s:%d:%s", pickerRootSnap, items[i].kind, items[i].value)
 			}
@@ -529,7 +529,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 					c.composerHandle.Focus()
 					c.mu.Unlock()
 				}
-			}).FillWidth().Height(listH)
+			}).FillWidth().Height(listH).Gap(theme.MenuGap)
 			if glassShell {
 				pickerListEl.PaddingX(theme.MenuPadding)
 			}

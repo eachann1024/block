@@ -325,6 +325,15 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "settings":
 		ws.OpenSettings("appearance")
+	case "settings-font":
+		// Body font picker with the keyboard cursor on the row next to the checked one.
+		ws.OpenSettings("appearance")
+		if err := clickTarget(tt, "settings-body-font-trigger"); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Frame()
+		tt.Key(0, ui.KeyDown)
+		tt.Key(0, ui.KeyDown)
 	case "settings-ai":
 		ws.OpenSettings("ai")
 		tt.Frame()
@@ -538,7 +547,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.ClickAt(pt.X, pt.Y)
 		}
 	default:
-		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
+		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)
 	}
 
 	tt.Frame()

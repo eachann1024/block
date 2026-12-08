@@ -1956,11 +1956,8 @@ func (m *Manager) fontPickerTrigger(c *ui.Context, id, role, label string, isDef
 	}
 }
 
-const (
-	fontPickerRowH          float32 = theme.HeightCompact
-	fontPickerVirtThreshold         = 24
-	fontPickerVirtOverscan          = 4
-)
+// fontPickerMaxRows is how many rows the font picker shows before it scrolls.
+const fontPickerMaxRows = 7
 
 type fontPickerCache struct {
 	catalogRole        string
@@ -2332,7 +2329,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 	}
 	listH := float32(48)
 	if rowCount > 0 {
-		listH = min(float32(min(rowCount, 7))*fontPickerRowH, listCapH)
+		listH = min(internalui.MenuListHeight(min(rowCount, fontPickerMaxRows), 0), listCapH)
 	}
 	popH := min(listH+54, maxH)
 	pl := internalui.ResolvePlacement(spec, popW, popH, winW, winH)
@@ -2377,7 +2374,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					}
 					curListH := float32(48)
 					if curRows > 0 {
-						curListH = min(float32(min(curRows, 7))*fontPickerRowH, listCapH)
+						curListH = min(internalui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
 					}
 					npl := internalui.ResolvePlacement(spec, popW, min(curListH+54, maxH), winW, winH)
 					panel.Left(npl.X).Top(npl.Y)
@@ -2434,120 +2431,40 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			}
 			curListH := float32(48)
 			if curRows > 0 {
-				curListH = min(float32(min(curRows, 7))*fontPickerRowH, listCapH)
+				curListH = min(internalui.MenuListHeight(min(curRows, fontPickerMaxRows), 0), listCapH)
 			}
 			rowOffset := 0
 			if hasDefaultRow {
 				rowOffset = 1
 			}
-			if m.fontScrollToCursor && m.fontCursor >= 0 && m.fontCursor < curRows {
-				itemTop := float32(m.fontCursor) * fontPickerRowH
-				itemBot := itemTop + fontPickerRowH
-				if itemTop < m.fontScroll.Y {
-					m.fontScroll.Y = itemTop
-				} else if itemBot > m.fontScroll.Y+curListH {
-					m.fontScroll.Y = itemBot - curListH
-				}
-				m.fontScrollToCursor = false
-			}
-			fontList := internalui.Scroll(c.Key("font-picker-list-"+role), &m.fontScroll).
-				FillWidth().Height(curListH).Gap(0)
-			if theme.GlassShellEnabled() {
-				if mask, ok := theme.GlassScrollEdgeMask(m.fontScroll.Y > 0.5, m.fontScroll.Y < m.fontScroll.MaxY-0.5, curListH); ok {
-					fontList.MaskLinearGradient(mask)
-				}
-			}
-			fontList.Children(func() {
-				if curRows == 0 {
-					ui.Row(c).FillWidth().Height(48).PaddingX(10).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, theme.Tr("没有匹配的字体", "No matching fonts")).FontSize(theme.FontBody).TextColor(pal.MenuMuted)
-					})
-					return
-				}
-
-				startRow, endRow := 0, curRows
-				if curRows > fontPickerVirtThreshold {
-					scrollY := max(m.fontScroll.Y, 0)
-					startRow = max(int(scrollY/fontPickerRowH)-fontPickerVirtOverscan, 0)
-					endRow = min(int((scrollY+curListH)/fontPickerRowH)+1+fontPickerVirtOverscan, curRows)
-				}
-				if startRow > 0 {
-					ui.Box(c.Key("font-row-spacer-top")).FillWidth().Height(float32(startRow) * fontPickerRowH).Shrink(0)
-				}
-
-				for rowIdx := startRow; rowIdx < endRow; rowIdx++ {
-					if hasDefaultRow && rowIdx == 0 {
-						defPrimary := defaultBodyFontPrimary(m.fontFamilies)
-						defLabel := defaultBodyFontLabel(m.fontFamilies)
-						defSelected := current == ""
-						defHighlighted := m.fontCursor == 0
-						defRow := ui.ButtonBase(c.Key("font-row-default")).FillWidth().Height(fontPickerRowH).PaddingX(10).
-							AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Radius(theme.RadiusMD).
-							Cursor(ui.CursorPointer).Label(defLabel)
-						internalui.RevealOnHighlight(defRow, defHighlighted)
-						defHov := m.fontCursor < 0 && defRow.Hovered()
-						defPressed := defRow.Pressed()
-						defBG := ui.Transparent
-						if defHighlighted || defHov {
-							defBG = pal.MenuHover
-						}
-						if theme.GlassShellEnabled() {
-							styleGlassListRow(defRow, pal, defHighlighted || defPressed || (m.fontCursor < 0 && defSelected), defHov)
-						} else {
-							internalui.AnimateSurfaceColors(defRow, defBG, ui.Transparent, false)
-						}
-						defRow.Children(func() {
-							ui.Row(c).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-								ui.Text(c, defPrimary).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-							})
-							if defSelected {
-								icons.DrawAnimated(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent), defSelected || defHov || defPressed)
-							}
-						})
-						if defRow.Clicked() {
-							m.selectFont(role, "")
-						}
-						continue
-					}
-
-					i := rowIdx - rowOffset
-					f := fonts[i]
-					selected := strings.EqualFold(f.Name, current)
-					highlighted := rowIdx == m.fontCursor
-					row := ui.ButtonBase(c.Key("font-row-" + f.Name)).FillWidth().Height(fontPickerRowH).PaddingX(10).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).
-						Cursor(ui.CursorPointer).Label(f.Name)
-					internalui.RevealOnHighlight(row, highlighted)
-					hovered := m.fontCursor < 0 && row.Hovered()
-					pressed := row.Pressed()
-					bg := ui.Transparent
-					if highlighted || hovered {
-						bg = pal.MenuHover
-					}
-					if theme.GlassShellEnabled() {
-						row.Gap(theme.Space8)
-						styleGlassListRow(row, pal, highlighted || pressed || (m.fontCursor < 0 && selected), hovered)
-					} else {
-						internalui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
-					}
-					row.Children(func() {
-						var marks [][2]int
+			internalui.VirtualMenuList(c, internalui.VirtualMenuListOptions{
+				ID:           "font-picker-list-" + role,
+				Scroll:       &m.fontScroll,
+				Count:        curRows,
+				Height:       curListH,
+				Cursor:       m.fontCursor,
+				RevealCursor: &m.fontScrollToCursor,
+				EmptyText:    theme.Tr("没有匹配的字体", "No matching fonts"),
+				Row: func(rowIdx int) {
+					name, label, rowID := "", defaultBodyFontLabel(m.fontFamilies), "font-row-default"
+					var marks [][2]int
+					if rowIdx >= rowOffset {
+						name = fonts[rowIdx-rowOffset].Name
+						label, rowID = name, "font-row-"+name
 						if strings.TrimSpace(m.fontQuery) != "" {
-							marks = fuzzy.HighlightRanges(f.Name, m.fontQuery)
+							marks = fuzzy.HighlightRanges(name, m.fontQuery)
 						}
-						internalui.HighlightedText(c, f.Name, marks, theme.FontBody, 0, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
-						if selected {
-							icons.DrawAnimated(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Accent), selected || hovered || pressed)
-						}
-					})
-					if row.Clicked() {
-						m.selectFont(role, f.Name)
 					}
-				}
-
-				if endRow < curRows {
-					ui.Box(c.Key("font-row-spacer-bot")).FillWidth().Height(float32(curRows-endRow) * fontPickerRowH).Shrink(0)
-				}
+					internalui.MenuRow(c, internalui.MenuItemSpec{
+						ID:            rowID,
+						Label:         label,
+						LabelMarks:    marks,
+						Checked:       strings.EqualFold(name, current),
+						SuppressHover: m.fontCursor >= 0,
+						HoverScope:    "font-picker-menu",
+						OnClick:       func() { m.selectFont(role, name) },
+					}, rowIdx == m.fontCursor)
+				},
 			})
 		})
 

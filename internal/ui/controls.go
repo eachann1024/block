@@ -711,6 +711,7 @@ func TogglePill(c *ui.Context, id, label string, value *bool, disabled bool) boo
 type MenuItemSpec struct {
 	ID            string
 	Label         string
+	LabelMarks    [][2]int // search-match ranges of Label to highlight
 	Shortcut      string
 	Hint          string
 	HintFlex      bool // Hint takes the room Label leaves and truncates in its middle
@@ -832,7 +833,8 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				item.CustomIcon(c, theme.IconRow, ic)
 			}
 		}
-		label := ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).MinWidth(0).SingleLine().Ellipsis("…")
+		label := HighlightedText(c, item.Label, item.LabelMarks, theme.FontBody, 0, fg, pal.SearchHighlight).
+			FixedLineHeight(theme.LineBody).MinWidth(0)
 		if item.Hint == "" || !item.HintFlex {
 			label.Grow(1).MinWidth(0)
 		}
