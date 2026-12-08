@@ -160,10 +160,10 @@ type Manager struct {
 	SearchShortcutFn func(action string)
 	// OnStepAppZoom steps the global app UI zoom (+1 / -1) without closing the search modal.
 	OnStepAppZoom func(delta int)
-	ListHistoryFn         func(notePath string) ([]model.HistorySnapshot, error)
-	ReadHistoryFn         func(notePath, snapID string) (string, error)
-	DiffLinesFn           func(oldText, newText string) []model.DiffLine
-	ExportFn              func(format model.ExportFormat, outPath string) error
+	ListHistoryFn func(notePath string) ([]model.HistorySnapshot, error)
+	ReadHistoryFn func(notePath, snapID string) (string, error)
+	DiffLinesFn   func(oldText, newText string) []model.DiffLine
+	ExportFn      func(format model.ExportFormat, outPath string) error
 	// FeedbackSubmitFn, when set, replaces the real upload with one synchronous
 	// call (tests and smoke runs); attachments and the log are not sent.
 	FeedbackSubmitFn func(category, message, contact string) error
@@ -207,6 +207,9 @@ type Manager struct {
 	wasStoreDetail         bool
 	settingsFocusHandle    ui.Handle
 	fontSearchHandle       ui.Handle
+	defaultMdAppMu         sync.Mutex
+	defaultMdAppIsDefault  bool
+	defaultMdAppBusy       bool
 
 	// Performance modal state.
 	perfOffset     ui.Point
@@ -398,9 +401,57 @@ func (m *Manager) OpenSettings(tab string) {
 	m.searchIgnorePicker = internalui.DropdownSelectState{Borderless: true}
 	m.regexRuleError = ""
 	m.settingsOpen = true
+	m.refreshDefaultMarkdownAppAsync()
 	m.syncStoreVisible()
 	m.notifySettingsTabChanged(previous, m.ActiveSettingsTab())
 	m.requestRedraw()
+}
+
+func (m *Manager) refreshDefaultMarkdownAppAsync() {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	go func() {
+		isDefault, err := systemintegration.IsDefaultMarkdownApp()
+		if err != nil {
+			files.LogWarnf("check default markdown app failed: %v", err)
+			isDefault = false
+		}
+		m.defaultMdAppMu.Lock()
+		m.defaultMdAppIsDefault = isDefault
+		m.defaultMdAppMu.Unlock()
+		m.requestRedraw()
+	}()
+}
+
+func (m *Manager) setDefaultMarkdownAppAsync() {
+	m.defaultMdAppMu.Lock()
+	if m.defaultMdAppBusy {
+		m.defaultMdAppMu.Unlock()
+		return
+	}
+	m.defaultMdAppBusy = true
+	m.defaultMdAppMu.Unlock()
+
+	go func() {
+		err := systemintegration.SetDefaultMarkdownApp()
+		m.defaultMdAppMu.Lock()
+		m.defaultMdAppBusy = false
+		if err == nil {
+			m.defaultMdAppIsDefault = true
+		}
+		m.defaultMdAppMu.Unlock()
+
+		if err != nil {
+			files.LogWarnf("set default markdown app failed: %v", err)
+			if m.FeedbackNoticeFn != nil {
+				m.FeedbackNoticeFn(fmt.Sprintf("%s: %v", theme.Tr("设为默认失败", "Failed to set as default"), err), "error")
+			}
+		} else if m.FeedbackNoticeFn != nil {
+			m.FeedbackNoticeFn(theme.Tr("已设为默认 Markdown 应用", "Set as default Markdown app"), "success")
+		}
+		m.requestRedraw()
+	}()
 }
 
 // CloseSettings closes the full-window Settings page and stops any active recording.
@@ -648,7 +699,7 @@ func (m *Manager) RenderSettingsSidebar(c *ui.Context, isDrawer bool, onDismissD
 						}
 					}
 
-		if m.PluginHost != nil {
+					if m.PluginHost != nil {
 						pluginNavs := m.PluginHost.NavEntries()
 						if len(pluginNavs) > 0 {
 							ui.Box(c.Key("settings-plugin-divider")).FillWidth().Height(theme.Space8)
@@ -1390,12 +1441,27 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 
 		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {
 			internalui.SettingsRow(c, theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
-				if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("前往系统设置", "Open Settings"), nil).Clicked() {
-					go func() {
-						if err := systemintegration.OpenDefaultAppsSettings(); err != nil {
-							files.LogWarnf("open default apps settings failed: %v", err)
-						}
-					}()
+				if runtime.GOOS == "windows" {
+					if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("前往系统设置", "Open Settings"), nil).Clicked() {
+						go func() {
+							if err := systemintegration.OpenDefaultAppsSettings(); err != nil {
+								files.LogWarnf("open default apps settings failed: %v", err)
+							}
+						}()
+					}
+					return
+				}
+				m.defaultMdAppMu.Lock()
+				isDefault := m.defaultMdAppIsDefault
+				m.defaultMdAppMu.Unlock()
+				if isDefault {
+					ui.Text(c, theme.Tr("已是默认", "Default")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
+				if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as Default"), nil).Clicked() {
+					m.setDefaultMarkdownAppAsync()
 				}
 			})
 
