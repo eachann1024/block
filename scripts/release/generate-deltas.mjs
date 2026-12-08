@@ -332,19 +332,25 @@ function resolve7zCommand() {
 function extractWindowsExe(setupExePath, extractDir) {
   const sevenZip = resolve7zCommand();
   mkdirSync(extractDir, { recursive: true });
-  const res = spawnSync(sevenZip, ["e", "-y", setupExePath, `-o${extractDir}`, "block.exe"], {
-    encoding: "utf8",
-    maxBuffer: 16 * 1024 * 1024,
-  });
+  const res = spawnSync(
+    sevenZip,
+    ["e", "-y", "-r", setupExePath, `-o${extractDir}`, "block.exe.new", "block.exe"],
+    {
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
   if (res.error) throw res.error;
   if (res.status !== 0) {
     throw new Error(`${sevenZip} failed (${res.status}): ${(res.stderr || res.stdout || "").trim()}`);
   }
-  const exePath = join(extractDir, "block.exe");
-  if (!existsSync(exePath) || statSync(exePath).size <= 0) {
-    throw new Error(`Extracted block.exe missing or empty in ${extractDir}`);
+  for (const name of ["block.exe.new", "block.exe"]) {
+    const exePath = join(extractDir, name);
+    if (existsSync(exePath) && statSync(exePath).size > 0) {
+      return exePath;
+    }
   }
-  return exePath;
+  throw new Error(`Extracted block.exe(.new) missing or empty in ${extractDir}`);
 }
 
 function mountDmg(dmgPath, mountPoint) {
