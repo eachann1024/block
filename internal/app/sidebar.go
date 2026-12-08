@@ -1206,6 +1206,9 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 				renamePad = max(indent-3, theme.Space4)
 			}
 		}
+		if !entry.IsDir && r.Depth > 0 {
+			renamePad = indent - theme.TreeIndentStep + theme.IconRow + renameGap
+		}
 		c.Key("tree-rename:" + entry.Path)
 		box := ui.Row(c).FillWidth().Height(theme.HeightControl).Padding(0, theme.Space8, 0, renamePad).Gap(renameGap).AlignItems(ui.Center)
 		if glassShell {
@@ -1290,6 +1293,11 @@ func renderTreeRow(c *ui.Context, p SidebarProps, r flatTreeRow, treeFocus ui.El
 		if !entry.IsDir {
 			rowLeftPad = max(indent-3, theme.Space4)
 		}
+	}
+	// A file inside a folder starts its icon where the folder's icon starts:
+	// the folder's own indent plus its chevron and the gap after it.
+	if !entry.IsDir && r.Depth > 0 {
+		rowLeftPad = indent - theme.TreeIndentStep + theme.IconRow + rowGap
 	}
 
 	c.Key(rowKey)
