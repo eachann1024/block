@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T10:34:58.853Z",
-  "latest_version": "1.0.1065",
-  "latest_tag": "v1.0.1065",
+  "updated_at": "2026-12-08T10:53:56.124Z",
+  "latest_version": "1.0.1066",
+  "latest_tag": "v1.0.1066",
   "releases": [
+    {
+      "version": "1.0.1066",
+      "tag": "v1.0.1066",
+      "published_at": "2026-12-08T10:53:54Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1066",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "通知栏：采用星霜胶囊样式，不再显示工具提示。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Notifications: The notification bar now uses a starfall frost pill design and no longer shows tooltips."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1066/block-macos-arm64.dmg",
+          "size": 26101916,
+          "sha256": "6721bab4fe8e673f3f2d1b04963483d250190c928923aa3b600a260e0e5281ad"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1066/block-macos-x64.dmg",
+          "size": 28426018,
+          "sha256": "2cf8dff64781644c8ac6862ed82edce67002eadad6e540867452aefda6dae4ca"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1066/block-windows-x64-setup.exe",
+          "size": 23305453,
+          "sha256": "8f05888a042d10d56afde2606c230a083bdc747119380f31544ec263bdc03deb"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1066/block-linux-x64.deb",
+          "size": 18332714,
+          "sha256": "21ce3c7aacd00d38b2804131e4d10f58822d6b9a5d457122dd96021f16da005e"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1066/block-linux-x64.AppImage",
+          "size": 32995832,
+          "sha256": "55c117cec5b0b42446af9c8d8eb52c9a5b33c398f2c16e33a202e90428a98e54"
+        }
+      ]
+    },
     {
       "version": "1.0.1065",
       "tag": "v1.0.1065",
@@ -44,38 +102,7 @@
         ],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-macos-arm64.dmg",
-          "size": 26090923,
-          "sha256": "c7c25918a93e975c23cbe6c79fbd490f6ccd710758e3de4e87d5212c0eee7829"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-macos-x64.dmg",
-          "size": 28375145,
-          "sha256": "7962579a86dc24a5256d2a3d6002fab8dd0525fd06bbe6b539fef3964dfeb437"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-windows-x64-setup.exe",
-          "size": 23283665,
-          "sha256": "8e080607e284136a4de7d37739d4ee465850c2bae0b4d4f53c991251e6dfd95e"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-linux-x64.deb",
-          "size": 18317760,
-          "sha256": "4cf77a15993b54d35c2708e0b5ecbfff384490b7e6dd242ae1a71fc39568b4db"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1065/block-linux-x64.AppImage",
-          "size": 32991736,
-          "sha256": "33decf74b08e0ec6796ae1aedf83a4ff4c52d13da535232b37441c4d4d366858"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1064",
@@ -1724,41 +1751,6 @@
           "Editor: Cleared inherited UI font features on the editor root so Inter characters no longer render as boxes when embedded.",
           "Title Bar: Added a 6px gap between the glass capsule and popup menus below it.",
           "Appearance: Removed the top title bar color band and divider line in glass mode for the mind map outline and similar views."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1016",
-      "tag": "v1.0.1016",
-      "published_at": "2026-12-02T17:46:40Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1016",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "插件商店：下架 block-file-icons，并为已安装的下架插件显示已下架标识与卸载引导。"
-        ],
-        "improvements": [],
-        "fixes": [
-          "编辑器：清除继承的 UI 字体特性，修复嵌入场景下 Inter 字符显示为方框的问题。",
-          "标题栏：在玻璃胶囊与下方弹出菜单之间留出 6px 的呼吸空隙。",
-          "界面：消除玻璃模式下思维导图大纲及同类界面顶部标题栏的色带与分割线。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Plugin Store: Delisted block-file-icons and added a delisted badge with uninstall guidance for already-installed delisted plugins."
-        ],
-        "improvements": [],
-        "fixes": [
-          "Editor: Fixed an issue where Inter characters rendered as boxes in embedded views by clearing inherited UI font features.",
-          "Titlebar: Added a 6px spacing gap between the glass pill and the popup menu below it.",
-          "Interface: Removed the color band and divider line in the top titlebar of the mind map outline and similar views in glass mode."
         ],
         "other": []
       },
