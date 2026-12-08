@@ -4,39 +4,10 @@ import (
 	"math"
 	"time"
 
+	"block/internal/icons"
 	"block/internal/theme"
 	"github.com/egoist/mygo/ui"
 )
-
-// VideoPlayStyle picks one of the two play/pause/replay button designs.
-type VideoPlayStyle int
-
-const (
-	// VideoPlaySolid is an accent-filled disc with a soft halo.
-	VideoPlaySolid VideoPlayStyle = iota
-	// VideoPlayRing is a frosted disc wrapped in a playback progress ring.
-	VideoPlayRing
-)
-
-// videoPlayStyle is the design every player uses; V switches it while comparing the two.
-var videoPlayStyle = VideoPlaySolid
-
-func (s VideoPlayStyle) label() string {
-	if s == VideoPlayRing {
-		return theme.Tr("播放键 · 圆环", "Play button · Ring")
-	}
-	return theme.Tr("播放键 · 实心", "Play button · Solid")
-}
-
-// toggleVideoPlayStyle flips between the two designs and announces the new one.
-func (s *VideoControlState) toggleVideoPlayStyle(now time.Time) {
-	if videoPlayStyle == VideoPlaySolid {
-		videoPlayStyle = VideoPlayRing
-	} else {
-		videoPlayStyle = VideoPlaySolid
-	}
-	s.showOSD(videoPlayStyle.label(), now)
-}
 
 const (
 	videoPulseDuration    = 520 * time.Millisecond
@@ -60,128 +31,69 @@ func (s *VideoControlState) notePlayToggle(playing bool, now time.Time) {
 	}
 }
 
-// videoChromeColors returns the foreground used by player chrome on its surface.
-func videoChromeFG(pal theme.Palette, dark bool) ui.Color {
-	if dark {
+// videoChromeFG returns the primary foreground for player chrome: light over the theater stage, ink otherwise.
+func videoChromeFG(pal theme.Palette, theater bool) ui.Color {
+	if theater {
 		return pal.LightboxChromeFG()
 	}
 	return pal.Text
 }
 
-// arcPath builds a clockwise arc from 12 o'clock covering frac of a full turn.
-func arcPath(cx, cy, r, frac float32) *ui.Path {
-	p := &ui.Path{}
-	frac = max(0, min(frac, 1))
-	steps := max(int(72*frac), 2)
-	for i := 0; i <= steps; i++ {
-		a := -math.Pi/2 + 2*math.Pi*float64(frac)*float64(i)/float64(steps)
-		x := cx + r*float32(math.Cos(a))
-		y := cy + r*float32(math.Sin(a))
-		if i == 0 {
-			p.MoveTo(x, y)
-		} else {
-			p.LineTo(x, y)
-		}
+// videoCapsuleSurface styles el as a floating capsule in the titlebar's design language.
+func videoCapsuleSurface(el ui.Element, theater bool) ui.Element {
+	if theater {
+		return FloatingSurface(el, FloatingMediaToolbar).Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill)
 	}
-	return p
+	if theme.GlassShellEnabled() {
+		return GlassCapsuleSurface(el)
+	}
+	return FloatingSurface(el, FloatingPopover).Height(theme.GlassCapsuleHeight).Radius(theme.RadiusPill)
 }
 
-// renderVideoCenterBadge draws the large paused/ended button over the stage in the chosen design.
-// progress is 0..1 of the playback position; dark is true over the always-dark theater stage.
-func renderVideoCenterBadge(c *ui.Context, key string, glyph *ui.SVG, progress float32, dark bool) {
+// renderVideoCenterBadge draws the large paused/ended button over the stage: a quiet capsule-glass disc.
+func renderVideoCenterBadge(c *ui.Context, key string, glyph *ui.SVG, theater bool) {
 	pal := theme.Ocean()
-	style := videoPlayStyle
 	size := theme.VideoPlayBadgeSize
-	glyphNudge := float32(0)
+	nudge := float32(0)
 	if glyph == svgVidPlay {
-		glyphNudge = theme.Space2 // optical centre of a triangle sits right of its box centre
+		nudge = theme.Space2 // a triangle's optical centre sits right of its box centre
 	}
 	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).
 		Transition(videoBadgeTransition()).Children(func() {
-		halo := ui.Box(c).Size(theme.VideoPlayBadgeHalo, theme.VideoPlayBadgeHalo).Center()
-		switch style {
-		case VideoPlayRing:
-			track := videoChromeFG(pal, dark).Alpha(0.16)
-			fill := pal.Accent
-			halo.Draw(func(p *ui.Painter, r ui.Rect) {
-				cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
-				rad := (size + theme.VideoPlayRingGap*2 + theme.VideoPlayRingWidth) * 0.5
-				circle := &ui.Path{}
-				circle.Circle(cx, cy, rad)
-				p.StrokePath(circle, theme.VideoPlayRingWidth, track)
-				if progress > 0.002 {
-					p.StrokePath(arcPath(cx, cy, rad, progress), theme.VideoPlayRingWidth, fill)
-				}
-			})
+		disc := ui.Box(c).Size(size, size).Center()
+		switch {
+		case theater:
+			FloatingSurface(disc, FloatingMediaChrome)
+		case theme.GlassShellEnabled():
+			GlassCapsuleSurface(disc)
 		default:
-			glow := pal.Accent.Alpha(0.22)
-			halo.Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(r, glow, r.W*0.5)
-			})
+			FloatingSurface(disc, FloatingPopover)
 		}
-		halo.Children(func() {
-			disc := ui.Box(c).Size(size, size).Center().Radius(theme.RadiusPill)
-			fg := pal.AccentText
-			switch style {
-			case VideoPlayRing:
-				if dark {
-					FloatingSurface(disc, FloatingMediaChrome).Radius(theme.RadiusPill)
-				} else {
-					FloatingSurface(disc, FloatingPopover).Radius(theme.RadiusPill)
-				}
-				fg = videoChromeFG(pal, dark)
-			default:
-				disc.Background(pal.Accent)
-				Elevate(disc, theme.ElevationPopover)
+		disc.Size(size, size).Radius(theme.RadiusPill)
+		disc.Children(func() {
+			if glyph != nil {
+				ui.Icon(c, glyph).Size(theme.VideoPlayBadgeGlyph, theme.VideoPlayBadgeGlyph).
+					TextColor(videoChromeFG(pal, theater)).Margin(0, 0, 0, nudge)
 			}
-			disc.Children(func() {
-				if glyph != nil {
-					ui.Icon(c, glyph).Size(theme.VideoPlayBadgeGlyph, theme.VideoPlayBadgeGlyph).
-						TextColor(fg).Margin(0, 0, 0, glyphNudge)
-				}
-			})
 		})
 	})
 }
 
-// renderVideoPlayButton draws the dock's main play/pause/replay control in the chosen design.
-func renderVideoPlayButton(c *ui.Context, id string, glyph *ui.SVG, tip string, progress float32, dark bool) ui.Element {
+// renderVideoPlayButton draws the dock's primary play/pause/replay control as an ink-filled disc.
+func renderVideoPlayButton(c *ui.Context, id string, glyph *ui.SVG, tip string, theater bool) ui.Element {
 	pal := theme.Ocean()
 	size := theme.VideoPlayButtonSize
 	btn := ui.ButtonBase(c.Key(id)).Size(size, size).Center().
 		Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(tip).FocusRing(false)
 	hovered, pressed := btn.Hovered(), btn.Pressed()
-	fg := pal.AccentText
-	switch videoPlayStyle {
-	case VideoPlayRing:
-		fg = videoChromeFG(pal, dark)
-		bg := ui.Transparent
-		if pressed {
-			bg = fg.Alpha(0.18)
-		} else if hovered {
-			bg = fg.Alpha(0.10)
-		}
-		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-		track := fg.Alpha(0.22)
-		fill := pal.Accent
-		btn.Draw(func(p *ui.Painter, r ui.Rect) {
-			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
-			rad := (r.W - theme.VideoPlayButtonRingWidth) * 0.5
-			circle := &ui.Path{}
-			circle.Circle(cx, cy, rad)
-			p.StrokePath(circle, theme.VideoPlayButtonRingWidth, track)
-			if progress > 0.002 {
-				p.StrokePath(arcPath(cx, cy, rad, progress), theme.VideoPlayButtonRingWidth, fill)
-			}
-		})
-	default:
-		bg := pal.Accent
-		if pressed || hovered {
-			bg = pal.AccentHover
-		}
-		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-		Elevate(btn, theme.ElevationCard)
+	bg, fg := pal.Text, pal.Paper
+	if theater {
+		bg, fg = pal.LightboxChromeFG(), pal.LightboxStageBG()
 	}
+	if pressed || hovered {
+		bg = bg.Alpha(0.86)
+	}
+	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	scale := float32(1)
 	if pressed {
 		scale = 0.92
@@ -198,14 +110,14 @@ func renderVideoPlayButton(c *ui.Context, id string, glyph *ui.SVG, tip string, 
 	}
 	btn.Children(func() {
 		if glyph != nil {
-			ui.Icon(c, glyph).Size(theme.IconChrome, theme.IconChrome).TextColor(fg).Margin(0, 0, 0, nudge)
+			ui.Icon(c, glyph).Size(theme.IconInline, theme.IconInline).TextColor(fg).Margin(0, 0, 0, nudge)
 		}
 	})
 	return btn
 }
 
-// renderVideoPulse draws the brief ring-and-glyph flash in the stage centre after play/pause.
-func renderVideoPulse(c *ui.Context, key string, st *VideoControlState, now time.Time, dark bool) {
+// renderVideoPulse draws the brief ripple in the stage centre after play/pause.
+func renderVideoPulse(c *ui.Context, key string, st *VideoControlState, now time.Time, theater bool) {
 	if st.pulseAt.IsZero() {
 		return
 	}
@@ -217,13 +129,15 @@ func renderVideoPulse(c *ui.Context, key string, st *VideoControlState, now time
 	t := float32(el) / float32(videoPulseDuration)
 	ease := 1 - (1-t)*(1-t)*(1-t)
 	pal := theme.Ocean()
-	ring := pal.Accent.Alpha(0.55 * (1 - t))
-	// Pausing brings up the centre badge, so the pulse then only ripples behind it.
+	ring := videoChromeFG(pal, theater || pal.Dark).Alpha(0.45 * (1 - t))
+	if !theater && !pal.Dark {
+		ring = pal.Paper.Alpha(0.7 * (1 - t))
+	}
 	var glyph *ui.SVG
 	if st.pulsePlaying {
 		glyph = svgVidPlay
 	}
-	fg := videoChromeFG(pal, dark).Alpha(0.9 * (1 - t))
+	fg := ring.Alpha(0.9 * (1 - t))
 	ui.Box(c.Key(key)).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
 		box := ui.Box(c).Size(theme.VideoPulseSize, theme.VideoPulseSize).Center()
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -242,7 +156,7 @@ func renderVideoPulse(c *ui.Context, key string, st *VideoControlState, now time
 	})
 }
 
-// renderVideoConfetti scatters a short burst of accent sparks when a video plays to its natural end.
+// renderVideoConfetti scatters a short burst of sparks when a video plays to its natural end.
 func renderVideoConfetti(c *ui.Context, key string, st *VideoControlState, now time.Time) {
 	if st.confettiAt.IsZero() {
 		return
@@ -261,7 +175,7 @@ func renderVideoConfetti(c *ui.Context, key string, st *VideoControlState, now t
 		reach := theme.VideoPulseSize * 0.9
 		for i := 0; i < videoConfettiPieces; i++ {
 			a := 2*math.Pi*float64(i)/videoConfettiPieces + float64(i%3)*0.17
-			dist := theme.VideoPlayBadgeHalo*0.5 + reach*ease*(0.7+0.3*float32(i%4)/3)
+			dist := theme.VideoPlayBadgeSize*0.6 + reach*ease*(0.7+0.3*float32(i%4)/3)
 			fall := theme.Space24 * t * t // a little gravity
 			x := cx + dist*float32(math.Cos(a))
 			y := cy + dist*float32(math.Sin(a)) + fall
@@ -273,5 +187,47 @@ func renderVideoConfetti(c *ui.Context, key string, st *VideoControlState, now t
 			}
 			p.Fill(ui.Rect{X: x - s*0.5, Y: y - s*0.5, W: s, H: s}, col, rad)
 		}
+	})
+}
+
+// renderVideoContextMenu draws the stage's right-click menu (loop, fill) at the pointer.
+func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st *VideoControlState, opts VideoPlayerOptions, now time.Time) {
+	if !st.menuOpen || player == nil {
+		return
+	}
+	target := uiVideoTarget{p: player}
+	closeMenu := func() { st.menuOpen = false }
+	loopIcon := icons.Refresh
+	items := []MenuItemSpec{{
+		ID:       id + "-loop",
+		Label:    theme.Tr("循环播放", "Loop"),
+		Shortcut: "R",
+		Icon:     &loopIcon,
+		Checked:  player.Loop(),
+		OnClick: func() {
+			st.ToggleLoop(target, now)
+			closeMenu()
+		},
+	}}
+	if opts.InLightbox && opts.OnToggleFill != nil {
+		fillIcon := icons.Maximize
+		items = append(items, MenuItemSpec{
+			ID:      id + "-fill",
+			Label:   theme.Tr("铺满画面", "Fill Frame"),
+			Icon:    &fillIcon,
+			Checked: opts.FillMode,
+			OnClick: func() {
+				opts.OnToggleFill()
+				closeMenu()
+			},
+		})
+	}
+	FloatingMenuList(c, FloatingMenuOptions{
+		ID:      id,
+		Spec:    PlaceAtPoint(st.menuX, st.menuY),
+		Width:   theme.VideoMenuWidth,
+		Items:   items,
+		Cursor:  &st.menuCursor,
+		OnClose: closeMenu,
 	})
 }

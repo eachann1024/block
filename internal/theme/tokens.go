@@ -425,15 +425,13 @@ const (
 	VideoVolumeSliderW       float32 = 64
 	VideoMaxInlineHeight     float32 = 480
 	VideoPlaceholderHeight   float32 = 180
-	VideoPlayBadgeSize       float32 = 68
-	VideoPlayBadgeHalo       float32 = 88
-	VideoPlayBadgeGlyph      float32 = 26
+	VideoPlayBadgeSize       float32 = 56
+	VideoPlayBadgeGlyph      float32 = 22
 	VideoPlayRingWidth       float32 = 3
-	VideoPlayRingGap         float32 = 4
-	VideoPlayButtonSize      float32 = 32
-	VideoPlayButtonRingWidth float32 = 2
+	VideoPlayButtonSize      float32 = 28
+	VideoDockMaxWidth        float32 = 760
+	VideoMenuWidth           float32 = 184
 	VideoPulseSize           float32 = 140
-	VideoPlayBadgeHoverZone  float32 = 110 // pointer radius around the stage centre that reveals the paused badge
 	VideoOSDVolumeBarW       float32 = 72
 	VideoOSDVolumeBarH       float32 = 4
 
