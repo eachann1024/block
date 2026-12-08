@@ -433,6 +433,7 @@ const (
 	VideoPlayButtonSize      float32 = 32
 	VideoPlayButtonRingWidth float32 = 2
 	VideoPulseSize           float32 = 140
+	VideoPlayBadgeHoverZone  float32 = 110 // pointer radius around the stage centre that reveals the paused badge
 	VideoOSDVolumeBarW       float32 = 72
 	VideoOSDVolumeBarH       float32 = 4
 

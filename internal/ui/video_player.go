@@ -168,17 +168,14 @@ func (s *VideoControlState) TogglePlayPause(target videoControlTarget, now time.
 	if target.Ended() {
 		target.Seek(0)
 		target.Play()
-		s.showOSD(theme.Tr("重新播放", "Replay"), now)
 		s.notePlayToggle(true, now)
 		return
 	}
 	if target.Playing() {
 		target.Pause()
-		s.showOSD(theme.Tr("已暂停", "Paused"), now)
 		s.notePlayToggle(false, now)
 	} else {
 		target.Play()
-		s.showOSD(theme.Tr("播放", "Playing"), now)
 		s.notePlayToggle(true, now)
 	}
 }
@@ -890,6 +887,13 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		}
 
 		stageHovered := stage.Hovered()
+		pointerNearCenter := false
+		if px, py, over := stage.PointerPosition(); over {
+			b := stage.Bounds()
+			dx, dy := px-b.W*0.5, py-b.H*0.5
+			zone := theme.VideoPlayBadgeHoverZone
+			pointerNearCenter = dx*dx+dy*dy <= zone*zone
+		}
 		expandBadgeClicked := false
 
 		placeholderH := opts.PlaceholderHeight
@@ -975,7 +979,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			if !opts.HideVideo && player != nil && player.Ready() {
 				if player.Buffering() {
 					loadingIndicator(opts.ID + "-buffering-badge")
-				} else if !player.Playing() && !st.BoostActive {
+				} else if !player.Playing() && !st.BoostActive && pointerNearCenter {
+					// Only near the centre: a paused frame stays clean for screenshots.
 					glyph := svgVidPlay
 					if player.Ended() {
 						glyph = svgVidReplay
