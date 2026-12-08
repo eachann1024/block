@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T08:38:12.704Z",
-  "latest_version": "1.0.1062",
-  "latest_tag": "v1.0.1062",
+  "updated_at": "2026-12-08T08:43:24.352Z",
+  "latest_version": "1.0.1063",
+  "latest_tag": "v1.0.1063",
   "releases": [
+    {
+      "version": "1.0.1063",
+      "tag": "v1.0.1063",
+      "published_at": "2026-12-08T08:43:23Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1063",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "视频播放：移除播放/暂停提示条，暂停后仅在鼠标移至画面中央时显示播放键。"
+        ],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [],
+        "fixes": [
+          "Video Player: The playback and pause banner has been removed, and the play button appears at the center only when the pointer moves there after pausing."
+        ],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1063/block-macos-arm64.dmg",
+          "size": 26058315,
+          "sha256": "99aa9d9f078d6f91fbb0bc6d20bf36c7501d41d9c4bfbb63506fef3b7a0087af"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1063/block-macos-x64.dmg",
+          "size": 28344246,
+          "sha256": "707aadd0de53a278ac64096f4e337d83277c35772570e29a1a3cffd827159ecf"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1063/block-windows-x64-setup.exe",
+          "size": 23272147,
+          "sha256": "043d3311c9a1eb0719b4400cb0d733392c13c0592466b28f2ce5e7a6fdc766aa"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1063/block-linux-x64.deb",
+          "size": 18288002,
+          "sha256": "b02d292e4d3d20db1095cc32e3feaab498af5fb80a7b42a74eb9716964bfd5e2"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1063/block-linux-x64.AppImage",
+          "size": 32954872,
+          "sha256": "2dc68a8e72bf7bbd338563cbdd0bf46334193e2badb811bd44b23844f9430e06"
+        }
+      ]
+    },
     {
       "version": "1.0.1062",
       "tag": "v1.0.1062",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-macos-arm64.dmg",
-          "size": 26057250,
-          "sha256": "37ae7e305890277b4fbc52ed57ccb26a3a124683dc2f766b788e05327a4b83b6"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-macos-x64.dmg",
-          "size": 28344887,
-          "sha256": "75f593a1bef8d21cbff9e63375f26b1660cf5606b59f035e856df8d7fa8a1412"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-windows-x64-setup.exe",
-          "size": 23271642,
-          "sha256": "d6fa6f80fbd762796d73c03bdeeb4b0d8c9fa81c67f68b2a4f7756e481131ddb"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-linux-x64.deb",
-          "size": 18286988,
-          "sha256": "28792959f12b61d532ad69ce8485d9f37443932b01c762d1a26fa003b588efc4"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1062/block-linux-x64.AppImage",
-          "size": 32954872,
-          "sha256": "5127ee7e63a9e3304c5f021c022ceee716843748d1274a9edfe6bd3860239389"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1061",
@@ -1731,41 +1758,6 @@
         "fixes": [
           "Editor: Block focus and blur, and clicks on blank areas, no longer cause layout jitter in the editor and mind maps."
         ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1013",
-      "tag": "v1.0.1013",
-      "published_at": "2026-12-02T15:18:31Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1013",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI 对话：收紧了对话轮次虚拟化与滚动锚点保护机制以提升滚动稳定性，并对齐了 macOS 与 Linux 的打包依赖。",
-          "设置：放宽了设置页顶部玻璃胶囊的左右内边距，并恢复了设置正文的宽度。",
-          "界面：精简了动画开销，缓存了配色与标签页状态，并减少了不必要的界面重绘。",
-          "编辑器：为长表格启用了虚拟化渲染，预计算了单元格偏移量，并限制了 CSV 解析范围以提升大表格性能。",
-          "思维导图与导出：缓存了思维导图布局，预热了主题缩略图，并对导出时的水印更新增加了防抖处理。"
-        ],
-        "fixes": [],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [],
-        "improvements": [
-          "AI Chat: Tightened message turn virtualization and scroll-anchor guards for more stable scrolling, and aligned macOS and Linux package dependencies.",
-          "Settings: Widened the horizontal padding of the top glass capsule in Settings and restored the settings body width.",
-          "Interface: Lightened animations, cached palettes and tabs, and reduced unnecessary frame rebuilds for smoother rendering.",
-          "Editor: Virtualized tall tables, precomputed cell offsets, and bounded CSV parsing to improve large-table performance.",
-          "Mind Map & Export: Cached mind map layouts, prewarmed theme thumbnails, and debounced watermark updates."
-        ],
-        "fixes": [],
         "other": []
       },
       "assets": []
