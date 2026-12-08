@@ -1,10 +1,68 @@
 {
   "schema_version": 1,
   "repo": "eachann1024/block",
-  "updated_at": "2026-12-08T07:52:49.613Z",
-  "latest_version": "1.0.1058",
-  "latest_tag": "v1.0.1058",
+  "updated_at": "2026-12-08T08:03:24.149Z",
+  "latest_version": "1.0.1059",
+  "latest_tag": "v1.0.1059",
   "releases": [
+    {
+      "version": "1.0.1059",
+      "tag": "v1.0.1059",
+      "published_at": "2026-12-08T08:03:23Z",
+      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1059",
+      "prerelease": true,
+      "channel": "nightly",
+      "zh": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "输入框：多个弹窗和面板中的文字现在与边框保持适当留白。"
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "en": {
+        "highlights": "",
+        "new": [],
+        "improvements": [
+          "Input Fields: Text fields now have consistent spacing from their borders across dialogs and panels."
+        ],
+        "fixes": [],
+        "other": []
+      },
+      "assets": [
+        {
+          "name": "block-macos-arm64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-macos-arm64.dmg",
+          "size": 26003603,
+          "sha256": "d6be7d0122e993dd9656ad1b0a37e7454b2241584b3945c6c2f888e366d173a5"
+        },
+        {
+          "name": "block-macos-x64.dmg",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-macos-x64.dmg",
+          "size": 28273064,
+          "sha256": "b541cc27255796408bde10a9e787866149e1153a45130823ecf515d2c9b53773"
+        },
+        {
+          "name": "block-windows-x64-setup.exe",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-windows-x64-setup.exe",
+          "size": 23203849,
+          "sha256": "c75b5d1503530f6d259688b4824a9df6aa1557af2b73fb14ba5e9b215d900520"
+        },
+        {
+          "name": "block-linux-x64.deb",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-linux-x64.deb",
+          "size": 18246170,
+          "sha256": "e8b3cfa79a513bbbb759ae8cc71c2dfbbd17aef65d0a7ba38b23477a2fe3fbca"
+        },
+        {
+          "name": "block-linux-x64.AppImage",
+          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1059/block-linux-x64.AppImage",
+          "size": 32918008,
+          "sha256": "5044cf95b6a6221ec218a07a667c73b909bb7cf4afbc7477deac1fada5aec0f3"
+        }
+      ]
+    },
     {
       "version": "1.0.1058",
       "tag": "v1.0.1058",
@@ -30,38 +88,7 @@
         "fixes": [],
         "other": []
       },
-      "assets": [
-        {
-          "name": "block-macos-arm64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1058/block-macos-arm64.dmg",
-          "size": 25999983,
-          "sha256": "3404471662ccadb211d512ef1656abce975d15b6497947ca7a001340390e5dc9"
-        },
-        {
-          "name": "block-macos-x64.dmg",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1058/block-macos-x64.dmg",
-          "size": 28272242,
-          "sha256": "6d943eb150eb30dee0572a1ca9211ac867ff0174060fce62b8ef04d201d9e20a"
-        },
-        {
-          "name": "block-windows-x64-setup.exe",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1058/block-windows-x64-setup.exe",
-          "size": 23202143,
-          "sha256": "f59c8e8283a595b9b3ef5968d9e6a493bcb1ed3cd1dd9fd961d6f4d6405522f8"
-        },
-        {
-          "name": "block-linux-x64.deb",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1058/block-linux-x64.deb",
-          "size": 18246898,
-          "sha256": "34ed63ce260ccf2a20cd5fa388fc7e1a4ae441c8a1f2b28365ecc7226a61735d"
-        },
-        {
-          "name": "block-linux-x64.AppImage",
-          "browser_download_url": "https://github.com/eachann1024/block/releases/download/v1.0.1058/block-linux-x64.AppImage",
-          "size": 32909816,
-          "sha256": "810dade5566a0ce387910df7ee367aa8416a4fc5153cd4385d205a9e4c8fbc38"
-        }
-      ]
+      "assets": []
     },
     {
       "version": "1.0.1057",
@@ -1764,47 +1791,6 @@
           "Plugins: Removed double borders on checklists inside frosted glass cards and standardized data block spacing and dividers.",
           "AI Chat: Optimized the fullscreen toggle animation to eliminate frame-by-frame layout reflow stutter.",
           "Interface: Scrollbars now hide automatically when idle, and a minor horizontal overflow in the export preview area has been fixed."
-        ],
-        "other": []
-      },
-      "assets": []
-    },
-    {
-      "version": "1.0.1009",
-      "tag": "v1.0.1009",
-      "published_at": "2026-12-02T12:32:17Z",
-      "html_url": "https://github.com/eachann1024/block/releases/tag/v1.0.1009",
-      "prerelease": true,
-      "channel": "nightly",
-      "zh": {
-        "highlights": "",
-        "new": [
-          "标题栏：扩展托盘已整合至页面菜单中，并支持拖拽排序和调整位置。",
-          "导入导出：现已支持在所有主题中自定义页脚水印文字。"
-        ],
-        "improvements": [
-          "AI 对话：玻璃输入框现改为悬浮显示，并移除了底部的滚动遮罩栏。",
-          "AI 对话：优化了玻璃质感模型选择器及单服务商下的界面布局。"
-        ],
-        "fixes": [
-          "编辑器：仅在真正拖动选区或块时才隐藏块把手，消除点击时的闪烁问题。",
-          "设置：打开设置窗口时现在默认显示外观标签页。"
-        ],
-        "other": []
-      },
-      "en": {
-        "highlights": "",
-        "new": [
-          "Titlebar: The extension tray is now unified into the page menu with support for drag-and-drop reordering and positioning.",
-          "Import & Export: Added support for custom footer watermark text across all themes."
-        ],
-        "improvements": [
-          "AI Chat: The glass input box now floats over the conversation with the bottom scroll mask bar removed.",
-          "AI Chat: Refined the glass model picker and its layout when using a single provider."
-        ],
-        "fixes": [
-          "Editor: Block handles now hide only when actually dragging a selection or block, eliminating flicker on click.",
-          "Settings: Opening Settings now defaults to the Appearance tab."
         ],
         "other": []
       },
