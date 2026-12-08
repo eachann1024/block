@@ -7294,6 +7294,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
+	blockui.BeginCornerDocks(c)
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
@@ -7309,10 +7310,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				w.exportCtrl.Render(c)
 			})
 			if w.pluginUI != nil {
-				w.pluginUI.renderToast(c, toastLayoutSpec{
-					TopRightOccupied: !theme.GlassShellEnabled() || hasWindowTopRightControls(c),
-				})
+				blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageExport, TitlebarProps{}))
+				w.pluginUI.renderToast(c, blockui.CornerDockWindow)
 			}
+			blockui.RenderCornerDocks(c)
 			blockui.RenderSmokeHUD(c)
 		})
 		return
@@ -7392,10 +7393,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				)
 			})
 			w.modals.RenderModals(c)
-			w.renderPluginOverlays(c, toastLayoutSpec{
-				TopRightOccupied:  true,
-				FullBleedTitlebar: true,
-			})
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePageHistory, TitlebarProps{}))
+			w.renderPluginOverlays(c, blockui.CornerDockWindow)
+			blockui.RenderCornerDocks(c)
 			blockui.RenderSmokeHUD(c)
 		})
 		return
@@ -7414,10 +7414,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				w.RenderPluginStage(c, pal)
 			})
 			w.modals.RenderModals(c)
-			w.renderPluginOverlays(c, toastLayoutSpec{
-				TopRightOccupied: hasWindowTopRightControls(c),
-				NoTitlebarChrome: true,
-			})
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePluginFullWindow, TitlebarProps{}))
+			w.renderPluginOverlays(c, blockui.CornerDockWindow)
+			blockui.RenderCornerDocks(c)
 			blockui.RenderSmokeHUD(c)
 		})
 		return
@@ -7981,6 +7980,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 2. Main Split Body.
 		body := ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).FillWidth()
+		var editorPaneRect ui.Rect
 		// Glass columns are spaced by the docked panels themselves, so a closed
 		// panel collapses its gap too instead of leaving an extra margin.
 		var dockGap float32
@@ -8283,6 +8283,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										})
 										renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
 									})
+									editorPaneRect = mainCol.Bounds()
 									c.SetTheme(&uiTheme)
 								})
 
@@ -8421,21 +8422,19 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 		// 3. Modal Overlays (Search, About, Feedback, Performance, Updater).
 		w.modals.RenderModals(c)
-		topRightOccupied := true
-		if glassShell {
-			switch {
-			case aiImmersive:
-				topRightOccupied = true
-			case inSettings:
-				topRightOccupied = glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c)
-			default:
-				rightPanelDocked := (layout.ChatDocked && (w.ai.IsOpen() || (w.pluginUI != nil && w.pluginUI.hasOpenPanel()))) || w.chatDockP > 0
-				topRightOccupied = rightPanelDocked || glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c)
-			}
+		dockID := blockui.CornerDockEditor
+		switch {
+		case aiImmersive:
+			dockID = blockui.CornerDockWindow
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageAIImmersive, tbProps))
+		case inSettings:
+			dockID = blockui.CornerDockWindow
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageSettings, tbProps))
+		default:
+			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
 		}
-		w.renderPluginOverlays(c, toastLayoutSpec{
-			TopRightOccupied: topRightOccupied,
-		})
+		w.renderPluginOverlays(c, dockID)
+		blockui.RenderCornerDocks(c)
 
 		// 4. Visual Smoke HUD (click ripple + step banner when smoke mode is enabled).
 		blockui.RenderSmokeHUD(c)
@@ -8777,13 +8776,95 @@ func notebookRel(root, path string) string {
 	return rel
 }
 
-func (w *Workspace) renderPluginOverlays(c *ui.Context, toastSpec toastLayoutSpec) {
+type windowCornerStage uint8
+
+const (
+	windowStageExport windowCornerStage = iota
+	windowStagePageHistory
+	windowStagePluginFullWindow
+	windowStageAIImmersive
+	windowStageSettings
+)
+
+func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {
+	glassShell := theme.GlassShellEnabled()
+	if glassShell && stage != windowStagePageHistory {
+		top := 2 * theme.GlassShellPad
+		switch stage {
+		case windowStageExport, windowStagePluginFullWindow:
+			if hasWindowTopRightControls(c) {
+				top = theme.GlassTopOverlayClear + theme.Space16
+			}
+		case windowStageAIImmersive:
+			top = theme.GlassTopOverlayClear + theme.Space16
+		case windowStageSettings:
+			if glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c) {
+				top = theme.GlassTopOverlayClear + theme.Space16
+			}
+		}
+		return blockui.CornerDockAnchor{
+			Top:   top,
+			Right: 2 * theme.GlassShellPad,
+		}
+	}
+
+	right := theme.Space16
+	if trailing := theme.TitleBarActionTrailing(); trailing > 0 {
+		right = trailing
+	}
+	top := theme.TitleBarHeight + theme.Space12
+	if stage == windowStagePluginFullWindow && !hasWindowTopRightControls(c) {
+		top = theme.Space12
+	}
+	return blockui.CornerDockAnchor{
+		Top:   top,
+		Right: right,
+	}
+}
+
+func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect) blockui.CornerDockAnchor {
+	winW, winH := c.Size()
+	if winW <= 0 {
+		winW = 1100
+	}
+	if winH <= 0 {
+		winH = 720
+	}
+	glassShell := theme.GlassShellEnabled()
+	vp := paneRect
+	if vp.W <= 0 || vp.H <= 0 {
+		topY := theme.TitleBarHeight
+		if glassShell {
+			topY = theme.GlassShellPad
+		}
+		vp = ui.Rect{X: 0, Y: topY, W: winW, H: max(winH-topY, 0)}
+	}
+	topOffset := theme.FindBarTopOffset
+	if glassShell {
+		topOffset += theme.GlassTopOverlayClear
+	}
+	minTop := vp.Y + theme.Space8
+	maxTop := max(vp.Y+vp.H-theme.FindBarHeight-theme.Space6, minTop)
+	top := min(max(vp.Y+topOffset, minTop), maxTop)
+	insetRight := float32(20)
+	if glassShell || (vp.W > 0 && vp.W < 420) {
+		insetRight = theme.Space8
+	}
+	right := max(winW-(vp.X+vp.W), 0) + insetRight
+	return blockui.CornerDockAnchor{
+		Top:      top,
+		Right:    right,
+		MaxWidth: max(vp.W-2*insetRight, 0),
+	}
+}
+
+func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 	if w.pluginsUI != nil {
 		w.pluginsUI.RenderPermissionModal(c)
 	}
 	if w.pluginUI != nil {
 		w.pluginUI.renderDialog(c)
-		w.pluginUI.renderToast(c, toastSpec)
+		w.pluginUI.renderToast(c, dockID)
 	}
 	if w.palette.IsOpen() {
 		var items []PaletteItem

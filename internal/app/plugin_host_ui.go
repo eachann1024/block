@@ -798,12 +798,6 @@ func toastSingleLineText(s string) string {
 	return s
 }
 
-type toastLayoutSpec struct {
-	TopRightOccupied  bool // top-right corner holds a capsule, header action, or window controls
-	FullBleedTitlebar bool // full-window stage with classic TitleBarHeight (e.g. Page History)
-	NoTitlebarChrome  bool // full-window stage without a host titlebar band
-}
-
 func hasWindowTopRightControls(c *ui.Context) bool {
 	if blockui.WindowControlsDrawn() {
 		return true
@@ -811,59 +805,38 @@ func hasWindowTopRightControls(c *ui.Context) bool {
 	return !theme.IsMacOS() && blockui.TitleBar(c).Right > 0
 }
 
-func resolveToastPlacement(c *ui.Context, spec toastLayoutSpec) (top, right float32) {
-	if theme.GlassShellEnabled() && !spec.FullBleedTitlebar {
-		// Floating capsules sit GlassShellPad inside a card that sits GlassShellPad
-		// inside the window; matching 2*GlassShellPad aligns the toast's right edge
-		// with them and lets it rise into the empty top-right corner when absent.
-		right = 2 * theme.GlassShellPad
-		if spec.TopRightOccupied {
-			top = theme.GlassTopOverlayClear + theme.Space16
-		} else {
-			top = 2 * theme.GlassShellPad
-		}
-		return top, right
-	}
-
-	right = theme.Space16
-	if trailing := theme.TitleBarActionTrailing(); trailing > 0 {
-		right = trailing
-	}
-	if spec.NoTitlebarChrome && !spec.TopRightOccupied {
-		top = theme.Space12
-	} else {
-		top = theme.TitleBarHeight + theme.Space12
-	}
-	return top, right
-}
-
-func (h *pluginHostUI) renderToast(c *ui.Context, spec toastLayoutSpec) {
+func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 	visible := h.visibleToasts()
 	if len(visible) == 0 {
 		return
 	}
-	pal := theme.Ocean()
-	glassShell := theme.GlassShellEnabled()
-	toastTop, rightInset := resolveToastPlacement(c, spec)
-	vpW, _ := c.Size()
-	actionW := theme.ToastBannerActionWidth
-	if vpW > 0 && vpW < actionW+2*rightInset {
-		actionW = max(vpW-2*rightInset, 1)
+	if dockID == "" {
+		dockID = blockui.CornerDockWindow
 	}
-	pillMaxW := min(theme.ToastBannerWidth, actionW)
-	pillMinW := min(theme.ToastBannerPillMinWidth, pillMaxW)
+	blockui.RegisterCornerDockItem(c, dockID, blockui.CornerDockItem{
+		Key:   "global-toast-stack",
+		Order: blockui.CornerDockOrderToast,
+		Render: func(c *ui.Context) {
+			pal := theme.Ocean()
+			glassShell := theme.GlassShellEnabled()
+			vpW, _ := c.Size()
+			rightInset := theme.Space16
+			if glassShell {
+				rightInset = 2 * theme.GlassShellPad
+			}
+			actionW := theme.ToastBannerActionWidth
+			if vpW > 0 && vpW < actionW+2*rightInset {
+				actionW = max(vpW-2*rightInset, 1)
+			}
+			pillMaxW := min(theme.ToastBannerWidth, actionW)
+			pillMinW := min(theme.ToastBannerPillMinWidth, pillMaxW)
 
-	ui.Overlay(c, func() {
-		stack := ui.Column(c.Key("global-toast-layer")).Absolute()
-		animTop := blockui.SpringPanelTo(stack, "toast-top", toastTop)
-		animRight := blockui.SpringPanelTo(stack, "toast-right", rightInset)
-		stack.Top(animTop).
-			Right(animRight).
-			MaxWidth(actionW).
-			Gap(theme.Space10).
-			AlignItems(ui.End).
-			PassThrough()
-		stack.Children(func() {
+			stack := ui.Column(c.Key("global-toast-layer")).
+				MaxWidth(actionW).
+				Gap(theme.Space10).
+				AlignItems(ui.End).
+				PassThrough()
+			stack.Children(func() {
 			for i, toast := range visible {
 				t := toast
 				toneCol := pal.Accent
@@ -1060,6 +1033,7 @@ func (h *pluginHostUI) renderToast(c *ui.Context, spec toastLayoutSpec) {
 				})
 			}
 		})
+		},
 	})
 }
 
