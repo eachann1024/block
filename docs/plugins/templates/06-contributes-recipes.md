@@ -68,7 +68,7 @@ Full scenario: [Template 02](02-note-editor-ai.md).
 <!-- recipe:start titlebar_buttons -->
 ## `titlebar_buttons` · Titlebar Buttons
 **Users say**: "Add a top-right titlebar button to toggle a panel with a live badge."
-**Key points**: Set exclusively `command` or `panel` (cap: 3); `host.titlebar.set_button` updates `badge` (<= 3 chars) & `active`. Optional `menu` (<= 8) opens on right-click while pinned; `ui:titlebar`/`ui:panels`/`storage` are exempt.
+**Key points**: Set exclusively `command` or `panel` (cap: 3); `host.titlebar.set_button` updates `badge` (<= 3 chars) & `active`. Optional `menu` (<= 8) opens on right-click while pinned; `ui:titlebar`/`ui:panels`/`storage` are exempt. To get the current file's **absolute path** in the button command, declare `notes:path` (read `context.file`); otherwise only the relative `context.note` is available. Copying to the clipboard also needs `system:clipboard_write`.
 
 File: `manifest.json`
 ```json

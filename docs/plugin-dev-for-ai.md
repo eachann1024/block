@@ -56,7 +56,7 @@ Raw Markdown base URL: `https://docs.block.cooool.top/plugins/`
 
 | What the User Wants | Mount Point / Key API | Doc |
 | --- | --- | --- |
-| Settings tool, form, storage, toast | `settings_sections` + `UIPage` + `host.storage.*` | [templates/01](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md) |
+| Settings tool, form, storage, toast | `surfaces:["settings_page"]` + `UIPage` + `host.storage.*` | [templates/01](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md) |
 | Read/rewrite notes, selection, AI, save hook | `commands`/`editor_menu`/`page_menu` + `host.notes.*`/`host.ai.complete` | [templates/02](https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md) |
 | Non-MD files in tree, context menu, Block/OS open | `sidebar_menu` + `host.workspace.open_file`/`host.system.open_file` | [templates/03](https://docs.block.cooool.top/plugins/templates/03-file-tree-and-open.md) |
 | Open any format (docx/xlsx/epub/PDF/media) or stage | `file_viewers` + `blockView.getFileUrl()`; `stages` + `create_asset_url()` | [templates/04](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md) |

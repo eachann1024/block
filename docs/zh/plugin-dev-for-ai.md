@@ -56,7 +56,7 @@ AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 
 | 用户想做什么 | 挂载点 / 关键 API | 文档 |
 | --- | --- | --- |
-| 设置页工具、表单、存储、提示 | `settings_sections` + `UIPage` + `host.storage.*` | [01](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md) |
+| 设置页工具、表单、存储、提示 | `surfaces:["settings_page"]` + `UIPage` + `host.storage.*` | [01](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md) |
 | 读写笔记、选区、AI、保存钩子 | `commands`/`editor_menu`/`page_menu` + `host.notes.*`/`host.ai.complete` | [02](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md) |
 | 文件树认非 MD、右键、内/外开 | `sidebar_menu` + `host.workspace.open_file`/`host.system.open_file` | [03](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md) |
 | 打开任意格式(docx/xlsx/epub/PDF/媒体)或舞台 | `file_viewers` + `blockView.getFileUrl()`；`stages` + `create_asset_url()` | [04](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md) |

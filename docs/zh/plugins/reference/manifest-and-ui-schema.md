@@ -257,6 +257,8 @@
 
 ### 4.2 全部 21 类 `contributes` 字段速查
 
+> 每一类都有一个可直接安装的最小插件：见 [模板 06 · 挂载点菜谱](../templates/06-contributes-recipes.md)，或用 MCP `get_plugin_guide("<键名>")` 只取那一类。
+
 | 贡献字段 | 关键字段与行为 |
 | --- | --- |
 | `titlebar_buttons` | `id`、`icon`、`tooltip`、`command` 与 `panel` **二选一**；可选 `default_pinned`（默认 `true`）、`menu`（`<= 8` 项右键菜单，**仅固定在顶栏时右键弹出，溢出进 `⋯` 时直接触发命令/面板**）。`host.titlebar.set_button` `badge <= 3` 字符（`"."`/`"•"`/`"dot"` 显 6px 圆点） |
@@ -269,16 +271,16 @@
 | `panels` | 右侧边栏面板：`id`、`title`、`icon`；表面 `panel:<id>`，经 `host.ui.open_panel`/`toggle_panel` 控开关 |
 | `sidebar_sections` | 左侧栏文件树下方折叠卡片：`id`、`title`、`icon`、可选 `collapsible`/`default_collapsed`；表面 `sidebar_section:<id>` |
 | `file_badges` | 文件树行尾角标（单行最多显示 2 个，每作用域上限 `512` 条，`text <= 4`、`tooltip <= 120` 禁 Emoji）：`id`、`icon`、可选 `tooltip`；经 `host.sidebar.set_badges` 推送 |
-| `file_icons` | 自定义图标包（最多 1 个，每作用域上限 `2048` 条、`recent <= 6`）：`id`、`pack`（相对 `.json <= 512 KiB`，严格解码含 `schema_version: 1`、`categories` 1–16、`icons` 1–256 用 `ref` 或 `spec`、`keywords <= 24`）、可选 `title`/`picker`/`sync_tabs`/`context_menu`（默认 `true`） |
+| `file_icons` | 自定义图标包（最多 1 个，每作用域上限 `2048` 条、`recent <= 6`）：`id`、`pack`（相对 `.json <= 512 KiB`，严格解码含 `schema_version: 1`、`categories` 1–16、`icons` 1–256 用 `ref` 或 `spec`、`keywords <= 24`）、可选 `title`、`picker`/`sync_tabs`（默认 `false`）、`context_menu`（默认 `true`） |
 | `ignored_dirs` | 目录名字符串数组（`<= 32` 项，1–128 字节，非 `.`/`..` 且无 `/`/`\`/NUL，精确匹配），从文件树/扫描/搜索中排除 |
-| `backdrops` | 编辑区或全屏背景（全局单活，最多 640 图元）：`id`、`title`、`icon`，可选 `pattern`（`scatter`\|`grid`\|`watermark`\|`corners`\|`paper_dots`\|`paper_grid`，前 4 种要求 `icon` 有 `stroke_paths`）、`density`、`contrast`、`scope`（`editor`\|`window`，兼容 `fullscreen`）、`opacity`（`0.01`–`0.35`，渲染钳制 `0.03`–`0.25` 默认 `0.09`）、`tint`、`dark_glow` |
+| `backdrops` | 编辑区或全屏背景（全局单活，最多 640 图元；**只声明不会显示，须调 `host.ui.set_backdrop` 启用**）：`id`、`title`、`icon`，可选 `pattern`（`scatter`\|`grid`\|`watermark`\|`corners`\|`paper_dots`\|`paper_grid`；**任何图案的 `icon` 都必须含 `stroke_paths`**）、`density`、`contrast`、`scope`（`editor`\|`window`，兼容 `fullscreen`）、`opacity`（`0.01`–`0.35`，渲染钳制 `0.03`–`0.25` 默认 `0.09`）、`tint`、`dark_glow` |
 | `status_items` | 底部状态栏（`text <= 40` 禁 Emoji、`tooltip <= 200`，空 `text` 隐藏，**不支持自绘复杂图标组合**）：`id`、可选 `text`（`LocalizedText`）、`command`、`icon`；经 `host.status.set` 动态更新 |
 | `dialogs` | 模态弹窗：`id`、`title`、可选 `width`（`320`–`720`，默认 `460`）、`icon`；表面 `dialog:<id>`，经 `host.ui.open_dialog` 打开并返回 `dialog_token` |
 | `menubar_items` | 系统菜单栏图标（**仅绘制 `stroke_paths`/`accent_paths`，只写 `fill_paths` 会隐形！**）：`id`、`icon`、`tooltip` 及 `command`/`menu`（互斥，`menu <= 16`，支持 `separator: true` 与 `input: "clipboard"` 需 `system:clipboard_read`；动态 `host.menubar.set <= 20` 项、`title <= 16`、`payload <= 4096B` 仅内存态）/`drop`（`command`、`accept`、`extensions <= 32`，**拖放仅 macOS 支持**）至少其一。命令触发显 `…`，结束短显 `status` **4 秒**（后台发系统通知，macOS 裸二进制无法发系统通知） |
 | `block_decorators` | 隐藏 HTML 注释签名块装饰：`id`、`signature_prefix`（`^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,63}$`）、`default_callout`（`note`\|`tip`\|`important`\|`warning`\|`caution`）、可选 `block_kind`（`quote`\|`paragraph`\|`callout`）、`legacy_tag_prefix`、`callout_by_kind`、`empty_placeholder` |
 | `themes` | 外部 JSON 主题皮肤（**必须搭配 `entry`**，全局单活互斥）：`id`、`title`、`file`（相对 `.json <= 512 KiB`，严格解码禁未知字段，规范见 §4.5）；经 `host.ui.set_theme_skin` 切换 |
 | `stages` | 离线 WebView 舞台（全局单活，不随 `appZoom` 缩放，`Esc` 可关闭）：`id`、`title`、`entry`（`web/` 内 HTML）、`full_window`（`true` 时 `:root` 注入 `--stage-titlebar-height`/`--stage-inset-left`/`--stage-inset-right`，顶栏写 `--app-region: drag`、按钮 `no-drag`） |
-| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；启用后扩展名自动显于文件树即使开启隐藏非 MD 文件）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、`icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85` 高于通用源码 `80`、低于内置 MD/PDF/媒体 `100`） |
+| `file_viewers` | 按标签页隔离的离线文件查看器/编辑器（LRU 最多 6 页，独立缩放 `0.25..4.0`；只读零 `main.js` 零权限；启用后扩展名自动显于文件树即使开启隐藏非 MD 文件）：`id`、`title`、`extensions`（1–32 项）、`entry`（`web/` 内路径）、可选 `icon`、`editable`（`true` 需 `notes:write`/`system:fs` 解锁 `markDirty`/`save`）、`os_assoc`（默认 `true`）、`priority`（`-1000`..`1000`，默认 `85` 高于通用源码 `80`、低于内置 MD/PDF/媒体 `100`） |
 | `languages` | 零进程零权限语法高亮（`category: "language"`、`permissions: []`），单行正则超时 `15ms`，详见 §6 |
 
 ### 4.3 `plugin.command` 的 `context` 全量字段表

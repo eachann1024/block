@@ -68,7 +68,7 @@ return{ok:true};
 <!-- recipe:start titlebar_buttons -->
 ## `titlebar_buttons` · 顶栏按钮
 **用户会这么说**：「右上角加个按钮开关面板，并在按钮上显示计数角标」。
-**要点**：`command`/`panel` 必二选一（上限 3）；`host.titlebar.set_button` 改 `badge`（<= 3 字，`"dot"` 画点）与 `active`。 可选 `menu`（<= 8）仅固定时右键弹出；`ui:titlebar`/`ui:panels`/`storage` 免声明。
+**要点**：`command`/`panel` 必二选一（上限 3）；`host.titlebar.set_button` 改 `badge`（<= 3 字，`"dot"` 画点）与 `active`。 可选 `menu`（<= 8）仅固定时右键弹出；`ui:titlebar`/`ui:panels`/`storage` 免声明。 按钮命令要拿当前文件的**本机完整路径**须声明 `notes:path`（读 `context.file`），否则只有相对笔记名 `context.note`；复制到剪贴板还需 `system:clipboard_write`。
 
 File: `manifest.json`
 ```json
