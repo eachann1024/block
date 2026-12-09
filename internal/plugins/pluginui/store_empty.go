@@ -85,7 +85,7 @@ func resolveStoreEmptySpec(
 			secondaryLabel: theme.Tr("用 AI 创建", "Create with AI"),
 			secondaryIcon:  icons.Sparkles,
 			onSecondary: func() {
-				ctrl.copyAIPluginPrompt(c, query)
+				ctrl.startCreatePluginFlow(c, query)
 			},
 		}
 	}

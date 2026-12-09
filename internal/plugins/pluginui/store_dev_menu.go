@@ -50,6 +50,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 	}
 
 	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
+	renderStoreCreateVideoOverlay(c, ctrl)
 	renderStoreLinkDialog(c, ctrl, installingID)
 	renderStorePasteDialog(c, ctrl, installingID)
 	renderStoreLocalImportDialog(c, ctrl, installingID)

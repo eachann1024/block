@@ -103,6 +103,7 @@ func (c *Controller) openPasteDialog() {
 	c.storeDevMenuOpen = false
 	c.storeLinkDialogOpen = false
 	c.storeLocalImportOpen = false
+	c.closeCreatePluginVideo()
 	c.storePasteError = ""
 	c.storePasteDialogOpen = true
 	c.storePasteFocusPending = true
@@ -307,7 +308,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	if btn.Clicked() {
 		ctrl.storeFilterOpen = false
 		ctrl.storeDevMenuOpen = false
-		ctrl.copyAIPluginPrompt(c, "")
+		ctrl.startCreatePluginFlow(c, "")
 	}
 }
 

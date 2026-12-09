@@ -38,11 +38,15 @@ type Controller struct {
 	storeLinkFocusPending bool
 	storeSearchFocused    bool
 	storePromptCopiedAt   time.Time
-	storeCreateBtnMinW    float32
-	storeCreateBtnLocale  string
-	storeCreateBtnNarrow  bool
-	storeGuideVisible     bool
-	storeErrorCopiedAt    time.Time
+	storeCreateBtnMinW         float32
+	storeCreateBtnLocale       string
+	storeCreateBtnNarrow       bool
+	storeGuideVisible          bool
+	storeCreateVideoOpen       bool
+	storeCreateVideoIdea       string
+	storeCreateVideoRecopiedAt time.Time
+	storeCreateVideo           *createVideoPlayerState
+	storeErrorCopiedAt         time.Time
 	storePasteDialogOpen  bool
 	storePasteFocusPending bool
 	storePasteText        string
@@ -191,10 +195,14 @@ func (c *Controller) StoreListing(tab string) bool {
 	return c.sup != nil && modals.IsStoreTab(tab) && !c.storeDetailOpen()
 }
 
-// IsStoreLightboxOpen reports whether the App Store README full-window media lightbox is open.
+// IsStoreLightboxOpen reports whether the App Store README full-window media
+// lightbox or the Create Plugin video guide overlay is open.
 func (c *Controller) IsStoreLightboxOpen() bool {
 	if c == nil {
 		return false
+	}
+	if c.storeCreateVideoOpen {
+		return true
 	}
 	c.mu.Lock()
 	preview := c.storeReadme
@@ -210,6 +218,7 @@ func (c *Controller) closeStoreMenus() {
 	c.storeLocalImportOpen = false
 	c.storeDevErrDialogOpen = false
 	c.storeClipFallbackOpen = false
+	c.closeCreatePluginVideo()
 }
 
 func (c *Controller) isStoreGuideVisible() bool {
