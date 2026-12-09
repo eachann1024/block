@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -23,16 +24,13 @@ import (
 	"block/internal/updater"
 )
 
-// The Feedback dialog has four faces, picked each frame from its state:
-// the thank-you card, the upload progress (also the failed / retry state),
-// the log preview, and the form.
+// Feedback is a chat with the author in the right-hand dock: the thread the
+// service keeps for this device, the report being sent as a pending bubble,
+// and a composer that takes text, files, a screenshot and the masked log.
 
 const (
-	feedbackWidth     float32 = 480
-	feedbackDoneWidth float32 = 400
-	feedbackLogLines          = 200
-	feedbackRowHeight float32 = 44
-	feedbackTileSize  float32 = 32
+	feedbackLogLines         = 200
+	feedbackTileSize float32 = 32
 )
 
 type feedbackView uint8
@@ -57,8 +55,28 @@ type feedbackUI struct {
 
 	sender        *feedback.Sender
 	sendContact   string
+	sendText      string                // message of the report in flight, shown as a pending bubble
+	sendAtts      []feedback.Attachment // attachments the report in flight owns
+	sendLog       bool
+	failToasted   bool
 	lastRequestID string // reused when resending identical content after cancel
 	lastSubmitKey string
+
+	// The thread with the author, refreshed by the sync loop.
+	conv        feedback.Conversation
+	convLoaded  bool
+	convFailed  bool
+	echo        []feedback.Message // sent here, not yet in conv
+	markingRead bool
+	chatScroll  ui.ScrollState
+	scrollToEnd bool
+	lastCount   int
+	media       map[string]*feedbackMedia
+	lightbox    internalui.LightboxState
+	lightboxKey string
+	panelOpen   atomic.Bool
+	wake        chan struct{}
+	shot        feedbackShot
 
 	// Isolated state when opened from the updater diagnostics feedback flow so
 	// ordinary user feedback drafts and personal attachments are never clobbered
@@ -97,28 +115,25 @@ func (m *Manager) pumpFeedback() {
 	}
 	switch s.Snapshot().Phase {
 	case feedback.PhaseDone:
-		m.finishFeedbackSent(m.fb.sendContact)
-		if !m.feedbackOpen {
-			// Sent in the background: confirm with a toast, not a dialog.
-			m.feedbackDone = false
-			if m.FeedbackNoticeFn != nil {
-				m.FeedbackNoticeFn(theme.Tr("反馈已发送，谢谢你", "Feedback sent, thank you"), "success")
-			}
+		m.finishFeedbackSent(s.ReportID())
+		if !m.feedbackOpen && m.FeedbackNoticeFn != nil {
+			m.FeedbackNoticeFn(theme.Tr("反馈已发送，谢谢你", "Feedback sent, thank you"), "success")
 		}
 	case feedback.PhaseFailed:
-		if !m.feedbackOpen {
-			// A background upload that stopped needs the user: bring it back.
-			m.feedbackOpen = true
+		if !m.feedbackOpen && !m.fb.failToasted && m.FeedbackNoticeFn != nil {
+			// The pending bubble in the panel carries the retry.
+			m.fb.failToasted = true
+			m.FeedbackNoticeFn(theme.Tr("反馈没有发出去，打开反馈重试", "Feedback was not sent; open Feedback to retry"), "error")
 		}
 	case feedback.PhaseCanceled:
 		m.fb.sender = nil
 	}
 }
 
-// OpenFeedback opens the Feedback modal, restoring any saved FeedbackDraft.
-// An upload still running in the background is shown again instead.
+// OpenFeedback opens the feedback panel, restoring any saved FeedbackDraft
+// into the composer and refreshing the thread.
 func (m *Manager) OpenFeedback() {
-	if m.fb.sender == nil {
+	if m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
 		if m.fb.updaterMode {
 			m.leaveUpdaterFeedbackModeLocked()
 		}
@@ -133,12 +148,19 @@ func (m *Manager) OpenFeedback() {
 			m.feedbackContact = ""
 		}
 	}
-	m.feedbackDone = false
+	m.showFeedbackPanel()
+}
+
+// showFeedbackPanel opens the panel on the composer, scrolled to the newest
+// message, and loads the log the composer can attach.
+func (m *Manager) showFeedbackPanel() {
 	m.feedbackErr = ""
-	m.feedbackSentContact = ""
 	m.fb.view = feedbackViewForm
 	m.fb.notice = ""
+	m.fb.scrollToEnd = true
 	m.feedbackOpen = true
+	m.fb.panelOpen.Store(true)
+	m.pokeFeedbackSync()
 	go func() {
 		log := files.ReadDiagnosticLog(feedbackLogLines)
 		m.postFeedback(func() {
@@ -168,7 +190,7 @@ func (m *Manager) leaveUpdaterFeedbackModeLocked() {
 // ("bug", "idea", or "other") when no non-empty draft is currently in progress.
 func (m *Manager) OpenFeedbackWithCategory(category string) {
 	m.OpenFeedback()
-	if m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
+	if strings.TrimSpace(m.feedbackMessage) == "" {
 		m.feedbackCategory = normalizeFeedbackCat(category)
 	}
 }
@@ -221,7 +243,7 @@ func mergeUpdaterFeedbackMessage(existingDraft, freshDiagnostics string) string 
 // AppState.FeedbackDraft, defaults includeLog off (the scrubbed updater report and
 // updater.log tail are already embedded), and preserves user text above the marker.
 func (m *Manager) OpenFeedbackForUpdater(diagnostics string) {
-	if m.fb.sender == nil {
+	{
 		if !m.fb.updaterMode {
 			m.fb.stashedAttachments = m.fb.attachments
 			m.fb.attachments = nil
@@ -238,41 +260,27 @@ func (m *Manager) OpenFeedbackForUpdater(diagnostics string) {
 		m.feedbackMessage = mergeUpdaterFeedbackMessage(m.fb.updaterDraftMsg, diagnostics)
 		m.fb.updaterDraftMsg = m.feedbackMessage
 	}
-	m.feedbackDone = false
-	m.feedbackErr = ""
-	m.feedbackSentContact = ""
-	m.fb.view = feedbackViewForm
-	m.fb.notice = ""
-	m.feedbackOpen = true
-	go func() {
-		log := files.ReadDiagnosticLog(feedbackLogLines)
-		m.postFeedback(func() {
-			if log.Text != m.fb.log.Text {
-				m.fb.logScroll = ui.ScrollState{}
-			}
-			m.fb.log = log
-		})
-	}()
-	m.requestRedraw()
+	m.showFeedbackPanel()
 }
 
-// CloseFeedback closes the Feedback modal, persisting any non-done draft.
+// CloseFeedback closes the feedback panel, persisting the composer draft.
 // An upload in flight keeps running in the background.
 func (m *Manager) CloseFeedback() {
 	if !m.feedbackOpen {
 		return
 	}
-	if !m.feedbackDone {
-		m.persistFeedbackDraft()
-	}
-	if m.fb.updaterMode && m.fb.sender == nil {
+	m.persistFeedbackDraft()
+	if m.fb.updaterMode && m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) == "" {
 		m.leaveUpdaterFeedbackModeLocked()
 	}
 	m.feedbackOpen = false
+	m.fb.panelOpen.Store(false)
+	m.fb.view = feedbackViewForm
+	m.cancelFeedbackShot()
 	m.requestRedraw()
 }
 
-// IsFeedbackOpen reports whether the Feedback modal is open.
+// IsFeedbackOpen reports whether the feedback panel is open.
 func (m *Manager) IsFeedbackOpen() bool {
 	return m.feedbackOpen
 }
@@ -452,7 +460,16 @@ func (m *Manager) feedbackLogAttached() bool {
 
 // --- Sending ---
 
+// feedbackCanSend reports whether the composer holds something to send and
+// nothing else is on its way.
+func (m *Manager) feedbackCanSend() bool {
+	return m.fb.sender == nil && strings.TrimSpace(m.feedbackMessage) != "" && !m.feedbackBlocked()
+}
+
 func (m *Manager) submitFeedback() {
+	if m.fb.sender != nil {
+		return
+	}
 	msg := strings.TrimSpace(m.feedbackMessage)
 	if msg == "" {
 		m.feedbackErr = theme.Tr("写几个字再发送吧。", "Write a few words first.")
@@ -462,28 +479,37 @@ func (m *Manager) submitFeedback() {
 		m.feedbackErr = theme.Tr("内容最多 4000 字，精简一下再发吧。", "Messages can be up to 4,000 characters.")
 		return
 	}
+	// The reply now comes back here; a saved email still rides along.
 	contact := strings.TrimSpace(m.feedbackContact)
 	if contact != "" && (len(contact) > 254 || !validFeedbackEmail(contact)) {
-		m.feedbackErr = theme.Tr("邮箱格式不太对，检查一下？", "That email doesn't look right.")
-		return
+		contact = ""
 	}
 	if m.feedbackBlocked() {
 		return
 	}
 	m.feedbackErr = ""
-	if m.FeedbackSubmitFn != nil {
-		if err := m.FeedbackSubmitFn(m.feedbackCategory, msg, contact); err != nil {
-			m.feedbackErr = err.Error()
-			return
-		}
-		m.finishFeedbackSent(contact)
-		return
-	}
 	cat := normalizeFeedbackCat(m.feedbackCategory)
 	atts := append([]feedback.Attachment(nil), m.fb.attachments...)
 	logText := ""
 	if m.feedbackLogAttached() {
 		logText = m.fb.log.Text
+	}
+	m.fb.sendText = msg
+	m.fb.sendAtts = atts
+	m.fb.sendLog = logText != ""
+	m.fb.sendContact = contact
+	m.fb.attachments = nil
+	m.fb.notice = ""
+	m.feedbackMessage = ""
+	m.fb.scrollToEnd = true
+	if m.FeedbackSubmitFn != nil {
+		if err := m.FeedbackSubmitFn(cat, msg, contact); err != nil {
+			m.feedbackErr = err.Error()
+			m.restoreFeedbackComposer()
+			return
+		}
+		m.finishFeedbackSent("")
+		return
 	}
 	submitKey := feedbackSubmitKey(cat, msg, contact, atts, logText)
 	reqID := m.fb.lastRequestID
@@ -502,8 +528,7 @@ func (m *Manager) submitFeedback() {
 		Attachments:     atts,
 		Log:             logText,
 	}
-	m.persistFeedbackDraft()
-	m.fb.sendContact = contact
+	m.fb.failToasted = false
 	m.fb.sender = feedback.NewSender(report, m.requestRedraw)
 	m.fb.sender.Start()
 }
@@ -531,41 +556,79 @@ func feedbackSubmitKey(category, msg, contact string, atts []feedback.Attachment
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// finishFeedbackSent switches to the thank-you state and drops everything
-// the report carried.
-func (m *Manager) finishFeedbackSent(contact string) {
+// finishFeedbackSent turns the pending bubble into a sent message, drops
+// what the report carried and fetches the thread so it shows the service's
+// copy.
+func (m *Manager) finishFeedbackSent(reportID string) {
+	if reportID == "" {
+		reportID = "local-" + feedback.NewClientRequestID()
+	}
+	parts := make([]feedback.MessageFile, 0, len(m.fb.sendAtts)+1)
+	for i, a := range m.fb.sendAtts {
+		parts = append(parts, feedback.MessageFile{Index: -1 - i, Name: a.Name, Size: a.Bytes, Kind: feedbackKindName(a.Kind)})
+	}
+	if m.fb.sendLog {
+		parts = append(parts, feedback.MessageFile{Index: -1 - len(parts), Name: "block.log", Kind: "log"})
+	}
+	m.fb.echo = append(m.fb.echo, feedback.Message{
+		ID:      reportID,
+		Role:    feedback.RoleUser,
+		Message: m.fb.sendText,
+		At:      time.Now().UTC().Format(time.RFC3339Nano),
+		Files:   parts,
+	})
 	m.fb.sender = nil
 	m.fb.lastRequestID = ""
 	m.fb.lastSubmitKey = ""
-	for _, a := range m.fb.attachments {
+	for _, a := range m.fb.sendAtts {
 		a.Discard()
 	}
-	m.fb.attachments = nil
-	m.fb.notice = ""
-	m.fb.view = feedbackViewForm
-	m.feedbackErr = ""
-	m.feedbackSentContact = contact
-	m.feedbackDone = true
-	m.feedbackMessage = ""
-	m.feedbackCategory = "bug"
+	m.fb.sendAtts = nil
+	m.fb.sendText = ""
+	m.fb.sendLog = false
+	m.fb.scrollToEnd = true
 	if m.fb.updaterMode {
 		m.fb.updaterDraftMsg = ""
 		m.leaveUpdaterFeedbackModeLocked()
-		return
+	} else if strings.TrimSpace(m.feedbackMessage) == "" {
+		m.mutateState(func(s *model.AppState) {
+			s.FeedbackDraft = nil
+		})
 	}
-	m.mutateState(func(s *model.AppState) {
-		s.FeedbackDraft = nil
-	})
+	m.pokeFeedbackSync()
 }
 
-// backToFeedbackForm abandons the upload and returns to the form with the
-// text and attachments intact.
+// backToFeedbackForm abandons the upload and puts its text and attachments
+// back in the composer.
 func (m *Manager) backToFeedbackForm() {
 	if s := m.fb.sender; s != nil {
 		s.Cancel()
 	}
 	m.fb.sender = nil
+	m.restoreFeedbackComposer()
+}
+
+func (m *Manager) restoreFeedbackComposer() {
+	if strings.TrimSpace(m.feedbackMessage) == "" {
+		m.feedbackMessage = m.fb.sendText
+	} else if m.fb.sendText != "" {
+		m.feedbackMessage = m.fb.sendText + "\n\n" + m.feedbackMessage
+	}
+	m.fb.attachments = append(m.fb.sendAtts, m.fb.attachments...)
+	m.fb.sendAtts = nil
+	m.fb.sendText = ""
+	m.fb.sendLog = false
 	m.fb.view = feedbackViewForm
+}
+
+func feedbackKindName(k feedback.Kind) string {
+	switch k {
+	case feedback.KindImage:
+		return "image"
+	case feedback.KindVideo:
+		return "video"
+	}
+	return "file"
 }
 
 // feedbackSendErrorText says what went wrong in terms of what to do next.
@@ -620,16 +683,11 @@ func feedbackProgressPair(sent, total int64) string {
 	return fmt.Sprintf("%d / %d KB", sentKB, totalKB)
 }
 
-// --- Rendering ---
+// --- Rendering helpers ---
 
 func feedbackMeta(c *ui.Context, text string, color ui.Color) ui.Element {
 	return ui.Text(c, text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 		FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(color).SingleLine().Shrink(0)
-}
-
-func feedbackFieldLabel(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-		FontWeight(theme.WeightRegular).TextColor(theme.Ocean().TextSecondary).SingleLine()
 }
 
 func feedbackTile(c *ui.Context, glyph icons.Icon, fg, bg ui.Color) {
@@ -657,37 +715,6 @@ func feedbackAttachmentIcon(k feedback.Kind, name string) icons.Icon {
 	return icons.Note
 }
 
-func feedbackRowName(c *ui.Context, name string) {
-	text := ui.Text(c, name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-		TextColor(theme.Ocean().Text).SingleLine().Grow(1).MinWidth(0)
-	if theme.GlassShellEnabled() {
-		text.Ellipsis("…").TruncateMiddle()
-	}
-}
-
-func feedbackHeader(c *ui.Context, key string, body func()) {
-	row := ui.Row(c.Key(key)).FillWidth().Height(48).PaddingX(theme.Space20).Gap(theme.Space8).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween)
-	if !theme.GlassShellEnabled() {
-		row.BorderWidth(0, 0, 1, 0).BorderColor(theme.Ocean().Hairline)
-	}
-	row.Children(body)
-}
-
-func feedbackTitle(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-		FontWeight(theme.WeightTitle).TextColor(theme.Ocean().Text).SingleLine()
-}
-
-func feedbackFooter(c *ui.Context, key string, body func()) {
-	row := ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space20).
-		AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space8)
-	if !theme.GlassShellEnabled() {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(theme.Ocean().Hairline)
-	}
-	row.Children(body)
-}
-
 // feedbackBand is a one-paragraph notice with an optional action: danger
 // for something that blocks sending, neutral otherwise.
 func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
@@ -704,511 +731,6 @@ func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 		if action != nil {
 			action()
 		}
-	})
-}
-
-func (m *Manager) renderFeedbackModal(c *ui.Context) {
-	open := true
-	title := theme.Tr("意见反馈", "Feedback")
-	width := feedbackWidth
-	if m.feedbackDone {
-		width = feedbackDoneWidth
-	}
-	internalui.Dialog(c, "feedback-modal", title, &open, internalui.ModalLayout{Width: width, Centered: true}, func() {
-		switch {
-		case m.feedbackDone:
-			m.renderFeedbackDone(c)
-		case m.fb.sender != nil:
-			m.renderFeedbackSending(c, m.fb.sender.Snapshot())
-		case m.fb.view == feedbackViewLog:
-			m.renderFeedbackLog(c)
-		default:
-			m.renderFeedbackForm(c, title)
-		}
-	})
-	if !open {
-		if m.fb.view == feedbackViewLog && m.fb.sender == nil && !m.feedbackDone {
-			// Escape steps back from the log preview before closing.
-			m.fb.view = feedbackViewForm
-			return
-		}
-		m.CloseFeedback()
-	}
-}
-
-func (m *Manager) renderFeedbackDone(c *ui.Context) {
-	pal := theme.Ocean()
-	doneBox := ui.Column(c.Key("feedback-done")).FillWidth().Padding(theme.Space24).Gap(theme.Space12).AlignItems(ui.Center).
-		Transition(internalui.SurfaceStageTransition())
-	internalui.Probe(doneBox, "feedback-done")
-	doneBox.Children(func() {
-		ui.Box(c).Size(52, 52).Radius(theme.RadiusPill).Background(pal.SuccessSurface).
-			Border(1, pal.Success).Center().Children(func() {
-			icons.DrawAnimated(c, icons.Check, 24, pal.DuoIconColors(pal.Success), true)
-		})
-		ui.Text(c, theme.Tr("收到了，谢谢你", "Got it, thank you")).
-			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-		if m.feedbackSentContact != "" {
-			ui.Text(c, theme.Tr("有进展会回复到 "+m.feedbackSentContact, "We will reply to "+m.feedbackSentContact)).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
-		}
-		doneBtn := internalui.BtnConfirm(c, "feedback-done-close", internalui.PresetOptions{
-			Label: theme.Tr("好的", "Done"),
-			Style: internalui.StyleRef(internalui.ButtonSecondary),
-		})
-		if doneBtn.Clicked() {
-			m.CloseFeedback()
-		}
-	})
-}
-
-func (m *Manager) renderFeedbackForm(c *ui.Context, title string) {
-	pal := theme.Ocean()
-	form := ui.Column(c.Key("feedback-form")).FillWidth().MinWidth(0).
-		Transition(internalui.SurfaceStageTransition())
-	// Files dropped anywhere on the form become attachments.
-	if dropped := form.DroppedFiles(); len(dropped) > 0 {
-		m.addFeedbackFiles(dropped)
-	}
-	form.Children(func() {
-		feedbackHeader(c, "feedback-header", func() {
-			feedbackTitle(c, title)
-			cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
-				ID:    "feedback-close",
-				Label: theme.Tr("关闭", "Close"),
-			})
-			if cls.Clicked() {
-				m.CloseFeedback()
-			}
-		})
-
-		sectionGap := theme.Space16
-		if theme.GlassShellEnabled() {
-			sectionGap = theme.GlassGroupGap
-		}
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(sectionGap).Children(func() {
-			renderMessage := func() {
-				cats := []struct {
-					code string
-					zh   string
-					en   string
-					phZh string
-					phEn string
-				}{
-					{"bug", "问题反馈", "Bug", "描述遇到的问题或复现步骤…", "Describe the issue or steps to reproduce…"},
-					{"idea", "功能建议", "Feature idea", "描述希望新增或改进的功能…", "Describe the feature or improvement…"},
-					{"other", "其他", "Other", "写下你的想法或问题…", "Write your feedback…"},
-				}
-				catIdx := 0
-				segOpts := make([]internalui.SegmentOption, len(cats))
-				for i, cat := range cats {
-					if m.feedbackCategory == cat.code {
-						catIdx = i
-					}
-					segOpts[i] = internalui.SegmentOption{
-						ID:    "feedback-cat-" + cat.code,
-						Label: theme.Tr(cat.zh, cat.en),
-					}
-				}
-				activePH := theme.Tr(cats[catIdx].phZh, cats[catIdx].phEn)
-				if internalui.SegmentedControlWithOptions(c, "feedback-cat-seg", &catIdx, segOpts, internalui.SegmentedControlOptions{
-					FillWidth:     true,
-					Quiet:         true,
-					TrackHeight:   theme.HeightLarge,
-					TrackPadding:  theme.Space4,
-					SegmentHeight: theme.HeightCompact,
-					SegmentRadius: theme.RadiusSM,
-				}) {
-					m.feedbackCategory = cats[catIdx].code
-					m.feedbackErr = ""
-					m.persistFeedbackDraft()
-				}
-
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-					feedbackFieldLabel(c, theme.Tr("内容", "Message"))
-					msgH := float32(72)
-					if strings.Contains(m.feedbackMessage, updaterDiagMarker) {
-						msgH = 136
-					}
-					msgIn := ui.TextArea(c.Key("feedback-message"), &m.feedbackMessage).
-						Placeholder(activePH).PlaceholderColor(pal.Placeholder).
-						Label(theme.Tr("反馈内容", "Feedback message")).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						Padding(theme.Space8, theme.Space10).Radius(theme.RadiusMD).TextColor(pal.Text).
-						FillWidth().MinWidth(0).Height(msgH)
-					feedbackInputChrome(msgIn)
-					if theme.GlassShellEnabled() {
-						msgIn.Radius(theme.RadiusListG)
-					}
-					internalui.AutoHideScrollbars(c, msgIn)
-					internalui.Probe(msgIn, "feedback-message")
-					if msgIn.Changed() {
-						m.feedbackErr = ""
-						m.persistFeedbackDraft()
-					}
-				})
-			}
-			if theme.GlassShellEnabled() {
-				message := ui.Column(c.Key("feedback-message-group")).FillWidth().MinWidth(0).Gap(theme.Space12)
-				internalui.GroupCardSurface(message).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX).Children(renderMessage)
-			} else {
-				renderMessage()
-			}
-
-			m.renderFeedbackAttachments(c)
-			m.renderFeedbackLogChoice(c)
-
-			contact := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6)
-			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(contact).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
-			}
-			contact.Children(func() {
-				feedbackFieldLabel(c, theme.Tr("回复邮箱（选填）", "Reply email (optional)"))
-				contactWell, contactIn := internalui.InputWell(c, "feedback-contact-well", theme.Space10, theme.Space10, func() ui.Element {
-					return ui.TextInputBase(c.Key("feedback-contact"), &m.feedbackContact).
-						Placeholder("name@example.com").PlaceholderColor(pal.Placeholder).
-						Label(theme.Tr("回复邮箱", "Reply email")).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent)
-				})
-				contactWell.Height(theme.HeightControl).Radius(theme.RadiusMD).FillWidth().MinWidth(0)
-				feedbackWellChrome(contactWell, contactIn)
-				internalui.Probe(contactWell, "feedback-contact")
-				if contactIn.Changed() {
-					m.feedbackErr = ""
-					m.persistFeedbackDraft()
-				}
-			})
-
-			if m.feedbackErr != "" {
-				feedbackBand(c, "feedback-error", m.feedbackErr, true, nil)
-			}
-		})
-
-		feedbackFooter(c, "feedback-footer", func() {
-			cancelBtn := internalui.BtnCancel(c, "feedback-cancel", internalui.PresetOptions{})
-			if cancelBtn.Clicked() {
-				m.CloseFeedback()
-			}
-			sendIc := icons.Send
-			sendBtn := internalui.ActionButton(c, "feedback-send", theme.Tr("发送", "Send"), &sendIc, internalui.ButtonPrimary, m.feedbackBlocked())
-			if sendBtn.Clicked() {
-				m.submitFeedback()
-			}
-		})
-	})
-}
-
-// feedbackWellChrome is feedbackInputChrome for an input hosted in an
-// InputWell: the frame goes on the well, the focus state comes from the input.
-func feedbackWellChrome(well, in ui.Element) {
-	pal := theme.Ocean()
-	focused := in.Focused()
-	if theme.GlassShellEnabled() {
-		internalui.GlassControlSurface(well, well.Hovered(), false, focused)
-		if focused {
-			well.Border(0.5, pal.Accent)
-		}
-	} else {
-		bg, _ := pal.InputSurfaceColors(focused, well.Hovered())
-		well.Background(bg)
-	}
-	if focused {
-		internalui.ApplyInputFocusHalo(well)
-	}
-}
-
-func feedbackInputChrome(in ui.Element) {
-	pal := theme.Ocean()
-	focused := in.Focused()
-	if theme.GlassShellEnabled() {
-		internalui.GlassControlSurface(in, in.Hovered(), false, focused)
-		if focused {
-			in.Border(0.5, pal.Accent)
-		}
-	} else {
-		bg, _ := pal.InputSurfaceColors(focused, in.Hovered())
-		in.Background(bg)
-	}
-	if focused {
-		internalui.ApplyInputFocusHalo(in)
-	}
-}
-
-func (m *Manager) renderFeedbackAttachments(c *ui.Context) {
-	pal := theme.Ocean()
-	fb := &m.fb
-	count := len(fb.attachments)
-	total := feedback.TotalBytes(fb.attachments)
-	over := m.feedbackOverLimit()
-	totalOver := total > feedback.MaxTotalBytes
-
-	attachments := ui.Column(c.Key("feedback-attachments")).FillWidth().MinWidth(0).Gap(theme.Space6)
-	if theme.GlassShellEnabled() {
-		internalui.GroupCardSurface(attachments).Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
-	}
-	attachments.Children(func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			feedbackFieldLabel(c, theme.Tr("附件", "Attachments"))
-			switch {
-			case over > 0:
-				feedbackMeta(c, fmt.Sprintf(theme.Tr("%d / %d · %d 个超出大小", "%d / %d · %d over the size limit"),
-					count, feedback.MaxAttachments, over), pal.MenuDangerFG)
-			case count > 0:
-				color := pal.TextSecondary
-				if totalOver {
-					color = pal.MenuDangerFG
-				}
-				feedbackMeta(c, fmt.Sprintf("%d / %d · %s / %s", count, feedback.MaxAttachments,
-					feedback.FormatBytes(total), feedback.FormatBytes(feedback.MaxTotalBytes)), color)
-			}
-		})
-
-		if count > 0 || len(fb.pending) > 0 {
-			list := ui.Column(c.Key("feedback-attachment-list")).FillWidth().MinWidth(0).Clip()
-			if theme.GlassShellEnabled() {
-				list.Gap(theme.Space2)
-			} else {
-				list.Radius(theme.RadiusMD).Border(1, pal.Hairline)
-			}
-			list.Children(func() {
-				for i, a := range fb.attachments {
-					m.renderFeedbackAttachmentRow(c, i, a)
-				}
-				if n := len(fb.pending); n > 0 {
-					row := ui.Row(c.Key("feedback-attachment-pending")).FillWidth().Height(feedbackRowHeight).
-						Padding(0, theme.Space8, 0, theme.Space6).Gap(theme.Space10).AlignItems(ui.Center).
-						Transition(internalui.CascadeRowTransition(count))
-					if count > 0 && !theme.GlassShellEnabled() {
-						row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-					}
-					row.Children(func() {
-						ui.Box(c).Size(feedbackTileSize, feedbackTileSize).Shrink(0).Center().Children(func() {
-							ui.Spinner(c).FontSize(theme.FontTitle).TextColor(pal.Accent)
-						})
-						ui.Text(c, fmt.Sprintf(theme.Tr("正在处理 %d 个文件…", "Preparing %d file(s)…"), n)).
-							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine()
-					})
-				}
-			})
-		}
-
-		switch {
-		case over > 0:
-			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
-				"视频最大 %s，其他文件最大 %s。把录屏剪短到出问题的那几秒再试。",
-				"Videos up to %s, other files up to %s. Trim the recording to the few seconds that show the problem."),
-				feedback.FormatBytes(feedback.MaxVideoBytes), feedback.FormatBytes(feedback.MaxFileBytes)), true, func() {
-				btn := internalui.BtnDelete(c, "feedback-remove-over", internalui.PresetOptions{
-					Label:  theme.Tr("移除超限项", "Remove oversized"),
-					Style:  internalui.StyleRef(internalui.ButtonSecondary),
-					Height: theme.HeightCompact,
-				})
-				if btn.Clicked() {
-					m.removeFeedbackOverLimit()
-				}
-			})
-		case totalOver:
-			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
-				"附件合计最多 %s，现在是 %s。移除一些再发。",
-				"Attachments can total %s; these total %s. Remove some to send."),
-				feedback.FormatBytes(feedback.MaxTotalBytes), feedback.FormatBytes(total)), true, nil)
-		case fb.notice != "":
-			feedbackBand(c, "feedback-notice", fb.notice, false, nil)
-		}
-
-		full := count+len(fb.pending) >= feedback.MaxAttachments
-		ui.Row(c).FillWidth().Gap(theme.Space8).Children(func() {
-			mediaIc, fileIc := icons.Image, icons.Paperclip
-			if internalui.ActionButton(c, "feedback-add-media", theme.Tr("图片或视频", "Image or video"), &mediaIc, internalui.ButtonSecondary, full).Clicked() {
-				m.pickFeedbackFiles(true)
-			}
-			if internalui.ActionButton(c, "feedback-add-file", theme.Tr("文件", "File"), &fileIc, internalui.ButtonSecondary, full).Clicked() {
-				m.pickFeedbackFiles(false)
-			}
-		})
-	})
-}
-
-func (m *Manager) renderFeedbackAttachmentRow(c *ui.Context, index int, a feedback.Attachment) {
-	pal := theme.Ocean()
-	over := a.OverLimit()
-	bg, tileBG, tileFG, metaFG := pal.Card, pal.Shell, pal.TextSecondary, pal.TextSecondary
-	if over {
-		bg, tileBG, tileFG, metaFG = pal.DangerSurface, pal.Card, pal.Danger, pal.MenuDangerFG
-	}
-	meta := feedback.FormatBytes(a.Bytes)
-	switch {
-	case over:
-		meta = fmt.Sprintf(theme.Tr("%s · 上限 %s", "%s · limit %s"), meta, feedback.FormatBytes(a.LimitBytes()))
-	case a.Compressed():
-		meta = feedback.FormatBytes(a.OrigBytes) + " → " + meta
-	case a.Kind == feedback.KindVideo && a.Duration > 0:
-		meta = feedback.FormatDuration(a.Duration) + " · " + meta
-	}
-	row := ui.Row(c.Key("feedback-att-"+a.ID)).FillWidth().Height(feedbackRowHeight).
-		Padding(0, theme.Space8, 0, theme.Space6).Gap(theme.Space10).AlignItems(ui.Center).
-		Transition(internalui.CascadeRowTransition(index))
-	if theme.GlassShellEnabled() {
-		tileBG = pal.Hover
-		if over {
-			row.Radius(theme.RadiusListG).Background(pal.Danger.Alpha(0.10))
-		}
-	} else {
-		row.Background(bg)
-		if index > 0 {
-			row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-		}
-	}
-	row.Children(func() {
-		feedbackTile(c, feedbackAttachmentIcon(a.Kind, a.Name), tileFG, tileBG)
-		feedbackRowName(c, a.Name)
-		feedbackMeta(c, meta, metaFG)
-		rm := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
-			ID:      "feedback-att-remove-" + a.ID,
-			Label:   fmt.Sprintf(theme.Tr("移除 %s", "Remove %s"), a.Name),
-			Variant: internalui.IconPlain,
-			Danger:  over,
-		})
-		if rm.Clicked() {
-			m.removeFeedbackAttachment(a.ID)
-		}
-	})
-}
-
-func (m *Manager) renderFeedbackLogChoice(c *ui.Context) {
-	pal := theme.Ocean()
-	fb := &m.fb
-	hasLog := len(fb.log.Lines) > 0
-	logBox := ui.Column(c.Key("feedback-log")).FillWidth().MinWidth(0)
-	if theme.GlassShellEnabled() {
-		internalui.GroupCardSurface(logBox)
-	} else {
-		logBox.Radius(theme.RadiusMD).Background(pal.HintBand).Border(1, pal.Hairline)
-	}
-	logBox.Children(func() {
-		ui.Row(c).FillWidth().Height(feedbackRowHeight).PaddingX(theme.Space12).Gap(theme.Space8).
-			AlignItems(ui.Center).Children(func() {
-			checked := fb.includeLog && hasLog
-			if internalui.Checkbox(c, "feedback-log-check", theme.Tr("附带诊断日志", "Attach diagnostic log"), &checked, !hasLog) {
-				fb.includeLog = checked
-			}
-			ui.Box(c).Grow(1)
-			if !hasLog {
-				feedbackMeta(c, theme.Tr("暂无日志", "No log yet"), pal.TextSecondary)
-				return
-			}
-			feedbackMeta(c, feedback.FormatBytes(fb.log.Bytes()), pal.TextSecondary)
-			link := ui.ButtonBase(c.Key("feedback-log-view")).Cursor(ui.CursorPointer).
-				Label(theme.Tr("查看日志内容", "View log contents"))
-			color := pal.Link
-			if link.Hovered() {
-				color = pal.SelectionFG
-			}
-			link.Children(func() {
-				ui.Text(c, theme.Tr("查看内容", "View")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).TextColor(color).SingleLine()
-			})
-			internalui.Probe(link, "feedback-log-view")
-			if link.Clicked() {
-				fb.view = feedbackViewLog
-			}
-		})
-		ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space8).
-			BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
-			icons.Draw(c, icons.ShieldCheck, 16, pal.DuoIconColors(pal.Success))
-			ui.Text(c, theme.Tr("日志在这台设备上打码后才发送，不含笔记内容、路径和密钥。你添加的附件会连同文件名原样发送。",
-				"The log is masked on this device before sending, with no note content, paths or keys. Attachments you add are sent as-is, file names included.")).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
-		})
-	})
-}
-
-// --- Log preview ---
-
-func (m *Manager) renderFeedbackLog(c *ui.Context) {
-	pal := theme.Ocean()
-	fb := &m.fb
-	ui.Column(c.Key("feedback-logview")).FillWidth().MinWidth(0).
-		Transition(internalui.SurfaceStageTransition()).Children(func() {
-		feedbackHeader(c, "feedback-logview-header", func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).MinWidth(0).Children(func() {
-				back := internalui.IconButton(c, icons.ArrowLeft, internalui.IconButtonOptions{
-					ID:    "feedback-log-back",
-					Label: theme.Tr("返回", "Back"),
-				})
-				if back.Clicked() {
-					fb.view = feedbackViewForm
-				}
-				feedbackTitle(c, theme.Tr("将要发送的日志", "The log that will be sent"))
-			})
-			feedbackMeta(c, fmt.Sprintf(theme.Tr("最近 %d 条 · %s", "Last %d lines · %s"),
-				len(fb.log.Lines), feedback.FormatBytes(fb.log.Bytes())), pal.TextSecondary)
-		})
-
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
-			feedbackFieldLabel(c, theme.Tr("写入日志时就已打码", "Masked when the log is written"))
-			rows := []struct{ zh, en, tags string }{
-				{"用户名与文件路径", "User name and file paths", "<user>  <path:3f2a.md>"},
-				{"笔记标题与文件名", "Note titles and file names", "<text:5d11>  <file:91c0.pdf>"},
-				{"密钥与令牌", "Keys and tokens", "<key>"},
-				{"邮箱、网址与 IP", "Emails, URLs and IPs", "<email>  <host:07be>  <ip>"},
-			}
-			maskCard := ui.Column(c).FillWidth().MinWidth(0).Clip()
-			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(maskCard)
-			} else {
-				maskCard.Radius(theme.RadiusMD).Border(1, pal.Hairline)
-			}
-			maskCard.Children(func() {
-				for i, r := range rows {
-					row := ui.Row(c).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space12).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween)
-					if i > 0 {
-						row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-					}
-					row.Children(func() {
-						ui.Text(c, theme.Tr(r.zh, r.en)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.Text).SingleLine()
-						ui.Text(c, r.tags).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightMono).TextColor(pal.SelectionFG).SingleLine()
-					})
-				}
-			})
-			ui.Text(c, theme.Tr("笔记正文、AI 对话和剪贴板内容从不写入日志。日志只存在这台设备上，保留 7 天，不勾选就不会发送。",
-				"Note text, AI conversations and clipboard contents are never written to the log. It stays on this device for 7 days and is only sent when the box is checked.")).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
-
-			box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
-				Height(220).Padding(theme.Space8, theme.Space10)
-			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(box)
-			} else {
-				box.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
-			}
-			box.Children(func() {
-				for _, line := range fb.log.Lines {
-					feedbackLogLine(c, line)
-				}
-			})
-		})
-
-		feedbackFooter(c, "feedback-logview-footer", func() {
-			copied := time.Since(fb.copiedAt) < 1500*time.Millisecond
-			label, glyph := theme.Tr("复制", "Copy"), icons.Copy
-			if copied {
-				label, glyph = theme.Tr("已复制", "Copied"), icons.Check
-			}
-			if internalui.ActionButton(c, "feedback-log-copy", label, &glyph, internalui.ButtonSecondary, false).Clicked() {
-				c.Services().WriteClipboard(fb.log.Text)
-				fb.copiedAt = time.Now()
-				time.AfterFunc(1600*time.Millisecond, m.requestRedraw)
-			}
-			if internalui.BtnBack(c, "feedback-log-done", internalui.PresetOptions{
-				Style: internalui.StyleRef(internalui.ButtonPrimary),
-			}).Clicked() {
-				fb.view = feedbackViewForm
-			}
-		})
 	})
 }
 
@@ -1241,160 +763,4 @@ func feedbackLogLine(c *ui.Context, line files.DiagnosticLine) {
 		spans = append(spans, span(line.Message[prev:], pal.TextSecondary, ui.Transparent))
 	}
 	ui.RichText(c, spans...).FixedLineHeight(theme.LineSmall).FillWidth().MinWidth(0).Shrink(0)
-}
-
-// --- Upload progress ---
-
-func (m *Manager) renderFeedbackSending(c *ui.Context, snap feedback.Snapshot) {
-	pal := theme.Ocean()
-	failed := snap.Phase == feedback.PhaseFailed
-	ui.Column(c.Key("feedback-sending")).FillWidth().MinWidth(0).
-		Transition(internalui.SurfaceStageTransition()).Children(func() {
-		feedbackHeader(c, "feedback-sending-header", func() {
-			switch {
-			case failed:
-				feedbackTitle(c, theme.Tr("发送没有完成", "Sending did not finish"))
-			default:
-				feedbackTitle(c, theme.Tr("正在发送反馈", "Sending feedback"))
-			}
-			switch {
-			case !failed && snap.Attempt > 1:
-				feedbackMeta(c, fmt.Sprintf(theme.Tr("网络不稳，正在重试 %d/%d", "Unstable connection, retry %d/%d"),
-					snap.Attempt, feedback.MaxAttempts), pal.TextSecondary)
-			case snap.Total > 0:
-				feedbackMeta(c, feedbackProgressPair(snap.Sent, snap.Total), pal.TextSecondary)
-			}
-		})
-		internalui.ProgressBar(c, "feedback-progress-total", snap.Percent(), 2, failed).
-			Label(theme.Tr("总进度", "Overall progress"))
-
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.GlassGroupGap).Children(func() {
-			msgPreview := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space10)
-			fadeBG := pal.Shell
-			if theme.GlassShellEnabled() {
-				internalui.GroupCardSurface(msgPreview)
-				fadeBG = pal.Glass(false).SettingsCardBG
-			} else {
-				msgPreview.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
-			}
-			msgPreview.Children(func() {
-				internalui.FadedTextPreview(c, strings.TrimSpace(m.feedbackMessage), 2,
-					theme.FontBody, theme.LineBody, pal.TextSecondary, fadeBG)
-			})
-
-			if len(snap.Parts) > 0 {
-				partsBox := ui.Column(c.Key("feedback-parts")).FillWidth().MinWidth(0).Clip()
-				if theme.GlassShellEnabled() {
-					internalui.GroupCardSurface(partsBox)
-				} else {
-					partsBox.Radius(theme.RadiusMD).Border(1, pal.Hairline)
-				}
-				partsBox.Children(func() {
-					for i, p := range snap.Parts {
-						renderFeedbackPart(c, i, p)
-					}
-				})
-			}
-
-			if failed {
-				feedbackBand(c, "feedback-send-error", feedbackSendErrorText(snap.Err), true, nil)
-			}
-		})
-
-		feedbackFooter(c, "feedback-sending-footer", func() {
-			if failed {
-				if internalui.BtnBack(c, "feedback-send-back", internalui.PresetOptions{
-					Label: theme.Tr("返回修改", "Back to edit"),
-					Style: internalui.StyleRef(internalui.ButtonSecondary),
-				}).Clicked() {
-					m.backToFeedbackForm()
-				}
-				if feedbackRetryable(snap.Err) {
-					if internalui.BtnRetry(c, "feedback-send-retry", internalui.PresetOptions{
-						Style: internalui.StyleRef(internalui.ButtonPrimary),
-					}).Clicked() {
-						m.fb.sender.Retry()
-					}
-				}
-				return
-			}
-			if internalui.BtnCancel(c, "feedback-send-cancel", internalui.PresetOptions{
-				Label: theme.Tr("取消发送", "Cancel sending"),
-			}).Clicked() {
-				m.backToFeedbackForm()
-			}
-			bgIc := icons.Clock
-			if internalui.ActionButton(c, "feedback-send-background", theme.Tr("后台继续", "Continue in background"), &bgIc, internalui.ButtonSecondary, false).Clicked() {
-				m.CloseFeedback()
-			}
-		})
-	})
-}
-
-func renderFeedbackPart(c *ui.Context, index int, p feedback.Part) {
-	pal := theme.Ocean()
-	uploading := p.State == feedback.PartUploading
-	failed := p.State == feedback.PartFailed
-	bg := pal.Card
-	switch {
-	case failed:
-		bg = pal.DangerSurface
-	case p.IsLog:
-		bg = pal.HintBand
-	}
-	row := ui.Column(c.Key("feedback-part-"+p.ID)).FillWidth().MinWidth(0).MinHeight(feedbackRowHeight).
-		Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space6).Gap(theme.Space4).Justify(ui.Center).
-		Transition(internalui.CascadeRowTransition(index))
-	if theme.GlassShellEnabled() {
-		if failed {
-			row.Background(pal.Danger.Alpha(0.10))
-		}
-	} else {
-		row.Background(bg)
-	}
-	if index > 0 {
-		row.BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
-	}
-	row.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
-			name := p.Name
-			if p.IsLog {
-				name = theme.Tr("诊断日志（已打码）", "Diagnostic log (masked)")
-				feedbackTile(c, icons.ShieldCheck, pal.Success, pal.SuccessSurface)
-			} else {
-				feedbackTile(c, feedbackAttachmentIcon(p.Kind, p.Name), pal.TextSecondary, pal.Shell)
-			}
-			feedbackRowName(c, name)
-			size := feedback.FormatBytes(p.Total)
-			switch p.State {
-			case feedback.PartDone:
-				feedbackMeta(c, size, pal.TextSecondary)
-				icons.DrawAnimated(c, icons.Check, 16, pal.DuoIconColors(pal.Success), true)
-			case feedback.PartUploading:
-				if p.Attempt > 1 {
-					feedbackMeta(c, fmt.Sprintf(theme.Tr("重试 %d/%d", "Retry %d/%d"), p.Attempt, feedback.MaxAttempts), pal.TextSecondary)
-				} else {
-					feedbackMeta(c, feedbackProgressPair(p.Sent, p.Total), pal.TextSecondary)
-				}
-				pct := 0
-				if p.Total > 0 {
-					pct = int(min(p.Sent*100/p.Total, 100))
-				}
-				feedbackMeta(c, fmt.Sprintf("%d%%", pct), pal.Accent).Width(38).TextAlign(ui.End)
-			case feedback.PartFailed:
-				feedbackMeta(c, size+theme.Tr(" · 没传上去", " · not uploaded"), pal.MenuDangerFG)
-			default:
-				feedbackMeta(c, size+theme.Tr(" · 等待中", " · waiting"), pal.TextSecondary)
-			}
-		})
-		if uploading {
-			pct := float32(0)
-			if p.Total > 0 {
-				pct = float32(p.Sent) / float32(p.Total) * 100
-			}
-			ui.Box(c).FillWidth().Padding(0, 0, 0, feedbackTileSize+theme.Space10).Children(func() {
-				internalui.ProgressBar(c, "feedback-part-bar-"+p.ID, pct, 4, false).Label(p.Name)
-			})
-		}
-	})
 }

@@ -203,6 +203,7 @@ type reportRequest struct {
 	Contact         string        `json:"contact,omitempty"`
 	App             reportApp     `json:"app"`
 	Parts           []reportPartV `json:"parts"`
+	Owner           string        `json:"owner,omitempty"`
 }
 
 type reportApp struct {
@@ -321,6 +322,14 @@ func (s *Sender) Start() {
 	s.mu.Unlock()
 	s.notify(true)
 	go s.run(ctx)
+}
+
+// ReportID is the service's id of the report, which is also the id of the
+// message it becomes in the conversation; "" until created.
+func (s *Sender) ReportID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reportID
 }
 
 // Retry resumes a failed submission.
@@ -539,6 +548,7 @@ func (s *Sender) createReport(ctx context.Context) *SendError {
 		Contact:         s.report.Contact,
 		App:             reportApp{Version: s.report.AppVersion, OS: runtime.GOOS, Arch: runtime.GOARCH, Lang: s.report.Lang},
 		Parts:           []reportPartV{},
+		Owner:           Owner(),
 	}
 	for _, p := range s.Snapshot().Parts {
 		req.Parts = append(req.Parts, reportPartV{ID: p.ID, Name: p.Name, Kind: kindName(p.Kind, p.IsLog), Bytes: p.Total})

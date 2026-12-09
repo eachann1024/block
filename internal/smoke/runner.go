@@ -644,38 +644,37 @@ func RunAll(baseTempDir string) (*Report, error) {
 		tt.SetSize(1200, 780)
 		tt.Frame()
 
-		// Feedback modal: draft persistence + submit thank-you state.
-		// The real upload needs the network; the hook stands in for it.
+		// Feedback panel: opens in the right dock, keeps the draft, and a sent
+		// message lands in the thread. The hook stands in for the upload.
 		ws.Modals().FeedbackSubmitFn = func(category, message, contact string) error { return nil }
 		if err := clickTarget(tt, "titlebar-feedback"); err != nil {
 			return "", err
 		}
+		tt.Frame()
 		if !ws.Modals().IsFeedbackOpen() {
-			return "", fmt.Errorf("expected feedback modal open")
+			return "", fmt.Errorf("expected feedback panel open")
 		}
-		if err := tt.Click("功能建议"); err == nil {
-			// switched to idea
+		if _, ok := blockui.TargetBounds("feedback-side-panel"); !ok {
+			return "", fmt.Errorf("expected feedback panel docked on the right")
 		}
 		if err := clickTarget(tt, "feedback-message"); err != nil {
 			return "", err
 		}
 		tt.Type("Great Ocean Paper feel!")
-		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 		if ws.State().FeedbackDraft == nil {
-			return "", fmt.Errorf("expected FeedbackDraft saved on close")
+			return "", fmt.Errorf("expected FeedbackDraft saved while typing")
+		}
+		if err := clickTarget(tt, "feedback-send"); err != nil {
+			return "", fmt.Errorf("click feedback send failed: %w", err)
+		}
+		tt.Frame()
+		if !tt.HasText("Great Ocean Paper feel!") {
+			return "", fmt.Errorf("expected sent feedback in the thread")
 		}
 		if err := clickTarget(tt, "titlebar-feedback"); err != nil {
 			return "", err
 		}
-		if err := clickTarget(tt, "feedback-send"); err != nil {
-			return "", fmt.Errorf("click feedback submit failed: %w", err)
-		}
-		tt.Frame()
-		if _, ok := blockui.TargetBounds("feedback-done"); !ok {
-			return "", fmt.Errorf("expected feedback-done thank-you state")
-		}
-		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 		return "search + tabs + drawer + feedback passed", nil
 	}); err != nil {

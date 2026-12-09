@@ -65,6 +65,8 @@ type Workspace struct {
 	pluginChordFrame       *pluginChord // render goroutine only
 	pluginChordTaker       func(mods ui.Modifiers, key ui.Key) bool
 	chatDockP              float32 // docked AI slot reveal progress last frame; render goroutine only
+	feedbackDockOpen       bool    // feedback owned the right dock last frame; render goroutine only
+	feedbackPanelW         float32
 	zoomPct                int
 	appZoomPct             int
 	zoomEditor             atomic.Bool
@@ -1265,6 +1267,8 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.FeedbackNoticeFn = func(message, tone string) {
 		w.notify(message, tone)
 	}
+	w.modals.FeedbackCaptureFn = w.captureWindowPNG
+	w.modals.StartFeedbackSync()
 	w.modals.ExportFn = func(format model.ExportFormat, outPath string) error {
 		active := w.ActiveNotePath()
 		if active == "" {
@@ -6828,9 +6832,13 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 		sidebarVisible = !w.settingsNavHidden
 	}
 	pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+	feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
 	chatDesiredW := w.ai.PanelWidth()
 	if pluginPanelOpen {
 		chatDesiredW = w.pluginUI.panelWidth()
+	}
+	if feedbackOpen {
+		chatDesiredW = w.feedbackPanelWidth()
 	}
 	return ShellInput{
 		WindowWidth:     winW,
@@ -6839,7 +6847,7 @@ func (w *Workspace) shellInputLocked(winW float32) ShellInput {
 		SidebarVisible:  sidebarVisible,
 		SidebarPinned:   w.sidebarPinned || renameVisible,
 		SidebarDesiredW: w.sidebarWidth,
-		ChatVisible:     aiOpen || pluginPanelOpen,
+		ChatVisible:     aiOpen || pluginPanelOpen || feedbackOpen,
 		ChatFullscreen:  aiOpen && w.ai.IsFullscreen(),
 		ChatDesiredW:    chatDesiredW,
 	}
@@ -7534,6 +7542,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	w.handleAppShortcuts(c, vpW)
 	w.materializeReadyDraftTabs()
 	w.flushOrScheduleDirtySessions()
+	w.syncFeedbackDock()
 
 	inSettingsNow := w.modals.IsSettingsOpen()
 	w.mu.Lock()
@@ -7791,7 +7800,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				AIEnabled:                aiEnabled,
 				AIOpen:                   w.ai.IsOpen() || w.edgeFloat.RightOpen(),
 				FeedbackOpen:             w.modals.IsFeedbackOpen(),
-				HasFeedbackDraft:         hasFBDraft,
+				HasFeedbackDraft:         hasFBDraft || w.modals.FeedbackUnread(),
 				NotebookPath:             activeNB,
 				NotebookIcon:             tbNBIcon,
 				NotebookIconPicker:       tbNBPicker,
@@ -8215,6 +8224,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							w.pluginUI.closePanelLocal("", "")
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
+						feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
@@ -8415,6 +8425,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									if w.pluginUI != nil {
 										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
 									}
+									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
 								}
 							})
 						})
@@ -8444,6 +8455,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 								w.chatDockP = max(w.chatDockP, pluginP)
 							}
+							feedbackP := w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
+								func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
+							w.chatDockP = max(w.chatDockP, feedbackP)
 						}
 					}
 				})
@@ -8528,7 +8542,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		w.flushChromePopups()
 
-		// 3. Modal Overlays (Search, About, Feedback, Performance, Updater).
+		// 3. Modal Overlays (Search, About, Performance, Updater, feedback screenshot).
+		w.modals.SetFeedbackShotArea(editorPaneRect)
 		w.modals.RenderModals(c)
 		dockID := blockui.CornerDockEditor
 		switch {

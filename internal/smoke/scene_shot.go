@@ -1,6 +1,7 @@
 package smoke
 
 import (
+	"block/internal/feedback"
 	"context"
 	"encoding/json"
 	"errors"
@@ -520,6 +521,21 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				}
 			}
 		}
+	case "feedback":
+		now := time.Now().UTC()
+		at := func(d time.Duration) string { return now.Add(-d).Format(time.RFC3339Nano) }
+		ws.Modals().PreviewFeedbackConversation(feedback.Conversation{ID: "shot", Messages: []feedback.Message{
+			{ID: "m1", Role: feedback.RoleUser, Message: "插入表格后，撤销会把整段文字一起撤掉。", At: at(3 * time.Hour),
+				Files: []feedback.MessageFile{{Index: 0, Name: "block.log", Kind: "log"}}},
+			{ID: "m2", Role: feedback.RoleAuthor, Message: "收到。能截一下插入表格那一刻吗？", At: at(2 * time.Hour)},
+			{ID: "m3", Role: feedback.RoleUser, Message: "就是这里，按一次撤销整段都没了。", At: at(20 * time.Minute)},
+			{ID: "m4", Role: feedback.RoleAuthor, Message: "复现了，下个版本修好。", At: at(5 * time.Minute)},
+		}})
+		ws.Modals().OpenFeedback()
+		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		tt.Frame()
 	case "find":
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()
@@ -527,9 +543,9 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Type("Ocean")
 	case "toast":
 		ws.ShowToast(plugins.ToastRequest{
-			Message: "系统已关闭 Block 的通知权限，开启后可接收提醒。",
-			Tone:    "warning",
-			Action:  &plugins.ToastAction{ID: "open-system-settings", Label: "前往系统设置"},
+			Message:  "系统已关闭 Block 的通知权限，开启后可接收提醒。",
+			Tone:     "warning",
+			Action:   &plugins.ToastAction{ID: "open-system-settings", Label: "前往系统设置"},
 			OnAction: func() {},
 		})
 		ws.ShowToast(plugins.ToastRequest{

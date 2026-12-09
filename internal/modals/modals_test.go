@@ -267,40 +267,36 @@ func TestPerformanceDiskSparseAndZeroFilesAndUI(t *testing.T) {
 func TestFeedbackSearchHistoryExportAboutUpdaterModals(t *testing.T) {
 	m, host, state := setupManager(t)
 
-	// 1. Feedback modal: switch category, draft auto-save, submit -> done.
+	// 1. Feedback panel: draft auto-save, submit -> message in the thread.
 	// The real upload needs the network; the hook stands in for it.
 	m.FeedbackSubmitFn = func(category, message, contact string) error { return nil }
 	m.OpenFeedback()
 	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
+		ui.Column(c).Fill().Children(func() {
+			m.RenderFeedbackPanel(c, 0)
 			m.RenderModals(c)
 		})
-	}, 900, 680)
+	}, 420, 680)
 
-	if err := tt.Click("功能建议"); err != nil {
-		t.Fatal(err)
-	}
 	if err := tt.Click("反馈内容"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Type("Great native UI")
-	if state.FeedbackDraft == nil || state.FeedbackDraft.Category != "idea" || state.FeedbackDraft.Message != "Great native UI" {
+	if state.FeedbackDraft == nil || state.FeedbackDraft.Message != "Great native UI" {
 		t.Fatalf("expected auto-saved FeedbackDraft, got %+v", state.FeedbackDraft)
 	}
 	if err := tt.Click("发送"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasText("收到了，谢谢你") {
-		t.Fatalf("expected thank-you done state after feedback submit")
+	if !tt.HasText("Great native UI") {
+		t.Fatalf("expected the sent message in the thread")
 	}
 	if state.FeedbackDraft != nil {
 		t.Fatalf("expected draft cleared after submit")
 	}
-	if err := tt.Click("好的"); err != nil {
-		t.Fatal(err)
-	}
+	m.CloseFeedback()
 	if m.IsFeedbackOpen() {
-		t.Fatalf("expected feedback modal closed")
+		t.Fatalf("expected feedback panel closed")
 	}
 
 	// 2. Search modal: search input, scope toggle, hit selection.

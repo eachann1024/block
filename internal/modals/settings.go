@@ -169,6 +169,9 @@ type Manager struct {
 	FeedbackSubmitFn func(category, message, contact string) error
 	// FeedbackNoticeFn shows a toast for a report that finished in the background.
 	FeedbackNoticeFn func(message, tone string)
+	// FeedbackCaptureFn returns a PNG of the whole window for the feedback
+	// screenshot. It may block and is called off the UI thread.
+	FeedbackCaptureFn func() ([]byte, error)
 
 	fallbackState model.AppState
 
@@ -246,14 +249,12 @@ type Manager struct {
 	aboutCopiedAt time.Time
 
 	// Feedback modal state.
-	feedbackOpen        bool
-	feedbackCategory    string
-	feedbackMessage     string
-	feedbackContact     string
-	feedbackSentContact string
-	feedbackDone        bool
-	feedbackErr         string
-	fb                  feedbackUI
+	feedbackOpen     bool
+	feedbackCategory string
+	feedbackMessage  string
+	feedbackContact  string
+	feedbackErr      string
+	fb               feedbackUI
 
 	// History modal state.
 	historyOpen           bool
