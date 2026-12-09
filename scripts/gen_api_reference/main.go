@@ -227,50 +227,33 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 	}
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
-			cc, ok := n.(*ast.CaseClause)
-			if !ok {
-				return true
-			}
 			var methods []string
-			for _, e := range cc.List {
-				if lit, ok := e.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-					if v, err := strconv.Unquote(lit.Value); err == nil && strings.HasPrefix(v, "host.") {
+			var body []ast.Stmt
+			switch n := n.(type) {
+			case *ast.CaseClause:
+				for _, e := range n.List {
+					if v := hostLiteral(e); v != "" {
 						methods = append(methods, v)
 					}
 				}
+				body = n.Body
+			case *ast.IfStmt:
+				// if method == "host.x.y" { ... }
+				if be, ok := n.Cond.(*ast.BinaryExpr); ok && be.Op == token.EQL {
+					if v := hostLiteral(be.Y); v != "" {
+						methods = append(methods, v)
+					} else if v := hostLiteral(be.X); v != "" {
+						methods = append(methods, v)
+					}
+				}
+				body = n.Body.List
 			}
-			if len(methods) == 0 {
-				return true
-			}
-			fields := map[string]bool{}
-			perms := map[string]bool{}
-			declared := map[string]bool{}
-			found := g.scanBody(cc.Body, fields, perms, declared, 0)
 			for _, m := range methods {
-				if found {
-					if g.params[m] == nil {
-						g.params[m] = map[string]bool{}
-					}
-					for k := range fields {
-						g.params[m][k] = true
-					}
-				}
-				if len(declared) > 0 {
-					if g.decl[m] == nil {
-						g.decl[m] = map[string]bool{}
-					}
-					for k := range declared {
-						g.decl[m][k] = true
-					}
-				}
-				if len(perms) > 0 {
-					if g.perms[m] == nil {
-						g.perms[m] = map[string]bool{}
-					}
-					for k := range perms {
-						g.perms[m][k] = true
-					}
-				}
+				fields := map[string]bool{}
+				perms := map[string]bool{}
+				declared := map[string]bool{}
+				found := g.scanBody(body, m, fields, perms, declared, 0)
+				g.merge(m, found, fields, perms, declared)
 			}
 			return true
 		})
@@ -295,6 +278,72 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 	return facts, nil
 }
 
+func hostLiteral(e ast.Expr) string {
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return ""
+	}
+	v, err := strconv.Unquote(lit.Value)
+	if err != nil || !strings.HasPrefix(v, "host.") {
+		return ""
+	}
+	return v
+}
+
+func (g *gatherer) merge(m string, found bool, fields, perms, declared map[string]bool) {
+	add := func(dst map[string]map[string]bool, src map[string]bool) {
+		if len(src) == 0 {
+			return
+		}
+		if dst[m] == nil {
+			dst[m] = map[string]bool{}
+		}
+		for k := range src {
+			dst[m][k] = true
+		}
+	}
+	if found {
+		if g.params[m] == nil {
+			g.params[m] = map[string]bool{}
+		}
+		add(g.params, fields)
+	}
+	add(g.perms, perms)
+	add(g.decl, declared)
+}
+
+// isForeignBranch reports whether n is a case clause / if block that handles
+// host methods other than method (so its locals must not leak into method).
+func isForeignBranch(n ast.Node, method string) bool {
+	var lits []string
+	switch n := n.(type) {
+	case *ast.CaseClause:
+		for _, e := range n.List {
+			if v := hostLiteral(e); v != "" {
+				lits = append(lits, v)
+			}
+		}
+	case *ast.IfStmt:
+		if be, ok := n.Cond.(*ast.BinaryExpr); ok && be.Op == token.EQL {
+			if v := hostLiteral(be.X); v != "" {
+				lits = append(lits, v)
+			}
+			if v := hostLiteral(be.Y); v != "" {
+				lits = append(lits, v)
+			}
+		}
+	}
+	if len(lits) == 0 {
+		return false
+	}
+	for _, l := range lits {
+		if l == method {
+			return false
+		}
+	}
+	return true
+}
+
 type gatherer struct {
 	consts  map[string]string
 	funcs   map[string][]*ast.FuncDecl
@@ -308,12 +357,15 @@ type gatherer struct {
 // to a call (json.Unmarshal(params, &p), decode(&p)...) and Perm* constants
 // passed to HasPermission. When nothing is decoded locally it follows calls
 // that forward `params`/`raw` one level deep.
-func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms, declared map[string]bool, depth int) bool {
+func (g *gatherer) scanBody(stmts []ast.Stmt, method string, fields, perms, declared map[string]bool, depth int) bool {
 	structVars := map[string]*ast.StructType{}
 	decoded := false
 	var forwarded []string
 	for _, st := range stmts {
 		ast.Inspect(st, func(n ast.Node) bool {
+			if isForeignBranch(n, method) {
+				return false
+			}
 			switch n := n.(type) {
 			case *ast.FuncLit:
 				return false
@@ -363,7 +415,7 @@ func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms, declared map[string
 				continue
 			}
 			g.visited[decl] = true
-			if g.scanBody(decl.Body.List, fields, perms, declared, depth+1) {
+			if g.scanBody(decl.Body.List, method, fields, perms, declared, depth+1) {
 				decoded = true
 			}
 			delete(g.visited, decl)
