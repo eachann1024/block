@@ -85,6 +85,11 @@ func (m *Manager) applyFeedbackConversation(conv feedback.Conversation, err erro
 		files.LogWarnf("feedback conversation load failed: %v", err)
 		return
 	}
+	// An ongoing thread already gave the author a log, so replies start
+	// with it off; only the first message attaches it by default.
+	if !fb.convLoaded && len(conv.Messages) > 0 && !fb.updaterMode {
+		fb.includeLog = false
+	}
 	fb.convLoaded, fb.convFailed = true, false
 	known := make(map[string]bool, len(conv.Messages))
 	for _, msg := range conv.Messages {

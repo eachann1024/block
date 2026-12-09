@@ -609,6 +609,11 @@ func (m *Manager) finishFeedbackSent(reportID string) {
 	}
 	m.fb.sendAtts = nil
 	m.fb.sendText = ""
+	// The author has the log now; later replies go without it unless the
+	// user turns it back on.
+	if m.fb.sendLog && !m.fb.updaterMode {
+		m.fb.includeLog = false
+	}
 	m.fb.sendLog = false
 	m.fb.scrollToEnd = true
 	if m.fb.updaterMode {
