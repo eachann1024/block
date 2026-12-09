@@ -73,6 +73,9 @@ type TabMenuState struct {
 	tabsNeedW       float32
 	lastViewportW   float32
 	revealActiveTab bool
+	tabRevealUntil  time.Time
+	tabRevealTarget float32
+	tabStripRect    ui.Rect
 
 	TabScroll            ui.ScrollState
 	LastActiveTab        string

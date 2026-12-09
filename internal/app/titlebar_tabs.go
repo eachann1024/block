@@ -322,11 +322,9 @@ func multiTabNaturalWidths(c *ui.Context, p TitlebarProps) []float32 {
 			w += theme.Space6 + sw
 		}
 		if isExternalFile(path, p.NotebookPath) {
-			if glass && path == p.ActiveTab {
-				w += theme.HeightMicro + theme.Space4 + theme.Space6 - theme.Space10
-			} else {
-				w += theme.IconMicro + theme.Space6
-			}
+			// Always the active layout (path button), the wider of the two, so
+			// a pill keeps its width when it gains or loses the selection.
+			w += theme.HeightMicro + theme.Space4 + theme.Space6 - theme.Space10
 		} else if _, ok := titlebarTabCustomIcon(p, path); ok {
 			w += theme.IconInline + theme.Space6
 		}
@@ -454,6 +452,17 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			p.MenuState.revealActiveTab = false
 		}
 		shouldReveal = widthShrank || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
+		// Pill bounds lag a frame and a new pill still grows in: keep nudging
+		// for a short while instead of scrolling once from stale geometry.
+		if shouldReveal {
+			p.MenuState.tabRevealUntil = c.Now().Add(350 * time.Millisecond)
+			p.MenuState.tabRevealTarget = -1
+		}
+		shouldReveal = c.Now().Before(p.MenuState.tabRevealUntil)
+		if shouldReveal {
+			c.After(16 * time.Millisecond)
+		}
+		p.MenuState.tabStripRect = strip.Bounds()
 	}
 	blockui.Probe(strip, "titlebar-tab-strip")
 	strip.Children(func() {
@@ -769,7 +778,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		pillPadL = theme.Space4
 	}
 	c.Key("tab:" + path)
-	pill := ui.Row(c).MaxWidth(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, pillPadL).Gap(theme.Space6).
+	pill := ui.Row(c).Width(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, pillPadL).Gap(theme.Space6).
 		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(tabTransition())
 	showPathTip := (external && !active) || (!external && dirSuffix != "")
 	if (showPathTip || truncated) && (p.MenuState == nil || !p.MenuState.anyOpen()) {
@@ -908,7 +917,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		}
 	})
 	if shouldReveal && active {
-		blockui.RevealActiveItem(pill)
+		revealActiveTabPill(p.MenuState, pill.Bounds())
 	}
 	if blockui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -1079,4 +1088,31 @@ func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vp
 	} else if card.PressedOutside() {
 		m.Close()
 	}
+}
+
+// revealActiveTabPill scrolls the strip only as far as it takes to show the
+// active pill clear of the edge fade; a pill already in view never moves.
+func revealActiveTabPill(m *TabMenuState, pill ui.Rect) {
+	if m == nil || pill.W <= 0 || m.tabStripRect.W <= 0 {
+		return
+	}
+	scroll := &m.TabScroll
+	margin := float32(tabEdgeFadeW + tabStripGap)
+	left := pill.X - m.tabStripRect.X
+	right := left + pill.W
+	target := scroll.X
+	switch {
+	case left < margin:
+		target += left - margin
+	case right > m.tabStripRect.W-margin:
+		target += right - (m.tabStripRect.W - margin)
+	default:
+		return
+	}
+	target = min(max(target, 0), scroll.MaxX)
+	if target == scroll.X || (m.tabRevealTarget >= 0 && target > m.tabRevealTarget-0.5 && target < m.tabRevealTarget+0.5) {
+		return
+	}
+	m.tabRevealTarget = target
+	scroll.ScrollTo(target, scroll.Y, blockui.SpringTactile)
 }
