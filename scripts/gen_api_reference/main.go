@@ -43,7 +43,13 @@ func main() {
 	only := flag.String("only", "", "with -specs: only report problems whose text matches this regexp")
 	preview := flag.String("preview", "", "print the rendered entry for a name (host.notes.read, host.fs, UIPage, segmented) and exit")
 	lang := flag.String("lang", "zh", "locale for -preview: zh or en")
+	printDTS := flag.Bool("dts", false, "print block-plugin.d.ts to stdout and exit (writes nothing)")
 	flag.Parse()
+
+	if *printDTS {
+		fmt.Print(plugins.RenderPluginDTS())
+		return
+	}
 
 	if *preview != "" {
 		body, ok := plugins.APIRefLookup(*preview, *lang)
