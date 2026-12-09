@@ -11,12 +11,8 @@ import {
 
 export { lineMixesLanguages, validateReleaseNotes };
 
-const MAGPIE_ORIGIN = "http://100.115.90.80:3425";
-// 用户 Mac 上的 Magpie（Surge 内置 Tailscale 节点 surge-mac），只在在线时用。
-const MAC_MAGPIE_CHAT_URL = "http://100.118.27.43:3425/v1/chat/completions";
-
-// 按顺序尝试，前一个失败才换下一个：
-// Mac Magpie agy-cli/gemini-4-hydrogen（maotiao 账号，medium，Mac 离线就跳过）→ VPS Magpie gpt-6-luna（codex 账号，high）→ VPS Magpie claude-haiku-5-5（medium）→ VPS Magpie grok/grok-4.7-build-fast → VPS Magpie cursor/grok-4.7@256k。
+// 按顺序尝试，前一个失败才换下一个（内网地址由环境变量 MAGPIE_BASE_URL / MAC_MAGPIE_BASE_URL 提供）：
+// Mac Magpie agy-cli/gemini-4-hydrogen（maotiao 账号，medium，Mac 离线就跳过）→ VPS Magpie gpt-6-luna（high）→ VPS Magpie claude-haiku-5-5（medium）→ VPS Magpie grok/grok-4.7-build-fast → VPS Magpie cursor/grok-4.7@256k。
 // 不要用 Google AI Studio 的 Gemini key，用户的 key 不可用。
 export const CHANGELOG_PROVIDERS = [
   { model: "agy-cli/gemini-4-hydrogen", via: "mac", reasoningEffort: "medium" },
@@ -196,24 +192,34 @@ function httpFailure(status, body) {
   return new Error(token ? `HTTP ${status} ${token}` : `HTTP ${status}`);
 }
 
-export function resolveMagpieChatUrl(baseUrl) {
+function isTailnetIPv4(hostname) {
+  const m = /^100\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  if (!m) return false;
+  const b = Number(m[1]);
+  const c = Number(m[2]);
+  const d = Number(m[3]);
+  return b >= 64 && b <= 127 && c <= 255 && d <= 255;
+}
+
+export function resolveMagpieChatUrl(baseUrl, envName = "MAGPIE_BASE_URL") {
   const raw = String(baseUrl || "").trim();
-  if (!raw) return { ok: false, reason: "未配置 MAGPIE_BASE_URL" };
+  if (!raw) return { ok: false, reason: `未配置 ${envName}` };
   let url;
   try {
     url = new URL(raw);
   } catch {
-    return { ok: false, reason: "MAGPIE_BASE_URL 不是合法 URL" };
+    return { ok: false, reason: `${envName} 不是合法 URL` };
   }
   if (url.username || url.password || url.search || url.hash) {
-    return { ok: false, reason: "MAGPIE_BASE_URL 不能带凭据、查询或片段" };
+    return { ok: false, reason: `${envName} 不能带凭据、查询或片段` };
   }
-  if (url.protocol !== "http:" || url.hostname !== "100.115.90.80" || url.port !== "3425") {
-    return { ok: false, reason: "MAGPIE_BASE_URL 只能是 http://100.115.90.80:3425" };
+  const port = Number(url.port);
+  if (url.protocol !== "http:" || !isTailnetIPv4(url.hostname) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    return { ok: false, reason: `${envName} 必须是 tailnet HTTP 地址与有效端口` };
   }
   const path = url.pathname.replace(/\/+$/, "");
-  if (path !== "" && path !== "/v1") return { ok: false, reason: "MAGPIE_BASE_URL 路径只能是空或 /v1" };
-  return { ok: true, url: `${MAGPIE_ORIGIN}/v1/chat/completions` };
+  if (path !== "" && path !== "/v1") return { ok: false, reason: `${envName} 路径只能是空或 /v1` };
+  return { ok: true, url: `${url.origin}/v1/chat/completions` };
 }
 
 // 把配置好的模型按顺序排出来；没配好的写明原因，不调用。
@@ -226,14 +232,19 @@ export function resolveProviders(env) {
         skipped.push(`${model}：Mac 不在线`);
         continue;
       }
-      ready.push({ model, url: MAC_MAGPIE_CHAT_URL, headers: { "content-type": "application/json" }, timeoutMs: 120_000, reasoningEffort });
+      const endpoint = resolveMagpieChatUrl(env.MAC_MAGPIE_BASE_URL, "MAC_MAGPIE_BASE_URL");
+      if (!endpoint.ok) {
+        skipped.push(`${model}：${endpoint.reason}`);
+        continue;
+      }
+      ready.push({ model, url: endpoint.url, headers: { "content-type": "application/json" }, timeoutMs: 120_000, reasoningEffort });
       continue;
     }
     if (env.MAGPIE_REACHABLE === "no") {
       skipped.push(`${model}：CI 未连通 Magpie`);
       continue;
     }
-    const endpoint = resolveMagpieChatUrl(env.MAGPIE_BASE_URL);
+    const endpoint = resolveMagpieChatUrl(env.MAGPIE_BASE_URL, "MAGPIE_BASE_URL");
     if (!endpoint.ok) {
       skipped.push(`${model}：${endpoint.reason}`);
       continue;

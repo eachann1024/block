@@ -72,7 +72,7 @@ jobs:
           key: go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-${{ github.sha }}
           restore-keys: |
             go-build-ci-${{ runner.os }}-${{ runner.arch }}-go1.27-
-      # 与 release.yml 相同：模型经 tailnet 走 Magpie 100.115.90.80:3425，没有其他通道。
+      # 与 release.yml 相同：模型经 tailnet 走 Magpie，内网地址存放在 Environment release-notes Secrets 中，没有其他通道。
       - name: Detect tailnet identity
         id: tailnet
         if: steps.guard.outputs.loop == 'no'
@@ -96,25 +96,33 @@ jobs:
           audience: ${{ secrets.TS_AUDIENCE }}
           tags: tag:ci-release-notes
           version: "1.104.4"
-          ping: "100.115.90.80"
+          ping: ${{ secrets.MAGPIE_HOST }}
           timeout: 1m
           retry: "2"
           args: --shields-up
-      - name: Check Magpie TCP 3425
+      - name: Check Magpie TCP
         id: magpie
         if: steps.guard.outputs.loop == 'no' && steps.tailscale.outcome == 'success'
+        env:
+          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
         run: |
-          if timeout 10 bash -c 'echo >/dev/tcp/100.115.90.80/3425'; then
+          hp=$(node -e 'const u = new URL(process.env.MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
+          read -r host port <<< "$hp"
+          if [ -n "$host" ] && [ -n "$port" ] && timeout 10 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
             echo "reachable=yes" >> "$GITHUB_OUTPUT"
           else
             echo "reachable=no" >> "$GITHUB_OUTPUT"
-            echo "::warning title=ci-autofix::100.115.90.80:3425 不可达，只能开 Issue。"
+            echo "::warning title=ci-autofix::VPS Magpie 不可达，只能开 Issue。"
           fi
-      - name: Check Mac Magpie TCP 3425
+      - name: Check Mac Magpie TCP
         id: mac_magpie
         if: steps.guard.outputs.loop == 'no' && steps.tailscale.outcome == 'success'
+        env:
+          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
         run: |
-          if timeout 8 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+          hp=$(node -e 'const u = new URL(process.env.MAC_MAGPIE_BASE_URL || ""); console.log(u.hostname, u.port || (u.protocol === "https:" ? 443 : 80));' 2>/dev/null || true)
+          read -r host port <<< "$hp"
+          if [ -n "$host" ] && [ -n "$port" ] && timeout 8 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
             echo "reachable=yes" >> "$GITHUB_OUTPUT"
           else
             echo "reachable=no" >> "$GITHUB_OUTPUT"
@@ -124,7 +132,8 @@ jobs:
         id: fix
         if: steps.guard.outputs.loop == 'no'
         env:
-          MAGPIE_BASE_URL: http://100.115.90.80:3425/v1
+          MAGPIE_BASE_URL: ${{ secrets.MAGPIE_BASE_URL }}
+          MAC_MAGPIE_BASE_URL: ${{ secrets.MAC_MAGPIE_BASE_URL }}
           MAGPIE_REACHABLE: ${{ steps.magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
           MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
           AUTOFIX_REPORT: ${{ runner.temp }}/autofix-report.md
