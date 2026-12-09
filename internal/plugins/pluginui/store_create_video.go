@@ -441,44 +441,40 @@ func renderStoreCreateVideoOverlay(c *ui.Context, ctrl *Controller) {
 					c.Invalidate()
 				}
 
-				// 2. Minimal single-row bottom action strip.
-				compactBtns := stageW < 520
-				footGap := theme.Space12
-				btnGap := theme.Space8
-				if compactBtns {
-					footGap = theme.Space8
-					btnGap = theme.Space6
-				}
+				// 2. Minimal single-row bottom strip: status on left, single smart CTA on right.
 				foot := ui.Row(c.Key("app-store-create-video-foot")).
 					FillWidth().MinWidth(0).
-					Padding(0, theme.Space6).Gap(footGap).
+					Padding(0, theme.Space6).Gap(theme.Space12).
 					AlignItems(ui.Center).Justify(ui.SpaceBetween)
 				foot.Children(func() {
 					dotColor := pal.Accent
-					if mcpInfo.Running || anyConnected {
+					if mcpInfo.Running || anyConnected || recopied {
 						dotColor = pal.Success
 					}
 					statusText := theme.Tr("提示词已复制 · 粘贴给任意 AI", "Prompt copied · Paste to any AI")
 					switch {
+					case recopied:
+						statusText = theme.Tr("提示词已重新复制", "Prompt copied again")
 					case anyConnected:
-						if stageW < 580 {
+						if stageW < 520 {
 							statusText = theme.Tr("已连接本机 AI", "Local AI connected")
 						} else {
 							statusText = theme.Tr("已连接本机 AI · 提示词已复制", "Local AI connected · Prompt copied")
 						}
 					case mcpInfo.Running:
-						if stageW < 580 {
+						if stageW < 520 {
 							statusText = theme.Tr("MCP 已就绪", "MCP ready")
 						} else {
 							statusText = theme.Tr("MCP 已就绪 · 提示词已复制", "MCP ready · Prompt copied")
 						}
 					default:
-						if stageW < 580 {
+						if stageW < 520 {
 							statusText = theme.Tr("提示词已复制", "Prompt copied")
 						}
 					}
 					statusRow := ui.Row(c.Key("app-store-create-video-status")).
-						Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center)
+						Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).
+						Cursor(ui.CursorPointer)
 					bui.Probe(statusRow, "app-store-create-video-status")
 					statusRow.Children(func() {
 						ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).
@@ -488,54 +484,80 @@ func renderStoreCreateVideoOverlay(c *ui.Context, ctrl *Controller) {
 							FontWeight(theme.WeightControl).TextColor(pal.Text).
 							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					})
+					bui.Tooltip(c, statusRow, theme.Tr("点击重新复制 AI 提示词", "Click to copy AI prompt again"))
+					if statusRow.Clicked() {
+						if ctrl.copyAIPluginPrompt(c, ctrl.storeCreateVideoIdea) {
+							ctrl.storeCreateVideoRecopiedAt = now
+							if !testing.Testing() {
+								c.After(storePromptCopiedHold)
+							}
+						}
+					}
 
+					// Single smart primary button:
+					// - Unconnected local MCP client detected -> "一键连接 AI" (auto-connects + refreshes prompt)
+					// - Otherwise -> "粘贴安装" (opens paste-code install for web/manual AI)
 					zeroShrink := float32(0)
-					ui.Row(c).Gap(btnGap).AlignItems(ui.Center).Shrink(0).Children(func() {
-						// Primary: One-click connect local MCP clients or copy MCP JSON config.
-						connectLbl := theme.Tr("一键连接 AI", "Connect AI")
-						if compactBtns {
-							connectLbl = theme.Tr("连接 AI", "Connect")
+					busy := ctrl.sup != nil && ctrl.sup.StoreBusy()
+					btnID := "app-store-create-video-paste"
+					btnLbl := theme.Tr("粘贴安装", "Paste Install")
+					btnIc := icons.Code
+					btnStyle := bui.ButtonPrimary
+					btnDisabled := busy
+					btnTip := theme.Tr("把 AI 生成的代码粘贴进来即可自动安装", "Paste AI-generated plugin code to install")
+
+					switch {
+					case mcpFeedback:
+						btnID = "app-store-create-video-connect-mcp"
+						btnLbl = ctrl.storeMCPConnectNotice
+						if btnLbl == "" {
+							btnLbl = theme.Tr("已连接", "Connected")
 						}
-						connectIc := icons.Plug
-						connectStyle := bui.ButtonPrimary
-						if mcpFeedback {
-							connectLbl = ctrl.storeMCPConnectNotice
-							if connectLbl == "" {
-								connectLbl = theme.Tr("已连接", "Connected")
-							}
-							connectIc = icons.Check
-							connectStyle = bui.ButtonSuccess
-						}
-						connectDisabled := ctrl.sup == nil
-						connectBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "app-store-create-video-connect-mcp",
-							Label:       connectLbl,
-							Leading:     &connectIc,
-							Style:       connectStyle,
-							CompactText: true,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space12,
-							Disabled:    connectDisabled,
-							Shrink:      &zeroShrink,
-						})
-						connectTip := theme.Tr("复制标准 Block MCP 配置 JSON 到剪贴板", "Copy standard Block MCP JSON config to clipboard")
-						if hasUnconnectedClient {
-							connectTip = theme.Tr("自动写入本机 AI 客户端的 Block MCP 配置", "Auto-configure Block MCP in detected local AI clients")
-						}
-						bui.Tooltip(c, connectBtn, connectTip)
-						if connectBtn.Clicked() && !connectDisabled {
-							copiedNotice := theme.Tr("已复制 MCP 配置", "MCP Config Copied")
-							if compactBtns {
-								copiedNotice = theme.Tr("已复制配置", "Copied")
-							}
-							copyFallback := func(rawCfg string) {
-								cfg := strings.TrimSpace(rawCfg)
+						btnIc = icons.Check
+						btnStyle = bui.ButtonSuccess
+						btnDisabled = false
+						btnTip = theme.Tr("本机 AI 已自动配置 Block MCP", "Block MCP configured for local AI")
+					case hasUnconnectedClient:
+						btnID = "app-store-create-video-connect-mcp"
+						btnLbl = theme.Tr("一键连接 AI", "Connect AI")
+						btnIc = icons.Plug
+						btnStyle = bui.ButtonPrimary
+						btnDisabled = ctrl.sup == nil
+						btnTip = theme.Tr("自动连接本机 AI 的 Block MCP 并复制提示词", "Connect local AI to Block MCP and copy prompt")
+					}
+
+					actionBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:          btnID,
+						Label:       btnLbl,
+						Leading:     &btnIc,
+						Style:       btnStyle,
+						CompactText: true,
+						Height:      theme.HeightCompact,
+						PaddingX:    theme.Space12,
+						Disabled:    btnDisabled,
+						Shrink:      &zeroShrink,
+					})
+					bui.Tooltip(c, actionBtn, btnTip)
+					if actionBtn.Clicked() && !btnDisabled {
+						if hasUnconnectedClient && ctrl.sup != nil {
+							res := ctrl.sup.AutoConnectMCPClients()
+							if res.Err == nil && len(res.ConnectedClients) > 0 {
+								ctrl.storeMCPClients = ctrl.sup.DetectMCPClients()
+								ctrl.copyAIPluginPrompt(c, ctrl.storeCreateVideoIdea)
+								ctrl.storeMCPConnectNotice = theme.Tr("已连接", "Connected")
+								ctrl.storeMCPConnectedAt = now
+								if !testing.Testing() {
+									c.After(storePromptCopiedHold)
+								}
+								c.Invalidate()
+							} else {
+								cfg := strings.TrimSpace(res.MCPConfigJSON)
 								if cfg == "" {
 									cfg = ctrl.sup.BuildMCPConfigJSON()
 								}
 								title := theme.Tr("无法写入剪贴板，请手动复制 MCP 配置", "Clipboard unavailable — copy the MCP config manually")
 								if ctrl.writeClipboardWithRetry(c, title, cfg) {
-									ctrl.storeMCPConnectNotice = copiedNotice
+									ctrl.storeMCPConnectNotice = theme.Tr("已复制配置", "Config Copied")
 									ctrl.storeMCPConnectedAt = now
 									if !testing.Testing() {
 										c.After(storePromptCopiedHold)
@@ -543,74 +565,11 @@ func renderStoreCreateVideoOverlay(c *ui.Context, ctrl *Controller) {
 									c.Invalidate()
 								}
 							}
-							if hasUnconnectedClient {
-								res := ctrl.sup.AutoConnectMCPClients()
-								if res.Err == nil && len(res.ConnectedClients) > 0 {
-									ctrl.storeMCPClients = ctrl.sup.DetectMCPClients()
-									ctrl.storeMCPConnectNotice = theme.Tr("已连接", "Connected")
-									ctrl.storeMCPConnectedAt = now
-									if !testing.Testing() {
-										c.After(storePromptCopiedHold)
-									}
-									c.Invalidate()
-								} else {
-									copyFallback(res.MCPConfigJSON)
-								}
-							} else {
-								copyFallback("")
-							}
-						}
-
-						// Secondary 1: Re-copy AI prompt.
-						recopyLbl := theme.Tr("复制提示词", "Copy Prompt")
-						if compactBtns {
-							recopyLbl = theme.Tr("提示词", "Prompt")
-						}
-						recopyIc := icons.Copy
-						recopyStyle := bui.ButtonSecondary
-						if recopied {
-							recopyLbl = theme.Tr("已复制", "Copied")
-							recopyIc = icons.Check
-							recopyStyle = bui.ButtonSuccess
-						}
-						recopyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "app-store-create-video-recopy",
-							Label:       recopyLbl,
-							Leading:     &recopyIc,
-							Style:       recopyStyle,
-							CompactText: true,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space10,
-							Shrink:      &zeroShrink,
-						})
-						if recopyBtn.Clicked() {
-							if ctrl.copyAIPluginPrompt(c, ctrl.storeCreateVideoIdea) {
-								ctrl.storeCreateVideoRecopiedAt = now
-								if !testing.Testing() {
-									c.After(storePromptCopiedHold)
-								}
-							}
-						}
-
-						// Secondary 2: Fallback paste-code install modal for web-only AI.
-						busy := ctrl.sup != nil && ctrl.sup.StoreBusy()
-						pasteIc := icons.Code
-						pasteBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "app-store-create-video-paste",
-							Label:       theme.Tr("粘贴安装", "Paste Install"),
-							Leading:     &pasteIc,
-							Style:       bui.ButtonSecondary,
-							CompactText: true,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space10,
-							Disabled:    busy,
-							Shrink:      &zeroShrink,
-						})
-						if pasteBtn.Clicked() && !busy {
+						} else if !mcpFeedback {
 							ctrl.closeCreatePluginVideo()
 							ctrl.openPasteDialog()
 						}
-					})
+					}
 				})
 			})
 		})
