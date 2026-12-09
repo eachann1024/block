@@ -532,7 +532,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				ph = theme.Tr("回复作者", "Reply to the author")
 			}
 			in := ui.TextAreaBase(c.Key("feedback-message"), &m.feedbackMessage).
-				FillWidth().MinWidth(0).Lines(2, 8).Padding(0).
+				FillWidth().MinWidth(0).Lines(1, 8).Padding(0).
 				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("反馈内容", "Feedback message"))
 			internalui.AutoHideScrollbars(c, in)
@@ -555,37 +555,51 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 
 			full := len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments
 			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				shotIc := icons.Crop
-				shot := internalui.ActionButton(c, "feedback-shot", theme.Tr("截图", "Screenshot"), &shotIc,
-					internalui.ButtonSecondary, full || m.FeedbackCaptureFn == nil || fb.shot.capturing)
-				if shot.Clicked() {
+				if feedbackComposerChip(c, "feedback-shot", icons.Crop, theme.Tr("截图", "Screenshot"), false,
+					full || m.FeedbackCaptureFn == nil || fb.shot.capturing) {
 					m.beginFeedbackShot()
 				}
-				attach := internalui.IconButton(c, icons.Paperclip, internalui.IconButtonOptions{
-					ID:       "feedback-add-file",
-					Label:    theme.Tr("添加图片或文件", "Add images or files"),
-					Tooltip:  theme.Tr("添加图片或文件", "Add images or files"),
-					Disabled: full,
-				})
-				if attach.Clicked() {
-					m.pickFeedbackFiles(false)
-				}
 				hasLog := len(fb.log.Lines) > 0
-				checked := fb.includeLog && hasLog
-				if internalui.Checkbox(c, "feedback-log-check", theme.Tr("附带日志", "Attach log"), &checked, !hasLog) {
-					fb.includeLog = checked
+				logOn := fb.includeLog && hasLog
+				logIcon := icons.ShieldCheck
+				if logOn {
+					logIcon = icons.Check
 				}
+				if feedbackComposerChip(c, "feedback-log-check", logIcon, theme.Tr("附带日志", "Attach log"), logOn, !hasLog) {
+					fb.includeLog = !fb.includeLog
+				}
+				ui.Spacer(c)
 				if hasLog {
-					view := internalui.IconButton(c, icons.ShieldCheck, internalui.IconButtonOptions{
-						ID:      "feedback-log-view",
-						Label:   theme.Tr("查看将要发送的日志", "View the log that will be sent"),
-						Tooltip: theme.Tr("查看日志", "View log"),
+					view := internalui.IconButton(c, icons.Eye, internalui.IconButtonOptions{
+						ID:           "feedback-log-view",
+						Label:        theme.Tr("查看将要发送的日志", "View the log that will be sent"),
+						Tooltip:      theme.Tr("查看日志", "View log"),
+						TooltipAbove: true,
+						Size:         theme.AIComposerActionSize,
+						IconSize:     theme.IconInline,
 					})
+					if glass {
+						internalui.GlassControlSurface(view, view.Hovered(), view.Pressed(), false)
+					}
 					if view.Clicked() {
 						fb.view = feedbackViewLog
 					}
 				}
-				ui.Spacer(c)
+				attach := internalui.IconButton(c, icons.Paperclip, internalui.IconButtonOptions{
+					ID:           "feedback-add-file",
+					Label:        theme.Tr("添加图片或文件", "Add images or files"),
+					Tooltip:      theme.Tr("添加图片或文件", "Add images or files"),
+					TooltipAbove: true,
+					Size:         theme.AIComposerActionSize,
+					IconSize:     theme.IconInline,
+					Disabled:     full,
+				})
+				if glass {
+					internalui.GlassControlSurface(attach, !full && attach.Hovered(), !full && attach.Pressed(), false)
+				}
+				if attach.Clicked() {
+					m.pickFeedbackFiles(false)
+				}
 				canSend := m.feedbackCanSend()
 				sendBG, sendFG, cursor := pal.Selected, pal.TextSecondary, ui.CursorDefault
 				if canSend {
@@ -610,6 +624,45 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 	})
 }
 
+// feedbackComposerChip is a compact icon+label button styled like the AI
+// composer's model chip; on marks a toggled-on state.
+func feedbackComposerChip(c *ui.Context, key string, ic icons.Icon, label string, on, disabled bool) bool {
+	pal := theme.Ocean()
+	ais := pal.AISurface()
+	glass := theme.GlassShellEnabled()
+	btn := ui.ButtonBase(c.Key(key)).Height(theme.AIComposerActionSize).PaddingX(theme.Space8).Gap(theme.Space4).
+		Shrink(0).AlignItems(ui.Center).Radius(theme.RadiusMD).Label(label).Disabled(disabled)
+	if !disabled {
+		btn.Cursor(ui.CursorPointer)
+	}
+	hovered, pressed := !disabled && btn.Hovered(), !disabled && btn.Pressed()
+	if glass {
+		internalui.GlassControlSurface(btn, hovered, pressed, on)
+	} else {
+		bg := ui.Transparent
+		switch {
+		case on:
+			bg = ais.TintedSelectedBG
+		case pressed:
+			bg = ais.SelectedBG
+		case hovered:
+			bg = ais.HoverBG
+		}
+		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	}
+	internalui.TactileCard(btn, hovered, pressed, false, disabled)
+	internalui.Probe(btn, key)
+	fg := pal.TextSecondary
+	if on {
+		fg = pal.Accent
+	}
+	btn.Children(func() {
+		icons.Draw(c, ic, theme.IconMicro, pal.MonoIconColors(fg))
+		ui.Text(c, label).FontSize(theme.FontSmall).TextColor(fg).SingleLine()
+	})
+	return btn.Clicked() && !disabled
+}
+
 func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment) {
 	pal := theme.Ocean()
 	over := a.OverLimit()
@@ -627,13 +680,17 @@ func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment
 				}
 				return os.ReadFile(path)
 			})
-			thumb := ui.Box(c).Size(64, 44).Radius(theme.RadiusSM).Clip().Background(pal.Shell)
+			tw, th := float32(64), float32(44)
+			if med.img != nil && med.w > 0 && med.h > 0 {
+				tw = min(max(th*med.w/med.h, th), 2*th+th/4)
+			}
+			thumb := ui.Box(c).Size(tw, th).Radius(theme.RadiusSM).Clip().Background(pal.Shell).Border(1, pal.Hairline)
 			if over {
 				thumb.Border(1.5, pal.Danger)
 			}
 			thumb.Children(func() {
 				if med.img != nil {
-					ui.Image(c, med.img).Size(64, 44).Fit(ui.Cover)
+					ui.Image(c, med.img).Size(tw, th).Fit(ui.Cover)
 				}
 			})
 		} else {
