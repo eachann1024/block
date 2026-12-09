@@ -12,11 +12,20 @@ This guide is split into two distinct sections: **Part 1** covers zero-Git local
 
 ## Part 1 · Zero-Git Local Install, User Invocation & Debugging (Primary Path)
 
-### 1.1 Four Local Install Paths (No Git / No CLI Required)
+### 1.1 Five Local Install Paths (No Git / No CLI Required)
 
 All entry points live in **Settings → App Store** at the top-right header controls: **`[✦ Create Plugin]`** and the adjacent **`[Import & Develop]`** (`</>`) menu:
 
-1. **Path 1 · Paste AI Code to Install (Recommended, Zero File Setup)**:
+1. **Path 0 · Built-in Local MCP for Any Desktop AI (Zero-Paste Loop, Recommended)**:
+   - While Block is running, it automatically serves a loopback-only **Streamable HTTP MCP** endpoint at `http://127.0.0.1:27182/mcp` (auto-falling back through `27183..27192` or `:0` if occupied). Every request strictly validates `Host` (`127.0.0.1` / `localhost` only, blocking DNS rebinding) and `Authorization: Bearer <token>` (32-byte random hex persisted in `<BlockAppData>/mcp-token` with mode `0600`; active URL and token are recorded in `<BlockAppData>/mcp-server.json`).
+   - Click **Connect AI** inside **✦ Create Plugin** to auto-detect installed MCP clients (WorkBuddy `~/.workbuddy/mcp.json`, Cursor `~/.cursor/mcp.json`, Claude Desktop, Windsurf—only touching clients whose config directory already exists, deep-merging `mcpServers.block` atomically without disturbing other entries), or copy the standard JSON snippet for any MCP-capable client.
+   - **Five Focused MCP Tools**:
+     - `get_plugin_guide(topic?)`: Returns offline-embedded plugin guides and templates (`router`, `file_viewer`, `panel`, `command`, `host_api`, `manifest`).
+     - `list_dev_plugins()`: Lists all local dev plugins in `apps-dev/` with id, name, enabled state, sync status, and errors.
+     - `install_dev_plugin(id, files)`: Sanitizes paths against traversal, writes atomically to `apps-dev/<id>/` with an unforgeable host `.block-local-dev` marker, validates the manifest, and hot-reloads; sensitive permissions or non-dev replacements **never elevate silently** and prompt via Block's native confirmation card.
+     - `get_plugin_status(id)`: Returns runtime/enabled state, manifest validation errors, `RecentWebViewErrors`, and recent log tail.
+     - `reload_plugin(id)`: Restarts the plugin sandbox/view and returns fresh diagnostics.
+2. **Path 1 · Paste AI Code to Install (Web AI Fallback, Zero File Setup)**:
    - Click **✦ Create Plugin** in the Store header (or **Create with AI** in the empty search state) to copy the offline self-contained AI prompt. A dismissible single-line bar appears right below the header: `Prompt copied — paste to any AI, then → [Paste Code to Install] [Import File/Folder] [×]`.
    - Paste the prompt + your idea into any AI assistant, copy its full reply, click **Paste Code to Install** (or **Import & Develop → Paste AI Code to Install…**), paste, and click **Install**.
    - Block's **4-tier deterministic parser** unpacks files safely into `<BlockAppData>/apps-dev/<id>/` and installs immediately:

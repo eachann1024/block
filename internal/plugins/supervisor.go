@@ -229,6 +229,9 @@ type Supervisor struct {
 	assetMu          sync.RWMutex
 	stageAssets      map[string]StageAsset // token -> StageAsset
 	stageAssetTokens map[string][]string   // pluginID -> ordered tokens (FIFO cap)
+
+	mcpMu  sync.Mutex
+	mcpSrv *mcpServer
 }
 
 const (
@@ -1586,7 +1589,7 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			s.mu.Unlock()
 			s.notifyChanged()
 
-			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			ctx = WithInstallProgress(ctx, func(p float32) {
 				s.setInstallProgress(entry.ID, p)
 			})
@@ -1734,7 +1737,7 @@ func (s *Supervisor) StageManualInstallAsync(spec string, onNeedsConfirm func(*S
 	s.notifyChanged()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		staged, err := s.store.StageManualSource(ctx, spec)
 		if err != nil {
@@ -1818,7 +1821,7 @@ func (s *Supervisor) startInstallAsync(
 	s.notifyChanged()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
 		ctx = WithInstallProgress(ctx, func(p float32) {
 			s.setInstallProgress(installingKey, p)
@@ -3802,6 +3805,7 @@ func openLocalPathInOS(downloadsDir, rawPath string, reveal bool) {
 func (s *Supervisor) ShutdownAll() {
 	// Release host calls parked on the UI thread first: ShutdownAll usually
 	// runs on that thread, and a plugin waiting on it would stall shutdown.
+	s.StopMCPServer()
 	if c, ok := s.cfg.UI.(interface{ HostClosing() }); ok {
 		c.HostClosing()
 	}

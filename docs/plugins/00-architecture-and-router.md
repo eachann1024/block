@@ -27,8 +27,8 @@ User Action (File Tree / Tab / Context Menu / Palette / Titlebar / Settings / Me
 +----------------------------+  +-----------------------------------+
 ```
 
-- **Enabled by default on first install**: Paste, `.zip`/folder, and Store installs enable automatically after permission confirmation.
-- **Two tracks**: Local dev (paste, `apps-dev/`) uses lenient decoding; public Store enforces strict bilingual + zero-Emoji checks.
+- **Local MCP**: Running Block serves `127.0.0.1` Streamable HTTP MCP (Bearer-auth) with `get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`.
+- **Two tracks & auto-enable**: Local dev (`apps-dev/`) is lenient and auto-enables after permission confirmation; public Store enforces strict bilingual + zero-Emoji checks.
 
 ## 2. Memory & Large-File Design (No Low Caps)
 

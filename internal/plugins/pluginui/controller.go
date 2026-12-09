@@ -23,21 +23,21 @@ type Controller struct {
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
-	mu                    sync.Mutex
-	storeQuery            string
-	storeSource           string
-	storeSort             string
-	storeFilterOpen       bool
-	storeFilterAnchor     ui.Rect
-	storeFilterCursor     int
-	storeDevMenuOpen      bool
-	storeDevMenuAnchor    ui.Rect
-	storeDevMenuCursor    int
-	storeMenuFocusPending bool
-	storeLinkDialogOpen   bool
-	storeLinkFocusPending bool
-	storeSearchFocused    bool
-	storePromptCopiedAt   time.Time
+	mu                         sync.Mutex
+	storeQuery                 string
+	storeSource                string
+	storeSort                  string
+	storeFilterOpen            bool
+	storeFilterAnchor          ui.Rect
+	storeFilterCursor          int
+	storeDevMenuOpen           bool
+	storeDevMenuAnchor         ui.Rect
+	storeDevMenuCursor         int
+	storeMenuFocusPending      bool
+	storeLinkDialogOpen        bool
+	storeLinkFocusPending      bool
+	storeSearchFocused         bool
+	storePromptCopiedAt        time.Time
 	storeCreateBtnMinW         float32
 	storeCreateBtnLocale       string
 	storeCreateBtnNarrow       bool
@@ -46,55 +46,58 @@ type Controller struct {
 	storeCreateVideoIdea       string
 	storeCreateVideoRecopiedAt time.Time
 	storeCreateVideo           *createVideoPlayerState
+	storeMCPClients            []plugins.MCPClientStatus
+	storeMCPConnectedAt        time.Time
+	storeMCPConnectNotice      string
 	storeErrorCopiedAt         time.Time
-	storePasteDialogOpen  bool
-	storePasteFocusPending bool
-	storePasteText        string
-	storePasteError       string
-	storePasteFmtCopiedAt time.Time
-	storePasteErrCopiedAt time.Time
-	storeLocalImportOpen  bool
-	storeDevErrDialogOpen bool
-	storeDevErrPlugin     plugins.DevPlugin
-	storeDevErrCopiedAt   time.Time
-	storeClipFallbackOpen bool
-	storeClipFallbackTitle string
-	storeClipFallbackText string
-	storeClipRetryAt      time.Time
-	storeCategory         plugins.Category
-	storeBaseSnap         *storeBaseSnapshot
-	storeViewSnap         *storeViewSnapshot
-	storeHeroIndex        int
-	storeHeroDir          int
-	storeHeroLastSwitch   time.Time
-	storeHeroElapsed      time.Duration
-	storeHeroPaused       bool
-	storeWasUpdating      map[string]bool
-	storeUpdateDoneAt     map[string]time.Time
-	storeBatchWasUpdating bool
-	storeBatchDoneAt      time.Time
-	storeArtMu            sync.Mutex
-	storeArt              map[storeArtKey]*ui.SVG
-	onSuggestPlugin       func(category plugins.Category)
-	onOpenStore           func()
-	isStoreVisibleFn      func() bool
-	nextPromptID          uint64
-	permQueue             []pendingPermissionPrompt
-	manualSpec            string
-	drafts                map[string]map[string]string
-	lastSynced            map[string]map[string]string
-	secretRevealed        map[string]map[string]bool
-	selectStates          map[string]map[string]*bui.DropdownSelectState
-	treemapStates         map[string]map[string]*bui.TreemapState
-	cardExpanded          map[string]map[string]bool
+	storePasteDialogOpen       bool
+	storePasteFocusPending     bool
+	storePasteText             string
+	storePasteError            string
+	storePasteFmtCopiedAt      time.Time
+	storePasteErrCopiedAt      time.Time
+	storeLocalImportOpen       bool
+	storeDevErrDialogOpen      bool
+	storeDevErrPlugin          plugins.DevPlugin
+	storeDevErrCopiedAt        time.Time
+	storeClipFallbackOpen      bool
+	storeClipFallbackTitle     string
+	storeClipFallbackText      string
+	storeClipRetryAt           time.Time
+	storeCategory              plugins.Category
+	storeBaseSnap              *storeBaseSnapshot
+	storeViewSnap              *storeViewSnapshot
+	storeHeroIndex             int
+	storeHeroDir               int
+	storeHeroLastSwitch        time.Time
+	storeHeroElapsed           time.Duration
+	storeHeroPaused            bool
+	storeWasUpdating           map[string]bool
+	storeUpdateDoneAt          map[string]time.Time
+	storeBatchWasUpdating      bool
+	storeBatchDoneAt           time.Time
+	storeArtMu                 sync.Mutex
+	storeArt                   map[storeArtKey]*ui.SVG
+	onSuggestPlugin            func(category plugins.Category)
+	onOpenStore                func()
+	isStoreVisibleFn           func() bool
+	nextPromptID               uint64
+	permQueue                  []pendingPermissionPrompt
+	manualSpec                 string
+	drafts                     map[string]map[string]string
+	lastSynced                 map[string]map[string]string
+	secretRevealed             map[string]map[string]bool
+	selectStates               map[string]map[string]*bui.DropdownSelectState
+	treemapStates              map[string]map[string]*bui.TreemapState
+	cardExpanded               map[string]map[string]bool
 
-	titlebarMenuOpen    bool
-	titlebarMenuTarget  string
-	titlebarMenuAnchor  ui.Rect
-	titlebarMenuCursor  int
-	titlebarErrOpen     bool
-	titlebarErrPluginID string
-	titlebarErrNotebook string
+	titlebarMenuOpen      bool
+	titlebarMenuTarget    string
+	titlebarMenuAnchor    ui.Rect
+	titlebarMenuCursor    int
+	titlebarErrOpen       bool
+	titlebarErrPluginID   string
+	titlebarErrNotebook   string
 	titlebarErrAnchor     ui.Rect
 	titlebarErrScroll     ui.ScrollState
 	titlebarErrCopiedAt   time.Time
@@ -113,11 +116,11 @@ func NewController(sup *plugins.Supervisor) *Controller {
 		storeWasUpdating:  make(map[string]bool),
 		storeUpdateDoneAt: make(map[string]time.Time),
 		drafts:            make(map[string]map[string]string),
-		lastSynced:     make(map[string]map[string]string),
-		secretRevealed: make(map[string]map[string]bool),
-		selectStates:   make(map[string]map[string]*bui.DropdownSelectState),
-		treemapStates:  make(map[string]map[string]*bui.TreemapState),
-		cardExpanded:   make(map[string]map[string]bool),
+		lastSynced:        make(map[string]map[string]string),
+		secretRevealed:    make(map[string]map[string]bool),
+		selectStates:      make(map[string]map[string]*bui.DropdownSelectState),
+		treemapStates:     make(map[string]map[string]*bui.TreemapState),
+		cardExpanded:      make(map[string]map[string]bool),
 	}
 }
 
@@ -600,7 +603,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 			})
 		}
 
-		dormantCard := ui.Column(ctx.Key("plugin-dormant-"+inst.Manifest.ID)).FillWidth().MinWidth(0).Gap(theme.Space12)
+		dormantCard := ui.Column(ctx.Key("plugin-dormant-" + inst.Manifest.ID)).FillWidth().MinWidth(0).Gap(theme.Space12)
 		if theme.GlassShellEnabled() {
 			dormantCard.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 			bui.GroupCardSurface(dormantCard)

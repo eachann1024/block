@@ -117,7 +117,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	items = append(items,
 		bui.MenuItemSpec{
 			ID:       "app-store-dev-paste",
-			Label:    theme.Tr("粘贴 AI 代码安装…", "Paste AI Code to Install…"),
+			Label:    theme.Tr("粘贴代码安装…", "Paste Code to Install…"),
 			Icon:     &codeIc,
 			Disabled: busy,
 			OnClick: func() {
@@ -129,7 +129,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
 		items = append(items, bui.MenuItemSpec{
 			ID:       "app-store-dev-browse",
-			Label:    theme.Tr("从本地压缩包或目录安装…", "Install from Local Archive or Folder…"),
+			Label:    theme.Tr("本地文件/目录安装…", "Install Local File/Folder…"),
 			Icon:     &folderIc,
 			Disabled: busy,
 			OnClick: func() {

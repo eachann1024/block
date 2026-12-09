@@ -763,6 +763,11 @@ func main() {
 		if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.AttachPluginSystem(func() { revealMainWindow() })
 			ws.StartPluginDevWatch()
+			if sup := ws.Plugins(); sup != nil {
+				if err := sup.StartMCPServer(); err != nil {
+					files.LogErrorf("start plugin mcp server failed: %v", err)
+				}
+			}
 			pluginSystemAttached = true
 			if launchNotification != "" {
 				ws.HandlePluginNotificationClick(launchNotification)

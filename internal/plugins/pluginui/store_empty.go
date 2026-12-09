@@ -64,9 +64,9 @@ func resolveStoreEmptySpec(
 ) storeEmptySpec {
 	query := strings.TrimSpace(ctrl.storeQuery)
 	if query != "" {
-		body := theme.Tr("换个关键词，或复制 AI 提示词让任意 AI 帮你做一个。", "Try a different keyword, or copy the AI prompt to build one with any AI.")
+		body := theme.Tr("换个关键词，或用 AI 直接做一个。", "Try another keyword, or build one with AI.")
 		if selectedCat != "" || ctrl.storeSource != "" {
-			body = theme.Tr("换个关键词，或切换到「全部」分类再试。", "Try a different keyword, or switch back to All.")
+			body = theme.Tr("换个关键词，或切换到「全部」分类再试。", "Try another keyword, or switch back to All.")
 		}
 		return storeEmptySpec{
 			glyph:        icons.FindSearch,

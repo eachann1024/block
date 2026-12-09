@@ -1,0 +1,1151 @@
+package plugins
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"block/internal/files"
+)
+
+const (
+	mcpDefaultPortStart = 27182
+	mcpDefaultPortEnd   = 27192
+	mcpTokenFileName    = "mcp-token"
+	mcpServerInfoFile   = "mcp-server.json"
+	mcpMaxRequestBytes  = 32 << 20 // 32 MiB
+	mcpProtocolVersion  = "2025-03-26"
+)
+
+// MCPServerInfo describes the local Streamable HTTP MCP server state.
+type MCPServerInfo struct {
+	Running bool
+	URL     string // 例如 "http://127.0.0.1:27182/mcp"
+	Token   string // 持久化随机 Bearer Token
+}
+
+type mcpServer struct {
+	sup   *Supervisor
+	ln    net.Listener
+	srv   *http.Server
+	url   string
+	token string
+}
+
+type mcpServerFilePayload struct {
+	Running   bool   `json:"running"`
+	URL       string `json:"url"`
+	Token     string `json:"token"`
+	PID       int    `json:"pid"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// StartMCPServer starts the local loopback Streamable HTTP MCP server if not
+// already running. It binds strictly to 127.0.0.1 (27182..27192, fallback :0),
+// persists a 32-byte random Bearer token in <configDir>/mcp-token (0600), and
+// writes <configDir>/mcp-server.json.
+func (s *Supervisor) StartMCPServer() error {
+	if s == nil {
+		return errors.New("plugin supervisor is nil")
+	}
+	if s.isStopping() {
+		return errors.New("plugin supervisor is stopping")
+	}
+
+	s.mcpMu.Lock()
+	defer s.mcpMu.Unlock()
+
+	if s.mcpSrv != nil {
+		return nil
+	}
+
+	token, err := s.loadOrCreateMCPToken()
+	if err != nil {
+		return fmt.Errorf("init mcp token: %w", err)
+	}
+
+	ln, err := listenMCPLoopback()
+	if err != nil {
+		return fmt.Errorf("listen mcp loopback: %w", err)
+	}
+
+	tcpAddr, ok := ln.Addr().(*net.TCPAddr)
+	if !ok {
+		_ = ln.Close()
+		return errors.New("unexpected non-TCP listener address")
+	}
+	endpointURL := fmt.Sprintf("http://127.0.0.1:%d/mcp", tcpAddr.Port)
+
+	ms := &mcpServer{
+		sup:   s,
+		ln:    ln,
+		url:   endpointURL,
+		token: token,
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", ms.handleHealth)
+	mux.HandleFunc("/mcp", ms.handleMCP)
+
+	ms.srv = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+	s.mcpSrv = ms
+
+	_ = s.writeMCPServerInfoFile(MCPServerInfo{
+		Running: true,
+		URL:     endpointURL,
+		Token:   token,
+	})
+
+	go func() {
+		if serveErr := ms.srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			files.LogErrorf("plugin mcp server stopped unexpectedly: %v", serveErr)
+		}
+	}()
+	return nil
+}
+
+// StopMCPServer gracefully stops the local MCP HTTP server.
+func (s *Supervisor) StopMCPServer() {
+	if s == nil {
+		return
+	}
+	s.mcpMu.Lock()
+	ms := s.mcpSrv
+	s.mcpSrv = nil
+	s.mcpMu.Unlock()
+
+	if ms == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err := ms.srv.Shutdown(ctx); err != nil {
+		_ = ms.srv.Close()
+	}
+	_ = ms.ln.Close()
+	_ = s.writeMCPServerInfoFile(MCPServerInfo{
+		Running: false,
+		URL:     ms.url,
+		Token:   ms.token,
+	})
+}
+
+// MCPServerInfo returns the current state, endpoint URL, and Bearer token of
+// the local MCP server.
+func (s *Supervisor) MCPServerInfo() MCPServerInfo {
+	if s == nil {
+		return MCPServerInfo{}
+	}
+	s.mcpMu.Lock()
+	ms := s.mcpSrv
+	s.mcpMu.Unlock()
+	if ms != nil {
+		return MCPServerInfo{
+			Running: true,
+			URL:     ms.url,
+			Token:   ms.token,
+		}
+	}
+	token, _ := s.readExistingMCPToken()
+	return MCPServerInfo{
+		Running: false,
+		URL:     fmt.Sprintf("http://127.0.0.1:%d/mcp", mcpDefaultPortStart),
+		Token:   token,
+	}
+}
+
+func (s *Supervisor) mcpConfigDir() string {
+	if s == nil {
+		return ""
+	}
+	if d := strings.TrimSpace(s.cfg.AppDataDir); d != "" {
+		return d
+	}
+	if s.store != nil && strings.TrimSpace(s.store.AppsRoot) != "" {
+		return filepath.Dir(s.store.AppsRoot)
+	}
+	return ""
+}
+
+func (s *Supervisor) readExistingMCPToken() (string, error) {
+	dir := s.mcpConfigDir()
+	if dir == "" {
+		return "", errors.New("mcp config dir unavailable")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, mcpTokenFileName))
+	if err != nil {
+		return "", err
+	}
+	tok := strings.TrimSpace(string(raw))
+	if !isValidMCPToken(tok) {
+		return "", errors.New("invalid mcp token format")
+	}
+	return tok, nil
+}
+
+func (s *Supervisor) loadOrCreateMCPToken() (string, error) {
+	if tok, err := s.readExistingMCPToken(); err == nil {
+		return tok, nil
+	}
+	var buf [32]byte
+	if _, err := rand.Read(buf[:]); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(buf[:])
+	dir := s.mcpConfigDir()
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return "", err
+		}
+		if err := writeFileAtomic(filepath.Join(dir, mcpTokenFileName), []byte(tok+"\n"), 0o600); err != nil {
+			return "", err
+		}
+	}
+	return tok, nil
+}
+
+func (s *Supervisor) writeMCPServerInfoFile(info MCPServerInfo) error {
+	dir := s.mcpConfigDir()
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	payload := mcpServerFilePayload{
+		Running:   info.Running,
+		URL:       info.URL,
+		Token:     info.Token,
+		PID:       os.Getpid(),
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	data, err := json.MarshalIndent(payload, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	return writeFileAtomic(filepath.Join(dir, mcpServerInfoFile), data, 0o600)
+}
+
+func isValidMCPToken(tok string) bool {
+	if len(tok) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(tok)
+	return err == nil
+}
+
+func listenMCPLoopback() (net.Listener, error) {
+	for port := mcpDefaultPortStart; port <= mcpDefaultPortEnd; port++ {
+		ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port))
+		if err == nil {
+			return ln, nil
+		}
+	}
+	return net.Listen("tcp4", "127.0.0.1:0")
+}
+
+// isAllowedMCPHost strictly permits 127.0.0.1[:port] or localhost[:port] to
+// prevent DNS rebinding attacks.
+func isAllowedMCPHost(rawHost string) bool {
+	h := strings.TrimSpace(rawHost)
+	if h == "" {
+		return false
+	}
+	host := h
+	if strings.Contains(h, ":") {
+		parsedHost, portStr, err := net.SplitHostPort(h)
+		if err != nil {
+			return false
+		}
+		if portStr == "" {
+			return false
+		}
+		portNum, err := strconv.Atoi(portStr)
+		if err != nil || portNum <= 0 || portNum > 65535 {
+			return false
+		}
+		host = parsedHost
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	return host == "127.0.0.1" || host == "localhost"
+}
+
+func isAllowedMCPOrigin(origin string) bool {
+	o := strings.TrimSpace(origin)
+	if o == "" || strings.EqualFold(o, "null") {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return false
+	}
+	return isAllowedMCPHost(u.Host)
+}
+
+func (ms *mcpServer) checkHostAndOrigin(w http.ResponseWriter, r *http.Request) bool {
+	if !isAllowedMCPHost(r.Host) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{
+			"error": "forbidden host",
+		})
+		return false
+	}
+	if !isAllowedMCPOrigin(r.Header.Get("Origin")) {
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{
+			"error": "forbidden origin",
+		})
+		return false
+	}
+	return true
+}
+
+func (ms *mcpServer) checkBearerAuth(w http.ResponseWriter, r *http.Request) bool {
+	auth := strings.TrimSpace(r.Header.Get("Authorization"))
+	const prefix = "Bearer "
+	if len(auth) <= len(prefix) || !strings.EqualFold(auth[:len(prefix)], prefix) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{
+			"error": "unauthorized",
+		})
+		return false
+	}
+	got := strings.TrimSpace(auth[len(prefix):])
+	if subtle.ConstantTimeCompare([]byte(got), []byte(ms.token)) != 1 {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeJSONStatus(w, http.StatusUnauthorized, map[string]any{
+			"error": "unauthorized",
+		})
+		return false
+	}
+	return true
+}
+
+func (ms *mcpServer) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if !ms.checkHostAndOrigin(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"service": "block-mcp",
+	})
+}
+
+type mcpRPCRequest struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type mcpRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type mcpRPCResponse struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *mcpRPCError    `json:"error,omitempty"`
+}
+
+func (ms *mcpServer) handleMCP(w http.ResponseWriter, r *http.Request) {
+	if !ms.checkHostAndOrigin(w, r) {
+		return
+	}
+	if !ms.checkBearerAuth(w, r) {
+		return
+	}
+
+	switch r.Method {
+	case http.MethodDelete:
+		w.WriteHeader(http.StatusOK)
+		return
+	case http.MethodPost:
+	default:
+		w.Header().Set("Allow", "POST, DELETE")
+		writeJSONStatus(w, http.StatusMethodNotAllowed, map[string]any{"error": "method not allowed"})
+		return
+	}
+
+	body, err := io.ReadAll(io.LimitReader(r.Body, mcpMaxRequestBytes+1))
+	if err != nil {
+		writeRPCError(w, nil, -32700, "failed to read request body")
+		return
+	}
+	if int64(len(body)) > mcpMaxRequestBytes {
+		writeJSONStatus(w, http.StatusRequestEntityTooLarge, map[string]any{"error": "request too large"})
+		return
+	}
+
+	var req mcpRPCRequest
+	if err := json.Unmarshal(body, &req); err != nil {
+		writeRPCError(w, nil, -32700, "parse error: "+err.Error())
+		return
+	}
+	if req.JSONRPC != "" && req.JSONRPC != "2.0" {
+		writeRPCError(w, req.ID, -32600, "invalid jsonrpc version")
+		return
+	}
+
+	// Notifications have no id (or explicit notifications/* method).
+	if isRPCNotification(req) {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	switch req.Method {
+	case "initialize":
+		ms.handleInitialize(w, req)
+	case "ping":
+		writeRPCResult(w, req.ID, map[string]any{})
+	case "tools/list":
+		writeRPCResult(w, req.ID, map[string]any{"tools": mcpToolDefinitions()})
+	case "tools/call":
+		ms.handleToolCall(w, req)
+	default:
+		writeRPCError(w, req.ID, -32601, "method not found: "+req.Method)
+	}
+}
+
+func isRPCNotification(req mcpRPCRequest) bool {
+	if strings.HasPrefix(req.Method, "notifications/") {
+		return true
+	}
+	trimmed := bytes.TrimSpace(req.ID)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func (ms *mcpServer) handleInitialize(w http.ResponseWriter, req mcpRPCRequest) {
+	var params struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	_ = json.Unmarshal(req.Params, &params)
+
+	proto := mcpProtocolVersion
+	switch strings.TrimSpace(params.ProtocolVersion) {
+	case "2024-11-05", "2025-03-26", "2025-06-18":
+		proto = strings.TrimSpace(params.ProtocolVersion)
+	}
+
+	ver := ms.sup.HostVersion()
+	if ver == "" {
+		ver = "dev"
+	}
+	writeRPCResult(w, req.ID, map[string]any{
+		"protocolVersion": proto,
+		"capabilities": map[string]any{
+			"tools": map[string]any{
+				"listChanged": false,
+			},
+		},
+		"serverInfo": map[string]any{
+			"name":    "block",
+			"version": ver,
+		},
+	})
+}
+
+func mcpToolDefinitions() []map[string]any {
+	return []map[string]any{
+		{
+			"name":        "get_plugin_guide",
+			"description": "Get offline Block plugin development guides and minimal runnable templates by topic.",
+			"inputSchema": map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"topic": map[string]any{
+						"type":        "string",
+						"description": "Guide topic: router, file_viewer, panel, command, host_api, or manifest (default: router).",
+						"enum":        []string{"router", "file_viewer", "panel", "command", "host_api", "manifest"},
+					},
+				},
+			},
+		},
+		{
+			"name":        "list_dev_plugins",
+			"description": "List all local development plugins in apps-dev/ with their id, name, enabled state, sync status, and errors.",
+			"inputSchema": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{},
+			},
+		},
+		{
+			"name":        "install_dev_plugin",
+			"description": "Write plugin files safely into apps-dev/<id>/, validate manifest, and hot-install/reload into Block. Sensitive permissions still require native user confirmation in Block.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id", "files"},
+				"properties": map[string]any{
+					"id": map[string]any{
+						"type":        "string",
+						"description": "Plugin ID slug matching ^[a-z0-9][a-z0-9-]{1,47}$.",
+					},
+					"files": map[string]any{
+						"type":                 "object",
+						"description":          "Map of relative file paths (e.g. manifest.json, main.js, web/viewer.html) to UTF-8 text contents.",
+						"additionalProperties": map[string]any{"type": "string"},
+					},
+				},
+			},
+		},
+		{
+			"name":        "get_plugin_status",
+			"description": "Get detailed runtime status, manifest/wasm validation errors, recent log tail, and RecentWebViewErrors for a plugin.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{
+						"type":        "string",
+						"description": "Plugin ID to inspect.",
+					},
+				},
+			},
+		},
+		{
+			"name":        "reload_plugin",
+			"description": "Reload a local plugin runtime and UI view, returning its latest status and diagnostics.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{
+						"type":        "string",
+						"description": "Plugin ID to reload.",
+					},
+				},
+			},
+		},
+	}
+}
+
+func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
+	var params struct {
+		Name      string          `json:"name"`
+		Arguments json.RawMessage `json:"arguments"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		writeRPCError(w, req.ID, -32602, "invalid tools/call params: "+err.Error())
+		return
+	}
+
+	var (
+		text    string
+		isError bool
+	)
+	switch strings.TrimSpace(params.Name) {
+	case "get_plugin_guide":
+		text, isError = ms.toolGetPluginGuide(params.Arguments)
+	case "list_dev_plugins":
+		text, isError = ms.toolListDevPlugins()
+	case "install_dev_plugin":
+		text, isError = ms.toolInstallDevPlugin(params.Arguments)
+	case "get_plugin_status":
+		text, isError = ms.toolGetPluginStatus(params.Arguments)
+	case "reload_plugin":
+		text, isError = ms.toolReloadPlugin(params.Arguments)
+	default:
+		writeRPCError(w, req.ID, -32601, "unknown tool: "+params.Name)
+		return
+	}
+
+	writeRPCResult(w, req.ID, map[string]any{
+		"content": []map[string]any{
+			{
+				"type": "text",
+				"text": text,
+			},
+		},
+		"isError": isError,
+	})
+}
+
+func (ms *mcpServer) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) {
+	var args struct {
+		Topic string `json:"topic"`
+	}
+	if len(bytes.TrimSpace(rawArgs)) > 0 {
+		_ = json.Unmarshal(rawArgs, &args)
+	}
+	_, guide := mcpPluginGuide(args.Topic)
+	return guide, false
+}
+
+func devPluginStateName(st DevPluginState) string {
+	switch st {
+	case DevPluginNew:
+		return "new"
+	case DevPluginSynced:
+		return "synced"
+	case DevPluginChanged:
+		return "changed"
+	case DevPluginConflict:
+		return "conflict"
+	case DevPluginInvalid:
+		return "invalid"
+	default:
+		return "unknown"
+	}
+}
+
+func (ms *mcpServer) toolListDevPlugins() (string, bool) {
+	s := ms.sup
+	installedList := s.Installed()
+	installedByID := make(map[string]InstalledApp, len(installedList))
+	for _, app := range installedList {
+		installedByID[app.Manifest.ID] = app
+	}
+	devItems, _ := s.store.scanDevPlugins(installedByID)
+
+	type item struct {
+		ID           string `json:"id"`
+		Name         string `json:"name"`
+		Folder       string `json:"folder"`
+		Dir          string `json:"dir"`
+		Installed    bool   `json:"installed"`
+		Enabled      bool   `json:"enabled"`
+		Status       string `json:"status"`
+		Error        string `json:"error,omitempty"`
+		RuntimeError string `json:"runtime_error,omitempty"`
+	}
+
+	out := make([]item, 0, len(devItems))
+	for _, d := range devItems {
+		id := d.ID
+		name := d.Name.Resolve(s.Locale())
+		if name == "" {
+			name = d.Folder
+		}
+		var installed, enabled bool
+		var rtErr string
+		if id != "" {
+			if app, ok := installedByID[id]; ok {
+				installed = true
+				enabled = app.Enabled
+			}
+			rtErr = s.pluginLastError(id)
+		}
+		out = append(out, item{
+			ID:           id,
+			Name:         name,
+			Folder:       d.Folder,
+			Dir:          d.Dir,
+			Installed:    installed,
+			Enabled:      enabled,
+			Status:       devPluginStateName(d.State),
+			Error:        d.Err,
+			RuntimeError: rtErr,
+		})
+	}
+	return marshalPrettyJSON(map[string]any{
+		"dev_root": s.DevRoot(),
+		"count":    len(out),
+		"plugins":  out,
+	}), false
+}
+
+func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool) {
+	var args struct {
+		ID    string            `json:"id"`
+		Files map[string]string `json:"files"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return fmt.Sprintf("invalid arguments: %v", err), true
+	}
+
+	pluginID := strings.TrimSpace(args.ID)
+	if !pluginIDRe.MatchString(pluginID) {
+		return fmt.Sprintf("invalid plugin id %q: must match ^[a-z0-9][a-z0-9-]{1,47}$", pluginID), true
+	}
+	if len(args.Files) == 0 {
+		return "files map must not be empty", true
+	}
+
+	s := ms.sup
+	devRoot := s.DevRoot()
+	if err := os.MkdirAll(devRoot, 0o755); err != nil {
+		return fmt.Sprintf("failed to create dev root: %v", err), true
+	}
+
+	tmpDir, err := os.MkdirTemp(devRoot, ".mcp-install-*")
+	if err != nil {
+		return fmt.Sprintf("failed to create staging dir: %v", err), true
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.RemoveAll(tmpDir)
+		}
+	}()
+
+	root, err := os.OpenRoot(tmpDir)
+	if err != nil {
+		return fmt.Sprintf("failed to open staging dir: %v", err), true
+	}
+
+	keys := make([]string, 0, len(args.Files))
+	for k := range args.Files {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	var totalBytes int64
+	writtenFiles := make([]string, 0, len(keys))
+	for _, rel := range keys {
+		clean, err := SanitizePastedFilePath(rel)
+		if err != nil {
+			_ = root.Close()
+			return fmt.Sprintf("unsafe file path %q: %v", rel, err), true
+		}
+		data := []byte(args.Files[rel])
+		if int64(len(data)) > maxPackageFile {
+			_ = root.Close()
+			return fmt.Sprintf("file %q exceeds max size limit", clean), true
+		}
+		totalBytes += int64(len(data))
+		if totalBytes > maxPackageBytes {
+			_ = root.Close()
+			return "total plugin size exceeds max package limit", true
+		}
+		localPath, err := filepath.Localize(clean)
+		if err != nil {
+			_ = root.Close()
+			return fmt.Sprintf("invalid relative path %q: %v", clean, err), true
+		}
+		if dir := filepath.Dir(localPath); dir != "." {
+			if err := root.MkdirAll(dir, 0o755); err != nil {
+				_ = root.Close()
+				return fmt.Sprintf("mkdir %q failed: %v", dir, err), true
+			}
+		}
+		if err := writePackageFile(root, localPath, bytes.NewReader(data), int64(len(data)), 0o644); err != nil {
+			_ = root.Close()
+			return fmt.Sprintf("write %q failed: %v", clean, err), true
+		}
+		writtenFiles = append(writtenFiles, clean)
+	}
+	if err := root.Close(); err != nil {
+		return fmt.Sprintf("close staging dir failed: %v", err), true
+	}
+
+	// Validate candidate using local-dev lenient track before committing to apps-dev/<id>.
+	manifest, err := validateCandidateDirWithOptions(tmpDir, nil, true)
+	if err != nil {
+		return fmt.Sprintf("plugin validation failed: %v", err), true
+	}
+	if manifest.ID != pluginID {
+		return fmt.Sprintf("manifest.json id %q does not match requested id %q", manifest.ID, pluginID), true
+	}
+
+	// Attach unforgeable local-dev marker created exclusively by Block host.
+	if err := writeFileAtomic(filepath.Join(tmpDir, localTrackFile), []byte("v1:local\n"), 0o600); err != nil {
+		return fmt.Sprintf("failed to write local dev marker: %v", err), true
+	}
+
+	finalDir := filepath.Join(devRoot, pluginID)
+	backupDir := ""
+	if _, err := os.Lstat(finalDir); err == nil {
+		backupDir = filepath.Join(devRoot, fmt.Sprintf(".mcp-old-%s-%d", pluginID, os.Getpid()))
+		_ = os.RemoveAll(backupDir)
+		if err := os.Rename(finalDir, backupDir); err != nil {
+			return fmt.Sprintf("failed to replace existing dev dir %q: %v", pluginID, err), true
+		}
+	}
+	if err := os.Rename(tmpDir, finalDir); err != nil {
+		if backupDir != "" {
+			_ = os.Rename(backupDir, finalDir)
+		}
+		return fmt.Sprintf("failed to commit dev dir %q: %v", pluginID, err), true
+	}
+	cleanup = false
+	if backupDir != "" {
+		_ = os.RemoveAll(backupDir)
+	}
+
+	// Stage from apps-dev/<id> and check permission confirmation requirements.
+	staged, err := s.store.stageDevDirectory(finalDir)
+	if err != nil {
+		s.RefreshDevPluginsAsync()
+		return marshalPrettyJSON(map[string]any{
+			"ok":            false,
+			"id":            pluginID,
+			"dev_dir":       finalDir,
+			"written_files": writtenFiles,
+			"installed":     false,
+			"error":         err.Error(),
+		}), true
+	}
+
+	needsConfirm := staged.NeedsConfirmation() || (staged.IsUpdate && staged.SourceChanged)
+	if needsConfirm {
+		var sensitive []string
+		var prevPerms []Permission
+		if staged.Previous != nil {
+			prevPerms = staged.Previous.Permissions
+		}
+		for _, p := range AddedSensitivePermissions(prevPerms, staged.Manifest.Permissions) {
+			sensitive = append(sensitive, string(p))
+		}
+		sourceChanged := staged.IsUpdate && staged.SourceChanged
+		staged.Cleanup()
+		s.RefreshDevPluginsAsync()
+		s.notifyChanged()
+		return marshalPrettyJSON(map[string]any{
+			"ok":                            true,
+			"id":                            pluginID,
+			"dev_dir":                       finalDir,
+			"written_files":                 writtenFiles,
+			"installed":                     false,
+			"needs_permission_confirmation": true,
+			"sensitive_permissions":         sensitive,
+			"source_changed":                sourceChanged,
+			"warnings": []string{
+				"Plugin requests sensitive permissions or replaces a non-dev installation; Block never elevates permissions silently.",
+			},
+			"next_step": "Ask the user to open Block Settings -> App Store -> Import & Develop and click the plugin to confirm permissions and finish installation.",
+		}), false
+	}
+
+	var approved []Permission
+	if staged.Previous != nil {
+		approved = staged.Previous.Permissions
+	}
+	inst, commitErr := s.store.CommitStagedPlugin(staged, approved)
+	if commitErr != nil {
+		s.RefreshDevPluginsAsync()
+		return marshalPrettyJSON(map[string]any{
+			"ok":            false,
+			"id":            pluginID,
+			"dev_dir":       finalDir,
+			"written_files": writtenFiles,
+			"installed":     false,
+			"error":         commitErr.Error(),
+		}), true
+	}
+
+	installedList, _ := s.store.ListInstalled()
+	s.mu.Lock()
+	langSnap := s.applyInstalledLocked(inst, installedList)
+	langSeq := NextLanguageSyncSeq()
+	ignoredDirsChanged := s.refreshIgnoredDirsLocked()
+	s.mu.Unlock()
+
+	s.notifyIgnoredDirsChanged(ignoredDirsChanged)
+	SyncActiveLanguagesSeq(langSnap, langSeq)
+	s.warmupPluginAsync(inst.Manifest.ID)
+	if inst.Manifest.HasSurface(SurfaceSettingsPage) {
+		s.ReloadPluginViewAsync(inst.Manifest.ID)
+	}
+	s.RefreshDevPluginsAsync()
+	s.notifyMenubarChanged()
+	s.notifySystemEventSubscribersChanged()
+	s.notifyChanged()
+
+	return marshalPrettyJSON(map[string]any{
+		"ok":            true,
+		"id":            inst.Manifest.ID,
+		"version":       inst.Manifest.Version,
+		"dev_dir":       finalDir,
+		"install_dir":   inst.InstallDir,
+		"written_files": writtenFiles,
+		"installed":     true,
+		"enabled":       inst.Enabled,
+		"status":        "synced",
+	}), false
+}
+
+func (ms *mcpServer) toolGetPluginStatus(rawArgs json.RawMessage) (string, bool) {
+	var args struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return fmt.Sprintf("invalid arguments: %v", err), true
+	}
+	pluginID := strings.TrimSpace(args.ID)
+	if pluginID == "" {
+		return "id is required", true
+	}
+	return marshalPrettyJSON(ms.collectPluginStatus(pluginID)), false
+}
+
+func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
+	var args struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return fmt.Sprintf("invalid arguments: %v", err), true
+	}
+	pluginID := strings.TrimSpace(args.ID)
+	if pluginID == "" {
+		return "id is required", true
+	}
+
+	s := ms.sup
+	// Evict any running sandbox instance so the next call boots fresh code.
+	s.mu.Lock()
+	rt := s.runtimes[pluginID]
+	delete(s.runtimes, pluginID)
+	s.installEpoch[pluginID]++
+	s.deleteViewsForPluginLocked(pluginID)
+	s.mu.Unlock()
+	if rt != nil {
+		go func(r *Runtime) {
+			ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+			defer cancel()
+			r.Shutdown(ctx)
+		}(rt)
+	}
+	s.ClearWebViewErrors(pluginID)
+
+	// If the plugin is an already-installed dev plugin and apps-dev/<id> changed
+	// without escalating permissions, sync it synchronously.
+	syncNote := ""
+	devDir := filepath.Join(s.DevRoot(), pluginID)
+	if info, err := os.Lstat(devDir); err == nil && info.IsDir() {
+		if staged, err := s.store.stageDevDirectory(devDir); err == nil {
+			if staged.IsUpdate && !staged.SourceChanged && !staged.NeedsConfirmation() {
+				var approved []Permission
+				if staged.Previous != nil {
+					approved = staged.Previous.Permissions
+				}
+				if inst, commitErr := s.store.CommitStagedPlugin(staged, approved); commitErr == nil {
+					installedList, _ := s.store.ListInstalled()
+					s.mu.Lock()
+					langSnap := s.applyInstalledLocked(inst, installedList)
+					langSeq := NextLanguageSyncSeq()
+					ignoredDirsChanged := s.refreshIgnoredDirsLocked()
+					s.mu.Unlock()
+					s.notifyIgnoredDirsChanged(ignoredDirsChanged)
+					SyncActiveLanguagesSeq(langSnap, langSeq)
+					syncNote = "synced from apps-dev and reloaded"
+				} else {
+					syncNote = "dev sync failed: " + commitErr.Error()
+				}
+			} else {
+				staged.Cleanup()
+				if staged.NeedsConfirmation() || (staged.IsUpdate && staged.SourceChanged) {
+					syncNote = "pending native permission confirmation in Block App Store"
+				}
+			}
+		} else {
+			syncNote = "dev validation error: " + err.Error()
+		}
+	}
+
+	s.warmupPluginAsync(pluginID)
+	for _, app := range s.Installed() {
+		if app.Manifest.ID == pluginID && app.Manifest.HasSurface(SurfaceSettingsPage) {
+			s.ReloadPluginViewAsync(pluginID)
+			break
+		}
+	}
+	s.RefreshDevPluginsAsync()
+	s.notifyMenubarChanged()
+	s.notifySystemEventSubscribersChanged()
+	s.notifyChanged()
+
+	status := ms.collectPluginStatus(pluginID)
+	status["reloaded"] = true
+	if syncNote != "" {
+		status["reload_note"] = syncNote
+	}
+	return marshalPrettyJSON(status), false
+}
+
+func (ms *mcpServer) collectPluginStatus(pluginID string) map[string]any {
+	s := ms.sup
+	installedList := s.Installed()
+	installedByID := make(map[string]InstalledApp, len(installedList))
+	for _, app := range installedList {
+		installedByID[app.Manifest.ID] = app
+	}
+
+	app, installed := installedByID[pluginID]
+	devItems, _ := s.store.scanDevPlugins(installedByID)
+	var devMatch *DevPlugin
+	for i := range devItems {
+		if devItems[i].ID == pluginID || devItems[i].Folder == pluginID {
+			devMatch = &devItems[i]
+			break
+		}
+	}
+
+	// Validate manifest/entry in installed dir or dev dir.
+	manifestValid := false
+	manifestErr := ""
+	checkDir := ""
+	if devMatch != nil {
+		checkDir = devMatch.Dir
+	} else if installed {
+		checkDir = app.InstallDir
+	}
+	if checkDir != "" {
+		if _, err := validateCandidateDirWithOptions(checkDir, nil, true); err != nil {
+			manifestErr = err.Error()
+		} else {
+			manifestValid = true
+		}
+	}
+
+	s.mu.RLock()
+	_, rtRunning := s.runtimes[pluginID]
+	var viewErr string
+	for k, v := range s.views {
+		if k.pluginID == pluginID && v != nil && strings.TrimSpace(v.Error) != "" {
+			viewErr = strings.TrimSpace(v.Error)
+			break
+		}
+	}
+	var bgErrs []BackgroundError
+	if m := s.bgErrors[pluginID]; len(m) > 0 {
+		for _, e := range m {
+			bgErrs = append(bgErrs, e)
+		}
+	}
+	s.mu.RUnlock()
+
+	res := map[string]any{
+		"id":              pluginID,
+		"installed":       installed,
+		"enabled":         installed && app.Enabled,
+		"dev":             installed && app.Dev,
+		"runtime_running": rtRunning,
+		"manifest_valid":  manifestValid,
+		"webview_errors":  s.RecentWebViewErrors(pluginID),
+		"recent_logs":     ReadRecentLogTail(pluginID, 30, 4096),
+	}
+	if installed {
+		res["version"] = app.Manifest.Version
+		res["install_dir"] = app.InstallDir
+	}
+	if devMatch != nil {
+		res["dev_dir"] = devMatch.Dir
+		res["dev_state"] = devPluginStateName(devMatch.State)
+		if devMatch.Err != "" {
+			res["dev_error"] = devMatch.Err
+		}
+	}
+	if manifestErr != "" {
+		res["manifest_error"] = manifestErr
+	}
+	if viewErr != "" {
+		res["view_error"] = viewErr
+	}
+	if len(bgErrs) > 0 {
+		res["background_errors"] = bgErrs
+	}
+	return res
+}
+
+func (s *Supervisor) pluginLastError(pluginID string) string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for k, v := range s.views {
+		if k.pluginID == pluginID && v != nil && strings.TrimSpace(v.Error) != "" {
+			return strings.TrimSpace(v.Error)
+		}
+	}
+	if m := s.bgErrors[pluginID]; len(m) > 0 {
+		for _, e := range m {
+			if strings.TrimSpace(e.Detail) != "" {
+				return strings.TrimSpace(e.Detail)
+			}
+			if strings.TrimSpace(e.Label) != "" {
+				return strings.TrimSpace(e.Label)
+			}
+		}
+	}
+	return ""
+}
+
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeRPCResult(w http.ResponseWriter, id json.RawMessage, result any) {
+	writeJSONStatus(w, http.StatusOK, mcpRPCResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Result:  result,
+	})
+}
+
+func writeRPCError(w http.ResponseWriter, id json.RawMessage, code int, msg string) {
+	writeJSONStatus(w, http.StatusOK, mcpRPCResponse{
+		JSONRPC: "2.0",
+		ID:      id,
+		Error: &mcpRPCError{
+			Code:    code,
+			Message: msg,
+		},
+	})
+}
+
+func marshalPrettyJSON(v any) string {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Sprintf(`{"error":%q}`, err.Error())
+	}
+	return string(b)
+}
+
+func writeFileAtomic(dst string, data []byte, perm os.FileMode) error {
+	dir := filepath.Dir(dst)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".block-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}

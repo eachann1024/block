@@ -1,8 +1,26 @@
 /**
  * Offline self-contained AI plugin developer prompts.
  * Kept strictly byte-for-byte identical to `BuildAIPluginPrompt(locale, "")`
- * in `internal/plugins/ai_prompt.go` (App Store "✦ Create Plugin" button).
+ * and `BuildAIPluginPromptWithMCP(locale, "", info)` in `internal/plugins/`.
  */
+
+export const AI_PLUGIN_PROMPT_MCP_HEADER_ZH = `## 本机 Block MCP 已就绪（优先直连工作流）
+如果你已连接本机 "block" MCP 服务，请优先直接调用工具完成开发、直装与自检（无需让用户手动粘贴代码）：
+1. 按需调用 get_plugin_guide(topic)（可选 router / file_viewer / panel / command / host_api / manifest）查阅离线开发指南；
+2. 写完代码直接调用 install_dev_plugin(id, files) 写入 apps-dev/<id>/ 并热重载（涉及敏感权限时提示用户在 Block 弹窗确认）；
+3. 调用 get_plugin_status(id) 检查清单、运行态与 WebView 报错，有错自动修复并调用 reload_plugin(id)。
+若当前环境未连接 MCP（如网页版 AI），自动回退下方「粘贴代码安装」协议。
+
+`;
+
+export const AI_PLUGIN_PROMPT_MCP_HEADER_EN = `## Local Block MCP Ready (Preferred Workflow)
+If you have the local "block" MCP server connected, prefer calling its tools directly—no manual copy/paste needed:
+1. Call get_plugin_guide(topic) ("router"|"file_viewer"|"panel"|"command"|"host_api"|"manifest") when you need details.
+2. Call install_dev_plugin(id, files) to write files safely into apps-dev/<id>/ and hot-install/reload into Block (sensitive permissions still prompt natively in Block).
+3. Call get_plugin_status(id) to verify manifest/runtime/WebView errors; fix and call reload_plugin(id) if needed.
+If MCP is unavailable (e.g. web AI chat), fall back seamlessly to the paste-install protocol below.
+
+`;
 
 export const AI_PLUGIN_PROMPT_ZH = `你是 Block 插件助手。用户无 Git/Go/Node，严禁要求装工具或跑命令，直接输出可粘贴安装的完整代码。
 

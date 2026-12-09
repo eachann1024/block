@@ -78,9 +78,14 @@ func (c *Controller) hostVersionString() string {
 }
 
 // copyAIPluginPrompt copies the offline self-contained AI plugin prompt (with
-// optional prefillIdea) and reveals the dismissible single-line return bar.
+// optional prefillIdea and local MCP server details when running) and reveals
+// the dismissible single-line return bar.
 func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
-	prompt := plugins.BuildAIPluginPrompt(c.localeString(), prefillIdea)
+	var info plugins.MCPServerInfo
+	if c != nil && c.sup != nil {
+		info = c.sup.MCPServerInfo()
+	}
+	prompt := plugins.BuildAIPluginPromptWithMCP(c.localeString(), prefillIdea, info)
 	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
 	ok := c.writeClipboardWithRetry(ctx, title, prompt)
 	c.setStoreGuideVisible(true)
@@ -302,7 +307,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	}
 	bui.RichTooltip(c, btn, bui.TooltipSpec{
 		Rows: []bui.TooltipRow{{
-			Trigger: theme.Tr("点击复制 AI 提示词，发给任意 AI 即可制作插件", "Copy the AI prompt and paste it to any AI to build a plugin"),
+			Trigger: theme.Tr("复制 AI 提示词并打开引导，支持本机 MCP 直连或粘贴安装", "Copy AI prompt and open guide — works with local MCP or any web AI"),
 		}},
 	})
 	if btn.Clicked() {
@@ -334,7 +339,7 @@ func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
 
 	bar.Children(func() {
 		icons.Draw(c, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent))
-		ui.Text(c, theme.Tr("提示词已复制，粘贴给 AI 生成后 →", "Prompt copied — paste to any AI, then →")).
+		ui.Text(c, theme.Tr("提示词已复制，支持 MCP 直连或粘贴安装", "Prompt copied — connect via MCP or paste to install")).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 
@@ -342,7 +347,7 @@ func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
 		pasteIc := icons.Code
 		pasteBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 			ID:          "app-store-paste-install",
-			Label:       theme.Tr("粘贴代码安装", "Paste Code to Install"),
+			Label:       theme.Tr("粘贴安装", "Paste Install"),
 			Leading:     &pasteIc,
 			Style:       bui.ButtonAccentOutline,
 			CompactText: true,
@@ -359,7 +364,7 @@ func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
 			folderIc := icons.Folder
 			importBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 				ID:          "app-store-import-local",
-				Label:       theme.Tr("导入文件/目录", "Import File/Folder"),
+				Label:       theme.Tr("本地导入", "Import Local"),
 				Leading:     &folderIc,
 				Style:       bui.ButtonSecondary,
 				CompactText: true,
@@ -447,8 +452,8 @@ func renderStorePasteDialog(c *ui.Context, ctrl *Controller, installingID string
 			})
 
 			ui.Text(c, theme.Tr(
-				"直接粘贴 AI 完整回复（单文件 JS 或多文件代码块），或粘贴本地 .zip / 目录路径。",
-				"Paste a complete AI reply (single-file JS or multi-file blocks), or a local .zip / folder path.",
+				"粘贴 AI 回复的代码块，或本地 .zip / 插件目录路径。",
+				"Paste AI code blocks or a local .zip / plugin folder path.",
 			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
 
 			area := bui.TextArea(c, &ctrl.storePasteText, bui.TextAreaOptions{
@@ -589,8 +594,8 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 		body := bui.ModalBody(c, func() {
 			bui.ModalTitle(c, title)
 			ui.Text(c, theme.Tr(
-				"选择 .zip / .tar.gz 压缩包或插件目录，也可以直接将文件拖入此窗口或应用商店。",
-				"Choose a .zip / .tar.gz archive or a plugin folder, or drop it here or onto the App Store.",
+				"选择或拖入 .zip / .tar.gz 压缩包或插件目录。",
+				"Choose or drop a .zip / .tar.gz archive or plugin folder.",
 			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
 
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {

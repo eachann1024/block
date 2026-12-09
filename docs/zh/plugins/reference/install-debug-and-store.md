@@ -12,11 +12,20 @@
 
 ## 第一部分：零 Git 本地安装、用户调用与报错调试（主路径）
 
-### 1.1 四种本地安装方式（无需 Git / 命令行）
+### 1.1 五种本地安装方式（无需 Git / 命令行）
 
 入口全部位于 Block 桌面端 **「设置 → 应用商店」** 页头右侧控制组：**`[✦ 创建插件]`** 与紧邻的 **`[导入与开发]`** 菜单（`</>` 图标）：
 
-1. **方式 1 · 粘贴 AI 代码一键安装（推荐，0 文件操作）**：
+1. **方式 0 · 本机 MCP 直连任意桌面 AI（零粘贴闭环开发，推荐）**：
+   - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占自动顺延至 `27183..27192` 或随机空闲端口）运行标准 **Streamable HTTP MCP** 服务，严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`，防 DNS Rebinding）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；当前端点与密钥同步记录在 `<BlockAppData>/mcp-server.json`）。
+   - 在 **「✦ 创建插件」** 弹窗点击 **「一键连接 AI」**，Block 会自动检测本机已安装的常见 MCP 客户端（WorkBuddy `~/.workbuddy/mcp.json`、Cursor `~/.cursor/mcp.json`、Claude Desktop、Windsurf 等；仅当客户端配置目录已存在时写入，深度合并 `mcpServers.block` 绝不覆盖其他配置），并可一键复制标准 JSON 配置粘贴到任意支持 MCP 的 AI 客户端。
+   - **暴露的 5 个高内聚工具**：
+     - `get_plugin_guide(topic?)`：离线返回内置开发指南与最小模板（`router` / `file_viewer` / `panel` / `command` / `host_api` / `manifest`）；
+     - `list_dev_plugins()`：列出 `apps-dev/` 下全部本地开发插件的 ID、名称、启停、同步状态与错误；
+     - `install_dev_plugin(id, files)`：严格防路径穿越校验后原子写入 `apps-dev/<id>/`（由宿主附带不可伪造 `.block-local-dev` 标记），校验清单并热重载；若涉及敏感权限或替换商店版插件，**绝不静默提权**，而是提示用户在 Block 原生权限卡片确认；
+     - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
+     - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态。
+2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：
    - 点击页头 **「✦ 创建插件」**（或在搜索无结果空态点 **「用 AI 创建」**）自动复制离线自包含 AI 提示词；页头下方会展开可关闭的单行回城轻条：`提示词已复制，粘贴给 AI 生成后 → [粘贴代码安装] [导入文件/目录] [×]`。
    - 把提示词和需求发给任意 AI 后，直接复制 AI 的整段回复，点击 **「粘贴代码安装」**（或「导入与开发 → 粘贴 AI 代码安装…」）粘贴并点击 **「安装」**。
    - 内置 **4 级确定性解析器**自动拆盘落入 `<BlockAppData>/apps-dev/<id>/` 并安装：
