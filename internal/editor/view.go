@@ -60,6 +60,8 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	s.framePathHover = nil
 	s.frameTabChildFocused = false
 	s.frameCodeComposing = false
+	s.frameImageToolbarBlock = 0
+	s.frameDeferredMutations = s.frameDeferredMutations[:0]
 	if s.lastPressCmdIntact && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
 		s.lastPressCmdIntact = false
 	}
@@ -298,7 +300,11 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					nextHover := -1
 
 					renderIdx := func(i int) {
-						if frameMeta != nil && frameMeta[i].Hidden {
+						if s.doc == nil || i < 0 || i >= len(s.doc.Blocks) {
+							c.Invalidate()
+							return
+						}
+						if frameMeta != nil && i < len(frameMeta) && frameMeta[i].Hidden {
 							return
 						}
 						if handled, hov := s.renderInlineAIPreviewRow(c, i, readOnly); handled {
@@ -364,7 +370,11 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						pinned := s.collectPinnedVirtIndices(nBlocks)
 						cursor := 0
 						emitGap := func(lo, hi int) {
-							if hi <= lo {
+							curLen := len(s.doc.Blocks)
+							if hi > curLen {
+								hi = curLen
+							}
+							if hi <= lo || lo < 0 || lo >= curLen {
 								return
 							}
 							h := vi.rangeHeight(lo, hi)
@@ -397,7 +407,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						vi.debtFrom = visStart
 						vi.gapped = visStart > cursor && gapH > 0
 						vi.debtRoom = 0
-						if vi.gapped {
+						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
 							vi.debtRoom = gapH - vi.debt
 							ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID})).FillWidth().Height(vi.debtRoom)
 							cursor = visStart
@@ -437,6 +447,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					}
 				})
 				s.flushPendingBlockDrop(c)
+				s.flushDeferredFlowMutations(c)
 
 				// Bottom blank space: clicking creates/focuses a trailing paragraph; dragging box-selects blocks.
 				if !readOnly {
@@ -508,6 +519,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.renderTrailingAddOverlay(c, readOnly)
 		s.renderBoxSelectMarquee(c)
 		s.renderFindBar(c)
+		s.renderImageToolbarOverlay(c)
 		s.renderSelectionToolbar(c)
 		s.renderBlockMenuOverlay(c)
 		s.renderCodeLangMenuOverlay(c)
@@ -1041,7 +1053,9 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 								appUi.Probe(delBtn, "first-line-delete-badge")
 								if delBtn.Clicked() {
 									s.pressJustBegan = false
-									s.ConfirmFirstLineDelete()
+									s.deferFlowMutation(func() {
+										s.ConfirmFirstLineDelete()
+									})
 								}
 							} else if blankPara {
 								if showBlankAdd {
@@ -1077,10 +1091,17 @@ func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta
 									if addBtn.Clicked() {
 										s.pressJustBegan = false
 										if (addBtn.ClickModifiers()&ui.Alt) != 0 && !(idx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
-											s.pushUndo()
-											s.spliceBlocks(idx, idx, []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}})
-											s.FocusBlock(idx)
-											s.markDirty()
+											targetID := id
+											s.deferFlowMutation(func() {
+												targetIdx := s.blockIndexByID(targetID)
+												if targetIdx < 0 || (targetIdx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
+													return
+												}
+												s.pushUndo()
+												s.spliceBlocks(targetIdx, targetIdx, []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}})
+												s.FocusBlock(targetIdx)
+												s.markDirty()
+											})
 										} else {
 											s.FocusBlock(idx)
 											trigger := s.blockTextRectValue(id)
@@ -4599,10 +4620,45 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 		})
 	})
 
-	// Floating Image Toolbar rendered in Overlay above picBox so focus shifts 0px below.
+	// Defer Floating Image Toolbar rendering until after flow.Children finishes,
+	// because its delete button mutates s.doc.Blocks and would invalidate the block loop.
 	if isFocused && !readOnly && !dragging && !s.hasMultiBlockSelection() && !s.isMouseDragging() && !s.findOpen && s.inlineAI == nil {
-		s.renderImageToolbar(c, idx, b)
+		s.frameImageToolbarBlock = id
 	}
+}
+
+func (s *Session) deferFlowMutation(fn func()) {
+	if fn != nil {
+		s.frameDeferredMutations = append(s.frameDeferredMutations, fn)
+	}
+}
+
+func (s *Session) flushDeferredFlowMutations(c *ui.Context) {
+	if len(s.frameDeferredMutations) == 0 {
+		return
+	}
+	fns := make([]func(), len(s.frameDeferredMutations))
+	copy(fns, s.frameDeferredMutations)
+	s.frameDeferredMutations = s.frameDeferredMutations[:0]
+	for _, fn := range fns {
+		fn()
+	}
+	c.Invalidate()
+}
+
+func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
+	if s.frameImageToolbarBlock == 0 || s.doc == nil {
+		return
+	}
+	idx := s.blockIndexByID(s.frameImageToolbarBlock)
+	if idx < 0 || idx >= len(s.doc.Blocks) {
+		return
+	}
+	b := &s.doc.Blocks[idx]
+	if b.Kind != model.BlockImage {
+		return
+	}
+	s.renderImageToolbar(c, idx, b)
 }
 
 func (s *Session) overlayBounds(c *ui.Context) (minX, maxX, winW, winH float32) {
@@ -4719,9 +4775,9 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				Size: theme.HeightCompact, IconSize: theme.IconRow, Radius: iconButtonRadius, Danger: true,
 			})
 			if delBtn.Clicked() {
-				s.imagePopBlock = 0
-				s.imagePopKind = ""
+				s.closeTransientOverlays()
 				s.deleteBlock(idx)
+				c.Invalidate()
 			}
 		})
 	})

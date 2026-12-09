@@ -5500,6 +5500,17 @@ func (s *Session) deleteBlock(idx int) {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
+	deletedID := s.doc.Blocks[idx].ID
+	if s.imgResizeBlock == deletedID {
+		s.imgResizeBlock = 0
+	}
+	if s.imagePopBlock == deletedID {
+		s.imagePopBlock = 0
+		s.imagePopKind = ""
+	}
+	if s.frameImageToolbarBlock == deletedID {
+		s.frameImageToolbarBlock = 0
+	}
 	s.pushUndo()
 	if len(s.doc.Blocks) == 1 {
 		s.doc.Blocks[0] = model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}

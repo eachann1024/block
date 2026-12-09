@@ -360,6 +360,8 @@ type Session struct {
 	calloutMenuIndex int
 
 	// Image block UI
+	frameImageToolbarBlock model.BlockID
+	frameDeferredMutations []func()
 	imagePopBlock          model.BlockID
 	imagePopKind           string // "", "more", "alt", "size", "crop"
 	imageAltDraft          string
