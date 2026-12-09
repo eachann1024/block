@@ -102,15 +102,33 @@ func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) boo
 	return ok
 }
 
-func (c *Controller) openPasteDialog() {
-	c.storeFilterOpen = false
-	c.storeDevMenuOpen = false
-	c.storeLinkDialogOpen = false
-	c.storeLocalImportOpen = false
-	c.closeCreatePluginVideo()
-	c.storePasteError = ""
-	c.storePasteDialogOpen = true
-	c.storePasteFocusPending = true
+// startCreatePluginFlow routes "Create Plugin" either directly to Block's
+// built-in AI panel when ready, or to the minimal AI setup / external AI guide.
+func (c *Controller) startCreatePluginFlow(ctx *ui.Context, prefillIdea string) bool {
+	if c == nil {
+		return false
+	}
+	c.closeStoreMenus()
+	hooks := c.aiCreatorHooks()
+	if hooks.IsReady != nil && hooks.IsReady() && hooks.OpenCreator != nil {
+		hooks.OpenCreator(prefillIdea)
+		return true
+	}
+	c.storeCreateAIIdea = prefillIdea
+	c.storePromptCopiedAt = time.Time{}
+	c.storeCreateAIGuideOpen = true
+	if ctx != nil {
+		ctx.Invalidate()
+	}
+	return true
+}
+
+// DismissCreatePluginGuide closes the create-plugin AI guide modal if open.
+func (c *Controller) DismissCreatePluginGuide() {
+	if c == nil {
+		return
+	}
+	c.storeCreateAIGuideOpen = false
 }
 
 func (c *Controller) openLocalImportEntry() {
@@ -241,77 +259,31 @@ func (c *Controller) handleStoreDroppedFiles(paths []string) {
 }
 
 // renderStoreCreatePluginButton draws the restrained Ocean Paper "✦ Create Plugin"
-// header button. Clicking immediately copies the 2.6–3.0 KB self-contained AI
-// prompt without opening a modal, switches to a fixed-width success state for 2s,
-// and reveals the single-line return bar below the header.
+// header button. Clicking opens Block's AI panel directly when ready, or opens
+// the minimal AI enable/configure guide modal.
 func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	vpW, _ := c.Size()
 	narrow := vpW > 0 && vpW < 860
-	locale := ctrl.localeString()
-
 	enLabel := "Create Plugin"
 	if narrow {
 		enLabel = "Create"
 	}
-	idleLabel := theme.Tr("创建插件", enLabel)
-
-	copied := false
-	if !ctrl.storePromptCopiedAt.IsZero() && !testing.Testing() {
-		if rem := storePromptCopiedHold - c.Now().Sub(ctrl.storePromptCopiedAt); rem > 0 {
-			copied = true
-			c.After(rem)
-		} else {
-			ctrl.storePromptCopiedAt = time.Time{}
-		}
-	}
-
-	if ctrl.storeCreateBtnLocale != locale || ctrl.storeCreateBtnNarrow != narrow {
-		ctrl.storeCreateBtnLocale = locale
-		ctrl.storeCreateBtnNarrow = narrow
-		ctrl.storeCreateBtnMinW = 0
-	}
-	minW := ctrl.storeCreateBtnMinW
-	if minW <= 0 {
-		// Measure idle label plus leading icon, gap, and horizontal padding so the
-		// first click to "Copied" already holds its exact width with zero jitter.
-		textW, _ := c.MeasureText(0, ui.Span{Text: idleLabel, Size: theme.FontBody, Weight: theme.WeightControl})
-		minW = textW + theme.IconAction + theme.Space6 + theme.Space12*2
-	}
-
-	label := idleLabel
-	style := bui.ButtonAccentOutline
+	label := theme.Tr("创建插件", enLabel)
 	leading := icons.Sparkles
-	if copied {
-		label = theme.Tr("已复制", "Copied")
-		style = bui.ButtonSuccess
-		leading = icons.Check
-	}
-
 	zeroShrink := float32(0)
+
 	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:                 "app-store-create-plugin",
 		Label:              label,
-		AccessibilityLabel: theme.Tr("创建插件：复制 AI 提示词", "Create Plugin: copy AI prompt"),
+		AccessibilityLabel: theme.Tr("创建插件", "Create Plugin"),
 		Leading:            &leading,
-		Style:              style,
+		Style:              bui.ButtonAccentOutline,
 		Height:             theme.HeightControl,
-		MinWidth:           minW,
 		PaddingX:           theme.Space12,
 		Shrink:             &zeroShrink,
 	})
-	if !copied {
-		if b := btn.Bounds(); b.W > ctrl.storeCreateBtnMinW {
-			ctrl.storeCreateBtnMinW = b.W
-		}
-	}
-	bui.RichTooltip(c, btn, bui.TooltipSpec{
-		Rows: []bui.TooltipRow{{
-			Trigger: theme.Tr("复制 AI 提示词并打开引导，本机 AI 可自动直连，网页版 AI 可粘贴安装", "Copy AI prompt and open guide — local AI connects directly, web AI can paste to install"),
-		}},
-	})
+	bui.Tooltip(c, btn, theme.Tr("打开 AI 面板直接创建并安装插件", "Open AI panel to create and install a plugin"))
 	if btn.Clicked() {
-		ctrl.storeFilterOpen = false
-		ctrl.storeDevMenuOpen = false
 		ctrl.startCreatePluginFlow(c, "")
 	}
 }
@@ -340,163 +312,103 @@ func renderStoreDropOverlay(c *ui.Context) {
 		})
 }
 
-// renderStorePasteDialog draws the minimal modal for pasting full AI replies,
-// single-file JS, multi-file blocks, or local archive/folder paths.
-func renderStorePasteDialog(c *ui.Context, ctrl *Controller, installingID string) {
-	if !ctrl.storePasteDialogOpen {
+// renderStoreCreateAIGuideDialog presents a minimal Ocean Paper modal when built-in
+// AI is disabled or unconfigured, letting the user enable/configure AI or copy
+// the prompt for an external local AI.
+func renderStoreCreateAIGuideDialog(c *ui.Context, ctrl *Controller) {
+	if ctrl == nil || !ctrl.storeCreateAIGuideOpen {
 		return
 	}
 	pal := theme.Ocean()
-	title := theme.Tr("粘贴 AI 代码安装", "Paste AI Code to Install")
+	hooks := ctrl.aiCreatorHooks()
+	enabled := hooks.IsEnabled != nil && hooks.IsEnabled()
+	canQuickEnable := hooks.CanQuickEnable != nil && hooks.CanQuickEnable() && hooks.QuickEnableOpen != nil
 
-	bui.Dialog(c, "app-store-paste-dialog", title, &ctrl.storePasteDialogOpen, bui.ModalLayout{
-		Width:    theme.EmptyStateWidth,
+	title := theme.Tr("启用 AI 以创建插件", "Enable AI to Create Plugins")
+	if enabled {
+		title = theme.Tr("配置 AI 以创建插件", "Configure AI to Create Plugins")
+	}
+
+	now := c.Now()
+	if now.IsZero() {
+		now = time.Now()
+	}
+	copied := false
+	if !ctrl.storePromptCopiedAt.IsZero() && !testing.Testing() {
+		if rem := storeErrCopiedHold - now.Sub(ctrl.storePromptCopiedAt); rem > 0 {
+			copied = true
+			c.After(rem)
+		} else {
+			ctrl.storePromptCopiedAt = time.Time{}
+		}
+	}
+
+	bui.Dialog(c, "app-store-create-ai-guide-dialog", title, &ctrl.storeCreateAIGuideOpen, bui.ModalLayout{
+		Width:    theme.ModalDefaultWidth,
 		Centered: true,
 		NoScroll: true,
 	}, func() {
 		bui.ModalBody(c, func() {
-			ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-				bui.ModalTitle(c, title)
-				copyIc := icons.Copy
-				readBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:          "app-store-paste-read-clipboard",
-					Label:       theme.Tr("从剪贴板读取", "Read Clipboard"),
-					Leading:     &copyIc,
-					Style:       bui.ButtonSecondary,
-					CompactText: true,
-					Height:      theme.HeightCompact,
-					PaddingX:    theme.Space10,
-				})
-				if readBtn.Clicked() {
-					if clip := c.Services().ReadClipboard(); strings.TrimSpace(clip) != "" {
-						ctrl.storePasteText = clip
-						ctrl.storePasteError = ""
-						c.Invalidate()
-					}
-				}
-			})
-
+			bui.ModalTitle(c, title)
 			ui.Text(c, theme.Tr(
-				"粘贴 AI 回复的代码块，或本地 .zip / 插件目录路径。",
-				"Paste AI code blocks or a local .zip / plugin folder path.",
+				"开启内置 AI 可直接生成并安装插件，也可复制给本机外部 AI 自动完成。",
+				"Enable built-in AI to build and install plugins directly, or copy for a local external AI.",
 			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
 
-			area := bui.TextArea(c, &ctrl.storePasteText, bui.TextAreaOptions{
-				ID:          "app-store-paste-input",
-				Label:       theme.Tr("插件代码或路径", "Plugin code or path"),
-				Placeholder: theme.Tr("在此粘贴 AI 输出的全部内容…", "Paste the full AI response here…"),
-				Height:      theme.StoreHeroHeight,
-			}).FillWidth().MinWidth(0)
-			if ctrl.storePasteFocusPending {
-				area.Focus()
-				ctrl.storePasteFocusPending = false
-			}
-			if area.Changed() && ctrl.storePasteError != "" {
-				ctrl.storePasteError = ""
-			}
-
-			if errMsg := strings.TrimSpace(ctrl.storePasteError); errMsg != "" {
-				fmtCopied := !ctrl.storePasteFmtCopiedAt.IsZero() && !testing.Testing() &&
-					c.Now().Sub(ctrl.storePasteFmtCopiedAt) < storeErrCopiedHold
-				if fmtCopied {
-					c.After(storeErrCopiedHold - c.Now().Sub(ctrl.storePasteFmtCopiedAt))
-				}
-				errCopied := !ctrl.storePasteErrCopiedAt.IsZero() && !testing.Testing() &&
-					c.Now().Sub(ctrl.storePasteErrCopiedAt) < storeErrCopiedHold
-				if errCopied {
-					c.After(storeErrCopiedHold - c.Now().Sub(ctrl.storePasteErrCopiedAt))
-				}
-				ui.Column(c.Key("app-store-paste-error")).FillWidth().MinWidth(0).
-					Padding(theme.Space10, theme.Space12).Gap(theme.Space8).
-					Radius(theme.RadiusMD).Background(pal.DangerSurface).Border(1, pal.Danger).Children(func() {
-					ui.Text(c, errMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.Danger).MinWidth(0)
-					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Children(func() {
-						fmtLbl := theme.Tr("复制格式提示给 AI", "Copy Format Hint for AI")
-						fmtIc := icons.Copy
-						if fmtCopied {
-							fmtLbl = theme.Tr("已复制格式提示", "Format Hint Copied")
-							fmtIc = icons.Check
-						}
-						fmtBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "app-store-paste-copy-format",
-							Label:       fmtLbl,
-							Leading:     &fmtIc,
-							Style:       bui.ButtonSecondary,
-							CompactText: true,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space10,
-						})
-						if fmtBtn.Clicked() {
-							hint := plugins.BuildAIFormatFixPrompt(ctrl.localeString())
-							if ctrl.writeClipboardWithRetry(c, theme.Tr("复制格式提示", "Copy format hint"), hint) {
-								ctrl.storePasteFmtCopiedAt = c.Now()
-								c.After(storeErrCopiedHold)
-							}
-						}
-
-						errLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
-						errIc := icons.Sparkles
-						if errCopied {
-							errLbl = theme.Tr("已复制报错", "Error Copied")
-							errIc = icons.Check
-						}
-						errBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-							ID:          "app-store-paste-copy-error",
-							Label:       errLbl,
-							Leading:     &errIc,
-							Style:       bui.ButtonSecondary,
-							CompactText: true,
-							Height:      theme.HeightCompact,
-							PaddingX:    theme.Space10,
-						})
-						if errBtn.Clicked() {
-							if ctrl.copyErrorReportForAI(c, "", "", title, errMsg, "") {
-								ctrl.storePasteErrCopiedAt = c.Now()
-								c.After(storeErrCopiedHold)
-							}
-						}
-					})
-				})
-			}
-
-			busy := installingID == "__dev__" || installingID == "__manual__"
-			disabled := (installingID != "" && !busy) || strings.TrimSpace(ctrl.storePasteText) == ""
-
 			bui.ModalFooter(c, func() {
-				cancelBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:    "app-store-paste-cancel",
-					Label: theme.Tr("取消", "Cancel"),
-					Style: bui.ButtonModalCancel,
+				copyLbl := theme.Tr("复制给外部 AI", "Copy for External AI")
+				copyIc := icons.Copy
+				copyStyle := bui.ButtonSecondary
+				if copied {
+					copyLbl = theme.Tr("已复制", "Copied")
+					copyIc = icons.Check
+					copyStyle = bui.ButtonSuccess
+				}
+				copyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:      "app-store-create-ai-guide-copy",
+					Label:   copyLbl,
+					Leading: &copyIc,
+					Style:   copyStyle,
 				})
-				if cancelBtn.Clicked() {
-					ctrl.storePasteDialogOpen = false
-					ctrl.storePasteError = ""
+				if copyBtn.Clicked() {
+					if ctrl.copyAIPluginPrompt(c, ctrl.storeCreateAIIdea) {
+						ctrl.storePromptCopiedAt = now
+						if !testing.Testing() {
+							c.After(storeErrCopiedHold)
+						}
+					}
 				}
 
-				installIc := icons.Download
-				installBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:       "app-store-paste-submit",
-					Label:    theme.Tr("安装", "Install"),
-					Leading:  &installIc,
-					Style:    bui.ButtonPrimary,
-					Disabled: disabled,
-					Loading:  busy,
-				})
-				if installBtn.Clicked() && !disabled && !busy {
-					raw := ctrl.storePasteText
-					if ctrl.RequestPasteInstall(raw, func(pluginID string) {
-						ctrl.clearPluginState(pluginID)
-						if ctrl.sup != nil {
-							ctrl.sup.OpenPluginSettings(pluginID)
+				if canQuickEnable {
+					primaryIc := icons.Sparkles
+					primaryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:      "app-store-create-ai-guide-enable",
+						Label:   theme.Tr("启用并创建", "Enable & Create"),
+						Leading: &primaryIc,
+						Style:   bui.ButtonPrimary,
+					})
+					if primaryBtn.Clicked() {
+						idea := ctrl.storeCreateAIIdea
+						ctrl.storeCreateAIGuideOpen = false
+						hooks.QuickEnableOpen(idea)
+					}
+				} else {
+					primaryIc := icons.ArrowRight
+					primaryLbl := theme.Tr("前往启用 AI", "Open AI Settings")
+					if enabled {
+						primaryLbl = theme.Tr("前往配置 AI", "Open AI Settings")
+					}
+					primaryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:      "app-store-create-ai-guide-settings",
+						Label:   primaryLbl,
+						Leading: &primaryIc,
+						Style:   bui.ButtonPrimary,
+					})
+					if primaryBtn.Clicked() {
+						ctrl.storeCreateAIGuideOpen = false
+						if hooks.OpenAISettings != nil {
+							hooks.OpenAISettings()
 						}
-					}, func(errMsg string) {
-						ctrl.storePasteError = errMsg
-						c.Invalidate()
-					}) {
-						ctrl.storePasteDialogOpen = false
-						ctrl.storePasteText = ""
-						ctrl.storePasteError = ""
 					}
 				}
 			})

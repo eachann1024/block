@@ -50,9 +50,8 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 	}
 
 	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
-	renderStoreCreateVideoOverlay(c, ctrl)
+	renderStoreCreateAIGuideDialog(c, ctrl)
 	renderStoreLinkDialog(c, ctrl, installingID)
-	renderStorePasteDialog(c, ctrl, installingID)
 	renderStoreLocalImportDialog(c, ctrl, installingID)
 	renderStoreDevErrorDialog(c, ctrl)
 	renderStoreClipboardFallbackDialog(c, ctrl)
@@ -106,25 +105,12 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		items = append(items, bui.MenuItemSpec{Separator: true})
 	}
 
-	codeIc := icons.Code
 	folderIc := icons.Folder
 	downloadIc := icons.Download
 	sparklesIc := icons.Sparkles
 	plusIc := icons.Plus
 	folderRevealIc := icons.FolderReveal
 	docsIc := icons.FileBook
-
-	items = append(items,
-		bui.MenuItemSpec{
-			ID:       "app-store-dev-paste",
-			Label:    theme.Tr("粘贴代码安装…", "Paste Code to Install…"),
-			Icon:     &codeIc,
-			Disabled: busy,
-			OnClick: func() {
-				ctrl.openPasteDialog()
-			},
-		},
-	)
 
 	if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
 		items = append(items, bui.MenuItemSpec{
@@ -153,7 +139,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		bui.MenuItemSpec{Separator: true},
 		bui.MenuItemSpec{
 			ID:    "app-store-dev-copy-prompt",
-			Label: theme.Tr("复制 AI 提示词", "Copy AI Prompt"),
+			Label: theme.Tr("复制外部 AI 提示词", "Copy External AI Prompt"),
 			Icon:  &sparklesIc,
 			OnClick: func() {
 				ctrl.storeDevMenuOpen = false

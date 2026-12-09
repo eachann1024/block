@@ -44,17 +44,20 @@ func usesMCPBridge(kind model.BackendKind) bool {
 	return kind == model.BackendClaude || kind == model.BackendCodex || kind == model.BackendAgy || isACPAgent(kind)
 }
 
-func blockMCPToolNames(webSearch bool) []string {
+func blockMCPToolNames(webSearch, pluginMode bool) []string {
 	names := []string{"loadSkill", "listNotebooks", "listPages", "searchNotes", "readPage", "executeBatchPlan"}
 	if webSearch {
 		names = append(names, "webSearch", "webFetch")
+	}
+	if pluginMode {
+		names = append(names, pluginMCPToolNames...)
 	}
 	return names
 }
 
 // acpLaunch returns the arguments and extra environment for one turn. dir is the
 // per-turn temp directory, which is also the working directory when isolated.
-func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch bool) (args, env []string, err error) {
+func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch, pluginMode bool) (args, env []string, err error) {
 	agent := acpAgents[kind]
 	args = append(args, agent.args...)
 	if kind == model.BackendCodeBuddy {
@@ -68,7 +71,7 @@ func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch bool) 
 		return nil, nil, fmt.Errorf(theme.Tr("%s 无法关闭本机工具，请在设置中允许本机工具，或切换 Agent。",
 			"%s cannot run without local tools. Allow local tools in Settings or switch agents."), kind.DisplayName())
 	}
-	tools := blockMCPToolNames(webSearch)
+	tools := blockMCPToolNames(webSearch, pluginMode)
 	withPrefix := func(prefix string) string {
 		names := make([]string, len(tools))
 		for i, name := range tools {

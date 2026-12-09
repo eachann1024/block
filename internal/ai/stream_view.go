@@ -25,25 +25,28 @@ type mdPaletteKey struct {
 }
 
 type cachedMsgEntry struct {
-	role       string
-	content    string
-	toolCallID string
-	procLen    int
-	srcLen     int
-	attLen     int
-	planStatus string
-	qSubmitted bool
-	appDec     model.ApprovalDecision
-	appFailed  bool
-	appErr     string
-	msg        model.ChatMessage
+	role          string
+	content       string
+	toolCallID    string
+	procLen       int
+	srcLen        int
+	attLen        int
+	planStatus    string
+	qSubmitted    bool
+	appDec        model.ApprovalDecision
+	appFailed     bool
+	appErr        string
+	hasPluginCard bool
+	pluginCard    model.PluginInstallCard
+	msg           model.ChatMessage
 }
 
 type cachedTurnCard struct {
-	msgIdx   int
-	plan     *model.BatchPlan
-	question *model.QuestionCard
-	approval *model.ApprovalCard
+	msgIdx     int
+	plan       *model.BatchPlan
+	question   *model.QuestionCard
+	approval   *model.ApprovalCard
+	pluginCard *model.PluginInstallCard
 }
 
 type cachedReply struct {
@@ -187,6 +190,10 @@ func cloneSingleMessage(m model.ChatMessage) model.ChatMessage {
 		a := *m.Approval
 		cp.Approval = &a
 	}
+	if m.PluginCard != nil {
+		pc := *m.PluginCard
+		cp.PluginCard = &pc
+	}
 	return cp
 }
 
@@ -214,7 +221,15 @@ func msgFingerprintMatches(cached cachedMsgEntry, m model.ChatMessage) bool {
 		appFailed = m.Approval.Failed
 		appErr = m.Approval.ErrorText
 	}
-	return cached.appDec == appDec && cached.appFailed == appFailed && cached.appErr == appErr
+	if cached.appDec != appDec || cached.appFailed != appFailed || cached.appErr != appErr {
+		return false
+	}
+	hasPluginCard := m.PluginCard != nil
+	var pluginCard model.PluginInstallCard
+	if m.PluginCard != nil {
+		pluginCard = *m.PluginCard
+	}
+	return cached.hasPluginCard == hasPluginCard && cached.pluginCard == pluginCard
 }
 
 func makeCachedMsgEntry(m model.ChatMessage) cachedMsgEntry {
@@ -231,19 +246,26 @@ func makeCachedMsgEntry(m model.ChatMessage) cachedMsgEntry {
 		appFailed = m.Approval.Failed
 		appErr = m.Approval.ErrorText
 	}
+	hasPluginCard := m.PluginCard != nil
+	var pluginCard model.PluginInstallCard
+	if m.PluginCard != nil {
+		pluginCard = *m.PluginCard
+	}
 	return cachedMsgEntry{
-		role:       m.Role,
-		content:    m.Content,
-		toolCallID: m.ToolCallID,
-		procLen:    len(m.Process),
-		srcLen:     len(m.Sources),
-		attLen:     len(m.Attachments),
-		planStatus: planSt,
-		qSubmitted: qSub,
-		appDec:     appDec,
-		appFailed:  appFailed,
-		appErr:     appErr,
-		msg:        cloneSingleMessage(m),
+		role:          m.Role,
+		content:       m.Content,
+		toolCallID:    m.ToolCallID,
+		procLen:       len(m.Process),
+		srcLen:        len(m.Sources),
+		attLen:        len(m.Attachments),
+		planStatus:    planSt,
+		qSubmitted:    qSub,
+		appDec:        appDec,
+		appFailed:     appFailed,
+		appErr:        appErr,
+		hasPluginCard: hasPluginCard,
+		pluginCard:    pluginCard,
+		msg:           cloneSingleMessage(m),
 	}
 }
 
@@ -363,13 +385,28 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 			if m.Role == "turn_outcome" {
 				ct.outcome = m.Content
 			}
-			if m.Plan != nil || m.Question != nil || m.Approval != nil {
-				ct.cards = append(ct.cards, cachedTurnCard{
-					msgIdx:   idx,
-					plan:     m.Plan,
-					question: m.Question,
-					approval: m.Approval,
-				})
+			if m.Plan != nil || m.Question != nil || m.Approval != nil || m.PluginCard != nil {
+				card := cachedTurnCard{
+					msgIdx:     idx,
+					plan:       m.Plan,
+					question:   m.Question,
+					approval:   m.Approval,
+					pluginCard: m.PluginCard,
+				}
+				replacedPlugin := false
+				if m.PluginCard != nil && m.Plan == nil && m.Question == nil && m.Approval == nil {
+					for ci := range ct.cards {
+						if ct.cards[ci].pluginCard != nil && ct.cards[ci].pluginCard.PluginID == m.PluginCard.PluginID &&
+							ct.cards[ci].plan == nil && ct.cards[ci].question == nil && ct.cards[ci].approval == nil {
+							ct.cards[ci] = card
+							replacedPlugin = true
+							break
+						}
+					}
+				}
+				if !replacedPlugin {
+					ct.cards = append(ct.cards, card)
+				}
 				if m.Plan != nil && m.Plan.Status == "pending" {
 					ct.hasPendingPlan = true
 					ct.hasInteractive = true
@@ -423,6 +460,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 	prevConvID := c.streamCache.convID
 	found := c.findConvLocked(c.currentID)
 	hasConv := found != nil
+	pluginMode := c.isCurrentPluginModeLocked()
 	c.streamCache.syncLocked(found)
 	turns := c.streamCache.turns
 	turnHeights := c.streamCache.turnHeights
@@ -589,7 +627,11 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 			}
 			outer.Children(func() {
 				if !hasConv || (len(turns) == 0 && !streaming) {
-					c.renderEmptySuggestions(cUI, pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
+					if pluginMode {
+						c.renderPluginEmptyState(cUI, pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
+					} else {
+						c.renderEmptySuggestions(cUI, pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
+					}
 					return
 				}
 
@@ -667,6 +709,9 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 									}
 									if card.approval != nil {
 										c.renderApprovalCard(cUI, pal, m, convID, card.msgIdx, card.approval)
+									}
+									if card.pluginCard != nil {
+										c.renderPluginCard(cUI, pal, m, convID, card.msgIdx, card.pluginCard)
 									}
 								}
 							}

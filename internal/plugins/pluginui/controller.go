@@ -17,69 +17,66 @@ import (
 
 var _ modals.PluginSettingsHost = (*Controller)(nil)
 
+// AICreatorHooks wires the App Store's "Create Plugin" flow to Block's built-in AI panel.
+type AICreatorHooks struct {
+	IsEnabled       func() bool
+	IsReady         func() bool
+	CanQuickEnable  func() bool
+	OpenCreator     func(prefillIdea string)
+	QuickEnableOpen func(prefillIdea string)
+	OpenAISettings  func()
+}
+
 // Controller bridges Block's Settings UI with the App Store catalog and installed plugin Supervisor.
 type Controller struct {
 	sup         *plugins.Supervisor
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
-	mu                         sync.Mutex
-	storeQuery                 string
-	storeSource                string
-	storeSort                  string
-	storeFilterOpen            bool
-	storeFilterAnchor          ui.Rect
-	storeFilterCursor          int
-	storeDevMenuOpen           bool
-	storeDevMenuAnchor         ui.Rect
-	storeDevMenuCursor         int
-	storeMenuFocusPending      bool
-	storeLinkDialogOpen        bool
-	storeLinkFocusPending      bool
-	storeSearchFocused         bool
-	storePromptCopiedAt        time.Time
-	storeCreateBtnMinW         float32
-	storeCreateBtnLocale       string
-	storeCreateBtnNarrow       bool
-	storeCreateVideoOpen       bool
-	storeCreateVideoIdea       string
-	storeCreateVideoRecopiedAt time.Time
-	storeCreateVideo           *createVideoPlayerState
-	storeMCPClients            []plugins.MCPClientStatus
-	storeMCPConnectedAt        time.Time
-	storeMCPConnectNotice      string
-	storeErrorCopiedAt         time.Time
-	storePasteDialogOpen       bool
-	storePasteFocusPending     bool
-	storePasteText             string
-	storePasteError            string
-	storePasteFmtCopiedAt      time.Time
-	storePasteErrCopiedAt      time.Time
-	storeLocalImportOpen       bool
-	storeDevErrDialogOpen      bool
-	storeDevErrPlugin          plugins.DevPlugin
-	storeDevErrCopiedAt        time.Time
-	storeClipFallbackOpen      bool
-	storeClipFallbackTitle     string
-	storeClipFallbackText      string
-	storeClipRetryAt           time.Time
-	storeCategory              plugins.Category
-	storeBaseSnap              *storeBaseSnapshot
-	storeViewSnap              *storeViewSnapshot
-	storeHeroIndex             int
-	storeHeroDir               int
-	storeHeroLastSwitch        time.Time
-	storeHeroElapsed           time.Duration
-	storeHeroPaused            bool
-	storeWasUpdating           map[string]bool
-	storeUpdateDoneAt          map[string]time.Time
-	storeBatchWasUpdating      bool
-	storeBatchDoneAt           time.Time
-	storeArtMu                 sync.Mutex
-	storeArt                   map[storeArtKey]*ui.SVG
-	onSuggestPlugin            func(category plugins.Category)
-	onOpenStore                func()
-	isStoreVisibleFn           func() bool
+	mu                     sync.Mutex
+	storeQuery             string
+	storeSource            string
+	storeSort              string
+	storeFilterOpen        bool
+	storeFilterAnchor      ui.Rect
+	storeFilterCursor      int
+	storeDevMenuOpen       bool
+	storeDevMenuAnchor     ui.Rect
+	storeDevMenuCursor     int
+	storeMenuFocusPending  bool
+	storeLinkDialogOpen    bool
+	storeLinkFocusPending  bool
+	storeSearchFocused     bool
+	storePromptCopiedAt    time.Time
+	storeCreateAIGuideOpen bool
+	storeCreateAIIdea      string
+	storeErrorCopiedAt     time.Time
+	storeLocalImportOpen   bool
+	storeDevErrDialogOpen  bool
+	storeDevErrPlugin      plugins.DevPlugin
+	storeDevErrCopiedAt    time.Time
+	storeClipFallbackOpen  bool
+	storeClipFallbackTitle string
+	storeClipFallbackText  string
+	storeClipRetryAt       time.Time
+	storeCategory          plugins.Category
+	storeBaseSnap          *storeBaseSnapshot
+	storeViewSnap          *storeViewSnapshot
+	storeHeroIndex         int
+	storeHeroDir           int
+	storeHeroLastSwitch    time.Time
+	storeHeroElapsed       time.Duration
+	storeHeroPaused        bool
+	storeWasUpdating       map[string]bool
+	storeUpdateDoneAt      map[string]time.Time
+	storeBatchWasUpdating  bool
+	storeBatchDoneAt       time.Time
+	storeArtMu             sync.Mutex
+	storeArt               map[storeArtKey]*ui.SVG
+	aiHooks                AICreatorHooks
+	onSuggestPlugin        func(category plugins.Category)
+	onOpenStore            func()
+	isStoreVisibleFn       func() bool
 	nextPromptID               uint64
 	permQueue                  []pendingPermissionPrompt
 	manualSpec                 string
@@ -197,14 +194,10 @@ func (c *Controller) StoreListing(tab string) bool {
 	return c.sup != nil && modals.IsStoreTab(tab) && !c.storeDetailOpen()
 }
 
-// IsStoreLightboxOpen reports whether the App Store README full-window media
-// lightbox or the Create Plugin video guide overlay is open.
+// IsStoreLightboxOpen reports whether the App Store README full-window media lightbox is open.
 func (c *Controller) IsStoreLightboxOpen() bool {
 	if c == nil {
 		return false
-	}
-	if c.storeCreateVideoOpen {
-		return true
 	}
 	c.mu.Lock()
 	preview := c.storeReadme
@@ -216,11 +209,10 @@ func (c *Controller) closeStoreMenus() {
 	c.storeFilterOpen = false
 	c.storeDevMenuOpen = false
 	c.storeLinkDialogOpen = false
-	c.storePasteDialogOpen = false
 	c.storeLocalImportOpen = false
 	c.storeDevErrDialogOpen = false
 	c.storeClipFallbackOpen = false
-	c.closeCreatePluginVideo()
+	c.storeCreateAIGuideOpen = false
 }
 
 // InstalledCount returns the number of installed plugins that provide a Settings page.
@@ -635,6 +627,27 @@ func (c *Controller) setStoreCategory(v plugins.Category) {
 	c.mu.Lock()
 	c.storeCategory = v
 	c.mu.Unlock()
+}
+
+// SetAICreatorHooks registers callbacks that inspect AI availability and route
+// plugin creation either directly to the AI panel or to AI setup.
+func (c *Controller) SetAICreatorHooks(hooks AICreatorHooks) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.aiHooks = hooks
+	c.mu.Unlock()
+}
+
+func (c *Controller) aiCreatorHooks() AICreatorHooks {
+	if c == nil {
+		return AICreatorHooks{}
+	}
+	c.mu.Lock()
+	hooks := c.aiHooks
+	c.mu.Unlock()
+	return hooks
 }
 
 // SetOnSuggestPlugin registers the host callback triggered by the "Suggest a plugin"

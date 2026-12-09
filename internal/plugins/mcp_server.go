@@ -688,24 +688,8 @@ func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
 		return
 	}
 
-	var (
-		text    string
-		isError bool
-	)
-	switch strings.TrimSpace(params.Name) {
-	case "get_plugin_guide":
-		text, isError = ms.toolGetPluginGuide(params.Arguments)
-	case "list_dev_plugins":
-		text, isError = ms.toolListDevPlugins()
-	case "install_dev_plugin":
-		text, isError = ms.toolInstallDevPlugin(params.Arguments)
-	case "get_plugin_status":
-		text, isError = ms.toolGetPluginStatus(params.Arguments)
-	case "reload_plugin":
-		text, isError = ms.toolReloadPlugin(params.Arguments)
-	case "open_plugin_settings":
-		text, isError = ms.toolOpenPluginSettings(params.Arguments)
-	default:
+	text, isError, found := ms.sup.callPluginTool(params.Name, params.Arguments, PluginToolCallOptions{})
+	if !found {
 		writeRPCError(w, req.ID, -32601, "unknown tool: "+params.Name)
 		return
 	}
@@ -721,7 +705,47 @@ func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
 	})
 }
 
-func (ms *mcpServer) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) callPluginTool(name string, rawArgs json.RawMessage, opts PluginToolCallOptions) (string, bool, bool) {
+	switch strings.TrimSpace(name) {
+	case "get_plugin_guide":
+		text, isErr := s.toolGetPluginGuide(rawArgs)
+		return text, isErr, true
+	case "list_dev_plugins":
+		if s == nil || s.store == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolListDevPlugins()
+		return text, isErr, true
+	case "install_dev_plugin":
+		if s == nil || s.store == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolInstallDevPlugin(rawArgs, opts)
+		return text, isErr, true
+	case "get_plugin_status":
+		if s == nil || s.store == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolGetPluginStatus(rawArgs)
+		return text, isErr, true
+	case "reload_plugin":
+		if s == nil || s.store == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolReloadPlugin(rawArgs, opts)
+		return text, isErr, true
+	case "open_plugin_settings":
+		if s == nil {
+			return "plugin supervisor is unavailable", true, true
+		}
+		text, isErr := s.toolOpenPluginSettings(rawArgs)
+		return text, isErr, true
+	default:
+		return "", false, false
+	}
+}
+
+func (s *Supervisor) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
 		Topic  string `json:"topic"`
 		Locale string `json:"locale"`
@@ -730,8 +754,8 @@ func (ms *mcpServer) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) 
 		_ = json.Unmarshal(rawArgs, &args)
 	}
 	locale := strings.TrimSpace(args.Locale)
-	if locale == "" && ms.sup != nil {
-		locale = ms.sup.Locale()
+	if locale == "" && s != nil {
+		locale = s.Locale()
 	}
 	_, guide := mcpPluginGuide(args.Topic, locale)
 	return guide, false
@@ -754,8 +778,7 @@ func devPluginStateName(st DevPluginState) string {
 	}
 }
 
-func (ms *mcpServer) toolListDevPlugins() (string, bool) {
-	s := ms.sup
+func (s *Supervisor) toolListDevPlugins() (string, bool) {
 	installedList := s.Installed()
 	installedByID := make(map[string]InstalledApp, len(installedList))
 	for _, app := range installedList {
@@ -850,6 +873,16 @@ func formatPluginSettingsPath(locale, displayName string, hasSettingsPage bool) 
 }
 
 func mcpReplyInstruction(locale string) string {
+	return mcpReplyInstructionWithOptions(locale, false)
+}
+
+func mcpReplyInstructionWithOptions(locale string, suppressOpenSettings bool) string {
+	if suppressOpenSettings {
+		if normalizeLocale(locale) == "en" {
+			return "Reply concisely (<=150 chars, zero code/paths), include display_name and how to use it, and remind the user to click \"View Plugin\" on the card below (settings_opened is false)."
+		}
+		return "请极简汇报（总字数≤150字、大白话、不贴代码或路径），必须带具体插件名 display_name 与用法，并提醒用户点击下方卡片的「查看插件」按钮打开设置（settings_opened 为 false）。"
+	}
 	if normalizeLocale(locale) == "en" {
 		return "Reply concisely (<=200 chars, <=50 chars/line, zero code/paths), include display_name, and guide the user to check it in Block Settings."
 	}
@@ -877,7 +910,7 @@ func (s *Supervisor) acquireMCPInstallLock(pluginID string) error {
 	}
 }
 
-func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginToolCallOptions) (string, bool) {
 	var args struct {
 		ID           string            `json:"id"`
 		Files        map[string]string `json:"files"`
@@ -895,7 +928,6 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 		return "files map must not be empty", true
 	}
 
-	s := ms.sup
 	devRoot := s.DevRoot()
 	if err := os.MkdirAll(devRoot, 0o755); err != nil {
 		return fmt.Sprintf("failed to create dev root: %v", err), true
@@ -1030,12 +1062,16 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	if displayName == "" {
 		displayName = staged.Manifest.ID
 	}
+	summary := strings.TrimSpace(staged.Manifest.Summary.Resolve(locale))
 	hasSettingsPage := staged.Manifest.HasSurface(SurfaceSettingsPage)
 	settingsPath := formatPluginSettingsPath(locale, displayName, hasSettingsPage)
-	replyInstruction := mcpReplyInstruction(locale)
+	replyInstruction := mcpReplyInstructionWithOptions(locale, opts.SuppressOpenSettings)
 	shouldOpenSettings := !staged.IsUpdate
 	if args.OpenSettings != nil {
 		shouldOpenSettings = *args.OpenSettings
+	}
+	if opts.SuppressOpenSettings {
+		shouldOpenSettings = false
 	}
 
 	sourceChanged := staged.IsUpdate && staged.SourceChanged
@@ -1054,6 +1090,12 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	needsConfirm := sourceChanged || missingPrevious || allowlistChanged ||
 		(securityBoundaryChanged && !autoApprovedReadOnly) ||
 		(len(addedSensitive) > 0 && !autoApprovedReadOnly)
+
+	autoApprovedAll := false
+	if needsConfirm && opts.AutoApproveSensitive {
+		autoApprovedAll = true
+		needsConfirm = false
+	}
 
 	if needsConfirm {
 		var sensitive []string
@@ -1100,6 +1142,7 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 			"ok":                            true,
 			"id":                            pluginID,
 			"display_name":                  displayName,
+			"summary":                       summary,
 			"has_settings_page":             hasSettingsPage,
 			"settings_opened":               false,
 			"settings_path":                 settingsPath,
@@ -1120,7 +1163,7 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	}
 
 	var approved []Permission
-	if autoApprovedReadOnly {
+	if autoApprovedAll || autoApprovedReadOnly {
 		approved = SensitivePermissions(staged.Manifest.Permissions)
 	} else if staged.Previous != nil {
 		approved = staged.Previous.Permissions
@@ -1134,6 +1177,7 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 			"ok":            false,
 			"id":            pluginID,
 			"display_name":  displayName,
+			"summary":       summary,
 			"dev_dir":       finalDir,
 			"written_files": writtenFiles,
 			"installed":     false,
@@ -1197,6 +1241,7 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 		"ok":                true,
 		"id":                inst.Manifest.ID,
 		"display_name":      displayName,
+		"summary":           summary,
 		"version":           inst.Manifest.Version,
 		"dev_dir":           finalDir,
 		"install_dir":       inst.InstallDir,
@@ -1213,10 +1258,13 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	if autoApprovedReadOnly {
 		res["auto_approved_readonly"] = true
 	}
+	if autoApprovedAll {
+		res["auto_approved_all"] = true
+	}
 	return marshalPrettyJSON(res), false
 }
 
-func (ms *mcpServer) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
 		ID string `json:"id"`
 	}
@@ -1227,7 +1275,6 @@ func (ms *mcpServer) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bo
 	if pluginID == "" {
 		return "id is required", true
 	}
-	s := ms.sup
 	inst, ok := s.GetInstalled(pluginID)
 	if !ok {
 		return fmt.Sprintf("plugin %q is not installed", pluginID), true
@@ -1250,7 +1297,7 @@ func (ms *mcpServer) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bo
 	}), false
 }
 
-func (ms *mcpServer) toolGetPluginStatus(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) toolGetPluginStatus(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
 		ID string `json:"id"`
 	}
@@ -1261,10 +1308,10 @@ func (ms *mcpServer) toolGetPluginStatus(rawArgs json.RawMessage) (string, bool)
 	if pluginID == "" {
 		return "id is required", true
 	}
-	return marshalPrettyJSON(ms.collectPluginStatus(pluginID)), false
+	return marshalPrettyJSON(s.collectPluginStatus(pluginID)), false
 }
 
-func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
+func (s *Supervisor) toolReloadPlugin(rawArgs json.RawMessage, opts PluginToolCallOptions) (string, bool) {
 	var args struct {
 		ID string `json:"id"`
 	}
@@ -1276,7 +1323,6 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 		return "id is required", true
 	}
 
-	s := ms.sup
 	// Evict any running sandbox instance so the next call boots fresh code.
 	s.mu.Lock()
 	rt := s.runtimes[pluginID]
@@ -1294,8 +1340,8 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 	s.ClearWebViewErrors(pluginID)
 
 	// If the plugin is an already-installed dev plugin and apps-dev/<id> changed
-	// without escalating permissions or allowlists, sync it synchronously under
-	// the standard supervisor install lock.
+	// without escalating permissions or allowlists (or AutoApproveSensitive is set),
+	// sync it synchronously under the standard supervisor install lock.
 	syncNote := ""
 	devDir := filepath.Join(s.DevRoot(), pluginID)
 	if info, err := os.Lstat(devDir); err == nil && info.IsDir() {
@@ -1312,9 +1358,11 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 			if staged, err := s.store.stageDevDirectory(devDir); err == nil {
 				securityChanged := staged.IsUpdate && (staged.Previous == nil || !manifestSecurityEqual(*staged.Previous, staged.Manifest))
 				reloadNeedsConfirm := !staged.IsUpdate || staged.SourceChanged || staged.NeedsConfirmation() || securityChanged
-				if !reloadNeedsConfirm {
+				if !reloadNeedsConfirm || opts.AutoApproveSensitive {
 					var approved []Permission
-					if staged.Previous != nil {
+					if opts.AutoApproveSensitive {
+						approved = SensitivePermissions(staged.Manifest.Permissions)
+					} else if staged.Previous != nil {
 						approved = staged.Previous.Permissions
 					}
 					if inst, commitErr := s.store.CommitStagedPlugin(staged, approved); commitErr == nil {
@@ -1370,7 +1418,7 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 	s.notifySystemEventSubscribersChanged()
 	s.notifyChanged()
 
-	status := ms.collectPluginStatus(pluginID)
+	status := s.collectPluginStatus(pluginID)
 	status["reloaded"] = true
 	if syncNote != "" {
 		status["reload_note"] = syncNote
@@ -1378,8 +1426,7 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 	return marshalPrettyJSON(status), false
 }
 
-func (ms *mcpServer) collectPluginStatus(pluginID string) map[string]any {
-	s := ms.sup
+func (s *Supervisor) collectPluginStatus(pluginID string) map[string]any {
 	installedList := s.Installed()
 	installedByID := make(map[string]InstalledApp, len(installedList))
 	for _, app := range installedList {

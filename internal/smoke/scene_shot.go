@@ -453,6 +453,24 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		}
 	case "store":
 		ws.OpenSettings(modals.TabAppStore)
+	case "store-create-guide":
+		ws.OpenSettings(modals.TabAppStore)
+		tt.Frame()
+		tt.Advance(80 * time.Millisecond)
+		tt.Frame()
+		if err := clickTarget(tt, "app-store-create-plugin"); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Frame()
+		tt.Advance(120 * time.Millisecond)
+	case "ai-plugin":
+		ws.AI().SeedPluginPreview(false)
+		tt.Frame()
+		tt.Advance(120 * time.Millisecond)
+	case "ai-plugin-done":
+		ws.AI().SeedPluginPreview(true)
+		tt.Frame()
+		tt.Advance(120 * time.Millisecond)
 	case "export", "export-ai":
 		if !ws.OpenExportStage() {
 			return SceneShotResult{}, fmt.Errorf("OpenExportStage returned false for scene %q", scene)

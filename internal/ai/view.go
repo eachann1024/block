@@ -159,9 +159,12 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 
 func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32) {
 	c.mu.RLock()
+	pluginMode := c.isCurrentPluginModeLocked()
 	title := theme.Tr("新会话", "New Chat")
 	if conv := c.findConvLocked(c.currentID); conv != nil {
 		title = displayConversationTitle(*conv)
+	} else if pluginMode {
+		title = theme.Tr("创建插件", "Create Plugin")
 	}
 	histOpen := c.historyOpen
 	c.mu.RUnlock()
@@ -284,6 +287,9 @@ func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fulls
 		}
 		if fullscreen {
 			titleSize, titleLine = theme.FontTitle, theme.LineTitle/theme.FontTitle
+		}
+		if pluginMode {
+			icons.Draw(cUI, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
 		}
 		titleEl := ui.Text(cUI, title).
 			FontSize(titleSize).
@@ -448,10 +454,13 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 						bui.Probe(row, rowID)
 						row.Children(func() {
 							convTitle := displayConversationTitle(conv)
-							selBtn := ui.ButtonBase(cUI.Key("sel-" + rowID)).Grow(1).MinWidth(0).FillHeight().
+							selBtn := ui.ButtonBase(cUI.Key("sel-" + rowID)).Grow(1).MinWidth(0).FillHeight().Gap(theme.Space6).
 								AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(convTitle)
 							selBtn.Children(func() {
-								ui.Text(cUI, convTitle).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine().Ellipsis("…")
+								if conv.Mode == model.ConvModePlugin {
+									icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Shrink(0)
+								}
+								ui.Text(cUI, convTitle).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
 							})
 							if selBtn.Clicked() {
 								c.SelectConversation(convID)
@@ -552,6 +561,7 @@ func (c *Controller) deleteConversation(id uint64) {
 		c.clearStreamRedrawLocked()
 		c.clearActivePlanLocked()
 		c.currentID = 0
+		c.draftPluginMode = false
 		c.draftText = ""
 		c.draftRefs = nil
 		c.draftSkills = nil

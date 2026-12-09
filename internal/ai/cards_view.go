@@ -13,6 +13,99 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func (c *Controller) renderPluginCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, cardModel *model.PluginInstallCard) {
+	if cardModel == nil {
+		return
+	}
+	c.mu.RLock()
+	bridge := c.pluginBridge
+	c.mu.RUnlock()
+
+	pluginID := strings.TrimSpace(cardModel.PluginID)
+	displayName := strings.TrimSpace(cardModel.DisplayName)
+	summary := strings.TrimSpace(cardModel.Summary)
+	installed := cardModel.Installed
+	awaiting := cardModel.AwaitingConfirm
+	if bridge != nil && pluginID != "" {
+		live := bridge.PluginCardState(pluginID)
+		if strings.TrimSpace(live.DisplayName) != "" {
+			displayName = strings.TrimSpace(live.DisplayName)
+		}
+		if strings.TrimSpace(live.Summary) != "" {
+			summary = strings.TrimSpace(live.Summary)
+		}
+		if live.Installed {
+			installed = true
+			awaiting = false
+		}
+	}
+	if displayName == "" {
+		displayName = pluginID
+	}
+
+	statusLabel := theme.Tr("已准备", "Ready")
+	statusCol := pal.TextSecondary
+	if installed {
+		statusLabel = theme.Tr("已安装", "Installed")
+		statusCol = pal.Success
+	} else if awaiting {
+		statusLabel = theme.Tr("待确认", "Pending")
+		statusCol = pal.Accent
+	}
+
+	cardID := fmt.Sprintf("plugin-card-%d-%d-%s", convID, msgIdx, pluginID)
+	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).
+		Clip().
+		Transition(probeSafeTransition(bui.CascadeItemTransition(msgIdx, false)))
+	if theme.GlassShellEnabled() {
+		bui.GroupCardSurface(card)
+	} else {
+		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, pal.Hairline)
+	}
+	bui.Probe(card, "ai-plugin-card")
+
+	card.Children(func() {
+		ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			icons.Draw(cUI, icons.Package, theme.IconRow, pal.DuoIconColors(pal.Accent)).Shrink(0)
+			ui.Text(cUI, displayName).
+				FontSize(m.font).
+				FontWeight(theme.WeightTitle).
+				TextColor(pal.Text).
+				Grow(1).
+				MinWidth(0).
+				SingleLine().
+				Ellipsis("…")
+			ui.Text(cUI, statusLabel).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).
+				TextColor(statusCol).
+				SingleLine().
+				Shrink(0)
+		})
+
+		if summary != "" {
+			ui.Text(cUI, summary).
+				FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).
+				FillWidth().
+				MinWidth(0).
+				SingleLine().
+				Ellipsis("…")
+		}
+
+		ui.Row(cUI).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			openIc := icons.ArrowRight
+			disabled := bridge == nil || pluginID == ""
+			btn := bui.ActionButton(cUI, fmt.Sprintf("plugin-card-open-%d", msgIdx), theme.Tr("查看插件", "View Plugin"), &openIc, bui.ButtonAccentOutline, disabled)
+			if btn.Clicked() && !disabled {
+				bridge.OpenPluginSettings(pluginID)
+			}
+		})
+	})
+}
+
 func (c *Controller) renderPlanCard(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, plan *model.BatchPlan) {
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
 	card := ui.Column(cUI.Key(cardID)).FillWidth().Padding(theme.Space12).Gap(theme.Space8).

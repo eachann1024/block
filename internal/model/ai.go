@@ -214,25 +214,37 @@ type ApprovalCard struct {
 	ErrorText string           `json:"errorText,omitempty"`
 }
 
+const ConvModePlugin = "plugin"
+
+type PluginInstallCard struct {
+	PluginID        string `json:"pluginId"`
+	DisplayName     string `json:"displayName"`
+	Summary         string `json:"summary,omitempty"`
+	Installed       bool   `json:"installed"`
+	AwaitingConfirm bool   `json:"awaitingConfirm,omitempty"`
+	HasSettingsPage bool   `json:"hasSettingsPage,omitempty"`
+}
+
 type ChatMessage struct {
-	Role                string          `json:"role"` // "user", "assistant", "tool"
-	Content             string          `json:"content"`
-	Context             string          `json:"context,omitempty"`
-	ToolCalls           json.RawMessage `json:"tool_calls,omitempty"`
-	ToolCallID          string          `json:"tool_call_id,omitempty"`
-	Plan                *BatchPlan      `json:"plan,omitempty"`
-	Process             []ProcessStep   `json:"process,omitempty"`
-	Sources             []SourceNote    `json:"sources,omitempty"`
-	Question            *QuestionCard   `json:"question,omitempty"`
-	Approval            *ApprovalCard   `json:"approval,omitempty"`
-	DurationMs          int64           `json:"durationMs,omitempty"`
-	Refs                []string        `json:"refs,omitempty"`
-	Skills              []string        `json:"skills,omitempty"`
-	ActivePage          string          `json:"active_page,omitempty"`
-	Attachments         []Attachment    `json:"attachments,omitempty"`
-	AttachmentsSeparate bool            `json:"attachmentsSeparate,omitempty"`
-	Error               string          `json:"error,omitempty"`
-	NeedSetting         bool            `json:"needSetting,omitempty"`
+	Role                string             `json:"role"` // "user", "assistant", "tool"
+	Content             string             `json:"content"`
+	Context             string             `json:"context,omitempty"`
+	ToolCalls           json.RawMessage    `json:"tool_calls,omitempty"`
+	ToolCallID          string             `json:"tool_call_id,omitempty"`
+	Plan                *BatchPlan         `json:"plan,omitempty"`
+	Process             []ProcessStep      `json:"process,omitempty"`
+	Sources             []SourceNote       `json:"sources,omitempty"`
+	Question            *QuestionCard      `json:"question,omitempty"`
+	Approval            *ApprovalCard      `json:"approval,omitempty"`
+	PluginCard          *PluginInstallCard `json:"pluginCard,omitempty"`
+	DurationMs          int64              `json:"durationMs,omitempty"`
+	Refs                []string           `json:"refs,omitempty"`
+	Skills              []string           `json:"skills,omitempty"`
+	ActivePage          string             `json:"active_page,omitempty"`
+	Attachments         []Attachment       `json:"attachments,omitempty"`
+	AttachmentsSeparate bool               `json:"attachmentsSeparate,omitempty"`
+	Error               string             `json:"error,omitempty"`
+	NeedSetting         bool               `json:"needSetting,omitempty"`
 }
 
 // Attachment is a file or image the user pasted into the AI composer. Path is
@@ -256,6 +268,7 @@ func (a Attachment) IsImage() bool {
 type Conversation struct {
 	ID              uint64        `json:"id"`
 	Title           string        `json:"title"`
+	Mode            string        `json:"mode,omitempty"`
 	Notebook        string        `json:"notebook,omitempty"`
 	OriginPage      string        `json:"origin_page,omitempty"`
 	Messages        []ChatMessage `json:"messages"`

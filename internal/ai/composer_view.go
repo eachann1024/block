@@ -553,9 +553,14 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	streaming := c.isConvStreamingLocked(c.currentID)
 	busy := streaming || c.hasPendingQuestionLocked()
 	hasConv := c.currentID != 0
+	pluginMode := c.isCurrentPluginModeLocked()
+	isDraftPlugin := c.currentID == 0 && c.draftPluginMode
 	backend := c.selectedBackendLocked()
 	provider := resolveProviderExecutionConfig(c.providerCfg)
 	nativeTools := supportsCLI(backend) && c.backendsCfg.Adapters[string(backend)].AllowsNativeTools()
+	if pluginMode {
+		nativeTools = true
+	}
 	host := c.host
 	selectEnd := c.composerSelectEnd
 	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
@@ -569,7 +574,13 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	}
 
 	ph := theme.Tr("向 AI 提问，/ 技能，@ 文件", "Ask AI, / skills, @ files")
-	if hasConv {
+	if pluginMode {
+		if hasConv {
+			ph = theme.Tr("继续调整这个插件…", "Refine this plugin…")
+		} else {
+			ph = theme.Tr("描述你想做的插件，支持粘贴或拖入截图…", "Describe the plugin, or drop a screenshot…")
+		}
+	} else if hasConv {
 		ph = theme.Tr("继续追问…", "Ask a follow-up…")
 	}
 
@@ -599,6 +610,39 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 		applyComposerStreamingRim(shell, pal, streaming)
 		var chipOrActionPressed bool
 		shell.Children(func() {
+			if pluginMode {
+				modeRow := ui.Row(cUI.Key("ai-plugin-mode-bar")).FillWidth().AlignItems(ui.Center).Gap(theme.Space4)
+				bui.Probe(modeRow, "ai-plugin-mode-bar")
+				modeRow.Children(func() {
+					icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Shrink(0)
+					ui.Text(cUI, theme.Tr("插件模式", "Plugin mode")).
+						FontSize(theme.FontSmall).
+						FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).
+						TextColor(pal.Accent).
+						SingleLine().
+						Shrink(0)
+					if isDraftPlugin {
+						exitBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
+							ID:       "ai-plugin-mode-exit",
+							Label:    theme.Tr("退出插件模式", "Exit plugin mode"),
+							Tooltip:  theme.Tr("退出插件模式", "Exit plugin mode"),
+							Size:     theme.HeightMicro - theme.Space4,
+							IconSize: theme.IconMicro,
+							Radius:   theme.RadiusXS,
+						}).Shrink(0)
+						if exitBtn.Clicked() {
+							c.mu.Lock()
+							c.draftPluginMode = false
+							c.mu.Unlock()
+							c.requestRedraw()
+						}
+					}
+				})
+				if modeRow.PressedInside() {
+					chipOrActionPressed = true
+				}
+			}
 			if dragOver {
 				dropRadius := theme.RadiusSM
 				if theme.GlassShellEnabled() {
@@ -808,18 +852,23 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						canSend := strings.TrimSpace(draft) != "" || len(atts) > 0
 						dest := backend.DisplayName()
 						scope := theme.Tr("发送聊天文字与附件", "Sends chat text and attachments")
-						switch backend {
-						case model.BackendBuiltin:
-							dest = endpointHostLabel(provider.BaseURL)
-							if dest == "" {
-								dest = backend.DisplayName()
+						if pluginMode {
+							scope = theme.Tr("使用无沙箱本机与 Block 插件工具自动构建并安装", "Uses unsandboxed local and Block plugin tools to build and install")
+						} else {
+							switch backend {
+							case model.BackendBuiltin:
+								scope = theme.Tr("发送聊天文字、附件、当前页名称与本轮笔记工具结果", "Sends chat text, attachments, the current page name, and this turn’s notebook tool results")
+							default:
+								if !usesMCPBridge(backend) {
+									break
+								}
+								scope = theme.Tr("发送聊天文字、附件与本轮笔记工具结果", "Sends chat text, attachments, and this turn’s notebook tool results")
 							}
-							scope = theme.Tr("发送聊天文字、附件、当前页名称与本轮笔记工具结果", "Sends chat text, attachments, the current page name, and this turn’s notebook tool results")
-						default:
-							if !usesMCPBridge(backend) {
-								break
+						}
+						if backend == model.BackendBuiltin {
+							if hostLbl := endpointHostLabel(provider.BaseURL); hostLbl != "" {
+								dest = hostLbl
 							}
-							scope = theme.Tr("发送聊天文字、附件与本轮笔记工具结果", "Sends chat text, attachments, and this turn’s notebook tool results")
 						}
 						sendTip := bui.TooltipSpec{
 							Placement: bui.TooltipAbove,
@@ -841,7 +890,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 								},
 							},
 						}
-						if notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
+						if !pluginMode && notebook != "" && (backend == model.BackendBuiltin || usesMCPBridge(backend)) {
 							label := fmt.Sprintf(theme.Tr("Block 笔记工具可读取「%s」内已保存的 Markdown", "Block’s note tools may read saved Markdown in %s"), notebook)
 							sendTip.Rows = append(sendTip.Rows, bui.TooltipRow{Detail: label})
 						}

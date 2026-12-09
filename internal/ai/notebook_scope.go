@@ -33,6 +33,7 @@ type assistantTurn struct {
 	cfg              model.AIProviderConfig
 	thinking         string
 	nativeTools      bool
+	pluginMode       bool
 	deepUI           bool
 	webSearch        bool
 	attachmentImages []map[string]any

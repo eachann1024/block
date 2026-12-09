@@ -518,6 +518,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.pluginsUI.SetIsStoreVisible(func() bool {
 		return w.modals != nil && w.modals.IsStoreVisible()
 	})
+	w.wirePluginAICreator()
 	w.quick = modals.NewQuickNoteController(actualDir, w, codec)
 	w.searchWin = modals.NewSearchWindowController(w)
 

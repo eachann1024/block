@@ -137,10 +137,12 @@ type Controller struct {
 	providerError error
 	backendsCfg   model.AIBackendsConfig
 
-	convs          []model.Conversation
-	currentID      uint64
-	activeNotebook string
-	notebookStates map[string]model.NotebookSessionState
+	convs           []model.Conversation
+	currentID       uint64
+	activeNotebook  string
+	notebookStates  map[string]model.NotebookSessionState
+	pluginBridge    PluginToolBridge
+	draftPluginMode bool
 
 	draftText        string
 	draftRefs        []string
@@ -1848,6 +1850,7 @@ func (c *Controller) NewConversation() {
 	delete(c.tabDrafts, 0)
 	delete(c.runs, 0)
 	c.currentID = 0
+	c.draftPluginMode = false
 	c.scrollToBottom = false
 	c.scrollToBottomForce = false
 	c.draftText = ""
@@ -1914,6 +1917,7 @@ func (c *Controller) rotateIdleConversationLocked() {
 	c.clearActivePlanLocked()
 	delete(c.runs, 0)
 	c.currentID = 0
+	c.draftPluginMode = false
 	c.scrollToBottom = false
 	c.scrollToBottomForce = false
 	c.pickIndex = 0
@@ -2216,8 +2220,16 @@ func (c *Controller) SendPrompt(text string) {
 	refs := append([]string(nil), c.draftRefs...)
 	skills := append([]string(nil), c.draftSkills...)
 	atts := append([]model.Attachment(nil), c.draftAttachments...)
+	existingConv := c.findConvLocked(c.currentID)
+	pluginMode := c.draftPluginMode
+	if existingConv != nil {
+		pluginMode = existingConv.Mode == model.ConvModePlugin
+	}
 	opt := c.backendsCfg.Adapters[string(backend)]
 	nativeTools := supportsCLI(backend) && opt.AllowsNativeTools()
+	if pluginMode {
+		nativeTools = true
+	}
 	attachmentText, images, err := c.prepareAttachments(atts, backend == model.BackendBuiltin, nativeTools)
 	if err != nil {
 		c.setTurnErrorLocked(c.currentID, err.Error(), false)
@@ -2230,7 +2242,6 @@ func (c *Controller) SendPrompt(text string) {
 		cp := *c.draftSelection
 		sel = &cp
 	}
-	existingConv := c.findConvLocked(c.currentID)
 	var scope notebookScope
 	if existingConv != nil && existingConv.Notebook != "" {
 		scope = scopeForNotebook(c.host, existingConv.Notebook)
@@ -2407,10 +2418,12 @@ func (c *Controller) SendPrompt(text string) {
 		ctx, cancel := context.WithCancel(context.Background())
 		c.streamSerial++
 		conv := c.findConvLocked(convID)
+		turnPluginMode := conv != nil && conv.Mode == model.ConvModePlugin
+		turnNativeTools := nativeTools || turnPluginMode
 		turn = &assistantTurn{
 			ctx: ctx, cancel: cancel, notebookScope: scope, convID: convID, serial: c.streamSerial,
 			cfg: resolveProviderExecutionConfig(c.providerCfg), thinking: c.backendThinkingLocked(backend),
-			nativeTools: nativeTools, attachmentImages: images, deepUI: c.deepAI, webSearch: c.webSearch,
+			nativeTools: turnNativeTools, pluginMode: turnPluginMode, attachmentImages: images, deepUI: c.deepAI, webSearch: c.webSearch,
 			userIndex: st.sentDraft.MessageIndex, historyEnd: len(conv.Messages), questionIndex: -1,
 		}
 		if backend != model.BackendBuiltin {
@@ -2509,9 +2522,15 @@ func (c *Controller) pushMessageLocked(msg model.ChatMessage) {
 			id++
 		}
 		title := conversationTitleFromMessage(msg)
+		mode := ""
+		if c.draftPluginMode {
+			mode = model.ConvModePlugin
+			c.draftPluginMode = false
+		}
 		conv := model.Conversation{
 			ID:        id,
 			Title:     title,
+			Mode:      mode,
 			Notebook:  c.activeNotebook,
 			Backend:   c.selectedBackendLocked(),
 			CreatedAt: nowMs,
@@ -3220,6 +3239,10 @@ func cloneConversation(conv model.Conversation) model.Conversation {
 					}
 				}
 				cp.Messages[i].Plan = &p
+			}
+			if m.PluginCard != nil {
+				pc := *m.PluginCard
+				cp.Messages[i].PluginCard = &pc
 			}
 		}
 	}

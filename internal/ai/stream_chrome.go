@@ -716,3 +716,90 @@ func (c *Controller) SeedModelDeckPreview() {
 	c.modelStatus[model.BackendBuiltin] = "ok"
 	c.deckOpen = true
 }
+
+// SeedPluginPreview opens the AI panel in Plugin Workshop mode for offscreen
+// visual verification (empty state when withResult is false, or completed
+// plugin card state when withResult is true).
+func (c *Controller) SeedPluginPreview(withResult bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.mockResponder = true
+	if !c.providerCfg.Enabled || !builtinReady(normalizeProviderConfig(c.providerCfg)) {
+		c.providerCfg = model.AIProviderConfig{
+			Enabled:  true,
+			Provider: "deepseek",
+			Protocol: model.ProtocolOpenAI,
+			BaseURL:  "https://api.deepseek.com/v1",
+			APIKey:   "sk-preview-shot",
+			Model:    "deepseek-chat",
+		}
+	}
+	c.open = true
+	c.historyOpen = false
+	c.deckOpen = false
+	c.lightboxOpen = false
+	c.draftText = ""
+	c.pickerDismissed = false
+
+	if !withResult {
+		c.currentID = 0
+		c.draftPluginMode = true
+		c.streamCache = nil
+		return
+	}
+
+	const previewPluginConvID uint64 = 900002
+	steps := []model.ProcessStep{
+		{ID: "p-1", Kind: model.ToolKindRun, Title: "执行本机命令", Detail: "提取 Cooool Agent Nyx 主题配色", ToolName: "runShell", Done: true},
+		{ID: "p-2", Kind: model.ToolKindRead, Title: "查阅插件参考", Detail: "themes", ToolName: "get_plugin_guide", Done: true},
+		{ID: "p-3", Kind: model.ToolKindWrite, Title: "构建并安装插件", Detail: "nyx-theme", ToolName: "install_dev_plugin", Done: true},
+		{ID: "p-4", Kind: model.ToolKindRead, Title: "自检插件状态", Detail: "nyx-theme", ToolName: "get_plugin_status", Done: true},
+	}
+	conv := model.Conversation{
+		ID:      previewPluginConvID,
+		Title:   "Nyx 暗夜主题皮肤",
+		Mode:    model.ConvModePlugin,
+		Backend: model.BackendBuiltin,
+		Messages: []model.ChatMessage{
+			{
+				Role:    "user",
+				Content: "学习 /Applications/Cooool Agent.app 的 Nyx 主题做一个同款皮肤",
+			},
+			{
+				Role:       "tool",
+				ToolCallID: "call-install",
+				Content:    `{"ok":true,"id":"nyx-theme","installed":true}`,
+				Process:    steps,
+				PluginCard: &model.PluginInstallCard{
+					PluginID:        "nyx-theme",
+					DisplayName:     "Nyx 暗夜主题",
+					Summary:         "复刻 Cooool Agent Nyx 深浅配色与柔和边框层级。",
+					Installed:       true,
+					HasSettingsPage: true,
+				},
+			},
+			{
+				Role:    "assistant",
+				Content: "已为你做好并安装 **Nyx 暗夜主题**。点击上方卡片的「查看插件」即可启用和微调配色。",
+			},
+		},
+	}
+	replaced := false
+	for i := range c.convs {
+		if c.convs[i].ID == previewPluginConvID {
+			c.convs[i] = conv
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		c.convs = append(c.convs, conv)
+	}
+	c.currentID = previewPluginConvID
+	c.draftPluginMode = false
+	delete(c.expandedProcess, fmt.Sprintf("%d-0", previewPluginConvID))
+	c.scrollToBottom = true
+	c.scrollToBottomForce = true
+	c.streamCache = nil
+}

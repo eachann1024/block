@@ -363,21 +363,6 @@ func (c *Controller) RequestDevInstall(dir string, onInstalled func(pluginID str
 	}, wrapped)
 }
 
-// RequestPasteInstall parses pasted AI code (or a local archive/folder/URL),
-// writes parsed files into apps-dev/<id>, and runs the standard install flow.
-func (c *Controller) RequestPasteInstall(raw string, onInstalled func(pluginID string), onError func(errMsg string)) bool {
-	if c == nil || c.sup == nil {
-		return false
-	}
-	wrapped := c.wrapOnInstalled(onInstalled)
-	return c.sup.InstallPastedPluginAsync(raw, func(staged *plugins.StagedPlugin) {
-		if staged == nil {
-			return
-		}
-		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, wrapped))
-	}, wrapped, onError)
-}
-
 // EnqueueExternalPermissionPrompt queues a native permission confirmation card
 // for a plugin staged outside the Store UI (e.g. local MCP or apps-dev watch).
 func (c *Controller) EnqueueExternalPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged bool, onInstalled func(pluginID string)) {
