@@ -714,7 +714,7 @@ func lookupAPIRef(raw, lang string) (topic string, body string, ok bool) {
 		for _, h := range allHostMethodSpecs() {
 			if h.Method == lower {
 				renderHostMethodEntry(&sb, lang, h)
-				return "api/" + h.Method, strings.TrimSpace(sb.String()) + lookupFooter(lang), true
+				return "api/" + h.Method, strings.TrimSpace(sb.String()), true
 			}
 		}
 		n := 0
@@ -725,7 +725,7 @@ func lookupAPIRef(raw, lang string) (topic string, body string, ok bool) {
 			}
 		}
 		if n > 0 {
-			return "api/" + lower, strings.TrimSpace(sb.String()) + lookupFooter(lang), true
+			return "api/" + lower, strings.TrimSpace(sb.String()), true
 		}
 		return "", "", false
 	}
@@ -733,7 +733,7 @@ func lookupAPIRef(raw, lang string) (topic string, body string, ok bool) {
 	for _, s := range allUIStructSpecs() {
 		if strings.ToLower(s.Name) == lower {
 			renderUIStructEntry(&sb, lang, s)
-			return "api/" + s.Name, strings.TrimSpace(sb.String()) + lookupFooter(lang), true
+			return "api/" + s.Name, strings.TrimSpace(sb.String()), true
 		}
 	}
 	for _, prefix := range []string{"uiitem.", "uiitem/", "ui/", "ui."} {
@@ -742,7 +742,7 @@ func lookupAPIRef(raw, lang string) (topic string, body string, ok bool) {
 	for _, k := range allUIKindSpecs() {
 		if string(k.Kind) == lower {
 			renderUIKindEntry(&sb, lang, k)
-			return "api/UIItem." + string(k.Kind), strings.TrimSpace(sb.String()) + lookupFooter(lang), true
+			return "api/UIItem." + string(k.Kind), strings.TrimSpace(sb.String()), true
 		}
 	}
 	return "", "", false
@@ -756,7 +756,7 @@ func APIRefLookup(name, lang string) (string, bool) {
 
 func lookupFooter(lang string) string {
 	if normalizeLocale(lang) == "en" {
-		return "\n\n---\nTip: any host method, namespace (`host.fs`), UI structure (`UIPage`, `UICard`, `UIButton`) or control kind (`segmented`, `kv`...) works as `topic`. Topic `types` returns the full `block-plugin.d.ts`.\n"
+		return "\n\n---\nTip: any host method, namespace (`host.fs`), UI structure (`UIPage`, `UICard`, `UIButton`), control kind (`segmented`, `kv`...) or mount point (`panels`) works as `topic`; pass several at once separated by commas (`host.notes.read, host.ui.toast, kv`). Topic `types` returns the full `block-plugin.d.ts`.\n"
 	}
-	return "\n\n---\n提示：任一宿主方法、命名空间（`host.fs`）、页面结构（`UIPage`、`UICard`、`UIButton`）或控件名（`segmented`、`kv`…）都能当 `topic` 查；`types` 返回完整的 `block-plugin.d.ts`。\n"
+	return "\n\n---\n提示：任一宿主方法、命名空间（`host.fs`）、页面结构（`UIPage`、`UICard`、`UIButton`）、控件名（`segmented`、`kv`…）或挂载点（`panels`）都能当 `topic` 查；可用逗号一次查多个（`host.notes.read, host.ui.toast, kv`）；`types` 返回完整的 `block-plugin.d.ts`。\n"
 }

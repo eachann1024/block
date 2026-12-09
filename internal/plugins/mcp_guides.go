@@ -2,7 +2,10 @@ package plugins
 
 import (
 	"fmt"
+	"regexp"
+	"sort"
 	"strings"
+	"unicode"
 )
 
 type mcpGuideTopicEntry struct {
@@ -253,16 +256,14 @@ func mcpPluginGuide(topic, locale string) (string, string) {
 		return entry.Topic, doc
 	}
 
-	if recipeKey := normalizeContributesRecipeKey(topic); recipeKey != "" {
-		if recipesDoc, ok := readEmbeddedPluginDoc(lang, mcpRecipesRelPath); ok {
-			if section, found := extractEmbeddedRecipeSection(recipesDoc, recipeKey); found {
-				return "contributes/" + recipeKey, formatRecipeSlice(lang, recipeKey, section)
-			}
-		}
+	if strings.Contains(topic, ",") {
+		return "batch", mcpGuideBatch(topic, lang)
 	}
-
-	if apiTopic, body, ok := lookupAPIRef(topic, lang); ok {
-		return apiTopic, body
+	if t, body, ok := resolveGuideName(topic, lang); ok {
+		return t, body
+	}
+	if looksLikeGuideName(topic) {
+		return "not_found", formatGuideMiss([]string{strings.TrimSpace(topic)}, lang) + lookupFooter(lang)
 	}
 
 	routerDoc, _ := readEmbeddedPluginDoc(lang, "00-architecture-and-router.md")
@@ -274,4 +275,246 @@ func mcpPluginGuide(topic, locale string) (string, string) {
 		notice = fmt.Sprintf("未知主题 `%s`，已返回默认 `router` 路由文档。\n\n", unknown)
 	}
 	return "router", notice + routerDoc + formatMCPGuideTopicList(lang)
+}
+
+// resolveGuideName resolves one exact name: a contributes mount point (recipe),
+// an API entry (host method / namespace / UI structure / control kind), a
+// permission key (permissions section) or a plugin.* request (Host -> Plugin
+// section).
+func resolveGuideName(raw, lang string) (string, string, bool) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", "", false
+	}
+	if recipeKey := normalizeContributesRecipeKey(name); recipeKey != "" {
+		if recipesDoc, ok := readEmbeddedPluginDoc(lang, mcpRecipesRelPath); ok {
+			if section, found := extractEmbeddedRecipeSection(recipesDoc, recipeKey); found {
+				return "contributes/" + recipeKey, formatRecipeSlice(lang, recipeKey, section), true
+			}
+		}
+	}
+	if t, body, ok := lookupAPIRef(name, lang); ok {
+		return t, body + lookupFooter(lang), true
+	}
+	lower := strings.ToLower(name)
+	if strings.Contains(lower, ":") && !strings.ContainsAny(lower, " /") {
+		if doc, ok := readEmbeddedPluginDoc(lang, "reference/manifest-and-ui-schema.md"); ok {
+			if sec, ok := sliceMarkdownSection(doc, "### 1.2 "); ok {
+				return "permissions", sec + lookupFooter(lang), true
+			}
+		}
+	}
+	if strings.HasPrefix(lower, "plugin.") {
+		if doc, ok := readEmbeddedPluginDoc(lang, "reference/host-api-reference.md"); ok {
+			if sec, ok := sliceMarkdownSection(doc, "## 3. "); ok {
+				return "host-to-plugin", sec + lookupFooter(lang), true
+			}
+		}
+	}
+	return "", "", false
+}
+
+// mcpGuideBatch answers "a, b, c" with every resolvable entry in one reply.
+func mcpGuideBatch(topic, lang string) string {
+	seen := map[string]bool{}
+	var parts, missed []string
+	for _, raw := range strings.Split(topic, ",") {
+		name := strings.TrimSpace(raw)
+		key := strings.ToLower(name)
+		if name == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		if len(seen) > 16 {
+			break
+		}
+		if _, ok := resolveMCPGuideTopic(name); ok || isMCPTypesTopic(name) {
+			if lang == "en" {
+				parts = append(parts, fmt.Sprintf("> `%s` is a full document; request it alone.", name))
+			} else {
+				parts = append(parts, fmt.Sprintf("> `%s` 是整份文档，请单独查。", name))
+			}
+			continue
+		}
+		t, body, ok := resolveGuideName(name, lang)
+		if !ok {
+			missed = append(missed, name)
+			continue
+		}
+		if t == "permissions" || t == "host-to-plugin" {
+			if seen["#"+t] {
+				continue
+			}
+			seen["#"+t] = true
+		}
+		parts = append(parts, strings.TrimSuffix(body, lookupFooter(lang)))
+	}
+	out := strings.Join(parts, "\n\n---\n\n")
+	if len(missed) > 0 {
+		if out != "" {
+			out += "\n\n---\n\n"
+		}
+		out += formatGuideMiss(missed, lang)
+	}
+	return out + lookupFooter(lang)
+}
+
+func looksLikeGuideName(raw string) bool {
+	t := strings.TrimSpace(raw)
+	return t != "" && len(t) <= 80 && !strings.ContainsAny(t, " \t\n")
+}
+
+var recipeKeyMarkerRe = regexp.MustCompile(`<!--\s*recipe:start\s+(\S+)\s*-->`)
+
+// guideNameCandidates lists every exact name get_plugin_guide resolves.
+func guideNameCandidates(lang string) (namespaces, methods, structs, kinds, recipes []string) {
+	nsSeen := map[string]bool{}
+	for _, h := range allHostMethodSpecs() {
+		methods = append(methods, h.Method)
+		if ns := hostNamespace(h.Method); !nsSeen[ns] {
+			nsSeen[ns] = true
+			namespaces = append(namespaces, ns)
+		}
+	}
+	for _, st := range allUIStructSpecs() {
+		structs = append(structs, st.Name)
+	}
+	for _, k := range allUIKindSpecs() {
+		kinds = append(kinds, string(k.Kind))
+	}
+	if doc, ok := readEmbeddedPluginDoc(lang, mcpRecipesRelPath); ok {
+		seen := map[string]bool{}
+		for _, m := range recipeKeyMarkerRe.FindAllStringSubmatch(doc, -1) {
+			k := strings.ToLower(m[1])
+			if !seen[k] {
+				seen[k] = true
+				recipes = append(recipes, k)
+			}
+		}
+	}
+	sort.Strings(namespaces)
+	return
+}
+
+func guideNameTokens(s string) []string {
+	var b strings.Builder
+	prevLower := false
+	for _, r := range s {
+		if unicode.IsUpper(r) && prevLower {
+			b.WriteRune(' ')
+		}
+		prevLower = unicode.IsLower(r) || unicode.IsDigit(r)
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(unicode.ToLower(r))
+		} else {
+			b.WriteRune(' ')
+		}
+	}
+	var out []string
+	for _, f := range strings.Fields(b.String()) {
+		if len(f) >= 3 && f != "host" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// formatGuideMiss returns a short "not found" note with close names and the
+// compact index of valid names, instead of the whole router document.
+func formatGuideMiss(missed []string, lang string) string {
+	namespaces, methods, structs, kinds, recipes := guideNameCandidates(lang)
+	all := make([]string, 0, len(methods)+len(structs)+len(kinds)+len(recipes))
+	all = append(all, methods...)
+	all = append(all, structs...)
+	all = append(all, kinds...)
+	all = append(all, recipes...)
+
+	var sb strings.Builder
+	en := normalizeLocale(lang) == "en"
+	for _, name := range missed {
+		qt := guideNameTokens(name)
+		type cand struct {
+			name  string
+			score int
+		}
+		var cs []cand
+		for _, c := range all {
+			score := 0
+			ct := guideNameTokens(c)
+			for _, a := range qt {
+				for _, b := range ct {
+					if a == b {
+						score += 2
+					} else if strings.HasPrefix(a, b) || strings.HasPrefix(b, a) {
+						score++
+					}
+				}
+			}
+			if score > 0 {
+				cs = append(cs, cand{c, score})
+			}
+		}
+		sort.SliceStable(cs, func(i, j int) bool { return cs[i].score > cs[j].score })
+		var near []string
+		for i := 0; i < len(cs) && i < 6; i++ {
+			near = append(near, "`"+cs[i].name+"`")
+		}
+		if en {
+			fmt.Fprintf(&sb, "No entry named `%s`.", name)
+			if len(near) > 0 {
+				fmt.Fprintf(&sb, " Closest: %s.", strings.Join(near, ", "))
+			}
+		} else {
+			fmt.Fprintf(&sb, "没有叫 `%s` 的条目。", name)
+			if len(near) > 0 {
+				fmt.Fprintf(&sb, "相近的有：%s。", strings.Join(near, "、"))
+			}
+		}
+		sb.WriteString("\n")
+	}
+	join := func(list []string) string { return "`" + strings.Join(list, "` `") + "`" }
+	if en {
+		fmt.Fprintf(&sb, "\nValid names:\n- Host namespaces (each lists its methods): %s\n- Page structures: %s\n- Controls: %s\n- Mount points (runnable recipe): %s\n- Permission keys (`events:note_saved`...) return the permission table; `plugin.*` returns Host -> Plugin requests.\n",
+			join(namespaces), join(structs), join(kinds), join(recipes))
+	} else {
+		fmt.Fprintf(&sb, "\n可查的名字：\n- 宿主命名空间（返回其下全部方法）：%s\n- 页面结构：%s\n- 控件：%s\n- 挂载点（返回可跑菜谱）：%s\n- 权限键（如 `events:note_saved`）返回权限表；`plugin.*` 返回宿主调用插件的请求说明。\n",
+			join(namespaces), join(structs), join(kinds), join(recipes))
+	}
+	return sb.String()
+}
+
+// sliceMarkdownSection returns the section starting at the heading line with
+// the given prefix (e.g. "### 1.2 ") up to the next heading of the same or a
+// higher level, ignoring fenced code.
+func sliceMarkdownSection(doc, headingPrefix string) (string, bool) {
+	level := strings.IndexFunc(headingPrefix, func(r rune) bool { return r != '#' })
+	lines := strings.Split(doc, "\n")
+	start := -1
+	inFence := false
+	for i, line := range lines {
+		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			continue
+		}
+		if start < 0 {
+			if strings.HasPrefix(line, headingPrefix) {
+				start = i
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			l := strings.IndexFunc(line, func(r rune) bool { return r != '#' })
+			if l > 0 && l <= level && strings.HasPrefix(line[l:], " ") {
+				return strings.TrimSpace(strings.Join(lines[start:i], "\n")), true
+			}
+		}
+	}
+	if start < 0 {
+		return "", false
+	}
+	return strings.TrimSpace(strings.Join(lines[start:], "\n")), true
 }
