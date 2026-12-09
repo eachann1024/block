@@ -90,40 +90,46 @@ function nextInboundMessage() {
   return readMessageLine();
 }
 
+function sendRPCError(reqId, err) {
+  if (reqId === undefined || reqId === null) {
+    return;
+  }
+  const message = err && err.message ? String(err.message) : String(err);
+  const code = err && typeof err.code === 'number' ? err.code : -32000;
+  send({ jsonrpc: '2.0', id: reqId, error: { code, message } });
+}
+
 export function serve(handler) {
   if (typeof handler !== 'function') {
     throw new TypeError('serve(handler) requires a function');
   }
-  while (true) {
-    const req = nextInboundMessage();
-    if (req === null) {
-      break;
-    }
-    const method = req.method;
-    if (typeof method !== 'string' || !method) {
-      continue;
-    }
-    const reqId = req.id;
-    const params = req.params && typeof req.params === 'object' && !Array.isArray(req.params) ? req.params : {};
-    try {
-      const result = handler(method, params, req);
-      if (reqId !== undefined && reqId !== null) {
-        send({ jsonrpc: '2.0', id: reqId, result: result === undefined ? null : result });
-      }
-      if (method === 'plugin.shutdown') {
+  const pump = async () => {
+    while (true) {
+      const req = nextInboundMessage();
+      if (req === null) {
         break;
       }
-    } catch (err) {
-      if (reqId !== undefined && reqId !== null) {
-        const message = err && err.message ? String(err.message) : String(err);
-        const code = err && typeof err.code === 'number' ? err.code : -32000;
-        send({ jsonrpc: '2.0', id: reqId, error: { code, message } });
+      const method = req.method;
+      if (typeof method !== 'string' || !method) {
+        continue;
+      }
+      const reqId = req.id;
+      const params = req.params && typeof req.params === 'object' && !Array.isArray(req.params) ? req.params : {};
+      try {
+        const raw = handler(method, params, req);
+        const result = raw && typeof raw.then === 'function' ? await raw : raw;
+        if (reqId !== undefined && reqId !== null) {
+          send({ jsonrpc: '2.0', id: reqId, result: result === undefined ? null : result });
+        }
+      } catch (err) {
+        sendRPCError(reqId, err);
       }
       if (method === 'plugin.shutdown') {
         break;
       }
     }
-  }
+  };
+  return pump();
 }
 
 export const BlockSDK = {

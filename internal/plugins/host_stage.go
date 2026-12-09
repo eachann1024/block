@@ -10,18 +10,13 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
 
 const (
-	maxStageStateBytes = 2 * 1024 * 1024
-	maxStageAssetBytes = 4 * 1024 * 1024
-	maxStageWebFiles   = 128
+	maxStageStateBytes = 16 * 1024 * 1024
 )
-
-var stageExternalHTTPRe = regexp.MustCompile(`(?i)https?://`)
 
 // StageContrib declares a plugin-owned WebView stage surface under web/.
 type StageContrib struct {
@@ -72,10 +67,6 @@ func hasStagePermission(m Manifest) bool {
 	return m.HasPermission(PermUIAppearance) || m.HasPermission(PermUICommands) || m.HasPermission(PermUIPanels)
 }
 
-func hasDeclaredStagePermission(m Manifest) bool {
-	return m.HasDeclaredPermission(PermUIAppearance) || m.HasDeclaredPermission(PermUICommands) || m.HasDeclaredPermission(PermUIPanels)
-}
-
 func validateStageEntryPath(raw string) (string, error) {
 	p := strings.TrimSpace(raw)
 	if p == "" {
@@ -94,7 +85,8 @@ func validateStageEntryPath(raw string) (string, error) {
 	return clean, nil
 }
 
-// ValidatePluginStages verifies stage entry files exist under web/ and contain no external HTTP(S) asset links.
+// ValidatePluginStages verifies stage entry files exist under a real non-symlink web/ directory.
+// Offline isolation is enforced by WebView CSP and ContentRules rather than raw byte scanning.
 func ValidatePluginStages(pluginDir string, m *Manifest) error {
 	if m == nil || m.Contributes == nil || len(m.Contributes.Stages) == 0 {
 		return nil
@@ -113,7 +105,6 @@ func ValidatePluginStages(pluginDir string, m *Manifest) error {
 		return errors.New("stages web directory must be a real directory")
 	}
 
-	fileCount := 0
 	if err := fs.WalkDir(root.FS(), "web", func(rel string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -128,19 +119,8 @@ func ValidatePluginStages(pluginDir string, m *Manifest) error {
 		if d.IsDir() {
 			return nil
 		}
-		fileCount++
-		if fileCount > maxStageWebFiles {
-			return fmt.Errorf("web/ exceeds %d files", maxStageWebFiles)
-		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("stage asset %s must be a regular file", rel)
-		}
-		raw, err := readPluginFile(root, rel, maxStageAssetBytes)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", rel, err)
-		}
-		if loc := stageExternalHTTPRe.FindIndex(raw); loc != nil {
-			return fmt.Errorf("stage asset %s must not reference external http:// or https:// URLs", rel)
 		}
 		return nil
 	}); err != nil {
@@ -226,6 +206,7 @@ func (s *Supervisor) CloseStage(pluginID, stageID string) {
 
 func (s *Supervisor) closeStageForPlugin(pluginID string) {
 	s.CloseStage(pluginID, "")
+	s.revokePluginAssets(pluginID)
 }
 
 func (s *Supervisor) dispatchStageHostMethod(rt *Runtime, method string, params json.RawMessage) (any, *rpcError, bool) {

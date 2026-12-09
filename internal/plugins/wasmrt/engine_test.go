@@ -340,17 +340,19 @@ func TestChaosMemoryBombTimeoutKillAndSandboxEscape(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Memory bomb (2x 20 MiB Uint8Array > 24 MiB qjs limit & 32 MiB Wasm cap) must be intercepted without host memory spike.
+	// 1. Memory bomb (> 3 GiB Wasm linear memory cap / OS physical headroom) must be intercepted cleanly without Go host heap spike.
 	bombDir := t.TempDir()
 	bombJS := `
 import { serve } from '/runtime/block-sdk.js';
 serve((method) => {
   if (method === 'plugin.initialize') {
-    const a = new Uint8Array(20 * 1024 * 1024);
-    const b = new Uint8Array(20 * 1024 * 1024);
-    a[0] = 1;
-    b[0] = 2;
-    return { ready: true };
+    const chunks = [];
+    for (let i = 0; i < 16; i++) {
+      const b = new Uint8Array(256 * 1024 * 1024);
+      b[0] = i;
+      chunks.push(b);
+    }
+    return { ready: true, count: chunks.length };
   }
   return {};
 });

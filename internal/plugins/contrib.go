@@ -402,13 +402,28 @@ func (m *Manifest) hasContribSurface(s Surface) bool {
 }
 
 func validateContribText(field string, t LocalizedText) error {
+	_, err := validateContribTextWithOptions(field, t, ValidateOptions{})
+	return err
+}
+
+func validateContribTextWithOptions(field string, t LocalizedText, opts ValidateOptions) (string, error) {
+	if opts.LocalDev {
+		if strings.TrimSpace(t.Zh) == "" && strings.TrimSpace(t.En) != "" {
+			t.Zh = strings.TrimSpace(t.En)
+		} else if strings.TrimSpace(t.En) == "" && strings.TrimSpace(t.Zh) != "" {
+			t.En = strings.TrimSpace(t.Zh)
+		}
+	}
 	if strings.TrimSpace(t.Zh) == "" || strings.TrimSpace(t.En) == "" {
-		return fmt.Errorf("%s.zh and %s.en are both required", field, field)
+		return "", fmt.Errorf("%s.zh and %s.en are both required", field, field)
 	}
 	if ContainsEmoji(t.Zh) || ContainsEmoji(t.En) {
-		return fmt.Errorf("%s must not contain emoji", field)
+		if opts.LocalDev {
+			return fmt.Sprintf("%s contains emoji (allowed in local dev; remove before publishing)", field), nil
+		}
+		return "", fmt.Errorf("%s must not contain emoji", field)
 	}
-	return nil
+	return "", nil
 }
 
 func validateSVGPathData(field, d string) error {
@@ -664,17 +679,27 @@ var contribLimits = []struct {
 }
 
 func (m *Manifest) validateContributes() error {
+	_, err := m.validateContributesWithOptions(ValidateOptions{})
+	return err
+}
+
+func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]string, error) {
+	var warnings []string
+	checkText := func(field string, t LocalizedText) error {
+		w, err := validateContribTextWithOptions(field, t, opts)
+		if w != "" {
+			warnings = append(warnings, w)
+		}
+		return err
+	}
 	c := m.Contributes
 	if c != nil && c.IgnoredDirs != nil {
-		if !m.HasDeclaredPermission(PermUISidebar) {
-			return fmt.Errorf("contributes.ignored_dirs requires permission %q", PermUISidebar)
-		}
 		if err := validateIgnoredDirs(c.IgnoredDirs); err != nil {
-			return fmt.Errorf("contributes.ignored_dirs: %w", err)
+			return warnings, fmt.Errorf("contributes.ignored_dirs: %w", err)
 		}
 	}
 	if c.empty() {
-		return nil
+		return warnings, nil
 	}
 	seen := map[string]bool{}
 	id := func(kind, v string) error {
@@ -690,88 +715,88 @@ func (m *Manifest) validateContributes() error {
 	}
 	for _, lim := range contribLimits {
 		if lim.n(*c) > lim.max {
-			return fmt.Errorf("contributes.%s allows at most %d entries", lim.kind, lim.max)
+			return warnings, fmt.Errorf("contributes.%s allows at most %d entries", lim.kind, lim.max)
 		}
 	}
 	if len(c.TitlebarButtons) > 3 {
-		return errors.New("contributes.titlebar_buttons allows at most 3 buttons")
+		return warnings, errors.New("contributes.titlebar_buttons allows at most 3 buttons")
 	}
 	for _, b := range c.TitlebarButtons {
 		if err := id("titlebar_buttons", b.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if err := validateContribIcon("contributes.titlebar_buttons.icon", b.Icon); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.titlebar_buttons.tooltip", b.Tooltip); err != nil {
-			return err
+		if err := checkText("contributes.titlebar_buttons.tooltip", b.Tooltip); err != nil {
+			return warnings, err
 		}
 		if (b.Command == "") == (b.Panel == "") {
-			return fmt.Errorf("contributes.titlebar_buttons %q needs exactly one of command or panel", b.ID)
+			return warnings, fmt.Errorf("contributes.titlebar_buttons %q needs exactly one of command or panel", b.ID)
 		}
 		if b.Command != "" && !c.hasCommand(b.Command) {
-			return fmt.Errorf("contributes.titlebar_buttons %q references unknown command %q", b.ID, b.Command)
+			return warnings, fmt.Errorf("contributes.titlebar_buttons %q references unknown command %q", b.ID, b.Command)
 		}
 		if b.Panel != "" && !c.hasPanel(b.Panel) {
-			return fmt.Errorf("contributes.titlebar_buttons %q references unknown panel %q", b.ID, b.Panel)
+			return warnings, fmt.Errorf("contributes.titlebar_buttons %q references unknown panel %q", b.ID, b.Panel)
 		}
 		if len(b.Menu) > 8 {
-			return fmt.Errorf("contributes.titlebar_buttons %q menu allows at most 8 entries", b.ID)
+			return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu allows at most 8 entries", b.ID)
 		}
 		seenMenu := map[string]bool{}
 		for _, it := range b.Menu {
 			if !contribIDRe.MatchString(it.ID) {
-				return fmt.Errorf("contributes.titlebar_buttons %q menu invalid id %q", b.ID, it.ID)
+				return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu invalid id %q", b.ID, it.ID)
 			}
 			if seenMenu[it.ID] {
-				return fmt.Errorf("contributes.titlebar_buttons %q menu duplicate id %q", b.ID, it.ID)
+				return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu duplicate id %q", b.ID, it.ID)
 			}
 			seenMenu[it.ID] = true
-			if err := validateContribText("contributes.titlebar_buttons.menu.title", it.Title); err != nil {
-				return err
+			if err := checkText("contributes.titlebar_buttons.menu.title", it.Title); err != nil {
+				return warnings, err
 			}
 			if !c.hasCommand(it.Command) {
-				return fmt.Errorf("contributes.titlebar_buttons %q menu %q references unknown command %q", b.ID, it.ID, it.Command)
+				return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu %q references unknown command %q", b.ID, it.ID, it.Command)
 			}
 			if it.Icon != nil {
 				if err := validateContribIcon("contributes.titlebar_buttons.menu.icon", *it.Icon); err != nil {
-					return err
+					return warnings, err
 				}
 			}
 			if len(it.Targets) > 0 {
-				return fmt.Errorf("contributes.titlebar_buttons %q menu %q: targets is only allowed in sidebar_menu", b.ID, it.ID)
+				return warnings, fmt.Errorf("contributes.titlebar_buttons %q menu %q: targets is only allowed in sidebar_menu", b.ID, it.ID)
 			}
 		}
 	}
 	for _, s := range c.SettingsSections {
 		if err := id("settings_sections", s.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if !slices.Contains(SettingsSectionTabs, s.Tab) {
-			return fmt.Errorf("contributes.settings_sections %q tab must be one of %v", s.ID, SettingsSectionTabs)
+			return warnings, fmt.Errorf("contributes.settings_sections %q tab must be one of %v", s.ID, SettingsSectionTabs)
 		}
-		if err := validateContribText("contributes.settings_sections.title", s.Title); err != nil {
-			return err
+		if err := checkText("contributes.settings_sections.title", s.Title); err != nil {
+			return warnings, err
 		}
 		if s.Icon != nil {
 			if err := validateContribIcon("contributes.settings_sections.icon", *s.Icon); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 	}
 	for _, cmd := range c.Commands {
 		if err := id("commands", cmd.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.commands.title", cmd.Title); err != nil {
-			return err
+		if err := checkText("contributes.commands.title", cmd.Title); err != nil {
+			return warnings, err
 		}
 		if cmd.Hidden && strings.TrimSpace(cmd.Shortcut) != "" {
-			return fmt.Errorf("contributes.commands %q cannot set shortcut when hidden is true", cmd.ID)
+			return warnings, fmt.Errorf("contributes.commands %q cannot set shortcut when hidden is true", cmd.ID)
 		}
 		if cmd.Icon != nil {
 			if err := validateContribIcon("contributes.commands.icon", *cmd.Icon); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 	}
@@ -783,29 +808,29 @@ func (m *Manifest) validateContributes() error {
 	} {
 		for _, it := range items {
 			if err := id(kind, it.ID); err != nil {
-				return err
+				return warnings, err
 			}
-			if err := validateContribText("contributes."+kind+".title", it.Title); err != nil {
-				return err
+			if err := checkText("contributes."+kind+".title", it.Title); err != nil {
+				return warnings, err
 			}
 			if !c.hasCommand(it.Command) {
-				return fmt.Errorf("contributes.%s %q references unknown command %q", kind, it.ID, it.Command)
+				return warnings, fmt.Errorf("contributes.%s %q references unknown command %q", kind, it.ID, it.Command)
 			}
 			if it.Icon != nil {
 				if err := validateContribIcon("contributes."+kind+".icon", *it.Icon); err != nil {
-					return err
+					return warnings, err
 				}
 			}
 			if len(it.Targets) > 0 && kind != "sidebar_menu" {
-				return fmt.Errorf("contributes.%s %q: targets is only allowed in sidebar_menu", kind, it.ID)
+				return warnings, fmt.Errorf("contributes.%s %q: targets is only allowed in sidebar_menu", kind, it.ID)
 			}
 			seenTarget := map[string]bool{}
 			for _, t := range it.Targets {
 				if t != "note" && t != "folder" {
-					return fmt.Errorf("contributes.%s %q: invalid target %q (want \"note\" or \"folder\")", kind, it.ID, t)
+					return warnings, fmt.Errorf("contributes.%s %q: invalid target %q (want \"note\" or \"folder\")", kind, it.ID, t)
 				}
 				if seenTarget[t] {
-					return fmt.Errorf("contributes.%s %q: duplicate target %q", kind, it.ID, t)
+					return warnings, fmt.Errorf("contributes.%s %q: duplicate target %q", kind, it.ID, t)
 				}
 				seenTarget[t] = true
 			}
@@ -813,200 +838,195 @@ func (m *Manifest) validateContributes() error {
 	}
 	for _, p := range c.Panels {
 		if err := id("panels", p.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.panels.title", p.Title); err != nil {
-			return err
+		if err := checkText("contributes.panels.title", p.Title); err != nil {
+			return warnings, err
 		}
 		if err := validateContribIcon("contributes.panels.icon", p.Icon); err != nil {
-			return err
+			return warnings, err
 		}
 	}
 	for _, s := range c.SidebarSections {
 		if err := id("sidebar_sections", s.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.sidebar_sections.title", s.Title); err != nil {
-			return err
+		if err := checkText("contributes.sidebar_sections.title", s.Title); err != nil {
+			return warnings, err
 		}
 		if err := validateContribIcon("contributes.sidebar_sections.icon", s.Icon); err != nil {
-			return err
+			return warnings, err
 		}
 	}
 	for _, fb := range c.FileBadges {
 		if err := id("file_badges", fb.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if err := validateContribIcon("contributes.file_badges.icon", fb.Icon); err != nil {
-			return err
+			return warnings, err
 		}
 		if strings.TrimSpace(fb.Tooltip.Zh) != "" || strings.TrimSpace(fb.Tooltip.En) != "" {
-			if err := validateContribText("contributes.file_badges.tooltip", fb.Tooltip); err != nil {
-				return err
+			if err := checkText("contributes.file_badges.tooltip", fb.Tooltip); err != nil {
+				return warnings, err
 			}
 		}
 	}
 	for _, fi := range c.FileIcons {
 		if err := id("file_icons", fi.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if _, err := validateFileIconPackPath(fi.Pack); err != nil {
-			return err
+			return warnings, err
 		}
 		if strings.TrimSpace(fi.Title.Zh) != "" || strings.TrimSpace(fi.Title.En) != "" {
-			if err := validateContribText("contributes.file_icons.title", fi.Title); err != nil {
-				return err
+			if err := checkText("contributes.file_icons.title", fi.Title); err != nil {
+				return warnings, err
 			}
 		}
 	}
 	for _, bg := range c.Backdrops {
 		if err := id("backdrops", bg.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.backdrops.title", bg.Title); err != nil {
-			return err
+		if err := checkText("contributes.backdrops.title", bg.Title); err != nil {
+			return warnings, err
 		}
 		if err := validateContribIcon("contributes.backdrops.icon", bg.Icon); err != nil {
-			return err
+			return warnings, err
 		}
 		if bg.Pattern != "" && !validBackdropPattern(bg.Pattern) {
-			return fmt.Errorf("contributes.backdrops %q pattern %q must be scatter, grid, watermark, corners, paper_dots, or paper_grid", bg.ID, bg.Pattern)
+			return warnings, fmt.Errorf("contributes.backdrops %q pattern %q must be scatter, grid, watermark, corners, paper_dots, or paper_grid", bg.ID, bg.Pattern)
 		}
 		if bg.Density != "" && !validBackdropDensity(bg.Density) {
-			return fmt.Errorf("contributes.backdrops %q density %q must be sparse, medium, or dense", bg.ID, bg.Density)
+			return warnings, fmt.Errorf("contributes.backdrops %q density %q must be sparse, medium, or dense", bg.ID, bg.Density)
 		}
 		if bg.Contrast != "" && !validBackdropContrast(bg.Contrast) {
-			return fmt.Errorf("contributes.backdrops %q contrast %q must be standard or high", bg.ID, bg.Contrast)
+			return warnings, fmt.Errorf("contributes.backdrops %q contrast %q must be standard or high", bg.ID, bg.Contrast)
 		}
 		if bg.Scope != "" && !validBackdropScope(bg.Scope) {
-			return fmt.Errorf("contributes.backdrops %q scope %q must be editor or window", bg.ID, bg.Scope)
+			return warnings, fmt.Errorf("contributes.backdrops %q scope %q must be editor or window", bg.ID, bg.Scope)
 		}
 		if bg.Tint != "" && !validBackdropTint(bg.Tint) {
-			return fmt.Errorf("contributes.backdrops %q tint %q must be accent, muted, warm, or glow", bg.ID, bg.Tint)
+			return warnings, fmt.Errorf("contributes.backdrops %q tint %q must be accent, muted, warm, or glow", bg.ID, bg.Tint)
 		}
 		if bg.Opacity != 0 && (math.IsNaN(bg.Opacity) || math.IsInf(bg.Opacity, 0) || bg.Opacity < 0.01 || bg.Opacity > 0.35) {
-			return fmt.Errorf("contributes.backdrops %q opacity must be between 0.01 and 0.35", bg.ID)
+			return warnings, fmt.Errorf("contributes.backdrops %q opacity must be between 0.01 and 0.35", bg.ID)
 		}
-	}
-	if len(c.BlockDecorators) > 0 && !m.HasDeclaredPermission(PermUIAppearance) && !m.HasDeclaredPermission(PermEditorEdit) {
-		return fmt.Errorf("contributes.block_decorators requires permission %q or %q", PermUIAppearance, PermEditorEdit)
 	}
 	for _, bd := range c.BlockDecorators {
 		if err := id("block_decorators", bd.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if bd.BlockKind != "" && !validDecoratorBlockKind(bd.BlockKind) {
-			return fmt.Errorf("contributes.block_decorators %q block_kind %q must be quote, paragraph, or callout", bd.ID, bd.BlockKind)
+			return warnings, fmt.Errorf("contributes.block_decorators %q block_kind %q must be quote, paragraph, or callout", bd.ID, bd.BlockKind)
 		}
 		sig := strings.TrimSpace(bd.SignaturePrefix)
-		if !blockDecoratorSigRe.MatchString(sig) || ContainsEmoji(sig) {
-			return fmt.Errorf("contributes.block_decorators %q signature_prefix %q is invalid", bd.ID, bd.SignaturePrefix)
+		if !blockDecoratorSigRe.MatchString(sig) || (!opts.LocalDev && ContainsEmoji(sig)) {
+			return warnings, fmt.Errorf("contributes.block_decorators %q signature_prefix %q is invalid", bd.ID, bd.SignaturePrefix)
 		}
 		if bd.LegacyTagPrefix != "" {
-			if len(bd.LegacyTagPrefix) > 32 || strings.ContainsAny(bd.LegacyTagPrefix, " \t\r\n<>") || ContainsEmoji(bd.LegacyTagPrefix) {
-				return fmt.Errorf("contributes.block_decorators %q legacy_tag_prefix %q is invalid", bd.ID, bd.LegacyTagPrefix)
+			if len(bd.LegacyTagPrefix) > 32 || strings.ContainsAny(bd.LegacyTagPrefix, " \t\r\n<>") || (!opts.LocalDev && ContainsEmoji(bd.LegacyTagPrefix)) {
+				return warnings, fmt.Errorf("contributes.block_decorators %q legacy_tag_prefix %q is invalid", bd.ID, bd.LegacyTagPrefix)
 			}
 		}
 		if !validDecoratorCallout(bd.DefaultCallout) || ContainsEmoji(bd.DefaultCallout) {
-			return fmt.Errorf("contributes.block_decorators %q default_callout %q must be note, tip, important, warning, or caution", bd.ID, bd.DefaultCallout)
+			return warnings, fmt.Errorf("contributes.block_decorators %q default_callout %q must be note, tip, important, warning, or caution", bd.ID, bd.DefaultCallout)
 		}
 		for kindKey, calloutVal := range bd.CalloutByKind {
 			kk := strings.TrimSpace(kindKey)
-			if kk == "" || len(kk) > 32 || strings.ContainsAny(kk, " \t\r\n") || ContainsEmoji(kk) {
-				return fmt.Errorf("contributes.block_decorators %q callout_by_kind key %q is invalid", bd.ID, kindKey)
+			if kk == "" || len(kk) > 32 || strings.ContainsAny(kk, " \t\r\n") || (!opts.LocalDev && ContainsEmoji(kk)) {
+				return warnings, fmt.Errorf("contributes.block_decorators %q callout_by_kind key %q is invalid", bd.ID, kindKey)
 			}
 			if !validDecoratorCallout(calloutVal) || ContainsEmoji(calloutVal) {
-				return fmt.Errorf("contributes.block_decorators %q callout_by_kind[%q] %q must be note, tip, important, warning, or caution", bd.ID, kindKey, calloutVal)
+				return warnings, fmt.Errorf("contributes.block_decorators %q callout_by_kind[%q] %q must be note, tip, important, warning, or caution", bd.ID, kindKey, calloutVal)
 			}
 		}
 		if strings.TrimSpace(bd.EmptyPlaceholder.Zh) != "" || strings.TrimSpace(bd.EmptyPlaceholder.En) != "" {
-			if err := validateContribText("contributes.block_decorators.empty_placeholder", bd.EmptyPlaceholder); err != nil {
-				return err
+			if err := checkText("contributes.block_decorators.empty_placeholder", bd.EmptyPlaceholder); err != nil {
+				return warnings, err
 			}
 		}
 	}
 	for _, st := range c.StatusItems {
 		if err := id("status_items", st.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if strings.TrimSpace(st.Text.Zh) != "" || strings.TrimSpace(st.Text.En) != "" {
-			if err := validateContribText("contributes.status_items.text", st.Text); err != nil {
-				return err
+			if err := checkText("contributes.status_items.text", st.Text); err != nil {
+				return warnings, err
 			}
 		}
 		if st.Command != "" && !c.hasCommand(st.Command) {
-			return fmt.Errorf("contributes.status_items %q references unknown command %q", st.ID, st.Command)
+			return warnings, fmt.Errorf("contributes.status_items %q references unknown command %q", st.ID, st.Command)
 		}
 		if st.Icon != nil {
 			if err := validateContribIcon("contributes.status_items.icon", *st.Icon); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 	}
 	if err := c.validateMenubarItems(); err != nil {
-		return err
+		return warnings, err
 	}
 	for _, d := range c.Dialogs {
 		if err := id("dialogs", d.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.dialogs.title", d.Title); err != nil {
-			return err
+		if err := checkText("contributes.dialogs.title", d.Title); err != nil {
+			return warnings, err
 		}
 		if d.Width != 0 && (d.Width < 320 || d.Width > 720) {
-			return fmt.Errorf("contributes.dialogs %q width must be 320-720", d.ID)
+			return warnings, fmt.Errorf("contributes.dialogs %q width must be 320-720", d.ID)
 		}
 		if d.Icon != nil {
 			if err := validateContribIcon("contributes.dialogs.icon", *d.Icon); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 	}
 	for _, l := range c.Languages {
 		if err := id("languages", l.ID); err != nil {
-			return err
+			return warnings, err
 		}
 		if err := validateLanguageContrib(l); err != nil {
-			return err
+			return warnings, err
 		}
-	}
-	if len(c.Themes) > 0 && !m.HasDeclaredPermission(PermUIAppearance) {
-		return fmt.Errorf("contributes.themes requires permission %q", PermUIAppearance)
 	}
 	for _, th := range c.Themes {
 		if err := id("themes", th.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.themes.title", th.Title); err != nil {
-			return err
+		if err := checkText("contributes.themes.title", th.Title); err != nil {
+			return warnings, err
 		}
 		if _, err := validateThemeFilePath(th.File); err != nil {
-			return err
+			return warnings, err
 		}
-	}
-	if len(c.Stages) > 0 && !hasDeclaredStagePermission(*m) {
-		return fmt.Errorf("contributes.stages requires permission %q, %q, or %q", PermUIAppearance, PermUICommands, PermUIPanels)
 	}
 	for _, st := range c.Stages {
 		if err := id("stages", st.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateContribText("contributes.stages.title", st.Title); err != nil {
-			return err
+		if err := checkText("contributes.stages.title", st.Title); err != nil {
+			return warnings, err
 		}
 		if _, err := validateStageEntryPath(st.Entry); err != nil {
-			return err
+			return warnings, err
 		}
 	}
 	for _, fv := range c.FileViewers {
 		if err := id("file_viewers", fv.ID); err != nil {
-			return err
+			return warnings, err
 		}
-		if err := validateFileViewerContrib(fv); err != nil {
-			return err
+		w, err := validateFileViewerContribWithOptions(fv, opts)
+		if w != "" {
+			warnings = append(warnings, w)
+		}
+		if err != nil {
+			return warnings, err
 		}
 	}
-	return nil
+	return warnings, nil
 }
 
 const maxThemeSkinFileBytes = 512 * 1024

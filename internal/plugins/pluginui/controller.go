@@ -37,6 +37,26 @@ type Controller struct {
 	storeLinkDialogOpen   bool
 	storeLinkFocusPending bool
 	storeSearchFocused    bool
+	storePromptCopiedAt   time.Time
+	storeCreateBtnMinW    float32
+	storeCreateBtnLocale  string
+	storeCreateBtnNarrow  bool
+	storeGuideVisible     bool
+	storeErrorCopiedAt    time.Time
+	storePasteDialogOpen  bool
+	storePasteFocusPending bool
+	storePasteText        string
+	storePasteError       string
+	storePasteFmtCopiedAt time.Time
+	storePasteErrCopiedAt time.Time
+	storeLocalImportOpen  bool
+	storeDevErrDialogOpen bool
+	storeDevErrPlugin     plugins.DevPlugin
+	storeDevErrCopiedAt   time.Time
+	storeClipFallbackOpen bool
+	storeClipFallbackTitle string
+	storeClipFallbackText string
+	storeClipRetryAt      time.Time
 	storeCategory         plugins.Category
 	storeBaseSnap         *storeBaseSnapshot
 	storeViewSnap         *storeViewSnapshot
@@ -71,10 +91,11 @@ type Controller struct {
 	titlebarErrOpen     bool
 	titlebarErrPluginID string
 	titlebarErrNotebook string
-	titlebarErrAnchor   ui.Rect
-	titlebarErrScroll   ui.ScrollState
-	titlebarErrCopiedAt time.Time
-	activeSettingsTab   string
+	titlebarErrAnchor     ui.Rect
+	titlebarErrScroll     ui.ScrollState
+	titlebarErrCopiedAt   time.Time
+	titlebarErrAICopiedAt time.Time
+	activeSettingsTab     string
 }
 
 // NewController constructs a PluginSettingsHost controller backed by sup.
@@ -185,6 +206,22 @@ func (c *Controller) closeStoreMenus() {
 	c.storeFilterOpen = false
 	c.storeDevMenuOpen = false
 	c.storeLinkDialogOpen = false
+	c.storePasteDialogOpen = false
+	c.storeLocalImportOpen = false
+	c.storeDevErrDialogOpen = false
+	c.storeClipFallbackOpen = false
+}
+
+func (c *Controller) isStoreGuideVisible() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.storeGuideVisible
+}
+
+func (c *Controller) setStoreGuideVisible(v bool) {
+	c.mu.Lock()
+	c.storeGuideVisible = v
+	c.mu.Unlock()
 }
 
 // InstalledCount returns the number of installed plugins that provide a Settings page.

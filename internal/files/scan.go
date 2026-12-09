@@ -383,13 +383,33 @@ func readScanLevel(dir string, opts ScanOptions, depth int, sem chan struct{}) (
 	return out, nil
 }
 
+func isPluginFileViewerVisible(name string) bool {
+	ext := normalizeBareExt(filepath.Ext(name))
+	if ext == "" {
+		return false
+	}
+	r := defaultFileTypeRegistry
+	r.mu.RLock()
+	ids := r.byExt[ext]
+	visible := false
+	for _, id := range ids {
+		spec := r.specs[id]
+		if spec.Source == FormatSourcePlugin && spec.RendererKind == RendererPluginViewer {
+			visible = true
+			break
+		}
+	}
+	r.mu.RUnlock()
+	return visible
+}
+
 func scanFileDirEntry(dir string, de os.DirEntry, opts ScanOptions) (model.FileEntry, bool) {
 	rawName := de.Name()
 	if isIgnoredFile(rawName, opts) {
 		return model.FileEntry{}, false
 	}
 	mdExt := markdownExtension(rawName)
-	if opts.HideNonMarkdown && mdExt == "" {
+	if opts.HideNonMarkdown && mdExt == "" && !isPluginFileViewerVisible(rawName) {
 		return model.FileEntry{}, false
 	}
 	fullPath := filepath.Join(dir, rawName)

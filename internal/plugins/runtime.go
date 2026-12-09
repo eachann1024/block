@@ -92,8 +92,10 @@ type HostConfig struct {
 	// ContribHost handles host.titlebar/status/ui/editor/sidebar/stage methods; ok=false falls through.
 	ContribHost       func(rt *Runtime, method string, params json.RawMessage, action *systemAction) (any, *rpcError, bool)
 	RevealSystemPath  func(rt *Runtime, absPath string, action *systemAction) (bool, error)
+	RegisterAsset     func(pluginID, canonPath, filename, mimeType string) (string, error)
 	AI                AIHost
 	SystemIntegration bool
+	LocalDev          bool
 	credentialScope   string
 	wasmEngine        *wasmrt.Engine
 }
@@ -136,10 +138,12 @@ const (
 	// host.log caps so a plugin cannot flood block.log.
 	maxPluginLogEntries = 200
 	maxPluginLogField   = 400
-	maxPluginStorage    = 8 * 1024 * 1024
+	maxPluginStorage    = 32 * 1024 * 1024
 	maxPluginNote       = 16 * 1024 * 1024
-	maxPluginRPCLine    = maxPluginNote*6 + 2*1024*1024 // worst-case 6x JSON \u00xx escape + RPC envelope
+	maxPluginRPCLine    = 128 * 1024 * 1024
 	maxPluginHostRPCs   = 8
+	writePipeChunkBytes = 256 * 1024
+	hostWriteChunkWait  = 5 * time.Second
 )
 
 type ringBuffer struct {
@@ -282,6 +286,15 @@ func (rt *Runtime) isIdleBusy() bool {
 	return rt.inFlightRPCs.Load() > 0 || len(rt.hostCalls) > 0 || rt.systemAction.Load() != nil
 }
 
+// CommittedMemoryBytes returns the current off-heap physical bytes committed
+// by this plugin runtime's Wasm session.
+func (rt *Runtime) CommittedMemoryBytes() uint64 {
+	if rt == nil || rt.session == nil {
+		return 0
+	}
+	return rt.session.CommittedMemoryBytes()
+}
+
 func (rt *Runtime) SetNotebookRoot(root string) {
 	rt.cfgMu.Lock()
 	rt.cfg.NotebookRoot = root
@@ -320,8 +333,14 @@ func (rt *Runtime) activeNote() string {
 }
 
 func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, error) {
-	if err := m.Validate(); err != nil {
-		return nil, err
+	if cfg.LocalDev {
+		if _, err := m.ValidateWithOptions(ValidateOptions{LocalDev: true}); err != nil {
+			return nil, err
+		}
+	} else {
+		if err := m.Validate(); err != nil {
+			return nil, err
+		}
 	}
 	if m.IsDeclarativeOnly() || m.Entry.IsEmpty() {
 		return nil, errors.New("declarative plugin has no runtime entry")
@@ -724,13 +743,13 @@ func (rt *Runtime) Initialize(ctx context.Context) error {
 		"notes_open", "log_actions", "log_media", "action_progress", "panel_toggle", "editor_insert_mode", "dialog_token",
 		"checklist_add_folder", "item_icons", "tab_menu", "file_path", "log_timeline",
 		"progress_bar", "segmented_status", "toast_banner", "open_settings", "form_autosave", "button_link",
-		"save_download",
+		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file",
 	}
 	if rt.cfg.ContribHost != nil {
 		capabilities = append(capabilities, "sidebar_ignored_dirs")
 	}
 	if rt.cfg.SystemIntegration {
-		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path")
+		capabilities = append(capabilities, "system_integration", "save_dialog_directory", "reveal_path", "system_open_file")
 	}
 	// Every desktop host has menu bar icons; only macOS takes drops on them.
 	capabilities = append(capabilities, "menubar")
@@ -789,11 +808,22 @@ func (rt *Runtime) RenderWithValuesResult(ctx context.Context, surface Surface, 
 	if len(rawRes.Page) == 0 {
 		return nil, nil, errors.New("plugin.render response missing \"page\" object")
 	}
-	page, err := DecodePageStrict(rawRes.Page)
+	page, err := rt.decodeUIPage(rawRes.Page)
 	if err != nil {
 		return nil, nil, err
 	}
 	return page, rawRes.Values, nil
+}
+
+func (rt *Runtime) decodeUIPage(raw json.RawMessage) (*UIPage, error) {
+	if rt != nil && rt.cfg.LocalDev {
+		page, warnings, err := DecodePageLenient(raw)
+		if len(warnings) > 0 {
+			files.LogWarnf("dev plugin %s UIPage normalized: %s", rt.manifest.ID, strings.Join(warnings, "; "))
+		}
+		return page, err
+	}
+	return DecodePageStrict(raw)
 }
 
 func (rt *Runtime) Action(ctx context.Context, surface Surface, actionID string, values map[string]any) (*ActionResult, error) {
@@ -814,6 +844,7 @@ func (rt *Runtime) actionWithTrigger(ctx context.Context, surface Surface, actio
 		Values          map[string]any  `json:"values,omitempty"`
 		Page            json.RawMessage `json:"page,omitempty"`
 		Status          string          `json:"status,omitempty"`
+		Message         string          `json:"message,omitempty"`
 		BusyLabel       string          `json:"busy_label,omitempty"`
 		SuccessLabel    string          `json:"success_label,omitempty"`
 		ErrorLabel      string          `json:"error_label,omitempty"`
@@ -842,11 +873,15 @@ func (rt *Runtime) actionWithTrigger(ctx context.Context, surface Surface, actio
 			return nil, fmt.Errorf("plugin.action(%s) invalid icon: %w", actionID, err)
 		}
 	}
+	status := rawRes.Status
+	if strings.TrimSpace(status) == "" && strings.TrimSpace(rawRes.Message) != "" {
+		status = strings.TrimSpace(rawRes.Message)
+	}
 	out := &ActionResult{
 		OK:              rawRes.OK,
 		Tone:            strings.TrimSpace(rawRes.Tone),
 		Values:          rawRes.Values,
-		Status:          rawRes.Status,
+		Status:          status,
 		BusyLabel:       strings.TrimSpace(rawRes.BusyLabel),
 		SuccessLabel:    strings.TrimSpace(rawRes.SuccessLabel),
 		ErrorLabel:      strings.TrimSpace(rawRes.ErrorLabel),
@@ -857,7 +892,7 @@ func (rt *Runtime) actionWithTrigger(ctx context.Context, surface Surface, actio
 		SyncedNotebooks: rawRes.SyncedNotebooks,
 	}
 	if len(rawRes.Page) > 0 && string(rawRes.Page) != "null" {
-		page, err := DecodePageStrict(rawRes.Page)
+		page, err := rt.decodeUIPage(rawRes.Page)
 		if err != nil {
 			return nil, fmt.Errorf("plugin.action(%s) invalid page: %w", actionID, err)
 		}
@@ -1106,15 +1141,63 @@ func (rt *Runtime) writeLine(ctx context.Context, v any) error {
 	case <-rt.exited:
 		return rt.exitedError("plugin exited")
 	}
-	if dw, ok := rt.stdin.(interface{ SetWriteDeadline(time.Time) error }); ok {
+	dw, hasDeadline := rt.stdin.(interface{ SetWriteDeadline(time.Time) error })
+	if hasDeadline {
 		deadline, _ := ctx.Deadline()
 		if err := dw.SetWriteDeadline(deadline); err != nil && !errors.Is(err, os.ErrNoDeadline) {
 			return err
 		}
+		defer func() { _ = dw.SetWriteDeadline(time.Time{}) }()
 	}
 	b = append(b, '\n')
 	_, err = rt.stdin.Write(b)
 	return err
+}
+
+func (rt *Runtime) writeLineChunked(v any, chunkTimeout time.Duration) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	if chunkTimeout <= 0 {
+		chunkTimeout = hostWriteChunkWait
+	}
+	gateTimer := time.NewTimer(chunkTimeout)
+	select {
+	case rt.writeGate <- struct{}{}:
+		gateTimer.Stop()
+		defer func() { <-rt.writeGate }()
+	case <-gateTimer.C:
+		return os.ErrDeadlineExceeded
+	case <-rt.stopping:
+		gateTimer.Stop()
+		return errors.New("plugin is stopping")
+	case <-rt.exited:
+		gateTimer.Stop()
+		return rt.exitedError("plugin exited")
+	}
+	dw, hasDeadline := rt.stdin.(interface{ SetWriteDeadline(time.Time) error })
+	if hasDeadline {
+		defer func() { _ = dw.SetWriteDeadline(time.Time{}) }()
+	}
+	b = append(b, '\n')
+	for offset := 0; offset < len(b); {
+		if rt.closed.Load() {
+			return errors.New("plugin is stopping")
+		}
+		end := min(offset+writePipeChunkBytes, len(b))
+		if hasDeadline {
+			if err := dw.SetWriteDeadline(time.Now().Add(chunkTimeout)); err != nil && !errors.Is(err, os.ErrNoDeadline) {
+				return err
+			}
+		}
+		n, err := rt.stdin.Write(b[offset:end])
+		offset += n
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (rt *Runtime) readLoop(r io.Reader) {
@@ -1214,11 +1297,7 @@ func (rt *Runtime) writeHostResponse(reqID json.RawMessage, res any, rpcErr *rpc
 		raw, _ := json.Marshal(res)
 		resp.Result = raw
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	stopAbort := context.AfterFunc(ctx, rt.abort)
-	defer stopAbort()
-	if err := rt.writeLine(ctx, resp); err != nil {
+	if err := rt.writeLineChunked(resp, hostWriteChunkWait); err != nil {
 		rt.abort()
 	}
 }
@@ -1893,7 +1972,8 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		"host.fs.delete_data",
 		"host.fs.rename",
 		"host.fs.copy",
-		"host.fs.atomic_swap":
+		"host.fs.atomic_swap",
+		"host.fs.create_asset_url":
 		return rt.dispatchFSHostMethod(method, params, action)
 
 	case "host.crypto.hash", "host.crypto.hmac":

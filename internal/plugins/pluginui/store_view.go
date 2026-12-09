@@ -68,7 +68,8 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).
-		Width(theme.StoreSearchFieldWidth).MaxWidthPercent(100).MinWidth(0).Height(theme.HeightControl).
+		Basis(theme.StoreSearchFieldWidth).Grow(1).Shrink(1).
+		MinWidth(148).MaxWidth(theme.StoreSearchFieldWidth).Height(theme.HeightControl).
 		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
 	if glassShell {
 		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
@@ -117,6 +118,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		}
 	})
 	renderStoreFilterMenu(c, ctrl, filterBtn)
+	renderStoreCreatePluginButton(c, ctrl)
 	renderStoreDevEntry(c, ctrl)
 	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
 		bui.ReserveMenuNavKeys(c)
@@ -200,14 +202,51 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 	selectedCat := ctrl.storeCategoryValue()
 
 	body := ui.Column(c.Key("app-store-body")).FillWidth().MinWidth(0).Gap(theme.Space24)
+	fileDragOver := body.FileDragOver()
 
 	body.Children(func() {
+		renderStoreGuideBanner(c, ctrl)
+
 		if storeErr != "" {
+			errCopied := !ctrl.storeErrorCopiedAt.IsZero() && !testing.Testing() &&
+				c.Now().Sub(ctrl.storeErrorCopiedAt) < storeErrCopiedHold
+			if errCopied {
+				c.After(storeErrCopiedHold - c.Now().Sub(ctrl.storeErrorCopiedAt))
+			}
 			ui.Row(c.Key("app-store-error")).FillWidth().MinWidth(0).
 				Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
 				Background(pal.DangerSurface).Border(1, pal.Danger).AlignItems(ui.Center).Justify(ui.SpaceBetween).
 				Transition(bui.CascadeRowTransition(0)).Children(func() {
 				ui.Text(c, storeErr).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
+
+				zeroShrink := float32(0)
+				copyLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
+				copyIc := icons.Sparkles
+				copyStyle := bui.ButtonSecondary
+				if errCopied {
+					copyLbl = theme.Tr("已复制", "Copied")
+					copyIc = icons.Check
+					copyStyle = bui.ButtonSuccess
+				}
+				copyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					ID:          "app-store-error-copy-ai",
+					Label:       copyLbl,
+					Leading:     &copyIc,
+					Style:       copyStyle,
+					CompactText: true,
+					Height:      theme.HeightCompact,
+					PaddingX:    theme.Space10,
+					Shrink:      &zeroShrink,
+				})
+				if copyBtn.Clicked() {
+					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("应用商店安装/加载错误", "App Store Install Error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
+						if !testing.Testing() {
+							ctrl.storeErrorCopiedAt = c.Now()
+							c.After(storeErrCopiedHold)
+						}
+					}
+				}
+
 				dismissBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:      "app-store-error-dismiss",
 					Label:   theme.Tr("关闭提示", "Dismiss"),
@@ -222,6 +261,9 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 
 		if refreshing {
 			renderStoreSkeleton(c)
+			if fileDragOver {
+				renderStoreDropOverlay(c)
+			}
 			return
 		}
 
@@ -243,13 +285,23 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 
 		if len(list) == 0 {
 			renderStoreEmptyState(c, ctrl, selectedCat, locale)
+			if fileDragOver {
+				renderStoreDropOverlay(c)
+			}
 			return
 		}
 
 		// Rank numbers only make sense while the list is ordered by downloads.
 		ranked := ctrl.storeSort != storeSortName && strings.TrimSpace(ctrl.storeQuery) == ""
 		renderStoreList(c, ctrl, list, ranked, locale, installingID, onSelectTab)
+
+		if fileDragOver {
+			renderStoreDropOverlay(c)
+		}
 	})
+	if dropped := body.DroppedFiles(); len(dropped) > 0 {
+		ctrl.handleStoreDroppedFiles(dropped)
+	}
 }
 
 func renderStoreCategoryTabs(

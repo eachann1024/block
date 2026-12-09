@@ -48,6 +48,7 @@ var systemPermissions = map[Permission][4]string{
 var systemMethods = map[string]Permission{
 	"host.system.notify":      PermSystemNotify,
 	"host.system.open_url":    PermSystemOpen,
+	"host.system.open_file":   PermSystemOpen,
 	"host.system.reveal":      PermSystemOpen,
 	"host.system.open_dialog": PermSystemDialogs,
 	"host.system.save_dialog": PermSystemDialogs,
@@ -58,6 +59,69 @@ var systemMethods = map[string]Permission{
 	"host.secrets.get":        PermSystemSecrets,
 	"host.secrets.set":        PermSystemSecrets,
 	"host.secrets.delete":     PermSystemSecrets,
+}
+
+// SystemFileOpener is an optional extension of SystemHost for opening a validated
+// local document/media file in the OS default application during a user action.
+type SystemFileOpener interface {
+	OpenFile(path string, allowed func() bool) error
+}
+
+// WorkspaceFileOpener is an optional extension of SystemHost for opening a local
+// file directly inside Block's native preview/editor/file-viewer tab.
+type WorkspaceFileOpener interface {
+	OpenWorkspaceFile(path string, newTab bool) error
+}
+
+var forbiddenOpenFileExts = map[string]bool{
+	".exe": true, ".bat": true, ".cmd": true, ".ps1": true, ".psm1": true, ".psd1": true,
+	".vbs": true, ".vbe": true, ".js": true, ".jse": true, ".mjs": true, ".cjs": true,
+	".wsf": true, ".wsh": true, ".msi": true, ".msp": true, ".mst": true, ".com": true,
+	".scr": true, ".lnk": true, ".url": true, ".pif": true, ".hta": true, ".cpl": true,
+	".msc": true, ".jar": true, ".reg": true, ".inf": true, ".app": true, ".command": true,
+	".sh": true, ".bash": true, ".zsh": true, ".csh": true, ".ksh": true, ".fish": true,
+	".pkg": true, ".dmg": true, ".deb": true, ".rpm": true, ".appimage": true, ".run": true,
+	".out": true, ".bin": true, ".dll": true, ".so": true, ".dylib": true,
+	".py": true, ".pyw": true, ".rb": true, ".pl": true, ".php": true,
+	".scpt": true, ".applescript": true, ".workflow": true, ".action": true,
+	".desktop": true, ".gadget": true, ".scf": true, ".settingcontent-ms": true, ".library-ms": true,
+}
+
+var safeSystemOpenFileExts = map[string]bool{
+	// Documents & e-books
+	".pdf": true, ".epub": true, ".djvu": true, ".xps": true, ".oxps": true, ".cbz": true, ".cbr": true,
+	// Office & spreadsheets & slides
+	".doc": true, ".docx": true, ".odt": true, ".rtf": true, ".pages": true,
+	".xls": true, ".xlsx": true, ".ods": true, ".numbers": true, ".csv": true, ".tsv": true,
+	".ppt": true, ".pptx": true, ".odp": true, ".key": true,
+	// Plain text & notes
+	".md": true, ".markdown": true, ".txt": true, ".log": true,
+	// Images & design
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true,
+	".bmp": true, ".tif": true, ".tiff": true, ".heic": true, ".heif": true,
+	".avif": true, ".ico": true, ".psd": true, ".ai": true, ".eps": true,
+	// Video & audio
+	".mp4": true, ".m4v": true, ".mov": true, ".webm": true, ".mkv": true,
+	".avi": true, ".wmv": true, ".flv": true, ".ogg": true, ".ogv": true,
+	".mp3": true, ".m4a": true, ".wav": true, ".flac": true, ".aac": true,
+	".opus": true, ".wma": true, ".aiff": true,
+}
+
+// IsSafeSystemOpenFile reports whether filename has a safe allowlisted document/media
+// extension and is not a forbidden executable or script.
+func IsSafeSystemOpenFile(filename string) bool {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(filename)))
+	if ext == "" || forbiddenOpenFileExts[ext] {
+		return false
+	}
+	return safeSystemOpenFileExts[ext]
+}
+
+// IsForbiddenExecutableFile reports whether filename has a forbidden executable
+// or script extension that must never be launched by a plugin.
+func IsForbiddenExecutableFile(filename string) bool {
+	ext := strings.ToLower(strings.TrimSpace(filepath.Ext(filename)))
+	return forbiddenOpenFileExts[ext]
 }
 
 func init() {
@@ -175,11 +239,117 @@ func (s *Supervisor) dispatchExtensionHostMethod(rt *Runtime, method string, par
 		res, rerr := s.dispatchStoreChangelogMethod(rt, params)
 		return res, rerr, true
 	}
+	if method == "host.workspace.open_file" {
+		res, rerr := s.dispatchWorkspaceOpenFile(rt, params)
+		return res, rerr, true
+	}
 	if method != "host.system.capabilities" && systemMethods[method] == "" {
 		return s.dispatchContribHostMethod(rt, method, params)
 	}
 	res, rerr := s.dispatchSystemMethod(rt, method, params, action)
 	return res, rerr, true
+}
+
+func (s *Supervisor) dispatchWorkspaceOpenFile(rt *Runtime, params json.RawMessage) (any, *rpcError) {
+	s.mu.RLock()
+	active := s.isRuntimeActiveLocked(rt.manifest.ID, rt)
+	s.mu.RUnlock()
+	if !active {
+		return nil, rpcErr(-32603, "plugin runtime is no longer active")
+	}
+	var p struct {
+		Path         string `json:"path"`
+		NotebookRoot string `json:"notebook_root"`
+		NewTab       bool   `json:"new_tab"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
+		return nil, rpcErr(-32602, "host.workspace.open_file requires non-empty path")
+	}
+	opener, ok := s.cfg.System.(WorkspaceFileOpener)
+	if !ok || opener == nil {
+		return nil, rpcErr(-32005, "host workspace file open unavailable")
+	}
+
+	rawPath := strings.TrimSpace(p.Path)
+	var (
+		rootDir   string
+		relPath   string
+		canonPath string
+	)
+	if filepath.IsAbs(rawPath) {
+		switch {
+		case rt.manifest.HasPermission(PermSystemFS):
+			target, rerr := rt.resolveFSScopeOpts(rawPath, false, false)
+			if rerr != nil {
+				return nil, rerr
+			}
+			if target.isDataDir {
+				if reserved, blocked := matchProtectedDataFile(target.rel); blocked {
+					return nil, rpcErr(-32001, "cannot open protected file "+reserved)
+				}
+			}
+			rootDir = target.rootDir
+			relPath = target.rel
+			canonPath = target.canonPath
+		case rt.manifest.HasPermission(PermNotesRead):
+			canon, err := resolveCanonicalLeafPath(rawPath)
+			if err != nil {
+				return nil, rpcErr(-32602, err.Error())
+			}
+			matched := false
+			for _, nb := range rt.knownNotebooks() {
+				nbCanon, cerr := resolveCanonicalPath(nb)
+				if cerr != nil {
+					continue
+				}
+				if rel, ok := pathWithinDir(canon, nbCanon); ok && rel != "." {
+					if _, cleanRel, nerr := rt.notebookFilePath(nb, rel, false); nerr == nil {
+						rootDir = nbCanon
+						relPath = cleanRel
+						canonPath = filepath.Join(nbCanon, cleanRel)
+						matched = true
+						break
+					}
+				}
+			}
+			if !matched {
+				return nil, rpcErr(-32001, "path is outside registered notebooks; declare system:fs to open authorized external paths")
+			}
+		default:
+			return nil, missingPerm(PermSystemFS)
+		}
+	} else {
+		if !rt.manifest.HasPermission(PermNotesRead) {
+			return nil, missingPerm(PermNotesRead)
+		}
+		nbRoot, cleanRel, err := rt.notebookFilePath(p.NotebookRoot, rawPath, false)
+		if err != nil {
+			return nil, rpcErr(-32602, err.Error())
+		}
+		rootDir = nbRoot
+		relPath = cleanRel
+		canonPath = filepath.Join(nbRoot, cleanRel)
+	}
+
+	root, err := os.OpenRoot(rootDir)
+	if err != nil {
+		return nil, rpcErr(-32004, err.Error())
+	}
+	f, _, err := openPluginFile(root, relPath)
+	_ = root.Close()
+	if err != nil {
+		return nil, rpcErr(-32004, err.Error())
+	}
+	_ = f.Close()
+
+	if err := opener.OpenWorkspaceFile(canonPath, p.NewTab); err != nil {
+		return nil, rpcErr(-32004, err.Error())
+	}
+	return map[string]any{
+		"ok":      true,
+		"path":    canonPath,
+		"new_tab": p.NewTab,
+	}, nil
 }
 
 func (s *Supervisor) systemInteractiveAllowed(rt *Runtime, action *systemAction, interactive bool) func() bool {
@@ -249,6 +419,52 @@ func (s *Supervisor) dispatchSystemMethod(rt *Runtime, method string, params jso
 			return nil, rpcErr(-32602, "URL must be an HTTP or HTTPS link without credentials")
 		}
 		err = host.OpenURL(parsed.String(), allowed)
+	case "host.system.open_file":
+		if !rt.manifest.HasPermission(PermSystemFS) {
+			return nil, missingPerm(PermSystemFS)
+		}
+		if strings.TrimSpace(p.Path) == "" {
+			return nil, rpcErr(-32602, "host.system.open_file requires non-empty path")
+		}
+		opener, ok := host.(SystemFileOpener)
+		if !ok || opener == nil {
+			return nil, systemRPCError(ErrSystemUnavailable)
+		}
+		target, rerr := rt.resolveFSScopeOpts(p.Path, false, false)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if target.isDataDir {
+			if reserved, blocked := matchProtectedDataFile(target.rel); blocked {
+				return nil, rpcErr(-32001, "cannot open protected plugin data file "+reserved)
+			}
+			if IsForbiddenExecutableFile(target.canonPath) {
+				return nil, rpcErr(-32001, "refusing to open executable or script inside plugin data_dir")
+			}
+		}
+		if IsForbiddenExecutableFile(target.canonPath) {
+			return nil, rpcErr(-32001, "host.system.open_file forbids executables and scripts for security")
+		}
+		if !IsSafeSystemOpenFile(target.canonPath) {
+			return nil, rpcErr(-32001, fmt.Sprintf("host.system.open_file only allows safe document/media file types, got %q", filepath.Ext(target.canonPath)))
+		}
+		root, openErr := os.OpenRoot(target.rootDir)
+		if openErr != nil {
+			return nil, rpcErr(-32004, openErr.Error())
+		}
+		f, info, fileErr := openPluginFile(root, target.rel)
+		_ = root.Close()
+		if fileErr != nil {
+			return nil, rpcErr(-32004, fileErr.Error())
+		}
+		_ = f.Close()
+		if info.IsDir() || !info.Mode().IsRegular() {
+			return nil, rpcErr(-32602, "host.system.open_file requires a regular file")
+		}
+		err = opener.OpenFile(target.canonPath, allowed)
+		if err == nil {
+			result["path"] = target.canonPath
+		}
 	case "host.system.reveal", "host.system.trash":
 		trash := method == "host.system.trash"
 		if !trash && strings.TrimSpace(p.Path) != "" {

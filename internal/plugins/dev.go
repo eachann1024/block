@@ -67,6 +67,80 @@ func (s *Supervisor) DevRoot() string {
 	return s.store.DevRoot()
 }
 
+// HostVersion returns the running Block desktop version string.
+func (s *Supervisor) HostVersion() string {
+	if s == nil {
+		return ""
+	}
+	return strings.TrimSpace(s.cfg.HostVersion)
+}
+
+// PickFile opens the native OS file picker filtered to extensions and delivers
+// the chosen path to onPicked.
+func (s *Supervisor) PickFile(title string, extensions []string, onPicked func(path string)) {
+	if s == nil || !s.CanPickFile() || onPicked == nil {
+		return
+	}
+	s.cfg.PickFile(title, "", extensions, func(p string) {
+		if strings.TrimSpace(p) == "" {
+			return
+		}
+		onPicked(p)
+		s.notifyChanged()
+	})
+}
+
+// InstallPastedPluginAsync parses pasted AI plugin output (or a local path/URL),
+// writes parsed files into apps-dev/<id>, and triggers the standard dev or
+// manual install flow with permission confirmation. Returns true when an async
+// installation was started; returns false and invokes onError on parse or
+// validation failure so the dialog can stay open with inline feedback.
+func (s *Supervisor) InstallPastedPluginAsync(
+	raw string,
+	onNeedsConfirm func(*StagedPlugin),
+	onInstalled func(pluginID string),
+	onError func(errMsg string),
+) bool {
+	if s == nil || s.isStopping() {
+		return false
+	}
+	res, err := ParsePastedPlugin(raw)
+	if err != nil {
+		if onError != nil {
+			onError(err.Error())
+		}
+		return false
+	}
+	if res.Kind == PasteKindSource {
+		started := s.StageManualInstallAsync(res.Source, onNeedsConfirm, onInstalled)
+		if !started && onError != nil {
+			if normalizeLocale(s.Locale()) == "en" {
+				onError("Another plugin installation is in progress. Please wait and try again.")
+			} else {
+				onError("当前有其他插件正在安装，请稍候再试")
+			}
+		}
+		return started
+	}
+	dir, err := s.store.WritePastedPluginToDev(res)
+	if err != nil {
+		if onError != nil {
+			onError(formatStoreError(err, s.Locale()))
+		}
+		return false
+	}
+	s.RefreshDevPluginsAsync()
+	started := s.StageDevInstallAsync(dir, onNeedsConfirm, onInstalled)
+	if !started && onError != nil {
+		if normalizeLocale(s.Locale()) == "en" {
+			onError("Another plugin installation is in progress. Please wait and try again.")
+		} else {
+			onError("当前有其他插件正在安装，请稍候再试")
+		}
+	}
+	return started
+}
+
 // DevPlugins returns the latest development folder snapshot. It does no I/O.
 func (s *Supervisor) DevPlugins() []DevPlugin {
 	s.devMu.Lock()
@@ -473,7 +547,7 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 		if _, err := os.Lstat(filepath.Join(dir, "manifest.json")); errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		m, err := LoadManifest(dir)
+		m, _, err := LoadManifestLenient(dir)
 		if err != nil {
 			list = append(list, scanned{
 				item: DevPlugin{
@@ -566,7 +640,7 @@ func (s *StoreManager) stageDevDirectory(dir string) (*StagedPlugin, error) {
 	if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
 		return nil, errors.New("dev plugin directory must not be a symlink")
 	}
-	m, err := LoadManifest(cleanDir)
+	m, _, err := LoadManifestLenient(cleanDir)
 	if err != nil {
 		return nil, err
 	}

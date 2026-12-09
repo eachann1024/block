@@ -521,6 +521,7 @@ func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, d
 			c.titlebarErrAnchor = btn.Bounds()
 			c.titlebarErrScroll.Y = 0
 			c.titlebarErrCopiedAt = time.Time{}
+			c.titlebarErrAICopiedAt = time.Time{}
 		}
 	}
 }
@@ -955,11 +956,30 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 		if copied {
 			copyLabel = theme.Tr("已复制", "Copied")
 		}
-		actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center)
+		aiCopied := !c.titlebarErrAICopiedAt.IsZero() && time.Since(c.titlebarErrAICopiedAt) < 1500*time.Millisecond
+		aiCopyLabel := theme.Tr("复制报错给 AI", "Copy Error for AI")
+		if aiCopied {
+			aiCopyLabel = theme.Tr("已复制", "Copied")
+		}
+		actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Wrap()
 		if theme.GlassShellEnabled() {
-			actions.Wrap().Gap(theme.Space6)
+			actions.Gap(theme.Space6)
 		}
 		actions.Children(func() {
+			aiCopyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-ai-"+pluginID, aiCopyLabel)
+			if aiCopyBtn.Clicked() {
+				locale := c.localeString()
+				pluginName := inst.Manifest.Name.Resolve(locale)
+				if c.copyErrorReportForAI(ctx, pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
+					c.titlebarErrAICopiedAt = time.Now()
+					sup := c.sup
+					time.AfterFunc(1550*time.Millisecond, func() {
+						if sup != nil {
+							sup.NotifyRedraw()
+						}
+					})
+				}
+			}
 			copyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-"+pluginID, copyLabel)
 			if copyBtn.Clicked() {
 				ctx.Services().WriteClipboard(detail)

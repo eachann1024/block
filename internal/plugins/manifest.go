@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"golang.org/x/mod/semver"
 
+	"block/internal/files"
 	"block/internal/plugins/wasmrt"
 )
 
@@ -452,6 +455,78 @@ type DuoIconSpec struct {
 	AccentFillPaths []string `json:"accent_fill_paths,omitempty"`
 }
 
+// DefaultPluginIconSpec returns a built-in Ocean Paper two-tone 24x24 icon
+// automatically assigned to local dev plugins that omit manifest.icon.
+func DefaultPluginIconSpec() DuoIconSpec {
+	return DuoIconSpec{
+		ViewBox: "0 0 24 24",
+		FillPaths: []string{
+			"M6 4.5H10A1.5 1.5 0 0 1 11.5 6V10A1.5 1.5 0 0 1 10 11.5H6A1.5 1.5 0 0 1 4.5 10V6A1.5 1.5 0 0 1 6 4.5Z",
+			"M14 12.5H18A1.5 1.5 0 0 1 19.5 14V18A1.5 1.5 0 0 1 18 19.5H14A1.5 1.5 0 0 1 12.5 18V14A1.5 1.5 0 0 1 14 12.5Z",
+		},
+		StrokePaths: []string{
+			"M6 4.5H10A1.5 1.5 0 0 1 11.5 6V10A1.5 1.5 0 0 1 10 11.5H6A1.5 1.5 0 0 1 4.5 10V6A1.5 1.5 0 0 1 6 4.5Z",
+			"M14 4.5H18A1.5 1.5 0 0 1 19.5 6V10A1.5 1.5 0 0 1 18 11.5H14A1.5 1.5 0 0 1 12.5 10V6A1.5 1.5 0 0 1 14 4.5Z",
+			"M6 12.5H10A1.5 1.5 0 0 1 11.5 14V18A1.5 1.5 0 0 1 10 19.5H6A1.5 1.5 0 0 1 4.5 18V14A1.5 1.5 0 0 1 6 12.5Z",
+			"M14 12.5H18A1.5 1.5 0 0 1 19.5 14V18A1.5 1.5 0 0 1 18 19.5H14A1.5 1.5 0 0 1 12.5 18V14A1.5 1.5 0 0 1 14 12.5Z",
+		},
+		AccentPaths: []string{"M16 6.75V9.25M14.75 8H17.25"},
+	}
+}
+
+// ValidateOptions controls strictness during manifest validation.
+type ValidateOptions struct {
+	LocalDev bool
+}
+
+var knownManifestTopKeys = map[string]bool{
+	"app":                true,
+	"schema_version":     true,
+	"id":                 true,
+	"category":           true,
+	"name":               true,
+	"version":            true,
+	"beta":               true,
+	"author":             true,
+	"repo":               true,
+	"summary":            true,
+	"entry":              true,
+	"permissions":        true,
+	"permission_reasons": true,
+	"network_domains":    true,
+	"exec_allowlist":     true,
+	"surfaces":           true,
+	"icon":               true,
+	"contributes":        true,
+}
+
+func isPluginCheckCLI() bool {
+	if len(os.Args) == 0 {
+		return false
+	}
+	base := strings.ToLower(filepath.Base(os.Args[0]))
+	return strings.Contains(base, "block-plugin-check") || strings.Contains(base, "block-store-crawler")
+}
+
+func isLocalDevSource(source string) bool {
+	return strings.HasPrefix(strings.TrimSpace(source), devSourcePrefix)
+}
+
+func isLocalDevPluginDir(pluginDir string) bool {
+	if strings.TrimSpace(pluginDir) == "" || isPluginCheckCLI() {
+		return false
+	}
+	clean := filepath.Clean(pluginDir)
+	parent := filepath.Base(filepath.Dir(clean))
+	if parent == "apps-dev" {
+		return true
+	}
+	if filepath.Base(clean) == "candidate" && strings.HasPrefix(parent, "stage-dev-") {
+		return true
+	}
+	return isDevInstalled(clean, filepath.Base(clean))
+}
+
 // AppStoreIconSpec returns the three-tiles-plus-add icon for the App Store sidebar entry.
 func AppStoreIconSpec() DuoIconSpec {
 	return DuoIconSpec{
@@ -604,26 +679,65 @@ func validateNetworkDomain(domain string) error {
 var errRetiredPluginEntry = errors.New("该插件使用已停用的旧版运行方式，请更新到新版。 This plugin uses a retired runtime. Please update it to a newer version.")
 
 func LoadManifest(pluginDir string) (*Manifest, error) {
+	return loadManifestWithOptions(pluginDir, isLocalDevPluginDir(pluginDir))
+}
+
+func loadManifestWithOptions(pluginDir string, localDev bool) (*Manifest, error) {
 	raw, err := readManifest(pluginDir)
 	if err != nil {
 		return nil, err
 	}
+	if localDev && !isPluginCheckCLI() {
+		m, warnings, err := ParseManifestLenient(raw)
+		if err != nil {
+			return nil, err
+		}
+		if len(warnings) > 0 {
+			files.LogWarnf("dev manifest %s normalized (%d warnings): %s", pluginDir, len(warnings), strings.Join(warnings, "; "))
+		}
+		return m, nil
+	}
 	return DecodeManifestStrict(raw)
+}
+
+// LoadManifestLenient reads manifest.json using the local-dev lenient track,
+// returning non-fatal normalization warnings alongside the validated Manifest.
+func LoadManifestLenient(pluginDir string) (*Manifest, []string, error) {
+	raw, err := readManifest(pluginDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseManifestLenient(raw)
 }
 
 // loadInstalledManifest reads metadata for an existing installation, including
 // packages whose retired entry can be replaced by a sandboxed update.
 func loadInstalledManifest(pluginDir string) (*Manifest, bool, error) {
+	return loadInstalledManifestWithOptions(pluginDir, isLocalDevPluginDir(pluginDir))
+}
+
+func loadInstalledManifestWithOptions(pluginDir string, localDev bool) (*Manifest, bool, error) {
 	raw, err := readManifest(pluginDir)
 	if err != nil {
 		return nil, false, err
+	}
+	if (localDev || isLocalDevPluginDir(pluginDir)) && !isPluginCheckCLI() {
+		m, _, lerr := parseManifestLenientCore(raw, true)
+		retired := errors.Is(lerr, errRetiredPluginEntry) && m != nil && m.Entry.IsEmpty()
+		if lerr != nil && !retired {
+			return nil, false, lerr
+		}
+		if _, verr := m.validateWithOptions(retired, ValidateOptions{LocalDev: true}); verr != nil {
+			return nil, false, verr
+		}
+		return m, retired, nil
 	}
 	m, err := decodeManifest(raw)
 	retired := errors.Is(err, errRetiredPluginEntry) && m.Entry.IsEmpty()
 	if err != nil && !retired {
 		return nil, false, err
 	}
-	if err := m.validate(retired); err != nil {
+	if _, err := m.validateWithOptions(retired, ValidateOptions{}); err != nil {
 		return nil, false, err
 	}
 	return m, retired, nil
@@ -637,6 +751,9 @@ func readManifest(pluginDir string) ([]byte, error) {
 	defer root.Close()
 	raw, err := readPluginFile(root, "manifest.json", 256*1024)
 	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("read manifest.json: %w（请确认插件根目录存在 manifest.json）", err)
+		}
 		return nil, fmt.Errorf("read manifest.json: %w", err)
 	}
 	return raw, nil
@@ -653,6 +770,268 @@ func DecodeManifestStrict(raw []byte) (*Manifest, error) {
 	return m, nil
 }
 
+// ParseManifestLenient decodes and validates manifest.json with local-dev
+// relaxations (auto bilingual text, default icon, Windows path normalization,
+// unknown fields and emoji downgraded to warnings). Public store checks and
+// block-plugin-check continue to use DecodeManifestStrict.
+func ParseManifestLenient(raw []byte) (*Manifest, []string, error) {
+	m, warnings, err := parseManifestLenientCore(raw, false)
+	if err != nil {
+		return nil, warnings, err
+	}
+	valWarnings, err := m.validateWithOptions(false, ValidateOptions{LocalDev: true})
+	warnings = append(warnings, valWarnings...)
+	if err != nil {
+		return nil, warnings, err
+	}
+	return m, warnings, nil
+}
+
+func parseManifestLenientCore(raw []byte, allowRetired bool) (*Manifest, []string, error) {
+	var warnings []string
+	if dupErr := checkNoDuplicateJSONKeys(raw); dupErr != nil {
+		warnings = append(warnings, "manifest.json: "+dupErr.Error())
+	}
+	normalized, normWarnings, err := normalizeLenientManifestJSON(raw)
+	if err != nil {
+		return nil, warnings, err
+	}
+	warnings = append(warnings, normWarnings...)
+	var decoded struct {
+		Manifest
+		Entry struct {
+			EntrySpec
+			RetiredCommand json.RawMessage `json:"command"`
+		} `json:"entry"`
+	}
+	if err := json.Unmarshal(normalized, &decoded); err != nil {
+		return nil, warnings, formatManifestDecodeError(err)
+	}
+	decoded.Manifest.Entry = decoded.Entry.EntrySpec
+	if decoded.Entry.RetiredCommand != nil {
+		if allowRetired {
+			return &decoded.Manifest, warnings, errRetiredPluginEntry
+		}
+		return &decoded.Manifest, warnings, errRetiredPluginEntry
+	}
+	return &decoded.Manifest, warnings, nil
+}
+
+func normalizeLenientManifestJSON(raw []byte) ([]byte, []string, error) {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, nil, formatManifestDecodeError(err)
+	}
+	if root == nil {
+		return nil, nil, errors.New("decode manifest.json: root must be a JSON object（manifest.json 顶层必须是 JSON 对象 {...}）")
+	}
+	var warnings []string
+	var unknownKeys []string
+	for k := range root {
+		if !knownManifestTopKeys[k] {
+			unknownKeys = append(unknownKeys, k)
+		}
+	}
+	if len(unknownKeys) > 0 {
+		sort.Strings(unknownKeys)
+		warnings = append(warnings, fmt.Sprintf("ignored unknown manifest field(s): %s", strings.Join(unknownKeys, ", ")))
+	}
+
+	if v, ok := root["app"].(string); !ok || strings.TrimSpace(v) == "" {
+		root["app"] = TargetApp
+		warnings = append(warnings, fmt.Sprintf("manifest.app missing; defaulted to %q", TargetApp))
+	}
+	if v, ok := root["schema_version"]; !ok || v == nil {
+		root["schema_version"] = CurrentSchemaVersion
+		warnings = append(warnings, fmt.Sprintf("manifest.schema_version missing; defaulted to %d", CurrentSchemaVersion))
+	} else if f, ok := v.(float64); ok && f == 0 {
+		root["schema_version"] = CurrentSchemaVersion
+		warnings = append(warnings, fmt.Sprintf("manifest.schema_version was 0; defaulted to %d", CurrentSchemaVersion))
+	}
+	if v, ok := root["version"].(string); !ok || strings.TrimSpace(v) == "" {
+		root["version"] = "0.1.0"
+		warnings = append(warnings, "manifest.version missing; defaulted to \"0.1.0\"")
+	}
+	if v, ok := root["author"].(string); !ok || strings.TrimSpace(v) == "" {
+		root["author"] = "local"
+		warnings = append(warnings, "manifest.author missing; defaulted to \"local\"")
+	}
+
+	normalizeLocalizedField(root, "name", "manifest.name", &warnings)
+	normalizeLocalizedField(root, "summary", "manifest.summary", &warnings)
+	if pr, ok := root["permission_reasons"].(map[string]any); ok {
+		for k := range pr {
+			normalizeLocalizedField(pr, k, "manifest.permission_reasons."+k, &warnings)
+		}
+	}
+
+	if entryStr, ok := root["entry"].(string); ok {
+		clean := normalizeLenientRelPath(entryStr, "manifest.entry", &warnings)
+		lower := strings.ToLower(clean)
+		if strings.HasSuffix(lower, ".wasm") {
+			root["entry"] = map[string]any{"wasm": clean}
+		} else if clean != "" {
+			root["entry"] = map[string]any{"js": clean}
+		}
+		warnings = append(warnings, "manifest.entry string converted to {\"js\": ...} object")
+	} else if entryObj, ok := root["entry"].(map[string]any); ok {
+		normalizePathField(entryObj, "js", "manifest.entry.js", &warnings)
+		normalizePathField(entryObj, "wasm", "manifest.entry.wasm", &warnings)
+	}
+
+	if needsDefaultIconMap(root["icon"]) {
+		root["icon"] = defaultIconMap()
+		warnings = append(warnings, "manifest.icon missing or incomplete; assigned default two-tone icon")
+	}
+
+	if contrib, ok := root["contributes"].(map[string]any); ok {
+		normalizeLenientContributes(contrib, &warnings)
+	}
+
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, warnings, err
+	}
+	return out, warnings, nil
+}
+
+func defaultIconMap() map[string]any {
+	ic := DefaultPluginIconSpec()
+	return map[string]any{
+		"view_box":     ic.ViewBox,
+		"fill_paths":   ic.FillPaths,
+		"stroke_paths": ic.StrokePaths,
+		"accent_paths": ic.AccentPaths,
+	}
+}
+
+func needsDefaultIconMap(raw any) bool {
+	if raw == nil {
+		return true
+	}
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return true
+	}
+	strokes, ok := m["stroke_paths"].([]any)
+	return !ok || len(strokes) == 0
+}
+
+func normalizeLocalizedField(obj map[string]any, key, field string, warnings *[]string) {
+	raw, exists := obj[key]
+	if !exists || raw == nil {
+		return
+	}
+	switch v := raw.(type) {
+	case string:
+		s := strings.TrimSpace(v)
+		obj[key] = map[string]any{"zh": s, "en": s}
+		*warnings = append(*warnings, fmt.Sprintf("%s string auto-expanded to bilingual {zh, en}", field))
+	case map[string]any:
+		zh, _ := v["zh"].(string)
+		en, _ := v["en"].(string)
+		zh = strings.TrimSpace(zh)
+		en = strings.TrimSpace(en)
+		if zh != "" && en == "" {
+			v["en"] = zh
+			*warnings = append(*warnings, fmt.Sprintf("%s.en missing; mirrored from zh", field))
+		} else if en != "" && zh == "" {
+			v["zh"] = en
+			*warnings = append(*warnings, fmt.Sprintf("%s.zh missing; mirrored from en", field))
+		}
+	}
+}
+
+func normalizeLenientRelPath(raw, field string, warnings *[]string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return trimmed
+	}
+	fixed := strings.ReplaceAll(trimmed, "\\", "/")
+	for strings.HasPrefix(fixed, "./") {
+		fixed = strings.TrimPrefix(fixed, "./")
+	}
+	if fixed != raw {
+		*warnings = append(*warnings, fmt.Sprintf("%s normalized %q -> %q", field, raw, fixed))
+	}
+	return fixed
+}
+
+func normalizePathField(obj map[string]any, key, field string, warnings *[]string) {
+	s, ok := obj[key].(string)
+	if !ok || strings.TrimSpace(s) == "" {
+		return
+	}
+	obj[key] = normalizeLenientRelPath(s, field, warnings)
+}
+
+func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
+	for _, listKey := range []string{
+		"titlebar_buttons", "settings_sections", "commands", "page_menu",
+		"editor_menu", "sidebar_menu", "tab_menu", "panels", "sidebar_sections",
+		"file_badges", "file_icons", "backdrops", "block_decorators",
+		"status_items", "menubar_items", "dialogs", "languages", "themes",
+		"stages", "file_viewers",
+	} {
+		arr, ok := contrib[listKey].([]any)
+		if !ok {
+			continue
+		}
+		for i, elem := range arr {
+			item, ok := elem.(map[string]any)
+			if !ok {
+				continue
+			}
+			prefix := fmt.Sprintf("contributes.%s[%d]", listKey, i)
+			normalizeLocalizedField(item, "title", prefix+".title", warnings)
+			normalizeLocalizedField(item, "tooltip", prefix+".tooltip", warnings)
+			normalizeLocalizedField(item, "text", prefix+".text", warnings)
+			normalizeLocalizedField(item, "empty_placeholder", prefix+".empty_placeholder", warnings)
+
+			switch listKey {
+			case "titlebar_buttons", "panels", "sidebar_sections", "file_badges", "backdrops":
+				if needsDefaultIconMap(item["icon"]) {
+					item["icon"] = defaultIconMap()
+					*warnings = append(*warnings, prefix+".icon missing; assigned default two-tone icon")
+				}
+			}
+			if listKey == "titlebar_buttons" || listKey == "menubar_items" {
+				if menu, ok := item["menu"].([]any); ok {
+					for mi, me := range menu {
+						if mObj, ok := me.(map[string]any); ok {
+							normalizeLocalizedField(mObj, "title", fmt.Sprintf("%s.menu[%d].title", prefix, mi), warnings)
+						}
+					}
+				}
+			}
+			switch listKey {
+			case "stages", "file_viewers":
+				normalizePathField(item, "entry", prefix+".entry", warnings)
+			case "themes":
+				normalizePathField(item, "file", prefix+".file", warnings)
+			case "file_icons":
+				normalizePathField(item, "pack", prefix+".pack", warnings)
+			case "languages":
+				normalizePathField(item, "grammar", prefix+".grammar", warnings)
+			}
+		}
+	}
+}
+
+func formatManifestDecodeError(err error) error {
+	if err == nil {
+		return nil
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "unknown field") {
+		return fmt.Errorf("decode manifest.json: %w（包含未识别字段，请检查拼写或删除多余字段）", err)
+	}
+	if strings.Contains(msg, "cannot unmarshal string into Go struct field") && strings.Contains(msg, "LocalizedText") {
+		return fmt.Errorf("decode manifest.json: %w（双语字段需写为 {\"zh\": \"...\", \"en\": \"...\"}）", err)
+	}
+	return fmt.Errorf("decode manifest.json: %w（请检查 JSON 语法，如逗号、引号与括号配对）", err)
+}
+
 func decodeManifest(raw []byte) (*Manifest, error) {
 	if err := checkNoDuplicateJSONKeys(raw); err != nil {
 		return nil, fmt.Errorf("decode manifest.json: %w", err)
@@ -667,7 +1046,7 @@ func decodeManifest(raw []byte) (*Manifest, error) {
 		} `json:"entry"`
 	}
 	if err := dec.Decode(&decoded); err != nil {
-		return nil, fmt.Errorf("decode manifest.json: %w", err)
+		return nil, formatManifestDecodeError(err)
 	}
 	decoded.Manifest.Entry = decoded.Entry.EntrySpec
 	if decoded.Entry.RetiredCommand != nil {
@@ -765,8 +1144,7 @@ func (m *Manifest) RedundantPermissions() []Permission {
 	}
 	var out []Permission
 	for _, p := range m.Permissions {
-		// ui:sidebar is required for the directory filter, while older sidebar APIs stay exempt.
-		if p != PermUISidebar && IsExemptPermission(p) {
+		if IsExemptPermission(p) {
 			out = append(out, p)
 		}
 	}
@@ -826,144 +1204,285 @@ func (m *Manifest) HasSettingsPage() bool {
 }
 
 func (m *Manifest) Validate() error {
-	return m.validate(false)
+	_, err := m.validateWithOptions(false, ValidateOptions{})
+	return err
+}
+
+// ValidateWithOptions validates m under strict (default) or LocalDev lenient rules,
+// returning non-fatal warnings collected when LocalDev is true.
+func (m *Manifest) ValidateWithOptions(opts ValidateOptions) ([]string, error) {
+	return m.validateWithOptions(false, opts)
 }
 
 func (m *Manifest) validate(retiredEntry bool) error {
+	_, err := m.validateWithOptions(retiredEntry, ValidateOptions{})
+	return err
+}
+
+func truncateUTF8Runes(s string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(s) <= maxRunes {
+		return s
+	}
+	runes := []rune(s)
+	return string(runes[:maxRunes])
+}
+
+func (m *Manifest) validateWithOptions(retiredEntry bool, opts ValidateOptions) ([]string, error) {
+	var warnings []string
 	if m.App != TargetApp {
-		return fmt.Errorf("manifest.app must be %q, got %q", TargetApp, m.App)
+		return warnings, fmt.Errorf("manifest.app must be %q, got %q（应写为 \"app\": \"blockmd\"）", TargetApp, m.App)
 	}
 	if m.SchemaVersion != CurrentSchemaVersion {
-		return fmt.Errorf("manifest.schema_version must be %d, got %d", CurrentSchemaVersion, m.SchemaVersion)
+		return warnings, fmt.Errorf("manifest.schema_version must be %d, got %d（应写为 \"schema_version\": 1）", CurrentSchemaVersion, m.SchemaVersion)
 	}
 	if !pluginIDRe.MatchString(m.ID) {
-		return fmt.Errorf("manifest.id %q must match %s", m.ID, pluginIDRe.String())
+		return warnings, fmt.Errorf("manifest.id %q must match %s（ID 仅允许 2–48 位小写字母、数字和连字符 -，例如 \"my-pdf-viewer\"）", m.ID, pluginIDRe.String())
 	}
 	if m.Category != "" && !AcceptedCategory(m.Category) {
-		return fmt.Errorf("manifest.category %q is not a valid category (allowed: %s)", m.Category, AllowedCategoryNames())
+		if opts.LocalDev {
+			warnings = append(warnings, fmt.Sprintf("manifest.category %q invalid; defaulted to %q", m.Category, CategoryTools))
+			m.Category = ""
+		} else {
+			return warnings, fmt.Errorf("manifest.category %q is not a valid category (allowed: %s)", m.Category, AllowedCategoryNames())
+		}
 	}
 	hasLanguages := m.Contributes != nil && len(m.Contributes.Languages) > 0
 	if hasLanguages && m.Category != CategoryLanguage {
-		return fmt.Errorf("manifest.category must be %q when contributes.languages is declared", CategoryLanguage)
+		if opts.LocalDev && m.Category == "" {
+			m.Category = CategoryLanguage
+			warnings = append(warnings, fmt.Sprintf("manifest.category missing for language plugin; defaulted to %q", CategoryLanguage))
+		} else {
+			return warnings, fmt.Errorf("manifest.category must be %q when contributes.languages is declared", CategoryLanguage)
+		}
+	}
+	if opts.LocalDev {
+		if strings.TrimSpace(m.Name.Zh) == "" && strings.TrimSpace(m.Name.En) != "" {
+			m.Name.Zh = strings.TrimSpace(m.Name.En)
+		} else if strings.TrimSpace(m.Name.En) == "" && strings.TrimSpace(m.Name.Zh) != "" {
+			m.Name.En = strings.TrimSpace(m.Name.Zh)
+		}
 	}
 	if strings.TrimSpace(m.Name.Zh) == "" || strings.TrimSpace(m.Name.En) == "" {
-		return errors.New("manifest.name.zh and manifest.name.en are both required")
+		return warnings, errors.New("manifest.name.zh and manifest.name.en are both required（请填写插件名称 name）")
 	}
 	if ContainsEmoji(m.Name.Zh) || ContainsEmoji(m.Name.En) {
-		return errors.New("manifest.name must not contain emoji")
+		if opts.LocalDev {
+			warnings = append(warnings, "manifest.name contains emoji (allowed in local dev; remove before publishing to App Store)")
+		} else {
+			return warnings, errors.New("manifest.name must not contain emoji")
+		}
 	}
 	// Validation must agree with the store's update comparison
 	// (golang.org/x/mod/semver), otherwise a version could pass here but
 	// sort as invalid and never surface as an update.
 	if !semverRe.MatchString(m.Version) || !semver.IsValid("v"+m.Version) {
-		return fmt.Errorf("manifest.version %q must be valid semver (e.g. 1.0.0)", m.Version)
+		return warnings, fmt.Errorf("manifest.version %q must be valid semver (e.g. 1.0.0)（版本号需符合 x.y.z，例如 \"1.0.0\"）", m.Version)
 	}
 	if strings.TrimSpace(m.Author) == "" {
-		return errors.New("manifest.author is required")
+		return warnings, errors.New("manifest.author is required（请填写作者名 author）")
 	}
 	if ContainsEmoji(m.Author) {
-		return errors.New("manifest.author must not contain emoji")
+		if opts.LocalDev {
+			warnings = append(warnings, "manifest.author contains emoji (allowed in local dev; remove before publishing)")
+		} else {
+			return warnings, errors.New("manifest.author must not contain emoji")
+		}
 	}
 	if m.Repo != "" && !repoSlugRe.MatchString(m.Repo) {
-		return fmt.Errorf("manifest.repo %q must match owner/repo", m.Repo)
+		if opts.LocalDev {
+			warnings = append(warnings, fmt.Sprintf("manifest.repo %q is not owner/repo; ignored in local dev", m.Repo))
+			m.Repo = ""
+		} else {
+			return warnings, fmt.Errorf("manifest.repo %q must match owner/repo", m.Repo)
+		}
+	}
+	if opts.LocalDev {
+		if strings.TrimSpace(m.Summary.Zh) == "" && strings.TrimSpace(m.Summary.En) == "" {
+			m.Summary = m.Name
+			warnings = append(warnings, "manifest.summary missing; defaulted to manifest.name")
+		} else if strings.TrimSpace(m.Summary.Zh) == "" {
+			m.Summary.Zh = strings.TrimSpace(m.Summary.En)
+		} else if strings.TrimSpace(m.Summary.En) == "" {
+			m.Summary.En = strings.TrimSpace(m.Summary.Zh)
+		}
+		if utf8.RuneCountInString(m.Summary.Zh) > 80 {
+			m.Summary.Zh = truncateUTF8Runes(m.Summary.Zh, 80)
+			warnings = append(warnings, "manifest.summary.zh exceeded 80 chars; truncated in local dev")
+		}
+		if utf8.RuneCountInString(m.Summary.En) > 140 {
+			m.Summary.En = truncateUTF8Runes(m.Summary.En, 140)
+			warnings = append(warnings, "manifest.summary.en exceeded 140 chars; truncated in local dev")
+		}
 	}
 	if strings.TrimSpace(m.Summary.Zh) == "" || strings.TrimSpace(m.Summary.En) == "" {
-		return errors.New("manifest.summary.zh and manifest.summary.en are both required")
+		return warnings, errors.New("manifest.summary.zh and manifest.summary.en are both required（请填写插件简介 summary）")
 	}
 	if utf8.RuneCountInString(m.Summary.Zh) > 80 || utf8.RuneCountInString(m.Summary.En) > 140 {
-		return errors.New("manifest.summary exceeds length limit (zh<=80, en<=140)")
+		return warnings, errors.New("manifest.summary exceeds length limit (zh<=80, en<=140)")
 	}
 	if ContainsEmoji(m.Summary.Zh) || ContainsEmoji(m.Summary.En) {
-		return errors.New("manifest.summary must not contain emoji")
+		if opts.LocalDev {
+			warnings = append(warnings, "manifest.summary contains emoji (allowed in local dev; remove before publishing)")
+		} else {
+			return warnings, errors.New("manifest.summary must not contain emoji")
+		}
+	}
+	if opts.LocalDev {
+		if strings.Contains(m.Entry.JS, "\\") {
+			fixed := strings.ReplaceAll(m.Entry.JS, "\\", "/")
+			warnings = append(warnings, fmt.Sprintf("manifest.entry.js normalized %q -> %q", m.Entry.JS, fixed))
+			m.Entry.JS = fixed
+		}
+		if strings.Contains(m.Entry.Wasm, "\\") {
+			fixed := strings.ReplaceAll(m.Entry.Wasm, "\\", "/")
+			warnings = append(warnings, fmt.Sprintf("manifest.entry.wasm normalized %q -> %q", m.Entry.Wasm, fixed))
+			m.Entry.Wasm = fixed
+		}
 	}
 	hasJS := m.Entry.JS != ""
 	hasWasm := m.Entry.Wasm != ""
 	switch {
 	case hasJS && hasWasm:
-		return errors.New("manifest.entry must specify at most one of js or wasm")
+		return warnings, errors.New("manifest.entry must specify at most one of js or wasm")
 	case hasJS:
 		if _, err := wasmrt.ValidateEntryPath(m.Entry.JS, ".js", ".mjs"); err != nil {
-			return fmt.Errorf("manifest.entry.js: %w", err)
+			return warnings, fmt.Errorf("manifest.entry.js: %w（请填写相对路径，例如 \"main.js\"）", err)
 		}
 	case hasWasm:
 		if _, err := wasmrt.ValidateEntryPath(m.Entry.Wasm, ".wasm"); err != nil {
-			return fmt.Errorf("manifest.entry.wasm: %w", err)
+			return warnings, fmt.Errorf("manifest.entry.wasm: %w（请填写相对路径，例如 \"plugin.wasm\"）", err)
 		}
 	case !retiredEntry && !m.IsDeclarativeOnly():
-		return errors.New("manifest.entry must specify one of js or wasm")
+		return warnings, errors.New("manifest.entry must specify one of js or wasm（需配置 \"entry\": {\"js\": \"main.js\"}，或声明纯声明式 contributes.file_viewers / languages）")
 	}
 	seenPerm := map[Permission]bool{}
 	for _, p := range m.Permissions {
 		if !validPermissions[p] {
-			return fmt.Errorf("manifest.permissions contains unknown permission %q", p)
+			return warnings, fmt.Errorf("manifest.permissions contains unknown permission %q（请核对权限名拼写，如 notes:read、system:fs、system:open）", p)
 		}
 		if seenPerm[p] {
-			return fmt.Errorf("manifest.permissions duplicates %q", p)
+			if opts.LocalDev {
+				warnings = append(warnings, fmt.Sprintf("manifest.permissions duplicates %q", p))
+				continue
+			}
+			return warnings, fmt.Errorf("manifest.permissions duplicates %q", p)
 		}
 		seenPerm[p] = true
 	}
+	if opts.LocalDev && len(m.Permissions) > len(seenPerm) {
+		dedup := make([]Permission, 0, len(seenPerm))
+		added := map[Permission]bool{}
+		for _, p := range m.Permissions {
+			if !added[p] {
+				added[p] = true
+				dedup = append(dedup, p)
+			}
+		}
+		m.Permissions = dedup
+	}
 	for perm, reason := range m.PermissionReasons {
 		if !validPermissions[perm] {
-			return fmt.Errorf("manifest.permission_reasons contains unknown permission %q", perm)
+			if opts.LocalDev {
+				warnings = append(warnings, fmt.Sprintf("manifest.permission_reasons contains unknown permission %q; ignored in local dev", perm))
+				delete(m.PermissionReasons, perm)
+				continue
+			}
+			return warnings, fmt.Errorf("manifest.permission_reasons contains unknown permission %q", perm)
 		}
 		if !seenPerm[perm] {
-			return fmt.Errorf("manifest.permission_reasons[%q] requires %q in manifest.permissions", perm, perm)
+			if opts.LocalDev {
+				warnings = append(warnings, fmt.Sprintf("manifest.permission_reasons[%q] not in permissions; ignored in local dev", perm))
+				delete(m.PermissionReasons, perm)
+				continue
+			}
+			return warnings, fmt.Errorf("manifest.permission_reasons[%q] requires %q in manifest.permissions", perm, perm)
 		}
 		zh := strings.TrimSpace(reason.Zh)
 		en := strings.TrimSpace(reason.En)
 		if zh == "" && en == "" {
-			return fmt.Errorf("manifest.permission_reasons[%q] must provide zh or en text", perm)
+			if opts.LocalDev {
+				delete(m.PermissionReasons, perm)
+				warnings = append(warnings, fmt.Sprintf("manifest.permission_reasons[%q] empty; ignored in local dev", perm))
+				continue
+			}
+			return warnings, fmt.Errorf("manifest.permission_reasons[%q] must provide zh or en text", perm)
 		}
 		if utf8.RuneCountInString(zh) > 80 || utf8.RuneCountInString(en) > 140 {
-			return fmt.Errorf("manifest.permission_reasons[%q] exceeds length limit (zh<=80, en<=140)", perm)
+			if opts.LocalDev {
+				m.PermissionReasons[perm] = LocalizedText{
+					Zh: truncateUTF8Runes(zh, 80),
+					En: truncateUTF8Runes(en, 140),
+				}
+				warnings = append(warnings, fmt.Sprintf("manifest.permission_reasons[%q] exceeded length limit; truncated in local dev", perm))
+			} else {
+				return warnings, fmt.Errorf("manifest.permission_reasons[%q] exceeds length limit (zh<=80, en<=140)", perm)
+			}
 		}
 		if ContainsEmoji(zh) || ContainsEmoji(en) {
-			return fmt.Errorf("manifest.permission_reasons[%q] must not contain emoji", perm)
+			if opts.LocalDev {
+				warnings = append(warnings, fmt.Sprintf("manifest.permission_reasons[%q] contains emoji (allowed in local dev)", perm))
+			} else {
+				return warnings, fmt.Errorf("manifest.permission_reasons[%q] must not contain emoji", perm)
+			}
 		}
 	}
 	seenSurf := map[Surface]bool{}
 	for _, s := range m.Surfaces {
 		if !validSurfaces[s] {
-			return fmt.Errorf("manifest.surfaces contains unsupported surface %q (only \"settings_page\" is supported)", s)
+			return warnings, fmt.Errorf("manifest.surfaces contains unsupported surface %q (only \"settings_page\" is supported)", s)
 		}
 		if seenSurf[s] {
-			return fmt.Errorf("manifest.surfaces duplicates %q", s)
+			return warnings, fmt.Errorf("manifest.surfaces duplicates %q", s)
 		}
 		seenSurf[s] = true
 	}
 	if len(m.NetworkDomains) > 64 {
-		return errors.New("manifest.network_domains allows at most 64 entries")
+		return warnings, errors.New("manifest.network_domains allows at most 64 entries")
 	}
 	seenDomains := map[string]bool{}
 	for _, d := range m.NetworkDomains {
 		if err := validateNetworkDomain(d); err != nil {
-			return err
+			return warnings, err
 		}
 		key := strings.ToLower(d)
 		if seenDomains[key] {
-			return fmt.Errorf("manifest.network_domains duplicates %q", d)
+			return warnings, fmt.Errorf("manifest.network_domains duplicates %q", d)
 		}
 		seenDomains[key] = true
 	}
 	if len(m.ExecAllowlist) > 8 {
-		return errors.New("manifest.exec_allowlist allows at most 8 entries")
+		return warnings, errors.New("manifest.exec_allowlist allows at most 8 entries")
 	}
 	seenExec := map[string]bool{}
 	for _, prog := range m.ExecAllowlist {
 		if !retiredEntry {
 			if err := validateExecAllowlistProgram(prog); err != nil {
-				return err
+				return warnings, err
 			}
 		}
 		if seenExec[prog] {
-			return fmt.Errorf("manifest.exec_allowlist duplicates %q", prog)
+			return warnings, fmt.Errorf("manifest.exec_allowlist duplicates %q", prog)
 		}
 		seenExec[prog] = true
 	}
-	if err := validateContribIcon("manifest.icon", m.Icon); err != nil {
-		return err
+	if opts.LocalDev && len(m.Icon.StrokePaths) == 0 {
+		m.Icon = DefaultPluginIconSpec()
+		warnings = append(warnings, "manifest.icon missing; assigned default two-tone icon")
 	}
-	return m.validateContributes()
+	if err := validateContribIcon("manifest.icon", m.Icon); err != nil {
+		if opts.LocalDev {
+			m.Icon = DefaultPluginIconSpec()
+			warnings = append(warnings, fmt.Sprintf("manifest.icon invalid (%v); replaced with default two-tone icon in local dev", err))
+		} else {
+			return warnings, err
+		}
+	}
+	contribWarnings, err := m.validateContributesWithOptions(opts)
+	warnings = append(warnings, contribWarnings...)
+	if err != nil {
+		return warnings, err
+	}
+	return warnings, nil
 }
 
 // ContainsEmoji enforces Ocean Paper's no-emoji rule across manifest & declarative UI copy.

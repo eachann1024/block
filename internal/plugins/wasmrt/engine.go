@@ -13,15 +13,18 @@ import (
 	"sync"
 
 	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/experimental"
 	"github.com/tetratelabs/wazero/imports/wasi_snapshot_preview1"
 	"github.com/tetratelabs/wazero/sys"
 )
 
 const (
-	// MemoryLimitPages caps each Wasm instance at 512 * 64 KiB = 32 MiB.
-	MemoryLimitPages  uint32 = 512
-	qjsMemoryLimitKiB        = "16384"
-	qjsStackSizeKiB          = "1024"
+	// MemoryLimitPages caps each Wasm instance at 49152 * 64 KiB = 3 GiB,
+	// avoiding wazero's 4 GiB uint32 Size() wraparound while keeping linear memory off-heap.
+	MemoryLimitPages uint32 = 49152
+	// qjsStackSizeKiB must remain at 1024 KiB (never 0 or >=2048) to stay safely
+	// inside qjs-wasi.wasm's ~2 MiB C stack guard.
+	qjsStackSizeKiB = "1024"
 )
 
 type StartOptions struct {
@@ -48,12 +51,13 @@ type Engine struct {
 }
 
 type Session struct {
-	stdinW  *memPipeWriter
-	stdinR  *memPipeReader
-	stdoutR *memPipeReader
-	stdoutW *memPipeWriter
-	cancel  context.CancelFunc
-	done    chan struct{}
+	stdinW   *memPipeWriter
+	stdinR   *memPipeReader
+	stdoutR  *memPipeReader
+	stdoutW  *memPipeWriter
+	cancel   context.CancelFunc
+	done     chan struct{}
+	memAlloc *sessionMemoryAllocator
 
 	errMu   sync.Mutex
 	waitErr error
@@ -202,7 +206,6 @@ func (e *Engine) StartJS(ctx context.Context, pluginDir, entryRel string, opts S
 	args := []string{
 		"qjs",
 		"--std",
-		"--memory-limit", qjsMemoryLimitKiB,
 		"--stack-size", qjsStackSizeKiB,
 		"-m",
 		"-e", bootstrap,
@@ -287,25 +290,29 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 		}
 	}
 
+	memAlloc := newSessionMemoryAllocator()
 	sess := &Session{
-		stdinW:  stdinW,
-		stdinR:  stdinR,
-		stdoutR: stdoutR,
-		stdoutW: stdoutW,
-		cancel:  cancel,
-		done:    make(chan struct{}),
+		stdinW:   stdinW,
+		stdinR:   stdinR,
+		stdoutR:  stdoutR,
+		stdoutW:  stdoutW,
+		cancel:   cancel,
+		done:     make(chan struct{}),
+		memAlloc: memAlloc,
 	}
 	cleanupOnErr = false
 
 	go func() {
 		defer close(sess.done)
 		defer func() {
+			memAlloc.FreeAll()
 			_ = pluginRoot.Close()
 			_ = stdoutW.Close()
 			_ = stdinR.Close()
 			cancel()
 		}()
-		mod, runErr := r.InstantiateModule(sessCtx, compiled, modCfg)
+		instCtx := experimental.WithMemoryAllocator(sessCtx, memAlloc)
+		mod, runErr := r.InstantiateModule(instCtx, compiled, modCfg)
 		if mod != nil {
 			_ = mod.Close(context.Background())
 		}
@@ -316,6 +323,15 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 		sess.setWaitErr(runErr)
 	}()
 	return sess, nil
+}
+
+// CommittedMemoryBytes returns the current off-heap physical bytes committed
+// for this session's Wasm linear memory.
+func (s *Session) CommittedMemoryBytes() uint64 {
+	if s == nil || s.memAlloc == nil {
+		return 0
+	}
+	return s.memAlloc.CommittedBytes()
 }
 
 func (s *Session) Stdin() io.WriteCloser {

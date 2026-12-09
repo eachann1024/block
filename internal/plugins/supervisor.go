@@ -221,17 +221,44 @@ type Supervisor struct {
 	devSyncInstall bool
 	devRetryCount  int
 	devRetryTimer  *time.Timer
+
+	webViewErrMu  sync.Mutex
+	webViewErrors map[string][]webViewErrorEntry
+
+	assetMu          sync.RWMutex
+	stageAssets      map[string]StageAsset // token -> StageAsset
+	stageAssetTokens map[string][]string   // pluginID -> ordered tokens (FIFO cap)
 }
 
 const (
 	defaultRuntimeIdleTimeout       = 50 * time.Second
 	defaultRuntimeIdleSweepInterval = 10 * time.Second
+	residentHighWaterBytes          = uint64(256 << 20)
+	residentHighWaterIdleTimeout    = 60 * time.Second
 	idleFreeOSMemoryDebounce        = 2 * time.Second
 	idleFreeOSMemoryCooldown        = 15 * time.Second
 	catalogAutoRefreshDelay         = 3 * time.Second
 	catalogAutoRefreshInterval      = 4 * time.Hour
 	catalogAutoRefreshMinAge        = 2 * time.Minute
+	maxWebViewErrorsPerPlugin       = 20
+	maxWebViewErrorLen              = 2048
+	maxStageAssetsPerPlugin         = 256
 )
+
+type webViewErrorEntry struct {
+	At     time.Time
+	Detail string
+}
+
+// StageAsset represents a same-origin zero-copy file asset token minted by
+// host.fs.create_asset_url and strictly bound to one plugin ID.
+type StageAsset struct {
+	PluginID  string
+	CanonPath string
+	Filename  string
+	MIMEType  string
+	CreatedAt time.Time
+}
 
 func hasJSPlugin(apps []InstalledApp) bool {
 	for _, app := range apps {
@@ -326,6 +353,7 @@ func (s *Supervisor) preparePluginReplacement(pluginID string) error {
 	delete(s.activeActionRT, pluginID)
 	s.clearUninstallErrorLocked(pluginID)
 	s.mu.Unlock()
+	s.ClearWebViewErrors(pluginID)
 	if rt != nil {
 		go s.clearInactiveSystemBadge(pluginID)
 		s.closeStageForPlugin(pluginID)
@@ -1060,7 +1088,7 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 		}
 	}
 	if changed || rt != nil {
-		SyncActiveLanguagesSeq(langSnap, langSeq)
+		s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 		s.notifyChanged()
 	}
 	if changed {
@@ -1597,7 +1625,7 @@ func (s *Supervisor) UpdateEntriesAsync(entries []StoreAppEntry, onInstalled fun
 			s.mu.Unlock()
 			s.notifyIgnoredDirsChanged(ignoredDirsChanged)
 
-			SyncActiveLanguagesSeq(langSnap, langSeq)
+			s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 			if onInstalled != nil {
 				onInstalled(inst.Manifest.ID)
 			}
@@ -1874,7 +1902,7 @@ func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp
 	for _, k := range reloadTargets {
 		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
 	}
-	SyncActiveLanguagesSeq(langSnap, langSeq)
+	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 	if onInstalled != nil {
 		onInstalled(inst.Manifest.ID)
 	}
@@ -1951,6 +1979,9 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 			cancel()
 		}
 		err := s.store.Uninstall(pluginID, false)
+		if err == nil {
+			s.ClearWebViewErrors(pluginID)
+		}
 		installedList, _ := s.store.ListInstalled()
 
 		s.mu.Lock()
@@ -1996,7 +2027,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 		s.mu.Unlock()
 		s.notifyIgnoredDirsChanged(ignoredDirsChanged)
-		SyncActiveLanguagesSeq(langSnap, langSeq)
+		s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 		s.contrib.forgetPlugin(pluginID)
 		s.clearPluginThemeSkin(pluginID)
 		s.closeStageForPlugin(pluginID)
@@ -2759,8 +2790,10 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		OpenNote:          openNoteFn,
 		ContribHost:       s.dispatchExtensionHostMethod,
 		RevealSystemPath:  s.revealSystemPath,
+		RegisterAsset:     s.RegisterPluginAsset,
 		AI:                s.cfg.AI,
 		SystemIntegration: s.cfg.System != nil,
+		LocalDev:          inst.Dev,
 		wasmEngine:        s.wasmEngine,
 	}
 	if cfg.SystemIntegration && inst.Manifest.HasPermission(PermSystemSecrets) {
@@ -3430,6 +3463,7 @@ func (s *Supervisor) RestartPluginAsync(pluginID string) {
 	delete(s.activeActionRT, pluginID)
 	s.clearUninstallErrorLocked(pluginID)
 	s.mu.Unlock()
+	s.ClearWebViewErrors(pluginID)
 	if rt != nil {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -3770,6 +3804,7 @@ func (s *Supervisor) ShutdownAll() {
 		c.HostClosing()
 	}
 	s.CloseActiveStage()
+	s.clearAllPluginAssets()
 	s.clearAllThemeSkins()
 	if s.bgCancel != nil {
 		s.bgCancel()
@@ -4283,14 +4318,21 @@ func (s *Supervisor) nextIdleSweepDelayLocked(now time.Time) (time.Duration, boo
 	var best time.Duration
 	found := false
 	for _, rt := range s.runtimes {
-		if rt == nil || rt.closed.Load() || rt.shuttingDown.Load() || rt.manifest.HasPermission(PermEventsUI) {
+		if rt == nil || rt.closed.Load() || rt.shuttingDown.Load() {
 			continue
+		}
+		targetTimeout := timeout
+		if rt.manifest.HasPermission(PermEventsUI) {
+			if rt.CommittedMemoryBytes() <= residentHighWaterBytes {
+				continue
+			}
+			targetTimeout = residentHighWaterIdleTimeout
 		}
 		last := rt.lastActiveAt()
 		if last.IsZero() {
 			continue
 		}
-		rem := timeout - now.Sub(last)
+		rem := targetTimeout - now.Sub(last)
 		if rem <= 0 {
 			rem = sweep
 		}
@@ -4312,6 +4354,8 @@ func (s *Supervisor) sweepIdleRuntimes() {
 	type candidate struct {
 		pluginID string
 		rt       *Runtime
+		resident bool
+		timeout  time.Duration
 	}
 
 	now := time.Now()
@@ -4330,18 +4374,29 @@ func (s *Supervisor) sweepIdleRuntimes() {
 		if rt == nil || rt.closed.Load() || rt.shuttingDown.Load() {
 			continue
 		}
-		if rt.manifest.HasPermission(PermEventsUI) {
-			continue
+		resident := rt.manifest.HasPermission(PermEventsUI)
+		targetTimeout := timeout
+		if resident {
+			if rt.CommittedMemoryBytes() <= residentHighWaterBytes {
+				continue
+			}
+			targetTimeout = residentHighWaterIdleTimeout
 		}
 		last := rt.lastActiveAt()
-		if last.IsZero() || now.Sub(last) < timeout {
+		if last.IsZero() || now.Sub(last) < targetTimeout {
 			continue
 		}
-		candidates = append(candidates, candidate{pluginID: pluginID, rt: rt})
+		candidates = append(candidates, candidate{
+			pluginID: pluginID,
+			rt:       rt,
+			resident: resident,
+			timeout:  targetTimeout,
+		})
 	}
 	s.mu.Unlock()
 
 	evictedCount := 0
+	var rebuildResidentIDs []string
 	for _, c := range candidates {
 		unlockRPC, ok := s.tryLockPluginRPC(c.pluginID)
 		if !ok {
@@ -4362,15 +4417,17 @@ func (s *Supervisor) sweepIdleRuntimes() {
 		now = time.Now()
 		last := c.rt.lastActiveAt()
 		_, hasActionKey := s.activeActionKey[c.pluginID]
+		committed := c.rt.CommittedMemoryBytes()
+		residentStillHigh := !c.resident || committed > residentHighWaterBytes
 		busy := s.stopping ||
 			s.replacingID == c.pluginID ||
 			s.runtimes[c.pluginID] != c.rt ||
 			c.rt.closed.Load() ||
 			c.rt.shuttingDown.Load() ||
-			c.rt.manifest.HasPermission(PermEventsUI) ||
+			!residentStillHigh ||
 			c.rt.isIdleBusy() ||
 			last.IsZero() ||
-			now.Sub(last) < timeout ||
+			now.Sub(last) < c.timeout ||
 			s.isPluginBusyLocked(c.pluginID) ||
 			s.hasPendingAutosaveLocked(c.pluginID) ||
 			s.activeActionRT[c.pluginID] != nil ||
@@ -4386,13 +4443,21 @@ func (s *Supervisor) sweepIdleRuntimes() {
 		s.evictWG.Add(1)
 		s.mu.Unlock()
 
-		files.LogInfof("plugin runtime idle-evicted: id=%s idle=%s", c.pluginID, now.Sub(last).Round(time.Millisecond))
+		if c.resident {
+			files.LogInfof("plugin resident runtime high-water recycled: id=%s committed=%d idle=%s",
+				c.pluginID, committed, now.Sub(last).Round(time.Millisecond))
+		} else {
+			files.LogInfof("plugin runtime idle-evicted: id=%s idle=%s", c.pluginID, now.Sub(last).Round(time.Millisecond))
+		}
 		shutCtx, cancel := context.WithTimeout(s.wasmCtx, 2*time.Second)
 		_ = c.rt.Shutdown(shutCtx)
 		cancel()
 		s.evictWG.Done()
 		unlockRPC()
 		evictedCount++
+		if c.resident {
+			rebuildResidentIDs = append(rebuildResidentIDs, c.pluginID)
+		}
 	}
 
 	s.mu.Lock()
@@ -4404,6 +4469,205 @@ func (s *Supervisor) sweepIdleRuntimes() {
 	s.mu.Unlock()
 	if shouldRelease {
 		s.triggerMemoryRelease()
+	}
+	for _, pid := range rebuildResidentIDs {
+		go s.rebuildResidentRuntime(pid)
+	}
+}
+
+func (s *Supervisor) rebuildResidentRuntime(pluginID string) {
+	if s == nil || s.isStopping() {
+		return
+	}
+	inst, ok := s.GetInstalled(pluginID)
+	if !ok || !inst.Enabled || inst.Manifest.IsDeclarativeOnly() || !inst.Manifest.HasPermission(PermEventsUI) {
+		return
+	}
+	unlock, err := s.lockPluginRPCContext(s.wasmCtx, pluginID)
+	if err != nil {
+		return
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(s.wasmCtx, 5*time.Second)
+	defer cancel()
+	if _, err := s.ensureRuntime(ctx, pluginID, s.NotebookRoot()); err != nil && s.wasmCtx.Err() == nil {
+		files.LogWarnf("rebuild resident plugin runtime failed: id=%s err=%v", pluginID, err)
+	}
+}
+
+// IsDevPlugin reports whether pluginID is currently installed from the local
+// development folder (apps-dev / dev: source).
+func (s *Supervisor) IsDevPlugin(pluginID string) bool {
+	if s == nil {
+		return false
+	}
+	inst, ok := s.GetInstalled(strings.TrimSpace(pluginID))
+	return ok && inst.Dev
+}
+
+// RecordWebViewError records a frontend runtime/resource error reported by a
+// plugin Stage or FileViewer WebView so UI diagnostics ("Copy Error for AI")
+// can attach it alongside backend logs.
+func (s *Supervisor) RecordWebViewError(pluginID, detail string) {
+	if s == nil {
+		return
+	}
+	pid := strings.TrimSpace(pluginID)
+	msg := strings.TrimSpace(detail)
+	if pid == "" || msg == "" {
+		return
+	}
+	if len(msg) > maxWebViewErrorLen {
+		msg = msg[:maxWebViewErrorLen] + "…"
+	}
+	files.LogWarnf("plugin webview error: id=%s detail=%s", pid, msg)
+	s.webViewErrMu.Lock()
+	if s.webViewErrors == nil {
+		s.webViewErrors = make(map[string][]webViewErrorEntry)
+	}
+	list := append(s.webViewErrors[pid], webViewErrorEntry{
+		At:     time.Now(),
+		Detail: msg,
+	})
+	if len(list) > maxWebViewErrorsPerPlugin {
+		list = append([]webViewErrorEntry(nil), list[len(list)-maxWebViewErrorsPerPlugin:]...)
+	}
+	s.webViewErrors[pid] = list
+	s.webViewErrMu.Unlock()
+}
+
+// ClearWebViewErrors removes cached frontend runtime errors for pluginID
+// (called when the plugin is restarted or uninstalled).
+func (s *Supervisor) ClearWebViewErrors(pluginID string) {
+	if s == nil {
+		return
+	}
+	pid := strings.TrimSpace(pluginID)
+	if pid == "" {
+		return
+	}
+	s.webViewErrMu.Lock()
+	delete(s.webViewErrors, pid)
+	s.webViewErrMu.Unlock()
+}
+
+// RecentWebViewErrors returns recent frontend errors captured from a plugin's
+// Stage or FileViewer WebViews in chronological order.
+func (s *Supervisor) RecentWebViewErrors(pluginID string) []string {
+	if s == nil {
+		return nil
+	}
+	pid := strings.TrimSpace(pluginID)
+	if pid == "" {
+		return nil
+	}
+	s.webViewErrMu.Lock()
+	entries := s.webViewErrors[pid]
+	if len(entries) == 0 {
+		s.webViewErrMu.Unlock()
+		return nil
+	}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = fmt.Sprintf("[%s] %s", e.At.Format("15:04:05"), e.Detail)
+	}
+	s.webViewErrMu.Unlock()
+	return out
+}
+
+// RegisterPluginAsset mints a 256-bit same-origin asset token bound to pluginID
+// for zero-copy streaming via /__asset/<token>/<filename>.
+func (s *Supervisor) RegisterPluginAsset(pluginID, canonPath, filename, mimeType string) (string, error) {
+	if s == nil {
+		return "", errors.New("plugin supervisor is nil")
+	}
+	pid := strings.TrimSpace(pluginID)
+	if pid == "" || strings.TrimSpace(canonPath) == "" {
+		return "", errors.New("plugin_id and path are required")
+	}
+	token := randomHex(32) // 256-bit cryptographically random hex token
+	name := filepath.Base(strings.TrimSpace(filename))
+	if name == "" || name == "." || name == ".." {
+		name = filepath.Base(canonPath)
+	}
+	s.assetMu.Lock()
+	if s.stageAssets == nil {
+		s.stageAssets = make(map[string]StageAsset)
+	}
+	if s.stageAssetTokens == nil {
+		s.stageAssetTokens = make(map[string][]string)
+	}
+	s.stageAssets[token] = StageAsset{
+		PluginID:  pid,
+		CanonPath: canonPath,
+		Filename:  name,
+		MIMEType:  strings.TrimSpace(mimeType),
+		CreatedAt: time.Now(),
+	}
+	tokens := append(s.stageAssetTokens[pid], token)
+	if len(tokens) > maxStageAssetsPerPlugin {
+		excess := len(tokens) - maxStageAssetsPerPlugin
+		for _, old := range tokens[:excess] {
+			delete(s.stageAssets, old)
+		}
+		tokens = append([]string(nil), tokens[excess:]...)
+	}
+	s.stageAssetTokens[pid] = tokens
+	s.assetMu.Unlock()
+	return token, nil
+}
+
+// ResolvePluginAsset validates that token belongs to pluginID and returns the
+// bound StageAsset metadata.
+func (s *Supervisor) ResolvePluginAsset(pluginID, token string) (StageAsset, bool) {
+	if s == nil {
+		return StageAsset{}, false
+	}
+	pid := strings.TrimSpace(pluginID)
+	tok := strings.TrimSpace(token)
+	if pid == "" || len(tok) != 64 {
+		return StageAsset{}, false
+	}
+	s.assetMu.RLock()
+	asset, ok := s.stageAssets[tok]
+	s.assetMu.RUnlock()
+	if !ok || !strings.EqualFold(asset.PluginID, pid) {
+		return StageAsset{}, false
+	}
+	return asset, true
+}
+
+func (s *Supervisor) revokePluginAssets(pluginID string) {
+	if s == nil {
+		return
+	}
+	pid := strings.TrimSpace(pluginID)
+	if pid == "" {
+		return
+	}
+	s.assetMu.Lock()
+	for _, tok := range s.stageAssetTokens[pid] {
+		delete(s.stageAssets, tok)
+	}
+	delete(s.stageAssetTokens, pid)
+	s.assetMu.Unlock()
+}
+
+func (s *Supervisor) clearAllPluginAssets() {
+	if s == nil {
+		return
+	}
+	s.assetMu.Lock()
+	clear(s.stageAssets)
+	clear(s.stageAssetTokens)
+	s.assetMu.Unlock()
+}
+
+func (s *Supervisor) syncActiveLanguagesAndViewers(installed []InstalledApp, seq uint64) {
+	prevExtGen := FileViewerExtensionsGeneration()
+	SyncActiveLanguagesSeq(installed, seq)
+	if FileViewerExtensionsGeneration() != prevExtGen {
+		s.notifyIgnoredDirsChanged(true)
 	}
 }
 

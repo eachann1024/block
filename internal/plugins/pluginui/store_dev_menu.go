@@ -23,7 +23,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 		}
 	}
 
-	lbl := theme.Tr("开发与安装", "Develop & Install")
+	lbl := theme.Tr("导入与开发", "Import & Develop")
 	btn := bui.IconButton(c, icons.Code, bui.IconButtonOptions{
 		ID:          "app-store-dev",
 		Label:       lbl,
@@ -51,6 +51,10 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 
 	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
 	renderStoreLinkDialog(c, ctrl, installingID)
+	renderStorePasteDialog(c, ctrl, installingID)
+	renderStoreLocalImportDialog(c, ctrl, installingID)
+	renderStoreDevErrorDialog(c, ctrl)
+	renderStoreClipboardFallbackDialog(c, ctrl)
 }
 
 func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string) {
@@ -63,7 +67,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	}
 	busy := ctrl.sup.StoreBusy()
 
-	items := make([]bui.MenuItemSpec, 0, len(devPlugins)+6)
+	items := make([]bui.MenuItemSpec, 0, len(devPlugins)+10)
 	if len(devPlugins) > 0 {
 		for _, dp := range devPlugins {
 			dp := dp
@@ -91,15 +95,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 						return
 					}
 					if isInvalid {
-						body := strings.TrimSpace(dp.Err)
-						if body == "" {
-							body = theme.Tr("插件配置无效", "Invalid plugin manifest")
-						}
-						ctrl.sup.NotifyHost(plugins.ToastRequest{
-							Message: name,
-							Body:    body,
-							Tone:    "error",
-						})
+						ctrl.openDevErrorDialog(dp)
 						return
 					}
 					ctrl.RequestDevInstall(dp.Dir, ctrl.clearPluginState)
@@ -109,15 +105,63 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		items = append(items, bui.MenuItemSpec{Separator: true})
 	}
 
+	codeIc := icons.Code
+	folderIc := icons.Folder
+	downloadIc := icons.Download
+	sparklesIc := icons.Sparkles
 	plusIc := icons.Plus
 	folderRevealIc := icons.FolderReveal
-	downloadIc := icons.Download
-	folderIc := icons.Folder
+	docsIc := icons.FileBook
 
 	items = append(items,
 		bui.MenuItemSpec{
+			ID:       "app-store-dev-paste",
+			Label:    theme.Tr("粘贴 AI 代码安装…", "Paste AI Code to Install…"),
+			Icon:     &codeIc,
+			Disabled: busy,
+			OnClick: func() {
+				ctrl.openPasteDialog()
+			},
+		},
+	)
+
+	if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
+		items = append(items, bui.MenuItemSpec{
+			ID:       "app-store-dev-browse",
+			Label:    theme.Tr("从本地压缩包或目录安装…", "Install from Local Archive or Folder…"),
+			Icon:     &folderIc,
+			Disabled: busy,
+			OnClick: func() {
+				ctrl.openLocalImportEntry()
+			},
+		})
+	}
+
+	items = append(items,
+		bui.MenuItemSpec{
+			ID:       "app-store-dev-link",
+			Label:    theme.Tr("从链接安装…", "Install from Link…"),
+			Icon:     &downloadIc,
+			Disabled: busy,
+			OnClick: func() {
+				ctrl.storeDevMenuOpen = false
+				ctrl.storeLinkDialogOpen = true
+				ctrl.storeLinkFocusPending = true
+			},
+		},
+		bui.MenuItemSpec{Separator: true},
+		bui.MenuItemSpec{
+			ID:    "app-store-dev-copy-prompt",
+			Label: theme.Tr("复制 AI 提示词", "Copy AI Prompt"),
+			Icon:  &sparklesIc,
+			OnClick: func() {
+				ctrl.storeDevMenuOpen = false
+				ctrl.copyAIPluginPrompt(c, "")
+			},
+		},
+		bui.MenuItemSpec{
 			ID:    "app-store-dev-new",
-			Label: theme.Tr("新建插件", "New Plugin"),
+			Label: theme.Tr("新建空白插件", "New Blank Plugin"),
 			Icon:  &plusIc,
 			OnClick: func() {
 				ctrl.storeDevMenuOpen = false
@@ -137,37 +181,16 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 				}
 			},
 		},
-		bui.MenuItemSpec{Separator: true},
 		bui.MenuItemSpec{
-			ID:       "app-store-dev-link",
-			Label:    theme.Tr("从链接安装…", "Install from Link…"),
-			Icon:     &downloadIc,
-			Disabled: busy,
+			ID:    "app-store-dev-docs",
+			Label: theme.Tr("查看插件文档", "Plugin Documentation"),
+			Icon:  &docsIc,
 			OnClick: func() {
 				ctrl.storeDevMenuOpen = false
-				ctrl.storeLinkDialogOpen = true
-				ctrl.storeLinkFocusPending = true
+				c.OpenURL(plugins.PluginDocsURL(locale))
 			},
 		},
 	)
-
-	if ctrl.sup != nil && ctrl.sup.CanPickDirectory() {
-		items = append(items, bui.MenuItemSpec{
-			ID:       "app-store-dev-browse",
-			Label:    theme.Tr("从本地目录安装…", "Install from Local Folder…"),
-			Icon:     &folderIc,
-			Disabled: busy,
-			OnClick: func() {
-				ctrl.storeDevMenuOpen = false
-				ctrl.sup.PickDirectory(theme.Tr("选择本地插件目录", "Choose Local Plugin Directory"), func(chosen string) {
-					if strings.TrimSpace(chosen) == "" {
-						return
-					}
-					ctrl.RequestManualInstall(chosen, ctrl.clearPluginState)
-				})
-			},
-		})
-	}
 
 	vpW, vpH := c.Size()
 	menuW := min(theme.TableMenuWidth, max(vpW-theme.Space16, 1))

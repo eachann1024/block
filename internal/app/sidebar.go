@@ -12,6 +12,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -2119,6 +2120,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 					if !theme.IsMacOS() {
 						openNewTabShortcut = theme.Tr("Ctrl+点击", "Ctrl+Click")
 					}
+					icOpenDefault := icons.LinkOpen
 					items = append(items,
 						blockui.MenuItemSpec{
 							ID:       "open-new-tab",
@@ -2129,6 +2131,21 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 								p.State.ClosePopups()
 								if p.OnOpenNote != nil {
 									p.OnOpenNote(targetPath, true)
+								}
+							},
+						},
+						blockui.MenuItemSpec{
+							ID:    "open-default-app",
+							Label: theme.Tr("用默认应用打开", "Open in Default App"),
+							Icon:  &icOpenDefault,
+							OnClick: func() {
+								p.State.ClosePopups()
+								if targetPath != "" && mygo.App.IsReady() {
+									go func(target string) {
+										if err := mygo.Shell.OpenPath(target); err != nil {
+											files.LogWarnf("open file in default app failed: path=%s err=%v", target, err)
+										}
+									}(targetPath)
 								}
 							},
 						},

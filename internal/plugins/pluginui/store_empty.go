@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	pluginDevGuideURLZh = "https://docs.block.cooool.top/zh/"
-	pluginDevGuideURLEn = "https://docs.block.cooool.top/"
+	pluginDevGuideURLZh = plugins.PluginDocsURLZh
+	pluginDevGuideURLEn = plugins.PluginDocsURLEn
 )
 
 func pluginDevGuideURL() string {
@@ -42,14 +42,18 @@ func storeCategoryIcon(cat plugins.Category) icons.Icon {
 }
 
 type storeEmptySpec struct {
-	glyph        icons.Icon
-	title        string
-	body         string
-	primaryID    string
-	primaryLabel string
-	primaryIcon  icons.Icon
-	onPrimary    func()
-	showGuide    bool
+	glyph          icons.Icon
+	title          string
+	body           string
+	primaryID      string
+	primaryLabel   string
+	primaryIcon    icons.Icon
+	onPrimary      func()
+	secondaryID    string
+	secondaryLabel string
+	secondaryIcon  icons.Icon
+	onSecondary    func()
+	showGuide      bool
 }
 
 func resolveStoreEmptySpec(
@@ -60,7 +64,7 @@ func resolveStoreEmptySpec(
 ) storeEmptySpec {
 	query := strings.TrimSpace(ctrl.storeQuery)
 	if query != "" {
-		body := theme.Tr("换个关键词，或提交你想要的插件想法。", "Try a different keyword, or suggest a plugin idea.")
+		body := theme.Tr("换个关键词，或复制 AI 提示词让任意 AI 帮你做一个。", "Try a different keyword, or copy the AI prompt to build one with any AI.")
 		if selectedCat != "" || ctrl.storeSource != "" {
 			body = theme.Tr("换个关键词，或切换到「全部」分类再试。", "Try a different keyword, or switch back to All.")
 		}
@@ -73,7 +77,15 @@ func resolveStoreEmptySpec(
 			primaryIcon:  icons.Close,
 			onPrimary: func() {
 				ctrl.storeQuery = ""
-				c.Invalidate()
+				if c != nil {
+					c.Invalidate()
+				}
+			},
+			secondaryID:    "app-store-empty-create-ai",
+			secondaryLabel: theme.Tr("用 AI 创建", "Create with AI"),
+			secondaryIcon:  icons.Sparkles,
+			onSecondary: func() {
+				ctrl.copyAIPluginPrompt(c, query)
 			},
 		}
 	}
@@ -187,6 +199,21 @@ func renderStoreEmptyState(
 				})
 				if primary.Clicked() && spec.onPrimary != nil {
 					spec.onPrimary()
+				}
+
+				if spec.secondaryID != "" && spec.secondaryLabel != "" {
+					secIc := spec.secondaryIcon
+					secondary := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						ID:       spec.secondaryID,
+						Label:    spec.secondaryLabel,
+						Leading:  &secIc,
+						Style:    bui.ButtonSecondary,
+						Height:   theme.HeightControl,
+						PaddingX: theme.Space16,
+					})
+					if secondary.Clicked() && spec.onSecondary != nil {
+						spec.onSecondary()
+					}
 				}
 
 				if spec.showGuide {

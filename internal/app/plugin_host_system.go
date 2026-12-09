@@ -28,7 +28,11 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-var _ plugins.SystemHost = (*pluginHostUI)(nil)
+var (
+	_ plugins.SystemHost          = (*pluginHostUI)(nil)
+	_ plugins.SystemFileOpener    = (*pluginHostUI)(nil)
+	_ plugins.WorkspaceFileOpener = (*pluginHostUI)(nil)
+)
 
 var pluginNotificationID = regexp.MustCompile(`^block-plugin-click-[A-Z2-7]{26}$`)
 
@@ -257,7 +261,8 @@ func (h *pluginHostUI) Capabilities() map[string]bool {
 	return map[string]bool{
 		"notify": notify, "notify_click": notify && notifyClick,
 		"secrets":               systemintegration.CredentialsAvailable(ctx),
-		"open_url":              ready, "reveal": ready, "reveal_path": ready,
+		"open_url":              ready, "open_file": ready, "workspace_open_file": true,
+		"reveal":                ready, "reveal_path": ready,
 		"open_dialog":           ready, "save_dialog": ready, "save_dialog_directory": ready,
 		"save_download":         ready,
 		"clipboard_read":        ready, "clipboard_write": ready, "trash": ready,
@@ -582,6 +587,28 @@ func (h *pluginHostUI) desktopAction(allowed func() bool, run func() error) erro
 
 func (h *pluginHostUI) OpenURL(rawURL string, allowed func() bool) error {
 	return h.desktopAction(allowed, func() error { return mygo.Shell.OpenExternal(rawURL) })
+}
+
+func (h *pluginHostUI) OpenFile(path string, allowed func() bool) error {
+	return h.desktopAction(allowed, func() error { return mygo.Shell.OpenPath(path) })
+}
+
+func (h *pluginHostUI) OpenWorkspaceFile(path string, newTab bool) error {
+	var openErr error
+	if waitErr := h.onMainWait(func() {
+		if h.w == nil {
+			openErr = plugins.ErrSystemUnavailable
+			return
+		}
+		if newTab {
+			openErr = h.w.OpenExternalFile(path)
+		} else {
+			openErr = h.w.openNoteInternal(path, false, true, 0)
+		}
+	}); waitErr != nil {
+		return plugins.ErrSystemCanceled
+	}
+	return openErr
 }
 
 func (h *pluginHostUI) Reveal(path string, allowed func() bool) error {

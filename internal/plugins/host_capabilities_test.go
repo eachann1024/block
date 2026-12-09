@@ -1085,7 +1085,7 @@ func TestPhase2BBackdropDecoratorsTitlebarAndRemovedRPCs(t *testing.T) {
 		t.Fatalf("expected invalid backdrop scope error")
 	}
 
-	// 2. BlockDecorators validation (permission, fields, no emoji) + ActiveBlockDecorators.
+	// 2. BlockDecorators validation (no ui:* permission required, fields, no emoji) + ActiveBlockDecorators.
 	mDecNoPerm := baseManifest("dec-noperm")
 	mDecNoPerm.Contributes = &Contributes{
 		BlockDecorators: []BlockDecoratorContrib{{
@@ -1094,8 +1094,8 @@ func TestPhase2BBackdropDecoratorsTitlebarAndRemovedRPCs(t *testing.T) {
 			DefaultCallout:  "warning",
 		}},
 	}
-	if err := mDecNoPerm.Validate(); err == nil {
-		t.Fatalf("expected block_decorators without ui:appearance or editor:write to fail")
+	if err := mDecNoPerm.Validate(); err != nil {
+		t.Fatalf("expected block_decorators without ui:* permission to succeed, got: %v", err)
 	}
 
 	mDecEmoji := baseManifest("dec-emoji")
@@ -1428,13 +1428,13 @@ func TestThemeSkinManifestAndHostRPC(t *testing.T) {
 		}
 	}
 
-	// Missing PermUIAppearance must fail validation.
+	// UI contributions (themes) no longer require declaring ui:appearance explicitly.
 	mNoPerm := baseManifest("skin-noperm", nil)
 	mNoPerm.Contributes = &Contributes{
 		Themes: []ThemeContrib{{ID: "slate", Title: LocalizedText{Zh: "青石", En: "Slate"}, File: "skin.json"}},
 	}
-	if err := mNoPerm.Validate(); err == nil {
-		t.Fatalf("expected contributes.themes without ui:appearance to fail")
+	if err := mNoPerm.Validate(); err != nil {
+		t.Fatalf("expected contributes.themes without ui:appearance to succeed, got: %v", err)
 	}
 
 	// Escaping path must fail validation.
@@ -1583,9 +1583,10 @@ func TestStageManifestValidationAndHostRPCAndInvoke(t *testing.T) {
 		}
 	}
 
+	// Stages are UI surfaces and no longer require declaring explicit ui:* permissions.
 	mStNoPerm := baseManifest("st-noperm", nil, "web/index.html")
-	if err := mStNoPerm.Validate(); err == nil {
-		t.Fatalf("expected contributes.stages without permission to fail")
+	if err := mStNoPerm.Validate(); err != nil {
+		t.Fatalf("expected contributes.stages without ui:* permission to succeed, got: %v", err)
 	}
 	mStBadEntry := baseManifest("st-badentry", []Permission{PermUICommands}, "index.html")
 	if err := mStBadEntry.Validate(); err == nil {
@@ -1596,17 +1597,19 @@ func TestStageManifestValidationAndHostRPCAndInvoke(t *testing.T) {
 		t.Fatalf("expected escaping stage entry to fail")
 	}
 
-	// External HTTP URL inside web/ must fail ValidatePluginStages.
-	badDir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(badDir, "web"), 0o755); err != nil {
+	// Offline isolation is enforced at runtime via WebView CSP / content rules
+	// rather than fragile regex scanning of web/ source text (which false-positives
+	// on SVG xmlns and library comments like pdf.js).
+	httpTextDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(httpTextDir, "web"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(badDir, "web", "index.html"), []byte(`<html><script src="https://cdn.example.com/x.js"></script></html>`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(httpTextDir, "web", "index.html"), []byte(`<html><svg xmlns="http://www.w3.org/2000/svg"></svg><script src="https://cdn.example.com/x.js"></script></html>`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	mOK := baseManifest("stage-plugin", []Permission{PermUICommands}, "web/index.html")
-	if err := ValidatePluginStages(badDir, &mOK); err == nil {
-		t.Fatalf("expected external https:// asset in web/ to fail ValidatePluginStages")
+	if err := ValidatePluginStages(httpTextDir, &mOK); err != nil {
+		t.Fatalf("expected ValidatePluginStages to allow http/https literals in web/ assets (enforced at runtime by CSP), got: %v", err)
 	}
 
 	// Valid plugin directory with offline web/index.html and JS handler for plugin.stage_action.

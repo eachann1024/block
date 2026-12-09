@@ -6,13 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
-	"strconv"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -29,9 +28,11 @@ const (
 	pluginStageScheme           = "block-plugin"
 	pluginStageEventName        = "block:stage-event"
 	pluginStageWinHostSuffix    = ".block-plugin.localhost"
-	maxPluginStageServeBytes    = 16 * 1024 * 1024
+	pluginStageAssetPrefix      = "/__asset/"
 	pluginStagePlaceholderCardW = float32(440)
-	pluginStageCSP              = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'"
+	// Lock down connect-src to 'self' data: blob: (blocks WebView2 WebSocket exfiltration
+	// too) while allowing modern offline inline/Wasm/Worker/PDF/Media rendering.
+	pluginStageCSP = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'self' blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self' data: blob:; base-uri 'none'"
 )
 
 const pluginStageOfflineRulesJSON = `[
@@ -42,11 +43,50 @@ const pluginStageOfflineRulesJSON = `[
 
 const pluginStagePreloadScript = `(() => {
   if (window.blockView) return;
+  const reportErr = (detail) => {
+    try {
+      const text = String(detail || "").trim();
+      if (text) window.mygo.call("blockView.ReportError", text.slice(0, 2000)).catch(() => {});
+    } catch (_) {}
+  };
+  let errCount = 0;
+  const emitCaptured = (prefix, msg) => {
+    if (errCount >= 30) return;
+    errCount++;
+    reportErr(prefix + ": " + msg);
+  };
+  window.addEventListener("error", (ev) => {
+    if (ev && ev.message) {
+      const loc = ev.filename ? " (" + ev.filename + ":" + (ev.lineno || 0) + ":" + (ev.colno || 0) + ")" : "";
+      emitCaptured("window.error", ev.message + loc);
+      return;
+    }
+    const t = ev && ev.target;
+    if (t && t !== window && (t.src || t.href)) {
+      emitCaptured("resource.error", (t.tagName || "ELEMENT") + " failed to load " + (t.src || t.href));
+    }
+  }, true);
+  window.addEventListener("unhandledrejection", (ev) => {
+    const r = ev && ev.reason;
+    const msg = r && r.stack ? r.stack : (r && r.message ? r.message : String(r));
+    emitCaptured("unhandledrejection", msg);
+  });
+  if (typeof console !== "undefined" && typeof console.error === "function") {
+    const origErr = console.error.bind(console);
+    console.error = (...args) => {
+      try {
+        const msg = args.map((a) => (a instanceof Error ? (a.stack || a.message) : (typeof a === "string" ? a : JSON.stringify(a)))).join(" ");
+        emitCaptured("console.error", msg);
+      } catch (_) {}
+      return origErr(...args);
+    };
+  }
   window.blockView = Object.freeze({
     getInitState: () => window.mygo.call("blockView.GetInitState"),
     invoke: (action, payload) => window.mygo.call("blockView.Invoke", action, payload ?? {}),
     onEvent: (fn) => window.mygo.on("block:stage-event", fn),
     close: () => window.mygo.call("blockView.Close"),
+    reportError: (detail) => window.mygo.call("blockView.ReportError", String(detail ?? "")),
   });
   const apply = (v) => {
     const root = document.documentElement;
@@ -313,6 +353,24 @@ func stageContentType(relPath string) string {
 		return "font/ttf"
 	case ".wasm":
 		return "application/wasm"
+	case ".pdf":
+		return "application/pdf"
+	case ".mp4", ".m4v":
+		return "video/mp4"
+	case ".webm":
+		return "video/webm"
+	case ".mov":
+		return "video/quicktime"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".wav":
+		return "audio/wav"
+	case ".ogg":
+		return "audio/ogg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".flac":
+		return "audio/flac"
 	default:
 		if mt := mime.TypeByExtension(path.Ext(relPath)); mt != "" {
 			return mt
@@ -323,26 +381,31 @@ func stageContentType(relPath string) string {
 
 var errStagePathBlocked = errors.New("stage asset path blocked")
 
-func openStageWebFile(pluginRoot, relPath string) ([]byte, error) {
+func openStageWebFileStream(pluginRoot, relPath string) (*os.File, os.FileInfo, *os.Root, error) {
 	if strings.TrimSpace(pluginRoot) == "" {
-		return nil, errStagePathBlocked
+		return nil, nil, nil, errStagePathBlocked
 	}
 	clean, err := normalizeStageWebRelPath(relPath)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errStagePathBlocked, err)
+		return nil, nil, nil, fmt.Errorf("%w: %v", errStagePathBlocked, err)
 	}
 	root, err := os.OpenRoot(pluginRoot)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	defer root.Close()
+	cleanupRoot := true
+	defer func() {
+		if cleanupRoot {
+			_ = root.Close()
+		}
+	}()
 
 	webInfo, err := root.Lstat("web")
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if webInfo.Mode()&os.ModeSymlink != 0 || !webInfo.IsDir() {
-		return nil, fmt.Errorf("%w: web must be a real directory", errStagePathBlocked)
+		return nil, nil, nil, fmt.Errorf("%w: web must be a real directory", errStagePathBlocked)
 	}
 
 	fullRel := path.Join("web", clean)
@@ -351,42 +414,114 @@ func openStageWebFile(pluginRoot, relPath string) ([]byte, error) {
 		prefix := path.Join(parts[:i]...)
 		info, err := root.Lstat(prefix)
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return nil, fmt.Errorf("%w: parent directory must not be a symlink", errStagePathBlocked)
+			return nil, nil, nil, fmt.Errorf("%w: parent directory must not be a symlink", errStagePathBlocked)
 		}
 	}
 
 	info, err := root.Lstat(fullRel)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: target must be a regular non-symlink file", errStagePathBlocked)
-	}
-	if info.Size() > maxPluginStageServeBytes {
-		return nil, fmt.Errorf("%w: asset exceeds size limit", errStagePathBlocked)
+		return nil, nil, nil, fmt.Errorf("%w: target must be a regular non-symlink file", errStagePathBlocked)
 	}
 
 	f, err := root.Open(fullRel)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
+	}
+
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, nil, fmt.Errorf("%w: file changed during open", errStagePathBlocked)
+	}
+	cleanupRoot = false
+	return f, actual, root, nil
+}
+
+func parsePluginAssetToken(urlPath string) (string, bool) {
+	if !strings.HasPrefix(urlPath, pluginStageAssetPrefix) {
+		return "", false
+	}
+	tail := urlPath[len(pluginStageAssetPrefix):]
+	slash := strings.IndexByte(tail, '/')
+	token := tail
+	if slash >= 0 {
+		token = tail[:slash]
+	}
+	if len(token) != 64 {
+		return "", false
+	}
+	for i := 0; i < len(token); i++ {
+		c := token[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return "", false
+		}
+	}
+	return token, true
+}
+
+func openVerifiedRegularAssetFile(absPath string) (*os.File, os.FileInfo, error) {
+	cleanPath := filepath.Clean(strings.TrimSpace(absPath))
+	if cleanPath == "" {
+		return nil, nil, errors.New("asset path unavailable")
+	}
+	linfo, err := os.Lstat(cleanPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if linfo.Mode()&os.ModeSymlink != 0 || !linfo.Mode().IsRegular() {
+		return nil, nil, errors.New("asset must be a regular non-symlink file")
+	}
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(linfo, actual) || !actual.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil, errors.New("asset identity changed during open")
+	}
+	return f, actual, nil
+}
+
+func servePluginSameOriginAsset(w http.ResponseWriter, r *http.Request, sup *plugins.Supervisor, boundPluginID string) {
+	if sup == nil || strings.TrimSpace(boundPluginID) == "" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	token, ok := parsePluginAssetToken(r.URL.Path)
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	asset, found := sup.ResolvePluginAsset(boundPluginID, token)
+	if !found {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	f, info, err := openVerifiedRegularAssetFile(asset.CanonPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			http.Error(w, "not found", http.StatusNotFound)
+			return
+		}
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
 	}
 	defer f.Close()
 
-	actual, err := f.Stat()
-	if err != nil || !os.SameFile(info, actual) {
-		return nil, fmt.Errorf("%w: file changed during open", errStagePathBlocked)
+	ct := strings.TrimSpace(asset.MIMEType)
+	if ct == "" {
+		ct = stageContentType(asset.Filename)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxPluginStageServeBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > maxPluginStageServeBytes {
-		return nil, fmt.Errorf("%w: asset exceeds size limit", errStagePathBlocked)
-	}
-	return data, nil
+	// Never set Content-Disposition: attachment on inline streams (prevents WebView2 download prompts).
+	w.Header().Set("Content-Type", ct)
+	http.ServeContent(w, r, asset.Filename, info.ModTime(), f)
 }
 
 type stageProtocolLookup func(ctx context.Context) (pluginID, pluginRoot string, ok bool)
@@ -406,6 +541,14 @@ func lookupCallerPluginStage(ctx context.Context) (string, string, bool) {
 		return "", "", false
 	}
 	return active.PluginID, active.PluginRoot, true
+}
+
+func lookupCallerPluginStageSupervisor(ctx context.Context) *plugins.Supervisor {
+	page := mygo.CallerPage(ctx)
+	if b, ok := lookupStagePage(page); ok && b.workspace != nil {
+		return b.workspace.Plugins()
+	}
+	return nil
 }
 
 func servePluginStageProtocol(w http.ResponseWriter, r *http.Request) {
@@ -462,13 +605,17 @@ func handlePluginStageRequest(w http.ResponseWriter, r *http.Request, lookup sta
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, pluginStageAssetPrefix) {
+		servePluginSameOriginAsset(w, r, lookupCallerPluginStageSupervisor(r.Context()), boundPluginID)
+		return
+	}
 	relPath, err := normalizeStageWebRelPath(r.URL.Path)
 	if err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 
-	data, err := openStageWebFile(pluginRoot, relPath)
+	f, info, root, err := openStageWebFileStream(pluginRoot, relPath)
 	if err != nil {
 		switch {
 		case errors.Is(err, errStagePathBlocked):
@@ -480,13 +627,11 @@ func handlePluginStageRequest(w http.ResponseWriter, r *http.Request, lookup sta
 		}
 		return
 	}
+	defer root.Close()
+	defer f.Close()
 
 	w.Header().Set("Content-Type", stageContentType(relPath))
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
-	}
+	http.ServeContent(w, r, path.Base(relPath), info.ModTime(), f)
 }
 
 func isAllowedStageNavigation(rawURL, pluginID string) bool {
@@ -581,6 +726,22 @@ func (s *stageBridgeService) Close(ctx context.Context) error {
 		sup.CloseStage(b.pluginID, b.stageID)
 	}
 	b.workspace.RequestRedraw()
+	return nil
+}
+
+func (s *stageBridgeService) ReportError(ctx context.Context, detail string) error {
+	page := mygo.CallerPage(ctx)
+	b, ok := lookupStagePage(page)
+	if !ok || b.workspace == nil {
+		return errors.New("stage page is not registered")
+	}
+	msg := strings.TrimSpace(detail)
+	if msg == "" {
+		return nil
+	}
+	if sup := b.workspace.Plugins(); sup != nil {
+		sup.RecordWebViewError(b.pluginID, fmt.Sprintf("[stage:%s] %s", b.stageID, msg))
+	}
 	return nil
 }
 
@@ -946,12 +1107,16 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 	if !rulesReady {
 		return nil, ""
 	}
+	devTools := mygo.DevToolsDisabled
+	if sup != nil && sup.IsDevPlugin(stage.PluginID) {
+		devTools = mygo.DevToolsEnabled
+	}
 	handle, err := createFn(win, mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(pal.Paper),
 		Page: mygo.PageOptions{
 			PreloadScript: stagePreloadScript(c.currentChrome()),
 			ContentRules:  rules,
-			DevTools:      mygo.DevToolsDisabled,
+			DevTools:      devTools,
 		},
 	})
 	if err != nil {

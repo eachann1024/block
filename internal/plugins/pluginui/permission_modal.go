@@ -324,18 +324,28 @@ func buildStagedPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged boo
 	return prompt
 }
 
+func (c *Controller) wrapOnInstalled(onInstalled func(pluginID string)) func(pluginID string) {
+	return func(pluginID string) {
+		c.setStoreGuideVisible(false)
+		if onInstalled != nil {
+			onInstalled(pluginID)
+		}
+	}
+}
+
 // RequestManualInstall stages and validates a local/URL/GitHub manual plugin
 // source before installing, showing a permission confirmation dialog when needed.
 func (c *Controller) RequestManualInstall(spec string, onInstalled func(pluginID string)) {
 	if c == nil || c.sup == nil {
 		return
 	}
+	wrapped := c.wrapOnInstalled(onInstalled)
 	c.sup.StageManualInstallAsync(spec, func(staged *plugins.StagedPlugin) {
 		if staged == nil {
 			return
 		}
-		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, false, onInstalled))
-	}, onInstalled)
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, false, wrapped))
+	}, wrapped)
 }
 
 // RequestDevInstall stages and installs a plugin from the development folder,
@@ -345,12 +355,28 @@ func (c *Controller) RequestDevInstall(dir string, onInstalled func(pluginID str
 	if c == nil || c.sup == nil {
 		return
 	}
+	wrapped := c.wrapOnInstalled(onInstalled)
 	c.sup.StageDevInstallAsync(dir, func(staged *plugins.StagedPlugin) {
 		if staged == nil {
 			return
 		}
-		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, onInstalled))
-	}, onInstalled)
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, wrapped))
+	}, wrapped)
+}
+
+// RequestPasteInstall parses pasted AI code (or a local archive/folder/URL),
+// writes parsed files into apps-dev/<id>, and runs the standard install flow.
+func (c *Controller) RequestPasteInstall(raw string, onInstalled func(pluginID string), onError func(errMsg string)) bool {
+	if c == nil || c.sup == nil {
+		return false
+	}
+	wrapped := c.wrapOnInstalled(onInstalled)
+	return c.sup.InstallPastedPluginAsync(raw, func(staged *plugins.StagedPlugin) {
+		if staged == nil {
+			return
+		}
+		c.enqueuePermissionPrompt(buildStagedPermissionPrompt(staged, staged.IsUpdate && staged.SourceChanged, wrapped))
+	}, wrapped, onError)
 }
 
 func (c *Controller) enqueuePermissionPrompt(prompt pendingPermissionPrompt) {

@@ -722,25 +722,59 @@ func (s *StoreManager) ListInstalled() ([]InstalledApp, error) {
 	disabled, stateErr := s.loadDisabledLocked()
 	s.stateMu.Unlock()
 	var out []InstalledApp
+	seenID := make(map[string]int, len(entries))
 	for _, e := range entries {
-		if !e.IsDir() || !pluginIDRe.MatchString(e.Name()) {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
 		dir := filepath.Join(s.AppsRoot, e.Name())
-		m, needsUpdate, err := loadInstalledManifest(dir)
-		if err != nil || m.ID != e.Name() {
-			continue
+		var (
+			m           *Manifest
+			needsUpdate bool
+			err         error
+			dev         bool
+		)
+		if pluginIDRe.MatchString(e.Name()) {
+			m, needsUpdate, err = loadInstalledManifest(dir)
+			if err == nil {
+				dev = isDevInstalled(dir, m.ID)
+				if m.ID != e.Name() && !dev {
+					m = nil
+				}
+			} else {
+				m = nil
+			}
+		}
+		if m == nil {
+			// A dev-installed folder whose name differs from manifest.id (or uses
+			// non-canonical characters) cannot be detected from its basename alone;
+			// retry lenient loading only when its provenance proves dev:<id>.
+			cand, candNeedsUpdate, candErr := loadInstalledManifestWithOptions(dir, true)
+			if candErr != nil || !isDevInstalled(dir, cand.ID) {
+				continue
+			}
+			m = cand
+			needsUpdate = candNeedsUpdate
+			dev = true
 		}
 		dataDir := filepath.Join(s.DataRoot, m.ID)
-		out = append(out, InstalledApp{
+		app := InstalledApp{
 			Manifest:    *m,
 			InstallDir:  dir,
 			DataDir:     dataDir,
 			Enabled:     !needsUpdate && stateErr == nil && m.ID != DiagnosticsPluginID && !disabled[m.ID],
 			NeedsUpdate: needsUpdate,
-			Dev:         isDevInstalled(dir, m.ID),
+			Dev:         dev,
 			InstalledAt: pluginInstalledAt(dir),
-		})
+		}
+		if prevIdx, exists := seenID[m.ID]; exists {
+			if e.Name() == m.ID {
+				out[prevIdx] = app
+			}
+			continue
+		}
+		seenID[m.ID] = len(out)
+		out = append(out, app)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Manifest.ID < out[j].Manifest.ID })
 	return out, nil
@@ -978,35 +1012,120 @@ func (s *StoreManager) InstallFromSourceExplicit(ctx context.Context, spec strin
 	return inst, err
 }
 
+// CleanManualSourceSpec normalizes a user-supplied plugin source string:
+// trims whitespace, strips matching surrounding quotes (such as Windows
+// "Copy as path" double quotes), decodes file:// URLs (fixing Windows
+// file:///C:/... paths), and expands leading ~/.
+func CleanManualSourceSpec(raw string) string {
+	spec := strings.TrimSpace(raw)
+	if len(spec) >= 2 {
+		if (spec[0] == '"' && spec[len(spec)-1] == '"') || (spec[0] == '\'' && spec[len(spec)-1] == '\'') {
+			inner := strings.TrimSpace(spec[1 : len(spec)-1])
+			if inner != "" && !strings.ContainsAny(inner, "\r\n") {
+				spec = inner
+			}
+		}
+	}
+	if len(spec) >= len("file://") && strings.EqualFold(spec[:len("file://")], "file://") {
+		if u, err := url.Parse(spec); err == nil && strings.EqualFold(u.Scheme, "file") {
+			p := u.Path
+			if u.Host != "" && !strings.EqualFold(u.Host, "localhost") {
+				if len(u.Host) == 2 && isASCIIAlpha(u.Host[0]) && u.Host[1] == ':' {
+					p = u.Host + p
+				} else {
+					p = "//" + u.Host + p
+				}
+			}
+			// Windows file:///C:/Users/... parses as Path "/C:/Users/...".
+			if len(p) >= 3 && p[0] == '/' && isASCIIAlpha(p[1]) && p[2] == ':' {
+				p = p[1:]
+			}
+			if p != "" {
+				spec = filepath.FromSlash(p)
+			}
+		} else {
+			p := spec[len("file://"):]
+			if decoded, decErr := url.PathUnescape(p); decErr == nil {
+				p = decoded
+			}
+			if len(p) >= 3 && p[0] == '/' && isASCIIAlpha(p[1]) && p[2] == ':' {
+				p = p[1:]
+			}
+			spec = filepath.FromSlash(p)
+		}
+	}
+	if strings.HasPrefix(spec, "~/") || strings.HasPrefix(spec, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil {
+			spec = filepath.Join(home, spec[2:])
+		}
+	}
+	return strings.TrimSpace(spec)
+}
+
+func isASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func isLocalArchivePath(filePath string) bool {
+	lower := strings.ToLower(filePath)
+	if strings.HasSuffix(lower, ".zip") || strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz") {
+		return true
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var hdr [4]byte
+	n, _ := io.ReadFull(f, hdr[:])
+	if n >= 4 && bytes.Equal(hdr[:4], []byte("PK\x03\x04")) {
+		return true
+	}
+	if n >= 2 && hdr[0] == 0x1f && hdr[1] == 0x8b {
+		return true
+	}
+	return false
+}
+
+// resolveLocalPluginDir strips a single redundant wrapper folder when a user
+// extracted an archive into parent/plugin-folder/manifest.json and picked parent.
+func resolveLocalPluginDir(dir string) string {
+	if info, err := os.Lstat(filepath.Join(dir, "manifest.json")); err == nil && info.Mode().IsRegular() {
+		return dir
+	}
+	if root, err := FindManifestRoot(dir); err == nil && root != "" {
+		return root
+	}
+	return dir
+}
+
 // StageManualSource fetches and validates a manual plugin source into a
 // temporary staging directory without installing or running it, so the caller
 // can review requested or newly added sensitive permissions before committing.
 func (s *StoreManager) StageManualSource(ctx context.Context, spec string) (*StagedPlugin, error) {
-	spec = strings.TrimSpace(spec)
+	spec = CleanManualSourceSpec(spec)
 	if spec == "" {
 		return nil, errors.New("empty plugin source")
 	}
 	if strings.HasPrefix(spec, "builtin://") {
 		return s.stageBuiltin(strings.TrimPrefix(spec, "builtin://"), nil)
 	}
-	if strings.HasPrefix(spec, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			spec = filepath.Join(home, spec[2:])
+	if info, err := os.Stat(spec); err == nil {
+		if info.IsDir() {
+			srcDir, err := filepath.Abs(spec)
+			if err != nil {
+				return nil, err
+			}
+			srcDir, err = filepath.EvalSymlinks(srcDir)
+			if err != nil {
+				return nil, err
+			}
+			srcDir = resolveLocalPluginDir(srcDir)
+			return s.stageDirectoryCopy(srcDir, "directory:"+srcDir, nil)
 		}
-	}
-	if strings.HasPrefix(spec, "file://") {
-		spec = strings.TrimPrefix(spec, "file://")
-	}
-	if info, err := os.Stat(spec); err == nil && info.IsDir() {
-		srcDir, err := filepath.Abs(spec)
-		if err != nil {
-			return nil, err
+		if info.Mode().IsRegular() && isLocalArchivePath(spec) {
+			return s.stageLocalArchive(spec)
 		}
-		srcDir, err = filepath.EvalSymlinks(srcDir)
-		if err != nil {
-			return nil, err
-		}
-		return s.stageDirectoryCopy(srcDir, "directory:"+srcDir, nil)
 	}
 	if strings.HasPrefix(spec, "https://github.com/") {
 		trimmed := strings.TrimSuffix(strings.TrimPrefix(spec, "https://github.com/"), "/")
@@ -1039,6 +1158,59 @@ func (s *StoreManager) StageManualSource(ctx context.Context, spec string) (*Sta
 		}
 	}
 	return nil, fmt.Errorf("unsupported plugin source %q", spec)
+}
+
+func (s *StoreManager) stageLocalArchive(filePath string) (*StagedPlugin, error) {
+	if err := s.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	absPath, err := filepath.Abs(filePath)
+	if err != nil {
+		return nil, err
+	}
+	if resolved, err := filepath.EvalSymlinks(absPath); err == nil {
+		absPath = resolved
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("plugin archive must be a regular file")
+	}
+	if info.Size() > maxArchiveBytes {
+		return nil, errors.New("plugin archive exceeds size limit")
+	}
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxArchiveBytes {
+		return nil, errors.New("plugin archive exceeds size limit")
+	}
+	stagingDir, err := os.MkdirTemp(s.CacheRoot, "stage-arc-*")
+	if err != nil {
+		return nil, err
+	}
+	s.registerStageDir(stagingDir)
+	extractDir := filepath.Join(stagingDir, "extract")
+	if err := os.MkdirAll(extractDir, 0o755); err != nil {
+		s.unregisterStageDir(stagingDir)
+		_ = os.RemoveAll(stagingDir)
+		return nil, err
+	}
+	if err := ExtractPluginArchive(data, absPath, extractDir); err != nil {
+		s.unregisterStageDir(stagingDir)
+		_ = os.RemoveAll(stagingDir)
+		return nil, err
+	}
+	pluginRoot, err := FindManifestRoot(extractDir)
+	if err != nil {
+		s.unregisterStageDir(stagingDir)
+		_ = os.RemoveAll(stagingDir)
+		return nil, err
+	}
+	return s.finalizeStagedPlugin(stagingDir, pluginRoot, "archive:"+absPath, nil)
 }
 
 // CommitStagedPlugin commits a previously staged plugin package after user
@@ -1095,7 +1267,8 @@ func (s *StoreManager) stageEntry(ctx context.Context, entry StoreAppEntry) (*St
 }
 
 func (s *StoreManager) finalizeStagedPlugin(stagingDir, pluginRoot, source string, entry *StoreAppEntry) (*StagedPlugin, error) {
-	m, err := validateCandidateDir(pluginRoot, entry)
+	localDev := entry == nil && isLocalDevSource(source)
+	m, err := validateCandidateDirWithOptions(pluginRoot, entry, localDev)
 	if err != nil {
 		s.unregisterStageDir(stagingDir)
 		_ = os.RemoveAll(stagingDir)
@@ -1246,23 +1419,20 @@ func (s *StoreManager) stageBuiltin(id string, entry *StoreAppEntry) (*StagedPlu
 }
 
 func (s *StoreManager) installFromSourceCore(ctx context.Context, spec string, policy installPolicy) (*InstalledApp, error) {
-	spec = strings.TrimSpace(spec)
+	spec = CleanManualSourceSpec(spec)
 	if spec == "" {
 		return nil, errors.New("empty plugin source")
 	}
 	if strings.HasPrefix(spec, "builtin://") {
 		return s.installBuiltin(strings.TrimPrefix(spec, "builtin://"), nil, policy)
 	}
-	if strings.HasPrefix(spec, "~/") {
-		if home, err := os.UserHomeDir(); err == nil {
-			spec = filepath.Join(home, spec[2:])
+	if info, err := os.Stat(spec); err == nil {
+		if info.IsDir() {
+			return s.installFromDirectoryCore(spec, policy)
 		}
-	}
-	if strings.HasPrefix(spec, "file://") {
-		spec = strings.TrimPrefix(spec, "file://")
-	}
-	if info, err := os.Stat(spec); err == nil && info.IsDir() {
-		return s.installFromDirectoryCore(spec, policy)
+		if info.Mode().IsRegular() && isLocalArchivePath(spec) {
+			return s.installLocalArchive(spec, policy)
+		}
 	}
 	if strings.HasPrefix(spec, "https://github.com/") {
 		trimmed := strings.TrimSuffix(strings.TrimPrefix(spec, "https://github.com/"), "/")
@@ -1287,6 +1457,49 @@ func (s *StoreManager) installFromSourceCore(ctx context.Context, spec string, p
 		}
 	}
 	return nil, fmt.Errorf("unsupported plugin source %q", spec)
+}
+
+func (s *StoreManager) installLocalArchive(filePath string, policy installPolicy) (*InstalledApp, error) {
+	if err := s.EnsureDirs(); err != nil {
+		return nil, err
+	}
+	absPath, err := filepath.Abs(filePath)
+	if err != nil {
+		return nil, err
+	}
+	if resolved, err := filepath.EvalSymlinks(absPath); err == nil {
+		absPath = resolved
+	}
+	info, err := os.Stat(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("plugin archive must be a regular file")
+	}
+	if info.Size() > maxArchiveBytes {
+		return nil, errors.New("plugin archive exceeds size limit")
+	}
+	data, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxArchiveBytes {
+		return nil, errors.New("plugin archive exceeds size limit")
+	}
+	tmpExtract, err := os.MkdirTemp(s.CacheRoot, "extract-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmpExtract)
+	if err := ExtractPluginArchive(data, absPath, tmpExtract); err != nil {
+		return nil, err
+	}
+	pluginRoot, err := FindManifestRoot(tmpExtract)
+	if err != nil {
+		return nil, err
+	}
+	return s.installDirectory(pluginRoot, "archive:"+absPath, nil, policy)
 }
 
 func (s *StoreManager) installFromGitHubRepo(ctx context.Context, slug string, policy installPolicy) (*InstalledApp, error) {
@@ -1713,11 +1926,17 @@ func (s *StoreManager) installFromDirectoryCore(srcDir string, policy installPol
 	if err != nil {
 		return nil, err
 	}
+	srcDir = resolveLocalPluginDir(srcDir)
 	return s.installDirectory(srcDir, "directory:"+srcDir, nil, policy)
 }
 
 func validateCandidateDir(tmpDir string, entry *StoreAppEntry) (*Manifest, error) {
-	m, err := LoadManifest(tmpDir)
+	return validateCandidateDirWithOptions(tmpDir, entry, false)
+}
+
+func validateCandidateDirWithOptions(tmpDir string, entry *StoreAppEntry, localDev bool) (*Manifest, error) {
+	allowLenient := entry == nil && (localDev || isLocalDevPluginDir(tmpDir))
+	m, err := loadManifestWithOptions(tmpDir, allowLenient)
 	if err != nil {
 		return nil, err
 	}
@@ -1795,7 +2014,8 @@ func (s *StoreManager) installDirectory(srcDir, source string, entry *StoreAppEn
 	if err := copyDirRecursive(srcDir, tmpDir); err != nil {
 		return nil, err
 	}
-	m, err := validateCandidateDir(tmpDir, entry)
+	localDev := entry == nil && isLocalDevSource(source)
+	m, err := validateCandidateDirWithOptions(tmpDir, entry, localDev)
 	if err != nil {
 		return nil, err
 	}
@@ -2123,6 +2343,18 @@ func (s *StoreManager) Uninstall(pluginID string, purgeData bool) error {
 	if err := os.RemoveAll(filepath.Join(s.AppsRoot, pluginID)); err != nil {
 		return err
 	}
+	// Also clean up any dev-installed folder whose name differed from manifest.id.
+	if entries, readErr := os.ReadDir(s.AppsRoot); readErr == nil {
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == pluginID {
+				continue
+			}
+			dir := filepath.Join(s.AppsRoot, e.Name())
+			if isDevInstalled(dir, pluginID) {
+				_ = os.RemoveAll(dir)
+			}
+		}
+	}
 	s.stateMu.Lock()
 	disabled, _ := s.loadDisabledLocked()
 	if disabled[pluginID] {
@@ -2166,6 +2398,19 @@ func ParseStoreIndex(raw []byte) (*StoreIndex, error) {
 	return idx, nil
 }
 
+func isSkippedArchiveMetadataPath(raw string) bool {
+	s := strings.TrimPrefix(strings.ReplaceAll(raw, "\\", "/"), "./")
+	s = strings.TrimSuffix(s, "/")
+	if s == "" || s == "." {
+		return false
+	}
+	if s == "__MACOSX" || strings.HasPrefix(s, "__MACOSX/") {
+		return true
+	}
+	base := path.Base(s)
+	return base == ".DS_Store" || strings.HasPrefix(base, "._")
+}
+
 // ExtractPluginArchive extracts a ZIP or gzip-compressed tar within the package limits.
 func ExtractPluginArchive(data []byte, hintURL, destDir string) error {
 	if len(data) > maxArchiveBytes {
@@ -2186,7 +2431,14 @@ func ExtractPluginArchive(data []byte, hintURL, destDir string) error {
 			return errors.New("plugin archive contains too many entries")
 		}
 		for _, f := range zr.File {
-			name, err := budget.addPath(f.Name)
+			if isSkippedArchiveMetadataPath(f.Name) {
+				continue
+			}
+			entryName := f.Name
+			if !strings.Contains(entryName, ":") && strings.Contains(entryName, "\\") {
+				entryName = strings.ReplaceAll(entryName, "\\", "/")
+			}
+			name, err := budget.addPath(entryName)
 			if err != nil {
 				return err
 			}
@@ -2238,6 +2490,9 @@ func ExtractPluginArchive(data []byte, hintURL, destDir string) error {
 		}
 		// git archive / GitHub 源码包会带 pax_global_header 等元数据条目，不是文件，跳过。
 		if hdr.Typeflag == tar.TypeXGlobalHeader || hdr.Typeflag == tar.TypeXHeader {
+			continue
+		}
+		if isSkippedArchiveMetadataPath(hdr.Name) {
 			continue
 		}
 		name, err := budget.addPath(hdr.Name)
@@ -2341,7 +2596,7 @@ func FindManifestRoot(extractDir string) (string, error) {
 		return "", err
 	}
 	for _, e := range entries {
-		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") || e.Name() == "__MACOSX" {
 			continue
 		}
 		cand := filepath.Join(extractDir, e.Name())

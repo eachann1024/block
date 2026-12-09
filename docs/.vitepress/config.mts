@@ -1,5 +1,5 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { defineConfig } from "vitepress";
 import { sourceLinks } from "./source-links.mjs";
 
@@ -10,14 +10,39 @@ const zhAiGuide = "zh/plugin-dev-for-ai.md";
 const llmsTxt = "llms.txt";
 const zhLlmsTxt = "zh/llms.txt";
 
-const LEGACY_EN_REDIRECTS: Array<[string, string]> = [
+const MODULAR_RAW_MD_FILES = [
+  "00-architecture-and-router.md",
+  "templates/01-single-file-tool.md",
+  "templates/02-note-editor-ai.md",
+  "templates/03-file-tree-and-open.md",
+  "templates/04-large-file-viewer.md",
+  "templates/05-language-and-theme.md",
+  "reference/host-api-reference.md",
+  "reference/manifest-and-ui-schema.md",
+  "reference/install-debug-and-store.md",
+];
+
+const LEGACY_REDIRECTS: Array<[string, string]> = [
+  // Legacy /en/* URLs
   ["en/index.html", "/"],
   ["en/plugins/index.html", "/plugins/"],
-  ["en/plugins/manifest.html", "/plugins/manifest"],
-  ["en/plugins/protocol-and-ui.html", "/plugins/protocol-and-ui"],
-  ["en/plugins/ui-contributions.html", "/plugins/ui-contributions"],
-  ["en/plugins/languages.html", "/plugins/languages"],
-  ["en/plugins/check-and-store.html", "/plugins/check-and-store"],
+  ["en/plugins/manifest.html", "/plugins/reference/manifest-and-ui-schema"],
+  ["en/plugins/protocol-and-ui.html", "/plugins/reference/host-api-reference"],
+  ["en/plugins/ui-contributions.html", "/plugins/reference/manifest-and-ui-schema"],
+  ["en/plugins/languages.html", "/plugins/templates/05-language-and-theme"],
+  ["en/plugins/check-and-store.html", "/plugins/reference/install-debug-and-store"],
+  // Legacy 6-chapter EN URLs
+  ["plugins/manifest.html", "/plugins/reference/manifest-and-ui-schema"],
+  ["plugins/protocol-and-ui.html", "/plugins/reference/host-api-reference"],
+  ["plugins/ui-contributions.html", "/plugins/reference/manifest-and-ui-schema"],
+  ["plugins/languages.html", "/plugins/templates/05-language-and-theme"],
+  ["plugins/check-and-store.html", "/plugins/reference/install-debug-and-store"],
+  // Legacy 6-chapter ZH URLs
+  ["zh/plugins/manifest.html", "/zh/plugins/reference/manifest-and-ui-schema"],
+  ["zh/plugins/protocol-and-ui.html", "/zh/plugins/reference/host-api-reference"],
+  ["zh/plugins/ui-contributions.html", "/zh/plugins/reference/manifest-and-ui-schema"],
+  ["zh/plugins/languages.html", "/zh/plugins/templates/05-language-and-theme"],
+  ["zh/plugins/check-and-store.html", "/zh/plugins/reference/install-debug-and-store"],
 ];
 
 function redirectHtml(target: string): string {
@@ -70,26 +95,41 @@ export default defineConfig({
       label: "English",
       lang: "en-US",
       title: "Block Docs",
-      description: "Block plugin developer documentation: manifest, JSON-RPC protocol, UI contributions, language extensions, and store publishing.",
+      description: "Block modular plugin developer docs: L0 architecture map, 5 runnable templates, full host.* API dictionary, UI schema, and zero-Git install guide.",
       themeConfig: {
         siteTitle: "Block Docs",
         nav: [
           { text: "Plugin Guide", link: "/plugins/" },
-          { text: "AI Full Spec", link: `https://docs.block.cooool.top/${aiGuide}`, target: "_blank" },
+          { text: "L0 Router", link: "/plugins/00-architecture-and-router" },
+          { text: "AI Router Spec", link: `https://docs.block.cooool.top/${aiGuide}`, target: "_blank" },
           { text: "Website", link: "https://block.cooool.top/en/" },
         ],
         sidebar: {
           "/": [
-            { text: "Documentation", link: "/" },
+            { text: "Documentation Home", link: "/" },
             {
-              text: "Plugin Development",
+              text: "L0 · Start Here",
               items: [
-                { text: "1. Overview & AI Guide", link: "/plugins/" },
-                { text: "2. Manifest & Permissions", link: "/plugins/manifest" },
-                { text: "3. Protocol, UI & SDK", link: "/plugins/protocol-and-ui" },
-                { text: "4. Host UI Contributions", link: "/plugins/ui-contributions" },
-                { text: "5. Language Extensions", link: "/plugins/languages" },
-                { text: "6. Check & Store", link: "/plugins/check-and-store" },
+                { text: "Plugin Docs Index", link: "/plugins/" },
+                { text: "00 · Architecture & Router", link: "/plugins/00-architecture-and-router" },
+              ],
+            },
+            {
+              text: "L1 · Runnable Templates",
+              items: [
+                { text: "01 · Single-File Tool", link: "/plugins/templates/01-single-file-tool" },
+                { text: "02 · Note, Editor & AI", link: "/plugins/templates/02-note-editor-ai" },
+                { text: "03 · File Tree & Open", link: "/plugins/templates/03-file-tree-and-open" },
+                { text: "04 · Large File & PDF Viewer", link: "/plugins/templates/04-large-file-viewer" },
+                { text: "05 · Language & Theme Skin", link: "/plugins/templates/05-language-and-theme" },
+              ],
+            },
+            {
+              text: "L2 · Authoritative Reference",
+              items: [
+                { text: "01 · Full Host API Dictionary", link: "/plugins/reference/host-api-reference" },
+                { text: "02 · Manifest & UI Schema", link: "/plugins/reference/manifest-and-ui-schema" },
+                { text: "03 · Install, Debug & Store", link: "/plugins/reference/install-debug-and-store" },
               ],
             },
           ],
@@ -116,26 +156,41 @@ export default defineConfig({
       lang: "zh-CN",
       link: "/zh/",
       title: "Block 文档",
-      description: "Block 插件开发文档：清单、协议、界面扩展、语言扩展与上架流程。",
+      description: "Block 模块化插件开发文档：L0 架构总控地图、5 份零删节可运行模板、全量 host.* API 字典、UI Schema 与零 Git 安装指南。",
       themeConfig: {
         siteTitle: "Block 文档",
         nav: [
           { text: "插件开发", link: "/zh/plugins/" },
-          { text: "AI 全量规范", link: `https://docs.block.cooool.top/${zhAiGuide}`, target: "_blank" },
+          { text: "L0 总控地图", link: "/zh/plugins/00-architecture-and-router" },
+          { text: "AI 路由规范", link: `https://docs.block.cooool.top/${zhAiGuide}`, target: "_blank" },
           { text: "官网", link: "https://block.cooool.top" },
         ],
         sidebar: {
           "/zh/": [
             { text: "文档中心", link: "/zh/" },
             {
-              text: "插件开发",
+              text: "L0 · 总控入口",
               items: [
-                { text: "1. 开发前必读与 AI 指南", link: "/zh/plugins/" },
-                { text: "2. 清单与权限", link: "/zh/plugins/manifest" },
-                { text: "3. 协议、UI 与骨架", link: "/zh/plugins/protocol-and-ui" },
-                { text: "4. 宿主界面扩展", link: "/zh/plugins/ui-contributions" },
-                { text: "5. 语言扩展", link: "/zh/plugins/languages" },
-                { text: "6. 检查与上架", link: "/zh/plugins/check-and-store" },
+                { text: "插件开发总览", link: "/zh/plugins/" },
+                { text: "00 · 架构总览与按需路由", link: "/zh/plugins/00-architecture-and-router" },
+              ],
+            },
+            {
+              text: "L1 · 可运行场景模板",
+              items: [
+                { text: "01 · 零依赖单文件工具", link: "/zh/plugins/templates/01-single-file-tool" },
+                { text: "02 · 笔记、选区与 AI", link: "/zh/plugins/templates/02-note-editor-ai" },
+                { text: "03 · 文件树与原生/外部打开", link: "/zh/plugins/templates/03-file-tree-and-open" },
+                { text: "04 · 大文件与 PDF 查看器", link: "/zh/plugins/templates/04-large-file-viewer" },
+                { text: "05 · 语言高亮与主题皮肤", link: "/zh/plugins/templates/05-language-and-theme" },
+              ],
+            },
+            {
+              text: "L2 · 权威参考字典",
+              items: [
+                { text: "01 · 全量 host.* API 字典", link: "/zh/plugins/reference/host-api-reference" },
+                { text: "02 · 清单、UI 与扩展点", link: "/zh/plugins/reference/manifest-and-ui-schema" },
+                { text: "03 · 安装、调试与公开商店", link: "/zh/plugins/reference/install-debug-and-store" },
               ],
             },
           ],
@@ -175,19 +230,31 @@ export default defineConfig({
     },
   },
   async buildEnd(site) {
+    const rawCopies: Array<[string, string]> = [
+      [aiGuide, aiGuide],
+      [llmsTxt, llmsTxt],
+      [zhAiGuide, zhAiGuide],
+      [zhLlmsTxt, zhLlmsTxt],
+      // Legacy /en/* raw files
+      [aiGuide, `en/${aiGuide}`],
+      [llmsTxt, `en/${llmsTxt}`],
+      // Serve raw Markdown directly for all 9 modular docs (EN & ZH) so AI models can fetch .md URLs
+      ...MODULAR_RAW_MD_FILES.flatMap((rel): Array<[string, string]> => [
+        [`plugins/${rel}`, `plugins/${rel}`],
+        [`zh/plugins/${rel}`, `zh/plugins/${rel}`],
+      ]),
+    ];
+
+    const dirs = new Set<string>();
+    for (const [, dest] of rawCopies) dirs.add(dirname(resolve(site.outDir, dest)));
+    for (const [file] of LEGACY_REDIRECTS) dirs.add(dirname(resolve(site.outDir, file)));
+    await Promise.all([...dirs].map((d) => mkdir(d, { recursive: true })));
+
     await Promise.all([
-      mkdir(resolve(site.outDir, "zh"), { recursive: true }),
-      mkdir(resolve(site.outDir, "en/plugins"), { recursive: true }),
-    ]);
-    await Promise.all([
-      copyFile(resolve(docsRoot, aiGuide), resolve(site.outDir, aiGuide)),
-      copyFile(resolve(docsRoot, llmsTxt), resolve(site.outDir, llmsTxt)),
-      copyFile(resolve(docsRoot, zhAiGuide), resolve(site.outDir, zhAiGuide)),
-      copyFile(resolve(docsRoot, zhLlmsTxt), resolve(site.outDir, zhLlmsTxt)),
-      // Keep legacy /en/* URLs working without 404 for existing clients and external links
-      copyFile(resolve(docsRoot, aiGuide), resolve(site.outDir, "en", aiGuide)),
-      copyFile(resolve(docsRoot, llmsTxt), resolve(site.outDir, "en", llmsTxt)),
-      ...LEGACY_EN_REDIRECTS.map(([file, target]) =>
+      ...rawCopies.map(([src, dest]) =>
+        copyFile(resolve(docsRoot, src), resolve(site.outDir, dest)),
+      ),
+      ...LEGACY_REDIRECTS.map(([file, target]) =>
         writeFile(resolve(site.outDir, file), redirectHtml(target), "utf8"),
       ),
     ]);

@@ -1,8 +1,8 @@
 # Block Documentation
 
-> Local-first Markdown block note-taking app · Ocean Paper design system · Open plugin ecosystem
+> Local-first Markdown block note-taking app · Ocean Paper design system · Modular open plugin ecosystem
 
-This directory is the single source of truth for **Block** documentation, serving both GitHub browsing and the online documentation site at [docs.block.cooool.top](https://docs.block.cooool.top/) (automatically built and deployed via VitePress when `docs/**` is pushed; Chinese documentation: [中文文档](zh/README.md)).
+This directory is the single source of truth for **Block** documentation, serving both GitHub browsing and the online documentation site at [docs.block.cooool.top](https://docs.block.cooool.top/) (automatically built via VitePress; Chinese documentation: [中文文档](zh/README.md)).
 
 ---
 
@@ -13,17 +13,22 @@ This directory is the single source of truth for **Block** documentation, servin
 - **[Project Overview (README.md)](../README.md)** · **[中文 README](../README.zh-CN.md)**: Features, cross-platform downloads, and Apache 2.0 license notice.
 - **[Privacy Policy](https://block.cooool.top/en/privacy/)**
 
-### Plugin Developer Documentation (`docs/plugins/`)
-External plugins live in standalone public GitHub repositories (add the `blockmd-plugin` topic; the store crawler prefers the latest published GitHub Release and falls back to a commit-pinned default-branch archive when no suitable Release exists). No PR to the main repository is required to join automatic store crawling (top 100 repositories sorted by stars, plus direct desktop installation from local directories or repository slugs):
+### Modular Plugin Developer Documentation (`docs/plugins/`, 1 + 5 + 3)
 
-| Chapter | File | Summary |
+Build locally with zero Git by pasting AI-generated code directly into Block (**Settings → App Store → ✦ Create Plugin**), or publish to the public App Store from an independent GitHub repo with the `blockmd-plugin` topic (no PR required):
+
+| Layer | Module | Summary |
 | --- | --- | --- |
-| 1. Overview & AI Guide | [plugins/README.md](plugins/README.md) | No-PR publishing boundary, 3 development paths, 8 hard rules, validation checklist, sandbox boundaries, and runtime migration |
-| 2. Manifest & Permissions | [plugins/manifest.md](plugins/manifest.md) | Directory layout, `manifest.json` required and allowlist fields, 30 valid permissions (15 sensitive across 5 groups + 3 silent events + 12 default-allowed), and `permission_reasons` |
-| 3. Protocol, UI & SDK | [plugins/protocol-and-ui.md](plugins/protocol-and-ui.md) | Bidirectional JSON-RPC 2.0, [Host Method Index](plugins/protocol-and-ui.md#host-method-index), 16 `UIItem` controls, bilingual `block-sdk.js` starter skeleton, and platform behavior |
-| 4. Host UI Contributions | [plugins/ui-contributions.md](plugins/ui-contributions.md) | Multi-surface model, `manifest.contributes` fields, `plugin.command` / workspace events, and host UI RPC methods |
-| 5. Language Extensions | [plugins/languages.md](plugins/languages.md) | Zero-process, zero-permission declarative syntax highlighting (`contributes.languages` + `grammars/*.json`) and file associations |
-| 6. Check & Store | [plugins/check-and-store.md](plugins/check-and-store.md) | `block-plugin-check` usage and coverage limits, bilingual gate, `blockmd-plugin` crawling rules (top 100 cap), and offline catalog fallback |
+| Hub | [plugins/README.md](plugins/README.md) | Modular plugin guide entry point |
+| L0 | [plugins/00-architecture-and-router.md](plugins/00-architecture-and-router.md) | End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, intent router, and 5 zero-error rules |
+| L1 | [plugins/templates/01-single-file-tool.md](plugins/templates/01-single-file-tool.md) | Zero-dependency single-file `main.js` (`/* @block-plugin */`), sync/`async`, forms, storage, toast |
+| L1 | [plugins/templates/02-note-editor-ai.md](plugins/templates/02-note-editor-ai.md) | Note CRUD (`expected_revision` & dirty guard), selection edit, `host.ai.complete`, save hook |
+| L1 | [plugins/templates/03-file-tree-and-open.md](plugins/templates/03-file-tree-and-open.md) | Non-Markdown files in file tree, context menus, `host.workspace.open_file` & `host.system.open_file` |
+| L1 | [plugins/templates/04-large-file-viewer.md](plugins/templates/04-large-file-viewer.md) | Zero-`main.js` declarative `file_viewers` + `/__block_file__` Range stream, plus `stages` & `host.fs.create_asset_url` |
+| L1 | [plugins/templates/05-language-and-theme.md](plugins/templates/05-language-and-theme.md) | Zero-JS RE2 syntax highlighting grammar & Ocean Paper theme skin |
+| L2 | [plugins/reference/host-api-reference.md](plugins/reference/host-api-reference.md) | Go AST auto-synced full `host.*` API dictionary with permissions, JSON schemas, path rules & error codes |
+| L2 | [plugins/reference/manifest-and-ui-schema.md](plugins/reference/manifest-and-ui-schema.md) | Full `manifest.json`, Local Dev Lenient vs Public Store Strict table, 16 `UIItem` cards, all `contributes` & `window.blockView` |
+| L2 | [plugins/reference/install-debug-and-store.md](plugins/reference/install-debug-and-store.md) | Zero-Git paste install, `.zip`/folder import, Copy Error for AI, public Store `blockmd-plugin` crawling & `block-plugin-check` |
 
-### Self-Contained AI Specification
-- **[plugin-dev-for-ai.md](plugin-dev-for-ai.md)** · **[中文 AI 全量规范](zh/plugin-dev-for-ai.md)**: Single-file specifications automatically composed by `bun run docs:sync` from the modular chapters above. Do not edit generated files directly; edit the source chapters and run `bun run docs:sync`.
+### AI Router Spec & LLM Index (Auto-Synced)
+- **[plugin-dev-for-ai.md](plugin-dev-for-ai.md)** · **[中文 AI 路由规范](zh/plugin-dev-for-ai.md)** · **[llms.txt](llms.txt)**: Auto-generated by `bun run docs:sync`. Do not edit generated files directly; edit source modules under `docs/plugins/` and `docs/zh/plugins/`, then run `bun run docs:sync`.

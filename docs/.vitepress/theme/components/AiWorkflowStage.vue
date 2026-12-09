@@ -250,7 +250,7 @@ onBeforeUnmount(() => {
             @click.stop="emit('copy')"
           >
             <span v-if="copyState === 'copied'">{{ isEn ? "✓ Copied" : "✓ 已复制" }}</span>
-            <span v-else>{{ isEn ? "Copy URL" : "复制链接" }}</span>
+            <span v-else>{{ isEn ? "Copy Prompt" : "复制提示词" }}</span>
           </button>
         </div>
       </div>

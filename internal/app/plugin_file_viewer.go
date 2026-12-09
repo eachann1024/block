@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,18 +25,54 @@ import (
 )
 
 const (
-	pluginFileViewerMaxCached   = 6
-	pluginFileViewerFilePath    = "/__block_file__"
-	maxPluginViewerTextBytes    = 16 * 1024 * 1024
-	maxPluginViewerBinaryBytes  = 32 * 1024 * 1024
-	pluginFileViewerCardW       = float32(440)
-	pluginFileViewerThemeEvent  = "block:viewer-theme"
-	pluginFileViewerCSP         = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'"
+	pluginFileViewerMaxCached  = 6
+	pluginFileViewerFilePath   = "/__block_file__"
+	pluginFileViewerCardW      = float32(440)
+	pluginFileViewerThemeEvent = "block:viewer-theme"
+	pluginFileViewerCSP        = pluginStageCSP
 )
 
 const pluginFileViewerPreloadScript = `(() => {
   if (window.blockView) return;
   const initTheme = __BLOCK_VIEWER_THEME__;
+  const reportErr = (detail) => {
+    try {
+      const text = String(detail || "").trim();
+      if (text) window.mygo.call("blockFileViewer.ReportError", text.slice(0, 2000)).catch(() => {});
+    } catch (_) {}
+  };
+  let errCount = 0;
+  const emitCaptured = (prefix, msg) => {
+    if (errCount >= 30) return;
+    errCount++;
+    reportErr(prefix + ": " + msg);
+  };
+  window.addEventListener("error", (ev) => {
+    if (ev && ev.message) {
+      const loc = ev.filename ? " (" + ev.filename + ":" + (ev.lineno || 0) + ":" + (ev.colno || 0) + ")" : "";
+      emitCaptured("window.error", ev.message + loc);
+      return;
+    }
+    const t = ev && ev.target;
+    if (t && t !== window && (t.src || t.href)) {
+      emitCaptured("resource.error", (t.tagName || "ELEMENT") + " failed to load " + (t.src || t.href));
+    }
+  }, true);
+  window.addEventListener("unhandledrejection", (ev) => {
+    const r = ev && ev.reason;
+    const msg = r && r.stack ? r.stack : (r && r.message ? r.message : String(r));
+    emitCaptured("unhandledrejection", msg);
+  });
+  if (typeof console !== "undefined" && typeof console.error === "function") {
+    const origErr = console.error.bind(console);
+    console.error = (...args) => {
+      try {
+        const msg = args.map((a) => (a instanceof Error ? (a.stack || a.message) : (typeof a === "string" ? a : JSON.stringify(a)))).join(" ");
+        emitCaptured("console.error", msg);
+      } catch (_) {}
+      return origErr(...args);
+    };
+  }
   const applyTheme = (t) => {
     if (!t) return;
     const mode = t.theme || (t.dark ? "dark" : "light");
@@ -53,6 +90,9 @@ const pluginFileViewerPreloadScript = `(() => {
     getFileUrl: () => window.mygo.call("blockFileViewer.GetFileURL"),
     markDirty: (dirty) => window.mygo.call("blockFileViewer.MarkDirty", !!dirty),
     save: (content) => window.mygo.call("blockFileViewer.Save", content),
+    openWithDefaultApp: () => window.mygo.call("blockFileViewer.OpenWithDefaultApp"),
+    revealInFolder: () => window.mygo.call("blockFileViewer.RevealInFolder"),
+    reportError: (detail) => window.mygo.call("blockFileViewer.ReportError", String(detail ?? "")),
     onThemeChange: (fn) => window.mygo.on("block:viewer-theme", fn),
   });
   applyTheme(initTheme);
@@ -205,6 +245,14 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 		servePluginFileViewerBoundFile(w, r, b)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, pluginStageAssetPrefix) {
+		var sup *plugins.Supervisor
+		if b.workspace != nil {
+			sup = b.workspace.Plugins()
+		}
+		servePluginSameOriginAsset(w, r, sup, b.pluginID)
+		return
+	}
 
 	rawLower := strings.ToLower(r.URL.RawPath)
 	if strings.Contains(rawLower, "..") || strings.Contains(rawLower, "%2e%2e") {
@@ -217,7 +265,7 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	data, err := openStageWebFile(b.pluginRoot, relPath)
+	f, info, root, err := openStageWebFileStream(b.pluginRoot, relPath)
 	if err != nil {
 		switch {
 		case errors.Is(err, errStagePathBlocked):
@@ -229,13 +277,11 @@ func handlePluginFileViewerProtocolRequest(w http.ResponseWriter, r *http.Reques
 		}
 		return
 	}
+	defer root.Close()
+	defer f.Close()
 
 	w.Header().Set("Content-Type", stageContentType(relPath))
-	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.WriteHeader(http.StatusOK)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(data)
-	}
+	http.ServeContent(w, r, path.Base(relPath), info.ModTime(), f)
 }
 
 func openVerifiedBoundFile(b pluginFileViewerPageBinding) (*os.File, os.FileInfo, error) {
@@ -355,23 +401,13 @@ func (s *pluginFileViewerBridge) GetFileInfo(ctx context.Context) (map[string]an
 	}, nil
 }
 
-func readVerifiedBoundFileBytes(b pluginFileViewerPageBinding, limit int64) ([]byte, error) {
-	f, info, err := openVerifiedBoundFile(b)
+func readVerifiedBoundFileBytes(b pluginFileViewerPageBinding) ([]byte, error) {
+	f, _, err := openVerifiedBoundFile(b)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	if info.Size() > limit {
-		return nil, fmt.Errorf("file size %d exceeds viewer read limit (%d bytes)", info.Size(), limit)
-	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(data)) > limit {
-		return nil, fmt.Errorf("file exceeds viewer read limit (%d bytes)", limit)
-	}
-	return data, nil
+	return io.ReadAll(f)
 }
 
 func (s *pluginFileViewerBridge) ReadText(ctx context.Context) (string, error) {
@@ -379,7 +415,7 @@ func (s *pluginFileViewerBridge) ReadText(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := readVerifiedBoundFileBytes(b, maxPluginViewerTextBytes)
+	data, err := readVerifiedBoundFileBytes(b)
 	if err != nil {
 		return "", err
 	}
@@ -391,7 +427,7 @@ func (s *pluginFileViewerBridge) ReadBase64(ctx context.Context) (string, error)
 	if err != nil {
 		return "", err
 	}
-	data, err := readVerifiedBoundFileBytes(b, maxPluginViewerBinaryBytes)
+	data, err := readVerifiedBoundFileBytes(b)
 	if err != nil {
 		return "", err
 	}
@@ -408,6 +444,95 @@ func (s *pluginFileViewerBridge) GetFileURL(ctx context.Context) (string, error)
 		rev = surf.HTMLPreviewRev
 	}
 	return fmt.Sprintf("%s?v=%d", pluginFileViewerFilePath, rev), nil
+}
+
+func (s *pluginFileViewerBridge) OpenWithDefaultApp(ctx context.Context) (map[string]any, error) {
+	b, _, _, err := resolveBridgeFileViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f, _, err := openVerifiedBoundFile(b)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	if plugins.IsForbiddenExecutableFile(b.filePath) {
+		return nil, errors.New("refusing to launch executable or script file from file viewer")
+	}
+	if !mygo.App.IsReady() {
+		return nil, plugins.ErrSystemUnavailable
+	}
+	var openErr error
+	done := make(chan struct{})
+	mygo.RunOnMain(func() {
+		defer close(done)
+		win := b.workspace.Window()
+		if win == nil || !win.IsFocused() {
+			openErr = plugins.ErrSystemCanceled
+			return
+		}
+		openErr = mygo.Shell.OpenPath(b.filePath)
+	})
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil, plugins.ErrSystemCanceled
+	}
+	if openErr != nil {
+		return nil, openErr
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *pluginFileViewerBridge) RevealInFolder(ctx context.Context) (map[string]any, error) {
+	b, _, _, err := resolveBridgeFileViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	f, _, err := openVerifiedBoundFile(b)
+	if err != nil {
+		return nil, err
+	}
+	_ = f.Close()
+	if !mygo.App.IsReady() {
+		return nil, plugins.ErrSystemUnavailable
+	}
+	var revealErr error
+	done := make(chan struct{})
+	mygo.RunOnMain(func() {
+		defer close(done)
+		win := b.workspace.Window()
+		if win == nil || !win.IsFocused() {
+			revealErr = plugins.ErrSystemCanceled
+			return
+		}
+		mygo.Shell.ShowItemInFolder(b.filePath)
+	})
+	select {
+	case <-done:
+	case <-ctx.Done():
+		return nil, plugins.ErrSystemCanceled
+	}
+	if revealErr != nil {
+		return nil, revealErr
+	}
+	return map[string]any{"ok": true}, nil
+}
+
+func (s *pluginFileViewerBridge) ReportError(ctx context.Context, detail string) error {
+	page := mygo.CallerPage(ctx)
+	b, ok := lookupPluginFileViewerPage(page)
+	if !ok || b.workspace == nil {
+		return errors.New("file viewer page is not registered")
+	}
+	msg := strings.TrimSpace(detail)
+	if msg == "" {
+		return nil
+	}
+	if sup := b.workspace.Plugins(); sup != nil {
+		sup.RecordWebViewError(b.pluginID, fmt.Sprintf("[viewer:%s] %s", b.viewerID, msg))
+	}
+	return nil
 }
 
 func (s *pluginFileViewerBridge) MarkDirty(ctx context.Context, dirty bool) (map[string]any, error) {
@@ -450,9 +575,6 @@ func (s *pluginFileViewerBridge) Save(ctx context.Context, content any) (map[str
 		data = decoded
 	default:
 		return nil, errors.New("save content must be a UTF-8 string or {base64: string}")
-	}
-	if int64(len(data)) > maxPluginViewerBinaryBytes {
-		return nil, fmt.Errorf("save content exceeds size limit (%d bytes)", maxPluginViewerBinaryBytes)
 	}
 
 	cleanPath := filepath.Clean(strings.TrimSpace(b.filePath))
@@ -640,12 +762,18 @@ func (c *pluginFileViewerController) ensureEntry(win *mygo.Window, pal theme.Pal
 		return nil, "", true
 	}
 
+	devTools := mygo.DevToolsDisabled
+	if c.w != nil {
+		if sup := c.w.Plugins(); sup != nil && sup.IsDevPlugin(info.PluginID) {
+			devTools = mygo.DevToolsEnabled
+		}
+	}
 	wv, err := win.NewWebView(mygo.WebViewOptions{
 		BackgroundColor: stagePaletteHex(pal.Paper),
 		Page: mygo.PageOptions{
 			PreloadScript: buildPluginFileViewerPreload(pal),
 			ContentRules:  rules,
-			DevTools:      mygo.DevToolsDisabled,
+			DevTools:      devTools,
 			PinchZoom:     true,
 		},
 	})

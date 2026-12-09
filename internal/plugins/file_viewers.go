@@ -19,13 +19,11 @@ import (
 )
 
 const (
-	maxFileViewerExtensions  = 32
-	defaultPluginViewerPrio  = 85
-	minPluginViewerPriority  = -1000
-	maxPluginViewerPriority  = 1000
-	maxFileViewerWebFiles    = maxStageWebFiles
-	maxFileViewerAssetBytes  = maxStageAssetBytes
-	defaultPluginViewerIcon  = "file-code"
+	maxFileViewerExtensions = 32
+	defaultPluginViewerPrio = 85
+	minPluginViewerPriority = -1000
+	maxPluginViewerPriority = 1000
+	defaultPluginViewerIcon = "file-code"
 )
 
 var fileViewerBareExtRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_+-]{0,31}$`)
@@ -175,57 +173,63 @@ func validateFileViewerEntryPath(raw string) (string, error) {
 }
 
 func validateFileViewerContrib(fv FileViewerContrib) error {
-	if err := validateContribText("contributes.file_viewers.title", fv.Title); err != nil {
-		return err
+	_, err := validateFileViewerContribWithOptions(fv, ValidateOptions{})
+	return err
+}
+
+func validateFileViewerContribWithOptions(fv FileViewerContrib, opts ValidateOptions) (string, error) {
+	warn, err := validateContribTextWithOptions("contributes.file_viewers.title", fv.Title, opts)
+	if err != nil {
+		return "", err
 	}
 	if len(fv.Extensions) == 0 {
-		return fmt.Errorf("contributes.file_viewers %q must declare at least one extension", fv.ID)
+		return warn, fmt.Errorf("contributes.file_viewers %q must declare at least one extension", fv.ID)
 	}
 	if len(fv.Extensions) > maxFileViewerExtensions {
-		return fmt.Errorf("contributes.file_viewers %q allows at most %d extensions", fv.ID, maxFileViewerExtensions)
+		return warn, fmt.Errorf("contributes.file_viewers %q allows at most %d extensions", fv.ID, maxFileViewerExtensions)
 	}
 	seenExt := make(map[string]struct{}, len(fv.Extensions))
 	for _, raw := range fv.Extensions {
 		bare, ok := normalizeFileViewerExtension(raw)
 		if !ok {
-			return fmt.Errorf("contributes.file_viewers %q has invalid extension %q (expected e.g. \".csv\" or \"csv\")", fv.ID, raw)
+			return warn, fmt.Errorf("contributes.file_viewers %q has invalid extension %q (expected e.g. \".csv\" or \"csv\")", fv.ID, raw)
 		}
 		if !isSafeAssocExtension("." + bare) {
-			return fmt.Errorf("contributes.file_viewers %q forbids unsafe system extension %q", fv.ID, "."+bare)
+			return warn, fmt.Errorf("contributes.file_viewers %q forbids unsafe system extension %q", fv.ID, "."+bare)
 		}
 		if _, dup := seenExt[bare]; dup {
-			return fmt.Errorf("contributes.file_viewers %q duplicates extension %q", fv.ID, "."+bare)
+			return warn, fmt.Errorf("contributes.file_viewers %q duplicates extension %q", fv.ID, "."+bare)
 		}
 		seenExt[bare] = struct{}{}
 	}
 	if _, err := validateFileViewerEntryPath(fv.Entry); err != nil {
-		return fmt.Errorf("contributes.file_viewers %q: %w", fv.ID, err)
+		return warn, fmt.Errorf("contributes.file_viewers %q: %w", fv.ID, err)
 	}
 	if fv.Icon != nil {
 		hasRef := strings.TrimSpace(fv.Icon.Ref) != ""
 		hasSpec := fv.Icon.Spec != nil
 		if hasRef == hasSpec {
-			return fmt.Errorf("contributes.file_viewers %q icon must specify either a built-in icon name or a two-tone icon object", fv.ID)
+			return warn, fmt.Errorf("contributes.file_viewers %q icon must specify either a built-in icon name or a two-tone icon object", fv.ID)
 		}
 		if hasRef {
 			if !fileIconIDRe.MatchString(strings.TrimSpace(fv.Icon.Ref)) {
-				return fmt.Errorf("contributes.file_viewers %q icon ref %q is invalid", fv.ID, fv.Icon.Ref)
+				return warn, fmt.Errorf("contributes.file_viewers %q icon ref %q is invalid", fv.ID, fv.Icon.Ref)
 			}
 		} else {
 			if err := validateContribIcon(fmt.Sprintf("contributes.file_viewers.%s.icon", fv.ID), *fv.Icon.Spec); err != nil {
-				return err
+				return warn, err
 			}
 		}
 	}
 	if fv.Priority < minPluginViewerPriority || fv.Priority > maxPluginViewerPriority {
-		return fmt.Errorf("contributes.file_viewers %q priority must be between %d and %d", fv.ID, minPluginViewerPriority, maxPluginViewerPriority)
+		return warn, fmt.Errorf("contributes.file_viewers %q priority must be between %d and %d", fv.ID, minPluginViewerPriority, maxPluginViewerPriority)
 	}
-	return nil
+	return warn, nil
 }
 
 // ValidatePluginFileViewers verifies that every file_viewer entry exists inside
-// a real non-symlink web/ directory and that all web/ assets remain strictly
-// offline (no external http:// or https:// references).
+// a real non-symlink web/ directory. Offline isolation is enforced by WebView
+// CSP and ContentRules rather than raw byte scanning.
 func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
 	if m == nil || m.Contributes == nil || len(m.Contributes.FileViewers) == 0 {
 		return nil
@@ -244,7 +248,6 @@ func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
 		return errors.New("file_viewers web directory must be a real directory")
 	}
 
-	fileCount := 0
 	if err := fs.WalkDir(root.FS(), "web", func(rel string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -259,19 +262,8 @@ func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
 		if d.IsDir() {
 			return nil
 		}
-		fileCount++
-		if fileCount > maxFileViewerWebFiles {
-			return fmt.Errorf("web/ exceeds %d files", maxFileViewerWebFiles)
-		}
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("file_viewer asset %s must be a regular file", rel)
-		}
-		raw, err := readPluginFile(root, rel, maxFileViewerAssetBytes)
-		if err != nil {
-			return fmt.Errorf("read %s: %w", rel, err)
-		}
-		if loc := stageExternalHTTPRe.FindIndex(raw); loc != nil {
-			return fmt.Errorf("file_viewer asset %s must not reference external http:// or https:// URLs", rel)
 		}
 		return nil
 	}); err != nil {
@@ -339,11 +331,34 @@ func newFileViewerSnapshot() *fileViewerSnapshot {
 }
 
 var (
-	activeFileViewersMu   sync.Mutex
-	activeFileViewersSnap atomic.Pointer[fileViewerSnapshot]
-	activeFileViewersGen  atomic.Uint64
-	formatIconResolverOnce sync.Once
+	activeFileViewersMu     sync.Mutex
+	activeFileViewersSnap   atomic.Pointer[fileViewerSnapshot]
+	activeFileViewersGen    atomic.Uint64
+	activeFileViewerExtGen  atomic.Uint64
+	activeFileViewerExtKey  string
+	formatIconResolverOnce  sync.Once
 )
+
+func fileViewerExtensionsKey(snap *fileViewerSnapshot) string {
+	if snap == nil || len(snap.byKey) == 0 {
+		return ""
+	}
+	seen := make(map[string]struct{})
+	for _, info := range snap.byKey {
+		for _, ext := range info.Extensions {
+			seen[ext] = struct{}{}
+		}
+	}
+	if len(seen) == 0 {
+		return ""
+	}
+	list := make([]string, 0, len(seen))
+	for ext := range seen {
+		list = append(list, ext)
+	}
+	sort.Strings(list)
+	return strings.Join(list, ",")
+}
 
 func init() {
 	ensurePluginFormatIconResolver()
@@ -491,6 +506,10 @@ func SyncActiveFileViewers(installed []InstalledApp) {
 	}
 	activeFileViewersSnap.Store(next)
 	activeFileViewersGen.Add(1)
+	if nextExtKey := fileViewerExtensionsKey(next); nextExtKey != activeFileViewerExtKey {
+		activeFileViewerExtKey = nextExtKey
+		activeFileViewerExtGen.Add(1)
+	}
 	activeFileViewersMu.Unlock()
 }
 
@@ -519,6 +538,10 @@ func UnregisterPluginFileViewers(pluginID string) int {
 			}
 			activeFileViewersSnap.Store(next)
 			activeFileViewersGen.Add(1)
+			if nextExtKey := fileViewerExtensionsKey(next); nextExtKey != activeFileViewerExtKey {
+				activeFileViewerExtKey = nextExtKey
+				activeFileViewerExtGen.Add(1)
+			}
 		}
 	}
 	return removed
@@ -528,6 +551,12 @@ func UnregisterPluginFileViewers(pluginID string) int {
 // plugin file viewers change.
 func FileViewerGeneration() uint64 {
 	return activeFileViewersGen.Load()
+}
+
+// FileViewerExtensionsGeneration returns a monotonic counter incremented only
+// when the set of active file_viewer extensions changes (used to rescan file trees).
+func FileViewerExtensionsGeneration() uint64 {
+	return activeFileViewerExtGen.Load()
 }
 
 // ResolvePluginFileViewer looks up an active file viewer by pluginID and viewerID.

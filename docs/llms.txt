@@ -1,31 +1,35 @@
 # Block Documentation
 
-> Block (https://block.cooool.top) is a free, open-source (Apache 2.0), local-first Markdown block note-taking desktop app for macOS, Windows, and Linux. External plugins live in standalone public GitHub repositories (with the `blockmd-plugin` topic; standard GitHub Releases are preferred, with commit-pinned default-branch tarball fallback when no suitable Release exists) and require no PR to the main repository to join automatic App Store crawling (top 100 repos by stars; desktop users can also install directly by local folder or repository slug). This site provides the bilingual plugin specification, manifest and permission model, JSON-RPC 2.0 protocol, host UI contributions, declarative language extensions, and self-contained AI single-file guides.
+> Block (https://block.cooool.top) is a free, open-source (Apache 2.0), local-first Markdown block note-taking desktop app for macOS, Windows, and Linux. Plugins run inside an off-heap `wazero` + `quickjs-ng` sandbox (growing on demand up to 3 GiB; supports sync & `async`) or offline same-origin WebViews (`file_viewers` / `stages` with zero-copy HTTP Range streaming). Newly installed plugins enable automatically, support zero-Git paste-to-install directly from AI replies, and publish to the public App Store via independent GitHub repos with the `blockmd-plugin` topic (no PR required). Generated automatically by `bun run docs:sync` (**82** AST-verified `host.*` methods).
 
-## Documentation Home
+## Documentation Home & Entry Points
 
-- [Documentation Center (English)](https://docs.block.cooool.top/): Main English entry point and plugin developer chapters
+- [Documentation Center (English)](https://docs.block.cooool.top/): Main English entry point and 1+5+3 modular plugin docs
 - [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Chinese documentation home
 - [Chinese llms.txt](https://docs.block.cooool.top/zh/llms.txt): Chinese index for LLMs and coding agents
+- [AI Router Spec (plugin-dev-for-ai.md)](https://docs.block.cooool.top/plugin-dev-for-ai.md): L0 master architecture map, starter skeleton, and direct raw Markdown links to all modules
 
-## Plugin Developer Chapters (English)
+## L0 · Master Map (<= 6 KB, Read First)
 
-- [1. Overview & AI Guide](https://docs.block.cooool.top/plugins/): No-PR store boundary, 3 development paths, 8 hard rules, validation workflow, sandbox hard boundaries, and runtime migration from `entry.command`
-- [2. Manifest & Permissions](https://docs.block.cooool.top/plugins/manifest): Directory layout, `manifest.json` required and allowlist fields, 30 valid permissions (15 sensitive in 5 groups + 3 silent events + 12 default-allowed), and `permission_reasons`
-- [3. Protocol, UI & SDK](https://docs.block.cooool.top/plugins/protocol-and-ui): Bidirectional JSON-RPC 2.0, `host.*` methods, 16 `UIItem` controls, locale-aware `block-sdk.js` starter skeleton, and platform implementation details
-- [4. Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions): Multi-surface model, `manifest.contributes` fields, `plugin.command` / workspace events, and host UI RPC methods
-- [5. Language Extensions](https://docs.block.cooool.top/plugins/languages): Zero-process, zero-permission declarative syntax highlighting (`contributes.languages` + `grammars/*.json`) and file association reference
-- [6. Check & Store](https://docs.block.cooool.top/plugins/check-and-store): `block-plugin-check` usage and coverage limits, bilingual gate, `blockmd-plugin` store crawling rules (top 100 cap), and offline fallback catalog
+- [00 · Architecture & Router (Web)](https://docs.block.cooool.top/plugins/00-architecture-and-router) · [Raw Markdown](https://docs.block.cooool.top/plugins/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, intent router, and 5 zero-error rules
 
-## Self-Contained AI Specifications
+## L1 · Complete Runnable Scenario Templates (Zero Truncation)
 
-- [plugin-dev-for-ai.md (English)](https://docs.block.cooool.top/plugin-dev-for-ai.md): Complete self-contained English plugin specification composed from `docs/plugins/*.md`
-- [zh/plugin-dev-for-ai.md (Chinese)](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md): Complete self-contained Chinese plugin specification composed from `docs/zh/plugins/*.md`
+- [Template 01 · Zero-Dependency Single-File Tool](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md): `/* @block-plugin {...} */` paste-to-install, sync/`async`, forms, storage, toast
+- [Template 02 · Note Editor & AI Assistant](https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md): Note CRUD (`expected_revision` & dirty guard), selection edit, `host.ai.complete`, save hook
+- [Template 03 · File Tree & Native/External Open](https://docs.block.cooool.top/plugins/templates/03-file-tree-and-open.md): Non-Markdown files in tree, context menus, `host.workspace.open_file`, `host.system.open_file`, paginated `host.fs.list`
+- [Template 04 · Large File & PDF Custom Viewer](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md): Zero-`main.js` declarative `contributes.file_viewers` + `getFileUrl()` Range stream + `stages` + `host.fs.create_asset_url()`
+- [Template 05 · Zero-JS Language & Theme Skin](https://docs.block.cooool.top/plugins/templates/05-language-and-theme.md): Declarative `contributes.languages` + `grammars/*.json` and Ocean Paper `contributes.themes`
 
-## Website & Agent Resources
+## L2 · Exhaustive Authoritative References
 
-- [Block Website](https://block.cooool.top/en/): Product overview, comparison matrix, extension ecosystem, and downloads
+- [Reference 01 · Full `host.*` API Dictionary (82 methods)](https://docs.block.cooool.top/plugins/reference/host-api-reference.md): Go AST auto-synced index table, request/response JSON, relative vs absolute path rules, error codes, and minimal call snippets
+- [Reference 02 · Manifest, UI & Contributions Schema](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md): Full `manifest.json`, Local Dev Lenient vs Public Store Strict table, 16 standalone `UIItem` cards, all `contributes`, and complete `window.blockView` API
+- [Reference 03 · Install, Debugging & Public Store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md): Zero-Git paste install, `.zip`/folder import, Copy Error for AI, public Store `blockmd-plugin` crawling, and `block-plugin-check`
+
+## Website & Repository Resources
+
+- [Block Website](https://block.cooool.top/en/): Product overview and downloads
 - [Website llms.txt](https://block.cooool.top/llms.txt): Product overview summary
-- [Website llms-full.txt](https://block.cooool.top/llms-full.txt): Full product context and FAQ
 - [Latest Release Metadata (latest.json)](https://block.cooool.top/api/latest.json): Latest version and download metadata per platform
-- [GitHub Repository](https://github.com/eachann1024/block): Desktop source code, documentation source, and Releases
+- [GitHub Repository](https://github.com/eachann1024/block): Desktop source code and documentation source

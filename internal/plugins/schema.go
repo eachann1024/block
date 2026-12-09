@@ -309,6 +309,166 @@ func DecodePageStrict(raw json.RawMessage) (*UIPage, error) {
 	return &page, nil
 }
 
+// DecodePageLenient decodes and validates a UIPage for local dev plugins,
+// ignoring unknown fields, defaulting missing button variant to "secondary",
+// allowing empty log_list.empty_text, and coercing "true"/"false" strings to bool.
+func DecodePageLenient(raw json.RawMessage) (*UIPage, []string, error) {
+	normalized, warnings, err := normalizeLenientPageJSON(raw)
+	if err != nil {
+		return nil, warnings, fmt.Errorf("lenient decode UIPage: %w", err)
+	}
+	var page UIPage
+	if err := json.Unmarshal(normalized, &page); err != nil {
+		return nil, warnings, fmt.Errorf("lenient decode UIPage: %w", err)
+	}
+	valWarnings, err := page.validateLenient()
+	warnings = append(warnings, valWarnings...)
+	if err != nil {
+		return nil, warnings, err
+	}
+	return &page, warnings, nil
+}
+
+func coerceStringBool(v any) (bool, bool) {
+	switch x := v.(type) {
+	case bool:
+		return x, true
+	case string:
+		switch strings.ToLower(strings.TrimSpace(x)) {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		}
+	}
+	return false, false
+}
+
+var knownUIIconKeys = map[string]bool{
+	"name":         true,
+	"view_box":     true,
+	"fill_paths":   true,
+	"stroke_paths": true,
+	"accent_paths": true,
+	"tooltip":      true,
+	"chip":         true,
+	"dot":          true,
+}
+
+func sanitizeLenientUIIcon(raw any) any {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return raw
+	}
+	if b, ok := coerceStringBool(m["dot"]); ok {
+		m["dot"] = b
+	}
+	for k := range m {
+		if !knownUIIconKeys[k] {
+			delete(m, k)
+		}
+	}
+	return m
+}
+
+func normalizeLenientButtonSlice(arr []any, prefix string, warnings *[]string) {
+	for i, elem := range arr {
+		b, ok := elem.(map[string]any)
+		if !ok {
+			continue
+		}
+		if v, _ := b["variant"].(string); strings.TrimSpace(v) == "" {
+			b["variant"] = string(VariantSecondary)
+			*warnings = append(*warnings, fmt.Sprintf("%s[%d].variant missing; defaulted to %q", prefix, i, VariantSecondary))
+		}
+		if ic, exists := b["icon"]; exists && ic != nil {
+			b["icon"] = sanitizeLenientUIIcon(ic)
+		}
+	}
+}
+
+func normalizeLenientUIItem(item map[string]any, prefix string, warnings *[]string) {
+	if b, ok := coerceStringBool(item["add_folder"]); ok {
+		item["add_folder"] = b
+	}
+	if ic, exists := item["icon"]; exists && ic != nil {
+		item["icon"] = sanitizeLenientUIIcon(ic)
+	}
+	if iconsArr, ok := item["icons"].([]any); ok {
+		for i := range iconsArr {
+			iconsArr[i] = sanitizeLenientUIIcon(iconsArr[i])
+		}
+	}
+	if rows, ok := item["rows"].([]any); ok {
+		for _, re := range rows {
+			if rm, ok := re.(map[string]any); ok {
+				if ic, exists := rm["icon"]; exists && ic != nil {
+					rm["icon"] = sanitizeLenientUIIcon(ic)
+				}
+			}
+		}
+	}
+	if btns, ok := item["buttons"].([]any); ok {
+		normalizeLenientButtonSlice(btns, prefix+".buttons", warnings)
+	}
+	if fields, ok := item["fields"].([]any); ok {
+		for fi, fe := range fields {
+			if fm, ok := fe.(map[string]any); ok {
+				normalizeLenientUIItem(fm, fmt.Sprintf("%s.fields[%d]", prefix, fi), warnings)
+			}
+		}
+	}
+	kind, _ := item["kind"].(string)
+	if kind == string(KindSwitch) {
+		if b, ok := coerceStringBool(item["value"]); ok {
+			if _, wasStr := item["value"].(string); wasStr {
+				*warnings = append(*warnings, prefix+".value string coerced to boolean")
+			}
+			item["value"] = b
+		}
+	}
+}
+
+func normalizeLenientPageJSON(raw json.RawMessage) ([]byte, []string, error) {
+	var root map[string]any
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil, nil, err
+	}
+	if root == nil {
+		return nil, nil, errors.New("page must be a JSON object")
+	}
+	var warnings []string
+	if ha, ok := root["header_actions"].([]any); ok {
+		normalizeLenientButtonSlice(ha, "page.header_actions", &warnings)
+	}
+	if cards, ok := root["cards"].([]any); ok {
+		for ci, ce := range cards {
+			cm, ok := ce.(map[string]any)
+			if !ok {
+				continue
+			}
+			if b, ok := coerceStringBool(cm["collapsible"]); ok {
+				cm["collapsible"] = b
+			}
+			if b, ok := coerceStringBool(cm["default_collapsed"]); ok {
+				cm["default_collapsed"] = b
+			}
+			if items, ok := cm["items"].([]any); ok {
+				for ii, ie := range items {
+					if im, ok := ie.(map[string]any); ok {
+						normalizeLenientUIItem(im, fmt.Sprintf("page.cards[%d].items[%d]", ci, ii), &warnings)
+					}
+				}
+			}
+		}
+	}
+	out, err := json.Marshal(root)
+	if err != nil {
+		return nil, warnings, err
+	}
+	return out, warnings, nil
+}
+
 // IsItemVisible evaluates item.VisibleWhen against the current form control values map.
 func IsItemVisible(item UIItem, values map[string]any) bool {
 	cond := item.VisibleWhen
@@ -350,65 +510,99 @@ const (
 )
 
 func (p *UIPage) Validate() error {
-	if err := checkText("page.title", p.Title, true); err != nil {
-		return err
+	_, err := p.validateWithLenient(false)
+	return err
+}
+
+func (p *UIPage) validateLenient() ([]string, error) {
+	return p.validateWithLenient(true)
+}
+
+func (p *UIPage) validateWithLenient(lenient bool) ([]string, error) {
+	var warnings []string
+	checkT := func(field, val string, required bool) error {
+		if lenient {
+			if required && strings.TrimSpace(val) == "" {
+				return fmt.Errorf("%s is required", field)
+			}
+			if ContainsEmoji(val) {
+				warnings = append(warnings, fmt.Sprintf("%s contains emoji (allowed in local dev)", field))
+			}
+			return nil
+		}
+		return checkText(field, val, required)
+	}
+	if lenient && strings.TrimSpace(p.Title) == "" {
+		p.Title = "Plugin"
+		warnings = append(warnings, "page.title missing; defaulted to \"Plugin\"")
+	}
+	if err := checkT("page.title", p.Title, true); err != nil {
+		return warnings, err
 	}
 	if err := checkUserText("page.status", p.Status, false); err != nil {
-		return err
+		return warnings, err
 	}
 	if p.Progress != nil && !(*p.Progress >= 0 && *p.Progress <= 1) {
-		return fmt.Errorf("page.progress must be between 0 and 1, got %v", *p.Progress)
+		return warnings, fmt.Errorf("page.progress must be between 0 and 1, got %v", *p.Progress)
 	}
 	if p.RefreshIntervalMs != 0 && (p.RefreshIntervalMs < 500 || p.RefreshIntervalMs > 60000) {
-		return fmt.Errorf("page.refresh_interval_ms must be 0 or between 500 and 60000, got %d", p.RefreshIntervalMs)
+		return warnings, fmt.Errorf("page.refresh_interval_ms must be 0 or between 500 and 60000, got %d", p.RefreshIntervalMs)
 	}
 	seenActionIDs := map[string]bool{}
-	for i, b := range p.HeaderActions {
-		if err := validateButton(fmt.Sprintf("page.header_actions[%d]", i), b, seenActionIDs); err != nil {
-			return err
+	for i := range p.HeaderActions {
+		if lenient && strings.TrimSpace(string(p.HeaderActions[i].Variant)) == "" {
+			p.HeaderActions[i].Variant = VariantSecondary
+		}
+		if err := validateButtonWithLenient(fmt.Sprintf("page.header_actions[%d]", i), p.HeaderActions[i], seenActionIDs, lenient, &warnings); err != nil {
+			return warnings, err
 		}
 	}
 	if len(p.Cards) == 0 {
-		return errors.New("page.cards must contain at least one card")
+		return warnings, errors.New("page.cards must contain at least one card")
 	}
 	if len(p.Cards) > maxPageCards {
-		return fmt.Errorf("page.cards allows at most %d cards", maxPageCards)
+		return warnings, fmt.Errorf("page.cards allows at most %d cards", maxPageCards)
 	}
 	totalItems := 0
 	for _, card := range p.Cards {
 		totalItems += len(card.Items)
 	}
 	if totalItems > maxPageItems {
-		return fmt.Errorf("page allows at most %d items across all cards, got %d", maxPageItems, totalItems)
+		return warnings, fmt.Errorf("page allows at most %d items across all cards, got %d", maxPageItems, totalItems)
 	}
 	seenCardIDs := map[string]bool{}
 	seenControlIDs := map[string]bool{}
-	for ci, card := range p.Cards {
+	for ci := range p.Cards {
+		card := &p.Cards[ci]
 		prefix := fmt.Sprintf("page.cards[%d]", ci)
+		if lenient && strings.TrimSpace(card.ID) == "" {
+			card.ID = fmt.Sprintf("card-%d", ci)
+			warnings = append(warnings, fmt.Sprintf("%s.id missing; defaulted to %q", prefix, card.ID))
+		}
 		if strings.TrimSpace(card.ID) == "" {
-			return fmt.Errorf("%s.id is required", prefix)
+			return warnings, fmt.Errorf("%s.id is required", prefix)
 		}
 		if seenCardIDs[card.ID] {
-			return fmt.Errorf("%s.id %q is duplicated", prefix, card.ID)
+			return warnings, fmt.Errorf("%s.id %q is duplicated", prefix, card.ID)
 		}
 		seenCardIDs[card.ID] = true
-		if err := checkText(prefix+".title", card.Title, false); err != nil {
-			return err
+		if err := checkT(prefix+".title", card.Title, false); err != nil {
+			return warnings, err
 		}
 		if err := checkUserText(prefix+".meta", card.Meta, false); err != nil {
-			return err
+			return warnings, err
 		}
 		if len(card.Items) == 0 {
-			return fmt.Errorf("%s.items must contain at least one item", prefix)
+			return warnings, fmt.Errorf("%s.items must contain at least one item", prefix)
 		}
-		for ii, item := range card.Items {
+		for ii := range card.Items {
 			ip := fmt.Sprintf("%s.items[%d]", prefix, ii)
-			if err := validateItem(ip, item, seenControlIDs, seenActionIDs); err != nil {
-				return err
+			if err := validateItemWithLenient(ip, &card.Items[ii], seenControlIDs, seenActionIDs, lenient, &warnings); err != nil {
+				return warnings, err
 			}
 		}
 	}
-	return nil
+	return warnings, nil
 }
 
 // StringSliceValue normalizes a checklist control value ([]string or []any from JSON) into a clean []string copy.
@@ -486,6 +680,38 @@ func (p *UIPage) CollectActionIDs() []string {
 }
 
 func validateItem(prefix string, item UIItem, seenControls, seenActions map[string]bool) error {
+	var ignored []string
+	return validateItemWithLenient(prefix, &item, seenControls, seenActions, false, &ignored)
+}
+
+func checkTextWithLenient(field, val string, required, lenient bool, warnings *[]string) error {
+	if required && strings.TrimSpace(val) == "" {
+		return fmt.Errorf("%s is required", field)
+	}
+	if ContainsEmoji(val) {
+		if lenient {
+			*warnings = append(*warnings, fmt.Sprintf("%s contains emoji (allowed in local dev)", field))
+			return nil
+		}
+		return fmt.Errorf("%s must not contain emoji (Ocean Paper rule)", field)
+	}
+	return nil
+}
+
+func validateItemWithLenient(prefix string, item *UIItem, seenControls, seenActions map[string]bool, lenient bool, warnings *[]string) error {
+	checkT := func(field, val string, required bool) error {
+		return checkTextWithLenient(field, val, required, lenient, warnings)
+	}
+	regCtrl := func(id, label string, optLabel bool) error {
+		if strings.TrimSpace(id) == "" {
+			return fmt.Errorf("%s.id is required", prefix)
+		}
+		if seenControls[id] {
+			return fmt.Errorf("%s.id %q is duplicated on the page", prefix, id)
+		}
+		seenControls[id] = true
+		return checkT(prefix+".label", label, !optLabel)
+	}
 	if item.Autosave != "" {
 		switch item.Kind {
 		case KindInput, KindSecret, KindSelect, KindSegmented, KindSwitch, KindChecklist, KindFolder:
@@ -530,11 +756,14 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 	switch item.Kind {
 	case KindSegmented, KindSelect:
 		if item.Kind == KindSegmented && item.Layout == "full" {
-			if err := registerControlOptionalLabel(prefix, item.ID, item.Label, seenControls); err != nil {
+			if err := regCtrl(item.ID, item.Label, true); err != nil {
 				return err
 			}
-		} else if err := registerControl(prefix, item.ID, item.Label, seenControls); err != nil {
+		} else if err := regCtrl(item.ID, item.Label, false); err != nil {
 			return err
+		}
+		if lenient && item.Value == nil && len(item.Options) > 0 {
+			item.Value = item.Options[0].Value
 		}
 		strVal, ok := item.Value.(string)
 		if !ok {
@@ -574,16 +803,21 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			}
 		}
 		if !matched {
-			return fmt.Errorf("%s.value %q does not match any option", prefix, strVal)
+			if lenient && len(item.Options) > 0 {
+				*warnings = append(*warnings, fmt.Sprintf("%s.value %q did not match any option; defaulted to %q", prefix, strVal, item.Options[0].Value))
+				item.Value = item.Options[0].Value
+			} else {
+				return fmt.Errorf("%s.value %q does not match any option", prefix, strVal)
+			}
 		}
 	case KindChecklist:
-		if err := registerControlOptionalLabel(prefix, item.ID, item.Label, seenControls); err != nil {
+		if err := regCtrl(item.ID, item.Label, true); err != nil {
 			return err
 		}
 		if _, ok := StringSliceValue(item.Value); !ok {
 			return fmt.Errorf("%s.value must be an array of strings", prefix)
 		}
-		if err := checkText(prefix+".empty_text", item.EmptyText, false); err != nil {
+		if err := checkT(prefix+".empty_text", item.EmptyText, false); err != nil {
 			return err
 		}
 		seenOptValues := map[string]bool{}
@@ -602,7 +836,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			if err := checkUserText(op+".detail", opt.Detail, false); err != nil {
 				return err
 			}
-			if err := checkText(op+".badge", opt.Badge, false); err != nil {
+			if err := checkT(op+".badge", opt.Badge, false); err != nil {
 				return err
 			}
 		}
@@ -610,30 +844,40 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		if len(item.Fields) < 2 {
 			return fmt.Errorf("%s.fields must contain at least 2 items", prefix)
 		}
-		for fi, field := range item.Fields {
+		for fi := range item.Fields {
 			fp := fmt.Sprintf("%s.fields[%d]", prefix, fi)
-			switch field.Kind {
+			switch item.Fields[fi].Kind {
 			case KindInput, KindSecret, KindSegmented, KindSelect, KindFolder, KindSwitch:
 			default:
-				return fmt.Errorf("%s.kind %q is not allowed inside group", fp, field.Kind)
+				return fmt.Errorf("%s.kind %q is not allowed inside group", fp, item.Fields[fi].Kind)
 			}
-			if err := validateItem(fp, field, seenControls, seenActions); err != nil {
+			if err := validateItemWithLenient(fp, &item.Fields[fi], seenControls, seenActions, lenient, warnings); err != nil {
 				return err
 			}
 		}
 	case KindInput, KindFolder, KindSecret:
-		if err := registerControl(prefix, item.ID, item.Label, seenControls); err != nil {
+		if err := regCtrl(item.ID, item.Label, false); err != nil {
 			return err
+		}
+		if lenient && item.Value == nil {
+			item.Value = ""
 		}
 		if _, ok := item.Value.(string); !ok {
 			return fmt.Errorf("%s.value must be a string", prefix)
 		}
-		if err := checkText(prefix+".placeholder", item.Placeholder, false); err != nil {
+		if err := checkT(prefix+".placeholder", item.Placeholder, false); err != nil {
 			return err
 		}
 	case KindSwitch:
-		if err := registerControl(prefix, item.ID, item.Label, seenControls); err != nil {
+		if err := regCtrl(item.ID, item.Label, false); err != nil {
 			return err
+		}
+		if lenient {
+			if b, ok := coerceStringBool(item.Value); ok {
+				item.Value = b
+			} else if item.Value == nil {
+				item.Value = false
+			}
 		}
 		if _, ok := item.Value.(bool); !ok {
 			return fmt.Errorf("%s.value must be a boolean", prefix)
@@ -642,8 +886,11 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		if len(item.Buttons) == 0 {
 			return fmt.Errorf("%s.buttons must contain at least 1 button", prefix)
 		}
-		for bi, b := range item.Buttons {
-			if err := validateButton(fmt.Sprintf("%s.buttons[%d]", prefix, bi), b, seenActions); err != nil {
+		for bi := range item.Buttons {
+			if lenient && strings.TrimSpace(string(item.Buttons[bi].Variant)) == "" {
+				item.Buttons[bi].Variant = VariantSecondary
+			}
+			if err := validateButtonWithLenient(fmt.Sprintf("%s.buttons[%d]", prefix, bi), item.Buttons[bi], seenActions, lenient, warnings); err != nil {
 				return err
 			}
 		}
@@ -652,7 +899,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			return fmt.Errorf("%s.rows must contain at least 1 row", prefix)
 		}
 		for ri, row := range item.Rows {
-			if err := checkText(fmt.Sprintf("%s.rows[%d].label", prefix, ri), row.Label, true); err != nil {
+			if err := checkT(fmt.Sprintf("%s.rows[%d].label", prefix, ri), row.Label, true); err != nil {
 				return err
 			}
 			if err := checkUserText(fmt.Sprintf("%s.rows[%d].value", prefix, ri), row.Value, true); err != nil {
@@ -665,10 +912,10 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			}
 		}
 	case KindIconStrip:
-		if err := checkText(prefix+".label", item.Label, false); err != nil {
+		if err := checkT(prefix+".label", item.Label, false); err != nil {
 			return err
 		}
-		if err := checkText(prefix+".empty_text", item.EmptyText, false); err != nil {
+		if err := checkT(prefix+".empty_text", item.EmptyText, false); err != nil {
 			return err
 		}
 		if len(item.Icons) > maxIconStripIcons {
@@ -684,7 +931,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			return fmt.Errorf("%s.metrics must contain at least 1 metric", prefix)
 		}
 		for mi, m := range item.Metrics {
-			if err := checkText(fmt.Sprintf("%s.metrics[%d].label", prefix, mi), m.Label, true); err != nil {
+			if err := checkT(fmt.Sprintf("%s.metrics[%d].label", prefix, mi), m.Label, true); err != nil {
 				return err
 			}
 			if err := checkUserText(fmt.Sprintf("%s.metrics[%d].value", prefix, mi), m.Value, true); err != nil {
@@ -693,7 +940,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		}
 	case KindTreemap:
 		if item.Summary != nil {
-			if err := checkText(prefix+".summary.total_label", item.Summary.TotalLabel, false); err != nil {
+			if err := checkT(prefix+".summary.total_label", item.Summary.TotalLabel, false); err != nil {
 				return err
 			}
 			if err := checkUserText(prefix+".summary.total_value", item.Summary.TotalValue, true); err != nil {
@@ -703,7 +950,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 				return err
 			}
 			for mi, m := range item.Summary.Metrics {
-				if err := checkText(fmt.Sprintf("%s.summary.metrics[%d].label", prefix, mi), m.Label, true); err != nil {
+				if err := checkT(fmt.Sprintf("%s.summary.metrics[%d].label", prefix, mi), m.Label, true); err != nil {
 					return err
 				}
 				if err := checkUserText(fmt.Sprintf("%s.summary.metrics[%d].value", prefix, mi), m.Value, true); err != nil {
@@ -724,10 +971,10 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 				return fmt.Errorf("%s.id %q is duplicated", tp, tile.ID)
 			}
 			seenTileIDs[tile.ID] = true
-			if err := checkText(tp+".label", tile.Label, true); err != nil {
+			if err := checkT(tp+".label", tile.Label, true); err != nil {
 				return err
 			}
-			if err := checkText(tp+".detail", tile.Detail, false); err != nil {
+			if err := checkT(tp+".detail", tile.Detail, false); err != nil {
 				return err
 			}
 			for ei, ent := range tile.Entries {
@@ -761,7 +1008,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		if err := checkUserText(prefix+".preview.subtitle", pv.Subtitle, false); err != nil {
 			return err
 		}
-		if err := checkText(prefix+".preview.badge", pv.Badge, false); err != nil {
+		if err := checkT(prefix+".preview.badge", pv.Badge, false); err != nil {
 			return err
 		}
 		if err := checkUserText(prefix+".preview.before", pv.Before, false); err != nil {
@@ -775,7 +1022,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		}
 		for ci, c := range pv.Cards {
 			cp := fmt.Sprintf("%s.preview.cards[%d]", prefix, ci)
-			if err := checkText(cp+".badge", c.Badge, false); err != nil {
+			if err := checkT(cp+".badge", c.Badge, false); err != nil {
 				return err
 			}
 			if err := checkUserText(cp+".title", c.Title, true); err != nil {
@@ -786,7 +1033,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 			}
 		}
 	case KindLogList:
-		if err := checkText(prefix+".empty_text", item.EmptyText, true); err != nil {
+		if err := checkT(prefix+".empty_text", item.EmptyText, !lenient); err != nil {
 			return err
 		}
 		switch item.Variant {
@@ -837,7 +1084,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 					return err
 				}
 			}
-			if e.ActionID != "" && (strings.TrimSpace(e.ActionID) == "" || len(e.ActionID) > 128 || ContainsEmoji(e.ActionID)) {
+			if e.ActionID != "" && (strings.TrimSpace(e.ActionID) == "" || len(e.ActionID) > 128 || (!lenient && ContainsEmoji(e.ActionID))) {
 				return fmt.Errorf("%s.entries[%d].action_id is invalid", prefix, ei)
 			}
 			if len(e.CopyText) > 16*1024 || !utf8.ValidString(e.CopyText) {
@@ -854,7 +1101,7 @@ func validateItem(prefix string, item UIItem, seenControls, seenActions map[stri
 		if strings.TrimSpace(item.Label) == "" && strings.TrimSpace(item.Status) == "" {
 			return fmt.Errorf("%s requires label or status", prefix)
 		}
-		if err := checkText(prefix+".label", item.Label, false); err != nil {
+		if err := checkT(prefix+".label", item.Label, false); err != nil {
 			return err
 		}
 		if err := checkUserText(prefix+".status", item.Status, false); err != nil {
@@ -931,6 +1178,11 @@ func validateActionID(field, id string) error {
 }
 
 func validateButton(prefix string, b UIButton, seen map[string]bool) error {
+	var ignored []string
+	return validateButtonWithLenient(prefix, b, seen, false, &ignored)
+}
+
+func validateButtonWithLenient(prefix string, b UIButton, seen map[string]bool, lenient bool, warnings *[]string) error {
 	if err := validateActionID(prefix+".id", b.ID); err != nil {
 		return err
 	}
@@ -938,19 +1190,19 @@ func validateButton(prefix string, b UIButton, seen map[string]bool) error {
 		return fmt.Errorf("%s.id %q is duplicated", prefix, b.ID)
 	}
 	seen[b.ID] = true
-	if err := checkText(prefix+".label", b.Label, true); err != nil {
+	if err := checkTextWithLenient(prefix+".label", b.Label, true, lenient, warnings); err != nil {
 		return err
 	}
-	if err := checkText(prefix+".busy_label", b.BusyLabel, false); err != nil {
+	if err := checkTextWithLenient(prefix+".busy_label", b.BusyLabel, false, lenient, warnings); err != nil {
 		return err
 	}
-	if err := checkText(prefix+".success_label", b.SuccessLabel, false); err != nil {
+	if err := checkTextWithLenient(prefix+".success_label", b.SuccessLabel, false, lenient, warnings); err != nil {
 		return err
 	}
-	if err := checkText(prefix+".error_label", b.ErrorLabel, false); err != nil {
+	if err := checkTextWithLenient(prefix+".error_label", b.ErrorLabel, false, lenient, warnings); err != nil {
 		return err
 	}
-	if err := checkText(prefix+".retry_label", b.RetryLabel, false); err != nil {
+	if err := checkTextWithLenient(prefix+".retry_label", b.RetryLabel, false, lenient, warnings); err != nil {
 		return err
 	}
 	if b.Icon != nil {

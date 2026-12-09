@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,10 +28,10 @@ const (
 	pluginStateFile      = "state.json"
 	maxGrantedPathsBytes = 512 * 1024
 	maxGrantedPathsCount = 512
-	maxFSReadDefault     = 16 * 1024 * 1024
-	maxFSReadLimit       = 64 * 1024 * 1024
-	maxFSWriteLimit      = 64 * 1024 * 1024
-	maxFSListEntries     = 10000
+	// Keep a single JSON-RPC read payload safely within the 128 MiB RPC line cap
+	// while still allowing multi-dozen-MiB reads or arbitrary chunked reads via offset/length.
+	maxFSReadRPCUTF8Bytes   = 96 * 1024 * 1024
+	maxFSReadRPCBase64Bytes = 72 * 1024 * 1024
 )
 
 // FSGrant describes a persisted filesystem path authorization for a plugin.
@@ -971,6 +974,8 @@ func (rt *Runtime) dispatchFSHostMethod(method string, params json.RawMessage, a
 		return rt.fsCopy(params)
 	case "host.fs.atomic_swap":
 		return rt.fsAtomicSwap(params)
+	case "host.fs.create_asset_url":
+		return rt.fsCreateAssetURL(params)
 	default:
 		return nil, rpcErr(-32601, "unknown host method: "+method)
 	}
@@ -1066,9 +1071,14 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 	var p struct {
 		Path      string `json:"path"`
 		Recursive bool   `json:"recursive"`
+		Cursor    string `json:"cursor"`
+		Limit     int    `json:"limit"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
 		return nil, rpcErr(-32602, "host.fs.list requires non-empty path")
+	}
+	if p.Limit < 0 {
+		return nil, rpcErr(-32602, "limit must be non-negative")
 	}
 	target, rerr := rt.resolveFSScope(p.Path, false)
 	if rerr != nil {
@@ -1092,17 +1102,12 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 	}
 
 	entries := make([]map[string]any, 0)
-	truncated := false
 	if !p.Recursive {
 		dirEntries, err := fs.ReadDir(root.FS(), target.rel)
 		if err != nil {
 			return nil, rpcErr(-32004, err.Error())
 		}
 		for _, de := range dirEntries {
-			if len(entries) >= maxFSListEntries {
-				truncated = true
-				break
-			}
 			di, err := de.Info()
 			if err != nil {
 				continue
@@ -1117,10 +1122,6 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 			}
 			if walkPath == target.rel {
 				return nil
-			}
-			if len(entries) >= maxFSListEntries {
-				truncated = true
-				return fs.SkipAll
 			}
 			di, err := de.Info()
 			if err != nil {
@@ -1143,10 +1144,33 @@ func (rt *Runtime) fsList(params json.RawMessage) (any, *rpcError) {
 	sort.Slice(entries, func(i, j int) bool {
 		return entries[i]["path"].(string) < entries[j]["path"].(string)
 	})
+
+	total := len(entries)
+	start := 0
+	if cur := strings.TrimSpace(p.Cursor); cur != "" {
+		if idx, err := strconv.Atoi(cur); err == nil && idx >= 0 {
+			start = min(idx, total)
+		} else {
+			start = sort.Search(total, func(i int) bool {
+				return entries[i]["path"].(string) > cur
+			})
+		}
+	}
+	page := entries[start:]
+	truncated := false
+	nextCursor := ""
+	if p.Limit > 0 && len(page) > p.Limit {
+		page = page[:p.Limit]
+		truncated = true
+		nextCursor = strconv.Itoa(start + p.Limit)
+	}
 	return map[string]any{
-		"path":      target.canonPath,
-		"entries":   entries,
-		"truncated": truncated,
+		"path":        target.canonPath,
+		"entries":     page,
+		"total":       total,
+		"truncated":   truncated,
+		"has_more":    truncated,
+		"next_cursor": nextCursor,
 	}, nil
 }
 
@@ -1155,6 +1179,8 @@ func (rt *Runtime) fsRead(params json.RawMessage) (any, *rpcError) {
 		Path     string `json:"path"`
 		Encoding string `json:"encoding"`
 		MaxBytes int64  `json:"max_bytes"`
+		Offset   *int64 `json:"offset"`
+		Length   *int64 `json:"length"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
 		return nil, rpcErr(-32602, "host.fs.read requires non-empty path")
@@ -1166,15 +1192,18 @@ func (rt *Runtime) fsRead(params json.RawMessage) (any, *rpcError) {
 	if enc != "utf8" && enc != "base64" {
 		return nil, rpcErr(-32602, "encoding must be \"utf8\" or \"base64\"")
 	}
-	limit := p.MaxBytes
-	if limit < 0 {
+	var offset int64
+	if p.Offset != nil {
+		if *p.Offset < 0 {
+			return nil, rpcErr(-32602, "offset must be non-negative")
+		}
+		offset = *p.Offset
+	}
+	if p.Length != nil && *p.Length < 0 {
+		return nil, rpcErr(-32602, "length must be non-negative")
+	}
+	if p.MaxBytes < 0 {
 		return nil, rpcErr(-32602, "max_bytes must be non-negative")
-	}
-	if limit == 0 {
-		limit = maxFSReadDefault
-	}
-	if limit > maxFSReadLimit {
-		limit = maxFSReadLimit
 	}
 
 	target, rerr := rt.resolveFSScope(p.Path, false)
@@ -1187,26 +1216,87 @@ func (rt *Runtime) fsRead(params json.RawMessage) (any, *rpcError) {
 	}
 	defer root.Close()
 
-	data, err := readPluginFile(root, target.rel, limit)
+	f, info, err := openPluginFile(root, target.rel)
 	if err != nil {
 		return nil, rpcErr(-32004, err.Error())
 	}
+	defer f.Close()
+
+	totalSize := info.Size()
+	rpcMax := int64(maxFSReadRPCUTF8Bytes)
+	if enc == "base64" {
+		rpcMax = int64(maxFSReadRPCBase64Bytes)
+	}
+
+	var data []byte
+	var eof bool
+	if offset >= totalSize {
+		data = nil
+		eof = true
+	} else {
+		if offset > 0 {
+			if _, err := f.Seek(offset, io.SeekStart); err != nil {
+				return nil, rpcErr(-32004, err.Error())
+			}
+		}
+		remaining := totalSize - offset
+		hasExplicitChunk := p.Offset != nil || p.Length != nil
+		var toRead int64
+		switch {
+		case p.Length != nil:
+			toRead = *p.Length
+			if p.MaxBytes > 0 && (toRead == 0 || p.MaxBytes < toRead) {
+				toRead = p.MaxBytes
+			}
+			if toRead > rpcMax {
+				return nil, rpcErr(-32602, fmt.Sprintf("requested read length %d exceeds single RPC payload limit (%d bytes); use smaller offset/length chunks or host.fs.create_asset_url", toRead, rpcMax))
+			}
+		case p.MaxBytes > 0:
+			if !hasExplicitChunk && remaining > p.MaxBytes {
+				return nil, rpcErr(-32004, fmt.Sprintf("plugin file exceeds max_bytes (%d > %d bytes); use offset/length chunked reads or host.fs.create_asset_url", totalSize, p.MaxBytes))
+			}
+			toRead = min(remaining, p.MaxBytes)
+			if toRead > rpcMax {
+				return nil, rpcErr(-32602, fmt.Sprintf("requested read exceeds single RPC payload limit (%d bytes); use offset/length chunks or host.fs.create_asset_url", rpcMax))
+			}
+		default:
+			if remaining > rpcMax {
+				return nil, rpcErr(-32004, fmt.Sprintf("file size %d exceeds single RPC payload limit (%d bytes); read in chunks with offset/length or stream with host.fs.create_asset_url", remaining, rpcMax))
+			}
+			toRead = remaining
+		}
+		if toRead > 0 {
+			readBuf, rErr := io.ReadAll(io.LimitReader(f, toRead))
+			if rErr != nil {
+				return nil, rpcErr(-32004, rErr.Error())
+			}
+			data = readBuf
+		}
+		eof = offset+int64(len(data)) >= totalSize
+	}
+
 	if enc == "base64" {
 		return map[string]any{
 			"path":           target.canonPath,
 			"encoding":       "base64",
 			"content_base64": base64.StdEncoding.EncodeToString(data),
 			"size":           len(data),
+			"offset":         offset,
+			"total_size":     totalSize,
+			"eof":            eof,
 		}, nil
 	}
 	if !utf8.Valid(data) {
 		return nil, rpcErr(-32004, "file is not valid UTF-8; use encoding \"base64\"")
 	}
 	return map[string]any{
-		"path":     target.canonPath,
-		"encoding": "utf8",
-		"content":  string(data),
-		"size":     len(data),
+		"path":       target.canonPath,
+		"encoding":   "utf8",
+		"content":    string(data),
+		"size":       len(data),
+		"offset":     offset,
+		"total_size": totalSize,
+		"eof":        eof,
 	}, nil
 }
 
@@ -1216,6 +1306,8 @@ func (rt *Runtime) fsWrite(params json.RawMessage) (any, *rpcError) {
 		Content              *string `json:"content"`
 		ContentBase64        *string `json:"content_base64"`
 		Atomic               bool    `json:"atomic"`
+		Append               bool    `json:"append"`
+		Offset               *int64  `json:"offset"`
 		MkdirParents         bool    `json:"mkdir_parents"`
 		ExpectedRoot         string  `json:"expected_root"`
 		ExpectedRootIdentity string  `json:"expected_root_identity"`
@@ -1226,6 +1318,15 @@ func (rt *Runtime) fsWrite(params json.RawMessage) (any, *rpcError) {
 	if (p.Content == nil) == (p.ContentBase64 == nil) {
 		return nil, rpcErr(-32602, "host.fs.write requires exactly one of content or content_base64")
 	}
+	if p.Append && p.Offset != nil {
+		return nil, rpcErr(-32602, "host.fs.write cannot combine append and offset")
+	}
+	if p.Offset != nil && *p.Offset < 0 {
+		return nil, rpcErr(-32602, "offset must be non-negative")
+	}
+	if p.Atomic && (p.Append || p.Offset != nil) {
+		return nil, rpcErr(-32602, "host.fs.write cannot combine atomic with append or offset")
+	}
 	var data []byte
 	if p.ContentBase64 != nil {
 		decoded, err := base64.StdEncoding.DecodeString(*p.ContentBase64)
@@ -1235,9 +1336,6 @@ func (rt *Runtime) fsWrite(params json.RawMessage) (any, *rpcError) {
 		data = decoded
 	} else {
 		data = []byte(*p.Content)
-	}
-	if int64(len(data)) > maxFSWriteLimit {
-		return nil, rpcErr(-32602, "content exceeds maximum write size")
 	}
 
 	target, rerr := rt.resolveFSScope(p.Path, true)
@@ -1261,11 +1359,43 @@ func (rt *Runtime) fsWrite(params json.RawMessage) (any, *rpcError) {
 			}
 		}
 	}
-	if p.Atomic && target.isDirRoot {
+	var totalSize int64 = int64(len(data))
+	switch {
+	case p.Append:
+		f, err := root.OpenFile(target.rel, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+		if err != nil {
+			return nil, rpcErr(-32004, err.Error())
+		}
+		if _, err := f.Write(data); err != nil {
+			_ = f.Close()
+			return nil, rpcErr(-32004, err.Error())
+		}
+		if st, err := f.Stat(); err == nil {
+			totalSize = st.Size()
+		}
+		if err := f.Close(); err != nil {
+			return nil, rpcErr(-32004, err.Error())
+		}
+	case p.Offset != nil:
+		f, err := root.OpenFile(target.rel, os.O_WRONLY|os.O_CREATE, 0o644)
+		if err != nil {
+			return nil, rpcErr(-32004, err.Error())
+		}
+		if _, err := f.WriteAt(data, *p.Offset); err != nil {
+			_ = f.Close()
+			return nil, rpcErr(-32004, err.Error())
+		}
+		if st, err := f.Stat(); err == nil {
+			totalSize = st.Size()
+		}
+		if err := f.Close(); err != nil {
+			return nil, rpcErr(-32004, err.Error())
+		}
+	case p.Atomic && target.isDirRoot:
 		if err := writeAtomicInRoot(root, target.rel, data); err != nil {
 			return nil, rpcErr(-32004, err.Error())
 		}
-	} else {
+	default:
 		f, err := root.OpenFile(target.rel, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
 		if err != nil {
 			return nil, rpcErr(-32004, err.Error())
@@ -1279,9 +1409,74 @@ func (rt *Runtime) fsWrite(params json.RawMessage) (any, *rpcError) {
 		}
 	}
 	return map[string]any{
-		"ok":   true,
-		"path": target.canonPath,
-		"size": len(data),
+		"ok":         true,
+		"path":       target.canonPath,
+		"size":       len(data),
+		"total_size": totalSize,
+	}, nil
+}
+
+func (rt *Runtime) fsCreateAssetURL(params json.RawMessage) (any, *rpcError) {
+	var p struct {
+		Path     string `json:"path"`
+		MIMEType string `json:"mime_type"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil || strings.TrimSpace(p.Path) == "" {
+		return nil, rpcErr(-32602, "host.fs.create_asset_url requires non-empty path")
+	}
+	if rt.cfg.RegisterAsset == nil {
+		return nil, rpcErr(-32005, "same-origin asset streaming is unavailable")
+	}
+	mimeType := strings.TrimSpace(p.MIMEType)
+	if mimeType != "" {
+		if len(mimeType) > 128 || strings.ContainsAny(mimeType, "\r\n\x00") {
+			return nil, rpcErr(-32602, "invalid mime_type")
+		}
+		parsedType, _, err := mime.ParseMediaType(mimeType)
+		if err != nil || parsedType == "" {
+			return nil, rpcErr(-32602, "invalid mime_type: "+p.MIMEType)
+		}
+		mimeType = parsedType
+	}
+	target, rerr := rt.resolveFSScopeOpts(p.Path, false, false)
+	if rerr != nil {
+		return nil, rerr
+	}
+	if target.isDataDir {
+		if reserved, blocked := matchProtectedDataFile(target.rel); blocked {
+			return nil, rpcErr(-32001, "cannot stream protected file "+reserved)
+		}
+	}
+	root, err := os.OpenRoot(target.rootDir)
+	if err != nil {
+		return nil, rpcErr(-32004, err.Error())
+	}
+	defer root.Close()
+	f, info, err := openPluginFile(root, target.rel)
+	if err != nil {
+		return nil, rpcErr(-32004, err.Error())
+	}
+	_ = f.Close()
+
+	name := filepath.Base(target.canonPath)
+	if mimeType == "" {
+		if guessed := mime.TypeByExtension(strings.ToLower(filepath.Ext(name))); guessed != "" {
+			mimeType = guessed
+		} else {
+			mimeType = "application/octet-stream"
+		}
+	}
+	token, err := rt.cfg.RegisterAsset(rt.manifest.ID, target.canonPath, name, mimeType)
+	if err != nil {
+		return nil, rpcErr(-32005, err.Error())
+	}
+	return map[string]any{
+		"ok":        true,
+		"url":       "/__asset/" + token + "/" + url.PathEscape(name),
+		"path":      target.canonPath,
+		"name":      name,
+		"size":      info.Size(),
+		"mime_type": mimeType,
 	}, nil
 }
 
@@ -1343,46 +1538,37 @@ func (rt *Runtime) fsSaveDownload(params json.RawMessage, action *systemAction) 
 	}
 
 	var data []byte
+	var srcFile *os.File
+	var srcRoot *os.Root
+	defer func() {
+		if srcFile != nil {
+			_ = srcFile.Close()
+		}
+		if srcRoot != nil {
+			_ = srcRoot.Close()
+		}
+	}()
 	switch {
 	case p.ContentBase64 != nil:
 		decoded, err := base64.StdEncoding.DecodeString(*p.ContentBase64)
 		if err != nil {
 			return nil, rpcErr(-32602, "invalid content_base64: "+err.Error())
 		}
-		if int64(len(decoded)) > maxFSWriteLimit {
-			return nil, rpcErr(-32602, "content exceeds maximum write size")
-		}
 		data = decoded
 	case p.Content != nil:
-		if int64(len(*p.Content)) > maxFSWriteLimit {
-			return nil, rpcErr(-32602, "content exceeds maximum write size")
-		}
 		data = []byte(*p.Content)
 	default:
-		f, info, srcRoot, _, rerr := rt.openFSReadFile(p.FromPath)
+		f, info, sr, _, rerr := rt.openFSReadFile(p.FromPath)
 		if rerr != nil {
 			return nil, rerr
 		}
 		if info.IsDir() || !info.Mode().IsRegular() {
 			_ = f.Close()
-			_ = srcRoot.Close()
+			_ = sr.Close()
 			return nil, rpcErr(-32602, "from_path must be a regular file")
 		}
-		if info.Size() > maxFSWriteLimit {
-			_ = f.Close()
-			_ = srcRoot.Close()
-			return nil, rpcErr(-32602, "from_path exceeds maximum write size")
-		}
-		readBytes, err := io.ReadAll(io.LimitReader(f, maxFSWriteLimit+1))
-		_ = f.Close()
-		_ = srcRoot.Close()
-		if err != nil {
-			return nil, rpcErr(-32004, err.Error())
-		}
-		if int64(len(readBytes)) > maxFSWriteLimit {
-			return nil, rpcErr(-32602, "from_path exceeds maximum write size")
-		}
-		data = readBytes
+		srcFile = f
+		srcRoot = sr
 	}
 
 	dlDir := rt.resolveDownloadsDir()
@@ -1420,6 +1606,7 @@ func (rt *Runtime) fsSaveDownload(params json.RawMessage, action *systemAction) 
 	}()
 
 	var chosenName string
+	var writtenBytes int64
 	for i := 1; i < 10000; i++ {
 		cand := files.SuffixedFilename(baseName, i)
 		if _, lerr := parentRoot.Lstat(cand); lerr == nil {
@@ -1434,7 +1621,15 @@ func (rt *Runtime) fsSaveDownload(params json.RawMessage, action *systemAction) 
 		if oerr != nil {
 			return nil, rpcErr(-32004, oerr.Error())
 		}
-		if _, werr := f.Write(data); werr != nil {
+		var werr error
+		if srcFile != nil {
+			writtenBytes, werr = io.Copy(f, srcFile)
+		} else {
+			var n int
+			n, werr = f.Write(data)
+			writtenBytes = int64(n)
+		}
+		if werr != nil {
 			_ = f.Close()
 			_ = parentRoot.Remove(cand)
 			return nil, rpcErr(-32004, werr.Error())
@@ -1464,7 +1659,7 @@ func (rt *Runtime) fsSaveDownload(params json.RawMessage, action *systemAction) 
 		"ok":       true,
 		"path":     savedPath,
 		"name":     chosenName,
-		"size":     len(data),
+		"size":     writtenBytes,
 		"revealed": revealed,
 	}, nil
 }
