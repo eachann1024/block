@@ -48,7 +48,7 @@ func (vp *createVideoPlayerState) open() {
 	vp.durSec = createPluginGuideDefaultSecs
 	vp.lastAt = time.Time{}
 
-	if testing.Testing() || bui.IsProbeEnabled() {
+	if testing.Testing() {
 		vp.failed = true
 		return
 	}
@@ -373,23 +373,26 @@ func renderStoreCreateVideoOverlay(c *ui.Context, ctrl *Controller) {
 					progTrack := ui.Box(c.Key("app-store-create-video-prog")).
 						Absolute().Left(0).Right(0).Bottom(0).Height(theme.Space8).
 						Cursor(ui.CursorPointer)
+					progHovered := progTrack.Hovered()
 					progRatio := float32(clampFloat64Range(posSec/durSec, 0, 1))
+					trackBG := pal.Hairline.Over(pal.Paper).Alpha(0.75)
+					trackFill := pal.Accent
 					progTrack.Draw(func(p *ui.Painter, r ui.Rect) {
 						barH := float32(2.5)
-						if progTrack.Hovered() {
+						if progHovered {
 							barH = 4
 						}
 						by := r.Y + r.H - barH
-						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, pal.Hairline.Over(pal.Paper).Alpha(0.75), 0)
-						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W * progRatio, H: barH}, pal.Accent, 0)
+						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, trackBG, 0)
+						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W * progRatio, H: barH}, trackFill, 0)
 					})
+					progTrackW := stageW
 					progTrack.HandleInput(func(ev ui.InputEvent) bool {
 						if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
 							stageChildHandled = true
-							b := progTrack.LayoutBounds()
-							if b.W > 0 {
-								ratio := clampFloat64Range(float64(ev.X)/float64(b.W), 0, 1)
-								vp.seek(ratio*durSec, true, now)
+							if progTrackW > 0 && ctrl.storeCreateVideoOpen && ctrl.storeCreateVideo != nil {
+								ratio := clampFloat64Range(float64(ev.X)/float64(progTrackW), 0, 1)
+								ctrl.storeCreateVideo.seek(ratio*durSec, true, now)
 								c.Invalidate()
 							}
 							return true
