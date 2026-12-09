@@ -41,7 +41,6 @@ type Controller struct {
 	storeCreateBtnMinW         float32
 	storeCreateBtnLocale       string
 	storeCreateBtnNarrow       bool
-	storeGuideVisible          bool
 	storeCreateVideoOpen       bool
 	storeCreateVideoIdea       string
 	storeCreateVideoRecopiedAt time.Time
@@ -222,18 +221,6 @@ func (c *Controller) closeStoreMenus() {
 	c.storeDevErrDialogOpen = false
 	c.storeClipFallbackOpen = false
 	c.closeCreatePluginVideo()
-}
-
-func (c *Controller) isStoreGuideVisible() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.storeGuideVisible
-}
-
-func (c *Controller) setStoreGuideVisible(v bool) {
-	c.mu.Lock()
-	c.storeGuideVisible = v
-	c.mu.Unlock()
 }
 
 // InstalledCount returns the number of installed plugins that provide a Settings page.

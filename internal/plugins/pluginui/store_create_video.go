@@ -229,14 +229,13 @@ func (c *Controller) closeCreatePluginVideo() {
 	}
 }
 
-// DismissCreatePluginGuide closes the create-plugin video modal and hides the
-// return guide banner. Call on the UI/main thread.
+// DismissCreatePluginGuide closes the create-plugin video modal. Call on the
+// UI/main thread.
 func (c *Controller) DismissCreatePluginGuide() {
 	if c == nil {
 		return
 	}
 	c.closeCreatePluginVideo()
-	c.setStoreGuideVisible(false)
 }
 
 // renderStoreCreateVideoOverlay draws the full-window dimmed/frosted scrim with

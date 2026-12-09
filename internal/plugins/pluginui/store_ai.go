@@ -79,7 +79,7 @@ func (c *Controller) hostVersionString() string {
 
 // copyAIPluginPrompt ensures Block's local loopback MCP service is ready
 // (writing mcp-server.json and syncing installed standard MCP clients), copies
-// the universal AI plugin prompt, and reveals the single-line return bar.
+// the universal AI plugin prompt.
 func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
 	var info plugins.MCPServerInfo
 	if c != nil && c.sup != nil {
@@ -88,7 +88,6 @@ func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) boo
 	prompt := plugins.BuildAIPluginPromptWithMCP(c.localeString(), prefillIdea, info)
 	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
 	ok := c.writeClipboardWithRetry(ctx, title, prompt)
-	c.setStoreGuideVisible(true)
 	if ok {
 		if ctx != nil && !testing.Testing() {
 			c.storePromptCopiedAt = ctx.Now()
@@ -315,84 +314,6 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 		ctrl.storeDevMenuOpen = false
 		ctrl.startCreatePluginFlow(c, "")
 	}
-}
-
-// renderStoreGuideBanner draws the dismissible single-line return bar directly
-// under the App Store header only after the user copies the AI prompt.
-func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
-	if !ctrl.isStoreGuideVisible() {
-		return
-	}
-	pal := theme.Ocean()
-	busy := ctrl.sup != nil && ctrl.sup.StoreBusy()
-
-	bar := ui.Row(c.Key("app-store-guide-bar")).FillWidth().MinWidth(0).
-		Padding(theme.Space8, theme.Space12).Gap(theme.Space8).
-		AlignItems(ui.Center).
-		Transition(bui.CascadeRowTransition(0))
-	if theme.GlassShellEnabled() {
-		bui.GroupCardSurface(bar)
-	} else {
-		bar.Radius(theme.RadiusMD).Background(pal.Card).Border(1, pal.Hairline)
-	}
-	bui.Probe(bar, "app-store-guide-bar")
-
-	bar.Children(func() {
-		icons.Draw(c, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent))
-		guide := theme.Tr("提示词已复制 · 发给任意 AI，网页版生成的代码点右侧粘贴安装", "Prompt copied — send to any AI, or paste web AI code to install")
-		if ctrl.sup != nil && ctrl.sup.MCPServerInfo().Running {
-			guide = theme.Tr("提示词已复制 · 本机 AI 会自动装好，网页版代码点右侧粘贴安装", "Prompt copied — local AI installs it for you; paste web AI code here")
-		}
-		ui.Text(c, guide).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-
-		zeroShrink := float32(0)
-		pasteIc := icons.Code
-		pasteBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-			ID:          "app-store-paste-install",
-			Label:       theme.Tr("粘贴安装", "Paste Install"),
-			Leading:     &pasteIc,
-			Style:       bui.ButtonAccentOutline,
-			CompactText: true,
-			Height:      theme.HeightCompact,
-			PaddingX:    theme.Space10,
-			Disabled:    busy,
-			Shrink:      &zeroShrink,
-		})
-		if pasteBtn.Clicked() && !busy {
-			ctrl.openPasteDialog()
-		}
-
-		if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
-			folderIc := icons.Folder
-			importBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-				ID:          "app-store-import-local",
-				Label:       theme.Tr("本地导入", "Import Local"),
-				Leading:     &folderIc,
-				Style:       bui.ButtonSecondary,
-				CompactText: true,
-				Height:      theme.HeightCompact,
-				PaddingX:    theme.Space10,
-				Disabled:    busy,
-				Shrink:      &zeroShrink,
-			})
-			if importBtn.Clicked() && !busy {
-				ctrl.openLocalImportEntry()
-			}
-		}
-
-		dismissBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
-			ID:      "app-store-dismiss-guide",
-			Label:   theme.Tr("关闭引导条", "Dismiss guide"),
-			Tooltip: theme.Tr("关闭", "Dismiss"),
-			Variant: bui.IconPlain,
-		})
-		if dismissBtn.Clicked() {
-			ctrl.setStoreGuideVisible(false)
-			c.Invalidate()
-		}
-	})
 }
 
 func renderStoreDropOverlay(c *ui.Context) {

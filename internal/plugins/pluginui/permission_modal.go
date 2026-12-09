@@ -326,7 +326,6 @@ func buildStagedPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged boo
 
 func (c *Controller) wrapOnInstalled(onInstalled func(pluginID string)) func(pluginID string) {
 	return func(pluginID string) {
-		c.setStoreGuideVisible(false)
 		if onInstalled != nil {
 			onInstalled(pluginID)
 		}

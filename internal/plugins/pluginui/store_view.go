@@ -205,8 +205,6 @@ func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab s
 	fileDragOver := body.FileDragOver()
 
 	body.Children(func() {
-		renderStoreGuideBanner(c, ctrl)
-
 		if storeErr != "" {
 			errCopied := !ctrl.storeErrorCopiedAt.IsZero() && !testing.Testing() &&
 				c.Now().Sub(ctrl.storeErrorCopiedAt) < storeErrCopiedHold
