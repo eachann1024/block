@@ -3877,7 +3877,6 @@ func (w *Workspace) ForgetNotebook(root string) {
 			}
 			w.tabMenu.Close()
 			w.sidebarUI.SortFilterOpen = false
-			w.sidebarUI.NewMenuOpen = false
 			w.sidebarUI.ContextOpen = false
 			w.sidebarUI.MoveSubmenuOpen = false
 			w.sidebarUI.MoveHoverHold = false
@@ -4379,14 +4378,23 @@ func (w *Workspace) CreateNewFolder() (string, error) {
 	if folder == "" {
 		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
 	}
-	targetDir := w.targetCreateDir(folder)
-	created, err := files.CreateNewFolder(targetDir, theme.IsEn())
+	return w.CreateNewFolderIn(w.targetCreateDir(folder))
+}
+
+// CreateNewFolderIn creates a new subfolder inside dir, places it at the
+// bottom of sibling folders, and starts inline rename.
+func (w *Workspace) CreateNewFolderIn(dir string) (string, error) {
+	folder := w.ActiveNotebook()
+	if folder == "" || dir == "" {
+		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+	}
+	created, err := files.CreateNewFolder(dir, theme.IsEn())
 	if err != nil {
 		w.setNotice(err.Error())
 		return "", err
 	}
 	w.RescanNotebook()
-	if w.placeCreatedFolderAtBottom(targetDir, created) {
+	if w.placeCreatedFolderAtBottom(dir, created) {
 		w.RescanNotebook()
 	}
 	w.beginCreatedItemRename(folder, created, true)
@@ -7859,17 +7867,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnOpenSearch: func() {
 					w.modals.OpenSearch(false)
 				},
-				NewMenuOpen:     w.sidebarUI.NewMenuOpen,
-				NewMenuDisabled: activeNB == "",
-				OnToggleNewMenu: func() {
-					next := !w.sidebarUI.NewMenuOpen
-					w.sidebarUI.ClosePopups()
-					w.sidebarUI.NewMenuOpen = next
-				},
-				OnNewMenuBounds: func(r ui.Rect) {
-					w.sidebarUI.NewMenuBounds = r
-				},
-				ShortcutNewTab: "cmd-t",
+				NewNoteDisabled: activeNB == "",
+				ShortcutNewTab:  "cmd-t",
 				ShortcutAI:     modals.EffectiveShortcut(stSnap, "toggle_ai"),
 				ShortcutExport: modals.EffectiveShortcut(stSnap, "export_image"),
 				OnSendAnnotations: func() {
@@ -9120,6 +9119,9 @@ func (w *Workspace) renderSidebarColumn(
 		},
 		OnNewFolder: func() {
 			_, _ = w.CreateNewFolder()
+		},
+		OnNewFolderIn: func(dir string) {
+			_, _ = w.CreateNewFolderIn(dir)
 		},
 		OnNewNote: func() {
 			_, _ = w.CreateNewNote()

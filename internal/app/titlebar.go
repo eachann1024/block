@@ -260,10 +260,7 @@ type TitlebarProps struct {
 	ShortcutSearch  string
 	ShortcutNewNote string
 	OnOpenSearch    func()
-	NewMenuOpen     bool
-	NewMenuDisabled bool
-	OnToggleNewMenu func()
-	OnNewMenuBounds func(ui.Rect)
+	NewNoteDisabled bool
 
 	OnToggleSidebar    func()
 	OnCloseSettings    func()
@@ -640,20 +637,17 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 					p.OnOpenSearch()
 				}
 				newBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
-					ID:          "sidebar-new-menu",
+					ID:          "new-note",
 					Size:        theme.GlassCapsuleBtnSize,
 					IconSize:    theme.IconChrome,
 					Radius:      theme.RadiusPill,
-					Tooltip:     theme.Tr("新建", "New"),
-					Active:      p.NewMenuOpen,
-					Disabled:    p.NewMenuDisabled,
+					Tooltip:     theme.Tr("新建页面", "New Page"),
+					Shortcut:    blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
+					Disabled:    p.NewNoteDisabled,
 					ChromeHover: true,
 				})
-				if b := newBtn.Bounds(); b.W > 0 && p.OnNewMenuBounds != nil {
-					p.OnNewMenuBounds(b)
-				}
-				if newBtn.Clicked() && !p.NewMenuDisabled && p.OnToggleNewMenu != nil {
-					p.OnToggleNewMenu()
+				if newBtn.Clicked() && !p.NewNoteDisabled && p.OnNewNote != nil {
+					p.OnNewNote()
 				}
 			}
 			renderSidebarToggleButton(c, p)

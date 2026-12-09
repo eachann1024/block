@@ -166,11 +166,6 @@ func RunAll(baseTempDir string) (*Report, error) {
 
 	// Step 1: Click `new-note` in sidebar -> creates real .md on disk & activates tab.
 	if err := runStep(1, "Sidebar click new-note & tab activation", func() (string, error) {
-		if _, ok := blockui.TargetBounds("sidebar-new-menu"); ok {
-			if err := clickTarget(tt, "sidebar-new-menu"); err != nil {
-				return "", err
-			}
-		}
 		if err := clickTarget(tt, "new-note"); err != nil {
 			return "", err
 		}

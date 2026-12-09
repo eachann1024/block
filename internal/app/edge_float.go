@@ -579,6 +579,9 @@ func (w *Workspace) renderFloatingSidebarCard(
 		OnNewFolder: func() {
 			_, _ = w.CreateNewFolder()
 		},
+		OnNewFolderIn: func(dir string) {
+			_, _ = w.CreateNewFolderIn(dir)
+		},
 		OnNewNote: func() {
 			_, _ = w.CreateNewNote()
 		},

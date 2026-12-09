@@ -50,8 +50,6 @@ type SidebarUIState struct {
 	SwitcherBounds   ui.Rect
 	SortFilterOpen   bool
 	SortFilterBounds ui.Rect
-	NewMenuOpen      bool
-	NewMenuBounds    ui.Rect
 
 	MenuCursor        int
 	MoveCursor        int
@@ -123,7 +121,6 @@ func (s *SidebarUIState) OpenBlankContextMenu(x, y float32) {
 	s.ClearDrag()
 	s.SwitcherOpen = false
 	s.SortFilterOpen = false
-	s.NewMenuOpen = false
 	s.MenuCursor, s.MoveCursor = -1, -1
 	s.ContextOpen = true
 	s.ContextPath = ""
@@ -158,12 +155,11 @@ func (s *SidebarUIState) CloseIconPicker() bool {
 	return true
 }
 
-// ClosePopups closes switcher, sort/filter, new menu, and tree context menus.
+// ClosePopups closes switcher, sort/filter, and tree context menus.
 func (s *SidebarUIState) ClosePopups() bool {
-	had := s.SwitcherOpen || s.SortFilterOpen || s.NewMenuOpen || s.ContextOpen || s.IconPickerOpen
+	had := s.SwitcherOpen || s.SortFilterOpen || s.ContextOpen || s.IconPickerOpen
 	s.SwitcherOpen = false
 	s.SortFilterOpen = false
-	s.NewMenuOpen = false
 	s.ConfirmForgetNotebook = ""
 	s.ContextOpen = false
 	s.MoveSubmenuOpen = false
@@ -201,7 +197,6 @@ func (s *SidebarUIState) OpenNotebookIconPicker(notebookRoot string, iconRect, r
 	s.ClearDrag()
 	if anchor == "switcher" {
 		s.SortFilterOpen = false
-		s.NewMenuOpen = false
 		s.ConfirmForgetNotebook = ""
 		s.ContextOpen = false
 		s.MoveSubmenuOpen = false
@@ -226,7 +221,7 @@ func (s *SidebarUIState) OpenNotebookIconPicker(notebookRoot string, iconRect, r
 
 // HasActiveOverlay reports whether a sidebar popup or inline rename is active.
 func (s *SidebarUIState) HasActiveOverlay() bool {
-	return s != nil && (s.SwitcherOpen || s.SortFilterOpen || s.NewMenuOpen || s.ContextOpen || s.IconPickerOpen || s.RenamingPath != "")
+	return s != nil && (s.SwitcherOpen || s.SortFilterOpen || s.ContextOpen || s.IconPickerOpen || s.RenamingPath != "")
 }
 
 // StartRename enters inline rename mode for path.
@@ -308,6 +303,7 @@ type SidebarProps struct {
 	OnToggleShowHiddenFiles func()
 	OnToggleShowAssets      func()
 	OnNewFolder             func()
+	OnNewFolderIn           func(dir string)
 	OnNewNote               func()
 	OnNewNoteIn             func(dir string)
 	OnOpenNote              func(path string, inNewTab bool)
@@ -628,7 +624,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false)
-				if p.State.RenamingPath == "" && !p.State.SwitcherOpen && !p.State.NewMenuOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
+				if p.State.RenamingPath == "" && !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
 					switch blockui.MatchTreeShortcut(treeFocus) {
 					case blockui.TreeKeyRename:
 						if p.State.FocusDir != "" {
@@ -1048,21 +1044,17 @@ func renderSidebarHeaderBar(c *ui.Context, p SidebarProps) {
 			}
 
 			newBtn := blockui.IconButton(c, icons.Plus, blockui.IconButtonOptions{
-				ID:       "sidebar-new-menu",
+				ID:       "new-note",
 				Size:     theme.GlassCapsuleBtnSize,
 				IconSize: theme.IconChrome,
 				Radius:   theme.RadiusPill,
-				Tooltip:  theme.Tr("新建", "New"),
-				Active:   p.State.NewMenuOpen,
+				Tooltip:  theme.Tr("新建页面", "New Page"),
+				Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 				Disabled: p.ActiveNotebook == "",
 			})
-			if b := newBtn.Bounds(); b.W > 0 {
-				p.State.NewMenuBounds = b
-			}
-			if newBtn.Clicked() && p.ActiveNotebook != "" {
-				next := !p.State.NewMenuOpen
+			if newBtn.Clicked() && p.ActiveNotebook != "" && p.OnNewNote != nil {
 				p.State.ClosePopups()
-				p.State.NewMenuOpen = next
+				p.OnNewNote()
 			}
 		})
 		return
@@ -1589,70 +1581,13 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 	vpW, vpH := c.Size()
 
 	ui.Overlay(c, func() {
-		if !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.NewMenuOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
+		if !p.State.SwitcherOpen && !p.State.SortFilterOpen && !p.State.ContextOpen && !p.State.IconPickerOpen {
 			return
 		}
 		scrim := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 
 		if p.State.IconPickerOpen && !p.State.SwitcherOpen {
 			renderSidebarIconPicker(c, p, scrim, vpW, vpH)
-			return
-		}
-
-		if p.State.NewMenuOpen {
-			icNote := icons.NotePlus
-			icFolder := icons.FolderPlus
-			items := []blockui.MenuItemSpec{
-				{
-					ID:       "new-note",
-					Label:    theme.Tr("新建页面", "New Page"),
-					Icon:     &icNote,
-					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
-					Disabled: p.ActiveNotebook == "",
-					OnClick: func() {
-						p.State.ClosePopups()
-						if p.OnNewNote != nil {
-							p.OnNewNote()
-						}
-					},
-				},
-				{
-					ID:       "new-folder",
-					Label:    theme.Tr("新建文件夹", "New Folder"),
-					Icon:     &icFolder,
-					Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
-					Disabled: p.ActiveNotebook == "",
-					OnClick: func() {
-						p.State.ClosePopups()
-						if p.OnNewFolder != nil {
-							p.OnNewFolder()
-						}
-					},
-				},
-			}
-			menuW := min(float32(204), max(vpW-16, 1))
-			estH := blockui.EstimateMenuHeight(items)
-			anchor := p.State.NewMenuBounds
-			if anchor.W <= 0 {
-				anchor = ui.Rect{X: 168, Y: 44, W: 28, H: 28}
-			}
-			spec := blockui.PlaceBelow(anchor)
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
-			popH := min(estH, maxH)
-			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
-
-			c.Key("sidebar-new-menu-pop")
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-			blockui.NavigateMenu(c, card, items, &p.State.MenuCursor)
-			blockui.Probe(card, "sidebar-new-menu-pop")
-			card.Children(func() {
-				for i, it := range items {
-					blockui.MenuRow(c, it, i == p.State.MenuCursor)
-				}
-			})
-			if card.PressedOutside() || scrim.OverlayShortcut(0, ui.KeyEscape) {
-				p.State.ClosePopups()
-			}
 			return
 		}
 
@@ -2151,9 +2086,9 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 						},
 						blockui.MenuItemSpec{Separator: true},
 					)
-				} else if p.OnNewNoteIn != nil {
-					items = append(items,
-						blockui.MenuItemSpec{
+				} else if p.OnNewNoteIn != nil || p.OnNewFolderIn != nil {
+					if p.OnNewNoteIn != nil {
+						items = append(items, blockui.MenuItemSpec{
 							ID:    "tree-new-note-in",
 							Label: theme.Tr("新建页面", "New Page"),
 							Icon:  &icOpen,
@@ -2161,9 +2096,21 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 								p.State.ClosePopups()
 								p.OnNewNoteIn(targetPath)
 							},
-						},
-						blockui.MenuItemSpec{Separator: true},
-					)
+						})
+					}
+					if p.OnNewFolderIn != nil {
+						icFolder := icons.FolderPlus
+						items = append(items, blockui.MenuItemSpec{
+							ID:    "tree-new-folder-in",
+							Label: theme.Tr("新建文件夹", "New Folder"),
+							Icon:  &icFolder,
+							OnClick: func() {
+								p.State.ClosePopups()
+								p.OnNewFolderIn(targetPath)
+							},
+						})
+					}
+					items = append(items, blockui.MenuItemSpec{Separator: true})
 				}
 				renameShortcut := "↵"
 				if !theme.IsMacOS() {
@@ -2370,7 +2317,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 	return []blockui.MenuItemSpec{
 		{
 			ID:       "blank-new-note",
-			Label:    theme.Tr("新建笔记", "New Note"),
+			Label:    theme.Tr("新建页面", "New Page"),
 			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewNote, "cmd-n")),
 			Icon:     &icNote,
 			OnClick: func() {
@@ -2383,7 +2330,7 @@ func blankTreeMenuItems(p SidebarProps) []blockui.MenuItemSpec {
 		{
 			ID:       "blank-new-folder",
 			Label:    theme.Tr("新建文件夹", "New Folder"),
-			Shortcut: blockui.FormatShortcutDisplay("cmd-shift-n"),
+			Shortcut: blockui.FormatShortcutDisplay(nonEmptyOr(p.ShortcutNewFolder, "cmd-shift-n")),
 			Icon:     &icFolder,
 			OnClick: func() {
 				p.State.ClosePopups()
