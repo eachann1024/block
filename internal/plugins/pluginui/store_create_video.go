@@ -17,7 +17,7 @@ import (
 
 const (
 	createPluginGuideAsset       = "media/create-plugin-guide.mp4"
-	createPluginGuideDefaultSecs = 28.0
+	createPluginGuideDefaultSecs = 21.0
 	createPluginVideoMaxW        = float32(840)
 )
 
