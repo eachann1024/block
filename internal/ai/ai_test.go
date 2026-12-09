@@ -779,13 +779,6 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	ctrl.SetBackendStatusOverride(model.BackendCodex, &BackendStatus{State: BackendStateReady, Version: "0.42.0"})
 	ctrl.SetBackendStatusOverride(model.BackendClaude, &BackendStatus{State: BackendStateUnauth, Version: "2.1.320"})
 
-	// New and previously saved agents without a preference use full local tools.
-	for _, k := range model.AllBackends {
-		if supportsCLI(k) && !ctrl.BackendsConfig().Adapters[string(k)].AllowsNativeTools() {
-			t.Fatalf("native tools disabled by default for %s", k)
-		}
-	}
-
 	// Render in a narrow window width (560px): local CLI agents are NOT auto-populated before adding.
 	ttSet := ui.NewTester(ctrl.RenderSettingsTab, 560, 760)
 	if _, ok := bui.TargetBounds("ai-settings-section"); !ok {
@@ -853,9 +846,9 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 		t.Fatal("missing ai-agent-driver-Codex in Step 1 catalog")
 	}
 	ttSet.ClickAt(codexDrv.X+codexDrv.W*0.5, codexDrv.Y+codexDrv.H*0.5)
-	// Now in Step 2: verify Display Name & Binary Path fields + Add & Enable button.
-	if _, ok := bui.TargetBounds("ai-add-agent-binpath"); !ok {
-		t.Fatal("expected ai-add-agent-binpath in Step 2 setup form")
+	// Step 2 only asks for a display name: no binary path or thinking level.
+	if _, ok := bui.TargetBounds("ai-add-agent-binpath"); ok {
+		t.Fatal("binary path field should not appear in Step 2")
 	}
 	agSubmit, ok := bui.TargetBounds("ai-add-agent-submit")
 	if !ok {
@@ -866,21 +859,8 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	if _, ok := bui.TargetBounds("ai-backend-card-Codex"); !ok {
 		t.Fatal("expected Codex row in Local Agents list after adding")
 	}
-	if !ttSet.HasText("可执行路径") || !ttSet.HasText("思考强度") {
-		t.Fatal("expected expanded Codex row to show Binary Path and Thinking Level")
-	}
-	toolsCenter, ok := bui.TargetCenter("ai-agent-native-tools-Codex")
-	if !ok || !ttSet.HasText("允许本机工具") {
-		t.Fatal("missing native tool setting in expanded Codex row")
-	}
-	ttSet.ClickAt(toolsCenter.X, toolsCenter.Y)
-	persisted := ctrl.readBackendsFile()
-	if persisted.Adapters[string(model.BackendCodex)].AllowsNativeTools() || !persisted.Adapters[string(model.BackendClaude)].AllowsNativeTools() {
-		t.Fatal("native tool opt-out was not saved for Codex only")
-	}
-	ttSet.ClickAt(toolsCenter.X, toolsCenter.Y)
-	if !ctrl.readBackendsFile().Adapters[string(model.BackendCodex)].AllowsNativeTools() {
-		t.Fatal("native tool re-enable was not saved")
+	if ttSet.HasText("可执行路径") || ttSet.HasText("思考强度") || ttSet.HasText("允许本机工具") {
+		t.Fatal("agent row should not expose binary path, thinking level or local tool settings")
 	}
 
 	// 3. Verify Annotation Model popover still works. The card-based settings

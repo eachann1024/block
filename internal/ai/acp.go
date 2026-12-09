@@ -68,8 +68,8 @@ func acpLaunch(kind model.BackendKind, dir string, nativeTools, webSearch, plugi
 		return args, env, nil
 	}
 	if !agent.canIsolate {
-		return nil, nil, fmt.Errorf(theme.Tr("%s 无法关闭本机工具，请在设置中允许本机工具，或切换 Agent。",
-			"%s cannot run without local tools. Allow local tools in Settings or switch agents."), kind.DisplayName())
+		return nil, nil, fmt.Errorf(theme.Tr("%s 无法在受限模式下运行，请切换 Agent。",
+			"%s cannot run in restricted mode; switch agents."), kind.DisplayName())
 	}
 	tools := blockMCPToolNames(webSearch, pluginMode)
 	withPrefix := func(prefix string) string {

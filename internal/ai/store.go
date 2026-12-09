@@ -245,7 +245,6 @@ type Controller struct {
 
 	settingsFocused       model.BackendKind
 	settingsExpandedProv  string
-	settingsExpandedAg    model.BackendKind
 	settingsProbedOnce    bool
 	settingsShowKey       bool
 	settingsProvShowKey   map[string]bool
@@ -277,8 +276,6 @@ type Controller struct {
 	addAgentStep      int
 	addAgentKind      model.BackendKind
 	addAgentName      string
-	addAgentBinPath   string
-	addAgentThinking  string
 	addAgentProbing   bool
 	addAgentStatus    BackendStatus
 	addAgentHasStatus bool
@@ -1637,14 +1634,9 @@ func (c *Controller) SetBackendEnabled(kind model.BackendKind, on bool) error {
 }
 
 // AddAgentEntry registers and enables a local CLI agent instance (T3 Code style provider onboarding).
-func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName, binaryPath, thinking string) error {
+func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName string) error {
 	if kind == "" || kind == model.BackendBuiltin {
 		return errors.New("invalid local agent kind")
-	}
-	switch thinking {
-	case "low", "medium", "high":
-	default:
-		thinking = "high"
 	}
 	c.mu.Lock()
 	if c.backendsCfg.Adapters == nil {
@@ -1655,8 +1647,6 @@ func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName, binaryPa
 	opt.Added = true
 	opt.Enabled = &on
 	opt.Name = strings.TrimSpace(displayName)
-	opt.BinaryPath = strings.TrimSpace(binaryPath)
-	opt.ThinkingLevel = thinking
 	c.backendsCfg.Adapters[string(kind)] = opt
 	setCustomCLIBinaryPath(kind, opt.BinaryPath)
 	if opt.BinaryPath != "" {
@@ -1664,7 +1654,6 @@ func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName, binaryPa
 			delete(c.backendStatuses, kind)
 		}
 	}
-	c.settingsExpandedAg = kind
 	c.ensureValidSelectionLocked()
 	err := c.writeJSONFile("ai-backends.json", c.backendsCfg)
 	shouldProbe := !c.mockResponder
@@ -1691,29 +1680,6 @@ func (c *Controller) AddAgentEntry(kind model.BackendKind, displayName, binaryPa
 	return nil
 }
 
-// UpdateAgentEntry mutates an added local CLI agent's options (such as BinaryPath or Name).
-func (c *Controller) UpdateAgentEntry(kind model.BackendKind, mutate func(opt *model.AIBackendAdapterOptions)) error {
-	c.mu.Lock()
-	if c.backendsCfg.Adapters == nil {
-		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
-	}
-	previous := c.backendsCfg.Adapters[string(kind)]
-	opt := previous
-	mutate(&opt)
-	opt.BinaryPath = strings.TrimSpace(opt.BinaryPath)
-	opt.Name = strings.TrimSpace(opt.Name)
-	c.backendsCfg.Adapters[string(kind)] = opt
-	if err := c.writeJSONFile("ai-backends.json", c.backendsCfg); err != nil {
-		c.backendsCfg.Adapters[string(kind)] = previous
-		c.mu.Unlock()
-		return err
-	}
-	setCustomCLIBinaryPath(kind, opt.BinaryPath)
-	c.mu.Unlock()
-	c.requestRedraw()
-	return nil
-}
-
 // RemoveAgentEntry removes a local CLI agent from the added list.
 func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	if kind == model.BackendBuiltin {
@@ -1731,11 +1697,7 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	off := false
 	opt.Added = false
 	opt.Enabled = &off
-	opt.NativeTools = nil
 	c.backendsCfg.Adapters[string(kind)] = opt
-	if c.settingsExpandedAg == kind {
-		c.settingsExpandedAg = ""
-	}
 	c.resetAgentProbeStateLocked(kind)
 	c.ensureValidSelectionLocked()
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
@@ -2226,7 +2188,7 @@ func (c *Controller) SendPrompt(text string) {
 		pluginMode = existingConv.Mode == model.ConvModePlugin
 	}
 	opt := c.backendsCfg.Adapters[string(backend)]
-	nativeTools := supportsCLI(backend) && opt.AllowsNativeTools()
+	nativeTools := supportsCLI(backend)
 	if pluginMode {
 		nativeTools = true
 	}
@@ -3199,10 +3161,6 @@ func cloneBackendsConfig(cfg model.AIBackendsConfig) model.AIBackendsConfig {
 			if v.Enabled != nil {
 				b := *v.Enabled
 				v.Enabled = &b
-			}
-			if v.NativeTools != nil {
-				b := *v.NativeTools
-				v.NativeTools = &b
 			}
 			cp.Adapters[k] = v
 		}

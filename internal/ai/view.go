@@ -1435,7 +1435,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	recognized := c.recognizedBackendsLocked()
 	cliAgents := c.addedCLIAgentsLocked()
 	expandedProv := c.settingsExpandedProv
-	expandedAg := c.settingsExpandedAg
 	testing := c.settingsTesting
 	testingProv := c.settingsTestingProv
 	testOK := c.settingsTestOK
@@ -1665,14 +1664,12 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 					suffix := backendProbeSuffix(k)
 					cardID := "ai-backend-card-" + suffix
 					toggleID := "ai-backend-toggle-" + suffix
-					isExpanded := expandedAg == k
 					lbl := strings.TrimSpace(opt.Name)
 					if lbl == "" {
 						lbl = backendLabel(k)
 					}
 
 					c.mu.RLock()
-					thinking := c.backendThinkingLocked(k)
 					st, hasSt := c.backendStatuses[k]
 					c.mu.RUnlock()
 					verTag := formatBackendVersionTag(st, hasSt)
@@ -1689,22 +1686,11 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						rowHov := row.Hovered()
 
-						toggleExpand := func() {
-							c.mu.Lock()
-							if isExpanded {
-								c.settingsExpandedAg = ""
-							} else {
-								c.settingsExpandedAg = k
-							}
-							c.settingsFocused = k
-							c.mu.Unlock()
-						}
-
 						row.Children(func() {
-							selBtn := ui.ButtonBase(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
-								Gap(theme.Space10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(lbl)
-							bui.Probe(selBtn, cardID)
-							selBtn.Children(func() {
+							nameRow := ui.Row(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
+								Gap(theme.Space10).AlignItems(ui.Center)
+							bui.Probe(nameRow, cardID)
+							nameRow.Children(func() {
 								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
 									icons.Brand(cUI, k, theme.IconRow, pal.Text)
 								})
@@ -1713,9 +1699,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
-							if selBtn.Clicked() {
-								toggleExpand()
-							}
 
 							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
 								delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
@@ -1738,24 +1721,6 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 
 								trailingMetaBadge(cUI, verTag)
 
-								chev := icons.ChevronDown
-								chevLbl := theme.Tr("展开", "Expand")
-								if isExpanded {
-									chev = icons.ChevronUp
-									chevLbl = theme.Tr("收起", "Collapse")
-								}
-								chevBtn := ui.ButtonBase(cUI.Key(cardID+"-chev")).Size(theme.HeightChrome, theme.HeightChrome).Shrink(0).
-									Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(chevLbl + " " + lbl)
-								if chevBtn.Hovered() {
-									chevBtn.Background(pal.Hover)
-								}
-								chevBtn.Children(func() {
-									icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), chevBtn.Hovered() || chevBtn.Pressed())
-								})
-								if chevBtn.Clicked() {
-									toggleExpand()
-								}
-
 								on := enabled
 								if bui.TogglePill(cUI, toggleID, lbl, &on, false) {
 									c.mu.Lock()
@@ -1770,9 +1735,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 							})
 						})
 
-						if isExpanded {
-							c.renderAddedAgentDetailRows(cUI, pal, k, opt, thinking, st, hasSt, secW)
-						}
+						c.renderAgentStatusHint(cUI, pal, k, st, hasSt)
 					})
 				}
 			})
@@ -2034,165 +1997,99 @@ func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette
 	})
 }
 
-func (c *Controller) renderAddedAgentDetailRows(cUI *ui.Context, pal theme.Palette, k model.BackendKind, opt model.AIBackendAdapterOptions, thinking string, st BackendStatus, hasSt bool, secW float32) {
+// renderAgentStatusHint only shows up when the CLI needs attention (missing,
+// signed out, failed); a healthy agent is a single row with nothing to tune.
+func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k model.BackendKind, st BackendStatus, hasSt bool) {
 	suffix := backendProbeSuffix(k)
-	stackFields := secW > 0 && secW < 420
-	lblW := theme.SettingsFormLabelWidth
-	indentLeft := theme.Space24 + theme.Space6
-	if stackFields {
-		indentLeft = theme.Space16
-	}
-	autoBin, _ := resolveAutoCLIBinary(string(k))
-	if autoBin == "" {
-		autoBin = defaultBinaryPathPlaceholder(k)
-	}
 	installCmd, loginCmd := AgentDriverGuide(k)
 
 	c.mu.RLock()
 	probing := c.settingsAgentProbing[k]
-	probeOK := c.settingsAgentProbeOK[k]
 	probeErr := c.settingsAgentProbeErr[k]
 	c.mu.RUnlock()
 
-	ui.Column(cUI.Key("ag-detail-"+suffix)).FillWidth().MinWidth(0).
-		Padding(theme.Space2, 0, theme.Space16, indentLeft).Gap(theme.Space10).Children(func() {
-		if hasSt && (st.State == BackendStateMissing || st.State == BackendStateUnauth) {
-			guideCmd := installCmd
-			guideText := theme.Tr("未检测到 CLI，可执行安装或在下方指定路径", "CLI not found in PATH; install or set path below")
-			if st.State == BackendStateMissing && strings.TrimSpace(st.Message) != "" {
-				guideText = st.Message
+	var text, cmd string
+	isErr := false
+	if hasSt {
+		switch st.State {
+		case BackendStateMissing:
+			text = theme.Tr("未检测到 CLI，安装后点「重新检测」", "CLI not found; install it, then verify")
+			if strings.TrimSpace(st.Message) != "" {
+				text = st.Message
 			}
-			if st.State == BackendStateUnauth {
-				guideCmd = loginCmd
-				guideText = theme.Tr("CLI 尚未登录，请在终端执行登录", "Not signed in; run sign-in command in terminal")
-				if loginCmd == "" && strings.TrimSpace(st.Message) != "" {
-					guideText = st.Message
-				}
+			cmd = installCmd
+		case BackendStateUnauth:
+			text = theme.Tr("CLI 尚未登录，请在终端执行登录", "Not signed in; run sign-in command in terminal")
+			if loginCmd == "" && strings.TrimSpace(st.Message) != "" {
+				text = st.Message
 			}
-			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Padding(theme.Space4, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(cUI, guideText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).Grow(1).MinWidth(120).SingleLine().Ellipsis("…")
-				if guideCmd != "" {
-					cpIc := icons.Copy
-					cpBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-						ID:       "ai-agent-copy-cmd-" + suffix,
-						Label:    guideCmd,
-						Leading:  &cpIc,
-						Style:    bui.ButtonSecondary,
-						Height:   theme.HeightCompact,
-						PaddingX: theme.Space10,
-					})
-					if cpBtn.Clicked() {
-						cUI.WriteClipboard(guideCmd)
-					}
-				}
-			})
+			cmd = loginCmd
+		case BackendStateUnsupported:
+			text = strings.TrimSpace(st.Message)
+			if text == "" {
+				text = theme.Tr("当前 CLI 版本不受支持，请升级后重试", "This CLI version is not supported; please upgrade and try again")
+			}
+			cmd = installCmd
+			isErr = true
+		case BackendStateError:
+			text = strings.TrimSpace(st.Message)
+			if text == "" {
+				text = probeErr
+			}
+			if text == "" {
+				text = theme.Tr("CLI 检测失败", "CLI verification failed")
+			}
+			isErr = true
 		}
+	}
+	if text == "" && probeErr != "" {
+		text, isErr = probeErr, true
+	}
+	if text == "" {
+		return
+	}
+	textCol := pal.TextSecondary
+	if isErr {
+		textCol = pal.Danger
+	}
 
-		// Binary Path + Re-probe
-		renderBinControls := func() {
-			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				bp := opt.BinaryPath
-				frame, in := bui.TextInput(cUI, &bp, bui.TextInputOptions{
-					ID:          "ai-agent-binpath-" + suffix,
-					Placeholder: autoBin,
-					Height:      theme.HeightControl,
-				})
-				frame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
-				if in.Changed() {
-					c.mu.Lock()
-					c.resetAgentProbeStateLocked(k)
-					c.mu.Unlock()
-					_ = c.UpdateAgentEntry(k, func(o *model.AIBackendAdapterOptions) {
-						o.BinaryPath = bp
-					})
-				}
-				probeLabel := theme.Tr("检测", "Verify")
-				probeIc := icons.Refresh
-				probeStyle := bui.ButtonSecondary
-				if probing {
-					probeLabel = theme.Tr("检测中…", "Checking…")
-				} else if probeOK {
-					probeLabel = theme.Tr("检测通过", "Verified")
-					probeIc = icons.Check
-					probeStyle = bui.ButtonSuccess
-				}
-				reprobeBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
-					ID:       "ai-agent-reprobe-" + suffix,
-					Label:    probeLabel,
-					Leading:  &probeIc,
-					Style:    probeStyle,
-					Disabled: probing,
-					Loading:  probing,
+	ui.Row(cUI.Key("ag-hint-"+suffix)).FillWidth().MinWidth(0).Wrap().
+		Padding(0, 0, theme.Space12, theme.Space24+theme.Space6).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Text(cUI, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(textCol).Grow(1).MinWidth(120).SingleLine().Ellipsis("…")
+		ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if cmd != "" {
+				cpIc := icons.Copy
+				cpBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+					ID:       "ai-agent-copy-cmd-" + suffix,
+					Label:    cmd,
+					Leading:  &cpIc,
+					Style:    bui.ButtonSecondary,
 					Height:   theme.HeightCompact,
 					PaddingX: theme.Space10,
 				})
-				if reprobeBtn.Clicked() && !probing {
-					c.reprobeSingleBackendAsync(k)
-				}
-			})
-		}
-		renderAISettingsField(cUI, pal, theme.Tr("可执行路径", "Binary Path"), stackFields, renderBinControls)
-
-		errText := ""
-		if hasSt && (st.State == BackendStateError || st.State == BackendStateUnsupported) {
-			errText = strings.TrimSpace(st.Message)
-			if errText == "" {
-				errText = probeErr
-			}
-			if errText == "" {
-				if st.State == BackendStateUnsupported {
-					errText = theme.Tr("当前 CLI 版本不受支持，请升级后重试", "This CLI version is not supported; please upgrade and try again")
-				} else {
-					errText = theme.Tr("CLI 检测失败，请检查可执行路径", "CLI verification failed; check the executable path")
+				if cpBtn.Clicked() {
+					cUI.WriteClipboard(cmd)
 				}
 			}
-		} else if probeErr != "" && !(hasSt && (st.State == BackendStateMissing || st.State == BackendStateUnauth)) {
-			errText = probeErr
-		}
-		if errText != "" {
-			errPadLeft := float32(0)
-			if !stackFields {
-				errPadLeft = lblW + theme.Space12
+			probeLabel := theme.Tr("重新检测", "Verify")
+			if probing {
+				probeLabel = theme.Tr("检测中…", "Checking…")
 			}
-			ui.Row(cUI).FillWidth().MinWidth(0).Padding(0, 0, 0, errPadLeft).Children(func() {
-				ui.Text(cUI, errText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Danger).Grow(1).MinWidth(0)
+			probeIc := icons.Refresh
+			reprobeBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+				ID:       "ai-agent-reprobe-" + suffix,
+				Label:    probeLabel,
+				Leading:  &probeIc,
+				Style:    bui.ButtonSecondary,
+				Disabled: probing,
+				Loading:  probing,
+				Height:   theme.HeightCompact,
+				PaddingX: theme.Space10,
 			})
-		}
-
-		// Thinking Level
-		levels := []string{"low", "medium", "high"}
-		lvIdx := 2
-		for i, lv := range levels {
-			if lv == thinking {
-				lvIdx = i
+			if reprobeBtn.Clicked() && !probing {
+				c.reprobeSingleBackendAsync(k)
 			}
-		}
-		renderThinkingControls := func() {
-			if bui.SettingsSegmented(cUI, "ai-agent-thinking-"+suffix, &lvIdx, []bui.SegmentOption{
-				{ID: "ai-agent-think-low-" + suffix, Label: "Low"},
-				{ID: "ai-agent-think-medium-" + suffix, Label: "Medium"},
-				{ID: "ai-agent-think-high-" + suffix, Label: "High"},
-			}) {
-				c.mu.Lock()
-				_ = c.setBackendThinkingLocked(k, levels[lvIdx])
-				c.mu.Unlock()
-			}
-		}
-		renderAISettingsField(cUI, pal, theme.Tr("思考强度", "Thinking Level"), stackFields, renderThinkingControls)
-		if supportsCLI(k) {
-			ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-				label := theme.Tr("允许本机工具", "Allow local tools")
-				ui.Column(cUI).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)
-					ui.Text(cUI, theme.Tr("允许 Agent 运行命令、读写本机文件，无需逐项审批。", "Lets the agent run commands and read or write local files without per-action approval.")).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-				})
-				enabled := opt.AllowsNativeTools()
-				if bui.TogglePill(cUI, "ai-agent-native-tools-"+suffix, label, &enabled, opt.Locked) {
-					_ = c.UpdateAgentEntry(k, func(o *model.AIBackendAdapterOptions) { o.NativeTools = &enabled })
-				}
-			})
-		}
+		})
 	})
 }
 
@@ -2531,10 +2428,6 @@ func (c *Controller) openAddAgentModal() {
 	if nm == "" {
 		nm = backendLabel(pick)
 	}
-	th := opt.ThinkingLevel
-	if th == "" {
-		th = "high"
-	}
 	st, hasSt := c.backendStatuses[pick]
 	if ov, hasOv := c.statusOverrides[pick]; hasOv {
 		st, hasSt = ov, true
@@ -2543,8 +2436,6 @@ func (c *Controller) openAddAgentModal() {
 	c.addAgentStep = 1
 	c.addAgentKind = pick
 	c.addAgentName = nm
-	c.addAgentBinPath = opt.BinaryPath
-	c.addAgentThinking = th
 	c.addAgentProbing = false
 	c.addAgentStatus = st
 	c.addAgentHasStatus = hasSt
@@ -2568,7 +2459,7 @@ func (c *Controller) runAddAgentProbeAsync() {
 		return
 	}
 	kind := c.addAgentKind
-	binPath := c.addAgentBinPath
+	binPath := c.backendsCfg.Adapters[string(kind)].BinaryPath
 	ov, hasOv := c.statusOverrides[kind]
 	c.addAgentProbing = true
 	c.addAgentErr = ""
@@ -2603,8 +2494,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 	step := c.addAgentStep
 	selKind := c.addAgentKind
 	draftName := c.addAgentName
-	draftBin := c.addAgentBinPath
-	draftThink := c.addAgentThinking
 	probing := c.addAgentProbing
 	curStatus := c.addAgentStatus
 	hasCurStatus := c.addAgentHasStatus
@@ -2678,7 +2567,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 						Radius(theme.RadiusMD).Background(ais.RailBG).Children(func() {
 						ui.Text(cUI, theme.Tr("未检测到本机 CLI Agent", "No local CLI agents detected")).
 							FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
-						ui.Text(cUI, theme.Tr("Block 通过命令行版（CLI）接入，不含桌面客户端；选择下方工具可查看安装命令或手动指定可执行路径。", "Block connects to CLI tools (not desktop apps). Pick an agent below to view install commands or set a binary path.")).
+						ui.Text(cUI, theme.Tr("Block 通过命令行版（CLI）接入，不含桌面客户端；选择下方工具可查看安装命令。", "Block connects to CLI tools (not desktop apps). Pick an agent below to view its install command.")).
 							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 					})
 				}
@@ -2770,16 +2659,10 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 								if nm == "" {
 									nm = backendLabel(k)
 								}
-								th := opt.ThinkingLevel
-								if th == "" {
-									th = "high"
-								}
 								c.mu.Lock()
 								c.addAgentKind = k
 								c.addAgentStep = 2
 								c.addAgentName = nm
-								c.addAgentBinPath = opt.BinaryPath
-								c.addAgentThinking = th
 								c.addAgentStatus = statuses[k]
 								_, c.addAgentHasStatus = statuses[k]
 								c.addAgentCopiedCmd = ""
@@ -2835,7 +2718,7 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 				return
 			}
 
-			// Step 2: Dedicated Agent Setup & Verification (Environment Check + Display Name + Binary Path + Thinking)
+			// Step 2: environment check + display name
 			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
 				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 					backBtn := bui.IconButton(cUI, icons.ChevronLeft, bui.IconButtonOptions{
@@ -2985,46 +2868,6 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					}
 				})
 
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("可执行文件路径", "Binary Path")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-					ph := autoBin
-					if ph == "" {
-						ph = theme.Tr("留空自动从 PATH 查找，或输入如 ", "Auto-resolve from PATH, or enter e.g. ") + defaultBinaryPathPlaceholder(selKind)
-					}
-					bp := draftBin
-					bpFrame, bpIn := bui.TextInput(cUI, &bp, bui.TextInputOptions{
-						ID:          "ai-add-agent-binpath",
-						Placeholder: ph,
-						Height:      theme.HeightControl,
-					})
-					bpFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
-					if bpIn.Changed() {
-						c.mu.Lock()
-						c.addAgentBinPath = bp
-						c.addAgentErr = ""
-						c.mu.Unlock()
-					}
-				})
-
-				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
-					ui.Text(cUI, theme.Tr("思考强度", "Thinking Level")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
-					levels := []string{"low", "medium", "high"}
-					lvIdx := 2
-					for i, lv := range levels {
-						if lv == draftThink {
-							lvIdx = i
-						}
-					}
-					if bui.SegmentedControlWithOptions(cUI, "ai-add-agent-thinking", &lvIdx, []bui.SegmentOption{
-						{ID: "ai-add-agent-think-low", Label: "Low"},
-						{ID: "ai-add-agent-think-med", Label: "Medium"},
-						{ID: "ai-add-agent-think-high", Label: "High"},
-					}, bui.SegmentedControlOptions{FillWidth: true}) {
-						c.mu.Lock()
-						c.addAgentThinking = levels[lvIdx]
-						c.mu.Unlock()
-					}
-				})
 			})
 
 			if errMsg != "" {
@@ -3068,23 +2911,14 @@ func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, bac
 					subIc := icons.Check
 					submitBtn := bui.ActionButton(cUI, "ai-add-agent-submit", subLbl, &subIc, bui.ButtonPrimary, false)
 					if submitBtn.Clicked() {
-						resolvedBin := strings.TrimSpace(draftBin)
-						if resolvedBin != "" {
-							resolved, valErr := validatePlatformCustomBinary(expandHomePath(resolvedBin))
-							if valErr != "" {
-								c.mu.Lock()
-								c.addAgentErr = valErr
-								c.mu.Unlock()
-								return
-							}
-							resolvedBin = resolved
-						} else if !isMock && !hasSelOverride && !hasAutoBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
+						hasCustomBin := strings.TrimSpace(backends.Adapters[string(selKind)].BinaryPath) != ""
+						if !isMock && !hasSelOverride && !hasAutoBin && !hasCustomBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
 							c.mu.Lock()
-							c.addAgentErr = theme.Tr("未检测到可执行文件，请先执行上方安装命令并点击「重新检测」，或在上方填写路径", "CLI executable not found; install and click Verify, or enter a binary path above")
+							c.addAgentErr = theme.Tr("未检测到 CLI，请先执行上方安装命令，再点「重新检测」", "CLI not found; run the install command above, then click Verify")
 							c.mu.Unlock()
 							return
 						}
-						if err := c.AddAgentEntry(selKind, draftName, resolvedBin, draftThink); err != nil {
+						if err := c.AddAgentEntry(selKind, draftName); err != nil {
 							c.mu.Lock()
 							c.addAgentErr = err.Error()
 							c.mu.Unlock()

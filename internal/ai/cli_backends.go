@@ -148,19 +148,6 @@ func resolveConfiguredCLIBinary(bin, path string) (string, bool) {
 	return resolved, errMsg == ""
 }
 
-func defaultBinaryPathPlaceholder(kind model.BackendKind) string {
-	bin := string(kind)
-	if runtime.GOOS == "windows" {
-		switch kind {
-		case model.BackendClaude, model.BackendKimi, model.BackendOpenCode, model.BackendAgy:
-			return `%USERPROFILE%\.local\bin\` + bin + ".exe"
-		default:
-			return `%APPDATA%\npm\` + bin + ".cmd"
-		}
-	}
-	return "/usr/local/bin/" + bin
-}
-
 // AgentDriverGuide returns OS-appropriate CLI install and sign-in commands for the Add Agent wizard.
 func AgentDriverGuide(kind model.BackendKind) (installCmd, loginCmd string) {
 	switch kind {
@@ -683,7 +670,7 @@ func (c *Controller) backendThinkingLocked(kind model.BackendKind) string {
 			return opt.ThinkingLevel
 		}
 	}
-	return "high"
+	return "medium"
 }
 
 func (c *Controller) backendModelLocked(kind model.BackendKind) string {
@@ -732,7 +719,7 @@ func (c *Controller) setBackendThinkingLocked(kind model.BackendKind, level stri
 	switch level {
 	case "low", "medium", "high":
 	default:
-		level = "high"
+		level = "medium"
 	}
 	if c.backendsCfg.Adapters == nil {
 		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
