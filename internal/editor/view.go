@@ -610,7 +610,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	// Only register window-level clipboard/selectAll shortcuts when no editor input
 	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
 	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
-	canGlobalClip := s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
+	canGlobalClip := !s.externalFocus && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
 	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
 		s.CopySelection(svc)
 	}
@@ -663,10 +663,10 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	}
 	// A pending plan makes MindMaps read-only, so the canvas yields ⌘↵ / ⌘⌫ to
 	// plan review; MindMap text inputs (find, source) keep their own keys.
-	if (!mindMapFocused || !c.FocusTakesText()) && !inlineTitleFocused {
+	if !s.externalFocus && (!mindMapFocused || !c.FocusTakesText()) && !inlineTitleFocused {
 		s.handlePlanReviewShortcuts(c, annotInputFocused)
 	}
-	if readOnly {
+	if readOnly || s.externalFocus {
 		return
 	}
 	if s.rootHandle.FocusWithin(c) && !s.hasBlockingOverlay() && !mindMapFocused && !inlineTitleFocused {

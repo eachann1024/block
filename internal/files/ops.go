@@ -237,6 +237,224 @@ func MoveItem(srcPath, dstDir string) (string, error) {
 	return target, nil
 }
 
+// CopyItem copies srcPath (file or folder) into dstDir, allocating a unique
+// non-colliding name ("Name 副本.md" / "Name Copy.md") if needed and updating
+// persisted manual file_order.
+func CopyItem(srcPath, dstDir string) (string, error) {
+	src := filepath.Clean(srcPath)
+	dst := filepath.Clean(dstDir)
+
+	info, err := os.Lstat(src)
+	if err != nil {
+		return "", err
+	}
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		return "", err
+	}
+	if !dstInfo.IsDir() {
+		return "", errors.New("destination is not a directory")
+	}
+	if info.IsDir() && (dst == src || strings.HasPrefix(dst, src+string(filepath.Separator))) {
+		return "", errors.New(theme.Tr("不能复制到自身内部", "Cannot copy into itself"))
+	}
+
+	target, err := allocateCopyTarget(dst, filepath.Base(src), info.IsDir())
+	if err != nil {
+		return "", err
+	}
+
+	switch {
+	case info.Mode()&os.ModeSymlink != 0:
+		linkTarget, lerr := os.Readlink(src)
+		if lerr != nil {
+			return "", lerr
+		}
+		if serr := os.Symlink(linkTarget, target); serr != nil {
+			return "", serr
+		}
+	case info.IsDir():
+		perm := info.Mode().Perm()
+		if perm == 0 {
+			perm = 0o755
+		}
+		if cerr := copyDirRecursive(src, target, perm); cerr != nil {
+			_ = os.RemoveAll(target)
+			return "", cerr
+		}
+	default:
+		perm := info.Mode().Perm()
+		if perm == 0 {
+			perm = 0o644
+		}
+		if cerr := copySingleFile(src, target, perm); cerr != nil {
+			return "", cerr
+		}
+	}
+
+	afterBase := ""
+	if filepath.Dir(src) == dst {
+		afterBase = filepath.Base(src)
+	}
+	insertCopiedIntoFileOrder(dst, afterBase, filepath.Base(target))
+	return target, nil
+}
+
+// DuplicateItem creates a copy of srcPath right beside it in the same directory.
+func DuplicateItem(srcPath string) (string, error) {
+	clean := filepath.Clean(srcPath)
+	return CopyItem(clean, filepath.Dir(clean))
+}
+
+func allocateCopyTarget(dstDir, base string, isDir bool) (string, error) {
+	direct := filepath.Join(dstDir, base)
+	if _, err := os.Lstat(direct); errors.Is(err, os.ErrNotExist) {
+		return direct, nil
+	} else if err != nil {
+		return "", err
+	}
+
+	stem, ext := base, ""
+	if !isDir {
+		if e := filepath.Ext(base); e != "" && len(e) < len(base) {
+			stem = strings.TrimSuffix(base, e)
+			ext = e
+		}
+	}
+	copyTag := theme.Tr("副本", "Copy")
+	stamp := time.Now().UnixNano()
+	for attempt := range seqNoteLimit + 16 {
+		var name string
+		switch {
+		case attempt == 0:
+			name = fmt.Sprintf("%s %s%s", stem, copyTag, ext)
+		case attempt < seqNoteLimit:
+			name = fmt.Sprintf("%s %s %d%s", stem, copyTag, attempt+1, ext)
+		default:
+			name = fmt.Sprintf("%s %s %x-%x%s", stem, copyTag, stamp, opsSeq.Add(1), ext)
+		}
+		candidate := filepath.Join(dstDir, name)
+		if _, err := os.Lstat(candidate); errors.Is(err, os.ErrNotExist) {
+			return candidate, nil
+		} else if err != nil {
+			return "", err
+		}
+	}
+	return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("无法分配唯一副本名称，请重试", "Could not allocate a unique copy name; please retry"))
+}
+
+func copySingleFile(src, dst string, perm os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		_ = os.Remove(dst)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		_ = os.Remove(dst)
+		return err
+	}
+	return nil
+}
+
+func copyDirRecursive(src, dst string, perm os.FileMode) error {
+	if err := os.Mkdir(dst, perm); err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(src)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		srcChild := filepath.Join(src, entry.Name())
+		dstChild := filepath.Join(dst, entry.Name())
+		info, err := os.Lstat(srcChild)
+		if err != nil {
+			return err
+		}
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			linkTarget, err := os.Readlink(srcChild)
+			if err != nil {
+				return err
+			}
+			if err := os.Symlink(linkTarget, dstChild); err != nil {
+				return err
+			}
+		case info.IsDir():
+			childPerm := info.Mode().Perm()
+			if childPerm == 0 {
+				childPerm = 0o755
+			}
+			if err := copyDirRecursive(srcChild, dstChild, childPerm); err != nil {
+				return err
+			}
+		default:
+			childPerm := info.Mode().Perm()
+			if childPerm == 0 {
+				childPerm = 0o644
+			}
+			if err := copySingleFile(srcChild, dstChild, childPerm); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func insertCopiedIntoFileOrder(dstDir, afterBase, newBase string) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+
+	path := stateFilePath()
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return
+	}
+	st, err := loadStateLocked(path)
+	if err != nil || len(st.FileOrder) == 0 {
+		return
+	}
+	cleanDst := filepath.Clean(dstDir)
+	for key, children := range st.FileOrder {
+		if filepath.Clean(key) != cleanDst {
+			continue
+		}
+		next := make([]string, 0, len(children)+1)
+		inserted := false
+		for _, child := range children {
+			base := child
+			if filepath.IsAbs(child) {
+				base = filepath.Base(child)
+			}
+			if base == newBase {
+				continue
+			}
+			next = append(next, child)
+			if afterBase != "" && base == afterBase {
+				next = append(next, newBase)
+				inserted = true
+			}
+		}
+		if !inserted {
+			next = append(next, newBase)
+		}
+		st.FileOrder[key] = next
+		if err := writeStateAtomicLocked(path, &st); err != nil {
+			LogWarnf("could not update file order after copying %s: %v", newBase, err)
+		}
+		return
+	}
+}
+
 func rebasePath(p, from, to string) (string, bool) {
 	cleanP := filepath.Clean(p)
 	cleanFrom := filepath.Clean(from)

@@ -3643,6 +3643,7 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.sidebarUI.RevealNotePath = ""
 		w.sidebarUI.CancelRename()
 		w.sidebarUI.ClearDrag()
+		w.sidebarUI.ResetSelection()
 		w.lastNotifiedNote = next.ActiveTab
 	}
 	w.mu.Unlock()
@@ -3734,15 +3735,28 @@ func entriesInDir(root string, entries []model.FileEntry, targetDir string) ([]m
 
 // ReorderSibling reorders srcPath relative to targetPath inside parentDir and persists `state.FileOrder[parentDir]`.
 func (w *Workspace) ReorderSibling(parentDir, srcPath, targetPath string, after bool) {
+	w.ReorderSiblings(parentDir, []string{srcPath}, targetPath, after)
+}
+
+// ReorderSiblings reorders one or more same-kind siblings as a contiguous block
+// relative to targetPath inside parentDir and persists `state.FileOrder[parentDir]`.
+func (w *Workspace) ReorderSiblings(parentDir string, srcPaths []string, targetPath string, after bool) {
 	cleanParent := filepath.Clean(parentDir)
-	srcBase := filepath.Base(srcPath)
 	dstBase := filepath.Base(targetPath)
-	if srcBase == "" || dstBase == "" || srcBase == dstBase {
+	if len(srcPaths) == 0 || dstBase == "" {
 		return
+	}
+	movingSet := make(map[string]bool, len(srcPaths))
+	for _, p := range srcPaths {
+		base := filepath.Base(filepath.Clean(p))
+		if base == "" || base == dstBase {
+			return
+		}
+		movingSet[base] = true
 	}
 
 	w.mu.RLock()
-	sibs := findSameKindSiblings(w.entries, srcPath)
+	sibs := findSameKindSiblings(w.entries, srcPaths[0])
 	allInDir, _ := entriesInDir(w.state.Folder, w.entries, cleanParent)
 	allInDir = append([]model.FileEntry(nil), allInDir...)
 	w.mu.RUnlock()
@@ -3751,22 +3765,30 @@ func (w *Workspace) ReorderSibling(parentDir, srcPath, targetPath string, after 
 		return
 	}
 
-	// Build reordered same-kind basename list, preserving relative order of other-kind items.
+	// Preserve the current relative order of the moving block and of the remaining siblings.
+	movingBlock := make([]string, 0, len(movingSet))
 	orderedKind := make([]string, 0, len(sibs))
 	for _, s := range sibs {
 		base := filepath.Base(s.Path)
-		if base != srcBase {
+		if movingSet[base] {
+			movingBlock = append(movingBlock, base)
+		} else {
 			orderedKind = append(orderedKind, base)
 		}
+	}
+	if len(movingBlock) == 0 {
+		return
 	}
 	inserted := false
 	nextKind := make([]string, 0, len(sibs))
 	for _, b := range orderedKind {
 		if b == dstBase {
 			if after {
-				nextKind = append(nextKind, b, srcBase)
+				nextKind = append(nextKind, b)
+				nextKind = append(nextKind, movingBlock...)
 			} else {
-				nextKind = append(nextKind, srcBase, b)
+				nextKind = append(nextKind, movingBlock...)
+				nextKind = append(nextKind, b)
 			}
 			inserted = true
 		} else {
@@ -3774,7 +3796,7 @@ func (w *Workspace) ReorderSibling(parentDir, srcPath, targetPath string, after 
 		}
 	}
 	if !inserted {
-		nextKind = append(nextKind, srcBase)
+		nextKind = append(nextKind, movingBlock...)
 	}
 
 	srcIsDir := sibs[0].IsDir
@@ -3901,6 +3923,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.sidebarUI.ExpandedDirs = make(map[string]bool)
 			w.sidebarUI.CancelRename()
 			w.sidebarUI.ClearDrag()
+			w.sidebarUI.ResetSelection()
 			w.lastNotifiedNote = next.ActiveTab
 		}
 		w.mu.Unlock()
@@ -4761,45 +4784,198 @@ func (w *Workspace) renameWorkspaceItemInternal(oldPath, newName string, notifyE
 
 // MoveWorkspaceItem moves srcPath into dstDir and rebases open tabs, sessions, surfaces, and history.
 func (w *Workspace) MoveWorkspaceItem(srcPath, dstDir string) (string, error) {
+	moved, err := w.MoveWorkspaceItems([]string{srcPath}, dstDir)
+	if len(moved) > 0 {
+		return moved[0], err
+	}
+	return "", err
+}
+
+// MoveWorkspaceItems moves one or more items into dstDir in a single batch,
+// pruning nested descendants, rebasing open tabs/sessions/annotations/selection,
+// and rescanning the notebook once.
+func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]string, error) {
+	roots := pruneDescendantPaths(srcPaths)
+	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
+		return nil, nil
+	}
+	cleanDst := filepath.Clean(dstDir)
+
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
-	if err := w.flushDirtySessionsExceptLocked(srcPath); err != nil {
-		files.LogErrorf("move failed: src=%s dst=%s err=%v", srcPath, dstDir, err)
-		w.setNotice(err.Error())
-		return "", err
-	}
-	info, statErr := os.Lstat(srcPath)
-	isDir := statErr == nil && info.IsDir()
-	newPath, err := files.MoveItem(srcPath, dstDir)
-	if err != nil {
-		files.LogErrorf("move failed: src=%s dst=%s err=%v", srcPath, dstDir, err)
-		w.setNotice(err.Error())
-		return "", err
-	}
-	w.sidebarUI.ExpandedDirs[filepath.Clean(dstDir)] = true
-	w.rebaseRenamedPaths(srcPath, newPath)
-	nextState := files.LoadState()
-	w.mu.Lock()
-	w.state.FileOrder = nextState.FileOrder
-	w.mu.Unlock()
-	if isDir {
-		w.syncRenamedNotebooksAfterFSChange(srcPath, newPath)
-	}
-	if sup := w.Plugins(); sup != nil {
-		if isDir {
-			sup.NotifyFolderDeleted(srcPath)
-		} else {
-			if files.IsMarkdown(srcPath) {
-				sup.NotifyNoteDeleted(srcPath)
+
+	var moved []string
+	var firstErr error
+	for _, srcPath := range roots {
+		cleanSrc := filepath.Clean(srcPath)
+		if filepath.Dir(cleanSrc) == cleanDst {
+			continue
+		}
+		if err := w.flushDirtySessionsExceptLocked(cleanSrc); err != nil {
+			files.LogErrorf("move failed: src=%s dst=%s err=%v", cleanSrc, cleanDst, err)
+			if firstErr == nil {
+				firstErr = err
 			}
-			if files.IsMarkdown(newPath) {
+			continue
+		}
+		info, statErr := os.Lstat(cleanSrc)
+		isDir := statErr == nil && info.IsDir()
+		newPath, err := files.MoveItem(cleanSrc, cleanDst)
+		if err != nil {
+			files.LogErrorf("move failed: src=%s dst=%s err=%v", cleanSrc, cleanDst, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		moved = append(moved, newPath)
+		w.rebaseRenamedPaths(cleanSrc, newPath)
+		if isDir {
+			w.syncRenamedNotebooksAfterFSChange(cleanSrc, newPath)
+		}
+		if sup := w.Plugins(); sup != nil {
+			if isDir {
+				sup.NotifyFolderDeleted(cleanSrc)
+			} else {
+				if files.IsMarkdown(cleanSrc) {
+					sup.NotifyNoteDeleted(cleanSrc)
+				}
+				if files.IsMarkdown(newPath) {
+					sup.NotifyNoteSaved(newPath)
+				}
+			}
+		}
+	}
+	if len(moved) > 0 {
+		w.sidebarUI.ExpandedDirs[cleanDst] = true
+		nextState := files.LoadState()
+		w.mu.Lock()
+		w.state.FileOrder = nextState.FileOrder
+		w.mu.Unlock()
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+	if firstErr != nil {
+		w.setNotice(firstErr.Error())
+	}
+	return moved, firstErr
+}
+
+// CopyWorkspaceItems copies one or more items into dstDir, flushing dirty
+// sessions first so copies reflect unsaved edits, then selects the new copies.
+func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]string, error) {
+	roots := pruneDescendantPaths(srcPaths)
+	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
+		return nil, nil
+	}
+	cleanDst := filepath.Clean(dstDir)
+
+	w.bgSaveMu.Lock()
+	defer w.bgSaveMu.Unlock()
+	_ = w.flushDirtySessionsExceptLocked("")
+
+	var created []string
+	var firstErr error
+	for _, srcPath := range roots {
+		newPath, err := files.CopyItem(srcPath, cleanDst)
+		if err != nil {
+			files.LogErrorf("copy failed: src=%s dst=%s err=%v", srcPath, cleanDst, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		created = append(created, newPath)
+		if sup := w.Plugins(); sup != nil {
+			if info, statErr := os.Lstat(newPath); statErr == nil && !info.IsDir() && files.IsMarkdown(newPath) {
 				sup.NotifyNoteSaved(newPath)
 			}
 		}
 	}
-	w.RescanNotebook()
-	w.RequestRedraw()
-	return newPath, nil
+	if len(created) > 0 {
+		if activeNB := w.ActiveNotebook(); activeNB != "" && isSameOrDescendant(cleanDst, activeNB) {
+			w.sidebarUI.ExpandedDirs[cleanDst] = true
+		}
+		nextState := files.LoadState()
+		w.mu.Lock()
+		w.state.FileOrder = nextState.FileOrder
+		w.mu.Unlock()
+		if len(created) > 1 {
+			w.sidebarUI.SetSelectedPaths(created)
+		} else {
+			info, statErr := os.Lstat(created[0])
+			w.sidebarUI.SelectSingle(created[0], statErr == nil && info.IsDir())
+			w.sidebarUI.RevealCursor = true
+		}
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+	if firstErr != nil {
+		w.setNotice(firstErr.Error())
+	}
+	return created, firstErr
+}
+
+// DuplicateWorkspaceItems duplicates one or more items beside their originals.
+func (w *Workspace) DuplicateWorkspaceItems(srcPaths []string) ([]string, error) {
+	roots := pruneDescendantPaths(srcPaths)
+	if len(roots) == 0 {
+		return nil, nil
+	}
+
+	w.bgSaveMu.Lock()
+	defer w.bgSaveMu.Unlock()
+	_ = w.flushDirtySessionsExceptLocked("")
+
+	var created []string
+	var firstErr error
+	for _, srcPath := range roots {
+		newPath, err := files.DuplicateItem(srcPath)
+		if err != nil {
+			files.LogErrorf("duplicate failed: src=%s err=%v", srcPath, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		created = append(created, newPath)
+		if sup := w.Plugins(); sup != nil {
+			if info, statErr := os.Lstat(newPath); statErr == nil && !info.IsDir() && files.IsMarkdown(newPath) {
+				sup.NotifyNoteSaved(newPath)
+			}
+		}
+	}
+	if len(created) > 0 {
+		nextState := files.LoadState()
+		w.mu.Lock()
+		w.state.FileOrder = nextState.FileOrder
+		w.mu.Unlock()
+		if len(created) > 1 {
+			w.sidebarUI.SetSelectedPaths(created)
+		} else {
+			info, statErr := os.Lstat(created[0])
+			w.sidebarUI.SelectSingle(created[0], statErr == nil && info.IsDir())
+			w.sidebarUI.RevealCursor = true
+		}
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+	if firstErr != nil {
+		w.setNotice(firstErr.Error())
+	}
+	return created, firstErr
+}
+
+// OpenNotesInNewTabs opens every non-directory file in paths in new tabs.
+func (w *Workspace) OpenNotesInNewTabs(paths []string) {
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			_ = w.openNoteInternal(p, true, true, 0)
+		}
+	}
 }
 
 func (w *Workspace) syncRenamedNotebooksAfterFSChange(oldPath, newPath string) {
@@ -4907,39 +5083,109 @@ func (w *Workspace) syncRenamedNotebooksAfterFSChange(oldPath, newPath string) {
 // TrashWorkspaceItem moves path to Trash, closes any affected tabs and offers
 // a short undo (toast button or Cmd+Z in the file tree).
 func (w *Workspace) TrashWorkspaceItem(path string) error {
-	clean := filepath.Clean(path)
-	w.mu.RLock()
-	wasActive := w.state.ActiveTab != "" && filepath.Clean(w.state.ActiveTab) == clean
-	w.mu.RUnlock()
-	var landed string
-	err := w.trashWorkspaceItem(path, func() error {
-		var trashErr error
-		landed, trashErr = files.TrashItemUndoable(path)
-		return trashErr
-	})
-	if err != nil || landed == "" {
-		return err
-	}
-	w.offerTrashUndo(clean, landed, wasActive)
-	return nil
+	return w.TrashWorkspaceItems([]string{path})
 }
 
-// trashUndoWindow is how long Cmd+Z can still bring back the last trashed item.
+// TrashWorkspaceItems moves one or more items to Trash in a single batch,
+// pruning nested descendants and grouping all trashed items under one undo action.
+func (w *Workspace) TrashWorkspaceItems(paths []string) error {
+	roots := pruneDescendantPaths(paths)
+	if len(roots) == 0 {
+		return nil
+	}
+	w.mu.RLock()
+	activeBefore := ""
+	if w.state.ActiveTab != "" {
+		activeBefore = filepath.Clean(w.state.ActiveTab)
+	}
+	w.mu.RUnlock()
+
+	w.bgSaveMu.Lock()
+	var undoItems []trashUndoItem
+	var firstErr error
+	trashedAny := false
+	for _, path := range roots {
+		clean := filepath.Clean(path)
+		if err := w.flushDirtySessionsExceptLocked(clean); err != nil {
+			files.LogErrorf("trash failed: path=%s err=%v", clean, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		info, statErr := os.Lstat(clean)
+		isDir := statErr == nil && info.IsDir()
+		isMarkdown := statErr == nil && !info.IsDir() && files.IsMarkdown(clean)
+		landed, trashErr := files.TrashItemUndoable(clean)
+		if trashErr != nil {
+			files.LogErrorf("trash failed: path=%s err=%v", clean, trashErr)
+			if firstErr == nil {
+				firstErr = trashErr
+			}
+			continue
+		}
+		trashedAny = true
+		files.LogInfof("note trashed by user: path=%s", clean)
+		wasActive := activeBefore != "" && (activeBefore == clean || (isDir && isStrictDescendant(activeBefore, clean)))
+		if landed != "" {
+			undoItems = append(undoItems, trashUndoItem{
+				original:  clean,
+				landed:    landed,
+				wasActive: wasActive,
+			})
+		}
+		w.removeClosedOrDeletedPath(clean)
+		if sup := w.Plugins(); sup != nil {
+			if isDir {
+				sup.NotifyFolderDeleted(clean)
+			} else if isMarkdown {
+				sup.NotifyNoteDeleted(clean)
+			}
+		}
+	}
+	if trashedAny {
+		w.RescanNotebook()
+		w.RequestRedraw()
+	}
+	w.bgSaveMu.Unlock()
+
+	if len(undoItems) > 0 {
+		w.offerTrashUndoBatch(undoItems)
+	}
+	if firstErr != nil {
+		w.setNotice(firstErr.Error())
+	}
+	return firstErr
+}
+
+// trashUndoWindow is how long Cmd+Z can still bring back the last trashed item(s).
 const trashUndoWindow = 8 * time.Second
 
-type trashUndo struct {
+type trashUndoItem struct {
 	original  string
 	landed    string
 	wasActive bool
-	msg       string
-	at        time.Time
 }
 
-func (w *Workspace) offerTrashUndo(original, landed string, wasActive bool) {
-	msg := theme.Tr("已移到废纸篓：", "Moved to Trash: ") + filepath.Base(original)
+type trashUndo struct {
+	items []trashUndoItem
+	msg   string
+	at    time.Time
+}
+
+func (w *Workspace) offerTrashUndoBatch(items []trashUndoItem) {
+	if len(items) == 0 {
+		return
+	}
+	var msg string
+	if len(items) == 1 {
+		msg = theme.Tr("已移到废纸篓：", "Moved to Trash: ") + filepath.Base(items[0].original)
+	} else {
+		msg = fmt.Sprintf(theme.Tr("已移到废纸篓：%d 项", "Moved to Trash: %d items"), len(items))
+	}
 	w.mu.Lock()
 	prev := w.trashUndoLast
-	w.trashUndoLast = &trashUndo{original: original, landed: landed, wasActive: wasActive, msg: msg, at: time.Now()}
+	w.trashUndoLast = &trashUndo{items: items, msg: msg, at: time.Now()}
 	w.mu.Unlock()
 	if prev != nil && w.pluginUI != nil {
 		w.pluginUI.dismissHostToast(prev.msg)
@@ -4954,7 +5200,7 @@ func (w *Workspace) offerTrashUndo(original, landed string, wasActive bool) {
 	})
 }
 
-// UndoLastTrashShortcut restores the last trashed item when Cmd+Z comes
+// UndoLastTrashShortcut restores the last trashed item(s) when Cmd+Z comes
 // within trashUndoWindow; it reports whether there was anything to undo.
 func (w *Workspace) UndoLastTrashShortcut() bool {
 	return w.undoLastTrash(true)
@@ -4963,7 +5209,7 @@ func (w *Workspace) UndoLastTrashShortcut() bool {
 func (w *Workspace) undoLastTrash(checkWindow bool) bool {
 	w.mu.Lock()
 	u := w.trashUndoLast
-	if u == nil || (checkWindow && time.Since(u.at) > trashUndoWindow) {
+	if u == nil || len(u.items) == 0 || (checkWindow && time.Since(u.at) > trashUndoWindow) {
 		w.mu.Unlock()
 		return false
 	}
@@ -4972,19 +5218,40 @@ func (w *Workspace) undoLastTrash(checkWindow bool) bool {
 	if w.pluginUI != nil {
 		w.pluginUI.dismissHostToast(u.msg)
 	}
-	if err := files.RestoreTrashedItem(u.landed, u.original); err != nil {
-		files.LogErrorf("undo trash failed: path=%s err=%v", u.original, err)
-		w.setNotice(theme.Tr("撤回失败：", "Undo failed: ") + err.Error())
-		return true
-	}
-	files.LogInfof("note restored from trash by user: path=%s", u.original)
-	w.RescanNotebook()
-	if u.wasActive {
-		if info, err := os.Stat(u.original); err == nil && !info.IsDir() {
-			_ = w.openNoteInternal(u.original, false, true, 0)
+
+	var restored []string
+	var reopenActive string
+	var firstErr error
+	for i := len(u.items) - 1; i >= 0; i-- {
+		it := u.items[i]
+		if err := files.RestoreTrashedItem(it.landed, it.original); err != nil {
+			files.LogErrorf("undo trash failed: path=%s err=%v", it.original, err)
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		files.LogInfof("note restored from trash by user: path=%s", it.original)
+		restored = append(restored, it.original)
+		if it.wasActive && reopenActive == "" {
+			reopenActive = it.original
 		}
 	}
-	w.RequestRedraw()
+	if len(restored) > 0 {
+		w.RescanNotebook()
+		if len(restored) > 1 {
+			w.sidebarUI.SetSelectedPaths(restored)
+		}
+		if reopenActive != "" {
+			if info, err := os.Stat(reopenActive); err == nil && !info.IsDir() {
+				_ = w.openNoteInternal(reopenActive, false, true, 0)
+			}
+		}
+		w.RequestRedraw()
+	}
+	if firstErr != nil {
+		w.setNotice(theme.Tr("撤回失败：", "Undo failed: ") + firstErr.Error())
+	}
 	return true
 }
 
@@ -5043,6 +5310,7 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	w.sidebarUI.FocusDir, _ = rebase(w.sidebarUI.FocusDir)
 	w.sidebarUI.RevealRoot, _ = rebase(w.sidebarUI.RevealRoot)
 	w.sidebarUI.RevealNotePath, _ = rebase(w.sidebarUI.RevealNotePath)
+	w.sidebarUI.RebasePaths(cleanFrom, cleanTo)
 	if w.historyView != nil {
 		w.historyView.NotePath, _ = rebase(w.historyView.NotePath)
 	}
@@ -5328,6 +5596,7 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 	if w.sidebarUI.DropTargetPath != "" && matches(w.sidebarUI.DropTargetPath) {
 		w.sidebarUI.ClearDrag()
 	}
+	w.sidebarUI.RemovePaths(matches)
 	tabs := append([]string(nil), w.state.OpenTabs...)
 	active := w.state.ActiveTab
 	w.mu.Unlock()
@@ -7441,7 +7710,7 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 	sess := w.ActiveSession()
 	// 查找栏、行内 AI、斜杠菜单开着时只让出它们要用的裸键和文本编辑键，
 	// 带修饰键的插件快捷键（如复制路径 ⌘⇧C）照常生效。
-	textFocused := c.FocusTakesText() ||
+	textFocused := c.FocusTakesText() || w.sidebarUI.HasTreeFocus(c) ||
 		(sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()))
 	run := func(pluginID, commandID string) {
 		sup.RunCommandAsync(pluginID, commandID, plugins.CommandContext{
@@ -7953,13 +8222,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	)
 	noteEditorLive := activeSess != nil && activeSurf == nil && !w.noteSourceActive(activeTab)
 	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
-	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
+	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		if sup := w.Plugins(); sup != nil {
 			sup.CloseStage(activeStage.PluginID, activeStage.StageID)
 		}
 	}
 	// Handle narrow sidebar drawer Escape before activeSess.Render registers its window Escape shortcut.
-	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.HasActiveOverlay() && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
+	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		w.ToggleSidebar(vpW)
 		layout.SidebarDrawer = false
 	}
@@ -8625,6 +8894,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
+												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
@@ -9413,16 +9683,40 @@ func (w *Workspace) renderSidebarColumn(
 			}
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
+		OnOpenNotesInNewTabs: func(paths []string) {
+			if isDrawer {
+				w.mu.Lock()
+				w.sidebarPinned = false
+				w.mu.Unlock()
+			}
+			w.OpenNotesInNewTabs(paths)
+		},
 		OnRenameItem: w.finishSidebarRename,
 		OnMoveItem: func(srcPath, dstDir string) {
 			_, _ = w.MoveWorkspaceItem(srcPath, dstDir)
 		},
+		OnMoveItems: func(srcPaths []string, dstDir string) {
+			_, _ = w.MoveWorkspaceItems(srcPaths, dstDir)
+		},
+		OnCopyItems: func(srcPaths []string, dstDir string) {
+			_, _ = w.CopyWorkspaceItems(srcPaths, dstDir)
+		},
+		OnDuplicateItems: func(srcPaths []string) {
+			_, _ = w.DuplicateWorkspaceItems(srcPaths)
+		},
 		OnReorderSibling:   w.ReorderSibling,
+		OnReorderSiblings:  w.ReorderSiblings,
 		OnReorderNotebooks: w.ReorderNotebooks,
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)
 		},
+		OnTrashItems: func(paths []string) {
+			_ = w.TrashWorkspaceItems(paths)
+		},
 		OnUndoTrash: w.UndoLastTrashShortcut,
+		OnNotify: func(msg string) {
+			w.notify(msg, "info")
+		},
 		OnRevealItem: func(path string) {
 			if mygo.App.IsReady() {
 				mygo.Shell.ShowItemInFolder(path)

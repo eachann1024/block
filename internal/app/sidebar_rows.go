@@ -224,8 +224,8 @@ func neighborFilesForDeletedPath(entries []model.FileEntry, expanded map[string]
 // renderVirtualizedTreeRows renders the visible [firstIdx, lastIdx) window plus
 // any pinned rows (active inline rename, drag-drop target, or pending reveal) at their exact
 // vertical offsets so focus and drag state survive scrolling on 100k-row trees.
-func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow, firstIdx, lastIdx int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool) {
-	var pins [3]int
+func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow, firstIdx, lastIdx int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool, rowClicked *bool) {
+	var pins [4]int
 	pinCount := 0
 	addPin := func(path string) {
 		if path == "" || pinCount >= len(pins) {
@@ -246,6 +246,9 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 	addPin(p.State.RenamingPath)
 	addPin(p.State.DropTargetPath)
 	addPin(p.State.RevealNotePath)
+	if p.State.RevealCursor {
+		addPin(p.State.CursorPath)
+	}
 	if pinCount > 1 {
 		slices.Sort(pins[:pinCount])
 	}
@@ -264,8 +267,10 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			return "tree-virt-pin-top-0"
 		case 1:
 			return "tree-virt-pin-top-1"
-		default:
+		case 2:
 			return "tree-virt-pin-top-2"
+		default:
+			return "tree-virt-pin-top-3"
 		}
 	}
 	botSpacerKey := func(i int) string {
@@ -274,8 +279,10 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			return "tree-virt-pin-bot-0"
 		case 1:
 			return "tree-virt-pin-bot-1"
-		default:
+		case 2:
 			return "tree-virt-pin-bot-2"
+		default:
+			return "tree-virt-pin-bot-3"
 		}
 	}
 
@@ -285,7 +292,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			break
 		}
 		emitSpacer(topSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows[pins[i]], treeFocus, suppressHover) {
+		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 		cursor = pins[i] + 1
@@ -293,7 +300,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 
 	emitSpacer("tree-virt-top", firstIdx-cursor)
 	for i := firstIdx; i < lastIdx; i++ {
-		if renderTreeRow(c, p, rows[i], treeFocus, suppressHover) {
+		if renderTreeRow(c, p, rows, rows[i], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 	}
@@ -304,7 +311,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			continue
 		}
 		emitSpacer(botSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows[pins[i]], treeFocus, suppressHover) {
+		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 		cursor = pins[i] + 1

@@ -258,6 +258,10 @@ type Session struct {
 	// Outline rail (Scheme B: right-side vertical-centered dual-threshold rail)
 	outlineMode            outlineOverlayMode
 	outlineViewMode        model.OutlineViewMode
+	// externalFocus is true while an outer pane (such as the sidebar file tree
+	// or its inline rename input) owns keyboard focus and must not have editor
+	// window-level shortcuts steal or mutate document state.
+	externalFocus          bool
 	outlineHoverBlockID    model.BlockID
 	outlineCardBlockID     model.BlockID
 	outlineLeaveAt         time.Time
@@ -987,6 +991,15 @@ func (s *Session) SetActivePlan(plan *model.BatchPlan) {
 
 func (s *Session) SetOutlineForceNarrow(narrow bool) {
 	s.outlineForceNarrow = narrow
+}
+
+// SetExternalFocus marks whether an external chrome pane (e.g. the sidebar file
+// tree) currently holds keyboard focus so editor window-level shortcuts yield.
+func (s *Session) SetExternalFocus(external bool) {
+	if s == nil {
+		return
+	}
+	s.externalFocus = external
 }
 
 func normalizeOutlineViewMode(mode model.OutlineViewMode) model.OutlineViewMode {

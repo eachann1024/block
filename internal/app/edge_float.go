@@ -146,7 +146,7 @@ func (ef *EdgeFloatController) PrepareFrame(
 	// Escape closes an open floating edge card when no inner menu/popover or active MindMap/outline owns Escape.
 	noteEditorLive := activeSess != nil && w.ActiveSurface() == nil && !w.noteSourceActive(w.ActiveNotePath())
 	mindMapOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen())
-	if ef.active != edgeSideNone && !w.sidebarUI.HasActiveOverlay() && !w.ai.HasActiveOverlay() && !mindMapOwnsEsc {
+	if ef.active != edgeSideNone && !w.sidebarUI.OwnsEscape(c) && !w.ai.HasActiveOverlay() && !mindMapOwnsEsc {
 		if c.Shortcut(0, ui.KeyEscape) {
 			ef.closeSide(w, ef.active, true)
 			c.Invalidate()
@@ -594,16 +594,33 @@ func (w *Workspace) renderFloatingSidebarCard(
 			}
 			_ = w.openNoteInternal(path, inNewTab, true, 0)
 		},
-		OnRenameItem: w.finishSidebarRename,
+		OnOpenNotesInNewTabs: w.OpenNotesInNewTabs,
+		OnRenameItem:         w.finishSidebarRename,
 		OnMoveItem: func(srcPath, dstDir string) {
 			_, _ = w.MoveWorkspaceItem(srcPath, dstDir)
 		},
+		OnMoveItems: func(srcPaths []string, dstDir string) {
+			_, _ = w.MoveWorkspaceItems(srcPaths, dstDir)
+		},
+		OnCopyItems: func(srcPaths []string, dstDir string) {
+			_, _ = w.CopyWorkspaceItems(srcPaths, dstDir)
+		},
+		OnDuplicateItems: func(srcPaths []string) {
+			_, _ = w.DuplicateWorkspaceItems(srcPaths)
+		},
 		OnReorderSibling:   w.ReorderSibling,
+		OnReorderSiblings:  w.ReorderSiblings,
 		OnReorderNotebooks: w.ReorderNotebooks,
 		OnTrashItem: func(path string) {
 			_ = w.TrashWorkspaceItem(path)
 		},
+		OnTrashItems: func(paths []string) {
+			_ = w.TrashWorkspaceItems(paths)
+		},
 		OnUndoTrash: w.UndoLastTrashShortcut,
+		OnNotify: func(msg string) {
+			w.notify(msg, "info")
+		},
 		OnRevealItem: func(path string) {
 			w.revealInShell(path)
 		},

@@ -350,21 +350,85 @@ type TreeKeyAction uint8
 const (
 	TreeKeyNone TreeKeyAction = iota
 	TreeKeyRename
+	TreeKeyOpen
+	TreeKeyOpenNewTab
 	TreeKeyTrash
 	TreeKeyUndoTrash
+	TreeKeySelectAll
+	TreeKeyCopy
+	TreeKeyCut
+	TreeKeyPaste
+	TreeKeyDuplicate
+	TreeKeyEscape
+	TreeKeyUp
+	TreeKeyDown
+	TreeKeyShiftUp
+	TreeKeyShiftDown
+	TreeKeyLeft
+	TreeKeyRight
+	TreeKeyAltLeft
+	TreeKeyAltRight
+	TreeKeyHome
+	TreeKeyEnd
+	TreeKeyShiftHome
+	TreeKeyShiftEnd
+	TreeKeyPageUp
+	TreeKeyPageDown
+	TreeKeyShiftPageUp
+	TreeKeyShiftPageDown
 )
 
-// MatchTreeShortcut routes file-tree keyboard bindings (Enter / F2 rename,
-// Cmd+Backspace / Delete trash) only while el or one of its descendants holds focus.
-func MatchTreeShortcut(el ui.Element) TreeKeyAction {
-	if el.Shortcut(0, ui.KeyEnter) || el.Shortcut(0, ui.KeyF2) {
-		return TreeKeyRename
+// MatchTreeShortcut routes file-tree keyboard bindings only while el or one of
+// its descendants holds focus. Every binding is registered on every frame so
+// mygo's focus-chain routing never leaks keys to window-level editor shortcuts.
+func MatchTreeShortcut(el ui.Element, claimEscape bool) TreeKeyAction {
+	matched := TreeKeyNone
+	check := func(mods ui.Modifiers, key ui.Key, act TreeKeyAction) {
+		if el.Shortcut(mods, key) && matched == TreeKeyNone {
+			matched = act
+		}
 	}
-	if el.Shortcut(ui.Cmd, ui.KeyBackspace) || el.Shortcut(0, ui.KeyDelete) {
-		return TreeKeyTrash
+
+	if theme.IsMacOS() {
+		check(0, ui.KeyEnter, TreeKeyRename)
+		check(0, ui.KeyF2, TreeKeyRename)
+		check(0, ui.KeySpace, TreeKeyOpen)
+		check(ui.Cmd, ui.KeyDown, TreeKeyOpen)
+	} else {
+		check(0, ui.KeyF2, TreeKeyRename)
+		check(0, ui.KeyEnter, TreeKeyOpen)
+		check(0, ui.KeySpace, TreeKeyOpen)
 	}
-	if el.Shortcut(ui.Cmd, ui.KeyZ) {
-		return TreeKeyUndoTrash
+	check(ui.Cmd, ui.KeyEnter, TreeKeyOpenNewTab)
+
+	check(ui.Cmd, ui.KeyBackspace, TreeKeyTrash)
+	check(0, ui.KeyDelete, TreeKeyTrash)
+	check(ui.Cmd, ui.KeyZ, TreeKeyUndoTrash)
+	check(ui.Cmd, ui.KeyA, TreeKeySelectAll)
+	check(ui.Cmd, ui.KeyC, TreeKeyCopy)
+	check(ui.Cmd, ui.KeyX, TreeKeyCut)
+	check(ui.Cmd, ui.KeyV, TreeKeyPaste)
+	check(ui.Cmd, ui.KeyD, TreeKeyDuplicate)
+	if claimEscape {
+		check(0, ui.KeyEscape, TreeKeyEscape)
 	}
-	return TreeKeyNone
+
+	check(0, ui.KeyUp, TreeKeyUp)
+	check(0, ui.KeyDown, TreeKeyDown)
+	check(ui.Shift, ui.KeyUp, TreeKeyShiftUp)
+	check(ui.Shift, ui.KeyDown, TreeKeyShiftDown)
+	check(0, ui.KeyLeft, TreeKeyLeft)
+	check(0, ui.KeyRight, TreeKeyRight)
+	check(ui.Alt, ui.KeyLeft, TreeKeyAltLeft)
+	check(ui.Alt, ui.KeyRight, TreeKeyAltRight)
+	check(0, ui.KeyHome, TreeKeyHome)
+	check(0, ui.KeyEnd, TreeKeyEnd)
+	check(ui.Shift, ui.KeyHome, TreeKeyShiftHome)
+	check(ui.Shift, ui.KeyEnd, TreeKeyShiftEnd)
+	check(0, ui.KeyPageUp, TreeKeyPageUp)
+	check(0, ui.KeyPageDown, TreeKeyPageDown)
+	check(ui.Shift, ui.KeyPageUp, TreeKeyShiftPageUp)
+	check(ui.Shift, ui.KeyPageDown, TreeKeyShiftPageDown)
+
+	return matched
 }

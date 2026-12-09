@@ -43,18 +43,24 @@ var tabFileDropOptions = transfer.DropOptions{
 // single ui.DragOver / ui.Drop registration because mygo stores one accepts
 // predicate per element.
 type tabBarDragPayload interface {
-	tabBarDragInfo() (path string, isTab bool)
+	tabBarDragInfo() (paths []string, isTab bool)
 }
 
-func (d treeDragItem) tabBarDragInfo() (string, bool) {
-	if d.IsDir {
-		return "", false
+func (d treeDragItem) tabBarDragInfo() ([]string, bool) {
+	if len(d.FilePaths) > 0 {
+		return d.FilePaths, false
 	}
-	return d.Path, false
+	if d.IsDir || d.Path == "" {
+		return nil, false
+	}
+	return []string{d.Path}, false
 }
 
-func (d tabDragItem) tabBarDragInfo() (string, bool) {
-	return d.Path, true
+func (d tabDragItem) tabBarDragInfo() ([]string, bool) {
+	if d.Path == "" {
+		return nil, true
+	}
+	return []string{d.Path}, true
 }
 
 func ghostPillWidth(c *ui.Context, label string, external bool) float32 {
@@ -144,15 +150,19 @@ func handleTitlebarTabDrop(c *ui.Context, p TitlebarProps, containerEl ui.Elemen
 
 	activeOver := false
 
-	// 1 & 2. Unified in-app drag-in: sidebar note (treeDragItem) + tab reorder (tabDragItem).
+	// 1 & 2. Unified in-app drag-in: sidebar note(s) (treeDragItem) + tab reorder (tabDragItem).
 	if p.OnDropNoteToTab != nil || (len(p.Tabs) > 1 && p.OnReorderTab != nil) {
 		if dragged, over := ui.DragOver[tabBarDragPayload](containerEl); over && dragged != nil {
-			path, isTab := dragged.tabBarDragInfo()
-			if path != "" && ((!isTab && p.OnDropNoteToTab != nil) || (isTab && len(p.Tabs) > 1 && p.OnReorderTab != nil)) {
+			paths, isTab := dragged.tabBarDragInfo()
+			if len(paths) > 0 && ((!isTab && p.OnDropNoteToTab != nil) || (isTab && len(p.Tabs) > 1 && p.OnReorderTab != nil)) {
+				path := paths[0]
 				insertIdx := resolveInsertIdx(true)
 				activeOver = true
 				if m != nil {
 					label := tabTitle(path)
+					if len(paths) > 1 {
+						label = fmt.Sprintf("%s +%d", label, len(paths)-1)
+					}
 					ext := isTab && isExternalFile(path, p.NotebookPath)
 					m.GhostActive = true
 					m.GhostIndex = insertIdx
@@ -165,12 +175,15 @@ func handleTitlebarTabDrop(c *ui.Context, p TitlebarProps, containerEl ui.Elemen
 		}
 		if dropped, ok := ui.Drop[tabBarDragPayload](containerEl); ok && dropped != nil {
 			insertIdx := resolveInsertIdx(false)
-			path, isTab := dropped.tabBarDragInfo()
+			paths, isTab := dropped.tabBarDragInfo()
 			m.ClearGhost()
-			if path != "" {
+			if len(paths) > 0 {
 				if !isTab && p.OnDropNoteToTab != nil {
-					p.OnDropNoteToTab(path, insertIdx)
+					for i, fp := range paths {
+						p.OnDropNoteToTab(fp, insertIdx+i)
+					}
 				} else if isTab && len(p.Tabs) > 1 && p.OnReorderTab != nil {
+					path := paths[0]
 					srcIdx := slices.Index(p.Tabs, path)
 					if srcIdx >= 0 && insertIdx != srcIdx && insertIdx != srcIdx+1 {
 						if insertIdx <= 0 {
