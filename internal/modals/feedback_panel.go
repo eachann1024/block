@@ -291,27 +291,22 @@ func (m *Manager) renderFeedbackUserMessage(c *ui.Context, msg feedback.Message)
 
 func (m *Manager) renderFeedbackAuthorMessage(c *ui.Context, msg feedback.Message) {
 	pal := theme.Ocean()
-	ui.Row(c.Key("feedback-msg-" + msg.ID)).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Start).
+	ui.Column(c.Key("feedback-msg-" + msg.ID)).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space6).
 		Transition(internalui.CascadeRowTransition(0)).Children(func() {
-		ui.Box(c).Size(26, 26).Shrink(0).Radius(theme.RadiusPill).Background(pal.Text).Center().Children(func() {
-			ui.Text(c, "B").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				FontWeight(theme.WeightTitle).TextColor(pal.Paper).SingleLine()
-		})
-		ui.Column(c).MaxWidthPercent(theme.AIChatBubbleMaxPct).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
-			if strings.TrimSpace(msg.Message) != "" {
-				bubble := ui.Box(c.Key("feedback-msg-text-"+msg.ID)).Padding(theme.Space8, theme.Space12)
-				if theme.GlassShellEnabled() {
-					internalui.GroupCardSurface(bubble)
-				} else {
-					bubble.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline)
-				}
-				internalui.Probe(bubble, "feedback-author-message")
-				bubble.Children(func() {
-					ui.Text(c, msg.Message).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
-				})
+		if strings.TrimSpace(msg.Message) != "" {
+			bubble := ui.Box(c.Key("feedback-msg-text-"+msg.ID)).MaxWidthPercent(theme.AIChatBubbleMaxPct).
+				Padding(theme.Space8, theme.Space12)
+			if theme.GlassShellEnabled() {
+				internalui.GroupCardSurface(bubble)
+			} else {
+				bubble.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline)
 			}
-			m.renderFeedbackMessageFiles(c, msg, ui.Start)
-		})
+			internalui.Probe(bubble, "feedback-author-message")
+			bubble.Children(func() {
+				ui.Text(c, msg.Message).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+			})
+		}
+		m.renderFeedbackMessageFiles(c, msg, ui.Start)
 	})
 }
 
@@ -423,15 +418,7 @@ func (m *Manager) renderFeedbackPending(c *ui.Context, snap feedback.Snapshot) {
 		}
 		feedbackUserBubble(c, "feedback-pending-text", m.fb.sendText)
 		if !failed {
-			label := fmt.Sprintf(theme.Tr("正在发送 %d%%", "Sending %d%%"), int(snap.Percent()))
-			if snap.Attempt > 1 {
-				label = fmt.Sprintf(theme.Tr("网络不稳，正在重试 %d/%d", "Unstable connection, retry %d/%d"),
-					snap.Attempt, feedback.MaxAttempts)
-			}
-			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-				ui.Spinner(c).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
-				feedbackMeta(c, label, pal.TextSecondary)
-			})
+			ui.Spinner(c).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
 			return
 		}
 		feedbackBand(c, "feedback-send-error", feedbackSendErrorText(snap.Err), true, nil)
