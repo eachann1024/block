@@ -930,12 +930,10 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 	}
 	clampOffset()
 	internalui.Dialog(c, "perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset}, func() {
-		// Header bar.
-		header := ui.Row(c.Key("perf-header")).Cursor(ui.CursorGrab).FillWidth().Height(46).PaddingX(20).
+		// Header bar (borderless, draggable).
+		header := ui.Row(c.Key("perf-header")).Cursor(ui.CursorGrab).FillWidth().
+			Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20).
 			AlignItems(ui.Center).Justify(ui.SpaceBetween)
-		if !theme.GlassShellEnabled() {
-			header.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
-		}
 		if dx, dy, held := header.Dragged(); held {
 			header.Cursor(ui.CursorGrabbing)
 			m.perfOffset.X += dx
@@ -946,8 +944,8 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			}
 		}
 		header.Children(func() {
-			ui.Text(c, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 				ref := internalui.IconButton(c, icons.Refresh, internalui.IconButtonOptions{
 					ID:      "perf-refresh",
 					Label:   theme.Tr("刷新磁盘统计", "Refresh Disk Usage"),
@@ -967,34 +965,22 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 			})
 		})
 
-		// Metrics bar (Storage, Memory RSS, CPU, Scan time).
-		metricsBar := ui.Row(c.Key("perf-metrics")).MinHeight(38).Wrap().Gap(12).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween)
-		if theme.GlassShellEnabled() {
-			internalui.GroupCardSurface(metricsBar).AlignSelf(ui.Stretch).MinWidth(0).Margin(theme.Space12, theme.Space20, 0, theme.Space20).
-				Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
-		} else {
-			metricsBar.FillWidth().Padding(6, 20).Background(pal.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
-		}
-		metricsBar.Children(func() {
-			totals := ui.Row(c).Gap(theme.Space20).Wrap().AlignItems(ui.Center)
-			if theme.GlassShellEnabled() {
-				totals.MinWidth(0).Shrink(1)
-			}
-			totals.Children(func() {
+		// Inline metrics strip (no card box, no divider lines).
+		ui.Row(c.Key("perf-metrics")).FillWidth().
+			Padding(theme.Space2, theme.Space20, theme.Space12, theme.Space20).
+			Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Gap(theme.Space20).MinWidth(0).AlignItems(ui.Center).Children(func() {
 				perfMetric(c, theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
 				perfMetric(c, theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
 				perfMetric(c, "CPU", fmt.Sprintf("%.1f%%", cpu))
 			})
-			perfMetric(c, theme.Tr("统计时间", "Scanned"), lastScan)
+			ts := ui.Text(c, lastScan).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+			internalui.WrappedTooltip(c, ts, theme.Tr("上次统计时间", "Last scanned"))
 		})
 
-		// Body: Interactive Squarified Treemap drawn via ui.Painter + clickable category rows.
-		bodyPadTop := float32(16)
-		if theme.GlassShellEnabled() {
-			bodyPadTop = theme.GlassGroupGap
-		}
-		ui.Column(c).FillWidth().Padding(bodyPadTop, 20, 18, 20).Gap(12).Children(func() {
+		// Body: borderless Bento storage map + synchronized breakdown list.
+		ui.Column(c).FillWidth().Padding(0, theme.Space20, theme.Space20, theme.Space20).Gap(theme.Space12).Children(func() {
 			if scanErr != "" {
 				ui.Text(c, theme.Tr("部分文件未能读取：", "Some files could not be read: ")+scanErr).
 					FontSize(theme.FontBody).TextColor(pal.Warning)
@@ -1005,7 +991,7 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 				CanvasProbeID:   "perf-treemap",
 				DetailKey:       "perf-detail-bar",
 				TileProbePrefix: "perf-tile-",
-				Height:          256,
+				Height:          236,
 				OnSelect: func(_ string) {
 					m.requestRedraw()
 				},
@@ -1020,8 +1006,8 @@ func (m *Manager) renderPerformanceModal(c *ui.Context) {
 
 func perfMetric(c *ui.Context, label, value string) {
 	pal := theme.Ocean()
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-		ui.Text(c, value).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
+	ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine()
+		ui.Text(c, value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 	})
 }

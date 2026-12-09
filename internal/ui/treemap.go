@@ -157,16 +157,16 @@ func RenderStorageTreemap(
 			renderTreemapSummaryHeader(c, opts.Summary)
 		}
 
-		// 2D Bento pastel storage blocks (D1-PastelMist geometry: 1.42fr : 1fr, 292px tall).
+		// 2D borderless Bento pastel storage blocks.
 		bentoH := opts.Height
 		if bentoH <= 0 {
-			bentoH = 292
+			bentoH = 264
 		}
 		// Never let the flexible middle tier shrink below its content (title + bytes + meta).
 		if minH := bentoMinHeight(len(ranked)); bentoH < minH {
 			bentoH = minH
 		}
-		bento := ui.Row(c.Key(canvasKey)).FillWidth().MinWidth(0).Height(bentoH).Gap(theme.Space10).AlignItems(ui.Stretch)
+		bento := ui.Row(c.Key(canvasKey)).FillWidth().MinWidth(0).Height(bentoH).Gap(theme.Space8).AlignItems(ui.Stretch)
 		if opts.CanvasProbeID != "" {
 			Probe(bento, opts.CanvasProbeID)
 		}
@@ -176,21 +176,20 @@ func RenderStorageTreemap(
 				return
 			}
 
-			// Left column (1.42fr): #1 largest category hero tile.
-			// 1.25fr keeps the right column wide enough that 3 compact tiles still fit "1023 KiB".
+			// Left column (1.25fr): #1 largest category hero tile.
 			ui.Column(c).Grow(125).Basis(0).MinWidth(0).FillHeight().Children(func() {
 				renderBentoTile(c, ranked[0], totalBytes, selectedID, tilePrefix, bentoTierHero, selectID)
 			})
 
-			// Right column (1fr): stacked tiers (#2 top 108px, #3-#4 flex middle, #5-#7 bottom 68px).
+			// Right column (1fr): stacked tiers (#2 top 94px, #3-#4 flex middle, #5-#7 bottom 60px).
 			rest := ranked[1:]
-			ui.Column(c).Grow(100).Basis(0).MinWidth(0).FillHeight().Gap(theme.Space10).Children(func() {
+			ui.Column(c).Grow(100).Basis(0).MinWidth(0).FillHeight().Gap(theme.Space8).Children(func() {
 				if len(rest) == 1 {
 					renderBentoTile(c, rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
 					return
 				}
 
-				ui.Row(c).FillWidth().MinWidth(0).Height(108).Shrink(0).Children(func() {
+				ui.Row(c).FillWidth().MinWidth(0).Height(bentoSecondaryH).Shrink(0).Children(func() {
 					renderBentoTile(c, rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
 				})
 
@@ -199,7 +198,7 @@ func RenderStorageTreemap(
 				bot := rest[midEnd:]
 
 				if len(mid) > 0 {
-					ui.Row(c).FillWidth().MinWidth(0).Grow(1).MinHeight(bentoMediumMinH).Gap(theme.Space10).AlignItems(ui.Stretch).Children(func() {
+					ui.Row(c).FillWidth().MinWidth(0).Grow(1).MinHeight(bentoMediumMinH).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
 						for _, it := range mid {
 							item := it
 							ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
@@ -212,7 +211,7 @@ func RenderStorageTreemap(
 				// Compact tiles wrap into rows of at most 3 equal-width tiles so they never get squeezed.
 				for start := 0; start < len(bot); start += bentoCompactPerRow {
 					row := bot[start:min(start+bentoCompactPerRow, len(bot))]
-					ui.Row(c).FillWidth().MinWidth(0).Height(bentoCompactH).Shrink(0).Gap(theme.Space10).AlignItems(ui.Stretch).Children(func() {
+					ui.Row(c).FillWidth().MinWidth(0).Height(bentoCompactH).Shrink(0).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
 						for _, it := range row {
 							item := it
 							ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
@@ -228,10 +227,8 @@ func RenderStorageTreemap(
 			})
 		})
 
-		// Synchronized pastel-tinted inline breakdown section (no bottom pill tags).
-		ui.Column(c.Key(detailKey)).FillWidth().MinWidth(0).
-			Padding(theme.Space16, 0, 0, 0).Gap(theme.Space10).
-			BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).Children(func() {
+		// Borderless synchronized breakdown section separated by whitespace alone.
+		ui.Column(c.Key(detailKey)).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
 			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
 					dot := ui.Box(c).Size(theme.Space8, theme.Space8).Shrink(0).Radius(theme.RadiusPill)
@@ -240,19 +237,22 @@ func RenderStorageTreemap(
 						FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
 					meta := active.Detail
 					if meta != "" {
-						ui.Text(c, meta).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, meta).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					}
 				})
-				ui.Row(c).Gap(theme.Space8).Shrink(0).AlignItems(ui.Center).Children(func() {
+				ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 					if active.FileCount > 0 {
-						ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-							MetaBadge(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount))
-						})
+						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount)).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 					}
-					ui.Text(c, fmt.Sprintf("%s (%s)", FormatBytesIEC(active.Bytes), FormatPercent(active.Bytes, totalBytes))).
+					ui.Text(c, FormatBytesIEC(active.Bytes)).
 						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
+					ui.Text(c, FormatPercent(active.Bytes, totalBytes)).
+						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 				})
 			})
 
@@ -279,7 +279,7 @@ func RenderStorageTreemap(
 
 			var shownBytes uint64
 			var shownCount int
-			ui.Column(c.Key(detailKey + "-entries")).FillWidth().MinWidth(0).Height(listH).Shrink(0).Gap(theme.Space6).Children(func() {
+			ui.Column(c.Key(detailKey + "-entries")).FillWidth().MinWidth(0).Height(listH).Shrink(0).Gap(theme.Space2).Children(func() {
 				for i, ent := range active.Entries {
 					e := ent
 					shownBytes += e.Bytes
@@ -299,8 +299,8 @@ func RenderStorageTreemap(
 					ratio := float32(0)
 					if maxEntryBytes > 0 && e.Bytes > 0 {
 						ratio = float32(e.Bytes) / float32(maxEntryBytes)
-						if ratio < 0.04 {
-							ratio = 0.04
+						if ratio < 0.06 {
+							ratio = 0.06
 						}
 						if ratio > 1 {
 							ratio = 1
@@ -308,34 +308,38 @@ func RenderStorageTreemap(
 					}
 
 					row := ui.Row(c.Key(fmt.Sprintf("%s-ent-%d", detailKey, i))).FillWidth().MinWidth(0).
-						Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space12).
-						Radius(theme.RadiusSM).Background(pal.Sidebar).
+						Height(theme.HeightCompact).Gap(theme.Space12).
+						Radius(theme.RadiusSM).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween)
-					if ratio > 0 {
-						rCopy := ratio
-						barColor := activeTC.BarBG
-						row.Draw(func(p *ui.Painter, bounds ui.Rect) {
-							w := bounds.W * rCopy
-							if w >= 2 {
-								p.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: w, H: bounds.H}, barColor, theme.RadiusSM)
-							}
-						})
+					if row.Hovered() {
+						row.Background(pal.Hover)
 					}
 					row.Children(func() {
 						nameEl := ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						WrappedTooltip(c, nameEl, tip)
-						ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
+						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
 							if e.Count > 1 {
-								ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-									MetaBadge(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count))
-								})
+								ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count)).
+									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							}
-							ui.Text(c, FormatBytesIEC(e.Bytes)).
-								Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).Shrink(0).SingleLine()
-							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-								MetaBadge(c, FormatPercent(e.Bytes, active.Bytes))
+							const barTrackW float32 = 56
+							ui.Row(c).Size(barTrackW, theme.Space4).Radius(theme.RadiusPill).Background(pal.Hover).Shrink(0).Children(func() {
+								if ratio > 0 {
+									fillW := max(float32(3), barTrackW*ratio)
+									ui.Box(c).Size(fillW, theme.Space4).Radius(theme.RadiusPill).Background(activeTC.Dot)
+								}
+							})
+							ui.Row(c).Width(68).Justify(ui.End).Shrink(0).Children(func() {
+								ui.Text(c, FormatBytesIEC(e.Bytes)).
+									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(pal.Text).Shrink(0).SingleLine()
+							})
+							ui.Row(c).Width(42).Justify(ui.End).Shrink(0).Children(func() {
+								ui.Text(c, FormatPercent(e.Bytes, active.Bytes)).
+									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							})
 						})
 					})
@@ -352,16 +356,20 @@ func RenderStorageTreemap(
 						remLabel = fmt.Sprintf(theme.Tr("其余 %d 个文件", "%d other files"), remFiles)
 					}
 					ui.Row(c.Key(detailKey+"-ent-rest")).FillWidth().MinWidth(0).
-						Padding(theme.Space4, theme.Space10, 0, theme.Space10).Gap(theme.Space12).
+						Height(theme.HeightChrome).Gap(theme.Space12).
 						AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(c, remLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine()
-						ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, FormatBytesIEC(remBytes)).
-								Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).Shrink(0).SingleLine()
-							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-								MetaBadge(c, FormatPercent(remBytes, active.Bytes))
+						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
+							ui.Row(c).Width(68).Justify(ui.End).Shrink(0).Children(func() {
+								ui.Text(c, FormatBytesIEC(remBytes)).
+									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+							})
+							ui.Row(c).Width(42).Justify(ui.End).Shrink(0).Children(func() {
+								ui.Text(c, FormatPercent(remBytes, active.Bytes)).
+									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
 							})
 						})
 					})
@@ -377,7 +385,7 @@ func renderTreemapSummaryHeader(c *ui.Context, sum *TreemapSummary) {
 		AlignItems(ui.End).Justify(ui.SpaceBetween).Wrap().Children(func() {
 		ui.Column(c).Gap(theme.Space2).MinWidth(0).Children(func() {
 			if strings.TrimSpace(sum.TotalLabel) != "" {
-				ui.Text(c, sum.TotalLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				ui.Text(c, sum.TotalLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).SingleLine()
 			}
 			ui.Row(c).Gap(theme.Space10).AlignItems(ui.Baseline).Children(func() {
@@ -392,12 +400,9 @@ func renderTreemapSummaryHeader(c *ui.Context, sum *TreemapSummary) {
 
 		if len(sum.Metrics) > 0 {
 			ui.Row(c).Gap(theme.Space20).AlignItems(ui.Center).Wrap().Children(func() {
-				for i, m := range sum.Metrics {
-					if i > 0 {
-						ui.Box(c).Size(1, theme.HeightCompact).Background(pal.Hairline)
-					}
+				for _, m := range sum.Metrics {
 					ui.Column(c).Gap(theme.Space2).AlignItems(ui.End).Children(func() {
-						ui.Text(c, m.Label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						ui.Text(c, m.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(pal.TextSecondary).SingleLine()
 						ui.Text(c, m.Value).Font("monospace").FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
@@ -414,7 +419,7 @@ func treemapDetailListHeight(it TreemapItem) float32 {
 		return theme.LineSmall
 	}
 	n := len(it.Entries)
-	h := float32(n)*theme.HeightControl + float32(n-1)*theme.Space6
+	h := float32(n)*theme.HeightCompact + float32(n-1)*theme.Space2
 	var shownBytes uint64
 	shownCount := 0
 	for _, e := range it.Entries {
@@ -422,30 +427,31 @@ func treemapDetailListHeight(it TreemapItem) float32 {
 		shownCount += max(e.Count, 1)
 	}
 	if it.FileCount > shownCount || it.Bytes > shownBytes {
-		h += theme.Space6 + theme.Space4 + max(theme.LineMeta, theme.KeycapHeight)
+		h += theme.Space2 + theme.HeightChrome
 	}
 	return h
 }
 
 type bentoTier int
 
-// bentoMediumMinH is the smallest height a medium tile needs: padding + title + bytes + meta.
 const (
-	bentoCompactH      float32 = 68
+	bentoSecondaryH    float32 = 94
+	bentoCompactH      float32 = 60
 	bentoCompactPerRow         = 3
 )
 
-const bentoMediumMinH = 2*theme.Space12 + theme.LineBody + theme.LineBody + theme.Space2 + max(theme.LineMeta, theme.KeycapHeight)
+// bentoMediumMinH is the smallest height a medium tile needs: padding + title + bytes + meta.
+const bentoMediumMinH = 2*theme.Space10 + theme.LineBody + theme.LineBody + theme.Space2 + theme.LineSmall
 
 // bentoMinHeight returns the minimum Bento height so no tier overflows its tile.
 func bentoMinHeight(n int) float32 {
 	if n <= 2 {
 		return 0
 	}
-	h := float32(108) + theme.Space10 + bentoMediumMinH
+	h := bentoSecondaryH + theme.Space8 + bentoMediumMinH
 	if n > 4 {
 		rows := (n - 4 + bentoCompactPerRow - 1) / bentoCompactPerRow
-		h += float32(rows) * (theme.Space10 + bentoCompactH)
+		h += float32(rows) * (theme.Space8 + bentoCompactH)
 	}
 	return h
 }
@@ -471,46 +477,50 @@ func renderBentoTile(
 	isSelected := item.ID == selectedID
 	tileID := tilePrefix + item.ID
 
-	padY, padX := theme.Space16, theme.Space16
+	padY, padX := theme.Space12, theme.Space16
 	switch tier {
 	case bentoTierHero:
-		padY, padX = theme.Space20, theme.Space20
+		padY, padX = theme.Space16, theme.Space16
 	case bentoTierSecondary:
 		padY, padX = theme.Space12, theme.Space16
 	case bentoTierMedium:
-		padY, padX = theme.Space12, theme.Space12
+		padY, padX = theme.Space10, theme.Space12
 	case bentoTierCompact:
-		padY, padX = theme.Space10, theme.Space10
+		padY, padX = theme.Space8, theme.Space10
 	}
 
 	btn := ui.ButtonBase(c.Key(tileID)).FillWidth().FillHeight().MinWidth(0).
-		Padding(padY, padX, padY, padX).Radius(theme.RadiusLG).Clip().
+		Padding(padY, padX, padY, padX).Radius(theme.RadiusMD).Clip().
 		Cursor(ui.CursorPointer).Label(item.Label)
 
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
 
 	bg := tc.BG
-	bd := tc.Border
 	if isSelected || pressed || hovered {
 		bg = tc.HotBG
-		bd = tc.HotBorder
 	}
 
-	AnimateSurfaceColors(btn, bg, bd, true)
-	if isSelected {
-		btn.Border(1.5, bd)
-	}
+	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	TactileCard(btn, hovered, pressed, isSelected, false)
 	Probe(btn, tileID)
+
+	renderTileTitle := func(fontSize, lineHeight float32) {
+		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Text(c, item.Label).FontSize(fontSize).FixedLineHeight(lineHeight).
+				FontWeight(theme.WeightControl).TextColor(tc.TitleText).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			if isSelected {
+				ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(tc.Dot)
+			}
+		})
+	}
 
 	btn.Children(func() {
 		ui.Column(c).FillWidth().FillHeight().MinWidth(0).Justify(ui.SpaceBetween).Children(func() {
 			switch tier {
 			case bentoTierHero:
 				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-					ui.Text(c, item.Label).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
+					renderTileTitle(theme.FontTitle, theme.LineTitle)
 					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
 						FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
 						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
@@ -520,14 +530,13 @@ func renderBentoTile(
 				})
 				if item.FileCount > 0 {
 					ui.Text(c, fmt.Sprintf(theme.Tr("%d 个文件", "%d files"), item.FileCount)).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						TextColor(tc.SubText).SingleLine()
 				}
 
 			case bentoTierSecondary:
 				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
-					ui.Text(c, item.Label).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
+					renderTileTitle(theme.FontTitle, theme.LineTitle)
 					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
 						FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
 						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
@@ -538,42 +547,31 @@ func renderBentoTile(
 						TextColor(tc.SubText).SingleLine()
 					if item.FileCount > 0 {
 						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 							TextColor(tc.SubText).SingleLine()
 					}
 				})
 
 			case bentoTierMedium:
-				ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
+				renderTileTitle(theme.FontBody, theme.LineBody)
 				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
 					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
 						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
-					showCount := item.FileCount > 0
-					glassMode := theme.GlassShellEnabled()
-					if !glassMode {
-						btnW := btn.Bounds().W
-						showCount = showCount && (btnW == 0 || btnW >= 140)
-					}
 					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 						ui.Text(c, FormatPercent(item.Bytes, totalBytes)).Font("monospace").
 							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 							TextColor(tc.SubText).Shrink(0).SingleLine()
-						if showCount {
-							label := fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)
-							if glassMode {
-								MetaBadge(c, label)
-							} else {
-								ui.Row(c).Shrink(0).Children(func() { MetaBadge(c, label) })
-							}
+						if item.FileCount > 0 {
+							ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
+								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+								TextColor(tc.SubText).Shrink(0).SingleLine()
 						}
 					})
 				})
 
 			case bentoTierCompact:
-				ui.Text(c, item.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
+				renderTileTitle(theme.FontSmall, theme.LineSmall)
 				ui.Text(c, formatBytesCompact(item.Bytes)).Font("monospace").
 					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 					TextColor(tc.SubText).SingleLine().Ellipsis("…")

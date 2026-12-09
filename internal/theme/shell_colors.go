@@ -489,52 +489,52 @@ func (p Palette) PerfTileColors(id string) PerfTileColors {
 		switch id {
 		case "assets":
 			return PerfTileColors{
-				BG: ui.Hex("#1e2b26"), HotBG: ui.Hex("#24362f"),
+				BG: ui.Hex("#1f3029"), HotBG: ui.Hex("#284036"),
 				Border: ui.Hex("#2d433a"), HotBorder: ui.Hex("#5da685"),
 				BarBG: ui.Hex("#23342d"), Dot: ui.Hex("#5da685"),
-				TitleText: ui.Hex("#d9ece3"), SubText: ui.Hex("#99bba9"),
+				TitleText: ui.Hex("#dceee5"), SubText: ui.Hex("#99bba9"),
 			}
 		case "config":
 			return PerfTileColors{
-				BG: ui.Hex("#1e2636"), HotBG: ui.Hex("#253147"),
+				BG: ui.Hex("#202a3c"), HotBG: ui.Hex("#293954"),
 				Border: ui.Hex("#2e3e5c"), HotBorder: ui.Hex("#779de8"),
 				BarBG: ui.Hex("#232f44"), Dot: ui.Hex("#779de8"),
-				TitleText: ui.Hex("#dce6f9"), SubText: ui.Hex("#9bb0d4"),
+				TitleText: ui.Hex("#e0e9fa"), SubText: ui.Hex("#9bb0d4"),
 			}
 		case "notes":
 			return PerfTileColors{
-				BG: ui.Hex("#252436"), HotBG: ui.Hex("#2e2d45"),
+				BG: ui.Hex("#27263a"), HotBG: ui.Hex("#33314f"),
 				Border: ui.Hex("#3b3959"), HotBorder: ui.Hex("#8e87d4"),
 				BarBG: ui.Hex("#2b2a40"), Dot: ui.Hex("#8e87d4"),
-				TitleText: ui.Hex("#e3e1f7"), SubText: ui.Hex("#aba7cf"),
+				TitleText: ui.Hex("#e5e3f8"), SubText: ui.Hex("#aba7cf"),
 			}
 		case "history":
 			return PerfTileColors{
-				BG: ui.Hex("#2c2233"), HotBG: ui.Hex("#382a42"),
+				BG: ui.Hex("#2f2438"), HotBG: ui.Hex("#3f2f4d"),
 				Border: ui.Hex("#4a3757"), HotBorder: ui.Hex("#b585cf"),
 				BarBG: ui.Hex("#33273d"), Dot: ui.Hex("#b585cf"),
-				TitleText: ui.Hex("#eedef5"), SubText: ui.Hex("#be9fcc"),
+				TitleText: ui.Hex("#efe0f6"), SubText: ui.Hex("#be9fcc"),
 			}
 		case "recovery":
 			return PerfTileColors{
-				BG: ui.Hex("#1d2b2e"), HotBG: ui.Hex("#24373b"),
+				BG: ui.Hex("#1f2f33"), HotBG: ui.Hex("#284046"),
 				Border: ui.Hex("#2f474d"), HotBorder: ui.Hex("#6db0bd"),
 				BarBG: ui.Hex("#223337"), Dot: ui.Hex("#6db0bd"),
-				TitleText: ui.Hex("#d9eef2"), SubText: ui.Hex("#99bec4"),
+				TitleText: ui.Hex("#dcf0f4"), SubText: ui.Hex("#99bec4"),
 			}
 		case "logs":
 			return PerfTileColors{
-				BG: ui.Hex("#322222"), HotBG: ui.Hex("#402a2a"),
+				BG: ui.Hex("#352424"), HotBG: ui.Hex("#472f2f"),
 				Border: ui.Hex("#543838"), HotBorder: ui.Hex("#d98480"),
 				BarBG: ui.Hex("#3b2727"), Dot: ui.Hex("#d98480"),
-				TitleText: ui.Hex("#f5dedd"), SubText: ui.Hex("#cca09e"),
+				TitleText: ui.Hex("#f6e0df"), SubText: ui.Hex("#cca09e"),
 			}
 		case "ai_sessions":
 			return PerfTileColors{
-				BG: ui.Hex("#31281d"), HotBG: ui.Hex("#3e3223"),
+				BG: ui.Hex("#352b1f"), HotBG: ui.Hex("#463827"),
 				Border: ui.Hex("#52422d"), HotBorder: ui.Hex("#d9a45b"),
 				BarBG: ui.Hex("#392e21"), Dot: ui.Hex("#d9a45b"),
-				TitleText: ui.Hex("#f5e7d3"), SubText: ui.Hex("#ccb391"),
+				TitleText: ui.Hex("#f6e9d6"), SubText: ui.Hex("#ccb391"),
 			}
 		default:
 			return PerfTileColors{
@@ -549,49 +549,49 @@ func (p Palette) PerfTileColors(id string) PerfTileColors {
 	switch id {
 	case "assets":
 		return PerfTileColors{
-			BG: ui.Hex("#eef6f2"), HotBG: ui.Hex("#e1f0e8"),
+			BG: ui.Hex("#edf5f1"), HotBG: ui.Hex("#dbede3"),
 			Border: ui.Hex("#cfe2d7"), HotBorder: ui.Hex("#5da685"),
 			BarBG: ui.Hex("#e2f1e9"), Dot: ui.Hex("#5da685"),
 			TitleText: ui.Hex("#1f332a"), SubText: ui.Hex("#436154"),
 		}
 	case "config":
 		return PerfTileColors{
-			BG: ui.Hex("#eef3fb"), HotBG: ui.Hex("#e0eaf9"),
+			BG: ui.Hex("#edf2fa"), HotBG: ui.Hex("#dae6f8"),
 			Border: ui.Hex("#cddcf2"), HotBorder: ui.Hex("#547dd0"),
 			BarBG: ui.Hex("#e3ecfa"), Dot: ui.Hex("#547dd0"),
 			TitleText: ui.Hex("#202d45"), SubText: ui.Hex("#45597d"),
 		}
 	case "notes":
 		return PerfTileColors{
-			BG: ui.Hex("#f2f1fb"), HotBG: ui.Hex("#e6e4f8"),
+			BG: ui.Hex("#f1f0fa"), HotBG: ui.Hex("#e1def7"),
 			Border: ui.Hex("#d8d5f0"), HotBorder: ui.Hex("#7068ba"),
 			BarBG: ui.Hex("#e9e7f8"), Dot: ui.Hex("#7068ba"),
 			TitleText: ui.Hex("#2b2847"), SubText: ui.Hex("#54507a"),
 		}
 	case "history":
 		return PerfTileColors{
-			BG: ui.Hex("#f7f0fa"), HotBG: ui.Hex("#eee1f5"),
+			BG: ui.Hex("#f6eff9"), HotBG: ui.Hex("#eadbf3"),
 			Border: ui.Hex("#e0cce9"), HotBorder: ui.Hex("#9c6ab5"),
 			BarBG: ui.Hex("#efe4f5"), Dot: ui.Hex("#9c6ab5"),
 			TitleText: ui.Hex("#3a2444"), SubText: ui.Hex("#684b76"),
 		}
 	case "recovery":
 		return PerfTileColors{
-			BG: ui.Hex("#eef6f7"), HotBG: ui.Hex("#e0eff1"),
+			BG: ui.Hex("#edf5f6"), HotBG: ui.Hex("#daecef"),
 			Border: ui.Hex("#cce1e5"), HotBorder: ui.Hex("#5596a3"),
 			BarBG: ui.Hex("#e2f0f2"), Dot: ui.Hex("#5596a3"),
 			TitleText: ui.Hex("#1f3539"), SubText: ui.Hex("#466368"),
 		}
 	case "logs":
 		return PerfTileColors{
-			BG: ui.Hex("#fcf1f0"), HotBG: ui.Hex("#f8e3e1"),
+			BG: ui.Hex("#fbf0ef"), HotBG: ui.Hex("#f6dedc"),
 			Border: ui.Hex("#ecd0cd"), HotBorder: ui.Hex("#c8706c"),
 			BarBG: ui.Hex("#f7e5e3"), Dot: ui.Hex("#c8706c"),
 			TitleText: ui.Hex("#442424"), SubText: ui.Hex("#744949"),
 		}
 	case "ai_sessions":
 		return PerfTileColors{
-			BG: ui.Hex("#fcf5ec"), HotBG: ui.Hex("#f6e9d6"),
+			BG: ui.Hex("#fbf4eb"), HotBG: ui.Hex("#f4e4cd"),
 			Border: ui.Hex("#ebd7ba"), HotBorder: ui.Hex("#c68e47"),
 			BarBG: ui.Hex("#f6ebd9"), Dot: ui.Hex("#c68e47"),
 			TitleText: ui.Hex("#42301b"), SubText: ui.Hex("#72593b"),
