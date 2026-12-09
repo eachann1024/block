@@ -41,8 +41,8 @@ func (w *Workspace) feedbackPanelWidth() float32 {
 	return ClampChatWidth(w.feedbackPanelW)
 }
 
-func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGap(c, "docked-feedback-slot", open, width, gap, true, func() {
+func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, width, gap, true, false, handoff, func() {
 		pal := theme.Ocean()
 		pw := w.feedbackPanelWidth()
 		w.mu.RLock()

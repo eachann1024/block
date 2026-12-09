@@ -29,7 +29,22 @@ func DockPanelGap(c *ui.Context, key string, open bool, width, gap float32, from
 // and the slot mounts already open (such as returning from fullscreen AI), it
 // appears at full width immediately instead of sliding in from zero.
 func DockPanelGapSnap(c *ui.Context, key string, open bool, width, gap float32, fromRight, snapMount bool, content func()) float32 {
-	return DockPanelSnap(c, key, open, width+gap, fromRight, snapMount, func() {
+	return DockPanelGapHandoff(c, key, open, width, gap, fromRight, snapMount, DockHandoff{}, content)
+}
+
+// DockHandoff describes one panel taking over a dock from another in the same
+// frame (AI to feedback, say). Slots sharing a dock all get the same value:
+// the leaving slot drops to nothing at once and the arriving one starts from
+// From, the progress the dock had last frame, so the dock keeps its width
+// instead of one panel closing while the other opens.
+type DockHandoff struct {
+	Active bool
+	From   float32
+}
+
+// DockPanelGapHandoff is DockPanelGapSnap for slots that share one dock.
+func DockPanelGapHandoff(c *ui.Context, key string, open bool, width, gap float32, fromRight, snapMount bool, handoff DockHandoff, content func()) float32 {
+	return DockPanelHandoff(c, key, open, width+gap, fromRight, snapMount, handoff, func() {
 		row := ui.Row(c.Key(key + "-gap")).Shrink(0).FillHeight()
 		if fromRight {
 			row.Padding(0, 0, 0, gap)
@@ -47,11 +62,26 @@ func DockPanel(c *ui.Context, key string, open bool, width float32, fromRight bo
 // DockPanelSnap is DockPanel with an optional snapMount flag to mount open at
 // full width immediately without a slide-in animation.
 func DockPanelSnap(c *ui.Context, key string, open bool, width float32, fromRight, snapMount bool, content func()) float32 {
+	return DockPanelHandoff(c, key, open, width, fromRight, snapMount, DockHandoff{}, content)
+}
+
+// DockPanelHandoff is DockPanelSnap for slots that share one dock.
+func DockPanelHandoff(c *ui.Context, key string, open bool, width float32, fromRight, snapMount bool, handoff DockHandoff, content func()) float32 {
 	target := float32(0)
 	if open {
 		target = 1
 	}
 	slot := ui.Row(c.Key(key)).Shrink(0).FillHeight()
+	if handoff.Active {
+		from := float32(0)
+		if open {
+			from = min(max(handoff.From, 0), 1)
+		}
+		if seen := ui.Local(slot, "dockSeen", func() bool { return false }); seen != nil {
+			*seen = true
+		}
+		slot.Jump("dockOpen", from)
+	}
 	p, entering := dockReveal(c, slot, open, snapMount)
 	if p < 0 {
 		p = 0

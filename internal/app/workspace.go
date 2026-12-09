@@ -66,6 +66,7 @@ type Workspace struct {
 	pluginChordTaker       func(mods ui.Modifiers, key ui.Key) bool
 	chatDockP              float32 // docked AI slot reveal progress last frame; render goroutine only
 	feedbackDockOpen       bool    // feedback owned the right dock last frame; render goroutine only
+	chatDockOwner          int     // who filled the right dock last frame (0 none, 1 AI, 2 plugin, 3 feedback); render goroutine only
 	feedbackPanelW         float32
 	zoomPct                int
 	appZoomPct             int
@@ -8470,6 +8471,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						feedbackOpen := !aiOpen && !pluginPanelOpen && w.modals.IsFeedbackOpen()
+						// One panel replacing another in the right dock hands the dock
+						// over in place instead of closing and opening side by side.
+						dockOwner := 0
+						switch {
+						case !layout.ChatDocked:
+						case aiOpen:
+							dockOwner = 1
+						case pluginPanelOpen:
+							dockOwner = 2
+						case feedbackOpen:
+							dockOwner = 3
+						}
+						dockHandoff := blockui.DockHandoff{
+							Active: dockOwner != 0 && w.chatDockOwner != 0 && dockOwner != w.chatDockOwner,
+							From:   w.chatDockP,
+						}
+						w.chatDockOwner = dockOwner
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
@@ -8666,7 +8684,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
 									RenderGlassTitlebarOverlay(c, tbProps)
 								} else {
-									w.chatDockP = blockui.DockPanelSnap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, func() {
+									w.chatDockP = blockui.DockPanelHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
 										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
 											Transition(blockui.AIDockMorphTransition()).Children(func() {
 											chatW := w.ai.PanelWidth()
@@ -8680,9 +8698,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										})
 									})
 									if w.pluginUI != nil {
-										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
+										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
 									}
-									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, nil))
+									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
 								}
 							})
 						})
@@ -8690,7 +8708,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						// In Liquid Glass mode, docked AI and plugin panels float as independent
 						// 18px glass slabs beside the solid paper card.
 						if glassShell {
-							w.chatDockP = blockui.DockPanelGapSnap(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, func() {
+							w.chatDockP = blockui.DockPanelGapHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, dockHandoff, func() {
 								chatW := w.ai.PanelWidth()
 								maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
 								if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
@@ -8708,11 +8726,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								})
 							})
 							if w.pluginUI != nil {
-								pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
+								pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
 									func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 								w.chatDockP = max(w.chatDockP, pluginP)
 							}
-							feedbackP := w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap,
+							feedbackP := w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
 								func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 							w.chatDockP = max(w.chatDockP, feedbackP)
 						}

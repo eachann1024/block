@@ -141,8 +141,8 @@ type pluginPanelScrollKey struct{}
 // renderDockedPanel must run every frame, open or not, so the shared dock
 // motion animates a plugin panel opened or closed through the plugin API;
 // wrap styles its surface (the glass slab) inside the moving slot.
-func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGap(c, "docked-plugin-slot", open, width, gap, true, func() {
+func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	return blockui.DockPanelGapHandoff(c, "docked-plugin-slot", open, width, gap, true, false, handoff, func() {
 		ref := h.currentOrClosingPanel()
 		if ref == nil {
 			return
