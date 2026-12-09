@@ -379,6 +379,22 @@ func (c *Controller) RequestPasteInstall(raw string, onInstalled func(pluginID s
 	}, wrapped, onError)
 }
 
+// EnqueueExternalPermissionPrompt queues a native permission confirmation card
+// for a plugin staged outside the Store UI (e.g. local MCP or apps-dev watch).
+func (c *Controller) EnqueueExternalPermissionPrompt(staged *plugins.StagedPlugin, sourceChanged bool, onInstalled func(pluginID string)) {
+	if c == nil || staged == nil {
+		if staged != nil {
+			staged.Cleanup()
+		}
+		return
+	}
+	prompt := buildStagedPermissionPrompt(staged, sourceChanged, c.wrapOnInstalled(onInstalled))
+	if len(prompt.requested) == 0 && !prompt.sourceChanged && len(prompt.allNext) > 0 {
+		prompt.requested = prompt.allNext
+	}
+	c.enqueuePermissionPrompt(prompt)
+}
+
 func (c *Controller) enqueuePermissionPrompt(prompt pendingPermissionPrompt) {
 	if len(prompt.requested) == 0 && !prompt.sourceChanged {
 		if prompt.staged != nil {

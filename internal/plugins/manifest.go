@@ -1003,12 +1003,13 @@ func normalizeLenientContributes(contrib map[string]any, warnings *[]string) {
 			}
 			prefix := fmt.Sprintf("contributes.%s[%d]", listKey, i)
 			normalizeLocalizedField(item, "title", prefix+".title", warnings)
+			normalizeLocalizedField(item, "name", prefix+".name", warnings)
 			normalizeLocalizedField(item, "tooltip", prefix+".tooltip", warnings)
 			normalizeLocalizedField(item, "text", prefix+".text", warnings)
 			normalizeLocalizedField(item, "empty_placeholder", prefix+".empty_placeholder", warnings)
 
 			switch listKey {
-			case "titlebar_buttons", "panels", "sidebar_sections", "file_badges", "backdrops":
+			case "titlebar_buttons", "panels", "sidebar_sections", "file_badges", "backdrops", "menubar_items":
 				if needsDefaultIconMap(item["icon"]) {
 					item["icon"] = defaultIconMap()
 					*warnings = append(*warnings, prefix+".icon missing; assigned default two-tone icon")

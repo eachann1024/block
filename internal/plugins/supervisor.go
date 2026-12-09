@@ -138,11 +138,13 @@ type SupervisorConfig struct {
 	IsOnline             func() bool
 	ReportStoreError     func(pluginID, route, kind string)
 	// UI lets plugins drive host UI (toasts, dialogs, panels, editor).
-	UI            UIHost
-	System        SystemHost
-	AI            AIHost
-	OnStageChange func(stage *ActiveStage)
-	OnStageEmit   func(ev StageEvent)
+	UI                    UIHost
+	System                SystemHost
+	AI                    AIHost
+	OnStageChange         func(stage *ActiveStage)
+	OnStageEmit           func(ev StageEvent)
+	OnPermissionPrompt    func(staged *StagedPlugin, sourceChanged bool, onInstalled func(pluginID string))
+	OnPluginAutoInstalled func(pluginID string, openSettings bool)
 }
 
 // Supervisor coordinates StoreManager, lazy plugin Runtime subprocesses, async form actions,
@@ -215,13 +217,14 @@ type Supervisor struct {
 	storeErr           string
 	storeNotice        string
 
-	devMu          sync.Mutex
-	devPlugins     []DevPlugin
-	devSyncRunning bool
-	devSyncPending bool
-	devSyncInstall bool
-	devRetryCount  int
-	devRetryTimer  *time.Timer
+	devMu             sync.Mutex
+	devPlugins        []DevPlugin
+	devSyncRunning    bool
+	devSyncPending    bool
+	devSyncInstall    bool
+	devRetryCount     int
+	devRetryTimer     *time.Timer
+	devPromptedHashes map[string]string
 
 	webViewErrMu  sync.Mutex
 	webViewErrors map[string][]webViewErrorEntry
@@ -1167,6 +1170,7 @@ func shouldAutoWarmupPlugin(m Manifest) bool {
 		len(m.Contributes.SidebarSections) > 0 ||
 		len(m.Contributes.FileBadges) > 0 ||
 		len(m.Contributes.FileIcons) > 0 ||
+		len(m.Contributes.IgnoredDirs) > 0 ||
 		len(m.Contributes.StatusItems) > 0 ||
 		len(m.Contributes.TitlebarButtons) > 0 ||
 		len(m.Contributes.MenubarItems) > 0 {
@@ -1188,6 +1192,7 @@ func needsTransientUISync(m Manifest) bool {
 		len(m.Contributes.SidebarSections) > 0 ||
 		len(m.Contributes.FileBadges) > 0 ||
 		len(m.Contributes.FileIcons) > 0 ||
+		len(m.Contributes.IgnoredDirs) > 0 ||
 		len(m.Contributes.TitlebarButtons) > 0
 }
 

@@ -41,7 +41,7 @@
 - **块级编辑体验**：支持列清单、插表格（表头列、对齐与单元格着色）、按住把手整段拖动与章节折叠。
 - **桌面速记小窗与旧稿找回**：快捷键（`⌥N` / `Alt+N`）呼出 3 张独立桌面速记便签并一键存为正式笔记；每次改稿自动本地留底，支持对照版本记录找回。
 - **AI 对照改稿**：内置行内 AI 助理、侧栏变更计划审阅与全屏 AI 对话，删改先看对比、点确认才写入正文；支持内置 API 及直连本机 Claude Code、Codex、Antigravity、pi、dsh、Cursor、Copilot、OpenCode、CodeBuddy、Kimi Code、Qwen Code。
-- **12 款浅深色纸面导出**：内置浅色 6 款与深色 6 款独立纸面，支持整篇或选中段落导出 PNG 长图、PDF、Word、HTML 与 Markdown。
+- **13 款浅深色纸面导出**：内置浅色 7 款与深色 6 款独立纸面，支持整篇或选中段落导出 PNG 长图、PDF、Word、HTML 与 Markdown。
 
 ## 与常见笔记软件的差异
 
@@ -79,6 +79,6 @@
 开发者与 AI 入口：
 
 - **文档中心**：[https://docs.block.cooool.top/zh/](https://docs.block.cooool.top/zh/)
-- **插件开发指南（6 章节）**：[https://docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/)
+- **模块化插件开发文档体系（1+5+3）**：[https://docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/)
 - **AI 全量单文件规范**：[https://docs.block.cooool.top/zh/plugin-dev-for-ai.md](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md)
 - **Agent 索引（llms.txt）**：[docs.block.cooool.top/zh/llms.txt](https://docs.block.cooool.top/zh/llms.txt) · [block.cooool.top/llms.txt](https://block.cooool.top/llms.txt) · [block.cooool.top/llms-full.txt](https://block.cooool.top/llms-full.txt)

@@ -965,8 +965,10 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 			}
 		}
 	}
-	if err := c.validateMenubarItems(); err != nil {
-		return warnings, err
+	if mw, err := c.validateMenubarItemsWithOptions(opts); err != nil {
+		return append(warnings, mw...), err
+	} else if len(mw) > 0 {
+		warnings = append(warnings, mw...)
 	}
 	for _, d := range c.Dialogs {
 		if err := id("dialogs", d.ID); err != nil {
@@ -988,7 +990,11 @@ func (m *Manifest) validateContributesWithOptions(opts ValidateOptions) ([]strin
 		if err := id("languages", l.ID); err != nil {
 			return warnings, err
 		}
-		if err := validateLanguageContrib(l); err != nil {
+		lw, err := validateLanguageContribWithOptions(l, opts)
+		if len(lw) > 0 {
+			warnings = append(warnings, lw...)
+		}
+		if err != nil {
 			return warnings, err
 		}
 	}
@@ -2403,7 +2409,7 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 	loc := s.Locale()
 	var out []ResolvedBlockDecorator
 	for _, a := range s.enabledContribs() {
-		if !a.Manifest.HasDeclaredPermission(PermUIAppearance) && !a.Manifest.HasDeclaredPermission(PermEditorEdit) {
+		if !a.Manifest.HasPermission(PermUIAppearance) && !a.Manifest.HasPermission(PermEditorEdit) {
 			continue
 		}
 		for _, bd := range a.Manifest.Contributes.BlockDecorators {

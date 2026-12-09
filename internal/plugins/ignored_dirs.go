@@ -46,7 +46,7 @@ func (s *Supervisor) refreshIgnoredDirsLocked() bool {
 		}
 	}
 	for _, app := range s.installed {
-		if !app.Enabled || !app.Manifest.HasDeclaredPermission(PermUISidebar) {
+		if !app.Enabled || !app.Manifest.HasPermission(PermUISidebar) {
 			continue
 		}
 		if app.Manifest.Contributes != nil {
@@ -68,7 +68,7 @@ func (s *Supervisor) notifyIgnoredDirsChanged(changed bool) {
 }
 
 func (s *Supervisor) handleSidebarIgnoredDirs(rt *Runtime, set bool, decode func(any) *rpcError) (any, *rpcError, bool) {
-	if !rt.manifest.HasDeclaredPermission(PermUISidebar) {
+	if !rt.manifest.HasPermission(PermUISidebar) {
 		return nil, missingPerm(PermUISidebar), true
 	}
 	var p struct {

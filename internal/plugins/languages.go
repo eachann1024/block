@@ -148,55 +148,70 @@ func validateLanguageGrammarPath(raw string) (string, error) {
 }
 
 func validateLanguageContrib(l LanguageContrib) error {
-	if err := validateContribText("contributes.languages.name", l.Name); err != nil {
-		return err
+	_, err := validateLanguageContribWithOptions(l, ValidateOptions{})
+	return err
+}
+
+func validateLanguageContribWithOptions(l LanguageContrib, opts ValidateOptions) ([]string, error) {
+	var warnings []string
+	if w, err := validateContribTextWithOptions("contributes.languages.name", l.Name, opts); err != nil {
+		return warnings, err
+	} else if w != "" {
+		warnings = append(warnings, w)
 	}
 	if len(l.Extensions) == 0 && len(l.Filenames) == 0 {
-		return fmt.Errorf("contributes.languages %q must declare at least one extension or filename", l.ID)
+		return warnings, fmt.Errorf("contributes.languages %q must declare at least one extension or filename", l.ID)
 	}
 	if len(l.Extensions) > 16 || len(l.Filenames) > 16 || len(l.Aliases) > 16 || len(l.DisplayTags) > 8 {
-		return fmt.Errorf("contributes.languages %q exceeds matcher list limit", l.ID)
+		return warnings, fmt.Errorf("contributes.languages %q exceeds matcher list limit", l.ID)
 	}
 	seenExt := make(map[string]bool, len(l.Extensions))
 	for _, ext := range l.Extensions {
 		if !langExtRe.MatchString(ext) {
-			return fmt.Errorf("contributes.languages %q extension %q must be lowercase dot-prefixed (e.g. \".plist\")", l.ID, ext)
+			return warnings, fmt.Errorf("contributes.languages %q extension %q must be lowercase dot-prefixed (e.g. \".plist\")", l.ID, ext)
 		}
 		if seenExt[ext] {
-			return fmt.Errorf("contributes.languages %q duplicates extension %q", l.ID, ext)
+			return warnings, fmt.Errorf("contributes.languages %q duplicates extension %q", l.ID, ext)
 		}
 		seenExt[ext] = true
 	}
 	seenFile := make(map[string]bool, len(l.Filenames))
 	for _, fn := range l.Filenames {
 		if fn == "" || strings.ContainsAny(fn, "/\\:") || fn == "." || fn == ".." || len(fn) > 64 {
-			return fmt.Errorf("contributes.languages %q filename %q must be a plain file basename", l.ID, fn)
+			return warnings, fmt.Errorf("contributes.languages %q filename %q must be a plain file basename", l.ID, fn)
 		}
 		if seenFile[fn] {
-			return fmt.Errorf("contributes.languages %q duplicates filename %q", l.ID, fn)
+			return warnings, fmt.Errorf("contributes.languages %q duplicates filename %q", l.ID, fn)
 		}
 		seenFile[fn] = true
 	}
 	seenAlias := make(map[string]bool, len(l.Aliases))
 	for _, a := range l.Aliases {
 		if !langAliasRe.MatchString(a) {
-			return fmt.Errorf("contributes.languages %q alias %q must match %s", l.ID, a, langAliasRe.String())
+			return warnings, fmt.Errorf("contributes.languages %q alias %q must match %s", l.ID, a, langAliasRe.String())
 		}
 		if seenAlias[a] {
-			return fmt.Errorf("contributes.languages %q duplicates alias %q", l.ID, a)
+			return warnings, fmt.Errorf("contributes.languages %q duplicates alias %q", l.ID, a)
 		}
 		seenAlias[a] = true
 	}
 	for _, tag := range l.DisplayTags {
 		t := strings.TrimSpace(tag)
-		if t == "" || len(t) > 24 || ContainsEmoji(t) {
-			return fmt.Errorf("contributes.languages %q invalid display_tag %q", l.ID, tag)
+		if t == "" || len(t) > 24 {
+			return warnings, fmt.Errorf("contributes.languages %q invalid display_tag %q", l.ID, tag)
+		}
+		if ContainsEmoji(t) {
+			if opts.LocalDev {
+				warnings = append(warnings, fmt.Sprintf("contributes.languages %q display_tag %q contains emoji (disallowed in public Store)", l.ID, tag))
+			} else {
+				return warnings, fmt.Errorf("contributes.languages %q invalid display_tag %q", l.ID, tag)
+			}
 		}
 	}
 	if _, err := validateLanguageGrammarPath(l.Grammar); err != nil {
-		return fmt.Errorf("contributes.languages %q: %w", l.ID, err)
+		return warnings, fmt.Errorf("contributes.languages %q: %w", l.ID, err)
 	}
-	return nil
+	return warnings, nil
 }
 
 // effectiveDisplayTags returns the short file/extension tags displayed on

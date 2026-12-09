@@ -38,6 +38,7 @@ type MCPServerInfo struct {
 	URL          string // 例如 "http://127.0.0.1:27182/mcp"
 	Token        string // 持久化随机 Bearer Token
 	InfoFilePath string // 本机自发现文件路径，例如 "<AppDataDir>/mcp-server.json"
+	DevRoot      string // 开发插件目录路径，例如 "<AppDataDir>/apps-dev"
 }
 
 type mcpServer struct {
@@ -172,13 +173,17 @@ func (s *Supervisor) MCPServerInfoFilePath() string {
 	return DefaultMCPServerInfoFilePath()
 }
 
-// MCPServerInfo returns the current state, endpoint URL, Bearer token, and
-// local discovery file path of the local MCP server.
+// MCPServerInfo returns the current state, endpoint URL, Bearer token, discovery
+// file path, and apps-dev root of the local MCP server.
 func (s *Supervisor) MCPServerInfo() MCPServerInfo {
 	if s == nil {
 		return MCPServerInfo{}
 	}
 	infoPath := s.MCPServerInfoFilePath()
+	devRoot := ""
+	if s.store != nil {
+		devRoot = s.DevRoot()
+	}
 	s.mcpMu.Lock()
 	ms := s.mcpSrv
 	s.mcpMu.Unlock()
@@ -188,6 +193,7 @@ func (s *Supervisor) MCPServerInfo() MCPServerInfo {
 			URL:          ms.url,
 			Token:        ms.token,
 			InfoFilePath: infoPath,
+			DevRoot:      devRoot,
 		}
 	}
 	token, _ := s.readExistingMCPToken()
@@ -196,7 +202,33 @@ func (s *Supervisor) MCPServerInfo() MCPServerInfo {
 		URL:          fmt.Sprintf("http://127.0.0.1:%d/mcp", mcpDefaultPortStart),
 		Token:        token,
 		InfoFilePath: infoPath,
+		DevRoot:      devRoot,
 	}
+}
+
+// OpenPluginSettings dismisses any create-plugin guide overlay and focuses
+// Block Settings on the specified plugin.
+func (s *Supervisor) OpenPluginSettings(pluginID string) bool {
+	return s.notifyPluginAutoInstalled(pluginID, true)
+}
+
+func (s *Supervisor) notifyPluginAutoInstalled(pluginID string, openSettings bool) bool {
+	if s == nil {
+		return false
+	}
+	id := strings.TrimSpace(pluginID)
+	if id == "" {
+		return false
+	}
+	if s.cfg.OnPluginAutoInstalled != nil {
+		s.cfg.OnPluginAutoInstalled(id, openSettings)
+		return openSettings
+	}
+	if openSettings && s.cfg.UI != nil {
+		s.cfg.UI.OpenPluginSettings(id)
+		return true
+	}
+	return false
 }
 
 func (s *Supervisor) mcpConfigDir() string {
@@ -453,6 +485,10 @@ func (ms *mcpServer) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeRPCResult(w, req.ID, map[string]any{"tools": mcpToolDefinitions()})
 	case "tools/call":
 		ms.handleToolCall(w, req)
+	case "resources/list":
+		ms.handleResourcesList(w, req)
+	case "resources/read":
+		ms.handleResourcesRead(w, req)
 	default:
 		writeRPCError(w, req.ID, -32601, "method not found: "+req.Method)
 	}
@@ -488,6 +524,10 @@ func (ms *mcpServer) handleInitialize(w http.ResponseWriter, req mcpRPCRequest) 
 			"tools": map[string]any{
 				"listChanged": false,
 			},
+			"resources": map[string]any{
+				"subscribe":   false,
+				"listChanged": false,
+			},
 		},
 		"serverInfo": map[string]any{
 			"name":    "block",
@@ -496,18 +536,68 @@ func (ms *mcpServer) handleInitialize(w http.ResponseWriter, req mcpRPCRequest) 
 	})
 }
 
+func (ms *mcpServer) handleResourcesList(w http.ResponseWriter, req mcpRPCRequest) {
+	docs := listEmbeddedPluginDocs()
+	resources := make([]map[string]any, 0, len(docs))
+	for _, doc := range docs {
+		resources = append(resources, map[string]any{
+			"uri":         doc.URI,
+			"name":        doc.Locale + "/" + doc.RelPath,
+			"title":       doc.Title,
+			"description": "Block plugin development documentation (" + doc.Locale + "): " + doc.Topic,
+			"mimeType":    doc.MimeType,
+		})
+	}
+	writeRPCResult(w, req.ID, map[string]any{
+		"resources": resources,
+	})
+}
+
+func (ms *mcpServer) handleResourcesRead(w http.ResponseWriter, req mcpRPCRequest) {
+	var params struct {
+		URI string `json:"uri"`
+	}
+	if err := json.Unmarshal(req.Params, &params); err != nil {
+		writeRPCError(w, req.ID, -32602, "invalid resources/read params: "+err.Error())
+		return
+	}
+	uri := strings.TrimSpace(params.URI)
+	if uri == "" {
+		writeRPCError(w, req.ID, -32602, "uri is required")
+		return
+	}
+	doc, content, ok := readEmbeddedPluginDocByURI(uri)
+	if !ok {
+		writeRPCError(w, req.ID, -32002, "resource not found: "+uri)
+		return
+	}
+	writeRPCResult(w, req.ID, map[string]any{
+		"contents": []map[string]any{
+			{
+				"uri":      doc.URI,
+				"mimeType": doc.MimeType,
+				"text":     content,
+			},
+		},
+	})
+}
+
 func mcpToolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "get_plugin_guide",
-			"description": "Get offline Block plugin development guides and minimal runnable templates by topic.",
+			"description": "Get single-source offline Block plugin development documentation by topic and optional locale (defaults to Block's current UI locale).",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"topic": map[string]any{
 						"type":        "string",
-						"description": "Guide topic: router, file_viewer, panel, command, host_api, or manifest (default: router).",
-						"enum":        []string{"router", "file_viewer", "panel", "command", "host_api", "manifest"},
+						"description": "Canonical topic path (router, templates/01-single-file-tool, templates/02-note-editor-ai, templates/03-file-tree-and-open, templates/04-large-file-viewer, templates/05-language-and-theme, reference/host-api-reference, reference/manifest-and-ui-schema, reference/install-debug-and-store, README) or legacy alias (file_viewer, panel, command, host_api, manifest, install). Default: router.",
+					},
+					"locale": map[string]any{
+						"type":        "string",
+						"description": "Optional language code: zh or en (defaults to Block's current locale).",
+						"enum":        []string{"zh", "en"},
 					},
 				},
 			},
@@ -522,7 +612,7 @@ func mcpToolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "install_dev_plugin",
-			"description": "Write plugin files safely into apps-dev/<id>/, validate manifest, and hot-install/reload into Block. Sensitive permissions still require native user confirmation in Block.",
+			"description": "Write plugin files safely into apps-dev/<id>/, validate manifest, and install/reload into Block. Read-only workspace permissions auto-approve; high-risk permissions or non-dev replacements pop up Block's native 1-click confirmation card automatically.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"id", "files"},
@@ -535,6 +625,10 @@ func mcpToolDefinitions() []map[string]any {
 						"type":                 "object",
 						"description":          "Map of relative file paths (e.g. manifest.json, main.js, web/viewer.html) to UTF-8 text contents.",
 						"additionalProperties": map[string]any{"type": "string"},
+					},
+					"open_settings": map[string]any{
+						"type":        "boolean",
+						"description": "Whether to bring Block to front and open Settings focused on this plugin after install (default: true on first install, false on hot update).",
 					},
 				},
 			},
@@ -567,6 +661,20 @@ func mcpToolDefinitions() []map[string]any {
 				},
 			},
 		},
+		{
+			"name":        "open_plugin_settings",
+			"description": "Bring Block to front, close any create-plugin guide overlay, and open Settings focused on the specified installed plugin.",
+			"inputSchema": map[string]any{
+				"type":     "object",
+				"required": []string{"id"},
+				"properties": map[string]any{
+					"id": map[string]any{
+						"type":        "string",
+						"description": "Installed plugin ID to open in Block Settings.",
+					},
+				},
+			},
+		},
 	}
 }
 
@@ -595,6 +703,8 @@ func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
 		text, isError = ms.toolGetPluginStatus(params.Arguments)
 	case "reload_plugin":
 		text, isError = ms.toolReloadPlugin(params.Arguments)
+	case "open_plugin_settings":
+		text, isError = ms.toolOpenPluginSettings(params.Arguments)
 	default:
 		writeRPCError(w, req.ID, -32601, "unknown tool: "+params.Name)
 		return
@@ -613,12 +723,17 @@ func (ms *mcpServer) handleToolCall(w http.ResponseWriter, req mcpRPCRequest) {
 
 func (ms *mcpServer) toolGetPluginGuide(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
-		Topic string `json:"topic"`
+		Topic  string `json:"topic"`
+		Locale string `json:"locale"`
 	}
 	if len(bytes.TrimSpace(rawArgs)) > 0 {
 		_ = json.Unmarshal(rawArgs, &args)
 	}
-	_, guide := mcpPluginGuide(args.Topic)
+	locale := strings.TrimSpace(args.Locale)
+	if locale == "" && ms.sup != nil {
+		locale = ms.sup.Locale()
+	}
+	_, guide := mcpPluginGuide(args.Topic, locale)
 	return guide, false
 }
 
@@ -695,10 +810,78 @@ func (ms *mcpServer) toolListDevPlugins() (string, bool) {
 	}), false
 }
 
+func isMCPReadOnlyWorkspacePerm(p Permission) bool {
+	switch p {
+	case PermNotesRead, PermNotesPath, PermEditorRead:
+		return true
+	default:
+		return false
+	}
+}
+
+// isMCPAutoApprovableReadOnly reports whether all sensitive permissions in the
+// manifest belong exclusively to the read-only workspace subset (notes:read,
+// notes:path, editor:read) without any write/network/exec/fs/clipboard/AI capability.
+func isMCPAutoApprovableReadOnly(allPerms []Permission) bool {
+	hasReadOnly := false
+	for _, p := range allPerms {
+		if !IsSensitivePermission(p) {
+			continue
+		}
+		if !isMCPReadOnlyWorkspacePerm(p) {
+			return false
+		}
+		hasReadOnly = true
+	}
+	return hasReadOnly
+}
+
+func formatPluginSettingsPath(locale, displayName string, hasSettingsPage bool) string {
+	if normalizeLocale(locale) == "en" {
+		if hasSettingsPage {
+			return "Settings → Installed → " + displayName
+		}
+		return "Settings → App Store → " + displayName
+	}
+	if hasSettingsPage {
+		return "设置 → 已安装 → " + displayName
+	}
+	return "设置 → 应用商店 → " + displayName
+}
+
+func mcpReplyInstruction(locale string) string {
+	if normalizeLocale(locale) == "en" {
+		return "Reply concisely (<=200 chars, <=50 chars/line, zero code/paths), include display_name, and guide the user to check it in Block Settings."
+	}
+	return "请极简汇报（总字数≤200字、每行≤50字、不贴代码或路径），必须带具体插件名 display_name，并指引用户前往 Block 设置查看。"
+}
+
+func (s *Supervisor) acquireMCPInstallLock(pluginID string) error {
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s.mu.Lock()
+		if s.stopping {
+			s.mu.Unlock()
+			return errors.New("plugin supervisor is stopping")
+		}
+		if !s.storeBusyLocked() && !s.isPluginBusyLocked(pluginID) {
+			s.installingID = "__mcp__:" + pluginID
+			s.mu.Unlock()
+			return nil
+		}
+		s.mu.Unlock()
+		if time.Now().After(deadline) {
+			return errors.New("another plugin installation is in progress; please retry")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+}
+
 func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool) {
 	var args struct {
-		ID    string            `json:"id"`
-		Files map[string]string `json:"files"`
+		ID           string            `json:"id"`
+		Files        map[string]string `json:"files"`
+		OpenSettings *bool             `json:"open_settings"`
 	}
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return fmt.Sprintf("invalid arguments: %v", err), true
@@ -793,6 +976,19 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 		return fmt.Sprintf("failed to write local dev marker: %v", err), true
 	}
 
+	// Hold the standard supervisor install lock across committing into apps-dev/<id>
+	// and staging/committing the plugin so background dev-folder auto-watch cannot
+	// race with an in-flight MCP install or pop up duplicate confirmation dialogs.
+	if err := s.acquireMCPInstallLock(pluginID); err != nil {
+		return err.Error(), true
+	}
+	lockHeld := true
+	defer func() {
+		if lockHeld {
+			s.clearAutoDevInstallLock("")
+		}
+	}()
+
 	finalDir := filepath.Join(devRoot, pluginID)
 	backupDir := ""
 	if _, err := os.Lstat(finalDir); err == nil {
@@ -816,6 +1012,8 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	// Stage from apps-dev/<id> and check permission confirmation requirements.
 	staged, err := s.store.stageDevDirectory(finalDir)
 	if err != nil {
+		lockHeld = false
+		s.clearAutoDevInstallLock("")
 		s.RefreshDevPluginsAsync()
 		return marshalPrettyJSON(map[string]any{
 			"ok":            false,
@@ -827,46 +1025,115 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 		}), true
 	}
 
-	needsConfirm := staged.NeedsConfirmation() || (staged.IsUpdate && staged.SourceChanged)
+	locale := s.Locale()
+	displayName := strings.TrimSpace(staged.Manifest.Name.Resolve(locale))
+	if displayName == "" {
+		displayName = staged.Manifest.ID
+	}
+	hasSettingsPage := staged.Manifest.HasSurface(SurfaceSettingsPage)
+	settingsPath := formatPluginSettingsPath(locale, displayName, hasSettingsPage)
+	replyInstruction := mcpReplyInstruction(locale)
+	shouldOpenSettings := !staged.IsUpdate
+	if args.OpenSettings != nil {
+		shouldOpenSettings = *args.OpenSettings
+	}
+
+	sourceChanged := staged.IsUpdate && staged.SourceChanged
+	var prevPerms []Permission
+	if staged.Previous != nil {
+		prevPerms = staged.Previous.Permissions
+	}
+	addedSensitive := AddedSensitivePermissions(prevPerms, staged.Manifest.Permissions)
+	missingPrevious := staged.IsUpdate && staged.Previous == nil
+	securityBoundaryChanged := staged.IsUpdate && (missingPrevious || !manifestSecurityEqual(*staged.Previous, staged.Manifest))
+	allowlistChanged := staged.IsUpdate && staged.Previous != nil &&
+		(!stringSliceSetEqual(staged.Previous.NetworkDomains, staged.Manifest.NetworkDomains) ||
+			!stringSliceSetEqual(staged.Previous.ExecAllowlist, staged.Manifest.ExecAllowlist))
+	autoApprovedReadOnly := !sourceChanged && !missingPrevious && !allowlistChanged &&
+		len(addedSensitive) > 0 && isMCPAutoApprovableReadOnly(staged.Manifest.Permissions)
+	needsConfirm := sourceChanged || missingPrevious || allowlistChanged ||
+		(securityBoundaryChanged && !autoApprovedReadOnly) ||
+		(len(addedSensitive) > 0 && !autoApprovedReadOnly)
+
 	if needsConfirm {
 		var sensitive []string
-		var prevPerms []Permission
-		if staged.Previous != nil {
-			prevPerms = staged.Previous.Permissions
+		permList := addedSensitive
+		if len(permList) == 0 {
+			permList = SensitivePermissions(staged.Manifest.Permissions)
 		}
-		for _, p := range AddedSensitivePermissions(prevPerms, staged.Manifest.Permissions) {
+		for _, p := range permList {
 			sensitive = append(sensitive, string(p))
 		}
-		sourceChanged := staged.IsUpdate && staged.SourceChanged
-		staged.Cleanup()
+
+		canPrompt := sourceChanged || len(SensitivePermissions(staged.Manifest.Permissions)) > 0
+		promptShown := false
+		if canPrompt && s.cfg.OnPermissionPrompt != nil {
+			promptShown = true
+			if dirHash, hashErr := hashDevContent(finalDir); hashErr == nil {
+				s.recordDevPromptedHash(pluginID, dirHash)
+			}
+		}
+
+		// Release the install lock before invoking OnPermissionPrompt so the user's
+		// confirmation click isn't blocked by installingID, while devPromptedHashes
+		// is already recorded so background auto-watch will not duplicate the popup.
+		lockHeld = false
+		s.clearAutoDevInstallLock("")
+
+		if promptShown {
+			openAfterConfirm := shouldOpenSettings
+			s.cfg.OnPermissionPrompt(staged, sourceChanged, func(installedID string) {
+				s.clearDevPromptedHash(installedID)
+				s.notifyPluginAutoInstalled(installedID, openAfterConfirm)
+			})
+		} else {
+			staged.Cleanup()
+		}
 		s.RefreshDevPluginsAsync()
 		s.notifyChanged()
+
+		nextStep := "Ask the user to open Block Settings -> App Store -> Import & Develop and click the plugin to confirm permissions and finish installation."
+		if promptShown {
+			nextStep = "Block has already popped up the native permission confirmation card. Ask the user to click Allow in Block; once confirmed, Block will install and open Settings automatically."
+		}
 		return marshalPrettyJSON(map[string]any{
 			"ok":                            true,
 			"id":                            pluginID,
+			"display_name":                  displayName,
+			"has_settings_page":             hasSettingsPage,
+			"settings_opened":               false,
+			"settings_path":                 settingsPath,
 			"dev_dir":                       finalDir,
 			"written_files":                 writtenFiles,
 			"installed":                     false,
+			"approval_status":               "awaiting_user_confirmation",
 			"needs_permission_confirmation": true,
+			"prompt_shown":                  promptShown,
 			"sensitive_permissions":         sensitive,
 			"source_changed":                sourceChanged,
+			"reply_instruction":             replyInstruction,
 			"warnings": []string{
-				"Plugin requests sensitive permissions or replaces a non-dev installation; Block never elevates permissions silently.",
+				"Plugin requests high-risk permissions, changes network/exec allowlists, or replaces a non-dev installation; Block requires native user confirmation.",
 			},
-			"next_step": "Ask the user to open Block Settings -> App Store -> Import & Develop and click the plugin to confirm permissions and finish installation.",
+			"next_step": nextStep,
 		}), false
 	}
 
 	var approved []Permission
-	if staged.Previous != nil {
+	if autoApprovedReadOnly {
+		approved = SensitivePermissions(staged.Manifest.Permissions)
+	} else if staged.Previous != nil {
 		approved = staged.Previous.Permissions
 	}
 	inst, commitErr := s.store.CommitStagedPlugin(staged, approved)
 	if commitErr != nil {
+		lockHeld = false
+		s.clearAutoDevInstallLock(pluginID)
 		s.RefreshDevPluginsAsync()
 		return marshalPrettyJSON(map[string]any{
 			"ok":            false,
 			"id":            pluginID,
+			"display_name":  displayName,
 			"dev_dir":       finalDir,
 			"written_files": writtenFiles,
 			"installed":     false,
@@ -876,13 +1143,25 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 
 	installedList, _ := s.store.ListInstalled()
 	s.mu.Lock()
+	prevReplacing := s.replacingID
+	s.installingID = ""
+	s.replacingID = ""
 	langSnap := s.applyInstalledLocked(inst, installedList)
+	var reloadTargets []viewKey
+	if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
+		reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)
+	}
 	langSeq := NextLanguageSyncSeq()
 	ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 	s.mu.Unlock()
+	lockHeld = false
 
+	s.clearDevPromptedHash(inst.Manifest.ID)
 	s.notifyIgnoredDirsChanged(ignoredDirsChanged)
-	SyncActiveLanguagesSeq(langSnap, langSeq)
+	for _, k := range reloadTargets {
+		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
+	}
+	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 	s.warmupPluginAsync(inst.Manifest.ID)
 	if inst.Manifest.HasSurface(SurfaceSettingsPage) {
 		s.ReloadPluginViewAsync(inst.Manifest.ID)
@@ -892,16 +1171,82 @@ func (ms *mcpServer) toolInstallDevPlugin(rawArgs json.RawMessage) (string, bool
 	s.notifySystemEventSubscribersChanged()
 	s.notifyChanged()
 
+	if autoApprovedReadOnly {
+		permLabels := make([]string, 0, len(approved))
+		for _, p := range approved {
+			permLabels = append(permLabels, PermissionLabel(p, locale))
+		}
+		if normalizeLocale(locale) == "en" {
+			s.NotifyHost(ToastRequest{
+				Message: fmt.Sprintf("Installed \"%s\" with read-only permissions", displayName),
+				Body:    strings.Join(permLabels, ", "),
+				Tone:    "info",
+			})
+		} else {
+			s.NotifyHost(ToastRequest{
+				Message: fmt.Sprintf("已安装「%s」（已自动授予只读权限）", displayName),
+				Body:    strings.Join(permLabels, "、"),
+				Tone:    "info",
+			})
+		}
+	}
+
+	settingsOpened := s.notifyPluginAutoInstalled(inst.Manifest.ID, shouldOpenSettings)
+
+	res := map[string]any{
+		"ok":                true,
+		"id":                inst.Manifest.ID,
+		"display_name":      displayName,
+		"version":           inst.Manifest.Version,
+		"dev_dir":           finalDir,
+		"install_dir":       inst.InstallDir,
+		"written_files":     writtenFiles,
+		"installed":         true,
+		"enabled":           inst.Enabled,
+		"status":            "synced",
+		"approval_status":   "installed",
+		"has_settings_page": hasSettingsPage,
+		"settings_opened":   settingsOpened,
+		"settings_path":     settingsPath,
+		"reply_instruction": replyInstruction,
+	}
+	if autoApprovedReadOnly {
+		res["auto_approved_readonly"] = true
+	}
+	return marshalPrettyJSON(res), false
+}
+
+func (ms *mcpServer) toolOpenPluginSettings(rawArgs json.RawMessage) (string, bool) {
+	var args struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(rawArgs, &args); err != nil {
+		return fmt.Sprintf("invalid arguments: %v", err), true
+	}
+	pluginID := strings.TrimSpace(args.ID)
+	if pluginID == "" {
+		return "id is required", true
+	}
+	s := ms.sup
+	inst, ok := s.GetInstalled(pluginID)
+	if !ok {
+		return fmt.Sprintf("plugin %q is not installed", pluginID), true
+	}
+	locale := s.Locale()
+	displayName := strings.TrimSpace(inst.Manifest.Name.Resolve(locale))
+	if displayName == "" {
+		displayName = inst.Manifest.ID
+	}
+	hasSettingsPage := inst.Manifest.HasSurface(SurfaceSettingsPage)
+	settingsPath := formatPluginSettingsPath(locale, displayName, hasSettingsPage)
+	opened := s.notifyPluginAutoInstalled(inst.Manifest.ID, true)
 	return marshalPrettyJSON(map[string]any{
-		"ok":            true,
-		"id":            inst.Manifest.ID,
-		"version":       inst.Manifest.Version,
-		"dev_dir":       finalDir,
-		"install_dir":   inst.InstallDir,
-		"written_files": writtenFiles,
-		"installed":     true,
-		"enabled":       inst.Enabled,
-		"status":        "synced",
+		"ok":                true,
+		"id":                inst.Manifest.ID,
+		"display_name":      displayName,
+		"has_settings_page": hasSettingsPage,
+		"settings_opened":   opened,
+		"settings_path":     settingsPath,
 	}), false
 }
 
@@ -949,37 +1294,67 @@ func (ms *mcpServer) toolReloadPlugin(rawArgs json.RawMessage) (string, bool) {
 	s.ClearWebViewErrors(pluginID)
 
 	// If the plugin is an already-installed dev plugin and apps-dev/<id> changed
-	// without escalating permissions, sync it synchronously.
+	// without escalating permissions or allowlists, sync it synchronously under
+	// the standard supervisor install lock.
 	syncNote := ""
 	devDir := filepath.Join(s.DevRoot(), pluginID)
 	if info, err := os.Lstat(devDir); err == nil && info.IsDir() {
-		if staged, err := s.store.stageDevDirectory(devDir); err == nil {
-			if staged.IsUpdate && !staged.SourceChanged && !staged.NeedsConfirmation() {
-				var approved []Permission
-				if staged.Previous != nil {
-					approved = staged.Previous.Permissions
-				}
-				if inst, commitErr := s.store.CommitStagedPlugin(staged, approved); commitErr == nil {
-					installedList, _ := s.store.ListInstalled()
-					s.mu.Lock()
-					langSnap := s.applyInstalledLocked(inst, installedList)
-					langSeq := NextLanguageSyncSeq()
-					ignoredDirsChanged := s.refreshIgnoredDirsLocked()
-					s.mu.Unlock()
-					s.notifyIgnoredDirsChanged(ignoredDirsChanged)
-					SyncActiveLanguagesSeq(langSnap, langSeq)
-					syncNote = "synced from apps-dev and reloaded"
-				} else {
-					syncNote = "dev sync failed: " + commitErr.Error()
-				}
-			} else {
-				staged.Cleanup()
-				if staged.NeedsConfirmation() || (staged.IsUpdate && staged.SourceChanged) {
-					syncNote = "pending native permission confirmation in Block App Store"
+		if lockErr := s.acquireMCPInstallLock(pluginID); lockErr != nil {
+			syncNote = "dev sync skipped: " + lockErr.Error()
+		} else {
+			lockHeld := true
+			releaseLock := func(failedID string) {
+				if lockHeld {
+					lockHeld = false
+					s.clearAutoDevInstallLock(failedID)
 				}
 			}
-		} else {
-			syncNote = "dev validation error: " + err.Error()
+			if staged, err := s.store.stageDevDirectory(devDir); err == nil {
+				securityChanged := staged.IsUpdate && (staged.Previous == nil || !manifestSecurityEqual(*staged.Previous, staged.Manifest))
+				reloadNeedsConfirm := !staged.IsUpdate || staged.SourceChanged || staged.NeedsConfirmation() || securityChanged
+				if !reloadNeedsConfirm {
+					var approved []Permission
+					if staged.Previous != nil {
+						approved = staged.Previous.Permissions
+					}
+					if inst, commitErr := s.store.CommitStagedPlugin(staged, approved); commitErr == nil {
+						installedList, _ := s.store.ListInstalled()
+						s.mu.Lock()
+						prevReplacing := s.replacingID
+						s.installingID = ""
+						s.replacingID = ""
+						langSnap := s.applyInstalledLocked(inst, installedList)
+						var reloadTargets []viewKey
+						if prevReplacing != "" && (inst == nil || prevReplacing != inst.Manifest.ID) {
+							reloadTargets = s.recoverViewsAfterReplaceLocked(prevReplacing)
+						}
+						langSeq := NextLanguageSyncSeq()
+						ignoredDirsChanged := s.refreshIgnoredDirsLocked()
+						s.mu.Unlock()
+						lockHeld = false
+
+						s.clearDevPromptedHash(inst.Manifest.ID)
+						s.notifyIgnoredDirsChanged(ignoredDirsChanged)
+						for _, k := range reloadTargets {
+							go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
+						}
+						s.syncActiveLanguagesAndViewers(langSnap, langSeq)
+						syncNote = "synced from apps-dev and reloaded"
+					} else {
+						releaseLock(pluginID)
+						syncNote = "dev sync failed: " + commitErr.Error()
+					}
+				} else {
+					releaseLock("")
+					staged.Cleanup()
+					if staged.NeedsConfirmation() || securityChanged || (staged.IsUpdate && staged.SourceChanged) {
+						syncNote = "pending native permission confirmation in Block App Store"
+					}
+				}
+			} else {
+				releaseLock("")
+				syncNote = "dev validation error: " + err.Error()
+			}
 		}
 	}
 

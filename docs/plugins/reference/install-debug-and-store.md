@@ -16,15 +16,17 @@ This guide is split into two distinct sections: **Part 1** covers zero-Git local
 
 All entry points live in **Settings → App Store** at the top-right header controls: **`[✦ Create Plugin]`** and the adjacent **`[Import & Develop]`** (`</>`) menu:
 
-1. **Path 0 · Built-in Local MCP for Any Desktop AI (Zero-Paste Loop, Recommended)**:
-   - While Block is running, it automatically serves a loopback-only **Streamable HTTP MCP** endpoint at `http://127.0.0.1:27182/mcp` (auto-falling back through `27183..27192` or `:0` if occupied). Every request strictly validates `Host` (`127.0.0.1` / `localhost` only, blocking DNS rebinding) and `Authorization: Bearer <token>` (32-byte random hex persisted in `<BlockAppData>/mcp-token` with mode `0600`; active URL and token are recorded in `<BlockAppData>/mcp-server.json`).
-   - Click **Connect AI** inside **✦ Create Plugin** to auto-detect installed MCP clients (WorkBuddy `~/.workbuddy/mcp.json`, Cursor `~/.cursor/mcp.json`, Claude Desktop, Windsurf—only touching clients whose config directory already exists, deep-merging `mcpServers.block` atomically without disturbing other entries), or copy the standard JSON snippet for any MCP-capable client.
-   - **Five Focused MCP Tools**:
-     - `get_plugin_guide(topic?)`: Returns offline-embedded plugin guides and templates (`router`, `file_viewer`, `panel`, `command`, `host_api`, `manifest`).
-     - `list_dev_plugins()`: Lists all local dev plugins in `apps-dev/` with id, name, enabled state, sync status, and errors.
-     - `install_dev_plugin(id, files)`: Sanitizes paths against traversal, writes atomically to `apps-dev/<id>/` with an unforgeable host `.block-local-dev` marker, validates the manifest, and hot-reloads; sensitive permissions or non-dev replacements **never elevate silently** and prompt via Block's native confirmation card.
-     - `get_plugin_status(id)`: Returns runtime/enabled state, manifest validation errors, `RecentWebViewErrors`, and recent log tail.
-     - `reload_plugin(id)`: Restarts the plugin sandbox/view and returns fresh diagnostics.
+1. **Path 0 · Built-in Local MCP & Zero-Manual Loop (Recommended)**:
+   - While Block is running, it automatically serves a loopback-only **Streamable HTTP MCP** endpoint at `http://127.0.0.1:27182/mcp` (falling back through `27183..27192` or `:0`; protocol `2025-03-26`; max single HTTP request body **32 MiB**). Every request validates `Host` (`127.0.0.1`/`localhost` only), `Origin` (empty, `null`, or loopback only), and `Authorization: Bearer <token>` (32-byte random hex persisted in `<BlockAppData>/mcp-token` at mode `0600`; active URL and token live in `<BlockAppData>/mcp-server.json`—**never copy or print the token in prompts or AI replies**).
+   - Click **Connect AI** inside **✦ Create Plugin** to auto-detect and deep-merge `mcpServers.block` into installed clients (`WorkBuddy` `~/.workbuddy/mcp.json`, `Cursor` `~/.cursor/mcp.json`, `Claude Desktop`, `Windsurf`, `Claude Code` `~/.claude.json`, `CodeBuddy` `~/.codebuddy/mcp.json`, `Trae` / `VS Code` when config dirs exist). Local AI tools without pre-configured MCP can read `<BlockAppData>/mcp-server.json` directly to call local HTTP MCP.
+   - **6 Focused MCP Tools + MCP Resources** (`resources/list` & `resources/read`, e.g., `block://docs/en/00-architecture-and-router.md`):
+     - `get_plugin_guide(topic?, locale?)`: Returns full embedded SSOT Markdown docs (`router`, `templates/01..05`, `reference/...`, plus legacy aliases `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`);
+     - `list_dev_plugins()`: Lists all local dev plugins in `apps-dev/` with id, name, enabled state, sync status, and errors;
+     - `install_dev_plugin(id, files, open_settings?)`: Sanitizes paths, writes atomically to `apps-dev/<id>/` (with unforgeable `.block-local-dev`), hot-reloads, and defaults `open_settings` to `true` on first install (`false` on updates); returns `display_name`, `has_settings_page`, `settings_opened`, `settings_path`, `approval_status`, and `reply_instruction`;
+     - **3-Tier Permission Policy (L0 / L1 / L2)**: (1) **L0 (no sensitive perms)**: silent install & enable; (2) **L1 (pure workspace read-only via authenticated local MCP**: subset of `notes:read`/`notes:path`/`editor:read` with no exfiltration/write perms and not replacing a Store install): auto-approved with Toast notice; (3) **L2 (other sensitive perms or replacing non-dev install)**: never silently elevates and never abandons—automatically reveals Block, closes the create-video overlay, and pops the native 1-click permission confirmation card, opening Settings once confirmed;
+     - `get_plugin_status(id)`: Returns runtime/enabled state, manifest errors, `RecentWebViewErrors`, and recent log tail;
+     - `reload_plugin(id)`: Restarts the plugin sandbox/view and returns fresh diagnostics;
+     - `open_plugin_settings(id)`: Reveals Block and navigates directly to the target plugin's Settings or Store detail page.
 2. **Path 1 · Paste AI Code to Install (Web AI Fallback, Zero File Setup)**:
    - Click **✦ Create Plugin** in the Store header (or **Create with AI** in the empty search state) to copy the offline self-contained AI prompt. A dismissible single-line bar appears right below the header: `Prompt copied — paste to any AI, then → [Paste Code to Install] [Import File/Folder] [×]`.
    - Paste the prompt + your idea into any AI assistant, copy its full reply, click **Paste Code to Install** (or **Import & Develop → Paste AI Code to Install…**), paste, and click **Install**.
@@ -37,17 +39,18 @@ All entry points live in **Settings → App Store** at the top-right header cont
 2. **Path 2 · Import Local `.zip` / `.tar.gz` Archive or Folder / Drag-and-Drop**:
    - Choose **Import & Develop → Install from Local Archive or Folder…** to select a `.zip`, `.tar.gz`, `.tgz`, or plugin directory—or drag-and-drop an archive or folder straight onto the App Store window.
    - Archives may place `manifest.json` at the root or inside a single top-level wrapper folder. One-off imports do not watch for hot-reload.
-3. **Path 3 · Live Dev Folder Hot-Reload (`apps-dev/`)**:
+3. **Path 3 · Live Dev Folder Hot-Reload (`apps-dev/` Auto-Takeover)**:
    - Use **Import & Develop → New Blank Plugin** to scaffold a minimal runnable plugin or **Open Development Folder** to open `<BlockAppData>/apps-dev/`.
-   - Block scans direct subdirectories of `<BlockAppData>/apps-dev/<folder>/` (ignoring symlinks and dot-prefixed folders) and reads `manifest.json` without executing code.
-   - After clicking the plugin once to install, code edits **auto-reinstall** while preserving enabled state and `apps-data`. Auto-reinstall pauses for manual confirmation if you add sensitive permissions or modify structural manifest fields outside `name`, `summary`, `version`, `author`, `icon`, `category`, `repo`, `beta`, and `permission_reasons` (such as `network_domains`, `exec_allowlist`, `entry`, `surfaces`, or `contributes`).
-   - Same-`id` conflicts with Store installs require clicking **Replace** and confirming. Copying skips `node_modules`, `.git`, `__pycache__`, `.venv`, and `.next`. Dev installs do not participate in Store updates; uninstall first to switch back to the Store edition.
+   - Block watches `<BlockAppData>/apps-dev/<folder>/` (**400ms** debounce, **2s** max delay, `1s–30s` backoff; ignores symlinks, dot-prefixed entries, `node_modules`, `.git`, `__pycache__`, `.venv`, `.next`) without executing unapproved code.
+   - **New plugin auto-takeover**: Dropping a valid new plugin into `apps-dev/` auto-installs and enables it immediately if it has no sensitive permissions; if it requires sensitive permissions or replaces a non-dev install, Block reveals itself and pops the native 1-click confirmation card (deduplicated per `(id, dirHash)`).
+   - **Narrowed hot-reload boundary**: Updates to an installed dev plugin's code, `contributes`, `surfaces`, `entry`, or metadata hot-reload seamlessly while preserving enabled state and `apps-data`; auto-reload pauses for confirmation only when adding sensitive permissions or modifying `network_domains` / `exec_allowlist`. Dev installs do not participate in Store updates; uninstall first to switch back to the Store edition.
 4. **Path 4 · Install from Link**:
    - Choose **Import & Develop → Install from Link…** and enter `owner/repo`, `github:owner/repo`, `https://github.com/owner/repo`, or a direct HTTPS archive URL (local paths, `~/`, and `file://` are also accepted).
 
 ### 1.2 Post-Install Lifecycle & How Users Invoke Plugins
 
-- **Enabled by default on first install**: Whether installed by paste, local archive/folder, or the App Store, once any sensitive permission prompt is confirmed, newly installed plugins **enable automatically**—no manual second toggle needed.
+- **Enabled by default & auto-open Settings**: Whether installed via MCP, `apps-dev/` takeover, paste, local import, or App Store, once any sensitive permission prompt is confirmed, newly installed plugins **enable automatically**; Block closes the create-video overlay and calls `OpenPluginSettings(id)` (**Settings → Installed → `<display_name>`** when `settings_page` exists, or **Settings → App Store → `<display_name>`** detail view otherwise).
+- **Minimal AI reply spec**: After auto-install or triggering confirmation, AI replies must stay **`<= 200` characters total, `<= 50` characters per line, zero code or file paths, and explicitly include the localized plugin name (`display_name`) and Settings location**.
 - **Where users invoke plugins**:
   - **Dedicated Settings Page** (`surfaces: ["settings_page"]`): Appears under **Settings → Installed** with a live status dot. The host renders the Ocean Paper Pluck Switch, single-line status, primary action / live progress pill, and `⋯` menu (secondary actions, details, reload, uninstall)—never draw your own toggle or uninstall button.
   - **Headless / Declarative Plugins** (language packs, pure `file_viewers`, surface-less themes/commands): Managed and uninstalled directly from their Store detail card without cluttering the Settings sidebar.
@@ -85,12 +88,11 @@ Follow this section only when publishing a plugin publicly to the Block App Stor
 Public Store distribution uses **strict validation** (bilingual `name`/`summary`, zero Emoji, valid `manifest.icon`, `DisallowUnknownFields`, no `entry.command`; see [Manifest & UI Schema §2](manifest-and-ui-schema.md#local-dev-lenient-mode-vs-public-store-strict-mode)).
 
 ```bash
-# Run before public publishing (shallow-clone Block if not checked out locally)
-git clone --depth 1 https://github.com/eachann1024/block.git /tmp/block
-CGO_ENABLED=0 go -C /tmp/block run ./cmd/block-plugin-check /abs/path/to/plugin
+# Maintainer / pre-Store release check using a local Block source checkout + Go toolchain (never needed for local dev)
+CGO_ENABLED=0 go -C /path/to/block-repo run ./cmd/block-plugin-check /abs/path/to/plugin
 
 # With bilingual gate (auto-enabled for blockmd-plugins/*; opt-in for community plugins)
-CGO_ENABLED=0 go -C /tmp/block run ./cmd/block-plugin-check -bilingual /abs/path/to/plugin
+CGO_ENABLED=0 go -C /path/to/block-repo run ./cmd/block-plugin-check -bilingual /abs/path/to/plugin
 ```
 
 - Place `-bilingual` before the single plugin directory path. Exit code `0` with `[PASS] Plugin "<id>" passed all Block App Store checks.` confirms pass. Default-allowed permissions emit non-blocking `[WARN]` suggestions.
@@ -122,7 +124,7 @@ Steps:
      - Trust tiers: `Official` (`blockmd-plugins/*` + `verified.json`), `Reviewed` (`eachann1024/*`), `Community` (others). Hovering Store permission pills shows `permission_reasons` with built-in bilingual fallback.
      - Detail README (`<= 512 KiB` UTF-8) checks local root files by locale (EN: `README.en.md` → `README.md` ...; ZH: `README.zh.md` → `README.md` ...), then GitHub API, then jsDelivr CDN; supports `<picture>` dark/light images and bounded media (`<= 24` items, `<= 2` videos, image `<= 6 MiB`, video `<= 24 MiB`).
      - Optional artwork: place `store/icon.svg` and `store/hero.svg` (`<= 512 KiB` each) at repo root with no manifest entry needed; falls back to `manifest.icon`.
-   - **Catalog, Delisting, Deep Links & Reserved ID**: Desktop merges `system_apps` into `apps` from GitHub or jsDelivr, caches in `apps-cache/`, and filters `store/blocklist.json` (already-installed delisted plugins show a **Delisted** banner with one-click **Uninstall**). Deep links (`block://` / `blockmd://` `store`/`install`) take the first non-empty param in `repo` → `url` → `id` order and highlight the catalog entry without auto-installing (cannot install from `apps-dev/`). `block-diagnostics` is reserved and blocked everywhere.
+   - **Racing Store Mirrors, Delisting & Offline Cache**: Store catalog (`store-index.json`) and README/artwork fetches race the **top 2 sources concurrently** (`5s` timeout each): Guangzhou COS direct mirror (`block-store-1257312034.cos.ap-guangzhou.myqcloud.com/api/store`) and Block's own edge cache (`block.cooool.top/api/store`), falling back to jsDelivr CDN and GitHub Raw with anonymous failure telemetry; archive downloads use a `10s` timeout and require `SHA-256` verification before using mirrors. Desktop merges `system_apps` into `apps`, caches in `apps-cache/`, and filters `store/blocklist.json` (already-installed delisted plugins show a **Delisted** banner with one-click **Uninstall**). Deep links (`block://` / `blockmd://` `store`/`install`) take the first non-empty param in `repo` → `url` → `id` order and highlight the catalog entry without auto-installing (cannot install from `apps-dev/`). `block-diagnostics` is reserved and blocked everywhere.
 
 ### 2.3 Host OS File Association Integration (Reference)
 

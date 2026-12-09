@@ -26,15 +26,15 @@ Block 插件体系采用 **1 + 5 + 3 模块化单源结构**（1 份总控地图
 | [02 · 笔记、选区与 AI 助手](templates/02-note-editor-ai.md) | 笔记润色、总结、保存自动处理 | `host.notes.read/write`（`expected_revision` 与脏状态）、`host.editor.*`、`host.ai.complete`、`events:note_saved` |
 | [03 · 文件树识别与原生/外部打开](templates/03-file-tree-and-open.md) | 识别 `.pdf`/`.docx` 等非 Markdown 文件 | 文件树右键菜单、`host.workspace.open_file` 原生预览、`host.system.open_file` 系统默认软件打开 |
 | [04 · 大文件与 PDF 自定义查看器](templates/04-large-file-viewer.md) | 几十 MB 到 GB 级 PDF / 表格 / 媒体查看器 | 零 `main.js` 纯声明式 `contributes.file_viewers`、`window.blockView.getFileUrl()` Range 流、`openWithDefaultApp()`/`revealInFolder()`，及 `stages` + `host.fs.create_asset_url()` |
-| [05 · 零 JS 语言高亮与主题皮肤](templates/05-language-and-theme.md) | 小众语言语法高亮 & Ocean Paper 主题皮肤 | `contributes.languages` + `grammars/*.json`（RE2 有状态分词）、`contributes.themes` + `shell_style` |
+| [05 · 零 JS 语言高亮与主题皮肤](templates/05-language-and-theme.md) | 小众语言语法高亮 & Ocean Paper 主题皮肤 | `contributes.languages` + `grammars/*.json`（RE2 有状态分词）、`contributes.themes`（需带 `entry`）+ `shell_style` |
 
 ### L2 · 超详尽权威参考（逐字段写透）
 
 | 参考文档 | 核心内容 |
 | --- | --- |
-| [参考 01 · 全量 `host.*` API 字典](reference/host-api-reference.md) | 由 Go AST 自动提取校验的全量 `host.*` 索引表 + 每个接口的权限、请求/响应 JSON、相对/绝对路径要求、错误码与最小调用代码 |
-| [参考 02 · 清单、UI 与扩展点 Schema](reference/manifest-and-ui-schema.md) | 完整 `manifest.json` Schema、**本地开发轨宽松模式 vs 公开商店严格模式对照表**、16 种 `UIItem` 控件独立卡片、全部 17 类 `contributes` 与 `context` 字段、`window.blockView` 完整方法表 |
-| [参考 03 · 安装、调试与公开商店](reference/install-debug-and-store.md) | 前半段：零 Git 粘贴安装、`.zip`/目录导入、热重载、报错「一键复制给 AI」；后半段：公开商店 `blockmd-plugin` 采集、双语门禁、`block-plugin-check`、系统文件关联与旧版迁移 |
+| [参考 01 · 全量 `host.*` API 字典](reference/host-api-reference.md) | 由 Go AST 自动提取校验的全量 `host.*` 索引表 + 每个接口的权限、请求/响应 JSON、相对/绝对路径要求、错误码与运行时硬上限速查 |
+| [参考 02 · 清单、UI 与扩展点 Schema](reference/manifest-and-ui-schema.md) | 完整 `manifest.json` Schema、**本地开发轨宽松模式 vs 公开商店严格模式对照表**、16 种 `UIItem` 控件卡片、全部 21 类 `contributes`、100 个主题 Token、统一菜单缩放边界与 `window.blockView` 完整方法表 |
+| [参考 03 · 安装、调试与公开商店](reference/install-debug-and-store.md) | 前半段：本机 MCP、`apps-dev/` 自动接管、零 Git 粘贴安装与报错「一键复制给 AI」；后半段：公开商店 `blockmd-plugin` 采集、COS/边缘赛马、双语门禁与 `block-plugin-check` |
 
 ## AI 原始 Markdown 直链
 

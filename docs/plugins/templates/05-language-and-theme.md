@@ -101,11 +101,11 @@ When `manifest.category` is `"language"`, `permissions` is `[]`, `surfaces` is `
 
 ---
 
-## Part 2 · Ocean Paper Theme Skin (`contributes.themes`)
+## Part 2 · Ocean Paper Theme Skin (`contributes.themes`, Requires `entry`)
 
 Theme skins declare one or more JSON skin files under `contributes.themes`. A skin JSON can set `shell_style` (`"glass"` Liquid Glass floating shell or `"solid"` classic Ocean Paper shell) alongside optional `light`, `dark`, `surfaces`, `fonts`, `chrome_dark`, `quick_note`, and `ai_indicator` tokens.
 
-> Note: `ui:appearance` is default-allowed and omitted safely in local dev & runtime; check [Manifest, UI & Contributions Reference](../reference/manifest-and-ui-schema.md) for strict Store validation notes.
+> Note: `contributes.themes` **is NOT pure declarative—`manifest.json` must provide `entry`** (omitting `entry` fails validation). Palette token keys in skin JSONs are **strictly case-sensitive PascalCase** (lowercase keys like `"paper"`/`"muted"` are silently ignored). `ui:appearance` is default-allowed and exempted system-wide; see [Manifest, UI & Contributions Reference §4.5](../reference/manifest-and-ui-schema.md#45-theme-skin-specification-themesjson) for all 100 valid token keys.
 
 ### Complete Runnable Code (Warm Paper Theme + Quick Command Toggle)
 
@@ -159,22 +159,24 @@ Theme skins declare one or more JSON skin files under `contributes.themes`. A sk
   "id": "warm-paper",
   "shell_style": "solid",
   "light": {
-    "paper": "#faf6ef",
-    "surface": "#f3ede2",
-    "card": "#ffffff",
-    "text": "#2c2825",
-    "muted": "#726a61",
-    "hairline": "#e2d9c9",
-    "accent": "#4d72bd"
+    "Paper": "#faf6ef",
+    "Shell": "#f3ede2",
+    "Sidebar": "#f3ede2",
+    "Card": "#ffffff",
+    "Text": "#2c2825",
+    "TextSecondary": "#726a61",
+    "Hairline": "#e2d9c9",
+    "Accent": "#4d72bd"
   },
   "dark": {
-    "paper": "#1b1a18",
-    "surface": "#22201d",
-    "card": "#272521",
-    "text": "#ebe6dd",
-    "muted": "#9c9488",
-    "hairline": "#35312b",
-    "accent": "#7da0e8"
+    "Paper": "#1b1a18",
+    "Shell": "#22201d",
+    "Sidebar": "#22201d",
+    "Card": "#272521",
+    "Text": "#ebe6dd",
+    "TextSecondary": "#9c9488",
+    "Hairline": "#35312b",
+    "Accent": "#7da0e8"
   }
 }
 

@@ -346,6 +346,42 @@ func (s *Supervisor) runDevSyncLoop(autoInstall bool) {
 	}
 }
 
+func (s *Supervisor) recordDevPromptedHash(pluginID, dirHash string) {
+	if s == nil || pluginID == "" || dirHash == "" {
+		return
+	}
+	s.devMu.Lock()
+	if s.devPromptedHashes == nil {
+		s.devPromptedHashes = make(map[string]string)
+	}
+	s.devPromptedHashes[pluginID] = dirHash
+	s.devMu.Unlock()
+}
+
+func (s *Supervisor) hasDevPromptedHash(pluginID, dirHash string) bool {
+	if s == nil || pluginID == "" || dirHash == "" {
+		return false
+	}
+	s.devMu.Lock()
+	got := s.devPromptedHashes[pluginID]
+	s.devMu.Unlock()
+	return got != "" && got == dirHash
+}
+
+func (s *Supervisor) clearDevPromptedHash(pluginID string) {
+	if s == nil || pluginID == "" {
+		return
+	}
+	s.devMu.Lock()
+	delete(s.devPromptedHashes, pluginID)
+	s.devMu.Unlock()
+}
+
+type devAutoCandidate struct {
+	index   int
+	dirHash string
+}
+
 func (s *Supervisor) runDevSyncOnce(autoInstall bool) bool {
 	installedList, _ := s.store.ListInstalled()
 	installedByID := make(map[string]InstalledApp, len(installedList))
@@ -358,23 +394,24 @@ func (s *Supervisor) runDevSyncOnce(autoInstall bool) bool {
 	reinstalledAny := false
 
 	if autoInstall {
-		for _, idx := range candidates {
+		for _, cand := range candidates {
 			if s.isStopping() {
 				break
 			}
-			item := &items[idx]
-			err, retryable := s.autoInstallDevPlugin(item.Dir, item.ID)
+			item := &items[cand.index]
+			origState := item.State
+			err, retryable := s.autoInstallDevPlugin(item.Dir, item.ID, cand.dirHash)
 			if retryable {
 				needRetry = true
-				item.State = DevPluginChanged
+				item.State = origState
 				continue
 			}
 			if errors.Is(err, errDevNeedsManualClick) {
-				item.State = DevPluginChanged
+				item.State = origState
 				continue
 			}
 			if err != nil {
-				item.State = DevPluginChanged
+				item.State = origState
 				item.Err = err.Error()
 				continue
 			}
@@ -395,7 +432,7 @@ func (s *Supervisor) runDevSyncOnce(autoInstall bool) bool {
 	return needRetry
 }
 
-func (s *Supervisor) autoInstallDevPlugin(dir, id string) (error, bool) {
+func (s *Supervisor) autoInstallDevPlugin(dir, id, dirHash string) (error, bool) {
 	s.mu.Lock()
 	if s.stopping {
 		s.mu.Unlock()
@@ -413,13 +450,41 @@ func (s *Supervisor) autoInstallDevPlugin(dir, id string) (error, bool) {
 		s.clearAutoDevInstallLock("")
 		return err, false
 	}
-	if !staged.IsUpdate || staged.SourceChanged || len(staged.Added) > 0 || staged.Previous == nil || !manifestSecurityEqual(*staged.Previous, staged.Manifest) {
-		staged.Cleanup()
+
+	isFreshInstall := !staged.IsUpdate
+	sourceChanged := staged.IsUpdate && staged.SourceChanged
+	needsConfirm := false
+	if isFreshInstall {
+		needsConfirm = len(SensitivePermissions(staged.Manifest.Permissions)) > 0
+	} else if sourceChanged || staged.Previous == nil || len(staged.Added) > 0 || !manifestSecurityEqual(*staged.Previous, staged.Manifest) {
+		needsConfirm = true
+	}
+
+	if needsConfirm {
 		s.clearAutoDevInstallLock("")
+		if dirHash == "" {
+			if h, hashErr := hashDevContent(dir); hashErr == nil {
+				dirHash = h
+			}
+		}
+		if s.cfg.OnPermissionPrompt != nil && !s.hasDevPromptedHash(id, dirHash) {
+			s.recordDevPromptedHash(id, dirHash)
+			openAfterConfirm := isFreshInstall || sourceChanged
+			s.cfg.OnPermissionPrompt(staged, sourceChanged, func(installedID string) {
+				s.clearDevPromptedHash(installedID)
+				s.notifyPluginAutoInstalled(installedID, openAfterConfirm)
+			})
+		} else {
+			staged.Cleanup()
+		}
 		return errDevNeedsManualClick, false
 	}
 
-	inst, commitErr := s.store.CommitStagedPlugin(staged, staged.Previous.Permissions)
+	var approved []Permission
+	if staged.Previous != nil {
+		approved = staged.Previous.Permissions
+	}
+	inst, commitErr := s.store.CommitStagedPlugin(staged, approved)
 	if commitErr != nil {
 		s.clearAutoDevInstallLock(id)
 		if errors.Is(commitErr, errPluginActiveTask) {
@@ -442,14 +507,21 @@ func (s *Supervisor) autoInstallDevPlugin(dir, id string) (error, bool) {
 	ignoredDirsChanged := s.refreshIgnoredDirsLocked()
 	s.mu.Unlock()
 
+	s.clearDevPromptedHash(inst.Manifest.ID)
 	s.notifyIgnoredDirsChanged(ignoredDirsChanged)
 	for _, k := range reloadTargets {
 		go s.reloadSurfaceViewForNotebookAsync(k.pluginID, k.notebookRoot, k.surface)
 	}
-	SyncActiveLanguagesSeq(langSnap, langSeq)
+	s.syncActiveLanguagesAndViewers(langSnap, langSeq)
 	s.warmupPluginAsync(inst.Manifest.ID)
+	if inst.Manifest.HasSurface(SurfaceSettingsPage) {
+		s.ReloadPluginViewAsync(inst.Manifest.ID)
+	}
 	s.notifyMenubarChanged()
 	s.notifySystemEventSubscribersChanged()
+	if isFreshInstall {
+		s.notifyPluginAutoInstalled(inst.Manifest.ID, true)
+	}
 	return nil, false
 }
 
@@ -499,29 +571,38 @@ func isDevSkippedEntry(name string, isDir bool) bool {
 	}
 }
 
-func manifestSecurityEqual(a, b Manifest) bool {
-	a.Version = ""
-	b.Version = ""
-	a.Beta = false
-	b.Beta = false
-	a.Name = LocalizedText{}
-	b.Name = LocalizedText{}
-	a.Summary = LocalizedText{}
-	b.Summary = LocalizedText{}
-	a.Author = ""
-	b.Author = ""
-	a.Icon = DuoIconSpec{}
-	b.Icon = DuoIconSpec{}
-	a.Repo = ""
-	b.Repo = ""
-	a.Category = ""
-	b.Category = ""
-	a.PermissionReasons = nil
-	b.PermissionReasons = nil
-	return reflect.DeepEqual(a, b)
+func stringSliceSetEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	if len(a) == 0 {
+		return true
+	}
+	ac := slices.Clone(a)
+	bc := slices.Clone(b)
+	sort.Strings(ac)
+	sort.Strings(bc)
+	return slices.Equal(ac, bc)
 }
 
-func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]DevPlugin, []int) {
+// manifestSecurityEqual reports whether updating an installed dev plugin from a
+// to b stays within the previously approved security boundary: no new sensitive
+// permissions, and unchanged network_domains / exec_allowlist. Changes to
+// contributes, surfaces, entry, or metadata hot-reload seamlessly.
+func manifestSecurityEqual(a, b Manifest) bool {
+	if len(AddedSensitivePermissions(a.Permissions, b.Permissions)) > 0 {
+		return false
+	}
+	if !stringSliceSetEqual(a.NetworkDomains, b.NetworkDomains) {
+		return false
+	}
+	if !stringSliceSetEqual(a.ExecAllowlist, b.ExecAllowlist) {
+		return false
+	}
+	return true
+}
+
+func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]DevPlugin, []devAutoCandidate) {
 	devRoot := s.DevRoot()
 	entries, err := os.ReadDir(devRoot)
 	if err != nil {
@@ -577,7 +658,7 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 	})
 
 	out := make([]DevPlugin, len(list))
-	var autoCandidates []int
+	var autoCandidates []devAutoCandidate
 
 	for i, sc := range list {
 		item := sc.item
@@ -591,22 +672,24 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 			out[i] = item
 			continue
 		}
-		inst, ok := installedByID[sc.manifest.ID]
-		if !ok {
-			item.State = DevPluginNew
-			out[i] = item
-			continue
-		}
-		if !inst.Dev {
-			item.State = DevPluginConflict
-			out[i] = item
-			continue
-		}
 		devHash, err := hashDevContent(item.Dir)
 		if err != nil {
 			item.State = DevPluginInvalid
 			item.Err = err.Error()
 			out[i] = item
+			continue
+		}
+		inst, ok := installedByID[sc.manifest.ID]
+		if !ok {
+			item.State = DevPluginNew
+			out[i] = item
+			autoCandidates = append(autoCandidates, devAutoCandidate{index: i, dirHash: devHash})
+			continue
+		}
+		if !inst.Dev {
+			item.State = DevPluginConflict
+			out[i] = item
+			autoCandidates = append(autoCandidates, devAutoCandidate{index: i, dirHash: devHash})
 			continue
 		}
 		instHash, err := hashDevContent(inst.InstallDir)
@@ -617,10 +700,7 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 		}
 		item.State = DevPluginChanged
 		out[i] = item
-		if len(AddedSensitivePermissions(inst.Manifest.Permissions, sc.manifest.Permissions)) == 0 &&
-			manifestSecurityEqual(inst.Manifest, *sc.manifest) {
-			autoCandidates = append(autoCandidates, i)
-		}
+		autoCandidates = append(autoCandidates, devAutoCandidate{index: i, dirHash: devHash})
 	}
 
 	return out, autoCandidates

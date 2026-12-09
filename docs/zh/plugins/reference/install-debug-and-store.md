@@ -16,15 +16,17 @@
 
 入口全部位于 Block 桌面端 **「设置 → 应用商店」** 页头右侧控制组：**`[✦ 创建插件]`** 与紧邻的 **`[导入与开发]`** 菜单（`</>` 图标）：
 
-1. **方式 0 · 本机 MCP 直连任意桌面 AI（零粘贴闭环开发，推荐）**：
-   - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占自动顺延至 `27183..27192` 或随机空闲端口）运行标准 **Streamable HTTP MCP** 服务，严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`，防 DNS Rebinding）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；当前端点与密钥同步记录在 `<BlockAppData>/mcp-server.json`）。
-   - 在 **「✦ 创建插件」** 弹窗点击 **「一键连接 AI」**，Block 会自动检测本机已安装的常见 MCP 客户端（WorkBuddy `~/.workbuddy/mcp.json`、Cursor `~/.cursor/mcp.json`、Claude Desktop、Windsurf 等；仅当客户端配置目录已存在时写入，深度合并 `mcpServers.block` 绝不覆盖其他配置），并可一键复制标准 JSON 配置粘贴到任意支持 MCP 的 AI 客户端。
-   - **暴露的 5 个高内聚工具**：
-     - `get_plugin_guide(topic?)`：离线返回内置开发指南与最小模板（`router` / `file_viewer` / `panel` / `command` / `host_api` / `manifest`）；
+1. **方式 0 · 本机 MCP 与零手动闭环开发（推荐）**：
+   - Block 启动即自动在仅限本机回环的 `http://127.0.0.1:27182/mcp`（端口被占顺延 `27183..27192` 或 `:0`）运行标准 **Streamable HTTP MCP** 服务（协议 `2025-03-26`，单次请求体上限 **32 MiB**），严格校验 `Host`（仅允许 `127.0.0.1` / `localhost`）、`Origin`（仅允许空、`null` 或本机回环源）与 `Authorization: Bearer <token>`（32 字节随机密钥持久化于 `<BlockAppData>/mcp-token`，权限 `0600`；实时 URL 与密钥写入 `<BlockAppData>/mcp-server.json`，**严禁把 token 写入提示词或在 AI 回复中打印**）。
+   - 点击 **「一键连接 AI」** 可自动探测并安全深合并 `mcpServers.block` 到已安装的桌面客户端（`WorkBuddy` `~/.workbuddy/mcp.json`、`Cursor` `~/.cursor/mcp.json`、`Claude Desktop`、`Windsurf`、`Claude Code` `~/.claude.json`、`CodeBuddy` `~/.codebuddy/mcp.json`、`Trae` / `VS Code` 等，仅在配置目录已存在时写入）；未预配 MCP 的本机 AI（如终端 Agent）也可读取 `<BlockAppData>/mcp-server.json` 直调本地 HTTP MCP。
+   - **6 个 MCP 工具 + MCP Resources**（同步暴露 `resources/list` 与 `resources/read`，如 `block://docs/zh/00-architecture-and-router.md`）：
+     - `get_plugin_guide(topic?, locale?)`：从 App 内嵌同源文档直读完整权威原文（`router`、`templates/01..05`、`reference/...` 及旧别名 `file_viewer`/`panel`/`command`/`host_api`/`manifest`/`install`）；
      - `list_dev_plugins()`：列出 `apps-dev/` 下全部本地开发插件的 ID、名称、启停、同步状态与错误；
-     - `install_dev_plugin(id, files)`：严格防路径穿越校验后原子写入 `apps-dev/<id>/`（由宿主附带不可伪造 `.block-local-dev` 标记），校验清单并热重载；若涉及敏感权限或替换商店版插件，**绝不静默提权**，而是提示用户在 Block 原生权限卡片确认；
+     - `install_dev_plugin(id, files, open_settings?)`：防路径穿越校验后原子写入 `apps-dev/<id>/`（附宿主 `.block-local-dev` 标记），首装默认 `open_settings: true`（热更新默认 `false`）并自动跳转设置页；返回 `display_name`、`has_settings_page`、`settings_opened`、`settings_path`、`approval_status`、`reply_instruction`；
+     - **权限分级策略（L0 / L1 / L2）**：① **L0 无敏感权限**直接静默安装启用；② **L1 纯工作区只读**（仅 `notes:read`/`notes:path`/`editor:read` 子集且无写/联网/文件/命令/剪贴板等外泄通道，且非覆盖商店版）经本机鉴权 MCP 直装自动放行并 Toast 提示；③ **L2 其他敏感权限或覆盖非 dev 版**绝不静默提权也不放弃安装，而是自动唤起 Block 窗口、关闭创建视频遮罩并直弹原生权限确认卡，用户 1 键允许后自动装好并跳设置页；
      - `get_plugin_status(id)`：返回插件安装/启停/运行态、清单校验错误、`RecentWebViewErrors` 与最近日志尾段；
-     - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态。
+     - `reload_plugin(id)`：重载插件沙盒与视图并返回最新状态；
+     - `open_plugin_settings(id)`：直接唤起 Block 并打开目标插件设置页（或商店本地详情页）。
 2. **方式 1 · 粘贴 AI 代码一键安装（网页 AI 兜底，0 文件操作）**：
    - 点击页头 **「✦ 创建插件」**（或在搜索无结果空态点 **「用 AI 创建」**）自动复制离线自包含 AI 提示词；页头下方会展开可关闭的单行回城轻条：`提示词已复制，粘贴给 AI 生成后 → [粘贴代码安装] [导入文件/目录] [×]`。
    - 把提示词和需求发给任意 AI 后，直接复制 AI 的整段回复，点击 **「粘贴代码安装」**（或「导入与开发 → 粘贴 AI 代码安装…」）粘贴并点击 **「安装」**。
@@ -37,17 +39,18 @@
 2. **方式 2 · 导入 `.zip` / `.tar.gz` 压缩包或本地目录 / 直接拖拽**：
    - 点击 **「导入与开发 → 从本地压缩包或目录安装…」** 选择 `.zip`、`.tar.gz`、`.tgz` 或插件文件夹；也可以直接把压缩包或插件文件夹**拖放到应用商店窗口**触发安装。
    - 压缩包支持根目录或自动剥离单层嵌套目录。一次性导入不开启自动热重装。
-3. **方式 3 · 开发文件夹实时热重装（`apps-dev/`）**：
+3. **方式 3 · 开发文件夹实时热重装（`apps-dev/` 自动接管）**：
    - 在 **「导入与开发」** 菜单中可点 **「新建空白插件」** 快速生成最小可运行目录，或点 **「打开开发文件夹」** 定位 `<BlockAppData>/apps-dev/`。
-   - Block 仅扫描 `<BlockAppData>/apps-dev/<文件夹>/` 直接子目录（忽略符号链接与点开头目录），且只读 `manifest.json` 不执行代码。
-   - 在菜单点击该插件完成首次安装后，后续修改代码会**自动重装**并保留启停状态与 `apps-data`；仅当新增敏感权限，或修改了除 `name`、`summary`、`version`、`author`、`icon`、`category`、`repo`、`beta`、`permission_reasons` 以外的架构字段（如 `network_domains`、`exec_allowlist`、`entry`、`surfaces`、`contributes`）时，暂停自动重装并等待在菜单里手动确认。
-   - 同 `id` 已装商店版或其他来源时不会自动覆盖，需在菜单点 **「替换」** 确认。拷贝时自动跳过 `node_modules`、`.git`、`__pycache__`、`.venv`、`.next`。开发版不显示商店更新，换回商店版先卸载再从商店安装即可。
+   - Block 递归监听 `<BlockAppData>/apps-dev/<文件夹>/`（**400ms** 防抖、**2s** 最大延迟、退避 `1s–30s`；忽略符号链接、点开头目录与 `node_modules`/`.git`/`__pycache__`/`.venv`/`.next`），且不执行未安装代码。
+   - **新插件自动接管**：向 `apps-dev/` 写入合法新插件目录时，无敏感权限将自动安装并默认启用；含敏感权限或覆盖非 dev 版时会自动唤窗直弹原生权限确认卡（按 `(id, dirHash)` 去重，不重复骚扰）。
+   - **收窄后的热重载边界**：已装 dev 插件后续修改代码、`contributes`、`surfaces`、`entry` 或常规元数据时均**无感自动重装**并保留启停状态与 `apps-data`；仅当**新增敏感权限**或修改 `network_domains` / `exec_allowlist` 等安全边界字段时，才暂停自动重装等待确认。开发版不显示商店更新，换回商店版先卸载再从商店安装即可。
 4. **方式 4 · 从链接安装**：
    - 点击 **「导入与开发 → 从链接安装…」**，输入 `owner/repo`、`github:owner/repo`、`https://github.com/owner/repo`（拉取默认分支源码包）或直接 HTTPS 压缩包 URL（也支持本地路径、`~/` 与 `file://`）。
 
 ### 1.2 安装后生命周期与用户如何调用插件
 
-- **首次安装默认启用**：无论粘贴安装、本地导入还是应用商店安装，若插件申请了 5 类敏感权限会先弹出权限确认卡片；用户确认后（或无敏感权限时）插件**默认立即启用**并生效，无需手动二次拨动开关。
+- **首次安装默认启用 & 自动跳转设置**：无论 MCP 直装、`apps-dev/` 自动接管、粘贴安装、本地导入还是商店安装，确认敏感权限后（或无敏感权限时）插件**默认立即启用**；安装/确认完成后宿主自动关闭创建引导遮罩并跳转到该插件设置页（有 `settings_page` 跳「设置 → 已安装 → `<插件名>`」，无 `settings_page` 跳「设置 → 应用商店 → `<插件名>` 详情页」）。
+- **AI 极简汇报规范**：通过 MCP 或自动安装完成后，AI 最终回复用户应遵守：**总字数 ≤ 200 字、每行 ≤ 50 字、零代码与路径废话、必须带具体插件中文名（`display_name`）并指引前往 Block 设置查看**（待确认权限时引导点击「允许并安装」）。
 - **用户调用插件的全部入口**：
   - **独立设置页**（声明了 `surfaces: ["settings_page"]`）：位于 **「设置」左侧导航「已安装」分组**（带运行状态指示点）。页头与设置窗口标题栏由宿主统一渲染 Ocean Paper 拨弦开关（Pluck Switch）、单行合并状态位、主操作/实时进度胶囊与 `⋯` 更多菜单（次要操作、查看说明/应用商店、重新加载与卸载），插件无需也不应自绘启停或卸载按钮。
   - **无独立设置页的插件**（纯声明式语言扩展、纯文件查看器、部分主题/命令插件）：不占侧栏位置，点击应用商店卡片进入详情页即可管理、启停或卸载。
@@ -85,12 +88,11 @@
 公开商店与官方认证遵循**严格模式**（双语 `name`/`summary`、0 Emoji、合法 `manifest.icon`、禁止未知字段、无 `entry.command`；详见 [清单、UI 与扩展点参考 §2](manifest-and-ui-schema.md#本地开发轨宽松模式-vs-公开商店严格模式)）。
 
 ```bash
-# 仅公开发布前执行（无本地主仓时先浅克隆）
-git clone --depth 1 https://github.com/eachann1024/block.git /tmp/block
-CGO_ENABLED=0 go -C /tmp/block run ./cmd/block-plugin-check /绝对路径/到你的插件目录
+# 仅维护者/公开发布前在已有 Block 源码仓与 Go 环境下执行（日常开发无需 Git 或 Go）
+CGO_ENABLED=0 go -C /路径/到/block源码仓 run ./cmd/block-plugin-check /绝对路径/到你的插件目录
 
 # 开启双语门禁（blockmd-plugins/* 官方仓库自动启用；社区双语插件可主动开启）
-CGO_ENABLED=0 go -C /tmp/block run ./cmd/block-plugin-check -bilingual /绝对路径/到你的插件目录
+CGO_ENABLED=0 go -C /路径/到/block源码仓 run ./cmd/block-plugin-check -bilingual /绝对路径/到你的插件目录
 ```
 
 - `-bilingual` 必须放在插件目录路径之前，单次只校验一个目录。退出码为 `0` 且终端输出 `[PASS] Plugin "<id>" passed all Block App Store checks.` 表示通过。
@@ -124,7 +126,7 @@ Block 应用商店采用无审批自动采集机制，**外部插件禁止向主
    - **详情页 README 与可选美术**：
      - 本地优先查根目录普通文件（中文：`README.zh.md` → `README.md` → `README.markdown` → `README.txt` → `README`；英文先查 `README.en.*` 再回退），缺失时回退 GitHub API 与 jsDelivr CDN。正文上限 `512 KiB` UTF-8，支持 GitHub `<picture>` 深浅色自适应图，媒体上限 24 项（视频最多 2 项、单图 `<= 6 MiB`、单视频 `<= 24 MiB`）。
      - 仓库根目录可放置 `store/icon.svg`（商店与侧栏图标）与 `store/hero.svg`（推荐轮播图），无需在 `manifest.json` 声明，每文件上限 `512 KiB`；缺失时回退 `manifest.icon`。
-   - **下架、索引合并与离线缓存**：桌面端拉取 `store-index.json`（GitHub 失败回退 jsDelivr）并合并 `system_apps` 到 `apps`，缓存至 `apps-cache/`；`store/blocklist.json` 命中条目在商店隐藏，已装本机标「已下架」并提供一键卸载。首次离线且无缓存时仅显示已安装条目。
+   - **商店多源并发赛马与下架缓存**：商店目录（`store-index.json`）与插件 README/配图优先向**广州 COS 直连镜像**（`block-store-1257312034.cos.ap-guangzhou.myqcloud.com/api/store`）与**自有边缘缓存**（`block.cooool.top/api/store`）发起**前 2 源并发赛马**（每源 `5s` 超时），失败回退 jsDelivr CDN 与 GitHub Raw 并上报匿名失败统计；归档下载超时 `10s` 且必须经 `SHA-256` 校验后才允许走镜像加速。宿主将 `system_apps` 合并进 `apps` 缓存至 `apps-cache/`；`store/blocklist.json` 命中条目在商店隐藏，已装本机标「已下架」并提供一键卸载。首次离线且无缓存时仅显示已安装条目。
    - **深度链接与保留 ID**：`block://` / `blockmd://` 的 `store` / `install` 按 `repo` → `url` → `id` 取**首个非空**参数匹配商店目录条目（不自动安装，不能安装 `apps-dev` 插件）。`block-diagnostics` 为内置「性能与占用」保留 ID，全局拒绝与过滤。
 
 ### 2.3 宿主系统文件关联机制（打包期与运行期参考）

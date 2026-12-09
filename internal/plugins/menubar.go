@@ -141,83 +141,99 @@ func (d *MenubarDrop) acceptsFile(path string) bool {
 }
 
 func (c *Contributes) validateMenubarItems() error {
+	_, err := c.validateMenubarItemsWithOptions(ValidateOptions{})
+	return err
+}
+
+func (c *Contributes) validateMenubarItemsWithOptions(opts ValidateOptions) ([]string, error) {
+	var warnings []string
 	if len(c.MenubarItems) > maxMenubarItems {
-		return fmt.Errorf("contributes.menubar_items allows at most %d entries", maxMenubarItems)
+		return warnings, fmt.Errorf("contributes.menubar_items allows at most %d entries", maxMenubarItems)
 	}
 	seen := map[string]bool{}
-	for _, it := range c.MenubarItems {
+	for i := range c.MenubarItems {
+		it := &c.MenubarItems[i]
 		if !contribIDRe.MatchString(it.ID) {
-			return fmt.Errorf("contributes.menubar_items id %q must match %s", it.ID, contribIDRe.String())
+			return warnings, fmt.Errorf("contributes.menubar_items id %q must match %s", it.ID, contribIDRe.String())
 		}
 		if seen[it.ID] {
-			return fmt.Errorf("contributes.menubar_items duplicates id %q", it.ID)
+			return warnings, fmt.Errorf("contributes.menubar_items duplicates id %q", it.ID)
 		}
 		seen[it.ID] = true
 		if err := validateContribIcon("contributes.menubar_items.icon", it.Icon); err != nil {
-			return err
+			if opts.LocalDev {
+				it.Icon = DefaultPluginIconSpec()
+				warnings = append(warnings, fmt.Sprintf("contributes.menubar_items %q icon invalid; using default two-tone icon (%v)", it.ID, err))
+			} else {
+				return warnings, err
+			}
 		}
-		if err := validateContribText("contributes.menubar_items.tooltip", it.Tooltip); err != nil {
-			return err
+		if w, err := validateContribTextWithOptions("contributes.menubar_items.tooltip", it.Tooltip, opts); err != nil {
+			return warnings, err
+		} else if w != "" {
+			warnings = append(warnings, w)
 		}
 		if it.Command != "" && len(it.Menu) > 0 {
-			return fmt.Errorf("contributes.menubar_items %q: command and menu are mutually exclusive", it.ID)
+			return warnings, fmt.Errorf("contributes.menubar_items %q: command and menu are mutually exclusive", it.ID)
 		}
 		if it.Command == "" && len(it.Menu) == 0 && it.Drop == nil {
-			return fmt.Errorf("contributes.menubar_items %q needs a command, a menu or a drop target", it.ID)
+			return warnings, fmt.Errorf("contributes.menubar_items %q needs a command, a menu or a drop target", it.ID)
 		}
 		if it.Command != "" && !c.hasCommand(it.Command) {
-			return fmt.Errorf("contributes.menubar_items %q references unknown command %q", it.ID, it.Command)
+			return warnings, fmt.Errorf("contributes.menubar_items %q references unknown command %q", it.ID, it.Command)
 		}
 		if len(it.Menu) > maxMenubarMenuEntries {
-			return fmt.Errorf("contributes.menubar_items %q menu allows at most %d entries", it.ID, maxMenubarMenuEntries)
+			return warnings, fmt.Errorf("contributes.menubar_items %q menu allows at most %d entries", it.ID, maxMenubarMenuEntries)
 		}
 		entryIDs := map[string]bool{}
 		for _, e := range it.Menu {
 			if e.Separator {
 				if e.ID != "" || e.Command != "" || e.Input != "" || e.Title.Zh != "" || e.Title.En != "" {
-					return fmt.Errorf("contributes.menubar_items %q: a separator takes no other fields", it.ID)
+					return warnings, fmt.Errorf("contributes.menubar_items %q: a separator takes no other fields", it.ID)
 				}
 				continue
 			}
 			if !contribIDRe.MatchString(e.ID) || entryIDs[e.ID] {
-				return fmt.Errorf("contributes.menubar_items %q menu id %q is invalid or duplicated", it.ID, e.ID)
+				return warnings, fmt.Errorf("contributes.menubar_items %q menu id %q is invalid or duplicated", it.ID, e.ID)
 			}
 			entryIDs[e.ID] = true
-			if err := validateContribText("contributes.menubar_items.menu.title", e.Title); err != nil {
-				return err
+			if w, err := validateContribTextWithOptions("contributes.menubar_items.menu.title", e.Title, opts); err != nil {
+				return warnings, err
+			} else if w != "" {
+				warnings = append(warnings, w)
 			}
 			if !c.hasCommand(e.Command) {
-				return fmt.Errorf("contributes.menubar_items %q menu %q references unknown command %q", it.ID, e.ID, e.Command)
+				return warnings, fmt.Errorf("contributes.menubar_items %q menu %q references unknown command %q", it.ID, e.ID, e.Command)
 			}
 			if e.Input != "" && e.Input != "clipboard" {
-				return fmt.Errorf("contributes.menubar_items %q menu %q input must be \"clipboard\"", it.ID, e.ID)
+				return warnings, fmt.Errorf("contributes.menubar_items %q menu %q input must be \"clipboard\"", it.ID, e.ID)
 			}
 		}
 		if d := it.Drop; d != nil {
 			if !c.hasCommand(d.Command) {
-				return fmt.Errorf("contributes.menubar_items %q drop references unknown command %q", it.ID, d.Command)
+				return warnings, fmt.Errorf("contributes.menubar_items %q drop references unknown command %q", it.ID, d.Command)
 			}
 			kinds := map[string]bool{}
 			for _, k := range d.Accept {
 				if k != MenubarAcceptFiles && k != MenubarAcceptImage && k != MenubarAcceptText {
-					return fmt.Errorf("contributes.menubar_items %q drop accept %q must be files, image or text", it.ID, k)
+					return warnings, fmt.Errorf("contributes.menubar_items %q drop accept %q must be files, image or text", it.ID, k)
 				}
 				if kinds[k] {
-					return fmt.Errorf("contributes.menubar_items %q drop accept duplicates %q", it.ID, k)
+					return warnings, fmt.Errorf("contributes.menubar_items %q drop accept duplicates %q", it.ID, k)
 				}
 				kinds[k] = true
 			}
 			if len(d.Extensions) > maxMenubarExtensions {
-				return fmt.Errorf("contributes.menubar_items %q drop allows at most %d extensions", it.ID, maxMenubarExtensions)
+				return warnings, fmt.Errorf("contributes.menubar_items %q drop allows at most %d extensions", it.ID, maxMenubarExtensions)
 			}
 			for _, ext := range d.Extensions {
 				if !menubarExtRe.MatchString(ext) {
-					return fmt.Errorf("contributes.menubar_items %q drop extension %q must be lower-case without a dot", it.ID, ext)
+					return warnings, fmt.Errorf("contributes.menubar_items %q drop extension %q must be lower-case without a dot", it.ID, ext)
 				}
 			}
 		}
 	}
-	return nil
+	return warnings, nil
 }
 
 func (m *Manifest) menubarItem(id string) (MenubarItemContrib, bool) {

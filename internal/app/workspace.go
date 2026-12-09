@@ -472,6 +472,42 @@ func NewWorkspace(dataDir string) *Workspace {
 		AI:            w.pluginUI,
 		OnStageChange: w.stageCtrl.OnStageChange,
 		OnStageEmit:   w.stageCtrl.OnStageEmit,
+		OnPermissionPrompt: func(staged *plugins.StagedPlugin, sourceChanged bool, onInstalled func(pluginID string)) {
+			if staged == nil {
+				return
+			}
+			w.pluginUI.onMain(func() {
+				if w.pluginsUI == nil {
+					staged.Cleanup()
+					return
+				}
+				w.pluginsUI.DismissCreatePluginGuide()
+				if w.pluginUI != nil && w.pluginUI.systemReveal != nil {
+					w.pluginUI.systemReveal()
+				}
+				w.pluginsUI.EnqueueExternalPermissionPrompt(staged, sourceChanged, onInstalled)
+				w.RequestRedraw()
+			})
+		},
+		OnPluginAutoInstalled: func(pluginID string, openSettings bool) {
+			id := strings.TrimSpace(pluginID)
+			if id == "" {
+				return
+			}
+			w.pluginUI.onMain(func() {
+				if w.pluginsUI != nil {
+					w.pluginsUI.DismissCreatePluginGuide()
+				}
+				if openSettings {
+					if w.pluginUI != nil && w.pluginUI.systemReveal != nil {
+						w.pluginUI.systemReveal()
+					}
+					w.OpenSettings(modals.TabPluginPrefix + id)
+				} else {
+					w.RequestRedraw()
+				}
+			})
+		},
 	}))
 	w.pluginsUI.SetOnSuggestPlugin(func(_ plugins.Category) {
 		w.modals.OpenFeedbackWithCategory("idea")

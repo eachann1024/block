@@ -41,7 +41,7 @@
 - **Block-based writing**: Create checklists and tables (header columns, alignment, and cell shading), drag blocks by their handles, and fold heading sections.
 - **Global Quick Note & version history**: Press `⌥N` / `Alt+N` to summon 3 standalone desktop sticky notes and save them as formal notes; every edit is backed up locally with diff-based version restore.
 - **Review-before-write AI**: Inline AI polish, side-panel diff plan review, and full-screen AI chat—changes are previewed side by side and written only when you confirm. Supports built-in APIs and local AI tools (Claude Code, Codex, Antigravity, pi, dsh, Cursor, Copilot, OpenCode, CodeBuddy, Kimi Code, and Qwen Code).
-- **12 light/dark paper export styles**: Export full notes or selected blocks as long PNG images, PDF, Word, HTML, or Markdown across 6 light and 6 dark paper themes.
+- **13 light/dark paper export styles**: Export full notes or selected blocks as long PNG images, PDF, Word, HTML, or Markdown across 7 light and 6 dark paper themes.
 
 ## How Block Compares
 
@@ -79,6 +79,6 @@ Developing and publishing community plugins **requires no PR to this main reposi
 Documentation & AI agent resources:
 
 - **Documentation Center**: [https://docs.block.cooool.top/](https://docs.block.cooool.top/)
-- **Plugin Developer Guide (6 chapters)**: [https://docs.block.cooool.top/plugins/](https://docs.block.cooool.top/plugins/)
+- **Modular Plugin Developer Guide (1+5+3)**: [https://docs.block.cooool.top/plugins/](https://docs.block.cooool.top/plugins/)
 - **Self-Contained AI Spec**: [https://docs.block.cooool.top/plugin-dev-for-ai.md](https://docs.block.cooool.top/plugin-dev-for-ai.md)
 - **Agent Indexes (llms.txt)**: [docs.block.cooool.top/llms.txt](https://docs.block.cooool.top/llms.txt) · [block.cooool.top/llms.txt](https://block.cooool.top/llms.txt) · [block.cooool.top/llms-full.txt](https://block.cooool.top/llms-full.txt)

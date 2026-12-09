@@ -562,6 +562,9 @@ func renderStorePasteDialog(c *ui.Context, ctrl *Controller, installingID string
 					raw := ctrl.storePasteText
 					if ctrl.RequestPasteInstall(raw, func(pluginID string) {
 						ctrl.clearPluginState(pluginID)
+						if ctrl.sup != nil {
+							ctrl.sup.OpenPluginSettings(pluginID)
+						}
 					}, func(errMsg string) {
 						ctrl.storePasteError = errMsg
 						c.Invalidate()

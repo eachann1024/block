@@ -295,8 +295,8 @@ serve((method, params) => {
   <main id="viewport"></main>
   <script>
     (async () => {
-      const init = await window.blockView.getInitState();
-      const st = init?.state || init || {};
+      // getInitState() 直接将 host.stage.open 传入的 state 铺平在顶层（无 state 包装层）
+      const st = (await window.blockView.getInitState()) || {};
       document.getElementById("title").textContent = st.name || "Asset";
       document.getElementById("close-btn").onclick = () => window.blockView.close();
       const vp = document.getElementById("viewport");

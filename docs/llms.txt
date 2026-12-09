@@ -1,6 +1,6 @@
 # Block Documentation
 
-> Block (https://block.cooool.top) is a free, open-source (Apache 2.0), local-first Markdown block note-taking desktop app for macOS, Windows, and Linux. Plugins run inside an off-heap `wazero` + `quickjs-ng` sandbox (growing on demand up to 3 GiB; supports sync & `async`) or offline same-origin WebViews (`file_viewers` / `stages` with zero-copy HTTP Range streaming). Newly installed plugins enable automatically, support zero-Git paste-to-install directly from AI replies, and publish to the public App Store via independent GitHub repos with the `blockmd-plugin` topic (no PR required). Generated automatically by `bun run docs:sync` (**82** AST-verified `host.*` methods).
+> Block (https://block.cooool.top) is a free, open-source (Apache 2.0), local-first Markdown block note-taking desktop app for macOS, Windows, and Linux. Plugins run inside an off-heap `wazero` + `quickjs-ng` sandbox (growing on demand up to 3 GiB; supports sync & `async`) or offline same-origin WebViews (`file_viewers` / `stages` with zero-copy HTTP Range streaming). Newly installed plugins enable automatically, support local MCP zero-manual development and zero-Git paste-to-install directly from AI replies, and publish to the public App Store via independent GitHub repos with the `blockmd-plugin` topic (no PR required). Generated automatically by `bun run docs:sync` (**82** AST-verified `host.*` methods, **21** `contributes` keys).
 
 ## Documentation Home & Entry Points
 
@@ -24,8 +24,8 @@
 ## L2 · Exhaustive Authoritative References
 
 - [Reference 01 · Full `host.*` API Dictionary (82 methods)](https://docs.block.cooool.top/plugins/reference/host-api-reference.md): Go AST auto-synced index table, request/response JSON, relative vs absolute path rules, error codes, and minimal call snippets
-- [Reference 02 · Manifest, UI & Contributions Schema](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md): Full `manifest.json`, Local Dev Lenient vs Public Store Strict table, 16 standalone `UIItem` cards, all `contributes`, and complete `window.blockView` API
-- [Reference 03 · Install, Debugging & Public Store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md): Zero-Git paste install, `.zip`/folder import, Copy Error for AI, public Store `blockmd-plugin` crawling, and `block-plugin-check`
+- [Reference 02 · Manifest, UI & Contributions Schema](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md): Full `manifest.json`, Local Dev Lenient vs Public Store Strict table, 16 standalone `UIItem` cards, all 21 `contributes`, and complete `window.blockView` API
+- [Reference 03 · Install, Debugging & Public Store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md): Local MCP zero-manual flow, zero-Git paste install, `.zip`/folder import, Copy Error for AI, public Store `blockmd-plugin` crawling, and `block-plugin-check`
 
 ## Website & Repository Resources
 

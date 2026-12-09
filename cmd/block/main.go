@@ -186,7 +186,7 @@ func main() {
 						if p := u.Query().Get("path"); p != "" {
 							_ = ws.OpenDeepLinkedFile(p)
 						}
-					case "store", "install":
+					case "store", "install", "settings":
 						launchStoreLink = strings.TrimSpace(raw)
 					}
 				}
@@ -625,6 +625,19 @@ func main() {
 					revealMainWindow()
 				}
 				_ = ws.OpenDeepLinkedFile(p)
+			}
+		case "settings":
+			if !mygo.App.IsReady() {
+				launchStoreLink = rawURL
+				return
+			}
+			revealMainWindow()
+			if pid := strings.TrimSpace(u.Query().Get("plugin")); pid != "" {
+				ws.OpenSettings(modals.TabPluginPrefix + pid)
+			} else if tab := strings.TrimSpace(u.Query().Get("tab")); tab != "" {
+				ws.OpenSettings(tab)
+			} else {
+				ws.OpenSettings("appearance")
 			}
 		case "store", "install":
 			if !mygo.App.IsReady() {

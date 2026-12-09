@@ -295,8 +295,8 @@ serve((method, params) => {
   <main id="viewport"></main>
   <script>
     (async () => {
-      const init = await window.blockView.getInitState();
-      const st = init?.state || init || {};
+      // getInitState() flattens host.stage.open's state object directly onto the top level
+      const st = (await window.blockView.getInitState()) || {};
       document.getElementById("title").textContent = st.name || "Asset";
       document.getElementById("close-btn").onclick = () => window.blockView.close();
       const vp = document.getElementById("viewport");

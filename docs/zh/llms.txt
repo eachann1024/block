@@ -1,6 +1,6 @@
 # Block 文档中心
 
-> Block（https://block.cooool.top）是一款面向 macOS、Windows 与 Linux 的免费开源（Apache 2.0）本地优先 Markdown 块笔记软件。插件运行在内置 `wazero` + `quickjs-ng` 堆外沙盒（按需增至 3 GiB，支持同步与 `async`）或离线同源 WebView（`file_viewers` / `stages`，Range 零拷贝流）中；首次安装默认启用，支持无 Git 粘贴 AI 代码一键安装，也可通过 `blockmd-plugin` Topic 独立建仓免 PR 上架商店。本文件由 `bun run docs:sync` 自动生成（当前 AST 校验 **82** 个 `host.*` 方法）。
+> Block（https://block.cooool.top）是一款面向 macOS、Windows 与 Linux 的免费开源（Apache 2.0）本地优先 Markdown 块笔记软件。插件运行在内置 `wazero` + `quickjs-ng` 堆外沙盒（按需增至 3 GiB，支持同步与 `async`）或离线同源 WebView（`file_viewers` / `stages`，Range 零拷贝流）中；首次安装默认启用，支持本机 MCP 零手动直连安装、无 Git 粘贴 AI 代码一键安装，也可通过 `blockmd-plugin` Topic 独立建仓免 PR 上架商店。本文件由 `bun run docs:sync` 自动生成（当前 AST 校验 **82** 个 `host.*` 方法、**21** 类 `contributes`）。
 
 ## 文档中心与总入口
 
@@ -24,8 +24,8 @@
 ## L2 · 超详尽权威参考（逐字段写透）
 
 - [参考 01 · 全量 `host.*` API 字典（82 方法）](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md): Go AST 自动提取总表、请求/响应 JSON、相对 vs 绝对路径、错误码与最小调用示例
-- [参考 02 · 清单、UI 与扩展点 Schema](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md): 完整 `manifest.json`、本地宽松 vs 商店严格对照、16 种 `UIItem` 卡片、全部 `contributes` 与 `window.blockView`
-- [参考 03 · 安装、调试与公开商店](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md): 无 Git 粘贴安装、`.zip`/目录导入、复制报错给 AI、公开商店 `blockmd-plugin` 采集与 `block-plugin-check`
+- [参考 02 · 清单、UI 与扩展点 Schema](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md): 完整 `manifest.json`、本地宽松 vs 商店严格对照、16 种 `UIItem` 卡片、全部 21 类 `contributes` 与 `window.blockView`
+- [参考 03 · 安装、调试与公开商店](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md): 本机 MCP 零手动直连、无 Git 粘贴安装、`.zip`/目录导入、复制报错给 AI、公开商店 `blockmd-plugin` 采集与 `block-plugin-check`
 
 ## 官网与仓库资源
 

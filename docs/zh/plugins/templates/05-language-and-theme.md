@@ -101,11 +101,11 @@
 
 ---
 
-## 二、Ocean Paper 主题皮肤插件（`contributes.themes`）
+## 二、Ocean Paper 主题皮肤插件（`contributes.themes`，须包含 `entry`）
 
 主题皮肤通过 `contributes.themes` 声明一份或多份 JSON 皮肤文件，支持覆盖 `shell_style`（`"glass"` 液态玻璃浮动外壳 / `"solid"` 经典实心 Ocean Paper 外壳）以及 `light`、`dark`、`surfaces`、`fonts`、`chrome_dark`、`quick_note`、`ai_indicator`。
 
-> 注意：`ui:appearance` 属于默认放行权限，本地开发轨与运行期均可免声明；若准备提交公开商店并运行严格校验，请按需核对 [清单、UI 与扩展点参考](../reference/manifest-and-ui-schema.md)。
+> 注意：`contributes.themes` **不属于纯声明式扩展，必须在 `manifest.json` 填写 `entry`**（否则校验直接报错）；且皮肤 JSON 中的调色板键名**严格区分大小写（必须 PascalCase）**，写小写键名（如 `"paper"`/`"muted"`）会被静默忽略。`ui:appearance` 属于默认放行权限，全系统免显式声明；完整 100 个合法 Token 键名见 [清单、UI 与扩展点参考 §4.5](../reference/manifest-and-ui-schema.md#45-主题皮肤完整规范-themesjson)。
 
 ### 完整可运行代码（暖纸护眼主题皮肤 + 命令快速切换）
 
@@ -159,22 +159,24 @@
   "id": "warm-paper",
   "shell_style": "solid",
   "light": {
-    "paper": "#faf6ef",
-    "surface": "#f3ede2",
-    "card": "#ffffff",
-    "text": "#2c2825",
-    "muted": "#726a61",
-    "hairline": "#e2d9c9",
-    "accent": "#4d72bd"
+    "Paper": "#faf6ef",
+    "Shell": "#f3ede2",
+    "Sidebar": "#f3ede2",
+    "Card": "#ffffff",
+    "Text": "#2c2825",
+    "TextSecondary": "#726a61",
+    "Hairline": "#e2d9c9",
+    "Accent": "#4d72bd"
   },
   "dark": {
-    "paper": "#1b1a18",
-    "surface": "#22201d",
-    "card": "#272521",
-    "text": "#ebe6dd",
-    "muted": "#9c9488",
-    "hairline": "#35312b",
-    "accent": "#7da0e8"
+    "Paper": "#1b1a18",
+    "Shell": "#22201d",
+    "Sidebar": "#22201d",
+    "Card": "#272521",
+    "Text": "#ebe6dd",
+    "TextSecondary": "#9c9488",
+    "Hairline": "#35312b",
+    "Accent": "#7da0e8"
   }
 }
 

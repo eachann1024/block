@@ -99,7 +99,7 @@ func (c *Controller) storeBase() *storeBaseSnapshot {
 }
 
 // storeView returns the filtered and ranked listing. Ranking rule (mirrored in
-// docs/plugins/check-and-store.md): with a search query, best match first;
+// docs/plugins/reference/install-debug-and-store.md): with a search query, best match first;
 // otherwise, and as the tie-breaker, most catalog downloads first, then name,
 // then id. Ranking uses the catalog count only, so installing a plugin locally
 // never makes rows jump; the displayed number still includes local installs.

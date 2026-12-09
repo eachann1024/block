@@ -28,9 +28,55 @@ type MCPConnectResult struct {
 }
 
 type mcpClientSpec struct {
-	ID         string
-	Name       string
-	ConfigPath string
+	ID          string
+	Name        string
+	ConfigPath  string
+	DetectPaths []string // 若非空，任意路径存在即视为已安装；否则回退检测 filepath.Dir(ConfigPath) 目录
+	ServersKey  string   // 顶层服务器映射键，默认 "mcpServers"（VS Code 为 "servers"）
+	EntryType   string   // 可选写入的 "type" 字段（如 Claude Code / VS Code 为 "http"）
+}
+
+func (sp mcpClientSpec) serversKey() string {
+	if sp.ServersKey != "" {
+		return sp.ServersKey
+	}
+	return "mcpServers"
+}
+
+func (sp mcpClientSpec) isDetected() bool {
+	if len(sp.DetectPaths) > 0 {
+		for _, p := range sp.DetectPaths {
+			if strings.TrimSpace(p) == "" {
+				continue
+			}
+			if _, err := os.Stat(p); err == nil {
+				return true
+			}
+		}
+		return false
+	}
+	parent := filepath.Dir(sp.ConfigPath)
+	st, err := os.Stat(parent)
+	return err == nil && st.IsDir()
+}
+
+func userAppConfigBaseDir(home string) string {
+	switch runtime.GOOS {
+	case "darwin":
+		return filepath.Join(home, "Library", "Application Support")
+	case "windows":
+		appData := strings.TrimSpace(os.Getenv("APPDATA"))
+		if appData == "" {
+			appData = filepath.Join(home, "AppData", "Roaming")
+		}
+		return appData
+	default:
+		xdgCfg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
+		if xdgCfg == "" {
+			xdgCfg = filepath.Join(home, ".config")
+		}
+		return xdgCfg
+	}
 }
 
 func knownMCPClientSpecs() []mcpClientSpec {
@@ -38,71 +84,67 @@ func knownMCPClientSpecs() []mcpClientSpec {
 	if err != nil || strings.TrimSpace(home) == "" {
 		return nil
 	}
-	var specs []mcpClientSpec
-	specs = append(specs,
-		mcpClientSpec{
+	appCfgBase := userAppConfigBaseDir(home)
+	return []mcpClientSpec{
+		{
 			ID:         "workbuddy",
 			Name:       "WorkBuddy",
 			ConfigPath: filepath.Join(home, ".workbuddy", "mcp.json"),
 		},
-		mcpClientSpec{
+		{
 			ID:         "codebuddy",
 			Name:       "CodeBuddy",
 			ConfigPath: filepath.Join(home, ".codebuddy", "mcp.json"),
 		},
-		mcpClientSpec{
+		{
 			ID:         "cursor",
 			Name:       "Cursor",
 			ConfigPath: filepath.Join(home, ".cursor", "mcp.json"),
 		},
-	)
-
-	var claudePath string
-	switch runtime.GOOS {
-	case "darwin":
-		claudePath = filepath.Join(home, "Library", "Application Support", "Claude", "claude_desktop_config.json")
-	case "windows":
-		appData := strings.TrimSpace(os.Getenv("APPDATA"))
-		if appData == "" {
-			appData = filepath.Join(home, "AppData", "Roaming")
-		}
-		claudePath = filepath.Join(appData, "Claude", "claude_desktop_config.json")
-	default:
-		xdgCfg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME"))
-		if xdgCfg == "" {
-			xdgCfg = filepath.Join(home, ".config")
-		}
-		claudePath = filepath.Join(xdgCfg, "Claude", "claude_desktop_config.json")
-	}
-	specs = append(specs,
-		mcpClientSpec{
+		{
+			ID:          "claude-code",
+			Name:        "Claude Code",
+			ConfigPath:  filepath.Join(home, ".claude.json"),
+			DetectPaths: []string{filepath.Join(home, ".claude.json"), filepath.Join(home, ".claude")},
+			EntryType:   "http",
+		},
+		{
 			ID:         "claude-desktop",
 			Name:       "Claude Desktop",
-			ConfigPath: claudePath,
+			ConfigPath: filepath.Join(appCfgBase, "Claude", "claude_desktop_config.json"),
 		},
-		mcpClientSpec{
+		{
 			ID:         "windsurf",
 			Name:       "Windsurf",
 			ConfigPath: filepath.Join(home, ".codeium", "windsurf", "mcp_config.json"),
 		},
-	)
-	return specs
+		{
+			ID:         "trae",
+			Name:       "Trae",
+			ConfigPath: filepath.Join(appCfgBase, "Trae", "User", "mcp.json"),
+		},
+		{
+			ID:         "vscode",
+			Name:       "VS Code",
+			ConfigPath: filepath.Join(appCfgBase, "Code", "User", "mcp.json"),
+			ServersKey: "servers",
+			EntryType:  "http",
+		},
+	}
 }
 
 // DetectMCPClients inspects well-known local MCP client directories without
 // creating missing directories. A client is Detected only if its parent config
-// directory already exists on disk.
+// directory (or explicit detection marker) already exists on disk.
 func (s *Supervisor) DetectMCPClients() []MCPClientStatus {
 	info := s.MCPServerInfo()
 	specs := knownMCPClientSpecs()
 	out := make([]MCPClientStatus, 0, len(specs))
 	for _, sp := range specs {
-		parent := filepath.Dir(sp.ConfigPath)
-		st, err := os.Stat(parent)
-		detected := err == nil && st.IsDir()
+		detected := sp.isDetected()
 		connected := false
 		if detected {
-			connected = isMCPClientConnected(sp.ConfigPath, info)
+			connected = isMCPClientConnectedWithKey(sp.ConfigPath, sp.serversKey(), info)
 		}
 		out = append(out, MCPClientStatus{
 			ID:         sp.ID,
@@ -116,6 +158,10 @@ func (s *Supervisor) DetectMCPClients() []MCPClientStatus {
 }
 
 func isMCPClientConnected(cfgPath string, info MCPServerInfo) bool {
+	return isMCPClientConnectedWithKey(cfgPath, "mcpServers", info)
+}
+
+func isMCPClientConnectedWithKey(cfgPath, serversKey string, info MCPServerInfo) bool {
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
 		return false
@@ -124,7 +170,10 @@ func isMCPClientConnected(cfgPath string, info MCPServerInfo) bool {
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		return false
 	}
-	servers, ok := doc["mcpServers"].(map[string]any)
+	if serversKey == "" {
+		serversKey = "mcpServers"
+	}
+	servers, ok := doc[serversKey].(map[string]any)
 	if !ok {
 		return false
 	}
@@ -166,9 +215,9 @@ func (s *Supervisor) EnsureMCPReady() MCPServerInfo {
 		return info
 	}
 	if !testing.Testing() {
-		for _, cl := range s.DetectMCPClients() {
-			if cl.Detected && !cl.Connected {
-				_ = upsertBlockMCPConfig(cl.ConfigPath, info)
+		for _, sp := range knownMCPClientSpecs() {
+			if sp.isDetected() && !isMCPClientConnectedWithKey(sp.ConfigPath, sp.serversKey(), info) {
+				_ = upsertBlockMCPConfigWithSpec(sp.ConfigPath, sp.serversKey(), sp.EntryType, info)
 			}
 		}
 	}
@@ -176,8 +225,9 @@ func (s *Supervisor) EnsureMCPReady() MCPServerInfo {
 }
 
 // AutoConnectMCPClients writes <BlockConfigDir>/mcp-server.json and safely
-// deep-merges `mcpServers.block` into every detected local MCP client config
-// file without disturbing any existing user MCP server entries.
+// deep-merges `mcpServers.block` (or `servers.block` for VS Code) into every
+// detected local MCP client config file without disturbing any existing user
+// MCP server entries.
 func (s *Supervisor) AutoConnectMCPClients() MCPConnectResult {
 	if s == nil {
 		return MCPConnectResult{Err: errors.New("plugin supervisor is nil")}
@@ -198,17 +248,17 @@ func (s *Supervisor) AutoConnectMCPClients() MCPConnectResult {
 		errs = append(errs, fmt.Errorf("write %s: %w", mcpServerInfoFile, err))
 	}
 
-	clients := s.DetectMCPClients()
+	specs := knownMCPClientSpecs()
 	var connected []string
-	for _, c := range clients {
-		if !c.Detected {
+	for _, sp := range specs {
+		if !sp.isDetected() {
 			continue
 		}
-		if err := upsertBlockMCPConfig(c.ConfigPath, info); err != nil {
-			errs = append(errs, fmt.Errorf("%s (%s): %w", c.Name, c.ConfigPath, err))
+		if err := upsertBlockMCPConfigWithSpec(sp.ConfigPath, sp.serversKey(), sp.EntryType, info); err != nil {
+			errs = append(errs, fmt.Errorf("%s (%s): %w", sp.Name, sp.ConfigPath, err))
 			continue
 		}
-		connected = append(connected, c.Name)
+		connected = append(connected, sp.Name)
 	}
 
 	return MCPConnectResult{
@@ -222,6 +272,13 @@ func (s *Supervisor) AutoConnectMCPClients() MCPConnectResult {
 // deep-merges mcpServers.block while preserving all other top-level keys and
 // other MCP servers, and writes atomically via temp file + rename.
 func upsertBlockMCPConfig(cfgPath string, info MCPServerInfo) error {
+	return upsertBlockMCPConfigWithSpec(cfgPath, "mcpServers", "", info)
+}
+
+func upsertBlockMCPConfigWithSpec(cfgPath, serversKey, entryType string, info MCPServerInfo) error {
+	if serversKey == "" {
+		serversKey = "mcpServers"
+	}
 	var doc map[string]any
 	raw, err := os.ReadFile(cfgPath)
 	if err != nil {
@@ -243,11 +300,11 @@ func upsertBlockMCPConfig(cfgPath string, info MCPServerInfo) error {
 	}
 
 	var servers map[string]any
-	if existing, ok := doc["mcpServers"]; ok && existing != nil {
+	if existing, ok := doc[serversKey]; ok && existing != nil {
 		m, ok := existing.(map[string]any)
 		if !ok {
 			_ = writeFileAtomic(cfgPath+".bak", raw, 0o600)
-			return errors.New("existing mcpServers field is not a JSON object")
+			return fmt.Errorf("existing %s field is not a JSON object", serversKey)
 		}
 		servers = m
 	} else {
@@ -260,8 +317,11 @@ func upsertBlockMCPConfig(cfgPath string, info MCPServerInfo) error {
 			"Authorization": "Bearer " + info.Token,
 		},
 	}
+	if entryType != "" {
+		blockEntry["type"] = entryType
+	}
 	servers["block"] = blockEntry
-	doc["mcpServers"] = servers
+	doc[serversKey] = servers
 
 	encoded, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
@@ -300,49 +360,27 @@ func (s *Supervisor) BuildMCPConfigJSON() string {
 	return string(b)
 }
 
-// BuildAIPluginPromptWithMCP returns the AI plugin developer prompt. When the
-// local Block loopback server is running, it prepends a universal 3-tier
-// routing header so any AI (MCP-configured client, any local AI/agent via
-// mcp-server.json + HTTP JSON-RPC, or web-only AI via paste fallback) works
-// seamlessly without ever exposing the Bearer token in clipboard text.
+// BuildAIPluginPromptWithMCP returns the single-source AI plugin developer
+// prompt rendered from ai_prompt_gen.go with real platform paths for
+// mcp-server.json and apps-dev. It NEVER embeds info.Token into the prompt.
 func BuildAIPluginPromptWithMCP(locale, prefillIdea string, info MCPServerInfo) string {
-	base := BuildAIPluginPrompt(locale, prefillIdea)
-	if !info.Running {
-		return base
+	infoFile := strings.TrimSpace(info.InfoFilePath)
+	if infoFile == "" {
+		infoFile = DefaultMCPServerInfoFilePath()
 	}
-	infoFilePath := strings.TrimSpace(info.InfoFilePath)
-	if infoFilePath == "" {
-		infoFilePath = DefaultMCPServerInfoFilePath()
-	}
-	if normalizeLocale(locale) == "en" {
-		header := fmt.Sprintf(`## Local Block Direct Protocol (Universal for Any AI)
-Pick the first path supported by your environment (top to bottom):
-1. Existing "block" MCP tools: call get_plugin_guide(topic) -> install_dev_plugin(id, files) -> get_plugin_status(id); fix any issue and call reload_plugin(id).
-2. Any local AI assistant/agent (can read local files or send localhost HTTP requests): no MCP setup needed—read "%s" to get "url" and "token", then send HTTP POST <url> with headers "Content-Type: application/json" and "Authorization: Bearer <token>" and JSON-RPC 2.0 body:
-   {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"install_dev_plugin","arguments":{"id":"...","files":{"manifest.json":"...","main.js":"..."}}}}
-   Use the same RPC shape for get_plugin_guide({"topic":"router|file_viewer|panel|command|host_api|manifest"}), list_dev_plugins({}), get_plugin_status({"id":"..."}), and reload_plugin({"id":"..."}). Auto-install, hot-reload, and self-check (ask the user to confirm in Block if sensitive permissions appear); once installed, just tell the user the plugin name and how to open it in Block—no code pasting needed.
-3. Web-only AI (cannot access local files): do not error or ask the user to run CLI commands; output the complete code using the Delivery Protocol below for "Paste Install" in Block.
-
-`, infoFilePath)
-		return header + base
-	}
-	header := fmt.Sprintf(`## 本机 Block 直连协议（所有 AI 通用，按能力自动选路）
-请按当前环境能力从上到下自动选择第一条可行路径：
-1. 已有 block MCP 工具：直接调用 get_plugin_guide(topic) → install_dev_plugin(id, files) → get_plugin_status(id)，有错修复后调用 reload_plugin(id)。
-2. 任意本机 AI 助手/Agent（可读写本机文件或发本机请求）：无需预先配置 MCP，直接读取本机文件 "%s" 拿到 JSON 里的 url 与 token，用标准 HTTP POST <url>（请求头 Content-Type: application/json、Authorization: Bearer <token>），请求体发 JSON-RPC 2.0：
-   {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"install_dev_plugin","arguments":{"id":"...","files":{"manifest.json":"...","main.js":"..."}}}}
-   同理可直调 get_plugin_guide({"topic":"router|file_viewer|panel|command|host_api|manifest"})、list_dev_plugins({})、get_plugin_status({"id":"..."})、reload_plugin({"id":"..."})。全程自动安装、热重载并自检（涉及敏感权限时提示用户在 Block 弹窗确认）；完成后只需告知用户插件中文名及去 Block 查看使用即可，无需让用户粘贴代码。
-3. 纯网页版 AI（无法访问本机文件）：无需报错，严禁让用户跑命令，直接按下方「交付协议」输出完整代码，供用户回 Block 点「粘贴安装」。
-
-`, infoFilePath)
-	return header + base
+	return RenderAIPluginPromptWithPaths(locale, prefillIdea, info.Running, infoFile, info.DevRoot)
 }
 
 // BuildAIPluginPromptWithMCP delegates to the package-level helper so callers
 // can invoke it either via `*Supervisor` or `plugins.BuildAIPluginPromptWithMCP`.
 func (s *Supervisor) BuildAIPluginPromptWithMCP(locale, prefillIdea string, info MCPServerInfo) string {
-	if strings.TrimSpace(info.InfoFilePath) == "" && s != nil {
-		info.InfoFilePath = s.MCPServerInfoFilePath()
+	if s != nil {
+		if strings.TrimSpace(info.InfoFilePath) == "" {
+			info.InfoFilePath = s.MCPServerInfoFilePath()
+		}
+		if strings.TrimSpace(info.DevRoot) == "" && s.store != nil {
+			info.DevRoot = s.DevRoot()
+		}
 	}
 	return BuildAIPluginPromptWithMCP(locale, prefillIdea, info)
 }

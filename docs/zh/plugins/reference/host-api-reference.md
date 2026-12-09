@@ -55,8 +55,8 @@
 | `host.scheduler.list` | `events:system` | 列出当前插件已注册的全部后台定时任务 | [详情](#后台调度与-ai) |
 | `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及流式状态 | [详情](#后台调度与-ai) |
 | `host.ai.complete` | `ai:complete` | 调用宿主已配置 AI 模型执行单轮文本生成 | [详情](#后台调度与-ai) |
-| `host.ai.open_with_prompt` | `ai:complete` | 预填提示词并打开宿主 AI 面板 | [详情](#后台调度与-ai) |
-| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台可用的系统集成能力布尔表 | [详情](#系统集成剪贴板与凭据) |
+| `host.ai.open_with_prompt` | `ai:complete` | 带提示词打开宿主 AI 面板（AI 就绪且空闲时自动发送） | [详情](#后台调度与-ai) |
+| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台 19 项系统集成能力布尔表 | [详情](#系统集成剪贴板与凭据) |
 | `host.system.notify` | `system:notify`（默认放行，免声明；笔记跳转需 `notes:read`） | 发送操作系统原生通知中心横幅 | [详情](#系统集成剪贴板与凭据) |
 | `host.system.open_url` | `system:open` + 用户交互动作且窗口聚焦 | 在系统默认浏览器打开 HTTP(S) 链接 | [详情](#系统集成剪贴板与凭据) |
 | `host.system.open_file` | `system:open` + `system:fs` + 用户交互动作且窗口聚焦 | 用系统默认外部软件打开已授权的安全文档/媒体（硬禁可执行脚本与 `data_dir` 内脚本防 RCE） | [详情](#系统集成剪贴板与凭据) |
@@ -113,16 +113,17 @@
 
 | 错误码 | 含义与典型触发原因 |
 | --- | --- |
-| `-32001` | 缺少权限、路径越界或尝试修改受保护宿主文件（`granted-paths.json`、`scheduler.json`、`state.json`） |
-| `-32002` | `host.storage.*` 持久化失败或序列化超过 `32 MiB` 上限 |
+| `-32001` | 缺少权限、路径越界、`exec_allowlist`/`network_domains`/`open_file` 白名单拦截或尝试修改受保护宿主文件（`granted-paths.json`、`scheduler.json`、`state.json`） |
+| `-32002` | `host.storage.*` 或 `host.scheduler.*` 持久化失败、存储超过 `32 MiB` 上限、`host.clipboard.read` 超 `64 KiB` 或非 UTF-8、或系统操作一般失败 |
 | `-32003` | 列举笔记失败或传入未注册笔记本路径 |
-| `-32004` | 文件系统错误（不存在、读写失败、遇到符号链接/junction、笔记超 `16 MiB`、无活动笔记等） |
+| `-32004` | 文件系统错误（不存在、读写失败、遇到符号链接/junction、笔记超 `16 MiB`、无活动笔记、无变更日志等） |
 | `-32005` | 宿主后端/UI 回调不可用（如无界面 CLI 环境下调用 `host.notes.open`/`host.perf.snapshot`/`host.ui.open_settings`，或系统服务不可用） |
-| `-32006` | 编辑器存在未保存修改或虚拟预览、乐观并发 `expected_revision` 冲突、或系统通知限流（10 秒内最多 5 条） |
-| `-32007` | 用户取消原生选择框/回收站确认，或交互动作超时失效 |
-| `-32008` | 笔记本或目录根身份不匹配（`expected_root_identity` `dev:ino` 校验失败） |
+| `-32006` | 编辑器存在未保存修改或虚拟预览、乐观并发 `expected_revision` 冲突、系统通知限流（10 秒内最多 5 条）、选择框或 `host.secrets.*` 全局单槽正忙 |
+| `-32007` | 用户取消原生选择框/回收站确认、Block 窗口未聚焦、或在非交互上下文（非 `plugin.action`/`plugin.command`/`plugin.stage_action`）调用交互式系统 API |
+| `-32008` | 笔记本或目录根身份不匹配（`expected_root_identity` `dev:ino` 校验失败；请重调 `host.notebooks.list` 或 `host.fs.stat` 刷新） |
 | `-32601` | 未知方法名（或旧宿主不支持的新接口） |
-| `-32602` | 参数格式无效（必填缺失、类型错误、非法路径字符、未注册笔记本等） |
+| `-32602` | 参数格式无效（必填缺失、类型错误、非法 UTF-8 或孤立代理转义、非法路径字符、未注册笔记本等） |
+| `-32603` | 内部/生命周期错误（运行时已停用或被热重载替换、或执行期间用户切换了笔记本导致作用域失效） |
 
 ### 2.2 相对路径 vs 绝对路径铁律（务必分清）
 
@@ -142,32 +143,32 @@
      - `notebook_root` 仅在声明 `notes:read`/`notes:write`/`events:note_saved` 且有打开笔记本时非空；`notebooks` 仅在声明 `notes:read` 时填充。导出与用户可见产物一律默认写入 `downloads_dir`。
    - 返回：`{"ready": true}`。
 2. **`plugin.render`**
-   - 请求 `params`：`{"surface": "settings_page", "values"?: {...}}`。首次打开/切本/轮询/`note.saved` 刷新时省略 `values`；用户编辑控件（离散 25ms / 文本 220ms 防抖）时仅携带未同步改动字段。
+   - 请求 `params`：`{"surface": "settings_page", "values"?: {...}}`。首次打开/切本/轮询/`note.saved` 刷新时省略 `values`；用户编辑控件（离散 25ms / 文本 220ms 防抖）时仅携带未同步改动字段。**宿主没有 `plugin.change` 回调**，表单联动走 `plugin.render`、保存走 `plugin.action`（8s 超时，定时轮询 5s）。
    - 返回：`{"page": <UIPage>, "values"?: {...}}`。
 3. **`plugin.action`**
-   - 请求 `params`：`{"surface", "action_id", "values": {...}, "trigger"?: "autosave", "dialog_token"?: "dlg-..."}`（点击 Toast 动作按钮时 `surface: "toast"`，`values: action.payload`）。
+   - 请求 `params`：`{"surface", "action_id", "values": {...}, "trigger"?: "autosave", "dialog_token"?: "dlg-..."}`（点击 Toast 动作按钮时 `surface: "toast"`，`values: action.payload`；页面动作 120s 超时，Toast 动作 30s 超时）。
    - 返回（均可选）：`{"ok", "tone": "success"|"warning"|"danger"|"info", "values", "page", "status", "busy_label", "success_label", "error_label", "retry_label", "icon", "open_path", "reveal_path", "synced_notebooks"}`。
-     - 本地开发轨下若省略 `status` 但返回 `message`，宿主自动回退写入 `status`；正式插件请直接写 `status`。
+     - 无论本地开发轨还是商店轨，若省略 `status` 但返回 `message`，宿主都会无条件回退写入 `status`；正式插件仍建议直接写 `status`。
      - `open_path` / `reveal_path` 仅允许位于 `downloads_dir` 内且无符号链接的既有文件；`open_path` 禁 `.app` 且仅允许安全文档/图片后缀，失败动作请省略。
      - `test_conn` / `test_*` / `*_test` 按钮保持成功态直至改表单，其余成功按钮显示绿色勾选 2.4s。
 4. **`plugin.command`**
    - 请求 `params`：`{"command_id", "context": {...}}`（30s 超时，未启动时自动拉起；完整 `context` 字段表见 [清单与 UI Schema §4.3](manifest-and-ui-schema.md)）。
    - 返回（均可选）：`{"ok", "tone", "status", "body", "action", "show_plugin_icon", "copy_text"}`。
 5. **`plugin.event`**
-   - `events:note_saved`：`note.saved` / `note.deleted`（`{"event", "notebook_root", "path", "folder"?, "timestamp"}`，目录删改时 `path` 为 `""`、`folder` 为斜杠相对路径；不含插件自身写入，源码编辑器保存不触发）。
-   - `events:system`：`system.wake`、`network.changed`、`app.focus`、`scheduler.tick`（及自定义事件名）、`notebook.renamed`（`{"id","old_path","new_path"}`）、`notebook.removed`（`{"id","path"}`）。
+   - `events:note_saved`（默认 45s 超时；若插件持有 `network` 或 `system:fs` 则为 135s，含 15s 启动 + 120s 事件；不含 `system:exec`）：`note.saved` / `note.deleted`（`{"event", "notebook_root", "path", "folder"?, "timestamp"}`，目录删改时 `path` 为 `""`、`folder` 为斜杠相对路径；不含插件自身写入，源码编辑器保存不触发）。
+   - `events:system`（15s 启动 + 45s 事件，持 `network`/`system:fs`/`system:exec` 时事件 120s）：`system.wake`、`network.changed`、`app.focus`、`scheduler.tick`（及自定义事件名）、`notebook.renamed`（`{"id","old_path","new_path"}`）、`notebook.removed`（`{"id","path"}`）。注意 `notebook.renamed`/`notebook.removed` 除了 `events:system` 外，还必须同时持有 `notes:read`、`notes:write` 或 `events:note_saved` 之一才会投递。
    - `events:workspace`（仅投递已运行沙盒，5s 超时）：`note.opened`（`{"path"}`）、`theme.changed`（`{"theme"}`）、`locale.changed`（`{"locale"}`）。
    - 返回：`{"handled": true|false, "outcome"?: "..."}`；业务失败返回 JSON-RPC `error` 触发重试入口。
-6. **`plugin.stage_action`**（`contributes.stages`）
+6. **`plugin.stage_action`**（`contributes.stages`，具备交互式系统调用资格）
    - 请求：`{"stage_id", "action", "payload"}`；返回值直接 resolve 前端 `window.blockView.invoke`。
 7. **`plugin.shutdown`**
-   - 请求：`{}`；**关闭阶段严禁调用任何 `host.*`**，返回 `{"ok": true}` 并在 2s 内退出。
+   - 请求：`{}`；**关闭阶段严禁调用任何 `host.*`**，返回 `{"ok": true}` 并在 2s 内退出（超时强杀并等管道回收）。
 
 ---
 
 ## 4. 插件调用宿主全量接口详解（Plugin -> Host）
 
-> 并发上限：同时在途最多 `8` 个 `host.*`（无 `id` 的 `host.action.progress` 不占槽）。
+> **并发强杀红线**：同时在途最多 **`8`** 个 `host.*` 请求——**超出 8 个将直接触发 `rt.abort()` 强杀整个插件沙盒**（无 `id` 的 `host.action.progress` 通知不占槽）。另外，`serve(handler)` 原生支持 `async`，但 `callHost()` 本身同步阻塞在 `std.in.getline()`，无需也不应 `await callHost(...)`；而离线网页中的 `window.blockView.*` 全是异步 Promise，必须 `await`。
 
 ### 私有存储
 
@@ -242,15 +243,15 @@
   - 返回同源相对路径，强绑定当前 `CallerPage` 与 `pluginID`，底层走 `http.ServeContent` 原生支持 HTTP `Range` 分片且**绝不加 `Content-Disposition: attachment`**；Stage 关闭或插件卸载自动吊销 token（每插件上限 256 个 FIFO）。
   - 调用：`const { url } = callHost("host.fs.create_asset_url", { path: pdfAbsPath });`
 - **`host.fs.save_download`**（`system:fs`；`reveal: true` 另需 `system:open` 且窗口聚焦；检查 `save_download`）
-  - 请求：`{"filename": "export.pdf", "content"|"content_base64"|"from_path", "reveal"?: false}` → 响应：`{"ok": true, "path", "name", "size", "revealed": bool}`。
+  - 请求：`{"filename"|"name": "export.pdf", "content"|"content_base64"|"from_path", "reveal"?: false}`（相对路径 `<= 512` 字节，禁 `.`/`..`/隐藏段；重名加后缀最多尝试 `9999` 次；`from_path` 宿主机直拷不占 Wasm 内存）→ 响应：`{"ok": true, "path", "name", "size", "revealed": bool}`。
   - 调用：`callHost("host.fs.save_download", { filename: "summary.md", content: md, reveal: true });`
 - **`host.fs.mkdir`** / **`host.fs.delete`** / **`host.fs.delete_data`** / **`host.fs.rename`** / **`host.fs.copy`** / **`host.fs.atomic_swap`**（均为 `system:fs`）
-  - `mkdir`：`{"path", "recursive"|"parents"?: true}` → `{"ok": true}`
-  - `delete`：`{"path", "recursive"?: false, "expected_root"?, "expected_root_identity"?}` → `{"ok": true}`
-  - `delete_data`：`{"path", "recursive"?: false}` → `{"ok": true, "deleted": bool, "path"}`（严格限定插件自身 `data_dir` 启动 `os.Root` 句柄，拒绝符号链接/受保护宿主文件）
-  - `rename`：`{"from", "to", "overwrite"?: false, "mkdir_parents"?: true, "expected_root"?, "expected_root_identity"?}` → `{"ok": true}`（跨授权根自动复制+删除）
+  - `mkdir`：`{"path", "recursive"|"parents"?: true}` → `{"ok": true, "path"}`
+  - `delete`：`{"path", "recursive"?: false, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "path"}`（禁删授权根目录本身）
+  - `delete_data`：`{"path", "recursive"?: false}` → `{"ok": true, "deleted": bool, "path"}`（严格限定插件自身 `data_dir` 启动 `os.Root` 句柄，拒绝符号链接/junction/受保护宿主文件，递归深度上限 **64 层**，不存在时幂等返回 `deleted: false`）
+  - `rename`：`{"from", "to", "overwrite"?: false, "mkdir_parents"?: true, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "from", "to"}`（跨授权根自动流式复制+删除）
   - `copy`：`{"from", "to", "overwrite"?: false, "mkdir_parents"?: true, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "from", "to", "size"}`（宿主流式原子复制，不占 Wasm 内存）
-  - `atomic_swap`：`{"path_a", "path_b", "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "atomic": bool}`
+  - `atomic_swap`：`{"path_a", "path_b", "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "atomic": bool, "path_a", "path_b"}`（macOS `renameatx_np` / Linux `renameat2`，不支持时三步临时文件回退 `atomic: false`）
   - 调用：`callHost("host.fs.copy", { from: srcPath, to: dstPath, overwrite: true });`
 
 ### 加密、网络与命令行
@@ -262,81 +263,95 @@
   - 请求：`{"algorithm": "sha1"|"sha256"|"sha512", "key_text"|"key_base64", "data_text"|"data_base64"}` → 响应：`{"algorithm", "hex", "base64"}`。
   - 调用：`const sig = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg }).hex;`
 - **`host.http.request`**（`network` + `network_domains` + SSRF 拦截；传 `body_file_path`/`save_to_path` 另需 `system:fs`）
-  - 请求：`{"url", "method", "headers"?, "body"|"body_base64"|"body_file_path"?, "save_to_path"?, "mkdir_parents"?, "response_encoding"?: "utf8"|"base64"|"none", "timeout_ms"?: 30000, "max_response_bytes"?}`。支持 `GET`/`POST`/`PUT`/`DELETE`/`HEAD`/`PATCH`/`OPTIONS`/`PROPFIND`/`MKCOL`/`MOVE`/`COPY`；超时上限 `120s`；最多 9 次重定向（跨源剥 `Authorization`/`Cookie`/`Proxy-Authorization`）；非 2xx 仍正常返回并落盘。
+  - 请求：`{"url", "method", "headers"?, "body"|"body_base64"|"body_file_path"?, "save_to_path"?, "mkdir_parents"?, "response_encoding"?: "utf8"|"base64"|"none", "timeout_ms"?: 30000, "max_response_bytes"?}`。支持 `GET`/`POST`/`PUT`/`DELETE`/`HEAD`/`PATCH`/`OPTIONS`/`PROPFIND`/`MKCOL`/`MOVE`/`COPY`；超时默认 `30s`/上限 `120s`；响应体默认 **`16 MiB`** / 上限 **`64 MiB`**；静默忽略自定义 `Host` 头；传 `save_to_path` 时 `response_encoding` 默认 `"none"` 否则 `"utf8"`；最多 `9` 次重定向（第 10 次失败，跨源剥 `Authorization`/`Cookie`/`Proxy-Authorization`）；非 2xx 仍正常返回并落盘；SSRF 防线（永禁 `0.0.0.0/8`/`169.254/16`/`fe80::/10` 等；有 `network_domains` 时普通域名禁私网/回环 IP，**且在走 macOS 系统代理前先本地预解析校验**，遵守 `NO_PROXY`）。
   - 响应：`{"status", "headers", "bytes", "final_url", "body"|"body_base64", "saved_path"}`。
   - 调用：`const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });`
-- **`host.exec.run`**（`system:exec` + 程序须在 `manifest.exec_allowlist`，区分大小写无 Shell 执行；Windows 已接入 Job Object 防超时孤儿进程）
+- **`host.exec.run`**（`system:exec` + 程序须在 `manifest.exec_allowlist`，区分大小写无 Shell 执行；Windows 已接入 Job Object 防超时孤儿进程并隐藏黑窗）
   - 请求：`{"program", "args"?, "cwd"?, "env"?, "stdin"?, "timeout_ms"?: 30000, "max_output_bytes"?}`（`args <= 256`、`cwd` 须授权目录默认 `data_dir`、安全 `env` + 最多 16 项安全 `GIT_CONFIG_*` 强制 `GIT_TERMINAL_PROMPT=0`、超时上限 `120s`、`stdout`/`stderr` 各默认 1 MiB 上限 8 MiB）。
   - 响应：`{"exit_code", "stdout", "stderr", "stdout_truncated", "stderr_truncated", "timed_out"}`。
   - 调用：`const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });`
 
 ### 后台调度与 AI
 
-- **`host.scheduler.register`** / **`host.scheduler.unregister`** / **`host.scheduler.list`**（`events:system`，持久化于 `scheduler.json`，最多 32 任务）
-  - `host.scheduler.register`：`{"id", "interval_sec": 60..86400, "event"?: "scheduler.tick", "require_network"?, "run_on_wake"?, "run_on_network_restore"?, "run_on_focus"?}` → `{"ok": true, "id"}`；触发 `plugin.event` 携带 `{"event", "job_id", "trigger", "online", "timestamp"}`。
+- **`host.scheduler.register`** / **`host.scheduler.unregister`** / **`host.scheduler.list`**（`events:system`，持久化于 `scheduler.json` `<= 256 KiB`，最多 32 任务）
+  - `host.scheduler.register`：`{"id", "interval_sec": 60..86400, "event"?: "scheduler.tick", "require_network"?, "run_on_wake"?, "run_on_network_restore"?, "run_on_focus"?}`（越界自动钳制至 `60..86400`；宿主每 `1 分钟` 轮询一次）→ `{"ok": true, "id"}`；触发 `plugin.event` 携带 `{"event", "job_id", "trigger", "online", "timestamp"}`。
   - `host.scheduler.unregister`：`{"id"}` → `{"ok": true}`；`host.scheduler.list`：`{}` → `{"jobs": [...]}`。
   - 调用：`callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });`
 - **`host.ai.status`** / **`host.ai.complete`** / **`host.ai.open_with_prompt`**（`ai:complete`）
   - `host.ai.status`：`{}` → `{"enabled", "ready", "streaming"}`。
-  - `host.ai.complete`：`{"system_prompt"?, "user_prompt", "max_tokens"?}`（`user_prompt` 非空、合计 `<= 128 KiB`、`max_tokens <= 16384`、120s 超时）→ `{"text", "model"?}`。
-  - `host.ai.open_with_prompt`：`{"prompt", "note_path"?}`（`<= 128 KiB`）→ `{"ok": true}`。
-  - 调用：`const ans = callHost("host.ai.complete", { user_prompt: "用一句话总结这段文字：" + txt, max_tokens: 256 });`
+  - `host.ai.complete`：`{"system_prompt"?, "user_prompt", "max_tokens"?}`（`user_prompt` 非空、合计 `<= 128 KiB`、`max_tokens` 校验 `0..16384` 但当前实现未透传给底层模型、120s 超时）→ `{"text", "model"?}`。
+  - `host.ai.open_with_prompt`：`{"prompt", "note_path"?}`（`<= 128 KiB`；**注意**：若宿主 AI 已就绪且未在流式生成，会直接**自动发送**而非仅预填草稿）→ `{"ok": true}`。
+  - 调用：`const ans = callHost("host.ai.complete", { user_prompt: "用一句话总结这段文字：" + txt });`
 
 ### 系统集成、剪贴板与凭据
 
-> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，打开链接/打开文件/定位/选择框/剪贴板/回收站均要求**用户触发的 `plugin.action` 或 `plugin.command` 且 Block 窗口处于聚焦态**（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。
+> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，打开链接/打开文件/定位/选择框/剪贴板/回收站均要求**用户触发的 `plugin.action`、`plugin.command` 或 `plugin.stage_action` 且 Block 窗口处于聚焦态**（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。所有 `system.*` / `clipboard.*` / `secrets.*` 单次原始 JSON 入参上限 **`512 KiB`**。
 
 - **`host.system.capabilities`**（免权限；检查 `system_integration`）
-  - `{}` → `{"notify", "notify_click", "secrets", "open_url", "open_file", "reveal", "reveal_path", "open_dialog", "save_dialog", "save_dialog_directory", "save_download", "clipboard_read", "clipboard_write", "trash", "badge", "wake", "network", "focus"}`。
+  - `{}` → 19 项布尔表（`notify`, `notify_click`, `secrets`, `open_url`, `open_file`, `reveal`, `reveal_path`, `open_dialog`, `save_dialog`, `save_dialog_directory`, `save_download`, `clipboard_read`, `clipboard_write`, `trash`, `badge`, `wake`, `network`, `focus`, `workspace_open_file`）。
 - **`host.system.notify`**（默认放行，免声明；跳笔记需 `notes:read`）
-  - `{"title", "body", "tone"?, "notebook_root"?, "rel_path"?, "timeout_ms"?: 15000, "dedup_key"?}`（`title <= 80`、`body <= 240`、2 分钟去重、10 秒最多 5 条）→ `{"ok": true, "delivered"?: true, "suppressed"?: true}`。
+  - `{"title", "body", "tone"?, "notebook_root"?, "rel_path"?, "timeout_ms"?: 15000, "dedup_key"?}`（`title <= 80`、`body <= 240`、`dedup_key <= 128` 字节、2 分钟 64 条去重、10 秒最多 5 条、单次运行保留 128 条原生通知；macOS 裸二进制未打包 `.app` 无法发系统通知）→ `{"ok": true, "delivered"?: true, "suppressed"?: true, "queued"?: true}`。
 - **`host.system.open_url`**（`system:open` + 交互聚焦）
-  - `{"url": "https://example.com"}`（无账号密码的 HTTP/HTTPS）→ `{"ok": true}`。
+  - `{"url": "https://example.com"}`（无账号密码的 HTTP/HTTPS，`<= 4096` 字节）→ `{"ok": true}`。
 - **`host.system.open_file`**（`system:open` + `system:fs` + 交互聚焦；缺权/越界/拦截 `-32001`，无焦点 `-32007`，非普通文件 `-32602`，打开失败 `-32004`，不可用 `-32005`）
-  - 请求：`{"path": "/abs/path/to/file.pdf"}`（绝对路径，须在已授权可读目录内、普通非符号链接、非插件 `data_dir` 内受保护或脚本文件；**强制安全文档/媒体/办公/文本白名单**，硬禁全部可执行文件与脚本 `.exe`/`.bat`/`.cmd`/`.ps1`/`.vbs`/`.js`/`.mjs`/`.msi`/`.com`/`.scr`/`.lnk`/`.hta`/`.app`/`.command`/`.sh`/`.py`/`.pkg`/`.dmg` 等防 RCE）→ 响应：`{"ok": true, "path": "..."}`。
+  - 请求：`{"path": "/abs/path/to/file.pdf"}`（绝对路径，须在已授权可读目录内、普通非符号链接、非插件 `data_dir` 内受保护或脚本文件；**强制安全文档/媒体/办公/文本白名单**，硬禁 59 种可执行文件与脚本 `.exe`/`.bat`/`.cmd`/`.ps1`/`.vbs`/`.js`/`.mjs`/`.msi`/`.com`/`.scr`/`.lnk`/`.hta`/`.app`/`.command`/`.sh`/`.py`/`.pkg`/`.dmg` 等防 RCE）→ 响应：`{"ok": true, "path": "..."}`。
   - 调用：`callHost("host.system.open_file", { path: absDocPath });`
 - **`host.system.reveal`**（`system:open` + 笔记本需 `notes:read`，下载目录外 `path` 需 `system:fs` + 交互聚焦）
-  - 笔记本文件：`{"rel_path": "assets/a.png", "notebook_root"?}`；其他授权文件：`{"path": "/abs/file"}`（检查 `reveal_path`）→ `{"ok": true}`。
+  - 笔记本文件：`{"rel_path": "assets/a.png", "notebook_root"?}`；其他授权文件：`{"path": "/abs/file"}`（两套参数互斥，检查 `reveal_path`）→ `{"ok": true}`。
 - **`host.system.open_dialog`** / **`host.system.save_dialog`**（`system:dialogs` + 交互聚焦）
-  - 参数：`{"title"?, "default_path"?, "extensions"?, "directory"?: false, "multiple"?: false}`（`save_dialog` 传 `directory: true` 时省略 `extensions`；`multiple` 仅 `open_dialog`）→ `{"ok": true, "paths": ["/abs/..."], "canceled": false}`。持 `system:fs` 时选中路径自动登记授权（`open_dialog` 只读、`save_dialog` 可写；变符号链接或文件/目录类型反转时自动失效）。
+  - 参数：`{"title"?, "default_path"?, "extensions"?, "directory"?: false, "multiple"?: false}`（`title <= 80`、`default_path <= 4096`B、`extensions <= 32`；`directory: true` 时均禁传 `extensions`；`multiple` 仅 `open_dialog`）→ `{"ok": true, "paths": ["/abs/..."], "canceled": false}`。持 `system:fs` 时选中路径自动登记授权（`open_dialog` 只读、`save_dialog` 可写；变符号链接或文件/目录类型反转时自动失效）。
 - **`host.system.trash`**（`system:trash` + `notes:write` + 交互聚焦；根不匹配 `-32008`）
   - `{"rel_path": "old.md", "notebook_root"?, "expected_root_identity"?}` → 原生确认后安全移入回收站（先保存脏编辑器、同卷暂存并记录恢复原路径）→ `{"ok": true}`。
 - **`host.system.badge`**（默认放行，免声明）
-  - `{"count": 0..999}`（`0` 清除；宿主合计上限 999）→ `{"ok": true}`。
-- **`host.clipboard.read`** / **`host.clipboard.write`**（`system:clipboard_read` / `system:clipboard_write` + 交互聚焦；上限 `64 KiB` UTF-8）
+  - `{"count": 0..999}`（`0` 清除；单插件与全宿主合计上限均 `999`，退出自动扣减）→ `{"ok": true}`。
+- **`host.clipboard.read`** / **`host.clipboard.write`**（`system:clipboard_read` / `system:clipboard_write` + 交互聚焦；上限 `64 KiB` UTF-8 无 NUL）
   - `read`：`{}` → `{"ok": true, "text": "..."}`；`write`：`{"text": "..."}` → `{"ok": true}`。
-- **`host.secrets.get`** / **`host.secrets.set`** / **`host.secrets.delete`**（`system:secrets`；按数据目录 + 插件 ID + 安装来源隔离）
+- **`host.secrets.get`** / **`host.secrets.set`** / **`host.secrets.delete`**（`system:secrets`；按数据目录 + 插件 ID + 安装来源隔离；全局并发槽 `1`，超时 `30s`）
   - `key` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`，`value` 1–1536 字节无 NUL；`host.secrets.get` 返回 `{"ok": true, "found": bool, "value"?}`，`host.secrets.set`/`host.secrets.delete` 返回 `{"ok": true}`。
 
 ### 宿主界面、舞台与诊断
 
-- **`host.action.progress`**（免权限；检查 `action_progress`，分通道需 `progress_bar`）：推荐 `notifyHost("host.action.progress", { done: 3, total: 10, label: "处理中", channel: "main", tone: "accent" })`（省略 `id` 走内联快通道且不占并发槽；亦支持 `progress: 0..1` 与 `running: bool`）。
+- **`host.action.progress`**（免权限；检查 `action_progress`，分通道需 `progress_bar`）：推荐 `notifyHost("host.action.progress", { done: 3, total: 10, label: "处理中", channel: "main", tone: "accent" })`（省略 `id` 走内联快通道且不占 8 并发槽；`label <= 32`、`channel <= 64` `[a-z0-9_-]`；UI 重绘节流 `40ms`；亦支持 `progress: 0..1` 与 `running: bool`）。
 - **`host.perf.snapshot`**（`notes:read`；检查 `host_perf`，CLI 报 `-32005`）：`{"refresh_disk": false}` → `{"cpu_percent", "rss_bytes", "total_bytes", "last_scan", "scan_error"?, "categories": [{"id", "label", "detail", "bytes", "file_count", "entries"}]}`（7 类：`notes`/`assets`/`history`/`recovery`/`ai_sessions`/`logs`/`config`）。
-- **`host.store.changelog`**（免权限；检查 `store_changelog`）：`{"id"?, "locale"?, "limit"?: 10}`（上限 20）→ 结构化 `PluginChangelog`（无日志 `-32004`，拉取失败 `-32005`）。
-- **`host.log`**（免权限）：`{"entries": [{"level": "info"|"warn"|"error", "event", "notebook_root"?, "path"?, "protocol"?, "detail"}]}`（最多 200 条、每字段截断 400 字节；**严禁传笔记正文或密钥**）→ `{"ok": true}`。
-- **`host.titlebar.set_button`**（`ui:titlebar` 默认放行 + `titlebar_buttons`）：`{"id", "badge"?, "active"?}`（`badge <= 3` 字符）→ `{"ok": true}`。
-- **`host.menubar.set`**（`ui:menubar` 默认放行 + `menubar_items`）：`{"id", "title"?, "tooltip"?, "menu"?: [{"id","title","subtitle"?,"command"?,"payload"?}|{"separator":true}], "clear_menu"?}`（`title <= 16`、`menu <= 20`、`payload <= 4096` 字节，仅内存态）→ `{"ok": true}`。
-- **`host.status.set`**（`ui:status` 默认放行 + `status_items`）：`{"id", "text"?, "tooltip"?, "icon"?, "show_plugin_icon"?, "clear_icon"?}`（`text <= 40`、`tooltip <= 200`）→ `{"ok": true}`。
-- **`host.ui.toast`**（免权限）：`{"message", "body"?, "tone"?: "info"|"success"|"warning"|"error", "icon"?, "show_plugin_icon"?: true, "action"?: {"id","label","payload"?}}`（`message <= 160`、`body <= 1000`；`info`/`success` 4s、`warning` 6s、`error` 及带 `action` 常驻；点击回调 `plugin.action` `surface: "toast"`）→ `{"ok": true, "shown": bool, "queued": bool}`。
+- **`host.store.changelog`**（免权限；检查 `store_changelog`）：`{"id"?, "locale"?, "limit"?: 10}`（上限 `20`，单阶段 HTTP `4s`/总 `10s`，单文档 `1 MiB`，release body `8192B`）→ 结构化 `PluginChangelog`（无日志 `-32004`，拉取失败 `-32005`）。
+- **`host.log`**（免权限）：`{"entries": [{"level": "info"|"warn"|"error", "event", "notebook_root"?, "path"?, "protocol"?, "detail"}]}`（最多 `200` 条、每字段截断 `400` 字节并压单行；**严禁传笔记正文或密钥**）→ `{"ok": true}`。
+- **`host.titlebar.set_button`**（`ui:titlebar` 默认放行 + `titlebar_buttons`）：`{"id", "badge"?, "active"?}`（`badge <= 3` 字符，传 `"."`/`"•"`/`"dot"` 显示 6px 圆点，仅内存态切本清空）→ `{"ok": true}`。
+- **`host.menubar.set`**（`ui:menubar` 默认放行 + `menubar_items`；入参 `<= 512 KiB`）：`{"id", "title"?, "tooltip"?, "menu"?: [{"id","title","subtitle"?,"disabled"?,"command"?,"payload"?}|{"separator":true}], "clear_menu"?}`（`title <= 16` 禁 Emoji、`tooltip <= 200`、动态 `menu <= 20` 项，项 `title <= 60`/`subtitle <= 80`/`payload <= 4096`B，仅内存态）→ `{"ok": true}`。
+- **`host.status.set`**（`ui:status` 默认放行 + `status_items`）：`{"id", "text"?, "tooltip"?, "icon"?, "show_plugin_icon"?, "clear_icon"?}`（`text <= 40` 禁 Emoji、`tooltip <= 200`，切本清空）→ `{"ok": true}`。
+- **`host.ui.toast`**（免权限）：`{"message", "body"?, "tone"?: "info"|"success"|"warning"|"error", "icon"?, "show_plugin_icon"?: true, "action"?: {"id","label","payload"?}}`（`message <= 160`、`body <= 1000`、`action.id <= 64`/`label <= 24` 禁 Emoji/`payload <= 4 KiB`；时长 `info`/`success` 4s、`warning` 6s、`error`/带 `action` 常驻；流控 **3-6-4-1-2**：同时可见 `<= 3`、总队 `<= 6`、单插件 `<= 4`、单插件常驻 `<= 1`、常驻总 `<= 2`；点击回调 `plugin.action` `surface: "toast"`）→ `{"ok": true, "shown": bool, "queued": bool}`。
 - **`host.ui.open_settings`**（免权限 + `surfaces` 含 `settings_page`）：`{}` → `{"ok": true}`（无 UI `-32005`）。
 - **`host.ui.open_dialog`** / **`host.ui.close_dialog`**（`ui:notify` 默认放行 + `dialogs`）：`{"id"}` → `host.ui.open_dialog` 返回 `{"ok": true, "dialog_token": "dlg-..."}`，`host.ui.close_dialog` 返回 `{"ok": true}`。
 - **`host.ui.open_panel`** / **`host.ui.close_panel`** / **`host.ui.toggle_panel`**（`ui:panels` 默认放行 + `panels`）：`{"id"}` → `host.ui.toggle_panel` 返回 `{"ok": true, "open": bool}`（宿主自动带系统原生侧栏动效）。
 - **`host.ui.refresh`**（免权限 + 已声明 `surface`）：`{"surface": "panel:outline"}` → `{"ok": true, "skipped"?: true}`。
-- **`host.ui.set_background_error`** / **`host.ui.clear_background_error`**（免权限；最多 32 键）：`{"key"?: "default", "label", "detail"?, "retry_action"?, "retry_label"?, "retry_payload"?, "severity"?: "danger"|"warning"}` → `{"ok": true, "key"}`；`host.ui.clear_background_error` 省略 `key` 清空全部。
-- **`host.ui.backdrop`** / **`host.ui.set_backdrop`**（`ui:appearance` 默认放行；`host.ui.set_backdrop` 需 `backdrops`）：`{"id", "enabled", "pattern", "density", "contrast", "scope": "editor"|"window", "opacity", "tint", "dark_glow"}` → 归一化状态对象。
-- **`host.ui.theme_skin_state`** / **`host.ui.set_theme_skin`**（`ui:appearance` 默认放行；`host.ui.set_theme_skin` 需 `themes`）：`host.ui.theme_skin_state {}` → `{"id", "enabled", "skin_id"?}`；`host.ui.set_theme_skin {"id", "enabled": true|false}` → 激活/关闭并持久化。
-- **`host.stage.open`** / **`host.stage.close`** / **`host.stage.state`** / **`host.stage.emit`**（`ui:appearance`/`ui:commands`/`ui:panels` 默认放行；`host.stage.open`/`host.stage.emit` 需 `stages`，载荷上限 `16 MiB`）：
-  - `host.stage.open`：`{"id", "route"?, "state"?}` → `{"ok": true, "open": true, "stage": {...}}`
-  - `host.stage.emit`：`{"id", "event", "payload"?}` → `{"ok": true}`
+- **`host.ui.set_background_error`** / **`host.ui.clear_background_error`**（免权限；最多 `32` 键）：`{"key"?: "default", "label", "detail"?, "retry_action"?, "retry_label"?, "retry_payload"?, "severity"?: "danger"|"warning"}`（`key <= 1024`B、`label <= 120` 禁 Emoji、`detail <= 2000`、`retry_action <= 128`B、`retry_label <= 64` 禁 Emoji、`retry_payload <= 64` 键）→ `{"ok": true, "key"}`；`host.ui.clear_background_error` 省略 `key` 清空全部。
+- **`host.ui.backdrop`** / **`host.ui.set_backdrop`**（`ui:appearance` 默认放行；`host.ui.set_backdrop` 需 `backdrops`）：`{"id", "enabled", "pattern", "density", "contrast", "scope": "editor"|"window", "opacity", "tint", "dark_glow"}`（`opacity` 钳制 `0.03..0.25` 默认 `0.09`）→ 归一化状态对象。
+- **`host.ui.theme_skin_state`** / **`host.ui.set_theme_skin`**（`ui:appearance` 默认放行；`host.ui.set_theme_skin` 需 `themes`）：`host.ui.theme_skin_state {}` → `{"id", "enabled", "skin_id"?}`；`host.ui.set_theme_skin {"id", "enabled": true|false}` → 全局单活互斥，自动关闭其他插件皮肤并持久化。
+- **`host.stage.open`** / **`host.stage.close`** / **`host.stage.state`** / **`host.stage.emit`**（`ui:appearance`/`ui:commands`/`ui:panels` 默认放行；`host.stage.open`/`host.stage.emit` 需 `stages`，`state`/`payload <= 16 MiB`，`route`/`room <= 256`B 无换行/NUL，`event <= 128`B 无换行/NUL）：
+  - `host.stage.open`：`{"id"?, "route"?, "room"?, "state"?}`（单 stage 可省 `id`）→ `{"ok": true, "open": true, "stage": {...}}`
+  - `host.stage.emit`：`{"id"?, "event", "payload"?}` → `{"ok": true}`
   - `host.stage.close`：`{"id"?}` → `{"ok": true, "closed": bool}`
   - `host.stage.state`：`{}` → `{"open": bool, "stage_id"?, "route"?, "state"?}`
-- **`host.sidebar.get_badges`** / **`host.sidebar.set_badges`**（`ui:sidebar` 默认放行；`host.sidebar.set_badges` 需 `file_badges`）：`{"badge_id", "notebook_root"?, "clear"?, "patch"?, "entries": {"a.md": {"text","tooltip"?,"tone"?}}}`（`<= 512` 项，`text <= 4`、`tooltip <= 120`）。
-- **`host.sidebar.get_file_icons`** / **`host.sidebar.set_file_icons`**（`ui:sidebar` 默认放行；`host.sidebar.set_file_icons` 需 `file_icons`）：`{"notebook_root"?, "clear"?, "clear_all"?, "patch"?, "entries": {".": {"icon","tint"}, "a.md": ...}, "prefs": {"picker","sync_tabs","context_menu"}}`（`<= 2048` 项，`tint`: `none|blue|teal|green|amber|red|purple`）。
-- **`host.sidebar.get_ignored_dirs`** / **`host.sidebar.set_ignored_dirs`**（`ui:sidebar` 默认放行；检查 `sidebar_ignored_dirs`）：`host.sidebar.set_ignored_dirs {"dirs": [".generated"]}` → `{"ok": true}`；`host.sidebar.get_ignored_dirs {}` → `{"dirs": [...]}`（内存态，停用/重启清空）。
+- **`host.sidebar.get_badges`** / **`host.sidebar.set_badges`**（`ui:sidebar` 默认放行；`host.sidebar.set_badges` 需 `file_badges`）：`{"badge_id"?, "notebook_root"?, "clear"?, "patch"?, "entries": {"a.md": {"text","tooltip"?,"tone"?}}}`（`<= 512` 项，`text <= 4`、`tooltip <= 120` 均禁 Emoji）。
+- **`host.sidebar.get_file_icons`** / **`host.sidebar.set_file_icons`**（`ui:sidebar` 默认放行；`host.sidebar.set_file_icons` 需 `file_icons`）：`{"notebook_root"?, "clear"?, "clear_all"?, "patch"?, "entries": {".": {"icon","tint"}, "a.md": ...}, "prefs": {"picker","sync_tabs","context_menu"}}`（`<= 2048` 项，`recent <= 6`，`tint`: `none|blue|teal|green|amber|red|purple`）。
+- **`host.sidebar.get_ignored_dirs`** / **`host.sidebar.set_ignored_dirs`**（`ui:sidebar` 默认放行；检查 `sidebar_ignored_dirs`）：`host.sidebar.set_ignored_dirs {"dirs": [".generated"]}` → `{"ok": true}`；`host.sidebar.get_ignored_dirs {}` → `{"dirs": [...]}`（最多 `32` 项，每项 `1..128` 字节，内存态停用/重启清空）。
 
 ---
 
-## 5. `ui_capabilities` 渐进能力键与平台细节
+## 5. 运行时与能力硬性上限速查表
+
+| 类别 | 约束项 | 硬性数值 / 边界规则 |
+| --- | --- | --- |
+| **Wasm / JS 内存与栈** | 单实例线性内存 | 堆外按需增至 **3 GiB**（`49152` 页 × `64 KiB`）；虚地址预留 `4 GiB`；宿主机剩余物理内存 **< 1 GiB** 时拒绝增页（单插件干净 OOM）；宿主维持 `GOMEMLIMIT=256 MiB` |
+| | JS 栈与体积 | 固定 `--stack-size 1024`（`qjs-wasi.wasm` C 栈 ~2 MiB，**严禁改大或改 `0`**）；独立 `.wasm <= 32 MiB`；QuickJS 单字符串硬顶 `2^30 - 1`（**~1 GiB**，JSON + Base64 膨胀约 4×–6×） |
+| **管道与 RPC** | 并发与单行上限 | 在途 `host.*` 最多 **8 个**（超限立即 `rt.abort()` 强杀；无 `id` `host.action.progress` 不占槽）；单行 RPC 上限 **128 MiB**；内存管道上限 `256 KiB`；分片回写每块 `256 KiB` / `5s` 超时；`stderr` 环形缓冲 `64 KiB` |
+| **生命周期与超时** | 空闲回收与重建 | 普通空闲 **50s** 回收（10s 巡检）；常驻沙盒（`events:workspace`）堆外 **> 256 MiB** 且空闲 **60s** 重建还页；**持有活跃 Stage / Dialog / 面板 / 轮询时豁免**，请及时关闭闲置 Stage |
+| | 回调超时窗口 | `initialize` **15s**、`render` **8s**（轮询 **5s**）、`action` **120s**（Toast **30s**）、`command` **30s**、`events:workspace` **5s**、`events:note_saved` **45s**（含 `network`/`system:fs` **135s**）、`events:system` **15s+45s/120s**、`shutdown` **2s** + 管道回收 |
+| **同步 vs `async`** | 调度边界 | `serve(async ...)` 原生支持；宿主→插件严格串行；**`callHost()` 同步阻塞**（无需 `await`，`Promise.all` 仍串行）；**`window.blockView.*` 全异步 Promise**（必 `await`） |
+| **UI 与流控** | 高频限流上限 | `host.ui.toast` **3-6-4-1-2**（同屏 `3` / 总队 `6` / 单插件 `4` / 单常驻 `1` / 总常驻 `2`）；`host.system.notify` **10s 最多 5 条**（运行保留 `128` 条）；`create_asset_url` **256 令牌 FIFO 池**；`host.secrets.*` 全局并发 **1** / `30s` |
+
+---
+
+## 6. `ui_capabilities` 渐进能力键与平台细节
 
 - **能力键全表**（`plugin.initialize` 传入，用于渐进降级）：`kv_tooltip`、`treemap`、`host_perf`、`checklist`、`checklist_add_folder`、`form_layout`、`multi_notebook`、`card_collapse`、`metric_tone`、`log_columns`、`file_picker`、`action_feedback`、`action_progress`、`note_revision`、`sidebar_sections`、`file_badges`、`sidebar_menu`、`sidebar_ignored_dirs`、`backdrops`、`status_icon`、`toast_icon`、`notes_open`、`log_actions`、`log_media`、`panel_toggle`、`editor_insert_mode`、`dialog_token`、`item_icons`、`tab_menu`、`file_path`、`log_timeline`、`progress_bar`、`segmented_status`、`toast_banner`、`open_settings`、`form_autosave`、`button_link`、`save_download`、`store_changelog`、`system_integration`、`save_dialog_directory`、`reveal_path`、`menubar`、`menubar_drop`（仅 macOS）、`fs_chunked`、`fs_create_asset_url`、`workspace_open_file`、`system_open_file`。
 - **平台系统集成差异**：macOS 走通知中心（点击目标跨重启保留 7 天）、钥匙串与 Dock；Windows 走系统通知、凭据管理器与任务栏角标；Linux 走桌面通知服务（支持 `actions` 才可点击）、Secret Service（需先解锁）、Unity Launcher Dock 与 logind 唤醒事件。单次运行最多保留最近 128 条插件原生通知。

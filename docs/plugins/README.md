@@ -26,15 +26,15 @@ Block's plugin documentation follows a **1 + 5 + 3 modular single-source archite
 | [02 · Note Editor & AI Assistant](templates/02-note-editor-ai.md) | Note rewriting, summarization, save automation | `host.notes.read/write` (`expected_revision` & dirty guard), `host.editor.*`, `host.ai.complete`, `events:note_saved` |
 | [03 · File Tree & Native / External Open](templates/03-file-tree-and-open.md) | Non-Markdown files (`.pdf`/`.docx`) in tree | Sidebar context menus, `host.workspace.open_file` native preview, `host.system.open_file` OS default app |
 | [04 · Large File & PDF Custom Viewer](templates/04-large-file-viewer.md) | Multi-MB to GB-scale PDF / table / media viewers | Zero-`main.js` declarative `contributes.file_viewers`, `window.blockView.getFileUrl()` Range stream, `openWithDefaultApp()`/`revealInFolder()`, plus `stages` + `host.fs.create_asset_url()` |
-| [05 · Zero-JS Language Grammar & Theme Skin](templates/05-language-and-theme.md) | Custom syntax highlighting & Ocean Paper theme skins | `contributes.languages` + `grammars/*.json` (RE2 stateful tokenizer), `contributes.themes` + `shell_style` |
+| [05 · Zero-JS Language Grammar & Theme Skin](templates/05-language-and-theme.md) | Custom syntax highlighting & Ocean Paper theme skins | `contributes.languages` + `grammars/*.json` (RE2 stateful tokenizer), `contributes.themes` (with `entry`) + `shell_style` |
 
 ### L2 · Exhaustive Authoritative References
 
 | Reference | Contents |
 | --- | --- |
-| [Reference 01 · Complete `host.*` API Dictionary](reference/host-api-reference.md) | Auto-extracted Go AST method index + per-method permissions, request/response JSON, relative vs absolute path rules, error codes, and minimal call snippets |
-| [Reference 02 · Manifest, UI & Contributions Schema](reference/manifest-and-ui-schema.md) | Full `manifest.json` schema, **Local Dev Lenient vs Public Store Strict comparison**, 16 standalone `UIItem` control cards, all 17 `contributes` types & `context` fields, and complete `window.blockView` API table |
-| [Reference 03 · Install, Debug & Public Store](reference/install-debug-and-store.md) | Part 1: Zero-Git paste install, `.zip`/folder import, hot reload, and 1-click "Copy Error for AI"; Part 2: Public Store `blockmd-plugin` crawling, bilingual gate, `block-plugin-check`, OS file associations, and legacy migration |
+| [Reference 01 · Complete `host.*` API Dictionary](reference/host-api-reference.md) | Auto-extracted Go AST method index + per-method permissions, request/response JSON, relative vs absolute path rules, error codes, and hard runtime limits |
+| [Reference 02 · Manifest, UI & Contributions Schema](reference/manifest-and-ui-schema.md) | Full `manifest.json` schema, **Local Dev Lenient vs Public Store Strict comparison**, 16 standalone `UIItem` control cards, all 21 `contributes` types, 100 theme tokens, unified menu/zoom boundaries, and complete `window.blockView` API table |
+| [Reference 03 · Install, Debug & Public Store](reference/install-debug-and-store.md) | Part 1: Local MCP, `apps-dev/` auto-takeover, zero-Git paste install, `.zip`/folder import, and 1-click "Copy Error for AI"; Part 2: Public Store `blockmd-plugin` crawling, racing COS/edge mirrors, bilingual gate, and `block-plugin-check` |
 
 ## Raw Markdown URLs for AI Agents
 
