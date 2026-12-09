@@ -2261,7 +2261,13 @@ func (s *Session) annotationBlockInEditMode(ann *model.Annotation) bool {
 	return s.focusedBlock >= aIdx && s.focusedBlock <= bIdx
 }
 
+// renderAnnotationItem draws one annotation. An annotation keeps its size at
+// every text zoom, so the popups it opens do too.
 func (s *Session) renderAnnotationItem(c *ui.Context, ann *model.Annotation, maxW float32) {
+	appUi.WithMenuScale(1, func() { s.renderAnnotationItemBody(c, ann, maxW) })
+}
+
+func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation, maxW float32) {
 	pal := theme.Ocean()
 	mode := annotationLayoutForWidth(maxW)
 	editing := s.editingAnnotID == ann.ID && !s.readOnly

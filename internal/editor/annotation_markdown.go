@@ -2,14 +2,15 @@ package editor
 
 import (
 	"block/internal/theme"
+	appUi "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
 type annotMDKey struct {
-	text, muted, accent, codeBG, hairline ui.Color
-	fontSize, lineHeight                  float32
+	text, muted, accent, codeBG, hairline, quoteBar ui.Color
+	fontSize, lineHeight                            float32
 }
 
 func annotationAnswerTypography(mode annotationLayoutMode) (fontSize, lineHeight float32) {
@@ -27,7 +28,7 @@ func annotationAnswerTypography(mode annotationLayoutMode) (fontSize, lineHeight
 func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotationLayoutMode) {
 	pal := theme.Ocean()
 	fontSize, lineHeight := annotationAnswerTypography(mode)
-	key := annotMDKey{pal.Text, pal.TextSecondary, pal.Accent, pal.CodeBlockBG, pal.Hairline, fontSize, lineHeight}
+	key := annotMDKey{pal.Text, pal.TextSecondary, pal.Accent, pal.CodeBlockBG, pal.Hairline, pal.QuoteBar, fontSize, lineHeight}
 	if s.annotMDOpts.Theme == nil || s.annotMDKey != key {
 		s.annotMDKey = key
 		s.annotMDOpts.Theme = &markdown.Theme{
@@ -45,6 +46,12 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 			Rule:                pal.Hairline,
 			TableBorder:         pal.Hairline,
 			TableHeader:         pal.CodeBlockBG,
+			// The view is built under the menu theme, so name what it would
+			// otherwise take from the window's.
+			QuoteBar:        pal.QuoteBar,
+			QuoteText:       pal.TextSecondary,
+			CodeBlockRadius: theme.RadiusSM + 2,
+			Checkbox:        pal.Accent,
 		}
 	}
 	svc := c.Services()
@@ -53,7 +60,7 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 			svc.OpenURL(url)
 		}
 	}
-	ui.Box(c).FillWidth().MinWidth(0).Children(func() {
+	appUi.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {
 		markdown.View(c, text, &s.annotMDOpts)
 	})
 }

@@ -423,5 +423,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 		},
 	}
 
-	appUi.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
+	appUi.WithMenuScale(1, func() {
+		appUi.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
+	})
 }

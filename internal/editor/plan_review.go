@@ -462,30 +462,34 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	vp, winW, _ := s.overlayViewport(c)
-	barH := s.scale(theme.HeightCompact) + 2*theme.Space2
+	margin := appUi.MenuPx(theme.Space8)
+	padY := appUi.MenuPx(theme.Space2)
+	padX := appUi.MenuPx(theme.Space4)
+	barGap := appUi.MenuPx(theme.Space2)
+	barH := appUi.MenuPx(theme.HeightCompact) + 2*padY
 	if glassShell {
-		barH = theme.GlassCapsuleHeight
+		barH = appUi.MenuPx(theme.GlassCapsuleHeight)
 	}
-	gap := s.scale(theme.Space4)
+	gap := appUi.MenuPx(theme.Space4)
 	top := h.Y - barH - gap
 	if top < vp.Y+gap {
 		// Pinned to the visible top of a tall hunk, never past its end.
 		top = max(min(vp.Y+gap, h.Y+h.H-barH), h.Y)
 	}
 	right := max(winW-(h.X+h.W), 0)
-	if glassShell {
-		right = max(right, winW-(vp.X+vp.W)+theme.Space8)
-	}
+	right = max(right, winW-(vp.X+vp.W)+margin)
+	maxBarW := max(winW-right-vp.X-margin, 0)
 
 	peek := planPeekNone
 	ui.Overlay(c, func() {
 		bar := ui.Row(c.Key("plan-review-bar")).Absolute().Top(top).Right(right).
+			MaxWidth(maxBarW).
 			TransformOrigin(1, 1).Transition(appUi.PopoverSpringTransitionDir(0, 4))
 		if glassShell {
-			appUi.GlassCapsuleSurface(bar).PaddingX(theme.Space4).
-				MaxWidth(max(winW-right-vp.X-theme.Space8, 0)).Gap(theme.Space2).AlignItems(ui.Center)
+			appUi.GlassCapsuleSurface(bar).Height(barH).PaddingX(padX).
+				Gap(barGap).AlignItems(ui.Center)
 		} else {
-			appUi.MenuSurface(bar).Padding(theme.Space2, theme.Space4).Gap(theme.Space2).AlignItems(ui.Center)
+			appUi.MenuSurface(bar).Padding(padY, padX).Gap(barGap).AlignItems(ui.Center)
 		}
 		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -501,7 +505,7 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 			if _, hov := s.planBarButton(c, "plan-peek-orig", theme.Tr("原文", "Original"), pal.TextSecondary, pr.isCreate); hov {
 				peek = planPeekOrig
 			}
-			ui.Box(c).Width(1).Height(s.scale(theme.Space12)).Margin(0, theme.Space2).Background(pal.Hairline)
+			ui.Box(c).Width(1).Height(appUi.MenuPx(theme.Space12)).Margin(0, appUi.MenuPx(theme.Space2)).Background(pal.Hairline)
 			if clicked, _ := s.planBarButton(c, "plan-reject", theme.Tr("拒绝", "Reject"), pal.TextSecondary, false); clicked {
 				s.rejectActivePlan()
 			}
@@ -522,10 +526,10 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 func (s *Session) planBarButton(c *ui.Context, id, label string, fg ui.Color, disabled bool) (clicked, hovered bool) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	btn := ui.ButtonBase(c.Key(id)).Height(s.scale(theme.HeightCompact)).Padding(0, theme.Space8).Center().
-		Radius(theme.RadiusSM).Label(label)
+	btn := ui.ButtonBase(c.Key(id)).Height(appUi.MenuPx(theme.HeightCompact)).Padding(0, appUi.MenuPx(theme.Space8)).Center().
+		Radius(appUi.MenuPx(theme.RadiusSM)).Label(label).MinWidth(0)
 	if glassShell {
-		btn.Height(theme.GlassCapsuleBtnSize).PaddingX(theme.Space6).Radius(theme.RadiusPill).MinWidth(0)
+		btn.Height(appUi.MenuPx(theme.GlassCapsuleBtnSize)).PaddingX(appUi.MenuPx(theme.Space6)).Radius(theme.RadiusPill).MinWidth(0)
 	}
 	if disabled {
 		btn.Cursor(ui.CursorDefault)
@@ -551,10 +555,8 @@ func (s *Session) planBarButton(c *ui.Context, id, label string, fg ui.Color, di
 	}
 	appUi.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	btn.Children(func() {
-		text := ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-		if glassShell {
-			text.MinWidth(0).Shrink(1).Ellipsis("…")
-		}
+		text := ui.Text(c, label).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		text.MinWidth(0).Shrink(1).Ellipsis("…")
 	})
 	appUi.Probe(btn, id)
 	return btn.Clicked() && !disabled, hovered

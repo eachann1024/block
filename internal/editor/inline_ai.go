@@ -1726,19 +1726,31 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 		trigger = ai.AnchorRect
 	}
 	if trigger.W <= 0 || trigger.H <= 0 {
-		trigger = ui.Rect{X: max(vp.X+s.leftContentGutter(), 68), Y: vp.Y + 100, W: inlineAIPanelWidth, H: 24}
+		trigger = ui.Rect{X: max(vp.X+s.leftContentGutter(), 68), Y: vp.Y + 100, W: appUi.MenuPx(inlineAIPanelWidth), H: 24}
 	}
 
-	panelW := min(inlineAIPanelWidth, max(vp.W-24, 260))
-	if glassShell {
-		panelW = min(inlineAIPanelWidth, max(vp.W-2*theme.Space12, 0))
-	}
-	estH := float32(140)
+	margin := appUi.MenuPx(theme.Space12)
+	gap := appUi.MenuPx(10)
+	panelW := min(appUi.MenuPx(inlineAIPanelWidth), max(vp.W-2*margin, 0))
+	heightLarge := appUi.MenuPx(theme.HeightLarge)
+	heightMicro := appUi.MenuPx(theme.HeightMicro)
+	space2 := appUi.MenuPx(theme.Space2)
+	space4 := appUi.MenuPx(theme.Space4)
+	space6 := appUi.MenuPx(theme.Space6)
+	space8 := appUi.MenuPx(theme.Space8)
+	space10 := appUi.MenuPx(theme.Space10)
+	space12 := appUi.MenuPx(theme.Space12)
+	fontSmall := appUi.MenuPx(theme.FontSmall)
+	chipH := appUi.MenuPx(inlineAIChipH)
+	chipGap := appUi.MenuPx(inlineAIChipGap)
+	chipAreaH := chipH*float32(inlineAIMaxChipRows) + chipGap*float32(inlineAIMaxChipRows-1)
+
+	estH := appUi.MenuPx(140)
 	switch ai.Status {
 	case aiStatusThinking:
-		estH = theme.HeightLarge
+		estH = heightLarge
 	case aiStatusReview:
-		estH = theme.HeightLarge + 1 + theme.HeightLarge
+		estH = heightLarge + 1 + heightLarge
 	case aiStatusInput:
 		scope := PromptScopeEdit
 		if emptyCtx {
@@ -1746,28 +1758,30 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 		}
 		entries := s.ensurePromptStore().list(scope)
 		if len(entries) == 0 {
-			estH = theme.HeightLarge
+			estH = heightLarge
 		} else {
 			rows := chipRowIndices(entries)
 			numRows := min(rows[len(rows)-1]+1, inlineAIMaxChipRows)
-			chipsH := float32(numRows)*inlineAIChipH + float32(max(numRows-1, 0))*inlineAIChipGap
-			estH = theme.HeightLarge + 1 + theme.Space8*2 + chipsH
+			chipsH := float32(numRows)*chipH + float32(max(numRows-1, 0))*chipGap
+			estH = heightLarge + 1 + space8*2 + chipsH
 		}
 	}
 	if ai.Error != "" {
-		estH += theme.LineSmall + theme.Space8
+		estH += appUi.MenuPx(theme.LineSmall) + space8
 	}
 	sizeKey := fmt.Sprintf("inline-ai-%d", ai.Status)
 	_, estH = s.measuredOrEstSize(sizeKey, panelW, estH)
 
 	spec := appUi.PlaceBelow(trigger).WithViewport(vp).
-		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(10).WithMargin(12)
+		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin)
+	maxH := max(winH-2*margin, 0)
+	estH = min(estH, maxH)
 	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
 	ui.Overlay(c, func() {
 		shell := appUi.ApplyPlacementMotion(
 			appUi.MenuShellSurface(
-				ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).Gap(0),
+				ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).MaxHeight(maxH).Gap(0),
 			),
 			pl,
 		)
@@ -1776,22 +1790,23 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 
 		shell.Children(func() {
 			if ai.Error != "" {
-				ui.Text(c, ai.Error).FontSize(theme.FontSmall).TextColor(pal.Danger).Padding(theme.Space8, theme.Space12, 0, theme.Space12).FillWidth()
+				ui.Text(c, ai.Error).FontSize(fontSmall).TextColor(pal.Danger).Padding(space8, space12, 0, space12).FillWidth()
 			}
 
 			// Capsule input or Thinking row
-			capsule := ui.Row(c.Key("inline-ai-capsule")).FillWidth().Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space12).
-				Gap(theme.Space8).AlignItems(ui.Center)
+			capsule := ui.Row(c.Key("inline-ai-capsule")).FillWidth().Height(heightLarge).Padding(0, space8, 0, space12).
+				Gap(space8).AlignItems(ui.Center)
 			if glassShell {
-				capsule.PaddingX(theme.Space10)
+				capsule.PaddingX(space10)
 			}
 
 			capsule.Children(func() {
 				if busy {
-					ui.Box(c).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Accent)
+					dotSz := appUi.MenuPx(6)
+					ui.Box(c).Size(dotSz, dotSz).Radius(theme.RadiusPill).Background(pal.Accent)
 					lbl := theme.Tr("正在生成…", "Generating…")
-					ui.Text(c, lbl).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
-					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(theme.HeightMicro).PaddingX(theme.Space8).Center().Radius(theme.RadiusSM).
+					ui.Text(c, lbl).FontSize(fontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
+					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(heightMicro).PaddingX(space8).Center().Radius(appUi.MenuPx(theme.RadiusSM)).
 						Cursor(ui.CursorPointer).Label(theme.Tr("停止", "Stop"))
 					if glassShell {
 						appUi.GlassControlSurface(stopBtn, stopBtn.Hovered(), stopBtn.Pressed(), false)
@@ -1799,20 +1814,20 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						stopBtn.Background(pal.Hover)
 					}
 					stopBtn.Children(func() {
-						ui.Text(c, theme.Tr("停止", "Stop")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+						ui.Text(c, theme.Tr("停止", "Stop")).FontSize(fontSmall).TextColor(pal.TextSecondary).SingleLine()
 					})
 					appUi.Probe(stopBtn, "ai-stop")
 					if stopBtn.Clicked() {
 						s.aiStop()
 					}
 				} else {
-					icons.Draw(c, icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
+					icons.Draw(c, icons.Sparkles, appUi.MenuPx(theme.IconInline), pal.DuoIconColors(pal.Accent))
 					ph := inlineAIInputPlaceholder(emptyCtx)
 					if ai.Status == aiStatusReview {
 						ph = inlineAIReviewPlaceholder()
 					}
-					in := ui.TextInputBase(c.Key("inline-ai-input"), &ai.InputText).Grow(1).Height(24).Padding(0).
-						FontSize(theme.FontSmall).TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
+					in := ui.TextInputBase(c.Key("inline-ai-input"), &ai.InputText).Grow(1).Height(appUi.MenuPx(24)).Padding(0).
+						FontSize(fontSmall).TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 						Placeholder(ph).PlaceholderColor(pal.Placeholder).
 						Label("inline-ai-input").Bind(&ai.InputHandle)
 					if glassShell {
@@ -1855,7 +1870,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						sendBG = pal.Hover
 						sendFG = pal.Accent
 					}
-					sendBtn := ui.ButtonBase(c.Key("ai-send")).Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusSM).
+					sendBtn := ui.ButtonBase(c.Key("ai-send")).Size(heightMicro, heightMicro).Center().Radius(appUi.MenuPx(theme.RadiusSM)).
 						Disabled(!canSend).Cursor(ui.CursorPointer).Label(theme.Tr("发送（回车）", "Send (Enter)"))
 					if glassShell {
 						sendBtn.Shrink(0).Radius(theme.RadiusPill)
@@ -1867,7 +1882,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 					}
 					appUi.WrappedTooltip(c, sendBtn, theme.Tr("使用在线 AI 时，指令、选区或草稿，以及光标前的少量上下文会发给已配置的服务。", "With online AI, the configured provider receives your instruction, selection or draft, and a small amount of preceding text."))
 					sendBtn.Children(func() {
-						icons.DrawAnimated(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
+						icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
 					})
 					appUi.Probe(sendBtn, "ai-send")
 					if sendBtn.Clicked() && canSend {
@@ -1884,12 +1899,12 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				}
 				entries := s.ensurePromptStore().list(scope)
 				if len(entries) > 0 {
-					footer := inlineAIFooter(ui.Column(c.Key("ai-chip-footer")), pal).Padding(theme.Space8)
+					footer := inlineAIFooter(ui.Column(c.Key("ai-chip-footer")), pal).Padding(space8)
 					footer.Children(func() {
 						renderGrid := func() {
-							grid := ui.Row(c.Key("ai-chip-grid")).FillWidth().Wrap().AlignItems(ui.Center).Gap(inlineAIChipGap)
+							grid := ui.Row(c.Key("ai-chip-grid")).FillWidth().Wrap().AlignItems(ui.Center).Gap(chipGap)
 							if !glassShell {
-								grid.MaxHeight(inlineAIChipAreaH).Clip()
+								grid.MaxHeight(chipAreaH).Clip()
 							}
 							grid.Children(func() {
 								for ix, entry := range entries {
@@ -1902,17 +1917,19 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 											short = full
 										}
 										appUi.GlassControlSurface(chip, chip.Hovered(), false, it.Starred).
-											Height(theme.HeightMicro).Padding(0, theme.Space4, 0, theme.Space8).Gap(theme.Space2).
+											Height(chipH).Padding(0, space4, 0, space8).Gap(space2).
 											AlignItems(ui.Center).MaxWidthPercent(100)
 									} else {
-										appUi.ChipSurface(chip, it.Starred)
+										appUi.ChipSurface(chip, it.Starred).
+											Height(chipH).Padding(0, space4, 0, space8).Gap(space2).
+											Radius(appUi.MenuPx(theme.RadiusSM))
 									}
 									chip.Children(func() {
 										runID := fmt.Sprintf("ai-saved-prompt-%d", ix)
-										runBtn := ui.ButtonBase(c.Key(runID)).Height(theme.HeightMicro).PaddingX(theme.Space2).
-											AlignItems(ui.Center).Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(full)
+										runBtn := ui.ButtonBase(c.Key(runID)).Height(chipH).PaddingX(space2).
+											AlignItems(ui.Center).Radius(appUi.MenuPx(theme.RadiusXS)).Cursor(ui.CursorPointer).Label(full)
 										if glassShell {
-											runBtn.MinWidth(0).Shrink(1).MaxWidth(max(panelW-2*theme.Space8-inlineAIChipChromeW, 0))
+											runBtn.MinWidth(0).Shrink(1).MaxWidth(max(panelW-2*space8-appUi.MenuPx(inlineAIChipChromeW), 0))
 										}
 										if full != "" {
 											appUi.Tooltip(c, runBtn, full)
@@ -1922,7 +1939,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 											if runBtn.Hovered() {
 												fg = pal.Accent
 											}
-											label := ui.Text(c, short).FontSize(theme.FontSmall).TextColor(fg).SingleLine()
+											label := ui.Text(c, short).FontSize(fontSmall).TextColor(fg).SingleLine()
 											if glassShell {
 												label.MinWidth(0).Shrink(1).Ellipsis("…")
 											}
@@ -1937,7 +1954,8 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 										if it.Starred {
 											starTip = theme.Tr("取消收藏该提示词", "Unstar prompt")
 										}
-										starBtn := ui.ButtonBase(c.Key(starID)).Size(20, 20).Center().Radius(theme.RadiusXS).
+										starSz := appUi.MenuPx(20)
+										starBtn := ui.ButtonBase(c.Key(starID)).Size(starSz, starSz).Center().Radius(appUi.MenuPx(theme.RadiusXS)).
 											Cursor(ui.CursorPointer).Label(starTip)
 										if glassShell {
 											starBtn.Shrink(0).Radius(theme.RadiusPill)
@@ -1951,7 +1969,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 											if it.Starred {
 												ic = pal.LitDuoIconColors(pal.Accent)
 											}
-											icons.DrawAnimated(c, icons.Star, 13, ic, it.Starred || starBtn.Hovered() || starBtn.Pressed())
+											icons.DrawAnimated(c, icons.Star, appUi.MenuPx(13), ic, it.Starred || starBtn.Hovered() || starBtn.Pressed())
 										})
 										appUi.Probe(starBtn, starID)
 										if starBtn.Clicked() {
@@ -1962,7 +1980,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 							})
 						}
 						if glassShell {
-							appUi.Scroll(c.Key("ai-chip-scroll")).FillWidth().MaxHeight(inlineAIChipAreaH).Children(renderGrid)
+							appUi.Scroll(c.Key("ai-chip-scroll")).FillWidth().MaxHeight(chipAreaH).Children(renderGrid)
 						} else {
 							renderGrid()
 						}
@@ -1974,13 +1992,15 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				if emptyCtx {
 					acceptLabel = theme.Tr("完成", "Done")
 				}
-				actions := inlineAIFooter(ui.Row(c.Key("ai-review-actions")), pal).MinHeight(theme.HeightLarge).Padding(theme.Space6).
-					AlignItems(ui.Center).Gap(theme.Space2).Wrap()
+				actions := inlineAIFooter(ui.Row(c.Key("ai-review-actions")), pal).MinHeight(heightLarge).Padding(space6).
+					AlignItems(ui.Center).Gap(space2).Wrap()
 				actions.Children(func() {
 					renderAction := func(opts appUi.ChipOptions) ui.Element {
-						btn := appUi.Chip(c, opts)
+						btn := appUi.Chip(c, opts).Height(heightMicro).PaddingX(space8).Gap(space4)
 						if glassShell {
 							btn.Radius(theme.RadiusPill)
+						} else {
+							btn.Radius(appUi.MenuPx(theme.RadiusSM))
 						}
 						return btn
 					}
@@ -2113,7 +2133,8 @@ func tableCellAtRuneRange(tbl *model.TableData, startRune, endRune int) (row, co
 func inlineAIFooter(el ui.Element, pal theme.Palette) ui.Element {
 	el.FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
 	if !theme.GlassShellEnabled() {
-		el.Background(pal.CodeBlockBG).Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner)
+		r := appUi.MenuPx(theme.RadiusXLInner)
+		el.Background(pal.CodeBlockBG).Radius(0, 0, r, r)
 	}
 	return el
 }

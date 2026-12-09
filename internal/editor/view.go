@@ -42,6 +42,12 @@ type virtBlockEntry struct {
 
 // Render draws the block editor, its inline blocks, and all floating overlays/rails.
 func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
+	appUi.WithMenuScale(s.menuScale(), func() {
+		s.render(c, viewportWidth, readOnly)
+	})
+}
+
+func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	readOnly = readOnly || s.previewMedia != nil
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		s.doc = model.NewEmptyDoc()
@@ -494,10 +500,10 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			}
 			if !readOnly && s.detachedCompose != "" && multiFocused && c.WindowActive() {
 				ui.Box(c.Key("multi-sel-compose")).Absolute().Left(caret.X).Top(caret.Y).
-					Padding(theme.Space2, theme.Space6).Radius(theme.RadiusXS).
+					Padding(appUi.MenuPx(theme.Space2), appUi.MenuPx(theme.Space6)).Radius(appUi.MenuPx(theme.RadiusXS)).
 					Background(pal.Paper).Border(1, pal.Accent).IgnoreInput(true).
 					Children(func() {
-						ui.Text(c, s.detachedCompose).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+						ui.Text(c, s.detachedCompose).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
 					})
 			}
 		} else {
@@ -4594,15 +4600,15 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 			if dragging {
 				pctText := fmt.Sprintf("%d%%", int(math.Round(float64(widthPct))))
 				badge := ui.Row(c.Key(fmt.Sprintf("img-pct-%d", id))).Absolute().
-					Right(theme.Space12).Bottom(theme.Space10).Height(theme.HeightCompact).
-					PaddingX(theme.Space8).Center().IgnoreInput(true).
+					Right(appUi.MenuPx(theme.Space12)).Bottom(appUi.MenuPx(theme.Space10)).Height(appUi.MenuPx(theme.HeightCompact)).
+					PaddingX(appUi.MenuPx(theme.Space8)).Center().IgnoreInput(true).
 					Transition(appUi.TooltipFadeTransition())
 				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
 				if !theme.GlassShellEnabled() {
-					badge.Radius(theme.RadiusSM)
+					badge.Radius(appUi.MenuPx(theme.RadiusSM))
 				}
 				badge.Children(func() {
-					t := ui.Text(c, pctText).FontSize(theme.FontBody).FontWeight(theme.WeightMono).
+					t := ui.Text(c, pctText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightMono).
 						TextColor(pal.Text).SingleLine()
 					if cdFont := resolvedCodeFont(); cdFont != "" {
 						t.Font(cdFont)
@@ -4681,28 +4687,53 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	if trigger.W <= 0 {
 		trigger = ui.Rect{X: vp.X + 120, Y: vp.Y + 120, W: 400, H: 120}
 	}
-	spec := appUi.PlaceAbove(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignCenter}).WithGap(6).WithMargin(8)
-	barW, barH := s.measuredOrEstSize("image-toolbar", 150, 38)
-	padX, iconButtonRadius := theme.Space6, float32(0)
+	margin := appUi.MenuPx(8)
+	gap := appUi.MenuPx(6)
+	maxBarW := max(vp.W-2*margin, 0)
+	spec := appUi.PlaceAbove(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: appUi.AlignCenter}).WithGap(gap).WithMargin(margin)
+	padX, barGap, iconButtonRadius := appUi.MenuPx(theme.Space6), appUi.MenuPx(theme.Space4), appUi.MenuPx(theme.RadiusMD)
+	btnSize := appUi.MenuPx(theme.HeightCompact)
+	iconActionSize := appUi.MenuPx(theme.IconAction)
+	iconRowSize := appUi.MenuPx(theme.IconRow)
+	divH, divMarginX := appUi.MenuPx(20), appUi.MenuPx(theme.Space2)
+	buttons, dividers := float32(4), float32(1)
+	if !s.minimal {
+		buttons, dividers = 6, 2
+	}
+	var barW, barH float32
 	if glassShell {
-		barH, padX, iconButtonRadius = theme.GlassCapsuleHeight, theme.Space4, theme.RadiusPill
-		buttons, dividers := float32(4), float32(1)
-		if !s.minimal {
-			buttons, dividers = 6, 2
+		barH, padX, iconButtonRadius = appUi.MenuPx(theme.GlassCapsuleHeight), appUi.MenuPx(theme.Space4), theme.RadiusPill
+		btnSize = appUi.MenuPx(theme.GlassCapsuleBtnSize)
+		barW = 2*padX + buttons*btnSize + dividers*(1+2*divMarginX) + (buttons+dividers-1)*barGap
+	} else {
+		barH = appUi.MenuPx(38)
+		estW := 2*padX + buttons*btnSize + dividers*(1+2*divMarginX) + (buttons+dividers-1)*barGap
+		barW, _ = s.measuredOrEstSize("image-toolbar", estW, barH)
+		if barW <= 0 || math.Abs(float64(barW-estW)) > float64(estW)*0.25 {
+			barW = estW
 		}
-		barW = 2*padX + buttons*theme.GlassCapsuleBtnSize + dividers*(1+2*theme.Space2) + (buttons+dividers-1)*theme.Space4
+	}
+	if maxBarW > 0 && barW > maxBarW {
+		fit := maxBarW / barW
+		padX *= fit
+		barGap *= fit
+		btnSize *= fit
+		iconActionSize *= fit
+		iconRowSize *= fit
+		divMarginX *= fit
+		barW = maxBarW
 	}
 	pl := appUi.ResolvePlacement(spec, barW, barH, winW, winH)
 
 	ui.Overlay(c, func() {
 		bar := appUi.ApplyPlacementMotion(
 			ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(pl.X).Top(pl.Y).
-				Height(barH).PaddingX(padX).Gap(theme.Space4).AlignItems(ui.Center).
+				Height(barH).MaxWidth(maxBarW).PaddingX(padX).Gap(barGap).AlignItems(ui.Center).
 				Cursor(ui.CursorDefault),
 			pl,
 		)
 		if glassShell {
-			appUi.GlassCapsuleSurface(bar)
+			appUi.GlassCapsuleSurface(bar).Height(barH)
 		} else {
 			appUi.FloatingSurface(bar, appUi.FloatingPopover)
 		}
@@ -4718,7 +4749,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,
 					Shortcut:    formatShortcutDisplay("⌥⌘M", "Ctrl+Alt+M"),
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius,
+					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius,
 					Active: s.toolbarPop == "comment",
 				})
 				s.recordOverlayBtn("img-tb-comment", commentBtn)
@@ -4734,7 +4765,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				reactBtn := appUi.IconButton(c, icons.TbReaction, appUi.IconButtonOptions{
 					ID: "img-tb-reaction", Label: reactLbl, Tooltip: reactLbl,
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius,
+					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius,
 					Active: s.toolbarPop == "reactions",
 				})
 				s.recordOverlayBtn("img-tb-reaction", reactBtn)
@@ -4743,7 +4774,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 					s.toggleToolbarPop("reactions")
 				}
 
-				ui.Box(c).Width(1).Height(20).MarginX(2).Background(pal.Hairline)
+				ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
 			}
 
 			for _, item := range []struct {
@@ -4759,7 +4790,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				btn := appUi.IconButton(c, item.glyph, appUi.IconButtonOptions{
 					ID: item.id, Label: item.label, Tooltip: item.label,
 					TooltipPill: true, TooltipAbove: true,
-					Size: theme.HeightCompact, IconSize: theme.IconAction, Radius: iconButtonRadius, Active: b.ImageAlign == item.align,
+					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius, Active: b.ImageAlign == item.align,
 				})
 				if btn.Clicked() {
 					s.pushUndo()
@@ -4769,13 +4800,13 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 				}
 			}
 
-			ui.Box(c).Width(1).Height(20).MarginX(2).Background(pal.Hairline)
+			ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
 
 			delLbl := theme.Tr("删除图片", "Delete image")
 			delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{
 				ID: "img-delete", Label: delLbl, Tooltip: delLbl,
 				TooltipPill: true, TooltipAbove: true,
-				Size: theme.HeightCompact, IconSize: theme.IconRow, Radius: iconButtonRadius, Danger: true,
+				Size: btnSize, IconSize: iconRowSize, Radius: iconButtonRadius, Danger: true,
 			})
 			if delBtn.Clicked() {
 				s.closeTransientOverlays()

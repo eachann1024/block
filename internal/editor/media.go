@@ -996,6 +996,11 @@ func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool)
 
 func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
 	pal := theme.Ocean()
+	renderPlayer := func(player *ui.VideoPlayer, ctrlState *appUi.VideoControlState, opts appUi.VideoPlayerOptions) {
+		appUi.WithMenuScale(1, func() {
+			appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+		})
+	}
 	lbl := strings.TrimSpace(b.ImageAlt)
 	if lbl == "" {
 		lbl = filepath.Base(b.ImageSrc)
@@ -1040,7 +1045,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 					s.onPreviewMediaOpen(b.ImageSrc, true)
 				}
 			}
-			appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+			renderPlayer(player, ctrlState, opts)
 			return
 		}
 
@@ -1074,7 +1079,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 					s.onPreviewMediaOpen(b.ImageSrc, true)
 				}
 			}
-			appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
+			renderPlayer(nil, ctrlState, opts)
 			return
 		}
 
@@ -1159,7 +1164,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 					s.OpenMediaLightbox(id)
 				},
 			}
-			appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
+			renderPlayer(nil, ctrlState, opts)
 			return
 		}
 		if !posterFailed {
@@ -1201,7 +1206,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				s.openBlockLink(c.Services(), b.ImageSrc)
 			},
 		}
-		appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+		renderPlayer(player, ctrlState, opts)
 		return
 	}
 
@@ -1224,7 +1229,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				s.OpenMediaLightbox(id)
 			},
 		}
-		appUi.RenderVideoPlayer(c, nil, ctrlState, opts)
+		renderPlayer(nil, ctrlState, opts)
 		return
 	}
 

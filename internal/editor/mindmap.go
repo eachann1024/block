@@ -13,6 +13,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
+	appUi "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -648,7 +649,9 @@ func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block,
 		}
 		return s.handleOutlinePanelKey(c, key, mods)
 	}
-	st.RenderInline(c, id, b.Code, cfg, isFocused, cb)
+	appUi.WithMenuScale(1, func() {
+		st.RenderInline(c, id, b.Code, cfg, isFocused, cb)
+	})
 	if st.HasTabFocus(c) {
 		s.frameTabChildFocused = true
 	}
@@ -672,7 +675,9 @@ func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 		st.SetEditorBounds(s.editorRect)
 		id := fmt.Sprintf("block-%d", b.ID)
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
-		st.RenderFullscreen(c, id, b.Code, cfg, cb)
+		appUi.WithMenuScale(1, func() {
+			st.RenderFullscreen(c, id, b.Code, cfg, cb)
+		})
 		if st.HasTabFocus(c) {
 			s.frameTabChildFocused = true
 		}
@@ -695,7 +700,9 @@ func (s *Session) renderMindMapTutorialOverlay(c *ui.Context, readOnly bool) {
 		}
 		id := fmt.Sprintf("block-%d", b.ID)
 		cb := s.mindMapCallbacks(c, b.ID, readOnly)
-		st.RenderTutorialOverlay(c, id, cb)
+		appUi.WithMenuScale(1, func() {
+			st.RenderTutorialOverlay(c, id, cb)
+		})
 		return
 	}
 }

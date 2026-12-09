@@ -1281,17 +1281,17 @@ func (s *Session) renderTableBorderChrome(
 		if held || resizingThis {
 			badgeText := fmt.Sprintf("%dpx", int(math.Round(float64(colWidths[cIdx]/max(z, 0.1)))))
 			badge := ui.Row(c.Key(fmt.Sprintf("table-col-badge-%d-%d", id, cIdx))).Absolute().
-				Left(min(seamX+s.scale(theme.Space6), max(visW-s.scale(72), 0))).
-				Top(s.scale(theme.Space8)).Height(s.scale(theme.TableResizeBadgeH)).
-				PaddingX(s.scale(theme.Space8)).AlignItems(ui.Center).IgnoreInput(true)
+				Left(min(seamX+appUi.MenuPx(theme.Space6), max(visW-appUi.MenuPx(72), 0))).
+				Top(appUi.MenuPx(theme.Space8)).Height(appUi.MenuPx(theme.TableResizeBadgeH)).
+				PaddingX(appUi.MenuPx(theme.Space8)).AlignItems(ui.Center).IgnoreInput(true)
 			if glassShell {
 				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
 			} else {
-				badge.Radius(theme.RadiusSM).Background(pal.Menu).Border(1, pal.Accent)
+				badge.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Menu).Border(1, pal.Accent)
 				appUi.Elevate(badge, theme.ElevationRaised)
 			}
 			badge.Children(func() {
-				ui.Text(c, badgeText).Font(resolvedCodeFont()).FontSize(s.scale(theme.FontMeta)).
+				ui.Text(c, badgeText).Font(resolvedCodeFont()).FontSize(appUi.MenuPx(theme.FontMeta)).
 					FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
 			})
 		}
@@ -1598,9 +1598,11 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 		sepCount++
 	}
 
-	menuW := theme.TableMenuWidth
-	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: alignKind}).WithGap(theme.Space6).WithMargin(theme.Space8)
-	maxH := appUi.MaxHeightForSpec(spec, winW, winH, 380)
+	margin := appUi.MenuPx(theme.Space8)
+	gap := appUi.MenuPx(theme.Space6)
+	menuW := min(appUi.MenuPx(theme.TableMenuWidth), max(vp.W-2*margin, 0))
+	spec := appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: alignKind}).WithGap(gap).WithMargin(margin)
+	maxH := appUi.MaxHeightForSpec(spec, winW, winH, appUi.MenuPx(380))
 	_, measH := s.measuredOrEstSize("table-menu", menuW, estimateEditorMenuHeight(itemCount+extraRows, sepCount))
 	estH := min(measH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
@@ -1650,12 +1652,12 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 
 		shell.Children(func() {
 			appUi.Scroll(c.Key("table-menu-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-				ui.Column(c.Key("table-menu-list")).FillWidth().Gap(theme.MenuGap).Children(func() {
+				ui.Column(c.Key("table-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
 					if headerTitle != "" {
-						hdr := ui.Row(c.Key("table-menu-hdr")).FillWidth().Height(theme.HeightCompact).
-							PaddingX(theme.Space10).AlignItems(ui.Center)
+						hdr := ui.Row(c.Key("table-menu-hdr")).FillWidth().Height(appUi.MenuPx(theme.HeightCompact)).
+							PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center)
 						hdr.Children(func() {
-							ui.Text(c, headerTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+							ui.Text(c, headerTitle).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).
 								TextColor(pal.MenuMuted).Grow(1).SingleLine()
 						})
 					}
@@ -1666,17 +1668,22 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 						if kind == "table" {
 							alignLabel = theme.Tr("整表对齐", "Alignment")
 						}
-						alignRow := ui.Row(c.Key("table-menu-align-row")).FillWidth().Height(theme.HeightControl).
-							Padding(0, theme.Space8, 0, theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+						alignRow := ui.Row(c.Key("table-menu-align-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
+							Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 						alignRow.Children(func() {
-							ui.Text(c, alignLabel).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
+							ui.Text(c, alignLabel).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
 							glassShell := theme.GlassShellEnabled()
-							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(theme.Space2).Gap(theme.Space2)
+							segPad := appUi.MenuPx(theme.Space2)
+							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(segPad).Gap(segPad)
 							if glassShell {
 								appUi.GlassControlSurface(seg, seg.Hovered(), false, false)
 							} else {
-								seg.Radius(theme.RadiusSM).Background(pal.Shell).Border(1, tblCols.Border)
+								seg.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Shell).Border(1, tblCols.Border)
 							}
+							segBoxW := appUi.MenuPx(theme.TableAlignSegBoxW)
+							segBoxH := appUi.MenuPx(theme.TableAlignSegBoxH)
+							segBtnRad := appUi.MenuPx(theme.RadiusXS)
+							segIconSz := appUi.MenuPx(theme.IconInline)
 							seg.Children(func() {
 								for _, opt := range []struct {
 									id    string
@@ -1689,8 +1696,8 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 									{"tbl-align-right", model.ColAlignRight, icons.AlignRight, theme.Tr("右对齐", "Align right")},
 								} {
 									active := uniform && curAlign == opt.align
-									ab := ui.ButtonBase(c.Key(opt.id)).Size(theme.TableAlignSegBoxW, theme.TableAlignSegBoxH).
-										Center().Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(opt.label)
+									ab := ui.ButtonBase(c.Key(opt.id)).Size(segBoxW, segBoxH).
+										Center().Radius(segBtnRad).Cursor(ui.CursorPointer).Label(opt.label)
 									if glassShell {
 										ab.Radius(theme.RadiusPill)
 									}
@@ -1718,7 +1725,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 										if active {
 											ic = pal.LitDuoIconColors(pal.Text)
 										}
-										icons.DrawAnimated(c, opt.icon, theme.IconInline, ic, active || hov || ab.Pressed())
+										icons.DrawAnimated(c, opt.icon, segIconSz, ic, active || hov || ab.Pressed())
 									})
 									appUi.Probe(ab, opt.id)
 									if !s.readOnly && ab.Clicked() {
@@ -1783,11 +1790,12 @@ func (s *Session) renderTableMenuTintRow(
 ) {
 	curTint, uniform := tableUniformTint(tbl, kind, targetRow, targetCol)
 
-	tintRow := ui.Row(c.Key("table-menu-tint-row")).FillWidth().Height(theme.HeightControl).
-		PaddingX(theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+	tintRow := ui.Row(c.Key("table-menu-tint-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
+		PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 	tintRow.Children(func() {
-		ui.Text(c, theme.Tr("底色标记", "Background")).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-		swRow := ui.Row(c.Key("table-menu-swatches")).AlignItems(ui.Center).Gap(theme.Space4)
+		ui.Text(c, theme.Tr("底色标记", "Background")).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
+		swatchSz := appUi.MenuPx(theme.TableSwatchSize)
+		swRow := ui.Row(c.Key("table-menu-swatches")).AlignItems(ui.Center).Gap(appUi.MenuPx(theme.Space4))
 		swRow.Children(func() {
 			for _, sw := range []struct {
 				id    string
@@ -1803,7 +1811,7 @@ func (s *Session) renderTableMenuTintRow(
 				{"tbl-tint-rose", model.TableTintRose, tblCols.SwatchRose, theme.Tr("珊瑚警示底色", "Rose")},
 			} {
 				on := uniform && curTint == sw.tint
-				btn := ui.ButtonBase(c.Key(sw.id)).Size(theme.TableSwatchSize, theme.TableSwatchSize).
+				btn := ui.ButtonBase(c.Key(sw.id)).Size(swatchSz, swatchSz).
 					Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(sw.label)
 				bd := tblCols.HandleBorder
 				bw := float32(1)

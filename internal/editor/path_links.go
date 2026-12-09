@@ -2219,29 +2219,40 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	if !theme.IsMacOS() {
 		trigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 	}
-	maxW := min(float32(520), max(winW-2*theme.Space12, 180))
-	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, 320), theme.TooltipHeight)
+	margin := appUi.MenuPx(theme.Space8)
+	outerMargin := appUi.MenuPx(theme.Space12)
+	offset := appUi.MenuPx(theme.TooltipOffset)
+	fontSmall := appUi.MenuPx(theme.FontSmall)
+	lineSmall := appUi.MenuPx(theme.LineSmall)
+	padY := appUi.MenuPx(theme.Space4)
+	padX := appUi.MenuPx(theme.Space10)
+	gap := appUi.MenuPx(theme.Space6)
+
+	maxW := min(appUi.MenuPx(520), max(winW-2*outerMargin, 0))
+	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, appUi.MenuPx(320)), appUi.MenuPx(theme.TooltipHeight))
 	if glassShell {
-		maxW = max(winW-2*theme.Space8, 0)
-		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: theme.FontSmall, Weight: theme.WeightControl})
-		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: theme.FontSmall, Weight: theme.WeightRegular})
-		estW = min(maxW, triggerW+pathW+2*theme.Space10+theme.Space6+theme.Space2)
-		estH = theme.LineSmall + 2*theme.Space4 + 1
+		maxW = max(winW-2*margin, 0)
+		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: fontSmall, Weight: theme.WeightControl})
+		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: fontSmall, Weight: theme.WeightRegular})
+		estW = min(maxW, triggerW+pathW+2*padX+gap+appUi.MenuPx(theme.Space2))
+		estH = lineSmall + 2*padY + 1
+	} else if maxW > 0 {
+		estW = min(estW, maxW)
 	}
 	x := tip.rect.X + (tip.rect.W-estW)*0.5
-	x = clampFloat32(x, theme.Space8, max(theme.Space8, winW-estW-theme.Space8))
-	y := tip.rect.Y - estH - theme.TooltipOffset
-	if y < theme.Space8 {
-		y = tip.rect.Y + tip.rect.H + theme.TooltipOffset
+	x = clampFloat32(x, margin, max(margin, winW-estW-margin))
+	y := tip.rect.Y - estH - offset
+	if y < margin {
+		y = tip.rect.Y + tip.rect.H + offset
 	}
-	if y+estH > winH-theme.Space8 {
-		y = max(theme.Space8, winH-estH-theme.Space8)
+	if y+estH > winH-margin {
+		y = max(margin, winH-estH-margin)
 	}
 
 	ui.Overlay(c, func() {
 		pill := appUi.FloatingSurface(
 			ui.Row(c.Key("inline-path-tooltip")).Absolute().Left(x).Top(y).MaxWidth(maxW).
-				Padding(theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
+				Padding(padY, padX).Gap(gap).AlignItems(ui.Center).
 				IgnoreInput(true).Transition(appUi.TooltipFadeTransition()),
 			appUi.FloatingTooltip,
 		).Radius(theme.RadiusPill)
@@ -2252,11 +2263,11 @@ func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 		}
 		pill.Children(func() {
 			ui.Text(c.Key("path-tip-trigger"), trigger).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontSize(fontSmall).FixedLineHeight(lineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.TooltipAccent).
 				SingleLine().Shrink(0)
 			ui.Text(c.Key("path-tip-dest"), tip.display).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontSize(fontSmall).FixedLineHeight(lineSmall).
 				FontWeight(theme.WeightRegular).TextColor(pal.TooltipMuted).
 				SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 		})
