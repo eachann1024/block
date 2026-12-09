@@ -19,7 +19,7 @@ const (
 	maxChangelogBytes      = 1 << 20
 	maxReleaseBodyBytes    = 8192
 	maxChangelogReleases   = 20
-	changelogStageTimeout  = 5 * time.Second
+	changelogStageTimeout  = 4 * time.Second
 	defaultChangelogRawURL = "https://raw.githubusercontent.com/blockmd-plugins/store-index/main/changelogs"
 )
 
@@ -196,20 +196,52 @@ func (s *StoreManager) ReadPluginChangelog(ctx context.Context, entry StoreAppEn
 
 	var lastErr error
 	apiURLs := s.StoreChangelogURLs(entry)
-	for _, apiURL := range apiURLs {
+	finalizeDoc := func(doc PluginChangelog, apiURL string) PluginChangelog {
+		if doc.ID == "" {
+			doc.ID = id
+		}
+		if doc.Repo == "" {
+			doc.Repo = repo
+		}
+		if doc.ChangelogURL == "" {
+			doc.ChangelogURL = apiURL
+		}
+		doc.Source = "store-api"
+		return doc
+	}
+	remainingURLs := apiURLs
+	if len(remainingURLs) >= 2 {
+		type changelogResult struct {
+			apiURL string
+			doc    PluginChangelog
+			err    error
+		}
+		raceURLs := remainingURLs[:2]
+		remainingURLs = remainingURLs[2:]
+		raceCtx, raceCancel := context.WithCancel(ctx)
+		ch := make(chan changelogResult, len(raceURLs))
+		for _, apiURL := range raceURLs {
+			go func(target string) {
+				doc, err := s.fetchStoreChangelogJSON(raceCtx, target)
+				ch <- changelogResult{apiURL: target, doc: doc, err: err}
+			}(apiURL)
+		}
+		for range raceURLs {
+			res := <-ch
+			if res.err == nil && len(res.doc.Releases) > 0 {
+				raceCancel()
+				return finalizeDoc(res.doc, res.apiURL), nil
+			}
+			if res.err != nil && !errors.Is(res.err, ErrChangelogUnavailable) {
+				lastErr = res.err
+			}
+		}
+		raceCancel()
+	}
+	for _, apiURL := range remainingURLs {
 		doc, err := s.fetchStoreChangelogJSON(ctx, apiURL)
 		if err == nil && len(doc.Releases) > 0 {
-			if doc.ID == "" {
-				doc.ID = id
-			}
-			if doc.Repo == "" {
-				doc.Repo = repo
-			}
-			if doc.ChangelogURL == "" {
-				doc.ChangelogURL = apiURL
-			}
-			doc.Source = "store-api"
-			return doc, nil
+			return finalizeDoc(doc, apiURL), nil
 		}
 		if err != nil && !errors.Is(err, ErrChangelogUnavailable) {
 			lastErr = err

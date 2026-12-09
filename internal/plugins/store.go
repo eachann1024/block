@@ -164,12 +164,15 @@ func readBuiltinSeedReadme(id string, en bool) (PluginReadme, bool) {
 	return PluginReadme{}, false
 }
 
-const defaultStoreEdgeBaseURL = "https://block.cooool.top/api/store"
+const (
+	defaultStoreCNBaseURL   = "https://block-store-1257312034.cos.ap-guangzhou.myqcloud.com/api/store"
+	defaultStoreEdgeBaseURL = "https://block.cooool.top/api/store"
+)
 
-// DefaultStoreIndexURLs fetches catalog digests from Block's edge cache first
-// (fast and reliable for both CN and global users), falling back to jsDelivr CDN
-// and raw.githubusercontent.com.
+// DefaultStoreIndexURLs fetches catalog digests from Block's CN direct COS mirror
+// and global edge cache first, falling back to jsDelivr CDN and raw.githubusercontent.com.
 var DefaultStoreIndexURLs = []string{
+	defaultStoreCNBaseURL + "/index.json",
 	defaultStoreEdgeBaseURL + "/index.json",
 	"https://cdn.jsdelivr.net/gh/blockmd-plugins/store-index@main/store-index.json",
 	"https://raw.githubusercontent.com/blockmd-plugins/store-index/main/store-index.json",
@@ -182,7 +185,10 @@ var archiveMirrorPrefixes = []string{
 	"https://ghproxy.net/",
 }
 
-const archiveAttemptTimeout = 15 * time.Second
+const (
+	archiveAttemptTimeout = 10 * time.Second
+	fastRouteFreshTTL     = 3 * time.Minute
+)
 
 type storeNetworkError struct {
 	host string
@@ -224,10 +230,14 @@ type StoreManager struct {
 	DataRoot           string
 	CacheRoot          string
 	IndexURLs          []string
+	CNArchiveBaseURL   string
 	EdgeArchiveBaseURL string
 	OnStoreError       func(pluginID, route, kind string)
 	HTTP               *http.Client
-	dlMu          sync.Mutex
+	fastRouteMu        sync.Mutex
+	fastArchiveBase    string
+	fastArchiveAt      time.Time
+	dlMu               sync.Mutex
 	dlLoaded      bool
 	dlCachePath   string
 	dlCounts      map[string]int
@@ -359,12 +369,18 @@ func NewStoreManager(blockAppDataDir string) *StoreManager {
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.Proxy = proxyForRequest
-	tr.ResponseHeaderTimeout = 10 * time.Second
+	tr.DialContext = (&net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}).DialContext
+	tr.TLSHandshakeTimeout = 5 * time.Second
+	tr.ResponseHeaderTimeout = 5 * time.Second
 	return &StoreManager{
 		AppsRoot:           filepath.Join(blockAppDataDir, "apps"),
 		DataRoot:           filepath.Join(blockAppDataDir, "apps-data"),
 		CacheRoot:          filepath.Join(blockAppDataDir, "apps-cache"),
 		IndexURLs:          urls,
+		CNArchiveBaseURL:   defaultStoreCNBaseURL + "/archive",
 		EdgeArchiveBaseURL: defaultStoreEdgeBaseURL + "/archive",
 		activeStages:       map[string]bool{},
 		HTTP: &http.Client{
@@ -573,81 +589,164 @@ func indexNewerThan(a, b string) bool {
 	return ta.After(tb)
 }
 
+func (s *StoreManager) recordFastArchiveBase(indexURL string) {
+	u := strings.TrimSpace(indexURL)
+	var base string
+	switch {
+	case strings.HasPrefix(u, defaultStoreCNBaseURL+"/"):
+		base = strings.TrimRight(strings.TrimSpace(s.CNArchiveBaseURL), "/")
+	case strings.HasPrefix(u, defaultStoreEdgeBaseURL+"/"):
+		base = strings.TrimRight(strings.TrimSpace(s.EdgeArchiveBaseURL), "/")
+	default:
+		return
+	}
+	if base == "" {
+		return
+	}
+	s.fastRouteMu.Lock()
+	s.fastArchiveBase = base
+	s.fastArchiveAt = time.Now()
+	s.fastRouteMu.Unlock()
+}
+
+func (s *StoreManager) setFastArchiveBase(base string) {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
+	if base == "" {
+		return
+	}
+	s.fastRouteMu.Lock()
+	s.fastArchiveBase = base
+	s.fastArchiveAt = time.Now()
+	s.fastRouteMu.Unlock()
+}
+
+func (s *StoreManager) preferredFastArchiveBase() string {
+	s.fastRouteMu.Lock()
+	defer s.fastRouteMu.Unlock()
+	if s.fastArchiveBase != "" && time.Since(s.fastArchiveAt) <= fastRouteFreshTTL {
+		return s.fastArchiveBase
+	}
+	return ""
+}
+
+type catalogFetchResult struct {
+	rawURL string
+	idx    *StoreIndex
+	body   []byte
+	err    error
+}
+
+func (s *StoreManager) fetchCatalogOne(ctx context.Context, rawURL string, timeout time.Duration) catalogFetchResult {
+	indexURL, err := parseArchiveURL(rawURL)
+	if err != nil {
+		return catalogFetchResult{rawURL: rawURL, err: err}
+	}
+	srcCtx, srcCancel := withStageTimeout(ctx, timeout)
+	defer srcCancel()
+	req, err := http.NewRequestWithContext(srcCtx, http.MethodGet, indexURL.String(), nil)
+	if err != nil {
+		return catalogFetchResult{rawURL: rawURL, err: err}
+	}
+	req.Header.Set("User-Agent", "Block-AppStore/1.0 (blockmd)")
+	client := *s.HTTP
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		target, err := parseArchiveURL(next.URL.String())
+		if err != nil || len(via) >= 10 || target.Host != indexURL.Host {
+			return errCatalogRedirectSource
+		}
+		return nil
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return catalogFetchResult{rawURL: rawURL, err: sanitizeHTTPError(err, indexURL)}
+	}
+	const maxIndexBytes = 8 * 1024 * 1024
+	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIndexBytes+1))
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || readErr != nil || len(body) > maxIndexBytes {
+		return catalogFetchResult{rawURL: rawURL, err: fmt.Errorf("fetch %s: status %d", rawURL, resp.StatusCode)}
+	}
+	idx, parseErr := ParseStoreIndex(body)
+	if parseErr != nil {
+		return catalogFetchResult{rawURL: rawURL, err: parseErr}
+	}
+	return catalogFetchResult{rawURL: rawURL, idx: idx, body: body}
+}
+
 // RefreshCatalog fetches the latest remote store-index.json from configured sources, caches it locally,
-// and returns the filtered remote catalog (giving each source an independent timeout budget).
+// and returns the filtered remote catalog (racing primary CN/global endpoints first for fast failover).
 func (s *StoreManager) RefreshCatalog(ctx context.Context) (*StoreIndex, error) {
 	if err := s.EnsureDirs(); err != nil {
 		return s.LoadCachedOrSeedCatalog(), err
 	}
 	baseline := s.LoadCachedOrSeedCatalog()
-	const perSourceTimeout = 6 * time.Second
+	const perSourceTimeout = 5 * time.Second
 	var lastErr error
 	var bestRemote *StoreIndex
 	var bestBody []byte
-	for _, u := range s.IndexURLs {
-		indexURL, err := parseArchiveURL(u)
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		srcCtx, srcCancel := withStageTimeout(ctx, perSourceTimeout)
-		req, err := http.NewRequestWithContext(srcCtx, http.MethodGet, indexURL.String(), nil)
-		if err != nil {
-			srcCancel()
-			lastErr = err
-			continue
-		}
-		req.Header.Set("User-Agent", "Block-AppStore/1.0 (blockmd)")
-		client := *s.HTTP
-		client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
-			target, err := parseArchiveURL(next.URL.String())
-			if err != nil || len(via) >= 10 || target.Host != indexURL.Host {
-				return errCatalogRedirectSource
-			}
-			return nil
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			srcCancel()
-			lastErr = sanitizeHTTPError(err, indexURL)
-			continue
-		}
-		const maxIndexBytes = 8 * 1024 * 1024
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIndexBytes+1))
-		resp.Body.Close()
-		srcCancel()
-		if resp.StatusCode != http.StatusOK || readErr != nil || len(body) > maxIndexBytes {
-			lastErr = fmt.Errorf("fetch %s: status %d", u, resp.StatusCode)
-			continue
-		}
-		idx, parseErr := ParseStoreIndex(body)
-		if parseErr != nil {
-			lastErr = parseErr
-			continue
-		}
-		if bestRemote == nil || indexNewerThan(idx.UpdatedAt, bestRemote.UpdatedAt) {
-			bestRemote = idx
-			bestBody = body
-		}
-		// Keep trying fallback mirrors if this source is older than our local baseline.
-		if baseline != nil && indexNewerThan(baseline.UpdatedAt, idx.UpdatedAt) {
-			continue
-		}
+
+	finishWith := func(idx *StoreIndex, body []byte) (*StoreIndex, error) {
 		_ = os.WriteFile(s.cacheIndexPath(), body, 0o644)
 		if hasRegisteredBuiltinSeeds() {
 			return mergeStoreIndexes(idx, DefaultSeedIndex()), nil
 		}
 		return filterStoreIndex(idx), nil
 	}
+
+	remaining := s.IndexURLs
+	// Race the top 2 endpoints (CN COS + global edge) concurrently so neither CN nor global
+	// users ever sit behind a dead first hop.
+	if len(remaining) >= 2 {
+		raceURLs := remaining[:2]
+		remaining = remaining[2:]
+		raceCtx, raceCancel := context.WithCancel(ctx)
+		ch := make(chan catalogFetchResult, len(raceURLs))
+		for _, u := range raceURLs {
+			go func(target string) {
+				ch <- s.fetchCatalogOne(raceCtx, target, perSourceTimeout)
+			}(u)
+		}
+		for range raceURLs {
+			res := <-ch
+			if res.err != nil {
+				lastErr = res.err
+				continue
+			}
+			if bestRemote == nil || indexNewerThan(res.idx.UpdatedAt, bestRemote.UpdatedAt) {
+				bestRemote = res.idx
+				bestBody = res.body
+			}
+			if baseline == nil || !indexNewerThan(baseline.UpdatedAt, res.idx.UpdatedAt) {
+				s.recordFastArchiveBase(res.rawURL)
+				raceCancel()
+				return finishWith(res.idx, res.body)
+			}
+		}
+		raceCancel()
+	}
+
+	for _, u := range remaining {
+		res := s.fetchCatalogOne(ctx, u, perSourceTimeout)
+		if res.err != nil {
+			lastErr = res.err
+			continue
+		}
+		if bestRemote == nil || indexNewerThan(res.idx.UpdatedAt, bestRemote.UpdatedAt) {
+			bestRemote = res.idx
+			bestBody = res.body
+		}
+		// Keep trying fallback mirrors if this source is older than our local baseline.
+		if baseline != nil && indexNewerThan(baseline.UpdatedAt, res.idx.UpdatedAt) {
+			continue
+		}
+		s.recordFastArchiveBase(res.rawURL)
+		return finishWith(res.idx, res.body)
+	}
 	if bestRemote != nil {
 		if baseline != nil && indexNewerThan(baseline.UpdatedAt, bestRemote.UpdatedAt) {
 			return baseline, nil
 		}
-		_ = os.WriteFile(s.cacheIndexPath(), bestBody, 0o644)
-		if hasRegisteredBuiltinSeeds() {
-			return mergeStoreIndexes(bestRemote, DefaultSeedIndex()), nil
-		}
-		return filterStoreIndex(bestRemote), nil
+		return finishWith(bestRemote, bestBody)
 	}
 	if s.OnStoreError != nil && lastErr != nil && !errors.Is(ctx.Err(), context.Canceled) {
 		s.OnStoreError("catalog", "edge", classifyStoreErrorKind(lastErr))
@@ -1737,8 +1836,8 @@ func classifyStoreErrorKind(err error) string {
 	}
 }
 
-func (s *StoreManager) edgeArchiveURLForEntry(archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) *url.URL {
-	base := strings.TrimRight(strings.TrimSpace(s.EdgeArchiveBaseURL), "/")
+func (s *StoreManager) archiveURLForBase(base string, archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) *url.URL {
+	base = strings.TrimRight(strings.TrimSpace(base), "/")
 	if base == "" || entry == nil || strings.TrimSpace(expectedSHA256) == "" || githubArchiveRepo(archiveURL) == "" {
 		return nil
 	}
@@ -1752,6 +1851,42 @@ func (s *StoreManager) edgeArchiveURLForEntry(archiveURL *url.URL, expectedSHA25
 		return nil
 	}
 	return u
+}
+
+type managedArchiveSource struct {
+	route string
+	base  string
+	url   *url.URL
+}
+
+func (s *StoreManager) orderedManagedArchiveSources(archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) []managedArchiveSource {
+	var sources []managedArchiveSource
+	add := func(route, rawBase string) {
+		base := strings.TrimRight(strings.TrimSpace(rawBase), "/")
+		if base == "" {
+			return
+		}
+		for _, existing := range sources {
+			if existing.base == base {
+				return
+			}
+		}
+		if u := s.archiveURLForBase(base, archiveURL, expectedSHA256, entry); u != nil {
+			sources = append(sources, managedArchiveSource{route: route, base: base, url: u})
+		}
+	}
+
+	preferred := s.preferredFastArchiveBase()
+	cnBase := strings.TrimRight(strings.TrimSpace(s.CNArchiveBaseURL), "/")
+	edgeBase := strings.TrimRight(strings.TrimSpace(s.EdgeArchiveBaseURL), "/")
+	if preferred != "" && preferred == edgeBase {
+		add("edge", edgeBase)
+		add("cn", cnBase)
+	} else {
+		add("cn", cnBase)
+		add("edge", edgeBase)
+	}
+	return sources
 }
 
 func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) ([]byte, error) {
@@ -1773,58 +1908,42 @@ func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL
 		s.OnStoreError(entry.ID, route, classifyStoreErrorKind(err))
 	}
 
-	// 1. Prefer Block's own edge-cached archive endpoint (fast for both CN and global users,
-	//    strictly verified against expectedSHA256). Fall back seamlessly if unavailable.
-	var edgeErr error
-	if edgeURL := s.edgeArchiveURLForEntry(archiveURL, expectedSHA256, entry); edgeURL != nil {
-		data, err := tryFetch(edgeURL, false)
+	// 1. Prefer Block's managed fast endpoints (CN Guangzhou COS + global edge cache),
+	//    ordered by the latest winning catalog route so CN/global users hit their nearest node first.
+	var lastManagedRoute string
+	var lastManagedErr error
+	for _, src := range s.orderedManagedArchiveSources(archiveURL, expectedSHA256, entry) {
+		if ctx.Err() != nil {
+			break
+		}
+		data, err := tryFetch(src.url, false)
 		if err == nil {
+			s.setFastArchiveBase(src.base)
 			return data, nil
 		}
-		edgeErr = err
+		lastManagedRoute = src.route
+		lastManagedErr = err
 		if ctx.Err() != nil {
-			reportFailure("edge", edgeErr)
-			return nil, edgeErr
+			reportFailure(src.route, err)
+			return nil, err
 		}
-		if isFastRetryableArchiveErr(edgeErr) {
-			if data, retryErr := tryFetch(edgeURL, true); retryErr == nil {
+		if isFastRetryableArchiveErr(err) {
+			if data, retryErr := tryFetch(src.url, true); retryErr == nil {
+				s.setFastArchiveBase(src.base)
 				return data, nil
 			} else {
-				edgeErr = retryErr
+				lastManagedErr = retryErr
 			}
 			if ctx.Err() != nil {
-				reportFailure("edge", edgeErr)
-				return nil, edgeErr
+				reportFailure(src.route, lastManagedErr)
+				return nil, lastManagedErr
 			}
 		}
 	}
 
-	// 2. Fall back to the canonical upstream archive URL (e.g. GitHub Release asset).
-	data, primaryErr := tryFetch(archiveURL, false)
-	if primaryErr == nil {
-		return data, nil
-	}
-	if ctx.Err() != nil {
-		reportFailure("github", primaryErr)
-		return nil, primaryErr
-	}
-
-	// Retry once on a fresh HTTP/1.1 connection for fast transient EOF/reset errors
-	// (avoids stale keep-alive / HTTP/2 EOF from release-assets.githubusercontent.com or proxies).
-	if isFastRetryableArchiveErr(primaryErr) {
-		if data, retryErr := tryFetch(archiveURL, true); retryErr == nil {
-			return data, nil
-		} else {
-			primaryErr = retryErr
-		}
-		if ctx.Err() != nil {
-			reportFailure("github", primaryErr)
-			return nil, primaryErr
-		}
-	}
-
-	// 3. Last-resort public relays when a pinned SHA-256 digest guarantees archive integrity.
-	lastRoute := "github"
+	// 2. Next try SHA-256-verified public GitHub release relays before direct GitHub
+	//    (far higher success rate for unproxied CN users when primary nodes are unreachable).
+	var mirrorErr error
 	if strings.TrimSpace(expectedSHA256) != "" && isGitHubReleaseAssetURL(archiveURL) {
 		for _, prefix := range archiveMirrorPrefixes {
 			if ctx.Err() != nil {
@@ -1834,16 +1953,33 @@ func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL
 			if err != nil {
 				continue
 			}
-			lastRoute = "mirror"
 			if data, err := tryFetch(mirrorURL, true); err == nil {
 				return data, nil
+			} else {
+				mirrorErr = err
 			}
 		}
 	}
-	if edgeErr != nil {
-		reportFailure("edge", edgeErr)
+
+	// 3. Final fallback to the canonical upstream archive URL (e.g. GitHub Release asset).
+	data, primaryErr := tryFetch(archiveURL, false)
+	if primaryErr == nil {
+		return data, nil
+	}
+	if ctx.Err() == nil && isFastRetryableArchiveErr(primaryErr) {
+		if data, retryErr := tryFetch(archiveURL, true); retryErr == nil {
+			return data, nil
+		} else {
+			primaryErr = retryErr
+		}
+	}
+
+	if lastManagedErr != nil {
+		reportFailure(lastManagedRoute, lastManagedErr)
+	} else if mirrorErr != nil {
+		reportFailure("mirror", mirrorErr)
 	} else {
-		reportFailure(lastRoute, primaryErr)
+		reportFailure("github", primaryErr)
 	}
 	return nil, primaryErr
 }
