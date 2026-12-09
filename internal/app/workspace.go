@@ -119,18 +119,18 @@ type Workspace struct {
 	recoveryContent string
 	recoveryVersion *int64
 
-	ai              *ai.Controller
-	modals          *modals.Manager
-	updater         *updater.Service
-	pluginsUI       *pluginui.Controller
-	pluginUI        *pluginHostUI
+	ai               *ai.Controller
+	modals           *modals.Manager
+	updater          *updater.Service
+	pluginsUI        *pluginui.Controller
+	pluginUI         *pluginHostUI
 	stageCtrl        *pluginStageController
 	htmlPreviewCtrl  *htmlPreviewController
 	pluginViewerCtrl *pluginFileViewerController
-	videoSurf       *TabSurface // video tab with an open player; released when another tab takes focus
-	palette         CommandPalette
-	quick           *modals.QuickNoteController
-	searchWin       *modals.SearchWindowController
+	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
+	palette          CommandPalette
+	quick            *modals.QuickNoteController
+	searchWin        *modals.SearchWindowController
 
 	// OnAppMenuOrHotkeysChanged is notified whenever Settings updates shortcuts or language
 	// so main.go can live-refresh the native application menu bar and OS global hotkeys.
@@ -8110,8 +8110,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				},
 				NewNoteDisabled: activeNB == "",
 				ShortcutNewTab:  "cmd-t",
-				ShortcutAI:     modals.EffectiveShortcut(stSnap, "toggle_ai"),
-				ShortcutExport: modals.EffectiveShortcut(stSnap, "export_image"),
+				ShortcutAI:      modals.EffectiveShortcut(stSnap, "toggle_ai"),
+				ShortcutExport:  modals.EffectiveShortcut(stSnap, "export_image"),
 				OnSendAnnotations: func() {
 					if activeSess != nil {
 						activeSess.GeneratePendingAnnotations()
@@ -8524,11 +8524,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									c.SetTheme(&paperTheme)
 									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
 										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
-									hasTopBanner := toast != nil && toast.Active && toast.NotePath == activeTab
-									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
+									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab)
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
-										if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
+										if activeStage == nil && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
 											previewTop = theme.GlassTopOverlayClear
 										} else {
 											topClear := theme.GlassTopOverlayClear
@@ -8542,6 +8541,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 										if toast != nil && toast.Active && toast.NotePath == activeTab {
 											toast.RenderBanner(
 												c,
+												effMainW,
 												func() {
 													w.bgSaveMu.Lock()
 													defer w.bgSaveMu.Unlock()

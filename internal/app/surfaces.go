@@ -40,12 +40,12 @@ const (
 
 // TabSurface stores per-tab state for non-Markdown open files (raster images, SVG, HTML, media/PDF, code/text, or blocked).
 type TabSurface struct {
-	Path            string
-	Kind            model.OpenKind
-	Source          model.SourceFile
-	HasSource       bool
-	IsSVG           bool
-	IsHTML          bool
+	Path                 string
+	Kind                 model.OpenKind
+	Source               model.SourceFile
+	HasSource            bool
+	IsSVG                bool
+	IsHTML               bool
 	IsVideo              bool
 	IsAudio              bool
 	IsPDF                bool
@@ -54,12 +54,12 @@ type TabSurface struct {
 	PluginViewerEditable bool
 	PluginViewerDirty    atomic.Bool
 	SavedText            string
-	DiskFingerprint int64
-	FileSize        int64
-	BlockedReason   string
-	StatusMsg       string
-	GetBinding      func() (model.VerifiedFileTarget, bool)
-	OnSavedIdentity func(newInfo os.FileInfo, newID string)
+	DiskFingerprint      int64
+	FileSize             int64
+	BlockedReason        string
+	StatusMsg            string
+	GetBinding           func() (model.VerifiedFileTarget, bool)
+	OnSavedIdentity      func(newInfo os.FileInfo, newID string)
 
 	SVGShowSource  bool
 	HTMLShowSource bool
@@ -191,13 +191,13 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		PluginViewerID:       pluginViewerID,
 		PluginViewerEditable: pluginViewerEditable,
 		HTMLPreviewRev:       htmlRev,
-		SavedText:       savedText,
-		DiskFingerprint: diskFP,
-		FileSize:        fileSize,
-		BlockedReason:   cf.Reason,
-		Zoom:            1.0,
-		ZoomFitMode:     true,
-		PreviewBytes:    previewBytes,
+		SavedText:            savedText,
+		DiskFingerprint:      diskFP,
+		FileSize:             fileSize,
+		BlockedReason:        cf.Reason,
+		Zoom:                 1.0,
+		ZoomFitMode:          true,
+		PreviewBytes:         previewBytes,
 	}
 	if isSVG {
 		if !hasSource {
@@ -782,7 +782,7 @@ type PageHistoryView struct {
 	diffCacheID     string
 }
 
-// HistoryToast represents the undoable banner shown at the top of the note after restoring a snapshot.
+// HistoryToast represents the undoable toast card docked at the top-right of the note pane after restoring a snapshot.
 type HistoryToast struct {
 	Active              bool
 	NotePath            string
@@ -1394,64 +1394,76 @@ func renderHistoryCleanDoc(c *ui.Context, doc *model.Doc, edFont, codeFont strin
 	}
 }
 
-// RenderBanner renders the post-restore undo toast at the top of the main note column.
-func (t *HistoryToast) RenderBanner(c *ui.Context, onUndo func(), onDismiss func()) {
+// RenderBanner registers the post-restore undo toast in the editor's top-right corner dock.
+func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), onDismiss func()) {
 	if t == nil || !t.Active {
 		return
 	}
-	pal := theme.Ocean()
-	c.Key("history-toast")
-	row := ui.Row(c).FillWidth().Margin(12, 28, 0, 28).Padding(10, 12, 10, 14).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12)
-	glassShell := theme.GlassShellEnabled()
-	if glassShell {
-		row.Margin(theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad).
-			Padding(theme.Space4, theme.Space8, theme.Space4, theme.Space12)
-		blockui.FloatingSurface(row, blockui.FloatingPopover)
-	} else {
-		row.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
-	}
-	blockui.Probe(row, "history-toast")
-	row.Transition(blockui.TooltipFadeTransition())
-	row.Children(func() {
-		message := ui.Text(c, t.Message).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0)
-		if glassShell {
-			message.Wrap()
-		} else {
-			message.SingleLine().Ellipsis("…")
-		}
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			if t.CanUndo {
-				undoIc := icons.TbReset
-				undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
-					ID:          "history-toast-undo",
-					Label:       theme.Tr("撤销恢复", "Undo Restore"),
-					Leading:     &undoIc,
-					Style:       blockui.ButtonSecondary,
-					CompactText: true,
-					Pill:        glassShell,
-					Height:      theme.ToastBannerActionHeight,
-					PaddingX:    theme.Space10,
-				})
-				if undoBtn.Clicked() && onUndo != nil {
-					onUndo()
-				}
-			}
-			closeRadius := theme.RadiusSM
+	blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
+		Key:   "history-toast",
+		Order: blockui.CornerDockOrderToast + 1,
+		Render: func(c *ui.Context) {
+			pal := theme.Ocean()
+			glassShell := theme.GlassShellEnabled()
+			minW, maxW := blockui.ToastWidthBounds(colW)
+			card := ui.Row(c.Key("history-toast")).
+				MinWidth(minW).
+				MaxWidth(maxW).
+				MinHeight(theme.ToastBannerPillMinHeight).
+				Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
+				Gap(theme.Space8).
+				AlignItems(ui.Center).
+				Transition(blockui.ToastBannerTransition())
+			blockui.FloatingSurface(card, blockui.FloatingPopover)
 			if glassShell {
-				closeRadius = theme.RadiusPill
+				card.Radius(theme.RadiusPill)
+			} else {
+				card.Border(1, pal.MenuBorder)
 			}
-			closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-				ID:       "history-toast-dismiss",
-				Variant:  blockui.IconPlain,
-				Size:     theme.ToastBannerCloseSize,
-				Radius:   closeRadius,
-				IconSize: theme.IconMicro,
-				Label:    theme.Tr("关闭提示", "Dismiss"),
+			blockui.Probe(card, "history-toast")
+			card.Children(func() {
+				ui.Text(c, t.Message).
+					FontSize(theme.FontBody).
+					FixedLineHeight(theme.LineBody).
+					FontWeight(theme.WeightControl).
+					TextColor(pal.Text).
+					Grow(1).
+					MinWidth(0).
+					MaxLines(2)
+				ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+					if t.CanUndo {
+						undoIc := icons.TbReset
+						undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+							ID:          "history-toast-undo",
+							Label:       theme.Tr("撤销恢复", "Undo Restore"),
+							Leading:     &undoIc,
+							Style:       blockui.ButtonSecondary,
+							CompactText: true,
+							Pill:        glassShell,
+							Height:      theme.ToastBannerActionHeight,
+							PaddingX:    theme.Space10,
+						})
+						if undoBtn.Clicked() && onUndo != nil {
+							onUndo()
+						}
+					}
+					closeRadius := theme.RadiusSM
+					if glassShell {
+						closeRadius = theme.RadiusPill
+					}
+					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						ID:       "history-toast-dismiss",
+						Variant:  blockui.IconPlain,
+						Size:     theme.ToastBannerCloseSize,
+						Radius:   closeRadius,
+						IconSize: theme.IconMicro,
+						Label:    theme.Tr("关闭提示", "Dismiss"),
+					})
+					if closeBtn.Clicked() && onDismiss != nil {
+						onDismiss()
+					}
+				})
 			})
-			if closeBtn.Clicked() && onDismiss != nil {
-				onDismiss()
-			}
-		})
+		},
 	})
 }

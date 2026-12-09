@@ -1333,7 +1333,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		// Post-restore toast undo (`history-toast-undo`) restores Version Two!
 		if _, ok := blockui.TargetBounds("history-toast-undo"); !ok {
-			return "", fmt.Errorf("expected history-toast-undo banner in note column")
+			return "", fmt.Errorf("expected history-toast-undo card in corner dock")
 		}
 		if err := clickTarget(tt, "history-toast-undo"); err != nil {
 			return "", err
