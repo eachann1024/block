@@ -162,8 +162,8 @@ func DropdownSelect(
 // SelectMenu renders the floating option menu below state.TriggerRect while state.Open is set,
 // so custom triggers can reuse DropdownSelect's popover. It returns the picked index, or -1.
 func SelectMenu(c *ui.Context, id string, options []SelectOption, state *DropdownSelectState, curVal string) int {
-	contentW := compactSelectWidth(c, options, "")
-	return selectMenu(c, id, options, state, curVal, max(theme.SelectCompactMinWidth, contentW))
+	contentW := compactSelectWidthScaled(c, options, "", MenuScale())
+	return selectMenu(c, id, options, state, curVal, max(MenuPx(theme.SelectCompactMinWidth), contentW))
 }
 
 func selectMenu(c *ui.Context, id string, options []SelectOption, state *DropdownSelectState, curVal string, minW float32) int {
@@ -171,20 +171,14 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 	if !state.Open || state.TriggerRect.W <= 0 || state.TriggerRect.H <= 0 || len(options) == 0 {
 		return pickedIdx
 	}
-	winW, winH := c.Size()
-	if winW <= 0 {
-		winW = 1100
-	}
-	if winH <= 0 {
-		winH = 760
-	}
+	winW, _ := MenuViewport(c)
 	popW := max(state.TriggerRect.W, minW, state.MenuWidth)
-	popW = min(popW, max(winW-theme.Space16, 160))
+	popW = min(popW, max(winW-MenuPx(theme.Space16), MenuPx(160)))
 	if state.MenuWidth <= 0 {
-		popW = min(popW, theme.MenuMaxWidth)
+		popW = min(popW, MenuPx(theme.MenuMaxWidth))
 	}
 
-	capH := float32(280)
+	capH := MenuPx(280)
 	alignX := AlignX{Kind: AlignRight}
 	if state.AlignLeft {
 		alignX = AlignX{Kind: AlignLeft}
@@ -193,17 +187,18 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 	if state.PreferAbove {
 		spec = PlaceAbove(state.TriggerRect)
 	}
-	estH := float32(len(options))*(menuItemHeight()+theme.MenuGap) + theme.MenuPadding*2
-	reserveH := float32(len(options))*30 + theme.Space12
+	gap := MenuPx(theme.MenuGap)
+	estH := float32(len(options))*(menuItemHeight()+gap) + MenuPx(theme.MenuPadding)*2
+	reserveH := float32(len(options))*MenuPx(30) + MenuPx(theme.Space12)
 	if theme.GlassShellEnabled() {
 		// The gap is only between rows; the floating menu adds a hairline on each edge.
-		estH += theme.GlassBorderWidth*2 - theme.MenuGap
+		estH += theme.GlassBorderWidth*2 - gap
 		reserveH = estH
 	}
 	spec = spec.
 		WithAlignX(alignX).
-		WithGap(theme.Space6).
-		WithMargin(theme.Space8).
+		WithGap(MenuPx(theme.Space6)).
+		WithMargin(MenuPx(theme.Space8)).
 		WithReserveHeight(min(reserveH, capH))
 
 	menuID := ""
@@ -231,7 +226,7 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 		ObserveMenuPointer(c, panel, &state.Cursor)
 		panel.Children(func() {
 			Scroll(c, &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
-				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+				ui.Column(c).FillWidth().Gap(gap).Children(func() {
 					for idx, opt := range options {
 						i := idx
 						o := opt
@@ -259,12 +254,19 @@ func selectMenu(c *ui.Context, id string, options []SelectOption, state *Dropdow
 }
 
 func compactSelectWidth(c *ui.Context, options []SelectOption, placeholder string) float32 {
+	return compactSelectWidthScaled(c, options, placeholder, 1)
+}
+
+func compactSelectWidthScaled(c *ui.Context, options []SelectOption, placeholder string, scale float32) float32 {
+	if scale <= 0 {
+		scale = 1
+	}
 	var maxContentW float32
 	measure := func(text string) float32 {
 		if text == "" {
 			return 0
 		}
-		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody})
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody * scale})
 		return w
 	}
 	if w := measure(placeholder); w > maxContentW {
@@ -273,16 +275,16 @@ func compactSelectWidth(c *ui.Context, options []SelectOption, placeholder strin
 	for _, opt := range options {
 		rowW := measure(opt.Label)
 		if opt.Hint != "" {
-			hw, _ := c.MeasureText(0, ui.Span{Text: opt.Hint, Font: "monospace", Size: theme.FontMeta})
-			rowW += theme.Space8 + hw
+			hw, _ := c.MeasureText(0, ui.Span{Text: opt.Hint, Font: "monospace", Size: theme.FontMeta * scale})
+			rowW += theme.Space8*scale + hw
 		}
 		if rowW > maxContentW {
 			maxContentW = rowW
 		}
 	}
 	// MenuSurface border (2) + MenuPadding*2 + MenuRow PaddingX*2 + Gap + IconMenuCheck + breathing room.
-	menuChrome := 2 + theme.MenuPadding*2 + theme.Space10*2 + theme.Space8 + theme.IconMenuCheck + theme.Space24
+	menuChrome := 2 + (theme.MenuPadding*2+theme.Space10*2+theme.Space8+theme.IconMenuCheck+theme.Space24)*scale
 	w := float32(math.Ceil(float64(maxContentW + menuChrome)))
-	w = max(w, theme.SelectCompactMinWidth)
-	return min(w, theme.MenuMaxWidth)
+	w = max(w, theme.SelectCompactMinWidth*scale)
+	return min(w, theme.MenuMaxWidth*scale)
 }

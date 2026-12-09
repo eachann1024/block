@@ -86,10 +86,11 @@ func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSp
 		tip.Radius(theme.RadiusPill)
 	}
 	ApplyUIFontFeatures(tip)
+	offset := MenuPx(theme.TooltipOffset)
 	if spec.Placement == TooltipAbove {
-		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, theme.TooltipOffset, 0)
+		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, offset, 0)
 	} else {
-		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(theme.TooltipOffset, 0, 0, 0)
+		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(offset, 0, 0, 0)
 	}
 }
 
@@ -112,8 +113,8 @@ func tooltipPalette(c *ui.Context) theme.Palette {
 func renderTooltipShortcutPill(c *ui.Context, pal theme.Palette, shortcut string, _ bool) {
 	ShortcutLabel(c, shortcut, ShortcutLabelStyle{
 		Font:       "monospace",
-		FontSize:   theme.FontMeta,
-		LineHeight: theme.LineMeta,
+		FontSize:   MenuPx(theme.FontMeta),
+		LineHeight: MenuPx(theme.LineMeta),
 		FontWeight: theme.WeightMono,
 		Color:      pal.TooltipSecondaryFG(),
 		IsShortcut: true,
@@ -134,16 +135,16 @@ func renderTooltipMetaBadge(c *ui.Context, pal theme.Palette, label string, tone
 		bg = pal.DangerSurface
 		fg = pal.TooltipDanger
 	}
-	rad := theme.RadiusXS
+	rad := MenuPx(theme.RadiusXS)
 	if theme.GlassShellEnabled() {
 		rad = theme.RadiusPill
 	}
-	pill := ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).
+	pill := ui.Row(c).Height(MenuPx(theme.KeycapHeight)).PaddingX(MenuPx(theme.Space6)).
 		Radius(rad).Background(bg).Shrink(0).AlignItems(ui.Center)
 	pill.Children(func() {
 		txt := ui.Text(c, label).
-			FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineMeta).
+			FontSize(MenuPx(theme.FontMeta)).
+			FixedLineHeight(MenuPx(theme.LineMeta)).
 			TextColor(fg).
 			SingleLine()
 		if mono {
@@ -172,8 +173,8 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 			triggerWeight = theme.WeightControl
 		}
 		ShortcutLabel(c, row.Trigger, ShortcutLabelStyle{
-			FontSize:   theme.FontSmall,
-			LineHeight: theme.LineSmall,
+			FontSize:   MenuPx(theme.FontSmall),
+			LineHeight: MenuPx(theme.LineSmall),
 			FontWeight: triggerWeight,
 			Color:      triggerCol,
 		}).MinWidth(0).Shrink(1).Ellipsis("…")
@@ -183,8 +184,8 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 	}
 	if row.Detail != "" {
 		ShortcutLabel(c, row.Detail, ShortcutLabelStyle{
-			FontSize:   theme.FontSmall,
-			LineHeight: theme.LineSmall,
+			FontSize:   MenuPx(theme.FontSmall),
+			LineHeight: MenuPx(theme.LineSmall),
 			FontWeight: theme.WeightRegular,
 			Color:      pal.TooltipSecondaryFG(),
 		}).MinWidth(0).Shrink(1).Ellipsis("…")
@@ -212,19 +213,20 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 		styleTooltipSurface(tip, anchor, pal, spec)
 		width, _ := c.Size()
 		if width > 0 {
-			tip.MaxWidth(max(width-2*theme.Space12, 1))
+			tip.MaxWidth(max(width-2*MenuPx(theme.Space12), 1))
 		}
 		if len(spec.Rows) == 1 {
 			row := spec.Rows[0]
-			gap := theme.TooltipGapDefault
+			gap := MenuPx(theme.TooltipGapDefault)
 			if !row.SplitDetail && row.Shortcut == "" && row.Detail != "" {
-				gap = theme.TooltipGapCompact
+				gap = MenuPx(theme.TooltipGapCompact)
 			}
-			padX := theme.TooltipPadXDefault
+			padX := MenuPx(theme.TooltipPadXDefault)
 			if row.Shortcut != "" && !spec.Pill {
-				padX = theme.TooltipPadXCompact
+				padX = MenuPx(theme.TooltipPadXCompact)
 			}
-			tip.Padding(theme.TooltipPadY, padX, theme.TooltipPadY, padX).AlignItems(ui.Center).Justify(ui.Center)
+			padY := MenuPx(theme.TooltipPadY)
+			tip.Padding(padY, padX, padY, padX).AlignItems(ui.Center).Justify(ui.Center)
 			tip.Children(func() {
 				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(gap).Children(func() {
 					renderTooltipRow(c, pal, row, spec.Pill)
@@ -239,11 +241,12 @@ func RichTooltip(c *ui.Context, anchor ui.Element, spec TooltipSpec) ui.Element 
 					if i > 0 {
 						ui.Box(c).Height(1).FillWidth().Background(pal.TooltipDivider)
 					}
-					gap := theme.TooltipGapCompact
+					gap := MenuPx(theme.TooltipGapCompact)
 					if row.Shortcut != "" || row.SplitDetail {
-						gap = theme.TooltipGapDefault
+						gap = MenuPx(theme.TooltipGapDefault)
 					}
-					ui.Row(c).MinWidth(0).Padding(theme.Space6, theme.Space12, theme.Space6, theme.Space12).AlignItems(ui.Center).Gap(gap).Children(func() {
+					padY, padX := MenuPx(theme.Space6), MenuPx(theme.Space12)
+					ui.Row(c).MinWidth(0).Padding(padY, padX, padY, padX).AlignItems(ui.Center).Gap(gap).Children(func() {
 						renderTooltipRow(c, pal, row, false)
 					})
 				}
@@ -274,14 +277,15 @@ func WrappedTooltip(c *ui.Context, anchor ui.Element, text string) {
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: TooltipAbove})
 		width, _ := c.Size()
-		maxWidth := float32(460)
-		if width > 2*theme.Space12 {
-			maxWidth = min(maxWidth, width-2*theme.Space12)
+		margin := MenuPx(theme.Space12)
+		maxWidth := MenuPx(460)
+		if width > 2*margin {
+			maxWidth = min(maxWidth, width-2*margin)
 		}
-		tip.MaxWidth(maxWidth).Padding(theme.TooltipPadY, theme.TooltipPadXDefault)
+		tip.MaxWidth(maxWidth).Padding(MenuPx(theme.TooltipPadY), MenuPx(theme.TooltipPadXDefault))
 		tip.Children(func() {
-			ui.Text(c, text).MinWidth(0).FontSize(theme.FontSmall).
-				FixedLineHeight(theme.LineSmall).TextColor(pal.TooltipPrimaryFG())
+			ui.Text(c, text).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+				FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipPrimaryFG())
 		})
 	})
 }
@@ -343,33 +347,35 @@ func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Elem
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
 		styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: spec.Placement})
 		width, _ := c.Size()
-		maxWidth := float32(340)
-		if width > 2*theme.Space12 {
-			maxWidth = min(maxWidth, width-2*theme.Space12)
+		margin := MenuPx(theme.Space12)
+		maxWidth := MenuPx(340)
+		if width > 2*margin {
+			maxWidth = min(maxWidth, width-2*margin)
 		}
-		tip.MaxWidth(maxWidth).Padding(theme.Space8, theme.Space12)
+		tip.MaxWidth(maxWidth).Padding(MenuPx(theme.Space8), MenuPx(theme.Space12))
 		tip.Children(func() {
-			ui.Column(c).MinWidth(0).Gap(theme.Space4).Children(func() {
+			ui.Column(c).MinWidth(0).Gap(MenuPx(theme.Space4)).Children(func() {
 				if title != "" || code != "" {
-					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).Wrap().Children(func() {
+					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(MenuPx(theme.Space6)).Wrap().Children(func() {
 						if title != "" {
-							ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							ui.Text(c, title).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
 								FontWeight(theme.WeightControl).TextColor(pal.TooltipPrimaryFG()).SingleLine()
 						}
 						if code != "" {
-							ui.Text(c, code).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							ui.Text(c, code).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
 								FontWeight(theme.WeightMono).TextColor(pal.TooltipSecondaryFG()).SingleLine()
 						}
 					})
 				}
 				if body != "" {
-					ui.Text(c, body).MinWidth(0).FontSize(theme.FontSmall).
-						FixedLineHeight(theme.LineSmall).TextColor(pal.TooltipPrimaryFG())
+					ui.Text(c, body).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+						FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipPrimaryFG())
 				}
 				if note != "" {
-					ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(theme.Space2, 0, theme.Space2, 0)
-					ui.Text(c, note).MinWidth(0).FontSize(theme.FontSmall).
-						FixedLineHeight(theme.LineMeta).TextColor(pal.TooltipSecondaryFG())
+					noteMargin := MenuPx(theme.Space2)
+					ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
+					ui.Text(c, note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+						FixedLineHeight(MenuPx(theme.LineMeta)).TextColor(pal.TooltipSecondaryFG())
 				}
 			})
 		})

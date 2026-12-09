@@ -1,6 +1,15 @@
 package ui
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	defaultMenuViewportW float32 = 1100
+	defaultMenuViewportH float32 = 720
+)
 
 // Every popup is sized by two factors: the window zoom, which the framework
 // applies to the whole tree, and the scale of the region it opens from. A region
@@ -48,4 +57,19 @@ func MenuScale() float32 {
 // MenuPx converts a design length of a popup to its laid-out length.
 func MenuPx(v float32) float32 {
 	return v * MenuScale()
+}
+
+// MenuViewport returns the current window content viewport size from c,
+// falling back to a default viewport before the first layout frame reports one.
+func MenuViewport(c *ui.Context) (w, h float32) {
+	if c != nil {
+		w, h = c.Size()
+	}
+	if w <= 0 {
+		w = defaultMenuViewportW
+	}
+	if h <= 0 {
+		h = defaultMenuViewportH
+	}
+	return w, h
 }

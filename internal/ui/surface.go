@@ -126,8 +126,8 @@ func applyFrostedSurface(el ui.Element, radius, blur float32, tint, solid, borde
 // lens rim bends what is under the edge, and a light tint keeps rows legible.
 // When floating above a native WebView hole (where framebuffer pixels are empty),
 // it falls back to MenuBG so the surface stays bright and crisp instead of gray.
-func applyLiquidSurface(el ui.Element, g theme.GlassColors, solid ui.Color) ui.Element {
-	return applyGlassSurface(el, theme.RadiusMenuG, glass.Glass{}, g.MenuTint, solid, g.MenuBG, g.MenuBorder, ui.Transparent, g.MenuShadows, false)
+func applyLiquidSurface(el ui.Element, radius float32, g theme.GlassColors, solid ui.Color) ui.Element {
+	return applyGlassSurface(el, radius, glass.Glass{}, g.MenuTint, solid, g.MenuBG, g.MenuBorder, ui.Transparent, g.MenuShadows, false)
 }
 
 func applyGlassSurface(el ui.Element, radius float32, effect ui.Material, tint, solid, webViewBG, border, topHighlight ui.Color, shadows []theme.Shadow, clip bool) ui.Element {
@@ -153,7 +153,9 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 		g := pal.Glass(false)
 		switch kind {
 		case FloatingTooltip:
-			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, g.MenuBG, pal.TooltipBG, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, true)
+			return applyFrostedSurface(el, MenuPx(theme.RadiusMenuG), g.MenuBlurRadius, g.MenuBG, pal.TooltipBG, g.MenuBorder, g.MenuTopHighlight, g.MenuShadows, true)
+		case FloatingMenu, FloatingPopover:
+			return applyLiquidSurface(el, MenuPx(theme.RadiusMenuG), g, pal.Menu)
 		case FloatingModal, FloatingDrawer, FloatingLightboxCard:
 			return applyFrostedSurface(el, theme.RadiusSlab, g.ModalBlurRadius, g.ModalBG, pal.Menu, g.ModalBorder, g.ModalTopHighlight, g.ModalShadows, kind == FloatingDrawer)
 		case FloatingMediaChrome:
@@ -163,7 +165,7 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 		case FloatingMediaTooltip:
 			return applyFrostedSurface(el, theme.RadiusMenuG, g.MenuBlurRadius, pal.LightboxPopoverBG(), pal.LightboxPopoverBG(), pal.LightboxChromeBorder(), ui.Transparent, pal.LightboxPopoverShadows(), true)
 		default:
-			return applyLiquidSurface(el, g, pal.Menu)
+			return applyLiquidSurface(el, theme.RadiusMenuG, g, pal.Menu)
 		}
 	}
 	switch kind {
@@ -175,13 +177,13 @@ func FloatingSurface(el ui.Element, kind FloatingKind) ui.Element {
 	case FloatingMediaTooltip:
 		return ElevateLightboxPopover(el.Radius(theme.RadiusLG).Background(pal.LightboxPopoverBG()).Border(1, pal.LightboxChromeBorder()).Clip())
 	case FloatingTooltip:
-		el.Radius(theme.RadiusLG).Background(pal.TooltipBG).Clip()
+		el.Radius(MenuPx(theme.RadiusLG)).Background(pal.TooltipBG).Clip()
 		return Elevate(el, theme.ElevationPopover)
 	case FloatingMenu:
-		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(1, pal.MenuBorder)
+		el.Radius(MenuPx(theme.RadiusXL)).Background(pal.Menu).Border(1, pal.MenuBorder)
 		return Elevate(el, theme.ElevationPopover)
 	case FloatingPopover:
-		el.Radius(theme.RadiusLG).Background(pal.Menu).Border(1, pal.MenuBorder)
+		el.Radius(MenuPx(theme.RadiusLG)).Background(pal.Menu).Border(1, pal.MenuBorder)
 		return Elevate(el, theme.ElevationPopover)
 	case FloatingFindBar:
 		el.Radius(theme.RadiusXL).Background(pal.Menu).Border(theme.FindBarBorderWidth, pal.MenuBorder)
@@ -393,7 +395,7 @@ func GlassUserBubbleSurface(el ui.Element) ui.Element {
 func GlassListSelectedSurface(el ui.Element) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
-	return glassSurfaceFill(el.Radius(theme.RadiusListG), nil, g.ListSelectedBG, g.ListSelectedBG.Over(pal.Sidebar)).
+	return glassSurfaceFill(el.Radius(MenuPx(theme.RadiusListG)), nil, g.ListSelectedBG, g.ListSelectedBG.Over(pal.Sidebar)).
 		Border(theme.GlassBorderWidth, g.ListSelectedBorder)
 }
 
@@ -406,7 +408,7 @@ func GlassListRowSurface(el ui.Element, selected, hovered bool) ui.Element {
 	if selected {
 		return GlassListSelectedSurface(el)
 	}
-	el.Radius(theme.RadiusListG).Border(theme.GlassBorderWidth, ui.Transparent)
+	el.Radius(MenuPx(theme.RadiusListG)).Border(theme.GlassBorderWidth, ui.Transparent)
 	if hovered {
 		el.Background(theme.Ocean().Glass(false).MenuHoverBG)
 	}
@@ -444,7 +446,7 @@ func SlidesSelection(c *ui.Context) bool {
 func SlidingSelectionPill(c *ui.Context, match any) ui.Element {
 	g := theme.Ocean().Glass(false)
 	return ui.Box(c.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-		Radius(theme.RadiusListG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
+		Radius(MenuPx(theme.RadiusListG)).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
 		IgnoreInput(true).ZIndex(-1).Transition(SelectionPillTransition(match))
 }
 

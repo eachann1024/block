@@ -46,8 +46,8 @@ type PlacementSpec struct {
 func PlaceBelow(trigger ui.Rect) PlacementSpec {
 	return PlacementSpec{
 		Trigger: trigger,
-		Gap:     DefaultGap,
-		Margin:  DefaultMargin,
+		Gap:     MenuPx(DefaultGap),
+		Margin:  MenuPx(DefaultMargin),
 		AlignX:  AlignX{Kind: AlignLeft},
 	}
 }
@@ -60,7 +60,7 @@ func PlaceAbove(trigger ui.Rect) PlacementSpec {
 
 func PlaceAtPoint(x, y float32) PlacementSpec {
 	s := PlaceBelow(ui.Rect{X: x, Y: y, W: 0, H: 0})
-	s.Gap = 2
+	s.Gap = MenuPx(2)
 	return s
 }
 
@@ -172,7 +172,7 @@ func AvailableHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float3
 func MaxHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float32 {
 	_, _, minY, maxY := safeLimits(spec, winW, winH)
 	room := max(maxY-minY, 0)
-	minH := MinScrollHeight
+	minH := MenuPx(MinScrollHeight)
 	if room < minH {
 		minH = room
 	}
@@ -250,9 +250,10 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 		ry := float32(math.Round(float64(y)))
 		if spec.AlignX.Kind == AlignCascadeRight {
 			flippedX := rawX < spec.Trigger.X
-			originX, enterX := float32(0), float32(-5)
+			enterDist := MenuPx(5)
+			originX, enterX := float32(0), -enterDist
 			if flippedX {
-				originX, enterX = 1, 5
+				originX, enterX = 1, enterDist
 			}
 			return ResolvedPlacement{
 				X:        rx,
@@ -269,9 +270,10 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 			originX = 1
 		}
 		above := y+menuH*0.5 < spec.Trigger.Y
-		originY, enterY := float32(0), float32(-4)
+		enterDist := MenuPx(4)
+		originY, enterY := float32(0), -enterDist
 		if above {
-			originY, enterY = 1, 4
+			originY, enterY = 1, enterDist
 		}
 		return ResolvedPlacement{
 			X:       rx,
@@ -300,9 +302,10 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 		idealY = spec.Trigger.Y + spec.Trigger.H + spec.Gap
 	}
 	y := fitAxis(idealY, menuH, minY, maxY)
-	originY, enterY := float32(0), float32(-5)
+	enterDist := MenuPx(5)
+	originY, enterY := float32(0), -enterDist
 	if above {
-		originY, enterY = 1, 5
+		originY, enterY = 1, enterDist
 	}
 	originX := float32(0.5)
 	if menuW > 0 {

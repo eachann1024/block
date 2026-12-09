@@ -46,17 +46,11 @@ type FloatingMenuPanelOptions struct {
 // with automatic viewport-aware placement, directional spring motion, Esc/backdrop
 // dismissal, and exact Probe ID passthrough.
 func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(panel ui.Element, layout FloatingMenuLayout)) {
-	vpW, vpH := c.Size()
-	if vpW <= 0 {
-		vpW = 1100
-	}
-	if vpH <= 0 {
-		vpH = 720
-	}
+	vpW, vpH := MenuViewport(c)
 	capH := opts.MaxHeightCap
 	pointAnchor := opts.Spec.Trigger.W <= 0 && opts.Spec.Trigger.H <= 0
 	if capH <= 0 && !pointAnchor {
-		capH = 460
+		capH = MenuPx(460)
 	}
 	maxH := MaxHeightForSpec(opts.Spec, vpW, vpH, capH)
 	estH := opts.EstHeight
@@ -65,7 +59,7 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 	}
 	popH := min(estH, maxH)
 	menuW := opts.Width
-	if maxW := max(vpW-theme.Space8*2, 1); menuW > maxW {
+	if maxW := max(vpW-MenuPx(theme.Space8)*2, 1); menuW > maxW {
 		menuW = maxW
 	}
 	pl := ResolvePlacement(opts.Spec, menuW, popH, vpW, vpH)
@@ -192,7 +186,7 @@ func FloatingMenuList(c *ui.Context, opts FloatingMenuOptions) {
 		}
 		panel.Children(func() {
 			Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
-				ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+				ui.Column(c).FillWidth().Gap(MenuPx(theme.MenuGap)).Children(func() {
 					for i, it := range items {
 						highlighted := opts.Cursor != nil && *opts.Cursor == i
 						row := MenuRow(c, it, highlighted)

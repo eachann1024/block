@@ -16,7 +16,7 @@ func MenuListHeight(rows int, rowH float32) float32 {
 	if rowH <= 0 {
 		rowH = menuItemHeight()
 	}
-	return float32(rows)*rowH + float32(rows-1)*theme.MenuGap
+	return float32(rows)*rowH + float32(rows-1)*MenuPx(theme.MenuGap)
 }
 
 // VirtualMenuListOptions configures VirtualMenuList.
@@ -55,7 +55,8 @@ func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 	if rowH <= 0 {
 		rowH = menuItemHeight()
 	}
-	pitch := rowH + theme.MenuGap
+	gap := MenuPx(theme.MenuGap)
+	pitch := rowH + gap
 	scroll := opts.Scroll
 	if scroll == nil {
 		scroll = &ui.ScrollState{}
@@ -76,13 +77,13 @@ func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 	if opts.ID != "" {
 		c.Key(opts.ID)
 	}
-	list := Scroll(c, scroll).FillWidth().Height(opts.Height).Gap(theme.MenuGap)
+	list := Scroll(c, scroll).FillWidth().Height(opts.Height).Gap(gap)
 	ScrollEdgeFade(list, scroll, opts.Height)
 	list.Children(func() {
 		if opts.Count <= 0 {
 			if opts.EmptyText != "" {
-				ui.Row(c).FillWidth().Height(opts.Height).PaddingX(theme.Space10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, opts.EmptyText).FontSize(theme.FontBody).TextColor(theme.Ocean().MenuMuted)
+				ui.Row(c).FillWidth().Height(opts.Height).PaddingX(MenuPx(theme.Space10)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, opts.EmptyText).FontSize(MenuPx(theme.FontBody)).TextColor(theme.Ocean().MenuMuted)
 				})
 			}
 			return
@@ -96,13 +97,13 @@ func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 		// A spacer stands in for the rows scrolled out of view; the list's own gap
 		// supplies the one MenuGap between it and the first built row.
 		if start > 0 {
-			ui.Box(c.Key("menu-list-spacer-top")).FillWidth().Height(float32(start)*pitch - theme.MenuGap).Shrink(0)
+			ui.Box(c.Key("menu-list-spacer-top")).FillWidth().Height(float32(start)*pitch - gap).Shrink(0)
 		}
 		for i := start; i < end; i++ {
 			opts.Row(i)
 		}
 		if end < opts.Count {
-			ui.Box(c.Key("menu-list-spacer-bot")).FillWidth().Height(float32(opts.Count-end)*pitch - theme.MenuGap).Shrink(0)
+			ui.Box(c.Key("menu-list-spacer-bot")).FillWidth().Height(float32(opts.Count-end)*pitch - gap).Shrink(0)
 		}
 	})
 	return list

@@ -744,7 +744,7 @@ func MenuDivider(c *ui.Context, line ui.Color, marginY float32) ui.Element {
 	clear := line
 	clear.A = 0
 	return ui.Box(c).FillWidth().Height(1).Shrink(0).
-		Margin(marginY, theme.MenuSeparatorInset).
+		Margin(marginY, MenuPx(theme.MenuSeparatorInset)).
 		LinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 			{Color: clear, At: 0}, {Color: line, At: theme.MenuSeparatorFade},
 			{Color: line, At: 1 - theme.MenuSeparatorFade}, {Color: clear, At: 1},
@@ -757,7 +757,7 @@ func MenuDivider(c *ui.Context, line ui.Color, marginY float32) ui.Element {
 func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	pal := theme.Ocean()
 	if item.Separator {
-		return MenuDivider(c, pal.MenuSeparator, theme.MenuSeparatorMarginY)
+		return MenuDivider(c, pal.MenuSeparator, MenuPx(theme.MenuSeparatorMarginY))
 	}
 	if item.ID != "" {
 		c.Key(item.ID)
@@ -769,11 +769,11 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	glassMode := theme.GlassShellEnabled()
 	hoverPill := ui.Transparent
 	menuItemH := menuItemHeight()
-	menuItemRad := theme.RadiusSM
+	menuItemRad := MenuPx(theme.RadiusSM)
 	if glassMode {
-		menuItemRad = theme.RadiusListG
+		menuItemRad = MenuPx(theme.RadiusListG)
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).PaddingX(theme.Space10).Gap(theme.Space8).
+	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).PaddingX(MenuPx(theme.Space10)).Gap(MenuPx(theme.Space8)).
 		AlignItems(ui.Center).Justify(ui.Start).
 		Radius(menuItemRad).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
 	RevealOnHighlight(row, highlighted && !item.Disabled)
@@ -835,29 +835,29 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 				ic = pal.DuoIconColors(iconLine)
 			}
 			if item.Icon != nil {
-				icons.DrawAnimated(c, *item.Icon, theme.IconRow, ic, lit)
+				icons.DrawAnimated(c, *item.Icon, MenuPx(theme.IconRow), ic, lit)
 			} else {
 				if lit && ic.Lit {
 					ic = pal.LitDuoIconColors(iconLine)
 				}
-				item.CustomIcon(c, theme.IconRow, ic)
+				item.CustomIcon(c, MenuPx(theme.IconRow), ic)
 			}
 		}
-		label := HighlightedText(c, item.Label, item.LabelMarks, theme.FontBody, 0, fg, pal.SearchHighlight).
-			FixedLineHeight(theme.LineBody).MinWidth(0)
+		label := HighlightedText(c, item.Label, item.LabelMarks, MenuPx(theme.FontBody), 0, fg, pal.SearchHighlight).
+			FixedLineHeight(MenuPx(theme.LineBody)).MinWidth(0)
 		if item.Hint == "" || !item.HintFlex {
 			label.Grow(1).MinWidth(0)
 		}
 		if item.Hint != "" {
-			hint := ui.Text(c, item.Hint).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			hint := ui.Text(c, item.Hint).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
 				TextColor(muted).SingleLine().Shrink(0)
 			if item.HintFlex {
-				hint.Grow(1).Basis(0).MinWidth(theme.Space24 * 5).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
+				hint.Grow(1).Basis(0).MinWidth(MenuPx(theme.Space24 * 5)).TextAlign(ui.End).Ellipsis("…").TruncateMiddle()
 			}
 		} else if item.Shortcut != "" {
 			ShortcutLabel(c, item.Shortcut, ShortcutLabelStyle{
-				FontSize:   theme.FontMeta,
-				LineHeight: theme.LineMeta,
+				FontSize:   MenuPx(theme.FontMeta),
+				LineHeight: MenuPx(theme.LineMeta),
 				Color:      muted,
 				IsShortcut: true,
 			})
@@ -871,14 +871,14 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 			} else if glassMode {
 				chevIC = pal.DuoIconColors(muted)
 			}
-			icons.DrawAnimated(c, icons.TbChevronRight, theme.IconInline, chevIC, chevLit)
+			icons.DrawAnimated(c, icons.TbChevronRight, MenuPx(theme.IconInline), chevIC, chevLit)
 		}
 		if item.Checked {
 			checkColor := pal.Accent
 			if glassMode {
 				checkColor = pal.GlassTextColor(checkColor, bg)
 			}
-			icons.Draw(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(checkColor))
+			icons.Draw(c, icons.Check, MenuPx(theme.IconMenuCheck), pal.MinimalIconColors(checkColor))
 		}
 	})
 	if item.ID != "" {
@@ -893,9 +893,9 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 
 func menuItemHeight() float32 {
 	if theme.GlassShellEnabled() {
-		return theme.GlassMenuItemHeight
+		return MenuPx(theme.GlassMenuItemHeight)
 	}
-	return theme.MenuItemHeight
+	return MenuPx(theme.MenuItemHeight)
 }
 
 // MenuRowHeight returns the active menu row height for the current shell mode.
@@ -906,14 +906,16 @@ func MenuRowHeight() float32 {
 // EstimateMenuHeight computes the total outer height of a menu containing items,
 // accounting for padding, inter-item gaps, separators, and glass borders.
 func EstimateMenuHeight(items []MenuItemSpec) float32 {
-	h := theme.MenuPadding * 2
+	h := MenuPx(theme.MenuPadding) * 2
 	rowH := menuItemHeight()
+	gap := MenuPx(theme.MenuGap)
+	sepH := 1 + 2*MenuPx(theme.MenuSeparatorMarginY)
 	for i, it := range items {
 		if i > 0 {
-			h += theme.MenuGap
+			h += gap
 		}
 		if it.Separator {
-			h += 1 + 2*theme.MenuSeparatorMarginY
+			h += sepH
 		} else {
 			h += rowH
 		}
@@ -947,14 +949,14 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 	if opts.ID != "" {
 		c.Key(opts.ID + "-confirm-group")
 	}
-	ui.Row(c).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+	ui.Row(c).Shrink(0).Gap(MenuPx(theme.Space4)).AlignItems(ui.Center).Children(func() {
 		cancelID := ""
 		if opts.ID != "" {
 			cancelID = opts.ID + "-cancel"
 			c.Key(cancelID)
 		}
-		cancelBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(theme.InlineConfirmPadX).Shrink(0).Center().
-			Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(cancelText)
+		cancelBtn := ui.ButtonBase(c).Height(MenuPx(theme.TreeMoreBtnSize)).PaddingX(MenuPx(theme.InlineConfirmPadX)).Shrink(0).Center().
+			Radius(MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer).Label(cancelText)
 		cancelHover := cancelBtn.Hovered()
 		cancelPress := cancelBtn.Pressed()
 		cancelFG := pal.TextSecondary
@@ -972,7 +974,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(cancelBtn, pal, bg)
 		}
 		cancelBtn.Children(func() {
-			ui.Text(c, cancelText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineMeta).
+			ui.Text(c, cancelText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineMeta)).
 				FontWeight(theme.WeightControl).TextColor(cancelFG).SingleLine()
 		})
 		if cancelID != "" {
@@ -985,8 +987,8 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			confirmID = opts.ID + "-confirm"
 			c.Key(confirmID)
 		}
-		confirmBtn := ui.ButtonBase(c).Height(theme.TreeMoreBtnSize).PaddingX(theme.InlineConfirmPadX).Shrink(0).Center().
-			Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(confirmText)
+		confirmBtn := ui.ButtonBase(c).Height(MenuPx(theme.TreeMoreBtnSize)).PaddingX(MenuPx(theme.InlineConfirmPadX)).Shrink(0).Center().
+			Radius(MenuPx(theme.RadiusSM)).Cursor(ui.CursorPointer).Label(confirmText)
 		confirmHover := confirmBtn.Hovered()
 		confirmPress := confirmBtn.Pressed()
 		var confirmFG ui.Color
@@ -1021,7 +1023,7 @@ func InlineConfirm(c *ui.Context, opts InlineConfirmOptions) (confirmed, cancell
 			glassControlFocus(confirmBtn, pal, bg)
 		}
 		confirmBtn.Children(func() {
-			ui.Text(c, confirmText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineMeta).
+			ui.Text(c, confirmText).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineMeta)).
 				FontWeight(theme.WeightControl).TextColor(confirmFG).SingleLine()
 		})
 		if confirmID != "" {
@@ -1040,7 +1042,7 @@ func PopupTransition() ui.ElementTransition {
 // MenuSurface styles el as a dropdown/context-menu surface: frosted glass menu
 // in Liquid Glass mode, solid card in classic solid mode.
 func MenuSurface(el ui.Element) ui.Element {
-	el.Padding(theme.MenuPadding).Gap(theme.MenuGap).
+	el.Padding(MenuPx(theme.MenuPadding)).Gap(MenuPx(theme.MenuGap)).
 		Cursor(ui.CursorDefault).
 		Transition(PopupTransition())
 	ApplyUIFontFeatures(el)

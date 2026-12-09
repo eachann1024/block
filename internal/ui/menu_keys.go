@@ -11,34 +11,42 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 	if !el.Valid() {
 		return
 	}
+	scale := MenuScale()
 	glassMode := theme.GlassShellEnabled()
 	pal := theme.Ocean()
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
-			MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
-			Probe(panel, "context-menu-panel")
+			WithMenuScale(scale, func() {
+				MenuSurface(panel.Background(ui.Transparent).NoShadow()).
+					MinWidth(MenuPx(180)).
+					AttachedOrigin()
+				Probe(panel, "context-menu-panel")
+			})
 		},
 		Item: func(item ui.Element) {
-			if glassMode {
-				item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).
-					Gap(theme.Space8).Radius(theme.RadiusListG)
-				if item.Highlighted() {
-					item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
+			WithMenuScale(scale, func() {
+				item.FontSize(MenuPx(theme.FontBody))
+				if glassMode {
+					item.Height(MenuPx(theme.GlassMenuItemHeight)).Padding(0, MenuPx(theme.Space10)).
+						Gap(MenuPx(theme.Space8)).Radius(MenuPx(theme.RadiusListG))
+					if item.Highlighted() {
+						item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
+					}
+					return
 				}
-				return
-			}
-			item.Height(theme.MenuItemHeight).Padding(0, theme.Space10).
-				Gap(theme.Space8).Radius(theme.RadiusSM)
-			switch {
-			case item.IsDisabled():
-				item.TextColor(pal.Text).Opacity(theme.DisabledOpacity)
-			case item.Pressed():
-				item.Background(pal.Selected).TextColor(pal.Text)
-			case item.Highlighted():
-				item.Background(pal.MenuHover).TextColor(pal.Text)
-			default:
-				item.TextColor(pal.Text)
-			}
+				item.Height(MenuPx(theme.MenuItemHeight)).Padding(0, MenuPx(theme.Space10)).
+					Gap(MenuPx(theme.Space8)).Radius(MenuPx(theme.RadiusSM))
+				switch {
+				case item.IsDisabled():
+					item.TextColor(pal.Text).Opacity(theme.DisabledOpacity)
+				case item.Pressed():
+					item.Background(pal.Selected).TextColor(pal.Text)
+				case item.Highlighted():
+					item.Background(pal.MenuHover).TextColor(pal.Text)
+				default:
+					item.TextColor(pal.Text)
+				}
+			})
 		},
 	})
 }
@@ -52,7 +60,7 @@ func InputEditMenu(in ui.Element) {
 // MenuInnerMaxHeight returns the inner scroll viewport cap for a MenuSurface
 // of outer MaxHeight maxH (accounting for top/bottom MenuPadding and 1px border).
 func MenuInnerMaxHeight(maxH float32) float32 {
-	return max(maxH-theme.MenuPadding*2-2, 1)
+	return max(maxH-MenuPx(theme.MenuPadding)*2-2, 1)
 }
 
 // MenuFollowScrollOptions returns ScrollIntoViewOptions that smoothly center-align the active

@@ -225,7 +225,7 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 	FloatingMenuList(c, FloatingMenuOptions{
 		ID:      id,
 		Spec:    PlaceAtPoint(st.menuX, st.menuY),
-		Width:   theme.VideoMenuWidth,
+		Width:   MenuPx(theme.VideoMenuWidth),
 		Items:   items,
 		Cursor:  &st.menuCursor,
 		OnClose: closeMenu,
