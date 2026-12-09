@@ -1263,7 +1263,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	activelyThinking := processLive && (strings.TrimSpace(partialThink) != "" ||
 		(len(steps) > 0 && steps[len(steps)-1].Kind == model.ToolKindThink && steps[len(steps)-1].ID != "streaming" && !steps[len(steps)-1].Done))
 	thinkSecs := updateThinkTiming(chrome, turnKey, cUI.Now(), activelyThinking)
-	headline, toolSummary, toolCount := formatProcessHeadline(steps, outcome, thinkSecs)
+	headline, toolBadge, toolTags := formatProcessHeadline(steps, outcome, thinkSecs)
 
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
@@ -1283,15 +1283,36 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				localScroll = true
 			}
 		} else {
-			lineText := headline
-			if toolCount > 0 && toolSummary != "" {
-				lineText += " · " + toolSummary
-			}
 			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-" + turnKey)).FillWidth().MinHeight(28).
 				PaddingX(0).Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(headline)
 			if glassShell {
 				toggleBtn.PaddingX(theme.Space8).Radius(theme.RadiusListG)
-				bui.Tooltip(cUI, toggleBtn, lineText)
+				tipRows := []bui.TooltipRow{
+					{
+						Trigger:   headline,
+						Badge:     toolBadge,
+						BadgeMono: true,
+					},
+				}
+				if len(toolTags) > 0 {
+					chips := make([]string, 0, len(toolTags))
+					for _, tg := range toolTags {
+						lbl := tg.Title
+						if lbl == "" {
+							lbl = tg.Detail
+						}
+						if lbl != "" {
+							chips = append(chips, lbl)
+						}
+					}
+					if len(chips) > 0 {
+						tipRows = append(tipRows, bui.TooltipRow{Chips: chips})
+					}
+				}
+				bui.RichTooltip(cUI, toggleBtn, bui.TooltipSpec{
+					Placement: bui.TooltipAbove,
+					Rows:      tipRows,
+				})
 				if toggleBtn.Hovered() || toggleBtn.Pressed() {
 					toggleBtn.Background(pal.Hover)
 				}
@@ -1303,11 +1324,17 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 					chev = icons.ChevronDown
 				}
 				chevActive := toggleBtn.Hovered() || toggleBtn.Pressed()
-				label := ui.Text(cUI.Key("ai-process-headline-"+turnKey), lineText).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Shrink(1).MinWidth(0)
+				label := ui.Text(cUI.Key("ai-process-headline-"+turnKey), headline).
+					FontSize(theme.FontBody).TextColor(pal.TextSecondary).
+					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 				if glassShell {
-					label.Grow(1).MinWidth(0).FixedLineHeight(theme.LineBody).MaxLines(2)
-				} else {
-					label.SingleLine().Ellipsis("…")
+					label.FixedLineHeight(theme.LineBody)
+				}
+				if toolBadge != "" {
+					bui.CountTag(cUI, toolBadge, false)
+				}
+				if glassShell {
+					ui.Box(cUI).Grow(1)
 				}
 				icons.DrawAnimated(cUI, chev, theme.IconMicro, pal.HoverIconColors(chevActive), chevActive).Shrink(0)
 			})
@@ -1323,6 +1350,39 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 				if next {
 					localScroll = true
 				}
+			}
+			if !expanded && len(toolTags) > 0 {
+				tagsRow := ui.Row(cUI.Key("ai-process-tool-tags-" + turnKey)).FillWidth().MinWidth(0).Wrap().Gap(theme.Space6)
+				if glassShell {
+					tagsRow.PaddingX(theme.Space8)
+				}
+				tagsRow.Children(func() {
+					for _, tg := range toolTags {
+						tag := tg
+						opts := bui.TagOptions{
+							Tone:     bui.TagOutline,
+							Compact:  true,
+							Truncate: true,
+						}
+						if tag.Title != "" && tag.Detail != "" {
+							opts.Label = tag.Detail
+							opts.Leading = func(_ ui.Color) {
+								ui.Text(cUI, tag.Title).
+									FontSize(theme.FontMeta).
+									FixedLineHeight(theme.LineMeta).
+									FontWeight(theme.WeightControl).
+									TextColor(pal.Text).
+									SingleLine().
+									Shrink(0)
+							}
+						} else if tag.Title != "" {
+							opts.Label = tag.Title
+						} else {
+							opts.Label = tag.Detail
+						}
+						bui.SemanticTag(cUI, opts).MaxWidthPercent(100)
+					}
+				})
 			}
 		}
 

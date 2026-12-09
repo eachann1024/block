@@ -26,11 +26,16 @@ const (
 
 // TooltipRow describes one row inside an Ocean Paper tooltip card.
 type TooltipRow struct {
-	Trigger     string
-	TriggerTone TooltipTone
-	Detail      string
-	SplitDetail bool
-	Shortcut    string
+	LeadingBadge string
+	Trigger      string
+	TriggerTone  TooltipTone
+	Badge        string
+	BadgeTone    TooltipTone
+	BadgeMono    bool
+	Detail       string
+	SplitDetail  bool
+	Chips        []string
+	Shortcut     string
 }
 
 // TooltipSpec configures a single-row or multi-row Ocean Paper tooltip (Scheme C).
@@ -49,11 +54,20 @@ func (s TooltipSpec) accessibilityText() string {
 	var parts []string
 	for _, r := range s.Rows {
 		var segs []string
+		if r.LeadingBadge != "" {
+			segs = append(segs, r.LeadingBadge)
+		}
 		if r.Trigger != "" {
 			segs = append(segs, r.Trigger)
 		}
+		if r.Badge != "" {
+			segs = append(segs, r.Badge)
+		}
 		if r.Detail != "" {
 			segs = append(segs, r.Detail)
+		}
+		if len(r.Chips) > 0 {
+			segs = append(segs, strings.Join(r.Chips, " "))
 		}
 		if r.Shortcut != "" {
 			segs = append(segs, r.Shortcut)
@@ -62,7 +76,7 @@ func (s TooltipSpec) accessibilityText() string {
 			parts = append(parts, strings.Join(segs, " "))
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, ", ")
 }
 
 func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSpec) {
@@ -106,7 +120,45 @@ func renderTooltipShortcutPill(c *ui.Context, pal theme.Palette, shortcut string
 	})
 }
 
+func renderTooltipMetaBadge(c *ui.Context, pal theme.Palette, label string, tone TooltipTone, mono bool) {
+	if label == "" {
+		return
+	}
+	bg := pal.TooltipPillBG
+	fg := pal.TooltipPillFG
+	switch tone {
+	case TooltipToneAccent:
+		bg = pal.Accent.Alpha(0.14)
+		fg = pal.TooltipAccent
+	case TooltipToneDanger:
+		bg = pal.DangerSurface
+		fg = pal.TooltipDanger
+	}
+	rad := theme.RadiusXS
+	if theme.GlassShellEnabled() {
+		rad = theme.RadiusPill
+	}
+	pill := ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).
+		Radius(rad).Background(bg).Shrink(0).AlignItems(ui.Center)
+	pill.Children(func() {
+		txt := ui.Text(c, label).
+			FontSize(theme.FontMeta).
+			FixedLineHeight(theme.LineMeta).
+			TextColor(fg).
+			SingleLine()
+		if mono {
+			txt.Font("monospace").FontWeight(theme.WeightMono).
+				FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
+		} else {
+			txt.FontWeight(theme.WeightControl)
+		}
+	})
+}
+
 func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill bool) {
+	if row.LeadingBadge != "" {
+		renderTooltipMetaBadge(c, pal, row.LeadingBadge, TooltipToneDefault, false)
+	}
 	triggerCol := pal.TooltipPrimaryFG()
 	switch row.TriggerTone {
 	case TooltipToneAccent:
@@ -116,7 +168,7 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 	}
 	if row.Trigger != "" {
 		triggerWeight := theme.WeightRegular
-		if row.Detail != "" || row.TriggerTone != TooltipToneDefault {
+		if row.Detail != "" || row.Badge != "" || len(row.Chips) > 0 || row.TriggerTone != TooltipToneDefault {
 			triggerWeight = theme.WeightControl
 		}
 		ShortcutLabel(c, row.Trigger, ShortcutLabelStyle{
@@ -126,6 +178,9 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 			Color:      triggerCol,
 		}).MinWidth(0).Shrink(1).Ellipsis("…")
 	}
+	if row.Badge != "" {
+		renderTooltipMetaBadge(c, pal, row.Badge, row.BadgeTone, row.BadgeMono)
+	}
 	if row.Detail != "" {
 		ShortcutLabel(c, row.Detail, ShortcutLabelStyle{
 			FontSize:   theme.FontSmall,
@@ -133,6 +188,11 @@ func renderTooltipRow(c *ui.Context, pal theme.Palette, row TooltipRow, pill boo
 			FontWeight: theme.WeightRegular,
 			Color:      pal.TooltipSecondaryFG(),
 		}).MinWidth(0).Shrink(1).Ellipsis("…")
+	}
+	for _, ch := range row.Chips {
+		if ch != "" {
+			renderTooltipMetaBadge(c, pal, ch, TooltipToneDefault, true)
+		}
 	}
 	if row.Shortcut != "" {
 		renderTooltipShortcutPill(c, pal, row.Shortcut, pill)

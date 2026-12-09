@@ -1264,14 +1264,25 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				}
 			})
 
-			meta := stage.PluginID
-			if strings.TrimSpace(stage.Route) != "" {
-				meta += " · " + stage.Route
-			}
-			ui.Text(uiCtx, meta).
-				FillWidth().MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle().
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary)
+			ui.Row(uiCtx.Key("plugin-stage-placeholder-meta")).
+				FillWidth().MinWidth(0).Gap(theme.Space6).Wrap().AlignItems(ui.Center).Children(func() {
+				blockui.SemanticTag(uiCtx, blockui.TagOptions{
+					Label:    stage.PluginID,
+					Tone:     blockui.TagOutline,
+					Mono:     true,
+					Compact:  true,
+					Truncate: true,
+				})
+				if route := strings.TrimSpace(stage.Route); route != "" {
+					blockui.SemanticTag(uiCtx, blockui.TagOptions{
+						Label:    route,
+						Tone:     blockui.TagNeutral,
+						Mono:     true,
+						Compact:  true,
+						Truncate: true,
+					})
+				}
+			})
 
 			if strings.TrimSpace(errMsg) != "" {
 				ui.Text(uiCtx, errMsg).

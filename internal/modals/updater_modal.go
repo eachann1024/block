@@ -190,20 +190,20 @@ func updaterVersionLabel(snap updater.Snapshot) string {
 	return fmt.Sprintf("v%s", snap.CurrentVersion)
 }
 
-func updaterSourceDisplayName(snap updater.Snapshot, showEn bool) string {
+func updaterSourceDisplay(snap updater.Snapshot, showEn bool) (label, modeBadge string) {
 	switch snap.SourceMode {
 	case updater.SourceMirror:
-		return updaterTr(showEn, "国内镜像", "CN Mirror")
+		return updaterTr(showEn, "国内镜像", "CN Mirror"), ""
 	case updater.SourceGitHub:
-		return "GitHub"
+		return "GitHub", ""
 	default:
 		switch snap.EffectiveChannel() {
 		case updater.ChannelMirror:
-			return updaterTr(showEn, "自动 · 镜像", "Auto · Mirror")
+			return updaterTr(showEn, "国内镜像", "CN Mirror"), updaterTr(showEn, "自动", "Auto")
 		case updater.ChannelGitHub:
-			return updaterTr(showEn, "自动 · GitHub", "Auto · GitHub")
+			return "GitHub", updaterTr(showEn, "自动", "Auto")
 		default:
-			return updaterTr(showEn, "智能自动", "Smart Auto")
+			return updaterTr(showEn, "智能自动", "Smart Auto"), ""
 		}
 	}
 }
@@ -916,20 +916,27 @@ func renderUpdaterDownloadProgress(c *ui.Context, snap updater.Snapshot, showEn 
 	if snap.TotalBytes > 0 {
 		sizes += " / " + formatMegabytes(snap.TotalBytes)
 	}
-	metrics := []string{sizes}
 	speed, remaining := UpdaterDownloadRate(snap, showEn)
-	if speed != "" {
-		metrics = append(metrics, speed)
-	}
-	if remaining != "" {
-		metrics = append(metrics, remaining)
-	}
 	ui.Column(c.Key("updater-download-details")).FillWidth().PaddingX(theme.Space20).Gap(theme.Space8).Children(func() {
 		bar := internalui.ProgressBar(c, "updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
 		internalui.Probe(bar, "updater-progress-track")
-		ui.Row(c).FillWidth().Gap(theme.Space12).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, strings.Join(metrics, " · ")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).MinWidth(0)
+		ui.Row(c).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Text(c, sizes).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
+				if speed != "" {
+					internalui.SemanticTag(c, internalui.TagOptions{
+						Label:   speed,
+						Tone:    internalui.TagOutline,
+						Mono:    true,
+						Compact: true,
+					})
+				}
+				if remaining != "" {
+					ui.Text(c, remaining).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine()
+				}
+			})
 			ui.Text(c, percent).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
 		})
@@ -966,7 +973,7 @@ func (m *Manager) renderUpdaterSourcePicker(
 	pal theme.Palette,
 	uPal theme.UpdaterPalette,
 ) {
-	srcLabel := updaterSourceDisplayName(snap, showEn)
+	srcLabel, modeBadge := updaterSourceDisplay(snap, showEn)
 	effMs, effSt, effKind := updaterEffectiveHealth(snap)
 	_, dotCol, badgeFG, badgeBG := updaterSignalStyle(effMs, effSt, pal, uPal)
 
@@ -987,10 +994,14 @@ func (m *Manager) renderUpdaterSourcePicker(
 	}
 
 	open := m.updaterSourceMenu.Open
+	btnLabel := srcLabel
+	if modeBadge != "" {
+		btnLabel += " " + modeBadge
+	}
 	btn := ui.ButtonBase(c.Key("updater-source-btn")).
 		Height(theme.HeightLarge).Padding(0, theme.Space8, 0, theme.Space10).Gap(theme.Space6).
 		AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-		MinWidth(0).Shrink(1).Label(srcLabel)
+		MinWidth(0).Shrink(1).Label(btnLabel)
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
 	fg := pal.Text
@@ -1018,6 +1029,14 @@ func (m *Manager) renderUpdaterSourcePicker(
 			Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
 		ui.Text(c, srcLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
+		if modeBadge != "" {
+			internalui.SemanticTag(c, internalui.TagOptions{
+				Label:   modeBadge,
+				Tone:    internalui.TagAccent,
+				Pill:    true,
+				Compact: true,
+			})
+		}
 		if badgeText != "" {
 			ui.Box(c).Padding(theme.Space2, theme.Space6).Radius(theme.RadiusBadge).
 				Background(badgeBG).Shrink(0).Children(func() {

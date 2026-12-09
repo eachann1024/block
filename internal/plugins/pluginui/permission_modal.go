@@ -507,11 +507,6 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	if queueLen > 1 {
 		queueTag = fmt.Sprintf("1/%d", queueLen)
 	}
-	metaParts := []string{pluginName}
-	if prompt.author != "" {
-		metaParts = append(metaParts, prompt.author)
-	}
-	metaLine := strings.Join(metaParts, " · ")
 
 	_, vpH := ctx.Size()
 	dialogMaxH := max(vpH-theme.Space20*2, 1)
@@ -555,10 +550,21 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					}
 				})
 				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(ctx, metaLine).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).
-						Grow(1).Basis(0).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Row(ctx).Grow(1).Basis(0).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+						ui.Text(ctx, pluginName).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							TextColor(pal.TextSecondary).
+							MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						if prompt.author != "" {
+							bui.SemanticTag(ctx, bui.TagOptions{
+								Label:    prompt.author,
+								Tone:     bui.TagNeutral,
+								Pill:     true,
+								Compact:  true,
+								Truncate: true,
+							})
+						}
+					})
 					if toVer != "" {
 						ui.Row(ctx).Gap(theme.Space4).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
 							if fromVer != "" {
@@ -676,8 +682,10 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 												FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).MinWidth(0)
 											for _, ex := range examples {
 												ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
-													ui.Text(ctx, "•").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-														TextColor(pal.Placeholder).Shrink(0)
+													ui.Row(ctx).Height(theme.LineMeta).AlignItems(ui.Center).Shrink(0).Children(func() {
+														ui.Box(ctx).Size(theme.Space4, theme.Space4).
+															Radius(theme.RadiusPill).Background(pal.Placeholder)
+													})
 													ui.Text(ctx, ex).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 														TextColor(pal.TextSecondary).MinWidth(0).Grow(1).Shrink(1)
 												})

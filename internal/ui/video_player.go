@@ -90,6 +90,7 @@ type VideoControlState struct {
 	DockHovered    bool
 
 	OSDText      string
+	OSDBadge     string
 	OSDUntil     time.Time
 	OSDVolume    float64
 	OSDHasVolume bool
@@ -122,6 +123,7 @@ func (s *VideoControlState) ResetTransient() {
 	s.RightKeyPending = false
 	s.RightKeyDownAt = time.Time{}
 	s.OSDText = ""
+	s.OSDBadge = ""
 	s.OSDUntil = time.Time{}
 	s.OSDHasVolume = false
 	s.PendingPlay = false
@@ -142,10 +144,15 @@ func (s *VideoControlState) effectiveBaseRate(target videoControlTarget) float64
 }
 
 func (s *VideoControlState) showOSD(text string, now time.Time) {
+	s.showOSDWithBadge(text, "", now)
+}
+
+func (s *VideoControlState) showOSDWithBadge(text, badge string, now time.Time) {
 	if s == nil {
 		return
 	}
 	s.OSDText = text
+	s.OSDBadge = badge
 	s.OSDUntil = now.Add(videoOSDDuration)
 	s.OSDHasVolume = false
 }
@@ -154,6 +161,7 @@ func (s *VideoControlState) showVolumeOSD(vol float64, muted bool, now time.Time
 	if s == nil {
 		return
 	}
+	s.OSDBadge = ""
 	if muted || vol <= 0.001 {
 		s.OSDText = theme.Tr("静音", "Muted")
 		s.OSDVolume = 0
@@ -345,13 +353,14 @@ func (s *VideoControlState) SetBaseRate(target videoControlTarget, rate float64,
 		}
 	}
 	label := formatPlaybackRate(rate)
+	badge := ""
 	switch {
 	case rate <= 0.5:
-		label += theme.Tr(" · 慢慢看", " · Slow and steady")
+		badge = theme.Tr("慢慢看", "Slow and steady")
 	case rate >= videoBoostRate:
-		label += theme.Tr(" · 起飞", " · Liftoff")
+		badge = theme.Tr("起飞", "Liftoff")
 	}
-	s.showOSD(label, now)
+	s.showOSDWithBadge(label, badge, now)
 }
 
 // StepRate moves to the next slower (dir < 0) or faster (dir > 0) preset playback speed.
@@ -1011,6 +1020,16 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).
 								TextColor(pal.ImageOverlayBadgeFG()).SingleLine(), "tnum")
+							if st.OSDBadge != "" {
+								ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).
+									Radius(theme.RadiusPill).Background(pal.ImageOverlayBadgeFG().Alpha(0.16)).
+									Shrink(0).AlignItems(ui.Center).Children(func() {
+									ui.Text(c, st.OSDBadge).
+										FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										FontWeight(theme.WeightControl).
+										TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
+								})
+							}
 							if st.OSDHasVolume {
 								volFrac := float32(clampFloat64(st.OSDVolume, 0, 1))
 								bar := ui.Box(c).Width(theme.VideoOSDVolumeBarW).Height(theme.VideoOSDVolumeBarH).

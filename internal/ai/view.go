@@ -3113,7 +3113,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		kind = model.BackendBuiltin
 	}
 	lbl := c.modelLabelLocked(kind, strings.TrimSpace(annotCfg.Model))
-	fullLbl := c.modelFullLabelLocked(kind, strings.TrimSpace(annotCfg.Model))
+	tipGroup, tipModel := c.modelLabelPartsLocked(kind, strings.TrimSpace(annotCfg.Model))
 	errTargetKind := kind
 	if annotOpen && c.annotMenuBackend != "" {
 		errTargetKind = c.annotMenuBackend
@@ -3128,11 +3128,9 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 		lbl = backendLabel(kind)
 	}
 	thinkLbl := thinkingDisplayLabel(annotCfg.Thinking)
-	tipLbl := fullLbl
-	if tipLbl == "" {
-		tipLbl = lbl
+	if tipModel == "" {
+		tipModel = lbl
 	}
-	annotTipText := tipLbl + " · " + thinkLbl
 	annotErr := strings.TrimPrefix(annotModelStatus, "error:")
 	if annotErr == annotModelStatus {
 		annotErr = ""
@@ -3153,7 +3151,17 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 				MaxWidth(360).Shrink(1).MinWidth(0).
 				AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(trigRad).Cursor(ui.CursorPointer).
 				Label(lbl)
-			bui.Tooltip(cUI, trig, annotTipText)
+			bui.RichTooltip(cUI, trig, bui.TooltipSpec{
+				Placement: bui.TooltipAbove,
+				Rows: []bui.TooltipRow{
+					{
+						LeadingBadge: tipGroup,
+						Trigger:      tipModel,
+						Badge:        thinkLbl,
+						BadgeTone:    bui.TooltipToneAccent,
+					},
+				},
+			})
 			trigAnchor = trig
 			ais := pal.AISurface()
 			hovered := trig.Hovered()

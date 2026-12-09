@@ -545,19 +545,28 @@ func renderStoreCardAction(
 
 func renderStoreSource(c *ui.Context, author, source string, fadeBG ui.Color) {
 	pal := theme.Ocean()
-	ui.Row(c).MinWidth(0).Shrink(1).Height(theme.LineSmall).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-		if source == storeSourceOfficial {
-			ui.Row(c).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				DrawDuoSpec(c, plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(pal.Accent))
-				ui.Text(c, theme.Tr("官方", "Official")).FontSize(theme.FontSmall).
-					FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).MinWidth(0).SingleLine().Ellipsis("…")
-			})
-			return
-		}
-		if strings.TrimSpace(author) != "" {
+	if source == storeSourceOfficial {
+		bui.SemanticTag(c, bui.TagOptions{
+			Label:   theme.Tr("Block 官方", "Block Official"),
+			Tone:    bui.TagAccent,
+			Pill:    true,
+			Compact: true,
+			Leading: func(fg ui.Color) {
+				DrawDuoSpec(c, plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(fg))
+			},
+		})
+		return
+	}
+	hasAuthor := strings.TrimSpace(author) != ""
+	hasCommunity := source == storeSourceUnreviewed
+	if !hasAuthor && !hasCommunity {
+		return
+	}
+	ui.Row(c).MinWidth(0).Shrink(1).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+		if hasAuthor {
 			renderStoreAuthor(c, author, fadeBG)
 		}
-		if source == storeSourceUnreviewed {
+		if hasCommunity {
 			renderStoreUnreviewed(c)
 		}
 	})

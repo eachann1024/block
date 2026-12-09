@@ -482,17 +482,16 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					renderSendGroup(c, p, reveal, sendAfterMore)
 				}
 			case plugins.TitlebarSlotMore:
-				moreLabel := moreDef.UIText()
-				moreTip := ""
+				moreTitle := moreDef.UIText()
+				moreLabel := moreTitle
+				badgeText := ""
 				if foldedSendAttention {
 					if p.AnnotGenerating {
-						moreLabel = theme.Tr("页面操作 · 批注生成中…", "Page Actions · Generating annotations…")
+						badgeText = theme.Tr("批注生成中…", "Generating annotations…")
 					} else {
-						moreLabel = theme.Tr("页面操作 · 待发送批注 ", "Page Actions · Pending annotations ") + strconv.Itoa(p.AnnotDrafts)
+						badgeText = theme.Tr("待发送批注 ", "Pending annotations ") + strconv.Itoa(p.AnnotDrafts)
 					}
-					if !open {
-						moreTip = moreLabel
-					}
+					moreLabel = moreTitle + ", " + badgeText
 				}
 				moreSize := theme.HeightChrome - inset
 				moreRad := theme.RadiusMD - inset
@@ -503,13 +502,23 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 				btn := blockui.IconButton(c, moreDef.Icon, blockui.IconButtonOptions{
 					ID:          "titlebar-more",
 					Label:       moreLabel,
-					Tooltip:     moreTip,
+					Tooltip:     "",
 					Active:      open,
 					ActiveStyle: blockui.ActiveAccent,
 					Size:        moreSize,
 					Radius:      moreRad,
 					ChromeHover: !split,
 				})
+				if foldedSendAttention && !open {
+					blockui.RichTooltip(c, btn, blockui.TooltipSpec{
+						Placement: blockui.TooltipBelow,
+						Rows: []blockui.TooltipRow{{
+							Trigger:   moreTitle,
+							Badge:     badgeText,
+							BadgeTone: blockui.TooltipToneAccent,
+						}},
+					})
+				}
 				if p.MenuState != nil {
 					btn.Bind(&p.MenuState.PageMoreTrigger)
 				}

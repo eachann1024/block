@@ -643,7 +643,7 @@ func formatAttachmentSize(size int64) string {
 	}
 }
 
-func attachmentMetaString(att model.Attachment, w, h int) string {
+func attachmentMetaTags(att model.Attachment, w, h int) []string {
 	var parts []string
 	if att.IsImage() && w > 0 && h > 0 {
 		parts = append(parts, fmt.Sprintf("%d × %d", w, h))
@@ -653,7 +653,7 @@ func attachmentMetaString(att model.Attachment, w, h int) string {
 	if sz := formatAttachmentSize(att.Size); sz != "" {
 		parts = append(parts, sz)
 	}
-	return strings.Join(parts, " · ")
+	return parts
 }
 
 // singleImageThumbSize computes the display size of a single user-message image

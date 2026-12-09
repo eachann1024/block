@@ -1978,7 +1978,7 @@ func renderSearchEmpty(c *ui.Context, pal theme.Palette, hint string, fillHeight
 	}
 }
 
-// renderSearchHitRowView 画列表里的一条：第一行标题，第二行是「文件夹 · 几处」。
+// renderSearchHitRowView 画列表里的一条：第一行标题，第二行是文件夹与命中数标签。
 // 没有预览栏（窗口太窄）时第二行换成命中片段。
 func renderSearchHitRowView(
 	c *ui.Context,
@@ -2013,19 +2013,24 @@ func renderSearchHitRowView(
 		st.revealSelected = false
 	}
 
-	sub, subMarks := meta.folder, meta.folderMarks
-	if !meta.titleMatch && meta.count > 1 {
-		sub = joinSearchMeta(sub, searchMatchCountText(meta.count))
-	}
-	if !withPreview && hit.Snippet != "" {
-		sub, subMarks = hit.Snippet, meta.snippetMarks
-	}
+	showSnippet := !withPreview && hit.Snippet != ""
+	showCount := !meta.titleMatch && meta.count > 1
 
 	row.Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Gap(1).Children(func() {
 			internalui.HighlightedText(c, label, meta.titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight)
-			if sub != "" {
-				internalui.HighlightedText(c, sub, subMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight)
+			if showSnippet {
+				internalui.HighlightedText(c, hit.Snippet, meta.snippetMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight)
+			} else if meta.folder != "" || showCount {
+				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					if meta.folder != "" {
+						internalui.HighlightedText(c, meta.folder, meta.folderMarks, theme.FontSmall, theme.WeightRegular, pal.TextSecondary, pal.SearchHighlight).
+							Grow(1).MinWidth(0).Shrink(1)
+					}
+					if showCount {
+						internalui.CountTag(c, searchMatchCountText(meta.count), selected)
+					}
+				})
 			}
 		})
 	})

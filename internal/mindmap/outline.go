@@ -1266,7 +1266,7 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 	switch status {
 	case LinkStatusBroken:
 		glyph = icons.LinkOff
-		tip = theme.Tr("目标笔记不存在 · 点击重连：", "Missing note · click to reconnect: ") + target
+		tip = theme.Tr("目标笔记不存在，点击重连：", "Missing note, click to reconnect: ") + target
 	case LinkStatusExternal:
 		glyph = icons.LinkOpen
 	}
@@ -1278,7 +1278,21 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 	} else {
 		btn.Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusXS).Shrink(0)
 	}
-	bui.Tooltip(c, btn, tip)
+	if status == LinkStatusBroken {
+		rows := []bui.TooltipRow{
+			{
+				Trigger:     theme.Tr("目标笔记不存在", "Missing note"),
+				TriggerTone: bui.TooltipToneDanger,
+				Badge:       theme.Tr("点击重连", "Click to reconnect"),
+			},
+		}
+		if target != "" {
+			rows = append(rows, bui.TooltipRow{Detail: target})
+		}
+		bui.RichTooltip(c, btn, bui.TooltipSpec{Rows: rows})
+	} else {
+		bui.Tooltip(c, btn, tip)
+	}
 
 	hov := btn.Hovered()
 	prs := btn.Pressed()

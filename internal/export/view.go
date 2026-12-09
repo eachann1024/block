@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -767,17 +768,22 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 			}
 		})
 
-		// Center: icon + Title · 导出预览
+		// Center: icon + Title + 导出预览
 		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(8).Center().Gap(8).Clip().DragWindow().Children(func() {
 			icons.Draw(ctx, icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
 			ui.Text(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if !compact {
-				ui.Text(ctx, theme.Tr("· 导出预览", "· Export Preview")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				internalui.SemanticTag(ctx, internalui.TagOptions{
+					Label:   theme.Tr("导出预览", "Export Preview"),
+					Tone:    internalui.TagAccent,
+					Pill:    true,
+					Compact: true,
+				})
 			}
 		})
 
 		// Right: read-only output size + platform caption-button clearance
-		dimLabel := formatDimensionLabel(format, style, pw, ph)
+		dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
 		rightPr := float32(12)
 		if theme.IsMacOS() {
 			rightPr = 16
@@ -786,8 +792,19 @@ func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title stri
 		}
 		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
 			Justify(ui.End).Padding(0, rightPr, 0, 8).Children(func() {
-			if !compact && dimLabel != "" {
-				ui.Text(ctx, dimLabel).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+			if !compact && dimBadge != "" {
+				ui.Row(ctx).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					internalui.SemanticTag(ctx, internalui.TagOptions{
+						Label:   dimBadge,
+						Tone:    internalui.TagNeutral,
+						Mono:    true,
+						Compact: true,
+					})
+					if dimDetail != "" {
+						ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+							FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+					}
+				})
 			}
 		})
 	})
@@ -870,14 +887,19 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 			if internalui.MacTrafficLightClear() {
 				leftLead = max(float32(76), tb.Left+theme.Space8)
 			}
-			dimLabel := formatDimensionLabel(format, style, pw, ph)
-			caption := theme.Tr("· 导出预览", "· Export Preview")
+			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
+			caption := theme.Tr("导出预览", "Export Preview")
 			titleW, _ := ctx.MeasureText(0, ui.Span{Text: title, Size: theme.FontSmall, Weight: theme.WeightControl})
-			captionW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontSmall})
+			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontMeta, Weight: theme.WeightControl})
+			captionW := captionTextW + 2*theme.Space6
 			dimW := float32(0)
-			if dimLabel != "" {
-				labelW, _ := ctx.MeasureText(0, ui.Span{Text: dimLabel, Size: theme.FontMeta})
-				dimW = labelW + 2*theme.Space12 + theme.Space8
+			if dimBadge != "" {
+				badgeTextW, _ := ctx.MeasureText(0, ui.Span{Text: dimBadge, Size: theme.FontMeta, Weight: theme.WeightMono})
+				dimW = badgeTextW + 2*theme.Space6 + 2*theme.Space12 + theme.Space8
+				if dimDetail != "" {
+					detailW, _ := ctx.MeasureText(0, ui.Span{Text: dimDetail, Size: theme.FontMeta})
+					dimW += theme.Space6 + detailW
+				}
 			}
 			chromeW := leftLead + theme.GlassShellPad + theme.GlassCapsuleHeight + 2*theme.Space8 + theme.IconRow + 2*theme.Space12 + 2*theme.Space6
 			showCaption := chromeW+titleW+captionW+dimW <= viewportW
@@ -905,17 +927,31 @@ func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitm
 					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 					ui.Text(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 					if showCaption {
-						ui.Text(ctx, caption).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+						internalui.SemanticTag(ctx, internalui.TagOptions{
+							Label:   caption,
+							Tone:    internalui.TagAccent,
+							Pill:    true,
+							Compact: true,
+						})
 					}
 				})
 				ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().DragWindow()
-				if dimLabel != "" {
+				if dimBadge != "" {
 					dimCap := internalui.GlassCapsuleSurface(
-						ui.Row(ctx.Key("export-glass-dim")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).AlignItems(ui.Center),
+						ui.Row(ctx.Key("export-glass-dim")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 					)
 					dimCap.Children(func() {
-						ui.Text(ctx, dimLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
-							MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						internalui.SemanticTag(ctx, internalui.TagOptions{
+							Label:   dimBadge,
+							Tone:    internalui.TagNeutral,
+							Mono:    true,
+							Compact: true,
+						})
+						if dimDetail != "" {
+							ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+								FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+								MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						}
 					})
 				}
 			})
@@ -987,8 +1023,8 @@ func (c *Controller) renderSidebar(
 							darkIdx = 1
 						}
 						if picked, changed := renderExportSegmented(ctx, pal, "export-appearance", darkIdx, []segChoice{
-							{ID: "export-appearance-light", Label: theme.Tr(fmt.Sprintf("浅色 · %d", len(lightThemes)), fmt.Sprintf("Light · %d", len(lightThemes))), Enabled: true},
-							{ID: "export-appearance-dark", Label: theme.Tr(fmt.Sprintf("深色 · %d", len(darkThemes)), fmt.Sprintf("Dark · %d", len(darkThemes))), Enabled: true},
+							{ID: "export-appearance-light", Label: theme.Tr("浅色", "Light"), Badge: strconv.Itoa(len(lightThemes)), Enabled: true},
+							{ID: "export-appearance-dark", Label: theme.Tr("深色", "Dark"), Badge: strconv.Itoa(len(darkThemes)), Enabled: true},
 						}); changed {
 							c.setDarkGroup(picked == 1)
 						}
@@ -1133,6 +1169,7 @@ func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, conte
 type segChoice struct {
 	ID      string
 	Label   string
+	Badge   string
 	Enabled bool
 }
 
@@ -1143,6 +1180,7 @@ func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active
 		opts[i] = internalui.SegmentOption{
 			ID:       it.ID,
 			Label:    it.Label,
+			Badge:    it.Badge,
 			Disabled: !it.Enabled,
 		}
 	}
@@ -1467,30 +1505,30 @@ func revealLabel() string {
 	return theme.Tr("在文件管理器中显示", "Reveal in File Manager")
 }
 
-func formatDimensionLabel(f model.ExportFormat, st model.ExportTheme, pw, ph int) string {
+func formatDimensionParts(f model.ExportFormat, st model.ExportTheme, pw, ph int) (badge, detail string) {
 	switch f {
 	case model.ExportPNG:
 		if pw > 0 && ph > 0 {
-			return fmt.Sprintf("%s × %s px", fmtInt(pw), fmtInt(ph))
+			return "PNG", fmt.Sprintf("%s × %s px", fmtInt(pw), fmtInt(ph))
 		}
-		return fmt.Sprintf(theme.Tr("%g px 纸宽", "%g px page"), exportPageWidth)
+		return "PNG", fmt.Sprintf(theme.Tr("%g px 纸宽", "%g px page"), exportPageWidth)
 	case model.ExportPDF:
 		if pw > 0 && ph > 0 {
 			ptW := int(float32(pw)/exportRasterScale + 0.5)
 			ptH := int(float32(ph)/exportRasterScale + 0.5)
-			return fmt.Sprintf("PDF · %s × %s pt", fmtInt(ptW), fmtInt(ptH))
+			return "PDF", fmt.Sprintf("%s × %s pt", fmtInt(ptW), fmtInt(ptH))
 		}
-		return theme.Tr("PDF · 高清纸面", "PDF · HD Page")
+		return "PDF", theme.Tr("高清纸面", "HD Page")
 	case model.ExportDOCX:
-		return fmt.Sprintf("Word (.docx) · %s", ThemeLabel(st))
+		return "DOCX", ThemeLabel(st)
 	case model.ExportMarkdown:
-		return theme.Tr("Markdown (.md) · 纯文本", "Markdown (.md)")
+		return "MD", theme.Tr("纯文本", "Plain Text")
 	case model.ExportHTML:
-		return fmt.Sprintf("HTML (.html) · %s", ThemeLabel(st))
+		return "HTML", ThemeLabel(st)
 	case model.ExportZIP:
-		return "ZIP (.zip)"
+		return "ZIP", ""
 	default:
-		return ""
+		return "", ""
 	}
 }
 

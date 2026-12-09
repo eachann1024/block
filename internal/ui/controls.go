@@ -495,6 +495,7 @@ func accentOutlineColors(pal theme.Palette, soft, loading, hovered, pressed bool
 type SegmentOption struct {
 	ID       string
 	Label    string
+	Badge    string
 	Disabled bool
 	DotColor *ui.Color
 	Spinning bool
@@ -609,8 +610,12 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 	}
 	track.Children(func() {
 		for i, opt := range options {
+			segLabel := opt.Label
+			if opt.Badge != "" {
+				segLabel = opt.Label + " " + opt.Badge
+			}
 			item := seg.Segment(i).Height(segH).Center().Radius(segRad).
-				Disabled(opt.Disabled).Label(opt.Label)
+				Disabled(opt.Disabled).Label(segLabel)
 			if opts.FillWidth {
 				item.Grow(1).MinWidth(0)
 			} else {
@@ -676,7 +681,7 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 				if isAct || hovered || pressed {
 					col = pal.Text
 				}
-				if opt.Spinning || opt.DotColor != nil {
+				if opt.Spinning || opt.DotColor != nil || opt.Badge != "" {
 					ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
 						if opt.Spinning {
 							ui.Spinner(c).FontSize(theme.FontMeta).TextColor(pal.Accent).Label(opt.Label)
@@ -686,6 +691,9 @@ func SegmentedControlWithOptions(c *ui.Context, id string, active *int, options 
 						}
 						ui.Text(c, opt.Label).FontSize(labelSize).FixedLineHeight(labelLine).
 							FontWeight(theme.WeightControl).TextColor(col).SingleLine().Ellipsis("…")
+						if opt.Badge != "" {
+							CountTag(c, opt.Badge, isAct)
+						}
 					})
 					return
 				}

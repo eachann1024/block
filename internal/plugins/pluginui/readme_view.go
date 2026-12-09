@@ -546,13 +546,13 @@ func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
 				dur := player.Duration()
 				switch {
 				case vw > 0 && vh > 0 && dur > 0:
-					item.Meta = fmt.Sprintf("%d × %d · %s", vw, vh, bui.FormatMediaDuration(dur))
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh), bui.FormatMediaDuration(dur)}
 				case vw > 0 && vh > 0:
-					item.Meta = fmt.Sprintf("%d × %d", vw, vh)
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh)}
 				case dur > 0:
-					item.Meta = bui.FormatMediaDuration(dur)
+					item.MetaTags = []string{bui.FormatMediaDuration(dur)}
 				default:
-					item.Meta = theme.Tr("视频", "Video")
+					item.MetaTags = []string{theme.Tr("视频", "Video")}
 				}
 			} else if len(asset.Video) > 0 {
 				item.Unavailable = true
@@ -568,9 +568,9 @@ func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
 				vw, vh := asset.Animation.Size()
 				item.ImageW, item.ImageH = vw, vh
 				if vw > 0 && vh > 0 {
-					item.Meta = fmt.Sprintf("GIF · %d × %d", vw, vh)
+					item.MetaTags = []string{"GIF", fmt.Sprintf("%d × %d", vw, vh)}
 				} else {
-					item.Meta = "GIF"
+					item.MetaTags = []string{"GIF"}
 				}
 			} else {
 				item.IsImage = true
@@ -579,7 +579,7 @@ func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
 					sw, sh := ui.ImageSize(asset.Image)
 					item.ImageW, item.ImageH = int(math.Round(float64(sw))), int(math.Round(float64(sh)))
 					if item.ImageW > 0 && item.ImageH > 0 {
-						item.Meta = fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)
+						item.MetaTags = []string{fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)}
 					}
 				}
 			}

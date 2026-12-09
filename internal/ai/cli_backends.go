@@ -806,10 +806,10 @@ func (c *Controller) modelLabelLocked(kind model.BackendKind, value string) stri
 	return value
 }
 
-func (c *Controller) modelFullLabelLocked(kind model.BackendKind, value string) string {
+func (c *Controller) modelLabelPartsLocked(kind model.BackendKind, value string) (group, modelName string) {
 	value = strings.TrimSpace(value)
 	if value == "" {
-		return ""
+		return "", ""
 	}
 	for _, ch := range c.backendModels[kind] {
 		if ch.Value == value {
@@ -817,21 +817,18 @@ func (c *Controller) modelFullLabelLocked(kind model.BackendKind, value string) 
 			if lbl == "" {
 				lbl = value
 			}
-			if grp := strings.TrimSpace(ch.Group); grp != "" {
-				return grp + " · " + lbl
-			}
-			return lbl
+			return strings.TrimSpace(ch.Group), lbl
 		}
 	}
 	if kind == model.BackendBuiltin {
 		if provID, pureModel := splitProviderModelRef(value); provID != "" && pureModel != "" {
 			if pr, ok := c.providerCfg.Providers[provID]; ok {
-				return providerDisplayName(provID, pr) + " · " + pureModel
+				return providerDisplayName(provID, pr), pureModel
 			}
-			return provID + " · " + pureModel
+			return provID, pureModel
 		}
 	}
-	return value
+	return "", value
 }
 
 func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {

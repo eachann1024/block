@@ -1730,14 +1730,22 @@ func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly
 						}
 						if it.loading && lbl == "" {
 							lbl = theme.Tr("正在加载图片…", "Loading image…")
-						} else if phActive {
-							lbl = theme.Tr("点击重试 · ", "Click to retry · ") + lbl
+						}
+						if phActive {
+							appUi.SemanticTag(c, appUi.TagOptions{
+								Label:   theme.Tr("点击重试", "Click to retry"),
+								Tone:    appUi.TagAccent,
+								Pill:    true,
+								Compact: true,
+							})
 						}
 						txtCol := pal.TextSecondary
 						if phActive {
 							txtCol = pal.Text
 						}
-						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).SingleLine()
+						if lbl != "" {
+							ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+						}
 					})
 				}
 			})
@@ -2620,42 +2628,25 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 			left.Children(func() {
 				if previewable {
 					srcOpen := b.ShowSource || strings.TrimSpace(b.Code) == ""
-					lbl := theme.Tr("源码", "Source")
-					if !srcOpen {
-						lbl = theme.Tr("预览", "Preview") + " · " + theme.Tr("源码", "Source")
+					modeIdx := 0
+					if srcOpen {
+						modeIdx = 1
 					}
-					srcBtn := ui.ButtonBase(c.Key(fmt.Sprintf("cb-source-toggle-%d", id))).Height(buttonH).PaddingX(theme.Space6).
-						Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Label(lbl)
-					srcHovered := srcBtn.Hovered()
-					srcPressed := srcBtn.Pressed()
-					srcBG := ui.Transparent
-					if srcOpen || srcHovered || srcPressed {
-						srcBG = pal.Hover
-					}
+					segRad := theme.RadiusXS
 					if glassShell {
-						appUi.GlassControlSurface(srcBtn, srcHovered, srcPressed, srcOpen)
-					} else {
-						appUi.AnimateSurfaceColors(srcBtn, srcBG, ui.Transparent, false)
+						segRad = theme.RadiusPill
 					}
-					appUi.TactileCard(srcBtn, srcHovered, srcPressed, srcOpen, false)
-					srcBtn.Children(func() {
-						srcDegTarget := float32(0)
-						if srcOpen {
-							srcDegTarget = 90
-						}
-						srcDeg := srcBtn.AnimateTo("srcChev", srcDegTarget, appUi.SpringTactile)
-						rotWrap := ui.Box(c).Size(theme.IconAction, theme.IconAction).Shrink(0).Center()
-						if srcDeg != 0 {
-							rotWrap.Rotate(srcDeg)
-						}
-						rotWrap.Children(func() {
-							icons.DrawAnimated(c, icons.ChevronRight, theme.IconAction, pal.HoverIconColors(srcHovered || srcPressed), srcHovered || srcPressed)
-						})
-						ui.Text(c, theme.Tr("源码", "Source")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
-					})
-					appUi.Probe(srcBtn, fmt.Sprintf("cb-source-toggle-%d", id))
-					if srcBtn.Clicked() {
-						b.ShowSource = !b.ShowSource
+					if appUi.SegmentedControlWithOptions(c, fmt.Sprintf("cb-view-mode-%d", id), &modeIdx, []appUi.SegmentOption{
+						{ID: fmt.Sprintf("cb-preview-toggle-%d", id), Label: theme.Tr("预览", "Preview")},
+						{ID: fmt.Sprintf("cb-source-toggle-%d", id), Label: theme.Tr("源码", "Source")},
+					}, appUi.SegmentedControlOptions{
+						TrackHeight:   buttonH,
+						TrackPadding:  theme.Space2,
+						SegmentHeight: max(buttonH-2*theme.Space2, 0),
+						SegmentRadius: segRad,
+						ShellTrack:    true,
+					}) {
+						b.ShowSource = modeIdx == 1
 						if b.ShowSource && !readOnly {
 							endOff := len([]rune(b.Code))
 							s.focusedBlock = idx
@@ -4459,6 +4450,7 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 						if lbl == "" {
 							lbl = b.ImageSrc
 						}
+						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
 						if lbl == "" {
 							if imgLoading {
 								lbl = theme.Tr("正在加载图片…", "Loading image…")
@@ -4467,10 +4459,16 @@ func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFoc
 							} else {
 								lbl = theme.Tr("图片", "Image")
 							}
-						} else if isRemoteImg && !imgLoading && phActive && !readOnly {
-							lbl = theme.Tr("点击重试 · ", "Click to retry · ") + lbl
 						}
-						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol)
+						if canRetry {
+							appUi.SemanticTag(c, appUi.TagOptions{
+								Label:   theme.Tr("点击重试", "Click to retry"),
+								Tone:    appUi.TagAccent,
+								Pill:    true,
+								Compact: true,
+							})
+						}
+						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
 					})
 				}
 				if previewExpandable {

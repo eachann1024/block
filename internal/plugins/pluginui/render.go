@@ -1062,7 +1062,7 @@ func formatChannelProgressText(ap plugins.ActionProgress) string {
 	lbl, metric := channelProgressParts(ap)
 	switch {
 	case lbl != "" && metric != "":
-		return lbl + " · " + metric
+		return lbl + " " + metric
 	case lbl != "":
 		return lbl
 	default:
@@ -1163,9 +1163,7 @@ func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb 
 					}
 				})
 				if metricTag != "" {
-					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
-						bui.MetaBadge(c, metricTag)
-					})
+					bui.CountTag(c, metricTag, tone == "accent")
 				}
 			} else {
 				ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {

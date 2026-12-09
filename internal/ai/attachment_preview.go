@@ -145,9 +145,9 @@ func (c *Controller) renderAttachmentLightbox(cUI *ui.Context) {
 			item.ImageH = ih
 			item.Loading = loading
 			item.Unavailable = failed
-			item.Meta = attachmentMetaString(att, iw, ih)
+			item.MetaTags = attachmentMetaTags(att, iw, ih)
 		} else {
-			item.Meta = attachmentMetaString(att, 0, 0)
+			item.MetaTags = attachmentMetaTags(att, 0, 0)
 			if i == activeIdx && cachedTextPath == att.Path && cachedTextBody != "" {
 				item.TextPreview = cachedTextBody
 				item.TextTruncated = cachedTextTrunc
@@ -517,10 +517,10 @@ func (c *Controller) renderComposerFileChip(cUI *ui.Context, pal theme.Palette, 
 
 func (c *Controller) attachFileTooltip(cUI *ui.Context, el ui.Element, att model.Attachment, iw, ih int, failed bool, actionHint string) {
 	rows := []bui.TooltipRow{
-		{Trigger: att.Name},
-	}
-	if meta := attachmentMetaString(att, iw, ih); meta != "" {
-		rows[0].Detail = meta
+		{
+			Trigger: att.Name,
+			Chips:   attachmentMetaTags(att, iw, ih),
+		},
 	}
 	if failed {
 		rows = append(rows, bui.TooltipRow{

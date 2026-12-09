@@ -691,15 +691,27 @@ func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment
 				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
 					ui.Text(c, a.Name).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Text).
 						SingleLine().Ellipsis("…").TruncateMiddle()
-					meta := feedback.FormatBytes(a.Bytes)
-					if a.Kind == feedback.KindVideo && a.Duration > 0 {
-						meta = feedback.FormatDuration(a.Duration) + " · " + meta
-					}
 					color := pal.TextSecondary
 					if over {
 						color = pal.MenuDangerFG
 					}
-					feedbackMeta(c, meta, color)
+					if a.Kind == feedback.KindVideo && a.Duration > 0 {
+						tagTone := internalui.TagNeutral
+						if over {
+							tagTone = internalui.TagDanger
+						}
+						ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+							internalui.SemanticTag(c, internalui.TagOptions{
+								Label:   feedback.FormatDuration(a.Duration),
+								Tone:    tagTone,
+								Mono:    true,
+								Compact: true,
+							})
+							feedbackMeta(c, feedback.FormatBytes(a.Bytes), color)
+						})
+					} else {
+						feedbackMeta(c, feedback.FormatBytes(a.Bytes), color)
+					}
 				})
 			})
 		}

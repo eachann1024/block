@@ -162,12 +162,12 @@ func TestExportViewUIWithTester(t *testing.T) {
 			t.Fatalf("expected probed bounds for %q", id)
 		}
 	}
-	if !tt.HasText("导出测试文档") || !tt.HasText("· 导出预览") {
+	if !tt.HasText("导出测试文档") || !tt.HasText("导出预览") {
 		t.Fatalf("expected header title in rendered view, texts=%v", tt.Texts())
 	}
 
 	// Switch to dark themes group and pick Kraft, then back to light and pick Journal.
-	if err := tt.Click("深色 · 6"); err != nil {
+	if err := tt.Click("深色 6"); err != nil {
 		t.Fatalf("click dark group: %v", err)
 	}
 	if ctrl.ActiveStyle() != model.ExportThemeInk {
@@ -179,7 +179,7 @@ func TestExportViewUIWithTester(t *testing.T) {
 	if ctrl.ActiveStyle() != model.ExportThemeKraft {
 		t.Fatalf("expected Kraft style, got %q", ctrl.ActiveStyle())
 	}
-	if err := tt.Click("浅色 · 7"); err != nil {
+	if err := tt.Click("浅色 7"); err != nil {
 		t.Fatalf("click light group: %v", err)
 	}
 	if err := tt.Click("export-style-journal"); err != nil {

@@ -722,7 +722,7 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	label := tabTitle(path)
 	a11yLabel := label
 	if dirSuffix != "" {
-		a11yLabel = label + " · " + dirSuffix
+		a11yLabel = label + ", " + dirSuffix
 	}
 	pillPadL := float32(0)
 	if active && external {

@@ -199,26 +199,38 @@ func searchMatchCountText(n int) string {
 	return fmt.Sprintf("%d 处", n)
 }
 
-// renderSearchPreview 是右边的预览：顶上一行「在哪 · 几处」，下面整篇笔记按编辑器的样子渲染、
+// renderSearchPreview 是右边的预览：顶上一行位置与命中标签，下面整篇笔记按编辑器的样子渲染、
 // 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
 func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg ui.Color) {
 	pv := st.previewFor(hit, query)
-	info := meta.folder
-	switch {
-	case pv.lines > 0:
-		info = joinSearchMeta(info, searchMatchCountText(pv.lines))
-	case meta.titleMatch:
-		info = joinSearchMeta(info, theme.Tr("标题匹配", "Title match"))
-	}
+	hasHeader := meta.folder != "" || pv.lines > 0 || meta.titleMatch
 
 	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
 		Background(bg)
 	internalui.Probe(pane, "search-preview")
 	pane.Children(func() {
-		if info != "" {
-			ui.Text(c, info).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").FillWidth().MinWidth(0).Shrink(0).
-				Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX)
+		if hasHeader {
+			ui.Row(c).FillWidth().MinWidth(0).Shrink(0).
+				Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX).
+				Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				if meta.folder != "" {
+					ui.Text(c, meta.folder).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
+				} else {
+					ui.Box(c).Grow(1).MinWidth(0)
+				}
+				switch {
+				case pv.lines > 0:
+					internalui.CountTag(c, searchMatchCountText(pv.lines), true)
+				case meta.titleMatch:
+					internalui.SemanticTag(c, internalui.TagOptions{
+						Label:   theme.Tr("标题匹配", "Title match"),
+						Tone:    internalui.TagAccent,
+						Pill:    true,
+						Compact: true,
+					})
+				}
+			})
 		}
 		scroll := internalui.Scroll(c.Key("search-preview-scroll"), &st.previewScroll).
 			FillWidth().Grow(1).MinHeight(0).
@@ -246,14 +258,4 @@ func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteStat
 			ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 		})
 	})
-}
-
-func joinSearchMeta(a, b string) string {
-	switch {
-	case a == "":
-		return b
-	case b == "":
-		return a
-	}
-	return a + " · " + b
 }

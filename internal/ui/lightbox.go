@@ -83,6 +83,7 @@ type LightboxItem struct {
 	ID            string
 	Name          string
 	Meta          string
+	MetaTags      []string
 	IsImage       bool
 	IsVideo       bool
 	IsAnimation   bool
@@ -596,10 +597,8 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 					FontWeight(theme.WeightControl).TextColor(titleFG).
 					SingleLine().Ellipsis("…").TruncateMiddle().Shrink(1).MinWidth(0)
 
-				if item.Meta != "" {
-					ui.Text(c, item.Meta).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(mutedFG).SingleLine().Shrink(0)
+				if tags := lightboxMetaTags(item); len(tags) > 0 {
+					renderLightboxMetaTags(c, tags, glassMode, mutedFG, countBG)
 				}
 
 				if multi {
@@ -1226,7 +1225,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 								if item.IsVideo {
 									msg = theme.Tr("正在加载视频…", "Loading video…")
 								}
-								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, item.Meta,
+								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, lightboxMetaTags(item),
 									msg, true, item.IsImage || item.IsAnimation, item.IsVideo, nil)
 
 							case item.Unavailable || (item.IsImage && !item.IsAnimation && item.Image == nil) || (item.IsAnimation && item.Video == nil):
@@ -1241,14 +1240,14 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 									idxCopy := st.Index
 									onOpen = func() { cb.OnOpenURL(idxCopy) }
 								}
-								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, item.Meta,
+								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, lightboxMetaTags(item),
 									msg, false, item.IsImage || item.IsAnimation, item.IsVideo, onOpen)
 
 							case item.IsVideo && item.Video == nil:
 								if cb.OnRequestLoad != nil {
 									cb.OnRequestLoad(st.Index)
 								}
-								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, item.Meta,
+								contentEl = renderLightboxStatusCard(c, id+"-card", pal, displayName, lightboxMetaTags(item),
 									theme.Tr("正在加载视频…", "Loading video…"), true, false, true, nil)
 
 							case activeVideo:
@@ -1887,12 +1886,58 @@ func applyMediaControlColors(c *ui.Context, el ui.Element, pal theme.Palette, bg
 	glassControlFocus(el, pal, bg)
 }
 
+func lightboxMetaTags(item LightboxItem) []string {
+	if len(item.MetaTags) > 0 {
+		out := make([]string, 0, len(item.MetaTags))
+		for _, t := range item.MetaTags {
+			if s := strings.TrimSpace(t); s != "" {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	if strings.TrimSpace(item.Meta) == "" {
+		return nil
+	}
+	parts := strings.Split(item.Meta, "·")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if s := strings.TrimSpace(p); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func renderLightboxMetaTags(c *ui.Context, tags []string, glassMode bool, fg, bg ui.Color) {
+	if len(tags) == 0 {
+		return
+	}
+	rad := theme.RadiusXS
+	if glassMode {
+		rad = theme.RadiusPill
+	}
+	ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		for _, tag := range tags {
+			ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).
+				Center().Radius(rad).Background(bg).Shrink(0).Children(func() {
+				ui.Text(c, tag).
+					Font("monospace").
+					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					FontWeight(theme.WeightMono).
+					FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+					TextColor(fg).SingleLine()
+			})
+		}
+	})
+}
+
 func renderLightboxStatusCard(
 	c *ui.Context,
 	cardID string,
 	pal theme.Palette,
 	name string,
-	meta string,
+	metaTags []string,
 	message string,
 	loading bool,
 	isImage bool,
@@ -1923,10 +1968,12 @@ func renderLightboxStatusCard(
 			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
 			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(theme.EmptyActionWidth - theme.Space24*2)
-		if meta != "" {
-			ui.Text(c, meta).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine()
+		if len(metaTags) > 0 {
+			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+				for _, tag := range metaTags {
+					SemanticTag(c, TagOptions{Label: tag, Tone: TagNeutral, Mono: true, Compact: true})
+				}
+			})
 		}
 		ui.Text(c, message).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
@@ -2027,10 +2074,12 @@ func renderLightboxFileCard(
 			FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).
 			SingleLine().Ellipsis("…").TruncateMiddle().MaxWidth(max(cardW-theme.Space24*2, 1))
-		if item.Meta != "" {
-			ui.Text(c, item.Meta).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine()
+		if tags := lightboxMetaTags(item); len(tags) > 0 {
+			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+				for _, tag := range tags {
+					SemanticTag(c, TagOptions{Label: tag, Tone: TagNeutral, Mono: true, Compact: true})
+				}
+			})
 		}
 		ui.Text(c, theme.Tr("此文件暂不支持直接预览，可打开所在目录查看。", "Preview unavailable for this file type; open its folder to inspect.")).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).

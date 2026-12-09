@@ -1325,7 +1325,7 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	dlSnap.TotalBytes = 100 * 1024 * 1024
 	dlSnap.SpeedMBps = 3.1
 	renderSnap(dlSnap)
-	if !tt.HasText("42%") || !tt.HasText("42.0 MB / 100.0 MB · 3.1 MB/s · 约 19 秒") || !tt.HasText("取消下载") {
+	if !tt.HasText("42%") || !tt.HasText("42.0 MB / 100.0 MB") || !tt.HasText("3.1 MB/s") || !tt.HasText("约 19 秒") || !tt.HasText("取消下载") {
 		t.Fatalf("expected Downloading progress and cancel, texts=%v", tt.Texts())
 	}
 	if _, ok := internalui.TargetBounds("updater-source-btn"); ok {

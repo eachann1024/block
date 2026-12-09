@@ -397,71 +397,64 @@ func updateThinkTiming(chrome *streamChromeState, turnKey string, now time.Time,
 	return secs
 }
 
-func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int) (headline string, toolSummary string, toolCount int) {
+type processToolTag struct {
+	Title  string
+	Detail string
+}
+
+func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int) (headline string, toolBadge string, toolTags []processToolTag) {
 	thinkCount := 0
-	var toolParts []string
+	toolCount := 0
 	for _, st := range steps {
 		if st.Kind == model.ToolKindThink {
 			thinkCount++
 			continue
 		}
 		toolCount++
-		part := strings.TrimSpace(st.Title)
-		if p := plainInline(st.Detail, nil, false); p != "" {
-			if part != "" {
-				part += " · " + p
-			} else {
-				part = p
-			}
-		}
-		if part != "" && len(toolParts) < 4 {
-			toolParts = append(toolParts, part)
+		title := strings.TrimSpace(st.Title)
+		detail := plainInline(st.Detail, nil, false)
+		if (title != "" || detail != "") && len(toolTags) < 4 {
+			toolTags = append(toolTags, processToolTag{
+				Title:  title,
+				Detail: detail,
+			})
 		}
 	}
-	toolSummary = strings.Join(toolParts, "  ·  ")
+
+	if toolCount > 0 {
+		if !theme.IsEn() {
+			toolBadge = fmt.Sprintf("%d 次工具", toolCount)
+		} else if toolCount == 1 {
+			toolBadge = "1 tool"
+		} else {
+			toolBadge = fmt.Sprintf("%d tools", toolCount)
+		}
+	}
 
 	if outcome == "failed" {
-		return theme.Tr("执行失败", "Execution failed"), toolSummary, toolCount
+		return theme.Tr("执行失败", "Execution failed"), toolBadge, toolTags
 	}
 	if outcome == "stopped" {
-		return theme.Tr("已停止", "Stopped"), toolSummary, toolCount
+		return theme.Tr("已停止", "Stopped"), toolBadge, toolTags
 	}
 
-	toolNoun := "tool call"
-	if toolCount != 1 {
-		toolNoun = "tool calls"
-	}
 	switch {
-	case thinkCount > 0 && thinkSecs > 0 && toolCount > 0:
-		if !theme.IsEn() {
-			headline = fmt.Sprintf("思考了 %d 秒，调用了 %d 次工具", thinkSecs, toolCount)
-		} else {
-			headline = fmt.Sprintf("Thought for %ds · %d %s", thinkSecs, toolCount, toolNoun)
-		}
 	case thinkCount > 0 && thinkSecs > 0:
 		headline = fmt.Sprintf(theme.Tr("思考了 %d 秒", "Thought for %ds"), thinkSecs)
-	case thinkCount > 0 && toolCount > 0:
-		if !theme.IsEn() {
-			headline = fmt.Sprintf("已思考，调用了 %d 次工具", toolCount)
-		} else {
-			headline = fmt.Sprintf("Thought · %d %s", toolCount, toolNoun)
-		}
 	case thinkCount > 0:
 		headline = theme.Tr("已思考", "Thought")
 	case toolCount > 0:
-		if !theme.IsEn() {
-			headline = fmt.Sprintf("调用了 %d 次工具", toolCount)
-		} else {
-			headline = fmt.Sprintf("Used %d %s", toolCount, toolNoun)
-		}
+		headline = theme.Tr("已调用工具", "Used tools")
 	default:
 		if !theme.IsEn() {
 			headline = fmt.Sprintf("%d 步执行完成", len(steps))
+		} else if len(steps) == 1 {
+			headline = "1 step completed"
 		} else {
 			headline = fmt.Sprintf("%d steps completed", len(steps))
 		}
 	}
-	return headline, toolSummary, toolCount
+	return headline, toolBadge, toolTags
 }
 
 func recentThinkPreviewLines(raw string) []string {

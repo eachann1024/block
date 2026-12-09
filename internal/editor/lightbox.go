@@ -330,18 +330,18 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				dur := player.Duration()
 				switch {
 				case vw > 0 && vh > 0 && dur > 0:
-					item.Meta = fmt.Sprintf("%d × %d · %s", vw, vh, appUi.FormatMediaDuration(dur))
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh), appUi.FormatMediaDuration(dur)}
 				case vw > 0 && vh > 0:
-					item.Meta = fmt.Sprintf("%d × %d", vw, vh)
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", vw, vh)}
 				case dur > 0:
-					item.Meta = appUi.FormatMediaDuration(dur)
+					item.MetaTags = []string{appUi.FormatMediaDuration(dur)}
 				default:
-					item.Meta = theme.Tr("视频", "Video")
+					item.MetaTags = []string{theme.Tr("视频", "Video")}
 				}
 			} else {
 				item.Loading = !s.videoFailed[entry.src] && s.isVideoLoading(entry.src)
 				item.Unavailable = s.videoFailed[entry.src] || (i == activeIdx && !item.Loading)
-				item.Meta = theme.Tr("视频", "Video")
+				item.MetaTags = []string{theme.Tr("视频", "Video")}
 			}
 		} else {
 			item.IsImage = true
@@ -362,7 +362,7 @@ func (s *Session) renderMediaLightbox(c *ui.Context) {
 				item.ImageW = int(math.Round(float64(sw)))
 				item.ImageH = int(math.Round(float64(sh)))
 				if item.ImageW > 0 && item.ImageH > 0 {
-					item.Meta = fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)
+					item.MetaTags = []string{fmt.Sprintf("%d × %d", item.ImageW, item.ImageH)}
 				}
 			} else {
 				resolvable := s.canResolveImageSource(entry.src)

@@ -1410,8 +1410,8 @@ func RunAll(baseTempDir string) (*Report, error) {
 			}
 		}
 
-		// Switch to Dark · 6 -> Neon, then Light · 7 -> Journal, scroll options to toggle watermark, click export-save -> export-back
-		if err := tt.Click("深色 · 6"); err != nil {
+		// Switch to Dark 6 -> Neon, then Light 7 -> Journal, scroll options to toggle watermark, click export-save -> export-back
+		if err := tt.Click("深色 6"); err != nil {
 			return "", fmt.Errorf("click dark theme tab: %w", err)
 		}
 		if err := clickTarget(tt, "export-style-neon"); err != nil {
@@ -1420,7 +1420,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if ws.Export().ActiveStyle() != model.ExportThemeNeon {
 			return "", fmt.Errorf("expected Neon export theme, got %q", ws.Export().ActiveStyle())
 		}
-		if err := tt.Click("浅色 · 7"); err != nil {
+		if err := tt.Click("浅色 7"); err != nil {
 			return "", fmt.Errorf("click light theme tab: %w", err)
 		}
 		if err := clickTarget(tt, "export-style-journal"); err != nil {

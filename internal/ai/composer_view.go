@@ -824,7 +824,12 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						sendTip := bui.TooltipSpec{
 							Placement: bui.TooltipAbove,
 							Rows: []bui.TooltipRow{
-								{Detail: scope + " · " + dest},
+								{
+									Trigger:   theme.Tr("发送目标", "Destination"),
+									Badge:     dest,
+									BadgeTone: bui.TooltipToneAccent,
+								},
+								{Detail: scope},
 								{
 									Trigger:     "Enter",
 									TriggerTone: bui.TooltipToneAccent,
@@ -856,7 +861,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 						sendBtn := ui.ButtonBase(cUI.Key("ai-chat-send")).
 							Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
 							Radius(theme.RadiusPill).Cursor(sendCursor).Disabled(!canSend).DimDisabled(false).
-							Background(sendBG).Label(theme.Tr("发送", "Send") + " · " + scope + " · " + dest)
+							Background(sendBG).Label(theme.Tr("发送", "Send") + ", " + scope + ", " + dest)
 						bui.RichTooltip(cUI, sendBtn, sendTip)
 						if canSend {
 							if sendBtn.Hovered() {
@@ -983,7 +988,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	kind := c.selectedBackendLocked()
 	mdl := c.effectiveBackendModelLocked(kind)
 	mdlLbl := c.modelLabelLocked(kind, mdl)
-	fullLbl := c.modelFullLabelLocked(kind, mdl)
+	tipGroup, tipModel := c.modelLabelPartsLocked(kind, mdl)
 	thinking := c.backendThinkingLocked(kind)
 	open := c.deckOpen
 	fullscreen := c.fullscreen
@@ -998,11 +1003,9 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 		label = mdlLbl
 	}
 	thinkLbl := thinkingDisplayLabel(thinking)
-	tipLbl := fullLbl
-	if tipLbl == "" {
-		tipLbl = label
+	if tipModel == "" {
+		tipModel = label
 	}
-	tipText := tipLbl + " · " + thinkLbl
 
 	maxTrigW := float32(212)
 	if fullscreen {
@@ -1019,7 +1022,17 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	if !glassShell {
 		btn.Margin(0, 0, 0, -theme.Space6).MaxWidth(maxTrigW)
 	}
-	bui.Tooltip(cUI, btn, tipText)
+	bui.RichTooltip(cUI, btn, bui.TooltipSpec{
+		Placement: bui.TooltipAbove,
+		Rows: []bui.TooltipRow{
+			{
+				LeadingBadge: tipGroup,
+				Trigger:      tipModel,
+				Badge:        thinkLbl,
+				BadgeTone:    bui.TooltipToneAccent,
+			},
+		},
+	})
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
 	bg := ui.Transparent

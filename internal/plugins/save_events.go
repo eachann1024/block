@@ -398,7 +398,11 @@ func (s *Supervisor) dispatchNoteEvent(key viewKey, queueKey, relSlash string, r
 			if v.failedSaveEvents == nil {
 				v.failedSaveEvents = make(map[string]failedNoteEvent)
 			}
-			v.failedSaves[queueKey] = displayPath + " · " + err.Error()
+			errMsg := err.Error()
+			if displayPath != "" {
+				errMsg = displayPath + ": " + errMsg
+			}
+			v.failedSaves[queueKey] = errMsg
 			v.failedSaveEvents[queueKey] = failedNoteEvent{
 				event:     eventName,
 				absPath:   strings.TrimPrefix(queueKey, "dir:"),

@@ -248,6 +248,183 @@ func MetaBadge(c *ui.Context, label string) {
 	})
 }
 
+// TagTone selects the semantic colour role of a SemanticTag pill.
+type TagTone uint8
+
+const (
+	TagNeutral TagTone = iota
+	TagAccent
+	TagWarning
+	TagSuccess
+	TagDanger
+	TagOutline
+)
+
+// TagOptions configures an Ocean Paper semantic metadata tag.
+type TagOptions struct {
+	Label    string
+	Tone     TagTone
+	Mono     bool
+	Pill     bool
+	Compact  bool
+	Truncate bool
+	Leading  func(fg ui.Color)
+}
+
+// SemanticTag renders an Ocean Paper / Liquid Glass compact metadata tag that
+// replaces inline middle-dot separators across lists, headers, bars and popovers.
+func SemanticTag(c *ui.Context, opts TagOptions) ui.Element {
+	if opts.Label == "" && opts.Leading == nil {
+		return ui.Element{}
+	}
+	pal := theme.Ocean()
+	h := theme.HeightMicro
+	padX := theme.Space8
+	if opts.Compact {
+		h = theme.KeycapHeight
+		padX = theme.Space6
+	}
+	rad := theme.RadiusBadge
+	if opts.Pill {
+		rad = theme.RadiusPill
+	}
+	tag := ui.Row(c).Height(h).PaddingX(padX).Gap(theme.Space4).AlignItems(ui.Center)
+	if opts.Truncate {
+		tag.MinWidth(0).Shrink(1)
+	} else {
+		tag.Shrink(0)
+	}
+
+	fg := pal.TextSecondary
+	weight := theme.WeightControl
+	if opts.Mono {
+		weight = theme.WeightMono
+	}
+	glassMode := theme.GlassShellEnabled()
+	switch opts.Tone {
+	case TagAccent:
+		fg = pal.Accent
+		if glassMode {
+			bg := glassToneBackground(pal.Accent, false, false)
+			applyGlassControlColors(tag.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			fg = pal.GlassTextColor(fg, bg)
+		} else {
+			tag.Radius(rad).Background(pal.Accent.Alpha(0.12))
+		}
+	case TagWarning:
+		fg = pal.Warning
+		if glassMode {
+			bg := glassToneBackground(pal.Warning, false, false)
+			applyGlassControlColors(tag.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			fg = pal.GlassTextColor(fg, bg)
+		} else {
+			tag.Radius(rad).Background(pal.WarningSurface)
+		}
+	case TagSuccess:
+		fg = pal.Success
+		if glassMode {
+			bg := glassToneBackground(pal.Success, false, false)
+			applyGlassControlColors(tag.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			fg = pal.GlassTextColor(fg, bg)
+		} else {
+			tag.Radius(rad).Background(pal.SuccessSurface)
+		}
+	case TagDanger:
+		fg = pal.Danger
+		if glassMode {
+			bg := glassToneBackground(pal.Danger, false, false)
+			applyGlassControlColors(tag.Radius(theme.RadiusPill), pal, c.Preferences(), bg, ui.Transparent)
+			fg = pal.GlassTextColor(fg, bg)
+		} else {
+			tag.Radius(rad).Background(pal.DangerSurface)
+		}
+	case TagOutline:
+		fg = pal.TextSecondary
+		if glassMode {
+			g := pal.Glass(false)
+			applyGlassControlColors(tag.Radius(theme.RadiusPill), pal, c.Preferences(), g.ControlBG, g.ControlBorder)
+		} else {
+			tag.Radius(rad).Background(pal.Card).Border(1, pal.Hairline)
+		}
+	default:
+		styleMetadataBadge(c, tag, pal, rad)
+	}
+
+	tag.Children(func() {
+		if opts.Leading != nil {
+			opts.Leading(fg)
+		}
+		if opts.Label != "" {
+			txt := ui.Text(c, opts.Label).
+				FontSize(theme.FontMeta).
+				FixedLineHeight(theme.LineMeta).
+				FontWeight(weight).
+				TextColor(fg).
+				SingleLine()
+			if opts.Mono {
+				txt.Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...)
+			}
+			if opts.Truncate {
+				txt.MinWidth(0).Shrink(1).Ellipsis("…")
+			}
+		}
+	})
+	return tag
+}
+
+// CountTag renders a non-shrinking tabular-nums counter pill (e.g. "3 处", "7", "12/48").
+func CountTag(c *ui.Context, label string, accent bool) ui.Element {
+	tone := TagNeutral
+	if accent {
+		tone = TagAccent
+	}
+	return SemanticTag(c, TagOptions{
+		Label:   label,
+		Tone:    tone,
+		Mono:    true,
+		Pill:    true,
+		Compact: true,
+	})
+}
+
+// MetricChip renders a compact outlined stat chip with a bold monospace number and muted unit
+// (e.g. "18 节点", "4 任务", "2 链接").
+func MetricChip(c *ui.Context, value, unit string) ui.Element {
+	if value == "" && unit == "" {
+		return ui.Element{}
+	}
+	pal := theme.Ocean()
+	chip := ui.Row(c).Height(theme.KeycapHeight).PaddingX(theme.Space6).Gap(theme.Space4).
+		Shrink(0).AlignItems(ui.Center)
+	if theme.GlassShellEnabled() {
+		g := pal.Glass(false)
+		applyGlassControlColors(chip.Radius(theme.RadiusPill), pal, c.Preferences(), g.ControlBG, g.ControlBorder)
+	} else {
+		chip.Radius(theme.RadiusBadge).Background(pal.Card).Border(1, pal.Hairline)
+	}
+	chip.Children(func() {
+		if value != "" {
+			ui.Text(c, value).
+				Font("monospace").
+				FontSize(theme.FontMeta).
+				FixedLineHeight(theme.LineMeta).
+				FontWeight(theme.WeightTitle).
+				FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+				TextColor(pal.Text).
+				SingleLine()
+		}
+		if unit != "" {
+			ui.Text(c, unit).
+				FontSize(theme.FontMeta).
+				FixedLineHeight(theme.LineMeta).
+				FontWeight(theme.WeightRegular).
+				TextColor(pal.TextSecondary).
+				SingleLine()
+		}
+	})
+	return chip
+}
+
 func styleMetadataBadge(c *ui.Context, badge ui.Element, pal theme.Palette, solidRadius float32) ui.Element {
 	if theme.GlassShellEnabled() {
 		return applyGlassControlColors(badge.Radius(theme.RadiusPill), pal, c.Preferences(), pal.Glass(false).ListSelectedBG, ui.Transparent)

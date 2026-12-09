@@ -38,22 +38,29 @@ func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 		opts.Radius = theme.RadiusPill
 	}
 	var action func()
-	var tooltip string
+	var tooltipRows []blockui.TooltipRow
 	switch snap.Status {
 	case updater.StatusDownloading:
 		opts.Label = fmt.Sprintf("%d%%", snap.Percent)
-		tooltip = theme.Tr("正在下载更新", "Downloading update")
+		row1 := blockui.TooltipRow{
+			Trigger: theme.Tr("正在下载更新", "Downloading update"),
+		}
 		if snap.LatestVersion != "" {
-			tooltip = fmt.Sprintf(theme.Tr("正在下载 v%s", "Downloading v%s"), snap.LatestVersion)
+			row1.Trigger = theme.Tr("正在下载", "Downloading")
+			row1.Badge = "v" + snap.LatestVersion
+			row1.BadgeTone = blockui.TooltipToneAccent
+			row1.BadgeMono = true
 		}
+		tooltipRows = append(tooltipRows, row1)
 		speed, remaining := modals.UpdaterDownloadRate(snap, theme.IsEn())
-		if speed != "" {
-			tooltip += " · " + speed
+		if speed != "" || remaining != "" {
+			tooltipRows = append(tooltipRows, blockui.TooltipRow{
+				Badge:     speed,
+				BadgeMono: true,
+				Detail:    remaining,
+			})
 		}
-		if remaining != "" {
-			tooltip += " · " + remaining
-		}
-		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " · " + opts.Label
+		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " " + opts.Label
 		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
 			renderTitlebarUpdateRing(c, size, snap.Percent)
 		}
@@ -70,10 +77,10 @@ func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 		opts.Loading = true
 	}
 	btn := blockui.ActionButtonWithOptions(c, opts).Shrink(0)
-	if tooltip != "" {
+	if len(tooltipRows) > 0 {
 		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
-			Rows:      []blockui.TooltipRow{{Trigger: tooltip}},
+			Rows:      tooltipRows,
 		})
 	}
 	if btn.Clicked() && action != nil {

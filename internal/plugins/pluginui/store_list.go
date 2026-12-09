@@ -151,23 +151,24 @@ func renderStoreRow(
 	}
 }
 
-// renderStoreRowMeta: source/author · category · downloads.
+// renderStoreRowMeta renders source/author, category tag, and download count.
 func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.Color) {
 	pal := theme.Ocean()
-	dot := func() {
-		ui.Text(c, "·").FontSize(theme.FontMeta).FixedLineHeight(theme.LineSmall).
-			TextColor(pal.Placeholder).Shrink(0)
-	}
-	ui.Row(c).FillWidth().MinWidth(0).Height(theme.LineSmall).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+	catLabel := plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
+	ui.Row(c).FillWidth().MinWidth(0).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 		renderStoreSource(c, card.entry.Author, card.source, fadeBG)
-		dot()
-		ui.Text(c, plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)).FontSize(theme.FontMeta).
-			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-		dot()
-		ui.Row(c).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if catLabel != "" {
+			bui.SemanticTag(c, bui.TagOptions{
+				Label:   catLabel,
+				Tone:    bui.TagNeutral,
+				Compact: true,
+			})
+		}
+		ui.Row(c).Gap(theme.Space4).Margin(0, 0, 0, theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
 			icons.Draw(c, icons.Download, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
 			ui.Text(c, formatDownloadCount(card.downloads)).Font("monospace").FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
+				FixedLineHeight(theme.LineMeta).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+				TextColor(pal.TextSecondary).SingleLine()
 		})
 	})
 }

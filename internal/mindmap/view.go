@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -5964,7 +5965,7 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 		icCol = pal.Warning
 		bg = pal.WarningSurface
 		border = pal.Warning.Alpha(0.55)
-		hint = theme.Tr("笔记不存在 · 点击重连", "Missing · click to relink")
+		hint = theme.Tr("笔记不存在", "Missing note")
 	}
 
 	maxTipW := float32(280)
@@ -6008,6 +6009,14 @@ func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, 
 		if hint != "" {
 			ui.Text(c, hint).FontSize(theme.FontMeta).TextColor(sub).
 				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		}
+		if status == LinkStatusBroken {
+			bui.SemanticTag(c, bui.TagOptions{
+				Label:   theme.Tr("点击重连", "Click to relink"),
+				Tone:    bui.TagWarning,
+				Pill:    true,
+				Compact: true,
+			})
 		}
 	})
 }
@@ -6497,15 +6506,9 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 		bar.Children(func() {
 			left := ui.Row(c.Key("mm-src-stat-" + id)).AlignItems(ui.Center).Gap(theme.Space8).Grow(1).Shrink(1).MinWidth(0)
 			left.Children(func() {
-				statStr := fmt.Sprintf(
-					theme.Tr("%d 节点 · %d 任务 · %d 链接", "%d nodes · %d tasks · %d links"),
-					nodes, tasks, links,
-				)
-				statLabel := ui.Text(c, statStr).FontSize(theme.FontMeta).FontWeight(theme.WeightMono).
-					TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-				if glassShell {
-					statLabel.Shrink(1).MinWidth(0).Ellipsis("…")
-				}
+				bui.MetricChip(c, strconv.Itoa(nodes), theme.Tr("节点", "nodes"))
+				bui.MetricChip(c, strconv.Itoa(tasks), theme.Tr("任务", "tasks"))
+				bui.MetricChip(c, strconv.Itoa(links), theme.Tr("链接", "links"))
 				if len(issues) > 0 {
 					warnMsg := fmt.Sprintf("L%d: %s", issues[0].Line, issues[0].Message)
 					if len(issues) > 1 {
@@ -7531,6 +7534,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 		strip.Children(func() {
 			type hintItem struct {
 				keys      []string
+				dotKey    bool
 				label     string
 				highlight bool
 				divider   bool
@@ -7552,7 +7556,7 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 				if st.OutlineZoomID != 0 {
 					items = append(items, hintItem{keys: []string{"Esc"}, label: theme.Tr("返回上级", "Zoom out")})
 				} else {
-					items = append(items, hintItem{label: theme.Tr("· 点圆点聚焦", "· Click dot to zoom")})
+					items = append(items, hintItem{dotKey: true, label: theme.Tr("点圆点聚焦", "Click dot to zoom")})
 				}
 			case st.EditingID != 0:
 				items = []hintItem{
@@ -7577,6 +7581,28 @@ func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 			for i, it := range items {
 				itemRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				itemRow.Children(func() {
+					if it.dotKey {
+						dotKey := ui.Row(c).Size(theme.KeycapHeight, theme.KeycapHeight).
+							Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+						if theme.GlassShellEnabled() {
+							g := pal.Glass(false)
+							bg := g.SegmentTrackBG
+							border := g.ControlBorder
+							bw := theme.GlassBorderWidth
+							if theme.GlassUsesOpaqueSurface(c.Preferences()) {
+								bg = bg.Over(pal.Card)
+								bg.A = 255
+								border = pal.GlassOutlineOn(bg)
+								bw = theme.GlassAccessibleBorderWidth
+							}
+							dotKey.Radius(theme.RadiusSM).Background(bg).Border(bw, border)
+						} else {
+							dotKey.Radius(theme.RadiusXS).Background(pal.Shell)
+						}
+						dotKey.Children(func() {
+							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent)
+						})
+					}
 					for _, key := range it.keys {
 						if it.highlight {
 							bui.KeycapWithOptions(c, key, bui.KeycapOptions{Accent: true})

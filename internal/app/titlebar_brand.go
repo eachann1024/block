@@ -23,18 +23,23 @@ func renderBrandMark(c *ui.Context, p TitlebarProps) {
 	open := p.MenuState != nil && p.MenuState.BrandMenuOpen
 	versionLabel := brandVersionLabel(p)
 	a11yLabel := versionLabel
-	rows := []blockui.TooltipRow{{Trigger: versionLabel}}
+	firstRow := blockui.TooltipRow{Trigger: "Block"}
+	if p.AppVersion != "" {
+		firstRow.Badge = "v" + p.AppVersion
+		firstRow.BadgeMono = true
+	}
+	rows := []blockui.TooltipRow{firstRow}
 	switch {
 	case p.HasUpdate:
 		status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
-		a11yLabel = versionLabel + " · " + status
+		a11yLabel = versionLabel + ", " + status
 		rows = append(rows, blockui.TooltipRow{
 			Trigger:     status,
 			TriggerTone: blockui.TooltipToneAccent,
 		})
 	case p.UpdateChecking:
 		checking := theme.Tr("正在检查更新…", "Checking for updates…")
-		a11yLabel = versionLabel + " · " + checking
+		a11yLabel = versionLabel + ", " + checking
 		rows = append(rows, blockui.TooltipRow{
 			Detail: checking,
 		})
@@ -115,7 +120,7 @@ func brandVersionLabel(p TitlebarProps) string {
 	if p.AppVersion == "" {
 		return "Block"
 	}
-	return "Block · v" + p.AppVersion
+	return "Block v" + p.AppVersion
 }
 
 // buildBrandMenuItems lists where the app comes from and how to keep it current.
