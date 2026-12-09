@@ -81,18 +81,40 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 					header.Background(pal.Paper)
 				}
 				header.Children(func() {
+					viewingLog := w.modals.IsFeedbackViewingLog()
+					title := theme.Tr("反馈", "Feedback")
+					if viewingLog {
+						if w.modals.IsFeedbackLogIncluded() {
+							title = theme.Tr("将要发送的日志", "Log to be sent")
+						} else {
+							title = theme.Tr("诊断日志", "Diagnostic log")
+						}
+					}
 					titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
 					if glassShell {
 						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
 					}
-					ui.Text(c, theme.Tr("反馈", "Feedback")).FontSize(titleSize).FixedLineHeight(titleLine).
-						FontWeight(titleWeight).TextColor(titleColor).SingleLine().Shrink(1).MinWidth(0)
+					ui.Text(c, title).FontSize(titleSize).FixedLineHeight(titleLine).
+						FontWeight(titleWeight).TextColor(titleColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					ui.Spacer(c)
 					btnSize, btnRad := float32(0), float32(0)
 					if glassShell {
 						btnSize, btnRad = theme.GlassCapsuleBtnSize, theme.RadiusPill
 					}
-					renderClose := func() {
+					renderAction := func() {
+						if viewingLog {
+							backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+								ID:      "feedback-log-back",
+								Label:   theme.Tr("返回反馈", "Back to feedback"),
+								Tooltip: theme.Tr("返回", "Back"),
+								Size:    btnSize,
+								Radius:  btnRad,
+							})
+							if backBtn.Clicked() {
+								w.modals.CloseFeedbackLog()
+							}
+							return
+						}
 						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 							ID:      "feedback-panel-close",
 							Label:   theme.Tr("关闭反馈", "Close feedback"),
@@ -107,9 +129,9 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 					if glassShell {
 						blockui.GlassCapsuleSurface(
 							ui.Row(c.Key("feedback-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
-						).Children(renderClose)
+						).Children(renderAction)
 					} else {
-						renderClose()
+						renderAction()
 					}
 				})
 				padTop := float32(0)

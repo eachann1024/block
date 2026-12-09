@@ -544,32 +544,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 
 			full := len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments
 			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				hasLog := len(fb.log.Lines) > 0
-				logOn := fb.includeLog && hasLog
-				logIcon := icons.ShieldCheck
-				if logOn {
-					logIcon = icons.Check
-				}
-				if feedbackComposerChip(c, "feedback-log-check", logIcon, theme.Tr("附带日志", "Attach log"), logOn, !hasLog) {
-					fb.includeLog = !fb.includeLog
-				}
 				ui.Spacer(c)
-				if hasLog {
-					view := internalui.IconButton(c, icons.Eye, internalui.IconButtonOptions{
-						ID:           "feedback-log-view",
-						Label:        theme.Tr("查看将要发送的日志", "View the log that will be sent"),
-						Tooltip:      theme.Tr("查看日志", "View log"),
-						TooltipAbove: true,
-						Size:         theme.AIComposerActionSize,
-						IconSize:     theme.IconInline,
-					})
-					if glass {
-						internalui.GlassControlSurface(view, view.Hovered(), view.Pressed(), false)
-					}
-					if view.Clicked() {
-						fb.view = feedbackViewLog
-					}
-				}
 				attach := internalui.IconButton(c, icons.Paperclip, internalui.IconButtonOptions{
 					ID:           "feedback-add-file",
 					Label:        theme.Tr("添加图片或文件", "Add images or files"),
@@ -607,47 +582,88 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				}
 			})
 		})
+
+		m.renderFeedbackLogStrip(c)
 	})
 }
 
-// feedbackComposerChip is a compact icon+label button styled like the AI
-// composer's model chip; on marks a toggled-on state.
-func feedbackComposerChip(c *ui.Context, key string, ic icons.Icon, label string, on, disabled bool) bool {
+// renderFeedbackLogStrip pairs the privacy commitment, direct log inspection
+// link with exact size, and an explicit switch right below the composer so
+// users know what is masked and can inspect every line before sending.
+func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 	pal := theme.Ocean()
-	ais := pal.AISurface()
-	glass := theme.GlassShellEnabled()
-	btn := ui.ButtonBase(c.Key(key)).Height(theme.AIComposerActionSize).PaddingX(theme.Space8).Gap(theme.Space4).
-		Shrink(0).AlignItems(ui.Center).Radius(theme.RadiusMD).Label(label).Disabled(disabled)
-	if !disabled {
-		btn.Cursor(ui.CursorPointer)
-	}
-	hovered, pressed := !disabled && btn.Hovered(), !disabled && btn.Pressed()
-	if glass {
-		internalui.GlassControlSurface(btn, hovered, pressed, on)
-	} else {
+	fb := &m.fb
+	hasLog := len(fb.log.Lines) > 0
+	logOn := fb.includeLog && hasLog
+
+	ui.Row(c.Key("feedback-log-strip")).FillWidth().MinWidth(0).Padding(0, theme.Space4, 0, theme.Space2).
+		Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+		btn := ui.ButtonBase(c.Key("feedback-log-view")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
+			Padding(0, theme.Space6, 0, theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+			Radius(theme.RadiusSM).Disabled(!hasLog).DimDisabled(false).
+			Label(theme.Tr("查看将要发送的日志", "View the log that will be sent"))
+		if hasLog {
+			btn.Cursor(ui.CursorPointer)
+		}
+		hovered, pressed := hasLog && btn.Hovered(), hasLog && btn.Pressed()
 		bg := ui.Transparent
-		switch {
-		case on:
-			bg = ais.TintedSelectedBG
-		case pressed:
-			bg = ais.SelectedBG
-		case hovered:
-			bg = ais.HoverBG
+		if pressed {
+			bg = pal.Selected
+		} else if hovered {
+			bg = pal.Hover
 		}
 		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	}
-	internalui.TactileCard(btn, hovered, pressed, false, disabled)
-	internalui.Probe(btn, key)
-	internalui.TrackClick(btn, key, disabled)
-	fg := pal.TextSecondary
-	if on {
-		fg = pal.Accent
-	}
-	btn.Children(func() {
-		icons.Draw(c, ic, theme.IconMicro, pal.MonoIconColors(fg))
-		ui.Text(c, label).FontSize(theme.FontSmall).TextColor(fg).SingleLine()
+		internalui.Probe(btn, "feedback-log-view")
+		internalui.TrackClick(btn, "feedback-log-view", !hasLog)
+		if hasLog {
+			internalui.RichTooltip(c, btn, internalui.TooltipSpec{
+				Placement: internalui.TooltipAbove,
+				Rows: []internalui.TooltipRow{{
+					Trigger: theme.Tr("点击查看将要发送的日志", "Inspect the log before sending"),
+					Detail: theme.Tr("用户名、路径、标题、密钥与邮箱均已打码，从不含笔记正文、AI 对话与剪贴板。",
+						"Names, paths, titles, keys and emails are masked. Never includes note text, AI chats or clipboard."),
+				}},
+			})
+		}
+		iconFG, labelFG := pal.TextSecondary, pal.TextSecondary
+		if logOn {
+			iconFG, labelFG = pal.Accent, pal.Text
+		}
+		viewFG := pal.TextSecondary
+		if hovered {
+			viewFG = pal.Text
+		}
+		btn.Children(func() {
+			icons.Draw(c, icons.ShieldCheck, theme.IconInline, pal.DuoIconColors(iconFG))
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, theme.Tr("附带脱敏日志", "Masked log")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					FontWeight(theme.WeightControl).TextColor(labelFG).SingleLine().Shrink(0)
+				ui.Text(c, theme.Tr("· 不含笔记", "· No notes")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			})
+			if hasLog {
+				ui.Row(c).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, theme.Tr("查看 ", "View ")+feedback.FormatBytes(fb.log.Bytes())).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+						TextColor(viewFG).SingleLine()
+					icons.Draw(c, icons.ChevronRight, theme.IconMicro, pal.MonoIconColors(viewFG))
+				})
+			}
+		})
+		if btn.Clicked() && hasLog {
+			fb.view = feedbackViewLog
+		}
+		internalui.SwitchWithOptions(c, internalui.SwitchOptions{
+			ID:       "feedback-log-check",
+			Label:    theme.Tr("附带脱敏日志", "Attach masked log"),
+			Value:    &fb.includeLog,
+			Size:     internalui.SwitchCompact,
+			Disabled: !hasLog,
+		})
 	})
-	return btn.Clicked() && !disabled
 }
 
 func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment) {
@@ -742,24 +758,31 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 		pad = theme.GlassShellPad
 	}
 	ui.Column(c.Key("feedback-logview")).FillWidth().Grow(1).MinHeight(0).
-		Padding(padTop+theme.Space4, pad, pad, pad).Gap(theme.Space12).
+		Padding(padTop+theme.Space4, pad, pad, pad).Gap(theme.Space10).
 		Transition(internalui.SurfaceStageTransition()).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-			back := internalui.IconButton(c, icons.ArrowLeft, internalui.IconButtonOptions{
-				ID:    "feedback-log-back",
-				Label: theme.Tr("返回", "Back"),
+		privacy := ui.Row(c.Key("feedback-log-privacy")).FillWidth().MinWidth(0).
+			Padding(theme.Space10, theme.Space12).Gap(theme.Space10).AlignItems(ui.Start).
+			Radius(theme.RadiusMD)
+		if theme.GlassShellEnabled() {
+			privacy.Background(pal.Hover)
+		} else {
+			privacy.Background(pal.HintBand).Border(1, pal.Hairline)
+		}
+		privacy.Children(func() {
+			ui.Box(c).Padding(theme.Space2, 0, 0, 0).Shrink(0).Children(func() {
+				icons.Draw(c, icons.ShieldCheck, theme.IconRow, pal.DuoIconColors(pal.Accent))
 			})
-			if back.Clicked() {
-				fb.view = feedbackViewForm
-			}
-			ui.Text(c, theme.Tr("将要发送的日志", "The log that will be sent")).FontSize(theme.FontBody).
-				FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).
-				SingleLine().Grow(1).MinWidth(0)
-			feedbackMeta(c, feedback.FormatBytes(fb.log.Bytes()), pal.TextSecondary)
+			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+				ui.Text(c, theme.Tr("不含笔记正文、AI 对话与剪贴板内容",
+					"Never includes note text, AI chats, or clipboard")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					FontWeight(theme.WeightControl).TextColor(pal.Text).FillWidth().MinWidth(0)
+				ui.Text(c, theme.Tr("用户名、路径、标题、密钥、邮箱与网址已替换为打码标签，以下就是将要发送的全部内容。",
+					"User names, paths, titles, keys, emails, and URLs are replaced with mask tags. Everything below is all that will be sent.")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+			})
 		})
-		ui.Text(c, theme.Tr("用户名、路径、笔记标题、密钥、邮箱和网址在写入日志时就已打码。日志只记你按过哪些按钮和快捷键，笔记正文、AI 对话和剪贴板内容从不写入。",
-			"User names, paths, note titles, keys, emails and URLs are masked when the log is written. It records which buttons and shortcuts you used; note text, AI conversations and clipboard contents are never written to it.")).
-			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
 			Grow(1).MinHeight(0).Padding(theme.Space8, theme.Space10)
 		if theme.GlassShellEnabled() {
@@ -772,7 +795,22 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 				feedbackLogLine(c, line)
 			}
 		})
-		ui.Row(c).FillWidth().Justify(ui.End).Children(func() {
+		ui.Row(c.Key("feedback-log-footer")).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				internalui.SwitchWithOptions(c, internalui.SwitchOptions{
+					ID:    "feedback-log-include",
+					Label: theme.Tr("随反馈附带", "Include with report"),
+					Value: &fb.includeLog,
+					Size:  internalui.SwitchCompact,
+				})
+				toggleLabel := theme.Tr("随反馈附带", "Include with report")
+				if !fb.includeLog {
+					toggleLabel = theme.Tr("暂不附带", "Not included")
+				}
+				ui.Text(c, toggleLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+				feedbackMeta(c, feedback.FormatBytes(fb.log.Bytes()), pal.Placeholder)
+			})
 			copied := time.Since(fb.copiedAt) < 1500*time.Millisecond
 			label, glyph := theme.Tr("复制", "Copy"), icons.Copy
 			if copied {

@@ -287,6 +287,28 @@ func (m *Manager) IsFeedbackOpen() bool {
 	return m.feedbackOpen
 }
 
+// IsFeedbackViewingLog reports whether the feedback panel is showing the
+// diagnostic log preview subview.
+func (m *Manager) IsFeedbackViewingLog() bool {
+	return m.feedbackOpen && m.fb.view == feedbackViewLog
+}
+
+// IsFeedbackLogIncluded reports whether the next report will attach the
+// diagnostic log.
+func (m *Manager) IsFeedbackLogIncluded() bool {
+	return m.feedbackLogAttached()
+}
+
+// CloseFeedbackLog leaves the diagnostic log preview and returns to the
+// feedback chat view.
+func (m *Manager) CloseFeedbackLog() {
+	if m.fb.view == feedbackViewForm {
+		return
+	}
+	m.fb.view = feedbackViewForm
+	m.requestRedraw()
+}
+
 func normalizeFeedbackCat(raw string) string {
 	switch raw {
 	case "idea", "other":
@@ -736,11 +758,38 @@ func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 	})
 }
 
+func feedbackLogSectionTitle(raw string) string {
+	switch {
+	case raw == "environment":
+		return theme.Tr("运行环境", "Environment")
+	case raw == "earlier runs, problems only":
+		return theme.Tr("早先运行的异常记录", "Earlier runs, problems only")
+	case raw == "previous run, crashed":
+		return theme.Tr("上次运行（发生崩溃）", "Previous run (crashed)")
+	case raw == "previous run, last steps":
+		return theme.Tr("上次运行的最后步骤", "Previous run, last steps")
+	case strings.HasPrefix(raw, "this run, started "):
+		return theme.Tr("本次运行，始于 ", "This run, started ") + strings.TrimPrefix(raw, "this run, started ")
+	case strings.HasPrefix(raw, "previous run, started "):
+		rest := strings.TrimPrefix(raw, "previous run, started ")
+		if strings.HasSuffix(rest, ", crashed") {
+			rest = strings.TrimSuffix(rest, ", crashed") + theme.Tr("（发生崩溃）", " (crashed)")
+		}
+		return theme.Tr("上次运行，始于 ", "Previous run, started ") + rest
+	case raw == "this run":
+		return theme.Tr("本次运行", "This run")
+	case raw == "previous run":
+		return theme.Tr("上次运行", "Previous run")
+	default:
+		return raw
+	}
+}
+
 // feedbackLogLine draws one masked log line with its mask tags highlighted.
 func feedbackLogLine(c *ui.Context, line files.DiagnosticLine) {
 	pal := theme.Ocean()
 	if line.IsHeading() {
-		ui.Text(c, line.Message).FontSize(theme.FontMeta).FixedLineHeight(theme.LineSmall).
+		ui.Text(c, feedbackLogSectionTitle(line.Message)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 			FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").
 			FillWidth().MinWidth(0).Shrink(0).Margin(theme.Space6, 0, theme.Space2, 0)
 		return
