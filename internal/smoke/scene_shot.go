@@ -741,7 +741,7 @@ func inspectProbeBounds(targets map[string]ui.Rect, viewW, viewH int) []ProbeAno
 
 func isAIChatScrollChild(id string) bool {
 	switch id {
-	case "ai-user-message", "ai-assistant-message", "ai-process-card", "ai-process-toggle", "ai-process-steps", "ai-process-live":
+	case "ai-user-message", "ai-assistant-message", "ai-process-card", "ai-process-toggle", "ai-process-steps", "ai-process-live", "ai-process-trail":
 		return true
 	}
 	return strings.HasPrefix(id, "ai-process-tool-")

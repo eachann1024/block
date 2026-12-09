@@ -402,7 +402,7 @@ type processToolTag struct {
 	Detail string
 }
 
-func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int) (headline string, toolBadge string, toolTags []processToolTag) {
+func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs int) (headline string, toolTags []processToolTag) {
 	thinkCount := 0
 	toolCount := 0
 	for _, st := range steps {
@@ -421,30 +421,43 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 		}
 	}
 
+	toolSuffix := ""
 	if toolCount > 0 {
 		if !theme.IsEn() {
-			toolBadge = fmt.Sprintf("%d 次工具", toolCount)
+			toolSuffix = fmt.Sprintf("%d 次工具", toolCount)
 		} else if toolCount == 1 {
-			toolBadge = "1 tool"
+			toolSuffix = "1 tool"
 		} else {
-			toolBadge = fmt.Sprintf("%d tools", toolCount)
+			toolSuffix = fmt.Sprintf("%d tools", toolCount)
 		}
+	}
+	appendTools := func(base string) string {
+		if toolSuffix == "" {
+			return base
+		}
+		return base + " · " + toolSuffix
 	}
 
 	if outcome == "failed" {
-		return theme.Tr("执行失败", "Execution failed"), toolBadge, toolTags
+		return appendTools(theme.Tr("执行失败", "Execution failed")), toolTags
 	}
 	if outcome == "stopped" {
-		return theme.Tr("已停止", "Stopped"), toolBadge, toolTags
+		return appendTools(theme.Tr("已停止", "Stopped")), toolTags
 	}
 
 	switch {
 	case thinkCount > 0 && thinkSecs > 0:
-		headline = fmt.Sprintf(theme.Tr("思考了 %d 秒", "Thought for %ds"), thinkSecs)
+		headline = appendTools(fmt.Sprintf(theme.Tr("思考了 %d 秒", "Thought for %ds"), thinkSecs))
 	case thinkCount > 0:
-		headline = theme.Tr("已思考", "Thought")
+		headline = appendTools(theme.Tr("已思考", "Thought"))
 	case toolCount > 0:
-		headline = theme.Tr("已调用工具", "Used tools")
+		if !theme.IsEn() {
+			headline = fmt.Sprintf("%d 次工具调用", toolCount)
+		} else if toolCount == 1 {
+			headline = "1 tool call"
+		} else {
+			headline = fmt.Sprintf("%d tool calls", toolCount)
+		}
 	default:
 		if !theme.IsEn() {
 			headline = fmt.Sprintf("%d 步执行完成", len(steps))
@@ -454,7 +467,7 @@ func formatProcessHeadline(steps []model.ProcessStep, outcome string, thinkSecs 
 			headline = fmt.Sprintf("%d steps completed", len(steps))
 		}
 	}
-	return headline, toolBadge, toolTags
+	return headline, toolTags
 }
 
 func recentThinkPreviewLines(raw string) []string {
@@ -479,41 +492,46 @@ func recentThinkPreviewLines(raw string) []string {
 	return nonEmpty
 }
 
-func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, preview string) {
-	slot := ui.Column(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Gap(theme.Space4)
+func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, preview string, thinkSecs int) {
+	renderThinkingLiveInner(cUI, pal, turnKey, preview, thinkSecs, false)
+}
+
+func renderThinkingLiveInner(cUI *ui.Context, pal theme.Palette, turnKey string, preview string, thinkSecs int, inRail bool) {
+	slot := ui.Column(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Gap(theme.Space2)
 	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
-		ui.Row(cUI.Key("ai-process-live-think-hdr-" + turnKey)).FillWidth().Height(theme.HeightCompact).
-			PaddingX(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
+		hdr := ui.Row(cUI.Key("ai-process-live-think-hdr-" + turnKey)).FillWidth().Height(theme.HeightCompact).
+			Gap(theme.Space8).AlignItems(ui.Center)
+		if inRail {
+			hdr.PaddingX(theme.Space6)
+		} else {
+			hdr.PaddingX(0)
+		}
+		hdr.Children(func() {
+			bui.ThinkOrbitLoader(cUI, theme.IconInline, pal.TextSecondary)
 			bui.ShimmerText(cUI, theme.Tr("正在思考…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
+			if thinkSecs > 0 {
+				ui.Text(cUI, fmt.Sprintf("%ds", thinkSecs)).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.Placeholder).SingleLine().Shrink(0)
+			}
 		})
 		if lines := recentThinkPreviewLines(preview); len(lines) > 0 {
-			prevBox := ui.Column(cUI.Key("ai-process-live-think-preview-"+turnKey)).FillWidth().
-				Padding(0, theme.Space8, 0, theme.Space24+theme.Space4).Gap(theme.Space2).Clip()
-			fadeBG := pal.Paper
-			if theme.GlassShellEnabled() {
-				fadeBG = pal.Glass(false).SettingsCardBG
+			prevBox := ui.Column(cUI.Key("ai-process-live-think-preview-" + turnKey)).
+				AlignSelf(ui.Stretch).MinWidth(0).Gap(theme.Space2).Clip()
+			if inRail {
+				prevBox.Padding(0, theme.Space8, theme.Space2, theme.Space24+theme.Space4)
+			} else {
+				prevBox.Margin(0, 0, 0, theme.Space6).
+					BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+					Padding(theme.Space2, 0, theme.Space2, theme.Space12+theme.Space2)
 			}
-			prevBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if r.W <= 0 || r.H <= 0 {
-					return
-				}
-				const fadeW float32 = 48
-				w := min(fadeW, r.W)
-				fadeRect := ui.Rect{X: r.X + r.W - w, Y: r.Y, W: w, H: r.H}
-				p.FillGradient(fadeRect, ui.LinearGradient{
-					Angle: 90,
-					From:  fadeBG.Alpha(0),
-					To:    fadeBG,
-				}, 0)
-			})
 			prevBox.Children(func() {
 				for i, ln := range lines {
 					ui.Text(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
-						FontSize(theme.FontMeta).LineHeight(1.45).
-						TextColor(pal.TextSecondary.Alpha(0.75)).
-						FillWidth().SingleLine()
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary.Alpha(0.78)).
+						FillWidth().SingleLine().Ellipsis("…")
 				}
 			})
 		}

@@ -170,6 +170,10 @@ const (
 	ToolWrite        Icon = "tool-write"
 	ToolRun          Icon = "tool-run"
 	ToolRead         Icon = "tool-read"
+	ToolThinkDot     Icon = "tool-think-dot"
+	ToolWeb          Icon = "tool-web"
+	ToolTerminal     Icon = "tool-terminal"
+	ToolSkill        Icon = "tool-skill"
 	Upload           Icon = "upload"
 	Eye              Icon = "eye"
 	EyeOff           Icon = "eye-off"
@@ -457,6 +461,25 @@ func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.E
 		}
 		if colors.Accent.A > 0 && layers.accent != nil {
 			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
+		}
+	})
+	return root
+}
+
+// DrawStroke renders only the line and accent SVG layers of an icon in a single tint,
+// skipping fill, shade, and detail layers for clean monochrome stroke glyphs.
+func DrawStroke(c *ui.Context, glyph Icon, size float32, tint ui.Color) ui.Element {
+	if size <= 0 {
+		return ui.Box(c).Size(0, 0).Shrink(0)
+	}
+	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
+	root := ui.Box(c).Size(size, size).Shrink(0)
+	root.Children(func() {
+		if tint.A > 0 && layers.line != nil {
+			ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
+		}
+		if tint.A > 0 && layers.accent != nil {
+			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
 		}
 	})
 	return root

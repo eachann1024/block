@@ -1255,7 +1255,6 @@ func collectTurnSources(turn []model.ChatMessage) []model.SourceNote {
 
 func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, chrome *streamChromeState) bool {
 	c.mu.RLock()
-	// 执行中只显示最新一步和已完成步骤的图标轨迹，完整列表按用户点开状态展示。
 	expanded := c.expandedProcess[turnKey]
 	c.mu.RUnlock()
 	localScroll := false
@@ -1264,80 +1263,124 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	activelyThinking := processLive && (strings.TrimSpace(partialThink) != "" ||
 		(len(steps) > 0 && steps[len(steps)-1].Kind == model.ToolKindThink && steps[len(steps)-1].ID != "streaming" && !steps[len(steps)-1].Done))
 	thinkSecs := updateThinkTiming(chrome, turnKey, cUI.Now(), activelyThinking)
-	headline, toolBadge, toolTags := formatProcessHeadline(steps, outcome, thinkSecs)
+	headline, toolTags := formatProcessHeadline(steps, outcome, thinkSecs)
 
-	ais := pal.AISurface()
-	glassShell := theme.GlassShellEnabled()
-	card := ui.Column(cUI.Key("ai-process-card-" + turnKey)).FillWidth().Gap(theme.Space6).
-		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
-	if glassShell {
-		bui.GroupCardSurface(card).Padding(theme.Space4)
+	liveThinkPreview := partialThink
+	if activelyThinking && strings.TrimSpace(liveThinkPreview) == "" && len(steps) > 0 {
+		last := steps[len(steps)-1]
+		if last.Kind == model.ToolKindThink && !last.Done {
+			liveThinkPreview = last.Detail
+		}
 	}
+
+	finishedCount := len(steps)
+	if processLive {
+		if activelyThinking {
+			if len(steps) > 0 {
+				last := steps[len(steps)-1]
+				if !last.Done && (last.Kind == model.ToolKindThink || last.ID == "streaming") {
+					finishedCount = len(steps) - 1
+				}
+			}
+		} else if len(steps) > 0 {
+			finishedCount = len(steps) - 1
+		}
+	}
+	liveExpanded := processLive && expanded && finishedCount > 0
+
+	card := ui.Column(cUI.Key("ai-process-card-" + turnKey)).FillWidth().Gap(theme.Space2).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
 	bui.Probe(card, "ai-process-card")
 	bui.RevealOnExpand(card, expanded)
 
 	card.Children(func() {
 		if processLive {
-			if activelyThinking {
-				renderThinkingLive(cUI, pal, turnKey, partialThink)
-			} else if c.renderProcessLive(cUI, pal, turnKey, steps, expanded) {
+			if liveExpanded {
+				if c.renderProcessTrailButton(cUI, pal, turnKey, finishedCount, true) {
+					localScroll = true
+				}
+			} else if activelyThinking {
+				if finishedCount > 0 {
+					ui.Column(cUI.Key("ai-process-live-think-group-" + turnKey)).FillWidth().Gap(0).Children(func() {
+						renderThinkingLive(cUI, pal, turnKey, liveThinkPreview, thinkSecs)
+						trailRail := ui.Column(cUI.Key("ai-process-trail-rail-"+turnKey)).
+							AlignSelf(ui.Stretch).MinWidth(0).
+							Margin(0, 0, 0, theme.Space6).
+							BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+							Padding(theme.Space2, 0, theme.Space2, theme.Space8)
+						trailRail.Children(func() {
+							if c.renderProcessTrailButton(cUI, pal, turnKey, finishedCount, false) {
+								localScroll = true
+							}
+						})
+					})
+				} else {
+					renderThinkingLive(cUI, pal, turnKey, liveThinkPreview, thinkSecs)
+				}
+			} else if c.renderProcessLive(cUI, pal, turnKey, steps, false) {
 				localScroll = true
 			}
 		} else {
-			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-" + turnKey)).FillWidth().MinHeight(28).
-				PaddingX(0).Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(headline)
-			if glassShell {
-				toggleBtn.PaddingX(theme.Space8).Radius(theme.RadiusListG)
-				tipRows := []bui.TooltipRow{
-					{
-						Trigger:   headline,
-						Badge:     toolBadge,
-						BadgeMono: true,
-					},
-				}
-				if len(toolTags) > 0 {
-					chips := make([]string, 0, len(toolTags))
-					for _, tg := range toolTags {
-						lbl := tg.Title
-						if lbl == "" {
-							lbl = tg.Detail
-						}
-						if lbl != "" {
-							chips = append(chips, lbl)
-						}
+			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-"+turnKey)).
+				AlignSelf(ui.Start).MaxWidthPercent(100).MinHeight(theme.HeightCompact).
+				Padding(0, theme.Space6, 0, 0).Gap(theme.Space6).
+				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(headline)
+			active := toggleBtn.Hovered() || toggleBtn.Pressed()
+			bg := ui.Transparent
+			if active {
+				bg = pal.Hover
+			}
+			bui.AnimateSurfaceColors(toggleBtn, bg, ui.Transparent, true)
+			if !expanded && len(toolTags) > 0 {
+				chips := make([]string, 0, len(toolTags))
+				for _, tg := range toolTags {
+					lbl := tg.Title
+					if lbl == "" {
+						lbl = tg.Detail
 					}
-					if len(chips) > 0 {
-						tipRows = append(tipRows, bui.TooltipRow{Chips: chips})
+					if lbl != "" {
+						chips = append(chips, lbl)
 					}
 				}
-				bui.RichTooltip(cUI, toggleBtn, bui.TooltipSpec{
-					Placement: bui.TooltipAbove,
-					Rows:      tipRows,
-				})
-				if toggleBtn.Hovered() || toggleBtn.Pressed() {
-					toggleBtn.Background(pal.Hover)
+				if len(chips) > 0 {
+					bui.RichTooltip(cUI, toggleBtn, bui.TooltipSpec{
+						Placement: bui.TooltipAbove,
+						Rows: []bui.TooltipRow{
+							{Trigger: headline},
+							{Chips: chips},
+						},
+					})
 				}
 			}
 			bui.Probe(toggleBtn, "ai-process-toggle")
 			toggleBtn.Children(func() {
+				leadGlyph := icons.ToolThinkDot
+				leadCol := pal.TextSecondary
+				if outcome == "failed" {
+					leadGlyph = icons.Close
+					leadCol = pal.Danger
+				} else if active {
+					leadCol = pal.Text
+				}
+				icons.DrawStroke(cUI, leadGlyph, theme.IconInline, leadCol)
+
+				textCol := pal.TextSecondary
+				if active {
+					textCol = pal.Text
+				}
+				ui.Text(cUI.Key("ai-process-headline-"+turnKey), headline).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(textCol).
+					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+
 				chev := icons.ChevronRight
 				if expanded {
 					chev = icons.ChevronDown
 				}
-				chevActive := toggleBtn.Hovered() || toggleBtn.Pressed()
-				label := ui.Text(cUI.Key("ai-process-headline-"+turnKey), headline).
-					FontSize(theme.FontBody).TextColor(pal.TextSecondary).
-					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
-				if glassShell {
-					label.FixedLineHeight(theme.LineBody)
+				chevCol := pal.Placeholder
+				if active {
+					chevCol = pal.TextSecondary
 				}
-				if toolBadge != "" {
-					bui.CountTag(cUI, toolBadge, false)
-				}
-				if glassShell {
-					ui.Box(cUI).Grow(1)
-				}
-				icons.DrawAnimated(cUI, chev, theme.IconMicro, pal.HoverIconColors(chevActive), chevActive).Shrink(0)
+				icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
 			})
 			if toggleBtn.Clicked() {
 				c.mu.Lock()
@@ -1352,214 +1395,59 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 					localScroll = true
 				}
 			}
-			if !expanded && len(toolTags) > 0 {
-				tagsRow := ui.Row(cUI.Key("ai-process-tool-tags-" + turnKey)).FillWidth().MinWidth(0).Wrap().Gap(theme.Space6)
-				if glassShell {
-					tagsRow.PaddingX(theme.Space8)
-				}
-				tagsRow.Children(func() {
-					for _, tg := range toolTags {
-						tag := tg
-						opts := bui.TagOptions{
-							Tone:     bui.TagOutline,
-							Compact:  true,
-							Truncate: true,
-						}
-						if tag.Title != "" && tag.Detail != "" {
-							opts.Label = tag.Detail
-							opts.Leading = func(_ ui.Color) {
-								ui.Text(cUI, tag.Title).
-									FontSize(theme.FontMeta).
-									FixedLineHeight(theme.LineMeta).
-									FontWeight(theme.WeightControl).
-									TextColor(pal.Text).
-									SingleLine().
-									Shrink(0)
-							}
-						} else if tag.Title != "" {
-							opts.Label = tag.Title
-						} else {
-							opts.Label = tag.Detail
-						}
-						bui.SemanticTag(cUI, opts).MaxWidthPercent(100)
-					}
-				})
-			}
 		}
 
-		if expanded {
-			// 不再内嵌滚动：步骤随内容自然撑开，由外层聊天区滚动。
-			stepsWrap := ui.Column(cUI.Key("ai-process-steps-" + turnKey)).FillWidth()
+		showStepsRail := (!processLive && expanded) || liveExpanded
+		if showStepsRail {
+			stepsWrap := ui.Column(cUI.Key("ai-process-steps-"+turnKey)).
+				AlignSelf(ui.Stretch).MinWidth(0).
+				Margin(0, 0, 0, theme.Space6).
+				BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+				Padding(theme.Space4, 0, theme.Space4, theme.Space8).
+				Gap(theme.Space4)
 			bui.Probe(stepsWrap, "ai-process-steps")
 			stepsWrap.Children(func() {
-				ui.Column(cUI).FillWidth().Gap(4).Children(func() {
-					listLen := len(steps)
-					if processLive {
-						// 实时步骤已在顶部单独显示，列表只放已完成的步骤。
-						listLen--
+				listLen := len(steps)
+				if processLive {
+					listLen = finishedCount
+				}
+				lastToolStepIdx := -1
+				hasIncompleteTool := false
+				for i := 0; i < listLen; i++ {
+					if steps[i].Kind == model.ToolKindThink {
+						continue
 					}
-					toolIdx := 0
-					for i := 0; i < listLen; i++ {
-						st := steps[i]
-						if st.Kind == model.ToolKindThink {
-							thinkBox := ui.Column(cUI.Key(fmt.Sprintf("ai-process-think-%s-%d", turnKey, i))).FillWidth().
-								Padding(theme.Space2, theme.Space8, theme.Space2, theme.Space12).Gap(theme.Space2).
-								BorderWidth(0, 0, 0, 2).BorderColor(pal.Hairline)
-							thinkBox.Children(func() {
-								if strings.TrimSpace(st.Title) != "" {
-									ui.Text(cUI, st.Title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
-								}
-								detail := strings.TrimSpace(st.Detail)
-								if p := plainInline(st.Detail, nil, false); p != "" {
-									detail = p
-								}
-								if detail != "" {
-									ui.Text(cUI, detail).FontSize(theme.FontMeta).LineHeight(1.45).TextColor(pal.TextSecondary.Alpha(0.8))
-								}
-							})
-							continue
-						}
-
-						curToolIdx := toolIdx
-						toolIdx++
-						// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
-						stepKey := fmt.Sprintf("%s#%d", turnKey, i)
-						if st.ID != "" {
-							stepKey = turnKey + "#id:" + st.ID
-						}
-						c.mu.RLock()
-						detailOpen := c.expandedStepDetails[stepKey]
-						c.mu.RUnlock()
-
-						chipID := fmt.Sprintf("ai-process-tool-chip-%d", curToolIdx)
-						row := ui.ButtonBase(cUI.Key(chipID + "-" + turnKey)).FillWidth().MinHeight(28).PaddingX(6).Gap(8).
-							AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title).
-							Transition(probeSafeTransition(bui.CascadeItemTransition(i, false)))
-						hovered := row.Hovered()
-						pressed := row.Pressed()
-						bg := ui.Transparent
-						if pressed {
-							bg = pal.Selected
-						} else if hovered {
-							bg = pal.Hover
-						}
-						if glassShell && detailOpen {
-							bui.GlassListSelectedSurface(row)
-						} else {
-							bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
-							if glassShell {
-								row.Radius(theme.RadiusListG)
-							}
-						}
-						bui.TactileCard(row, hovered, pressed, detailOpen, false)
-						bui.Probe(row, chipID)
-
-						row.Children(func() {
-							iconGlyph := processStepIcon(st.Kind)
-							if st.ID == "streaming" && !st.Done {
-								bui.SparkleLoader(cUI, 14, pal.TextSecondary, pal.Accent)
-							} else {
-								icons.DrawAnimated(cUI, iconGlyph, 14, pal.DuoIconColors(pal.TextSecondary), hovered || pressed || detailOpen)
-							}
-							// The streaming row's detail is already plain (latestStreamLine);
-							// stripping it again would eat stars that sat in code.
-							detail := strings.TrimSpace(st.Detail)
-							if p := plainInline(st.Detail, nil, false); st.ID != "streaming" && p != "" {
-								detail = p
-							}
-							if live := st.ID == "streaming" && !st.Done; live && detail != "" {
-								// 实时行空间有限：只显示正在生成的内容，不再重复“正在生成回答”。
-								ui.Text(cUI, detail).FontSize(theme.FontBody).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-							} else {
-								stepTitle := ui.Text(cUI, st.Title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
-								if glassShell {
-									stepTitle.Shrink(1).MinWidth(0).Ellipsis("…")
-								}
-								if detail == "" {
-									// 无详情时由标题占满剩余宽度，避免整行被居中。
-									stepTitle.Grow(1).MinWidth(0)
-								} else {
-									ui.Text(cUI, detail).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-								}
-							}
-						})
-						if row.Clicked() {
-							c.mu.Lock()
-							next := !c.expandedStepDetails[stepKey]
-							c.expandedStepDetails[stepKey] = next
-							if next {
-								c.scrollToBottom = false
-								c.scrollToBottomForce = false
-							}
-							c.mu.Unlock()
-							if next {
-								localScroll = true
-							}
-						}
-
-						type stepDetailRevealKey struct{}
-						type stepDetailRevealState struct {
-							initialized bool
-							open        bool
-						}
-						detRev := ui.Local(row, stepDetailRevealKey{}, func() stepDetailRevealState {
-							return stepDetailRevealState{}
-						})
-						justOpenedDetail := false
-						if !detRev.initialized {
-							detRev.initialized = true
-							detRev.open = detailOpen
-						} else if detailOpen != detRev.open {
-							detRev.open = detailOpen
-							justOpenedDetail = detailOpen
-						}
-
-						if detailOpen {
-							detID := fmt.Sprintf("ai-process-tool-detail-%d", curToolIdx)
-							detBox := ui.Column(cUI.Key(detID+"-"+turnKey)).FillWidth().Padding(4, 12).
-								BorderWidth(0, 0, 0, 2).BorderColor(pal.Hairline)
-							bui.Probe(detBox, detID)
-							if justOpenedDetail {
-								localScroll = true
-								detBox.ScrollIntoView(ui.ScrollIntoViewOptions{
-									Block:     ui.ScrollNearest,
-									Animation: bui.JumpScrollAnimation(true),
-								})
-							}
-							detBox.Children(func() {
-								txt := st.Detail
-								if txt == "" {
-									txt = st.Title
-								}
-								if st.Done {
-									txt = "✓ " + txt
-								}
-								ui.Text(cUI, txt).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
-							})
-						}
+					lastToolStepIdx = i
+					if !steps[i].Done {
+						hasIncompleteTool = true
 					}
-				})
-			})
-		}
+				}
+				toolIdx := 0
+				for i := 0; i < listLen; i++ {
+					st := steps[i]
+					if st.Kind == model.ToolKindThink {
+						renderProcessThinkBlock(cUI, pal, turnKey, i, st)
+						continue
+					}
+					curToolIdx := toolIdx
+					toolIdx++
+					inferredFail := outcome == "failed" && !hasIncompleteTool && i == lastToolStepIdx
+					if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, curToolIdx, st) {
+						localScroll = true
+					}
+				}
 
-		if len(notes) > 0 && (expanded || processLive) {
-			ui.Row(cUI).FillWidth().Padding(2, 4, 0, 4).Gap(6).Wrap().Children(func() {
-				for i, n := range notes {
-					if i >= 6 {
-						break
+				if liveExpanded {
+					if activelyThinking {
+						renderThinkingLiveInner(cUI, pal, turnKey, liveThinkPreview, thinkSecs, true)
+					} else if len(steps) > 0 {
+						liveIdx := len(steps) - 1
+						renderProcessLiveRow(cUI, pal, turnKey, liveIdx, steps[liveIdx], true)
 					}
-					chip := ui.Box(cUI.Key("ai-process-note-"+turnKey+"-"+n)).Padding(3, theme.Space8).Transition(probeSafeTransition(bui.LiveTrailItemTransition()))
-					if glassShell {
-						bui.GlassControlSurface(chip, false, false, false).MaxWidthPercent(100).MinWidth(0)
-					} else {
-						chip.Radius(theme.RadiusSM).Background(ais.CapsuleBG).Border(1, ais.CapsuleBorder)
-					}
-					chip.Children(func() {
-						label := ui.Text(cUI, n+".md").FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
-						if glassShell {
-							label.Shrink(1).MinWidth(0).Ellipsis("…").TruncateMiddle()
-						}
-					})
+				}
+
+				if len(notes) > 0 {
+					renderProcessNotesRow(cUI, pal, turnKey, notes)
 				}
 			})
 		}
@@ -1567,82 +1455,388 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 	return localScroll
 }
 
-// renderProcessLive draws a running turn as scheme D: the newest step on one line,
-// its title swept by a shimmer and swapped with a short slide as steps arrive,
-// over a trail of icons for the steps already finished.
-func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnKey string, steps []model.ProcessStep, expanded bool) bool {
-	glassShell := theme.GlassShellEnabled()
-	if len(steps) == 0 {
-		return false
+type thinkFullExpandKey struct{}
+
+func thinkParagraphs(raw string) []string {
+	raw = strings.ReplaceAll(raw, "\r\n", "\n")
+	raw = strings.ReplaceAll(raw, "\r", "\n")
+	var paras []string
+	for _, ln := range strings.Split(raw, "\n") {
+		if trimmed := strings.TrimSpace(ln); trimmed != "" {
+			paras = append(paras, trimmed)
+		}
 	}
-	liveIdx := len(steps) - 1
-	live := steps[liveIdx]
+	return paras
+}
+
+func isGenericThinkTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "", "思考过程", "思考", "正在思考", "正在思考…", "thinking", "thinking...", "thinking…", "thought", "reasoning":
+		return true
+	}
+	return false
+}
+
+func truncateThinkPreview(paras []string, maxLines, maxRunes int) string {
+	n := min(len(paras), maxLines)
+	joined := strings.Join(paras[:n], "\n")
+	if utf8.RuneCountInString(joined) > maxRunes {
+		var b strings.Builder
+		count := 0
+		for _, r := range joined {
+			if count >= maxRunes {
+				break
+			}
+			b.WriteRune(r)
+			count++
+		}
+		return strings.TrimRight(b.String(), " \t\n") + "…"
+	}
+	if len(paras) > maxLines {
+		return joined + "…"
+	}
+	return joined
+}
+
+func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string, idx int, st model.ProcessStep) {
+	paras := thinkParagraphs(st.Detail)
+	title := strings.TrimSpace(st.Title)
+	showTitle := title != "" && (!isGenericThinkTitle(title) || len(paras) == 0)
+	if !showTitle && len(paras) == 0 {
+		return
+	}
+
+	thinkBox := ui.Column(cUI.Key(fmt.Sprintf("ai-process-think-%s-%d", turnKey, idx))).
+		FillWidth().Padding(theme.Space2, theme.Space6).Gap(theme.Space4)
+	fullPtr := ui.Local(thinkBox, thinkFullExpandKey{}, func() bool { return false })
+
+	thinkBox.Children(func() {
+		if showTitle {
+			ui.Text(cUI, title).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).FillWidth()
+		}
+		if len(paras) > 0 {
+			fullText := strings.Join(paras, "\n")
+			collapsible := len(paras) > 4 || utf8.RuneCountInString(fullText) > 220
+			displayText := fullText
+			if collapsible && !*fullPtr {
+				displayText = truncateThinkPreview(paras, 3, 180)
+			}
+			ui.Text(cUI, displayText).
+				FontSize(theme.FontSmall).LineHeight(1.55).
+				TextColor(pal.TextSecondary.Alpha(0.84)).FillWidth()
+
+			if collapsible {
+				moreLabel := theme.Tr("展开完整思考", "Show full thinking")
+				if *fullPtr {
+					moreLabel = theme.Tr("收起", "Collapse")
+				}
+				moreBtn := ui.ButtonBase(cUI.Key(fmt.Sprintf("ai-process-think-more-%s-%d", turnKey, idx))).
+					AlignSelf(ui.Start).MinHeight(theme.HeightMicro).
+					Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).
+					Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(moreLabel)
+				moreCol := pal.Placeholder
+				if moreBtn.Hovered() || moreBtn.Pressed() {
+					moreCol = pal.Text
+				}
+				moreBtn.Children(func() {
+					ui.Text(cUI, moreLabel).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(moreCol).SingleLine().Shrink(0)
+				})
+				if moreBtn.Clicked() {
+					*fullPtr = !*fullPtr
+				}
+			}
+		}
+	})
+}
+
+func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep) bool {
+	localScroll := false
+	// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
+	stepKey := fmt.Sprintf("%s#%d", turnKey, stepIdx)
+	if st.ID != "" {
+		stepKey = turnKey + "#id:" + st.ID
+	}
+	c.mu.RLock()
+	detailOpen := c.expandedStepDetails[stepKey]
+	c.mu.RUnlock()
+
+	stepFailed := (outcome == "failed" && !st.Done) || inferredFail
+	stepStopped := outcome == "stopped" && !st.Done
+
+	chipID := fmt.Sprintf("ai-process-tool-chip-%d", curToolIdx)
+	row := ui.ButtonBase(cUI.Key(chipID + "-" + turnKey)).
+		FillWidth().MinHeight(theme.HeightCompact).PaddingX(theme.Space6).Gap(theme.Space8).
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)))
+	hovered := row.Hovered()
+	pressed := row.Pressed()
+	active := hovered || pressed || detailOpen
+	bg := ui.Transparent
+	if pressed {
+		bg = pal.Selected
+	} else if hovered || detailOpen {
+		bg = pal.Hover
+	}
+	bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
+	bui.Probe(row, chipID)
+
+	row.Children(func() {
+		iconCol := pal.TextSecondary
+		if stepFailed {
+			iconCol = pal.Danger
+		} else if active {
+			iconCol = pal.Text
+		}
+		if st.ID == "streaming" && !st.Done {
+			bui.ThinkOrbitLoader(cUI, theme.IconInline, iconCol)
+		} else {
+			icons.DrawStroke(cUI, processStepIcon(st), theme.IconInline, iconCol)
+		}
+
+		// The streaming row's detail is already plain (latestStreamLine);
+		// stripping it again would eat stars that sat in code.
+		detail := strings.TrimSpace(st.Detail)
+		if p := plainInline(st.Detail, nil, false); st.ID != "streaming" && p != "" {
+			detail = p
+		}
+
+		titleCol := pal.Text
+		if stepFailed {
+			titleCol = pal.Danger
+		}
+		if live := st.ID == "streaming" && !st.Done; live && detail != "" {
+			ui.Text(cUI, detail).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		} else {
+			stepTitle := ui.Text(cUI, st.Title).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightControl).TextColor(titleCol).SingleLine().Shrink(0)
+			if detail == "" {
+				stepTitle.Grow(1).MinWidth(0).Ellipsis("…")
+			} else {
+				ui.Text(cUI, detail).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			}
+		}
+
+		chev := icons.ChevronRight
+		if detailOpen {
+			chev = icons.ChevronDown
+		}
+		chevCol := pal.Placeholder
+		if active {
+			chevCol = pal.TextSecondary
+		}
+		icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
+	})
+	if row.Clicked() {
+		c.mu.Lock()
+		next := !c.expandedStepDetails[stepKey]
+		c.expandedStepDetails[stepKey] = next
+		if next {
+			c.scrollToBottom = false
+			c.scrollToBottomForce = false
+		}
+		c.mu.Unlock()
+		if next {
+			localScroll = true
+		}
+	}
+
+	type stepDetailRevealKey struct{}
+	type stepDetailRevealState struct {
+		initialized bool
+		open        bool
+	}
+	detRev := ui.Local(row, stepDetailRevealKey{}, func() stepDetailRevealState {
+		return stepDetailRevealState{}
+	})
+	justOpenedDetail := false
+	if !detRev.initialized {
+		detRev.initialized = true
+		detRev.open = detailOpen
+	} else if detailOpen != detRev.open {
+		detRev.open = detailOpen
+		justOpenedDetail = detailOpen
+	}
+
+	if detailOpen {
+		detID := fmt.Sprintf("ai-process-tool-detail-%d", curToolIdx)
+		detBG := pal.Hover
+		if stepFailed {
+			detBG = pal.Danger.Alpha(0.10)
+		}
+		detBox := ui.Column(cUI.Key(detID+"-"+turnKey)).
+			AlignSelf(ui.Stretch).MinWidth(0).
+			Margin(0, 0, 0, theme.Space24+theme.Space4).
+			Background(detBG).Radius(theme.RadiusSM).
+			Padding(theme.Space8, theme.Space10).Gap(theme.Space6)
+		bui.Probe(detBox, detID)
+		if justOpenedDetail {
+			localScroll = true
+			detBox.ScrollIntoView(ui.ScrollIntoViewOptions{
+				Block:     ui.ScrollNearest,
+				Animation: bui.JumpScrollAnimation(true),
+			})
+		}
+		detBox.Children(func() {
+			rawDetail := strings.TrimSpace(st.Detail)
+			if rawDetail != "" {
+				ui.Text(cUI, rawDetail).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).FillWidth()
+			}
+
+			statusBase := theme.Tr("执行中…", "Running…")
+			statusTextCol := pal.TextSecondary
+			if stepFailed {
+				statusBase = theme.Tr("执行未完成", "Did not finish")
+				statusTextCol = pal.Danger
+			} else if stepStopped {
+				statusBase = theme.Tr("已停止", "Stopped")
+			} else if st.Done {
+				statusBase = theme.Tr("已完成", "Completed")
+			}
+			statusLabel := statusBase
+			if toolName := strings.TrimSpace(st.ToolName); toolName != "" {
+				statusLabel = statusBase + " · " + toolName
+			} else if rawDetail == "" && strings.TrimSpace(st.Title) != "" {
+				statusLabel = statusBase + " · " + strings.TrimSpace(st.Title)
+			}
+
+			ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
+				ui.Box(cUI).Size(theme.IconMicro, theme.LineSmall).Center().Shrink(0).Children(func() {
+					switch {
+					case stepFailed:
+						icons.DrawStroke(cUI, icons.Close, theme.IconMicro, pal.Danger)
+					case stepStopped:
+						icons.DrawStroke(cUI, icons.Close, theme.IconMicro, pal.TextSecondary)
+					case st.Done:
+						icons.DrawStroke(cUI, icons.Check, theme.IconMicro, pal.Success)
+					default:
+						bui.ThinkOrbitLoader(cUI, theme.IconMicro, pal.TextSecondary)
+					}
+				})
+				ui.Text(cUI, statusLabel).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(statusTextCol).Grow(1).MinWidth(0)
+			})
+		})
+	}
+	return localScroll
+}
+
+func renderProcessNotesRow(cUI *ui.Context, pal theme.Palette, turnKey string, notes []string) {
+	ui.Row(cUI).FillWidth().MinWidth(0).
+		Padding(theme.Space2, theme.Space6, 0, theme.Space6).
+		AlignItems(ui.Center).Gap(theme.Space6).Wrap().Children(func() {
+		ui.Text(cUI, theme.Tr("引用", "Refs")).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(pal.Placeholder).SingleLine().Shrink(0)
+		for i, n := range notes {
+			if i >= 6 {
+				break
+			}
+			ui.Row(cUI.Key("ai-process-note-"+turnKey+"-"+n)).
+				MaxWidthPercent(100).MinWidth(0).
+				Background(pal.Hover).Radius(theme.RadiusSM).
+				Padding(theme.Space2, theme.Space6).Gap(theme.Space4).
+				AlignItems(ui.Center).
+				Transition(probeSafeTransition(bui.LiveTrailItemTransition())).
+				Children(func() {
+					icons.DrawStroke(cUI, icons.Note, theme.IconMicro, pal.TextSecondary)
+					ui.Text(cUI, n+".md").
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).
+						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+				})
+		}
+	})
+}
+
+func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, liveIdx int, live model.ProcessStep, inRail bool) {
 	liveID := live.ID
 	if liveID == "" {
 		liveID = fmt.Sprintf("#%d", liveIdx)
 	}
-
-	slot := ui.Box(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Height(28).ClipY()
+	slot := ui.Box(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Height(theme.HeightCompact).ClipY()
 	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		// 按步骤身份换 key：新步骤进来时旧行上滑淡出、新行自下滑入；同一步内容增长不重播动画。
-		row := ui.Row(cUI.Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID))).FillWidth().Height(28).
-			PaddingX(0).Gap(theme.Space8).AlignItems(ui.Center).
+		row := ui.Row(cUI.Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID))).
+			FillWidth().Height(theme.HeightCompact).Gap(theme.Space8).AlignItems(ui.Center).
 			Transition(probeSafeTransition(bui.LiveStepSwapTransition()))
-		if glassShell {
-			row.PaddingX(theme.Space8)
+		if inRail {
+			row.PaddingX(theme.Space6)
+		} else {
+			row.PaddingX(0)
 		}
 		row.Children(func() {
-			if live.ID == "streaming" {
-				bui.SparkleLoader(cUI, 14, pal.TextSecondary, pal.Accent)
+			if live.ID == "streaming" || live.Kind == model.ToolKindThink {
+				bui.ThinkOrbitLoader(cUI, theme.IconInline, pal.TextSecondary)
 			} else {
-				icons.DrawAnimated(cUI, processStepIcon(live.Kind), 14, pal.DuoIconColors(pal.TextSecondary), true)
+				icons.DrawStroke(cUI, processStepIcon(live), theme.IconInline, pal.TextSecondary)
 			}
-			title := bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.Text, pal.TextSecondary.Mix(pal.Paper, 0.55))
-			if glassShell {
-				title.Shrink(1).MinWidth(0).Clip()
-			}
+			bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
+				Shrink(1).MinWidth(0).Clip()
 			detail := strings.TrimSpace(live.Detail)
 			if p := plainInline(live.Detail, nil, false); live.ID != "streaming" && p != "" {
 				detail = p
 			}
 			if detail != "" {
-				ui.Text(cUI, detail).FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+				ui.Text(cUI, detail).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 			}
 		})
 	})
+}
 
-	if liveIdx == 0 {
-		return false
+func (c *Controller) renderProcessTrailButton(cUI *ui.Context, pal theme.Palette, turnKey string, finishedCount int, expanded bool) bool {
+	var trailLabel string
+	chev := icons.ChevronRight
+	if expanded {
+		trailLabel = theme.Tr("收起过程", "Hide steps")
+		chev = icons.ChevronDown
+	} else if !theme.IsEn() {
+		trailLabel = fmt.Sprintf("已完成 %d 步", finishedCount)
+	} else if finishedCount == 1 {
+		trailLabel = "1 finished step"
+	} else {
+		trailLabel = fmt.Sprintf("%d finished steps", finishedCount)
 	}
-	// 轨迹左侧与实时行标题对齐（行内边距 + 图标 + 间距，减去自身内边距）。
-	trail := ui.ButtonBase(cUI.Key("ai-process-trail-"+turnKey)).AlignSelf(ui.Start).Margin(0, 0, 0, 22).
-		PaddingX(6).MinHeight(22).Gap(6).AlignItems(ui.Center).
-		Wrap().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
-		Label(fmt.Sprintf(theme.Tr("%d 个已完成步骤", "%d finished steps"), liveIdx))
-	if glassShell {
-		bui.GlassControlSurface(trail, trail.Hovered(), trail.Pressed(), expanded).
-			MaxWidthPercent(100).Margin(0, theme.Space8, 0, theme.Space24+theme.Space6)
+
+	trail := ui.ButtonBase(cUI.Key("ai-process-trail-" + turnKey)).
+		AlignSelf(ui.Start).MinHeight(theme.HeightMicro).
+		AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space6).
+		Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(trailLabel)
+	hovered := trail.Hovered()
+	pressed := trail.Pressed()
+	bg := ui.Transparent
+	if pressed {
+		bg = pal.Selected
+	} else if hovered {
+		bg = pal.Hover
 	}
+	bui.AnimateSurfaceColors(trail, bg, ui.Transparent, true)
 	bui.Probe(trail, "ai-process-trail")
-	hovered := trail.Hovered() || trail.Pressed() || expanded
 	trail.Children(func() {
-		for i := 0; i < liveIdx; i++ {
-			st := steps[i]
-			key := st.ID
-			if key == "" {
-				key = fmt.Sprintf("#%d", i)
-			}
-			ic := ui.Box(cUI.Key("ai-process-trail-"+turnKey+"-"+key)).Size(14, 14).Shrink(0).
-				Transition(probeSafeTransition(bui.LiveTrailItemTransition()))
-			if !hovered {
-				ic.Opacity(0.6)
-			}
-			ic.Children(func() {
-				icons.Draw(cUI, processStepIcon(st.Kind), 14, pal.DuoIconColors(pal.TextSecondary))
-			})
-			bui.Tooltip(cUI, ic, st.Title)
+		txtCol := pal.TextSecondary
+		chevCol := pal.Placeholder
+		if hovered || pressed {
+			txtCol = pal.Text
+			chevCol = pal.TextSecondary
 		}
+		ui.Text(cUI, trailLabel).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(txtCol).SingleLine().Shrink(0)
+		icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
 	})
 	if trail.Clicked() {
 		c.mu.Lock()
@@ -1658,14 +1852,69 @@ func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnK
 	return false
 }
 
-func processStepIcon(kind model.ToolKind) icons.Icon {
-	switch kind {
+// renderProcessLive draws a running turn with the active step on a single top line
+// and a lightweight trail toggle on the shared rail for finished steps.
+func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnKey string, steps []model.ProcessStep, expanded bool) bool {
+	if len(steps) == 0 {
+		return false
+	}
+	liveIdx := len(steps) - 1
+	renderProcessLiveRow(cUI, pal, turnKey, liveIdx, steps[liveIdx], false)
+	if liveIdx == 0 {
+		return false
+	}
+	var toggled bool
+	trailRail := ui.Column(cUI.Key("ai-process-trail-rail-"+turnKey)).
+		AlignSelf(ui.Stretch).MinWidth(0).
+		Margin(0, 0, 0, theme.Space6).
+		BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+		Padding(theme.Space2, 0, theme.Space2, theme.Space8)
+	trailRail.Children(func() {
+		toggled = c.renderProcessTrailButton(cUI, pal, turnKey, liveIdx, expanded)
+	})
+	return toggled
+}
+
+func processStepIcon(st model.ProcessStep) icons.Icon {
+	name := strings.ToLower(strings.TrimSpace(st.ToolName))
+	for _, prefix := range []string{"mcp__block__", "mcp_block_", "block/", "block:", "block-", "block_"} {
+		if strings.HasPrefix(name, prefix) {
+			name = strings.TrimSpace(strings.TrimPrefix(name, prefix))
+			break
+		}
+	}
+	if name != "" {
+		switch name {
+		case "websearch", "web_search", "search_web", "internet_search":
+			return icons.ToolWeb
+		case "webfetch", "web_fetch", "fetch_url", "fetch":
+			return icons.LinkOpen
+		case "searchnotes", "search_notes", "grep", "glob", "find", "search":
+			return icons.FindSearch
+		case "listpages", "listnotebookfiles", "listnotebooks", "ls", "list_dir":
+			return icons.Folder
+		case "readpage", "readnote", "read", "read_file", "view_file":
+			return icons.Note
+		case "executebatchplan", "filechange", "write", "edit", "write_file", "edit_file", "multiedit", "notebookedit":
+			return icons.ToolWrite
+		case "loadskill", "load_skill", "skill", "agent", "task":
+			return icons.ToolSkill
+		case "askuserquestion", "askquestion":
+			return icons.MessageSquare
+		case "bash", "commandexecution", "shell", "run_command", "runcheck", "terminal":
+			return icons.ToolTerminal
+		default:
+			return icons.Plug
+		}
+	}
+	switch st.Kind {
 	case model.ToolKindThink:
-		return icons.ToolThink
+		return icons.ToolThinkDot
 	case model.ToolKindWrite:
 		return icons.ToolWrite
 	case model.ToolKindRun:
-		return icons.ToolRun
+		return icons.ToolTerminal
+	default:
+		return icons.Note
 	}
-	return icons.ToolRead
 }

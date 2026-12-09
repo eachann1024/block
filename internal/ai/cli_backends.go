@@ -2671,7 +2671,7 @@ func (c *Controller) handleCLIStreamFrame(convID, serial uint64, frame map[strin
 					name, _ := upd["name"].(string)
 					title, _ := upd["title"].(string)
 					status, _ := upd["status"].(string)
-					done := status == "completed" || status == "failed" || status == "cancelled"
+					done := status == "completed"
 					rawInput := upd["rawInput"]
 					if rawInput == nil {
 						rawInput = upd["args"]
