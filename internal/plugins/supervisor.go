@@ -136,6 +136,7 @@ type SupervisorConfig struct {
 	OnIgnoredDirsChanged func()
 	OnRedraw             func()
 	IsOnline             func() bool
+	ReportStoreError     func(pluginID, route, kind string)
 	// UI lets plugins drive host UI (toasts, dialogs, panels, editor).
 	UI            UIHost
 	System        SystemHost
@@ -271,6 +272,7 @@ func hasJSPlugin(apps []InstalledApp) bool {
 
 func NewSupervisor(cfg SupervisorConfig) *Supervisor {
 	sm := NewStoreManager(cfg.AppDataDir)
+	sm.OnStoreError = cfg.ReportStoreError
 	_ = sm.EnsureDirs()
 	installed, _ := sm.ListInstalled()
 	wasmCtx, wasmCancel := context.WithCancel(context.Background())

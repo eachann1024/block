@@ -164,11 +164,15 @@ func readBuiltinSeedReadme(id string, en bool) (PluginReadme, bool) {
 	return PluginReadme{}, false
 }
 
-// DefaultStoreIndexURLs fetches catalog digests from the official repository,
-// falling back to jsDelivr CDN when raw.githubusercontent.com is unreachable.
+const defaultStoreEdgeBaseURL = "https://block.cooool.top/api/store"
+
+// DefaultStoreIndexURLs fetches catalog digests from Block's edge cache first
+// (fast and reliable for both CN and global users), falling back to jsDelivr CDN
+// and raw.githubusercontent.com.
 var DefaultStoreIndexURLs = []string{
-	"https://raw.githubusercontent.com/blockmd-plugins/store-index/main/store-index.json",
+	defaultStoreEdgeBaseURL + "/index.json",
 	"https://cdn.jsdelivr.net/gh/blockmd-plugins/store-index@main/store-index.json",
+	"https://raw.githubusercontent.com/blockmd-plugins/store-index/main/store-index.json",
 }
 
 // archiveMirrorPrefixes are SHA-256-verified fallback relays for GitHub Release archives,
@@ -216,11 +220,13 @@ var (
 // isolated per-plugin storage under <BlockAppData>/apps-data/<id>/, and store index cache
 // under <BlockAppData>/apps-cache/store-index.json without touching Block's core state.json.
 type StoreManager struct {
-	AppsRoot      string
-	DataRoot      string
-	CacheRoot     string
-	IndexURLs     []string
-	HTTP          *http.Client
+	AppsRoot           string
+	DataRoot           string
+	CacheRoot          string
+	IndexURLs          []string
+	EdgeArchiveBaseURL string
+	OnStoreError       func(pluginID, route, kind string)
+	HTTP               *http.Client
 	dlMu          sync.Mutex
 	dlLoaded      bool
 	dlCachePath   string
@@ -355,11 +361,12 @@ func NewStoreManager(blockAppDataDir string) *StoreManager {
 	tr.Proxy = proxyForRequest
 	tr.ResponseHeaderTimeout = 10 * time.Second
 	return &StoreManager{
-		AppsRoot:     filepath.Join(blockAppDataDir, "apps"),
-		DataRoot:     filepath.Join(blockAppDataDir, "apps-data"),
-		CacheRoot:    filepath.Join(blockAppDataDir, "apps-cache"),
-		IndexURLs:    urls,
-		activeStages: map[string]bool{},
+		AppsRoot:           filepath.Join(blockAppDataDir, "apps"),
+		DataRoot:           filepath.Join(blockAppDataDir, "apps-data"),
+		CacheRoot:          filepath.Join(blockAppDataDir, "apps-cache"),
+		IndexURLs:          urls,
+		EdgeArchiveBaseURL: defaultStoreEdgeBaseURL + "/archive",
+		activeStages:       map[string]bool{},
 		HTTP: &http.Client{
 			Transport: tr,
 			Timeout:   20 * time.Second,
@@ -641,6 +648,9 @@ func (s *StoreManager) RefreshCatalog(ctx context.Context) (*StoreIndex, error) 
 			return mergeStoreIndexes(bestRemote, DefaultSeedIndex()), nil
 		}
 		return filterStoreIndex(bestRemote), nil
+	}
+	if s.OnStoreError != nil && lastErr != nil && !errors.Is(ctx.Err(), context.Canceled) {
+		s.OnStoreError("catalog", "edge", classifyStoreErrorKind(lastErr))
 	}
 	return baseline, lastErr
 }
@@ -1336,7 +1346,7 @@ func (s *StoreManager) stageArchive(ctx context.Context, archiveURL *url.URL, ex
 	if err := s.EnsureDirs(); err != nil {
 		return nil, err
 	}
-	data, err := s.fetchVerifiedArchiveBytes(ctx, archiveURL, expectedSHA256)
+	data, err := s.fetchVerifiedArchiveBytes(ctx, archiveURL, expectedSHA256, entry)
 	if err != nil {
 		return nil, err
 	}
@@ -1678,7 +1688,7 @@ func (s *StoreManager) installArchive(ctx context.Context, archiveURL *url.URL, 
 	if err := s.EnsureDirs(); err != nil {
 		return nil, err
 	}
-	data, err := s.fetchVerifiedArchiveBytes(ctx, archiveURL, expectedSHA256)
+	data, err := s.fetchVerifiedArchiveBytes(ctx, archiveURL, expectedSHA256, entry)
 	if err != nil {
 		return nil, err
 	}
@@ -1700,7 +1710,51 @@ func (s *StoreManager) installArchive(ctx context.Context, archiveURL *url.URL, 
 	return s.installDirectory(pluginRoot, source, entry, policy)
 }
 
-func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL *url.URL, expectedSHA256 string) ([]byte, error) {
+func classifyStoreErrorKind(err error) string {
+	if err == nil {
+		return "other"
+	}
+	var netErr net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &netErr) && netErr.Timeout()) {
+		return "timeout"
+	}
+	var netWrap *storeNetworkError
+	if errors.As(err, &netWrap) {
+		return "network"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "sha256 mismatch"):
+		return "sha256"
+	case strings.Contains(msg, "http "):
+		return "http"
+	case strings.Contains(msg, "timeout") || strings.Contains(msg, "deadline exceeded"):
+		return "timeout"
+	case strings.Contains(msg, "connection") || strings.Contains(msg, "eof") || strings.Contains(msg, "no such host"):
+		return "network"
+	default:
+		return "other"
+	}
+}
+
+func (s *StoreManager) edgeArchiveURLForEntry(archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) *url.URL {
+	base := strings.TrimRight(strings.TrimSpace(s.EdgeArchiveBaseURL), "/")
+	if base == "" || entry == nil || strings.TrimSpace(expectedSHA256) == "" || githubArchiveRepo(archiveURL) == "" {
+		return nil
+	}
+	id := strings.TrimSpace(entry.ID)
+	ver := strings.TrimSpace(entry.Version)
+	if !pluginIDRe.MatchString(id) || ver == "" {
+		return nil
+	}
+	u, err := parseArchiveURL(base + "/" + id + "/" + url.PathEscape(ver))
+	if err != nil {
+		return nil
+	}
+	return u
+}
+
+func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL *url.URL, expectedSHA256 string, entry *StoreAppEntry) ([]byte, error) {
 	tryFetch := func(targetURL *url.URL, freshConn bool) ([]byte, error) {
 		data, err := s.fetchArchiveBytes(ctx, targetURL, archiveURL, freshConn)
 		if err != nil {
@@ -1712,11 +1766,46 @@ func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL
 		return data, nil
 	}
 
+	reportFailure := func(route string, err error) {
+		if s.OnStoreError == nil || entry == nil || !pluginIDRe.MatchString(entry.ID) || errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
+		s.OnStoreError(entry.ID, route, classifyStoreErrorKind(err))
+	}
+
+	// 1. Prefer Block's own edge-cached archive endpoint (fast for both CN and global users,
+	//    strictly verified against expectedSHA256). Fall back seamlessly if unavailable.
+	var edgeErr error
+	if edgeURL := s.edgeArchiveURLForEntry(archiveURL, expectedSHA256, entry); edgeURL != nil {
+		data, err := tryFetch(edgeURL, false)
+		if err == nil {
+			return data, nil
+		}
+		edgeErr = err
+		if ctx.Err() != nil {
+			reportFailure("edge", edgeErr)
+			return nil, edgeErr
+		}
+		if isFastRetryableArchiveErr(edgeErr) {
+			if data, retryErr := tryFetch(edgeURL, true); retryErr == nil {
+				return data, nil
+			} else {
+				edgeErr = retryErr
+			}
+			if ctx.Err() != nil {
+				reportFailure("edge", edgeErr)
+				return nil, edgeErr
+			}
+		}
+	}
+
+	// 2. Fall back to the canonical upstream archive URL (e.g. GitHub Release asset).
 	data, primaryErr := tryFetch(archiveURL, false)
 	if primaryErr == nil {
 		return data, nil
 	}
 	if ctx.Err() != nil {
+		reportFailure("github", primaryErr)
 		return nil, primaryErr
 	}
 
@@ -1729,11 +1818,13 @@ func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL
 			primaryErr = retryErr
 		}
 		if ctx.Err() != nil {
+			reportFailure("github", primaryErr)
 			return nil, primaryErr
 		}
 	}
 
-	// Only fail over to mirrors when a pinned SHA-256 digest guarantees archive integrity.
+	// 3. Last-resort public relays when a pinned SHA-256 digest guarantees archive integrity.
+	lastRoute := "github"
 	if strings.TrimSpace(expectedSHA256) != "" && isGitHubReleaseAssetURL(archiveURL) {
 		for _, prefix := range archiveMirrorPrefixes {
 			if ctx.Err() != nil {
@@ -1743,10 +1834,16 @@ func (s *StoreManager) fetchVerifiedArchiveBytes(ctx context.Context, archiveURL
 			if err != nil {
 				continue
 			}
+			lastRoute = "mirror"
 			if data, err := tryFetch(mirrorURL, true); err == nil {
 				return data, nil
 			}
 		}
+	}
+	if edgeErr != nil {
+		reportFailure("edge", edgeErr)
+	} else {
+		reportFailure(lastRoute, primaryErr)
 	}
 	return nil, primaryErr
 }

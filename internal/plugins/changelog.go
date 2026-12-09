@@ -121,6 +121,15 @@ func (s *StoreManager) StoreChangelogURLs(entry StoreAppEntry) []string {
 		candidates = append(candidates, raw)
 	}
 
+	if pluginIDRe.MatchString(strings.TrimSpace(entry.ID)) {
+		id := strings.TrimSpace(entry.ID)
+		for _, idxURL := range s.IndexURLs {
+			if derived := deriveChangelogURLFromIndex(idxURL, id); derived != "" {
+				add(derived)
+			}
+		}
+	}
+
 	if u := strings.TrimSpace(entry.ChangelogURL); u != "" {
 		add(u)
 		if mirror := rawGitHubToJSDelivr(u); mirror != "" {
@@ -130,11 +139,6 @@ func (s *StoreManager) StoreChangelogURLs(entry StoreAppEntry) []string {
 
 	if pluginIDRe.MatchString(strings.TrimSpace(entry.ID)) {
 		id := strings.TrimSpace(entry.ID)
-		for _, idxURL := range s.IndexURLs {
-			if derived := deriveChangelogURLFromIndex(idxURL, id); derived != "" {
-				add(derived)
-			}
-		}
 		if len(candidates) == 0 && strings.TrimSpace(entry.Repo) != "" {
 			rawURL := defaultChangelogRawURL + "/" + id + ".json"
 			add(rawURL)
@@ -151,10 +155,14 @@ func deriveChangelogURLFromIndex(indexURL, pluginID string) string {
 	if err != nil {
 		return ""
 	}
-	if !strings.HasSuffix(u.Path, "/store-index.json") {
+	switch {
+	case strings.HasSuffix(u.Path, "/store-index.json"):
+		u.Path = strings.TrimSuffix(u.Path, "/store-index.json") + "/changelogs/" + pluginID + ".json"
+	case strings.HasSuffix(u.Path, "/index.json"):
+		u.Path = strings.TrimSuffix(u.Path, "/index.json") + "/changelogs/" + pluginID + ".json"
+	default:
 		return ""
 	}
-	u.Path = strings.TrimSuffix(u.Path, "/store-index.json") + "/changelogs/" + pluginID + ".json"
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String()

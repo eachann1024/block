@@ -372,6 +372,12 @@ func NewWorkspace(dataDir string) *Workspace {
 		IsOnline: func() bool {
 			return mygo.Network.Status().Online
 		},
+		ReportStoreError: func(pluginID, route, kind string) {
+			if !updater.IsPackagedBuild() || blockui.IsSmokeActive() || w.State().TelemetryOff || telemetry.EnvDisabled() {
+				return
+			}
+			telemetry.ReportStoreError(pluginID, route, kind)
+		},
 		GetTheme: func() string {
 			mode := string(w.State().Theme)
 			if mode == "" {

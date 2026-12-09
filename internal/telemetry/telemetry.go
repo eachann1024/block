@@ -33,6 +33,59 @@ import (
 // Endpoint is the default receiver of the daily ping (cooool-block worker).
 const Endpoint = "https://block.cooool.top/api/ping"
 
+// StoreErrorEndpoint receives anonymous, aggregated plugin store failure counts.
+const StoreErrorEndpoint = "https://block.cooool.top/api/store/error"
+
+// ReportStoreError sends one anonymous plugin store failure counter (no install ID,
+// no user info, no paths). It is fire-and-forget with a short timeout and is skipped
+// when telemetry is disabled via environment variables.
+func ReportStoreError(pluginID, route, kind string) {
+	if envDisabled() {
+		return
+	}
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID != "catalog" && !pluginIDRe.MatchString(pluginID) {
+		return
+	}
+	route = strings.TrimSpace(route)
+	if route == "" {
+		route = "unknown"
+	}
+	kind = strings.TrimSpace(kind)
+	if kind == "" {
+		kind = "other"
+	}
+	body, err := json.Marshal(struct {
+		Plugin string `json:"plugin"`
+		Route  string `json:"route"`
+		Kind   string `json:"kind"`
+	}{
+		Plugin: pluginID,
+		Route:  route,
+		Kind:   kind,
+	})
+	if err != nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, StoreErrorEndpoint, bytes.NewReader(body))
+		if err != nil {
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("User-Agent", "Block-AppStore/1.0 (blockmd)")
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
+		_ = resp.Body.Close()
+	}()
+}
+
 const (
 	startDelay      = 5 * time.Second // short enough that quick open-and-close sessions still count
 	checkInterval   = 3 * time.Hour
