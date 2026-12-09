@@ -1725,6 +1725,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				inp.ScrollIntoView()
 				p.State.RenameFocus = false
 			}
+			blockui.InputEditMenu(inp)
 			blockui.Probe(inp, "tree-rename-input")
 			if inp.Submitted() {
 				finish()

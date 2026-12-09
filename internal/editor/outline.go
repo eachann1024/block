@@ -963,6 +963,7 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 						PlaceholderColor(pal.Placeholder).
 						Label(theme.Tr("筛选目录", "Filter headings")).
 						Bind(&s.outlineInputHandle)
+					appUi.InputEditMenu(in)
 					appUi.Probe(in, "outline-filter-input")
 					inComposing := in.Composing()
 					if s.outlineFocusPending {

@@ -518,7 +518,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 			internalui.Probe(in, "feedback-message")
 			svc := c.Services()
 			in.OnPaste(func(string) bool { return m.handleFeedbackPaste(svc) })
-			internalui.GlassInputEditMenu(in)
+			internalui.InputEditMenu(in)
 			in.OnTextKey(internalui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key != ui.KeyEnter || k.Mods != 0 {
 					return false

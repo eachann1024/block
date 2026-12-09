@@ -85,7 +85,7 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 			Background(ui.Transparent).Border(0, ui.Transparent).
 			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).
 			Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors"))
-		bui.GlassInputEditMenu(input)
+		bui.InputEditMenu(input)
 		ctrl.storeSearchFocused = input.Focused()
 		bui.Probe(input, "app-store-search")
 		if input.Changed() {

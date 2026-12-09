@@ -652,7 +652,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 			inputEl.OnPaste(func(string) bool {
 				return c.handleComposerPaste(svc)
 			})
-			bui.GlassInputEditMenu(inputEl)
+			bui.InputEditMenu(inputEl)
 
 			composingNow := inputEl.Composing()
 			inputEl.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {

@@ -377,7 +377,7 @@ func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 			FocusRing(false).
 			ReadOnly(readOnly)
 		appUi.AutoHideScrollbars(c, in)
-		appUi.GlassInputEditMenu(in)
+		appUi.InputEditMenu(in)
 		appUi.Probe(in, "editor-inline-title")
 
 		if ib := in.Bounds(); ib.W > 0 {

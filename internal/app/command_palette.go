@@ -198,6 +198,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 					Bind(&p.inputHandle).AutoFocus()
+				blockui.InputEditMenu(in)
 				blockui.Probe(in, "command-palette-input")
 			})
 

@@ -543,6 +543,7 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			TextColor(pal.Text).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
 			Placeholder(theme.Tr("输入主题…", "Untitled topic…")).PlaceholderColor(pal.Placeholder).
 			Label(theme.Tr("中心主题", "Central topic"))
+		bui.InputEditMenu(ta)
 		bui.Probe(ta, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
 		if cb.ReadOnly {
 			ta.ReadOnly(true)
@@ -867,6 +868,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					TextColor(txtCol).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
 					Placeholder(theme.Tr("输入内容…", "Type something…")).PlaceholderColor(pal.Placeholder).
 					Label(theme.Tr("大纲节点", "Outline item"))
+				bui.InputEditMenu(ta)
 				bui.Probe(ta, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
 				if cb.ReadOnly {
 					ta.ReadOnly(true)

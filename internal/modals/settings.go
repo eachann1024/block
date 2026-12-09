@@ -2372,6 +2372,7 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					Height(theme.HeightCompact).Padding(0).
 					Background(ui.Transparent).Border(0, ui.Transparent).
 					Bind(&m.fontSearchHandle).AutoFocus().Grow(1).MinWidth(0)
+				internalui.InputEditMenu(in)
 				internalui.Probe(in, "font-picker-search")
 				if in.Changed() {
 					m.fontCursor = 0

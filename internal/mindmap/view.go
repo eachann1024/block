@@ -4567,21 +4567,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 			}
 		}
 	}
-	if theme.GlassShellEnabled() {
-		canvas.PopoverMenu(buildContextMenu, ui.PopoverMenuOptions{
-			Panel: func(panel ui.Element) {
-				bui.MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
-			},
-			Item: func(item ui.Element) {
-				item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).Gap(theme.Space8).Radius(theme.RadiusListG)
-				if item.Highlighted() {
-					item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
-				}
-			},
-		})
-	} else {
-		canvas.ContextMenu(buildContextMenu)
-	}
+	bui.ContextMenu(canvas, buildContextMenu)
 
 	// Pointer, Scroll, Zoom, and Keyboard input handler.
 	canvas.HandleInput(func(ev ui.InputEvent) bool {
@@ -5327,6 +5313,7 @@ func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool
 	if st.EditingID != 0 && !cb.ReadOnly {
 		if n := st.Root.FindByID(st.EditingID); n != nil {
 			input := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq)), &st.EditDraft)
+			bui.InputEditMenu(input)
 			if st.EditInsertNewlinePending {
 				st.EditInsertNewlinePending = false
 				s0, s1 := input.TextSelection()
@@ -6247,6 +6234,7 @@ func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 			Placeholder(theme.Tr("查找节点或链接…", "Find nodes or links…")).
 			PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
 			Bind(&st.FindHandle).OnTextKey(bui.TakeHostChord)
+		bui.InputEditMenu(inp)
 		if glassShell && st.LastCanvasW > 0 {
 			inp.Width(ui.Auto).Grow(1).Shrink(1).MinWidth(0)
 		}
@@ -6419,6 +6407,7 @@ func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool
 			PlaceholderColor(pal.Placeholder).
 			CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
 			Bind(&st.SourceHandle)
+		bui.InputEditMenu(ta)
 		if cb.ReadOnly {
 			ta.ReadOnly(true)
 		}
@@ -6931,6 +6920,7 @@ func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) 
 		})
 		well.FillWidth().Height(theme.HeightControl).
 			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)
+		bui.InputEditMenu(inp)
 		if glassShell {
 			bui.GlassControlSurface(well, well.Hovered(), false, inp.Focused())
 		}

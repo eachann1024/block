@@ -33,7 +33,6 @@ type TextAreaOptions struct {
 // It returns the frame (size it, lay it out) and the input inside it (read
 // Changed, Focused, Submitted from it). See InputWell for why they are split.
 func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in ui.Element) {
-	glassMode := theme.GlassShellEnabled()
 	pal := theme.Ocean()
 	wellKey := ""
 	if opts.ID != "" {
@@ -73,9 +72,7 @@ func TextInput(c *ui.Context, value *string, opts TextInputOptions) (frame, in u
 	if opts.Disabled {
 		frame.Opacity(theme.DisabledOpacity)
 	}
-	if glassMode {
-		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
-	}
+	InputEditMenu(in)
 	if opts.ID != "" {
 		Probe(frame, opts.ID)
 	}
@@ -153,9 +150,7 @@ func TextArea(c *ui.Context, value *string, opts TextAreaOptions) ui.Element {
 	if opts.Disabled {
 		in.Disabled(true).DimDisabled(false).Opacity(theme.DisabledOpacity)
 	}
-	if glassMode {
-		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
-	}
+	InputEditMenu(in)
 	if opts.AutoFocus {
 		in.AutoFocus()
 	}

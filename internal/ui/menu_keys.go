@@ -5,24 +5,48 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func glassContextMenu(el ui.Element, build func(*ui.Menu)) {
+// ContextMenu attaches a window-drawn popover context menu to el in both
+// Liquid Glass and classic solid shells, styled to match MenuSurface and MenuRow.
+func ContextMenu(el ui.Element, build func(*ui.Menu)) {
+	if !el.Valid() {
+		return
+	}
+	glassMode := theme.GlassShellEnabled()
+	pal := theme.Ocean()
 	el.PopoverMenu(build, ui.PopoverMenuOptions{
 		Panel: func(panel ui.Element) {
-			MenuSurface(panel.NoShadow()).AttachedOrigin()
+			MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
+			Probe(panel, "context-menu-panel")
 		},
 		Item: func(item ui.Element) {
-			item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).
-				Gap(theme.Space8).Radius(theme.RadiusListG)
+			if glassMode {
+				item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).
+					Gap(theme.Space8).Radius(theme.RadiusListG)
+				if item.Highlighted() {
+					item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
+				}
+				return
+			}
+			item.Height(theme.MenuItemHeight).Padding(0, theme.Space10).
+				Gap(theme.Space8).Radius(theme.RadiusSM)
+			switch {
+			case item.IsDisabled():
+				item.TextColor(pal.Text).Opacity(theme.DisabledOpacity)
+			case item.Pressed():
+				item.Background(pal.Selected).TextColor(pal.Text)
+			case item.Highlighted():
+				item.Background(pal.MenuHover).TextColor(pal.Text)
+			default:
+				item.TextColor(pal.Text)
+			}
 		},
 	})
 }
 
-// GlassInputEditMenu gives a raw text input the glass edit context menu
-// (cut/copy/paste/select all) in Liquid Glass mode; solid mode keeps the default.
-func GlassInputEditMenu(in ui.Element) {
-	if theme.GlassShellEnabled() {
-		glassContextMenu(in, func(m *ui.Menu) { m.EditItems() })
-	}
+// InputEditMenu gives a text input, text area, or selectable text element
+// the window-drawn edit context menu (cut/copy/paste/select all).
+func InputEditMenu(in ui.Element) {
+	ContextMenu(in, func(m *ui.Menu) { m.EditItems() })
 }
 
 // MenuInnerMaxHeight returns the inner scroll viewport cap for a MenuSurface

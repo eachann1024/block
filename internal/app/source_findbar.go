@@ -75,6 +75,7 @@ func renderSourceFindBar(c *ui.Context, bar ui.Element, f *codeed.FindBar) {
 					in.Shrink(1).MinWidth(2 * theme.Space24)
 				}
 				f.QueryInput(in).OnTextKey(blockui.TakeHostChord)
+				blockui.InputEditMenu(in)
 				blockui.Probe(in, "source-find-input")
 
 				sourceFindOption(c, f.CaseSensitive(), "Aa", theme.Tr("区分大小写", "Match case"))
@@ -139,6 +140,7 @@ func renderSourceReplaceRow(c *ui.Context, f *codeed.FindBar) {
 			in.Shrink(1).MinWidth(2 * theme.Space24)
 		}
 		f.ReplacementInput(in).OnTextKey(blockui.TakeHostChord)
+		blockui.InputEditMenu(in)
 		blockui.Probe(in, "source-find-replace-input")
 
 		ui.Box(c).Grow(1)

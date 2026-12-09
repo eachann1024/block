@@ -176,6 +176,7 @@ func FolderInputTile(c *ui.Context, id string, draft *string, placeholder, label
 				TextColor(pal.Text).CaretColor(pal.Accent).
 				Height(theme.LineBody).Padding(0).FocusRing(false).
 				FillWidth().MinWidth(0).AutoFocus()
+			InputEditMenu(in)
 			Probe(in, id)
 		})
 	return in

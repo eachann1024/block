@@ -1328,7 +1328,7 @@ func renderSearchHeaderView(
 					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
 					Bind(inputHandle).AutoFocus()
 			})
-			internalui.GlassInputEditMenu(in)
+			internalui.InputEditMenu(in)
 			internalui.Probe(in, "search-input")
 
 			if *query == "" && !in.Composing() {

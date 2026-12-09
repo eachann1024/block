@@ -275,6 +275,7 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 			if in.Focused() {
 				bui.ApplyInputFocusHalo(well)
 			}
+			bui.InputEditMenu(in)
 			bui.Probe(well, "app-store-manual-input")
 			if ctrl.storeLinkFocusPending {
 				in.Focus()

@@ -1023,6 +1023,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 								CaretColor(pal.Accent).CaretWidth(2).
 								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
 								Bind(&c.deckSearchHandle).AutoFocus()
+							bui.InputEditMenu(sInput)
 							bui.Probe(sInput, "ai-deck-search")
 							if sInput.Changed() {
 								*deckCursor = 0
@@ -3445,6 +3446,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 								Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
 								CaretColor(pal.Accent).CaretWidth(2).
 								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
+							bui.InputEditMenu(in)
 							bui.Probe(in, "annotation-model-search")
 							if in.Changed() {
 								*annotCursor = 0

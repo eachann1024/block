@@ -253,22 +253,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					}
 				}
 			}
-			if theme.GlassShellEnabled() {
-				pal := theme.Ocean()
-				col.PopoverMenu(buildContextMenu, ui.PopoverMenuOptions{
-					Panel: func(panel ui.Element) {
-						appUi.MenuSurface(panel.Background(ui.Transparent).NoShadow()).AttachedOrigin()
-					},
-					Item: func(item ui.Element) {
-						item.Height(theme.GlassMenuItemHeight).Padding(0, theme.Space10).Gap(theme.Space8).Radius(theme.RadiusListG)
-						if item.Highlighted() {
-							item.Background(pal.Glass(false).MenuHoverBG).TextColor(pal.Text)
-						}
-					},
-				})
-			} else {
-				col.ContextMenu(buildContextMenu)
-			}
+			appUi.ContextMenu(col, buildContextMenu)
 			s.updateCanvasMouseSelection(c, root, col, readOnly)
 
 			col.Children(func() {
@@ -2764,6 +2749,7 @@ func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocu
 					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
 					SelectionColor(pal.EditorSelectionBG()).CaretColor(pal.Accent).CaretWidth(2).Bind(&handle)
 				appUi.AutoHideScrollbars(c, ta)
+				appUi.InputEditMenu(ta)
 				ta.OnPaste(func(pasted string) bool {
 					if len(pasted) > media.MaxPasteBytes {
 						return true

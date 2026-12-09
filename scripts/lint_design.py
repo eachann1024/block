@@ -18,6 +18,10 @@ RULES = [
 ]
 NON_UI_RULES = [
     (re.compile(r"\bui\.Switch(?:Base)?\("), "raw switch -> internal/ui.Switch / SwitchWithOptions / TogglePill"),
+    (re.compile(r"(?<!\bbui)(?<!\bappUi)(?<!\bblockui)(?<!\binternalui)\.ContextMenu\("),
+     "raw .ContextMenu(...) -> internal/ui.ContextMenu / InputEditMenu"),
+    (re.compile(r"\.PopoverMenu\([^)]*,|\bui\.PopoverMenuOptions\b"),
+     "styled .PopoverMenu(...) -> internal/ui.ContextMenu / InputEditMenu"),
     (re.compile(r"\b(?:DockPanel|DockPanelGap|renderDockedPanel)\(c,\s*(?:\"[^\"]*\",\s*)?true\b"),
      "side panel open must follow state: call blockui.DockPanel every frame with open=<state>, never only while open"),
     (re.compile(r"""AnimateTo\(\s*"dockOpen"|RevealTo\([^)]*"dock"""),

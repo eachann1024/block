@@ -1818,6 +1818,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 					if glassShell {
 						in.MinWidth(0).Shrink(1)
 					}
+					appUi.InputEditMenu(in)
 					appUi.Probe(in, "inline-ai-input")
 					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEscape && k.Mods == 0 {

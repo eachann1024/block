@@ -233,6 +233,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 					if glassShell {
 						in.MinWidth(0).Shrink(1)
 					}
+					appUi.InputEditMenu(in)
 					appUi.Probe(in, "find-input")
 					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter {
@@ -364,6 +365,7 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 		if glassShell {
 			in.MinWidth(0).Shrink(1)
 		}
+		appUi.InputEditMenu(in)
 		appUi.Probe(in, "find-replace-input")
 		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			switch {
@@ -1315,6 +1317,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 				Bind(&s.linkInputHandle)
 		})
 		well.Grow(1).MinWidth(0).Height(theme.HeightCompact).Radius(theme.RadiusSM).Border(1, pal.BtnBorder)
+		appUi.InputEditMenu(in)
 		if glassShell {
 			appUi.GlassControlSurface(well, well.Hovered(), false, false)
 			if in.Focused() {
@@ -1502,6 +1505,7 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 			Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label("annotation-note").
 			Bind(&s.commentHandle)
 		appUi.AutoHideScrollbars(c, in)
+		appUi.InputEditMenu(in)
 		composing := in.Composing()
 		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			if composing {
@@ -2734,6 +2738,7 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 				Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("追问", "Follow up"))
 			appUi.AutoHideScrollbars(c, in)
+			appUi.InputEditMenu(in)
 			appUi.Probe(in, "ann-followup-"+id)
 			composing := in.Composing()
 			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
@@ -2822,6 +2827,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 		Placeholder(theme.Tr("写下批注…", "Write a note…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注内容", "Annotation")).
 		Bind(&s.editingHandle)
 	appUi.AutoHideScrollbars(c, in)
+	appUi.InputEditMenu(in)
 	composing := in.Composing()
 	in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 		if composing {

@@ -2388,11 +2388,7 @@ func RichInput(c *ui.Context, st *RichInputState, opts RichInputOptions) ui.Elem
 			opts.OnContextMenu(m)
 		}
 	}
-	if theme.GlassShellEnabled() {
-		glassContextMenu(box, buildContextMenu)
-	} else {
-		box.ContextMenu(buildContextMenu)
-	}
+	ContextMenu(box, buildContextMenu)
 
 	bands := opts.Bands
 	selRange := opts.SelRange

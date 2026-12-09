@@ -10083,6 +10083,7 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 		if allowAutoFocus {
 			in.AutoFocus()
 		}
+		blockui.InputEditMenu(in)
 		blockui.Probe(in, "empty-ghost-title")
 		if in.Submitted() && w.createTitledNote(w.ghostTitle) {
 			w.ghostTitle = ""

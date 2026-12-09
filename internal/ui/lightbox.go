@@ -2016,12 +2016,13 @@ func renderLightboxFileCard(
 			Probe(textScroll, id+"-text-scroll")
 			textScroll.Children(func() {
 				ui.Column(c).FillWidth().Padding(theme.Space16, theme.Space20, theme.Space16, theme.Space20).Children(func() {
-					ui.Text(c, item.TextPreview).
+					txt := ui.Text(c, item.TextPreview).
 						FillWidth().MinWidth(0).
 						Font("monospace").
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 						FontWeight(theme.WeightMono).TextColor(pal.Text).
 						Selectable()
+					InputEditMenu(txt)
 				})
 			})
 

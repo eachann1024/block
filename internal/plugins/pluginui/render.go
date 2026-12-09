@@ -864,6 +864,7 @@ func renderItem(
 			if item.Kind == plugins.KindSecret && !secretShown {
 				in.Password()
 			}
+			bui.InputEditMenu(in)
 			bui.Probe(well, inputID)
 			if in.Changed() {
 				values[item.ID] = draft

@@ -583,6 +583,7 @@ func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, ful
 				m.innerGap = max(m.innerGap, theme.GlassGroupGap)
 			}
 			outer := ui.Column(cUI).FillWidth().Padding(m.padTop, m.padX, m.padBottom, m.padX).Gap(0).Selectable()
+			bui.InputEditMenu(outer)
 			if fullscreen {
 				outer.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
 			}
