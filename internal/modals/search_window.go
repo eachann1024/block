@@ -621,6 +621,7 @@ func (s *SearchWindowController) RenderView(c *ui.Context) {
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
 
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
 	ignoredDirsChanged := s.st.syncIgnoredDirs(searchIgnoredDirs(s.host))

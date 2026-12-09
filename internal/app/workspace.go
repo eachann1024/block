@@ -8038,6 +8038,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
 	blockui.BeginCornerDocks(c)
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.

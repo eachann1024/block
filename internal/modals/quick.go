@@ -1703,6 +1703,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
+	c.SetMenuPresentation(ui.PopoverMenus)
 
 	q.mu.Lock()
 	activeSlot := q.activeSlot

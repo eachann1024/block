@@ -523,7 +523,8 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 	st.RenderFindBar = func(ctx *ui.Context, bar ui.Element, f *codeed.FindBar) {
 		findRendered = true
 		findBarBounds = bar.Bounds()
-		renderSourceFindBar(ctx, bar, f)
+		// The bar keeps its size at every text zoom, and so do its tips.
+		blockui.WithMenuScale(1, func() { renderSourceFindBar(ctx, bar, f) })
 	}
 
 	right, bottom := s.scrollbars.Prepare(c, st, s.findOpen)
@@ -537,8 +538,12 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 		edWrap := ui.Box(c).Fill()
 		blockui.Probe(edWrap, "source-editor")
 		edWrap.Children(func() {
-			c.Key("source-editor:" + s.Path)
-			ed = codeed.View(c, st).Fill()
+			blockui.WithMenuScale(z, func() {
+				blockui.MenuThemed(c).Fill().Children(func() {
+					c.Key("source-editor:" + s.Path)
+					ed = codeed.View(c, st).Fill()
+				})
+			})
 		})
 	})
 	if findRendered != s.findOpen {
