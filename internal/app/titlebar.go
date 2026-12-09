@@ -368,9 +368,12 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 	}
 
 	hideMark := false
-	if p.SidebarWide && !p.InSettings {
-		// A narrowed sidebar keeps Back/Forward aligned with its edge; the brand mark yields.
-		need := leftLead + theme.ChromeBoxSize + brandMarkGap + blockui.AppMarkButtonWidth + 6 + 26*2 + 2
+	if p.SidebarWide {
+		// A narrowed sidebar keeps its edge-aligned controls intact; the brand mark yields first.
+		need := leftLead + theme.ChromeBoxSize + brandMarkGap + blockui.AppMarkButtonWidth + 6
+		if !p.InSettings {
+			need += 26*2 + 2
+		}
 		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
 	}
 
@@ -606,12 +609,16 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
 		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
 	}
-	hideMark := false
+	actionsW := theme.GlassCapsuleBtnSize
+	minGapAfterMark := theme.Space12
 	if !p.InSettings {
-		actionsW := theme.GlassCapsuleBtnSize*3 + theme.Space4*2
-		need := leftLead + theme.Space6 + blockui.AppMarkButtonWidth + actionsW + theme.Space24 + theme.Space8
-		hideMark = p.SidebarWidth < need
+		actionsW = theme.GlassCapsuleBtnSize*3 + theme.Space4*2
+		minGapAfterMark = theme.Space24
 	}
+	need := leftLead + brandMarkGap + blockui.AppMarkButtonWidth + theme.Space6 + minGapAfterMark + actionsW + theme.Space8
+	hideMark := p.SidebarWidth < need
+	updateNeed := leftLead + brandMarkGap + theme.GlassCapsuleBtnSize + theme.Space6*2 + actionsW + theme.Space8
+	showHiddenUpdate := hideMark && p.HasUpdate && p.SidebarWidth >= updateNeed
 	c.Key("titlebar-left")
 	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
 		Padding(0, theme.Space8, 0, leftLead).Gap(theme.Space6).AlignItems(ui.Center).DragWindow()
@@ -619,7 +626,7 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	hdr.Children(func() {
 		if !hideMark {
 			renderBrandMark(c, p)
-		} else if p.HasUpdate {
+		} else if showHiddenUpdate {
 			renderHiddenMarkUpdateButton(c, p)
 		}
 		ui.Spacer(c)
