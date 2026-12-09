@@ -2652,8 +2652,6 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			icReveal := icons.FolderReveal
 			icRename := icons.Pencil
 			icCopy := icons.Copy
-			icCut := icons.Cut
-			icDuplicate := icons.Duplicate
 			icMove := icons.ArrowRight
 			icTrash := icons.Trash
 
@@ -2692,39 +2690,6 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				}
 				rootsCopy := append([]string(nil), contextPaths...)
 				items = append(items,
-					blockui.MenuItemSpec{
-						ID:       "batch-copy",
-						Label:    theme.Tr("拷贝", "Copy"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-c"),
-						Icon:     &icCopy,
-						OnClick: func() {
-							p.State.ClosePopups()
-							p.State.SetClipboard(rootsCopy, false)
-							if p.OnNotify != nil {
-								p.OnNotify(fmt.Sprintf(theme.Tr("已拷贝 %d 项", "Copied %d items"), len(rootsCopy)))
-							}
-						},
-					},
-					blockui.MenuItemSpec{
-						ID:       "batch-cut",
-						Label:    theme.Tr("剪切", "Cut"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-x"),
-						Icon:     &icCut,
-						OnClick: func() {
-							p.State.ClosePopups()
-							p.State.SetClipboard(rootsCopy, true)
-						},
-					},
-					blockui.MenuItemSpec{
-						ID:       "batch-duplicate",
-						Label:    theme.Tr("创建副本", "Duplicate"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-d"),
-						Icon:     &icDuplicate,
-						OnClick: func() {
-							p.State.ClosePopups()
-							sidebarDuplicateItems(p, rootsCopy)
-						},
-					},
 					blockui.MenuItemSpec{
 						ID:         "tree-move-row",
 						Label:      theme.Tr("移动到…", "Move to…"),
@@ -2855,39 +2820,6 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 							p.State.StartRename(targetPath, targetDir)
 						},
 					},
-					blockui.MenuItemSpec{
-						ID:       "duplicate",
-						Label:    theme.Tr("创建副本", "Duplicate"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-d"),
-						Icon:     &icDuplicate,
-						OnClick: func() {
-							p.State.ClosePopups()
-							sidebarDuplicateItems(p, []string{targetPath})
-						},
-					},
-					blockui.MenuItemSpec{
-						ID:       "copy",
-						Label:    theme.Tr("拷贝", "Copy"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-c"),
-						Icon:     &icCopy,
-						OnClick: func() {
-							p.State.ClosePopups()
-							p.State.SetClipboard([]string{targetPath}, false)
-							if p.OnNotify != nil {
-								p.OnNotify(theme.Tr("已拷贝：", "Copied: ") + filepath.Base(targetPath))
-							}
-						},
-					},
-					blockui.MenuItemSpec{
-						ID:       "cut",
-						Label:    theme.Tr("剪切", "Cut"),
-						Shortcut: blockui.FormatShortcutDisplay("cmd-x"),
-						Icon:     &icCut,
-						OnClick: func() {
-							p.State.ClosePopups()
-							p.State.SetClipboard([]string{targetPath}, true)
-						},
-					},
 				)
 				if p.State.HasClipboard() {
 					pasteDst := targetPath
@@ -3001,7 +2933,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 
 			estH := blockui.EstimateMenuHeight(items)
 			mainSpec := blockui.PlaceAtPoint(p.State.ContextX, p.State.ContextY)
-			maxH := blockui.MaxHeightForSpec(mainSpec, vpW, vpH, 360)
+			maxH := blockui.MaxHeightForSpec(mainSpec, vpW, vpH, 0)
 			popH := min(estH, maxH)
 			mainPl := blockui.ResolvePlacement(mainSpec, menuW, popH, vpW, vpH)
 
@@ -3043,7 +2975,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 				choices := moveTargetMenuItems(p, contextPaths)
 				subEstH := blockui.EstimateMenuHeight(choices)
 				subSpec := blockui.PlaceBelow(rowRect).WithAlignX(blockui.CascadeRight(8))
-				subMaxH := min(max(vpH-16, 1), float32(300))
+				subMaxH := blockui.MaxHeightForSpec(subSpec, vpW, vpH, 0)
 				subPopH := min(subEstH, subMaxH)
 				subPl := blockui.ResolvePlacement(subSpec, menuW, subPopH, vpW, vpH)
 

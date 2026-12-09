@@ -54,7 +54,8 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		vpH = 720
 	}
 	capH := opts.MaxHeightCap
-	if capH <= 0 {
+	pointAnchor := opts.Spec.Trigger.W <= 0 && opts.Spec.Trigger.H <= 0
+	if capH <= 0 && !pointAnchor {
 		capH = 460
 	}
 	maxH := MaxHeightForSpec(opts.Spec, vpW, vpH, capH)

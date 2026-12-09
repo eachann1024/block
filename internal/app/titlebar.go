@@ -1376,7 +1376,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 			menuW := min(float32(204), max(vpW-16, 1))
 			estH := estimateMenuHeight(items)
 			spec := blockui.PlaceAtPoint(p.MenuState.TabMenuX, p.MenuState.TabMenuY)
-			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 304)
+			maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 0)
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 

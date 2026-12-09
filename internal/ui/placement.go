@@ -138,9 +138,22 @@ func fitAxis(raw, size, minV, maxV float32) float32 {
 
 func AvailableHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float32 {
 	_, _, minY, maxY := safeLimits(spec, winW, winH)
-	spaceAbove, spaceBelow := verticalSpace(spec, minY, maxY)
 	room := max(maxY-minY, 0)
+	pointAnchor := spec.Trigger.W <= 0 && spec.Trigger.H <= 0
+	// Point-anchored context menus and right-cascading submenus are fitted across
+	// the entire safe viewport height in ResolvePlacement, so they should expand
+	// fully unless they exceed the viewport (or an explicit capH).
+	if pointAnchor || spec.AlignX.Kind == AlignCascadeRight {
+		if capH > 0 {
+			return min(room, capH)
+		}
+		return room
+	}
+	spaceAbove, spaceBelow := verticalSpace(spec, minY, maxY)
 	needH := capH
+	if needH <= 0 || needH > room {
+		needH = room
+	}
 	if spec.ReserveHeight > 0 && spec.ReserveHeight < needH {
 		needH = spec.ReserveHeight
 	}
@@ -149,7 +162,11 @@ func AvailableHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float3
 	if placeAbove(spec, spaceAbove, spaceBelow, needH) {
 		avail = spaceAbove
 	}
-	return min(max(avail, 0), capH)
+	avail = max(avail, 0)
+	if capH > 0 {
+		return min(avail, capH)
+	}
+	return avail
 }
 
 func MaxHeightForSpec(spec PlacementSpec, winW, winH, capH float32) float32 {

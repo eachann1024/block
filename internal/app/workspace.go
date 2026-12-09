@@ -4757,7 +4757,17 @@ func (w *Workspace) renameWorkspaceItemInternal(oldPath, newName string, notifyE
 		}
 		return "", err
 	}
+	var reloc files.RelocateResult
+	if isDir || !files.IsMarkdown(oldPath) {
+		nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
+		reloc = files.RelocateMovedAssets([]files.MovedPath{{
+			OldPath: filepath.Clean(oldPath),
+			NewPath: filepath.Clean(newPath),
+			IsDir:   isDir,
+		}}, nbRoots, assetsFolder)
+	}
 	w.rebaseRenamedPaths(oldPath, newPath)
+	w.syncRewrittenNotes(reloc.RewrittenNotes)
 	nextState := files.LoadState()
 	w.mu.Lock()
 	w.state.FileOrder = nextState.FileOrder
@@ -4776,10 +4786,70 @@ func (w *Workspace) renameWorkspaceItemInternal(oldPath, newName string, notifyE
 				sup.NotifyNoteSaved(newPath)
 			}
 		}
+		for p := range reloc.RewrittenNotes {
+			if p != filepath.Clean(newPath) && files.IsMarkdown(p) {
+				sup.NotifyNoteSaved(p)
+			}
+		}
 	}
 	w.RescanNotebook()
 	w.RequestRedraw()
 	return newPath, nil
+}
+
+// workspaceAssetRelocateContext returns the current notebook roots and
+// configured assets folder name for asset relocation during move/copy/rename.
+func (w *Workspace) workspaceAssetRelocateContext() ([]string, string) {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	roots := make([]string, 0, len(w.state.Notebooks)+1)
+	if w.state.Folder != "" {
+		roots = append(roots, w.state.Folder)
+	}
+	roots = append(roots, w.state.Notebooks...)
+	assetsFolder := strings.TrimSpace(w.state.AssetsFolder)
+	if assetsFolder == "" {
+		assetsFolder = "assets"
+	}
+	return roots, assetsFolder
+}
+
+// syncRewrittenNotes refreshes open editor sessions whose backing Markdown
+// files were rewritten on disk after asset relocation, without triggering
+// false external-conflict prompts.
+func (w *Workspace) syncRewrittenNotes(rewritten map[string]string) {
+	if len(rewritten) == 0 {
+		return
+	}
+	for absPath, content := range rewritten {
+		clean := filepath.Clean(absPath)
+		w.mu.RLock()
+		sessPath := w.openSessionPathLocked(clean)
+		sess := w.sessions[sessPath]
+		w.mu.RUnlock()
+		if sess == nil {
+			continue
+		}
+		doc := w.codec.Parse(content)
+		w.mu.Lock()
+		delete(w.surfaces, sessPath)
+		sess.SetDiskFingerprint(files.TextFingerprint(content, false))
+		sess.SetDoc(doc)
+		sess.MarkSaved()
+		if w.noteSourceActiveLocked(clean) && w.noteSource.st.Buffer != nil {
+			buf := w.noteSource.st.Buffer
+			buf.Reset(content)
+			w.noteSource.codeVersion = buf.Version()
+			w.noteSource.text = content
+			w.noteSource.savedText = content
+			w.noteSource.dirty = false
+			w.noteSource.recordedUndo = false
+			w.noteSource.docRev = sess.DocRev()
+		}
+		w.bumpDiskWriteSeqLocked(sessPath)
+		delete(w.lastDiskMarkdown, clean)
+		w.mu.Unlock()
+	}
 }
 
 // MoveWorkspaceItem moves srcPath into dstDir and rebases open tabs, sessions, surfaces, and history.
@@ -4792,7 +4862,8 @@ func (w *Workspace) MoveWorkspaceItem(srcPath, dstDir string) (string, error) {
 }
 
 // MoveWorkspaceItems moves one or more items into dstDir in a single batch,
-// pruning nested descendants, rebasing open tabs/sessions/annotations/selection,
+// pruning nested descendants, relocating referenced local static assets so
+// relative paths stay valid, rebasing open tabs/sessions/annotations/selection,
 // and rescanning the notebook once.
 func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
@@ -4805,6 +4876,7 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 	defer w.bgSaveMu.Unlock()
 
 	var moved []string
+	var movedEntries []files.MovedPath
 	var firstErr error
 	for _, srcPath := range roots {
 		cleanSrc := filepath.Clean(srcPath)
@@ -4829,24 +4901,49 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 			continue
 		}
 		moved = append(moved, newPath)
-		w.rebaseRenamedPaths(cleanSrc, newPath)
-		if isDir {
-			w.syncRenamedNotebooksAfterFSChange(cleanSrc, newPath)
+		movedEntries = append(movedEntries, files.MovedPath{
+			OldPath: cleanSrc,
+			NewPath: filepath.Clean(newPath),
+			IsDir:   isDir,
+		})
+	}
+	if len(movedEntries) > 0 {
+		// Relocate referenced local assets and update relative links BEFORE
+		// rebasing open sessions so SetNotePath's media reload finds assets
+		// already in place at their new paths.
+		nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
+		reloc := files.RelocateMovedAssets(movedEntries, nbRoots, assetsFolder)
+
+		for _, m := range movedEntries {
+			w.rebaseRenamedPaths(m.OldPath, m.NewPath)
+			if m.IsDir {
+				w.syncRenamedNotebooksAfterFSChange(m.OldPath, m.NewPath)
+			}
 		}
+		w.syncRewrittenNotes(reloc.RewrittenNotes)
+
 		if sup := w.Plugins(); sup != nil {
-			if isDir {
-				sup.NotifyFolderDeleted(cleanSrc)
-			} else {
-				if files.IsMarkdown(cleanSrc) {
-					sup.NotifyNoteDeleted(cleanSrc)
+			notified := make(map[string]bool, len(movedEntries))
+			for _, m := range movedEntries {
+				if m.IsDir {
+					sup.NotifyFolderDeleted(m.OldPath)
+				} else {
+					if files.IsMarkdown(m.OldPath) {
+						sup.NotifyNoteDeleted(m.OldPath)
+					}
+					if files.IsMarkdown(m.NewPath) {
+						sup.NotifyNoteSaved(m.NewPath)
+						notified[m.NewPath] = true
+					}
 				}
-				if files.IsMarkdown(newPath) {
-					sup.NotifyNoteSaved(newPath)
+			}
+			for p := range reloc.RewrittenNotes {
+				if !notified[p] && files.IsMarkdown(p) {
+					sup.NotifyNoteSaved(p)
 				}
 			}
 		}
-	}
-	if len(moved) > 0 {
+
 		w.sidebarUI.ExpandedDirs[cleanDst] = true
 		nextState := files.LoadState()
 		w.mu.Lock()
@@ -4862,7 +4959,8 @@ func (w *Workspace) MoveWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 }
 
 // CopyWorkspaceItems copies one or more items into dstDir, flushing dirty
-// sessions first so copies reflect unsaved edits, then selects the new copies.
+// sessions first so copies reflect unsaved edits, copying referenced local
+// static assets when pasting into another directory, then selecting the new copies.
 func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]string, error) {
 	roots := pruneDescendantPaths(srcPaths)
 	if len(roots) == 0 || strings.TrimSpace(dstDir) == "" {
@@ -4875,9 +4973,11 @@ func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 	_ = w.flushDirtySessionsExceptLocked("")
 
 	var created []string
+	var copiedEntries []files.MovedPath
 	var firstErr error
 	for _, srcPath := range roots {
-		newPath, err := files.CopyItem(srcPath, cleanDst)
+		cleanSrc := filepath.Clean(srcPath)
+		newPath, err := files.CopyItem(cleanSrc, cleanDst)
 		if err != nil {
 			files.LogErrorf("copy failed: src=%s dst=%s err=%v", srcPath, cleanDst, err)
 			if firstErr == nil {
@@ -4886,7 +4986,22 @@ func (w *Workspace) CopyWorkspaceItems(srcPaths []string, dstDir string) ([]stri
 			continue
 		}
 		created = append(created, newPath)
-		if sup := w.Plugins(); sup != nil {
+		info, statErr := os.Lstat(newPath)
+		isDir := statErr == nil && info.IsDir()
+		if filepath.Dir(cleanSrc) != cleanDst {
+			copiedEntries = append(copiedEntries, files.MovedPath{
+				OldPath: cleanSrc,
+				NewPath: filepath.Clean(newPath),
+				IsDir:   isDir,
+			})
+		}
+	}
+	if len(copiedEntries) > 0 {
+		nbRoots, assetsFolder := w.workspaceAssetRelocateContext()
+		_ = files.RelocateCopiedAssets(copiedEntries, nbRoots, assetsFolder)
+	}
+	if sup := w.Plugins(); sup != nil {
+		for _, newPath := range created {
 			if info, statErr := os.Lstat(newPath); statErr == nil && !info.IsDir() && files.IsMarkdown(newPath) {
 				sup.NotifyNoteSaved(newPath)
 			}
