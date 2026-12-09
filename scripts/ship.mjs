@@ -11,6 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { resolve, relative, extname } from "node:path";
+import { resolveFeedbackBuildConfig } from "./app-bundle.mjs";
 
 const ROOT = resolve(import.meta.dir, "..");
 const DESIGN_EXTS = new Set([".pen", ".fig", ".sketch", ".xd", ".psd"]);
@@ -187,8 +188,16 @@ function runCheckAndBuildInArchive(noBuild, buildScript) {
     run("bun", ["run", "check"], { cwd: tmpDir });
 
     if (!noBuild) {
+      const feedbackCfg = resolveFeedbackBuildConfig(ROOT);
+      const buildEnv = { ...process.env };
+      if (feedbackCfg.endpoint && !buildEnv.BLOCK_FEEDBACK_URL) {
+        buildEnv.BLOCK_FEEDBACK_URL = feedbackCfg.endpoint;
+      }
+      if (feedbackCfg.clientToken && !buildEnv.BLOCK_FEEDBACK_CLIENT_TOKEN) {
+        buildEnv.BLOCK_FEEDBACK_CLIENT_TOKEN = feedbackCfg.clientToken;
+      }
       console.log(`[ship] Running bun run ${buildScript} in clean archive (${tmpDir})...`);
-      run("bun", ["run", buildScript], { cwd: tmpDir });
+      run("bun", ["run", buildScript], { cwd: tmpDir, env: buildEnv });
     } else {
       console.log("[ship] Skipped build (--no-build).");
     }

@@ -15,7 +15,7 @@ import { resolve, join } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 const WT_ROOT = resolve(ROOT, "..", "block-wt");
-const LINKED = ["AGENTS.md", ".agents"];
+const LINKED = ["AGENTS.md", ".agents", ".env.local"];
 
 function fail(msg) {
   console.error(`[wt] ERROR: ${msg}`);

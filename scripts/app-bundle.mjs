@@ -218,10 +218,27 @@ export function normalizeArch(raw = process.arch) {
   throw new Error(`unsupported arch: ${raw}`);
 }
 
-function readLocalBuildEnv(root = repoRoot) {
+function resolveMainWorktreeRoot(root = repoRoot) {
+  try {
+    const dotGit = join(root, ".git");
+    if (!existsSync(dotGit) || !lstatSync(dotGit).isFile()) return "";
+    const raw = readFileSync(dotGit, "utf8");
+    const match = raw.match(/^\s*gitdir:\s*(.+)\s*$/m);
+    if (!match) return "";
+    const gitDir = resolve(root, match[1].trim());
+    const commonFile = join(gitDir, "commondir");
+    if (!existsSync(commonFile)) return "";
+    const commonRel = readFileSync(commonFile, "utf8").trim();
+    if (!commonRel) return "";
+    return dirname(resolve(gitDir, commonRel));
+  } catch {
+    return "";
+  }
+}
+
+function parseLocalEnvFile(envFile) {
   const out = {};
-  const envFile = join(root, ".env.local");
-  if (!existsSync(envFile)) return out;
+  if (!envFile || !existsSync(envFile)) return out;
   try {
     const raw = readFileSync(envFile, "utf8");
     for (const line of raw.split(/\r?\n/)) {
@@ -238,6 +255,12 @@ function readLocalBuildEnv(root = repoRoot) {
     }
   } catch {}
   return out;
+}
+
+function readLocalBuildEnv(root = repoRoot) {
+  const mainRoot = resolveMainWorktreeRoot(root);
+  const base = mainRoot && mainRoot !== resolve(root) ? parseLocalEnvFile(join(mainRoot, ".env.local")) : {};
+  return { ...base, ...parseLocalEnvFile(join(root, ".env.local")) };
 }
 
 function sanitizeLdflagValue(raw, name) {
