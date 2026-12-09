@@ -17,9 +17,9 @@ const (
 	brandMenuHeaderH = theme.MenuItemHeight
 )
 
-// renderBrandMark draws the "cooool.top" brand button after the sidebar toggle;
-// clicking it opens the brand menu and a pending update shows as a dot on it.
-func renderBrandMark(c *ui.Context, p TitlebarProps) {
+// renderBrandMark draws the "cooool.top" brand button; leadingGap separates it
+// from a preceding sidebar toggle when one sits to its left.
+func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32) {
 	open := p.MenuState != nil && p.MenuState.BrandMenuOpen
 	versionLabel := brandVersionLabel(p)
 	a11yLabel := versionLabel
@@ -53,7 +53,10 @@ func renderBrandMark(c *ui.Context, p TitlebarProps) {
 		TooltipSpec: &spec,
 		Active:      open,
 		UpdateDot:   p.HasUpdate,
-	}).Margin(0, 0, 0, brandMarkGap)
+	})
+	if leadingGap > 0 {
+		btn.Margin(0, 0, 0, leadingGap)
+	}
 	if theme.GlassShellEnabled() && p.HasUpdate {
 		pal := theme.Ocean()
 		rim := titlebarBadgeRim(c, pal)
@@ -82,7 +85,7 @@ func renderBrandMark(c *ui.Context, p TitlebarProps) {
 
 // renderHiddenMarkUpdateButton keeps the update hint reachable when the brand
 // wordmark is hidden: a download glyph with a dot appears only while an update waits.
-func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps) {
+func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap float32) {
 	status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
 	opts := blockui.IconButtonOptions{
 		ID:          "titlebar-update",
@@ -96,7 +99,10 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps) {
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, icons.Download, opts).Margin(0, 0, 0, brandMarkGap)
+	btn := blockui.IconButton(c, icons.Download, opts)
+	if leadingGap > 0 {
+		btn.Margin(0, 0, 0, leadingGap)
+	}
 	pal := theme.Ocean()
 	dot, size := pal.UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
 	rim := titlebarBadgeRim(c, pal)

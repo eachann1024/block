@@ -446,9 +446,9 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			renderSidebarToggleButton(c, p)
 
 			if !hideMark {
-				renderBrandMark(c, p)
+				renderBrandMark(c, p, brandMarkGap)
 			} else if p.HasUpdate {
-				renderHiddenMarkUpdateButton(c, p)
+				renderHiddenMarkUpdateButton(c, p, brandMarkGap)
 			}
 			if p.SidebarWide {
 				ui.Spacer(c)
@@ -607,30 +607,35 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	leftLead := theme.Space8
 	if blockui.MacTrafficLightClear() {
 		// Sidebar slab sits 8px inside the window shell; tb.Left is in window coordinates.
-		leftLead = max(float32(76), tb.Left-theme.GlassShellPad+theme.Space8)
+		leftLead = max(float32(72), tb.Left-theme.GlassShellPad+theme.Space4)
 	}
 	actionsW := theme.GlassCapsuleBtnSize
-	minGapAfterMark := theme.Space12
 	if !p.InSettings {
-		actionsW = theme.GlassCapsuleBtnSize*3 + theme.Space4*2
-		minGapAfterMark = theme.Space24
+		actionsW = theme.GlassCapsuleBtnSize*3 + theme.Space2*2
 	}
-	need := leftLead + brandMarkGap + blockui.AppMarkButtonWidth + theme.Space6 + minGapAfterMark + actionsW + theme.Space8
+	markW := blockui.AppMarkButtonWidth
+	if p.MenuState != nil && p.MenuState.BrandMenuAnchor.W > 0 {
+		markW = p.MenuState.BrandMenuAnchor.W
+	}
+	// Mark and icon buttons already carry internal horizontal padding, so a 2px
+	// clearance keeps the logo visible whenever there is room for it.
+	padR := theme.Space6
+	need := leftLead + markW + theme.Space2 + actionsW + padR
 	hideMark := p.SidebarWidth < need
-	updateNeed := leftLead + brandMarkGap + theme.GlassCapsuleBtnSize + theme.Space6*2 + actionsW + theme.Space8
+	updateNeed := leftLead + theme.GlassCapsuleBtnSize + theme.Space2 + actionsW + padR
 	showHiddenUpdate := hideMark && p.HasUpdate && p.SidebarWidth >= updateNeed
 	c.Key("titlebar-left")
 	hdr := ui.Row(c).FillWidth().Height(theme.GlassTitlebarHeight).Shrink(0).
-		Padding(0, theme.Space8, 0, leftLead).Gap(theme.Space6).AlignItems(ui.Center).DragWindow()
+		Padding(0, padR, 0, leftLead).AlignItems(ui.Center).DragWindow()
 	blockui.Probe(hdr, "titlebar-left")
 	hdr.Children(func() {
 		if !hideMark {
-			renderBrandMark(c, p)
+			renderBrandMark(c, p, 0)
 		} else if showHiddenUpdate {
-			renderHiddenMarkUpdateButton(c, p)
+			renderHiddenMarkUpdateButton(c, p, 0)
 		}
 		ui.Spacer(c)
-		ui.Row(c.Key("sidebar-top-actions")).Gap(theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Row(c.Key("sidebar-top-actions")).Gap(theme.Space2).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if !p.InSettings {
 				searchBtn := blockui.IconButton(c, icons.FindSearch, blockui.IconButtonOptions{
 					ID:          "search-button",
@@ -752,9 +757,9 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					}
 					renderSidebarToggleButton(c, navProps)
 					if !p.InSettings && !compact {
-						renderBrandMark(c, p)
+						renderBrandMark(c, p, brandMarkGap)
 					} else if p.HasUpdate && !compact {
-						renderHiddenMarkUpdateButton(c, p)
+						renderHiddenMarkUpdateButton(c, p, brandMarkGap)
 					}
 				}
 				if showNav {

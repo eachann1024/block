@@ -48,8 +48,8 @@ func AppMarkImage(c *ui.Context, size float32) {
 }
 
 // AppMarkButtonWidth is the reserved width of the "cooool.top" titlebar brand button
-// when computing available titlebar width in collapsed-sidebar layouts.
-const AppMarkButtonWidth float32 = 76
+// when computing available titlebar width before its first layout pass.
+const AppMarkButtonWidth float32 = 72
 
 // AppMarkButton renders the "cooool.top" titlebar brand button; clicking it opens
 // the brand menu (version, updates, website, plugin store, about).
