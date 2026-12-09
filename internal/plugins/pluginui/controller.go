@@ -535,7 +535,7 @@ func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins
 		for _, entry := range catalog.Apps {
 			if entry.ID == inst.Manifest.ID {
 				if storeAppSource(ctrl, entry, inst, true) == storeSourceOfficial {
-					source = theme.Tr("Block 官方", "Official by Block")
+					source = theme.Tr("官方", "Official")
 				}
 				break
 			}

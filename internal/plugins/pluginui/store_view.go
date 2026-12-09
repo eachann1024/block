@@ -149,7 +149,7 @@ func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element) {
 	source, sortBy := ctrl.storeSource, ctrl.storeSort
 	items := []bui.MenuItemSpec{
 		{ID: "app-store-source-all", Label: theme.Tr("全部来源", "All sources"), Checked: source == "", OnClick: pick(&ctrl.storeSource, "")},
-		{ID: "app-store-source-official", Label: theme.Tr("Block 官方", "Official by Block"), Checked: source == storeSourceOfficial, OnClick: pick(&ctrl.storeSource, storeSourceOfficial)},
+		{ID: "app-store-source-official", Label: theme.Tr("官方", "Official"), Checked: source == storeSourceOfficial, OnClick: pick(&ctrl.storeSource, storeSourceOfficial)},
 		{ID: "app-store-source-reviewed", Label: theme.Tr("已审核", "Reviewed"), Checked: source == storeSourceReviewed, OnClick: pick(&ctrl.storeSource, storeSourceReviewed)},
 		{ID: "app-store-source-unreviewed", Label: theme.Tr("社区", "Community"), Checked: source == storeSourceUnreviewed, OnClick: pick(&ctrl.storeSource, storeSourceUnreviewed)},
 		{Separator: true},
@@ -549,7 +549,7 @@ func renderStoreSource(c *ui.Context, author, source string, fadeBG ui.Color) {
 		if source == storeSourceOfficial {
 			ui.Row(c).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 				DrawDuoSpec(c, plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(pal.Accent))
-				ui.Text(c, theme.Tr("Block 官方", "Official by Block")).FontSize(theme.FontSmall).
+				ui.Text(c, theme.Tr("官方", "Official")).FontSize(theme.FontSmall).
 					FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).MinWidth(0).SingleLine().Ellipsis("…")
 			})
 			return
