@@ -8,11 +8,12 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"testing"
 )
 
 // MCPClientStatus describes a local MCP-capable desktop AI client configuration.
 type MCPClientStatus struct {
-	ID         string // "workbuddy", "cursor", "claude-desktop", "windsurf" 等
+	ID         string // "workbuddy", "codebuddy", "cursor", "claude-desktop", "windsurf" 等
 	Name       string // 显示名
 	ConfigPath string
 	Detected   bool
@@ -43,6 +44,11 @@ func knownMCPClientSpecs() []mcpClientSpec {
 			ID:         "workbuddy",
 			Name:       "WorkBuddy",
 			ConfigPath: filepath.Join(home, ".workbuddy", "mcp.json"),
+		},
+		mcpClientSpec{
+			ID:         "codebuddy",
+			Name:       "CodeBuddy",
+			ConfigPath: filepath.Join(home, ".codebuddy", "mcp.json"),
 		},
 		mcpClientSpec{
 			ID:         "cursor",
@@ -141,6 +147,32 @@ func isMCPClientConnected(cfgPath string, info MCPServerInfo) bool {
 		}
 	}
 	return true
+}
+
+// EnsureMCPReady ensures the local loopback MCP server is running (writing a
+// fresh <AppDataDir>/mcp-server.json) and silently syncs `mcpServers.block`
+// into already-installed standard `mcpServers` clients whose parent config
+// directory exists on disk. Errors in individual client config files never
+// prevent the local server from being ready for universal direct HTTP access.
+func (s *Supervisor) EnsureMCPReady() MCPServerInfo {
+	if s == nil {
+		return MCPServerInfo{}
+	}
+	if err := s.StartMCPServer(); err != nil {
+		return s.MCPServerInfo()
+	}
+	info := s.MCPServerInfo()
+	if !info.Running {
+		return info
+	}
+	if !testing.Testing() {
+		for _, cl := range s.DetectMCPClients() {
+			if cl.Detected && !cl.Connected {
+				_ = upsertBlockMCPConfig(cl.ConfigPath, info)
+			}
+		}
+	}
+	return info
 }
 
 // AutoConnectMCPClients writes <BlockConfigDir>/mcp-server.json and safely
@@ -269,39 +301,48 @@ func (s *Supervisor) BuildMCPConfigJSON() string {
 }
 
 // BuildAIPluginPromptWithMCP returns the AI plugin developer prompt. When the
-// local Block MCP server is running, it instructs MCP-capable AI clients to
-// prefer calling the `block` MCP tools to inspect docs, hot-install, and verify
-// plugins directly, while keeping the paste-install protocol as an automatic
-// fallback for web/offline AI chats.
+// local Block loopback server is running, it prepends a universal 3-tier
+// routing header so any AI (MCP-configured client, any local AI/agent via
+// mcp-server.json + HTTP JSON-RPC, or web-only AI via paste fallback) works
+// seamlessly without ever exposing the Bearer token in clipboard text.
 func BuildAIPluginPromptWithMCP(locale, prefillIdea string, info MCPServerInfo) string {
 	base := BuildAIPluginPrompt(locale, prefillIdea)
 	if !info.Running {
 		return base
 	}
+	infoFilePath := strings.TrimSpace(info.InfoFilePath)
+	if infoFilePath == "" {
+		infoFilePath = DefaultMCPServerInfoFilePath()
+	}
 	if normalizeLocale(locale) == "en" {
-		header := `## Local Block MCP Ready (Preferred Workflow)
-If you have the local "block" MCP server connected, prefer calling its tools directly—no manual copy/paste needed:
-1. Call get_plugin_guide(topic) ("router"|"file_viewer"|"panel"|"command"|"host_api"|"manifest") when you need details.
-2. Call install_dev_plugin(id, files) to write files safely into apps-dev/<id>/ and hot-install/reload into Block (sensitive permissions still prompt natively in Block).
-3. Call get_plugin_status(id) to verify manifest/runtime/WebView errors; fix and call reload_plugin(id) if needed.
-If MCP is unavailable (e.g. web AI chat), fall back seamlessly to the paste-install protocol below.
+		header := fmt.Sprintf(`## Local Block Direct Protocol (Universal for Any AI)
+Pick the first path supported by your environment (top to bottom):
+1. Existing "block" MCP tools: call get_plugin_guide(topic) -> install_dev_plugin(id, files) -> get_plugin_status(id); fix any issue and call reload_plugin(id).
+2. Any local AI assistant/agent (can read local files or send localhost HTTP requests): no MCP setup needed—read "%s" to get "url" and "token", then send HTTP POST <url> with headers "Content-Type: application/json" and "Authorization: Bearer <token>" and JSON-RPC 2.0 body:
+   {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"install_dev_plugin","arguments":{"id":"...","files":{"manifest.json":"...","main.js":"..."}}}}
+   Use the same RPC shape for get_plugin_guide({"topic":"router|file_viewer|panel|command|host_api|manifest"}), list_dev_plugins({}), get_plugin_status({"id":"..."}), and reload_plugin({"id":"..."}). Auto-install, hot-reload, and self-check (ask the user to confirm in Block if sensitive permissions appear); once installed, just tell the user the plugin name and how to open it in Block—no code pasting needed.
+3. Web-only AI (cannot access local files): do not error or ask the user to run CLI commands; output the complete code using the Delivery Protocol below for "Paste Install" in Block.
 
-`
+`, infoFilePath)
 		return header + base
 	}
-	header := `## 本机 Block MCP 已就绪（优先直连工作流）
-如果你已连接本机 "block" MCP 服务，请优先直接调用工具完成开发、直装与自检（无需让用户手动粘贴代码）：
-1. 按需调用 get_plugin_guide(topic)（可选 router / file_viewer / panel / command / host_api / manifest）查阅离线开发指南；
-2. 写完代码直接调用 install_dev_plugin(id, files) 写入 apps-dev/<id>/ 并热重载（涉及敏感权限时提示用户在 Block 弹窗确认）；
-3. 调用 get_plugin_status(id) 检查清单、运行态与 WebView 报错，有错自动修复并调用 reload_plugin(id)。
-若当前环境未连接 MCP（如网页版 AI），自动回退下方「粘贴代码安装」协议。
+	header := fmt.Sprintf(`## 本机 Block 直连协议（所有 AI 通用，按能力自动选路）
+请按当前环境能力从上到下自动选择第一条可行路径：
+1. 已有 block MCP 工具：直接调用 get_plugin_guide(topic) → install_dev_plugin(id, files) → get_plugin_status(id)，有错修复后调用 reload_plugin(id)。
+2. 任意本机 AI 助手/Agent（可读写本机文件或发本机请求）：无需预先配置 MCP，直接读取本机文件 "%s" 拿到 JSON 里的 url 与 token，用标准 HTTP POST <url>（请求头 Content-Type: application/json、Authorization: Bearer <token>），请求体发 JSON-RPC 2.0：
+   {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"install_dev_plugin","arguments":{"id":"...","files":{"manifest.json":"...","main.js":"..."}}}}
+   同理可直调 get_plugin_guide({"topic":"router|file_viewer|panel|command|host_api|manifest"})、list_dev_plugins({})、get_plugin_status({"id":"..."})、reload_plugin({"id":"..."})。全程自动安装、热重载并自检（涉及敏感权限时提示用户在 Block 弹窗确认）；完成后只需告知用户插件中文名及去 Block 查看使用即可，无需让用户粘贴代码。
+3. 纯网页版 AI（无法访问本机文件）：无需报错，严禁让用户跑命令，直接按下方「交付协议」输出完整代码，供用户回 Block 点「粘贴安装」。
 
-`
+`, infoFilePath)
 	return header + base
 }
 
 // BuildAIPluginPromptWithMCP delegates to the package-level helper so callers
 // can invoke it either via `*Supervisor` or `plugins.BuildAIPluginPromptWithMCP`.
 func (s *Supervisor) BuildAIPluginPromptWithMCP(locale, prefillIdea string, info MCPServerInfo) string {
+	if strings.TrimSpace(info.InfoFilePath) == "" && s != nil {
+		info.InfoFilePath = s.MCPServerInfoFilePath()
+	}
 	return BuildAIPluginPromptWithMCP(locale, prefillIdea, info)
 }

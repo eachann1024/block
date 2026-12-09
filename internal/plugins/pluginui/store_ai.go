@@ -77,13 +77,13 @@ func (c *Controller) hostVersionString() string {
 	return ""
 }
 
-// copyAIPluginPrompt copies the offline self-contained AI plugin prompt (with
-// optional prefillIdea and local MCP server details when running) and reveals
-// the dismissible single-line return bar.
+// copyAIPluginPrompt ensures Block's local loopback MCP service is ready
+// (writing mcp-server.json and syncing installed standard MCP clients), copies
+// the universal AI plugin prompt, and reveals the single-line return bar.
 func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
 	var info plugins.MCPServerInfo
 	if c != nil && c.sup != nil {
-		info = c.sup.MCPServerInfo()
+		info = c.sup.EnsureMCPReady()
 	}
 	prompt := plugins.BuildAIPluginPromptWithMCP(c.localeString(), prefillIdea, info)
 	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
@@ -307,7 +307,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	}
 	bui.RichTooltip(c, btn, bui.TooltipSpec{
 		Rows: []bui.TooltipRow{{
-			Trigger: theme.Tr("复制 AI 提示词并打开引导，支持本机 MCP 直连或粘贴安装", "Copy AI prompt and open guide — works with local MCP or any web AI"),
+			Trigger: theme.Tr("复制 AI 提示词并打开引导，本机 AI 可自动直连，网页版 AI 可粘贴安装", "Copy AI prompt and open guide — local AI connects directly, web AI can paste to install"),
 		}},
 	})
 	if btn.Clicked() {
@@ -339,7 +339,7 @@ func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
 
 	bar.Children(func() {
 		icons.Draw(c, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent))
-		ui.Text(c, theme.Tr("提示词已复制，支持 MCP 直连或粘贴安装", "Prompt copied — connect via MCP or paste to install")).
+		ui.Text(c, theme.Tr("提示词已复制 · 发给任意 AI 即可，网页版点右侧粘贴安装", "Prompt copied — send to any AI, or paste code to install")).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 

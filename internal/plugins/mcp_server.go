@@ -34,9 +34,10 @@ const (
 
 // MCPServerInfo describes the local Streamable HTTP MCP server state.
 type MCPServerInfo struct {
-	Running bool
-	URL     string // 例如 "http://127.0.0.1:27182/mcp"
-	Token   string // 持久化随机 Bearer Token
+	Running      bool
+	URL          string // 例如 "http://127.0.0.1:27182/mcp"
+	Token        string // 持久化随机 Bearer Token
+	InfoFilePath string // 本机自发现文件路径，例如 "<AppDataDir>/mcp-server.json"
 }
 
 type mcpServer struct {
@@ -71,6 +72,11 @@ func (s *Supervisor) StartMCPServer() error {
 	defer s.mcpMu.Unlock()
 
 	if s.mcpSrv != nil {
+		_ = s.writeMCPServerInfoFile(MCPServerInfo{
+			Running: true,
+			URL:     s.mcpSrv.url,
+			Token:   s.mcpSrv.token,
+		})
 		return nil
 	}
 
@@ -149,27 +155,47 @@ func (s *Supervisor) StopMCPServer() {
 	})
 }
 
-// MCPServerInfo returns the current state, endpoint URL, and Bearer token of
-// the local MCP server.
+// DefaultMCPServerInfoFilePath returns the platform default path to
+// mcp-server.json under Block's per-user application data directory.
+func DefaultMCPServerInfoFilePath() string {
+	return filepath.Join(files.AppDataDir(), mcpServerInfoFile)
+}
+
+// MCPServerInfoFilePath returns the actual path to mcp-server.json for this
+// Supervisor, falling back to DefaultMCPServerInfoFilePath when unset.
+func (s *Supervisor) MCPServerInfoFilePath() string {
+	if s != nil {
+		if dir := s.mcpConfigDir(); dir != "" {
+			return filepath.Join(dir, mcpServerInfoFile)
+		}
+	}
+	return DefaultMCPServerInfoFilePath()
+}
+
+// MCPServerInfo returns the current state, endpoint URL, Bearer token, and
+// local discovery file path of the local MCP server.
 func (s *Supervisor) MCPServerInfo() MCPServerInfo {
 	if s == nil {
 		return MCPServerInfo{}
 	}
+	infoPath := s.MCPServerInfoFilePath()
 	s.mcpMu.Lock()
 	ms := s.mcpSrv
 	s.mcpMu.Unlock()
 	if ms != nil {
 		return MCPServerInfo{
-			Running: true,
-			URL:     ms.url,
-			Token:   ms.token,
+			Running:      true,
+			URL:          ms.url,
+			Token:        ms.token,
+			InfoFilePath: infoPath,
 		}
 	}
 	token, _ := s.readExistingMCPToken()
 	return MCPServerInfo{
-		Running: false,
-		URL:     fmt.Sprintf("http://127.0.0.1:%d/mcp", mcpDefaultPortStart),
-		Token:   token,
+		Running:      false,
+		URL:          fmt.Sprintf("http://127.0.0.1:%d/mcp", mcpDefaultPortStart),
+		Token:        token,
+		InfoFilePath: infoPath,
 	}
 }
 
