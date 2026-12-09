@@ -30,6 +30,20 @@ type CornerDockAnchor struct {
 	Snap     bool    // true skips SpringPanelTo for Top/Right
 }
 
+// ToastWidthBounds returns the hug-content width range for a top-right toast
+// card living in a column colW wide: max = clamp(colW*ratio, floor, ActionWidth),
+// shrinking to colW minus narrow insets when the column cannot fit the floor;
+// min = PillMinWidth (never above max). colW <= 0 falls back to ActionWidth.
+func ToastWidthBounds(colW float32) (minW, maxW float32) {
+	maxW = theme.ToastBannerActionWidth
+	if colW > 0 {
+		maxW = min(max(colW*theme.ToastBannerMaxRatio, theme.ToastBannerMaxFloor), theme.ToastBannerActionWidth)
+		maxW = min(maxW, max(colW-2*theme.ToastBannerNarrowInset, 1))
+	}
+	minW = min(theme.ToastBannerPillMinWidth, maxW)
+	return minW, maxW
+}
+
 // CornerDockItem is a single overlay item registered into a corner dock for the current frame.
 type CornerDockItem struct {
 	Key    string

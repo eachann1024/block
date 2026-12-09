@@ -445,6 +445,9 @@ const (
 	ToastBannerActionHeight   float32 = 26  // refined pill CTA button height
 	ToastBannerCloseSize      float32 = 24  // circular close button hosting the embedded countdown ring
 	ToastBannerCloseRingWidth float32 = 1.5 // countdown progress ring stroke width around close button
+	ToastBannerMaxRatio       float32 = 0.55 // hug-content toasts cap at this share of their column width
+	ToastBannerMaxFloor       float32 = 260  // ratio cap never drops below this (keeps "message + action" on one line)
+	ToastBannerNarrowInset    float32 = 8    // side inset when the column is too narrow for the floor
 	ToastFXSkyHeight          float32 = 16  // ambient snowfall sky band extending above card top (clears 52px topbar capsules)
 	PermissionModalWidth      float32 = 460
 	PermissionModalMaxHeight  float32 = 540
