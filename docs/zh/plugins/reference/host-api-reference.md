@@ -337,6 +337,59 @@
 
 ---
 
+### 逐方法字典（自动生成）
+
+<!-- host-reference:start -->
+> 由 `bun run docs:sync` 从 Go 源码生成，请勿手改。可用方法名（如 `host.notes.read`）或命名空间（如 `host.notes`）调 MCP `get_plugin_guide` 只取那部分。
+
+### `host.notes.*`
+
+#### `host.notes.read`
+
+读取一篇 Markdown 笔记的正文和版本号。
+
+权限：`notes:read`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `path` | `string` | ✓ | 相对笔记本根目录的路径。 |
+
+返回：`{ path: string; content: string; revision: string }`
+
+- revision 是正文的 SHA-256，可传给 host.notes.write 防止覆盖别人的改动。
+
+```js
+const { content } = await host.call("host.notes.read", { path: "Inbox.md" });
+```
+
+### `host.ui.*`
+
+#### `host.ui.toast`
+
+弹出一条右下角提示。
+
+权限：无
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `message` | `string` | ✓ | 最多 160 字。 |
+| `body` | `string` |  | 最多 1000 字。 |
+| `tone` | `"info" \| "success" \| "warning" \| "error"` |  |  |
+| `icon` | `DuoIconSpec` |  |  |
+| `show_plugin_icon` | `boolean` |  | 默认 true。 |
+| `action` | `{ id: string; label: string; payload?: unknown }` |  | id ≤ 64、label ≤ 24 且禁 Emoji、payload ≤ 4 KiB；点击回调 plugin.action，surface 为 "toast"。 |
+
+返回：`{ ok: true; shown: boolean; queued: boolean }`
+
+- info/success 显示 4 秒，warning 6 秒，error 或带 action 时常驻。
+<!-- host-reference:end -->
+
+
 ## 5. 运行时与能力硬性上限速查表
 
 | 类别 | 约束项 | 硬性数值 / 边界规则 |

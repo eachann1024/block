@@ -247,6 +247,67 @@ Block applies lenient decoding on the **local development track** (paste install
 
 ---
 
+### 3.3 Field Dictionary (Generated)
+
+<!-- ui-reference:start -->
+> Generated from Go types by `bun run docs:sync`. Do not edit by hand. Ask MCP `get_plugin_guide` with any name below (e.g. `UIPage`, `segmented`) to fetch one entry.
+
+### Page structures
+
+#### `UIPage`
+
+Root object of a plugin page (settings_page, settings_section, panels...).
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | Non-empty; no Emoji in strict mode. |
+| `status` | `string` |  | Short status text; "" when idle. |
+| `progress` | `number` |  | Static background progress, 0–1. |
+| `refresh_interval_ms` | `number` |  | 500–60000, 0 disables; polls only while settings_page is visible. |
+| `header_actions` | `UIButton[]` |  | Only the first primary (else first danger) shows in the header; the rest go to the ⋯ menu. |
+| `cards` | `UICard[]` | ✓ | Non-empty, at most 64 cards and 400 top-level items in total. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+### Controls (`UIItem` by `kind`)
+
+#### `segmented`
+
+Segmented switch with 2–3 options.
+
+Submitted value: `string`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"segmented"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` |  | Required unless layout is "full". |
+| `value` | `string` | ✓ | Must equal one options[].value. |
+| `options` | `UIOption[]` | ✓ | 2–3 entries. |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "segmented",
+  "id": "protocol",
+  "label": "存储目标",
+  "value": "webdav",
+  "options": [
+    {
+      "value": "local",
+      "label": "本地"
+    },
+    {
+      "value": "webdav",
+      "label": "WebDAV"
+    }
+  ]
+}
+```
+<!-- ui-reference:end -->
+
+
 ## 4. Host Contributions (`manifest.contributes`), Surfaces & `context`
 
 ### 4.1 Multi-Surface Isolation & Limits

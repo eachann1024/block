@@ -247,6 +247,67 @@
 
 ---
 
+### 3.3 逐项字典（自动生成）
+
+<!-- ui-reference:start -->
+> 由 `bun run docs:sync` 从 Go 类型生成，请勿手改。可用下面任一名字（如 `UIPage`、`segmented`）调 MCP `get_plugin_guide` 只取一条。
+
+### 页面结构
+
+#### `UIPage`
+
+插件页面（settings_page / settings_section / 面板等）的根对象。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | 非空；严格模式禁 Emoji。 |
+| `status` | `string` |  | 短状态文本，闲置传 ""。 |
+| `progress` | `number` |  | 0–1 后台静态进度。 |
+| `refresh_interval_ms` | `number` |  | 500–60000，0 关闭；只在正在查看 settings_page 时轮询。 |
+| `header_actions` | `UIButton[]` |  | 只有第一个 primary（没有就第一个 danger）显示在顶栏，其余收进 ⋯ 菜单。 |
+| `cards` | `UICard[]` | ✓ | 非空，最多 64 张卡，全部顶层 items 合计最多 400 项。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+### 控件（按 `kind` 区分的 `UIItem`）
+
+#### `segmented`
+
+分段切换，2–3 个选项。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"segmented"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` |  | layout 不是 "full" 时必填。 |
+| `value` | `string` | ✓ | 必须等于某个 options[].value。 |
+| `options` | `UIOption[]` | ✓ | 2–3 项。 |
+
+此控件只认上表字段。
+
+```json
+{
+  "kind": "segmented",
+  "id": "protocol",
+  "label": "存储目标",
+  "value": "webdav",
+  "options": [
+    {
+      "value": "local",
+      "label": "本地"
+    },
+    {
+      "value": "webdav",
+      "label": "WebDAV"
+    }
+  ]
+}
+```
+<!-- ui-reference:end -->
+
+
 ## 4. 全部宿主挂载点（`manifest.contributes`）、表面与 `context`
 
 ### 4.1 多表面隔离与通用上限

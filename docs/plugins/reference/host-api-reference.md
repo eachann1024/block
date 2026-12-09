@@ -328,6 +328,59 @@ The table below is generated and verified automatically by `bun run docs:sync` v
 
 ---
 
+### Per-Method Dictionary (Generated)
+
+<!-- host-reference:start -->
+> Generated from Go source by `bun run docs:sync`. Do not edit by hand. Ask MCP `get_plugin_guide` with a method name (e.g. `host.notes.read`) or a namespace (e.g. `host.notes`) to fetch only that part.
+
+### `host.notes.*`
+
+#### `host.notes.read`
+
+Read a Markdown note's content and revision.
+
+Permission: `notes:read`
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | Notebook root; defaults to the current notebook. |
+| `path` | `string` | ✓ | Path relative to the notebook root. |
+
+Returns: `{ path: string; content: string; revision: string }`
+
+- revision is the SHA-256 of the content; pass it to host.notes.write to avoid overwriting concurrent edits.
+
+```js
+const { content } = await host.call("host.notes.read", { path: "Inbox.md" });
+```
+
+### `host.ui.*`
+
+#### `host.ui.toast`
+
+Show a toast notification.
+
+Permission: none
+
+Params:
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `message` | `string` | ✓ | At most 160 chars. |
+| `body` | `string` |  | At most 1000 chars. |
+| `tone` | `"info" \| "success" \| "warning" \| "error"` |  |  |
+| `icon` | `DuoIconSpec` |  |  |
+| `show_plugin_icon` | `boolean` |  | Defaults to true. |
+| `action` | `{ id: string; label: string; payload?: unknown }` |  | id ≤ 64, label ≤ 24 without Emoji, payload ≤ 4 KiB; clicks call plugin.action with surface "toast". |
+
+Returns: `{ ok: true; shown: boolean; queued: boolean }`
+
+- info/success last 4s, warning 6s, error or actionable toasts stay.
+<!-- host-reference:end -->
+
+
 ## 5. Runtime & Capability Hard-Limits Quick Reference
 
 | Category | Limit Item | Hard Value / Rule |
