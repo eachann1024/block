@@ -339,7 +339,11 @@ func renderStoreGuideBanner(c *ui.Context, ctrl *Controller) {
 
 	bar.Children(func() {
 		icons.Draw(c, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent))
-		ui.Text(c, theme.Tr("提示词已复制 · 发给任意 AI 即可，网页版点右侧粘贴安装", "Prompt copied — send to any AI, or paste code to install")).
+		guide := theme.Tr("提示词已复制 · 发给任意 AI，网页版生成的代码点右侧粘贴安装", "Prompt copied — send to any AI, or paste web AI code to install")
+		if ctrl.sup != nil && ctrl.sup.MCPServerInfo().Running {
+			guide = theme.Tr("提示词已复制 · 本机 AI 会自动装好，网页版代码点右侧粘贴安装", "Prompt copied — local AI installs it for you; paste web AI code here")
+		}
+		ui.Text(c, guide).
 			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
 			TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 
