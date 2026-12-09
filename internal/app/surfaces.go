@@ -615,7 +615,7 @@ func (s *TabSurface) Render(
 			}
 			actions.Children(func() {
 				icRev := icons.FolderReveal
-				revBtn := blockui.ActionButton(c, "blocked-reveal", theme.Tr("在访达中显示", "Reveal in File Manager"), &icRev, blockui.ButtonSecondary, false)
+				revBtn := blockui.ActionButton(c, "blocked-reveal", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
 				if revBtn.Clicked() && onReveal != nil {
 					onReveal(s.Path)
 				}

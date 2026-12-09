@@ -216,7 +216,7 @@ func runLocaleChecks(m *plugins.Manifest, pluginDir, locale string, enforceNoChi
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 
-	rt, err := plugins.StartRuntime(ctx, installed.Manifest, plugins.HostConfig{
+	hostCfg := plugins.HostConfig{
 		PluginDir:    installed.InstallDir,
 		DataDir:      dataDir,
 		CacheDir:     wasmCacheDir,
@@ -225,7 +225,9 @@ func runLocaleChecks(m *plugins.Manifest, pluginDir, locale string, enforceNoChi
 		ActiveNote:   "welcome.md",
 		Locale:       locale,
 		HostVersion:  "1.0.696",
-	})
+	}
+	plugins.AttachHeadlessCheckHost(&hostCfg)
+	rt, err := plugins.StartRuntime(ctx, installed.Manifest, hostCfg)
 	if err != nil {
 		return nil, fmt.Errorf("[%s] start plugin runtime: %w", locale, err)
 	}

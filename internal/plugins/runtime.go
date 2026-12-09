@@ -2385,3 +2385,314 @@ func (rt *Runtime) notebookFilePath(requestedRoot, rel string, markdownOnly bool
 	}
 	return rootAbs, cleaned, nil
 }
+
+// AttachHeadlessCheckHost attaches a headless ContribHost handler suitable for
+// CLI validators (such as cmd/block-plugin-check) that exercise plugin
+// lifecycles without a live GUI Supervisor. It enforces manifest permissions
+// strictly and returns safe no-op or cancelled responses for legitimate UI,
+// contribution, workspace, and system methods while still rejecting unknown
+// methods with -32601.
+func AttachHeadlessCheckHost(cfg *HostConfig) {
+	if cfg == nil {
+		return
+	}
+	var (
+		mu         sync.Mutex
+		backdrop   EditorBackdropState
+		themeState ThemeSkinState
+		stageOpen  bool
+	)
+	cfg.ContribHost = func(rt *Runtime, method string, params json.RawMessage, _ *systemAction) (any, *rpcError, bool) {
+		m := rt.manifest
+		switch method {
+		case "host.titlebar.set_button":
+			if !m.HasPermission(PermUITitlebar) {
+				return nil, missingPerm(PermUITitlebar), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.menubar.set":
+			if !m.HasPermission(PermUIMenubar) {
+				return nil, missingPerm(PermUIMenubar), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.status.set":
+			if !m.HasPermission(PermUIStatus) {
+				return nil, missingPerm(PermUIStatus), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.ui.toast":
+			var p struct {
+				Message string `json:"message"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, rpcErr(-32602, "invalid params: "+err.Error()), true
+				}
+			}
+			if strings.TrimSpace(p.Message) == "" {
+				return nil, rpcErr(-32602, "message is required"), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.ui.set_background_error", "host.ui.clear_background_error", "host.ui.open_settings", "host.ui.refresh":
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.ui.open_dialog", "host.ui.close_dialog":
+			if !m.HasPermission(PermUINotify) {
+				return nil, missingPerm(PermUINotify), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.ui.open_panel", "host.ui.close_panel", "host.ui.toggle_panel":
+			if !m.HasPermission(PermUIPanels) {
+				return nil, missingPerm(PermUIPanels), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.ui.backdrop":
+			if !m.HasPermission(PermUIAppearance) {
+				return nil, missingPerm(PermUIAppearance), true
+			}
+			mu.Lock()
+			st := backdrop
+			mu.Unlock()
+			if st.ID == "" && m.Contributes != nil && len(m.Contributes.Backdrops) > 0 {
+				base := m.Contributes.Backdrops[0]
+				st = normalizeBackdropState(base, EditorBackdropState{ID: base.ID, Enabled: false, Contrast: base.Contrast, Scope: base.Scope, DarkGlow: base.DarkGlow})
+			}
+			return st, nil, true
+
+		case "host.ui.set_backdrop":
+			if !m.HasPermission(PermUIAppearance) {
+				return nil, missingPerm(PermUIAppearance), true
+			}
+			if m.Contributes == nil || len(m.Contributes.Backdrops) == 0 {
+				return nil, rpcErr(-32602, "manifest declares no backdrops"), true
+			}
+			var p struct {
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, rpcErr(-32602, "invalid params: "+err.Error()), true
+				}
+			}
+			base := m.Contributes.Backdrops[0]
+			if id := strings.TrimSpace(p.ID); id != "" {
+				foundBase, ok := m.Contributes.backdropByID(id)
+				if !ok {
+					return nil, rpcErr(-32602, "unknown backdrop: "+p.ID), true
+				}
+				base = foundBase
+			}
+			enabled := true
+			if p.Enabled != nil {
+				enabled = *p.Enabled
+			}
+			next := normalizeBackdropState(base, EditorBackdropState{ID: base.ID, Enabled: enabled})
+			mu.Lock()
+			backdrop = next
+			mu.Unlock()
+			return next, nil, true
+
+		case "host.ui.theme_skin_state":
+			if !m.HasPermission(PermUIAppearance) {
+				return nil, missingPerm(PermUIAppearance), true
+			}
+			mu.Lock()
+			st := themeState
+			mu.Unlock()
+			if st.ID == "" && m.Contributes != nil && len(m.Contributes.Themes) > 0 {
+				st.ID = m.Contributes.Themes[0].ID
+			}
+			return st, nil, true
+
+		case "host.ui.set_theme_skin":
+			if !m.HasPermission(PermUIAppearance) {
+				return nil, missingPerm(PermUIAppearance), true
+			}
+			if m.Contributes == nil || len(m.Contributes.Themes) == 0 {
+				return nil, rpcErr(-32602, "manifest declares no themes"), true
+			}
+			var p struct {
+				ID      string `json:"id"`
+				Enabled *bool  `json:"enabled"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, rpcErr(-32602, "invalid params: "+err.Error()), true
+				}
+			}
+			targetID := strings.TrimSpace(p.ID)
+			if targetID == "" {
+				targetID = m.Contributes.Themes[0].ID
+			}
+			enabled := true
+			if p.Enabled != nil {
+				enabled = *p.Enabled
+			}
+			next := ThemeSkinState{ID: targetID, Enabled: enabled}
+			if enabled {
+				next.SkinID = targetID
+			}
+			mu.Lock()
+			themeState = next
+			mu.Unlock()
+			return next, nil, true
+
+		case "host.stage.open", "host.stage.close", "host.stage.state", "host.stage.emit":
+			if !m.HasPermission(PermUIAppearance) && !m.HasPermission(PermUICommands) && !m.HasPermission(PermUIPanels) {
+				return nil, missingPerm(PermUIPanels), true
+			}
+			mu.Lock()
+			switch method {
+			case "host.stage.open":
+				stageOpen = true
+			case "host.stage.close":
+				stageOpen = false
+			case "host.stage.state":
+				open := stageOpen
+				mu.Unlock()
+				return map[string]any{"open": open}, nil, true
+			}
+			mu.Unlock()
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.sidebar.get_badges":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{"badges": map[string]any{}}, nil, true
+
+		case "host.sidebar.set_badges":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{"ok": true, "count": 0}, nil, true
+
+		case "host.sidebar.get_ignored_dirs":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{"dirs": []string{}}, nil, true
+
+		case "host.sidebar.set_ignored_dirs":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.sidebar.get_file_icons":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{
+				"entries":       map[string]FileIconEntry{},
+				"recent":        []string{},
+				"notebook_root": rt.notebookRoot(),
+				"prefs": map[string]bool{
+					"picker":       true,
+					"sync_tabs":    true,
+					"context_menu": true,
+				},
+			}, nil, true
+
+		case "host.sidebar.set_file_icons":
+			if !m.HasPermission(PermUISidebar) {
+				return nil, missingPerm(PermUISidebar), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.editor.selection":
+			if !m.HasPermission(PermEditorRead) {
+				return nil, missingPerm(PermEditorRead), true
+			}
+			return EditorSelection{Note: rt.cfg.ActiveNote, Text: "", HasFocus: false}, nil, true
+
+		case "host.editor.insert":
+			if !m.HasPermission(PermEditorEdit) {
+				return nil, missingPerm(PermEditorEdit), true
+			}
+			var p struct {
+				Text *string `json:"text"`
+			}
+			if len(params) > 0 {
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, rpcErr(-32602, "invalid params: "+err.Error()), true
+				}
+			}
+			if p.Text == nil {
+				return nil, rpcErr(-32602, "host.editor.insert requires a string text"), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.workspace.open_file":
+			if !m.HasPermission(PermNotesRead) && !m.HasPermission(PermSystemFS) {
+				return nil, missingPerm(PermNotesRead), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.store.changelog":
+			return map[string]any{"entries": []any{}}, nil, true
+
+		case "host.system.capabilities":
+			return map[string]any{"headless": true}, nil, true
+
+		case "host.system.open_dialog":
+			if !m.HasPermission(PermSystemDialogs) {
+				return nil, missingPerm(PermSystemDialogs), true
+			}
+			return map[string]any{"cancelled": true, "paths": []string{}}, nil, true
+
+		case "host.system.save_dialog":
+			if !m.HasPermission(PermSystemDialogs) {
+				return nil, missingPerm(PermSystemDialogs), true
+			}
+			return map[string]any{"cancelled": true, "path": ""}, nil, true
+
+		case "host.system.open_file":
+			if !m.HasPermission(PermSystemOpen) {
+				return nil, missingPerm(PermSystemOpen), true
+			}
+			if !m.HasPermission(PermSystemFS) {
+				return nil, missingPerm(PermSystemFS), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.system.notify", "host.system.open_url", "host.system.reveal", "host.system.trash", "host.system.badge":
+			if reqPerm := systemMethods[method]; reqPerm != "" && !m.HasPermission(reqPerm) {
+				return nil, missingPerm(reqPerm), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.clipboard.read":
+			if !m.HasPermission(PermClipboardRead) {
+				return nil, missingPerm(PermClipboardRead), true
+			}
+			return map[string]any{"text": ""}, nil, true
+
+		case "host.clipboard.write":
+			if !m.HasPermission(PermClipboardWrite) {
+				return nil, missingPerm(PermClipboardWrite), true
+			}
+			return map[string]any{"ok": true}, nil, true
+
+		case "host.secrets.get":
+			if !m.HasPermission(PermSystemSecrets) {
+				return nil, missingPerm(PermSystemSecrets), true
+			}
+			return map[string]any{"found": false, "value": ""}, nil, true
+
+		case "host.secrets.set", "host.secrets.delete":
+			if !m.HasPermission(PermSystemSecrets) {
+				return nil, missingPerm(PermSystemSecrets), true
+			}
+			return map[string]any{"ok": true}, nil, true
+		}
+		return nil, nil, false
+	}
+}

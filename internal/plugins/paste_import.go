@@ -215,11 +215,15 @@ func parseLevel1FileBlocks(text string) (map[string][]byte, bool, error) {
 			return nil, true, err
 		}
 		bodyLines := sec.lines
+		hadFence := false
 		// Trim trailing explanatory prose after the final file's closing fence.
 		if i == len(sections)-1 {
-			bodyLines = trimTrailingProseAfterFence(bodyLines)
+			bodyLines, hadFence = trimTrailingProseAfterFence(bodyLines)
 		}
 		content := unwrapSingleMarkdownFence(strings.Join(bodyLines, "\n"))
+		if i == len(sections)-1 && !hadFence {
+			content = trimTrailingStepProse(content, cleanPath)
+		}
 		content = strings.TrimLeft(content, "\n")
 		content = strings.TrimRight(content, " \t\n") + "\n"
 		if strings.TrimSpace(content) == "" {
@@ -230,7 +234,7 @@ func parseLevel1FileBlocks(text string) (map[string][]byte, bool, error) {
 	return filesMap, true, nil
 }
 
-func trimTrailingProseAfterFence(lines []string) []string {
+func trimTrailingProseAfterFence(lines []string) ([]string, bool) {
 	firstNonEmpty := -1
 	for i, ln := range lines {
 		if strings.TrimSpace(ln) != "" {
@@ -239,20 +243,184 @@ func trimTrailingProseAfterFence(lines []string) []string {
 		}
 	}
 	if firstNonEmpty < 0 {
-		return lines
+		return lines, false
 	}
 	m := pasteFenceOpenRe.FindStringSubmatch(lines[firstNonEmpty])
 	if m == nil {
-		return lines
+		return lines, false
 	}
 	fenceChar := m[1][0]
 	fenceLen := len(m[1])
 	for i := firstNonEmpty + 1; i < len(lines); i++ {
 		if isClosingFence(lines[i], fenceChar, fenceLen) {
-			return lines[firstNonEmpty : i+1]
+			return lines[firstNonEmpty : i+1], true
 		}
 	}
-	return lines
+	return lines, false
+}
+
+var (
+	pasteCircledStepRe   = regexp.MustCompile(`^[①②③④⑤⑥⑦⑧⑨⑩]`)
+	pasteNumberedStepRe  = regexp.MustCompile(`^(?:\(\s*1\s*\)|（\s*1\s*）|1[\.、\)）]\s*)`)
+	pasteStepHeadingRe   = regexp.MustCompile(`(?i)^(?:使用方式|使用方法|使用说明|安装步骤|安装方式|安装与使用|三步安装|操作步骤|安装说明|how to use|installation|install steps|usage|steps|next steps)\s*[:：]?$`)
+	pasteMarkdownRuleRe  = regexp.MustCompile(`^(?:-{3,}|\*{3,}|_{3,})$`)
+	pasteStepKeywordHint = []string{
+		"复制", "粘贴", "安装", "应用商店", "打开", "使用",
+		"copy", "paste", "install", "app store", "how to use",
+	}
+)
+
+// trimTrailingStepProse strips trailing human-readable installation/usage steps
+// (such as "① 复制回复 ② 粘贴安装 ③ 使用方式" or "(1) Copy reply...") appended
+// after the final top-level code closing line when an AI replies without code fences.
+func trimTrailingStepProse(content, filePath string) string {
+	ext := strings.ToLower(path.Ext(filePath))
+	if ext == ".json" {
+		if trimmed, ok := trimTrailingAfterTopLevelJSON(content); ok {
+			return trimmed
+		}
+	}
+
+	lines := strings.Split(content, "\n")
+	// Scan from the last top-level code closing line downward so multi-line string
+	// literals inside the code body are never truncated.
+	for i := len(lines) - 1; i >= 0; i-- {
+		if !isTopLevelCodeCloseLine(lines[i], ext) {
+			continue
+		}
+		j := i + 1
+		for j < len(lines) {
+			t := strings.TrimSpace(lines[j])
+			if t == "" || pasteMarkdownRuleRe.MatchString(t) {
+				j++
+				continue
+			}
+			break
+		}
+		if j >= len(lines) {
+			return content
+		}
+		tailBlock := strings.Join(lines[j:], "\n")
+		if isTrailingStepProseStart(lines[j], tailBlock) {
+			return strings.Join(lines[:i+1], "\n")
+		}
+		return content
+	}
+	return content
+}
+
+func isTopLevelCodeCloseLine(line, ext string) bool {
+	trimmed := strings.TrimSpace(line)
+	if trimmed == "" {
+		return false
+	}
+	// Require zero leading indentation (or HTML closing tags) so inner statements aren't mistaken for EOF.
+	indented := strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")
+	switch ext {
+	case ".html", ".htm":
+		lower := strings.ToLower(trimmed)
+		return strings.HasSuffix(lower, "</html>") ||
+			strings.HasSuffix(lower, "</body>") ||
+			strings.HasSuffix(lower, "</script>")
+	case ".json":
+		return !indented && (trimmed == "}" || trimmed == "]")
+	case ".css":
+		return !indented && (strings.HasSuffix(trimmed, "}") || strings.HasSuffix(trimmed, "*/"))
+	default: // .js, .mjs, .cjs, .ts
+		if indented {
+			return false
+		}
+		return strings.HasSuffix(trimmed, "});") ||
+			strings.HasSuffix(trimmed, "})") ||
+			trimmed == "}" ||
+			strings.HasSuffix(trimmed, "};") ||
+			strings.HasSuffix(trimmed, ");") ||
+			strings.HasSuffix(trimmed, "*/")
+	}
+}
+
+func isTrailingStepProseStart(firstLine, tailBlock string) bool {
+	s := strings.TrimSpace(firstLine)
+	// Strip optional markdown heading, quote, bullet, or bold wrappers.
+	s = strings.TrimLeft(s, "#>*- ")
+	s = strings.Trim(s, "*_` ")
+	if s == "" {
+		return false
+	}
+	if pasteCircledStepRe.MatchString(s) {
+		return true
+	}
+	if pasteStepHeadingRe.MatchString(s) {
+		return true
+	}
+	if pasteNumberedStepRe.MatchString(s) {
+		lowerTail := strings.ToLower(tailBlock)
+		for _, kw := range pasteStepKeywordHint {
+			if strings.Contains(lowerTail, kw) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func trimTrailingAfterTopLevelJSON(content string) (string, bool) {
+	start := strings.IndexByte(content, '{')
+	if start < 0 {
+		return "", false
+	}
+	depth := 0
+	inStr := false
+	escaped := false
+	for i := start; i < len(content); i++ {
+		c := content[i]
+		if inStr {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == '"' {
+				inStr = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inStr = true
+		case '{':
+			depth++
+		case '}':
+			depth--
+			if depth == 0 {
+				rest := strings.TrimSpace(content[i+1:])
+				if rest == "" {
+					return "", false
+				}
+				firstLine := rest
+				if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+					firstLine = rest[:nl]
+				}
+				if pasteMarkdownRuleRe.MatchString(strings.TrimSpace(firstLine)) {
+					lines := strings.Split(rest, "\n")
+					for _, ln := range lines[1:] {
+						if strings.TrimSpace(ln) != "" {
+							firstLine = ln
+							break
+						}
+					}
+				}
+				if isTrailingStepProseStart(firstLine, rest) {
+					return content[:i+1], true
+				}
+				return "", false
+			}
+		}
+	}
+	return "", false
 }
 
 func unwrapSingleMarkdownFence(body string) string {
@@ -470,17 +638,22 @@ func parseLevel2FencedBlocks(text string) (map[string][]byte, bool, error) {
 
 func parseLevel3SingleJS(text string) (map[string][]byte, bool, error) {
 	code := strings.TrimSpace(text)
+	fromFence := false
 	if blocks := extractFencedBlocks(text); len(blocks) > 0 {
 		// Pick the first JS-looking fenced block.
 		for _, blk := range blocks {
 			if looksLikeBlockPluginJS(blk.lang, blk.body) || pasteBlockPluginMetaRe.MatchString(blk.body) {
 				code = strings.TrimSpace(blk.body)
+				fromFence = true
 				break
 			}
 		}
 	}
 	if code == "" {
 		return nil, false, nil
+	}
+	if !fromFence {
+		code = strings.TrimSpace(trimTrailingStepProse(code, "main.js"))
 	}
 	hasMeta := pasteBlockPluginMetaRe.MatchString(code)
 	if !hasMeta && !looksLikeBlockPluginJS("js", code) {
