@@ -195,6 +195,22 @@ const MaxAttempts = 3
 
 var retryBackoff = []time.Duration{time.Second, 3 * time.Second}
 
+const maxInlineLogBytes = 256 << 10
+
+var (
+	feedbackTransport = &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          10,
+		MaxIdleConnsPerHost:   4,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 60 * time.Second,
+	}
+	uploadClient = &http.Client{Transport: feedbackTransport}
+)
+
 type reportRequest struct {
 	Project         string        `json:"project,omitempty"`
 	ClientRequestID string        `json:"client_request_id,omitempty"`
@@ -204,6 +220,8 @@ type reportRequest struct {
 	App             reportApp     `json:"app"`
 	Parts           []reportPartV `json:"parts"`
 	Owner           string        `json:"owner,omitempty"`
+	AutoComplete    bool          `json:"auto_complete,omitempty"`
+	InlineLog       string        `json:"inline_log,omitempty"`
 }
 
 type reportApp struct {
@@ -270,12 +288,7 @@ func NewSender(r Report, onChange func()) *Sender {
 		clientRequestID: reqID,
 		onChange:        onChange,
 		paths:           map[string]string{},
-		client: &http.Client{Transport: &http.Transport{
-			Proxy:                 http.ProxyFromEnvironment,
-			DialContext:           (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
-			TLSHandshakeTimeout:   15 * time.Second,
-			ResponseHeaderTimeout: 60 * time.Second,
-		}},
+		client:          uploadClient,
 	}
 	for _, a := range r.Attachments {
 		s.snap.Parts = append(s.snap.Parts, Part{ID: a.ID, Name: a.Name, Kind: a.Kind, Total: a.Bytes})
@@ -417,6 +430,13 @@ func (s *Sender) run(ctx context.Context) {
 			}
 			s.mu.Lock()
 			alreadyDone := s.alreadyCompleted
+			if alreadyDone {
+				for i := range s.snap.Parts {
+					s.snap.Parts[i].State = PartDone
+					s.snap.Parts[i].Sent = s.snap.Parts[i].Total
+				}
+				s.snap.Sent = s.snap.Total
+			}
 			s.mu.Unlock()
 			if alreadyDone {
 				s.finish(PhaseDone, nil)
@@ -552,6 +572,12 @@ func (s *Sender) createReport(ctx context.Context) *SendError {
 	}
 	for _, p := range s.Snapshot().Parts {
 		req.Parts = append(req.Parts, reportPartV{ID: p.ID, Name: p.Name, Kind: kindName(p.Kind, p.IsLog), Bytes: p.Total})
+	}
+	if len(s.report.Attachments) == 0 && len(s.report.Log) <= maxInlineLogBytes {
+		req.AutoComplete = true
+		if s.report.Log != "" {
+			req.InlineLog = s.report.Log
+		}
 	}
 	body, _ := json.Marshal(req)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint+"/reports", bytes.NewReader(body))

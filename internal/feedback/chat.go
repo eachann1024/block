@@ -123,7 +123,7 @@ func HasOwner() bool {
 	return err == nil
 }
 
-var chatClient = &http.Client{Timeout: 30 * time.Second}
+var chatClient = &http.Client{Transport: feedbackTransport, Timeout: 30 * time.Second}
 
 func chatRequest(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	base := Endpoint()
