@@ -3,6 +3,8 @@ package icons
 import (
 	"path"
 	"strings"
+
+	"block/internal/files"
 )
 
 var exactFileIcons = map[string]Icon{
@@ -431,6 +433,10 @@ func FileIcon(name string) (Icon, bool) {
 		return Package, true
 	case strings.HasPrefix(base, ".env."):
 		return FileEnv, true
+	}
+
+	if iconName, ok := files.ResolveFormatIcon(name); ok && iconName != "" {
+		return Icon(iconName), true
 	}
 
 	if ext := path.Ext(base); ext != "" {

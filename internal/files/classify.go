@@ -403,6 +403,12 @@ func ClassifyFileHandle(path string, f *os.File, info os.FileInfo) (model.Classi
 	}
 
 	rawSize := info.Size()
+	if spec, ok := MatchPath(path); ok && spec.RendererKind == RendererPluginViewer {
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}, nil
+	}
 	if IsVideoPath(path) || IsAudioPath(path) || IsPDFPath(path) {
 		return model.ClassifiedFile{
 			Kind:    model.OpenKindPreview,
@@ -546,6 +552,12 @@ func classifyOverLimit(path string, rawSize int64) model.ClassifiedFile {
 }
 
 func classifyOverLimitSample(path string, rawSize int64, sample []byte) model.ClassifiedFile {
+	if spec, ok := MatchPath(path); ok && spec.RendererKind == RendererPluginViewer {
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}
+	}
 	if IsSVGPath(path) {
 		return model.ClassifiedFile{
 			Kind:    model.OpenKindPreview,
@@ -703,6 +715,12 @@ func ClassifyNotebookNote(root *os.Root, name string) (model.ClassifiedFile, os.
 
 func classifyBytes(path string, data []byte) model.ClassifiedFile {
 	rawSize := int64(len(data))
+	if spec, ok := MatchPath(path); ok && spec.RendererKind == RendererPluginViewer {
+		return model.ClassifiedFile{
+			Kind:    model.OpenKindPreview,
+			RawSize: rawSize,
+		}
+	}
 	if IsSVGPath(path) {
 		src, errMsg := decodeSource(path, data, true)
 		if errMsg != "" {

@@ -387,7 +387,7 @@ func (w *Workspace) handleSidebarFileDrop(paths []string) {
 	}
 	opened := false
 	for _, f := range fallbackFiles {
-		if files.IsMarkdown(f) {
+		if files.IsMarkdown(f) || files.IsRegisteredPath(f) {
 			if w.OpenExternalFile(f) == nil {
 				opened = true
 			}

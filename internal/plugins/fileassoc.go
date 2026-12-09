@@ -63,11 +63,24 @@ func isSafeAssocExtension(ext string) bool {
 	return true
 }
 
-// CoreDocumentAssocExtensions returns the core document file extensions
-// (Markdown formats plus plain text .txt) registered by default in OS
-// "Open With" stores when code/config file associations are disabled.
+// OSAssocGroup describes a role-grouped set of file associations emitted by
+// cmd/block-fileassoc for OS bundle manifests (such as macOS Info.plist).
+type OSAssocGroup struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Role        string   `json:"role"`
+	HandlerRank string   `json:"handler_rank"`
+	Extensions  []string `json:"extensions"`
+	UTIs        []string `json:"utis,omitempty"`
+	MIMETypes   []string `json:"mime_types,omitempty"`
+}
+
+// CoreDocumentAssocExtensions returns the core document and built-in preview
+// file extensions (Markdown, plain text .txt, PDF, raster images, video, and
+// audio) registered by default in OS "Open With" stores when code/config file
+// associations are disabled.
 func CoreDocumentAssocExtensions() []string {
-	seen := make(map[string]struct{}, 16)
+	seen := make(map[string]struct{}, 48)
 	add := func(raw string) {
 		ext, ok := normalizeAssocExtension(raw)
 		if !ok || !isSafeAssocExtension(ext) {
@@ -79,6 +92,9 @@ func CoreDocumentAssocExtensions() []string {
 		add(ext)
 	}
 	add(".txt")
+	for _, ext := range files.BuiltinPreviewExtensions() {
+		add(ext)
+	}
 	out := make([]string, 0, len(seen))
 	for ext := range seen {
 		out = append(out, ext)
@@ -89,7 +105,7 @@ func CoreDocumentAssocExtensions() []string {
 
 // DefaultRuntimeAssocExtensions returns the built-in extensions used by
 // runtime OS "Open With" synchronization. When RegisterCodeAssociations() is
-// false (the default), only core document extensions (Markdown + .txt) are
+// false (the default), only core document and built-in preview extensions are
 // included; when enabled, all built-in code/config extensions are included.
 func DefaultRuntimeAssocExtensions() []string {
 	if RegisterCodeAssociations() {
@@ -99,18 +115,27 @@ func DefaultRuntimeAssocExtensions() []string {
 }
 
 // BuiltinAssocExtensions automatically aggregates every safe file extension
-// supported by Block out of the box (Markdown, MyGo built-in languages,
-// Block's embedded declarative grammars, and known text formats). Adding a new
-// built-in grammar or language automatically registers it across Windows,
+// supported by Block out of the box from FileTypeRegistry (Markdown, PDF,
+// raster images, SVG, HTML, video, audio, known text/config formats), MyGo
+// built-in languages, and Block's embedded declarative grammars. Adding a new
+// built-in format or language automatically registers it across Windows,
 // macOS, and Linux with no manual extension list to maintain.
 func BuiltinAssocExtensions() []string {
-	seen := make(map[string]struct{}, 192)
+	seen := make(map[string]struct{}, 256)
 	add := func(raw string) {
 		ext, ok := normalizeAssocExtension(raw)
 		if !ok || !isSafeAssocExtension(ext) {
 			return
 		}
 		seen[ext] = struct{}{}
+	}
+	for _, spec := range files.AllOSAssocFormats() {
+		if spec.Source != files.FormatSourceBuiltin {
+			continue
+		}
+		for _, bare := range spec.Extensions {
+			add("." + bare)
+		}
 	}
 	for _, ext := range files.MarkdownExtensions() {
 		add(ext)
@@ -145,6 +170,101 @@ func BuiltinMarkdownBareExtensions() []string {
 	md := files.MarkdownExtensions()
 	out := make([]string, 0, len(md))
 	for _, ext := range md {
+		if !isSingleSegmentExtension(ext) {
+			continue
+		}
+		if bare := strings.TrimPrefix(ext, "."); bareAssocExtRe.MatchString(bare) {
+			out = append(out, bare)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BuiltinViewerAssocGroups returns structured OS association groups for all
+// built-in viewer-role formats (PDF, raster images, video, audio) derived from
+// FileTypeRegistry.
+func BuiltinViewerAssocGroups() []OSAssocGroup {
+	specs := files.AllOSAssocFormats()
+	var groups []OSAssocGroup
+	for _, spec := range specs {
+		if spec.Source != files.FormatSourceBuiltin || spec.OSRole != files.OSRoleViewer {
+			continue
+		}
+		var bareExts []string
+		for _, rawBare := range spec.Extensions {
+			ext, ok := normalizeAssocExtension("." + rawBare)
+			if !ok || !isSafeAssocExtension(ext) || !isSingleSegmentExtension(ext) {
+				continue
+			}
+			if bare := strings.TrimPrefix(ext, "."); bareAssocExtRe.MatchString(bare) {
+				bareExts = append(bareExts, bare)
+			}
+		}
+		if len(bareExts) == 0 {
+			continue
+		}
+		sort.Strings(bareExts)
+		name := strings.TrimSpace(spec.Name)
+		if name == "" {
+			name = spec.ID
+		}
+		role := string(spec.OSRole)
+		if role == "" {
+			role = string(files.OSRoleViewer)
+		}
+		rank := string(spec.OSHandlerRank)
+		if rank == "" {
+			rank = string(files.OSRankAlternate)
+		}
+		id := strings.TrimPrefix(spec.ID, "builtin.")
+		groups = append(groups, OSAssocGroup{
+			ID:          id,
+			Name:        name,
+			Role:        role,
+			HandlerRank: rank,
+			Extensions:  bareExts,
+			UTIs:        append([]string(nil), spec.OSUTIs...),
+			MIMETypes:   append([]string(nil), spec.MIMETypes...),
+		})
+	}
+	groupOrder := map[string]int{
+		"pdf":   0,
+		"image": 1,
+		"video": 2,
+		"audio": 3,
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		oi, oki := groupOrder[groups[i].ID]
+		oj, okj := groupOrder[groups[j].ID]
+		if oki != okj {
+			return oki
+		}
+		if oki && oi != oj {
+			return oi < oj
+		}
+		return groups[i].ID < groups[j].ID
+	})
+	return groups
+}
+
+// BuiltinEditorDocumentBareExtensions returns sorted bare single-segment
+// extensions (without leading ".") for built-in non-Markdown editable code and
+// configuration formats (excluding viewer-role preview formats such as PDF/media).
+func BuiltinEditorDocumentBareExtensions() []string {
+	excluded := make(map[string]struct{}, 48)
+	for _, ext := range files.MarkdownExtensions() {
+		excluded[ext] = struct{}{}
+	}
+	for _, ext := range files.BuiltinPreviewExtensions() {
+		excluded[ext] = struct{}{}
+	}
+	all := BuiltinAssocExtensions()
+	out := make([]string, 0, len(all))
+	for _, ext := range all {
+		if _, skip := excluded[ext]; skip {
+			continue
+		}
 		if !isSingleSegmentExtension(ext) {
 			continue
 		}
@@ -354,7 +474,7 @@ func SyncCurrentExecFileAssociations(appDataDir string) error {
 		files.LogWarnf("file association sync skipped: failed to read persisted plugin state under %s: %v", dir, loadErr)
 		return loadErr
 	}
-	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts)
+	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts, collectRegisteredPluginAssocExtensions())
 	if syncErr := syncPlatformFileAssociations(dir, managedExts); syncErr != nil {
 		files.LogWarnf("file association sync failed: %v", syncErr)
 		return syncErr
@@ -397,7 +517,7 @@ func SyncLinuxUserFileAssociations(appDataDir string, requireDesktopSession bool
 	if loadErr != nil {
 		return fmt.Errorf("read persisted plugin state: %w", loadErr)
 	}
-	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts)
+	managedExts := unionSortedStrings(DefaultRuntimeAssocExtensions(), pluginExts, collectRegisteredPluginAssocExtensions())
 	return syncPlatformFileAssociations(dir, managedExts)
 }
 
@@ -453,8 +573,32 @@ func collectPluginAssocExtensions(snap *languageSnapshot) []string {
 	return out
 }
 
+func collectRegisteredPluginAssocExtensions() []string {
+	specs := files.AllOSAssocFormats()
+	seen := make(map[string]struct{})
+	var out []string
+	for _, spec := range specs {
+		if spec.Source != files.FormatSourcePlugin || !spec.OSAssoc {
+			continue
+		}
+		for _, bare := range spec.Extensions {
+			ext, ok := normalizeAssocExtension("." + bare)
+			if !ok || !isSafeAssocExtension(ext) {
+				continue
+			}
+			if _, dup := seen[ext]; dup {
+				continue
+			}
+			seen[ext] = struct{}{}
+			out = append(out, ext)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 func collectManagedAssocExtensions(snap *languageSnapshot) []string {
-	return unionSortedStrings(DefaultRuntimeAssocExtensions(), collectPluginAssocExtensions(snap))
+	return unionSortedStrings(DefaultRuntimeAssocExtensions(), collectPluginAssocExtensions(snap), collectRegisteredPluginAssocExtensions())
 }
 
 func isPathWithinDir(parent, child string) bool {
@@ -587,7 +731,7 @@ func runFileAssociationWorker() {
 		skip := false
 		if req.useDiskState {
 			if diskExts, loadErr := loadPersistedPluginAssocExtensions(req.appDataDir); loadErr == nil {
-				exts = unionSortedStrings(DefaultRuntimeAssocExtensions(), diskExts)
+				exts = unionSortedStrings(DefaultRuntimeAssocExtensions(), diskExts, collectRegisteredPluginAssocExtensions())
 			} else {
 				files.LogWarnf("file association sync skipped: failed to read persisted plugin state under %s: %v", req.appDataDir, loadErr)
 				skip = true

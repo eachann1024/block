@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 const bareExtRe = /^[a-z0-9][a-z0-9_+-]{0,31}$/;
 const mimeTypeRe = /^[a-z0-9][a-z0-9.+-]{0,63}\/[a-z0-9][a-z0-9.+-]{0,63}$/;
+const utiRe = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const groupIdRe = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+const validRoles = new Set(["Editor", "Viewer"]);
+const validRanks = new Set(["Owner", "Default", "Alternate"]);
 
 let cached = null;
 
@@ -61,6 +65,55 @@ function validateStringList(value, label, pattern) {
   return out;
 }
 
+function validateOptionalStringList(value, label, pattern) {
+  if (value == null) return [];
+  if (!Array.isArray(value)) {
+    throw new Error(`block-fileassoc returned invalid ${label}`);
+  }
+  if (value.length === 0) return [];
+  return validateStringList(value, label, pattern);
+}
+
+function validateViewerGroups(value) {
+  if (!Array.isArray(value)) {
+    throw new Error("block-fileassoc returned invalid viewer_groups");
+  }
+  const out = [];
+  const seenIds = new Set();
+  for (const item of value) {
+    if (!item || typeof item !== "object") {
+      throw new Error(`block-fileassoc returned malformed viewer_groups entry: ${JSON.stringify(item)}`);
+    }
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    const name = typeof item.name === "string" ? item.name.trim() : "";
+    const role = typeof item.role === "string" ? item.role.trim() : "";
+    const handlerRank = typeof item.handler_rank === "string" ? item.handler_rank.trim() : "";
+    if (!groupIdRe.test(id) || seenIds.has(id)) {
+      throw new Error(`block-fileassoc returned invalid viewer_groups id: ${JSON.stringify(item.id)}`);
+    }
+    if (!name || /[\r\n<>]/.test(name)) {
+      throw new Error(`block-fileassoc returned invalid viewer_groups name: ${JSON.stringify(item.name)}`);
+    }
+    if (!validRoles.has(role)) {
+      throw new Error(`block-fileassoc returned invalid viewer_groups role: ${JSON.stringify(item.role)}`);
+    }
+    if (!validRanks.has(handlerRank)) {
+      throw new Error(`block-fileassoc returned invalid viewer_groups handler_rank: ${JSON.stringify(item.handler_rank)}`);
+    }
+    seenIds.add(id);
+    out.push({
+      id,
+      name,
+      role,
+      handlerRank,
+      extensions: validateStringList(item.extensions, `viewer_groups[${id}].extensions`, bareExtRe),
+      utis: validateOptionalStringList(item.utis, `viewer_groups[${id}].utis`, utiRe),
+      mimeTypes: validateOptionalStringList(item.mime_types, `viewer_groups[${id}].mime_types`, mimeTypeRe),
+    });
+  }
+  return out;
+}
+
 export function loadFileAssociations(root = repoRoot) {
   if (cached && root === repoRoot) return cached;
   const raw = execFileSync("go", ["run", "./cmd/block-fileassoc"], {
@@ -70,9 +123,16 @@ export function loadFileAssociations(root = repoRoot) {
     maxBuffer: 16 * 1024 * 1024,
   });
   const parsed = JSON.parse(raw);
+  const documentExtensions = validateStringList(parsed.document_extensions, "document_extensions", bareExtRe);
+  const editorDocumentExtensions = Array.isArray(parsed.editor_document_extensions)
+    ? validateStringList(parsed.editor_document_extensions, "editor_document_extensions", bareExtRe)
+    : documentExtensions;
+  const viewerGroups = Array.isArray(parsed.viewer_groups) ? validateViewerGroups(parsed.viewer_groups) : [];
   const result = {
     markdownExtensions: validateStringList(parsed.markdown_extensions, "markdown_extensions", bareExtRe),
-    documentExtensions: validateStringList(parsed.document_extensions, "document_extensions", bareExtRe),
+    documentExtensions,
+    editorDocumentExtensions,
+    viewerGroups,
     linuxMimeTypes: validateStringList(parsed.linux_mime_types, "linux_mime_types", mimeTypeRe),
   };
   if (root === repoRoot) cached = result;
@@ -85,8 +145,9 @@ export function linuxMimeTypeLine(root = repoRoot) {
 }
 
 export function windowsExtensions(root = repoRoot) {
-  const { markdownExtensions, documentExtensions } = loadFileAssociations(root);
-  const combined = new Set([...markdownExtensions, ...documentExtensions]);
+  const { markdownExtensions, documentExtensions, editorDocumentExtensions, viewerGroups } = loadFileAssociations(root);
+  const viewerExts = viewerGroups.flatMap((g) => g.extensions);
+  const combined = new Set([...markdownExtensions, ...documentExtensions, ...editorDocumentExtensions, ...viewerExts]);
   return [...combined].sort().map((ext) => `.${ext}`);
 }
 

@@ -11,9 +11,11 @@ import (
 )
 
 type output struct {
-	MarkdownExtensions []string `json:"markdown_extensions"`
-	DocumentExtensions []string `json:"document_extensions"`
-	LinuxMIMETypes     []string `json:"linux_mime_types"`
+	MarkdownExtensions       []string               `json:"markdown_extensions"`
+	DocumentExtensions       []string               `json:"document_extensions"`
+	EditorDocumentExtensions []string               `json:"editor_document_extensions"`
+	ViewerGroups             []plugins.OSAssocGroup `json:"viewer_groups"`
+	LinuxMIMETypes           []string               `json:"linux_mime_types"`
 }
 
 func splitColonPaths(raw string) []string {
@@ -81,9 +83,11 @@ func main() {
 	}
 
 	res := output{
-		MarkdownExtensions: plugins.BuiltinMarkdownBareExtensions(),
-		DocumentExtensions: plugins.BuiltinDocumentBareExtensions(),
-		LinuxMIMETypes:     plugins.LinuxPackageMIMETypes(),
+		MarkdownExtensions:       plugins.BuiltinMarkdownBareExtensions(),
+		DocumentExtensions:       plugins.BuiltinDocumentBareExtensions(),
+		EditorDocumentExtensions: plugins.BuiltinEditorDocumentBareExtensions(),
+		ViewerGroups:             plugins.BuiltinViewerAssocGroups(),
+		LinuxMIMETypes:           plugins.LinuxPackageMIMETypes(),
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")

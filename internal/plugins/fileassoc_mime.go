@@ -244,6 +244,68 @@ var baselineLinuxMIMEs = map[string][]string{
 	".handlebars": {"text/x-handlebars-template"},
 	".ejs":        {"text/x-ejs"},
 	".thrift":     {"text/x-thrift"},
+	// Built-in preview formats (explicitly opted into OSAssoc in FileTypeRegistry).
+	".pdf":  {"application/pdf"},
+	".png":  {"image/png"},
+	".jpg":  {"image/jpeg"},
+	".jpeg": {"image/jpeg"},
+	".gif":  {"image/gif"},
+	".webp": {"image/webp"},
+	".bmp":  {"image/bmp"},
+	".ico":  {"image/vnd.microsoft.icon", "image/x-icon"},
+	".avif": {"image/avif"},
+	".apng": {"image/apng"},
+	".mp4":  {"video/mp4"},
+	".m4v":  {"video/x-m4v", "video/mp4"},
+	".mov":  {"video/quicktime"},
+	".webm": {"video/webm"},
+	".mkv":  {"video/x-matroska"},
+	".ogv":  {"video/ogg"},
+	".mp3":  {"audio/mpeg"},
+	".m4a":  {"audio/mp4", "audio/x-m4a"},
+	".wav":  {"audio/wav", "audio/x-wav"},
+	".ogg":  {"audio/ogg"},
+	".flac": {"audio/flac"},
+	".aac":  {"audio/aac"},
+	".opus": {"audio/opus"},
+}
+
+// unsafeLinuxExplicitMIMEs are executable, installer, archive, and generic
+// binary MIME types that must never be registered even if explicitly declared
+// by a third-party plugin.
+var unsafeLinuxExplicitMIMEs = map[string]struct{}{
+	"application/octet-stream":                   {},
+	"application/x-executable":                   {},
+	"application/x-sharedlib":                    {},
+	"application/x-object":                       {},
+	"application/x-ms-dos-executable":            {},
+	"application/x-dosexec":                      {},
+	"application/vnd.microsoft.portable-executable": {},
+	"application/x-mach-binary":                  {},
+	"application/x-msi":                          {},
+	"application/x-apple-diskimage":              {},
+	"application/vnd.debian.binary-package":      {},
+	"application/x-rpm":                          {},
+	"application/x-cd-image":                     {},
+	"application/zip":                            {},
+	"application/gzip":                           {},
+	"application/x-bzip":                         {},
+	"application/x-bzip2":                        {},
+	"application/x-xz":                           {},
+	"application/zstd":                           {},
+	"application/x-tar":                          {},
+	"application/x-7z-compressed":                {},
+	"application/x-rar":                          {},
+	"application/x-archive":                      {},
+}
+
+func isExplicitRegistryLinuxMIME(mt string) bool {
+	if _, blocked := unsafeLinuxExplicitMIMEs[mt]; blocked {
+		return false
+	}
+	explicit := files.DefaultFileTypeRegistry().ExplicitOSAssocMIMETypes()
+	_, ok := explicit[mt]
+	return ok
 }
 
 type linuxGlobMatch struct {
@@ -303,6 +365,9 @@ func hasBinaryLinuxMIMEToken(mt string) bool {
 }
 
 func isSafeLinuxTextOrCodeMIME(mt string, subclasses map[string][]string, fromSystemGlob bool) bool {
+	if isExplicitRegistryLinuxMIME(mt) {
+		return true
+	}
 	switch {
 	case strings.HasPrefix(mt, "text/"):
 		if _, bad := rejectedLinuxTextMIMEs[mt]; bad {
@@ -562,11 +627,17 @@ func ResolveLinuxMIMETypesForExtensions(exts []string, dataHome, xdgDataDirs str
 			}
 		}
 		if base := baselineLinuxMIMEs[ext]; len(base) > 0 {
-			if !hasSystemGlobs || !matchedAny || ext == ".md" || ext == ".markdown" || ext == ".mdx" || ext == ".txt" {
+			if !hasSystemGlobs || !matchedAny || ext == ".md" || ext == ".markdown" || ext == ".mdx" || ext == ".txt" || ext == ".pdf" {
 				for _, mt := range base {
 					if addMIME(mt, false) {
 						matchedAny = true
 					}
+				}
+			}
+		} else if regMIMEs := files.DefaultFileTypeRegistry().OSAssocMIMETypesForExtension(ext); len(regMIMEs) > 0 {
+			for _, mt := range regMIMEs {
+				if addMIME(mt, false) {
+					matchedAny = true
 				}
 			}
 		}
@@ -578,9 +649,12 @@ func ResolveLinuxMIMETypesForExtensions(exts []string, dataHome, xdgDataDirs str
 			}
 		}
 		// Any valid text/code/config extension without a dedicated system MIME
-		// type is sniffed as text/plain by shared-mime-info.
+		// type is sniffed as text/plain by shared-mime-info. Viewer-role binary
+		// formats (such as PDF/media/plugin viewers) must not fall back to text/plain.
 		if !matchedAny {
-			addMIME("text/plain", false)
+			if spec, ok := files.MatchExtension(ext); !ok || spec.Editable {
+				addMIME("text/plain", false)
+			}
 		}
 	}
 	return unionSortedStrings(mimeList)

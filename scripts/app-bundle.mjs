@@ -32,7 +32,7 @@ export function logIssue(level, msg) {
   } catch {}
 }
 
-function buildPlistKeys(version, { markdownExtensions, documentExtensions }) {
+function buildPlistKeys(version, { markdownExtensions, documentExtensions, editorDocumentExtensions, viewerGroups }) {
   const documentTypes = [
     {
       CFBundleTypeName: "Markdown Document",
@@ -58,13 +58,34 @@ function buildPlistKeys(version, { markdownExtensions, documentExtensions }) {
       LSItemContentTypes: ["public.plain-text"],
     },
   ];
-  if (documentExtensions.length > 0) {
+  const codeAndConfigExts =
+    Array.isArray(editorDocumentExtensions) && editorDocumentExtensions.length > 0
+      ? editorDocumentExtensions
+      : documentExtensions;
+  if (codeAndConfigExts.length > 0) {
     documentTypes.push({
       CFBundleTypeName: "Block Code and Config Document",
       CFBundleTypeRole: "Editor",
       LSHandlerRank: "Alternate",
-      CFBundleTypeExtensions: documentExtensions,
+      CFBundleTypeExtensions: codeAndConfigExts,
     });
+  }
+  for (const group of viewerGroups || []) {
+    const entry = {
+      CFBundleTypeName: group.name,
+      CFBundleTypeRole: group.role || "Viewer",
+      LSHandlerRank: group.handlerRank || "Alternate",
+    };
+    if (group.utis?.length > 0) {
+      entry.LSItemContentTypes = group.utis;
+    }
+    if (group.extensions?.length > 0) {
+      entry.CFBundleTypeExtensions = group.extensions;
+    }
+    if (group.mimeTypes?.length > 0) {
+      entry.CFBundleTypeMIMETypes = group.mimeTypes;
+    }
+    documentTypes.push(entry);
   }
   return [
     ["CFBundleName", appName],

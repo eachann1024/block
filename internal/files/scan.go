@@ -57,15 +57,32 @@ var markdownExtensions = map[string]bool{
 
 // IsMarkdown reports whether name has a supported Markdown file extension.
 func IsMarkdown(name string) bool {
+	if spec, ok := MatchPath(name); ok && spec.RendererKind == RendererMarkdown {
+		return true
+	}
 	return markdownExtension(name) != ""
 }
 
 // MarkdownExtensions returns the sorted dot-prefixed Markdown file extensions
 // recognized by Block (e.g. ".markdown", ".md", ".mdx").
 func MarkdownExtensions() []string {
-	out := make([]string, 0, len(markdownExtensions))
+	seen := make(map[string]struct{}, len(markdownExtensions))
 	for ext := range markdownExtensions {
-		out = append(out, "."+ext)
+		seen["."+ext] = struct{}{}
+	}
+	for _, spec := range DefaultFileTypeRegistry().AllFormats() {
+		if spec.RendererKind != RendererMarkdown {
+			continue
+		}
+		for _, bare := range spec.Extensions {
+			if bare != "" {
+				seen["."+bare] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for ext := range seen {
+		out = append(out, ext)
 	}
 	sort.Strings(out)
 	return out

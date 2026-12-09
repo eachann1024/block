@@ -832,13 +832,20 @@ func macBuiltinFallbackHandled(ext string) bool {
 			return true
 		}
 	}
+	for _, preview := range files.BuiltinPreviewExtensions() {
+		if ext == preview {
+			return true
+		}
+	}
 	return ext == ".txt" || ext == ".text"
 }
 
 // macExtensionHandledByMainApp checks all UTIs associated with ext via
-// UTTypeCreateAllIdentifiersForTag; if any conforms to public.plain-text or
-// Markdown, main Block.app already appears in Finder's "Open With" menu.
-func macExtensionHandledByMainApp(ext string) bool {
+// UTTypeCreateAllIdentifiersForTag; if any conforms to public.plain-text,
+// Markdown, or any built-in/declared main-bundle UTI (such as com.adobe.pdf
+// and built-in media UTIs), main Block.app already appears in Finder's
+// "Open With" menu and the helper bundle must skip it to avoid duplicates.
+func macExtensionHandledByMainApp(ext string, extraUTIs ...string) bool {
 	if macBuiltinFallbackHandled(ext) {
 		return true
 	}
@@ -874,7 +881,11 @@ func macExtensionHandledByMainApp(ext string) bool {
 		return false
 	}
 
-	baseNames := []string{"public.plain-text", "net.daringfireball.markdown", "public.markdown"}
+	baseNames := unionSortedStrings(
+		[]string{"public.plain-text", "net.daringfireball.markdown", "public.markdown"},
+		files.DefaultFileTypeRegistry().OSAssocUTIs(files.FormatSourceBuiltin),
+		extraUTIs,
+	)
 	bases := make([]uintptr, 0, len(baseNames))
 	for _, name := range baseNames {
 		if b := cfStrCreate(0, name, kCFStringEncodingUTF8); b != 0 {
@@ -1242,23 +1253,23 @@ func cleanupPlatformFileAssociations(appDataDir string, isolated bool) error {
 	return nil
 }
 
-// readMacBundleDeclaredExtensions parses CFBundleDocumentTypes ->
-// CFBundleTypeExtensions from bundlePath/Contents/Info.plist (supporting XML,
-// binary bplist, and OpenStep plists via /usr/bin/plutil fallback) so the
-// runtime helper bundle skips every extension already claimed by main
-// Block.app (preventing duplicate "Block" entries in Finder's "Open With").
-func readMacBundleDeclaredExtensions(bundlePath string) map[string]struct{} {
+// readMacBundleDeclaredDocumentTypes parses CFBundleDocumentTypes ->
+// CFBundleTypeExtensions and LSItemContentTypes from bundlePath/Contents/Info.plist
+// (supporting XML, binary bplist, and OpenStep plists via /usr/bin/plutil fallback)
+// so the runtime helper bundle skips every extension and UTI already claimed by
+// main Block.app (preventing duplicate "Block" entries in Finder's "Open With").
+func readMacBundleDeclaredDocumentTypes(bundlePath string) (map[string]struct{}, []string) {
 	if strings.TrimSpace(bundlePath) == "" {
-		return nil
+		return nil, nil
 	}
 	plistPath := filepath.Join(bundlePath, "Contents", "Info.plist")
 	raw, err := os.ReadFile(plistPath)
 	if err != nil || len(raw) == 0 {
-		return nil
+		return nil, nil
 	}
 	if !bytes.HasPrefix(raw, []byte("bplist")) {
-		if exts, ok := parsePlistDocumentExtensionsStrict(raw); ok {
-			return exts
+		if exts, utis, ok := parsePlistDocumentTypesStrict(raw); ok {
+			return exts, utis
 		}
 	}
 	// Binary plist (bplist00) or non-XML plist: convert read-only to XML1 stdout.
@@ -1266,27 +1277,40 @@ func readMacBundleDeclaredExtensions(bundlePath string) map[string]struct{} {
 	defer cancel()
 	xmlOut, convErr := exec.CommandContext(ctx, macPlutilPath, "-convert", "xml1", "-o", "-", plistPath).Output()
 	if convErr != nil || len(xmlOut) == 0 {
-		return nil
+		return nil, nil
 	}
-	exts, _ := parsePlistDocumentExtensionsStrict(xmlOut)
+	exts, utis, _ := parsePlistDocumentTypesStrict(xmlOut)
+	return exts, utis
+}
+
+func readMacBundleDeclaredExtensions(bundlePath string) map[string]struct{} {
+	exts, _ := readMacBundleDeclaredDocumentTypes(bundlePath)
 	return exts
 }
 
 func parsePlistDocumentExtensions(raw []byte) map[string]struct{} {
-	exts, _ := parsePlistDocumentExtensionsStrict(raw)
+	exts, _, _ := parsePlistDocumentTypesStrict(raw)
 	return exts
 }
 
 func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) {
+	exts, _, ok := parsePlistDocumentTypesStrict(raw)
+	return exts, ok
+}
+
+func parsePlistDocumentTypesStrict(raw []byte) (map[string]struct{}, []string, bool) {
 	type frame struct {
 		kind      string // "dict" or "array"
 		lastKey   string
 		inDocType bool
 		inDocExts bool
+		inDocUTIs bool
 	}
 	dec := xml.NewDecoder(bytes.NewReader(raw))
 	var stack []frame
 	out := make(map[string]struct{})
+	utiSet := make(map[string]struct{})
+	var utis []string
 	sawPlist := false
 	clearParentDictKey := func() {
 		if len(stack) > 0 && stack[len(stack)-1].kind == "dict" {
@@ -1297,9 +1321,10 @@ func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) 
 		tok, err := dec.Token()
 		if err != nil {
 			if err == io.EOF {
-				return out, sawPlist
+				sort.Strings(utis)
+				return out, utis, sawPlist
 			}
-			return nil, false
+			return nil, nil, false
 		}
 		switch t := tok.(type) {
 		case xml.StartElement:
@@ -1312,6 +1337,7 @@ func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) 
 			case "array":
 				inDocType := false
 				inDocExts := false
+				inDocUTIs := false
 				if len(stack) > 0 {
 					parent := stack[len(stack)-1]
 					if parent.kind == "dict" && parent.lastKey == "CFBundleDocumentTypes" {
@@ -1319,9 +1345,12 @@ func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) 
 					} else if parent.kind == "dict" && parent.inDocType && parent.lastKey == "CFBundleTypeExtensions" {
 						inDocType = true
 						inDocExts = true
+					} else if parent.kind == "dict" && parent.inDocType && parent.lastKey == "LSItemContentTypes" {
+						inDocType = true
+						inDocUTIs = true
 					}
 				}
-				stack = append(stack, frame{kind: "array", inDocType: inDocType, inDocExts: inDocExts})
+				stack = append(stack, frame{kind: "array", inDocType: inDocType, inDocExts: inDocExts, inDocUTIs: inDocUTIs})
 			case "key":
 				var key string
 				if err := dec.DecodeElement(&key, &t); err == nil && len(stack) > 0 && stack[len(stack)-1].kind == "dict" {
@@ -1334,6 +1363,14 @@ func parsePlistDocumentExtensionsStrict(raw []byte) (map[string]struct{}, bool) 
 						bare := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(val), "."))
 						if bare != "" {
 							out[bare] = struct{}{}
+						}
+					} else if len(stack) > 0 && stack[len(stack)-1].kind == "array" && stack[len(stack)-1].inDocUTIs {
+						uti := strings.TrimSpace(val)
+						if uti != "" {
+							if _, dup := utiSet[uti]; !dup {
+								utiSet[uti] = struct{}{}
+								utis = append(utis, uti)
+							}
 						}
 					} else {
 						clearParentDictKey()
@@ -1365,7 +1402,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	} else if st, err := os.Stat(macDefaultMainAppPath); err == nil && st.IsDir() {
 		mainAppPath = macDefaultMainAppPath
 	}
-	mainAppExts := readMacBundleDeclaredExtensions(mainAppPath)
+	mainAppExts, mainAppUTIs := readMacBundleDeclaredDocumentTypes(mainAppPath)
 
 	var bareExts []string
 	for _, ext := range managedExts {
@@ -1379,7 +1416,7 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 		if _, handled := mainAppExts[bare]; handled {
 			continue
 		}
-		if macExtensionHandledByMainApp(ext) {
+		if macExtensionHandledByMainApp(ext, mainAppUTIs...) {
 			continue
 		}
 		bareExts = append(bareExts, bare)
