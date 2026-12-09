@@ -128,6 +128,9 @@ func (s *TabSurface) PageMenuStats() []PageMenuStat {
 
 	case SurfaceMediaPreview:
 		var stats []PageMenuStat
+		if s.IsPDF {
+			stats = append(stats, s.pdfMenuStats()...)
+		}
 		if s.FileSize > 0 {
 			stats = append(stats, PageMenuStat{
 				ID:    "page-stat-size",

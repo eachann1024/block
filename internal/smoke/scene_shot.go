@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"block/internal/app"
+	"block/internal/markdown"
 	"block/internal/modals"
 	"block/internal/model"
 	"block/internal/plugins"
@@ -319,6 +320,57 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 	switch scene {
 	case "workspace", "mindmap":
 		// Already in active workspace with sample note open.
+	case "pdf":
+		pdfPath := filepath.Join(nbDir, "Ocean Paper Guide.pdf")
+		if src := strings.TrimSpace(os.Getenv("BLOCK_SHOT_PDF")); src != "" {
+			raw, err := os.ReadFile(src)
+			if err != nil {
+				return SceneShotResult{}, fmt.Errorf("read BLOCK_SHOT_PDF: %w", err)
+			}
+			if err := os.WriteFile(pdfPath, raw, 0o644); err != nil {
+				return SceneShotResult{}, err
+			}
+		} else {
+			pdfMD := strings.Join([]string{
+				"# Ocean Paper PDF 视觉规范",
+				"",
+				"这份多页样例用于验证 Block 原生 PDF 查看器的高清光栅化、亮暗色画布层次、纸张阴影以及底部 Liquid Glass 悬浮胶囊工具栏。",
+				"",
+				"## 1. 排版与纸张比例",
+				"",
+				"内容优先、克制紧凑、严格对齐、全局一致。亮色模式呈现温润纸面质感，暗色模式使用沉静石墨层次，避免刺眼的系统灰底与突兀 HUD。",
+				"",
+				"- 翻页组：上一页、紧凑等宽页码指示（1 / N）、下一页",
+				"- 缩放组：缩小、缩放比例重置、放大、适应宽度 / 适应整页切换",
+				"- 操作组：在访达中显示、用默认应用打开（移除本地无意义的下载图标）",
+				"",
+				"```go",
+				"doc, err := pdf.Open(path)",
+				"if err != nil {",
+				"    return err",
+				"}",
+				"defer doc.Close()",
+				"```",
+				"",
+				"## 2. 第二页滚动与缓存验证",
+				"",
+				strings.Repeat("Ocean Paper 保持清晰边缘与细腻阴影，在 Retina 屏幕上以 2x 分辨率异步光栅化每一页，确保中英文正文、代码与矢量图形锐利可读。\n\n", 14),
+			}, "\n")
+			doc := markdown.ParseMarkdown(pdfMD)
+			prefs := model.ExportPreferences{
+				Format: model.ExportPDF,
+				Style:  model.ExportThemeMono,
+			}
+			if err := markdown.ExportToFile(doc, sampleNotePath, pdfPath, model.ExportPDF, prefs); err != nil {
+				return SceneShotResult{}, fmt.Errorf("export sample pdf: %w", err)
+			}
+		}
+		if err := ws.OpenNote(pdfPath, 0); err != nil {
+			return SceneShotResult{}, fmt.Errorf("open sample pdf: %w", err)
+		}
+		tt.Frame()
+		tt.Advance(200 * time.Millisecond)
+		tt.Frame()
 	case "mindmap-tutorial":
 		if sess := ws.ActiveSession(); sess != nil {
 			sess.OpenFirstMindMapTutorial(true)

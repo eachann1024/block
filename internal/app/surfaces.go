@@ -16,6 +16,7 @@ import (
 	"block/internal/icons"
 	"block/internal/markdown"
 	"block/internal/model"
+	"block/internal/pdf"
 	"block/internal/plugins"
 	"block/internal/theme"
 	blockui "block/internal/ui"
@@ -83,6 +84,8 @@ type TabSurface struct {
 	videoCtrl   blockui.VideoControlState
 	videoFailed bool
 	videoFill   bool
+
+	pdf pdfViewerState
 
 	code        *codeed.State
 	codeVersion uint64
@@ -310,7 +313,10 @@ func (s *TabSurface) UsesWebViewPreview() bool {
 	if s.IsVideo {
 		return false
 	}
-	if s.IsAudio || s.IsPDF {
+	if s.IsPDF {
+		return !pdf.NativeSupported()
+	}
+	if s.IsAudio {
 		return true
 	}
 	if s.IsSVG {
@@ -443,6 +449,17 @@ func (s *TabSurface) ZoomStep(factor float32) {
 	if s == nil {
 		return
 	}
+	if s.IsPDF && pdf.NativeSupported() {
+		base := s.pdf.lastScale
+		if base <= 0 {
+			base = s.Zoom
+		}
+		if base <= 0 {
+			base = 1.0
+		}
+		s.setPDFZoomManual(base * factor)
+		return
+	}
 	base := s.Zoom
 	if s.ZoomFitMode && s.FitScale > 0 {
 		base = s.FitScale
@@ -463,6 +480,10 @@ func (s *TabSurface) ZoomActual() {
 	if s == nil {
 		return
 	}
+	if s.IsPDF && pdf.NativeSupported() {
+		s.setPDFZoomManual(1.0)
+		return
+	}
 	s.Zoom = 1.0
 	s.ZoomFitMode = false
 }
@@ -472,17 +493,24 @@ func (s *TabSurface) ZoomFit() {
 	if s == nil {
 		return
 	}
+	if s.IsPDF && pdf.NativeSupported() {
+		s.setPDFZoomFit(pdfZoomFitWidth)
+		return
+	}
 	s.Zoom = 1.0
 	s.ZoomFitMode = true
 }
 
-// IsPreviewZoomActive reports whether this surface is currently displaying a zoomable image or SVG preview.
+// IsPreviewZoomActive reports whether this surface is currently displaying a zoomable image, SVG, or native PDF preview.
 func (s *TabSurface) IsPreviewZoomActive() bool {
 	if s == nil {
 		return false
 	}
-	if s.IsVideo || s.IsAudio || s.IsPDF || s.IsHTML {
+	if s.IsVideo || s.IsAudio || s.IsHTML {
 		return false
+	}
+	if s.IsPDF {
+		return pdf.NativeSupported()
 	}
 	if s.IsSVG {
 		return !s.SVGShowSource || !s.HasSource
@@ -490,11 +518,14 @@ func (s *TabSurface) IsPreviewZoomActive() bool {
 	return s.Kind == model.OpenKindPreview
 }
 
-// HandlePreviewZoom applies a zoom shortcut when this surface is showing an image or SVG preview.
+// HandlePreviewZoom applies a zoom shortcut when this surface is showing an image, SVG, or native PDF preview.
 // A zero delta restores the actual size.
 func (s *TabSurface) HandlePreviewZoom(delta int) bool {
 	if !s.IsPreviewZoomActive() {
 		return false
+	}
+	if s.IsPDF {
+		return s.handlePDFZoom(delta)
 	}
 	switch {
 	case delta > 0:
@@ -623,6 +654,9 @@ func (s *TabSurface) Render(
 
 	case s.IsVideo:
 		s.renderVideoPreview(c, onOpenExternal)
+
+	case s.IsPDF:
+		s.renderPDFPreview(c, previewTop, onReveal, onOpenExternal)
 
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()

@@ -1753,6 +1753,10 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	case SurfaceImagePreview:
 		appendZoomItems()
 		items = append(items, item("page-copy-image", theme.Tr("复制图片", "Copy Image"), "", &icCopy, p.OnCopyImage))
+	case SurfaceMediaPreview:
+		if p.PreviewZoomPct != "" && p.OnPreviewZoomStep != nil {
+			appendZoomItems()
+		}
 	}
 
 	items = appendPluginPageItems(items)

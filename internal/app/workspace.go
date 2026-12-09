@@ -26,6 +26,7 @@ import (
 	"block/internal/mindmap"
 	"block/internal/modals"
 	"block/internal/model"
+	"block/internal/pdf"
 	"block/internal/plugins"
 	"block/internal/plugins/pluginui"
 	"block/internal/telemetry"
@@ -1612,6 +1613,17 @@ func (w *Workspace) CleanupPluginStage() {
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
 	}
+	w.mu.Lock()
+	var pdfSurfs []*TabSurface
+	for _, sf := range w.surfaces {
+		if sf != nil && sf.IsPDF {
+			pdfSurfs = append(pdfSurfs, sf)
+		}
+	}
+	w.mu.Unlock()
+	for _, sf := range pdfSurfs {
+		sf.releasePDF()
+	}
 }
 
 // NotifyPluginStageThemeChanged notifies open WebViews of theme updates.
@@ -3101,6 +3113,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	var evictedPath string
 	var evictedBind model.VerifiedFileTarget
 	var evictedSurfacePath string
+	var evictedSurf *TabSurface
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
@@ -3120,6 +3133,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 			}
 		}
 		if sf := w.surfaces[prevActive]; sf != nil && !sf.IsDirty() {
+			evictedSurf = sf
 			delete(w.surfaces, prevActive)
 			delete(w.tabBindings, prevClean)
 			evictedSurfacePath = prevActive
@@ -3153,6 +3167,9 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if evictedSess != nil {
 		w.cacheCleanSessionForEviction(evictedPath, evictedSess, evictedBind)
 		evictedSess.Close()
+	}
+	if evictedSurf != nil {
+		evictedSurf.releasePDF()
 	}
 	if evictedSurfacePath != "" && w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.ClosePath(evictedSurfacePath)
@@ -4954,9 +4971,13 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			delete(w.lastExternalConflictFP, filepath.Clean(k))
 		}
 	}
-	for k := range w.surfaces {
+	var closedSurfaceObjs []*TabSurface
+	for k, sf := range w.surfaces {
 		if matches(k) {
 			closedSurfaces = append(closedSurfaces, k)
+			if sf != nil {
+				closedSurfaceObjs = append(closedSurfaceObjs, sf)
+			}
 			delete(w.surfaces, k)
 		}
 	}
@@ -5063,6 +5084,9 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 
 	for _, s := range toClose {
 		s.Close()
+	}
+	for _, sf := range closedSurfaceObjs {
+		sf.releasePDF()
 	}
 	if w.htmlPreviewCtrl != nil {
 		for _, p := range closedSurfaces {
@@ -5189,6 +5213,7 @@ func (w *Workspace) CloseTab(path string) {
 		w.recentNotes.Touch(nextActive)
 	}
 	closedSess := w.sessions[clean]
+	closedSurf := w.surfaces[clean]
 	delete(w.sessions, clean)
 	delete(w.surfaces, clean)
 	delete(w.tabBindings, clean)
@@ -5210,6 +5235,9 @@ func (w *Workspace) CloseTab(path string) {
 
 	if closedSess != nil {
 		closedSess.Close()
+	}
+	if closedSurf != nil {
+		closedSurf.releasePDF()
 	}
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.ClosePath(clean)
@@ -5315,10 +5343,14 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 	}
 	w.closed.RecordOthers(origTabs, clean, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
 	var closedSessions []*editor.Session
+	var closedSurfaces []*TabSurface
 	for _, p := range closedPaths {
 		w.recentNotes.Remove(p)
 		if s := w.sessions[p]; s != nil {
 			closedSessions = append(closedSessions, s)
+		}
+		if sf := w.surfaces[p]; sf != nil {
+			closedSurfaces = append(closedSurfaces, sf)
 		}
 		delete(w.virtualPreview, p)
 		delete(w.draftTabs, p)
@@ -5347,6 +5379,9 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 
 	for _, s := range closedSessions {
 		s.Close()
+	}
+	for _, sf := range closedSurfaces {
+		sf.releasePDF()
 	}
 	if w.htmlPreviewCtrl != nil {
 		for _, p := range closedPaths {
@@ -5395,11 +5430,15 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	}
 	closedSet := make(map[string]bool, len(closedPaths))
 	var closedSessions []*editor.Session
+	var closedSurfaces []*TabSurface
 	for _, p := range closedPaths {
 		closedSet[p] = true
 		w.recentNotes.Remove(p)
 		if s := w.sessions[p]; s != nil {
 			closedSessions = append(closedSessions, s)
+		}
+		if sf := w.surfaces[p]; sf != nil {
+			closedSurfaces = append(closedSurfaces, sf)
 		}
 		delete(w.virtualPreview, p)
 		delete(w.draftTabs, p)
@@ -5428,6 +5467,9 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 
 	for _, s := range closedSessions {
 		s.Close()
+	}
+	for _, sf := range closedSurfaces {
+		sf.releasePDF()
 	}
 	if w.htmlPreviewCtrl != nil {
 		for _, p := range closedPaths {
@@ -5458,9 +5500,15 @@ func (w *Workspace) CloseAllTabs() {
 	}
 	w.mu.Lock()
 	var closedSessions []*editor.Session
+	var closedSurfaces []*TabSurface
 	for _, s := range w.sessions {
 		if s != nil {
 			closedSessions = append(closedSessions, s)
+		}
+	}
+	for _, sf := range w.surfaces {
+		if sf != nil {
+			closedSurfaces = append(closedSurfaces, sf)
 		}
 	}
 	w.closed.RecordFrom(0, w.state.OpenTabs, func(p string) bool { return w.virtualPreview[p] || w.draftTabs[p] })
@@ -5483,6 +5531,9 @@ func (w *Workspace) CloseAllTabs() {
 	w.mu.Unlock()
 	for _, s := range closedSessions {
 		s.Close()
+	}
+	for _, sf := range closedSurfaces {
+		sf.releasePDF()
 	}
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
@@ -7547,7 +7598,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	if activeSurf != nil {
 		tbSurface = activeSurf.TitlebarSurface()
 		srcStatus = activeSurf.SourceStatusLabel()
-		zoomPctStr = activeSurf.ZoomPctString()
+		if activeSurf.IsPreviewZoomActive() {
+			zoomPctStr = activeSurf.ZoomPctString()
+		}
 		zoomFit = activeSurf.ZoomFitMode
 		svgShowSource = activeSurf.SVGShowSource
 		htmlShowSource = activeSurf.HTMLShowSource
@@ -8110,7 +8163,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
-							activeSurf.IsAudio || activeSurf.IsPDF ||
+							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
 						if !useWebView && activeStage == nil {
 							blockui.ClearWebViewHoles()
@@ -8149,7 +8202,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab) && !hasTopBanner
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
-										if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource)) {
+										if activeStage == nil && !hasTopBanner && !useWebView && (tbSurface == SurfaceImagePreview || (tbSurface == SurfaceSVG && !svgShowSource) || (activeSurf != nil && activeSurf.IsPDF)) {
 											previewTop = theme.GlassTopOverlayClear
 										} else {
 											topClear := theme.GlassTopOverlayClear
