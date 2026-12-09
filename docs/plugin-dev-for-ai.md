@@ -15,13 +15,14 @@ External plugins **require no PR to the main repository and no manual approval**
 | Path | Use Case | Deliverables | Notes |
 | --- | --- | --- | --- |
 | Interactive / Community Plugin | Sync, image hosting, export, AI panels, host UI extensions | Standalone repo + `manifest.json` + `entry.js` (built-in `wazero` + `quickjs-ng` sandbox; `entry.wasm` for compute-heavy work) | Entry point requires no user-installed runtime (only explicit `host.exec.run` calls depend on allowlisted host binaries); add `blockmd-plugin` topic for automatic crawling |
+| Declarative File Viewer Extension | Per-tab offline viewers/editors for custom formats (e.g. `.csv`, `.epub`, `.drawio`) | Standalone repo + `manifest.json` (`contributes.file_viewers`) + `web/*.html` / `web/*.js` | Zero backend process, zero permissions for read-only (`notes:write` or `system:fs` when `editable: true`); auto-registers in-app tabs, format icons, and OS "Open With"; see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions) |
 | Declarative Language Extension | Syntax highlighting for additional languages in code blocks and source editor | Standalone repo + `manifest.json` (`category: "language"`) + `grammars/*.json` | Zero process, zero permissions, auto-enabled on install; see [Language Extensions](https://docs.block.cooool.top/plugins/languages) |
-| Officially Verified (`blockmd-plugins/*`) | Officially maintained plugins bound 1:1 in `store/verified.json` | Standalone repo + `manifest.json` + entry or grammars | Requires bilingual `README.md` / `README.en.md` and `locale="en"` UI gate |
+| Officially Verified (`blockmd-plugins/*`) | Officially maintained plugins bound 1:1 in `store/verified.json` | Standalone repo + `manifest.json` + entry, web viewers, or grammars | Requires bilingual `README.md` / `README.en.md` and `locale="en"` UI gate |
 
 ### 1.2 Eight Hard Rules to Avoid Rejection
 
 1. **Never submit plugins via PR to the main repo or under `plugins/`**: all external plugins live in independent repositories.
-2. **Never draw your own enable/disable switch, uninstall button, or bypass host UI**: use declarative `UIPage` JSON for settings and extensions—the host renders the enable toggle, titlebar controls, and uninstall menu. When a custom interactive canvas is required, use an offline `block-plugin://` WebView via `contributes.stages` (no external network resources; see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions)).
+2. **Never draw your own enable/disable switch, uninstall button, or bypass host UI**: use declarative `UIPage` JSON for settings and extensions—the host renders the enable toggle, titlebar controls, and uninstall menu. When a custom interactive canvas or custom file format tab is required, use an offline `block-plugin://` WebView via `contributes.stages` or `contributes.file_viewers` (no external network resources; see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions)).
 3. **Zero Emoji in static UI copy**: manifests or static `UIPage` labels containing Emoji are rejected on load. Icons must use `manifest.icon` two-tone SVG paths (`view_box: "0 0 24 24"`, at least 1 `stroke_paths` entry).
 4. **Never invent unknown fields or invalid values**: `manifest.json` (`<= 256 KiB`, no duplicate keys) and `UIPage` use strict decoding (`DisallowUnknownFields`). `id` must match `^[a-z0-9][a-z0-9-]{1,47}$` and must not be `block-diagnostics`; `surfaces` allows only `["settings_page"]` or `[]`; `category` must be one of the 5 display categories (`"language"` is required for declarative language packs; retired `"sync"` / `"publish"` should not be used).
 5. **Interactive plugins must use the built-in sandbox**: declare `entry.js` or `entry.wasm` (see [Manifest & Permissions](https://docs.block.cooool.top/plugins/manifest)). Write only newline-delimited JSON-RPC 2.0 to `stdout` and flush logs to `stderr`. `entry.js` is loaded as an ES module and `serve` / `callHost` are synchronous—do not pass an `async` handler returning a Promise.
@@ -151,7 +152,7 @@ Block introduced embedded sandbox entries (`entry.js` / `entry.wasm`) in `v1.0.9
 
 ## 3. Directory Layout & `manifest.json` Specification
 
-The plugin root must contain `manifest.json` and its entry file (pure declarative language extensions omit the entry file and provide `grammars/*.json` instead). Official plugins (`blockmd-plugins/*`) must provide both `README.md` (Chinese) and `README.en.md` (English), and interactive plugins must support `locale="en"`; community plugins are encouraged to do the same:
+The plugin root must contain `manifest.json` and its entry file (pure declarative language extensions omit `entry` and provide `grammars/*.json`; pure offline file viewer plugins omit `entry` and provide `web/*.html` + `contributes.file_viewers`). Official plugins (`blockmd-plugins/*`) must provide both `README.md` (Chinese) and `README.en.md` (English), and interactive plugins must support `locale="en"`; community plugins are encouraged to do the same:
 
 ```text
 example-sync/
@@ -236,7 +237,7 @@ example-sync/
   5. `"tools"`: sync, backup, import/export, publishing, system integration, external services
   - `"language"` (Code Highlighting) has no dedicated tab and appears in search results or when installed.
   - Retired `"sync"` and `"publish"` still validate and map to `"tools"`, but must not be used in new plugins. Omitting `category` defaults to `"tools"` and emits a `[WARN]`; official plugins (`blockmd-plugins/*` / `verified.json`) must declare a current category explicitly.
-- `entry`: omitted only for pure declarative language extensions (which must also keep `permissions: []` and declare no `contributes` fields other than `languages`). Interactive plugins must specify exactly one of `entry.js` or `entry.wasm` (`entry.command` is rejected, including `"command": null`). Paths must be relative inside the plugin directory with no leading/trailing whitespace, no `..` substring anywhere (e.g. `build..prod.js` is rejected), no `\` or `:`, and no symlinks. Manifest decoding validates path syntax, installation checks regular file and size limits, and runtime compiles Wasm or loads JS:
+- `entry`: omitted only for pure declarative plugins: (a) language packs (`category: "language"`, `permissions: []`, only `contributes.languages`), or (b) pure offline file viewer plugins (`surfaces: []`, only `contributes.file_viewers` and optional `contributes.languages`, with `permissions: []` for read-only or `"notes:write"` / `"system:fs"` for `editable: true` viewers). Interactive plugins must specify exactly one of `entry.js` or `entry.wasm` (`entry.command` is rejected, including `"command": null`). Paths must be relative inside the plugin directory with no leading/trailing whitespace, no `..` substring anywhere (e.g. `build..prod.js` is rejected), no `\` or `:`, and no symlinks. Manifest decoding validates path syntax, installation checks regular file and size limits, and runtime compiles Wasm or loads JS:
   - `entry.js`: `.js` or `.mjs` loaded as an ES module in built-in `quickjs-ng` with `/runtime/block-sdk.js` pre-injected.
   - `entry.wasm`: `.wasm` WASI Preview 1 module (32 MiB linear memory limit) for compute-heavy workloads.
 - `surfaces`: optional array. Declare `["settings_page"]` for a dedicated Settings page (other surfaces derive automatically from `contributes`; see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions)). Omit or use `[]` when no dedicated settings page is needed.
@@ -254,7 +255,7 @@ example-sync/
   - **Default-allowed permissions (12)** include `"storage"`, the nine `"ui:*"` permissions (`ui:titlebar`, `ui:settings`, `ui:commands`, `ui:panels`, `ui:status`, `ui:notify`, `ui:sidebar`, `ui:appearance`, `ui:menubar`), `"system:notify"`, and `"system:badge"`. Some extensions still require explicit declarations. `block_decorators` requires `"ui:appearance"` or `"editor:write"`. `themes` requires `"ui:appearance"`. `stages` requires `"ui:appearance"`, `"ui:commands"`, or `"ui:panels"`. Both `contributes.ignored_dirs` and `host.sidebar.*_ignored_dirs` require `"ui:sidebar"` without prompting for consent. When removing a redundant permission, also remove its key from `permission_reasons`. Pure declarative language extensions require `permissions: []`.
 - `network_domains`: optional array (`<= 64` entries, case-insensitive deduplication) restricting `host.http.request` targets and redirects. Accepts exact hosts (`"api.example.com"`, any port), explicit host:port (`"127.0.0.1:8080"`, matches explicit URL port), or single-label wildcard subdomains (`"*.example.com"`, subdomains only, not apex). Schemes, paths, and whitespace are forbidden. Regardless of whether `network_domains` is set, runtime SSRF guards block unspecified, link-local, and `0.0.0.0/8` addresses; when `network_domains` is configured, non-literal/non-`localhost` domains resolving to private or loopback IPs are also blocked.
 - `exec_allowlist`: optional array (`<= 8` entries, case-sensitive deduplication and runtime matching). `host.exec.run` resolves bare executable names from host `PATH` (e.g. `"git"`, `"rclone"`). Names must match `^[a-zA-Z0-9._-]+$` and reject `.`, `..`, path separators, and forbidden interpreters (checked in lowercase after stripping `.exe`, `.cmd`, `.bat`, `.com`): `sh`, `bash`, `zsh`, `dash`, `fish`, `cmd`, `powershell`, `pwsh`, `python`, `pythonw`, `py`, `pyw`, `node`, `perl`, `ruby`, `osascript`, plus versioned Python names matching `^(pythonw?|pyw?)[0-9]+(\.[0-9]+)*$`.
-- `contributes`: optional object for host UI extensions and declarative language grammars; see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions) and [Language Extensions](https://docs.block.cooool.top/plugins/languages).
+- `contributes`: optional object for host UI extensions, per-tab offline file viewers (`file_viewers`), and declarative language grammars (`languages`); see [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions) and [Language Extensions](https://docs.block.cooool.top/plugins/languages).
   - `contributes.ignored_dirs` is an array of directory names such as `[".generated"]`. See [Host UI Contributions](https://docs.block.cooool.top/plugins/ui-contributions) for validation and scope.
 - `icon` is the Ocean Paper two-tone vector icon (`view_box: "0 0 24 24"`, at least one `stroke_paths` entry, optional `fill_paths` and `accent_paths`). For optional artwork, see the [App Store guide](https://docs.block.cooool.top/plugins/check-and-store).
 
@@ -642,7 +643,7 @@ serve((method, params) => {
 
 ## 7. Host UI Contributions
 
-Plugins extend Block outside their settings page via `manifest.contributes`. Contributions include titlebar buttons, built-in settings sections, commands and shortcuts, context menus, sidebar sections, file tree badges, file icon packs, ignored directories, editor backdrops, block decorators, theme skins, offline WebView stages, panels, status items, dialogs, and system menu bar items. See [Manifest & Permissions](https://docs.block.cooool.top/plugins/manifest) for defaults and explicit permission requirements.
+Plugins extend Block outside their settings page via `manifest.contributes`. Contributions include titlebar buttons, built-in settings sections, commands and shortcuts, context menus, sidebar sections, file tree badges, file icon packs, ignored directories, editor backdrops, block decorators, theme skins, offline WebView stages, per-tab offline file viewers (`file_viewers`), panels, status items, dialogs, and system menu bar items. See [Manifest & Permissions](https://docs.block.cooool.top/plugins/manifest) for defaults and explicit permission requirements.
 
 ### 7.1 Multi-Surface Rendering & State Isolation
 
@@ -658,7 +659,7 @@ Plugins extend Block outside their settings page via `manifest.contributes`. Con
 Shared validation rules:
 - Contribution `id`s must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within each category.
 - All `LocalizedText` fields require non-empty `zh` and `en` with zero Emoji. Every `DuoIconSpec` requires `view_box == "0 0 24 24"`, `>= 1` `stroke_paths`, `<= 16` combined paths, and `<= 4096` total path bytes.
-- Per-category limits: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `status_items` 4, `dialogs` 16, `menubar_items` 2.
+- Per-category limits: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2.
 
 1. **`titlebar_buttons`** (max 3 per plugin): icon buttons in the plugin extension toolbar. Requires `id`, `icon`, `tooltip`, and **exclusively one** of `command` or `panel`, plus optional boolean `default_pinned` (defaults to `true`; when `false`, the button starts tucked into the "Extensions" section at the bottom of the page `…` menu on first install) and optional `menu` (up to 8 `MenuContrib` items with `id`, `title`, `command`, and optional `icon`, shown in the button's right-click menu above the host "Unpin" item). Users can right-click any button to unpin it, drag to reorder, and drag the extension toolbar to reposition it with no 3-button host limit.
 2. **`settings_sections`**: appends a declarative card to a built-in settings tab (`tab`: `"ai"` | `"appearance"` | `"folders"` | `"shortcuts"`). Prefer a dedicated `settings_page` unless a single setting genuinely belongs in a built-in tab.
@@ -679,6 +680,113 @@ Shared validation rules:
 14. **`block_decorators`** (max 8; requires `"ui:appearance"` or `"editor:write"`): matches hidden HTML comment signatures to render Callout styling and empty placeholders (`id`, `signature_prefix`, `default_callout`, optional `block_kind`, `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder`).
 15. **`themes`** (max 8; requires `"ui:appearance"`): JSON theme skins (`id`, `title`, `file` relative `.json <= 512 KiB`) switched via `host.ui.set_theme_skin`. Each skin JSON may declare `shell_style` (`"glass"` default, or `"solid"` to switch off the Liquid Glass floating shell and restore the classic solid Ocean Paper chrome) alongside optional `light`, `dark`, `surfaces`, `fonts`, `chrome_dark`, `quick_note`, and `ai_indicator` overrides (a skin defining `shell_style` does not need to redefine color maps).
 16. **`stages`** (max 8; requires `"ui:appearance"`, `"ui:commands"`, or `"ui:panels"`): offline WebView stages served from `web/` (`<= 128` regular files, `<= 4 MiB` check limit / `<= 16 MiB` serve limit) over `block-plugin://<plugin-id>/...` with `window.blockView` (`getInitState`, `invoke`, `onEvent`, `close`) and 4-layer offline isolation (static `http://`/`https://` literal ban in `web/`, WebView `ContentRules` blocking external HTTP/WS, same-origin navigation lock with no popups, strict CSP `connect-src 'none'; script-src 'self'`). `full_window` stages also cover the title bar: the host sets `--stage-titlebar-height`, `--stage-inset-left`, and `--stage-inset-right` on `:root` and updates them on full-screen changes (all `0px` for other stages). Pad your top bar with the insets to stay clear of the window controls, and mark it `--app-region: drag` (buttons `no-drag`) so it moves the window.
+17. **`file_viewers`** (max 16; pure offline viewers require no `entry.js`/`entry.wasm` and no permissions when read-only): registers per-tab offline WebView viewers/editors bound to file extensions. When enabled, Block automatically registers each viewer in `FileTypeRegistry` (opening matching files from the sidebar, tabs, drag-and-drop, and Finder/Explorer/Linux "Open With" in an isolated tab), resolves default file icons, and synchronizes `os_assoc` extensions into OS "Open With" stores (macOS/Windows/Linux, protected by the unsafe executable/package blocklist); disabling or uninstalling automatically unregisters formats and cleans up OS associations.
+    - **Fields**:
+      - `id` (required): unique within plugin (`^[a-z][a-z0-9_-]{0,31}$`).
+      - `title` (required `LocalizedText`): `{"zh": "...", "en": "..."}`, zero Emoji.
+      - `extensions` (required array, 1–32 entries): e.g. `[".csv", ".tsv"]` or `["csv", "tsv"]` (normalized to bare lowercase; rejects unsafe system extensions such as `.exe`, `.dmg`, `.app`, `.pkg`, `.dll`, `.so`).
+      - `entry` (required string): relative path inside `web/` (e.g. `"web/viewer.html"`; no `..`, no symlinks, static `web/` offline check forbids `http://`/`https://` literals, `<= 128` regular files, `<= 4 MiB` per file).
+      - `icon` (optional): either a built-in icon identifier string (e.g. `"file-code"`, `"table"`, `"book"`) or a `DuoIconSpec` object.
+      - `editable` (optional bool, default `false`): enables `markDirty` and `save` when the plugin also declares and is granted `"notes:write"` or `"system:fs"`.
+      - `os_assoc` (optional bool, default `true`): when `true` or omitted, automatically registers safe extensions into OS "Open With" (`Viewer` role, `Alternate` rank).
+      - `priority` (optional integer, `-1000`..`1000`, default `85` when omitted/`0`): higher wins; `85` sits above generic built-in code/text (`80`) and below built-in rich formats like Markdown/PDF/media (`100`).
+    - **Per-Tab Sandbox & `window.blockView` API**: Each open file tab runs in its own isolated `block-plugin://<plugin-id>/...` WebView (with LRU tab caching, 4-layer offline isolation, and CSP `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; frame-src 'none'; object-src 'none'`; put JS in `web/*.js` rather than inline `<script>`). The host strictly binds each WebView page to the single file open in that tab—it can never read or write arbitrary disk paths:
+      - `await window.blockView.getFileInfo()` → `{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }` (`path` is notebook-relative when inside an open notebook, or basename only otherwise).
+      - `await window.blockView.readText()` → UTF-8 text of the bound file (`<= 16 MiB`).
+      - `await window.blockView.readBase64()` → Base64 string of the bound file (`<= 32 MiB`).
+      - `await window.blockView.getFileUrl()` → same-origin controlled URL (`"/__block_file__?v=<rev>"`) streaming only the tab's bound file with Range support (usable with `fetch()`, `<img>`, `<audio>`, `<video>`, etc.).
+      - `await window.blockView.markDirty(bool)` → marks the tab dirty/clean (requires `editable: true` + write permission).
+      - `await window.blockView.save(content)` → atomically writes a UTF-8 `string` or `{ base64: "..." }` back to the bound file after path/symlink verification (`<= 32 MiB`; requires `editable: true` + write permission).
+      - `window.blockView.onThemeChange((t) => ...)` and `window.__blockSetTheme = (theme, palette) => ...` → automatically invoked on light/dark theme switches (`theme` is `"light"` or `"dark"`, `palette` has `{ theme, dark, bg, fg, cardBg, border }`; host also updates `document.documentElement.dataset.theme`).
+    - **Minimal Copy-Paste Template (Zero-Process `.csv` Viewer)**:
+      ```text
+      csv-table-viewer/
+      ├── manifest.json
+      ├── README.md
+      ├── README.en.md
+      └── web/
+          ├── viewer.html
+          └── viewer.js
+      ```
+      `manifest.json`:
+      ```json
+      {
+        "app": "blockmd",
+        "schema_version": 1,
+        "id": "csv-table-viewer",
+        "category": "tools",
+        "name": { "zh": "CSV 表格查看器", "en": "CSV Table Viewer" },
+        "version": "1.0.0",
+        "author": "Your Name",
+        "summary": {
+          "zh": "在标签页中以清晰表格预览 CSV 文件。",
+          "en": "Preview CSV files as clean tables in a dedicated tab."
+        },
+        "icon": {
+          "view_box": "0 0 24 24",
+          "stroke_paths": ["M4 5h16v14H4z", "M4 10h16", "M10 5v14"]
+        },
+        "contributes": {
+          "file_viewers": [
+            {
+              "id": "csv",
+              "title": { "zh": "CSV 查看器", "en": "CSV Viewer" },
+              "extensions": [".csv"],
+              "entry": "web/viewer.html",
+              "icon": "file-code",
+              "editable": false,
+              "os_assoc": true
+            }
+          ]
+        }
+      }
+      ```
+      `web/viewer.html`:
+      ```html
+      <!doctype html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+          table { border-collapse: collapse; width: 100%; font-size: 13px; }
+          th, td { border: 1px solid var(--border, #d0d7de); padding: 6px 10px; text-align: left; }
+        </style>
+      </head>
+      <body>
+        <h3 id="title"></h3>
+        <div id="app"></div>
+        <script src="viewer.js"></script>
+      </body>
+      </html>
+      ```
+      `web/viewer.js`:
+      ```js
+      window.__blockSetTheme = (mode, p) => {
+        if (!p) return;
+        document.body.style.background = p.bg;
+        document.body.style.color = p.fg;
+        document.documentElement.style.setProperty("--border", p.border);
+      };
+      (async () => {
+        const info = await window.blockView.getFileInfo();
+        window.__blockSetTheme(info.theme, info.palette);
+        document.getElementById("title").textContent = info.name;
+        const text = await window.blockView.readText();
+        const rows = text.trim().split(/\r?\n/).map((line) => line.split(","));
+        const table = document.createElement("table");
+        rows.forEach((cols, rIdx) => {
+          const tr = document.createElement("tr");
+          cols.forEach((cell) => {
+            const el = document.createElement(rIdx === 0 ? "th" : "td");
+            el.textContent = cell.trim();
+            tr.appendChild(el);
+          });
+          table.appendChild(tr);
+        });
+        document.getElementById("app").appendChild(table);
+      })();
+      ```
 
 ### 7.3 `plugin.command` & Workspace `plugin.event`
 
@@ -902,7 +1010,7 @@ CGO_ENABLED=0 go -C /path/to/block run ./cmd/block-plugin-check [-bilingual] /ab
 
 Place `-bilingual` before the plugin directory path; the CLI accepts a single plugin directory per run. Exit code `0` with `[PASS] Plugin "<id>" passed all Block App Store checks.` confirms the local check passed. Default-allowed permissions in `manifest.permissions` produce non-blocking `[WARN]` messages (note: keep required `ui:*` declarations for `block_decorators`, `themes`, and `stages`).
 
-- **Automated Pipeline**: Runs in a temporary notebook and data directory (20s per-locale RPC budget after install, with a 15s `plugin.initialize` budget): validates `manifest.json` (`network_domains`, `exec_allowlist`, `permission_reasons`, lengths, zero Emoji, and `ignored_dirs` names and permission), `languages` / `file_icons` / `themes` / `stages` (static `web/` offline & size checks), directory installation (including pure declarative packs), initialization, empty and default-value rendering, single-control value sweeps across top-level and `group` `segmented`/`select`/`switch` controls (no multi-control cartesian product; `checklist` not swept), invocation of all initial `header_actions` and top-level `actions` buttons (ignoring `visible_when` and collapsed state; `open_path`/`reveal_path` checked via `os.Stat`; `ok: false` still passes), direct `note.saved` dispatch when `"events:note_saved"` is declared, and `plugin.shutdown`. Interactive `entry.js` / `entry.wasm` packages execute inside the real embedded `wazero` + `quickjs-ng` sandbox.
+- **Automated Pipeline**: Runs in a temporary notebook and data directory (20s per-locale RPC budget after install, with a 15s `plugin.initialize` budget): validates `manifest.json` (`network_domains`, `exec_allowlist`, `permission_reasons`, lengths, zero Emoji, and `ignored_dirs` names and permission), `languages` / `file_icons` / `themes` / `stages` / `file_viewers` (valid `id`, non-empty safe `extensions`, `entry` under `web/` without traversal or symlinks, bilingual `title`, static `web/` offline & size checks, and editable permission warning), directory installation (including pure declarative language and file-viewer packs), initialization, empty and default-value rendering, single-control value sweeps across top-level and `group` `segmented`/`select`/`switch` controls (no multi-control cartesian product; `checklist` not swept), invocation of all initial `header_actions` and top-level `actions` buttons (ignoring `visible_when` and collapsed state; `open_path`/`reveal_path` checked via `os.Stat`; `ok: false` still passes), direct `note.saved` dispatch when `"events:note_saved"` is declared, and `plugin.shutdown`. Interactive `entry.js` / `entry.wasm` packages execute inside the real embedded `wazero` + `quickjs-ng` sandbox.
 - **Bilingual Gate**: Automatically enabled when `manifest.repo` is under `blockmd-plugins/*` (official CI should still pass `-bilingual` explicitly; community plugins may opt in with `-bilingual`; `verified.json` 1:1 binding is enforced by the store crawler):
   1. Validates `name.en`, `summary.en`, `contributes.*.en`, and declared `permission_reasons[*].en` are non-empty English with no Chinese characters or punctuation.
   2. Requires root `README.md` (`<= 512 KiB` UTF-8, contains Chinese) and `README.en.md` (`<= 512 KiB` UTF-8, no Chinese characters/punctuation, distinct from `README.md`). Local image assets must exist; bitmaps and Chinese assets require separate paths per language, while pure-English UTF-8 `.svg` files may be shared.

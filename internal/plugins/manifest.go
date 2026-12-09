@@ -515,19 +515,26 @@ func (m *Manifest) CategoryNotice() string {
 	return ""
 }
 
-// IsDeclarativeOnly reports whether m is a zero-process, zero-permission
-// declarative language extension plugin that runs purely in-host.
+// IsDeclarativeOnly reports whether m is a zero-process declarative plugin
+// (language pack and/or pure offline file_viewers) that needs no JS/Wasm backend.
 func (m *Manifest) IsDeclarativeOnly() bool {
 	if m == nil {
 		return false
 	}
-	return m.Entry.IsEmpty() &&
-		len(m.Permissions) == 0 &&
-		len(m.Surfaces) == 0 &&
+	if !m.Entry.IsEmpty() || len(m.Surfaces) > 0 || m.Contributes == nil || m.Contributes.hasRuntimeContributions() {
+		return false
+	}
+	if len(m.Contributes.FileViewers) > 0 {
+		for _, p := range m.Permissions {
+			if p != PermNotesWrite && p != PermSystemFS {
+				return false
+			}
+		}
+		return true
+	}
+	return len(m.Permissions) == 0 &&
 		m.Category == CategoryLanguage &&
-		m.Contributes != nil &&
-		len(m.Contributes.Languages) > 0 &&
-		!m.Contributes.hasRuntimeContributions()
+		len(m.Contributes.Languages) > 0
 }
 
 var (

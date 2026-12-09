@@ -46,10 +46,14 @@ type TabSurface struct {
 	HasSource       bool
 	IsSVG           bool
 	IsHTML          bool
-	IsVideo         bool
-	IsAudio         bool
-	IsPDF           bool
-	SavedText       string
+	IsVideo              bool
+	IsAudio              bool
+	IsPDF                bool
+	PluginViewerPluginID string
+	PluginViewerID       string
+	PluginViewerEditable bool
+	PluginViewerDirty    atomic.Bool
+	SavedText            string
 	DiskFingerprint int64
 	FileSize        int64
 	BlockedReason   string
@@ -137,6 +141,13 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 	isVideo := files.IsVideoPath(path)
 	isAudio := files.IsAudioPath(path)
 	isPDF := files.IsPDFPath(path)
+	var pluginViewerPluginID, pluginViewerID string
+	var pluginViewerEditable bool
+	if spec, ok := files.MatchPath(path); ok && spec.RendererKind == files.RendererPluginViewer {
+		pluginViewerPluginID = spec.PluginID
+		pluginViewerID = spec.ViewerID
+		pluginViewerEditable = spec.Editable
+	}
 	fileSize := cf.RawSize
 	if fileSize == 0 {
 		switch {
@@ -163,20 +174,23 @@ func newTabSurfaceOpts(path string, cf model.ClassifiedFile, preloaded bool) *Ta
 		previewBytes = cf.PreviewBytes
 	}
 	var htmlRev uint64
-	if isHTML || isSVG || isVideo || isAudio || isPDF {
+	if isHTML || isSVG || isVideo || isAudio || isPDF || pluginViewerID != "" {
 		htmlRev = nextHTMLPreviewRev()
 	}
 	s := &TabSurface{
-		Path:            path,
-		Kind:            cf.Kind,
-		Source:          src,
-		HasSource:       hasSource,
-		IsSVG:           isSVG,
-		IsHTML:          isHTML,
-		IsVideo:         isVideo,
-		IsAudio:         isAudio,
-		IsPDF:           isPDF,
-		HTMLPreviewRev:  htmlRev,
+		Path:                 path,
+		Kind:                 cf.Kind,
+		Source:               src,
+		HasSource:            hasSource,
+		IsSVG:                isSVG,
+		IsHTML:               isHTML,
+		IsVideo:              isVideo,
+		IsAudio:              isAudio,
+		IsPDF:                isPDF,
+		PluginViewerPluginID: pluginViewerPluginID,
+		PluginViewerID:       pluginViewerID,
+		PluginViewerEditable: pluginViewerEditable,
+		HTMLPreviewRev:       htmlRev,
 		SavedText:       savedText,
 		DiskFingerprint: diskFP,
 		FileSize:        fileSize,
@@ -302,10 +316,18 @@ func (s *TabSurface) ensureImageLoaded() {
 	s.imgMu.Unlock()
 }
 
+// IsPluginViewer reports whether this surface is handled by a plugin file viewer.
+func (s *TabSurface) IsPluginViewer() bool {
+	return s != nil && s.PluginViewerPluginID != "" && s.PluginViewerID != ""
+}
+
 // UsesWebViewPreview reports whether this surface renders its preview inside a WebView.
 func (s *TabSurface) UsesWebViewPreview() bool {
 	if s == nil || s.Kind == model.OpenKindBlocked {
 		return false
+	}
+	if s.IsPluginViewer() {
+		return true
 	}
 	if s.IsHTML {
 		return !s.HTMLShowSource || !s.HasSource
@@ -337,7 +359,7 @@ func (s *TabSurface) TitlebarSurface() TitlebarSurfaceKind {
 	case model.OpenKindBlocked:
 		return SurfaceBlocked
 	case model.OpenKindPreview:
-		if s.IsVideo || s.IsAudio || s.IsPDF {
+		if s.IsPluginViewer() || s.IsVideo || s.IsAudio || s.IsPDF {
 			return SurfaceMediaPreview
 		}
 		if s.IsSVG {
@@ -385,6 +407,9 @@ func (s *TabSurface) ShowsSource() bool {
 
 // IsDirty reports whether an editable source surface differs from its saved disk text.
 func (s *TabSurface) IsDirty() bool {
+	if s != nil && s.IsPluginViewer() {
+		return s.PluginViewerDirty.Load()
+	}
 	if !s.IsEditableSource() {
 		return false
 	}

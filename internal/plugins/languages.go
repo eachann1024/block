@@ -220,9 +220,9 @@ func (l LanguageContrib) effectiveDisplayTags() []string {
 }
 
 // DisplayFileExtensions returns deduplicated display tags across all languages
-// contributed by m (capped at maxDisplayFileExtensions).
+// and file viewers contributed by m (capped at maxDisplayFileExtensions).
 func (m *Manifest) DisplayFileExtensions() []string {
-	if m == nil || m.Contributes == nil || len(m.Contributes.Languages) == 0 {
+	if m == nil || m.Contributes == nil || (len(m.Contributes.Languages) == 0 && len(m.Contributes.FileViewers) == 0) {
 		return nil
 	}
 	seen := make(map[string]bool)
@@ -234,6 +234,19 @@ func (m *Manifest) DisplayFileExtensions() []string {
 				continue
 			}
 			seen[key] = true
+			out = append(out, tag)
+			if len(out) >= maxDisplayFileExtensions {
+				return out
+			}
+		}
+	}
+	for _, fv := range m.Contributes.FileViewers {
+		for _, bare := range fv.NormalizedExtensions() {
+			tag := "." + bare
+			if seen[tag] {
+				continue
+			}
+			seen[tag] = true
 			out = append(out, tag)
 			if len(out) >= maxDisplayFileExtensions {
 				return out
@@ -849,11 +862,19 @@ func SyncActiveLanguagesSeq(installed []InstalledApp, seq uint64) {
 	useDiskState := true
 	snap := newLanguageSnapshot()
 	for _, app := range installed {
-		if !app.Enabled || app.InstallDir == "" || app.Manifest.Contributes == nil || len(app.Manifest.Contributes.Languages) == 0 {
+		if !app.Enabled || app.InstallDir == "" || app.Manifest.Contributes == nil {
+			continue
+		}
+		hasLangs := len(app.Manifest.Contributes.Languages) > 0
+		hasViewers := len(app.Manifest.Contributes.FileViewers) > 0
+		if !hasLangs && !hasViewers {
 			continue
 		}
 		if !isPathWithinDir(appsRoot, app.InstallDir) {
 			useDiskState = false
+		}
+		if !hasLangs {
+			continue
 		}
 		root, err := os.OpenRoot(app.InstallDir)
 		if err != nil {
@@ -876,6 +897,7 @@ func SyncActiveLanguagesSeq(installed []InstalledApp, seq uint64) {
 	if seq != 0 {
 		activeLangPublishedSeq = seq
 	}
+	SyncActiveFileViewers(installed)
 	activeLangSnap.Store(snap)
 	gen := activeLangGen.Add(1)
 	scheduleFileAssociationSync(appDataDir, snap, gen, useDiskState)

@@ -121,8 +121,9 @@ type Workspace struct {
 	updater         *updater.Service
 	pluginsUI       *pluginui.Controller
 	pluginUI        *pluginHostUI
-	stageCtrl       *pluginStageController
-	htmlPreviewCtrl *htmlPreviewController
+	stageCtrl        *pluginStageController
+	htmlPreviewCtrl  *htmlPreviewController
+	pluginViewerCtrl *pluginFileViewerController
 	videoSurf       *TabSurface // video tab with an open player; released when another tab takes focus
 	palette         CommandPalette
 	quick           *modals.QuickNoteController
@@ -348,6 +349,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.pluginUI = newPluginHostUI(w)
 	w.stageCtrl = newPluginStageController(w)
 	w.htmlPreviewCtrl = newHTMLPreviewController(w)
+	w.pluginViewerCtrl = newPluginFileViewerController(w)
 	w.pluginsUI = pluginui.NewController(plugins.NewSupervisor(plugins.SupervisorConfig{
 		AppDataDir:  actualDir,
 		HostVersion: updater.CurrentVersion(),
@@ -1198,6 +1200,9 @@ func (w *Workspace) wireModalCallbacks() {
 				}
 				sup.EmitWorkspaceEvent("theme.changed", map[string]any{"theme": mode})
 				w.stageCtrl.NotifyThemeChanged(mode)
+				if w.pluginViewerCtrl != nil {
+					w.pluginViewerCtrl.NotifyThemeChanged(theme.Ocean())
+				}
 			}
 			if prevState.Language != next.Language {
 				sup.EmitWorkspaceEvent("locale.changed", map[string]any{"locale": string(theme.Language())})
@@ -1613,6 +1618,9 @@ func (w *Workspace) CleanupPluginStage() {
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
 	}
+	if w.pluginViewerCtrl != nil {
+		w.pluginViewerCtrl.DestroyAll()
+	}
 	w.mu.Lock()
 	var pdfSurfs []*TabSurface
 	for _, sf := range w.surfaces {
@@ -1633,6 +1641,9 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 	}
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.NotifyThemeChanged(theme.Ocean())
+	}
+	if w.pluginViewerCtrl != nil {
+		w.pluginViewerCtrl.NotifyThemeChanged(theme.Ocean())
 	}
 	if w.stageCtrl == nil {
 		return
@@ -3171,8 +3182,13 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if evictedSurf != nil {
 		evictedSurf.releasePDF()
 	}
-	if evictedSurfacePath != "" && w.htmlPreviewCtrl != nil {
-		w.htmlPreviewCtrl.ClosePath(evictedSurfacePath)
+	if evictedSurfacePath != "" {
+		if w.htmlPreviewCtrl != nil {
+			w.htmlPreviewCtrl.ClosePath(evictedSurfacePath)
+		}
+		if w.pluginViewerCtrl != nil {
+			w.pluginViewerCtrl.ClosePath(evictedSurfacePath)
+		}
 	}
 	for _, ts := range trimList {
 		ts.TrimInactiveCaches()
@@ -3611,8 +3627,13 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.lastNotifiedNote = next.ActiveTab
 	}
 	w.mu.Unlock()
-	if switched && w.htmlPreviewCtrl != nil {
-		w.htmlPreviewCtrl.DestroyAll()
+	if switched {
+		if w.htmlPreviewCtrl != nil {
+			w.htmlPreviewCtrl.DestroyAll()
+		}
+		if w.pluginViewerCtrl != nil {
+			w.pluginViewerCtrl.DestroyAll()
+		}
 	}
 
 	w.bindNotebookTracker(clean)
@@ -3868,6 +3889,9 @@ func (w *Workspace) ForgetNotebook(root string) {
 		if switched {
 			if w.htmlPreviewCtrl != nil {
 				w.htmlPreviewCtrl.DestroyAll()
+			}
+			if w.pluginViewerCtrl != nil {
+				w.pluginViewerCtrl.DestroyAll()
 			}
 			w.bindNotebookTracker(next.Folder)
 		}
@@ -4888,6 +4912,11 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 			w.htmlPreviewCtrl.ClosePath(oldPath)
 		}
 	}
+	if w.pluginViewerCtrl != nil {
+		for _, oldPath := range rebasedSurfacePaths {
+			w.pluginViewerCtrl.ClosePath(oldPath)
+		}
+	}
 
 	for _, rs := range renamedSessions {
 		if rs.sess != nil {
@@ -5093,6 +5122,11 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			w.htmlPreviewCtrl.ClosePath(p)
 		}
 	}
+	if w.pluginViewerCtrl != nil {
+		for _, p := range closedSurfaces {
+			w.pluginViewerCtrl.ClosePath(p)
+		}
+	}
 
 	if wasActiveDeleted {
 		var chosen string
@@ -5242,6 +5276,9 @@ func (w *Workspace) CloseTab(path string) {
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.ClosePath(clean)
 	}
+	if w.pluginViewerCtrl != nil {
+		w.pluginViewerCtrl.ClosePath(clean)
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -5388,6 +5425,11 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 			w.htmlPreviewCtrl.ClosePath(p)
 		}
 	}
+	if w.pluginViewerCtrl != nil {
+		for _, p := range closedPaths {
+			w.pluginViewerCtrl.ClosePath(p)
+		}
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -5476,6 +5518,11 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 			w.htmlPreviewCtrl.ClosePath(p)
 		}
 	}
+	if w.pluginViewerCtrl != nil {
+		for _, p := range closedPaths {
+			w.pluginViewerCtrl.ClosePath(p)
+		}
+	}
 
 	if nextActive != "" {
 		_ = w.ensureTabLoaded(nextActive)
@@ -5537,6 +5584,9 @@ func (w *Workspace) CloseAllTabs() {
 	}
 	if w.htmlPreviewCtrl != nil {
 		w.htmlPreviewCtrl.DestroyAll()
+	}
+	if w.pluginViewerCtrl != nil {
+		w.pluginViewerCtrl.DestroyAll()
 	}
 	w.persistTabs(nil, "")
 	w.RequestRedraw()
@@ -6888,6 +6938,9 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 			w.RequestRedraw()
 			return
 		}
+		if surf.IsPluginViewer() && w.pluginViewerCtrl != nil && w.pluginViewerCtrl.AdjustZoom(surf.Path, delta) {
+			return
+		}
 		if surf.UsesWebViewPreview() && w.htmlPreviewCtrl != nil && w.htmlPreviewCtrl.AdjustZoom(surf.Path, delta) {
 			return
 		}
@@ -8163,7 +8216,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						}
 						pluginPanelOpen := !aiOpen && w.pluginUI != nil && w.pluginUI.hasOpenPanel()
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
-							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) ||
+							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
 							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
 						if !useWebView && activeStage == nil {
 							blockui.ClearWebViewHoles()
@@ -8261,7 +8314,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												if useWebView {
+												if activeSurf.IsPluginViewer() {
+													w.RenderPluginFileViewer(c, paperPal, activeSurf)
+												} else if useWebView {
 													w.RenderHTMLPreview(c, paperPal, activeSurf)
 												} else {
 													activeSurf.Render(

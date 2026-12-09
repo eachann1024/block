@@ -409,6 +409,12 @@ func lookupCallerPluginStage(ctx context.Context) (string, string, bool) {
 }
 
 func servePluginStageProtocol(w http.ResponseWriter, r *http.Request) {
+	if r != nil {
+		if b, ok := lookupPluginFileViewerPage(mygo.CallerPage(r.Context())); ok {
+			handlePluginFileViewerProtocolRequest(w, r, b)
+			return
+		}
+	}
 	handlePluginStageRequest(w, r, lookupCallerPluginStage)
 }
 

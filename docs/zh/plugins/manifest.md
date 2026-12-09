@@ -8,7 +8,7 @@
 
 ## 3. 目录结构与 `manifest.json` 规范
 
-插件根目录至少包含 `manifest.json` 与入口程序（纯声明式语言扩展插件可省略入口程序，改为提供 `grammars/*.json`）；官方插件（`blockmd-plugins/*`）**必须**同时提供 `README.md`（中文）与 `README.en.md`（英文），交互式插件须完整支持 `locale="en"` 英文界面，社区插件也建议一并提供：
+插件根目录至少包含 `manifest.json` 与入口程序（纯声明式语言扩展插件可省略入口程序并改放 `grammars/*.json`；纯离线文件查看器插件可省略入口程序并改放 `web/*.html` + `contributes.file_viewers`）；官方插件（`blockmd-plugins/*`）**必须**同时提供 `README.md`（中文）与 `README.en.md`（英文），交互式插件须完整支持 `locale="en"` 英文界面，社区插件也建议一并提供：
 
 ```text
 example-sync/
@@ -98,7 +98,7 @@ example-sync/
   - **谁说了算**：插件出现在哪个标签只由本字段决定，商店与宿主不做人工改判；要换分类，改 `category` 后发布新版本，商店索引下一轮采集即生效。
   - 已停用的 `"sync"` 与 `"publish"` 仍可通过校验，但统一归入 `"tools"`；新插件不要再使用。
   - **未填与校验**：未填 `category` 时默认归入 `"tools"`。`block-plugin-check` 对未填或使用停用值的插件输出 `[WARN]`；**官方插件（`blockmd-plugins/*` 或 `verified.json` 认证）必须显式填写当前分类**，否则检查失败且商店采集拒收。商店索引会自动同步 `category` 与 `file_extensions`。
-- 纯声明式语言扩展可省略 `entry`（此时须同时保持 `permissions` 为空数组且不声明任何非 `languages` 的 `contributes`）。交互式插件必须且只能指定以下一个入口（不再接受 `entry.command`，包括 `"command": null`）；入口须为插件目录内的相对路径，禁止首尾空白、禁止路径中出现**任意 `..` 子串**（例如 `build..prod.js` 也会被拒）、禁止 `\`、`:` 与符号链接。清单阶段校验路径格式，安装阶段校验普通文件与体积上限，运行阶段执行 Wasm 编译或 JS 加载：
+- 纯声明式插件可省略 `entry`：（1）语言扩展（`category: "language"`、`permissions: []` 且仅声明 `contributes.languages`）；或（2）纯离线文件查看器插件（`surfaces: []`、仅声明 `contributes.file_viewers` 及可选 `contributes.languages`，只读时 `permissions: []`，`editable: true` 时可仅声明 `"notes:write"` 或 `"system:fs"`）。交互式插件必须且只能指定以下一个入口（不再接受 `entry.command`，包括 `"command": null`）；入口须为插件目录内的相对路径，禁止首尾空白、禁止路径中出现**任意 `..` 子串**（例如 `build..prod.js` 也会被拒）、禁止 `\`、`:` 与符号链接。清单阶段校验路径格式，安装阶段校验普通文件与体积上限，运行阶段执行 Wasm 编译或 JS 加载：
   - `entry.js`：指向 `.js` 或 `.mjs`，由内置 `quickjs-ng` 沙盒按 ES module 执行并自动注入 `/runtime/block-sdk.js`。
   - `entry.wasm`：指向 `.wasm` WASI Preview 1 模块（线性内存上限 32 MiB），适合重计算。
 - `surfaces`：可选数组；需要独立设置页时声明 `["settings_page"]`（其余设置分区、侧边面板、弹窗表面通过 `contributes` 自动派生，详见 [宿主界面扩展](ui-contributions.md) 的「多表面（Surfaces）渲染与状态隔离」）。语言扩展、主题/外观等无需独立设置页的插件可省略或为空数组 `[]`，安装后不占用侧栏设置页，直接在应用商店详情页管理与卸载。
@@ -117,7 +117,7 @@ example-sync/
   - **默认放行权限（共 12 项）**：插件私有存储 `"storage"`、9 项 `"ui:*"` 界面权限（`"ui:titlebar"`、`"ui:settings"`、`"ui:commands"`、`"ui:panels"`、`"ui:status"`、`"ui:notify"`、`"ui:sidebar"`、`"ui:appearance"`、`"ui:menubar"`）和系统的 `"system:notify"`、`"system:badge"`。部分扩展需要显式声明权限。`block_decorators` 需要 `"ui:appearance"` 或 `"editor:write"`，`themes` 需要 `"ui:appearance"`，`stages` 需要 `"ui:appearance"`、`"ui:commands"` 或 `"ui:panels"`。`contributes.ignored_dirs` 和 `host.sidebar.*_ignored_dirs` 都需要显式声明 `"ui:sidebar"`，安装和更新时无须确认。删除冗余权限时，同步删除 `permission_reasons` 中对应的键。纯声明式语言扩展的 `permissions` 必须为空数组。
 - `network_domains`：可选字符串数组（最多 64 项、不区分大小写去重），限制 `host.http.request` 目标主机与重定向目标：支持精确主机（`"api.example.com"`，允许任意端口）、显式端口形式（`"127.0.0.1:8080"`，匹配 URL 中显式填写的端口）或单前缀通配（`"*.example.com"`，仅匹配子域而不含裸域），禁止协议前缀、路径与空白。无论是否配置本字段，运行时都会拦截未指定地址、链路本地与 `0.0.0.0/8`；配置本字段后，普通域名若解析到私网或回环 IP 同样会被拒绝（显式 IP 字面量与 `localhost` / `*.localhost` 除外）。
 - `exec_allowlist`：可选字符串数组（最多 8 项、区分大小写去重与运行时匹配）。`host.exec.run` 仅允许从宿主 `PATH` 启动列表内的裸程序名（如 `"git"` 或 `"rclone"`）。程序名须匹配 `^[a-zA-Z0-9._-]+$`，禁止 `.`、`..`、路径分隔符以及以下禁用名单（剥离 `.exe` / `.cmd` / `.bat` / `.com` 后按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript`，以及匹配 `^(pythonw?|pyw?)[0-9]+(\.[0-9]+)*$` 的版本化 Python 解释器名称。
-- `contributes`：可选对象，向宿主顶栏、内置设置标签页、命令面板/快捷键、菜单、侧边面板、状态栏、弹窗或声明式语言语法（`languages`）注入扩展贡献，详见 [宿主界面扩展](ui-contributions.md) 与 [语言扩展](languages.md)。
+- `contributes`：可选对象，向宿主顶栏、内置设置标签页、命令面板/快捷键、菜单、侧边面板、状态栏、弹窗、按标签页隔离的离线文件查看器（`file_viewers`）或声明式语言语法（`languages`）注入扩展贡献，详见 [宿主界面扩展](ui-contributions.md) 与 [语言扩展](languages.md)。
   - `contributes.ignored_dirs` 接受目录名字符串数组，例如 `[".generated"]`。格式与生效范围见 [宿主界面扩展](ui-contributions.md)。
 - `icon`：Ocean Paper 双色矢量图标，`view_box` 固定为 `"0 0 24 24"`，`stroke_paths` 至少含 1 条合法 SVG `d` 路径，`fill_paths` 与 `accent_paths` 可选。商店可选 SVG 见 [应用商店](check-and-store.md)。
 

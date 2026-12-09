@@ -79,6 +79,19 @@ func main() {
 		}
 		fmt.Printf("[OK] stages: %d stage(s) validated cleanly\n", len(m.Contributes.Stages))
 	}
+	if m.Contributes != nil && len(m.Contributes.FileViewers) > 0 {
+		if err := plugins.ValidatePluginFileViewers(pluginDir, m); err != nil {
+			fail("file viewer validation failed: %v", err)
+		}
+		for _, fv := range m.Contributes.FileViewers {
+			if fv.Editable && !m.HasDeclaredPermission(plugins.PermNotesWrite) && !m.HasDeclaredPermission(plugins.PermSystemFS) {
+				fmt.Printf("[WARN] file_viewers %q declares editable=true without %q or %q permission (viewer will remain read-only)\n",
+					fv.ID, plugins.PermNotesWrite, plugins.PermSystemFS)
+			}
+		}
+		fmt.Printf("[OK] file_viewers: %d viewer(s) validated cleanly (extensions=%v)\n",
+			len(m.Contributes.FileViewers), m.DisplayFileExtensions())
+	}
 
 	isOfficial := plugins.IsOfficialRepo(m.Repo)
 	requireBilingual := *bilingualFlag || isOfficial
@@ -109,7 +122,10 @@ func main() {
 		if err := plugins.ValidatePluginLanguages(installed.InstallDir, &installed.Manifest); err != nil {
 			fail("installed language grammar verification failed: %v", err)
 		}
-		fmt.Printf("[OK] install: declarative language plugin verified in isolated store (enabled=%v)\n", installed.Enabled)
+		if err := plugins.ValidatePluginFileViewers(installed.InstallDir, &installed.Manifest); err != nil {
+			fail("installed file viewer verification failed: %v", err)
+		}
+		fmt.Printf("[OK] install: declarative plugin verified in isolated store (enabled=%v)\n", installed.Enabled)
 		fmt.Printf("[PASS] Plugin %q passed all Block App Store checks.\n", m.ID)
 		return
 	}

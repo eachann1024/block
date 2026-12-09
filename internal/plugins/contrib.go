@@ -179,6 +179,7 @@ type Contributes struct {
 	Dialogs          []DialogContrib          `json:"dialogs,omitempty"`
 	MenubarItems     []MenubarItemContrib     `json:"menubar_items,omitempty"`
 	Languages        []LanguageContrib        `json:"languages,omitempty"`
+	FileViewers      []FileViewerContrib      `json:"file_viewers,omitempty"`
 }
 
 // TitlebarButtonContrib is an icon button in the titlebar right rail. Clicking
@@ -333,7 +334,7 @@ func (c *Contributes) hasRuntimeContributions() bool {
 }
 
 func (c *Contributes) empty() bool {
-	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0)
+	return c == nil || (!c.hasRuntimeContributions() && len(c.Languages) == 0 && len(c.FileViewers) == 0)
 }
 
 func (c *Contributes) hasCommand(id string) bool {
@@ -659,6 +660,7 @@ var contribLimits = []struct {
 	{"status_items", 4, func(c Contributes) int { return len(c.StatusItems) }},
 	{"dialogs", 16, func(c Contributes) int { return len(c.Dialogs) }},
 	{"languages", 16, func(c Contributes) int { return len(c.Languages) }},
+	{"file_viewers", 16, func(c Contributes) int { return len(c.FileViewers) }},
 }
 
 func (m *Manifest) validateContributes() error {
@@ -993,6 +995,14 @@ func (m *Manifest) validateContributes() error {
 			return err
 		}
 		if _, err := validateStageEntryPath(st.Entry); err != nil {
+			return err
+		}
+	}
+	for _, fv := range c.FileViewers {
+		if err := id("file_viewers", fv.ID); err != nil {
+			return err
+		}
+		if err := validateFileViewerContrib(fv); err != nil {
 			return err
 		}
 	}

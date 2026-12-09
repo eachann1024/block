@@ -8,7 +8,7 @@
 
 ## 7. Host UI Contributions
 
-Plugins extend Block outside their settings page via `manifest.contributes`. Contributions include titlebar buttons, built-in settings sections, commands and shortcuts, context menus, sidebar sections, file tree badges, file icon packs, ignored directories, editor backdrops, block decorators, theme skins, offline WebView stages, panels, status items, dialogs, and system menu bar items. See [Manifest & Permissions](manifest.md) for defaults and explicit permission requirements.
+Plugins extend Block outside their settings page via `manifest.contributes`. Contributions include titlebar buttons, built-in settings sections, commands and shortcuts, context menus, sidebar sections, file tree badges, file icon packs, ignored directories, editor backdrops, block decorators, theme skins, offline WebView stages, per-tab offline file viewers (`file_viewers`), panels, status items, dialogs, and system menu bar items. See [Manifest & Permissions](manifest.md) for defaults and explicit permission requirements.
 
 ### 7.1 Multi-Surface Rendering & State Isolation
 
@@ -24,7 +24,7 @@ Plugins extend Block outside their settings page via `manifest.contributes`. Con
 Shared validation rules:
 - Contribution `id`s must match `^[a-z][a-z0-9_-]{0,31}$` and be unique within each category.
 - All `LocalizedText` fields require non-empty `zh` and `en` with zero Emoji. Every `DuoIconSpec` requires `view_box == "0 0 24 24"`, `>= 1` `stroke_paths`, `<= 16` combined paths, and `<= 4096` total path bytes.
-- Per-category limits: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `status_items` 4, `dialogs` 16, `menubar_items` 2.
+- Per-category limits: `titlebar_buttons` 3, `settings_sections` 8, `commands` 64, `page_menu` 16, `editor_menu` 16, `sidebar_menu` 16, `tab_menu` 16, `panels` 8, `sidebar_sections` 4, `file_badges` 4, `file_icons` 1, `backdrops` 8, `block_decorators` 8, `themes` 8, `stages` 8, `file_viewers` 16, `status_items` 4, `dialogs` 16, `menubar_items` 2.
 
 1. **`titlebar_buttons`** (max 3 per plugin): icon buttons in the plugin extension toolbar. Requires `id`, `icon`, `tooltip`, and **exclusively one** of `command` or `panel`, plus optional boolean `default_pinned` (defaults to `true`; when `false`, the button starts tucked into the "Extensions" section at the bottom of the page `…` menu on first install) and optional `menu` (up to 8 `MenuContrib` items with `id`, `title`, `command`, and optional `icon`, shown in the button's right-click menu above the host "Unpin" item). Users can right-click any button to unpin it, drag to reorder, and drag the extension toolbar to reposition it with no 3-button host limit.
 2. **`settings_sections`**: appends a declarative card to a built-in settings tab (`tab`: `"ai"` | `"appearance"` | `"folders"` | `"shortcuts"`). Prefer a dedicated `settings_page` unless a single setting genuinely belongs in a built-in tab.
@@ -45,6 +45,113 @@ Shared validation rules:
 14. **`block_decorators`** (max 8; requires `"ui:appearance"` or `"editor:write"`): matches hidden HTML comment signatures to render Callout styling and empty placeholders (`id`, `signature_prefix`, `default_callout`, optional `block_kind`, `legacy_tag_prefix`, `callout_by_kind`, `empty_placeholder`).
 15. **`themes`** (max 8; requires `"ui:appearance"`): JSON theme skins (`id`, `title`, `file` relative `.json <= 512 KiB`) switched via `host.ui.set_theme_skin`. Each skin JSON may declare `shell_style` (`"glass"` default, or `"solid"` to switch off the Liquid Glass floating shell and restore the classic solid Ocean Paper chrome) alongside optional `light`, `dark`, `surfaces`, `fonts`, `chrome_dark`, `quick_note`, and `ai_indicator` overrides (a skin defining `shell_style` does not need to redefine color maps).
 16. **`stages`** (max 8; requires `"ui:appearance"`, `"ui:commands"`, or `"ui:panels"`): offline WebView stages served from `web/` (`<= 128` regular files, `<= 4 MiB` check limit / `<= 16 MiB` serve limit) over `block-plugin://<plugin-id>/...` with `window.blockView` (`getInitState`, `invoke`, `onEvent`, `close`) and 4-layer offline isolation (static `http://`/`https://` literal ban in `web/`, WebView `ContentRules` blocking external HTTP/WS, same-origin navigation lock with no popups, strict CSP `connect-src 'none'; script-src 'self'`). `full_window` stages also cover the title bar: the host sets `--stage-titlebar-height`, `--stage-inset-left`, and `--stage-inset-right` on `:root` and updates them on full-screen changes (all `0px` for other stages). Pad your top bar with the insets to stay clear of the window controls, and mark it `--app-region: drag` (buttons `no-drag`) so it moves the window.
+17. **`file_viewers`** (max 16; pure offline viewers require no `entry.js`/`entry.wasm` and no permissions when read-only): registers per-tab offline WebView viewers/editors bound to file extensions. When enabled, Block automatically registers each viewer in `FileTypeRegistry` (opening matching files from the sidebar, tabs, drag-and-drop, and Finder/Explorer/Linux "Open With" in an isolated tab), resolves default file icons, and synchronizes `os_assoc` extensions into OS "Open With" stores (macOS/Windows/Linux, protected by the unsafe executable/package blocklist); disabling or uninstalling automatically unregisters formats and cleans up OS associations.
+    - **Fields**:
+      - `id` (required): unique within plugin (`^[a-z][a-z0-9_-]{0,31}$`).
+      - `title` (required `LocalizedText`): `{"zh": "...", "en": "..."}`, zero Emoji.
+      - `extensions` (required array, 1–32 entries): e.g. `[".csv", ".tsv"]` or `["csv", "tsv"]` (normalized to bare lowercase; rejects unsafe system extensions such as `.exe`, `.dmg`, `.app`, `.pkg`, `.dll`, `.so`).
+      - `entry` (required string): relative path inside `web/` (e.g. `"web/viewer.html"`; no `..`, no symlinks, static `web/` offline check forbids `http://`/`https://` literals, `<= 128` regular files, `<= 4 MiB` per file).
+      - `icon` (optional): either a built-in icon identifier string (e.g. `"file-code"`, `"table"`, `"book"`) or a `DuoIconSpec` object.
+      - `editable` (optional bool, default `false`): enables `markDirty` and `save` when the plugin also declares and is granted `"notes:write"` or `"system:fs"`.
+      - `os_assoc` (optional bool, default `true`): when `true` or omitted, automatically registers safe extensions into OS "Open With" (`Viewer` role, `Alternate` rank).
+      - `priority` (optional integer, `-1000`..`1000`, default `85` when omitted/`0`): higher wins; `85` sits above generic built-in code/text (`80`) and below built-in rich formats like Markdown/PDF/media (`100`).
+    - **Per-Tab Sandbox & `window.blockView` API**: Each open file tab runs in its own isolated `block-plugin://<plugin-id>/...` WebView (with LRU tab caching, 4-layer offline isolation, and CSP `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; frame-src 'none'; object-src 'none'`; put JS in `web/*.js` rather than inline `<script>`). The host strictly binds each WebView page to the single file open in that tab—it can never read or write arbitrary disk paths:
+      - `await window.blockView.getFileInfo()` → `{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }` (`path` is notebook-relative when inside an open notebook, or basename only otherwise).
+      - `await window.blockView.readText()` → UTF-8 text of the bound file (`<= 16 MiB`).
+      - `await window.blockView.readBase64()` → Base64 string of the bound file (`<= 32 MiB`).
+      - `await window.blockView.getFileUrl()` → same-origin controlled URL (`"/__block_file__?v=<rev>"`) streaming only the tab's bound file with Range support (usable with `fetch()`, `<img>`, `<audio>`, `<video>`, etc.).
+      - `await window.blockView.markDirty(bool)` → marks the tab dirty/clean (requires `editable: true` + write permission).
+      - `await window.blockView.save(content)` → atomically writes a UTF-8 `string` or `{ base64: "..." }` back to the bound file after path/symlink verification (`<= 32 MiB`; requires `editable: true` + write permission).
+      - `window.blockView.onThemeChange((t) => ...)` and `window.__blockSetTheme = (theme, palette) => ...` → automatically invoked on light/dark theme switches (`theme` is `"light"` or `"dark"`, `palette` has `{ theme, dark, bg, fg, cardBg, border }`; host also updates `document.documentElement.dataset.theme`).
+    - **Minimal Copy-Paste Template (Zero-Process `.csv` Viewer)**:
+      ```text
+      csv-table-viewer/
+      ├── manifest.json
+      ├── README.md
+      ├── README.en.md
+      └── web/
+          ├── viewer.html
+          └── viewer.js
+      ```
+      `manifest.json`:
+      ```json
+      {
+        "app": "blockmd",
+        "schema_version": 1,
+        "id": "csv-table-viewer",
+        "category": "tools",
+        "name": { "zh": "CSV 表格查看器", "en": "CSV Table Viewer" },
+        "version": "1.0.0",
+        "author": "Your Name",
+        "summary": {
+          "zh": "在标签页中以清晰表格预览 CSV 文件。",
+          "en": "Preview CSV files as clean tables in a dedicated tab."
+        },
+        "icon": {
+          "view_box": "0 0 24 24",
+          "stroke_paths": ["M4 5h16v14H4z", "M4 10h16", "M10 5v14"]
+        },
+        "contributes": {
+          "file_viewers": [
+            {
+              "id": "csv",
+              "title": { "zh": "CSV 查看器", "en": "CSV Viewer" },
+              "extensions": [".csv"],
+              "entry": "web/viewer.html",
+              "icon": "file-code",
+              "editable": false,
+              "os_assoc": true
+            }
+          ]
+        }
+      }
+      ```
+      `web/viewer.html`:
+      ```html
+      <!doctype html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+          table { border-collapse: collapse; width: 100%; font-size: 13px; }
+          th, td { border: 1px solid var(--border, #d0d7de); padding: 6px 10px; text-align: left; }
+        </style>
+      </head>
+      <body>
+        <h3 id="title"></h3>
+        <div id="app"></div>
+        <script src="viewer.js"></script>
+      </body>
+      </html>
+      ```
+      `web/viewer.js`:
+      ```js
+      window.__blockSetTheme = (mode, p) => {
+        if (!p) return;
+        document.body.style.background = p.bg;
+        document.body.style.color = p.fg;
+        document.documentElement.style.setProperty("--border", p.border);
+      };
+      (async () => {
+        const info = await window.blockView.getFileInfo();
+        window.__blockSetTheme(info.theme, info.palette);
+        document.getElementById("title").textContent = info.name;
+        const text = await window.blockView.readText();
+        const rows = text.trim().split(/\r?\n/).map((line) => line.split(","));
+        const table = document.createElement("table");
+        rows.forEach((cols, rIdx) => {
+          const tr = document.createElement("tr");
+          cols.forEach((cell) => {
+            const el = document.createElement(rIdx === 0 ? "th" : "td");
+            el.textContent = cell.trim();
+            tr.appendChild(el);
+          });
+          table.appendChild(tr);
+        });
+        document.getElementById("app").appendChild(table);
+      })();
+      ```
 
 ### 7.3 `plugin.command` & Workspace `plugin.event`
 

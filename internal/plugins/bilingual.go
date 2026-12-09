@@ -186,6 +186,15 @@ func ValidateManifestEnglish(m *Manifest) error {
 			return err
 		}
 	}
+	for i, fv := range m.Contributes.FileViewers {
+		field := fmt.Sprintf("manifest.contributes.file_viewers[%d].title.en", i)
+		if strings.TrimSpace(fv.Title.En) == "" {
+			return fmt.Errorf("%s is required for bilingual plugins", field)
+		}
+		if err := check(field, fv.Title.En); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

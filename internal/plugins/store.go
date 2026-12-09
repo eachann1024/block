@@ -1765,6 +1765,11 @@ func validateCandidateDir(tmpDir string, entry *StoreAppEntry) (*Manifest, error
 			return nil, err
 		}
 	}
+	if m.Contributes != nil && len(m.Contributes.FileViewers) > 0 {
+		if err := ValidatePluginFileViewers(tmpDir, m); err != nil {
+			return nil, err
+		}
+	}
 	return m, nil
 }
 

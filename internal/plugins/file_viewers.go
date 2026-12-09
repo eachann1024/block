@@ -1,0 +1,564 @@
+package plugins
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	"block/internal/files"
+)
+
+const (
+	maxFileViewerExtensions  = 32
+	defaultPluginViewerPrio  = 85
+	minPluginViewerPriority  = -1000
+	maxPluginViewerPriority  = 1000
+	maxFileViewerWebFiles    = maxStageWebFiles
+	maxFileViewerAssetBytes  = maxStageAssetBytes
+	defaultPluginViewerIcon  = "file-code"
+)
+
+var fileViewerBareExtRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_+-]{0,31}$`)
+
+// FileViewerIcon identifies an optional file format icon for a contributed
+// file viewer. In manifest.json it may be either a built-in icon identifier
+// string (e.g. "file-csv", "table", "book") or an Ocean Paper two-tone
+// DuoIconSpec object.
+type FileViewerIcon struct {
+	Ref  string
+	Spec *DuoIconSpec
+}
+
+// UnmarshalJSON decodes either a built-in icon name string or a DuoIconSpec object.
+func (ic *FileViewerIcon) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		*ic = FileViewerIcon{}
+		return nil
+	}
+	switch trimmed[0] {
+	case '"':
+		var ref string
+		if err := json.Unmarshal(trimmed, &ref); err != nil {
+			return err
+		}
+		*ic = FileViewerIcon{Ref: strings.TrimSpace(ref)}
+		return nil
+	case '{':
+		dec := json.NewDecoder(bytes.NewReader(trimmed))
+		dec.DisallowUnknownFields()
+		var spec DuoIconSpec
+		if err := dec.Decode(&spec); err != nil {
+			return err
+		}
+		*ic = FileViewerIcon{Spec: &spec}
+		return nil
+	default:
+		return errors.New("contributes.file_viewers.icon must be a built-in icon string or a two-tone icon object")
+	}
+}
+
+// MarshalJSON encodes Ref as a JSON string or Spec as a JSON object.
+func (ic FileViewerIcon) MarshalJSON() ([]byte, error) {
+	if ic.Spec != nil {
+		return json.Marshal(ic.Spec)
+	}
+	if ic.Ref != "" {
+		return json.Marshal(ic.Ref)
+	}
+	return []byte("null"), nil
+}
+
+// FileViewerContrib declares a plugin-provided per-tab offline WebView file
+// viewer (and optional editor) bound to one or more file extensions.
+type FileViewerContrib struct {
+	ID         string          `json:"id"`
+	Title      LocalizedText   `json:"title"`
+	Extensions []string        `json:"extensions"`
+	Entry      string          `json:"entry"`
+	Icon       *FileViewerIcon `json:"icon,omitempty"`
+	Editable   bool            `json:"editable,omitempty"`
+	OSAssoc    *bool           `json:"os_assoc,omitempty"`
+	Priority   int             `json:"priority,omitempty"`
+}
+
+// OSAssocEnabled reports whether this file viewer opts into OS "Open With"
+// registration (defaults to true when os_assoc is omitted).
+func (fv FileViewerContrib) OSAssocEnabled() bool {
+	if fv.OSAssoc == nil {
+		return true
+	}
+	return *fv.OSAssoc
+}
+
+// EffectivePriority returns the registry priority used when matching file
+// extensions. Omitted or 0 defaults to 85 (above generic built-in code/text
+// 80, below built-in rich formats like Markdown/PDF/media at 100).
+func (fv FileViewerContrib) EffectivePriority() int {
+	if fv.Priority == 0 {
+		return defaultPluginViewerPrio
+	}
+	return fv.Priority
+}
+
+// NormalizedExtensions returns deduplicated, sorted lowercase bare extensions
+// (without leading ".") for fv.
+func (fv FileViewerContrib) NormalizedExtensions() []string {
+	seen := make(map[string]struct{}, len(fv.Extensions))
+	out := make([]string, 0, len(fv.Extensions))
+	for _, raw := range fv.Extensions {
+		bare, ok := normalizeFileViewerExtension(raw)
+		if !ok {
+			continue
+		}
+		if _, dup := seen[bare]; dup {
+			continue
+		}
+		seen[bare] = struct{}{}
+		out = append(out, bare)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// PluginFileViewerInfo is the active host-resolved descriptor for one enabled
+// plugin file viewer.
+type PluginFileViewerInfo struct {
+	PluginID   string
+	PluginRoot string
+	ViewerID   string
+	Title      LocalizedText
+	Extensions []string
+	Entry      string
+	Icon       *FileViewerIcon
+	Editable   bool
+	CanWrite   bool
+	OSAssoc    bool
+	Priority   int
+}
+
+func normalizeFileViewerExtension(raw string) (string, bool) {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	s = strings.TrimPrefix(s, ".")
+	if s == "" || !fileViewerBareExtRe.MatchString(s) {
+		return "", false
+	}
+	return s, true
+}
+
+func validateFileViewerEntryPath(raw string) (string, error) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return "", errors.New("contributes.file_viewers.entry is required")
+	}
+	if strings.ContainsAny(p, "\\:\x00\r\n") || strings.HasPrefix(p, "/") {
+		return "", fmt.Errorf("contributes.file_viewers.entry %q must be a relative slash path", raw)
+	}
+	clean := path.Clean(p)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+		return "", fmt.Errorf("contributes.file_viewers.entry %q escapes plugin directory", raw)
+	}
+	if !strings.HasPrefix(clean, "web/") || clean == "web/" {
+		return "", fmt.Errorf("contributes.file_viewers.entry %q must reside inside web/", raw)
+	}
+	return clean, nil
+}
+
+func validateFileViewerContrib(fv FileViewerContrib) error {
+	if err := validateContribText("contributes.file_viewers.title", fv.Title); err != nil {
+		return err
+	}
+	if len(fv.Extensions) == 0 {
+		return fmt.Errorf("contributes.file_viewers %q must declare at least one extension", fv.ID)
+	}
+	if len(fv.Extensions) > maxFileViewerExtensions {
+		return fmt.Errorf("contributes.file_viewers %q allows at most %d extensions", fv.ID, maxFileViewerExtensions)
+	}
+	seenExt := make(map[string]struct{}, len(fv.Extensions))
+	for _, raw := range fv.Extensions {
+		bare, ok := normalizeFileViewerExtension(raw)
+		if !ok {
+			return fmt.Errorf("contributes.file_viewers %q has invalid extension %q (expected e.g. \".csv\" or \"csv\")", fv.ID, raw)
+		}
+		if !isSafeAssocExtension("." + bare) {
+			return fmt.Errorf("contributes.file_viewers %q forbids unsafe system extension %q", fv.ID, "."+bare)
+		}
+		if _, dup := seenExt[bare]; dup {
+			return fmt.Errorf("contributes.file_viewers %q duplicates extension %q", fv.ID, "."+bare)
+		}
+		seenExt[bare] = struct{}{}
+	}
+	if _, err := validateFileViewerEntryPath(fv.Entry); err != nil {
+		return fmt.Errorf("contributes.file_viewers %q: %w", fv.ID, err)
+	}
+	if fv.Icon != nil {
+		hasRef := strings.TrimSpace(fv.Icon.Ref) != ""
+		hasSpec := fv.Icon.Spec != nil
+		if hasRef == hasSpec {
+			return fmt.Errorf("contributes.file_viewers %q icon must specify either a built-in icon name or a two-tone icon object", fv.ID)
+		}
+		if hasRef {
+			if !fileIconIDRe.MatchString(strings.TrimSpace(fv.Icon.Ref)) {
+				return fmt.Errorf("contributes.file_viewers %q icon ref %q is invalid", fv.ID, fv.Icon.Ref)
+			}
+		} else {
+			if err := validateContribIcon(fmt.Sprintf("contributes.file_viewers.%s.icon", fv.ID), *fv.Icon.Spec); err != nil {
+				return err
+			}
+		}
+	}
+	if fv.Priority < minPluginViewerPriority || fv.Priority > maxPluginViewerPriority {
+		return fmt.Errorf("contributes.file_viewers %q priority must be between %d and %d", fv.ID, minPluginViewerPriority, maxPluginViewerPriority)
+	}
+	return nil
+}
+
+// ValidatePluginFileViewers verifies that every file_viewer entry exists inside
+// a real non-symlink web/ directory and that all web/ assets remain strictly
+// offline (no external http:// or https:// references).
+func ValidatePluginFileViewers(pluginDir string, m *Manifest) error {
+	if m == nil || m.Contributes == nil || len(m.Contributes.FileViewers) == 0 {
+		return nil
+	}
+	root, err := os.OpenRoot(pluginDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	webInfo, err := root.Lstat("web")
+	if err != nil {
+		return fmt.Errorf("file_viewers web directory: %w", err)
+	}
+	if webInfo.Mode()&os.ModeSymlink != 0 || !webInfo.IsDir() {
+		return errors.New("file_viewers web directory must be a real directory")
+	}
+
+	fileCount := 0
+	if err := fs.WalkDir(root.FS(), "web", func(rel string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		info, err := root.Lstat(rel)
+		if err != nil {
+			return err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("file_viewer asset %s must not be a symlink", rel)
+		}
+		if d.IsDir() {
+			return nil
+		}
+		fileCount++
+		if fileCount > maxFileViewerWebFiles {
+			return fmt.Errorf("web/ exceeds %d files", maxFileViewerWebFiles)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("file_viewer asset %s must be a regular file", rel)
+		}
+		raw, err := readPluginFile(root, rel, maxFileViewerAssetBytes)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", rel, err)
+		}
+		if loc := stageExternalHTTPRe.FindIndex(raw); loc != nil {
+			return fmt.Errorf("file_viewer asset %s must not reference external http:// or https:// URLs", rel)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	for _, fv := range m.Contributes.FileViewers {
+		if err := validateFileViewerContrib(fv); err != nil {
+			return err
+		}
+		clean, err := validateFileViewerEntryPath(fv.Entry)
+		if err != nil {
+			return fmt.Errorf("file_viewers %q: %w", fv.ID, err)
+		}
+		f, _, err := openPluginFile(root, clean)
+		if err != nil {
+			return fmt.Errorf("file_viewers %q entry %s: %w", fv.ID, clean, err)
+		}
+		_ = f.Close()
+	}
+	return nil
+}
+
+func pluginViewerKey(pluginID, viewerID string) string {
+	return pluginID + "\x00" + viewerID
+}
+
+func cloneFileViewerIcon(ic *FileViewerIcon) *FileViewerIcon {
+	if ic == nil {
+		return nil
+	}
+	cp := FileViewerIcon{Ref: ic.Ref}
+	if ic.Spec != nil {
+		specCopy := *ic.Spec
+		specCopy.FillPaths = append([]string(nil), ic.Spec.FillPaths...)
+		specCopy.StrokePaths = append([]string(nil), ic.Spec.StrokePaths...)
+		specCopy.AccentPaths = append([]string(nil), ic.Spec.AccentPaths...)
+		specCopy.AccentFillPaths = append([]string(nil), ic.Spec.AccentFillPaths...)
+		cp.Spec = &specCopy
+	}
+	return &cp
+}
+
+func clonePluginFileViewerInfo(info PluginFileViewerInfo) PluginFileViewerInfo {
+	cp := info
+	if len(info.Extensions) > 0 {
+		cp.Extensions = append([]string(nil), info.Extensions...)
+	}
+	cp.Icon = cloneFileViewerIcon(info.Icon)
+	return cp
+}
+
+type fileViewerSnapshot struct {
+	byKey    map[string]PluginFileViewerInfo // pluginID\x00viewerID -> info
+	byPlugin map[string][]PluginFileViewerInfo
+	plugins  map[string]struct{}
+}
+
+func newFileViewerSnapshot() *fileViewerSnapshot {
+	return &fileViewerSnapshot{
+		byKey:    make(map[string]PluginFileViewerInfo),
+		byPlugin: make(map[string][]PluginFileViewerInfo),
+		plugins:  make(map[string]struct{}),
+	}
+}
+
+var (
+	activeFileViewersMu   sync.Mutex
+	activeFileViewersSnap atomic.Pointer[fileViewerSnapshot]
+	activeFileViewersGen  atomic.Uint64
+	formatIconResolverOnce sync.Once
+)
+
+func init() {
+	ensurePluginFormatIconResolver()
+}
+
+func ensurePluginFormatIconResolver() {
+	formatIconResolverOnce.Do(func() {
+		files.SetFormatIconResolver(resolvePluginFormatIcon)
+	})
+}
+
+func resolvePluginFormatIcon(_ string, spec files.FileFormatSpec) (string, bool) {
+	if spec.Source != files.FormatSourcePlugin || spec.RendererKind != files.RendererPluginViewer {
+		return "", false
+	}
+	info, ok := ResolvePluginFileViewer(spec.PluginID, spec.ViewerID)
+	if ok && info.Icon != nil && strings.TrimSpace(info.Icon.Ref) != "" {
+		return strings.TrimSpace(info.Icon.Ref), true
+	}
+	if strings.TrimSpace(spec.DefaultIcon) != "" {
+		return strings.TrimSpace(spec.DefaultIcon), true
+	}
+	return defaultPluginViewerIcon, true
+}
+
+func canPluginFileViewerWrite(m Manifest, fv FileViewerContrib) bool {
+	if !fv.Editable {
+		return false
+	}
+	return m.HasDeclaredPermission(PermNotesWrite) || m.HasDeclaredPermission(PermSystemFS)
+}
+
+func fileViewerFormatSpecID(pluginID, viewerID string) string {
+	return fmt.Sprintf("plugin.%s.%s", pluginID, viewerID)
+}
+
+// SyncActiveFileViewers synchronizes all enabled installed plugins'
+// contributes.file_viewers into files.DefaultFileTypeRegistry() and updates
+// the active viewer lookup snapshot. Disabled, uninstalled, or invalid viewers
+// are automatically unregistered.
+func SyncActiveFileViewers(installed []InstalledApp) {
+	ensurePluginFormatIconResolver()
+
+	next := newFileViewerSnapshot()
+	type regEntry struct {
+		info PluginFileViewerInfo
+		spec files.FileFormatSpec
+	}
+	var toRegister []regEntry
+
+	for _, app := range installed {
+		if !app.Enabled || app.InstallDir == "" || app.Manifest.Contributes == nil || len(app.Manifest.Contributes.FileViewers) == 0 {
+			continue
+		}
+		if app.Manifest.ID == DiagnosticsPluginID {
+			continue
+		}
+		root, err := os.OpenRoot(app.InstallDir)
+		if err != nil {
+			continue
+		}
+		for _, fv := range app.Manifest.Contributes.FileViewers {
+			if err := validateFileViewerContrib(fv); err != nil {
+				continue
+			}
+			cleanEntry, err := validateFileViewerEntryPath(fv.Entry)
+			if err != nil {
+				continue
+			}
+			f, _, err := openPluginFile(root, cleanEntry)
+			if err != nil {
+				continue
+			}
+			_ = f.Close()
+
+			exts := fv.NormalizedExtensions()
+			if len(exts) == 0 {
+				continue
+			}
+			info := PluginFileViewerInfo{
+				PluginID:   app.Manifest.ID,
+				PluginRoot: filepath.Clean(app.InstallDir),
+				ViewerID:   fv.ID,
+				Title:      fv.Title,
+				Extensions: exts,
+				Entry:      cleanEntry,
+				Icon:       cloneFileViewerIcon(fv.Icon),
+				Editable:   fv.Editable,
+				CanWrite:   canPluginFileViewerWrite(app.Manifest, fv),
+				OSAssoc:    fv.OSAssocEnabled(),
+				Priority:   fv.EffectivePriority(),
+			}
+			key := pluginViewerKey(info.PluginID, info.ViewerID)
+			next.byKey[key] = info
+			next.byPlugin[info.PluginID] = append(next.byPlugin[info.PluginID], info)
+			next.plugins[info.PluginID] = struct{}{}
+
+			name := strings.TrimSpace(fv.Title.Resolve("en"))
+			if name == "" {
+				name = strings.TrimSpace(fv.Title.Resolve("zh"))
+			}
+			if name == "" {
+				name = fv.ID
+			}
+			defaultIcon := defaultPluginViewerIcon
+			if fv.Icon != nil && strings.TrimSpace(fv.Icon.Ref) != "" {
+				defaultIcon = strings.TrimSpace(fv.Icon.Ref)
+			}
+			spec := files.FileFormatSpec{
+				ID:            fileViewerFormatSpecID(info.PluginID, info.ViewerID),
+				Name:          name,
+				Source:        files.FormatSourcePlugin,
+				PluginID:      info.PluginID,
+				ViewerID:      info.ViewerID,
+				Extensions:    exts,
+				Category:      files.CategoryCustom,
+				RendererKind:  files.RendererPluginViewer,
+				OSAssoc:       info.OSAssoc,
+				OSRole:        files.OSRoleViewer,
+				OSHandlerRank: files.OSRankAlternate,
+				DefaultIcon:   defaultIcon,
+				Editable:      info.Editable,
+				Priority:      info.Priority,
+			}
+			toRegister = append(toRegister, regEntry{info: info, spec: spec})
+		}
+		_ = root.Close()
+	}
+
+	activeFileViewersMu.Lock()
+	prev := activeFileViewersSnap.Load()
+	reg := files.DefaultFileTypeRegistry()
+	if prev != nil {
+		for pid := range prev.plugins {
+			reg.UnregisterPluginFormats(pid)
+		}
+	}
+	for pid := range next.plugins {
+		reg.UnregisterPluginFormats(pid)
+	}
+	for _, item := range toRegister {
+		if err := reg.RegisterFormat(item.spec); err != nil {
+			files.LogWarnf("register plugin file_viewer %s/%s failed: %v", item.info.PluginID, item.info.ViewerID, err)
+		}
+	}
+	activeFileViewersSnap.Store(next)
+	activeFileViewersGen.Add(1)
+	activeFileViewersMu.Unlock()
+}
+
+// UnregisterPluginFileViewers removes all file_viewer formats registered by
+// pluginID from FileTypeRegistry and the active viewer snapshot.
+func UnregisterPluginFileViewers(pluginID string) int {
+	pid := strings.TrimSpace(pluginID)
+	if pid == "" {
+		return 0
+	}
+	activeFileViewersMu.Lock()
+	defer activeFileViewersMu.Unlock()
+
+	removed := files.UnregisterPluginFormats(pid)
+	prev := activeFileViewersSnap.Load()
+	if prev != nil {
+		if _, had := prev.plugins[pid]; had {
+			next := newFileViewerSnapshot()
+			for k, info := range prev.byKey {
+				if info.PluginID == pid {
+					continue
+				}
+				next.byKey[k] = info
+				next.byPlugin[info.PluginID] = append(next.byPlugin[info.PluginID], info)
+				next.plugins[info.PluginID] = struct{}{}
+			}
+			activeFileViewersSnap.Store(next)
+			activeFileViewersGen.Add(1)
+		}
+	}
+	return removed
+}
+
+// FileViewerGeneration returns a monotonic counter incremented whenever active
+// plugin file viewers change.
+func FileViewerGeneration() uint64 {
+	return activeFileViewersGen.Load()
+}
+
+// ResolvePluginFileViewer looks up an active file viewer by pluginID and viewerID.
+func ResolvePluginFileViewer(pluginID, viewerID string) (PluginFileViewerInfo, bool) {
+	snap := activeFileViewersSnap.Load()
+	if snap == nil {
+		return PluginFileViewerInfo{}, false
+	}
+	info, ok := snap.byKey[pluginViewerKey(strings.TrimSpace(pluginID), strings.TrimSpace(viewerID))]
+	if !ok {
+		return PluginFileViewerInfo{}, false
+	}
+	return clonePluginFileViewerInfo(info), true
+}
+
+// ResolvePluginFileViewerForPath resolves the active plugin file viewer bound
+// to filePath via FileTypeRegistry, if any.
+func ResolvePluginFileViewerForPath(filePath string) (PluginFileViewerInfo, bool) {
+	spec, ok := files.MatchPath(filePath)
+	if !ok || spec.Source != files.FormatSourcePlugin || spec.RendererKind != files.RendererPluginViewer {
+		return PluginFileViewerInfo{}, false
+	}
+	return ResolvePluginFileViewer(spec.PluginID, spec.ViewerID)
+}
+
+// ResolvePluginFileViewerIconSpec returns the optional custom DuoIconSpec
+// declared by the plugin file viewer handling filePath.
+func ResolvePluginFileViewerIconSpec(filePath string) (*DuoIconSpec, bool) {
+	info, ok := ResolvePluginFileViewerForPath(filePath)
+	if !ok || info.Icon == nil || info.Icon.Spec == nil {
+		return nil, false
+	}
+	return cloneFileViewerIcon(info.Icon).Spec, true
+}

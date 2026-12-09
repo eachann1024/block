@@ -650,27 +650,47 @@ func loadPersistedPluginAssocExtensions(appDataDir string) ([]string, error) {
 		if m.ID == DiagnosticsPluginID || disabled[m.ID] {
 			continue
 		}
-		if m.Contributes == nil || len(m.Contributes.Languages) == 0 {
+		if m.Contributes == nil || (len(m.Contributes.Languages) == 0 && len(m.Contributes.FileViewers) == 0) {
 			continue
 		}
 		root, openErr := os.OpenRoot(dir)
 		if openErr != nil {
 			continue
 		}
+		addSafeExt := func(rawExt string) {
+			ext, ok := normalizeAssocExtension(rawExt)
+			if !ok || !isSafeAssocExtension(ext) {
+				return
+			}
+			if _, dup := seen[ext]; dup {
+				return
+			}
+			seen[ext] = struct{}{}
+			out = append(out, ext)
+		}
 		for _, lc := range m.Contributes.Languages {
 			if _, langErr := loadPluginLanguage(root, m.ID, lc); langErr != nil {
 				continue
 			}
 			for _, rawExt := range lc.Extensions {
-				ext, ok := normalizeAssocExtension(rawExt)
-				if !ok || !isSafeAssocExtension(ext) {
-					continue
-				}
-				if _, dup := seen[ext]; dup {
-					continue
-				}
-				seen[ext] = struct{}{}
-				out = append(out, ext)
+				addSafeExt(rawExt)
+			}
+		}
+		for _, fv := range m.Contributes.FileViewers {
+			if !fv.OSAssocEnabled() {
+				continue
+			}
+			cleanEntry, entryErr := validateFileViewerEntryPath(fv.Entry)
+			if entryErr != nil {
+				continue
+			}
+			f, _, openFileErr := openPluginFile(root, cleanEntry)
+			if openFileErr != nil {
+				continue
+			}
+			_ = f.Close()
+			for _, bare := range fv.NormalizedExtensions() {
+				addSafeExt("." + bare)
 			}
 		}
 		root.Close()

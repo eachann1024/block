@@ -7,10 +7,24 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
-const PLUGINS_MD = resolve(ROOT, ".agents/plugins.md");
+function resolvePluginsMd() {
+  const local = resolve(ROOT, ".agents/plugins.md");
+  if (existsSync(local)) return local;
+  const gitRes = spawnSync("git", ["-C", ROOT, "rev-parse", "--git-common-dir"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  const commonDir = gitRes.status === 0 ? gitRes.stdout.trim() : "";
+  if (commonDir) {
+    const fallback = resolve(dirname(resolve(ROOT, commonDir)), ".agents/plugins.md");
+    if (existsSync(fallback)) return fallback;
+  }
+  return local;
+}
+const PLUGINS_MD = resolvePluginsMd();
 const STORE_INDEX = resolve(ROOT, "store/store-index.json");
 
 function fail(msg, code = 1) {

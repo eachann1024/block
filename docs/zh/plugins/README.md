@@ -19,13 +19,14 @@
 | 开发路径 | 适用场景 | 交付结构 | 关键说明 |
 | --- | --- | --- | --- |
 | 功能 / 社区插件 | 同步、图床、导出、AI 面板、宿主 UI 扩展等交互功能 | 独立仓库 + `manifest.json` + `entry.js`（内置 `wazero` + `quickjs-ng` 沙盒；重计算可用 `entry.wasm`） | 插件入口无需用户预装外部运行时（仅在显式调用 `host.exec.run` 时依赖宿主机器上的白名单程序）；加 `blockmd-plugin` Topic 参与自动采集 |
+| 离线文件查看器扩展 | 为自定义格式（如 `.csv`、`.epub`、`.drawio`）提供按标签页隔离的查看/编辑页 | 独立仓库 + `manifest.json`（`contributes.file_viewers`）+ `web/*.html` / `web/*.js` | 零后台子进程，只读模式零权限（`editable: true` 需 `"notes:write"` 或 `"system:fs"`）；自动接入应用内标签页、默认格式图标与系统「打开方式」，详见 [宿主界面扩展](ui-contributions.md) |
 | 纯语法高亮语言扩展 | 为小众语言提供代码块与源码编辑器高亮 | 独立仓库 + `manifest.json`（`category: "language"`）+ `grammars/*.json` | 零子进程、零权限，安装自动启用，详见 [语言扩展](languages.md) |
-| `blockmd-plugins/*` 官方认证 | 官方维护且在 `store/verified.json` 1:1 绑定的插件 | 独立仓库 + `manifest.json` + 入口或语法 | 强制要求中英双语 `README` 与 `locale="en"` 英文界面门禁 |
+| `blockmd-plugins/*` 官方认证 | 官方维护且在 `store/verified.json` 1:1 绑定的插件 | 独立仓库 + `manifest.json` + 入口、文件查看器或语法 | 强制要求中英双语 `README` 与 `locale="en"` 英文界面门禁 |
 
 ### 1.2 开发前必须规避的 8 条红线
 
 1. **禁向主仓提 PR 或写进主仓 `plugins/`**：外部插件一律独立建仓发布。
-2. **禁自绘启停开关、卸载按钮或越界直写宿主 UI**：设置页与常规扩展优先声明 `UIPage` JSON，启停开关、顶栏控制与卸载菜单由宿主托管（见下文「原生设置挂载、商店展示与 README 渲染」）；确需自定义交互画布时，仅可使用 `contributes.stages` 声明的离线 `block-plugin://` WebView 舞台（禁止加载外网资源，详见 [宿主界面扩展](ui-contributions.md)）。
+2. **禁自绘启停开关、卸载按钮或越界直写宿主 UI**：设置页与常规扩展优先声明 `UIPage` JSON，启停开关、顶栏控制与卸载菜单由宿主托管（见下文「原生设置挂载、商店展示与 README 渲染」）；确需自定义交互画布或自定义文件格式查看器时，仅可使用 `contributes.stages` 或 `contributes.file_viewers` 声明的离线 `block-plugin://` WebView（禁止加载外网资源，详见 [宿主界面扩展](ui-contributions.md)）。
 3. **严禁静态文案出现任何 Emoji**：违规直接拒载；图标仅用 `manifest.icon` 双色 SVG，`view_box` 为 `"0 0 24 24"`，`stroke_paths` 至少 1 条（见下文「进程通信、环境变量与强制校验细则」与 [清单与权限](manifest.md) 的「字段约束」）。
 4. **严禁编造未定义字段或非法键值**：`manifest.json`（`<= 256 KiB` 禁重复键）与 `UIPage` 启用 `DisallowUnknownFields`；`id` 须匹配 `^[a-z0-9][a-z0-9-]{1,47}$` 且不得为 `block-diagnostics`；`surfaces` 仅允许 `["settings_page"]` 或空数组；`category` 选 5 个展示分类之一，纯语言扩展必填 `"language"`，禁用已停用的 `sync` / `publish`（见 [清单与权限](manifest.md) 的「字段约束」）。
 5. **交互式插件必须使用内置沙盒**。入口字段见 [清单与权限](manifest.md) 的「字段约束」。`stdout` 仅输出按行分隔的 JSON-RPC 2.0，日志写入 `stderr` 并即时刷新；`entry.js` 按 ES module 加载且 `serve` / `callHost` 为同步接口（不得传入返回 Promise 的 `async` 回调）。

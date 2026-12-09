@@ -15,13 +15,14 @@
 | 开发路径 | 适用场景 | 交付结构 | 关键说明 |
 | --- | --- | --- | --- |
 | 功能 / 社区插件 | 同步、图床、导出、AI 面板、宿主 UI 扩展等交互功能 | 独立仓库 + `manifest.json` + `entry.js`（内置 `wazero` + `quickjs-ng` 沙盒；重计算可用 `entry.wasm`） | 插件入口无需用户预装外部运行时（仅在显式调用 `host.exec.run` 时依赖宿主机器上的白名单程序）；加 `blockmd-plugin` Topic 参与自动采集 |
+| 离线文件查看器扩展 | 为自定义格式（如 `.csv`、`.epub`、`.drawio`）提供按标签页隔离的查看/编辑页 | 独立仓库 + `manifest.json`（`contributes.file_viewers`）+ `web/*.html` / `web/*.js` | 零后台子进程，只读模式零权限（`editable: true` 需 `"notes:write"` 或 `"system:fs"`）；自动接入应用内标签页、默认格式图标与系统「打开方式」，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions) |
 | 纯语法高亮语言扩展 | 为小众语言提供代码块与源码编辑器高亮 | 独立仓库 + `manifest.json`（`category: "language"`）+ `grammars/*.json` | 零子进程、零权限，安装自动启用，详见 [语言扩展](https://docs.block.cooool.top/zh/plugins/languages) |
-| `blockmd-plugins/*` 官方认证 | 官方维护且在 `store/verified.json` 1:1 绑定的插件 | 独立仓库 + `manifest.json` + 入口或语法 | 强制要求中英双语 `README` 与 `locale="en"` 英文界面门禁 |
+| `blockmd-plugins/*` 官方认证 | 官方维护且在 `store/verified.json` 1:1 绑定的插件 | 独立仓库 + `manifest.json` + 入口、文件查看器或语法 | 强制要求中英双语 `README` 与 `locale="en"` 英文界面门禁 |
 
 ### 1.2 开发前必须规避的 8 条红线
 
 1. **禁向主仓提 PR 或写进主仓 `plugins/`**：外部插件一律独立建仓发布。
-2. **禁自绘启停开关、卸载按钮或越界直写宿主 UI**：设置页与常规扩展优先声明 `UIPage` JSON，启停开关、顶栏控制与卸载菜单由宿主托管（见下文「原生设置挂载、商店展示与 README 渲染」）；确需自定义交互画布时，仅可使用 `contributes.stages` 声明的离线 `block-plugin://` WebView 舞台（禁止加载外网资源，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions)）。
+2. **禁自绘启停开关、卸载按钮或越界直写宿主 UI**：设置页与常规扩展优先声明 `UIPage` JSON，启停开关、顶栏控制与卸载菜单由宿主托管（见下文「原生设置挂载、商店展示与 README 渲染」）；确需自定义交互画布或自定义文件格式查看器时，仅可使用 `contributes.stages` 或 `contributes.file_viewers` 声明的离线 `block-plugin://` WebView（禁止加载外网资源，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions)）。
 3. **严禁静态文案出现任何 Emoji**：违规直接拒载；图标仅用 `manifest.icon` 双色 SVG，`view_box` 为 `"0 0 24 24"`，`stroke_paths` 至少 1 条（见下文「进程通信、环境变量与强制校验细则」与 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」）。
 4. **严禁编造未定义字段或非法键值**：`manifest.json`（`<= 256 KiB` 禁重复键）与 `UIPage` 启用 `DisallowUnknownFields`；`id` 须匹配 `^[a-z0-9][a-z0-9-]{1,47}$` 且不得为 `block-diagnostics`；`surfaces` 仅允许 `["settings_page"]` 或空数组；`category` 选 5 个展示分类之一，纯语言扩展必填 `"language"`，禁用已停用的 `sync` / `publish`（见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」）。
 5. **交互式插件必须使用内置沙盒**。入口字段见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest) 的「字段约束」。`stdout` 仅输出按行分隔的 JSON-RPC 2.0，日志写入 `stderr` 并即时刷新；`entry.js` 按 ES module 加载且 `serve` / `callHost` 为同步接口（不得传入返回 Promise 的 `async` 回调）。
@@ -156,7 +157,7 @@ Block 在 `v1.0.947` 引入内置沙盒入口（`entry.js` / `entry.wasm`），�
 
 ## 3. 目录结构与 `manifest.json` 规范
 
-插件根目录至少包含 `manifest.json` 与入口程序（纯声明式语言扩展插件可省略入口程序，改为提供 `grammars/*.json`）；官方插件（`blockmd-plugins/*`）**必须**同时提供 `README.md`（中文）与 `README.en.md`（英文），交互式插件须完整支持 `locale="en"` 英文界面，社区插件也建议一并提供：
+插件根目录至少包含 `manifest.json` 与入口程序（纯声明式语言扩展插件可省略入口程序并改放 `grammars/*.json`；纯离线文件查看器插件可省略入口程序并改放 `web/*.html` + `contributes.file_viewers`）；官方插件（`blockmd-plugins/*`）**必须**同时提供 `README.md`（中文）与 `README.en.md`（英文），交互式插件须完整支持 `locale="en"` 英文界面，社区插件也建议一并提供：
 
 ```text
 example-sync/
@@ -246,7 +247,7 @@ example-sync/
   - **谁说了算**：插件出现在哪个标签只由本字段决定，商店与宿主不做人工改判；要换分类，改 `category` 后发布新版本，商店索引下一轮采集即生效。
   - 已停用的 `"sync"` 与 `"publish"` 仍可通过校验，但统一归入 `"tools"`；新插件不要再使用。
   - **未填与校验**：未填 `category` 时默认归入 `"tools"`。`block-plugin-check` 对未填或使用停用值的插件输出 `[WARN]`；**官方插件（`blockmd-plugins/*` 或 `verified.json` 认证）必须显式填写当前分类**，否则检查失败且商店采集拒收。商店索引会自动同步 `category` 与 `file_extensions`。
-- 纯声明式语言扩展可省略 `entry`（此时须同时保持 `permissions` 为空数组且不声明任何非 `languages` 的 `contributes`）。交互式插件必须且只能指定以下一个入口（不再接受 `entry.command`，包括 `"command": null`）；入口须为插件目录内的相对路径，禁止首尾空白、禁止路径中出现**任意 `..` 子串**（例如 `build..prod.js` 也会被拒）、禁止 `\`、`:` 与符号链接。清单阶段校验路径格式，安装阶段校验普通文件与体积上限，运行阶段执行 Wasm 编译或 JS 加载：
+- 纯声明式插件可省略 `entry`：（1）语言扩展（`category: "language"`、`permissions: []` 且仅声明 `contributes.languages`）；或（2）纯离线文件查看器插件（`surfaces: []`、仅声明 `contributes.file_viewers` 及可选 `contributes.languages`，只读时 `permissions: []`，`editable: true` 时可仅声明 `"notes:write"` 或 `"system:fs"`）。交互式插件必须且只能指定以下一个入口（不再接受 `entry.command`，包括 `"command": null`）；入口须为插件目录内的相对路径，禁止首尾空白、禁止路径中出现**任意 `..` 子串**（例如 `build..prod.js` 也会被拒）、禁止 `\`、`:` 与符号链接。清单阶段校验路径格式，安装阶段校验普通文件与体积上限，运行阶段执行 Wasm 编译或 JS 加载：
   - `entry.js`：指向 `.js` 或 `.mjs`，由内置 `quickjs-ng` 沙盒按 ES module 执行并自动注入 `/runtime/block-sdk.js`。
   - `entry.wasm`：指向 `.wasm` WASI Preview 1 模块（线性内存上限 32 MiB），适合重计算。
 - `surfaces`：可选数组；需要独立设置页时声明 `["settings_page"]`（其余设置分区、侧边面板、弹窗表面通过 `contributes` 自动派生，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions) 的「多表面（Surfaces）渲染与状态隔离」）。语言扩展、主题/外观等无需独立设置页的插件可省略或为空数组 `[]`，安装后不占用侧栏设置页，直接在应用商店详情页管理与卸载。
@@ -265,7 +266,7 @@ example-sync/
   - **默认放行权限（共 12 项）**：插件私有存储 `"storage"`、9 项 `"ui:*"` 界面权限（`"ui:titlebar"`、`"ui:settings"`、`"ui:commands"`、`"ui:panels"`、`"ui:status"`、`"ui:notify"`、`"ui:sidebar"`、`"ui:appearance"`、`"ui:menubar"`）和系统的 `"system:notify"`、`"system:badge"`。部分扩展需要显式声明权限。`block_decorators` 需要 `"ui:appearance"` 或 `"editor:write"`，`themes` 需要 `"ui:appearance"`，`stages` 需要 `"ui:appearance"`、`"ui:commands"` 或 `"ui:panels"`。`contributes.ignored_dirs` 和 `host.sidebar.*_ignored_dirs` 都需要显式声明 `"ui:sidebar"`，安装和更新时无须确认。删除冗余权限时，同步删除 `permission_reasons` 中对应的键。纯声明式语言扩展的 `permissions` 必须为空数组。
 - `network_domains`：可选字符串数组（最多 64 项、不区分大小写去重），限制 `host.http.request` 目标主机与重定向目标：支持精确主机（`"api.example.com"`，允许任意端口）、显式端口形式（`"127.0.0.1:8080"`，匹配 URL 中显式填写的端口）或单前缀通配（`"*.example.com"`，仅匹配子域而不含裸域），禁止协议前缀、路径与空白。无论是否配置本字段，运行时都会拦截未指定地址、链路本地与 `0.0.0.0/8`；配置本字段后，普通域名若解析到私网或回环 IP 同样会被拒绝（显式 IP 字面量与 `localhost` / `*.localhost` 除外）。
 - `exec_allowlist`：可选字符串数组（最多 8 项、区分大小写去重与运行时匹配）。`host.exec.run` 仅允许从宿主 `PATH` 启动列表内的裸程序名（如 `"git"` 或 `"rclone"`）。程序名须匹配 `^[a-zA-Z0-9._-]+$`，禁止 `.`、`..`、路径分隔符以及以下禁用名单（剥离 `.exe` / `.cmd` / `.bat` / `.com` 后按小写比对）：`sh`、`bash`、`zsh`、`dash`、`fish`、`cmd`、`powershell`、`pwsh`、`python`、`pythonw`、`py`、`pyw`、`node`、`perl`、`ruby`、`osascript`，以及匹配 `^(pythonw?|pyw?)[0-9]+(\.[0-9]+)*$` 的版本化 Python 解释器名称。
-- `contributes`：可选对象，向宿主顶栏、内置设置标签页、命令面板/快捷键、菜单、侧边面板、状态栏、弹窗或声明式语言语法（`languages`）注入扩展贡献，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions) 与 [语言扩展](https://docs.block.cooool.top/zh/plugins/languages)。
+- `contributes`：可选对象，向宿主顶栏、内置设置标签页、命令面板/快捷键、菜单、侧边面板、状态栏、弹窗、按标签页隔离的离线文件查看器（`file_viewers`）或声明式语言语法（`languages`）注入扩展贡献，详见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions) 与 [语言扩展](https://docs.block.cooool.top/zh/plugins/languages)。
   - `contributes.ignored_dirs` 接受目录名字符串数组，例如 `[".generated"]`。格式与生效范围见 [宿主界面扩展](https://docs.block.cooool.top/zh/plugins/ui-contributions)。
 - `icon`：Ocean Paper 双色矢量图标，`view_box` 固定为 `"0 0 24 24"`，`stroke_paths` 至少含 1 条合法 SVG `d` 路径，`fill_paths` 与 `accent_paths` 可选。商店可选 SVG 见 [应用商店](https://docs.block.cooool.top/zh/plugins/check-and-store)。
 
@@ -938,7 +939,7 @@ serve((method, params) => {
 
 ## 7. UI contributions（宿主界面扩展贡献）
 
-插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest)。
+插件可通过 `manifest.json` 的 `contributes` 字段在宿主设置页之外挂载顶栏按钮、内置设置标签页分区、命令/快捷键、页面/编辑器/侧栏/标签页右键菜单、左侧栏分区、文件树行角标、文件树自定义图标包、目录忽略项、编辑区矢量/纸纹背景、块装饰器、主题皮肤、离线 WebView 舞台、按标签页隔离的离线文件查看器（`file_viewers`）、右侧边栏面板、状态栏条目、弹窗与系统菜单栏图标。默认放行能力和显式声明要求见 [清单与权限](https://docs.block.cooool.top/zh/plugins/manifest)。
 
 ### 7.1 多表面（Surfaces）渲染与状态隔离
 
@@ -955,7 +956,7 @@ serve((method, params) => {
 通用校验规则：
 - 所有贡献项 `id` 必须匹配正则 `^[a-z][a-z0-9_-]{0,31}$`，且在同一类别内不可重复。
 - 所有 `LocalizedText`（`title`、`tooltip` 等）均须同时提供非空 `zh` 与 `en`，且禁止包含 Emoji；所有 `icon`（`DuoIconSpec`）须满足 `view_box == "0 0 24 24"` 且至少包含 1 条 `stroke_paths`；三层路径合计最多 16 条、路径数据合计最多 4096 字节。
-- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`status_items` 4、`dialogs` 16、`menubar_items` 2。
+- 数量上限：`titlebar_buttons` 3、`settings_sections` 8、`commands` 64、`page_menu` 16、`editor_menu` 16、`sidebar_menu` 16、`tab_menu` 16、`panels` 8、`sidebar_sections` 4、`file_badges` 4、`file_icons` 1、`backdrops` 8、`block_decorators` 8、`themes` 8、`stages` 8、`file_viewers` 16、`status_items` 4、`dialogs` 16、`menubar_items` 2。
 
 1. **`titlebar_buttons`**（最多 **3** 个）：在顶栏拓展工具栏挂载图标按钮。需填写 `id`、`icon`、`tooltip`，且在 `command` 与 `panel` 中**二选一**；可选布尔值 `default_pinned`（默认为 `true`；设为 `false` 时首次安装默认收纳在页面「…」菜单底部的「拓展」区）以及可选右键菜单 `menu`（最多 8 项 `MenuContrib`，含 `id`、`title`、`command` 与可选 `icon`，右键该顶栏按钮时显示在宿主「取消固定」之前）。顶栏不再限制 3 个固定上限，用户可右键取消固定、拖拽排序或拖动拓展工具栏位置。菜单行文字取 `tooltip`（缺省为 `id`），因此务必填写可读的 `tooltip`。
    - `id`（必填）、`icon`（必填 `DuoIconSpec`）、`tooltip`（必填 `LocalizedText`）。
@@ -1030,6 +1031,113 @@ serve((method, params) => {
       3. `OnWillNavigate` 与 `SetWindowOpenHandler` 锁定仅允许当前 `block-plugin://<plugin-id>/` 同源导航且禁止弹窗；
       4. 严格 CSP（`connect-src 'none'; frame-src 'none'; object-src 'none'; script-src 'self'`）并禁用 DevTools。
     - **窗口按钮避让**：`full_window` 舞台会盖住标题栏，宿主在 `:root` 提供 `--stage-titlebar-height`、`--stage-inset-left`、`--stage-inset-right`，并随全屏状态更新（其他舞台均为 `0px`）。顶栏须用左右 inset 避开窗口按钮，并设 `--app-region: drag`（按钮设 `no-drag`）以便拖动窗口。
+17. **`file_viewers`**（最多 **16** 个；纯离线查看器无需 `entry.js`/`entry.wasm`，只读时零权限）：声明按标签页隔离的离线 WebView 文件查看器/编辑器。插件启用后，宿主会自动完成三件事：（1）注册进 `FileTypeRegistry`，让侧栏点击、标签页、拖拽及系统「打开方式」打开匹配扩展名的文件时自动进入该插件标签页；（2）接入文件树与标签页的默认格式图标解析；（3）当 `os_assoc` 省略或为 `true` 时，自动同步安全扩展名到 macOS / Windows / Linux 系统「打开方式」（受 `unsafeOSAssocExtensions` 可执行/安装包黑名单保护）；停用或卸载插件时自动注销格式并清理系统「打开方式」。
+    - **字段定义**：
+      - `id`（必填）：插件内唯一，匹配 `^[a-z][a-z0-9_-]{0,31}$`。
+      - `title`（必填 `LocalizedText`）：`{"zh": "...", "en": "..."}`，禁 Emoji。
+      - `extensions`（必填数组，1–32 项）：如 `[".csv", ".tsv"]` 或 `["csv", "tsv"]`（自动归一化为小写无点；禁止 `.exe`、`.dmg`、`.app`、`.pkg`、`.dll`、`.so` 等危险系统扩展名）。
+      - `entry`（必填字符串）：`web/` 下的相对路径（如 `"web/viewer.html"`；禁止 `..`、符号链接，静态校验禁止 `web/` 中出现 `http://`/`https://` 字面量，最多 128 个普通文件、单文件 <= 4 MiB）。
+      - `icon`（可选）：可填内置图标名字符串（如 `"file-code"`、`"table"`、`"book"`）或 Ocean Paper 双色 `DuoIconSpec` 对象。
+      - `editable`（可选 bool，默认 `false`）：为 `true` 且插件声明并获批 `"notes:write"` 或 `"system:fs"` 时，解锁 `markDirty` 与 `save`。
+      - `os_assoc`（可选 bool，默认 `true`）：开启时自动同步到系统「打开方式」（角色 `Viewer`、等级 `Alternate`）。
+      - `priority`（可选整数，`-1000`..`1000`，省略或 `0` 默认 `85`）：数值越大优先级越高；默认 `85` 高于通用内置源码（`80`，如 `.csv`/`.toml`），低于内置富格式（Markdown/PDF/图片/音视频均为 `100`）。
+    - **按标签页隔离的 `window.blockView` API**：每个打开的文件标签页独占一个 `block-plugin://<plugin-id>/...` 离线 WebView 实例（LRU 缓存 + 四层外网隔离 + CSP `script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; frame-src 'none'; object-src 'none'`，脚本请写在 `web/*.js` 中并通过 `<script src="viewer.js"></script>` 引入）。宿主将该 WebView 严格锁定到当前标签页绑定的单个文件，**无法越权读写磁盘任意路径**：
+      - `await window.blockView.getFileInfo()` -> `{ plugin_id, viewer_id, path, name, ext, size, editable, readonly, theme, dark, locale, palette }`（文件在笔记本内时 `path` 为相对路径，笔记本外仅返回文件名，不泄露本机目录结构）。
+      - `await window.blockView.readText()` -> 读取当前绑定文件的 UTF-8 文本（上限 16 MiB）。
+      - `await window.blockView.readBase64()` -> 读取当前绑定文件的 Base64 编码内容（上限 32 MiB）。
+      - `await window.blockView.getFileUrl()` -> 返回受控同源本地 URL（`"/__block_file__?v=<rev>"`），支持 Range 流式读取当前绑定文件（可用于 `fetch()`、`<img>`、`<audio>`、`<video>` 等）。
+      - `await window.blockView.markDirty(bool)` -> 标记当前标签页脏状态（仅 `editable: true` 且具备写权限时可用）。
+      - `await window.blockView.save(content)` -> 校验路径与非符号链接后原子写回当前绑定文件，接受 UTF-8 `string` 或 `{ base64: "..." }`（上限 32 MiB；仅 `editable: true` 且具备写权限时可用）。
+      - `window.blockView.onThemeChange((t) => ...)` 与 `window.__blockSetTheme = (theme, palette) => ...` -> 亮/暗主题切换时自动回调（`theme` 为 `"light"` 或 `"dark"`，`palette` 含 `{ theme, dark, bg, fg, cardBg, border }`；宿主同时更新 `document.documentElement.dataset.theme`）。
+    - **可直接抄用的最小插件模板（零后台进程 `.csv` 查看器）**：
+      ```text
+      csv-table-viewer/
+      ├── manifest.json
+      ├── README.md
+      ├── README.en.md
+      └── web/
+          ├── viewer.html
+          └── viewer.js
+      ```
+      `manifest.json`：
+      ```json
+      {
+        "app": "blockmd",
+        "schema_version": 1,
+        "id": "csv-table-viewer",
+        "category": "tools",
+        "name": { "zh": "CSV 表格查看器", "en": "CSV Table Viewer" },
+        "version": "1.0.0",
+        "author": "Your Name",
+        "summary": {
+          "zh": "在标签页中以清晰表格预览 CSV 文件。",
+          "en": "Preview CSV files as clean tables in a dedicated tab."
+        },
+        "icon": {
+          "view_box": "0 0 24 24",
+          "stroke_paths": ["M4 5h16v14H4z", "M4 10h16", "M10 5v14"]
+        },
+        "contributes": {
+          "file_viewers": [
+            {
+              "id": "csv",
+              "title": { "zh": "CSV 查看器", "en": "CSV Viewer" },
+              "extensions": [".csv"],
+              "entry": "web/viewer.html",
+              "icon": "file-code",
+              "editable": false,
+              "os_assoc": true
+            }
+          ]
+        }
+      }
+      ```
+      `web/viewer.html`：
+      ```html
+      <!doctype html>
+      <html>
+      <head>
+        <meta charset="utf-8" />
+        <style>
+          body { margin: 0; padding: 16px; font-family: system-ui, sans-serif; }
+          table { border-collapse: collapse; width: 100%; font-size: 13px; }
+          th, td { border: 1px solid var(--border, #d0d7de); padding: 6px 10px; text-align: left; }
+        </style>
+      </head>
+      <body>
+        <h3 id="title"></h3>
+        <div id="app"></div>
+        <script src="viewer.js"></script>
+      </body>
+      </html>
+      ```
+      `web/viewer.js`：
+      ```js
+      window.__blockSetTheme = (mode, p) => {
+        if (!p) return;
+        document.body.style.background = p.bg;
+        document.body.style.color = p.fg;
+        document.documentElement.style.setProperty("--border", p.border);
+      };
+      (async () => {
+        const info = await window.blockView.getFileInfo();
+        window.__blockSetTheme(info.theme, info.palette);
+        document.getElementById("title").textContent = info.name;
+        const text = await window.blockView.readText();
+        const rows = text.trim().split(/\r?\n/).map((line) => line.split(","));
+        const table = document.createElement("table");
+        rows.forEach((cols, rIdx) => {
+          const tr = document.createElement("tr");
+          cols.forEach((cell) => {
+            const el = document.createElement(rIdx === 0 ? "th" : "td");
+            el.textContent = cell.trim();
+            tr.appendChild(el);
+          });
+          table.appendChild(tr);
+        });
+        document.getElementById("app").appendChild(table);
+      })();
+      ```
 
 ### 7.3 `plugin.command` 与工作区 `plugin.event`
 
@@ -1332,7 +1440,7 @@ CGO_ENABLED=0 go -C /path/to/block run ./cmd/block-plugin-check [-bilingual] /�
 
 `-bilingual` 须放在目录路径之前，单次只接收一个插件目录。终端输出 `[PASS] Plugin "<id>" passed all Block App Store checks.` 且退出码为 `0` 表示本地协议检查通过。若清单声明了已默认放行的权限（如 `storage`、`ui:*`、`system:notify`、`system:badge`），校验器会输出 `[WARN]` 提示删减（不阻断通过；注意 `block_decorators`、`themes`、`stages` 在清单校验阶段仍需要对应 `ui:*` 权限，勿据此误删）。
 
-- **自动检查流水**：在临时笔记本与插件数据目录中执行（目录安装完成后，按语言各自起算 20 秒整轮 RPC 预算，其中 `plugin.initialize` 单独执行与桌面端一致的 **15 秒**预算）：依次校验 `manifest.json`（含 `network_domains`、`exec_allowlist`、`permission_reasons` 键匹配、字数与禁 Emoji 规则，以及 `ignored_dirs` 的权限与目录名约束）、`languages` / `file_icons` / `themes` / `stages`（含 `web/` 静态外网字面量与体积校验）、目录安装（含纯声明式语言包）、初始化、无参初始渲染、携带完整默认值渲染、递归收集卡片顶层与 `group` 内的 `segmented`/`select`/`switch` 并逐项单值切换渲染（不做多控件组合，不遍历 `checklist`）、调用初始页全部 `header_actions` 与顶层 `actions` 按钮（不判断 `visible_when` 与折叠状态；对返回的 `open_path`/`reveal_path` 仅以 `os.Stat` 验证存在性，`ok: false` 仍可通过）、在声明 `"events:note_saved"` 时直接发送 `note.saved` 事件（不走桌面队列）以及 `plugin.shutdown` 回收（纯声明式语言扩展无运行时入口，只校验清单、目录安装、双语文档与语法编译；`entry.js` / `entry.wasm` 在内置 `wazero` + `quickjs-ng` 沙盒中实跑验证）。
+- **自动检查流水**：在临时笔记本与插件数据目录中执行（目录安装完成后，按语言各自起算 20 秒整轮 RPC 预算，其中 `plugin.initialize` 单独执行与桌面端一致的 **15 秒**预算）：依次校验 `manifest.json`（含 `network_domains`、`exec_allowlist`、`permission_reasons` 键匹配、字数与禁 Emoji 规则，以及 `ignored_dirs` 的权限与目录名约束）、`languages` / `file_icons` / `themes` / `stages` / `file_viewers`（含 `id` 合法性、`extensions` 非空且不含危险系统扩展名、`entry` 位于 `web/` 内防穿越防符号链接、双语 `title`、`web/` 静态外网字面量与体积校验，以及 `editable: true` 写权限告警）、目录安装（含纯声明式语言包与纯离线文件查看器）、初始化、无参初始渲染、携带完整默认值渲染、递归收集卡片顶层与 `group` 内的 `segmented`/`select`/`switch` 并逐项单值切换渲染（不做多控件组合，不遍历 `checklist`）、调用初始页全部 `header_actions` 与顶层 `actions` 按钮（不判断 `visible_when` 与折叠状态；对返回的 `open_path`/`reveal_path` 仅以 `os.Stat` 验证存在性，`ok: false` 仍可通过）、在声明 `"events:note_saved"` 时直接发送 `note.saved` 事件（不走桌面队列）以及 `plugin.shutdown` 回收（纯声明式语言扩展与纯离线文件查看器无运行时入口，只校验清单、目录安装、双语文档与语法/Web 资源校验；`entry.js` / `entry.wasm` 在内置 `wazero` + `quickjs-ng` 沙盒中实跑验证）。
 - **双语门禁**：当 `manifest.repo` 属于官方组织（`blockmd-plugins/*`）时，校验器会自动启用双语检查（`verified.json` 1:1 绑定由商店采集器执行；官方仓库 CI 建议显式追加 `-bilingual`，避免清单漏写 `repo` 时跳过检查；社区插件也可追加 `-bilingual` 主动开启）：
   1. 校验清单中 `name.en`、`summary.en`、`contributes.*.en` 及已声明的 `permission_reasons[*].en` 均为非空纯英文且不含中文字符或中文标点；
   2. 校验根目录存在精确命名的普通文件 `README.md`（<= 512 KiB UTF-8，非空且含中文）与 `README.en.md`（<= 512 KiB UTF-8，非空、不含中文字符或中文标点、且与 `README.md` 不同）；若 README 引用了本地图片或 SVG，本地资产须存在，位图与含中文资源须为中英文版本分别提供独立路径，纯英文 UTF-8 `.svg`（零中文字符及全角标点）可由 `README.md` 与 `README.en.md` 共用同一路径（英文版引用的 `.svg` 不得包含中文字符或全角标点）；

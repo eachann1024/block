@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"block/internal/files"
 	"block/internal/plugins"
 )
 
@@ -16,6 +17,15 @@ type output struct {
 	EditorDocumentExtensions []string               `json:"editor_document_extensions"`
 	ViewerGroups             []plugins.OSAssocGroup `json:"viewer_groups"`
 	LinuxMIMETypes           []string               `json:"linux_mime_types"`
+}
+
+type auditOutput struct {
+	output
+	BuiltinFormats           []files.FileFormatSpec `json:"builtin_formats"`
+	BuiltinPreviewExtensions []string               `json:"builtin_preview_extensions"`
+	BuiltinAssocExtensions   []string               `json:"builtin_assoc_extensions"`
+	CoreDocumentExtensions   []string               `json:"core_document_extensions"`
+	BuiltinOSUTIs            []string               `json:"builtin_os_utis"`
 }
 
 func splitColonPaths(raw string) []string {
@@ -32,6 +42,7 @@ func splitColonPaths(raw string) []string {
 }
 
 func main() {
+	audit := flag.Bool("audit", false, "Emit full FileTypeRegistry audit snapshot for regression checks")
 	installLinux := flag.Bool("install-linux-desktop", false, "Install Linux block.desktop with target-machine default-app protection")
 	execPath := flag.String("exec", "", "Executable path for Linux desktop entry")
 	dataHome := flag.String("data-home", "", "Target XDG_DATA_HOME directory")
@@ -91,6 +102,27 @@ func main() {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
+	if *audit {
+		var builtins []files.FileFormatSpec
+		for _, spec := range files.AllFormats() {
+			if spec.Source == files.FormatSourceBuiltin {
+				builtins = append(builtins, spec)
+			}
+		}
+		payload := auditOutput{
+			output:                   res,
+			BuiltinFormats:           builtins,
+			BuiltinPreviewExtensions: files.BuiltinPreviewExtensions(),
+			BuiltinAssocExtensions:   plugins.BuiltinAssocExtensions(),
+			CoreDocumentExtensions:   plugins.CoreDocumentAssocExtensions(),
+			BuiltinOSUTIs:            files.DefaultFileTypeRegistry().OSAssocUTIs(files.FormatSourceBuiltin),
+		}
+		if err := enc.Encode(payload); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := enc.Encode(res); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
