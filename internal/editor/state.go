@@ -362,6 +362,7 @@ type Session struct {
 	// Image block UI
 	frameImageToolbarBlock model.BlockID
 	frameDeferredMutations []func()
+	inBlockFlow            bool
 	imagePopBlock          model.BlockID
 	imagePopKind           string // "", "more", "alt", "size", "crop"
 	imageAltDraft          string

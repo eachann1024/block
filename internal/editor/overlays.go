@@ -2327,7 +2327,10 @@ func (s *Session) renderAnnotationNoteBar(c *ui.Context, ann *model.Annotation) 
 			})
 			if apply.Clicked() {
 				if ann.RewritePrompt != "" {
-					s.ApplyAnnotationRewrite(ann.ID, ann.RewritePrompt)
+					annID, prompt := ann.ID, ann.RewritePrompt
+					s.runOrDeferFlowMutation(func() {
+						s.ApplyAnnotationRewrite(annID, prompt)
+					})
 				} else {
 					s.GenerateAnnotationByID(ann.ID)
 				}
@@ -2376,7 +2379,10 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 		})
 		if apply.Clicked() {
 			if ann.RewritePrompt != "" {
-				s.ApplyAnnotationRewrite(ann.ID, ann.RewritePrompt)
+				annID, prompt := ann.ID, ann.RewritePrompt
+				s.runOrDeferFlowMutation(func() {
+					s.ApplyAnnotationRewrite(annID, prompt)
+				})
 			} else {
 				s.GenerateAnnotationByID(ann.ID)
 			}
@@ -2459,7 +2465,10 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			Style: appUi.ButtonPrimary, Height: theme.HeightCompact,
 		})
 		if acc.Clicked() {
-			s.ApplyAnnotationRewrite(ann.ID, activeVer.Text)
+			annID, text := ann.ID, activeVer.Text
+			s.runOrDeferFlowMutation(func() {
+				s.ApplyAnnotationRewrite(annID, text)
+			})
 		}
 	}
 

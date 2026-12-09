@@ -283,6 +283,8 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					flow.MaxWidth(outerMaxW)
 				}
 				flow.Children(func() {
+					s.inBlockFlow = true
+					defer func() { s.inBlockFlow = false }()
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
 					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
@@ -4631,6 +4633,17 @@ func (s *Session) deferFlowMutation(fn func()) {
 	if fn != nil {
 		s.frameDeferredMutations = append(s.frameDeferredMutations, fn)
 	}
+}
+
+func (s *Session) runOrDeferFlowMutation(fn func()) {
+	if fn == nil {
+		return
+	}
+	if s.inBlockFlow {
+		s.deferFlowMutation(fn)
+		return
+	}
+	fn()
 }
 
 func (s *Session) flushDeferredFlowMutations(c *ui.Context) {
