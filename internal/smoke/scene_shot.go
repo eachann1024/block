@@ -293,6 +293,20 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		return SceneShotResult{}, err
 	}
 
+	if strings.HasPrefix(scene, "move-picker") {
+		for _, dir := range []string{
+			"skills/agents", "skills/arena/agents", "skills/design/artifact-type/reference",
+			"skills/design/scripts/editor", "skills/github", "skills/learnings", "Archive/2025",
+		} {
+			if err := os.MkdirAll(filepath.Join(nbDir, filepath.FromSlash(dir)), 0o755); err != nil {
+				return SceneShotResult{}, err
+			}
+		}
+		if err := os.WriteFile(filepath.Join(nbDir, "skills", "design", "Canvas.md"), []byte("# Canvas\n"), 0o644); err != nil {
+			return SceneShotResult{}, err
+		}
+	}
+
 	blockui.ResetSmoke()
 	defer blockui.ResetSmoke()
 	defer theme.SetLanguage(model.LangZh)
@@ -552,6 +566,27 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Advance(400 * time.Millisecond)
 		tt.Frame()
+	case "move-picker", "move-picker-search":
+		// 右键一篇嵌套的笔记，打开「移动到…」面板；-search 再输入搜索词。
+		for _, dir := range []string{"skills", filepath.Join("skills", "design")} {
+			if err := clickTarget(tt, "tree-row:"+filepath.Join(nbDir, dir)); err != nil {
+				return SceneShotResult{}, err
+			}
+			tt.Advance(popupSettle)
+		}
+		if err := rightClickTarget(tt, "tree-row:"+filepath.Join(nbDir, "skills", "design", "Canvas.md")); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Advance(popupSettle)
+		if err := clickTarget(tt, "tree-move-row"); err != nil {
+			return SceneShotResult{}, err
+		}
+		tt.Advance(popupSettle)
+		if scene == "move-picker-search" {
+			tt.Type("agents")
+		}
+		tt.Frame()
+		tt.Advance(popupSettle)
 	case "find":
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()

@@ -85,6 +85,12 @@ type SidebarUIState struct {
 	// MoveHoverHold blocks hover from reopening the cascade after a keyboard
 	// close until the pointer leaves the "Move to…" row.
 	MoveHoverHold bool
+	// Move picker: search text, folders opened inside it, and the folders
+	// recently moved into (newest first).
+	MoveQuery      string
+	MoveExpanded   map[string]bool
+	RecentMoveDirs []string
+	moveSeeded     bool
 
 	IconPickerOpen          bool
 	IconPickerNotebook      string
@@ -673,80 +679,14 @@ func splitSidebarFileLabel(entry model.FileEntry) (title, extBadge string) {
 	return stem, strings.ToUpper(tag)
 }
 
-func moveTargetMenuItems(p SidebarProps, srcPaths []string) []blockui.MenuItemSpec {
-	roots := pruneDescendantPaths(srcPaths)
-	active := filepath.Clean(p.ActiveNotebook)
-	icFolder := icons.Folder
-	icNotebook := icons.FolderOpen
-	var items []blockui.MenuItemSpec
-
-	// 1. Folders inside the active notebook (including root when items are nested).
-	if active != "" && canMovePathsToDir(roots, active) {
-		dst := active
-		items = append(items, blockui.MenuItemSpec{
-			ID:    "move-dest-root:" + dst,
-			Label: theme.Tr("根目录", "Notebook Root"),
-			Icon:  &icNotebook,
-			OnClick: func() {
-				p.State.ClosePopups()
-				sidebarMoveItems(p, roots, dst)
-			},
-		})
-	}
-	for _, folder := range collectNotebookFolders(p.Entries) {
-		dst := folder.Path
-		if !canMovePathsToDir(roots, dst) {
-			continue
-		}
-		prefix := ""
-		if folder.Depth > 0 {
-			prefix = strings.Repeat("  ", min(folder.Depth, 4))
-		}
-		items = append(items, blockui.MenuItemSpec{
-			ID:    "move-dest-dir:" + dst,
-			Label: prefix + folder.Name,
-			Icon:  &icFolder,
-			OnClick: func() {
-				p.State.ClosePopups()
-				sidebarMoveItems(p, roots, dst)
-			},
-		})
-	}
-
-	// 2. Other notebooks.
-	var nbItems []blockui.MenuItemSpec
-	for _, notebook := range p.Notebooks {
-		dst := filepath.Clean(notebook)
-		if notebook == "" || dst == active || !canMovePathsToDir(roots, dst) {
-			continue
-		}
-		nbItems = append(nbItems, blockui.MenuItemSpec{
-			ID:    "move-dest:" + dst,
-			Label: noteDisplayTitle(dst, true),
-			Icon:  &icNotebook,
-			OnClick: func() {
-				p.State.ClosePopups()
-				sidebarMoveItems(p, roots, dst)
-			},
-		})
-	}
-	if len(nbItems) > 0 {
-		if len(items) > 0 {
-			items = append(items, blockui.MenuItemSpec{Separator: true})
-		}
-		items = append(items, nbItems...)
-	}
-	if len(items) == 0 {
-		items = append(items, blockui.MenuItemSpec{Label: theme.Tr("没有可移动的目标位置", "No available destinations"), Disabled: true})
-	}
-	return items
-}
-
 // RenderSidebar renders the Ocean Paper notebook sidebar (scrollable file tree with
 // inline rename, sibling reorder and a blank-area New Note / New Folder context menu,
 // footer notebook switcher + settings,
 // right-edge resize handle, and anchored switcher/context/cascading-move popups).
 func RenderSidebar(c *ui.Context, p SidebarProps) {
+	if !p.State.ContextOpen || !p.State.MoveSubmenuOpen {
+		p.State.moveSeeded = false
+	}
 	pal := theme.Ocean()
 	chrome := pal.ShellChrome()
 	glassActive := theme.WindowGlassActive(c, p.Glass)
@@ -2973,34 +2913,7 @@ func renderSidebarPopups(c *ui.Context, p SidebarProps) {
 			rowRect := p.State.MoveRowBounds
 			hasSub := p.State.MoveSubmenuOpen && rowRect.W > 0
 			if hasSub {
-				choices := moveTargetMenuItems(p, contextPaths)
-				subEstH := blockui.EstimateMenuHeight(choices)
-				subSpec := blockui.PlaceBelow(rowRect).WithAlignX(blockui.CascadeRight(8))
-				subMaxH := blockui.MaxHeightForSpec(subSpec, vpW, vpH, 0)
-				subPopH := min(subEstH, subMaxH)
-				subPl := blockui.ResolvePlacement(subSpec, menuW, subPopH, vpW, vpH)
-
-				c.Key("tree-move-pop")
-				subCard = blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(subPl.X).Top(subPl.Y).Width(menuW).MaxHeight(subMaxH).Role(ui.RoleMenu)), subPl)
-				blockui.Probe(subCard, "tree-move-pop")
-				if subCard.OverlayShortcut(0, ui.KeyLeft) {
-					p.State.MoveSubmenuOpen = false
-					p.State.MoveHoverHold = true
-					p.State.MoveCursor = -1
-				} else {
-					blockui.NavigateMenu(c, subCard, choices, &p.State.MoveCursor)
-				}
-
-				subCard.Children(func() {
-					blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(subMaxH)).Children(func() {
-						ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
-							for i, item := range choices {
-								item.HoverScope = "sidebar-ctx-move"
-								blockui.MenuRow(c, item, i == p.State.MoveCursor)
-							}
-						})
-					})
-				})
+				subCard = renderMovePicker(c, p, contextPaths, rowRect, menuW, vpW, vpH)
 			}
 
 			if scrim.OverlayShortcut(0, ui.KeyEscape) {

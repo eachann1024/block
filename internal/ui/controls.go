@@ -734,6 +734,7 @@ type MenuItemSpec struct {
 	HasSubmenu    bool
 	SuppressHover bool
 	HoverScope    string
+	Indent        float32 // extra leading inset before the icon, for tree-shaped lists
 	OnClick       func()
 }
 
@@ -773,7 +774,8 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 	if glassMode {
 		menuItemRad = MenuPx(theme.RadiusListG)
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).PaddingX(MenuPx(theme.Space10)).Gap(MenuPx(theme.Space8)).
+	row := ui.ButtonBase(c).FillWidth().Height(menuItemH).
+		Padding(0, MenuPx(theme.Space10), 0, MenuPx(theme.Space10+item.Indent)).Gap(MenuPx(theme.Space8)).
 		AlignItems(ui.Center).Justify(ui.Start).
 		Radius(menuItemRad).Cursor(cursor).Disabled(item.Disabled).DimDisabled(false).Label(item.Label)
 	RevealOnHighlight(row, highlighted && !item.Disabled)
