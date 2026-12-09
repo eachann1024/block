@@ -1,5 +1,5 @@
 // CI 挂了以后自动修：先在最新 main 上重跑检查，还挂就按 release-notes.mjs 的模型顺序
-// （CHANGELOG_PROVIDERS，当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → deepseek-flash）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
+// （CHANGELOG_PROVIDERS，当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → grok/grok-4.7-build-fast → cursor/grok-4.7@256k）让模型给出修改，通过 scripts/ci/check.sh 才提交推送。
 // 结果写到 GITHUB_OUTPUT：status=clean|fixed|failed；失败说明写到 AUTOFIX_REPORT。
 import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, statSync, writeFileSync } from "node:fs";

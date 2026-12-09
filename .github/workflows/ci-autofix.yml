@@ -1,4 +1,4 @@
-# CI 在 main 上失败时自动修复：模型顺序直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → deepseek-flash）。
+# CI 在 main 上失败时自动修复：模型顺序直接引用 scripts/release/release-notes.mjs 的 CHANGELOG_PROVIDERS（当前 agy-cli/gemini-4-hydrogen → gpt-6-luna → claude-haiku-5-5 → grok/grok-4.7-build-fast → cursor/grok-4.7@256k）。
 # 修好就以 github-actions[bot] 推一个 "fix(ci): autofix" 提交；修不好才开 Issue 并指派仓库主人（这一步才会发邮件）。
 # 想只在修不好时收到邮件，需要在 GitHub 通知设置里关闭 Actions 的邮件通知。
 
@@ -110,12 +110,23 @@ jobs:
             echo "reachable=no" >> "$GITHUB_OUTPUT"
             echo "::warning title=ci-autofix::100.115.90.80:3425 不可达，只能开 Issue。"
           fi
+      - name: Check Mac Magpie TCP 3425
+        id: mac_magpie
+        if: steps.guard.outputs.loop == 'no' && steps.tailscale.outcome == 'success'
+        run: |
+          if timeout 8 bash -c 'echo >/dev/tcp/100.118.27.43/3425'; then
+            echo "reachable=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "reachable=no" >> "$GITHUB_OUTPUT"
+            echo "Mac 不在线，跳过 Mac 上的 gemini-4-hydrogen。"
+          fi
       - name: Repair with model chain
         id: fix
         if: steps.guard.outputs.loop == 'no'
         env:
           MAGPIE_BASE_URL: http://100.115.90.80:3425/v1
           MAGPIE_REACHABLE: ${{ steps.magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
+          MAC_MAGPIE_REACHABLE: ${{ steps.mac_magpie.outputs.reachable == 'yes' && 'yes' || 'no' }}
           AUTOFIX_REPORT: ${{ runner.temp }}/autofix-report.md
         run: node scripts/ci/autofix.mjs
       - name: Notify owner when repair failed
