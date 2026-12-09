@@ -2,6 +2,7 @@ package smoke
 
 import (
 	"block/internal/feedback"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -536,6 +537,46 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Advance(400 * time.Millisecond)
 		tt.Frame()
 		tt.Frame()
+	case "feedback-shot", "feedback-shot-added":
+		ws.Modals().FeedbackCaptureFn = func() ([]byte, error) {
+			var buf bytes.Buffer
+			err := png.Encode(&buf, tt.Image())
+			return buf.Bytes(), err
+		}
+		ws.Modals().OpenFeedback()
+		tt.Frame()
+		tt.Advance(400 * time.Millisecond)
+		tt.Frame()
+		if err := clickTarget(tt, "feedback-shot"); err != nil {
+			return SceneShotResult{}, err
+		}
+		for i := 0; i < 20 && !ws.Modals().FeedbackShotActive(); i++ {
+			time.Sleep(50 * time.Millisecond)
+			tt.Frame()
+		}
+		tt.Frame()
+		if r, ok := blockui.TargetBounds("feedback-shot-layer"); ok && r.W > 0 {
+			tt.Press(320, 130)
+			tt.Frame()
+			tt.Move(500, 230)
+			tt.Frame()
+			tt.Move(620, 300)
+			tt.Frame()
+			tt.Release(620, 300)
+			tt.Frame()
+			tt.Frame()
+		}
+		if scene == "feedback-shot-added" {
+			if err := clickTarget(tt, "feedback-shot-confirm"); err != nil {
+				return SceneShotResult{}, err
+			}
+			for i := 0; i < 40; i++ {
+				time.Sleep(50 * time.Millisecond)
+				tt.Frame()
+			}
+			tt.Advance(400 * time.Millisecond)
+			tt.Frame()
+		}
 	case "find":
 		tt.Key(ui.Cmd, ui.KeyF)
 		tt.Frame()

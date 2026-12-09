@@ -774,6 +774,9 @@ func (m *Manager) beginFeedbackShot() {
 	}()
 }
 
+// FeedbackShotActive reports whether the screenshot box is being drawn.
+func (m *Manager) FeedbackShotActive() bool { return m.fb.shot.active }
+
 func (m *Manager) cancelFeedbackShot() {
 	area := m.fb.shot.area
 	m.fb.shot = feedbackShot{area: area}
