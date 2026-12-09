@@ -638,9 +638,8 @@ func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 			})
 			if hasLog {
 				ui.Row(c).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, theme.Tr("查看 ", "View ")+feedback.FormatBytes(fb.log.Bytes())).
+					ui.Text(c, theme.Tr("查看", "View")).
 						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
 						TextColor(viewFG).SingleLine()
 					icons.Draw(c, icons.ChevronRight, theme.IconMicro, pal.MonoIconColors(viewFG))
 				})
@@ -802,7 +801,6 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 				}
 				ui.Text(c, toggleLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-				feedbackMeta(c, feedback.FormatBytes(fb.log.Bytes()), pal.Placeholder)
 			})
 			copied := time.Since(fb.copiedAt) < 1500*time.Millisecond
 			label, glyph := theme.Tr("复制", "Copy"), icons.Copy
