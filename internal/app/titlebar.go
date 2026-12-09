@@ -268,6 +268,7 @@ type TitlebarProps struct {
 	OnBack             func()
 	OnForward          func()
 	OnSelectTab        func(path string)
+	OnFocusNoteTitle   func()
 	OnCloseTab         func(path string)
 	OnCloseOthers      func(keepPath string)
 	OnCloseRight       func(pivotPath string)

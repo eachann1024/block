@@ -4203,6 +4203,33 @@ func (w *Workspace) beginCreatedNoteInlineTitle(root, path string, sess *editor.
 	w.RequestRedraw()
 }
 
+// FocusCurrentNoteTitle scrolls the active Markdown note to its paper-top inline title
+// and selects all text for quick renaming, or falls back to sidebar rename when disabled.
+func (w *Workspace) FocusCurrentNoteTitle() {
+	w.mu.RLock()
+	active := w.state.ActiveTab
+	sess := w.sessions[active]
+	surf := w.surfaces[active]
+	showInline := w.state.ShowNoteTitleOn()
+	folder := w.state.Folder
+	isDraft := w.draftTabs[active]
+	w.mu.RUnlock()
+	if active == "" {
+		return
+	}
+	if sess != nil && surf == nil && !w.noteSourceActive(active) && showInline {
+		w.sidebarUI.CancelRename()
+		sess.SetInlineTitleEnabled(true)
+		sess.FocusInlineTitle(true)
+		w.RequestRedraw()
+		return
+	}
+	if !isDraft && folder != "" && !isExternalFile(active, folder) {
+		w.sidebarUI.StartRename(active, false)
+		w.RequestRedraw()
+	}
+}
+
 const draftTabFilePrefix = ".block-draft-"
 
 func isDraftTabPath(p string) bool {
@@ -4672,6 +4699,7 @@ func (w *Workspace) settleInlineTitleDraft(path string) string {
 	}
 	if err := sess.CommitInlineTitle(); err != nil {
 		sess.CancelInlineTitleEdit()
+		w.setNotice(fmt.Sprintf(theme.Tr("标题未修改：%s", "Title not changed: %s"), err.Error()))
 		return clean
 	}
 	if next := filepath.Clean(sess.NotePath()); next != "" {
@@ -7341,6 +7369,12 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		return
 	}
 	if w.sidebarUI.RenamingPath == "" {
+		if !w.sidebarUI.HasActiveOverlay() {
+			if sess := w.ActiveSession(); sess != nil && sess.HasFocus(c) && !sess.InlineTitleFocused(c) && !sess.IsFindOpen() && !sess.IsInlineAIOpen() && !sess.IsSlashMenuOpen() && c.Shortcut(0, ui.KeyF2) {
+				w.FocusCurrentNoteTitle()
+				return
+			}
+		}
 		if matchAction("find") {
 			w.TriggerFind(false)
 			return
@@ -8095,6 +8129,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnSelectTab: func(path string) {
 					_ = w.openNoteInternal(path, false, true, 0)
 				},
+				OnFocusNoteTitle: func() func() {
+					if noteEditorLive {
+						return w.FocusCurrentNoteTitle
+					}
+					return nil
+				}(),
 				OnCloseTab:    w.CloseTab,
 				OnCloseOthers: w.CloseOtherTabs,
 				OnCloseRight:  w.CloseTabsToRight,
@@ -9606,7 +9646,7 @@ func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoF
 	box := blockui.EmptyPageStage(c, pal.Paper, theme.EditorStandardWidth, func() {
 		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).
 			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
-			Placeholder(theme.Tr("未命名", "Untitled")).PlaceholderColor(pal.ListBullet).
+			Placeholder(theme.Tr("输入标题…", "Note title…")).PlaceholderColor(pal.Placeholder).
 			FontSize(theme.FontDisplay).FixedLineHeight(theme.LineDisplay).FontWeight(theme.WeightTitle).
 			TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).OnTextKey(blockui.TakeHostChord)
 		if allowAutoFocus {

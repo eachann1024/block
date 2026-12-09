@@ -496,6 +496,12 @@ type Session struct {
 	inlineTitleHandle       ui.Handle
 	inlineTitleFocusPending bool
 	inlineTitleSelectAll    bool
+	inlineTitleFocusAtX     bool
+	inlineTitleFocusX       float32
+	inlineTitlePendingPaste string
+	inlineTitleSelStart     int
+	inlineTitleSelEnd       int
+	inlineTitleInputRect    ui.Rect
 	inlineTitleRect         ui.Rect
 	inlineTitleHeight       float32
 	inlineTitleScrolledPast bool

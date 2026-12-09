@@ -650,6 +650,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			}
 		})
 		recordTabGhostMid(p.MenuState, 0, 1, pill.Bounds())
+		if p.OnFocusNoteTitle != nil && pill.WindowDoubleClicked() {
+			p.OnFocusNoteTitle()
+		}
 		if blockui.IsProbeEnabled() {
 			pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				blockui.RecordBounds("tab-0", r)
@@ -706,6 +709,9 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 		}
 	})
 	recordTabGhostMid(p.MenuState, 0, 1, pill.Bounds())
+	if p.OnFocusNoteTitle != nil && pill.WindowDoubleClicked() {
+		p.OnFocusNoteTitle()
+	}
 	if blockui.IsProbeEnabled() {
 		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds("tab-0", r)
@@ -896,6 +902,11 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		p.MenuState.TabMenuX = tx
 		p.MenuState.TabMenuY = ty
 		p.MenuState.MenuTrigger = &p.MenuState.TabCtxTrigger
+	case active && p.OnFocusNoteTitle != nil && sel.DoubleClicked() && !closeHover && !sel.Dragging():
+		if p.MenuState != nil {
+			p.MenuState.Close()
+		}
+		p.OnFocusNoteTitle()
 	case ((pressing && btn == 0) || sel.Clicked()) && !closeHover && !active && !sel.Dragging():
 		if p.MenuState != nil {
 			p.MenuState.Close()

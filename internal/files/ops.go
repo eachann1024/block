@@ -119,6 +119,14 @@ func validateItemName(raw string) (string, error) {
 	return name, nil
 }
 
+// alreadyExistsError carries a clean user-facing message while still matching os.ErrExist via errors.Is.
+type alreadyExistsError struct {
+	msg string
+}
+
+func (e alreadyExistsError) Error() string { return e.msg }
+func (e alreadyExistsError) Unwrap() error { return os.ErrExist }
+
 // ValidateRenameTarget checks whether oldPath can be renamed to newName
 // without mutating disk, returning the resolved target path.
 func ValidateRenameTarget(oldPath, newName string) (string, error) {
@@ -150,7 +158,7 @@ func ValidateRenameTarget(oldPath, newName string) (string, error) {
 
 	if existing, err := os.Lstat(target); err == nil {
 		if statErr != nil || !strings.EqualFold(oldPath, target) || !os.SameFile(info, existing) {
-			return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("已存在同名项目", "An item with this name already exists"))
+			return "", alreadyExistsError{msg: theme.Tr("当前文件夹已存在同名项目", "An item with this name already exists")}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
@@ -213,7 +221,7 @@ func MoveItem(srcPath, dstDir string) (string, error) {
 		return target, nil
 	}
 	if _, err := os.Lstat(target); err == nil {
-		return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name"))
+		return "", alreadyExistsError{msg: theme.Tr("目标位置已存在同名项目", "Destination already has an item with this name")}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return "", err
 	}

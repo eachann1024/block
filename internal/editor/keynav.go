@@ -59,19 +59,16 @@ func (s *Session) navigatePastBlock(idx int, e appUi.RichEdge) bool {
 	}
 	target := s.stepVisibleBlock(idx, e.Dir)
 	if target < 0 || target == idx {
-		if target < 0 && e.Dir < 0 && e.Vertical && !e.Extend && s.canShowInlineTitle() && !s.readOnly && idx == 0 && idx < len(s.doc.Blocks) {
-			b := &s.doc.Blocks[idx]
-			isAtomicOrNonRich := b.Kind == model.BlockDivider || b.Kind == model.BlockImage ||
-				b.Kind == model.BlockTable || b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML ||
-				s.isPreviewOnlyCodeBlock(idx)
-			atStart := s.selAnchor.Block == 0 && s.selHead.Block == 0 && s.selAnchor.Offset == 0 && s.selHead.Offset == 0
-			if isAtomicOrNonRich || atStart {
+		if target < 0 && e.Dir < 0 && !e.Extend && s.canShowInlineTitle() && !s.readOnly && idx >= 0 && idx < len(s.doc.Blocks) {
+			if e.Vertical && e.ColumnX > 0 {
+				s.FocusInlineTitleAtX(e.ColumnX)
+			} else {
 				s.FocusInlineTitle(false)
-				s.focusedBlock = -1
-				s.focusPending = false
-				s.multiSelFocusPending = false
-				return true
 			}
+			s.focusedBlock = -1
+			s.focusPending = false
+			s.multiSelFocusPending = false
+			return true
 		}
 		return false
 	}
