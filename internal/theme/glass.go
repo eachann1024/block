@@ -581,3 +581,24 @@ func GlassScrollEdgeMask(topFade, botFade bool, height float32) (ui.LinearGradie
 	}
 	return ui.LinearGradient{Angle: 180, Stops: stops}, true
 }
+
+// ScrollEdgeMaskX is the horizontal edge-fade mask of a sideways-scrolling strip:
+// content melts out toward each side that still has more to scroll to.
+func ScrollEdgeMaskX(leftFade, rightFade bool, width, edgeW float32) (ui.LinearGradient, bool) {
+	if (!leftFade && !rightFade) || width <= edgeW*3 {
+		return ui.LinearGradient{}, false
+	}
+	edge := edgeW / width
+	stops := make([]ui.GradientStop, 0, 4)
+	if leftFade {
+		stops = append(stops, ui.GradientStop{Color: ui.Transparent, At: 0}, ui.GradientStop{Color: glassMaskSolid, At: edge})
+	} else {
+		stops = append(stops, ui.GradientStop{Color: glassMaskSolid, At: 0})
+	}
+	if rightFade {
+		stops = append(stops, ui.GradientStop{Color: glassMaskSolid, At: 1 - edge}, ui.GradientStop{Color: ui.Transparent, At: 1})
+	} else {
+		stops = append(stops, ui.GradientStop{Color: glassMaskSolid, At: 1})
+	}
+	return ui.LinearGradient{Angle: 90, Stops: stops}, true
+}

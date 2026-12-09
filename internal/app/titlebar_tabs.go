@@ -21,7 +21,9 @@ import (
 const (
 	tabAnimMs           = 100
 	tabBasisW           = 220
-	tabMinW             = 76
+	tabMinW             = 120
+	tabEdgeFadeW        = 18
+	tabListMenuW        = 300
 	tabMaxW             = 220
 	tabCloseSlot        = 18
 	singleTabMaxW       = 240
@@ -381,7 +383,7 @@ func tabDirtyDot(c *ui.Context) ui.Element {
 }
 
 // renderTabStrip renders the titlebar tab pills (thinkly-fast render_tab_pill).
-// renderTabStrip lays out the pills; past their 76px minimum the strip scrolls.
+// renderTabStrip lays out the pills; past their tabMinW minimum the strip scrolls.
 func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, viewportResized bool) {
 	// Pills are sized from the last frame's cell width: ask for one more
 	// frame whenever it changed so they settle on the current one. A cell
@@ -410,6 +412,11 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 	natural := multiTabNaturalWidths(c, p)
 	tabWs := multiTabWidths(natural, centerW, ghostReserveW)
 	if m := p.MenuState; m != nil {
+		used := multiTabStripChrome(len(tabWs)) + ghostReserveW
+		for _, w := range tabWs {
+			used += w
+		}
+		m.tabsOverflow = len(p.Tabs) > 1 && centerW > 0 && used > centerW+0.5
 		m.tabsNeedW = 0
 		if len(p.Tabs) > 1 {
 			for _, w := range natural {
@@ -423,7 +430,21 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 	var middleClosePath string
 	shouldReveal := false
 	if p.MenuState != nil {
-		strip.TrackScroll(&p.MenuState.TabScroll)
+		scroll := &p.MenuState.TabScroll
+		strip.TrackScroll(scroll)
+		// A plain mouse wheel only reports DY: let it scroll the strip sideways.
+		svc := c.Services()
+		strip.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputScroll || ev.DX != 0 || ev.DY == 0 || scroll.MaxX <= 0.5 {
+				return false
+			}
+			scroll.X = min(max(scroll.X+ev.DY, 0), scroll.MaxX)
+			svc.Invalidate()
+			return true
+		})
+		if mask, ok := theme.ScrollEdgeMaskX(scroll.X > 0.5, scroll.MaxX > 0.5 && scroll.X < scroll.MaxX-0.5, strip.Bounds().W, tabEdgeFadeW); ok {
+			strip.MaskLinearGradient(mask)
+		}
 		if p.MenuState.MiddleClosePath != "" {
 			middleClosePath = p.MenuState.MiddleClosePath
 			p.MenuState.MiddleClosePath = ""
@@ -451,7 +472,7 @@ func renderTabStrip(c *ui.Context, p TitlebarProps, centerW, availW float32, vie
 			if showGhost && p.MenuState.GhostIndex == ix {
 				renderTabGhostPill(c, p, p.MenuState)
 			}
-			renderMultiTab(c, p, ix, tabPath, dirSuffixes[tabPath], tabWs[ix], shouldReveal, middleClosePath)
+			renderMultiTab(c, p, ix, tabPath, dirSuffixes[tabPath], tabWs[ix], tabWs[ix] < natural[ix]-0.5, shouldReveal, middleClosePath)
 		}
 		if showGhost && p.MenuState.GhostIndex >= len(p.Tabs) {
 			renderTabGhostPill(c, p, p.MenuState)
@@ -733,7 +754,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	}
 }
 
-func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix string, tabW float32, shouldReveal bool, middleClosePath string) {
+func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix string, tabW float32, truncated, shouldReveal bool, middleClosePath string) {
 	pal := theme.Ocean()
 	active := path == p.ActiveTab
 	dirty := p.IsDirty != nil && p.IsDirty(path)
@@ -751,9 +772,14 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 	pill := ui.Row(c).MaxWidth(tabW).Shrink(0).Height(tabPillH).Padding(0, theme.Space6, 0, pillPadL).Gap(theme.Space6).
 		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Start).Clip().Transition(tabTransition())
 	showPathTip := (external && !active) || (!external && dirSuffix != "")
-	if showPathTip && (p.MenuState == nil || (!p.MenuState.TabMenuOpen && !p.MenuState.ExtPathMenuOpen)) {
+	if (showPathTip || truncated) && (p.MenuState == nil || !p.MenuState.anyOpen()) {
+		tip := label
+		if showPathTip {
+			tip = theme.DisplayFolderPath(path)
+		}
 		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
-			Rows: []blockui.TooltipRow{{Trigger: theme.DisplayFolderPath(path)}},
+			Placement: blockui.TooltipBelow,
+			Rows:      []blockui.TooltipRow{{Trigger: tip}},
 		})
 	}
 	pill.ObserveInput(func(ev ui.InputEvent) {
@@ -929,5 +955,128 @@ func renderMultiTab(c *ui.Context, p TitlebarProps, ix int, path, dirSuffix stri
 		if p.OnSelectTab != nil {
 			p.OnSelectTab(path)
 		}
+	}
+}
+
+// renderTabListButton is the "all tabs" trigger beside the new-tab button; it
+// only shows while the pills overflow the strip.
+func renderTabListButton(c *ui.Context, p TitlebarProps) {
+	m := p.MenuState
+	if m == nil || len(p.Tabs) < 2 || (!m.tabsOverflow && !m.TabListOpen) {
+		return
+	}
+	opts := blockui.IconButtonOptions{
+		ID:          "tab-list",
+		Size:        theme.ChromeBoxSize,
+		IconSize:    16,
+		Active:      m.TabListOpen,
+		ChromeHover: true,
+	}
+	if theme.GlassShellEnabled() {
+		opts.Size, opts.IconSize, opts.Radius = theme.GlassCapsuleBtnSize, theme.IconAction, theme.RadiusPill
+	}
+	if !m.TabListOpen {
+		opts.Tooltip = fmt.Sprintf(theme.Tr("全部标签页（%d）", "All Tabs (%d)"), len(p.Tabs))
+	}
+	btn := blockui.IconButton(c, icons.ChevronDown, opts)
+	btn.Bind(&m.TabListTrigger)
+	b := btn.Bounds()
+	if m.TabListOpen && b.W > 0 {
+		m.TabListAnchor = b
+	}
+	if btn.Clicked() {
+		open := !m.TabListOpen
+		m.Close()
+		if open {
+			m.TabListOpen = true
+			m.TabListAnchor = b
+			m.MenuTrigger = &m.TabListTrigger
+			m.MenuCursor = slices.Index(p.Tabs, p.ActiveTab)
+			m.MenuCursorID = "tab-list:" + p.ActiveTab
+			m.tabListReveal = true
+		}
+	}
+}
+
+func buildTabListItems(p TitlebarProps) []blockui.MenuItemSpec {
+	dirSuffixes := tabDirSuffixes(p.Tabs)
+	extIcon := icons.LinkOpen
+	items := make([]blockui.MenuItemSpec, 0, len(p.Tabs))
+	for _, path := range p.Tabs {
+		path := path
+		it := blockui.MenuItemSpec{
+			ID:       "tab-list:" + path,
+			Label:    tabTitle(path),
+			Hint:     dirSuffixes[path],
+			HintFlex: true,
+			Checked:  path == p.ActiveTab,
+			OnClick: func() {
+				p.MenuState.Close()
+				if path != p.ActiveTab && p.OnSelectTab != nil {
+					p.OnSelectTab(path)
+				}
+			},
+		}
+		if p.IsDirty != nil && p.IsDirty(path) {
+			it.Shortcut = "●"
+		}
+		if isExternalFile(path, p.NotebookPath) {
+			it.Icon = &extIcon
+			if it.Hint == "" {
+				it.Hint = theme.DisplayFolderPath(filepath.Dir(path))
+			}
+		} else if ci, ok := titlebarTabCustomIcon(p, path); ok {
+			it.CustomIcon = func(c *ui.Context, size float32, colors theme.IconColors) {
+				pluginui.DrawFileIconAnimated(c, ci.Ref, ci.Spec, size, colors, false)
+			}
+		} else {
+			ic := icons.FileIconOrDefault(filepath.Base(path))
+			it.Icon = &ic
+		}
+		items = append(items, it)
+	}
+	return items
+}
+
+func renderTabListMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
+	m := p.MenuState
+	if len(p.Tabs) < 2 {
+		m.Close()
+		return
+	}
+	items := buildTabListItems(p)
+	menuW := min(float32(tabListMenuW), max(vpW-16, 1))
+	anchor := m.TabListAnchor
+	if anchor.W <= 0 {
+		anchor = ui.Rect{X: vpW * 0.5, Y: theme.TitleBarHeight, W: 22, H: 22}
+	}
+	spec := placeBelowTitlebarAnchor(anchor, true)
+	maxH := blockui.MaxHeightForSpec(spec, vpW, vpH, 420)
+	popH := min(estimateMenuHeight(items), maxH)
+	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
+
+	c.Key("tab-list-menu")
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
+	navigateTitlebarMenu(c, card, items, m)
+	reveal := m.MenuRevealCursor || m.tabListReveal
+	m.tabListReveal = false
+	blockui.Probe(card, "tab-list-menu")
+	card.Children(func() {
+		blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
+			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+				for i, it := range items {
+					row := blockui.MenuRow(c, it, i == m.MenuCursor)
+					if reveal && i == m.MenuCursor {
+						blockui.RevealActiveItem(row)
+					}
+				}
+			})
+		})
+	})
+	if scrim.OverlayShortcut(0, ui.KeyEscape) {
+		m.CloseAndRestoreFocus(c)
+	} else if card.PressedOutside() {
+		m.Close()
 	}
 }

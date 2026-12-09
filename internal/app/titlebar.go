@@ -43,6 +43,12 @@ type TabMenuState struct {
 	ExtPathMenuOpen   bool
 	ExtPathMenuPath   string
 	ExtPathMenuAnchor ui.Rect
+	TabListOpen       bool
+	TabListAnchor     ui.Rect
+	TabListTrigger    ui.Handle
+	tabListReveal     bool
+	// tabsOverflow: the pills no longer fit the tab cell, so the strip scrolls.
+	tabsOverflow bool
 
 	PageMenuOpen   bool
 	PageMenuAnchor ui.Rect
@@ -131,6 +137,7 @@ func (s *TabMenuState) Close() bool {
 	s.PluginCtxSlotID = ""
 	s.ExtPathMenuOpen = false
 	s.ExtPathMenuPath = ""
+	s.TabListOpen = false
 	s.PluginMoreHoverSince = time.Time{}
 	s.MenuCursor = -1
 	s.MenuCursorID = ""
@@ -151,7 +158,7 @@ func (s *TabMenuState) CloseAndRestoreFocus(c *ui.Context) bool {
 }
 
 func (s *TabMenuState) anyOpen() bool {
-	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen
+	return s.TabMenuOpen || s.PageMenuOpen || s.BrandMenuOpen || s.PluginCtxOpen || s.ExtPathMenuOpen || s.TabListOpen
 }
 
 // navigateTitlebarMenu reconciles the keyboard cursor against stable MenuItemSpec IDs
@@ -556,6 +563,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 						p.OnNewNote()
 					}
 				}
+				renderTabListButton(c, p)
 			}
 
 			ui.Box(c).Grow(1).MinWidth(16).FillHeight().DragWindow()
@@ -865,6 +873,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 							p.OnNewNote()
 						}
 					}
+					renderTabListButton(c, p)
 				}
 			})
 		})
@@ -1241,7 +1250,7 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 		if p.MenuState == nil || !p.MenuState.anyOpen() {
 			return
 		}
-		if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen) {
+		if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {
 			p.MenuState.Close()
 			return
 		}
@@ -1419,6 +1428,10 @@ func renderTitlebarMenus(c *ui.Context, p TitlebarProps, availW float32) {
 
 		if p.MenuState.ExtPathMenuOpen {
 			renderExtPathMenu(c, p, scrim, vpW, vpH)
+			return
+		}
+		if p.MenuState.TabListOpen {
+			renderTabListMenu(c, p, scrim, vpW, vpH)
 			return
 		}
 	})
