@@ -1368,7 +1368,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 		} else {
 			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-"+turnKey)).
 				AlignSelf(ui.Start).MaxWidthPercent(100).MinHeight(theme.HeightCompact).
-				Padding(0, theme.Space6, 0, 0).Gap(theme.Space6).
+				PaddingX(theme.Space6).Gap(theme.Space6).
 				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(headline)
 			active := toggleBtn.Hovered() || toggleBtn.Pressed()
 			bg := ui.Transparent
@@ -1446,7 +1446,7 @@ func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnK
 		if showStepsRail {
 			stepsWrap := ui.Column(cUI.Key("ai-process-steps-"+turnKey)).
 				AlignSelf(ui.Stretch).MinWidth(0).
-				Margin(0, 0, 0, theme.Space6).
+				Margin(0, 0, 0, theme.Space12).
 				BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
 				Padding(theme.Space4, 0, theme.Space4, theme.Space8).
 				Gap(theme.Space4)
