@@ -65,7 +65,7 @@ func main() {
 		fail("gather facts: %v", err)
 	}
 	errs, warns := plugins.CheckAPIRef(facts)
-	if *verbose {
+	if *verbose && !*specsOnly {
 		fmt.Printf("facts: %d dispatched, %d with params decode struct, %d with permission check\n", len(facts.Dispatched), len(facts.ParamFields), len(facts.Permissions))
 		for _, w := range warns {
 			fmt.Println("warn:", w)
