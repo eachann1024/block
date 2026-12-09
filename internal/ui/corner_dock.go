@@ -120,6 +120,20 @@ func SetCornerDockAnchor(c *ui.Context, dockID string, anchor CornerDockAnchor) 
 	slot.hasAnchor = true
 }
 
+// CornerDockMaxWidth returns the anchor's configured MaxWidth for dockID in the
+// current frame, or 0 if unset.
+func CornerDockMaxWidth(c *ui.Context, dockID string) float32 {
+	reg := cornerDockReg(c)
+	if reg == nil || dockID == "" {
+		return 0
+	}
+	slot := reg.docks[dockID]
+	if slot == nil || !slot.hasAnchor {
+		return 0
+	}
+	return slot.anchor.MaxWidth
+}
+
 // RegisterCornerDockItem queues an overlay item in dockID for the current frame.
 // Items with the same non-empty Key replace any earlier registration in the same frame.
 func RegisterCornerDockItem(c *ui.Context, dockID string, item CornerDockItem) {

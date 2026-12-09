@@ -819,220 +819,239 @@ func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 		Render: func(c *ui.Context) {
 			pal := theme.Ocean()
 			glassShell := theme.GlassShellEnabled()
-			vpW, _ := c.Size()
-			rightInset := theme.Space16
-			if glassShell {
-				rightInset = 2 * theme.GlassShellPad
+			colW := blockui.CornerDockMaxWidth(c, dockID)
+			if colW <= 0 {
+				colW, _ = c.Size()
 			}
-			actionW := theme.ToastBannerActionWidth
-			if vpW > 0 && vpW < actionW+2*rightInset {
-				actionW = max(vpW-2*rightInset, 1)
-			}
-			pillMaxW := min(theme.ToastBannerWidth, actionW)
-			pillMinW := min(theme.ToastBannerPillMinWidth, pillMaxW)
+			minW, maxW := blockui.ToastWidthBounds(colW)
 
 			stack := ui.Column(c.Key("global-toast-layer")).
-				MaxWidth(actionW).
+				MaxWidth(maxW).
 				Gap(theme.Space10).
 				AlignItems(ui.End).
 				PassThrough()
 			stack.Children(func() {
-			for i, toast := range visible {
-				t := toast
-				toneCol := pal.Accent
-				borderCol := pal.MenuBorder
-				switch t.Tone {
-				case "success":
-					toneCol = pal.Success
-				case "error":
-					toneCol = pal.Danger
-					borderCol = pal.Danger.Alpha(0.35)
-				case "warning":
-					toneCol = pal.Warning
-				}
+				for i, toast := range visible {
+					t := toast
+					toneCol := pal.Accent
+					borderCol := pal.MenuBorder
+					switch t.Tone {
+					case "success":
+						toneCol = pal.Success
+					case "error":
+						toneCol = pal.Danger
+						borderCol = pal.Danger.Alpha(0.35)
+					case "warning":
+						toneCol = pal.Warning
+					}
 
-				hasBody := t.Body != ""
-				hasAction := t.Action != nil || t.OnAction != nil
-				isPill := !hasBody && !hasAction && !strings.Contains(t.Message, "\n")
-
-				var card ui.Element
-				cardRadius := theme.RadiusLG
-				if isPill {
-					card = ui.Row(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
-						MinWidth(pillMinW).
-						MaxWidth(pillMaxW).
-						MinHeight(theme.ToastBannerPillMinHeight).
-						Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
-						Gap(theme.Space8).
-						AlignItems(ui.Center).
-						Transition(blockui.ToastBannerTransition())
-					blockui.FloatingSurface(card, blockui.FloatingPopover)
-					if glassShell {
-						cardRadius = theme.RadiusPill
-						card.Radius(cardRadius)
-						if t.Tone == "error" {
-							card.Border(theme.GlassBorderWidth, borderCol)
+					hasBody := t.Body != ""
+					hasAction := t.Action != nil || t.OnAction != nil
+					msgText := toastSingleLineText(t.Message)
+					actLabel := ""
+					if hasAction {
+						actLabel = theme.Tr("查看", "View")
+						if t.Action != nil && strings.TrimSpace(t.Action.Label) != "" {
+							actLabel = t.Action.Label
 						}
-					} else {
-						card.Border(1, borderCol)
 					}
-				} else {
-					card = ui.Column(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
-						Width(actionW).
-						MinHeight(theme.ToastBannerMinHeight).
-						Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
-						Gap(theme.Space6).
-						Transition(blockui.ToastBannerTransition())
-					blockui.FloatingSurface(card, blockui.FloatingPopover)
-					if glassShell {
-						cardRadius = theme.RadiusMenuG
-						if t.Tone == "error" {
-							card.Border(theme.GlassBorderWidth, borderCol)
-						}
-					} else {
-						card.Border(1, borderCol)
+
+					isPill := !hasBody && !hasAction && !strings.Contains(t.Message, "\n")
+					inlineAction := false
+					if !hasBody && hasAction {
+						msgW, _ := c.MeasureText(0, ui.Span{Text: msgText, Size: theme.FontBody, Weight: theme.WeightControl})
+						btnLabelW, _ := c.MeasureText(0, ui.Span{Text: actLabel, Size: theme.FontSmall, Weight: theme.WeightControl})
+						btnW := btnLabelW + 2*theme.Space12 + 2
+						inlineW := theme.Space12 + theme.ToastBannerIconBox + theme.Space8 +
+							msgW + theme.Space8 +
+							btnW + theme.Space8 +
+							theme.ToastBannerCloseSize + theme.Space8 + 4
+						inlineAction = inlineW <= maxW
 					}
-				}
+					isSingleRow := isPill || inlineAction
 
-				if i == 0 {
-					blockui.Probe(card, "global-toast")
-				} else {
-					blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
-				}
-				cardHovered := card.Hovered()
-				if t.remaining > 0 {
-					if rem, startedAt, ok := h.setToastHovered(t.ID, cardHovered); ok {
-						t.remaining = rem
-						t.startedAt = startedAt
-					}
-				}
-
-				closeRadius := theme.RadiusSM
-				if glassShell {
-					closeRadius = theme.RadiusPill
-				}
-
-				renderIcon := func() {
-					iconWrap := ui.Row(c).Size(theme.ToastBannerIconBox, theme.ToastBannerIconBox).
-						AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
-					iconWrap.Children(func() {
-						if t.Icon != nil && len(t.Icon.StrokePaths) > 0 {
-							ic := pal.TintedIconColors(toneCol)
-							ic.Line = pal.Text
-							pluginui.DrawDuoSpec(c, *t.Icon, theme.ToastBannerIconBox, ic)
+					var card ui.Element
+					cardRadius := theme.RadiusLG
+					if isSingleRow {
+						card = ui.Row(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
+							MinWidth(minW).
+							MaxWidth(maxW).
+							MinHeight(theme.ToastBannerPillMinHeight).
+							Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
+							Gap(theme.Space8).
+							AlignItems(ui.Center).
+							Transition(blockui.ToastBannerTransition())
+						blockui.FloatingSurface(card, blockui.FloatingPopover)
+						if glassShell {
+							cardRadius = theme.RadiusPill
+							card.Radius(cardRadius)
+							if t.Tone == "error" {
+								card.Border(theme.GlassBorderWidth, borderCol)
+							}
 						} else {
-							ic := pal.TintedIconColors(toneCol)
-							pluginui.DrawDuoSpec(c, plugins.ToastToneIconSpec(t.Tone), theme.ToastBannerIconBox, ic)
+							card.Border(1, borderCol)
 						}
-					})
-				}
-
-				renderClose := func(alignFirstLine bool) {
-					cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
-						ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
-						Variant:  blockui.IconPlain,
-						Size:     theme.ToastBannerCloseSize,
-						Radius:   closeRadius,
-						IconSize: theme.IconMicro,
-						Label:    theme.Tr("关闭提示", "Dismiss"),
-					})
-					if alignFirstLine {
-						cls.Margin(-theme.Space2, 0, 0, 0)
+					} else {
+						card = ui.Column(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
+							MinWidth(minW).
+							MaxWidth(maxW).
+							MinHeight(theme.ToastBannerMinHeight).
+							Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
+							Gap(theme.Space6).
+							Transition(blockui.ToastBannerTransition())
+						blockui.FloatingSurface(card, blockui.FloatingPopover)
+						if glassShell {
+							cardRadius = theme.RadiusMenuG
+							if t.Tone == "error" {
+								card.Border(theme.GlassBorderWidth, borderCol)
+							}
+						} else {
+							card.Border(1, borderCol)
+						}
 					}
-					blockui.AttachToastCountdownRing(c, cls, blockui.ToastCountdownOptions{
-						TotalDuration: t.totalDuration,
-						Remaining:     t.remaining,
-						StartedAt:     t.startedAt,
-						Hovered:       cardHovered,
-						ToneCol:       toneCol,
-					})
+
 					if i == 0 {
-						blockui.Probe(cls, "global-toast-close")
+						blockui.Probe(card, "global-toast")
+					} else {
+						blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
 					}
-					if cls.Clicked() {
-						h.finishToast(t.ID)
-					}
-				}
-
-				card.Children(func() {
-					blockui.ToastAmbientFX(c, blockui.ToastFXOptions{
-						Seed:    t.ID,
-						ToneCol: toneCol,
-						IsTop:   i == 0,
-						Hovered: cardHovered,
-						Radius:  cardRadius,
-					})
-
-					if isPill {
-						renderIcon()
-						ui.Text(c, toastSingleLineText(t.Message)).
-							FontSize(theme.FontBody).
-							FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).
-							TextColor(pal.Text).
-							Grow(1).
-							MinWidth(0).
-							MaxLines(2)
-						renderClose(false)
-						return
+					cardHovered := card.Hovered()
+					if t.remaining > 0 {
+						if rem, startedAt, ok := h.setToastHovered(t.ID, cardHovered); ok {
+							t.remaining = rem
+							t.startedAt = startedAt
+						}
 					}
 
-					ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
-						renderIcon()
-						textGroup := ui.Column(c.Key(fmt.Sprintf("global-toast-text-%d", t.ID))).
-							Grow(1).MinWidth(0).Gap(theme.Space4)
-						textGroup.Children(func() {
-							ui.Text(c, toastSingleLineText(t.Message)).
+					closeRadius := theme.RadiusSM
+					if glassShell {
+						closeRadius = theme.RadiusPill
+					}
+
+					renderIcon := func() {
+						iconWrap := ui.Row(c).Size(theme.ToastBannerIconBox, theme.ToastBannerIconBox).
+							AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
+						iconWrap.Children(func() {
+							if t.Icon != nil && len(t.Icon.StrokePaths) > 0 {
+								ic := pal.TintedIconColors(toneCol)
+								ic.Line = pal.Text
+								pluginui.DrawDuoSpec(c, *t.Icon, theme.ToastBannerIconBox, ic)
+							} else {
+								ic := pal.TintedIconColors(toneCol)
+								pluginui.DrawDuoSpec(c, plugins.ToastToneIconSpec(t.Tone), theme.ToastBannerIconBox, ic)
+							}
+						})
+					}
+
+					renderAction := func() {
+						noShrink := float32(0)
+						btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
+							ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
+							Label:       actLabel,
+							Style:       blockui.ButtonSecondary,
+							CompactText: true,
+							Pill:        glassShell,
+							Height:      theme.ToastBannerActionHeight,
+							PaddingX:    theme.Space12,
+							Shrink:      &noShrink,
+						})
+						if btn.Clicked() {
+							if taken, ok := h.takeToast(t.ID); ok {
+								if taken.OnAction != nil {
+									taken.OnAction()
+								} else if taken.PluginID != "" && taken.Action != nil {
+									if sup := h.w.Plugins(); sup != nil {
+										sup.TriggerToastActionAsync(taken.PluginID, taken.Action.ID, taken.Action.Payload, taken.ActionBinding)
+									}
+								}
+							}
+						}
+					}
+
+					renderClose := func(alignFirstLine bool) {
+						cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+							ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
+							Variant:  blockui.IconPlain,
+							Size:     theme.ToastBannerCloseSize,
+							Radius:   closeRadius,
+							IconSize: theme.IconMicro,
+							Label:    theme.Tr("关闭提示", "Dismiss"),
+						})
+						if alignFirstLine {
+							cls.Margin(-theme.Space2, 0, 0, 0)
+						}
+						blockui.AttachToastCountdownRing(c, cls, blockui.ToastCountdownOptions{
+							TotalDuration: t.totalDuration,
+							Remaining:     t.remaining,
+							StartedAt:     t.startedAt,
+							Hovered:       cardHovered,
+							ToneCol:       toneCol,
+						})
+						if i == 0 {
+							blockui.Probe(cls, "global-toast-close")
+						}
+						if cls.Clicked() {
+							h.finishToast(t.ID)
+						}
+					}
+
+					card.Children(func() {
+						blockui.ToastAmbientFX(c, blockui.ToastFXOptions{
+							Seed:    t.ID,
+							ToneCol: toneCol,
+							IsTop:   i == 0,
+							Hovered: cardHovered,
+							Radius:  cardRadius,
+						})
+
+						if isSingleRow {
+							renderIcon()
+							ui.Text(c, msgText).
 								FontSize(theme.FontBody).
 								FixedLineHeight(theme.LineBody).
 								FontWeight(theme.WeightControl).
 								TextColor(pal.Text).
+								Grow(1).
 								MinWidth(0).
 								MaxLines(2)
-							if hasBody {
-								ui.Text(c, t.Body).
-									FontSize(theme.FontSmall).
-									FixedLineHeight(theme.LineSmall).
-									FontWeight(theme.WeightRegular).
-									TextColor(pal.TextSecondary).
-									MinWidth(0).
-									MaxLines(4)
+							if inlineAction {
+								renderAction()
 							}
-						})
-						renderClose(true)
-					})
-
-					if hasAction {
-						actLabel := theme.Tr("查看", "View")
-						if t.Action != nil && strings.TrimSpace(t.Action.Label) != "" {
-							actLabel = t.Action.Label
+							renderClose(false)
+							return
 						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(func() {
-							btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
-								ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
-								Label:       actLabel,
-								Style:       blockui.ButtonSecondary,
-								CompactText: true,
-								Pill:        glassShell,
-								Height:      theme.ToastBannerActionHeight,
-								PaddingX:    theme.Space12,
-							})
-							if btn.Clicked() {
-								if taken, ok := h.takeToast(t.ID); ok {
-									if taken.OnAction != nil {
-										taken.OnAction()
-									} else if taken.PluginID != "" && taken.Action != nil {
-										if sup := h.w.Plugins(); sup != nil {
-											sup.TriggerToastActionAsync(taken.PluginID, taken.Action.ID, taken.Action.Payload, taken.ActionBinding)
-										}
-									}
+
+						ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
+							renderIcon()
+							textGroup := ui.Column(c.Key(fmt.Sprintf("global-toast-text-%d", t.ID))).
+								Grow(1).MinWidth(0).Gap(theme.Space4)
+							textGroup.Children(func() {
+								ui.Text(c, msgText).
+									FontSize(theme.FontBody).
+									FixedLineHeight(theme.LineBody).
+									FontWeight(theme.WeightControl).
+									TextColor(pal.Text).
+									MinWidth(0).
+									MaxLines(2)
+								if hasBody {
+									ui.Text(c, t.Body).
+										FontSize(theme.FontSmall).
+										FixedLineHeight(theme.LineSmall).
+										FontWeight(theme.WeightRegular).
+										TextColor(pal.TextSecondary).
+										MinWidth(0).
+										MaxLines(4)
 								}
-							}
+							})
+							renderClose(true)
 						})
-					}
-				})
-			}
-		})
+
+						if hasAction {
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(renderAction)
+						}
+					})
+				}
+			})
 		},
 	})
 }
