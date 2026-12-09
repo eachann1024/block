@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# 模板 04 · 大文件与 PDF 自定义查看器（零拷贝流式范例）
+# 模板 04 · 自定义文件查看器（任意格式 · 零拷贝流式范例）
 
 > [← 模板 03：文件树与打开](03-file-tree-and-open.md) · [模板 05：语言与主题 →](05-language-and-theme.md) · [清单与 UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-要为几十 MB 乃至 GB 级的大文件（PDF、音视频、大表格、电子书、3D 模型等）提供 Block 内部自定义查看器，核心架构原则只有一条：**绝不把大文件 Base64 塞进 JS 内存，而是走同源 HTTP Range 流零拷贝直出**。
+想让 Block 在标签页里打开任意自定义格式（如 docx、xlsx、epub、PDF、图片、音视频、3D 模型等，无论小文件还是 GB 级大文件），都照这份模板做；核心原则只有一条：**绝不把大文件 Base64 塞进 JS 内存，而是走同源 HTTP Range 流零拷贝直出**。
 
 本模板提供两种完整范例：
 - **方式 A（强烈推荐 · 零 `main.js` · 只读零权限）**：纯声明式 `contributes.file_viewers` + `window.blockView.getFileUrl()`（`/__block_file__` Range 流）+ `openWithDefaultApp()` / `revealInFolder()`。启用后自动在文件树显示（即使隐藏非 Markdown 文件也可见）并同步系统「打开方式」。

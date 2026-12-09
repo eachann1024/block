@@ -79,6 +79,6 @@
 开发者与 AI 入口：
 
 - **文档中心**：[https://docs.block.cooool.top/zh/](https://docs.block.cooool.top/zh/)
-- **模块化插件开发文档体系（1+5+3）**：[https://docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/)
+- **模块化插件开发文档体系（1+6+3）**：[https://docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/)
 - **AI 全量单文件规范**：[https://docs.block.cooool.top/zh/plugin-dev-for-ai.md](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md)
 - **Agent 索引（llms.txt）**：[docs.block.cooool.top/zh/llms.txt](https://docs.block.cooool.top/zh/llms.txt) · [block.cooool.top/llms.txt](https://block.cooool.top/llms.txt) · [block.cooool.top/llms-full.txt](https://block.cooool.top/llms-full.txt)

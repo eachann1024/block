@@ -4,22 +4,23 @@
 
 ## 文档中心与总入口
 
-- [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Block 中文文档入口与 1+5+3 插件模块化体系
+- [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Block 中文文档入口与 1+6+3 插件模块化体系
 - [Documentation Center (English)](https://docs.block.cooool.top/): English documentation home
 - [English llms.txt](https://docs.block.cooool.top/llms.txt): English index for LLMs and coding agents
 - [AI 精简路由规范（zh/plugin-dev-for-ai.md）](https://docs.block.cooool.top/zh/plugin-dev-for-ai.md): L0 架构地图、最小起步骨架与全部模块原始 Markdown 直链
 
 ## L0 · 总控地图（≤ 6 KB，AI 首读入口）
 
-- [00 · 架构总览与按需路由（网页）](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router) · [原始 Markdown](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md): 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、需求路由表与 5 条零报错铁律
+- [00 · 架构总览与按需路由（网页）](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router) · [原始 Markdown](https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md): 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由表与 5 条零报错铁律
 
-## L1 · 完整可运行场景模板（零删节，直接抄用）
+## L1 · 完整可运行场景模板与菜谱（零删节，直接抄用）
 
 - [模板 01 · 零依赖单文件工具](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md): `/* @block-plugin {...} */` 粘贴即装、同步/`async`、表单、存储、Toast
 - [模板 02 · 笔记、选区与 AI 助手](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md): 笔记读写（`expected_revision` 与脏保护）、选区替换、`host.ai.complete`、保存钩子
 - [模板 03 · 文件树识别与原生/外部打开](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md): 非 Markdown 文件识别、右键菜单、`host.workspace.open_file`、`host.system.open_file` 与目录分页
-- [模板 04 · 大文件与 PDF 自定义查看器](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md): 纯声明式零 `main.js` `contributes.file_viewers` + `getFileUrl()` Range 流 + `stages` + `host.fs.create_asset_url()`
+- [模板 04 · 自定义文件查看器（任意格式）](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md): 让 Block 打开任意格式（docx/xlsx/epub/PDF/媒体），零 `main.js` 纯声明式 `contributes.file_viewers` + `getFileUrl()` Range 流 + `stages` + `host.fs.create_asset_url()`
 - [模板 05 · 零 JS 语言高亮与主题皮肤](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md): 声明式 `contributes.languages` + `grammars/*.json` 与 Ocean Paper `contributes.themes`
+- [模板 06 · 挂载点菜谱（全 21 类 contributes）](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md): 全部 21 类挂载点逐一给出最小完整可运行插件（`manifest.json` + `main.js` + 资源），支持 MCP 按键名切片读取
 
 ## L2 · 超详尽权威参考（逐字段写透）
 

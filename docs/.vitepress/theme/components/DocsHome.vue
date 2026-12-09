@@ -61,11 +61,11 @@ const content = computed(() => {
         },
         {
           id: "ai-spec",
-          title: "AI Prompt & 1+5+3 Router",
-          desc: "One compact ~4 KB self-contained prompt aligned with Block's in-app Create Plugin button, backed by 1+5+3 modular raw Markdown links.",
+          title: "AI Prompt & 1+6+3 Router",
+          desc: "One compact self-contained prompt aligned with Block's in-app Create Plugin button, backed by 1+6+3 modular raw Markdown links.",
           link: "https://docs.block.cooool.top/plugin-dev-for-ai.md",
           external: true,
-          tag: "~4 KB prompt · 1+5+3",
+          tag: "compact prompt · 1+6+3",
           icon: "ai",
         },
       ],
@@ -74,11 +74,11 @@ const content = computed(() => {
       metrics: [
         { value: "3 GiB", label: "OFF-HEAP SANDBOX CEILING" },
         { value: "16", label: "NATIVE UI CONTROLS" },
-        { value: "1+5+3", label: "MODULAR AI DOCS" },
+        { value: "1+6+3", label: "MODULAR AI DOCS" },
         { value: "TOP 100", label: "AUTO-CRAWLED STORE" },
       ],
       chaptersStrong: "Block Docs",
-      chaptersMuted: " organizes everything into 1 master map, 5 runnable templates, and 3 exhaustive references.",
+      chaptersMuted: " organizes everything into 1 master map, 6 runnable templates & recipes, and 3 exhaustive references.",
       chaptersBtn: "Open AI Router",
       chapters: [
         {
@@ -111,9 +111,9 @@ const content = computed(() => {
         },
         {
           num: "T4",
-          title: "Large File & PDF Viewer",
-          desc: "Zero-main.js declarative file_viewers with /__block_file__ Range streaming, plus stages & host.fs.create_asset_url.",
-          meta: "templates/04 · zero-copy",
+          title: "Custom File Viewer (Any Format)",
+          desc: "Open docx/xlsx/epub/PDF/media in Block tabs with zero-main.js file_viewers (/__block_file__ Range stream), plus stages.",
+          meta: "templates/04 · any format",
           link: withBase("/plugins/templates/04-large-file-viewer"),
         },
         {
@@ -122,6 +122,13 @@ const content = computed(() => {
           desc: "Zero-JS RE2 stateful syntax highlighting grammars and Ocean Paper solid/glass JSON theme skins.",
           meta: "templates/05 · zero-JS",
           link: withBase("/plugins/templates/05-language-and-theme"),
+        },
+        {
+          num: "T6",
+          title: "21 Contributes Recipes",
+          desc: "Minimal complete runnable plugins for every contributes mount point (panels, status bar, titlebar, dialogs, menubar, badges…).",
+          meta: "templates/06 · 21 recipes",
+          link: withBase("/plugins/templates/06-contributes-recipes"),
         },
         {
           num: "R1",
@@ -206,11 +213,11 @@ const content = computed(() => {
       },
       {
         id: "ai-spec",
-        title: "AI 提示词与 1+5+3 路由",
-        desc: "约 4 KB 自包含提示词（与应用商店「创建插件」同源一致），并配套 1+5+3 模块化原始 Markdown 直链。",
+        title: "AI 提示词与 1+6+3 路由",
+        desc: "精简自包含提示词（与应用商店「创建插件」同源一致），并配套 1+6+3 模块化原始 Markdown 直链。",
         link: "https://docs.block.cooool.top/zh/plugin-dev-for-ai.md",
         external: true,
-        tag: "约 4 KB 提示词 · 1+5+3",
+        tag: "精简提示词 · 1+6+3",
         icon: "ai",
       },
     ],
@@ -219,11 +226,11 @@ const content = computed(() => {
     metrics: [
       { value: "3 GiB", label: "堆外沙盒按需上限" },
       { value: "16", label: "原生声明式控件" },
-      { value: "1+5+3", label: "模块化 AI 文档体系" },
+      { value: "1+6+3", label: "模块化 AI 文档体系" },
       { value: "TOP 100", label: "免 PR 自动采集商店" },
     ],
     chaptersStrong: "Block 插件文档",
-    chaptersMuted: "，采用 1 份总控地图 + 5 份可运行模板 + 3 份权威参考的模块化体系。",
+    chaptersMuted: "，采用 1 份总控地图 + 6 份可运行模板与菜谱 + 3 份权威参考的模块化体系。",
     chaptersBtn: "查看 AI 路由规范",
     chapters: [
       {
@@ -256,9 +263,9 @@ const content = computed(() => {
       },
       {
         num: "T4",
-        title: "大文件与 PDF 自定义查看器",
-        desc: "零 main.js 纯声明式 file_viewers（/__block_file__ Range 流），以及 stages + host.fs.create_asset_url。",
-        meta: "模板 04 · 零拷贝流",
+        title: "自定义文件查看器（任意格式）",
+        desc: "让 Block 打开 docx/xlsx/epub/PDF/媒体：零 main.js 纯声明式 file_viewers（Range 流），及 stages。",
+        meta: "模板 04 · 任意格式",
         link: withBase("/zh/plugins/templates/04-large-file-viewer"),
       },
       {
@@ -267,6 +274,13 @@ const content = computed(() => {
         desc: "零子进程 RE2 有状态行分词语法扩展，以及 Ocean Paper 实心/液态玻璃主题皮肤。",
         meta: "模板 05 · 零 JS 声明式",
         link: withBase("/zh/plugins/templates/05-language-and-theme"),
+      },
+      {
+        num: "T6",
+        title: "21 类挂载点菜谱",
+        desc: "全部 21 类 contributes 挂载点逐一提供最小完整可运行插件（右侧面板、状态栏、顶栏、弹窗、菜单栏、角标…）。",
+        meta: "模板 06 · 21 类菜谱",
+        link: withBase("/zh/plugins/templates/06-contributes-recipes"),
       },
       {
         num: "R1",

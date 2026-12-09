@@ -11,12 +11,14 @@ const llmsTxt = "llms.txt";
 const zhLlmsTxt = "zh/llms.txt";
 
 const MODULAR_RAW_MD_FILES = [
+  "README.md",
   "00-architecture-and-router.md",
   "templates/01-single-file-tool.md",
   "templates/02-note-editor-ai.md",
   "templates/03-file-tree-and-open.md",
   "templates/04-large-file-viewer.md",
   "templates/05-language-and-theme.md",
+  "templates/06-contributes-recipes.md",
   "reference/host-api-reference.md",
   "reference/manifest-and-ui-schema.md",
   "reference/install-debug-and-store.md",
@@ -95,7 +97,7 @@ export default defineConfig({
       label: "English",
       lang: "en-US",
       title: "Block Docs",
-      description: "Block modular plugin developer docs: L0 architecture map, 5 runnable templates, full host.* API dictionary, UI schema, and zero-Git install guide.",
+      description: "Block modular plugin developer docs: L0 architecture map, 6 runnable templates & recipes, full host.* API dictionary, UI schema, and zero-Git install guide.",
       themeConfig: {
         siteTitle: "Block Docs",
         nav: [
@@ -115,13 +117,14 @@ export default defineConfig({
               ],
             },
             {
-              text: "L1 · Runnable Templates",
+              text: "L1 · Runnable Templates & Recipes",
               items: [
                 { text: "01 · Single-File Tool", link: "/plugins/templates/01-single-file-tool" },
                 { text: "02 · Note, Editor & AI", link: "/plugins/templates/02-note-editor-ai" },
                 { text: "03 · File Tree & Open", link: "/plugins/templates/03-file-tree-and-open" },
-                { text: "04 · Large File & PDF Viewer", link: "/plugins/templates/04-large-file-viewer" },
+                { text: "04 · Custom File Viewer (Any Format)", link: "/plugins/templates/04-large-file-viewer" },
                 { text: "05 · Language & Theme Skin", link: "/plugins/templates/05-language-and-theme" },
+                { text: "06 · Contributes Recipes (21 Mount Points)", link: "/plugins/templates/06-contributes-recipes" },
               ],
             },
             {
@@ -156,7 +159,7 @@ export default defineConfig({
       lang: "zh-CN",
       link: "/zh/",
       title: "Block 文档",
-      description: "Block 模块化插件开发文档：L0 架构总控地图、5 份零删节可运行模板、全量 host.* API 字典、UI Schema 与零 Git 安装指南。",
+      description: "Block 模块化插件开发文档：L0 架构总控地图、6 份零删节可运行模板与菜谱、全量 host.* API 字典、UI Schema 与零 Git 安装指南。",
       themeConfig: {
         siteTitle: "Block 文档",
         nav: [
@@ -176,13 +179,14 @@ export default defineConfig({
               ],
             },
             {
-              text: "L1 · 可运行场景模板",
+              text: "L1 · 可运行场景模板与菜谱",
               items: [
                 { text: "01 · 零依赖单文件工具", link: "/zh/plugins/templates/01-single-file-tool" },
                 { text: "02 · 笔记、选区与 AI", link: "/zh/plugins/templates/02-note-editor-ai" },
                 { text: "03 · 文件树与原生/外部打开", link: "/zh/plugins/templates/03-file-tree-and-open" },
-                { text: "04 · 大文件与 PDF 查看器", link: "/zh/plugins/templates/04-large-file-viewer" },
+                { text: "04 · 自定义文件查看器（任意格式）", link: "/zh/plugins/templates/04-large-file-viewer" },
                 { text: "05 · 语言高亮与主题皮肤", link: "/zh/plugins/templates/05-language-and-theme" },
+                { text: "06 · 挂载点菜谱（全 21 类）", link: "/zh/plugins/templates/06-contributes-recipes" },
               ],
             },
             {
@@ -238,7 +242,7 @@ export default defineConfig({
       // Legacy /en/* raw files
       [aiGuide, `en/${aiGuide}`],
       [llmsTxt, `en/${llmsTxt}`],
-      // Serve raw Markdown directly for all 9 modular docs (EN & ZH) so AI models can fetch .md URLs
+      // Serve raw Markdown directly for all modular docs (EN & ZH) so AI models can fetch .md URLs
       ...MODULAR_RAW_MD_FILES.flatMap((rel): Array<[string, string]> => [
         [`plugins/${rel}`, `plugins/${rel}`],
         [`zh/plugins/${rel}`, `zh/plugins/${rel}`],

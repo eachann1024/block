@@ -1,8 +1,8 @@
-# Block 插件开发 AI 路由规范（1 + 5 + 3 模块化体系 · `blockmd`）
+# Block 插件开发 AI 路由规范（1 + 6 + 3 模块化体系 · `blockmd`）
 
 > 本文由 `bun run docs:sync` 自动生成，与 [`docs/zh/plugins/`](https://github.com/eachann1024/block/tree/main/docs/zh/plugins) 及 [docs.block.cooool.top/zh/plugins/](https://docs.block.cooool.top/zh/plugins/) 保持同源同步（当前 Go AST 校验共 **82** 个 `host.*` 方法、**30** 项权限、**16** 种 `UIItem`、**21** 类 `contributes`）。英文版见 [plugin-dev-for-ai.md](https://docs.block.cooool.top/plugin-dev-for-ai.md)。
 
-为兼顾轻量模型上下文预算与超详尽权威细节，Block 文档已升级为 **L0 总控地图 + 5 份 L1 零删节场景模板 + 3 份 L2 权威参考**。先读下方 L0 地图定位唯一目标模块，再按需单跳拉取对应的原始 Markdown 链接即可，无需一次性灌入整套参考文档。
+为兼顾轻量模型上下文预算与超详尽权威细节，Block 文档采用 **L0 总控地图 + 6 份 L1 零删节场景模板与菜谱 + 3 份 L2 权威参考**。先读下方 L0 地图定挂载点、选唯一目标模块，再按需单跳拉取对应的原始 Markdown 链接即可，无需一次性灌入整套参考文档。
 
 ---
 
@@ -34,8 +34,8 @@
 
 ## 2. 内存与大文件设计
 
-- **堆外弹性内存**：OS 堆外分配（`mmap`/`VirtualAlloc`），宿主 `GOMEMLIMIT=256 MiB`，单插件按需至 **3 GiB**（守住 `>= 1 GiB` 可用物理内存线）。固定 `--stack-size 1024`；空闲 `50s` 回收，常驻 `>256 MiB` 空闲 `60s` 重建还页（开着 Stage/面板豁免）。
-- **零拷贝流**：`stdout` 单行 `128 MiB`、`state.json` `32 MiB`、`stage.open/emit` `16 MiB`、`web/` 流式直出。大文件禁 Base64 进 JS：`file_viewers` 用 `await getFileUrl()`，`stages` 用 `create_asset_url()`，后台用分片读写。
+- **堆外沙盒**：独立堆外内存按需至 **3 GiB**，不拖垮宿主（上限见 API 字典）。
+- **零拷贝流**：大文件禁 Base64 进 JS——`file_viewers` 用 `getFileUrl()`，`stages` 用 `create_asset_url()`，后台分片读写。
 
 ## 3. 能力边界与红绿灯速查表
 
@@ -47,23 +47,24 @@
 | 黄灯 | 外网 HTTP / 本机 CLI | `host.http.request`（`network`+`network_domains`）；`host.exec.run`（`system:exec`+`exec_allowlist`） |
 | **红灯** | **禁改文件树与拦截单击** | **不能**改原生树布局/排序或拦截单击（仅 `file_viewers` 接管自声明扩展名） |
 | **红灯** | **无 `plugin.change` 回调** | 表单改动走防抖 `plugin.render`（`values`），保存走 `plugin.action`（含 `autosave`） |
-| **红灯** | **菜单与设置页全由宿主托管** | **不能**改菜单样式/缩放（5 类应用内菜单无子菜单/分隔线/禁用态），**不能**自绘设置页启停开关与卸载按钮 |
+| **红灯** | **菜单与设置页全由宿主托管** | **不能**改菜单样式/缩放（5 类应用内菜单无子菜单/分隔线/禁用态），**不能**自绘设置页启停与卸载 |
 | **红灯** | **WebView 外链/WS、WASI、Shell** | **禁止**：CSP 锁 `connect-src 'self' data: blob:`；禁读宿主路径；禁 Shell/解释器与 `entry.command` |
 
-## 4. 需求 → 模块精准路由（单跳直达）
+## 4. 按用户意图直达（先定挂载点，再取文档）
 
 AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 
-| 需求 | 目标文件 |
-| --- | --- |
-| 单文件工具、表单、存储、Toast | [templates/01-single-file-tool.md](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md) |
-| 笔记读写、选区、AI 助手、保存钩子 | [templates/02-note-editor-ai.md](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md) |
-| 文件树显示非 MD、右键、原生/外部打开 | [templates/03-file-tree-and-open.md](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md) |
-| 大文件 / PDF / 媒体查看器（`file_viewers` & `stages`） | [templates/04-large-file-viewer.md](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md) |
-| 零 JS 语言高亮与 `themes` 皮肤（须 `entry`） | [templates/05-language-and-theme.md](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md) |
-| 全量 `host.*` 签名、权限、硬上限与错误码 | [reference/host-api-reference.md](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md) |
-| `manifest.json`、16 控件、21 扩展点、100 主题键、`blockView` | [reference/manifest-and-ui-schema.md](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md) |
-| 本机 MCP、`apps-dev/` 自动接管、粘贴安装与商店 | [reference/install-debug-and-store.md](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md) |
+| 用户想做什么 | 挂载点 / 关键 API | 文档 |
+| --- | --- | --- |
+| 设置页工具、表单、存储、提示 | `settings_sections` + `UIPage` + `host.storage.*` | [01](https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md) |
+| 读写笔记、选区、AI、保存钩子 | `commands`/`editor_menu`/`page_menu` + `host.notes.*`/`host.ai.complete` | [02](https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md) |
+| 文件树认非 MD、右键、内/外开 | `sidebar_menu` + `host.workspace.open_file`/`host.system.open_file` | [03](https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md) |
+| 打开任意格式(docx/xlsx/epub/PDF/媒体)或舞台 | `file_viewers` + `blockView.getFileUrl()`；`stages` + `create_asset_url()` | [04](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md) |
+| 加语法高亮或主题皮肤 | `languages`（零 JS）；`themes`（须 `entry`） | [05](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md) |
+| 右侧面板/顶栏/状态栏/左栏卡片/弹窗/菜单栏/角标/背景… | 对应 `contributes` 键名（21 类最小插件） | [06](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md)（`get_plugin_guide(键名)`） |
+| 查 `host.*` 签名、权限、上限与错误码 | 全量 `host.*` 字典 | [host-api](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md) |
+| 查 `manifest.json`、16 控件、21 扩展点、`blockView` | 清单与 UI Schema | [manifest-ui](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md) |
+| MCP 自动装、粘贴安装、排错与上架 | 安装、调试与商店 | [install-store](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md) |
 
 ## 5. 5 条零报错铁律
 
@@ -116,15 +117,16 @@ serve(async (method, params) => {
 });
 ```
 
-## 7. 全部模块化原始 Markdown 直链（1 + 5 + 3）
+## 7. 全部模块化原始 Markdown 直链（1 + 6 + 3）
 
 - 总览目录（README）：https://docs.block.cooool.top/zh/plugins/README.md
 - L0 总控地图：https://docs.block.cooool.top/zh/plugins/00-architecture-and-router.md
 - L1 模板 01（单文件工具）：https://docs.block.cooool.top/zh/plugins/templates/01-single-file-tool.md
 - L1 模板 02（笔记、选区与 AI）：https://docs.block.cooool.top/zh/plugins/templates/02-note-editor-ai.md
 - L1 模板 03（文件树与原生/外部打开）：https://docs.block.cooool.top/zh/plugins/templates/03-file-tree-and-open.md
-- L1 模板 04（大文件与 PDF 自定义查看器）：https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md
+- L1 模板 04（自定义文件查看器（任意格式））：https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md
 - L1 模板 05（零 JS 语言高亮与主题皮肤）：https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md
+- L1 模板 06（全部 21 类挂载点最小可跑菜谱）：https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
 - L2 参考 01（全量 `host.*` API 字典，82 方法）：https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md
 - L2 参考 02（清单、宽松/严格对照、16 控件、21 类 `contributes` 与 `window.blockView`）：https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md
 - L2 参考 03（本机 MCP 零手动直连、粘贴安装、调试与公开商店）：https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md

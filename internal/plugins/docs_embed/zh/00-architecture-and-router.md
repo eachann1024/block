@@ -34,8 +34,8 @@
 
 ## 2. 内存与大文件设计
 
-- **堆外弹性内存**：OS 堆外分配（`mmap`/`VirtualAlloc`），宿主 `GOMEMLIMIT=256 MiB`，单插件按需至 **3 GiB**（守住 `>= 1 GiB` 可用物理内存线）。固定 `--stack-size 1024`；空闲 `50s` 回收，常驻 `>256 MiB` 空闲 `60s` 重建还页（开着 Stage/面板豁免）。
-- **零拷贝流**：`stdout` 单行 `128 MiB`、`state.json` `32 MiB`、`stage.open/emit` `16 MiB`、`web/` 流式直出。大文件禁 Base64 进 JS：`file_viewers` 用 `await getFileUrl()`，`stages` 用 `create_asset_url()`，后台用分片读写。
+- **堆外沙盒**：独立堆外内存按需至 **3 GiB**，不拖垮宿主（上限见 API 字典）。
+- **零拷贝流**：大文件禁 Base64 进 JS——`file_viewers` 用 `getFileUrl()`，`stages` 用 `create_asset_url()`，后台分片读写。
 
 ## 3. 能力边界与红绿灯速查表
 
@@ -47,23 +47,24 @@
 | 黄灯 | 外网 HTTP / 本机 CLI | `host.http.request`（`network`+`network_domains`）；`host.exec.run`（`system:exec`+`exec_allowlist`） |
 | **红灯** | **禁改文件树与拦截单击** | **不能**改原生树布局/排序或拦截单击（仅 `file_viewers` 接管自声明扩展名） |
 | **红灯** | **无 `plugin.change` 回调** | 表单改动走防抖 `plugin.render`（`values`），保存走 `plugin.action`（含 `autosave`） |
-| **红灯** | **菜单与设置页全由宿主托管** | **不能**改菜单样式/缩放（5 类应用内菜单无子菜单/分隔线/禁用态），**不能**自绘设置页启停开关与卸载按钮 |
+| **红灯** | **菜单与设置页全由宿主托管** | **不能**改菜单样式/缩放（5 类应用内菜单无子菜单/分隔线/禁用态），**不能**自绘设置页启停与卸载 |
 | **红灯** | **WebView 外链/WS、WASI、Shell** | **禁止**：CSP 锁 `connect-src 'self' data: blob:`；禁读宿主路径；禁 Shell/解释器与 `entry.command` |
 
-## 4. 需求 → 模块精准路由（单跳直达）
+## 4. 按用户意图直达（先定挂载点，再取文档）
 
 AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 
-| 需求 | 目标文件 |
-| --- | --- |
-| 单文件工具、表单、存储、Toast | [templates/01-single-file-tool.md](templates/01-single-file-tool.md) |
-| 笔记读写、选区、AI 助手、保存钩子 | [templates/02-note-editor-ai.md](templates/02-note-editor-ai.md) |
-| 文件树显示非 MD、右键、原生/外部打开 | [templates/03-file-tree-and-open.md](templates/03-file-tree-and-open.md) |
-| 大文件 / PDF / 媒体查看器（`file_viewers` & `stages`） | [templates/04-large-file-viewer.md](templates/04-large-file-viewer.md) |
-| 零 JS 语言高亮与 `themes` 皮肤（须 `entry`） | [templates/05-language-and-theme.md](templates/05-language-and-theme.md) |
-| 全量 `host.*` 签名、权限、硬上限与错误码 | [reference/host-api-reference.md](reference/host-api-reference.md) |
-| `manifest.json`、16 控件、21 扩展点、100 主题键、`blockView` | [reference/manifest-and-ui-schema.md](reference/manifest-and-ui-schema.md) |
-| 本机 MCP、`apps-dev/` 自动接管、粘贴安装与商店 | [reference/install-debug-and-store.md](reference/install-debug-and-store.md) |
+| 用户想做什么 | 挂载点 / 关键 API | 文档 |
+| --- | --- | --- |
+| 设置页工具、表单、存储、提示 | `settings_sections` + `UIPage` + `host.storage.*` | [01](templates/01-single-file-tool.md) |
+| 读写笔记、选区、AI、保存钩子 | `commands`/`editor_menu`/`page_menu` + `host.notes.*`/`host.ai.complete` | [02](templates/02-note-editor-ai.md) |
+| 文件树认非 MD、右键、内/外开 | `sidebar_menu` + `host.workspace.open_file`/`host.system.open_file` | [03](templates/03-file-tree-and-open.md) |
+| 打开任意格式(docx/xlsx/epub/PDF/媒体)或舞台 | `file_viewers` + `blockView.getFileUrl()`；`stages` + `create_asset_url()` | [04](templates/04-large-file-viewer.md) |
+| 加语法高亮或主题皮肤 | `languages`（零 JS）；`themes`（须 `entry`） | [05](templates/05-language-and-theme.md) |
+| 右侧面板/顶栏/状态栏/左栏卡片/弹窗/菜单栏/角标/背景… | 对应 `contributes` 键名（21 类最小插件） | [06](templates/06-contributes-recipes.md)（`get_plugin_guide(键名)`） |
+| 查 `host.*` 签名、权限、上限与错误码 | 全量 `host.*` 字典 | [host-api](reference/host-api-reference.md) |
+| 查 `manifest.json`、16 控件、21 扩展点、`blockView` | 清单与 UI Schema | [manifest-ui](reference/manifest-and-ui-schema.md) |
+| MCP 自动装、粘贴安装、排错与上架 | 安装、调试与商店 | [install-store](reference/install-debug-and-store.md) |
 
 ## 5. 5 条零报错铁律
 

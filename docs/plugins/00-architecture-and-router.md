@@ -34,8 +34,8 @@ User Action (Tree/Tab/Menu/Palette/Titlebar/Settings/Menubar)
 
 ## 2. Memory & Large-File Design
 
-- **Off-heap memory**: `mmap`/`VirtualAlloc` off-heap linear memory (`GOMEMLIMIT=256 MiB`, plugin cap **3 GiB**, `>= 1 GiB` free OS RAM guard). Keep `--stack-size 1024`; idle `50s` evicts, resident `> 256 MiB` idle `60s` recycles (active Stages/panels exempt).
-- **Zero-copy streams**: `stdout` line `128 MiB`, `state.json` `32 MiB`, `stage.open/emit` `16 MiB`, `web/` streams via `http.ServeContent`. Never Base64-read large binaries into JS—use `getFileUrl()`, `create_asset_url()`, or chunked `host.fs.read/write`.
+- **Off-heap sandbox**: Up to **3 GiB** linear memory off-heap without risking host stability (limits in `reference/host-api-reference.md`).
+- **Zero-copy streams**: Never Base64-buffer large files in JS—use `await blockView.getFileUrl()` (`file_viewers`), `host.fs.create_asset_url()` (`stages`), or chunked `host.fs.read/write`.
 
 ## 3. Capability Boundaries (Traffic Light)
 
@@ -50,20 +50,21 @@ User Action (Tree/Tab/Menu/Palette/Titlebar/Settings/Menubar)
 | **Red** | **Host-owned UI & menus** | **Cannot** customize menu styles/zoom (5 in-app menus lack submenus/dividers/disabled) or draw Settings toggle/uninstall |
 | **Red** | **WebView CDN/WS, WASI I/O, shells** | **Blocked**: CSP `connect-src 'self' data: blob:`; no host path I/O in WASI; no shells/interpreters/`entry.command` |
 
-## 4. Intent → Module Router (Single Hop)
+## 4. Intent → Module Router (Pick Mount Point First)
 
 Raw Markdown base URL: `https://docs.block.cooool.top/plugins/`
 
-| Goal | Target File |
-| --- | --- |
-| Single-file tool, form, storage, toast | [templates/01-single-file-tool.md](templates/01-single-file-tool.md) |
-| Note CRUD, selection, `host.ai.complete`, save hook | [templates/02-note-editor-ai.md](templates/02-note-editor-ai.md) |
-| Non-Markdown files, context menu, native/OS open | [templates/03-file-tree-and-open.md](templates/03-file-tree-and-open.md) |
-| Large file / PDF / media viewer (`file_viewers`, `stages`) | [templates/04-large-file-viewer.md](templates/04-large-file-viewer.md) |
-| Zero-JS language grammar & `themes` (`entry` req) | [templates/05-language-and-theme.md](templates/05-language-and-theme.md) |
-| Full `host.*` APIs, perms, hard limits & errors | [reference/host-api-reference.md](reference/host-api-reference.md) |
-| `manifest.json`, 16 `UIItem`, 21 `contributes`, 100 tokens, `blockView` | [reference/manifest-and-ui-schema.md](reference/manifest-and-ui-schema.md) |
-| MCP automation, `apps-dev/`, paste install, debug & Store | [reference/install-debug-and-store.md](reference/install-debug-and-store.md) |
+| What the User Wants | Mount Point / Key API | Doc |
+| --- | --- | --- |
+| Settings tool, form, storage, toast | `settings_sections` + `UIPage` + `host.storage.*` | [templates/01](templates/01-single-file-tool.md) |
+| Read/rewrite notes, selection, AI, save hook | `commands`/`editor_menu`/`page_menu` + `host.notes.*`/`host.ai.complete` | [templates/02](templates/02-note-editor-ai.md) |
+| Non-MD files in tree, context menu, Block/OS open | `sidebar_menu` + `host.workspace.open_file`/`host.system.open_file` | [templates/03](templates/03-file-tree-and-open.md) |
+| Open any format (docx/xlsx/epub/PDF/media) or stage | `file_viewers` + `blockView.getFileUrl()`; `stages` + `create_asset_url()` | [templates/04](templates/04-large-file-viewer.md) |
+| Syntax highlighting or theme skins | `languages` (zero-JS); `themes` (`entry` req) | [templates/05](templates/05-language-and-theme.md) |
+| Right panel / titlebar / status bar / left card / dialog / menubar / badge / icon / backdrop / decorator | Matching `contributes` key (21 minimal plugins) | [templates/06](templates/06-contributes-recipes.md) (`get_plugin_guide(key)`) |
+| Look up `host.*` signatures, perms, limits, errors | Full `host.*` API dictionary | [host-api](reference/host-api-reference.md) |
+| Look up `manifest.json`, 16 `UIItem`, 21 `contributes`, `blockView` | Manifest & UI schema | [manifest-ui](reference/manifest-and-ui-schema.md) |
+| MCP auto-install, paste install, debug & Store | Install, debug & Store | [install-store](reference/install-debug-and-store.md) |
 
 ## 5. Five Zero-Error Rules for AI
 

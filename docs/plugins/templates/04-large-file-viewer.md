@@ -1,12 +1,12 @@
 <!-- ai-guide:skip-start -->
-# Template 04 · Large File & PDF Custom Viewer (Zero-Copy Streaming)
+# Template 04 · Custom File Viewer (Any Format · Zero-Copy Streaming)
 
 > [← Template 03: File Tree & Open](03-file-tree-and-open.md) · [Template 05: Language & Theme →](05-language-and-theme.md) · [Manifest & UI Schema](../reference/manifest-and-ui-schema.md)
 
 ---
 <!-- ai-guide:skip-end -->
 
-To preview multi-MB to GB-scale files (PDFs, media, spreadsheets, e-books, 3D models) inside Block, follow one golden rule: **never Base64-buffer large files in JS memory—stream them zero-copy over Block's same-origin HTTP Range protocol**.
+Follow this template whenever you want Block to open any custom file format in a tab (docx, xlsx, epub, PDF, images, audio/video, 3D models—small or multi-GB), with one golden rule: **never Base64-buffer large files in JS memory—stream them zero-copy over Block's same-origin HTTP Range protocol**.
 
 This template shows both end-to-end patterns:
 - **Pattern A (Recommended · Zero `main.js` · Zero Permissions Read-Only)**: Declarative `contributes.file_viewers` + `window.blockView.getFileUrl()` (`/__block_file__` Range stream) + `openWithDefaultApp()` / `revealInFolder()`. Once enabled, declared extensions automatically show in the file tree (even when `HideNonMarkdownFiles` is on) and sync to OS "Open With".

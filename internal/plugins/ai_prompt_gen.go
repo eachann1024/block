@@ -39,7 +39,7 @@ serve(async(m,p)=>{
 - 敏权(15)：ai:complete|editor:read|editor:write|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - 事件(3)：events:note_saved|events:system|events:workspace（storage/ui:*/system:notify/system:badge 免声明）
 - UIItem(16)：actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(21)：backdrops|block_decorators|commands|dialogs|editor_menu|file_badges|file_icons|file_viewers|ignored_dirs|languages|menubar_items|page_menu|panels|settings_sections|sidebar_menu|sidebar_sections|stages|status_items|tab_menu|themes|titlebar_buttons
+- contributes(21)：backdrops(编辑区背景)|block_decorators(特殊块装饰)|commands(命令/快捷键)|dialogs(弹窗)|editor_menu(编辑器右键)|file_badges(文件树角标)|file_icons(文件图标包)|file_viewers(打开某种格式)|ignored_dirs(隐藏目录)|languages(语法高亮)|menubar_items(系统菜单栏图标)|page_menu(页面⋯菜单)|panels(右侧面板)|settings_sections(设置页区块)|sidebar_menu(文件树右键)|sidebar_sections(左栏卡片)|stages(全屏网页舞台)|status_items(底部状态栏)|tab_menu(标签页右键)|themes(主题皮肤)|titlebar_buttons(顶栏按钮)
 - blockView(file_viewers)：await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
 - blockView(stages)：await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 
@@ -51,13 +51,11 @@ serve(async(m,p)=>{
 5. 宿主托管设置页启停开关与卸载，禁自绘。
 6. WebView 离线禁外网 CDN（资产放 web/）；大文件/PDF 走 await getFileUrl()/create_asset_url；严格 JSON，id 仅 [a-z0-9-]。
 
-## 5. 单跳文档路由
-- MCP get_plugin_guide(topic)：router|templates/01-single-file-tool|templates/02-note-editor-ai|templates/03-file-tree-and-open|templates/04-large-file-viewer|templates/05-language-and-theme|reference/host-api-reference|reference/manifest-and-ui-schema|reference/install-debug-and-store
-- 直链：
-  https://docs.block.cooool.top/zh/plugin-dev-for-ai.md
-  https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md
-  https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md
-  https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md
+## 5. 先定挂载点，再取文档
+- 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
+- 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
+- 查字典：host.*全表→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
+- 无 MCP 直链：基址 https://docs.block.cooool.top/zh/plugins/ + <topic>.md（如 .../templates/04-large-file-viewer.md）；总入口 https://docs.block.cooool.top/zh/plugin-dev-for-ai.md ；全量菜谱 https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
 
 ## 6. 最终汇报铁律（通道 ①/② 完成后）
 简体中文、零代码、大白话，总字数<=200字、每行<=50字；必写具体插件名（取 display_name）并指引去 Block 设置查看选中（settings_opened=true 写明已自动打开；待敏权确认写明请在 Block 弹窗点允许）。
@@ -87,7 +85,7 @@ serve(async(m,p)=>{
 - Sensitive(15): ai:complete|editor:read|editor:write|network|notes:path|notes:read|notes:write|system:clipboard_read|system:clipboard_write|system:dialogs|system:exec|system:fs|system:open|system:secrets|system:trash
 - Events(3): events:note_saved|events:system|events:workspace (storage/ui:*/system:notify/system:badge auto-granted)
 - UIItem(16): actions|checklist|folder|group|icon_strip|input|kv|log_list|metrics|preview|progress|secret|segmented|select|switch|treemap
-- contributes(21): backdrops|block_decorators|commands|dialogs|editor_menu|file_badges|file_icons|file_viewers|ignored_dirs|languages|menubar_items|page_menu|panels|settings_sections|sidebar_menu|sidebar_sections|stages|status_items|tab_menu|themes|titlebar_buttons
+- contributes(21): backdrops(editor background)|block_decorators(custom block decorator)|commands(commands/shortcuts)|dialogs(modal dialog)|editor_menu(editor context menu)|file_badges(file tree badge)|file_icons(file icon pack)|file_viewers(open a file format in a tab)|ignored_dirs(hidden dirs)|languages(syntax highlighting)|menubar_items(OS menubar icon)|page_menu(page ... menu)|panels(right side panel)|settings_sections(settings section)|sidebar_menu(file tree context menu)|sidebar_sections(left sidebar card)|stages(full-screen web stage)|status_items(status bar)|tab_menu(tab context menu)|themes(theme skin)|titlebar_buttons(titlebar button)
 - blockView(file_viewers): await getFileInfo()|getFileUrl()|markDirty()|openWithDefaultApp()|readBase64()|readText()|reportError()|revealInFolder()|save() · onThemeChange(fn)
 - blockView(stages): await close()|getInitState()|invoke()|reportError() · onEvent(fn)
 
@@ -99,13 +97,11 @@ serve(async(m,p)=>{
 5. Host owns enable/disable & uninstall in Settings; never draw them.
 6. Offline WebViews (no CDNs; assets in web/); large files/PDFs via await getFileUrl()/create_asset_url; strict JSON, id [a-z0-9-].
 
-## 5. Single-Hop Docs
-- MCP get_plugin_guide(topic): router|templates/01-single-file-tool|templates/02-note-editor-ai|templates/03-file-tree-and-open|templates/04-large-file-viewer|templates/05-language-and-theme|reference/host-api-reference|reference/manifest-and-ui-schema|reference/install-debug-and-store
-- Direct URLs:
-  https://docs.block.cooool.top/plugin-dev-for-ai.md
-  https://docs.block.cooool.top/plugins/reference/host-api-reference.md
-  https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md
-  https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md
+## 5. Pick Mount Point First, Then Fetch Docs
+- Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
+- Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
+- References: full host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
+- No-MCP direct URLs: base https://docs.block.cooool.top/plugins/ + <topic>.md (e.g. .../templates/04-large-file-viewer.md); router spec https://docs.block.cooool.top/plugin-dev-for-ai.md ; full recipes https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md
 
 ## 6. Final Reply Rule (Channels 1 & 2)
 Plain English, zero code, <=200 chars total, <=50 chars/line. State exact plugin name (display_name) and point to Block Settings (note if settings_opened=true, or ask user to click Allow in Block's popup when awaiting approval).

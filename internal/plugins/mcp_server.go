@@ -586,13 +586,13 @@ func mcpToolDefinitions() []map[string]any {
 	return []map[string]any{
 		{
 			"name":        "get_plugin_guide",
-			"description": "Get single-source offline Block plugin development documentation by topic and optional locale (defaults to Block's current UI locale).",
+			"description": "Get single-source offline Block plugin docs by topic, or pass any contributes mount-point key (e.g. panels, status_items, file_viewers, menubar_items) directly to fetch its minimal runnable plugin recipe.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"topic": map[string]any{
 						"type":        "string",
-						"description": "Canonical topic path (router, templates/01-single-file-tool, templates/02-note-editor-ai, templates/03-file-tree-and-open, templates/04-large-file-viewer, templates/05-language-and-theme, reference/host-api-reference, reference/manifest-and-ui-schema, reference/install-debug-and-store, README) or legacy alias (file_viewer, panel, command, host_api, manifest, install). Default: router.",
+						"description": "Any contributes key (or contributes/<key>, contributes.<key>, e.g. panels, status_items, file_viewers; panel -> panels) returns a minimal runnable plugin for that mount point. Full docs: router (overview & intent router), templates/01-single-file-tool (settings/forms/storage), templates/02-note-editor-ai (notes/selection/AI), templates/03-file-tree-and-open (file tree menu & native/OS open), templates/04-large-file-viewer (open any format like docx/xlsx/epub/PDF/media in a tab, or full-screen stages), templates/05-language-and-theme (syntax grammars & themes), templates/06-contributes-recipes (all 21 mount-point recipes), reference/host-api-reference (all host.* APIs), reference/manifest-and-ui-schema (manifest/UIItem/contributes/blockView), reference/install-debug-and-store (install/debug/store), README. Legacy aliases (file_viewer, command, host_api, manifest, install) also work. Default: router.",
 					},
 					"locale": map[string]any{
 						"type":        "string",

@@ -4,22 +4,23 @@
 
 ## Documentation Home & Entry Points
 
-- [Documentation Center (English)](https://docs.block.cooool.top/): Main English entry point and 1+5+3 modular plugin docs
+- [Documentation Center (English)](https://docs.block.cooool.top/): Main English entry point and 1+6+3 modular plugin docs
 - [文档中心首页（中文）](https://docs.block.cooool.top/zh/): Chinese documentation home
 - [Chinese llms.txt](https://docs.block.cooool.top/zh/llms.txt): Chinese index for LLMs and coding agents
 - [AI Router Spec (plugin-dev-for-ai.md)](https://docs.block.cooool.top/plugin-dev-for-ai.md): L0 master architecture map, starter skeleton, and direct raw Markdown links to all modules
 
 ## L0 · Master Map (<= 6 KB, Read First)
 
-- [00 · Architecture & Router (Web)](https://docs.block.cooool.top/plugins/00-architecture-and-router) · [Raw Markdown](https://docs.block.cooool.top/plugins/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, intent router, and 5 zero-error rules
+- [00 · Architecture & Router (Web)](https://docs.block.cooool.top/plugins/00-architecture-and-router) · [Raw Markdown](https://docs.block.cooool.top/plugins/00-architecture-and-router.md): End-to-end ASCII diagram, off-heap 3 GiB & zero-copy streaming model, traffic-light capability matrix, user-intent router, and 5 zero-error rules
 
-## L1 · Complete Runnable Scenario Templates (Zero Truncation)
+## L1 · Complete Runnable Scenario Templates & Recipes (Zero Truncation)
 
 - [Template 01 · Zero-Dependency Single-File Tool](https://docs.block.cooool.top/plugins/templates/01-single-file-tool.md): `/* @block-plugin {...} */` paste-to-install, sync/`async`, forms, storage, toast
 - [Template 02 · Note Editor & AI Assistant](https://docs.block.cooool.top/plugins/templates/02-note-editor-ai.md): Note CRUD (`expected_revision` & dirty guard), selection edit, `host.ai.complete`, save hook
 - [Template 03 · File Tree & Native/External Open](https://docs.block.cooool.top/plugins/templates/03-file-tree-and-open.md): Non-Markdown files in tree, context menus, `host.workspace.open_file`, `host.system.open_file`, paginated `host.fs.list`
-- [Template 04 · Large File & PDF Custom Viewer](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md): Zero-`main.js` declarative `contributes.file_viewers` + `getFileUrl()` Range stream + `stages` + `host.fs.create_asset_url()`
+- [Template 04 · Custom File Viewer (Any Format)](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md): Open any custom format (docx/xlsx/epub/PDF/media) in Block tabs; zero-`main.js` declarative `contributes.file_viewers` + `getFileUrl()` Range stream + `stages` + `host.fs.create_asset_url()`
 - [Template 05 · Zero-JS Language & Theme Skin](https://docs.block.cooool.top/plugins/templates/05-language-and-theme.md): Declarative `contributes.languages` + `grammars/*.json` and Ocean Paper `contributes.themes`
+- [Template 06 · Contributes Recipes (All 21 Mount Points)](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md): Minimal complete runnable plugin per `contributes` key (`manifest.json` + `main.js` + assets), sliceable by key via MCP
 
 ## L2 · Exhaustive Authoritative References
 

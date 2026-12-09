@@ -79,6 +79,6 @@ Developing and publishing community plugins **requires no PR to this main reposi
 Documentation & AI agent resources:
 
 - **Documentation Center**: [https://docs.block.cooool.top/](https://docs.block.cooool.top/)
-- **Modular Plugin Developer Guide (1+5+3)**: [https://docs.block.cooool.top/plugins/](https://docs.block.cooool.top/plugins/)
+- **Modular Plugin Developer Guide (1+6+3)**: [https://docs.block.cooool.top/plugins/](https://docs.block.cooool.top/plugins/)
 - **Self-Contained AI Spec**: [https://docs.block.cooool.top/plugin-dev-for-ai.md](https://docs.block.cooool.top/plugin-dev-for-ai.md)
 - **Agent Indexes (llms.txt)**: [docs.block.cooool.top/llms.txt](https://docs.block.cooool.top/llms.txt) · [block.cooool.top/llms.txt](https://block.cooool.top/llms.txt) · [block.cooool.top/llms-full.txt](https://block.cooool.top/llms-full.txt)
