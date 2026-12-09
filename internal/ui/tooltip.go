@@ -13,6 +13,7 @@ type TooltipPlacement uint8
 const (
 	TooltipBelow TooltipPlacement = iota
 	TooltipAbove
+	TooltipLeading
 )
 
 // TooltipTone selects the semantic color for a row's leading trigger phrase.
@@ -87,9 +88,12 @@ func styleTooltipSurface(tip, anchor ui.Element, _ theme.Palette, spec TooltipSp
 	}
 	ApplyUIFontFeatures(tip)
 	offset := MenuPx(theme.TooltipOffset)
-	if spec.Placement == TooltipAbove {
+	switch spec.Placement {
+	case TooltipAbove:
 		tip.AttachTo(anchor, ui.AnchorTop, ui.AnchorBottom).Margin(0, 0, offset, 0)
-	} else {
+	case TooltipLeading:
+		tip.AttachTo(anchor, ui.AnchorLeft, ui.AnchorRight).Margin(0, MenuPx(theme.Space16), 0, 0)
+	default:
 		tip.AttachTo(anchor, ui.AnchorBottom, ui.AnchorTop).Margin(offset, 0, 0, 0)
 	}
 }
@@ -317,16 +321,68 @@ func TooltipSplit(c *ui.Context, anchor ui.Element, primary, detail string) ui.E
 // with a title, optional monospace code identifier, primary body, and optional muted note.
 type TooltipCardSpec struct {
 	Title     string
+	TitleTone TooltipTone
 	Code      string
 	Body      string
 	Note      string
 	Placement TooltipPlacement
+	MaxWidth  float32
+}
+
+func renderTooltipCardBody(c *ui.Context, tip ui.Element, anchor ui.Element, pal theme.Palette, spec TooltipCardSpec) {
+	title := strings.TrimSpace(spec.Title)
+	code := strings.TrimSpace(spec.Code)
+	body := strings.TrimSpace(spec.Body)
+	note := strings.TrimSpace(spec.Note)
+	styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: spec.Placement})
+	width, _ := c.Size()
+	margin := MenuPx(theme.Space12)
+	maxWidth := MenuPx(340)
+	if spec.MaxWidth > 0 {
+		maxWidth = MenuPx(spec.MaxWidth)
+	}
+	if width > 2*margin {
+		maxWidth = min(maxWidth, width-2*margin)
+	}
+	tip.MaxWidth(maxWidth).Padding(MenuPx(theme.Space8), MenuPx(theme.Space12))
+	titleCol := pal.TooltipPrimaryFG()
+	switch spec.TitleTone {
+	case TooltipToneAccent:
+		titleCol = pal.TooltipAccent
+	case TooltipToneDanger:
+		titleCol = pal.TooltipDanger
+	}
+	tip.Children(func() {
+		ui.Column(c).MinWidth(0).Gap(MenuPx(theme.Space4)).Children(func() {
+			if title != "" || code != "" {
+				ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(MenuPx(theme.Space6)).Wrap().Children(func() {
+					if title != "" {
+						ui.Text(c, title).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
+							FontWeight(theme.WeightControl).TextColor(titleCol).SingleLine()
+					}
+					if code != "" {
+						ui.Text(c, code).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
+							FontWeight(theme.WeightMono).TextColor(pal.TooltipSecondaryFG()).SingleLine()
+					}
+				})
+			}
+			if body != "" {
+				ui.Text(c, body).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+					FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipPrimaryFG())
+			}
+			if note != "" {
+				noteMargin := MenuPx(theme.Space2)
+				ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
+				ui.Text(c, note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
+					FixedLineHeight(MenuPx(theme.LineMeta)).TextColor(pal.TooltipSecondaryFG())
+			}
+		})
+	})
 }
 
 // TooltipCard attaches a multi-line structured Ocean Paper tooltip card to anchor.
 func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Element {
 	title := strings.TrimSpace(spec.Title)
-	code := strings.TrimSpace(spec.Code)
 	body := strings.TrimSpace(spec.Body)
 	note := strings.TrimSpace(spec.Note)
 	if title == "" && body == "" && note == "" {
@@ -345,42 +401,29 @@ func TooltipCard(c *ui.Context, anchor ui.Element, spec TooltipCardSpec) ui.Elem
 	anchor.Description(strings.Join(a11y, " · "))
 	pal := tooltipPalette(c)
 	ui.TooltipBase(c, anchor, func(tip ui.Element) {
-		styleTooltipSurface(tip, anchor, pal, TooltipSpec{Placement: spec.Placement})
-		width, _ := c.Size()
-		margin := MenuPx(theme.Space12)
-		maxWidth := MenuPx(340)
-		if width > 2*margin {
-			maxWidth = min(maxWidth, width-2*margin)
-		}
-		tip.MaxWidth(maxWidth).Padding(MenuPx(theme.Space8), MenuPx(theme.Space12))
-		tip.Children(func() {
-			ui.Column(c).MinWidth(0).Gap(MenuPx(theme.Space4)).Children(func() {
-				if title != "" || code != "" {
-					ui.Row(c).MinWidth(0).AlignItems(ui.Center).Gap(MenuPx(theme.Space6)).Wrap().Children(func() {
-						if title != "" {
-							ui.Text(c, title).FontSize(MenuPx(theme.FontSmall)).FixedLineHeight(MenuPx(theme.LineSmall)).
-								FontWeight(theme.WeightControl).TextColor(pal.TooltipPrimaryFG()).SingleLine()
-						}
-						if code != "" {
-							ui.Text(c, code).Font("monospace").FontSize(MenuPx(theme.FontMeta)).FixedLineHeight(MenuPx(theme.LineMeta)).
-								FontWeight(theme.WeightMono).TextColor(pal.TooltipSecondaryFG()).SingleLine()
-						}
-					})
-				}
-				if body != "" {
-					ui.Text(c, body).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
-						FixedLineHeight(MenuPx(theme.LineSmall)).TextColor(pal.TooltipPrimaryFG())
-				}
-				if note != "" {
-					noteMargin := MenuPx(theme.Space2)
-					ui.Box(c).FillWidth().Height(1).Background(pal.TooltipDivider).Margin(noteMargin, 0, noteMargin, 0)
-					ui.Text(c, note).MinWidth(0).FontSize(MenuPx(theme.FontSmall)).
-						FixedLineHeight(MenuPx(theme.LineMeta)).TextColor(pal.TooltipSecondaryFG())
-				}
-			})
-		})
+		renderTooltipCardBody(c, tip, anchor, pal, spec)
 	})
 	return anchor
+}
+
+// AttachedTooltipCard renders an immediately visible Ocean Paper tooltip card
+// anchored to target inside an Overlay (used when keyboard selection in a list
+// highlights an item while input focus remains in a text field).
+func AttachedTooltipCard(c *ui.Context, key any, anchor ui.Element, spec TooltipCardSpec, probeID string) {
+	title := strings.TrimSpace(spec.Title)
+	body := strings.TrimSpace(spec.Body)
+	note := strings.TrimSpace(spec.Note)
+	if title == "" && body == "" && note == "" {
+		return
+	}
+	pal := tooltipPalette(c)
+	ui.Overlay(c, func() {
+		tip := ui.Box(c.Key(key)).PassThrough().IgnoreInput(true)
+		renderTooltipCardBody(c, tip, anchor, pal, spec)
+		if probeID != "" {
+			Probe(tip, probeID)
+		}
+	})
 }
 
 // TooltipTrigger attaches a semantic trigger+effect tooltip (Ocean blue accent or destructive red).

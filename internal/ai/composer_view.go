@@ -247,13 +247,22 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 
 	if strings.HasPrefix(token, "/") {
 		q := strings.TrimSpace(strings.TrimPrefix(token, "/"))
+		createPluginLabel := theme.Tr("/创建插件", "/create-plugin")
 		newLabel := theme.Tr("/新会话", "/new")
-		all := []pickItem{{
-			kind:  pickNewConv,
-			value: "",
-			label: newLabel,
-			hint:  theme.Tr("开启空白对话", "Start a new chat"),
-		}}
+		all := []pickItem{
+			{
+				kind:  pickCreatePlugin,
+				value: "create-plugin",
+				label: createPluginLabel,
+				hint:  theme.Tr("用 AI 生成并安装插件", "Build & install a plugin with AI"),
+			},
+			{
+				kind:  pickNewConv,
+				value: "",
+				label: newLabel,
+				hint:  theme.Tr("开启空白对话", "Start a new chat"),
+			},
+		}
 		for _, sk := range c.pickerSkills {
 			all = append(all, pickItem{
 				kind:  pickSkill,
@@ -269,10 +278,14 @@ func (c *Controller) computePickerItemsLocked(token, currentPage string) []pickI
 		for _, it := range all {
 			var primary []string
 			var secondary []string
-			if it.kind == pickNewConv {
+			switch it.kind {
+			case pickCreatePlugin:
+				primary = []string{"plugin", "create-plugin", "create", "创建插件", "插件", it.label}
+				secondary = []string{it.hint, "用 AI 生成并安装插件", "Build & install a plugin with AI"}
+			case pickNewConv:
 				primary = []string{"new", "新会话", it.label}
 				secondary = []string{it.hint, "开启空白对话", "Start a new chat"}
-			} else {
+			default:
 				primary = []string{it.value, it.label}
 				secondary = []string{it.hint}
 			}
@@ -347,7 +360,7 @@ func (c *Controller) applyPickerChoiceLocked(it pickItem, token string) (newDraf
 		if !containsString(c.draftSkills, it.value) {
 			c.draftSkills = append(c.draftSkills, it.value)
 		}
-	case pickNewConv:
+	case pickNewConv, pickCreatePlugin:
 		return "", true
 	}
 	c.pickIndex = 0
@@ -377,7 +390,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 	if winH <= 0 {
 		winH = 760
 	}
-	pickerMaxH := min(max(winH-260, 80), 200)
+	pickerMaxH := min(max(winH-260, 80), 236)
 
 	isRef := strings.HasPrefix(token, "@")
 	probeID := "ai-skill-picker"
@@ -410,7 +423,7 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 		wrap.MaxWidth(theme.AIComposerColumnMax).Margin(0, ui.Auto)
 	}
 	wrap.Children(func() {
-		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH)
+		card := ui.Column(cUI.Key(probeID)).FillWidth().MaxHeight(pickerMaxH).Padding(0, 0, theme.Space6, 0)
 		card = bui.MenuShellSurface(card)
 		type pickerNavKey struct{}
 		type pickerNavState struct {
@@ -452,40 +465,71 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				return
 			}
 
-			listH := min(bui.MenuListHeight(len(items), 36), max(pickerMaxH-32, 36))
+			listH := min(bui.MenuListHeight(len(items), 36), max(pickerMaxH-38, 36))
 			c.pickerList.Key = func(i int) any {
 				return fmt.Sprintf("%s:%d:%s", pickerRootSnap, items[i].kind, items[i].value)
 			}
+			var activeRowEl ui.Element
+			var activeItem pickItem
+			hasActiveRow := false
 			pickerListEl := ui.List(cUI.Key("ai-picker-virtual-list"), &c.pickerList, len(items), func(i int) {
 				it := items[i]
 				rowID := fmt.Sprintf("ai-pick-%d", i)
-				row := ui.ButtonBase(cUI.Key(fmt.Sprintf("ai-pick-%s:%d:%s", pickerRootSnap, it.kind, it.value))).FillWidth().Height(36).PaddingX(10).Gap(8).
+				isFeatured := it.kind == pickCreatePlugin
+				row := ui.ButtonBase(cUI.Key(fmt.Sprintf("ai-pick-%s:%d:%s", pickerRootSnap, it.kind, it.value))).FillWidth().Height(36).PaddingX(theme.Space12).Gap(theme.Space8).
 					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(it.label)
+				if it.hint != "" {
+					row.Description(it.label + " · " + it.hint)
+				}
 				isSel := !nav.pointerMode && i == selected
 				bui.RevealOnHighlight(row, isSel)
 				hovered := nav.pointerMode && row.Hovered()
 				pressed := row.Pressed()
 				ais := pal.AISurface()
-				bg := ui.Transparent
-				if isSel || pressed {
-					bg = ais.SelectedBG
-				} else if hovered {
-					bg = ais.HoverBG
-				}
+				accentFG := pal.Accent
 				type aiComposerPickerSelectionMatch struct{}
-				slide := glassShell && isSel && bui.SlidesSelection(cUI)
-				if slide {
-					row.Radius(theme.RadiusListG)
-				} else if glassShell && isSel {
-					bui.GlassListSelectedSurface(row)
-				} else {
-					bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+				slide := !isFeatured && glassShell && isSel && bui.SlidesSelection(cUI)
+				if isFeatured {
+					bg := pal.Accent.Alpha(0.10)
+					border := pal.Accent.Alpha(0.24)
+					if isSel || pressed {
+						bg = pal.Accent.Alpha(0.20)
+						border = pal.Accent.Alpha(0.46)
+					} else if hovered {
+						bg = pal.Accent.Alpha(0.15)
+						border = pal.Accent.Alpha(0.34)
+					}
 					if glassShell {
+						accentFG = pal.GlassTextColor(pal.Accent, bg.Over(pal.Glass(false).MenuBG))
+						row.Radius(theme.RadiusListG).Background(bg).Border(theme.GlassBorderWidth, border)
+					} else {
+						bui.AnimateSurfaceColors(row, bg, border, true)
+					}
+				} else {
+					bg := ui.Transparent
+					if isSel || pressed {
+						bg = ais.SelectedBG
+					} else if hovered {
+						bg = ais.HoverBG
+					}
+					if slide {
 						row.Radius(theme.RadiusListG)
+					} else if glassShell && isSel {
+						bui.GlassListSelectedSurface(row)
+					} else {
+						bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+						if glassShell {
+							row.Radius(theme.RadiusListG)
+						}
 					}
 				}
 				bui.TactileCard(row, hovered, pressed, false, false)
 				bui.Probe(row, rowID)
+				if isSel || hovered {
+					activeRowEl = row
+					activeItem = it
+					hasActiveRow = true
+				}
 				row.Children(func() {
 					if slide {
 						bui.SlidingSelectionPill(cUI, aiComposerPickerSelectionMatch{})
@@ -496,31 +540,56 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 						ic = icons.FolderIcon(it.label, false)
 					case pickPage:
 						ic = icons.FileIconOrDefault(it.value)
+					case pickNewConv:
+						ic = icons.AiPlus
+					case pickCreatePlugin:
+						ic = icons.Sparkles
 					}
 					active := isSel || hovered || pressed
-					icons.DrawAnimated(cUI, ic, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), active)
+					iconColors := pal.DuoIconColors(pal.TextSecondary)
+					iconLit := active
+					if isFeatured {
+						iconColors = pal.DuoIconColors(accentFG)
+						iconLit = true
+					}
+					icons.DrawAnimated(cUI, ic, theme.IconRow, iconColors, iconLit).Shrink(0)
 					pickQ := strings.TrimSpace(token[1:])
 					var labelMarks [][2]int
 					if pickQ != "" {
 						labelMarks = fuzzy.HighlightRanges(it.label, pickQ)
 					}
-					bui.HighlightedText(cUI, it.label, labelMarks, theme.FontBody, 0, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
+					labelColor := pal.Text
+					labelWeight := 0
+					if isFeatured {
+						labelColor = accentFG
+						labelWeight = theme.WeightControl
+					}
+					labelEl := bui.HighlightedText(cUI, it.label, labelMarks, theme.FontBody, labelWeight, labelColor, pal.SearchHighlight)
+					if it.hint == "" {
+						labelEl.Grow(1).Shrink(1).MinWidth(0)
+					} else {
+						labelEl.Shrink(0).MaxWidthPercent(65).MinWidth(0)
+					}
 					if it.hint != "" {
 						var hintMarks [][2]int
 						if pickQ != "" && len(labelMarks) == 0 {
 							hintMarks = fuzzy.HighlightRanges(it.hint, pickQ)
 						}
-						hint := bui.HighlightedText(cUI, it.hint, hintMarks, theme.FontBody, 0, pal.TextSecondary, pal.SearchHighlight).Shrink(0)
-						if glassShell {
-							hint.Shrink(1).MinWidth(0)
-						}
+						bui.HighlightedText(cUI, it.hint, hintMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
+							Grow(1).Shrink(1).Basis(0).MinWidth(0).Margin(0, 0, 0, theme.Space8).TextAlign(ui.End)
 					}
 					if it.kind == pickFolder {
-						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), active)
+						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), active).Shrink(0)
+					} else if isFeatured {
+						icons.DrawAnimated(cUI, icons.ChevronRight, theme.IconMicro, pal.DuoIconColors(accentFG), active).Shrink(0)
 					}
 				})
 				if row.Clicked() {
-					if it.kind == pickNewConv {
+					switch it.kind {
+					case pickCreatePlugin:
+						_ = c.triggerCreatePluginFromPicker(token)
+						return
+					case pickNewConv:
 						c.NewConversation()
 						return
 					}
@@ -534,8 +603,41 @@ func (c *Controller) renderPicker(cUI *ui.Context, pal theme.Palette, fullscreen
 				pickerListEl.PaddingX(theme.MenuPadding)
 			}
 			bui.AutoHideScrollbars(cUI, pickerListEl)
+
+			if !isRef && hasActiveRow && strings.TrimSpace(activeItem.hint) != "" {
+				showTooltip := true
+				if rb, lb := activeRowEl.Bounds(), pickerListEl.Bounds(); rb.H > 0 && lb.H > 0 {
+					midY := rb.Y + rb.H*0.5
+					if midY < lb.Y-1 || midY > lb.Y+lb.H+1 {
+						showTooltip = false
+					}
+				}
+				if showTooltip {
+					titleTone := bui.TooltipToneDefault
+					if activeItem.kind == pickCreatePlugin {
+						titleTone = bui.TooltipToneAccent
+					}
+					bui.AttachedTooltipCard(cUI, "ai-picker-selection-tooltip", activeRowEl, bui.TooltipCardSpec{
+						Title:     activeItem.label,
+						TitleTone: titleTone,
+						Body:      pickerTooltipBody(activeItem.hint),
+						Placement: bui.TooltipLeading,
+						MaxWidth:  280,
+					}, "ai-picker-tooltip")
+				}
+			}
 		})
 	})
+}
+
+func pickerTooltipBody(hint string) string {
+	hint = strings.TrimSpace(hint)
+	runes := []rune(hint)
+	const maxRunes = 220
+	if len(runes) <= maxRunes {
+		return hint
+	}
+	return strings.TrimRight(string(runes[:maxRunes]), " ，,。.;；") + "…"
 }
 
 func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, fullscreen bool, panelW float32, centered bool) {
@@ -734,7 +836,13 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 				case k.Key == ui.KeyTab && k.Mods == 0 && open && len(items) > 0:
 					idx := min(c.pickIndex, len(items)-1)
 					it := items[idx]
-					if it.kind == pickNewConv {
+					switch it.kind {
+					case pickCreatePlugin:
+						c.mu.Unlock()
+						next := c.triggerCreatePluginFromPicker(tok)
+						k.SetText(next)
+						return true
+					case pickNewConv:
 						c.mu.Unlock()
 						c.NewConversation()
 						k.SetText("")
@@ -754,7 +862,13 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 					if open && len(items) > 0 {
 						idx := min(c.pickIndex, len(items)-1)
 						it := items[idx]
-						if it.kind == pickNewConv {
+						switch it.kind {
+						case pickCreatePlugin:
+							c.mu.Unlock()
+							next := c.triggerCreatePluginFromPicker(tok)
+							k.SetText(next)
+							return true
+						case pickNewConv:
 							c.mu.Unlock()
 							c.NewConversation()
 							k.SetText("")

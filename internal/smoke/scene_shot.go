@@ -471,6 +471,14 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		ws.AI().SeedPluginPreview(true)
 		tt.Frame()
 		tt.Advance(120 * time.Millisecond)
+	case "ai-slash-picker":
+		ws.AI().SeedSlashPickerPreview(0)
+		tt.Frame()
+		tt.Advance(150 * time.Millisecond)
+	case "ai-slash-picker-skill":
+		ws.AI().SeedSlashPickerPreview(2)
+		tt.Frame()
+		tt.Advance(150 * time.Millisecond)
 	case "export", "export-ai":
 		if !ws.OpenExportStage() {
 			return SceneShotResult{}, fmt.Errorf("OpenExportStage returned false for scene %q", scene)

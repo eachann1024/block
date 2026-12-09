@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"block/assets"
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
@@ -81,6 +80,7 @@ const (
 	pickPage
 	pickSkill
 	pickNewConv
+	pickCreatePlugin
 )
 
 type pickItem struct {
@@ -338,7 +338,6 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 	needAnnotRefresh := ctrl.loadAllFromDisk()
 	ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 	ctrl.syncSettingsFieldsLocked()
-	ctrl.loadBuiltinSkillsLocked()
 	ctrl.messagesList.FollowEnd = true
 	if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
 		ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
@@ -2105,7 +2104,7 @@ func (c *Controller) InjectTestFiles(paths []string) {
 	c.mu.Lock()
 	c.pickerFolders = folders
 	c.pickerPages = pages
-	c.loadBuiltinSkillsLocked()
+	c.pickerSkills = nil
 	for _, sk := range skills {
 		c.upsertSkillLocked(sk)
 	}
@@ -2877,30 +2876,6 @@ func (c *Controller) readPageContentLocked(root, page string) string {
 	return body
 }
 
-func (c *Controller) loadBuiltinSkillsLocked() {
-	builtins := []struct {
-		id   string
-		file string
-		desc string
-	}{
-		{"createNoote", "createNoote.md", "在本轮确定的笔记本和目录新建页面"},
-		{"updateNote", "updateNote.md", "改写、追加或补充当前页"},
-		{"searchNotes", "searchNotes.md", "在本轮授权的笔记本内搜索并读取页面"},
-		{"chat", "chat.md", "仅解释或建议，不改笔记"},
-		{"markdown", "markdown.md", "创建或修改笔记时的 Markdown 指引"},
-	}
-	c.pickerSkills = nil
-	for _, b := range builtins {
-		content := assets.ReadSkill(b.file)
-		c.pickerSkills = append(c.pickerSkills, model.SkillSpec{
-			ID:          b.id,
-			Name:        b.id,
-			Description: b.desc,
-			Content:     content,
-		})
-	}
-}
-
 func (c *Controller) upsertSkillLocked(spec model.SkillSpec) {
 	for i := range c.pickerSkills {
 		if c.pickerSkills[i].ID == spec.ID || c.pickerSkills[i].Name == spec.Name {
@@ -3047,7 +3022,7 @@ func (c *Controller) refreshPickerIfNeeded() {
 					c.pickerCache.valid = false
 				}
 				if skillsChanged || !prevHasData {
-					c.loadBuiltinSkillsLocked()
+					c.pickerSkills = nil
 					for _, sk := range skills {
 						c.upsertSkillLocked(sk)
 					}
@@ -3073,18 +3048,157 @@ func parseSkillMarkdown(page, body string) model.SkillSpec {
 	if name == "" || name == "." {
 		name = page
 	}
-	desc := ""
-	for _, line := range strings.Split(body, "\n") {
-		trim := strings.TrimSpace(line)
-		if v, ok := strings.CutPrefix(trim, "name:"); ok {
-			if clean := strings.Trim(strings.TrimSpace(v), `"`); clean != "" {
-				name = clean
+	fmName, fmDesc := parseSkillFrontmatter(body)
+	if fmName != "" {
+		name = fmName
+	}
+	return model.SkillSpec{ID: name, Name: name, Description: fmDesc, Content: body}
+}
+
+func parseSkillFrontmatter(body string) (name, desc string) {
+	normalized := strings.TrimPrefix(body, "\uFEFF")
+	normalized = strings.ReplaceAll(normalized, "\r\n", "\n")
+	lines := strings.Split(normalized, "\n")
+
+	start := 0
+	for start < len(lines) && strings.TrimSpace(lines[start]) == "" {
+		start++
+	}
+	var fmLines []string
+	if start < len(lines) && strings.TrimSpace(lines[start]) == "---" {
+		end := -1
+		for i := start + 1; i < len(lines); i++ {
+			t := strings.TrimSpace(lines[i])
+			if t == "---" || t == "..." {
+				end = i
+				break
 			}
-		} else if v, ok := strings.CutPrefix(trim, "description:"); ok {
-			desc = strings.Trim(strings.TrimSpace(v), `"`)
+		}
+		if end > start {
+			fmLines = lines[start+1 : end]
 		}
 	}
-	return model.SkillSpec{ID: name, Name: name, Description: desc, Content: body}
+	if len(fmLines) == 0 {
+		return "", ""
+	}
+
+	for i := 0; i < len(fmLines); i++ {
+		raw := fmLines[i]
+		if len(raw) == 0 || raw[0] == ' ' || raw[0] == '\t' || strings.HasPrefix(strings.TrimSpace(raw), "#") {
+			continue
+		}
+		key, rest, ok := strings.Cut(raw, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if key != "name" && key != "description" {
+			continue
+		}
+		val, nextIdx := readYAMLFrontmatterValue(fmLines, i, strings.TrimSpace(rest))
+		i = nextIdx
+		val = collapseSkillInlineText(val)
+		switch key {
+		case "name":
+			if val != "" {
+				name = val
+			}
+		case "description":
+			desc = val
+		}
+	}
+	return name, desc
+}
+
+func readYAMLFrontmatterValue(lines []string, idx int, first string) (string, int) {
+	if isYAMLBlockScalarHeader(first) {
+		var parts []string
+		j := idx + 1
+		for j < len(lines) {
+			line := lines[j]
+			if strings.TrimSpace(line) == "" {
+				j++
+				continue
+			}
+			if line[0] != ' ' && line[0] != '\t' {
+				break
+			}
+			parts = append(parts, strings.TrimSpace(line))
+			j++
+		}
+		return strings.Join(parts, " "), j - 1
+	}
+
+	if first == "" {
+		var parts []string
+		j := idx + 1
+		for j < len(lines) {
+			line := lines[j]
+			if strings.TrimSpace(line) == "" {
+				j++
+				continue
+			}
+			if line[0] != ' ' && line[0] != '\t' {
+				break
+			}
+			parts = append(parts, strings.TrimSpace(line))
+			j++
+		}
+		return unquoteYAMLScalar(strings.Join(parts, " ")), j - 1
+	}
+
+	parts := []string{first}
+	j := idx + 1
+	for j < len(lines) {
+		line := lines[j]
+		if strings.TrimSpace(line) == "" {
+			break
+		}
+		if line[0] != ' ' && line[0] != '\t' {
+			break
+		}
+		parts = append(parts, strings.TrimSpace(line))
+		j++
+	}
+	return unquoteYAMLScalar(strings.Join(parts, " ")), j - 1
+}
+
+func isYAMLBlockScalarHeader(s string) bool {
+	if s == "" || (s[0] != '>' && s[0] != '|') {
+		return false
+	}
+	rest := s[1:]
+	for i := 0; i < len(rest); i++ {
+		ch := rest[i]
+		if ch == '-' || ch == '+' || (ch >= '1' && ch <= '9') {
+			continue
+		}
+		if ch == ' ' || ch == '\t' {
+			return strings.HasPrefix(strings.TrimSpace(rest[i:]), "#") || strings.TrimSpace(rest[i:]) == ""
+		}
+		return false
+	}
+	return true
+}
+
+func unquoteYAMLScalar(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 {
+		if s[0] == '"' && s[len(s)-1] == '"' {
+			inner := s[1 : len(s)-1]
+			inner = strings.ReplaceAll(inner, `\"`, `"`)
+			inner = strings.ReplaceAll(inner, `\\`, `\`)
+			return inner
+		}
+		if s[0] == '\'' && s[len(s)-1] == '\'' {
+			return strings.ReplaceAll(s[1:len(s)-1], "''", "'")
+		}
+	}
+	return s
+}
+
+func collapseSkillInlineText(s string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(s)), " ")
 }
 
 func firstTitleLine(s string) string {

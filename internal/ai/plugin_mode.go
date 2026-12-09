@@ -115,6 +115,14 @@ func (c *Controller) EnableAI() error {
 
 // OpenPluginCreator opens the AI panel in a fresh Plugin Workshop draft, optionally prefilled with an idea.
 func (c *Controller) OpenPluginCreator(prefillIdea string) {
+	draft := ""
+	if idea := strings.TrimSpace(prefillIdea); idea != "" {
+		draft = formatPluginIdeaDraft(idea)
+	}
+	c.openPluginCreatorWithDraft(draft)
+}
+
+func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.mu.Lock()
 	wasOpen := c.open
 	c.saveTabDraftLocked()
@@ -125,9 +133,8 @@ func (c *Controller) OpenPluginCreator(prefillIdea string) {
 	c.draftPluginMode = true
 	c.scrollToBottom = false
 	c.scrollToBottomForce = false
-	c.draftText = ""
-	if idea := strings.TrimSpace(prefillIdea); idea != "" {
-		c.draftText = formatPluginIdeaDraft(idea)
+	c.draftText = rawDraft
+	if rawDraft != "" {
 		c.composerSelectEnd = true
 	}
 	c.draftRefs = nil
@@ -151,6 +158,15 @@ func (c *Controller) OpenPluginCreator(prefillIdea string) {
 		c.refreshVisibleModelsAsync()
 	}
 	c.requestRedraw()
+}
+
+func (c *Controller) triggerCreatePluginFromPicker(token string) string {
+	c.mu.RLock()
+	draft := c.draftText
+	c.mu.RUnlock()
+	rest := strings.TrimSpace(strings.TrimSuffix(draft, token))
+	c.openPluginCreatorWithDraft(rest)
+	return rest
 }
 
 func formatPluginIdeaDraft(idea string) string {

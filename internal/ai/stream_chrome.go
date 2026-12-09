@@ -803,3 +803,44 @@ func (c *Controller) SeedPluginPreview(withResult bool) {
 	c.scrollToBottomForce = true
 	c.streamCache = nil
 }
+
+// SeedSlashPickerPreview populates the AI composer with `/` and realistic
+// workspace skills (including YAML folded block-scalar descriptions) for
+// offscreen layout inspection.
+func (c *Controller) SeedSlashPickerPreview(selectedIdx int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	c.mockResponder = true
+	c.providerCfg.Enabled = true
+	if !builtinReady(normalizeProviderConfig(c.providerCfg)) {
+		c.providerCfg = model.AIProviderConfig{
+			Enabled:  true,
+			Provider: "deepseek",
+			Protocol: model.ProtocolOpenAI,
+			BaseURL:  "https://api.deepseek.com/v1",
+			APIKey:   "preview-only-key",
+			Model:    "deepseek-chat",
+		}
+	}
+	c.open = true
+	c.currentID = 0
+	c.draftPluginMode = false
+	c.historyOpen = false
+	c.deckOpen = false
+	c.lightboxOpen = false
+	c.draftText = "/"
+	c.pickerDismissed = false
+	c.pickerInjected = true
+	c.pickerLoading = false
+	c.pickerSkills = []model.SkillSpec{
+		parseSkillMarkdown("skills/orchestration/SKILL", "---\nname: orchestration\ndescription: >-\n  分派 Orca worker 并收回结果。在独立的 Orca worker 智能体里跑任务，再把结果收回来。\n---\n# orchestration\n"),
+		parseSkillMarkdown("skills/paseo/SKILL", "---\nname: paseo\ndescription: >-\n  查阅 Paseo 用法。Paseo 参考说明，用来管理主机、项目、工作区、工作区脚本、智能体与定时任务。\n---\n# paseo\n"),
+		parseSkillMarkdown("skills/reframe/SKILL", "---\nname: reframe\ndescription: 教术语并改写需求。把描述正在构建之物的专业术语拆解清楚，再重新表述成可执行方案。\n---\n# reframe\n"),
+		parseSkillMarkdown("skills/sharpen/SKILL", "---\nname: sharpen\ndescription: 把任务做深再改写提示。让任务更深入，而不是更发散。\n---\n# sharpen\n"),
+		parseSkillMarkdown("skills/ship/SKILL", "---\nname: ship\ndescription: PR 全链路：审查远程 GitHub、GitLab 或 Gitee 的 PR、MR、Issue，依据真实远端差异识别合并风险。\n---\n# ship\n"),
+	}
+	c.pickIndex = max(selectedIdx, 0)
+	c.pickerCache.valid = false
+	c.streamCache = nil
+}
