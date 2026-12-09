@@ -115,137 +115,785 @@
 
 ---
 
-## 3. `UIPage` 与 16 种 `UIItem` 控件独立卡片
+## 3. `UIPage` 与 16 种 `UIItem` 控件
 
-### 3.1 `UIPage` 顶层字段
+- **同页 ID 唯一**：同一 `UIPage` 内，所有 `card.id`、表单控件 `item.id`、按钮 `button.id`（含 `header_actions` 与 `actions`）均须唯一。
+- **宿主全托管红线（严禁自绘）**：标题栏面包屑、Pluck Switch 启停大开关、报错横幅与「复制报错给 AI」、`⋯` 菜单（含重新加载/查看说明/应用商店/卸载）、`settings_section` 单卡同名标题自动去重、双主题与 `appZoom`（70%–130%）均由宿主自动接管；**严禁自绘启停开关、卸载按钮或 `"已就绪"`/`"已启用"` 占位词**。
+- **严格字段契约**：页面和控件只认已声明字段（商店严格模式会拒绝未知字段）。全部页面结构与 16 种 `UIItem` 控件的逐项字段见 3.3。
 
-- 同一 `UIPage` 内所有 `card.id`、表单控件 `item.id`、按钮 `button.id`（含 `header_actions` 与 `actions`）均须唯一。**宿主全托管红线（严禁自绘）**：标题栏面包屑、Pluck Switch 启停大开关、报错横幅与「复制报错给 AI」、`⋯` 菜单（含重新加载/查看说明/应用商店/卸载）、`settings_section` 单卡同名标题自动去重、双主题与 `appZoom`（70%–130%）均由宿主自动接管；**严禁自绘启停开关、卸载按钮或 `"已就绪"`/`"已启用"` 占位词**。
-- `title`（必填非空字符串，严格轨禁 Emoji）、`status`（可选短文本，闲置传 `""`）、`progress`（可选 `0`–`1` 后台静态进度）、`refresh_interval_ms`（可选 `500`–`60000` 毫秒，`0` 关闭轮询，仅正在查看 `settings_page` 时运行）、`header_actions`（可选 `UIButton[]`，**仅首个 `primary`（无则首个 `danger`）上顶栏幽灵按钮位，其余全部收进 `⋯` 菜单**）、`cards`（必填非空数组，`<= 64` 卡、全部顶层 `items` 合计 `<= 400` 项；每卡含 `id`、可选 `title`/`meta`/`badge`/`collapsible`/`default_collapsed`、非空 `items`）。
-- **通用交互属性**：
-  - **`autosave: "<action_id>"`**（需 `ui_capabilities` 含 `"form_autosave"`）：可用于 `input`、`secret`、`select`、`segmented`、`switch`、`checklist`、`folder`（含 `group.fields`）。文本失焦或停打 `800ms` 触发，其余即时触发，触发时 `plugin.action` 携带 `"trigger": "autosave"` 与整份 `values`。
-  - **`visible_when`**：任意 `UIItem`（含 `group` 与 `group.fields`）支持 `{"control_id": "...", "equals": ...}` 或 `{"control_id": "...", "in": ["a", "b"]}`（非空 `in` 优先于 `equals`，严格区分 JSON 类型）。
-  - **`layout`**：`""` | `"stacked"`（`segmented`/`folder`/`input`/`secret`）| `"full"`（仅 `segmented`，可省略 `label`）。
-  - **柔和色板键**（`metrics[].tone`、`log_list` `ratio` 条、`treemap.tiles[].color`）：`"assets"`（绿）、`"config"`（蓝）、`"notes"`（靛紫）、`"history"`（紫）、`"recovery"`（青）、`"logs"`（红）、`"ai_sessions"`（琥珀）。
-  - **按钮 `UIButton` 字段**：`id`、`label`、`variant`（`"primary"` | `"secondary"` | `"danger"` | `"link"`，`link` 需 `button_link`），可选 `icon`、`busy_label`、`success_label`、`error_label`、`retry_label`。
-  - **行首图标 `UIIcon`**（需 `"item_icons"`，用于 `switch.icon`、`kv.rows[].icon`、`icon_strip.icons[]`）：三选一——内置名 `{"name": "refresh"}`（或简写 `"refresh"`）、内联双色 `DuoIconSpec` 对象、或胶囊 `{"chip": "统一发送", "dot": true}`（`chip <= 16` 字）；均可附加 `tooltip`。
+### 3.3 逐项字典（自动生成）
 
-### 3.2 16 种 `UIItem` 控件逐个卡片
+<!-- ui-reference:start -->
+> 由 `bun run docs:sync` 从 Go 类型生成，请勿手改。可用下面任一名字（如 `UIPage`、`segmented`）调 MCP `get_plugin_guide` 只取一条。
 
-#### 1. `segmented`（分段切换 · 2–3 项）
-- **`values` 类型**：`string`（须命中 `options[].value`）
-- **字段**：`id`（必填）、`label`（`layout != "full"` 时必填）、`value`（必填）、`options`（`>= 2` 项：`value`、`label`，需 `segmented_status` 时可选 `tone`/`tooltip`/`channel`）、可选 `layout`/`autosave`/`visible_when`
+### 页面结构
+
+#### `UIPage`
+
+插件页面（settings_page / settings_section / 面板 / 弹窗等）的根对象。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | 非空；严格模式禁 Emoji。 |
+| `status` | `string` |  | 短状态文本，闲置传 ""，不要写“已就绪”这类占位词。 |
+| `progress` | `number` |  | 0–1 后台静态进度。 |
+| `refresh_interval_ms` | `number` |  | 500–60000，0 关闭；只在正在查看 settings_page 时轮询。 |
+| `header_actions` | `UIButton[]` |  | 只有第一个 primary（没有就第一个 danger）显示在顶栏，其余收进 ⋯ 菜单。 |
+| `cards` | `UICard[]` | ✓ | 非空，最多 64 张卡，全部顶层 items 合计最多 400 项。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+- 同一页面内，所有 card.id、表单控件 item.id 和按钮 button.id（含 header_actions 与 actions）都必须唯一。
+- 宿主全托管顶栏面包屑、启停开关、报错横幅与「复制报错给 AI」、⋯ 菜单、主题与缩放，严禁自绘启停开关或卸载按钮。
+- 柔和色板键（用于 metrics[].tone、log_list 状态点/占比条、treemap.tiles[].color）："assets"（绿）、"config"（蓝）、"notes"（靛紫）、"history"（紫）、"recovery"（青）、"logs"（红）、"ai_sessions"（琥珀）。
+
+#### `UICard`
+
+页面中的一张分组卡片。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 页面内唯一；本地开发宽松模式下为空会自动补默认 ID。 |
+| `title` | `string` |  | 卡片标题；严格模式禁 Emoji。settings_section 单卡同名标题会自动去重隐藏。 |
+| `meta` | `string` |  | 卡片右上角简短说明文本。 |
+| `badge` | `string` |  | 卡片右上角胶囊标签。 |
+| `collapsible` | `boolean` |  | 为 true 时允许折叠；需 ui_capabilities 含 "card_collapse"。 |
+| `default_collapsed` | `boolean` |  | 配合 collapsible: true 使用，初始收起卡片。 |
+| `items` | `UIItem[]` | ✓ | 至少 1 项；若所有子项都被 visible_when 隐藏，整张卡片会自动隐藏。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIButton`
+
+顶栏或卡片内的操作按钮，点击触发 plugin.action。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 动作 ID，整页按钮唯一，回调时作为 action_id 传入。 |
+| `label` | `string` | ✓ | 按钮文字；严格模式禁 Emoji。 |
+| `variant` | `"primary" \| "secondary" \| "danger" \| "link"` | ✓ | 严格模式必填（本地宽松模式缺省为 "secondary"）；"link" 需 ui_capabilities 含 "button_link"。 |
+| `busy_label` | `string` |  | 执行中替换显示的文案；严格模式禁 Emoji。 |
+| `success_label` | `string` |  | 成功后短暂显示的文案；严格模式禁 Emoji。 |
+| `error_label` | `string` |  | 失败时顶栏错误胶囊显示的短文案；严格模式禁 Emoji。 |
+| `retry_label` | `string` |  | 失败时顶栏重试按钮的文案；严格模式禁 Emoji。 |
+| `icon` | `UIIcon \| string` |  | 按钮前导图标（内置名简写或 UIIcon 对象）；需 ui_capabilities 含 "item_icons"。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIOption`
+
+segmented、select 或 checklist 的单个选项。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `value` | `string` | ✓ | 非空提交值；checklist 内不可重复。 |
+| `label` | `string` | ✓ | 非空显示文案（允许动态用户文本）。 |
+| `detail` | `string` |  | 右侧等宽说明（如路径）；仅 checklist 渲染。 |
+| `badge` | `string` |  | 行内小标签；仅 checklist 渲染，严格模式禁 Emoji。 |
+| `tooltip` | `string` |  | 悬停提示；segmented、checklist 渲染。 |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error"` |  | 分段选项状态点色调；仅 segmented 渲染（需 "segmented_status"）。 |
+| `channel` | `string` |  | 仅 segmented 允许（select 拒绝）；^[a-z0-9_-]{1,64}$，绑定同通道 host.action.progress（需 "segmented_status"）。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIKVRow`
+
+kv 控件的一行只读键值对。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `label` | `string` | ✓ | 键名；严格模式禁 Emoji。 |
+| `value` | `string` | ✓ | 值文本，非空（允许动态用户文本）。 |
+| `tooltip` | `string` |  | 悬停完整提示；需 ui_capabilities 含 "kv_tooltip"。 |
+| `icon` | `UIIcon \| string` |  | 行首图标（内置名简写或 UIIcon 对象）；需 ui_capabilities 含 "item_icons"。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIIcon`
+
+UI 控件图标，支持内置名（含字符串简写）、内联双色矢量或胶囊圆点三种互斥形式。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `name` | `string` |  | 宿主内置图标名（小写字母、数字或 '-'，≤ 64 字符）；也可直接写纯字符串如 "refresh"。 |
+| `view_box` | `"" \| "0 0 24 24"` |  | 内联矢量画布，使用路径形式时必须为 "0 0 24 24"。 |
+| `fill_paths` | `string[]` |  | 内联矢量填充层 SVG path d 列表。 |
+| `stroke_paths` | `string[]` |  | 内联矢量描边层 SVG path d 列表；路径形式至少 1 条。 |
+| `accent_paths` | `string[]` |  | 内联矢量强调描边层 SVG path d 列表（不含 DuoIconSpec 的 accent_fill_paths）。 |
+| `tooltip` | `string` |  | 悬停提示，三种形式均可附加。 |
+| `chip` | `string` |  | 胶囊文字，≤ 16 字符且严格模式禁 Emoji；仅在 icon_strip 中绘制文字。 |
+| `dot` | `boolean` |  | 在胶囊或图标位画强调圆点。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+- name、内联路径（view_box/fill_paths/stroke_paths/accent_paths）、chip/dot 三者互斥，不可混用。
+- 内联矢量合计最多 16 条路径、≤ 4096 字节，每条最多 256 个绘图段且须以 M/m 开头。
+- 用于 UIButton.icon、switch.icon、kv.rows[].icon 和 icon_strip.icons[]；需 ui_capabilities 含 "item_icons"。
+
+#### `UIMetric`
+
+metrics 宫格或 treemap.summary 中的单个数字指标。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `label` | `string` | ✓ | 指标名；严格模式禁 Emoji。 |
+| `value` | `string` | ✓ | 指标值，非空（等宽字体展示）。 |
+| `tone` | `"" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | 可选柔和色板键（仅 metrics 控件生效，treemap.summary.metrics 忽略）；需 "metric_tone"。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UITreemapSummary`
+
+treemap 顶部的总量摘要区。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `total_label` | `string` |  | 总量标题；严格模式禁 Emoji。 |
+| `total_value` | `string` | ✓ | 总量显示文案（如 "15 MB"），非空。 |
+| `sub_text` | `string` |  | 副说明文案。 |
+| `metrics` | `UIMetric[]` |  | 附带小指标列表（仅显示 label 和 value）。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UITreemapEntry`
+
+点击 treemap 某个图块后展开的单条明细。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `name` | `string` | ✓ | 条目名称，非空。 |
+| `path` | `string` |  | 可选路径说明。 |
+| `bytes` | `number` |  | 无符号整数字节数。 |
+| `count` | `number` |  | 可选子项数量。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UITreemapTile`
+
+treemap 中的一个面积图块。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 图块 ID，同图内唯一；省略 color 时也会用它查色板。 |
+| `label` | `string` | ✓ | 图块标题；严格模式禁 Emoji。 |
+| `detail` | `string` |  | 补充说明；严格模式禁 Emoji。 |
+| `bytes` | `number` |  | 无符号整数字节数，决定图块面积占比。 |
+| `file_count` | `number` |  | 可选文件数。 |
+| `color` | `"" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | 柔和色板键；省略时按 id 匹配，未命中用默认色。 |
+| `entries` | `UITreemapEntry[]` |  | 选中此图块时下方展示的明细列表。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UILogEntry`
+
+log_list 的单行记录（支持普通列表、占比条、缩略图、点击动作或时间轴节点/区间）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | 主标题，非空。 |
+| `sub_text` | `string` |  | 副标题或补充说明。 |
+| `time` | `string` |  | 时间文本；双栏映射模式（全行 status="→"）下显示在右栏。 |
+| `status` | `string` |  | 状态短文本；list 模式下全行传 "→" 且无可用 copy_text 时切为双栏映射并隐藏缩略图。 |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | 状态点支持语义色和柔和色板；ratio 占比条仅认柔和色板；timeline 下 danger/error/warning/warn 画空心点。 |
+| `ratio` | `number` |  | 仅 list 模式生效；> 0 时画背景占比条（钳制 0.04–1.0）并隐藏状态点。 |
+| `tooltip` | `string` |  | 悬停提示；启用 copy_text 且留空时默认提示 copy_text。 |
+| `action_id` | `string` |  | ≤ 128 字节，非空白，严格模式禁 Emoji；需 "log_actions"。点击触发 plugin.action（list 下若同行有 copy_text 则优先复制；timeline 仅 event 行生效）。 |
+| `copy_text` | `string` |  | ≤ 16 KiB 合法 UTF-8；仅 list 模式生效；需清单声明 system:clipboard_write，点击复制。 |
+| `media_url` | `string` |  | ≤ 16 KiB 合法 UTF-8；仅 list 模式生效；需 "log_media"。仅支持无 userinfo 的 http/https，图片 ≤ 10 MiB 且 ≤ 8M 像素，SVG ≤ 1 MiB，全局缓存 64 项 / 96M 像素。 |
+| `file_name` | `string` |  | ≤ 512 字节合法 UTF-8；仅 list 模式生效；用于推断文件图标及缩略图放大标题。 |
+| `kind` | `"" \| "event" \| "span"` |  | 仅 timeline 模式生效；默认 "event"，"span" 为虚线可折叠区间。 |
+| `badge` | `string` |  | 仅 timeline 的 span 行显示，左侧胶囊标签。 |
+| `span` | `string` |  | 仅 timeline 的 span 行显示，右侧时间跨度（如 "16:09 → 16:53"）。 |
+| `tags` | `string[]` |  | 仅 timeline 的 event 行显示；最多 24 条，每条非空。 |
+| `details` | `string[]` |  | 仅 timeline 的 span 行显示；最多 64 条，每条非空，点击展开。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIPreviewCard`
+
+preview（variant: "cards"）中的单张子卡片。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `badge` | `string` |  | 顶部小标签；严格模式禁 Emoji。 |
+| `title` | `string` | ✓ | 卡片标题，非空。 |
+| `body` | `string` |  | 卡片正文，最多渲染前 5 个非空行。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIPreview`
+
+preview 控件的配置对象，支持文章、多卡、前后对比和计划列表四种形态。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `variant` | `"" \| "article" \| "cards" \| "diff" \| "plan"` |  | 渲染形态，留空默认 "plan"。 |
+| `palette` | `"" \| "ocean" \| "paper" \| "ink" \| "warm"` |  | 预设色板，默认 "ocean"；暗色模式下仅 plan 形态会把 paper/warm 退化为宿主 Card 表面。 |
+| `badge` | `string` |  | 右上角胶囊标签；严格模式禁 Emoji。 |
+| `title` | `string` | ✓ | 预览标题，非空。 |
+| `subtitle` | `string` |  | 等宽副标题（如目标输出路径）。 |
+| `before` | `string` |  | 仅 diff 形态使用，最多 6 个非空行。 |
+| `after` | `string` |  | 仅 diff 形态使用，最多 6 个非空行。 |
+| `body` | `string` |  | 正文内容；article 最多 14 行（支持 # / ## / > / [tag] ），plan 最多 10 行，diff 最多 6 行。 |
+| `cards` | `UIPreviewCard[]` |  | 仅 cards 形态使用（最多 3 列，宽 < 820px 时 2 列）；为空时退化按 article 渲染。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `UIVisibleWhen`
+
+根据同页另一表单控件的当前值控制控件显隐。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `control_id` | `string` | ✓ | 监听的表单控件 id；该 id 不在当前 values 中时隐藏。 |
+| `equals` | `string \| boolean \| number` |  | 与 in 至少填一个；bool 和 string 按严格 JSON 类型比对。 |
+| `in` | `string[]` |  | 与 equals 至少填一个；非空时优先于 equals，按字符串匹配。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+#### `DuoIconSpec`
+
+24×24 Ocean Paper 双色矢量图标，用于 manifest.icon、contributes 与宿主方法参数。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `view_box` | `"0 0 24 24"` | ✓ | 固定 "0 0 24 24"。 |
+| `fill_paths` | `string[]` |  | 底层填充 SVG path d 列表（menubar_items 不绘制此层）。 |
+| `stroke_paths` | `string[]` | ✓ | 描边 SVG path d 列表，至少 1 条。 |
+| `accent_paths` | `string[]` |  | 强调描边 SVG path d 列表。 |
+| `accent_fill_paths` | `string[]` |  | 强调填充 SVG path d 列表（仅 DuoIconSpec 支持，UIIcon 无此字段）。 |
+
+只认上表字段，其他字段在商店严格模式下会被拒绝。
+
+- 四层合计最多 16 条路径、总路径文本 ≤ 4096 字节，每条路径最多 256 个绘图段且须以 M/m 开头。
+
+### 控件（按 `kind` 区分的 `UIItem`）
+
+#### `segmented`
+
+分段单选切换（建议 2–3 项）。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"segmented"` | ✓ |  |
+| `id` | `string` | ✓ | 页面内唯一表单控件 ID。 |
+| `label` | `string` |  | layout 不是 "full" 时必填；严格模式禁 Emoji。 |
+| `value` | `string` | ✓ | 必须等于某个 options[].value。 |
+| `options` | `UIOption[]` | ✓ | 至少 2 项（建议 2–3 项）；支持 tone/tooltip/channel（需 "segmented_status"）。 |
+| `layout` | `"" \| "stacked" \| "full"` |  | "full" 铺满整行且可省 label；需 "form_layout"。 |
+| `autosave` | `string` |  | 动作 ID；切换后立即触发 plugin.action（trigger: "autosave"）；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "segmented", "id": "protocol", "label": "存储目标", "value": "webdav", "options": [{ "value": "local", "label": "本地" }, { "value": "webdav", "label": "WebDAV", "tone": "success" }] }
+{
+  "kind": "segmented",
+  "id": "protocol",
+  "label": "存储目标",
+  "value": "webdav",
+  "options": [
+    {
+      "value": "local",
+      "label": "本地"
+    },
+    {
+      "value": "webdav",
+      "label": "WebDAV",
+      "tone": "success"
+    }
+  ]
+}
 ```
 
-#### 2. `select`（下拉选单）
-- **`values` 类型**：`string`（须命中 `options[].value`）
-- **字段**：`id`、`label`、`value`、`options`（`>= 1` 项：`value`、`label`），可选 `placeholder`/`autosave`/`visible_when`
+#### `select`
+
+下拉单选菜单。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"select"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | 严格模式禁 Emoji。 |
+| `value` | `string` | ✓ | 必须等于某个 options[].value。 |
+| `options` | `UIOption[]` | ✓ | 至少 1 项；仅渲染 value/label，禁止填 channel。 |
+| `placeholder` | `string` |  | 未选中时的占位文案。 |
+| `autosave` | `string` |  | 动作 ID；选择后立即触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "select", "id": "format", "label": "导出格式", "value": "pdf", "options": [{ "value": "pdf", "label": "PDF" }, { "value": "html", "label": "HTML" }] }
+{
+  "kind": "select",
+  "id": "format",
+  "label": "导出格式",
+  "value": "pdf",
+  "options": [
+    {
+      "value": "pdf",
+      "label": "PDF"
+    },
+    {
+      "value": "html",
+      "label": "HTML"
+    }
+  ]
+}
 ```
 
-#### 3. `input`（单行文本输入）
-- **`values` 类型**：`string`
-- **字段**：`id`、`label`、`value`，可选 `placeholder`/`layout`（`""`|`"stacked"`）/`autosave`/`visible_when`
+#### `input`
+
+单行文本输入框。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"input"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | 严格模式禁 Emoji。 |
+| `value` | `string` | ✓ |  |
+| `placeholder` | `string` |  | 严格模式禁 Emoji。 |
+| `layout` | `"" \| "stacked"` |  | 设为 "stacked" 改为上下排布；需 "form_layout"。 |
+| `autosave` | `string` |  | 动作 ID；失焦或停打 800ms 后触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "input", "id": "endpoint", "label": "服务器地址", "value": "", "placeholder": "https://dav.example.com", "autosave": "save" }
+{
+  "kind": "input",
+  "id": "endpoint",
+  "label": "服务器地址",
+  "value": "",
+  "placeholder": "https://dav.example.com",
+  "autosave": "save"
+}
 ```
 
-#### 4. `folder`（本地目录 / 文件选择器）
-- **`values` 类型**：`string`（本机绝对路径或 `""`；选中后自动登记 `system:fs` 授权）
-- **字段**：`id`、`label`、`value`，可选 `layout`/`accept_extensions`（如 `[".zip", ".pdf"]`，需 `file_picker`，仅为系统框过滤提示，处理前须自行校验类型）/`autosave`/`visible_when`
+#### `folder`
+
+本地文件夹（可选文件）路径选择器。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"folder"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | 严格模式禁 Emoji。 |
+| `value` | `string` | ✓ | 本机绝对路径或 ""。 |
+| `layout` | `"" \| "stacked"` |  | 设为 "stacked" 展示完整路径条；需 "form_layout"。 |
+| `accept_extensions` | `string[]` |  | 非空时额外显示文件选择按钮（如 [".zip", ".pdf"]）；需 "file_picker"。仅为弹窗过滤提示，插件仍须自行校验文件类型。 |
+| `autosave` | `string` |  | 动作 ID；选完路径立即触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 用户选中的目录或文件会自动登记该路径的 system:fs 读写授权。
+
 ```json
-{ "kind": "folder", "id": "source", "label": "导入目录或压缩包", "layout": "stacked", "value": "", "accept_extensions": [".zip"] }
+{
+  "kind": "folder",
+  "id": "source",
+  "label": "导入目录或压缩包",
+  "layout": "stacked",
+  "value": "",
+  "accept_extensions": [
+    ".zip"
+  ]
+}
 ```
 
-#### 5. `secret`（密码 / 凭据输入框）
-- **`values` 类型**：`string`（宿主自动掩码并支持显示/隐藏）
-- **字段**：同 `input`
+#### `secret`
+
+带显示/隐藏切换的密码或令牌输入框。
+
+提交值类型：`string`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"secret"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | 严格模式禁 Emoji。 |
+| `value` | `string` | ✓ |  |
+| `placeholder` | `string` |  | 严格模式禁 Emoji。 |
+| `layout` | `"" \| "stacked"` |  | 设为 "stacked" 改为上下排布；需 "form_layout"。 |
+| `autosave` | `string` |  | 动作 ID；失焦或停打 800ms 后触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "secret", "id": "api_key", "label": "访问令牌", "value": "", "placeholder": "sk-..." }
+{
+  "kind": "secret",
+  "id": "api_key",
+  "label": "访问令牌",
+  "value": "",
+  "placeholder": "sk-..."
+}
 ```
 
-#### 6. `switch`（Pluck Switch 布尔开关）
-- **`values` 类型**：`boolean`
-- **字段**：`id`、`label`、`value`，可选 `icon`（`UIIcon`）/`autosave`/`visible_when`
+#### `switch`
+
+Ocean Paper Pluck Switch 布尔开关。
+
+提交值类型：`boolean`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"switch"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | 严格模式禁 Emoji。 |
+| `value` | `boolean` | ✓ | 严格模式须为布尔值（本地宽松模式兼容 "true"/"false"）。 |
+| `icon` | `UIIcon \| string` |  | 行首图标；需 ui_capabilities 含 "item_icons"。 |
+| `autosave` | `string` |  | 动作 ID；拨动开关立即触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 仅用于插件内部功能开关；不要自绘整个插件的启停大开关（由宿主顶栏全托管）。
+
 ```json
-{ "kind": "switch", "id": "auto_sync", "label": "保存后自动同步", "value": true }
+{
+  "kind": "switch",
+  "id": "auto_sync",
+  "label": "保存后自动同步",
+  "value": true
+}
 ```
 
-#### 7. `actions`（卡片内操作按钮行）
-- **`values` 类型**：无（点击触发 `plugin.action`，携带 `action_id: button.id`）
-- **字段**：`buttons`（非空 `UIButton[]`），可选 `visible_when`
+#### `checklist`
+
+多选勾选列表或可添加/移除目录的文件夹列表。
+
+提交值类型：`string[]` · 需要能力键：`checklist`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"checklist"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` |  | 可选；省略且卡片仅有此一项时，全选/+ 按钮会合并进卡片顶栏。严格模式禁 Emoji。 |
+| `value` | `string[]` |  | 已勾选的 options[].value 数组（省略或 null 按 [] 处理）。 |
+| `options` | `UIOption[]` |  | 选项列表（value 不可重复）；支持 label/detail/badge/tooltip，为空时展示 empty_text。 |
+| `empty_text` | `string` |  | 空列表占位文案；严格模式禁 Emoji。 |
+| `add_folder` | `boolean` |  | 为 true 时改为目录添加/移除模式（右上角 + 选目录并自动授权）；需 "checklist_add_folder"。 |
+| `autosave` | `string` |  | 动作 ID；勾选或增删后立即触发自动保存；需 "form_autosave"。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 只在卡片顶层可用，严禁放进 group.fields。
+
 ```json
-{ "kind": "actions", "buttons": [{ "id": "save", "label": "保存", "variant": "primary" }, { "id": "help", "label": "说明", "variant": "link" }] }
+{
+  "kind": "checklist",
+  "id": "folders",
+  "add_folder": true,
+  "value": [
+    "/Users/name/Work"
+  ],
+  "empty_text": "点击 + 添加文件夹",
+  "options": [
+    {
+      "value": "/Users/name/Work",
+      "label": "Work",
+      "detail": "~/Work"
+    }
+  ]
+}
 ```
 
-#### 8. `metrics`（1–4 列数据指标宫格）
-- **`values` 类型**：无（只读展示）
-- **字段**：`metrics`（非空数组：必填 `label`、`value`，可选柔和色板 `tone`），可选 `visible_when`
+#### `group`
+
+把多个表单控件并排放在同一行，各子项独立写入 values[field.id]。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"group"` | ✓ |  |
+| `fields` | `UIItem[]` | ✓ | 至少 2 项；只允许 input、secret、segmented、select、folder、switch。子项未设 layout 时默认 "stacked"（switch 保持横排）。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 不可嵌套 group，也不可放入 checklist、actions 或任何展示类控件。
+
 ```json
-{ "kind": "metrics", "metrics": [{ "label": "笔记", "value": "128", "tone": "notes" }, { "label": "附件", "value": "14.2 MB", "tone": "assets" }] }
+{
+  "kind": "group",
+  "fields": [
+    {
+      "kind": "input",
+      "id": "host",
+      "label": "主机",
+      "value": ""
+    },
+    {
+      "kind": "input",
+      "id": "port",
+      "label": "端口",
+      "value": "8080"
+    }
+  ]
+}
 ```
 
-#### 9. `kv`（只读状态键值行）
-- **`values` 类型**：无（只读展示）
-- **字段**：`rows`（非空数组：必填 `label`、`value`，可选 `tooltip`、`icon`），可选 `visible_when`
+#### `actions`
+
+卡片底部的操作按钮行（点击触发 plugin.action）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"actions"` | ✓ |  |
+| `buttons` | `UIButton[]` | ✓ | 至少 1 个按钮。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 只在卡片顶层可用，不可放进 group.fields。
+
 ```json
-{ "kind": "kv", "rows": [{ "label": "当前笔记本", "value": "工作区", "tooltip": "/Users/name/Notes/Work" }] }
+{
+  "kind": "actions",
+  "buttons": [
+    {
+      "id": "save",
+      "label": "保存",
+      "variant": "primary"
+    },
+    {
+      "id": "help",
+      "label": "说明",
+      "variant": "link"
+    }
+  ]
+}
 ```
 
-#### 10. `preview`（实时视觉预览卡）
-- **`values` 类型**：无（只读展示）
-- **字段与截断上限**：必填 `preview` 对象——`variant`（`"article"` | `"cards"` | `"diff"` | `"plan"` 默认）、`palette`（`"ocean"` 默认 | `"paper"` | `"ink"` | `"warm"`，暗色模式 `paper`/`warm` 自动退化为 `Card`）、必填 `title`、可选 `badge`/`subtitle`/`body`/`before`/`after`/`cards[]`（`badge`/`title`/`body`）。**行数硬截断**：`article` 最多 **14** 非空行；`cards` 最多 3 列（`< 820px` 2 列）每卡 `body` 最多 **5** 行；`diff` 的 `before`/`after`/`body` 各最多 **6** 行；`plan` 最多 **10** 行。
+#### `kv`
+
+只读键值对状态行。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"kv"` | ✓ |  |
+| `rows` | `UIKVRow[]` | ✓ | 至少 1 行。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "preview", "preview": { "variant": "article", "palette": "paper", "title": "导出预览", "badge": "HTML", "body": "# 标题\n> 正文摘要" } }
+{
+  "kind": "kv",
+  "rows": [
+    {
+      "label": "当前笔记本",
+      "value": "工作区",
+      "tooltip": "/Users/name/Notes/Work"
+    }
+  ]
+}
 ```
 
-#### 11. `log_list`（运行记录 / 占比 / 可点击列表 / 垂直时间轴）
-- **`values` 类型**：无（条目带 `action_id` 时点击触发 `plugin.action`）
-- **字段与媒体上限**：`empty_text`（严格轨必填非空，本地轨默认 `""`）、可选 `label`、`variant`（`"list"` 默认 | `"timeline"` 需 `log_timeline`）、`entries[]`：
-  - 每项必填 `title`，可选 `sub_text`、`status`（全行均传 `"→"` 切双栏映射样式）、`time`、`tone`（状态点支持语义色与柔和色板；`ratio` 条仅柔和色板）、`ratio`（渲染钳制 `0.04`–`1.0`）、`tooltip`、`action_id`（`<= 128` 字符，需 `log_actions`）、`media_url`（`<= 16 KiB`，**仅支持 `http://`/`https://` 无 userinfo**，图片 `<= 10 MiB` 且 `<= 8M` 像素，SVG `<= 1 MiB`，总缓存 64 项 / `96M` 像素）、`copy_text`（`<= 16 KiB`，需 `system:clipboard_write`）、`file_name`（`<= 512 B`）；
-  - 时间轴模式另支持 `kind`（`"event"` | `"span"`）、`badge`、`span`、`tags`（`<= 24`）、`details`（`<= 64`，点击展开）。
+#### `metrics`
+
+1–4 列数据指标宫格（窄屏 < 760px 自动折为 2 列）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"metrics"` | ✓ |  |
+| `metrics` | `UIMetric[]` | ✓ | 至少 1 项。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "log_list", "empty_text": "暂无记录", "entries": [{ "title": "welcome.md", "sub_text": "Work", "time": "14:20", "status": "成功", "tone": "success", "action_id": "open_0" }] }
+{
+  "kind": "metrics",
+  "metrics": [
+    {
+      "label": "笔记",
+      "value": "128",
+      "tone": "notes"
+    },
+    {
+      "label": "附件",
+      "value": "14.2 MB",
+      "tone": "assets"
+    }
+  ]
+}
 ```
 
-#### 12. `checklist`（多选勾选列表 / 添加文件夹列表 · 仅卡片顶层，禁入 `group`）
-- **`values` 类型**：`string[]`（**严禁放入 `group`**；选中行仅靠左蓝框表示，不铺灰底）
-- **字段**：`id`（必填）、`value`（`string[]`）、`options`（`value` 唯一、`label`、可选 `detail`/`badge`/`tooltip`）、可选 `label`/`empty_text`/`add_folder`（`bool`，需 `checklist_add_folder`，提供右上角 `+` 弹窗选目录并自动登记笔记本，每行带移除按钮）/`autosave`/`visible_when`
+#### `treemap`
+
+Bento 空间占比分布图，支持点击图块查看明细。
+
+需要能力键：`treemap`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"treemap"` | ✓ |  |
+| `id` | `string` |  | 同页有多个 treemap 时请填不同 id，用来隔离选中态。 |
+| `summary` | `UITreemapSummary` |  | 顶部总量摘要区。 |
+| `tiles` | `UITreemapTile[]` | ✓ | 至少 1 个图块，id 不可重复。 |
+| `total_bytes` | `number` |  | 无符号整数总字节数；为 0 或省略时按 tiles[].bytes 自动求和。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "checklist", "id": "folders", "add_folder": true, "value": ["/Users/name/Work"], "empty_text": "点击 + 添加文件夹", "options": [{ "value": "/Users/name/Work", "label": "Work", "detail": "~/Work" }] }
+{
+  "kind": "treemap",
+  "id": "disk",
+  "total_bytes": 15728640,
+  "summary": {
+    "total_label": "总计",
+    "total_value": "15 MB"
+  },
+  "tiles": [
+    {
+      "id": "notes",
+      "label": "笔记",
+      "bytes": 10485760,
+      "color": "notes"
+    }
+  ]
+}
 ```
 
-#### 13. `group`（并排表单分组）
-- **`values` 类型**：由 `fields` 各子控件独立写入 `values[field.id]`
-- **字段**：`fields`（至少 2 项，仅允许 `input`、`secret`、`segmented`、`select`、`folder`、`switch`；子项默认 `"stacked"`，`switch` 横排），可选 `visible_when`
+#### `preview`
+
+实时视觉预览卡（文章、多卡、前后对比或计划列表）。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"preview"` | ✓ |  |
+| `preview` | `UIPreview` | ✓ | 预览内容配置，详见 UIPreview。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "group", "fields": [{ "kind": "input", "id": "host", "label": "主机", "value": "" }, { "kind": "input", "id": "port", "label": "端口", "value": "8080" }] }
+{
+  "kind": "preview",
+  "preview": {
+    "variant": "article",
+    "palette": "paper",
+    "title": "导出预览",
+    "badge": "HTML",
+    "body": "# 标题\n> 正文摘要"
+  }
+}
 ```
 
-#### 14. `treemap`（Bento 空间分布图）
-- **`values` 类型**：无（只读交互）
-- **字段**：`tiles`（非空数组：唯一 `id`、`label`、无符号整数 `bytes`，可选 `detail`/`file_count`/`color`/`entries[{name,path?,bytes,count?}]`），可选 `id`（同页多图必填不同 `id`）、无符号整数 `total_bytes`、`summary`（含必填 `total_value`、可选 `total_label`/`sub_text`/`metrics`）
+#### `log_list`
+
+运行日志、占比条、可点击/可复制列表或垂直时间轴。
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"log_list"` | ✓ |  |
+| `id` | `string` |  | 同页有多个 log_list 时建议填写，用来隔离时间轴展开态和行状态。 |
+| `label` | `string` |  | 列表上方可选小标题。 |
+| `variant` | `"" \| "list" \| "timeline"` |  | 默认 "list"；"timeline" 需 ui_capabilities 含 "log_timeline"。 |
+| `empty_text` | `string` | ✓ | 严格模式必填非空且禁 Emoji（本地宽松模式允许留空）；entries 为空时显示。 |
+| `entries` | `UILogEntry[]` |  | 记录数组，详见 UILogEntry。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
 ```json
-{ "kind": "treemap", "id": "disk", "total_bytes": 15728640, "summary": { "total_label": "总计", "total_value": "15 MB" }, "tiles": [{ "id": "notes", "label": "笔记", "bytes": 10485760, "color": "notes" }] }
+{
+  "kind": "log_list",
+  "empty_text": "暂无记录",
+  "entries": [
+    {
+      "title": "welcome.md",
+      "sub_text": "Work",
+      "time": "14:20",
+      "status": "成功",
+      "tone": "success",
+      "action_id": "open_0"
+    }
+  ]
+}
 ```
 
-#### 15. `icon_strip`（图标条预览 · 仅卡片顶层，需 `item_icons`）
-- **`values` 类型**：无
-- **字段**：`icons`（`<= 32` 个 `UIIcon`），可选 `label`/`empty_text`/`visible_when`
+#### `icon_strip`
+
+横向图标与胶囊预览条。
+
+需要能力键：`item_icons`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"icon_strip"` | ✓ |  |
+| `label` | `string` |  | 左侧说明文字；严格模式禁 Emoji。 |
+| `icons` | `(UIIcon \| string)[]` |  | 最多 32 个 UIIcon（可写内置名简写）；为空时显示 empty_text。 |
+| `empty_text` | `string` |  | icons 为空时的占位文案；严格模式禁 Emoji。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+- 只在卡片顶层可用，不可放进 group.fields。
+
 ```json
-{ "kind": "icon_strip", "label": "顶栏图标", "icons": [{ "name": "message-square", "tooltip": "反馈" }, { "chip": "同步中", "dot": true }], "empty_text": "无" }
+{
+  "kind": "icon_strip",
+  "label": "顶栏图标",
+  "icons": [
+    {
+      "name": "message-square",
+      "tooltip": "反馈"
+    },
+    {
+      "chip": "同步中",
+      "dot": true
+    }
+  ],
+  "empty_text": "无"
+}
 ```
 
-#### 16. `progress`（独立通道进度条 · 需 `progress_bar`）
-- **`values` 类型**：无
-- **字段**：`label` 与 `status` 至少提供一项，可选 `id`、`channel`（绑定同通道 `host.action.progress` 实时更新）、`progress`（`0`–`1`）、`tone`（`""`|`"accent"`|`"info"`|`"success"`|`"warning"`|`"danger"`）、`tooltip`、`visible_when`
-```json
-{ "kind": "progress", "id": "p_git", "channel": "git", "label": "Git 同步", "status": "已最新", "progress": 1.0, "tone": "success" }
-```
+#### `progress`
 
----
+可绑定独立通道的实时进度条。
+
+需要能力键：`progress_bar`
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `kind` | `"progress"` | ✓ |  |
+| `id` | `string` |  | 可选渲染键；省略时回退使用 channel。 |
+| `label` | `string` |  | 与 status 至少填一个；严格模式禁 Emoji。 |
+| `status` | `string` |  | 与 label 至少填一个；实时进度下会被通道文案覆盖。 |
+| `channel` | `string` |  | 匹配 ^[a-z0-9_-]{1,64}$，绑定同通道 host.action.progress 的实时进度、旋转与色调。 |
+| `progress` | `number` |  | 0–1 静态进度比例。 |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error"` |  | 进度条与状态点色调。 |
+| `tooltip` | `string` |  | 悬停提示；实时进度运行中会被通道进度文本替换。 |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+此控件只认上表字段。
+
+```json
+{
+  "kind": "progress",
+  "id": "p_git",
+  "channel": "git",
+  "label": "Git 同步",
+  "status": "已最新",
+  "progress": 1,
+  "tone": "success"
+}
+```
+<!-- ui-reference:end -->
+
 
 ## 4. 全部宿主挂载点（`manifest.contributes`）、表面与 `context`
 

@@ -62,7 +62,7 @@ Raw Markdown base URL: `https://docs.block.cooool.top/plugins/`
 | Open any format (docx/xlsx/epub/PDF/media) or stage | `file_viewers` + `blockView.getFileUrl()`; `stages` + `create_asset_url()` | [templates/04](https://docs.block.cooool.top/plugins/templates/04-large-file-viewer.md) |
 | Syntax highlighting or theme skins | `languages` (zero-JS); `themes` (`entry` req) | [templates/05](https://docs.block.cooool.top/plugins/templates/05-language-and-theme.md) |
 | Right panel / titlebar / status bar / left card / dialog / menubar / badge / icon / backdrop / decorator | Matching `contributes` key (21 minimal plugins) | [templates/06](https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md) (`get_plugin_guide(key)`) |
-| Look up `host.*` signatures, perms, limits, errors | Full `host.*` API dictionary | [host-api](https://docs.block.cooool.top/plugins/reference/host-api-reference.md) |
+| Look up `host.*` signatures, perms, errors (MCP: pass a name like `UIPage`) | Full `host.*` API dictionary | [host-api](https://docs.block.cooool.top/plugins/reference/host-api-reference.md) |
 | Look up `manifest.json`, 16 `UIItem`, 21 `contributes`, `blockView` | Manifest & UI schema | [manifest-ui](https://docs.block.cooool.top/plugins/reference/manifest-and-ui-schema.md) |
 | MCP auto-install, paste install, debug & Store | Install, debug & Store | [install-store](https://docs.block.cooool.top/plugins/reference/install-debug-and-store.md) |
 

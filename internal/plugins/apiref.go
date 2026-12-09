@@ -217,7 +217,9 @@ func CheckAPIRef(f APIRefFacts) (errs []string, warns []string) {
 		} else {
 			w("%s: params decode struct not found by AST; params unverified", label)
 		}
-		if perms, ok := f.Permissions[h.Method]; ok && len(perms) > 0 {
+		// Empty Permission = no mandatory permission; conditional checks in code
+		// (e.g. only when switching notebooks) are explained in Notes instead.
+		if perms, ok := f.Permissions[h.Method]; ok && len(perms) > 0 && h.Permission != "" {
 			found := false
 			for _, p := range perms {
 				if p == h.Permission {
@@ -567,7 +569,7 @@ func RenderHostReferenceMarkdown(lang string) string {
 }
 
 // RenderHostIndexTable renders the §1 one-line-per-method index. Each row links
-// to the generated entry (VitePress slug of the heading `host.x.y` is host-x-y).
+// to the generated entry (VitePress slugs `host.x.y_z` to host-x-y-z).
 func RenderHostIndexTable(lang string, dispatched []string) string {
 	known := map[string]bool{}
 	for _, m := range dispatched {
@@ -579,7 +581,7 @@ func RenderHostIndexTable(lang string, dispatched []string) string {
 			continue
 		}
 		cond := hostMethodConditions[h.Method].pick(lang)
-		anchor := "#" + strings.ReplaceAll(h.Method, ".", "-")
+		anchor := "#" + strings.NewReplacer(".", "-", "_", "-").Replace(h.Method)
 		if normalizeLocale(lang) == "en" {
 			if cond == "" {
 				cond = "None"

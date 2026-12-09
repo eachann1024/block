@@ -49,7 +49,8 @@ serve(async(m,p)=>{
 ## 5. 先定挂载点，再取文档
 - 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
 - 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
-- 查字典：host.*全表→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
+- 查准字段（写调用/页面前必做）：接口名即 topic，如 get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") 只返回那一条（权限、全部字段、返回类型、坑）；没列出的字段就不存在，禁止猜；全量 TS 类型→types。
+- 整份字典：host.*→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
 - 无 MCP 直链：基址 https://docs.block.cooool.top/zh/plugins/ + <topic>.md（如 .../templates/04-large-file-viewer.md）；总入口 https://docs.block.cooool.top/zh/plugin-dev-for-ai.md ；全量菜谱 https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
 
 ## 6. 最终汇报铁律（通道 ①/② 完成后）
@@ -95,7 +96,8 @@ serve(async(m,p)=>{
 ## 5. Pick Mount Point First, Then Fetch Docs
 - Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
 - Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
-- References: full host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
+- Exact fields (do this before writing any call or page): any API name is a topic, e.g. get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") returns just that entry (permission, every field, return type, caveats); fields not listed do not exist, never guess; full TS types -> types.
+- Full references: host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
 - No-MCP direct URLs: base https://docs.block.cooool.top/plugins/ + <topic>.md (e.g. .../templates/04-large-file-viewer.md); router spec https://docs.block.cooool.top/plugin-dev-for-ai.md ; full recipes https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md
 
 ## 6. Final Reply Rule (Channels 1 & 2)

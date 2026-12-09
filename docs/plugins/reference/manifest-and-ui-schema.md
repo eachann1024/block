@@ -130,12 +130,12 @@ Block applies lenient decoding on the **local development track** (paste install
 
 #### `UIPage`
 
-Root object of a plugin page (settings_page, settings_section, panels...).
+Root object of a plugin page (settings_page, settings_section, panels, dialogs...).
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `title` | `string` | ✓ | Non-empty; no Emoji in strict mode. |
-| `status` | `string` |  | Short status text; "" when idle. |
+| `status` | `string` |  | Short status text; pass "" when idle (never use "Ready"/"Enabled" placeholders). |
 | `progress` | `number` |  | Static background progress, 0–1. |
 | `refresh_interval_ms` | `number` |  | 500–60000, 0 disables; polls only while settings_page is visible. |
 | `header_actions` | `UIButton[]` |  | Only the first primary (else first danger) shows in the header; the rest go to the ⋯ menu. |
@@ -143,21 +143,248 @@ Root object of a plugin page (settings_page, settings_section, panels...).
 
 No other fields are accepted (store strict mode rejects unknown fields).
 
+- Within one page, every card.id, form control item.id, and button.id (across header_actions and actions) must be unique.
+- The host owns breadcrumbs, enable switch, error banner + "Copy Error for AI", ⋯ menu, themes, and zoom; never draw your own enable switch or uninstall button.
+- Soft palette keys (for metrics[].tone, log_list dots/ratio bars, treemap.tiles[].color): "assets" (green), "config" (blue), "notes" (indigo), "history" (purple), "recovery" (cyan), "logs" (red), "ai_sessions" (amber).
+
+#### `UICard`
+
+One grouped section card inside a UIPage.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | Unique within the page; auto-filled in local dev lenient mode if omitted. |
+| `title` | `string` |  | Card heading; no Emoji in strict mode. Automatically deduped when a single-card settings_section matches the outer title. |
+| `meta` | `string` |  | Short trailing metadata text in the card header. |
+| `badge` | `string` |  | Small pill badge in the card header. |
+| `collapsible` | `boolean` |  | Allows collapsing the card; requires ui_capabilities "card_collapse". |
+| `default_collapsed` | `boolean` |  | Starts collapsed when collapsible is true. |
+| `items` | `UIItem[]` | ✓ | At least 1 item; the whole card hides automatically if every item is hidden by visible_when. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIButton`
+
+Action button in header_actions or an actions row; clicks invoke plugin.action.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | Unique action ID across the page; sent as action_id in plugin.action. |
+| `label` | `string` | ✓ | Button text; no Emoji in strict mode. |
+| `variant` | `"primary" \| "secondary" \| "danger" \| "link"` | ✓ | Required in strict mode (defaults to "secondary" in local dev); "link" needs ui_capabilities "button_link". |
+| `busy_label` | `string` |  | Temporary label while the action is running; no Emoji in strict mode. |
+| `success_label` | `string` |  | Brief label shown on success; no Emoji in strict mode. |
+| `error_label` | `string` |  | Short label for the titlebar error pill on failure; no Emoji in strict mode. |
+| `retry_label` | `string` |  | Label for the titlebar retry button on failure; no Emoji in strict mode. |
+| `icon` | `UIIcon \| string` |  | Leading icon (built-in name shorthand or UIIcon object); requires ui_capabilities "item_icons". |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIOption`
+
+Single option entry for segmented, select, or checklist.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `value` | `string` | ✓ | Non-empty submitted value; must be unique within checklist. |
+| `label` | `string` | ✓ | Non-empty display label (user text allowed). |
+| `detail` | `string` |  | Trailing monospace detail (e.g. path); rendered by checklist only. |
+| `badge` | `string` |  | Inline badge; rendered by checklist only, no Emoji in strict mode. |
+| `tooltip` | `string` |  | Hover tooltip; rendered by segmented and checklist. |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error"` |  | Status dot tone on segmented options (requires "segmented_status"). |
+| `channel` | `string` |  | Allowed on segmented only (rejected on select); ^[a-z0-9_-]{1,64}$ binding live host.action.progress (requires "segmented_status"). |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIKVRow`
+
+One read-only key-value row in a kv item.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `label` | `string` | ✓ | Key label; no Emoji in strict mode. |
+| `value` | `string` | ✓ | Non-empty value text (user text allowed). |
+| `tooltip` | `string` |  | Hover tooltip for full details; requires ui_capabilities "kv_tooltip". |
+| `icon` | `UIIcon \| string` |  | Leading icon (built-in name shorthand or UIIcon object); requires ui_capabilities "item_icons". |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIIcon`
+
+UI control icon supporting three mutually exclusive forms: built-in name (or bare string shorthand), inline two-tone vector, or chip/dot.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | `string` |  | Built-in host icon name (lowercase letters, digits, or '-', <= 64 chars); may also be passed as a bare string like "refresh". |
+| `view_box` | `"" \| "0 0 24 24"` |  | Inline vector canvas; must be "0 0 24 24" when using path fields. |
+| `fill_paths` | `string[]` |  | Inline vector fill layer SVG path d strings. |
+| `stroke_paths` | `string[]` |  | Inline vector stroke layer SVG path d strings; at least 1 required in vector form. |
+| `accent_paths` | `string[]` |  | Inline vector accent stroke SVG path d strings (does not include DuoIconSpec.accent_fill_paths). |
+| `tooltip` | `string` |  | Optional hover tooltip allowed on all three forms. |
+| `chip` | `string` |  | Pill chip text, <= 16 chars, no Emoji in strict mode; text renders only in icon_strip. |
+| `dot` | `boolean` |  | Draws an accent dot in the chip or icon slot. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+- name, inline paths (view_box/fill_paths/stroke_paths/accent_paths), and chip/dot are mutually exclusive.
+- Inline vectors allow at most 16 paths and 4096 bytes total, <= 256 commands per path starting with M/m.
+- Used by UIButton.icon, switch.icon, kv.rows[].icon, and icon_strip.icons[]; requires ui_capabilities "item_icons".
+
+#### `UIMetric`
+
+Single metric tile inside a metrics grid or treemap summary.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `label` | `string` | ✓ | Metric label; no Emoji in strict mode. |
+| `value` | `string` | ✓ | Non-empty metric value (rendered in monospace). |
+| `tone` | `"" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | Optional soft palette key (used by metrics; ignored inside treemap.summary.metrics); requires "metric_tone". |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UITreemapSummary`
+
+Top total-usage summary header for a treemap item.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `total_label` | `string` |  | Label for the total; no Emoji in strict mode. |
+| `total_value` | `string` | ✓ | Non-empty formatted total value (e.g. "15 MB"). |
+| `sub_text` | `string` |  | Secondary subtitle text. |
+| `metrics` | `UIMetric[]` |  | Supplementary metrics (only label and value are rendered). |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UITreemapEntry`
+
+One detail entry shown when a treemap tile is selected.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `name` | `string` | ✓ | Non-empty entry name. |
+| `path` | `string` |  | Optional path text. |
+| `bytes` | `number` |  | Unsigned integer byte size. |
+| `count` | `number` |  | Optional item count. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UITreemapTile`
+
+One proportional tile inside a treemap item.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | Unique tile ID within the treemap; also used as the fallback color key. |
+| `label` | `string` | ✓ | Tile label; no Emoji in strict mode. |
+| `detail` | `string` |  | Supplementary detail; no Emoji in strict mode. |
+| `bytes` | `number` |  | Unsigned integer byte count determining tile area. |
+| `file_count` | `number` |  | Optional file count. |
+| `color` | `"" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | Soft palette key; falls back to id, then default accent color. |
+| `entries` | `UITreemapEntry[]` |  | Detail entries displayed when this tile is selected. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UILogEntry`
+
+Single entry in a log_list (standard row, ratio bar, media thumbnail, clickable action, or timeline event/span).
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | Non-empty primary title. |
+| `sub_text` | `string` |  | Secondary subtitle text. |
+| `time` | `string` |  | Timestamp text; shown in the right column when all rows use status "→". |
+| `status` | `string` |  | Short status; in list mode, setting "→" on every row (without copy_text) switches to two-column mapping and hides thumbnails. |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error" \| "assets" \| "config" \| "notes" \| "history" \| "recovery" \| "logs" \| "ai_sessions"` |  | Dot supports semantic and soft palette tones; ratio bars use soft palette only; timeline danger/error/warning/warn draw a hollow dot. |
+| `ratio` | `number` |  | List mode only; > 0 draws a background proportion bar (clamped 0.04–1.0) and hides the status dot. |
+| `tooltip` | `string` |  | Hover tooltip; defaults to copy_text when copy_text is active and tooltip is empty. |
+| `action_id` | `string` |  | <= 128 bytes, non-blank, no Emoji in strict mode; requires "log_actions". Invokes plugin.action on click (copy_text takes precedence in list mode; event rows only in timeline). |
+| `copy_text` | `string` |  | <= 16 KiB valid UTF-8; list mode only; requires system:clipboard_write permission, clicks copy to clipboard. |
+| `media_url` | `string` |  | <= 16 KiB valid UTF-8; list mode only; requires "log_media". Only http/https without userinfo; raster <= 10 MiB & <= 8M px, SVG <= 1 MiB, cache cap 64 items / 96M px. |
+| `file_name` | `string` |  | <= 512 bytes valid UTF-8; list mode only; infers file icon and zoomed thumbnail caption. |
+| `kind` | `"" \| "event" \| "span"` |  | Timeline mode only; defaults to "event", "span" renders a dotted collapsible interval card. |
+| `badge` | `string` |  | Leading pill badge on timeline span rows only. |
+| `span` | `string` |  | Trailing time range on timeline span rows only (e.g. "16:09 → 16:53"). |
+| `tags` | `string[]` |  | Compact chips on timeline event rows only; at most 24 non-empty strings. |
+| `details` | `string[]` |  | Expandable detail chips on timeline span rows only; at most 64 non-empty strings. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIPreviewCard`
+
+One sub-card inside a preview with variant "cards".
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `badge` | `string` |  | Top micro badge; no Emoji in strict mode. |
+| `title` | `string` | ✓ | Non-empty card title. |
+| `body` | `string` |  | Card body; truncated to the first 5 non-empty lines. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIPreview`
+
+Configuration object for a preview item supporting article, cards, diff, and plan variants.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `variant` | `"" \| "article" \| "cards" \| "diff" \| "plan"` |  | Layout variant; defaults to "plan" when empty. |
+| `palette` | `"" \| "ocean" \| "paper" \| "ink" \| "warm"` |  | Preset palette, defaults to "ocean"; in dark mode only variant "plan" falls back paper/warm to host Card surface. |
+| `badge` | `string` |  | Top-right pill badge; no Emoji in strict mode. |
+| `title` | `string` | ✓ | Non-empty preview heading. |
+| `subtitle` | `string` |  | Monospace subtitle (e.g. target output path). |
+| `before` | `string` |  | Used by diff variant only; max 6 non-empty lines. |
+| `after` | `string` |  | Used by diff variant only; max 6 non-empty lines. |
+| `body` | `string` |  | Body text; max 14 lines for article (supports # / ## / > / [tag] ), 10 for plan, 6 for diff. |
+| `cards` | `UIPreviewCard[]` |  | Used by cards variant (up to 3 cols, 2 cols below 820px); falls back to article when empty. |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `UIVisibleWhen`
+
+Conditionally shows a UIItem based on another form control's current value.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `control_id` | `string` | ✓ | Target form control id; hidden if absent from values. |
+| `equals` | `string \| boolean \| number` |  | At least one of equals or in is required; strict JSON type match for bool and string. |
+| `in` | `string[]` |  | At least one of equals or in is required; non-empty in takes precedence over equals (string comparison). |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+#### `DuoIconSpec`
+
+24x24 Ocean Paper two-tone vector icon used in manifest.icon, contributes, and host methods.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `view_box` | `"0 0 24 24"` | ✓ | Must be "0 0 24 24". |
+| `fill_paths` | `string[]` |  | Base fill SVG path d strings (not drawn in menubar_items). |
+| `stroke_paths` | `string[]` | ✓ | Stroke SVG path d strings; at least 1 required. |
+| `accent_paths` | `string[]` |  | Accent stroke SVG path d strings. |
+| `accent_fill_paths` | `string[]` |  | Accent fill SVG path d strings (DuoIconSpec only; not available on UIIcon). |
+
+No other fields are accepted (store strict mode rejects unknown fields).
+
+- All 4 layers combined allow at most 16 paths and 4096 bytes; each path allows <= 256 segments starting with M/m.
+
 ### Controls (`UIItem` by `kind`)
 
 #### `segmented`
 
-Segmented switch with 2–3 options.
+Segmented single-choice switch (2–3 options recommended).
 
 Submitted value: `string`
 
 | Field | Type | Required | Notes |
 | --- | --- | --- | --- |
 | `kind` | `"segmented"` | ✓ |  |
-| `id` | `string` | ✓ |  |
-| `label` | `string` |  | Required unless layout is "full". |
+| `id` | `string` | ✓ | Unique form control ID on the page. |
+| `label` | `string` |  | Required unless layout is "full"; no Emoji in strict mode. |
 | `value` | `string` | ✓ | Must equal one options[].value. |
-| `options` | `UIOption[]` | ✓ | 2–3 entries. |
+| `options` | `UIOption[]` | ✓ | At least 2 entries (2–3 recommended); supports tone/tooltip/channel (requires "segmented_status"). |
+| `layout` | `"" \| "stacked" \| "full"` |  | "full" spans the row and allows omitting label; requires "form_layout". |
+| `autosave` | `string` |  | Action ID; triggers plugin.action (trigger: "autosave") immediately on change; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
 
 No other fields are valid for this kind.
 
@@ -174,9 +401,495 @@ No other fields are valid for this kind.
     },
     {
       "value": "webdav",
-      "label": "WebDAV"
+      "label": "WebDAV",
+      "tone": "success"
     }
   ]
+}
+```
+
+#### `select`
+
+Dropdown single-select menu.
+
+Submitted value: `string`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"select"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | No Emoji in strict mode. |
+| `value` | `string` | ✓ | Must equal one options[].value. |
+| `options` | `UIOption[]` | ✓ | At least 1 entry; renders value/label only, channel is rejected. |
+| `placeholder` | `string` |  | Placeholder text when nothing is selected. |
+| `autosave` | `string` |  | Action ID; triggers autosave immediately on selection; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "select",
+  "id": "format",
+  "label": "导出格式",
+  "value": "pdf",
+  "options": [
+    {
+      "value": "pdf",
+      "label": "PDF"
+    },
+    {
+      "value": "html",
+      "label": "HTML"
+    }
+  ]
+}
+```
+
+#### `input`
+
+Single-line text input.
+
+Submitted value: `string`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"input"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | No Emoji in strict mode. |
+| `value` | `string` | ✓ |  |
+| `placeholder` | `string` |  | No Emoji in strict mode. |
+| `layout` | `"" \| "stacked"` |  | Use "stacked" for label-above-input layout; requires "form_layout". |
+| `autosave` | `string` |  | Action ID; triggers autosave on blur or 800ms idle; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "input",
+  "id": "endpoint",
+  "label": "服务器地址",
+  "value": "",
+  "placeholder": "https://dav.example.com",
+  "autosave": "save"
+}
+```
+
+#### `folder`
+
+Local folder (and optional file) path picker.
+
+Submitted value: `string`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"folder"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | No Emoji in strict mode. |
+| `value` | `string` | ✓ | Host absolute path or "". |
+| `layout` | `"" \| "stacked"` |  | Use "stacked" to display a full path bar; requires "form_layout". |
+| `accept_extensions` | `string[]` |  | Adds a file picker button when non-empty (e.g. [".zip", ".pdf"]); requires "file_picker". Dialog filter hint only—validate file types in plugin code. |
+| `autosave` | `string` |  | Action ID; triggers autosave immediately after picking; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Selecting a folder or file automatically registers a system:fs grant for that path.
+
+```json
+{
+  "kind": "folder",
+  "id": "source",
+  "label": "导入目录或压缩包",
+  "layout": "stacked",
+  "value": "",
+  "accept_extensions": [
+    ".zip"
+  ]
+}
+```
+
+#### `secret`
+
+Masked password or token input with show/hide toggle.
+
+Submitted value: `string`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"secret"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | No Emoji in strict mode. |
+| `value` | `string` | ✓ |  |
+| `placeholder` | `string` |  | No Emoji in strict mode. |
+| `layout` | `"" \| "stacked"` |  | Use "stacked" for label-above-input layout; requires "form_layout". |
+| `autosave` | `string` |  | Action ID; triggers autosave on blur or 800ms idle; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "secret",
+  "id": "api_key",
+  "label": "访问令牌",
+  "value": "",
+  "placeholder": "sk-..."
+}
+```
+
+#### `switch`
+
+Ocean Paper Pluck Switch boolean toggle.
+
+Submitted value: `boolean`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"switch"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` | ✓ | No Emoji in strict mode. |
+| `value` | `boolean` | ✓ | Boolean in strict mode (local dev lenient mode coerces "true"/"false"). |
+| `icon` | `UIIcon \| string` |  | Leading row icon; requires ui_capabilities "item_icons". |
+| `autosave` | `string` |  | Action ID; triggers autosave immediately on toggle; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Use for feature toggles inside the plugin only; never draw your own plugin enable/disable switch.
+
+```json
+{
+  "kind": "switch",
+  "id": "auto_sync",
+  "label": "保存后自动同步",
+  "value": true
+}
+```
+
+#### `checklist`
+
+Multi-select checkbox list or add/remove folder list.
+
+Submitted value: `string[]` · Requires capability: `checklist`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"checklist"` | ✓ |  |
+| `id` | `string` | ✓ |  |
+| `label` | `string` |  | Optional; when omitted as the card's sole item, Select All/+ merges into the card header. No Emoji in strict mode. |
+| `value` | `string[]` |  | Selected options[].value array (omitted or null normalizes to []). |
+| `options` | `UIOption[]` |  | Option list (unique value); supports label/detail/badge/tooltip; empty shows empty_text. |
+| `empty_text` | `string` |  | Placeholder shown when empty; no Emoji in strict mode. |
+| `add_folder` | `boolean` |  | Switches to add/remove folder mode (+ button picks and grants folders); requires "checklist_add_folder". |
+| `autosave` | `string` |  | Action ID; triggers autosave immediately on change; requires "form_autosave". |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Card top-level only; forbidden inside group.fields.
+
+```json
+{
+  "kind": "checklist",
+  "id": "folders",
+  "add_folder": true,
+  "value": [
+    "/Users/name/Work"
+  ],
+  "empty_text": "点击 + 添加文件夹",
+  "options": [
+    {
+      "value": "/Users/name/Work",
+      "label": "Work",
+      "detail": "~/Work"
+    }
+  ]
+}
+```
+
+#### `group`
+
+Renders multiple form controls side by side; each child submits its own values[field.id].
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"group"` | ✓ |  |
+| `fields` | `UIItem[]` | ✓ | At least 2 items; only input, secret, segmented, select, folder, and switch are allowed. Children default to layout "stacked" (switch stays inline). |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Cannot nest group or contain checklist, actions, or display-only items.
+
+```json
+{
+  "kind": "group",
+  "fields": [
+    {
+      "kind": "input",
+      "id": "host",
+      "label": "主机",
+      "value": ""
+    },
+    {
+      "kind": "input",
+      "id": "port",
+      "label": "端口",
+      "value": "8080"
+    }
+  ]
+}
+```
+
+#### `actions`
+
+Card action button row (clicks invoke plugin.action).
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"actions"` | ✓ |  |
+| `buttons` | `UIButton[]` | ✓ | At least 1 button. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Card top-level only; not allowed inside group.fields.
+
+```json
+{
+  "kind": "actions",
+  "buttons": [
+    {
+      "id": "save",
+      "label": "保存",
+      "variant": "primary"
+    },
+    {
+      "id": "help",
+      "label": "说明",
+      "variant": "link"
+    }
+  ]
+}
+```
+
+#### `kv`
+
+Read-only key-value status rows.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"kv"` | ✓ |  |
+| `rows` | `UIKVRow[]` | ✓ | At least 1 row. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "kv",
+  "rows": [
+    {
+      "label": "当前笔记本",
+      "value": "工作区",
+      "tooltip": "/Users/name/Notes/Work"
+    }
+  ]
+}
+```
+
+#### `metrics`
+
+1–4 column metric grid (collapses to 2 columns below 760px).
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"metrics"` | ✓ |  |
+| `metrics` | `UIMetric[]` | ✓ | At least 1 metric. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "metrics",
+  "metrics": [
+    {
+      "label": "笔记",
+      "value": "128",
+      "tone": "notes"
+    },
+    {
+      "label": "附件",
+      "value": "14.2 MB",
+      "tone": "assets"
+    }
+  ]
+}
+```
+
+#### `treemap`
+
+Bento storage treemap with click-to-inspect tile details.
+
+Requires capability: `treemap`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"treemap"` | ✓ |  |
+| `id` | `string` |  | Set distinct ids when rendering multiple treemaps on one page to isolate selection state. |
+| `summary` | `UITreemapSummary` |  | Optional top summary block. |
+| `tiles` | `UITreemapTile[]` | ✓ | At least 1 tile with unique ids. |
+| `total_bytes` | `number` |  | Unsigned total bytes; when 0 or omitted, summed from tiles[].bytes. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "treemap",
+  "id": "disk",
+  "total_bytes": 15728640,
+  "summary": {
+    "total_label": "总计",
+    "total_value": "15 MB"
+  },
+  "tiles": [
+    {
+      "id": "notes",
+      "label": "笔记",
+      "bytes": 10485760,
+      "color": "notes"
+    }
+  ]
+}
+```
+
+#### `preview`
+
+Live visual preview card (article, cards, diff, or plan).
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"preview"` | ✓ |  |
+| `preview` | `UIPreview` | ✓ | Preview specification; see UIPreview. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "preview",
+  "preview": {
+    "variant": "article",
+    "palette": "paper",
+    "title": "导出预览",
+    "badge": "HTML",
+    "body": "# 标题\n> 正文摘要"
+  }
+}
+```
+
+#### `log_list`
+
+Activity log, ratio bar, clickable/copyable list, or vertical timeline.
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"log_list"` | ✓ |  |
+| `id` | `string` |  | Recommended when multiple log_list items share a page to isolate timeline expansion and row state. |
+| `label` | `string` |  | Optional heading above the list. |
+| `variant` | `"" \| "list" \| "timeline"` |  | Defaults to "list"; "timeline" requires ui_capabilities "log_timeline". |
+| `empty_text` | `string` | ✓ | Required non-empty without Emoji in strict mode (may be empty in local dev); shown when entries is empty. |
+| `entries` | `UILogEntry[]` |  | Entry array; see UILogEntry. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "log_list",
+  "empty_text": "暂无记录",
+  "entries": [
+    {
+      "title": "welcome.md",
+      "sub_text": "Work",
+      "time": "14:20",
+      "status": "成功",
+      "tone": "success",
+      "action_id": "open_0"
+    }
+  ]
+}
+```
+
+#### `icon_strip`
+
+Horizontal preview strip of icons and chips.
+
+Requires capability: `item_icons`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"icon_strip"` | ✓ |  |
+| `label` | `string` |  | Optional leading label; no Emoji in strict mode. |
+| `icons` | `(UIIcon \| string)[]` |  | At most 32 UIIcon entries (built-in name strings allowed); empty shows empty_text. |
+| `empty_text` | `string` |  | Placeholder shown when icons is empty; no Emoji in strict mode. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+- Card top-level only; not allowed inside group.fields.
+
+```json
+{
+  "kind": "icon_strip",
+  "label": "顶栏图标",
+  "icons": [
+    {
+      "name": "message-square",
+      "tooltip": "反馈"
+    },
+    {
+      "chip": "同步中",
+      "dot": true
+    }
+  ],
+  "empty_text": "无"
+}
+```
+
+#### `progress`
+
+Progress bar that can bind to a live host.action.progress channel.
+
+Requires capability: `progress_bar`
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `kind` | `"progress"` | ✓ |  |
+| `id` | `string` |  | Optional render key; falls back to channel when omitted. |
+| `label` | `string` |  | At least one of label or status is required; no Emoji in strict mode. |
+| `status` | `string` |  | At least one of label or status is required; overridden by live channel label while running. |
+| `channel` | `string` |  | Matches ^[a-z0-9_-]{1,64}$; binds live host.action.progress updates on the same channel. |
+| `progress` | `number` |  | Static progress ratio, 0–1. |
+| `tone` | `"" \| "accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error"` |  | Progress bar and status dot tone. |
+| `tooltip` | `string` |  | Hover tooltip; replaced by live channel progress text while running. |
+| `visible_when` | `UIVisibleWhen` |  |  |
+
+No other fields are valid for this kind.
+
+```json
+{
+  "kind": "progress",
+  "id": "p_git",
+  "channel": "git",
+  "label": "Git 同步",
+  "status": "已最新",
+  "progress": 1,
+  "tone": "success"
 }
 ```
 <!-- ui-reference:end -->

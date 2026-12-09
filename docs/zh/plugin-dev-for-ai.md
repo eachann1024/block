@@ -62,7 +62,7 @@ AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 | 打开任意格式(docx/xlsx/epub/PDF/媒体)或舞台 | `file_viewers` + `blockView.getFileUrl()`；`stages` + `create_asset_url()` | [04](https://docs.block.cooool.top/zh/plugins/templates/04-large-file-viewer.md) |
 | 加语法高亮或主题皮肤 | `languages`（零 JS）；`themes`（须 `entry`） | [05](https://docs.block.cooool.top/zh/plugins/templates/05-language-and-theme.md) |
 | 右侧面板/顶栏/状态栏/左栏卡片/弹窗/菜单栏/角标/背景… | 对应 `contributes` 键名（21 类最小插件） | [06](https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md)（`get_plugin_guide(键名)`） |
-| 查 `host.*` 签名、权限、上限与错误码 | 全量 `host.*` 字典 | [host-api](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md) |
+| 查 `host.*` 签名、权限与错误码（MCP 传方法名/`UIPage` 只取一条） | 全量 `host.*` 字典 | [host-api](https://docs.block.cooool.top/zh/plugins/reference/host-api-reference.md) |
 | 查 `manifest.json`、16 控件、21 扩展点、`blockView` | 清单与 UI Schema | [manifest-ui](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md) |
 | MCP 自动装、粘贴安装、排错与上架 | 安装、调试与商店 | [install-store](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md) |
 

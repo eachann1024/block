@@ -15,92 +15,92 @@
 下方总表由 `bun run docs:sync` 调用 `scripts/extract_host_methods` 解析 `internal/plugins/` Go 源码 AST 自动统计并生成，确保与宿主真实分发代码零漂移：
 
 <!-- host-methods-table:start -->
-> 由 Go AST（`internal/plugins/`）自动提取并同步：当前宿主实际分发 **82** 个 `host.*` 方法。
+> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **82** 个 `host.*` 方法。完整条目见下方「逐方法字典」。
 
 | 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |
 | --- | --- | --- | --- |
-| `host.storage.get` | `storage`（默认放行，免声明） | 读取插件私有持久化键值或全量配置 | [详情](#私有存储) |
-| `host.storage.set` | `storage`（默认放行，免声明） | 写入或覆盖单个插件私有持久化键（上限 32 MiB） | [详情](#私有存储) |
-| `host.storage.set_many` | `storage`（默认放行，免声明） | 一次原子写入 1–64 个插件私有持久化键 | [详情](#私有存储) |
-| `host.notes.active` | `notes:read` | 获取当前活动标签的笔记本相对路径 | [详情](#笔记笔记本与工作区) |
-| `host.notebooks.list` | `notes:read` | 列举已知笔记本 ID、路径、根身份与当前激活态 | [详情](#笔记笔记本与工作区) |
-| `host.notebooks.data_dir` | `notes:read` | 获取或创建指定笔记本在插件 `data_dir` 下的专属目录 | [详情](#笔记笔记本与工作区) |
-| `host.notes.list` | `notes:read` | 列举已注册笔记本内的可见 Markdown 笔记 | [详情](#笔记笔记本与工作区) |
-| `host.notes.read` | `notes:read` | 读取 Markdown 笔记正文与 SHA-256 `revision` | [详情](#笔记笔记本与工作区) |
-| `host.notes.write` | `notes:write` | 写入或更新笔记（支持 `expected_revision` 与 `expected_root_identity`） | [详情](#笔记笔记本与工作区) |
-| `host.notes.trash` | `notes:write` | 按必填 `expected_revision` 无弹窗将笔记本文件移入回收站 | [详情](#笔记笔记本与工作区) |
-| `host.notes.open` | `notes:read`（无 UI 环境报 `-32005`） | 在桌面编辑器中切换打开指定 Markdown 笔记 | [详情](#笔记笔记本与工作区) |
-| `host.workspace.open_file` | `notes:read` 或 `system:fs`（按路径归属） | 在 Block 原生预览器、编辑器或已注册文件查看器中打开授权文件 | [详情](#笔记笔记本与工作区) |
-| `host.editor.selection` | `editor:read` | 读取当前编辑器选中文本、笔记路径与聚焦状态 | [详情](#编辑器选区与插入) |
-| `host.editor.insert` | `editor:write` | 按 Markdown 解析为原生块并在光标/选区替换或插入正文 | [详情](#编辑器选区与插入) |
-| `host.fs.list_grants` | `system:fs`（笔记本列表另需 `notes:read`/`notes:write`） | 列举已授权路径、`data_dir`、`downloads_dir` 与可访问笔记本 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.stat` | `system:fs` | 查询授权路径元数据、`root_identity` 与 iCloud 占位状态 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.list` | `system:fs` | 列出授权目录内文件与子目录（支持递归与 `cursor`/`limit` 分页） | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.read` | `system:fs` | 以 UTF-8 或 Base64 读取授权文件（支持可选 `offset`/`length` 分片） | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.write` | `system:fs` | 向授权路径写入文本或二进制（支持原子写、`offset` 分片与 `append` 追加） | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.create_asset_url` | `system:fs` | 为舞台 WebView 签发同源零拷贝 Range 流路径（`/__asset/<token>/<name>`） | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.save_download` | `system:fs`（传 `reveal: true` 另需 `system:open`） | 直接保存到下载目录，重名自动加 ` 2`/` 3` 后缀并可选高亮定位 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.mkdir` | `system:fs` | 在授权目录下创建目录 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.delete` | `system:fs` | 删除授权路径下的文件或目录 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.delete_data` | `system:fs` | 在不跟随符号链接/junction 的前提下安全删除插件 `data_dir` 内文件或目录 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.rename` | `system:fs` | 在授权范围内重命名或移动文件/目录 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.copy` | `system:fs` | 宿主机流式原子复制普通文件（不经过 Wasm 内存） | [详情](#受控文件系统与零拷贝资源流) |
-| `host.fs.atomic_swap` | `system:fs` | 同目录下两个授权文件原子交换内容 | [详情](#受控文件系统与零拷贝资源流) |
-| `host.crypto.hash` | 无需权限（传 `file_path` 需 `system:fs`） | 计算文本、Base64 或授权文件的 SHA/MD5 哈希 | [详情](#加密网络与命令行) |
-| `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名 | [详情](#加密网络与命令行) |
-| `host.http.request` | `network`（受 `network_domains` 约束；文件流转另需 `system:fs`） | 由宿主代发 HTTP(S) 请求并支持直接流式落盘 | [详情](#加密网络与命令行) |
-| `host.exec.run` | `system:exec` + 程序须在 `manifest.exec_allowlist` | 无 Shell 运行白名单命令行程序并获取输出（Windows 接入 Job Object 防孤儿进程） | [详情](#加密网络与命令行) |
-| `host.scheduler.register` | `events:system` | 注册或更新周期/唤醒/联网/聚焦后台任务（最多 32 个） | [详情](#后台调度与-ai) |
-| `host.scheduler.unregister` | `events:system` | 注销指定后台定时任务 | [详情](#后台调度与-ai) |
-| `host.scheduler.list` | `events:system` | 列出当前插件已注册的全部后台定时任务 | [详情](#后台调度与-ai) |
-| `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及流式状态 | [详情](#后台调度与-ai) |
-| `host.ai.complete` | `ai:complete` | 调用宿主已配置 AI 模型执行单轮文本生成 | [详情](#后台调度与-ai) |
-| `host.ai.open_with_prompt` | `ai:complete` | 带提示词打开宿主 AI 面板（AI 就绪且空闲时自动发送） | [详情](#后台调度与-ai) |
-| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台 19 项系统集成能力布尔表 | [详情](#系统集成剪贴板与凭据) |
-| `host.system.notify` | `system:notify`（默认放行，免声明；笔记跳转需 `notes:read`） | 发送操作系统原生通知中心横幅 | [详情](#系统集成剪贴板与凭据) |
-| `host.system.open_url` | `system:open` + 用户交互动作且窗口聚焦 | 在系统默认浏览器打开 HTTP(S) 链接 | [详情](#系统集成剪贴板与凭据) |
-| `host.system.open_file` | `system:open` + `system:fs` + 用户交互动作且窗口聚焦 | 用系统默认外部软件打开已授权的安全文档/媒体（硬禁可执行脚本与 `data_dir` 内脚本防 RCE） | [详情](#系统集成剪贴板与凭据) |
-| `host.system.reveal` | `system:open`（笔记本内需 `notes:read`，下载目录外需 `system:fs`）+ 窗口聚焦 | 在系统文件管理器中高亮定位笔记本、下载或已授权文件 | [详情](#系统集成剪贴板与凭据) |
-| `host.system.open_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生文件或文件夹选择框（自动授予只读 `system:fs`） | [详情](#系统集成剪贴板与凭据) |
-| `host.system.save_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生保存位置或目录选择框（支持 `directory: true`） | [详情](#系统集成剪贴板与凭据) |
-| `host.system.trash` | `system:trash` + `notes:write` + 用户交互动作且窗口聚焦 | 经原生确认框后将笔记本内普通文件移入回收站 | [详情](#系统集成剪贴板与凭据) |
-| `host.system.badge` | `system:badge`（默认放行，免声明） | 设置或清除应用图标数字角标（0–999） | [详情](#系统集成剪贴板与凭据) |
-| `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 读取系统剪贴板 UTF-8 文本（上限 64 KiB） | [详情](#系统集成剪贴板与凭据) |
-| `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 写入系统剪贴板 UTF-8 文本（上限 64 KiB） | [详情](#系统集成剪贴板与凭据) |
-| `host.secrets.get` | `system:secrets` | 从系统凭据库读取插件隔离凭据 | [详情](#系统集成剪贴板与凭据) |
-| `host.secrets.set` | `system:secrets` | 向系统凭据库写入或更新插件隔离凭据（1–1536 字节） | [详情](#系统集成剪贴板与凭据) |
-| `host.secrets.delete` | `system:secrets` | 从系统凭据库删除指定凭据 | [详情](#系统集成剪贴板与凭据) |
-| `host.action.progress` | 无需权限（检查 `action_progress`；分通道需 `progress_bar`） | 上报 `plugin.action` 实时进度与分通道状态（推荐无 `id` 通知） | [详情](#宿主界面舞台与诊断) |
-| `host.perf.snapshot` | `notes:read`（检查 `host_perf`） | 获取宿主 CPU、RSS 与 7 类磁盘占用快照 | [详情](#宿主界面舞台与诊断) |
-| `host.store.changelog` | 无需权限（检查 `store_changelog`） | 查询应用商店插件结构化双语更新日志 | [详情](#宿主界面舞台与诊断) |
-| `host.log` | 无需权限 | 追加结构化诊断日志到宿主 `logs/block.log` | [详情](#宿主界面舞台与诊断) |
-| `host.titlebar.set_button` | `ui:titlebar`（默认放行，免声明）+ `contributes.titlebar_buttons` | 更新顶栏拓展按钮的角标文本（`<= 3` 字）与激活态 | [详情](#宿主界面舞台与诊断) |
-| `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标短文字、提示与动态菜单项（最多 20 条） | [详情](#宿主界面舞台与诊断) |
-| `host.status.set` | `ui:status`（默认放行，免声明）+ `contributes.status_items` | 更新底部状态栏条目的文案（`<= 40` 字）、提示与图标 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.toast` | 无需权限 | 在窗口右上角弹出应用内通知横幅（可选操作回调） | [详情](#宿主界面舞台与诊断) |
-| `host.ui.open_settings` | 无需权限 + `surfaces` 含 `settings_page`（检查 `open_settings`） | 跳转打开当前插件的独立设置页 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.open_dialog` | `ui:notify`（默认放行，免声明）+ `contributes.dialogs` | 打开声明的模态对话框并返回 `dialog_token` | [详情](#宿主界面舞台与诊断) |
-| `host.ui.close_dialog` | `ui:notify`（默认放行，免声明）+ `contributes.dialogs` | 关闭指定的插件模态对话框 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.open_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 打开右侧边栏插件面板（采用系统原生动效） | [详情](#宿主界面舞台与诊断) |
-| `host.ui.close_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 关闭右侧边栏插件面板 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.toggle_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 原子切换右侧边栏插件面板并返回当前开关态 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.refresh` | 无需权限 + 目标 `surface` 须已在本插件声明 | 异步触发已打开插件表面的 `plugin.render` 重绘 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.set_background_error` | 无需权限 | 注册或更新设置侧栏与顶栏胶囊的后台错误告警（最多 32 个键） | [详情](#宿主界面舞台与诊断) |
-| `host.ui.clear_background_error` | 无需权限 | 清除指定或全部插件后台错误告警 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.backdrop` | `ui:appearance`（默认放行，免声明） | 读取当前持久化的编辑区或全屏矢量/纸纹背景状态 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.set_backdrop` | `ui:appearance`（默认放行，免声明）+ `contributes.backdrops` | 更新并持久化编辑区或全屏矢量/纸纹背景状态 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.theme_skin_state` | `ui:appearance`（默认放行，免声明） | 查询当前主题皮肤启用与激活状态 | [详情](#宿主界面舞台与诊断) |
-| `host.ui.set_theme_skin` | `ui:appearance`（默认放行，免声明）+ `contributes.themes` | 应用或关闭声明的主题皮肤 | [详情](#宿主界面舞台与诊断) |
-| `host.stage.open` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages` | 打开离线 `block-plugin://` WebView 舞台并传入初始状态（上限 16 MiB） | [详情](#宿主界面舞台与诊断) |
-| `host.stage.close` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明） | 关闭当前插件打开的 WebView 舞台 | [详情](#宿主界面舞台与诊断) |
-| `host.stage.state` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明） | 查询当前插件舞台的打开态、路由与状态 | [详情](#宿主界面舞台与诊断) |
-| `host.stage.emit` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages` | 向打开中的舞台 WebView 推送事件载荷（上限 16 MiB） | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.get_badges` | `ui:sidebar`（默认放行，免声明） | 读取当前插件写入的文件树行角标映射 | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.set_badges` | `ui:sidebar`（默认放行，免声明）+ `contributes.file_badges` | 写入、局部修补或清空文件树笔记行尾角标（最多 512 项） | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.get_file_icons` | `ui:sidebar`（默认放行，免声明） | 读取当前笔记本自定义文件/文件夹图标映射与偏好 | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.set_file_icons` | `ui:sidebar`（默认放行，免声明）+ `contributes.file_icons` | 更新或清空自定义文件/文件夹/笔记本图标映射与偏好（最多 2048 项） | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.get_ignored_dirs` | `ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`） | 读取本插件当前的运行时目录忽略列表 | [详情](#宿主界面舞台与诊断) |
-| `host.sidebar.set_ignored_dirs` | `ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`） | 替换或清空本插件的运行时目录忽略列表（最多 32 项） | [详情](#宿主界面舞台与诊断) |
+| `host.action.progress` | 无需权限（检查 `action_progress`；分通道需 `progress_bar`） | 上报正在执行的 plugin.action 进度与分通道状态。 | [详情](#host-action-progress) |
+| `host.ai.complete` | `ai:complete` | 调用宿主已配置的 AI 模型执行单轮文本生成。 | [详情](#host-ai-complete) |
+| `host.ai.open_with_prompt` | `ai:complete` | 携带提示词打开宿主 AI 面板。 | [详情](#host-ai-open-with-prompt) |
+| `host.ai.status` | `ai:complete` | 查询宿主 AI 是否启用、就绪及当前是否正在生成。 | [详情](#host-ai-status) |
+| `host.clipboard.read` | `system:clipboard_read` + 用户交互动作且窗口聚焦 | 读取系统剪贴板中的 UTF-8 文本。 | [详情](#host-clipboard-read) |
+| `host.clipboard.write` | `system:clipboard_write` + 用户交互动作且窗口聚焦 | 写入 UTF-8 文本到系统剪贴板。 | [详情](#host-clipboard-write) |
+| `host.crypto.hash` | 无需权限（传 `file_path` 需 `system:fs`） | 计算文本、Base64 或授权文件的 SHA/MD5 哈希摘要。 | [详情](#host-crypto-hash) |
+| `host.crypto.hmac` | 无需权限 | 计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。 | [详情](#host-crypto-hmac) |
+| `host.editor.insert` | `editor:write` | 把 Markdown 解析为原生块并在光标或选区处插入或替换。 | [详情](#host-editor-insert) |
+| `host.editor.selection` | `editor:read` | 读取当前编辑器的选中文本、活动笔记路径与聚焦状态。 | [详情](#host-editor-selection) |
+| `host.exec.run` | `system:exec` + 程序须在 `manifest.exec_allowlist` | 无 Shell 运行白名单命令行程序并捕获输出。 | [详情](#host-exec-run) |
+| `host.fs.atomic_swap` | `system:fs` | 交换同一目录下两个授权文件的内容。 | [详情](#host-fs-atomic-swap) |
+| `host.fs.copy` | `system:fs` | 宿主机流式原子复制普通文件（不经过 Wasm 内存）。 | [详情](#host-fs-copy) |
+| `host.fs.create_asset_url` | `system:fs` | 为舞台或查看器 WebView 签发同源零拷贝 Range 流式 URL。 | [详情](#host-fs-create-asset-url) |
+| `host.fs.delete` | `system:fs` | 删除授权范围内的文件或目录。 | [详情](#host-fs-delete) |
+| `host.fs.delete_data` | `system:fs` | 不跟随符号链接地安全删除插件 data_dir 内的文件或目录。 | [详情](#host-fs-delete-data) |
+| `host.fs.list` | `system:fs` | 列出授权目录内的文件与子目录（支持递归与游标分页）。 | [详情](#host-fs-list) |
+| `host.fs.list_grants` | `system:fs`（笔记本列表另需 `notes:read`/`notes:write`） | 列举插件当前已授权目录、data_dir、downloads_dir 与可访问笔记本。 | [详情](#host-fs-list-grants) |
+| `host.fs.mkdir` | `system:fs` | 在可写目录授权范围内创建目录。 | [详情](#host-fs-mkdir) |
+| `host.fs.read` | `system:fs` | 读取授权普通文件的内容（支持 UTF-8/Base64 与 offset/length 分片）。 | [详情](#host-fs-read) |
+| `host.fs.rename` | `system:fs` | 在可写目录授权范围内重命名或移动文件与目录。 | [详情](#host-fs-rename) |
+| `host.fs.save_download` | `system:fs`（传 `reveal: true` 另需 `system:open`） | 把文本、Base64 或授权文件保存到 downloads_dir，重名自动编号。 | [详情](#host-fs-save-download) |
+| `host.fs.stat` | `system:fs` | 查询授权路径的文件元数据、root_identity 与 iCloud 占位状态。 | [详情](#host-fs-stat) |
+| `host.fs.write` | `system:fs` | 向授权路径写入文本或二进制数据（支持原子替换、偏移覆盖与追加）。 | [详情](#host-fs-write) |
+| `host.http.request` | `network`（受 `network_domains` 约束；文件流转另需 `system:fs`） | 由宿主代发 HTTP(S) 请求，支持文件流式上传与落盘。 | [详情](#host-http-request) |
+| `host.log` | 无需权限 | 追加结构化诊断日志到宿主 logs/block.log。 | [详情](#host-log) |
+| `host.menubar.set` | `ui:menubar`（默认放行，免声明）+ `contributes.menubar_items` | 更新系统菜单栏图标的文字、提示与动态菜单项。 | [详情](#host-menubar-set) |
+| `host.notebooks.data_dir` | `notes:read` | 获取或创建指定笔记本在插件 data_dir 下的专属目录。 | [详情](#host-notebooks-data-dir) |
+| `host.notebooks.list` | `notes:read` | 列举已知笔记本的 ID、路径、根身份与激活状态。 | [详情](#host-notebooks-list) |
+| `host.notes.active` | `notes:read` | 获取当前活动标签的笔记本相对路径。 | [详情](#host-notes-active) |
+| `host.notes.list` | `notes:read` | 列出已注册笔记本内全部可见 Markdown 笔记。 | [详情](#host-notes-list) |
+| `host.notes.open` | `notes:read`（无 UI 环境报 `-32005`） | 在桌面编辑器中打开指定的 Markdown 笔记。 | [详情](#host-notes-open) |
+| `host.notes.read` | `notes:read` | 读取一篇 Markdown 笔记的正文和版本号。 | [详情](#host-notes-read) |
+| `host.notes.trash` | `notes:write` | 按指定 revision 无弹窗将笔记本普通文件移入回收站。 | [详情](#host-notes-trash) |
+| `host.notes.write` | `notes:write` | 创建或更新笔记本内的 Markdown 笔记。 | [详情](#host-notes-write) |
+| `host.perf.snapshot` | `notes:read`（检查 `host_perf`） | 获取宿主 CPU、内存占用与 7 类磁盘空间快照。 | [详情](#host-perf-snapshot) |
+| `host.scheduler.list` | `events:system` | 列出当前插件已注册的全部后台定时任务。 | [详情](#host-scheduler-list) |
+| `host.scheduler.register` | `events:system` | 注册或更新周期、唤醒、联网或聚焦触发的后台任务。 | [详情](#host-scheduler-register) |
+| `host.scheduler.unregister` | `events:system` | 注销指定的后台定时任务。 | [详情](#host-scheduler-unregister) |
+| `host.secrets.delete` | `system:secrets` | 从系统凭据库删除一条插件专属凭据。 | [详情](#host-secrets-delete) |
+| `host.secrets.get` | `system:secrets` | 从系统凭据库读取一条插件专属凭据。 | [详情](#host-secrets-get) |
+| `host.secrets.set` | `system:secrets` | 向系统凭据库写入或更新一条插件专属凭据。 | [详情](#host-secrets-set) |
+| `host.sidebar.get_badges` | `ui:sidebar`（默认放行，免声明） | 读取本插件写入的文件树行尾角标映射。 | [详情](#host-sidebar-get-badges) |
+| `host.sidebar.get_file_icons` | `ui:sidebar`（默认放行，免声明） | 读取当前笔记本的自定义文件/文件夹图标映射与偏好。 | [详情](#host-sidebar-get-file-icons) |
+| `host.sidebar.get_ignored_dirs` | `ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`） | 读取本插件当前设置的运行时目录忽略列表。 | [详情](#host-sidebar-get-ignored-dirs) |
+| `host.sidebar.set_badges` | `ui:sidebar`（默认放行，免声明）+ `contributes.file_badges` | 写入、局部修补或清空文件树笔记行尾角标。 | [详情](#host-sidebar-set-badges) |
+| `host.sidebar.set_file_icons` | `ui:sidebar`（默认放行，免声明）+ `contributes.file_icons` | 更新或清空自定义文件、文件夹与笔记本图标及偏好。 | [详情](#host-sidebar-set-file-icons) |
+| `host.sidebar.set_ignored_dirs` | `ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`） | 替换或清空本插件的运行时目录忽略列表。 | [详情](#host-sidebar-set-ignored-dirs) |
+| `host.stage.close` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明） | 关闭本插件当前打开的 WebView 舞台。 | [详情](#host-stage-close) |
+| `host.stage.emit` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages` | 向打开中的舞台 WebView 推送事件载荷。 | [详情](#host-stage-emit) |
+| `host.stage.open` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages` | 打开离线 block-plugin:// WebView 舞台并传入初始状态。 | [详情](#host-stage-open) |
+| `host.stage.state` | `ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明） | 查询本插件舞台的当前打开态、路由与状态。 | [详情](#host-stage-state) |
+| `host.status.set` | `ui:status`（默认放行，免声明）+ `contributes.status_items` | 更新底部状态栏条目的文案、提示与图标。 | [详情](#host-status-set) |
+| `host.storage.get` | `storage`（默认放行，免声明） | 读取插件私有持久化存储的单个键或全量键值表。 | [详情](#host-storage-get) |
+| `host.storage.set` | `storage`（默认放行，免声明） | 写入或覆盖插件私有存储中的单个键。 | [详情](#host-storage-set) |
+| `host.storage.set_many` | `storage`（默认放行，免声明） | 一次原子写入 1–64 个插件私有存储键。 | [详情](#host-storage-set-many) |
+| `host.store.changelog` | 无需权限（检查 `store_changelog`） | 查询应用商店插件的结构化双语更新日志。 | [详情](#host-store-changelog) |
+| `host.system.badge` | `system:badge`（默认放行，免声明） | 设置或清除应用图标上的数字角标。 | [详情](#host-system-badge) |
+| `host.system.capabilities` | 无需权限（检查 `system_integration`） | 查询当前平台 19 项系统集成能力的可用性布尔表。 | [详情](#host-system-capabilities) |
+| `host.system.notify` | `system:notify`（默认放行，免声明；笔记跳转需 `notes:read`） | 发送操作系统原生通知中心横幅。 | [详情](#host-system-notify) |
+| `host.system.open_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生文件或文件夹选择框。 | [详情](#host-system-open-dialog) |
+| `host.system.open_file` | `system:open` + `system:fs` + 用户交互动作且窗口聚焦 | 用系统默认外部软件打开已授权的安全文档或媒体文件。 | [详情](#host-system-open-file) |
+| `host.system.open_url` | `system:open` + 用户交互动作且窗口聚焦 | 在系统默认浏览器中打开 HTTP(S) 链接。 | [详情](#host-system-open-url) |
+| `host.system.reveal` | `system:open`（笔记本内需 `notes:read`，下载目录外需 `system:fs`）+ 窗口聚焦 | 在系统文件管理器中高亮定位笔记本、下载或已授权文件。 | [详情](#host-system-reveal) |
+| `host.system.save_dialog` | `system:dialogs` + 用户交互动作且窗口聚焦 | 弹出系统原生保存位置或目录选择框。 | [详情](#host-system-save-dialog) |
+| `host.system.trash` | `system:trash` + `notes:write` + 用户交互动作且窗口聚焦 | 经系统原生确认框后将笔记本内普通文件移入回收站。 | [详情](#host-system-trash) |
+| `host.titlebar.set_button` | `ui:titlebar`（默认放行，免声明）+ `contributes.titlebar_buttons` | 更新顶栏扩展按钮的角标文字与激活高亮态。 | [详情](#host-titlebar-set-button) |
+| `host.ui.backdrop` | `ui:appearance`（默认放行，免声明） | 读取当前持久化的编辑区或全屏矢量/纸纹背景状态。 | [详情](#host-ui-backdrop) |
+| `host.ui.clear_background_error` | 无需权限 | 清除指定或全部插件后台错误告警。 | [详情](#host-ui-clear-background-error) |
+| `host.ui.close_dialog` | `ui:notify`（默认放行，免声明）+ `contributes.dialogs` | 关闭指定的插件模态对话框。 | [详情](#host-ui-close-dialog) |
+| `host.ui.close_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 关闭右侧边栏中的插件面板。 | [详情](#host-ui-close-panel) |
+| `host.ui.open_dialog` | `ui:notify`（默认放行，免声明）+ `contributes.dialogs` | 打开已声明的插件模态对话框并返回 dialog_token。 | [详情](#host-ui-open-dialog) |
+| `host.ui.open_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 打开右侧边栏中的插件面板。 | [详情](#host-ui-open-panel) |
+| `host.ui.open_settings` | 无需权限 + `surfaces` 含 `settings_page`（检查 `open_settings`） | 跳转打开当前插件的独立设置页。 | [详情](#host-ui-open-settings) |
+| `host.ui.refresh` | 无需权限 + 目标 `surface` 须已在本插件声明 | 异步触发指定已打开插件表面的 plugin.render 重绘。 | [详情](#host-ui-refresh) |
+| `host.ui.set_backdrop` | `ui:appearance`（默认放行，免声明）+ `contributes.backdrops` | 更新并持久化编辑区或全屏矢量/纸纹背景状态。 | [详情](#host-ui-set-backdrop) |
+| `host.ui.set_background_error` | 无需权限 | 注册或更新设置侧栏与顶栏胶囊的后台错误告警。 | [详情](#host-ui-set-background-error) |
+| `host.ui.set_theme_skin` | `ui:appearance`（默认放行，免声明）+ `contributes.themes` | 应用或关闭已声明的主题皮肤。 | [详情](#host-ui-set-theme-skin) |
+| `host.ui.theme_skin_state` | `ui:appearance`（默认放行，免声明） | 查询本插件主题皮肤的当前启用与激活状态。 | [详情](#host-ui-theme-skin-state) |
+| `host.ui.toast` | 无需权限 | 在窗口右上角弹出一条应用内提示横幅。 | [详情](#host-ui-toast) |
+| `host.ui.toggle_panel` | `ui:panels`（默认放行，免声明）+ `contributes.panels` | 原子切换右侧边栏插件面板并返回新的开关态。 | [详情](#host-ui-toggle-panel) |
+| `host.workspace.open_file` | `notes:read` 或 `system:fs`（按路径归属） | 在 Block 原生预览器、编辑器或文件查看器标签页中打开授权文件。 | [详情](#host-workspace-open-file) |
 <!-- host-methods-table:end -->
 
 > **已移除旧接口提示**：早期测试版存在过的 `host.ui.editor_background`、`host.ui.set_editor_background`、`host.ui.mindmap_state`、`host.ui.set_mindmap` 已移除，调用统一返回 `-32601`（分别由 `host.ui.backdrop`/`set_backdrop` 与 `contributes.block_decorators` 替代）。
@@ -170,172 +170,1771 @@
 
 > **并发强杀红线**：同时在途最多 **`8`** 个 `host.*` 请求——**超出 8 个将直接触发 `rt.abort()` 强杀整个插件沙盒**（无 `id` 的 `host.action.progress` 通知不占槽）。另外，`serve(handler)` 原生支持 `async`，但 `callHost()` 本身同步阻塞在 `std.in.getline()`，无需也不应 `await callHost(...)`；而离线网页中的 `window.blockView.*` 全是异步 Promise，必须 `await`。
 
-### 私有存储
-
-- **`host.storage.get`**（默认放行，免声明）
-  - 请求：`{"key": "config"}` 或 `{}`（全量）；响应：`{"value": ..., "found": true|false}` 或 `{"data": {...}}`。
-  - 调用：`const cfg = callHost("host.storage.get", { key: "config" })?.value ?? {};`
-- **`host.storage.set`** / **`host.storage.set_many`**（默认放行，免声明；`state.json` 上限 `32 MiB`，错误 `-32002`/`-32602`）
-  - `set` 请求：`{"key": "config", "value": {...}}`（`key` 非空白，保留原始 JSON 数值精度）→ `{"ok": true}`。
-  - `set_many` 请求：`{"values": {"k1": 1, "k2": null}}`（1–64 个非空白键，原子写入）→ `{"ok": true}`。
-  - 调用：`callHost("host.storage.set_many", { values: { config: cfg, last_run: Date.now() } });`
-
-### 笔记、笔记本与工作区
-
-- **`host.notes.active`**（`notes:read`）
-  - 请求：`{}` → 响应：`{"path": "welcome.md"}`（相对路径，可能为空）。
-  - 调用：`const cur = callHost("host.notes.active", {}).path;`
-- **`host.notebooks.list`**（`notes:read`）
-  - 请求：`{}` → 响应：`{"notebooks": [{"id": "nb_...", "path": "/abs/nb", "name": "Work", "active": true, "previous_paths": [], "identity_verified": true, "root_identity": "dev:ino"}]}`。
-  - 调用：`const nbs = callHost("host.notebooks.list", {}).notebooks;`
-- **`host.notebooks.data_dir`**（`notes:read`）
-  - 请求：`{"id"|"path"|"notebook"|"notebook_id"|"notebook_root"?}`（省略取当前笔记本）→ 响应：`{"id", "path": "<data_dir>/notebooks/nb_...", "previous_paths", "identity_verified", "root_identity"}`。
-  - 调用：`const nbDir = callHost("host.notebooks.data_dir", {}).path;`
-- **`host.notes.list`**（`notes:read`；未注册笔记本报 `-32003`）
-  - 请求：`{"notebook_root"?}`（绝对路径，省略用当前）→ 响应：`{"notes": [{"path": "welcome.md", "size": 42, "mod_time": "2026-12-09T08:00:00Z"}]}`（跳过点开头项与非普通文件）。
-  - 调用：`const notes = callHost("host.notes.list", {}).notes;`
-- **`host.notes.read`**（`notes:read`；错误 `-32004`/`-32602`）
-  - 请求：`{"notebook_root"?, "path": "welcome.md"}`（相对路径）→ 响应：`{"path", "content", "revision": "<64位小写SHA-256>"}`（上限 `16 MiB`）。
-  - 调用：`const doc = callHost("host.notes.read", { path: "welcome.md" });`
-- **`host.notes.write`**（`notes:write`；冲突/脏编辑器报 `-32006`，根不匹配 `-32008`，超 `16 MiB` `-32004`）
-  - 请求：`{"notebook_root"?, "path": "notes/a.md", "content": "# Hi", "expected_revision"?: "<sha256或''>", "expected_root_identity"?: "dev:ino"}`（`content` 必填字符串；`expected_revision` 为 `""` 要求文件尚不存在；不返回新 `revision`，连续写前须重读）→ 响应：`{"ok": true, "changed": true|false}`。
-  - 调用：`callHost("host.notes.write", { path: doc.path, content: next, expected_revision: doc.revision });`
-- **`host.notes.trash`**（`notes:write`；冲突 `-32006`，根不匹配 `-32008`）
-  - 请求：`{"notebook_root"?, "path": "notes/old.md", "expected_revision": "<必填SHA-256>", "expected_root_identity"?}`（支持笔记本内附件等普通文件，无弹窗移入回收站）→ 响应：`{"ok": true, "trashed": true|false}`。
-  - 调用：`callHost("host.notes.trash", { path: doc.path, expected_revision: doc.revision });`
-- **`host.notes.open`**（`notes:read`；无 UI 报 `-32005`）
-  - 请求：`{"notebook_root"?, "path": "welcome.md"}`（相对路径，仅合法普通 Markdown）→ 响应：`{"ok": true, "path": "welcome.md"}`。
-  - 调用：`callHost("host.notes.open", { path: "welcome.md" });`
-- **`host.workspace.open_file`**（笔记本内绝对/相对路径需 `notes:read`，其余绝对路径需 `system:fs`；越界/受保护/缺权 `-32001`，非法 `-32602`，不可读/打开失败 `-32004`，无 UI `-32005`）
-  - 请求：`{"path": "/abs/path/to/doc.pdf", "notebook_root"?: "/abs/nb", "new_tab"?: true}`（直通 Block 原生预览/编辑器/已注册 `file_viewers` 标签页打开，覆盖 Markdown、原生 PDF、图片、音视频、源码与插件自定义格式）→ 响应：`{"ok": true, "path": "...", "new_tab": true}`。
-  - 调用：`callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });`
-
-### 编辑器选区与插入
-
-- **`host.editor.selection`**（`editor:read`；无编辑器报 `-32005`）
-  - 请求：`{}` → 响应：`{"note": "welcome.md", "text": "选中正文", "has_focus": true}`。
-  - 调用：`const sel = callHost("host.editor.selection", {});`
-- **`host.editor.insert`**（`editor:write`；`text` 上限 `4 MiB`，无打开笔记/目标为文件夹报 `-32004`，无编辑器 `-32005`）
-  - 请求：`{"text": "插入的 Markdown", "note"?: "welcome.md", "mode"?: "replace"|"insert"}`（`text` 必填字符串，默认 `"replace"` 替换选区，`"insert"` 折叠到选区末尾插入，按原生块解析并立即落盘）→ 响应：`{"ok": true}`。
-  - 调用：`callHost("host.editor.insert", { text: "新内容", mode: "replace" });`
-
 ### 受控文件系统与零拷贝资源流
 
-> 所有 `host.fs.*` 均需 `"system:fs"`，除 `host.fs.save_download` 传相对文件名外**一律接收宿主机绝对路径**。写删类方法支持成对传入 `expected_root`（绝对目录）与 `expected_root_identity`（`dev:ino`，不匹配报 `-32008`）。
-
-- **`host.fs.list_grants`**（`system:fs`；附带笔记本列表另需 `notes:read`/`notes:write`）
-  - 请求：`{}` → 响应：`{"grants": [{"path", "is_dir", "source", "granted_at", "read_only", "strict"}], "data_dir", "downloads_dir", "notebooks": [{"path", "writable"}]}`。
-  - 调用：`const g = callHost("host.fs.list_grants", {});`
-- **`host.fs.stat`**（`system:fs`）
-  - 请求：`{"path": "/abs/file", "lstat"?: false}` → 响应：`{"exists", "path", "name", "is_dir", "is_regular", "is_symlink", "size", "mod_time", "mod_time_ms", "is_icloud_placeholder", "root_identity"?}`。
-  - 调用：`const st = callHost("host.fs.stat", { path: absPath });`
-- **`host.fs.list`**（`system:fs`；已取消 10000 条硬截断，支持游标分页）
-  - 请求：`{"path": "/abs/dir", "recursive"?: false, "limit"?: 200, "cursor"?: ""}`（`limit == 0` 返回全量；`cursor` 支持数字起始下标或上一条 `path`）→ 响应：`{"path", "entries": [{...stat字段, "rel_path"?}], "total", "truncated": bool, "has_more": bool, "next_cursor"?: "..."}`。
-  - 调用：`const page = callHost("host.fs.list", { path: dir, recursive: true, limit: 200 });`
-- **`host.fs.read`**（`system:fs`；已取消 64 MiB 硬限，支持分片读取；错误 `-32602`/`-32001`/`-32004`）
-  - 请求：`{"path": "/abs/file", "encoding"?: "utf8"|"base64", "offset"?: 0, "length"?: 65536, "max_bytes"?}` → 响应：`{"path", "encoding", "size", "offset", "total_size", "eof": bool, "content"|"content_base64"}`。单次 RPC 负载安全护栏为 UTF-8 `96 MiB` / Base64 `72 MiB`（匹配 `128 MiB` 行上限）；大文件渲染优先用 `create_asset_url` / `getFileUrl()`，后台解析请按 `offset`/`length` 分块读。
-  - 调用：`const chunk = callHost("host.fs.read", { path: absPath, encoding: "base64", offset: 0, length: 65536 });`
-- **`host.fs.write`**（`system:fs`；已取消 64 MiB 硬限，支持分片与追加写；错误 `-32602`/`-32001`/`-32004`）
-  - 请求：`{"path": "/abs/file", "content"|"content_base64", "atomic"?: true, "mkdir_parents"?: true, "offset"?: 0, "append"?: false, "expected_root"?, "expected_root_identity"?}`（`append` 与 `offset` 互斥，且均不可与 `atomic: true` 同用）→ 响应：`{"ok": true, "path", "size", "total_size"}`。
-  - 调用：`callHost("host.fs.write", { path: outPath, content: "hello\n", append: true, mkdir_parents: true });`
-- **`host.fs.create_asset_url`**（`system:fs`；供 `stages` 与 `file_viewers` WebView 零拷贝消费本地大文件；错误 `-32602`/`-32001`/`-32004`/`-32005`）
-  - 请求：`{"path": "/abs/large.pdf", "mime_type"?: "application/pdf"}`（绝对路径，须在已授权可读范围内且非符号链接与受保护宿主文件）→ 响应：`{"ok": true, "url": "/__asset/<64位hex-token>/<escaped-filename>", "path", "name", "size": 52428800, "mime_type": "application/pdf"}`。
-  - 返回同源相对路径，强绑定当前 `CallerPage` 与 `pluginID`，底层走 `http.ServeContent` 原生支持 HTTP `Range` 分片且**绝不加 `Content-Disposition: attachment`**；Stage 关闭或插件卸载自动吊销 token（每插件上限 256 个 FIFO）。
-  - 调用：`const { url } = callHost("host.fs.create_asset_url", { path: pdfAbsPath });`
-- **`host.fs.save_download`**（`system:fs`；`reveal: true` 另需 `system:open` 且窗口聚焦；检查 `save_download`）
-  - 请求：`{"filename"|"name": "export.pdf", "content"|"content_base64"|"from_path", "reveal"?: false}`（相对路径 `<= 512` 字节，禁 `.`/`..`/隐藏段；重名加后缀最多尝试 `9999` 次；`from_path` 宿主机直拷不占 Wasm 内存）→ 响应：`{"ok": true, "path", "name", "size", "revealed": bool}`。
-  - 调用：`callHost("host.fs.save_download", { filename: "summary.md", content: md, reveal: true });`
-- **`host.fs.mkdir`** / **`host.fs.delete`** / **`host.fs.delete_data`** / **`host.fs.rename`** / **`host.fs.copy`** / **`host.fs.atomic_swap`**（均为 `system:fs`）
-  - `mkdir`：`{"path", "recursive"|"parents"?: true}` → `{"ok": true, "path"}`
-  - `delete`：`{"path", "recursive"?: false, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "path"}`（禁删授权根目录本身）
-  - `delete_data`：`{"path", "recursive"?: false}` → `{"ok": true, "deleted": bool, "path"}`（严格限定插件自身 `data_dir` 启动 `os.Root` 句柄，拒绝符号链接/junction/受保护宿主文件，递归深度上限 **64 层**，不存在时幂等返回 `deleted: false`）
-  - `rename`：`{"from", "to", "overwrite"?: false, "mkdir_parents"?: true, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "from", "to"}`（跨授权根自动流式复制+删除）
-  - `copy`：`{"from", "to", "overwrite"?: false, "mkdir_parents"?: true, "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "from", "to", "size"}`（宿主流式原子复制，不占 Wasm 内存）
-  - `atomic_swap`：`{"path_a", "path_b", "expected_root"?, "expected_root_identity"?}` → `{"ok": true, "atomic": bool, "path_a", "path_b"}`（macOS `renameatx_np` / Linux `renameat2`，不支持时三步临时文件回退 `atomic: false`）
-  - 调用：`callHost("host.fs.copy", { from: srcPath, to: dstPath, overwrite: true });`
-
-### 加密、网络与命令行
-
-- **`host.crypto.hash`**（内存免权限；传 `file_path` 需 `system:fs`）
-  - 请求：`{"algorithm": "sha1"|"sha256"|"sha512"|"md5", "text"|"base64"|"file_path"}` → 响应：`{"algorithm", "hex", "base64", "size"}`。
-  - 调用：`const h = callHost("host.crypto.hash", { algorithm: "sha256", text: "abc" }).hex;`
-- **`host.crypto.hmac`**（免权限）
-  - 请求：`{"algorithm": "sha1"|"sha256"|"sha512", "key_text"|"key_base64", "data_text"|"data_base64"}` → 响应：`{"algorithm", "hex", "base64"}`。
-  - 调用：`const sig = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg }).hex;`
-- **`host.http.request`**（`network` + `network_domains` + SSRF 拦截；传 `body_file_path`/`save_to_path` 另需 `system:fs`）
-  - 请求：`{"url", "method", "headers"?, "body"|"body_base64"|"body_file_path"?, "save_to_path"?, "mkdir_parents"?, "response_encoding"?: "utf8"|"base64"|"none", "timeout_ms"?: 30000, "max_response_bytes"?}`。支持 `GET`/`POST`/`PUT`/`DELETE`/`HEAD`/`PATCH`/`OPTIONS`/`PROPFIND`/`MKCOL`/`MOVE`/`COPY`；超时默认 `30s`/上限 `120s`；响应体默认 **`16 MiB`** / 上限 **`64 MiB`**；静默忽略自定义 `Host` 头；传 `save_to_path` 时 `response_encoding` 默认 `"none"` 否则 `"utf8"`；最多 `9` 次重定向（第 10 次失败，跨源剥 `Authorization`/`Cookie`/`Proxy-Authorization`）；非 2xx 仍正常返回并落盘；SSRF 防线（永禁 `0.0.0.0/8`/`169.254/16`/`fe80::/10` 等；有 `network_domains` 时普通域名禁私网/回环 IP，**且在走 macOS 系统代理前先本地预解析校验**，遵守 `NO_PROXY`）。
-  - 响应：`{"status", "headers", "bytes", "final_url", "body"|"body_base64", "saved_path"}`。
-  - 调用：`const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });`
-- **`host.exec.run`**（`system:exec` + 程序须在 `manifest.exec_allowlist`，区分大小写无 Shell 执行；Windows 已接入 Job Object 防超时孤儿进程并隐藏黑窗）
-  - 请求：`{"program", "args"?, "cwd"?, "env"?, "stdin"?, "timeout_ms"?: 30000, "max_output_bytes"?}`（`args <= 256`、`cwd` 须授权目录默认 `data_dir`、安全 `env` + 最多 16 项安全 `GIT_CONFIG_*` 强制 `GIT_TERMINAL_PROMPT=0`、超时上限 `120s`、`stdout`/`stderr` 各默认 1 MiB 上限 8 MiB）。
-  - 响应：`{"exit_code", "stdout", "stderr", "stdout_truncated", "stderr_truncated", "timed_out"}`。
-  - 调用：`const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });`
-
-### 后台调度与 AI
-
-- **`host.scheduler.register`** / **`host.scheduler.unregister`** / **`host.scheduler.list`**（`events:system`，持久化于 `scheduler.json` `<= 256 KiB`，最多 32 任务）
-  - `host.scheduler.register`：`{"id", "interval_sec": 60..86400, "event"?: "scheduler.tick", "require_network"?, "run_on_wake"?, "run_on_network_restore"?, "run_on_focus"?}`（越界自动钳制至 `60..86400`；宿主每 `1 分钟` 轮询一次）→ `{"ok": true, "id"}`；触发 `plugin.event` 携带 `{"event", "job_id", "trigger", "online", "timestamp"}`。
-  - `host.scheduler.unregister`：`{"id"}` → `{"ok": true}`；`host.scheduler.list`：`{}` → `{"jobs": [...]}`。
-  - 调用：`callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });`
-- **`host.ai.status`** / **`host.ai.complete`** / **`host.ai.open_with_prompt`**（`ai:complete`）
-  - `host.ai.status`：`{}` → `{"enabled", "ready", "streaming"}`。
-  - `host.ai.complete`：`{"system_prompt"?, "user_prompt", "max_tokens"?}`（`user_prompt` 非空、合计 `<= 128 KiB`、`max_tokens` 校验 `0..16384` 但当前实现未透传给底层模型、120s 超时）→ `{"text", "model"?}`。
-  - `host.ai.open_with_prompt`：`{"prompt", "note_path"?}`（`<= 128 KiB`；**注意**：若宿主 AI 已就绪且未在流式生成，会直接**自动发送**而非仅预填草稿）→ `{"ok": true}`。
-  - 调用：`const ans = callHost("host.ai.complete", { user_prompt: "用一句话总结这段文字：" + txt });`
+> 所有 `host.fs.*` 均需 `"system:fs"`，除 `host.fs.save_download` 传相对文件名外**一律接收宿主机绝对路径**，并在解析符号链接后由 `os.Root` 校验授权作用域（`data_dir`、`downloads_dir`、`granted-paths.json` 与已注册笔记本）。写删类方法支持传入 `expected_root_identity`（`dev:ino`，不匹配报 `-32008`）或成对传入 `expected_root` + `expected_root_identity`；在舞台或文件查看器 WebView 中加载大文件时，优先通过零拷贝同源 Range 流（`/__asset/<token>/<name>`）按需读取，避免经由 Wasm 内存整文件 Base64 中转。
 
 ### 系统集成、剪贴板与凭据
 
-> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，打开链接/打开文件/定位/选择框/剪贴板/回收站均要求**用户触发的 `plugin.action`、`plugin.command` 或 `plugin.stage_action` 且 Block 窗口处于聚焦态**（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。所有 `system.*` / `clipboard.*` / `secrets.*` 单次原始 JSON 入参上限 **`512 KiB`**。
-
-- **`host.system.capabilities`**（免权限；检查 `system_integration`）
-  - `{}` → 19 项布尔表（`notify`, `notify_click`, `secrets`, `open_url`, `open_file`, `reveal`, `reveal_path`, `open_dialog`, `save_dialog`, `save_dialog_directory`, `save_download`, `clipboard_read`, `clipboard_write`, `trash`, `badge`, `wake`, `network`, `focus`, `workspace_open_file`）。
-- **`host.system.notify`**（默认放行，免声明；跳笔记需 `notes:read`）
-  - `{"title", "body", "tone"?, "notebook_root"?, "rel_path"?, "timeout_ms"?: 15000, "dedup_key"?}`（`title <= 80`、`body <= 240`、`dedup_key <= 128` 字节、2 分钟 64 条去重、10 秒最多 5 条、单次运行保留 128 条原生通知；macOS 裸二进制未打包 `.app` 无法发系统通知）→ `{"ok": true, "delivered"?: true, "suppressed"?: true, "queued"?: true}`。
-- **`host.system.open_url`**（`system:open` + 交互聚焦）
-  - `{"url": "https://example.com"}`（无账号密码的 HTTP/HTTPS，`<= 4096` 字节）→ `{"ok": true}`。
-- **`host.system.open_file`**（`system:open` + `system:fs` + 交互聚焦；缺权/越界/拦截 `-32001`，无焦点 `-32007`，非普通文件 `-32602`，打开失败 `-32004`，不可用 `-32005`）
-  - 请求：`{"path": "/abs/path/to/file.pdf"}`（绝对路径，须在已授权可读目录内、普通非符号链接、非插件 `data_dir` 内受保护或脚本文件；**强制安全文档/媒体/办公/文本白名单**，硬禁 59 种可执行文件与脚本 `.exe`/`.bat`/`.cmd`/`.ps1`/`.vbs`/`.js`/`.mjs`/`.msi`/`.com`/`.scr`/`.lnk`/`.hta`/`.app`/`.command`/`.sh`/`.py`/`.pkg`/`.dmg` 等防 RCE）→ 响应：`{"ok": true, "path": "..."}`。
-  - 调用：`callHost("host.system.open_file", { path: absDocPath });`
-- **`host.system.reveal`**（`system:open` + 笔记本需 `notes:read`，下载目录外 `path` 需 `system:fs` + 交互聚焦）
-  - 笔记本文件：`{"rel_path": "assets/a.png", "notebook_root"?}`；其他授权文件：`{"path": "/abs/file"}`（两套参数互斥，检查 `reveal_path`）→ `{"ok": true}`。
-- **`host.system.open_dialog`** / **`host.system.save_dialog`**（`system:dialogs` + 交互聚焦）
-  - 参数：`{"title"?, "default_path"?, "extensions"?, "directory"?: false, "multiple"?: false}`（`title <= 80`、`default_path <= 4096`B、`extensions <= 32`；`directory: true` 时均禁传 `extensions`；`multiple` 仅 `open_dialog`）→ `{"ok": true, "paths": ["/abs/..."], "canceled": false}`。持 `system:fs` 时选中路径自动登记授权（`open_dialog` 只读、`save_dialog` 可写；变符号链接或文件/目录类型反转时自动失效）。
-- **`host.system.trash`**（`system:trash` + `notes:write` + 交互聚焦；根不匹配 `-32008`）
-  - `{"rel_path": "old.md", "notebook_root"?, "expected_root_identity"?}` → 原生确认后安全移入回收站（先保存脏编辑器、同卷暂存并记录恢复原路径）→ `{"ok": true}`。
-- **`host.system.badge`**（默认放行，免声明）
-  - `{"count": 0..999}`（`0` 清除；单插件与全宿主合计上限均 `999`，退出自动扣减）→ `{"ok": true}`。
-- **`host.clipboard.read`** / **`host.clipboard.write`**（`system:clipboard_read` / `system:clipboard_write` + 交互聚焦；上限 `64 KiB` UTF-8 无 NUL）
-  - `read`：`{}` → `{"ok": true, "text": "..."}`；`write`：`{"text": "..."}` → `{"ok": true}`。
-- **`host.secrets.get`** / **`host.secrets.set`** / **`host.secrets.delete`**（`system:secrets`；按数据目录 + 插件 ID + 安装来源隔离；全局并发槽 `1`，超时 `30s`）
-  - `key` 匹配 `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`，`value` 1–1536 字节无 NUL；`host.secrets.get` 返回 `{"ok": true, "found": bool, "value"?}`，`host.secrets.set`/`host.secrets.delete` 返回 `{"ok": true}`。
-
-### 宿主界面、舞台与诊断
-
-- **`host.action.progress`**（免权限；检查 `action_progress`，分通道需 `progress_bar`）：推荐 `notifyHost("host.action.progress", { done: 3, total: 10, label: "处理中", channel: "main", tone: "accent" })`（省略 `id` 走内联快通道且不占 8 并发槽；`label <= 32`、`channel <= 64` `[a-z0-9_-]`；UI 重绘节流 `40ms`；亦支持 `progress: 0..1` 与 `running: bool`）。
-- **`host.perf.snapshot`**（`notes:read`；检查 `host_perf`，CLI 报 `-32005`）：`{"refresh_disk": false}` → `{"cpu_percent", "rss_bytes", "total_bytes", "last_scan", "scan_error"?, "categories": [{"id", "label", "detail", "bytes", "file_count", "entries"}]}`（7 类：`notes`/`assets`/`history`/`recovery`/`ai_sessions`/`logs`/`config`）。
-- **`host.store.changelog`**（免权限；检查 `store_changelog`）：`{"id"?, "locale"?, "limit"?: 10}`（上限 `20`，单阶段 HTTP `4s`/总 `10s`，单文档 `1 MiB`，release body `8192B`）→ 结构化 `PluginChangelog`（无日志 `-32004`，拉取失败 `-32005`）。
-- **`host.log`**（免权限）：`{"entries": [{"level": "info"|"warn"|"error", "event", "notebook_root"?, "path"?, "protocol"?, "detail"}]}`（最多 `200` 条、每字段截断 `400` 字节并压单行；**严禁传笔记正文或密钥**）→ `{"ok": true}`。
-- **`host.titlebar.set_button`**（`ui:titlebar` 默认放行 + `titlebar_buttons`）：`{"id", "badge"?, "active"?}`（`badge <= 3` 字符，传 `"."`/`"•"`/`"dot"` 显示 6px 圆点，仅内存态切本清空）→ `{"ok": true}`。
-- **`host.menubar.set`**（`ui:menubar` 默认放行 + `menubar_items`；入参 `<= 512 KiB`）：`{"id", "title"?, "tooltip"?, "menu"?: [{"id","title","subtitle"?,"disabled"?,"command"?,"payload"?}|{"separator":true}], "clear_menu"?}`（`title <= 16` 禁 Emoji、`tooltip <= 200`、动态 `menu <= 20` 项，项 `title <= 60`/`subtitle <= 80`/`payload <= 4096`B，仅内存态）→ `{"ok": true}`。
-- **`host.status.set`**（`ui:status` 默认放行 + `status_items`）：`{"id", "text"?, "tooltip"?, "icon"?, "show_plugin_icon"?, "clear_icon"?}`（`text <= 40` 禁 Emoji、`tooltip <= 200`，切本清空）→ `{"ok": true}`。
-- **`host.ui.toast`**（免权限）：`{"message", "body"?, "tone"?: "info"|"success"|"warning"|"error", "icon"?, "show_plugin_icon"?: true, "action"?: {"id","label","payload"?}}`（`message <= 160`、`body <= 1000`、`action.id <= 64`/`label <= 24` 禁 Emoji/`payload <= 4 KiB`；时长 `info`/`success` 4s、`warning` 6s、`error`/带 `action` 常驻；流控 **3-6-4-1-2**：同时可见 `<= 3`、总队 `<= 6`、单插件 `<= 4`、单插件常驻 `<= 1`、常驻总 `<= 2`；点击回调 `plugin.action` `surface: "toast"`）→ `{"ok": true, "shown": bool, "queued": bool}`。
-- **`host.ui.open_settings`**（免权限 + `surfaces` 含 `settings_page`）：`{}` → `{"ok": true}`（无 UI `-32005`）。
-- **`host.ui.open_dialog`** / **`host.ui.close_dialog`**（`ui:notify` 默认放行 + `dialogs`）：`{"id"}` → `host.ui.open_dialog` 返回 `{"ok": true, "dialog_token": "dlg-..."}`，`host.ui.close_dialog` 返回 `{"ok": true}`。
-- **`host.ui.open_panel`** / **`host.ui.close_panel`** / **`host.ui.toggle_panel`**（`ui:panels` 默认放行 + `panels`）：`{"id"}` → `host.ui.toggle_panel` 返回 `{"ok": true, "open": bool}`（宿主自动带系统原生侧栏动效）。
-- **`host.ui.refresh`**（免权限 + 已声明 `surface`）：`{"surface": "panel:outline"}` → `{"ok": true, "skipped"?: true}`。
-- **`host.ui.set_background_error`** / **`host.ui.clear_background_error`**（免权限；最多 `32` 键）：`{"key"?: "default", "label", "detail"?, "retry_action"?, "retry_label"?, "retry_payload"?, "severity"?: "danger"|"warning"}`（`key <= 1024`B、`label <= 120` 禁 Emoji、`detail <= 2000`、`retry_action <= 128`B、`retry_label <= 64` 禁 Emoji、`retry_payload <= 64` 键）→ `{"ok": true, "key"}`；`host.ui.clear_background_error` 省略 `key` 清空全部。
-- **`host.ui.backdrop`** / **`host.ui.set_backdrop`**（`ui:appearance` 默认放行；`host.ui.set_backdrop` 需 `backdrops`）：`{"id", "enabled", "pattern", "density", "contrast", "scope": "editor"|"window", "opacity", "tint", "dark_glow"}`（`opacity` 钳制 `0.03..0.25` 默认 `0.09`）→ 归一化状态对象。
-- **`host.ui.theme_skin_state`** / **`host.ui.set_theme_skin`**（`ui:appearance` 默认放行；`host.ui.set_theme_skin` 需 `themes`）：`host.ui.theme_skin_state {}` → `{"id", "enabled", "skin_id"?}`；`host.ui.set_theme_skin {"id", "enabled": true|false}` → 全局单活互斥，自动关闭其他插件皮肤并持久化。
-- **`host.stage.open`** / **`host.stage.close`** / **`host.stage.state`** / **`host.stage.emit`**（`ui:appearance`/`ui:commands`/`ui:panels` 默认放行；`host.stage.open`/`host.stage.emit` 需 `stages`，`state`/`payload <= 16 MiB`，`route`/`room <= 256`B 无换行/NUL，`event <= 128`B 无换行/NUL）：
-  - `host.stage.open`：`{"id"?, "route"?, "room"?, "state"?}`（单 stage 可省 `id`）→ `{"ok": true, "open": true, "stage": {...}}`
-  - `host.stage.emit`：`{"id"?, "event", "payload"?}` → `{"ok": true}`
-  - `host.stage.close`：`{"id"?}` → `{"ok": true, "closed": bool}`
-  - `host.stage.state`：`{}` → `{"open": bool, "stage_id"?, "route"?, "state"?}`
-- **`host.sidebar.get_badges`** / **`host.sidebar.set_badges`**（`ui:sidebar` 默认放行；`host.sidebar.set_badges` 需 `file_badges`）：`{"badge_id"?, "notebook_root"?, "clear"?, "patch"?, "entries": {"a.md": {"text","tooltip"?,"tone"?}}}`（`<= 512` 项，`text <= 4`、`tooltip <= 120` 均禁 Emoji）。
-- **`host.sidebar.get_file_icons`** / **`host.sidebar.set_file_icons`**（`ui:sidebar` 默认放行；`host.sidebar.set_file_icons` 需 `file_icons`）：`{"notebook_root"?, "clear"?, "clear_all"?, "patch"?, "entries": {".": {"icon","tint"}, "a.md": ...}, "prefs": {"picker","sync_tabs","context_menu"}}`（`<= 2048` 项，`recent <= 6`，`tint`: `none|blue|teal|green|amber|red|purple`）。
-- **`host.sidebar.get_ignored_dirs`** / **`host.sidebar.set_ignored_dirs`**（`ui:sidebar` 默认放行；检查 `sidebar_ignored_dirs`）：`host.sidebar.set_ignored_dirs {"dirs": [".generated"]}` → `{"ok": true}`；`host.sidebar.get_ignored_dirs {}` → `{"dirs": [...]}`（最多 `32` 项，每项 `1..128` 字节，内存态停用/重启清空）。
+> 除 `capabilities`/`notify`/`badge`/`secrets.*` 外，交互式系统接口（打开链接/文件、定位、选择框、剪贴板、回收站）均要求处于用户触发的 `plugin.action`、`plugin.command` 或 `plugin.stage_action` 中且 Block 窗口聚焦（不可用 `-32005`、繁忙/限流 `-32006`、取消/失效 `-32007`）。所有 `system.*` / `clipboard.*` / `secrets.*` 单次原始 JSON 入参上限 **`512 KiB`**。各方法参数与返回值见下方「逐方法字典」。
 
 ---
+
+### 逐方法字典（自动生成）
+
+<!-- host-reference:start -->
+> 由 `bun run docs:sync` 从 Go 源码生成，请勿手改。可用方法名（如 `host.notes.read`）或命名空间（如 `host.notes`）调 MCP `get_plugin_guide` 只取那部分。
+
+### `host.action.*`
+
+#### `host.action.progress`
+
+上报正在执行的 plugin.action 进度与分通道状态。
+
+权限与前置条件：无需权限（检查 `action_progress`；分通道需 `progress_bar`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `channel` | `string` |  | 最多 64 字符，仅允许小写字母、数字、-、_；分通道状态需支持 progress_bar。 |
+| `progress` | `number` |  | 0–1 小数；超出范围返回 { ok: false }；传 total > 0 时优先使用 done/total。 |
+| `done` | `number` |  | 已完成数，仅在 total > 0 时生效并钳制在 0..total。 |
+| `total` | `number` |  | 总数，大于 0 时启用计数进度。 |
+| `label` | `string` |  | 状态短文案，最多 32 字符（超出截断）。 |
+| `tone` | `"accent" \| "info" \| "success" \| "warning" \| "warn" \| "danger" \| "error"` |  |  |
+| `running` | `boolean` |  | 是否仍在运行；带 channel 且省略时，除终态色调或进度达 100% 外默认 true。 |
+
+返回：`{ ok: boolean }`
+
+- 推荐用 notifyHost 发送无 id 通知，不占用 8 个并发请求槽；调用前可检查 ui_capabilities 的 action_progress（分通道查 progress_bar）。
+- 空载荷或仅传 done 未传 total 会被忽略并返回 { ok: false }；界面重绘节流约 40ms。
+
+```js
+notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", channel: "main", tone: "accent" });
+```
+
+### `host.ai.*`
+
+#### `host.ai.complete`
+
+调用宿主已配置的 AI 模型执行单轮文本生成。
+
+权限与前置条件：`ai:complete`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `system_prompt` | `string` |  | 系统提示词；与 user_prompt trim 后总字节数上限 128 KiB（131072 字节）。 |
+| `user_prompt` | `string` | ✓ | 必填非空白用户提示词；与 system_prompt 合计上限 128 KiB。 |
+| `max_tokens` | `number` |  | 校验范围 0..16384，但当前宿主后端未透传给底层模型。 |
+
+返回：`{ text: string; model?: string }`
+
+- 单轮同步阻塞超时 120 秒；宿主 AI 未配置或调用失败报 -32005。
+
+```js
+const ans = callHost("host.ai.complete", { user_prompt: "Summarize in one sentence: " + txt });
+```
+
+#### `host.ai.open_with_prompt`
+
+携带提示词打开宿主 AI 面板。
+
+权限与前置条件：`ai:complete`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `prompt` | `string` | ✓ | 必填非空白提示词，trim 后上限 128 KiB（131072 字节）。 |
+| `note_path` | `string` |  | 关联笔记的笔记本相对路径（禁 :、..、点开头段、反斜杠与 NUL）。 |
+
+返回：`{ ok: true }`
+
+- 若宿主 AI 已就绪且空闲，打开面板后会直接自动发送提示词，而非只预填草稿；不可用报 -32005。
+
+```js
+callHost("host.ai.open_with_prompt", { prompt: "Polish this note", note_path: "Inbox.md" });
+```
+
+#### `host.ai.status`
+
+查询宿主 AI 是否启用、就绪及当前是否正在生成。
+
+权限与前置条件：`ai:complete`
+
+参数：无（传 `{}`）
+
+返回：`{ enabled: boolean; ready: boolean; streaming: boolean }`
+
+- 未挂载 AI 服务时三项全返回 false；调用 host.ai.complete 前建议检查 enabled && ready。
+
+```js
+const st = callHost("host.ai.status", {});
+```
+
+### `host.clipboard.*`
+
+#### `host.clipboard.read`
+
+读取系统剪贴板中的 UTF-8 文本。
+
+权限与前置条件：`system:clipboard_read` + 用户交互动作且窗口聚焦
+
+参数：无（传 `{}`）
+
+返回：`{ ok: true; text: string }`
+
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。
+- 剪贴板文本超过 64 KiB 或非合法 UTF-8 时报 -32002。
+
+```js
+const { text } = callHost("host.clipboard.read", {});
+```
+
+#### `host.clipboard.write`
+
+写入 UTF-8 文本到系统剪贴板。
+
+权限与前置条件：`system:clipboard_write` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `text` | `string` | ✓ | 最多 64 KiB（65536 字节），禁止 NUL 字符。 |
+
+返回：`{ ok: true }`
+
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中调用，且 Block 窗口处于聚焦态，否则报 -32007。
+
+```js
+callHost("host.clipboard.write", { text: "https://example.com" });
+```
+
+### `host.crypto.*`
+
+#### `host.crypto.hash`
+
+计算文本、Base64 或授权文件的 SHA/MD5 哈希摘要。
+
+权限与前置条件：无需权限（传 `file_path` 需 `system:fs`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `algorithm` | `"sha1" \| "sha256" \| "sha512" \| "md5"` | ✓ | 哈希算法（大小写不敏感）。 |
+| `text` | `string` |  | UTF-8 文本；与 base64、file_path 三选一必填。 |
+| `base64` | `string` |  | Base64 数据；与 text、file_path 三选一必填。 |
+| `file_path` | `string` |  | 授权可读普通文件绝对路径（传此项须具备 system:fs）；与 text、base64 三选一必填。 |
+
+返回：`{ algorithm: "sha1" \| "sha256" \| "sha512" \| "md5"; hex: string; base64: string; size: number }`
+
+- 传 text 或 base64 时免权限；传 file_path 时在宿主机流式计算（不占 Wasm 内存），但须声明 system:fs。
+
+```js
+const { hex } = callHost("host.crypto.hash", { algorithm: "sha256", text: "abc" });
+```
+
+#### `host.crypto.hmac`
+
+计算 SHA-1 / SHA-256 / SHA-512 HMAC 签名。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `algorithm` | `"sha1" \| "sha256" \| "sha512"` | ✓ | 不支持 md5；大小写不敏感。 |
+| `key_text` | `string` |  | UTF-8 密钥；与 key_base64 二选一必填。 |
+| `key_base64` | `string` |  | Base64 密钥；与 key_text 二选一必填。 |
+| `data_text` | `string` |  | UTF-8 消息；与 data_base64 二选一必填。 |
+| `data_base64` | `string` |  | Base64 消息；与 data_text 二选一必填。 |
+
+返回：`{ algorithm: "sha1" \| "sha256" \| "sha512"; hex: string; base64: string }`
+
+- 免权限；密钥与消息各自必须且只能提供一种编码，且不支持 md5。
+
+```js
+const { hex } = callHost("host.crypto.hmac", { algorithm: "sha256", key_text: k, data_text: msg });
+```
+
+### `host.editor.*`
+
+#### `host.editor.insert`
+
+把 Markdown 解析为原生块并在光标或选区处插入或替换。
+
+权限与前置条件：`editor:write`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `text` | `string` | ✓ | 必填 Markdown 字符串，上限 4 MiB（4194304 字节）；不能省略或传 null。 |
+| `note` | `string` |  | 目标笔记相对路径；省略时默认指向触发当前命令的笔记。 |
+| `mode` | `"replace" \| "insert"` |  | 默认 "replace" 替换选区；"insert" 折叠到选区末尾插入。 |
+
+返回：`{ ok: true }`
+
+- 插入后立即落盘；编辑器有未保存修改/冲突报 -32006，目标为文件夹或非笔记报 -32004，无编辑器报 -32005。
+- 若命令上下文目标是文件夹且未显式传 note，不会回退到其他标签页，直接报 -32004。
+
+```js
+callHost("host.editor.insert", { text: "Updated", mode: "replace" });
+```
+
+#### `host.editor.selection`
+
+读取当前编辑器的选中文本、活动笔记路径与聚焦状态。
+
+权限与前置条件：`editor:read`
+
+参数：无（传 `{}`）
+
+返回：`{ note: string; text: string; has_focus: boolean }`
+
+- editor:read 属于敏感权限须在 manifest 声明；编辑器不可用或无界面环境报 -32005。
+
+```js
+const sel = callHost("host.editor.selection", {});
+```
+
+### `host.exec.*`
+
+#### `host.exec.run`
+
+无 Shell 运行白名单命令行程序并捕获输出。
+
+权限与前置条件：`system:exec` + 程序须在 `manifest.exec_allowlist`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `program` | `string` | ✓ | 裸可执行文件名（无路径分隔符），须在 manifest.exec_allowlist 中（区分大小写）。 |
+| `args` | `string[]` |  | 最多 256 项，不能包含 NUL 字节。 |
+| `cwd` | `string` |  | 授权目录内的工作目录绝对路径；省略默认为插件 data_dir。 |
+| `env` | `Record<string, string>` |  | 仅透传 LANG/LC_*/TZ/TERM/NO_COLOR/CLICOLOR*/GIT_AUTHOR_*/GIT_COMMITTER_* 及最多 16 条安全 GIT_CONFIG_*；强制 GIT_TERMINAL_PROMPT=0。 |
+| `stdin` | `string` |  | 写入子进程标准输入的文本。 |
+| `timeout_ms` | `number` |  | 超时毫秒（>= 0）；0/省略取 30000，上限钳制 120000。 |
+| `max_output_bytes` | `number` |  | stdout/stderr 各自截断上限（>= 0）；0/省略取 1 MiB，上限钳制 8 MiB。 |
+
+返回：`{ exit_code: number; stdout: string; stderr: string; stdout_truncated: boolean; stderr_truncated: boolean; timed_out: boolean }`
+
+- 非零退出码或超时都会正常返回对象（超时时 timed_out: true, exit_code: -1），仅找不到程序或启动失败报 -32005。
+
+```js
+const out = callHost("host.exec.run", { program: "git", args: ["status", "--short"], cwd: repoDir });
+```
+
+### `host.fs.*`
+
+#### `host.fs.atomic_swap`
+
+交换同一目录下两个授权文件的内容。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path_a` | `string` | ✓ | 第一个文件的宿主机绝对路径。 |
+| `path_b` | `string` | ✓ | 第二个文件的宿主机绝对路径（须与 path_a 同目录且不同）。 |
+| `expected_root` | `string` |  | 期望授权目录根路径；传入时必须同时传 expected_root_identity。 |
+| `expected_root_identity` | `string` |  | 期望目录根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; atomic: boolean; path_a: string; path_b: string }`
+
+- macOS 用 renameatx_np、Linux 用 renameat2 原生原子交换（atomic: true）；不支持时退化为三步临时文件重命名（atomic: false）。
+
+```js
+callHost("host.fs.atomic_swap", { path_a: fileA, path_b: fileB });
+```
+
+#### `host.fs.copy`
+
+宿主机流式原子复制普通文件（不经过 Wasm 内存）。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `from` | `string` | ✓ | 源普通非符号链接文件的宿主机绝对路径（可读授权即可）。 |
+| `to` | `string` | ✓ | 目标路径（须在可写目录授权内，且不能等于 from）。 |
+| `overwrite` | `boolean` |  | 是否覆盖已存在的目标普通文件（默认 false）。 |
+| `mkdir_parents` | `boolean` |  | 是否自动创建缺失的目标父目录（默认 false）。 |
+| `expected_root` | `string` |  | 期望目标授权目录根路径；传入时必须同时传 expected_root_identity。 |
+| `expected_root_identity` | `string` |  | 期望目标目录根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; from: string; to: string; size: number }`
+
+- 仅支持普通非符号链接文件，不支持复制目录；通过临时文件写后原子重命名落地。
+
+```js
+callHost("host.fs.copy", { from: srcPath, to: dstPath, overwrite: true });
+```
+
+#### `host.fs.create_asset_url`
+
+为舞台或查看器 WebView 签发同源零拷贝 Range 流式 URL。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 授权可读普通非符号链接文件的宿主机绝对路径。 |
+| `mime_type` | `string` |  | 自定义 Content-Type（≤ 128 字符，无 CR/LF/NUL）；省略时按后缀推断。 |
+
+返回：`{ ok: true; url: string; path: string; name: string; size: number; mime_type: string }`
+
+- 返回 /__asset/<token>/<escaped-name>，支持 HTTP Range 且无 Content-Disposition: attachment；每插件池上限 256 个（FIFO），停用/卸载自动吊销。
+- 禁止为 data_dir 下受保护宿主文件签发链接（-32001）；无资产服务环境报 -32005。
+
+```js
+const { url } = callHost("host.fs.create_asset_url", { path: pdfAbsPath });
+```
+
+#### `host.fs.delete`
+
+删除授权范围内的文件或目录。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 目标文件或目录的宿主机绝对路径（禁删授权根目录本身）。 |
+| `recursive` | `boolean` |  | 为 true 时递归删除非空目录（默认 false）。 |
+| `expected_root` | `string` |  | 期望授权目录根路径；传入时必须同时传 expected_root_identity。 |
+| `expected_root_identity` | `string` |  | 期望目录根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; path: string }`
+
+- 删除插件 data_dir 内文件建议优先用 host.fs.delete_data；禁止删除授权根目录或受保护宿主文件（-32001）。
+
+```js
+callHost("host.fs.delete", { path: tmpFile });
+```
+
+#### `host.fs.delete_data`
+
+不跟随符号链接地安全删除插件 data_dir 内的文件或目录。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 插件 data_dir 内的宿主机绝对路径（禁含 .. 及 data_dir 本身）。 |
+| `recursive` | `boolean` |  | 为 true 时递归删除目录树（深度上限 64 层，默认 false）。 |
+
+返回：`{ ok: true; deleted: boolean; path: string }`
+
+- 沿启动时打开的 data_dir 句柄逐级校验并拒绝符号链接/junction（-32004）与受保护宿主文件（-32001）。
+- 目标不存在时幂等返回 { ok: true, deleted: false, path }。
+
+```js
+callHost("host.fs.delete_data", { path: cacheDir, recursive: true });
+```
+
+#### `host.fs.list`
+
+列出授权目录内的文件与子目录（支持递归与游标分页）。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 授权目录的宿主机绝对路径（单文件授权报 -32602）。 |
+| `recursive` | `boolean` |  | 是否递归遍历子目录（默认 false）。 |
+| `cursor` | `string` |  | 分页游标：传上次返回的 next_cursor 数字下标或路径起点。 |
+| `limit` | `number` |  | 单页条数（>= 0）；0 或省略表示返回全量。 |
+
+返回：`{ path: string; entries: Array<{ exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; rel_path?: string }>; total: number; truncated: boolean; has_more: boolean; next_cursor: string }`
+
+- 结果按 path 升序排列；recursive: true 时每项附带相对目录路径 rel_path（"/" 分隔）。
+
+```js
+const page = callHost("host.fs.list", { path: dir, recursive: true, limit: 200 });
+```
+
+#### `host.fs.list_grants`
+
+列举插件当前已授权目录、data_dir、downloads_dir 与可访问笔记本。
+
+权限与前置条件：`system:fs`（笔记本列表另需 `notes:read`/`notes:write`）
+
+参数：无（传 `{}`）
+
+返回：`{ grants: Array<{ path: string; is_dir: boolean; source?: string; granted_at?: string; read_only?: boolean; strict?: boolean }>; data_dir: string; downloads_dir: string; notebooks: Array<{ path: string; writable: boolean }> }`
+
+- notebooks 仅在同时持有 notes:read 或 notes:write 权限时填充（持 notes:write 时 writable 为 true）。
+
+```js
+const g = callHost("host.fs.list_grants", {});
+```
+
+#### `host.fs.mkdir`
+
+在可写目录授权范围内创建目录。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 要创建的目录宿主机绝对路径。 |
+| `recursive` | `boolean` |  | 为 true 时递归创建父目录（默认 false）。 |
+| `parents` | `boolean` |  | recursive 的兼容别名（任一为 true 即递归创建）。 |
+
+返回：`{ ok: true; path: string }`
+
+- 单文件授权报 -32602；若 path 本身就是授权根目录则直接返回 { ok: true, path }。
+
+```js
+callHost("host.fs.mkdir", { path: exportDir, recursive: true });
+```
+
+#### `host.fs.read`
+
+读取授权普通文件的内容（支持 UTF-8/Base64 与 offset/length 分片）。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 授权可读普通文件的宿主机绝对路径。 |
+| `encoding` | `"utf8" \| "base64"` |  | 默认 "utf8"；二进制文件须传 "base64"。 |
+| `max_bytes` | `number` |  | 上限保护（>= 0）；未传 offset/length 且文件超过此值报 -32004。 |
+| `offset` | `number` |  | 起始字节偏移（>= 0）。 |
+| `length` | `number` |  | 本次读取字节长度（>= 0）。 |
+
+返回：`{ path: string; encoding: "utf8"; content: string; size: number; offset: number; total_size: number; eof: boolean } \| { path: string; encoding: "base64"; content_base64: string; size: number; offset: number; total_size: number; eof: boolean }`
+
+- 单次 RPC 负载上限为 UTF-8 96 MiB / Base64 72 MiB；大文件请用 offset/length 分块或用 host.fs.create_asset_url。
+- encoding 为 "utf8" 时若内容含非法 UTF-8 字节会报 -32004。
+
+```js
+const chunk = callHost("host.fs.read", { path: absPath, encoding: "base64", offset: 0, length: 65536 });
+```
+
+#### `host.fs.rename`
+
+在可写目录授权范围内重命名或移动文件与目录。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `from` | `string` | ✓ | 源路径（须在可写目录授权内，不能是根目录本身）。 |
+| `to` | `string` | ✓ | 目标路径（须在可写目录授权内，不能是根目录本身）。 |
+| `overwrite` | `boolean` |  | 是否覆盖已存在目标（默认 false，存在时报 -32004）。 |
+| `mkdir_parents` | `boolean` |  | 是否自动创建缺失的目标父目录（默认 false）。 |
+| `expected_root` | `string` |  | 期望目标授权目录根路径；传入时必须同时传 expected_root_identity。 |
+| `expected_root_identity` | `string` |  | 期望目标目录根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; from: string; to: string }`
+
+- 两端都必须位于目录授权内（单文件授权报 -32602）；跨授权根移动仅支持普通非符号链接文件（流式复制后删源）。
+
+```js
+callHost("host.fs.rename", { from: oldPath, to: newPath, overwrite: true });
+```
+
+#### `host.fs.save_download`
+
+把文本、Base64 或授权文件保存到 downloads_dir，重名自动编号。
+
+权限与前置条件：`system:fs`（传 `reveal: true` 另需 `system:open`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `filename` | `string` |  | 相对 downloads_dir 的文件名或子路径（≤ 512 字节，禁 \/:/./../点开头段）；与 name 二选一必填。 |
+| `name` | `string` |  | filename 的兼容别名（仅 filename 为空时生效）。 |
+| `content` | `string` |  | UTF-8 文本；与 content_base64、from_path 三选一必填。 |
+| `content_base64` | `string` |  | Base64 内容；与 content、from_path 三选一必填。 |
+| `from_path` | `string` |  | 授权可读普通文件的宿主机绝对路径（宿主机直拷）；与 content、content_base64 三选一必填。 |
+| `reveal` | `boolean` |  | 保存后是否在文件管理器中高亮定位（为 true 时须额外声明 system:open 权限）。 |
+
+返回：`{ ok: true; path: string; name: string; size: number; revealed: boolean }`
+
+- 重名时自动加 " 2"、" 3" 后缀（最多尝试 9999 次）绝不覆盖；from_path 不经 Wasm 内存。
+- 传 reveal: true 但未声明 system:open 报 -32001；非交互或未聚焦时 revealed 为 false。
+
+```js
+callHost("host.fs.save_download", { filename: "summary.md", content: md, reveal: true });
+```
+
+#### `host.fs.stat`
+
+查询授权路径的文件元数据、root_identity 与 iCloud 占位状态。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 授权范围内的宿主机绝对路径。 |
+| `lstat` | `boolean` |  | 设为 true 时不跟随末尾符号链接（默认 false）。 |
+
+返回：`{ exists: false; path: string } \| { exists: true; path: string; name: string; is_dir: boolean; is_regular: boolean; is_symlink: boolean; size: number; mod_time: string; mod_time_ms: number; is_icloud_placeholder: boolean; root_identity?: string }`
+
+- 目标不存在时不报错，返回 { exists: false, path }；目标为目录时额外返回 root_identity（"dev:ino"）。
+
+```js
+const st = callHost("host.fs.stat", { path: absPath });
+```
+
+#### `host.fs.write`
+
+向授权路径写入文本或二进制数据（支持原子替换、偏移覆盖与追加）。
+
+权限与前置条件：`system:fs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 可写授权范围内的宿主机绝对路径（不能覆盖授权根目录本身）。 |
+| `content` | `string` |  | UTF-8 文本；与 content_base64 必须且只能传其一。 |
+| `content_base64` | `string` |  | Base64 数据；与 content 必须且只能传其一。 |
+| `atomic` | `boolean` |  | 通过临时文件原子替换（仅目录授权有效，默认 false）；不可与 append/offset 同用。 |
+| `append` | `boolean` |  | 追加到末尾（默认 false）；不可与 offset/atomic 同用。 |
+| `offset` | `number` |  | 从指定字节偏移（>= 0）覆盖写入；不可与 append/atomic 同用。 |
+| `mkdir_parents` | `boolean` |  | 自动创建缺失父目录（仅目录授权有效，默认 false）。 |
+| `expected_root` | `string` |  | 期望授权目录根路径；传入时必须同时传 expected_root_identity。 |
+| `expected_root_identity` | `string` |  | 期望目录根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; path: string; size: number; total_size: number }`
+
+- 禁止修改 data_dir 下的 granted-paths.json、scheduler.json、state.json（报 -32001）。
+
+```js
+callHost("host.fs.write", { path: outPath, content: "hello\n", append: true, mkdir_parents: true });
+```
+
+### `host.http.*`
+
+#### `host.http.request`
+
+由宿主代发 HTTP(S) 请求，支持文件流式上传与落盘。
+
+权限与前置条件：`network`（受 `network_domains` 约束；文件流转另需 `system:fs`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `url` | `string` | ✓ | http/https URL；若配置了 manifest.network_domains 则须匹配白名单（-32001）。 |
+| `method` | `"GET" \| "POST" \| "PUT" \| "DELETE" \| "HEAD" \| "PATCH" \| "OPTIONS" \| "PROPFIND" \| "MKCOL" \| "MOVE" \| "COPY"` |  | 默认 "GET"。 |
+| `headers` | `Record<string, string>` |  | 禁含 CR/LF/NUL；自定义 Host 头会被静默忽略。 |
+| `body` | `string` |  | UTF-8 请求体；与 body_base64、body_file_path 最多传其一。 |
+| `body_base64` | `string` |  | Base64 请求体；与 body、body_file_path 最多传其一。 |
+| `body_file_path` | `string` |  | 待流式上传文件的绝对路径（须另具 system:fs）；与前两项互斥。 |
+| `save_to_path` | `string` |  | 响应体直接流式写入该授权绝对路径（须另具 system:fs）。 |
+| `mkdir_parents` | `boolean` |  | 搭配 save_to_path 创建缺失父目录（默认 false）。 |
+| `response_encoding` | `"utf8" \| "base64" \| "none"` |  | 传 save_to_path 时默认 "none"，否则默认 "utf8"。 |
+| `timeout_ms` | `number` |  | 超时毫秒（>= 0）；0/省略取 30000，上限钳制 120000。 |
+| `max_response_bytes` | `number` |  | 最大响应字节数（>= 0）；0/省略取 16 MiB，上限钳制 64 MiB。 |
+
+返回：`{ status: number; headers: Record<string, string>; bytes: number; final_url: string; body?: string; body_base64?: string; saved_path?: string }`
+
+- 最多跟随 9 次重定向（第 10 次失败），跨源会剥离 Authorization/Proxy-Authorization/Cookie；非 2xx 状态码照常返回，headers 键全部转小写。
+- SSRF 防线永禁未指定/链路本地 IP，配置 network_domains 时禁止域名解析到私网或回环 IP；使用 body_file_path 或 save_to_path 须额外声明 system:fs。
+
+```js
+const r = callHost("host.http.request", { method: "GET", url: "https://api.example.com/v1/items" });
+```
+
+### `host.log.*`
+
+#### `host.log`
+
+追加结构化诊断日志到宿主 logs/block.log。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `entries` | `Array<{ level?: "info" \| "warn" \| "warning" \| "error"; event?: string; notebook_root?: string; path?: string; protocol?: string; detail?: string }>` | ✓ | 单次最多 200 条（超出截断）；每个字段压成单行并截断至 400 字节。 |
+
+返回：`{ ok: true }`
+
+- 严禁把笔记正文、密码或 Token 等敏感内容写进日志。
+- level 省略或未知时按 info 记录；传笔记本相对 path 时会自动解析为绝对路径参与脱敏。
+
+```js
+callHost("host.log", { entries: [{ level: "info", event: "sync.done", detail: "3 files" }] });
+```
+
+### `host.menubar.*`
+
+#### `host.menubar.set`
+
+更新系统菜单栏图标的文字、提示与动态菜单项。
+
+权限与前置条件：`ui:menubar`（默认放行，免声明）+ `contributes.menubar_items`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.menubar_items 声明。 |
+| `title` | `string` |  | 图标旁短文字，最多 16 字符且禁 Emoji；传 "" 清空。 |
+| `tooltip` | `string` |  | 悬停提示，最多 200 字符；传 "" 恢复清单默认值。 |
+| `menu` | `Array<{ id?: string; title?: string; subtitle?: string; command?: string; payload?: string; disabled?: boolean; separator?: boolean }>` |  | 最多 20 项，显示在静态菜单下方；普通项 title 必填（≤ 60 字）、subtitle ≤ 80 字、payload 为 UTF-8 字符串且 ≤ 4096 字节，command 须已声明（省略自动置灰）；分隔线传 { separator: true }。 |
+| `clear_menu` | `boolean` |  | 为 true 时清空全部动态菜单项（优先于 menu）。 |
+
+返回：`{ ok: true }`
+
+- ui:menubar 默认放行，无需在 manifest 声明；但必须先在 contributes.menubar_items 声明该 id。
+- 仅内存态，应用重启或插件重载后重置；单次入参上限 512 KiB；动态菜单项的 subtitle/payload/disabled 仅本方法支持，静态清单菜单没有。
+- 拖放文件或图片到菜单栏图标（menubar_drop）仅 macOS 支持。
+
+```js
+callHost("host.menubar.set", { id: "quick", title: "3", menu: [{ id: "m1", title: "Recent upload", subtitle: "2m ago", command: "open_item", payload: "abc" }] });
+```
+
+### `host.notebooks.*`
+
+#### `host.notebooks.data_dir`
+
+获取或创建指定笔记本在插件 data_dir 下的专属目录。
+
+权限与前置条件：`notes:read`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | 笔记本 ID（5 个选择器参数任传其一，优先级最高）。 |
+| `notebook_id` | `string` |  | id 的兼容别名（第 2 优先级）。 |
+| `path` | `string` |  | 已注册笔记本绝对路径（第 3 优先级）。 |
+| `notebook_root` | `string` |  | path 的兼容别名（第 4 优先级）。 |
+| `notebook` | `string` |  | 笔记本 ID 或路径别名（第 5 优先级）。 |
+
+返回：`{ id: string; path: string; previous_paths: string[]; identity_verified: boolean; root_identity?: string }`
+
+- 所有选择器都省略时解析当前活动笔记本；无活动笔记本或选择器未注册报 -32003。
+- 返回的 path 为 <data_dir>/notebooks/<id>，宿主会自动创建该目录。
+
+```js
+const { path: nbDataDir } = callHost("host.notebooks.data_dir", {});
+```
+
+#### `host.notebooks.list`
+
+列举已知笔记本的 ID、路径、根身份与激活状态。
+
+权限与前置条件：`notes:read`
+
+参数：无（传 `{}`）
+
+返回：`{ notebooks: Array<{ id: string; path: string; name: string; active: boolean; previous_paths: string[]; identity_verified: boolean; root_identity?: string }> }`
+
+- root_identity 为 "dev:ino" 字符串（不可用时省略），可传给 host.notes.write/trash 的 expected_root_identity。
+
+```js
+const { notebooks } = callHost("host.notebooks.list", {});
+```
+
+### `host.notes.*`
+
+#### `host.notes.active`
+
+获取当前活动标签的笔记本相对路径。
+
+权限与前置条件：`notes:read`
+
+参数：无（传 `{}`）
+
+返回：`{ path: string }`
+
+- 当前没有打开笔记时返回空字符串 ""。
+
+```js
+const { path } = callHost("host.notes.active", {});
+```
+
+#### `host.notes.list`
+
+列出已注册笔记本内全部可见 Markdown 笔记。
+
+权限与前置条件：`notes:read`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 已注册笔记本根目录绝对路径；省略为当前笔记本。 |
+
+返回：`{ notes: Array<{ path: string; size: number; mod_time: string }> }`
+
+- 自动跳过 . 开头的隐藏项及非普通文件；mod_time 为 RFC3339 UTC；传入未注册笔记本报 -32003。
+
+```js
+const { notes } = callHost("host.notes.list", {});
+```
+
+#### `host.notes.open`
+
+在桌面编辑器中打开指定的 Markdown 笔记。
+
+权限与前置条件：`notes:read`（无 UI 环境报 `-32005`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `path` | `string` | ✓ | 相对笔记本根目录的既有可见 Markdown 路径。 |
+
+返回：`{ ok: true; path: string }`
+
+- 仅支持 ≤ 16 MiB 的既有普通 Markdown 文件；无界面环境报 -32005。
+
+```js
+callHost("host.notes.open", { path: "welcome.md" });
+```
+
+#### `host.notes.read`
+
+读取一篇 Markdown 笔记的正文和版本号。
+
+权限与前置条件：`notes:read`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `path` | `string` | ✓ | 相对笔记本根目录的可见 Markdown 路径。 |
+
+返回：`{ path: string; content: string; revision: string }`
+
+- revision 是正文的 64 位小写 SHA-256，可传给 host.notes.write 防止覆盖别人的改动。
+- 仅支持 ≤ 16 MiB 的合法 UTF-8 Markdown 文件；禁止 :、..、点开头段与符号链接。
+
+```js
+const { content } = callHost("host.notes.read", { path: "Inbox.md" });
+```
+
+#### `host.notes.trash`
+
+按指定 revision 无弹窗将笔记本普通文件移入回收站。
+
+权限与前置条件：`notes:write`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `path` | `string` | ✓ | 相对笔记本根目录的可见普通文件路径（支持附件等非 Markdown 文件）。 |
+| `expected_revision` | `string` | ✓ | 必填非空 SHA-256 校验值；不匹配报 -32006。 |
+| `expected_root_identity` | `string` |  | 期望的笔记本根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; trashed: boolean }`
+
+- 文件不存在时幂等返回 { ok: true, trashed: false }；因校验内容哈希，目标文件大小上限为 16 MiB。
+
+```js
+callHost("host.notes.trash", { path: doc.path, expected_revision: doc.revision });
+```
+
+#### `host.notes.write`
+
+创建或更新笔记本内的 Markdown 笔记。
+
+权限与前置条件：`notes:write`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 笔记本根目录；省略为当前笔记本。 |
+| `path` | `string` | ✓ | 相对笔记本根目录的可见 Markdown 路径。 |
+| `content` | `string` | ✓ | 必填有效 UTF-8 字符串，上限 16 MiB；清空笔记传 ""（不可省略或传 null）。 |
+| `expected_revision` | `string` |  | 期望的 SHA-256 revision；传 "" 要求目标尚不存在，不匹配报 -32006。 |
+| `expected_root_identity` | `string` |  | 期望的笔记本根 "dev:ino" 标识；不匹配报 -32008。 |
+
+返回：`{ ok: true; changed: boolean }`
+
+- 不返回新 revision，连续写入同一笔记前必须重调 host.notes.read 获取最新 revision。
+- 编辑器有未保存修改或并发冲突报 -32006；超 16 MiB 或遇到符号链接报 -32004。
+
+```js
+callHost("host.notes.write", { path: doc.path, content: next, expected_revision: doc.revision });
+```
+
+### `host.perf.*`
+
+#### `host.perf.snapshot`
+
+获取宿主 CPU、内存占用与 7 类磁盘空间快照。
+
+权限与前置条件：`notes:read`（检查 `host_perf`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `refresh_disk` | `boolean` |  | 为 true 时重新扫描磁盘占用；默认 false 返回缓存。 |
+
+返回：`{ cpu_percent: number; rss_bytes: number; total_bytes: number; last_scan: string; scan_error?: string; categories: Array<{ id: string; label: string; detail: string; bytes: number; file_count?: number; entries?: Array<{ name: string; path?: string; bytes: number; count?: number }> }> }`
+
+- 调用前可检查 ui_capabilities 的 host_perf；无界面（CLI）环境不可用，返回 -32005。
+- categories 固定包含 7 类：notes、assets、history、recovery、ai_sessions、logs、config。
+
+```js
+const snap = callHost("host.perf.snapshot", { refresh_disk: false });
+```
+
+### `host.scheduler.*`
+
+#### `host.scheduler.list`
+
+列出当前插件已注册的全部后台定时任务。
+
+权限与前置条件：`events:system`
+
+参数：无（传 `{}`）
+
+返回：`{ jobs: Array<{ id: string; interval_sec: number; event: string; require_network?: boolean; run_on_wake?: boolean; run_on_network_restore?: boolean; run_on_focus?: boolean; registered_at?: string; last_run_at?: string }> }`
+
+- 无任务时返回 { jobs: [] }。
+
+```js
+const { jobs } = callHost("host.scheduler.list", {});
+```
+
+#### `host.scheduler.register`
+
+注册或更新周期、唤醒、联网或聚焦触发的后台任务。
+
+权限与前置条件：`events:system`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$；同 ID 覆盖更新；最多 32 个任务。 |
+| `interval_sec` | `number` |  | 轮询间隔秒数，自动钳制在 60..86400（省略或 < 60 按 60 秒）。 |
+| `event` | `string` |  | 投递给 plugin.event 的事件名（同 id 正则）；省略默认 "scheduler.tick"。 |
+| `require_network` | `boolean` |  | 为 true 时仅在宿主机在线时触发定时/唤醒/聚焦任务。 |
+| `run_on_wake` | `boolean` |  | 系统从休眠唤醒时触发一次（trigger: "wake"）。 |
+| `run_on_network_restore` | `boolean` |  | 网络恢复在线时触发一次（trigger: "network"）。 |
+| `run_on_focus` | `boolean` |  | Block 窗口重新聚焦时触发一次（trigger: "focus"）。 |
+
+返回：`{ ok: true; id: string }`
+
+- 宿主约每分钟巡检一次并调用 plugin.event({ event, job_id, trigger, timestamp, online })。
+- 持久保存在 data_dir/scheduler.json（上限 256 KiB），停用或卸载插件时自动清除。
+
+```js
+callHost("host.scheduler.register", { id: "sync", interval_sec: 900, require_network: true });
+```
+
+#### `host.scheduler.unregister`
+
+注销指定的后台定时任务。
+
+权限与前置条件：`events:system`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 任务 ID，匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$。 |
+
+返回：`{ ok: true }`
+
+- 任务不存在时同样返回 { ok: true }（幂等）。
+
+```js
+callHost("host.scheduler.unregister", { id: "sync" });
+```
+
+### `host.secrets.*`
+
+#### `host.secrets.delete`
+
+从系统凭据库删除一条插件专属凭据。
+
+权限与前置条件：`system:secrets`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` | ✓ | 须匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$。 |
+
+返回：`{ ok: true }`
+
+- 按数据目录 + 插件 ID + 安装来源隔离；全局凭据操作并发上限为 1（超时 30 秒，繁忙报 -32006）。
+
+#### `host.secrets.get`
+
+从系统凭据库读取一条插件专属凭据。
+
+权限与前置条件：`system:secrets`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` | ✓ | 须匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$。 |
+
+返回：`{ ok: true; found: boolean; value?: string }`
+
+- 按数据目录 + 插件 ID + 安装来源隔离；found 为 false 时省略 value；全局并发上限为 1（超时 30 秒，繁忙报 -32006）。
+
+```js
+const { found, value } = callHost("host.secrets.get", { key: "api_token" });
+```
+
+#### `host.secrets.set`
+
+向系统凭据库写入或更新一条插件专属凭据。
+
+权限与前置条件：`system:secrets`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` | ✓ | 须匹配 ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$。 |
+| `value` | `string` | ✓ | 1–1536 字节，禁止 NUL 字符。 |
+
+返回：`{ ok: true }`
+
+- 写入系统凭据库（macOS 钥匙串 / Windows 凭据管理器 / Linux Secret Service）；全局并发上限为 1（超时 30 秒，繁忙报 -32006）。
+
+```js
+callHost("host.secrets.set", { key: "api_token", value: token });
+```
+
+### `host.sidebar.*`
+
+#### `host.sidebar.get_badges`
+
+读取本插件写入的文件树行尾角标映射。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `badge_id` | `string` |  | contributes.file_badges 中声明的 id；仅声明 1 个时可省略。 |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径；省略为当前笔记本。 |
+
+返回：`{ entries: Record<string, { text?: string; tooltip?: string; tone?: string }> }`
+
+- ui:sidebar 默认放行，无需声明；声明多个 file_badges 时省略 badge_id 会返回空 entries。
+
+#### `host.sidebar.get_file_icons`
+
+读取当前笔记本的自定义文件/文件夹图标映射与偏好。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径；省略为当前笔记本。 |
+
+返回：`{ entries: Record<string, { icon: string; tint?: string }>; recent: string[]; notebook_root: string; prefs: { picker: boolean; sync_tabs: boolean; context_menu: boolean } }`
+
+- ui:sidebar 默认放行，无需声明；键 "." 表示笔记本本身的图标，recent 最多保留 6 项。
+
+#### `host.sidebar.get_ignored_dirs`
+
+读取本插件当前设置的运行时目录忽略列表。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`）
+
+参数：无（传 `{}`）
+
+返回：`{ dirs: string[] }`
+
+- ui:sidebar 默认放行，无需声明；调用前可检查 ui_capabilities 的 sidebar_ignored_dirs。
+- 仅返回通过 host.sidebar.set_ignored_dirs 写入的运行时列表，不含清单里静态声明的 ignored_dirs。
+
+#### `host.sidebar.set_badges`
+
+写入、局部修补或清空文件树笔记行尾角标。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明）+ `contributes.file_badges`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `badge_id` | `string` |  | contributes.file_badges 中声明的 id；仅声明 1 个时可省略。 |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径；省略为当前笔记本。 |
+| `clear` | `boolean` |  | 为 true 时清空当前笔记本和 badge_id 的全部角标。 |
+| `patch` | `boolean` |  | 为 true 时局部更新（条目传 null 表示删除）；默认 false 整表替换。 |
+| `entries` | `Record<string, { text?: string; tooltip?: string; tone?: "accent" \| "success" \| "warning" \| "warn" \| "danger" \| "error" } \| null>` |  | 键为笔记本相对 / 路径，最多 512 项；text ≤ 4 字符、tooltip ≤ 120 字符，均禁 Emoji。 |
+
+返回：`{ ok: true; count: number }`
+
+- ui:sidebar 默认放行，无需声明；但必须先在 manifest contributes.file_badges 声明对应 id，只声明不调用不会显示。
+- 会持久化保存；文件树每行最多同时展示 2 个角标。
+
+```js
+callHost("host.sidebar.set_badges", { patch: true, entries: { "Inbox.md": { text: "NEW", tone: "accent" } } });
+```
+
+#### `host.sidebar.set_file_icons`
+
+更新或清空自定义文件、文件夹与笔记本图标及偏好。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明）+ `contributes.file_icons`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径；省略为当前笔记本。 |
+| `clear` | `boolean` |  | 为 true 时清空当前笔记本的全部图标映射。 |
+| `clear_all` | `boolean` |  | 为 true 时清空所有笔记本的图标映射及 recent 列表（优先于 clear/patch/entries）。 |
+| `patch` | `boolean` |  | 为 true 时局部更新（条目传 null 或空 icon 删除）；默认 false 整表替换。 |
+| `entries` | `Record<string, { icon: string; tint?: "none" \| "blue" \| "teal" \| "green" \| "amber" \| "red" \| "purple" } \| null>` |  | 键为笔记本相对 / 路径或 "."（笔记本本身），单笔记本最多 2048 项；icon 必须在图标包中定义。 |
+| `prefs` | `{ picker?: boolean; sync_tabs?: boolean; context_menu?: boolean }` |  | 更新选择器、标签页同步、右键菜单开关偏好。 |
+
+返回：`{ ok: true; count: number; prefs: { picker: boolean; sync_tabs: boolean; context_menu: boolean } }`
+
+- ui:sidebar 默认放行，无需声明；但必须先在 manifest contributes.file_icons 声明图标包。
+- 会持久化保存；clear_all 为 true 时 count 返回被清空的条目总数，其余情况返回当前笔记本剩余条目数。
+
+#### `host.sidebar.set_ignored_dirs`
+
+替换或清空本插件的运行时目录忽略列表。
+
+权限与前置条件：`ui:sidebar`（默认放行，免声明；检查 `sidebar_ignored_dirs`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `dirs` | `string[]` | ✓ | 最多 32 个单层目录名，每项 1–128 字节，不能为 . / .. 或含 /、\、NUL；传 [] 清空。 |
+
+返回：`{ ok: true }`
+
+- ui:sidebar 默认放行，无需声明；调用前可检查 ui_capabilities 的 sidebar_ignored_dirs。
+- 仅内存态，插件停用、重载或应用重启后自动清空。
+
+```js
+callHost("host.sidebar.set_ignored_dirs", { dirs: [".generated"] });
+```
+
+### `host.stage.*`
+
+#### `host.stage.close`
+
+关闭本插件当前打开的 WebView 舞台。
+
+权限与前置条件：`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | 目标舞台 id；省略时关闭本插件当前打开的任意舞台。 |
+
+返回：`{ ok: true; closed: boolean }`
+
+- 需要 ui:appearance、ui:commands 或 ui:panels 任一权限（均默认放行，无需在 manifest 声明）。
+- 没有匹配的打开舞台时不会报错，返回 closed: false。
+
+#### `host.stage.emit`
+
+向打开中的舞台 WebView 推送事件载荷。
+
+权限与前置条件：`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | contributes.stages 中的舞台 id；仅声明 1 个时可省略，多个时必填。 |
+| `event` | `string` | ✓ | 事件名，非空且最多 128 字节，禁换行与 NUL。 |
+| `payload` | `unknown` |  | 任意合法 JSON 载荷，序列化后上限 16 MiB。 |
+
+返回：`{ ok: true }`
+
+- 需要 ui:appearance、ui:commands 或 ui:panels 任一权限（均默认放行），且必须先在 manifest contributes.stages 声明舞台。
+- 若舞台当前未打开，推送会被忽略且仍返回 { ok: true }。
+
+```js
+callHost("host.stage.emit", { event: "sync.updated", payload: { count: 5 } });
+```
+
+#### `host.stage.open`
+
+打开离线 block-plugin:// WebView 舞台并传入初始状态。
+
+权限与前置条件：`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）+ `contributes.stages`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | contributes.stages 中的舞台 id；仅声明 1 个时可省略，多个时必填。 |
+| `route` | `string` |  | 初始路由字符串，最多 256 字节，禁换行与 NUL。 |
+| `room` | `string` |  | route 的兼容别名，仅在省略 route 时生效。 |
+| `state` | `unknown` |  | 任意合法 JSON 初始状态，序列化后上限 16 MiB。 |
+
+返回：`{ ok: true; open: true; stage: { plugin_id: string; plugin_root: string; stage_id: string; title?: string; entry: string; entry_path: string; full_window: boolean; route?: string; state?: unknown } }`
+
+- 需要 ui:appearance、ui:commands 或 ui:panels 任一权限（均默认放行），但必须先在 manifest contributes.stages 声明舞台且入口文件位于 web/ 下。
+- 舞台打开期间沙盒不会空闲回收，不用时请及时调用 host.stage.close。
+
+```js
+callHost("host.stage.open", { id: "board", route: "/home", state: { filter: "all" } });
+```
+
+#### `host.stage.state`
+
+查询本插件舞台的当前打开态、路由与状态。
+
+权限与前置条件：`ui:appearance`/`ui:commands`/`ui:panels`（默认放行，免声明）
+
+参数：无（传 `{}`）
+
+返回：`{ open: false } \| { open: true; stage_id: string; route: string; state?: unknown }`
+
+- 需要 ui:appearance、ui:commands 或 ui:panels 任一权限（均默认放行，无需在 manifest 声明）。
+- 只能看到本插件自己打开的舞台状态。
+
+### `host.status.*`
+
+#### `host.status.set`
+
+更新底部状态栏条目的文案、提示与图标。
+
+权限与前置条件：`ui:status`（默认放行，免声明）+ `contributes.status_items`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.status_items 声明。 |
+| `text` | `string` |  | 状态文案，最多 40 字符且禁 Emoji；传 "" 清空。 |
+| `tooltip` | `string` |  | 悬停提示，最多 200 字符。 |
+| `icon` | `DuoIconSpec` |  | 自定义双色图标（优先级低于 clear_icon）。 |
+| `show_plugin_icon` | `boolean` |  | 为 true 且未传 icon/clear_icon 时显示插件图标。 |
+| `clear_icon` | `boolean` |  | 为 true 时清除图标（优先级最高）。 |
+
+返回：`{ ok: true }`
+
+- ui:status 默认放行，无需声明；但必须先在 manifest contributes.status_items 声明该 id。
+- 仅内存态，切换笔记本时清空；每次调用都会覆盖 text 和 tooltip，但省略图标字段时会保留上次图标。
+
+```js
+callHost("host.status.set", { id: "sync", text: "Synced", tooltip: "Last synced 10:20" });
+```
+
+### `host.storage.*`
+
+#### `host.storage.get`
+
+读取插件私有持久化存储的单个键或全量键值表。
+
+权限与前置条件：`storage`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` |  | 键名；省略或传 "" 时返回全量存储对象。 |
+
+返回：`{ value: unknown; found: boolean } \| { data: Record<string, unknown> }`
+
+- storage 权限默认放行，无需在 manifest 中声明。
+- 省略或传空 key 返回 { data }；传非空 key 返回 { value, found }（键不存在时 value 为 null）。
+
+```js
+const cfg = callHost("host.storage.get", { key: "config" })?.value ?? {};
+```
+
+#### `host.storage.set`
+
+写入或覆盖插件私有存储中的单个键。
+
+权限与前置条件：`storage`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` | ✓ | 非空白键名。 |
+| `value` | `unknown` |  | 任意可序列化 JSON 值；省略时写入 null。 |
+
+返回：`{ ok: true }`
+
+- storage 权限默认放行；数据保存在 data_dir/state.json，总大小上限 32 MiB（超限报 -32002）。
+- 按原始 JSON 精度保存数值，不会丢失 64 位整数精度。
+
+```js
+callHost("host.storage.set", { key: "config", value: { enabled: true } });
+```
+
+#### `host.storage.set_many`
+
+一次原子写入 1–64 个插件私有存储键。
+
+权限与前置条件：`storage`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `values` | `Record<string, unknown>` | ✓ | 1–64 个键值对，键名不能为空白字符串。 |
+
+返回：`{ ok: true }`
+
+- storage 权限默认放行；整批写入同一个 state.json，总上限 32 MiB（超限报 -32002）。
+
+```js
+callHost("host.storage.set_many", { values: { config: cfg, last_run: Date.now() } });
+```
+
+### `host.store.*`
+
+#### `host.store.changelog`
+
+查询应用商店插件的结构化双语更新日志。
+
+权限与前置条件：无需权限（检查 `store_changelog`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | 目标插件 ID；省略时查询当前插件自己。 |
+| `locale` | `string` |  | 首选语言（如 "zh"、"en"）；省略跟随宿主语言。 |
+| `limit` | `number` |  | 最多返回的版本数；默认 10，上限 20。 |
+
+返回：`{ app?: string; schema_version?: number; id: string; repo?: string; updated_at?: string; latest_version?: string; changelog_url?: string; releases: Array<{ version: string; tag?: string; published_at?: string; html_url?: string; body?: string; zh?: { highlights?: string; new?: string[]; improvements?: string[]; fixes?: string[]; other?: string[] }; en?: { highlights?: string; new?: string[]; improvements?: string[]; fixes?: string[]; other?: string[] } }>; markdown?: string; source?: string }`
+
+- 调用前可检查 ui_capabilities 的 store_changelog；没有更新日志时报 -32004，拉取失败报 -32005。
+- 总超时 10 秒（单阶段 4 秒），文档上限 1 MiB，单条 release body 上限 8192 字节。
+
+### `host.system.*`
+
+#### `host.system.badge`
+
+设置或清除应用图标上的数字角标。
+
+权限与前置条件：`system:badge`（默认放行，免声明）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `count` | `number` | ✓ | 整数 0–999；传 0 清除本插件计数。 |
+
+返回：`{ ok: true }`
+
+- system:badge 默认放行，无需在 manifest 声明；单插件与全宿主合计上限均为 999，插件退出时自动扣减。
+- 可用性因平台而异，调用前可检查 host.system.capabilities 的 badge。
+
+#### `host.system.capabilities`
+
+查询当前平台 19 项系统集成能力的可用性布尔表。
+
+权限与前置条件：无需权限（检查 `system_integration`）
+
+参数：无（传 `{}`）
+
+返回：`{ notify: boolean; notify_click: boolean; secrets: boolean; open_url: boolean; open_file: boolean; workspace_open_file: boolean; reveal: boolean; reveal_path: boolean; open_dialog: boolean; save_dialog: boolean; save_dialog_directory: boolean; save_download: boolean; clipboard_read: boolean; clipboard_write: boolean; trash: boolean; badge: boolean; wake: boolean; network: boolean; focus: boolean }`
+
+- 调用前可检查 ui_capabilities 的 system_integration；缺少凭据隔离作用域时 secrets 恒为 false。
+
+```js
+const caps = callHost("host.system.capabilities", {});
+```
+
+#### `host.system.notify`
+
+发送操作系统原生通知中心横幅。
+
+权限与前置条件：`system:notify`（默认放行，免声明；笔记跳转需 `notes:read`）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | ✓ | 非空，最多 80 字符。 |
+| `body` | `string` | ✓ | 非空，最多 240 字符。 |
+| `tone` | `"info" \| "success" \| "warning" \| "warn" \| "error" \| "danger"` |  | 默认 info。 |
+| `notebook_root` | `string` |  | 点击跳转的目标笔记本绝对路径；传此项或 rel_path 需额外声明 notes:read。 |
+| `rel_path` | `string` |  | 点击跳转的笔记本相对 Markdown 路径；传此项需额外声明 notes:read。 |
+| `timeout_ms` | `number` |  | 投递超时毫秒数，0–15000；默认 15000。 |
+| `dedup_key` | `string` |  | 去重键，最多 128 字节；2 分钟内相同内容与去重键不重复弹出。 |
+
+返回：`{ ok: boolean; suppressed: boolean; delivered: boolean; queued?: boolean }`
+
+- system:notify 默认放行，无需声明（仅跳笔记需额外声明 notes:read）；限流 10 秒最多 5 条（超限报 -32006），2 分钟去重槽 64 条。
+- 被系统排队等待时返回 { ok: false, suppressed: false, queued: true, delivered: false }；macOS 未打包成 .app 的裸二进制无法发系统通知。
+
+#### `host.system.open_dialog`
+
+弹出系统原生文件或文件夹选择框。
+
+权限与前置条件：`system:dialogs` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` |  | 选择框标题，最多 80 字符。 |
+| `default_path` | `string` |  | 默认打开路径，最多 4096 字节，禁 NUL。 |
+| `extensions` | `string[]` |  | 后缀过滤列表，最多 32 项；directory 为 true 时禁传。 |
+| `directory` | `boolean` |  | 为 true 时改为选择文件夹。 |
+| `multiple` | `boolean` |  | 为 true 时允许多选。 |
+
+返回：`{ ok: true; paths: string[]; canceled: boolean }`
+
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中且窗口聚焦时调用（否则报 -32007）；已有选择框打开时报 -32006。
+- 若插件持有 system:fs，选中路径会自动登记为只读授权路径。
+
+```js
+const res = callHost("host.system.open_dialog", { title: "Select file", extensions: ["pdf", "png"] });
+```
+
+#### `host.system.open_file`
+
+用系统默认外部软件打开已授权的安全文档或媒体文件。
+
+权限与前置条件：`system:open` + `system:fs` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 宿主机绝对路径，须在已授权可读范围内且为普通非符号链接文件。 |
+
+返回：`{ ok: true; path: string }`
+
+- 需要同时声明 system:open 和 system:fs，且必须在用户交互动作中并保持窗口聚焦（否则报 -32007）。
+- 仅放行安全文档/办公/文本/图片/音视频白名单后缀，硬性拦截 59 种可执行文件与脚本以及 data_dir 内受保护文件（报 -32001）。
+
+```js
+callHost("host.system.open_file", { path: absPdfPath });
+```
+
+#### `host.system.open_url`
+
+在系统默认浏览器中打开 HTTP(S) 链接。
+
+权限与前置条件：`system:open` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `url` | `string` | ✓ | 仅限 http/https 且无账号密码，最多 4096 字节，禁反斜杠/制表符/换行/NUL。 |
+
+返回：`{ ok: true }`
+
+- 必须在用户触发的 plugin.action、plugin.command 或 plugin.stage_action 中且窗口聚焦时调用（否则报 -32007）。
+
+```js
+callHost("host.system.open_url", { url: "https://example.com" });
+```
+
+#### `host.system.reveal`
+
+在系统文件管理器中高亮定位笔记本、下载或已授权文件。
+
+权限与前置条件：`system:open`（笔记本内需 `notes:read`，下载目录外需 `system:fs`）+ 窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `rel_path` | `string` |  | 笔记本相对 / 路径（与 path 互斥）；使用此模式需额外声明 notes:read。 |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径（搭配 rel_path，省略为当前笔记本；与 path 互斥）。 |
+| `path` | `string` |  | 宿主机绝对路径（与 rel_path/notebook_root 互斥）；downloads_dir 内免 system:fs，其余路径需额外声明 system:fs。 |
+
+返回：`{ ok: true }`
+
+- 必须在用户交互动作中且窗口聚焦时调用（否则报 -32007）；两套路径参数不可混传。
+- 传绝对 path 前可检查 host.system.capabilities 的 reveal_path。
+
+#### `host.system.save_dialog`
+
+弹出系统原生保存位置或目录选择框。
+
+权限与前置条件：`system:dialogs` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` |  | 选择框标题，最多 80 字符。 |
+| `default_path` | `string` |  | 默认保存路径或文件名，最多 4096 字节，禁 NUL。 |
+| `extensions` | `string[]` |  | 后缀过滤列表，最多 32 项；directory 为 true 时禁传。 |
+| `directory` | `boolean` |  | 为 true 时改为选择保存目录（调用前可查 save_dialog_directory）。 |
+
+返回：`{ ok: true; paths: string[]; canceled: boolean }`
+
+- 必须在用户交互动作中且窗口聚焦时调用（否则报 -32007）；不支持 multiple 参数（传 true 报 -32602）。
+- 若插件持有 system:fs，选中路径会自动登记为可写授权路径。
+
+#### `host.system.trash`
+
+经系统原生确认框后将笔记本内普通文件移入回收站。
+
+权限与前置条件：`system:trash` + `notes:write` + 用户交互动作且窗口聚焦
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `rel_path` | `string` | ✓ | 笔记本内可见普通文件的相对 / 路径（禁目录、隐藏段与符号链接）。 |
+| `notebook_root` | `string` |  | 已注册笔记本绝对路径；省略为当前笔记本。 |
+| `expected_root_identity` | `string` |  | 可选的笔记本根身份（dev:ino），不匹配时报 -32008。 |
+
+返回：`{ ok: true }`
+
+- 需要同时声明 system:trash 和 notes:write，且必须在用户交互动作中并保持窗口聚焦；用户取消报 -32007。
+- 移入回收站前会自动保存脏编辑器并在同卷暂存以保留原路径恢复信息。
+
+### `host.titlebar.*`
+
+#### `host.titlebar.set_button`
+
+更新顶栏扩展按钮的角标文字与激活高亮态。
+
+权限与前置条件：`ui:titlebar`（默认放行，免声明）+ `contributes.titlebar_buttons`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.titlebar_buttons 声明。 |
+| `badge` | `string` |  | 最多 3 个字符；传 "."、"•" 或 "dot" 显示 6px 圆点，传 "" 清空；省略不变。 |
+| `active` | `boolean` |  | 是否高亮激活；省略不变。 |
+
+返回：`{ ok: true }`
+
+- ui:titlebar 默认放行，无需在 manifest 声明；但必须先在 contributes.titlebar_buttons 声明该 id。
+- 仅内存态，切换笔记本时清空。
+
+```js
+callHost("host.titlebar.set_button", { id: "sync", badge: "dot", active: true });
+```
+
+### `host.ui.*`
+
+#### `host.ui.backdrop`
+
+读取当前持久化的编辑区或全屏矢量/纸纹背景状态。
+
+权限与前置条件：`ui:appearance`（默认放行，免声明）
+
+参数：无（传 `{}`）
+
+返回：`{ id?: string; enabled: boolean; pattern?: "scatter" \| "grid" \| "watermark" \| "corners" \| "paper_dots" \| "paper_grid"; density?: "sparse" \| "medium" \| "dense"; contrast?: "standard" \| "high"; scope?: "editor" \| "window"; opacity?: number; tint?: "accent" \| "muted" \| "warm" \| "glow"; dark_glow?: boolean }`
+
+- ui:appearance 默认放行，无需在 manifest 声明；未声明 contributes.backdrops 时返回 { enabled: false }。
+
+#### `host.ui.clear_background_error`
+
+清除指定或全部插件后台错误告警。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` |  | 要清除的键名（≤ 1024 字节，禁 NUL）；省略或传空字符串清空全部。 |
+
+返回：`{ ok: true }`
+
+- 仅内存态，用于在后台同步或任务恢复后移除设置侧栏与顶栏胶囊的错误提示。
+
+#### `host.ui.close_dialog`
+
+关闭指定的插件模态对话框。
+
+权限与前置条件：`ui:notify`（默认放行，免声明）+ `contributes.dialogs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.dialogs 声明。 |
+
+返回：`{ ok: true }`
+
+- ui:notify 默认放行，无需声明；但必须先在 manifest contributes.dialogs 声明该 id。
+
+#### `host.ui.close_panel`
+
+关闭右侧边栏中的插件面板。
+
+权限与前置条件：`ui:panels`（默认放行，免声明）+ `contributes.panels`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.panels 声明。 |
+
+返回：`{ ok: true }`
+
+- ui:panels 默认放行，无需声明；但必须先在 manifest contributes.panels 声明该 id；无界面环境报 -32005。
+
+#### `host.ui.open_dialog`
+
+打开已声明的插件模态对话框并返回 dialog_token。
+
+权限与前置条件：`ui:notify`（默认放行，免声明）+ `contributes.dialogs`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.dialogs 声明。 |
+
+返回：`{ ok: true; dialog_token: string }`
+
+- ui:notify 默认放行，无需声明；但必须先在 manifest contributes.dialogs 声明该 id；无界面环境报 -32005。
+- dialog_token 会随该弹窗触发的 plugin.action 回传，用来区分是否是当前这次弹窗实例。
+
+#### `host.ui.open_panel`
+
+打开右侧边栏中的插件面板。
+
+权限与前置条件：`ui:panels`（默认放行，免声明）+ `contributes.panels`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.panels 声明。 |
+
+返回：`{ ok: true }`
+
+- ui:panels 默认放行，无需声明；但必须先在 manifest contributes.panels 声明该 id；无界面环境报 -32005。
+
+#### `host.ui.open_settings`
+
+跳转打开当前插件的独立设置页。
+
+权限与前置条件：无需权限 + `surfaces` 含 `settings_page`（检查 `open_settings`）
+
+参数：无（传 `{}`）
+
+返回：`{ ok: true }`
+
+- 必须在 manifest.surfaces 声明 "settings_page"（否则报 -32602）；调用前可检查 ui_capabilities 的 open_settings；无界面环境报 -32005。
+
+#### `host.ui.refresh`
+
+异步触发指定已打开插件表面的 plugin.render 重绘。
+
+权限与前置条件：无需权限 + 目标 `surface` 须已在本插件声明
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `surface` | `string` | ✓ | 本插件已声明的表面名（如 "settings_page"、"panel:<id>"、"dialog:<id>"）。 |
+
+返回：`{ ok: true; skipped?: true }`
+
+- 只重绘用户已经打开的表面，未打开的表面在首次显示时会自动渲染。
+- 持有笔记权限且运行期间已切换到其他笔记本时跳过重绘并返回 skipped: true。
+
+```js
+callHost("host.ui.refresh", { surface: "panel:outline" });
+```
+
+#### `host.ui.set_backdrop`
+
+更新并持久化编辑区或全屏矢量/纸纹背景状态。
+
+权限与前置条件：`ui:appearance`（默认放行，免声明）+ `contributes.backdrops`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | contributes.backdrops 中的背景 id；省略取第一项。 |
+| `enabled` | `boolean` |  | 是否启用；省略默认 true。 |
+| `pattern` | `"scatter" \| "grid" \| "watermark" \| "corners" \| "paper_dots" \| "paper_grid"` |  |  |
+| `density` | `"sparse" \| "medium" \| "dense"` |  |  |
+| `contrast` | `"standard" \| "high"` |  |  |
+| `scope` | `"editor" \| "window" \| "fullscreen"` |  | fullscreen 会归一化为 window。 |
+| `opacity` | `number` |  | 自动钳制到 0.03–0.25，默认 0.09；禁 NaN/Infinity。 |
+| `tint` | `"accent" \| "muted" \| "warm" \| "glow"` |  |  |
+| `dark_glow` | `boolean` |  | 深色模式柔光效果开关。 |
+
+返回：`{ id: string; enabled: boolean; pattern: "scatter" \| "grid" \| "watermark" \| "corners" \| "paper_dots" \| "paper_grid"; density: "sparse" \| "medium" \| "dense"; contrast: "standard" \| "high"; scope: "editor" \| "window"; opacity: number; tint: "accent" \| "muted" \| "warm" \| "glow"; dark_glow?: boolean }`
+
+- ui:appearance 默认放行，无需声明；但必须先在 manifest contributes.backdrops 声明背景，只声明不调用不会生效。
+- 更新后会持久化保存；省略的样式字段沿用同 id 上一次的值或清单默认值。
+
+```js
+callHost("host.ui.set_backdrop", { id: "grid", enabled: true, opacity: 0.09 });
+```
+
+#### `host.ui.set_background_error`
+
+注册或更新设置侧栏与顶栏胶囊的后台错误告警。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `key` | `string` |  | 错误键名，≤ 1024 字节且禁 NUL；省略默认 "default"。 |
+| `label` | `string` | ✓ | 非空，最多 120 字符且禁 Emoji。 |
+| `detail` | `string` |  | 详细说明，最多 2000 字符。 |
+| `retry_action` | `string` |  | 重试按钮触发的 action_id，≤ 128 字节，禁换行与 NUL。 |
+| `retry_label` | `string` |  | 重试按钮文案，最多 64 字符且禁 Emoji。 |
+| `retry_payload` | `Record<string, unknown>` |  | 随重试动作传回的键值载荷，最多 64 个键。 |
+| `severity` | `"danger" \| "error" \| "warning" \| "warn"` |  | 默认 danger；error 归一化为 danger，warn 归一化为 warning。 |
+
+返回：`{ ok: true; key: string }`
+
+- 仅内存态，单插件最多同时保留 32 个不同的 key；恢复后请用 host.ui.clear_background_error 清除。
+
+#### `host.ui.set_theme_skin`
+
+应用或关闭已声明的主题皮肤。
+
+权限与前置条件：`ui:appearance`（默认放行，免声明）+ `contributes.themes`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` |  | contributes.themes 中的主题 id；省略取第一项。 |
+| `enabled` | `boolean` |  | true 启用、false 关闭；省略默认 true。 |
+
+返回：`{ id: string; enabled: boolean; skin_id?: string }`
+
+- ui:appearance 默认放行，无需声明；但必须先在 manifest contributes.themes 声明皮肤文件，只声明不调用不会生效。
+- 全局单活互斥并持久化：启用本插件皮肤会自动关闭其他插件已启用的皮肤。
+
+```js
+callHost("host.ui.set_theme_skin", { id: "ocean", enabled: true });
+```
+
+#### `host.ui.theme_skin_state`
+
+查询本插件主题皮肤的当前启用与激活状态。
+
+权限与前置条件：`ui:appearance`（默认放行，免声明）
+
+参数：无（传 `{}`）
+
+返回：`{ id: string; enabled: boolean; skin_id?: string }`
+
+- ui:appearance 默认放行，无需在 manifest 声明；当其他插件接管全局皮肤时 enabled 返回 false。
+
+#### `host.ui.toast`
+
+在窗口右上角弹出一条应用内提示横幅。
+
+权限与前置条件：无需权限
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `message` | `string` | ✓ | 最多 160 字符。 |
+| `body` | `string` |  | 最多 1000 字符。 |
+| `tone` | `"info" \| "success" \| "warning" \| "error"` |  | 默认 info；warn/danger 自动归一化为 warning/error。 |
+| `icon` | `DuoIconSpec` |  | 自定义双色图标，传入后覆盖插件图标。 |
+| `show_plugin_icon` | `boolean` |  | 未传 icon 时是否显示插件图标，默认 true。 |
+| `action` | `{ id: string; label: string; payload?: Record<string, unknown> }` |  | id ≤ 64、label ≤ 24 且禁 Emoji、payload 为 JSON 对象且 ≤ 4 KiB；点击回调 plugin.action，surface 为 "toast"。 |
+
+返回：`{ ok: true; shown: boolean; queued: boolean }`
+
+- info/success 显示 4 秒，warning 6 秒，error 或带 action 时常驻。
+- 受 3-6-4-1-2 流控限制（同屏 ≤ 3、总队 ≤ 6、单插件 ≤ 4、单插件常驻 ≤ 1、总常驻 ≤ 2），被限流丢弃时 shown 与 queued 均为 false。
+
+```js
+callHost("host.ui.toast", { message: "Sync complete", tone: "success" });
+```
+
+#### `host.ui.toggle_panel`
+
+原子切换右侧边栏插件面板并返回新的开关态。
+
+权限与前置条件：`ui:panels`（默认放行，免声明）+ `contributes.panels`
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | ✓ | 须已在 manifest contributes.panels 声明。 |
+
+返回：`{ ok: true; open: boolean }`
+
+- ui:panels 默认放行，无需声明；但必须先在 manifest contributes.panels 声明该 id；调用前可检查 panel_toggle；无界面环境报 -32005。
+
+### `host.workspace.*`
+
+#### `host.workspace.open_file`
+
+在 Block 原生预览器、编辑器或文件查看器标签页中打开授权文件。
+
+权限与前置条件：`notes:read` 或 `system:fs`（按路径归属）
+
+参数：
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `path` | `string` | ✓ | 宿主机绝对路径，或相对 notebook_root 的路径。 |
+| `notebook_root` | `string` |  | 仅 path 为相对路径时生效；省略为当前笔记本。 |
+| `new_tab` | `boolean` |  | 是否在新标签页中打开（默认 false）。 |
+
+返回：`{ ok: true; path: string; new_tab: boolean }`
+
+- 传相对路径或已注册笔记本内绝对路径需 notes:read；传笔记本外授权绝对路径需 system:fs（data_dir 受保护宿主文件被禁止）。
+- 覆盖 Markdown、原生 PDF、图片、音视频、源码与插件 file_viewers；无界面环境报 -32005。
+
+```js
+callHost("host.workspace.open_file", { path: absPdfPath, new_tab: true });
+```
+<!-- host-reference:end -->
+
 
 ## 5. 运行时与能力硬性上限速查表
 
