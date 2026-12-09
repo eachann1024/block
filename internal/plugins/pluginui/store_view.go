@@ -68,8 +68,8 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
 	field := ui.Row(c.Key("app-store-search-field")).
-		Basis(theme.StoreSearchFieldWidth).Grow(1).Shrink(1).
-		MinWidth(148).MaxWidth(theme.StoreSearchFieldWidth).Height(theme.HeightControl).
+		Basis(240).Grow(1).Shrink(1).
+		MinWidth(120).MaxWidth(theme.StoreSearchFieldWidth).Height(theme.HeightControl).
 		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
 	if glassShell {
 		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)

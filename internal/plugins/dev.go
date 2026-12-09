@@ -492,7 +492,7 @@ func isDevSkippedEntry(name string, isDir bool) bool {
 	switch name {
 	case "node_modules", ".git", "__pycache__", ".venv", ".next":
 		return true
-	case ".DS_Store", installSourceFile: // the latter when an installed plugin is copied as a start
+	case ".DS_Store", installSourceFile, localTrackFile: // skip Block install metadata if an installed plugin is copied as a start
 		return !isDir
 	default:
 		return false

@@ -509,7 +509,26 @@ func isPluginCheckCLI() bool {
 }
 
 func isLocalDevSource(source string) bool {
-	return strings.HasPrefix(strings.TrimSpace(source), devSourcePrefix)
+	s := strings.TrimSpace(source)
+	return strings.HasPrefix(s, devSourcePrefix) ||
+		strings.HasPrefix(s, "archive:") ||
+		strings.HasPrefix(s, "directory:")
+}
+
+func hasLocalTrackMarker(dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	raw, err := readPluginFile(root, localTrackFile, 32)
+	if err != nil {
+		return false
+	}
+	return strings.TrimSpace(string(raw)) == "v1:local"
 }
 
 func isLocalDevPluginDir(pluginDir string) bool {
@@ -524,7 +543,7 @@ func isLocalDevPluginDir(pluginDir string) bool {
 	if filepath.Base(clean) == "candidate" && strings.HasPrefix(parent, "stage-dev-") {
 		return true
 	}
-	return isDevInstalled(clean, filepath.Base(clean))
+	return isDevInstalled(clean, filepath.Base(clean)) || hasLocalTrackMarker(clean)
 }
 
 // AppStoreIconSpec returns the three-tiles-plus-add icon for the App Store sidebar entry.

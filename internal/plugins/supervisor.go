@@ -2793,7 +2793,7 @@ func (s *Supervisor) ensureRuntimeWithLocale(ctx context.Context, pluginID, nbRo
 		RegisterAsset:     s.RegisterPluginAsset,
 		AI:                s.cfg.AI,
 		SystemIntegration: s.cfg.System != nil,
-		LocalDev:          inst.Dev,
+		LocalDev:          inst.Dev || hasLocalTrackMarker(inst.InstallDir),
 		wasmEngine:        s.wasmEngine,
 	}
 	if cfg.SystemIntegration && inst.Manifest.HasPermission(PermSystemSecrets) {

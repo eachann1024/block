@@ -1103,16 +1103,19 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 				if !hideBodyHeader {
 					ui.Column(c.Key("settings-header-wrap")).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 						header := ui.Row(c.Key("settings-header")).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12)
-						if listing {
-							header.Wrap()
-						}
 						header.Children(func() {
-							title := ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center)
+							title := ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center)
 							if listing {
-								title.Basis(theme.StoreTitleWidth)
+								title.Shrink(0)
+							} else {
+								title.Grow(1).MinWidth(0)
 							}
 							title.Children(func() {
-								ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+								titleInner := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center)
+								if !listing {
+									titleInner.Grow(1).MinWidth(0)
+								}
+								titleInner.Children(func() {
 									titleSize, titleLine := theme.FontHeading, theme.LineHeading
 									if listing || glassShell {
 										titleSize, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
@@ -1127,7 +1130,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 							if hasExtras || showCloseBtn {
 								extras := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0)
 								if listing {
-									extras.MinWidth(0).MaxWidthPercent(100).Shrink(1).Wrap()
+									extras.Grow(1).MinWidth(0).Shrink(1).Justify(ui.End)
 								}
 								extras.Children(func() {
 									if hasExtras {

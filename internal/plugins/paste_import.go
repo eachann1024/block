@@ -140,7 +140,7 @@ func SanitizePastedFilePath(raw string) (string, error) {
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
 		return "", fmt.Errorf("文件路径越界：%q", raw)
 	}
-	if clean == installSourceFile || strings.HasPrefix(clean, ".git/") || clean == ".git" {
+	if clean == installSourceFile || clean == localTrackFile || strings.HasPrefix(clean, ".git/") || clean == ".git" {
 		return "", fmt.Errorf("不允许写入保留路径：%q", clean)
 	}
 	if len(clean) > 256 {

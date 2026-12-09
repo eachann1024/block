@@ -88,6 +88,7 @@ const DiagnosticsPluginID = "block-diagnostics"
 
 const (
 	installSourceFile = ".block-install-source"
+	localTrackFile    = ".block-local-dev"
 	maxArchiveBytes   = 64 * 1024 * 1024
 	maxPackageFile    = 32 * 1024 * 1024
 	maxPackageBytes   = 256 * 1024 * 1024
@@ -2047,6 +2048,16 @@ func (s *StoreManager) installDirectory(srcDir, source string, entry *StoreAppEn
 	if err := errors.Join(writeErr, provenance.Close()); err != nil {
 		return nil, err
 	}
+	if localDev && !strings.HasPrefix(source, devSourcePrefix) {
+		marker, err := os.OpenFile(filepath.Join(tmpDir, localTrackFile), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		_, markErr := marker.WriteString("v1:local\n")
+		if err := errors.Join(markErr, marker.Close()); err != nil {
+			return nil, err
+		}
+	}
 
 	info, err := os.Lstat(dstDir)
 	if errors.Is(err, os.ErrNotExist) {
@@ -2544,6 +2555,9 @@ func (b *packageBudget) addPath(raw string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid plugin package path %q: %w", raw, err)
 	}
+	if local == localTrackFile || filepath.Base(local) == localTrackFile {
+		return "", fmt.Errorf("reserved plugin package path %q", raw)
+	}
 	for p := local; p != "."; p = filepath.Dir(p) {
 		b.paths[p] = struct{}{}
 		if len(b.paths) > maxPackagePaths {
@@ -2634,6 +2648,9 @@ func copyDirRecursive(src, dst string) error {
 		}
 		if entry.IsDir() && (entry.Name() == "__pycache__" || entry.Name() == ".git") {
 			return fs.SkipDir
+		}
+		if !entry.IsDir() && entry.Name() == localTrackFile {
+			return nil
 		}
 		name, err := budget.addPath(path)
 		if err != nil {
