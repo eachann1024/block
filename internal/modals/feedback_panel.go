@@ -33,8 +33,9 @@ type feedbackMedia struct {
 // --- Sync ---
 
 // StartFeedbackSync starts the loop that keeps the thread and its unread
-// count fresh: every 20 seconds while the panel is open, else every 15
-// minutes once this device has ever sent feedback.
+// count fresh: every 20 seconds while the panel is open, else every minute
+// once this device has ever sent feedback, so an author reply lights the
+// titlebar dot soon after it lands.
 func (m *Manager) StartFeedbackSync() {
 	if m.fb.wake != nil {
 		return
@@ -67,7 +68,7 @@ func (m *Manager) feedbackSyncLoop(wake chan struct{}) {
 			cancel()
 			m.postFeedback(func() { m.applyFeedbackConversation(conv, err) })
 		}
-		next := 15 * time.Minute
+		next := time.Minute
 		if m.fb.panelOpen.Load() {
 			next = 20 * time.Second
 		}
