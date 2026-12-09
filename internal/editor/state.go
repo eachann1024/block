@@ -486,6 +486,24 @@ type Session struct {
 	ExtraContextItems        func() []ContextMenuExtra
 	OnOutlineViewModeChange  func(mode model.OutlineViewMode)
 	OnLastFormatColorsChange func(colors model.LastFormatColors)
+
+	// Inline note title
+	inlineTitleEnabled      bool
+	inlineTitleCallbacks    InlineTitleCallbacks
+	inlineTitleDraft        string
+	inlineTitleEditing      bool
+	inlineTitleErr          string
+	inlineTitleHandle       ui.Handle
+	inlineTitleFocusPending bool
+	inlineTitleSelectAll    bool
+	inlineTitleRect         ui.Rect
+	inlineTitleHeight       float32
+	inlineTitleScrolledPast bool
+	inlineTitleSkipBlurOnce bool
+	inlineTitleComposing    bool
+	inlineTitleMouseIgnored bool
+	inlineTitleWasFocused   bool
+	inlineTitleFocusEntered bool
 }
 
 // ContextMenuExtra describes an extra item appended to the editor canvas context menu.
@@ -500,6 +518,7 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 	d := normalizeDoc(doc)
 	s := &Session{
 		notePath:           notePath,
+		inlineTitleDraft:   inlineTitleDisplayName(notePath),
 		doc:                d,
 		codec:              codec,
 		host:               host,
@@ -590,6 +609,10 @@ func (s *Session) SetNotePath(p string) {
 	old := s.notePath
 	moveFoldMemory(old, p)
 	s.notePath = p
+	if !s.inlineTitleEditing {
+		s.inlineTitleDraft = inlineTitleDisplayName(p)
+		s.inlineTitleErr = ""
+	}
 	s.resetMedia()
 	s.resetPathProbeCache()
 	s.refreshPathScopeOnNoteChange()

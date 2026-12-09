@@ -59,6 +59,20 @@ func (s *Session) navigatePastBlock(idx int, e appUi.RichEdge) bool {
 	}
 	target := s.stepVisibleBlock(idx, e.Dir)
 	if target < 0 || target == idx {
+		if target < 0 && e.Dir < 0 && e.Vertical && !e.Extend && s.canShowInlineTitle() && !s.readOnly && idx == 0 && idx < len(s.doc.Blocks) {
+			b := &s.doc.Blocks[idx]
+			isAtomicOrNonRich := b.Kind == model.BlockDivider || b.Kind == model.BlockImage ||
+				b.Kind == model.BlockTable || b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML ||
+				s.isPreviewOnlyCodeBlock(idx)
+			atStart := s.selAnchor.Block == 0 && s.selHead.Block == 0 && s.selAnchor.Offset == 0 && s.selHead.Offset == 0
+			if isAtomicOrNonRich || atStart {
+				s.FocusInlineTitle(false)
+				s.focusedBlock = -1
+				s.focusPending = false
+				s.multiSelFocusPending = false
+				return true
+			}
+		}
 		return false
 	}
 	var pos Position
@@ -422,7 +436,8 @@ func (s *Session) navigateFromAtomic(idx int, key ui.Key, mods ui.Modifiers) boo
 		return false
 	}
 	// Without a live column, Up/Down behave like Left/Right: end of the block above, start below.
-	if vertical && !s.navCarry {
+	// Keep vertical when running off the top edge so Up on an atomic first block enters the inline title.
+	if vertical && !s.navCarry && s.stepVisibleBlock(idx, dir) >= 0 {
 		vertical = false
 	}
 	// At the document's edge the key is still consumed so the block stays focused.

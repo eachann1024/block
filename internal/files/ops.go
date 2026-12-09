@@ -119,6 +119,46 @@ func validateItemName(raw string) (string, error) {
 	return name, nil
 }
 
+// ValidateRenameTarget checks whether oldPath can be renamed to newName
+// without mutating disk, returning the resolved target path.
+func ValidateRenameTarget(oldPath, newName string) (string, error) {
+	name, err := validateItemName(newName)
+	if err != nil {
+		return "", err
+	}
+
+	info, statErr := os.Lstat(oldPath)
+	fileName := name
+	switch {
+	case statErr == nil:
+		base := filepath.Base(oldPath)
+		if !info.IsDir() && HasHiddenExtension(base) && !HasHiddenExtension(name) {
+			fileName = name + filepath.Ext(base)
+		}
+	case os.IsNotExist(statErr):
+		if !HasHiddenExtension(name) {
+			fileName = name + ".md"
+		}
+	default:
+		return "", statErr
+	}
+
+	target := filepath.Join(filepath.Dir(oldPath), fileName)
+	if target == oldPath {
+		return target, nil
+	}
+
+	if existing, err := os.Lstat(target); err == nil {
+		if statErr != nil || !strings.EqualFold(oldPath, target) || !os.SameFile(info, existing) {
+			return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("已存在同名项目", "An item with this name already exists"))
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+
+	return target, nil
+}
+
 // RenameItem validates newName and renames oldPath on disk, preserving the
 // hidden ".md" extension for canonical Markdown notes and updating history and
 // file_order.
@@ -129,32 +169,12 @@ func RenameItem(oldPath, newName string) (string, error) {
 	}
 	isDir := info.IsDir()
 
-	name, err := validateItemName(newName)
+	target, err := ValidateRenameTarget(oldPath, newName)
 	if err != nil {
 		return "", err
 	}
-
-	base := filepath.Base(oldPath)
-	fileName := name
-	if !isDir && HasHiddenExtension(base) {
-		if HasHiddenExtension(name) {
-			fileName = name
-		} else {
-			fileName = name + filepath.Ext(base)
-		}
-	}
-
-	target := filepath.Join(filepath.Dir(oldPath), fileName)
 	if target == oldPath {
 		return target, nil
-	}
-
-	if existing, err := os.Lstat(target); err == nil {
-		if !strings.EqualFold(oldPath, target) || !os.SameFile(info, existing) {
-			return "", fmt.Errorf("%w: %s", os.ErrExist, theme.Tr("已存在同名项目", "An item with this name already exists"))
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", err
 	}
 
 	if err := os.Rename(oldPath, target); err != nil {

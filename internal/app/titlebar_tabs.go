@@ -612,6 +612,18 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 			PaddingX(padX).Gap(iconGap).Radius(theme.RadiusPill).
 			AlignItems(ui.Center).Clip().DragWindow().
 			Role(ui.RoleTab).AccessSelected(true).Label(title)
+		labelColor := pal.Text
+		if p.TitleScrolledPast {
+			g := pal.Glass(false)
+			pill.Background(g.CapsuleActiveBG)
+			if g.CapsuleActiveHighlight.A > 0 {
+				pill.InsetShadow(0, 1, 0, 0, g.CapsuleActiveHighlight)
+			}
+			if g.CapsuleActiveBorder.A > 0 {
+				pill.Border(0.5, g.CapsuleActiveBorder)
+			}
+			labelColor = g.CapsuleActiveFG
+		}
 		if centerW > 0 {
 			pill.MaxWidth(max(centerW-2*theme.Space4, 1))
 		}
@@ -627,12 +639,12 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 				renderExtPathButton(c, p, path)
 			} else if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
 				pluginui.DrawFileIconAnimated(c, customIcon.Ref, customIcon.Spec, theme.IconInline,
-					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
+					pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), labelColor, false), pill.Hovered() || pill.Pressed())
 			} else {
 				icons.DrawAnimated(c, icons.FileIconOrDefault(filepath.Base(path)), theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
 			}
 			ui.Text(c, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+				FontWeight(theme.WeightControl).TextColor(labelColor).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if dirty {
 				tabDirtyDot(c)
 			}
@@ -668,6 +680,11 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 	pill := ui.Row(c).Height(tabPillH).MinWidth(0).MaxWidth(singleTabMaxW).Shrink(1).
 		Padding(0, 8, 0, 6).Gap(theme.Space6).Radius(theme.RadiusMD).AlignItems(ui.Center).Clip().DragWindow().
 		Role(ui.RoleTab).AccessSelected(true).Label(title)
+	labelWeight := theme.WeightRegular
+	if p.TitleScrolledPast {
+		pill.Background(pal.Paper).Border(1, pal.Hairline)
+		labelWeight = theme.WeightControl
+	}
 	if !external && compactCrumb && nbTitle != "" {
 		blockui.RichTooltip(c, pill, blockui.TooltipSpec{
 			Rows: []blockui.TooltipRow{
@@ -683,7 +700,7 @@ func renderSingleTab(c *ui.Context, p TitlebarProps, path string, centerW, avail
 				pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), pal.Text, false), pill.Hovered() || pill.Pressed())
 		}
 		ui.Text(c, title).FontSize(theme.FontSmall).LineHeight(20.0 / theme.FontSmall).
-			FontWeight(theme.WeightRegular).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			FontWeight(labelWeight).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if dirty {
 			tabDirtyDot(c)
 		}

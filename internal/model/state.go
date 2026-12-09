@@ -285,6 +285,7 @@ type AppState struct {
 	UnpinnedPluginButtons []string                       `json:"unpinned_plugin_buttons,omitempty"`
 	PluginToolbarPosition string                         `json:"plugin_toolbar_position,omitempty"`
 	WindowGlass           *bool                          `json:"window_glass,omitempty"`
+	ShowNoteTitle         *bool                          `json:"show_note_title,omitempty"`
 	MindMapTutorialSeen   bool                           `json:"mindmap_tutorial_v2_seen,omitempty"`
 	AssociateCodeFormats  bool                           `json:"associate_code_formats,omitempty"`
 	LaunchAtLogin         bool                           `json:"launch_at_login,omitempty"`
@@ -300,6 +301,10 @@ const (
 // WindowGlassOn reports whether the sidebar and titlebar show the system window
 // material; unset means on.
 func (s AppState) WindowGlassOn() bool { return s.WindowGlass == nil || *s.WindowGlass }
+
+// ShowNoteTitleOn reports whether the note title is displayed at the top of the
+// editor; unset means on.
+func (s AppState) ShowNoteTitleOn() bool { return s.ShowNoteTitle == nil || *s.ShowNoteTitle }
 
 // OutlineViewMode controls the preferred right-rail outline overlay view.
 type OutlineViewMode string
@@ -371,6 +376,7 @@ func (d BrandDeco) EffectiveDensity() BrandDecoDensity {
 func DefaultAppState(defaultLang LanguageMode) AppState {
 	hideAssets := true
 	hideNonMD := true
+	showNoteTitle := true
 	return AppState{
 		Theme:                ThemeSystem,
 		Language:             defaultLang,
@@ -379,6 +385,7 @@ func DefaultAppState(defaultLang LanguageMode) AppState {
 		AssetsFolder:         "assets",
 		HideAssetsFolder:     &hideAssets,
 		HideNonMarkdownFiles: &hideNonMD,
+		ShowNoteTitle:        &showNoteTitle,
 		BrandDeco:            BrandDeco{Mode: BrandDecoByTime, Density: BrandDecoDensityMinimal},
 	}
 }

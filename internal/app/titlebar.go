@@ -222,6 +222,7 @@ type TitlebarProps struct {
 	OnUpdateNotebookIconBounds func(iconRect, rowRect ui.Rect)
 	Tabs                       []string
 	ActiveTab                  string
+	TitleScrolledPast          bool
 	IsDirty                    func(path string) bool
 	FileIcons                  map[string]plugins.ResolvedFileIcon
 

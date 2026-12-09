@@ -1435,6 +1435,17 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 					})
 				}
 			})
+
+			showTitle := st.ShowNoteTitleOn()
+			showTitleLabel := theme.Tr("页面顶部显示标题", "Show Note Title at Top")
+			internalui.SettingsRow(c, showTitleLabel, func() {
+				if internalui.Switch(c, "settings-show-note-title", showTitleLabel, &showTitle) {
+					on := showTitle
+					m.mutateState(func(s *model.AppState) {
+						s.ShowNoteTitle = &on
+					})
+				}
+			})
 		})
 
 		internalui.SettingsGroup(c, theme.Tr("系统联动", "System Integration"), nil, func() {

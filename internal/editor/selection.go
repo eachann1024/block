@@ -1143,7 +1143,7 @@ func (s *Session) isAnyInputComposing() bool {
 	if s == nil {
 		return false
 	}
-	if s.detachedCompose != "" {
+	if s.detachedCompose != "" || s.inlineTitleComposing {
 		return true
 	}
 	for _, st := range s.richInputs {
@@ -1312,6 +1312,9 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 		s.lastPressCmdIntact = false
 	}
 	if canvasHeld {
+		if s.inlineTitleMouseIgnored && !s.pressJustBegan {
+			return
+		}
 		wx, wy := s.windowPointer(root)
 		curPt := ui.Point{X: wx, Y: wy}
 
@@ -1332,6 +1335,14 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 				}
 			}
 			s.pressJustBegan = false
+			if s.pointInInlineTitleBand(startPt.Y) {
+				s.inlineTitleMouseIgnored = true
+				s.mouseMode = mouseSelNone
+				s.mouseOriginBlock = -1
+				s.mouseDragged = false
+				return
+			}
+			s.inlineTitleMouseIgnored = false
 			s.mouseOriginBlock = -1
 			s.mouseStartPt = startPt
 			s.mouseCurPt = curPt
@@ -1401,6 +1412,11 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 		return
 	}
 
+	if s.inlineTitleMouseIgnored {
+		s.inlineTitleMouseIgnored = false
+		return
+	}
+
 	// Released after a canvas-owned gesture
 	if s.mouseMode != mouseSelNone && s.mouseOriginBlock < 0 {
 		mode := s.mouseMode
@@ -1435,6 +1451,9 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 			}
 		}
 		s.pressJustBegan = false
+		if s.pointInInlineTitleBand(pt.Y) {
+			return
+		}
 		s.firstLineDeleteArmed = false
 		s.closeTransientOverlays()
 		if s.lastPressMods&ui.Shift != 0 {
@@ -1984,6 +2003,9 @@ func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element,
 }
 
 func (s *Session) isMarginBoxSelectStart(wx, wy float32) bool {
+	if s.pointInInlineTitleBand(wy) {
+		return false
+	}
 	firstVis, _ := s.firstAndLastVisibleBlocks()
 	if firstVis < 0 {
 		return true

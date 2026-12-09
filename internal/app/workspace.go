@@ -645,10 +645,10 @@ func applyThemeFromState(st model.AppState) {
 
 func (w *Workspace) newEditorSession(cleanPath string, doc *model.Doc) *editor.Session {
 	st := w.State()
-	return w.newEditorSessionWithOutlineView(cleanPath, doc, st.OutlineView, st.LastFormatColors)
+	return w.newEditorSessionWithOutlineView(cleanPath, doc, st.OutlineView, st.LastFormatColors, st.ShowNoteTitleOn())
 }
 
-func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode, lastColors *model.LastFormatColors) *editor.Session {
+func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model.Doc, outlineView model.OutlineViewMode, lastColors *model.LastFormatColors, showNoteTitle bool) *editor.Session {
 	sess := editor.NewSession(cleanPath, doc, w.codec, w)
 	sess.SetDataDir(w.dataDir)
 	sess.SetAIEnabled(w.ai.Enabled())
@@ -658,6 +658,7 @@ func (w *Workspace) newEditorSessionWithOutlineView(cleanPath string, doc *model
 	sess.OnLastFormatColorsChange = w.setLastFormatColors
 	sess.SetInlineAIStreamResponder(w.inlineAIStreamRespond)
 	sess.SetAnnotationAIResponder(w.annotationAIRespond)
+	w.configureInlineTitle(sess, showNoteTitle)
 	sess.OnPickImages = func(blockID model.BlockID, replace bool) {
 		w.pickImagesForSession(sess, blockID, replace)
 	}
@@ -2338,7 +2339,7 @@ func (w *Workspace) writeNoteLocked(absPath, content string) error {
 		sess.SetDoc(doc)
 		sess.MarkSaved()
 	} else {
-		w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors)
+		w.sessions[clean] = w.newEditorSessionWithOutlineView(clean, doc, w.state.OutlineView, w.state.LastFormatColors, w.state.ShowNoteTitleOn())
 	}
 	w.sessions[clean].SetDiskFingerprint(fingerprint)
 	w.bumpDiskWriteSeqLocked(clean)
@@ -3081,6 +3082,13 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	w.edgeFloat.DismissAll(w)
 	w.sidebarUI.FocusDir = ""
 
+	w.mu.RLock()
+	curActiveForSettle := w.state.ActiveTab
+	w.mu.RUnlock()
+	if curActiveForSettle != "" && curActiveForSettle != clean {
+		w.settleInlineTitleDraft(curActiveForSettle)
+	}
+
 	if !forceNewTab {
 		w.mu.RLock()
 		replaceCandidate := ""
@@ -3138,7 +3146,7 @@ func (w *Workspace) focusLoadedTabPos(clean string, forceNewTab bool, recordNav 
 	if prevActive != "" && prevActive != clean && !slices.Contains(w.state.OpenTabs, prevActive) {
 		prevClean := filepath.Clean(prevActive)
 		inFlight := w.pluginInsertInFlight[prevActive] > 0 || w.pluginInsertInFlight[prevClean] > 0
-		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
+		if s := w.sessions[prevActive]; s != nil && (w.draftTabs[prevActive] || (!inFlight && !s.Dirty() && !s.IsBusy() && !s.HasInlineTitleDraft() && w.isSessionCleanAgainstLastDiskLocked(prevClean, s))) {
 			evictedSess = s
 			evictedPath = prevClean
 			evictedBind = w.tabBindings[prevClean]
@@ -4164,15 +4172,34 @@ func (w *Workspace) targetCreateDir(root string) string {
 	return cleanRoot
 }
 
-func (w *Workspace) beginCreatedItemRename(root, path string, isDir bool) {
+func (w *Workspace) expandDirsForItem(root, path string) {
 	root = filepath.Clean(root)
 	for dir := filepath.Dir(path); dir != root && isSameOrDescendant(dir, root); dir = filepath.Dir(dir) {
 		w.sidebarUI.ExpandedDirs[dir] = true
 	}
+}
+
+func (w *Workspace) beginCreatedItemRename(root, path string, isDir bool) {
+	if active := w.ActiveNotePath(); active != "" {
+		if sess := w.SessionFor(active); sess != nil && sess.HasInlineTitleDraft() {
+			sess.CancelInlineTitleEdit()
+		}
+	}
+	w.expandDirsForItem(root, path)
 	w.modals.CloseSettings()
 	w.ai.SetFullscreen(false)
 	w.sidebarUI.StartRename(path, isDir)
 	w.sidebarUI.RenamingNewItem = true
+	w.RequestRedraw()
+}
+
+func (w *Workspace) beginCreatedNoteInlineTitle(root, path string, sess *editor.Session) {
+	w.expandDirsForItem(root, path)
+	w.modals.CloseSettings()
+	w.ai.SetFullscreen(false)
+	w.sidebarUI.CancelRename()
+	sess.SetInlineTitleEnabled(true)
+	sess.FocusInlineTitle(true)
 	w.RequestRedraw()
 }
 
@@ -4206,11 +4233,19 @@ func (w *Workspace) OpenNewTab() {
 	curActive := w.state.ActiveTab
 	curIsDraft := w.draftTabs[curActive]
 	curSess := w.sessions[curActive]
+	showInlineTitle := w.state.ShowNoteTitleOn()
 	w.mu.RUnlock()
-	if curIsDraft && curSess != nil && strings.TrimSpace(curSess.Markdown()) == "" {
-		curSess.FocusBlock(0)
+	if curIsDraft && curSess != nil && strings.TrimSpace(curSess.Markdown()) == "" && !curSess.HasInlineTitleDraft() {
+		if showInlineTitle {
+			curSess.FocusInlineTitle(false)
+		} else {
+			curSess.FocusBlock(0)
+		}
 		w.RequestRedraw()
 		return
+	}
+	if curActive != "" {
+		w.settleInlineTitleDraft(curActive)
 	}
 
 	targetDir := w.targetCreateDir(folder)
@@ -4241,7 +4276,11 @@ func (w *Workspace) OpenNewTab() {
 	w.state.OpenTabs, w.state.ActiveTab = w.tabOps.OpenOrFocus(w.state.OpenTabs, w.state.ActiveTab, draftPath)
 	w.mu.Unlock()
 
-	sess.FocusBlock(0)
+	if showInlineTitle {
+		sess.FocusInlineTitle(false)
+	} else {
+		sess.FocusBlock(0)
+	}
 	w.RequestRedraw()
 }
 
@@ -4373,7 +4412,11 @@ func (w *Workspace) CreateNewNoteIn(dir string) (string, error) {
 	if err := w.openNoteInternal(created, true, true, 0); err != nil {
 		w.setNotice(err.Error())
 	}
-	w.beginCreatedItemRename(folder, created, false)
+	if sess := w.SessionFor(created); sess != nil && w.State().ShowNoteTitleOn() {
+		w.beginCreatedNoteInlineTitle(folder, created, sess)
+	} else {
+		w.beginCreatedItemRename(folder, created, false)
+	}
 	return created, nil
 }
 
@@ -4514,13 +4557,142 @@ func (w *Workspace) finishSidebarRename(oldPath, newName string) error {
 	return nil
 }
 
+func (w *Workspace) configureInlineTitle(sess *editor.Session, showNoteTitle bool) {
+	if sess == nil {
+		return
+	}
+	sess.SetInlineTitleEnabled(showNoteTitle)
+	sess.SetInlineTitleCallbacks(editor.InlineTitleCallbacks{
+		Validate: w.validateInlineNoteTitle,
+		Commit:   w.commitInlineNoteTitle,
+	})
+}
+
+func (w *Workspace) validateInlineNoteTitle(notePath, newTitle string) error {
+	if strings.TrimSpace(notePath) == "" {
+		return nil
+	}
+	_, err := files.ValidateRenameTarget(notePath, newTitle)
+	return err
+}
+
+func (w *Workspace) commitInlineNoteTitle(notePath, newTitle string) error {
+	clean := filepath.Clean(notePath)
+	if isDraftTabPath(clean) {
+		_, err := w.materializeDraftTabWithTitle(clean, newTitle)
+		return err
+	}
+	_, err := w.renameWorkspaceItemInternal(clean, newTitle, false)
+	return err
+}
+
+func (w *Workspace) materializeDraftTabWithTitle(draftPath, newTitle string) (string, error) {
+	cleanDraft := filepath.Clean(draftPath)
+	w.mu.RLock()
+	if !w.draftTabs[cleanDraft] {
+		w.mu.RUnlock()
+		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+	}
+	sess := w.sessions[cleanDraft]
+	folder := w.state.Folder
+	w.mu.RUnlock()
+	if sess == nil {
+		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+	}
+	dir := filepath.Dir(cleanDraft)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		dir = folder
+	}
+	if dir == "" {
+		return "", errors.New(theme.Tr("请先打开一个笔记本文件夹", "Open a notebook folder first"))
+	}
+	probePath := filepath.Join(dir, filepath.Base(cleanDraft))
+	if _, err := files.ValidateRenameTarget(probePath, newTitle); err != nil {
+		return "", err
+	}
+	w.markSelfWriteWindow(800 * time.Millisecond)
+	created, err := files.CreateNewNote(dir, theme.IsEn())
+	if err != nil {
+		return "", err
+	}
+	renamed, err := files.RenameItem(created, newTitle)
+	if err != nil {
+		_ = os.Remove(created)
+		return "", err
+	}
+	cleanCreated := filepath.Clean(renamed)
+
+	w.mu.Lock()
+	if !w.draftTabs[cleanDraft] || w.sessions[cleanDraft] != sess {
+		w.mu.Unlock()
+		_ = os.Remove(cleanCreated)
+		return "", errors.New(theme.Tr("草稿标签页已失效", "Draft tab is no longer active"))
+	}
+	delete(w.draftTabs, cleanDraft)
+	delete(w.sessions, cleanDraft)
+	w.sessions[cleanCreated] = sess
+	w.state.OpenTabs = rebasePathList(w.state.OpenTabs, cleanDraft, cleanCreated)
+	if w.state.ActiveTab == cleanDraft {
+		w.state.ActiveTab = cleanCreated
+	}
+	w.nav.Rebase(cleanDraft, cleanCreated)
+	if w.tabMenu.TabMenuOpen && filepath.Clean(w.tabMenu.TabMenuPath) == cleanDraft {
+		w.tabMenu.TabMenuPath = cleanCreated
+	}
+	if w.noteSource.st != nil && filepath.Clean(w.noteSource.tab) == cleanDraft {
+		w.noteSource.tab = cleanCreated
+		w.noteSource.st.Label = filepath.Base(cleanCreated)
+	}
+	tabs := append([]string(nil), w.state.OpenTabs...)
+	active := w.state.ActiveTab
+	w.mu.Unlock()
+
+	sess.SetDiskFingerprint(files.TextFingerprint("", false))
+	sess.SetNotePath(cleanCreated)
+	noteDir, noteDirInfo, projRoot, projRootInfo, belongs := capturePathScopeAnchor(cleanCreated, folder)
+	sess.SetPathScopeAnchor(noteDir, noteDirInfo, projRoot, projRootInfo, belongs)
+	if sup := w.Plugins(); sup != nil && files.IsMarkdown(cleanCreated) {
+		sup.NotifyNoteSaved(cleanCreated)
+	}
+
+	w.RescanNotebook()
+	w.persistTabs(tabs, active)
+	w.RequestRedraw()
+	return cleanCreated, nil
+}
+
+func (w *Workspace) settleInlineTitleDraft(path string) string {
+	clean := filepath.Clean(path)
+	if clean == "" {
+		return ""
+	}
+	sess := w.SessionFor(clean)
+	if sess == nil || !sess.HasInlineTitleDraft() {
+		return clean
+	}
+	if err := sess.CommitInlineTitle(); err != nil {
+		sess.CancelInlineTitleEdit()
+		return clean
+	}
+	if next := filepath.Clean(sess.NotePath()); next != "" {
+		return next
+	}
+	return clean
+}
+
 // RenameWorkspaceItem renames oldPath to newName on disk and rebases open tabs, sessions, surfaces, and history.
 func (w *Workspace) RenameWorkspaceItem(oldPath, newName string) (string, error) {
+	return w.renameWorkspaceItemInternal(oldPath, newName, true)
+}
+
+func (w *Workspace) renameWorkspaceItemInternal(oldPath, newName string, notifyErr bool) (string, error) {
 	w.bgSaveMu.Lock()
 	defer w.bgSaveMu.Unlock()
 	if err := w.flushDirtySessionsExceptLocked(oldPath); err != nil {
 		files.LogErrorf("rename failed: path=%s err=%v", oldPath, err)
-		w.setNotice(err.Error())
+		if notifyErr {
+			w.setNotice(err.Error())
+		}
 		return "", err
 	}
 	info, statErr := os.Lstat(oldPath)
@@ -4528,7 +4700,9 @@ func (w *Workspace) RenameWorkspaceItem(oldPath, newName string) (string, error)
 	newPath, err := files.RenameItem(oldPath, newName)
 	if err != nil {
 		files.LogErrorf("rename failed: path=%s err=%v", oldPath, err)
-		w.setNotice(err.Error())
+		if notifyErr {
+			w.setNotice(err.Error())
+		}
 		return "", err
 	}
 	w.rebaseRenamedPaths(oldPath, newPath)
@@ -5230,6 +5404,7 @@ func (w *Workspace) CloseTab(path string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
+	clean = w.settleInlineTitleDraft(clean)
 	if isDraftTabPath(clean) {
 		if created := w.materializeDraftTab(clean); created != "" {
 			clean = created
@@ -5383,11 +5558,17 @@ func (w *Workspace) CloseOtherTabs(keepPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
+	clean := filepath.Clean(keepPath)
+	if active := w.ActiveNotePath(); active != "" {
+		settled := w.settleInlineTitleDraft(active)
+		if filepath.Clean(active) == clean && settled != "" {
+			clean = settled
+		}
+	}
 	if err := w.flushDirtySessions(); err != nil {
 		w.setNotice(err.Error())
 		return
 	}
-	clean := filepath.Clean(keepPath)
 	w.mu.Lock()
 	prevActive := w.state.ActiveTab
 	origTabs := append([]string(nil), w.state.OpenTabs...)
@@ -5466,11 +5647,17 @@ func (w *Workspace) CloseTabsToRight(pivotPath string) {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
+	clean := filepath.Clean(pivotPath)
+	if active := w.ActiveNotePath(); active != "" {
+		settled := w.settleInlineTitleDraft(active)
+		if filepath.Clean(active) == clean && settled != "" {
+			clean = settled
+		}
+	}
 	if err := w.flushDirtySessions(); err != nil {
 		w.setNotice(err.Error())
 		return
 	}
-	clean := filepath.Clean(pivotPath)
 	w.mu.Lock()
 	prevActive := w.state.ActiveTab
 	pivotIdx := -1
@@ -5559,6 +5746,9 @@ func (w *Workspace) CloseAllTabs() {
 	w.tabMenu.Close()
 	w.sidebarUI.ClosePopups()
 	w.edgeFloat.DismissAll(w)
+	if active := w.ActiveNotePath(); active != "" {
+		w.settleInlineTitleDraft(active)
+	}
 	if err := w.flushDirtySessions(); err != nil {
 		w.setNotice(err.Error())
 		return
@@ -7727,7 +7917,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		c, w, vpW, layout, inSettings, aiImmersive, activeSess,
 	)
 	noteEditorLive := activeSess != nil && activeSurf == nil && !w.noteSourceActive(activeTab)
-	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen())
+	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		if sup := w.Plugins(); sup != nil {
 			sup.CloseStage(activeStage.PluginID, activeStage.StageID)
@@ -7853,9 +8043,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						w.sidebarUI.IconPickerRowBounds = rowRect
 					}
 				},
-				Tabs:      tabs,
-				ActiveTab: activeTab,
-				FileIcons: w.pluginTitlebarFileIcons(activeNB),
+				Tabs:              tabs,
+				ActiveTab:         activeTab,
+				TitleScrolledPast: noteEditorLive && activeSess.InlineTitleScrolledPast(),
+				FileIcons:         w.pluginTitlebarFileIcons(activeNB),
 				IsDirty: func(path string) bool {
 					return dirtyTabs[path]
 				},
@@ -8375,7 +8566,19 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapConfig(w.nativeMindMapConfig())
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetNotifyFunc(w.notify)
+												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
+												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
+													activeSess.CancelInlineTitleEdit()
+												}
 												activeSess.Render(c, effMainW, false)
+												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {
+													w.sidebarUI.CancelRename()
+												}
+												scrolledPast := activeSess.InlineTitleScrolledPast()
+												if !glassShell && scrolledPast != tbProps.TitleScrolledPast {
+													c.Invalidate()
+												}
+												tbProps.TitleScrolledPast = scrolledPast
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus(c))
 												}

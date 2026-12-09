@@ -132,6 +132,9 @@ func (s *Session) inEditorPaper(wx, wy float32) bool {
 }
 
 func (s *Session) isAboveFirstVisibleBlock(wy float32) bool {
+	if s.pointInInlineTitleBand(wy) {
+		return false
+	}
 	firstVis, _ := s.firstAndLastVisibleBlocks()
 	if firstVis < 0 {
 		return false
@@ -167,7 +170,7 @@ func (s *Session) tryBlankMarginInsert(wx, wy float32) bool {
 	if s.inlineAI != nil || s.activePlan != nil {
 		return false
 	}
-	if !s.inEditorPaper(wx, wy) {
+	if !s.inEditorPaper(wx, wy) || s.pointInInlineTitleBand(wy) {
 		return false
 	}
 	if s.isAboveFirstVisibleBlock(wy) {

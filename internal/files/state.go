@@ -61,6 +61,10 @@ func normalizeState(st *model.AppState) {
 		v := true
 		st.HideNonMarkdownFiles = &v
 	}
+	if st.ShowNoteTitle == nil {
+		v := true
+		st.ShowNoteTitle = &v
+	}
 	if st.EditorZoom != nil {
 		v := float64(*st.EditorZoom)
 		if math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {

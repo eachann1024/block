@@ -278,6 +278,8 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 						Cursor(ui.CursorText)
 				}
 
+				s.renderInlineTitle(c, readOnly)
+
 				flow := ui.Column(c.Key("editor-flow")).FillWidth()
 				if !s.embedded {
 					flow.MaxWidth(outerMaxW)
@@ -334,7 +336,7 @@ func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					if canVirt {
 						vi := s.ensureVirtIndex(virtSig, frameMeta)
 						vi.beginFrame()
-						vi.flowTop = topPad
+						vi.flowTop = topPad + s.inlineTitleHeight
 						if fb := flow.Bounds(); fb.W > 0 {
 							vi.flowW = fb.W
 							if s.hasCanvasOrigin {
@@ -601,10 +603,14 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	svc := c.Services()
 	annotInputFocused := s.HasAnnotationInputFocused(c)
 	mindMapFocused := s.HasMindMapFocus(c)
+	inlineTitleFocused := s.InlineTitleFocused(c)
+	if inlineTitleFocused {
+		s.frameTabChildFocused = true
+	}
 	// Only register window-level clipboard/selectAll shortcuts when no editor input
 	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
 	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
-	canGlobalClip := s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused
+	canGlobalClip := s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
 	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
 		s.CopySelection(svc)
 	}
@@ -639,7 +645,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	outlineInputFocused := s.outlineInputHandle.Focused(c)
 	mindMapOwnsEsc := s.HasMindMapEscapeOwner(c)
 	outlineOwnsEsc := s.outlinePanelCapturesNav(c) || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
-	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
+	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && c.Shortcut(0, ui.KeyEscape) {
 		if s.dragBlockID != 0 {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
@@ -657,13 +663,13 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	}
 	// A pending plan makes MindMaps read-only, so the canvas yields ⌘↵ / ⌘⌫ to
 	// plan review; MindMap text inputs (find, source) keep their own keys.
-	if !mindMapFocused || !c.FocusTakesText() {
+	if (!mindMapFocused || !c.FocusTakesText()) && !inlineTitleFocused {
 		s.handlePlanReviewShortcuts(c, annotInputFocused)
 	}
 	if readOnly {
 		return
 	}
-	if s.rootHandle.FocusWithin(c) && !s.hasBlockingOverlay() && !mindMapFocused {
+	if s.rootHandle.FocusWithin(c) && !s.hasBlockingOverlay() && !mindMapFocused && !inlineTitleFocused {
 		for _, mods := range []ui.Modifiers{ui.Alt, ui.Cmd | ui.Alt} {
 			if c.Shortcut(mods, ui.KeyUp) {
 				s.rangeShortcut(mods, ui.KeyUp)
@@ -679,14 +685,14 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 			return
 		}
 	}
-	if !mindMapFocused {
+	if !mindMapFocused && !inlineTitleFocused {
 		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
 			s.Redo()
 		} else if c.Shortcut(ui.Cmd, ui.KeyZ) {
 			s.Undo()
 		}
 	}
-	if !annotInputFocused && !mindMapFocused {
+	if !annotInputFocused && !mindMapFocused && !inlineTitleFocused {
 		for _, sc := range [...]struct {
 			mods ui.Modifiers
 			key  ui.Key
@@ -712,7 +718,7 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	if !s.hasBlockingOverlay() && canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyA) {
 		s.SelectCurrentBlockOrAll()
 	}
-	if !mindMapFocused {
+	if !mindMapFocused && !inlineTitleFocused {
 		s.handleGlobalBlockShortcuts(c)
 	}
 }
