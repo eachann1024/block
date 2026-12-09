@@ -378,7 +378,7 @@ func fetchRepositoryMedia(ctx context.Context, ref *url.URL, limit int64) ([]byt
 		defer primaryCancel()
 		return fetchReadmeMediaURL(primaryCtx, ref.String(), limit)
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	type fetchRes struct {
 		data []byte
@@ -391,40 +391,19 @@ func fetchRepositoryMedia(ctx context.Context, ref *url.URL, limit int64) ([]byt
 			ch <- fetchRes{data: data, err: err}
 		}()
 	}
+	launch(fallback)
 	launch(ref.String())
-	timer := time.NewTimer(1500 * time.Millisecond)
-	defer timer.Stop()
-	launchedFallback := false
-	completed := 0
 	var lastErr error
-	for completed < 2 {
-		if !launchedFallback {
-			select {
-			case res := <-ch:
-				completed++
-				if res.err == nil {
-					return res.data, nil
-				}
-				lastErr = res.err
-				launchedFallback = true
-				launch(fallback)
-			case <-timer.C:
-				launchedFallback = true
-				launch(fallback)
-			case <-reqCtx.Done():
-				return nil, errReadmeMedia
+	for range 2 {
+		select {
+		case res := <-ch:
+			if res.err == nil {
+				cancel()
+				return res.data, nil
 			}
-		} else {
-			select {
-			case res := <-ch:
-				completed++
-				if res.err == nil {
-					return res.data, nil
-				}
-				lastErr = res.err
-			case <-reqCtx.Done():
-				return nil, errReadmeMedia
-			}
+			lastErr = res.err
+		case <-reqCtx.Done():
+			return nil, errReadmeMedia
 		}
 	}
 	if lastErr == nil {

@@ -22,6 +22,8 @@ const (
 	readmeStageTimeout = 5 * time.Second
 )
 
+var readmeCDNHosts = []string{"cdn.jsdelivr.net", "gcore.jsdelivr.net"}
+
 var ErrReadmeUnavailable = errors.New("plugin README unavailable")
 
 type PluginReadme struct {
@@ -61,37 +63,55 @@ func (s *StoreManager) ReadPluginReadme(ctx context.Context, entry StoreAppEntry
 		return PluginReadme{}, ErrReadmeUnavailable
 	}
 
-	ghCtx, ghCancel := withStageTimeout(ctx, readmeStageTimeout)
-	var remoteErr error
-	if en {
-		doc, err := s.fetchGitHubReadme(ghCtx, repo, "https://api.github.com/repos/"+repo+"/contents/README.en.md")
-		if err == nil {
-			ghCancel()
-			return doc, nil
-		}
-		if !errors.Is(err, ErrReadmeUnavailable) {
-			remoteErr = err
-		}
-	}
-	if remoteErr == nil {
-		doc, err := s.fetchGitHubReadme(ghCtx, repo, "https://api.github.com/repos/"+repo+"/readme")
-		if err == nil {
-			ghCancel()
-			return doc, nil
-		}
-		remoteErr = err
-	}
-	ghCancel()
+	raceCtx, raceCancel := withStageTimeout(ctx, readmeStageTimeout)
+	defer raceCancel()
 
-	cdnCtx, cdnCancel := withStageTimeout(ctx, readmeStageTimeout)
-	defer cdnCancel()
-	if doc, cdnErr := s.fetchCDNReadme(cdnCtx, repo, en); cdnErr == nil {
-		return doc, nil
+	type readmeOutcome struct {
+		doc PluginReadme
+		err error
 	}
+	total := len(readmeCDNHosts) + 1
+	results := make(chan readmeOutcome, total)
+	for _, host := range readmeCDNHosts {
+		go func(h string) {
+			doc, err := s.fetchCDNReadmeHost(raceCtx, h, repo, en)
+			results <- readmeOutcome{doc: doc, err: err}
+		}(host)
+	}
+	go func() {
+		doc, err := s.fetchGitHubReadmeForLocale(raceCtx, repo, en)
+		results <- readmeOutcome{doc: doc, err: err}
+	}()
+
+	var remoteErr error
+	for range total {
+		out := <-results
+		if out.err == nil {
+			raceCancel()
+			return out.doc, nil
+		}
+		if remoteErr == nil || errors.Is(remoteErr, ErrReadmeUnavailable) {
+			remoteErr = out.err
+		}
+	}
+
 	if doc, ok := readBuiltinSeedReadme(entry.ID, en); ok {
 		return doc, nil
 	}
 	return PluginReadme{}, remoteErr
+}
+
+func (s *StoreManager) fetchGitHubReadmeForLocale(ctx context.Context, repo string, en bool) (PluginReadme, error) {
+	if en {
+		doc, err := s.fetchGitHubReadme(ctx, repo, "https://api.github.com/repos/"+repo+"/contents/README.en.md")
+		if err == nil {
+			return doc, nil
+		}
+		if !errors.Is(err, ErrReadmeUnavailable) {
+			return PluginReadme{}, err
+		}
+	}
+	return s.fetchGitHubReadme(ctx, repo, "https://api.github.com/repos/"+repo+"/readme")
 }
 
 func withStageTimeout(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
@@ -107,12 +127,16 @@ func withStageTimeout(parent context.Context, limit time.Duration) (context.Cont
 	return context.WithTimeout(parent, limit)
 }
 
-func (s *StoreManager) fetchCDNReadme(ctx context.Context, repo string, en bool) (PluginReadme, error) {
+func (s *StoreManager) fetchCDNReadmeHost(ctx context.Context, host, repo string, en bool) (PluginReadme, error) {
 	files := []string{"README.md"}
 	if en {
 		files = []string{"README.en.md", "README.md"}
 	}
-	base := &url.URL{Scheme: "https", Host: "cdn.jsdelivr.net", Path: "/gh/" + repo + "@HEAD/"}
+	client := s.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	base := &url.URL{Scheme: "https", Host: host, Path: "/gh/" + repo + "@HEAD/"}
 	var lastErr error
 	for _, name := range files {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String()+name, nil)
@@ -120,10 +144,9 @@ func (s *StoreManager) fetchCDNReadme(ctx context.Context, repo string, en bool)
 			lastErr = err
 			continue
 		}
-		resp, err := s.HTTP.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
-			lastErr = err
-			continue
+			return PluginReadme{}, err
 		}
 		if resp.StatusCode == http.StatusOK {
 			doc, readErr := readReadmeText(resp.Body)
@@ -139,7 +162,7 @@ func (s *StoreManager) fetchCDNReadme(ctx context.Context, repo string, en bool)
 			lastErr = ErrReadmeUnavailable
 			continue
 		}
-		lastErr = fmt.Errorf("fetch plugin README via CDN: HTTP %d", resp.StatusCode)
+		return PluginReadme{}, fmt.Errorf("fetch plugin README via CDN: HTTP %d", resp.StatusCode)
 	}
 	if lastErr == nil {
 		return PluginReadme{}, ErrReadmeUnavailable
@@ -153,7 +176,11 @@ func (s *StoreManager) fetchGitHubReadme(ctx context.Context, repo, endpoint str
 		return PluginReadme{}, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
-	resp, err := s.HTTP.Do(req)
+	client := s.HTTP
+	if client == nil {
+		client = http.DefaultClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return PluginReadme{}, err
 	}

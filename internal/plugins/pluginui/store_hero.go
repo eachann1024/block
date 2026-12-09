@@ -98,20 +98,10 @@ func (ctrl *Controller) storeArtSVG(c *ui.Context, entry plugins.StoreAppEntry, 
 	return nil
 }
 
-// fetchStoreArt tries jsDelivr first because raw.githubusercontent.com is often unreachable,
-// then falls back to GitHub.
+// fetchStoreArt races jsDelivr against raw.githubusercontent.com so domestic
+// unproxied users and overseas users both get the fastest reachable SVG.
 func fetchStoreArt(ref *url.URL, limit int64) ([]byte, error) {
-	if cdn := rawGitHubToJsDelivr(ref); cdn != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		data, err := fetchReadmeMediaURL(ctx, cdn, limit)
-		cancel()
-		if err == nil {
-			return data, nil
-		}
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	return fetchReadmeMediaURL(ctx, ref.String(), limit)
+	return fetchRepositoryMedia(context.Background(), ref, limit)
 }
 
 func (ctrl *Controller) installedArtSVG(id, filename string) *ui.SVG {
