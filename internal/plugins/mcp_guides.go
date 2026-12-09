@@ -13,10 +13,22 @@ type mcpGuideTopicEntry struct {
 
 const mcpRecipesRelPath = "templates/06-contributes-recipes.md"
 
+// mcpTypesRelPath is the generated TypeScript declaration of every UI structure,
+// control kind and host.* method (scripts/gen_api_reference).
+const mcpTypesRelPath = "reference/block-plugin.d.ts"
+
+func isMCPTypesTopic(raw string) bool {
+	switch normalizeMCPGuideTopicKey(raw) {
+	case "types", "type", "dts", "d.ts", "typescript", "block-plugin.d.ts", "block-plugin.d", "reference/block-plugin.d.ts", "reference/block-plugin.d":
+		return true
+	}
+	return false
+}
+
 var mcpGuideTopics = []mcpGuideTopicEntry{
 	{Topic: "router", RelPath: "00-architecture-and-router.md", Aliases: []string{"", "router", "overview", "00-architecture-and-router"}},
 	{Topic: "README", RelPath: "README.md", Aliases: []string{"readme", "index"}},
-	{Topic: "templates/01-single-file-tool", RelPath: "templates/01-single-file-tool.md", Aliases: []string{"ui", "uipage", "settings", "01-single-file-tool"}},
+	{Topic: "templates/01-single-file-tool", RelPath: "templates/01-single-file-tool.md", Aliases: []string{"ui", "settings", "01-single-file-tool"}},
 	{Topic: "templates/02-note-editor-ai", RelPath: "templates/02-note-editor-ai.md", Aliases: []string{"command", "menu", "menus", "editor", "ai", "02-note-editor-ai"}},
 	{Topic: "templates/03-file-tree-and-open", RelPath: "templates/03-file-tree-and-open.md", Aliases: []string{"file_tree", "sidebar", "open_file", "03-file-tree-and-open"}},
 	{Topic: "templates/04-large-file-viewer", RelPath: "templates/04-large-file-viewer.md", Aliases: []string{"file_viewer", "viewer", "stage", "04-large-file-viewer"}},
@@ -183,6 +195,8 @@ func formatMCPGuideTopicList(locale string) string {
 	if normalizeLocale(locale) == "en" {
 		sb.WriteString("\n\n---\n## Available `get_plugin_guide` Topics\n")
 		sb.WriteString("- Any `contributes` key (or `contributes/<key>` / `contributes.<key>`, e.g. `panels`, `status_items`, `menubar_items`, `file_viewers`; alias `panel` → `panels`): **Start here when you know the mount point** — returns that mount point's minimal runnable plugin (manifest + main.js + assets).\n")
+		sb.WriteString("- Any API name — a host method (`host.notes.read`), a namespace (`host.fs`), a page structure (`UIPage`, `UICard`, `UIButton`) or a control kind (`segmented`, `kv`, `log_list`): **Look up exact fields here before writing code** — returns just that generated entry (permission, every param/field, return type, caveats). Only the listed fields exist.\n")
+		sb.WriteString("- `types`: The full generated `block-plugin.d.ts` (all UI structures, controls and host methods as TypeScript).\n")
 		sb.WriteString("- `router` (default): Architecture overview & user-intent routing table.\n")
 		sb.WriteString("- `templates/01-single-file-tool` (aliases: `ui`, `settings`): Use when building a settings page, form, storage tool, or single-file utility.\n")
 		sb.WriteString("- `templates/02-note-editor-ai` (aliases: `command`, `menu`, `editor`, `ai`): Use when reading/writing notes, editing selection, calling AI, or hooking note save.\n")
@@ -199,6 +213,8 @@ func formatMCPGuideTopicList(locale string) string {
 	}
 	sb.WriteString("\n\n---\n## 可用 `get_plugin_guide` 主题列表\n")
 	sb.WriteString("- 任一 `contributes` 键名（或 `contributes/<键>` / `contributes.<键>`，如 `panels`、`status_items`、`menubar_items`、`file_viewers`；`panel` 自动指向 `panels`）：**知道要挂在哪里时首选**，直接返回该挂载点的最小可跑插件（manifest + main.js + 资源）。\n")
+	sb.WriteString("- 任一接口名：宿主方法（`host.notes.read`）、命名空间（`host.fs`）、页面结构（`UIPage`、`UICard`、`UIButton`）或控件名（`segmented`、`kv`、`log_list`）：**写代码前先在这里查准字段**，只返回那一条生成的字典（权限、每个参数/字段、返回类型、注意事项）；没列出的字段就是不存在。\n")
+	sb.WriteString("- `types`：完整的生成版 `block-plugin.d.ts`（全部页面结构、控件和宿主方法的 TypeScript 类型）。\n")
 	sb.WriteString("- `router`（默认）：架构总览与按用户意图选文档的路由表。\n")
 	sb.WriteString("- `templates/01-single-file-tool`（别名 `ui`、`settings`）：要做设置页小工具、表单、配置存储、弹提示时用。\n")
 	sb.WriteString("- `templates/02-note-editor-ai`（别名 `command`、`menu`、`editor`、`ai`）：要读写/改写笔记、处理选区、调 AI 或监听保存时用。\n")
@@ -220,6 +236,11 @@ func formatMCPGuideTopicList(locale string) string {
 // matching minimal runnable plugin from templates/06-contributes-recipes.md.
 func mcpPluginGuide(topic, locale string) (string, string) {
 	lang := normalizeLocale(locale)
+	if isMCPTypesTopic(topic) {
+		if dts, ok := readEmbeddedPluginDoc("en", mcpTypesRelPath); ok {
+			return "types", "```ts\n" + strings.TrimRight(dts, "\n") + "\n```\n"
+		}
+	}
 	if entry, ok := resolveMCPGuideTopic(topic); ok {
 		doc, found := readEmbeddedPluginDoc(lang, entry.RelPath)
 		if !found {
@@ -238,6 +259,10 @@ func mcpPluginGuide(topic, locale string) (string, string) {
 				return "contributes/" + recipeKey, formatRecipeSlice(lang, recipeKey, section)
 			}
 		}
+	}
+
+	if apiTopic, body, ok := lookupAPIRef(topic, lang); ok {
+		return apiTopic, body
 	}
 
 	routerDoc, _ := readEmbeddedPluginDoc(lang, "00-architecture-and-router.md")

@@ -107,6 +107,8 @@ type APIRefFacts struct {
 	Dispatched  []string            // every host.* method the dispatcher handles
 	ParamFields map[string][]string // method -> JSON keys of its params decode struct (only when found)
 	Permissions map[string][]string // method -> permission keys checked in its case clause (only when found)
+	// method -> permission keys checked with HasDeclaredPermission (must be declared; never "default-allowed")
+	DeclaredPermissions map[string][]string
 }
 
 // CheckAPIRef returns every drift between the spec data and the real code.
@@ -230,6 +232,28 @@ func CheckAPIRef(f APIRefFacts) (errs []string, warns []string) {
 	for m := range dispatched {
 		if !seenMethod[m] {
 			e("host method %s: missing spec", m)
+		}
+		c, ok := hostMethodConditions[m]
+		if !ok || c.Zh == "" || c.En == "" {
+			e("host method %s: missing zh/en entry in hostMethodConditions (apiref_host_conditions.go)", m)
+			continue
+		}
+		for _, p := range f.DeclaredPermissions[m] {
+			if strings.Contains(c.Zh, "`"+p+"`（默认放行") || strings.Contains(c.En, "`"+p+"` (default-allowed") {
+				e("host method %s: code requires %q to be declared (HasDeclaredPermission) but the condition says default-allowed", m, p)
+			}
+		}
+	}
+	for m := range hostMethodConditions {
+		if !dispatched[m] {
+			e("hostMethodConditions: %s is not handled by the dispatcher", m)
+		}
+	}
+	for _, h := range allHostMethodSpecs() {
+		if c, ok := hostMethodConditions[h.Method]; ok && h.Permission != "" {
+			if !strings.Contains(c.Zh, "`"+h.Permission+"`") || !strings.Contains(c.En, "`"+h.Permission+"`") {
+				e("host method %s: condition text does not mention permission %q", h.Method, h.Permission)
+			}
 		}
 	}
 	sort.Strings(errs)
@@ -445,7 +469,9 @@ func renderHostMethodEntry(sb *strings.Builder, lang string, h HostMethodSpec) {
 	en := normalizeLocale(lang) == "en"
 	fmt.Fprintf(sb, "#### `%s`\n\n%s\n\n", h.Method, h.Summary.pick(lang))
 	perm := h.Permission
-	if perm == "" {
+	if c, ok := hostMethodConditions[h.Method]; ok && c.pick(lang) != "" {
+		perm = c.pick(lang)
+	} else if perm == "" {
 		if en {
 			perm = "none"
 		} else {
@@ -455,9 +481,9 @@ func renderHostMethodEntry(sb *strings.Builder, lang string, h HostMethodSpec) {
 		perm = "`" + perm + "`"
 	}
 	if en {
-		fmt.Fprintf(sb, "Permission: %s\n\n", perm)
+		fmt.Fprintf(sb, "Permission / preconditions: %s\n\n", perm)
 	} else {
-		fmt.Fprintf(sb, "权限：%s\n\n", perm)
+		fmt.Fprintf(sb, "权限与前置条件：%s\n\n", perm)
 	}
 	if len(h.Params) == 0 {
 		if en {
@@ -538,6 +564,38 @@ func RenderHostReferenceMarkdown(lang string) string {
 		renderHostMethodEntry(&sb, lang, h)
 	}
 	return strings.TrimRight(sb.String(), "\n") + "\n"
+}
+
+// RenderHostIndexTable renders the §1 one-line-per-method index. Each row links
+// to the generated entry (VitePress slug of the heading `host.x.y` is host-x-y).
+func RenderHostIndexTable(lang string, dispatched []string) string {
+	known := map[string]bool{}
+	for _, m := range dispatched {
+		known[m] = true
+	}
+	var rows []string
+	for _, h := range allHostMethodSpecs() {
+		if !known[h.Method] {
+			continue
+		}
+		cond := hostMethodConditions[h.Method].pick(lang)
+		anchor := "#" + strings.ReplaceAll(h.Method, ".", "-")
+		if normalizeLocale(lang) == "en" {
+			if cond == "" {
+				cond = "None"
+			}
+			rows = append(rows, fmt.Sprintf("| `%s` | %s | %s | [Details](%s) |", h.Method, mdCell(cond), mdCell(h.Summary.En), anchor))
+		} else {
+			if cond == "" {
+				cond = "无需权限"
+			}
+			rows = append(rows, fmt.Sprintf("| `%s` | %s | %s | [详情](%s) |", h.Method, mdCell(cond), mdCell(h.Summary.Zh), anchor))
+		}
+	}
+	if normalizeLocale(lang) == "en" {
+		return fmt.Sprintf("> Generated from Go source by `bun run docs:sync`: **%d** dispatched `host.*` methods. Full entries: \"Per-Method Dictionary\" below.\n\n| Method | Required Permission / Manifest Condition | Purpose | Details |\n| --- | --- | --- | --- |\n%s\n", len(rows), strings.Join(rows, "\n"))
+	}
+	return fmt.Sprintf("> 由 `bun run docs:sync` 从 Go 源码生成：宿主实际分发 **%d** 个 `host.*` 方法。完整条目见下方「逐方法字典」。\n\n| 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |\n| --- | --- | --- | --- |\n%s\n", len(rows), strings.Join(rows, "\n"))
 }
 
 func hostNamespace(method string) string {

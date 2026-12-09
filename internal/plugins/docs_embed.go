@@ -56,7 +56,7 @@ func cleanEmbeddedDocRelPath(raw string) string {
 	if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") || strings.Contains(clean, "/../") {
 		return ""
 	}
-	if !strings.HasSuffix(strings.ToLower(clean), ".md") {
+	if lower := strings.ToLower(clean); !strings.HasSuffix(lower, ".md") && !strings.HasSuffix(lower, ".d.ts") {
 		clean += ".md"
 	}
 	return clean

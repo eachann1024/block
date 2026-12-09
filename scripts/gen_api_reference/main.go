@@ -101,6 +101,8 @@ func main() {
 		{"docs/zh/plugins/reference/manifest-and-ui-schema.md", "ui-reference", func() string { return plugins.RenderUIReferenceMarkdown("zh") }},
 		{"docs/plugins/reference/host-api-reference.md", "host-reference", func() string { return plugins.RenderHostReferenceMarkdown("en") }},
 		{"docs/zh/plugins/reference/host-api-reference.md", "host-reference", func() string { return plugins.RenderHostReferenceMarkdown("zh") }},
+		{"docs/plugins/reference/host-api-reference.md", "host-methods-table", func() string { return plugins.RenderHostIndexTable("en", facts.Dispatched) }},
+		{"docs/zh/plugins/reference/host-api-reference.md", "host-methods-table", func() string { return plugins.RenderHostIndexTable("zh", facts.Dispatched) }},
 	}
 	for _, b := range blocks {
 		raw, err := os.ReadFile(b.file)
@@ -196,6 +198,7 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 		funcs:   map[string][]*ast.FuncDecl{},
 		params:  map[string]map[string]bool{},
 		perms:   map[string]map[string]bool{},
+		decl:    map[string]map[string]bool{},
 		visited: map[*ast.FuncDecl]bool{},
 	}
 	for _, f := range files {
@@ -241,7 +244,8 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 			}
 			fields := map[string]bool{}
 			perms := map[string]bool{}
-			found := g.scanBody(cc.Body, fields, perms, 0)
+			declared := map[string]bool{}
+			found := g.scanBody(cc.Body, fields, perms, declared, 0)
 			for _, m := range methods {
 				if found {
 					if g.params[m] == nil {
@@ -249,6 +253,14 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 					}
 					for k := range fields {
 						g.params[m][k] = true
+					}
+				}
+				if len(declared) > 0 {
+					if g.decl[m] == nil {
+						g.decl[m] = map[string]bool{}
+					}
+					for k := range declared {
+						g.decl[m][k] = true
 					}
 				}
 				if len(perms) > 0 {
@@ -268,6 +280,11 @@ func gatherFacts() (plugins.APIRefFacts, error) {
 		Dispatched:  dispatched,
 		ParamFields: map[string][]string{},
 		Permissions: map[string][]string{},
+
+		DeclaredPermissions: map[string][]string{},
+	}
+	for m, set := range g.decl {
+		facts.DeclaredPermissions[m] = sortedKeys(set)
 	}
 	for m, set := range g.params {
 		facts.ParamFields[m] = sortedKeys(set)
@@ -283,6 +300,7 @@ type gatherer struct {
 	funcs   map[string][]*ast.FuncDecl
 	params  map[string]map[string]bool
 	perms   map[string]map[string]bool
+	decl    map[string]map[string]bool
 	visited map[*ast.FuncDecl]bool
 }
 
@@ -290,7 +308,7 @@ type gatherer struct {
 // to a call (json.Unmarshal(params, &p), decode(&p)...) and Perm* constants
 // passed to HasPermission. When nothing is decoded locally it follows calls
 // that forward `params`/`raw` one level deep.
-func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms map[string]bool, depth int) bool {
+func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms, declared map[string]bool, depth int) bool {
 	structVars := map[string]*ast.StructType{}
 	decoded := false
 	var forwarded []string
@@ -307,11 +325,14 @@ func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms map[string]bool, dep
 				}
 			case *ast.CallExpr:
 				fn := callName(n.Fun)
-				if fn == "HasPermission" || fn == "hasPermission" || fn == "requirePermission" {
+				if fn == "HasPermission" || fn == "hasPermission" || fn == "requirePermission" || fn == "HasDeclaredPermission" {
 					for _, a := range n.Args {
 						if id := identName(a); id != "" {
 							if v, ok := g.consts[id]; ok {
 								perms[v] = true
+								if fn == "HasDeclaredPermission" {
+									declared[v] = true
+								}
 							}
 						}
 					}
@@ -342,7 +363,7 @@ func (g *gatherer) scanBody(stmts []ast.Stmt, fields, perms map[string]bool, dep
 				continue
 			}
 			g.visited[decl] = true
-			if g.scanBody(decl.Body.List, fields, perms, depth+1) {
+			if g.scanBody(decl.Body.List, fields, perms, declared, depth+1) {
 				decoded = true
 			}
 			delete(g.visited, decl)

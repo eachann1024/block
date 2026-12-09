@@ -9,7 +9,9 @@
  *      - contributes_keys (all `Contributes` JSON fields)
  *      - block_view_methods (`window.blockView` methods for file_viewers & stages)
  *   2. Auto-generates and verifies:
- *      - docs/plugins/reference/host-api-reference.md (+ zh) method index table
+ *      - via `scripts/gen_api_reference` (spec data in internal/plugins/apiref*.go):
+ *        host-api-reference.md §1 index table + per-method dictionary,
+ *        manifest-and-ui-schema.md UI field dictionary, reference/block-plugin.d.ts
  *      - docs/plugin-dev-for-ai.md (+ zh) L0 router + 1+6+3 direct links
  *      - docs/llms.txt (+ zh) modular LLM discovery index
  *      - internal/plugins/docs_embed/{en,zh}/** byte-for-byte mirror of docs/{,zh/}plugins/**
@@ -17,7 +19,8 @@
  *      - docs/.vitepress/theme/aiPrompt.ts (Docs site AI prompt SSOT, 100% same source)
  *   3. Enforces anti-drift gates (in both sync and `--check` mode):
  *      - L0 `00-architecture-and-router.md` <= 6 KiB
- *      - Every dispatched `host.*` method cataloged & documented
+ *      - Every dispatched `host.*` method, UIPage struct and UIItem kind has a spec
+ *        whose fields match the Go types / decode structs (CheckAPIRef)
  *      - Every `contributes` key has a glossary entry and a valid EN/ZH recipe in
  *        `templates/06-contributes-recipes.md` (byte-for-byte code parity, real Go
  *        manifest/resource validator, JS syntax parse, and `host.*` allowlist)
@@ -35,7 +38,6 @@ import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { dirname, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { HOST_API_CATALOG, HOST_API_BY_METHOD } from "./host_api_catalog.mjs";
 
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -141,49 +143,6 @@ async function extractPluginFacts() {
     throw new Error("extract_plugin_facts returned invalid block_view_methods");
   }
   return facts;
-}
-
-function buildHostMethodsTable(dispatchedSet, lang) {
-  const rows = [];
-  for (const item of HOST_API_CATALOG) {
-    if (!dispatchedSet.has(item.method)) continue;
-    if (lang === "zh") {
-      rows.push(
-        `| \`${item.method}\` | ${item.permZh} | ${item.summaryZh} | [详情](${item.anchorZh}) |`,
-      );
-    } else {
-      rows.push(
-        `| \`${item.method}\` | ${item.permEn} | ${item.summaryEn} | [Details](${item.anchorEn}) |`,
-      );
-    }
-  }
-  if (lang === "zh") {
-    return [
-      `> 由 Go AST（\`internal/plugins/\`）自动提取并同步：当前宿主实际分发 **${rows.length}** 个 \`host.*\` 方法。`,
-      "",
-      "| 方法 | 所需权限或清单条件 | 一句话用途 | 详细说明 |",
-      "| --- | --- | --- | --- |",
-      ...rows,
-    ].join("\n");
-  }
-  return [
-    `> Auto-synced from Go AST (\`internal/plugins/\`): **${rows.length}** dispatched \`host.*\` methods.`,
-    "",
-    "| Method | Required Permission / Manifest Condition | Purpose | Details |",
-    "| --- | --- | --- | --- |",
-    ...rows,
-  ].join("\n");
-}
-
-function replaceMarkerBlock(raw, relPath, replacement) {
-  const startIdx = raw.indexOf(TABLE_START);
-  const endIdx = raw.indexOf(TABLE_END);
-  if (startIdx === -1 || endIdx === -1 || endIdx <= startIdx) {
-    throw new Error(`${relPath} is missing ${TABLE_START} ... ${TABLE_END} markers`);
-  }
-  const before = raw.slice(0, startIdx + TABLE_START.length);
-  const after = raw.slice(endIdx);
-  return `${before}\n${replacement}\n${after}`;
 }
 
 function rewriteRelativeMdLinks(md, siteBase) {
@@ -498,7 +457,8 @@ serve(async(m,p)=>{
 ## 5. 先定挂载点，再取文档
 - 挂载点菜谱（MCP 首选）：任一 contributes 键名即 topic，如 get_plugin_guide("panels") 返回该挂载点的最小可跑插件（manifest+main.js），照抄再改。
 - 完整场景（get_plugin_guide）：设置页/表单/存储→templates/01-single-file-tool；笔记读写/选区/AI→templates/02-note-editor-ai；文件树右键/内外部打开→templates/03-file-tree-and-open；让 Block 打开任意格式(docx/xlsx/epub/PDF/媒体)→templates/04-large-file-viewer；语法高亮/主题→templates/05-language-and-theme；全部挂载点菜谱→templates/06-contributes-recipes。
-- 查字典：host.*全表→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
+- 查准字段（写调用/页面前必做）：接口名即 topic，如 get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") 只返回那一条（权限、全部字段、返回类型、坑）；没列出的字段就不存在，禁止猜；全量 TS 类型→types。
+- 整份字典：host.*→reference/host-api-reference；manifest/控件→reference/manifest-and-ui-schema；安装排错→reference/install-debug-and-store；总览→router。
 - 无 MCP 直链：基址 https://docs.block.cooool.top/zh/plugins/ + <topic>.md（如 .../templates/04-large-file-viewer.md）；总入口 https://docs.block.cooool.top/zh/plugin-dev-for-ai.md ；全量菜谱 https://docs.block.cooool.top/zh/plugins/templates/06-contributes-recipes.md
 
 ## 6. 最终汇报铁律（通道 ①/② 完成后）
@@ -544,7 +504,8 @@ serve(async(m,p)=>{
 ## 5. Pick Mount Point First, Then Fetch Docs
 - Mount-point recipe (MCP first): any contributes key is a topic, e.g. get_plugin_guide("panels") returns a minimal runnable plugin (manifest + main.js) to adapt.
 - Full scenarios (get_plugin_guide): settings/forms/storage -> templates/01-single-file-tool; note edit/selection/AI -> templates/02-note-editor-ai; file-tree menu/native or OS open -> templates/03-file-tree-and-open; open any file format in Block (docx/xlsx/epub/PDF/media) -> templates/04-large-file-viewer; syntax/themes -> templates/05-language-and-theme; all mount-point recipes -> templates/06-contributes-recipes.
-- References: full host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
+- Exact fields (do this before writing any call or page): any API name is a topic, e.g. get_plugin_guide("host.notes.write") / ("host.fs") / ("UIPage") / ("kv") returns just that entry (permission, every field, return type, caveats); fields not listed do not exist, never guess; full TS types -> types.
+- Full references: host.* -> reference/host-api-reference; manifest/UI -> reference/manifest-and-ui-schema; install/debug -> reference/install-debug-and-store; overview -> router.
 - No-MCP direct URLs: base https://docs.block.cooool.top/plugins/ + <topic>.md (e.g. .../templates/04-large-file-viewer.md); router spec https://docs.block.cooool.top/plugin-dev-for-ai.md ; full recipes https://docs.block.cooool.top/plugins/templates/06-contributes-recipes.md
 
 ## 6. Final Reply Rule (Channels 1 & 2)
@@ -1128,12 +1089,18 @@ async function main() {
   const facts = await extractPluginFacts();
   const dispatched = new Set(facts.host_methods);
 
-  // Ensure every dispatched Go method has metadata in HOST_API_CATALOG
-  const missingCatalog = [...dispatched].filter((m) => !HOST_API_BY_METHOD.has(m)).sort();
-  if (missingCatalog.length > 0) {
-    errors.push(
-      `host-api-catalog: scripts/host_api_catalog.mjs is missing dispatched method(s): ${missingCatalog.join(", ")}`,
+  // Generated API reference (single source: internal/plugins/apiref*.go): §1 index
+  // table, per-method dictionary, UI field dictionary and block-plugin.d.ts.
+  // Also fails when the spec data drifts from the Go types / dispatcher.
+  try {
+    const { stdout } = await execFileAsync(
+      "go",
+      ["run", "./scripts/gen_api_reference", ...(checkOnly ? ["--check"] : [])],
+      { cwd: ROOT, env: { ...process.env, CGO_ENABLED: "0" }, maxBuffer: 16 * 1024 * 1024 },
     );
+    if (!checkOnly) process.stdout.write(stdout);
+  } catch (err) {
+    errors.push(`${(err.stderr || err.message || "").trim()}`);
   }
 
   // 2. Validate modular layout & L0 size budget + sync/check per locale + mirror docs_embed
@@ -1152,14 +1119,8 @@ async function main() {
       }
     }
 
-    // Sync/check auto-generated host.* index table inside reference/host-api-reference.md
     const apiRefRel = `${locale.dir}/reference/host-api-reference.md`;
-    const apiRefRaw = await readFile(resolve(ROOT, apiRefRel), "utf8");
-    const generatedTable = buildHostMethodsTable(dispatched, locale.lang);
-    const updatedApiRef = replaceMarkerBlock(apiRefRaw, apiRefRel, generatedTable);
-    if (updatedApiRef !== apiRefRaw || checkOnly) {
-      await syncOrCheckFile(apiRefRel, updatedApiRef, checkOnly, errors);
-    }
+    const updatedApiRef = await readFile(resolve(ROOT, apiRefRel), "utf8");
 
     // Ensure every dispatched method is documented in the detailed reference body below the table
     const bodyAfterTable = updatedApiRef.slice(updatedApiRef.indexOf(TABLE_END) + TABLE_END.length);
