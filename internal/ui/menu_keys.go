@@ -203,6 +203,7 @@ func NavigateMenu(c *ui.Context, panel ui.Element, items []MenuItemSpec, cursor 
 		return
 	}
 	if enter || (item.HasSubmenu && right) {
+		trackMenu(item.ID)
 		item.OnClick()
 	}
 }

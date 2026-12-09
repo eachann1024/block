@@ -1,6 +1,7 @@
 package app
 
 import (
+	"block/internal/files"
 	"runtime"
 
 	"block/internal/theme"
@@ -57,7 +58,10 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 		return blockui.ToMyGoAccelerator(fallback)
 	}
 	call := func(fn func()) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) {
+		return func(item *mygo.MenuItem, _ *mygo.Window) {
+			if item != nil && item.ID != "" {
+				files.LogActionf("menu %s", item.ID)
+			}
 			if fn != nil {
 				fn()
 			}
@@ -81,6 +85,7 @@ func BuildMenuBarForOS(goos string, shortcuts map[string]string, act MenuActions
 		mygo.Separator(),
 		{ID: "menu-reopen-tab", Label: theme.Tr("重新打开已关闭标签页", "Reopen Closed Tab"), Accelerator: accel("reopen_tab", "cmd-shift-t"), Click: call(act.OnReopenTab)},
 		{ID: "menu-close-tab", Label: theme.Tr("关闭标签页", "Close Tab"), Accelerator: accel("close_tab", "cmd-w"), Click: func(_ *mygo.MenuItem, win *mygo.Window) {
+			files.LogActionf("menu menu-close-tab")
 			if act.OnCloseTab != nil {
 				act.OnCloseTab(win)
 			}

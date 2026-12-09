@@ -83,6 +83,9 @@ func Checkbox(c *ui.Context, id, label string, value *bool, disabled bool) bool 
 	if id != "" {
 		Probe(row, id)
 	}
+	if *value != prev {
+		trackToggle(id, *value)
+	}
 	return *value != prev
 }
 

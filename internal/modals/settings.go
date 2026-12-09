@@ -161,6 +161,9 @@ type Manager struct {
 	// OnStepAppZoom steps the global app UI zoom (+1 / -1) without closing the search modal.
 	OnStepAppZoom func(delta int)
 	ListHistoryFn func(notePath string) ([]model.HistorySnapshot, error)
+	// DiagnosticSummaryFn describes the app's state for the top of the log a
+	// feedback report carries. Called on the UI thread.
+	DiagnosticSummaryFn func() []string
 	ReadHistoryFn func(notePath, snapID string) (string, error)
 	DiffLinesFn   func(oldText, newText string) []model.DiffLine
 	ExportFn      func(format model.ExportFormat, outPath string) error
@@ -169,9 +172,6 @@ type Manager struct {
 	FeedbackSubmitFn func(category, message, contact string) error
 	// FeedbackNoticeFn shows a toast for a report that finished in the background.
 	FeedbackNoticeFn func(message, tone string)
-	// FeedbackCaptureFn returns a PNG of the whole window for the feedback
-	// screenshot. It may block and is called off the UI thread.
-	FeedbackCaptureFn func() ([]byte, error)
 
 	fallbackState model.AppState
 

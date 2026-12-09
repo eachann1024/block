@@ -39,6 +39,9 @@ type rpcError struct {
 	Message string `json:"message"`
 }
 
+// pluginStartLogged holds the id@version of plugins whose start was logged.
+var pluginStartLogged sync.Map
+
 func (err *rpcError) Error() string {
 	return fmt.Sprintf("rpc error (%d): %s", err.Code, err.Message)
 }
@@ -431,7 +434,11 @@ func StartRuntime(ctx context.Context, m Manifest, cfg HostConfig) (*Runtime, er
 	}
 	rt.touchActivity()
 
-	files.LogInfof("plugin started: id=%s version=%s", m.ID, m.Version)
+	// Idle runtimes are evicted and restarted on demand all day; only the
+	// first start of each version per run is worth a log line.
+	if _, seen := pluginStartLogged.LoadOrStore(m.ID+"@"+m.Version, struct{}{}); !seen {
+		files.LogInfof("plugin started: id=%s version=%s", m.ID, m.Version)
+	}
 	started = true
 
 	readDone := make(chan struct{})

@@ -1,17 +1,15 @@
 package modals
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"image"
-	"image/png"
 	"math"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"block/internal/feedback"
@@ -32,18 +30,6 @@ type feedbackMedia struct {
 
 // feedbackShot is the region screenshot: the window is captured first, then
 // the user drags a box over the note area and the box is cut from the capture.
-type feedbackShot struct {
-	capturing bool
-	active    bool
-	png       []byte
-	imgW      int
-	area      ui.Rect // note area in window DIPs, set by the host every frame
-	dragging  bool
-	has       bool
-	x0, y0    float32
-	x1, y1    float32
-}
-
 // --- Sync ---
 
 // StartFeedbackSync starts the loop that keeps the thread and its unread
@@ -537,6 +523,9 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("反馈内容", "Feedback message"))
 			internalui.AutoHideScrollbars(c, in)
 			internalui.Probe(in, "feedback-message")
+			svc := c.Services()
+			in.OnPaste(func(string) bool { return m.handleFeedbackPaste(svc) })
+			internalui.GlassInputEditMenu(in)
 			in.OnTextKey(internalui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key != ui.KeyEnter || k.Mods != 0 {
 					return false
@@ -555,10 +544,6 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 
 			full := len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments
 			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				if feedbackComposerChip(c, "feedback-shot", icons.Crop, theme.Tr("截图", "Screenshot"), false,
-					full || m.FeedbackCaptureFn == nil || fb.shot.capturing) {
-					m.beginFeedbackShot()
-				}
 				hasLog := len(fb.log.Lines) > 0
 				logOn := fb.includeLog && hasLog
 				logIcon := icons.ShieldCheck
@@ -613,6 +598,7 @@ func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 					send.Background(pal.AccentHover)
 				}
 				internalui.Probe(send, "feedback-send")
+				internalui.TrackClick(send, "feedback-send", !canSend)
 				send.Children(func() {
 					icons.Draw(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
 				})
@@ -652,6 +638,7 @@ func feedbackComposerChip(c *ui.Context, key string, ic icons.Icon, label string
 	}
 	internalui.TactileCard(btn, hovered, pressed, false, disabled)
 	internalui.Probe(btn, key)
+	internalui.TrackClick(btn, key, disabled)
 	fg := pal.TextSecondary
 	if on {
 		fg = pal.Accent
@@ -758,8 +745,8 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 				SingleLine().Grow(1).MinWidth(0)
 			feedbackMeta(c, feedback.FormatBytes(fb.log.Bytes()), pal.TextSecondary)
 		})
-		ui.Text(c, theme.Tr("用户名、路径、笔记标题、密钥、邮箱和网址在写入日志时就已打码。笔记正文、AI 对话和剪贴板内容从不写入日志。",
-			"User names, paths, note titles, keys, emails and URLs are masked when the log is written. Note text, AI conversations and clipboard contents are never written to it.")).
+		ui.Text(c, theme.Tr("用户名、路径、笔记标题、密钥、邮箱和网址在写入日志时就已打码。日志只记你按过哪些按钮和快捷键，笔记正文、AI 对话和剪贴板内容从不写入。",
+			"User names, paths, note titles, keys, emails and URLs are masked when the log is written. It records which buttons and shortcuts you used; note text, AI conversations and clipboard contents are never written to it.")).
 			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 		box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
 			Grow(1).MinHeight(0).Padding(theme.Space8, theme.Space10)
@@ -788,162 +775,51 @@ func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 	})
 }
 
-// --- Overlays: screenshot box and picture viewer ---
-
-// FeedbackCaptureFn, set by the host, returns a PNG of the whole window.
-// It may block; it is called off the UI thread.
-
-// SetFeedbackShotArea tells the screenshot overlay where the note area is,
-// in window DIPs.
-func (m *Manager) SetFeedbackShotArea(r ui.Rect) {
-	m.fb.shot.area = r
-}
-
-func (m *Manager) beginFeedbackShot() {
-	sh := &m.fb.shot
-	capture := m.FeedbackCaptureFn
-	if capture == nil || sh.capturing || sh.active {
-		return
-	}
-	sh.capturing = true
-	m.fb.notice = ""
-	go func() {
-		data, err := capture()
-		width := 0
-		if err == nil {
-			var cfg image.Config
-			if cfg, err = png.DecodeConfig(bytes.NewReader(data)); err == nil {
-				width = cfg.Width
-			}
-		}
-		m.postFeedback(func() {
-			sh.capturing = false
-			if err != nil || width == 0 {
-				files.LogWarnf("feedback screenshot failed: %v", err)
-				m.fb.notice = theme.Tr("没截到图，再试一次。", "The screenshot failed. Try again.")
-				return
-			}
-			if !m.feedbackOpen {
-				return
-			}
-			*sh = feedbackShot{active: true, png: data, imgW: width, area: sh.area}
-		})
-	}()
-}
-
-// FeedbackShotActive reports whether the screenshot box is being drawn.
-func (m *Manager) FeedbackShotActive() bool { return m.fb.shot.active }
-
-func (m *Manager) cancelFeedbackShot() {
-	area := m.fb.shot.area
-	m.fb.shot = feedbackShot{area: area}
-}
+// --- Overlays: picture viewer and pasted images ---
 
 func (m *Manager) renderFeedbackOverlays(c *ui.Context) {
-	if m.fb.shot.active {
-		m.renderFeedbackShotOverlay(c)
-	}
 	if m.fb.lightbox.Open {
 		m.renderFeedbackLightbox(c)
 	}
 }
 
-func (m *Manager) renderFeedbackShotOverlay(c *ui.Context) {
-	sh := &m.fb.shot
-	area := sh.area
-	winW, _ := c.Size()
-	if area.W < 40 || area.H < 40 || winW <= 0 {
-		m.cancelFeedbackShot()
-		return
-	}
-	pal := theme.Ocean()
-	ui.Overlay(c, func() {
-		layer := ui.Box(c.Key("feedback-shot-layer")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		internalui.Probe(layer, "feedback-shot-layer")
-		if layer.OverlayShortcut(0, ui.KeyEscape) {
-			m.cancelFeedbackShot()
-			return
+// handleFeedbackPaste turns a pasted file list or bitmap into attachments.
+// It reports false for ordinary text so the input pastes it as usual.
+func (m *Manager) handleFeedbackPaste(svc ui.Services) bool {
+	if data := svc.ReadClipboardData(transfer.FileList); len(data.Items()) > 0 {
+		if paths, _ := data.Files(); len(paths) > 0 {
+			files.LogActionf("feedback paste files=%d", len(paths))
+			m.addFeedbackFiles(paths)
+			return true
 		}
-		layer.Children(func() {
-			pad := ui.Box(c.Key("feedback-shot-area")).Absolute().Left(area.X).Top(area.Y).Size(area.W, area.H).
-				Cursor(ui.CursorCrosshair).Label(theme.Tr("框选截图区域", "Drag to select the screenshot area"))
-			px, py, _ := pad.PointerPosition()
-			px, py = min(max(px, 0), area.W), min(max(py, 0), area.H)
-			if pad.Pressed() {
-				if !sh.dragging {
-					sh.dragging, sh.has = true, false
-					sh.x0, sh.y0 = px, py
-				}
-				sh.x1, sh.y1 = px, py
-				if math.Abs(float64(sh.x1-sh.x0)) > 6 && math.Abs(float64(sh.y1-sh.y0)) > 6 {
-					sh.has = true
-				}
-			} else {
-				sh.dragging = false
-			}
-			sel := ui.Rect{X: min(sh.x0, sh.x1), Y: min(sh.y0, sh.y1),
-				W: float32(math.Abs(float64(sh.x1 - sh.x0))), H: float32(math.Abs(float64(sh.y1 - sh.y0)))}
-			hasSel := sh.has
-			dim, accent := pal.Scrim(), pal.Accent
-			pad.Draw(func(p *ui.Painter, r ui.Rect) {
-				if !hasSel {
-					p.Fill(r, dim, 0)
-					return
-				}
-				s := ui.Rect{X: r.X + sel.X, Y: r.Y + sel.Y, W: sel.W, H: sel.H}
-				p.Fill(ui.Rect{X: r.X, Y: r.Y, W: r.W, H: s.Y - r.Y}, dim, 0)
-				p.Fill(ui.Rect{X: r.X, Y: s.Y + s.H, W: r.W, H: r.Y + r.H - s.Y - s.H}, dim, 0)
-				p.Fill(ui.Rect{X: r.X, Y: s.Y, W: s.X - r.X, H: s.H}, dim, 0)
-				p.Fill(ui.Rect{X: s.X + s.W, Y: s.Y, W: r.X + r.W - s.X - s.W, H: s.H}, dim, 0)
-				p.Stroke(s, accent, theme.RadiusSM, 1.5)
-			})
-
-			if sh.dragging {
-				return
-			}
-			const barH = 36
-			right := winW - (area.X + area.W) + theme.Space16
-			top := area.Y + area.H - barH - theme.Space16
-			if hasSel {
-				right = winW - (area.X + sel.X + sel.W)
-				top = area.Y + sel.Y + sel.H + theme.Space8
-				if top+barH > area.Y+area.H {
-					top = area.Y + sel.Y + sel.H - barH - theme.Space8
-				}
-			}
-			bar := ui.Row(c.Key("feedback-shot-bar")).Absolute().Right(max(right, theme.Space8)).Top(max(top, area.Y)).
-				Height(barH).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center)
-			internalui.FloatingSurface(bar, internalui.FloatingMenu).Radius(theme.RadiusPill)
-			bar.Children(func() {
-				if internalui.BtnCancel(c, "feedback-shot-cancel", internalui.PresetOptions{Height: theme.HeightCompact}).Clicked() {
-					m.cancelFeedbackShot()
-				}
-				ok := internalui.ActionButton(c, "feedback-shot-confirm", theme.Tr("放进反馈", "Add to feedback"), nil,
-					internalui.ButtonPrimary, !hasSel)
-				if ok.Clicked() && hasSel {
-					scale := float32(sh.imgW) / winW
-					rect := image.Rect(
-						int((area.X+sel.X)*scale), int((area.Y+sel.Y)*scale),
-						int(math.Ceil(float64((area.X+sel.X+sel.W)*scale))), int(math.Ceil(float64((area.Y+sel.Y+sel.H)*scale))),
-					)
-					m.addFeedbackScreenshot(sh.png, rect)
-					m.cancelFeedbackShot()
-				}
-			})
-		})
-	})
+	}
+	// Browsers can put an image and its URL on the clipboard together.
+	data := svc.ReadClipboardData(transfer.PNG, "image/jpeg", "image/webp", "image/gif")
+	for _, f := range []struct {
+		format transfer.Format
+		ext    string
+	}{{transfer.PNG, "png"}, {"image/jpeg", "jpg"}, {"image/webp", "webp"}, {"image/gif", "gif"}} {
+		if raw, err := data.Read(f.format); err == nil && len(raw) > 0 {
+			files.LogActionf("feedback paste image=%s bytes=%d", f.ext, len(raw))
+			m.addFeedbackImageBytes(raw, f.ext)
+			return true
+		}
+	}
+	return false
 }
 
-func (m *Manager) addFeedbackScreenshot(capture []byte, rect image.Rectangle) {
+func (m *Manager) addFeedbackImageBytes(raw []byte, ext string) {
 	fb := &m.fb
+	fb.notice = ""
+	m.feedbackErr = ""
 	if len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments {
 		fb.notice = fmt.Sprintf(theme.Tr("最多 %d 个附件。", "Up to %d attachments."), feedback.MaxAttachments)
 		return
 	}
-	token := "screenshot:" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	token := "paste:" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	fb.pending = append(fb.pending, token)
 	go func() {
-		att, err := feedback.Screenshot(capture, rect)
+		att, err := feedback.PastedImage(raw, ext)
 		m.postFeedback(func() {
 			for i, p := range fb.pending {
 				if p == token {
@@ -952,8 +828,8 @@ func (m *Manager) addFeedbackScreenshot(capture []byte, rect image.Rectangle) {
 				}
 			}
 			if err != nil {
-				files.LogWarnf("feedback screenshot crop failed: %v", err)
-				fb.notice = theme.Tr("没截到图，再试一次。", "The screenshot failed. Try again.")
+				files.LogWarnf("feedback pasted image rejected: ext=%s bytes=%d err=%v", ext, len(raw), err)
+				fb.notice = theme.Tr("这张图片读不了，没有加入。", "That image could not be read and was not added.")
 				return
 			}
 			fb.attachments = append(fb.attachments, att)

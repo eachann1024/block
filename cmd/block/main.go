@@ -144,8 +144,10 @@ func main() {
 	if smokeFlag || os.Getenv("MYGO_AUTOMATION") != "" {
 		blockui.EnableSmokeMode()
 	}
+	// Marks the start of a run in the log before the workspace logs the notes
+	// it opens; "app started" below follows once the window is set up.
+	files.LogInfof("app launch: version=%s os=%s arch=%s", updater.CurrentVersion(), runtime.GOOS, runtime.GOARCH)
 	ws := app.NewWorkspace(dataDirFlag)
-	installCrashOutput()
 	installCrashOutput()
 	if !isIsolatedRun {
 		theme.SetHarmonyFontEnsurer(func() {

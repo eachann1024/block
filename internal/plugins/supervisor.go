@@ -4446,8 +4446,6 @@ func (s *Supervisor) sweepIdleRuntimes() {
 		if c.resident {
 			files.LogInfof("plugin resident runtime high-water recycled: id=%s committed=%d idle=%s",
 				c.pluginID, committed, now.Sub(last).Round(time.Millisecond))
-		} else {
-			files.LogInfof("plugin runtime idle-evicted: id=%s idle=%s", c.pluginID, now.Sub(last).Round(time.Millisecond))
 		}
 		shutCtx, cancel := context.WithTimeout(s.wasmCtx, 2*time.Second)
 		_ = c.rt.Shutdown(shutCtx)

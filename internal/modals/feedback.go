@@ -26,10 +26,10 @@ import (
 
 // Feedback is a chat with the author in the right-hand dock: the thread the
 // service keeps for this device, the report being sent as a pending bubble,
-// and a composer that takes text, files, a screenshot and the masked log.
+// and a composer that takes text, pasted or picked files and the masked log.
 
 const (
-	feedbackLogLines         = 200
+	feedbackLogLines         = 300
 	feedbackTileSize float32 = 32
 )
 
@@ -76,7 +76,6 @@ type feedbackUI struct {
 	lightboxKey string
 	panelOpen   atomic.Bool
 	wake        chan struct{}
-	shot        feedbackShot
 
 	// Isolated state when opened from the updater diagnostics feedback flow so
 	// ordinary user feedback drafts and personal attachments are never clobbered
@@ -161,8 +160,12 @@ func (m *Manager) showFeedbackPanel() {
 	m.feedbackOpen = true
 	m.fb.panelOpen.Store(true)
 	m.pokeFeedbackSync()
+	var env []string
+	if m.DiagnosticSummaryFn != nil {
+		env = m.DiagnosticSummaryFn()
+	}
 	go func() {
-		log := files.ReadDiagnosticLog(feedbackLogLines)
+		log := files.ReadDiagnosticLog(feedbackLogLines, env)
 		m.postFeedback(func() {
 			if log.Text != m.fb.log.Text {
 				m.fb.logScroll = ui.ScrollState{}
@@ -276,7 +279,6 @@ func (m *Manager) CloseFeedback() {
 	m.feedbackOpen = false
 	m.fb.panelOpen.Store(false)
 	m.fb.view = feedbackViewForm
-	m.cancelFeedbackShot()
 	m.requestRedraw()
 }
 
@@ -737,20 +739,29 @@ func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 // feedbackLogLine draws one masked log line with its mask tags highlighted.
 func feedbackLogLine(c *ui.Context, line files.DiagnosticLine) {
 	pal := theme.Ocean()
+	if line.IsHeading() {
+		ui.Text(c, line.Message).FontSize(theme.FontMeta).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").
+			FillWidth().MinWidth(0).Shrink(0).Margin(theme.Space6, 0, theme.Space2, 0)
+		return
+	}
 	span := func(text string, fg, bg ui.Color) ui.Span {
 		return ui.Span{Text: text, Font: "monospace", Size: theme.FontMeta, Weight: theme.WeightMono, Color: fg, Background: bg}
 	}
 	levelFG := pal.TextSecondary
 	switch line.Level {
-	case "ERROR":
+	case "ERROR", "CRASH":
 		levelFG = pal.Danger
 	case "WARN":
 		levelFG = pal.Text
+	case "ACT":
+		levelFG = pal.Accent
 	}
-	spans := []ui.Span{
-		span(line.Time+" ", pal.Placeholder, ui.Transparent),
-		span(line.Level+" ", levelFG, ui.Transparent),
+	var spans []ui.Span
+	if line.Time != "" {
+		spans = append(spans, span(line.Time+" ", pal.Placeholder, ui.Transparent))
 	}
+	spans = append(spans, span(line.Level+" ", levelFG, ui.Transparent))
 	prev := 0
 	for _, loc := range files.RedactionTagSpans(line.Message) {
 		if loc[0] > prev {
@@ -761,6 +772,9 @@ func feedbackLogLine(c *ui.Context, line files.DiagnosticLine) {
 	}
 	if prev < len(line.Message) {
 		spans = append(spans, span(line.Message[prev:], pal.TextSecondary, ui.Transparent))
+	}
+	if line.Count > 1 {
+		spans = append(spans, span(fmt.Sprintf(" ×%d", line.Count), pal.Placeholder, ui.Transparent))
 	}
 	ui.RichText(c, spans...).FixedLineHeight(theme.LineSmall).FillWidth().MinWidth(0).Shrink(0)
 }

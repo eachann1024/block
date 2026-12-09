@@ -276,6 +276,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	w.ai.SetOnRevealPath(w.revealInShell)
 	w.ai.SetOnPickAttachments(w.pickAIAttachments)
 	w.modals = modals.NewManager(actualDir, w)
+	w.modals.DiagnosticSummaryFn = w.diagnosticSummary
 	go feedback.CleanTemp() // compressed copies a previous run left behind
 	w.updater = updater.NewService(updater.Config{
 		DataDir:               actualDir,
@@ -1267,7 +1268,6 @@ func (w *Workspace) wireModalCallbacks() {
 	w.modals.FeedbackNoticeFn = func(message, tone string) {
 		w.notify(message, tone)
 	}
-	w.modals.FeedbackCaptureFn = w.captureWindowPNG
 	w.modals.StartFeedbackSync()
 	w.modals.ExportFn = func(format model.ExportFormat, outPath string) error {
 		active := w.ActiveNotePath()
@@ -7017,7 +7017,13 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 		return c.Shortcut(mods, key)
 	}
 	matchAction := func(action string) bool {
-		return matchRaw(modals.EffectiveShortcut(st, action))
+		if !matchRaw(modals.EffectiveShortcut(st, action)) {
+			return false
+		}
+		if !c.ShortcutRepeated() {
+			files.LogActionf("shortcut %s", action)
+		}
+		return true
 	}
 
 	if w.modals.IsSearchOpen() {
@@ -7387,6 +7393,9 @@ func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
 
 // Render renders the complete main window UI for one frame.
 func (w *Workspace) Render(c *ui.Context) {
+	start := time.Now()
+	defer func() { mainStallWatch.observe(time.Since(start)) }()
+	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
 	blockui.ClearTargets()
 
 	w.zoomEditor.Store(w.zoomTargetsEditor(c))
@@ -8541,8 +8550,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		}
 		w.flushChromePopups()
 
-		// 3. Modal Overlays (Search, About, Performance, Updater, feedback screenshot).
-		w.modals.SetFeedbackShotArea(editorPaneRect)
+		// 3. Modal Overlays (Search, About, Performance, Updater).
 		w.modals.RenderModals(c)
 		dockID := blockui.CornerDockEditor
 		switch {
@@ -9008,6 +9016,7 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 			}
 		}
 		w.palette.Render(c, items, func(chosen PaletteItem) {
+			files.LogActionf("command %s", chosen.ID)
 			sup := w.Plugins()
 			if sup == nil {
 				return

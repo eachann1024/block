@@ -203,6 +203,7 @@ func IconButton(c *ui.Context, glyph icons.Icon, opts IconButtonOptions) ui.Elem
 	if opts.ID != "" {
 		Probe(btn, opts.ID)
 	}
+	TrackClick(btn, opts.ID, isDisabled)
 	return btn
 }
 
@@ -474,6 +475,7 @@ func ActionButtonWithOptions(c *ui.Context, opts ActionButtonOptions) ui.Element
 	if opts.ID != "" {
 		Probe(btn, opts.ID)
 	}
+	TrackClick(btn, opts.ID, isDisabled)
 	return btn
 }
 
@@ -875,6 +877,7 @@ func MenuRow(c *ui.Context, item MenuItemSpec, highlighted bool) ui.Element {
 		Probe(row, item.ID)
 	}
 	if row.Clicked() && item.OnClick != nil {
+		trackMenu(item.ID)
 		item.OnClick()
 	}
 	return row

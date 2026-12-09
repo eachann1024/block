@@ -116,7 +116,7 @@ type fileLogger struct {
 	context string
 }
 
-var logger = &fileLogger{context: "startup"}
+var logger = &fileLogger{}
 
 // SetLogContext sets the optional context label included in subsequent log lines.
 func SetLogContext(ctx string) {
@@ -213,6 +213,22 @@ func LogInfof(format string, args ...any) {
 // LogWarnf writes a WARN diagnostic entry to logs/block.log.
 func LogWarnf(format string, args ...any) {
 	logger.writeLine("WARN", fmt.Sprintf(format, redactArgs(args)...), false)
+}
+
+// LogActionf records what the user just did: a click, a shortcut, a menu
+// command, a panel opened. These ACT lines are the trail a feedback report
+// reads to show what led up to a problem. Pass stable ASCII ids (button ids,
+// action names), never labels or note content.
+func LogActionf(format string, args ...any) {
+	logger.writeLine("ACT", fmt.Sprintf(format, redactArgs(args)...), false)
+}
+
+// LogLine writes a pre-built message at level. Unlike the Log*f helpers it
+// does not mask whole string arguments as paths, so a message such as
+// "check failed: 404 /latest" keeps its wording; the line is still masked as
+// a whole before it reaches the disk.
+func LogLine(level, msg string) {
+	logger.writeLine(level, msg, level == "ERROR")
 }
 
 // LogErrorf writes an ERROR diagnostic entry to logs/block.log and flushes to disk.

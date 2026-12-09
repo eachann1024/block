@@ -90,14 +90,15 @@ func (l *diagLogger) write(level, event string, kv ...any) {
 	}
 	l.mu.Unlock()
 
-	// Forward WARN and ERROR to Block's main logs/block.log (which strictly logs WARN/ERROR/PANIC).
-	msg := strings.TrimSpace(summary[len(ts):])
-	switch level {
-	case "WARN":
-		files.LogWarnf("[updater] %s", msg)
-	case "ERROR":
-		files.LogErrorf("[updater] %s", msg)
+	// Forward WARN and ERROR to Block's main logs/block.log. A single mirror
+	// timing out (probe.*, *failover) is routine and stays in updater.log;
+	// the check or download as a whole failing is what a report needs.
+	if level != "WARN" && level != "ERROR" || strings.HasPrefix(event, "probe.") || strings.HasSuffix(event, "failover") {
+		return
 	}
+	// LogLine keeps the wording ("err=... 404") instead of masking every
+	// argument that contains a slash as a path; the line is still masked.
+	files.LogLine(level, "updater "+strings.TrimSpace(summary[len(ts)+len(" ["+level+"] "):]))
 }
 
 func logInfo(event string, kv ...any) {

@@ -1,8 +1,6 @@
 package app
 
 import (
-	"errors"
-
 	"github.com/egoist/mygo/ui"
 
 	"block/internal/icons"
@@ -41,16 +39,6 @@ func (w *Workspace) feedbackPanelWidth() float32 {
 		return ClampChatWidth(ChatDefaultW)
 	}
 	return ClampChatWidth(w.feedbackPanelW)
-}
-
-// captureWindowPNG renders the main window into a PNG for the feedback
-// screenshot. Call it off the UI thread.
-func (w *Workspace) captureWindowPNG() ([]byte, error) {
-	win := w.Window()
-	if win == nil || win.IsDestroyed() {
-		return nil, errors.New("window unavailable")
-	}
-	return win.CapturePage()
 }
 
 func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, wrap func(ui.Element) ui.Element) float32 {

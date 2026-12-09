@@ -486,6 +486,9 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	if opts.ID != "" {
 		Probe(sw, opts.ID)
 	}
+	if changed {
+		trackToggle(opts.ID, *valPtr)
+	}
 	return changed
 }
 

@@ -8,9 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/draw"
-	"image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -192,29 +189,18 @@ func FetchMedia(ctx context.Context, messageID string, index int, limit int64) (
 	return io.ReadAll(io.LimitReader(resp.Body, limit))
 }
 
-// Screenshot crops a PNG window capture to rect (in the capture's pixels)
-// and turns it into an attachment, compressed like a picked image.
-func Screenshot(capture []byte, rect image.Rectangle) (Attachment, error) {
-	src, err := png.Decode(bytes.NewReader(capture))
-	if err != nil {
-		return Attachment{}, err
+// PastedImage turns image bytes from the clipboard into an attachment,
+// compressed like a picked image. ext is the file extension without a dot.
+func PastedImage(raw []byte, ext string) (Attachment, error) {
+	if len(raw) == 0 {
+		return Attachment{}, errors.New("feedback: pasted image is empty")
 	}
-	rect = rect.Intersect(src.Bounds())
-	if rect.Dx() < 4 || rect.Dy() < 4 {
-		return Attachment{}, errors.New("feedback: screenshot area is empty")
-	}
-	dst := image.NewRGBA(image.Rect(0, 0, rect.Dx(), rect.Dy()))
-	draw.Draw(dst, dst.Bounds(), src, rect.Min, draw.Src)
 	dir := tempDir()
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Attachment{}, err
 	}
-	path := filepath.Join(dir, "screenshot-"+time.Now().Format("150405")+"-"+newAttachmentID()[:4]+".png")
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, dst); err != nil {
-		return Attachment{}, err
-	}
-	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+	path := filepath.Join(dir, "image-"+time.Now().Format("150405")+"-"+newAttachmentID()[:4]+"."+ext)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		return Attachment{}, err
 	}
 	att, err := Probe(path)
@@ -222,7 +208,7 @@ func Screenshot(capture []byte, rect image.Rectangle) (Attachment, error) {
 		_ = os.Remove(path)
 		return Attachment{}, err
 	}
-	// Probe copied (or compressed) the capture into its own temp file.
+	// Probe copied (or compressed) the image into its own temp file.
 	if att.Temp && att.UploadPath != path {
 		_ = os.Remove(path)
 		att.Path = att.UploadPath
