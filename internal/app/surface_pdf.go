@@ -673,7 +673,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 
 	dock := ui.Row(c.Key("pdf-toolbar-dock")).Absolute().
 		Left(theme.Space12).Right(theme.Space12).Bottom(theme.Space16).
-		Justify(ui.Center).AlignItems(ui.Center).IgnoreInput(true)
+		Justify(ui.Center).AlignItems(ui.Center).PassThrough()
 	dock.Children(func() {
 		capsule := ui.Row(c.Key("pdf-toolbar-capsule")).
 			Padding(0, theme.Space6, 0, theme.Space6).
