@@ -12,8 +12,8 @@ import (
 const (
 	minimalTopPad     float32 = 14
 	minimalBottomPad  float32 = 20
-	minimalLeftInset  float32 = 20
-	minimalRightInset float32 = 20
+	minimalLeftInset  float32 = 22
+	minimalRightInset float32 = 22
 )
 
 // SetMinimal enables or disables Quick Note compact editor mode:

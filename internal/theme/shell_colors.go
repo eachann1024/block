@@ -382,6 +382,84 @@ func (p Palette) DotPager() DotPagerColors {
 	}
 }
 
+// QuickNoteColors holds tokens for the Quick Note Swiss-ruler header, monochrome icons, and floating notice pill.
+type QuickNoteColors struct {
+	RenameText        s.Color
+	RenameInputBG     s.Color
+	SlotActiveFG      s.Color
+	SlotOccupiedFG    s.Color
+	SlotOccupiedDot   s.Color
+	SlotEmptyFG       s.Color
+	SlotHoverBG       s.Color
+	ActionIconFG      s.Color
+	ActionIconHoverBG s.Color
+	ActionIconHoverFG s.Color
+	SaveSuccessFG     s.Color
+	NoticeBG          s.Color
+	NoticeText        s.Color
+	NoticeBorder      s.Color
+	NoticeDot         s.Color
+}
+
+// QuickNote returns the Quick Note colour set for p.
+func (p Palette) QuickNote() QuickNoteColors {
+	if p.SkinRepaintsShell() {
+		return QuickNoteColors{
+			RenameText:        p.TextSecondary,
+			RenameInputBG:     p.Card,
+			SlotActiveFG:      p.Accent,
+			SlotOccupiedFG:    p.Text,
+			SlotOccupiedDot:   p.Text.Alpha(0.30),
+			SlotEmptyFG:       p.TextSecondary.Alpha(0.45),
+			SlotHoverBG:       p.Hover,
+			ActionIconFG:      p.TextSecondary,
+			ActionIconHoverBG: p.Hover,
+			ActionIconHoverFG: p.Text,
+			SaveSuccessFG:     p.Success,
+			NoticeBG:          p.Card.Alpha(0.95),
+			NoticeText:        p.TextSecondary,
+			NoticeBorder:      p.Hairline,
+			NoticeDot:         p.Success,
+		}
+	}
+	if p.Dark {
+		return QuickNoteColors{
+			RenameText:        s.Hex("#8e8d87"),
+			RenameInputBG:     s.Hex("#242423"),
+			SlotActiveFG:      p.Accent,
+			SlotOccupiedFG:    s.Hex("#c8c8c4"),
+			SlotOccupiedDot:   s.RGBA(0xff, 0xff, 0xff, 0.30),
+			SlotEmptyFG:       s.Hex("#4e4e4a"),
+			SlotHoverBG:       s.RGBA(0xff, 0xff, 0xff, 0.06),
+			ActionIconFG:      s.Hex("#7d7c77"),
+			ActionIconHoverBG: s.RGBA(0xff, 0xff, 0xff, 0.08),
+			ActionIconHoverFG: p.Text,
+			SaveSuccessFG:     s.Hex("#3d9970"),
+			NoticeBG:          s.RGBA(0x24, 0x24, 0x23, 0.95),
+			NoticeText:        s.Hex("#d6d6d2"),
+			NoticeBorder:      s.RGBA(0xff, 0xff, 0xff, 0.12),
+			NoticeDot:         s.Hex("#3d9970"),
+		}
+	}
+	return QuickNoteColors{
+		RenameText:        s.Hex("#7e7d78"),
+		RenameInputBG:     p.Paper,
+		SlotActiveFG:      p.Accent,
+		SlotOccupiedFG:    s.Hex("#2d2d2a"),
+		SlotOccupiedDot:   s.RGBA(17, 17, 16, 0.30),
+		SlotEmptyFG:       s.Hex("#c2c1bc"),
+		SlotHoverBG:       s.RGBA(17, 17, 16, 0.05),
+		ActionIconFG:      s.Hex("#868580"),
+		ActionIconHoverBG: s.RGBA(17, 17, 16, 0.06),
+		ActionIconHoverFG: p.Text,
+		SaveSuccessFG:     s.Hex("#3d9970"),
+		NoticeBG:          s.RGBA(0xff, 0xff, 0xff, 0.95),
+		NoticeText:        s.Hex("#3d3d3a"),
+		NoticeBorder:      s.RGBA(17, 17, 16, 0.10),
+		NoticeDot:         s.Hex("#3d9970"),
+	}
+}
+
 // KeycapColors holds surface colours for Keycap chips.
 type KeycapColors struct {
 	BG s.Color

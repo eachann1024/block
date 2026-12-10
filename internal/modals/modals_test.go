@@ -468,7 +468,7 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 	internalui.ClearTargets()
 	tt := ui.NewTester(q.RenderView, 440, 520)
 
-	// Centered 3-dot pager & header probes ("quick-save" + "save-to-note" + "quick-close").
+	// Centered 5-slot Swiss-ruler pager & header probes ("quick-rename-btn", "quick-save" + "save-to-note" + "quick-close").
 	pagerRect, ok := internalui.TargetBounds("quick-pager")
 	if !ok {
 		t.Fatalf("expected quick-pager bounds recorded")
@@ -477,11 +477,25 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 	if math.Abs(float64(pagerCenter-220)) > 6 {
 		t.Fatalf("expected centered quick-pager near x=220, got center=%.1f (rect=%+v)", pagerCenter, pagerRect)
 	}
-	probes := []string{"quick-slot-0", "quick-slot-1", "quick-slot-2", "quick-save", "save-to-note", "quick-close", "quick-note-editor"}
+	probes := []string{"quick-rename-btn", "quick-slot-0", "quick-slot-1", "quick-slot-2", "quick-slot-3", "quick-slot-4", "quick-save", "save-to-note", "quick-close", "quick-note-editor"}
 	for _, probeID := range probes {
 		if _, ok := internalui.TargetBounds(probeID); !ok {
 			t.Fatalf("expected probe %q recorded", probeID)
 		}
+	}
+
+	// Verify Cmd+4 / Cmd+5 switch slots and Cmd+1 returns to slot 0.
+	tt.Key(ui.Cmd, ui.Key4)
+	if q.ActiveSlot() != 3 {
+		t.Fatalf("expected Cmd+4 to switch to slot 3, got %d", q.ActiveSlot())
+	}
+	tt.Key(ui.Cmd, ui.Key5)
+	if q.ActiveSlot() != 4 {
+		t.Fatalf("expected Cmd+5 to switch to slot 4, got %d", q.ActiveSlot())
+	}
+	tt.Key(ui.Cmd, ui.Key1)
+	if q.ActiveSlot() != 0 {
+		t.Fatalf("expected Cmd+1 to switch back to slot 0, got %d", q.ActiveSlot())
 	}
 
 	// Wheel inside editor body (y=260) never switches slots; only wheel over the header (y<=44) switches slots.
@@ -522,13 +536,13 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 		t.Fatalf("expected negative DY after cooldown to move back to slot 0, got %d", got)
 	}
 
-	// Quick Note retains focused empty-line hint band & compact "/" keycap while omitting 56px side-handle gutter.
+	// Quick Note omits the empty-line gray band, keycap pill, and 56px side-handle gutter for a frameless paper feel.
 	q.SetText("")
 	internalui.ClearTargets()
 	tt.Frame()
-	for _, expectedProbe := range []string{"empty-line-band", "empty-hint-menu-keys"} {
-		if _, ok := internalui.TargetBounds(expectedProbe); !ok {
-			t.Fatalf("expected probe %q rendered in Quick Note", expectedProbe)
+	for _, unexpectedProbe := range []string{"empty-line-band", "empty-hint-menu-keys"} {
+		if _, ok := internalui.TargetBounds(unexpectedProbe); ok {
+			t.Fatalf("expected probe %q omitted in Quick Note", unexpectedProbe)
 		}
 	}
 
@@ -557,6 +571,39 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 		t.Fatalf("unexpected QuickEditorZoom sequence: %v", zoomChanges)
 	}
 
+	// Inline header slot rename: Enter saves, Esc cancels without mutating name.
+	if pt, ok := internalui.TargetCenter("quick-rename-btn"); ok {
+		tt.ClickAt(pt)
+		tt.Frame()
+		if !q.IsRenaming() {
+			t.Fatalf("expected inline rename mode active after clicking quick-rename-btn")
+		}
+		if _, ok := internalui.TargetBounds("quick-rename-input"); !ok {
+			t.Fatalf("expected quick-rename-input probe rendered while renaming")
+		}
+		tt.Type("清单")
+		tt.Key(0, ui.KeyEnter)
+		tt.Frame()
+		if q.IsRenaming() {
+			t.Fatalf("expected Enter to commit and exit inline rename mode")
+		}
+		if !tt.HasText("清单") {
+			t.Fatalf("expected renamed slot label '清单' rendered, texts=%v", tt.Texts())
+		}
+		if pt2, ok := internalui.TargetCenter("quick-rename-btn"); ok {
+			tt.ClickAt(pt2)
+			tt.Frame()
+			tt.Type("临时")
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if q.IsRenaming() || !tt.HasText("清单") {
+				t.Fatalf("expected Esc to cancel rename and keep '清单', renaming=%v texts=%v", q.IsRenaming(), tt.Texts())
+			}
+		}
+	} else {
+		t.Fatal("missing quick-rename-btn target center")
+	}
+
 	// SaveToNotebook triggers OnSavedNote callback and sets notice.
 	q.SetText("# Callback Test\nBody")
 	savedPath, err := q.SaveToNotebook()
@@ -565,6 +612,10 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 	}
 	if len(savedNotes) != 1 || savedNotes[0] != savedPath {
 		t.Fatalf("expected OnSavedNote(%q), got %v", savedPath, savedNotes)
+	}
+	tt.Frame()
+	if _, ok := internalui.TargetBounds("quick-notice"); !ok {
+		t.Fatalf("expected quick-notice floating capsule after saving")
 	}
 }
 
