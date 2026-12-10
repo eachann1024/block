@@ -1906,6 +1906,27 @@ func resolveBandLineRects(lay *TextLayout, _ string, codeRanges []RichCodeRange,
 	return merged
 }
 
+// SelectionBandHeight is the pill height of a full-line selection band on a
+// line of height lineH, as DrawRichDecorations paints it.
+func SelectionBandHeight(fontSize, lineH float32) float32 {
+	scale := min(fontSize/16, 1)
+	chipTargetH := float32(math.Round(float64(fontSize + 5*scale)))
+	return max(lineH-1, chipTargetH+2)
+}
+
+// SelectionBandRects returns the per-line pills of a selection band exactly
+// as DrawRichDecorations paints them, relative to the text origin, so callers
+// painting a live selection outside the input match the settled look.
+func SelectionBandRects(lay *TextLayout, codeRanges []RichCodeRange, start, end int, padX, fontSize float32) []ui.Rect {
+	rects := resolveBandLineRects(lay, "", codeRanges, RichBand{Start: start, End: end, PadX: padX, FullLineBand: true})
+	for i, sr := range rects {
+		h := SelectionBandHeight(fontSize, sr.H)
+		rects[i].Y = sr.Y + (sr.H-h)*0.5
+		rects[i].H = h
+	}
+	return rects
+}
+
 func resolveCodeChipRects(lay *TextLayout, lines []TextLine, _ string, fontSize float32, cr RichCodeRange) []ui.Rect {
 	if lay == nil || cr.End <= cr.Start {
 		return nil

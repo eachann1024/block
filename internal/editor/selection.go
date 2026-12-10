@@ -2400,13 +2400,38 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 				if !ok || tr.W <= 0 || tr.H <= 0 {
 					continue
 				}
+				if under {
+					// Same pills as the settled selection band (see DrawRichDecorations).
+					fontSize, weight, lh := s.textMetrics(blk.Kind)
+					if s.blockSelectionLen(i) == 0 {
+						h := appUi.SelectionBandHeight(fontSize, tr.H)
+						wr := ui.Rect{X: tr.X - theme.EditorSelectionPadX, Y: tr.Y + (tr.H-h)*0.5, W: tr.W + 2*theme.EditorSelectionPadX, H: h}
+						if clipped, vis := clipRect(wr, vp); vis {
+							p.Fill(clipped, selCol, theme.EditorSelectionRadius)
+						}
+						continue
+					}
+					if _, vis := clipRect(tr, vp); !vis {
+						continue
+					}
+					lay := s.cachedShapeBlock(blk.ID, blk.PlainText(), blk.Spans, i, resolvedEditorFont(), fontSize, weight, lh, tr.W, true)
+					if rects := appUi.SelectionBandRects(lay, blockCodeRanges(blk, fontSize), lo, hi, theme.EditorSelectionPadX, fontSize); len(rects) > 0 {
+						for _, sr := range rects {
+							wr := ui.Rect{X: tr.X + sr.X, Y: tr.Y + sr.Y, W: sr.W, H: sr.H}
+							if clipped, vis := clipRect(wr, vp); vis {
+								p.Fill(clipped, selCol, theme.EditorSelectionRadius)
+							}
+						}
+						continue
+					}
+				}
 				if !fullBlock {
 					if cl, hasLay := s.textLayoutCache[blk.ID]; hasLay && cl.layout != nil {
 						if rects := cl.layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}); len(rects) > 0 {
 							for _, sr := range rects {
-								wr := ui.Rect{X: tr.X + sr.X - theme.EditorSelectionPadX, Y: tr.Y + sr.Y, W: max(sr.W, 4) + 2*theme.EditorSelectionPadX, H: sr.H}
+								wr := ui.Rect{X: tr.X + sr.X, Y: tr.Y + sr.Y, W: max(sr.W, 4), H: sr.H}
 								if clipped, vis := clipRect(wr, vp); vis {
-									p.Fill(clipped, selCol, theme.EditorSelectionRadius)
+									p.Fill(clipped, selCol, theme.RadiusXS)
 								}
 							}
 							continue
@@ -2414,7 +2439,7 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 					}
 				}
 				if clipped, vis := clipRect(tr, vp); vis {
-					p.Fill(clipped, selCol, theme.EditorSelectionRadius)
+					p.Fill(clipped, selCol, theme.RadiusXS)
 				}
 			}
 		}
