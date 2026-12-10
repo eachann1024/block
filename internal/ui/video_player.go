@@ -1126,8 +1126,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				})
 			}
 
-			// Top-right expand badge on hover for inline videos.
-			if !opts.HideVideo && !opts.InLightbox && opts.OnExpand != nil {
+			// Top-right expand badge on hover for inline videos; hidden while the 3x boost chip owns the corner.
+			if !opts.HideVideo && !opts.InLightbox && opts.OnExpand != nil && !st.BoostActive {
 				if DrawMediaExpandBadge(c, opts.ID+"-expand-badge", theme.Tr("放大观看", "Expand"), stageHovered) {
 					expandBadgeClicked = true
 				}

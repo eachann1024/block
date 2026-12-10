@@ -433,7 +433,7 @@ func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab
 		pageW = page.Bounds().W
 		if pageW <= 0 {
 			if vpW, _ := c.Size(); vpW > 0 {
-				pageW = vpW - theme.SidebarDefaultWidth - 2*theme.Space24
+				pageW = min(theme.SettingsContentMaxWidth, max(vpW-theme.SidebarDefaultWidth-2*theme.SettingsPagePad, 1))
 				c.Invalidate()
 			}
 		}
