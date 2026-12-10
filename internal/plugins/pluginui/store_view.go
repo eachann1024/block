@@ -148,8 +148,6 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 		bui.Probe(input, "app-store-search")
 		if input.Changed() {
 			ctrl.storeQuery = query
-			// The list is built before the titlebar, so it needs one more pass.
-			c.Invalidate()
 		}
 
 		filtered := ctrl.storeSource != "" || ctrl.storeSort != ""
