@@ -35,7 +35,6 @@ const (
 	htmlPreviewShellName        = "__block_shell.html"
 	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
-	htmlPreviewCSP              = "default-src 'self' 'unsafe-inline' data: blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline' data: blob:; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; child-src 'self' blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; frame-src 'self' data: blob:; object-src 'self' data: blob:; base-uri 'self'"
 )
 
 const htmlPreviewPreloadScript = `(function(){
@@ -137,11 +136,6 @@ var (
 	htmlPreviewPort        int
 	htmlPreviewBaseHost    string
 	htmlPreviewServer      *http.Server
-
-	htmlPreviewRulesMu      sync.Mutex
-	htmlPreviewRulesState   uint8 // 0=idle, 1=compiling, 2=done
-	htmlPreviewRules        *mygo.ContentRules
-	htmlPreviewRulesWaiters []func()
 )
 
 type htmlPreviewSession struct {
@@ -227,68 +221,6 @@ func RegisterHTMLPreviewRuntime() error {
 		}()
 	})
 	return htmlPreviewRuntimeErr
-}
-
-func buildHTMLPreviewOfflineRulesJSON(port int) string {
-	return fmt.Sprintf(`[
-  {"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
-  {"trigger":{"url-filter":"^http://127\\.0\\.0\\.1:%d/"},"action":{"type":"ignore-previous-rules"}},
-  {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}
-]`, port)
-}
-
-// PrewarmHTMLPreviewContentRules compiles the offline content rules off the main
-// thread so the UI render callback never blocks in mygo.CompileContentRules's
-// nested runloop step (which deadlocks macOS CFRunLoopSource0 on GPU-paced frames).
-func PrewarmHTMLPreviewContentRules(onReady func()) ([]*mygo.ContentRules, bool) {
-	if !mygo.App.IsReady() {
-		return nil, true
-	}
-	if err := RegisterHTMLPreviewRuntime(); err != nil {
-		files.LogWarnf("register html preview runtime before content rules failed: %v", err)
-		return nil, true
-	}
-	port := htmlPreviewPort
-
-	htmlPreviewRulesMu.Lock()
-	switch htmlPreviewRulesState {
-	case 2:
-		rules := htmlPreviewRules
-		htmlPreviewRulesMu.Unlock()
-		if rules == nil {
-			return nil, true
-		}
-		return []*mygo.ContentRules{rules}, true
-	case 1:
-		if onReady != nil {
-			htmlPreviewRulesWaiters = append(htmlPreviewRulesWaiters, onReady)
-		}
-		htmlPreviewRulesMu.Unlock()
-		return nil, false
-	default:
-		htmlPreviewRulesState = 1
-		if onReady != nil {
-			htmlPreviewRulesWaiters = append(htmlPreviewRulesWaiters, onReady)
-		}
-		htmlPreviewRulesMu.Unlock()
-		go func() {
-			rulesJSON := buildHTMLPreviewOfflineRulesJSON(port)
-			rules, err := mygo.CompileContentRules("block-html-offline", rulesJSON)
-			if err != nil {
-				files.LogWarnf("compile html preview offline content rules failed: %v", err)
-			}
-			htmlPreviewRulesMu.Lock()
-			htmlPreviewRules = rules
-			htmlPreviewRulesState = 2
-			waiters := htmlPreviewRulesWaiters
-			htmlPreviewRulesWaiters = nil
-			htmlPreviewRulesMu.Unlock()
-			for _, fn := range waiters {
-				fn()
-			}
-		}()
-		return nil, false
-	}
 }
 
 func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
@@ -450,7 +382,6 @@ func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error)
 }
 
 func setHTMLPreviewSecurityHeaders(h http.Header) {
-	h.Set("Content-Security-Policy", htmlPreviewCSP)
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "same-origin")
 }
@@ -944,15 +875,6 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		return nil, err.Error(), false
 	}
 
-	var onReady func()
-	if c.w != nil {
-		onReady = c.w.RequestRedraw
-	}
-	rules, rulesReady := PrewarmHTMLPreviewContentRules(onReady)
-	if !rulesReady {
-		return nil, "", true
-	}
-
 	token, err := newHTMLPreviewToken()
 	if err != nil {
 		c.recordFailure(win, cleanPath, err.Error())
@@ -961,7 +883,6 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 
 	pageOpts := mygo.PageOptions{
 		Untrusted:        true,
-		ContentRules:     rules,
 		DevTools:         mygo.DevToolsDisabled,
 		PinchZoom:        true,
 		PictureInPicture: true,
