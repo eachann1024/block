@@ -3,6 +3,7 @@ package ai
 import (
 	"fmt"
 	"html"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
@@ -924,6 +925,15 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 	}
 	m := chatMetricsFor(fullscreen)
 	codeFont := aiResolvedCodeFont()
+	imageScope := ""
+	if c.host != nil {
+		imageScope = filepath.Dir(c.host.ActiveNotePath()) + "\x00" + c.host.ActiveNotebook()
+	}
+	if c.mdImageScope != imageScope {
+		// A relative address means another file now: drop the cached images.
+		c.mdImageScope = imageScope
+		c.mdOpts = markdown.Options{}
+	}
 	if c.mdOpts.Theme == nil || c.mdThemeKey != key || c.mdOpts.Theme.CodeFont != codeFont ||
 		c.mdOpts.Theme.FontSize != m.font || c.mdOpts.Theme.LineHeight != m.lineHeight() {
 		c.mdThemeKey = key
@@ -933,6 +943,9 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 	}
 	c.mdOpts.CodeBlock = func(cUI *ui.Context, b *markdown.CodeBlockView) {
 		c.renderAICodeBlock(cUI, b, chrome)
+	}
+	if c.mdOpts.LoadImage == nil {
+		c.mdOpts.LoadImage = c.loadMarkdownImage
 	}
 	if c.mdOpts.OnLink == nil {
 		c.mdOpts.OnLink = func(url string) {

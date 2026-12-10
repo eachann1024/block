@@ -461,9 +461,9 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 	lo, hi = lo-pad, hi+pad
 	unit := deepStr(m, "yUnit", "unit")
 	ui.Column(cUI.Key(key + "-line")).FillWidth().Gap(theme.Space6).Children(func() {
-		ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
-			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+		ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Gap(theme.Space6).Children(func() {
+			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
 		})
 		chart := ui.Box(cUI.Key(key + "-chart")).FillWidth().Height(132)
 		chart.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -503,9 +503,9 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 			if len(xs) > 5 {
 				shown = []string{xs[0], xs[len(xs)/2], xs[len(xs)-1]}
 			}
-			ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Gap(theme.Space6).Children(func() {
 				for _, x := range shown {
-					ui.Text(cUI, x).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+					ui.Text(cUI, x).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
 				}
 			})
 		}
@@ -632,6 +632,8 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	if n == 0 {
 		return
 	}
+	const minColW float32 = 84
+	minTableW := float32(n)*minColW + float32(n-1)*theme.Space8 + 2*theme.Space10
 	cellRow := func(rk string, cells []string, head bool, last bool) {
 		row := ui.Row(cUI.Key(rk)).FillWidth().Gap(theme.Space8).Padding(theme.Space6, theme.Space10).AlignItems(ui.Start)
 		if head {
@@ -656,17 +658,35 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				} else if i == 0 {
 					weight = theme.WeightControl
 				}
-				ui.Text(cUI, s).FontSize(theme.FontMeta).FontWeight(weight).LineHeight(1.45).TextColor(fg).Basis(0).Grow(1).MinWidth(0)
+				ui.Text(cUI, s).FontSize(theme.FontMeta).FontWeight(weight).LineHeight(1.45).TextColor(fg).Basis(0).Grow(1).MinWidth(minColW)
 			}
 		})
 	}
-	ui.Column(cUI.Key(key+"-table")).FillWidth().Border(1, pal.Hairline).Radius(theme.RadiusMD).Clip().Children(func() {
+	cellRows := func() {
 		if len(cols) > 0 {
 			cellRow(key+"-th", cols, true, len(rows) == 0)
 		}
 		for i, r := range rows {
 			cellRow(fmt.Sprintf("%s-tr%d", key, i), r, false, i == len(rows)-1)
 		}
+	}
+	// A horizontal scroller measures its content unbounded, which would stop
+	// cells from wrapping: use one only when the columns do not fit.
+	frame := ui.Column(cUI.Key(key+"-table")).FillWidth().MinWidth(0).Border(1, pal.Hairline).Radius(theme.RadiusMD).Clip()
+	narrow := frame.Bounds().W > 0 && frame.Bounds().W < minTableW
+	frame.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if r.W > 0 && (r.W < minTableW) != narrow {
+			cUI.Invalidate()
+		}
+	})
+	frame.Children(func() {
+		if !narrow {
+			cellRows()
+			return
+		}
+		bui.ScrollHorizontal(cUI.Key(key + "-scroll")).FillWidth().Children(func() {
+			ui.Column(cUI).Width(minTableW).Shrink(0).Children(cellRows)
+		})
 	})
 }
 
@@ -997,7 +1017,8 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 				}
 				active := i == *sel
 				btn := ui.ButtonBase(cUI.Key(fmt.Sprintf("%s-tab%d", key, i))).Height(theme.HeightMicro).PaddingX(theme.Space10).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
+					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label).
+					MaxWidthPercent(100).MinWidth(0)
 				btn.AccessSelected(active)
 				bg := ui.Transparent
 				if active {
@@ -1011,7 +1032,7 @@ func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 					fg = pal.Text
 				}
 				btn.Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+					ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).MinWidth(0).SingleLine().Ellipsis("…")
 				})
 				if btn.Clicked() {
 					*sel = i

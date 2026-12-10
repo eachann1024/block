@@ -168,6 +168,7 @@ type Controller struct {
 	pickerList          ui.ListState
 	mdOpts              markdown.Options
 	mdThemeKey          mdPaletteKey
+	mdImageScope        string // note folder and notebook mdOpts' images resolved against
 	streamCache         *chatStreamCache
 
 	pickIndex        int
