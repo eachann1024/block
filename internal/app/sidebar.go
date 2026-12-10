@@ -37,6 +37,7 @@ type SidebarUIState struct {
 	SelectionAnchor string
 	CursorPath      string
 	RevealCursor    bool
+	KeyboardNav     bool
 
 	// In-app file clipboard for sidebar Copy / Cut / Paste without disturbing editor text clipboard.
 	ClipboardPaths []string
@@ -773,6 +774,9 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 			treeContainer.Children(func() {
 				c.Key("file-tree-focus")
 				treeFocus := ui.Column(c).Fill().Focusable().FocusRing(false).Bind(&p.State.treeFocusHandle)
+				if !treeFocus.FocusWithin() && p.State.KeyboardNav {
+					p.State.KeyboardNav = false
+				}
 				rowMenuBefore := sidebarContextSnapshot(p.State)
 				rowClicked := false
 				var scrollH float32
@@ -862,6 +866,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 						}
 						if rootDrop.Clicked() && !rowClicked && (rootDrop.ClickModifiers()&(ui.Shift|ui.Cmd)) == 0 {
 							treeFocus.Focus()
+							p.State.KeyboardNav = false
 							p.State.ClearSelection()
 							p.State.ClosePopups()
 						}
@@ -886,6 +891,7 @@ func RenderSidebar(c *ui.Context, p SidebarProps) {
 				// Right-click on blank tree space (rows consume their own right-clicks).
 				if treeFocus.RightClicked() && p.ActiveNotebook != "" && sidebarContextSnapshot(p.State) == rowMenuBefore {
 					treeFocus.Focus()
+					p.State.KeyboardNav = false
 					b := treeFocus.Bounds()
 					cx, cy := b.X+24, b.Y+24
 					if px, py, ok := treeFocus.PointerPosition(); ok {
@@ -1350,30 +1356,43 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 	}
 	switch act {
 	case blockui.TreeKeyUp:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -1, false, p.ActiveNote)
 	case blockui.TreeKeyDown:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, 1, false, p.ActiveNote)
 	case blockui.TreeKeyShiftUp:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -1, true, p.ActiveNote)
 	case blockui.TreeKeyShiftDown:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, 1, true, p.ActiveNote)
 	case blockui.TreeKeyHome:
+		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, 0, false, p.ActiveNote)
 	case blockui.TreeKeyEnd:
+		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, len(rows)-1, false, p.ActiveNote)
 	case blockui.TreeKeyShiftHome:
+		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, 0, true, p.ActiveNote)
 	case blockui.TreeKeyShiftEnd:
+		p.State.KeyboardNav = true
 		p.State.JumpCursor(rows, len(rows)-1, true, p.ActiveNote)
 	case blockui.TreeKeyPageUp:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -pageStep, false, p.ActiveNote)
 	case blockui.TreeKeyPageDown:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, pageStep, false, p.ActiveNote)
 	case blockui.TreeKeyShiftPageUp:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, -pageStep, true, p.ActiveNote)
 	case blockui.TreeKeyShiftPageDown:
+		p.State.KeyboardNav = true
 		p.State.StepCursor(rows, pageStep, true, p.ActiveNote)
 	case blockui.TreeKeyRight:
+		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
 			if r.Entry.IsDir {
@@ -1386,6 +1405,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 			}
 		}
 	case blockui.TreeKeyLeft:
+		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
 			if r.Entry.IsDir && r.Expanded {
@@ -1401,6 +1421,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 			}
 		}
 	case blockui.TreeKeyAltRight:
+		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
 			if r.Entry.IsDir {
@@ -1410,6 +1431,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 			}
 		}
 	case blockui.TreeKeyAltLeft:
+		p.State.KeyboardNav = true
 		if idx := p.State.cursorRowIndex(rows, p.ActiveNote); idx >= 0 {
 			r := rows[idx]
 			if r.Entry.IsDir {
@@ -1440,6 +1462,7 @@ func handleTreeKeyAction(c *ui.Context, p SidebarProps, rows []flatTreeRow, tree
 			p.State.StartRename(p.ActiveNote, false)
 		}
 	case blockui.TreeKeyOpen:
+		p.State.KeyboardNav = true
 		if p.State.HasMultiSelection() {
 			return
 		}
@@ -1694,6 +1717,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	inSelection := p.State.IsSelected(cleanEntry)
 	multiSelectActive := p.State.HasMultiSelection()
 	isCursor := treeHasFocus && p.State.CursorPath != "" && filepath.Clean(p.State.CursorPath) == cleanEntry
+	if !isCursor && treeFocus.FocusVisible() && p.State.CursorPath == "" {
+		isCursor = isActiveNote || activeFolder
+	}
+	showCursor := isCursor && (p.State.KeyboardNav || treeFocus.FocusVisible())
 	isCut := p.State.IsCutPath(cleanEntry)
 	highlighted := isActiveNote || activeFolder
 	accessSelected := inSelection || (!multiSelectActive && highlighted)
@@ -1848,8 +1875,10 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	if p.FloatingCard {
 		hoverBG = pal.Hover
 	}
+	rowRadius := theme.RadiusSM
 	if glassShell {
-		btn.Radius(theme.RadiusListG)
+		rowRadius = theme.RadiusListG
+		btn.Radius(rowRadius)
 	}
 
 	rowBG := ui.Transparent
@@ -1869,9 +1898,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 				rowBG = pal.SelectionBG.Alpha(0.52)
 			}
 			rowBD = pal.Accent.Alpha(0.42)
-			if isCursor {
-				rowBD = pal.Accent.Alpha(0.72)
-			}
 		} else {
 			rowBG = pal.Selected
 			if glassShell {
@@ -1884,12 +1910,6 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		if glassShell {
 			rowBG = pal.Glass(false).ListSelectedBG
 		}
-		if isCursor && !multiSelectActive {
-			rowBD = pal.SelectedBorder
-		}
-	case isCursor:
-		rowBG = hoverBG
-		rowBD = pal.SelectedBorder
 	case pressed && !glassShell:
 		rowBG = pal.Selected
 	case menuTarget || iconPickerTarget || hovered || pressed:
@@ -1901,7 +1921,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		if slidePill {
 			// The sliding capsule draws the sole selection surface as the row's first child.
 			btn.Background(ui.Transparent).Border(0.5, ui.Transparent)
-		} else if highlighted && !useSelectionTint && !dragOverHere && !isCursor {
+		} else if highlighted && !useSelectionTint && !dragOverHere {
 			blockui.GlassListSelectedSurface(btn)
 		} else {
 			bdW := theme.GlassBorderWidth
@@ -1917,7 +1937,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	var iconClicked, iconRightClicked bool
 	var iconRect ui.Rect
 
-	litRow := highlighted || inSelection || isCursor
+	litRow := highlighted || inSelection || showCursor
 	drawLeadingIcon := func(lineHot, accentHot bool) {
 		iconLit := litRow || hovered || menuTarget || accentHot
 		lineCol := pal.TextSecondary
@@ -2019,10 +2039,13 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 			p.State.IconPickerRowBounds = rb
 		}
 	}
-	if isDropReorder || blockui.IsProbeEnabled() {
+	if showCursor || isDropReorder || blockui.IsProbeEnabled() {
 		btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
 			if blockui.IsProbeEnabled() {
 				blockui.RecordBounds(rowKey, rect)
+			}
+			if showCursor && !isDropInto && !isDropReorder {
+				pt.Stroke(rect, pal.Accent, rowRadius, 1.5)
 			}
 			if isDropReorder {
 				y := rect.Y
@@ -2036,6 +2059,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 
 	openContextMenu := func(cx, cy float32) {
 		treeFocus.Focus()
+		p.State.KeyboardNav = false
 		p.State.ClearDrag()
 		p.State.ClosePopups()
 		if multiSelectActive && inSelection {
@@ -2060,6 +2084,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		*rowClicked = true
 		p.State.PendingMiddleOpenPath = ""
 		treeFocus.Focus()
+		p.State.KeyboardNav = false
 		p.State.ClearDrag()
 		p.State.ClosePopups()
 		if !entry.IsDir {
@@ -2070,6 +2095,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 		}
 	} else if iconClicked && pickerEnabled {
 		*rowClicked = true
+		p.State.KeyboardNav = false
 		if iconPickerTarget {
 			p.State.ClosePopups()
 		} else {
@@ -2090,6 +2116,7 @@ func renderTreeRow(c *ui.Context, p SidebarProps, rows []flatTreeRow, r flatTree
 	} else if btn.Clicked() {
 		*rowClicked = true
 		treeFocus.Focus()
+		p.State.KeyboardNav = false
 		p.State.ClearDrag()
 		p.State.ClosePopups()
 		mods := btn.ClickModifiers()
