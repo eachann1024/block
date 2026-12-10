@@ -96,6 +96,36 @@ func currentGoroutineID() uint64 {
 	return id
 }
 
+// invalidateHold > 0 parks window rebuilds while a pointer drag owns a node:
+// MyGo 1.0 rebuilds the whole tree on Invalidate, which would drop the pressed
+// element and its pointer capture mid-drag. Parked requests flush on release.
+var (
+	invalidateHold     atomic.Int32
+	invalidateDeferred atomic.Bool
+)
+
+// BeginInvalidateHold parks window invalidation until EndInvalidateHold.
+func BeginInvalidateHold() { invalidateHold.Add(1) }
+
+// EndInvalidateHold releases one hold and flushes parked invalidations.
+func EndInvalidateHold() {
+	if invalidateHold.Add(-1) > 0 {
+		return
+	}
+	invalidateHold.Store(0)
+	if invalidateDeferred.Swap(false) {
+		InvalidateAll()
+	}
+}
+
+func parkInvalidate() bool {
+	if invalidateHold.Load() > 0 {
+		invalidateDeferred.Store(true)
+		return true
+	}
+	return false
+}
+
 var (
 	winRevMu          sync.RWMutex
 	winRevSigs        = map[*ui.Context]*winRevEntry{}
@@ -266,7 +296,7 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 // (for timer callbacks inside c.After so the current frame lays out the update
 // without waiting an extra frame). Falls back to InvalidateContext if not safe.
 func InvalidateNow(c *ui.Context) {
-	if c == nil {
+	if c == nil || parkInvalidate() {
 		return
 	}
 	winRevMu.RLock()
@@ -298,7 +328,7 @@ func InvalidateNow(c *ui.Context) {
 // is safe to call from both UI event handlers and background goroutines without
 // triggering OwnedWrites.
 func InvalidateContext(c *ui.Context) {
-	if c == nil {
+	if c == nil || parkInvalidate() {
 		return
 	}
 	winRevMu.RLock()

@@ -1223,7 +1223,13 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 		initW = *width
 	}
 	st := getResizeDragState(id, initW)
-	if !st.held && initW > 0 && st.wSig.Peek() != initW {
+	if st.held {
+		// Rebuilt mid-drag (window resize): the old node and its press are gone,
+		// so end the drag instead of leaving the grip stuck held.
+		st.held = false
+		EndInvalidateHold()
+	}
+	if initW > 0 && st.wSig.Peek() != initW {
 		st.wSig.Set(initW)
 	}
 	pal := theme.Ocean()
@@ -1274,6 +1280,9 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 						Invalidate()
 						return
 					}
+					if !st.held {
+						BeginInvalidateHold()
+					}
 					st.held = true
 					st.startX = ev.Window.X
 					st.startW = curW
@@ -1298,6 +1307,7 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 			case ui.PointerRelease, ui.PointerCancel:
 				if st.held {
 					st.held = false
+					EndInvalidateHold()
 					finalW := st.wSig.Peek()
 					if width != nil {
 						*width = finalW
