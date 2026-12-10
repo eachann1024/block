@@ -970,6 +970,12 @@ func (m *Manager) HasSettingsTitlebarTrailing() bool {
 	return true
 }
 
+// SettingsTitlebarTrailingIsField reports whether the right-side titlebar
+// capsule is itself a search field (the App Store listing).
+func (m *Manager) SettingsTitlebarTrailingIsField() bool {
+	return m.HasSettingsTitlebarTrailing() && m.PluginHost.StoreListing(m.ActiveSettingsTab())
+}
+
 // RenderSettingsTitlebarTrailing renders the unified right-side controls
 // (status, primary action / running progress, compact switch, more menu) in the
 // window titlebar for plugin and App Store detail tabs.

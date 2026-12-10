@@ -251,6 +251,7 @@ func (h *toolbarCapsuleHover) value(now time.Time) float32 {
 type hoverGlassMaterial struct {
 	glass     ui.Material
 	lift, rim style.Color
+	soft      bool // 胶囊里是输入框时只留很淡的悬停反馈
 	st        *toolbarCapsuleHover
 }
 
@@ -289,18 +290,32 @@ func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]f
 	if hover <= 0 {
 		return
 	}
+	if m.soft {
+		hover *= 0.35
+	}
 	p.FillRadii(box, radii, m.lift.Alpha(hover))
 	p.Border(box, m.rim.Alpha(hover), 1, radii[0])
 }
 
 // GlassToolbarCapsuleSurface styles the window titlebar's capsules.
 func GlassToolbarCapsuleSurface(el ui.Element) ui.Element {
+	return glassToolbarCapsuleSurface(el, false)
+}
+
+// GlassToolbarFieldCapsuleSurface is the titlebar capsule that itself serves
+// as a text field: hovering only lifts it slightly instead of whitening it.
+func GlassToolbarFieldCapsuleSurface(el ui.Element) ui.Element {
+	return glassToolbarCapsuleSurface(el, true)
+}
+
+func glassToolbarCapsuleSurface(el ui.Element, soft bool) ui.Element {
 	pal := theme.Ocean()
 	g := pal.Glass(false)
 	glassSurfaceFillWithFallback(el, hoverGlassMaterial{
 		glass: glass.Glass{Tint: g.CapsuleTint},
 		lift:  g.CapsuleHoverLift,
 		rim:   g.CapsuleHoverRim,
+		soft:  soft,
 	}, style.Transparent, pal.Menu, g.MenuBG).Style(
 		style.Height(theme.GlassCapsuleHeight),
 		style.Radius(theme.RadiusPill),

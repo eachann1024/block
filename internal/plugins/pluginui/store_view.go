@@ -139,6 +139,10 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 
 		bui.InputEditMenu(input.Element)
 		input.OnFocus(func(focused bool) {
+			// 重画后新建的输入框会接回焦点、再报一次“已聚焦”：状态没变就不再重画，否则会无限重画卡死。
+			if ctrl.storeSearchFocused == focused {
+				return
+			}
 			ctrl.storeSearchFocused = focused
 			bui.Invalidate()
 		})
