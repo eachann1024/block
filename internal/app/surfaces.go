@@ -88,6 +88,11 @@ type TabSurface struct {
 	videoCtrl   blockui.VideoControlState
 	videoFailed bool
 	videoFill   bool
+	// videoTheater is the tab player's true fullscreen mode.
+	videoTheater blockui.VideoTheaterState
+	// videoCover is the poster frame shown before playback first starts; guarded by imgMu.
+	videoCover      ui.ImageSource
+	videoCoverAsked bool
 
 	pdf pdfViewerState
 

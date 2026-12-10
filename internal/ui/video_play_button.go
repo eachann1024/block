@@ -198,7 +198,25 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 	target := uiVideoTarget{p: player}
 	closeMenu := func() { st.menuOpen = false }
 	loopIcon := icons.Refresh
-	items := []MenuItemSpec{{
+	var items []MenuItemSpec
+	if opts.InLightbox && opts.OnToggleFullscreen != nil {
+		fsIcon := icons.Maximize
+		fsLabel := theme.Tr("全屏", "Fullscreen")
+		if opts.IsFullscreen {
+			fsLabel = theme.Tr("退出全屏", "Exit Fullscreen")
+		}
+		items = append(items, MenuItemSpec{
+			ID:       id + "-fullscreen",
+			Label:    fsLabel,
+			Shortcut: "F",
+			Icon:     &fsIcon,
+			OnClick: func() {
+				closeMenu()
+				opts.OnToggleFullscreen()
+			},
+		})
+	}
+	items = append(items, MenuItemSpec{
 		ID:       id + "-loop",
 		Label:    theme.Tr("循环播放", "Loop"),
 		Shortcut: "R",
@@ -208,9 +226,9 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 			st.ToggleLoop(target, now)
 			closeMenu()
 		},
-	}}
+	})
 	if opts.InLightbox && opts.OnToggleFill != nil {
-		fillIcon := icons.Maximize
+		fillIcon := icons.Image
 		items = append(items, MenuItemSpec{
 			ID:      id + "-fill",
 			Label:   theme.Tr("铺满画面", "Fill Frame"),

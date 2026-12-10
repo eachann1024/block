@@ -102,6 +102,11 @@ type VideoControlState struct {
 	confettiAt    time.Time
 	wasEnded      bool
 
+	// played turns true once playback has started or the playhead has moved; the cover hides from then on.
+	played bool
+	// clickWasPlaying is the play state before the last stage click, restored when it turns out to be a double click.
+	clickWasPlaying bool
+
 	rightMouseDownAt  time.Time
 	rightMouseBoosted bool
 	menuOpen          bool
@@ -579,6 +584,8 @@ type VideoPlayerOptions struct {
 	Poster             ui.ImageSource
 	PosterLoading      bool
 	OnRequestPlay      func()
+	// PosterUntilPlayed keeps Poster over a loaded player as its cover until playback first starts.
+	PosterUntilPlayed bool
 	// FollowTheme paints a lightbox-style stage with the app's light or dark theme instead of the theater dark.
 	FollowTheme bool
 	// CaptureKeys makes the player hold the keyboard focus: a click anywhere in it, buttons included,
@@ -813,6 +820,14 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		}
 	}
 
+	if player != nil && (player.Playing() || player.Position() > 0 || st.Scrubbing || st.PendingPlay) {
+		st.played = true
+	}
+	showCover := opts.PosterUntilPlayed && opts.Poster != nil && player != nil && !st.played && !opts.HideVideo
+	// chromeGone: the controls are hidden for undisturbed viewing, and the pointer hides with them.
+	chromeGone := opts.InLightbox && opts.ChromeHidden && player != nil && player.Playing() &&
+		!st.Scrubbing && !st.VolScrubbing && !st.SpeedMenuOpen && !st.menuOpen
+
 	st.DockHovered = false
 	floatingDock := opts.InLightbox
 	darkDock := opts.InLightbox && !opts.FollowTheme
@@ -877,7 +892,9 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		if player != nil {
 			vw, vh = player.Size()
 		}
-		if !opts.HideVideo {
+		if chromeGone {
+			stage.Cursor(ui.CursorNone)
+		} else if !opts.HideVideo {
 			stage.Cursor(ui.CursorPointer)
 		}
 
@@ -948,6 +965,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				} else {
 					vidEl.FillWidth().Fit(ui.Contain)
 				}
+				if showCover {
+					ui.Image(c.Key(opts.ID+"-cover"), opts.Poster).Absolute().Top(0).Right(0).Bottom(0).Left(0).
+						Fit(posterFit).IgnoreInput(true).Label(opts.Label)
+				}
 
 			case player != nil:
 				if opts.InLightbox {
@@ -981,7 +1002,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			if !opts.HideVideo && player != nil && player.Ready() {
 				if player.Buffering() {
 					loadingIndicator(opts.ID + "-buffering-badge")
-				} else if !player.Playing() && !st.BoostActive && pointerOver {
+				} else if !player.Playing() && !st.BoostActive && (pointerOver || showCover) {
 					glyph := svgVidPlay
 					if player.Ended() {
 						glyph = svgVidReplay
@@ -1061,6 +1082,14 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					opts.OnInteract()
 				}
 				if opts.InLightbox && opts.OnToggleFullscreen != nil {
+					// The first click of the pair already toggled playback; put it back so
+					// a double click only switches fullscreen.
+					if st.clickWasPlaying && !player.Playing() {
+						player.Play()
+					} else if !st.clickWasPlaying && player.Playing() {
+						player.Pause()
+					}
+					st.pulseAt = time.Time{}
 					opts.OnToggleFullscreen()
 				} else if opts.InLightbox && opts.OnToggleFill != nil {
 					opts.OnToggleFill()
@@ -1073,6 +1102,8 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 					opts.OnInteract()
 				}
 				st.SpeedMenuOpen = false
+				// From the cover, a double click should land in fullscreen already playing.
+				st.clickWasPlaying = player.Playing() || showCover
 				st.TogglePlayPause(target, now)
 			}
 			if stage.RightClicked() {
@@ -1117,7 +1148,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 			}
 			return
 		}
-		if opts.InLightbox && opts.ChromeHidden && !st.Scrubbing && !st.VolScrubbing && !st.SpeedMenuOpen && player.Playing() {
+		if chromeGone {
 			return
 		}
 		if floatingDock {
@@ -1286,7 +1317,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 
 					if opts.InLightbox && opts.OnToggleFullscreen != nil {
 						fsIcon := svgVidExpand
-						fsTip := theme.Tr("系统全屏", "System Fullscreen")
+						fsTip := theme.Tr("全屏", "Fullscreen")
 						if opts.IsFullscreen {
 							fsIcon = svgVidExitExpand
 							fsTip = theme.Tr("退出全屏", "Exit Fullscreen")

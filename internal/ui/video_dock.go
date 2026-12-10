@@ -120,7 +120,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			}
 
 			if opts.OnToggleFullscreen != nil {
-				fsIcon, fsTip := svgVidExpand, theme.Tr("系统全屏", "System Fullscreen")
+				fsIcon, fsTip := svgVidExpand, theme.Tr("全屏", "Fullscreen")
 				if opts.IsFullscreen {
 					fsIcon, fsTip = svgVidExitExpand, theme.Tr("退出全屏", "Exit Fullscreen")
 				}
