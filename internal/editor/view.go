@@ -499,7 +499,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 			svc := c.Services()
 			caret := s.detachedCaretRect()
 			multiFocus := ui.Box(c.Key("multi-sel-focus:"+s.notePath)).Absolute().Left(0).Top(0).Size(0, 0).
-				Bind(&s.detachedFocus).Focusable().TextCaret(caret).
+				Bind(&s.detachedFocus).TabStop(false).FocusRing(false).TextCaret(caret).
 				HandleInput(func(ev ui.InputEvent) bool {
 					return s.handleMultiSelectionInput(svc, ev)
 				})

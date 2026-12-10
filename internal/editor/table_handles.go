@@ -1609,7 +1609,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 
 	ui.Overlay(c, func() {
 		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("table-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-		shell.Focusable().AutoFocus()
+		shell.Focusable().FocusRing(false).AutoFocus()
 		cur := ui.Local(shell, localMenuCursorKey{}, func() int { return -1 })
 		appUi.NavigateMenu(c, shell, entries, cur)
 		if shell.OverlayShortcut(ui.Cmd, ui.KeyC) {

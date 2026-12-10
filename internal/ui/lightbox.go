@@ -340,7 +340,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 
 		layer := ui.Column(c.Key(id + "-layer")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
-			Modal().Role(ui.RoleDialog).Label(displayName).
+			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(displayName).
 			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
 		Probe(layer, id)
@@ -398,14 +398,16 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 		activeVideo = itemHasActiveVideo(item)
 
 		if activeVideo {
-			var onF func()
-			if hasWindowFullscreen() {
-				onF = func() {
-					wakeChrome()
-					toggleWindowFullscreen()
+			if !st.Video.menuOpen {
+				var onF func()
+				if hasWindowFullscreen() {
+					onF = func() {
+						wakeChrome()
+						toggleWindowFullscreen()
+					}
 				}
+				handleVideoShortcuts(c, &layer, &layer, item.Video, &st.Video, true, onF, nil, nil)
 			}
-			HandleVideoShortcuts(c, &layer, item.Video, &st.Video, true, onF)
 		} else {
 			if hasWindowFullscreen() && layer.OverlayShortcut(0, ui.KeyF) && !c.ShortcutRepeated() {
 				toggleWindowFullscreen()
@@ -440,7 +442,7 @@ func RenderLightbox(c *ui.Context, id string, st *LightboxState, items []Lightbo
 			}
 
 			if item.IsAnimation && item.Video != nil {
-				if layer.OverlayShortcut(0, ui.KeySpace) && !c.ShortcutRepeated() {
+				if (layer.Shortcut(0, ui.KeySpace) || layer.OverlayShortcut(0, ui.KeySpace)) && !c.ShortcutRepeated() {
 					st.Video.TogglePlayPause(uiVideoTarget{p: item.Video}, c.Now())
 				}
 			}

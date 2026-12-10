@@ -97,7 +97,7 @@ func RenderVideoTheaterCurtain(c *ui.Context, id string, th *VideoTheaterState) 
 		ui.Box(c.Key(id + "-theater")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
 			Background(theme.Ocean().LightboxStageBG()).
-			Modal().Cursor(ui.CursorNone).
+			Modal().TabStop(false).FocusRing(false).Cursor(ui.CursorNone).
 			Transition(lightboxLayerTransition())
 	})
 }
@@ -120,7 +120,7 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		layer := ui.Box(c.Key(opts.ID + "-theater")).
 			Absolute().Left(0).Right(0).Top(0).Bottom(0).
 			Background(pal.LightboxStageBG()).
-			Modal().Role(ui.RoleDialog).Label(opts.Label).
+			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label).
 			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
 		Probe(layer, opts.ID+"-theater")
@@ -156,7 +156,7 @@ func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlS
 		opts.StageWidth, opts.StageHeight = w, h
 		opts.InLightbox = true
 		opts.FollowTheme = false
-		opts.CaptureKeys = false
+		opts.CaptureKeys = true
 		opts.HandleKeyboard = true
 		opts.AllowVolumeKeys = true
 		opts.KeyboardOverlay = &layer

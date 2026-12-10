@@ -83,7 +83,7 @@ func ModalLayer(c *ui.Context, id string) ui.Element {
 		Material(scrimMaterial{blur: glass.Blur{Radius: theme.ScrimBlurRadius}, tint: pal.ScrimBlurTint(), flat: pal.Scrim()}).
 		Transition(scrimMotion)
 	layer := ui.Column(c.Key(id + "-layer")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
-		AlignItems(ui.Center).Modal().Transition(ModalSpringTransition())
+		AlignItems(ui.Center).Modal().TabStop(false).FocusRing(false).Transition(ModalSpringTransition())
 	ApplyUIFontFeatures(layer)
 	return layer
 }

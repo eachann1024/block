@@ -163,6 +163,9 @@ func renderVideoSiblingButton(c *ui.Context, opts VideoPlayerOptions, dark, next
 		id, glyph, tip, key, fn = "-next", svgVidNext, theme.Tr("下一个视频", "Next Video"), "⇧N", opts.OnNext
 	}
 	if fn != nil && renderVideoGlyphButton(c, opts.ID+id, glyph, tip, key, false, dark).Clicked() {
+		if opts.OnInteract != nil {
+			opts.OnInteract()
+		}
 		fn()
 	}
 }
@@ -906,7 +909,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		keyScope = &root
 	}
 
-	if opts.HandleKeyboard && player != nil && !opts.HideVideo {
+	if opts.HandleKeyboard && player != nil && !opts.HideVideo && !st.menuOpen {
 		allowVol := opts.AllowVolumeKeys || opts.InLightbox || root.Hovered()
 		onF := opts.OnExpand
 		if opts.InLightbox && opts.OnToggleFullscreen != nil {

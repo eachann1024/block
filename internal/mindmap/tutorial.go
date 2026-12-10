@@ -310,7 +310,7 @@ func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbac
 			closeAndRestore()
 			return
 		}
-		if layer.OverlayShortcut(0, ui.KeySpace) && !c.ShortcutRepeated() {
+		if (layer.Shortcut(0, ui.KeySpace) || layer.OverlayShortcut(0, ui.KeySpace)) && !c.ShortcutRepeated() {
 			tp.setPlaying(!tp.isPlaying(), now)
 			c.Invalidate()
 		}

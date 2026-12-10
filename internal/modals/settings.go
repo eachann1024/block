@@ -1023,7 +1023,7 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 
 	root := ui.Column(c.Key("settings-page")).Grow(1).MinWidth(0).Fill().Background(canvasBG).
-		TabStop(false).Bind(&m.settingsFocusHandle)
+		TabStop(false).FocusRing(false).Bind(&m.settingsFocusHandle)
 	internalui.ApplyUIFontFeatures(root)
 	internalui.Probe(root, "settings-page")
 

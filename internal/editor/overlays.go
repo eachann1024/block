@@ -1872,7 +1872,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
 			fk := s.doc.Blocks[s.focusedBlock].Kind
 			if fk == model.BlockCode || fk == model.BlockRawHTML {
-				shell.Focusable().AutoFocus()
+				shell.Focusable().FocusRing(false).AutoFocus()
 			}
 		}
 		svc := c.Services()
@@ -2074,7 +2074,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 
 	ui.Overlay(c, func() {
 		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("code-lang-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl).
-			Focusable().AutoFocus()
+			Focusable().FocusRing(false).AutoFocus()
 		cur := ui.Local(shell, localMenuCursorKey{}, func() int {
 			s.codeLangScroll = ui.ScrollState{}
 			return -1

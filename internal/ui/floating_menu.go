@@ -86,7 +86,7 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 			role = ui.RoleMenu
 		}
 		card.Role(role)
-		if opts.Focusable {
+		if opts.Focusable || opts.AutoFocus {
 			card.Focusable().FocusRing(false)
 		}
 		if opts.AutoFocus {
