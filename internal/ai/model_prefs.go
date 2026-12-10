@@ -16,8 +16,124 @@ type managedModelItem struct {
 	CanonicalID string
 	RawValue    string
 	Label       string
+	Group       string
 	Enabled     bool
 	Pinned      bool
+}
+
+func resolveManagedModelGroup(opt ModelOption) string {
+	if g := strings.TrimSpace(opt.Group); g != "" {
+		return g
+	}
+	_, pure := splitProviderModelRef(strings.TrimSpace(opt.Value))
+	if g := inferModelFamilyGroup(pure); g != "" {
+		return g
+	}
+	if g := inferModelFamilyGroup(opt.Label); g != "" {
+		return g
+	}
+	return theme.Tr("其他", "Other")
+}
+
+func inferModelFamilyGroup(raw string) string {
+	raw = strings.TrimSpace(strings.ToLower(raw))
+	if raw == "" {
+		return ""
+	}
+	parts := strings.Split(raw, "/")
+	// Prefer the trailing model slug first so proxy/router prefixes like
+	// "magpie/r/claude-opus-5-5" resolve directly to the actual model family.
+	for i := len(parts) - 1; i >= 0; i-- {
+		seg := strings.TrimSpace(parts[i])
+		if seg == "" {
+			continue
+		}
+		if g := matchModelFamilySegment(seg, i < len(parts)-1); g != "" {
+			return g
+		}
+	}
+	return ""
+}
+
+func matchModelFamilySegment(seg string, allowVendor bool) string {
+	if seg == "" {
+		return ""
+	}
+	switch seg {
+	case "r", "model", "models", "v1", "v2", "chat", "api", "proxy", "router", "openrouter", "magpie", "group", "free", "pro", "default", "latest":
+		return ""
+	}
+	tokens := strings.FieldsFunc(seg, func(r rune) bool {
+		return r == '-' || r == '_' || r == '.' || r == ':' || r == ' '
+	})
+	hasPrefix := func(prefixes ...string) bool {
+		for _, p := range prefixes {
+			if strings.HasPrefix(seg, p) {
+				return true
+			}
+			for _, tok := range tokens {
+				if strings.HasPrefix(tok, p) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	hasToken := func(names ...string) bool {
+		for _, tok := range tokens {
+			for _, n := range names {
+				if tok == n {
+					return true
+				}
+			}
+		}
+		return false
+	}
+
+	switch {
+	case hasPrefix("claude"):
+		return "Claude"
+	case hasPrefix("gpt", "chatgpt") || hasToken("o1", "o3", "o4", "codex"):
+		return "OpenAI"
+	case hasPrefix("gemini", "gemma"):
+		return "Gemini"
+	case hasPrefix("deepseek"):
+		return "DeepSeek"
+	case hasPrefix("qwen", "qwq", "qvq"):
+		return "Qwen"
+	case hasPrefix("grok"):
+		return "Grok"
+	case hasPrefix("llama"):
+		return "Llama"
+	case hasPrefix("mistral", "mixtral", "codestral", "pixtral", "ministral", "devstral"):
+		return "Mistral"
+	case hasPrefix("glm", "chatglm"):
+		return "GLM"
+	case hasPrefix("kimi", "moonshot"):
+		return "Kimi"
+	}
+
+	if allowVendor {
+		switch {
+		case hasPrefix("anthropic"):
+			return "Claude"
+		case hasPrefix("openai"):
+			return "OpenAI"
+		case hasPrefix("google"):
+			return "Gemini"
+		case seg == "x-ai" || seg == "xai":
+			return "Grok"
+		case seg == "meta-llama" || seg == "meta":
+			return "Llama"
+		case hasPrefix("mistralai"):
+			return "Mistral"
+		case hasPrefix("zhipu") || seg == "z-ai" || seg == "zai":
+			return "GLM"
+		case hasPrefix("moonshotai"):
+			return "Kimi"
+		}
+	}
+	return ""
 }
 
 func isProviderEntryQueryable(e ProviderEntry) bool {
@@ -483,6 +599,7 @@ func buildManagedItems(raw []ModelOption, hidden, pinned []string) []managedMode
 			CanonicalID: canon,
 			RawValue:    strings.TrimSpace(opt.Value),
 			Label:       modelDisplayLabel(opt),
+			Group:       resolveManagedModelGroup(opt),
 			Enabled:     !isHidden,
 			Pinned:      isPinned,
 		}
@@ -580,10 +697,24 @@ func (c *Controller) backendEnabledModelCountLocked(kind model.BackendKind) (ena
 // SetProviderModelEnabled toggles visibility of one model under an API provider
 // without invalidating or re-fetching the provider's cached model list.
 func (c *Controller) SetProviderModelEnabled(provID, modelID string, enabled bool) error {
+	return c.SetProviderModelsEnabled(provID, []string{modelID}, enabled)
+}
+
+// SetProviderModelsEnabled updates visibility for a batch of models under an
+// API provider under a single lock and config save.
+func (c *Controller) SetProviderModelsEnabled(provID string, modelIDs []string, enabled bool) error {
 	provID = strings.TrimSpace(provID)
-	_, pure := splitProviderModelRef(strings.TrimSpace(modelID))
-	pure = strings.TrimSpace(pure)
-	if provID == "" || pure == "" {
+	if provID == "" || len(modelIDs) == 0 {
+		return nil
+	}
+	pures := make([]string, 0, len(modelIDs))
+	for _, id := range modelIDs {
+		_, pure := splitProviderModelRef(strings.TrimSpace(id))
+		if pure = strings.TrimSpace(pure); pure != "" {
+			pures = append(pures, pure)
+		}
+	}
+	if len(pures) == 0 {
 		return nil
 	}
 	c.mu.Lock()
@@ -609,11 +740,13 @@ func (c *Controller) SetProviderModelEnabled(provID, modelID string, enabled boo
 		}
 	}
 	prof := cfg.Providers[provID]
-	if enabled {
-		prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
-	} else {
-		prof.HiddenModels = addUniqueModelID(prof.HiddenModels, pure)
-		prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
+	for _, pure := range pures {
+		if enabled {
+			prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
+		} else {
+			prof.HiddenModels = addUniqueModelID(prof.HiddenModels, pure)
+			prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
+		}
 	}
 	cfg.Providers[provID] = prof
 	if err := c.saveProviderConfigLocked(cfg); err != nil {
@@ -677,8 +810,22 @@ func (c *Controller) SetProviderModelPinned(provID, modelID string, pinned bool)
 
 // SetBackendModelEnabled toggles visibility of one model under a local CLI agent.
 func (c *Controller) SetBackendModelEnabled(kind model.BackendKind, modelValue string, enabled bool) error {
-	modelValue = strings.TrimSpace(modelValue)
-	if kind == "" || kind == model.BackendBuiltin || modelValue == "" {
+	return c.SetBackendModelsEnabled(kind, []string{modelValue}, enabled)
+}
+
+// SetBackendModelsEnabled updates visibility for a batch of models under a
+// local CLI agent under a single lock and config save.
+func (c *Controller) SetBackendModelsEnabled(kind model.BackendKind, modelValues []string, enabled bool) error {
+	if kind == "" || kind == model.BackendBuiltin || len(modelValues) == 0 {
+		return nil
+	}
+	vals := make([]string, 0, len(modelValues))
+	for _, v := range modelValues {
+		if v = strings.TrimSpace(v); v != "" {
+			vals = append(vals, v)
+		}
+	}
+	if len(vals) == 0 {
 		return nil
 	}
 	c.mu.Lock()
@@ -687,11 +834,13 @@ func (c *Controller) SetBackendModelEnabled(kind model.BackendKind, modelValue s
 		cfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
 	}
 	opt := cfg.Adapters[string(kind)]
-	if enabled {
-		opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
-	} else {
-		opt.HiddenModels = addUniqueModelID(opt.HiddenModels, modelValue)
-		opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
+	for _, modelValue := range vals {
+		if enabled {
+			opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
+		} else {
+			opt.HiddenModels = addUniqueModelID(opt.HiddenModels, modelValue)
+			opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
+		}
 	}
 	cfg.Adapters[string(kind)] = opt
 	if err := c.writeJSONFile("ai-backends.json", cfg); err != nil {

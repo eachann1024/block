@@ -758,7 +758,11 @@ const (
 )
 
 func modelGroupHeaderHeight(first bool) float32 {
-	h := theme.LineMeta + theme.Space4
+	return modelGroupHeaderHeightWithTrailing(first, 0)
+}
+
+func modelGroupHeaderHeightWithTrailing(first bool, trailingH float32) float32 {
+	h := max(theme.LineMeta, trailingH) + theme.Space4
 	if first {
 		return h + theme.Space2
 	}
@@ -766,6 +770,10 @@ func modelGroupHeaderHeight(first bool) float32 {
 }
 
 func renderModelGroupHeader(pal theme.Palette, key, label string, first bool, padX float32) {
+	renderModelGroupHeaderWithTrailing(pal, key, label, first, padX, nil)
+}
+
+func renderModelGroupHeaderWithTrailing(pal theme.Palette, key, label string, first bool, padX float32, trailing func()) {
 	ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
 		if !first {
 			line := pal.Hairline
@@ -781,10 +789,15 @@ func renderModelGroupHeader(pal theme.Palette, key, label string, first bool, pa
 			top = modelGroupPadAbove
 		}
 		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(top, padX, theme.Space4, padX), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(5), style.Height(5), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.NoShrink(true))
-			// TODO(mygo 1.0): .TextColor(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Accent), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
+				// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(5), style.Height(5), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.NoShrink(true))
+				// TODO(mygo 1.0): .TextColor(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Accent), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			})
+			if trailing != nil {
+				trailing()
+			}
 		})
 	})
 }

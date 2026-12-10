@@ -139,6 +139,76 @@ func (c *Controller) closeModelManager() {
 	c.requestRedraw()
 }
 
+type managedModelGroup struct {
+	key   string
+	label string
+	items []managedModelItem
+}
+
+func groupManagedModels(items []managedModelItem) []managedModelGroup {
+	if len(items) == 0 {
+		return nil
+	}
+	otherLabel := theme.Tr("其他", "Other")
+	var pinned []managedModelItem
+	var other []managedModelItem
+	var buckets []managedModelGroup
+	bucketIdx := make(map[string]int, 8)
+	for _, it := range items {
+		if it.Pinned {
+			pinned = append(pinned, it)
+			continue
+		}
+		lbl := strings.TrimSpace(it.Group)
+		if lbl == "" || lbl == otherLabel {
+			other = append(other, it)
+			continue
+		}
+		k := "grp:" + strings.ToLower(lbl)
+		idx, ok := bucketIdx[k]
+		if !ok {
+			idx = len(buckets)
+			bucketIdx[k] = idx
+			buckets = append(buckets, managedModelGroup{key: k, label: lbl})
+		}
+		buckets[idx].items = append(buckets[idx].items, it)
+	}
+	out := make([]managedModelGroup, 0, len(buckets)+2)
+	if len(pinned) > 0 {
+		out = append(out, managedModelGroup{
+			key:   "pinned",
+			label: theme.Tr("置顶", "Pinned"),
+			items: pinned,
+		})
+	}
+	out = append(out, buckets...)
+	if len(other) > 0 {
+		out = append(out, managedModelGroup{
+			key:   "other",
+			label: otherLabel,
+			items: other,
+		})
+	}
+	return out
+}
+
+func estimateManagedModelListHeight(groups []managedModelGroup, rowH, gap, padTop, padBot float32, showGroups bool) float32 {
+	h := padTop + padBot
+	count := 0
+	for gi, grp := range groups {
+		if showGroups {
+			h += modelGroupHeaderHeightWithTrailing(gi == 0, theme.HeightMicro)
+			count++
+		}
+		h += float32(len(grp.items)) * rowH
+		count += len(grp.items)
+	}
+	if count > 1 {
+		h += float32(count-1) * gap
+	}
+	return h
+}
+
 func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 	cUI := ui.Current()
 	c.mu.RLock()
@@ -194,12 +264,6 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 		trigger = ui.Rect{X: max(winW-220, 16), Y: 120, W: 72, H: theme.IconButtonBox}
 	}
 
-	popW := min(float32(328), max(winW-theme.Space16, 260))
-	targetH := float32(336)
-	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(theme.Space8)
-	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
-	popH := min(targetH, maxH)
-
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
 	g := pal.Glass(false)
@@ -212,7 +276,10 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 
 	headerH := float32(40)
 	searchH := float32(40)
-	listH := max(popH-headerH-searchH-sepW*2, 72)
+	listPadTop := theme.Space6
+	listPadBot := theme.Space8
+	listGap := theme.Space2
+	chromeH := headerH + searchH + sepW*2
 
 	type scoredManagedItem struct {
 		item  managedModelItem
@@ -246,19 +313,29 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 		}
 	}
 
-	pinnedCount := 0
-	if query == "" {
-		for _, it := range filtered {
-			if it.Pinned {
-				pinnedCount++
-			} else {
-				break
-			}
-		}
-	}
-	hasPinnedDivider := pinnedCount > 0 && pinnedCount < len(filtered)
+	allGroups := groupManagedModels(items)
+	groups := groupManagedModels(filtered)
+	showGroups := len(groups) >= 2
 	isLoading := status == "loading"
 	mgrScroll := ensureScrollState(&c.modelMgrScroll)
+
+	estListH := float32(128)
+	if len(items) == 0 && isLoading {
+		estListH = listPadTop + listPadBot + 6*theme.HeightControl + 5*listGap
+	} else if len(allGroups) > 0 {
+		allListH := estimateManagedModelListHeight(allGroups, theme.HeightControl, listGap, listPadTop, listPadBot, len(allGroups) >= 2)
+		filteredListH := estimateManagedModelListHeight(groups, theme.HeightControl, listGap, listPadTop, listPadBot, showGroups)
+		estListH = max(max(allListH, filteredListH), 120)
+	}
+
+	popW := min(float32(328), max(winW-theme.Space16, 260))
+	minTargetH := float32(200)
+	maxTargetH := float32(420)
+	targetH := min(max(chromeH+estListH, minTargetH), maxTargetH)
+	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(theme.Space8)
+	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
+	popH := min(targetH, maxH)
+	listH := max(popH-chromeH, 72)
 
 	bui.FloatingMenuPanel(bui.FloatingMenuPanelOptions{
 		ID:           "ai-model-manager-popover",
@@ -382,14 +459,14 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 				})
 			})
 
-			// 3. Scrollable model list (hover-reveal star + clean model name + Pluck switch).
+			// 3. Scrollable grouped model list (group header + select all, full-row click toggle, star pin + Pluck switch).
 			list := bui.Scroll(mgrScroll).Key("ai-model-mgr-list").
-				Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6), style.Gap(theme.Space2))
+				Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(listPadTop, theme.Space6, listPadBot, theme.Space6), style.Gap(listGap))
 			bui.ScrollEdgeFade(list, mgrScroll, listH)
 			list.Children(func() {
-				emptyH := max(listH-theme.Space6-theme.Space8-2, 48)
+				emptyH := max(listH-listPadTop-listPadBot-2, 48)
 				if len(items) == 0 && isLoading {
-					renderDeckModelSkeleton(pal, theme.HeightControl, theme.Space8, theme.Space2, 6)
+					renderDeckModelSkeleton(pal, theme.HeightControl, theme.Space8, listGap, 6)
 					return
 				}
 				if len(filtered) == 0 {
@@ -410,89 +487,142 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 					return
 				}
 
-				rowRad := theme.RadiusSM
-				if glassShell {
-					rowRad = theme.RadiusListG
-				}
-				for idx, it := range filtered {
-					item := it
-					if hasPinnedDivider && idx == pinnedCount {
-						ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Margin(theme.Space4, theme.Space6), style.Background(pal.Hairline))
+				noShrink := float32(0)
+				seenIDs := make(map[string]int, len(filtered))
+				for gi, grp := range groups {
+					if showGroups {
+						groupItems := grp.items
+						allEnabled := true
+						for _, it := range groupItems {
+							if !it.Enabled {
+								allEnabled = false
+								break
+							}
+						}
+						actionLabel := theme.Tr("全选", "Select all")
+						if allEnabled {
+							actionLabel = theme.Tr("取消全选", "Deselect all")
+						}
+						groupKey := grp.key
+						renderModelGroupHeaderWithTrailing(pal, "ai-model-mgr-grp-"+groupKey, grp.label, gi == 0, theme.Space6, func() {
+							btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+								ID:            "ai-model-mgr-grp-toggle-" + groupKey,
+								Label:         actionLabel,
+								Style:         bui.ButtonGhost,
+								Height:        theme.HeightMicro,
+								PaddingX:      theme.Space6,
+								Radius:        theme.RadiusSM,
+								Shrink:        &noShrink,
+								CompactText:   true,
+								RegularWeight: true,
+							})
+							btn.OnClick(func() {
+								ids := make([]string, 0, len(groupItems))
+								for _, it := range groupItems {
+									ids = append(ids, it.CanonicalID)
+								}
+								next := !allEnabled
+								if isAPI {
+									_ = c.SetProviderModelsEnabled(provID, ids, next)
+								} else {
+									_ = c.SetBackendModelsEnabled(kind, ids, next)
+								}
+							})
+						})
 					}
 
-					rowKey := fmt.Sprintf("ai-model-mgr-row-%d-%s", idx, item.CanonicalID)
-					row := ui.Row().Key(rowKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightControl),
-						style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.Radius(rowRad),
-						style.Hover(style.Background(ais.HoverBG))).Group()
-					row.Children(func() {
-						starID := fmt.Sprintf("ai-model-mgr-star-%d", idx)
-						starTip := theme.Tr("置顶常用", "Pin model")
-						if item.Pinned {
-							starTip = theme.Tr("取消置顶", "Unpin model")
+					for _, it := range grp.items {
+						item := it
+						seenIDs[item.CanonicalID]++
+						uid := item.CanonicalID
+						if n := seenIDs[item.CanonicalID]; n > 1 {
+							uid = fmt.Sprintf("%s#%d", uid, n)
 						}
-						starAttrs := []style.Attr{
-							style.Width(theme.HeightMicro), style.Height(theme.HeightMicro), style.NoShrink(true),
-							style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Cursor(style.CursorPointer),
-						}
-						if !item.Pinned {
-							starAttrs = append(starAttrs, style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
-						}
-						starBtn := ui.ButtonBase().Key(starID).Style(starAttrs...).Label(starTip)
-						bui.Tooltip(starBtn, starTip)
-						starBtn.Children(func() {
-							ic := pal.DuoIconColors(pal.TextSecondary)
-							if item.Pinned {
-								ic = pal.LitDuoIconColors(pal.Accent)
-							}
-							icons.DrawAnimated(icons.Star, theme.IconInline, ic, item.Pinned)
-						})
-						starBtn.OnClick(func() {
-							nextPin := !item.Pinned
-							if isAPI {
-								_ = c.SetProviderModelPinned(provID, item.CanonicalID, nextPin)
-							} else {
-								_ = c.SetBackendModelPinned(kind, item.CanonicalID, nextPin)
-							}
-							c.requestRedraw()
-						})
-
-						nameCol := pal.Text
-						if !item.Enabled {
-							nameCol = pal.TextSecondary
-						}
-						nameAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), style.Align(style.Center)}
-						if !item.Enabled {
-							nameAttrs = append(nameAttrs, style.Opacity(theme.DisabledOpacity))
-						}
-						nameWrap := ui.Row().Style(nameAttrs...)
-						if item.RawValue != "" && item.RawValue != item.Label {
-							bui.Tooltip(nameWrap, item.RawValue)
-						} else if needsModelLabelTooltip(item.Label) {
-							bui.Tooltip(nameWrap, item.Label)
-						}
-						nameWrap.Children(func() {
-							if query != "" {
-								marks := fuzzy.HighlightRanges(item.Label, query)
-								bui.HighlightedTextMiddle(item.Label, marks, theme.FontBody, theme.WeightRegular, nameCol, pal.SearchHighlight).
-									Style(style.Grow(1), style.MinWidth(0))
-							} else {
-								ui.Text(item.Label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody),
-									style.FontWeight(style.Weight(theme.WeightRegular)), style.TextColor(nameCol),
-									style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
-							}
-						})
-
-						on := item.Enabled
-						toggleID := fmt.Sprintf("ai-model-mgr-toggle-%d", idx)
-						bui.TogglePill(toggleID, item.Label, &on, false, func(next bool) {
+						toggleItem := func(next bool) {
 							if isAPI {
 								_ = c.SetProviderModelEnabled(provID, item.CanonicalID, next)
 							} else {
 								_ = c.SetBackendModelEnabled(kind, item.CanonicalID, next)
 							}
-							c.requestRedraw()
+						}
+
+						rowAttrs := []style.Attr{
+							style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightControl),
+							style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space6),
+							style.Align(style.Center), style.Cursor(style.CursorPointer),
+							style.Pressed(style.Background(ais.SelectedBG)),
+						}
+						if !glassShell {
+							rowAttrs = append(rowAttrs, style.Radius(theme.RadiusSM))
+						}
+						row := ui.Row().Key("ai-model-mgr-row-" + uid).Style(rowAttrs...).Group()
+						bui.ListRowSurface(row, false, false)
+						row.OnClick(func() {
+							toggleItem(!item.Enabled)
 						})
-					})
+						row.Children(func() {
+							starTip := theme.Tr("置顶常用", "Pin model")
+							if item.Pinned {
+								starTip = theme.Tr("取消置顶", "Unpin model")
+							}
+							starAttrs := []style.Attr{
+								style.Width(theme.HeightMicro), style.Height(theme.HeightMicro), style.NoShrink(true),
+								style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Cursor(style.CursorPointer),
+							}
+							if !item.Pinned {
+								starAttrs = append(starAttrs, style.Opacity(0), style.GroupHover(style.Opacity(1)), style.FocusVisible(style.Opacity(1)))
+							}
+							starBtn := ui.ButtonBase().Key("ai-model-mgr-star-" + uid).Style(starAttrs...).Label(starTip)
+							bui.Tooltip(starBtn, starTip)
+							starBtn.Children(func() {
+								ic := pal.DuoIconColors(pal.TextSecondary)
+								if item.Pinned {
+									ic = pal.LitDuoIconColors(pal.Accent)
+								}
+								icons.DrawAnimated(icons.Star, theme.IconInline, ic, item.Pinned)
+							})
+							starBtn.OnClick(func() {
+								nextPin := !item.Pinned
+								if isAPI {
+									_ = c.SetProviderModelPinned(provID, item.CanonicalID, nextPin)
+								} else {
+									_ = c.SetBackendModelPinned(kind, item.CanonicalID, nextPin)
+								}
+								c.requestRedraw()
+							})
+
+							nameCol := pal.Text
+							if !item.Enabled {
+								nameCol = pal.TextSecondary
+							}
+							nameAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), style.Align(style.Center)}
+							if !item.Enabled {
+								nameAttrs = append(nameAttrs, style.Opacity(theme.DisabledOpacity))
+							}
+							nameWrap := ui.Row().Style(nameAttrs...)
+							if item.RawValue != "" && item.RawValue != item.Label {
+								bui.Tooltip(nameWrap, item.RawValue)
+							} else if needsModelLabelTooltip(item.Label) {
+								bui.Tooltip(nameWrap, item.Label)
+							}
+							nameWrap.Children(func() {
+								if query != "" {
+									marks := fuzzy.HighlightRanges(item.Label, query)
+									bui.HighlightedTextMiddle(item.Label, marks, theme.FontBody, theme.WeightRegular, nameCol, pal.SearchHighlight).
+										Style(style.Grow(1), style.MinWidth(0))
+								} else {
+									ui.Text(item.Label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody),
+										style.FontWeight(style.Weight(theme.WeightRegular)), style.TextColor(nameCol),
+										style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+								}
+							})
+
+							on := item.Enabled
+							bui.TogglePill("ai-model-mgr-toggle-"+uid, item.Label, &on, false, func(next bool) {
+								toggleItem(next)
+							})
+						})
+					}
 				}
 			})
 		})
