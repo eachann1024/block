@@ -478,11 +478,11 @@ func renderDeepLine(pal theme.Palette, key string, m deepNode) {
 	lo, hi = lo-pad, hi+pad
 	unit := deepStr(m, "yUnit", "unit")
 	ui.Column().Key(key+"-line").Style(style.Width(style.Fill), style.Gap(theme.Space6)).Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Gap(theme.Space6)).Children(func() {
 			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(formatDeepNum(math.Round((hi-pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+			ui.Text(formatDeepNum(math.Round((hi-pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(formatDeepNum(math.Round((lo+pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+			ui.Text(formatDeepNum(math.Round((lo+pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 		})
 		chart := ui.Box().Key(key+"-chart").Style(style.Width(style.Fill), style.Height(132))
 		chart.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -523,10 +523,10 @@ func renderDeepLine(pal theme.Palette, key string, m deepNode) {
 			if len(xs) > 5 {
 				shown = []string{xs[0], xs[len(xs)/2], xs[len(xs)-1]}
 			}
-			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween), style.Gap(theme.Space6)).Children(func() {
 				for _, x := range shown {
 					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(x).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(x).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 				}
 			})
 		}
@@ -660,8 +660,10 @@ func renderDeepTable(pal theme.Palette, key string, m deepNode) {
 	if n == 0 {
 		return
 	}
+	const minColW float32 = 84
+	minTableW := float32(n)*minColW + float32(max(n-1, 0))*theme.Space8 + 2*theme.Space10
 	cellRow := func(rk string, cells []string, head bool, last bool) {
-		rowAttrs := []style.Attr{style.Width(style.Fill), style.Gap(theme.Space8), style.Padding(theme.Space6, theme.Space10), style.Align(style.Start)}
+		rowAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(minTableW), style.Gap(theme.Space8), style.Padding(theme.Space6, theme.Space10), style.Align(style.Start)}
 		if head {
 			rowAttrs = append(rowAttrs, style.Background(pal.CodeBlockBG))
 		} else {
@@ -683,17 +685,19 @@ func renderDeepTable(pal theme.Palette, key string, m deepNode) {
 				} else if i == 0 {
 					weight = theme.WeightControl
 				}
-				ui.Text(s).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(weight)), style.LineHeight(1.45), style.TextColor(fg), style.Basis(0), style.Grow(1), style.MinWidth(0))
+				ui.Text(s).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(weight)), style.LineHeight(1.45), style.TextColor(fg), style.Basis(minColW), style.Grow(1), style.MinWidth(minColW))
 			}
 		})
 	}
-	ui.Column().Key(key+"-table").Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusMD), style.Overflow(style.Clip)).Children(func() {
-		if len(cols) > 0 {
-			cellRow(key+"-th", cols, true, len(rows) == 0)
-		}
-		for i, r := range rows {
-			cellRow(fmt.Sprintf("%s-tr%d", key, i), r, false, i == len(rows)-1)
-		}
+	ui.Box().Key(key+"-table").Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusMD), style.Overflow(style.ScrollX)).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(minTableW)).Children(func() {
+			if len(cols) > 0 {
+				cellRow(key+"-th", cols, true, len(rows) == 0)
+			}
+			for i, r := range rows {
+				cellRow(fmt.Sprintf("%s-tr%d", key, i), r, false, i == len(rows)-1)
+			}
+		})
 	})
 }
 
@@ -1054,6 +1058,7 @@ func (c *Controller) renderDeepTabs(pal theme.Palette, key string, m deepNode, d
 				btnAttrs := []style.Attr{
 					style.Height(theme.HeightMicro), style.Padding(0, theme.Space10, 0, theme.Space10),
 					style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
+					style.MaxWidth(style.Fill), style.MinWidth(0),
 				}
 				bg := style.Transparent
 				if active {
@@ -1069,7 +1074,7 @@ func (c *Controller) renderDeepTabs(pal theme.Palette, key string, m deepNode, d
 					fg = pal.Text
 				}
 				btn.Children(func() {
-					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
+					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 				})
 				idx := i
 				btn.OnClick(func() {

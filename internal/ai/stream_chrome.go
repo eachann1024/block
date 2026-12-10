@@ -142,14 +142,14 @@ func aiMarkdownTheme(pal theme.Palette, m chatMetrics, chrome *streamChromeState
 	}
 }
 
-func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, chrome *streamChromeState) {
+func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, convID uint64, replyIdx int, chrome *streamChromeState) {
 	cUI := ui.Current()
 	if c.renderDeepUICodeBlock(b) {
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	cardKey := fmt.Sprintf("ai-code-%d-%s", b.SourceLine(), strings.TrimSpace(b.Language))
+	cardKey := fmt.Sprintf("ai-code-%d-%d-%d-%s", convID, replyIdx, b.SourceLine(), strings.TrimSpace(b.Language))
 	cardAttrs := []s.Attr{s.Width(s.Fill), s.Background(pal.CodeBlockBG), s.Overflow(s.Clip)}
 	if glassShell {
 		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusMenuG), s.BorderWidth(0.5), s.BorderColor(pal.Glass(false).SettingsCardBorder))

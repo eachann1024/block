@@ -1159,7 +1159,7 @@ func (c *Controller) renderAssistantReply(pal theme.Palette, fullscreen bool, co
 	}
 	wrap := ui.Column().Key(boxKey).Style(wrapAttrs...)
 	focusedWrap := wrap.FocusWithin()
-	mdOpts := c.markdownOptions(pal, fullscreen, chrome)
+	mdOpts := c.markdownOptions(pal, fullscreen, convID, replyIdx, chrome)
 	entry := c.ensureReplySignals(cUI, convID, replyIdx, text, !isStreaming)
 
 	wrap.Children(func() {
@@ -1223,7 +1223,7 @@ func (c *Controller) renderAssistantReply(pal theme.Palette, fullscreen bool, co
 	})
 }
 
-func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome *streamChromeState) *markdown.Options {
+func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, convID uint64, replyIdx int, chrome *streamChromeState) *markdown.Options {
 	key := mdPaletteKey{
 		paper:         pal.Paper,
 		text:          pal.Text,
@@ -1242,8 +1242,8 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 		c.mdOpts.Reveal = aiMarkdownReveal()
 		c.mdOpts.Theme = aiMarkdownTheme(pal, m, chrome)
 	}
-	c.mdOpts.CodeBlock = func(b *markdown.CodeBlockView) {
-		c.renderAICodeBlock(b, chrome)
+	if c.mdOpts.LoadImage == nil {
+		c.mdOpts.LoadImage = c.loadMarkdownImage
 	}
 	if c.mdOpts.OnLink == nil {
 		c.mdOpts.OnLink = func(url string) {
@@ -1257,7 +1257,16 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome 
 			}
 		}
 	}
-	return &c.mdOpts
+	return &markdown.Options{
+		Theme:          c.mdOpts.Theme,
+		Reveal:         c.mdOpts.Reveal,
+		ShareSelection: c.mdOpts.ShareSelection,
+		OnLink:         c.mdOpts.OnLink,
+		LoadImage:      c.mdOpts.LoadImage,
+		CodeBlock: func(b *markdown.CodeBlockView) {
+			c.renderAICodeBlock(b, convID, replyIdx, chrome)
+		},
+	}
 }
 
 func collectTurnProcess(turn []model.ChatMessage, streaming bool, partial string, partialSteps []model.ProcessStep) ([]model.ProcessStep, []string) {

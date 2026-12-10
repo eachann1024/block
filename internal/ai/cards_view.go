@@ -226,7 +226,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 
 	if dismissed {
 		qIc := icons.HelpCircle
-		bui.ActionButton("ai-question-reopen", theme.Tr("展开待确认问题", "Open question"), &qIc, bui.ButtonSecondary, false).OnClick(func() {
+		bui.ActionButton("ai-question-reopen-"+qKey, theme.Tr("展开待确认问题", "Open question"), &qIc, bui.ButtonSecondary, false).OnClick(func() {
 			c.mu.Lock()
 			st.dismissed = false
 			c.mu.Unlock()
@@ -252,7 +252,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 		ui.Row().Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Align(s.Start)).Children(func() {
 			ui.Text(q.Prompt).Style(s.FontSize(m.font), s.FontWeight(s.Weight(theme.WeightTitle)), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0))
 			bui.IconButton(icons.Close, bui.IconButtonOptions{
-				ID:       "ai-question-dismiss",
+				ID:       "ai-question-dismiss-" + qKey,
 				Label:    theme.Tr("收起问题", "Dismiss question"),
 				Size:     theme.IconButtonBox,
 				IconSize: theme.IconButtonGlyph,
@@ -303,7 +303,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 							if q.MultiSelect {
 								icons.DrawAnimated(icons.Check, 12, pal.MinimalIconColors(pal.Paper), on)
 							} else {
-								ui.Box().Key("qdot-"+optID).Style(s.Width(6), s.Height(6), s.Radius(theme.RadiusPill), s.Background(pal.Paper))
+								ui.Box().Key("qdot-"+optID+"-"+qKey).Style(s.Width(6), s.Height(6), s.Radius(theme.RadiusPill), s.Background(pal.Paper))
 							}
 						})
 					}
@@ -359,7 +359,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 			if total > 1 {
 				ui.Row().Style(s.Gap(theme.Space6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					prevBtn := bui.IconButton(icons.ChevronUp, bui.IconButtonOptions{
-						ID:       "ai-question-prev",
+						ID:       "ai-question-prev-" + qKey,
 						Label:    theme.Tr("上一题", "Previous question"),
 						Size:     theme.IconButtonBox,
 						IconSize: theme.IconButtonGlyph,
@@ -375,7 +375,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 					}
 					ui.Textf("%d / %d", qi+1, total).Style(s.FontSize(theme.FontBody), s.TextColor(pal.TextSecondary))
 					nextBtn := bui.IconButton(icons.ChevronDown, bui.IconButtonOptions{
-						ID:       "ai-question-next",
+						ID:       "ai-question-next-" + qKey,
 						Label:    theme.Tr("下一题", "Next question"),
 						Size:     theme.IconButtonBox,
 						IconSize: theme.IconButtonGlyph,
@@ -393,7 +393,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 			}
 
 			ui.Row().Style(s.Gap(theme.Space8), s.NoShrink(true), s.Margin(0, 0, 0, s.AutoMargin)).Children(func() {
-				bui.BtnSkip("ai-question-skip", bui.PresetOptions{}).OnClick(func() {
+				bui.BtnSkip("ai-question-skip-"+qKey, bui.PresetOptions{}).OnClick(func() {
 					c.mu.Lock()
 					delete(st.answers, qi)
 					st.customText[qi] = ""
@@ -413,7 +413,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 					contLabel = theme.Tr("发送", "Send")
 					contIc = icons.Send
 				}
-				contBtn := bui.ActionButton("ai-question-continue", contLabel, &contIc, bui.ButtonPrimary, !hasAnswer)
+				contBtn := bui.ActionButton("ai-question-continue-"+qKey, contLabel, &contIc, bui.ButtonPrimary, !hasAnswer)
 				if hasAnswer {
 					contBtn.OnClick(func() {
 						if !last {
@@ -522,7 +522,7 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 
 		enabled := choice != model.ApprovalPending && !submitted
 		ui.Row().Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Align(s.Center), s.Justify(s.End)).Children(func() {
-			skipBtn := bui.BtnSkip("ai-approval-skip", bui.PresetOptions{Disabled: submitted})
+			skipBtn := bui.BtnSkip("ai-approval-skip-"+aKey, bui.PresetOptions{Disabled: submitted})
 			if !submitted {
 				skipBtn.OnClick(func() {
 					c.mu.Lock()
@@ -534,13 +534,13 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 			}
 			var contBtn ui.Element
 			if cardModel.Failed {
-				contBtn = bui.BtnRetry("ai-approval-continue", bui.PresetOptions{
+				contBtn = bui.BtnRetry("ai-approval-continue-"+aKey, bui.PresetOptions{
 					Disabled: !enabled,
 					Style:    bui.StyleRef(bui.ButtonPrimary),
 				})
 			} else {
 				contIc := icons.ArrowRight
-				contBtn = bui.ActionButton("ai-approval-continue", theme.Tr("继续", "Continue"), &contIc, bui.ButtonPrimary, !enabled)
+				contBtn = bui.ActionButton("ai-approval-continue-"+aKey, theme.Tr("继续", "Continue"), &contIc, bui.ButtonPrimary, !enabled)
 			}
 			if !enabled {
 			}

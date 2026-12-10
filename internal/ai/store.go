@@ -178,6 +178,8 @@ type Controller struct {
 	pickerScrollNeedSync bool
 	mdOpts               markdown.Options
 	mdThemeKey           mdPaletteKey
+	mdImgMu              sync.Mutex
+	mdImgCache           map[string]mdImageCacheEntry
 	streamCache          *chatStreamCache
 	streamChrome         *streamChromeState
 	streamRevSig         *ui.Signal[uint64]
