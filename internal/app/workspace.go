@@ -60,32 +60,31 @@ type Workspace struct {
 	wasFullWindowStage      bool
 	// 文本框里按下的插件快捷键（见 blockui.TakeHostChord）：上一帧插件快捷键可用时才认领，
 	// 下一帧在 handlePluginCommandShortcuts 里执行。
-	pluginChordArmed       atomic.Bool
-	pluginChordPending     atomic.Pointer[pluginChord]
-	pluginChordFrame       *pluginChord // render goroutine only
-	pluginChordTaker       func(mods ui.Modifiers, key ui.Key) bool
-	chatDockP              float32 // docked AI slot reveal progress last frame; render goroutine only
-	feedbackDockOpen       bool    // feedback owned the right dock last frame; render goroutine only
-	chatDockOwner          int     // who filled the right dock last frame (0 none, 1 AI, 2 plugin, 3 feedback); render goroutine only
-	feedbackPanelW         float32
-	zoomPct                int
-	appZoomPct             int
-	zoomEditor             atomic.Bool
-	entries                []model.FileEntry
-	entriesRevision        uint64
-	lastScanErr            string
-	virtualPreview         map[string]bool                 // createNote preview tabs not yet written to disk
-	draftTabs              map[string]bool                 // blank new-tab drafts not yet written to disk
-	draftSeq               uint64                          // monotonic counter for unique draft tab paths
-	pluginInsertInFlight   map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
-	autoSaveDeferred       map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
-	diskWriteSeq           map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
-	lastDiskMarkdown       map[string]diskMarkdownSnapshot // disk text and its block-editor representation
-	lastDiskCleanRev       map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
-	lastExternalConflictFP map[string]int64
-	headlessMainMu         sync.Mutex     // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
-	ghostTitle             string         // title typed on the no-note ghost page
-	noteSource             noteSourceView // editable Markdown source view of the active note
+	pluginChordArmed     atomic.Bool
+	pluginChordPending   atomic.Pointer[pluginChord]
+	pluginChordFrame     *pluginChord // render goroutine only
+	pluginChordTaker     func(mods ui.Modifiers, key ui.Key) bool
+	chatDockP            float32 // docked AI slot reveal progress last frame; render goroutine only
+	feedbackDockOpen     bool    // feedback owned the right dock last frame; render goroutine only
+	chatDockOwner        int     // who filled the right dock last frame (0 none, 1 AI, 2 plugin, 3 feedback); render goroutine only
+	feedbackPanelW       float32
+	zoomPct              int
+	appZoomPct           int
+	zoomEditor           atomic.Bool
+	entries              []model.FileEntry
+	entriesRevision      uint64
+	lastScanErr          string
+	virtualPreview       map[string]bool                 // createNote preview tabs not yet written to disk
+	draftTabs            map[string]bool                 // blank new-tab drafts not yet written to disk
+	draftSeq             uint64                          // monotonic counter for unique draft tab paths
+	pluginInsertInFlight map[string]int                  // tabs currently saving/rolling back a plugin EditorInsert
+	autoSaveDeferred     map[string]bool                 // tabs skipped by autosave while pluginInsertInFlight > 0
+	diskWriteSeq         map[string]uint64               // monotonic per-path disk write sequence preventing stale save callbacks
+	lastDiskMarkdown     map[string]diskMarkdownSnapshot // disk text and its block-editor representation
+	lastDiskCleanRev     map[string]diskCleanRevEntry    // cached DocRev already verified clean against lastDiskMarkdown
+	headlessMainMu       sync.Mutex                      // serializes headless editor render with pluginHostUI.onMainWait when !mygo.App.IsReady()
+	ghostTitle           string                          // title typed on the no-note ghost page
+	noteSource           noteSourceView                  // editable Markdown source view of the active note
 
 	codec       *markdown.Codec
 	loader      *noteLoader
@@ -3669,7 +3668,6 @@ func (w *Workspace) SetNotebook(folder string) error {
 		w.draftTabs = make(map[string]bool)
 		w.lastSnapAt = make(map[string]time.Time)
 		w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
-		w.lastExternalConflictFP = nil
 		w.entries = nil
 		w.entriesRevision++
 		w.noteSource = noteSourceView{}
@@ -3944,7 +3942,6 @@ func (w *Workspace) ForgetNotebook(root string) {
 			w.draftTabs = make(map[string]bool)
 			w.lastSnapAt = make(map[string]time.Time)
 			w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
-			w.lastExternalConflictFP = nil
 			w.entries = nil
 			w.entriesRevision++
 			w.noteSource = noteSourceView{}
@@ -5486,7 +5483,6 @@ func (w *Workspace) rebaseWorkspacePaths(from, to string, persist bool) {
 	w.draftTabs = rebasePathMap(w.draftTabs, cleanFrom, cleanTo)
 	w.lastSnapAt = rebasePathMap(w.lastSnapAt, cleanFrom, cleanTo)
 	w.lastDiskMarkdown = rebasePathMap(w.lastDiskMarkdown, cleanFrom, cleanTo)
-	w.lastExternalConflictFP = rebasePathMap(w.lastExternalConflictFP, cleanFrom, cleanTo)
 	w.diskWriteSeq = rebasePathMap(w.diskWriteSeq, cleanFrom, cleanTo)
 	if !persist {
 		w.lastNotifiedNote, _ = rebase(w.lastNotifiedNote)
@@ -5644,7 +5640,6 @@ func (w *Workspace) removeClosedOrDeletedPath(target string) {
 			delete(w.lastSnapAt, k)
 			delete(w.lastDiskMarkdown, filepath.Clean(k))
 			delete(w.lastDiskCleanRev, filepath.Clean(k))
-			delete(w.lastExternalConflictFP, filepath.Clean(k))
 		}
 	}
 	var closedSurfaceObjs []*TabSurface
@@ -6230,7 +6225,6 @@ func (w *Workspace) CloseAllTabs() {
 	w.tabBindings = make(map[string]model.VerifiedFileTarget)
 	w.lastSnapAt = make(map[string]time.Time)
 	w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
-	w.lastExternalConflictFP = nil
 	w.noteSource = noteSourceView{}
 	w.historyToast = nil
 	if w.historyView != nil && w.historyView.Open {
@@ -7404,7 +7398,6 @@ func (w *Workspace) saveSessionMarkdownOpts(path string, sess *editor.Session, t
 			w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 		}
 		w.lastDiskMarkdown[clean] = diskMarkdownSnapshot{diskText: text, editorText: text}
-		delete(w.lastExternalConflictFP, clean)
 		w.mu.Unlock()
 		w.markSelfWriteWindow(800 * time.Millisecond)
 		return nil

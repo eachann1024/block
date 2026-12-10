@@ -15,6 +15,7 @@ import (
 	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/model"
+	"block/internal/textmerge"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
 	codeed "github.com/egoist/mygo/ui/editor"
@@ -1103,6 +1104,12 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 		if fp == note.original {
 			continue
 		}
+		if wait := externalDiskSettleDelay(note.path, text); wait > 0 {
+			// A writer (another editor, git, iCloud) may still be mid-way
+			// through a burst of writes: merge once the file holds still.
+			w.ScheduleExternalReconcile("disk-settle", wait)
+			continue
+		}
 		note.diskText, note.diskFP = text, fp
 		note.doc = w.codec.Parse(text)
 		if binding, ok := w.tabBinding(note.path); ok && !binding.EnforceIdentity && binding.ConfineRoot == "" {
@@ -1122,75 +1129,195 @@ func (w *Workspace) reconcileOpenSessions(stop <-chan struct{}, folder string, a
 			w.ScheduleExternalReconcile("save-in-flight", 120*time.Millisecond)
 			return
 		}
-		defer w.bgSaveMu.Unlock()
+		var merged, conflicts int
 		reloaded := false
-		for _, note := range changed {
-			if w.applyExternalNote(folder, note) {
-				reloaded = true
+		func() {
+			defer w.bgSaveMu.Unlock()
+			for _, note := range changed {
+				r := w.applyExternalNote(folder, note)
+				reloaded = reloaded || r.applied
+				if r.merged {
+					merged++
+				}
+				conflicts += r.conflicts
 			}
+		}()
+		if !reloaded {
+			return
 		}
-		if reloaded {
-			w.RequestRedraw()
+		switch {
+		case conflicts > 0:
+			w.notify(fmt.Sprintf(theme.Tr(
+				"笔记被外部修改，%d 处与你的改动冲突：已保留你的内容，磁盘版本放在下方提示块里",
+				"Note changed on disk: %d conflicting edit(s). Your text is kept; the disk version is in the callout below it"), conflicts), "warning")
+		case merged > 0:
+			w.notify(theme.Tr("已把外部修改合并进当前笔记", "Merged changes made on disk into this note"), "info")
 		}
+		// A merge that kept local edits leaves the note dirty: save the result.
+		w.flushOrScheduleDirtySessions()
+		w.RequestRedraw()
 	})
+}
+
+const (
+	externalDiskSettle      = 300 * time.Millisecond
+	externalEmptyDiskSettle = 1500 * time.Millisecond
+)
+
+// externalDiskSettleDelay returns how long to wait before trusting a disk
+// change: files written moments ago may be part of a burst, and a file that
+// just became empty is often a writer truncating before it writes.
+func externalDiskSettleDelay(path, text string) time.Duration {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	age := time.Since(info.ModTime())
+	if age < 0 {
+		return 0
+	}
+	settle := externalDiskSettle
+	if strings.TrimSpace(text) == "" {
+		settle = externalEmptyDiskSettle
+	}
+	if age >= settle {
+		return 0
+	}
+	return settle - age + 30*time.Millisecond
+}
+
+type externalApplyResult struct {
+	applied   bool
+	merged    bool // local edits were kept alongside the disk change
+	conflicts int
+}
+
+func (w *Workspace) externalMergeOptions() textmerge.Options {
+	return textmerge.Options{
+		ConflictTitle: theme.Tr("磁盘上的版本（与你的改动冲突，确认后删除此提示块）", "Disk version (conflicts with your edits; delete this callout once resolved)"),
+		DeletedNote:   theme.Tr("（磁盘版本删除了这部分）", "(removed in the disk version)"),
+	}
+}
+
+// externalMergeBase picks the common ancestor for a three-way merge: the
+// text last written to or read from disk, as long as it still describes the
+// file version the session was based on.
+func externalMergeBase(snap diskMarkdownSnapshot, ok bool, fp int64, fallback string, source bool) string {
+	if ok && files.TextFingerprint(snap.diskText, false) == fp {
+		if source {
+			return snap.diskText
+		}
+		return snap.editorText
+	}
+	return fallback
 }
 
 // applyExternalNote runs on the UI thread under bgSaveMu, with no save able
 // to publish a new disk fingerprint between validation and the document update.
-func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) bool {
+//
+// The disk change is merged three ways with the editor: the common ancestor
+// is the text last written to or read from disk, so edits on both sides
+// survive. With no local edits this is a plain reload. Either way undo
+// history, the caret and the selection are kept.
+func (w *Workspace) applyExternalNote(folder string, note externalNoteRead) externalApplyResult {
 	path, sess := note.path, note.sess
-	w.mu.Lock()
-	if w.state.Folder != folder || w.sessions[path] != sess || w.virtualPreview[path] || w.draftTabs[path] ||
-		w.pluginInsertInFlight[path] > 0 || w.diskWriteSeq[path] != note.seq || sess.DiskFingerprint() != note.original {
-		w.mu.Unlock()
-		return false
+	validLocked := func() bool {
+		return w.state.Folder == folder && w.sessions[path] == sess && !w.virtualPreview[path] && !w.draftTabs[path] &&
+			w.pluginInsertInFlight[path] == 0 && w.diskWriteSeq[path] == note.seq && sess.DiskFingerprint() == note.original
 	}
-	source := w.noteSourceActiveLocked(path)
-	// Source changes can exist in the buffer before the next render records them.
-	unsyncedSource := source && w.noteSource.st.Buffer != nil && w.noteSource.st.Buffer.Version() != w.noteSource.codeVersion
+	w.mu.RLock()
+	ok := validLocked()
+	source := ok && w.noteSourceActiveLocked(path) && w.noteSource.st.Buffer != nil
+	w.mu.RUnlock()
+	if !ok {
+		return externalApplyResult{}
+	}
+	if source {
+		// Fold source typing not yet rendered into the session first.
+		w.syncNoteSourceBuffer()
+	}
+	w.mu.RLock()
+	ok = validLocked() && source == (w.noteSourceActiveLocked(path) && w.noteSource.st.Buffer != nil)
 	lastDisk, hasLastDisk := w.lastDiskMarkdown[path]
-	dirty := sess.Dirty() || w.noteSourceDirtyLocked(path) || unsyncedSource ||
-		(!source && hasLastDisk && sess.Markdown() != lastDisk.editorText)
-	if dirty {
-		prev, seen := w.lastExternalConflictFP[path]
-		if w.lastExternalConflictFP == nil {
-			w.lastExternalConflictFP = make(map[string]int64)
-		}
-		w.lastExternalConflictFP[path] = note.diskFP
-		w.mu.Unlock()
-		if !seen || prev != note.diskFP {
-			w.notify(theme.Tr("当前笔记已被外部修改，已保留你的未保存内容", "Note changed externally; kept your unsaved edits"), "warning")
-		}
-		return false
+	var st *codeed.State
+	var sourceSaved string
+	if source {
+		st, sourceSaved = w.noteSource.st, w.noteSource.savedText
 	}
-	w.mu.Unlock()
+	w.mu.RUnlock()
+	if !ok {
+		return externalApplyResult{}
+	}
 
-	// SetDoc reads annotation storage. Keep that work outside Workspace.mu.
-	sess.SetDiskFingerprint(note.diskFP)
-	sess.SetDoc(note.doc)
-	sess.MarkSaved()
+	res := externalApplyResult{applied: true}
+	diskEditor := w.codec.Serialize(note.doc)
+	if source {
+		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sourceSaved, true)
+		local := w.noteSourceCurrentText()
+		merged := note.diskText
+		if local != base && local != note.diskText {
+			m := textmerge.Merge3(base, local, note.diskText, w.externalMergeOptions())
+			merged, res.conflicts = m.Text, m.Conflicts
+			res.merged = merged != note.diskText
+		}
+		buf := st.Buffer
+		if edits := textmerge.Edits(buf.String(), strings.ReplaceAll(merged, "\r\n", "\n")); len(edits) > 0 {
+			ce := make([]codeed.Edit, len(edits))
+			for i, e := range edits {
+				ce[i] = codeed.Edit{Start: e.Start, End: e.End, Text: e.Text}
+			}
+			// A remote edit moves carets and rebases undo instead of resetting.
+			buf.EditRemote(ce...)
+		}
+		if !res.merged {
+			buf.MarkSaved()
+		}
+		sess.SetDiskFingerprint(note.diskFP)
+		w.mu.Lock()
+		if w.noteSource.st == st {
+			w.noteSource.savedText = note.diskText
+		}
+		w.mu.Unlock()
+		w.syncNoteSourceBuffer()
+		w.mu.Lock()
+		if w.noteSource.st == st {
+			w.noteSource.dirty = res.merged
+		}
+		w.mu.Unlock()
+		if !res.merged {
+			sess.MarkSaved()
+		}
+	} else {
+		base := externalMergeBase(lastDisk, hasLastDisk, note.original, sess.SavedMarkdown(), false)
+		local := sess.Markdown()
+		doc := note.doc
+		if local != base && local != diskEditor {
+			m := textmerge.Merge3(base, local, diskEditor, w.externalMergeOptions())
+			res.conflicts = m.Conflicts
+			if m.Text != diskEditor {
+				res.merged = true
+				doc = w.codec.Parse(m.Text)
+			}
+		}
+		// ApplyExternalDoc reads annotation storage. Keep that work outside Workspace.mu.
+		sess.SetDiskFingerprint(note.diskFP)
+		sess.ApplyExternalDoc(doc, diskEditor)
+	}
+
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.bumpDiskWriteSeqLocked(path)
 	if w.lastDiskMarkdown == nil {
 		w.lastDiskMarkdown = make(map[string]diskMarkdownSnapshot)
 	}
-	w.lastDiskMarkdown[path] = diskMarkdownSnapshot{diskText: note.diskText, editorText: sess.Markdown()}
-	delete(w.lastExternalConflictFP, path)
+	w.lastDiskMarkdown[path] = diskMarkdownSnapshot{diskText: note.diskText, editorText: diskEditor}
+	delete(w.lastDiskCleanRev, path)
 	if binding, ok := w.tabBindings[path]; ok && note.fileInfo != nil && !binding.EnforceIdentity && binding.ConfineRoot == "" {
 		binding.FileInfo, binding.FileIdentity = note.fileInfo, note.fileID
 		w.tabBindings[path] = binding
 	}
-	if w.noteSourceActiveLocked(path) && w.noteSource.st.Buffer != nil {
-		buf := w.noteSource.st.Buffer
-		buf.Reset(note.diskText)
-		buf.SetLanguage(codeed.LanguageForText(filepath.Base(path), note.diskText))
-		w.noteSource.codeVersion = buf.Version()
-		w.noteSource.text = note.diskText
-		w.noteSource.savedText = note.diskText
-		w.noteSource.dirty = false
-		w.noteSource.recordedUndo = false
-		w.noteSource.docRev = sess.DocRev()
+	if source && w.noteSource.st == st {
+		st.Buffer.SetLanguage(codeed.LanguageForText(filepath.Base(path), note.diskText))
 	}
-	return true
+	return res
 }
