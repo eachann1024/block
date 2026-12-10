@@ -893,7 +893,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	}
 
 	pageOpts := mygo.PageOptions{
-		DevTools:         mygo.DevToolsEnabled,
+		DevTools:         mygo.DevToolsDisabled,
 		PinchZoom:        true,
 		PictureInPicture: true,
 		SwipeNavigation:  true,
@@ -1002,6 +1002,19 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		}
 	})
 	page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return true })
+	// 右键菜单不放浏览器自带的重新加载、前进后退、检查元素；剩下的（复制、查询等）照常。
+	unsubMenu := page.OnContextMenu(func(e *mygo.ContextMenuEvent) {
+		if e == nil || e.Menu == nil {
+			return
+		}
+		e.Menu.Remove(mygo.ContextMenuReload, mygo.ContextMenuStop, mygo.ContextMenuBack, mygo.ContextMenuForward, mygo.ContextMenuInspect)
+		for _, it := range e.Menu.Items() {
+			if it.Type != mygo.MenuItemSeparator && it.IsVisible() {
+				return
+			}
+		}
+		e.Menu = nil
+	})
 	var redraw func()
 	if c.w != nil {
 		redraw = c.w.RequestRedraw
@@ -1012,6 +1025,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		}
 	})
 	entry.unsubNav = func() {
+		unsubMenu()
 		unsubWill()
 		unsubDid()
 	}
