@@ -577,16 +577,17 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 	}
 	c.mu.Unlock()
 
+	scrollWrapHSig := c.scrollWrapHeightSignal()
+	dockHSig := c.composerDockHeightSignal()
 	scrollWrap := ui.Column().Key("ai-chat-scroll-wrap").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 	scrollWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if r.H > 0 {
 			c.mu.Lock()
-			diff := r.H - c.scrollWrapH
-			changed := diff > 0.5 || diff < -0.5
+			changed := bui.FloatMoved(r.H, c.scrollWrapH, 0.5)
 			c.scrollWrapH = r.H
 			c.mu.Unlock()
 			if changed {
-				c.requestRedraw()
+				bui.PostSignalSet(cUI, scrollWrapHSig, r.H)
 			}
 		}
 	})
@@ -675,6 +676,7 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 			skipScrollBottom := false
 			contentH := float32(0)
 			m := chatMetricsFor(fullscreen)
+			basePadBottom := m.padBottom
 			if glassEdges {
 				m.padTop += theme.GlassTitlebarHeight
 				if !emptyCentered {
@@ -688,7 +690,19 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 			if glassShell {
 				m.innerGap = max(m.innerGap, theme.GlassGroupGap)
 			}
-			outerAttrs := []style.Attr{style.Width(style.Fill), style.Padding(m.padTop, m.padX, m.padBottom, m.padX), style.Gap(0)}
+			outerAttrs := []style.Attr{style.Width(style.Fill), style.Gap(0)}
+			if glassEdges && !emptyCentered {
+				padTop, padX, padBase := m.padTop, m.padX, basePadBottom
+				outerAttrs = append(outerAttrs, style.Dynamic(func() style.Attr {
+					dh := dockHSig.Get()
+					if dh <= 0 {
+						dh = 124
+					}
+					return style.Padding(padTop, padX, padBase+dh, padX)
+				}))
+			} else {
+				outerAttrs = append(outerAttrs, style.Padding(m.padTop, m.padX, m.padBottom, m.padX))
+			}
 			if fullscreen {
 				outerAttrs = append(outerAttrs, style.MaxWidth(theme.AIChatColumnMax), style.Margin(0, style.AutoMargin))
 			}
@@ -696,11 +710,26 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 			bui.InputEditMenu(outer)
 			outer.Children(func() {
 				if !hasConv || (len(turns) == 0 && !streaming) {
-					if pluginMode {
-						c.renderPluginEmptyState(pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
-					} else {
-						c.renderEmptySuggestions(pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
-					}
+					padTop, padBase := m.padTop, basePadBottom
+					ui.Dynamic(func() {
+						sh := scrollWrapHSig.Get()
+						if sh <= 0 {
+							sh = scrollH
+						}
+						pb := padBase
+						if glassEdges && !emptyCentered {
+							dh := dockHSig.Get()
+							if dh <= 0 {
+								dh = 124
+							}
+							pb += dh
+						}
+						if pluginMode {
+							c.renderPluginEmptyState(pal, fullscreen, max(sh-padTop-pb, 0))
+						} else {
+							c.renderEmptySuggestions(pal, fullscreen, max(sh-padTop-pb, 0))
+						}
+					})
 					return
 				}
 

@@ -160,8 +160,8 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	})
 	root.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.editorRect = r
-		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) && !s.isAnyPointerDragging() {
-			appUi.Invalidate()
+		if len(s.annotations) > 0 && appUi.RectMoved(r, editorBounds, 0.5) && !s.isAnyPointerDragging() {
+			s.bumpAnnotRail(c)
 		}
 		s.paintLiveDragOverlay(p, r, pal)
 	})
@@ -218,9 +218,14 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				s.hasCanvasOrigin = false
 			}
 			if !s.embedded {
-				if minCanvasH := max(s.minCanvasHeight, s.scrollRect.H); minCanvasH > 0 {
-					col.Style(style.MinHeight(minCanvasH))
-				}
+				scrollRectSig := s.scrollRectSignal()
+				minCanvasBase := s.minCanvasHeight
+				col.Style(style.Dynamic(func() style.Attr {
+					if minCanvasH := max(minCanvasBase, scrollRectSig.Get().H); minCanvasH > 0 {
+						return style.MinHeight(minCanvasH)
+					}
+					return style.Attr{}
+				}))
 			}
 			if !readOnly {
 				col.Style(style.Cursor(style.CursorText))
@@ -366,10 +371,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 							vi.flowW = min(s.viewportWidth, outerMaxW)
 						}
 
-						viewH := s.scrollRect.H
-						if viewH <= 0 {
-							viewH = s.viewportHeight
-						}
+						scrollRectSig := s.scrollRectSignal()
 						if s.scrollInputSeen {
 							s.scrollInputSeen = false
 							s.lastScrollInputAt = c.Now()
@@ -377,11 +379,15 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 						if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
 							s.settleVirtDebt()
 						}
-						overscan := max(viewH*0.5, 400)
 						bodyScroll := s.bodyScrollState()
 						pinned := s.collectPinnedVirtIndices(nBlocks)
 						type editorVirtWin struct{ start, end int }
 						ui.DynamicOn(func() editorVirtWin {
+							viewH := scrollRectSig.Get().H
+							if viewH <= 0 {
+								viewH = s.viewportHeight
+							}
+							overscan := max(viewH*0.5, 400)
 							logicalY := bodyScroll.Y() + vi.debt
 							visTopY := max(logicalY-vi.flowTop-overscan, 0)
 							visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
@@ -516,7 +522,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				if scrolling {
 					s.hoveredBlock = -1
 					s.trailingPlus = false
-				} else {
+				} else if !s.minimal {
 					nextHover = s.updateTrailingAddHover(root, nextHover, readOnly, blankHovered, tailHovered)
 					if nextHover != s.hoveredBlock {
 						s.hoveredBlock = nextHover
@@ -547,14 +553,22 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				s.scrollRect = sb
 			}
 			renderedScrollRect := s.scrollRect
+			scrollRectSig := s.scrollRectSignal()
 			scroll.Draw(func(p *ui.Painter, r ui.Rect) {
 				s.scrollRect = r
 				s.paintBackground(p, r, pal, animEdgeL, animEdgeR)
 			})
 			scroll.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				s.scrollRect = r
-				if !nearDocRect(r, renderedScrollRect) {
-					appUi.Invalidate()
+				if appUi.RectMoved(r, renderedScrollRect, 0.5) && appUi.RectMoved(r, scrollRectSig.Peek(), 0.5) {
+					renderedScrollRect = r
+					appUi.PostSignalSet(c, scrollRectSig, r)
+					if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock != 0 || s.frameImageToolbarBlock != 0 {
+						s.bumpOverlayAnchor(c)
+					}
+					if len(s.frameAnnotations.right) > 0 {
+						s.bumpAnnotRail(c)
+					}
 				}
 			})
 			scroll.Children(renderCanvas)
@@ -761,6 +775,21 @@ func (s *Session) handleGlobalShortcuts(readOnly bool) {
 				s.editingFocusPending = false
 			} else if s.hasAnyOverlayOpen() {
 				s.closeTransientOverlays()
+			} else if s.hasNonEmptySelection() {
+				_, b := s.orderedSelection()
+				s.clearRichInputSelections()
+				s.mouseMode = mouseSelNone
+				s.mouseOriginBlock = -1
+				s.mouseDragged = false
+				s.selAnchor = b
+				s.selHead = b
+				s.focusedBlock = b.Block
+				s.syncCollapsedTableCellFocus(b)
+				s.multiSelFocusPending = false
+				s.focusPending = !s.readOnly
+				s.selSyncPending = !s.readOnly
+			} else {
+				s.clearRichInputSelections()
 			}
 			appUi.Invalidate()
 		})
@@ -1040,22 +1069,24 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		}
 	}
 	rowIdx := idx
-	isHovered := !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
+	isHovered := !s.minimal && !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
 	rowHoverSig := ui.NewSignal(isHovered)
-	row.OnHover(func(in bool) {
-		if appUi.IsScrollingForHover(ui.Element{}) {
-			return
-		}
-		if in {
-			s.hoveredBlockRow = rowIdx
-			rowHoverSig.Set(true)
-		} else {
-			if s.hoveredBlockRow == rowIdx {
-				s.hoveredBlockRow = -1
+	if !s.minimal {
+		row.OnHover(func(in bool) {
+			if appUi.IsScrollingForHover(ui.Element{}) {
+				return
 			}
-			rowHoverSig.Set(false)
-		}
-	})
+			if in {
+				s.hoveredBlockRow = rowIdx
+				rowHoverSig.Set(true)
+			} else {
+				if s.hoveredBlockRow == rowIdx {
+					s.hoveredBlockRow = -1
+				}
+				rowHoverSig.Set(false)
+			}
+		})
+	}
 	isFocused := s.focusedBlock == idx
 	hasBlockFocus := isFocused && isAtomic && (row.FocusWithin() || s.detachedFocus.Focused())
 	isHighlighted := s.jump.block == id && s.jump.row < 0
@@ -1082,12 +1113,11 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
-			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
-				if appUi.IsScrollingForHover(ui.Element{}) {
-					appUi.ScheduleInvalidate(150 * time.Millisecond)
-				} else {
-					appUi.Invalidate()
-				}
+			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id {
+				s.bumpOverlayAnchor(c)
+			}
+			if len(s.frameAnnotations.right) > 0 {
+				s.bumpAnnotRail(c)
 			}
 		}
 		if highlightBand != nil {
@@ -2061,7 +2091,8 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 					prevOff = s.selHead.Offset
 				}
 				s.clearAutoConvertState()
-				if !s.hasMultiBlockSelection() {
+				crossBlockDrag := s.isMouseDragging() && s.mouseOriginBlock == idx && s.hasMultiBlockSelection()
+				if !crossBlockDrag {
 					s.selAnchor = Position{Block: idx, Offset: anchor}
 					s.selHead = Position{Block: idx, Offset: caret}
 					if prevOff >= 0 && s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) {
@@ -3558,6 +3589,8 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 				} else {
 					grid.Style(style.Width(style.Fill))
 				}
+				gridC := ui.Current()
+				tableHSig := s.tableGeomHeightSignal(id)
 				grid.DrawOver(func(p *ui.Painter, gr ui.Rect) {
 					docY := gr.Y - s.scrollRect.Y + s.bodyScrollState().Y()
 					prev, ok := s.tableGridGeoms[id]
@@ -3567,8 +3600,8 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 						}
 						wasZero := !ok || prev.h <= 0
 						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H, rowH: prev.rowH}
-						if wasZero && showChrome {
-							appUi.Invalidate()
+						if (wasZero || appUi.FloatMoved(prev.h, gr.H, 0.5)) && showChrome {
+							appUi.PostSignalSet(gridC, tableHSig, gr.H)
 						}
 					}
 					s.paintTableSelectionFrames(p, gr, id, tbl, colWidths, pal, tblCols)
@@ -3952,9 +3985,9 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 						prevOff = s.selHead.Offset - curBase
 					}
 					s.clearAutoConvertState()
-					// 跨格拖选期间由 updateFocusedRichTableCellDrag 接管选区，这里再回写单格选区会与之逐帧互相覆盖导致闪烁。
-					crossCellDrag := s.isMouseDragging() && s.mouseOriginBlock == blockIdx && s.hasMultiCellTableSelection()
-					if !s.hasMultiBlockSelection() && !crossCellDrag {
+					// 跨块/跨格拖选期间由 drag handler 接管选区，普通点击或按键则允许折叠跨块选区。
+					crossDrag := s.isMouseDragging() && s.mouseOriginBlock == blockIdx && (s.hasMultiBlockSelection() || s.hasMultiCellTableSelection())
+					if !crossDrag {
 						s.selAnchor = Position{Block: blockIdx, Offset: curBase + anchor}
 						s.selHead = Position{Block: blockIdx, Offset: curBase + caret}
 						if prevOff >= 0 {
@@ -4636,9 +4669,11 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 				})
 			}
 			s.recordImageLayoutBounds(id, picBox)
+			picC := ui.Current()
+			imgAnchorSig := s.imageAnchorSignal()
 			picBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if s.recordImageWinRect(id, r) && isFocused {
-					appUi.Invalidate()
+					appUi.PostSignalSet(picC, imgAnchorSig, r)
 				}
 				if borderHighlighted && r.W > borderW && r.H > borderW {
 					p.Border(r, pal.Accent, borderW, picRadius)
@@ -4978,12 +5013,30 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 	pl := appUi.ResolvePlacement(spec, barW, barH, winW, winH)
 
 	imgBarID := fmt.Sprintf("image-toolbar-%d", id)
-	imgGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Height: barH, MaxWidth: maxBarW, Placement: pl}
+	imgGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: barW, Height: barH, MaxWidth: maxBarW, Placement: pl}
 	appUi.PersistentOverlay(imgBarID, imgGeom, nil, func(slot *appUi.OverlaySlot) {
 		bar := appUi.ApplyPlacementMotion(
 			ui.Row().Key(imgBarID).Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 				g := slot.Geom()
-				return style.Of(style.Left(g.X), style.Top(g.Y), style.Height(g.Height), style.MaxWidth(g.MaxWidth))
+				_ = s.imageAnchorSignal().Get()
+				_ = s.overlayAnchorSignal().Get()
+				_ = s.bodyScrollState().Y()
+				x, y := g.X, g.Y
+				curVP, curW, curH := s.overlayViewport()
+				tr := s.imageRectValue(id)
+				if tr.W <= 0 {
+					tr = s.blockRectValue(id)
+				}
+				if tr.W > 0 {
+					curBarW := g.Width
+					if curBarW <= 0 {
+						curBarW = barW
+					}
+					sp := appUi.PlaceAbove(tr).WithViewport(curVP).WithAlignX(appUi.AlignX{Kind: appUi.AlignCenter}).WithGap(appUi.MenuPx(6)).WithMargin(appUi.MenuPx(8))
+					p := appUi.ResolvePlacement(sp, curBarW, g.Height, curW, curH)
+					x, y = p.X, p.Y
+				}
+				return style.Of(style.Left(x), style.Top(y), style.Height(g.Height), style.MaxWidth(g.MaxWidth))
 			}), style.Padding(0, padX, 0, padX), style.Gap(barGap), style.Align(style.Center), style.Cursor(style.CursorDefault)),
 			slot.GeomPeek().Placement,
 		)

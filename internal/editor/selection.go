@@ -102,6 +102,33 @@ func (s *Session) imageResizeActiveSignal(id model.BlockID, active bool) *ui.Sig
 	return sig
 }
 
+func (s *Session) clearRichInputSelections() bool {
+	cleared := false
+	for _, st := range s.richInputs {
+		if st == nil {
+			continue
+		}
+		if st.CancelDrag() {
+			cleared = true
+		}
+		if st.ClearSelection() {
+			cleared = true
+		}
+	}
+	for _, st := range s.tableInputs {
+		if st == nil {
+			continue
+		}
+		if st.CancelDrag() {
+			cleared = true
+		}
+		if st.ClearSelection() {
+			cleared = true
+		}
+	}
+	return cleared
+}
+
 func (s *Session) cleanupOrphanedPointerDrag() {
 	changed := false
 	if s.mouseMode != mouseSelNone {
@@ -109,22 +136,22 @@ func (s *Session) cleanupOrphanedPointerDrag() {
 		s.mouseOriginBlock = -1
 		s.mouseDragged = false
 		s.pressJustBegan = false
+		s.lastPressCanceled = false
+		s.lastPressCmdIntact = false
 		changed = true
 	}
 	for _, st := range s.richInputs {
-		if st != nil && st.Dragging() {
-			st.CancelDrag()
+		if st != nil && st.CancelDrag() {
 			changed = true
 		}
 	}
 	for _, st := range s.tableInputs {
-		if st != nil && st.Dragging() {
-			st.CancelDrag()
+		if st != nil && st.CancelDrag() {
 			changed = true
 		}
 	}
 	if changed {
-		appUi.Invalidate()
+		s.scheduleRebuild()
 	}
 }
 
@@ -1137,6 +1164,10 @@ func (s *Session) handleMultiSelectionInput(svc appUi.Services, ev ui.InputEvent
 			return true
 		case ev.Mods == 0 && ev.Key == ui.KeyEscape:
 			_, b := s.orderedSelection()
+			s.clearRichInputSelections()
+			s.mouseMode = mouseSelNone
+			s.mouseOriginBlock = -1
+			s.mouseDragged = false
 			s.selAnchor = b
 			s.selHead = b
 			s.focusedBlock = b.Block
@@ -1295,7 +1326,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		s.lastPressCmdIntact = false
 		return
 	}
-	if ev.Kind == ui.InputPointerUp && ev.Button == 0 {
+	if ev.Kind == ui.InputPointerUp && (ev.Button == 0 || ev.Canceled) {
 		s.lastReleaseMods = ev.Mods
 		s.lastReleaseValid = true
 		if ev.Canceled {
@@ -1435,8 +1466,10 @@ func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly b
 				s.selAnchor = s.clampPos(s.selAnchor)
 				s.selHead = s.hitPositionAtPoint(curPt.X, curPt.Y)
 			} else if s.isMarginBoxSelectStart(startPt.X, startPt.Y) {
+				s.clearRichInputSelections()
 				s.mouseMode = mouseSelBox
 			} else {
+				s.clearRichInputSelections()
 				s.mouseMode = mouseSelText
 				pos := s.hitPositionAtPoint(startPt.X, startPt.Y)
 				clicks := max(ev.Clicks, s.lastPressClicks)
@@ -1542,6 +1575,10 @@ func (s *Session) windowPointerPoint(root ui.Element) ui.Point {
 }
 
 func (s *Session) scheduleRebuild() {
+	if s.host != nil {
+		s.host.RequestRedraw()
+		return
+	}
 	appUi.Invalidate()
 }
 

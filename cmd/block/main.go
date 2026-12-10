@@ -282,7 +282,7 @@ func main() {
 			ws.SaveActiveDocument()
 		},
 		OnQuickNote: func() {
-			ws.QuickNote().Toggle()
+			ws.QuickNote().TriggerHotkey()
 		},
 		OnSearch: func() {
 			ws.SearchWindow().Hide()

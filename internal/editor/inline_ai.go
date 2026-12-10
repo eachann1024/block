@@ -547,11 +547,19 @@ type inlineAISession struct {
 	StreamMu      sync.Mutex
 	StreamPartial string
 	ResultCh      chan aiAsyncResult
-	AnchorRect    ui.Rect
-	PreviewRect   ui.Rect
-	CachedSource  string
-	CachedBlocks  []model.Block
-	HasCachedDoc  bool
+	AnchorRect     ui.Rect
+	PreviewRect    ui.Rect
+	PreviewRectSig *ui.Signal[ui.Rect]
+	CachedSource   string
+	CachedBlocks   []model.Block
+	HasCachedDoc   bool
+}
+
+func (ai *inlineAISession) previewRectSignal() *ui.Signal[ui.Rect] {
+	if ai.PreviewRectSig == nil {
+		ai.PreviewRectSig = ui.NewSignal(ai.PreviewRect)
+	}
+	return ai.PreviewRectSig
 }
 
 func (ai *inlineAISession) isEmptyCtx() bool {
@@ -1521,10 +1529,12 @@ func (s *Session) renderInlineAIPreviewRow(idx int, readOnly bool) (handled bool
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.StrokeDashed(r, pal.Accent, 10, 1)
 		})
+		cUI := ui.Current()
+		previewSig := ai.previewRectSignal()
 		box.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			if ai.PreviewRect != r {
+			if appUi.RectMoved(ai.PreviewRect, r, 0.5) {
 				ai.PreviewRect = r
-				appUi.Invalidate()
+				appUi.PostSignalSet(cUI, previewSig, r)
 			}
 		})
 
@@ -1784,7 +1794,7 @@ func (s *Session) renderInlineAIPanel() {
 	estH = min(estH, maxH)
 	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
-	aiGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: panelW, MaxHeight: maxH, Placement: pl}
+	aiGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: panelW, Height: estH, MaxHeight: maxH, Placement: pl}
 	onPressOutAI := func() {
 		if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" && !ai.HasPrevDraft {
 			s.aiClose()
@@ -1799,7 +1809,38 @@ func (s *Session) renderInlineAIPanel() {
 			appUi.MenuShellSurface(
 				ui.Column().Key("inline-ai").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 					g := slot.Geom()
-					return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+					_ = s.overlayAnchorSignal().Get()
+					_ = s.bodyScrollState().Y()
+					x, y := g.X, g.Y
+					if curAI := s.inlineAI; curAI != nil {
+						tr := curAI.previewRectSignal().Get()
+						if tr.W <= 0 || tr.H <= 0 {
+							for _, part := range curAI.Parts {
+								if r, ok := s.blockRect(part.BlockID); ok && r.W > 0 && r.H > 0 {
+									content := ui.Rect{
+										X: r.X + s.leftContentGutter(),
+										Y: r.Y,
+										W: max(r.W-s.leftContentGutter()-s.rightContentInset(), 120),
+										H: r.H,
+									}
+									tr = unionRect(tr, content)
+								}
+							}
+						}
+						if tr.W > 0 && tr.H > 0 {
+							curVP, curW, curH := s.overlayViewport()
+							mgn := appUi.MenuPx(theme.Space12)
+							curEstH := g.Height
+							if curEstH <= 0 {
+								curEstH = estH
+							}
+							sp := appUi.PlaceBelow(tr).WithViewport(curVP).
+								WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(appUi.MenuPx(10)).WithMargin(mgn)
+							p := appUi.ResolvePlacement(sp, g.Width, curEstH, curW, curH)
+							x, y = p.X, p.Y
+						}
+					}
+					return style.Of(style.Left(x), style.Top(y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
 				}), style.Gap(0)),
 			),
 			slot.GeomPeek().Placement,

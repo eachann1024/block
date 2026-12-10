@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"math"
 	"runtime"
 	"strconv"
 	"strings"
@@ -15,12 +16,13 @@ import (
 )
 
 type winRevEntry struct {
-	sig      *ui.Signal[uint64]
-	pending  atomic.Bool
-	inRender atomic.Bool
-	uiGID    uint64
-	closed   chan struct{}
-	overlays *overlayHost
+	sig               *ui.Signal[uint64]
+	pending           atomic.Bool
+	inRender          atomic.Bool
+	dirtyDuringRender atomic.Bool
+	uiGID             uint64
+	closed            chan struct{}
+	overlays          *overlayHost
 
 	schedMu     sync.Mutex
 	schedDue    time.Time
@@ -29,6 +31,54 @@ type winRevEntry struct {
 
 	scrollsMu sync.Mutex
 	scrolls   map[string]*ui.ScrollState
+}
+
+type uiThemeCacheKey struct {
+	rev     uint64
+	surface string
+	glass   bool
+	dark    bool
+}
+
+var (
+	uiThemeCacheMu sync.Mutex
+	uiThemeCache   = map[uiThemeCacheKey]*ui.Theme{}
+)
+
+// CachedUITheme returns a stable *ui.Theme pointer for the current palette and
+// surface, reusing the same pointer across frames until theme.Revision(),
+// surface, dark mode, or glass shell state changes.
+func CachedUITheme(surface string, pal theme.Palette) *ui.Theme {
+	key := uiThemeCacheKey{
+		rev:     theme.Revision(),
+		surface: surface,
+		glass:   theme.GlassShellEnabled(),
+		dark:    pal.Dark,
+	}
+	uiThemeCacheMu.Lock()
+	if t, ok := uiThemeCache[key]; ok {
+		uiThemeCacheMu.Unlock()
+		return t
+	}
+	t := pal.ToUITheme("")
+	t.ScrollbarStyle = StandardScrollbarStyle(pal)
+	if len(uiThemeCache) > 32 {
+		clear(uiThemeCache)
+	}
+	uiThemeCache[key] = &t
+	uiThemeCacheMu.Unlock()
+	return &t
+}
+
+// ApplyWindowTheme sets c's window theme only when the cached *ui.Theme pointer
+// differs from c's current theme, avoiding MyGo's full text-cache invalidation
+// and window-dirty side effects on every rebuild.
+func ApplyWindowTheme(c *ui.Context, surface string, pal theme.Palette) *ui.Theme {
+	t := CachedUITheme(surface, pal)
+	if c != nil && c.Theme() != t {
+		c.SetTheme(t)
+	}
+	return t
 }
 
 func currentGoroutineID() uint64 {
@@ -65,7 +115,9 @@ func RegisterWindowRev(c *ui.Context) *ui.Signal[uint64] {
 	entry := &winRevEntry{sig: ui.NewSignal[uint64](0), uiGID: currentGoroutineID(), closed: make(chan struct{})}
 	winRevMu.Lock()
 	winRevSigs[c] = entry
-	activeWinCtx = c
+	if activeWinCtx == nil {
+		activeWinCtx = c
+	}
 	winRevMu.Unlock()
 
 	unsub := theme.SubscribeRevision(func() {
@@ -172,7 +224,7 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 		_ = c.TitleBar().Get()
 		_ = c.Preferences()
 		winRevMu.Lock()
-		if winRevSigs[c] == entry {
+		if winRevSigs[c] == entry && (activeWinCtx == nil || c.WindowActive().Peek()) {
 			activeWinCtx = c
 		}
 		winRevMu.Unlock()
@@ -181,6 +233,9 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 			defer func() {
 				entry.inRender.Store(false)
 				entry.pending.Store(false)
+				if entry.dirtyDuringRender.Swap(false) {
+					InvalidateContext(c)
+				}
 			}()
 		}
 		if host != nil {
@@ -209,14 +264,26 @@ func InvalidateNow(c *ui.Context) {
 	winRevMu.RLock()
 	entry := winRevSigs[c]
 	winRevMu.RUnlock()
-	if entry == nil || entry.inRender.Load() {
+	if entry == nil {
+		return
+	}
+	if entry.inRender.Load() {
+		entry.dirtyDuringRender.Store(true)
+		return
+	}
+	if !entry.pending.CompareAndSwap(false, true) {
 		return
 	}
 	if entry.uiGID == currentGoroutineID() {
 		entry.sig.Set(entry.sig.Peek() + 1)
 		return
 	}
-	InvalidateContext(c)
+	c.Post(func() {
+		if !entry.pending.Load() {
+			return
+		}
+		entry.sig.Set(entry.sig.Peek() + 1)
+	})
 }
 
 // InvalidateContext bumps the reactive revision signal for c via c.Post so it
@@ -229,18 +296,50 @@ func InvalidateContext(c *ui.Context) {
 	winRevMu.RLock()
 	entry := winRevSigs[c]
 	winRevMu.RUnlock()
-	if entry == nil || entry.inRender.Load() || !entry.pending.CompareAndSwap(false, true) {
+	if entry == nil {
+		return
+	}
+	if entry.inRender.Load() {
+		entry.dirtyDuringRender.Store(true)
+		return
+	}
+	if !entry.pending.CompareAndSwap(false, true) {
 		return
 	}
 	c.Post(func() {
+		if !entry.pending.Load() {
+			return
+		}
 		entry.sig.Set(entry.sig.Peek() + 1)
 	})
 }
 
-// Invalidate bumps the reactive revision signal for every registered window.
-// Safe to call from UI handlers, background goroutines, menu callbacks, or tests.
+// Invalidate bumps the reactive revision signal for the current window when
+// called inside a UI context, or falls back to the active window without waking
+// hidden secondary windows. Global theme/font/language changes should call
+// InvalidateAll explicitly.
 func Invalidate() {
-	InvalidateAll()
+	if c := ui.Current(); c != nil {
+		winRevMu.RLock()
+		_, ok := winRevSigs[c]
+		winRevMu.RUnlock()
+		if ok {
+			InvalidateContext(c)
+			return
+		}
+	}
+	winRevMu.RLock()
+	target := activeWinCtx
+	if target == nil {
+		for c := range winRevSigs {
+			target = c
+			break
+		}
+	}
+	winRevMu.RUnlock()
+	if target != nil {
+		InvalidateContext(target)
+	}
 }
 
 // InvalidateAll bumps the reactive revision signal for every registered window.
@@ -367,4 +466,57 @@ func FontFeaturesAttr(tags ...string) s.Attr {
 		return s.Attr{}
 	}
 	return s.FontFeatures(strings.Join(tags, ","))
+}
+
+// RectMoved reports whether two rectangles differ by more than tol pixels on any axis.
+func RectMoved(a, b ui.Rect, tol float32) bool {
+	return math.Abs(float64(a.X-b.X)) > float64(tol) ||
+		math.Abs(float64(a.Y-b.Y)) > float64(tol) ||
+		math.Abs(float64(a.W-b.W)) > float64(tol) ||
+		math.Abs(float64(a.H-b.H)) > float64(tol)
+}
+
+// FloatMoved reports whether two float32 values differ by more than tol.
+func FloatMoved(a, b, tol float32) bool {
+	return math.Abs(float64(a-b)) > float64(tol)
+}
+
+// PostSignalSet updates sig to val via c.Post so Paint/DrawOver callbacks never
+// mutate reactive bindings mid-paint and never trigger a full-window RenderRoot
+// rebuild. When c is nil, sig is updated directly.
+func PostSignalSet[T any](c *ui.Context, sig *ui.Signal[T], val T) {
+	if sig == nil {
+		return
+	}
+	if c == nil {
+		sig.Set(val)
+		return
+	}
+	c.Post(func() {
+		sig.Set(val)
+	})
+}
+
+// PostSignalBump increments a uint64 revision signal via c.Post, coalescing
+// repeated calls within the same paint pass using pending.
+func PostSignalBump(c *ui.Context, sig *ui.Signal[uint64], pending *atomic.Bool) {
+	if sig == nil {
+		return
+	}
+	if pending != nil && !pending.CompareAndSwap(false, true) {
+		return
+	}
+	if c == nil {
+		if pending != nil {
+			pending.Store(false)
+		}
+		sig.Set(sig.Peek() + 1)
+		return
+	}
+	c.Post(func() {
+		if pending != nil {
+			pending.Store(false)
+		}
+		sig.Set(sig.Peek() + 1)
+	})
 }

@@ -32,6 +32,14 @@ type planHunk struct {
 	newBlocks  []model.Block
 	newChanged []bool
 	rect       ui.Rect // window rect of the hunk content, last frame
+	rectSig    *ui.Signal[ui.Rect]
+}
+
+func (h *planHunk) rectSignal() *ui.Signal[ui.Rect] {
+	if h.rectSig == nil {
+		h.rectSig = ui.NewSignal(h.rect)
+	}
+	return h.rectSig
 }
 
 type planReviewState struct {
@@ -355,12 +363,14 @@ func (s *Session) renderPlanReviewRow(idx int, meta frameBlockMeta) (handled, ho
 		y := r.Y + topGap
 		p.Fill(ui.Rect{X: x, Y: y, W: s.scale(2), H: max(r.H-topGap, minH)}, lineColor, theme.RadiusXS)
 	})
+	cUI := ui.Current()
+	hRectSig := h.rectSignal()
 	row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		s.recordBlockWinRect(id, r)
 		content := ui.Rect{X: r.X + leftGutter, Y: r.Y + topGap, W: max(r.W-leftGutter-s.rightContentInset(), 0), H: max(r.H-topGap, minH)}
-		if h.rect != content {
+		if appUi.RectMoved(h.rect, content, 0.5) {
 			h.rect = content
-			appUi.Invalidate()
+			appUi.PostSignalSet(cUI, hRectSig, content)
 		}
 	})
 	row.Children(func() {
@@ -480,13 +490,36 @@ func (s *Session) renderPlanReviewBar() {
 	right = max(right, winW-(vp.X+vp.W)+margin)
 	maxBarW := max(winW-right-vp.X-margin, 0)
 
-	barGeom := appUi.OverlayGeom{Y: top, PadRight: right, MaxWidth: maxBarW}
+	barGeom := appUi.OverlayGeom{Y: top, Height: barH, PadRight: right, MaxWidth: maxBarW}
 	appUi.PersistentOverlay("plan-review-bar", barGeom, nil, func(slot *appUi.OverlaySlot) {
 		bar := ui.Row().Key("plan-review-bar").Style(
 			style.Position(style.Absolute),
 			style.Dynamic(func() style.Attr {
 				g := slot.Geom()
-				return style.Of(style.Top(g.Y), style.Right(g.PadRight), style.MaxWidth(g.MaxWidth))
+				_ = s.bodyScrollState().Y()
+				curTop, curRight, curMaxW := g.Y, g.PadRight, g.MaxWidth
+				if curPR := s.planReview; curPR != nil && curPR.active >= 0 && curPR.active < len(curPR.hunks) {
+					hr := curPR.hunks[curPR.active].rectSignal().Get()
+					if hr.W > 0 && hr.H > 0 {
+						curVP, curW, _ := s.overlayViewport()
+						mgn := appUi.MenuPx(theme.Space8)
+						gp := appUi.MenuPx(theme.Space4)
+						bh := g.Height
+						if bh <= 0 {
+							bh = barH
+						}
+						t := hr.Y - bh - gp
+						if t < curVP.Y+gp {
+							t = max(min(curVP.Y+gp, hr.Y+hr.H-bh), hr.Y)
+						}
+						rt := max(curW-(hr.X+hr.W), 0)
+						rt = max(rt, curW-(curVP.X+curVP.W)+mgn)
+						curTop = t
+						curRight = rt
+						curMaxW = max(curW-rt-curVP.X-mgn, 0)
+					}
+				}
+				return style.Of(style.Top(curTop), style.Right(curRight), style.MaxWidth(curMaxW))
 			}),
 			style.Origin(1, 1), appUi.PopoverSpringTransitionDir(0, 4),
 		)

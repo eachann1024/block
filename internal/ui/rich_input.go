@@ -78,9 +78,13 @@ type RichDecorOptions struct {
 	HasChipBG       bool // whether any span carries an opaque background chip
 	PointerWin      ui.Point
 	HasPointer      bool
-	LocalPointer    ui.Point
-	HasLocalPointer bool
-	CmdActive       bool
+	LocalPointer          ui.Point
+	HasLocalPointer       bool
+	CmdActive             bool
+	LiveState             *RichInputState
+	LiveSelectionBG       style.Color
+	LiveSuppressSelection bool
+	LiveCaretEnabled      bool
 }
 
 // TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
@@ -357,13 +361,26 @@ func (s *RichInputState) Dragging() bool {
 }
 
 // CancelDrag clears any in-flight pointer drag state without modifying selection.
-func (s *RichInputState) CancelDrag() {
+// Returns true if any drag or pending link gesture was active.
+func (s *RichInputState) CancelDrag() bool {
 	if s == nil {
-		return
+		return false
 	}
+	was := s.dragging || s.pressLinkPending || s.pressLink != ""
 	s.dragging = false
 	s.pressLink = ""
 	s.pressLinkPending = false
+	return was
+}
+
+// ClearSelection collapses any non-empty selection to the current caret.
+// Returns true if a non-empty selection was cleared.
+func (s *RichInputState) ClearSelection() bool {
+	if s == nil || s.anchor == s.caret {
+		return false
+	}
+	s.anchor = s.caret
+	return true
 }
 
 // Composing reports whether an IME preedit session is active.
@@ -1647,7 +1664,7 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 	return false
 }
 
-func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, box ui.Element) {
+func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, repaint func()) {
 	switch ev.Kind {
 	case ui.PointerPress:
 		if ev.Button != 0 {
@@ -1721,9 +1738,10 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, box ui.Element) 
 				s.onSelect(s.anchor, s.caret)
 			}
 		}
+		s.blinkEpoch = time.Time{}
 		s.dragStart = [2]int{s.anchor, s.caret}
-		if box.Valid() {
-			box.Repaint()
+		if repaint != nil {
+			repaint()
 		}
 
 	case ui.PointerMove:
@@ -1778,8 +1796,8 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, box ui.Element) 
 		if s.onDragMove != nil {
 			s.onDragMove(ev.Window)
 		}
-		if box.Valid() {
-			box.Repaint()
+		if repaint != nil {
+			repaint()
 		}
 
 	case ui.PointerRelease, ui.PointerCancel:
@@ -1798,8 +1816,8 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, box ui.Element) 
 		if link != "" && ev.Kind == ui.PointerRelease && ev.Mods == ui.Cmd && s.onOpenLink != nil {
 			s.onOpenLink(link)
 		}
-		if box.Valid() {
-			box.Repaint()
+		if repaint != nil {
+			repaint()
 		}
 		Invalidate()
 	}
@@ -2007,10 +2025,47 @@ func shiftCodeRangesForCompose(codeRanges []RichCodeRange, replaceStart, replace
 	return out
 }
 
+func resolveLiveDecor(opts RichDecorOptions) (bands []RichBand, selRange [2]int, caretPos int, caretAff ui.TextAffinity, caretCodeEdge RichCodeEdge, caretBlinkEpoch time.Time) {
+	bands = opts.Bands
+	selRange = opts.SelRange
+	caretPos = opts.CaretPos
+	caretAff = opts.CaretAff
+	caretCodeEdge = opts.CaretCodeEdge
+	caretBlinkEpoch = opts.CaretBlinkEpoch
+	st := opts.LiveState
+	if st == nil || st.Composing() {
+		return
+	}
+	lo, hi := st.OrderedSelection()
+	if !opts.LiveSuppressSelection && hi > lo {
+		selRange = [2]int{lo, hi}
+		bands = append(bands[:len(bands):len(bands)], RichBand{
+			Start:        lo,
+			End:          hi,
+			Fill:         opts.LiveSelectionBG,
+			Radius:       theme.RadiusXS,
+			PadX:         3,
+			FullLineBand: true,
+			TintOver:     true,
+		})
+		caretPos = -1
+		return
+	}
+	if opts.LiveCaretEnabled && !opts.LiveSuppressSelection && lo == hi {
+		caretPos = st.caret
+		caretAff = st.affinity
+		caretCodeEdge = st.codeEdge
+		caretBlinkEpoch = st.blinkEpoch
+	} else {
+		caretPos = -1
+	}
+	return
+}
+
 // DrawRichDecorations paints inline code chips, highlight bands (behind text + subtle chip tint when needed),
 // hover/caret link underlines, and the smooth blinking caret using the exact frame width r.W.
 func DrawRichDecorations(target ui.Element, text string, layFn func(width float32) *TextLayout, opts RichDecorOptions) {
-	if len(opts.Bands) == 0 && len(opts.Links) == 0 && len(opts.CodeRanges) == 0 && opts.CaretPos < 0 {
+	if opts.LiveState == nil && len(opts.Bands) == 0 && len(opts.Links) == 0 && len(opts.CodeRanges) == 0 && opts.CaretPos < 0 {
 		return
 	}
 	resolvePtr := func(r ui.Rect) (px, py float32, inside bool) {
@@ -2030,9 +2085,13 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 	chipTargetH := float32(math.Round(float64(opts.FontSize + 5*scale)))
 	bandH := float32(math.Round(float64(opts.FontSize * 1.32)))
 
-	if len(opts.CodeRanges) > 0 || len(opts.Bands) > 0 {
+	if opts.LiveState != nil || len(opts.CodeRanges) > 0 || len(opts.Bands) > 0 {
 		target.Draw(func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 {
+				return
+			}
+			bands, selRange, caretPos, _, caretCodeEdge, _ := resolveLiveDecor(opts)
+			if len(opts.CodeRanges) == 0 && len(bands) == 0 {
 				return
 			}
 			lay := layFn(r.W)
@@ -2042,8 +2101,8 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 			if len(opts.CodeRanges) > 0 {
 				px, py, inside := resolvePtr(r)
 				lines := lay.Lines()
-				hasSel := opts.SelRange[1] > opts.SelRange[0]
-				selLo, selHi := opts.SelRange[0], opts.SelRange[1]
+				hasSel := selRange[1] > selRange[0]
+				selLo, selHi := selRange[0], selRange[1]
 				for _, cr := range opts.CodeRanges {
 					if cr.End <= cr.Start {
 						continue
@@ -2056,14 +2115,14 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 						continue
 					}
 					caretInCode := false
-					if !hasSel && opts.CaretPos >= 0 {
+					if !hasSel && caretPos >= 0 {
 						switch {
-						case opts.CaretPos > cr.Start && opts.CaretPos < cr.End:
+						case caretPos > cr.Start && caretPos < cr.End:
 							caretInCode = true
-						case opts.CaretPos == cr.Start:
-							caretInCode = opts.CaretCodeEdge == RichCodeEdgeInsideStart
-						case opts.CaretPos == cr.End:
-							caretInCode = opts.CaretCodeEdge != RichCodeEdgeAfter
+						case caretPos == cr.Start:
+							caretInCode = caretCodeEdge == RichCodeEdgeInsideStart
+						case caretPos == cr.End:
+							caretInCode = caretCodeEdge != RichCodeEdgeAfter
 						}
 					}
 					isEdit := (hasSel && selLo < cr.End && cr.Start < selHi) || caretInCode
@@ -2095,7 +2154,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 					}
 				}
 			}
-			for _, bd := range opts.Bands {
+			for _, bd := range bands {
 				if bd.End <= bd.Start {
 					continue
 				}
@@ -2125,7 +2184,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 		})
 	}
 
-	needOver := len(opts.Links) > 0 || opts.CaretPos >= 0
+	needOver := opts.LiveState != nil || len(opts.Links) > 0 || opts.CaretPos >= 0
 	if !needOver && len(opts.OpaqueRanges) > 0 {
 		for _, bd := range opts.Bands {
 			if bd.TintOver && bd.Fill.A > 0 && bd.End > bd.Start {
@@ -2142,6 +2201,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 		if r.W <= 0 {
 			return
 		}
+		bands, _, caretPos, caretAff, caretCodeEdge, caretBlinkEpoch := resolveLiveDecor(opts)
 		lay := layFn(r.W)
 		if lay == nil {
 			return
@@ -2150,7 +2210,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 		lines := lay.Lines()
 
 		if len(opts.OpaqueRanges) > 0 {
-			for _, bd := range opts.Bands {
+			for _, bd := range bands {
 				if !bd.TintOver || bd.Fill.A == 0 || bd.End <= bd.Start {
 					continue
 				}
@@ -2191,7 +2251,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 				continue
 			}
 			rects := RichLinkRects(lay, text, lr)
-			show := !lr.ModifierOnly && opts.CaretPos >= 0 && opts.CaretPos >= lr.Start && opts.CaretPos <= lr.End
+			show := !lr.ModifierOnly && caretPos >= 0 && caretPos >= lr.Start && caretPos <= lr.End
 			if !show && inside && r.W > 0 {
 				for _, sr := range rects {
 					if px >= sr.X && px <= sr.X+sr.W && py >= sr.Y && py <= sr.Y+sr.H {
@@ -2216,11 +2276,11 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 		}
 
 		caretAlpha := opts.CaretAlpha
-		if !opts.CaretBlinkEpoch.IsZero() {
-			caretAlpha, _ = caretBlinkAlpha(float64(p.Now().Sub(opts.CaretBlinkEpoch).Milliseconds()))
+		if !caretBlinkEpoch.IsZero() {
+			caretAlpha, _ = caretBlinkAlpha(float64(p.Now().Sub(caretBlinkEpoch).Milliseconds()))
 		}
-		if opts.CaretPos >= 0 && caretAlpha > 0 {
-			cr := lay.CaretAt(ui.TextCaretPosition{Index: opts.CaretPos, Affinity: opts.CaretAff})
+		if caretPos >= 0 && caretAlpha > 0 {
+			cr := lay.CaretAt(ui.TextCaretPosition{Index: caretPos, Affinity: caretAff})
 			h := float32(math.Round(float64(opts.FontSize * 1.125)))
 			caretYForMid := func(midY, fallbackY, fallbackH float32) float32 {
 				y := fallbackY + (fallbackH-h)*0.5
@@ -2244,18 +2304,18 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 			caretLine := lineIdxForMid(cr.Y + cr.H*0.5)
 			caretY := caretYForMid(cr.Y+cr.H*0.5, cr.Y, cr.H)
 			caretX := cr.X - 1
-			if opts.CaretPos > 0 && cr.X > 1 {
+			if caretPos > 0 && cr.X > 1 {
 				caretX = cr.X - 0.5
 			}
 			for _, codeRange := range opts.CodeRanges {
 				if codeRange.End <= codeRange.Start {
 					continue
 				}
-				if opts.CaretPos == codeRange.End {
+				if caretPos == codeRange.End {
 					if rects := resolveCodeChipRects(lay, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
 						last := rects[len(rects)-1]
 						if caretLine < 0 || lineIdxForMid(last.Y+last.H*0.5) == caretLine {
-							if opts.CaretCodeEdge == RichCodeEdgeAfter {
+							if caretCodeEdge == RichCodeEdgeAfter {
 								caretX = last.X + last.W + 0.5
 							} else {
 								caretX = last.X + last.W - codeRange.PadX - 0.5
@@ -2265,11 +2325,11 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 					}
 					break
 				}
-				if opts.CaretPos == codeRange.Start {
+				if caretPos == codeRange.Start {
 					if rects := resolveCodeChipRects(lay, lines, text, opts.FontSize, codeRange); len(rects) > 0 {
 						first := rects[0]
 						if caretLine < 0 || lineIdxForMid(first.Y+first.H*0.5) == caretLine {
-							if opts.CaretCodeEdge == RichCodeEdgeInsideStart {
+							if caretCodeEdge == RichCodeEdgeInsideStart {
 								caretX = first.X + codeRange.PadX - 1
 							} else {
 								caretX = first.X - 2.5
@@ -2394,8 +2454,23 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 		}
 		return false
 	})
+	var rtEl ui.Element
+	repaintInput := func() {
+		if rtEl.Valid() {
+			rtEl.Repaint()
+		}
+		if box.Valid() {
+			box.Repaint()
+		}
+	}
 	box.OnPointer(func(ev ui.PointerEvent) {
-		st.handlePointerEvent(ev, box)
+		st.handlePointerEvent(ev, repaintInput)
+	})
+	box.OnFocusLeave(func() {
+		st.CancelDrag()
+	})
+	ui.OnCleanup(func() {
+		st.CancelDrag()
 	})
 	buildContextMenu := func(m *ui.Menu) {
 		if !opts.ReadOnly {
@@ -2422,24 +2497,13 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 	bands := opts.Bands
 	selRange := opts.SelRange
 	lo, hi := st.OrderedSelection()
-	if !opts.SuppressSelection && !st.Composing() && hi > lo {
-		selRange = [2]int{lo, hi}
-		bands = append(bands[:len(bands):len(bands)], RichBand{
-			Start:        lo,
-			End:          hi,
-			Fill:         opts.SelectionBG,
-			Radius:       theme.RadiusXS,
-			PadX:         3,
-			FullLineBand: true,
-			TintOver:     true,
-		})
-	}
 
 	caretPos := -1
-	var caretAlpha float32
+	var caretAlpha float32 = 1
 	var caretBlinkEpoch time.Time
 	isFocused := box.Focused() || opts.FocusPending
-	if !opts.ReadOnly && !opts.HideCaret && !opts.SuppressSelection && (lo == hi || st.Composing()) && isFocused && winActive {
+	caretEnabled := !opts.ReadOnly && !opts.HideCaret && isFocused && winActive
+	if caretEnabled && !opts.SuppressSelection && (lo == hi || st.Composing()) {
 		now := c.Now()
 		visCaret := st.caret
 		if st.compose != "" {
@@ -2451,7 +2515,6 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 			st.blinkEpoch = now
 		}
 		caretPos = visCaret
-		caretAlpha = 1
 		caretBlinkEpoch = st.blinkEpoch
 	}
 
@@ -2480,28 +2543,33 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 		} else {
 			rt = ui.Spans(dispSpans).Key("rt").PreserveSpaces().Style(rtAttrs...).AccessHidden(true)
 		}
+		rtEl = rt
 		DrawRichDecorations(rt, st.displayText, st.ensureLayout, RichDecorOptions{
-			FontSize:        opts.FontSize,
-			Spans:           dispSpans,
-			Bands:           bands,
-			Links:           opts.Links,
-			CodeRanges:      codeRanges,
-			CodeBG:          opts.CodeBG,
-			CodeHoverBG:     opts.CodeHoverBG,
-			CodeEditBG:      opts.CodeEditBG,
-			SelRange:        selRange,
-			OpaqueRanges:    opts.OpaqueRanges,
-			LinkColor:       opts.LinkColor,
-			CaretPos:        caretPos,
-			CaretAff:        st.affinity,
-			CaretCodeEdge:   st.codeEdge,
-			CaretColor:      opts.CaretColor,
-			CaretAlpha:      caretAlpha,
-			CaretBlinkEpoch: caretBlinkEpoch,
-			HasChipBG:       opts.HasChipBG,
-			LocalPointer:    localPtr,
-			HasLocalPointer: hasLocalPtr,
-			CmdActive:       cmdActive,
+			FontSize:              opts.FontSize,
+			Spans:                 dispSpans,
+			Bands:                 bands,
+			Links:                 opts.Links,
+			CodeRanges:            codeRanges,
+			CodeBG:                opts.CodeBG,
+			CodeHoverBG:           opts.CodeHoverBG,
+			CodeEditBG:            opts.CodeEditBG,
+			SelRange:              selRange,
+			OpaqueRanges:          opts.OpaqueRanges,
+			LinkColor:             opts.LinkColor,
+			CaretPos:              caretPos,
+			CaretAff:              st.affinity,
+			CaretCodeEdge:         st.codeEdge,
+			CaretColor:            opts.CaretColor,
+			CaretAlpha:            caretAlpha,
+			CaretBlinkEpoch:       caretBlinkEpoch,
+			HasChipBG:             opts.HasChipBG,
+			LocalPointer:          localPtr,
+			HasLocalPointer:       hasLocalPtr,
+			CmdActive:             cmdActive,
+			LiveState:             st,
+			LiveSelectionBG:       opts.SelectionBG,
+			LiveSuppressSelection: opts.SuppressSelection,
+			LiveCaretEnabled:      caretEnabled,
 		})
 		if caretPos >= 0 && !caretBlinkEpoch.IsZero() && c != nil {
 			epoch := caretBlinkEpoch

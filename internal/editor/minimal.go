@@ -81,12 +81,21 @@ func (s *Session) DismissTransientOverlay() bool {
 		return true
 	}
 	if s.hasNonEmptySelection() {
-		s.selAnchor = s.selHead
-		s.focusedBlock = s.selHead.Block
-		s.syncCollapsedTableCellFocus(s.selHead)
+		_, b := s.orderedSelection()
+		s.clearRichInputSelections()
+		s.mouseMode = mouseSelNone
+		s.mouseOriginBlock = -1
+		s.mouseDragged = false
+		s.selAnchor = b
+		s.selHead = b
+		s.focusedBlock = b.Block
+		s.syncCollapsedTableCellFocus(b)
 		s.multiSelFocusPending = s.needsDetachedSelectionFocus()
 		s.focusPending = !s.multiSelFocusPending
 		s.selSyncPending = !s.multiSelFocusPending
+		return true
+	}
+	if s.clearRichInputSelections() {
 		return true
 	}
 	return false

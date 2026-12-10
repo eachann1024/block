@@ -3588,6 +3588,7 @@ func (w *Workspace) RequestRedraw() {
 	w.mu.RUnlock()
 	if winCtx != nil {
 		blockui.InvalidateContext(winCtx)
+		return
 	}
 	if win != nil {
 		win.Invalidate()
@@ -8077,9 +8078,7 @@ func (w *Workspace) renderFrame() {
 func (w *Workspace) renderWorkspaceChrome() {
 	c := ui.Current()
 	pal := theme.Ocean()
-	uiTheme := pal.ToUITheme("")
-	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
-	c.SetTheme(&uiTheme)
+	blockui.ApplyWindowTheme(c, "chrome", pal)
 	c.SetMenuPresentation(ui.PopoverMenus)
 	blockui.BeginCornerDocks()
 
@@ -8940,10 +8939,8 @@ func (w *Workspace) renderWorkspaceChrome() {
 								theme.WithSurface("paper", func() {
 									paperPal := theme.Ocean()
 									paperEdgeBG = paperPal.Paper
-									paperTheme := paperPal.ToUITheme("")
-									paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
-									c.SetTheme(&paperTheme)
-									mainCol := ui.Column().Key("stage-workspace").Style(style.Grow(1), style.MinWidth(minMainW), style.Height(style.Fill), style.Background(paperPal.Paper), blockui.SurfaceStageTransition())
+									paperTheme := blockui.CachedUITheme("paper", paperPal)
+									mainCol := ui.Themed(paperTheme).Key("stage-workspace").Style(style.Grow(1), style.MinWidth(minMainW), style.Height(style.Fill), style.Background(paperPal.Paper))
 									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab)
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
@@ -9098,7 +9095,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 										renderPluginStatusStrip(w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
 									})
 									editorPaneRect = mainCol.Bounds()
-									c.SetTheme(&uiTheme)
 								})
 
 								if glassShell {

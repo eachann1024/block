@@ -187,6 +187,7 @@ type Manager struct {
 	shortcutConflictNotice string
 	fontPickerOpen         string
 	fontTriggerRects       map[string]ui.Rect
+	fontTriggerSigs        map[string]*ui.Signal[ui.Rect]
 	fontQuery              string
 	fontCursor             int
 	fontScrollToCursor     bool
@@ -1947,14 +1948,19 @@ func (m *Manager) fontPickerTrigger(id, role, label string, isDefault bool) {
 		}
 	}
 	internalui.TactileCard(btn, false, false, open, false)
+	cUI := ui.Current()
+	triggerSig := m.fontTriggerSignal(role)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if m.fontTriggerRects == nil {
 			m.fontTriggerRects = make(map[string]ui.Rect)
 		}
-		if open && m.fontTriggerRects[role] != r {
-			m.requestRedraw()
+		prev := m.fontTriggerRects[role]
+		if internalui.RectMoved(prev, r, 0.5) {
+			m.fontTriggerRects[role] = r
+			if open {
+				internalui.PostSignalSet(cUI, triggerSig, r)
+			}
 		}
-		m.fontTriggerRects[role] = r
 	})
 	btn.Children(func() {
 		if isDefault {
@@ -1999,6 +2005,18 @@ type fontPickerCache struct {
 	filteredQuery      string
 	filteredCatalogGen uint64
 	filtered           []ui.FontFamily
+}
+
+func (m *Manager) fontTriggerSignal(role string) *ui.Signal[ui.Rect] {
+	if m.fontTriggerSigs == nil {
+		m.fontTriggerSigs = make(map[string]*ui.Signal[ui.Rect])
+	}
+	sig, ok := m.fontTriggerSigs[role]
+	if !ok {
+		sig = ui.NewSignal(m.fontTriggerRects[role])
+		m.fontTriggerSigs[role] = sig
+	}
+	return sig
 }
 
 func (m *Manager) openFontPicker(role string) {
@@ -2341,7 +2359,11 @@ func (m *Manager) renderFontPickerOverlay() {
 		winH = 760
 	}
 
+	triggerSig := m.fontTriggerSignal(role)
 	anchor := m.fontTriggerRects[role]
+	if anchor.W <= 0 || anchor.H <= 0 {
+		anchor = triggerSig.Peek()
+	}
 	if anchor.W <= 0 || anchor.H <= 0 {
 		return
 	}
@@ -2380,6 +2402,18 @@ func (m *Manager) renderFontPickerOverlay() {
 			style.Padding(theme.Space6),
 			style.Gap(theme.Space4),
 			style.Overflow(style.Clip),
+			style.Dynamic(func() style.Attr {
+				a := triggerSig.Get()
+				if a.W <= 0 || a.H <= 0 {
+					return style.Attr{}
+				}
+				sp := internalui.PlaceBelow(a).WithAlignX(internalui.AlignX{Kind: internalui.AlignRight}).
+					WithGap(6).WithMargin(8).WithReserveHeight(304)
+				mh := internalui.MaxHeightForSpec(sp, winW, winH, 304)
+				ph := min(listH+54, mh)
+				p := internalui.ResolvePlacement(sp, popW, ph, winW, winH)
+				return style.Of(style.Left(p.X), style.Top(p.Y), style.MaxHeight(mh))
+			}),
 		},
 		OnClose: closeFontPicker,
 	}, func(panel ui.Element) {

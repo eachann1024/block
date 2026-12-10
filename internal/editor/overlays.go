@@ -920,12 +920,32 @@ func (s *Session) renderSelectionToolbar() {
 			}
 		}
 		pl := appUi.ResolvePlacement(spec, estW, barH, winW, winH)
-		tbGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Height: barH, Placement: pl}
+		tbGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: estW, Height: barH, Placement: pl}
 		appUi.PersistentOverlay("selection-toolbar", tbGeom, nil, func(slot *appUi.OverlaySlot) {
 			bar := appUi.ApplyPlacementMotion(
 				ui.Row().Key("selection-toolbar").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 					g := slot.Geom()
-					return style.Of(style.Left(g.X), style.Top(g.Y), style.Height(g.Height))
+					_ = s.overlayAnchorSignal().Get()
+					_ = s.bodyScrollState().Y()
+					x, y := g.X, g.Y
+					if s.IsSelectionToolbarOpen() {
+						curVP, curW, curH := s.overlayViewport()
+						if sr, wholeTbl, vis := s.selectionAnchorRect(curVP); vis {
+							al := appUi.AlignPinLeft
+							if wholeTbl {
+								al = appUi.AlignCenter
+							}
+							curEstW := g.Width
+							if curEstW <= 0 {
+								curEstW = estW
+							}
+							sp := appUi.PlaceAbove(sr).WithViewport(curVP).
+								WithAlignX(appUi.AlignX{Kind: al}).WithGap(appUi.MenuPx(8)).WithMargin(appUi.MenuPx(8))
+							p := appUi.ResolvePlacement(sp, curEstW, g.Height, curW, curH)
+							x, y = p.X, p.Y
+						}
+					}
+					return style.Of(style.Left(x), style.Top(y), style.Height(g.Height))
 				}), style.Padding(0, padX, 0, padX), style.Gap(space2), style.Align(style.Center)),
 				slot.GeomPeek().Placement,
 			)
@@ -1797,7 +1817,7 @@ func (s *Session) renderCalloutMenuOverlay() {
 	estH := min(rawH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	calloutGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	calloutGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, Height: estH, MaxHeight: maxH, Placement: pl}
 	closeCallout := func() {
 		s.calloutMenuBlock = 0
 		appUi.Invalidate()
@@ -1805,7 +1825,28 @@ func (s *Session) renderCalloutMenuOverlay() {
 	appUi.PersistentOverlay("callout-kind-menu", calloutGeom, closeCallout, func(slot *appUi.OverlaySlot) {
 		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("callout-kind-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 			g := slot.Geom()
-			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+			_ = s.overlayAnchorSignal().Get()
+			_ = s.bodyScrollState().Y()
+			x, y, mh := g.X, g.Y, g.MaxHeight
+			if bid := s.calloutMenuBlock; bid != 0 {
+				tr, ok := s.overlayBtnBounds(fmt.Sprintf("callout-icon-%d", bid))
+				if !ok {
+					tr = s.blockRectValue(bid)
+				}
+				if tr.W > 0 {
+					curVP, curW, curH := s.overlayViewport()
+					mgn := appUi.MenuPx(theme.Space8)
+					sp := appUi.PlaceBelow(tr).WithViewport(curVP).WithGap(appUi.MenuPx(4)).WithMargin(mgn)
+					mh = appUi.MaxHeightForSpec(sp, curW, curH, clampOverlayExtent(appUi.MenuPx(304), curVP.H, mgn))
+					eh := min(g.Height, mh)
+					if eh <= 0 {
+						eh = mh
+					}
+					p := appUi.ResolvePlacement(sp, g.Width, eh, curW, curH)
+					x, y = p.X, p.Y
+				}
+			}
+			return style.Of(style.Left(x), style.Top(y), style.Width(g.Width), style.MaxHeight(mh))
 		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement)
 		s.recordOverlayPanel("callout-kind-menu", shell)
 		shell.OnPressOutside(slot.Close)
@@ -1955,7 +1996,7 @@ func (s *Session) renderBlockMenuOverlay() {
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	bmGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	bmGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, Height: estH, MaxHeight: maxH, Placement: pl}
 	closeBlockMenu := func() {
 		s.blockMenu = nil
 		appUi.Invalidate()
@@ -1965,7 +2006,44 @@ func (s *Session) renderBlockMenuOverlay() {
 	appUi.PersistentOverlay("block-menu", bmGeom, closeBlockMenu, func(slot *appUi.OverlaySlot) {
 		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("block-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 			g := slot.Geom()
-			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+			_ = s.overlayAnchorSignal().Get()
+			_ = s.bodyScrollState().Y()
+			x, y, mh := g.X, g.Y, g.MaxHeight
+			if bm := s.blockMenu; bm != nil && bm.BlockIdx >= 0 && bm.BlockIdx < len(s.doc.Blocks) {
+				bid := s.doc.Blocks[bm.BlockIdx].ID
+				var tr ui.Rect
+				if bm.Mode == menuHandle {
+					if gr, ok := s.overlayBtnBounds(fmt.Sprintf("block-grip-%d", bid)); ok {
+						tr = gr
+					}
+				}
+				if tr.W <= 0 {
+					if br, ok := s.blockTextRect(bid); ok && br.W > 0 {
+						tr = br
+					} else if r, ok := s.blockRect(bid); ok && r.W > 0 {
+						tr = ui.Rect{
+							X: r.X + s.leftContentGutter(),
+							Y: r.Y,
+							W: max(r.W-s.leftContentGutter()-s.rightContentInset(), 120),
+							H: r.H,
+						}
+					}
+				}
+				if tr.W > 0 {
+					curVP, curW, curH := s.overlayViewport()
+					mgn := appUi.MenuPx(theme.Space8)
+					cH := clampOverlayExtent(appUi.MenuPx(304), curVP.H, mgn)
+					sp := appUi.PlaceBelow(tr).WithViewport(curVP).WithGap(appUi.MenuPx(4)).WithMargin(mgn).WithReserveHeight(cH)
+					mh = appUi.MaxHeightForSpec(sp, curW, curH, cH)
+					eh := min(g.Height, mh)
+					if eh <= 0 {
+						eh = mh
+					}
+					p := appUi.ResolvePlacement(sp, g.Width, eh, curW, curH)
+					x, y = p.X, p.Y
+				}
+			}
+			return style.Of(style.Left(x), style.Top(y), style.Width(g.Width), style.MaxHeight(mh))
 		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement)
 		if bmAutoFocus {
 			shell.Focusable().FocusRing(false).AutoFocus()
@@ -3175,53 +3253,88 @@ func (s *Session) renderAnnotationRail() {
 	}
 	s.setAnnotExtraBottom(extra)
 
+	annotSig := s.annotRailSignal()
+	bodyScroll := s.bodyScrollState()
 	appUi.PersistentOverlayContent("annotation-rail", func() {
-		rail := ui.Box().Key("annotation-rail").Style(style.Position(style.Absolute), style.Left(frame.railLeft), style.Top(railTop), style.Width(frame.railWidth), style.Height(railHeight), style.Overflow(style.Clip)).PassThrough(true)
-		rail.Children(func() {
-			bottom := float32(-math.MaxFloat32)
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			for _, row := range rows {
-				ann := row.ann
-				top := max(row.targetY, bottom+row.gap)
-				bottom = top + row.height
-				if bottom <= 0 || top >= railHeight {
-					if ann.ID == s.editingAnnotID {
-						s.editingFocusPending = true
-					}
+		ui.Dynamic(func() {
+			_ = annotSig.Get()
+			_ = bodyScroll.Y()
+			cUI := ui.Current()
+			curRailTop := s.editorRect.Y
+			curRailHeight := s.editorRect.H
+			if curRailHeight <= 0 {
+				curRailHeight = s.viewportHeight - curRailTop
+			}
+			curRows := make([]railEntry, 0, len(frame.right))
+			for _, anchored := range frame.right {
+				ann := anchored.ann
+				idx := s.blockIndexByID(anchored.blockID)
+				if idx < 0 {
 					continue
 				}
+				targetY := s.canvasTopPad() - bodyScroll.Y()
+				if r, ok := s.blockRect(anchored.blockID); ok {
+					targetY = r.Y - curRailTop
+					if prev := s.prevVisibleBlock(idx); prev != nil {
+						targetY += s.blockGap(prev, &s.doc.Blocks[idx])
+					}
+				}
+				h, g := s.estimateAnnotationRowMetrics(ann, s.editingAnnotID == ann.ID)
+				if mh := s.annotRowHeights[ann.ID]; mh > 0 {
+					h = mh
+				}
+				curRows = append(curRows, railEntry{ann: ann, targetY: targetY, height: h, gap: g})
+			}
+			slices.SortStableFunc(curRows, func(a, b railEntry) int {
+				return cmp.Compare(a.targetY, b.targetY)
+			})
+			rail := ui.Box().Key("annotation-rail").Style(style.Position(style.Absolute), style.Left(frame.railLeft), style.Top(curRailTop), style.Width(frame.railWidth), style.Height(curRailHeight), style.Overflow(style.Clip)).PassThrough(true)
+			rail.Children(func() {
+				bottom := float32(-math.MaxFloat32)
+				for _, row := range curRows {
+					ann := row.ann
+					top := max(row.targetY, bottom+row.gap)
+					bottom = top + row.height
+					if bottom <= 0 || top >= curRailHeight {
+						if ann.ID == s.editingAnnotID {
+							s.editingFocusPending = true
+						}
+						continue
+					}
 
-				slot := ui.Column().Key("annotation-wrap-"+ann.ID).Style(style.Position(style.Absolute), style.Top(top), style.Left(0), style.Width(frame.railWidth), style.Align(style.Start), style.Gap(theme.Space4)).
-					OnScroll(s.forwardRailScroll)
-				slot.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					if r.H > 0 {
-						if s.annotRowHeights == nil {
-							s.annotRowHeights = make(map[string]float32)
-						}
-						if prev, ok := s.annotRowHeights[ann.ID]; !ok || math.Abs(float64(prev-r.H)) > 1 {
-							s.annotRowHeights[ann.ID] = r.H
-							appUi.Invalidate()
-						}
-					}
-				})
-				slot.Children(func() {
-					if !isReactionOnlyAnnotation(ann) {
-						s.renderAnnotationItem(ann, frame.railWidth)
-					}
-					if len(ann.Reactions) > 0 {
-						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
-							for rIdx, em := range ann.Reactions {
-								s.renderReactionPill(fmt.Sprintf("reaction-pill-%s-%d", ann.ID, rIdx), ann, em)
+					slot := ui.Column().Key("annotation-wrap-"+ann.ID).Style(style.Position(style.Absolute), style.Top(top), style.Left(0), style.Width(frame.railWidth), style.Align(style.Start), style.Gap(theme.Space4)).
+						OnScroll(s.forwardRailScroll)
+					annID := ann.ID
+					slot.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+						if r.H > 0 {
+							if s.annotRowHeights == nil {
+								s.annotRowHeights = make(map[string]float32)
 							}
-						})
-					}
-				})
+							if prev, ok := s.annotRowHeights[annID]; !ok || math.Abs(float64(prev-r.H)) > 1 {
+								s.annotRowHeights[annID] = r.H
+								s.bumpAnnotRail(cUI)
+							}
+						}
+					})
+					slot.Children(func() {
+						if !isReactionOnlyAnnotation(ann) {
+							s.renderAnnotationItem(ann, frame.railWidth)
+						}
+						if len(ann.Reactions) > 0 {
+							ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
+								for rIdx, em := range ann.Reactions {
+									s.renderReactionPill(fmt.Sprintf("reaction-pill-%s-%d", ann.ID, rIdx), ann, em)
+								}
+							})
+						}
+					})
+				}
+			})
+			if rail.FocusWithin() && !s.frameTabChildFocused {
+				rail.OnShortcut(0, ui.KeyTab, func() {})
+				rail.OnShortcut(ui.Shift, ui.KeyTab, func() {})
 			}
 		})
-		if rail.FocusWithin() && !s.frameTabChildFocused {
-			rail.OnShortcut(0, ui.KeyTab, func() {})
-			rail.OnShortcut(ui.Shift, ui.KeyTab, func() {})
-		}
 	})
 }
 

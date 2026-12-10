@@ -43,9 +43,10 @@ func IsAppQuitting() bool {
 
 const (
 	quickSlotCount      = 5
-	quickHotkeyDebounce = 180 * time.Millisecond
+	quickHotkeyDebounce = 70 * time.Millisecond
 	quickNoticeTTL      = 3 * time.Second
 	quickBoundsDebounce = 250 * time.Millisecond
+	quickMetaDebounce   = 300 * time.Millisecond
 	quickDefaultWidth   = 440
 	quickDefaultHeight  = 520
 	quickMinWidth       = 380
@@ -264,7 +265,10 @@ type QuickNoteController struct {
 
 	mu                 sync.Mutex
 	diskMu             sync.Mutex
+	persistOnce        sync.Once
+	persistCh          chan func()
 	writeSeq           [quickSlotCount]atomic.Uint64
+	metaSeq            atomic.Uint64
 	win                *mygo.Window
 	ctx                *ui.Context
 	visible            bool
@@ -273,8 +277,10 @@ type QuickNoteController struct {
 	slots              [quickSlotCount]string
 	slotDisk           [quickSlotCount]string
 	slotDiskKnown      [quickSlotCount]bool
+	slotFileEnsured    [quickSlotCount]bool
 	names              [quickSlotCount]string
 	metaDirty          bool
+	metaTimer          *time.Timer
 	sessions           [quickSlotCount]*editor.Session
 	sessHost           *quickSessionHost
 	renaming           bool
@@ -295,6 +301,7 @@ type QuickNoteController struct {
 	noticeSeq          uint64
 	noticeTimer        *time.Timer
 	savedBounds        *model.SavedWindowBounds
+	boundsDirty        bool
 	boundsTimer        *time.Timer
 	syncTimer          *time.Timer
 	saveFlashAt        time.Time
@@ -484,17 +491,65 @@ func (q *QuickNoteController) slotFilePath(slot int) string {
 	return filepath.Join(dir, fmt.Sprintf("slot-%d.md", slot+1))
 }
 
+func (q *QuickNoteController) enqueuePersist(fn func()) {
+	if fn == nil {
+		return
+	}
+	q.persistOnce.Do(func() {
+		q.persistCh = make(chan func(), 64)
+		go func() {
+			for task := range q.persistCh {
+				task()
+			}
+		}()
+	})
+	select {
+	case q.persistCh <- fn:
+	default:
+		go fn()
+	}
+}
+
 func (q *QuickNoteController) ensureSlotFileLocked(slot int) {
+	if slot < 0 || slot >= quickSlotCount || q.slotFileEnsured[slot] {
+		return
+	}
 	p := q.slotFilePath(slot)
 	if p == "" {
 		return
 	}
-	_ = os.MkdirAll(filepath.Dir(p), 0o755)
-	if f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
-		_ = f.Close()
-		q.slotDisk[slot] = ""
-		q.slotDiskKnown[slot] = true
+	q.slotFileEnsured[slot] = true
+	if q.win == nil {
+		q.diskMu.Lock()
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		if f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+			_ = f.Close()
+			if !q.slotDiskKnown[slot] {
+				q.slotDisk[slot] = ""
+				q.slotDiskKnown[slot] = true
+			}
+		}
+		q.diskMu.Unlock()
+		return
 	}
+	q.enqueuePersist(func() {
+		q.diskMu.Lock()
+		_ = os.MkdirAll(filepath.Dir(p), 0o755)
+		created := false
+		if f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644); err == nil {
+			_ = f.Close()
+			created = true
+		}
+		q.diskMu.Unlock()
+		if created {
+			q.mu.Lock()
+			if !q.slotDiskKnown[slot] {
+				q.slotDisk[slot] = ""
+				q.slotDiskKnown[slot] = true
+			}
+			q.mu.Unlock()
+		}
+	})
 }
 
 func (q *QuickNoteController) loadFromDisk() {
@@ -528,31 +583,155 @@ func (q *QuickNoteController) loadFromDisk() {
 			q.slots[i] = string(b)
 			q.slotDisk[i] = q.slots[i]
 			q.slotDiskKnown[i] = true
+			q.slotFileEnsured[i] = true
 		}
 	}
 	q.ensureSlotFileLocked(q.activeSlot)
 }
 
+func (q *QuickNoteController) writeMetaSnapshot(dir string, meta quickMeta, seq uint64) bool {
+	if dir == "" {
+		return false
+	}
+	q.diskMu.Lock()
+	defer q.diskMu.Unlock()
+	if seq != 0 && q.metaSeq.Load() != seq {
+		return false
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return false
+	}
+	b, err := json.MarshalIndent(meta, "", "  ")
+	if err != nil {
+		return false
+	}
+	target := filepath.Join(dir, "names.json")
+	return files.WriteFileAtomic(target, b, 0o644) == nil
+}
+
 func (q *QuickNoteController) saveMetaLocked() {
+	if q.metaTimer != nil {
+		q.metaTimer.Stop()
+		q.metaTimer = nil
+	}
 	dir := q.quickDir()
 	if dir == "" {
 		return
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	meta := quickMeta{
+		Names:  append([]string(nil), q.names[:]...),
+		Active: q.activeSlot,
+	}
+	seq := q.metaSeq.Add(1)
+	if q.writeMetaSnapshot(dir, meta, seq) {
+		q.metaDirty = false
+	}
+}
+
+func (q *QuickNoteController) enqueueMetaSaveNowLocked() {
+	if q.metaTimer != nil {
+		q.metaTimer.Stop()
+		q.metaTimer = nil
+	}
+	if !q.metaDirty {
+		return
+	}
+	if q.win == nil {
+		q.saveMetaLocked()
+		return
+	}
+	dir := q.quickDir()
+	if dir == "" {
 		return
 	}
 	meta := quickMeta{
-		Names:  q.names[:],
+		Names:  append([]string(nil), q.names[:]...),
 		Active: q.activeSlot,
 	}
-	b, err := json.MarshalIndent(meta, "", "  ")
-	if err != nil {
+	seq := q.metaSeq.Add(1)
+	q.enqueuePersist(func() {
+		if q.writeMetaSnapshot(dir, meta, seq) {
+			q.mu.Lock()
+			if q.metaSeq.Load() == seq {
+				q.metaDirty = false
+			}
+			q.mu.Unlock()
+		}
+	})
+}
+
+func (q *QuickNoteController) scheduleSaveMetaLocked() {
+	q.metaDirty = true
+	if q.win == nil {
+		q.saveMetaLocked()
 		return
 	}
-	target := filepath.Join(dir, "names.json")
-	if files.WriteFileAtomic(target, b, 0o644) == nil {
-		q.metaDirty = false
+	if q.metaTimer != nil {
+		q.metaTimer.Reset(quickMetaDebounce)
+		return
 	}
+	q.metaTimer = time.AfterFunc(quickMetaDebounce, func() {
+		q.mu.Lock()
+		q.metaTimer = nil
+		if q.metaDirty {
+			q.enqueueMetaSaveNowLocked()
+		}
+		q.mu.Unlock()
+	})
+}
+
+func (q *QuickNoteController) enqueueSlotSaveLocked(slot int) {
+	if slot < 0 || slot >= quickSlotCount {
+		return
+	}
+	sess := q.sessions[slot]
+	var revision uint64
+	if sess != nil && sess.Dirty() {
+		q.slots[slot] = q.serializeSessionLocked(slot)
+		revision = sess.DocRev()
+	}
+	content := q.slots[slot]
+	if q.slotDiskKnown[slot] && q.slotDisk[slot] == content {
+		if sess != nil && sess.Dirty() {
+			sess.MarkSaved()
+		}
+		return
+	}
+	if q.win == nil {
+		if err := q.saveSlotLocked(slot); err != nil {
+			q.notice, q.savedFlash = err.Error(), false
+			return
+		}
+		if sess != nil && sess.Dirty() {
+			sess.MarkSaved()
+		}
+		return
+	}
+	path := q.slotFilePath(slot)
+	if path == "" {
+		return
+	}
+	seq := q.writeSeq[slot].Add(1)
+	q.enqueuePersist(func() {
+		err := q.writeSlotFileAsync(slot, path, content, seq)
+		mygo.RunOnMain(func() {
+			q.mu.Lock()
+			defer q.mu.Unlock()
+			if q.writeSeq[slot].Load() != seq {
+				return
+			}
+			if err != nil {
+				q.notice, q.savedFlash = err.Error(), false
+				return
+			}
+			q.slotDisk[slot] = content
+			q.slotDiskKnown[slot] = true
+			q.slotFileEnsured[slot] = true
+			if q.sessions[slot] == sess && sess != nil && revision != 0 {
+				sess.MarkSavedIfUnchanged(revision, content)
+			}
+		})
+	})
 }
 
 func (q *QuickNoteController) saveSlotLocked(slot int) error {
@@ -570,6 +749,7 @@ func (q *QuickNoteController) saveSlotLocked(slot int) error {
 	if err == nil {
 		q.slotDisk[slot] = q.slots[slot]
 		q.slotDiskKnown[slot] = true
+		q.slotFileEnsured[slot] = true
 	}
 	return err
 }
@@ -777,14 +957,20 @@ func (q *QuickNoteController) currentSavedBounds() *model.SavedWindowBounds {
 	return nil
 }
 
-func (q *QuickNoteController) resolveBounds() (mygo.Rectangle, bool) {
+func (q *QuickNoteController) resolveBoundsWithDisplays(displays []mygo.Display) (mygo.Rectangle, bool) {
 	saved := q.currentSavedBounds()
 	if !mygo.App.IsReady() {
 		return resolveQuickWindowBoundsFromDisplays(saved, nil, nil)
 	}
-	displays := mygo.Screen.Displays()
 	pt := mygo.Screen.CursorScreenPoint()
 	return resolveQuickWindowBoundsFromDisplays(saved, displays, &pt)
+}
+
+func (q *QuickNoteController) resolveBounds() (mygo.Rectangle, bool) {
+	if !mygo.App.IsReady() {
+		return q.resolveBoundsWithDisplays(nil)
+	}
+	return q.resolveBoundsWithDisplays(mygo.Screen.Displays())
 }
 
 func quickBoundsEqual(a, b *model.SavedWindowBounds) bool {
@@ -807,6 +993,7 @@ func (q *QuickNoteController) persistBoundsNow(win *mygo.Window) {
 		return
 	}
 	q.mu.Lock()
+	q.boundsDirty = false
 	prev := q.savedBounds
 	getBounds := q.GetQuickBounds
 	if prev == nil && getBounds != nil {
@@ -835,6 +1022,7 @@ func (q *QuickNoteController) scheduleSaveBounds() {
 		q.mu.Unlock()
 		return
 	}
+	q.boundsDirty = true
 	if q.boundsTimer != nil {
 		q.boundsTimer.Reset(quickBoundsDebounce)
 		q.mu.Unlock()
@@ -896,15 +1084,15 @@ func (q *QuickNoteController) AttachDesktop() {
 			win.SetBounds(rect)
 		}
 		keepWindowOnAppHide(win)
+		EnsureWindowSurfaceFocus(win)
 		win.OnFocus(func() {
+			EnsureWindowSurfaceFocus(win)
 			q.mu.Lock()
 			sess := q.sessions[q.activeSlot]
 			q.mu.Unlock()
 			if sess != nil {
 				sess.EnsureEditorFocus()
 			}
-			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-			win.Invalidate()
 		})
 		win.OnMove(func() { q.scheduleSaveBounds() })
 		win.OnResize(func() { q.scheduleSaveBounds() })
@@ -935,7 +1123,11 @@ func (q *QuickNoteController) AttachDesktop() {
 		q.mu.Unlock()
 		if vis {
 			win.Show()
-			win.Focus()
+			if !win.IsFocused() {
+				win.Focus()
+			}
+			EnsureWindowSurfaceFocus(win)
+			q.invalidateView()
 		}
 	}
 
@@ -1005,14 +1197,21 @@ func (q *QuickNoteController) Show() {
 		sess.EnsureEditorFocus()
 	}
 	if win != nil {
-		rect, hasExplicit := q.resolveBounds()
+		var displays []mygo.Display
+		if mygo.App.IsReady() {
+			displays = mygo.Screen.Displays()
+		}
+		rect, hasExplicit := q.resolveBoundsWithDisplays(displays)
 		cur := win.Bounds()
-		offScreen := mygo.App.IsReady() && !isRectVisibleOnDisplays(cur, mygo.Screen.Displays())
+		offScreen := mygo.App.IsReady() && !isRectVisibleOnDisplays(cur, displays)
 		if offScreen || hasExplicit && (absInt(cur.X-rect.X) > 2 || absInt(cur.Y-rect.Y) > 2 || absInt(cur.Width-rect.Width) > 2 || absInt(cur.Height-rect.Height) > 2) {
 			win.SetBounds(rect)
 		}
 		win.Show()
-		win.Focus()
+		if !win.IsFocused() {
+			win.Focus()
+		}
+		EnsureWindowSurfaceFocus(win)
 	}
 	q.invalidateView()
 }
@@ -1024,10 +1223,11 @@ func absInt(v int) int {
 	return v
 }
 
-// Hide flushes the active slot and hides the Quick Note panel without closing the app.
+// Hide flushes the active slot asynchronously and hides the Quick Note panel without closing the app.
 func (q *QuickNoteController) Hide() {
 	q.mu.Lock()
 	wasVisible := q.visible
+	boundsDirty := q.boundsDirty
 	q.visible = false
 	if q.boundsTimer != nil {
 		q.boundsTimer.Stop()
@@ -1041,16 +1241,16 @@ func (q *QuickNoteController) Hide() {
 	q.mu.Unlock()
 
 	if win != nil {
-		if wasVisible {
+		if wasVisible && boundsDirty {
 			q.persistBoundsNow(win)
 		}
 		win.Hide()
 	}
 
 	q.mu.Lock()
-	q.syncSessionToDiskLocked(q.activeSlot)
+	q.enqueueSlotSaveLocked(q.activeSlot)
 	if q.metaDirty {
-		q.saveMetaLocked()
+		q.enqueueMetaSaveNowLocked()
 	}
 	q.mu.Unlock()
 }
@@ -1065,6 +1265,10 @@ func (q *QuickNoteController) Flush() error {
 	if q.syncTimer != nil {
 		q.syncTimer.Stop()
 		q.syncTimer = nil
+	}
+	if q.metaTimer != nil {
+		q.metaTimer.Stop()
+		q.metaTimer = nil
 	}
 	var saveErr error
 	for i := 0; i < quickSlotCount; i++ {
@@ -1344,16 +1548,14 @@ func (q *QuickNoteController) switchSlotInternal(slot int, invalidate bool) {
 	if q.renaming {
 		trimmed := strings.TrimSpace(q.renameBuf)
 		q.names[q.activeSlot] = trimmed
-		q.metaDirty = true
 		q.renaming = false
 		q.renameBuf = ""
 		q.renameFocusPending = false
-		q.saveMetaLocked()
+		q.scheduleSaveMetaLocked()
 	}
 	if q.activeSlot != slot {
-		q.syncSessionToDiskLocked(q.activeSlot)
+		q.enqueueSlotSaveLocked(q.activeSlot)
 		q.activeSlot = slot
-		q.metaDirty = true
 		q.ensureSlotFileLocked(slot)
 		q.noticeSeq++
 		if q.noticeTimer != nil {
@@ -1363,7 +1565,7 @@ func (q *QuickNoteController) switchSlotInternal(slot int, invalidate bool) {
 		q.notice = ""
 		q.savedFlash = false
 		q.noticeUntil = time.Time{}
-		q.saveMetaLocked()
+		q.scheduleSaveMetaLocked()
 	}
 	sig := q.activeSlotSignalLocked()
 	sess := q.sessions[slot]
@@ -1404,8 +1606,7 @@ func (q *QuickNoteController) commitRename(save bool) {
 	}
 	if save {
 		q.names[q.activeSlot] = strings.TrimSpace(q.renameBuf)
-		q.metaDirty = true
-		q.saveMetaLocked()
+		q.scheduleSaveMetaLocked()
 	}
 	q.renaming = false
 	q.renameBuf = ""
@@ -1807,7 +2008,11 @@ func (q *QuickNoteController) RenderView() {
 	internalui.RenderRoot(ui.Current(), func(c *ui.Context) {
 		q.mu.Lock()
 		q.ctx = c
+		vis := q.visible
 		q.mu.Unlock()
+		if !vis {
+			return
+		}
 		theme.WithSurface("paper", func() {
 			q.renderViewPaper()
 		})
@@ -1815,18 +2020,20 @@ func (q *QuickNoteController) RenderView() {
 }
 
 func (q *QuickNoteController) renderViewPaper() {
-	c := ui.Current()
-	pal := theme.Ocean()
-	qn := pal.QuickNote()
-	uiTheme := pal.ToUITheme("")
-	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
-	c.SetTheme(&uiTheme)
-	c.SetMenuPresentation(ui.PopoverMenus)
-
 	q.mu.Lock()
+	vis := q.visible
 	activeSlot := q.activeSlot
 	sess := q.sessions[activeSlot]
 	q.mu.Unlock()
+	if !vis {
+		return
+	}
+
+	c := ui.Current()
+	pal := theme.Ocean()
+	qn := pal.QuickNote()
+	internalui.ApplyWindowTheme(c, "paper", pal)
+	c.SetMenuPresentation(ui.PopoverMenus)
 
 	if !theme.IsMacOS() {
 		ui.Shortcut(ui.Ctrl, ui.KeyQ, func() {
@@ -1854,7 +2061,7 @@ func (q *QuickNoteController) renderViewPaper() {
 			}
 			if sess != nil && sess.DismissTransientOverlay() {
 				q.syncActiveSlotIfDirty()
-				internalui.Invalidate()
+				q.invalidateView()
 				return
 			}
 			q.Hide()
@@ -1871,33 +2078,33 @@ func (q *QuickNoteController) renderViewPaper() {
 	ui.Shortcut(ui.Cmd, ui.KeyK, summonSearch)
 	// Leave ⌘1..⌘5 to the MindMap view switcher while a MindMap is focused.
 	if !mindMapFocused {
-		ui.Shortcut(ui.Cmd, ui.Key1, func() { q.switchSlot(0); internalui.Invalidate() })
-		ui.Shortcut(ui.Cmd, ui.Key2, func() { q.switchSlot(1); internalui.Invalidate() })
-		ui.Shortcut(ui.Cmd, ui.Key3, func() { q.switchSlot(2); internalui.Invalidate() })
-		ui.Shortcut(ui.Cmd, ui.Key4, func() { q.switchSlot(3); internalui.Invalidate() })
-		ui.Shortcut(ui.Cmd, ui.Key5, func() { q.switchSlot(4); internalui.Invalidate() })
+		ui.Shortcut(ui.Cmd, ui.Key1, func() { q.switchSlot(0) })
+		ui.Shortcut(ui.Cmd, ui.Key2, func() { q.switchSlot(1) })
+		ui.Shortcut(ui.Cmd, ui.Key3, func() { q.switchSlot(2) })
+		ui.Shortcut(ui.Cmd, ui.Key4, func() { q.switchSlot(3) })
+		ui.Shortcut(ui.Cmd, ui.Key5, func() { q.switchSlot(4) })
 	}
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyS, func() {
 		_, _ = q.SaveToNotebook()
-		internalui.Invalidate()
+		q.invalidateView()
 	})
 
 	zoom := q.currentZoom()
 	mindMapZoomOwner := sess != nil && sess.HasMindMapZoomOwner()
 	zoomIn := func() {
 		if mindMapZoomOwner && sess.HandleMindMapZoomContext(1) {
-			internalui.Invalidate()
+			q.invalidateView()
 		} else {
 			c.SetZoom(q.StepZoom(quickStepZoomPct))
-			internalui.Invalidate()
+			q.invalidateView()
 		}
 	}
 	zoomOut := func() {
 		if mindMapZoomOwner && sess.HandleMindMapZoomContext(-1) {
-			internalui.Invalidate()
+			q.invalidateView()
 		} else {
 			c.SetZoom(q.StepZoom(-quickStepZoomPct))
-			internalui.Invalidate()
+			q.invalidateView()
 		}
 	}
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, zoomIn)
@@ -1907,7 +2114,7 @@ func (q *QuickNoteController) renderViewPaper() {
 	if mindMapZoomOwner {
 		fitZoom := func() {
 			if sess.HandleMindMapZoomContext(2) {
-				internalui.Invalidate()
+				q.invalidateView()
 			}
 		}
 		ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, fitZoom)
@@ -1915,10 +2122,10 @@ func (q *QuickNoteController) renderViewPaper() {
 	}
 	ui.Shortcut(ui.Cmd, ui.Key0, func() {
 		if mindMapZoomOwner && sess.HandleMindMapZoomContext(0) {
-			internalui.Invalidate()
+			q.invalidateView()
 		} else {
 			c.SetZoom(q.ResetZoom())
-			internalui.Invalidate()
+			q.invalidateView()
 		}
 	})
 	if c.Zoom() != zoom {
@@ -2389,7 +2596,7 @@ func (q *QuickNoteController) renderViewPaper() {
 				internalui.TrackClick(saveBtn, "quick-save", false)
 				saveBtn.OnClick(func() {
 					_, _ = q.SaveToNotebook()
-					internalui.Invalidate()
+					q.invalidateView()
 				})
 				saveBtn.Children(func() {
 					ui.Dynamic(func() {
@@ -2454,7 +2661,7 @@ func (q *QuickNoteController) renderViewPaper() {
 				curSess.SetMinCanvasHeight(max(editorH, 0))
 			}
 			editorBox := ui.Box().Key(fmt.Sprintf("quick-editor-slot-%d", curSlot)).
-				Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), internalui.SurfaceStageTransition())
+				Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip))
 			editorBox.Children(func() {
 				if curSess != nil {
 					curSess.Render(editorW, false)
@@ -2547,31 +2754,8 @@ func (q *QuickNoteController) syncActiveSlotAsync() {
 		q.mu.Unlock()
 		return
 	}
-	content := q.serializeSessionLocked(slot)
-	q.slots[slot] = content
-	revision := sess.DocRev()
-	path := q.slotFilePath(slot)
-	seq := q.writeSeq[slot].Add(1)
+	q.enqueueSlotSaveLocked(slot)
 	q.mu.Unlock()
-
-	if path == "" {
-		return
-	}
-	go func() {
-		err := q.writeSlotFileAsync(slot, path, content, seq)
-		mygo.RunOnMain(func() {
-			q.mu.Lock()
-			defer q.mu.Unlock()
-			if q.writeSeq[slot].Load() != seq || q.sessions[slot] != sess {
-				return
-			}
-			if err != nil {
-				q.notice, q.savedFlash = err.Error(), false
-			} else {
-				sess.MarkSavedIfUnchanged(revision, content)
-			}
-		})
-	}()
 }
 
 func (q *QuickNoteController) writeSlotFileAsync(slot int, path, content string, seq uint64) error {
@@ -2593,6 +2777,6 @@ func (q *QuickNoteController) syncActiveSlotIfDirty() {
 	}
 	slot := q.activeSlot
 	if sess := q.sessions[slot]; sess != nil && sess.Dirty() {
-		q.syncSessionToDiskLocked(slot)
+		q.enqueueSlotSaveLocked(slot)
 	}
 }

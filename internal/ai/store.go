@@ -160,8 +160,11 @@ type Controller struct {
 	composerComposing    bool
 	composerSelectEnd    bool
 	composerDockH        float32
+	composerDockHSig     *ui.Signal[float32]
 	scrollWrapH          float32
+	scrollWrapHSig       *ui.Signal[float32]
 	headerBox            ui.Rect
+	headerBoxSig         *ui.Signal[ui.Rect]
 	messagesScroll       *ui.ScrollState
 	scrollToBottom       bool
 	scrollToBottomForce  bool

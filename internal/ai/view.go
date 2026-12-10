@@ -123,6 +123,7 @@ func (c *Controller) RenderPanel() {
 			})
 		}
 		if floatingComposer {
+			dockHSig := c.composerDockHeightSignal()
 			dock := ui.Column().Key("ai-composer-dock").Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.ZIndex(5)).PassThrough(true)
 			dock.Children(func() {
 				ui.Column().Key("ai-picker-slot").Style(style.Width(style.Fill)).PassThrough(true).Children(func() {
@@ -132,11 +133,11 @@ func (c *Controller) RenderPanel() {
 				dockBase.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					if r.H > 0 {
 						c.mu.Lock()
-						changed := math.Abs(float64(r.H-c.composerDockH)) > 0.5
+						changed := bui.FloatMoved(r.H, c.composerDockH, 0.5)
 						c.composerDockH = r.H
 						c.mu.Unlock()
 						if changed {
-							c.requestRedraw()
+							bui.PostSignalSet(cUI, dockHSig, r.H)
 						}
 					}
 				})
@@ -149,9 +150,13 @@ func (c *Controller) RenderPanel() {
 				})
 			})
 		} else {
+			dockHSig := c.composerDockHeightSignal()
 			c.mu.Lock()
 			c.composerDockH = 0
 			c.mu.Unlock()
+			if dockHSig.Peek() != 0 {
+				bui.PostSignalSet(cUI, dockHSig, 0)
+			}
 			ui.Column().Key("ai-composer-pre-slot").Style(style.Width(style.Fill)).PassThrough(true).Children(func() {
 				c.renderTurnError(pal, fullscreen)
 				c.renderDeferredDraftBanner(pal, fullscreen)
@@ -176,6 +181,33 @@ func (c *Controller) RenderPanel() {
 	})
 
 	c.renderAttachmentLightbox()
+}
+
+func (c *Controller) composerDockHeightSignal() *ui.Signal[float32] {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.composerDockHSig == nil {
+		c.composerDockHSig = ui.NewSignal(c.composerDockH)
+	}
+	return c.composerDockHSig
+}
+
+func (c *Controller) scrollWrapHeightSignal() *ui.Signal[float32] {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.scrollWrapHSig == nil {
+		c.scrollWrapHSig = ui.NewSignal(c.scrollWrapH)
+	}
+	return c.scrollWrapHSig
+}
+
+func (c *Controller) headerBoxSignal() *ui.Signal[ui.Rect] {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.headerBoxSig == nil {
+		c.headerBoxSig = ui.NewSignal(c.headerBox)
+	}
+	return c.headerBoxSig
 }
 
 func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, blocked bool, panelW float32) {
@@ -218,30 +250,33 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 		hdrAttrs = append(hdrAttrs, style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.ZIndex(5))
 	}
 	header := ui.Row().Key("ai-header").Style(hdrAttrs...)
+	headerBoxSig := c.headerBoxSignal()
 	header.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		if r.W > 0 {
 			c.mu.Lock()
-			changed := math.Abs(float64(r.X-c.headerBox.X)) > 0.5 || math.Abs(float64(r.W-c.headerBox.W)) > 0.5
+			changed := bui.FloatMoved(r.X, c.headerBox.X, 0.5) || bui.FloatMoved(r.W, c.headerBox.W, 0.5)
 			c.headerBox = r
 			c.mu.Unlock()
 			if changed && !fullscreen && bui.WindowControlsDrawn() {
-				c.requestRedraw()
+				bui.PostSignalSet(cUI, headerBoxSig, r)
 			}
 		}
 	})
 	if !fullscreen && bui.WindowControlsDrawn() {
 		// Docked against the window's right edge, the header runs under the
 		// drawn window controls: keep its buttons clear of them.
-		if vpW, _ := bui.WindowSize(cUI); vpW > 0 {
-			c.mu.RLock()
-			r := c.headerBox
-			c.mu.RUnlock()
-			if r.W > 0 {
-				if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
-					header.Style(style.Padding(0, max(rightPad, bui.TitleBar().Right-edge+theme.Space8), 0, leftPad))
+		header.Style(style.Dynamic(func() style.Attr {
+			rp := rightPad
+			if vpW, _ := bui.WindowSizePeek(cUI); vpW > 0 {
+				r := headerBoxSig.Get()
+				if r.W > 0 {
+					if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
+						rp = max(rp, bui.TitleBar().Right-edge+theme.Space8)
+					}
 				}
 			}
-		}
+			return style.Padding(0, rp, 0, leftPad)
+		}))
 	}
 	if glassShell && !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !fullscreen {
 		header.PassThrough(true)

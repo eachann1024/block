@@ -32,6 +32,7 @@ type SearchWindowController struct {
 
 	mu               sync.Mutex
 	win              *mygo.Window
+	ctx              *ui.Context
 	visible          bool
 	shownAt          time.Time
 	zoom             float32
@@ -210,8 +211,7 @@ func (s *SearchWindowController) AttachDesktop() {
 				if s.st.scopeMenuOpen {
 					s.st.scopeMenuOpen = false
 					focusTextInput(s.inputHandle)
-					// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-					win.Invalidate()
+					s.invalidateView()
 					return
 				}
 				s.Hide()
@@ -232,7 +232,6 @@ func (s *SearchWindowController) AttachDesktop() {
 			} else {
 				focusTextInput(s.inputHandle)
 			}
-			win.Invalidate()
 		})
 		win.OnMove(func() { s.scheduleSaveBounds() })
 		win.OnResize(func() { s.scheduleSaveBounds() })
@@ -269,13 +268,16 @@ func (s *SearchWindowController) AttachDesktop() {
 		s.mu.Unlock()
 		if vis {
 			win.Show()
-			win.Focus()
+			if !win.IsFocused() {
+				win.Focus()
+			}
 			EnsureWindowSurfaceFocus(win)
 			if selectAll {
 				selectAllTextInput(s.inputHandle, q)
 			} else {
 				focusTextInput(s.inputHandle)
 			}
+			s.invalidateView()
 		}
 	}
 
@@ -372,11 +374,12 @@ func (s *SearchWindowController) Open() {
 			win.SetBounds(rect)
 		}
 		win.Show()
-		win.Focus()
+		if !win.IsFocused() {
+			win.Focus()
+		}
 		EnsureWindowSurfaceFocus(win)
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		win.Invalidate()
 	}
+	s.invalidateView()
 }
 
 // Hide hides the standalone floating search window and persists its last bounds.
@@ -446,16 +449,27 @@ func (s *SearchWindowController) Toggle() {
 	s.Open()
 }
 
-// Invalidate requests a redraw if the standalone search window exists and is visible.
-func (s *SearchWindowController) Invalidate() {
+func (s *SearchWindowController) invalidateView() {
 	s.mu.Lock()
+	ctx := s.ctx
 	win := s.win
 	vis := s.visible
 	s.mu.Unlock()
-	if vis && win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
+	if !vis {
+		return
+	}
+	if ctx != nil {
+		internalui.InvalidateContext(ctx)
+		return
+	}
+	if win != nil {
 		win.Invalidate()
 	}
+}
+
+// Invalidate requests a redraw if the standalone search window exists and is visible.
+func (s *SearchWindowController) Invalidate() {
+	s.invalidateView()
 }
 
 func (s *SearchWindowController) runSearch() {
@@ -596,15 +610,11 @@ func (s *SearchWindowController) setSearchZoom(z float32) float32 {
 	s.mu.Lock()
 	s.zoom = snapped
 	onChanged := s.OnSearchZoomChanged
-	win := s.win
 	s.mu.Unlock()
 	if onChanged != nil {
 		onChanged(snapped)
 	}
-	if win != nil {
-		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
-		win.Invalidate()
-	}
+	s.invalidateView()
 	return snapped
 }
 
@@ -627,20 +637,31 @@ func (s *SearchWindowController) HandleZoomShortcut(delta int) {
 
 // RenderView renders the standalone resizable floating search window.
 func (s *SearchWindowController) RenderView() {
-	internalui.RenderRoot(ui.Current(), func(*ui.Context) {
+	internalui.RenderRoot(ui.Current(), func(c *ui.Context) {
+		s.mu.Lock()
+		s.ctx = c
+		vis := s.visible
+		s.mu.Unlock()
+		if !vis {
+			return
+		}
 		s.renderViewFrame()
 	})
 }
 
 func (s *SearchWindowController) renderViewFrame() {
+	s.mu.Lock()
+	vis := s.visible
+	s.mu.Unlock()
+	if !vis {
+		return
+	}
 	c := ui.Current()
 	if z := s.currentZoom(); c.Zoom() != z {
 		c.SetZoom(z)
 	}
 	pal := theme.Ocean()
-	uiTheme := pal.ToUITheme("")
-	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
-	c.SetTheme(&uiTheme)
+	internalui.ApplyWindowTheme(c, "search", pal)
 	c.SetMenuPresentation(ui.PopoverMenus)
 
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)

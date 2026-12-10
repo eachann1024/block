@@ -463,6 +463,13 @@ type Session struct {
 	viewportHeight       float32
 	editorRect           ui.Rect
 	scrollRect           ui.Rect
+	scrollRectSig        *ui.Signal[ui.Rect]
+	overlayAnchorSig     *ui.Signal[uint64]
+	overlayAnchorPending atomic.Bool
+	imageAnchorSig       *ui.Signal[ui.Rect]
+	annotRailSig         *ui.Signal[uint64]
+	annotRailPending     atomic.Bool
+	tableGeomHeightSigs  map[model.BlockID]*ui.Signal[float32]
 	rootHandle           ui.Element
 	detachedFocus        ui.Element
 	frameRoot            ui.Element
@@ -954,6 +961,58 @@ func (s *Session) isEmptyDocument() bool {
 	return isEmptyDoc(s.doc)
 }
 
+func (s *Session) scrollRectSignal() *ui.Signal[ui.Rect] {
+	if s.scrollRectSig == nil {
+		s.scrollRectSig = ui.NewSignal(s.scrollRect)
+	}
+	return s.scrollRectSig
+}
+
+func (s *Session) overlayAnchorSignal() *ui.Signal[uint64] {
+	if s.overlayAnchorSig == nil {
+		s.overlayAnchorSig = ui.NewSignal[uint64](0)
+	}
+	return s.overlayAnchorSig
+}
+
+func (s *Session) bumpOverlayAnchor(c *ui.Context) {
+	appUi.PostSignalBump(c, s.overlayAnchorSignal(), &s.overlayAnchorPending)
+}
+
+func (s *Session) imageAnchorSignal() *ui.Signal[ui.Rect] {
+	if s.imageAnchorSig == nil {
+		s.imageAnchorSig = ui.NewSignal(ui.Rect{})
+	}
+	return s.imageAnchorSig
+}
+
+func (s *Session) annotRailSignal() *ui.Signal[uint64] {
+	if s.annotRailSig == nil {
+		s.annotRailSig = ui.NewSignal[uint64](0)
+	}
+	return s.annotRailSig
+}
+
+func (s *Session) bumpAnnotRail(c *ui.Context) {
+	appUi.PostSignalBump(c, s.annotRailSignal(), &s.annotRailPending)
+}
+
+func (s *Session) tableGeomHeightSignal(id model.BlockID) *ui.Signal[float32] {
+	if s.tableGeomHeightSigs == nil {
+		s.tableGeomHeightSigs = make(map[model.BlockID]*ui.Signal[float32])
+	}
+	sig, ok := s.tableGeomHeightSigs[id]
+	if !ok {
+		var initH float32
+		if g, exists := s.tableGridGeoms[id]; exists {
+			initH = g.h
+		}
+		sig = ui.NewSignal(initH)
+		s.tableGeomHeightSigs[id] = sig
+	}
+	return sig
+}
+
 // ClearFocus releases active block focus so non-empty notes render cleanly until clicked,
 // while empty notes keep the first empty-line hint visible by default.
 func (s *Session) ClearFocus() {
@@ -964,8 +1023,15 @@ func (s *Session) ClearFocus() {
 	s.selSyncPending = false
 	s.firstLineDeleteArmed = false
 	s.tableActiveBlock = 0
+	s.tableTextSelBlock = 0
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
+	s.mouseMode = mouseSelNone
+	s.mouseOriginBlock = -1
+	s.mouseDragged = false
+	s.selAnchor = Position{}
+	s.selHead = Position{}
+	s.clearRichInputSelections()
 	s.scheduleRebuild()
 }
 
