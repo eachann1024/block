@@ -133,8 +133,9 @@ func handleTitlebarTabDrop(c *ui.Context, p TitlebarProps, containerEl ui.Elemen
 	}
 
 	b := containerEl.Bounds()
-	px, _, hasPos := containerEl.PointerPosition()
+	// 只在拖拽悬停/放下时才读指针：PointerPosition 会让鼠标在顶栏上每动一下都整窗重建。
 	resolveInsertIdx := func(overNow bool) int {
+		px, _, hasPos := containerEl.PointerPosition()
 		winX := b.X + b.W
 		// External OS drags update rt.pointerX/Y without always setting rt.pointerIn,
 		// so accept local px within bounds whenever a drag is confirmed over containerEl.

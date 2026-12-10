@@ -448,7 +448,11 @@ func (s *Session) computeTrailingAddSlot() (trailingAddSlot, bool) {
 	}, true
 }
 
-func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHover int, readOnly bool) int {
+// blankHovered：指针停在底部留白或底部占位块上，它们和块行同宽，一定算「末尾空白」；
+// tailHovered：指针停在批注尾巴上（更宽，仍要按坐标判断）。
+// PointerPosition 会让指针每动一下都整窗重建，所以只在「+」已显示、刚离开空段落
+// 或停在批注尾巴时才读坐标，其余情况靠悬停就够了。
+func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHover int, readOnly, blankHovered, tailHovered bool) int {
 	clearTrailing := func() {
 		if s.trailingPlus {
 			s.trailingPlus = false
@@ -463,14 +467,8 @@ func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHov
 		clearTrailing()
 		return nextHover
 	}
-	rx, ry, inside := root.PointerPosition()
-	if !inside || s.scrollRect.H <= 0 {
-		clearTrailing()
-		return nextHover
-	}
-	wx, wy := s.editorRect.X+rx, s.editorRect.Y+ry
 	_, lastVis := s.firstAndLastVisibleBlocks()
-	if lastVis < 0 {
+	if lastVis < 0 || s.scrollRect.H <= 0 {
 		clearTrailing()
 		return nextHover
 	}
@@ -480,18 +478,31 @@ func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHov
 		clearTrailing()
 		return nextHover
 	}
+	emptyTail := isPlainEmptyParagraph(lastBlock)
+	needPtr := !blankHovered && (tailHovered || s.trailingPlus ||
+		(emptyTail && s.hoveredBlock == lastVis && nextHover != lastVis))
+	var wx, wy float32
+	inBlankBelow := blankHovered
 	lastBottom := lastRow.Y + lastRow.H
-	inBlankBelow := wy >= lastBottom &&
-		wy <= s.scrollRect.Y+s.scrollRect.H &&
-		wx >= lastRow.X-16 &&
-		wx <= lastRow.X+lastRow.W
+	if needPtr {
+		rx, ry, inside := root.PointerPosition()
+		if !inside {
+			clearTrailing()
+			return nextHover
+		}
+		wx, wy = s.editorRect.X+rx, s.editorRect.Y+ry
+		inBlankBelow = wy >= lastBottom &&
+			wy <= s.scrollRect.Y+s.scrollRect.H &&
+			wx >= lastRow.X-16 &&
+			wx <= lastRow.X+lastRow.W
+	}
 
 	handleW := s.handleWidth()
 	btnSz := s.scale(24)
-	if isPlainEmptyParagraph(lastBlock) {
+	if emptyTail {
 		clearTrailing()
 		btnLeft := lastRow.X + handleW - btnSz
-		inFinalCorridor := s.hoveredBlock == lastVis &&
+		inFinalCorridor := needPtr && s.hoveredBlock == lastVis &&
 			wx >= btnLeft-8 && wx <= lastRow.X+handleW+32 &&
 			wy >= lastRow.Y-6 && wy <= lastBottom+8
 		if inBlankBelow || inFinalCorridor {
@@ -505,7 +516,7 @@ func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHov
 		clearTrailing()
 		return nextHover
 	}
-	inCorridor := wx >= slot.btnRect.X-8 &&
+	inCorridor := needPtr && wx >= slot.btnRect.X-8 &&
 		wx <= slot.rowLeft+handleW+32 &&
 		wy >= min(slot.btnRect.Y, lastBottom)-6 &&
 		wy <= max(slot.btnRect.Y+slot.btnRect.H, lastBottom)+8

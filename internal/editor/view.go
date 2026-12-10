@@ -171,8 +171,14 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		renderCanvas := func() {
 			// Center column: max 672px body + symmetric 68px left/right gutters (54px handle gutter + 14px gap) = 808px (scaled by editor zoom).
 			outerMaxW := s.outerFlowWidth()
+			// 可编辑时底部留白改成一个占位块，悬停它即可知道指针进了「末尾空白区」，
+			// 不必每帧读指针位置（那会让鼠标每动一下就整窗重建）。
+			colBottomPad := bottomPad
+			if !readOnly {
+				colBottomPad = 0
+			}
 			col := ui.Column(c.Key("editor-canvas")).FillWidth().AlignItems(ui.Center).
-				Padding(topPad, animEdgeR, bottomPad, animEdgeL)
+				Padding(topPad, animEdgeR, colBottomPad, animEdgeL)
 			if s.embedded {
 				col.ObserveInput(s.onScrollObserveInput)
 				if sb := col.Bounds(); sb.W > 0 && sb.H > 0 {
@@ -271,6 +277,8 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 
 				s.renderInlineTitle(c, readOnly)
 
+				scrolling := false
+				nextHover := -1
 				flow := ui.Column(c.Key("editor-flow")).FillWidth()
 				if !s.embedded {
 					flow.MaxWidth(outerMaxW)
@@ -287,13 +295,11 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					s.lastVirtSig = virtSig
 					s.virtReady = true
 
-					scrolling := s.IsScrollingForHover(c.Now())
+					scrolling = s.IsScrollingForHover(c.Now())
 					var frameMeta []frameBlockMeta
 					if !canVirt || len(s.folded) > 0 || s.currentDragVirtKey() != 0 {
 						frameMeta = s.prepareFrameBlocks()
 					}
-					nextHover := -1
-
 					renderIdx := func(i int) {
 						if s.doc == nil || i < 0 || i >= len(s.doc.Blocks) {
 							c.Invalidate()
@@ -430,27 +436,37 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							renderIdx(i)
 						}
 					}
-					if scrolling {
-						s.hoveredBlock = -1
-						s.trailingPlus = false
-					} else {
-						nextHover = s.updateTrailingAddHover(c, root, nextHover, readOnly)
-						if nextHover != s.hoveredBlock {
-							s.hoveredBlock = nextHover
-							c.Invalidate()
-						}
-					}
 				})
 				s.flushPendingBlockDrop(c)
 				s.flushDeferredFlowMutations(c)
 
 				// Bottom blank space: clicking creates/focuses a trailing paragraph; dragging box-selects blocks.
+				blankHovered, tailHovered := false, false
 				if !readOnly {
-					ui.Box(c.Key("editor-bottom-margin")).FillWidth().MaxWidth(outerMaxW).
+					margin := ui.Box(c.Key("editor-bottom-margin")).FillWidth().MaxWidth(outerMaxW).
 						MinHeight(bottomMinH).Grow(1).Cursor(ui.CursorText)
+					blankHovered = margin.Hovered()
 				}
 				if s.annotExtraBottom > 0 {
-					ui.Box(c.Key("editor-annotation-tail")).FillWidth().Height(s.annotExtraBottom).Shrink(0)
+					tail := ui.Box(c.Key("editor-annotation-tail")).FillWidth().Height(s.annotExtraBottom).Shrink(0)
+					tailHovered = tail.Hovered()
+				}
+				if !readOnly && bottomPad > 0 {
+					pad := ui.Box(c.Key("editor-bottom-pad")).FillWidth().Height(bottomPad).Shrink(0)
+					if !s.embedded {
+						pad.MaxWidth(outerMaxW)
+					}
+					blankHovered = pad.Hovered() || blankHovered
+				}
+				if scrolling {
+					s.hoveredBlock = -1
+					s.trailingPlus = false
+				} else {
+					nextHover = s.updateTrailingAddHover(c, root, nextHover, readOnly, blankHovered, tailHovered)
+					if nextHover != s.hoveredBlock {
+						s.hoveredBlock = nextHover
+						c.Invalidate()
+					}
 				}
 			})
 		}
