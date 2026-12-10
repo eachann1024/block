@@ -10,7 +10,6 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -111,11 +110,17 @@ func iconPickerTarget(state *SidebarUIState, activeNB string) (nbRoot, rel strin
 	return nbRoot, sidebarRelPath(nbRoot, state.IconPickerPath)
 }
 
-func renderSidebarIconPicker(p SidebarProps, vpW, vpH float32) {
-	renderSidebarIconPickerCard(p, vpW, vpH)
+func renderSidebarIconPicker(c *ui.Context, p SidebarProps, scrim ui.Element, vpW, vpH float32) {
+	card := renderSidebarIconPickerCard(c, p, scrim, vpW, vpH)
+	if !card.Valid() {
+		return
+	}
+	if card.PressedOutside() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+		p.State.ClosePopups()
+	}
 }
 
-func renderSidebarIconPickerCard(p SidebarProps, vpW, vpH float32) ui.Element {
+func renderSidebarIconPickerCard(c *ui.Context, p SidebarProps, scrim ui.Element, vpW, vpH float32) ui.Element {
 	pack := p.FileIconPack
 	if pack == nil || pack.Pack == nil || len(pack.Pack.Icons) == 0 || p.OnSetFileIcon == nil {
 		p.State.CloseIconPicker()
@@ -197,67 +202,71 @@ func renderSidebarIconPickerCard(p SidebarProps, vpW, vpH float32) ui.Element {
 
 	renderIconCell := func(keyPrefix string, ic plugins.FileIconDef, allowReveal bool) {
 		selected := hasCustom && curIcon.IconID == ic.ID
-		cell := ui.ButtonBase().Key(keyPrefix+"-"+ic.ID).
-			Style(s.Width(iconPickerCell), s.Height(iconPickerCell), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(cellRadius), s.Cursor(s.CursorPointer)).FocusRing(false).
+		cell := ui.ButtonBase(c.Key(keyPrefix+"-"+ic.ID)).
+			Size(iconPickerCell, iconPickerCell).Shrink(0).Center().Radius(cellRadius).
+			Cursor(ui.CursorPointer).FocusRing(false).
 			AccessSelected(selected).Label(ic.Name.Resolve(loc))
+		hovered := cell.Hovered()
+		pressed := cell.Pressed()
 
-		bg, bd := s.Transparent, s.Transparent
-		if selected {
+		bg, bd := ui.Transparent, ui.Transparent
+		switch {
+		case selected:
 			bg, bd = pal.Selected, pal.SelectedBorder
+		case hovered || pressed:
+			bg = hoverBG
 		}
-		slidePill := glassShell && selected && blockui.SlidesSelection()
+		slidePill := glassShell && selected && blockui.SlidesSelection(c)
 		if slidePill {
-			cell.Style(s.Background(s.Transparent), s.BorderWidth(0.5), s.BorderColor(s.Transparent))
+			cell.Background(ui.Transparent).Border(0.5, ui.Transparent)
 		} else if glassShell && selected {
 			blockui.GlassListSelectedSurface(cell)
 		} else {
 			blockui.AnimateSurfaceColors(cell, bg, bd, false)
-			if !selected {
-				cell.Style(s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(hoverBG)))
-			}
 		}
-		blockui.TactileButton(cell, false, false, false)
-		blockui.RichTooltip(cell, blockui.TooltipSpec{
+		blockui.TactileButton(cell, hovered, pressed, false)
+		blockui.RichTooltip(c, cell, blockui.TooltipSpec{
 			Placement: blockui.TooltipAbove,
 			Rows:      []blockui.TooltipRow{{Trigger: ic.Name.Resolve(loc)}},
 		})
 
 		lineCol := pal.MenuIcon
-		if selected {
+		if selected || hovered || pressed {
 			lineCol = pal.Text
 		}
 		cellTint := theme.IconTintNone
 		if selected {
 			cellTint = activeTint
 		}
-		colors := pal.TintedDuoIconColors(cellTint, lineCol, selected)
+		colors := pal.TintedDuoIconColors(cellTint, lineCol, hovered || selected)
 		var spec plugins.DuoIconSpec
 		if ic.Spec != nil {
 			spec = *ic.Spec
 		}
 		cell.Children(func() {
 			if slidePill {
-				blockui.SlidingSelectionPill(iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
+				blockui.SlidingSelectionPill(c, iconPickerCellSelectionMatch{recent: keyPrefix == "recent"})
 			}
-			pluginui.DrawFileIconAnimated(ic.Ref, spec, 20, colors, selected)
+			pluginui.DrawFileIconAnimated(c, ic.Ref, spec, 20, colors, hovered || pressed || selected)
 		})
+		blockui.Probe(cell, "icon-picker-cell:"+ic.ID)
 
 		if allowReveal && selected && p.State.IconPickerRevealCurrent {
 			cell.ScrollIntoView(ui.ScrollIntoViewOptions{
-				Align: s.Center,
+				Block: ui.ScrollCenter,
 			})
 			p.State.IconPickerRevealCurrent = false
 		}
-		cell.OnClick(func() {
+		if cell.Clicked() {
 			applyIcon(ic.ID)
-		})
+		}
 	}
 
 	renderGrid := func(keyPrefix string, list []plugins.FileIconDef, allowReveal bool) {
 		for start := 0; start < len(list); start += iconPickerCols {
 			end := min(start+iconPickerCols, len(list))
 			row := list[start:end]
-			ui.Row().Key(fmt.Sprintf("%s-r%d", keyPrefix, start)).Style(s.Width(s.Fill), s.Gap(iconPickerCellGap)).Children(func() {
+			ui.Row(c.Key(fmt.Sprintf("%s-r%d", keyPrefix, start))).FillWidth().Gap(iconPickerCellGap).Children(func() {
 				for _, ic := range row {
 					renderIconCell(keyPrefix, ic, allowReveal)
 				}
@@ -265,16 +274,8 @@ func renderSidebarIconPickerCard(p SidebarProps, vpW, vpH float32) ui.Element {
 		}
 	}
 
-	onClosePicker := func() {
-		if p.State.SwitcherOpen {
-			p.State.CloseIconPicker()
-		} else {
-			p.State.ClosePopups()
-		}
-		blockui.Invalidate()
-	}
 	var card ui.Element
-	blockui.FloatingMenuPanel(blockui.FloatingMenuPanelOptions{
+	blockui.FloatingMenuPanel(c, blockui.FloatingMenuPanelOptions{
 		ID:           "sidebar-icon-picker",
 		Spec:         spec,
 		Width:        popW,
@@ -282,195 +283,208 @@ func renderSidebarIconPickerCard(p SidebarProps, vpW, vpH float32) ui.Element {
 		MaxHeightCap: iconPickerMaxHeight,
 		NoPadding:    true,
 		Role:         ui.RoleDialog,
+		Inline:       true,
 		FixedHeight:  true,
-		OnClose:      onClosePicker,
 	}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
 		card = panel
 		panel.Label(theme.Tr("选择图标", "Choose Icon"))
 		bodyH := max(min(popH, layout.MaxHeight)-headerH-iconPickerFooterH-2, 80)
 		panel.Children(func() {
-			// 1. Header: category quick-jump rail.
-			if showRail {
-				// TODO(mygo 1.0): .Height(headerH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .BorderColor(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Key("icon-picker-header").Style(s.Width(s.Fill), s.Height(headerH), s.NoShrink(true), s.Padding(0, iconPickerPadX, 0, iconPickerPadX), s.Align(s.Center), s.Justify(s.SpaceBetween), s.BorderColor(pal.Hairline), s.BorderWidth(0, 0, 1, 0)).
-					Children(func() {
-						for _, cat := range pack.Pack.Categories {
-							cat := cat
-							active := p.State.IconPickerActiveCat == cat.ID
-							cb := ui.ButtonBase().Key("icon-rail-"+cat.ID).
-								Style(s.Width(iconPickerRailBtn), s.Height(iconPickerRailBtn), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(railRadius), s.Cursor(s.CursorPointer)).FocusRing(false).
-								AccessSelected(active).Label(cat.Name.Resolve(loc))
-							bg := s.Transparent
-							if active {
-								bg = pal.Selected
+		// 1. Header: category quick-jump rail.
+		if showRail {
+			ui.Row(c.Key("icon-picker-header")).FillWidth().Height(headerH).Shrink(0).
+				Padding(0, iconPickerPadX, 0, iconPickerPadX).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).
+				BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).
+				Children(func() {
+					for _, cat := range pack.Pack.Categories {
+						cat := cat
+						active := p.State.IconPickerActiveCat == cat.ID
+						cb := ui.ButtonBase(c.Key("icon-rail-"+cat.ID)).
+							Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().Radius(railRadius).
+							Cursor(ui.CursorPointer).FocusRing(false).
+							AccessSelected(active).Label(cat.Name.Resolve(loc))
+						hov := cb.Hovered()
+						prs := cb.Pressed()
+						bg := ui.Transparent
+						switch {
+						case active:
+							bg = pal.Selected
+						case hov || prs:
+							bg = hoverBG
+						}
+						slidePill := glassShell && active && blockui.SlidesSelection(c)
+						if slidePill {
+							cb.Background(ui.Transparent)
+						} else if glassShell && active {
+							blockui.GlassListSelectedSurface(cb)
+						} else {
+							blockui.AnimateSurfaceColors(cb, bg, ui.Transparent, false)
+						}
+						blockui.RichTooltip(c, cb, blockui.TooltipSpec{
+							Placement: blockui.TooltipAbove,
+							Rows:      []blockui.TooltipRow{{Trigger: cat.Name.Resolve(loc)}},
+						})
+						if def, ok := pack.ByID[cat.Icon]; ok {
+							lineCol := pal.MenuMuted
+							switch {
+							case active:
+								lineCol = pal.Text
+							case hov || prs:
+								lineCol = pal.TextSecondary
 							}
-							slidePill := glassShell && active && blockui.SlidesSelection()
-							if slidePill {
-								cb.Style(s.Background(s.Transparent))
-							} else if glassShell && active {
-								blockui.GlassListSelectedSurface(cb)
-							} else {
-								blockui.AnimateSurfaceColors(cb, bg, s.Transparent, false)
-								if !active {
-									cb.Style(s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(hoverBG)))
+							colors := pal.TintedDuoIconColors(theme.IconTintNone, lineCol, false)
+							var spec plugins.DuoIconSpec
+							if def.Spec != nil {
+								spec = *def.Spec
+							}
+							cb.Children(func() {
+								if slidePill {
+									blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 								}
-							}
-							blockui.RichTooltip(cb, blockui.TooltipSpec{
-								Placement: blockui.TooltipAbove,
-								Rows:      []blockui.TooltipRow{{Trigger: cat.Name.Resolve(loc)}},
+								pluginui.DrawFileIconAnimated(c, def.Ref, spec, theme.IconAction, colors, active || hov || prs)
 							})
-							if def, ok := pack.ByID[cat.Icon]; ok {
-								lineCol := pal.MenuMuted
-								if active {
-									lineCol = pal.Text
-								}
-								colors := pal.TintedDuoIconColors(theme.IconTintNone, lineCol, false)
-								var spec plugins.DuoIconSpec
-								if def.Spec != nil {
-									spec = *def.Spec
-								}
-								cb.Children(func() {
-									if slidePill {
-										blockui.SlidingSelectionPill(iconPickerRailSelectionMatch{})
-									}
-									pluginui.DrawFileIconAnimated(def.Ref, spec, theme.IconAction, colors, active)
-								})
-							} else if slidePill {
-								cb.Children(func() {
-									blockui.SlidingSelectionPill(iconPickerRailSelectionMatch{})
-								})
-							}
-							cb.OnClick(func() {
-								p.State.IconPickerActiveCat = cat.ID
-								p.State.IconPickerJumpCat = cat.ID
-								blockui.Invalidate()
+						} else if slidePill {
+							cb.Children(func() {
+								blockui.SlidingSelectionPill(c, iconPickerRailSelectionMatch{})
 							})
 						}
-					})
-			}
+						blockui.Probe(cb, "icon-rail:"+cat.ID)
+						if cb.Clicked() {
+							p.State.IconPickerActiveCat = cat.ID
+							p.State.IconPickerJumpCat = cat.ID
+						}
+					}
+				})
+		}
 
-			// 2. Scrollable icon grid
-			if p.State.IconPickerScroll == nil {
-				p.State.IconPickerScroll = ui.NewScrollState()
+		// 2. Scrollable icon grid
+		scrollBox := blockui.Scroll(c.Key("icon-picker-scroll"), &p.State.IconPickerScroll).
+			FillWidth().Height(bodyH).Shrink(0)
+		scrollRect := scrollBox.Bounds()
+		var observedCat string
+		scrollBox.Children(func() {
+			secLabel := func(text string) {
+				ui.Row(c).FillWidth().Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4).Children(func() {
+					ui.Text(c, text).FontSize(theme.FontSmall).TextColor(pal.MenuMuted).SingleLine()
+				})
 			}
-			scrollBox := blockui.Scroll(p.State.IconPickerScroll).Key("icon-picker-scroll").
-				Style(s.Width(s.Fill), s.Height(bodyH), s.NoShrink(true))
-			scrollRect := scrollBox.Bounds()
-			var observedCat string
-			scrollBox.Children(func() {
-				secLabel := func(text string) {
-					ui.Row().Style(s.Width(s.Fill), s.Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(pal.MenuMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(text).Style(s.FontSize(theme.FontSmall), s.TextColor(pal.MenuMuted), s.SingleLine(true))
+			ui.Column(c).FillWidth().Padding(0, iconPickerPadX, theme.Space8, iconPickerPadX).Gap(iconPickerCellGap).Children(func() {
+				if len(pack.Recent) > 0 {
+					recDefs := make([]plugins.FileIconDef, 0, len(pack.Recent))
+					for _, id := range pack.Recent {
+						if def, ok := pack.ByID[id]; ok {
+							recDefs = append(recDefs, def)
+						}
+					}
+					if len(recDefs) > 0 {
+						ui.Column(c.Key("icon-sec-recent")).FillWidth().Gap(iconPickerCellGap).Children(func() {
+							secLabel(theme.Tr("最近使用", "Recent"))
+							renderGrid("recent", recDefs, false)
+						})
+					}
+				}
+
+				for _, cat := range pack.Pack.Categories {
+					list := catIcons[cat.ID]
+					if len(list) == 0 {
+						continue
+					}
+					ui.Column(c.Key("icon-sec-" + cat.ID)).FillWidth().Gap(iconPickerCellGap).Children(func() {
+						hdr := ui.Row(c.Key("icon-hdr-"+cat.ID)).FillWidth().Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4).Children(func() {
+							ui.Text(c, cat.Name.Resolve(loc)).FontSize(theme.FontMeta).TextColor(pal.MenuMuted).SingleLine()
+						})
+						if p.State.IconPickerJumpCat == cat.ID {
+							hdr.ScrollIntoView(ui.ScrollIntoViewOptions{
+								Block:     ui.ScrollStart,
+								Animation: &blockui.SpringTactile,
+							})
+							p.State.IconPickerJumpCat = ""
+						}
+						if scrollRect.H > 0 {
+							if hb := hdr.Bounds(); hb.H > 0 && hb.Y <= scrollRect.Y+28 {
+								observedCat = cat.ID
+							}
+						}
+						renderGrid("cat-"+cat.ID, list, true)
 					})
 				}
-				ui.Column().Style(s.Width(s.Fill), s.Padding(0, iconPickerPadX, theme.Space8, iconPickerPadX), s.Gap(iconPickerCellGap)).Children(func() {
-					if len(pack.Recent) > 0 {
-						recDefs := make([]plugins.FileIconDef, 0, len(pack.Recent))
-						for _, id := range pack.Recent {
-							if def, ok := pack.ByID[id]; ok {
-								recDefs = append(recDefs, def)
-							}
-						}
-						// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-						if len(recDefs) > 0 {
-							ui.Column().Key("icon-sec-recent").Style(s.Width(s.Fill), s.Gap(iconPickerCellGap)).Children(func() {
-								secLabel(theme.Tr("最近使用", "Recent"))
-								renderGrid("recent", recDefs, false)
-							})
-						}
-					}
-
-					for _, cat := range pack.Pack.Categories {
-						list := catIcons[cat.ID]
-						if len(list) == 0 {
-							continue
-						}
-						ui.Column().Key("icon-sec-"+cat.ID).Style(s.Width(s.Fill), s.Gap(iconPickerCellGap)).Children(func() {
-							hdr := ui.Row().Key("icon-hdr-"+cat.ID).Style(s.Width(s.Fill), s.Padding(theme.Space8, theme.Space4, theme.Space4, theme.Space4)).Children(func() {
-								// TODO(mygo 1.0): .TextColor(pal.MenuMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(cat.Name.Resolve(loc)).Style(s.FontSize(theme.FontMeta), s.TextColor(pal.MenuMuted), s.SingleLine(true))
-							})
-							if p.State.IconPickerJumpCat == cat.ID {
-								hdr.ScrollIntoView(ui.ScrollIntoViewOptions{
-									Align:     s.Start,
-									Animation: &blockui.SpringTactile,
-								})
-								p.State.IconPickerJumpCat = ""
-							}
-							if scrollRect.H > 0 {
-								if hb := hdr.Bounds(); hb.H > 0 && hb.Y <= scrollRect.Y+28 {
-									observedCat = cat.ID
-								}
-							}
-							renderGrid("cat-"+cat.ID, list, true)
-						})
-					}
-				})
 			})
-			if p.State.IconPickerJumpCat == "" && observedCat != "" {
-				p.State.IconPickerActiveCat = observedCat
-			}
+		})
+		if p.State.IconPickerJumpCat == "" && observedCat != "" {
+			p.State.IconPickerActiveCat = observedCat
+		}
 
-			// 3. Footer: 7 solid tint swatches + icon-only Reset (matches the design).
-			// TODO(mygo 1.0): .BorderColor(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("icon-picker-footer").Style(s.Width(s.Fill), s.Height(iconPickerFooterH), s.NoShrink(true), s.Padding(0, iconPickerPadX, 0, iconPickerPadX), s.Gap(theme.Space4), s.Align(s.Center), s.BorderColor(pal.Hairline), s.BorderWidth(1, 0, 0, 0)).
-				Children(func() {
-					for _, t := range theme.IconTints {
-						t := t
-						selected := activeTint == t
-						hue := pal.IconTintSwatch(t)
-						sw := ui.ButtonBase().Key("icon-tint-"+string(t)).
-							Style(s.Width(iconPickerSwatch+4), s.Height(iconPickerSwatch+4), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer)).FocusRing(false).
-							Label(theme.IconTintLabel(t))
-						// Keep the button surface clear; the selected state is drawn by the ring only.
-						blockui.AnimateSurfaceColors(sw, s.Transparent, s.Transparent, false)
-						dotSize := iconPickerSwatch
-						blockui.RichTooltip(sw, blockui.TooltipSpec{
-							Placement: blockui.TooltipAbove,
-							Rows:      []blockui.TooltipRow{{Trigger: theme.IconTintLabel(t)}},
-						})
-						sw.Children(func() {
-							// Selected: same solid dot with a small check, no ring or halo.
-							ui.Box().Style(s.Width(dotSize), s.Height(dotSize), s.Radius(theme.RadiusPill), s.Background(hue), s.Align(s.Center), s.Justify(s.Center)).
-								Children(func() {
-									if selected {
-										icons.Draw(icons.Check, 11, pal.MinimalIconColors(pal.AccentText))
-									}
-								})
-						})
-						sw.OnClick(func() {
-							applyTint(t)
-						})
+		// 3. Footer: 7 solid tint swatches + icon-only Reset (matches the design).
+		ui.Row(c.Key("icon-picker-footer")).FillWidth().Height(iconPickerFooterH).Shrink(0).
+			Padding(0, iconPickerPadX, 0, iconPickerPadX).Gap(theme.Space4).AlignItems(ui.Center).
+			BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline).
+			Children(func() {
+				for _, t := range theme.IconTints {
+					t := t
+					selected := activeTint == t
+					hue := pal.IconTintSwatch(t)
+					sw := ui.ButtonBase(c.Key("icon-tint-"+string(t))).
+						Size(iconPickerSwatch+4, iconPickerSwatch+4).Shrink(0).Center().Radius(theme.RadiusPill).
+						Cursor(ui.CursorPointer).FocusRing(false).
+						Label(theme.IconTintLabel(t))
+					hov := sw.Hovered()
+					// Keep the button surface clear; the selected state is drawn by the ring only.
+					blockui.AnimateSurfaceColors(sw, ui.Transparent, ui.Transparent, false)
+					dotSize := iconPickerSwatch
+					if hov && !selected {
+						dotSize = iconPickerSwatch + 2
 					}
-					ui.Box().Style(s.Grow(1))
-
-					resetBtn := ui.ButtonBase().Key("icon-picker-reset").
-						Style(s.Width(iconPickerRailBtn), s.Height(iconPickerRailBtn), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(railRadius), s.Cursor(s.CursorPointer)).FocusRing(false).
-						Disabled(!hasCustom).
-						Label(theme.Tr("恢复默认", "Reset"))
-					blockui.AnimateSurfaceColors(resetBtn, s.Transparent, s.Transparent, false)
-					if hasCustom {
-						resetBtn.Style(s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(hoverBG)))
-					}
-					fg := pal.TextSecondary
-					if !hasCustom {
-						fg = pal.Placeholder
-					}
-					blockui.RichTooltip(resetBtn, blockui.TooltipSpec{
+					blockui.RichTooltip(c, sw, blockui.TooltipSpec{
 						Placement: blockui.TooltipAbove,
-						Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("恢复默认", "Reset")}},
+						Rows:      []blockui.TooltipRow{{Trigger: theme.IconTintLabel(t)}},
 					})
-					resetBtn.Children(func() {
-						icons.DrawAnimated(icons.Refresh, theme.IconAction, pal.DuoIconColors(fg), false)
+					sw.Children(func() {
+						// Selected: same solid dot with a small check, no ring or halo.
+						ui.Box(c).Size(dotSize, dotSize).Radius(theme.RadiusPill).Background(hue).Center().
+							Children(func() {
+								if selected {
+									icons.Draw(c, icons.Check, 11, pal.MinimalIconColors(pal.AccentText))
+								}
+							})
 					})
-					if hasCustom {
-						resetBtn.OnClick(func() {
-							resetIcon()
-						})
+					blockui.Probe(sw, "icon-tint:"+string(t))
+					if sw.Clicked() {
+						applyTint(t)
 					}
+				}
+				ui.Box(c).Grow(1)
+
+				resetBtn := ui.ButtonBase(c.Key("icon-picker-reset")).
+					Size(iconPickerRailBtn, iconPickerRailBtn).Shrink(0).Center().
+					Radius(railRadius).FocusRing(false).
+					Disabled(!hasCustom).Cursor(ui.CursorPointer).
+					Label(theme.Tr("恢复默认", "Reset"))
+				rHov := hasCustom && resetBtn.Hovered()
+				rPrs := hasCustom && resetBtn.Pressed()
+				rBG := ui.Transparent
+				if rHov || rPrs {
+					rBG = hoverBG
+				}
+				blockui.AnimateSurfaceColors(resetBtn, rBG, ui.Transparent, false)
+				fg := pal.TextSecondary
+				if !hasCustom {
+					fg = pal.Placeholder
+				} else if rHov || rPrs {
+					fg = pal.Text
+				}
+				blockui.RichTooltip(c, resetBtn, blockui.TooltipSpec{
+					Placement: blockui.TooltipAbove,
+					Rows:      []blockui.TooltipRow{{Trigger: theme.Tr("恢复默认", "Reset")}},
 				})
+				resetBtn.Children(func() {
+					icons.DrawAnimated(c, icons.Refresh, theme.IconAction, pal.DuoIconColors(fg), rHov || rPrs)
+				})
+				blockui.Probe(resetBtn, "icon-picker-reset")
+				if hasCustom && resetBtn.Clicked() {
+					resetIcon()
+				}
+			})
 		})
 	})
 

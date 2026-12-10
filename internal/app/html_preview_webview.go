@@ -26,7 +26,6 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -225,12 +224,28 @@ func RegisterHTMLPreviewRuntime() error {
 }
 
 func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
-	if strings.ContainsRune(rawPath, 0) {
+	if strings.ContainsAny(rawPath, "\\\x00\r\n") {
 		return "", errors.New("invalid html preview asset path")
 	}
-	clean := strings.TrimPrefix(path.Clean("/"+rawPath), "/")
-	if clean == "" || clean == "." {
+	lower := strings.ToLower(rawPath)
+	if strings.Contains(lower, "..") || strings.Contains(lower, "%2e") {
+		return "", errors.New("html preview path traversal is forbidden")
+	}
+	trimmed := strings.TrimPrefix(rawPath, "/")
+	if trimmed == "" {
 		return entryName, nil
+	}
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == ".." {
+			return "", errors.New("html preview path traversal is forbidden")
+		}
+	}
+	clean := path.Clean(trimmed)
+	if clean == "." || clean == "" {
+		return entryName, nil
+	}
+	if clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
+		return "", errors.New("html preview path escapes base directory")
 	}
 	return clean, nil
 }
@@ -339,20 +354,43 @@ func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error)
 	if strings.TrimSpace(baseDir) == "" {
 		return nil, nil, errHTMLPreviewPathBlocked
 	}
-	f, err := os.Open(filepath.Join(baseDir, filepath.FromSlash(relPath)))
+	root, err := os.OpenRoot(baseDir)
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := f.Stat()
+	defer root.Close()
+
+	parts := strings.Split(relPath, "/")
+	for i := 1; i < len(parts); i++ {
+		prefix := path.Join(parts[:i]...)
+		info, err := root.Lstat(prefix)
+		if err != nil {
+			return nil, nil, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
+			return nil, nil, fmt.Errorf("%w: parent directory must not be a symlink", errHTMLPreviewPathBlocked)
+		}
+	}
+
+	info, err := root.Lstat(relPath)
 	if err != nil {
-		_ = f.Close()
 		return nil, nil, err
 	}
-	if info.IsDir() {
-		_ = f.Close()
-		return nil, nil, os.ErrNotExist
+	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
+		return nil, nil, fmt.Errorf("%w: target must be a regular non-symlink file", errHTMLPreviewPathBlocked)
 	}
-	return f, info, nil
+
+	f, err := root.Open(relPath)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	actual, err := f.Stat()
+	if err != nil || !os.SameFile(info, actual) {
+		_ = f.Close()
+		return nil, nil, fmt.Errorf("%w: file changed during open", errHTMLPreviewPathBlocked)
+	}
+	return f, actual, nil
 }
 
 func setHTMLPreviewSecurityHeaders(h http.Header) {
@@ -565,6 +603,12 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rawLower := strings.ToLower(r.URL.RawPath)
+	if strings.Contains(rawLower, "..") || strings.Contains(rawLower, "%2e") || strings.ContainsAny(r.URL.RawPath, "\\\x00\r\n") {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+
 	token, restPath, ok := parsePreviewTokenAndPath(r.URL.Path)
 	viaReferer := false
 	if !ok {
@@ -765,6 +809,54 @@ func htmlPreviewEntryURL(token, entryName string, kind previewShellKind, rev uin
 	return fmt.Sprintf("http://%s%s%s/%s?v=%d", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, strings.Join(segs, "/"), rev)
 }
 
+// htmlPreviewServeRoot 决定 HTML 预览能读到的根目录：页面常用 ../vendor、../assets 引用上级资源，
+// 只开放文件所在目录会让样式脚本全部 404。优先用包含它的笔记本或 git 仓库根，
+// 都没有就最多往上放两层；永远不把整个家目录或系统根开放出去。
+func htmlPreviewServeRoot(filePath string, notebooks []string) string {
+	dir := filepath.Dir(filepath.Clean(filePath))
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	usable := func(root string) bool {
+		root = filepath.Clean(strings.TrimSpace(root))
+		if root == "" || root == "." || root == string(os.PathSeparator) || root == filepath.Dir(root) || root == home {
+			return false
+		}
+		return dir == root || strings.HasPrefix(dir, root+string(os.PathSeparator))
+	}
+	best := ""
+	for _, nb := range notebooks {
+		nb = filepath.Clean(strings.TrimSpace(nb))
+		if usable(nb) && len(nb) > len(best) {
+			best = nb
+		}
+	}
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			if usable(d) && len(d) > len(best) {
+				best = d
+			}
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d || d == home {
+			break
+		}
+		d = parent
+	}
+	if best != "" {
+		return best
+	}
+	root := dir
+	for i := 0; i < 2; i++ {
+		parent := filepath.Dir(root)
+		if parent == root || !usable(parent) {
+			break
+		}
+		root = parent
+	}
+	return root
+}
+
 type htmlPreviewEntry struct {
 	path        string
 	token       string
@@ -894,6 +986,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	}
 
 	pageOpts := mygo.PageOptions{
+		Untrusted:        true,
 		DevTools:         mygo.DevToolsDisabled,
 		PinchZoom:        true,
 		PictureInPicture: true,
@@ -923,9 +1016,12 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	entryName := filepath.Base(cleanPath)
 	baseDir := filepath.Dir(cleanPath)
 	if kind == previewKindHTML {
-		// 不设范围：以磁盘根为根，页面引用硬盘上任何位置的资源都能加载。
-		root := filepath.VolumeName(cleanPath) + string(os.PathSeparator)
-		if rel, relErr := filepath.Rel(root, cleanPath); relErr == nil {
+		var notebooks []string
+		if c.w != nil {
+			notebooks = c.w.Notebooks()
+		}
+		root := htmlPreviewServeRoot(cleanPath, notebooks)
+		if rel, relErr := filepath.Rel(root, cleanPath); relErr == nil && !strings.HasPrefix(rel, "..") {
 			baseDir = root
 			entryName = filepath.ToSlash(rel)
 		}
@@ -976,45 +1072,13 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		if e == nil {
 			return
 		}
-		u, err := url.Parse(strings.TrimSpace(e.URL))
-		if err != nil {
-			return
-		}
-		switch strings.ToLower(u.Scheme) {
-		case "http", "https", "about", "data", "blob", "javascript", "":
-			return
-		case "file":
-			// file:// 链接转成本地预览地址，继续在预览区里打开。
-			if kind == previewKindHTML {
-				e.PreventDefault()
-				if rel, relErr := filepath.Rel(baseDir, filepath.FromSlash(u.Path)); relErr == nil {
-					target := htmlPreviewEntryURL(token, filepath.ToSlash(rel), kind, 0)
-					if u.Fragment != "" {
-						target += "#" + u.Fragment
-					}
-					go func() { _ = page.LoadURL(target) }()
-				}
-			}
+		if isAllowedHTMLPreviewNavigation(e.URL, token) || isExternalHTTPURL(e.URL) {
 			return
 		}
 		e.PreventDefault()
-		if e.UserInitiated {
+		if e.UserInitiated && isHTMLPreviewAppScheme(e.URL) {
 			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(e.URL)
 		}
-	})
-	page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return true })
-	// 右键菜单不放浏览器自带的重新加载、前进后退、检查元素；剩下的（复制、查询等）照常。
-	unsubMenu := page.OnContextMenu(func(e *mygo.ContextMenuEvent) {
-		if e == nil || e.Menu == nil {
-			return
-		}
-		e.Menu.Remove(mygo.ContextMenuReload, mygo.ContextMenuStop, mygo.ContextMenuBack, mygo.ContextMenuForward, mygo.ContextMenuInspect)
-		for _, it := range e.Menu.Items() {
-			if it.Type != mygo.MenuItemSeparator && it.IsVisible() {
-				return
-			}
-		}
-		e.Menu = nil
 	})
 	var redraw func()
 	if c.w != nil {
@@ -1026,7 +1090,6 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		}
 	})
 	entry.unsubNav = func() {
-		unsubMenu()
 		unsubWill()
 		unsubDid()
 	}
@@ -1186,65 +1249,74 @@ func (c *htmlPreviewController) recordFailure(win *mygo.Window, cleanPath, errMs
 	c.mu.Unlock()
 }
 
-func (c *htmlPreviewController) renderPlaceholder(pal theme.Palette, surf *TabSurface, errMsg string, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, errMsg string, onOpenInBrowser func(), onSwitchToSource func()) {
 	title := ""
 	if surf != nil {
 		title = filepath.Base(surf.Path)
 	}
 
-	wrap := ui.Column().Key("html-preview-stage").
-		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Shell), style.Padding(theme.Space24), style.Justify(style.Center), style.Align(style.Center))
+	wrap := ui.Column(uiCtx.Key("html-preview-stage")).
+		Fill().MinWidth(0).MinHeight(0).
+		Background(pal.Shell).
+		Padding(theme.Space24).
+		Justify(ui.Center).
+		AlignItems(ui.Center)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		wrap.Style(style.Background(pal.Paper))
+		wrap.Background(pal.Paper)
 	}
+	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		card := ui.Column().Key("html-preview-placeholder").
-			Style(style.Width(htmlPreviewPlaceholderCardW), style.MaxWidth(htmlPreviewPlaceholderCardW), style.MinWidth(0), style.Padding(theme.Space24), style.Gap(theme.Space12))
+		card := ui.Column(uiCtx.Key("html-preview-placeholder")).
+			Width(htmlPreviewPlaceholderCardW).MaxWidth(htmlPreviewPlaceholderCardW).MinWidth(0).
+			Padding(theme.Space24).Gap(theme.Space12)
 		if glassShell {
-			blockui.GroupCardSurface(card.Style(style.Width(style.Fill)))
+			blockui.GroupCardSurface(card.FillWidth())
 		} else {
-			blockui.Elevate(card.Style(style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusLG)), theme.ElevationCard)
+			blockui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
 		}
 		card.Children(func() {
 			if title != "" {
-				ui.Text(title).
-					Style(style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
-
-						theme.WeightTitle)), style.TextColor(pal.Text))
+				ui.Text(uiCtx, title).
+					FillWidth().MinWidth(0).SingleLine().Ellipsis("…").
+					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+					FontWeight(theme.WeightTitle).TextColor(pal.Text)
 			}
 
 			if strings.TrimSpace(errMsg) != "" {
-				message := ui.Text(errMsg).
-					Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger))
+				message := ui.Text(uiCtx, errMsg).
+					FillWidth().MinWidth(0).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.Danger)
 				if glassShell {
-					message.Style(style.Wrap(true))
+					message.Wrap()
 				}
 			}
 
-			actions := ui.Row().Key("html-preview-placeholder-actions").
-				Style(style.Width(style.Fill), style.MinWidth(0), style.Justify(style.End), style.Align(style.Center), style.Gap(theme.Space8))
+			actions := ui.Row(uiCtx.Key("html-preview-placeholder-actions")).
+				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
 			if glassShell {
-				actions.Style(style.Wrap(true))
+				actions.Wrap()
 			}
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
 					srcLabel := theme.Tr("查看源码", "View Source")
-					srcBtn := ui.ButtonBase().Key("html-preview-switch-source-btn").
-						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(srcLabel)
+					srcBtn := ui.ButtonBase(uiCtx.Key("html-preview-switch-source-btn")).
+						Height(theme.HeightControl).Padding(0, theme.Space16).
+						Center().Cursor(ui.CursorPointer).Label(srcLabel)
 					if glassShell {
-						blockui.GlassControlSurface(srcBtn, false, false, false)
+						blockui.GlassControlSurface(srcBtn, srcBtn.Hovered(), srcBtn.Pressed(), false)
 					} else {
-						srcBtn.Style(style.Radius(theme.RadiusMD), style.Background(pal.Hover), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
+						srcBtn.Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.BtnBorder)
 					}
 					srcBtn.Children(func() {
-						ui.Text(srcLabel).
-							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-								theme.WeightControl)), style.TextColor(pal.Text))
+						ui.Text(uiCtx, srcLabel).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Text)
 					})
-					srcBtn.OnClick(func() {
+					if srcBtn.Clicked() {
 						onSwitchToSource()
-					})
+					}
 				}
 
 				if onOpenInBrowser != nil {
@@ -1252,21 +1324,22 @@ func (c *htmlPreviewController) renderPlaceholder(pal theme.Palette, surf *TabSu
 					if surf != nil && !surf.IsHTML {
 						openLabel = theme.Tr("用默认应用打开", "Open in Default App")
 					}
-					openBtn := ui.ButtonBase().Key("html-preview-open-browser-btn").
-						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(pal.Accent), style.BorderWidth(1), style.BorderColor(pal.Accent)).
+					openBtn := ui.ButtonBase(uiCtx.Key("html-preview-open-browser-btn")).
+						Height(theme.HeightControl).Padding(0, theme.Space16).
+						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
+						Background(pal.Accent).Border(1, pal.Accent).
 						Label(openLabel)
 					if glassShell {
-						openBtn.Style(style.Radius(theme.RadiusPill))
+						openBtn.Radius(theme.RadiusPill)
 					}
 					openBtn.Children(func() {
-						// TODO(mygo 1.0): .TextColor(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(openLabel).
-							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-								theme.WeightControl)), style.TextColor(pal.Paper))
+						ui.Text(uiCtx, openLabel).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+							FontWeight(theme.WeightControl).TextColor(pal.Paper)
 					})
-					openBtn.OnClick(func() {
+					if openBtn.Clicked() {
 						onOpenInBrowser()
-					})
+					}
 				}
 			})
 		})
@@ -1274,7 +1347,7 @@ func (c *htmlPreviewController) renderPlaceholder(pal theme.Palette, surf *TabSu
 }
 
 // Render displays the native preview WebView for surf, or a themed placeholder when headless or unavailable.
-func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
 	if c == nil || surf == nil {
 		return
 	}
@@ -1283,19 +1356,18 @@ func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev 
 		win = c.w.Window()
 	}
 	if win == nil || win.IsDestroyed() {
-		c.renderPlaceholder(pal, surf, "", onOpenInBrowser, onSwitchToSource)
+		c.renderPlaceholder(uiCtx, pal, surf, "", onOpenInBrowser, onSwitchToSource)
 		return
 	}
 
 	entry, errMsg, loading := c.ensureEntry(win, pal, surf, rev)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if loading {
-		// TODO(mygo 1.0): .Background(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Paper))
+		wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
+		blockui.Probe(wrap, "html-preview-stage")
 		return
 	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
-		c.renderPlaceholder(pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
+		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
 		return
 	}
 
@@ -1317,9 +1389,10 @@ func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev 
 		}
 	}
 
-	wrap := ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
+	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
+	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		ui.WebView(entry.wv).Key("html-preview-webview-"+entry.token).Style(style.Width(style.Fill), style.Height(style.Fill)).
+		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				blockui.SetWebViewHole(r)
 			})

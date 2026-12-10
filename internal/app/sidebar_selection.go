@@ -57,29 +57,27 @@ func pruneDescendantPaths(paths []string) []string {
 
 // HasTreeFocus reports whether the file tree currently owns keyboard focus
 // without an active popup or inline rename intercepting keys.
-func (s *SidebarUIState) HasTreeFocus() bool {
-	c := ui.Current()
-	return s != nil && c != nil && s.treeFocusHandle.FocusWithin() && s.RenamingPath == "" && !s.HasActiveOverlay()
+func (s *SidebarUIState) HasTreeFocus(c *ui.Context) bool {
+	return s != nil && c != nil && s.treeFocusHandle.FocusWithin(c) && s.RenamingPath == "" && !s.HasActiveOverlay()
 }
 
 // OwnsEditorYield reports whether the sidebar (focused file tree or inline
 // rename) should suspend window-level editor mutation shortcuts for this frame.
-func (s *SidebarUIState) OwnsEditorYield() bool {
-	c := ui.Current()
-	return s != nil && c != nil && (s.treeFocusHandle.FocusWithin() || s.RenamingPath != "")
+func (s *SidebarUIState) OwnsEditorYield(c *ui.Context) bool {
+	return s != nil && c != nil && (s.treeFocusHandle.FocusWithin(c) || s.RenamingPath != "")
 }
 
 // OwnsEscape reports whether Escape should be handled by the sidebar (closing a
 // popup/rename or clearing tree selection / cut state) before outer drawers or
 // floating cards dismiss.
-func (s *SidebarUIState) OwnsEscape() bool {
+func (s *SidebarUIState) OwnsEscape(c *ui.Context) bool {
 	if s == nil {
 		return false
 	}
 	if s.HasActiveOverlay() {
 		return true
 	}
-	return s.HasTreeFocus() && (s.HasSelection() || s.HasCutClipboard())
+	return s.HasTreeFocus(c) && (s.HasSelection() || s.HasCutClipboard())
 }
 
 // HasSelection reports whether one or more rows are explicitly selected.
@@ -173,7 +171,6 @@ func (s *SidebarUIState) ResetSelection() {
 	s.SelectionAnchor = ""
 	s.CursorPath = ""
 	s.RevealCursor = false
-	s.KeyboardNav = false
 	s.HoverExpandDir = ""
 	s.HoverExpandSince = time.Time{}
 }

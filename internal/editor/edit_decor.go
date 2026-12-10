@@ -16,13 +16,8 @@ const (
 	annotFlashFade = 360 * time.Millisecond
 )
 
-func (s *Session) annotationFlashAlpha() float32 {
-	c := ui.Current()
+func (s *Session) annotationFlashAlpha(c *ui.Context) float32 {
 	if s.annotFlashID == "" {
-		if s.annotFlashCancel != nil {
-			s.annotFlashCancel()
-			s.annotFlashCancel = nil
-		}
 		return 0
 	}
 	if s.annotFlashAt.IsZero() {
@@ -30,37 +25,21 @@ func (s *Session) annotationFlashAlpha() float32 {
 	}
 	elapsed := c.Now().Sub(s.annotFlashAt)
 	if elapsed < annotFlashHold {
-		if s.annotFlashCancel != nil {
-			s.annotFlashCancel()
-		}
-		s.annotFlashCancel = c.After(annotFlashHold-elapsed, func() {
-			s.annotFlashCancel = nil
-			appUi.InvalidateContext(c)
-		})
+		c.After(annotFlashHold - elapsed)
 		return 1
 	}
 	if elapsed >= annotFlashHold+annotFlashFade {
 		s.annotFlashID = ""
 		s.annotFlashAt = time.Time{}
-		if s.annotFlashCancel != nil {
-			s.annotFlashCancel()
-			s.annotFlashCancel = nil
-		}
 		return 0
 	}
-	if s.annotFlashCancel != nil {
-		s.annotFlashCancel()
-	}
-	s.annotFlashCancel = c.After(32*time.Millisecond, func() {
-		s.annotFlashCancel = nil
-		appUi.InvalidateContext(c)
-	})
+	c.AnimationFrame()
 	return 1 - float32(elapsed-annotFlashHold)/float32(annotFlashFade)
 }
 
 // editLayout is retained on Session for compatibility and lightweight geometry helpers.
 type editLayout struct {
-	layout *appUi.TextLayout
+	layout *ui.TextLayout
 }
 
 type caretBlinkState struct {

@@ -34,7 +34,7 @@ const (
 	webWikiUA            = "BlockNotes/1.0 (+https://github.com/eachann1024/block)"
 )
 
-const webSearchPromptHint = "本轮已开启联网：需要实时或外部信息、或用户给了链接时，直接用 `webSearch` 和 `webFetch` 获取。"
+const webSearchPromptHint = "已开启联网搜索与网页读取：遇到实时或外部信息（如天气预报、新闻、汇率、价格、最新版软件、公开资料）或用户提供链接时，直接调用 `webSearch` 搜索，必要时用 `webFetch` 读取靠前网页正文获取精确数据，不要回答“没有工具/无法联网”。"
 
 // webSearchResult is a single organic result returned by the built-in search service.
 type webSearchResult struct {

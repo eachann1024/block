@@ -6,7 +6,6 @@ import (
 
 	"block/internal/model"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +19,7 @@ func init() {
 }
 
 type posterH2Num struct {
-	lay *shapedTextLayout
+	lay *ui.TextLayout
 	w   float32
 	h   float32
 }
@@ -40,8 +39,8 @@ type posterDecoState struct {
 	bgDigits     string              // huge hollow outline digits on right edge
 	barcode      []posterBar
 	barcodeW     float32
-	barcodeLabel *shapedTextLayout
-	pillLay      *shapedTextLayout
+	barcodeLabel *ui.TextLayout
+	pillLay      *ui.TextLayout
 	pillRect     ui.Rect
 }
 
@@ -58,14 +57,14 @@ func posterDecoScene(sc *exportScene) {
 			pillText = strings.TrimSpace(sc.ai.Subtitle)
 		}
 		if pillText != "" {
-			pf := exportFont{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.2}
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: pillText,
-				Style: s.Of(s.Font(fontSans),
-					s.FontSize(13),
-					s.FontWeight(700),
-					s.LetterSpacing(13*0.08),
-					s.TextColor(orange)),
+			pf := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text:          pillText,
+				Font:          fontSans,
+				Size:          13,
+				Weight:        700,
+				LetterSpacing: 13 * 0.08,
+				Color:         orange,
 			}}, pf, ui.TextShape{Width: sc.contentWidth - 28})
 			pw, ph := lay.Size()
 			pillY := sc.title.textY + sc.title.h + 12
@@ -93,13 +92,13 @@ func posterDecoScene(sc *exportScene) {
 		}
 		h2Count++
 		numText := fmt.Sprintf("%02d", h2Count)
-		f := exportFont{Family: fontSans, Size: 42, Weight: 900, LineHeight: 1.0}
-		lay := shapeRichTextWith([]ui.Span{{
-			Text: numText,
-			Style: s.Of(s.Font(fontSans),
-				s.FontSize(42),
-				s.FontWeight(900),
-				s.TextColor(orange)),
+		f := ui.Font{Family: fontSans, Size: 42, Weight: 900, LineHeight: 1.0}
+		lay := ui.ShapeRichTextWith([]ui.Span{{
+			Text:   numText,
+			Font:   fontSans,
+			Size:   42,
+			Weight: 900,
+			Color:  orange,
 		}}, f, ui.TextShape{Width: 120})
 		nw, nh := lay.Size()
 		st.h2Nums[i] = posterH2Num{lay: lay, w: nw, h: nh}
@@ -121,14 +120,14 @@ func posterDecoScene(sc *exportScene) {
 		wmLabel := sc.vars.expand("{watermark}")
 		seed := sc.vars.expand("{title}") + "|" + sc.vars.expand("{date}")
 		st.barcode, st.barcodeW = buildPosterBarcode(seed, 112)
-		f := exportFont{Family: fontMono, Size: 9, Weight: 600, LineHeight: 1.1}
-		st.barcodeLabel = shapeRichTextWith([]ui.Span{{
-			Text: wmLabel,
-			Style: s.Of(s.Font(fontMono),
-				s.FontSize(9),
-				s.FontWeight(600),
-				s.LetterSpacing(1.4),
-				s.TextColor(ink)),
+		f := ui.Font{Family: fontMono, Size: 9, Weight: 600, LineHeight: 1.1}
+		st.barcodeLabel = ui.ShapeRichTextWith([]ui.Span{{
+			Text:          wmLabel,
+			Font:          fontMono,
+			Size:          9,
+			Weight:        600,
+			LetterSpacing: 1.4,
+			Color:         ink,
 		}}, f, ui.TextShape{Width: maxFloat32(sc.contentWidth*0.55, 160)})
 		// Replace footer left text with the barcode + site label; keep right text as the sole date.
 		sc.footer.leftLay = nil
@@ -187,8 +186,8 @@ func posterDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 	if st.pillLay != nil && inBand(st.pillRect.Y, st.pillRect.Y+st.pillRect.H, from, to, 8) {
 		orange := rgbHex(0xe2471b)
-		p.Border(st.pillRect, orange, 1.5, st.pillRect.H*0.5)
-		paintTextLayout(p, st.pillLay, st.pillRect.X+12, st.pillRect.Y+5, orange)
+		p.Stroke(st.pillRect, orange, st.pillRect.H*0.5, 1.5)
+		p.TextLayout(st.pillLay, st.pillRect.X+12, st.pillRect.Y+5, orange)
 	}
 	if st.bgDigits == "" {
 		return
@@ -212,12 +211,12 @@ func posterDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 }
 
-func paintPosterOutlineDigit(p *ui.Painter, ch rune, x, y, w, h, stroke float32, col s.Color) {
+func paintPosterOutlineDigit(p *ui.Painter, ch rune, x, y, w, h, stroke float32, col ui.Color) {
 	r := w * 0.28
 	midY := y + h*0.5
 	switch ch {
 	case '0':
-		p.Border(ui.Rect{X: x, Y: y, W: w, H: h}, col, stroke, r)
+		p.Stroke(ui.Rect{X: x, Y: y, W: w, H: h}, col, r, stroke)
 	case '1':
 		path := &ui.Path{}
 		path.MoveTo(x+w*0.25, y+h*0.18).LineTo(x+w*0.55, y).LineTo(x+w*0.55, y+h)
@@ -244,16 +243,16 @@ func paintPosterOutlineDigit(p *ui.Painter, ch rune, x, y, w, h, stroke float32,
 		path := &ui.Path{}
 		path.MoveTo(x+w*0.85, y+h*0.12).QuadTo(x+w*0.5, y, x+w*0.18, y+h*0.2).QuadTo(x, y+h*0.5, x, y+h*0.72)
 		p.StrokePath(path, stroke, col)
-		p.Border(ui.Rect{X: x, Y: y + h*0.44, W: w, H: h * 0.56}, col, stroke, r)
+		p.Stroke(ui.Rect{X: x, Y: y + h*0.44, W: w, H: h * 0.56}, col, r, stroke)
 	case '7':
 		path := &ui.Path{}
 		path.MoveTo(x, y).LineTo(x+w, y).LineTo(x+w*0.35, y+h)
 		p.StrokePath(path, stroke, col)
 	case '8':
-		p.Border(ui.Rect{X: x + w*0.06, Y: y, W: w * 0.88, H: h * 0.48}, col, stroke, r)
-		p.Border(ui.Rect{X: x, Y: y + h*0.48, W: w, H: h * 0.52}, col, stroke, r)
+		p.Stroke(ui.Rect{X: x + w*0.06, Y: y, W: w * 0.88, H: h * 0.48}, col, r, stroke)
+		p.Stroke(ui.Rect{X: x, Y: y + h*0.48, W: w, H: h * 0.52}, col, r, stroke)
 	case '9':
-		p.Border(ui.Rect{X: x, Y: y, W: w, H: h * 0.54}, col, stroke, r)
+		p.Stroke(ui.Rect{X: x, Y: y, W: w, H: h * 0.54}, col, r, stroke)
 		path := &ui.Path{}
 		path.MoveTo(x+w, y+h*0.35).LineTo(x+w, y+h*0.75).QuadTo(x+w, y+h, x+w*0.45, y+h).QuadTo(x+w*0.1, y+h, x+w*0.08, y+h*0.85)
 		p.StrokePath(path, stroke, col)
@@ -279,7 +278,7 @@ func posterDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 					}
 				}
 				ny := b.textY + lineH - num.h + 2
-				paintTextLayout(p, num.lay, b.x, ny, orange)
+				p.TextLayout(num.lay, b.x, ny, orange)
 				break
 			}
 		}
@@ -321,6 +320,6 @@ func posterDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		p.Fill(ui.Rect{X: f.x + bar.x, Y: barY, W: bar.w, H: barH}, ink, 0)
 	}
 	if st.barcodeLabel != nil {
-		paintTextLayout(p, st.barcodeLabel, f.x, barY+barH+4, ink)
+		p.TextLayout(st.barcodeLabel, f.x, barY+barH+4, ink)
 	}
 }

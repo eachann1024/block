@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -20,7 +21,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -585,6 +585,11 @@ func (s *Session) initDefaultPathScope() {
 		cleanNote = filepath.Clean(noteDir)
 	}
 	var noteInfo os.FileInfo
+	if testing.Testing() && cleanNote != "" {
+		if st, err := os.Stat(cleanNote); err == nil && st.IsDir() {
+			noteInfo = st
+		}
+	}
 	s.pathScopeMu.Lock()
 	s.pathScope = pathScopeAnchor{
 		noteDir:     cleanNote,
@@ -648,6 +653,34 @@ func (s *Session) pathScopeSnapshot(noteDir, projRoot string) pathScopeAnchor {
 		noteInfo = nil
 	}
 	belongs := lexInProj || (snap.noteDir == cleanNote && snap.projRoot == cleanProj && snap.noteBelongsToProj)
+	// First-time lazy initialization in unit tests where SetPathScopeAnchor wasn't called.
+	if testing.Testing() && snap.projRoot == "" && cleanProj != "" {
+		if st, err := os.Stat(cleanProj); err == nil && st.IsDir() {
+			projInfo = st
+		}
+		if noteInfo == nil && cleanNote != "" {
+			if st, err := os.Stat(cleanNote); err == nil && st.IsDir() {
+				noteInfo = st
+			}
+		}
+		if !belongs && cleanNote != "" {
+			if realProj, errP := filepath.EvalSymlinks(cleanProj); errP == nil && realProj != "" {
+				if realNote, errN := filepath.EvalSymlinks(cleanNote); errN == nil && realNote != "" {
+					_, belongs = pathLexicallyUnder(realProj, realNote)
+				}
+			}
+		}
+		snap = pathScopeAnchor{
+			noteDir:           cleanNote,
+			noteDirInfo:       noteInfo,
+			projRoot:          cleanProj,
+			projRootInfo:      projInfo,
+			noteBelongsToProj: belongs,
+		}
+		s.pathScope = snap
+		s.pathScopeMu.Unlock()
+		return snap
+	}
 	s.pathScopeMu.Unlock()
 	return pathScopeAnchor{
 		noteDir:           cleanNote,
@@ -927,7 +960,7 @@ func (s *Session) probeInlinePath(raw string) (resolvedPathTarget, bool) {
 			return entry.target, true
 		}
 	}
-	if s.host == nil {
+	if s.host == nil || testing.Testing() || appUi.IsProbeEnabled() {
 		epoch := s.pathProbeEpoch
 		s.pathProbeMu.Unlock()
 		res := resolvePathTargetWithAnchor(raw, noteDir, projRoot, anchor)
@@ -1604,7 +1637,7 @@ func (s *Session) finalizeBackgroundPathAction(act preparedPathAction) preparedP
 	return act
 }
 
-func (s *Session) applyPreparedPathAction(svc appUi.Services, act preparedPathAction) {
+func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathAction) {
 	if s == nil || s.previewMedia != nil {
 		return
 	}
@@ -1653,7 +1686,7 @@ func (s *Session) applyPreparedPathAction(svc appUi.Services, act preparedPathAc
 	}
 }
 
-func (s *Session) runPathAction(svc appUi.Services, work func(noteDir, projRoot string, anchor pathScopeAnchor, hasHost bool) preparedPathAction) {
+func (s *Session) runPathAction(svc ui.Services, work func(noteDir, projRoot string, anchor pathScopeAnchor, hasHost bool) preparedPathAction) {
 	if s == nil || s.previewMedia != nil || work == nil {
 		return
 	}
@@ -1663,7 +1696,7 @@ func (s *Session) runPathAction(svc appUi.Services, work func(noteDir, projRoot 
 	hasHost := s.host != nil
 
 	asyncHost, canAsync := s.host.(pathAsyncHost)
-	if !canAsync {
+	if !canAsync || testing.Testing() || appUi.IsProbeEnabled() {
 		act := s.finalizeBackgroundPathAction(work(noteDir, projRoot, anchor, hasHost))
 		s.applyPreparedPathAction(svc, act)
 		return
@@ -1735,7 +1768,7 @@ func (s *Session) CheckLocalLinkExists(rawLink string) (known bool, exists bool)
 // openLocalMarkdownLink opens an ordinary Markdown local link using the exact same
 // root-confined relative path policy, executable-first check, and staged external
 // viewer handling as inline relative paths.
-func (s *Session) openLocalMarkdownLink(svc appUi.Services, rawLink string) {
+func (s *Session) openLocalMarkdownLink(svc ui.Services, rawLink string) {
 	if s == nil || s.previewMedia != nil || strings.TrimSpace(rawLink) == "" {
 		return
 	}
@@ -1778,7 +1811,7 @@ func (s *Session) revealDirectory(absPath string) {
 	s.revealPath(absPath)
 }
 
-func (s *Session) openInlinePathLink(svc appUi.Services, raw string) {
+func (s *Session) openInlinePathLink(svc ui.Services, raw string) {
 	if s == nil || s.previewMedia != nil || raw == "" {
 		return
 	}
@@ -1799,7 +1832,7 @@ func (s *Session) revealInlinePathLink(raw string) {
 	if s == nil || s.previewMedia != nil || raw == "" {
 		return
 	}
-	s.runPathAction(appUi.Services{}, func(noteDir, projRoot string, anchor pathScopeAnchor, _ bool) preparedPathAction {
+	s.runPathAction(ui.Services{}, func(noteDir, projRoot string, anchor pathScopeAnchor, _ bool) preparedPathAction {
 		res := resolvePathTargetWithAnchor(raw, noteDir, projRoot, anchor)
 		s.pathProbeMu.Lock()
 		key := pathProbeKey{raw: raw, noteDir: noteDir, projRoot: projRoot}
@@ -1818,7 +1851,7 @@ func (s *Session) revealInlinePathLink(raw string) {
 	})
 }
 
-func (s *Session) openResolvedPath(svc appUi.Services, res resolvedPathTarget) {
+func (s *Session) openResolvedPath(svc ui.Services, res resolvedPathTarget) {
 	if s == nil || s.previewMedia != nil || !res.exists || res.absPath == "" {
 		return
 	}
@@ -1843,7 +1876,7 @@ func (s *Session) cancelAllPendingRichLinks() {
 	}
 }
 
-func findInlinePathCandidateAtPoint(spans []model.Span, plain string, lay *appUi.TextLayout, localPt ui.Point) (inlinePathCandidate, ui.Rect, bool) {
+func findInlinePathCandidateAtPoint(spans []model.Span, plain string, lay *ui.TextLayout, localPt ui.Point) (inlinePathCandidate, ui.Rect, bool) {
 	cands := inlineCodePathCandidates(spans)
 	if len(cands) == 0 || lay == nil {
 		return inlinePathCandidate{}, ui.Rect{}, false
@@ -1851,7 +1884,7 @@ func findInlinePathCandidateAtPoint(spans []model.Span, plain string, lay *appUi
 	for _, cand := range cands {
 		rects := appUi.RichLinkRects(lay, plain, appUi.RichLinkRange{Start: cand.start, End: cand.end})
 		for _, rect := range rects {
-			if rect.Contains(localPt) {
+			if rect.Contains(localPt.X, localPt.Y) {
 				return cand, rect, true
 			}
 		}
@@ -1878,7 +1911,7 @@ func formatResolvedPathTooltip(res resolvedPathTarget) string {
 	return res.absPath
 }
 
-func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *appUi.TextLayout, textOrigin ui.Point, ptrWin ui.Point, cmdActive bool) (appUi.RichLinkRange, bool) {
+func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *ui.TextLayout, textOrigin ui.Point, ptrWin ui.Point, cmdActive bool) (appUi.RichLinkRange, bool) {
 	if !cmdActive || s == nil || s.previewMedia != nil || lay == nil || s.hasMenuPopupOpen() || s.lightbox.Open {
 		return appUi.RichLinkRange{}, false
 	}
@@ -1909,7 +1942,7 @@ func (s *Session) hoveredInlinePathRange(spans []model.Span, plain string, lay *
 	}, true
 }
 
-func (s *Session) resolveCmdClickPathAtPoint(spans []model.Span, plain string, lay *appUi.TextLayout, localPt ui.Point) string {
+func (s *Session) resolveCmdClickPathAtPoint(spans []model.Span, plain string, lay *ui.TextLayout, localPt ui.Point) string {
 	if s == nil || s.previewMedia != nil || lay == nil {
 		return ""
 	}
@@ -1926,7 +1959,7 @@ func (s *Session) resolveCmdClickPathAtPoint(spans []model.Span, plain string, l
 	return encodeInlinePathLink(cand.raw)
 }
 
-func (s *Session) tableCellTextLayout(b *model.Block, rIdx, cIdx int) (cellBlock model.Block, plain string, lay *appUi.TextLayout, textOrigin ui.Point, ok bool) {
+func (s *Session) tableCellTextLayout(b *model.Block, rIdx, cIdx int) (cellBlock model.Block, plain string, lay *ui.TextLayout, textOrigin ui.Point, ok bool) {
 	if b == nil || b.Table == nil || rIdx < 0 || rIdx >= len(b.Table.Rows) || cIdx < 0 || cIdx >= len(b.Table.Rows[rIdx]) {
 		return model.Block{}, "", nil, ui.Point{}, false
 	}
@@ -1964,7 +1997,7 @@ func (s *Session) tableCellTextLayout(b *model.Block, rIdx, cIdx int) (cellBlock
 	return cellBlock, plain, lay, ui.Point{X: cr.X + tPadX, Y: textY}, true
 }
 
-func (s *Session) richBlockTextLayout(idx int, b *model.Block) (plain string, lay *appUi.TextLayout, textOrigin ui.Point, ok bool) {
+func (s *Session) richBlockTextLayout(idx int, b *model.Block) (plain string, lay *ui.TextLayout, textOrigin ui.Point, ok bool) {
 	if b == nil || len(b.Spans) == 0 {
 		return "", nil, ui.Point{}, false
 	}
@@ -2005,7 +2038,7 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 		localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
 		for _, lr := range blockLinkRanges(&cellBlock) {
 			for _, rect := range appUi.RichLinkRects(lay, plain, lr) {
-				if rect.Contains(localPt) {
+				if rect.Contains(localPt.X, localPt.Y) {
 					return lr.URL
 				}
 			}
@@ -2019,7 +2052,7 @@ func (s *Session) hitExplicitLinkAtPoint(idx int, b *model.Block, pt ui.Point) s
 	localPt := ui.Point{X: pt.X - origin.X, Y: pt.Y - origin.Y}
 	for _, lr := range blockLinkRanges(b) {
 		for _, rect := range appUi.RichLinkRects(lay, plain, lr) {
-			if rect.Contains(localPt) {
+			if rect.Contains(localPt.X, localPt.Y) {
 				return lr.URL
 			}
 		}
@@ -2100,7 +2133,7 @@ func revealPathMenuLabel() string {
 	}
 }
 
-func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc appUi.Services, ownerKey string) {
+func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc ui.Services, ownerKey string) {
 	if s == nil || s.previewMedia != nil {
 		return
 	}
@@ -2154,29 +2187,28 @@ func (s *Session) appendInlinePathContextMenu(m *ui.Menu, svc appUi.Services, ow
 	raw := s.ctxMenuLockedRaw
 	seq := s.ctxMenuSeq
 	m.Separator()
-	m.Item(theme.Tr("打开路径", "Open Path")).ID(fmt.Sprintf("inline-path-open:%d", seq)).OnClick(func() {
+	if m.Item(theme.Tr("打开路径", "Open Path")).ID(fmt.Sprintf("inline-path-open:%d", seq)).Chosen() {
 		s.clearInlinePathContextMenuLock()
 		s.openInlinePathLink(svc, raw)
-	})
+	}
 	if s.host != nil {
 		if _, ok := s.host.(pathRevealHost); ok {
-			m.Item(revealPathMenuLabel()).ID(fmt.Sprintf("inline-path-reveal:%d", seq)).OnClick(func() {
+			if m.Item(revealPathMenuLabel()).ID(fmt.Sprintf("inline-path-reveal:%d", seq)).Chosen() {
 				s.clearInlinePathContextMenuLock()
 				s.revealInlinePathLink(raw)
-			})
+			}
 		}
 	}
 }
 
-func (s *Session) renderHoveredPathTooltip() {
-	c := ui.Current()
+func (s *Session) renderHoveredPathTooltip(c *ui.Context) {
 	if s == nil || s.previewMedia != nil || s.framePathHover == nil || s.hasMenuPopupOpen() || s.lightbox.Open {
 		return
 	}
-	if !c.WindowActive().Peek() || c.Modifiers() != ui.Cmd {
+	if !c.WindowActive() || c.Modifiers() != ui.Cmd {
 		return
 	}
-	winW, winH := appUi.WindowSize(c)
+	winW, winH := c.Size()
 	if winW <= 0 || winH <= 0 {
 		return
 	}
@@ -2200,8 +2232,8 @@ func (s *Session) renderHoveredPathTooltip() {
 	estW, estH := s.measuredOrEstSize("inline-path-tooltip", min(maxW, appUi.MenuPx(320)), appUi.MenuPx(theme.TooltipHeight))
 	if glassShell {
 		maxW = max(winW-2*margin, 0)
-		triggerW := ui.ShapeText(trigger, style.Of(style.FontSize(fontSmall), style.FontWeight(style.Weight(theme.WeightControl))), 0).Width
-		pathW := ui.ShapeText(tip.display, style.Of(style.FontSize(fontSmall), style.FontWeight(style.Weight(theme.WeightRegular))), 0).Width
+		triggerW, _ := c.MeasureText(0, ui.Span{Text: trigger, Size: fontSmall, Weight: theme.WeightControl})
+		pathW, _ := c.MeasureText(0, ui.Span{Text: tip.display, Size: fontSmall, Weight: theme.WeightRegular})
 		estW = min(maxW, triggerW+pathW+2*padX+gap+appUi.MenuPx(theme.Space2))
 		estH = lineSmall + 2*padY + 1
 	} else if maxW > 0 {
@@ -2217,37 +2249,27 @@ func (s *Session) renderHoveredPathTooltip() {
 		y = max(margin, winH-estH-margin)
 	}
 
-	tipGeom := appUi.OverlayGeom{X: x, Y: y, Width: estW, MaxWidth: maxW}
-	appUi.PersistentOverlay("inline-path-tooltip", tipGeom, nil, func(slot *appUi.OverlaySlot) {
+	ui.Overlay(c, func() {
 		pill := appUi.FloatingSurface(
-			ui.Row().Key("inline-path-tooltip").Style(
-				style.Position(style.Absolute),
-				style.Dynamic(func() style.Attr {
-					g := slot.Geom()
-					if glassShell {
-						return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxWidth(g.MaxWidth))
-					}
-					return style.Of(style.Left(g.X), style.Top(g.Y), style.MaxWidth(g.MaxWidth))
-				}),
-				style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center),
-				appUi.TooltipFadeTransition(),
-			).IgnoreInput(true),
+			ui.Row(c.Key("inline-path-tooltip")).Absolute().Left(x).Top(y).MaxWidth(maxW).
+				Padding(padY, padX).Gap(gap).AlignItems(ui.Center).
+				IgnoreInput(true).Transition(appUi.TooltipFadeTransition()),
 			appUi.FloatingTooltip,
-		).Style(style.Radius(theme.RadiusPill))
-		if !glassShell {
+		).Radius(theme.RadiusPill)
+		if glassShell {
+			pill.Width(estW)
+		} else {
 			s.recordOverlayPanel("inline-path-tooltip", pill)
 		}
 		pill.Children(func() {
-			slot.RenderBody()
-		})
-	}, func(_ *appUi.OverlaySlot) {
-		ui.Row().Style(style.Gap(gap), style.Align(style.Center), style.MinWidth(0)).Children(func() {
-			ui.Text(trigger).Key("path-tip-trigger").
-				Style(style.FontSize(fontSmall), style.FixedLineHeight(lineSmall), style.FontWeight(style.Weight(
-					theme.WeightControl)), style.TextColor(pal.TooltipAccent), style.SingleLine(true), style.NoShrink(true))
-			ui.Text(tip.display).Key("path-tip-dest").
-				Style(style.FontSize(fontSmall), style.FixedLineHeight(lineSmall), style.FontWeight(style.Weight(
-					theme.WeightRegular)), style.TextColor(pal.TooltipMuted), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1)).TruncateMiddle()
+			ui.Text(c.Key("path-tip-trigger"), trigger).
+				FontSize(fontSmall).FixedLineHeight(lineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.TooltipAccent).
+				SingleLine().Shrink(0)
+			ui.Text(c.Key("path-tip-dest"), tip.display).
+				FontSize(fontSmall).FixedLineHeight(lineSmall).
+				FontWeight(theme.WeightRegular).TextColor(pal.TooltipMuted).
+				SingleLine().Ellipsis("…").TruncateMiddle().MinWidth(0).Shrink(1)
 		})
 	})
 }

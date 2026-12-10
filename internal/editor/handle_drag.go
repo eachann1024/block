@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"fmt"
 	"math"
 	"path/filepath"
 	"strconv"
@@ -10,7 +11,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,7 +19,7 @@ const blockDragThreshold float64 = 4
 // onGutterInput hides idle block handles until the pointer moves or clicks.
 func (s *Session) onGutterInput(ev ui.InputEvent) {
 	switch ev.Kind {
-	case ui.InputKeyDown, ui.InputKeyUp:
+	case ui.InputKeyDown, ui.InputKeyUp, ui.InputPointerMove, ui.InputScroll, ui.InputZoom:
 		if ev.Mods != ui.Cmd {
 			s.lastPressCmdIntact = false
 			s.cancelAllPendingRichLinks()
@@ -91,7 +91,6 @@ func (s *Session) resetBlockDrag() {
 	s.dragSlot = -1
 	s.dragAfter = false
 	s.dragIndent = 0
-	s.dragAboveIndent = -1
 	s.dragLevelKey = [2]int{-2, -2}
 	s.dragLevelOffset = 0
 	s.dragCollapsed = false
@@ -104,7 +103,7 @@ func (s *Session) resetBlockDrag() {
 	s.dragDropTo = -1
 }
 
-func (s *Session) flushPendingBlockDrop() {
+func (s *Session) flushPendingBlockDrop(c *ui.Context) {
 	if !s.dragDropPending {
 		return
 	}
@@ -148,7 +147,7 @@ func (s *Session) flushPendingBlockDrop() {
 	copy(blocks[to:], moved)
 	s.FocusBlock(to)
 	s.markDirty()
-	appUi.Invalidate()
+	c.Invalidate()
 }
 
 func (s *Session) cancelBlockDrag() {
@@ -167,8 +166,7 @@ func (s *Session) cancelBlockDrag() {
 
 // preUpdateBlockDrag guards an active block drag against document mutations
 // or window deactivation before row widgets rebuild.
-func (s *Session) preUpdateBlockDrag() {
-	c := ui.Current()
+func (s *Session) preUpdateBlockDrag(c *ui.Context) {
 	if s.dragBlockID == 0 {
 		return
 	}
@@ -176,7 +174,7 @@ func (s *Session) preUpdateBlockDrag() {
 		s.resetBlockDrag()
 		return
 	}
-	if !c.WindowActive().Peek() {
+	if !c.WindowActive() {
 		s.cancelBlockDrag()
 	}
 }
@@ -204,9 +202,33 @@ func (s *Session) activateBlockDrag(fromIdx int) {
 	s.dragSlot = -1
 	s.dragLevelKey = [2]int{-2, -2}
 	s.dragLevelOffset = 0
-	s.dragCollapsed = false
-	s.dragSavedHeight = 0
-	_ = fromIdx
+	if s.doc == nil || fromIdx < 0 || fromIdx >= len(s.doc.Blocks) {
+		return
+	}
+	b := &s.doc.Blocks[fromIdx]
+	end := s.dragSubtreeEnd(fromIdx)
+	var totalH float32
+	for i := fromIdx; i <= end; i++ {
+		if len(s.folded) > 0 && i > fromIdx && s.isBlockHiddenByFold(i) {
+			continue
+		}
+		if r, ok := s.blockRect(s.doc.Blocks[i].ID); ok && r.H > 0 {
+			totalH += r.H
+		}
+	}
+	compactH := s.dragCompactRowHeight(fromIdx)
+	isTall := totalH-compactH > s.scale(14)
+	isBlockSurface := b.Kind == model.BlockImage || b.Kind == model.BlockTable ||
+		b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML || b.Kind == model.BlockCallout
+	if isBlockSurface || end > fromIdx || isTall {
+		s.dragCollapsed = true
+		if totalH > compactH {
+			s.dragSavedHeight = totalH - compactH
+		}
+		for i := fromIdx + 1; i <= end; i++ {
+			s.deleteBlockRect(s.doc.Blocks[i].ID)
+		}
+	}
 }
 
 func collapsedDragBlockIcon(b *model.Block) icons.Icon {
@@ -291,48 +313,39 @@ func firstNonEmptyLine(s string) string {
 	return ""
 }
 
-func (s *Session) renderCollapsedDragBlock(idx int, b *model.Block) {
+func (s *Session) renderCollapsedDragBlock(c *ui.Context, idx int, b *model.Block) {
 	pal := theme.Ocean()
 	subtreeExtra := max(s.dragSubtreeEnd(idx)-idx, 0)
-	// TODO(mygo 1.0): .Height(s.scale(theme.HeightCompact)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(s.scale(theme.Space10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(s.scale(theme.Space8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	bar := ui.Row().Key("drag-compact").Style(style.Width(style.Fill), style.Height(s.scale(theme.HeightCompact)), style.Padding(0, s.scale(theme.Space10), 0, s.scale(theme.Space10)), style.Gap(s.scale(theme.Space8)), style.Align(style.Center))
+	bar := ui.Row(c.Key("drag-compact")).FillWidth().Height(s.scale(theme.HeightCompact)).
+		Padding(0, s.scale(theme.Space10), 0, s.scale(theme.Space10)).
+		Gap(s.scale(theme.Space8)).AlignItems(ui.Center)
 	if theme.GlassShellEnabled() {
-		appUi.GroupCardSurface(bar).Style(style.Radius(theme.RadiusListG))
+		appUi.GroupCardSurface(bar).Radius(theme.RadiusListG)
 	} else {
-		bar.Style(style.Radius(theme.RadiusSM), style.Background(pal.CodeBlockBG), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+		bar.Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Border(1, pal.Hairline)
 	}
 	bar.Children(func() {
 		if !b.Kind.IsList() {
-			icons.Draw(collapsedDragBlockIcon(b), s.scale(theme.IconInline), pal.DuoIconColors(pal.TextSecondary))
+			icons.Draw(c, collapsedDragBlockIcon(b), s.scale(theme.IconInline), pal.DuoIconColors(pal.TextSecondary))
 		}
-		// TODO(mygo 1.0): .FontSize(s.scale(theme.FontBody)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .FixedLineHeight(s.scale(theme.LineBody)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(collapsedDragBlockSummary(b)).
-			Style(style.FontSize(s.scale(theme.FontBody)), style.FixedLineHeight(s.scale(theme.LineBody)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Text(c, collapsedDragBlockSummary(b)).
+			FontSize(s.scale(theme.FontBody)).FixedLineHeight(s.scale(theme.LineBody)).
+			TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		if subtreeExtra > 0 {
-			// TODO(mygo 1.0): .FontSize(s.scale(theme.FontMeta)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .FixedLineHeight(s.scale(theme.LineMeta)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FixedLineHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("+%d", subtreeExtra).
-				Style(style.FontSize(s.scale(theme.FontMeta)), style.FixedLineHeight(s.scale(theme.LineMeta)), style.FontWeight(style.Weight(
-					theme.WeightControl)), style.TextColor(pal.TextSecondary), style.NoShrink(true))
+			ui.Text(c, fmt.Sprintf("+%d", subtreeExtra)).
+				FontSize(s.scale(theme.FontMeta)).FixedLineHeight(s.scale(theme.LineMeta)).
+				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Shrink(0)
 		}
 	})
 }
 
 func (s *Session) dragPointerPoint(grip ui.Element) (float32, float32) {
-	if s.lastPointerInside {
-		return s.lastPointerWin.X, s.lastPointerWin.Y
-	}
-	if s.frameRoot.Valid() && s.editorRect.W > 0 {
+	if s.frameRoot != (ui.Element{}) && s.editorRect.W > 0 {
 		return s.windowPointer(s.frameRoot)
 	}
+	px, py, _ := grip.PointerPosition()
 	b := grip.Bounds()
-	return b.X + b.W*0.5, b.Y + b.H*0.5
+	return b.X + px, b.Y + py
 }
 
 func (s *Session) isPointerInDropViewport(wx, wy float32) bool {
@@ -613,10 +626,6 @@ func (s *Session) updateBlockDropTarget(fromIdx int, wx, wy float32) {
 		nextIdx = vis[nextPos].idx
 	}
 
-	s.dragAboveIndent = -1
-	if prevIdx >= 0 {
-		s.dragAboveIndent = s.doc.Blocks[prevIdx].Indent
-	}
 	levels := s.allowedDropIndents(fromIdx, last, prevIdx, nextIdx)
 	s.dragIndent = s.resolveHorizontalDropIndent(levels, s.doc.Blocks[fromIdx].Indent, wx, [2]int{prevIdx, nextIdx})
 
@@ -665,18 +674,18 @@ func (s *Session) resolvedMoveTarget(from int) int {
 	return s.dragTargetIdx
 }
 
-func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.BlockID) {
-	grip.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
-		b := grip.Bounds()
-		wx, wy := b.X+ev.X, b.Y+ev.Y
-		s.lastPointerWin = ui.Point{X: wx, Y: wy}
-		s.lastPointerInside = true
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			s.dragSuppressClick = false
+func (s *Session) handleBlockGripGesture(c *ui.Context, grip ui.Element, idx int, id model.BlockID) {
+	dx, dy, held := grip.Dragged()
+	if grip.PressCanceled() {
+		if s.dragBlockID == id {
+			s.resetBlockDrag()
+			c.Invalidate()
+		}
+		return
+	}
+
+	if held {
+		if s.dragBlockID != id {
 			s.resetBlockDrag()
 			s.dragBlockID = id
 			s.mouseMode = mouseSelNone
@@ -685,71 +694,62 @@ func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.Bloc
 			s.pressJustBegan = false
 			s.firstLineDeleteArmed = false
 			s.closeTransientOverlays()
-			s.dragStartPt = ui.Point{X: wx, Y: wy}
-		case ui.PointerMove:
-			if s.dragBlockID != id || s.dragCanceled {
-				return
-			}
-			if !s.dragActive {
-				if math.Hypot(float64(wx-s.dragStartPt.X), float64(wy-s.dragStartPt.Y)) >= blockDragThreshold {
-					s.activateBlockDrag(idx)
-					s.repaintEditorRoot()
-				}
-			}
-			if s.dragActive {
-				prevOver, prevAfter, prevIndent := s.dragOverIdx, s.dragAfter, s.dragIndent
-				s.updateBlockDropTarget(idx, wx, wy)
-				s.autoScrollOnDrag(wy)
-				if s.dragOverIdx != prevOver || s.dragAfter != prevAfter || s.dragIndent != prevIndent {
-					s.repaintEditorRoot()
-				}
-			}
-		case ui.PointerCancel:
-			if s.dragBlockID == id {
-				s.resetBlockDrag()
-				s.dragSuppressClick = true
-				appUi.Invalidate()
-			}
-		case ui.PointerRelease:
-			if s.dragBlockID == id {
-				wasActive := s.dragActive
-				wasCanceled := s.dragCanceled
-				if wasActive && !wasCanceled {
-					s.updateBlockDropTarget(idx, wx, wy)
-				}
-				target := s.resolvedMoveTarget(idx)
-				indent := s.dragIndent
-				s.resetBlockDrag()
-				if wasCanceled {
-					s.dragSuppressClick = true
-					appUi.Invalidate()
-					return
-				}
-				if wasActive {
-					if target >= 0 && s.isPointerInDropViewport(wx, wy) {
-						s.dragDropPending = true
-						s.dragDropFrom = idx
-						s.dragDropTo = target
-						s.dragDropIndent = indent
-					}
-					s.dragSuppressClick = true
-					appUi.Invalidate()
-					return
-				}
-			}
+			wx, wy := s.dragPointerPoint(grip)
+			s.dragStartPt = ui.Point{X: wx - dx, Y: wy - dy}
 		}
-	}))
-
-	grip.OnClick(func() {
-		if s.dragSuppressClick {
-			s.dragSuppressClick = false
+		if s.dragCanceled {
 			return
 		}
+		wx, wy := s.dragPointerPoint(grip)
+		if !s.dragActive {
+			if math.Hypot(float64(wx-s.dragStartPt.X), float64(wy-s.dragStartPt.Y)) >= blockDragThreshold {
+				s.activateBlockDrag(idx)
+				c.Invalidate()
+			}
+		}
+		if s.dragActive {
+			prevOver, prevAfter, prevIndent := s.dragOverIdx, s.dragAfter, s.dragIndent
+			s.updateBlockDropTarget(idx, wx, wy)
+			s.autoScrollOnDrag(c, wy)
+			if s.dragOverIdx != prevOver || s.dragAfter != prevAfter || s.dragIndent != prevIndent {
+				c.Invalidate()
+			}
+		}
+		return
+	}
+
+	if s.dragBlockID == id {
+		wasActive := s.dragActive
+		wasCanceled := s.dragCanceled
+		var wx, wy float32
+		if wasActive && !wasCanceled {
+			wx, wy = s.dragPointerPoint(grip)
+			s.updateBlockDropTarget(idx, wx, wy)
+		}
+		target := s.resolvedMoveTarget(idx)
+		indent := s.dragIndent
+		s.resetBlockDrag()
+		if wasCanceled {
+			c.Invalidate()
+			return
+		}
+		if wasActive {
+			if target >= 0 && s.isPointerInDropViewport(wx, wy) {
+				s.dragDropPending = true
+				s.dragDropFrom = idx
+				s.dragDropTo = target
+				s.dragDropIndent = indent
+			}
+			c.Invalidate()
+			return
+		}
+	}
+
+	if grip.Clicked() {
 		s.pressJustBegan = false
 		s.firstLineDeleteArmed = false
 		if idx >= 0 && idx < len(s.doc.Blocks) && s.doc.Blocks[idx].Kind == model.BlockTable {
 			s.toggleTableWholeMenu(idx, id)
-			appUi.Invalidate()
 			return
 		}
 		s.FocusBlock(idx)
@@ -758,8 +758,7 @@ func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.Bloc
 			trigger = s.blockRectValue(id)
 		}
 		s.openHandleMenu(idx, trigger)
-		appUi.Invalidate()
-	})
+	}
 }
 
 func (s *Session) paintBlockDropMarker(p *ui.Painter, r ui.Rect, b *model.Block, pal theme.Palette) {
@@ -776,16 +775,6 @@ func (s *Session) paintBlockDropMarker(p *ui.Painter, r ui.Rect, b *model.Block,
 	lineY := r.Y
 	if s.dragAfter {
 		lineY = r.Y + r.H - 3
-	}
-	// Dropping as a child of the block above: a dashed lead-in from that
-	// block's level to the nested start, so nesting reads at a glance instead
-	// of as just a shorter line.
-	if s.dragAboveIndent >= 0 && s.dragIndent > s.dragAboveIndent {
-		parentX := r.X + s.leftContentGutter() + float32(min(s.dragAboveIndent, 12))*s.indentStep()
-		dash, gap := s.scale(5), s.scale(4)
-		for x := parentX; x < leftX-gap; x += dash + gap {
-			p.Fill(ui.Rect{X: x, Y: lineY, W: min(dash, leftX-gap-x), H: 3}, pal.Accent.Alpha(0.55), 1.5)
-		}
 	}
 	p.Fill(ui.Rect{X: leftX, Y: lineY, W: lineW, H: 3}, pal.Accent, 0)
 	p.Fill(ui.Rect{X: leftX - 3, Y: lineY - 2, W: 7, H: 7}, pal.Accent, 3.5)

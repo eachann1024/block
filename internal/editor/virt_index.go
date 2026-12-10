@@ -11,6 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// forceVirtInTests allows internal tests/benchmarks to exercise the virtualized
+// scroll path even though appUi.IsProbeEnabled() returns true under testing.Testing().
+var forceVirtInTests bool
+
 // virtHeightIndex maintains an O(log N) Fenwick tree of block heights as deltas
 // from a uniform defaultH, so initialization for 1M blocks is O(1) (zero-filled
 // slices) and prefix sums / binary lifting / updates are all O(log N).
@@ -150,7 +154,7 @@ func (s *Session) virtWindow(y0, y1 float32) (lo, hi int) {
 		return 0, n
 	}
 	const slack = 600
-	base := s.bodyScrollState().Y() + s.virtIndex.debt - s.scrollRect.Y - s.virtIndex.flowTop
+	base := s.bodyScroll.Y + s.virtIndex.debt - s.scrollRect.Y - s.virtIndex.flowTop
 	lo = max(s.virtIndex.findIndexAtY(y0+base-slack)-1, 0)
 	hi = min(s.virtIndex.findIndexAtY(y1+base+slack)+2, n)
 	return lo, hi
@@ -463,8 +467,7 @@ func (s *Session) recordVirtMeasuredHeight(idx int, h float32) {
 	if !changed {
 		return
 	}
-	bs := s.bodyScrollState()
-	if bs.Y() > 0 && topY-s.virtDebtAt(idx)+oldH <= bs.Y()+1 {
+	if s.bodyScroll.Y > 0 && topY-s.virtDebtAt(idx)+oldH <= s.bodyScroll.Y+1 {
 		v := s.virtIndex
 		if v.gapped && idx >= v.debtFrom && delta <= v.debtRoom {
 			// Absorbed by the gap above: the page stays put and a wheel glide
@@ -493,7 +496,7 @@ func (s *Session) virtDebtAt(idx int) float32 {
 // the absorbed height into bodyScroll cancels nothing the user sees.
 func (s *Session) canSettleVirtDebt(now time.Time) bool {
 	return now.Sub(s.lastScrollInputAt) > virtDebtSettleQuiet && !s.IsScrollingForHover(now) &&
-		!s.bodyScrollState().Scrolling() && s.mouseMode == mouseSelNone && !s.dragActive && s.tableExtend == nil
+		!s.bodyScroll.Scrolling() && s.mouseMode == mouseSelNone && !s.dragActive && s.tableExtend == nil
 }
 
 // settleVirtDebt gives the gap above the rendered window its full height back
@@ -512,14 +515,15 @@ func (s *Session) settleVirtDebt() {
 // changed height by as much, carrying along what remembers scroll offsets so
 // the move reads as no scroll at all.
 func (s *Session) shiftScrollAnchors(delta float32) {
-	bs := s.bodyScrollState()
-	curY := bs.Y()
-	nextY := max(curY+delta, 0)
-	delta = nextY - curY
+	nextY := max(s.bodyScroll.Y+delta, 0)
+	delta = nextY - s.bodyScroll.Y
 	if delta == 0 {
 		return
 	}
-	bs.ScrollTo(bs.X(), nextY, ui.Animation{})
+	s.bodyScroll.Y = nextY
+	if s.bodyScroll.Scrolling() {
+		s.bodyScroll.ScrollTo(s.bodyScroll.X, nextY, ui.Animation{})
+	}
 	s.lastPressScrollY += delta
 	s.mouseStartDocPt.Y += delta
 	s.edgeLastScrollY += delta

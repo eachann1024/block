@@ -10,11 +10,14 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	bui "block/internal/ui"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	codeed "github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/syntax"
 )
+
+type streamChromeKey struct{}
+type codeBlockCopiedKey struct{}
+type composerRimCacheKey struct{}
 
 type thinkTimingEntry struct {
 	active   bool
@@ -24,7 +27,7 @@ type thinkTimingEntry struct {
 
 type streamChromeState struct {
 	thinkTiming        map[string]*thinkTimingEntry
-	codeColors         *markdown.CodeColors
+	codeTheme          *codeed.Theme
 	codeThemeDark      bool
 	codeThemeSkinID    string
 	codeThemeSet       bool
@@ -37,16 +40,12 @@ type composerRimCache struct {
 	path *ui.Path
 }
 
-func (c *Controller) ensureStreamChrome() *streamChromeState {
-	if c.streamChrome == nil {
-		c.streamChrome = &streamChromeState{
+func ensureStreamChrome(panel ui.Element) *streamChromeState {
+	return ui.Local(panel, streamChromeKey{}, func() streamChromeState {
+		return streamChromeState{
 			thinkTiming: make(map[string]*thinkTimingEntry),
 		}
-	}
-	if c.streamChrome.thinkTiming == nil {
-		c.streamChrome.thinkTiming = make(map[string]*thinkTimingEntry)
-	}
-	return c.streamChrome
+	})
 }
 
 func aiMarkdownReveal() *markdown.Reveal {
@@ -61,45 +60,63 @@ func aiResolvedCodeFont() string {
 	return theme.ResolvedCodeFont()
 }
 
-func aiCodeColors(pal theme.Palette, chrome *streamChromeState) *markdown.CodeColors {
+func aiCodeEditorTheme(pal theme.Palette, chrome *streamChromeState) *codeed.Theme {
 	skinID := ""
 	if skin := theme.ActiveSkin(); skin != nil {
 		skinID = skin.ID
 	}
-	if chrome != nil && chrome.codeThemeSet && chrome.codeThemeDark == pal.Dark && chrome.codeThemeSkinID == skinID && chrome.codeColors != nil {
-		return chrome.codeColors
+	if chrome != nil && chrome.codeThemeSet && chrome.codeThemeDark == pal.Dark && chrome.codeThemeSkinID == skinID && chrome.codeTheme != nil {
+		return chrome.codeTheme
 	}
-	cc := &markdown.CodeColors{
-		Text: pal.Text,
+	ct := &codeed.Theme{
+		Background:        pal.CodeBlockBG,
+		Text:              pal.Text,
+		LineNumber:        pal.GutterText,
+		ActiveLineNumber:  pal.Text,
+		ActiveLine:        pal.CodeLine,
+		Selection:         pal.SelectionBG,
+		InactiveSelection: pal.SelectionBG.Alpha(0.55),
+		Cursor:            pal.Accent,
+		Match:             pal.FindMatch,
+		CurrentMatch:      pal.FindActive,
+		IndentGuide:       pal.Hairline,
+		ActiveIndentGuide: pal.BtnBorder,
+		WrapGuide:         pal.Hairline,
+		Error:             pal.Danger,
+		Warning:           pal.Warning,
+		Info:              pal.Accent,
+		Added:             pal.Success,
+		Deleted:           pal.Danger,
+		Modified:          pal.Accent,
 	}
-	set := func(c s.Color, kinds ...syntax.TokenKind) {
+	set := func(c ui.Color, kinds ...codeed.TokenKind) {
 		for _, k := range kinds {
-			cc.Tokens[k].Color = c
+			ct.Tokens[k].Color = c
 		}
 	}
-	set(pal.SyntaxKeyword, syntax.TokenKeyword, syntax.TokenOperator)
-	set(pal.SyntaxType, syntax.TokenType)
-	set(pal.SyntaxFunction, syntax.TokenFunction, syntax.TokenMeta)
-	set(pal.SyntaxKey, syntax.TokenProperty, syntax.TokenAttribute, syntax.TokenHeading)
-	set(pal.SyntaxLiteral, syntax.TokenConstant)
-	set(pal.SyntaxNumber, syntax.TokenNumber)
-	set(pal.SyntaxString, syntax.TokenString, syntax.TokenEscape, syntax.TokenRegexp, syntax.TokenLink, syntax.TokenCode)
-	set(pal.SyntaxTag, syntax.TokenTag)
-	set(pal.SyntaxComment, syntax.TokenComment)
-	set(pal.DiffAddFG, syntax.TokenInserted)
-	set(pal.DiffDelFG, syntax.TokenDeleted)
-	set(pal.Danger, syntax.TokenInvalid)
-	cc.Tokens[syntax.TokenComment].Italic = false
-	cc.Tokens[syntax.TokenHeading].Bold = true
-	cc.Tokens[syntax.TokenStrong].Bold = true
-	cc.Tokens[syntax.TokenEmphasis].Italic = true
+	set(pal.SyntaxKeyword, codeed.TokenKeyword, codeed.TokenOperator)
+	set(pal.SyntaxType, codeed.TokenType)
+	set(pal.SyntaxFunction, codeed.TokenFunction, codeed.TokenMeta)
+	set(pal.SyntaxKey, codeed.TokenProperty, codeed.TokenAttribute, codeed.TokenHeading)
+	set(pal.SyntaxLiteral, codeed.TokenConstant)
+	set(pal.SyntaxNumber, codeed.TokenNumber)
+	set(pal.SyntaxString, codeed.TokenString, codeed.TokenEscape, codeed.TokenRegexp, codeed.TokenLink, codeed.TokenCode)
+	set(pal.SyntaxTag, codeed.TokenTag)
+	set(pal.SyntaxComment, codeed.TokenComment)
+	set(pal.DiffAddFG, codeed.TokenInserted)
+	set(pal.DiffDelFG, codeed.TokenDeleted)
+	set(pal.Danger, codeed.TokenInvalid)
+	ct.Tokens[codeed.TokenComment].Italic = false
+	ct.Tokens[codeed.TokenHeading].Bold = true
+	ct.Tokens[codeed.TokenStrong].Bold = true
+	ct.Tokens[codeed.TokenEmphasis].Italic = true
 	if chrome != nil {
-		chrome.codeColors = cc
+		chrome.codeTheme = ct
 		chrome.codeThemeDark = pal.Dark
 		chrome.codeThemeSkinID = skinID
 		chrome.codeThemeSet = true
 	}
-	return cc
+	return ct
 }
 
 func aiMarkdownTheme(pal theme.Palette, m chatMetrics, chrome *streamChromeState) *markdown.Theme {
@@ -135,35 +152,35 @@ func aiMarkdownTheme(pal theme.Palette, m chatMetrics, chrome *streamChromeState
 		CodeBlockBorder:     pal.Hairline,
 		CodeBlockRadius:     theme.RadiusLG,
 		CodeBlockPadding:    0.85,
-		CodeColors:          aiCodeColors(pal, chrome),
+		CodeColors:          aiCodeEditorTheme(pal, chrome),
 		TableBorder:         pal.Hairline.Alpha(0.5),
 		TableHeader:         pal.Text.Alpha(0), // the zero color would fall back to mygo's gray
 		TableCellPadding:    [2]float32{0.7, 0.5},
 	}
 }
 
-func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, convID uint64, replyIdx int, chrome *streamChromeState) {
-	cUI := ui.Current()
-	if c.renderDeepUICodeBlock(b) {
+func (c *Controller) renderAICodeBlock(cUI *ui.Context, b *markdown.CodeBlockView, chrome *streamChromeState) {
+	if c.renderDeepUICodeBlock(cUI, b) {
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	cardKey := fmt.Sprintf("ai-code-%d-%d-%d-%s", convID, replyIdx, b.SourceLine(), strings.TrimSpace(b.Language))
-	cardAttrs := []s.Attr{s.Width(s.Fill), s.Background(pal.CodeBlockBG), s.Overflow(s.Clip)}
+	cardKey := fmt.Sprintf("ai-code-%d-%d", b.SourceLine(), b.Index)
+	card := ui.Column(cUI.Key(cardKey)).FillWidth().
+		Background(pal.CodeBlockBG).
+		Clip()
 	if glassShell {
-		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusMenuG), s.BorderWidth(0.5), s.BorderColor(pal.Glass(false).SettingsCardBorder))
+		card.Radius(theme.RadiusMenuG).Border(0.5, pal.Glass(false).SettingsCardBorder)
 	} else {
-		cardAttrs = append(cardAttrs, s.BorderWidth(1), s.BorderColor(pal.Hairline), s.Radius(theme.RadiusLG))
+		card.Border(1, pal.Hairline).Radius(theme.RadiusLG)
 	}
-	card := ui.Column().Key(cardKey).Style(cardAttrs...)
 	card.Role(ui.RoleGroup)
 
+	copiedUntilPtr := ui.Local(card, codeBlockCopiedKey{}, func() time.Time {
+		return time.Time{}
+	})
 	now := cUI.Now()
-	c.mu.RLock()
-	copiedUntil := c.codeCopiedUntil[cardKey]
-	c.mu.RUnlock()
-	copied := !copiedUntil.IsZero() && now.Before(copiedUntil)
+	copied := !copiedUntilPtr.IsZero() && now.Before(*copiedUntilPtr)
 
 	lang := strings.TrimSpace(b.Language)
 	if lang == "" {
@@ -171,14 +188,16 @@ func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, convID uint64,
 	}
 
 	card.Children(func() {
-		headAttrs := []s.Attr{s.Width(s.Fill), s.Height(theme.HeightCompact), s.Padding(0, theme.Space8, 0, theme.Space12), s.Gap(theme.Space6), s.Align(s.Center)}
+		head := ui.Row(cUI).FillWidth().Height(theme.HeightCompact).
+			Padding(0, theme.Space8, 0, theme.Space12).Gap(theme.Space6).
+			AlignItems(ui.Center)
 		if !glassShell {
-			headAttrs = append(headAttrs, s.BorderWidth(0, 0, 1, 0), s.BorderColor(pal.Hairline))
+			head.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
 		}
-		head := ui.Row().Style(headAttrs...)
 		head.Children(func() {
-			icons.Draw(icons.TbCode, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(lang).Style(s.FontSize(theme.FontMeta), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.TextSecondary), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+			icons.Draw(cUI, icons.TbCode, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+			ui.Text(cUI, lang).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 
 			copyLabel := theme.Tr("复制", "Copy")
 			copyIcon := icons.Copy
@@ -188,62 +207,47 @@ func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, convID uint64,
 				copyIcon = icons.Check
 				copyFG = pal.Accent
 			}
-			copyBtn := ui.ButtonBase().Key("ai-code-copy-"+cardKey).
-				Style(
-					s.Height(theme.HeightMicro), s.Padding(0, theme.Space6), s.Gap(theme.Space4),
-					s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer),
-					s.Hover(s.Background(pal.Hover)),
-					s.Pressed(s.Background(pal.Selected)),
-				).
+			copyBtn := ui.ButtonBase(cUI.Key("ai-code-copy-"+cardKey)).
+				Height(theme.HeightMicro).Padding(0, theme.Space6).Gap(theme.Space4).
+				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).
 				Label(copyLabel)
-			bui.AnimateSurfaceColors(copyBtn, s.Transparent, s.Transparent, true)
+			hovered := copyBtn.Hovered()
+			pressed := copyBtn.Pressed()
+			bg := ui.Transparent
+			if pressed {
+				bg = pal.Selected
+			} else if hovered {
+				bg = pal.Hover
+			}
+			bui.AnimateSurfaceColors(copyBtn, bg, ui.Transparent, true)
 			copyBtn.Children(func() {
-				icons.Draw(copyIcon, theme.IconMicro, pal.DuoIconColors(copyFG))
-				ui.Text(copyLabel).Style(s.FontSize(theme.FontMeta), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(copyFG), s.SingleLine(true))
+				icons.Draw(cUI, copyIcon, theme.IconMicro, pal.DuoIconColors(copyFG))
+				ui.Text(cUI, copyLabel).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+					TextColor(copyFG).SingleLine()
 			})
-			copyBtn.OnClick(func() {
+			if copyBtn.Clicked() {
 				c.mu.Lock()
 				c.cancelPendingClipboardLocked()
-				if c.codeCopiedUntil == nil {
-					c.codeCopiedUntil = make(map[string]time.Time)
-				}
-				c.codeCopiedUntil[cardKey] = cUI.Now().Add(1200 * time.Millisecond)
 				c.mu.Unlock()
 				cUI.WriteClipboard(b.Code())
-				c.requestRedraw()
-				bui.ScheduleInvalidate(1200 * time.Millisecond)
-			})
+				*copiedUntilPtr = now.Add(1200 * time.Millisecond)
+				cUI.After(1200 * time.Millisecond)
+			}
 		})
 
-		ui.Box().Style(s.Width(s.Fill), s.Padding(theme.Space4, 0, 0, 0)).Children(func() {
-			b.Body()
+		ui.Box(cUI).FillWidth().Padding(theme.Space4, 0, 0, 0).Children(func() {
+			b.Body(cUI)
 		})
 	})
 }
 
 func drawScrollEdgeMasks(wrap ui.Element, scrollState *ui.ScrollState, pal theme.Palette) {
-	if scrollState != nil && wrap.Valid() {
-		type edgeBucket struct {
-			top, bot int
-		}
-		ui.Watch(func() edgeBucket {
-			y := scrollState.Y()
-			maxY := scrollState.MaxY()
-			top := int(min(max(y, 0), 30))
-			bot := int(min(max(maxY-y, 0), 30))
-			return edgeBucket{top: top, bot: bot}
-		}, func(_, _ edgeBucket) {
-			if wrap.Valid() {
-				wrap.Repaint()
-			}
-		})
-	}
 	wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 || scrollState == nil {
 			return
 		}
-		y := scrollState.Y()
-		maxY := scrollState.MaxY()
+		y := scrollState.Y
+		maxY := scrollState.MaxY
 		if maxY <= 0 {
 			return
 		}
@@ -301,12 +305,21 @@ func roundRectStrokePath(x, y, w, h, rad float32) *ui.Path {
 	return p
 }
 
-func (c *Controller) applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bool) {
-	if !streaming {
+func applyComposerStreamingRim(shell ui.Element, pal theme.Palette, streaming bool) {
+	target := float32(0)
+	if streaming {
+		target = 1
+	}
+	alpha := shell.AnimateTo("ai-composer-rim", target, ui.Animation{
+		Duration:  220 * time.Millisecond,
+		NonMotion: true,
+	})
+	if alpha <= 0.005 {
 		return
 	}
-	const alpha float32 = 1
-	cache := &c.composerRimCache
+	cache := ui.Local(shell, composerRimCacheKey{}, func() composerRimCache {
+		return composerRimCache{}
+	})
 	ais := pal.AISurface()
 	baseBorder := ais.ComposerBorder
 	secondaryHue := pal.SyntaxType
@@ -479,65 +492,60 @@ func recentThinkPreviewLines(raw string) []string {
 	return nonEmpty
 }
 
-func renderThinkingLive(pal theme.Palette, turnKey string, preview string, thinkSig *ui.Signal[string], thinkSecs int) {
-	renderThinkingLiveInner(pal, turnKey, preview, thinkSig, thinkSecs, false)
+func renderThinkingLive(cUI *ui.Context, pal theme.Palette, turnKey string, preview string, thinkSecs int) {
+	renderThinkingLiveInner(cUI, pal, turnKey, preview, thinkSecs, false)
 }
 
-func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, thinkSig *ui.Signal[string], thinkSecs int, inRail bool) {
-	slot := ui.Column().Key("ai-process-live-"+turnKey).Style(s.Width(s.Fill), s.Gap(theme.Space2))
+func renderThinkingLiveInner(cUI *ui.Context, pal theme.Palette, turnKey string, preview string, thinkSecs int, inRail bool) {
+	slot := ui.Column(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Gap(theme.Space2)
+	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
-		padX := float32(0)
+		hdr := ui.Row(cUI.Key("ai-process-live-think-hdr-" + turnKey)).FillWidth().Height(theme.HeightCompact).
+			Gap(theme.Space8).AlignItems(ui.Center)
 		if inRail {
-			padX = theme.Space6
+			hdr.PaddingX(theme.Space6)
+		} else {
+			hdr.PaddingX(0)
 		}
-		hdr := ui.Row().Key("ai-process-live-think-hdr-"+turnKey).Style(s.Width(s.Fill), s.Height(theme.HeightCompact), s.Padding(0, padX), s.Gap(theme.Space8), s.Align(s.Center))
 		hdr.Children(func() {
-			bui.ThinkOrbitLoader(theme.IconInline, pal.TextSecondary)
-			bui.ShimmerText(theme.Tr("正在思考…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
+			bui.ThinkOrbitLoader(cUI, theme.IconInline, pal.TextSecondary)
+			bui.ShimmerText(cUI, theme.Tr("正在思考…", "Thinking…"), theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text)
 			if thinkSecs > 0 {
-				ui.Textf("%ds", thinkSecs).
-					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.Placeholder), s.SingleLine(true), s.NoShrink(true))
+				ui.Text(cUI, fmt.Sprintf("%ds", thinkSecs)).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.Placeholder).SingleLine().Shrink(0)
 			}
 		})
-		renderPreview := func(raw string) {
-			lines := recentThinkPreviewLines(raw)
-			if len(lines) == 0 {
-				return
-			}
-			prevAttrs := []s.Attr{s.AlignSelf(s.Stretch), s.MinWidth(0), s.Gap(theme.Space2), s.Overflow(s.Clip)}
+		if lines := recentThinkPreviewLines(preview); len(lines) > 0 {
+			prevBox := ui.Column(cUI.Key("ai-process-live-think-preview-" + turnKey)).
+				AlignSelf(ui.Stretch).MinWidth(0).Gap(theme.Space2).Clip()
 			if inRail {
-				prevAttrs = append(prevAttrs, s.Padding(0, theme.Space8, theme.Space2, theme.Space24+theme.Space4))
+				prevBox.Padding(0, theme.Space8, theme.Space2, theme.Space24+theme.Space4)
 			} else {
-				prevAttrs = append(prevAttrs,
-					s.Margin(0, 0, 0, theme.Space6),
-					s.BorderWidth(0, 0, 0, 1.5), s.BorderColor(pal.Hairline),
-					s.Padding(theme.Space2, 0, theme.Space2, theme.Space12+theme.Space2),
-				)
+				prevBox.Margin(0, 0, 0, theme.Space6).
+					BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+					Padding(theme.Space2, 0, theme.Space2, theme.Space12+theme.Space2)
 			}
-			prevBox := ui.Column().Key("ai-process-live-think-preview-"+turnKey).Style(prevAttrs...)
 			prevBox.Children(func() {
 				for i, ln := range lines {
-					ui.Text(ln).Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)).
-						Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary.Alpha(0.78)), s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"))
+					ui.Text(cUI.Key(fmt.Sprintf("ai-think-ln-%s-%d", turnKey, i)), ln).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary.Alpha(0.78)).
+						FillWidth().SingleLine().Ellipsis("…")
 				}
 			})
-		}
-		if thinkSig != nil && strings.TrimSpace(preview) == strings.TrimSpace(thinkSig.Peek()) {
-			ui.DynamicOn(func() string {
-				lines := recentThinkPreviewLines(thinkSig.Get())
-				return strings.Join(lines, "\n")
-			}, renderPreview)
-		} else {
-			renderPreview(preview)
 		}
 	})
 }
 
 func streamInstantSettle() bool {
-	return false
+	return bui.IsProbeEnabled()
 }
 
 func streamingScrollAnimation() *ui.Animation {
+	if bui.IsProbeEnabled() {
+		return nil
+	}
 	return &ui.Smooth
 }
 

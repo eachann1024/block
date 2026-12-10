@@ -7,7 +7,6 @@ import (
 
 	"block/internal/model"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +21,7 @@ func init() {
 
 type risoDecoState struct {
 	imgIndex  map[int]int // block index -> 0-based image ordinal
-	burstLay  *shapedTextLayout
+	burstLay  *ui.TextLayout
 	burstCX   float32
 	burstCY   float32
 	burstR    float32
@@ -52,13 +51,13 @@ func risoDecoScene(sc *exportScene) {
 			label = d[len(d)-5:]
 		}
 		if label != "" {
-			f := exportFont{Family: fontMono, Size: 12, Weight: 800, LineHeight: 1.1}
-			st.burstLay = shapeRichTextWith([]ui.Span{{
-				Text: label,
-				Style: s.Of(s.Font(fontMono),
-					s.FontSize(12),
-					s.FontWeight(800),
-					s.TextColor(rgbHex(0x1d3fa8))),
+			f := ui.Font{Family: fontMono, Size: 12, Weight: 800, LineHeight: 1.1}
+			st.burstLay = ui.ShapeRichTextWith([]ui.Span{{
+				Text:   label,
+				Font:   fontMono,
+				Size:   12,
+				Weight: 800,
+				Color:  rgbHex(0x1d3fa8),
 			}}, f, ui.TextShape{Width: 80})
 			st.burstR = 34
 			st.burstCX = sc.width - sc.pal.PadRight - st.burstR + 8
@@ -94,7 +93,7 @@ func risoDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	_ = pink
 }
 
-func paintRisoHalftoneCircle(p *ui.Painter, cx, cy, radius, step, maxDot, minDot float32, col s.Color, from, to float32) {
+func paintRisoHalftoneCircle(p *ui.Painter, cx, cy, radius, step, maxDot, minDot float32, col ui.Color, from, to float32) {
 	if !inBand(cy-radius, cy+radius, from, to, 8) {
 		return
 	}
@@ -162,7 +161,7 @@ func risoDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		if b.bgColor == pink {
 			offCol = blue
 		}
-		p.Border(ui.Rect{X: b.x + 5, Y: b.y + 5, W: b.w, H: b.h}, offCol, 1.5, 0)
+		p.Stroke(ui.Rect{X: b.x + 5, Y: b.y + 5, W: b.w, H: b.h}, offCol, 0, 1.5)
 		return false
 
 	case model.BlockDivider:
@@ -194,8 +193,8 @@ func risoDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	if sc.title.present && sc.title.layout != nil {
 		t := sc.title
 		if inBand(t.textY, t.textY+t.h, from, to, 16) {
-			paintTextLayout(p, t.layout, t.textX+2.5, t.textY+2.5, rgbaHex(0xff5aa8, 0.55))
-			paintTextLayout(p, t.layout, t.textX, t.textY, t.color)
+			p.TextLayout(t.layout, t.textX+2.5, t.textY+2.5, rgbaHex(0xff5aa8, 0.55))
+			p.TextLayout(t.layout, t.textX, t.textY, t.color)
 		}
 	}
 
@@ -207,7 +206,7 @@ func risoDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 }
 
-func paintRisoRegMark(p *ui.Painter, cx, cy, arm float32, col s.Color, from, to float32) {
+func paintRisoRegMark(p *ui.Painter, cx, cy, arm float32, col ui.Color, from, to float32) {
 	if !inBand(cy-arm, cy+arm, from, to, 4) {
 		return
 	}
@@ -217,11 +216,11 @@ func paintRisoRegMark(p *ui.Painter, cx, cy, arm float32, col s.Color, from, to 
 	p.Line(cx, cy-arm, cx, cy+arm, 1.1, col)
 }
 
-func paintRisoStarburst(p *ui.Painter, cx, cy, r float32, lay *shapedTextLayout, textCol s.Color) {
+func paintRisoStarburst(p *ui.Painter, cx, cy, r float32, lay *ui.TextLayout, textCol ui.Color) {
 	const spikes = 16
 	inner := r * 0.78
 	yellow := rgbHex(0xffd23f)
-	p.Transform(ui.Rotation(10).Around(cx, cy), func() {
+	p.Transform(ui.Rotation(10), cx, cy, func() {
 		path := &ui.Path{}
 		for i := 0; i < spikes*2; i++ {
 			ang := float64(i)*math.Pi/float64(spikes) - math.Pi/2
@@ -241,6 +240,6 @@ func paintRisoStarburst(p *ui.Painter, cx, cy, r float32, lay *shapedTextLayout,
 		p.FillPath(path, yellow)
 		p.StrokePath(path, 1.5, textCol)
 		lw, lh := lay.Size()
-		paintTextLayout(p, lay, cx-lw*0.5, cy-lh*0.5, textCol)
+		p.TextLayout(lay, cx-lw*0.5, cy-lh*0.5, textCol)
 	})
 }

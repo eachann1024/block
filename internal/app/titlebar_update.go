@@ -9,7 +9,6 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"block/internal/updater"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +21,7 @@ func showTitlebarUpdate(status updater.Status) bool {
 	}
 }
 
-func renderTitlebarUpdate(p TitlebarProps) {
+func renderTitlebarUpdate(c *ui.Context, p TitlebarProps) {
 	snap := p.Update
 	if !showTitlebarUpdate(snap.Status) {
 		return
@@ -63,7 +62,7 @@ func renderTitlebarUpdate(p TitlebarProps) {
 		}
 		opts.AccessibilityLabel = theme.Tr("查看更新下载进度", "View update download progress") + " " + opts.Label
 		opts.LeadingCustom = func(size float32, _ theme.IconColors, _ bool) {
-			renderTitlebarUpdateRing(size, snap.Percent)
+			renderTitlebarUpdateRing(c, size, snap.Percent)
 		}
 		action = p.OnOpenUpdater
 	case updater.StatusReady:
@@ -77,21 +76,21 @@ func renderTitlebarUpdate(p TitlebarProps) {
 		opts.Label = theme.Tr("正在重启…", "Restarting…")
 		opts.Loading = true
 	}
-	btn := blockui.ActionButtonWithOptions(opts).Style(s.NoShrink(true))
+	btn := blockui.ActionButtonWithOptions(c, opts).Shrink(0)
 	if len(tooltipRows) > 0 {
-		blockui.RichTooltip(btn, blockui.TooltipSpec{
+		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
 			Rows:      tooltipRows,
 		})
 	}
-	if action != nil {
-		btn.OnClick(action)
+	if btn.Clicked() && action != nil {
+		action()
 	}
 }
 
-func renderTitlebarUpdateRing(size float32, percent int) {
+func renderTitlebarUpdateRing(c *ui.Context, size float32, percent int) {
 	colors := theme.Ocean().UpdaterColors()
-	ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		const stroke = 1.5
 		x, y := r.X+r.W/2, r.Y+r.H/2
 		radius := (min(r.W, r.H) - stroke) / 2

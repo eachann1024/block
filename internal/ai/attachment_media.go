@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -107,22 +108,35 @@ func (c *Controller) resolveAttachmentImage(att model.Attachment) (src ui.ImageS
 		return nil, 0, 0, true, false
 	}
 
-	if len(mc.loading) >= maxConcurrentImageDecodes {
+	syncDecode := testing.Testing() || bui.IsProbeEnabled()
+	if !syncDecode {
+		if len(mc.loading) >= maxConcurrentImageDecodes {
+			mc.mu.Unlock()
+			return nil, 0, 0, true, false
+		}
+		mc.loading[key] = true
 		mc.mu.Unlock()
+		dir := c.attachmentsDir()
+		go func() {
+			entry := decodeCachedAttachmentThumb(dir, att)
+			mc.mu.Lock()
+			delete(mc.loading, key)
+			mc.storeThumbLocked(key, entry)
+			mc.mu.Unlock()
+			c.requestRedraw()
+		}()
 		return nil, 0, 0, true, false
 	}
-	mc.loading[key] = true
 	mc.mu.Unlock()
-	dir := c.attachmentsDir()
-	go func() {
-		entry := decodeCachedAttachmentThumb(dir, att)
-		mc.mu.Lock()
-		delete(mc.loading, key)
-		mc.storeThumbLocked(key, entry)
-		mc.mu.Unlock()
-		c.requestRedraw()
-	}()
-	return nil, 0, 0, true, false
+
+	entry := decodeCachedAttachmentThumb(c.attachmentsDir(), att)
+	mc.mu.Lock()
+	mc.storeThumbLocked(key, entry)
+	mc.mu.Unlock()
+	if entry.src == nil {
+		return nil, entry.origW, entry.origH, false, entry.failed
+	}
+	return entry.src, entry.origW, entry.origH, false, entry.failed
 }
 
 // resolveAttachmentFullImage returns the full-resolution bitmap for the currently
@@ -169,58 +183,71 @@ func (c *Controller) resolveAttachmentFullImage(att model.Attachment) (src ui.Im
 	if thumb, ok := mc.thumbs[key]; ok && thumb.src != nil {
 		fallbackThumb, fbW, fbH = thumb.src, thumb.origW, thumb.origH
 	}
-	if mc.fullInFlight == key {
-		// Already decoding this exact image; cancel any earlier superseded target.
-		mc.fullDesired = nil
-	} else {
-		cp := att
-		mc.fullDesired = &cp
-	}
-	if !mc.fullWorkerRunning {
-		mc.fullWorkerRunning = true
-		dir := c.attachmentsDir()
-		mc.mu.Unlock()
-		go func() {
-			for {
-				mc.mu.Lock()
-				target := mc.fullDesired
-				mc.fullDesired = nil
-				if target == nil {
-					mc.fullInFlight = ""
-					mc.fullWorkerRunning = false
-					mc.mu.Unlock()
-					return
-				}
-				if mc.fullPath == target.Path && (mc.fullSrc != nil || mc.fullFailed) {
-					mc.fullInFlight = ""
-					mc.mu.Unlock()
-					continue
-				}
-				mc.fullInFlight = target.Path
-				mc.mu.Unlock()
-
-				bm, dw, dh, err := decodeCachedAttachmentFull(dir, *target)
-
-				mc.mu.Lock()
-				mc.fullInFlight = ""
-				// Only publish if this image is still the active requested target.
-				if mc.fullRequestedPath == target.Path {
-					if mc.fullDesired != nil && mc.fullDesired.Path == target.Path {
-						mc.fullDesired = nil
+	syncDecode := testing.Testing() || bui.IsProbeEnabled()
+	if !syncDecode {
+		if mc.fullInFlight == key {
+			// Already decoding this exact image; cancel any earlier superseded target.
+			mc.fullDesired = nil
+		} else {
+			cp := att
+			mc.fullDesired = &cp
+		}
+		if !mc.fullWorkerRunning {
+			mc.fullWorkerRunning = true
+			dir := c.attachmentsDir()
+			mc.mu.Unlock()
+			go func() {
+				for {
+					mc.mu.Lock()
+					target := mc.fullDesired
+					mc.fullDesired = nil
+					if target == nil {
+						mc.fullInFlight = ""
+						mc.fullWorkerRunning = false
+						mc.mu.Unlock()
+						return
 					}
-					mc.setFullLocked(target.Path, bm, dw, dh, err != nil || bm == nil)
+					if mc.fullPath == target.Path && (mc.fullSrc != nil || mc.fullFailed) {
+						mc.fullInFlight = ""
+						mc.mu.Unlock()
+						continue
+					}
+					mc.fullInFlight = target.Path
+					mc.mu.Unlock()
+
+					bm, dw, dh, err := decodeCachedAttachmentFull(dir, *target)
+
+					mc.mu.Lock()
+					mc.fullInFlight = ""
+					// Only publish if this image is still the active requested target.
+					if mc.fullRequestedPath == target.Path {
+						if mc.fullDesired != nil && mc.fullDesired.Path == target.Path {
+							mc.fullDesired = nil
+						}
+						mc.setFullLocked(target.Path, bm, dw, dh, err != nil || bm == nil)
+					}
+					mc.mu.Unlock()
+					c.requestRedraw()
 				}
-				mc.mu.Unlock()
-				c.requestRedraw()
-			}
-		}()
-	} else {
-		mc.mu.Unlock()
+			}()
+		} else {
+			mc.mu.Unlock()
+		}
+		if fallbackThumb != nil {
+			return fallbackThumb, fbW, fbH, false, false
+		}
+		return nil, 0, 0, true, false
 	}
-	if fallbackThumb != nil {
-		return fallbackThumb, fbW, fbH, false, false
+	mc.mu.Unlock()
+
+	bm, dw, dh, err := decodeCachedAttachmentFull(c.attachmentsDir(), att)
+	mc.mu.Lock()
+	mc.setFullLocked(key, bm, dw, dh, err != nil || bm == nil)
+	mc.mu.Unlock()
+	if err != nil || bm == nil {
+		return nil, 0, 0, false, true
 	}
-	return nil, 0, 0, true, false
+	return bm, dw, dh, false, false
 }
 
 func (mc *attachmentMediaCache) setFullLocked(key string, bm *ui.Bitmap, w, h int, failed bool) {
@@ -476,7 +503,7 @@ func applyExifOrientation(src *image.RGBA, orient int) *image.RGBA {
 // copyAttachmentToClipboard prepares an image (as upright PNG) or full UTF-8 text
 // attachment for the system clipboard. Expensive image transcoding runs off the UI
 // thread and is flushed on the next UI frame so large JPEGs never stall the interface.
-func (c *Controller) copyAttachmentToClipboard(svc bui.Services, att model.Attachment) bool {
+func (c *Controller) copyAttachmentToClipboard(svc ui.Services, att model.Attachment) bool {
 	if !att.IsImage() && !attachmentIsText(att) {
 		return false
 	}
@@ -488,6 +515,15 @@ func (c *Controller) copyAttachmentToClipboard(svc bui.Services, att model.Attac
 	}
 	root.Close()
 	_ = name
+
+	if testing.Testing() || bui.IsProbeEnabled() {
+		clip, ok := buildAttachmentClipPayload(dir, att)
+		if !ok {
+			return false
+		}
+		applyAttachmentClip(svc, clip)
+		return true
+	}
 
 	c.mu.Lock()
 	c.clipSeq++
@@ -517,7 +553,7 @@ func (c *Controller) cancelPendingClipboardLocked() {
 	c.pendingClip = nil
 }
 
-func (c *Controller) flushPendingClipboard(svc bui.Services) {
+func (c *Controller) flushPendingClipboard(svc ui.Services) {
 	c.mu.Lock()
 	clip := c.pendingClip
 	if clip != nil && clip.seq != c.clipSeq {
@@ -530,7 +566,7 @@ func (c *Controller) flushPendingClipboard(svc bui.Services) {
 	}
 }
 
-func applyAttachmentClip(svc bui.Services, clip pendingAttachmentClip) {
+func applyAttachmentClip(svc ui.Services, clip pendingAttachmentClip) {
 	if len(clip.pngBytes) > 0 {
 		svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, clip.pngBytes))))
 	} else if clip.text != "" {

@@ -8,7 +8,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -76,14 +75,12 @@ func (s *Session) insertTopParagraph() bool {
 		s.closeTransientOverlays()
 		s.trailingPlus = false
 		s.FocusBlock(0)
-		bs := s.bodyScrollState()
-		bs.ScrollTo(bs.X(), 0)
+		s.bodyScroll.Y = 0
 		return true
 	}
 	_, ok := s.insertParagraphAt(0)
 	if ok {
-		bs := s.bodyScrollState()
-		bs.ScrollTo(bs.X(), 0)
+		s.bodyScroll.Y = 0
 	}
 	return ok
 }
@@ -127,7 +124,7 @@ func (s *Session) inEditorPaper(wx, wy float32) bool {
 		return true
 	}
 	gutter := float32(0)
-	if s.bodyScrollState().MaxY() > 0 {
+	if s.bodyScroll.MaxY > 0 {
 		gutter = 10
 	}
 	right := max(r.X+r.W-gutter, r.X)
@@ -147,7 +144,7 @@ func (s *Session) isAboveFirstVisibleBlock(wy float32) bool {
 	}
 	if s.scrollRect.H > 0 {
 		topPad := s.canvasTopPad()
-		return wy < s.scrollRect.Y+topPad-s.bodyScrollState().Y()
+		return wy < s.scrollRect.Y+topPad-s.bodyScroll.Y
 	}
 	return false
 }
@@ -455,12 +452,11 @@ func (s *Session) computeTrailingAddSlot() (trailingAddSlot, bool) {
 // tailHovered：指针停在批注尾巴上（更宽，仍要按坐标判断）。
 // PointerPosition 会让指针每动一下都整窗重建，所以只在「+」已显示、刚离开空段落
 // 或停在批注尾巴时才读坐标，其余情况靠悬停就够了。
-func (s *Session) updateTrailingAddHover(root ui.Element, nextHover int, readOnly, blankHovered, tailHovered bool) int {
-	_ = root
+func (s *Session) updateTrailingAddHover(c *ui.Context, root ui.Element, nextHover int, readOnly, blankHovered, tailHovered bool) int {
 	clearTrailing := func() {
 		if s.trailingPlus {
 			s.trailingPlus = false
-			appUi.Invalidate()
+			c.Invalidate()
 		}
 	}
 	if readOnly || s.minimal || !s.isMarkdownNote() || s.doc == nil || len(s.doc.Blocks) == 0 {
@@ -489,12 +485,12 @@ func (s *Session) updateTrailingAddHover(root ui.Element, nextHover int, readOnl
 	inBlankBelow := blankHovered
 	lastBottom := lastRow.Y + lastRow.H
 	if needPtr {
-		pt, inside := s.windowPointerStatus()
+		rx, ry, inside := root.PointerPosition()
 		if !inside {
 			clearTrailing()
 			return nextHover
 		}
-		wx, wy = pt.X, pt.Y
+		wx, wy = s.editorRect.X+rx, s.editorRect.Y+ry
 		inBlankBelow = wy >= lastBottom &&
 			wy <= s.scrollRect.Y+s.scrollRect.H &&
 			wx >= lastRow.X-16 &&
@@ -527,7 +523,7 @@ func (s *Session) updateTrailingAddHover(root ui.Element, nextHover int, readOnl
 	if inBlankBelow || (s.trailingPlus && inCorridor) {
 		if !s.trailingPlus {
 			s.trailingPlus = true
-			appUi.Invalidate()
+			c.Invalidate()
 		}
 		return -1
 	}
@@ -535,7 +531,7 @@ func (s *Session) updateTrailingAddHover(root ui.Element, nextHover int, readOnl
 	return nextHover
 }
 
-func (s *Session) renderTrailingAddOverlay(readOnly bool) {
+func (s *Session) renderTrailingAddOverlay(c *ui.Context, readOnly bool) {
 	if readOnly || !s.trailingPlus {
 		return
 	}
@@ -545,7 +541,8 @@ func (s *Session) renderTrailingAddOverlay(readOnly bool) {
 	}
 	left := slot.btnRect.X - s.editorRect.X
 	top := slot.btnRect.Y - s.editorRect.Y
-	wrap := ui.Box().Key("trailing-add-wrap").Style(style.Position(style.Absolute), style.Left(left), style.Top(top), appUi.GutterHandleTransition())
+	wrap := ui.Box(c.Key("trailing-add-wrap")).Absolute().Left(left).Top(top).
+		Transition(appUi.GutterHandleTransition())
 	wrap.Children(func() {
 		tip := appUi.TooltipSpec{
 			Placement: appUi.TooltipAbove,
@@ -553,7 +550,7 @@ func (s *Session) renderTrailingAddOverlay(readOnly bool) {
 				Detail: theme.Tr("添加块", "Add block"),
 			}},
 		}
-		addBtn := appUi.IconButton(icons.Plus, appUi.IconButtonOptions{
+		addBtn := appUi.IconButton(c, icons.Plus, appUi.IconButtonOptions{
 			ID:          "trailing-add",
 			Label:       theme.Tr("添加块", "Add block"),
 			TooltipSpec: &tip,
@@ -562,7 +559,7 @@ func (s *Session) renderTrailingAddOverlay(readOnly bool) {
 		})
 		addBtn.KeepFocus()
 		s.recordOverlayBtn("trailing-add", addBtn)
-		addBtn.OnClick(func() {
+		if addBtn.Clicked() {
 			s.pressJustBegan = false
 			s.trailingPlus = false
 			if newIdx, inserted := s.insertBottomParagraph(); inserted {
@@ -573,9 +570,8 @@ func (s *Session) renderTrailingAddOverlay(readOnly bool) {
 					H: slot.lineH,
 				}
 				s.openSlashMenu(newIdx, trigger)
-				s.scheduleRebuild()
+				s.scheduleRebuild(c)
 			}
-			appUi.Invalidate()
-		})
+		}
 	})
 }

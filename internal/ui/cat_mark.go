@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,21 +15,13 @@ const catMarkDetailSize float32 = 48
 
 // CatMark draws the Block cat (ears, blue eyes, bolt) on a 24-unit grid and keeps it
 // looping on its own: it repaints from the painter's clock without rebuilding the view.
-func CatMark(size float32, colors theme.CatMarkColors) ui.Element {
-	c := ui.Current()
+func CatMark(c *ui.Context, size float32, colors theme.CatMarkColors) ui.Element {
 	detail := size >= catMarkDetailSize
 	reduceMotion := c.Preferences().ReduceMotion
 	active := c.WindowActive()
-	box := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
-	ui.Watch(active.Get, func(a, _ bool) {
-		if a && !reduceMotion {
-			box.Repaint()
-		}
-	})
-	return box.Draw(func(p *ui.Painter, r ui.Rect) {
-		isActive := active.Peek()
+	return ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		phase := float32(0)
-		if !reduceMotion && isActive {
+		if !reduceMotion && active {
 			phase = float32(p.Now().UnixMilli()%catMarkCycle.Milliseconds()) / float32(catMarkCycle.Milliseconds())
 		}
 		s := r.W / 24
@@ -70,13 +61,13 @@ func CatMark(size float32, colors theme.CatMarkColors) ui.Element {
 			}
 		}
 
-		if reduceMotion || !isActive {
+		if reduceMotion || !active {
 			return
 		}
 		if catMarkMoving(phase) {
 			p.AnimationFrame()
 		} else {
-			p.RepaintAfter(time.Duration((catMarkNextMove(phase) - phase) * float32(catMarkCycle)))
+			p.After(time.Duration((catMarkNextMove(phase) - phase) * float32(catMarkCycle)))
 		}
 	})
 }

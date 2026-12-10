@@ -2,10 +2,8 @@ package ui
 
 import (
 	"slices"
-	"sync"
 
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,7 +48,7 @@ func ToastWidthBounds(colW float32) (minW, maxW float32) {
 type CornerDockItem struct {
 	Key    string
 	Order  int
-	Render func()
+	Render func(c *ui.Context)
 }
 
 type cornerDockRegistryKey struct{}
@@ -67,26 +65,15 @@ type cornerDockRegistry struct {
 	docks  map[string]*cornerDockSlot
 }
 
-var (
-	cornerDockMu   sync.Mutex
-	cornerDockRegs = map[*ui.Context]*cornerDockRegistry{}
-)
-
-func cornerDockReg() *cornerDockRegistry {
-	c := ui.Current()
-	if c == nil {
+func cornerDockReg(c *ui.Context) *cornerDockRegistry {
+	if c == nil || !c.Root().Valid() {
 		return nil
 	}
-	cornerDockMu.Lock()
-	defer cornerDockMu.Unlock()
-	reg, ok := cornerDockRegs[c]
-	if !ok {
-		reg = &cornerDockRegistry{
+	return ui.Local(c.Root(), cornerDockRegistryKey{}, func() cornerDockRegistry {
+		return cornerDockRegistry{
 			docks: make(map[string]*cornerDockSlot),
 		}
-		cornerDockRegs[c] = reg
-	}
-	return reg
+	})
 }
 
 func (r *cornerDockRegistry) ensureSlot(dockID string) *cornerDockSlot {
@@ -104,8 +91,8 @@ func (r *cornerDockRegistry) ensureSlot(dockID string) *cornerDockSlot {
 
 // BeginCornerDocks resets per-frame corner dock registrations and marks the
 // current frame as host-managed so components defer rendering until RenderCornerDocks.
-func BeginCornerDocks() {
-	reg := cornerDockReg()
+func BeginCornerDocks(c *ui.Context) {
+	reg := cornerDockReg(c)
 	if reg == nil {
 		return
 	}
@@ -117,14 +104,14 @@ func BeginCornerDocks() {
 }
 
 // HasCornerDockHost reports whether BeginCornerDocks was called for the current frame.
-func HasCornerDockHost() bool {
-	reg := cornerDockReg()
+func HasCornerDockHost(c *ui.Context) bool {
+	reg := cornerDockReg(c)
 	return reg != nil && reg.hosted
 }
 
 // SetCornerDockAnchor sets the top-right anchor for dockID in the current frame.
-func SetCornerDockAnchor(dockID string, anchor CornerDockAnchor) {
-	reg := cornerDockReg()
+func SetCornerDockAnchor(c *ui.Context, dockID string, anchor CornerDockAnchor) {
+	reg := cornerDockReg(c)
 	if reg == nil || dockID == "" {
 		return
 	}
@@ -135,8 +122,8 @@ func SetCornerDockAnchor(dockID string, anchor CornerDockAnchor) {
 
 // CornerDockMaxWidth returns the anchor's configured MaxWidth for dockID in the
 // current frame, or 0 if unset.
-func CornerDockMaxWidth(dockID string) float32 {
-	reg := cornerDockReg()
+func CornerDockMaxWidth(c *ui.Context, dockID string) float32 {
+	reg := cornerDockReg(c)
 	if reg == nil || dockID == "" {
 		return 0
 	}
@@ -149,8 +136,8 @@ func CornerDockMaxWidth(dockID string) float32 {
 
 // RegisterCornerDockItem queues an overlay item in dockID for the current frame.
 // Items with the same non-empty Key replace any earlier registration in the same frame.
-func RegisterCornerDockItem(dockID string, item CornerDockItem) {
-	reg := cornerDockReg()
+func RegisterCornerDockItem(c *ui.Context, dockID string, item CornerDockItem) {
+	reg := cornerDockReg(c)
 	if reg == nil || dockID == "" || item.Render == nil {
 		return
 	}
@@ -168,8 +155,8 @@ func RegisterCornerDockItem(dockID string, item CornerDockItem) {
 
 // RenderCornerDocks renders every corner dock that has registered items this frame,
 // stacking items vertically from top to bottom by Order, then clears the frame queue.
-func RenderCornerDocks() {
-	reg := cornerDockReg()
+func RenderCornerDocks(c *ui.Context) {
+	reg := cornerDockReg(c)
 	if reg == nil {
 		return
 	}
@@ -181,7 +168,6 @@ func RenderCornerDocks() {
 		}
 	}()
 
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, dockID := range reg.order {
 		slot := reg.docks[dockID]
 		if slot == nil || len(slot.items) == 0 {
@@ -197,22 +183,21 @@ func RenderCornerDocks() {
 		}
 		items := append([]CornerDockItem(nil), slot.items...)
 
-		PersistentOverlayContent("corner-dock-"+dockID, func() {
-			col := ui.Column().Key("corner-dock-" + dockID).Style(s.Position(s.Absolute))
+		ui.Overlay(c, func() {
+			col := ui.Column(c.Key("corner-dock-" + dockID)).Absolute()
 			top := anchor.Top
 			right := anchor.Right
 			if !anchor.Snap {
 				top = SpringPanelTo(col, "corner-dock-top-"+dockID, top)
 				right = SpringPanelTo(col, "corner-dock-right-"+dockID, right)
 			}
-			colAttrs := []s.Attr{s.Position(s.Absolute), s.Top(top), s.Right(right), s.Gap(gap), s.Align(s.End)}
+			col.Top(top).Right(right).Gap(gap).AlignItems(ui.End).PassThrough()
 			if anchor.MaxWidth > 0 {
-				colAttrs = append(colAttrs, s.MaxWidth(anchor.MaxWidth))
+				col.MaxWidth(anchor.MaxWidth)
 			}
-			col.Style(colAttrs...).PassThrough(true)
 			col.Children(func() {
 				for _, it := range items {
-					it.Render()
+					it.Render(c)
 				}
 			})
 		})

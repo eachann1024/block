@@ -40,7 +40,7 @@ All entry points live in **Settings → App Store** at the top-right header cont
    - Choose **Import & Develop → Install from Local Archive or Folder…** to select a `.zip`, `.tar.gz`, `.tgz`, or plugin directory—or drag-and-drop an archive or folder straight onto the App Store window.
    - Archives may place `manifest.json` at the root or inside a single top-level wrapper folder. One-off imports do not watch for hot-reload.
 3. **Path 3 · Live Dev Folder Hot-Reload (`apps-dev/` Auto-Takeover)**:
-   - The development folder is `<BlockAppData>/apps-dev/`; AI usually writes into it directly via MCP, so no manual setup is needed.
+   - Use **Import & Develop → New Blank Plugin** to scaffold a minimal runnable plugin or **Open Development Folder** to open `<BlockAppData>/apps-dev/`.
    - Block watches `<BlockAppData>/apps-dev/<folder>/` (**400ms** debounce, **2s** max delay, `1s–30s` backoff; ignores symlinks, dot-prefixed entries, `node_modules`, `.git`, `__pycache__`, `.venv`, `.next`) without executing unapproved code.
    - **New plugin auto-takeover**: Dropping a valid new plugin into `apps-dev/` auto-installs and enables it immediately if it has no sensitive permissions; if it requires sensitive permissions or replaces a non-dev install, Block reveals itself and pops the native 1-click confirmation card (deduplicated per `(id, dirHash)`).
    - **Narrowed hot-reload boundary**: Updates to an installed dev plugin's code, `contributes`, `surfaces`, `entry`, or metadata hot-reload seamlessly while preserving enabled state and `apps-data`; auto-reload pauses for confirmation only when adding sensitive permissions or modifying `network_domains` / `exec_allowlist`. Dev installs do not participate in Store updates; uninstall first to switch back to the Store edition.
@@ -50,7 +50,7 @@ All entry points live in **Settings → App Store** at the top-right header cont
 ### 1.2 Post-Install Lifecycle & How Users Invoke Plugins
 
 - **Enabled by default & auto-open Settings**: Whether installed via MCP, `apps-dev/` takeover, paste, local import, or App Store, once any sensitive permission prompt is confirmed, newly installed plugins **enable automatically**; Block closes the create-video overlay and calls `OpenPluginSettings(id)` (**Settings → Installed → `<display_name>`** when `settings_page` exists, or **Settings → App Store → `<display_name>`** detail view otherwise).
-- **AI reply**: After auto-install or triggering confirmation, follow the `reply_instruction` field returned by `install_dev_plugin` (`<= 150` characters, no code or file paths, with the plugin's `display_name` and Settings location) so users get a short answer they can act on.
+- **Minimal AI reply spec**: After auto-install or triggering confirmation, AI replies must stay **`<= 200` characters total, `<= 50` characters per line, zero code or file paths, and explicitly include the localized plugin name (`display_name`) and Settings location**.
 - **Where users invoke plugins**:
   - **Dedicated Settings Page** (`surfaces: ["settings_page"]`): Appears under **Settings → Installed** with a live status dot. The host renders the Ocean Paper Pluck Switch, single-line status, primary action / live progress pill, and `⋯` menu (secondary actions, details, reload, uninstall)—never draw your own toggle or uninstall button.
   - **Headless / Declarative Plugins** (language packs, pure `file_viewers`, surface-less themes/commands): Managed and uninstalled directly from their Store detail card without cluttering the Settings sidebar.

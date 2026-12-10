@@ -13,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"block/internal/feedback"
@@ -41,7 +40,6 @@ const (
 	feedbackViewLog
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // feedbackUI is the dialog state beyond the text draft: attachments, the
 // diagnostic log choice and the upload in flight. Attachments live for the
 // session only; the text draft is what persists.
@@ -52,9 +50,8 @@ type feedbackUI struct {
 	notice      string   // why some picked files were not added
 	includeLog  bool
 	log         files.DiagnosticLog
-	logScroll   *ui.ScrollState
+	logScroll   ui.ScrollState
 	copiedAt    time.Time
-	copiedTimer *time.Timer
 
 	sender        *feedback.Sender
 	sendContact   string
@@ -71,7 +68,7 @@ type feedbackUI struct {
 	convFailed  bool
 	echo        []feedback.Message // sent here, not yet in conv
 	markingRead bool
-	chatScroll  *ui.ScrollState
+	chatScroll  ui.ScrollState
 	scrollToEnd bool
 	lastCount   int
 	media       map[string]*feedbackMedia
@@ -89,16 +86,14 @@ type feedbackUI struct {
 	stashedIncludeLog   bool
 	stashedIncludeSaved bool
 
-	mu           sync.Mutex
-	inboxPending atomic.Bool
-	inbox        []func() // worker results, applied on the UI thread by pumpFeedback
+	mu    sync.Mutex
+	inbox []func() // worker results, applied on the UI thread by pumpFeedback
 }
 
 // postFeedback hands a worker's result to the UI thread.
 func (m *Manager) postFeedback(fn func()) {
 	m.fb.mu.Lock()
 	m.fb.inbox = append(m.fb.inbox, fn)
-	m.fb.inboxPending.Store(true)
 	m.fb.mu.Unlock()
 	m.requestRedraw()
 }
@@ -106,18 +101,12 @@ func (m *Manager) postFeedback(fn func()) {
 // pumpFeedback applies worker results and settles an upload that finished,
 // whether or not the dialog is showing. It runs every frame.
 func (m *Manager) pumpFeedback() {
-	if !m.fb.inboxPending.Load() && m.fb.sender == nil {
-		return
-	}
-	if m.fb.inboxPending.Load() {
-		m.fb.mu.Lock()
-		inbox := m.fb.inbox
-		m.fb.inbox = nil
-		m.fb.inboxPending.Store(false)
-		m.fb.mu.Unlock()
-		for _, fn := range inbox {
-			fn()
-		}
+	m.fb.mu.Lock()
+	inbox := m.fb.inbox
+	m.fb.inbox = nil
+	m.fb.mu.Unlock()
+	for _, fn := range inbox {
+		fn()
 	}
 	s := m.fb.sender
 	if s == nil {
@@ -179,8 +168,7 @@ func (m *Manager) showFeedbackPanel() {
 		log := files.ReadDiagnosticLog(feedbackLogLines, env)
 		m.postFeedback(func() {
 			if log.Text != m.fb.log.Text {
-				// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
-				m.fb.logScroll = ui.NewScrollState()
+				m.fb.logScroll = ui.ScrollState{}
 			}
 			m.fb.log = log
 		})
@@ -726,15 +714,15 @@ func feedbackProgressPair(sent, total int64) string {
 
 // --- Rendering helpers ---
 
-func feedbackMeta(text string, color style.Color) ui.Element {
-	feats := strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")
-	return ui.Text(text).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(color), style.SingleLine(true), style.NoShrink(true), style.FontFeatures(feats))
+func feedbackMeta(c *ui.Context, text string, color ui.Color) ui.Element {
+	return ui.Text(c, text).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+		FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(color).SingleLine().Shrink(0)
 }
 
-func feedbackTile(glyph icons.Icon, fg, bg style.Color) {
-	ui.Box().Style(style.Width(feedbackTileSize), style.Height(feedbackTileSize), style.NoShrink(true), style.Radius(theme.RadiusSM), style.Background(bg), style.Align(style.Center), style.Justify(style.Center)).
+func feedbackTile(c *ui.Context, glyph icons.Icon, fg, bg ui.Color) {
+	ui.Box(c).Size(feedbackTileSize, feedbackTileSize).Shrink(0).Radius(theme.RadiusSM).Background(bg).Center().
 		Children(func() {
-			icons.Draw(glyph, 16, theme.Ocean().DuoIconColors(fg))
+			icons.Draw(c, glyph, 16, theme.Ocean().DuoIconColors(fg))
 		})
 }
 
@@ -758,15 +746,17 @@ func feedbackAttachmentIcon(k feedback.Kind, name string) icons.Icon {
 
 // feedbackBand is a one-paragraph notice with an optional action: danger
 // for something that blocks sending, neutral otherwise.
-func feedbackBand(key, text string, danger bool, action func()) {
+func feedbackBand(c *ui.Context, key, text string, danger bool, action func()) {
 	pal := theme.Ocean()
 	bg, bd, fg := pal.HintBand, pal.Hairline, pal.TextSecondary
 	if danger {
 		bg, bd, fg = pal.DangerSurface, pal.Danger.Alpha(0.35), pal.MenuDangerFG
 	}
-	ui.Row().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space8, theme.Space12), style.Gap(theme.Space12), style.Align(style.Center), style.Radius(theme.RadiusMD), style.Background(bg), style.BorderWidth(1), style.BorderColor(bd), internalui.CascadeRowTransition(0)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(text).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
+	ui.Row(c.Key(key)).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Gap(theme.Space12).
+		AlignItems(ui.Center).Radius(theme.RadiusMD).Background(bg).Border(1, bd).
+		Transition(internalui.CascadeRowTransition(0)).Children(func() {
+		ui.Text(c, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(fg).Grow(1).MinWidth(0)
 		if action != nil {
 			action()
 		}
@@ -801,16 +791,16 @@ func feedbackLogSectionTitle(raw string) string {
 }
 
 // feedbackLogLine draws one masked log line with its mask tags highlighted.
-func feedbackLogLine(line files.DiagnosticLine) {
+func feedbackLogLine(c *ui.Context, line files.DiagnosticLine) {
 	pal := theme.Ocean()
 	if line.IsHeading() {
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(feedbackLogSectionTitle(line.Message)).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-			theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true), style.Ellipsis("…"), style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Margin(theme.Space6, 0, theme.Space2, 0))
+		ui.Text(c, feedbackLogSectionTitle(line.Message)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…").
+			FillWidth().MinWidth(0).Shrink(0).Margin(theme.Space6, 0, theme.Space2, 0)
 		return
 	}
-	span := func(text string, fg, bg style.Color) ui.Span {
-		return ui.Span{Text: text, Style: style.Of(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(fg), style.Background(bg))}
+	span := func(text string, fg, bg ui.Color) ui.Span {
+		return ui.Span{Text: text, Font: "monospace", Size: theme.FontMeta, Weight: theme.WeightMono, Color: fg, Background: bg}
 	}
 	levelFG := pal.TextSecondary
 	switch line.Level {
@@ -823,22 +813,22 @@ func feedbackLogLine(line files.DiagnosticLine) {
 	}
 	var spans []ui.Span
 	if line.Time != "" {
-		spans = append(spans, span(line.Time+" ", pal.Placeholder, style.Transparent))
+		spans = append(spans, span(line.Time+" ", pal.Placeholder, ui.Transparent))
 	}
-	spans = append(spans, span(line.Level+" ", levelFG, style.Transparent))
+	spans = append(spans, span(line.Level+" ", levelFG, ui.Transparent))
 	prev := 0
 	for _, loc := range files.RedactionTagSpans(line.Message) {
 		if loc[0] > prev {
-			spans = append(spans, span(line.Message[prev:loc[0]], pal.TextSecondary, style.Transparent))
+			spans = append(spans, span(line.Message[prev:loc[0]], pal.TextSecondary, ui.Transparent))
 		}
 		spans = append(spans, span(line.Message[loc[0]:loc[1]], pal.SelectionFG, pal.SelectionBG))
 		prev = loc[1]
 	}
 	if prev < len(line.Message) {
-		spans = append(spans, span(line.Message[prev:], pal.TextSecondary, style.Transparent))
+		spans = append(spans, span(line.Message[prev:], pal.TextSecondary, ui.Transparent))
 	}
 	if line.Count > 1 {
-		spans = append(spans, span(fmt.Sprintf(" ×%d", line.Count), pal.Placeholder, style.Transparent))
+		spans = append(spans, span(fmt.Sprintf(" ×%d", line.Count), pal.Placeholder, ui.Transparent))
 	}
-	ui.Spans(spans).Style(style.FixedLineHeight(theme.LineSmall), style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true))
+	ui.RichText(c, spans...).FixedLineHeight(theme.LineSmall).FillWidth().MinWidth(0).Shrink(0)
 }

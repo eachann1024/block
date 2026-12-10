@@ -8,7 +8,6 @@ import (
 	"block/internal/theme"
 	appUi "block/internal/ui"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -157,7 +156,7 @@ func (s *Session) verticalEntry(target, dir int, x float32) Position {
 }
 
 // blockTextLayout returns the shaped text of a rich or code block with its window text rect.
-func (s *Session) blockTextLayout(idx int) (*appUi.TextLayout, ui.Rect, string, bool) {
+func (s *Session) blockTextLayout(idx int) (*ui.TextLayout, ui.Rect, string, bool) {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return nil, ui.Rect{}, "", false
 	}
@@ -166,7 +165,7 @@ func (s *Session) blockTextLayout(idx int) (*appUi.TextLayout, ui.Rect, string, 
 	if !ok || tr.W <= 0 {
 		return nil, ui.Rect{}, "", false
 	}
-	var lay *appUi.TextLayout
+	var lay *ui.TextLayout
 	var text string
 	switch b.Kind {
 	case model.BlockDivider, model.BlockImage, model.BlockTable:
@@ -189,7 +188,7 @@ func (s *Session) blockTextLayout(idx int) (*appUi.TextLayout, ui.Rect, string, 
 }
 
 // caretLine reports which visual line of lay holds rune offset off, out of how many, and its X.
-func caretLine(lay *appUi.TextLayout, text string, off int) (line, count int, x float32) {
+func caretLine(lay *ui.TextLayout, text string, off int) (line, count int, x float32) {
 	lines := lay.Lines()
 	cr := lay.CaretAt(ui.TextCaretPosition{Index: utf8RuneToUTF16(text, off), Affinity: ui.TextDownstream})
 	mid := cr.Y + cr.H*0.5
@@ -318,12 +317,12 @@ func (s *Session) tableCellOffsetAtX(idx, row, col int, x float32, top bool) int
 	tFontSz, _, _, _, _, _, tPadX := s.tableMetrics()
 	weight := tableCellTextWeight(b.Table, row, col)
 	cellBlock := model.Block{ID: b.ID, Kind: model.BlockParagraph, Spans: cell.Spans}
-	layout := appUi.ShapeRichTextLayout(s.buildPureDisplaySpans(&cellBlock, tFontSz, weight), style.Of(
-		style.Font(resolvedEditorFont()),
-		style.FontSize(tFontSz),
-		style.FontWeight(weight),
-		style.LineHeight(tableCellLineHeight/tableCellFontSize),
-	), ui.TextShape{Width: max(cr.W-2*tPadX, 1), Align: tableCellTextAlign(b.Table, row, col)})
+	layout := ui.ShapeRichTextWith(s.buildPureDisplaySpans(&cellBlock, tFontSz, weight), ui.Font{
+		Family:     resolvedEditorFont(),
+		Size:       tFontSz,
+		Weight:     weight,
+		LineHeight: tableCellLineHeight / tableCellFontSize,
+	}, ui.TextShape{Width: max(cr.W-2*tPadX, 1), Align: tableCellTextAlign(b.Table, row, col)})
 	lines := layout.Lines()
 	if len(lines) == 0 {
 		return base

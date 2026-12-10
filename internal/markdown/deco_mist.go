@@ -6,7 +6,6 @@ import (
 
 	"block/internal/model"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,14 +21,14 @@ type mistPosKey struct{ x, y float32 }
 
 type mistPill struct {
 	x, w float32
-	lay  *shapedTextLayout
+	lay  *ui.TextLayout
 }
 
 type mistDecoData struct {
 	hasHeaderRow bool
 	headerY      float32
 	pills        []mistPill
-	dateLay      *shapedTextLayout
+	dateLay      *ui.TextLayout
 	dateX, dateY float32
 	calX, calY   float32
 	h2Badges     map[mistPosKey]string
@@ -58,11 +57,11 @@ func mistScene(sc *exportScene) {
 			labels = append(labels, fmt.Sprintf("%d 字", sc.vars.stats.words))
 		}
 
-		pillFont := exportFont{Family: fontSans, Size: 12, Weight: 500, LineHeight: 1.2}
+		pillFont := ui.Font{Family: fontSans, Size: 12, Weight: 500, LineHeight: 1.2}
 		px := sc.marginLeft
 		for _, text := range labels {
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: text, Style: s.Of(s.Font(fontSans), s.FontSize(12), s.FontWeight(500)),
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: text, Font: fontSans, Size: 12, Weight: 500,
 			}}, pillFont, ui.TextShape{Width: 200})
 			lw, _ := lay.Size()
 			pw := lw + 20
@@ -72,9 +71,9 @@ func mistScene(sc *exportScene) {
 
 		dateStr := sc.vars.expand("{date}")
 		if dateStr != "" {
-			dateFont := exportFont{Family: fontSans, Size: 12, Weight: 400, LineHeight: 1.2}
-			dlay := shapeRichTextWith([]ui.Span{{
-				Text: dateStr, Style: s.Of(s.Font(fontSans), s.FontSize(12), s.FontWeight(400)),
+			dateFont := ui.Font{Family: fontSans, Size: 12, Weight: 400, LineHeight: 1.2}
+			dlay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: dateStr, Font: fontSans, Size: 12, Weight: 400,
 			}}, dateFont, ui.TextShape{Width: 160})
 			dw, dh := dlay.Size()
 			rightEdge := sc.marginLeft + sc.contentWidth
@@ -166,12 +165,12 @@ func mistUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		for _, pill := range data.pills {
 			p.Fill(ui.Rect{X: pill.x, Y: data.headerY, W: pill.w, H: 22}, pillBG, 11)
 			_, lh := pill.lay.Size()
-			paintTextLayout(p, pill.lay, pill.x+10, data.headerY+(22-lh)*0.5, pillFG)
+			p.TextLayout(pill.lay, pill.x+10, data.headerY+(22-lh)*0.5, pillFG)
 		}
 		if data.dateLay != nil {
 			dateCol := rgbHex(0x5f6b7d)
 			paintMistCalendarIcon(p, data.calX, data.calY, dateCol)
-			paintTextLayout(p, data.dateLay, data.dateX, data.dateY, dateCol)
+			p.TextLayout(data.dateLay, data.dateX, data.dateY, dateCol)
 		}
 	}
 
@@ -202,12 +201,12 @@ func mistBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 			const bw, bh = float32(30), float32(28)
 			by := b.textY + (lineH-bh)*0.5
 			p.Fill(ui.Rect{X: b.x, Y: by, W: bw, H: bh}, rgbHex(0xeaf0f8), 9)
-			f := exportFont{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.2}
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: badge, Style: s.Of(s.Font(fontSans), s.FontSize(13), s.FontWeight(700)),
+			f := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: badge, Font: fontSans, Size: 13, Weight: 700,
 			}}, f, ui.TextShape{Width: bw})
 			lw, lh := lay.Size()
-			paintTextLayout(p, lay, b.x+(bw-lw)*0.5, by+(bh-lh)*0.5, rgbHex(0x3b5b8c))
+			p.TextLayout(lay, b.x+(bw-lw)*0.5, by+(bh-lh)*0.5, rgbHex(0x3b5b8c))
 		}
 		return false
 
@@ -224,15 +223,15 @@ func mistBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 }
 
 // paintMistCalendarIcon draws a 14x14 vector calendar icon (no emoji).
-func paintMistCalendarIcon(p *ui.Painter, x, y float32, col s.Color) {
-	p.Border(ui.Rect{X: x + 1, Y: y + 2.5, W: 12, H: 10.5}, col, 1.3, 2.5)
+func paintMistCalendarIcon(p *ui.Painter, x, y float32, col ui.Color) {
+	p.Stroke(ui.Rect{X: x + 1, Y: y + 2.5, W: 12, H: 10.5}, col, 2.5, 1.3)
 	p.Line(x+1, y+6, x+13, y+6, 1.2, col)
 	p.Line(x+4.2, y+0.8, x+4.2, y+3.6, 1.3, col)
 	p.Line(x+9.8, y+0.8, x+9.8, y+3.6, 1.3, col)
 }
 
 // paintMistCalloutIcon draws a distinct circular vector icon for each of the 5 callout kinds.
-func paintMistCalloutIcon(p *ui.Painter, cx, cy float32, kind model.CalloutKind, col s.Color) {
+func paintMistCalloutIcon(p *ui.Painter, cx, cy float32, kind model.CalloutKind, col ui.Color) {
 	ring := (&ui.Path{}).Circle(cx, cy, 8.5)
 	p.StrokePath(ring, 1.5, col)
 

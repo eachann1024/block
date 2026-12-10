@@ -8,7 +8,6 @@ import (
 	"unicode"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -43,9 +42,8 @@ func (b Bounds) Width() float32  { return b.MaxX - b.MinX }
 func (b Bounds) Height() float32 { return b.MaxY - b.MinY }
 
 // Camera maps world coordinates to screen coordinates:
-//
-//	screenX = (worldX - X) * Scale
-//	screenY = (worldY - Y) * Scale
+//   screenX = (worldX - X) * Scale
+//   screenY = (worldY - Y) * Scale
 type Camera struct {
 	X     float32
 	Y     float32
@@ -82,32 +80,25 @@ type HitResult struct {
 	Node *Node
 }
 
-// TextMeasurer measures rich text spans so layout shares exact native text measurements.
+// TextMeasurer is satisfied by both *ui.Painter and *ui.Context so layout
+// during build and paint shares exact native text measurements.
 type TextMeasurer interface {
 	MeasureText(width float32, spans ...ui.Span) (float32, float32)
 }
 
-type shapeTextMeasurer struct{}
-
-func (shapeTextMeasurer) MeasureText(width float32, spans ...ui.Span) (float32, float32) {
-	l := ui.ShapeRichText(spans, style.Attr{}, width)
-	if l == nil {
-		return 0, 0
-	}
-	return l.Width, l.Height
-}
-
-var defaultTextMeasurer TextMeasurer = shapeTextMeasurer{}
-
-func measureRichSpan(sp ui.Span) (float32, float32) {
-	l := ui.ShapeRichText([]ui.Span{sp}, style.Attr{}, 0)
-	if l == nil {
-		return 0, 0
-	}
-	return l.Width, l.Height
-}
-
 func validMeasurer(tm TextMeasurer) TextMeasurer {
+	switch v := tm.(type) {
+	case nil:
+		return nil
+	case *ui.Painter:
+		if v == nil {
+			return nil
+		}
+	case *ui.Context:
+		if v == nil {
+			return nil
+		}
+	}
 	return tm
 }
 
@@ -151,13 +142,9 @@ func (mc *MeasureCache) TextOverride() (int, string) {
 
 // ensureLayout returns the cached world bounds for st.Root when nothing affecting
 // layout geometry has changed, avoiding O(N) re-layout on pan/zoom/hover frames.
-func (st *BlockState) ensureLayout(tms ...TextMeasurer) Bounds {
+func (st *BlockState) ensureLayout(tm TextMeasurer) Bounds {
 	if st == nil || st.Root == nil {
 		return Bounds{}
-	}
-	var tm TextMeasurer = defaultTextMeasurer
-	if len(tms) > 0 && tms[0] != nil {
-		tm = tms[0]
 	}
 	hasTM := validMeasurer(tm) != nil
 	fontEpoch := theme.FontEpoch()
@@ -353,7 +340,7 @@ func estimateNodeSizeText(text string, depth int, hasTask, hasLink bool, tm Text
 		}
 		var lw float32
 		if tm != nil {
-			lw, _ = tm.MeasureText(0, ui.Span{Text: line, Style: style.Of(style.FontSize(sz), style.FontWeight(style.Weight(wt)))})
+			lw, _ = tm.MeasureText(0, ui.Span{Text: line, Size: sz, Weight: wt})
 		} else {
 			lw = fallbackLineWidth(line, sz)
 		}
@@ -1506,7 +1493,7 @@ type PaintOptions struct {
 	Palette     theme.Palette
 	// Background fills the viewport before painting if FillBackground is true.
 	FillBackground bool
-	Background     style.Color
+	Background     ui.Color
 	// ForceLabels keeps node text visible even at small export scales.
 	ForceLabels bool
 	ReadOnly    bool
@@ -1754,7 +1741,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						}
 						p.Fill(haloR, pal.Accent.Alpha(haloAlpha), rootRad+haloW)
 						p.Fill(rect, pal.Text, rootRad)
-						p.Border(rect, pal.Accent, max(1.5*scale, 1.2), rootRad)
+						p.Stroke(rect, pal.Accent, rootRad, max(1.5*scale, 1.2))
 					} else {
 						rootBG := pal.Text
 						if dimFactor < 1 {
@@ -1775,7 +1762,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						}
 						p.Fill(haloR, col.Alpha(haloAlpha), rad+haloW)
 						p.Fill(rect, pal.Card.Mix(col, mixT), rad)
-						p.Border(rect, col, max(1.6*scale, 1.2), rad)
+						p.Stroke(rect, col, rad, max(1.6*scale, 1.2))
 					} else {
 						fillCol := col.Alpha(0.13)
 						strokeCol := col
@@ -1805,7 +1792,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							}
 						}
 						p.Fill(rect, fillCol, rad)
-						p.Border(rect, strokeCol, strokeW, rad)
+						p.Stroke(rect, strokeCol, rad, strokeW)
 					}
 				default:
 					if isEditing {
@@ -1830,7 +1817,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						}
 						p.Fill(haloR, col.Alpha(haloAlpha), leafRad+haloW)
 						p.Fill(editLeafR, pal.Card.Mix(col, mixT), leafRad)
-						p.Border(editLeafR, col, max(1.5*scale, 1.1), leafRad)
+						p.Stroke(editLeafR, col, leafRad, max(1.5*scale, 1.1))
 					} else if isSelected {
 						selBG := pal.SelectionBG
 						strokeCol := pal.Accent.Alpha(0.75)
@@ -1848,7 +1835,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 							strokeCol = strokeCol.Alpha(0.45)
 						}
 						p.Fill(leafR, selBG, leafRad)
-						p.Border(leafR, strokeCol, strokeW, leafRad)
+						p.Stroke(leafR, strokeCol, leafRad, strokeW)
 					} else if isHovered {
 						hoverAlpha := float32(0.06)
 						if pal.Dark {
@@ -1868,18 +1855,18 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					case 0:
 						p.Fill(ringR, hlFill.Alpha(0.45), ringRad)
 						if isFindCurrent {
-							p.Border(ringR, pal.FindRing, max(2*scale, 1.6), ringRad)
+							p.Stroke(ringR, pal.FindRing, ringRad, max(2*scale, 1.6))
 						}
 					case 1:
 						rad := theme.RadiusMD * scale
 						p.Fill(rect, hlFill.Alpha(0.55), rad)
 						if isFindCurrent {
-							p.Border(ringR, pal.FindRing, max(2*scale, 1.6), ringRad)
+							p.Stroke(ringR, pal.FindRing, ringRad, max(2*scale, 1.6))
 						}
 					default:
 						p.Fill(leafR, hlFill.Alpha(0.65), leafRad)
 						if isFindCurrent {
-							p.Border(leafR, pal.FindRing, max(1.8*scale, 1.4), leafRad)
+							p.Stroke(leafR, pal.FindRing, leafRad, max(1.8*scale, 1.4))
 						}
 					}
 				}
@@ -1920,7 +1907,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 						if dimFactor < 1 {
 							borderC = borderC.Alpha(dimFactor)
 						}
-						p.Border(cbR, borderC, max(1.2*scale, 1), cbRad)
+						p.Stroke(cbR, borderC, cbRad, max(1.2*scale, 1))
 					}
 					tx += layoutTaskBox + layoutTaskGap
 				}
@@ -1973,13 +1960,12 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 								continue
 							}
 							sp := ui.Span{
-								Text: line,
-								Style: style.Of(style.FontSize(fontSize),
-									style.FontWeight(style.Weight(
-										wt)),
-									style.TextColor(txtColor)),
+								Text:   line,
+								Size:   fontSize,
+								Weight: wt,
+								Color:  txtColor,
 							}
-							tw, th := measureRichSpan(sp)
+							tw, th := p.MeasureText(0, sp)
 							drawX := wxToScreen(tx)
 							if n.Task == nil {
 								if hasLink {
@@ -2019,13 +2005,13 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					if dimFactor < 1 {
 						ringStroke = ringStroke.Alpha(0.45)
 					}
-					p.Border(ringR, ringStroke, max(1.6*scale, 1.2), ringRad)
+					p.Stroke(ringR, ringStroke, ringRad, max(1.6*scale, 1.2))
 				}
 				if opt.DragNodeID != 0 && n.ID == opt.DragTargetID && opt.DragPos == DropInside {
 					if n.Depth > 1 {
-						p.Border(leafR, pal.Accent, max(1.6*scale, 1.2), leafRad)
+						p.Stroke(leafR, pal.Accent, leafRad, max(1.6*scale, 1.2))
 					} else {
-						p.Border(ringR, pal.Accent, max(2*scale, 1.5), ringRad)
+						p.Stroke(ringR, pal.Accent, ringRad, max(2*scale, 1.5))
 					}
 				}
 			}
@@ -2075,7 +2061,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 					rad := sh * 0.5
 					badgeR := ui.Rect{X: sx, Y: sy, W: sw, H: sh}
 					p.Fill(badgeR, fillC, rad)
-					p.Border(badgeR, strokeC, strokeW, rad)
+					p.Stroke(badgeR, strokeC, rad, strokeW)
 
 					scx := sx + sw*0.5
 					scy := sy + sh*0.5
@@ -2138,8 +2124,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			if label == "" {
 				label = " "
 			}
-			titleSpan := ui.Span{Text: label, Style: style.Of(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))}
-			tw, th := measureRichSpan(titleSpan)
+			titleSpan := ui.Span{Text: label, Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.Text}
+			tw, th := p.MeasureText(0, titleSpan)
 
 			hasValidDrop := targetNode != nil && opt.DragPos != DropNone
 			hintText := theme.Tr("松手取消", "Release to cancel")
@@ -2162,8 +2148,8 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				}
 			}
 
-			hintSpan := ui.Span{Text: hintText, Style: style.Of(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(hintColor))}
-			hw, hh := measureRichSpan(hintSpan)
+			hintSpan := ui.Span{Text: hintText, Size: theme.FontMeta, Weight: theme.WeightControl, Color: hintColor}
+			hw, hh := p.MeasureText(0, hintSpan)
 
 			contentW := max(tw, hw)
 			pillW := min(max(contentW+theme.Space20, 76), 248)
@@ -2184,7 +2170,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 			}
 			pillR := ui.Rect{X: gx, Y: gy, W: pillW, H: pillH}
 			p.Fill(pillR, pal.Menu.Alpha(0.95), theme.RadiusMD)
-			p.Border(pillR, borderColor, 1.4, theme.RadiusMD)
+			p.Stroke(pillR, borderColor, theme.RadiusMD, 1.4)
 			p.Clip(pillR, theme.RadiusMD, func() {
 				p.RichText(gx+theme.Space10, gy+theme.Space6, 0, titleSpan)
 				p.RichText(gx+theme.Space10, gy+theme.Space6+th+2, 0, hintSpan)
@@ -2204,7 +2190,7 @@ func PaintScene(p *ui.Painter, root *Node, r ui.Rect, cam Camera, opt PaintOptio
 				fillCol = pal.Accent.Alpha(0.16)
 			}
 			p.Fill(mr, fillCol, theme.RadiusXS)
-			p.Border(mr, pal.Accent.Alpha(0.65), 1, theme.RadiusXS)
+			p.Stroke(mr, pal.Accent.Alpha(0.65), theme.RadiusXS, 1)
 		}
 	})
 }
@@ -2225,7 +2211,7 @@ func paintLinkBadge(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette,
 		return
 	}
 	r := ui.Rect{X: cx - sr, Y: cy - sr, W: sr * 2, H: sr * 2}
-	var bg, border, fg style.Color
+	var bg, border, fg ui.Color
 	switch status {
 	case LinkStatusBroken:
 		if isRoot {
@@ -2269,7 +2255,7 @@ func paintLinkBadge(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette,
 	}
 
 	p.Fill(r, bg, sr)
-	p.Border(r, border, max(1.0*scale, 0.9), sr)
+	p.Stroke(r, border, sr, max(1.0*scale, 0.9))
 
 	sw := max(1.3*scale, 1.0)
 	switch status {
@@ -2313,7 +2299,7 @@ func paintLinkBadge(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette,
 	}
 }
 
-func paintCanvasCircleAction(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette, accent style.Color, isPlus, isHot bool) {
+func paintCanvasCircleAction(p *ui.Painter, cx, cy, sr, scale float32, pal theme.Palette, accent ui.Color, isPlus, isHot bool) {
 	if sr <= 0 {
 		return
 	}
@@ -2336,7 +2322,7 @@ func paintCanvasCircleAction(p *ui.Painter, cx, cy, sr, scale float32, pal theme
 		}
 	}
 	p.Fill(r, bg, sr)
-	p.Border(r, border, max(1.1*scale, 1.0), sr)
+	p.Stroke(r, border, sr, max(1.1*scale, 1.0))
 	arm := sr * 0.44
 	sw := max(1.4*scale, 1.1)
 	var glyph ui.Path

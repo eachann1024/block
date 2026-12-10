@@ -7,7 +7,6 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
-	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,7 +16,7 @@ type ShortcutLabelStyle struct {
 	FontSize   float32
 	LineHeight float32
 	FontWeight int
-	Color      mygostyle.Color
+	Color      ui.Color
 	IsShortcut bool
 }
 
@@ -164,76 +163,79 @@ func needsLatinCapNudge(s string) bool {
 
 // ShortcutLabel renders text with embedded keycap glyphs (`⌘`, `⌥`, `↩`, `⇧`, `⌃`, `⌫`, `↑`, `↓`, `←`, `→`, `+`)
 // as centered vector icons sharing one vertical center with surrounding text (thinkly-fast ui/shortcut_label.rs).
-func ShortcutLabel(text string, style ShortcutLabelStyle) ui.Element {
+func ShortcutLabel(c *ui.Context, text string, style ShortcutLabelStyle) ui.Element {
 	lineH := style.LineHeight
 	if lineH <= 0 {
 		lineH = style.FontSize * 1.4
 	}
 	segs, hasKey := parseShortcutSegments(text, style.IsShortcut)
 	if !hasKey {
-		attrs := []mygostyle.Attr{mygostyle.FontSize(style.FontSize), mygostyle.FixedLineHeight(lineH), mygostyle.TextColor(style.Color), mygostyle.SingleLine(true)}
+		t := ui.Text(c, text).FontSize(style.FontSize).FixedLineHeight(lineH).TextColor(style.Color).SingleLine()
 		if style.Font != "" {
-			attrs = append(attrs, mygostyle.Font(style.Font))
+			t.Font(style.Font)
 		}
 		if style.FontWeight > 0 {
-			attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(style.FontWeight)))
+			t.FontWeight(style.FontWeight)
 		}
 		if style.IsShortcut && needsLatinCapNudge(text) {
-			attrs = append(attrs, mygostyle.Y(-0.5))
+			t.Translate(0, -0.5)
 		}
-		return ui.Text(text).Style(attrs...)
+		return t
 	}
 	pal := theme.Ocean()
 
-	rowAttrs := []mygostyle.Attr{mygostyle.Height(lineH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center)}
+	row := ui.Row(c).Height(lineH).Shrink(0).AlignItems(ui.Center)
 	if style.IsShortcut {
-		rowAttrs = append(rowAttrs, mygostyle.Gap(shortcutTokenGap(style.FontSize)))
+		row.Gap(shortcutTokenGap(style.FontSize))
 	}
-	row := ui.Row().Style(rowAttrs...)
 	row.Children(func() {
 		for _, seg := range segs {
 			if seg.key != "" {
 				svgSize, inkW := keyGlyphMetrics(seg.key, style.FontSize)
 				slotW := float32(math.Round(float64(inkW)))
 				if !style.IsShortcut {
+					// Add 1px breathing room per side when a key glyph sits inline in prose.
 					slotW += 2
 				}
-				slot := ui.Box().Style(mygostyle.Width(slotW), mygostyle.Height(lineH), mygostyle.NoShrink(true))
+				slot := ui.Box(c).Size(slotW, lineH).Shrink(0)
 				slot.Children(func() {
-					icons.Draw(seg.key, svgSize, pal.MinimalIconColors(style.Color)).
-						Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left((slotW-svgSize)/2), mygostyle.Top((lineH-svgSize)/2))
+					icons.Draw(c, seg.key, svgSize, pal.MinimalIconColors(style.Color)).
+						Absolute().
+						Left((slotW - svgSize) / 2).
+						Top((lineH - svgSize) / 2)
 				})
 				continue
 			}
-			attrs := []mygostyle.Attr{mygostyle.FontSize(style.FontSize), mygostyle.FixedLineHeight(lineH), mygostyle.TextColor(style.Color), mygostyle.SingleLine(true), mygostyle.NoShrink(true)}
+			t := ui.Text(c, seg.text).FontSize(style.FontSize).FixedLineHeight(lineH).TextColor(style.Color).SingleLine().Shrink(0)
 			if style.Font != "" {
-				attrs = append(attrs, mygostyle.Font(style.Font))
+				t.Font(style.Font)
 			}
 			if style.FontWeight > 0 {
-				attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(style.FontWeight)))
+				t.FontWeight(style.FontWeight)
 			}
 			if style.IsShortcut && needsLatinCapNudge(seg.text) {
-				attrs = append(attrs, mygostyle.Y(-0.5))
+				t.Translate(0, -0.5)
 			}
-			ui.Text(seg.text).Style(attrs...)
 		}
 	})
 	return row
 }
 
-// Keycap renders a shortcut chip.
-func Keycap(label string) ui.Element {
-	c := ui.Current()
+// Keycap renders a shortcut chip (thinkly-fast ui/shortcut_label.rs `kbd`):
+// 18px tall, 5px side padding, 4px radius, shell fill with a btn-border ring
+// and 11px secondary text. Use it for every inline shortcut hint.
+func Keycap(c *ui.Context, label string) ui.Element {
 	pal := theme.Ocean()
-	key := ui.Row().Style(mygostyle.Height(theme.KeycapHeight), mygostyle.Padding(0, theme.KeycapPadX, 0, theme.KeycapPadX), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+	key := ui.Row(c).Height(theme.KeycapHeight).Padding(0, theme.KeycapPadX, 0, theme.KeycapPadX).
+		Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		applyGlassControlColors(key.Style(mygostyle.Radius(theme.RadiusSM)), pal, c.Preferences(), g.SegmentTrackBG, g.ControlBorder)
+		applyGlassControlColors(key.Radius(theme.RadiusSM), pal, c.Preferences(), g.SegmentTrackBG, g.ControlBorder)
 	} else {
-		key.Style(mygostyle.Radius(theme.RadiusXS), mygostyle.Background(pal.Shell))
+		key.Radius(theme.RadiusXS).Background(pal.Shell)
 	}
 	return key.Children(func() {
-		ShortcutLabel(label, ShortcutLabelStyle{
+		ShortcutLabel(c, label, ShortcutLabelStyle{
 			FontSize:   theme.KeycapFontSize,
 			LineHeight: theme.LineMeta,
 			FontWeight: theme.WeightRegular,
@@ -244,6 +246,6 @@ func Keycap(label string) ui.Element {
 }
 
 // ShortcutKeycap formats a shortcut spec (e.g. "cmd-k") and renders it as a Keycap.
-func ShortcutKeycap(spec string) ui.Element {
-	return Keycap(FormatShortcutDisplay(spec))
+func ShortcutKeycap(c *ui.Context, spec string) ui.Element {
+	return Keycap(c, FormatShortcutDisplay(spec))
 }

@@ -8,7 +8,6 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,9 +57,9 @@ type BrandScenePaintOpts struct {
 	Motion     BrandMotion
 	PauseAnim  bool
 	Now        time.Time
-	SkinChrome bool        // a plugin theme skin overrides chrome ground/accents
-	SkinAccent style.Color // accent color of the active theme skin
-	Glass      bool        // window glass is live: composite with alpha masks over the material
+	SkinChrome bool     // a plugin theme skin overrides chrome ground/accents
+	SkinAccent ui.Color // accent color of the active theme skin
+	Glass      bool     // window glass is live: composite with alpha masks over the material
 }
 
 // ResolveBrandMotion converts persisted BrandDeco preferences into runtime motion settings.
@@ -177,8 +176,8 @@ func ResolveBrandScene(deco model.BrandDeco, dark bool, now time.Time) BrandScen
 }
 
 // sceneColor parses scenic artwork colors used exclusively inside the decorative brand band.
-func sceneColor(hex string) style.Color {
-	return style.Hex(hex) // design:allow
+func sceneColor(hex string) ui.Color {
+	return ui.Hex(hex) // design:allow
 }
 
 // sceneProgress returns [0..1] progress within a scene's time-of-day window.
@@ -251,7 +250,7 @@ type ridgeComp struct {
 type ridgeCurve struct {
 	base  float64
 	comps []ridgeComp
-	fill  style.Color
+	fill  ui.Color
 }
 
 func (r ridgeCurve) y(x float64) float32 {
@@ -264,7 +263,7 @@ func (r ridgeCurve) y(x float64) float32 {
 
 type peakCurve struct {
 	base, amp, wl, phase, sharp float64
-	fill                        style.Color
+	fill                        ui.Color
 }
 
 func (p peakCurve) y(x float64) float32 {
@@ -289,7 +288,7 @@ const (
 type sceneStar struct {
 	x, y     float32
 	r        float32
-	color    style.Color
+	color    ui.Color
 	opacity  float32
 	dim      float32
 	twinkle  starTwinkleKind
@@ -322,7 +321,7 @@ const (
 
 type sceneMistBand struct {
 	x, y, w, h float32
-	color      style.Color
+	color      ui.Color
 	baseOp     float32
 	kind       mistAnimKind
 	tier       uint8 // 0 always, 1 calm and richer, 2 rich only
@@ -340,13 +339,13 @@ type sceneCloud struct {
 
 type sceneFlower struct {
 	x, y, r float32
-	color   style.Color
+	color   ui.Color
 }
 
 type sceneWindRibbon struct {
 	approxL  float32
 	endX     float32 // rightmost x the ribbon reaches
-	color    style.Color
+	color    ui.Color
 	delaySec float32
 	durSec   float32
 }
@@ -368,7 +367,7 @@ type sceneDriftItem struct {
 	pts      []driftWaypoint
 	delaySec float32
 	durSec   float32
-	color    style.Color
+	color    ui.Color
 	isLeaf   bool
 	tier     uint8
 }
@@ -381,8 +380,8 @@ type sceneLakeGlint struct {
 
 type sceneLake struct {
 	cx, cy, rx, ry float32
-	fill           style.Color
-	glintColor     style.Color
+	fill           ui.Color
+	glintColor     ui.Color
 	glints         []sceneLakeGlint
 }
 
@@ -435,15 +434,15 @@ type sceneMoonWisp struct {
 
 type sceneCatSpec struct {
 	x, y     float32
-	color    style.Color
+	color    ui.Color
 	sleep    bool
 	flip     bool
 	tailDur  float32
 	lookDeg  float32
 	hasEyes  bool
-	eyeColor style.Color
+	eyeColor ui.Color
 	hasZzz   bool
-	zzzColor style.Color
+	zzzColor ui.Color
 }
 
 type sceneTerrainCache struct {
@@ -460,7 +459,7 @@ type sceneTerrainCache struct {
 type compiledScene struct {
 	id       BrandSceneID
 	dark     bool
-	ground   style.Color
+	ground   ui.Color
 	skyStops []ui.GradientStop
 
 	peak   peakCurve
@@ -471,7 +470,7 @@ type compiledScene struct {
 
 	// Rim highlights on peak & far ridge (daybreak, moon)
 	rimX0, rimX1 float32
-	rimColor     style.Color
+	rimColor     ui.Color
 	rimPeakOp    float32
 	rimMidStop   float32
 	rimMidOp     float32
@@ -481,9 +480,9 @@ type compiledScene struct {
 	spill       []sceneStar // x is relative to the sidebar edge; trails into the titlebar
 	mists       []sceneMistBand
 	blades      []sceneBlade
-	bladeColor  style.Color
+	bladeColor  ui.Color
 	blades2     []sceneBlade
-	blade2Color style.Color
+	blade2Color ui.Color
 	dewDrops    []sceneDewDrop
 	cat         sceneCatSpec
 	hasLake     bool
@@ -603,7 +602,7 @@ func makeBlades(rng *rand.Rand, yf func(float64) float32, xs []float32, hMin, hM
 	return out, tips
 }
 
-func makeStarsV2(rng *rand.Rand, count1200 int, yMin, yMax, twProb float32, colors []style.Color, dimFn func(x, y float32) float32) []sceneStar {
+func makeStarsV2(rng *rand.Rand, count1200 int, yMin, yMax, twProb float32, colors []ui.Color, dimFn func(x, y float32) float32) []sceneStar {
 	// Generate exact count across [4, 1200-4] plus seamless continuation across [1200, brandSkyMaxWidth-4] for ultrawide displays.
 	extra := int(float32(count1200) * (brandSkyMaxWidth - brandDesignWidth) / brandDesignWidth)
 	total := count1200 + extra
@@ -659,7 +658,7 @@ func makeStarsV2(rng *rand.Rand, count1200 int, yMin, yMax, twProb float32, colo
 // its count over the whole design width, so only a fraction ever lands there. They keep to the
 // lanes above and below the titlebar controls and start at the calm tier, which leaves the
 // minimal density with the original sparse sky.
-func makeSidebarStars(rng *rand.Rand, n int, yMax, twProb float32, colors []style.Color, dimFn func(x, y float32) float32) []sceneStar {
+func makeSidebarStars(rng *rand.Rand, n int, yMax, twProb float32, colors []ui.Color, dimFn func(x, y float32) float32) []sceneStar {
 	out := make([]sceneStar, 0, n)
 	for i := range n {
 		x := 4 + rng.Float32()*416
@@ -696,7 +695,7 @@ func makeSidebarStars(rng *rand.Rand, n int, yMax, twProb float32, colors []styl
 // makeSpill scatters a thinning trail of stars past the sidebar's right edge. x is relative to
 // that edge, density and brightness fall off with distance, and most stars keep to the strips
 // above and below the titlebar's text line so they read as an accent rather than noise.
-func makeSpill(rng *rand.Rand, colors []style.Color, width float32, n int) []sceneStar {
+func makeSpill(rng *rand.Rand, colors []ui.Color, width float32, n int) []sceneStar {
 	out := make([]sceneStar, 0, n)
 	for i := range n {
 		u := float32(math.Pow(float64(rng.Float32()), 1.6))
@@ -732,7 +731,7 @@ func makeSpill(rng *rand.Rand, colors []style.Color, width float32, n int) []sce
 // makeDustLane scatters a faint diagonal lane of star dust that starts just inside the sidebar
 // edge and climbs away across the titlebar, like a far-off arm of the Milky Way. x is relative to
 // the sidebar edge, and the lane dims where it crosses the titlebar's text line.
-func makeDustLane(rng *rand.Rand, colors []style.Color, n int) []sceneStar {
+func makeDustLane(rng *rand.Rand, colors []ui.Color, n int) []sceneStar {
 	out := make([]sceneStar, 0, n)
 	for range n {
 		t := rng.Float32()
@@ -767,7 +766,7 @@ func makeWanderTrack(rng *rand.Rand, n int, rx, ry, restFrac float32) wanderTrac
 	return wanderTrack{pts: pts, restFrac: restFrac}
 }
 
-func makeDriftItem(rng *rand.Rand, x0, y0, endX float32, n int, yLo, yHi, rotMax, peak, delay, dur float32, col style.Color, isLeaf bool) sceneDriftItem {
+func makeDriftItem(rng *rand.Rand, x0, y0, endX float32, n int, yLo, yHi, rotMax, peak, delay, dur float32, col ui.Color, isLeaf bool) sceneDriftItem {
 	pts := make([]driftWaypoint, n+1)
 	for i := 0; i <= n; i++ {
 		t := float32(i) / float32(n)
@@ -822,12 +821,12 @@ func ensureCompiledScenes() {
 			{Color: sceneColor("#1b2131"), At: 0},
 			{Color: darkGround.Alpha(0), At: 1},
 		}
-		starCols := []style.Color{
+		starCols := []ui.Color{
 			sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
 			sceneColor("#dfe6f5"), sceneColor("#dfe6f5"), sceneColor("#dfe6f5"),
 			sceneColor("#f5ead8"), sceneColor("#cfdcff"), sceneColor("#ffe9c9"),
 		}
-		duskStarCols := []style.Color{
+		duskStarCols := []ui.Color{
 			sceneColor("#ffffff"), sceneColor("#fff4e6"), sceneColor("#f3eaff"),
 		}
 
@@ -844,7 +843,7 @@ func ensureCompiledScenes() {
 	})
 }
 
-func compileDawn(ground style.Color) *compiledScene {
+func compileDawn(ground ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(11))
 	pk := peakCurve{base: 45, amp: 17, wl: 263, phase: 0.6, sharp: 1.7, fill: sceneColor("#e8ecec")}
 	far := ridgeCurve{base: 43, comps: []ridgeComp{{4.5, 410, 0.4}, {2.5, 173, 1.9}, {1.4, 67, 0.7}}, fill: sceneColor("#e7ece3")}
@@ -903,7 +902,7 @@ func compileDawn(ground style.Color) *compiledScene {
 	}
 }
 
-func compileMeadow(ground style.Color) *compiledScene {
+func compileMeadow(ground ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(23))
 	pk := peakCurve{base: 46, amp: 13, wl: 341, phase: 1.9, sharp: 1.1, fill: sceneColor("#e9eee6")}
 	far := ridgeCurve{base: 43, comps: []ridgeComp{{5, 380, 2.8}, {2.2, 151, 0.2}, {1.2, 59, 1.4}}, fill: sceneColor("#e2eadf")}
@@ -911,7 +910,7 @@ func compileMeadow(ground style.Color) *compiledScene {
 	near := ridgeCurve{base: 61, comps: []ridgeComp{{3, 240, 2.0}, {1.3, 101, 0.6}}, fill: sceneColor("#cadcc2")}
 
 	bt := makeWanderTrack(rng, 6, 34, 7, 0.14)
-	flowerCols := []style.Color{sceneColor("#ffffff"), sceneColor("#f6dc8c"), sceneColor("#f1c9d3")}
+	flowerCols := []ui.Color{sceneColor("#ffffff"), sceneColor("#f6dc8c"), sceneColor("#f1c9d3")}
 	flowers := make([]sceneFlower, 15)
 	for i := range flowers {
 		x := 8 + rng.Float32()*278
@@ -963,7 +962,7 @@ func compileMeadow(ground style.Color) *compiledScene {
 	}
 }
 
-func compileBreeze(ground style.Color) *compiledScene {
+func compileBreeze(ground ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(37))
 	pk := peakCurve{base: 47, amp: 12, wl: 297, phase: 2.7, sharp: 1.2, fill: sceneColor("#eaefe7")}
 	far := ridgeCurve{base: 44, comps: []ridgeComp{{4.5, 440, 1.6}, {2.4, 163, 0.9}, {1.2, 71, 2.9}}, fill: sceneColor("#e3ebdf")}
@@ -1050,7 +1049,7 @@ func compileBreeze(ground style.Color) *compiledScene {
 	}
 }
 
-func compileDusk(ground style.Color, starCols []style.Color) *compiledScene {
+func compileDusk(ground ui.Color, starCols []ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(41))
 	pk := peakCurve{base: 47, amp: 18, wl: 229, phase: 0.3, sharp: 2.1, fill: sceneColor("#ebe1e0")}
 	far := ridgeCurve{base: 45, comps: []ridgeComp{{4.5, 400, 3.3}, {2.3, 157, 1.2}, {1.2, 63, 0.1}}, fill: sceneColor("#e8e0d8")}
@@ -1093,7 +1092,7 @@ func compileDusk(ground style.Color, starCols []style.Color) *compiledScene {
 	}
 }
 
-func compileDaybreak(ground style.Color, nightSky []ui.GradientStop, starCols []style.Color) *compiledScene {
+func compileDaybreak(ground ui.Color, nightSky []ui.GradientStop, starCols []ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(53))
 	pk := peakCurve{base: 50, amp: 19, wl: 247, phase: 1.3, sharp: 2.0, fill: sceneColor("#252733")}
 	far := ridgeCurve{base: 54, comps: []ridgeComp{{4.5, 390, 0.8}, {2.2, 149, 2.1}, {1.1, 61, 0.5}}, fill: sceneColor("#2a2a33")}
@@ -1138,7 +1137,7 @@ func compileDaybreak(ground style.Color, nightSky []ui.GradientStop, starCols []
 	}
 }
 
-func compileFirefly(ground style.Color, nightSky []ui.GradientStop, starCols []style.Color) *compiledScene {
+func compileFirefly(ground ui.Color, nightSky []ui.GradientStop, starCols []ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(67))
 	pk := peakCurve{base: 49, amp: 15, wl: 311, phase: 2.2, sharp: 1.4, fill: sceneColor("#222830")}
 	far := ridgeCurve{base: 52, comps: []ridgeComp{{4.5, 370, 1.9}, {2.2, 141, 0.6}, {1.1, 57, 2.2}}, fill: sceneColor("#252b31")}
@@ -1266,7 +1265,7 @@ func compileFirefly(ground style.Color, nightSky []ui.GradientStop, starCols []s
 	}
 }
 
-func compileNight(ground style.Color, nightSky []ui.GradientStop, starCols []style.Color) *compiledScene {
+func compileNight(ground ui.Color, nightSky []ui.GradientStop, starCols []ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(79))
 	pk := peakCurve{base: 52, amp: 17, wl: 271, phase: 0.9, sharp: 1.9, fill: sceneColor("#222734")}
 	far := ridgeCurve{base: 56, comps: []ridgeComp{{4.5, 400, 2.9}, {2.2, 153, 0.4}, {1.1, 65, 1.8}}, fill: sceneColor("#252a35")}
@@ -1277,7 +1276,7 @@ func compileNight(ground style.Color, nightSky []ui.GradientStop, starCols []sty
 	// The densest sky of the set trails furthest into the titlebar, with a lane of fine dust.
 	spillRng := rand.New(rand.NewSource(2079))
 	spill := makeSpill(spillRng, starCols, 170, 34)
-	spill = append(spill, makeDustLane(spillRng, []style.Color{sceneColor("#cfdcff"), sceneColor("#cfdcff"), sceneColor("#f1e4ff")}, 44)...)
+	spill = append(spill, makeDustLane(spillRng, []ui.Color{sceneColor("#cfdcff"), sceneColor("#cfdcff"), sceneColor("#f1e4ff")}, 44)...)
 
 	flareSpecs := [][4]float32{
 		{204, 36, 3.0, 9.7},
@@ -1324,7 +1323,7 @@ func compileNight(ground style.Color, nightSky []ui.GradientStop, starCols []sty
 	}
 }
 
-func compileMoon(ground style.Color, nightSky []ui.GradientStop, starCols []style.Color) *compiledScene {
+func compileMoon(ground ui.Color, nightSky []ui.GradientStop, starCols []ui.Color) *compiledScene {
 	rng := rand.New(rand.NewSource(83))
 	pk := peakCurve{base: 50, amp: 20, wl: 219, phase: 1.6, sharp: 2.4, fill: sceneColor("#232834")}
 	far := ridgeCurve{base: 54, comps: []ridgeComp{{4, 420, 1.1}, {2, 147, 2.6}, {1, 69, 0.9}}, fill: sceneColor("#262b36")}

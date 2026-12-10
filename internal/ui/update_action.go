@@ -1,12 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"math"
+	"testing"
 	"time"
 
 	"block/internal/icons"
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,10 +43,10 @@ type UpdateActionOptions struct {
 	CompactText        bool
 
 	// Optional surface override (used by themed Hero showcase cards).
-	CustomBG        style.Color
-	CustomHoverBG   style.Color
-	CustomPressedBG style.Color
-	CustomFG        style.Color
+	CustomBG        ui.Color
+	CustomHoverBG   ui.Color
+	CustomPressedBG ui.Color
+	CustomFG        ui.Color
 }
 
 // UpdateDoneHoldDuration is the brief celebratory sweep window shown after a
@@ -55,7 +56,7 @@ const UpdateDoneHoldDuration = updateDoneHoldMs * time.Millisecond
 // UpdateActionButton renders a crisp solid-accent update button with a custom
 // upward-upgrade disc glyph at rest, morphing in-place into a fast-feeling
 // kinetic progress bar while updating and flashing a clean checkmark on finish.
-func UpdateActionButton(opts UpdateActionOptions) ui.Element {
+func UpdateActionButton(c *ui.Context, opts UpdateActionOptions) ui.Element {
 	pal := theme.Ocean()
 	uc := pal.UpdateActionColors()
 	if opts.CustomBG.A > 0 {
@@ -72,11 +73,14 @@ func UpdateActionButton(opts UpdateActionOptions) ui.Element {
 		uc.ProgressText = opts.CustomBG
 	}
 
+	if opts.ID != "" {
+		c.Key(opts.ID)
+	}
 	activeProgress := opts.Updating || opts.Done
 	isDisabled := opts.Disabled || activeProgress
-	cursor := style.CursorPointer
+	cursor := ui.CursorPointer
 	if isDisabled {
-		cursor = style.CursorDefault
+		cursor = ui.CursorDefault
 	}
 
 	h := opts.Height
@@ -117,76 +121,81 @@ func UpdateActionButton(opts UpdateActionOptions) ui.Element {
 		a11yLabel = opts.Label
 	}
 
-	btn := ui.ButtonBase().Style(style.Height(h), style.Padding(0, padX, 0, padX), style.Gap(gap), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Radius(radius), style.Cursor(cursor)).Disabled(isDisabled).DimDisabled(false).
+	btn := ui.ButtonBase(c).Height(h).PaddingX(padX).Gap(gap).
+		AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+		Radius(radius).Cursor(cursor).Disabled(isDisabled).DimDisabled(false).
 		Label(a11yLabel)
-	if opts.ID != "" {
-		btn.Key(opts.ID)
-	}
 	if opts.MinWidth > 0 {
-		btn.Style(style.MinWidth(opts.MinWidth))
+		btn.MinWidth(opts.MinWidth)
 	}
+	hovered := !isDisabled && btn.Hovered()
+	pressed := !isDisabled && btn.Pressed()
 
 	if activeProgress {
-		renderUpdateProgressSurface(btn, pal, uc, opts, radius, fontSize, lineHeight, checkSize)
+		renderUpdateProgressSurface(c, btn, pal, uc, opts, radius, fontSize, lineHeight, checkSize)
 	} else {
-		renderUpdateIdleSurface(btn, pal, uc, opts, radius, fontSize, lineHeight)
+		renderUpdateIdleSurface(c, btn, pal, uc, opts, radius, hovered, pressed, fontSize, lineHeight)
 	}
 
 	if opts.ID != "" {
+		Probe(btn, opts.ID)
 	}
 	return btn
 }
 
 func renderUpdateIdleSurface(
+	c *ui.Context,
 	btn ui.Element,
 	pal theme.Palette,
 	uc theme.UpdateActionPalette,
 	opts UpdateActionOptions,
 	radius float32,
+	hovered, pressed bool,
 	fontSize, lineHeight float32,
 ) {
-	c := ui.Current()
-	_ = radius
 	bg := uc.BG
-	hoverBG := uc.HoverBG
-	pressBG := uc.PressedBG
+	if pressed {
+		bg = uc.PressedBG
+	} else if hovered {
+		bg = uc.HoverBG
+	}
 	fg := uc.FG
 	if theme.GlassShellEnabled() {
 		bg = bg.Alpha(0.96)
-		hoverBG = hoverBG.Alpha(0.96)
-		pressBG = pressBG.Alpha(0.96)
-		prefs := c.Preferences()
-		btn.Style(
-			glassControlColorAttrs(pal, prefs, bg, style.Transparent),
-			style.Hover(glassControlColorAttrs(pal, prefs, hoverBG, style.Transparent)),
-			style.Pressed(glassControlColorAttrs(pal, prefs, pressBG, style.Transparent)),
-		)
+		applyGlassControlColors(btn, pal, c.Preferences(), bg, ui.Transparent)
 		glassControlFocus(btn, pal, bg)
 	} else {
-		btn.Style(
-			style.Background(bg),
-			style.Hover(style.Background(hoverBG)),
-			style.Pressed(style.Background(pressBG)),
-		)
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	}
-	TactileButton(btn, false, false, opts.Disabled)
+	TactileButton(btn, hovered, pressed, opts.Disabled)
 	if opts.Disabled {
-		btn.Style(ui.LiveOpacity(theme.DisabledOpacity))
+		btn.Opacity(theme.DisabledOpacity)
+	}
+
+	var lift float32
+	if !testing.Testing() && !c.Preferences().ReduceMotion {
+		targetLift := float32(0)
+		if hovered && !pressed {
+			targetLift = 1.25
+		}
+		lift = btn.AnimateTo("upGlyphLift", targetLift, SpringTactile)
 	}
 
 	glyphSize := theme.StoreUpdateGlyphSize
 	discCol := fg.Alpha(0.22)
 	btn.Children(func() {
-		ui.Row().Key("update-idle-content").Style(style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.Center), PanelContentSwapTransition()).Children(func() {
-			drawUpdateGlyph(glyphSize, discCol, fg, 0)
-			ui.Text(opts.Label).
-				Style(style.FontSize(fontSize), style.FixedLineHeight(lineHeight), style.FontWeight(style.Weight(
-					theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
+		ui.Row(c.Key("update-idle-content")).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.Center).
+			Transition(PanelContentSwapTransition()).Children(func() {
+			drawUpdateGlyph(c, glyphSize, discCol, fg, lift)
+			ui.Text(c, opts.Label).
+				FontSize(fontSize).FixedLineHeight(lineHeight).
+				FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 		})
 	})
 }
 
 func renderUpdateProgressSurface(
+	c *ui.Context,
 	btn ui.Element,
 	pal theme.Palette,
 	uc theme.UpdateActionPalette,
@@ -194,12 +203,15 @@ func renderUpdateProgressSurface(
 	radius float32,
 	fontSize, lineHeight, checkSize float32,
 ) {
-	c := ui.Current()
 	now := c.Now()
-	shown := computeFastUpdateTarget(opts.Progress, opts.StartedAt, now, opts.Done)
+	target := computeFastUpdateTarget(opts.Progress, opts.StartedAt, now, opts.Done)
+	shown := target
+	if !testing.Testing() {
+		shown = btn.AnimateTo("upProg", target, updateProgressAnim)
+	}
 	shown = min(max(shown, 0.06), 1)
-	if opts.Updating && !opts.Done && shown < 0.99 {
-		ScheduleInvalidate(updateFastAnimMs * time.Millisecond)
+	if opts.Updating && !opts.Done && !testing.Testing() && shown < 0.99 {
+		c.After(updateFastAnimMs * time.Millisecond)
 	}
 	pct := int(math.Round(float64(shown * 100)))
 	if opts.Done {
@@ -229,7 +241,7 @@ func renderUpdateProgressSurface(
 	if theme.GlassShellEnabled() && !pal.Dark {
 		textCol = pal.GlassTextColor(textCol, fillEnd.Over(trackBG))
 	}
-	btn.Style(style.BorderWidth(1), style.BorderColor(borderCol), style.Overflow(style.Clip))
+	btn.Border(1, borderCol).Clip()
 	if opts.Done {
 		btn.Role(ui.RoleStatus)
 	} else {
@@ -255,7 +267,8 @@ func renderUpdateProgressSurface(
 					To:    fillEnd,
 				}, 0)
 
-				if !isDone && !reduceMotion {
+				// High-speed kinetic sheen racing left-to-right across the filled bar.
+				if !isDone && !reduceMotion && !testing.Testing() {
 					raw := float32(p.Now().UnixMilli()%updateSheenCycleMs) / float32(updateSheenCycleMs)
 					u := 1 - float32(math.Pow(float64(1-raw), 2.2))
 					bandW := max(r.W*0.46, 26)
@@ -276,6 +289,7 @@ func renderUpdateProgressSurface(
 					p.AnimationFrameRate(60)
 				}
 
+				// Crisp solid speed rail along the bottom edge with a bright leading tip.
 				railRect := ui.Rect{X: r.X, Y: r.Y + r.H - railH, W: fillW, H: railH}
 				p.Fill(railRect, railFill, 0)
 				if !isDone && fillW > 6 {
@@ -291,27 +305,25 @@ func renderUpdateProgressSurface(
 	})
 
 	btn.Children(func() {
-		ui.Row().Key("update-prog-content").Style(style.Gap(theme.Space4), style.Align(style.Center), style.Justify(style.Center), PanelContentSwapTransition()).Children(func() {
+		ui.Row(c.Key("update-prog-content")).Gap(theme.Space4).AlignItems(ui.Center).Justify(ui.Center).
+			Transition(PanelContentSwapTransition()).Children(func() {
 			if opts.Done {
-				icons.Draw(icons.Check, checkSize, pal.MinimalIconColors(textCol))
+				icons.Draw(c, icons.Check, checkSize, pal.MinimalIconColors(textCol))
 				if opts.DoneLabel != "" {
-					// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(opts.DoneLabel).
-						Style(style.FontSize(fontSize), style.FixedLineHeight(lineHeight), style.FontWeight(style.Weight(
-							theme.WeightControl)), style.TextColor(textCol), style.SingleLine(true))
+					ui.Text(c, opts.DoneLabel).
+						FontSize(fontSize).FixedLineHeight(lineHeight).
+						FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 				}
 				return
 			}
 			if opts.BusyLabel != "" {
-				// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(opts.BusyLabel).
-					Style(style.FontSize(fontSize), style.FixedLineHeight(lineHeight), style.FontWeight(style.Weight(
-						theme.WeightControl)), style.TextColor(textCol), style.SingleLine(true))
+				ui.Text(c, opts.BusyLabel).
+					FontSize(fontSize).FixedLineHeight(lineHeight).
+					FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 			}
-			// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Textf("%d%%", pct).Style(style.Font("monospace"), style.FontSize(fontSize), style.FixedLineHeight(lineHeight), style.FontWeight(style.Weight(
-
-				theme.WeightControl)), style.TextColor(textCol), style.SingleLine(true))
+			ui.Text(c, fmt.Sprintf("%d%%", pct)).Font("monospace").
+				FontSize(fontSize).FixedLineHeight(lineHeight).
+				FontWeight(theme.WeightControl).TextColor(textCol).SingleLine()
 		})
 	})
 }
@@ -324,6 +336,12 @@ func computeFastUpdateTarget(realProgress float32, startedAt, now time.Time, don
 		realProgress = 0
 	} else if realProgress > 0.98 {
 		realProgress = 0.98
+	}
+	if testing.Testing() {
+		if realProgress < 0.14 {
+			return 0.14
+		}
+		return realProgress
 	}
 	elapsed := float64(0)
 	if !startedAt.IsZero() {
@@ -342,8 +360,8 @@ func computeFastUpdateTarget(realProgress float32, startedAt, now time.Time, don
 	return optimistic
 }
 
-func drawUpdateGlyph(size float32, discCol, arrowCol style.Color, lift float32) {
-	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
+func drawUpdateGlyph(c *ui.Context, size float32, discCol, arrowCol ui.Color, lift float32) {
+	ui.Box(c).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return
 		}

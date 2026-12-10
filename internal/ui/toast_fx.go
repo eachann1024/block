@@ -2,10 +2,10 @@ package ui
 
 import (
 	"math"
+	"testing"
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,11 +24,11 @@ const (
 // ToastFXOptions configures the ambient starfall/snowfall micro-particles and
 // contoured top frost crest rendered over a floating notification banner.
 type ToastFXOptions struct {
-	Seed    uint64      // deterministic per-toast seed (toast ID)
-	ToneCol style.Color // semantic tone color (Accent/Success/Warning/Danger)
-	IsTop   bool        // full sky-drift snowfall on top card; attenuated rim on stacked cards
-	Hovered bool        // calms snowfall speed to ~25% and gently brightens the frost crest
-	Radius  float32     // card corner radius used to hug the exact upper rounded contour
+	Seed    uint64   // deterministic per-toast seed (toast ID)
+	ToneCol ui.Color // semantic tone color (Accent/Success/Warning/Danger)
+	IsTop   bool     // full sky-drift snowfall on top card; attenuated rim on stacked cards
+	Hovered bool     // calms snowfall speed to ~25% and gently brightens the frost crest
+	Radius  float32  // card corner radius used to hug the exact upper rounded contour
 }
 
 type toastFXStateKey struct{}
@@ -137,16 +137,25 @@ func initToastFXState(seed uint64, isTop bool, now time.Time) toastFXState {
 // extending ToastFXSkyHeight above its top edge to paint gentle tone-tinted
 // snowfall/starlight particles and a contoured translucent frost crest along
 // the card's upper rounded arc.
-func ToastAmbientFX(opts ToastFXOptions) ui.Element {
-	c := ui.Current()
+func ToastAmbientFX(c *ui.Context, opts ToastFXOptions) ui.Element {
 	padX := theme.Space4
 	skyH := theme.ToastFXSkyHeight
-	fx := ui.Box().Key("toast-fx").
-		Style(style.Position(style.Absolute), style.Left(-padX), style.Right(-padX), style.Top(-skyH), style.Bottom(0), style.ZIndex(2)).IgnoreInput(true)
+	fx := ui.Box(c.Key("toast-fx")).
+		Absolute().
+		Left(-padX).
+		Right(-padX).
+		Top(-skyH).
+		Bottom(0).
+		IgnoreInput(true).
+		ZIndex(2)
 
 	now := c.Now()
-	stVal := initToastFXState(opts.Seed, opts.IsTop, now)
-	st := &stVal
+	st := ui.Local(fx, toastFXStateKey{}, func() toastFXState {
+		return initToastFXState(opts.Seed, opts.IsTop, now)
+	})
+	if st != nil && (st.seed != opts.Seed || st.isTop != opts.IsTop) {
+		*st = initToastFXState(opts.Seed, opts.IsTop, now)
+	}
 
 	pal := theme.Ocean()
 	return fx.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -164,7 +173,7 @@ func ToastAmbientFX(opts ToastFXOptions) ui.Element {
 
 		prefs := p.Preferences()
 		opaque := theme.GlassUsesOpaqueSurface(prefs)
-		staticMode := prefs.ReduceMotion
+		staticMode := prefs.ReduceMotion || testing.Testing()
 
 		var simTime float64
 		var hoverEnv float32
@@ -255,7 +264,7 @@ func paintToastFrostCrest(
 	st *toastFXState,
 	cardX, cardW, cornerR float32,
 	cardTopY func(float32) float32,
-	toneCol, icy style.Color,
+	toneCol, icy ui.Color,
 	dark, opaque, isTop bool,
 	simTime float64,
 	hoverEnv, sheenT float32,
@@ -394,7 +403,7 @@ func paintToastParticles(
 	st *toastFXState,
 	cardX, cardY, cardW, skyH float32,
 	cardTopY func(float32) float32,
-	toneCol, icy style.Color,
+	toneCol, icy ui.Color,
 	dark, opaque, isTop bool,
 	simTime float64,
 	hoverEnv float32,
@@ -456,7 +465,7 @@ func paintToastParticles(
 			continue
 		}
 
-		var coreCol style.Color
+		var coreCol ui.Color
 		if dark {
 			coreCol = toneCol.Mix(icy, 0.34+pt.toneMix*0.48)
 		} else {
@@ -499,7 +508,7 @@ type ToastCountdownOptions struct {
 	Remaining     time.Duration
 	StartedAt     time.Time
 	Hovered       bool
-	ToneCol       style.Color
+	ToneCol       ui.Color
 }
 
 type toastCountdownKey struct{}
@@ -513,16 +522,22 @@ type toastCountdownState struct {
 // AttachToastCountdownRing paints a crisp tone-tinted countdown arc around btn
 // for timed toasts (TotalDuration > 0), freezing smoothly while hovered and
 // rendering nothing for persistent toasts (TotalDuration <= 0).
-func AttachToastCountdownRing(btn ui.Element, opts ToastCountdownOptions) {
-	c := ui.Current()
+func AttachToastCountdownRing(c *ui.Context, btn ui.Element, opts ToastCountdownOptions) {
 	if opts.TotalDuration <= 0 {
 		return
 	}
 	now := c.Now()
-	st := &toastCountdownState{
-		lastRemaining: opts.Remaining,
-		lastStartedAt: opts.StartedAt,
-		anchor:        now,
+	st := ui.Local(btn, toastCountdownKey{}, func() toastCountdownState {
+		return toastCountdownState{
+			lastRemaining: opts.Remaining,
+			lastStartedAt: opts.StartedAt,
+			anchor:        now,
+		}
+	})
+	if st != nil && (st.lastRemaining != opts.Remaining || !st.lastStartedAt.Equal(opts.StartedAt)) {
+		st.lastRemaining = opts.Remaining
+		st.lastStartedAt = opts.StartedAt
+		st.anchor = now
 	}
 
 	pal := theme.Ocean()
@@ -588,7 +603,7 @@ func AttachToastCountdownRing(btn ui.Element, opts ToastCountdownOptions) {
 			p.StrokePath(&arc, strokeW, opts.ToneCol.Alpha(arcAlpha))
 		}
 
-		if !opts.Hovered && !opts.StartedAt.IsZero() && !p.Preferences().ReduceMotion && frac > 0 {
+		if !opts.Hovered && !opts.StartedAt.IsZero() && !p.Preferences().ReduceMotion && !testing.Testing() && frac > 0 {
 			p.AnimationFrameRate(toastFXFPS)
 		}
 	})

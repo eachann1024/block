@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"testing"
 )
 
 // MCPClientStatus describes a local MCP-capable desktop AI client configuration.
@@ -214,9 +215,11 @@ func (s *Supervisor) EnsureMCPReady() MCPServerInfo {
 	if !info.Running {
 		return info
 	}
-	for _, sp := range knownMCPClientSpecs() {
-		if sp.isDetected() && !isMCPClientConnectedWithKey(sp.ConfigPath, sp.serversKey(), info) {
-			_ = upsertBlockMCPConfigWithSpec(sp.ConfigPath, sp.serversKey(), sp.EntryType, info)
+	if !testing.Testing() {
+		for _, sp := range knownMCPClientSpecs() {
+			if sp.isDetected() && !isMCPClientConnectedWithKey(sp.ConfigPath, sp.serversKey(), info) {
+				_ = upsertBlockMCPConfigWithSpec(sp.ConfigPath, sp.serversKey(), sp.EntryType, info)
+			}
 		}
 	}
 	return info

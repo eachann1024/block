@@ -3,7 +3,6 @@ package markdown
 import (
 	"block/internal/model"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +21,7 @@ func finishSpec(s PaperThemeSpec) PaperThemeSpec {
 	s.QuoteBar = orC(s.QuoteBar, s.Accent)
 	s.TableBorder = orC(s.TableBorder, mixUIColor(s.InnerCanvas, s.Text, 0.16))
 	s.Divider = orC(s.Divider, mixUIColor(s.InnerCanvas, s.Text, 0.18))
-	s.Swatch = [3]style.Color{s.Canvas, s.Accent, s.InnerCanvas}
+	s.Swatch = [3]ui.Color{s.Canvas, s.Accent, s.InnerCanvas}
 	if s.HeadSizes == ([3]float32{}) {
 		s.HeadSizes = [3]float32{s.BodySize * 1.65, s.BodySize * 1.3, s.BodySize * 1.12}
 	}
@@ -132,7 +131,7 @@ func risoTheme() PaperThemeSpec {
 		Secondary:   blue,
 		Accent:      blue,
 		Accent2:     pink,
-		CodeBG:      style.Color{},
+		CodeBG:      ui.Color{},
 		CodeBorder:  blue,
 		QuoteBG:     rgbHex(0xffd2e6),
 		QuoteFG:     blue,
@@ -161,7 +160,7 @@ func risoTheme() PaperThemeSpec {
 			Code:    CodeStyle{BorderW: 2, Size: 13, Leading: 1.7, FG: blue, Label: pink},
 			Divider: DividerStyle{Kind: DividerRepeat, Text: "■ ", Color: pink},
 			Footer: FooterStyle{Left: "{watermark}", Right: "{date}", Rule: FooterLine, RuleColor: blue, Family: fontMono, Size: 11, Track: 0.12,
-				Color: blue, Swatches: []style.Color{blue, pink}},
+				Color: blue, Swatches: []ui.Color{blue, pink}},
 		},
 	})
 }
@@ -359,7 +358,7 @@ func inkTheme() PaperThemeSpec {
 		Accent:      gold,
 		CodeBG:      rgbHex(0x1b1a17),
 		CodeBorder:  rgbaHex(0xc8a66a, 0.35),
-		QuoteBG:     style.Color{},
+		QuoteBG:     ui.Color{},
 		QuoteFG:     rgbHex(0xf0ebe0),
 		QuoteBar:    gold,
 		TableBorder: rgbaHex(0xc8a66a, 0.32),
@@ -448,7 +447,7 @@ func neonTheme() PaperThemeSpec {
 		Accent2:     cyan,
 		CodeBG:      rgbaHex(0x06050c, 0.72),
 		CodeBorder:  rgbaHex(0x7dd3fc, 0.28),
-		QuoteBG:     style.Color{},
+		QuoteBG:     ui.Color{},
 		QuoteFG:     rgbHex(0xf0ecff),
 		QuoteBar:    pink,
 		TableBorder: rgbaHex(0xffffff, 0.14),
@@ -502,7 +501,7 @@ func filmTheme() PaperThemeSpec {
 		Accent2:     amber,
 		CodeBG:      rgbHex(0x0a0807),
 		CodeBorder:  rgbHex(0x3a3029),
-		QuoteBG:     style.Color{},
+		QuoteBG:     ui.Color{},
 		QuoteFG:     rgbHex(0xf3e9d6),
 		QuoteBar:    red,
 		TableBorder: rgbHex(0x3a3029),
@@ -550,7 +549,7 @@ func nightTheme() PaperThemeSpec {
 		Accent2:     rgbHex(0xc99a4e),
 		CodeBG:      rgbHex(0x211915),
 		CodeBorder:  rgbHex(0x41342b),
-		QuoteBG:     style.Color{},
+		QuoteBG:     ui.Color{},
 		QuoteFG:     rgbHex(0xf3e5cc),
 		QuoteBar:    amber,
 		TableBorder: rgbHex(0x4a3b31),
@@ -598,7 +597,7 @@ func terminalTheme() PaperThemeSpec {
 		Accent2:     bright,
 		CodeBG:      rgbHex(0x0b1a0d),
 		CodeBorder:  border,
-		QuoteBG:     style.Color{},
+		QuoteBG:     ui.Color{},
 		QuoteFG:     rgbHex(0xb2f2b8),
 		QuoteBar:    border,
 		TableBorder: border,

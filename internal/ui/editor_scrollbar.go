@@ -89,8 +89,7 @@ const (
 // Prepare runs before codeed.View each frame. It disables codeed's built-in
 // scrollbars so text wrap width never shifts and returns the constant wrapper
 // padding (theme.ScrollGutter, 0) where EditorScrollbars paints the thumb.
-func (h *EditorScrollbars) Prepare(st *codeed.State, findOpen bool) (right, bottom float32) {
-	c := ui.Current()
+func (h *EditorScrollbars) Prepare(c *ui.Context, st *codeed.State, findOpen bool) (right, bottom float32) {
 	if c == nil || st == nil {
 		return 0, 0
 	}
@@ -141,26 +140,15 @@ func (h *EditorScrollbars) Prepare(st *codeed.State, findOpen bool) (right, bott
 
 	st.NoScrollbars = true
 	st.KeepScrollbars = false
-	ss := StandardScrollbarStyle(pal)
-	st.Scrollbar = codeed.ScrollbarStyle{
-		TrackWidth: ss.TrackWidth,
-		ThumbWidth: ss.ThumbWidth,
-		Radius:     ss.Radius,
-		Square:     ss.Square,
-		Flush:      ss.Flush,
-		MinLength:  ss.MinLength,
-		Track:      ss.Track,
-		Thumb:      ss.Thumb,
-		Hover:      ss.Hover,
-		Active:     ss.Active,
-	}
+	st.Scrollbar = StandardScrollbarStyle(pal)
 	return theme.ScrollGutter, 0
 }
 
 // Observe runs right after codeed.View with the padded wrapper whose right
-// theme.ScrollGutter strip hosts the custom-drawn vertical scrollbar.
-func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
-	c := ui.Current()
+// theme.ScrollGutter strip hosts the custom-drawn vertical scrollbar. It handles
+// edge hover, thumb drag, track jump, gutter wheel forwarding, 750ms auto-hide,
+// and painting via DrawOver.
+func (h *EditorScrollbars) Observe(c *ui.Context, wrapper, _ ui.Element, st *codeed.State) {
 	if c == nil || st == nil || !wrapper.Valid() {
 		return
 	}
@@ -173,6 +161,12 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 		h.lastWrapH = float64(b.H)
 	}
 	wrapper.KeepFocus()
+
+	win := ensureWindowScrollInput(c)
+	primaryDown := win != nil && win.primaryDown
+	if !primaryDown {
+		h.holdingBar = false
+	}
 
 	pal := theme.Ocean()
 	prefs := c.Preferences()
@@ -192,38 +186,24 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 	}
 	h.lastMaxY = maxY
 
-	wrapper.OnPointerMove(func(px, _ float32) {
-		wb := h.lastBounds
-		over := wb.W > 0 && px >= wb.W-hotTrackW
-		if over != h.overBar {
-			h.overBar = over
-			if over {
-				h.showUntil = c.Now().Add(ScrollHideDelay)
-			}
-			wrapper.Repaint()
-		}
-	})
-	wrapper.OnHover(func(in bool) {
-		if !in && h.overBar && !h.holdingBar {
-			h.overBar = false
-			wrapper.Repaint()
-		}
-	})
-	wrapper.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
+	activeTimed := canV && !h.showUntil.IsZero() && now.Before(h.showUntil)
+	overV, _ := pointerOverTrackEdges(wrapper, hotTrackW, activeTimed || h.holdingBar, false)
+
+	wrapper.HandleInput(func(ev ui.InputEvent) bool {
 		wb := h.lastBounds
 		vH, cH, scrollable := h.verticalMetrics(st, float64(wb.H))
 		switch ev.Kind {
-		case ui.PointerPress:
+		case ui.InputPointerDown:
 			if ev.Button != 0 || !scrollable || (!h.visible && !h.holdingBar) || wb.W <= 0 || wb.H <= 0 || ev.X < wb.W-hotTrackW {
-				return
+				return false
 			}
 			bar := verticalEditorScrollbar(ui.Rect{W: wb.W, H: wb.H}, vH, cH, st.ScrollY(), hotStyle)
 			if !bar.Scrolls() {
-				return
+				return false
 			}
 			t0, n := bar.Thumb()
 			h.holdingBar = true
-			h.showUntil = c.Now().Add(ScrollHideDelay)
+			h.showUntil = ev.Time.Add(ScrollHideDelay)
 			if ev.Y >= t0 && ev.Y <= t0+n {
 				h.dragGrab = ev.Y - t0
 			} else {
@@ -231,46 +211,44 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 				st.SetScrollY(float64(bar.OffsetAt(ev.Y - h.dragGrab)))
 				h.lastScrollY = st.ScrollY()
 			}
-			wrapper.Repaint()
-		case ui.PointerMove:
+			return true
+
+		case ui.InputPointerMove:
 			if !h.holdingBar {
-				return
+				return false
 			}
 			bar := verticalEditorScrollbar(ui.Rect{W: wb.W, H: wb.H}, vH, cH, st.ScrollY(), hotStyle)
 			if bar.Scrolls() {
 				st.SetScrollY(float64(bar.OffsetAt(ev.Y - h.dragGrab)))
 				h.lastScrollY = st.ScrollY()
 			}
-			h.showUntil = c.Now().Add(ScrollHideDelay)
-			wrapper.Repaint()
-		case ui.PointerRelease, ui.PointerCancel:
-			if !h.holdingBar {
-				return
+			h.showUntil = ev.Time.Add(ScrollHideDelay)
+			return true
+
+		case ui.InputPointerUp:
+			if !h.holdingBar || (ev.Button != 0 && !ev.Canceled) {
+				return false
 			}
 			h.holdingBar = false
-			h.showUntil = c.Now().Add(ScrollHideDelay)
-			wrapper.Repaint()
+			h.showUntil = ev.Time.Add(ScrollHideDelay)
+			return true
+
+		case ui.InputScroll:
+			if !scrollable || ev.DY == 0 || wb.W <= 0 || ev.X < wb.W-theme.ScrollGutter {
+				return false
+			}
+			before := st.ScrollY()
+			st.SetScrollY(before + float64(ev.DY))
+			if st.ScrollY() == before {
+				return false
+			}
+			h.lastScrollY = st.ScrollY()
+			h.showUntil = ev.Time.Add(ScrollHideDelay)
+			return true
 		}
-	}))
-	wrapper.OnScroll(func(ev ui.ScrollEvent) bool {
-		wb := h.lastBounds
-		_, _, scrollable := h.verticalMetrics(st, float64(wb.H))
-		if !scrollable || ev.DY == 0 || wb.W <= 0 || ev.X < wb.W-theme.ScrollGutter {
-			return false
-		}
-		before := st.ScrollY()
-		st.SetScrollY(before + float64(ev.DY))
-		if st.ScrollY() == before {
-			return false
-		}
-		h.lastScrollY = st.ScrollY()
-		h.showUntil = c.Now().Add(ScrollHideDelay)
-		h.visible = true
-		wrapper.Repaint()
-		return true
+		return false
 	})
 
-	overV := h.overBar
 	if overV || h.holdingBar {
 		h.showUntil = now.Add(ScrollHideDelay)
 	}
@@ -306,6 +284,7 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 		reduceMotion := p.Preferences().ReduceMotion
 		needFrame := false
 
+		// Smooth hover width interpolation.
 		targetW := restStyle.ThumbWidth
 		if h.hot {
 			targetW = hotStyle.ThumbWidth
@@ -335,6 +314,7 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 		style.ThumbWidth = h.hotWidth
 		style.TrackWidth = h.hotWidth + 2*theme.ScrollEdgeInset
 
+		// Smooth fade-in on appear and fade-out during the last scrollFadeOutDuration before auto-hide.
 		alpha := float32(1)
 		if !reduceMotion && !h.fadeInAt.IsZero() {
 			elapsed := pNow.Sub(h.fadeInAt)
@@ -355,7 +335,7 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 				alpha *= float32(rem) / float32(scrollFadeOutDuration)
 				needFrame = true
 			} else {
-				p.RepaintAfter(rem - scrollFadeOutDuration)
+				p.After(rem - scrollFadeOutDuration)
 			}
 		}
 		if alpha < 1 {
@@ -372,10 +352,10 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 	})
 
 	if changed {
-		InvalidateContext(c)
+		c.Invalidate()
 	}
 	if nextVisible && !h.findOpen && !overV && !h.holdingBar {
-		scheduleScrollHideFrame(now, h.showUntil)
+		scheduleScrollHideFrame(c, now, h.showUntil)
 	}
 }
 

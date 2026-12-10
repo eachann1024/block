@@ -7,7 +7,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -76,14 +75,14 @@ func tableCellTextWeight(tbl *model.TableData, row, col int) int {
 	return theme.WeightRegular
 }
 
-func tableCellTextAlign(tbl *model.TableData, row, col int) style.Alignment {
+func tableCellTextAlign(tbl *model.TableData, row, col int) ui.Align {
 	switch tbl.CellAlign(row, col) {
 	case model.ColAlignCenter:
-		return style.Center
+		return ui.Center
 	case model.ColAlignRight:
-		return style.End
+		return ui.End
 	}
-	return style.Start
+	return ui.Start
 }
 
 // resolveTableColWidths computes shared column widths across all rows of tbl so every row
@@ -128,12 +127,12 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 					continue
 				}
 				weight := tableCellTextWeight(tbl, rIdx, cIdx)
-				fnt := style.Of(
-					style.Font(edFont),
-					style.FontSize(tFontSz),
-					style.FontWeight(weight),
-					style.LineHeight(lhFactor),
-				)
+				fnt := ui.Font{
+					Family:     edFont,
+					Size:       tFontSz,
+					Weight:     weight,
+					LineHeight: lhFactor,
+				}
 				cellBlk := model.Block{ID: id, Kind: model.BlockParagraph, Spans: cell.Spans}
 				spans := s.buildPureDisplaySpans(&cellBlk, tFontSz, weight)
 				if len(spans) == 0 {
@@ -143,7 +142,7 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 				if lay == nil {
 					continue
 				}
-				tw := lay.Width
+				tw, _ := lay.Size()
 				need := float32(math.Ceil(float64(tw))) + 2*tPadX + 4
 				if need > wantW[cIdx] {
 					wantW[cIdx] = min(need, tMaxColW)
@@ -298,16 +297,16 @@ func (s *Session) resolveTableColWidths(id model.BlockID, tbl *model.TableData, 
 	return colWidths, false
 }
 
-func tableGridCell(row, col int, width float32, fixedWidth bool) ui.Element {
+func tableGridCell(c *ui.Context, row, col int, width float32, fixedWidth bool) ui.Element {
+	cell := ui.Column(c.Key(tableCellPosKey{row: row, col: col})).
+		Justify(ui.Center).AlignItems(ui.Stretch).MinWidth(0)
 	if fixedWidth {
-		return ui.Column().Key(tableCellPosKey{row: row, col: col}).
-			Style(style.Justify(style.Center), style.Align(style.Stretch), style.MinWidth(0), style.Width(width), style.NoShrink(true))
+		return cell.Width(width).Shrink(0)
 	}
-	return ui.Column().Key(tableCellPosKey{row: row, col: col}).
-		Style(style.Justify(style.Center), style.Align(style.Stretch), style.MinWidth(0), style.Basis(width), style.Grow(width), style.Shrink(1))
+	return cell.Basis(width).Grow(width).Shrink(1)
 }
 
-func renderPlainTableRows[T any](grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string) {
+func renderPlainTableRows[T any](c *ui.Context, grid ui.Element, rows [][]T, fontSize, zoom float32, cellText func(T) string) {
 	cols := 0
 	for _, row := range rows {
 		cols = max(cols, len(row))
@@ -319,14 +318,15 @@ func renderPlainTableRows[T any](grid ui.Element, rows [][]T, fontSize, zoom flo
 			if r == 0 {
 				bg, weight = pal.Table().HeaderBG, theme.WeightControl
 			}
-			appUi.TableGridRow().Key(tableRowUIKey{row: r}).Children(func() {
+			appUi.TableGridRow(c.Key(tableRowUIKey{row: r})).Children(func() {
 				for col := 0; col < cols; col++ {
 					text := ""
 					if col < len(row) {
 						text = cellText(row[col])
 					}
-					tableGridCell(r, col, 1, false).Style(style.Padding(theme.Space6*zoom, theme.Space8*zoom), style.Background(bg)).Children(func() {
-						ui.Text(text).Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.TextColor(pal.Text), style.Width(style.Fill))
+					tableGridCell(c, r, col, 1, false).Padding(theme.Space6*zoom, theme.Space8*zoom).
+						Background(bg).Children(func() {
+						ui.Text(c, text).FontSize(fontSize).FontWeight(weight).TextColor(pal.Text).FillWidth()
 					})
 				}
 			})
@@ -341,7 +341,7 @@ func (s *Session) tableAddColIconTop(id model.BlockID, slotInset, iconSz float32
 	if !hasGeom || geom.h <= 0 || s.scrollRect.H <= 0 {
 		return 0, false
 	}
-	slotTop := s.scrollRect.Y + geom.docY - s.bodyScrollState().Y() + slotInset
+	slotTop := s.scrollRect.Y + geom.docY - s.bodyScroll.Y + slotInset
 	slotH := max(geom.h-2*slotInset, iconSz)
 	slotBottom := slotTop + slotH
 	vpTop := s.scrollRect.Y

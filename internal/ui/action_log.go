@@ -19,17 +19,12 @@ func actionID(id string) string {
 	return id
 }
 
-// TrackClick logs a click on a control that has a stable id without clobbering
-// the element's OnClick callback.
+// TrackClick logs a click on a control that has a stable id.
 func TrackClick(el ui.Element, id string, disabled bool) {
-	if id == "" || disabled || !el.Valid() {
+	if id == "" || disabled || !el.Clicked() {
 		return
 	}
-	el.OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerRelease && ev.Button == 0 {
-			files.LogActionf("click %s", actionID(id))
-		}
-	})
+	files.LogActionf("click %s", actionID(id))
 }
 
 // trackMenu logs a menu item run by pointer or keyboard.

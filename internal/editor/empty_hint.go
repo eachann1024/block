@@ -4,7 +4,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,11 +24,6 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 			return &emptyHintSpec{
 				Text:  theme.Tr("再次按删除键删除此行", "Press Backspace again to delete this line"),
 				Armed: true,
-			}
-		}
-		if s.minimal {
-			return &emptyHintSpec{
-				Text: theme.Tr("记下想法，输入 / 插入块…", "Jot an idea, type / for blocks…"),
 			}
 		}
 		return &emptyHintSpec{
@@ -54,7 +48,7 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 }
 
 func (s *Session) paintEmptyHintBand(wrap ui.Element, hint *emptyHintSpec, fontSize, lh float32) {
-	if s.minimal || hint == nil || hint.Armed {
+	if hint == nil || hint.Armed {
 		return
 	}
 	pal := theme.Ocean()
@@ -70,10 +64,11 @@ func (s *Session) paintEmptyHintBand(wrap ui.Element, hint *emptyHintSpec, fontS
 			H: bandH,
 		}
 		p.Fill(band, pal.HintBand, theme.RadiusSM)
+		appUi.RecordBounds("empty-line-band", band)
 	})
 }
 
-func (s *Session) renderEmptyHintRow(hint *emptyHintSpec, fontSize float32, weight int, lh float32) {
+func (s *Session) renderEmptyHintRow(c *ui.Context, hint *emptyHintSpec, fontSize float32, weight int, lh float32) {
 	if hint == nil {
 		return
 	}
@@ -83,33 +78,31 @@ func (s *Session) renderEmptyHintRow(hint *emptyHintSpec, fontSize float32, weig
 		hintCol = pal.Danger
 	}
 	linePx := fontSize * lh
-	hintRow := ui.Row().Key("empty-hint-row").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(linePx), style.Align(style.Center), style.Justify(style.SpaceBetween)).IgnoreInput(true)
+	hintRow := ui.Row(c.Key("empty-hint-row")).Absolute().Top(0).Left(s.bandBleed()).Right(0).Height(linePx).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).IgnoreInput(true)
 	hintRow.Children(func() {
-		txtAttrs := []style.Attr{style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.TextColor(hintCol), style.SingleLine(true)}
+		txt := ui.Text(c, hint.Text).FontSize(fontSize).FontWeight(weight).TextColor(hintCol).SingleLine()
 		if edFont := resolvedEditorFont(); edFont != "" {
-			txtAttrs = append(txtAttrs, style.Font(edFont))
+			txt.Font(edFont)
 		}
-		ui.Text(hint.Text).Style(txtAttrs...)
 		stdW := s.standardWidth()
 		availBody := stdW
 		if s.viewportWidth > 0 {
 			availBody = max(s.viewportWidth-s.leftContentGutter()-s.rightContentInset(), 0)
 		}
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hint.MenuKeys && min(availBody, stdW) >= s.scale(220) {
-			keys := ui.Row().Key("empty-hint-menu-keys").Style(style.Align(style.Center), style.Gap(theme.Space6))
+			keys := ui.Row(c.Key("empty-hint-menu-keys")).AlignItems(ui.Center).Gap(theme.Space6)
 			keys.Children(func() {
 				if s.minimal {
-					appUi.Keycap("/")
+					appUi.Keycap(c, "/")
 				} else {
 					for _, capLbl := range []string{"/", "、"} {
-						appUi.Keycap(capLbl)
+						appUi.Keycap(c, capLbl)
 					}
-					// TODO(mygo 1.0): .FontSize(s.scale(theme.FontSmall)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(hintCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(theme.Tr("菜单", "Menu")).Style(style.FontSize(s.scale(theme.FontSmall)), style.TextColor(hintCol), style.SingleLine(true))
+					ui.Text(c, theme.Tr("菜单", "Menu")).FontSize(s.scale(theme.FontSmall)).TextColor(hintCol).SingleLine()
 				}
 			})
+			appUi.Probe(keys, "empty-hint-menu-keys")
 		}
 	})
 }

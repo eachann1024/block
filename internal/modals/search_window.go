@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"block/internal/files"
@@ -11,11 +12,9 @@ import (
 	"block/internal/theme"
 	internalui "block/internal/ui"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
 // SearchWindowController manages the standalone resizable floating search panel
 // summoned by the global hotkey when the main window is visible but inactive.
 type SearchWindowController struct {
@@ -30,21 +29,20 @@ type SearchWindowController struct {
 	SearchFn                 func(query string, allNotebooks bool) ([]model.SearchHit, error)
 	OnOpenHit                func(hit model.SearchHit)
 
-	mu               sync.Mutex
-	win              *mygo.Window
-	ctx              *ui.Context
-	visible          bool
-	shownAt          time.Time
-	zoom             float32
-	savedBounds      *model.SavedWindowBounds
-	boundsTimer      *time.Timer
+	mu          sync.Mutex
+	win         *mygo.Window
+	visible     bool
+	shownAt     time.Time
+	zoom        float32
+	savedBounds *model.SavedWindowBounds
+	boundsTimer *time.Timer
 	query            string
 	lastQuery        string
 	hits             []model.SearchHit
 	selected         int
 	errMsg           string
 	selectAllOnFocus bool
-	inputHandle      *ui.TextInputElement
+	inputHandle      ui.Handle
 	st               searchPaletteState
 }
 
@@ -210,8 +208,8 @@ func (s *SearchWindowController) AttachDesktop() {
 			func() {
 				if s.st.scopeMenuOpen {
 					s.st.scopeMenuOpen = false
-					focusTextInput(s.inputHandle)
-					s.invalidateView()
+					s.inputHandle.Focus()
+					win.Invalidate()
 					return
 				}
 				s.Hide()
@@ -224,14 +222,14 @@ func (s *SearchWindowController) AttachDesktop() {
 			EnsureWindowSurfaceFocus(win)
 			s.mu.Lock()
 			selectAll := s.selectAllOnFocus && s.query != ""
-			q := s.query
 			s.selectAllOnFocus = false
 			s.mu.Unlock()
 			if selectAll {
-				selectAllTextInput(s.inputHandle, q)
+				s.inputHandle.SelectAll()
 			} else {
-				focusTextInput(s.inputHandle)
+				s.inputHandle.Focus()
 			}
+			win.Invalidate()
 		})
 		win.OnMove(func() { s.scheduleSaveBounds() })
 		win.OnResize(func() { s.scheduleSaveBounds() })
@@ -264,20 +262,16 @@ func (s *SearchWindowController) AttachDesktop() {
 		s.win = win
 		vis := s.visible
 		selectAll := s.selectAllOnFocus && s.query != ""
-		q := s.query
 		s.mu.Unlock()
 		if vis {
 			win.Show()
-			if !win.IsFocused() {
-				win.Focus()
-			}
+			win.Focus()
 			EnsureWindowSurfaceFocus(win)
 			if selectAll {
-				selectAllTextInput(s.inputHandle, q)
+				s.inputHandle.SelectAll()
 			} else {
-				focusTextInput(s.inputHandle)
+				s.inputHandle.Focus()
 			}
-			s.invalidateView()
 		}
 	}
 
@@ -323,9 +317,7 @@ func (s *SearchWindowController) Open() {
 		s.selected = 0
 		s.errMsg = ""
 		s.st.scopeFolder = ""
-		if s.st.resultsScroll != nil {
-			s.st.resultsScroll.ScrollTo(0, 0)
-		}
+		s.st.resultsScroll.Y = 0
 		s.st.hitMeta = nil
 		s.st.closePreview()
 		s.selectAllOnFocus = false
@@ -364,9 +356,9 @@ func (s *SearchWindowController) Open() {
 		s.runSearch()
 	}
 	if keepQuery {
-		selectAllTextInput(s.inputHandle, s.query)
+		s.inputHandle.SelectAll()
 	} else {
-		focusTextInput(s.inputHandle)
+		s.inputHandle.Focus()
 	}
 	if win != nil {
 		rect, hasExplicit := s.resolveBounds()
@@ -374,12 +366,10 @@ func (s *SearchWindowController) Open() {
 			win.SetBounds(rect)
 		}
 		win.Show()
-		if !win.IsFocused() {
-			win.Focus()
-		}
+		win.Focus()
 		EnsureWindowSurfaceFocus(win)
+		win.Invalidate()
 	}
-	s.invalidateView()
 }
 
 // Hide hides the standalone floating search window and persists its last bounds.
@@ -449,27 +439,15 @@ func (s *SearchWindowController) Toggle() {
 	s.Open()
 }
 
-func (s *SearchWindowController) invalidateView() {
+// Invalidate requests a redraw if the standalone search window exists and is visible.
+func (s *SearchWindowController) Invalidate() {
 	s.mu.Lock()
-	ctx := s.ctx
 	win := s.win
 	vis := s.visible
 	s.mu.Unlock()
-	if !vis {
-		return
-	}
-	if ctx != nil {
-		internalui.InvalidateContext(ctx)
-		return
-	}
-	if win != nil {
+	if vis && win != nil {
 		win.Invalidate()
 	}
-}
-
-// Invalidate requests a redraw if the standalone search window exists and is visible.
-func (s *SearchWindowController) Invalidate() {
-	s.invalidateView()
 }
 
 func (s *SearchWindowController) runSearch() {
@@ -496,13 +474,11 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 		s.hits = nil
 		s.st.hitMeta = nil
 		s.selected = 0
-		if s.st.resultsScroll != nil {
-			s.st.resultsScroll.ScrollTo(0, 0)
-		}
+		s.st.resultsScroll.Y = 0
 		return
 	}
 
-	if s.SearchFn != nil {
+	if testing.Testing() || internalui.IsProbeEnabled() || s.SearchFn != nil {
 		s.runSearchSync(gen, folders)
 		return
 	}
@@ -561,9 +537,7 @@ func (s *SearchWindowController) ensureFreshHits() {
 		s.hits = nil
 		s.st.hitMeta = nil
 		s.selected = 0
-		if s.st.resultsScroll != nil {
-			s.st.resultsScroll.ScrollTo(0, 0)
-		}
+		s.st.resultsScroll.Y = 0
 		return
 	}
 	s.runSearchSync(gen, folders)
@@ -610,11 +584,14 @@ func (s *SearchWindowController) setSearchZoom(z float32) float32 {
 	s.mu.Lock()
 	s.zoom = snapped
 	onChanged := s.OnSearchZoomChanged
+	win := s.win
 	s.mu.Unlock()
 	if onChanged != nil {
 		onChanged(snapped)
 	}
-	s.invalidateView()
+	if win != nil {
+		win.Invalidate()
+	}
 	return snapped
 }
 
@@ -636,32 +613,14 @@ func (s *SearchWindowController) HandleZoomShortcut(delta int) {
 }
 
 // RenderView renders the standalone resizable floating search window.
-func (s *SearchWindowController) RenderView() {
-	internalui.RenderRoot(ui.Current(), func(c *ui.Context) {
-		s.mu.Lock()
-		s.ctx = c
-		vis := s.visible
-		s.mu.Unlock()
-		if !vis {
-			return
-		}
-		s.renderViewFrame()
-	})
-}
-
-func (s *SearchWindowController) renderViewFrame() {
-	s.mu.Lock()
-	vis := s.visible
-	s.mu.Unlock()
-	if !vis {
-		return
-	}
-	c := ui.Current()
+func (s *SearchWindowController) RenderView(c *ui.Context) {
 	if z := s.currentZoom(); c.Zoom() != z {
 		c.SetZoom(z)
 	}
 	pal := theme.Ocean()
-	internalui.ApplyWindowTheme(c, "search", pal)
+	uiTheme := pal.ToUITheme("")
+	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
+	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
 
 	s.st.consumeAsyncResult(&s.hits, &s.selected, &s.errMsg)
@@ -676,29 +635,32 @@ func (s *SearchWindowController) renderViewFrame() {
 	wasScopeOpen := s.st.scopeMenuOpen
 	stSnapshot := s.currentState()
 	s.st.syncListWidth(stSnapshot.SearchListWidth)
-	glassActive := c.Vibrancy().Peek() && theme.WindowGlassActive(stSnapshot.WindowGlassOn())
-	if c.Vibrancy().Peek() {
+	glassActive := c.Vibrancy() && theme.WindowGlassActive(c, stSnapshot.WindowGlassOn())
+	if c.Vibrancy() {
 		if glassActive {
-			c.Root().Style(style.Background(style.Transparent))
+			c.Root().Background(ui.Transparent)
 		} else {
-			c.Root().Style(style.Background(pal.Menu))
+			c.Root().Background(pal.Menu)
 		}
 	}
 
-	root := ui.Column().Key("search-window").Style(style.Width(style.Fill), style.Height(style.Fill), style.Overflow(style.Clip), style.TextColor(pal.Text)).
+	root := ui.Column(c.Key("search-window")).Fill().
+		Clip().
+		TextColor(pal.Text).
 		Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
 	if glassActive {
-		root.Style(style.Background(pal.Glass(true).ModalBG))
+		root.Background(pal.Glass(true).ModalBG)
 	} else {
-		root.Style(style.Background(pal.Menu))
+		root.Background(pal.Menu)
 	}
+	internalui.Probe(root, "search-window")
 	internalui.ApplyUIFontFeatures(root)
 
 	var scopeTrigger ui.Element
 	activeNotebook := s.activeNotebookPath()
 	root.Children(func() {
 		scopeTrigger = renderSearchHeaderView(
-			pal, &s.st, activeNotebook, &s.query, &s.lastQuery, &s.inputHandle,
+			c, pal, &s.st, activeNotebook, &s.query, &s.lastQuery, &s.inputHandle,
 			searchHeaderCallbacks{
 				onRunSearch: s.runSearch,
 				onInputChanged: func() {
@@ -714,7 +676,7 @@ func (s *SearchWindowController) renderViewFrame() {
 					if s.st.acceptScopeCursor() {
 						s.runSearch()
 					}
-					focusTextInput(s.inputHandle)
+					s.inputHandle.Focus()
 				},
 				onOpenSelected: func() {
 					s.ensureFreshHits()
@@ -722,7 +684,7 @@ func (s *SearchWindowController) renderViewFrame() {
 						if s.st.resetScopeAll() {
 							s.runSearch()
 						}
-						focusTextInput(s.inputHandle)
+						s.inputHandle.Focus()
 						return
 					}
 					s.openHit(s.selected)
@@ -742,16 +704,16 @@ func (s *SearchWindowController) renderViewFrame() {
 				dragWindow:    true,
 			},
 		)
-		vpW, _ := internalui.WindowSize(c)
+		vpW, _ := c.Size()
 		renderSearchBodyView(
-			pal, &s.st, s.query, s.hits, s.selected, s.errMsg,
+			c, pal, &s.st, s.query, s.hits, s.selected, s.errMsg,
 			true, vpW, s.SearchFn != nil,
 			activeNotebook,
 			func() {
 				if s.st.resetScopeAll() {
 					s.runSearch()
 				}
-				focusTextInput(s.inputHandle)
+				s.inputHandle.Focus()
 			},
 			func(idx int) {
 				if !s.st.isResultFresh(s.query) {
@@ -766,7 +728,7 @@ func (s *SearchWindowController) renderViewFrame() {
 	})
 
 	if scopeTrigger.Valid() {
-		renderScopeMenuPopoverView(pal, &s.st, scopeTrigger, &s.inputHandle, func(idx int) {
+		renderScopeMenuPopoverView(c, pal, &s.st, scopeTrigger, &s.inputHandle, func(idx int) {
 			if s.st.selectScopeIndex(idx) {
 				s.runSearch()
 			}
@@ -775,79 +737,84 @@ func (s *SearchWindowController) renderViewFrame() {
 
 	// Window-level navigation shortcuts so Up/Down/Enter/Tab always control the
 	// search results (never scrolling the preview pane) even if focus leaves the input.
-	ui.Shortcut(0, ui.KeyDown, func() {
+	if c.Shortcut(0, ui.KeyDown) {
 		if !s.st.stepScopeMenu(true) {
 			stepHitSelection(&s.selected, len(s.hits), &s.st, 1)
 		}
-	})
-	ui.Shortcut(0, ui.KeyUp, func() {
+	}
+	if c.Shortcut(0, ui.KeyUp) {
 		if !s.st.stepScopeMenu(false) {
 			stepHitSelection(&s.selected, len(s.hits), &s.st, -1)
 		}
-	})
-	ui.Shortcut(0, ui.KeyEnter, func() {
+	}
+	if c.Shortcut(0, ui.KeyEnter) {
 		if s.st.scopeMenuOpen {
 			if s.st.acceptScopeCursor() {
 				s.runSearch()
 			}
-			focusTextInput(s.inputHandle)
+			s.inputHandle.Focus()
 		} else {
 			s.ensureFreshHits()
 			if len(s.hits) == 0 && s.st.scopeFolder != "" && strings.TrimSpace(s.query) != "" {
 				if s.st.resetScopeAll() {
 					s.runSearch()
 				}
-				focusTextInput(s.inputHandle)
+				s.inputHandle.Focus()
 			} else {
 				s.openHit(s.selected)
 			}
 		}
-	})
-	ui.Shortcut(0, ui.KeyTab, func() {
+	}
+	if c.Shortcut(0, ui.KeyTab) {
 		if s.st.toggleScope(activeNotebook) {
 			s.runSearch()
 		}
-	})
-	ui.Shortcut(ui.Shift, ui.KeyTab, func() {
+	}
+	if c.Shortcut(ui.Shift, ui.KeyTab) {
 		if s.st.toggleScope(activeNotebook) {
 			s.runSearch()
 		}
-	})
-	ui.Shortcut(ui.Cmd, ui.Key0, func() {
+	}
+	if c.Shortcut(ui.Cmd, ui.Key0) {
 		if s.st.resetScopeAll() {
 			s.runSearch()
 		}
-	})
-	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { s.HandleZoomShortcut(1) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, func() { s.HandleZoomShortcut(1) })
-	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { s.HandleZoomShortcut(-1) })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, func() { s.HandleZoomShortcut(-1) })
-	if !theme.IsMacOS() {
-		ui.Shortcut(ui.Ctrl, ui.KeyQ, func() {
-			if mygo.App.IsReady() {
-				mygo.App.Quit()
-			}
-		})
-		ui.Shortcut(ui.Ctrl, ui.KeyF4, func() { s.Hide() })
 	}
-	ui.Shortcut(ui.Cmd, ui.KeyW, func() { s.Hide() })
+	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
+		s.HandleZoomShortcut(1)
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyMinus) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
+		s.HandleZoomShortcut(-1)
+	}
+	if !theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyQ) {
+		if mygo.App.IsReady() {
+			mygo.App.Quit()
+		}
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
+		s.Hide()
+		return
+	}
 	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "global_summon")); ok {
-		ui.Shortcut(mods, key, func() {
-			if MarkSearchTriggered() {
-				s.Hide()
-			}
-		})
+		if c.Shortcut(mods, key) && MarkSearchTriggered() {
+			s.Hide()
+			return
+		}
 	}
 	if mods, key, ok := internalui.ParseShortcut(EffectiveShortcut(s.currentState(), "search")); ok {
-		ui.Shortcut(mods, key, func() { s.Hide() })
+		if c.Shortcut(mods, key) {
+			s.Hide()
+			return
+		}
 	}
-	ui.Shortcut(0, ui.KeyEscape, func() {
+	if c.Shortcut(0, ui.KeyEscape) {
 		if s.st.scopeMenuOpen || wasScopeOpen {
 			s.st.scopeMenuOpen = false
-			focusTextInput(s.inputHandle)
-			internalui.Invalidate()
+			s.inputHandle.Focus()
 		} else {
 			s.Hide()
 		}
-	})
+		return
+	}
 }

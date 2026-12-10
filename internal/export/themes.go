@@ -4,7 +4,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // PaperSpec exposes the full 1:1 paper theme palette, typography, card geometry, and swatch triad.
@@ -12,21 +12,21 @@ type PaperSpec struct {
 	Theme         model.ExportTheme
 	Dark          bool
 	Label         string
-	Canvas        s.Color
-	InnerCanvas   s.Color
-	Title         s.Color
-	Text          s.Color
-	Secondary     s.Color
-	Accent        s.Color
-	Accent2       s.Color
-	CodeBG        s.Color
-	CodeBorder    s.Color
-	QuoteBG       s.Color
-	QuoteFG       s.Color
-	QuoteBar      s.Color
-	TableBorder   s.Color
-	Divider       s.Color
-	Swatch        [3]s.Color // [paper, accent, inner_card]
+	Canvas        ui.Color
+	InnerCanvas   ui.Color
+	Title         ui.Color
+	Text          ui.Color
+	Secondary     ui.Color
+	Accent        ui.Color
+	Accent2       ui.Color
+	CodeBG        ui.Color
+	CodeBorder    ui.Color
+	QuoteBG       ui.Color
+	QuoteFG       ui.Color
+	QuoteBar      ui.Color
+	TableBorder   ui.Color
+	Divider       ui.Color
+	Swatch        [3]ui.Color // [paper, accent, inner_card]
 	Card          *markdown.CardSpec
 	PadTop        float32
 	PadRight      float32
@@ -41,9 +41,9 @@ type PaperSpec struct {
 	HeadingFamily string
 	BodyFamily    string
 	TitleBold     bool
-	LinkFG        s.Color
-	TableHeaderBG s.Color
-	HighlightBG   s.Color
+	LinkFG        ui.Color
+	TableHeaderBG ui.Color
+	HighlightBG   ui.Color
 }
 
 var (

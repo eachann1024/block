@@ -11,7 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
+	"testing"
 	"time"
 
 	"block/internal/files"
@@ -125,8 +125,7 @@ type Controller struct {
 	host    model.WorkspaceHost
 	codec   model.MarkdownCodec
 
-	services bui.Services
-	uiCtx    *ui.Context
+	services ui.Services
 
 	open          bool
 	fullscreen    bool
@@ -155,48 +154,21 @@ type Controller struct {
 	deferredDrafts   []model.SentDraft
 	tabDrafts        map[uint64]tabDraft
 
-	composerEpoch        int
-	composerHandle       ui.Element
-	composerDraftSig     *ui.Signal[string]
-	composerDragOver     bool
-	composerComposing    bool
-	composerSelectEnd    bool
-	composerDockH        float32
-	composerDockHSig     *ui.Signal[float32]
-	scrollWrapH          float32
-	scrollWrapHSig       *ui.Signal[float32]
-	headerBox            ui.Rect
-	headerBoxSig         *ui.Signal[ui.Rect]
-	messagesScroll       *ui.ScrollState
-	scrollToBottom       bool
-	scrollToBottomForce  bool
-	lastScrollY          float32
-	lastScrollMaxY       float32
-	pickerScroll         *ui.ScrollState
-	pickerNavSelected    int
-	pickerNavPointer     bool
-	pickerScrollNeedSync bool
-	mdOpts               markdown.Options
-	mdThemeKey           mdPaletteKey
-	mdImgMu              sync.Mutex
-	mdImgCache           map[string]mdImageCacheEntry
-	streamCache          *chatStreamCache
-	streamChrome         *streamChromeState
-	streamRevSig         *ui.Signal[uint64]
-	streamRevPending     atomic.Bool
-	streamThinkSig       *ui.Signal[string]
-	replySignals         map[replySigKey]*replySignalEntry
-	activeStreamReplyKey replySigKey
-	activeStreamMounted  bool
-	activeThinkMounted   bool
-	activeThinkConvID    uint64
-	activeThinkSteps     int
-	codeCopiedUntil      map[string]time.Time
-	deepFolds            map[string]bool
-	deepTabs             map[string]int
-	thinkFullExpand      map[string]bool
-	stepDetailReveal     map[string]bool
-	composerRimCache     composerRimCache
+	composerEpoch       int
+	composerHandle      ui.Handle
+	composerComposing   bool
+	composerSelectEnd   bool
+	composerDockH       float32
+	messagesList        ui.ListState
+	messagesScroll      ui.ScrollState
+	scrollToBottom      bool
+	scrollToBottomForce bool
+	lastScrollY         float32
+	lastScrollMaxY      float32
+	pickerList          ui.ListState
+	mdOpts              markdown.Options
+	mdThemeKey          mdPaletteKey
+	streamCache         *chatStreamCache
 
 	pickIndex        int
 	pickerDismissed  bool
@@ -214,18 +186,14 @@ type Controller struct {
 	pickerCache      pickerItemsCache
 
 	historyOpen      bool
-	historyScroll    *ui.ScrollState
-	historyCursor    int
+	historyScroll    ui.ScrollState
 	panelBox         ui.Rect
 	histTriggerBox   ui.Rect
 	deckOpen         bool
 	deckSearch       string
-	deckSearchSig    *ui.Signal[string]
 	deckTriggerBox   ui.Rect
-	deckSearchHandle ui.Element
-	deckScroll       *ui.ScrollState
-	deckCursor       int
-	deckFilterCache  deckModelFilterCache
+	deckSearchHandle ui.Handle
+	deckScroll       ui.ScrollState
 
 	backendStatuses   map[model.BackendKind]BackendStatus
 	backendModels     map[model.BackendKind][]ModelOption
@@ -318,7 +286,7 @@ type Controller struct {
 	addAgentCopiedCmd string
 	addAgentErr       string
 	addAgentShowAll   bool
-	addAgentScroll    *ui.ScrollState
+	addAgentScroll    ui.ScrollState
 
 	annotCfg            model.AnnotationConfig
 	deepAI              bool
@@ -326,61 +294,19 @@ type Controller struct {
 	annotMenuOpen       bool
 	annotMenuBackend    model.BackendKind
 	annotMenuSearch     string
-	annotSearchSig      *ui.Signal[string]
 	annotMenuTriggerBox ui.Rect
-	annotMenuScroll     *ui.ScrollState
-	annotMenuCursor     int
-	annotFilterCache    annotFilterCache
-	annotSearchHandle   ui.Element
+	annotMenuScroll     ui.ScrollState
+	annotSearchHandle   ui.Handle
 
-	modelMgrOpen      bool
-	modelMgrIsAPI     bool
-	modelMgrProvID    string
-	modelMgrBackend   model.BackendKind
-	modelMgrSearch    string
-	modelMgrSearchSig *ui.Signal[string]
-	modelMgrAnchors   map[string]ui.Rect
-	modelMgrScroll    *ui.ScrollState
-	modelMgrSearchHdl ui.Element
-}
-
-type deckModelFilterCache struct {
-	valid    bool
-	query    string
-	count    int
-	hash     uint64
-	filtered []ModelOption
-}
-
-type indexedAnnotChoice struct {
-	idx   int
-	opt   ModelOption
-	score int
-}
-
-type annotFilterCache struct {
-	valid    bool
-	query    string
-	count    int
-	hash     uint64
-	filtered []indexedAnnotChoice
-}
-
-func focusElement(el ui.Element) {
-	if el.Valid() {
-		el.Focus()
-	}
-}
-
-func isElementFocused(el ui.Element) bool {
-	return el.Valid() && el.Focused()
-}
-
-func ensureScrollState(st **ui.ScrollState) *ui.ScrollState {
-	if *st == nil {
-		*st = ui.NewScrollState()
-	}
-	return *st
+	modelMgrOpen       bool
+	modelMgrIsAPI      bool
+	modelMgrProvID     string
+	modelMgrBackend    model.BackendKind
+	modelMgrSearch     string
+	modelMgrFilterOn   bool
+	modelMgrAnchors    map[string]ui.Rect
+	modelMgrScroll     ui.ScrollState
+	modelMgrSearchHdl  ui.Handle
 }
 
 // NewController initializes an AI Controller backed by dataDir, host, and codec.
@@ -397,19 +323,6 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 		host:                  host,
 		codec:                 codec,
 		panelWidth:            defaultPanelWidth,
-		messagesScroll:        ui.NewScrollState(),
-		pickerScroll:          ui.NewScrollState(),
-		historyScroll:         ui.NewScrollState(),
-		historyCursor:         -1,
-		deckScroll:            ui.NewScrollState(),
-		deckCursor:            -1,
-		addAgentScroll:        ui.NewScrollState(),
-		annotMenuScroll:       ui.NewScrollState(),
-		annotMenuCursor:       -1,
-		streamChrome:          &streamChromeState{thinkTiming: make(map[string]*thinkTimingEntry)},
-		codeCopiedUntil:       make(map[string]time.Time),
-		deepFolds:             make(map[string]bool),
-		deepTabs:              make(map[string]int),
 		notebookStates:        make(map[string]model.NotebookSessionState),
 		tabDrafts:             make(map[uint64]tabDraft),
 		runs:                  make(map[uint64]*convRunState),
@@ -444,6 +357,7 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 	needAnnotRefresh := ctrl.loadAllFromDisk()
 	ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 	ctrl.syncSettingsFieldsLocked()
+	ctrl.messagesList.FollowEnd = true
 	if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
 		ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
 	}
@@ -772,6 +686,17 @@ func (c *Controller) snapshotChatsLocked() []model.Conversation {
 func (c *Controller) persistChatsLocked() {
 	snap := c.snapshotChatsLocked()
 	c.chatPersistSeq++
+	seq := c.chatPersistSeq
+	if testing.Testing() {
+		c.chatPersistDirty = false
+		c.chatPersistPending = nil
+		if c.chatPersistTimer != nil {
+			c.chatPersistTimer.Stop()
+			c.chatPersistTimer = nil
+		}
+		c.writeChatsSnapshot(snap, seq)
+		return
+	}
 	c.chatPersistPending = snap
 	c.chatPersistDirty = true
 	if c.chatPersistTimer == nil {
@@ -910,7 +835,7 @@ func (c *Controller) requestStreamRedraw() {
 		}
 		c.streamRedrawLast = now
 		c.mu.Unlock()
-		c.flushStreamUpdate()
+		c.requestRedraw()
 		return
 	}
 	if c.streamRedrawTimer != nil {
@@ -928,61 +853,10 @@ func (c *Controller) requestStreamRedraw() {
 		c.streamRedrawTimer = nil
 		c.streamRedrawLast = time.Now()
 		c.mu.Unlock()
-		c.flushStreamUpdate()
+		c.requestRedraw()
 	})
 	c.streamRedrawTimer = timer
 	c.mu.Unlock()
-}
-
-func (c *Controller) bumpStreamRev() {
-	c.mu.RLock()
-	uiCtx := c.uiCtx
-	sig := c.streamRevSig
-	c.mu.RUnlock()
-	if uiCtx == nil || sig == nil {
-		c.requestRedraw()
-		return
-	}
-	bui.PostSignalBump(uiCtx, sig, &c.streamRevPending)
-}
-
-func (c *Controller) flushStreamUpdate() {
-	c.mu.Lock()
-	uiCtx := c.uiCtx
-	convID := c.currentID
-	st := c.runStateLocked(convID)
-	if uiCtx == nil || c.streamRevSig == nil {
-		c.mu.Unlock()
-		c.requestRedraw()
-		return
-	}
-	if st == nil || !st.streaming {
-		c.mu.Unlock()
-		c.bumpStreamRev()
-		return
-	}
-	partial := st.partialText.String()
-	partialThink := st.partialThink.String()
-	hasText := strings.TrimSpace(partial) != ""
-	thinkSig := c.streamThinkSig
-	if c.activeStreamMounted && hasText && c.activeStreamReplyKey.convID == convID {
-		if entry := c.replySignals[c.activeStreamReplyKey]; entry != nil {
-			c.mu.Unlock()
-			bui.PostSignalSet(uiCtx, entry.textSig, partial)
-			if thinkSig != nil && thinkSig.Peek() != partialThink {
-				bui.PostSignalSet(uiCtx, thinkSig, partialThink)
-			}
-			return
-		}
-	}
-	if !hasText && c.activeThinkMounted && c.activeThinkConvID == convID &&
-		c.activeThinkSteps == len(st.partialSteps) && thinkSig != nil && strings.TrimSpace(partialThink) != "" {
-		c.mu.Unlock()
-		bui.PostSignalSet(uiCtx, thinkSig, partialThink)
-		return
-	}
-	c.mu.Unlock()
-	c.bumpStreamRev()
 }
 
 func (c *Controller) clearStreamRedrawLocked() {
@@ -1135,7 +1009,7 @@ func (c *Controller) SetOpen(open bool) {
 		c.pendingClip = nil
 		c.draftSelection = nil
 	} else {
-		focusElement(c.composerHandle)
+		c.composerHandle.Focus()
 	}
 	shouldRefresh := open && !c.mockResponder
 	c.mu.Unlock()
@@ -1169,7 +1043,7 @@ func (c *Controller) ToggleOpen() {
 		c.pendingClip = nil
 		c.draftSelection = nil
 	} else {
-		focusElement(c.composerHandle)
+		c.composerHandle.Focus()
 	}
 	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
@@ -1985,7 +1859,7 @@ func (c *Controller) NewConversation() {
 	c.pickIndex = 0
 	c.pickerDismissed = false
 	c.composerEpoch++
-	focusElement(c.composerHandle)
+	c.composerHandle.Focus()
 	c.persistActiveDraftLocked()
 	c.mu.Unlock()
 	c.requestRedraw()
@@ -2092,7 +1966,7 @@ func (c *Controller) SelectConversation(id uint64) {
 		c.retryDraft = nil
 	}
 	c.composerEpoch++
-	focusElement(c.composerHandle)
+	c.composerHandle.Focus()
 	c.persistActiveDraftLocked()
 	linkedPlan := c.linkLatestPendingPlanLocked()
 	c.mu.Unlock()

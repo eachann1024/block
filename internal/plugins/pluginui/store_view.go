@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -12,7 +13,6 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	storedata "block/store"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,39 +26,11 @@ const (
 // renderStoreHeaderExtras draws an Update All button (when updates exist) and
 // one search field with an inline filter button; source and sort live together
 // in the button's menu so the header stays light.
-// storeHeaderMetrics sizes the store listing controls: full height in the
-// standalone Settings body header, compact when they sit in the window titlebar.
-type storeHeaderMetrics struct {
-	height     float32
-	radius     float32
-	inTitlebar bool
-}
-
-func newStoreHeaderMetrics(inTitlebar bool) storeHeaderMetrics {
-	m := storeHeaderMetrics{height: theme.HeightControl, radius: theme.RadiusMD, inTitlebar: inTitlebar}
-	if inTitlebar {
-		m.height = theme.HeightCompact
-		if theme.GlassShellEnabled() {
-			m.radius = theme.RadiusPill
-		}
-	}
-	return m
-}
-
-// buttonRadius keeps the button presets' own corner unless the glass capsule asks for pills.
-func (m storeHeaderMetrics) buttonRadius() float32 {
-	if m.inTitlebar && theme.GlassShellEnabled() {
-		return theme.RadiusPill
-	}
-	return 0
-}
-
-func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
+func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	pal := theme.Ocean()
-	hm := newStoreHeaderMetrics(inTitlebar)
 	refreshing, _, _, _ := ctrl.sup.StoreStatus()
 	updatable := updatableStoreEntries(ctrl)
-	batchUpdating, batchDone, batchProg, batchCompleted, batchTotal, batchStarted := ctrl.storeBatchUpdateState(len(updatable))
+	batchUpdating, batchDone, batchProg, batchCompleted, batchTotal, batchStarted := ctrl.storeBatchUpdateState(c, len(updatable))
 	if !refreshing && (batchUpdating || batchDone || len(updatable) > 0) {
 		label := theme.Tr(fmt.Sprintf("一键更新 (%d)", len(updatable)), fmt.Sprintf("Update All (%d)", len(updatable)))
 		busyLabel := theme.Tr("更新中", "Updating")
@@ -74,7 +46,7 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 			}
 		}
 		disabled := (ctrl.sup.StoreBusy() && !batchUpdating) || (!batchUpdating && !batchDone && allBusy)
-		upAllBtn := bui.UpdateActionButton(bui.UpdateActionOptions{
+		upAllBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
 			ID:        "app-store-update-all",
 			Label:     label,
 			BusyLabel: busyLabel,
@@ -84,85 +56,50 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 			Done:      batchDone,
 			Progress:  batchProg,
 			StartedAt: batchStarted,
-			Height:    hm.height,
-			Radius:    hm.buttonRadius(),
+			Height:    theme.HeightControl,
 			PaddingX:  theme.Space12,
 		})
-		upAllBtn.OnClick(func() {
-			if !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
-				ctrl.closeStoreMenus()
-				ctrl.RequestUpdateAll(updatable, ctrl.clearPluginState)
-				bui.Invalidate()
-			}
-		})
+		if upAllBtn.Clicked() && !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
+			ctrl.closeStoreMenus()
+			ctrl.RequestUpdateAll(updatable, ctrl.clearPluginState)
+		}
 	}
 	query := ctrl.storeQuery
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
-	field := ui.Row().Key("app-store-search-field")
-	fieldAttrs := []s.Attr{s.Height(hm.height), s.Padding(0, theme.Space2, 0, theme.Space12), s.Align(s.Center), s.Gap(theme.Space4)}
-	if inTitlebar {
-		// 顶栏右侧整体不收缩，按窗口宽度给搜索框定宽。
-		fieldW := float32(220)
-		if vpW, _ := bui.WindowSize(ui.Current()); vpW > 0 && vpW < 980 {
-			fieldW = 160
-		}
-		fieldAttrs = append(fieldAttrs, s.Width(fieldW), s.NoShrink(true))
+	field := ui.Row(c.Key("app-store-search-field")).
+		Basis(240).Grow(1).Shrink(1).
+		MinWidth(120).MaxWidth(theme.StoreSearchFieldWidth).Height(theme.HeightControl).
+		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
+	if glassShell {
+		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
 	} else {
-		fieldAttrs = append(fieldAttrs, s.Basis(240), s.Grow(1), s.Shrink(1), s.MinWidth(120), s.MaxWidth(theme.StoreSearchFieldWidth))
-	}
-	// 玻璃顶栏里外面的胶囊本身就是搜索框：里面不再套第二个圆角底，只留放大镜和一条分隔线。
-	flatInCapsule := glassShell && inTitlebar
-	if flatInCapsule {
-		fieldAttrs = append(fieldAttrs, s.Padding(0, 0, 0, theme.Space2), s.Gap(theme.Space6))
-	} else if !glassShell {
-		fieldAttrs = append(fieldAttrs, s.Radius(hm.radius), s.Background(bg))
-	}
-	field.Style(fieldAttrs...)
-	if glassShell && !inTitlebar {
-		bui.GlassControlSurface(field, false, false, ctrl.storeSearchFocused)
+		field.Radius(theme.RadiusMD).Background(bg)
 	}
 	var filterBtn ui.Element
 	field.Children(func() {
-		if flatInCapsule {
-			searchTint := pal.TextSecondary
-			if ctrl.storeSearchFocused {
-				searchTint = pal.Accent
-			}
-			icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(searchTint))
+		input := ui.TextInput(c.Key("app-store-search"), &query).
+			Grow(1).MinWidth(0).Height(theme.HeightControl).
+			Padding(0).FontSize(theme.FontBody).
+			FixedLineHeight(theme.LineBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).
+			Background(ui.Transparent).Border(0, ui.Transparent).
+			Label(theme.Tr("搜索插件或作者", "Search plugins or authors")).
+			Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors"))
+		bui.InputEditMenu(input)
+		ctrl.storeSearchFocused = input.Focused()
+		bui.Probe(input, "app-store-search")
+		if input.Changed() {
+			ctrl.storeQuery = query
 		}
-		querySig := ctrl.storeQuerySignal(query)
-		input := ui.TextInput(querySig)
-		input.Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors")).Key("app-store-search").
-			Style(s.Grow(1), s.MinWidth(0), s.Height(hm.height), s.Padding(0), s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.PlaceholderColor(pal.Placeholder), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).
-			Label(theme.Tr("搜索插件或作者", "Search plugins or authors"))
-
-		bui.InputEditMenu(input.Element)
-		input.OnFocus(func(focused bool) {
-			// 重画后新建的输入框会接回焦点、再报一次“已聚焦”：状态没变就不再重画，否则会无限重画卡死。
-			if ctrl.storeSearchFocused == focused {
-				return
-			}
-			ctrl.storeSearchFocused = focused
-			bui.Invalidate()
-		})
-		input.OnChange(func() {
-			ctrl.storeQuery = querySig.Peek()
-			bui.Invalidate()
-		})
 
 		filtered := ctrl.storeSource != "" || ctrl.storeSort != ""
 		filterRadius := theme.RadiusSM
 		if glassShell {
 			filterRadius = theme.RadiusPill
 		}
-		filterSize := theme.StoreFilterButtonSize
-		if inTitlebar {
-			filterSize = hm.height - theme.Space4
-		}
-		filterBtn = bui.IconButton(icons.SortFilter, bui.IconButtonOptions{
+		filterBtn = bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
 			ID:          "app-store-filter",
-			Size:        filterSize,
+			Size:        theme.StoreFilterButtonSize,
 			IconSize:    theme.IconRow,
 			Radius:      filterRadius,
 			Tooltip:     theme.Tr("来源与排序", "Source & Sort"),
@@ -173,26 +110,18 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 		if b := filterBtn.Bounds(); b.W > 0 {
 			ctrl.storeFilterAnchor = b
 		}
-		filterBtn.OnClick(func() {
-			// 顶栏里刚重建的按钮在渲染时还量不到位置，点击这一刻再取一次。
-			if b := filterBtn.Bounds(); b.W > 0 {
-				ctrl.storeFilterAnchor = b
-			}
+		if filterBtn.Clicked() {
 			ctrl.storeDevMenuOpen = false
 			ctrl.storeFilterOpen = !ctrl.storeFilterOpen
 			ctrl.storeMenuFocusPending = ctrl.storeFilterOpen
 			ctrl.storeFilterCursor = -1
-			bui.Invalidate()
-		})
+		}
 	})
-	if flatInCapsule {
-		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Margin(0, theme.Space2, 0, theme.Space2), s.Background(pal.Hairline))
-	}
-	renderStoreFilterMenu(ctrl, filterBtn, hm)
-	renderStoreCreatePluginButton(ctrl, hm)
-	renderStoreDevEntry(ctrl, hm)
+	renderStoreFilterMenu(c, ctrl, filterBtn)
+	renderStoreCreatePluginButton(c, ctrl)
+	renderStoreDevEntry(c, ctrl)
 	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
-		bui.ReserveMenuNavKeys()
+		bui.ReserveMenuNavKeys(c)
 	}
 }
 
@@ -203,22 +132,11 @@ func focusStoreMenu(ctrl *Controller, card ui.Element) {
 	card.Focusable().TabStop(false).FocusRing(false)
 	if ctrl.storeMenuFocusPending {
 		ctrl.storeMenuFocusPending = false
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		card.Focus()
 	}
 }
 
-// menuGap is the distance from a header button to its menu. Inside the glass
-// capsule the button sits inset from the rim, so the menu clears the rim too.
-func (m storeHeaderMetrics) menuGap(anchor ui.Rect) float32 {
-	if m.inTitlebar && theme.GlassShellEnabled() {
-		return max((theme.GlassCapsuleHeight-anchor.H)*0.5, 0) + theme.Space6
-	}
-	return theme.Space6
-}
-
-func renderStoreFilterMenu(ctrl *Controller, opener ui.Element, hm storeHeaderMetrics) {
-	c := ui.Current()
+func renderStoreFilterMenu(c *ui.Context, ctrl *Controller, opener ui.Element) {
 	if !ctrl.storeFilterOpen || ctrl.storeFilterAnchor.W <= 0 {
 		return
 	}
@@ -226,7 +144,6 @@ func renderStoreFilterMenu(ctrl *Controller, opener ui.Element, hm storeHeaderMe
 		return func() {
 			*target = value
 			ctrl.storeFilterOpen = false
-			bui.Invalidate()
 		}
 	}
 	source, sortBy := ctrl.storeSource, ctrl.storeSort
@@ -239,44 +156,34 @@ func renderStoreFilterMenu(ctrl *Controller, opener ui.Element, hm storeHeaderMe
 		{ID: "app-store-sort-downloads", Label: theme.Tr("最多下载", "Most downloaded"), Checked: sortBy == "", OnClick: pick(&ctrl.storeSort, "")},
 		{ID: "app-store-sort-name", Label: theme.Tr("按名称", "By name"), Checked: sortBy == storeSortName, OnClick: pick(&ctrl.storeSort, storeSortName)},
 	}
-	vpW, vpH := bui.WindowSize(c)
+	vpW, vpH := c.Size()
 	menuW := min(theme.StoreFilterMenuWidth, max(vpW-theme.Space16, 1))
 	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeFilterAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(hm.menuGap(ctrl.storeFilterAnchor))
+		WithGap(theme.Space6)
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	bui.PersistentMenuOverlay(bui.PersistentMenuSpec{
-		ID:            "app-store-filter-menu",
-		Placement:     pl,
-		Width:         menuW,
-		MaxHeight:     maxH,
-		Role:          ui.RoleMenu,
-		BackdropKey:   "app-store-filter-scrim",
-		BackdropPress: true,
-		DisableEsc:    true,
-		OnClose: func() {
-			ctrl.storeFilterOpen = false
-			bui.Invalidate()
-		},
-	}, func(card ui.Element) {
+	ui.Overlay(c, func() {
+		scrim := ui.Box(c.Key("app-store-filter-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		c.Key("app-store-filter-menu")
+		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
-		bui.NavigateMenu(card, items, &ctrl.storeFilterCursor)
-		card.OverlayShortcut(0, ui.KeyEscape, func() {
-			ctrl.storeFilterOpen = false
-			if opener.Valid() {
-				opener.Focus()
-			}
-			bui.Invalidate()
-		})
+		bui.NavigateMenu(c, card, items, &ctrl.storeFilterCursor)
+		bui.Probe(card, "app-store-filter-menu")
 		card.Children(func() {
 			for i, it := range items {
-				bui.MenuRow(it, i == ctrl.storeFilterCursor)
+				bui.MenuRow(c, it, i == ctrl.storeFilterCursor)
 			}
 		})
+		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+			ctrl.storeFilterOpen = false
+			opener.Focus()
+		} else if card.PressedOutside() {
+			ctrl.storeFilterOpen = false
+		}
 	})
 }
 
@@ -288,31 +195,27 @@ type storeCard struct {
 	source      string
 }
 
-func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
-	c := ui.Current()
+func renderStoreBody(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab string)) {
 	pal := theme.Ocean()
 	locale := ctrl.sup.Locale()
 	refreshing, installingID, storeErr, _ := ctrl.sup.StoreStatus()
 	selectedCat := ctrl.storeCategoryValue()
 
-	body := ui.Column().Key("app-store-body").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space24))
-	body.OnFileDragOver(func(over bool) {
-		if ctrl.storeFileDragOver != over {
-			ctrl.storeFileDragOver = over
-			bui.Invalidate()
-		}
-	})
-	fileDragOver := ctrl.storeFileDragOver
+	body := ui.Column(c.Key("app-store-body")).FillWidth().MinWidth(0).Gap(theme.Space24)
+	fileDragOver := body.FileDragOver()
 
 	body.Children(func() {
 		if storeErr != "" {
-			errCopied := !ctrl.storeErrorCopiedAt.IsZero() &&
+			errCopied := !ctrl.storeErrorCopiedAt.IsZero() && !testing.Testing() &&
 				c.Now().Sub(ctrl.storeErrorCopiedAt) < storeErrCopiedHold
 			if errCopied {
-				bui.ScheduleInvalidate(storeErrCopiedHold - c.Now().Sub(ctrl.storeErrorCopiedAt))
+				c.After(storeErrCopiedHold - c.Now().Sub(ctrl.storeErrorCopiedAt))
 			}
-			ui.Row().Key("app-store-error").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space10, theme.Space12), s.Gap(theme.Space8), s.Radius(theme.RadiusMD), s.Background(pal.DangerSurface), s.BorderWidth(1), s.BorderColor(pal.Danger), s.Align(s.Center), s.Justify(s.SpaceBetween), bui.CascadeRowTransition(0)).Children(func() {
-				ui.Text(storeErr).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Danger), s.Grow(1), s.MinWidth(0))
+			ui.Row(c.Key("app-store-error")).FillWidth().MinWidth(0).
+				Padding(theme.Space10, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
+				Background(pal.DangerSurface).Border(1, pal.Danger).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+				Transition(bui.CascadeRowTransition(0)).Children(func() {
+				ui.Text(c, storeErr).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Danger).Grow(1).MinWidth(0)
 
 				zeroShrink := float32(0)
 				copyLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
@@ -323,7 +226,7 @@ func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
 					copyIc = icons.Check
 					copyStyle = bui.ButtonSuccess
 				}
-				copyBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				copyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:          "app-store-error-copy-ai",
 					Label:       copyLbl,
 					Leading:     &copyIc,
@@ -333,40 +236,40 @@ func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
 					PaddingX:    theme.Space10,
 					Shrink:      &zeroShrink,
 				})
-				copyBtn.OnClick(func() {
-					if ctrl.copyErrorReportForAI("", "", theme.Tr("应用商店安装/加载错误", "App Store Install Error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
-						ctrl.storeErrorCopiedAt = c.Now()
-						bui.ScheduleInvalidate(storeErrCopiedHold)
-						bui.Invalidate()
+				if copyBtn.Clicked() {
+					if ctrl.copyErrorReportForAI(c, "", "", theme.Tr("应用商店安装/加载错误", "App Store Install Error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
+						if !testing.Testing() {
+							ctrl.storeErrorCopiedAt = c.Now()
+							c.After(storeErrCopiedHold)
+						}
 					}
-				})
+				}
 
-				dismissBtn := bui.IconButton(icons.Close, bui.IconButtonOptions{
+				dismissBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:      "app-store-error-dismiss",
 					Label:   theme.Tr("关闭提示", "Dismiss"),
 					Variant: bui.IconPlain,
 					Danger:  true,
 				})
-				dismissBtn.OnClick(func() {
+				if dismissBtn.Clicked() {
 					ctrl.sup.ClearStoreMessage()
-					bui.Invalidate()
-				})
+				}
 			})
 		}
 
 		if refreshing {
-			renderStoreSkeleton()
+			renderStoreSkeleton(c)
 			if fileDragOver {
-				renderStoreDropOverlay()
+				renderStoreDropOverlay(c)
 			}
 			return
 		}
 
 		view := ctrl.storeView(locale)
 		if strings.TrimSpace(ctrl.storeQuery) == "" && ctrl.storeSource == "" && selectedCat == "" {
-			renderStoreHero(ctrl, locale, installingID, onSelectTab)
+			renderStoreHero(c, ctrl, locale, installingID, onSelectTab)
 		}
-		renderStoreCategoryTabs(ctrl, selectedCat, locale, view)
+		renderStoreCategoryTabs(c, ctrl, selectedCat, locale, view)
 
 		list := view.cards
 		if selectedCat != "" {
@@ -379,32 +282,28 @@ func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
 		}
 
 		if len(list) == 0 {
-			renderStoreEmptyState(ctrl, selectedCat, locale)
+			renderStoreEmptyState(c, ctrl, selectedCat, locale)
 			if fileDragOver {
-				renderStoreDropOverlay()
+				renderStoreDropOverlay(c)
 			}
 			return
 		}
 
 		// Rank numbers only make sense while the list is ordered by downloads.
 		ranked := ctrl.storeSort != storeSortName && strings.TrimSpace(ctrl.storeQuery) == ""
-		renderStoreList(ctrl, list, ranked, locale, installingID, onSelectTab)
+		renderStoreList(c, ctrl, list, ranked, locale, installingID, onSelectTab)
 
 		if fileDragOver {
-			renderStoreDropOverlay()
+			renderStoreDropOverlay(c)
 		}
 	})
-	body.OnFileDrop(func(dropped []string) {
-		ctrl.storeFileDragOver = false
-		if len(dropped) > 0 {
-			ctrl.handleStoreDroppedFiles(dropped)
-		}
-		bui.Invalidate()
-	})
+	if dropped := body.DroppedFiles(); len(dropped) > 0 {
+		ctrl.handleStoreDroppedFiles(dropped)
+	}
 }
 
 func renderStoreCategoryTabs(
-
+	c *ui.Context,
 	ctrl *Controller,
 	selected plugins.Category,
 	locale string,
@@ -438,51 +337,56 @@ func renderStoreCategoryTabs(
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	ui.Column().Key("app-store-cat-bar").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Children(func() {
-		ui.Row().Key("app-store-cat-tabs").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space4), s.Wrap(true), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+	ui.Column(c.Key("app-store-cat-bar")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+		ui.Row(c.Key("app-store-cat-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).Wrap().AlignItems(ui.Center).Children(func() {
 			for _, t := range tabs {
 				tab := t
 				active := selected == tab.cat
 				btnID := "app-store-cat-" + tab.key
-				btn := ui.ButtonBase().Key(btnID).
-					Style(s.Height(theme.HeightControl), s.Padding(0, theme.Space12, 0, theme.Space12), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.NoShrink(true)).Label(tab.label)
+				btn := ui.ButtonBase(c.Key(btnID)).
+					Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
+					AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
+					Label(tab.label).Shrink(0)
+				hovered := btn.Hovered()
+				pressed := btn.Pressed()
 				if glassShell {
-					bui.GlassControlSurface(btn, false, false, active)
-				} else if active {
-					btn.Style(s.Background(pal.Selected))
-				} else {
-					btn.Style(s.Hover(s.Background(pal.Hover)), s.Pressed(s.Background(pal.Selected)))
+					bui.GlassControlSurface(btn, hovered, pressed, active)
+				} else if active || pressed {
+					btn.Background(pal.Selected)
+				} else if hovered {
+					btn.Background(pal.Hover)
 				}
-				bui.TactileCard(btn, false, false, active, false)
+				bui.TactileCard(btn, hovered, pressed, active, false)
 				btn.Children(func() {
 					lblColor := pal.TextSecondary
-					if active {
+					if active || hovered || pressed {
 						lblColor = pal.Text
 					}
-					ui.Text(tab.label).
-						Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
-							theme.WeightControl)), s.TextColor(lblColor), s.SingleLine(true))
+					ui.Text(c, tab.label).
+						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+						FontWeight(theme.WeightControl).TextColor(lblColor).SingleLine()
 					if n := countOf(tab.cat); n > 0 {
-						ui.Text(strconv.Itoa(n)).Style(s.Font("monospace"), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Placeholder), s.SingleLine(true))
+						ui.Text(c, strconv.Itoa(n)).Font("monospace").
+							FontSize(theme.FontMeta).FixedLineHeight(theme.LineBody).
+							TextColor(pal.Placeholder).SingleLine()
 					}
 				})
-				btn.OnClick(func() {
+				bui.Probe(btn, btnID)
+				if btn.Clicked() {
 					ctrl.setStoreCategory(tab.cat)
-					bui.Invalidate()
-				})
+				}
 			}
 		})
 	})
 }
 
 func storeCardActionButton(
-
+	c *ui.Context,
 	id, label string,
 	style bui.ActionButtonStyle,
 	leadingDot, disabled, busy bool,
 ) ui.Element {
-	return bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+	return bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:          id,
 		Label:       label,
 		Style:       style,
@@ -497,12 +401,11 @@ func storeCardActionButton(
 }
 
 func (ctrl *Controller) storeUpdateState(
-
+	c *ui.Context,
 	entry plugins.StoreAppEntry,
 	installed plugins.InstalledApp,
 	isInstalled bool,
 ) (updating, done bool, progress float32, startedAt time.Time) {
-	c := ui.Current()
 	if ctrl.storeWasUpdating == nil {
 		ctrl.storeWasUpdating = make(map[string]bool)
 	}
@@ -518,13 +421,13 @@ func (ctrl *Controller) storeUpdateState(
 	}
 	if ctrl.storeWasUpdating[entry.ID] {
 		delete(ctrl.storeWasUpdating, entry.ID)
-		if isInstalled && !hasUpdate {
+		if !testing.Testing() && isInstalled && !hasUpdate {
 			ctrl.storeUpdateDoneAt[entry.ID] = c.Now()
 		}
 	}
 	if doneAt, ok := ctrl.storeUpdateDoneAt[entry.ID]; ok {
-		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(doneAt); rem > 0 {
-			bui.ScheduleInvalidate(rem)
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(doneAt); rem > 0 && !testing.Testing() {
+			c.After(rem)
 			return false, true, 1, doneAt
 		}
 		delete(ctrl.storeUpdateDoneAt, entry.ID)
@@ -533,9 +436,9 @@ func (ctrl *Controller) storeUpdateState(
 }
 
 func (ctrl *Controller) storeBatchUpdateState(
+	c *ui.Context,
 	updatableCount int,
 ) (updating, done bool, progress float32, completed, total int, startedAt time.Time) {
-	c := ui.Current()
 	prog, doneCnt, totalCnt, start, active := ctrl.sup.BatchUpdateProgress()
 	if active {
 		ctrl.storeBatchWasUpdating = true
@@ -544,13 +447,13 @@ func (ctrl *Controller) storeBatchUpdateState(
 	}
 	if ctrl.storeBatchWasUpdating {
 		ctrl.storeBatchWasUpdating = false
-		if updatableCount == 0 {
+		if !testing.Testing() && updatableCount == 0 {
 			ctrl.storeBatchDoneAt = c.Now()
 		}
 	}
 	if !ctrl.storeBatchDoneAt.IsZero() {
-		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(ctrl.storeBatchDoneAt); rem > 0 {
-			bui.ScheduleInvalidate(rem)
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(ctrl.storeBatchDoneAt); rem > 0 && !testing.Testing() {
+			c.After(rem)
 			return false, true, 1, 0, 0, ctrl.storeBatchDoneAt
 		}
 		ctrl.storeBatchDoneAt = time.Time{}
@@ -559,6 +462,7 @@ func (ctrl *Controller) storeBatchUpdateState(
 }
 
 func renderStoreCardAction(
+	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
 	busy, hasSettings bool,
@@ -568,11 +472,11 @@ func renderStoreCardAction(
 	pal := theme.Ocean()
 	entry := card.entry
 	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
-	updating, done, prog, startedAt := ctrl.storeUpdateState(entry, card.installed, card.isInstalled)
+	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
 	if hasUpdate || updating || done {
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)
 		disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
-		upBtn := bui.UpdateActionButton(bui.UpdateActionOptions{
+		upBtn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
 			ID:          "app-store-update-" + entry.ID,
 			Label:       theme.Tr("更新", "Update"),
 			DoneLabel:   theme.Tr("已更新", "Done"),
@@ -586,36 +490,38 @@ func renderStoreCardAction(
 			MinWidth:    theme.StoreCardActionWidth,
 			PaddingX:    theme.Space8,
 		})
-		upBtn.OnClick(func() {
-			if !updating && !done && !disabled {
-				ctrl.closeStoreMenus()
-				ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
-				bui.Invalidate()
-			}
-		})
-		return false, false
+		actionHovered = upBtn.Hovered()
+		if upBtn.Clicked() && !updating && !done && !disabled {
+			actionHandled = true
+			ctrl.closeStoreMenus()
+			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
+		}
+		return actionHandled, actionHovered
 	}
 	if card.isInstalled && hasSettings {
-		openBtn := storeCardActionButton("app-store-open-"+entry.ID, theme.Tr("打开", "Open"), bui.ButtonSecondary, false, busy, busy)
-		openBtn.OnClick(func() {
-			if !busy {
-				ctrl.closeStoreMenus()
-				if onSelectTab != nil {
-					onSelectTab(modals.TabPluginPrefix + entry.ID)
-				} else {
-					ctrl.openStoreReadme(entry, card.installed)
-					bui.Invalidate()
-				}
+		openBtn := storeCardActionButton(c, "app-store-open-"+entry.ID, theme.Tr("打开", "Open"), bui.ButtonSecondary, false, busy, busy)
+		actionHovered = openBtn.Hovered()
+		if openBtn.Clicked() && !busy {
+			actionHandled = true
+			ctrl.closeStoreMenus()
+			if onSelectTab != nil {
+				onSelectTab(modals.TabPluginPrefix + entry.ID)
+			} else {
+				ctrl.openStoreReadme(entry, card.installed)
+				c.Invalidate()
 			}
-		})
-		return false, false
+		}
+		return actionHandled, actionHovered
 	}
 	if card.isInstalled {
-		ui.Row().Key("app-store-installed-"+entry.ID).
-			Style(s.MinWidth(theme.StoreCardActionWidth), s.Height(theme.HeightCompact), s.Padding(0, theme.Space6, 0, theme.Space6), s.Gap(theme.Space4), s.Radius(theme.RadiusMD), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			icons.Draw(icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.TextSecondary))
-			ui.Text(theme.Tr("已安装", "Installed")).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
-				theme.WeightControl)), s.TextColor(pal.TextSecondary), s.SingleLine(true))
+		ui.Row(c.Key("app-store-installed-" + entry.ID)).
+			MinWidth(theme.StoreCardActionWidth).Height(theme.HeightCompact).
+			PaddingX(theme.Space6).Gap(theme.Space4).Radius(theme.RadiusMD).
+			Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
+			icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.TextSecondary))
+			ui.Text(c, theme.Tr("已安装", "Installed")).FontSize(theme.FontSmall).
+				FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).
+				TextColor(pal.TextSecondary).SingleLine()
 		})
 		return false, false
 	}
@@ -625,27 +531,26 @@ func renderStoreCardAction(
 		label = theme.Tr("安装中", "Installing")
 	}
 	disabled := installingID != "" && !busy
-	btn := storeCardActionButton("app-store-install-"+entry.ID, label, bui.ButtonAccentOutline, false, disabled, busy)
-	btn.OnClick(func() {
-		if !busy && !disabled {
-			ctrl.closeStoreMenus()
-			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
-			bui.Invalidate()
-		}
-	})
-	return false, false
+	btn := storeCardActionButton(c, "app-store-install-"+entry.ID, label, bui.ButtonAccentOutline, false, disabled, busy)
+	actionHovered = btn.Hovered()
+	if btn.Clicked() && !busy && !disabled {
+		actionHandled = true
+		ctrl.closeStoreMenus()
+		ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
+	}
+	return actionHandled, actionHovered
 }
 
-func renderStoreSource(author, source string, fadeBG s.Color) {
+func renderStoreSource(c *ui.Context, author, source string, fadeBG ui.Color) {
 	pal := theme.Ocean()
 	if source == storeSourceOfficial {
-		bui.SemanticTag(bui.TagOptions{
+		bui.SemanticTag(c, bui.TagOptions{
 			Label:   theme.Tr("Block 官方", "Block Official"),
 			Tone:    bui.TagAccent,
 			Pill:    true,
 			Compact: true,
-			Leading: func(fg s.Color) {
-				DrawDuoSpec(plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(fg))
+			Leading: func(fg ui.Color) {
+				DrawDuoSpec(c, plugins.AppStoreIconSpec(), theme.IconMicro, pal.DuoIconColors(fg))
 			},
 		})
 		return
@@ -655,34 +560,30 @@ func renderStoreSource(author, source string, fadeBG s.Color) {
 	if !hasAuthor && !hasCommunity {
 		return
 	}
-	ui.Row().Style(s.MinWidth(0), s.Shrink(1), s.Height(theme.KeycapHeight), s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
+	ui.Row(c).MinWidth(0).Shrink(1).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 		if hasAuthor {
-			renderStoreAuthor(author, fadeBG)
+			renderStoreAuthor(c, author, fadeBG)
 		}
 		if hasCommunity {
-			renderStoreUnreviewed()
+			renderStoreUnreviewed(c)
 		}
 	})
 }
 
-func renderStoreUnreviewed() {
-	bui.CommunityBadge(true)
+func renderStoreUnreviewed(c *ui.Context) {
+	bui.CommunityBadge(c, true)
 }
 
-func renderStoreAuthor(author string, bg s.Color) {
+func renderStoreAuthor(c *ui.Context, author string, bg ui.Color) {
 	pal := theme.Ocean()
 	if theme.GlassShellEnabled() {
-		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		label := ui.Text(author).Style(s.MinWidth(0), s.Shrink(1), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"))
-		bui.Tooltip(label, author)
+		label := ui.Text(c, author).MinWidth(0).Shrink(1).FontSize(theme.FontMeta).
+			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+		bui.Tooltip(c, label, author)
 		return
 	}
-	var fullWidth float32
-	if lay := ui.ShapeText(author, s.FontSize(theme.FontMeta), 0); lay != nil {
-		fullWidth = lay.Width
-	}
-	// TODO(mygo 1.0): .MaxWidth(fullWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	wrapper := ui.Box().Style(s.MinWidth(0), s.MaxWidth(fullWidth), s.Shrink(1), s.Overflow(s.Clip))
+	fullWidth, _ := c.MeasureText(0, ui.Span{Text: author, Size: theme.FontMeta})
+	wrapper := ui.Box(c).MinWidth(0).MaxWidth(fullWidth).Shrink(1).Clip()
 	wrapper.DrawOver(func(p *ui.Painter, bounds ui.Rect) {
 		if bounds.W >= fullWidth {
 			return
@@ -691,11 +592,10 @@ func renderStoreAuthor(author string, bg s.Color) {
 		fade := ui.Rect{X: bounds.X + bounds.W - width, Y: bounds.Y, W: width, H: bounds.H}
 		p.FillGradient(fade, ui.LinearGradient{From: bg.Alpha(0), To: bg, Angle: 90}, 0)
 	}).Children(func() {
-		// TODO(mygo 1.0): .Width(fullWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(author).Style(s.Width(fullWidth), s.NoShrink(true), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true))
+		ui.Text(c, author).Width(fullWidth).Shrink(0).FontSize(theme.FontMeta).
+			FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
 	})
-	bui.Tooltip(wrapper, author)
+	bui.Tooltip(c, wrapper, author)
 }
 
 func storeAppIsBeta(entry plugins.StoreAppEntry, installed plugins.InstalledApp, isInstalled bool) bool {

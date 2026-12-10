@@ -176,8 +176,7 @@ func (s *Session) mediaExpandedState(src string) (thisExpanded bool, anyLightbox
 	return false, true
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func writeRasterImageToClipboard(svc appUi.Services, raw []byte) bool {
+func writeRasterImageToClipboard(svc ui.Services, raw []byte) bool {
 	if len(raw) == 0 {
 		return false
 	}
@@ -195,8 +194,7 @@ func writeRasterImageToClipboard(svc appUi.Services, raw []byte) bool {
 	return false
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (s *Session) copyLocalMedia(svc appUi.Services, src string, isVideo bool) bool {
+func (s *Session) copyLocalMedia(svc ui.Services, src string, isVideo bool) bool {
 	if s == nil {
 		return false
 	}
@@ -259,8 +257,7 @@ func (s *Session) copyLocalMedia(svc appUi.Services, src string, isVideo bool) b
 	return false
 }
 
-func (s *Session) renderMediaLightbox() {
-	c := ui.Current()
+func (s *Session) renderMediaLightbox(c *ui.Context) {
 	if s == nil || s.previewMedia != nil || !s.lightbox.Open {
 		return
 	}
@@ -289,7 +286,6 @@ func (s *Session) renderMediaLightbox() {
 		s.resolveImageSource(active.src)
 	}
 	items := make([]appUi.LightboxItem, len(entries))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, entry := range entries {
 		name := entry.alt
 		if name == "" {
@@ -384,7 +380,7 @@ func (s *Session) renderMediaLightbox() {
 	cb := appUi.LightboxCallbacks{
 		OnClose: func() {
 			s.PauseAllVideos()
-			appUi.Invalidate()
+			c.Invalidate()
 		},
 		OnSelect: func(idx int) {
 			if prevIdx != idx {
@@ -397,7 +393,7 @@ func (s *Session) renderMediaLightbox() {
 				}
 				s.videoPlayRequested[entries[idx].src] = true
 			}
-			appUi.Invalidate()
+			c.Invalidate()
 		},
 		OnRequestLoad: func(idx int) {
 			if idx < 0 || idx >= len(entries) || !entries[idx].isVideo {
@@ -410,24 +406,24 @@ func (s *Session) renderMediaLightbox() {
 			}
 			s.videoPlayRequested[src] = true
 			s.resolveVideoPlayerFor(src, true)
-			appUi.Invalidate()
+			c.Invalidate()
 		},
 		OnCopy: func(idx int) bool {
 			if idx < 0 || idx >= len(entries) {
 				return false
 			}
-			return s.copyLocalMedia(appUi.ServicesFrom(c), entries[idx].src, entries[idx].isVideo)
+			return s.copyLocalMedia(c.Services(), entries[idx].src, entries[idx].isVideo)
 		},
 		OnOpenURL: func(idx int) {
 			if idx < 0 || idx >= len(entries) {
 				return
 			}
 			s.PauseAllVideos()
-			s.openBlockLink(appUi.ServicesFrom(c), entries[idx].src)
+			s.openBlockLink(c.Services(), entries[idx].src)
 		},
 	}
 
 	appUi.WithMenuScale(1, func() {
-		appUi.RenderLightbox("editor-media-lightbox", &s.lightbox, items, cb)
+		appUi.RenderLightbox(c, "editor-media-lightbox", &s.lightbox, items, cb)
 	})
 }

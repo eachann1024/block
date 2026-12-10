@@ -52,10 +52,7 @@ func (s *Session) IsScrollingRecently(now time.Time) bool {
 // IsScrollingForHover reports whether the document is actively scrolling or just scrolled,
 // suppressing transient block/table hover chrome, link span mounting, and backdrop path churn.
 func (s *Session) IsScrollingForHover(now time.Time) bool {
-	if appUi.IsScrollingForHover(ui.Element{}) {
-		return true
-	}
-	if s.edgeScrollInit && math.Abs(float64(s.bodyScrollState().Y()-s.edgeLastScrollY)) > scrollDetectEpsilon {
+	if s.edgeScrollInit && math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon {
 		return true
 	}
 	return !s.hoverScrollQuietAt.IsZero() && now.Before(s.hoverScrollQuietAt)
@@ -69,18 +66,16 @@ func (s *Session) needsRootPointer() bool {
 	if s.typingHidePending || s.handlesSuppressedByPointer() {
 		return true
 	}
-	return s.edgeScrollInit && math.Abs(float64(s.bodyScrollState().Y()-s.edgeLastScrollY)) > scrollDetectEpsilon
+	return s.edgeScrollInit && math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon
 }
 
-func (s *Session) animatedEdgeInsets(root ui.Element, ptrX, ptrY float32, ptrOver bool) (float32, float32) {
-	c := ui.Current()
+func (s *Session) animatedEdgeInsets(c *ui.Context, root ui.Element, ptrX, ptrY float32, ptrOver bool) (float32, float32) {
 	now := c.Now()
-	scrollY := s.bodyScrollState().Y()
 	if !s.edgeScrollInit {
 		s.edgeScrollInit = true
-		s.edgeLastScrollY = scrollY
-	} else if math.Abs(float64(scrollY-s.edgeLastScrollY)) > scrollDetectEpsilon {
-		s.edgeLastScrollY = scrollY
+		s.edgeLastScrollY = s.bodyScroll.Y
+	} else if math.Abs(float64(s.bodyScroll.Y-s.edgeLastScrollY)) > scrollDetectEpsilon {
+		s.edgeLastScrollY = s.bodyScroll.Y
 		s.edgeScrollQuietAt = now.Add(edgeScrollSuppressWindow)
 		s.hoverScrollQuietAt = now.Add(hoverScrollSuppressWindow)
 		s.scrollHideHandles = true
@@ -91,7 +86,7 @@ func (s *Session) animatedEdgeInsets(root ui.Element, ptrX, ptrY float32, ptrOve
 	}
 	if !s.hoverScrollQuietAt.IsZero() {
 		if rem := s.hoverScrollQuietAt.Sub(now); rem > 0 {
-			appUi.ScheduleInvalidate(rem + 5*time.Millisecond)
+			c.After(rem + 5*time.Millisecond)
 		} else {
 			s.hoverScrollQuietAt = time.Time{}
 		}

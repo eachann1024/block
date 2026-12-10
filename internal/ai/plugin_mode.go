@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -21,13 +22,14 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
 	maxLocalFileBytes      = 48 * 1024
 	maxLocalLineScanBytes  = 4 * 1024 * 1024
+	defaultLocalDirEntries = 200
+	maxLocalDirEntries     = 500
 	defaultShellTimeoutSec = 30
 	maxShellTimeoutSec     = 120
 	maxShellOutputBytes    = 32 * 1024
@@ -54,7 +56,7 @@ type PluginCardState struct {
 type PluginToolBridge interface {
 	PluginToolSpecs() []PluginToolSpec
 	CallPluginTool(name string, rawArgs json.RawMessage) (string, bool)
-	PluginSystemPrompt(locale string, withLocalTools, directTools bool) string
+	PluginSystemPrompt(locale string, withLocalTools bool) string
 	EnsureLocalMCPPromptContext(locale string) string
 	OpenPluginSettings(pluginID string)
 	PluginCardState(pluginID string) PluginCardState
@@ -229,6 +231,14 @@ func localUnsandboxedToolDefinitions() []any {
 			},
 			"required": []string{"path"},
 		}),
+		fn("listLocalDir", "无沙箱列出本机任意目录的文件与子目录（支持 ~ 展开），默认最多返回 200 项，标注类型与大小。", map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"path":       map[string]any{"type": "string", "description": "本机目录路径（支持绝对路径或 ~ 开头路径）"},
+				"maxEntries": map[string]any{"type": "integer", "description": "最多返回的目录项数量（默认 200，上限 500）"},
+			},
+			"required": []string{"path"},
+		}),
 		fn("runShell", "无沙箱执行本机 Shell 命令（macOS/Linux 使用 zsh/sh，Windows 使用 PowerShell），默认 30 秒超时（上限 120 秒），返回 exitCode、合并输出（最多 32KB）与 timedOut。", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -267,7 +277,7 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 		return "", err
 	}
 	if info.IsDir() {
-		return "", errors.New(theme.Tr("目标路径是目录，请用 runShell 列出目录内容", "Path is a directory; list it with runShell instead"))
+		return "", errors.New(theme.Tr("目标路径是目录，请使用 listLocalDir", "Path is a directory; use listLocalDir instead"))
 	}
 
 	f, err := os.Open(path)
@@ -367,6 +377,74 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 		n--
 	}
 	return s[:n]
+}
+
+func executeListLocalDir(ctx context.Context, args map[string]any) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	rawPath, _ := args["path"].(string)
+	path := expandHomePath(rawPath)
+	if path == "" {
+		return "", errors.New(theme.Tr("请提供目录路径", "Directory path is required"))
+	}
+	maxEntries, hasMax, err := parseOptionalPositiveInt(args, "maxEntries")
+	if err != nil {
+		return "", errors.New(theme.Tr("maxEntries 必须是正整数", "maxEntries must be a positive integer"))
+	}
+	if !hasMax || maxEntries <= 0 {
+		maxEntries = defaultLocalDirEntries
+	}
+	if maxEntries > maxLocalDirEntries {
+		maxEntries = maxLocalDirEntries
+	}
+
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return "", err
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		di, dj := entries[i].IsDir(), entries[j].IsDir()
+		if di != dj {
+			return di
+		}
+		return entries[i].Name() < entries[j].Name()
+	})
+
+	total := len(entries)
+	hasMore := total > maxEntries
+	if hasMore {
+		entries = entries[:maxEntries]
+	}
+
+	items := make([]map[string]any, 0, len(entries))
+	for _, ent := range entries {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		kind := "file"
+		if ent.IsDir() {
+			kind = "dir"
+		} else if ent.Type()&os.ModeSymlink != 0 {
+			kind = "symlink"
+		}
+		item := map[string]any{
+			"name": ent.Name(),
+			"type": kind,
+		}
+		if kind != "dir" {
+			if info, infoErr := ent.Info(); infoErr == nil {
+				item["size"] = info.Size()
+			}
+		}
+		items = append(items, item)
+	}
+	return marshalJSON(map[string]any{
+		"path":    path,
+		"entries": items,
+		"total":   total,
+		"hasMore": hasMore,
+	}), nil
 }
 
 type limitedShellBuffer struct {
@@ -532,21 +610,21 @@ func parsePluginInstallCard(rawJSON string, bridge PluginToolBridge) *model.Plug
 	return card
 }
 
-func (c *Controller) renderPluginEmptyState(pal theme.Palette, fullscreen bool, minH float32) {
+func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, fullscreen bool, minH float32) {
 	c.mu.RLock()
 	centered := c.emptyCentered
 	c.mu.RUnlock()
 
-	colAttrs := []style.Attr{style.Width(style.Fill), style.Align(style.Center)}
+	col := ui.Column(cUI.Key("ai-plugin-empty-state")).FillWidth().AlignItems(ui.Center)
 	if centered {
-		colAttrs = append(colAttrs, style.Justify(style.End), style.Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16))
+		col.Justify(ui.End).Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)
 	} else {
-		colAttrs = append(colAttrs, style.Justify(style.Center), style.Padding(theme.Space24, theme.Space16))
+		col.Center().Padding(theme.Space24, theme.Space16)
 	}
 	if minH > 0 {
-		colAttrs = append(colAttrs, style.MinHeight(minH))
+		col.MinHeight(minH)
 	}
-	col := ui.Column().Key("ai-plugin-empty-state").Style(colAttrs...)
+	bui.Probe(col, "ai-plugin-empty-state")
 
 	ideas := []string{
 		theme.Tr("暖色护眼主题皮肤", "Warm eye-care theme"),
@@ -561,40 +639,72 @@ func (c *Controller) renderPluginEmptyState(pal theme.Palette, fullscreen bool, 
 	glassShell := theme.GlassShellEnabled()
 
 	col.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(colWidth), style.Align(style.Center), style.Gap(theme.Space10)).Children(func() {
-			ui.Box().
-				Style(style.Width(theme.SettingsRowHeight), style.Height(theme.SettingsRowHeight), style.Radius(theme.RadiusXL), style.Background(pal.Shell), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Align(style.Center), style.Justify(style.Center)).
+		ui.Column(cUI).FillWidth().MaxWidth(colWidth).AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
+			ui.Box(cUI).
+				Size(theme.SettingsRowHeight, theme.SettingsRowHeight).
+				Radius(theme.RadiusXL).
+				Background(pal.Shell).
+				Border(1, pal.Hairline).
+				Center().
 				Children(func() {
-					icons.Draw(icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
+					icons.Draw(cUI, icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
 				})
 
-			ui.Text(theme.Tr("创建插件", "Create Plugin")).
-				Style(style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(
-					theme.WeightTitle)), style.TextColor(pal.Text), style.TextAlign(style.Center))
+			ui.Text(cUI, theme.Tr("创建插件", "Create Plugin")).
+				FontSize(theme.FontHeading).
+				FixedLineHeight(theme.LineHeading).
+				FontWeight(theme.WeightTitle).
+				TextColor(pal.Text).
+				TextAlign(ui.Center)
 
-			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.EmptyActionWidth), style.Gap(theme.Space6), style.Margin(theme.Space8, 0, 0, 0)).Children(func() {
+			ui.Column(cUI).FillWidth().MaxWidth(theme.EmptyActionWidth).Gap(theme.Space6).Margin(theme.Space8, 0, 0, 0).Children(func() {
 				for idx, idea := range ideas {
 					ideaText := idea
 					btnID := fmt.Sprintf("ai-plugin-idea-%d", idx)
-					btn := ui.ButtonBase().Key(btnID).
-						Style(style.Width(style.Fill), style.MinHeight(theme.HeightControl), style.Padding(theme.Space6, theme.Space12), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
+					btn := ui.ButtonBase(cUI.Key(btnID)).
+						FillWidth().
+						MinHeight(theme.HeightControl).
+						Padding(theme.Space6, theme.Space12).
+						Gap(theme.Space8).
+						AlignItems(ui.Center).
+						Justify(ui.SpaceBetween).
+						Radius(theme.RadiusMD).
+						Cursor(ui.CursorPointer).
 						Label(ideaText)
+					hovered := btn.Hovered()
+					pressed := btn.Pressed()
 					if glassShell {
-						bui.GlassControlSurface(btn, false, false, false)
+						bui.GlassControlSurface(btn, hovered, pressed, false)
 					} else {
-						bui.AnimateSurfaceColors(btn, pal.Paper, pal.Hairline, true)
-						btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
+						bg := pal.Paper
+						if pressed {
+							bg = pal.Selected
+						} else if hovered {
+							bg = pal.Hover
+						}
+						bui.AnimateSurfaceColors(btn, bg, pal.Hairline, true)
 					}
-					bui.TactileCard(btn, false, false, false, false)
+					bui.TactileCard(btn, hovered, pressed, false, false)
+					bui.Probe(btn, btnID)
 					btn.Children(func() {
-						icons.DrawAnimated(icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), false).Style(style.Shrink(0))
-						ui.Text(ideaText).
-							Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-						icons.DrawAnimated(icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(false), false).Style(style.Shrink(0))
+						iconTint := pal.TextSecondary
+						if hovered || pressed {
+							iconTint = pal.Accent
+						}
+						icons.DrawAnimated(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(iconTint), hovered || pressed).Shrink(0)
+						ui.Text(cUI, ideaText).
+							FontSize(theme.FontBody).
+							FixedLineHeight(theme.LineBody).
+							TextColor(pal.Text).
+							Grow(1).
+							MinWidth(0).
+							SingleLine().
+							Ellipsis("…")
+						icons.DrawAnimated(cUI, icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(hovered || pressed), hovered || pressed).Shrink(0)
 					})
-					btn.OnClick(func() {
+					if btn.Clicked() {
 						c.prefillPluginIdea(ideaText)
-					})
+					}
 				}
 			})
 		})

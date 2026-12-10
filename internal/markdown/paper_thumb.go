@@ -1,14 +1,12 @@
 package markdown
 
 import (
-	"image"
 	"math"
 	"sync"
 
 	"block/internal/model"
 	"block/internal/theme"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,28 +26,7 @@ var (
 	themeThumbCache          = make(map[themeThumbCacheKey]themeThumbCacheEntry)
 	themeThumbPrewarmMu      sync.Mutex
 	themeThumbPrewarmRunning bool
-	offscreenRenderHookMu    sync.RWMutex
-	offscreenRenderHook      func(func())
 )
-
-// SetOffscreenRenderHook registers a UI-thread dispatcher for offscreen ui.Render
-// calls so background preview/thumbnail goroutines never race with active windows.
-func SetOffscreenRenderHook(fn func(func())) {
-	offscreenRenderHookMu.Lock()
-	offscreenRenderHook = fn
-	offscreenRenderHookMu.Unlock()
-}
-
-func runOffscreenRender(fn func()) {
-	offscreenRenderHookMu.RLock()
-	hook := offscreenRenderHook
-	offscreenRenderHookMu.RUnlock()
-	if hook != nil {
-		hook(fn)
-		return
-	}
-	fn()
-}
 
 const themeThumbScale = float32(2)
 
@@ -65,16 +42,13 @@ func makeThemeThumbKey(t model.ExportTheme, w, h float32, epoch uint64) themeThu
 func renderThemeThumbEntry(t model.ExportTheme, w, h float32) (themeThumbCacheEntry, bool) {
 	wPx := max(int(math.Ceil(float64(w))), 1)
 	hPx := max(int(math.Ceil(float64(h))), 1)
-	var rgba *image.RGBA
-	runOffscreenRender(func() {
-		rgba = ui.Render(func() {
-			ui.Box().Style(style.Width(float32(wPx)), style.Height(float32(hPx))).Draw(func(tp *ui.Painter, _ ui.Rect) {
-				// Render full-bleed into the offscreen cache and clip at blit time so
-				// rounded corners never bake the offscreen surface's white background.
-				paintThemeThumbUncached(tp, ui.Rect{W: w, H: h}, t, 0)
-			})
-		}, wPx, hPx, themeThumbScale)
-	})
+	rgba := ui.Render(func(c *ui.Context) {
+		ui.Box(c).Size(float32(wPx), float32(hPx)).Draw(func(tp *ui.Painter, _ ui.Rect) {
+			// Render full-bleed into the offscreen cache and clip at blit time so
+			// rounded corners never bake the offscreen surface's white background.
+			paintThemeThumbUncached(tp, ui.Rect{W: w, H: h}, t, 0)
+		})
+	}, wPx, hPx, themeThumbScale)
 	if rgba == nil || rgba.Bounds().Empty() {
 		return themeThumbCacheEntry{}, false
 	}
@@ -197,7 +171,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			}
 			card := ui.Rect{X: r.X + 12, Y: r.Y + 11, W: r.W - 22, H: r.H - 16}
 			cx, cy := card.X+card.W*0.5, card.Y+card.H*0.5
-			p.Transform(ui.Rotation(-2).Around(cx, cy), func() {
+			p.Transform(ui.Rotation(-2), cx, cy, func() {
 				p.Shadow(card, 2, 0, 2, 4, 0, rgbaHex(0x5a3c0a, 0.18))
 				p.Fill(card, spec.InnerCanvas, 2)
 				paintThumbText(p, "手写便签", fontKai, 13, 400, card.X+8, card.Y+8, spec.Title)
@@ -232,18 +206,18 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			}
 
 		case model.ExportThemePoster:
-			f := exportFont{Family: fontSans, Size: 24, Weight: 900, LineHeight: 1.05}
-			lay := shapeRichTextWith([]ui.Span{
-				{Text: "大", Style: style.Of(style.Font(fontSans), style.FontSize(24), style.FontWeight(900), style.TextColor(spec.Title))},
-				{Text: "字", Style: style.Of(style.Font(fontSans), style.FontSize(24), style.FontWeight(900), style.TextColor(spec.Canvas), style.Background(spec.Accent), style.Padding(1, 3))},
+			f := ui.Font{Family: fontSans, Size: 24, Weight: 900, LineHeight: 1.05}
+			lay := ui.ShapeRichTextWith([]ui.Span{
+				{Text: "大", Font: fontSans, Size: 24, Weight: 900, Color: spec.Title},
+				{Text: "字", Font: fontSans, Size: 24, Weight: 900, Color: spec.Canvas, Background: spec.Accent, PaddingX: 3, PaddingY: 1},
 			}, f, ui.TextShape{Width: r.W - 16})
-			paintTextLayout(p, lay, r.X+10, r.Y+8, spec.Title)
+			p.TextLayout(lay, r.X+10, r.Y+8, spec.Title)
 			// Mini barcode at bottom-left.
 			for i, w := range []float32{2, 1, 2.5, 1, 1.5, 2} {
 				p.Fill(ui.Rect{X: r.X + 10 + float32(i)*4.5, Y: r.Y + r.H - 12, W: w, H: 6}, spec.Title, 0)
 			}
 			ox, oy := r.X+r.W-8, r.Y+10
-			p.Transform(ui.Rotation(90).Around(ox, oy), func() {
+			p.Transform(ui.Rotation(90), ox, oy, func() {
 				paintThumbText(p, "2026", fontMono, 8, 500, ox, oy, spec.Secondary)
 			})
 
@@ -269,7 +243,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			for _, cr := range []ui.Rect{c1, c2} {
 				p.Shadow(cr, 6, 0, 2, 6, 0, rgbaHex(0x1e325a, 0.08))
 				p.Fill(cr, spec.InnerCanvas, 6)
-				p.Border(cr, rgbHex(0xe4e8ef), 1, 6)
+				p.Stroke(cr, rgbHex(0xe4e8ef), 6, 1)
 			}
 			p.Fill(ui.Rect{X: c1.X + 7, Y: c1.Y + 4, W: 16, H: 5}, rgbHex(0xeaf0f8), 2.5)
 			paintThumbText(p, "Mist", fontSerif, 10.5, 600, c1.X+7, c1.Y+10, spec.Title)
@@ -279,8 +253,8 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 
 		case model.ExportThemeInk:
 			// 双线金框
-			p.Border(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, rgbaHex(0xc8a66a, 0.6), 0.8, 0)
-			p.Border(ui.Rect{X: r.X + 7, Y: r.Y + 7, W: r.W - 14, H: r.H - 14}, rgbaHex(0xc8a66a, 0.3), 0.5, 0)
+			p.Stroke(ui.Rect{X: r.X + 4, Y: r.Y + 4, W: r.W - 8, H: r.H - 8}, rgbaHex(0xc8a66a, 0.6), 0, 0.8)
+			p.Stroke(ui.Rect{X: r.X + 7, Y: r.Y + 7, W: r.W - 14, H: r.H - 14}, rgbaHex(0xc8a66a, 0.3), 0, 0.5)
 			paintThumbCentered(p, "墨 金", fontSerif, 13, 400, r.X+8, r.Y+18, r.W-16, spec.Title)
 			// 标题下金色细线+菱形
 			cx := r.X + r.W*0.5
@@ -290,7 +264,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.FillPath(dm, spec.Accent)
 			// 右上朱红小印章
 			sr := ui.Rect{X: r.X + r.W - 22, Y: r.Y + 12, W: 11, H: 11}
-			p.Border(sr, rgbHex(0xc04632), 1, 1.5)
+			p.Stroke(sr, rgbHex(0xc04632), 1.5, 1)
 			paintThumbCentered(p, "墨", fontSerif, 7, 700, sr.X, sr.Y+1.5, sr.W, rgbHex(0xd0533e))
 
 		case model.ExportThemeKraft:
@@ -302,7 +276,7 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				p.Line(r.X, y, r.X+r.W, y, 1, grid)
 			}
 			frame := ui.Rect{X: r.X + 5, Y: r.Y + 5, W: r.W - 10, H: r.H - 10}
-			p.Border(frame, spec.Accent2, 1, 4)
+			p.Stroke(frame, spec.Accent2, 4, 1)
 			// 右侧书签丝带
 			rx := r.X + r.W - 20
 			rib := (&ui.Path{}).MoveTo(rx, r.Y+5).LineTo(rx+8, r.Y+5).LineTo(rx+8, r.Y+24).LineTo(rx+4, r.Y+20).LineTo(rx, r.Y+24).Close()
@@ -334,12 +308,12 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			// Mini HUD corners
 			p.Line(r.X+5, r.Y+5, r.X+11, r.Y+5, 1.2, spec.Accent2)
 			p.Line(r.X+5, r.Y+5, r.X+5, r.Y+11, 1.2, spec.Accent2)
-			f := exportFont{Family: fontSans, Size: 15, Weight: 800, LineHeight: 1.2}
-			lay := shapeRichTextWith([]ui.Span{
-				{Text: "夜 ", Style: style.Of(style.Font(fontSans), style.FontSize(15), style.FontWeight(800), style.TextColor(spec.Title), ui.TextShadow(0, 0, 6, spec.Accent.Alpha(0.5)))},
-				{Text: "NEON", Style: style.Of(style.Font(fontSans), style.FontSize(15), style.FontWeight(800), style.TextColor(spec.Accent), ui.TextShadow(0, 0, 8, spec.Accent.Alpha(0.8)))},
+			f := ui.Font{Family: fontSans, Size: 15, Weight: 800, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{
+				{Text: "夜 ", Font: fontSans, Size: 15, Weight: 800, Color: spec.Title, Shadow: ui.NewTextShadow(0, 0, 6, spec.Accent.Alpha(0.5))},
+				{Text: "NEON", Font: fontSans, Size: 15, Weight: 800, Color: spec.Accent, Shadow: ui.NewTextShadow(0, 0, 8, spec.Accent.Alpha(0.8))},
 			}, f, ui.TextShape{Width: r.W - 20})
-			paintTextLayout(p, lay, r.X+10, r.Y+14, spec.Title)
+			p.TextLayout(lay, r.X+10, r.Y+14, spec.Title)
 			paintThumbText(p, "— SIGNAL —", fontMono, 7.5, 500, r.X+10, r.Y+r.H-16, spec.Secondary)
 
 		case model.ExportThemeFilm:
@@ -370,11 +344,12 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 			p.Fill(card, spec.InnerCanvas, 8)
 			paintCrescentMoon(p, r.X+r.W-14, r.Y+6, 0.55, 0.9, spec.Accent)
 			paintThumbText(p, "夜读", fontSerif, 12.5, 600, card.X+9, card.Y+5, spec.Title)
-			f := exportFont{Family: fontSerif, Size: 8.5, Italic: true, LineHeight: 1.2}
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: "quiet page", Style: style.Of(style.Font(fontSerif), style.FontSize(8.5), style.Italic(true), style.TextColor(rgbHex(0xf6e3bf)), style.Background(rgbaHex(0xe8a642, 0.28)), style.Radius(2), style.Padding(0, 3)),
+			f := ui.Font{Family: fontSerif, Size: 8.5, Italic: true, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: "quiet page", Font: fontSerif, Size: 8.5, Italic: true,
+				Color: rgbHex(0xf6e3bf), Background: rgbaHex(0xe8a642, 0.28), Radius: 2, PaddingX: 3,
 			}}, f, ui.TextShape{Width: card.W - 14})
-			paintTextLayout(p, lay, card.X+9, card.Y+23, spec.Text)
+			p.TextLayout(lay, card.X+9, card.Y+23, spec.Text)
 
 		case model.ExportThemeTerminal:
 			scan := rgbaHex(0x7ee787, 0.07)
@@ -393,15 +368,15 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 				p.Fill(ui.Rect{X: frame.X, Y: frame.Y + frame.H - 8, W: frame.W, H: 8}, rgbHex(0x0d2410), 0)
 				p.Fill(ui.Rect{X: frame.X, Y: frame.Y + frame.H - 8, W: 18, H: 8}, rgbHex(0x7ee787), 0)
 			})
-			p.Border(frame, rgbHex(0x3f8a47), 1, 4)
-			f := exportFont{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: "$ cat", Style: style.Of(style.Font(fontMono), style.FontSize(10), style.FontWeight(600),
-					ui.TextShadow(0, 0, 5, rgbaHex(0x7ee787, 0.55))),
+			p.Stroke(frame, rgbHex(0x3f8a47), 4, 1)
+			f := ui.Font{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: "$ cat", Font: fontMono, Size: 10, Weight: 600,
+				Shadow: ui.NewTextShadow(0, 0, 5, rgbaHex(0x7ee787, 0.55)),
 			}}, f, ui.TextShape{Width: frame.W - 16})
 			lw, lh := lay.Size()
 			tx, ty := frame.X+7, frame.Y+14
-			paintTextLayout(p, lay, tx, ty, spec.Accent)
+			p.TextLayout(lay, tx, ty, spec.Accent)
 			p.Fill(ui.Rect{X: tx + lw + 2, Y: ty + 1, W: 5, H: lh - 2}, spec.Accent, 0)
 
 		default: // Mono
@@ -413,14 +388,14 @@ func paintThemeThumbUncached(p *ui.Painter, r ui.Rect, t model.ExportTheme, radi
 	})
 }
 
-func paintThumbText(p *ui.Painter, s, fam string, size float32, weight int, x, y float32, col style.Color) {
-	f := exportFont{Family: fam, Size: size, Weight: weight, LineHeight: 1.2}
-	lay := shapeRichTextWith([]ui.Span{{Text: s, Style: style.Of(style.Font(fam), style.FontSize(size), style.FontWeight(style.Weight(weight)))}}, f, ui.TextShape{Width: 200})
-	paintTextLayout(p, lay, x, y, col)
+func paintThumbText(p *ui.Painter, s, fam string, size float32, weight int, x, y float32, col ui.Color) {
+	f := ui.Font{Family: fam, Size: size, Weight: weight, LineHeight: 1.2}
+	lay := ui.ShapeRichTextWith([]ui.Span{{Text: s, Font: fam, Size: size, Weight: weight}}, f, ui.TextShape{Width: 200})
+	p.TextLayout(lay, x, y, col)
 }
 
-func paintThumbCentered(p *ui.Painter, s, fam string, size float32, weight int, x, y, w float32, col style.Color) {
-	f := exportFont{Family: fam, Size: size, Weight: weight, LineHeight: 1.2}
-	lay := shapeRichTextWith([]ui.Span{{Text: s, Style: style.Of(style.Font(fam), style.FontSize(size), style.FontWeight(style.Weight(weight)))}}, f, ui.TextShape{Width: w, Align: style.Center})
-	paintTextLayout(p, lay, x, y, col)
+func paintThumbCentered(p *ui.Painter, s, fam string, size float32, weight int, x, y, w float32, col ui.Color) {
+	f := ui.Font{Family: fam, Size: size, Weight: weight, LineHeight: 1.2}
+	lay := ui.ShapeRichTextWith([]ui.Span{{Text: s, Font: fam, Size: size, Weight: weight}}, f, ui.TextShape{Width: w, Align: ui.Center})
+	p.TextLayout(lay, x, y, col)
 }

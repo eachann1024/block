@@ -580,24 +580,10 @@ func (c *Controller) backendEnabledModelCountLocked(kind model.BackendKind) (ena
 // SetProviderModelEnabled toggles visibility of one model under an API provider
 // without invalidating or re-fetching the provider's cached model list.
 func (c *Controller) SetProviderModelEnabled(provID, modelID string, enabled bool) error {
-	return c.SetProviderModelsEnabled(provID, []string{modelID}, enabled)
-}
-
-// SetProviderModelsEnabled updates visibility for a batch of models under an
-// API provider under a single lock and config save.
-func (c *Controller) SetProviderModelsEnabled(provID string, modelIDs []string, enabled bool) error {
 	provID = strings.TrimSpace(provID)
-	if provID == "" || len(modelIDs) == 0 {
-		return nil
-	}
-	pures := make([]string, 0, len(modelIDs))
-	for _, id := range modelIDs {
-		_, pure := splitProviderModelRef(strings.TrimSpace(id))
-		if pure = strings.TrimSpace(pure); pure != "" {
-			pures = append(pures, pure)
-		}
-	}
-	if len(pures) == 0 {
+	_, pure := splitProviderModelRef(strings.TrimSpace(modelID))
+	pure = strings.TrimSpace(pure)
+	if provID == "" || pure == "" {
 		return nil
 	}
 	c.mu.Lock()
@@ -623,13 +609,11 @@ func (c *Controller) SetProviderModelsEnabled(provID string, modelIDs []string, 
 		}
 	}
 	prof := cfg.Providers[provID]
-	for _, pure := range pures {
-		if enabled {
-			prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
-		} else {
-			prof.HiddenModels = addUniqueModelID(prof.HiddenModels, pure)
-			prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
-		}
+	if enabled {
+		prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
+	} else {
+		prof.HiddenModels = addUniqueModelID(prof.HiddenModels, pure)
+		prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
 	}
 	cfg.Providers[provID] = prof
 	if err := c.saveProviderConfigLocked(cfg); err != nil {
@@ -693,22 +677,8 @@ func (c *Controller) SetProviderModelPinned(provID, modelID string, pinned bool)
 
 // SetBackendModelEnabled toggles visibility of one model under a local CLI agent.
 func (c *Controller) SetBackendModelEnabled(kind model.BackendKind, modelValue string, enabled bool) error {
-	return c.SetBackendModelsEnabled(kind, []string{modelValue}, enabled)
-}
-
-// SetBackendModelsEnabled updates visibility for a batch of models under a
-// local CLI agent under a single lock and config save.
-func (c *Controller) SetBackendModelsEnabled(kind model.BackendKind, modelValues []string, enabled bool) error {
-	if kind == "" || kind == model.BackendBuiltin || len(modelValues) == 0 {
-		return nil
-	}
-	vals := make([]string, 0, len(modelValues))
-	for _, v := range modelValues {
-		if v = strings.TrimSpace(v); v != "" {
-			vals = append(vals, v)
-		}
-	}
-	if len(vals) == 0 {
+	modelValue = strings.TrimSpace(modelValue)
+	if kind == "" || kind == model.BackendBuiltin || modelValue == "" {
 		return nil
 	}
 	c.mu.Lock()
@@ -717,13 +687,11 @@ func (c *Controller) SetBackendModelsEnabled(kind model.BackendKind, modelValues
 		cfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
 	}
 	opt := cfg.Adapters[string(kind)]
-	for _, modelValue := range vals {
-		if enabled {
-			opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
-		} else {
-			opt.HiddenModels = addUniqueModelID(opt.HiddenModels, modelValue)
-			opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
-		}
+	if enabled {
+		opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
+	} else {
+		opt.HiddenModels = addUniqueModelID(opt.HiddenModels, modelValue)
+		opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
 	}
 	cfg.Adapters[string(kind)] = opt
 	if err := c.writeJSONFile("ai-backends.json", cfg); err != nil {

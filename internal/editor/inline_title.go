@@ -8,7 +8,6 @@ import (
 
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -58,22 +57,22 @@ func sanitizeInlineTitle(raw string) string {
 	return strings.TrimRight(b.String(), " ")
 }
 
-func (s *Session) inlineTitleStyle() style.Attr {
+func (s *Session) inlineTitleFont() ui.Font {
 	fontSize := s.scale(theme.FontDisplay)
 	lineH := s.scale(theme.LineDisplay)
-	return style.Of(
-		style.Font(resolvedEditorFont()),
-		style.FontSize(fontSize),
-		style.FontWeight(style.Weight(theme.WeightTitle)),
-		style.LineHeight(lineH/fontSize),
-	)
+	return ui.Font{
+		Family:     resolvedEditorFont(),
+		Size:       fontSize,
+		Weight:     theme.WeightTitle,
+		LineHeight: lineH / fontSize,
+	}
 }
 
 func (s *Session) inlineTitleOnLastVisualLine(text string, caret int) (bool, float32) {
 	if s.inlineTitleInputRect.W <= 0 || text == "" {
 		return true, s.inlineTitleInputRect.X
 	}
-	lay := appUi.ShapeTextLayout(text, s.inlineTitleStyle(), max(s.inlineTitleInputRect.W, 1))
+	lay := ui.ShapeText(text, s.inlineTitleFont(), max(s.inlineTitleInputRect.W, 1))
 	line, count, cx := caretLine(lay, text, clampInt(caret, 0, utf8.RuneCountInString(text)))
 	return count <= 1 || line >= count-1, s.inlineTitleInputRect.X + cx
 }
@@ -83,7 +82,7 @@ func (s *Session) inlineTitleCaretOffsetAtX(text string, winX float32) int {
 	if n == 0 || s.inlineTitleInputRect.W <= 0 {
 		return n
 	}
-	lay := appUi.ShapeTextLayout(text, s.inlineTitleStyle(), max(s.inlineTitleInputRect.W, 1))
+	lay := ui.ShapeText(text, s.inlineTitleFont(), max(s.inlineTitleInputRect.W, 1))
 	lines := lay.Lines()
 	if len(lines) == 0 {
 		return n
@@ -166,8 +165,10 @@ func (s *Session) FocusInlineTitle(selectAll bool) {
 	s.tableActiveBlock = 0
 	s.navCarry = false
 	s.closeTransientOverlays()
-	bs := s.bodyScrollState()
-	bs.ScrollTo(bs.X(), 0)
+	s.bodyScroll.Y = 0
+	if s.bodyScroll.Scrolling() {
+		s.bodyScroll.ScrollTo(s.bodyScroll.X, 0, ui.Animation{})
+	}
 }
 
 // FocusInlineTitleAtX moves keyboard focus into the last visual line of the inline title near winX.
@@ -195,6 +196,7 @@ func (s *Session) CancelInlineTitleEdit() {
 	s.inlineTitlePendingPaste = ""
 	s.inlineTitleSkipBlurOnce = false
 	s.inlineTitleComposing = false
+	s.inlineTitleHandle.CancelFocus()
 }
 
 // CommitInlineTitle commits the current inline title draft through InlineTitleCallbacks.Commit.
@@ -203,12 +205,11 @@ func (s *Session) CommitInlineTitle() error {
 }
 
 // InlineTitleFocused reports whether the inline note title input currently holds keyboard focus.
-func (s *Session) InlineTitleFocused() bool {
-	c := ui.Current()
+func (s *Session) InlineTitleFocused(c *ui.Context) bool {
 	if s == nil || c == nil {
 		return false
 	}
-	return s.inlineTitleHandle.Focused()
+	return s.inlineTitleHandle.Focused(c)
 }
 
 // InlineTitleFocusEntered reports whether the inline note title freshly gained focus on the current frame.
@@ -279,6 +280,7 @@ func (s *Session) focusBodyFromTitle(useColumn bool, winX float32) {
 		return
 	}
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
+		s.inlineTitleHandle.CancelFocus()
 		return
 	}
 	first := s.stepVisibleBlock(-1, 1)
@@ -313,13 +315,12 @@ func (s *Session) updateInlineTitleScrolledPast() {
 	}
 	const hysteresis float32 = 4
 	next := s.inlineTitleScrolledPast
-	scrollY := s.bodyScrollState().Y()
 	if !next {
-		if scrollY >= threshold+hysteresis {
+		if s.bodyScroll.Y >= threshold+hysteresis {
 			next = true
 		}
 	} else {
-		if scrollY <= threshold-hysteresis {
+		if s.bodyScroll.Y <= threshold-hysteresis {
 			next = false
 		}
 	}
@@ -328,7 +329,7 @@ func (s *Session) updateInlineTitleScrolledPast() {
 	}
 }
 
-func (s *Session) renderInlineTitle(readOnly bool) {
+func (s *Session) renderInlineTitle(c *ui.Context, readOnly bool) {
 	if !s.canShowInlineTitle() {
 		s.inlineTitleInputRect = ui.Rect{}
 		s.inlineTitleRect = ui.Rect{}
@@ -343,8 +344,10 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 	s.updateInlineTitleScrolledPast()
 
 	pal := theme.Ocean()
-	wrap := ui.Column().Key("editor-inline-title-wrap").
-		Style(style.Width(style.Fill), style.MaxWidth(s.outerFlowWidth()), style.Padding(0, s.rightContentInset(), s.scale(theme.Space20), s.leftContentGutter()))
+	wrap := ui.Column(c.Key("editor-inline-title-wrap")).
+		FillWidth().
+		MaxWidth(s.outerFlowWidth()).
+		Padding(0, s.rightContentInset(), s.scale(theme.Space20), s.leftContentGutter())
 	if wb := wrap.Bounds(); wb.H > 0 {
 		s.inlineTitleRect = wb
 		s.inlineTitleHeight = wb.H
@@ -355,18 +358,27 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 	})
 
 	wrap.Children(func() {
-		draftSig := ui.NewSignal(s.inlineTitleDraft)
-		in := ui.TextAreaBase(draftSig).
+		in := ui.TextAreaBase(c.Key("editor-inline-title"), &s.inlineTitleDraft).
+			Bind(&s.inlineTitleHandle).
+			FillWidth().
+			MinWidth(0).
 			Lines(1, 6).
-			Placeholder(theme.Tr("输入标题…", "Note title…")).
-			ReadOnly(readOnly)
-		in.Key("editor-inline-title").
-			Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 0, theme.Space6, 0), style.PlaceholderColor(pal.Placeholder), style.Font(resolvedEditorFont()), style.FontSize(s.scale(theme.FontDisplay)), style.FixedLineHeight(s.scale(theme.LineDisplay)), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2)).
+			Padding(0, 0, theme.Space6, 0).
 			Label(theme.Tr("笔记标题", "Note title")).
-			FocusRing(false)
-		s.inlineTitleHandle = in.Element
-		appUi.AutoHideScrollbars(in.Element)
-		appUi.InputEditMenu(in.Element)
+			Placeholder(theme.Tr("输入标题…", "Note title…")).
+			PlaceholderColor(pal.Placeholder).
+			Font(resolvedEditorFont()).
+			FontSize(s.scale(theme.FontDisplay)).
+			FixedLineHeight(s.scale(theme.LineDisplay)).
+			FontWeight(theme.WeightTitle).
+			TextColor(pal.Text).
+			CaretColor(pal.Accent).
+			CaretWidth(2).
+			FocusRing(false).
+			ReadOnly(readOnly)
+		appUi.AutoHideScrollbars(c, in)
+		appUi.InputEditMenu(in)
+		appUi.Probe(in, "editor-inline-title")
 
 		if ib := in.Bounds(); ib.W > 0 {
 			s.inlineTitleInputRect = ib
@@ -383,7 +395,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 					return false
 				}
 				s.inlineTitlePendingPaste = sanitizeInlineTitle(text)
-				appUi.Invalidate()
 				return true
 			})
 			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
@@ -399,7 +410,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 						s.inlineTitleSkipBlurOnce = true
 						s.focusBodyFromTitle(false, 0)
 					}
-					appUi.Invalidate()
 					return true
 				}
 				if k.Mods == 0 && k.Key == ui.KeyTab {
@@ -411,7 +421,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 						s.inlineTitleSkipBlurOnce = true
 						s.focusBodyFromTitle(false, 0)
 					}
-					appUi.Invalidate()
 					return true
 				}
 				if k.Mods == 0 && k.Key == ui.KeyDown {
@@ -426,7 +435,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 								s.inlineTitleSkipBlurOnce = true
 								s.focusBodyFromTitle(true, caretX)
 							}
-							appUi.Invalidate()
 							return true
 						}
 					}
@@ -443,7 +451,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 							s.inlineTitleSkipBlurOnce = true
 							s.focusBodyFromTitle(false, 0)
 						}
-						appUi.Invalidate()
 						return true
 					}
 					return false
@@ -453,17 +460,16 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 					k.SetText(s.inlineTitleDraft)
 					s.inlineTitleSkipBlurOnce = true
 					s.focusBodyFromTitle(false, 0)
-					appUi.Invalidate()
 					return true
 				}
 				return false
 			}))
 
 			if s.inlineTitleFocusPending {
-				in.Focus()
 				if s.inlineTitleSelectAll {
-					in.SetTextSelection(0, utf8.RuneCountInString(s.inlineTitleDraft))
+					s.inlineTitleHandle.SelectAll(c)
 				} else {
+					s.inlineTitleHandle.Focus(c)
 					off := utf8.RuneCountInString(s.inlineTitleDraft)
 					if s.inlineTitleFocusAtX {
 						off = s.inlineTitleCaretOffsetAtX(s.inlineTitleDraft, s.inlineTitleFocusX)
@@ -481,13 +487,10 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 			composing := in.Composing()
 			s.inlineTitleComposing = composing
 
-			in.OnChange(func() {
-				s.inlineTitleDraft = draftSig.Peek()
-				if in.Composing() {
-					return
-				}
+			if in.Changed() && !composing {
 				if cleaned := sanitizeInlineTitle(s.inlineTitleDraft); cleaned != s.inlineTitleDraft {
 					s.inlineTitleDraft = cleaned
+					c.Invalidate()
 				}
 				s.inlineTitleEditing = true
 				s.inlineTitleSkipBlurOnce = false
@@ -500,36 +503,25 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 				} else {
 					s.inlineTitleErr = ""
 				}
-				appUi.Invalidate()
-			})
+			}
 
-			in.OnSubmit(func() {
-				s.inlineTitleDraft = draftSig.Peek()
+			if in.Submitted() {
 				if err := s.commitInlineTitleInternal(false); err == nil {
 					s.inlineTitleSkipBlurOnce = true
 					s.focusBodyFromTitle(false, 0)
 				}
-				appUi.Invalidate()
-			})
+				c.Invalidate()
+			}
 
-			in.OnFocusLeave(func() {
+			if in.FocusLeft() {
 				s.inlineTitleComposing = false
 				if s.inlineTitleSkipBlurOnce {
 					s.inlineTitleSkipBlurOnce = false
 				} else if s.inlineTitleEditing {
 					_ = s.commitInlineTitleInternal(true)
-					appUi.Invalidate()
+					c.Invalidate()
 				}
-			})
-			in.OnHover(func(h bool) {
-				if appUi.IsScrollingForHover(ui.Element{}) {
-					return
-				}
-				if s.inlineTitleHovered != h {
-					s.inlineTitleHovered = h
-					in.Repaint()
-				}
-			})
+			}
 		} else {
 			s.inlineTitleFocusPending = false
 			s.inlineTitleSelectAll = false
@@ -537,10 +529,10 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 			s.inlineTitleFocusX = 0
 			s.inlineTitlePendingPaste = ""
 			s.inlineTitleComposing = false
-			s.inlineTitleHovered = false
 		}
 
 		focused := !readOnly && in.Focused()
+		hovered := !readOnly && in.Hovered()
 		s.inlineTitleFocusEntered = focused && !s.inlineTitleWasFocused
 		s.inlineTitleWasFocused = focused
 		if focused {
@@ -549,7 +541,7 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 		hasErr := !readOnly && s.inlineTitleErr != ""
 		in.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			s.inlineTitleInputRect = r
-			var lineCol style.Color
+			var lineCol ui.Color
 			var lineH float32
 			switch {
 			case hasErr:
@@ -558,7 +550,7 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 			case focused:
 				lineCol = pal.Accent.Alpha(0.45)
 				lineH = 1
-			case !readOnly && s.inlineTitleHovered:
+			case hovered:
 				lineCol = pal.Hairline
 				lineH = 1
 			default:
@@ -568,13 +560,24 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 		})
 
 		if hasErr {
-			ui.Row().Key("editor-inline-title-error").
-				Style(style.Width(style.Fill), style.Margin(theme.Space6, 0, 0, 0), style.Padding(theme.Space6, theme.Space10), style.Gap(theme.Space8), style.Align(style.Center), style.Background(pal.DangerSurface), style.BorderWidth(1), style.BorderColor(pal.Danger.Alpha(0.35)), style.Radius(theme.RadiusSM)).
+			ui.Row(c.Key("editor-inline-title-error")).
+				FillWidth().
+				Margin(theme.Space6, 0, 0, 0).
+				Padding(theme.Space6, theme.Space10).
+				Gap(theme.Space8).
+				AlignItems(ui.Center).
+				Background(pal.DangerSurface).
+				Border(1, pal.Danger.Alpha(0.35)).
+				Radius(theme.RadiusSM).
 				Children(func() {
-					ui.Text(s.inlineTitleErr).
-						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger), style.Grow(1), style.MinWidth(0))
+					ui.Text(c, s.inlineTitleErr).
+						FontSize(theme.FontSmall).
+						FixedLineHeight(theme.LineSmall).
+						TextColor(pal.Danger).
+						Grow(1).
+						MinWidth(0)
 					shrinkZero := float32(0)
-					revertBtn := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
+					revertBtn := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
 						ID:          "editor-inline-title-revert",
 						Label:       theme.Tr("恢复原名", "Revert"),
 						Style:       appUi.ButtonGhost,
@@ -584,10 +587,10 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 						Shrink:      &shrinkZero,
 						CompactText: true,
 					}).KeepFocus()
-					revertBtn.OnClick(func() {
+					if revertBtn.Clicked() {
 						s.CancelInlineTitleEdit()
-						appUi.Invalidate()
-					})
+						c.Invalidate()
+					}
 				})
 		}
 	})

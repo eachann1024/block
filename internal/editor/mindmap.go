@@ -141,52 +141,49 @@ func (s *Session) clearOtherMindMapFocus(keepID model.BlockID) {
 }
 
 // HasMindMapFocus reports whether any live MindMap block currently owns keyboard focus.
-func (s *Session) HasMindMapFocus() bool {
-	c := ui.Current()
+func (s *Session) HasMindMapFocus(c *ui.Context) bool {
 	return c != nil && s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.HasFocus()
+		return st.HasFocus(c)
 	})
 }
 
 // HasMindMapEscapeOwner reports whether any live MindMap block currently owns Escape
 // (inline node editing, IME composition, find/link inputs, popovers, drag/box-select,
 // multi-selection, outline zoom, or fullscreen overlay).
-func (s *Session) HasMindMapEscapeOwner() bool {
+func (s *Session) HasMindMapEscapeOwner(c *ui.Context) bool {
 	return s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.HasEscapeOwner()
+		return st.HasEscapeOwner(c)
 	})
 }
 
 // HasMindMapZoomOwner reports whether any live MindMap block currently owns canvas zoom shortcuts.
-func (s *Session) HasMindMapZoomOwner() bool {
+func (s *Session) HasMindMapZoomOwner(c *ui.Context) bool {
 	return s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.HasZoomOwner()
+		return st.HasZoomOwner(c)
 	})
 }
 
 // HasMindMapFindActive reports whether any live MindMap block has its in-canvas
 // Find bar open and currently owns focus (or fullscreen).
-func (s *Session) HasMindMapFindActive() bool {
+func (s *Session) HasMindMapFindActive(c *ui.Context) bool {
 	return s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.HasFindActive()
+		return st.HasFindActive(c)
 	})
 }
 
 // CapturesMindMapShortcut reports whether any focused live MindMap block handles
 // the given keyboard shortcut in its current view and state.
-func (s *Session) CapturesMindMapShortcut(mods ui.Modifiers, key ui.Key) bool {
-	c := ui.Current()
+func (s *Session) CapturesMindMapShortcut(c *ui.Context, mods ui.Modifiers, key ui.Key) bool {
 	return c != nil && s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.CapturesShortcut(mods, key)
+		return st.CapturesShortcut(c, mods, key)
 	})
 }
 
 // HasMindMapCanvasFocus reports whether a MindMap canvas (not one of its text
 // fields) currently holds keyboard focus.
-func (s *Session) HasMindMapCanvasFocus() bool {
-	c := ui.Current()
+func (s *Session) HasMindMapCanvasFocus(c *ui.Context) bool {
 	return c != nil && s.hasMindMapStateMatching(func(st *mindmap.BlockState) bool {
-		return st.HasCanvasFocus()
+		return st.HasCanvasFocus(c)
 	})
 }
 
@@ -225,8 +222,7 @@ func (s *Session) CloseMindMapFullscreen() {
 	}
 	for id, st := range s.mindMapStates {
 		if st != nil && st.IsFullscreenOverlayActive() {
-			// TODO(mygo 1.0): mindMapCallbacks reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			st.ExitFullscreen(s.mindMapCallbacks(id, s.readOnly))
+			st.ExitFullscreen(s.mindMapCallbacks(nil, id, s.readOnly))
 		}
 	}
 }
@@ -240,8 +236,7 @@ func (s *Session) dismissMindMapTransient() bool {
 		if b.Kind != model.BlockCode || codepreview.CanonicalLanguage(b.Language) != "mindmap" {
 			continue
 		}
-		// TODO(mygo 1.0): mindMapCallbacks reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		if st := s.mindMapStates[b.ID]; st != nil && st.DismissTransient(s.mindMapCallbacks(b.ID, s.readOnly)) {
+		if st := s.mindMapStates[b.ID]; st != nil && st.DismissTransient(s.mindMapCallbacks(nil, b.ID, s.readOnly)) {
 			return true
 		}
 	}
@@ -252,12 +247,11 @@ func (s *Session) dismissMindMapTransient() bool {
 // a MindMap block is open in fullscreen or currently active in Map view.
 // mode: 0 = fit, 2 = 100%, >0 = zoom in, <0 = zoom out.
 func (s *Session) HandleMindMapZoom(mode int) bool {
-	// TODO(mygo 1.0): HandleMindMapZoomContext reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	return s.HandleMindMapZoomContext(mode)
+	return s.HandleMindMapZoomContext(nil, mode)
 }
 
 // HandleMindMapZoomContext routes zoom shortcuts using live focus context when available.
-func (s *Session) HandleMindMapZoomContext(mode int) bool {
+func (s *Session) HandleMindMapZoomContext(c *ui.Context, mode int) bool {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return false
 	}
@@ -275,7 +269,7 @@ func (s *Session) HandleMindMapZoomContext(mode int) bool {
 			target = st
 			break
 		}
-		if st.HasZoomOwner() {
+		if st.HasZoomOwner(c) {
 			target = st
 		}
 	}
@@ -298,11 +292,10 @@ func (s *Session) HandleMindMapZoomContext(mode int) bool {
 // OpenMindMapFind opens the in-canvas find bar when a MindMap block is open in
 // fullscreen or currently holds focus.
 func (s *Session) OpenMindMapFind() bool {
-	// TODO(mygo 1.0): openMindMapFind reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	return s.openMindMapFind()
+	return s.openMindMapFind(nil)
 }
 
-func (s *Session) openMindMapFind() bool {
+func (s *Session) openMindMapFind(c *ui.Context) bool {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return false
 	}
@@ -320,7 +313,7 @@ func (s *Session) openMindMapFind() bool {
 			target = st
 			break
 		}
-		if st.HasFindOwner() {
+		if st.HasFindOwner(c) {
 			target = st
 		}
 	}
@@ -331,8 +324,7 @@ func (s *Session) openMindMapFind() bool {
 	return true
 }
 
-func (s *Session) mindMapCallbacks(blockID model.BlockID, readOnly bool) mindmap.Callbacks {
-	c := ui.Current()
+func (s *Session) mindMapCallbacks(c *ui.Context, blockID model.BlockID, readOnly bool) mindmap.Callbacks {
 	return mindmap.Callbacks{
 		ReadOnly: readOnly,
 		OnChange: func(newMarkdown string) {
@@ -370,7 +362,7 @@ func (s *Session) mindMapCallbacks(blockID model.BlockID, readOnly bool) mindmap
 		CanRedo: s.CanRedo,
 		OnOpenLink: func(target string) {
 			if c != nil {
-				s.openBlockLink(appUi.ServicesFrom(c), target)
+				s.openBlockLink(c.Services(), target)
 			}
 		},
 		OnCheckLinkStatus: func(target string) mindmap.LinkStatus {
@@ -639,7 +631,7 @@ func readFileBounded(path string, maxBytes int64) ([]byte, error) {
 	return data, nil
 }
 
-func (s *Session) renderMindMapCodeBlock(idx int, b *model.Block, isFocused, _ bool, readOnly bool) {
+func (s *Session) renderMindMapCodeBlock(c *ui.Context, idx int, b *model.Block, isFocused, _ bool, readOnly bool) {
 	st := s.mindMapState(b.ID)
 	st.SetEditorBounds(s.editorRect)
 	if isFocused && s.focusPending && !s.needsDetachedSelectionFocus() {
@@ -650,23 +642,22 @@ func (s *Session) renderMindMapCodeBlock(idx int, b *model.Block, isFocused, _ b
 	}
 	cfg := s.effectiveMindMapConfig()
 	id := fmt.Sprintf("block-%d", b.ID)
-	cb := s.mindMapCallbacks(b.ID, readOnly)
+	cb := s.mindMapCallbacks(c, b.ID, readOnly)
 	cb.OnHostNavKey = func(key ui.Key, mods ui.Modifiers) bool {
-		// TODO(mygo 1.0): outlinePanelCapturesNav reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-		if !s.outlinePanelCapturesNav() || !isOutlineNavKey(key, mods) {
+		if !s.outlinePanelCapturesNav(nil) || !isOutlineNavKey(key, mods) {
 			return false
 		}
-		return s.handleOutlinePanelKey(key, mods)
+		return s.handleOutlinePanelKey(c, key, mods)
 	}
 	appUi.WithMenuScale(1, func() {
-		st.RenderInline(id, b.Code, cfg, isFocused, cb)
+		st.RenderInline(c, id, b.Code, cfg, isFocused, cb)
 	})
-	if st.HasTabFocus() {
+	if st.HasTabFocus(c) {
 		s.frameTabChildFocused = true
 	}
 }
 
-func (s *Session) renderMindMapFullscreen(readOnly bool) {
+func (s *Session) renderMindMapFullscreen(c *ui.Context, readOnly bool) {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return
 	}
@@ -683,18 +674,18 @@ func (s *Session) renderMindMapFullscreen(readOnly bool) {
 		}
 		st.SetEditorBounds(s.editorRect)
 		id := fmt.Sprintf("block-%d", b.ID)
-		cb := s.mindMapCallbacks(b.ID, readOnly)
+		cb := s.mindMapCallbacks(c, b.ID, readOnly)
 		appUi.WithMenuScale(1, func() {
-			st.RenderFullscreen(id, b.Code, cfg, cb)
+			st.RenderFullscreen(c, id, b.Code, cfg, cb)
 		})
-		if st.HasTabFocus() {
+		if st.HasTabFocus(c) {
 			s.frameTabChildFocused = true
 		}
 		return
 	}
 }
 
-func (s *Session) renderMindMapTutorialOverlay(readOnly bool) {
+func (s *Session) renderMindMapTutorialOverlay(c *ui.Context, readOnly bool) {
 	if s == nil || s.doc == nil || len(s.mindMapStates) == 0 {
 		return
 	}
@@ -708,9 +699,9 @@ func (s *Session) renderMindMapTutorialOverlay(readOnly bool) {
 			continue
 		}
 		id := fmt.Sprintf("block-%d", b.ID)
-		cb := s.mindMapCallbacks(b.ID, readOnly)
+		cb := s.mindMapCallbacks(c, b.ID, readOnly)
 		appUi.WithMenuScale(1, func() {
-			st.RenderTutorialOverlay(id, cb)
+			st.RenderTutorialOverlay(c, id, cb)
 		})
 		return
 	}

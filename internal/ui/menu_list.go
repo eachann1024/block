@@ -2,7 +2,6 @@ package ui
 
 import (
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,7 +19,6 @@ func MenuListHeight(rows int, rowH float32) float32 {
 	return float32(rows)*rowH + float32(rows-1)*MenuPx(theme.MenuGap)
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // VirtualMenuListOptions configures VirtualMenuList.
 type VirtualMenuListOptions struct {
 	// ID keys the scroll container.
@@ -52,7 +50,7 @@ const (
 // MenuGap, only the rows in view built once the list is long, the keyboard cursor
 // kept in view, and the Liquid Glass scroll-edge fade. It owns the row pitch, so
 // callers only say how many rows there are and draw each one.
-func VirtualMenuList(opts VirtualMenuListOptions) ui.Element {
+func VirtualMenuList(c *ui.Context, opts VirtualMenuListOptions) ui.Element {
 	rowH := opts.RowHeight
 	if rowH <= 0 {
 		rowH = menuItemHeight()
@@ -61,59 +59,52 @@ func VirtualMenuList(opts VirtualMenuListOptions) ui.Element {
 	pitch := rowH + gap
 	scroll := opts.Scroll
 	if scroll == nil {
-		scroll = ui.NewScrollState()
+		scroll = &ui.ScrollState{}
 	}
 
 	if opts.RevealCursor != nil && *opts.RevealCursor {
 		if opts.Cursor >= 0 && opts.Cursor < opts.Count {
 			top := float32(opts.Cursor) * pitch
-			curY := scroll.Y()
-			if bot := top + rowH; top < curY {
-				scroll.ScrollTo(scroll.X(), top)
-			} else if bot > curY+opts.Height {
-				scroll.ScrollTo(scroll.X(), bot-opts.Height)
+			if bot := top + rowH; top < scroll.Y {
+				scroll.Y = top
+			} else if bot > scroll.Y+opts.Height {
+				scroll.Y = bot - opts.Height
 			}
 		}
 		*opts.RevealCursor = false
 	}
 
-	list := Scroll(scroll).Style(s.Width(s.Fill), s.Height(opts.Height), s.Gap(gap))
 	if opts.ID != "" {
-		list.Key(opts.ID)
+		c.Key(opts.ID)
 	}
+	list := Scroll(c, scroll).FillWidth().Height(opts.Height).Gap(gap)
 	ScrollEdgeFade(list, scroll, opts.Height)
 	list.Children(func() {
 		if opts.Count <= 0 {
 			if opts.EmptyText != "" {
-				ui.Row().Style(s.Width(s.Fill), s.Height(opts.Height), s.Padding(0, MenuPx(theme.Space10), 0, MenuPx(theme.Space10)), s.Align(s.Center)).Children(func() {
-					ui.Text(opts.EmptyText).Style(s.FontSize(MenuPx(theme.FontBody)), s.TextColor(theme.Ocean().MenuMuted))
+				ui.Row(c).FillWidth().Height(opts.Height).PaddingX(MenuPx(theme.Space10)).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, opts.EmptyText).FontSize(MenuPx(theme.FontBody)).TextColor(theme.Ocean().MenuMuted)
 				})
 			}
 			return
 		}
-		if opts.Count <= virtualMenuListThreshold {
-			for i := 0; i < opts.Count; i++ {
-				opts.Row(i)
-			}
-			return
+		start, end := 0, opts.Count
+		if opts.Count > virtualMenuListThreshold {
+			y := max(scroll.Y, 0)
+			start = max(int(y/pitch)-virtualMenuListOverscan, 0)
+			end = min(int((y+opts.Height)/pitch)+1+virtualMenuListOverscan, opts.Count)
 		}
-		type windowKey struct{ start, end int }
-		ui.DynamicOn(func() windowKey {
-			y := max(scroll.Y(), 0)
-			start := max(int(y/pitch)-virtualMenuListOverscan, 0)
-			end := min(int((y+opts.Height)/pitch)+1+virtualMenuListOverscan, opts.Count)
-			return windowKey{start: start, end: end}
-		}, func(w windowKey) {
-			if w.start > 0 {
-				ui.Box().Key("menu-list-spacer-top").Style(s.Width(s.Fill), s.Height(float32(w.start)*pitch-gap), s.NoShrink(true))
-			}
-			for i := w.start; i < w.end; i++ {
-				opts.Row(i)
-			}
-			if w.end < opts.Count {
-				ui.Box().Key("menu-list-spacer-bot").Style(s.Width(s.Fill), s.Height(float32(opts.Count-w.end)*pitch-gap), s.NoShrink(true))
-			}
-		})
+		// A spacer stands in for the rows scrolled out of view; the list's own gap
+		// supplies the one MenuGap between it and the first built row.
+		if start > 0 {
+			ui.Box(c.Key("menu-list-spacer-top")).FillWidth().Height(float32(start)*pitch - gap).Shrink(0)
+		}
+		for i := start; i < end; i++ {
+			opts.Row(i)
+		}
+		if end < opts.Count {
+			ui.Box(c.Key("menu-list-spacer-bot")).FillWidth().Height(float32(opts.Count-end)*pitch - gap).Shrink(0)
+		}
 	})
 	return list
 }

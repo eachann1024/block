@@ -20,7 +20,7 @@
 | 层级 | 模块 | 说明 |
 | --- | --- | --- |
 | 入口 | [plugins/README.md](plugins/README.md) | 模块化插件开发总览 |
-| L0 | [plugins/00-architecture-and-router.md](plugins/00-architecture-and-router.md) | 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由与 5 条避免安装报错的规则 |
+| L0 | [plugins/00-architecture-and-router.md](plugins/00-architecture-and-router.md) | 全景 ASCII 架构图、堆外 3 GiB 与零拷贝流设计、红绿灯能力表、用户意图路由与 5 条零报错铁律 |
 | L1 | [plugins/templates/01-single-file-tool.md](plugins/templates/01-single-file-tool.md) | 零依赖单文件 `main.js`（`/* @block-plugin */`）、同步/`async`、表单、存储与 Toast |
 | L1 | [plugins/templates/02-note-editor-ai.md](plugins/templates/02-note-editor-ai.md) | 笔记读写（`expected_revision` 与脏保护）、选区替换、`host.ai.complete`、保存钩子 |
 | L1 | [plugins/templates/03-file-tree-and-open.md](plugins/templates/03-file-tree-and-open.md) | 文件树识别 `.pdf`/`.docx`、右键菜单、`host.workspace.open_file` 与 `host.system.open_file` |

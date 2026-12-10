@@ -28,14 +28,14 @@
 
 - **零手动开发三通道**：
   1. **本机 MCP**：启动即运行 `127.0.0.1` HTTP MCP（Bearer 鉴权），提供 `get_plugin_guide`（直读同源原文）、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`、`open_plugin_settings`。
-  2. **无 MCP 兜底**：本机 AI 读 `<BlockAppData>/mcp-server.json`（勿打印 token，它能操控本机插件）直调 HTTP MCP，或写入 `<BlockAppData>/apps-dev/<id>/` 由宿主自动接管；网页 AI 兜底输出 `/* @block-plugin */` 或 `=== FILE: ... ===`。
-  3. **简短汇报**：按 `install_dev_plugin` 返回的 `reply_instruction` 汇报（≤150 字、零代码）。
+  2. **无 MCP 兜底**：本机 AI 读 `<BlockAppData>/mcp-server.json`（**严禁打印 token**）直调 HTTP MCP，或写入 `<BlockAppData>/apps-dev/<id>/` 由宿主自动接管；网页 AI 兜底输出 `/* @block-plugin */` 或 `=== FILE: ... ===`。
+  3. **极简汇报**：装完或触发确认后，回复 **≤200 字、每行 ≤50 字、零代码**，带具体插件名（`display_name`）与设置入口。
 - **双轨与启用**：本地轨宽松校验且首装默认启用（敏感权限唤窗 1 键确认）；商店轨严检双语与 0 Emoji。
 
 ## 2. 内存与大文件设计
 
 - **堆外沙盒**：独立堆外内存按需至 **3 GiB**，不拖垮宿主（上限见 API 字典）。
-- **零拷贝流**：大文件不转 Base64 进 JS（免撑爆沙盒）——`file_viewers` 用 `getFileUrl()`，`stages` 用 `create_asset_url()`，后台分片读写。
+- **零拷贝流**：大文件禁 Base64 进 JS——`file_viewers` 用 `getFileUrl()`，`stages` 用 `create_asset_url()`，后台分片读写。
 
 ## 3. 能力边界与红绿灯速查表
 
@@ -66,13 +66,13 @@ AI 原文根地址：`https://docs.block.cooool.top/zh/plugins/`
 | 查 `manifest.json`、16 控件、21 扩展点、`blockView` | 清单与 UI Schema | [manifest-ui](https://docs.block.cooool.top/zh/plugins/reference/manifest-and-ui-schema.md) |
 | MCP 自动装、粘贴安装、排错与上架 | 安装、调试与商店 | [install-store](https://docs.block.cooool.top/zh/plugins/reference/install-debug-and-store.md) |
 
-## 5. 5 条避免安装报错的规则
+## 5. 5 条零报错铁律
 
-1. **零 Git 交付**：走 MCP `install_dev_plugin`、`apps-dev/<id>/`、`/* @block-plugin */` 或 `=== FILE: 路径 ===`；用户多半没有开发工具，不让其装 Git/Go/Node。
-2. **用真 API、不用外链**：未列出的权限/回调/接口会被拒（文件用 `system:fs`，无 `plugin.change`）；CSP 拦截外网 CDN。
+1. **零 Git 交付**：走 MCP `install_dev_plugin`、`apps-dev/<id>/`、`/* @block-plugin */` 或 `=== FILE: 路径 ===`，严禁让用户装 Git/Go/Node。
+2. **用真 API、禁外链**：不编造未核验权限/回调/接口（文件用 `system:fs`，无 `plugin.change`）；WebView 禁外网 CDN。
 3. **交互权限与图标**：剪贴板/弹窗/`open_*`/`reveal`/`trash` 仅在 `action`/`command`/`stage_action` 调用；菜单栏图标必有 `stroke_paths`。
 4. **大文件走流**：`file_viewers` 用 `await getFileUrl()`，`stages` 用 `create_asset_url()`。
-5. **简短汇报**：按 `reply_instruction` 汇报（≤150 字、零代码、写插件名和设置入口）
+5. **极简汇报**：装完回复 ≤200 字（每行 ≤50 字）、零代码、写明插件名与设置入口。
 
 ---
 

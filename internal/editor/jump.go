@@ -11,7 +11,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUI "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,27 +30,9 @@ type editorJump struct {
 
 const maxJumpSettles = 3
 
-func (s *Session) scheduleJumpTimer(c *ui.Context, wait time.Duration, repaintOnly bool) {
-	if s.jumpSettleCancel != nil {
-		s.jumpSettleCancel()
-		s.jumpSettleCancel = nil
-	}
-	if c == nil || wait <= 0 {
-		return
-	}
-	s.jumpSettleCancel = c.After(wait, func() {
-		s.jumpSettleCancel = nil
-		if repaintOnly && s.rootHandle.Valid() {
-			s.rootHandle.Repaint()
-			return
-		}
-		appUI.InvalidateContext(c)
-	})
-}
-
 // settleJump 在跳转滚动停下后确认目标真的落在可视区；不在就重新发起一次滚动。
-func (s *Session) settleJump() {
-	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScrollState().Scrolling() {
+func (s *Session) settleJump(c *ui.Context) {
+	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScroll.Scrolling() {
 		return
 	}
 	var r ui.Rect
@@ -68,7 +49,7 @@ func (s *Session) settleJump() {
 	}
 	s.jump.settles++
 	s.jump.pending = true
-	s.scheduleJumpTimer(ui.Current(), 16*time.Millisecond, false)
+	c.AnimationFrame()
 }
 
 func (s *Session) JumpToSearchHit(hit model.SearchHit) {
@@ -361,12 +342,14 @@ func (s *Session) canvasTopPad() float32 {
 }
 
 func (s *Session) shiftScrollY(delta float32) {
-	bs := s.bodyScrollState()
-	if delta == 0 || bs.Y() <= 0 {
+	if delta == 0 || s.bodyScroll.Y <= 0 {
 		return
 	}
-	nextY := max(bs.Y()+delta, 0)
-	bs.ScrollTo(bs.X(), nextY, ui.Animation{})
+	nextY := max(s.bodyScroll.Y+delta, 0)
+	s.bodyScroll.Y = nextY
+	if s.bodyScroll.Scrolling() {
+		s.bodyScroll.ScrollTo(s.bodyScroll.X, nextY, ui.Animation{})
+	}
 }
 
 func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32) float32 {
@@ -384,7 +367,7 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 		indentW := float32(b.Indent) * s.scale(editorIndentStep)
 		textW = max(flowW-s.leftContentGutter()-s.rightContentInset()-indentW, 80)
 	}
-	var layout *appUI.TextLayout
+	var layout *ui.TextLayout
 	var plain string
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		plain = b.Code
@@ -407,56 +390,28 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 
 // revealJump uses the freshly laid-out row or cell. The scroll containers
 // clamp to their actual extents and reveal horizontally clipped cells too.
-func (s *Session) revealJump(contentTop float32) {
+func (s *Session) revealJump(c *ui.Context, contentTop float32) {
 	// Input can rebuild the view before layout. Keep the anchor in every
 	// pass so layout can apply the one-shot scroll request.
-	// TODO(mygo 1.0): .Top(contentTop - s.jumpTopClearance()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	anchor := ui.Box().Key("jump-anchor").Style(style.Position(style.Absolute), style.Top(contentTop-s.jumpTopClearance()), style.Left(0), style.Right(0), style.Height(theme.Space2)).IgnoreInput(true).AccessHidden(true)
+	anchor := ui.Box(c.Key("jump-anchor")).Absolute().Top(contentTop - s.jumpTopClearance()).Left(0).Right(0).
+		Height(theme.Space2).IgnoreInput(true).AccessHidden(true)
 	if !s.jump.pending {
 		return
 	}
 	s.jump.pending = false
-	// TODO(mygo 1.0): ScrollIntoViewOptions has one Align for both axes in 1.0 (zero: as little as shows it): Inline was left out
 	anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-		Align: style.Start,
-
+		Block:     ui.ScrollStart,
+		Inline:    ui.ScrollNearest,
 		Animation: appUI.JumpScrollAnimation(s.scrollRect.H > 0),
 	})
 }
 
-// jumpHighlightAt computes the live jump-highlight alpha from painter time so
-// the fade-out repaints in Draw/DrawOver via AnimationFrame without rebuilding
-// the entire window at 60Hz.
-func (s *Session) jumpHighlightAt(now time.Time) (alpha float32, fading bool) {
-	if s.jump.block == 0 || s.jump.revision != s.docRev || s.jump.shownAt.IsZero() {
-		return 0, false
-	}
-	fade := appUI.FadeColor.Duration
-	elapsed := now.Sub(s.jump.shownAt)
-	if elapsed < jumpHighlightHold {
-		return 1, false
-	}
-	if elapsed >= jumpHighlightHold+fade {
-		return 0, false
-	}
-	return 1 - float32(elapsed-jumpHighlightHold)/float32(fade), true
-}
-
-func (s *Session) jumpHighlight() float32 {
-	c := ui.Current()
+func (s *Session) jumpHighlight(c *ui.Context) float32 {
 	if s.jump.block == 0 {
-		if s.jumpSettleCancel != nil {
-			s.jumpSettleCancel()
-			s.jumpSettleCancel = nil
-		}
 		return 0
 	}
 	if s.jump.revision != s.docRev {
 		s.jump = editorJump{}
-		if s.jumpSettleCancel != nil {
-			s.jumpSettleCancel()
-			s.jumpSettleCancel = nil
-		}
 		return 0
 	}
 	if s.jump.shownAt.IsZero() {
@@ -465,26 +420,18 @@ func (s *Session) jumpHighlight() float32 {
 	fade := appUI.FadeColor.Duration
 	elapsed := c.Now().Sub(s.jump.shownAt)
 	if elapsed < jumpHighlightHold {
-		s.settleJump()
-		if !s.jump.pending {
-			if s.jump.settles < maxJumpSettles {
-				s.scheduleJumpTimer(c, 64*time.Millisecond, false)
-			} else {
-				// Wake painter once when fade starts; Draw/DrawOver then drives the fade via AnimationFrame.
-				s.scheduleJumpTimer(c, jumpHighlightHold-elapsed, true)
-			}
+		s.settleJump(c)
+		if s.jump.settles < maxJumpSettles {
+			c.AnimationFrame()
+		} else {
+			c.After(jumpHighlightHold - elapsed)
 		}
 		return 1
 	}
 	if elapsed >= jumpHighlightHold+fade {
 		s.jump = editorJump{}
-		if s.jumpSettleCancel != nil {
-			s.jumpSettleCancel()
-			s.jumpSettleCancel = nil
-		}
 		return 0
 	}
-	// Schedule one cleanup invalidation after the fade ends (no 16ms full-tree polling).
-	s.scheduleJumpTimer(c, jumpHighlightHold+fade-elapsed+16*time.Millisecond, false)
+	c.AnimationFrame()
 	return 1 - float32(elapsed-jumpHighlightHold)/float32(fade)
 }

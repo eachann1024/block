@@ -228,7 +228,7 @@ notifyHost("host.action.progress", { done: 3, total: 10, label: "Syncing", chann
 | --- | --- | --- | --- |
 | `system_prompt` | `string` |  | 系统提示词；与 user_prompt trim 后总字节数上限 128 KiB（131072 字节）。 |
 | `user_prompt` | `string` | ✓ | 必填非空白用户提示词；与 system_prompt 合计上限 128 KiB。 |
-| `max_tokens` | `number` |  | 已废弃：宿主忽略该值，不传给模型；为兼容旧插件仍校验 0..16384。新代码不要传。 |
+| `max_tokens` | `number` |  | 校验范围 0..16384，但当前宿主后端未透传给底层模型。 |
 
 返回：`{ text: string; model?: string }`
 

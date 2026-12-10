@@ -12,7 +12,6 @@ import (
 
 	"block/internal/model"
 
-	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -191,29 +190,27 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 		transform = transform.Then(ui.Scaling(scale, scale))
 		scale = 1
 	}
-	var rgba *image.RGBA
-	runOffscreenRender(func() {
-		rgba = ui.Render(func() {
-			ui.Box().Style(mygostyle.Width(float32(width)), mygostyle.Height(float32(height))).Draw(func(p *ui.Painter, _ ui.Rect) {
-				if ctx.Err() != nil {
-					return
+	return ui.Render(func(c *ui.Context) {
+		ui.Box(c).Size(float32(width), float32(height)).Draw(func(p *ui.Painter, _ ui.Rect) {
+			if ctx.Err() != nil {
+				return
+			}
+			page := ui.Rect{W: sc.width, H: sc.height}
+			from, to := float32(top), float32(top+h)
+			p.Transform(transform, 0, 0, func() {
+				paintSubstrate(p, page, from, to, sc.pal, sc.legacy, tiles)
+				paintCardsAndSections(p, sc, from, to)
+				deco, hasDeco := themeDecos[sc.pal.Theme]
+				hasDeco = hasDeco && !sc.legacy
+				if hasDeco && deco.Under != nil {
+					deco.Under(p, &sc, from, to)
 				}
-				page := ui.Rect{W: sc.width, H: sc.height}
-				from, to := float32(top), float32(top+h)
-				p.Transform(transform.Around(0, 0), func() {
-					paintSubstrate(p, page, from, to, sc.pal, sc.legacy, tiles)
-					paintCardsAndSections(p, sc, from, to)
-					deco, hasDeco := themeDecos[sc.pal.Theme]
-					hasDeco = hasDeco && !sc.legacy
-					if hasDeco && deco.Under != nil {
-						deco.Under(p, &sc, from, to)
-					}
-					paintOrnaments(p, sc, page, from, to)
-					if sc.meta.present && sc.meta.y+sc.meta.h+32 >= from && sc.meta.y-32 <= to {
-						paintMeta(p, sc.meta, sc.pal)
-					}
-					if sc.title.present {
-						titleTop := sc.title.y - 64
+				paintOrnaments(p, sc, page, from, to)
+				if sc.meta.present && sc.meta.y+sc.meta.h+32 >= from && sc.meta.y-32 <= to {
+					paintMeta(p, sc.meta, sc.pal)
+				}
+				if sc.title.present {
+					titleTop := sc.title.y - 64
 					if sc.title.mark == TitleMarkBand {
 						titleTop = 0
 					}
@@ -257,8 +254,6 @@ func paintExportRaster(ctx context.Context, sc exportScene, top, h int, scale fl
 			})
 		})
 	}, width, height, scale)
-	})
-	return rgba
 }
 
 func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSpec, legacy bool, tiles []substrateTile) {
@@ -320,7 +315,7 @@ func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSp
 		case SubstrateVignette:
 			p.FillRadialGradient(r, ui.RadialGradient{
 				Center: ui.Point{X: 0.5, Y: 0.5},
-				Radius: orF(layer.Radius*r.W, float32(math.Hypot(float64(r.W), float64(r.H)))*0.5),
+				Radius: 0,
 				Stops: []ui.GradientStop{
 					{Color: layer.Color.Alpha(0), At: 0.55},
 					{Color: layer.Color, At: 1},
@@ -371,7 +366,7 @@ func paintCardsAndSections(p *ui.Painter, sc exportScene, from, to float32) {
 			}
 			p.Fill(clipped, sec.Fill, sec.Radius)
 			if sec.Border.A > 0 {
-				p.Border(clipped, sec.Border, 1, sec.Radius)
+				p.Stroke(clipped, sec.Border, sec.Radius, 1)
 			}
 		}
 		return
@@ -397,7 +392,7 @@ func paintCardsAndSections(p *ui.Painter, sc exportScene, from, to float32) {
 		p.Fill(clipped, fill, card.Radius)
 	}
 	if card.HasBorder {
-		p.Border(clipped, card.Border, bw, card.Radius)
+		p.Stroke(clipped, card.Border, card.Radius, bw)
 	}
 	if card.TopEdge.A > 0 && cr.Y >= from-8 && cr.Y <= to+8 {
 		in := maxFloat32(card.Radius*0.6, 2)
@@ -408,7 +403,7 @@ func paintCardsAndSections(p *ui.Painter, sc exportScene, from, to float32) {
 		lx := cr.X + 18
 		ly := cr.Y - lh*0.5
 		p.Fill(ui.Rect{X: lx - 6, Y: ly - 1, W: lw + 12, H: lh + 2}, pal.Canvas, 2)
-		paintTextLayout(p, sc.cardLabelLay, lx, ly, orC(card.LabelColor, card.Border))
+		p.TextLayout(sc.cardLabelLay, lx, ly, orC(card.LabelColor, card.Border))
 	}
 }
 
@@ -468,8 +463,8 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 				if o.Y+lw+16 >= from && o.Y-16 <= to {
 					ox := pageRect.W - o.X
 					oy := o.Y
-					p.Transform(ui.Rotation(90).Around(ox, oy), func() {
-						paintTextLayout(p, os.textLay, ox, oy, o.Color)
+					p.Transform(ui.Rotation(90), ox, oy, func() {
+						p.TextLayout(os.textLay, ox, oy, o.Color)
 					})
 				}
 			}
@@ -496,8 +491,8 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 				}
 				if sy+maxFloat32(lw, lh)+32 >= from && sy-32 <= to {
 					cx, cy := sx+lw*0.5, sy+lh*0.5
-					p.Transform(ui.Rotation(angle).Around(cx, cy), func() {
-						paintTextLayout(p, os.textLay, sx, sy, col)
+					p.Transform(ui.Rotation(angle), cx, cy, func() {
+						p.TextLayout(os.textLay, sx, sy, col)
 					})
 				}
 			}
@@ -517,7 +512,7 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 			if sy+d+32 >= from && sy-32 <= to {
 				sx := pageRect.W - inset - o.X - d
 				cx, cy := sx+d*0.5, sy+d*0.5
-				p.Transform(ui.Rotation(o.Angle).Around(cx, cy), func() {
+				p.Transform(ui.Rotation(o.Angle), cx, cy, func() {
 					outer := (&ui.Path{}).Circle(cx, cy, d*0.5)
 					inner := (&ui.Path{}).Circle(cx, cy, d*0.5-5)
 					p.StrokePath(outer, 1.5, col)
@@ -549,7 +544,7 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 							Close()
 						p.FillPath(star, col)
 						if os.text2Lay != nil {
-							paintTextLayout(p, os.text2Lay, sx, ty+h1+4, col)
+							p.TextLayout(os.text2Lay, sx, ty+h1+4, col)
 						}
 					} else if os.textLay != nil {
 						_, h1 := os.textLay.Size()
@@ -562,9 +557,9 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 							totalH += 4 + h2
 						}
 						ty := cy - totalH*0.5
-						paintTextLayout(p, os.textLay, sx, ty, col)
+						p.TextLayout(os.textLay, sx, ty, col)
 						if os.text2Lay != nil {
-							paintTextLayout(p, os.text2Lay, sx, ty+h1+4, col)
+							p.TextLayout(os.text2Lay, sx, ty+h1+4, col)
 						}
 					}
 				})
@@ -573,8 +568,8 @@ func paintOrnaments(p *ui.Painter, sc exportScene, pageRect ui.Rect, from, to fl
 	}
 }
 
-func paintWashiStrip(p *ui.Painter, cx, cy, w, h, angle float32, col mygostyle.Color) {
-	p.Transform(ui.Rotation(angle).Around(cx, cy), func() {
+func paintWashiStrip(p *ui.Painter, cx, cy, w, h, angle float32, col ui.Color) {
+	p.Transform(ui.Rotation(angle), cx, cy, func() {
 		x0, y0 := cx-w*0.5, cy-h*0.5
 		// Serrated torn-paper silhouette path.
 		path := &ui.Path{}
@@ -596,14 +591,14 @@ func paintWashiStrip(p *ui.Painter, cx, cy, w, h, angle float32, col mygostyle.C
 		}
 		path.Close()
 		p.FillPath(path, col)
-		stripe := mygostyle.RGBA(255, 255, 255, 68.0/255.0)
+		stripe := ui.Color{R: 255, G: 255, B: 255, A: 68}
 		for sx := x0 + 6; sx+5 < x0+w-4; sx += 12 {
 			p.Fill(ui.Rect{X: sx, Y: y0 + 1, W: 5, H: h - 2}, stripe, 0)
 		}
 	})
 }
 
-func paintCrescentMoon(p *ui.Painter, cx, cy, s, strokeW float32, col mygostyle.Color) {
+func paintCrescentMoon(p *ui.Painter, cx, cy, s, strokeW float32, col ui.Color) {
 	moonPath := &ui.Path{}
 	moonPath.MoveTo(cx+4.5*s, cy-5.5*s)
 	moonPath.CubeTo(cx-2.5*s, cy-6.5*s, cx-6.5*s, cy+1.5*s, cx-1.5*s, cy+5.8*s)
@@ -621,17 +616,17 @@ func paintMeta(p *ui.Painter, m metaScene, pal PaperThemeSpec) {
 	}
 
 	if m.mastLay != nil {
-		paintTextLayout(p, m.mastLay, m.x, m.y, m.mastCol)
+		p.TextLayout(m.mastLay, m.x, m.y, m.mastCol)
 	}
 	if m.leftLay != nil {
 		lw, lh := m.leftLay.Size()
 		if m.earBoxes {
 			by := m.y + maxFloat32(m.h-lh-26, 0)
 			box := ui.Rect{X: leftX, Y: by, W: lw + 16, H: lh + 8}
-			p.Border(box, m.ruleCol, 1, 0)
-			paintTextLayout(p, m.leftLay, leftX+8, by+4, m.leftCol)
+			p.Stroke(box, m.ruleCol, 0, 1)
+			p.TextLayout(m.leftLay, leftX+8, by+4, m.leftCol)
 		} else {
-			paintTextLayout(p, m.leftLay, leftX, m.y, m.leftCol)
+			p.TextLayout(m.leftLay, leftX, m.y, m.leftCol)
 		}
 	}
 	if m.rightLay != nil {
@@ -639,10 +634,10 @@ func paintMeta(p *ui.Painter, m metaScene, pal PaperThemeSpec) {
 		if m.earBoxes {
 			by := m.y + maxFloat32(m.h-rh-26, 0)
 			box := ui.Rect{X: m.x + m.w - rw - 16, Y: by, W: rw + 16, H: rh + 8}
-			p.Border(box, m.ruleCol, 1, 0)
-			paintTextLayout(p, m.rightLay, box.X+8, by+4, m.rightCol)
+			p.Stroke(box, m.ruleCol, 0, 1)
+			p.TextLayout(m.rightLay, box.X+8, by+4, m.rightCol)
 		} else {
-			paintTextLayout(p, m.rightLay, m.x+m.w-rw, m.y, m.rightCol)
+			p.TextLayout(m.rightLay, m.x+m.w-rw, m.y, m.rightCol)
 		}
 	}
 
@@ -662,7 +657,7 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 	tx, ty := t.textX, t.textY
 	titleCol := t.color
 	if sc.legacy {
-		paintTextLayout(p, t.layout, tx, ty, titleCol)
+		p.TextLayout(t.layout, tx, ty, titleCol)
 		p.Fill(ui.Rect{X: x, Y: ty + th + 14, W: w, H: 2}, pal.Accent, 1)
 		return
 	}
@@ -728,7 +723,7 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 		titleCol = pal.Accent2
 
 	case TitleMarkHighlight:
-		ink := mygostyle.RGBA(ruleCol.R, ruleCol.G, ruleCol.B, 105.0/255.0)
+		ink := ui.Color{R: ruleCol.R, G: ruleCol.G, B: ruleCol.B, A: 105}
 		for _, ln := range t.layout.Lines() {
 			lineH := orF(ln.Rect.H, t.fontSize*1.3)
 			p.Fill(ui.Rect{X: tx + ln.Rect.X - 4, Y: ty + ln.Rect.Y + lineH*0.5, W: ln.Rect.W + 8, H: lineH * 0.38}, ink, 2)
@@ -744,7 +739,7 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 			p.Fill(ui.Rect{X: cx, Y: ty + last.Rect.Y + lineH*0.16, W: cw, H: lineH * 0.7}, pal.Accent, 0)
 		}
 	}
-	paintTextLayout(p, t.layout, tx, ty, titleCol)
+	p.TextLayout(t.layout, tx, ty, titleCol)
 
 	if t.star.A > 0 {
 		if lines := t.layout.Lines(); len(lines) > 0 {
@@ -768,14 +763,14 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 				cx += 16
 			}
 			_, lh := c.label.Size()
-			paintTextLayout(p, c.label, cx, fy+12, pal.Secondary)
-			paintTextLayout(p, c.value, cx, fy+12+lh+2, pal.Text)
+			p.TextLayout(c.label, cx, fy+12, pal.Secondary)
+			p.TextLayout(c.value, cx, fy+12+lh+2, pal.Text)
 		}
 	}
 }
 
 // paintStar draws a five-pointed star of outer radius r centred on (cx, cy).
-func paintStar(p *ui.Painter, cx, cy, r float32, fill, stroke mygostyle.Color) {
+func paintStar(p *ui.Painter, cx, cy, r float32, fill, stroke ui.Color) {
 	path := &ui.Path{}
 	for i := 0; i < 10; i++ {
 		rad := r
@@ -810,7 +805,7 @@ func paintNoTitleBar(p *ui.Painter, sc exportScene) {
 			p.Line(nb.x, cy, cx-14, cy, 0.8, nb.color2)
 			p.Line(cx+14, cy, nb.x+nb.w, cy, 0.8, nb.color2)
 		}
-		p.Transform(ui.Rotation(45).Around(cx, cy), func() {
+		p.Transform(ui.Rotation(45), cx, cy, func() {
 			p.Fill(ui.Rect{X: cx - d*0.5, Y: cy - d*0.5, W: d, H: d}, nb.color, 0)
 		})
 
@@ -862,7 +857,7 @@ func paintNoTitleBar(p *ui.Painter, sc exportScene) {
 	}
 }
 
-func paintWaveLine(p *ui.Painter, x, midY, width, amp, period, strokeW float32, col mygostyle.Color) {
+func paintWaveLine(p *ui.Painter, x, midY, width, amp, period, strokeW float32, col ui.Color) {
 	steps := max(int(math.Round(float64(width/period))), 2)
 	seg := width / float32(steps)
 	path := &ui.Path{}
@@ -897,14 +892,14 @@ func paintFooter(p *ui.Painter, f footerScene) {
 			if f.x+f.w-rx > 20 {
 				drawStyledLine(p, rx, midY, f.x+f.w, midY, 1.2, LineDotted, f.ruleCol)
 			}
-			paintTextLayout(p, f.centerLay, cx, f.textY, f.color)
+			p.TextLayout(f.centerLay, cx, f.textY, f.color)
 		}
 	}
 
 	leftEnd := f.x
 	if f.leftLay != nil {
 		lw, lh := f.leftLay.Size()
-		paintTextLayout(p, f.leftLay, f.x, f.textY, f.color)
+		p.TextLayout(f.leftLay, f.x, f.textY, f.color)
 		leftEnd = f.x + lw + 10
 		if len(f.swatches) > 0 {
 			sy := f.textY + maxFloat32((lh-12)*0.5, 0)
@@ -914,15 +909,15 @@ func paintFooter(p *ui.Painter, f footerScene) {
 		}
 	}
 	if f.centerLay != nil && f.rule != FooterFlank {
-		paintTextLayout(p, f.centerLay, f.x, f.textY, f.color)
+		p.TextLayout(f.centerLay, f.x, f.textY, f.color)
 	}
 	if f.rightLay != nil {
 		rw, _ := f.rightLay.Size()
-		paintTextLayout(p, f.rightLay, f.x+f.w-rw, f.textY, f.rightColor)
+		p.TextLayout(f.rightLay, f.x+f.w-rw, f.textY, f.rightColor)
 	}
 }
 
-func drawStyledLine(p *ui.Painter, x0, y0, x1, y1, width float32, style LineStyle, col mygostyle.Color) {
+func drawStyledLine(p *ui.Painter, x0, y0, x1, y1, width float32, style LineStyle, col ui.Color) {
 	if width <= 0 || col.A == 0 {
 		return
 	}
@@ -945,10 +940,10 @@ func paintSceneBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy b
 	switch {
 	case b.kind == model.BlockDivider:
 		if !legacy && b.divKind == DividerText && b.layout != nil {
-			paintTextLayout(p, b.layout, b.x, b.y+4, b.borderCol)
+			p.TextLayout(b.layout, b.x, b.y+4, b.borderCol)
 		} else if !legacy && b.divKind == DividerRepeat && b.layout != nil {
 			p.Clip(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, 0, func() {
-				paintTextLayout(p, b.layout, b.x, b.y+2, b.borderCol)
+				p.TextLayout(b.layout, b.x, b.y+2, b.borderCol)
 			})
 		} else if !legacy && b.divKind == DividerWave {
 			ww := minFloat32(220, b.w*0.5)
@@ -985,8 +980,8 @@ func paintSceneBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy b
 			}
 		} else if b.layout != nil {
 			p.Fill(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, b.bgColor, 8)
-			p.Border(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, b.borderCol, 1, 8)
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.Stroke(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, b.borderCol, 8, 1)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case b.kind == model.BlockTable && b.table != nil:
@@ -1012,7 +1007,7 @@ func paintSceneBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy b
 
 	default:
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 	}
 }
@@ -1028,7 +1023,7 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 				lw, lh := b.labelLay.Size()
 				tagRect := ui.Rect{X: b.labelX, Y: b.labelY, W: lw + 12, H: lh + 4}
 				p.Fill(tagRect, b.labelBG, 0)
-				paintTextLayout(p, b.labelLay, b.labelX+6, b.labelY+2, b.labelCol)
+				p.TextLayout(b.labelLay, b.labelX+6, b.labelY+2, b.labelCol)
 			}
 			if b.layout != nil {
 				tw, _ := b.layout.Size()
@@ -1040,7 +1035,7 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 		case HeadPrefixLabel:
 			if b.labelLay != nil {
 				lw, lh := b.labelLay.Size()
-				paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
+				p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
 				rx := b.labelX + lw + 12
 				if b.x+b.w-rx > 16 {
 					p.FillGradient(ui.Rect{X: rx, Y: b.labelY + lh*0.5, W: b.x + b.w - rx, H: 1}, ui.LinearGradient{
@@ -1052,7 +1047,7 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 			}
 		case HeadPrefixNumber:
 			if b.labelLay != nil {
-				paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
+				p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
 			}
 		}
 		if b.headWavy && b.layout != nil {
@@ -1084,7 +1079,7 @@ func paintHeadingBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy
 		}
 	}
 	if b.layout != nil {
-		paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 	}
 }
 
@@ -1092,23 +1087,21 @@ func paintCodeBlock(p *ui.Painter, b paintedBlock, radius float32) {
 	switch b.codeKind {
 	case CodePlain:
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case CodeFenced:
 		p.Fill(ui.Rect{X: b.x, Y: b.y, W: 2, H: b.h}, b.borderCol, 0)
-		p.Clip(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, 0, func() {
-			if b.labelLay != nil {
-				paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
+		if b.labelLay != nil {
+			p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
+		}
+		if b.layout != nil {
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+			if b.label2Lay != nil {
+				_, th := b.layout.Size()
+				p.TextLayout(b.label2Lay, b.labelX, b.textY+th+2, b.labelCol)
 			}
-			if b.layout != nil {
-				paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
-				if b.label2Lay != nil {
-					_, th := b.layout.Size()
-					paintTextLayout(p, b.label2Lay, b.labelX, b.textY+th+2, b.labelCol)
-				}
-			}
-		})
+		}
 
 	default: // CodeBox
 		rect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}
@@ -1119,14 +1112,14 @@ func paintCodeBlock(p *ui.Painter, b paintedBlock, radius float32) {
 			if b.dashed {
 				p.StrokeDashed(rect, b.borderCol, radius, b.borderW)
 			} else {
-				p.Border(rect, b.borderCol, b.borderW, radius)
+				p.Stroke(rect, b.borderCol, radius, b.borderW)
 			}
 		}
 		if b.labelLay != nil {
-			paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
+			p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
 		}
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 	}
 }
@@ -1135,17 +1128,17 @@ func paintQuoteBlock(p *ui.Painter, b paintedBlock, radius float32) {
 	switch b.quoteKind {
 	case QuoteIndent, QuotePrefix:
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case QuoteSticky:
 		noteRect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h - 8}
 		cx, cy := noteRect.X+noteRect.W*0.5, noteRect.Y+noteRect.H*0.5
-		p.Transform(ui.Rotation(b.quoteAngle).Around(cx, cy), func() {
+		p.Transform(ui.Rotation(b.quoteAngle), cx, cy, func() {
 			p.Shadow(noteRect, 2, 0, 6, 14, 0, rgbaHex(0x6e5014, 0.16))
 			p.Fill(noteRect, b.bgColor, 2)
 			if b.layout != nil {
-				paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+				p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 			}
 		})
 
@@ -1153,16 +1146,16 @@ func paintQuoteBlock(p *ui.Painter, b paintedBlock, radius float32) {
 		box := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h - 6}
 		off := ui.Rect{X: b.x + 6, Y: b.y + 6, W: b.w, H: b.h - 6}
 		p.Fill(box, b.bgColor, 0)
-		p.Border(off, b.accentCol, 2, 0)
+		p.Stroke(off, b.accentCol, 0, 2)
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case QuotePull:
 		p.Fill(ui.Rect{X: b.x, Y: b.y, W: b.w, H: 3}, b.accentCol, 0)
 		p.Fill(ui.Rect{X: b.x, Y: b.y + b.h - 1, W: b.w, H: 1}, b.accentCol, 0)
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case QuoteBigMark:
@@ -1172,30 +1165,30 @@ func paintQuoteBlock(p *ui.Painter, b paintedBlock, radius float32) {
 				p.Fill(rect, b.bgColor, 14)
 			}
 			if b.borderCol.A > 0 {
-				p.Border(rect, b.borderCol, 1, 14)
+				p.Stroke(rect, b.borderCol, 14, 1)
 			}
 			if b.label2Lay != nil {
-				paintTextLayout(p, b.label2Lay, b.x+20, b.y+10, b.accentCol)
+				p.TextLayout(b.label2Lay, b.x+20, b.y+10, b.accentCol)
 			}
 		} else if b.label2Lay != nil {
-			paintTextLayout(p, b.label2Lay, b.x-8, b.y-18, b.accentCol)
+			p.TextLayout(b.label2Lay, b.x-8, b.y-18, b.accentCol)
 		}
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	case QuoteFramed:
 		rect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}
-		p.Border(rect, b.accentCol, 1, 0)
+		p.Stroke(rect, b.accentCol, 0, 1)
 		if b.labelLay != nil {
 			lw, lh := b.labelLay.Size()
 			lx := b.x + 12
 			ly := b.y - lh*0.5
 			p.Fill(ui.Rect{X: lx - 6, Y: ly - 1, W: lw + 12, H: lh + 2}, b.labelBG, 0)
-			paintTextLayout(p, b.labelLay, lx, ly, b.labelCol)
+			p.TextLayout(b.labelLay, lx, ly, b.labelCol)
 		}
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 
 	default: // QuoteBar
@@ -1210,7 +1203,7 @@ func paintQuoteBlock(p *ui.Painter, b paintedBlock, radius float32) {
 		}
 		p.Fill(barRect, b.accentCol, barW*0.5)
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 	}
 }
@@ -1223,7 +1216,7 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 	case model.BlockTodo:
 		if !legacy && b.todoKind == TodoText {
 			if b.markerLay != nil {
-				paintTextLayout(p, b.markerLay, b.x, b.y, b.markerCol)
+				p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
 			}
 		} else if !legacy && b.todoKind == TodoRing {
 			r := float32(5.5)
@@ -1238,7 +1231,7 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 				p.Fill(ui.Rect{X: b.x, Y: cy - 7.5, W: 15, H: 15}, b.accentCol, 3.5)
 				paintCheckmark(p, b.x+3.5, cy, pal.InnerCanvas, 1.8)
 			} else {
-				p.Border(ui.Rect{X: b.x + 0.75, Y: cy - 6.75, W: 13.5, H: 13.5}, b.accentCol, 1.5, 3)
+				p.Stroke(ui.Rect{X: b.x + 0.75, Y: cy - 6.75, W: 13.5, H: 13.5}, b.accentCol, 3, 1.5)
 			}
 		} else {
 			r := orF(b.radius, 3)
@@ -1250,7 +1243,7 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 				p.Fill(ui.Rect{X: b.x, Y: cy - 7.5, W: 15, H: 15}, b.todoCheck, minFloat32(r+0.75, 7.5))
 				paintCheckmark(p, b.x+3.5, cy, pal.InnerCanvas, 2.0)
 			} else {
-				p.Border(box, b.todoBorder, 1.5, r)
+				p.Stroke(box, b.todoBorder, r, 1.5)
 				if b.checked {
 					paintCheckmark(p, b.x+3.2, cy, b.todoCheck, 2.0)
 				}
@@ -1270,16 +1263,16 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 				p.Fill(rect, b.numFill, r)
 			}
 			if b.numStroke.A > 0 {
-				p.Border(ui.Rect{X: rect.X + 0.6, Y: rect.Y + 0.6, W: d - 1.2, H: d - 1.2}, b.numStroke, 1.2, r)
+				p.Stroke(ui.Rect{X: rect.X + 0.6, Y: rect.Y + 0.6, W: d - 1.2, H: d - 1.2}, b.numStroke, r, 1.2)
 			}
-			paintTextLayout(p, b.markerLay, b.x+(d-mw)*0.5, cy-mh*0.5, b.markerCol)
+			p.TextLayout(b.markerLay, b.x+(d-mw)*0.5, cy-mh*0.5, b.markerCol)
 		} else if b.markerLay != nil {
-			paintTextLayout(p, b.markerLay, b.x, b.y, b.markerCol)
+			p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
 		}
 
 	default: // BlockBullet
 		if b.markerLay != nil {
-			paintTextLayout(p, b.markerLay, b.x, b.y, b.markerCol)
+			p.TextLayout(b.markerLay, b.x, b.y, b.markerCol)
 		} else if legacy {
 			p.Fill(ui.Rect{X: b.x + 2, Y: cy - 3.2, W: 6.4, H: 6.4}, b.accentCol, 3.2)
 		} else {
@@ -1296,7 +1289,7 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 			case BulletDiamond:
 				sz := orF(b.bulletSize, 7)
 				cx := b.x + 2 + sz*0.5
-				p.Transform(ui.Rotation(45).Around(cx, cy), func() {
+				p.Transform(ui.Rotation(45), cx, cy, func() {
 					p.Fill(ui.Rect{X: cx - sz*0.5, Y: cy - sz*0.5, W: sz, H: sz}, b.accentCol, 0)
 				})
 			default: // BulletDot
@@ -1306,11 +1299,11 @@ func paintListBlock(p *ui.Painter, b paintedBlock, pal PaperThemeSpec, legacy bo
 		}
 	}
 	if b.layout != nil {
-		paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 	}
 }
 
-func paintCheckmark(p *ui.Painter, x0, cy float32, col mygostyle.Color, w float32) {
+func paintCheckmark(p *ui.Painter, x0, cy float32, col ui.Color, w float32) {
 	chk := &ui.Path{}
 	chk.MoveTo(x0, cy)
 	chk.LineTo(x0+3.0, cy+3.2)
@@ -1329,11 +1322,9 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 				if cell.bgColor.A > 0 {
 					p.Fill(rect, cell.bgColor, 0)
 				}
-				p.Border(rect, pt.ruleCol, 1, 0)
+				p.Stroke(rect, pt.ruleCol, 0, 1)
 				if cell.layout != nil {
-					p.Clip(rect, 0, func() {
-						paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
-					})
+					p.TextLayout(cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
 				}
 			}
 		}
@@ -1344,14 +1335,11 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 	paintInner := func() {
 		for _, row := range pt.rows {
 			for _, cell := range row.cells {
-				rect := ui.Rect{X: cell.x, Y: row.y, W: cell.w, H: row.h}
 				if cell.bgColor.A > 0 {
-					p.Fill(rect, cell.bgColor, 0)
+					p.Fill(ui.Rect{X: cell.x, Y: row.y, W: cell.w, H: row.h}, cell.bgColor, 0)
 				}
 				if cell.layout != nil {
-					p.Clip(rect, 0, func() {
-						paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
-					})
+					p.TextLayout(cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
 				}
 			}
 		}
@@ -1405,7 +1393,7 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 
 	if ts.Outer > 0 {
 		p.Clip(outerRect, ts.OuterRadius, paintInner)
-		p.Border(outerRect, pt.strongCol, ts.Outer, ts.OuterRadius)
+		p.Stroke(outerRect, pt.strongCol, ts.OuterRadius, ts.Outer)
 	} else {
 		paintInner()
 	}

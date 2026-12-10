@@ -6,6 +6,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,20 +16,17 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // RenderPanel renders the complete AI assistant side/fullscreen panel.
-func (c *Controller) RenderPanel() {
-	cUI := ui.Current()
+func (c *Controller) RenderPanel(cUI *ui.Context) {
 	c.mu.Lock()
 	if !c.providerCfg.Enabled {
 		c.mu.Unlock()
 		return
 	}
-	c.services = bui.ServicesFrom(cUI)
-	c.uiCtx = cUI
+	c.services = cUI.Services()
 	shouldProbe := !c.panelProbedOnce && !c.mockResponder
 	if shouldProbe {
 		c.panelProbedOnce = true
@@ -40,7 +38,7 @@ func (c *Controller) RenderPanel() {
 	}
 
 	c.refreshPickerIfNeeded()
-	c.flushPendingClipboard(bui.ServicesFrom(cUI))
+	c.flushPendingClipboard(cUI.Services())
 
 	// Also covers launch, notebook switches and a panel left open across the limit.
 	c.mu.Lock()
@@ -66,153 +64,101 @@ func (c *Controller) RenderPanel() {
 	c.mu.RUnlock()
 
 	blocked := !provCfg.Enabled || (selectedBackend == model.BackendBuiltin && !builtinConfigured)
-	_, winH := bui.WindowSize(cUI)
+	_, winH := cUI.Size()
 	centered := fullscreen && !hasMessages && !streaming && !blocked && winH >= 680
 	c.mu.Lock()
 	c.emptyCentered = centered
 	c.mu.Unlock()
 
 	glassShell := theme.GlassShellEnabled()
-	panelAttrs := []style.Attr{style.Height(style.Fill), style.TextColor(pal.Text)}
+	panel := ui.Column(cUI.Key("ai-chat-panel")).FillHeight().TextColor(pal.Text)
 	if !glassShell {
-		panelAttrs = append(panelAttrs, style.Background(pal.Paper))
+		panel.Background(pal.Paper)
 	}
 	if fullscreen {
-		panelAttrs = append(panelAttrs, style.Width(style.Fill), style.Grow(1))
+		panel.FillWidth().Grow(1)
 	} else {
-		aiWSig := bui.ResizeWidthSignal("ai-panel-resize", panelW)
-		panelAttrs = append(panelAttrs, style.Dynamic(func() style.Attr { return style.Width(aiWSig.Get()) }), style.NoShrink(true))
+		panel.Width(panelW).Shrink(0)
 	}
-	panel := ui.Column().Key("ai-chat-panel").Style(panelAttrs...)
-	panel.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		if r.W > 0 {
-			c.mu.Lock()
-			c.panelBox = r
-			c.mu.Unlock()
-		}
-	})
-	chrome := c.ensureStreamChrome()
+	if b := panel.Bounds(); b.W > 0 {
+		c.mu.Lock()
+		c.panelBox = b
+		c.mu.Unlock()
+	}
+	bui.Probe(panel, "ai-chat-panel")
+	chrome := ensureStreamChrome(panel)
 
 	c.mu.RLock()
 	_, pickerOpen := activePickerToken(c.draftText, c.composerComposing, c.pickerDismissed)
 	anyOverlayOpen := c.historyOpen || c.deckOpen || c.lightboxOpen
 	c.mu.RUnlock()
-	if !anyOverlayOpen && pickerOpen {
-		panel.OnShortcut(0, ui.KeyEscape, func() {
-			c.mu.Lock()
-			c.pickerDismissed = true
-			c.mu.Unlock()
-			c.requestRedraw()
-		})
+	if !anyOverlayOpen && pickerOpen && panel.Shortcut(0, ui.KeyEscape) {
+		c.mu.Lock()
+		c.pickerDismissed = true
+		c.mu.Unlock()
 	}
 
 	floatingComposer := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !centered
 	panel.Children(func() {
-		c.renderPanelHeader(pal, fullscreen, blocked, panelW)
+		c.renderPanelHeader(cUI, pal, fullscreen, blocked, panelW)
 
 		if blocked {
-			c.renderBlockedCover(pal, fullscreen, provCfg.Enabled)
+			c.renderBlockedCover(cUI, pal, fullscreen, provCfg.Enabled)
 			return
 		}
 
-		c.renderMessageStream(pal, fullscreen, chrome)
-		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
-			msgScroll := ensureScrollState(&c.messagesScroll)
-			slabBG := pal.Glass(false).SlabBG
-			ui.Show(func() bool { return msgScroll.Y() > theme.Space2 }, func() {
-				bui.GlassTopScrollEdge("ai-header-scroll-edge", slabBG)
-			})
+		c.renderMessageStream(cUI, pal, fullscreen, chrome)
+		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && c.messagesScroll.Y > theme.Space2 {
+			bui.GlassTopScrollEdge(cUI, "ai-header-scroll-edge", pal.Glass(false).SlabBG)
 		}
 		if floatingComposer {
-			dockHSig := c.composerDockHeightSignal()
-			dock := ui.Column().Key("ai-composer-dock").Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.ZIndex(5)).PassThrough(true)
+			dock := ui.Column(cUI.Key("ai-composer-dock")).Absolute().Bottom(0).Left(0).Right(0).ZIndex(5).PassThrough()
 			dock.Children(func() {
-				ui.Column().Key("ai-picker-slot").Style(style.Width(style.Fill)).PassThrough(true).Children(func() {
-					c.renderPicker(pal, fullscreen, false)
-				})
-				dockBase := ui.Column().Key("ai-composer-dock-base").Style(style.Width(style.Fill)).PassThrough(true)
-				dockBase.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					if r.H > 0 {
-						c.mu.Lock()
-						changed := bui.FloatMoved(r.H, c.composerDockH, 0.5)
-						c.composerDockH = r.H
-						c.mu.Unlock()
-						if changed {
-							bui.PostSignalSet(cUI, dockHSig, r.H)
-						}
+				c.renderPicker(cUI, pal, fullscreen, false)
+				dockBase := ui.Column(cUI.Key("ai-composer-dock-base")).FillWidth().PassThrough()
+				if h := dockBase.LayoutBounds().H; h > 0 {
+					c.mu.Lock()
+					changed := math.Abs(float64(h-c.composerDockH)) > 0.5
+					c.composerDockH = h
+					c.mu.Unlock()
+					if changed {
+						c.requestRedraw()
 					}
-				})
+				}
 				dockBase.Children(func() {
-					ui.Column().Key("ai-composer-banners-slot").Style(style.Width(style.Fill)).PassThrough(true).Children(func() {
-						c.renderTurnError(pal, fullscreen)
-						c.renderDeferredDraftBanner(pal, fullscreen)
-					})
-					c.renderComposerArea(pal, fullscreen, panelW, centered)
+					c.renderTurnError(cUI, pal, fullscreen)
+					c.renderDeferredDraftBanner(cUI, pal, fullscreen)
+					c.renderComposerArea(cUI, pal, fullscreen, panelW, centered)
 				})
 			})
 		} else {
-			dockHSig := c.composerDockHeightSignal()
 			c.mu.Lock()
 			c.composerDockH = 0
 			c.mu.Unlock()
-			if dockHSig.Peek() != 0 {
-				bui.PostSignalSet(cUI, dockHSig, 0)
+			c.renderTurnError(cUI, pal, fullscreen)
+			c.renderDeferredDraftBanner(cUI, pal, fullscreen)
+			if !centered {
+				c.renderPicker(cUI, pal, fullscreen, false)
 			}
-			ui.Column().Key("ai-composer-pre-slot").Style(style.Width(style.Fill)).PassThrough(true).Children(func() {
-				c.renderTurnError(pal, fullscreen)
-				c.renderDeferredDraftBanner(pal, fullscreen)
-				if !centered {
-					c.renderPicker(pal, fullscreen, false)
-				}
-			})
-			c.renderComposerArea(pal, fullscreen, panelW, centered)
+			c.renderComposerArea(cUI, pal, fullscreen, panelW, centered)
 		}
-		tailAttrs := []style.Attr{style.Width(style.Fill), style.MinHeight(0)}
+		tail := ui.Column(cUI.Key("ai-composer-tail")).FillWidth().MinHeight(0)
 		if centered {
-			tailAttrs = append(tailAttrs, style.Grow(1))
+			tail.Grow(1)
 		} else {
-			tailAttrs = append(tailAttrs, style.Height(0))
+			tail.Height(0)
 		}
-		tail := ui.Column().Key("ai-composer-tail").Style(tailAttrs...)
 		tail.Children(func() {
 			if centered {
-				c.renderPicker(pal, fullscreen, true)
+				c.renderPicker(cUI, pal, fullscreen, true)
 			}
 		})
 	})
 
-	c.renderAttachmentLightbox()
+	c.renderAttachmentLightbox(cUI)
 }
 
-func (c *Controller) composerDockHeightSignal() *ui.Signal[float32] {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.composerDockHSig == nil {
-		c.composerDockHSig = ui.NewSignal(c.composerDockH)
-	}
-	return c.composerDockHSig
-}
-
-func (c *Controller) scrollWrapHeightSignal() *ui.Signal[float32] {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.scrollWrapHSig == nil {
-		c.scrollWrapHSig = ui.NewSignal(c.scrollWrapH)
-	}
-	return c.scrollWrapHSig
-}
-
-func (c *Controller) headerBoxSignal() *ui.Signal[ui.Rect] {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.headerBoxSig == nil {
-		c.headerBoxSig = ui.NewSignal(c.headerBox)
-	}
-	return c.headerBoxSig
-}
-
-func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, blocked bool, panelW float32) {
-	cUI := ui.Current()
+func (c *Controller) renderPanelHeader(cUI *ui.Context, pal theme.Palette, fullscreen bool, blocked bool, panelW float32) {
 	c.mu.RLock()
 	pluginMode := c.isCurrentPluginModeLocked()
 	title := theme.Tr("新会话", "New Chat")
@@ -233,7 +179,7 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 		rightPad = theme.GlassShellPad
 	}
 	if fullscreen {
-		tb := bui.TitleBar()
+		tb := bui.TitleBar(cUI)
 		if theme.IsMacOS() {
 			leftPad = max(theme.TrafficLeadingMacOS, tb.Left+theme.Space12)
 			if !glassShell {
@@ -244,43 +190,27 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 		}
 	}
 
-	hdrAttrs := []style.Attr{style.Width(style.Fill), style.Height(hdrHeight), style.NoShrink(true), style.Padding(0, rightPad, 0, leftPad), style.Gap(theme.Space4), style.Align(style.Center)}
-	if !glassShell {
-		hdrAttrs = append(hdrAttrs, style.Background(pal.Paper))
-	} else if !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
-		hdrAttrs = append(hdrAttrs, style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.ZIndex(5))
-	}
-	header := ui.Row().Key("ai-header").Style(hdrAttrs...)
-	headerBoxSig := c.headerBoxSignal()
-	header.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		if r.W > 0 {
-			c.mu.Lock()
-			changed := bui.FloatMoved(r.X, c.headerBox.X, 0.5) || bui.FloatMoved(r.W, c.headerBox.W, 0.5)
-			c.headerBox = r
-			c.mu.Unlock()
-			if changed && !fullscreen && bui.WindowControlsDrawn() {
-				bui.PostSignalSet(cUI, headerBoxSig, r)
-			}
-		}
-	})
+	header := ui.Row(cUI.Key("ai-header")).FillWidth().Height(hdrHeight).Shrink(0).
+		Padding(0, rightPad, 0, leftPad).Gap(theme.Space4).
+		AlignItems(ui.Center)
 	if !fullscreen && bui.WindowControlsDrawn() {
 		// Docked against the window's right edge, the header runs under the
 		// drawn window controls: keep its buttons clear of them.
-		header.Style(style.Dynamic(func() style.Attr {
-			rp := rightPad
-			if vpW, _ := bui.WindowSizePeek(cUI); vpW > 0 {
-				r := headerBoxSig.Get()
-				if r.W > 0 {
-					if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
-						rp = max(rp, bui.TitleBar().Right-edge+theme.Space8)
-					}
+		if vpW, _ := cUI.Size(); vpW > 0 {
+			if r := header.LayoutBounds(); r.W > 0 {
+				if edge := vpW - (r.X + r.W); edge <= theme.GlassShellPad+1 {
+					header.Padding(0, max(rightPad, bui.TitleBar(cUI).Right-edge+theme.Space8), 0, leftPad)
 				}
 			}
-			return style.Padding(0, rp, 0, leftPad)
-		}))
+		}
 	}
-	if glassShell && !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && !fullscreen {
-		header.PassThrough(true)
+	if !glassShell {
+		header.Background(pal.Paper)
+	} else if !blocked && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
+		header.Absolute().Top(0).Left(0).Right(0).ZIndex(5)
+		if !fullscreen {
+			header.PassThrough()
+		}
 	}
 	if fullscreen {
 		header.DragWindow()
@@ -295,19 +225,20 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 			btnRad = theme.RadiusPill
 		}
 		if !blocked {
-			bui.IconButton(icons.AiPlus, bui.IconButtonOptions{
+			newBtn := bui.IconButton(cUI, icons.AiPlus, bui.IconButtonOptions{
 				ID:      "ai-new-chat",
 				Label:   theme.Tr("新建会话", "New chat"),
 				Tooltip: theme.Tr("新建会话", "New chat"),
 				Size:    btnSize,
 				Radius:  btnRad,
-			}).OnClick(func() {
-				c.NewConversation()
 			})
+			if newBtn.Clicked() {
+				c.NewConversation()
+			}
 		}
 
 		if !blocked {
-			histBtn := bui.IconButton(icons.History, bui.IconButtonOptions{
+			histBtn := bui.IconButton(cUI, icons.History, bui.IconButtonOptions{
 				ID:      "ai-history-toggle",
 				Label:   theme.Tr("历史会话", "Chat history"),
 				Tooltip: theme.Tr("历史会话", "Chat history"),
@@ -316,27 +247,20 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 				Radius:  btnRad,
 			})
 			histAnchor = histBtn
-			histBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				if r.W > 0 {
-					c.mu.Lock()
-					c.histTriggerBox = r
-					c.mu.Unlock()
-				}
-			})
-			histBtn.OnClick(func() {
-				b := histBtn.Bounds()
+			if b := histBtn.Bounds(); b.W > 0 {
 				c.mu.Lock()
-				if b.W > 0 {
-					c.histTriggerBox = b
-				}
+				c.histTriggerBox = b
+				c.mu.Unlock()
+			}
+			if histBtn.Clicked() {
+				c.mu.Lock()
 				c.historyOpen = !c.historyOpen
 				if c.historyOpen {
 					c.deckOpen = false
 					c.pickerDismissed = true
 				}
 				c.mu.Unlock()
-				c.requestRedraw()
-			})
+			}
 		}
 
 		fsIcon := icons.WindowMax
@@ -345,16 +269,17 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 			fsIcon = icons.WindowRestore
 			fsTip = theme.Tr("切回侧栏", "Switch to sidebar")
 		}
-		bui.IconButton(fsIcon, bui.IconButtonOptions{
+		fsBtn := bui.IconButton(cUI, fsIcon, bui.IconButtonOptions{
 			ID:      "ai-fullscreen-toggle",
 			Label:   fsTip,
 			Tooltip: fsTip,
 			Active:  fullscreen,
 			Size:    btnSize,
 			Radius:  btnRad,
-		}).OnClick(func() {
-			c.ToggleFullscreen()
 		})
+		if fsBtn.Clicked() {
+			c.ToggleFullscreen()
+		}
 	}
 	header.Children(func() {
 		titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall/theme.FontSmall, theme.WeightControl, pal.TextSecondary
@@ -365,21 +290,25 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 			titleSize, titleLine = theme.FontTitle, theme.LineTitle/theme.FontTitle
 		}
 		if pluginMode {
-			icons.Draw(icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Style(style.NoShrink(true))
+			icons.Draw(cUI, icons.Sparkles, theme.IconAction, pal.DuoIconColors(pal.Accent)).Shrink(0)
 		}
-		titleAttrs := []style.Attr{
-			style.FontSize(titleSize), style.LineHeight(titleLine), style.FontWeight(style.Weight(titleWeight)),
-			style.TextColor(titleColor), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"),
-		}
+		titleEl := ui.Text(cUI, title).
+			FontSize(titleSize).
+			LineHeight(titleLine).
+			FontWeight(titleWeight).
+			TextColor(titleColor).
+			Shrink(1).
+			MinWidth(0).
+			SingleLine().
+			Ellipsis("…")
 		if !glassShell {
-			titleAttrs = append(titleAttrs, style.MaxWidth(theme.TitleBarTitleMaxWidth))
+			titleEl.MaxWidth(theme.TitleBarTitleMaxWidth)
 		}
-		ui.Text(title).Style(titleAttrs...)
-		ui.Spacer()
+		ui.Spacer(cUI)
 
 		if glassShell {
 			capRow := bui.GlassCapsuleSurface(
-				ui.Row().Key("ai-header-capsule").Style(style.NoShrink(true), style.Padding(0, theme.Space4, 0, theme.Space4), style.Gap(theme.Space2), style.Align(style.Center)),
+				ui.Row(cUI.Key("ai-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
 			)
 			capRow.Children(renderHeaderButtons)
 		} else {
@@ -388,12 +317,11 @@ func (c *Controller) renderPanelHeader(pal theme.Palette, fullscreen bool, block
 	})
 
 	if !blocked && histAnchor.Valid() {
-		c.renderHistoryPopover(pal, histAnchor, fullscreen, panelW)
+		c.renderHistoryPopover(cUI, pal, histAnchor, fullscreen, panelW)
 	}
 }
 
-func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
-	cUI := ui.Current()
+func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
 	open := c.historyOpen
 	trigger := c.histTriggerBox
@@ -411,7 +339,7 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 		return
 	}
 
-	winW, winH := bui.WindowSize(cUI)
+	winW, winH := cUI.Size()
 	if winW <= 0 {
 		winW = 1100
 	}
@@ -459,47 +387,44 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 	}
 
 	renderHistoryBody := func(panel ui.Element, innerH float32) {
-		panel.Style(style.Padding(menuPad), style.Gap(theme.Space2))
-		histCursor := &c.historyCursor
-		bui.ObserveMenuPointer(panel, histCursor)
+		panel.Padding(menuPad).Gap(theme.Space2)
+		type histMenuCursorKey struct{}
+		histCursor := ui.Local(panel, histMenuCursorKey{}, func() int { return -1 })
+		bui.ObserveMenuPointer(cUI, panel, histCursor)
 		if len(convs) > 0 {
 			if *histCursor >= len(convs) {
 				*histCursor = len(convs) - 1
 			}
-			moveNext := func() {
+			down := panel.OverlayShortcut(0, ui.KeyDown)
+			right := panel.OverlayShortcut(0, ui.KeyRight)
+			up := panel.OverlayShortcut(0, ui.KeyUp)
+			left := panel.OverlayShortcut(0, ui.KeyLeft)
+			enter := panel.OverlayShortcut(0, ui.KeyEnter)
+			switch {
+			case down || right:
 				*histCursor = (*histCursor + 1 + len(convs)) % len(convs)
-				c.requestRedraw()
-			}
-			movePrev := func() {
+			case up || left:
 				if *histCursor < 0 {
 					*histCursor = len(convs) - 1
 				} else {
 					*histCursor = (*histCursor - 1 + len(convs)) % len(convs)
 				}
-				c.requestRedraw()
+			case enter && *histCursor >= 0 && *histCursor < len(convs):
+				c.SelectConversation(convs[*histCursor].ID)
+				return
 			}
-			panel.OverlayShortcut(0, ui.KeyDown, moveNext)
-			panel.OverlayShortcut(0, ui.KeyRight, moveNext)
-			panel.OverlayShortcut(0, ui.KeyUp, movePrev)
-			panel.OverlayShortcut(0, ui.KeyLeft, movePrev)
-			panel.OverlayShortcut(0, ui.KeyEnter, func() {
-				if *histCursor >= 0 && *histCursor < len(convs) {
-					c.SelectConversation(convs[*histCursor].ID)
-				}
-			})
 		}
 
 		panel.Children(func() {
 			if len(convs) == 0 {
-				ui.Text(theme.Tr("暂无历史会话", "No chat history")).
-					Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.Padding(theme.Space12))
+				ui.Text(cUI, theme.Tr("暂无历史会话", "No chat history")).
+					FontSize(theme.FontBody).TextColor(pal.TextSecondary).Padding(theme.Space12)
 				return
 			}
 
-			histScroll := ensureScrollState(&c.historyScroll)
-			bui.Scroll(histScroll).Key("ai-history-scroll").
-				Style(style.Width(style.Fill), style.MaxHeight(max(innerH, 48))).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(2)).Children(func() {
+			bui.Scroll(cUI.Key("ai-history-scroll"), &c.historyScroll).
+				FillWidth().MaxHeight(max(innerH, 48)).Children(func() {
+				ui.Column(cUI).FillWidth().Gap(2).Children(func() {
 					for idx, conv := range convs {
 						convID := conv.ID
 						active := convID == curID
@@ -509,54 +434,52 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 						if theme.GlassShellEnabled() {
 							rowRadius = theme.RadiusListG
 						}
-						ais := pal.AISurface()
-						rowAttrs := []style.Attr{
-							style.Width(style.Fill), style.Height(rowH), style.Padding(0, 8, 0, 8),
-							style.Gap(8), style.Align(style.Center), style.Radius(rowRadius),
-							bui.CascadeItemTransition(idx, false),
-						}
-						if !active && !highlighted {
-							rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)))
-						}
-						row := ui.Row().Key(rowID).Style(rowAttrs...)
+						row := ui.Row(cUI.Key(rowID)).FillWidth().Height(rowH).PaddingX(8).Gap(8).
+							AlignItems(ui.Center).Radius(rowRadius).
+							Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
 						bui.RevealOnHighlight(row, highlighted)
+						hovered := highlighted || (*histCursor < 0 && row.Hovered())
+						ais := pal.AISurface()
 						if theme.GlassShellEnabled() && active {
 							bui.GlassListSelectedSurface(row)
 						} else {
-							bg := style.Transparent
+							bg := ui.Transparent
 							if active {
 								bg = ais.SelectedBG
-							} else if highlighted {
+							} else if hovered {
 								bg = ais.HoverBG
 							}
-							bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
+							bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 						}
-						bui.TactileCard(row, highlighted, false, false, false)
+						bui.TactileCard(row, hovered, false, false, false)
+						bui.Probe(row, rowID)
 						row.Children(func() {
 							convTitle := displayConversationTitle(conv)
-							selBtn := ui.ButtonBase().Key("sel-"+rowID).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(convTitle)
+							selBtn := ui.ButtonBase(cUI.Key("sel-" + rowID)).Grow(1).MinWidth(0).FillHeight().Gap(theme.Space6).
+								AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(convTitle)
 							selBtn.Children(func() {
 								if conv.Mode == model.ConvModePlugin {
-									icons.Draw(icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Style(style.NoShrink(true))
+									icons.Draw(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Shrink(0)
 								}
-								ui.Text(convTitle).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+								ui.Text(cUI, convTitle).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
 							})
-							selBtn.OnClick(func() {
+							if selBtn.Clicked() {
 								c.SelectConversation(convID)
-							})
+							}
 
-							ui.Text(backendLabel(conv.Backend)).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
+							ui.Text(cUI, backendLabel(conv.Backend)).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 
 							delID := fmt.Sprintf("conv-del-%d", convID)
-							bui.IconButton(icons.Trash, bui.IconButtonOptions{
+							delBtn := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
 								ID:       delID,
 								Label:    theme.Tr("删除会话 ", "Delete ") + convTitle,
 								Size:     22,
 								IconSize: 14,
 								Danger:   true,
-							}).OnClick(func() {
-								c.deleteConversation(convID)
 							})
+							if delBtn.Clicked() {
+								c.deleteConversation(convID)
+							}
 						})
 					}
 				})
@@ -565,18 +488,18 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 	}
 
 	if !fullscreen {
-		bui.FloatingMenuPanel(bui.FloatingMenuPanelOptions{
+		bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
 			ID:            "ai-history-list",
 			Spec:          spec,
 			Width:         menuW,
 			EstHeight:     estH,
 			MaxHeightCap:  historyMaxH,
 			NoPadding:     true,
+			DisableMotion: bui.IsProbeEnabled(),
 			OnClose: func() {
 				c.mu.Lock()
 				c.historyOpen = false
 				c.mu.Unlock()
-				c.requestRedraw()
 			},
 		}, func(panel ui.Element, layout bui.FloatingMenuLayout) {
 			renderHistoryBody(panel, layout.InnerMaxHeight)
@@ -595,51 +518,39 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 		menuPad = theme.GlassShellPad
 	}
 
-	closeHistory := func() {
-		c.mu.Lock()
-		c.historyOpen = false
-		c.mu.Unlock()
-		c.requestRedraw()
-	}
+	ui.Overlay(cUI, func() {
+		scrim := ui.Box(cUI.Key("ai-history-scrim")).Absolute().
+			Left(scrimBox.X).Top(scrimBox.Y).Width(scrimBox.W).Height(scrimBox.H).
+			Background(pal.Scrim()).
+			Transition(ui.ElementTransition{
+				Duration: time.Duration(theme.MotionMs) * time.Millisecond,
+				Ease:     ui.EaseOut,
+				Enter:    &ui.Motion{Opacity: 0.01},
+				Exit:     &ui.Motion{},
+			})
+		if scrim.Clicked() {
+			c.mu.Lock()
+			c.historyOpen = false
+			c.mu.Unlock()
+		}
 
-	drawerGeom := bui.OverlayGeom{X: x, Y: y, Width: menuW, Height: maxH, MaxHeight: maxH, FixedHeight: true}
-	innerH := bui.MenuInnerMaxHeight(maxH)
-	if glassShell {
-		innerH -= 2 * (menuPad - theme.MenuPadding)
-	}
-	var anchorPressed bool
-	anchor.OnPressInside(func() { anchorPressed = true })
-	bui.PersistentOverlay("ai-history-drawer", drawerGeom, closeHistory, func(slot *bui.OverlaySlot) {
-		scrim := ui.Box().Key("ai-history-scrim").Style(
-			style.Position(style.Absolute), style.Left(scrimBox.X), style.Top(scrimBox.Y),
-			style.Width(scrimBox.W), style.Height(scrimBox.H), style.Background(pal.Scrim()),
-			style.Enter(style.Opacity(0.01)),
-			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(theme.MotionMs) * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
-		)
-		scrim.OnClick(slot.Close)
-
-		panel := ui.Column().Key("ai-history-popover").Style(
-			style.Position(style.Absolute),
-			style.Dynamic(func() style.Attr {
-				g := slot.Geom()
-				return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight), style.Height(g.Height))
-			}),
-			style.Origin(1, 0.5),
-			bui.PopoverSpringTransitionDir(6, 0),
-		)
+		panel := ui.Column(cUI.Key("ai-history-popover")).Absolute().Left(x).Top(y).
+			Width(menuW).MaxHeight(maxH).Height(maxH).
+			TransformOrigin(1, 0.5).Transition(probeSafeTransition(bui.PopoverSpringTransitionDir(6, 0)))
 		panel = bui.FloatingSurface(panel, bui.FloatingDrawer)
-		panel.OverlayShortcut(0, ui.KeyEscape, slot.Close)
-		panel.OnPressOutside(func() {
-			if !anchorPressed {
-				slot.Close()
-			}
-		})
-		panel.Children(func() {
-			slot.RenderBody()
-		})
-	}, func(_ *bui.OverlaySlot) {
-		inner := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0))
-		renderHistoryBody(inner, innerH)
+		bui.Probe(panel, "ai-history-list")
+
+		innerH := bui.MenuInnerMaxHeight(maxH)
+		if glassShell {
+			innerH -= 2 * (menuPad - theme.MenuPadding)
+		}
+		renderHistoryBody(panel, innerH)
+
+		if panel.OverlayShortcut(0, ui.KeyEscape) || (!anchor.PressedInside() && panel.PressedOutside()) {
+			c.mu.Lock()
+			c.historyOpen = false
+			c.mu.Unlock()
+		}
 	})
 }
 
@@ -680,7 +591,7 @@ func (c *Controller) deleteConversation(id uint64) {
 	c.requestRedraw()
 }
 
-func (c *Controller) renderBlockedCover(pal theme.Palette, fullscreen bool, enabled bool) {
+func (c *Controller) renderBlockedCover(cUI *ui.Context, pal theme.Palette, fullscreen bool, enabled bool) {
 	title := theme.Tr("先完成 AI Agent 配置", "Configure AI Agent")
 	cta := theme.Tr("前往设置", "Open AI Agent Settings")
 	mascot := icons.MascotAIGreeting
@@ -692,50 +603,49 @@ func (c *Controller) renderBlockedCover(pal theme.Palette, fullscreen bool, enab
 	if fullscreen {
 		width = theme.EmptyStateWidth
 	}
-	bui.EmptyStage(style.Transparent, width, func() {
-		icons.Mascot(mascot, theme.EmptyMascotCompactSize)
-		bui.EmptyHeading(title).Style(style.Margin(theme.Space16, 0, 0, 0))
-		ui.Box().Style(style.Margin(theme.Space16, 0, 0, 0)).Children(func() {
+	cUI.Key("ai-empty-cover")
+	bui.EmptyStage(cUI, ui.Transparent, width, func() {
+		icons.Mascot(cUI, mascot, theme.EmptyMascotCompactSize)
+		bui.EmptyHeading(cUI, title).Margin(theme.Space16, 0, 0, 0)
+		ui.Box(cUI).Margin(theme.Space16, 0, 0, 0).Children(func() {
 			lead := icons.ArrowRight
-			bui.ActionButton("ai-cover-settings", cta, &lead, bui.ButtonPrimary, false).OnClick(func() {
-				if c.host != nil {
-					c.host.OpenSettings("ai")
-				}
-			})
+			btn := bui.ActionButton(cUI, "ai-cover-settings", cta, &lead, bui.ButtonPrimary, false)
+			if btn.Clicked() && c.host != nil {
+				c.host.OpenSettings("ai")
+			}
 		})
 	})
 }
 
-func (c *Controller) renderEmptySuggestions(pal theme.Palette, fullscreen bool, minH float32) {
+func (c *Controller) renderEmptySuggestions(cUI *ui.Context, pal theme.Palette, fullscreen bool, minH float32) {
 	c.mu.RLock()
 	centered := c.emptyCentered
 	c.mu.RUnlock()
 
 	if centered {
-		colAttrs := []style.Attr{style.Width(style.Fill), style.Justify(style.End), style.Align(style.Center), style.Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)}
+		col := ui.Column(cUI.Key("ai-empty-state")).FillWidth().Justify(ui.End).AlignItems(ui.Center).
+			Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)
 		if minH > 0 {
-			colAttrs = append(colAttrs, style.MinHeight(minH))
+			col.MinHeight(minH)
 		}
-		col := ui.Column().Key("ai-empty-state").Style(colAttrs...)
 		col.Children(func() {
-			ui.Text(theme.Tr("我们来做些什么？", "What shall we work on?")).
-				Style(style.FontSize(theme.FontPage), style.FixedLineHeight(theme.LinePage), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.TextAlign(style.Center))
+			ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
+				FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).FontWeight(theme.WeightTitle).TextColor(pal.Text).TextAlign(ui.Center)
 		})
 		return
 	}
 
-	colAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space24, theme.Space16), style.Align(style.Center), style.Justify(style.Center)}
+	col := ui.Column(cUI.Key("ai-empty-state")).FillWidth().Padding(theme.Space24, theme.Space16).Center()
 	if minH > 0 {
-		colAttrs = append(colAttrs, style.MinHeight(minH))
+		col.MinHeight(minH)
 	}
-	col := ui.Column().Key("ai-empty-state").Style(colAttrs...)
 	titleFont, titleLine := theme.FontTitle, theme.LineTitle
 	if fullscreen {
 		titleFont, titleLine = theme.FontSettingsTitle, theme.LineSettingsTitle
 	}
 	col.Children(func() {
-		ui.Text(theme.Tr("我们来做些什么？", "What shall we work on?")).
-			Style(style.FontSize(titleFont), style.FixedLineHeight(titleLine), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.TextAlign(style.Center))
+		ui.Text(cUI, theme.Tr("我们来做些什么？", "What shall we work on?")).
+			FontSize(titleFont).FixedLineHeight(titleLine).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).TextAlign(ui.Center)
 	})
 }
 
@@ -758,46 +668,31 @@ const (
 )
 
 func modelGroupHeaderHeight(first bool) float32 {
-	return modelGroupHeaderHeightWithTrailing(first, 0)
-}
-
-func modelGroupHeaderHeightWithTrailing(first bool, trailingH float32) float32 {
-	h := max(theme.LineMeta, trailingH) + theme.Space4
+	h := theme.LineMeta + theme.Space4
 	if first {
 		return h + theme.Space2
 	}
 	return h + modelGroupGapAbove + 1 + modelGroupPadAbove
 }
 
-func renderModelGroupHeader(pal theme.Palette, key, label string, first bool, padX float32) {
-	renderModelGroupHeaderWithTrailing(pal, key, label, first, padX, nil)
-}
-
-func renderModelGroupHeaderWithTrailing(pal theme.Palette, key, label string, first bool, padX float32, trailing func()) {
-	ui.Column().Key(key).Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+func renderModelGroupHeader(cUI *ui.Context, pal theme.Palette, key, label string, first bool, padX float32) {
+	ui.Column(cUI.Key(key)).FillWidth().MinWidth(0).Children(func() {
 		if !first {
 			line := pal.Hairline
 			if theme.GlassShellEnabled() {
 				line = pal.Glass(false).SettingsRowDivider
 			}
-			ui.Box().Style(style.Width(style.Fill), style.Height(modelGroupGapAbove))
-			// TODO(mygo 1.0): .Background(line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Margin(0, padX), style.Background(line))
+			ui.Box(cUI).FillWidth().Height(modelGroupGapAbove)
+			ui.Box(cUI).FillWidth().Height(1).Margin(0, padX).Background(line)
 		}
 		top := theme.Space2
 		if !first {
 			top = modelGroupPadAbove
 		}
-		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(top, padX, theme.Space4, padX), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
-			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
-				// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(5), style.Height(5), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.NoShrink(true))
-				// TODO(mygo 1.0): .TextColor(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Accent), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-			})
-			if trailing != nil {
-				trailing()
-			}
+		ui.Row(cUI).FillWidth().MinWidth(0).Padding(top, padX, theme.Space4, padX).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+			ui.Box(cUI).Width(5).Height(5).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
+			ui.Text(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
+				TextColor(pal.Accent).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		})
 	})
 }
@@ -882,8 +777,7 @@ func needsModelLabelTooltip(label string) bool {
 	return len([]rune(label)) > 28
 }
 
-func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
-	cUI := ui.Current()
+func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, anchor ui.Element, fullscreen bool, panelW float32) {
 	c.mu.RLock()
 	open := c.deckOpen
 	trigger := c.deckTriggerBox
@@ -908,7 +802,7 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 		return
 	}
 
-	winW, winH := bui.WindowSize(cUI)
+	winW, winH := cUI.Size()
 	if winW <= 0 {
 		winW = 1100
 	}
@@ -973,7 +867,15 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 	}
 	footerH := theme.HeightCompact + theme.Space6*2 + sepW
 
-	deckCache := &c.deckFilterCache
+	type deckModelFilterCacheKey struct{}
+	type deckModelFilterCache struct {
+		valid    bool
+		query    string
+		count    int
+		hash     uint64
+		filtered []ModelOption
+	}
+	deckCache := ui.Local(anchor, deckModelFilterCacheKey{}, func() deckModelFilterCache { return deckModelFilterCache{} })
 	filterDeckModels := func(rawQ string) []ModelOption {
 		q := strings.TrimSpace(rawQ)
 		if q == "" {
@@ -1021,10 +923,9 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 
 	showTopBackendTabs := isMultiBackend && !showLeftRail
 	allContentH := estimateModelListHeight(models, rowH, listGap, listPadY, distinctModelGroups(models) >= 2)
-	showSearch := allContentH > baseListH || lowQ != "" || isElementFocused(c.deckSearchHandle)
+	showSearch := allContentH > baseListH || lowQ != "" || c.deckSearchHandle.Focused(cUI)
 
 	ais := pal.AISurface()
-	deckScroll := ensureScrollState(&c.deckScroll)
 	renderBackendTab := func(k model.BackendKind, sz, ico float32) {
 		cardID := "ai-backend-" + backendProbeSuffix(k)
 		active := k == selected
@@ -1032,45 +933,45 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 		if glassShell {
 			btnRad = theme.RadiusListG
 		}
-		btnAttrs := []style.Attr{
-			style.Width(sz), style.Height(sz), style.NoShrink(true),
-			style.Align(style.Center), style.Justify(style.Center),
-			style.Radius(btnRad), style.Cursor(style.CursorPointer),
+		btn := ui.ButtonBase(cUI.Key(cardID)).Size(sz, sz).Shrink(0).Center().
+			Radius(btnRad).Cursor(ui.CursorPointer).
+			Label(backendLabel(k))
+		bui.Tooltip(cUI, btn, backendLabel(k))
+		hovered := btn.Hovered()
+		pressed := btn.Pressed()
+		bg := ui.Transparent
+		if active || pressed {
+			bg = ais.SelectedBG
+		} else if hovered {
+			bg = ais.HoverBG
 		}
-		if !active {
-			btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-		}
-		btn := ui.ButtonBase().Key(cardID).Style(btnAttrs...).Label(backendLabel(k))
-		bui.Tooltip(btn, backendLabel(k))
 		if glassShell && active {
 			bui.GlassListSelectedSurface(btn)
+		} else if glassShell && (hovered || pressed) {
+			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusListG)
 		} else {
-			bg := style.Transparent
-			if active {
-				bg = ais.SelectedBG
-			}
-			bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
+			bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 		}
-		bui.TactileButton(btn, false, false, false)
+		bui.TactileButton(btn, hovered, pressed, false)
+		bui.Probe(btn, cardID)
 		btn.Children(func() {
 			icCol := pal.TextSecondary
-			if active {
+			if active || hovered || pressed {
 				icCol = pal.Text
 			}
-			icons.Brand(k, ico, icCol)
+			icons.Brand(cUI, k, ico, icCol)
 		})
-		btn.OnClick(func() {
+		if btn.Clicked() {
 			c.mu.Lock()
 			if c.isConvStreamingLocked(c.currentID) {
 				c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换 Agent", "Wait for the current response before changing agent"), false)
 				c.mu.Unlock()
-				c.requestRedraw()
 			} else {
 				changed := c.selectedBackendLocked() != k
 				c.selectBackendLocked(k)
 				if changed {
 					c.deckSearch = ""
-					deckScroll.ScrollTo(0, 0)
+					c.deckScroll.Y = 0
 				}
 				shouldRefresh := !c.mockResponder
 				c.mu.Unlock()
@@ -1078,13 +979,24 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 					c.refreshModelsAsync(k)
 				}
 				if changed {
+					c.mu.RLock()
+					selected = c.selectedBackendLocked()
+					models = c.visibleModelsLocked(selected)
+					rawModelCount = len(c.backendModels[selected])
+					mStatus = c.modelStatus[selected]
+					curModel = c.effectiveBackendModelLocked(selected)
+					curThinking = c.backendThinkingLocked(selected)
+					thinkLevels, effThinking = c.modelThinkingStateLocked(selected, curModel, curThinking)
+					c.mu.RUnlock()
+					lowQ = ""
+					filtered = models
 					c.requestRedraw()
 				}
 			}
-		})
+		}
 	}
 
-	bui.FloatingMenuPanel(bui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
 		ID:            "ai-deck",
 		Spec:          spec,
 		Width:         popW,
@@ -1092,22 +1004,24 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 		MaxHeightCap:  max(winH-16, bui.MinScrollHeight),
 		NoPadding:     true,
 		FixedHeight:   true,
+		DisableMotion: bui.IsProbeEnabled(),
 		OnClose: func() {
 			c.mu.Lock()
 			c.deckOpen = false
 			c.mu.Unlock()
-			c.requestRedraw()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple configured backends exist).
 				if showLeftRail {
-					railAttrs := []style.Attr{style.Width(44), style.NoShrink(true), style.Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6), style.Gap(theme.Space4), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(0, sepW, 0, 0)}
+					rail := ui.Column(cUI).Width(44).Shrink(0).
+						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
+						AlignItems(ui.Center).
+						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
 					if !glassShell {
-						railAttrs = append(railAttrs, style.Background(ais.RailBG))
+						rail.Background(ais.RailBG)
 					}
-					rail := ui.Column().Style(railAttrs...)
 					rail.Children(func() {
 						for _, kind := range visible {
 							renderBackendTab(kind, theme.HeightControl, theme.IconAction)
@@ -1115,50 +1029,46 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 					})
 				}
 
-				centerCol := ui.Column().Style(style.Grow(1), style.MinWidth(0))
-				deckCursor := &c.deckCursor
-				bui.ObserveMenuPointer(centerCol, deckCursor)
+				centerCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				type deckModelCursorKey struct{}
+				deckCursor := ui.Local(centerCol, deckModelCursorKey{}, func() int { return -1 })
+				bui.ObserveMenuPointer(cUI, centerCol, deckCursor)
 				if *deckCursor >= len(filtered) {
 					*deckCursor = len(filtered) - 1
 				}
 				centerCol.Children(func() {
 					// 2. Header: optional search input + narrow multi-backend tabs + refresh/settings.
-					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(headerH), style.Padding(0, theme.Space6, 0, theme.Space10), style.Gap(theme.Space6), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(0, 0, sepW, 0)).Children(func() {
+					ui.Row(cUI).FillWidth().MinWidth(0).Height(headerH).Padding(0, theme.Space6, 0, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).
+						BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
 						if showSearch {
-							icons.Draw(icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
-							c.mu.Lock()
-							if c.deckSearchSig == nil || c.deckSearchSig.Peek() != search {
-								c.deckSearchSig = ui.NewSignal(search)
-							}
-							searchSig := c.deckSearchSig
-							c.mu.Unlock()
-							sInput := ui.TextInputBase(searchSig)
-							sInput.Placeholder(theme.Tr("搜索模型…", "Search models…"))
-							sInput.Key("ai-deck-search").
-								Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2), style.PlaceholderColor(pal.Placeholder)).
-								Ref(&c.deckSearchHandle).AutoFocus()
-							bui.InputEditMenu(sInput.Element)
-							sInput.OnChange(func() {
-								q := searchSig.Peek()
+							icons.Draw(cUI, icons.FindSearch, theme.IconInline, pal.DuoIconColors(pal.Placeholder))
+							q := search
+							sInput := ui.TextInputBase(cUI.Key("ai-deck-search"), &q).
+								Grow(1).MinWidth(0).Height(24).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+								CaretColor(pal.Accent).CaretWidth(2).
+								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).
+								Bind(&c.deckSearchHandle).AutoFocus()
+							bui.InputEditMenu(sInput)
+							bui.Probe(sInput, "ai-deck-search")
+							if sInput.Changed() {
 								*deckCursor = 0
-								deckScroll.ScrollTo(0, 0)
+								c.deckScroll.Y = 0
+								lowQ = strings.TrimSpace(q)
+								filtered = filterDeckModels(lowQ)
 								c.mu.Lock()
 								c.deckSearch = q
 								c.mu.Unlock()
-								c.requestRedraw()
-							})
+							}
 							sInput.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
 									c.deckOpen = false
 									c.mu.Unlock()
-									c.requestRedraw()
 									return true
 								case ui.KeyDown:
 									if len(filtered) > 0 {
 										*deckCursor = (*deckCursor + 1 + len(filtered)) % len(filtered)
-										c.requestRedraw()
 									}
 									return true
 								case ui.KeyUp:
@@ -1168,7 +1078,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 										} else {
 											*deckCursor--
 										}
-										c.requestRedraw()
 									}
 									return true
 								case ui.KeyEnter:
@@ -1182,7 +1091,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 											c.deckOpen = false
 										}
 										c.mu.Unlock()
-										c.requestRedraw()
 										return true
 									}
 								}
@@ -1193,15 +1101,15 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							if len(visible) == 0 {
 								hdrTitle = theme.Tr("模型", "Models")
 							}
-							ui.Text(hdrTitle).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+							ui.Text(cUI, hdrTitle).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 						}
 
-						ui.Row().Style(style.NoShrink(true), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
+						ui.Row(cUI).Shrink(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
 							if showTopBackendTabs {
 								for _, kind := range visible {
 									renderBackendTab(kind, tabSz, tabIco)
 								}
-								ui.Box().Style(style.Width(sepW), style.Height(14), style.NoShrink(true), style.Margin(0, 3), style.Background(sepCol))
+								ui.Box(cUI).Size(sepW, 14).Shrink(0).Margin(0, 3).Background(sepCol)
 							}
 
 							isLoading := mStatus == "loading"
@@ -1209,83 +1117,93 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							if isLoading {
 								refLbl = theme.Tr("正在刷新模型…", "Refreshing models…")
 							}
-							refCursor := style.CursorPointer
+							refBtn := ui.ButtonBase(cUI.Key("ai-deck-refresh")).Size(tabSz, tabSz).Shrink(0).Center().
+								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(isLoading).DimDisabled(false).Label(refLbl)
 							if isLoading {
-								refCursor = style.CursorDefault
+								refBtn.Cursor(ui.CursorDefault)
 							}
-							refRad := theme.RadiusSM
-							if glassShell {
-								refRad = theme.RadiusListG
+							bui.Tooltip(cUI, refBtn, refLbl)
+							refHov := !isLoading && refBtn.Hovered()
+							refPrs := !isLoading && refBtn.Pressed()
+							refBG := ui.Transparent
+							if refPrs {
+								refBG = ais.SelectedBG
+							} else if refHov {
+								refBG = ais.HoverBG
 							}
-							refAttrs := []style.Attr{
-								style.Width(tabSz), style.Height(tabSz), style.NoShrink(true),
-								style.Align(style.Center), style.Justify(style.Center),
-								style.Radius(refRad), style.Cursor(refCursor),
+							if glassShell && (refHov || refPrs) {
+								bui.GlassControlSurface(refBtn, refHov, refPrs, false).Radius(theme.RadiusListG)
+							} else {
+								bui.AnimateSurfaceColors(refBtn, refBG, ui.Transparent, false)
 							}
-							if !isLoading {
-								refAttrs = append(refAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-							}
-							refBtn := ui.ButtonBase().Key("ai-deck-refresh").Style(refAttrs...).Disabled(isLoading).DimDisabled(false).Label(refLbl)
-							bui.Tooltip(refBtn, refLbl)
-							bui.AnimateSurfaceColors(refBtn, style.Transparent, style.Transparent, false)
-							bui.TactileButton(refBtn, false, false, false)
+							bui.TactileButton(refBtn, refHov, refPrs, false)
+							bui.Probe(refBtn, "ai-deck-refresh")
 							refBtn.Children(func() {
 								if isLoading {
-									ui.Spinner().Style(style.FontSize(tabIco), style.TextColor(pal.Accent))
+									ui.Spinner(cUI).FontSize(tabIco).TextColor(pal.Accent)
 								} else {
-									icons.DrawAnimated(icons.Refresh, tabIco, pal.DuoIconColors(pal.Placeholder), false)
+									icCol := pal.Placeholder
+									if refHov || refPrs {
+										icCol = pal.Text
+									}
+									icons.DrawAnimated(cUI, icons.Refresh, tabIco, pal.DuoIconColors(icCol), refHov || refPrs)
 								}
 							})
-							if !isLoading {
-								refBtn.OnClick(func() {
-									c.forceRefreshModelsAsync(selected)
-								})
+							if refBtn.Clicked() && !isLoading {
+								c.forceRefreshModelsAsync(selected)
 							}
 
 							setLbl := theme.Tr("AI Agent 设置", "AI Agent settings")
-							setRad := theme.RadiusSM
-							if glassShell {
-								setRad = theme.RadiusListG
+							setBtn := ui.ButtonBase(cUI.Key("ai-deck-settings")).Size(tabSz, tabSz).Shrink(0).Center().
+								Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(setLbl)
+							bui.Tooltip(cUI, setBtn, setLbl)
+							setHov := setBtn.Hovered()
+							setPrs := setBtn.Pressed()
+							setBG := ui.Transparent
+							if setPrs {
+								setBG = ais.SelectedBG
+							} else if setHov {
+								setBG = ais.HoverBG
 							}
-							setBtn := ui.ButtonBase().Key("ai-deck-settings").Style(
-								style.Width(tabSz), style.Height(tabSz), style.NoShrink(true),
-								style.Align(style.Center), style.Justify(style.Center),
-								style.Radius(setRad), style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(ais.HoverBG)),
-								style.Pressed(style.Background(ais.SelectedBG)),
-							).Label(setLbl)
-							bui.Tooltip(setBtn, setLbl)
-							bui.AnimateSurfaceColors(setBtn, style.Transparent, style.Transparent, false)
-							bui.TactileButton(setBtn, false, false, false)
+							if glassShell && (setHov || setPrs) {
+								bui.GlassControlSurface(setBtn, setHov, setPrs, false).Radius(theme.RadiusListG)
+							} else {
+								bui.AnimateSurfaceColors(setBtn, setBG, ui.Transparent, false)
+							}
+							bui.TactileButton(setBtn, setHov, setPrs, false)
+							bui.Probe(setBtn, "ai-deck-settings")
 							setBtn.Children(func() {
-								icons.DrawAnimated(icons.Sliders, tabIco, pal.DuoIconColors(pal.Placeholder), false)
+								icCol := pal.Placeholder
+								if setHov || setPrs {
+									icCol = pal.Text
+								}
+								icons.DrawAnimated(cUI, icons.Sliders, tabIco, pal.DuoIconColors(icCol), setHov || setPrs)
 							})
-							setBtn.OnClick(func() {
+							if setBtn.Clicked() {
 								c.mu.Lock()
 								c.deckOpen = false
 								c.mu.Unlock()
-								c.requestRedraw()
 								if c.host != nil {
 									c.host.OpenSettings("ai")
 								}
-							})
+							}
 						})
 					})
 
 					// 3. Model list (aligned flush with group titles, trailing check for active model).
-					deckList := bui.Scroll(deckScroll).Key("ai-deck-models").
-						Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6), style.Gap(listGap))
-					bui.ScrollEdgeFade(deckList, deckScroll, effectiveListH)
+					deckList := bui.Scroll(cUI.Key("ai-deck-models"), &c.deckScroll).
+						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(listGap)
+					bui.ScrollEdgeFade(deckList, &c.deckScroll, effectiveListH)
 					deckList.Children(func() {
 						emptyDeckH := max(effectiveListH-theme.Space6-theme.Space8-2, 48)
 						if len(visible) == 0 {
-							ui.Column().Style(style.Width(style.Fill), style.Height(emptyDeckH), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Space12)).Children(func() {
-								ui.Text(theme.Tr("暂无已配置供应商", "No configured providers")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
 						}
 						if rawModelCount == 0 && mStatus == "loading" {
-							renderDeckModelSkeleton(pal, rowH, rowPX, listGap, min(maxRows, 6))
+							renderDeckModelSkeleton(cUI, pal, rowH, rowPX, listGap, min(maxRows, 6))
 							return
 						}
 						if len(filtered) == 0 {
@@ -1295,8 +1213,8 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							} else if strings.HasPrefix(mStatus, "error:") {
 								msg = theme.Tr("无法获取模型", "Models unavailable")
 							}
-							ui.Column().Style(style.Width(style.Fill), style.Height(emptyDeckH), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Space12)).Children(func() {
-								ui.Text(msg).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Column(cUI).FillWidth().Height(emptyDeckH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
 						}
@@ -1306,42 +1224,38 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							if showGroups {
 								if grp := strings.TrimSpace(m.Group); grp != "" && grp != lastGroup {
 									lastGroup = grp
-									renderModelGroupHeader(pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
+									renderModelGroupHeader(cUI, pal, fmt.Sprintf("ai-model-grp-%d-%s", idx, grp), grp, idx == 0, rowPX)
 								}
 							}
 							active := isModelOptionSelected(selected, curModel, curProvider, normPrimary, m.Value, models...)
 							highlighted := idx == *deckCursor
 							mID := fmt.Sprintf("ai-model-%d", idx)
-							rowRad := theme.RadiusMD
-							if glassShell {
-								rowRad = theme.RadiusListG
-							}
-							rowAttrs := []style.Attr{
-								style.Width(style.Fill), style.MinWidth(0), style.Height(rowH),
-								style.Padding(0, rowPX, 0, rowPX), style.Gap(theme.Space8),
-								style.Align(style.Center), style.Radius(rowRad), style.Cursor(style.CursorPointer),
-								bui.CascadeItemTransition(idx, false),
-							}
-							if !active {
-								rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-							}
-							row := ui.ButtonBase().Key(mID).Style(rowAttrs...).Label(m.Label)
+							row := ui.ButtonBase(cUI.Key(mID)).FillWidth().MinWidth(0).Height(rowH).PaddingX(rowPX).Gap(theme.Space8).
+								AlignItems(ui.Center).Radius(theme.RadiusMD).
+								Cursor(ui.CursorPointer).Label(m.Label).
+								Transition(probeSafeTransition(bui.CascadeItemTransition(idx, false)))
 							if needsModelLabelTooltip(m.Label) {
-								bui.Tooltip(row, m.Label)
+								bui.Tooltip(cUI, row, m.Label)
 							}
 							bui.RevealOnHighlight(row, highlighted)
+							hovered := highlighted || (*deckCursor < 0 && row.Hovered())
+							pressed := row.Pressed()
+							bg := ui.Transparent
+							if active || pressed {
+								bg = ais.SelectedBG
+							} else if hovered {
+								bg = ais.HoverBG
+							}
 							if glassShell && active {
 								bui.GlassListSelectedSurface(row)
 							} else {
-								bg := style.Transparent
-								if active {
-									bg = ais.SelectedBG
-								} else if highlighted {
-									bg = ais.HoverBG
+								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+								if glassShell {
+									row.Radius(theme.RadiusListG)
 								}
-								bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
 							}
-							bui.TactileCard(row, highlighted, false, false, false)
+							bui.TactileCard(row, hovered, pressed, false, false)
+							bui.Probe(row, mID)
 							row.Children(func() {
 								fw := theme.WeightRegular
 								if active {
@@ -1351,62 +1265,107 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 								if lowQ != "" {
 									marks = fuzzy.HighlightRanges(m.Label, lowQ)
 								}
-								bui.HighlightedTextMiddle(m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Style(style.Grow(1), style.MinWidth(0))
+								bui.HighlightedTextMiddle(cUI, m.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
 								if active {
-									ui.Box().Style(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-										icons.DrawAnimated(icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), active)
+									ui.Box(cUI).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), active)
 									})
 								}
 							})
-							modelVal := m.Value
-							row.OnClick(func() {
+							if row.Clicked() {
 								c.mu.Lock()
 								if c.isConvStreamingLocked(c.currentID) {
 									c.setTurnErrorLocked(c.currentID, theme.Tr("请等待当前回复结束后再切换模型", "Wait for the current response before changing model"), false)
 								} else {
-									_ = c.setBackendModelLocked(selected, modelVal)
+									_ = c.setBackendModelLocked(selected, m.Value)
 									c.deckOpen = false
 								}
 								c.mu.Unlock()
-								c.requestRedraw()
-							})
+							}
 						}
 					})
 
 					// 4. Footer: dynamic thinking level bar (hidden when the active model is not configurable).
-					renderThinkingLevelBar(pal, glassShell, sepW, sepCol, "ai-thinking-", thinkLevels, effThinking, func(level string) {
-						c.mu.Lock()
-						_ = c.setBackendThinkingLocked(selected, level)
-						c.mu.Unlock()
-						c.requestRedraw()
-					})
+					if len(thinkLevels) > 0 {
+						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+							thinkTip.Children(func() {
+								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+							})
+							ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+								for _, lv := range thinkLevels {
+									level := lv.Value
+									isAct := effThinking == level
+									btnID := "ai-thinking-" + level
+									btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
+										Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.Label)
+									hovered := btn.Hovered()
+									pressed := btn.Pressed()
+									bg := ui.Transparent
+									if isAct || pressed {
+										bg = ais.SelectedBG
+									} else if hovered {
+										bg = ais.HoverBG
+									}
+									if glassShell && isAct {
+										bui.GlassListSelectedSurface(btn)
+									} else {
+										bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+										if glassShell {
+											btn.Radius(theme.RadiusListG)
+										}
+									}
+									bui.TactileButton(btn, hovered, pressed, false)
+									bui.Probe(btn, btnID)
+									btn.Children(func() {
+										col := pal.TextSecondary
+										fw := theme.WeightRegular
+										if isAct {
+											col, fw = pal.Text, theme.WeightControl
+										} else if hovered || pressed {
+											col = pal.Text
+										}
+										ui.Text(cUI, lv.Label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+									})
+									if btn.Clicked() {
+										c.mu.Lock()
+										_ = c.setBackendThinkingLocked(selected, level)
+										c.mu.Unlock()
+									}
+								}
+							})
+						})
+					}
 				})
 			})
 		})
 	})
 }
 
-func renderDeckModelSkeleton(pal theme.Palette, rowH, rowPX, listGap float32, rows int) {
+func renderDeckModelSkeleton(cUI *ui.Context, pal theme.Palette, rowH, rowPX, listGap float32, rows int) {
 	const skeletonPeriod = 1600 * time.Millisecond
-	widths := []float32{0.56, 0.38, 0.48, 0.34, 0.52, 0.40, 0.30}
+	alpha := float32(0.75)
+	if !cUI.Preferences().ReduceMotion {
+		phase := float64(time.Now().UnixNano()%int64(skeletonPeriod)) / float64(skeletonPeriod)
+		alpha = float32(0.45 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
+		cUI.Invalidate()
+	}
+	widths := []float32{56, 38, 48, 34, 52, 40, 30}
 	count := min(max(rows, 1), len(widths))
-	totalH := float32(count)*rowH + float32(max(count-1, 0))*listGap
-	skel := ui.Box().Key("ai-deck-skeleton").
-		Style(style.Width(style.Fill), style.MinWidth(0), style.Height(totalH)).
-		Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
-	skel.Draw(func(p *ui.Painter, r ui.Rect) {
-		alpha := float32(0.75)
-		if !p.Preferences().ReduceMotion {
-			phase := float64(p.Now().UnixNano()%int64(skeletonPeriod)) / float64(skeletonPeriod)
-			alpha = float32(0.45 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-			p.AnimationFrameRate(60)
-		}
-		col := pal.Selected.Alpha(alpha)
-		innerW := max(r.W-2*rowPX, 0)
-		lineH := float32(theme.StoreSkeletonLineH)
+	skel := ui.Column(cUI.Key("ai-deck-skeleton")).FillWidth().MinWidth(0).Gap(listGap).
+		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
+	bui.Probe(skel, "ai-deck-skeleton")
+	skel.Children(func() {
 		for i := range count {
-			ry := r.Y + float32(i)*(rowH+listGap) + (rowH-lineH)*0.5
-			p.Fill(ui.Rect{X: r.X + rowPX, Y: ry, W: innerW * widths[i], H: lineH}, col, theme.RadiusXS)
+			ui.Row(cUI.Key("ai-deck-skeleton-" + strconv.Itoa(i))).FillWidth().MinWidth(0).
+				Height(rowH).PaddingX(rowPX).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				ui.Column(cUI).Grow(1).MinWidth(0).Children(func() {
+					ui.Box(cUI).WidthPercent(widths[i]).Height(theme.StoreSkeletonLineH).
+						Radius(theme.RadiusXS).Background(pal.Selected)
+				})
+			})
 		}
 	})
 }
@@ -1418,16 +1377,16 @@ func backendLabel(k model.BackendKind) string {
 	return k.DisplayName()
 }
 
-func settingsSelectedSurface(pal theme.Palette) style.Color {
+func settingsSelectedSurface(pal theme.Palette) ui.Color {
 	return pal.AISurface().TintedSelectedBG
 }
 
-func trailingMetaBadge(tag string) {
+func trailingMetaBadge(cUI *ui.Context, tag string) {
 	if tag == "" {
 		return
 	}
-	ui.Row().Style(style.Shrink(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-		bui.MetaBadge(tag)
+	ui.Row(cUI).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+		bui.MetaBadge(cUI, tag)
 	})
 }
 
@@ -1463,11 +1422,9 @@ func formatBackendVersionTag(st BackendStatus, hasStatus bool) string {
 }
 
 // RenderSettingsTab renders the Settings > AI Agent tab.
-func (c *Controller) RenderSettingsTab() {
-	cUI := ui.Current()
+func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	c.mu.Lock()
-	c.services = bui.ServicesFrom(cUI)
-	c.uiCtx = cUI
+	c.services = cUI.Services()
 	shouldProbe := c.providerCfg.Enabled && !c.settingsProbedOnce && !c.mockResponder
 	if shouldProbe {
 		c.settingsProbedOnce = true
@@ -1524,13 +1481,14 @@ func (c *Controller) RenderSettingsTab() {
 	if glassShell {
 		sectionGap = theme.Space20
 	}
-	root := ui.Column().Key("ai-settings-section").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(sectionGap))
+	root := ui.Column(cUI.Key("ai-settings-section")).FillWidth().MinWidth(0).Gap(sectionGap)
+	bui.Probe(root, "ai-settings-section")
 
 	var secW float32
 	if !glassShell {
 		secW = root.Bounds().W
 		if secW <= 0 {
-			winW, _ := bui.WindowSize(cUI)
+			winW, _ := cUI.Size()
 			if winW <= 0 {
 				winW = 860
 			}
@@ -1546,14 +1504,13 @@ func (c *Controller) RenderSettingsTab() {
 
 	root.Children(func() {
 		// 0. Master AI Agent toggle row.
-		bui.SettingsSection(func() {
+		bui.SettingsSection(cUI, func() {
 			en := cfg.Enabled
-			bui.SettingsRow(theme.Tr("启用 AI Agent", "Enable AI Agent"), func() {
-				bui.TogglePill("ai-enabled-switch", theme.Tr("启用 AI Agent", "Enable AI Agent"), &en, false, func(next bool) {
-					cfgCopy := cloneProviderConfig(cfg)
-					cfgCopy.Enabled = next
-					_ = c.SaveProviderConfig(cfgCopy)
-				})
+			bui.SettingsRow(cUI, theme.Tr("启用 AI Agent", "Enable AI Agent"), func() {
+				if bui.TogglePill(cUI, "ai-enabled-switch", theme.Tr("启用 AI Agent", "Enable AI Agent"), &en, false) {
+					cfg.Enabled = en
+					_ = c.SaveProviderConfig(cfg)
+				}
 			})
 		})
 
@@ -1562,20 +1519,19 @@ func (c *Controller) RenderSettingsTab() {
 		}
 
 		renderProviders := func() {
-			bui.SettingsSectionTitle(theme.Tr("API 供应商", "API Providers"), func() {
+			bui.SettingsSectionTitle(cUI, theme.Tr("API 供应商", "API Providers"), func() {
 				plusIcon := icons.Plus
-				addBtn := bui.SettingsTextAction("ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
+				addBtn := bui.SettingsTextAction(cUI, "ai-add-provider-btn", theme.Tr("添加", "Add"), &plusIcon)
 				addBtn.Label(theme.Tr("添加供应商", "Add Provider"))
-				addBtn.OnClick(func() {
+				if addBtn.Clicked() {
 					c.openAddProviderModal()
-				})
+				}
 			})
 
-			provAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0)}
+			providers := ui.Column(cUI.Key("ai-providers-card")).FillWidth().MinWidth(0)
 			if glassShell {
-				provAttrs = append(provAttrs, style.Gap(theme.Space10))
+				providers.Gap(theme.Space10)
 			}
-			providers := ui.Column().Key("ai-providers-card").Style(provAttrs...)
 			providers.Children(func() {
 				for _, entry := range provEntries {
 					p := entry
@@ -1583,12 +1539,14 @@ func (c *Controller) RenderSettingsTab() {
 					rowID := "ai-provider-row-" + p.ID
 					toggleID := "ai-provider-toggle-" + p.ID
 
-					card := ui.Column().Key("prov-item-"+p.ID).Style(style.Width(style.Fill), style.MinWidth(0))
+					card := ui.Column(cUI.Key("prov-item-" + p.ID)).FillWidth().MinWidth(0)
 					if glassShell {
-						bui.GroupCardSurface(card).Style(style.Padding(theme.Space4, theme.GlassGroupPadX))
+						bui.GroupCardSurface(card).Padding(theme.Space4, theme.GlassGroupPadX)
 					}
 					card.Children(func() {
-						row := ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.SettingsListRowHeight), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween))
+						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
+							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+						rowHov := row.Hovered()
 
 						toggleExpand := func() {
 							c.mu.Lock()
@@ -1603,35 +1561,37 @@ func (c *Controller) RenderSettingsTab() {
 							if nextExp != "" && p.Enabled {
 								_ = c.ActivateProviderEntry(p.ID)
 							}
-							c.requestRedraw()
 						}
 
 						row.Children(func() {
-							selBtn := ui.ButtonBase().Key(rowID).Style(style.Grow(1), style.MinWidth(0), style.Height(theme.SettingsListRowHeight), style.Gap(theme.Space10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(p.Name)
+							selBtn := ui.ButtonBase(cUI.Key(rowID)).Grow(1).MinWidth(0).Height(theme.SettingsListRowHeight).
+								Gap(theme.Space10).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(p.Name)
+							bui.Probe(selBtn, rowID)
 							selBtn.Children(func() {
-								ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-									icons.DrawAnimated(p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded)
+								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
+									icons.DrawAnimated(cUI, p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded || rowHov)
 								})
-								ui.Text(p.Name).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-									theme.WeightRegular)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+								ui.Text(cUI, p.Name).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+									FontWeight(theme.WeightRegular).TextColor(pal.Text).
+									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 								showHost := !p.KeyOnly && p.Host != "" && (glassShell || secW >= 380)
 								if showHost {
-									hostAttrs := []style.Attr{style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")}
+									host := ui.Text(cUI, p.Host).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+										TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 									if glassShell {
-										hostAttrs = append(hostAttrs, style.Grow(1), style.MinWidth(0), style.Basis(0))
+										host.Grow(1).Basis(0).MinWidth(0)
 									}
-									ui.Text(p.Host).Style(hostAttrs...).TruncateMiddle()
 								}
 								if !glassShell || !showHost {
-									ui.Box().Style(style.Grow(1), style.MinWidth(theme.Space4))
+									ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 								}
 							})
-							selBtn.OnClick(func() {
+							if selBtn.Clicked() {
 								toggleExpand()
-							})
+							}
 
-							ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-								c.renderModelManagerTrigger(pal, true, p.ID, "", "ai-provider-models-"+p.ID)
+							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+								c.renderModelManagerTrigger(cUI, pal, true, p.ID, "", "ai-provider-models-"+p.ID)
 
 								chev := icons.ChevronDown
 								chevLbl := theme.Tr("展开", "Expand")
@@ -1639,78 +1599,76 @@ func (c *Controller) RenderSettingsTab() {
 									chev = icons.ChevronUp
 									chevLbl = theme.Tr("收起", "Collapse")
 								}
-								chevRad := theme.RadiusSM
+								chevBtn := ui.ButtonBase(cUI.Key(rowID+"-chev")).Size(theme.HeightChrome, theme.HeightChrome).
+									Center().Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(chevLbl + " " + p.Name)
 								if glassShell {
-									chevRad = theme.RadiusPill
-								}
-								chevAttrs := []style.Attr{
-									style.Width(theme.HeightChrome), style.Height(theme.HeightChrome),
-									style.Align(style.Center), style.Justify(style.Center),
-									style.Radius(chevRad), style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(pal.Hover)),
-								}
-								chevBtn := ui.ButtonBase().Key(rowID+"-chev").Style(chevAttrs...).Label(chevLbl + " " + p.Name)
-								if glassShell {
-									chevBtn.Expanded(isExpanded)
+									chevBtn.Radius(theme.RadiusPill).Expanded(isExpanded)
+									if chevBtn.Hovered() || chevBtn.Pressed() || chevBtn.FocusVisible() {
+										bui.GlassControlSurface(chevBtn, chevBtn.Hovered(), chevBtn.Pressed(), isExpanded)
+									}
+								} else if chevBtn.Hovered() {
+									chevBtn.Background(pal.Hover)
 								}
 								chevBtn.Children(func() {
-									icons.DrawAnimated(chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
+									icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), chevBtn.Hovered() || chevBtn.Pressed())
 								})
-								chevBtn.OnClick(func() {
+								if chevBtn.Clicked() {
 									toggleExpand()
-								})
+								}
 
 								on := p.Enabled
-								bui.TogglePill(toggleID, p.Name, &on, false, func(next bool) {
-									if err := c.SetProviderEntryEnabled(p.ID, next); err != nil {
+								if bui.TogglePill(cUI, toggleID, p.Name, &on, false) {
+									if err := c.SetProviderEntryEnabled(p.ID, on); err != nil {
 										c.mu.Lock()
 										c.settingsExpandedProv = p.ID
 										c.settingsTestErr = err.Error()
 										c.mu.Unlock()
-										c.requestRedraw()
 									}
-								})
+								}
 							})
 						})
 
 						if isExpanded {
-							c.renderProviderDetailRows(pal, p, len(provEntries) > 1, testing && (testingProv == "" || testingProv == p.ID), testOK && (testingProv == "" || testingProv == p.ID), testErr, secW)
+							c.renderProviderDetailRows(cUI, pal, p, len(provEntries) > 1, testing && (testingProv == "" || testingProv == p.ID), testOK && (testingProv == "" || testingProv == p.ID), testErr, secW)
 						}
 					})
 				}
 			})
 		}
 		if glassShell {
-			ui.Column().Key("ai-provider-section").Style(style.Width(style.Fill), style.MinWidth(0)).Children(renderProviders)
+			ui.Column(cUI.Key("ai-provider-section")).FillWidth().MinWidth(0).Children(renderProviders)
 		} else {
-			bui.SettingsSection(renderProviders)
+			bui.SettingsSection(cUI, renderProviders)
 		}
 
 		// 2. Local CLI Agents: grouped card + "+ 添加" text action.
-		bui.SettingsGroup(theme.Tr("本机 Agent", "Local Agents"), func() {
+		bui.SettingsGroup(cUI, theme.Tr("本机 Agent", "Local Agents"), func() {
 			plusIcon := icons.Plus
-			addAgBtn := bui.SettingsTextAction("ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
+			addAgBtn := bui.SettingsTextAction(cUI, "ai-add-agent-btn", theme.Tr("添加", "Add"), &plusIcon)
 			addAgBtn.Label(theme.Tr("添加 Agent", "Add Agent"))
-			addAgBtn.OnClick(func() {
+			if addAgBtn.Clicked() {
 				c.openAddAgentModal()
-			})
+			}
 		}, func() {
-			ui.Column().Key("ai-agents-card").Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+			ui.Column(cUI.Key("ai-agents-card")).FillWidth().MinWidth(0).Children(func() {
 				if len(cliAgents) == 0 {
-					bui.SettingsRowFrame(ui.Row().Key("ai-agents-empty")).Style(style.MinHeight(theme.SettingsListRowHeight), style.Justify(style.SpaceBetween)).Children(func() {
-						ui.Text(theme.Tr("尚未添加本机 Agent", "No local agents added")).
-							Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					bui.SettingsRowFrame(ui.Row(cUI.Key("ai-agents-empty"))).MinHeight(theme.SettingsListRowHeight).
+						Justify(ui.SpaceBetween).Children(func() {
+						ui.Text(cUI, theme.Tr("尚未添加本机 Agent", "No local agents added")).
+							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
+							Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 						addIc := icons.AiPlus
-						bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+						empBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 							ID:       "ai-empty-add-agent",
 							Label:    theme.Tr("立即添加", "Add Now"),
 							Leading:  &addIc,
 							Style:    bui.ButtonSecondary,
 							Height:   theme.HeightCompact,
 							PaddingX: theme.Space10,
-						}).OnClick(func() {
-							c.openAddAgentModal()
 						})
+						if empBtn.Clicked() {
+							c.openAddAgentModal()
+						}
 					})
 					return
 				}
@@ -1735,94 +1693,100 @@ func (c *Controller) RenderSettingsTab() {
 						verTag = theme.Tr("未检测到 CLI", "CLI not found")
 					}
 
-					agAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0)}
+					agItem := ui.Column(cUI.Key("ag-item-" + suffix)).FillWidth().MinWidth(0)
 					if idx > 0 && glassShell {
-						agAttrs = append(agAttrs, style.BorderWidth(theme.GlassBorderWidth, 0, 0, 0), style.BorderColor(pal.Glass(false).SettingsRowDivider))
+						agItem.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
 					}
-					agItem := ui.Column().Key("ag-item-" + suffix).Style(agAttrs...)
 					agItem.Children(func() {
-						row := ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.SettingsListRowHeight), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween))
+						row := ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.SettingsListRowHeight).
+							Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+						rowHov := row.Hovered()
+
 						row.Children(func() {
-							nameRow := ui.Row().Key(cardID).Style(style.Grow(1), style.Basis(0), style.MinWidth(theme.Space24*5), style.Height(theme.SettingsListRowHeight), style.Gap(theme.Space10), style.Align(style.Center))
+							nameRow := ui.Row(cUI.Key(cardID)).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Height(theme.SettingsListRowHeight).
+								Gap(theme.Space10).AlignItems(ui.Center)
+							bui.Probe(nameRow, cardID)
 							nameRow.Children(func() {
-								ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-									icons.Brand(k, theme.IconRow, pal.Text)
+								ui.Box(cUI).Size(20, 20).Shrink(0).Center().Children(func() {
+									icons.Brand(cUI, k, theme.IconRow, pal.Text)
 								})
-								ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-									theme.WeightRegular)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-								ui.Box().Style(style.Grow(1), style.MinWidth(theme.Space4))
+								ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+									FontWeight(theme.WeightRegular).TextColor(pal.Text).
+									Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+								ui.Box(cUI).Grow(1).MinWidth(theme.Space4)
 							})
 
-							ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-								delAg := bui.IconButton(icons.Trash, bui.IconButtonOptions{
+							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+								delAg := bui.IconButton(cUI, icons.Trash, bui.IconButtonOptions{
 									ID:      "ai-agent-delete-" + suffix,
 									Label:   theme.Tr("移除 Agent", "Remove Agent"),
 									Tooltip: theme.Tr("移除 Agent", "Remove Agent"),
 									Variant: bui.IconPlain,
 									Danger:  true,
-								}).Style(style.NoShrink(true), style.Opacity(0.55), style.Hover(style.Opacity(1)))
-								delAg.OnClick(func() {
+								}).Shrink(0)
+								if !rowHov && !delAg.Hovered() {
+									delAg.Opacity(0)
+								}
+								if delAg.Clicked() {
 									if err := c.RemoveAgentEntry(k); err != nil {
 										c.mu.Lock()
 										c.settingsTestErr = err.Error()
 										c.mu.Unlock()
-										c.requestRedraw()
 									}
-								})
+								}
 
-								trailingMetaBadge(verTag)
+								trailingMetaBadge(cUI, verTag)
 
-								c.renderModelManagerTrigger(pal, false, "", k, "ai-agent-models-"+suffix)
+								c.renderModelManagerTrigger(cUI, pal, false, "", k, "ai-agent-models-"+suffix)
 
 								on := enabled
-								bui.TogglePill(toggleID, lbl, &on, false, func(next bool) {
+								if bui.TogglePill(cUI, toggleID, lbl, &on, false) {
 									c.mu.Lock()
 									c.settingsFocused = k
 									c.mu.Unlock()
-									if err := c.SetBackendEnabled(k, next); err != nil {
+									if err := c.SetBackendEnabled(k, on); err != nil {
 										c.mu.Lock()
 										c.settingsTestErr = err.Error()
 										c.mu.Unlock()
-										c.requestRedraw()
 									}
-								})
+								}
 							})
 						})
 
-						c.renderAgentStatusHint(pal, k, st, hasSt)
+						c.renderAgentStatusHint(cUI, pal, k, st, hasSt)
 					})
 				}
 			})
 		})
 
 		// Programmatic priority probes for backend promotion.
-		ui.Row().Style(style.Height(0), style.Overflow(style.Clip)).Children(func() {
-			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Row(cUI).Height(0).Clip().Children(func() {
 			for _, kind := range recognized {
 				k := kind
 				pillID := "ai-priority-pill-" + backendProbeSuffix(k)
-				pb := ui.ButtonBase().Key(pillID).Style(style.Width(1), style.Height(1)).Label(pillID)
-				pb.OnClick(func() {
+				pb := ui.ButtonBase(cUI.Key(pillID)).Size(1, 1).Label(pillID)
+				bui.Probe(pb, pillID)
+				if pb.Clicked() {
 					_ = c.PromoteBackend(k)
-				})
+				}
 			}
 		})
 
 		// 3. General Features (`普通功能` -> `标注功能`).
-		annotAnchor := c.renderGeneralFeaturesSection(pal, annotCfg, annotOpen)
+		annotAnchor := c.renderGeneralFeaturesSection(cUI, pal, annotCfg, annotOpen)
 
 		if cfg.Enabled && annotOpen {
-			c.renderAnnotationModelPopover(pal, recognized, backends, annotAnchor)
+			c.renderAnnotationModelPopover(cUI, pal, recognized, backends, annotAnchor)
 		}
 		if cfg.Enabled && modelMgrOpen {
-			c.renderModelManagerPopover(pal)
+			c.renderModelManagerPopover(cUI, pal)
 		}
 
 		if provModalOpen {
-			c.renderAddProviderModal(pal)
+			c.renderAddProviderModal(cUI, pal)
 		}
 		if agentModalOpen {
-			c.renderAddAgentModal(pal, backends)
+			c.renderAddAgentModal(cUI, pal, backends)
 		}
 	})
 }
@@ -1858,31 +1822,32 @@ func backendProbeSuffix(k model.BackendKind) string {
 	}
 }
 
-func renderAISettingsField(pal theme.Palette, label string, stackFields bool, controls func()) {
+func renderAISettingsField(cUI *ui.Context, pal theme.Palette, label string, stackFields bool, controls func()) {
 	labelWidth := theme.SettingsFormLabelWidth
-	renderLabel := func(extra ...style.Attr) ui.Element {
-		attrs := append([]style.Attr{style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true)}, extra...)
-		return ui.Text(label).Style(attrs...)
+	renderLabel := func() ui.Element {
+		return ui.Text(cUI, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(pal.TextSecondary).SingleLine()
 	}
 	if theme.GlassShellEnabled() {
-		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightControl), style.Gap(theme.Space8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			renderLabel(style.MinWidth(labelWidth), style.NoShrink(true))
-			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Basis(labelWidth*3), style.Align(style.Center)).Children(controls)
+		ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.HeightControl).Gap(theme.Space8).
+			Wrap().AlignItems(ui.Center).Children(func() {
+			renderLabel().MinWidth(labelWidth).Shrink(0)
+			ui.Row(cUI).Grow(1).MinWidth(0).Basis(labelWidth * 3).AlignItems(ui.Center).Children(controls)
 		})
 	} else if stackFields {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6)).Children(func() {
+		ui.Column(cUI).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 			renderLabel()
 			controls()
 		})
 	} else {
-		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightControl), style.Gap(theme.Space12), style.Align(style.Center)).Children(func() {
-			renderLabel(style.Width(labelWidth), style.NoShrink(true), style.Ellipsis("…"))
+		ui.Row(cUI).FillWidth().MinWidth(0).MinHeight(theme.HeightControl).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+			renderLabel().Width(labelWidth).Shrink(0).Ellipsis("…")
 			controls()
 		})
 	}
 }
 
-func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry, canDelete, testing, testOK bool, testErr string, secW float32) {
+func (c *Controller) renderProviderDetailRows(cUI *ui.Context, pal theme.Palette, p ProviderEntry, canDelete, testing, testOK bool, testErr string, secW float32) {
 	c.mu.RLock()
 	showKey := c.settingsProvShowKey[p.ID] || c.settingsShowKey
 	c.mu.RUnlock()
@@ -1896,17 +1861,13 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 		indentLeft = theme.Space16
 	}
 
-	detAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space10)}
+	detail := ui.Column(cUI.Key("prov-detail-" + p.ID)).FillWidth().MinWidth(0).Gap(theme.Space10)
 	if glassShell {
-		detAttrs = append(detAttrs,
-			style.Padding(theme.Space12, 0, theme.Space10, 0),
-			style.BorderWidth(theme.GlassBorderWidth, 0, 0, 0),
-			style.BorderColor(pal.Glass(false).SettingsRowDivider),
-		)
+		detail.Padding(theme.Space12, 0, theme.Space10, 0).
+			BorderWidth(theme.GlassBorderWidth, 0, 0, 0).BorderColor(pal.Glass(false).SettingsRowDivider)
 	} else {
-		detAttrs = append(detAttrs, style.Padding(theme.Space2, 0, theme.Space16, indentLeft))
+		detail.Padding(theme.Space2, 0, theme.Space16, indentLeft)
 	}
-	detail := ui.Column().Key("prov-detail-" + p.ID).Style(detAttrs...)
 	detail.Children(func() {
 		resetTestState := func() {
 			c.mu.Lock()
@@ -1921,93 +1882,94 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 				protoIdx = 1
 			}
 			renderProtoControls := func() {
-				bui.SettingsSegmented("ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
+				if bui.SettingsSegmented(cUI, "ai-prov-proto-"+p.ID, &protoIdx, []bui.SegmentOption{
 					{ID: "ai-prov-openai-" + p.ID, Label: theme.Tr("OpenAI 协议", "OpenAI")},
 					{ID: "ai-prov-claude-" + p.ID, Label: theme.Tr("Claude 协议", "Claude")},
-				}, func(idx int) {
+				}) {
 					nextProto := model.ProtocolOpenAI
-					if idx == 1 {
+					if protoIdx == 1 {
 						nextProto = model.ProtocolAnthropic
 					}
 					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
 						prof.Protocol = nextProto
 					})
 					resetTestState()
-				})
+				}
 			}
-			renderAISettingsField(pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
+			renderAISettingsField(cUI, pal, theme.Tr("协议类型", "Protocol"), stackFields, renderProtoControls)
 
 			// Base URL
 			renderBaseURLInput := func() {
 				u := p.BaseURL
-				frame, _ := bui.TextInput(&u, bui.TextInputOptions{
+				frame, in := bui.TextInput(cUI, &u, bui.TextInputOptions{
 					ID:          "ai-settings-baseurl-" + p.ID,
 					Placeholder: "https://api.example.com/v1",
 					Height:      theme.HeightControl,
-					OnChange: func(v string) {
-						_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
-							prof.BaseURL = v
-						})
-						resetTestState()
-					},
 				})
-				frame.Style(style.Grow(1), style.MinWidth(0), style.Width(style.Fill), style.Radius(theme.RadiusMD))
+				frame.Grow(1).MinWidth(0).FillWidth().Radius(theme.RadiusMD)
+				bui.Probe(frame, "ai-settings-baseurl")
+				if in.Changed() {
+					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
+						prof.BaseURL = u
+					})
+					resetTestState()
+				}
 			}
-			renderAISettingsField(pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
+			renderAISettingsField(cUI, pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
 		}
 
 		// API Key
 		renderAPIKeyControls := func() {
-			ui.Row().Style(style.Grow(1), style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+			ui.Row(cUI).Grow(1).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
 				k := p.APIKey
-				frame, _ := bui.TextInput(&k, bui.TextInputOptions{
+				frame, in := bui.TextInput(cUI, &k, bui.TextInputOptions{
 					ID:          "ai-settings-apikey-" + p.ID,
 					Placeholder: "sk-…",
 					Password:    !showKey,
 					Height:      theme.HeightControl,
-					OnChange: func(v string) {
-						_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
-							prof.APIKey = v
-						})
-						resetTestState()
-					},
 				})
-				frame.Style(style.Grow(1), style.MinWidth(0), style.Radius(theme.RadiusMD))
+				frame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
+				bui.Probe(frame, "ai-settings-apikey")
+				if in.Changed() {
+					_ = c.UpdateProviderEntry(p.ID, func(prof *model.ProviderProfile) {
+						prof.APIKey = k
+					})
+					resetTestState()
+				}
 				toggleLbl := theme.Tr("显示", "Show")
 				toggleIc := icons.Eye
 				if showKey {
 					toggleLbl = theme.Tr("隐藏", "Hide")
 					toggleIc = icons.EyeOff
 				}
-				bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				tBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 					ID:       "ai-toggle-key",
 					Label:    toggleLbl,
 					Leading:  &toggleIc,
 					Style:    bui.ButtonGhost,
 					Height:   theme.HeightCompact,
 					PaddingX: theme.Space8,
-				}).OnClick(func() {
+				})
+				if tBtn.Clicked() {
 					c.mu.Lock()
 					if c.settingsProvShowKey == nil {
 						c.settingsProvShowKey = make(map[string]bool)
 					}
 					c.settingsProvShowKey[p.ID] = !showKey
 					c.mu.Unlock()
-					c.requestRedraw()
-				})
+				}
 			})
 		}
-		renderAISettingsField(pal, theme.Tr("API 密钥", "API Key"), stackFields, renderAPIKeyControls)
+		renderAISettingsField(cUI, pal, theme.Tr("API 密钥", "API Key"), stackFields, renderAPIKeyControls)
 
 		// Delete Provider & Test Connection
-		actAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space2, 0, 0, 0), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)}
+		actions := ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space2, 0, 0, 0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 		if glassShell {
-			actAttrs = append(actAttrs, style.Wrap(true))
+			actions.Wrap()
 		}
-		actions := ui.Row().Style(actAttrs...)
 		actions.Children(func() {
 			trashIc := icons.Trash
-			delBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+			delBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 				ID:       "ai-provider-delete-" + p.ID,
 				Label:    theme.Tr("删除", "Delete"),
 				Leading:  &trashIc,
@@ -2017,11 +1979,9 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 				PaddingX: theme.Space10,
 			})
 			if !canDelete {
-				bui.Tooltip(delBtn, theme.Tr("至少保留一个 API 供应商", "Keep at least one API provider"))
-			} else {
-				delBtn.OnClick(func() {
-					_ = c.RemoveProviderEntry(p.ID)
-				})
+				bui.Tooltip(cUI, delBtn, theme.Tr("至少保留一个 API 供应商", "Keep at least one API provider"))
+			} else if delBtn.Clicked() {
+				_ = c.RemoveProviderEntry(p.ID)
 			}
 
 			testLabel := theme.Tr("连接测试", "Test Connection")
@@ -2036,7 +1996,7 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 				testStyle = bui.ButtonSuccess
 				testAlwaysDuo = false
 			}
-			testBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+			testBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 				ID:        "ai-test",
 				Label:     testLabel,
 				Leading:   &testIc,
@@ -2047,23 +2007,20 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 				Height:    theme.HeightCompact,
 				PaddingX:  theme.Space10,
 			})
-			if !testing {
-				testBtn.OnClick(func() {
-					c.runProviderConnectionTestAsync(p.ID)
-				})
+			if testBtn.Clicked() && !testing {
+				c.runProviderConnectionTestAsync(p.ID)
 			}
 		})
 
 		if testErr != "" {
-			ui.Text(testErr).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger))
+			ui.Text(cUI, testErr).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Danger)
 		}
 	})
 }
 
 // renderAgentStatusHint only shows up when the CLI needs attention (missing,
 // signed out, failed); a healthy agent is a single row with nothing to tune.
-func (c *Controller) renderAgentStatusHint(pal theme.Palette, k model.BackendKind, st BackendStatus, hasSt bool) {
-	cUI := ui.Current()
+func (c *Controller) renderAgentStatusHint(cUI *ui.Context, pal theme.Palette, k model.BackendKind, st BackendStatus, hasSt bool) {
 	suffix := backendProbeSuffix(k)
 	installCmd, loginCmd := AgentDriverGuide(k)
 
@@ -2117,29 +2074,30 @@ func (c *Controller) renderAgentStatusHint(pal theme.Palette, k model.BackendKin
 		textCol = pal.Danger
 	}
 
-	ui.Row().Key("ag-hint-"+suffix).Style(style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Padding(0, 0, theme.Space12, theme.Space24+theme.Space6), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(text).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(textCol), style.Grow(1), style.MinWidth(120), style.SingleLine(true), style.Ellipsis("…"))
-		ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+	ui.Row(cUI.Key("ag-hint-"+suffix)).FillWidth().MinWidth(0).Wrap().
+		Padding(0, 0, theme.Space12, theme.Space24+theme.Space6).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Text(cUI, text).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(textCol).Grow(1).MinWidth(120).SingleLine().Ellipsis("…")
+		ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
 			if cmd != "" {
 				cpIc := icons.Copy
-				bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				cpBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 					ID:       "ai-agent-copy-cmd-" + suffix,
 					Label:    cmd,
 					Leading:  &cpIc,
 					Style:    bui.ButtonSecondary,
 					Height:   theme.HeightCompact,
 					PaddingX: theme.Space10,
-				}).OnClick(func() {
-					cUI.WriteClipboard(cmd)
 				})
+				if cpBtn.Clicked() {
+					cUI.WriteClipboard(cmd)
+				}
 			}
 			probeLabel := theme.Tr("重新检测", "Verify")
 			if probing {
 				probeLabel = theme.Tr("检测中…", "Checking…")
 			}
 			probeIc := icons.Refresh
-			reprobeBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+			reprobeBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 				ID:       "ai-agent-reprobe-" + suffix,
 				Label:    probeLabel,
 				Leading:  &probeIc,
@@ -2149,10 +2107,8 @@ func (c *Controller) renderAgentStatusHint(pal theme.Palette, k model.BackendKin
 				Height:   theme.HeightCompact,
 				PaddingX: theme.Space10,
 			})
-			if !probing {
-				reprobeBtn.OnClick(func() {
-					c.reprobeSingleBackendAsync(k)
-				})
+			if reprobeBtn.Clicked() && !probing {
+				c.reprobeSingleBackendAsync(k)
 			}
 		})
 	})
@@ -2256,11 +2212,12 @@ func (c *Controller) openAddProviderModal() {
 	c.requestRedraw()
 }
 
-func (c *Controller) renderAddProviderModal(pal theme.Palette) {
+func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) {
 	c.mu.RLock()
 	open := c.addProvModalOpen
 	selPreset := c.addProvPreset
 	draftName := c.addProvName
+	draftProto := c.addProvProto
 	draftURL := c.addProvBaseURL
 	draftKey := c.addProvAPIKey
 	showKey := c.addProvShowKey
@@ -2276,61 +2233,58 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 	modalOpen := open
 	title := theme.Tr("添加供应商", "Add Provider")
 	ais := pal.AISurface()
-	closeAddProv := func() {
-		c.mu.Lock()
-		c.addProvModalOpen = false
-		c.mu.Unlock()
-		c.requestRedraw()
-	}
 
-	bui.Dialog("ai-add-provider-modal", title, &modalOpen, bui.ModalLayout{
+	bui.Dialog(cUI, "ai-add-provider-modal", title, &modalOpen, bui.ModalLayout{
 		Width:     436,
 		MaxHeight: 540,
 		Centered:  true,
-		OnClose:   closeAddProv,
 	}, func() {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(18, 20), style.Gap(14)).Children(func() {
+		ui.Column(cUI).FillWidth().MinWidth(0).Padding(18, 20).Gap(14).Children(func() {
 			// Header
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				ui.Text(title).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-				bui.IconButton(icons.Close, bui.IconButtonOptions{
+			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
+				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:      "ai-add-provider-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Variant: bui.IconPlain,
-				}).OnClick(closeAddProv)
+				})
+				if closeBtn.Clicked() {
+					modalOpen = false
+				}
 			})
 
 			// Exact 3 provider capsules: DeepSeek / OpenAI 兼容 / Claude 协议
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Gap(theme.Space4)).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Gap(theme.Space4).Children(func() {
 				for _, preset := range providerPresets {
 					pr := preset
 					isSel := selPreset == pr.ID
 					lbl := theme.Tr(pr.Zh, pr.En)
 					chipID := "ai-preset-" + pr.ID
-					chipAttrs := []style.Attr{
-						style.Grow(1), style.MinWidth(108), style.Height(theme.HeightCompact),
-						style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space6),
-						style.Align(style.Center), style.Justify(style.Center),
-						style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
-					}
-					bg := style.Transparent
+					chip := ui.ButtonBase(cUI.Key(chipID)).Grow(1).MinWidth(108).Height(theme.HeightCompact).PaddingX(theme.Space10).Gap(theme.Space6).
+						AlignItems(ui.Center).Justify(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(lbl)
+					hov := chip.Hovered()
+					prs := chip.Pressed()
+					bg := ui.Transparent
+					bd := ui.Transparent
 					if isSel {
 						bg = pal.Selected
-					} else {
-						chipAttrs = append(chipAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
+					} else if prs {
+						bg = ais.SelectedBG
+					} else if hov {
+						bg = ais.HoverBG
 					}
-					chip := ui.ButtonBase().Key(chipID).Style(chipAttrs...).Label(lbl)
-					bui.AnimateSurfaceColors(chip, bg, style.Transparent, true)
-					bui.TactileCard(chip, false, false, isSel, false)
+					bui.AnimateSurfaceColors(chip, bg, bd, true)
+					bui.TactileCard(chip, hov, prs, isSel, false)
+					bui.Probe(chip, chipID)
 					chip.Children(func() {
 						col := pal.TextSecondary
-						if isSel {
+						if isSel || hov || prs {
 							col = pal.Text
 						}
-						icons.DrawAnimated(pr.Icon, 14, pal.MonoIconColors(pr.BrandColor), false)
-						ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(col), style.SingleLine(true))
+						icons.DrawAnimated(cUI, pr.Icon, 14, pal.MonoIconColors(pr.BrandColor), hov || prs)
+						ui.Text(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(col).SingleLine()
 					})
-					chip.OnClick(func() {
+					if chip.Clicked() {
 						c.mu.Lock()
 						c.addProvPreset = pr.ID
 						c.addProvName = theme.Tr(pr.Zh, pr.En)
@@ -2339,95 +2293,92 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 						c.addProvTestOK = false
 						c.addProvTestErr = ""
 						c.mu.Unlock()
-						c.requestRedraw()
-					})
+					}
 				}
 			})
 
 			// Stacked full-width fields
 			selManaged := managedProviderPreset(selPreset) != nil
-			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10)).Children(func() {
+			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
 				if !selManaged {
-					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5)).Children(func() {
-						ui.Text(theme.Tr("名称", "Name")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+						ui.Text(cUI, theme.Tr("名称", "Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						nm := draftName
-						nmFrame, _ := bui.TextInput(&nm, bui.TextInputOptions{
+						nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
 							ID:          "ai-add-provider-name",
 							Placeholder: theme.Tr("例如 DeepSeek / 自定义中转", "e.g. DeepSeek / Custom Endpoint"),
 							Height:      theme.HeightControl,
-							OnChange: func(v string) {
-								c.mu.Lock()
-								c.addProvName = v
-								c.mu.Unlock()
-								c.requestRedraw()
-							},
 						})
-						nmFrame.Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(theme.RadiusMD))
+						nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
+						if nmIn.Changed() {
+							c.mu.Lock()
+							c.addProvName = nm
+							c.mu.Unlock()
+						}
 					})
 
-					ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5)).Children(func() {
-						ui.Text(theme.Tr("接口地址", "Base URL")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+						ui.Text(cUI, theme.Tr("接口地址", "Base URL")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 						u := draftURL
-						uFrame, _ := bui.TextInput(&u, bui.TextInputOptions{
+						uFrame, uIn := bui.TextInput(cUI, &u, bui.TextInputOptions{
 							ID:          "ai-add-provider-baseurl",
 							Placeholder: "https://api.example.com/v1",
 							Height:      theme.HeightControl,
-							OnChange: func(v string) {
-								c.mu.Lock()
-								c.addProvBaseURL = v
-								c.addProvTestOK = false
-								c.addProvTestErr = ""
-								c.mu.Unlock()
-								c.requestRedraw()
-							},
 						})
-						uFrame.Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(theme.RadiusMD))
+						uFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
+						if uIn.Changed() {
+							c.mu.Lock()
+							c.addProvBaseURL = u
+							c.addProvTestOK = false
+							c.addProvTestErr = ""
+							c.mu.Unlock()
+						}
 					})
 				}
 
-				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5)).Children(func() {
-					ui.Text(theme.Tr("API 密钥", "API Key")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
-					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Text(cUI, theme.Tr("API 密钥", "API Key")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
+					ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
 						k := draftKey
-						kFrame, _ := bui.TextInput(&k, bui.TextInputOptions{
+						kFrame, kIn := bui.TextInput(cUI, &k, bui.TextInputOptions{
 							ID:          "ai-add-provider-apikey",
 							Placeholder: "sk-…",
 							Password:    !showKey,
 							Height:      theme.HeightControl,
-							OnChange: func(v string) {
-								c.mu.Lock()
-								c.addProvAPIKey = v
-								c.addProvTestOK = false
-								c.addProvTestErr = ""
-								c.mu.Unlock()
-								c.requestRedraw()
-							},
 						})
-						kFrame.Style(style.Grow(1), style.MinWidth(0), style.Radius(theme.RadiusMD))
+						kFrame.Grow(1).MinWidth(0).Radius(theme.RadiusMD)
+						if kIn.Changed() {
+							c.mu.Lock()
+							c.addProvAPIKey = k
+							c.addProvTestOK = false
+							c.addProvTestErr = ""
+							c.mu.Unlock()
+						}
 						lbl := theme.Tr("显示", "Show")
 						visIc := icons.Eye
 						if showKey {
 							lbl = theme.Tr("隐藏", "Hide")
 							visIc = icons.EyeOff
 						}
-						bui.ActionButton("ai-add-toggle-key", lbl, &visIc, bui.ButtonSecondary, false).OnClick(func() {
+						visBtn := bui.ActionButton(cUI, "ai-add-toggle-key", lbl, &visIc, bui.ButtonSecondary, false)
+						if visBtn.Clicked() {
 							c.mu.Lock()
 							c.addProvShowKey = !showKey
 							c.mu.Unlock()
-							c.requestRedraw()
-						})
+						}
 					})
 				})
 			})
 
 			if testErr != "" {
-				ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space8, theme.Space12), style.Radius(theme.RadiusMD), style.Background(pal.DangerSurface)).Children(func() {
-					ui.Text(testErr).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Danger))
+				ui.Box(cUI).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Radius(theme.RadiusMD).
+					Background(pal.DangerSurface).Children(func() {
+					ui.Text(cUI, testErr).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
 
 			// Footer actions
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Padding(4, 0, 0, 0), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				tLbl := theme.Tr("连接测试", "Test")
 				tIcon := icons.Zap
 				tStyle := bui.ButtonSecondary
@@ -2440,7 +2391,7 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 					tStyle = bui.ButtonSuccess
 					tAlwaysDuo = false
 				}
-				tBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				tBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 					ID:        "ai-add-provider-test",
 					Label:     tLbl,
 					Leading:   &tIcon,
@@ -2449,42 +2400,40 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 					Disabled:  testing,
 					Loading:   testing,
 				})
-				if !testing {
-					tBtn.OnClick(func() {
-						c.runAddDraftConnectionTestAsync()
-					})
+				if tBtn.Clicked() && !testing {
+					c.runAddDraftConnectionTestAsync()
 				}
 
-				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					bui.BtnCancel("ai-add-provider-cancel", bui.PresetOptions{}).OnClick(closeAddProv)
+				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
+					cancelBtn := bui.BtnCancel(cUI, "ai-add-provider-cancel", bui.PresetOptions{})
+					if cancelBtn.Clicked() {
+						modalOpen = false
+					}
 					subIc := icons.Check
-					bui.ActionButton("ai-add-provider-submit", theme.Tr("添加并启用", "Add & Enable"), &subIc, bui.ButtonPrimary, false).OnClick(func() {
-						c.mu.RLock()
-						curPreset := c.addProvPreset
-						curName := c.addProvName
-						curProto := c.addProvProto
-						curURL := c.addProvBaseURL
-						curKey := c.addProvAPIKey
-						c.mu.RUnlock()
-						curManaged := managedProviderPreset(curPreset) != nil
-						if !curManaged && strings.TrimSpace(curURL) == "" {
+					submitBtn := bui.ActionButton(cUI, "ai-add-provider-submit", theme.Tr("添加并启用", "Add & Enable"), &subIc, bui.ButtonPrimary, false)
+					if submitBtn.Clicked() {
+						if !selManaged && strings.TrimSpace(draftURL) == "" {
 							c.mu.Lock()
 							c.addProvTestErr = theme.Tr("请填写接口地址", "Please enter a Base URL")
 							c.mu.Unlock()
-							c.requestRedraw()
-						} else if _, err := c.AddProviderEntry(curPreset, curName, curProto, curURL, curKey); err != nil {
+						} else if _, err := c.AddProviderEntry(selPreset, draftName, draftProto, draftURL, draftKey); err != nil {
 							c.mu.Lock()
 							c.addProvTestErr = err.Error()
 							c.mu.Unlock()
-							c.requestRedraw()
 						} else {
-							closeAddProv()
+							modalOpen = false
 						}
-					})
+					}
 				})
 			})
 		})
 	})
+
+	if !modalOpen {
+		c.mu.Lock()
+		c.addProvModalOpen = false
+		c.mu.Unlock()
+	}
 }
 
 func (c *Controller) openAddAgentModal() {
@@ -2516,7 +2465,7 @@ func (c *Controller) openAddAgentModal() {
 	c.addAgentCopiedCmd = ""
 	c.addAgentErr = ""
 	c.addAgentShowAll = false
-	c.addAgentScroll = ui.NewScrollState()
+	c.addAgentScroll = ui.ScrollState{}
 	shouldProbe := !c.mockResponder
 	c.mu.Unlock()
 
@@ -2562,8 +2511,7 @@ func (c *Controller) runAddAgentProbeAsync() {
 	}()
 }
 
-func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBackendsConfig) {
-	cUI := ui.Current()
+func (c *Controller) renderAddAgentModal(cUI *ui.Context, pal theme.Palette, backends model.AIBackendsConfig) {
 	c.mu.RLock()
 	open := c.addAgentModalOpen
 	step := c.addAgentStep
@@ -2616,37 +2564,34 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 	modalOpen := open
 	title := theme.Tr("添加本机 Agent", "Add Local Agent")
 	ais := pal.AISurface()
-	closeAddAgent := func() {
-		c.mu.Lock()
-		c.addAgentModalOpen = false
-		c.mu.Unlock()
-		c.requestRedraw()
-	}
 
-	bui.Dialog("ai-add-agent-modal", title, &modalOpen, bui.ModalLayout{
+	bui.Dialog(cUI, "ai-add-agent-modal", title, &modalOpen, bui.ModalLayout{
 		Width:     440,
 		MaxHeight: 580,
 		Centered:  true,
-		OnClose:   closeAddAgent,
 	}, func() {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(18, 20), style.Gap(14)).Children(func() {
+		ui.Column(cUI).FillWidth().MinWidth(0).Padding(18, 20).Gap(14).Children(func() {
 			// Step 1: T3 Code style Agent Catalog picker -> clicking any row advances to Step 2 configuration.
 			if step == 1 {
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-					ui.Text(title).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-					bui.IconButton(icons.Close, bui.IconButtonOptions{
+				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+					ui.Text(cUI, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
+					closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 						ID:      "ai-add-agent-close",
 						Label:   theme.Tr("关闭", "Close"),
 						Variant: bui.IconPlain,
-					}).OnClick(closeAddAgent)
+					})
+					if closeBtn.Clicked() {
+						modalOpen = false
+					}
 				})
 
 				if len(detectedDrivers) == 0 {
-					ui.Column().Key("ai-agent-none").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space10, theme.Space12), style.Gap(theme.Space4), style.Radius(theme.RadiusMD), style.Background(ais.RailBG)).Children(func() {
-						ui.Text(theme.Tr("未检测到本机 CLI Agent", "No local CLI agents detected")).
-							Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))
-						ui.Text(theme.Tr("Block 通过命令行版（CLI）接入，不含桌面客户端；选择下方工具可查看安装命令。", "Block connects to CLI tools (not desktop apps). Pick an agent below to view its install command.")).
-							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
+					ui.Column(cUI.Key("ai-agent-none")).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
+						Radius(theme.RadiusMD).Background(ais.RailBG).Children(func() {
+						ui.Text(cUI, theme.Tr("未检测到本机 CLI Agent", "No local CLI agents detected")).
+							FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
+						ui.Text(cUI, theme.Tr("Block 通过命令行版（CLI）接入，不含桌面客户端；选择下方工具可查看安装命令。", "Block connects to CLI tools (not desktop apps). Pick an agent below to view its install command.")).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 					})
 				}
 
@@ -2661,15 +2606,12 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 				if len(detectedDrivers) == 0 {
 					listMaxH = 300
 				}
-				agentScroll := ensureScrollState(&c.addAgentScroll)
-				bui.Scroll(agentScroll).Key("ai-add-agent-step1-scroll").Style(style.Width(style.Fill), style.MaxHeight(listMaxH)).Children(func() {
-					cardAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0), style.Overflow(style.Clip)}
-					if !theme.GlassShellEnabled() {
-						cardAttrs = append(cardAttrs, style.Radius(theme.RadiusLG), style.Background(pal.Card))
-					}
-					step1Card := ui.Column().Key("ai-add-agent-step1").Style(cardAttrs...)
+				bui.Scroll(cUI.Key("ai-add-agent-step1-scroll"), &c.addAgentScroll).FillWidth().MaxHeight(listMaxH).Children(func() {
+					step1Card := ui.Column(cUI.Key("ai-add-agent-step1")).FillWidth().MinWidth(0).Clip()
 					if theme.GlassShellEnabled() {
 						bui.GroupCardSurface(step1Card)
+					} else {
+						step1Card.Radius(theme.RadiusLG).Background(pal.Card)
 					}
 					step1Card.Children(func() {
 						for _, drv := range drivers {
@@ -2705,31 +2647,36 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 								badge = theme.Tr("未安装", "Not installed")
 							}
 
-							btn := ui.ButtonBase().Key(rowID).Style(
-								style.Width(style.Fill), style.MinWidth(0), style.Height(40),
-								style.Padding(0, 14, 0, 14), style.Gap(10),
-								style.Align(style.Center), style.Justify(style.SpaceBetween),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(pal.Hover)),
-								style.Pressed(style.Background(ais.SelectedBG)),
-							).Label(lbl)
-							bui.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
+							btn := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(40).PaddingX(14).Gap(10).
+								AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(lbl)
+							hov := btn.Hovered()
+							prs := btn.Pressed()
+							bg := ui.Transparent
+							if prs {
+								bg = ais.SelectedBG
+							} else if hov {
+								bg = pal.Hover
+							}
+							bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+							bui.Probe(btn, rowID)
 							btn.Children(func() {
-								ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Grow(1), style.Basis(0), style.MinWidth(theme.Space24*5)).Children(func() {
-									ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Background(ais.CapsuleBG)).Children(func() {
-										icons.Brand(k, 16, pal.Text)
+								ui.Row(cUI).Gap(10).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
+									ui.Box(cUI).Size(28, 28).Shrink(0).Center().Radius(theme.RadiusSM).
+										Background(ais.CapsuleBG).Children(func() {
+										icons.Brand(cUI, k, 16, pal.Text)
 									})
-									ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+									ui.Text(cUI, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).
+										Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 								})
 
-								ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-									trailingMetaBadge(badge)
-									ui.Box().Style(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-										icons.DrawAnimated(icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), false)
+								ui.Row(cUI).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+									trailingMetaBadge(cUI, badge)
+									ui.Box(cUI).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, icons.ChevronRight, 14, pal.DuoIconColors(pal.TextSecondary), hov || prs)
 									})
 								})
 							})
-							btn.OnClick(func() {
+							if btn.Clicked() {
 								opt := backends.Adapters[string(k)]
 								nm := strings.TrimSpace(opt.Name)
 								if nm == "" {
@@ -2745,19 +2692,18 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 								c.addAgentErr = ""
 								shouldProbe := !c.mockResponder
 								c.mu.Unlock()
-								c.requestRedraw()
 								if shouldProbe {
 									c.runAddAgentProbeAsync()
 								}
-							})
+							}
 						}
 					})
 				})
 
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-					ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+					ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
 						rescanIc := icons.Refresh
-						rescanBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+						rescanBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 							ID:       "ai-add-agent-rescan",
 							Label:    theme.Tr("重新扫描", "Rescan"),
 							Leading:  &rescanIc,
@@ -2765,63 +2711,68 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 							Height:   theme.HeightCompact,
 							PaddingX: theme.Space10,
 						})
-						if !isMock {
-							rescanBtn.OnClick(func() {
-								c.probeAllBackendsAsync()
-							})
+						if rescanBtn.Clicked() && !isMock {
+							c.probeAllBackendsAsync()
 						}
 						if len(detectedDrivers) > 0 && len(undetectedDrivers) > 0 {
 							toggleLbl := theme.Tr("查看全部支持", "Show All")
 							if showAll {
 								toggleLbl = theme.Tr("仅看已检测", "Detected Only")
 							}
-							bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+							toggleBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 								ID:       "ai-add-agent-toggle-all",
 								Label:    toggleLbl,
 								Style:    bui.ButtonSecondary,
 								Height:   theme.HeightCompact,
 								PaddingX: theme.Space10,
-							}).OnClick(func() {
+							})
+							if toggleBtn.Clicked() {
 								c.mu.Lock()
 								c.addAgentShowAll = !c.addAgentShowAll
 								c.mu.Unlock()
-								c.requestRedraw()
-							})
+							}
 						}
 					})
-					bui.BtnCancel("ai-add-agent-cancel", bui.PresetOptions{}).OnClick(closeAddAgent)
+					cancelBtn := bui.BtnCancel(cUI, "ai-add-agent-cancel", bui.PresetOptions{})
+					if cancelBtn.Clicked() {
+						modalOpen = false
+					}
 				})
 				return
 			}
 
 			// Step 2: environment check + display name
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				ui.Row().Style(style.Gap(8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
-					bui.IconButton(icons.ChevronLeft, bui.IconButtonOptions{
+			ui.Row(cUI).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(8).Children(func() {
+				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+					backBtn := bui.IconButton(cUI, icons.ChevronLeft, bui.IconButtonOptions{
 						ID:      "ai-add-agent-back",
 						Label:   theme.Tr("返回选择", "Back"),
 						Tooltip: theme.Tr("返回上一步", "Back"),
 						Variant: bui.IconPlain,
-					}).OnClick(func() {
+					})
+					if backBtn.Clicked() {
 						c.mu.Lock()
 						c.addAgentStep = 1
 						c.addAgentErr = ""
 						c.mu.Unlock()
-						c.requestRedraw()
-					})
-					icons.Brand(selKind, 18, pal.Text)
-					ui.Text(backendLabel(selKind)).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					}
+					icons.Brand(cUI, selKind, 18, pal.Text)
+					ui.Text(cUI, backendLabel(selKind)).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 				})
-				bui.IconButton(icons.Close, bui.IconButtonOptions{
+				closeBtn := bui.IconButton(cUI, icons.Close, bui.IconButtonOptions{
 					ID:      "ai-add-agent-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Variant: bui.IconPlain,
-				}).OnClick(closeAddAgent)
+				})
+				if closeBtn.Clicked() {
+					modalOpen = false
+				}
 			})
 
 			autoBin, hasAutoBin := resolveAutoCLIBinary(string(selKind))
 			installCmd, loginCmd := AgentDriverGuide(selKind)
-			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(10, 12), style.Gap(8), style.Radius(theme.RadiusMD), style.Background(ais.RailBG)).Children(func() {
+			ui.Column(cUI).FillWidth().MinWidth(0).Padding(10, 12).Gap(8).Radius(theme.RadiusMD).
+				Background(ais.RailBG).Children(func() {
 				statusLine := theme.Tr("正在检测本机 CLI 环境…", "Checking local CLI environment…")
 				var actionCmd, tag, binPath string
 				if probing {
@@ -2870,7 +2821,7 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 					actionCmd = installCmd
 				}
 
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 					ic := icons.HelpCircle
 					icCol := pal.TextSecondary
 					if hasCurStatus && (curStatus.State == BackendStateReady || curStatus.State == BackendStateInstalled) {
@@ -2878,82 +2829,84 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 						icCol = pal.Accent
 					}
 					if binPath != "" {
-						ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-							icons.Draw(ic, 15, pal.DuoIconColors(icCol))
-							ui.Text(statusLine).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text), style.SingleLine(true))
+						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).SingleLine()
 						})
-						pathText := ui.Text(binPath).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
-						bui.Tooltip(pathText, binPath)
+						pathText := ui.Text(cUI, binPath).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							TextColor(pal.TextSecondary).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+						bui.Tooltip(cUI, pathText, binPath)
 					} else {
-						ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Grow(1), style.Basis(0), style.MinWidth(theme.Space24*5)).Children(func() {
-							icons.Draw(ic, 15, pal.DuoIconColors(icCol))
-							ui.Text(statusLine).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+						ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).Basis(0).MinWidth(theme.Space24 * 5).Children(func() {
+							icons.Draw(cUI, ic, 15, pal.DuoIconColors(icCol))
+							ui.Text(cUI, statusLine).FontSize(theme.FontBody).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 						})
-						trailingMetaBadge(tag)
+						trailingMetaBadge(cUI, tag)
 					}
 				})
 
 				if actionCmd != "" {
-					cmdAttrs := []style.Attr{style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(6, 10)}
+					cmdRow := ui.Row(cUI).FillWidth().MinWidth(0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+						Padding(6, 10)
 					if theme.GlassShellEnabled() {
 						g := pal.Glass(false)
-						cmdAttrs = append(cmdAttrs, style.Radius(theme.RadiusListG), style.Background(g.ControlBG), style.BorderWidth(1), style.BorderColor(g.ControlBorder))
+						cmdRow.Radius(theme.RadiusListG).Background(g.ControlBG).Border(1, g.ControlBorder)
 					} else {
-						cmdAttrs = append(cmdAttrs, style.Radius(theme.RadiusSM), style.Background(pal.Card))
+						cmdRow.Radius(theme.RadiusSM).Background(pal.Card)
 					}
-					cmdRow := ui.Row().Style(cmdAttrs...)
 					cmdRow.Children(func() {
-						ui.Text(actionCmd).Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+						ui.Text(cUI, actionCmd).Font("monospace").FontSize(theme.FontSmall).TextColor(pal.TextSecondary).
+							Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 						cpLbl := theme.Tr("复制", "Copy")
 						cpIc := icons.Copy
 						if copiedCmd == actionCmd {
 							cpLbl = theme.Tr("已复制", "Copied")
 							cpIc = icons.Check
 						}
-						cmdCopy := actionCmd
-						bui.ActionButton("ai-add-agent-copy-cmd", cpLbl, &cpIc, bui.ButtonSecondary, false).OnClick(func() {
-							cUI.WriteClipboard(cmdCopy)
+						cpBtn := bui.ActionButton(cUI, "ai-add-agent-copy-cmd", cpLbl, &cpIc, bui.ButtonSecondary, false)
+						if cpBtn.Clicked() {
+							cUI.WriteClipboard(actionCmd)
 							c.mu.Lock()
-							c.addAgentCopiedCmd = cmdCopy
+							c.addAgentCopiedCmd = actionCmd
 							c.mu.Unlock()
-							c.requestRedraw()
-						})
+						}
 					})
 				}
 			})
 
-			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(10)).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5)).Children(func() {
-					ui.Text(theme.Tr("显示名称", "Display Name")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+			ui.Column(cUI).FillWidth().MinWidth(0).Gap(10).Children(func() {
+				ui.Column(cUI).FillWidth().MinWidth(0).Gap(5).Children(func() {
+					ui.Text(cUI, theme.Tr("显示名称", "Display Name")).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine()
 					nm := draftName
-					nmFrame, _ := bui.TextInput(&nm, bui.TextInputOptions{
+					nmFrame, nmIn := bui.TextInput(cUI, &nm, bui.TextInputOptions{
 						ID:          "ai-add-agent-name",
 						Placeholder: backendLabel(selKind),
 						Height:      theme.HeightControl,
-						OnChange: func(v string) {
-							c.mu.Lock()
-							c.addAgentName = v
-							c.mu.Unlock()
-							c.requestRedraw()
-						},
 					})
-					nmFrame.Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(theme.RadiusMD))
+					nmFrame.FillWidth().MinWidth(0).Radius(theme.RadiusMD)
+					if nmIn.Changed() {
+						c.mu.Lock()
+						c.addAgentName = nm
+						c.mu.Unlock()
+					}
 				})
+
 			})
 
 			if errMsg != "" {
-				ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(8, 12), style.Radius(theme.RadiusMD), style.Background(pal.DangerSurface)).Children(func() {
-					ui.Text(errMsg).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Danger))
+				ui.Box(cUI).FillWidth().MinWidth(0).Padding(8, 12).Radius(theme.RadiusMD).
+					Background(pal.DangerSurface).Children(func() {
+					ui.Text(cUI, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 				})
 			}
 
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Wrap(true), style.Padding(4, 0, 0, 0), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).Wrap().Padding(4, 0, 0, 0).Gap(8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				reLbl := theme.Tr("重新检测", "Verify")
 				if probing {
 					reLbl = theme.Tr("检测中…", "Checking…")
 				}
 				reIc := icons.Refresh
-				reBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				reBtn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
 					ID:       "ai-add-agent-probe",
 					Label:    reLbl,
 					Leading:  &reIc,
@@ -2961,109 +2914,54 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 					Disabled: probing,
 					Loading:  probing,
 				})
-				if !probing {
-					reBtn.OnClick(func() {
-						c.runAddAgentProbeAsync()
-					})
+				if reBtn.Clicked() && !probing {
+					c.runAddAgentProbeAsync()
 				}
 
-				ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				ui.Row(cUI).Gap(8).AlignItems(ui.Center).Children(func() {
 					backIc := icons.ArrowLeft
-					bui.ActionButton("ai-add-agent-step1-btn", theme.Tr("上一步", "Back"), &backIc, bui.ButtonSecondary, false).OnClick(func() {
+					backBtn := bui.ActionButton(cUI, "ai-add-agent-step1-btn", theme.Tr("上一步", "Back"), &backIc, bui.ButtonSecondary, false)
+					if backBtn.Clicked() {
 						c.mu.Lock()
 						c.addAgentStep = 1
 						c.addAgentErr = ""
 						c.mu.Unlock()
-						c.requestRedraw()
-					})
+					}
 					subLbl := theme.Tr("添加并启用", "Add & Enable")
 					if backends.Adapters[string(selKind)].Added {
 						subLbl = theme.Tr("保存配置", "Save")
 					}
 					subIc := icons.Check
-					bui.ActionButton("ai-add-agent-submit", subLbl, &subIc, bui.ButtonPrimary, false).OnClick(func() {
-						c.mu.RLock()
-						curName := c.addAgentName
-						c.mu.RUnlock()
+					submitBtn := bui.ActionButton(cUI, "ai-add-agent-submit", subLbl, &subIc, bui.ButtonPrimary, false)
+					if submitBtn.Clicked() {
 						hasCustomBin := strings.TrimSpace(backends.Adapters[string(selKind)].BinaryPath) != ""
 						if !isMock && !hasSelOverride && !hasAutoBin && !hasCustomBin && (!hasCurStatus || curStatus.State == BackendStateMissing) {
 							c.mu.Lock()
 							c.addAgentErr = theme.Tr("未检测到 CLI，请先执行上方安装命令，再点「重新检测」", "CLI not found; run the install command above, then click Verify")
 							c.mu.Unlock()
-							c.requestRedraw()
 							return
 						}
-						if err := c.AddAgentEntry(selKind, curName); err != nil {
+						if err := c.AddAgentEntry(selKind, draftName); err != nil {
 							c.mu.Lock()
 							c.addAgentErr = err.Error()
 							c.mu.Unlock()
-							c.requestRedraw()
 						} else {
-							closeAddAgent()
+							modalOpen = false
 						}
-					})
+					}
 				})
 			})
 		})
 	})
-}
 
-// renderThinkingLevelBar draws the per-model thinking level footer: a think
-// icon plus one equal-width button per level; nothing when levels is empty.
-func renderThinkingLevelBar(pal theme.Palette, glassShell bool, sepW float32, sepCol style.Color, idPrefix string, levels []ThinkingOption, eff string, onPick func(level string)) {
-	if len(levels) == 0 {
-		return
+	if !modalOpen {
+		c.mu.Lock()
+		c.addAgentModalOpen = false
+		c.mu.Unlock()
 	}
-	ais := pal.AISurface()
-	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(sepW, 0, 0, 0)).Children(func() {
-		thinkTip := ui.Box().Style(style.Width(theme.HeightCompact), style.Height(theme.HeightCompact), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
-		bui.Tooltip(thinkTip, theme.Tr("思考强度", "Thinking Level"))
-		thinkTip.Children(func() {
-			icons.Draw(icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-		})
-		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
-			for _, lv := range levels {
-				level := lv.Value
-				label := lv.Label
-				isAct := eff == level
-				btnRad := theme.RadiusMD
-				if glassShell {
-					btnRad = theme.RadiusListG
-				}
-				btnAttrs := []style.Attr{
-					style.Grow(1), style.MinWidth(0), style.Height(theme.HeightCompact),
-					style.Align(style.Center), style.Justify(style.Center),
-					style.Radius(btnRad), style.Cursor(style.CursorPointer),
-				}
-				if !isAct {
-					btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-				}
-				btn := ui.ButtonBase().Key(idPrefix + level).Style(btnAttrs...).Label(label)
-				if glassShell && isAct {
-					bui.GlassListSelectedSurface(btn)
-				} else {
-					bg := style.Transparent
-					if isAct {
-						bg = ais.SelectedBG
-					}
-					bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
-				}
-				bui.TactileButton(btn, false, false, false)
-				btn.Children(func() {
-					col := pal.TextSecondary
-					fw := theme.WeightRegular
-					if isAct {
-						col, fw = pal.Text, theme.WeightControl
-					}
-					ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(fw)), style.TextColor(col), style.SingleLine(true))
-				})
-				btn.OnClick(func() { onPick(level) })
-			}
-		})
-	})
 }
 
-func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg model.AnnotationConfig, annotOpen bool) ui.Element {
+func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Palette, annotCfg model.AnnotationConfig, annotOpen bool) ui.Element {
 	c.mu.Lock()
 	changed, needRefresh := c.ensureValidAnnotationConfigLocked()
 	annotCfg = c.annotCfg
@@ -3097,8 +2995,9 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 	}
 
 	var trigAnchor ui.Element
-	bui.SettingsGroup(theme.Tr("模型设置", "Models"), nil, func() {
-		bui.SettingsRow(theme.Tr("默认模型", "Default Model"), func() {
+	bui.SettingsGroup(cUI, theme.Tr("模型设置", "Models"), nil, func() {
+
+		bui.SettingsRow(cUI, theme.Tr("默认模型", "Default Model"), func() {
 			glassShell := theme.GlassShellEnabled()
 			trigH := theme.HeightControl
 			trigRad := theme.RadiusMD
@@ -3106,18 +3005,11 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 				trigH = theme.HeightCompact
 				trigRad = theme.RadiusPill
 			}
-			trigAttrs := []style.Attr{
-				style.Height(trigH), style.Padding(0, theme.Space12, 0, theme.Space12), style.Gap(theme.Space8),
-				style.MaxWidth(360), style.Shrink(1), style.MinWidth(0),
-				style.Align(style.Center), style.Justify(style.SpaceBetween),
-				style.Radius(trigRad), style.Cursor(style.CursorPointer),
-			}
-			ais := pal.AISurface()
-			if !glassShell && !annotOpen {
-				trigAttrs = append(trigAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-			}
-			trig := ui.ButtonBase().Key("annotation-model-trigger").Style(trigAttrs...).Label(lbl)
-			bui.RichTooltip(trig, bui.TooltipSpec{
+			trig := ui.ButtonBase(cUI.Key("annotation-model-trigger")).Height(trigH).PaddingX(theme.Space12).Gap(theme.Space8).
+				MaxWidth(360).Shrink(1).MinWidth(0).
+				AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(trigRad).Cursor(ui.CursorPointer).
+				Label(lbl)
+			bui.RichTooltip(cUI, trig, bui.TooltipSpec{
 				Placement: bui.TooltipAbove,
 				Rows: []bui.TooltipRow{
 					{
@@ -3129,36 +3021,44 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 				},
 			})
 			trigAnchor = trig
+			ais := pal.AISurface()
+			hovered := trig.Hovered()
+			pressed := trig.Pressed()
 			if glassShell {
-				bui.GlassControlSurface(trig, false, false, annotOpen).Style(style.Radius(theme.RadiusPill))
+				bui.GlassControlSurface(trig, hovered, pressed, annotOpen).Radius(theme.RadiusPill)
 			} else {
 				bg := ais.CapsuleBG
 				if annotOpen {
 					bg = settingsSelectedSurface(pal)
+				} else if pressed {
+					bg = ais.SelectedBG
+				} else if hovered {
+					bg = ais.HoverBG
 				}
-				bui.AnimateSurfaceColors(trig, bg, style.Transparent, false)
+				bui.AnimateSurfaceColors(trig, bg, ui.Transparent, false)
 			}
-			bui.TactileCard(trig, false, false, false, false)
+			bui.TactileCard(trig, hovered, pressed, false, false)
 			trig.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				c.mu.Lock()
 				c.annotMenuTriggerBox = r
 				c.mu.Unlock()
+				bui.RecordBounds("annotation-model-trigger", r)
 			})
 			trig.Children(func() {
-				ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
-					icons.Brand(kind, theme.IconAction, pal.Text)
-					ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+				ui.Row(cUI).Gap(theme.Space8).AlignItems(ui.Center).Shrink(1).MinWidth(0).Children(func() {
+					icons.Brand(cUI, kind, theme.IconAction, pal.Text)
+					ui.Text(cUI, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 				})
-				ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-					trailingMetaBadge(thinkLbl)
+				ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+					trailingMetaBadge(cUI, thinkLbl)
 					chev := icons.ChevronDown
 					if annotOpen {
 						chev = icons.ChevronUp
 					}
-					icons.DrawAnimated(chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), annotOpen)
+					icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered || pressed || annotOpen)
 				})
 			})
-			trig.OnClick(func() {
+			if trig.Clicked() {
 				c.mu.Lock()
 				c.annotMenuOpen = !c.annotMenuOpen
 				nextOpen := c.annotMenuOpen
@@ -3174,24 +3074,22 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 				}
 				targetKind := c.annotMenuBackend
 				c.mu.Unlock()
-				c.requestRedraw()
 				if nextOpen {
 					c.refreshAnnotationModelsAsync(targetKind)
 				}
-			})
+			}
 		})
 
 		if annotErr != "" {
-			ui.Text(annotErr).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
+			ui.Text(cUI, annotErr).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 
-		c.renderDeepAISettingRow()
+		c.renderDeepAISettingRow(cUI)
 	})
 	return trigAnchor
 }
 
-func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized []model.BackendKind, backends model.AIBackendsConfig, anchor ui.Element) {
-	cUI := ui.Current()
+func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Palette, recognized []model.BackendKind, backends model.AIBackendsConfig, anchor ui.Element) {
 	c.mu.RLock()
 	trigger := c.annotMenuTriggerBox
 	activeKind := c.annotMenuBackend
@@ -3221,7 +3119,7 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 	_ = recognized
 	_ = backends
 
-	winW, winH := bui.WindowSize(cUI)
+	winW, winH := cUI.Size()
 	if winW <= 0 {
 		winW = 1100
 	}
@@ -3274,7 +3172,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 		scrollH = max(listViewportNoSearch-searchH, 64)
 	}
 
-	annotScroll := ensureScrollState(&c.annotMenuScroll)
 	renderBackendBtn := func(bk model.BackendKind) {
 		id := "annotation-backend-" + backendProbeSuffix(bk)
 		sel := bk == activeKind
@@ -3282,44 +3179,44 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 		if glassShell {
 			btnRad = theme.RadiusListG
 		}
-		btnAttrs := []style.Attr{
-			style.Width(theme.HeightControl), style.Height(theme.HeightControl), style.NoShrink(true),
-			style.Align(style.Center), style.Justify(style.Center), style.Radius(btnRad), style.Cursor(style.CursorPointer),
+		btn := ui.ButtonBase(cUI.Key(id)).Size(theme.HeightControl, theme.HeightControl).Shrink(0).Center().
+			Radius(btnRad).Cursor(ui.CursorPointer).Label(backendLabel(bk))
+		bui.Tooltip(cUI, btn, backendLabel(bk))
+		hovered := btn.Hovered()
+		pressed := btn.Pressed()
+		bg := ui.Transparent
+		if sel || pressed {
+			bg = ais.SelectedBG
+		} else if hovered {
+			bg = ais.HoverBG
 		}
-		if !sel {
-			btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-		}
-		btn := ui.ButtonBase().Key(id).Style(btnAttrs...).Label(backendLabel(bk))
-		bui.Tooltip(btn, backendLabel(bk))
 		if glassShell && sel {
 			bui.GlassListSelectedSurface(btn)
+		} else if glassShell && (hovered || pressed) {
+			bui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusListG)
 		} else {
-			bg := style.Transparent
-			if sel {
-				bg = ais.SelectedBG
-			}
-			bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
+			bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 		}
-		bui.TactileButton(btn, false, false, false)
+		bui.TactileButton(btn, hovered, pressed, false)
+		bui.Probe(btn, id)
 		btn.Children(func() {
 			icCol := pal.TextSecondary
-			if sel {
+			if sel || hovered || pressed {
 				icCol = pal.Text
 			}
-			icons.Brand(bk, theme.IconAction, icCol)
+			icons.Brand(cUI, bk, theme.IconAction, icCol)
 		})
-		btn.OnClick(func() {
+		if btn.Clicked() {
 			c.mu.Lock()
 			c.annotMenuBackend = bk
 			c.annotMenuSearch = ""
-			annotScroll.ScrollTo(0, 0)
+			c.annotMenuScroll.Y = 0
 			c.mu.Unlock()
-			c.requestRedraw()
 			c.refreshAnnotationModelsAsync(bk)
-		})
+		}
 	}
 
-	bui.FloatingMenuPanel(bui.FloatingMenuPanelOptions{
+	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
 		ID:            "annotation-model-menu",
 		Spec:          spec,
 		Width:         popW,
@@ -3327,22 +3224,24 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 		MaxHeightCap:  targetH,
 		NoPadding:     true,
 		FixedHeight:   true,
+		DisableMotion: bui.IsProbeEnabled(),
 		OnClose: func() {
 			c.mu.Lock()
 			c.annotMenuOpen = false
 			c.mu.Unlock()
-			c.requestRedraw()
 		},
 	}, func(panel ui.Element, _ bui.FloatingMenuLayout) {
 		panel.Children(func() {
-			ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.MinWidth(0), style.Align(style.Stretch)).Children(func() {
+			ui.Row(cUI).Grow(1).MinHeight(0).FillWidth().MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 				// 1. Left full-height rail (only when multiple backends are configured).
 				if showLeftRail {
-					railAttrs := []style.Attr{style.Width(44), style.NoShrink(true), style.Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6), style.Gap(theme.Space4), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(0, sepW, 0, 0)}
+					rail := ui.Column(cUI).Width(44).Shrink(0).
+						Padding(theme.Space4, theme.Space6, theme.Space6, theme.Space6).Gap(theme.Space4).
+						AlignItems(ui.Center).
+						BorderWidth(0, sepW, 0, 0).BorderColor(sepCol)
 					if !glassShell {
-						railAttrs = append(railAttrs, style.Background(ais.RailBG))
+						rail.Background(ais.RailBG)
 					}
-					rail := ui.Column().Style(railAttrs...)
 					rail.Children(func() {
 						for _, b := range configuredOrder {
 							renderBackendBtn(b)
@@ -3351,10 +3250,24 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 				}
 
 				// 2. Main column: optional narrow top rail + optional search + model list + bottom thinking bar.
-				annotCol := ui.Column().Style(style.Grow(1), style.MinWidth(0))
-				annotCursor := &c.annotMenuCursor
-				bui.ObserveMenuPointer(annotCol, annotCursor)
-				annotCache := &c.annotFilterCache
+				annotCol := ui.Column(cUI).Grow(1).MinWidth(0)
+				type annotModelCursorKey struct{}
+				annotCursor := ui.Local(annotCol, annotModelCursorKey{}, func() int { return -1 })
+				bui.ObserveMenuPointer(cUI, annotCol, annotCursor)
+				type indexedAnnotChoice struct {
+					idx   int
+					opt   ModelOption
+					score int
+				}
+				type annotFilterCacheKey struct{}
+				type annotFilterCache struct {
+					valid    bool
+					query    string
+					count    int
+					hash     uint64
+					filtered []indexedAnnotChoice
+				}
+				annotCache := ui.Local(annotCol, annotFilterCacheKey{}, func() annotFilterCache { return annotFilterCache{} })
 				filterAnnotChoices := func(rawQ string) []indexedAnnotChoice {
 					q := strings.TrimSpace(rawQ)
 					mh := hashModelOptions64(choices)
@@ -3385,7 +3298,8 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 				}
 				annotCol.Children(func() {
 					if isMultiBackend && !showLeftRail {
-						ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(topRailH), style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space4), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(0, 0, sepW, 0)).Children(func() {
+						ui.Row(cUI).FillWidth().MinWidth(0).Height(topRailH).PaddingX(theme.Space6).Gap(theme.Space4).
+							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
 							for _, b := range configuredOrder {
 								renderBackendBtn(b)
 							}
@@ -3393,40 +3307,31 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 					}
 
 					if showSearch {
-						ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(searchH), style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space8), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(0, 0, sepW, 0)).Children(func() {
-							icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-							c.mu.Lock()
-							if c.annotSearchSig == nil || c.annotSearchSig.Peek() != c.annotMenuSearch {
-								c.annotSearchSig = ui.NewSignal(c.annotMenuSearch)
-							}
-							annotSig := c.annotSearchSig
-							c.mu.Unlock()
-							in := ui.TextInputBase(annotSig)
-							in.Placeholder(theme.Tr("搜索模型…", "Search models…"))
-							in.Key("annotation-model-search").
-								Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2), style.PlaceholderColor(pal.Placeholder)).
-								Ref(&c.annotSearchHandle).AutoFocus()
-							bui.InputEditMenu(in.Element)
-							in.OnChange(func() {
+						ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).PaddingX(theme.Space10).Gap(theme.Space8).
+							AlignItems(ui.Center).BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
+							icons.Draw(cUI, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+							in := ui.TextInputBase(cUI.Key("annotation-model-search"), &c.annotMenuSearch).
+								Grow(1).MinWidth(0).Height(28).Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).
+								CaretColor(pal.Accent).CaretWidth(2).
+								Placeholder(theme.Tr("搜索模型…", "Search models…")).PlaceholderColor(pal.Placeholder).Bind(&c.annotSearchHandle).AutoFocus()
+							bui.InputEditMenu(in)
+							bui.Probe(in, "annotation-model-search")
+							if in.Changed() {
 								*annotCursor = 0
-								annotScroll.ScrollTo(0, 0)
-								c.mu.Lock()
-								c.annotMenuSearch = annotSig.Peek()
-								c.mu.Unlock()
-								c.requestRedraw()
-							})
+								c.annotMenuScroll.Y = 0
+								query = strings.TrimSpace(c.annotMenuSearch)
+								filteredAnnot = filterAnnotChoices(query)
+							}
 							in.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 								switch k.Key {
 								case ui.KeyEscape:
 									c.mu.Lock()
 									c.annotMenuOpen = false
 									c.mu.Unlock()
-									c.requestRedraw()
 									return true
 								case ui.KeyDown:
 									if len(filteredAnnot) > 0 {
 										*annotCursor = (*annotCursor + 1 + len(filteredAnnot)) % len(filteredAnnot)
-										c.requestRedraw()
 									}
 									return true
 								case ui.KeyUp:
@@ -3436,7 +3341,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 										} else {
 											*annotCursor--
 										}
-										c.requestRedraw()
 									}
 									return true
 								case ui.KeyEnter:
@@ -3458,7 +3362,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 										_ = c.saveAnnotationConfigLocked(next)
 										c.annotMenuOpen = false
 										c.mu.Unlock()
-										c.requestRedraw()
 										return true
 									}
 								}
@@ -3469,7 +3372,7 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 							if isAnnotLoading {
 								annotRefTip = theme.Tr("正在刷新模型…", "Refreshing models…")
 							}
-							annotRefBtn := bui.IconButton(icons.Refresh, bui.IconButtonOptions{
+							annotRefBtn := bui.IconButton(cUI, icons.Refresh, bui.IconButtonOptions{
 								ID:       "annotation-model-refresh",
 								Label:    annotRefTip,
 								Tooltip:  annotRefTip,
@@ -3478,22 +3381,20 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								IconSize: theme.IconInline,
 								Loading:  isAnnotLoading,
 							})
-							if !isAnnotLoading {
-								annotRefBtn.OnClick(func() {
-									c.forceRefreshAnnotationModelsAsync(activeKind)
-								})
+							if annotRefBtn.Clicked() && !isAnnotLoading {
+								c.forceRefreshAnnotationModelsAsync(activeKind)
 							}
 						})
 					}
 
-					models := bui.Scroll(annotScroll).Key("annotation-model-list").
-						Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6), style.Gap(theme.Space2))
-					bui.ScrollEdgeFade(models, annotScroll, scrollH)
+					models := bui.Scroll(cUI.Key("annotation-model-list"), &c.annotMenuScroll).
+						Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
+					bui.ScrollEdgeFade(models, &c.annotMenuScroll, scrollH)
 					models.Children(func() {
 						emptyAnnotH := max(scrollH-theme.Space6-theme.Space8-2, 48)
 						if len(configuredOrder) == 0 {
-							ui.Column().Style(style.Width(style.Fill), style.Height(emptyAnnotH), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Space12)).Children(func() {
-								ui.Text(theme.Tr("暂无已配置供应商", "No configured providers")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, theme.Tr("暂无已配置供应商", "No configured providers")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
 						}
@@ -3506,8 +3407,8 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 							} else if strings.HasPrefix(status, "error:") {
 								msg = theme.Tr("无法获取模型", "Models unavailable")
 							}
-							ui.Column().Style(style.Width(style.Fill), style.Height(emptyAnnotH), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Space12)).Children(func() {
-								ui.Text(msg).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Column(cUI).FillWidth().Height(emptyAnnotH).Center().Padding(theme.Space12).Children(func() {
+								ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
 						}
@@ -3522,7 +3423,7 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 							if showGroupHeaders {
 								if group := strings.TrimSpace(entry.opt.Group); group != "" && group != lastGroup {
 									lastGroup = group
-									renderModelGroupHeader(pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
+									renderModelGroupHeader(cUI, pal, fmt.Sprintf("annotation-model-grp-%d-%s", pos, group), group, pos == 0, theme.Space10)
 								}
 							}
 
@@ -3530,36 +3431,31 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 							isAct := annotCfg.Backend == activeKind && isModelOptionSelected(activeKind, annotCfg.Model, annotCfg.Provider, normPrimary, opt.Value, choices...)
 							highlighted := pos == *annotCursor
 							rowID := fmt.Sprintf("annotation-model-%d", idx)
-							rowRad := theme.RadiusMD
-							if glassShell {
-								rowRad = theme.RadiusListG
-							}
-							rowAttrs := []style.Attr{
-								style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightControl),
-								style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space8),
-								style.Align(style.Center), style.Radius(rowRad), style.Cursor(style.CursorPointer),
-								bui.CascadeItemTransition(pos, false),
-							}
-							if !isAct {
-								rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-							}
-							row := ui.ButtonBase().Key(rowID).Style(rowAttrs...).Label(opt.Label)
+							row := ui.ButtonBase(cUI.Key(rowID)).FillWidth().MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
+								AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(opt.Label).
+								Transition(probeSafeTransition(bui.CascadeItemTransition(pos, false)))
 							if needsModelLabelTooltip(opt.Label) {
-								bui.Tooltip(row, opt.Label)
+								bui.Tooltip(cUI, row, opt.Label)
 							}
 							bui.RevealOnHighlight(row, highlighted)
+							hovered := highlighted || (*annotCursor < 0 && row.Hovered())
+							pressed := row.Pressed()
+							bg := ui.Transparent
+							if isAct || pressed {
+								bg = ais.SelectedBG
+							} else if hovered {
+								bg = ais.HoverBG
+							}
 							if glassShell && isAct {
 								bui.GlassListSelectedSurface(row)
 							} else {
-								bg := style.Transparent
-								if isAct {
-									bg = ais.SelectedBG
-								} else if highlighted {
-									bg = ais.HoverBG
+								bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
+								if glassShell {
+									row.Radius(theme.RadiusListG)
 								}
-								bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
 							}
-							bui.TactileCard(row, highlighted, false, false, false)
+							bui.TactileCard(row, hovered, pressed, false, false)
+							bui.Probe(row, rowID)
 							row.Children(func() {
 								fw := theme.WeightRegular
 								if isAct {
@@ -3569,20 +3465,19 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								if query != "" {
 									marks = fuzzy.HighlightRanges(opt.Label, query)
 								}
-								bui.HighlightedTextMiddle(opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Style(style.Grow(1), style.MinWidth(0))
+								bui.HighlightedTextMiddle(cUI, opt.Label, marks, theme.FontBody, fw, pal.Text, pal.SearchHighlight).Grow(1).MinWidth(0)
 								if isAct {
-									ui.Box().Style(style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-										icons.DrawAnimated(icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
+									ui.Box(cUI).Shrink(0).Center().Children(func() {
+										icons.DrawAnimated(cUI, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), isAct)
 									})
 								}
 							})
-							optVal := opt.Value
-							row.OnClick(func() {
+							if row.Clicked() {
 								c.mu.Lock()
 								next := c.annotCfg
 								next.Backend = activeKind
 								if activeKind == model.BackendBuiltin {
-									if prov, _ := splitProviderModelRef(optVal); prov != "" {
+									if prov, _ := splitProviderModelRef(opt.Value); prov != "" {
 										next.Provider = prov
 									} else if np := normalizeProviderConfig(c.providerCfg).Provider; np != "" {
 										next.Provider = np
@@ -3590,24 +3485,69 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								} else {
 									next.Provider = ""
 								}
-								next.Model = optVal
+								next.Model = opt.Value
 								_ = c.saveAnnotationConfigLocked(next)
 								c.annotMenuOpen = false
 								c.mu.Unlock()
-								c.requestRedraw()
-							})
+							}
 						}
 					})
 
 					// 3. Bottom thinking level bar (dynamic per-model levels; hidden when not configurable).
-					renderThinkingLevelBar(pal, glassShell, sepW, sepCol, "annotation-thinking-", annotThinkLevels, effAnnotThinking, func(level string) {
-						c.mu.Lock()
-						next := c.annotCfg
-						next.Thinking = level
-						_ = c.saveAnnotationConfigLocked(next)
-						c.mu.Unlock()
-						c.requestRedraw()
-					})
+					if len(annotThinkLevels) > 0 {
+						ui.Row(cUI).FillWidth().MinWidth(0).Padding(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+							BorderWidth(sepW, 0, 0, 0).BorderColor(sepCol).Children(func() {
+							thinkTip := ui.Box(cUI).Size(theme.HeightCompact, theme.HeightCompact).Shrink(0).Center()
+							bui.Tooltip(cUI, thinkTip, theme.Tr("思考强度", "Thinking Level"))
+							thinkTip.Children(func() {
+								icons.Draw(cUI, icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+							})
+							ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+								for _, lv := range annotThinkLevels {
+									level := lv.Value
+									isAct := effAnnotThinking == level
+									btnID := "annotation-thinking-" + level
+									btn := ui.ButtonBase(cUI.Key(btnID)).Grow(1).MinWidth(0).Height(theme.HeightCompact).Center().
+										Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(lv.Label)
+									hovered := btn.Hovered()
+									pressed := btn.Pressed()
+									bg := ui.Transparent
+									if isAct || pressed {
+										bg = ais.SelectedBG
+									} else if hovered {
+										bg = ais.HoverBG
+									}
+									if glassShell && isAct {
+										bui.GlassListSelectedSurface(btn)
+									} else {
+										bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+										if glassShell {
+											btn.Radius(theme.RadiusListG)
+										}
+									}
+									bui.TactileButton(btn, hovered, pressed, false)
+									bui.Probe(btn, btnID)
+									btn.Children(func() {
+										col := pal.TextSecondary
+										fw := theme.WeightRegular
+										if isAct {
+											col, fw = pal.Text, theme.WeightControl
+										} else if hovered || pressed {
+											col = pal.Text
+										}
+										ui.Text(cUI, lv.Label).FontSize(theme.FontSmall).FontWeight(fw).TextColor(col).SingleLine()
+									})
+									if btn.Clicked() {
+										c.mu.Lock()
+										next := c.annotCfg
+										next.Thinking = level
+										_ = c.saveAnnotationConfigLocked(next)
+										c.mu.Unlock()
+									}
+								}
+							})
+						})
+					}
 				})
 			})
 		})
@@ -3724,8 +3664,19 @@ func boolToBorder(v bool) float32 {
 	return 0
 }
 
-func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, streaming bool, glintProg float32) {
-	cUI := ui.Current()
+// probeSafeTransition keeps Scheme B enter/exit physics in normal app runs while
+// settling layout transitions immediately when layout probes are active so
+// frame-0 TargetBounds/TargetCenter probes match hit-test coordinates.
+func probeSafeTransition(tr ui.ElementTransition) ui.ElementTransition {
+	if bui.IsProbeEnabled() {
+		tr.Animation = nil
+		tr.Duration = -1
+		tr.ExitDuration = -1
+	}
+	return tr
+}
+
+func renderSkinAIIndicator(cUI *ui.Context, pal theme.Palette, spec *theme.ThemeSkinAIIndicator, streaming bool, glintProg float32) {
 	if spec == nil {
 		return
 	}
@@ -3744,19 +3695,19 @@ func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, 
 		}
 	}
 	opacity := float32(1)
-	var fadeStart time.Time
-	var fadeDur time.Duration
 	if !streaming && glintProg > 0 {
 		opacity = max(1-glintProg, 0)
-		if glintProg < 1 {
+		if !cUI.Preferences().ReduceMotion {
+			cUI.After(16 * time.Millisecond)
+		} else if glintProg < 1 {
 			remMs := max(int64(float32(1300)*(1-glintProg))+20, 20)
-			fadeStart = cUI.Now()
-			fadeDur = time.Duration(remMs) * time.Millisecond
-			bui.ScheduleInvalidate(fadeDur)
+			cUI.After(time.Duration(remMs) * time.Millisecond)
 		}
 	}
 	ais := pal.AISurface()
-	card := ui.Row().Key("ai-skin-indicator").Style(style.Width(style.Fill), style.Height(36), style.Padding(0, theme.Space12, 0, theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(theme.RadiusMD), style.Background(ais.WellBG))
+	card := ui.Row(cUI.Key("ai-skin-indicator")).FillWidth().Height(36).PaddingX(theme.Space12).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Radius(theme.RadiusMD).
+		Background(ais.WellBG)
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 4 || r.H <= 4 || p.Preferences().ReduceMotion {
 			return
@@ -3773,23 +3724,15 @@ func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, 
 			}
 			p.AnimationFrameRate(60)
 		} else if glintProg > 0 {
-			curOpacity := opacity
-			if fadeDur > 0 && !fadeStart.IsZero() {
-				frac := float32(p.Now().Sub(fadeStart)) / float32(fadeDur)
-				curOpacity = max(opacity*(1-min(max(frac, 0), 1)), 0)
-				if frac < 1 {
-					p.AnimationFrameRate(60)
-				}
-			}
-			p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent.Alpha(0.75*curOpacity), 1.5, theme.RadiusMD)
+			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent.Alpha(0.75*opacity), theme.RadiusMD, 1.5)
 		}
 	})
 	card.Children(func() {
-		ui.Row().Key("ai-skin-indicator-left").Style(style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
-			// TODO(mygo 1.0): .Background(accent.Alpha(opacity)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Box().Key("ai-skin-indicator-dot").Style(style.Width(7), style.Height(7), style.Radius(theme.RadiusPill), style.Background(accent.Alpha(opacity)))
-			// TODO(mygo 1.0): .TextColor(pal.Text.Alpha(opacity)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text.Alpha(opacity)), style.SingleLine(true))
+		ui.Row(cUI.Key("ai-skin-indicator-left")).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
+			ui.Box(cUI.Key("ai-skin-indicator-dot")).Size(7, 7).Radius(theme.RadiusPill).
+				Background(accent.Alpha(opacity))
+			ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				TextColor(pal.Text.Alpha(opacity)).SingleLine()
 		})
 	})
 }

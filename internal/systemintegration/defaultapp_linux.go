@@ -37,17 +37,6 @@ func resolveBlockLinuxDesktopID() string {
 			}
 		}
 	}
-	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if !e.IsDir() && isBlockLinuxDesktopID(e.Name()) {
-				return e.Name()
-			}
-		}
-	}
 	return "block.desktop"
 }
 
@@ -60,27 +49,16 @@ func IsDefaultMarkdownApp() (bool, error) {
 	return isBlockLinuxDesktopID(string(out)), nil
 }
 
-// ApplyDefaultMarkdownApp sets Block's desktop entry as the default XDG handler
-// for text/markdown, falling back to the desktop environment's Default Apps
-// settings panel if xdg-mime fails.
-func ApplyDefaultMarkdownApp() (DefaultMarkdownAppOutcome, error) {
-	desktopID := resolveBlockLinuxDesktopID()
-	out, err := exec.Command("xdg-mime", "default", desktopID, linuxMarkdownMIME).CombinedOutput()
-	if err == nil {
-		return DefaultMarkdownAppApplied, nil
-	}
-	if openErr := OpenDefaultAppsSettings(); openErr == nil {
-		return DefaultMarkdownAppOpenedSystemSettings, nil
-	}
-	msg := strings.TrimSpace(string(out))
-	if msg != "" {
-		return DefaultMarkdownAppApplied, fmt.Errorf("xdg-mime default %s failed: %s", desktopID, msg)
-	}
-	return DefaultMarkdownAppApplied, fmt.Errorf("xdg-mime default %s failed: %w", desktopID, err)
-}
-
 // SetDefaultMarkdownApp sets Block's desktop entry as the default XDG handler for text/markdown.
 func SetDefaultMarkdownApp() error {
-	_, err := ApplyDefaultMarkdownApp()
-	return err
+	desktopID := resolveBlockLinuxDesktopID()
+	out, err := exec.Command("xdg-mime", "default", desktopID, linuxMarkdownMIME).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg != "" {
+			return fmt.Errorf("xdg-mime default %s failed: %s", desktopID, msg)
+		}
+		return fmt.Errorf("xdg-mime default %s failed: %w", desktopID, err)
+	}
+	return nil
 }

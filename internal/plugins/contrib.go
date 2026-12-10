@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -1629,7 +1628,6 @@ type UIHost interface {
 
 type contribRegistry struct {
 	mu              sync.RWMutex
-	rev             atomic.Uint64
 	path            string
 	backdropBy      map[string]EditorBackdropState                             // plugin id -> custom vector or paper backdrop
 	themeSkins      map[string]ThemeSkinState                                  // plugin id -> theme skin state
@@ -1833,7 +1831,6 @@ func newContribRegistry(appDataDir string) *contribRegistry {
 }
 
 func (r *contribRegistry) saveLocked() {
-	r.rev.Add(1)
 	if r.path == "" {
 		return
 	}
@@ -2043,7 +2040,6 @@ func (r *contribRegistry) forgetPlugin(pluginID string) {
 		}
 	}
 	delete(r.commandNote, pluginID)
-	r.rev.Add(1)
 	if changed {
 		r.saveLocked()
 	}
@@ -2065,7 +2061,6 @@ func (r *contribRegistry) clearTransientOverrides() {
 	clear(r.badges)
 	clear(r.active)
 	clear(r.status)
-	r.rev.Add(1)
 	r.mu.Unlock()
 }
 
@@ -2213,83 +2208,15 @@ func resolveContribIcon(override *DuoIconSpec, fallback DuoIconSpec) DuoIconSpec
 	return fallback
 }
 
-type contribSnapCache struct {
-	installedRev uint64
-	contribRev   uint64
-	locale       string
-
-	enabledValid         bool
-	enabled              []InstalledApp
-	titlebarValid        bool
-	titlebar             []ResolvedTitlebarButton
-	backdropValid        bool
-	backdrop             ResolvedBackdrop
-	hasBackdrop          bool
-	decoratorsValid      bool
-	decorators           []ResolvedBlockDecorator
-	pageMenuValid        bool
-	pageMenu             []ResolvedMenuItem
-	editorMenuValid      bool
-	editorMenu           []ResolvedMenuItem
-	sidebarMenuValid     bool
-	sidebarMenu          []ResolvedMenuItem
-	tabMenuValid         bool
-	tabMenu              []ResolvedMenuItem
-	sidebarSectionsValid bool
-	sidebarSections      []ResolvedSidebarSection
-	statusItemsValid     bool
-	statusItems          []ResolvedStatusItem
-	fileBadges           map[string]map[string][]ResolvedFileBadge
-	fileIcons            map[string]map[string]ResolvedFileIcon
-}
-
-func (s *Supervisor) contribRevSnapshot() (instRev, contribRev uint64) {
-	instRev = s.installedRev.Load()
-	if s.contrib != nil {
-		contribRev = s.contrib.rev.Load()
-	}
-	return instRev, contribRev
-}
-
-func (s *Supervisor) resetContribCacheLocked(instRev, contribRev uint64, loc string) {
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc {
-		return
-	}
-	s.contribCache = contribSnapCache{
-		installedRev: instRev,
-		contribRev:   contribRev,
-		locale:       loc,
-	}
-}
-
 func (s *Supervisor) enabledContribs() []InstalledApp {
-	instRev, contribRev := s.contribRevSnapshot()
-	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.enabledValid {
-		out := s.contribCache.enabled
-		s.contribCacheMu.RUnlock()
-		return out
-	}
-	s.contribCacheMu.RUnlock()
-
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	out := make([]InstalledApp, 0, len(s.installed))
 	for _, a := range s.installed {
 		if a.Enabled && !a.Manifest.Contributes.empty() {
 			out = append(out, a)
 		}
 	}
-	s.mu.RUnlock()
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.enabled = out
-		s.contribCache.enabledValid = true
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -2307,16 +2234,7 @@ func (s *Supervisor) isRuntimeActiveLocked(pluginID string, rt *Runtime) bool {
 
 // TitlebarButtons returns visible plugin titlebar buttons in install order.
 func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.titlebarValid {
-		out := s.contribCache.titlebar
-		s.contribCacheMu.RUnlock()
-		return out
-	}
-	s.contribCacheMu.RUnlock()
-
 	var out []ResolvedTitlebarButton
 	for _, a := range s.enabledContribs() {
 		var cmdShortcuts map[string]string
@@ -2357,15 +2275,6 @@ func (s *Supervisor) TitlebarButtons() []ResolvedTitlebarButton {
 			out = append(out, rb)
 		}
 	}
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.titlebar = out
-		s.contribCache.titlebarValid = true
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -2376,20 +2285,10 @@ func (s *Supervisor) ActiveBackdrop() (ResolvedBackdrop, bool) {
 	if s == nil || s.contrib == nil {
 		return ResolvedBackdrop{}, false
 	}
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.backdropValid {
-		bd, ok := s.contribCache.backdrop, s.contribCache.hasBackdrop
-		s.contribCacheMu.RUnlock()
-		return bd, ok
-	}
-	s.contribCacheMu.RUnlock()
-
 	contribs := s.enabledContribs()
-	var resolved ResolvedBackdrop
-	var hasResolved bool
 	s.contrib.mu.RLock()
+	defer s.contrib.mu.RUnlock()
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUIAppearance) || len(a.Manifest.Contributes.Backdrops) == 0 {
 			continue
@@ -2403,7 +2302,7 @@ func (s *Supervisor) ActiveBackdrop() (ResolvedBackdrop, bool) {
 			base = a.Manifest.Contributes.Backdrops[0]
 		}
 		norm := normalizeBackdropState(base, st)
-		resolved = ResolvedBackdrop{
+		return ResolvedBackdrop{
 			PluginID:   a.Manifest.ID,
 			BackdropID: base.ID,
 			Title:      base.Title.Resolve(loc),
@@ -2415,22 +2314,9 @@ func (s *Supervisor) ActiveBackdrop() (ResolvedBackdrop, bool) {
 			Opacity:    norm.Opacity,
 			Tint:       norm.Tint,
 			DarkGlow:   norm.DarkGlow,
-		}
-		hasResolved = true
-		break
+		}, true
 	}
-	s.contrib.mu.RUnlock()
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.backdrop = resolved
-		s.contribCache.hasBackdrop = hasResolved
-		s.contribCache.backdropValid = true
-	}
-	s.contribCacheMu.Unlock()
-	return resolved, hasResolved
+	return ResolvedBackdrop{}, false
 }
 
 func (s *Supervisor) restoreActiveThemeSkin() {
@@ -2520,16 +2406,7 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 	if s == nil {
 		return nil
 	}
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.decoratorsValid {
-		out := s.contribCache.decorators
-		s.contribCacheMu.RUnlock()
-		return out
-	}
-	s.contribCacheMu.RUnlock()
-
 	var out []ResolvedBlockDecorator
 	for _, a := range s.enabledContribs() {
 		if !a.Manifest.HasPermission(PermUIAppearance) && !a.Manifest.HasPermission(PermEditorEdit) {
@@ -2559,15 +2436,6 @@ func (s *Supervisor) ActiveBlockDecorators() []ResolvedBlockDecorator {
 			})
 		}
 	}
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.decorators = out
-		s.contribCache.decoratorsValid = true
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -2639,82 +2507,29 @@ func (s *Supervisor) menuItems(pick func(*Contributes) []MenuContrib) []Resolved
 	return out
 }
 
-func (s *Supervisor) cachedMenuItems(
-	get func(*contribSnapCache) ([]ResolvedMenuItem, bool),
-	set func(*contribSnapCache, []ResolvedMenuItem),
-	pick func(*Contributes) []MenuContrib,
-) []ResolvedMenuItem {
-	instRev, contribRev := s.contribRevSnapshot()
-	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc {
-		if out, ok := get(&s.contribCache); ok {
-			s.contribCacheMu.RUnlock()
-			return out
-		}
-	}
-	s.contribCacheMu.RUnlock()
-
-	out := s.menuItems(pick)
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		set(&s.contribCache, out)
-	}
-	s.contribCacheMu.Unlock()
-	return out
-}
-
 // PageMenuItems returns plugin items for the page "…" menu.
 func (s *Supervisor) PageMenuItems() []ResolvedMenuItem {
-	return s.cachedMenuItems(
-		func(c *contribSnapCache) ([]ResolvedMenuItem, bool) { return c.pageMenu, c.pageMenuValid },
-		func(c *contribSnapCache, v []ResolvedMenuItem) { c.pageMenu, c.pageMenuValid = v, true },
-		func(c *Contributes) []MenuContrib { return c.PageMenu },
-	)
+	return s.menuItems(func(c *Contributes) []MenuContrib { return c.PageMenu })
 }
 
 // EditorMenuItems returns plugin items for the editor context menu.
 func (s *Supervisor) EditorMenuItems() []ResolvedMenuItem {
-	return s.cachedMenuItems(
-		func(c *contribSnapCache) ([]ResolvedMenuItem, bool) { return c.editorMenu, c.editorMenuValid },
-		func(c *contribSnapCache, v []ResolvedMenuItem) { c.editorMenu, c.editorMenuValid = v, true },
-		func(c *Contributes) []MenuContrib { return c.EditorMenu },
-	)
+	return s.menuItems(func(c *Contributes) []MenuContrib { return c.EditorMenu })
 }
 
 // SidebarMenuItems returns plugin items for the left sidebar file-tree context menu.
 func (s *Supervisor) SidebarMenuItems() []ResolvedMenuItem {
-	return s.cachedMenuItems(
-		func(c *contribSnapCache) ([]ResolvedMenuItem, bool) { return c.sidebarMenu, c.sidebarMenuValid },
-		func(c *contribSnapCache, v []ResolvedMenuItem) { c.sidebarMenu, c.sidebarMenuValid = v, true },
-		func(c *Contributes) []MenuContrib { return c.SidebarMenu },
-	)
+	return s.menuItems(func(c *Contributes) []MenuContrib { return c.SidebarMenu })
 }
 
 // TabMenuItems returns plugin items for the titlebar tab context menu.
 func (s *Supervisor) TabMenuItems() []ResolvedMenuItem {
-	return s.cachedMenuItems(
-		func(c *contribSnapCache) ([]ResolvedMenuItem, bool) { return c.tabMenu, c.tabMenuValid },
-		func(c *contribSnapCache, v []ResolvedMenuItem) { c.tabMenu, c.tabMenuValid = v, true },
-		func(c *Contributes) []MenuContrib { return c.TabMenu },
-	)
+	return s.menuItems(func(c *Contributes) []MenuContrib { return c.TabMenu })
 }
 
 // SidebarSections returns enabled plugin sections anchored in the left sidebar.
 func (s *Supervisor) SidebarSections() []ResolvedSidebarSection {
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.sidebarSectionsValid {
-		out := s.contribCache.sidebarSections
-		s.contribCacheMu.RUnlock()
-		return out
-	}
-	s.contribCacheMu.RUnlock()
-
 	var out []ResolvedSidebarSection
 	for _, a := range s.enabledContribs() {
 		if !a.Manifest.HasPermission(PermUISidebar) {
@@ -2732,15 +2547,6 @@ func (s *Supervisor) SidebarSections() []ResolvedSidebarSection {
 			})
 		}
 	}
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.sidebarSections = out
-		s.contribCache.sidebarSectionsValid = true
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -2754,19 +2560,10 @@ func (s *Supervisor) FileBadgesForNotebook(notebookRoot string) map[string][]Res
 	if nbKey == "" {
 		return nil
 	}
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc {
-		if out, ok := s.contribCache.fileBadges[nbKey]; ok {
-			s.contribCacheMu.RUnlock()
-			return out
-		}
-	}
-	s.contribCacheMu.RUnlock()
-
 	contribs := s.enabledContribs()
 	s.contrib.mu.RLock()
+	defer s.contrib.mu.RUnlock()
 	var out map[string][]ResolvedFileBadge
 	for _, a := range contribs {
 		if !a.Manifest.HasPermission(PermUISidebar) || len(a.Manifest.Contributes.FileBadges) == 0 {
@@ -2808,18 +2605,6 @@ func (s *Supervisor) FileBadgesForNotebook(notebookRoot string) map[string][]Res
 			}
 		}
 	}
-	s.contrib.mu.RUnlock()
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		if s.contribCache.fileBadges == nil {
-			s.contribCache.fileBadges = make(map[string]map[string][]ResolvedFileBadge)
-		}
-		s.contribCache.fileBadges[nbKey] = out
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -2880,16 +2665,7 @@ func (c *Contributes) dialogs() []DialogContrib {
 
 // StatusItems returns status strip items with plugin-pushed text and icon applied.
 func (s *Supervisor) StatusItems() []ResolvedStatusItem {
-	instRev, contribRev := s.contribRevSnapshot()
 	loc := s.Locale()
-	s.contribCacheMu.RLock()
-	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc && s.contribCache.statusItemsValid {
-		out := s.contribCache.statusItems
-		s.contribCacheMu.RUnlock()
-		return out
-	}
-	s.contribCacheMu.RUnlock()
-
 	var out []ResolvedStatusItem
 	for _, a := range s.enabledContribs() {
 		for _, st := range a.Manifest.Contributes.StatusItems {
@@ -2919,15 +2695,6 @@ func (s *Supervisor) StatusItems() []ResolvedStatusItem {
 			}
 		}
 	}
-
-	s.contribCacheMu.Lock()
-	curInst, curContrib := s.contribRevSnapshot()
-	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
-		s.resetContribCacheLocked(instRev, contribRev, loc)
-		s.contribCache.statusItems = out
-		s.contribCache.statusItemsValid = true
-	}
-	s.contribCacheMu.Unlock()
 	return out
 }
 
@@ -3383,7 +3150,6 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 		if p.Active != nil {
 			s.contrib.active[slot] = *p.Active
 		}
-		s.contrib.rev.Add(1)
 		s.contrib.mu.Unlock()
 		s.mu.RUnlock()
 		return map[string]any{"ok": true}, nil, true
@@ -3451,7 +3217,6 @@ func (s *Supervisor) dispatchContribHostMethod(rt *Runtime, method string, param
 			ov.ClearIcon = false
 		}
 		s.contrib.status[key] = ov
-		s.contrib.rev.Add(1)
 		s.contrib.mu.Unlock()
 		s.mu.RUnlock()
 		return map[string]any{"ok": true}, nil, true

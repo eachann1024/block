@@ -12,7 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 const maxThemeSkinJSONBytes = 512 * 1024
@@ -74,13 +74,13 @@ type ThemeSkinSpec struct {
 }
 
 // ParseHexColor parses "#rrggbb" or "#rrggbbaa" without panicking.
-func ParseHexColor(s string) (style.Color, error) {
+func ParseHexColor(s string) (ui.Color, error) {
 	trimmed := strings.TrimSpace(s)
 	if len(trimmed) != 7 && len(trimmed) != 9 {
-		return style.Color{}, fmt.Errorf("invalid hex color %q: must be #rrggbb or #rrggbbaa", s)
+		return ui.Color{}, fmt.Errorf("invalid hex color %q: must be #rrggbb or #rrggbbaa", s)
 	}
 	if trimmed[0] != '#' {
-		return style.Color{}, fmt.Errorf("invalid hex color %q: must start with #", s)
+		return ui.Color{}, fmt.Errorf("invalid hex color %q: must start with #", s)
 	}
 	parseByte := func(hi, lo byte) (uint8, bool) {
 		v1, ok1 := hexNibble(hi)
@@ -94,16 +94,16 @@ func ParseHexColor(s string) (style.Color, error) {
 	g, okG := parseByte(trimmed[3], trimmed[4])
 	b, okB := parseByte(trimmed[5], trimmed[6])
 	if !okR || !okG || !okB {
-		return style.Color{}, fmt.Errorf("invalid hex color %q", s)
+		return ui.Color{}, fmt.Errorf("invalid hex color %q", s)
 	}
 	if len(trimmed) == 7 {
-		return style.RGB(r, g, b), nil
+		return ui.RGB(r, g, b), nil
 	}
 	a, okA := parseByte(trimmed[7], trimmed[8])
 	if !okA {
-		return style.Color{}, fmt.Errorf("invalid hex color %q", s)
+		return ui.Color{}, fmt.Errorf("invalid hex color %q", s)
 	}
-	return style.RGBA(r, g, b, float32(a)/255.0), nil
+	return ui.RGBA(r, g, b, float32(a)/255.0), nil
 }
 
 func hexNibble(c byte) (uint8, bool) {
@@ -279,7 +279,6 @@ func SetActiveSkin(pluginID string, spec *ThemeSkinSpec) {
 	skinMu.Unlock()
 	maybeEnsureHarmonyFont(cp.Fonts.Serif, cp.Fonts.Display)
 	BumpFontEpoch()
-	BumpRevision()
 }
 
 // ClearActiveSkin clears the active theme skin when pluginID is empty or owns it.
@@ -297,7 +296,6 @@ func ClearActiveSkin(pluginID string) {
 	skinMu.Unlock()
 	if changed {
 		BumpFontEpoch()
-		BumpRevision()
 	}
 }
 
@@ -486,107 +484,107 @@ func surfaceOverridesLightBackground(colors map[string]string) bool {
 	return false
 }
 
-var paletteColorSetters = map[string]func(*Palette, style.Color){
-	"Shell":               func(p *Palette, c style.Color) { p.Shell = c },
-	"Sidebar":             func(p *Palette, c style.Color) { p.Sidebar = c },
-	"SettingsBG":          func(p *Palette, c style.Color) { p.SettingsBG = c },
-	"Paper":               func(p *Palette, c style.Color) { p.Paper = c },
-	"Card":                func(p *Palette, c style.Color) { p.Card = c },
-	"Menu":                func(p *Palette, c style.Color) { p.Menu = c },
-	"Text":                func(p *Palette, c style.Color) { p.Text = c },
-	"TextSecondary":       func(p *Palette, c style.Color) { p.TextSecondary = c },
-	"Placeholder":         func(p *Palette, c style.Color) { p.Placeholder = c },
-	"Accent":              func(p *Palette, c style.Color) { p.Accent = c },
-	"AccentHover":         func(p *Palette, c style.Color) { p.AccentHover = c },
-	"AccentPressed":       func(p *Palette, c style.Color) { p.AccentPressed = c },
-	"AccentText":          func(p *Palette, c style.Color) { p.AccentText = c },
-	"IconFill":            func(p *Palette, c style.Color) { p.IconFill = c },
-	"IconShade":           func(p *Palette, c style.Color) { p.IconShade = c },
-	"IconDetail":          func(p *Palette, c style.Color) { p.IconDetail = c },
-	"IconLitFill":         func(p *Palette, c style.Color) { p.IconLitFill = c },
-	"IconLitShade":        func(p *Palette, c style.Color) { p.IconLitShade = c },
-	"IconLitDetail":       func(p *Palette, c style.Color) { p.IconLitDetail = c },
-	"Hover":               func(p *Palette, c style.Color) { p.Hover = c },
-	"Selected":            func(p *Palette, c style.Color) { p.Selected = c },
-	"SelectedBorder":      func(p *Palette, c style.Color) { p.SelectedBorder = c },
-	"Hairline":            func(p *Palette, c style.Color) { p.Hairline = c },
-	"SidebarBorder":       func(p *Palette, c style.Color) { p.SidebarBorder = c },
-	"BtnBorder":           func(p *Palette, c style.Color) { p.BtnBorder = c },
-	"CodeBG":              func(p *Palette, c style.Color) { p.CodeBG = c },
-	"QuoteBar":            func(p *Palette, c style.Color) { p.QuoteBar = c },
-	"SelectionBG":         func(p *Palette, c style.Color) { p.SelectionBG = c },
-	"SelectionFG":         func(p *Palette, c style.Color) { p.SelectionFG = c },
-	"Danger":              func(p *Palette, c style.Color) { p.Danger = c },
-	"DangerSurface":       func(p *Palette, c style.Color) { p.DangerSurface = c },
-	"Warning":             func(p *Palette, c style.Color) { p.Warning = c },
-	"WarningSurface":      func(p *Palette, c style.Color) { p.WarningSurface = c },
-	"Success":             func(p *Palette, c style.Color) { p.Success = c },
-	"SuccessSurface":      func(p *Palette, c style.Color) { p.SuccessSurface = c },
-	"DiffAddBG":           func(p *Palette, c style.Color) { p.DiffAddBG = c },
-	"DiffAddFG":           func(p *Palette, c style.Color) { p.DiffAddFG = c },
-	"DiffDelBG":           func(p *Palette, c style.Color) { p.DiffDelBG = c },
-	"DiffDelFG":           func(p *Palette, c style.Color) { p.DiffDelFG = c },
-	"MenuBorder":          func(p *Palette, c style.Color) { p.MenuBorder = c },
-	"MenuIcon":            func(p *Palette, c style.Color) { p.MenuIcon = c },
-	"MenuMuted":           func(p *Palette, c style.Color) { p.MenuMuted = c },
-	"MenuHover":           func(p *Palette, c style.Color) { p.MenuHover = c },
-	"MenuSeparator":       func(p *Palette, c style.Color) { p.MenuSeparator = c },
-	"MenuDangerFG":        func(p *Palette, c style.Color) { p.MenuDangerFG = c },
-	"MenuDangerHoverBG":   func(p *Palette, c style.Color) { p.MenuDangerHoverBG = c },
-	"MenuDangerHoverFG":   func(p *Palette, c style.Color) { p.MenuDangerHoverFG = c },
-	"SwitchTrackOff":      func(p *Palette, c style.Color) { p.SwitchTrackOff = c },
-	"SwitchTrackHover":    func(p *Palette, c style.Color) { p.SwitchTrackHover = c },
-	"SwitchTrackPressed":  func(p *Palette, c style.Color) { p.SwitchTrackPressed = c },
-	"SwitchKnob":          func(p *Palette, c style.Color) { p.SwitchKnob = c },
-	"SwitchKnobOff":       func(p *Palette, c style.Color) { p.SwitchKnobOff = c },
-	"SwitchKnobBorder":    func(p *Palette, c style.Color) { p.SwitchKnobBorder = c },
-	"SwitchKnobShadow":    func(p *Palette, c style.Color) { p.SwitchKnobShadow = c },
-	"TooltipBG":           func(p *Palette, c style.Color) { p.TooltipBG = c },
-	"TooltipBorder":       func(p *Palette, c style.Color) { p.TooltipBorder = c },
-	"TooltipDivider":      func(p *Palette, c style.Color) { p.TooltipDivider = c },
-	"TooltipMuted":        func(p *Palette, c style.Color) { p.TooltipMuted = c },
-	"TooltipAccent":       func(p *Palette, c style.Color) { p.TooltipAccent = c },
-	"TooltipDanger":       func(p *Palette, c style.Color) { p.TooltipDanger = c },
-	"TooltipDangerBorder": func(p *Palette, c style.Color) { p.TooltipDangerBorder = c },
-	"TooltipPillBG":       func(p *Palette, c style.Color) { p.TooltipPillBG = c },
-	"TooltipPillBorder":   func(p *Palette, c style.Color) { p.TooltipPillBorder = c },
-	"TooltipPillFG":       func(p *Palette, c style.Color) { p.TooltipPillFG = c },
-	"ScrollThumb":         func(p *Palette, c style.Color) { p.ScrollThumb = c },
-	"ScrollThumbHover":    func(p *Palette, c style.Color) { p.ScrollThumbHover = c },
-	"Link":                func(p *Palette, c style.Color) { p.Link = c },
-	"InlineCodeFG":        func(p *Palette, c style.Color) { p.InlineCodeFG = c },
-	"InlineCodeBG":        func(p *Palette, c style.Color) { p.InlineCodeBG = c },
-	"InlineCodeHoverBG":   func(p *Palette, c style.Color) { p.InlineCodeHoverBG = c },
-	"InlineCodeEditBG":    func(p *Palette, c style.Color) { p.InlineCodeEditBG = c },
-	"CodeBlockBG":         func(p *Palette, c style.Color) { p.CodeBlockBG = c },
-	"HintBand":            func(p *Palette, c style.Color) { p.HintBand = c },
-	"ListGuide":           func(p *Palette, c style.Color) { p.ListGuide = c },
-	"ListBullet":          func(p *Palette, c style.Color) { p.ListBullet = c },
-	"TodoBG":              func(p *Palette, c style.Color) { p.TodoBG = c },
-	"TodoRing":            func(p *Palette, c style.Color) { p.TodoRing = c },
-	"TodoRingHover":       func(p *Palette, c style.Color) { p.TodoRingHover = c },
-	"AnnotationBG":        func(p *Palette, c style.Color) { p.AnnotationBG = c },
-	"AnnotationActive":    func(p *Palette, c style.Color) { p.AnnotationActive = c },
-	"AnnotationDone":      func(p *Palette, c style.Color) { p.AnnotationDone = c },
-	"AnnotSendFG":         func(p *Palette, c style.Color) { p.AnnotSendFG = c },
-	"AnnotSendDot":        func(p *Palette, c style.Color) { p.AnnotSendDot = c },
-	"FindMatch":           func(p *Palette, c style.Color) { p.FindMatch = c },
-	"FindActive":          func(p *Palette, c style.Color) { p.FindActive = c },
-	"FindRing":            func(p *Palette, c style.Color) { p.FindRing = c },
-	"SearchHighlight":     func(p *Palette, c style.Color) { p.SearchHighlight = c },
-	"OutlineBarLit":       func(p *Palette, c style.Color) { p.OutlineBarLit = c },
-	"OutlineBarDim":       func(p *Palette, c style.Color) { p.OutlineBarDim = c },
-	"CodeLine":            func(p *Palette, c style.Color) { p.CodeLine = c },
-	"GutterText":          func(p *Palette, c style.Color) { p.GutterText = c },
-	"SyntaxKeyword":       func(p *Palette, c style.Color) { p.SyntaxKeyword = c },
-	"SyntaxString":        func(p *Palette, c style.Color) { p.SyntaxString = c },
-	"SyntaxComment":       func(p *Palette, c style.Color) { p.SyntaxComment = c },
-	"SyntaxNumber":        func(p *Palette, c style.Color) { p.SyntaxNumber = c },
-	"SyntaxFunction":      func(p *Palette, c style.Color) { p.SyntaxFunction = c },
-	"SyntaxType":          func(p *Palette, c style.Color) { p.SyntaxType = c },
-	"SyntaxKey":           func(p *Palette, c style.Color) { p.SyntaxKey = c },
-	"SyntaxTag":           func(p *Palette, c style.Color) { p.SyntaxTag = c },
-	"SyntaxLiteral":       func(p *Palette, c style.Color) { p.SyntaxLiteral = c },
+var paletteColorSetters = map[string]func(*Palette, ui.Color){
+	"Shell":               func(p *Palette, c ui.Color) { p.Shell = c },
+	"Sidebar":             func(p *Palette, c ui.Color) { p.Sidebar = c },
+	"SettingsBG":          func(p *Palette, c ui.Color) { p.SettingsBG = c },
+	"Paper":               func(p *Palette, c ui.Color) { p.Paper = c },
+	"Card":                func(p *Palette, c ui.Color) { p.Card = c },
+	"Menu":                func(p *Palette, c ui.Color) { p.Menu = c },
+	"Text":                func(p *Palette, c ui.Color) { p.Text = c },
+	"TextSecondary":       func(p *Palette, c ui.Color) { p.TextSecondary = c },
+	"Placeholder":         func(p *Palette, c ui.Color) { p.Placeholder = c },
+	"Accent":              func(p *Palette, c ui.Color) { p.Accent = c },
+	"AccentHover":         func(p *Palette, c ui.Color) { p.AccentHover = c },
+	"AccentPressed":       func(p *Palette, c ui.Color) { p.AccentPressed = c },
+	"AccentText":          func(p *Palette, c ui.Color) { p.AccentText = c },
+	"IconFill":            func(p *Palette, c ui.Color) { p.IconFill = c },
+	"IconShade":           func(p *Palette, c ui.Color) { p.IconShade = c },
+	"IconDetail":          func(p *Palette, c ui.Color) { p.IconDetail = c },
+	"IconLitFill":         func(p *Palette, c ui.Color) { p.IconLitFill = c },
+	"IconLitShade":        func(p *Palette, c ui.Color) { p.IconLitShade = c },
+	"IconLitDetail":       func(p *Palette, c ui.Color) { p.IconLitDetail = c },
+	"Hover":               func(p *Palette, c ui.Color) { p.Hover = c },
+	"Selected":            func(p *Palette, c ui.Color) { p.Selected = c },
+	"SelectedBorder":      func(p *Palette, c ui.Color) { p.SelectedBorder = c },
+	"Hairline":            func(p *Palette, c ui.Color) { p.Hairline = c },
+	"SidebarBorder":       func(p *Palette, c ui.Color) { p.SidebarBorder = c },
+	"BtnBorder":           func(p *Palette, c ui.Color) { p.BtnBorder = c },
+	"CodeBG":              func(p *Palette, c ui.Color) { p.CodeBG = c },
+	"QuoteBar":            func(p *Palette, c ui.Color) { p.QuoteBar = c },
+	"SelectionBG":         func(p *Palette, c ui.Color) { p.SelectionBG = c },
+	"SelectionFG":         func(p *Palette, c ui.Color) { p.SelectionFG = c },
+	"Danger":              func(p *Palette, c ui.Color) { p.Danger = c },
+	"DangerSurface":       func(p *Palette, c ui.Color) { p.DangerSurface = c },
+	"Warning":             func(p *Palette, c ui.Color) { p.Warning = c },
+	"WarningSurface":      func(p *Palette, c ui.Color) { p.WarningSurface = c },
+	"Success":             func(p *Palette, c ui.Color) { p.Success = c },
+	"SuccessSurface":      func(p *Palette, c ui.Color) { p.SuccessSurface = c },
+	"DiffAddBG":           func(p *Palette, c ui.Color) { p.DiffAddBG = c },
+	"DiffAddFG":           func(p *Palette, c ui.Color) { p.DiffAddFG = c },
+	"DiffDelBG":           func(p *Palette, c ui.Color) { p.DiffDelBG = c },
+	"DiffDelFG":           func(p *Palette, c ui.Color) { p.DiffDelFG = c },
+	"MenuBorder":          func(p *Palette, c ui.Color) { p.MenuBorder = c },
+	"MenuIcon":            func(p *Palette, c ui.Color) { p.MenuIcon = c },
+	"MenuMuted":           func(p *Palette, c ui.Color) { p.MenuMuted = c },
+	"MenuHover":           func(p *Palette, c ui.Color) { p.MenuHover = c },
+	"MenuSeparator":       func(p *Palette, c ui.Color) { p.MenuSeparator = c },
+	"MenuDangerFG":        func(p *Palette, c ui.Color) { p.MenuDangerFG = c },
+	"MenuDangerHoverBG":   func(p *Palette, c ui.Color) { p.MenuDangerHoverBG = c },
+	"MenuDangerHoverFG":   func(p *Palette, c ui.Color) { p.MenuDangerHoverFG = c },
+	"SwitchTrackOff":      func(p *Palette, c ui.Color) { p.SwitchTrackOff = c },
+	"SwitchTrackHover":    func(p *Palette, c ui.Color) { p.SwitchTrackHover = c },
+	"SwitchTrackPressed":  func(p *Palette, c ui.Color) { p.SwitchTrackPressed = c },
+	"SwitchKnob":          func(p *Palette, c ui.Color) { p.SwitchKnob = c },
+	"SwitchKnobOff":       func(p *Palette, c ui.Color) { p.SwitchKnobOff = c },
+	"SwitchKnobBorder":    func(p *Palette, c ui.Color) { p.SwitchKnobBorder = c },
+	"SwitchKnobShadow":    func(p *Palette, c ui.Color) { p.SwitchKnobShadow = c },
+	"TooltipBG":           func(p *Palette, c ui.Color) { p.TooltipBG = c },
+	"TooltipBorder":       func(p *Palette, c ui.Color) { p.TooltipBorder = c },
+	"TooltipDivider":      func(p *Palette, c ui.Color) { p.TooltipDivider = c },
+	"TooltipMuted":        func(p *Palette, c ui.Color) { p.TooltipMuted = c },
+	"TooltipAccent":       func(p *Palette, c ui.Color) { p.TooltipAccent = c },
+	"TooltipDanger":       func(p *Palette, c ui.Color) { p.TooltipDanger = c },
+	"TooltipDangerBorder": func(p *Palette, c ui.Color) { p.TooltipDangerBorder = c },
+	"TooltipPillBG":       func(p *Palette, c ui.Color) { p.TooltipPillBG = c },
+	"TooltipPillBorder":   func(p *Palette, c ui.Color) { p.TooltipPillBorder = c },
+	"TooltipPillFG":       func(p *Palette, c ui.Color) { p.TooltipPillFG = c },
+	"ScrollThumb":         func(p *Palette, c ui.Color) { p.ScrollThumb = c },
+	"ScrollThumbHover":    func(p *Palette, c ui.Color) { p.ScrollThumbHover = c },
+	"Link":                func(p *Palette, c ui.Color) { p.Link = c },
+	"InlineCodeFG":        func(p *Palette, c ui.Color) { p.InlineCodeFG = c },
+	"InlineCodeBG":        func(p *Palette, c ui.Color) { p.InlineCodeBG = c },
+	"InlineCodeHoverBG":   func(p *Palette, c ui.Color) { p.InlineCodeHoverBG = c },
+	"InlineCodeEditBG":    func(p *Palette, c ui.Color) { p.InlineCodeEditBG = c },
+	"CodeBlockBG":         func(p *Palette, c ui.Color) { p.CodeBlockBG = c },
+	"HintBand":            func(p *Palette, c ui.Color) { p.HintBand = c },
+	"ListGuide":           func(p *Palette, c ui.Color) { p.ListGuide = c },
+	"ListBullet":          func(p *Palette, c ui.Color) { p.ListBullet = c },
+	"TodoBG":              func(p *Palette, c ui.Color) { p.TodoBG = c },
+	"TodoRing":            func(p *Palette, c ui.Color) { p.TodoRing = c },
+	"TodoRingHover":       func(p *Palette, c ui.Color) { p.TodoRingHover = c },
+	"AnnotationBG":        func(p *Palette, c ui.Color) { p.AnnotationBG = c },
+	"AnnotationActive":    func(p *Palette, c ui.Color) { p.AnnotationActive = c },
+	"AnnotationDone":      func(p *Palette, c ui.Color) { p.AnnotationDone = c },
+	"AnnotSendFG":         func(p *Palette, c ui.Color) { p.AnnotSendFG = c },
+	"AnnotSendDot":        func(p *Palette, c ui.Color) { p.AnnotSendDot = c },
+	"FindMatch":           func(p *Palette, c ui.Color) { p.FindMatch = c },
+	"FindActive":          func(p *Palette, c ui.Color) { p.FindActive = c },
+	"FindRing":            func(p *Palette, c ui.Color) { p.FindRing = c },
+	"SearchHighlight":     func(p *Palette, c ui.Color) { p.SearchHighlight = c },
+	"OutlineBarLit":       func(p *Palette, c ui.Color) { p.OutlineBarLit = c },
+	"OutlineBarDim":       func(p *Palette, c ui.Color) { p.OutlineBarDim = c },
+	"CodeLine":            func(p *Palette, c ui.Color) { p.CodeLine = c },
+	"GutterText":          func(p *Palette, c ui.Color) { p.GutterText = c },
+	"SyntaxKeyword":       func(p *Palette, c ui.Color) { p.SyntaxKeyword = c },
+	"SyntaxString":        func(p *Palette, c ui.Color) { p.SyntaxString = c },
+	"SyntaxComment":       func(p *Palette, c ui.Color) { p.SyntaxComment = c },
+	"SyntaxNumber":        func(p *Palette, c ui.Color) { p.SyntaxNumber = c },
+	"SyntaxFunction":      func(p *Palette, c ui.Color) { p.SyntaxFunction = c },
+	"SyntaxType":          func(p *Palette, c ui.Color) { p.SyntaxType = c },
+	"SyntaxKey":           func(p *Palette, c ui.Color) { p.SyntaxKey = c },
+	"SyntaxTag":           func(p *Palette, c ui.Color) { p.SyntaxTag = c },
+	"SyntaxLiteral":       func(p *Palette, c ui.Color) { p.SyntaxLiteral = c },
 }
 
 func applyColorMap(p *Palette, colors map[string]string, applied map[string]bool) {

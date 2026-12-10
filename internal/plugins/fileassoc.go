@@ -104,9 +104,13 @@ func CoreDocumentAssocExtensions() []string {
 }
 
 // DefaultRuntimeAssocExtensions returns the built-in extensions used by
-// runtime OS "Open With" synchronization (core document and built-in preview
-// formats; code and configuration formats are not registered by default).
+// runtime OS "Open With" synchronization. When RegisterCodeAssociations() is
+// false (the default), only core document and built-in preview extensions are
+// included; when enabled, all built-in code/config extensions are included.
 func DefaultRuntimeAssocExtensions() []string {
+	if RegisterCodeAssociations() {
+		return BuiltinAssocExtensions()
+	}
 	return CoreDocumentAssocExtensions()
 }
 
@@ -360,7 +364,8 @@ type fileAssocRequest struct {
 }
 
 var (
-	fileAssocEnabled atomic.Bool
+	fileAssocEnabled  atomic.Bool
+	registerCodeAssoc atomic.Bool
 
 	fileAssocMu      sync.Mutex
 	fileAssocCond    = sync.NewCond(&fileAssocMu)
@@ -369,6 +374,19 @@ var (
 	fileAssocLastGen uint64
 	fileAssocPend    fileAssocRequest
 )
+
+// SetRegisterCodeAssociations controls whether runtime OS "Open With"
+// synchronization registers built-in code and configuration file extensions in
+// addition to core document extensions (Markdown and .txt). Defaults to false.
+func SetRegisterCodeAssociations(enabled bool) {
+	registerCodeAssoc.Store(enabled)
+}
+
+// RegisterCodeAssociations reports whether built-in code and configuration
+// file extensions are included in runtime OS "Open With" synchronization.
+func RegisterCodeAssociations() bool {
+	return registerCodeAssoc.Load()
+}
 
 // SetFileAssociationSyncEnabled controls whether active language extension
 // changes synchronize OS "Open With" file associations. It is disabled by

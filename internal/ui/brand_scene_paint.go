@@ -2,31 +2,15 @@ package ui
 
 import (
 	"math"
-	"sync"
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 func noHitTest(_, _ float32, _ ui.Rect) bool { return false }
 
-var (
-	brandSceneStateMu sync.Mutex
-	brandSceneStates  = map[*ui.Context]*brandSceneState{}
-)
-
-func getBrandSceneState(c *ui.Context) *brandSceneState {
-	brandSceneStateMu.Lock()
-	defer brandSceneStateMu.Unlock()
-	st, ok := brandSceneStates[c]
-	if !ok {
-		st = &brandSceneState{}
-		brandSceneStates[c] = st
-	}
-	return st
-}
+type brandSceneStateKey struct{}
 
 type brandSceneState struct {
 	init bool
@@ -66,7 +50,7 @@ type brandSceneFrame struct {
 	orbSettleDY float32
 	artEase     float32
 	artW        float32
-	effGround   style.Color
+	effGround   ui.Color
 	prevRemap   bool
 	curRemap    bool
 	hasSky      bool
@@ -125,7 +109,7 @@ func sceneHasSkyOrSpill(id BrandSceneID, st *brandSceneState, checkSpill bool) b
 	return has(st.curID) || (st.transProg < 1 && has(st.prevID))
 }
 
-func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id BrandSceneID, ground style.Color, opts BrandScenePaintOpts) (brandSceneFrame, bool) {
+func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id BrandSceneID, ground ui.Color, opts BrandScenePaintOpts) (brandSceneFrame, bool) {
 	bandH := min(float32(BrandBandHeight), r.H)
 	if r.W <= 0 || bandH <= 0 {
 		st.frame = brandSceneFrame{}
@@ -248,6 +232,10 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 	if curSc == nil && (prevSc == nil || st.transProg >= 1) {
 		st.frame = brandSceneFrame{}
 		return brandSceneFrame{}, false
+	}
+
+	if IsProbeEnabled() {
+		RecordBounds("brand-scene-band", bandRect)
 	}
 
 	nowClock := opts.Now
@@ -393,7 +381,7 @@ func paintBrandSceneSpill(p *ui.Painter, bandRect ui.Rect, fr *brandSceneFrame, 
 	spill(fr.curSc, fr.alphaIn)
 }
 
-func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground style.Color, opts BrandScenePaintOpts, fr *brandSceneFrame) {
+func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground ui.Color, opts BrandScenePaintOpts, fr *brandSceneFrame) {
 	bandRect := fr.bandRect
 	p.Clip(bandRect, 0, func() {
 		effGround := ground
@@ -505,8 +493,7 @@ func paintBrandSceneOpaque(p *ui.Painter, st *brandSceneState, ground style.Colo
 //
 // Pass id == "" when the brand decoration is disabled so turning it off fades out naturally
 // instead of vanishing abruptly.
-func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opts BrandScenePaintOpts) {
-	c := ui.Current()
+func PaintBrandSceneBand(c *ui.Context, el ui.Element, id BrandSceneID, ground ui.Color, opts BrandScenePaintOpts) {
 	if !el.Valid() {
 		return
 	}
@@ -514,7 +501,9 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 	if id != "" && compiledByID[id] == nil {
 		id = ""
 	}
-	st := getBrandSceneState(c)
+	st := ui.Local(el, brandSceneStateKey{}, func() brandSceneState {
+		return brandSceneState{}
+	})
 
 	if !opts.Glass {
 		el.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -539,16 +528,16 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 	// Glass mode uses real alpha masks instead of painting opaque ground over the
 	// backdrop, so the sky and landscape merge softly into the window material
 	// both vertically toward the sidebar and horizontally into the titlebar.
-	el.Mask(ui.Mask{Image: ui.LinearGradient{
+	el.MaskLinearGradient(ui.LinearGradient{
 		Angle: 180,
 		Stops: brandGlassVerticalStops,
-	}})
+	})
 
 	artW := opts.SceneWidth
 	if artW <= 0 && st.init && st.wArt > 0.002 {
 		artW = st.artW
 	}
-	vpW, _ := WindowSize(c)
+	vpW, _ := c.Size()
 	if vpW <= 0 {
 		vpW = brandDesignWidth
 	}
@@ -568,12 +557,12 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 
 	el.Children(func() {
 		if hasSkyBuild {
-			skyBox := ui.Box().Key("brand-band-sky").
-				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).IgnoreInput(true)
-			skyBox.Mask(ui.Mask{Image: ui.LinearGradient{
+			skyBox := ui.Box(c.Key("brand-band-sky")).
+				Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true)
+			skyBox.MaskLinearGradient(ui.LinearGradient{
 				Angle: 90,
 				Stops: theme.BrandGlassHorizontalSkyStops(artW, vpW),
-			}})
+			})
 			skyBox.Draw(func(p *ui.Painter, r ui.Rect) {
 				fr := &st.frame
 				if !fr.ready || !fr.hasSky {
@@ -593,14 +582,15 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 
 		if artW > 0 {
 			artBoxW := artW + brandSceneGlassRightFeather
-			artBox := ui.Box().Key("brand-band-art").
-				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Bottom(0), style.Width(artBoxW), style.Opacity(artOpacity)).IgnoreInput(true)
-			artBox.Mask(ui.Mask{Image: ui.LinearGradient{
+			artBox := ui.Box(c.Key("brand-band-art")).
+				Absolute().Left(0).Top(0).Bottom(0).Width(artBoxW).
+				IgnoreInput(true).Opacity(artOpacity)
+			artBox.MaskLinearGradient(ui.LinearGradient{
 				Angle: 90,
 				Stops: theme.BrandGlassHorizontalArtStops(artW, artBoxW),
-			}})
+			})
 			artBox.Children(func() {
-				ui.Box().Key("brand-band-art-draw").Style(style.Width(style.Fill), style.Height(style.Fill)).IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) {
+				ui.Box(c.Key("brand-band-art-draw")).Fill().IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) {
 					fr := &st.frame
 					if !fr.ready || fr.artEase <= 0.002 || fr.artW <= 0 {
 						return
@@ -611,10 +601,9 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 			})
 		}
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasSpillBuild {
-			ui.Box().Key("brand-band-spill").
-				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).IgnoreInput(true).
+			ui.Box(c.Key("brand-band-spill")).
+				Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).
 				Draw(func(p *ui.Painter, r ui.Rect) {
 					fr := &st.frame
 					if !fr.ready || fr.artEase <= 0.002 || fr.artW <= 0 || r.W <= fr.artW {
@@ -628,14 +617,14 @@ func PaintBrandSceneBand(el ui.Element, id BrandSceneID, ground style.Color, opt
 }
 
 // BrandSceneThumbnail renders a 54px-tall cropped landscape preview tile for Settings.
-func BrandSceneThumbnail(id BrandSceneID, showOrb bool) ui.Element {
+func BrandSceneThumbnail(c *ui.Context, id BrandSceneID, showOrb bool) ui.Element {
 	ensureCompiledScenes()
 	sc := compiledByID[id]
 	bg := sceneColor("#f1f1f1")
 	if sc != nil {
 		bg = sc.ground
 	}
-	box := ui.Box().Style(style.Width(style.Fill), style.Height(54), style.Overflow(style.Clip), style.Background(bg)).HitTest(noHitTest)
+	box := ui.Box(c).FillWidth().Height(54).Clip().Background(bg).HitTest(noHitTest)
 	if sc == nil {
 		return box
 	}
@@ -657,7 +646,7 @@ func BrandSceneThumbnail(id BrandSceneID, showOrb bool) ui.Element {
 		scale := max(r.W/BrandTileWidth, r.H/BrandBandHeight)
 		ox := r.X + (r.W-BrandTileWidth*scale)*0.5
 		oy := r.Y + (r.H-BrandBandHeight*scale)*0.5
-		p.Transform(ui.Translation(ox-r.X, oy-r.Y).Then(ui.Scaling(scale, scale)).Around(r.X, r.Y), func() {
+		p.Transform(ui.Translation(ox-r.X, oy-r.Y).Then(ui.Scaling(scale, scale)), r.X, r.Y, func() {
 			paintScene(p, sc, sceneRenderCtx{
 				p:        p,
 				ox:       r.X,
@@ -727,7 +716,7 @@ func paintScene(p *ui.Painter, sc *compiledScene, rc sceneRenderCtx) {
 	paintSceneArt(p, sc, rc)
 }
 
-func adaptedSkyStops(raw []ui.GradientStop, ground style.Color, remap bool) []ui.GradientStop {
+func adaptedSkyStops(raw []ui.GradientStop, ground ui.Color, remap bool) []ui.GradientStop {
 	if !remap || len(raw) == 0 {
 		return raw
 	}
@@ -744,7 +733,7 @@ func adaptedSkyStops(raw []ui.GradientStop, ground style.Color, remap bool) []ui
 	return out
 }
 
-func paintSceneSky(p *ui.Painter, sc *compiledScene, r ui.Rect, alpha float32, ground style.Color, remap bool) {
+func paintSceneSky(p *ui.Painter, sc *compiledScene, r ui.Rect, alpha float32, ground ui.Color, remap bool) {
 	if alpha <= 0.002 || len(sc.skyStops) == 0 {
 		return
 	}
@@ -790,11 +779,11 @@ func paintSceneArt(p *ui.Painter, sc *compiledScene, rc sceneRenderCtx) {
 // sampleSkyOver returns the sky gradient's colour at t as it appears on screen over bg. Each stop
 // is composited first and the results interpolated, which is how the painter blends a gradient
 // whose stops are translucent; mixing the stops and compositing afterwards applies the fade twice.
-func sampleSkyOver(stops []ui.GradientStop, t, alpha float32, bg style.Color) style.Color {
+func sampleSkyOver(stops []ui.GradientStop, t, alpha float32, bg ui.Color) ui.Color {
 	if len(stops) == 0 {
 		return bg
 	}
-	over := func(c style.Color) style.Color {
+	over := func(c ui.Color) ui.Color {
 		return c.Alpha((float32(c.A) / 255.0) * alpha).Over(bg)
 	}
 	if t <= stops[0].At || len(stops) == 1 {

@@ -8,6 +8,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // mainGlass tracks the material last applied to the main window.
@@ -43,7 +44,7 @@ func InitWindowGlass(win *mygo.Window, created mygo.Vibrancy) {
 
 // syncWindowGlass applies the glass setting to the main window and reports whether
 // the shell ground should let the material read through this frame.
-func (w *Workspace) syncWindowGlass(st model.AppState) bool {
+func (w *Workspace) syncWindowGlass(c *ui.Context, st model.AppState) bool {
 	want := MainWindowVibrancy(st)
 	if win := w.Window(); win != nil {
 		mainGlass.Lock()
@@ -66,5 +67,5 @@ func (w *Workspace) syncWindowGlass(st model.AppState) bool {
 			}()
 		}
 	}
-	return theme.WindowGlassActive(st.WindowGlassOn())
+	return theme.WindowGlassActive(c, st.WindowGlassOn())
 }

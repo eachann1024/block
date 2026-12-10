@@ -14,7 +14,6 @@ import (
 	"block/internal/icons"
 	"block/internal/theme"
 	internalui "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -35,7 +34,7 @@ type PerfCategory struct {
 	Detail    string
 	Bytes     uint64
 	FileCount int
-	Color     style.Color
+	Color     ui.Color
 	Entries   []PerfBreakdownEntry
 }
 
@@ -63,26 +62,7 @@ type perfExtraState struct {
 	// lastMemRepaint is when memory alone last caused a repaint (guarded by perfMu).
 	lastMemRepaint time.Time
 	// cpuOff records that the previous sample already differed from the painted CPU figure.
-	cpuOff      bool
-	dragging    bool
-	dragStart   ui.Point
-	dragOrigin  ui.Point
-	offsetSig   *ui.Signal[ui.Point]
-	draggingSig *ui.Signal[bool]
-}
-
-func (m *Manager) perfOffsetSignal() *ui.Signal[ui.Point] {
-	if m.perfState.offsetSig == nil {
-		m.perfState.offsetSig = ui.NewSignal(m.perfOffset)
-	}
-	return m.perfState.offsetSig
-}
-
-func (m *Manager) perfDraggingSignal() *ui.Signal[bool] {
-	if m.perfState.draggingSig == nil {
-		m.perfState.draggingSig = ui.NewSignal(m.perfState.dragging)
-	}
-	return m.perfState.draggingSig
+	cpuOff bool
 }
 
 func (m *Manager) perfExtra() *perfExtraState {
@@ -142,13 +122,6 @@ func (m *Manager) OpenPerformance() {
 	m.perfCancel = cancel
 	m.perfOpen = true
 	m.perfOffset = ui.Point{}
-	if ex.offsetSig != nil {
-		ex.offsetSig.Set(ui.Point{})
-	}
-	ex.dragging = false
-	if ex.draggingSig != nil {
-		ex.draggingSig.Set(false)
-	}
 	m.perfSamples = 0
 	m.perfScanErr = ""
 	ex.refreshGen++
@@ -906,8 +879,7 @@ func readProcessStats() (cpu float64, rss uint64) {
 	return cpu, rss
 }
 
-func (m *Manager) renderPerformanceModal() {
-	c := ui.Current()
+func (m *Manager) renderPerformanceModal(c *ui.Context) {
 	pal := theme.Ocean()
 	open := true
 	title := theme.Tr("性能与占用", "Performance & Usage")
@@ -949,97 +921,72 @@ func (m *Manager) renderPerformanceModal() {
 		lastScan = "—"
 	}
 
-	winW, winH := internalui.WindowSize(c)
+	winW, winH := c.Size()
 	limitX := max((winW-720)/2, 0) + 120
 	limitY := max((winH-520)/2, 20)
-	offsetSig := m.perfOffsetSignal()
-	dragSig := m.perfDraggingSignal()
 	clampOffset := func() {
 		m.perfOffset.X = max(-limitX, min(limitX, m.perfOffset.X))
 		m.perfOffset.Y = max(-limitY, min(limitY, m.perfOffset.Y))
 	}
 	clampOffset()
-	if offsetSig.Peek() != m.perfOffset {
-		offsetSig.Set(m.perfOffset)
-	}
-	internalui.Dialog("perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset, OffsetSig: offsetSig, OnClose: m.ClosePerformance}, func() {
+	internalui.Dialog(c, "perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset}, func() {
 		// Header bar (borderless, draggable).
-		header := ui.Row().Key("perf-header").Style(
-			style.Dynamic(func() style.Attr {
-				if dragSig.Get() {
-					return style.Cursor(style.CursorGrabbing)
-				}
-				return style.Cursor(style.CursorGrab)
-			}),
-			style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20), style.Align(style.Center), style.Justify(style.SpaceBetween),
-		)
-		header.OnPointer(internalui.HoldPointer(func(ev ui.PointerEvent) {
-			switch ev.Kind {
-			case ui.PointerPress:
-				if ev.Button == 0 {
-					m.perfState.dragging = true
-					m.perfState.dragStart = ev.Window
-					m.perfState.dragOrigin = m.perfOffset
-					dragSig.Set(true)
-				}
-			case ui.PointerMove:
-				if m.perfState.dragging {
-					m.perfOffset.X = m.perfState.dragOrigin.X + (ev.Window.X - m.perfState.dragStart.X)
-					m.perfOffset.Y = m.perfState.dragOrigin.Y + (ev.Window.Y - m.perfState.dragStart.Y)
-					clampOffset()
-					offsetSig.Set(m.perfOffset)
-				}
-			case ui.PointerRelease, ui.PointerCancel:
-				if m.perfState.dragging {
-					m.perfState.dragging = false
-					dragSig.Set(false)
-				}
+		header := ui.Row(c.Key("perf-header")).Cursor(ui.CursorGrab).FillWidth().
+			Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween)
+		if dx, dy, held := header.Dragged(); held {
+			header.Cursor(ui.CursorGrabbing)
+			m.perfOffset.X += dx
+			m.perfOffset.Y += dy
+			clampOffset()
+			if dx != 0 || dy != 0 {
+				m.requestRedraw()
 			}
-		}))
+		}
 		header.Children(func() {
-			ui.Text(title).Style(style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text))
-			ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
-				ref := internalui.IconButton(icons.Refresh, internalui.IconButtonOptions{
+			ui.Text(c, title).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+			ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+				ref := internalui.IconButton(c, icons.Refresh, internalui.IconButtonOptions{
 					ID:      "perf-refresh",
 					Label:   theme.Tr("刷新磁盘统计", "Refresh Disk Usage"),
 					Tooltip: theme.Tr("刷新", "Refresh"),
 				})
-				ref.OnClick(func() {
+				if ref.Clicked() {
 					m.triggerPerformanceRefresh()
-				})
-				cls := internalui.IconButton(icons.Close, internalui.IconButtonOptions{
+				}
+				cls := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
 					ID:      "perf-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
 				})
-				cls.OnClick(func() {
+				if cls.Clicked() {
 					m.ClosePerformance()
-				})
+				}
 			})
 		})
 
 		// Inline metrics strip (no card box, no divider lines).
-		ui.Row().Key("perf-metrics").Style(style.Width(style.Fill), style.Padding(theme.Space2, theme.Space20, theme.Space12, theme.Space20), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			ui.Row().Style(style.Gap(theme.Space20), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-				perfMetric(theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
-				perfMetric(theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
-				perfMetric("CPU", fmt.Sprintf("%.1f%%", cpu))
+		ui.Row(c.Key("perf-metrics")).FillWidth().
+			Padding(theme.Space2, theme.Space20, theme.Space12, theme.Space20).
+			Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row(c).Gap(theme.Space20).MinWidth(0).AlignItems(ui.Center).Children(func() {
+				perfMetric(c, theme.Tr("磁盘占用", "Storage"), internalui.FormatBytesIEC(totalBytes))
+				perfMetric(c, theme.Tr("物理内存", "Memory"), internalui.FormatBytesIEC(rss))
+				perfMetric(c, "CPU", fmt.Sprintf("%.1f%%", cpu))
 			})
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ts := ui.Text(lastScan).Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
-			internalui.WrappedTooltip(ts, theme.Tr("上次统计时间", "Last scanned"))
+			ts := ui.Text(c, lastScan).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+			internalui.WrappedTooltip(c, ts, theme.Tr("上次统计时间", "Last scanned"))
 		})
 
 		// Body: borderless Bento storage map + synchronized breakdown list.
-		ui.Column().Style(style.Width(style.Fill), style.Padding(0, theme.Space20, theme.Space20, theme.Space20), style.Gap(theme.Space12)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+		ui.Column(c).FillWidth().Padding(0, theme.Space20, theme.Space20, theme.Space20).Gap(theme.Space12).Children(func() {
 			if scanErr != "" {
-				// TODO(mygo 1.0): .TextColor(pal.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(theme.Tr("部分文件未能读取：", "Some files could not be read: ")+scanErr).
-					Style(style.FontSize(theme.FontBody), style.TextColor(pal.Warning))
+				ui.Text(c, theme.Tr("部分文件未能读取：", "Some files could not be read: ")+scanErr).
+					FontSize(theme.FontBody).TextColor(pal.Warning)
 			}
 
-			internalui.RenderStorageTreemap(&m.perfTreemap, treemapItems, totalBytes, internalui.TreemapOptions{
+			internalui.RenderStorageTreemap(c, &m.perfTreemap, treemapItems, totalBytes, internalui.TreemapOptions{
 				CanvasKey:       "perf-treemap",
 				CanvasProbeID:   "perf-treemap",
 				DetailKey:       "perf-detail-bar",
@@ -1057,12 +1004,10 @@ func (m *Manager) renderPerformanceModal() {
 	}
 }
 
-func perfMetric(label, value string) {
+func perfMetric(c *ui.Context, label, value string) {
 	pal := theme.Ocean()
-	ui.Row().Style(style.Gap(theme.Space6), style.NoShrink(true), style.Align(style.Center)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(value).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
+	ui.Row(c).Gap(theme.Space6).Shrink(0).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine()
+		ui.Text(c, value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 	})
 }

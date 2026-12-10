@@ -17,17 +17,16 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	internalui "block/internal/ui"
-	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	exportPrefsFilename    = "export-preferences.json"
-	optionsSidebarWidth    = float32(320)
-	previewPadX            = float32(32)
-	previewPadTop          = float32(36)
-	previewPadBottom       = float32(36)
-	minFitScale            = float32(0.45)
+	exportPrefsFilename = "export-preferences.json"
+	optionsSidebarWidth = float32(320)
+	previewPadX         = float32(32)
+	previewPadTop       = float32(36)
+	previewPadBottom    = float32(36)
+	minFitScale         = float32(0.45)
 	exportPageWidth        = float32(816)
 	exportRasterScale      = float32(markdown.ExportScale)
 	watermarkDebounceDelay = 220 * time.Millisecond
@@ -45,7 +44,6 @@ type persistedPrefs struct {
 	ExportDirectory string             `json:"export_directory,omitempty"`
 }
 
-// TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // Controller manages the full-window A-Export preview stage, preferences, and multi-format export actions.
 type Controller struct {
 	mu       sync.Mutex
@@ -108,7 +106,7 @@ type Controller struct {
 	actionRunning bool
 	inputFocused  bool
 
-	services internalui.Services
+	services ui.Services
 
 	// Optional test hook for interactive save dialog when mygo.App is not running.
 	OnSaveDialog func(dir, suggested string, done func(string))
@@ -216,12 +214,6 @@ func (c *Controller) IsOpen() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.open
-}
-
-func (c *Controller) PreviewReady() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return !c.previewRunning && (c.previewBitmap != nil || c.previewErr != "")
 }
 
 func (c *Controller) Open(title, notePath string, wholeDoc *model.Doc, selectionDoc *model.Doc) {
@@ -619,30 +611,29 @@ func (c *Controller) renderPrefsLocked() model.ExportPreferences {
 		aiData = cloneAIDeco(c.aiDecoData)
 	}
 	return model.ExportPreferences{
-		Format:        c.format,
-		Style:         c.style,
-		LightStyle:    c.lightStyle,
-		DarkStyle:     c.darkStyle,
+		Format:      c.format,
+		Style:       c.style,
+		LightStyle:  c.lightStyle,
+		DarkStyle:   c.darkStyle,
 		ShowTitle:     &showTitle,
 		Watermark:     &watermark,
 		WatermarkText: c.watermarkText,
 		AIDeco:        &aiDeco,
-		IncludeMeta:   showTitle,
-		Width:         int(exportPageWidth),
-		Title:         c.title,
-		AIDecoData:    aiData,
+		IncludeMeta: showTitle,
+		Width:       int(exportPageWidth),
+		Title:       c.title,
+		AIDecoData:  aiData,
 	}
 }
 
 // Render builds the full-window A-Export preview UI.
-func (c *Controller) Render() {
-	ctx := ui.Current()
+func (c *Controller) Render(ctx *ui.Context) {
 	c.mu.Lock()
 	if !c.open {
 		c.mu.Unlock()
 		return
 	}
-	c.services = internalui.ServicesFrom(ctx)
+	c.services = ctx.Services()
 	if epoch := theme.FontEpoch(); epoch != c.previewFontEpoch {
 		c.previewFontEpoch = epoch
 		clear(c.cachedExports)
@@ -656,18 +647,17 @@ func (c *Controller) Render() {
 	c.inputFocused = false
 	c.mu.Unlock()
 	if !inputFocused {
-		ui.Shortcut(0, ui.KeyEscape, func() {
+		switch {
+		case ctx.Shortcut(0, ui.KeyEscape):
 			c.Close()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyC, func() {
+			return
+		case ctx.Shortcut(ui.Cmd, ui.KeyC):
 			c.triggerCopy()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		case ctx.Shortcut(ui.Cmd, ui.KeyS):
 			c.triggerSave()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyP, func() {
+		case ctx.Shortcut(ui.Cmd, ui.KeyP):
 			c.triggerPrint()
-		})
+		}
 	}
 
 	c.mu.Lock()
@@ -690,7 +680,7 @@ func (c *Controller) Render() {
 	c.mu.Unlock()
 
 	pal := theme.Ocean()
-	vpW, vpH := internalui.WindowSize(ctx)
+	vpW, vpH := ctx.Size()
 	if vpW <= 0 {
 		vpW = 1200
 	}
@@ -712,28 +702,28 @@ func (c *Controller) Render() {
 	room := max(180, stageW-borderPad-previewPadX*2)
 	scale := computeFitScale(room, pw, minScale)
 
+	ctx.Key("export-view")
 	rootBG := pal.Shell
 	if glassShell {
 		rootBG = pal.Glass(false).ShellBG
 	}
-	rootAttrs := []mygostyle.Attr{mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Background(rootBG), mygostyle.TextColor(pal.Text)}
+	root := ui.Column(ctx).Fill().Background(rootBG).TextColor(pal.Text).Label("export-view")
 	if glassShell {
-		rootAttrs = append(rootAttrs, mygostyle.Padding(theme.GlassShellPad), mygostyle.Gap(theme.GlassShellPad))
+		root.Padding(theme.GlassShellPad).Gap(theme.GlassShellPad)
 	}
-	root := ui.Column().Key("export-view").Style(rootAttrs...).Label("export-view")
+	internalui.Probe(root, "export-view")
 
 	root.Children(func() {
 		if !glassShell {
-			c.renderHeader(pal, title, format, style, pw, ph, vpW)
+			c.renderHeader(ctx, pal, title, format, style, pw, ph, vpW)
 		}
-		rowAttrs := []mygostyle.Attr{mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)}
+		row := ui.Row(ctx).FillWidth().Grow(1).MinHeight(0)
 		if glassShell {
-			rowAttrs = append(rowAttrs, mygostyle.Gap(theme.GlassShellPad))
+			row.Gap(theme.GlassShellPad)
 		}
-		row := ui.Row().Style(rowAttrs...)
 		row.Children(func() {
-			c.renderStage(pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, format, style)
-			c.renderSidebar(pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
+			c.renderStage(ctx, pal, bm, pw, ph, scale, stageW, stageH, previewErr, title, format, style)
+			c.renderSidebar(ctx, pal, format, style, useSelection, hasSelection, showTitle, watermark, watermarkText, notice, savedPath, copied, busy, sideW)
 		})
 	})
 }
@@ -746,8 +736,8 @@ func computeFitScale(room float32, pw int, minScale float32) float32 {
 	return min(max(room/logicalW, minScale), 1)
 }
 
-func (c *Controller) renderHeader(pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
-	tb := internalui.TitleBar()
+func (c *Controller) renderHeader(ctx *ui.Context, pal theme.Palette, title string, format model.ExportFormat, style model.ExportTheme, pw, ph int, vpW float32) {
+	tb := internalui.TitleBar(ctx)
 	compact := vpW > 0 && vpW < 780
 	leftLead := float32(12)
 	leftMinW := float32(140)
@@ -759,28 +749,31 @@ func (c *Controller) renderHeader(pal theme.Palette, title string, format model.
 		leftMinW = 0
 	}
 
-	bar := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(theme.TitleBarHeight), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Background(pal.Shell), mygostyle.BorderColor(pal.SidebarBorder), mygostyle.BorderWidth(0, 0, 1, 0)).DragWindow()
+	bar := ui.Row(ctx).FillWidth().Height(theme.TitleBarHeight).Shrink(0).AlignItems(ui.Center).
+		Background(pal.Shell).BorderWidth(0, 0, 1, 0).BorderColor(pal.SidebarBorder).DragWindow()
 	bar.Children(func() {
 		// Left: macOS clearance + divider + export-back
-		ui.Row().Style(mygostyle.MinWidth(leftMinW), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Padding(0, 8, 0, leftLead), mygostyle.Gap(10)).Children(func() {
+		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
+			Padding(0, 8, 0, leftLead).Gap(10).Children(func() {
 			if theme.IsMacOS() {
-				ui.Box().Style(mygostyle.Width(1), mygostyle.Height(16), mygostyle.Background(pal.SidebarBorder))
+				ui.Box(ctx).Width(1).Height(16).Background(pal.SidebarBorder)
 			}
-			internalui.IconButton(icons.ArrowLeft, internalui.IconButtonOptions{
+			backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 				ID:      "export-back",
 				Label:   "export-back",
 				Tooltip: theme.Tr("返回", "Back"),
-			}).OnClick(func() {
-				c.Close()
 			})
+			if backBtn.Clicked() {
+				c.Close()
+			}
 		})
 
 		// Center: icon + Title + 导出预览
-		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(0, 8, 0, 8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Gap(8), mygostyle.Overflow(mygostyle.Clip)).DragWindow().Children(func() {
-			icons.Draw(icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(title).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+		ui.Row(ctx).Grow(1).MinWidth(0).FillHeight().PaddingX(8).Center().Gap(8).Clip().DragWindow().Children(func() {
+			icons.Draw(ctx, icons.Image, 18, pal.DuoIconColors(pal.TextSecondary))
+			ui.Text(ctx, title).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 			if !compact {
-				internalui.SemanticTag(internalui.TagOptions{
+				internalui.SemanticTag(ctx, internalui.TagOptions{
 					Label:   theme.Tr("导出预览", "Export Preview"),
 					Tone:    internalui.TagAccent,
 					Pill:    true,
@@ -797,17 +790,19 @@ func (c *Controller) renderHeader(pal theme.Palette, title string, format model.
 		} else if tb.Right > 0 {
 			rightPr = tb.Right + 8
 		}
-		ui.Row().Style(mygostyle.MinWidth(leftMinW), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End), mygostyle.Padding(0, rightPr, 0, 8)).Children(func() {
+		ui.Row(ctx).MinWidth(leftMinW).FillHeight().Shrink(0).AlignItems(ui.Center).
+			Justify(ui.End).Padding(0, rightPr, 0, 8).Children(func() {
 			if !compact && dimBadge != "" {
-				ui.Row().Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center)).Children(func() {
-					internalui.SemanticTag(internalui.TagOptions{
+				ui.Row(ctx).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					internalui.SemanticTag(ctx, internalui.TagOptions{
 						Label:   dimBadge,
 						Tone:    internalui.TagNeutral,
 						Mono:    true,
 						Compact: true,
 					})
 					if dimDetail != "" {
-						ui.Text(dimDetail).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true), mygostyle.NoShrink(true), internalui.UIFontFeaturesAttr("tnum"))
+						ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+							FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					}
 				})
 			}
@@ -815,16 +810,7 @@ func (c *Controller) renderHeader(pal theme.Palette, title string, format model.
 	})
 }
 
-func measureExportSpanW(text string, st mygostyle.Attr) float32 {
-	l := ui.ShapeRichText([]ui.Span{{Text: text, Style: st}}, mygostyle.Attr{}, 0)
-	if l == nil {
-		return 0
-	}
-	return l.Width
-}
-
-func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme) {
-	ctx := ui.Current()
+func (c *Controller) renderStage(ctx *ui.Context, pal theme.Palette, bm *ui.Bitmap, pw, ph int, scale, viewportW, viewportH float32, previewErr string, title string, format model.ExportFormat, style model.ExportTheme) {
 	glassShell := theme.GlassShellEnabled()
 	stageBorder := glassShell && theme.GlassUsesOpaqueSurface(ctx.Preferences())
 	padTop := previewPadTop
@@ -845,96 +831,103 @@ func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, s
 	contentH := max(innerH, drawH+padTop+previewPadBottom)
 
 	stageBG := pal.Export().StageBG
-	stageAttrs := []mygostyle.Attr{mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Background(stageBG)}
+	stage := ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().Background(stageBG)
 	if glassShell {
-		stageAttrs = append(stageAttrs, mygostyle.Radius(theme.RadiusSlab), mygostyle.Overflow(mygostyle.Clip))
+		stage.Radius(theme.RadiusSlab).Clip()
 		if stageBorder {
-			stageAttrs = append(stageAttrs, mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Glass(false).PaperBorder))
+			stage.Border(1, pal.Glass(false).PaperBorder)
 		}
 	}
-	stage := ui.Box().Style(stageAttrs...)
 	stage.Children(func() {
-		scroller := internalui.ScrollBoth(internalui.PersistScroll("export-stage")).Key("export-stage").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Label("export-stage")
+		ctx.Key("export-stage")
+		scroller := internalui.ScrollBoth(ctx).Fill().Label("export-stage")
+		internalui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
-			inner := ui.Column().Style(mygostyle.Width(contentW), mygostyle.Height(contentH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(padTop, previewPadX, previewPadBottom, previewPadX))
+			inner := ui.Column(ctx).Size(contentW, contentH).Shrink(0).Center().
+				Padding(padTop, previewPadX, previewPadBottom, previewPadX)
 			inner.Children(func() {
 				if bm != nil && pw > 0 && ph > 0 {
 					paperWrap := internalui.Elevate(
-						ui.Box().Key("export-preview-card").Style(mygostyle.Width(drawW), mygostyle.Height(drawH), mygostyle.NoShrink(true), internalui.SurfaceStageTransition()),
+						ui.Box(ctx.Key("export-preview-card")).Size(drawW, drawH).Shrink(0).
+							Transition(internalui.SurfaceStageTransition()),
 						theme.ElevationDialog,
 					)
 					paperWrap.Children(func() {
-						ui.Image(bm).Style(mygostyle.Width(drawW), mygostyle.Height(drawH))
+						ui.Image(ctx, bm).Size(drawW, drawH)
 					})
 				} else if previewErr != "" {
-					errBox := ui.Box().Key("export-preview-err").Style(mygostyle.MaxWidth(statusMaxW), mygostyle.Padding(theme.Space16, theme.Space20), internalui.SurfaceStageTransition())
+					errBox := ui.Box(ctx.Key("export-preview-err")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
+						Transition(internalui.SurfaceStageTransition())
 					if glassShell {
-						internalui.GroupCardSurface(errBox).Style(mygostyle.BorderWidth(0.5), mygostyle.BorderColor(pal.Danger.Alpha(0.5)))
+						internalui.GroupCardSurface(errBox).Border(0.5, pal.Danger.Alpha(0.5))
 					} else {
-						errBox.Style(mygostyle.Radius(theme.RadiusXL), mygostyle.Background(pal.Paper), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Danger.Alpha(0.5)))
+						errBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Danger.Alpha(0.5))
 					}
 					errBox.Children(func() {
-						ui.Text(previewErr).Style(mygostyle.FontSize(theme.FontBody), mygostyle.TextColor(pal.Danger))
+						ui.Text(ctx, previewErr).FontSize(theme.FontBody).TextColor(pal.Danger)
 					})
 				} else {
-					loadBox := ui.Box().Key("export-preview-loading").Style(mygostyle.MaxWidth(statusMaxW), mygostyle.Padding(theme.Space16, theme.Space20), internalui.SurfaceStageTransition())
+					loadBox := ui.Box(ctx.Key("export-preview-loading")).MaxWidth(statusMaxW).Padding(theme.Space16, theme.Space20).
+						Transition(internalui.SurfaceStageTransition())
 					if glassShell {
 						internalui.GroupCardSurface(loadBox)
 					} else {
-						loadBox.Style(mygostyle.Radius(theme.RadiusXL), mygostyle.Background(pal.Paper), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.SidebarBorder))
+						loadBox.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.SidebarBorder)
 					}
 					loadBox.Children(func() {
-						ui.Text(theme.Tr("正在生成预览…", "Rendering preview…")).Style(mygostyle.FontSize(theme.FontBody), mygostyle.TextColor(pal.TextSecondary))
+						ui.Text(ctx, theme.Tr("正在生成预览…", "Rendering preview…")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 					})
 				}
 			})
 		})
 		if glassShell {
-			internalui.GlassTopScrollEdge("export-stage-top-edge", stageBG)
-			tb := internalui.TitleBar()
+			internalui.GlassTopScrollEdge(ctx, "export-stage-top-edge", stageBG)
+			tb := internalui.TitleBar(ctx)
 			leftLead := theme.GlassShellPad
 			if internalui.MacTrafficLightClear() {
 				leftLead = max(float32(76), tb.Left+theme.Space8)
 			}
 			dimBadge, dimDetail := formatDimensionParts(format, style, pw, ph)
 			caption := theme.Tr("导出预览", "Export Preview")
-			titleW := measureExportSpanW(title, mygostyle.Of(mygostyle.FontSize(theme.FontSmall), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl))))
-			captionTextW := measureExportSpanW(caption, mygostyle.Of(mygostyle.FontSize(theme.FontMeta), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl))))
+			titleW, _ := ctx.MeasureText(0, ui.Span{Text: title, Size: theme.FontSmall, Weight: theme.WeightControl})
+			captionTextW, _ := ctx.MeasureText(0, ui.Span{Text: caption, Size: theme.FontMeta, Weight: theme.WeightControl})
 			captionW := captionTextW + 2*theme.Space6
 			dimW := float32(0)
 			if dimBadge != "" {
-				badgeTextW := measureExportSpanW(dimBadge, mygostyle.Of(mygostyle.FontSize(theme.FontMeta), mygostyle.FontWeight(mygostyle.Weight(theme.WeightMono))))
+				badgeTextW, _ := ctx.MeasureText(0, ui.Span{Text: dimBadge, Size: theme.FontMeta, Weight: theme.WeightMono})
 				dimW = badgeTextW + 2*theme.Space6 + 2*theme.Space12 + theme.Space8
 				if dimDetail != "" {
-					detailW := measureExportSpanW(dimDetail, mygostyle.FontSize(theme.FontMeta))
+					detailW, _ := ctx.MeasureText(0, ui.Span{Text: dimDetail, Size: theme.FontMeta})
 					dimW += theme.Space6 + detailW
 				}
 			}
 			chromeW := leftLead + theme.GlassShellPad + theme.GlassCapsuleHeight + 2*theme.Space8 + theme.IconRow + 2*theme.Space12 + 2*theme.Space6
 			showCaption := chromeW+titleW+captionW+dimW <= viewportW
-			ui.Row().Key("export-glass-bar").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(leftLead), mygostyle.Top(theme.GlassShellPad), mygostyle.Right(theme.GlassShellPad), mygostyle.Height(theme.GlassCapsuleHeight), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.ZIndex(5)).DragWindow().Children(func() {
+			ui.Row(ctx.Key("export-glass-bar")).Absolute().Left(leftLead).Top(theme.GlassShellPad).Right(theme.GlassShellPad).
+				Height(theme.GlassCapsuleHeight).Gap(theme.Space8).AlignItems(ui.Center).ZIndex(5).DragWindow().Children(func() {
 				backCap := internalui.GlassCapsuleSurface(
-					ui.Row().Key("export-glass-back").Style(mygostyle.NoShrink(true), mygostyle.Padding(0, theme.Space4, 0, theme.Space4), mygostyle.Align(mygostyle.Center)),
+					ui.Row(ctx.Key("export-glass-back")).Shrink(0).PaddingX(theme.Space4).AlignItems(ui.Center),
 				)
 				backCap.Children(func() {
-					internalui.IconButton(icons.ArrowLeft, internalui.IconButtonOptions{
+					backBtn := internalui.IconButton(ctx, icons.ArrowLeft, internalui.IconButtonOptions{
 						ID:      "export-back",
 						Label:   "export-back",
 						Tooltip: theme.Tr("返回", "Back"),
 						Size:    theme.GlassCapsuleBtnSize,
 						Radius:  theme.RadiusPill,
-					}).OnClick(func() {
-						c.Close()
 					})
+					if backBtn.Clicked() {
+						c.Close()
+					}
 				})
 				titleCap := internalui.GlassCapsuleSurface(
-					ui.Row().Key("export-glass-title").Style(mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.Padding(0, theme.Space12, 0, theme.Space12), mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center)).DragWindow(),
+					ui.Row(ctx.Key("export-glass-title")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center).DragWindow(),
 				)
 				titleCap.Children(func() {
-					icons.Draw(icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-					ui.Text(title).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+					icons.Draw(ctx, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+					ui.Text(ctx, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 					if showCaption {
-						internalui.SemanticTag(internalui.TagOptions{
+						internalui.SemanticTag(ctx, internalui.TagOptions{
 							Label:   caption,
 							Tone:    internalui.TagAccent,
 							Pill:    true,
@@ -942,20 +935,22 @@ func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, s
 						})
 					}
 				})
-				ui.Box().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill)).DragWindow()
+				ui.Box(ctx).Grow(1).MinWidth(0).FillHeight().DragWindow()
 				if dimBadge != "" {
 					dimCap := internalui.GlassCapsuleSurface(
-						ui.Row().Key("export-glass-dim").Style(mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.Padding(0, theme.Space12, 0, theme.Space12), mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center)),
+						ui.Row(ctx.Key("export-glass-dim")).Shrink(1).MinWidth(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 					)
 					dimCap.Children(func() {
-						internalui.SemanticTag(internalui.TagOptions{
+						internalui.SemanticTag(ctx, internalui.TagOptions{
 							Label:   dimBadge,
 							Tone:    internalui.TagNeutral,
 							Mono:    true,
 							Compact: true,
 						})
 						if dimDetail != "" {
-							ui.Text(dimDetail).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"), internalui.UIFontFeaturesAttr("tnum"))
+							ui.Text(ctx, dimDetail).Font("monospace").FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
+								FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+								MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 						}
 					})
 				}
@@ -965,6 +960,7 @@ func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, s
 }
 
 func (c *Controller) renderSidebar(
+	ctx *ui.Context,
 	pal theme.Palette,
 	format model.ExportFormat,
 	style model.ExportTheme,
@@ -980,82 +976,81 @@ func (c *Controller) renderSidebar(
 	sideW float32,
 ) {
 	glassShell := theme.GlassShellEnabled()
-	sidebarAttrs := []mygostyle.Attr{mygostyle.Width(sideW), mygostyle.NoShrink(true), mygostyle.Height(mygostyle.Fill), internalui.DockedPanelTransition(true)}
-	if glassShell {
-		if !theme.IsMacOS() && internalui.TitleBar().Right > 0 {
-			sidebarAttrs = append(sidebarAttrs, mygostyle.Padding(theme.GlassTopOverlayClear, 0, 0, 0))
-		}
-	} else {
-		sidebarAttrs = append(sidebarAttrs, mygostyle.Background(pal.Paper), mygostyle.BorderWidth(0, 0, 0, 1), mygostyle.BorderColor(pal.SidebarBorder))
-	}
-	sidebar := ui.Column().Key("export-sidebar").Style(sidebarAttrs...)
+	sidebar := ui.Column(ctx.Key("export-sidebar")).Width(sideW).Shrink(0).FillHeight().
+		Transition(internalui.DockedPanelTransition(true))
 	if glassShell {
 		internalui.GlassSlabSurface(sidebar, false)
+		if !theme.IsMacOS() && internalui.TitleBar(ctx).Right > 0 {
+			sidebar.Padding(theme.GlassTopOverlayClear, 0, 0, 0)
+		}
+	} else {
+		sidebar.Background(pal.Paper).BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder)
 	}
 	sidebar.Children(func() {
-		scrollBody := internalui.Scroll(internalui.PersistScroll("export-options")).Key("export-options").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Label("export-options")
+		ctx.Key("export-options")
+		scrollBody := internalui.Scroll(ctx).FillWidth().Grow(1).MinHeight(0).Label("export-options")
+		internalui.Probe(scrollBody, "export-options")
 		scrollBody.Children(func() {
 			colGap := float32(18)
 			if glassShell {
 				colGap = theme.GlassGroupGap
 			}
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(16), mygostyle.Gap(colGap)).Children(func() {
+			ui.Column(ctx).FillWidth().Padding(16).Gap(colGap).Children(func() {
 				// 1. Format selector
-				renderOptionSection(pal, theme.Tr("导出格式", "Format"), func() {
-					c.renderFormatBar(pal, format)
+				renderOptionSection(ctx, pal, theme.Tr("导出格式", "Format"), func() {
+					c.renderFormatBar(ctx, pal, format)
 				})
 
 				// 2. Scope selector
-				renderOptionSection(pal, theme.Tr("导出范围", "Scope"), func() {
+				renderOptionSection(ctx, pal, theme.Tr("导出范围", "Scope"), func() {
 					scopeIdx := 0
 					if useSelection {
 						scopeIdx = 1
 					}
-					renderExportSegmented(pal, "export-scope", scopeIdx, []segChoice{
+					if picked, changed := renderExportSegmented(ctx, pal, "export-scope", scopeIdx, []segChoice{
 						{ID: "export-scope-whole", Label: theme.Tr("整篇笔记", "Full Note"), Enabled: true},
 						{ID: "export-scope-selection", Label: theme.Tr("选中导出", "Selection"), Enabled: hasSelection},
-					}, func(picked int) {
+					}); changed {
 						c.SetUseSelection(picked == 1)
-					})
+					}
 				})
 
 				// 3. Paper Theme (Light/Dark + 2x3 swatch grid)
-				renderOptionSection(pal, theme.Tr("纸面主题", "Paper Theme"), func() {
-					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
+				renderOptionSection(ctx, pal, theme.Tr("纸面主题", "Paper Theme"), func() {
+					ui.Column(ctx).FillWidth().Gap(8).Children(func() {
 						darkIdx := 0
 						if style.IsDark() {
 							darkIdx = 1
 						}
-						renderExportSegmented(pal, "export-appearance", darkIdx, []segChoice{
+						if picked, changed := renderExportSegmented(ctx, pal, "export-appearance", darkIdx, []segChoice{
 							{ID: "export-appearance-light", Label: theme.Tr("浅色", "Light"), Badge: strconv.Itoa(len(lightThemes)), Enabled: true},
 							{ID: "export-appearance-dark", Label: theme.Tr("深色", "Dark"), Badge: strconv.Itoa(len(darkThemes)), Enabled: true},
-						}, func(picked int) {
+						}); changed {
 							c.setDarkGroup(picked == 1)
-						})
-						c.renderStyleGrid(pal, style)
+						}
+						c.renderStyleGrid(ctx, pal, style)
 					})
 				})
 
 				// 4. Page Elements (Show Title + Watermark)
-				renderOptionSection(pal, theme.Tr("版面元素", "Page Elements"), func() {
-					elemsAttrs := []mygostyle.Attr{mygostyle.Width(mygostyle.Fill)}
+				renderOptionSection(ctx, pal, theme.Tr("版面元素", "Page Elements"), func() {
+					elems := ui.Column(ctx).FillWidth()
 					if !glassShell {
-						elemsAttrs = append(elemsAttrs, mygostyle.Padding(2, 12), mygostyle.Radius(theme.RadiusXL), mygostyle.Background(pal.Shell), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline))
+						elems.Padding(2, 12).Radius(theme.RadiusXL).Background(pal.Shell).Border(1, pal.Hairline)
 					}
-					elems := ui.Column().Style(elemsAttrs...)
 					elems.Children(func() {
 						stVal := showTitle
-						renderSwitchRow(pal, "export-title-toggle", theme.Tr("显示标题", "Show Title"), &stVal, func(bool) {
+						if renderSwitchRow(ctx, pal, "export-title-toggle", theme.Tr("显示标题", "Show Title"), &stVal) {
 							c.ToggleShowTitle()
-						})
+						}
 						if formatSupportsWatermark(format) {
-							ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Background(pal.Hairline))
+							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
 							wmVal := watermark
-							renderSwitchRow(pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal, func(bool) {
+							if renderSwitchRow(ctx, pal, "export-watermark", theme.Tr("底部水印", "Watermark"), &wmVal) {
 								c.ToggleWatermark()
-							})
+							}
 							if watermark {
-								c.renderWatermarkInput(watermarkText)
+								c.renderWatermarkInput(ctx, watermarkText)
 							}
 						}
 						if formatSupportsAIDeco(format) {
@@ -1066,18 +1061,18 @@ func (c *Controller) renderSidebar(
 							aiErr := c.aiErr
 							aiHint := c.aiHint
 							c.mu.Unlock()
-							ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Background(pal.Hairline))
+							ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
 							aiVal := aiDeco && aiReady
-							renderSwitchRowDisabled(pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady, func(bool) {
+							if renderSwitchRowDisabled(ctx, pal, "export-ai-deco", theme.Tr("AI 点缀", "AI Accents"), &aiVal, !aiReady) {
 								c.ToggleAIDeco()
-							})
+							}
 							if !aiReady {
-								ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 0, 8, 0)).Children(func() {
-									ui.Text(theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
-										Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
+								ui.Box(ctx).FillWidth().Padding(0, 0, 8, 0).Children(func() {
+									ui.Text(ctx, theme.Tr("需先在设置里配置 AI", "Configure AI in Settings first")).
+										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 								})
 							} else if aiDeco {
-								c.renderAIDecoPrompt(pal, aiLoading, aiErr, aiHint)
+								c.renderAIDecoPrompt(ctx, pal, aiLoading, aiErr, aiHint)
 							}
 						}
 					})
@@ -1086,86 +1081,87 @@ func (c *Controller) renderSidebar(
 		})
 
 		// Pinned Footer
-		footerAttrs := []mygostyle.Attr{mygostyle.Width(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Padding(14, 16), mygostyle.Gap(10)}
+		footer := ui.Column(ctx).FillWidth().Shrink(0).Padding(14, 16).Gap(10).
+			BorderWidth(1, 0, 0, 0)
 		if glassShell {
-			footerAttrs = append(footerAttrs, mygostyle.BorderWidth(0.5, 0, 0, 0), mygostyle.BorderColor(pal.Glass(false).SlabBorder))
+			footer.BorderWidth(0.5, 0, 0, 0).BorderColor(pal.Glass(false).SlabBorder)
 		} else {
-			footerAttrs = append(footerAttrs, mygostyle.Background(pal.Paper), mygostyle.BorderWidth(1, 0, 0, 0), mygostyle.BorderColor(pal.Hairline))
+			footer.Background(pal.Paper).BorderColor(pal.Hairline)
 		}
-		footer := ui.Column().Style(footerAttrs...)
 		footer.Children(func() {
 			if notice != "" {
-				var noticeRow ui.Element
+				noticeRow := ui.Row(ctx).FillWidth().Padding(theme.Space8, theme.Space12).Gap(theme.Space8).AlignItems(ui.Center)
 				if glassShell {
-					noticeRow = internalui.GroupCardSurface(ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Start)))
+					internalui.GroupCardSurface(noticeRow.Column().AlignItems(ui.Start))
 				} else {
-					noticeRow = ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pal.Selected), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Transparent))
+					noticeRow.Radius(theme.RadiusMD).Background(pal.Selected).Border(1, ui.Transparent)
 				}
 				noticeRow.Children(func() {
-					msgAttrs := []mygostyle.Attr{mygostyle.FontSize(theme.FontBody), mygostyle.TextColor(pal.Text), mygostyle.MinWidth(0)}
+					msg := ui.Text(ctx, notice).FontSize(theme.FontBody).TextColor(pal.Text).MinWidth(0)
 					if glassShell {
-						msgAttrs = append(msgAttrs, mygostyle.Width(mygostyle.Fill), mygostyle.MaxLines(2))
+						msg.FillWidth().MaxLines(2)
 					} else {
-						msgAttrs = append(msgAttrs, mygostyle.Grow(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+						msg.Grow(1).SingleLine().Ellipsis("…")
 					}
-					ui.Text(notice).Style(msgAttrs...)
 					if savedPath != "" {
-						rev := ui.ButtonBase().Key("export-reveal").Style(mygostyle.NoShrink(true), mygostyle.Cursor(mygostyle.CursorPointer)).
+						ctx.Key("export-reveal")
+						rev := ui.ButtonBase(ctx).Shrink(0).Cursor(ui.CursorPointer).
 							Label("export-reveal")
-						internalui.TactileCard(rev, false, false, false, false)
+						internalui.TactileCard(rev, rev.Hovered(), rev.Pressed(), false, false)
 						rev.Children(func() {
-							ui.Text(revealLabel()).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.Accent), mygostyle.SingleLine(true))
+							ui.Text(ctx, revealLabel()).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 						})
-						rev.OnClick(func() {
+						internalui.Probe(rev, "export-reveal")
+						if rev.Clicked() {
 							c.revealSaved()
-						})
+						}
 					}
 				})
 			}
 
-			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(theme.Space8)).Children(func() {
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center)).Children(func() {
+			ui.Column(ctx).FillWidth().Gap(theme.Space8).Children(func() {
+				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Children(func() {
 					saveLbl := saveButtonLabel(format)
-					saveBtn := renderFooterButton(pal, "export-save", saveLbl, icons.Download, true, busy)
-					saveBtn.OnClick(func() {
+					saveBtn := renderFooterButton(ctx, pal, "export-save", saveLbl, icons.Download, true, busy)
+					if saveBtn.Clicked() {
 						c.triggerSave()
-					})
+					}
 				})
 
-				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space8)).Children(func() {
+				ui.Row(ctx).FillWidth().AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					copyIcon := icons.Copy
 					copyLbl := theme.Tr("复制", "Copy")
 					if copied {
 						copyIcon = icons.Check
 						copyLbl = theme.Tr("已复制", "Copied")
 					}
-					copyBtn := renderFooterButton(pal, "export-copy", copyLbl, copyIcon, false, busy)
-					copyBtn.OnClick(func() {
+					copyBtn := renderFooterButton(ctx, pal, "export-copy", copyLbl, copyIcon, false, busy)
+					if copyBtn.Clicked() {
 						c.triggerCopy()
-					})
+					}
 
-					printBtn := renderFooterButton(pal, "export-print", theme.Tr("打印", "Print"), "", false, busy).
+					printBtn := renderFooterButton(ctx, pal, "export-print", theme.Tr("打印", "Print"), "", false, busy).
 						Tooltip(theme.Tr("打印当前文档", "Print document"))
-					printBtn.OnClick(func() {
+					if printBtn.Clicked() {
 						c.triggerPrint()
-					})
+					}
 				})
 			})
 		})
 	})
 }
 
-func renderOptionSection(pal theme.Palette, title string, content func()) {
+func renderOptionSection(ctx *ui.Context, pal theme.Palette, title string, content func()) {
 	if theme.GlassShellEnabled() {
-		card := internalui.GroupCardSurface(ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(theme.GlassGroupPadY, theme.Space12), mygostyle.Gap(theme.Space8)))
+		card := internalui.GroupCardSurface(ui.Column(ctx).FillWidth().Padding(theme.GlassGroupPadY, theme.Space12).Gap(theme.Space8))
 		card.Children(func() {
-			ui.Text(title).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
+			ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 			content()
 		})
 		return
 	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
-		ui.Text(title).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
+	ui.Column(ctx).FillWidth().Gap(8).Children(func() {
+		ui.Text(ctx, title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
 		content()
 	})
 }
@@ -1177,7 +1173,7 @@ type segChoice struct {
 	Enabled bool
 }
 
-func renderExportSegmented(pal theme.Palette, id string, active int, items []segChoice, onChange func(int)) {
+func renderExportSegmented(ctx *ui.Context, pal theme.Palette, id string, active int, items []segChoice) (int, bool) {
 	cur := active
 	opts := make([]internalui.SegmentOption, len(items))
 	for i, it := range items {
@@ -1195,15 +1191,15 @@ func renderExportSegmented(pal theme.Palette, id string, active int, items []seg
 		SegmentHeight: 30,
 		SegmentRadius: theme.RadiusMD,
 		ShellTrack:    true,
-		OnChange:      onChange,
 	}
 	if theme.GlassShellEnabled() {
 		segmentOpts.SegmentRadius = theme.RadiusPill
 	}
-	internalui.SegmentedControlWithOptions(id, &cur, opts, segmentOpts)
+	changed := internalui.SegmentedControlWithOptions(ctx, id, &cur, opts, segmentOpts)
+	return cur, changed
 }
 
-func (c *Controller) renderFormatBar(pal theme.Palette, current model.ExportFormat) {
+func (c *Controller) renderFormatBar(ctx *ui.Context, pal theme.Palette, current model.ExportFormat) {
 	formats := []struct {
 		fmt   model.ExportFormat
 		label string
@@ -1226,23 +1222,21 @@ func (c *Controller) renderFormatBar(pal theme.Palette, current model.ExportForm
 			Enabled: true,
 		}
 	}
-	renderExportSegmented(pal, "export-format", activeIdx, items, func(cur int) {
-		if cur >= 0 && cur < len(formats) {
-			c.SetFormat(formats[cur].fmt)
-		}
-	})
+	if cur, changed := renderExportSegmented(ctx, pal, "export-format", activeIdx, items); changed && cur >= 0 && cur < len(formats) {
+		c.SetFormat(formats[cur].fmt)
+	}
 }
 
-func (c *Controller) renderStyleGrid(pal theme.Palette, current model.ExportTheme) {
+func (c *Controller) renderStyleGrid(ctx *ui.Context, pal theme.Palette, current model.ExportTheme) {
 	items := ThemeGroup(current.IsDark())
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
+	ui.Column(ctx).FillWidth().Gap(8).Children(func() {
 		for row := 0; row < len(items); row += 2 {
-			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8)).Children(func() {
+			ui.Row(ctx).FillWidth().Gap(8).Children(func() {
 				for col := 0; col < 2 && row+col < len(items); col++ {
 					st := items[row+col]
-					c.renderSwatchCard(pal, st, st == current, func() {
+					if c.renderSwatchCard(ctx, pal, st, st == current) {
 						c.SetStyle(st)
-					})
+					}
 				}
 			})
 		}
@@ -1251,113 +1245,113 @@ func (c *Controller) renderStyleGrid(pal theme.Palette, current model.ExportThem
 
 type exportThemeSelectionMatch struct{ ctrl *Controller }
 
-func renderExportThemeSelectionPill(match any) ui.Element {
+func renderExportThemeSelectionPill(ctx *ui.Context, match any) ui.Element {
 	g := theme.Ocean().Glass(false)
-	return ui.Box().Key("selection-pill").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Right(0), mygostyle.Bottom(0), mygostyle.Radius(theme.RadiusMenuG), mygostyle.Background(g.ListSelectedBG), mygostyle.BorderWidth(theme.GlassBorderWidth), mygostyle.BorderColor(g.ListSelectedBorder), mygostyle.ZIndex(-1), internalui.SelectionPillTransition(match)).IgnoreInput(true)
+	return ui.Box(ctx.Key("selection-pill")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+		Radius(theme.RadiusMenuG).Background(g.ListSelectedBG).Border(theme.GlassBorderWidth, g.ListSelectedBorder).
+		IgnoreInput(true).ZIndex(-1).Transition(internalui.SelectionPillTransition(match))
 }
 
-func (c *Controller) renderSwatchCard(pal theme.Palette, st model.ExportTheme, selected bool, onClick func()) {
+func (c *Controller) renderSwatchCard(ctx *ui.Context, pal theme.Palette, st model.ExportTheme, selected bool) bool {
 	spec := ThemeSpec(st)
 	glassShell := theme.GlassShellEnabled()
 	id := "export-style-" + string(st)
-	btnAttrs := []mygostyle.Attr{mygostyle.Direction(mygostyle.Vertical), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space6), mygostyle.Gap(theme.Space6), mygostyle.Radius(theme.RadiusLG), mygostyle.Cursor(mygostyle.CursorPointer)}
-	if glassShell {
-		btnAttrs = append(btnAttrs, mygostyle.Width(0), mygostyle.MinHeight(theme.ExportThemeTileHeight))
-	} else {
-		btnAttrs = append(btnAttrs, mygostyle.Height(theme.ExportThemeTileHeight))
-	}
-	btn := ui.ButtonBase().Key(id).Style(btnAttrs...).
+	ctx.Key(id)
+	btn := ui.ButtonBase(ctx).Column().Grow(1).MinWidth(0).
+		Padding(theme.Space6).Gap(theme.Space6).
+		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).
 		Role(ui.RoleRadio).AccessSelected(selected).Label(id)
+	if glassShell {
+		btn.Width(0).MinHeight(theme.ExportThemeTileHeight)
+	} else {
+		btn.Height(theme.ExportThemeTileHeight)
+	}
 
+	hovered := btn.Hovered()
+	pressed := btn.Pressed()
 	bg, bd := pal.Paper, pal.BtnBorder
 	fg := pal.TextSecondary
 	if selected {
 		bg, bd = pal.Selected, pal.SelectedBorder
 		fg = pal.Text
+	} else if pressed {
+		bg = pal.Selected
+		fg = pal.Text
+	} else if hovered {
+		bg = pal.Hover
+		fg = pal.Text
 	}
-	slidePill := glassShell && selected && internalui.SlidesSelection()
+	slidePill := glassShell && selected && internalui.SlidesSelection(ctx)
 	thumbRadius := theme.RadiusSM
 	if glassShell {
 		thumbRadius = theme.RadiusMD
 		if slidePill {
-			btn.Style(mygostyle.Radius(theme.RadiusMenuG))
+			btn.Radius(theme.RadiusMenuG)
 		} else if selected {
-			internalui.GlassListSelectedSurface(btn).Style(mygostyle.Radius(theme.RadiusMenuG))
+			internalui.GlassListSelectedSurface(btn).Radius(theme.RadiusMenuG)
 		} else {
-			internalui.GlassControlSurface(btn, false, false, false).Style(mygostyle.Radius(theme.RadiusMenuG))
+			internalui.GlassControlSurface(btn, hovered, pressed, false).Radius(theme.RadiusMenuG)
 		}
 	} else {
 		internalui.AnimateSurfaceColors(btn, bg, bd, true)
-		if !selected {
-			btn.Style(mygostyle.Hover(mygostyle.Background(pal.Hover)), mygostyle.Pressed(mygostyle.Background(pal.Selected)))
-		}
 	}
-	internalui.TactileCard(btn, false, false, selected, false)
+	internalui.TactileCard(btn, hovered, pressed, selected, false)
 
 	chipBorder := pal.Export().ChipBorder
 
 	btn.Children(func() {
 		if slidePill {
-			renderExportThemeSelectionPill(exportThemeSelectionMatch{ctrl: c})
+			renderExportThemeSelectionPill(ctx, exportThemeSelectionMatch{ctrl: c})
 		}
-		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(theme.ExportThemeThumbHeight), mygostyle.NoShrink(true), mygostyle.Radius(thumbRadius)).
+		ui.Box(ctx).FillWidth().Height(theme.ExportThemeThumbHeight).Shrink(0).
+			Radius(thumbRadius).
 			Draw(func(p *ui.Painter, r ui.Rect) {
 				c.prewarmThemeThumbs(r.W, r.H)
 				markdown.PaintThemeThumb(p, r, st, thumbRadius)
-				p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, 1, max(thumbRadius-0.5, 0))
+				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, chipBorder, max(thumbRadius-0.5, 0), 1)
 			})
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, theme.Space4, 0, theme.Space4), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Gap(theme.Space4)).Children(func() {
-			lblAttrs := []mygostyle.Attr{mygostyle.FontSize(theme.FontSmall), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(fg), mygostyle.Grow(1), mygostyle.MinWidth(0)}
+		ui.Row(ctx).FillWidth().PaddingX(theme.Space4).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space4).Children(func() {
+			label := ui.Text(ctx, spec.Label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).Grow(1).MinWidth(0)
 			if glassShell {
-				lblAttrs = append(lblAttrs, mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.MaxLines(2))
+				label.FixedLineHeight(theme.LineSmall).MaxLines(2)
 			} else {
-				lblAttrs = append(lblAttrs, mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+				label.SingleLine().Ellipsis("…")
 			}
-			ui.Text(spec.Label).Style(lblAttrs...)
 			if selected {
-				icons.DrawAnimated(icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), false)
+				icons.DrawAnimated(ctx, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.Text), hovered || pressed)
 			}
 		})
 	})
-	if onClick != nil {
-		btn.OnClick(onClick)
-	}
+	internalui.Probe(btn, id)
+	return btn.Clicked()
 }
 
-func renderSwitchRow(pal theme.Palette, id, label string, value *bool, onChange func(bool)) {
-	renderSwitchRowDisabled(pal, id, label, value, false, onChange)
+func renderSwitchRow(ctx *ui.Context, pal theme.Palette, id, label string, value *bool) bool {
+	return renderSwitchRowDisabled(ctx, pal, id, label, value, false)
 }
 
-func renderSwitchRowDisabled(pal theme.Palette, id, label string, value *bool, disabled bool, onChange func(bool)) {
-	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(40), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+func renderSwitchRowDisabled(ctx *ui.Context, pal theme.Palette, id, label string, value *bool, disabled bool) bool {
+	var changed bool
+	ui.Row(ctx).FillWidth().Height(40).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 		col := pal.Text
 		if disabled {
 			col = pal.TextSecondary
 		}
-		ui.Text(label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.TextColor(col), mygostyle.SingleLine(true))
-		internalui.SwitchWithOptions(internalui.SwitchOptions{
-			ID:       id,
-			Label:    id,
-			Value:    value,
-			Size:     internalui.SwitchCompact,
-			Disabled: disabled,
-			OnChange: onChange,
-		})
+		ui.Text(ctx, label).FontSize(theme.FontBody).TextColor(col).SingleLine()
+		changed = internalui.TogglePill(ctx, id, id, value, disabled)
 	})
+	return changed
 }
 
-func (c *Controller) renderWatermarkInput(text string) {
+func (c *Controller) renderWatermarkInput(ctx *ui.Context, text string) {
 	next := text
 	focused := false
-	ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 0, 10, 0)).Children(func() {
-		frame, in := internalui.TextInput(&next, internalui.TextInputOptions{
+	ui.Box(ctx).FillWidth().Padding(0, 0, 10, 0).Children(func() {
+		frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 			ID:          "export-watermark-text",
 			Placeholder: "cooool.top",
-			OnChange: func(v string) {
-				c.SetWatermarkText(v)
-			},
 		})
-		frame.Style(mygostyle.Width(mygostyle.Fill))
+		frame.FillWidth()
 		focused = in.Focused()
 	})
 	if focused {
@@ -1365,42 +1359,28 @@ func (c *Controller) renderWatermarkInput(text string) {
 		c.inputFocused = true
 		c.mu.Unlock()
 	}
+	if next != text {
+		c.SetWatermarkText(next)
+	}
 }
 
-func (c *Controller) renderAIDecoPrompt(pal theme.Palette, loading bool, errMsg string, hint string) {
+func (c *Controller) renderAIDecoPrompt(ctx *ui.Context, pal theme.Palette, loading bool, errMsg string, hint string) {
 	next := hint
+	regen := false
 	focused := false
-	triggerRegen := func() {
-		if loading {
-			return
-		}
-		c.mu.Lock()
-		c.regenerateAIDecoLocked()
-		c.mu.Unlock()
-		c.notifyRedraw()
-	}
-	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, 0, 10, 0), mygostyle.Gap(8)).Children(func() {
-		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(8), mygostyle.Align(mygostyle.Center)).Children(func() {
-			frame, in := internalui.TextInput(&next, internalui.TextInputOptions{
+	ui.Column(ctx).FillWidth().Padding(0, 0, 10, 0).Gap(8).Children(func() {
+		ui.Row(ctx).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+			frame, in := internalui.TextInput(ctx, &next, internalui.TextInputOptions{
 				ID:          "export-ai-hint",
 				Placeholder: theme.Tr("想怎么改？留空按默认", "Any request? Blank uses default"),
-				OnChange: func(v string) {
-					c.mu.Lock()
-					c.aiHint = v
-					c.mu.Unlock()
-					c.notifyRedraw()
-				},
-				OnSubmit: func(v string) {
-					c.mu.Lock()
-					c.aiHint = v
-					c.mu.Unlock()
-					triggerRegen()
-				},
 			})
-			frame.Style(mygostyle.Grow(1), mygostyle.MinWidth(0))
+			frame.Grow(1).MinWidth(0)
 			focused = in.Focused()
+			if in.Submitted() && !loading {
+				regen = true
+			}
 			z := float32(0)
-			btn := internalui.ActionButtonWithOptions(internalui.ActionButtonOptions{
+			btn := internalui.ActionButtonWithOptions(ctx, internalui.ActionButtonOptions{
 				ID:               "export-ai-regen",
 				Label:            theme.Tr("重新生成", "Regenerate"),
 				Style:            internalui.ButtonSecondary,
@@ -1411,14 +1391,16 @@ func (c *Controller) renderAIDecoPrompt(pal theme.Palette, loading bool, errMsg 
 				Shrink:           &z,
 				SecondaryShellBG: true,
 			})
-			btn.OnClick(triggerRegen)
+			if btn.Clicked() && !loading {
+				regen = true
+			}
 		})
 		if loading {
-			ui.Text(theme.Tr("生成中…", "Generating…")).
-				Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.Accent), mygostyle.SingleLine(true))
+			ui.Text(ctx, theme.Tr("生成中…", "Generating…")).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Accent).SingleLine()
 		} else if errMsg != "" {
-			ui.Text(errMsg).
-				Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
+			ui.Text(ctx, errMsg).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		}
 	})
 	if focused {
@@ -1426,9 +1408,18 @@ func (c *Controller) renderAIDecoPrompt(pal theme.Palette, loading bool, errMsg 
 		c.inputFocused = true
 		c.mu.Unlock()
 	}
+	if next != hint || regen {
+		c.mu.Lock()
+		c.aiHint = next
+		if regen {
+			c.regenerateAIDecoLocked()
+		}
+		c.mu.Unlock()
+		c.notifyRedraw()
+	}
 }
 
-func renderFooterButton(pal theme.Palette, id, label string, glyph icons.Icon, primary, disabled bool) ui.Element {
+func renderFooterButton(ctx *ui.Context, pal theme.Palette, id, label string, glyph icons.Icon, primary, disabled bool) ui.Element {
 	style := internalui.ButtonSecondary
 	if primary {
 		style = internalui.ButtonPrimary
@@ -1442,7 +1433,7 @@ func renderFooterButton(pal theme.Palette, id, label string, glyph icons.Icon, p
 	if theme.GlassShellEnabled() {
 		padX = theme.Space12
 	}
-	return internalui.ActionButtonWithOptions(internalui.ActionButtonOptions{
+	return internalui.ActionButtonWithOptions(ctx, internalui.ActionButtonOptions{
 		ID:                 id,
 		Label:              label,
 		AccessibilityLabel: id,

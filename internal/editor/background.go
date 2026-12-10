@@ -9,7 +9,6 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -356,7 +355,7 @@ func (s *Session) paintBackground(p *ui.Painter, r ui.Rect, pal theme.Palette, e
 	}
 }
 
-func backdropColors(pal theme.Palette, bd *BackdropSpec, chromeSurface bool) (fillCol, strokeCol, accentCol style.Color) {
+func backdropColors(pal theme.Palette, bd *BackdropSpec, chromeSurface bool) (fillCol, strokeCol, accentCol ui.Color) {
 	op := float32(bd.Opacity)
 	if op < 0.03 {
 		op = 0.03
@@ -365,7 +364,7 @@ func backdropColors(pal theme.Palette, bd *BackdropSpec, chromeSurface bool) (fi
 		op = 0.25
 	}
 	glow := pal.Dark && (bd.DarkGlow || bd.Tint == "glow")
-	var base style.Color
+	var base ui.Color
 	switch bd.Tint {
 	case "muted":
 		base = pal.TextSecondary
@@ -393,7 +392,7 @@ func backdropColors(pal theme.Palette, bd *BackdropSpec, chromeSurface bool) (fi
 	return fillCol, strokeCol, accentCol
 }
 
-func drawBackdropGlyph(p *ui.Painter, fillSVG, strokeSVG, accentSVG *ui.SVG, rect ui.Rect, deg float32, fillCol, strokeCol, accentCol style.Color) {
+func drawBackdropGlyph(p *ui.Painter, fillSVG, strokeSVG, accentSVG *ui.SVG, rect ui.Rect, deg float32, fillCol, strokeCol, accentCol ui.Color) {
 	draw := func() {
 		if fillSVG != nil && fillCol.A > 0 {
 			p.Icon(fillSVG, rect, fillCol)
@@ -408,7 +407,7 @@ func drawBackdropGlyph(p *ui.Painter, fillSVG, strokeSVG, accentSVG *ui.SVG, rec
 	if deg != 0 {
 		cx := rect.X + rect.W*0.5
 		cy := rect.Y + rect.H*0.5
-		p.Transform(ui.Rotation(deg).Around(cx, cy), draw)
+		p.Transform(ui.Rotation(deg), cx, cy, draw)
 		return
 	}
 	draw()
@@ -447,7 +446,7 @@ func (s *Session) paintVectorBackdrop(p *ui.Painter, r ui.Rect, pal theme.Palett
 		return
 	}
 	vis := ui.Rect{X: canvasLeft, Y: r.Y, W: canvasWidth, H: r.H}
-	paintVectorBackdropRect(p, vis, vis, pal, s.bodyScrollState().Y(), bd, false, false)
+	paintVectorBackdropRect(p, vis, vis, pal, s.bodyScroll.Y, bd, false, false)
 }
 
 func paintVectorBackdropRect(p *ui.Painter, vis, anchor ui.Rect, pal theme.Palette, scrollY float32, bd *BackdropSpec, chromeSurface, windowAligned bool) {
@@ -646,11 +645,10 @@ func (s *Session) paintGridOrDotsBackground(p *ui.Painter, r ui.Rect, pal theme.
 	vpMargin := min(float32(12), max(s.canvasTopPad()*0.5, 2))
 	sidePad := max((gridW-textW)*0.5, 0)
 	topPadOffset := min(sidePad, max(s.canvasTopPad()-vpMargin, 0))
-	scrollY := s.bodyScrollState().Y()
-	docTop := float32(math.Floor(float64(r.Y + s.canvasTopPad() - topPadOffset - scrollY)))
+	docTop := float32(math.Floor(float64(r.Y + s.canvasTopPad() - topPadOffset - s.bodyScroll.Y)))
 
 	minVisY := r.Y + vpMargin
-	if scrollY <= 0 && docTop < minVisY {
+	if s.bodyScroll.Y <= 0 && docTop < minVisY {
 		minVisY = docTop
 	}
 	maxVisY := r.Y + r.H - vpMargin

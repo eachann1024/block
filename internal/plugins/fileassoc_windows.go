@@ -26,8 +26,6 @@ const (
 	winBlockPortableProgIDPrefix   = "Block.Portable."
 	winSHCNEAssocChanged           = 0x08000000
 	winSHCNFIdList                 = 0x0000
-	winRegisteredAppName           = "Block"
-	winCapabilitiesSubkey          = `Software\Block\Capabilities`
 )
 
 func LinuxHelperDesktopID() string {
@@ -676,19 +674,6 @@ func syncPlatformFileAssociations(appDataDir string, managedExts []string) error
 	// owned by this installation (or not already covered by HKLM for this path).
 	uriChanged, uriErr := syncWinURISchemes(exePath, machineProgID)
 
-	// Keep HKCU\Software\RegisteredApplications and Capabilities\FileAssociations
-	// registered for Markdown extensions so Windows 10/11 Default Apps always
-	// discovers Block.
-	capProgID := progID
-	if machineProgID != "" && winMachineProgIDMatchesFor(machineProgID, exePath) {
-		capProgID = machineProgID
-	}
-	capChanged, capErr := syncWinRegisteredAppCapabilities(capProgID, exePath)
-	if uriErr == nil && capErr != nil {
-		uriErr = capErr
-	}
-	uriChanged = uriChanged || capChanged
-
 	// If no HKCU delta extensions are needed (e.g. machine-wide NSIS install
 	// already covers everything), remove any stale HKCU entries owned by this
 	// scope while PRESERVING any ProgID still referenced as a user default.
@@ -932,7 +917,6 @@ func cleanupPlatformFileAssociations(appDataDir string, _ bool) error {
 		deleteRegTree(registry.CURRENT_USER, `Software\Classes\`+pid)
 	}
 	cleanupWinURISchemes(exePath)
-	cleanupWinRegisteredAppCapabilities(exePath)
 	notifyWinAssocChanged()
 	if firstErr != nil {
 		_ = saveWinScopeState(appDataDir, prev, ownedProgID, winAssocScopeState{
@@ -1102,128 +1086,6 @@ func cleanupWinURISchemes(exePath string) {
 			deleteRegTree(registry.CURRENT_USER, `Software\Classes\`+scheme)
 		}
 	}
-}
-
-func winCapabilitiesOwnedByCurrentScope(currentExe string) bool {
-	k, err := registry.OpenKey(registry.CURRENT_USER, winCapabilitiesSubkey, registry.QUERY_VALUE)
-	if err != nil {
-		return true
-	}
-	iconVal, _, err := k.GetStringValue("ApplicationIcon")
-	k.Close()
-	if err != nil || strings.TrimSpace(iconVal) == "" {
-		return true
-	}
-	iconExe := extractWinCommandExePath(strings.TrimSuffix(strings.TrimSpace(iconVal), ",0"))
-	if iconExe == "" || normalizeWinPath(iconExe) == normalizeWinPath(currentExe) {
-		return true
-	}
-	if _, statErr := os.Stat(iconExe); errors.Is(statErr, os.ErrNotExist) {
-		return true
-	}
-	return false
-}
-
-func winCapabilitiesMarkdownExts() []string {
-	return unionSortedStrings(
-		builtinMarkdownExtensions(),
-		[]string{".md", ".markdown", ".mdown", ".mkd", ".mkdn", ".mdwn", ".mdx"},
-	)
-}
-
-func syncWinRegisteredAppCapabilities(progID, exePath string) (bool, error) {
-	if strings.TrimSpace(progID) == "" || strings.TrimSpace(exePath) == "" {
-		return false, nil
-	}
-	if !winCapabilitiesOwnedByCurrentScope(exePath) {
-		return false, nil
-	}
-	iconVal := fmt.Sprintf(`"%s",0`, exePath)
-	mdExts := winCapabilitiesMarkdownExts()
-
-	// Fast-path check so startup sync avoids unnecessary registry writes.
-	upToDate := true
-	if rk, err := registry.OpenKey(registry.CURRENT_USER, `Software\RegisteredApplications`, registry.QUERY_VALUE); err == nil {
-		val, _, verr := rk.GetStringValue(winRegisteredAppName)
-		rk.Close()
-		if verr != nil || !strings.EqualFold(strings.TrimSpace(val), winCapabilitiesSubkey) {
-			upToDate = false
-		}
-	} else {
-		upToDate = false
-	}
-	if upToDate {
-		if ck, err := registry.OpenKey(registry.CURRENT_USER, winCapabilitiesSubkey, registry.QUERY_VALUE); err == nil {
-			appName, _, err1 := ck.GetStringValue("ApplicationName")
-			appIcon, _, err2 := ck.GetStringValue("ApplicationIcon")
-			ck.Close()
-			if err1 != nil || err2 != nil || appName != winRegisteredAppName || appIcon != iconVal {
-				upToDate = false
-			}
-		} else {
-			upToDate = false
-		}
-	}
-	if upToDate {
-		if fk, err := registry.OpenKey(registry.CURRENT_USER, winCapabilitiesSubkey+`\FileAssociations`, registry.QUERY_VALUE); err == nil {
-			for _, ext := range mdExts {
-				if val, _, verr := fk.GetStringValue(ext); verr != nil || val != progID {
-					upToDate = false
-					break
-				}
-			}
-			fk.Close()
-		} else {
-			upToDate = false
-		}
-	}
-	if upToDate {
-		return false, nil
-	}
-
-	if err := setRegString(registry.CURRENT_USER, winCapabilitiesSubkey, "ApplicationName", winRegisteredAppName); err != nil {
-		return false, err
-	}
-	if err := setRegString(registry.CURRENT_USER, winCapabilitiesSubkey, "ApplicationDescription", "Block Markdown Editor"); err != nil {
-		return false, err
-	}
-	if err := setRegString(registry.CURRENT_USER, winCapabilitiesSubkey, "ApplicationIcon", iconVal); err != nil {
-		return false, err
-	}
-	for _, ext := range mdExts {
-		if err := setRegString(registry.CURRENT_USER, winCapabilitiesSubkey+`\FileAssociations`, ext, progID); err != nil {
-			return false, err
-		}
-	}
-	if err := setRegString(registry.CURRENT_USER, `Software\RegisteredApplications`, winRegisteredAppName, winCapabilitiesSubkey); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-func cleanupWinRegisteredAppCapabilities(exePath string) {
-	normExe := normalizeWinPath(exePath)
-	if normExe == "" {
-		return
-	}
-	k, err := registry.OpenKey(registry.CURRENT_USER, winCapabilitiesSubkey, registry.QUERY_VALUE)
-	if err != nil {
-		return
-	}
-	iconVal, _, err := k.GetStringValue("ApplicationIcon")
-	k.Close()
-	if err != nil {
-		return
-	}
-	iconExe := extractWinCommandExePath(strings.TrimSuffix(strings.TrimSpace(iconVal), ",0"))
-	if iconExe == "" || normalizeWinPath(iconExe) != normExe {
-		return
-	}
-	if rk, err := registry.OpenKey(registry.CURRENT_USER, `Software\RegisteredApplications`, registry.SET_VALUE); err == nil {
-		_ = rk.DeleteValue(winRegisteredAppName)
-		rk.Close()
-	}
-	deleteRegTree(registry.CURRENT_USER, winCapabilitiesSubkey)
 }
 
 // registerWinProgID registers Block's dedicated ProgID under HKCU\Software\Classes

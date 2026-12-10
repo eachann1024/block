@@ -21,7 +21,6 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	storedata "block/store"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -84,15 +83,15 @@ func (ctrl *Controller) openStoreReadme(entry plugins.StoreAppEntry, installed p
 
 // renderStoreDetailBack sits in the settings header slot the list's filter
 // and tools occupy, so the detail page needs no extra row for navigation.
-func renderStoreDetailBack(ctrl *Controller) {
-	backBtn := bui.BtnBack("app-store-detail-back", bui.PresetOptions{
+func renderStoreDetailBack(c *ui.Context, ctrl *Controller) {
+	backBtn := bui.BtnBack(c, "app-store-detail-back", bui.PresetOptions{
 		Height:   theme.HeightCompact,
 		PaddingX: theme.Space8,
 	})
-	backBtn.OnClick(func() {
+	if backBtn.Clicked() {
 		ctrl.closeStoreReadme()
-		bui.Invalidate()
-	})
+		c.Invalidate()
+	}
 }
 
 func (ctrl *Controller) storeDetailOpen() bool {
@@ -305,7 +304,7 @@ func (p *storeReadmePreview) openLightboxFor(src string, isVideo bool) {
 	p.lightbox.ResetView()
 }
 
-func (ctrl *Controller) pollStoreReadme(preview *storeReadmePreview) {
+func (ctrl *Controller) pollStoreReadme(c *ui.Context, preview *storeReadmePreview) {
 	if preview == nil || preview.pending == nil {
 		return
 	}
@@ -314,7 +313,7 @@ func (ctrl *Controller) pollStoreReadme(preview *storeReadmePreview) {
 		preview.pending = nil
 		if preview.result.blocks != nil {
 			preview.media = &readmeMedia{
-				ctx: preview.ctx, doc: preview.result.doc, services: bui.CurrentServices(),
+				ctx: preview.ctx, doc: preview.result.doc, services: c.Services(),
 				slots: make(chan struct{}, 2), assets: make(map[readmeMediaKey]editor.PreviewAsset),
 			}
 			preview.lightboxItems = collectReadmeMedia(preview.result.blocks)
@@ -331,15 +330,14 @@ func (ctrl *Controller) pollStoreReadme(preview *storeReadmePreview) {
 // renderStoreDetail draws the App Store detail page: a header carrying the
 // download count beside the actions, one compact meta line (version, author,
 // repository) with permission tags, then the README at full width.
-func renderStoreDetail(ctrl *Controller, onSelectTab func(nextTab string)) {
-	c := ui.Current()
+func renderStoreDetail(c *ui.Context, ctrl *Controller, onSelectTab func(nextTab string)) {
 	ctrl.mu.Lock()
 	preview := ctrl.storeReadme
 	ctrl.mu.Unlock()
 	if preview == nil {
 		return
 	}
-	ctrl.pollStoreReadme(preview)
+	ctrl.pollStoreReadme(c, preview)
 	ctrl.pollStoreChangelog(preview)
 
 	pal := theme.Ocean()
@@ -360,7 +358,7 @@ func renderStoreDetail(ctrl *Controller, onSelectTab func(nextTab string)) {
 	if catalog != nil && !inCatalog {
 		if !isInstalled {
 			ctrl.closeStoreReadme()
-			bui.Invalidate()
+			c.Invalidate()
 			return
 		}
 		// Plugin was delisted while installed: strip stale catalog update metadata.
@@ -419,12 +417,12 @@ func renderStoreDetail(ctrl *Controller, onSelectTab func(nextTab string)) {
 	_, _, storeErr, _ := ctrl.sup.StoreStatus()
 	source := storeAppSource(ctrl, entry, installedApp, isInstalled)
 
-	page := ui.Column().Key("app-store-detail-"+entry.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space24))
+	page := ui.Column(c.Key("app-store-detail-" + entry.ID)).FillWidth().MinWidth(0).Gap(theme.Space24)
 	var pageW float32
 	if theme.GlassShellEnabled() {
 		// The embedded editor uses this as a budget. The page itself flexes within Settings.
 		pageW = theme.SettingsContentMaxWidth
-		if winW, _ := bui.WindowSize(c); winW > 0 {
+		if winW, _ := c.Size(); winW > 0 {
 			pad := theme.SettingsPagePad
 			if winW <= theme.SettingsContentMaxWidth {
 				pad = theme.SettingsPagePadNarrow
@@ -434,71 +432,71 @@ func renderStoreDetail(ctrl *Controller, onSelectTab func(nextTab string)) {
 	} else {
 		pageW = page.Bounds().W
 		if pageW <= 0 {
-			if vpW, _ := bui.WindowSize(c); vpW > 0 {
-				pageW = min(theme.SettingsContentMaxWidth, max(vpW-theme.SidebarDefaultWidth-2*theme.SettingsPagePad, 1))
+			if vpW, _ := c.Size(); vpW > 0 {
+				pageW = vpW - theme.SidebarDefaultWidth - 2*theme.Space24
+				c.Invalidate()
 			}
 		}
 	}
 
-	page.Children(func() {
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			if !preview.lightbox.Open {
-				ctrl.closeStoreReadme()
-				bui.Invalidate()
-			}
-		})
+	lightboxWasOpen := preview.lightbox.Open
 
-		ui.Row().Key("app-store-detail-head").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space16), style.Align(style.Center)).Children(func() {
+	page.Children(func() {
+		if !lightboxWasOpen && !preview.lightbox.Open && c.Shortcut(0, ui.KeyEscape) {
+			ctrl.closeStoreReadme()
+			c.Invalidate()
+			return
+		}
+
+		ui.Row(c.Key("app-store-detail-head")).FillWidth().MinWidth(0).Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
 			renderStorePluginIcon(
-				ctrl, entry,
+				c, ctrl, entry,
 				theme.StoreDetailIconBox, theme.StoreDetailIconGlyph, theme.RadiusXL,
-				pal.Shell, style.Transparent, pal.DuoIconColors(pal.Text), false,
+				pal.Shell, ui.Transparent, pal.DuoIconColors(pal.Text), false,
 			)
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4)).Children(func() {
-				ui.Row().Style(style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(entry.Name.Resolve(locale)).
-						Style(style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space4).Children(func() {
+				ui.Row(c).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, entry.Name.Resolve(locale)).
+						FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).FontWeight(theme.WeightTitle).
+						TextColor(pal.Text).SingleLine().Ellipsis("…").MinWidth(0).Shrink(1)
 					switch source {
 					case storeSourceOfficial:
-						bui.OfficialBadge(true)
+						bui.OfficialBadge(c, true)
 					case storeSourceUnreviewed:
-						renderStoreUnreviewed()
+						renderStoreUnreviewed(c)
 					}
 					if storeAppIsBeta(entry, installedApp, isInstalled) {
-						bui.BetaBadge(true)
+						bui.BetaBadge(c, true)
 					}
 					if storedata.Blocklisted(entry.ID, entry.Repo) || (catalog != nil && !inCatalog && isInstalled) {
-						bui.DelistedBadge(true)
+						bui.DelistedBadge(c, true)
 					}
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(summary).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary))
+					ui.Text(c, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 				}
 			})
-			renderStoreDetailDownloads(ctrl, entry)
+			renderStoreDetailDownloads(c, ctrl, entry)
 		})
 
-		renderStoreDetailMeta(entry, locale)
+		renderStoreDetailMeta(c, entry, locale)
 
-		renderStoreDetailTabs(ctrl, preview, entry, installedApp)
+		renderStoreDetailTabs(c, ctrl, preview, entry, installedApp)
 		errMsg := storeErr
 		if errMsg == "" {
 			errMsg = strings.TrimSpace(ctrl.sup.UninstallError(entry.ID))
 		}
 		if errMsg != "" {
-			renderStatusTextWithTone(errMsg, "danger")
+			renderStatusTextWithTone(c, errMsg, "danger")
 		}
 		if preview.activeTab == storeDetailTabChangelog {
-			renderStoreDetailChangelog(ctrl, preview, entry, installedApp, isInstalled, locale, pageW)
+			renderStoreDetailChangelog(c, ctrl, preview, entry, installedApp, isInstalled, locale, pageW)
 		} else {
-			renderStoreDetailReadme(ctrl, preview, entry, installedApp, pageW)
+			renderStoreDetailReadme(c, ctrl, preview, entry, installedApp, pageW)
 		}
 	})
 
-	renderStoreDetailLightbox(preview)
+	renderStoreDetailLightbox(c, preview)
 }
 
 func readmeMediaDisplayName(entry readmeMediaEntry) string {
@@ -516,13 +514,11 @@ func readmeMediaDisplayName(entry readmeMediaEntry) string {
 	return theme.Tr("应用截图", "App Screenshot")
 }
 
-func renderStoreDetailLightbox(preview *storeReadmePreview) {
-	c := ui.Current()
+func renderStoreDetailLightbox(c *ui.Context, preview *storeReadmePreview) {
 	if preview == nil || !preview.lightbox.Open || len(preview.lightboxItems) == 0 || preview.media == nil {
 		return
 	}
 	items := make([]bui.LightboxItem, len(preview.lightboxItems))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, entry := range preview.lightboxItems {
 		item := bui.LightboxItem{
 			ID:      fmt.Sprintf("store-media-%d", i),
@@ -599,13 +595,13 @@ func renderStoreDetailLightbox(preview *storeReadmePreview) {
 			if ed != nil {
 				ed.PauseAllVideos()
 			}
-			bui.Invalidate()
+			c.Invalidate()
 		},
 		OnSelect: func(idx int) {
 			if idx >= 0 && idx < len(preview.lightboxItems) && preview.lightboxItems[idx].isVideo {
 				preview.media.asset(preview.lightboxItems[idx].src, true, true)
 			}
-			bui.Invalidate()
+			c.Invalidate()
 		},
 		OnRequestLoad: func(idx int) {
 			if idx >= 0 && idx < len(preview.lightboxItems) && preview.lightboxItems[idx].isVideo {
@@ -617,7 +613,7 @@ func renderStoreDetailLightbox(preview *storeReadmePreview) {
 				return false
 			}
 			entry := preview.lightboxItems[idx]
-			return preview.media.copyMedia(bui.CurrentServices(), entry.src, entry.isVideo)
+			return preview.media.copyMedia(c.Services(), entry.src, entry.isVideo)
 		},
 		OnOpenURL: func(idx int) {
 			if idx < 0 || idx >= len(items) || items[idx].OpenURL == "" {
@@ -627,11 +623,11 @@ func renderStoreDetailLightbox(preview *storeReadmePreview) {
 		},
 	}
 
-	bui.RenderLightbox("store-media-lightbox", &preview.lightbox, items, cb)
+	bui.RenderLightbox(c, "store-media-lightbox", &preview.lightbox, items, cb)
 }
 
 func renderStoreDetailReadme(
-
+	c *ui.Context,
 	ctrl *Controller,
 	preview *storeReadmePreview,
 	entry plugins.StoreAppEntry,
@@ -640,20 +636,19 @@ func renderStoreDetailReadme(
 ) {
 	pal := theme.Ocean()
 
-	ui.Column().Key("app-store-detail-readme").Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+	ui.Column(c.Key("app-store-detail-readme")).FillWidth().MinWidth(0).Children(func() {
 		preview.editorMu.Lock()
 		ed := preview.editor
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if ed != nil {
-			ui.Column().Key("app-store-detail-readme-view").Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
-				ed.Render(width, true)
+			ui.Column(c.Key("app-store-detail-readme-view")).FillWidth().MinWidth(0).Children(func() {
+				ed.Render(c, width, true)
 			})
 			preview.editorMu.Unlock()
 			return
 		}
 		preview.editorMu.Unlock()
 		if preview.pending != nil {
-			renderStoreReadmeSkeleton()
+			renderStoreReadmeSkeleton(c)
 			return
 		}
 		message := theme.Tr("说明加载失败", "Could not load README")
@@ -662,15 +657,14 @@ func renderStoreDetailReadme(
 			message = theme.Tr("这个应用还没有说明", "This app has no README yet")
 			failed = false
 		}
-		ui.Row().Style(style.Gap(theme.Space12), style.Align(style.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(message).Role(ui.RoleStatus).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary))
+		ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, message).Role(ui.RoleStatus).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
 			if failed {
 				refIc := icons.Refresh
-				retry := bui.ActionButton("app-store-readme-retry", theme.Tr("重试", "Retry"), &refIc, bui.ButtonSecondary, false)
-				retry.OnClick(func() {
+				retry := bui.ActionButton(c, "app-store-readme-retry", theme.Tr("重试", "Retry"), &refIc, bui.ButtonSecondary, false)
+				if retry.Clicked() {
 					ctrl.loadStoreReadme(entry, installed)
-				})
+				}
 			}
 		})
 	})
@@ -681,39 +675,29 @@ const storeReadmeSkeletonPeriod = 1600 * time.Millisecond
 
 // renderStoreReadmeSkeleton mirrors a typical README (title, paragraph, media,
 // list) with soft bars that breathe in unison while the README downloads.
-func renderStoreReadmeSkeleton() {
+func renderStoreReadmeSkeleton(c *ui.Context) {
 	pal := theme.Ocean()
-	baseCol := pal.Selected
-	drawBreathingBar := func(el ui.Element, radius float32) {
-		el.Draw(func(p *ui.Painter, r ui.Rect) {
-			alpha := float32(0.75)
-			if !p.Preferences().ReduceMotion {
-				phase := float64(p.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-				alpha = float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-				p.AnimationFrameRate(60)
-			}
-			p.Fill(r, baseCol.Alpha(alpha), radius)
-		})
-	}
+	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
+	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
+	c.Invalidate()
+
 	bar := func(pct, h float32) {
-		b := ui.Box().Style(style.Width(style.Percent(pct)), style.Height(h), style.Radius(theme.RadiusXS))
-		drawBreathingBar(b, theme.RadiusXS)
+		ui.Box(c).WidthPercent(pct).Height(h).Radius(theme.RadiusXS).Background(pal.Selected)
 	}
-	ui.Column().Key("app-store-readme-skeleton").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space24)).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {
+	ui.Column(c.Key("app-store-readme-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).
+		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {
 		bar(36, theme.StoreSkeletonTitleH)
-		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
+		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
 			bar(94, theme.StoreSkeletonLineH)
 			bar(88, theme.StoreSkeletonLineH)
 			bar(62, theme.StoreSkeletonLineH)
 		})
-		media := ui.Box().Style(style.Width(style.Fill), style.Height(theme.StoreSkeletonMediaH), style.Radius(theme.RadiusLG))
-		drawBreathingBar(media, theme.RadiusLG)
-		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
+		ui.Box(c).FillWidth().Height(theme.StoreSkeletonMediaH).Radius(theme.RadiusLG).Background(pal.Selected)
+		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
 			bar(24, theme.StoreSkeletonSubtitleH)
 			for _, pct := range []float32{80, 72, 54} {
-				ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space10), style.Align(style.Center)).Children(func() {
-					dot := ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.Radius(theme.RadiusPill), style.NoShrink(true))
-					drawBreathingBar(dot, theme.RadiusPill)
+				ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Center).Children(func() {
+					ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Selected).Shrink(0)
 					bar(pct, theme.StoreSkeletonLineH)
 				})
 			}
@@ -723,23 +707,23 @@ func renderStoreReadmeSkeleton() {
 
 // renderStoreDetailDownloads puts the download count beside the actions, the
 // one number a visitor weighs before installing.
-func renderStoreDetailDownloads(ctrl *Controller, entry plugins.StoreAppEntry) {
+func renderStoreDetailDownloads(c *ui.Context, ctrl *Controller, entry plugins.StoreAppEntry) {
 	pal := theme.Ocean()
 	downloads := max(entry.Downloads, 0)
 	if store := ctrl.sup.Store(); store != nil {
 		downloads = store.EffectiveDownloads(entry)
 	}
-	ui.Column().Key("app-store-detail-downloads").Style(style.Align(style.End), style.NoShrink(true)).Children(func() {
-		ui.Text(formatDownloadCount(downloads)).Style(style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(
-			theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true), style.FontFeatures(strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")))
-		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(theme.Tr("次下载", "downloads")).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+	ui.Column(c.Key("app-store-detail-downloads")).AlignItems(ui.End).Shrink(0).Children(func() {
+		ui.Text(c, formatDownloadCount(downloads)).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
+			FontWeight(theme.WeightControl).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).TextColor(pal.Text).SingleLine()
+		ui.Text(c, theme.Tr("次下载", "downloads")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+			TextColor(pal.TextSecondary).SingleLine()
 	})
 }
 
 // renderStoreDetailMeta lays version, author and repository on one quiet line
 // under the title, then the permissions as small tags.
-func renderStoreDetailMeta(entry plugins.StoreAppEntry, locale string) {
+func renderStoreDetailMeta(c *ui.Context, entry plugins.StoreAppEntry, locale string) {
 	pal := theme.Ocean()
 	indent := theme.StoreDetailIconBox + theme.Space16
 	ver := strings.TrimSpace(entry.Version)
@@ -751,49 +735,47 @@ func renderStoreDetailMeta(entry plugins.StoreAppEntry, locale string) {
 		return
 	}
 
-	ui.Column().Key("app-store-detail-meta").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space10), style.Padding(0, 0, 0, indent)).Children(func() {
+	ui.Column(c.Key("app-store-detail-meta")).FillWidth().MinWidth(0).Gap(theme.Space10).
+		Padding(0, 0, 0, indent).Children(func() {
 		first := true
 		sep := func() {
 			if !first {
-				// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Background(pal.Hairline), style.NoShrink(true))
+				ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
 			}
 			first = false
 		}
 		if ver != "" || author != "" || repo != "" || catLabel != "" {
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12), style.Align(style.Center), style.Wrap(true)).Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Wrap().Children(func() {
 				if ver != "" {
 					sep()
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text("v"+strings.TrimPrefix(ver, "v")).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(
-						theme.WeightMono)), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, "v"+strings.TrimPrefix(ver, "v")).Font("monospace").FontSize(theme.FontMeta).
+						FontWeight(theme.WeightMono).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine()
 				}
 				if catLabel != "" {
 					sep()
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(catLabel).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, catLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+						TextColor(pal.TextSecondary).SingleLine()
 				}
 				if author != "" {
 					sep()
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(author).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, author).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).
+						TextColor(pal.TextSecondary).SingleLine()
 				}
 				if repo != "" {
 					sep()
-					renderStoreDetailRepoLink(repo)
+					renderStoreDetailRepoLink(c, repo)
 				}
 			})
 		}
 		if len(entry.FileExtensions) > 0 {
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(theme.Tr("支持文件", "Supported Files")).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Margin(0, theme.Space4, 0, 0))
+			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+				ui.Text(c, theme.Tr("支持文件", "Supported Files")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+					TextColor(pal.TextSecondary).SingleLine().Margin(0, theme.Space4, 0, 0)
 				for _, ext := range entry.FileExtensions {
-					// TODO(mygo 1.0): .Background(pal.CodeBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Row().Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space6, 0, theme.Space6), style.Radius(theme.RadiusSM), style.Background(pal.CodeBG), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(ext).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
-							theme.WeightMono)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusSM).
+						Background(pal.CodeBG).AlignItems(ui.Center).Shrink(0).Children(func() {
+						ui.Text(c, ext).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+							FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine()
 					})
 				}
 			})
@@ -801,9 +783,9 @@ func renderStoreDetailMeta(entry plugins.StoreAppEntry, locale string) {
 		if len(sensitivePerms) == 0 {
 			return
 		}
-		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(theme.Tr("需要权限", "Permissions")).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Margin(0, theme.Space4, 0, 0))
+		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Text(c, theme.Tr("需要权限", "Permissions")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+				TextColor(pal.TextSecondary).SingleLine().Margin(0, theme.Space4, 0, 0)
 			for _, p := range sensitivePerms {
 				perm := p
 				label := plugins.PermissionLabel(perm, locale)
@@ -823,29 +805,46 @@ func renderStoreDetailMeta(entry plugins.StoreAppEntry, locale string) {
 				} else {
 					card.Body = defaultDesc
 				}
-				tag := ui.Row().Key("app-store-detail-perm-"+string(perm)).Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusSM), style.Align(style.Center), style.NoShrink(true), style.Hover(style.Background(pal.Hover), style.BorderColor(pal.BtnBorder)))
-				bui.AnimateSurfaceColors(tag, pal.Shell, style.Transparent, true)
-				bui.TooltipCard(tag, card)
+				tag := ui.Row(c.Key("app-store-detail-perm-" + string(perm))).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusSM).
+					AlignItems(ui.Center).Shrink(0)
+				bg := pal.Shell
+				border := ui.Transparent
+				textCol := pal.TextSecondary
+				if tag.Hovered() {
+					bg = pal.Hover
+					border = pal.BtnBorder
+					textCol = pal.Text
+				}
+				bui.AnimateSurfaceColors(tag, bg, border, true)
+				bui.TooltipCard(c, tag, card)
 				tag.Children(func() {
-					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						TextColor(textCol).SingleLine()
 				})
 			}
 		})
 	})
 }
 
-func renderStoreDetailRepoLink(repo string) {
-	c := ui.Current()
+func renderStoreDetailRepoLink(c *ui.Context, repo string) {
 	pal := theme.Ocean()
-	link := ui.ButtonBase().Key("app-store-detail-repo").Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space4, 0, theme.Space4), style.Gap(theme.Space4), style.Align(style.Center), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer), style.MinWidth(0), style.Shrink(1), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected))).Label(repo)
-	bui.AnimateSurfaceColors(link, style.Transparent, style.Transparent, false)
+	link := ui.ButtonBase(c.Key("app-store-detail-repo")).Height(theme.HeightMicro).PaddingX(theme.Space4).Gap(theme.Space4).AlignItems(ui.Center).
+		Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(repo).MinWidth(0).Shrink(1)
+	bg := ui.Transparent
+	if link.Pressed() {
+		bg = pal.Selected
+	} else if link.Hovered() {
+		bg = pal.Hover
+	}
+	bui.AnimateSurfaceColors(link, bg, ui.Transparent, false)
 	link.Children(func() {
-		icons.DrawAnimated(icons.TbLink, theme.IconInline, pal.TintedIconColors(pal.Link), false)
-		ui.Text(repo).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Link), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+		icons.DrawAnimated(c, icons.TbLink, theme.IconInline, pal.TintedIconColors(pal.Link), link.Hovered() || link.Pressed())
+		ui.Text(c, repo).FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).TextColor(pal.Link).
+			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 	})
-	link.OnClick(func() {
+	if link.Clicked() {
 		c.OpenURL("https://github.com/" + repo)
-	})
+	}
 }
 
 func formatDownloadCount(n int) string {

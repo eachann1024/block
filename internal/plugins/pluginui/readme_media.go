@@ -25,7 +25,6 @@ import (
 
 	"block/internal/editor"
 	"block/internal/plugins"
-	bui "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -44,7 +43,7 @@ type readmeMediaKey struct {
 type readmeMedia struct {
 	ctx      context.Context
 	doc      plugins.PluginReadme
-	services bui.Services
+	services ui.Services
 	slots    chan struct{}
 	pixels   atomic.Int64
 	mu       sync.Mutex
@@ -178,7 +177,7 @@ var pngMagicHeader = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
 
 // copyMedia copies an image bitmap as PNG to the clipboard when available, or
 // falls back to copying the resolved HTTPS media URL.
-func (m *readmeMedia) copyMedia(svc bui.Services, src string, isVideo bool) bool {
+func (m *readmeMedia) copyMedia(svc ui.Services, src string, isVideo bool) bool {
 	if m == nil {
 		return false
 	}

@@ -3,7 +3,6 @@ package markdown
 import (
 	"block/internal/model"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -189,7 +188,7 @@ func nightBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 }
 
 // paintMoonPhaseIcon draws 5 moon phases (0=new, 1=crescent, 2=first quarter, 3=gibbous, 4=full).
-func paintMoonPhaseIcon(p *ui.Painter, cx, cy, r float32, phase int, amber, bg style.Color) {
+func paintMoonPhaseIcon(p *ui.Painter, cx, cy, r float32, phase int, amber, bg ui.Color) {
 	ring := (&ui.Path{}).Circle(cx, cy, r)
 	clipBox := ui.Rect{X: cx - r, Y: cy - r, W: r * 2, H: r * 2}
 

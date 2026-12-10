@@ -10,7 +10,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -361,7 +360,7 @@ func movePickerRows(p SidebarProps, srcPaths []string) []moveRow {
 
 // renderMovePicker draws the cascading "Move to…" panel beside rowRect: a
 // search field over a collapsible folder tree. It returns the panel surface.
-func renderMovePicker(p SidebarProps, srcPaths []string, rowRect ui.Rect, menuW, vpW, vpH float32) ui.Element {
+func renderMovePicker(c *ui.Context, p SidebarProps, srcPaths []string, rowRect ui.Rect, menuW, vpW, vpH float32) ui.Element {
 	st := p.State
 	pal := theme.Ocean()
 	rows := movePickerRows(p, srcPaths)
@@ -465,99 +464,89 @@ func renderMovePicker(p SidebarProps, srcPaths []string, rowRect ui.Rect, menuW,
 	maxH := min(blockui.MaxHeightForSpec(spec, vpW, vpH, 0), blockui.MenuPx(movePickerMaxHeight))
 	pl := blockui.ResolvePlacement(spec, panelW, min(estH, maxH), vpW, vpH)
 
-	geom := blockui.OverlayGeom{
-		X:         pl.X,
-		Y:         pl.Y,
-		Width:     panelW,
-		MaxHeight: maxH,
-		Placement: pl,
-	}
-	var card ui.Element
-	blockui.PersistentOverlay("tree-move-pop", geom, nil, func(slot *blockui.OverlaySlot) {
-		c := ui.Column().Key("tree-move-pop").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
-			g := slot.Geom()
-			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
-		})).Role(ui.RoleMenu)
-		blockui.MenuSurface(c)
-		blockui.ApplyPlacementMotion(c, slot.GeomPeek().Placement)
-		c.Children(func() {
-			slot.RenderBody()
-		})
-		card = c
-	}, func(slot *blockui.OverlaySlot) {
-		inner := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gap))
-		blockui.ObserveMenuPointer(inner, &st.MoveCursor)
-		inner.Children(func() {
-			querySig := ui.NewSignal(st.MoveQuery)
-			var ti *ui.TextInputElement
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(searchH), style.NoShrink(true), style.Padding(0, blockui.MenuPx(theme.Space10), 0, blockui.MenuPx(theme.Space10)), style.Gap(blockui.MenuPx(theme.Space8)), style.Align(style.Center)).Children(func() {
-				icons.Draw(icons.FindSearch, blockui.MenuPx(theme.IconRow), pal.DuoIconColors(pal.TextSecondary))
-				ti = ui.TextInputBase(querySig)
-				ti.Placeholder(theme.Tr("搜索文件夹", "Search folders")).Key("tree-move-search").
-					Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(0), style.Background(style.Transparent), style.BorderWidth(0), style.FontSize(blockui.MenuPx(theme.FontBody)), style.FixedLineHeight(blockui.MenuPx(theme.LineBody)), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).FocusRing(false).
-					AutoFocus()
-				blockui.InputEditMenu(ti.Element)
-				ti.OnChange(func() {
-					st.MoveQuery = querySig.Peek()
-					st.MoveCursor = -1
-					if strings.TrimSpace(st.MoveQuery) != "" {
-						st.MoveCursor = first
-					}
-					blockui.Invalidate()
-				})
-				ti.OnTextKey(blockui.WithHostChords(onKey))
-			})
-			blockui.MenuDivider(pal.MenuSeparator, sepMargin)
+	c.Key("tree-move-pop")
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	blockui.Probe(card, "tree-move-pop")
+	blockui.ObserveMenuPointer(c, card, &st.MoveCursor)
 
-			blockui.Scroll(slot.Scroll()).Style(style.Width(style.Fill), style.MaxHeight(max(blockui.MenuInnerMaxHeight(maxH)-topH, 1))).Children(func() {
-				ui.Column().Style(style.Width(style.Fill), style.Gap(gap)).Children(func() {
-					for i, r := range rows {
-						rowData := r
-						switch rowData.kind {
-						case moveRowHeader:
-							ui.Row().Key("move-head-"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.Height(headerH), style.NoShrink(true), style.Padding(0, blockui.MenuPx(theme.Space10), 0, blockui.MenuPx(theme.Space10)), style.Align(style.Center)).Children(func() {
-								ui.Text(rowData.header).Style(style.FontSize(blockui.MenuPx(theme.FontSmall)), style.FixedLineHeight(blockui.MenuPx(theme.LineSmall)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
-							})
-							continue
-						case moveRowSeparator:
-							blockui.MenuRow(rowData.spec, false)
-							continue
-						}
-						item := rowData.spec
-						item.HoverScope = "sidebar-ctx-move"
-						item.SuppressHover = st.MoveCursor >= 0
-						highlighted := i == st.MoveCursor
-						if !rowData.tree {
-							blockui.MenuRow(item, highlighted)
-							continue
-						}
-						ui.Column().Key("move-tree:" + rowData.path).Style(style.Width(style.Fill)).Children(func() {
-							for d := 0; d < rowData.depth; d++ {
-								x := theme.Space6 + float32(d)*movePickerIndent + movePickerChevron/2
-								ui.Box().Key("guide-"+strconv.Itoa(d)).Style(style.Position(style.Absolute), style.Left(blockui.MenuPx(x)), style.Top(-gap), style.Bottom(0), style.Width(1), style.Background(pal.MenuSeparator)).IgnoreInput(true)
-							}
-							if rowData.hasKids {
-								tip := theme.Tr("展开", "Expand")
-								glyph := icons.ChevronRight
-								if rowData.open {
-									tip, glyph = theme.Tr("收起", "Collapse"), icons.ChevronDown
-								}
-								chev := ui.ButtonBase().Key("chev").Style(style.Position(style.Absolute), style.Left(blockui.MenuPx(theme.Space6+float32(rowData.depth)*movePickerIndent)), style.Top(0), style.Bottom(0), style.Width(blockui.MenuPx(movePickerChevron)), style.ZIndex(1), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(tip + " " + rowData.spec.Label)
-								chev.Children(func() {
-									icons.Draw(glyph, blockui.MenuPx(theme.IconMicro), pal.MinimalIconColors(pal.MenuMuted))
-								})
-								chev.OnClick(func() {
-									st.MoveExpanded[rowData.path] = !rowData.open
-									if ti != nil {
-										ti.Focus()
-									}
-									blockui.Invalidate()
-								})
-							}
-							blockui.MenuRow(item, highlighted)
+	card.Children(func() {
+		var in ui.Element
+		ui.Row(c).FillWidth().MinWidth(0).Height(searchH).Shrink(0).PaddingX(blockui.MenuPx(theme.Space10)).Gap(blockui.MenuPx(theme.Space8)).
+			AlignItems(ui.Center).Children(func() {
+			icons.Draw(c, icons.FindSearch, blockui.MenuPx(theme.IconRow), pal.DuoIconColors(pal.TextSecondary))
+			in = ui.TextInputBase(c.Key("tree-move-search"), &st.MoveQuery).
+				Grow(1).MinWidth(0).FillHeight().Padding(0).Background(ui.Transparent).BorderWidth(0).FocusRing(false).
+				FontSize(blockui.MenuPx(theme.FontBody)).FixedLineHeight(blockui.MenuPx(theme.LineBody)).
+				TextColor(pal.Text).CaretColor(pal.Accent).
+				Placeholder(theme.Tr("搜索文件夹", "Search folders")).PlaceholderColor(pal.Placeholder).AutoFocus()
+			blockui.InputEditMenu(in)
+			blockui.Probe(in, "tree-move-search")
+			if in.Changed() {
+				st.MoveCursor = -1
+				if strings.TrimSpace(st.MoveQuery) != "" {
+					st.MoveCursor = first
+				}
+			}
+			in.OnTextKey(blockui.WithHostChords(onKey))
+		})
+		blockui.MenuDivider(c, pal.MenuSeparator, sepMargin)
+
+		blockui.Scroll(c).FillWidth().MaxHeight(max(blockui.MenuInnerMaxHeight(maxH)-topH, 1)).Children(func() {
+			ui.Column(c).FillWidth().Gap(gap).Children(func() {
+				for i, r := range rows {
+					switch r.kind {
+					case moveRowHeader:
+						ui.Row(c.Key("move-head-"+strconv.Itoa(i))).FillWidth().Height(headerH).Shrink(0).
+							PaddingX(blockui.MenuPx(theme.Space10)).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, r.header).FontSize(blockui.MenuPx(theme.FontSmall)).FixedLineHeight(blockui.MenuPx(theme.LineSmall)).
+								TextColor(pal.TextSecondary).SingleLine()
 						})
+						continue
+					case moveRowSeparator:
+						blockui.MenuRow(c, r.spec, false)
+						continue
 					}
-				})
+					item := r.spec
+					item.HoverScope = "sidebar-ctx-move"
+					item.SuppressHover = st.MoveCursor >= 0
+					highlighted := i == st.MoveCursor
+					if !r.tree {
+						blockui.MenuRow(c, item, highlighted)
+						continue
+					}
+					ui.Column(c.Key("move-tree:" + r.path)).FillWidth().Children(func() {
+						for d := 0; d < r.depth; d++ {
+							x := theme.Space6 + float32(d)*movePickerIndent + movePickerChevron/2
+							ui.Box(c.Key("guide-"+strconv.Itoa(d))).Absolute().Left(blockui.MenuPx(x)).Top(-gap).Bottom(0).Width(1).
+								Background(pal.MenuSeparator).IgnoreInput(true)
+						}
+						chevHovered := false
+						if r.hasKids {
+							tip := theme.Tr("展开", "Expand")
+							glyph := icons.ChevronRight
+							if r.open {
+								tip, glyph = theme.Tr("收起", "Collapse"), icons.ChevronDown
+							}
+							chev := ui.ButtonBase(c.Key("chev")).Absolute().
+								Left(blockui.MenuPx(theme.Space6+float32(r.depth)*movePickerIndent)).Top(0).Bottom(0).
+								Width(blockui.MenuPx(movePickerChevron)).ZIndex(1).
+								AlignItems(ui.Center).Justify(ui.Center).Cursor(ui.CursorPointer).Label(tip + " " + r.spec.Label)
+							chevHovered = chev.Hovered()
+							chevColor := pal.MenuMuted
+							if chevHovered {
+								chevColor = pal.Text
+							}
+							chev.Children(func() {
+								icons.Draw(c, glyph, blockui.MenuPx(theme.IconMicro), pal.MinimalIconColors(chevColor))
+							})
+							if chev.Clicked() {
+								st.MoveExpanded[r.path] = !r.open
+								in.Focus()
+							}
+						}
+						blockui.MenuRow(c, item, highlighted || (chevHovered && !item.Disabled))
+					})
+				}
 			})
 		})
 	})

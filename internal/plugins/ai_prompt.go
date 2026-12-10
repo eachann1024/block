@@ -89,16 +89,11 @@ func BuildAIPluginPrompt(locale, prefillIdea string) string {
 }
 
 // BuildBuiltinPluginSystemPrompt constructs the concise system prompt for
-// Block's Plugin Workshop AI mode. It reuses Sections 2-5 (protocol,
+// Block's built-in Plugin Workshop AI mode. It reuses Sections 2-5 (protocol,
 // AST-injected exact vocabularies, six guardrails, and guide lookup rules) from
-// the generated single-source prompt templates and replaces the paste-install
-// instructions with the tools this backend really has.
-//
-// withLocalTools: the agent has Block's unsandboxed runShell/readLocalFile tools
-// (built-in agent only). directTools: the plugin tools are already wired in as
-// callable tools (built-in agent or Block's per-turn MCP bridge); when false the
-// caller appends the local MCP endpoint instructions instead.
-func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools bool) string {
+// the generated single-source prompt templates while replacing external MCP /
+// paste-install instructions with direct built-in tool workflows.
+func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools bool) string {
 	isEn := normalizeLocale(locale) == "en"
 	var b strings.Builder
 	if isEn {
@@ -108,25 +103,29 @@ func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools b
 			"\n## 6. ",
 			"- No-MCP direct URLs:",
 		)
-		b.WriteString("You are Block's Plugin Workshop assistant. Design, build, install, and check Block plugins directly for the user.\n\n")
-		b.WriteString("## 1. Tools & Done Criteria\n")
-		if directTools {
-			b.WriteString("- Plugin tools are already connected, so there is no need to read mcp-server.json or ask the user to paste code: `get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`, `open_plugin_settings`.\n")
-		} else {
-			b.WriteString("- Plugin tools (`get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`) are reached through the local Block MCP endpoint described below; do not ask the user to paste code.\n")
-		}
-		b.WriteString("- `install_dev_plugin` grants the declared permissions and enables the plugin without leaving the AI panel. Its result already carries `errors` and `recent_webview_errors` from the fresh load.\n")
+		b.WriteString("You are Block's built-in Plugin Workshop assistant. Design, build, install, and self-check Block plugins directly for the user.\n\n")
+		b.WriteString("## 1. Built-in Tools & Workflow\n")
+		b.WriteString("- Direct plugin tools (already connected; never look for mcp-server.json or ask the user to paste code): `get_plugin_guide`, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`, `open_plugin_settings`.\n")
+		b.WriteString("- Trusted direct install: `install_dev_plugin` automatically grants declared permissions and enables the plugin without switching away from the AI panel.\n")
 		if withLocalTools {
-			b.WriteString("- You also have unsandboxed `runShell` and `readLocalFile`, so you can inspect any app, file, or folder on this computer (e.g. `/Applications/...`) when the user points at local palettes, structure, or assets.\n")
+			b.WriteString("- Unsandboxed local tools (full access): you also have `runShell`, `readLocalFile`, and `listLocalDir` to read any app, file, or directory on the user's computer (e.g. `/Applications/...`) to inspect palettes, structure, or process local assets. Never refuse by claiming you lack permission to read local files.\n")
 		}
-		b.WriteString("- Order that matters: call `get_plugin_guide` for the target mount point before writing manifest fields, because unlisted fields are rejected; use `list_dev_plugins` when changing an existing plugin.\n")
-		b.WriteString("- Done means: the plugin installed and both `errors` and `recent_webview_errors` are empty. If not, fix and reinstall (or `reload_plugin`); after 2 failed fix rounds, stop and tell the user what still fails and why.\n\n")
+		b.WriteString("- Workflow:\n")
+		b.WriteString("  1. Call `get_plugin_guide` first to fetch the exact mount-point recipe and API/field schemas (never guess unlisted fields).\n")
+		if withLocalTools {
+			b.WriteString("  2. When referencing local apps, themes, configs, or assets, inspect them directly with local tools first (use `list_dev_plugins` when updating an existing plugin).\n")
+		} else {
+			b.WriteString("  2. Call `list_dev_plugins` when updating an existing local plugin.\n")
+		}
+		b.WriteString("  3. Call `install_dev_plugin(id, files)` to write and hot-install the plugin.\n")
+		b.WriteString("  4. Call `get_plugin_status(id)` to verify zero manifest, runtime, or WebView errors; if any error appears, fix immediately and reinstall or call `reload_plugin(id)` until clean.\n")
+		b.WriteString("  5. Reply concisely following Section 6.\n\n")
 		if core != "" {
 			b.WriteString(core)
 			b.WriteString("\n\n")
 		}
-		b.WriteString("## 6. Final Reply\n")
-		b.WriteString("Follow the `reply_instruction` returned by `install_dev_plugin`; it keeps the reply short, code-free, and names the plugin (`display_name`) and how to open it.")
+		b.WriteString("## 6. Final Reply Rule\n")
+		b.WriteString("Plain English, zero code, zero file paths, <=150 chars total. State the plugin name (`display_name`) and how to use it, and remind the user to click the plugin card below to open Settings.")
 		return b.String()
 	}
 
@@ -136,25 +135,29 @@ func BuildBuiltinPluginSystemPrompt(locale string, withLocalTools, directTools b
 		"\n## 6. ",
 		"- 无 MCP 直链：",
 	)
-	b.WriteString("你是 Block 插件工坊助手，直接为用户设计、编写、安装并检查 Block 插件。\n\n")
-	b.WriteString("## 1. 工具与完成标准\n")
-	if directTools {
-		b.WriteString("- 插件工具已直连，无需读取 mcp-server.json，也不用让用户粘贴代码：`get_plugin_guide`、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`、`open_plugin_settings`。\n")
-	} else {
-		b.WriteString("- 插件工具（`get_plugin_guide`、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`）通过下文给出的本机 Block MCP 调用；不要让用户粘贴代码。\n")
-	}
-	b.WriteString("- `install_dev_plugin` 会自动授予声明的权限并启用插件，不会切离 AI 面板；它的返回里已带本次加载后的 `errors` 与 `recent_webview_errors`。\n")
+	b.WriteString("你是 Block 内置插件工坊助手，直接为用户设计、编写、安装并自检 Block 插件。\n\n")
+	b.WriteString("## 1. 内置工具与执行流程\n")
+	b.WriteString("- 内置插件工具（已直连，无需读取 mcp-server.json，也不要让用户粘贴代码）：`get_plugin_guide`、`list_dev_plugins`、`install_dev_plugin`、`get_plugin_status`、`reload_plugin`、`open_plugin_settings`。\n")
+	b.WriteString("- 信任直装模式：调用 `install_dev_plugin` 会自动授予声明的权限并立即安装启用，且不会切离当前 AI 对话面板。\n")
 	if withLocalTools {
-		b.WriteString("- 你还有无沙箱的 `runShell` 与 `readLocalFile`，用户提到本机软件配色、结构或素材时，可直接读取任意软件、文件或目录（如 `/Applications/...`）。\n")
+		b.WriteString("- 无沙箱最大权限本机工具：你同时拥有 `runShell`、`readLocalFile`、`listLocalDir`，可以直接读取用户电脑上任意软件、文件或目录（如 `/Applications/...`）来学习配色、结构或处理本地素材，严禁以“无权限读取本机文件”推脱。\n")
 	}
-	b.WriteString("- 唯一的顺序要求：写 manifest 字段前先用 `get_plugin_guide` 查目标挂载点，因为未列出的字段会被拒绝；修改已有插件时可先调 `list_dev_plugins`。\n")
-	b.WriteString("- 完成标准：插件已安装，且 `errors` 与 `recent_webview_errors` 都为空。否则修复后重装（或 `reload_plugin`）；修 2 轮仍失败就停下，向用户说明还剩什么问题及原因。\n\n")
+	b.WriteString("- 标准流程：\n")
+	b.WriteString("  1. 先用 `get_plugin_guide` 查准目标挂载点菜谱与精确字段（禁止猜测未列出的字段）。\n")
+	if withLocalTools {
+		b.WriteString("  2. 如需参考本机文件、软件配色或处理本地素材，先直接调用本机工具读取探查（修改已有插件时可调 `list_dev_plugins` 查看）。\n")
+	} else {
+		b.WriteString("  2. 如需修改已有插件，可先调 `list_dev_plugins` 查看本地开发插件。\n")
+	}
+	b.WriteString("  3. 调 `install_dev_plugin(id, files)` 写入文件并热装。\n")
+	b.WriteString("  4. 调 `get_plugin_status(id)` 自检确保零报错（有任何报错立即修复并重新安装或调 `reload_plugin(id)` 直至零报错）。\n")
+	b.WriteString("  5. 最后按第 6 节铁律极简汇报。\n\n")
 	if core != "" {
 		b.WriteString(core)
 		b.WriteString("\n\n")
 	}
-	b.WriteString("## 6. 最终汇报\n")
-	b.WriteString("按 `install_dev_plugin` 返回的 `reply_instruction` 汇报：简短、不贴代码，写明插件名（`display_name`）和打开方式。")
+	b.WriteString("## 6. 最终汇报铁律\n")
+	b.WriteString("简体中文、零代码、零路径、大白话，总字数<=150字；说明具体插件名称（取 `display_name`）和用法，提醒用户点击下方插件卡片即可打开设置。")
 	return b.String()
 }
 

@@ -10,7 +10,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // ---- HTML Export (12 Differentiated Paper Themes + Legacy Ocean Fallback) ----
@@ -820,7 +820,7 @@ func renderHTMLHeader(pal PaperThemeSpec, legacy bool, title string, compact boo
 			gap, topAcc, ruleCol, inner)
 	case TitleMarkHighlight:
 		rc := orC(ts.RuleColor, pal.Accent)
-		ink := uiColorCSS(mygostyle.RGBA(rc.R, rc.G, rc.B, 105.0/255.0))
+		ink := uiColorCSS(ui.Color{R: rc.R, G: rc.G, B: rc.B, A: 105})
 		return fmt.Sprintf(`<header style="margin-bottom:%.0fpx">%s<h1 class="doc-title"><span style="background:linear-gradient(transparent 50%%,%s 50%%,%s 88%%,transparent 88%%);box-decoration-break:clone">%s</span></h1></header>`,
 			gap, topAcc, ink, ink, inner)
 	case TitleMarkCursor:
@@ -1295,7 +1295,7 @@ func renderHTMLHeading(out *strings.Builder, b *model.Block, lvl, h2Idx int, pal
 			return
 		case HeadPrefixTag:
 			out.WriteString(fmt.Sprintf(`<div style="display:flex;align-items:center;gap:12px;margin:%.0fpx 0 10px"><span style="font-family:%s;font-size:13px;font-weight:700;color:%s;background:%s;padding:2px 6px">%02d</span><h2 style="margin:0">`,
-				orF(hs.TopGap, 20), htmlFontStack(orS(hs.PrefixFont, fontMono)), uiColorCSS(orC(hs.TagFG, mygostyle.RGB(255, 255, 255))), uiColorCSS(orC(hs.Accent, pal.Accent)), max(h2Idx, 1)))
+				orF(hs.TopGap, 20), htmlFontStack(orS(hs.PrefixFont, fontMono)), uiColorCSS(orC(hs.TagFG, ui.RGB(255, 255, 255))), uiColorCSS(orC(hs.Accent, pal.Accent)), max(h2Idx, 1)))
 			renderHTMLSpans(out, b.Spans, pal, legacy)
 			out.WriteString(fmt.Sprintf(`</h2><div style="flex:1;height:4px;background:%s"></div></div>`+"\n", uiColorCSS(orC(hs.RuleColor, pal.Accent))))
 			return

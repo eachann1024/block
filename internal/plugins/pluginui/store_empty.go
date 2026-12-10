@@ -8,7 +8,6 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,7 +59,7 @@ type storeEmptySpec struct {
 }
 
 func resolveStoreEmptySpec(
-
+	c *ui.Context,
 	ctrl *Controller,
 	selectedCat plugins.Category,
 	locale string,
@@ -74,7 +73,7 @@ func resolveStoreEmptySpec(
 		secLabel := theme.Tr("用 AI 创建", "Create with AI")
 		secIcon := icons.Sparkles
 		secStyle := bui.ButtonSecondary
-		if ctrl.isPromptCopiedActive(&ctrl.storeEmptyPromptCopiedAt) {
+		if ctrl.isPromptCopiedActive(c, &ctrl.storeEmptyPromptCopiedAt) {
 			secLabel = theme.Tr("已复制", "Copied")
 			secIcon = icons.Check
 			secStyle = bui.ButtonSuccess
@@ -88,7 +87,9 @@ func resolveStoreEmptySpec(
 			primaryIcon:  icons.Close,
 			onPrimary: func() {
 				ctrl.storeQuery = ""
-				bui.Invalidate()
+				if c != nil {
+					c.Invalidate()
+				}
 			},
 			secondaryID:      "app-store-empty-create-ai",
 			secondaryLabel:   secLabel,
@@ -96,7 +97,7 @@ func resolveStoreEmptySpec(
 			secondaryIcon:    secIcon,
 			secondaryStyle:   secStyle,
 			onSecondary: func() {
-				ctrl.startCreatePluginFlowFromEmpty(query)
+				ctrl.startCreatePluginFlowFromEmpty(c, query)
 			},
 		}
 	}
@@ -112,7 +113,7 @@ func resolveStoreEmptySpec(
 			onPrimary: func() {
 				ctrl.storeSource = ""
 				ctrl.setStoreCategory("")
-				bui.Invalidate()
+				c.Invalidate()
 			},
 		}
 	}
@@ -148,44 +149,59 @@ func resolveStoreEmptySpec(
 }
 
 func renderStoreEmptyState(
-
+	c *ui.Context,
 	ctrl *Controller,
 	selectedCat plugins.Category,
 	locale string,
 ) {
-	c := ui.Current()
 	pal := theme.Ocean()
-	spec := resolveStoreEmptySpec(ctrl, selectedCat, locale)
+	spec := resolveStoreEmptySpec(c, ctrl, selectedCat, locale)
 
-	root := ui.Column().Key("app-store-empty").
-		Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.StoreEmptyPadY, theme.Space24), s.Gap(theme.Space16), s.Align(s.Center))
+	root := ui.Column(c.Key("app-store-empty")).
+		FillWidth().MinWidth(0).
+		Padding(theme.StoreEmptyPadY, theme.Space24).
+		Gap(theme.Space16).
+		AlignItems(ui.Center)
+	bui.Probe(root, "app-store-empty")
 
 	root.Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().
-			Style(s.Width(theme.StoreEmptyIconBox), s.Height(theme.StoreEmptyIconBox), s.NoShrink(true), s.Radius(theme.RadiusXL), s.Background(pal.Shell), s.Align(s.Center), s.Justify(s.Center)).
+		ui.Box(c).
+			Size(theme.StoreEmptyIconBox, theme.StoreEmptyIconBox).
+			Shrink(0).
+			Radius(theme.RadiusXL).
+			Background(pal.Shell).
+			Center().
 			Children(func() {
-				icons.Draw(spec.glyph, theme.StoreEmptyIconGlyph, pal.DuoIconColors(pal.Text))
+				icons.Draw(c, spec.glyph, theme.StoreEmptyIconGlyph, pal.DuoIconColors(pal.Text))
 			})
 
-		ui.Column().
-			Style(s.Width(s.Fill), s.MaxWidth(theme.StoreEmptyMaxWidth), s.Gap(theme.Space6), s.Align(s.Center)).
+		ui.Column(c).
+			FillWidth().
+			MaxWidth(theme.StoreEmptyMaxWidth).
+			Gap(theme.Space6).
+			AlignItems(ui.Center).
 			Children(func() {
-				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(spec.title).
-					Style(s.FontSize(theme.FontHeading), s.FixedLineHeight(theme.LineHeading), s.FontWeight(s.Weight(
-
-						theme.WeightTitle)), s.TextColor(pal.Text), s.TextAlign(s.Center))
-				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(spec.body).
-					Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary), s.TextAlign(s.Center))
+				ui.Text(c, spec.title).
+					FontSize(theme.FontHeading).
+					FixedLineHeight(theme.LineHeading).
+					FontWeight(theme.WeightTitle).
+					TextColor(pal.Text).
+					TextAlign(ui.Center)
+				ui.Text(c, spec.body).
+					FontSize(theme.FontBody).
+					FixedLineHeight(theme.LineBody).
+					TextColor(pal.TextSecondary).
+					TextAlign(ui.Center)
 			})
 
-		ui.Row().
-			Style(s.Gap(theme.Space16), s.Align(s.Center), s.Justify(s.Center), s.Wrap(true)).
+		ui.Row(c).
+			Gap(theme.Space16).
+			AlignItems(ui.Center).
+			Justify(ui.Center).
+			Wrap().
 			Children(func() {
 				primaryIc := spec.primaryIcon
-				primary := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				primary := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 					ID:       spec.primaryID,
 					Label:    spec.primaryLabel,
 					Leading:  &primaryIc,
@@ -193,11 +209,9 @@ func renderStoreEmptyState(
 					Height:   theme.HeightControl,
 					PaddingX: theme.Space16,
 				})
-				primary.OnClick(func() {
-					if spec.onPrimary != nil {
-						spec.onPrimary()
-					}
-				})
+				if primary.Clicked() && spec.onPrimary != nil {
+					spec.onPrimary()
+				}
 
 				if spec.secondaryID != "" && spec.secondaryLabel != "" {
 					secIc := spec.secondaryIcon
@@ -205,7 +219,7 @@ func renderStoreEmptyState(
 					if secStyle == 0 {
 						secStyle = bui.ButtonSecondary
 					}
-					secondary := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+					secondary := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       spec.secondaryID,
 						Label:    spec.secondaryLabel,
 						Leading:  &secIc,
@@ -214,28 +228,40 @@ func renderStoreEmptyState(
 						PaddingX: theme.Space16,
 					})
 					if spec.secondaryTooltip != "" {
-						bui.Tooltip(secondary, spec.secondaryTooltip)
+						bui.Tooltip(c, secondary, spec.secondaryTooltip)
 					}
-					secondary.OnClick(func() {
-						if spec.onSecondary != nil {
-							spec.onSecondary()
-						}
-					})
+					if secondary.Clicked() && spec.onSecondary != nil {
+						spec.onSecondary()
+					}
 				}
 
 				if spec.showGuide {
 					guideLabel := theme.Tr("插件开发指南", "Plugin developer guide")
-					link := ui.ButtonBase().Key("app-store-empty-guide").
-						Style(s.Height(theme.HeightControl), s.Padding(0, theme.Space4, 0, theme.Space4), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer)).
+					link := ui.ButtonBase(c.Key("app-store-empty-guide")).
+						Height(theme.HeightControl).
+						PaddingX(theme.Space4).
+						AlignItems(ui.Center).
+						Radius(theme.RadiusSM).
+						Cursor(ui.CursorPointer).
 						Label(guideLabel)
+					linkFG := pal.Accent
+					if link.Pressed() {
+						linkFG = pal.AccentPressed
+					} else if link.Hovered() {
+						linkFG = pal.AccentHover
+					}
 					link.Children(func() {
-						ui.Text(guideLabel).
-							Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
-								theme.WeightControl)), s.TextColor(pal.Accent), s.Hover(s.TextColor(pal.AccentHover)), s.Pressed(s.TextColor(pal.AccentPressed)), s.SingleLine(true))
+						ui.Text(c, guideLabel).
+							FontSize(theme.FontBody).
+							FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).
+							TextColor(linkFG).
+							SingleLine()
 					})
-					link.OnClick(func() {
+					bui.Probe(link, "app-store-empty-guide")
+					if link.Clicked() {
 						c.OpenURL(pluginDevGuideURL())
-					})
+					}
 				}
 			})
 	})

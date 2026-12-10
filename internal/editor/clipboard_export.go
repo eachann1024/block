@@ -11,8 +11,8 @@ import (
 
 	"block/internal/media"
 	"block/internal/model"
-	appUi "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -20,10 +20,9 @@ const (
 	blockTableCellsHTMLSuffix = " -->"
 )
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // writeSelectionToClipboard serializes the current non-empty selection into multi-format
 // clipboard data (plain text Markdown, text/markdown, semantic HTML, and PNG for single local images).
-func (s *Session) writeSelectionToClipboard(svc appUi.Services) bool {
+func (s *Session) writeSelectionToClipboard(svc ui.Services) bool {
 	if !s.hasNonEmptySelection() || s.doc == nil {
 		return false
 	}
@@ -84,10 +83,9 @@ func hasInlineImageSpan(spans []model.Span) bool {
 	return false
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // writeInlineSpansClipboard keeps text/plain free of Markdown markers (like Notion / Feishu text
 // selections) while text/markdown and HTML carry formatting for rich targets and Block itself.
-func (s *Session) writeInlineSpansClipboard(svc appUi.Services, md string, spans []model.Span) {
+func (s *Session) writeInlineSpansClipboard(svc ui.Services, md string, spans []model.Span) {
 	plain := model.PlainTextOfSpans(spans)
 	if plain == "" {
 		plain = md
@@ -108,10 +106,9 @@ func (s *Session) writeInlineSpansClipboard(svc appUi.Services, md string, spans
 	svc.WriteClipboardData(transfer.New(transfer.NewItem(reps...)))
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // writeRichClipboard writes Markdown plain text, explicit text/markdown, semantic HTML,
 // and (for a single local raster image block) PNG image bytes to the system clipboard.
-func (s *Session) writeRichClipboard(svc appUi.Services, md string, doc *model.Doc, includeHTML bool) {
+func (s *Session) writeRichClipboard(svc ui.Services, md string, doc *model.Doc, includeHTML bool) {
 	if md == "" {
 		return
 	}
@@ -133,10 +130,9 @@ func (s *Session) writeRichClipboard(svc appUi.Services, md string, doc *model.D
 	svc.WriteClipboardData(transfer.New(transfer.NewItem(reps...)))
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
 // writeTableCellsClipboard writes unformatted tab/newline text/plain (spreadsheet friendly),
 // tab/newline Markdown, and an HTML table fragment for partial multi-cell, row, or column table copies.
-func (s *Session) writeTableCellsClipboard(svc appUi.Services, plain, md string, rows [][]model.TableCell) {
+func (s *Session) writeTableCellsClipboard(svc ui.Services, plain, md string, rows [][]model.TableCell) {
 	if md == "" && len(rows) == 0 {
 		return
 	}

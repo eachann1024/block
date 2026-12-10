@@ -7,7 +7,6 @@ import (
 
 	"block/internal/model"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,7 +21,7 @@ func init() {
 const journalKaiFont = "Kaiti SC, STKaiti, KaiTi, serif"
 
 type journalMarginNote struct {
-	lay    *shapedTextLayout
+	lay    *ui.TextLayout
 	textX  float32
 	textY  float32
 	arrowX float32
@@ -32,7 +31,7 @@ type journalMarginNote struct {
 }
 
 type journalSticker struct {
-	lay *shapedTextLayout
+	lay *ui.TextLayout
 	cx  float32
 	cy  float32
 	r   float32
@@ -51,7 +50,7 @@ type journalDecoData struct {
 func journalDecoScene(sc *exportScene) {
 	data := &journalDecoData{firstImgIdx: -1}
 	angles := []float32{-1.6, 1.4, -1.8, 1.2}
-	tapes := []s.Color{
+	tapes := []ui.Color{
 		rgbaHex(0x9fc5e8, 0.68),
 		rgbaHex(0xf2ba60, 0.62),
 	}
@@ -131,7 +130,7 @@ func buildJournalAIDeco(sc *exportScene, data *journalDecoData) {
 	}
 
 	// 1. Margin handwritten notes (up to 3), placed only in guaranteed whitespace.
-	noteFont := exportFont{Family: journalKaiFont, Size: 13, LineHeight: 1.35}
+	noteFont := ui.Font{Family: journalKaiFont, Size: 13, LineHeight: 1.35}
 	for _, n := range sc.ai.Notes {
 		if len(data.notes) >= 3 {
 			break
@@ -164,8 +163,8 @@ func buildJournalAIDeco(sc *exportScene, data *journalDecoData) {
 				continue
 			}
 			textW := minFloat32(avail-18, 128)
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: txt, Style: s.Of(s.Font(journalKaiFont), s.FontSize(13), s.TextColor(orange)),
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: txt, Font: journalKaiFont, Size: 13, Color: orange,
 			}}, noteFont, ui.TextShape{Width: textW})
 			_, lh := lay.Size()
 			ax := f.X + f.W + 8
@@ -204,8 +203,8 @@ func buildJournalAIDeco(sc *exportScene, data *journalDecoData) {
 			}
 			arrowW := float32(28)
 			textW := minFloat32(avail-arrowW-18, 140)
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: txt, Style: s.Of(s.Font(journalKaiFont), s.FontSize(13), s.TextColor(orange)),
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: txt, Font: journalKaiFont, Size: 13, Color: orange,
 			}}, noteFont, ui.TextShape{Width: textW})
 			_, lh := lay.Size()
 			ax := maxRight + 10
@@ -235,9 +234,9 @@ func buildJournalAIDeco(sc *exportScene, data *journalDecoData) {
 			}
 		}
 		if cx-r > maxRight+14 {
-			sf := exportFont{Family: journalKaiFont, Size: 12, Weight: 700, LineHeight: 1.1}
-			lay := shapeRichTextWith([]ui.Span{{
-				Text: stickerTxt, Style: s.Of(s.Font(journalKaiFont), s.FontSize(12), s.FontWeight(700), s.TextColor(rgbHex(0xb85d19))),
+			sf := ui.Font{Family: journalKaiFont, Size: 12, Weight: 700, LineHeight: 1.1}
+			lay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: stickerTxt, Font: journalKaiFont, Size: 12, Weight: 700, Color: rgbHex(0xb85d19),
 			}}, sf, ui.TextShape{Width: r * 1.8})
 			data.sticker = &journalSticker{lay: lay, cx: cx, cy: cy, r: r}
 		}
@@ -256,7 +255,7 @@ func journalDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		// Red pushpin centered on the top edge of the tilted sticky note.
 		noteRect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h - 8}
 		cx, cy := noteRect.X+noteRect.W*0.5, noteRect.Y+noteRect.H*0.5
-		p.Transform(ui.Rotation(b.quoteAngle).Around(cx, cy), func() {
+		p.Transform(ui.Rotation(b.quoteAngle), cx, cy, func() {
 			pinX := noteRect.X + noteRect.W*0.5
 			pinY := noteRect.Y - 2
 			pinRect := ui.Rect{X: pinX - 8, Y: pinY - 8, W: 16, H: 16}
@@ -274,8 +273,8 @@ func journalDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		// Slight deterministic hand-drawn tilt per item.
 		tilts := []float32{-3, 2, -2, 2.5}
 		tilt := tilts[int(math.Abs(float64(b.y/20)))%len(tilts)]
-		p.Transform(ui.Rotation(tilt).Around(bcx, bcy), func() {
-			p.Border(box, b.todoBorder, 1.5, 3)
+		p.Transform(ui.Rotation(tilt), bcx, bcy, func() {
+			p.Stroke(box, b.todoBorder, 3, 1.5)
 		})
 		if b.checked {
 			// Hand-drawn orange checkmark extending slightly past the top-right corner.
@@ -285,7 +284,7 @@ func journalDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 			p.StrokePath(chk, 2.2, b.todoCheck)
 		}
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 		return true
 	}
@@ -314,12 +313,12 @@ func journalDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 
 	if data.sticker != nil && inBand(data.sticker.cy-data.sticker.r, data.sticker.cy+data.sticker.r, from, to, 12) {
 		st := data.sticker
-		p.Transform(ui.Rotation(-8).Around(st.cx, st.cy), func() {
+		p.Transform(ui.Rotation(-8), st.cx, st.cy, func() {
 			circle := (&ui.Path{}).Circle(st.cx, st.cy, st.r)
 			p.FillPath(circle, rgbHex(0xfff3c4))
 			p.StrokePath(circle, 1.4, col)
 			lw, lh := st.lay.Size()
-			paintTextLayout(p, st.lay, st.cx-lw*0.5, st.cy-lh*0.5, rgbHex(0xb85d19))
+			p.TextLayout(st.lay, st.cx-lw*0.5, st.cy-lh*0.5, rgbHex(0xb85d19))
 		})
 	}
 
@@ -341,7 +340,7 @@ func journalDecoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		head.Cap(ui.RoundCap).Join(ui.RoundJoin)
 		p.StrokePath(head, 1.8, col)
 
-		paintTextLayout(p, mn.lay, mn.textX, mn.textY, col)
+		p.TextLayout(mn.lay, mn.textX, mn.textY, col)
 	}
 
 	if data.firstImgHasNote || data.firstImgIdx < 0 || data.firstImgIdx >= len(sc.blocks) {
@@ -388,7 +387,7 @@ func paintJournalPaperclip(p *ui.Painter, ox, oy float32) {
 	path.LineTo(ox+2, oy+24)
 	path.Cap(ui.RoundCap)
 
-	p.Transform(ui.Rotation(8).Around(ox+17, oy+43), func() {
+	p.Transform(ui.Rotation(8), ox+17, oy+43, func() {
 		p.StrokePath(path, 3, rgbHex(0x8a97a6))
 	})
 }

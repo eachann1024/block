@@ -2,13 +2,13 @@ package mindmap
 
 import (
 	"math"
+	"testing"
 	"time"
 
 	"block/assets"
 	"block/internal/icons"
 	"block/internal/theme"
 	bui "block/internal/ui"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -33,13 +33,12 @@ var tutorialChapters = []tutorialChapter{
 }
 
 type tutorialPlayerState struct {
-	player      *ui.VideoPlayer
-	dark        bool
-	failed      bool
-	playing     bool
-	posSec      float64
-	lastAt      time.Time
-	activeChSig *ui.Signal[int]
+	player  *ui.VideoPlayer
+	dark    bool
+	failed  bool
+	playing bool
+	posSec  float64
+	lastAt  time.Time
 }
 
 func (tp *tutorialPlayerState) closePlayer() {
@@ -62,7 +61,7 @@ func (tp *tutorialPlayerState) openForTheme(dark bool, startSec float64, autoPla
 	tp.playing = autoPlay
 	tp.lastAt = time.Time{}
 
-	if false {
+	if testing.Testing() || bui.IsProbeEnabled() {
 		tp.failed = true
 		return
 	}
@@ -243,8 +242,7 @@ func tutorialChapterIndex(sec float64) int {
 
 // RenderTutorialOverlay renders the centered minimalist Ocean Paper shortcut tutorial
 // modal inside a top-level ui.Overlay so it displays cleanly above inline and fullscreen maps.
-func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) RenderTutorialOverlay(c *ui.Context, id string, cb Callbacks) {
 	if st == nil || !st.TutorialOpen {
 		return
 	}
@@ -267,17 +265,23 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 	posSec := tp.currentPos(now)
 	playing := tp.isPlaying()
 	activeCh := tutorialChapterIndex(posSec)
-	if tp.activeChSig == nil {
-		tp.activeChSig = ui.NewSignal(activeCh)
-	} else if tp.activeChSig.Peek() != activeCh {
-		bui.PostSignalSet(c, tp.activeChSig, activeCh)
-	}
-	activeChSig := tp.activeChSig
 	hasPlayer := tp.player != nil && !tp.failed && tp.player.Err() == nil
 	videoReady := tp.usingVideo()
 
+	if playing {
+		if videoReady {
+			c.After(60 * time.Millisecond)
+		} else if hasPlayer {
+			c.After(30 * time.Millisecond)
+		} else if !testing.Testing() && !bui.IsProbeEnabled() {
+			c.AnimationFrame()
+		}
+	} else if hasPlayer && !videoReady {
+		c.After(40 * time.Millisecond)
+	}
+
 	glassShell := theme.GlassShellEnabled()
-	winW, winH := bui.WindowSize(c)
+	winW, winH := c.Size()
 	margin := theme.Space20
 	padX, padY := theme.Space20, theme.Space16
 	if glassShell {
@@ -295,77 +299,72 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 
 	closeAndRestore := func() {
 		st.CloseTutorial(cb)
-		st.restoreFocusAfterPopover(cb)
-		bui.InvalidateContext(c)
+		st.restoreFocusAfterPopover(c, cb)
+		c.Invalidate()
 	}
 
-	tutGeom := bui.OverlayGeom{Width: modalW, PadTop: margin, PadRight: margin, PadBottom: margin, PadLeft: margin}
-	bui.PersistentOverlay("mm-tut-"+id, tutGeom, closeAndRestore, func(slot *bui.OverlaySlot) {
-		layer := bui.ModalLayer("mm-tut-"+id).Style(s.Dynamic(func() s.Attr {
-			g := slot.Geom()
-			return s.Of(s.Padding(g.PadTop), s.Justify(s.Center))
-		}))
-		layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
-		layer.OverlayShortcut(0, ui.KeySpace, func() {
-			tp.setPlaying(!tp.isPlaying(), c.Now())
-			bui.InvalidateContext(c)
-		})
-		layer.OverlayShortcut(0, ui.KeyLeft, func() {
-			prev := tutorialChapterIndex(tp.currentPos(c.Now())) - 1
+	ui.Overlay(c, func() {
+		layer := bui.ModalLayer(c, "mm-tut-"+id).Padding(margin).Justify(ui.Center)
+
+		if layer.OverlayShortcut(0, ui.KeyEscape) {
+			closeAndRestore()
+			return
+		}
+		if (layer.Shortcut(0, ui.KeySpace) || layer.OverlayShortcut(0, ui.KeySpace)) && !c.ShortcutRepeated() {
+			tp.setPlaying(!tp.isPlaying(), now)
+			c.Invalidate()
+		}
+		if layer.OverlayShortcut(0, ui.KeyLeft) {
+			prev := activeCh - 1
 			if prev < 0 {
 				prev = len(tutorialChapters) - 1
 			}
-			tp.seek(tutorialChapters[prev].StartSec, true, c.Now())
-			bui.InvalidateContext(c)
-		})
-		layer.OverlayShortcut(0, ui.KeyRight, func() {
-			next := (tutorialChapterIndex(tp.currentPos(c.Now())) + 1) % len(tutorialChapters)
-			tp.seek(tutorialChapters[next].StartSec, true, c.Now())
-			bui.InvalidateContext(c)
-		})
+			tp.seek(tutorialChapters[prev].StartSec, true, now)
+			c.Invalidate()
+		}
+		if layer.OverlayShortcut(0, ui.KeyRight) {
+			next := (activeCh + 1) % len(tutorialChapters)
+			tp.seek(tutorialChapters[next].StartSec, true, now)
+			c.Invalidate()
+		}
 		for i := range tutorialChapters {
-			ch := tutorialChapters[i]
-			layer.OverlayShortcut(0, ui.Key1+ui.Key(i), func() {
-				tp.seek(ch.StartSec, true, c.Now())
-				bui.InvalidateContext(c)
-			})
+			if layer.OverlayShortcut(0, ui.Key1+ui.Key(i)) && !c.ShortcutRepeated() {
+				tp.seek(tutorialChapters[i].StartSec, true, now)
+				c.Invalidate()
+			}
 		}
 
 		layer.Children(func() {
-			cardGap := theme.Space12
-			if glassShell {
-				cardGap = theme.GlassGroupGap
-			}
-			card := ui.Column().Key("mm-tut-card-"+id).
-				Style(s.Dynamic(func() s.Attr { return s.Width(slot.Geom().Width) }), s.Padding(padY, padX), s.Gap(cardGap)).
+			card := ui.Column(c.Key("mm-tut-card-"+id)).
+				Width(modalW).Padding(padY, padX).
 				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide"))
+			if theme.GlassShellEnabled() {
+				card.Gap(theme.GlassGroupGap)
+			} else {
+				card.Gap(theme.Space12)
+			}
 			bui.FloatingSurface(card, bui.FloatingModal)
-			card.OnPressOutside(slot.Close)
+			bui.Probe(card, "mm-tut-card-"+id)
+
+			if card.PressedOutside() {
+				closeAndRestore()
+				return
+			}
 
 			card.Children(func() {
-				slot.RenderBody()
-			})
-		})
-	}, func(_ *bui.OverlaySlot) {
-		cardGap := theme.Space12
-		if glassShell {
-			cardGap = theme.GlassGroupGap
-		}
-		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(cardGap)).Children(func() {
 				// 1. Minimal header: title on left, close button on right (no redundant subtitle).
-				hdrAttrs := []s.Attr{s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)}
+				hdr := ui.Row(c.Key("mm-tut-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween)
 				btnRadius := theme.RadiusSM
 				if glassShell {
-					hdrAttrs = append(hdrAttrs, s.Padding(0, theme.Space4))
+					hdr.PaddingX(theme.Space4)
 					btnRadius = theme.RadiusPill
 				}
-				hdr := ui.Row().Key("mm-tut-hdr-" + id).Style(hdrAttrs...)
 				hdr.Children(func() {
-					ui.Text(theme.Tr("思维导图快捷键", "Mind Map Shortcuts")).
-						Style(s.FontSize(theme.FontTitle), s.FixedLineHeight(theme.LineTitle), s.FontWeight(s.Weight(
-							theme.WeightTitle)), s.TextColor(pal.Text), s.SingleLine(true))
+					ui.Text(c, theme.Tr("思维导图快捷键", "Mind Map Shortcuts")).
+						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
 
-					bui.IconButton(icons.Close, bui.IconButtonOptions{
+					closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 						ID:       "mm-tut-close-" + id,
 						Label:    theme.Tr("关闭", "Close"),
 						Tooltip:  theme.Tr("关闭", "Close"),
@@ -373,56 +372,43 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 						Size:     theme.HeightChrome,
 						IconSize: theme.IconInline,
 						Radius:   btnRadius,
-					}).OnClick(closeAndRestore)
+					})
+					if closeBtn.Clicked() {
+						closeAndRestore()
+					}
 				})
 
 				// 2. Clean 16:9 Motion Canvas video stage.
-				stageAttrs := []s.Attr{s.Width(stageW), s.Height(stageH), s.Background(pal.SettingsBG), s.Cursor(s.CursorPointer), s.Overflow(s.Clip)}
+				stage := ui.Box(c.Key("mm-tut-stage-"+id)).
+					Size(stageW, stageH).
+					Background(pal.SettingsBG).
+					Cursor(ui.CursorPointer).Clip()
 				if glassShell {
 					g := pal.Glass(false)
-					stageAttrs = append(stageAttrs, s.Radius(theme.RadiusSlab-padX), s.BorderWidth(0.5), s.BorderColor(g.SettingsCardBorder))
+					stage.Radius(theme.RadiusSlab-padX).Border(0.5, g.SettingsCardBorder)
 				} else {
-					stageAttrs = append(stageAttrs, s.Radius(theme.RadiusLG), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+					stage.Radius(theme.RadiusLG).Border(1, pal.Hairline)
 				}
-				stage := ui.Box().Key("mm-tut-stage-" + id).Style(stageAttrs...)
 				stage.Children(func() {
 					// Always mount ui.Video when a player exists: MyGo's video engine stays
 					// held (and never becomes Ready) until ui.Video attaches it to the frame.
 					if hasPlayer {
-						ui.Video(tp.player).Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill)).
+						ui.Video(c, tp.player).Fill().Fit(ui.Contain).
 							Label(theme.Tr("思维导图快捷键演示动画", "Mind map shortcut animation"))
 					}
 					if !videoReady {
 						// Zero-flicker Ocean Paper vector frame during warm-up or headless fallback.
-						fallback := ui.Box().Key("mm-tut-fallback-"+id).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0)).IgnoreInput(true)
+						fallback := ui.Box(c.Key("mm-tut-fallback-" + id)).Absolute().Top(0).Right(0).Bottom(0).Left(0).IgnoreInput(true)
 						fallback.Draw(func(p *ui.Painter, r ui.Rect) {
-							if hasPlayer && tp.usingVideo() {
-								bui.InvalidateContext(c)
-								return
-							}
-							tNow := p.Now()
-							if tNow.IsZero() {
-								tNow = time.Now()
-							}
-							curSec := tp.currentPos(tNow)
-							drawTutorialFallbackFrame(p, r, pal, curSec)
-							if tp.isPlaying() {
-								if hasPlayer {
-									p.AnimationFrameRate(30)
-								} else {
-									p.AnimationFrame()
-								}
-							} else if hasPlayer {
-								p.AnimationFrameRate(25)
-							}
+							drawTutorialFallbackFrame(p, r, pal, posSec)
 						})
 					}
 
 					// Minimal pause badge when paused.
 					if !playing {
-						ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0), s.Align(s.Center), s.Justify(s.Center)).IgnoreInput(true).Children(func() {
-							badge := ui.Box().Style(s.Width(theme.HeightLarge+theme.Space8), s.Height(theme.HeightLarge+theme.Space8))
-							bui.FloatingSurface(badge, bui.FloatingPopover).Style(s.Radius(theme.RadiusPill))
+						ui.Box(c).Absolute().Top(0).Right(0).Bottom(0).Left(0).Center().IgnoreInput(true).Children(func() {
+							badge := ui.Box(c).Size(theme.HeightLarge+theme.Space8, theme.HeightLarge+theme.Space8)
+							bui.FloatingSurface(badge, bui.FloatingPopover).Radius(theme.RadiusPill)
 							badge.Draw(func(p *ui.Painter, r ui.Rect) {
 								drawPlayGlyph(p, r, pal.Text)
 							})
@@ -430,135 +416,130 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 					}
 
 					// Thin scrubbable progress hairline along bottom edge of stage.
-					progTrack := ui.Box().Key("mm-tut-prog-"+id).
-						Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(theme.Space8), s.Cursor(s.CursorPointer))
-					progTrack.OnHover(func(_ bool) {
-						progTrack.Repaint()
-					})
+					progTrack := ui.Box(c.Key("mm-tut-prog-" + id)).
+						Absolute().Left(0).Right(0).Bottom(0).Height(theme.Space8).
+						Cursor(ui.CursorPointer)
+					progRatio := float32(clampFloat64(posSec/tutorialDurationSec, 0, 1))
 					progTrack.Draw(func(p *ui.Painter, r ui.Rect) {
-						tNow := p.Now()
-						if tNow.IsZero() {
-							tNow = time.Now()
-						}
-						curSec := tp.currentPos(tNow)
-						if curCh := tutorialChapterIndex(curSec); activeChSig.Peek() != curCh {
-							bui.PostSignalSet(c, activeChSig, curCh)
-						}
-						progRatio := float32(clampFloat64(curSec/tutorialDurationSec, 0, 1))
 						barH := float32(2.5)
-						if p.Hovered() {
+						if progTrack.Hovered() {
 							barH = 4
 						}
 						by := r.Y + r.H - barH
 						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W, H: barH}, pal.Hairline.Over(pal.Paper).Alpha(0.75), 0)
 						p.Fill(ui.Rect{X: r.X, Y: by, W: r.W * progRatio, H: barH}, pal.Accent, 0)
-						if tp.isPlaying() {
-							p.AnimationFrameRate(20)
-						}
 					})
-					progTrack.OnPointer(func(ev ui.PointerEvent) {
-						if ev.Kind == ui.PointerPress && ev.Button == 0 {
-							b := progTrack.Bounds()
+					progTrack.HandleInput(func(ev ui.InputEvent) bool {
+						if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
+							b := progTrack.LayoutBounds()
 							if b.W > 0 {
 								ratio := clampFloat64(float64(ev.X)/float64(b.W), 0, 1)
-								tp.seek(ratio*tutorialDurationSec, true, c.Now())
-								bui.InvalidateContext(c)
+								tp.seek(ratio*tutorialDurationSec, true, now)
+								c.Invalidate()
+							}
+							return true
+						}
+						return false
+					})
+				})
+				if stage.Clicked() {
+					tp.setPlaying(!tp.isPlaying(), now)
+					c.Invalidate()
+				}
+
+				// 3. Flat bottom bar: 5 chapter pills on left, playback + primary dismiss on right.
+				foot := ui.Row(c.Key("mm-tut-foot-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+				if glassShell {
+					foot.PaddingX(theme.Space4).Wrap()
+				}
+				foot.Children(func() {
+					chaptersRow := ui.Row(c.Key("mm-tut-chs-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(1).MinWidth(0)
+					if glassShell {
+						chaptersRow.Wrap()
+					}
+					chaptersRow.Children(func() {
+						for i, ch := range tutorialChapters {
+							idx := i
+							chapter := ch
+							isActive := activeCh == idx
+							lbl := theme.Tr(chapter.Zh, chapter.En)
+							keyTip := mmShortcutLabel(chapter.KeyZh, chapter.KeyEn)
+
+							btn := ui.ButtonBase(c.Key("mm-tut-ch-" + id + "-" + chapter.En)).
+								Height(theme.HeightCompact).PaddingX(theme.Space10).
+								Center().Cursor(ui.CursorPointer).Shrink(0).Label(lbl)
+							hov := btn.Hovered()
+							prs := btn.Pressed()
+							fg := pal.TextSecondary
+							wt := theme.WeightRegular
+							if isActive {
+								fg = pal.Text
+								wt = theme.WeightControl
+							} else if hov || prs {
+								fg = pal.Text
+							}
+							if theme.GlassShellEnabled() {
+								bui.GlassControlSurface(btn, hov, prs, isActive)
+							} else {
+								bg := ui.Transparent
+								border := ui.Transparent
+								if isActive {
+									bg = pal.Selected
+									border = pal.SelectedBorder
+								} else if hov || prs {
+									bg = pal.Hover
+								}
+								btn.Radius(theme.RadiusMD).Background(bg).Border(1, border)
+							}
+							bui.TooltipShortcut(c, btn, lbl, keyTip)
+							btn.Children(func() {
+								ui.Text(c, lbl).FontSize(theme.FontSmall).FontWeight(wt).TextColor(fg).SingleLine()
+							})
+							if btn.Clicked() {
+								tp.seek(chapter.StartSec, true, now)
+								c.Invalidate()
 							}
 						}
 					})
-				})
-				stage.OnClick(func() {
-					tp.setPlaying(!tp.isPlaying(), c.Now())
-					bui.InvalidateContext(c)
-				})
 
-				// 3. Flat bottom bar: 5 chapter pills on left, playback + primary dismiss on right.
-				footAttrs := []s.Attr{s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(theme.Space8)}
-				if glassShell {
-					footAttrs = append(footAttrs, s.Padding(0, theme.Space4), s.Wrap(true))
-				}
-				foot := ui.Row().Key("mm-tut-foot-" + id).Style(footAttrs...)
-				foot.Children(func() {
-					chRowAttrs := []s.Attr{s.Align(s.Center), s.Gap(theme.Space4), s.Shrink(1), s.MinWidth(0)}
-					if glassShell {
-						chRowAttrs = append(chRowAttrs, s.Wrap(true))
-					}
-					chaptersRow := ui.Row().Key("mm-tut-chs-" + id).Style(chRowAttrs...)
-					chaptersRow.Children(func() {
-						ui.DynamicOn(activeChSig.Get, func(curActiveCh int) {
-							for i, ch := range tutorialChapters {
-								idx := i
-								chapter := ch
-								isActive := curActiveCh == idx
-								lbl := theme.Tr(chapter.Zh, chapter.En)
-								keyTip := mmShortcutLabel(chapter.KeyZh, chapter.KeyEn)
-
-								fg := pal.TextSecondary
-								wt := theme.WeightRegular
-								if isActive {
-									fg = pal.Text
-									wt = theme.WeightControl
-								}
-								btn := ui.ButtonBase().Key("mm-tut-ch-"+id+"-"+chapter.En).
-									Style(s.Height(theme.HeightCompact), s.Padding(0, theme.Space10, 0, theme.Space10), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer), s.NoShrink(true)).Label(lbl)
-								if glassShell {
-									bui.GlassControlSurface(btn, false, false, isActive)
-								} else {
-									bg := s.Transparent
-									border := s.Transparent
-									if isActive {
-										bg = pal.Selected
-										border = pal.SelectedBorder
-									}
-									btn.Style(s.Radius(theme.RadiusMD), s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
-										s.Hover(s.Background(pal.Hover)), s.Pressed(s.Background(pal.Hover)))
-								}
-								bui.TooltipShortcut(btn, lbl, keyTip)
-								btn.Children(func() {
-									ui.Text(lbl).Style(s.FontSize(theme.FontSmall), s.FontWeight(s.Weight(wt)), s.TextColor(fg), s.SingleLine(true))
-								})
-								btn.OnClick(func() {
-									tp.seek(chapter.StartSec, true, c.Now())
-									bui.InvalidateContext(c)
-								})
-							}
-						})
-					})
-
-					ctrlRow := ui.Row().Key("mm-tut-ctrl-"+id).Style(s.Align(s.Center), s.Gap(theme.Space4), s.NoShrink(true))
+					ctrlRow := ui.Row(c.Key("mm-tut-ctrl-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 					ctrlRow.Children(func() {
 						playTip := theme.Tr("暂停", "Pause")
 						if !playing {
 							playTip = theme.Tr("播放", "Play")
 						}
-						playBtn := ui.ButtonBase().Key("mm-tut-play-"+id).
-							Style(s.Width(theme.HeightCompact), s.Height(theme.HeightCompact), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(playTip)
-						playBtn.OnHover(func(_ bool) {
-							playBtn.Repaint()
-						})
-						if glassShell {
-							bui.GlassControlSurface(playBtn, false, false, false)
+						playBtn := ui.ButtonBase(c.Key("mm-tut-play-"+id)).
+							Size(theme.HeightCompact, theme.HeightCompact).
+							Center().Cursor(ui.CursorPointer).Label(playTip)
+						playHov := playBtn.Hovered()
+						playPrs := playBtn.Pressed()
+						playHot := playHov || playPrs
+						if theme.GlassShellEnabled() {
+							bui.GlassControlSurface(playBtn, playHov, playPrs, false)
 						} else {
-							playBtn.Style(s.Radius(theme.RadiusMD), s.Hover(s.Background(pal.Hover)), s.Pressed(s.Background(pal.Hover)))
-						}
-						bui.TooltipShortcut(playBtn, playTip, theme.Tr("空格", "Space"))
-						playBtn.Draw(func(p *ui.Painter, r ui.Rect) {
-							playFG := pal.TextSecondary
-							if p.Hovered() {
-								playFG = pal.Text
+							playBtn.Radius(theme.RadiusMD)
+							if playHot {
+								playBtn.Background(pal.Hover)
 							}
+						}
+						bui.TooltipShortcut(c, playBtn, playTip, theme.Tr("空格", "Space"))
+						playFG := pal.TextSecondary
+						if playHot {
+							playFG = pal.Text
+						}
+						playBtn.Draw(func(p *ui.Painter, r ui.Rect) {
 							if playing {
 								drawPauseGlyph(p, r, playFG)
 							} else {
 								drawPlayGlyph(p, r, playFG)
 							}
 						})
-						playBtn.OnClick(func() {
-							tp.setPlaying(!tp.isPlaying(), c.Now())
-							bui.InvalidateContext(c)
-						})
+						if playBtn.Clicked() {
+							tp.setPlaying(!tp.isPlaying(), now)
+							c.Invalidate()
+						}
 
-						replayBtn := bui.IconButton(icons.Refresh, bui.IconButtonOptions{
+						replayBtn := bui.IconButton(c, icons.Refresh, bui.IconButtonOptions{
 							ID:       "mm-tut-replay-" + id,
 							Label:    theme.Tr("重播", "Replay"),
 							Tooltip:  theme.Tr("从头播放", "Replay"),
@@ -567,36 +548,42 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 							Radius:   theme.RadiusMD,
 						})
 						if glassShell {
-							bui.GlassControlSurface(replayBtn, false, false, false)
+							bui.GlassControlSurface(replayBtn, replayBtn.Hovered(), replayBtn.Pressed(), false)
 						}
-						replayBtn.OnClick(func() {
-							tp.seek(0, true, c.Now())
-							bui.InvalidateContext(c)
-						})
+						if replayBtn.Clicked() {
+							tp.seek(0, true, now)
+							c.Invalidate()
+						}
 
 						if st.TutorialFirstRun {
 							doneRadius := theme.RadiusMD
-							if glassShell {
+							if theme.GlassShellEnabled() {
 								doneRadius = theme.RadiusPill
 							}
-							doneBtn := ui.ButtonBase().Key("mm-tut-done-"+id).
-								Style(s.Height(theme.HeightCompact), s.Padding(0, theme.Space12, 0, theme.Space12), s.Margin(0, 0, 0, theme.Space4), s.Radius(doneRadius), s.Background(pal.Accent), s.Hover(s.Background(pal.AccentHover)), s.Pressed(s.Background(pal.AccentHover)), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).
+							doneBtn := ui.ButtonBase(c.Key("mm-tut-done-"+id)).
+								Height(theme.HeightCompact).PaddingX(theme.Space12).Margin(0, 0, 0, theme.Space4).
+								Radius(doneRadius).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
 								Label(theme.Tr("开始使用", "Get Started"))
+							if doneBtn.Hovered() || doneBtn.Pressed() {
+								doneBtn.Background(pal.AccentHover)
+							}
 							doneBtn.Children(func() {
-								ui.Text(theme.Tr("开始使用", "Get Started")).
-									Style(s.FontSize(theme.FontSmall), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.Paper), s.SingleLine(true))
+								ui.Text(c, theme.Tr("开始使用", "Get Started")).
+									FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+									TextColor(pal.Paper).SingleLine()
 							})
-							doneBtn.OnClick(func() {
+							if doneBtn.Clicked() {
 								closeAndRestore()
-							})
+							}
 						}
 					})
 				})
 			})
+		})
 	})
 }
 
-func drawPlayGlyph(p *ui.Painter, r ui.Rect, col s.Color) {
+func drawPlayGlyph(p *ui.Painter, r ui.Rect, col ui.Color) {
 	cx := r.X + r.W*0.5 + 0.8
 	cy := r.Y + r.H*0.5
 	var path ui.Path
@@ -608,7 +595,7 @@ func drawPlayGlyph(p *ui.Painter, r ui.Rect, col s.Color) {
 	p.FillPath(&path, col)
 }
 
-func drawPauseGlyph(p *ui.Painter, r ui.Rect, col s.Color) {
+func drawPauseGlyph(p *ui.Painter, r ui.Rect, col ui.Color) {
 	cx := r.X + r.W*0.5
 	cy := r.Y + r.H*0.5
 	p.Fill(ui.Rect{X: cx - 3.8, Y: cy - 4.5, W: 2.6, H: 9}, col, 1)
@@ -687,15 +674,15 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 			bd = pal.BtnBorder
 		}
 		p.Fill(rect, bg, rad)
-		p.Border(rect, bd, max(1.4*scale, 1), rad)
+		p.Stroke(rect, bd, rad, max(1.4*scale, 1))
 		fs := theme.FontBody
 		wt := theme.WeightControl
 		if isRoot {
 			fs = theme.FontTitle
 			wt = theme.WeightTitle
 		}
-		sp := ui.Span{Text: text, Style: s.Of(s.FontSize(fs), s.FontWeight(s.Weight(wt)), s.TextColor(fg))}
-		tw, th := measureRichSpan(sp)
+		sp := ui.Span{Text: text, Size: fs, Weight: wt, Color: fg}
+		tw, th := p.MeasureText(0, sp)
 		p.RichText(x-tw*0.5, y-th*0.5, 0, sp)
 	}
 
@@ -708,10 +695,10 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 	ch := tutorialChapters[tutorialChapterIndex(t)]
 	keyText := mmShortcutLabel(ch.KeyZh, ch.KeyEn)
 	lblText := theme.Tr(ch.Zh, ch.En)
-	kSp := ui.Span{Text: keyText, Style: s.Of(s.FontSize(theme.FontMeta), s.FontWeight(s.Weight(theme.WeightMono)), s.TextColor(pal.SelectionFG))}
-	lSp := ui.Span{Text: lblText, Style: s.Of(s.FontSize(theme.FontSmall), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.TextSecondary))}
-	kw, kh := measureRichSpan(kSp)
-	lw, lh := measureRichSpan(lSp)
+	kSp := ui.Span{Text: keyText, Size: theme.FontMeta, Weight: theme.WeightMono, Color: pal.SelectionFG}
+	lSp := ui.Span{Text: lblText, Size: theme.FontSmall, Weight: theme.WeightControl, Color: pal.TextSecondary}
+	kw, kh := p.MeasureText(0, kSp)
+	lw, lh := p.MeasureText(0, lSp)
 	capW := kw + theme.Space16
 	capH := theme.HeightCompact
 	pillW := capW + theme.Space10 + lw + theme.Space20
@@ -719,12 +706,12 @@ func drawTutorialFallbackFrame(p *ui.Painter, r ui.Rect, pal theme.Palette, t fl
 	px := cx - pillW*0.5
 	py := r.Y + r.H - pillH - theme.Space20
 	p.Fill(ui.Rect{X: px, Y: py, W: pillW, H: pillH}, pal.Paper, theme.RadiusLG)
-	p.Border(ui.Rect{X: px, Y: py, W: pillW, H: pillH}, pal.Hairline, 1, theme.RadiusLG)
+	p.Stroke(ui.Rect{X: px, Y: py, W: pillW, H: pillH}, pal.Hairline, theme.RadiusLG, 1)
 
 	kx := px + theme.Space10
 	ky := py + theme.Space6
 	p.Fill(ui.Rect{X: kx, Y: ky, W: capW, H: capH}, pal.SelectionBG, theme.RadiusSM)
-	p.Border(ui.Rect{X: kx, Y: ky, W: capW, H: capH}, pal.Accent, 1.2, theme.RadiusSM)
+	p.Stroke(ui.Rect{X: kx, Y: ky, W: capW, H: capH}, pal.Accent, theme.RadiusSM, 1.2)
 	p.RichText(kx+(capW-kw)*0.5, ky+(capH-kh)*0.5, 0, kSp)
 	p.RichText(kx+capW+theme.Space10, py+(pillH-lh)*0.5, 0, lSp)
 }

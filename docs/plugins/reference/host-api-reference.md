@@ -228,7 +228,7 @@ Params:
 | --- | --- | --- | --- |
 | `system_prompt` | `string` |  | System prompt; combined trimmed bytes with user_prompt must not exceed 128 KiB (131072 bytes). |
 | `user_prompt` | `string` | ✓ | Required non-blank user prompt; combined size with system_prompt max 128 KiB. |
-| `max_tokens` | `number` |  | Deprecated: ignored by the host and not sent to the model; still validated in 0..16384 for old plugins. Omit it in new code. |
+| `max_tokens` | `number` |  | Validated in 0..16384, though currently not forwarded to the underlying model. |
 
 Returns: `{ text: string; model?: string }`
 

@@ -7,6 +7,7 @@ import (
 	"html"
 	"os"
 	"path/filepath"
+	"testing"
 )
 
 const darwinLaunchAgentLabel = "com.blockmd.app"
@@ -32,6 +33,9 @@ func resolveDarwinAutoStartExec() (string, error) {
 
 // SetAutoStart enables or disables launching Block at login via a per-user LaunchAgent plist.
 func SetAutoStart(enabled bool) error {
+	if testing.Testing() {
+		return nil
+	}
 	plistPath, err := darwinAutoStartPlistPath()
 	if err != nil {
 		return err
@@ -69,6 +73,9 @@ func SetAutoStart(enabled bool) error {
 
 // AutoStartEnabled reports whether the per-user LaunchAgent plist is currently installed.
 func AutoStartEnabled() bool {
+	if testing.Testing() {
+		return false
+	}
 	plistPath, err := darwinAutoStartPlistPath()
 	if err != nil {
 		return false

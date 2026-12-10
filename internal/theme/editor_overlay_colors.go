@@ -2,16 +2,16 @@ package theme
 
 import (
 	"block/internal/model"
-	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 )
 
 // CalloutColors holds the 5-state semantic colour set for callout blocks and menus.
 type CalloutColors struct {
-	BG       s.Color
-	Border   s.Color
-	Accent   s.Color
-	IconFill s.Color
-	Text     s.Color
+	BG       ui.Color
+	Border   ui.Color
+	Accent   ui.Color
+	IconFill ui.Color
+	Text     ui.Color
 }
 
 // Callout returns the semantic light/dark colours for a callout kind.
@@ -19,51 +19,51 @@ func (p Palette) Callout(kind model.CalloutKind) CalloutColors {
 	if p.Dark {
 		switch kind {
 		case model.CalloutTip:
-			return CalloutColors{BG: s.Hex("#182923"), Border: s.Hex("#284d3e"), Accent: s.Hex("#4fd69c"), IconFill: s.Hex("#203d31"), Text: s.Hex("#7ce8b8")}
+			return CalloutColors{BG: ui.Hex("#182923"), Border: ui.Hex("#284d3e"), Accent: ui.Hex("#4fd69c"), IconFill: ui.Hex("#203d31"), Text: ui.Hex("#7ce8b8")}
 		case model.CalloutImportant:
-			return CalloutColors{BG: s.Hex("#231e34"), Border: s.Hex("#3f3366"), Accent: s.Hex("#a78bfa"), IconFill: s.Hex("#312750"), Text: s.Hex("#c4b5fd")}
+			return CalloutColors{BG: ui.Hex("#231e34"), Border: ui.Hex("#3f3366"), Accent: ui.Hex("#a78bfa"), IconFill: ui.Hex("#312750"), Text: ui.Hex("#c4b5fd")}
 		case model.CalloutWarning:
-			return CalloutColors{BG: s.Hex("#2b2316"), Border: s.Hex("#544021"), Accent: s.Hex("#f5a623"), IconFill: s.Hex("#3d2f19"), Text: s.Hex("#f8c165")}
+			return CalloutColors{BG: ui.Hex("#2b2316"), Border: ui.Hex("#544021"), Accent: ui.Hex("#f5a623"), IconFill: ui.Hex("#3d2f19"), Text: ui.Hex("#f8c165")}
 		case model.CalloutCaution:
-			return CalloutColors{BG: s.Hex("#2d1b1e"), Border: s.Hex("#592e34"), Accent: s.Hex("#f26d6d"), IconFill: s.Hex("#422328"), Text: s.Hex("#ff9b9b")}
+			return CalloutColors{BG: ui.Hex("#2d1b1e"), Border: ui.Hex("#592e34"), Accent: ui.Hex("#f26d6d"), IconFill: ui.Hex("#422328"), Text: ui.Hex("#ff9b9b")}
 		default:
-			return CalloutColors{BG: s.Hex("#1b2434"), Border: s.Hex("#2f4368"), Accent: s.Hex("#7aa2f7"), IconFill: s.Hex("#253552"), Text: s.Hex("#9ab8ff")}
+			return CalloutColors{BG: ui.Hex("#1b2434"), Border: ui.Hex("#2f4368"), Accent: ui.Hex("#7aa2f7"), IconFill: ui.Hex("#253552"), Text: ui.Hex("#9ab8ff")}
 		}
 	}
 	switch kind {
 	case model.CalloutTip:
-		return CalloutColors{BG: s.Hex("#edf7f2"), Border: s.Hex("#bce3cf"), Accent: s.Hex("#1f8a5b"), IconFill: s.Hex("#d3efe1"), Text: s.Hex("#166541")}
+		return CalloutColors{BG: ui.Hex("#edf7f2"), Border: ui.Hex("#bce3cf"), Accent: ui.Hex("#1f8a5b"), IconFill: ui.Hex("#d3efe1"), Text: ui.Hex("#166541")}
 	case model.CalloutImportant:
-		return CalloutColors{BG: s.Hex("#f3f0fb"), Border: s.Hex("#d6ccf2"), Accent: s.Hex("#6e56cf"), IconFill: s.Hex("#e4ddf8"), Text: s.Hex("#4c389e")}
+		return CalloutColors{BG: ui.Hex("#f3f0fb"), Border: ui.Hex("#d6ccf2"), Accent: ui.Hex("#6e56cf"), IconFill: ui.Hex("#e4ddf8"), Text: ui.Hex("#4c389e")}
 	case model.CalloutWarning:
-		return CalloutColors{BG: s.Hex("#fdf5e8"), Border: s.Hex("#edd4a8"), Accent: s.Hex("#b86b11"), IconFill: s.Hex("#f7e2be"), Text: s.Hex("#8a4e08")}
+		return CalloutColors{BG: ui.Hex("#fdf5e8"), Border: ui.Hex("#edd4a8"), Accent: ui.Hex("#b86b11"), IconFill: ui.Hex("#f7e2be"), Text: ui.Hex("#8a4e08")}
 	case model.CalloutCaution:
-		return CalloutColors{BG: s.Hex("#fceeee"), Border: s.Hex("#f1c4c4"), Accent: s.Hex("#c93b3b"), IconFill: s.Hex("#f8dada"), Text: s.Hex("#962727")}
+		return CalloutColors{BG: ui.Hex("#fceeee"), Border: ui.Hex("#f1c4c4"), Accent: ui.Hex("#c93b3b"), IconFill: ui.Hex("#f8dada"), Text: ui.Hex("#962727")}
 	default:
-		return CalloutColors{BG: s.Hex("#eef3fc"), Border: s.Hex("#c9d8f3"), Accent: s.Hex("#547dd0"), IconFill: s.Hex("#dce7fa"), Text: s.Hex("#2c4c8c")}
+		return CalloutColors{BG: ui.Hex("#eef3fc"), Border: ui.Hex("#c9d8f3"), Accent: ui.Hex("#547dd0"), IconFill: ui.Hex("#dce7fa"), Text: ui.Hex("#2c4c8c")}
 	}
 }
 
 // ReactionPillColors holds the idle/hover/active colours for annotation reaction pills.
 type ReactionPillColors struct {
-	FG      s.Color
-	BG      s.Color
-	HoverBG s.Color
-	Border  s.Color
+	FG      ui.Color
+	BG      ui.Color
+	HoverBG ui.Color
+	Border  ui.Color
 }
 
 // ReactionPill returns the light/dark colours for a reaction pill.
 func (p Palette) ReactionPill(active bool) ReactionPillColors {
 	if p.Dark {
 		c := ReactionPillColors{
-			FG:      s.Hex("#9ec3ff"),
-			BG:      s.Hex("#212e47"),
-			HoverBG: s.Hex("#2d4673"),
-			Border:  s.Hex("#33486e"),
+			FG:      ui.Hex("#9ec3ff"),
+			BG:      ui.Hex("#212e47"),
+			HoverBG: ui.Hex("#2d4673"),
+			Border:  ui.Hex("#33486e"),
 		}
 		if active {
-			c.BG = s.Hex("#283d63")
-			c.Border = s.Hex("#6f97e6")
+			c.BG = ui.Hex("#283d63")
+			c.Border = ui.Hex("#6f97e6")
 		}
 		if skinActive() {
 			c = ReactionPillColors{
@@ -80,14 +80,14 @@ func (p Palette) ReactionPill(active bool) ReactionPillColors {
 		return c
 	}
 	c := ReactionPillColors{
-		FG:      s.Hex("#1757ac"),
-		BG:      s.Hex("#eaf2fd"),
-		HoverBG: s.Hex("#d4e5fb"),
-		Border:  s.Hex("#cfe0f8"),
+		FG:      ui.Hex("#1757ac"),
+		BG:      ui.Hex("#eaf2fd"),
+		HoverBG: ui.Hex("#d4e5fb"),
+		Border:  ui.Hex("#cfe0f8"),
 	}
 	if active {
-		c.BG = s.Hex("#dceafb")
-		c.Border = s.Hex("#8cb3ec")
+		c.BG = ui.Hex("#dceafb")
+		c.Border = ui.Hex("#8cb3ec")
 	}
 	if skinActive() {
 		c = ReactionPillColors{

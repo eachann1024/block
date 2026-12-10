@@ -19,7 +19,6 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -86,7 +85,6 @@ type pluginHostUI struct {
 	activePanel     *pluginPanelRef
 	lastPanel       *pluginPanelRef
 	panelWidthVal   float32
-	panelScroll     *ui.ScrollState
 	editorHasFocus  bool
 	editorFocusNote string
 	// insertSource maps a note path to the plugin whose editor write is not
@@ -800,14 +798,14 @@ func toastSingleLineText(s string) string {
 	return s
 }
 
-func hasWindowTopRightControls() bool {
+func hasWindowTopRightControls(c *ui.Context) bool {
 	if blockui.WindowControlsDrawn() {
 		return true
 	}
-	return !theme.IsMacOS() && blockui.TitleBar().Right > 0
+	return !theme.IsMacOS() && blockui.TitleBar(c).Right > 0
 }
 
-func (h *pluginHostUI) renderToast(dockID string) {
+func (h *pluginHostUI) renderToast(c *ui.Context, dockID string) {
 	visible := h.visibleToasts()
 	if len(visible) == 0 {
 		return
@@ -815,22 +813,23 @@ func (h *pluginHostUI) renderToast(dockID string) {
 	if dockID == "" {
 		dockID = blockui.CornerDockWindow
 	}
-	blockui.RegisterCornerDockItem(dockID, blockui.CornerDockItem{
+	blockui.RegisterCornerDockItem(c, dockID, blockui.CornerDockItem{
 		Key:   "global-toast-stack",
 		Order: blockui.CornerDockOrderToast,
-		Render: func() {
-			c := ui.Current()
+		Render: func(c *ui.Context) {
 			pal := theme.Ocean()
 			glassShell := theme.GlassShellEnabled()
-			colW := blockui.CornerDockMaxWidth(dockID)
+			colW := blockui.CornerDockMaxWidth(c, dockID)
 			if colW <= 0 {
-				colW, _ = blockui.WindowSize(c)
+				colW, _ = c.Size()
 			}
 			minW, maxW := blockui.ToastWidthBounds(colW)
 
-			stack := ui.Column().Key("global-toast-layer").
-				Style(style.MaxWidth(maxW), style.Gap(theme.Space10), style.Align(style.End)).
-				PassThrough(true)
+			stack := ui.Column(c.Key("global-toast-layer")).
+				MaxWidth(maxW).
+				Gap(theme.Space10).
+				AlignItems(ui.End).
+				PassThrough()
 			stack.Children(func() {
 				for i, toast := range visible {
 					t := toast
@@ -860,13 +859,8 @@ func (h *pluginHostUI) renderToast(dockID string) {
 					isPill := !hasBody && !hasAction && !strings.Contains(t.Message, "\n")
 					inlineAction := false
 					if !hasBody && hasAction {
-						var msgW, btnLabelW float32
-						if lay := ui.ShapeText(msgText, style.Of(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl))), 0); lay != nil {
-							msgW = lay.Width
-						}
-						if lay := ui.ShapeText(actLabel, style.Of(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl))), 0); lay != nil {
-							btnLabelW = lay.Width
-						}
+						msgW, _ := c.MeasureText(0, ui.Span{Text: msgText, Size: theme.FontBody, Weight: theme.WeightControl})
+						btnLabelW, _ := c.MeasureText(0, ui.Span{Text: actLabel, Size: theme.FontSmall, Weight: theme.WeightControl})
 						btnW := btnLabelW + 2*theme.Space12 + 2
 						inlineW := theme.Space12 + theme.ToastBannerIconBox + theme.Space8 +
 							msgW + theme.Space8 +
@@ -879,43 +873,54 @@ func (h *pluginHostUI) renderToast(dockID string) {
 					var card ui.Element
 					cardRadius := theme.RadiusLG
 					if isSingleRow {
-						card = ui.Row().Key(fmt.Sprintf("global-toast-%d", t.ID)).
-							Style(style.MinWidth(minW), style.MaxWidth(maxW), style.MinHeight(theme.ToastBannerPillMinHeight), style.Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12), style.Gap(theme.Space8), style.Align(style.Center), blockui.ToastBannerTransition())
+						card = ui.Row(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
+							MinWidth(minW).
+							MaxWidth(maxW).
+							MinHeight(theme.ToastBannerPillMinHeight).
+							Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
+							Gap(theme.Space8).
+							AlignItems(ui.Center).
+							Transition(blockui.ToastBannerTransition())
 						blockui.FloatingSurface(card, blockui.FloatingPopover)
 						if glassShell {
 							cardRadius = theme.RadiusPill
-							card.Style(style.Radius(cardRadius))
+							card.Radius(cardRadius)
 							if t.Tone == "error" {
-								card.Style(style.BorderWidth(theme.GlassBorderWidth), style.BorderColor(borderCol))
+								card.Border(theme.GlassBorderWidth, borderCol)
 							}
 						} else {
-							card.Style(style.BorderWidth(1), style.BorderColor(borderCol))
+							card.Border(1, borderCol)
 						}
 					} else {
-						card = ui.Column().Key(fmt.Sprintf("global-toast-%d", t.ID)).
-							Style(style.MinWidth(minW), style.MaxWidth(maxW), style.MinHeight(theme.ToastBannerMinHeight), style.Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12), style.Gap(theme.Space6), blockui.ToastBannerTransition())
+						card = ui.Column(c.Key(fmt.Sprintf("global-toast-%d", t.ID))).
+							MinWidth(minW).
+							MaxWidth(maxW).
+							MinHeight(theme.ToastBannerMinHeight).
+							Padding(theme.Space10, theme.Space10, theme.Space10, theme.Space12).
+							Gap(theme.Space6).
+							Transition(blockui.ToastBannerTransition())
 						blockui.FloatingSurface(card, blockui.FloatingPopover)
 						if glassShell {
 							cardRadius = theme.RadiusMenuG
 							if t.Tone == "error" {
-								card.Style(style.BorderWidth(theme.GlassBorderWidth), style.BorderColor(borderCol))
+								card.Border(theme.GlassBorderWidth, borderCol)
 							}
 						} else {
-							card.Style(style.BorderWidth(1), style.BorderColor(borderCol))
+							card.Border(1, borderCol)
 						}
 					}
 
 					if i == 0 {
+						blockui.Probe(card, "global-toast")
 					} else {
+						blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
 					}
-					cardHovered := t.hovered
+					cardHovered := card.Hovered()
 					if t.remaining > 0 {
-						toastID := t.ID
-						card.OnHover(func(in bool) {
-							if _, _, ok := h.setToastHovered(toastID, in); ok {
-								blockui.Invalidate()
-							}
-						})
+						if rem, startedAt, ok := h.setToastHovered(t.ID, cardHovered); ok {
+							t.remaining = rem
+							t.startedAt = startedAt
+						}
 					}
 
 					closeRadius := theme.RadiusSM
@@ -924,22 +929,23 @@ func (h *pluginHostUI) renderToast(dockID string) {
 					}
 
 					renderIcon := func() {
-						iconWrap := ui.Row().Style(style.Width(theme.ToastBannerIconBox), style.Height(theme.ToastBannerIconBox), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
+						iconWrap := ui.Row(c).Size(theme.ToastBannerIconBox, theme.ToastBannerIconBox).
+							AlignItems(ui.Center).Justify(ui.Center).Shrink(0)
 						iconWrap.Children(func() {
 							if t.Icon != nil && len(t.Icon.StrokePaths) > 0 {
 								ic := pal.TintedIconColors(toneCol)
 								ic.Line = pal.Text
-								pluginui.DrawDuoSpec(*t.Icon, theme.ToastBannerIconBox, ic)
+								pluginui.DrawDuoSpec(c, *t.Icon, theme.ToastBannerIconBox, ic)
 							} else {
 								ic := pal.TintedIconColors(toneCol)
-								pluginui.DrawDuoSpec(plugins.ToastToneIconSpec(t.Tone), theme.ToastBannerIconBox, ic)
+								pluginui.DrawDuoSpec(c, plugins.ToastToneIconSpec(t.Tone), theme.ToastBannerIconBox, ic)
 							}
 						})
 					}
 
 					renderAction := func() {
 						noShrink := float32(0)
-						btn := blockui.ActionButtonWithOptions(blockui.ActionButtonOptions{
+						btn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 							ID:          fmt.Sprintf("global-toast-action-%d", t.ID),
 							Label:       actLabel,
 							Style:       blockui.ButtonSecondary,
@@ -949,7 +955,7 @@ func (h *pluginHostUI) renderToast(dockID string) {
 							PaddingX:    theme.Space12,
 							Shrink:      &noShrink,
 						})
-						btn.OnClick(func() {
+						if btn.Clicked() {
 							if taken, ok := h.takeToast(t.ID); ok {
 								if taken.OnAction != nil {
 									taken.OnAction()
@@ -959,11 +965,11 @@ func (h *pluginHostUI) renderToast(dockID string) {
 									}
 								}
 							}
-						})
+						}
 					}
 
 					renderClose := func(alignFirstLine bool) {
-						cls := blockui.IconButton(icons.Close, blockui.IconButtonOptions{
+						cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 							ID:       fmt.Sprintf("global-toast-close-%d", t.ID),
 							Variant:  blockui.IconPlain,
 							Size:     theme.ToastBannerCloseSize,
@@ -972,9 +978,9 @@ func (h *pluginHostUI) renderToast(dockID string) {
 							Label:    theme.Tr("关闭提示", "Dismiss"),
 						})
 						if alignFirstLine {
-							cls.Style(style.Margin(-theme.Space2, 0, 0, 0))
+							cls.Margin(-theme.Space2, 0, 0, 0)
 						}
-						blockui.AttachToastCountdownRing(cls, blockui.ToastCountdownOptions{
+						blockui.AttachToastCountdownRing(c, cls, blockui.ToastCountdownOptions{
 							TotalDuration: t.totalDuration,
 							Remaining:     t.remaining,
 							StartedAt:     t.startedAt,
@@ -982,14 +988,15 @@ func (h *pluginHostUI) renderToast(dockID string) {
 							ToneCol:       toneCol,
 						})
 						if i == 0 {
+							blockui.Probe(cls, "global-toast-close")
 						}
-						cls.OnClick(func() {
+						if cls.Clicked() {
 							h.finishToast(t.ID)
-						})
+						}
 					}
 
 					card.Children(func() {
-						blockui.ToastAmbientFX(blockui.ToastFXOptions{
+						blockui.ToastAmbientFX(c, blockui.ToastFXOptions{
 							Seed:    t.ID,
 							ToneCol: toneCol,
 							IsTop:   i == 0,
@@ -999,11 +1006,14 @@ func (h *pluginHostUI) renderToast(dockID string) {
 
 						if isSingleRow {
 							renderIcon()
-							// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(msgText).
-								Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-
-									theme.WeightControl)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.MaxLines(2))
+							ui.Text(c, msgText).
+								FontSize(theme.FontBody).
+								FixedLineHeight(theme.LineBody).
+								FontWeight(theme.WeightControl).
+								TextColor(pal.Text).
+								Grow(1).
+								MinWidth(0).
+								MaxLines(2)
 							if inlineAction {
 								renderAction()
 							}
@@ -1011,29 +1021,33 @@ func (h *pluginHostUI) renderToast(dockID string) {
 							return
 						}
 
-						ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space10), style.Align(style.Start)).Children(func() {
+						ui.Row(c).FillWidth().Gap(theme.Space10).AlignItems(ui.Start).Children(func() {
 							renderIcon()
-							textGroup := ui.Column().Key(fmt.Sprintf("global-toast-text-%d", t.ID)).
-								Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4))
+							textGroup := ui.Column(c.Key(fmt.Sprintf("global-toast-text-%d", t.ID))).
+								Grow(1).MinWidth(0).Gap(theme.Space4)
 							textGroup.Children(func() {
-								// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Text(msgText).
-									Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-
-										theme.WeightControl)), style.TextColor(pal.Text), style.MinWidth(0), style.MaxLines(2))
+								ui.Text(c, msgText).
+									FontSize(theme.FontBody).
+									FixedLineHeight(theme.LineBody).
+									FontWeight(theme.WeightControl).
+									TextColor(pal.Text).
+									MinWidth(0).
+									MaxLines(2)
 								if hasBody {
-									// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-									ui.Text(t.Body).
-										Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-
-											theme.WeightRegular)), style.TextColor(pal.TextSecondary), style.MinWidth(0), style.MaxLines(4))
+									ui.Text(c, t.Body).
+										FontSize(theme.FontSmall).
+										FixedLineHeight(theme.LineSmall).
+										FontWeight(theme.WeightRegular).
+										TextColor(pal.TextSecondary).
+										MinWidth(0).
+										MaxLines(4)
 								}
 							})
 							renderClose(true)
 						})
 
 						if hasAction {
-							ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.End)).Children(renderAction)
+							ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.End).Children(renderAction)
 						}
 					})
 				}
@@ -1131,7 +1145,7 @@ func (h *pluginHostUI) hasDialog() bool {
 	return ok
 }
 
-func (h *pluginHostUI) renderDialog() {
+func (h *pluginHostUI) renderDialog(c *ui.Context) {
 	h.mu.Lock()
 	ref := h.activeDialog
 	h.mu.Unlock()
@@ -1152,38 +1166,44 @@ func (h *pluginHostUI) renderDialog() {
 	pal := theme.Ocean()
 	open := true
 	id := "plugin-dialog-" + dlg.PluginID + "-" + dlg.ID
-	blockui.Dialog(id, dlg.Title, &open, blockui.ModalLayout{
+	blockui.Dialog(c, id, dlg.Title, &open, blockui.ModalLayout{
 		Width:    float32(dlg.Width),
 		Centered: true,
-		OnClose: func() {
-			h.closeDialogLocal(dlg.PluginID, dlg.ID)
-		},
 	}, func() {
-		ui.Column().Key(id+"-body").Style(style.Width(style.Fill), style.Padding(theme.Space20), style.Gap(theme.Space16), blockui.SurfaceStageTransition()).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space12)).Children(func() {
-				ui.Row().Style(style.MinWidth(0), style.Shrink(1), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+		ui.Column(c.Key(id + "-body")).FillWidth().Padding(theme.Space20).Gap(theme.Space16).
+			Transition(blockui.SurfaceStageTransition()).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space12).Children(func() {
+				ui.Row(c).MinWidth(0).Shrink(1).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if len(dlg.Icon.StrokePaths) > 0 {
-						pluginui.DrawDuoSpec(dlg.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
+						pluginui.DrawDuoSpec(c, dlg.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
-					ui.Text(dlg.Title).
-						Style(style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
-
-							theme.WeightTitle)), style.TextColor(pal.Text), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Text(c, dlg.Title).
+						FontSize(theme.FontTitle).
+						FixedLineHeight(theme.LineTitle).
+						FontWeight(theme.WeightTitle).
+						TextColor(pal.Text).
+						MinWidth(0).
+						Shrink(1).
+						SingleLine().
+						Ellipsis("…")
 				})
-				cls := blockui.IconButton(icons.Close, blockui.IconButtonOptions{
+				cls := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 					ID:      id + "-close",
 					Label:   theme.Tr("关闭", "Close"),
 					Tooltip: theme.Tr("关闭", "Close"),
 				})
-				cls.OnClick(func() {
-					h.closeDialogLocal(dlg.PluginID, dlg.ID)
-				})
+				if cls.Clicked() {
+					open = false
+				}
 			})
 			if h.w.pluginsUI != nil {
-				h.w.pluginsUI.RenderSurface(dlg.PluginID, plugins.DialogSurface(dlg.ID))
+				h.w.pluginsUI.RenderSurface(c, dlg.PluginID, plugins.DialogSurface(dlg.ID))
 			}
 		})
 	})
+	if !open {
+		h.closeDialogLocal(dlg.PluginID, dlg.ID)
+	}
 }
 
 func (h *pluginHostUI) OpenNote(notebookRoot, relPath string, rootInfo os.FileInfo, content []byte, checkValid func() error) error {
@@ -1336,7 +1356,7 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 		h.mu.Unlock()
 		h.w.mu.Lock()
 		virtual := h.w.virtualPreview[activeTab] || h.w.draftTabs[activeTab]
-		syncInline := h.w.win == nil
+		syncInline := h.w.win == nil || blockui.IsProbeEnabled()
 		if !virtual && !syncInline {
 			if h.w.autoSaveTimer != nil {
 				h.w.autoSaveTimer.Stop()

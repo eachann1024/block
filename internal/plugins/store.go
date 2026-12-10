@@ -2377,7 +2377,6 @@ func (s *StoreManager) commitInstallDirLocked(m *Manifest, tmpDir, dstDir, backu
 			return nil, err
 		}
 	}
-	s.clearDevDismissed(m.ID)
 	if wasInstalled {
 		if err := os.RemoveAll(backup); err != nil {
 			return nil, err
@@ -2585,7 +2584,6 @@ func (s *StoreManager) Uninstall(pluginID string, purgeData bool) error {
 	if err := os.RemoveAll(filepath.Join(s.CacheRoot, pluginID+".previous")); err != nil {
 		return err
 	}
-	wasDev := isDevInstalled(filepath.Join(s.AppsRoot, pluginID), pluginID)
 	if err := os.RemoveAll(filepath.Join(s.AppsRoot, pluginID)); err != nil {
 		return err
 	}
@@ -2597,13 +2595,9 @@ func (s *StoreManager) Uninstall(pluginID string, purgeData bool) error {
 			}
 			dir := filepath.Join(s.AppsRoot, e.Name())
 			if isDevInstalled(dir, pluginID) {
-				wasDev = true
 				_ = os.RemoveAll(dir)
 			}
 		}
-	}
-	if wasDev {
-		s.dismissDevSource(pluginID)
 	}
 	s.stateMu.Lock()
 	disabled, _ := s.loadDisabledLocked()

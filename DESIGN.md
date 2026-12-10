@@ -16,7 +16,7 @@ A quiet, compact desktop writing tool: text takes center stage, navigation reced
 
 ## 2. Ocean Paper Semantic Palette (Aligned with `internal/theme/theme.go`)
 
-All Go MyGo components (`internal/theme/theme.go`) must use these semantic tokens exclusively. Hardcoding off-palette hues (such as deep navy fills or oversaturated blue borders) is prohibited:
+All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.go`) must use these semantic tokens exclusively. Hardcoding off-palette hues (such as deep navy fills or oversaturated blue borders) is prohibited:
 
 | Semantic Role | Token | Ocean Light | Ocean Dark | Usage |
 | --- | --- | --- | --- | --- |

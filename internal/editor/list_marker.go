@@ -1,13 +1,13 @@
 package editor
 
 import (
+	"fmt"
 	"math"
 
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -378,7 +378,7 @@ func listGuideX(leftGutter, zoom float32, anc listAncestor) float32 {
 	return float32(math.Round(float64(leftGutter + float32(min(anc.Indent, 12))*editorIndentStep*zoom + anc.Center*zoom)))
 }
 
-func drawListGuides(id model.BlockID, ctx listCtx, leftGutter, zoom, selfStemTop float32, showSelfStem bool) {
+func drawListGuides(c *ui.Context, id model.BlockID, ctx listCtx, leftGutter, zoom, selfStemTop float32, showSelfStem bool) {
 	if len(ctx.Ancestors) == 0 && !(showSelfStem && ctx.HasSelfGuide) {
 		return
 	}
@@ -388,96 +388,110 @@ func drawListGuides(id model.BlockID, ctx listCtx, leftGutter, zoom, selfStemTop
 	pal := theme.Ocean()
 	for i, anc := range ctx.Ancestors {
 		x := listGuideX(leftGutter, zoom, anc)
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(pal.ListGuide) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key(listGuideUIKey{id: id, idx: i}).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
+		g := ui.Box(c.Key(listGuideUIKey{id: id, idx: i})).Absolute().Top(0).Bottom(0).Left(x).Width(1).
+			Background(pal.ListGuide).IgnoreInput(true)
+		if appUi.IsProbeEnabled() {
+			appUi.Probe(g, fmt.Sprintf("list-guide-%d-%d", id, i))
+		}
 	}
 	if showSelfStem && ctx.HasSelfGuide {
 		x := listGuideX(leftGutter, zoom, ctx.SelfGuide)
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(pal.ListGuide) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key(listSelfGuideUIKey{id: id}).Style(style.Position(style.Absolute), style.Top(selfStemTop), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
+		g := ui.Box(c.Key(listSelfGuideUIKey{id: id})).Absolute().Top(selfStemTop).Bottom(0).Left(x).Width(1).
+			Background(pal.ListGuide).IgnoreInput(true)
+		if appUi.IsProbeEnabled() {
+			appUi.Probe(g, fmt.Sprintf("list-stem-%d", id))
+		}
 	}
 }
 
-func (s *Session) renderListMarker(idx int, b *model.Block, ctx listCtx, size, lineH float32, readOnly bool) {
+func (s *Session) renderListMarker(c *ui.Context, idx int, b *model.Block, ctx listCtx, size, lineH float32, readOnly bool) {
 	pal := theme.Ocean()
 	z := s.zoom()
 	depth := len(ctx.Ancestors)
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch b.Kind {
 	case model.BlockBullet:
 		d := float32(5) * z
 		if depth == 0 {
 			d = 6 * z
 		}
-		cell := ui.Row().Key("bullet-cell").Style(style.Height(lineH), style.Padding(0, 11*z-d/2, 0, 0), style.Align(style.Center))
+		cell := ui.Row(c.Key("bullet-cell")).Height(lineH).Padding(0, 11*z-d/2, 0, 0).AlignItems(ui.Center)
 		cell.Children(func() {
-			dotAttrs := []style.Attr{style.Width(d), style.Height(d), style.Radius(d / 2)}
+			dot := ui.Box(c.Key(b.ID)).Size(d, d).Radius(d / 2)
 			switch depth {
 			case 0:
-				dotAttrs = append(dotAttrs, style.Background(pal.Accent))
+				dot.Background(pal.Accent)
 			case 1:
-				dotAttrs = append(dotAttrs, style.Background(pal.ListBullet))
+				dot.Background(pal.ListBullet)
 			default:
-				dotAttrs = append(dotAttrs, style.BorderWidth(max(1, 1.25*z)), style.BorderColor(pal.ListBullet))
+				dot.Border(max(1, 1.25*z), pal.ListBullet)
 			}
-			ui.Box().Key(b.ID).Style(dotAttrs...)
+			if appUi.IsProbeEnabled() {
+				appUi.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
+			}
 		})
 	case model.BlockNumbered:
 		col := pal.TextSecondary
 		if depth == 0 {
 			col = pal.Accent
 		}
-		cell := ui.Row().Key("num-cell").Style(style.Height(lineH), style.Padding(0, 8*z, 0, 0), style.Align(style.Center))
+		cell := ui.Row(c.Key("num-cell")).Height(lineH).Padding(0, 8*z, 0, 0).AlignItems(ui.Center)
 		cell.Children(func() {
-			ui.Text(formatMenuTitle(max(ctx.Number, 1))).Style(style.Font(resolvedCodeFont()), style.FontSize(size*0.84), style.FontWeight(style.Weight(
-				theme.WeightMono)), style.TextColor(col), style.SingleLine(true))
+			txt := ui.Text(c, formatMenuTitle(max(ctx.Number, 1))).Font(resolvedCodeFont()).
+				FontSize(size * 0.84).FontWeight(theme.WeightMono).TextColor(col).SingleLine()
+			if appUi.IsProbeEnabled() {
+				appUi.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
+			}
 		})
 	case model.BlockTodo:
-		s.renderTodoCheckbox(idx, b.Checked, readOnly, lineH)
+		s.renderTodoCheckbox(c, idx, b.Checked, readOnly, lineH)
 	}
 }
 
-func (s *Session) renderTodoCheckbox(idx int, checked, readOnly bool, lineH float32) {
+func (s *Session) renderTodoCheckbox(c *ui.Context, idx int, checked, readOnly bool, lineH float32) {
 	pal := theme.Ocean()
 	z := s.zoom()
 	boxSz := 16 * z
 	id := s.doc.Blocks[idx].ID
 	top := max((lineH-boxSz)*0.5, 0)
-	cbAttrs := []style.Attr{
-		style.Width(boxSz), style.Height(boxSz), style.Margin(top, 0, 0, 4.8*z),
-		style.Align(style.Center), style.Justify(style.Center),
-		style.Radius(theme.RadiusSM * z), style.Cursor(style.CursorPointer),
-	}
-	if !readOnly {
-		if checked {
-			cbAttrs = append(cbAttrs, style.Hover(style.Background(pal.Selected), style.BorderColor(pal.TodoRingHover)))
-		} else {
-			cbAttrs = append(cbAttrs, style.Hover(style.BorderColor(pal.TodoRingHover)))
-		}
-	}
-	cb := ui.ButtonBase().Key(id).Style(cbAttrs...).Disabled(readOnly).
+	cb := ui.ButtonBase(c.Key(id)).Size(boxSz, boxSz).Margin(top, 0, 0, 4.8*z).
+		Center().Radius(theme.RadiusSM * z).Cursor(ui.CursorPointer).Disabled(readOnly).
 		Label(theme.Tr("待办复选框", "Todo checkbox"))
+	hovered := cb.Hovered() && !readOnly
+	pressed := cb.Pressed() && !readOnly
 	bg := pal.TodoBG
 	bd := pal.TodoRing
-	if checked {
+	if checked || hovered {
 		bd = pal.TodoRingHover
 	}
+	if checked && hovered {
+		bg = pal.Selected
+	}
 	appUi.AnimateSurfaceColors(cb, bg, bd, true)
-	appUi.TactileButton(cb, false, false, readOnly)
+	appUi.TactileButton(cb, hovered, pressed, readOnly)
+	targetChk := float32(0)
+	if checked {
+		targetChk = 1
+	}
+	chkP := cb.AnimateTo("todoChk", targetChk, appUi.SpringTactile)
 	cb.Children(func() {
-		if checked {
-			mark := ui.Box().Style(style.Align(style.Center), style.Justify(style.Center))
+		if appUi.IsProbeEnabled() {
+			idLayer := ui.Box(c).Absolute().Left(0).Top(0).Size(boxSz, boxSz).PassThrough()
+			appUi.Probe(idLayer, fmt.Sprintf("todo-checkbox-%d", id))
+		}
+		if chkP > 0.01 {
+			chkScale := 0.55 + 0.45*chkP
+			chkAlpha := min(max(chkP, 0), 1)
+			mark := ui.Box(c).Center().Opacity(chkAlpha)
+			if float32(math.Abs(float64(chkScale-1))) > 0.001 {
+				mark.Scale(chkScale, chkScale)
+			}
 			mark.Children(func() {
-				icons.DrawAnimated(icons.Check, theme.IconMicro*z, pal.MinimalIconColors(pal.Accent), true)
+				icons.DrawAnimated(c, icons.Check, theme.IconMicro*z, pal.MinimalIconColors(pal.Accent), hovered || pressed || checked)
 			})
 		}
 	})
-	if !readOnly {
-		cb.OnClick(func() {
-			s.ToggleTodo(idx)
-			appUi.Invalidate()
-		})
+	appUi.Probe(cb, "todo-checkbox")
+	if cb.Clicked() && !readOnly {
+		s.ToggleTodo(idx)
 	}
 }

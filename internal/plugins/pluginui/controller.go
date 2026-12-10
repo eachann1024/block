@@ -12,7 +12,6 @@ import (
 	bui "block/internal/ui"
 	storedata "block/store"
 	"github.com/egoist/mygo"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,27 +23,25 @@ type AICreatorHooks struct {
 	OpenCreator func(prefillIdea string)
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // Controller bridges Block's Settings UI with the App Store catalog and installed plugin Supervisor.
 type Controller struct {
 	sup         *plugins.Supervisor
 	storeReadme *storeReadmePreview
 	logMedia    *logMediaStore
 
-	mu                       sync.Mutex
-	storeQuery               string
-	storeQuerySig            *ui.Signal[string]
-	storeSource              string
-	storeSort                string
-	storeFilterOpen          bool
-	storeFilterAnchor        ui.Rect
-	storeFilterCursor        int
-	storeDevMenuOpen         bool
-	storeDevMenuAnchor       ui.Rect
-	storeDevMenuCursor       int
-	storeMenuFocusPending    bool
-	storeLinkDialogOpen      bool
-	storeLinkFocusPending    bool
+	mu                     sync.Mutex
+	storeQuery             string
+	storeSource            string
+	storeSort              string
+	storeFilterOpen        bool
+	storeFilterAnchor      ui.Rect
+	storeFilterCursor      int
+	storeDevMenuOpen       bool
+	storeDevMenuAnchor     ui.Rect
+	storeDevMenuCursor     int
+	storeMenuFocusPending  bool
+	storeLinkDialogOpen    bool
+	storeLinkFocusPending  bool
 	storeSearchFocused       bool
 	storePromptCopiedAt      time.Time
 	storeEmptyPromptCopiedAt time.Time
@@ -52,46 +49,42 @@ type Controller struct {
 	storeCreateBtnNarrow     bool
 	storeCreateBtnMinW       float32
 	storeErrorCopiedAt       time.Time
-	storeLocalImportOpen     bool
-	storeDevErrDialogOpen    bool
-	storeDevErrPlugin        plugins.DevPlugin
-	storeDevErrCopiedAt      time.Time
-	storeClipFallbackOpen    bool
-	storeClipFallbackTitle   string
-	storeClipFallbackText    string
-	storeClipRetryAt         time.Time
-	storeCategory            plugins.Category
-	storeBaseSnap            *storeBaseSnapshot
-	storeViewSnap            *storeViewSnapshot
-	storeHeroIndex           int
-	storeHeroDir             int
-	storeHeroLastSwitch      time.Time
-	storeHeroElapsed         time.Duration
-	storeHeroPaused          bool
-	storeHeroHovered         bool
-	storeHeroLive            bool // countdown is advancing right now (not hovered)
-	storeHeroTimerCancel     func()
-	storeFileDragOver        bool
-	storeWasUpdating         map[string]bool
-	storeUpdateDoneAt        map[string]time.Time
-	storeBatchWasUpdating    bool
-	storeBatchDoneAt         time.Time
-	storeArtMu               sync.Mutex
-	storeArt                 map[storeArtKey]*ui.SVG
-	aiHooks                  AICreatorHooks
-	onSuggestPlugin          func(category plugins.Category)
-	onOpenStore              func()
-	isStoreVisibleFn         func() bool
-	nextPromptID             uint64
-	permQueue                []pendingPermissionPrompt
-	manualSpec               string
-	drafts                   map[string]map[string]string
-	draftSigs                map[string]map[string]*ui.Signal[string]
-	lastSynced               map[string]map[string]string
-	secretRevealed           map[string]map[string]bool
-	selectStates             map[string]map[string]*bui.DropdownSelectState
-	treemapStates            map[string]map[string]*bui.TreemapState
-	cardExpanded             map[string]map[string]bool
+	storeLocalImportOpen   bool
+	storeDevErrDialogOpen  bool
+	storeDevErrPlugin      plugins.DevPlugin
+	storeDevErrCopiedAt    time.Time
+	storeClipFallbackOpen  bool
+	storeClipFallbackTitle string
+	storeClipFallbackText  string
+	storeClipRetryAt       time.Time
+	storeCategory          plugins.Category
+	storeBaseSnap          *storeBaseSnapshot
+	storeViewSnap          *storeViewSnapshot
+	storeHeroIndex         int
+	storeHeroDir           int
+	storeHeroLastSwitch    time.Time
+	storeHeroElapsed       time.Duration
+	storeHeroPaused        bool
+	storeHeroLive          bool // countdown is advancing right now (not hovered)
+	storeWasUpdating       map[string]bool
+	storeUpdateDoneAt      map[string]time.Time
+	storeBatchWasUpdating  bool
+	storeBatchDoneAt       time.Time
+	storeArtMu             sync.Mutex
+	storeArt               map[storeArtKey]*ui.SVG
+	aiHooks                AICreatorHooks
+	onSuggestPlugin        func(category plugins.Category)
+	onOpenStore            func()
+	isStoreVisibleFn       func() bool
+	nextPromptID           uint64
+	permQueue              []pendingPermissionPrompt
+	manualSpec             string
+	drafts                 map[string]map[string]string
+	lastSynced             map[string]map[string]string
+	secretRevealed         map[string]map[string]bool
+	selectStates           map[string]map[string]*bui.DropdownSelectState
+	treemapStates          map[string]map[string]*bui.TreemapState
+	cardExpanded           map[string]map[string]bool
 
 	titlebarMenuOpen      bool
 	titlebarMenuTarget    string
@@ -101,17 +94,15 @@ type Controller struct {
 	titlebarErrPluginID   string
 	titlebarErrNotebook   string
 	titlebarErrAnchor     ui.Rect
-	titlebarErrScroll     *ui.ScrollState
-	titlebarErrCopiedAt    time.Time
-	titlebarErrAICopiedAt  time.Time
-	titlebarErrCopyTimer   *time.Timer
-	titlebarErrAICopyTimer *time.Timer
-	activeSettingsTab      string
+	titlebarErrScroll     ui.ScrollState
+	titlebarErrCopiedAt   time.Time
+	titlebarErrAICopiedAt time.Time
+	activeSettingsTab     string
 }
 
 // NewController constructs a PluginSettingsHost controller backed by sup.
 func NewController(sup *plugins.Supervisor) *Controller {
-	if sup != nil {
+	if sup != nil && !bui.IsSmokeActive() {
 		sup.StartCatalogAutoRefresh()
 	}
 	return &Controller{
@@ -120,7 +111,6 @@ func NewController(sup *plugins.Supervisor) *Controller {
 		storeWasUpdating:  make(map[string]bool),
 		storeUpdateDoneAt: make(map[string]time.Time),
 		drafts:            make(map[string]map[string]string),
-		draftSigs:         make(map[string]map[string]*ui.Signal[string]),
 		lastSynced:        make(map[string]map[string]string),
 		secretRevealed:    make(map[string]map[string]bool),
 		selectStates:      make(map[string]map[string]*bui.DropdownSelectState),
@@ -132,38 +122,6 @@ func NewController(sup *plugins.Supervisor) *Controller {
 // Supervisor returns the underlying plugin Supervisor.
 func (c *Controller) Supervisor() *plugins.Supervisor {
 	return c.sup
-}
-
-func (c *Controller) storeQuerySignal(initial string) *ui.Signal[string] {
-	if c.storeQuerySig == nil {
-		c.storeQuerySig = ui.NewSignal(initial)
-	} else if c.storeQuerySig.Peek() != initial {
-		bui.PostSignalSet(ui.Current(), c.storeQuerySig, initial)
-	}
-	return c.storeQuerySig
-}
-
-func (c *Controller) scheduleTitlebarErrCopyRedraw(ai bool) {
-	sup := c.sup
-	if sup == nil {
-		return
-	}
-	c.mu.Lock()
-	var slot **time.Timer
-	if ai {
-		slot = &c.titlebarErrAICopyTimer
-	} else {
-		slot = &c.titlebarErrCopyTimer
-	}
-	if *slot != nil {
-		(*slot).Stop()
-	}
-	*slot = time.AfterFunc(1550*time.Millisecond, func() {
-		if c.titlebarErrOpen {
-			sup.NotifyRedraw()
-		}
-	})
-	c.mu.Unlock()
 }
 
 // OpenStoreSource presents a linked source for review without installing it.
@@ -213,7 +171,7 @@ func (c *Controller) SettingsTabChanged(previous, current string) {
 		c.storeHeroLive = false
 		c.sup.RefreshCatalogAsync()
 		c.sup.RefreshDevPluginsAsync()
-	} else if previous == "" && current != "" {
+	} else if previous == "" && current != "" && !bui.IsSmokeActive() {
 		// The freshness probe may hop to the UI loop; never block the current frame on it.
 		go c.sup.RefreshCatalogIfStaleAsync(2 * time.Minute)
 	}
@@ -309,8 +267,8 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 			TabID:       modals.TabAppStore,
 			Title:       theme.Tr("应用商店", "App Store"),
 			UpdateCount: len(updatableStoreEntries(c)),
-			DrawIcon: func(size float32, colors theme.IconColors, active bool) {
-				DrawDuoSpecAnimated(storeSpec, size, colors, active)
+			DrawIcon: func(ctx *ui.Context, size float32, colors theme.IconColors, active bool) {
+				DrawDuoSpecAnimated(ctx, storeSpec, size, colors, active)
 			},
 		},
 	}
@@ -340,13 +298,12 @@ func (c *Controller) NavEntries() []modals.PluginNavEntry {
 			StatusDot:     app.Enabled,
 			HasError:      hasErr,
 			DisabledLabel: disabledLabel,
-			DrawIcon: func(size float32, colors theme.IconColors, active bool) {
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if svg := c.pluginIconArt(app.Manifest); svg != nil {
-					ui.Image(svg.WithDark(theme.IsDark())).Style(s.Width(size), s.Height(size), s.NoShrink(true))
+			DrawIcon: func(ctx *ui.Context, size float32, colors theme.IconColors, active bool) {
+				if svg := c.pluginIconArt(ctx, app.Manifest); svg != nil {
+					ui.Image(ctx, svg.WithDark(theme.IsDark())).Size(size, size).Shrink(0)
 					return
 				}
-				DrawDuoSpecAnimated(app.Manifest.Icon, size, colors, active)
+				DrawDuoSpecAnimated(ctx, app.Manifest.Icon, size, colors, active)
 			},
 		})
 	}
@@ -395,33 +352,33 @@ func (c *Controller) TabIsBeta(tab string) bool {
 
 // RenderHeaderExtras renders the trailing controls in the Settings body header
 // for App Store listing (search/source/sort) or standalone Settings fallback.
-func (c *Controller) RenderHeaderExtras(tab string, onSelectTab func(nextTab string)) {
+func (c *Controller) RenderHeaderExtras(ctx *ui.Context, tab string, onSelectTab func(nextTab string)) {
 	if c.sup == nil {
 		return
 	}
 	if modals.IsStoreTab(tab) {
 		if c.storeDetailOpen() {
-			renderStoreDetailBack(c)
+			renderStoreDetailBack(ctx, c)
 		} else {
-			renderStoreHeaderExtras(c, false)
+			renderStoreHeaderExtras(ctx, c)
 		}
 		return
 	}
 	c.closeStoreReadme()
-	c.RenderTitlebarTrailing(tab, onSelectTab)
+	c.RenderTitlebarTrailing(ctx, tab, onSelectTab)
 }
 
 // RenderTabBody renders the main body of the App Store or an installed plugin Settings page.
-func (c *Controller) RenderTabBody(tab string, onSelectTab func(nextTab string)) {
+func (c *Controller) RenderTabBody(ctx *ui.Context, tab string, onSelectTab func(nextTab string)) {
 	if c.sup == nil {
 		return
 	}
 	if modals.IsStoreTab(tab) {
 		if c.storeDetailOpen() {
-			renderStoreDetail(c, onSelectTab)
+			renderStoreDetail(ctx, c, onSelectTab)
 			return
 		}
-		renderStoreBody(c, onSelectTab)
+		renderStoreBody(ctx, c, onSelectTab)
 		return
 	}
 	c.closeStoreReadme()
@@ -430,22 +387,18 @@ func (c *Controller) RenderTabBody(tab string, onSelectTab func(nextTab string))
 		return
 	}
 	inst, isInstalled := c.sup.GetInstalled(pluginID)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !isInstalled {
 		pal := theme.Ocean()
-		ui.Column().Key("plugin-not-installed-"+pluginID).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
-			bui.SettingsSection(func() {
-				bui.SettingsRowFrame(ui.Row()).Style(s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(theme.Tr("该插件尚未安装", "This plugin is not installed")).
-						Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary))
-					pkgIc := icons.Package
-					btn := bui.ActionButton("plugin-go-store-"+pluginID, theme.Tr("前往应用商店", "Go to App Store"), &pkgIc, bui.ButtonSecondary, false)
-					btn.OnClick(func() {
-						if onSelectTab != nil {
-							onSelectTab(modals.TabAppStore)
-						}
-					})
-				})
+		ctx.Key("plugin-not-installed-" + pluginID)
+		bui.SettingsSection(ctx, func() {
+			bui.SettingsRowFrame(ui.Row(ctx)).Justify(ui.SpaceBetween).Children(func() {
+				ui.Text(ctx, theme.Tr("该插件尚未安装", "This plugin is not installed")).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+				pkgIc := icons.Package
+				btn := bui.ActionButton(ctx, "plugin-go-store-"+pluginID, theme.Tr("前往应用商店", "Go to App Store"), &pkgIc, bui.ButtonSecondary, false)
+				if btn.Clicked() && onSelectTab != nil {
+					onSelectTab(modals.TabAppStore)
+				}
 			})
 		})
 		return
@@ -457,11 +410,11 @@ func (c *Controller) RenderTabBody(tab string, onSelectTab func(nextTab string))
 			onSelectTab(modals.TabAppStore)
 			return
 		}
-		renderPluginDormantOverview(c, inst, onSelectTab)
+		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 		return
 	}
 	if !inst.Enabled {
-		renderPluginDormantOverview(c, inst, onSelectTab)
+		renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 		return
 	}
 
@@ -471,20 +424,20 @@ func (c *Controller) RenderTabBody(tab string, onSelectTab func(nextTab string))
 	if theme.GlassShellEnabled() {
 		tabGap = theme.Space20
 	}
-	ui.Column().Key("plugin-tab-body-"+pluginID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(tabGap)).Children(func() {
+	ui.Column(ctx.Key("plugin-tab-body-" + pluginID)).FillWidth().MinWidth(0).Gap(tabGap).Children(func() {
 		if vs.Page == nil {
-			renderPluginDormantOverview(c, inst, onSelectTab)
+			renderPluginDormantOverview(ctx, c, inst, onSelectTab)
 			return
 		}
 		if delisted {
-			renderPluginDelistedBanner(c, inst, onSelectTab)
+			renderPluginDelistedBanner(ctx, c, inst, onSelectTab)
 		}
 
 		if vs.Page.RefreshIntervalMs > 0 {
 			c.sup.ScheduleLiveRefresh(pluginID, vs.Page.RefreshIntervalMs)
 		}
 		renderPageCards(
-
+			ctx,
 			pluginID,
 			vs.Page,
 			vs.Values,
@@ -500,7 +453,7 @@ func (c *Controller) RenderTabBody(tab string, onSelectTab func(nextTab string))
 	})
 }
 
-func renderPluginDelistedBanner(ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
+func renderPluginDelistedBanner(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
 	pal := theme.Ocean()
 	pluginID := inst.Manifest.ID
 	uninstBusy := ctrl.sup.IsPluginUninstalling(pluginID)
@@ -508,27 +461,25 @@ func renderPluginDelistedBanner(ctrl *Controller, inst plugins.InstalledApp, onS
 	if theme.GlassShellEnabled() {
 		bannerRadius = theme.RadiusMenuG
 	}
-	// TODO(mygo 1.0): .Background(pal.WarningSurface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(pal.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Key("plugin-delisted-banner-"+pluginID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.CardPadY, theme.CardPadX), s.Gap(theme.Space12), s.Align(s.Center), s.Radius(bannerRadius), s.Background(pal.WarningSurface), s.BorderWidth(1), s.BorderColor(pal.Warning)).Children(func() {
-		// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Width(theme.HeightLarge), s.Height(theme.HeightLarge), s.NoShrink(true), s.Radius(theme.RadiusLG), s.Background(pal.Card), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			icons.Draw(icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
+	ui.Row(ctx.Key("plugin-delisted-banner-"+pluginID)).FillWidth().MinWidth(0).
+		Padding(theme.CardPadY, theme.CardPadX).Gap(theme.Space12).AlignItems(ui.Center).
+		Radius(bannerRadius).Background(pal.WarningSurface).Border(1, pal.Warning).Children(func() {
+		ui.Box(ctx).Width(theme.HeightLarge).Height(theme.HeightLarge).Shrink(0).
+			Radius(theme.RadiusLG).Background(pal.Card).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+			icons.Draw(ctx, icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
 		})
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(theme.Tr("该插件已下架", "This plugin has been delisted")).
-				Style(s.FontSize(theme.FontTitle), s.FixedLineHeight(theme.LineTitle), s.FontWeight(s.Weight(
-					theme.WeightTitle)), s.TextColor(pal.Text), s.SingleLine(true), s.Ellipsis("…"))
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(theme.Tr("商店不再提供此插件的更新与支持，建议卸载", "No longer available or maintained in the App Store. Uninstalling is recommended.")).
-				Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary))
+		ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+			ui.Text(ctx, theme.Tr("该插件已下架", "This plugin has been delisted")).
+				FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
+			ui.Text(ctx, theme.Tr("商店不再提供此插件的更新与支持，建议卸载", "No longer available or maintained in the App Store. Uninstalling is recommended.")).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 		})
 		label := theme.Tr("卸载", "Uninstall")
 		if uninstBusy {
 			label = theme.Tr("卸载中…", "Uninstalling…")
 		}
-		btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+		btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 			ID:       "plugin-delisted-uninstall-" + pluginID,
 			Label:    label,
 			Style:    bui.ButtonDanger,
@@ -536,15 +487,13 @@ func renderPluginDelistedBanner(ctrl *Controller, inst plugins.InstalledApp, onS
 			Loading:  uninstBusy,
 			Height:   theme.HeightControl,
 		})
-		btn.OnClick(func() {
-			if !uninstBusy {
-				ctrl.uninstallPlugin(pluginID, func() {
-					if onSelectTab != nil {
-						onSelectTab(modals.TabAppStore)
-					}
-				})
-			}
-		})
+		if btn.Clicked() && !uninstBusy {
+			ctrl.uninstallPlugin(pluginID, func() {
+				if onSelectTab != nil {
+					onSelectTab(modals.TabAppStore)
+				}
+			})
+		}
 	})
 }
 
@@ -552,12 +501,12 @@ func pluginUpdateRequiredLabel() string {
 	return theme.Tr("需要更新", "Update required")
 }
 
-func renderPluginUpdateRequired() {
-	// TODO(mygo 1.0): .TextColor(theme.Ocean().Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Text(pluginUpdateRequiredLabel()).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(theme.Ocean().Warning), s.SingleLine(true), s.NoShrink(true))
+func renderPluginUpdateRequired(ctx *ui.Context) {
+	ui.Text(ctx, pluginUpdateRequiredLabel()).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+		TextColor(theme.Ocean().Warning).SingleLine().Shrink(0)
 }
 
-func renderPluginDormantOverview(ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
+func renderPluginDormantOverview(ctx *ui.Context, ctrl *Controller, inst plugins.InstalledApp, onSelectTab func(nextTab string)) {
 	pal := theme.Ocean()
 	locale := ctrl.sup.Locale()
 	summary := strings.TrimSpace(inst.Manifest.Summary.Resolve(locale))
@@ -578,9 +527,10 @@ func renderPluginDormantOverview(ctrl *Controller, inst plugins.InstalledApp, on
 	}
 	version := strings.TrimSpace(inst.Manifest.Version)
 
-	ui.Column().Key("plugin-dormant-wrap-"+inst.Manifest.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.SettingsSectionGap), bui.SurfaceStageTransition()).Children(func() {
+	ui.Column(ctx.Key("plugin-dormant-wrap-" + inst.Manifest.ID)).FillWidth().MinWidth(0).
+		Gap(theme.SettingsSectionGap).Transition(bui.SurfaceStageTransition()).Children(func() {
 		if storedata.Blocklisted(inst.Manifest.ID, inst.Manifest.Repo) {
-			renderPluginDelistedBanner(ctrl, inst, onSelectTab)
+			renderPluginDelistedBanner(ctx, ctrl, inst, onSelectTab)
 		}
 		if !inst.Enabled {
 			appName := strings.TrimSpace(inst.Manifest.Name.Resolve(locale))
@@ -595,68 +545,63 @@ func renderPluginDormantOverview(ctrl *Controller, inst plugins.InstalledApp, on
 			if theme.GlassShellEnabled() {
 				bannerRadius = theme.RadiusMenuG
 			}
-			// TODO(mygo 1.0): .Background(pal.WarningSurface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Border(pal.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Row().Key("plugin-disabled-banner-"+inst.Manifest.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.CardPadY, theme.CardPadX), s.Gap(theme.Space12), s.Align(s.Center), s.Radius(bannerRadius), s.Background(pal.WarningSurface), s.BorderWidth(1), s.BorderColor(pal.Warning)).Children(func() {
-				// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Width(theme.HeightLarge), s.Height(theme.HeightLarge), s.NoShrink(true), s.Radius(theme.RadiusLG), s.Background(pal.Card), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-					icons.Draw(icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
+			ui.Row(ctx.Key("plugin-disabled-banner-"+inst.Manifest.ID)).FillWidth().MinWidth(0).
+				Padding(theme.CardPadY, theme.CardPadX).Gap(theme.Space12).AlignItems(ui.Center).
+				Radius(bannerRadius).Background(pal.WarningSurface).Border(1, pal.Warning).Children(func() {
+				ui.Box(ctx).Width(theme.HeightLarge).Height(theme.HeightLarge).Shrink(0).
+					Radius(theme.RadiusLG).Background(pal.Card).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+					icons.Draw(ctx, icons.PauseCircle, theme.IconRow, pal.TintedIconColors(pal.Warning))
 				})
-				ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(bannerTitle).Style(s.FontSize(theme.FontTitle), s.FixedLineHeight(theme.LineTitle), s.FontWeight(s.Weight(
-						theme.WeightTitle)), s.TextColor(pal.Text), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+					ui.Text(ctx, bannerTitle).FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
+						FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine().Ellipsis("…")
 					if !inst.NeedsUpdate {
-						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(theme.Tr("启用后即可使用插件功能与设置项", "Enable to use this plugin's features and settings")).
-							Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary))
+						ui.Text(ctx, theme.Tr("启用后即可使用插件功能与设置项", "Enable to use this plugin's features and settings")).
+							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 					}
 				})
 				if inst.NeedsUpdate {
 					entry := ctrl.findCatalogEntry(inst.Manifest.ID)
 					if entry != nil && storeEntryHasUpdate(*entry, inst) {
 						_, installingID, _, _ := ctrl.sup.StoreStatus()
-						renderStoreCardAction(ctrl, storeCard{entry: *entry, installed: inst, isInstalled: true},
+						renderStoreCardAction(ctx, ctrl, storeCard{entry: *entry, installed: inst, isInstalled: true},
 							ctrl.sup.IsInstalling(entry.ID), false, installingID, nil)
 					}
 					return
 				}
-				enableBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
+				enableBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
 					ID:     "plugin-dormant-enable-" + inst.Manifest.ID,
 					Label:  theme.Tr("立即启用", "Enable"),
 					Style:  bui.ButtonPrimary,
 					Height: theme.HeightControl,
 				})
-				enableBtn.OnClick(func() {
+				if enableBtn.Clicked() {
 					ctrl.sup.SetPluginEnabled(inst.Manifest.ID, true)
-				})
+				}
 			})
 		}
 
-		dormantCard := ui.Column().Key("plugin-dormant-"+inst.Manifest.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12))
+		dormantCard := ui.Column(ctx.Key("plugin-dormant-" + inst.Manifest.ID)).FillWidth().MinWidth(0).Gap(theme.Space12)
 		if theme.GlassShellEnabled() {
-			dormantCard.Style(s.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX))
+			dormantCard.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
 			bui.GroupCardSurface(dormantCard)
 		} else {
-			dormantCard.Style(s.Padding(theme.CardPadY, theme.CardPadX), s.Radius(theme.RadiusXL), s.Background(pal.Card), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+			dormantCard.Padding(theme.CardPadY, theme.CardPadX).
+				Radius(theme.RadiusXL).Background(pal.Card).Border(1, pal.Hairline)
 		}
 		dormantCard.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if summary != "" {
-				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(summary).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineTitle), s.TextColor(pal.Text))
-				// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.Hairline))
+				ui.Text(ctx, summary).FontSize(theme.FontBody).FixedLineHeight(theme.LineTitle).TextColor(pal.Text)
+				ui.Box(ctx).FillWidth().Height(1).Background(pal.Hairline)
 			}
 			metaRow := func(k, v string, truncateMiddle bool) {
 				if strings.TrimSpace(v) == "" {
 					return
 				}
-				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space16), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(k).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.NoShrink(true))
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					val := ui.Text(v).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary), s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space16).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+					ui.Text(ctx, k).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).Shrink(0)
+					val := ui.Text(ctx, v).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).
+						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 					if truncateMiddle {
 						val.TruncateMiddle()
 					}
@@ -915,27 +860,6 @@ func (c *Controller) inputBindingsForSurface(pluginID string, surface plugins.Su
 				return fallback
 			}
 			return pDrafts[controlID]
-		},
-		DraftSignal: func(controlID, draft string) *ui.Signal[string] {
-			c.mu.Lock()
-			if c.draftSigs == nil {
-				c.draftSigs = make(map[string]map[string]*ui.Signal[string])
-			}
-			pSigs := c.draftSigs[stateKey]
-			if pSigs == nil {
-				pSigs = make(map[string]*ui.Signal[string])
-				c.draftSigs[stateKey] = pSigs
-			}
-			sig := pSigs[controlID]
-			if sig == nil {
-				sig = ui.NewSignal(draft)
-				pSigs[controlID] = sig
-			}
-			c.mu.Unlock()
-			if sig.Peek() != draft {
-				bui.PostSignalSet(ui.Current(), sig, draft)
-			}
-			return sig
 		},
 		OnDraftChanged: func(controlID, next string) {
 			c.mu.Lock()

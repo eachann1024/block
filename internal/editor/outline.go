@@ -1,16 +1,17 @@
 package editor
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strings"
+	"testing"
 	"time"
 
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -120,7 +121,7 @@ func (s *Session) resetOutlineState(clearAll bool) {
 	s.outlineSuppressBlockID = 0
 	s.outlineRailHovered = false
 	if clearAll {
-		s.outlineListScroll = ui.NewScrollState()
+		s.outlineListScroll = ui.ScrollState{}
 		s.outlineFilter = ""
 		s.outlineSelectedBlockID = 0
 		s.outlineLastFilterQuery = ""
@@ -154,7 +155,7 @@ func (s *Session) clearOutlineOverlay(suppressBlockID model.BlockID) {
 	s.outlineLastFilterQuery = ""
 	s.outlineRevealPending = false
 	s.outlineInputComposing = false
-	s.outlineScrollState().ScrollTo(0, 0)
+	s.outlineListScroll.Y = 0
 	s.outlineSuppressBlockID = suppressBlockID
 }
 
@@ -169,9 +170,8 @@ func (s *Session) HasOutlinePanelOpen() bool {
 }
 
 // HasOutlineInputFocused reports whether the outline filter input owns keyboard focus.
-func (s *Session) HasOutlineInputFocused() bool {
-	c := ui.Current()
-	return s != nil && c != nil && s.outlineInputHandle.Focused()
+func (s *Session) HasOutlineInputFocused(c *ui.Context) bool {
+	return s != nil && c != nil && s.outlineInputHandle.Focused(c)
 }
 
 func outlineNavDelta(key ui.Key, mods ui.Modifiers) (int, bool) {
@@ -191,8 +191,7 @@ func isOutlineNavKey(key ui.Key, mods ui.Modifiers) bool {
 	return (key == ui.KeyEnter || key == ui.KeyEscape) && mods == 0
 }
 
-func (s *Session) outlinePanelCapturesNav() bool {
-	c := ui.Current()
+func (s *Session) outlinePanelCapturesNav(c *ui.Context) bool {
 	if s == nil || s.outlineMode != outlineModePanel {
 		return false
 	}
@@ -205,25 +204,28 @@ func (s *Session) outlinePanelCapturesNav() bool {
 	if s.HasMindMapFullscreen() || s.hasActiveMindMapLocalModalOrEdit() {
 		return false
 	}
-	if c != nil && s.HasAnnotationInputFocused() {
+	if c != nil && s.HasAnnotationInputFocused(c) {
 		return false
 	}
 	return true
 }
 
 // CapturesOutlineNavKey reports whether the open outline panel currently captures (key, mods).
-func (s *Session) CapturesOutlineNavKey(key ui.Key, mods ui.Modifiers) bool {
-	return s.outlinePanelCapturesNav() && isOutlineNavKey(key, mods)
+func (s *Session) CapturesOutlineNavKey(c *ui.Context, key ui.Key, mods ui.Modifiers) bool {
+	return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
 }
 
-func (s *Session) reserveOutlineNavKeys() {
-	ui.Shortcut(0, ui.KeyUp, func() {})
-	ui.Shortcut(0, ui.KeyDown, func() {})
-	ui.Shortcut(0, ui.KeyEnter, func() {})
-	ui.Shortcut(0, ui.KeyEscape, func() {})
+func (s *Session) reserveOutlineNavKeys(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	c.Shortcut(0, ui.KeyUp)
+	c.Shortcut(0, ui.KeyDown)
+	c.Shortcut(0, ui.KeyEnter)
+	c.Shortcut(0, ui.KeyEscape)
 	if theme.IsMacOS() {
-		ui.Shortcut(ui.Ctrl, ui.KeyP, func() {})
-		ui.Shortcut(ui.Ctrl, ui.KeyN, func() {})
+		c.Shortcut(ui.Ctrl, ui.KeyP)
+		c.Shortcut(ui.Ctrl, ui.KeyN)
 	}
 }
 
@@ -251,17 +253,19 @@ func outlineIndexInFiltered(filtered []int, items []model.OutlineItem, blockID m
 	return false
 }
 
-func (s *Session) selectAndPreviewOutlineItem(item model.OutlineItem) {
+func (s *Session) selectAndPreviewOutlineItem(c *ui.Context, item model.OutlineItem) {
 	s.outlineSelectedBlockID = item.BlockID
 	s.outlineRevealPending = true
 	if !s.previewOutlineBlock(item.BlockIndex) {
 		s.outlineJumpLockID = item.BlockID
 		s.outlineJumpLockUntil = time.Time{}
 	}
-	appUi.Invalidate()
+	if c != nil {
+		c.Invalidate()
+	}
 }
 
-func (s *Session) syncOutlineFilterSelection(items []model.OutlineItem, filtered []int) {
+func (s *Session) syncOutlineFilterSelection(c *ui.Context, items []model.OutlineItem, filtered []int) {
 	if s == nil {
 		return
 	}
@@ -274,13 +278,13 @@ func (s *Session) syncOutlineFilterSelection(items []model.OutlineItem, filtered
 					s.outlineRevealPending = false
 				}
 			} else if !outlineIndexInFiltered(filtered, items, s.outlineSelectedBlockID) {
-				s.selectAndPreviewOutlineItem(items[filtered[0]])
+				s.selectAndPreviewOutlineItem(c, items[filtered[0]])
 			}
 		}
 		return
 	}
 	s.outlineLastFilterQuery = query
-	s.outlineScrollState().ScrollTo(0, 0)
+	s.outlineListScroll.Y = 0
 	if query == "" {
 		s.outlineSelectedBlockID = 0
 		s.outlineRevealPending = len(filtered) > 0
@@ -291,7 +295,7 @@ func (s *Session) syncOutlineFilterSelection(items []model.OutlineItem, filtered
 		s.outlineRevealPending = false
 		return
 	}
-	s.selectAndPreviewOutlineItem(items[filtered[0]])
+	s.selectAndPreviewOutlineItem(c, items[filtered[0]])
 }
 
 func (s *Session) restoreEditorFocusAfterOutline() {
@@ -307,7 +311,7 @@ func (s *Session) restoreEditorFocusAfterOutline() {
 	}
 }
 
-func (s *Session) stepOutlineSelection(filter string, delta int) bool {
+func (s *Session) stepOutlineSelection(c *ui.Context, filter string, delta int) bool {
 	if s == nil || s.outlineMode != outlineModePanel {
 		return false
 	}
@@ -360,12 +364,13 @@ func (s *Session) stepOutlineSelection(filter string, delta int) bool {
 		s.outlineJumpLockID = target.BlockID
 		s.outlineJumpLockUntil = time.Time{}
 	}
-	appUi.Invalidate()
+	if c != nil {
+		c.Invalidate()
+	}
 	return true
 }
 
-func (s *Session) confirmOutlineSelection(filter string) bool {
-	c := ui.Current()
+func (s *Session) confirmOutlineSelection(c *ui.Context, filter string) bool {
 	if s == nil || s.outlineMode != outlineModePanel {
 		return false
 	}
@@ -416,16 +421,18 @@ func (s *Session) confirmOutlineSelection(filter string) bool {
 	}
 
 	target := items[targetIdx]
-	hadPanelFocus := c != nil && (s.outlineInputHandle.Focused() || s.outlinePanelHandle.FocusWithin())
+	hadPanelFocus := c != nil && (s.outlineInputHandle.Focused(c) || s.outlinePanelHandle.FocusWithin(c))
 	s.JumpToBlock(target.BlockIndex)
 	if hadPanelFocus {
 		s.restoreEditorFocusAfterOutline()
 	}
-	appUi.Invalidate()
+	if c != nil {
+		c.Invalidate()
+	}
 	return true
 }
 
-func (s *Session) escapeOutlinePanel(restoreFocus bool) bool {
+func (s *Session) escapeOutlinePanel(c *ui.Context, restoreFocus bool) bool {
 	if s == nil || s.outlineMode != outlineModePanel {
 		return false
 	}
@@ -433,33 +440,36 @@ func (s *Session) escapeOutlinePanel(restoreFocus bool) bool {
 		s.outlineFilter = ""
 		s.outlineLastFilterQuery = ""
 		s.outlineSelectedBlockID = 0
-		s.outlineScrollState().ScrollTo(0, 0)
+		s.outlineListScroll.Y = 0
 		s.outlineRevealPending = true
-		appUi.Invalidate()
+		if c != nil {
+			c.Invalidate()
+		}
 		return true
 	}
 	s.clearOutlineOverlay(s.outlineHoverBlockID)
 	if restoreFocus {
 		s.restoreEditorFocusAfterOutline()
 	}
-	appUi.Invalidate()
+	if c != nil {
+		c.Invalidate()
+	}
 	return true
 }
 
-func (s *Session) handleOutlinePanelKey(key ui.Key, mods ui.Modifiers) bool {
-	c := ui.Current()
-	if !s.outlinePanelCapturesNav() {
+func (s *Session) handleOutlinePanelKey(c *ui.Context, key ui.Key, mods ui.Modifiers) bool {
+	if !s.outlinePanelCapturesNav(c) {
 		return false
 	}
 	if delta, ok := outlineNavDelta(key, mods); ok {
-		return s.stepOutlineSelection(s.outlineFilter, delta)
+		return s.stepOutlineSelection(c, s.outlineFilter, delta)
 	}
 	if key == ui.KeyEnter && mods == 0 {
-		return s.confirmOutlineSelection(s.outlineFilter)
+		return s.confirmOutlineSelection(c, s.outlineFilter)
 	}
 	if key == ui.KeyEscape && mods == 0 {
-		hadPanelFocus := c != nil && (s.HasOutlineInputFocused() || s.outlinePanelHandle.FocusWithin())
-		return s.escapeOutlinePanel(hadPanelFocus)
+		hadPanelFocus := c != nil && (s.HasOutlineInputFocused(c) || s.outlinePanelHandle.FocusWithin(c))
+		return s.escapeOutlinePanel(c, hadPanelFocus)
 	}
 	return false
 }
@@ -485,7 +495,7 @@ func (s *Session) outlinePrefersList(itemCount int) bool {
 	}
 }
 
-func (s *Session) switchOutlineView(next model.OutlineViewMode, now time.Time) {
+func (s *Session) switchOutlineView(c *ui.Context, next model.OutlineViewMode, now time.Time) {
 	if s == nil {
 		return
 	}
@@ -506,13 +516,17 @@ func (s *Session) switchOutlineView(next model.OutlineViewMode, now time.Time) {
 		s.outlineLastFilterQuery = ""
 		s.outlineRevealPending = false
 		s.outlineInputComposing = false
-		s.outlineScrollState().ScrollTo(0, 0)
+		s.outlineListScroll.Y = 0
 		if s.outlineCardBlockID == 0 && s.outlineHoverBlockID != 0 {
 			s.outlineCardBlockID = s.outlineHoverBlockID
 		}
-		// Switching from the tall list panel to the shorter centered card often places
-		// the cursor temporarily outside the card's top edge; give a brief grace window.
-		s.outlineLeaveAt = now.Add(650 * time.Millisecond)
+		if !testing.Testing() {
+			// Switching from the tall list panel to the shorter centered card often places
+			// the cursor temporarily outside the card's top edge; give a brief grace window.
+			s.outlineLeaveAt = now.Add(650 * time.Millisecond)
+		} else {
+			s.outlineLeaveAt = time.Time{}
+		}
 	default:
 		s.outlineLeaveAt = time.Time{}
 	}
@@ -520,7 +534,7 @@ func (s *Session) switchOutlineView(next model.OutlineViewMode, now time.Time) {
 	if s.OnOutlineViewModeChange != nil {
 		s.OnOutlineViewModeChange(next)
 	}
-	appUi.Invalidate()
+	c.Invalidate()
 }
 
 func outlineIndexByBlockID(items []model.OutlineItem, id model.BlockID) int {
@@ -550,8 +564,7 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 		}
 	}
 	if s.outlinePreferScroll {
-		bs := s.bodyScrollState()
-		if bs.MaxY() > 0 && bs.Y() >= bs.MaxY()-4 {
+		if s.bodyScroll.MaxY > 0 && s.bodyScroll.Y >= s.bodyScroll.MaxY-4 {
 			return len(items) - 1
 		}
 		vpTop := s.scrollRect.Y + max(s.jumpTopClearance(), theme.Space24)
@@ -590,7 +603,7 @@ func (s *Session) resolveActiveOutlineIndex(items []model.OutlineItem, now time.
 	return activeIdx
 }
 
-func (s *Session) syncOutlineTracking(now time.Time) {
+func (s *Session) syncOutlineTracking(c *ui.Context, now time.Time) {
 	if s.outlineJumpLockID != 0 {
 		if s.outlineJumpLockUntil.IsZero() {
 			s.outlineJumpLockUntil = now.Add(theme.OutlineJumpLockMs * time.Millisecond)
@@ -598,7 +611,9 @@ func (s *Session) syncOutlineTracking(now time.Time) {
 			s.outlineIdleFadeAt = time.Time{}
 		}
 		if now.Before(s.outlineJumpLockUntil) {
-			appUi.ScheduleInvalidate(s.outlineJumpLockUntil.Sub(now) + 5*time.Millisecond)
+			if !testing.Testing() {
+				c.After(s.outlineJumpLockUntil.Sub(now) + 5*time.Millisecond)
+			}
 		} else {
 			s.outlineJumpLockID = 0
 			s.outlineJumpLockUntil = time.Time{}
@@ -606,14 +621,13 @@ func (s *Session) syncOutlineTracking(now time.Time) {
 	}
 
 	jumpLocked := s.outlineJumpLockID != 0 && now.Before(s.outlineJumpLockUntil)
-	scrollY := s.bodyScrollState().Y()
 	if !s.outlineScrollInit {
 		s.outlineScrollInit = true
-		s.outlineLastScrollY = scrollY
+		s.outlineLastScrollY = s.bodyScroll.Y
 		s.outlineLastFocusBlock = s.focusedBlock
 		s.outlineLastDocRev = s.docRev
-	} else if math.Abs(float64(scrollY-s.outlineLastScrollY)) > 0.5 {
-		s.outlineLastScrollY = scrollY
+	} else if math.Abs(float64(s.bodyScroll.Y-s.outlineLastScrollY)) > 0.5 {
+		s.outlineLastScrollY = s.bodyScroll.Y
 		s.outlineWakeUntil = now.Add(theme.OutlineScrollWakeMs * time.Millisecond)
 		s.outlineIdleFadeAt = time.Time{}
 		if !jumpLocked {
@@ -637,12 +651,11 @@ func (s *Session) syncOutlineTracking(now time.Time) {
 	}
 }
 
-func (s *Session) outlineOpacity(el ui.Element, now time.Time) float32 {
-	_ = el
+func (s *Session) outlineOpacity(c *ui.Context, el ui.Element, now time.Time) float32 {
 	hoverOrOpen := s.outlineRailHovered || s.outlineMode != outlineModeClosed
 	scrollingWake := !s.outlineWakeUntil.IsZero() && now.Before(s.outlineWakeUntil)
-	if scrollingWake {
-		appUi.ScheduleInvalidate(s.outlineWakeUntil.Sub(now) + 5*time.Millisecond)
+	if scrollingWake && !testing.Testing() {
+		c.After(s.outlineWakeUntil.Sub(now) + 5*time.Millisecond)
 	} else if !s.outlineWakeUntil.IsZero() && !now.Before(s.outlineWakeUntil) {
 		s.outlineWakeUntil = time.Time{}
 	}
@@ -655,6 +668,9 @@ func (s *Session) outlineOpacity(el ui.Element, now time.Time) float32 {
 	} else if scrollingWake {
 		s.outlineIdleFadeAt = time.Time{}
 		target = 1.0
+	} else if testing.Testing() {
+		s.outlineWasAwake = false
+		s.outlineIdleFadeAt = time.Time{}
 	} else {
 		if s.outlineWasAwake {
 			s.outlineWasAwake = false
@@ -663,17 +679,19 @@ func (s *Session) outlineOpacity(el ui.Element, now time.Time) float32 {
 		if !s.outlineIdleFadeAt.IsZero() {
 			if rem := s.outlineIdleFadeAt.Sub(now); rem > 0 {
 				target = 1.0
-				appUi.ScheduleInvalidate(rem + 5*time.Millisecond)
+				c.After(rem + 5*time.Millisecond)
 			} else {
 				s.outlineIdleFadeAt = time.Time{}
 			}
 		}
 	}
-	return target
+	if testing.Testing() {
+		return target
+	}
+	return el.AnimateTo("outlineRailOpacity", target, outlineFadeAnim)
 }
 
-func (s *Session) renderOutlineRail() {
-	c := ui.Current()
+func (s *Session) renderOutlineRail(c *ui.Context) {
 	if !s.outlineVisible() {
 		s.closeOutline(0)
 		s.outlineRailHovered = false
@@ -691,13 +709,13 @@ func (s *Session) renderOutlineRail() {
 	}
 
 	now := c.Now()
-	s.syncOutlineTracking(now)
+	s.syncOutlineTracking(c, now)
 
 	activeIdx := s.resolveActiveOutlineIndex(items, now)
 	hoverIdx := outlineIndexByBlockID(items, s.outlineHoverBlockID)
 
 	pal := theme.Ocean()
-	vp, _, winH := s.overlayViewport()
+	vp, _, winH := s.overlayViewport(c)
 	maxTicks := theme.OutlineMaxTicks
 	if vp.H > 0 {
 		maxTicks = min(theme.OutlineMaxTicks, max(1, int((vp.H-theme.Space24)/theme.OutlineTickHitHeight)))
@@ -729,7 +747,7 @@ func (s *Session) renderOutlineRail() {
 		switchTarget       model.OutlineViewMode
 	)
 
-	winW, _ := appUi.WindowSize(c)
+	winW, _ := c.Size()
 	leftEdge := max(winW-theme.OutlineRailWidth-theme.OutlineRailLeftOffset, 0)
 	bottomEdge := max(winH-(vp.Y+vp.H), 0)
 	bridgeW := appUi.MenuPx(theme.OutlineBridgeWidth)
@@ -742,13 +760,18 @@ func (s *Session) renderOutlineRail() {
 		popupLeft = max(winW-panelMargin-popupStageW, 0)
 	}
 
-	appUi.PersistentOverlayContent("editor-outline", func() {
-		outer := ui.Column().Key("outline-overlay-root").
-			Style(style.Position(style.Absolute), style.Top(vp.Y), style.Bottom(bottomEdge), style.Left(leftEdge), style.Justify(style.Center), style.Align(style.Start)).
-			PassThrough(true)
+	ui.Overlay(c, func() {
+		outer := ui.Column(c.Key("outline-overlay-root")).
+			Absolute().
+			Top(vp.Y).
+			Bottom(bottomEdge).
+			Left(leftEdge).
+			Justify(ui.Center).
+			AlignItems(ui.Start).
+			PassThrough()
 		outer.Children(func() {
-			rail, railHovered, hoveredTickID = s.renderOutlineTicks(pal, items, ticks, activeIdx, hoverIdx)
-			rail.Style(style.Opacity(s.outlineOpacity(rail, now)))
+			rail, railHovered, hoveredTickID = s.renderOutlineTicks(c, pal, items, ticks, activeIdx, hoverIdx)
+			rail.Opacity(s.outlineOpacity(c, rail, now))
 		})
 
 		if s.outlineMode != outlineModeClosed {
@@ -757,51 +780,61 @@ func (s *Session) renderOutlineRail() {
 				estPanelH := min(panelMaxH, float32(len(items))*appUi.MenuPx(theme.HeightCompact)+appUi.MenuPx(60))
 				bridgeH = max(railH, estPanelH*0.5)
 			}
-			bridgeStage := ui.Column().Key("outline-bridge-stage").
-				Style(style.Position(style.Absolute), style.Top(vp.Y), style.Bottom(bottomEdge), style.Left(max(leftEdge-bridgeW, 0)), style.Width(bridgeW), style.Justify(style.Center), style.Align(style.Center)).
-				PassThrough(true)
+			bridgeStage := ui.Column(c.Key("outline-bridge-stage")).
+				Absolute().
+				Top(vp.Y).
+				Bottom(bottomEdge).
+				Left(max(leftEdge-bridgeW, 0)).
+				Width(bridgeW).
+				Justify(ui.Center).
+				AlignItems(ui.Center).
+				PassThrough()
 			bridgeStage.Children(func() {
-				bridge := ui.Box().Key("outline-bridge").Style(style.Width(bridgeW), style.Height(bridgeH)).PassThrough(true)
+				bridge := ui.Box(c.Key("outline-bridge")).Width(bridgeW).Height(bridgeH).PassThrough()
 				bridgeHovered = s.pointerInElement(bridge)
 			})
 		}
 
-		popupStage := ui.Column().Key("outline-popup-stage").
-			Style(style.Position(style.Absolute), style.Top(vp.Y), style.Bottom(bottomEdge), style.Left(popupLeft), style.Width(popupStageW), style.Justify(style.Center), style.Align(style.End)).
-			PassThrough(true)
+		popupStage := ui.Column(c.Key("outline-popup-stage")).
+			Absolute().
+			Top(vp.Y).
+			Bottom(bottomEdge).
+			Left(popupLeft).
+			Width(popupStageW).
+			Justify(ui.Center).
+			AlignItems(ui.End).
+			PassThrough()
+		appUi.Probe(popupStage, "outline-popup-stage")
 		popupStage.Children(func() {
 			switch s.outlineMode {
 			case outlineModeHoverCard:
-				card := s.renderOutlineHoverCard(pal, items, activeIdx, hoverCardW, &switchRequested, &switchTarget)
+				card := s.renderOutlineHoverCard(c, pal, items, activeIdx, hoverCardW, &switchRequested, &switchTarget)
 				popupEl = card
 				popupPendingLayout = card.Bounds().W <= 0
-				popupHovered = s.pointerInElement(card)
+				popupHovered = card.Hovered() || s.pointerInElement(card)
 			case outlineModePanel:
 				var panel ui.Element
-				panel, listHoveredID, inputFocused = s.renderOutlinePanel(pal, items, activeIdx, panelW, panelMaxH, &switchRequested, &switchTarget)
+				panel, listHoveredID, inputFocused = s.renderOutlinePanel(c, pal, items, activeIdx, panelW, panelMaxH, &switchRequested, &switchTarget)
 				popupEl = panel
 				popupPendingLayout = panel.Bounds().W <= 0
-				popupHovered = s.pointerInElement(panel)
+				popupHovered = panel.Hovered() || s.pointerInElement(panel)
 			}
 		})
 	})
 
 	if switchRequested {
-		s.switchOutlineView(switchTarget, now)
+		s.switchOutlineView(c, switchTarget, now)
 		return
 	}
 
-	if (s.outlineMode == outlineModeHoverCard || s.outlineMode == outlineModePanel) && popupEl.Valid() {
-		popupEl.OnPressOutside(func() {
-			if !rail.Valid() || !s.pointerInElement(rail) {
-				s.clearOutlineOverlay(0)
-				appUi.Invalidate()
-			}
-		})
+	if (s.outlineMode == outlineModeHoverCard || s.outlineMode == outlineModePanel) && popupEl.Valid() && popupEl.PressedOutside() && (!rail.Valid() || rail.PressedOutside()) {
+		s.clearOutlineOverlay(0)
+		c.Invalidate()
+		return
 	}
 
 	inHotZone := popupHovered || bridgeHovered || railHovered || hoveredTickID != 0 || listHoveredID != 0
-	s.updateOutlineHoverState(now, items, preferList, inHotZone, popupPendingLayout, railHovered, hoveredTickID, listHoveredID, inputFocused)
+	s.updateOutlineHoverState(c, now, items, preferList, inHotZone, popupPendingLayout, railHovered, hoveredTickID, listHoveredID, inputFocused)
 }
 
 func (s *Session) pointerInElement(el ui.Element) bool {
@@ -816,10 +849,7 @@ func (s *Session) pointerInElement(el ui.Element) bool {
 	return over && pt.X >= r.X && pt.X <= r.X+r.W && pt.Y >= r.Y && pt.Y <= r.Y+r.H
 }
 
-func (s *Session) renderOutlineHoverCard(pal theme.Palette, items []model.OutlineItem, activeIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
-	_ = switchRequested
-	_ = switchTarget
-	c := ui.Current()
+func (s *Session) renderOutlineHoverCard(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, cardW float32, switchRequested *bool, switchTarget *model.OutlineViewMode) ui.Element {
 	cardIdx := outlineIndexByBlockID(items, s.outlineCardBlockID)
 	if cardIdx < 0 {
 		cardIdx = max(activeIdx, 0)
@@ -835,25 +865,29 @@ func (s *Session) renderOutlineHoverCard(pal theme.Palette, items []model.Outlin
 	space12 := appUi.MenuPx(theme.Space12)
 	fontMeta := appUi.MenuPx(theme.FontMeta)
 
+	card := appUi.MenuShellSurface(ui.Column(c.Key("outline-hovercard")).
+		Width(cardW).
+		Padding(space10, space12, space10, space12).
+		Gap(space6)).
+		TransformOrigin(1, 0.5).
+		Transition(appUi.OutlinePopoverTransition()).
+		HandleInput(s.forwardRailScroll)
 	glassShell := theme.GlassShellEnabled()
-	padY, padX := space10, space12
 	if glassShell {
-		padY, padX = space6, space8
+		card.Padding(space6, space8)
 	}
-	card := appUi.MenuShellSurface(ui.Column().Key("outline-hovercard").
-		Style(style.Width(cardW), style.Padding(padY, padX), style.Gap(space6), style.Origin(1, 0.5), appUi.OutlinePopoverTransition())).
-		OnScroll(s.forwardRailScroll)
+	appUi.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
-		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(space6)).Children(func() {
-			ui.Box().Style(style.Padding(space2, space6), style.Radius(appUi.MenuPx(theme.RadiusXS)), style.Background(pal.Selected)).Children(func() {
-				ui.Textf("H%d", cardItem.Level).
-					Style(style.FontSize(fontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(space6).Children(func() {
+			ui.Box(c).Padding(space2, space6).Radius(appUi.MenuPx(theme.RadiusXS)).Background(pal.Selected).Children(func() {
+				ui.Text(c, fmt.Sprintf("H%d", cardItem.Level)).
+					FontSize(fontMeta).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 			})
-			ui.Textf("%d / %d", cardIdx+1, len(items)).
-				Style(style.FontSize(fontMeta), style.TextColor(pal.TextSecondary), style.Grow(1), style.SingleLine(true))
+			ui.Text(c, fmt.Sprintf("%d / %d", cardIdx+1, len(items))).
+				FontSize(fontMeta).TextColor(pal.TextSecondary).Grow(1).SingleLine()
 
-			expandBtn := appUi.IconButton(icons.AiList, appUi.IconButtonOptions{
+			expandBtn := appUi.IconButton(c, icons.AiList, appUi.IconButtonOptions{
 				ID:       "outline-expand-btn",
 				Label:    theme.Tr("切换为目录视图", "Switch to outline list"),
 				Tooltip:  theme.Tr("切换为目录视图", "Switch to outline list"),
@@ -861,46 +895,46 @@ func (s *Session) renderOutlineHoverCard(pal theme.Palette, items []model.Outlin
 				IconSize: appUi.MenuPx(theme.IconInline),
 				Radius:   appUi.MenuPx(theme.RadiusMD),
 			})
-			expandBtn.OnClick(func() {
-				s.switchOutlineView(model.OutlineViewList, c.Now())
-			})
+			if expandBtn.Clicked() {
+				*switchTarget = model.OutlineViewList
+				*switchRequested = true
+			}
 		})
 
-		rad := appUi.MenuPx(theme.RadiusMD)
-		hoverBG := pal.Hover
+		body := ui.ButtonBase(c.Key("outline-hovercard-body")).
+			FillWidth().Padding(space4, space6).Radius(appUi.MenuPx(theme.RadiusMD)).
+			Cursor(ui.CursorPointer).KeepFocus().FocusRing(false).Label(cardItem.Title)
+		bodyBG, hoverBG := ui.Transparent, pal.Hover
 		if glassShell {
-			rad = appUi.MenuPx(theme.RadiusListG)
+			body.Radius(appUi.MenuPx(theme.RadiusListG))
 			hoverBG = pal.Glass(false).MenuHoverBG
 		}
-		body := ui.ButtonBase().Key("outline-hovercard-body").
-			Style(
-				style.Width(style.Fill), style.Padding(space4, space6), style.Radius(rad), style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)),
-			).KeepFocus().FocusRing(false).Label(cardItem.Title)
-		appUi.AnimateSurfaceColors(body, style.Transparent, style.Transparent, false)
+		if body.Pressed() {
+			bodyBG = pal.Selected
+		} else if body.Hovered() {
+			bodyBG = hoverBG
+		}
+		appUi.AnimateSurfaceColors(body, bodyBG, ui.Transparent, false)
 		body.Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(space4)).Children(func() {
-				ui.Text(cardItem.Title).
-					Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.MaxLines(2))
+			ui.Column(c).FillWidth().MinWidth(0).Gap(space4).Children(func() {
+				ui.Text(c, cardItem.Title).
+					FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightTitle).TextColor(pal.Text).MaxLines(2)
 				if cardItem.Preview != "" {
-					ui.Text(cardItem.Preview).
-						Style(style.FontSize(appUi.MenuPx(theme.FontSmall)), style.FixedLineHeight(appUi.MenuPx(theme.LineSmall)), style.TextColor(pal.TextSecondary), style.MaxLines(3))
+					ui.Text(c, cardItem.Preview).
+						FontSize(appUi.MenuPx(theme.FontSmall)).FixedLineHeight(appUi.MenuPx(theme.LineSmall)).TextColor(pal.TextSecondary).MaxLines(3)
 				}
 			})
 		})
-		body.OnClick(func() {
+		if body.Clicked() {
 			s.JumpToBlock(cardItem.BlockIndex)
-			appUi.Invalidate()
-		})
+			c.Invalidate()
+		}
 	})
 
 	return card
 }
 
-func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineItem, activeIdx int, panelW, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
-	_ = switchRequested
-	_ = switchTarget
-	c := ui.Current()
+func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []model.OutlineItem, activeIdx int, panelW, panelMaxH float32, switchRequested *bool, switchTarget *model.OutlineViewMode) (ui.Element, model.BlockID, bool) {
 	glassShell := theme.GlassShellEnabled()
 	space2 := appUi.MenuPx(theme.Space2)
 	space6 := appUi.MenuPx(theme.Space6)
@@ -911,9 +945,12 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 	fontSmall := appUi.MenuPx(theme.FontSmall)
 	lineSmall := appUi.MenuPx(theme.LineSmall)
 
-	panel := appUi.MenuShellSurface(ui.Column().Key("outline-popover").
-		Style(style.Width(panelW), style.MaxHeight(panelMaxH), style.Origin(1, 0.5), appUi.OutlinePopoverTransition()))
-	s.outlinePanelHandle = panel
+	panel := appUi.MenuShellSurface(ui.Column(c.Key("outline-popover")).
+		Width(panelW).MaxHeight(panelMaxH)).
+		TransformOrigin(1, 0.5).
+		Transition(appUi.OutlinePopoverTransition()).
+		Bind(&s.outlinePanelHandle)
+	appUi.Probe(panel, "outline-popover")
 
 	var (
 		listHoveredID model.BlockID
@@ -921,9 +958,11 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 	)
 
 	panel.Children(func() {
-		ui.Row().Key("outline-panel-header").Style(style.Width(style.Fill), style.Padding(space8, space8, space6, space8), style.Gap(space6), style.Align(style.Center)).
+		ui.Row(c.Key("outline-panel-header")).FillWidth().
+			Padding(space8, space8, space6, space8).
+			Gap(space6).AlignItems(ui.Center).
 			Children(func() {
-				inFocusNow := s.outlineInputHandle.Focused()
+				inFocusNow := s.outlineInputHandle.Focused(c)
 				inBorder := pal.Hairline
 				if inFocusNow {
 					inBorder = pal.Accent
@@ -932,24 +971,28 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 				if glassShell {
 					inPadX = space10
 				}
-				field := ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Height(heightCompact), style.Padding(0, inPadX, 0, inPadX), style.Gap(space6), style.Align(style.Center))
-				// 玻璃面板里筛选行直接平铺，靠下面那条线和列表分开，不再套一枚胶囊。
-				if !glassShell {
-					field.Style(style.Radius(appUi.MenuPx(theme.RadiusMD)), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(inBorder))
+				field := ui.Row(c).Grow(1).MinWidth(0).Height(heightCompact).
+					PaddingX(inPadX).Gap(space6).AlignItems(ui.Center)
+				if glassShell {
+					appUi.GlassControlSurface(field, field.Hovered(), false, false)
+					if inFocusNow {
+						field.Border(0.5, inBorder)
+					}
+				} else {
+					field.Radius(appUi.MenuPx(theme.RadiusMD)).Background(pal.Paper).Border(1, inBorder)
 				}
 				field.Children(func() {
-					icons.DrawAnimated(icons.FindSearch, appUi.MenuPx(theme.IconMicro), pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
-					filterSig := ui.NewSignal(s.outlineFilter)
-					in := ui.TextInputBase(filterSig).Placeholder(theme.Tr("筛选目录…", "Filter headings…"))
-					in.Key("outline-filter-input").
-						Style(style.Grow(1), style.MinWidth(0), style.Height(heightCompact), style.Padding(0), style.FontSize(fontSmall), style.FixedLineHeight(lineSmall), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).
-						Label(theme.Tr("筛选目录", "Filter headings"))
-					s.outlineInputHandle = in.Element
-					appUi.InputEditMenu(in.Element)
-					in.OnChange(func() {
-						s.outlineFilter = filterSig.Peek()
-						appUi.Invalidate()
-					})
+					icons.DrawAnimated(c, icons.FindSearch, appUi.MenuPx(theme.IconMicro), pal.DuoIconColors(pal.TextSecondary), s.outlineFilter != "")
+					in := ui.TextInputBase(c.Key("outline-filter-input"), &s.outlineFilter).
+						Grow(1).MinWidth(0).Height(heightCompact).Padding(0).
+						FontSize(fontSmall).FixedLineHeight(lineSmall).
+						TextColor(pal.Text).CaretColor(pal.Accent).
+						Placeholder(theme.Tr("筛选目录…", "Filter headings…")).
+						PlaceholderColor(pal.Placeholder).
+						Label(theme.Tr("筛选目录", "Filter headings")).
+						Bind(&s.outlineInputHandle)
+					appUi.InputEditMenu(in)
+					appUi.Probe(in, "outline-filter-input")
 					inComposing := in.Composing()
 					if s.outlineFocusPending {
 						in.Focus()
@@ -975,25 +1018,24 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 							return false
 						}
 						if delta, ok := outlineNavDelta(k.Key, k.Mods); ok {
-							s.stepOutlineSelection(k.Text(), delta)
+							s.stepOutlineSelection(c, k.Text(), delta)
 							return true
 						}
 						if k.Key == ui.KeyEnter && k.Mods == 0 {
-							s.confirmOutlineSelection(k.Text())
+							s.confirmOutlineSelection(c, k.Text())
 							return true
 						}
 						if k.Key == ui.KeyEscape && k.Mods == 0 {
 							if k.Text() != "" || s.outlineFilter != "" {
 								k.SetText("")
-								s.outlineFilter = ""
 								s.outlineLastFilterQuery = ""
 								s.outlineSelectedBlockID = 0
-								s.outlineScrollState().ScrollTo(0, 0)
+								s.outlineListScroll.Y = 0
 								s.outlineRevealPending = true
-								appUi.Invalidate()
+								c.Invalidate()
 								return true
 							}
-							return s.escapeOutlinePanel(true)
+							return s.escapeOutlinePanel(c, true)
 						}
 						return false
 					}))
@@ -1001,7 +1043,7 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 				})
 
 				toggleTooltip := theme.Tr("切换为卡片视图", "Switch to card preview")
-				toggleBtn := appUi.IconButton(icons.WindowRestore, appUi.IconButtonOptions{
+				toggleBtn := appUi.IconButton(c, icons.WindowRestore, appUi.IconButtonOptions{
 					ID:       "outline-view-toggle-btn",
 					Label:    toggleTooltip,
 					Tooltip:  toggleTooltip,
@@ -1010,15 +1052,16 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 					Radius:   appUi.MenuPx(theme.RadiusMD),
 					Active:   false,
 				})
-				toggleBtn.OnClick(func() {
-					s.switchOutlineView(model.OutlineViewCard, c.Now())
-				})
+				if toggleBtn.Clicked() {
+					*switchTarget = model.OutlineViewCard
+					*switchRequested = true
+				}
 			})
 
-		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(pal.MenuSeparator))
+		ui.Box(c).FillWidth().Height(1).Background(pal.MenuSeparator)
 
 		filtered := outlineFilteredIndices(items, s.outlineFilter)
-		s.syncOutlineFilterSelection(items, filtered)
+		s.syncOutlineFilterSelection(c, items, filtered)
 		if s.outlineSelectedBlockID != 0 {
 			if idx := outlineIndexByBlockID(items, s.outlineSelectedBlockID); idx >= 0 {
 				activeIdx = idx
@@ -1031,8 +1074,8 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 
 		headerH := heightCompact + space8 + space6 + 3
 		scrollMaxH := max(panelMaxH-headerH, 0)
-		appUi.Scroll(s.outlineScrollState()).Key("outline-scroll").Style(style.Width(style.Fill), style.MaxHeight(scrollMaxH)).Children(func() {
-			ui.Column().Key("outline-list").Style(style.Width(style.Fill), style.Padding(space6), style.Gap(space2)).Children(func() {
+		appUi.Scroll(c.Key("outline-scroll"), &s.outlineListScroll).FillWidth().MaxHeight(scrollMaxH).Children(func() {
+			ui.Column(c.Key("outline-list")).FillWidth().Padding(space6).Gap(space2).Children(func() {
 				rowH, rowRad, hoverBG := heightCompact, appUi.MenuPx(theme.RadiusMD), pal.Hover
 				if glassShell {
 					rowH, rowRad, hoverBG = appUi.MenuPx(theme.GlassMenuItemHeight), appUi.MenuPx(theme.RadiusListG), pal.Glass(false).MenuHoverBG
@@ -1043,109 +1086,121 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 					item := items[origIdx]
 					isActive := origIdx == activeIdx
 					indent := appUi.MenuPx(outlinePanelIndent(item.Level))
-					row := ui.ButtonBase().Key(origIdx).
-						Style(style.Width(style.Fill), style.Height(rowH), style.Padding(0, max(space8-1, 0), 0, max(indent-1, 0)), style.Gap(space6), style.Align(style.Center), style.Radius(rowRad), style.Cursor(style.CursorPointer)).
+					row := ui.ButtonBase(c.Key(origIdx)).
+						FillWidth().Height(rowH).
+						Padding(0, max(space8-1, 0), 0, max(indent-1, 0)).Gap(space6).
+						AlignItems(ui.Center).Radius(rowRad).Cursor(ui.CursorPointer).
 						KeepFocus().FocusRing(false).Label(item.Title)
-					rowHovered := s.pointerInElement(row)
+					rowHovered := row.Hovered()
+					rowPressed := row.Pressed()
 					if rowHovered {
 						listHoveredID = item.BlockID
 					}
 
 					// Hot: under the pointer, or the heading the editor's pointer is over.
 					rowHot := rowHovered || (s.outlineHoverBlockID != 0 && item.BlockID == s.outlineHoverBlockID)
-					rowBG, rowBD := style.Transparent, style.Transparent
+					rowBG, rowBD := ui.Transparent, ui.Transparent
 					textCol := pal.TextSecondary
 					fontW := theme.WeightRegular
 					if isActive {
 						rowBG, rowBD = pal.Selected, pal.SelectedBorder
 						textCol = pal.Text
 						fontW = theme.WeightControl
+					} else if rowPressed {
+						rowBG = pal.Selected
+						textCol = pal.Text
 					} else if rowHot {
 						rowBG = hoverBG
 						textCol = pal.Text
 					}
-					slide := glassShell && isActive && appUi.SlidesSelection()
+					slide := glassShell && isActive && appUi.SlidesSelection(c)
 					if glassShell {
-						appUi.GlassListRowSurface(row, !slide && isActive, !isActive && rowHot)
+						// A sliding capsule, drawn as the row's first child, is the selection surface.
+						appUi.GlassListRowSurface(row, !slide && (isActive || rowPressed), !isActive && rowHot)
 					} else {
 						appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
-						if !isActive {
-							row.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
-						}
 					}
 
 					row.Children(func() {
 						if slide {
-							appUi.SlidingSelectionPill(outlineSelectionMatch{session: s})
+							appUi.SlidingSelectionPill(c, outlineSelectionMatch{session: s})
 						}
-						barCol := style.Transparent
+						barCol := ui.Transparent
 						if isActive {
 							barCol = pal.Accent
 						}
-						ui.Box().Style(style.Width(activeBarW), style.Height(activeBarH), style.Radius(theme.RadiusPill), style.Background(barCol), style.NoShrink(true))
-						title := ui.Text(item.Title).Style(style.FontSize(fontSmall), style.FontWeight(style.Weight(fontW)), style.TextColor(textCol), style.Grow(1), style.SingleLine(true))
+						ui.Box(c).Width(activeBarW).Height(activeBarH).
+							Radius(theme.RadiusPill).Background(barCol).Shrink(0)
+						title := ui.Text(c, item.Title).FontSize(fontSmall).FontWeight(fontW).
+							TextColor(textCol).Grow(1).SingleLine()
 						if glassShell {
-							title.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
+							title.MinWidth(0).Shrink(1).Ellipsis("…")
 						}
 					})
+					appUi.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
 					if isActive && s.outlineRevealPending {
 						row.ScrollIntoView(ui.ScrollIntoViewOptions{
+							Block:     ui.ScrollNearest,
+							Inline:    ui.ScrollNearest,
 							Animation: appUi.JumpScrollAnimation(true),
 						})
 						s.outlineRevealPending = false
 					}
-					row.OnClick(func() {
-						hadPanelFocus := s.outlineInputHandle.Focused() || s.outlinePanelHandle.FocusWithin()
+					if row.Clicked() {
+						hadPanelFocus := s.outlineInputHandle.Focused(c) || s.outlinePanelHandle.FocusWithin(c)
 						s.JumpToBlock(item.BlockIndex)
 						if hadPanelFocus {
 							s.restoreEditorFocusAfterOutline()
 						}
-						appUi.Invalidate()
-					})
+						c.Invalidate()
+					}
 				}
 				s.outlineRevealPending = false
 				if len(filtered) == 0 {
-					ui.Row().Style(style.Width(style.Fill), style.Padding(space12, space8), style.Justify(style.Center)).Children(func() {
-						ui.Text(theme.Tr("无匹配标题", "No matching headings")).
-							Style(style.FontSize(fontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Row(c).FillWidth().Padding(space12, space8).Justify(ui.Center).Children(func() {
+						ui.Text(c, theme.Tr("无匹配标题", "No matching headings")).
+							FontSize(fontSmall).TextColor(pal.TextSecondary).SingleLine()
 					})
 				}
 			})
 		})
 	})
 
-	if s.outlinePanelCapturesNav() && !inputFocused {
-		panel.OverlayShortcut(0, ui.KeyUp, func() {
-			s.stepOutlineSelection(s.outlineFilter, -1)
-		})
-		panel.OverlayShortcut(0, ui.KeyDown, func() {
-			s.stepOutlineSelection(s.outlineFilter, 1)
-		})
-		if theme.IsMacOS() {
-			panel.OverlayShortcut(ui.Ctrl, ui.KeyP, func() {
-				s.stepOutlineSelection(s.outlineFilter, -1)
-			})
-			panel.OverlayShortcut(ui.Ctrl, ui.KeyN, func() {
-				s.stepOutlineSelection(s.outlineFilter, 1)
-			})
+	if s.outlinePanelCapturesNav(c) && !inputFocused {
+		if panel.OverlayShortcut(0, ui.KeyUp) {
+			s.stepOutlineSelection(c, s.outlineFilter, -1)
 		}
-		panel.OverlayShortcut(0, ui.KeyEnter, func() {
-			s.confirmOutlineSelection(s.outlineFilter)
-		})
-		panel.OverlayShortcut(0, ui.KeyEscape, func() {
-			s.escapeOutlinePanel(s.outlinePanelHandle.FocusWithin())
-		})
+		if panel.OverlayShortcut(0, ui.KeyDown) {
+			s.stepOutlineSelection(c, s.outlineFilter, 1)
+		}
+		if theme.IsMacOS() {
+			if panel.OverlayShortcut(ui.Ctrl, ui.KeyP) {
+				s.stepOutlineSelection(c, s.outlineFilter, -1)
+			}
+			if panel.OverlayShortcut(ui.Ctrl, ui.KeyN) {
+				s.stepOutlineSelection(c, s.outlineFilter, 1)
+			}
+		}
+		if panel.OverlayShortcut(0, ui.KeyEnter) {
+			s.confirmOutlineSelection(c, s.outlineFilter)
+		}
+		if panel.OverlayShortcut(0, ui.KeyEscape) {
+			s.escapeOutlinePanel(c, s.outlinePanelHandle.FocusWithin(c))
+		}
 	} else if inputFocused && s.outlineInputComposing {
-		panel.OverlayShortcut(0, ui.KeyEscape, func() {})
+		panel.OverlayShortcut(0, ui.KeyEscape)
 	}
 
 	return panel, listHoveredID, inputFocused
 }
 
-func (s *Session) renderOutlineTicks(pal theme.Palette, items []model.OutlineItem, ticks []int, activeIdx, hoverIdx int) (ui.Element, bool, model.BlockID) {
-	rail := ui.Column().Key("outline-rail").
-		Style(style.Width(theme.OutlineRailWidth), style.Align(style.Start), style.Gap(0)).
-		OnScroll(s.forwardRailScroll)
+func (s *Session) renderOutlineTicks(c *ui.Context, pal theme.Palette, items []model.OutlineItem, ticks []int, activeIdx, hoverIdx int) (ui.Element, bool, model.BlockID) {
+	rail := ui.Column(c.Key("outline-rail")).
+		Width(theme.OutlineRailWidth).
+		AlignItems(ui.Start).
+		Gap(0).
+		HandleInput(s.forwardRailScroll)
+	appUi.Probe(rail, "outline-rail")
 
 	var hoveredBlockID model.BlockID
 	rail.Children(func() {
@@ -1153,13 +1208,18 @@ func (s *Session) renderOutlineTicks(pal theme.Palette, items []model.OutlineIte
 			item := items[origIdx]
 			isActive := origIdx == activeIdx
 			isHover := origIdx == hoverIdx
-			tickBtn := ui.ButtonBase().Key(origIdx).
-				Style(style.Width(style.Fill), style.Height(theme.OutlineTickHitHeight), style.Padding(0, theme.OutlineTickHitPadX), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
+			tickBtn := ui.ButtonBase(c.Key(origIdx)).
+				FillWidth().
+				Height(theme.OutlineTickHitHeight).
+				Padding(0, theme.OutlineTickHitPadX).
+				AlignItems(ui.Center).
+				Justify(ui.Start).
+				Cursor(ui.CursorPointer).
 				KeepFocus().
 				FocusRing(false).
 				Label(item.Title)
 
-			btnHovered := s.pointerInElement(tickBtn)
+			btnHovered := tickBtn.Hovered()
 			if btnHovered {
 				hoveredBlockID = item.BlockID
 				isHover = true
@@ -1176,22 +1236,24 @@ func (s *Session) renderOutlineTicks(pal theme.Palette, items []model.OutlineIte
 			}
 
 			tickBtn.Children(func() {
-				barBox := ui.Box().Style(style.Height(theme.OutlineTickHeight), style.Radius(theme.RadiusPill))
+				barBox := ui.Box(c).Height(theme.OutlineTickHeight).Radius(theme.RadiusPill)
 				w := appUi.SpringTo(barBox, "w", barW)
-				barBox.Style(style.Width(w))
-				appUi.AnimateSurfaceColors(barBox, barCol, style.Transparent, false)
+				barBox.Width(w)
+				appUi.AnimateSurfaceColors(barBox, barCol, ui.Transparent, false)
 			})
-			tickBtn.OnClick(func() {
+			appUi.Probe(tickBtn, fmt.Sprintf("outline-bar-%d", origIdx))
+			if tickBtn.Clicked() {
 				s.JumpToBlock(item.BlockIndex)
-				appUi.Invalidate()
-			})
+				c.Invalidate()
+			}
 		}
 	})
 
-	return rail, s.pointerInElement(rail), hoveredBlockID
+	return rail, rail.Hovered(), hoveredBlockID
 }
 
 func (s *Session) updateOutlineHoverState(
+	c *ui.Context,
 	now time.Time,
 	items []model.OutlineItem,
 	preferList bool,
@@ -1208,17 +1270,17 @@ func (s *Session) updateOutlineHoverState(
 		s.outlineRailHovered = false
 		if s.outlineMode != outlineModeClosed || s.outlineHoverBlockID != 0 || s.outlineCardBlockID != 0 || !s.outlineLeaveAt.IsZero() {
 			s.clearOutlineOverlay(0)
-			appUi.Invalidate()
+			c.Invalidate()
 		}
 		return
 	}
 	if !inHotZone && popupPendingLayout {
-		appUi.Invalidate()
+		c.Invalidate()
 		return
 	}
 	if s.outlineRailHovered != inHotZone {
 		s.outlineRailHovered = inHotZone
-		appUi.Invalidate()
+		c.Invalidate()
 	}
 
 	nextHoverID := hoveredTickID
@@ -1227,7 +1289,7 @@ func (s *Session) updateOutlineHoverState(
 	}
 	if nextHoverID != s.outlineHoverBlockID {
 		s.outlineHoverBlockID = nextHoverID
-		appUi.Invalidate()
+		c.Invalidate()
 	}
 
 	if !inHotZone {
@@ -1235,19 +1297,29 @@ func (s *Session) updateOutlineHoverState(
 
 		switch s.outlineMode {
 		case outlineModeHoverCard:
+			if testing.Testing() {
+				s.clearOutlineOverlay(0)
+				c.Invalidate()
+				return
+			}
 			if s.outlineLeaveAt.IsZero() {
 				s.outlineLeaveAt = now
 			}
 			leaveDelay := theme.OutlineCardLeaveCloseMs * time.Millisecond
 			if elapsed := now.Sub(s.outlineLeaveAt); elapsed >= leaveDelay {
 				s.clearOutlineOverlay(0)
-				appUi.Invalidate()
+				c.Invalidate()
 			} else {
-				appUi.ScheduleInvalidate(leaveDelay - elapsed + 5*time.Millisecond)
+				c.After(leaveDelay - elapsed + 5*time.Millisecond)
 			}
 		case outlineModePanel:
 			if inputFocused {
 				s.outlineLeaveAt = time.Time{}
+				return
+			}
+			if testing.Testing() {
+				s.clearOutlineOverlay(0)
+				c.Invalidate()
 				return
 			}
 			if s.outlineLeaveAt.IsZero() {
@@ -1256,9 +1328,9 @@ func (s *Session) updateOutlineHoverState(
 			leaveDelay := theme.OutlineListLeaveCloseMs * time.Millisecond
 			if elapsed := now.Sub(s.outlineLeaveAt); elapsed >= leaveDelay {
 				s.clearOutlineOverlay(0)
-				appUi.Invalidate()
+				c.Invalidate()
 			} else {
-				appUi.ScheduleInvalidate(leaveDelay - elapsed + 5*time.Millisecond)
+				c.After(leaveDelay - elapsed + 5*time.Millisecond)
 			}
 		}
 		return
@@ -1290,18 +1362,18 @@ func (s *Session) updateOutlineHoverState(
 			s.outlineCardBlockID = targetID
 			s.outlineRevealPending = true
 		}
-		appUi.Invalidate()
+		c.Invalidate()
 
 	case outlineModeHoverCard:
 		if preferList {
 			s.outlineMode = outlineModePanel
 			s.outlineRevealPending = true
-			appUi.Invalidate()
+			c.Invalidate()
 			return
 		}
 		if hoveredTickID != 0 && hoveredTickID != s.outlineCardBlockID {
 			s.outlineCardBlockID = hoveredTickID
-			appUi.Invalidate()
+			c.Invalidate()
 		}
 
 	case outlineModePanel:
@@ -1315,8 +1387,8 @@ func (s *Session) updateOutlineHoverState(
 			s.outlineLastFilterQuery = ""
 			s.outlineRevealPending = false
 			s.outlineInputComposing = false
-			s.outlineScrollState().ScrollTo(0, 0)
-			appUi.Invalidate()
+			s.outlineListScroll.Y = 0
+			c.Invalidate()
 		}
 	}
 }

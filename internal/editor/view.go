@@ -6,6 +6,7 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
+	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -16,7 +17,6 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	appUi "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -41,14 +41,13 @@ type virtBlockEntry struct {
 }
 
 // Render draws the block editor, its inline blocks, and all floating overlays/rails.
-func (s *Session) Render(viewportWidth float32, readOnly bool) {
+func (s *Session) Render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	appUi.WithMenuScale(s.menuScale(), func() {
-		s.render(viewportWidth, readOnly)
+		s.render(c, viewportWidth, readOnly)
 	})
 }
 
-func (s *Session) render(viewportWidth float32, readOnly bool) {
-	c := ui.Current()
+func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 	readOnly = readOnly || s.previewMedia != nil
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		s.doc = model.NewEmptyDoc()
@@ -69,13 +68,13 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	s.frameCodeComposing = false
 	s.frameImageToolbarBlock = 0
 	s.frameDeferredMutations = s.frameDeferredMutations[:0]
-	if s.lastPressCmdIntact && (!c.WindowActive().Peek() || c.Modifiers() != ui.Cmd) {
+	if s.lastPressCmdIntact && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
 		s.lastPressCmdIntact = false
 	}
 	s.ensureAnnotationsLoaded()
 	s.pollInlineAI()
 
-	winW, winH := appUi.WindowSize(c)
+	winW, winH := c.Size()
 	if viewportWidth <= 0 {
 		viewportWidth = winW
 	}
@@ -88,50 +87,31 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	s.viewportWidth = viewportWidth
 	s.viewportHeight = winH
 
-	s.jumpAlpha = s.jumpHighlight()
-	s.annotFlashAlpha = s.annotationFlashAlpha()
+	s.jumpAlpha = s.jumpHighlight(c)
+	s.annotFlashAlpha = s.annotationFlashAlpha(c)
 	s.commentBtnPressed = false
 
-	s.handleGlobalShortcuts(readOnly)
+	s.handleGlobalShortcuts(c, readOnly)
 
 	pal := theme.Ocean()
 	var root ui.Element
 	if s.embedded {
-		root = ui.Column().Key("editor-root").Style(style.Width(style.Fill), style.MinWidth(0), style.FontFeatures("")).Ref(&s.rootHandle)
+		root = ui.Column(c.Key("editor-root")).FillWidth().MinWidth(0).Bind(&s.rootHandle)
 	} else {
-		root = ui.Box().Key("editor-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper), style.FontFeatures("")).Ref(&s.rootHandle)
+		root = ui.Box(c.Key("editor-root")).Fill().Background(pal.Paper).Bind(&s.rootHandle)
 	}
+	// Clear inherited UI-only OpenType features (e.g. macOS ss06/ss07) so editor
+	// fonts like bundled Inter (where ss06 enables squared glyphs) keep native
+	// character shapes when embedded inside settings or modal trees.
+	root.FontFeatures()
 	if rb := root.Bounds(); rb.W > 0 && rb.H > 0 {
 		s.editorRect = rb
 	}
 	root.ObserveInput(s.onGutterInput)
-	root.OnPointerMove(func(x, y float32) {
-		s.lastPointerWin = ui.Point{X: s.editorRect.X + x, Y: s.editorRect.Y + y}
-		s.lastPointerInside = true
-		if s.typingHidePending {
-			s.typingHidePending = false
-			s.typingPointer = &ui.Point{X: x, Y: y}
-		} else if s.typingPointer != nil && *s.typingPointer != (ui.Point{X: x, Y: y}) {
-			s.typingPointer = nil
-			if !s.isAnyPointerDragging() {
-				appUi.Invalidate()
-			}
-		}
-	})
-	root.OnHover(func(in bool) {
-		s.lastPointerInside = in
-		if !in && s.hoveredBlockRow >= 0 {
-			s.hoveredBlockRow = -1
-		}
-	})
 	var ptrX, ptrY float32
 	var ptrOver bool
 	if s.needsRootPointer() {
-		if s.lastPointerInside {
-			ptrX = s.lastPointerWin.X - s.editorRect.X
-			ptrY = s.lastPointerWin.Y - s.editorRect.Y
-			ptrOver = true
-		}
+		ptrX, ptrY, ptrOver = root.PointerPosition()
 		if s.typingHidePending {
 			s.typingHidePending = false
 			if ptrOver {
@@ -146,30 +126,29 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	s.frameRoot = root
 	defer func() { s.frameRoot = ui.Element{} }()
 
-	animEdgeL, animEdgeR := s.animatedEdgeInsets(root, ptrX, ptrY, ptrOver)
+	animEdgeL, animEdgeR := s.animatedEdgeInsets(c, root, ptrX, ptrY, ptrOver)
 	canvasWidth := max(viewportWidth-animEdgeL-animEdgeR, 0)
 	s.viewportWidth = max(canvasWidth, 240)
 	editorBounds := s.editorRect
 	if editorBounds.W > 0 {
 		canvasWidth = min(canvasWidth, max(editorBounds.W-animEdgeL-animEdgeR, 0))
 	}
-	s.frameAnnotations = s.placeAnnotations(editorBounds.X+animEdgeL, canvasWidth)
+	s.frameAnnotations = s.placeAnnotations(c, editorBounds.X+animEdgeL, canvasWidth)
 
-	root.Draw(func(p *ui.Painter, r ui.Rect) {
+	root.Draw(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
-		s.paintLiveDragOverlay(p, r, pal, true)
 	})
-	root.DrawOver(func(p *ui.Painter, r ui.Rect) {
+	root.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
-		if len(s.annotations) > 0 && appUi.RectMoved(r, editorBounds, 0.5) && !s.isAnyPointerDragging() {
-			s.bumpAnnotRail(c)
+		appUi.RecordBounds("editor", r)
+		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) {
+			c.Invalidate()
 		}
-		s.paintLiveDragOverlay(p, r, pal, false)
 	})
 
-	s.preUpdateBlockDrag()
-	s.preUpdateTableExtend()
-	s.preUpdateFocusedDrag(root)
+	s.preUpdateBlockDrag(c)
+	s.preUpdateTableExtend(c)
+	s.preUpdateFocusedDrag(c, root)
 
 	root.Children(func() {
 		topPad := s.canvasTopPad()
@@ -198,8 +177,8 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 			if !readOnly {
 				colBottomPad = 0
 			}
-			// TODO(mygo 1.0): .Padding(topPad) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			col := ui.Column().Key("editor-canvas").Style(style.Width(style.Fill), style.Align(style.Center), style.Padding(topPad, animEdgeR, colBottomPad, animEdgeL))
+			col := ui.Column(c.Key("editor-canvas")).FillWidth().AlignItems(ui.Center).
+				Padding(topPad, animEdgeR, colBottomPad, animEdgeL)
 			if s.embedded {
 				col.ObserveInput(s.onScrollObserveInput)
 				if sb := col.Bounds(); sb.W > 0 && sb.H > 0 {
@@ -219,54 +198,49 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				s.hasCanvasOrigin = false
 			}
 			if !s.embedded {
-				scrollRectSig := s.scrollRectSignal()
-				minCanvasBase := s.minCanvasHeight
-				col.Style(style.Dynamic(func() style.Attr {
-					if minCanvasH := max(minCanvasBase, scrollRectSig.Get().H); minCanvasH > 0 {
-						return style.MinHeight(minCanvasH)
-					}
-					return style.Attr{}
-				}))
+				if minCanvasH := max(s.minCanvasHeight, s.scrollRect.H); minCanvasH > 0 {
+					col.MinHeight(minCanvasH)
+				}
 			}
 			if !readOnly {
-				col.Style(style.Cursor(style.CursorText))
+				col.Cursor(ui.CursorText)
 			}
-			svcCanvas := appUi.CurrentServices()
+			svcCanvas := c.Services()
 			buildContextMenu := func(m *ui.Menu) {
 				canCopy := s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()
 				canSelectAll := s.doc != nil && len(s.doc.Blocks) > 0
 				if !readOnly {
-					m.Item(theme.Tr("剪切", "Cut")).Disabled(!canCopy).OnClick(func() {
+					if m.Item(theme.Tr("剪切", "Cut")).Disabled(!canCopy).Chosen() {
 						s.CutSelection(svcCanvas)
-					})
-					m.Item(theme.Tr("拷贝", "Copy")).Disabled(!canCopy).OnClick(func() {
+					}
+					if m.Item(theme.Tr("拷贝", "Copy")).Disabled(!canCopy).Chosen() {
 						s.CopySelection(svcCanvas)
-					})
-					m.Item(theme.Tr("粘贴", "Paste")).OnClick(func() {
+					}
+					if m.Item(theme.Tr("粘贴", "Paste")).Chosen() {
 						s.PasteFromClipboard(svcCanvas, svcCanvas.ReadClipboard(), false)
-					})
-					m.Item(theme.Tr("粘贴并匹配样式", "Paste and Match Style")).OnClick(func() {
+					}
+					if m.Item(theme.Tr("粘贴并匹配样式", "Paste and Match Style")).Chosen() {
 						s.PastePlainFromClipboard(svcCanvas, svcCanvas.ReadClipboard(), false)
-					})
-					m.Item(theme.Tr("删除", "Delete")).Disabled(!canCopy).OnClick(func() {
+					}
+					if m.Item(theme.Tr("删除", "Delete")).Disabled(!canCopy).Chosen() {
 						if s.hasNonEmptySelection() {
 							s.DeleteSelection()
 						} else if s.hasFocusedAtomicBlock() {
 							s.deleteBlock(s.focusedBlock)
 						}
-					})
+					}
 					m.Separator()
-					m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).OnClick(func() {
+					if m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).Chosen() {
 						s.SelectAllBlocks()
-					})
+					}
 				} else {
-					m.Item(theme.Tr("拷贝", "Copy")).Disabled(!canCopy).OnClick(func() {
+					if m.Item(theme.Tr("拷贝", "Copy")).Disabled(!canCopy).Chosen() {
 						s.CopySelection(svcCanvas)
-					})
+					}
 					m.Separator()
-					m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).OnClick(func() {
+					if m.Item(theme.Tr("全选", "Select All")).Disabled(!canSelectAll).Chosen() {
 						s.SelectAllBlocks()
-					})
+					}
 				}
 				s.appendInlinePathContextMenu(m, svcCanvas, "canvas")
 				if s.ExtraContextItems != nil {
@@ -284,40 +258,37 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 							if ex.Icon != nil {
 								it.Icon(ex.Icon)
 							}
-							if ex.OnChoose != nil {
-								fn := ex.OnChoose
-								it.OnClick(func() {
-									fn()
-									appUi.Invalidate()
-								})
+							if it.Chosen() && ex.OnChoose != nil {
+								ex.OnChoose()
 							}
 						}
 					}
 				}
 			}
 			appUi.ContextMenu(col, buildContextMenu)
-			s.updateCanvasMouseSelection(root, col, readOnly)
+			s.updateCanvasMouseSelection(c, root, col, readOnly)
 
 			col.Children(func() {
 				// Top margin spacer preserved for layout symmetry; clicks & marquee drags handled by editor-canvas.
 				if !readOnly {
-					ui.Box().Key("editor-top-margin").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(topPad), style.Cursor(style.CursorText))
+					ui.Box(c.Key("editor-top-margin")).Absolute().Top(0).Left(0).Right(0).Height(topPad).
+						Cursor(ui.CursorText)
 				}
 
-				s.renderInlineTitle(readOnly)
+				s.renderInlineTitle(c, readOnly)
 
 				scrolling := false
 				nextHover := -1
-				flow := ui.Column().Key("editor-flow").Style(style.Width(style.Fill))
+				flow := ui.Column(c.Key("editor-flow")).FillWidth()
 				if !s.embedded {
-					flow.Style(style.MaxWidth(outerMaxW))
+					flow.MaxWidth(outerMaxW)
 				}
 				flow.Children(func() {
 					s.inBlockFlow = true
 					defer func() { s.inBlockFlow = false }()
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
-					canVirt := !s.embedded && !s.minimal && nBlocks > virtualizeBlockThreshold
+					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
 					if !canVirt {
 						s.settleVirtDebt()
 					}
@@ -331,13 +302,13 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 					}
 					renderIdx := func(i int) {
 						if s.doc == nil || i < 0 || i >= len(s.doc.Blocks) {
-							appUi.Invalidate()
+							c.Invalidate()
 							return
 						}
 						if frameMeta != nil && i < len(frameMeta) && frameMeta[i].Hidden {
 							return
 						}
-						if handled, hov := s.renderInlineAIPreviewRow(i, readOnly); handled {
+						if handled, hov := s.renderInlineAIPreviewRow(c, i, readOnly); handled {
 							if hov {
 								nextHover = i
 							}
@@ -347,13 +318,13 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 							s.virtIndex.drawing[s.doc.Blocks[i].ID] = struct{}{}
 						}
 						meta := s.frameBlockMetaAt(i, frameMeta)
-						if handled, hov := s.renderPlanReviewRow(i, meta); handled {
+						if handled, hov := s.renderPlanReviewRow(c, i, meta); handled {
 							if hov {
 								nextHover = i
 							}
 							return
 						}
-						hovered := s.renderBlockRowMeta(i, readOnly, meta)
+						hovered := s.renderBlockRowMeta(c, i, readOnly, meta)
 						if hovered {
 							nextHover = i
 						}
@@ -361,6 +332,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 
 					if canVirt {
 						vi := s.ensureVirtIndex(virtSig, frameMeta)
+						vi.beginFrame()
 						vi.flowTop = topPad + s.inlineTitleHeight
 						if fb := flow.Bounds(); fb.W > 0 {
 							vi.flowW = fb.W
@@ -372,7 +344,10 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 							vi.flowW = min(s.viewportWidth, outerMaxW)
 						}
 
-						scrollRectSig := s.scrollRectSignal()
+						viewH := s.scrollRect.H
+						if viewH <= 0 {
+							viewH = s.viewportHeight
+						}
 						if s.scrollInputSeen {
 							s.scrollInputSeen = false
 							s.lastScrollInputAt = c.Now()
@@ -380,236 +355,156 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 						if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
 							s.settleVirtDebt()
 						}
-						bodyScroll := s.bodyScrollState()
-						pinned := s.collectPinnedVirtIndices(nBlocks)
-						type editorVirtWin struct{ start, end int }
-						ui.DynamicOn(func() editorVirtWin {
-							viewH := scrollRectSig.Get().H
-							if viewH <= 0 {
-								viewH = s.viewportHeight
-							}
-							overscan := max(viewH*0.5, 400)
-							logicalY := bodyScroll.Y() + vi.debt
-							visTopY := max(logicalY-vi.flowTop-overscan, 0)
-							visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
-							visStart := vi.findIndexAtY(visTopY)
-							visEnd := vi.findIndexAtY(visBotY)
-							if visEnd < visStart {
-								visEnd = visStart
-							}
-							if visEnd >= nBlocks {
-								visEnd = nBlocks - 1
-							}
-							return editorVirtWin{start: visStart, end: visEnd}
-						}, func(win editorVirtWin) {
-							vi.beginFrame()
-							visStart, visEnd := win.start, win.end
-							cursor := 0
-							emitGap := func(lo, hi int) {
-								curLen := len(s.doc.Blocks)
-								if hi > curLen {
-									hi = curLen
-								}
-								if hi <= lo || lo < 0 || lo >= curLen {
-									return
-								}
-								h := vi.rangeHeight(lo, hi)
-								if h > 0 {
-									ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID}).Style(style.Width(style.Fill), style.Height(h))
-								}
-							}
-							emitIdx := func(idx int) {
-								if idx < cursor {
-									return
-								}
-								if idx > cursor {
-									emitGap(cursor, idx)
-								}
-								renderIdx(idx)
-								cursor = idx + 1
-							}
+						overscan := max(viewH*0.5, 400)
+						logicalY := s.bodyScroll.Y + vi.debt
+						visTopY := max(logicalY-vi.flowTop-overscan, 0)
+						visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
+						visStart := vi.findIndexAtY(visTopY)
+						visEnd := vi.findIndexAtY(visBotY)
+						if visEnd < visStart {
+							visEnd = visStart
+						}
+						if visEnd >= nBlocks {
+							visEnd = nBlocks - 1
+						}
 
-							p := 0
-							for p < len(pinned) && pinned[p] < visStart {
+						pinned := s.collectPinnedVirtIndices(nBlocks)
+						cursor := 0
+						emitGap := func(lo, hi int) {
+							curLen := len(s.doc.Blocks)
+							if hi > curLen {
+								hi = curLen
+							}
+							if hi <= lo || lo < 0 || lo >= curLen {
+								return
+							}
+							h := vi.rangeHeight(lo, hi)
+							if h > 0 {
+								ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID})).FillWidth().Height(h)
+							}
+						}
+						emitIdx := func(idx int) {
+							if idx < cursor {
+								return
+							}
+							if idx > cursor {
+								emitGap(cursor, idx)
+							}
+							renderIdx(idx)
+							cursor = idx + 1
+						}
+
+						p := 0
+						for p < len(pinned) && pinned[p] < visStart {
+							emitIdx(pinned[p])
+							p++
+						}
+						// The gap right above the rendered window absorbs the height
+						// blocks above the viewport gained since their estimate.
+						gapH := vi.rangeHeight(cursor, visStart)
+						if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
+							s.settleVirtDebt()
+						}
+						vi.debtFrom = visStart
+						vi.gapped = visStart > cursor && gapH > 0
+						vi.debtRoom = 0
+						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
+							vi.debtRoom = gapH - vi.debt
+							ui.Box(c.Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID})).FillWidth().Height(vi.debtRoom)
+							cursor = visStart
+						} else if visStart > cursor {
+							cursor = visStart
+						}
+						for i := visStart; i <= visEnd; i++ {
+							renderIdx(i)
+						}
+						if visEnd+1 > cursor {
+							cursor = visEnd + 1
+						}
+						for p < len(pinned) {
+							if pinned[p] >= cursor {
 								emitIdx(pinned[p])
-								p++
 							}
-							// The gap right above the rendered window absorbs the height
-							// blocks above the viewport gained since their estimate.
-							gapH := vi.rangeHeight(cursor, visStart)
-							if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
-								s.settleVirtDebt()
-							}
-							vi.debtFrom = visStart
-							vi.gapped = visStart > cursor && gapH > 0
-							vi.debtRoom = 0
-							if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
-								vi.debtRoom = gapH - vi.debt
-								ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID}).Style(style.Width(style.Fill), style.Height(vi.debtRoom))
-								cursor = visStart
-							} else if visStart > cursor {
-								cursor = visStart
-							}
-							for i := visStart; i <= visEnd; i++ {
-								renderIdx(i)
-							}
-							if visEnd+1 > cursor {
-								cursor = visEnd + 1
-							}
-							for p < len(pinned) {
-								if pinned[p] >= cursor {
-									emitIdx(pinned[p])
-								}
-								p++
-							}
-							if cursor < nBlocks {
-								emitGap(cursor, nBlocks)
-							}
-							vi.endFrame()
-						})
+							p++
+						}
+						if cursor < nBlocks {
+							emitGap(cursor, nBlocks)
+						}
+						vi.endFrame()
 					} else {
 						for i := 0; i < nBlocks; i++ {
 							renderIdx(i)
 						}
 					}
 				})
-				s.flushPendingBlockDrop()
-				s.flushDeferredFlowMutations()
+				s.flushPendingBlockDrop(c)
+				s.flushDeferredFlowMutations(c)
 
 				// Bottom blank space: clicking creates/focuses a trailing paragraph; dragging box-selects blocks.
 				blankHovered, tailHovered := false, false
 				if !readOnly {
-					margin := ui.Box().Key("editor-bottom-margin").Style(style.Width(style.Fill), style.MaxWidth(outerMaxW), style.MinHeight(bottomMinH), style.Grow(1), style.Cursor(style.CursorText))
-					if !s.minimal {
-						margin.OnHover(func(in bool) {
-							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-								return
-							}
-							if s.blankMarginHovered != in {
-								s.blankMarginHovered = in
-								appUi.Invalidate()
-							}
-						})
-						blankHovered = s.blankMarginHovered
-					}
+					margin := ui.Box(c.Key("editor-bottom-margin")).FillWidth().MaxWidth(outerMaxW).
+						MinHeight(bottomMinH).Grow(1).Cursor(ui.CursorText)
+					blankHovered = margin.Hovered()
 				}
 				if s.annotExtraBottom > 0 {
-					tail := ui.Box().Key("editor-annotation-tail").Style(style.Width(style.Fill), style.Height(s.annotExtraBottom), style.NoShrink(true))
-					if !s.minimal {
-						tail.OnHover(func(in bool) {
-							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-								return
-							}
-							if s.tailMarginHovered != in {
-								s.tailMarginHovered = in
-								appUi.Invalidate()
-							}
-						})
-						tailHovered = s.tailMarginHovered
-					}
+					tail := ui.Box(c.Key("editor-annotation-tail")).FillWidth().Height(s.annotExtraBottom).Shrink(0)
+					tailHovered = tail.Hovered()
 				}
 				if !readOnly && bottomPad > 0 {
-					pad := ui.Box().Key("editor-bottom-pad").Style(style.Width(style.Fill), style.Height(bottomPad), style.NoShrink(true))
+					pad := ui.Box(c.Key("editor-bottom-pad")).FillWidth().Height(bottomPad).Shrink(0)
 					if !s.embedded {
-						pad.Style(style.MaxWidth(outerMaxW))
+						pad.MaxWidth(outerMaxW)
 					}
-					if !s.minimal {
-						pad.OnHover(func(in bool) {
-							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-								return
-							}
-							if s.bottomPadHovered != in {
-								s.bottomPadHovered = in
-								appUi.Invalidate()
-							}
-						})
-						blankHovered = s.bottomPadHovered || blankHovered
-					}
+					blankHovered = pad.Hovered() || blankHovered
 				}
 				if scrolling {
 					s.hoveredBlock = -1
 					s.trailingPlus = false
-				} else if !s.minimal {
-					nextHover = s.updateTrailingAddHover(root, nextHover, readOnly, blankHovered, tailHovered)
+				} else {
+					nextHover = s.updateTrailingAddHover(c, root, nextHover, readOnly, blankHovered, tailHovered)
 					if nextHover != s.hoveredBlock {
 						s.hoveredBlock = nextHover
-						appUi.Invalidate()
+						c.Invalidate()
 					}
 				}
 			})
 		}
 
 		if s.embedded {
-			col := ui.Box().Key("embedded-input-obs").Style(style.Width(style.Fill), style.Height(style.Auto)).ObserveInput(s.onScrollObserveInput)
-			col.OnScroll(func(_ ui.ScrollEvent) bool {
-				appUi.NotifyScrollActivity()
-				s.scrollInputSeen = true
-				return false
-			})
+			col := ui.Box(c.Key("embedded-input-obs")).Fill().ObserveInput(s.onScrollObserveInput)
 			col.Children(renderCanvas)
 		} else {
 			// Main scrollable document body
-			scroll := appUi.Scroll(s.bodyScrollState()).Key("editor-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).
+			scroll := appUi.Scroll(c.Key("editor-scroll"), &s.bodyScroll).Fill().
 				ObserveInput(s.onScrollObserveInput)
-			scroll.OnScroll(func(_ ui.ScrollEvent) bool {
-				appUi.NotifyScrollActivity()
-				s.scrollInputSeen = true
-				return false
-			})
 			if sb := scroll.Bounds(); sb.W > 0 && sb.H > 0 {
 				s.scrollRect = sb
 			}
 			renderedScrollRect := s.scrollRect
-			scrollRectSig := s.scrollRectSignal()
 			scroll.Draw(func(p *ui.Painter, r ui.Rect) {
 				s.scrollRect = r
 				s.paintBackground(p, r, pal, animEdgeL, animEdgeR)
 			})
 			scroll.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				s.scrollRect = r
-				if appUi.RectMoved(r, renderedScrollRect, 0.5) && appUi.RectMoved(r, scrollRectSig.Peek(), 0.5) {
-					renderedScrollRect = r
-					appUi.PostSignalSet(c, scrollRectSig, r)
-					if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock != 0 || s.codeLangMenuBlock != 0 || s.frameImageToolbarBlock != 0 {
-						s.bumpOverlayAnchor(c)
-					}
-					if len(s.frameAnnotations.right) > 0 {
-						s.bumpAnnotRail(c)
-					}
+				if !nearDocRect(r, renderedScrollRect) {
+					c.Invalidate()
 				}
 			})
 			scroll.Children(renderCanvas)
 		}
 
 		if s.needsDetachedSelectionFocus() {
-			svc := appUi.CurrentServices()
+			svc := c.Services()
 			caret := s.detachedCaretRect()
-			multiFocus := ui.Box().Key("multi-sel-focus:"+s.notePath).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(0), style.Height(0)).
-				Ref(&s.detachedFocus).Focusable().TabStop(false).FocusRing(false)
-			multiFocus.OnKey(func(ev ui.KeyEvent) bool {
-				if s.handleMultiSelectionInput(svc, ui.InputEvent{
-					Kind:     ui.InputKeyDown,
-					Key:      ev.Key,
-					Physical: ev.Physical,
-					Code:     ev.Code,
-					Mods:     ev.Mods,
-					Repeat:   ev.Repeat,
-				}) {
-					appUi.Invalidate()
-					return true
-				}
-				return false
-			})
-			multiFocus.ObserveInput(func(ev ui.InputEvent) {
-				if ev.Kind == ui.InputKeyDown {
-					return
-				}
-				if s.handleMultiSelectionInput(svc, ev) {
-					appUi.Invalidate()
-				}
-			})
+			multiFocus := ui.Box(c.Key("multi-sel-focus:"+s.notePath)).Absolute().Left(0).Top(0).Size(0, 0).
+				Bind(&s.detachedFocus).TabStop(false).FocusRing(false).TextCaret(caret).
+				HandleInput(func(ev ui.InputEvent) bool {
+					return s.handleMultiSelectionInput(svc, ev)
+				})
 			if s.multiSelFocusPending {
-				multiFocus.AutoFocus(ui.FocusOptions{PreventScroll: true})
+				multiFocus.Focus(ui.FocusOptions{PreventScroll: true})
 				s.multiSelFocusPending = false
 			}
 			multiFocused := multiFocus.Focused()
@@ -619,10 +514,12 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 			if !multiFocused && !s.multiSelFocusPending {
 				s.detachedCompose = ""
 			}
-			if !readOnly && s.detachedCompose != "" && multiFocused && c.WindowActive().Peek() {
-				ui.Box().Key("multi-sel-compose").Style(style.Position(style.Absolute), style.Left(caret.X), style.Top(caret.Y), style.Padding(appUi.MenuPx(theme.Space2), appUi.MenuPx(theme.Space6)), style.Radius(appUi.MenuPx(theme.RadiusXS)), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Accent)).IgnoreInput(true).
+			if !readOnly && s.detachedCompose != "" && multiFocused && c.WindowActive() {
+				ui.Box(c.Key("multi-sel-compose")).Absolute().Left(caret.X).Top(caret.Y).
+					Padding(appUi.MenuPx(theme.Space2), appUi.MenuPx(theme.Space6)).Radius(appUi.MenuPx(theme.RadiusXS)).
+					Background(pal.Paper).Border(1, pal.Accent).IgnoreInput(true).
 					Children(func() {
-						ui.Text(s.detachedCompose).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.TextColor(pal.Text), style.SingleLine(true))
+						ui.Text(c, s.detachedCompose).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
 					})
 			}
 		} else {
@@ -630,41 +527,42 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 		}
 
 		// Render floating overlays
-		s.renderTrailingAddOverlay(readOnly)
-		s.renderFindBar()
-		s.renderImageToolbarOverlay()
-		s.renderSelectionToolbar()
-		s.renderBlockMenuOverlay()
-		s.renderCodeLangMenuOverlay()
-		s.renderCalloutMenuOverlay()
-		s.renderTableMenuOverlay()
-		s.renderInlineAIPanel()
+		s.renderTrailingAddOverlay(c, readOnly)
+		s.renderBoxSelectMarquee(c)
+		s.renderFindBar(c)
+		s.renderImageToolbarOverlay(c)
+		s.renderSelectionToolbar(c)
+		s.renderBlockMenuOverlay(c)
+		s.renderCodeLangMenuOverlay(c)
+		s.renderCalloutMenuOverlay(c)
+		s.renderTableMenuOverlay(c)
+		s.renderInlineAIPanel(c)
 		s.pollAnnotationGeneration()
-		s.renderAnnotationRail()
+		s.renderAnnotationRail(c)
 		// The outline floats above the document and annotation rail, below window popups.
-		s.renderOutlineRail()
-		s.renderAnnotationReactionPicker()
+		s.renderOutlineRail(c)
+		s.renderAnnotationReactionPicker(c)
 		if s.frameAnnotations.hovered != s.hoveredAnnotID {
 			s.hoveredAnnotID = s.frameAnnotations.hovered
-			appUi.Invalidate()
+			c.Invalidate()
 		}
-		s.renderPlanReviewBar()
-		s.renderMediaLightbox()
-		s.renderMindMapFullscreen(readOnly)
-		s.renderMindMapTutorialOverlay(readOnly)
-		s.renderHoveredPathTooltip()
+		s.renderPlanReviewBar(c)
+		s.renderMediaLightbox(c)
+		s.renderMindMapFullscreen(c, readOnly)
+		s.renderMindMapTutorialOverlay(c, readOnly)
+		s.renderHoveredPathTooltip(c)
 		// MindMaps rendered this frame report Tab ownership via frameTabChildFocused;
 		// a MindMap that stopped rendering cannot leave a stale claim behind.
-		if s.rootHandle.FocusWithin() && !s.frameTabChildFocused {
-			root.OnShortcut(0, ui.KeyTab, func() {})
-			root.OnShortcut(ui.Shift, ui.KeyTab, func() {})
+		if s.rootHandle.FocusWithin(c) && !s.frameTabChildFocused {
+			root.Shortcut(0, ui.KeyTab)
+			root.Shortcut(ui.Shift, ui.KeyTab)
 		}
-		if s.hasMenuPopupOpen() && !s.outlineInputHandle.Focused() {
-			appUi.ReserveMenuNavKeys()
-			ui.Shortcut(0, ui.KeyTab, func() {})
-			ui.Shortcut(ui.Shift, ui.KeyTab, func() {})
-		} else if s.outlinePanelCapturesNav() && !s.outlineInputHandle.Focused() {
-			s.reserveOutlineNavKeys()
+		if s.hasMenuPopupOpen() && !s.outlineInputHandle.Focused(c) {
+			appUi.ReserveMenuNavKeys(c)
+			c.Shortcut(0, ui.KeyTab)
+			c.Shortcut(ui.Shift, ui.KeyTab)
+		} else if s.outlinePanelCapturesNav(c) && !s.outlineInputHandle.Focused(c) {
+			s.reserveOutlineNavKeys(c)
 		}
 	})
 }
@@ -675,8 +573,8 @@ func (s *Session) focusOrInsertBottomParagraph() {
 
 // HasAnnotationInputFocused reports whether the floating annotation composer or
 // an in-place annotation card editor currently holds keyboard focus.
-func (s *Session) HasAnnotationInputFocused() bool {
-	return s.commentHandle.Focused() || s.editingHandle.Focused()
+func (s *Session) HasAnnotationInputFocused(c *ui.Context) bool {
+	return s.commentHandle.Focused(c) || s.editingHandle.Focused(c)
 }
 
 var findShortcut = func() *atomic.Value { v := &atomic.Value{}; v.Store("cmd-f"); return v }()
@@ -699,144 +597,107 @@ func (s *Session) isFindShortcut(mods ui.Modifiers, key ui.Key) bool {
 	return ok && m == mods && k == key
 }
 
-func (s *Session) handleGlobalShortcuts(readOnly bool) {
-	c := ui.Current()
+func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	if s.lightbox.Open {
 		return
 	}
 	if s.HasMindMapFullscreen() {
-		if s.previewMedia == nil {
-			appUi.OnShortcut(FindShortcut(), func() {
-				if s.openMindMapFind() {
-					appUi.Invalidate()
-				}
-			})
+		if s.previewMedia == nil && appUi.MatchShortcut(c, FindShortcut()) && s.openMindMapFind(c) {
+			c.Invalidate()
 		}
 		return
 	}
-	svc := appUi.CurrentServices()
-	annotInputFocused := s.HasAnnotationInputFocused()
-	mindMapFocused := s.HasMindMapFocus()
-	inlineTitleFocused := s.InlineTitleFocused()
+	svc := c.Services()
+	annotInputFocused := s.HasAnnotationInputFocused(c)
+	mindMapFocused := s.HasMindMapFocus(c)
+	inlineTitleFocused := s.InlineTitleFocused(c)
 	if inlineTitleFocused {
 		s.frameTabChildFocused = true
 	}
-	canGlobalClip := !s.externalFocus && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus() && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
-	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) {
-		ui.Shortcut(ui.Cmd, ui.KeyC, func() {
-			s.CopySelection(svc)
-			appUi.Invalidate()
-		})
+	// Only register window-level clipboard/selectAll shortcuts when no editor input
+	// holds focus; otherwise c.Shortcut claims the key in mygo before RichInput /
+	// multi-sel-focus HandleInput can handle single-block Cmd+X or staged table Cmd+A.
+	canGlobalClip := !s.externalFocus && s.inlineAI == nil && !s.hasVisibleFindBar() && !s.HasFocus(c) && !c.FocusTakesText() && !mindMapFocused && !inlineTitleFocused
+	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyC) {
+		s.CopySelection(svc)
 	}
 	if s.previewMedia != nil || s.findBarHidden {
 		return
 	}
-	appUi.OnShortcut(FindShortcut(), func() {
-		if s.openMindMapFind() {
-			appUi.Invalidate()
+	if appUi.MatchShortcut(c, FindShortcut()) {
+		if s.openMindMapFind(c) {
+			c.Invalidate()
 			return
 		}
 		s.ToggleFind()
-		appUi.Invalidate()
-	})
-	appUi.OnShortcut(appUi.FindReplaceShortcut(), func() {
+	}
+	if appUi.MatchShortcut(c, appUi.FindReplaceShortcut()) {
 		s.OpenFindReplace()
-		appUi.Invalidate()
-	})
-	if s.findOpen && !s.HasMindMapFindActive() {
+	}
+	if s.findOpen && !s.HasMindMapFindActive(c) {
 		if theme.IsMacOS() {
-			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, func() {
+			if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyG) {
 				s.FindPrev()
-				appUi.Invalidate()
-			})
-			ui.Shortcut(ui.Cmd, ui.KeyG, func() {
+			} else if c.Shortcut(ui.Cmd, ui.KeyG) {
 				s.FindNext()
-				appUi.Invalidate()
-			})
+			}
 		} else {
-			ui.Shortcut(ui.Shift, ui.KeyF3, func() {
+			if c.Shortcut(ui.Shift, ui.KeyF3) {
 				s.FindPrev()
-				appUi.Invalidate()
-			})
-			ui.Shortcut(0, ui.KeyF3, func() {
+			} else if c.Shortcut(0, ui.KeyF3) {
 				s.FindNext()
-				appUi.Invalidate()
-			})
+			}
 		}
 	}
-	outlineInputFocused := s.outlineInputHandle.Focused()
-	mindMapOwnsEsc := s.HasMindMapEscapeOwner()
-	outlineOwnsEsc := s.outlinePanelCapturesNav() || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
-	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused {
-		ui.Shortcut(0, ui.KeyEscape, func() {
-			if s.dragBlockID != 0 {
-				s.cancelBlockDrag()
-			} else if s.isTableExtending() {
-				s.cancelTableExtend()
-			} else if s.inlineAI != nil {
-				s.aiEscape()
-			} else if s.findOpen {
-				s.CloseFind()
-			} else if s.editingAnnotID != "" {
-				s.editingAnnotID = ""
-				s.editingFocusPending = false
-			} else if s.hasAnyOverlayOpen() {
-				s.closeTransientOverlays()
-			} else if s.hasNonEmptySelection() {
-				_, b := s.orderedSelection()
-				s.clearRichInputSelections()
-				s.mouseMode = mouseSelNone
-				s.mouseOriginBlock = -1
-				s.mouseDragged = false
-				s.selAnchor = b
-				s.selHead = b
-				s.focusedBlock = b.Block
-				s.syncCollapsedTableCellFocus(b)
-				s.multiSelFocusPending = false
-				s.focusPending = !s.readOnly
-				s.selSyncPending = !s.readOnly
-			} else {
-				s.clearRichInputSelections()
-			}
-			appUi.Invalidate()
-		})
+	outlineInputFocused := s.outlineInputHandle.Focused(c)
+	mindMapOwnsEsc := s.HasMindMapEscapeOwner(c)
+	outlineOwnsEsc := s.outlinePanelCapturesNav(c) || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
+	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && c.Shortcut(0, ui.KeyEscape) {
+		if s.dragBlockID != 0 {
+			s.cancelBlockDrag()
+		} else if s.isTableExtending() {
+			s.cancelTableExtend()
+		} else if s.inlineAI != nil {
+			s.aiEscape()
+		} else if s.findOpen {
+			s.CloseFind()
+		} else if s.editingAnnotID != "" {
+			s.editingAnnotID = ""
+			s.editingFocusPending = false
+		} else if s.hasAnyOverlayOpen() {
+			s.closeTransientOverlays()
+		}
 	}
+	// A pending plan makes MindMaps read-only, so the canvas yields ⌘↵ / ⌘⌫ to
+	// plan review; MindMap text inputs (find, source) keep their own keys.
 	if !s.externalFocus && (!mindMapFocused || !c.FocusTakesText()) && !inlineTitleFocused {
-		s.handlePlanReviewShortcuts(annotInputFocused)
+		s.handlePlanReviewShortcuts(c, annotInputFocused)
 	}
 	if readOnly || s.externalFocus {
 		return
 	}
-	if s.rootHandle.FocusWithin() && !s.hasBlockingOverlay() && !mindMapFocused && !inlineTitleFocused {
+	if s.rootHandle.FocusWithin(c) && !s.hasBlockingOverlay() && !mindMapFocused && !inlineTitleFocused {
 		for _, mods := range []ui.Modifiers{ui.Alt, ui.Cmd | ui.Alt} {
-			m := mods
-			ui.Shortcut(m, ui.KeyUp, func() {
-				s.rangeShortcut(m, ui.KeyUp)
-				appUi.Invalidate()
-			})
-			ui.Shortcut(m, ui.KeyDown, func() {
-				s.rangeShortcut(m, ui.KeyDown)
-				appUi.Invalidate()
-			})
+			if c.Shortcut(mods, ui.KeyUp) {
+				s.rangeShortcut(mods, ui.KeyUp)
+				return
+			}
+			if c.Shortcut(mods, ui.KeyDown) {
+				s.rangeShortcut(mods, ui.KeyDown)
+				return
+			}
 		}
-		ui.Shortcut(ui.Cmd, ui.KeyD, func() {
+		if c.Shortcut(ui.Cmd, ui.KeyD) {
 			s.rangeShortcut(ui.Cmd, ui.KeyD)
-			appUi.Invalidate()
-		})
+			return
+		}
 	}
 	if !mindMapFocused && !inlineTitleFocused {
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, func() {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
 			s.Redo()
-			appUi.Invalidate()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyY, func() {
-			s.Redo()
-			appUi.Invalidate()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+		} else if c.Shortcut(ui.Cmd, ui.KeyZ) {
 			s.Undo()
-			appUi.Invalidate()
-		})
+		}
 	}
 	if !annotInputFocused && !mindMapFocused && !inlineTitleFocused {
 		for _, sc := range [...]struct {
@@ -846,41 +707,26 @@ func (s *Session) handleGlobalShortcuts(readOnly bool) {
 			{ui.Cmd, ui.KeyB}, {ui.Cmd, ui.KeyI}, {ui.Cmd, ui.KeyU}, {ui.Cmd, ui.KeyE},
 			{ui.Cmd | ui.Shift, ui.KeyX}, {ui.Cmd | ui.Shift, ui.KeyS},
 		} {
-			sc := sc
-			ui.Shortcut(sc.mods, sc.key, func() {
+			if c.Shortcut(sc.mods, sc.key) {
+				// 统一走 handleInlineFormatShortcut，共用只读 / 菜单 / 输入法守卫。
 				s.handleInlineFormatShortcut(sc.mods, sc.key)
-				appUi.Invalidate()
-			})
+			}
 		}
 	}
-	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) {
-		ui.Shortcut(ui.Cmd, ui.KeyX, func() {
-			s.CutSelection(svc)
-			appUi.Invalidate()
-		})
+	if canGlobalClip && (s.hasNonEmptySelection() || s.hasFocusedAtomicBlock()) && c.Shortcut(ui.Cmd, ui.KeyX) {
+		s.CutSelection(svc)
 	}
-	if canGlobalClip {
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyV, func() {
-			s.PastePlainFromClipboard(svc, svc.ReadClipboard(), false)
-			appUi.Invalidate()
-		})
-		ui.Shortcut(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV, func() {
-			s.PastePlainFromClipboard(svc, svc.ReadClipboard(), false)
-			appUi.Invalidate()
-		})
-		ui.Shortcut(ui.Cmd, ui.KeyV, func() {
-			s.PasteFromClipboard(svc, svc.ReadClipboard(), false)
-			appUi.Invalidate()
-		})
+	if canGlobalClip && (c.Shortcut(ui.Cmd|ui.Shift, ui.KeyV) || c.Shortcut(ui.Cmd|ui.Shift|ui.Alt, ui.KeyV)) {
+		s.PastePlainFromClipboard(svc, svc.ReadClipboard(), false)
 	}
-	if !s.hasBlockingOverlay() && canGlobalClip {
-		ui.Shortcut(ui.Cmd, ui.KeyA, func() {
-			s.SelectCurrentBlockOrAll()
-			appUi.Invalidate()
-		})
+	if canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyV) {
+		s.PasteFromClipboard(svc, svc.ReadClipboard(), false)
+	}
+	if !s.hasBlockingOverlay() && canGlobalClip && c.Shortcut(ui.Cmd, ui.KeyA) {
+		s.SelectCurrentBlockOrAll()
 	}
 	if !mindMapFocused && !inlineTitleFocused {
-		s.handleGlobalBlockShortcuts()
+		s.handleGlobalBlockShortcuts(c)
 	}
 }
 
@@ -1033,7 +879,7 @@ func (s *Session) canVirtualizeBlock(idx int, id model.BlockID) (ui.Rect, bool) 
 	return ui.Rect{}, false
 }
 
-func (s *Session) renderBlockRow(idx int, readOnly bool) bool {
+func (s *Session) renderBlockRow(c *ui.Context, idx int, readOnly bool) bool {
 	var prev *model.Block
 	for p := idx - 1; p >= 0; p-- {
 		if !s.isBlockHiddenByFold(p) {
@@ -1041,14 +887,13 @@ func (s *Session) renderBlockRow(idx int, readOnly bool) bool {
 			break
 		}
 	}
-	return s.renderBlockRowMeta(idx, readOnly, frameBlockMeta{
+	return s.renderBlockRowMeta(c, idx, readOnly, frameBlockMeta{
 		PrevVisible: prev,
 		List:        s.computeListCtx(idx),
 	})
 }
 
-func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta) bool {
-	c := ui.Current()
+func (s *Session) renderBlockRowMeta(c *ui.Context, idx int, readOnly bool, meta frameBlockMeta) bool {
 	pal := theme.Ocean()
 	b := &s.doc.Blocks[idx]
 	id := b.ID
@@ -1057,45 +902,28 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	topGap := s.blockGap(meta.PrevVisible, b)
 	bandBleed := s.bandBleed()
 	leftPad := float32(0)
-	if s.minimal && !s.embedded {
+	if s.minimal {
 		leftPad = minimalLeftInset
 	}
 	rightPad := s.rightContentInset()
 
 	isAtomic := b.Kind == model.BlockImage || b.Kind == model.BlockDivider
-	row := ui.Column().Key(id).Style(style.Width(style.Fill), style.Padding(topGap, rightPad, 0, leftPad))
+	row := ui.Column(c.Key(id)).FillWidth().Padding(topGap, rightPad, 0, leftPad)
 	s.recordBlockLayoutBounds(id, row)
 	if rb := row.Bounds(); rb.H > 0 {
 		s.recordVirtMeasuredHeight(idx, rb.H)
 	}
 	if !readOnly {
 		if isAtomic {
-			row.Style(style.Cursor(style.CursorDefault))
+			row.Cursor(ui.CursorDefault)
 		} else {
-			row.Style(style.Cursor(style.CursorText))
+			row.Cursor(ui.CursorText)
 		}
 	}
-	rowIdx := idx
-	isHovered := !s.minimal && !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
-	rowHoverSig := s.rowHoverSignal(id, isHovered)
-	if !s.minimal {
-		row.OnHover(func(in bool) {
-			if appUi.IsScrollingForHover(ui.Element{}) {
-				return
-			}
-			if in {
-				s.hoveredBlockRow = rowIdx
-				rowHoverSig.Set(true)
-			} else {
-				if s.hoveredBlockRow == rowIdx {
-					s.hoveredBlockRow = -1
-				}
-				rowHoverSig.Set(false)
-			}
-		})
-	}
+	isHovered := !s.IsScrollingForHover(c.Now()) && row.Hovered()
 	isFocused := s.focusedBlock == idx
-	hasBlockFocus := isFocused && isAtomic && (row.FocusWithin() || s.detachedFocus.Focused())
+	hasBlockFocus := isFocused && isAtomic && (row.FocusWithin() || s.detachedFocus.Focused(c))
+	hoveredForHandles := isHovered
 	isHighlighted := s.jump.block == id && s.jump.row < 0
 	deleteArmed := idx == 0 && s.firstLineDeleteArmed && s.canArmFirstLineDelete()
 
@@ -1114,39 +942,30 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 			}
 		}
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			alpha, fading := s.jumpHighlightAt(p.Now())
-			if alpha > 0.005 {
-				p.Fill(highlightBand(r), pal.EditorSelectionBG().Alpha(alpha), theme.RadiusSM)
-			}
-			if fading {
-				p.AnimationFrame()
-			}
+			p.Fill(highlightBand(r), pal.EditorSelectionBG().Alpha(s.jumpAlpha), theme.RadiusSM)
 		})
 	}
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
-			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || s.codeLangMenuBlock == id {
-				s.bumpOverlayAnchor(c)
+			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
+				c.Invalidate()
 			}
-			if len(s.frameAnnotations.right) > 0 {
-				s.bumpAnnotRail(c)
-			}
+		}
+		if appUi.IsProbeEnabled() {
+			appUi.RecordBounds(fmt.Sprintf("block-%d", id), r)
 		}
 		if highlightBand != nil {
-			alpha, fading := s.jumpHighlightAt(p.Now())
-			if alpha > 0.005 {
-				band := highlightBand(r)
-				p.Border(band, pal.Editor().JumpRing.Alpha(alpha), theme.JumpHighlightBorderW, theme.RadiusSM)
-			}
-			if fading {
-				p.AnimationFrame()
-			}
+			band := highlightBand(r)
+			p.Stroke(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusSM, theme.JumpHighlightBorderW)
+			appUi.RecordBounds("outline-target-highlight", band)
 		}
-		_ = dragTarget
+		if dragTarget {
+			s.paintBlockDropMarker(p, r, b, pal)
+		}
 	})
 	if s.dragActive && s.dragBlockID == id {
-		row.Style(style.Opacity(0.55))
+		row.Opacity(0.55)
 	}
 
 	overlayBlocking := s.hasAnyOverlayOpen() || s.hoveredAnnotID != "" || s.imgResizeBlock != 0 || s.isTableExtending()
@@ -1156,18 +975,21 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	showIdleHandles := !overlayBlocking && !isDraggingAny && !s.handlesSuppressedByPointer()
 	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。
 	gripMenuOpen := s.blockMenu != nil && s.blockMenu.Mode == menuHandle && s.blockMenu.BlockIdx == idx
+	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
+	showBlankAdd := !s.minimal && !readOnly && showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)
 	// A document that is just one blank line keeps its add button visible;
 	// it enters by playing the hover animation once instead of popping in.
 	soloBlank := !s.minimal && !readOnly && len(s.doc.Blocks) == 1 && isPlainEmptyParagraph(b) &&
 		!overlayBlocking && !isDraggingAny
 	soloIntro := false
 	if soloBlank {
+		showBlankAdd = true
 		if s.soloAddID != id {
 			s.soloAddID, s.soloAddAt = id, time.Now()
 		}
 		if time.Since(s.soloAddAt) < soloAddIntroDur {
 			soloIntro = true
-			appUi.ScheduleInvalidate(16 * time.Millisecond)
+			c.Invalidate()
 		}
 	} else if s.soloAddID == id {
 		s.soloAddID = 0
@@ -1180,10 +1002,10 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 
 	row.Children(func() {
 		if s.inlineAI != nil {
-			s.paintInlineAIOutline(id, topGap)
+			s.paintInlineAIOutline(c, id, topGap)
 		}
 		if isHighlighted {
-			s.revealJump(topGap + s.matchLineOffsetInBlock(idx, b, topGap))
+			s.revealJump(c, topGap+s.matchLineOffsetInBlock(idx, b, topGap))
 		}
 		var listFontSz, lineH float32
 		if b.Kind.IsList() {
@@ -1196,65 +1018,60 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		if showSelfStem {
 			selfStemTop = topGap + listStemTopOffset(b.Kind, len(listCtx.Ancestors), listFontSz, lineH, s.zoom())
 		}
-		drawListGuides(id, listCtx, s.leftContentGutter(), s.zoom(), selfStemTop, showSelfStem)
-		line := ui.Row().Key("row-inner").Style(style.Width(style.Fill), style.Align(style.Start))
+		drawListGuides(c, id, listCtx, s.leftContentGutter(), s.zoom(), selfStemTop, showSelfStem)
+		line := ui.Row(c.Key("row-inner")).FillWidth().AlignItems(ui.Start)
 		line.Children(func() {
 			if !s.minimal {
 				// Keep the gutter width fixed as controls appear and disappear.
-				gutter := ui.Box().Key("gutter").Style(style.Width(s.handleWidth()), style.Height(0), style.NoShrink(true), style.Margin(0, s.rowGap(), 0, 0))
-				gutter.Children(func() {
-					// The key must stay put during a pointer drag: flipping it rebuilds
-					// the gutter, disposing the pressed grip mid-drag (its Bounds go
-					// stale and the drop point flies around), and window rebuilds are
-					// parked then, so other rows would pop handles from stale state.
-					gutterKey := func() bool {
-						hov := rowHoverSig.Get()
-						if s.dragBlockID != 0 {
-							return s.dragBlockID == id
-						}
-						return hov && !s.isAnyPointerDragging()
-					}
-					ui.DynamicOn(gutterKey, func(rowHov bool) {
-						hoveredForHandles := rowHov
-						showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
-						showBlankAdd := !s.minimal && !readOnly && (soloBlank || (showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)))
-						showDeleteArm := !readOnly && !overlayBlocking && !isDraggingAny && deleteArmed
-						showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
-						hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
-						if !hasGutterControls {
-							return
-						}
+				showDeleteArm := !readOnly && !overlayBlocking && !isDraggingAny && deleteArmed
+				showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
+				hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
+
+				gutter := ui.Box(c.Key("gutter")).Width(s.handleWidth()).Height(0).Shrink(0).
+					Margin(0, s.rowGap(), 0, 0)
+				if hasGutterControls {
+					gutter.Children(func() {
 						btn24 := s.scale(24)
 						handleTop := s.blockHandleTopScaled(b, topGap)
 						if isCollapsedDrag {
 							handleTop = max((s.scale(theme.HeightCompact)-btn24)*0.5, -topGap)
 						}
 						icGutter := s.scale(theme.IconChrome)
-						strip := ui.Row().Key("handle-strip").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(handleTop), style.Height(btn24), style.Justify(style.End), style.Align(style.Center), style.Gap(s.scale(2)), appUi.GutterHandleTransition()).PassThrough(true)
+						strip := ui.Row(c.Key("handle-strip")).Absolute().Left(0).Right(0).Top(handleTop).Height(btn24).
+							Justify(ui.End).AlignItems(ui.Center).Gap(s.scale(2)).PassThrough().
+							Transition(appUi.GutterHandleTransition())
 						strip.Children(func() {
 							if showDeleteArm {
-								delBtn := ui.ButtonBase().Key("first-line-delete-badge").Style(style.Width(btn24), style.Height(btn24), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.Pressed(style.Background(pal.Danger.Alpha(0.22)))).KeepFocus().Label(theme.Tr("删除空行", "Delete empty line"))
-								appUi.AnimateSurfaceColors(delBtn, pal.DangerSurface, pal.Danger.Alpha(0.4), true)
-								appUi.TactileButton(delBtn, false, false, false)
+								delBtn := ui.ButtonBase(c.Key("first-line-delete-badge")).Size(btn24, btn24).Center().
+									Radius(theme.RadiusSM).
+									KeepFocus().Cursor(ui.CursorPointer).Label(theme.Tr("删除空行", "Delete empty line"))
+								delHovered := delBtn.Hovered()
+								delPressed := delBtn.Pressed()
+								delBG := pal.DangerSurface
+								if delPressed {
+									delBG = pal.Danger.Alpha(0.22)
+								}
+								appUi.AnimateSurfaceColors(delBtn, delBG, pal.Danger.Alpha(0.4), true)
+								appUi.TactileButton(delBtn, delHovered, delPressed, false)
 								delKeyHint := theme.Tr("再按 ⌫ 或点击", "Press ⌫ or click")
 								if !theme.IsMacOS() {
 									delKeyHint = theme.Tr("再按 Backspace 或点击", "Press Backspace or click")
 								}
-								appUi.TooltipTrigger(delBtn,
+								appUi.TooltipTrigger(c, delBtn,
 									delKeyHint,
 									theme.Tr("删除首行", "to delete first line"),
 									true,
 								)
 								delBtn.Children(func() {
-									icons.DrawAnimated(icons.KeyBackspace, s.scale(theme.IconAction), pal.TintedIconColors(pal.Danger), false)
+									icons.DrawAnimated(c, icons.KeyBackspace, s.scale(theme.IconAction), pal.TintedIconColors(pal.Danger), delHovered || delPressed)
 								})
-								delBtn.OnClick(func() {
+								appUi.Probe(delBtn, "first-line-delete-badge")
+								if delBtn.Clicked() {
 									s.pressJustBegan = false
 									s.deferFlowMutation(func() {
 										s.ConfirmFirstLineDelete()
 									})
-									appUi.Invalidate()
-								})
+								}
 							} else if blankPara {
 								if showBlankAdd {
 									addID := fmt.Sprintf("block-add-%d", id)
@@ -1276,7 +1093,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 											},
 										},
 									}
-									addBtn := appUi.IconButton(icons.Plus, appUi.IconButtonOptions{
+									addBtn := appUi.IconButton(c, icons.Plus, appUi.IconButtonOptions{
 										ID:          addID,
 										Label:       theme.Tr("插入块", "Insert block"),
 										TooltipSpec: &addTip,
@@ -1286,49 +1103,45 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 									})
 									addBtn.KeepFocus()
 									s.recordOverlayBtn(addID, addBtn)
-									targetID := id
-									targetIdx := idx
-									targetTopGap := topGap
-									addBtn.OnClick(func() {
+									if addBtn.Clicked() {
 										s.pressJustBegan = false
-										if (ui.Current().Modifiers()&ui.Alt) != 0 && !(targetIdx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
+										if (addBtn.ClickModifiers()&ui.Alt) != 0 && !(idx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
+											targetID := id
 											s.deferFlowMutation(func() {
-												curIdx := s.blockIndexByID(targetID)
-												if curIdx < 0 || (curIdx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
+												targetIdx := s.blockIndexByID(targetID)
+												if targetIdx < 0 || (targetIdx == 0 && isFrontmatterBlock(0, &s.doc.Blocks[0])) {
 													return
 												}
 												s.pushUndo()
-												s.spliceBlocks(curIdx, curIdx, []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}})
-												s.FocusBlock(curIdx)
+												s.spliceBlocks(targetIdx, targetIdx, []model.Block{{ID: model.NewBlockID(), Kind: model.BlockParagraph, Dirty: true}})
+												s.FocusBlock(targetIdx)
 												s.markDirty()
 											})
 										} else {
-											s.FocusBlock(targetIdx)
-											trigger := s.blockTextRectValue(targetID)
+											s.FocusBlock(idx)
+											trigger := s.blockTextRectValue(id)
 											if trigger.W <= 0 {
-												if r, ok := s.blockRect(targetID); ok && r.W > 0 {
+												if r, ok := s.blockRect(id); ok && r.W > 0 {
 													trigger = ui.Rect{
 														X: r.X + s.leftContentGutter(),
-														Y: r.Y + targetTopGap,
+														Y: r.Y + topGap,
 														W: max(r.W-s.leftContentGutter()-s.rightContentInset(), 120),
-														H: max(r.H-targetTopGap, 24),
+														H: max(r.H-topGap, 24),
 													}
 												}
 											}
-											s.openSlashMenu(targetIdx, trigger)
+											s.openSlashMenu(idx, trigger)
 										}
-										appUi.Invalidate()
-									})
+									}
 								}
 							} else if showHandles {
 								gripID := fmt.Sprintf("block-grip-%d", id)
+								grip := ui.ButtonBase(c.Key(gripID)).Size(btn24, btn24).Center().
+									Radius(theme.RadiusSM).KeepFocus().Label(theme.Tr("块操作", "Block menu"))
+								gripPressed := grip.Pressed()
 								gripActive := (s.dragBlockID == id && !s.dragCanceled) || gripMenuOpen
-								gripCursor := style.CursorGrab
-								if gripActive {
-									gripCursor = style.CursorGrabbing
-								}
-								grip := ui.ButtonBase().Key(gripID).Style(style.Width(btn24), style.Height(btn24), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Cursor(gripCursor), style.Pressed(style.Cursor(style.CursorGrabbing))).KeepFocus().Label(theme.Tr("块操作", "Block menu"))
-								if !gripActive && s.blockMenu == nil && !tableWholeActive {
+								gripHovered := grip.Hovered()
+								if !gripActive && !gripPressed && s.blockMenu == nil && !tableWholeActive {
 									clickDetail := theme.Tr("打开块菜单", "to open menu")
 									if b.Kind == model.BlockTable {
 										clickDetail = theme.Tr("选中整表边框", "to select table")
@@ -1336,7 +1149,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 										(b.PlainText() != "" || b.Code != "" || b.Kind == model.BlockImage || b.Kind == model.BlockDivider) {
 										clickDetail = theme.Tr("转换块", "to turn into")
 									}
-									appUi.RichTooltip(grip, appUi.TooltipSpec{
+									appUi.RichTooltip(c, grip, appUi.TooltipSpec{
 										Rows: []appUi.TooltipRow{
 											{
 												Trigger:     theme.Tr("拖动", "Drag"),
@@ -1351,29 +1164,33 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 										},
 									})
 								}
-								gripBG := style.Transparent
-								gripBD := style.Transparent
+								if gripActive || gripPressed {
+									grip.Cursor(ui.CursorGrabbing)
+								} else {
+									grip.Cursor(ui.CursorGrab)
+								}
+								gripBG := ui.Transparent
+								gripBD := ui.Transparent
 								if tableWholeActive {
 									gripBG = pal.Selected
 									gripBD = pal.SelectedBorder
-								} else if gripActive {
+								} else if gripActive || gripPressed || gripHovered {
 									gripBG = gripHoverBG
-								} else {
-									grip.Style(style.Hover(style.Background(gripHoverBG)), style.Pressed(style.Background(gripHoverBG)))
 								}
 								appUi.AnimateSurfaceColors(grip, gripBG, gripBD, tableWholeActive)
-								appUi.TactileButton(grip, gripActive || tableWholeActive, false, tableWholeActive)
+								appUi.TactileButton(grip, gripHovered || gripActive || tableWholeActive, gripPressed, tableWholeActive)
 								gripIcon := pal.DuoIconColors(pal.TextSecondary)
 								if tableWholeActive {
 									gripIcon = pal.LitDuoIconColors(pal.Text)
-								} else if gripActive {
+								} else if gripActive || gripPressed || gripHovered {
 									gripIcon = pal.DuoIconColors(pal.Text)
 								}
 								grip.Children(func() {
-									icons.DrawAnimated(icons.Drag, icGutter, gripIcon, tableWholeActive || gripActive)
+									icons.DrawAnimated(c, icons.Drag, icGutter, gripIcon, tableWholeActive || gripActive || gripPressed || gripHovered)
 								})
+								appUi.Probe(grip, gripID)
 								s.recordOverlayBtn(gripID, grip)
-								s.handleBlockGripGesture(grip, idx, id)
+								s.handleBlockGripGesture(c, grip, idx, id)
 							}
 							if showFold {
 								tip := theme.Tr("折叠章节", "Collapse section")
@@ -1396,49 +1213,60 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 									}},
 								}
 								foldID := fmt.Sprintf("block-fold-%d", id)
-								foldBtn := ui.ButtonBase().Key(foldID).Style(style.Width(btn24), style.Height(btn24), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected))).KeepFocus().
+								foldBtn := ui.ButtonBase(c.Key(foldID)).Size(btn24, btn24).Center().
+									Radius(theme.RadiusMD).Cursor(ui.CursorPointer).KeepFocus().
 									Label(theme.Tr("折叠章节", "Toggle fold"))
-								appUi.RichTooltip(foldBtn, foldSpec)
-								appUi.AnimateSurfaceColors(foldBtn, style.Transparent, style.Transparent, false)
-								appUi.TactileButton(foldBtn, false, false, false)
+								appUi.RichTooltip(c, foldBtn, foldSpec)
+								foldHover := foldBtn.Hovered()
+								foldPress := foldBtn.Pressed()
+								foldBG := ui.Transparent
+								if foldPress {
+									foldBG = pal.Selected
+								} else if foldHover {
+									foldBG = pal.Hover
+								}
+								appUi.AnimateSurfaceColors(foldBtn, foldBG, ui.Transparent, false)
+								appUi.TactileButton(foldBtn, foldHover, foldPress, false)
 								targetDeg := float32(90)
 								if isFolded {
 									targetDeg = 0
 								}
+								turnDeg := foldBtn.AnimateTo("foldTurn", targetDeg, appUi.SpringTactile)
 								foldBtn.Children(func() {
-									rotWrap := ui.Box().Style(style.Width(icGutter), style.Height(icGutter), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
-									if targetDeg != 0 {
-										rotWrap.Style(style.Rotate(targetDeg))
+									rotWrap := ui.Box(c).Size(icGutter, icGutter).Shrink(0).Center()
+									if turnDeg != 0 {
+										rotWrap.Rotate(turnDeg)
 									}
 									rotWrap.Children(func() {
-										ic := pal.HoverIconColors(false)
-										icons.DrawAnimated(icons.ChevronRight, icGutter, ic, false)
+										ic := pal.HoverIconColors(foldHover || foldPress)
+										icons.DrawAnimated(c, icons.ChevronRight, icGutter, ic, foldHover || foldPress)
 									})
 								})
-								foldBtn.OnClick(func() {
+								appUi.Probe(foldBtn, foldID)
+								if foldBtn.Clicked() {
 									s.pressJustBegan = false
 									s.toggleFold(id)
-									appUi.Invalidate()
-								})
+								}
 							}
 						})
 					})
-				})
+				}
 			}
 
 			// List / indent marker gutter (depth-aware bullets, accent numbers, paper-tag todo box)
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 			markerW := s.markerWidth()
 			if b.Kind.IsList() {
-				marker := ui.Row().Key("marker").Style(style.Width(markerW+indentPx), style.NoShrink(true), style.Padding(0, 0, 0, indentPx), style.Align(style.Start))
+				marker := ui.Row(c.Key("marker")).Width(markerW+indentPx).Shrink(0).
+					Padding(0, 0, 0, indentPx).AlignItems(ui.Start)
 				if b.Kind != model.BlockTodo {
-					marker.Style(style.Justify(style.End))
+					marker.Justify(ui.End)
 				}
 				marker.Children(func() {
-					s.renderListMarker(idx, b, listCtx, listFontSz, lineH, readOnly)
+					s.renderListMarker(c, idx, b, listCtx, listFontSz, lineH, readOnly)
 				})
 			} else if indentPx > 0 {
-				ui.Box().Key("indent-pad").Style(style.Width(indentPx), style.NoShrink(true))
+				ui.Box(c.Key("indent-pad")).Width(indentPx).Shrink(0)
 			}
 
 			// Standard 672px body column (scaled by editor zoom); all block kinds align to the paragraph text start.
@@ -1447,12 +1275,12 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 			if b.Kind.IsList() {
 				bodyMaxW = max(stdW-markerW-indentPx, s.scale(240))
 			}
-			body := ui.Column().Key("body").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.MaxWidth(bodyMaxW))
+			body := ui.Column(c.Key("body")).Grow(1).Shrink(1).MinWidth(0).MaxWidth(bodyMaxW)
 			body.Children(func() {
 				if isCollapsedDrag {
-					s.renderCollapsedDragBlock(idx, b)
+					s.renderCollapsedDragBlock(c, idx, b)
 				} else {
-					s.renderBlockBody(idx, b, isFocused, isHovered, readOnly, deleteArmed, rowHoverSig)
+					s.renderBlockBody(c, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 				}
 			})
 		})
@@ -1461,28 +1289,28 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	return isHovered
 }
 
-func (s *Session) renderBlockBody(idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool, rowHoverSig *ui.Signal[bool]) {
+func (s *Session) renderBlockBody(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
 	switch b.Kind {
 	case model.BlockDivider:
-		s.renderDividerBlock(idx, isFocused)
+		s.renderDividerBlock(c, idx, isFocused)
 	case model.BlockImage:
-		s.renderImageBlock(idx, b, isFocused, readOnly)
+		s.renderImageBlock(c, idx, b, isFocused, readOnly)
 	case model.BlockTable:
-		s.renderTableBlock(idx, b, isFocused, isHovered, readOnly, rowHoverSig)
+		s.renderTableBlock(c, idx, b, isFocused, isHovered, readOnly)
 	case model.BlockCode, model.BlockRawHTML:
-		s.renderCodeBlock(idx, b, isFocused, isHovered, readOnly, rowHoverSig)
+		s.renderCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 	default:
-		s.renderRichTextBlock(idx, b, isFocused, isHovered, readOnly, deleteArmed)
+		s.renderRichTextBlock(c, idx, b, isFocused, isHovered, readOnly, deleteArmed)
 	}
 	if !s.minimal {
-		s.renderBlockAnnotationsFoot(b)
+		s.renderBlockAnnotationsFoot(c, b)
 	}
 }
 
-func (s *Session) renderDividerBlock(idx int, isFocused bool) {
+func (s *Session) renderDividerBlock(c *ui.Context, idx int, isFocused bool) {
 	pal := theme.Ocean()
 	_, _, _, isSel := s.blockSelectionSpanRange(idx)
-	box := ui.Row().Key("divider").Style(style.Width(style.Fill), style.Height(s.scale(18)), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	box := ui.Row(c.Key("divider")).FillWidth().Height(s.scale(18)).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	lineColor := pal.Hairline
 	lineH := float32(1)
 	if isFocused || isSel {
@@ -1490,11 +1318,12 @@ func (s *Session) renderDividerBlock(idx int, isFocused bool) {
 		lineH = 2
 	}
 	if isSel {
-		box.Style(style.Background(pal.SelectionBG.Alpha(0.45)), style.Radius(theme.RadiusXS))
+		box.Background(pal.SelectionBG.Alpha(0.45)).Radius(theme.RadiusXS)
 	}
 	box.Children(func() {
-		ui.Box().Key("hr-line").Style(style.Width(style.Fill), style.Height(lineH), style.Background(lineColor))
+		ui.Box(c.Key("hr-line")).FillWidth().Height(lineH).Background(lineColor)
 	})
+	appUi.Probe(box, fmt.Sprintf("divider-%d", s.doc.Blocks[idx].ID))
 }
 
 func resolvedEditorFont() string {
@@ -1546,27 +1375,26 @@ func (s *Session) textMetrics(kind model.BlockKind) (fontSize float32, weight in
 	return fontSize * s.zoom(), weight, lh
 }
 
-func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
-	c := ui.Current()
+func (s *Session) renderRichTextBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
 	pal := theme.Ocean()
 	dark := pal.Dark
 	fontSize, weight, lh := s.textMetrics(b.Kind)
 
-	wrap := ui.Column().Key("text-wrap").Style(style.Width(style.Fill))
+	wrap := ui.Column(c.Key("text-wrap")).FillWidth()
 	qDepth := b.QuoteDepth
 	if b.Kind == model.BlockQuote && qDepth < 1 {
 		qDepth = 1
 	}
 	if dec, kind, ok := s.matchBlockDecorator(b); ok {
 		st := pal.Callout(decoratorCalloutKind(dec, kind))
-		wrap.Style(style.Padding(s.scale(6), s.scale(12)), style.Radius(theme.RadiusMD), style.Background(st.BG), style.BorderWidth(1), style.BorderColor(st.Border))
+		wrap.Padding(s.scale(6), s.scale(12)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
 	} else if b.Kind == model.BlockCallout {
 		st := calloutTone(b.Callout, dark)
-		wrap.Style(style.Padding(s.scale(10), s.scale(16), s.scale(10), s.scale(44)), style.Radius(theme.RadiusMD), style.Background(st.BG), style.BorderWidth(1), style.BorderColor(st.Border))
+		wrap.Padding(s.scale(10), s.scale(16), s.scale(10), s.scale(44)).Radius(theme.RadiusMD).Background(st.BG).Border(1, st.Border)
 	} else if qDepth > 0 {
 		qStep := s.scale(16)
 		qBarW := max(2, s.scale(3))
-		wrap.Style(style.Padding(s.scale(2), 0, s.scale(2), float32(qDepth)*qStep), style.BorderWidth(0, 0, 0, qBarW), style.BorderColor(pal.QuoteBar))
+		wrap.Padding(s.scale(2), 0, s.scale(2), float32(qDepth)*qStep).BorderWidth(0, 0, 0, qBarW).BorderColor(pal.QuoteBar)
 		if qDepth > 1 {
 			qbCol := pal.QuoteBar
 			depth := qDepth
@@ -1588,8 +1416,10 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 				curKind = model.CalloutNote
 			}
 			cBtnSz := s.scale(26)
+			// 图标与首行文字垂直居中对齐
 			hdrTop := s.scale(10) + (fontSize*lh-cBtnSz)/2
-			hdr := ui.Row().Key("callout-hdr").Style(style.Position(style.Absolute), style.Top(hdrTop), style.Left(s.scale(10)), style.Height(cBtnSz), style.Align(style.Center))
+			hdr := ui.Row(c.Key("callout-hdr")).Absolute().Top(hdrTop).Left(s.scale(10)).Height(cBtnSz).
+				AlignItems(ui.Center)
 			hdr.Children(func() {
 				toggleMenu := func() {
 					if readOnly {
@@ -1607,34 +1437,37 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 							}
 						}
 					}
-					appUi.Invalidate()
 				}
 				iconID := fmt.Sprintf("callout-icon-%d", b.ID)
-				iconBtn := ui.ButtonBase().Key(iconID).Style(style.Width(cBtnSz), style.Height(cBtnSz), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer)).Label(calloutLabel(curKind))
-				iconBG, iconBD := style.Transparent, style.Transparent
+				iconBtn := ui.ButtonBase(c.Key(iconID)).Size(cBtnSz, cBtnSz).Center().
+					Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(calloutLabel(curKind))
+				iconHovered := iconBtn.Hovered()
+				iconPressed := iconBtn.Pressed()
+				iconBG, iconBD := ui.Transparent, ui.Transparent
 				if open {
 					iconBG, iconBD = pal.Paper, st.Accent
-				} else {
-					iconBtn.Style(style.Hover(style.Background(pal.Paper), style.BorderColor(st.Border)), style.Pressed(style.Background(pal.Paper), style.BorderColor(st.Border)))
+				} else if iconHovered || iconPressed {
+					iconBG, iconBD = pal.Paper, st.Border
 				}
 				appUi.AnimateSurfaceColors(iconBtn, iconBG, iconBD, true)
-				appUi.TactileButton(iconBtn, false, false, false)
+				appUi.TactileButton(iconBtn, iconHovered, iconPressed, false)
 				iconBtn.Children(func() {
 					calloutIC := pal.TintedIconColors(st.Accent)
 					calloutIC.Fill = st.IconFill
-					icons.DrawAnimated(calloutIcon(curKind), s.scale(16), calloutIC, open)
+					icons.DrawAnimated(c, calloutIcon(curKind), s.scale(16), calloutIC, open || iconHovered || iconPressed)
 				})
+				appUi.Probe(iconBtn, "callout-icon")
 				s.recordOverlayBtn(iconID, iconBtn)
-				iconBtn.OnClick(func() {
+				if iconBtn.Clicked() {
 					toggleMenu()
-				})
+				}
 			})
 		}
 		inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 		showInlineDiff := s.blockHasInlineRewrite(idx) && s.annotInlineEditBlock != b.ID
 		if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) && !showInlineDiff {
-			s.renderEditableTextBlock(idx, b, fontSize, weight, lh, deleteArmed)
-			s.renderInlineSpanImages(b, readOnly)
+			s.renderEditableTextBlock(c, idx, b, fontSize, weight, lh, deleteArmed)
+			s.renderInlineSpanImages(c, b, readOnly)
 			return
 		}
 		textCol := pal.Text
@@ -1652,11 +1485,14 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 		var rt ui.Element
 		var pathCursor bool
 		if isDecorated && plain != "" && (len(b.Spans) == 0 || strings.TrimSpace(origPlain) == "") {
-			rt = ui.Text(plain).Key("rt-empty").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(pal.Placeholder), style.Width(style.Fill))
+			rt = ui.Text(c.Key("rt-empty"), plain).PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+				MinHeight(fontSize * lh).TextColor(pal.Placeholder).FillWidth()
 		} else if isDecorated && plain != origPlain && plain != "" {
-			rt = ui.Text(plain).Key("rt").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(textCol), style.Width(style.Fill))
+			rt = ui.Text(c.Key("rt"), plain).PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+				MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 		} else if len(b.Spans) == 0 || plain == "" {
-			rt = ui.Text("").Key("rt-empty").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(pal.Placeholder), style.Width(style.Fill))
+			rt = ui.Text(c.Key("rt-empty"), "").PreserveSpaces().FontSize(fontSize).FontWeight(weight).LineHeight(lh).
+				MinHeight(fontSize * lh).TextColor(pal.Placeholder).FillWidth()
 			if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
 				selFill := pal.EditorSelectionBG()
 				scale := min(fontSize/16, 1)
@@ -1675,30 +1511,28 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 				})
 			}
 		} else if showInlineDiff {
-			rt = ui.Spans(s.buildInlineDiffDisplaySpans(idx, b, fontSize, weight)).Key("rt").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(textCol), style.Width(style.Fill))
-			if !readOnly {
-				diffBlockID := b.ID
-				diffIdx := idx
-				rt.OnClick(func() {
-					s.annotInlineEditBlock = diffBlockID
-					s.FocusBlock(diffIdx)
-					appUi.Invalidate()
-				})
+			rt = ui.RichText(c.Key("rt"), s.buildInlineDiffDisplaySpans(idx, b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
+				LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
+			if !readOnly && rt.Clicked() {
+				s.annotInlineEditBlock = b.ID
+				s.FocusBlock(idx)
 			}
 		} else {
 			interactiveLinks := isHovered && !s.IsScrollingForHover(c.Now()) && blockHasLink(b)
 			if interactiveLinks {
-				rt = ui.RichText(func() {}).Key("rt").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(textCol), style.Width(style.Fill))
+				rt = ui.RichText(c.Key("rt")).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
+					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 				rt.Children(func() {
-					s.renderDisplaySpansChildren(idx, b, fontSize, weight)
+					s.renderDisplaySpansChildren(c, idx, b, fontSize, weight)
 				})
 			} else {
-				rt = ui.Spans(s.buildRenderDisplaySpans(b, fontSize, weight)).Key("rt").PreserveSpaces().Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.MinHeight(fontSize*lh), style.TextColor(textCol), style.Width(style.Fill))
+				rt = ui.RichText(c.Key("rt"), s.buildRenderDisplaySpans(b, fontSize, weight)...).PreserveSpaces().FontSize(fontSize).FontWeight(weight).
+					LineHeight(lh).MinHeight(fontSize * lh).TextColor(textCol).FillWidth()
 			}
 			bands := s.blockHighlightBands(idx, b, pal, true)
 			codeRanges := blockCodeRanges(b, fontSize)
 			var pathLinks []appUi.RichLinkRange
-			cmdActive := c.WindowActive().Peek() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
+			cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
 			if len(bands) > 0 || len(codeRanges) > 0 {
 				blockID := b.ID
 				spansCopy := b.Spans
@@ -1720,7 +1554,7 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 						}
 					}
 				}
-				appUi.DrawRichDecorations(rt, plain, func(w float32) *appUi.TextLayout {
+				appUi.DrawRichDecorations(c, rt, plain, func(w float32) *ui.TextLayout {
 					return s.cachedShapeBlock(blockID, plain, spansCopy, idx, edFont, fontSize, weight, lh, w, true)
 				}, appUi.RichDecorOptions{
 					FontSize:     fontSize,
@@ -1743,22 +1577,22 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 			}
 		}
 		if edFont != "" {
-			rt.Style(style.Font(edFont))
+			rt.Font(edFont)
 		}
 		if pathCursor {
-			rt.Style(style.Cursor(style.CursorPointer))
+			rt.Cursor(ui.CursorPointer)
 		} else {
-			rt.Style(style.Cursor(style.CursorText))
+			rt.Cursor(ui.CursorText)
 		}
 		s.recordBlockTextLayoutBounds(b.ID, rt)
 		rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			s.recordBlockTextWinRect(b.ID, r)
 		})
-		s.renderInlineSpanImages(b, readOnly)
+		s.renderInlineSpanImages(c, b, readOnly)
 	})
 }
 
-func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
+func (s *Session) renderInlineSpanImages(c *ui.Context, b *model.Block, readOnly bool) {
 	if b == nil || len(b.Spans) == 0 {
 		return
 	}
@@ -1774,7 +1608,6 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 		isBadge    bool
 	}
 	var items []inlineImgItem
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, sp := range b.Spans {
 		src := strings.TrimSpace(sp.ImageSrc)
 		if src == "" || IsSupportedVideoPath(src) {
@@ -1808,7 +1641,7 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 	}
 
 	pal := theme.Ocean()
-	col := ui.Column().Key(fmt.Sprintf("inline-imgs-%d", b.ID)).Style(style.Width(style.Fill), style.Gap(theme.Space8), style.Margin(theme.Space8, 0, 0, 0))
+	col := ui.Column(c.Key(fmt.Sprintf("inline-imgs-%d", b.ID))).FillWidth().Gap(theme.Space8).Margin(theme.Space8, 0, 0, 0)
 	col.Children(func() {
 		for i := 0; i < len(items); {
 			if items[i].isBadge {
@@ -1816,7 +1649,7 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 				for i < len(items) && items[i].isBadge {
 					i++
 				}
-				row := ui.Row().Key(fmt.Sprintf("inline-badges-%d-%d", b.ID, start)).Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(theme.Space6))
+				row := ui.Row(c.Key(fmt.Sprintf("inline-badges-%d-%d", b.ID, start))).FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6)
 				row.Children(func() {
 					for j := start; j < i; j++ {
 						it := items[j]
@@ -1826,34 +1659,24 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 							bw *= scale
 							bh = 36
 						}
-						box := ui.Box().Key(fmt.Sprintf("inline-badge-%d-%d", b.ID, j)).
-							Style(style.Width(bw), style.Height(bh), style.Radius(theme.RadiusXS), style.Overflow(style.Clip))
+						box := ui.Box(c.Key(fmt.Sprintf("inline-badge-%d-%d", b.ID, j))).
+							Width(bw).Height(bh).Radius(theme.RadiusXS).Clip()
 						if it.link != "" {
-							box.Style(style.Cursor(style.CursorPointer))
+							box.Cursor(ui.CursorPointer)
 						} else if s.previewMedia != nil && s.onPreviewMediaOpen != nil {
-							box.Style(style.Cursor(style.CursorZoomIn))
+							box.Cursor(ui.CursorZoomIn)
 						}
 						box.Children(func() {
-							src := themedImageSource(it.imgSrc, pal.Dark)
-							ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill), style.Height(style.Fill))
+							ui.Image(c, themedImageSource(it.imgSrc, pal.Dark)).FillWidth().FillHeight()
 						})
-						badgeItem := it
-						badgeBlockID := b.ID
-						box.OnClick(func() {
-							if badgeItem.link != "" {
-								s.openBlockLink(appUi.CurrentServices(), badgeItem.link)
+						if box.Clicked() {
+							if it.link != "" {
+								s.openBlockLink(c.Services(), it.link)
 							} else if s.previewMedia != nil && s.onPreviewMediaOpen != nil {
-								s.onPreviewMediaOpen(badgeItem.src, false)
+								s.onPreviewMediaOpen(it.src, false)
 							}
-							appUi.Invalidate()
-						})
-						if s.previewMedia == nil {
-							box.OnPointer(func(ev ui.PointerEvent) {
-								if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
-									s.OpenMediaLightboxBySrc(badgeBlockID, badgeItem.src)
-									appUi.Invalidate()
-								}
-							})
+						} else if box.DoubleClicked() && s.previewMedia == nil {
+							s.OpenMediaLightboxBySrc(b.ID, it.src)
 						}
 					}
 				})
@@ -1865,124 +1688,80 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 			i++
 			previewExpandable := s.previewMedia != nil && it.hasImage && s.onPreviewMediaOpen != nil
 			docExpandable := s.previewMedia == nil && it.hasImage
-			imgKey := fmt.Sprintf("inline-img-%d-%d", b.ID, idxItem)
-			box := ui.Box().Key(imgKey).
-				Style(style.Width(style.Fill), style.Radius(theme.RadiusSM), style.Overflow(style.Clip), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+			box := ui.Box(c.Key(fmt.Sprintf("inline-img-%d-%d", b.ID, idxItem))).
+				FillWidth().Radius(theme.RadiusSM).Clip().Border(1, pal.Hairline)
 			if it.hasImage && it.natW > 0 {
-				box.Style(style.MaxWidth(it.natW))
+				box.MaxWidth(it.natW)
 			}
 			if previewExpandable || (docExpandable && readOnly) {
-				box.Style(style.Cursor(style.CursorZoomIn))
+				box.Cursor(ui.CursorZoomIn)
 			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly {
-				box.Style(style.Cursor(style.CursorPointer))
+				box.Cursor(ui.CursorPointer)
 			}
-			imgHovSig := s.inlineImgHoverSignal(imgKey, s.hoveredInlineImg == imgKey)
-			box.OnHover(func(in bool) {
-				if appUi.IsScrollingForHover(ui.Element{}) {
-					return
-				}
-				if in {
-					s.hoveredInlineImg = imgKey
-				} else if s.hoveredInlineImg == imgKey {
-					s.hoveredInlineImg = ""
-				}
-				imgHovSig.Set(in)
-			})
-			imgItem := it
-			imgBlockID := b.ID
+			hovered := box.Hovered()
+			expandClicked := false
 			box.Children(func() {
 				if it.hasImage {
-					src := themedImageSource(it.imgSrc, pal.Dark)
-					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
-					if w, h := ui.ImageSize(src); w > 0 && h > 0 {
-						img.Style(style.Height(style.Auto), style.AspectRatio(w/h))
-					}
+					ui.Image(c, themedImageSource(it.imgSrc, pal.Dark)).FillWidth()
 					if previewExpandable {
-						ui.DynamicOn(imgHovSig.Get, func(hovered bool) {
-							appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered, func() {
-								s.onPreviewMediaOpen(imgItem.src, false)
-								appUi.Invalidate()
-							})
-						})
+						if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered) {
+							expandClicked = true
+						}
 					} else if docExpandable {
-						ui.DynamicOn(imgHovSig.Get, func(hovered bool) {
-							appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered, func() {
-								s.OpenMediaLightboxBySrc(imgBlockID, imgItem.src)
-								appUi.Invalidate()
-							})
-						})
+						if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered) {
+							expandClicked = true
+						}
 					}
 				} else {
-					ui.DynamicOn(imgHovSig.Get, func(imgHovered bool) {
-						ui.Untrack(func() struct{} {
-							phActive := imgHovered && !imgItem.loading && imgItem.isRemote && !readOnly
-							phBG := pal.CodeBlockBG
-							if phActive {
-								phBG = pal.Hover
-							}
-							phH := s.scale(48)
-							if imgItem.loading {
-								phH = s.scale(56)
-							}
-							ph := ui.Row().Key(fmt.Sprintf("inline-img-ph-%d-%d", imgBlockID, idxItem)).
-								Style(style.Width(style.Fill), style.Height(phH), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8), style.Padding(0, theme.Space12, 0, theme.Space12))
-							appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
-							if !imgItem.loading && imgItem.isRemote && !readOnly {
-								ph.Style(style.Hover(style.Background(pal.Hover)))
-							}
-							ph.Children(func() {
-								if imgItem.loading {
-									appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
-								} else {
-									icons.DrawAnimated(icons.Image, 18, pal.HoverIconColors(phActive), phActive)
-								}
-								lbl := imgItem.alt
-								if lbl == "" {
-									lbl = imgItem.src
-								}
-								if imgItem.loading && lbl == "" {
-									lbl = theme.Tr("正在加载图片…", "Loading image…")
-								}
-								if phActive {
-									appUi.SemanticTag(appUi.TagOptions{
-										Label:   theme.Tr("点击重试", "Click to retry"),
-										Tone:    appUi.TagAccent,
-										Pill:    true,
-										Compact: true,
-									})
-								}
-								txtCol := pal.TextSecondary
-								if phActive {
-									txtCol = pal.Text
-								}
-								if lbl != "" {
-									ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
-								}
+					phActive := hovered && !it.loading && it.isRemote && !readOnly
+					phBG := pal.CodeBlockBG
+					if phActive {
+						phBG = pal.Hover
+					}
+					phH := s.scale(48)
+					if it.loading {
+						phH = s.scale(56)
+					}
+					ph := ui.Row(c.Key(fmt.Sprintf("inline-img-ph-%d-%d", b.ID, idxItem))).
+						FillWidth().Height(phH).Center().Gap(theme.Space8).PaddingX(theme.Space12)
+					appUi.AnimateSurfaceColors(ph, phBG, ui.Transparent, false)
+					ph.Children(func() {
+						if it.loading {
+							appUi.SparkleLoader(c, theme.IconAction, pal.Accent, pal.AccentHover)
+						} else {
+							icons.DrawAnimated(c, icons.Image, 18, pal.HoverIconColors(phActive), phActive)
+						}
+						lbl := it.alt
+						if lbl == "" {
+							lbl = it.src
+						}
+						if it.loading && lbl == "" {
+							lbl = theme.Tr("正在加载图片…", "Loading image…")
+						}
+						if phActive {
+							appUi.SemanticTag(c, appUi.TagOptions{
+								Label:   theme.Tr("点击重试", "Click to retry"),
+								Tone:    appUi.TagAccent,
+								Pill:    true,
+								Compact: true,
 							})
-							return struct{}{}
-						})
+						}
+						txtCol := pal.TextSecondary
+						if phActive {
+							txtCol = pal.Text
+						}
+						if lbl != "" {
+							ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+						}
 					})
 				}
 			})
-			box.OnClick(func() {
-				if previewExpandable {
-					s.onPreviewMediaOpen(imgItem.src, false)
-					appUi.Invalidate()
-				} else if docExpandable && readOnly {
-					s.OpenMediaLightboxBySrc(imgBlockID, imgItem.src)
-					appUi.Invalidate()
-				} else if !imgItem.hasImage && !imgItem.loading && imgItem.isRemote && !readOnly {
-					s.retryImageLoad(imgItem.src)
-					appUi.Invalidate()
-				}
-			})
-			if docExpandable {
-				box.OnPointer(func(ev ui.PointerEvent) {
-					if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
-						s.OpenMediaLightboxBySrc(imgBlockID, imgItem.src)
-						appUi.Invalidate()
-					}
-				})
+			if previewExpandable && (expandClicked || box.Clicked()) {
+				s.onPreviewMediaOpen(it.src, false)
+			} else if docExpandable && (expandClicked || box.DoubleClicked() || (readOnly && box.Clicked())) {
+				s.OpenMediaLightboxBySrc(b.ID, it.src)
+			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly && box.Clicked() {
+				s.retryImageLoad(it.src)
 			}
 		}
 	})
@@ -2000,8 +1779,7 @@ func spanLinkAtOffset(b *model.Block, off int) string {
 	return ""
 }
 
-func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
-	c := ui.Current()
+func (s *Session) renderEditableTextBlock(c *ui.Context, idx int, b *model.Block, fontSize float32, weight int, lh float32, deleteArmed bool) {
 	pal := theme.Ocean()
 	origPlain := b.PlainText()
 	draft := origPlain
@@ -2013,7 +1791,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 	decoratedOverride := isDecorated && draft != origPlain
 	st := s.richInputState(b.ID)
 
-	wrap := ui.Box().Key("edit-wrap").Style(style.Width(style.Fill))
+	wrap := ui.Box(c.Key("edit-wrap")).FillWidth()
 	showEmptyHint := wrap.FocusWithin() || s.focusPending || (idx == 0 && s.isEmptyDocument())
 	var hint *emptyHintSpec
 	// IME preedit is visible before it becomes part of the block text.
@@ -2023,6 +1801,8 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 	s.paintEmptyHintBand(wrap, hint, fontSize, lh)
 
 	wrap.Children(func() {
+		s.renderEmptyHintRow(c, hint, fontSize, weight, lh)
+
 		textCol := pal.Text
 		if b.Kind == model.BlockHeading6 {
 			textCol = pal.TextSecondary
@@ -2045,10 +1825,10 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 			}
 		}
 
-		svcBlock := appUi.CurrentServices()
+		svcBlock := c.Services()
 		focusBlockID := b.ID
 		blockLinks := blockLinkRanges(b)
-		if c.WindowActive().Peek() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
+		if c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 			if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 				if pPlain, lay, origin, ok := s.richBlockTextLayout(idx, b); ok {
 					if pr, hit := s.hoveredInlinePathRange(b.Spans, pPlain, lay, origin, ptrWin, true); hit {
@@ -2067,7 +1847,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 			richCodeRanges = blockCodeRanges(b, fontSize)
 		}
 
-		in := appUi.RichInput(st, appUi.RichInputOptions{
+		in := appUi.RichInput(c, st, appUi.RichInputOptions{
 			Key:               "input",
 			Text:              draft,
 			Spans:             richSpans,
@@ -2085,7 +1865,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 			SuppressSelection: multiSel || s.toolbarPop == "comment",
 			SuppressNavKeys:   s.hasMenuPopupOpen(),
 			SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
-				return s.outlinePanelCapturesNav() && isOutlineNavKey(key, mods)
+				return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
 			},
 			SyncSelection: syncSel,
 			FocusPending:  s.focusPending,
@@ -2129,8 +1909,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 					prevOff = s.selHead.Offset
 				}
 				s.clearAutoConvertState()
-				crossBlockDrag := s.isMouseDragging() && s.mouseOriginBlock == idx && s.hasMultiBlockSelection()
-				if !crossBlockDrag {
+				if !s.hasMultiBlockSelection() {
 					s.selAnchor = Position{Block: idx, Offset: anchor}
 					s.selHead = Position{Block: idx, Offset: caret}
 					if prevOff >= 0 && s.doc != nil && idx >= 0 && idx < len(s.doc.Blocks) {
@@ -2138,28 +1917,25 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 					}
 				}
 			},
-			OnDragMove: func(winPt ui.Point) {
-				s.handleRichInputDragMove(st, idx, winPt)
-			},
-			OnCopy: func(svc appUi.Services) bool {
+			OnCopy: func(svc ui.Services) bool {
 				return s.CopySelection(svc)
 			},
-			OnCut: func(svc appUi.Services) bool {
+			OnCut: func(svc ui.Services) bool {
 				if s.hasNonEmptySelection() {
 					return s.CutSelection(svc)
 				}
 				return false
 			},
-			OnPaste: func(svc appUi.Services, pasted string) bool {
+			OnPaste: func(svc ui.Services, pasted string) bool {
 				return s.PasteFromClipboard(svc, pasted, true)
 			},
-			OnPastePlain: func(svc appUi.Services, pasted string) bool {
+			OnPastePlain: func(svc ui.Services, pasted string) bool {
 				return s.PastePlainFromClipboard(svc, pasted, true)
 			},
 			OnOpenLink: func(url string) {
 				s.openBlockLink(svcBlock, url)
 			},
-			OnResolveCmdLink: func(pt ui.Point, lay *appUi.TextLayout, text string) string {
+			OnResolveCmdLink: func(pt ui.Point, lay *ui.TextLayout, text string) string {
 				if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) || s.doc.Blocks[idx].ID != focusBlockID {
 					return ""
 				}
@@ -2177,7 +1953,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 				s.caretHidden = false
 				s.reactionPickerAnnotID = ""
 				slashShiftEnter := s.blockMenu != nil && s.blockMenu.Mode == menuSlash && s.blockMenu.BlockIdx == idx && mods == ui.Shift && key == ui.KeyEnter
-				if (!slashShiftEnter && s.hasMenuPopupOpen()) || (s.outlinePanelCapturesNav() && isOutlineNavKey(key, mods)) {
+				if (!slashShiftEnter && s.hasMenuPopupOpen()) || (s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)) {
 					return false
 				}
 				if s.navigateDocEdge(key, mods) {
@@ -2265,14 +2041,17 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 		}
 
 		s.recordBlockTextLayoutBounds(b.ID, in)
-		_ = s.updateFocusedRichInputDrag(s.frameRoot, st, idx)
+		_ = s.updateFocusedRichInputDrag(c, s.frameRoot, st, idx)
 
-		s.applyPendingFocus(in)
-		s.renderEmptyHintRow(hint, fontSize, weight, lh)
+		if s.focusPending {
+			in.Focus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
+			s.focusPending = false
+			s.focusPreventScroll = false
+		}
 	})
 }
 
-func inlineCodeStyle(baseSize float32) (fg, bg style.Color, padX, padY, radius float32) {
+func inlineCodeStyle(baseSize float32) (fg, bg ui.Color, padX, padY, radius float32) {
 	pal := theme.Ocean()
 	fg = pal.InlineCodeFG
 	bg = pal.InlineCodeBG
@@ -2300,7 +2079,7 @@ func isMacSystemUICJKLeakPunct(r rune) bool {
 // to half-width and leaks its missing advance (+3.75~7.5pt) onto the last glyph of the
 // following span. Assigning that trailing punctuation slice to PingFang SC keeps the
 // punctuation fullwidth and leaves the following code span's glyph advances exact.
-func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, hasCustomFont []bool, baseFont string) []ui.Span {
+func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, baseFont string) []ui.Span {
 	if runtime.GOOS != "darwin" || len(spans) < 2 || !strings.HasPrefix(baseFont, "system-ui") {
 		return spans
 	}
@@ -2311,7 +2090,7 @@ func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, hasCustomFont []
 		if sp.Text == "" {
 			continue
 		}
-		if i < len(hasCustomFont) && hasCustomFont[i] {
+		if sp.Font != "" {
 			needBreak = true
 			continue
 		}
@@ -2356,7 +2135,7 @@ func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, hasCustomFont []
 		}
 		punct := sp
 		punct.Text = sp.Text[cut:]
-		punct.Style = style.Of(punct.Style, style.Font("PingFang SC"))
+		punct.Font = "PingFang SC"
 		out = append(out, punct)
 	}
 	return out
@@ -2364,88 +2143,62 @@ func stabilizeSystemUICJKPunctBeforeFontChange(spans []ui.Span, hasCustomFont []
 
 // buildPureSpan converts a single model.Span into its layout-invariant ui.Span without
 // ever splitting spans on selection, find, or annotations (so PaddingX and ligatures never shift).
-func buildPureSpan(sp model.Span, baseSize float32, baseWeight int, codeFG, codeBG style.Color, codePadX, codePadY, codeRadius float32, omitCodeBG bool) (ui.Span, bool, bool) {
+func buildPureSpan(sp model.Span, baseSize float32, baseWeight int, codeFG, codeBG ui.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool) {
 	pal := theme.Ocean()
 	dark := pal.Dark
-	var attrs []style.Attr
-	weight := 0
+	u := ui.Span{Text: sp.Text}
 	if sp.Marks&model.MarkBold != 0 {
-		weight = max(baseWeight, 600)
+		u.Weight = max(baseWeight, 600)
 	}
 	if sp.Marks&model.MarkItalic != 0 {
-		attrs = append(attrs, style.Italic(true))
+		u.Italic = true
 	}
 	if sp.Marks&model.MarkUnderline != 0 {
-		attrs = append(attrs, style.Underline(true))
+		u.Underline = true
 	}
 	if sp.Marks&model.MarkStrike != 0 {
-		attrs = append(attrs, style.Strikethrough(true))
+		u.Strikethrough = true
 	}
 	if sp.Marks&model.MarkSuperscript != 0 {
-		attrs = append(attrs, style.FontSize(max(baseSize*0.72, 9)), style.BaselineShift(baseSize*0.34))
+		u.Size = max(baseSize*0.72, 9)
+		u.BaselineShift = baseSize * 0.34
 	} else if sp.Marks&model.MarkSubscript != 0 {
-		attrs = append(attrs, style.FontSize(max(baseSize*0.72, 9)), style.BaselineShift(-baseSize*0.18))
+		u.Size = max(baseSize*0.72, 9)
+		u.BaselineShift = -baseSize * 0.18
 	}
 	hasNamedBG := false
-	hasCustomFont := false
-	var fgColor style.Color
-	hasFG := false
-	var bgColor style.Color
-	hasBG := false
-	var radius float32
 	if sp.Marks&model.MarkCode != 0 {
-		if cf := resolvedCodeFont(); cf != "" {
-			attrs = append(attrs, style.Font(cf))
-			hasCustomFont = true
-		}
-		attrs = append(attrs, style.FontSize(baseSize), style.Padding(codePadY, codePadX))
-		weight = max(weight, theme.WeightRegular)
-		fgColor, hasFG = codeFG, true
-		if !omitCodeBG {
-			bgColor, hasBG = codeBG, true
-			radius = codeRadius
-		}
+		u.Font = resolvedCodeFont()
+		u.Size = baseSize
+		u.Weight = max(u.Weight, theme.WeightRegular)
+		u.Color = codeFG
+		u.Background = codeBG
+		u.Radius = codeRadius
+		u.PaddingX = codePadX
+		u.PaddingY = codePadY
 	} else if sp.Marks&model.MarkMath != 0 {
-		if cf := resolvedCodeFont(); cf != "" {
-			attrs = append(attrs, style.Font(cf))
-			hasCustomFont = true
-		}
-		attrs = append(attrs, style.Italic(true), style.FontSize(baseSize), style.Padding(codePadY, codePadX))
-		weight = max(weight, theme.WeightRegular)
-		fgColor, hasFG = pal.Accent, true
-		if !omitCodeBG {
-			bgColor, hasBG = codeBG, true
-			radius = codeRadius
-		}
-	}
-	if weight > 0 {
-		attrs = append(attrs, style.FontWeight(style.Weight(weight)))
+		u.Font = resolvedCodeFont()
+		u.Italic = true
+		u.Size = baseSize
+		u.Weight = max(u.Weight, theme.WeightRegular)
+		u.Color = pal.Accent
+		u.Background = codeBG
+		u.Radius = codeRadius
+		u.PaddingX = codePadX
+		u.PaddingY = codePadY
 	}
 	if sp.Link != "" {
-		fgColor, hasFG = pal.Link, true
+		u.Color = pal.Link
 	}
 	if col, ok := theme.ResolveNamedFG(sp.FGColor, dark); ok {
-		fgColor, hasFG = col, true
-	}
-	if hasFG {
-		attrs = append(attrs, style.TextColor(fgColor))
+		u.Color = col
 	}
 	if bg, ok := theme.ResolveNamedBG(sp.BGColor, dark); ok {
-		bgColor, hasBG = bg, true
-		radius = 3
+		u.Background = bg
+		u.Radius = 3
 		hasNamedBG = true
 	}
-	if hasBG {
-		attrs = append(attrs, style.Background(bgColor))
-		if radius > 0 {
-			attrs = append(attrs, style.Radius(radius))
-		}
-	}
-	u := ui.Span{Text: sp.Text}
-	if len(attrs) > 0 {
-		u.Style = style.Of(attrs...)
-	}
-	return u, hasNamedBG, hasCustomFont
+	return u, hasNamedBG
 }
 
 func blockHasLink(b *model.Block) bool {
@@ -2460,149 +2213,55 @@ func blockHasLink(b *model.Block) bool {
 	return false
 }
 
-type cachedDisplaySpans struct {
-	spansHash    uint64
-	baseSize     float32
-	baseWeight   int
-	dark         bool
-	textCol      style.Color
-	accentCol    style.Color
-	linkCol      style.Color
-	inlineCodeFG style.Color
-	inlineCodeBG style.Color
-	edFont       string
-	codeFont     string
-	render       []ui.Span
-	pure         []ui.Span
-}
-
-func hashBlockSpans(spans []model.Span) uint64 {
-	const (
-		offset64 = 14695981039346656037
-		prime64  = 1099511628211
-	)
-	h := uint64(offset64)
-	mixByte := func(b byte) {
-		h ^= uint64(b)
-		h *= prime64
-	}
-	mixStr := func(str string) {
-		for i := 0; i < len(str); i++ {
-			h ^= uint64(str[i])
-			h *= prime64
-		}
-		mixByte(0xff)
-	}
-	for i := range spans {
-		sp := &spans[i]
-		mixStr(sp.Text)
-		m := uint64(sp.Marks)
-		h ^= m
-		h *= prime64
-		if sp.ImageAltEmpty {
-			mixByte(1)
-		} else {
-			mixByte(0)
-		}
-		mixStr(sp.Link)
-		mixStr(sp.LinkTitle)
-		mixStr(sp.ImageSrc)
-		mixStr(sp.ImageTitle)
-		mixStr(sp.FGColor)
-		mixStr(sp.BGColor)
-	}
-	return h
-}
-
-func (s *Session) cachedDisplaySpansEntry(b *model.Block, baseSize float32, baseWeight int, forRender bool) []ui.Span {
+func (s *Session) buildRenderDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
 	}
-	pal := theme.Ocean()
-	edFont := resolvedEditorFont()
-	cdFont := resolvedCodeFont()
-	sh := hashBlockSpans(b.Spans)
-	if s.displaySpansCache == nil {
-		s.displaySpansCache = make(map[model.BlockID]cachedDisplaySpans)
-	}
-	ent, ok := s.displaySpansCache[b.ID]
-	sameKey := ok &&
-		ent.spansHash == sh &&
-		ent.baseSize == baseSize &&
-		ent.baseWeight == baseWeight &&
-		ent.dark == pal.Dark &&
-		ent.textCol == pal.Text &&
-		ent.accentCol == pal.Accent &&
-		ent.linkCol == pal.Link &&
-		ent.inlineCodeFG == pal.InlineCodeFG &&
-		ent.inlineCodeBG == pal.InlineCodeBG &&
-		ent.edFont == edFont &&
-		ent.codeFont == cdFont
-	if sameKey {
-		if forRender && ent.render != nil {
-			return ent.render
-		}
-		if !forRender && ent.pure != nil {
-			return ent.pure
-		}
-	} else {
-		ent = cachedDisplaySpans{
-			spansHash:    sh,
-			baseSize:     baseSize,
-			baseWeight:   baseWeight,
-			dark:         pal.Dark,
-			textCol:      pal.Text,
-			accentCol:    pal.Accent,
-			linkCol:      pal.Link,
-			inlineCodeFG: pal.InlineCodeFG,
-			inlineCodeBG: pal.InlineCodeBG,
-			edFont:       edFont,
-			codeFont:     cdFont,
-		}
-	}
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	out := make([]ui.Span, 0, len(b.Spans))
-	hasFont := make([]bool, 0, len(b.Spans))
 	for _, sp := range b.Spans {
-		u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, forRender)
+		u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !hasNamedBG {
+			u.Background = ui.Color{}
+		}
 		out = append(out, u)
-		hasFont = append(hasFont, cf)
 	}
-	built := stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, edFont)
-	if forRender {
-		ent.render = built
-	} else {
-		ent.pure = built
-	}
-	s.displaySpansCache[b.ID] = ent
-	return built
-}
-
-func (s *Session) buildRenderDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
-	return s.cachedDisplaySpansEntry(b, baseSize, baseWeight, true)
+	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
 }
 
 func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
-	return s.cachedDisplaySpansEntry(b, baseSize, baseWeight, false)
+	if b == nil || len(b.Spans) == 0 {
+		return nil
+	}
+	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
+	out := make([]ui.Span, 0, len(b.Spans))
+	for _, sp := range b.Spans {
+		u, _ := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		out = append(out, u)
+	}
+	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
 }
 
-func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, baseSize float32, baseWeight int, codeFG, codeBG style.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool, bool) {
+func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, baseSize float32, baseWeight int, codeFG, codeBG ui.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool) {
 	pal := theme.Ocean()
-	u, hasNamedBG, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, false)
+	u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
 	if b != nil {
 		if !hasNamedBG {
 			if annCol, ok := s.annotationHighlightColor(b.ID, start, end, pal); ok {
-				u.Style = style.Of(u.Style, style.Background(annCol), style.Radius(theme.EditorSelectionRadius))
+				u.Background = annCol
+				u.Radius = max(u.Radius, 2)
 			}
 		}
 		if findCol, ok := s.findHighlightColor(idx, start, end, pal); ok {
-			u.Style = style.Of(u.Style, style.Background(findCol), style.Radius(theme.EditorSelectionRadius))
+			u.Background = findCol
+			u.Radius = max(u.Radius, 2)
 		}
 	}
 	if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && end > selLo && start < selHi {
-		u.Style = style.Of(u.Style, style.Background(pal.EditorSelectionBG()), style.Radius(theme.EditorSelectionRadius))
+		u.Background = pal.EditorSelectionBG()
+		u.Radius = max(u.Radius, theme.EditorSelectionRadius)
 	}
-	return u, hasNamedBG, cf
+	return u, hasNamedBG
 }
 
 type spanUIKey struct {
@@ -2645,17 +2304,17 @@ type cachedCodePreview struct {
 	mmdErr       string
 }
 
-func (s *Session) renderDisplaySpansChildren(_ int, b *model.Block, baseSize float32, baseWeight int) {
-	c := ui.Current()
+func (s *Session) renderDisplaySpansChildren(c *ui.Context, _ int, b *model.Block, baseSize float32, baseWeight int) {
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	raw := make([]ui.Span, 0, len(b.Spans))
-	hasFont := make([]bool, 0, len(b.Spans))
 	for _, sp := range b.Spans {
-		u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, true)
+		u, hasNamedBG := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		if sp.Marks&(model.MarkCode|model.MarkMath) != 0 && !hasNamedBG {
+			u.Background = ui.Color{}
+		}
 		raw = append(raw, u)
-		hasFont = append(hasFont, cf)
 	}
-	stabilized := stabilizeSystemUICJKPunctBeforeFontChange(raw, hasFont, resolvedEditorFont())
+	stabilized := stabilizeSystemUICJKPunctBeforeFontChange(raw, resolvedEditorFont())
 	spanLinks := make([]string, len(stabilized))
 	if len(stabilized) == len(b.Spans) {
 		for i, sp := range b.Spans {
@@ -2676,11 +2335,13 @@ func (s *Session) renderDisplaySpansChildren(_ int, b *model.Block, baseSize flo
 		}
 	}
 	for i, u := range stabilized {
-		el := ui.Spans([]ui.Span{u}).Key(spanUIKey{idx: i})
+		el := ui.RichText(c.Key(spanUIKey{idx: i}), u)
 		if spanLinks[i] != "" {
-			el.Style(style.Hover(style.Underline(true)))
+			if el.Hovered() {
+				el.Underline()
+			}
 			if s.readOnly || c.Modifiers() == ui.Cmd {
-				el.Style(style.Cursor(style.CursorPointer))
+				el.Cursor(ui.CursorPointer)
 			}
 			linkTrigger := theme.Tr("⌘ + 点击", "⌘ + Click")
 			if s.readOnly {
@@ -2688,7 +2349,7 @@ func (s *Session) renderDisplaySpansChildren(_ int, b *model.Block, baseSize flo
 			} else if !theme.IsMacOS() {
 				linkTrigger = theme.Tr("Ctrl + 点击", "Ctrl + Click")
 			}
-			appUi.RichTooltip(el, appUi.TooltipSpec{
+			appUi.RichTooltip(c, el, appUi.TooltipSpec{
 				Pill:      true,
 				Placement: appUi.TooltipAbove,
 				Rows: []appUi.TooltipRow{{
@@ -2759,7 +2420,6 @@ func (s *Session) buildInlineDiffDisplaySpans(idx int, b *model.Block, baseSize 
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	spans := s.splitSpansForHighlights(idx, b.ID, b.Spans)
 	out := make([]ui.Span, 0, len(spans)+len(rewrites))
-	hasFont := make([]bool, 0, len(spans)+len(rewrites))
 	pos := 0
 	for _, sp := range spans {
 		n := len([]rune(sp.Text))
@@ -2772,14 +2432,14 @@ func (s *Session) buildInlineDiffDisplaySpans(idx int, b *model.Block, baseSize 
 			}
 		}
 		if inRewrite {
-			u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, true)
-			u.Style = style.Of(u.Style, style.Strikethrough(true), style.TextColor(pal.Placeholder), style.Background(style.Transparent))
+			u, _ := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u.Strikethrough = true
+			u.Color = pal.Placeholder
+			u.Background = ui.Color{}
 			out = append(out, u)
-			hasFont = append(hasFont, cf)
 		} else {
-			u, _, cf := s.buildDisplaySpan(idx, b, sp, s0, s1, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u, _ := s.buildDisplaySpan(idx, b, sp, s0, s1, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
 			out = append(out, u)
-			hasFont = append(hasFont, cf)
 		}
 		pos = s1
 		for i := range rewrites {
@@ -2792,19 +2452,17 @@ func (s *Session) buildInlineDiffDisplaySpans(idx int, b *model.Block, baseSize 
 					bg = pal.Hover
 				}
 				out = append(out, ui.Span{
-					Text: rewrites[i].text,
-					Style: style.Of(style.FontSize(baseSize),
-						style.FontWeight(style.Weight(
-							baseWeight)),
-						style.TextColor(fg),
-						style.Background(bg),
-						style.Radius(theme.RadiusXS)),
+					Text:       rewrites[i].text,
+					Size:       baseSize,
+					Weight:     baseWeight,
+					Color:      fg,
+					Background: bg,
+					Radius:     theme.RadiusXS,
 				})
-				hasFont = append(hasFont, false)
 			}
 		}
 	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, resolvedEditorFont())
+	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
 }
 
 func (s *Session) buildDisplaySpans(idx int, b *model.Block, baseSize float32, baseWeight int) []ui.Span {
@@ -2814,16 +2472,14 @@ func (s *Session) buildDisplaySpans(idx int, b *model.Block, baseSize float32, b
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	spans := s.splitSpansForHighlights(idx, b.ID, b.Spans)
 	out := make([]ui.Span, 0, len(spans))
-	hasFont := make([]bool, 0, len(spans))
 	pos := 0
 	for _, sp := range spans {
 		n := len([]rune(sp.Text))
-		u, _, cf := s.buildDisplaySpan(idx, b, sp, pos, pos+n, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+		u, _ := s.buildDisplaySpan(idx, b, sp, pos, pos+n, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius)
 		out = append(out, u)
-		hasFont = append(hasFont, cf)
 		pos += n
 	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, resolvedEditorFont())
+	return stabilizeSystemUICJKPunctBeforeFontChange(out, resolvedEditorFont())
 }
 
 func (s *Session) buildInputTextRanges(idx int, b *model.Block) []ui.TextRange {
@@ -2838,19 +2494,19 @@ func (s *Session) buildInputTextRanges(idx int, b *model.Block) []ui.TextRange {
 		var tr ui.TextRange
 		hasStyle := false
 		if sp.Marks&model.MarkBold != 0 {
-			tr.Start, tr.End, tr.Weight = s0, s1, style.Weight(600)
+			tr.Start, tr.End, tr.Weight = s0, s1, 600
 			hasStyle = true
 		}
 		if sp.Marks&model.MarkCode != 0 {
 			tr.Start, tr.End, tr.Color = s0, s1, pal.InlineCodeFG
 			if tr.Weight == 0 {
-				tr.Weight = style.Weight(theme.WeightRegular)
+				tr.Weight = theme.WeightRegular
 			}
 			hasStyle = true
 		} else if sp.Marks&model.MarkMath != 0 {
 			tr.Start, tr.End, tr.Color = s0, s1, pal.Accent
 			if tr.Weight == 0 {
-				tr.Weight = style.Weight(theme.WeightRegular)
+				tr.Weight = theme.WeightRegular
 			}
 			hasStyle = true
 		}
@@ -2922,13 +2578,13 @@ func (s *Session) rangeHasFindMatch(idx, start, end int) bool {
 
 // --- Code Block + Syntax Highlight + Preview ---
 
-func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool, rowHoverSig *ui.Signal[bool]) {
+func (s *Session) renderCodeBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
 	pal := theme.Ocean()
 	dark := pal.Dark
 	id := b.ID
 	canon := codepreview.CanonicalLanguage(b.Language)
 	if canon == "mindmap" {
-		s.renderMindMapCodeBlock(idx, b, isFocused, isHovered, readOnly)
+		s.renderMindMapCodeBlock(c, idx, b, isFocused, isHovered, readOnly)
 		return
 	}
 	previewable := codepreview.IsPreviewLanguage(canon)
@@ -2946,10 +2602,8 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 	if frontmatter {
 		padTop, padBottom = s.scale(12), s.scale(12)
 	}
-	// TODO(mygo 1.0): .Background(pal.CodeBlockBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Padding(padTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Gap(s.scale(8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	card := ui.Column().Key("code-card").Style(style.Width(style.Fill), style.Radius(cardRadius), style.Background(pal.CodeBlockBG), style.Padding(padTop, s.scale(12), padBottom, s.scale(12)), style.Gap(s.scale(8)))
+	card := ui.Column(c.Key("code-card")).FillWidth().Radius(cardRadius).
+		Background(pal.CodeBlockBG).Padding(padTop, s.scale(12), padBottom, s.scale(12)).Gap(s.scale(8))
 	_, _, fullCodeSel, codeBlockSelOk := s.blockSelectionSpanRange(idx)
 	if (codeBlockSelOk && (s.hasMultiBlockSelection() || (previewOnly && fullCodeSel))) || (isFocused && previewOnly) {
 		accent := pal.Accent
@@ -2960,10 +2614,11 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 				if tintFill {
 					p.Fill(r, selTint, cardRadius)
 				}
-				p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent, 1, cardRadius)
+				p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent, cardRadius, 1)
 			}
 		})
 	}
+	appUi.Probe(card, fmt.Sprintf("code-card-%d", id))
 
 	card.Children(func() {
 		// Top controls bar: left Source toggle (for Mermaid/LaTeX/CSV), right Copy + Lang pill
@@ -2973,14 +2628,10 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 			hdrRight = s.scale(theme.Space12)
 			buttonH, iconButtonRadius = s.scale(theme.HeightMicro), theme.RadiusPill
 		}
-		// TODO(mygo 1.0): .Top(s.scale(theme.Space6)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Left(s.scale(theme.Space12)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Right(hdrRight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Right(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(s.scale(theme.HeightMicro)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(s.scale(theme.Space8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		hdr := ui.Row().Key("code-hdr").Style(style.Position(style.Absolute), style.Top(s.scale(theme.Space6)), style.Left(s.scale(theme.Space12)), style.Right(hdrRight), style.Height(s.scale(theme.HeightMicro)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(s.scale(theme.Space8)))
+		hdr := ui.Row(c.Key("code-hdr")).Absolute().Top(s.scale(theme.Space6)).Left(s.scale(theme.Space12)).Right(hdrRight).Height(s.scale(theme.HeightMicro)).
+			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(s.scale(theme.Space8))
 		hdr.Children(func() {
-			left := ui.Row().Key("code-hdr-left").Style(style.Align(style.Center), style.Gap(theme.Space6))
+			left := ui.Row(c.Key("code-hdr-left")).AlignItems(ui.Center).Gap(theme.Space6)
 			left.Children(func() {
 				if previewable {
 					srcOpen := b.ShowSource || strings.TrimSpace(b.Code) == ""
@@ -2992,7 +2643,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					if glassShell {
 						segRad = theme.RadiusPill
 					}
-					appUi.SegmentedControlWithOptions(fmt.Sprintf("cb-view-mode-%d", id), &modeIdx, []appUi.SegmentOption{
+					if appUi.SegmentedControlWithOptions(c, fmt.Sprintf("cb-view-mode-%d", id), &modeIdx, []appUi.SegmentOption{
 						{ID: fmt.Sprintf("cb-preview-toggle-%d", id), Label: theme.Tr("预览", "Preview")},
 						{ID: fmt.Sprintf("cb-source-toggle-%d", id), Label: theme.Tr("源码", "Source")},
 					}, appUi.SegmentedControlOptions{
@@ -3001,112 +2652,102 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 						SegmentHeight: max(buttonH-2*theme.Space2, 0),
 						SegmentRadius: segRad,
 						ShellTrack:    true,
-						OnChange: func(nextIdx int) {
-							b.ShowSource = nextIdx == 1
-							if b.ShowSource && !readOnly {
-								endOff := len([]rune(b.Code))
-								s.focusedBlock = idx
-								s.selAnchor = Position{Block: idx, Offset: endOff}
-								s.selHead = s.selAnchor
-								s.multiSelFocusPending = false
-								s.focusPending = true
-								s.selSyncPending = true
-							} else if !b.ShowSource && s.focusedBlock == idx && s.needsDetachedSelectionFocus() {
-								s.multiSelFocusPending = true
-								s.focusPending = false
-							}
-							appUi.Invalidate()
-						},
-					})
+					}) {
+						b.ShowSource = modeIdx == 1
+						if b.ShowSource && !readOnly {
+							endOff := len([]rune(b.Code))
+							s.focusedBlock = idx
+							s.selAnchor = Position{Block: idx, Offset: endOff}
+							s.selHead = s.selAnchor
+							s.multiSelFocusPending = false
+							s.focusPending = true
+							s.selSyncPending = true
+						} else if !b.ShowSource && s.focusedBlock == idx && s.needsDetachedSelectionFocus() {
+							s.multiSelFocusPending = true
+							s.focusPending = false
+						}
+					}
 				}
 			})
 
-			right := ui.Row().Key("code-hdr-right").Style(style.Align(style.Center), style.Gap(theme.Space4))
+			right := ui.Row(c.Key("code-hdr-right")).AlignItems(ui.Center).Gap(theme.Space4)
 			if glassShell {
-				right.Style(style.MinWidth(0), style.Shrink(1))
+				right.MinWidth(0).Shrink(1)
 			}
 			right.Children(func() {
-				showControlsBase := isFocused || s.codeLangMenuBlock == id || previewable
-				ui.Show(func() bool {
-					return showControlsBase || (rowHoverSig != nil && rowHoverSig.Get()) || isHovered
-				}, func() {
-					ui.Untrack(func() struct{} {
-						copyGlyph := icons.Copy
-						if s.codeCopiedBlock == id {
-							copyGlyph = icons.Check
-						}
-						copyBtn := appUi.IconButton(copyGlyph, appUi.IconButtonOptions{
-							ID:         fmt.Sprintf("code-copy-%d", id),
-							Label:      theme.Tr("复制代码", "Copy code"),
-							Size:       buttonH,
-							IconSize:   theme.IconInline,
-							Radius:     iconButtonRadius,
-							CardBorder: glassShell,
-						})
-						copyBtn.OnClick(func() {
-							appUi.CurrentServices().WriteClipboard(b.Code)
-							s.codeCopiedBlock = id
-							appUi.Invalidate()
-						})
-						if frontmatter {
-							return struct{}{}
-						}
-
-						codeCols := pal.CodeBlock()
-						pillFG := codeCols.PillFG
-						pillHoverFG := codeCols.PillHoverFG
-						pillBG := codeCols.PillBG
-						pillHoverBG := codeCols.PillHoverBG
-						langID := fmt.Sprintf("code-lang-%d", id)
-						langBtn := ui.ButtonBase().Key(langID).Style(style.Height(buttonH), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(languageDisplayLabel(b.Language))
-						langActive := s.codeLangMenuBlock == id
-						langBG := pillBG
-						langFG := pillFG
-						if langActive {
-							langBG = pillHoverBG
-							langFG = pillHoverFG
-						}
-						if glassShell {
-							langBtn.Style(style.MinWidth(0), style.Shrink(1))
-							appUi.GlassControlSurface(langBtn, false, false, langActive)
-							langFG = pal.TextSecondary
-							if langActive {
-								langFG = pal.Text
-							}
-						} else {
-							appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
-							if !langActive {
-								langBtn.Style(style.Hover(style.Background(pillHoverBG)), style.Pressed(style.Background(pillHoverBG)))
-							}
-						}
-						appUi.TactileCard(langBtn, false, false, langActive, false)
-						langBtn.Children(func() {
-							label := ui.Text(languageDisplayLabel(b.Language)).Style(style.FontSize(theme.FontMeta), style.LineHeight(1.5), style.FontWeight(style.Weight(
-								theme.WeightRegular)), style.TextColor(langFG), style.SingleLine(true))
-							if glassShell {
-								label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
-							}
-						})
-						s.recordOverlayBtn(langID, langBtn)
-						if !readOnly {
-							langBtn.OnClick(func() {
-								if s.codeLangMenuBlock == id {
-									s.codeLangMenuBlock = 0
-								} else {
-									s.codeLangMenuBlock = id
-								}
-								appUi.Invalidate()
-							})
-						}
-						return struct{}{}
+				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
+				if showControls || previewable {
+					copyGlyph := icons.Copy
+					if s.codeCopiedBlock == id {
+						copyGlyph = icons.Check
+					}
+					copyBtn := appUi.IconButton(c, copyGlyph, appUi.IconButtonOptions{
+						ID:         fmt.Sprintf("code-copy-%d", id),
+						Label:      theme.Tr("复制代码", "Copy code"),
+						Size:       buttonH,
+						IconSize:   theme.IconInline,
+						Radius:     iconButtonRadius,
+						CardBorder: glassShell,
 					})
-				})
+					if copyBtn.Clicked() {
+						c.Services().WriteClipboard(b.Code)
+						s.codeCopiedBlock = id
+					}
+					if frontmatter {
+						return
+					}
+
+					codeCols := pal.CodeBlock()
+					pillFG := codeCols.PillFG
+					pillHoverFG := codeCols.PillHoverFG
+					pillBG := codeCols.PillBG
+					pillHoverBG := codeCols.PillHoverBG
+					langID := fmt.Sprintf("code-lang-%d", id)
+					langBtn := ui.ButtonBase(c.Key(langID)).Height(buttonH).PaddingX(theme.Space8).
+						Radius(theme.RadiusSM).Center().
+						Cursor(ui.CursorPointer).Label(languageDisplayLabel(b.Language))
+					langHovered := langBtn.Hovered()
+					langPressed := langBtn.Pressed()
+					langActive := s.codeLangMenuBlock == id
+					langBG := pillBG
+					langFG := pillFG
+					if langHovered || langPressed || langActive {
+						langBG = pillHoverBG
+						langFG = pillHoverFG
+					}
+					if glassShell {
+						appUi.GlassControlSurface(langBtn.MinWidth(0).Shrink(1), langHovered, langPressed, langActive)
+						langFG = pal.TextSecondary
+						if langHovered || langPressed || langActive {
+							langFG = pal.Text
+						}
+					} else {
+						appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
+					}
+					appUi.TactileCard(langBtn, langHovered, langPressed, langActive, false)
+					langBtn.Children(func() {
+						label := ui.Text(c, languageDisplayLabel(b.Language)).FontSize(theme.FontMeta).LineHeight(1.5).
+							FontWeight(theme.WeightRegular).TextColor(langFG).SingleLine()
+						if glassShell {
+							label.MinWidth(0).Shrink(1).Ellipsis("…")
+						}
+					})
+					appUi.Probe(langBtn, langID)
+					s.recordOverlayBtn(langID, langBtn)
+					if langBtn.Clicked() && !readOnly {
+						if s.codeLangMenuBlock == id {
+							s.codeLangMenuBlock = 0
+						} else {
+							s.codeLangMenuBlock = id
+						}
+					}
+				}
 			})
 		})
 
 		// Preview rendering for Mermaid / LaTeX / CSV
 		if previewable {
-			s.renderCodePreview(id, canon, b.Code)
+			s.renderCodePreview(c, id, canon, b.Code)
 		}
 
 		// Source code editor or syntax-highlighted view
@@ -3120,14 +2761,17 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 			inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 			if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) {
 				draft := b.Code
-				draftSig := s.codeDraftSignal(id, draft)
+				oldCode := draft
 				handle := *s.blockHandle(id)
-				svc := appUi.CurrentServices()
+				svc := c.Services()
 				maxLines := max(500, strings.Count(draft, "\n")+10)
-				ta := ui.TextAreaBase(draftSig).Lines(1, maxLines).Placeholder(codePlaceholder)
-				ta.Key("code-input").Style(style.Width(style.Fill), style.Padding(0), style.BorderWidth(0), style.Background(style.Transparent), style.Font(cdFont), style.FontSize(codeFontSz), style.LineHeight(1.5), style.MinHeight(codeMinLineH), style.TextColor(codeFG), style.PlaceholderColor(pal.Placeholder), style.SelectionColor(pal.EditorSelectionBG()), style.CaretColor(pal.Accent), style.CaretWidth(2)).Ref(&handle)
-				appUi.AutoHideScrollbars(ta.Element)
-				appUi.InputEditMenu(ta.Element)
+				ta := ui.TextAreaBase(c.Key("code-input"), &draft).Lines(1, maxLines).FillWidth().
+					Padding(0).BorderWidth(0).Background(ui.Transparent).
+					Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).
+					Placeholder(codePlaceholder).PlaceholderColor(pal.Placeholder).
+					SelectionColor(pal.EditorSelectionBG()).CaretColor(pal.Accent).CaretWidth(2).Bind(&handle)
+				appUi.AutoHideScrollbars(c, ta)
+				appUi.InputEditMenu(ta)
 				ta.OnPaste(func(pasted string) bool {
 					if len(pasted) > media.MaxPasteBytes {
 						return true
@@ -3137,41 +2781,34 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					}
 					return false
 				})
-				s.recordBlockTextLayoutBounds(id, ta.Element)
+				s.recordBlockTextLayoutBounds(id, ta)
 				ta.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					s.recordBlockTextWinRect(id, r)
 				})
-				taDragging := s.updateFocusedInputDrag(s.frameRoot, ta, idx)
-				s.recordCodeTextEl(id, ta.Element)
-				multiSel := s.hasMultiBlockSelection()
-				if selA, selB := ta.TextSelection(); multiSel || selA != selB {
-					ta.Style(style.CaretColor(style.Transparent))
+				taDragging := s.updateFocusedInputDrag(c, s.frameRoot, ta, idx)
+				var codeSelLo, codeSelHi int
+				hasCodeSel := false
+				if s.hasMultiBlockSelection() {
+					ta.SelectionColor(ui.Transparent).CaretColor(ui.Transparent)
+					if lo, hi, _, selOk := s.blockSelectionSpanRange(idx); selOk && hi > lo {
+						codeSelLo, codeSelHi, hasCodeSel = lo, hi, true
+					}
+				} else if selA, selB := ta.TextSelection(); selA != selB {
+					ta.CaretColor(ui.Transparent)
+					if !ta.Composing() {
+						ta.SelectionColor(ui.Transparent)
+						codeSelLo, codeSelHi, hasCodeSel = min(selA, selB), max(selA, selB), true
+					}
 				}
-				// Paint the selection ourselves, reading the range at paint time:
-				// a drag that leaves the block only repaints, so build-time ranges go stale.
-				if multiSel || !ta.Composing() {
-					ta.Style(style.SelectionColor(style.Transparent))
+				if hasCodeSel {
 					selFill := pal.EditorSelectionBG()
 					blockID := id
+					codeText := draft
+					lo, hi := codeSelLo, codeSelHi
 					ta.Draw(func(p *ui.Painter, r ui.Rect) {
 						if r.W <= 0 {
 							return
 						}
-						var lo, hi int
-						if s.hasMultiBlockSelection() {
-							l, h, _, ok := s.blockSelectionSpanRange(idx)
-							if !ok {
-								return
-							}
-							lo, hi = l, h
-						} else {
-							a, b := ta.TextSelection()
-							lo, hi = min(a, b), max(a, b)
-						}
-						if hi <= lo {
-							return
-						}
-						codeText := draftSig.Peek()
 						codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
 						if codeLay == nil {
 							return
@@ -3191,7 +2828,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 				}
 				_, ranges := s.cachedCodeSyntaxFor(id, draft, canon, dark)
 				if len(ranges) > 0 {
-					ta.TextRanges(ranges)
+					ta.TextRanges(ranges...)
 				}
 				isFullCodeBlockSelected := func(textLen int) bool {
 					if textLen <= 0 {
@@ -3222,13 +2859,15 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 								s.SelectAllBlocks()
 							}
 						case "undo", "redo":
+							// Intercept native Edit -> Undo/Redo so macOS menu commands route
+							// through Session's document undo stack instead of TextAreaBase's local stack.
 							s.codeUndoCmd = ev.Text
 						}
 					}
 				})
 				prevCode := b.Code
 				ta.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-					if !(liveCodeComposing || (codeComposing && k.Text() == prevCode)) && s.outlinePanelCapturesNav() && isOutlineNavKey(k.Key, k.Mods) && s.handleOutlinePanelKey(k.Key, k.Mods) {
+					if !(liveCodeComposing || (codeComposing && k.Text() == prevCode)) && s.outlinePanelCapturesNav(nil) && isOutlineNavKey(k.Key, k.Mods) && s.handleOutlinePanelKey(c, k.Key, k.Mods) {
 						return true
 					}
 					if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -3282,12 +2921,11 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					}
 					return false
 				}))
-				ta.OnChange(func() {
-					_, selEnd := ta.TextSelection()
-					s.applyBlockTextEdit(idx, draftSig.Peek(), selEnd)
-					appUi.Invalidate()
-				})
-				s.applyPendingFocus(ta.Element)
+				if s.focusPending {
+					ta.Focus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
+					s.focusPending = false
+					s.focusPreventScroll = false
+				}
 				if s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx {
 					ta.SetTextSelection(s.selAnchor.Offset, s.selHead.Offset)
 					s.selSyncPending = false
@@ -3299,7 +2937,11 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					} else {
 						s.Redo()
 					}
-					s.scheduleRebuild()
+					s.scheduleRebuild(c)
+				} else if ta.Changed() {
+					_, selEnd := ta.TextSelection()
+					s.applyBlockTextEdit(idx, draft, selEnd)
+					_ = oldCode
 				} else if !s.selSyncPending && !taDragging && ta.Focused() && s.selAnchor.Block == s.selHead.Block {
 					selStart, selEnd := ta.TextSelection()
 					s.selAnchor = Position{Block: idx, Offset: selStart}
@@ -3313,14 +2955,12 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 				spans, _ := s.cachedCodeSyntaxFor(id, b.Code, canon, dark)
 				var rt ui.Element
 				if len(spans) == 0 {
-					rt = ui.Text(codePlaceholder).Key("code-empty").PreserveSpaces().Style(style.SingleLine(true), style.Font(cdFont), style.FontSize(codeFontSz), style.LineHeight(1.5), style.MinHeight(codeMinLineH), style.TextColor(pal.Placeholder), style.Width(style.Fill))
-					{
+					rt = ui.Text(c.Key("code-empty"), codePlaceholder).PreserveSpaces().SingleLine().
+						Font(cdFont).FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(pal.Placeholder).FillWidth()
+					if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
 						selFill := pal.EditorSelectionBG()
 						rt.Draw(func(p *ui.Painter, r ui.Rect) {
-							if r.W <= 0 || r.H <= 0 || !s.hasMultiBlockSelection() {
-								return
-							}
-							if _, _, _, selOk := s.blockSelectionSpanRange(idx); !selOk {
+							if r.W <= 0 || r.H <= 0 {
 								return
 							}
 							h := max(r.H-1, codeSelMinH)
@@ -3328,17 +2968,15 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 						})
 					}
 				} else {
-					rt = ui.Spans(spans).Key("code-rt").PreserveSpaces().Style(style.Font(cdFont), style.FontSize(codeFontSz), style.LineHeight(1.5), style.MinHeight(codeMinLineH), style.TextColor(codeFG), style.Width(style.Fill))
-					{
+					rt = ui.RichText(c.Key("code-rt"), spans...).PreserveSpaces().Font(cdFont).
+						FontSize(codeFontSz).LineHeight(1.5).MinHeight(codeMinLineH).TextColor(codeFG).FillWidth()
+					if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
 						selFill := pal.EditorSelectionBG()
 						blockID := id
 						codeText := b.Code
+						lo, hi := selLo, selHi
 						rt.Draw(func(p *ui.Painter, r ui.Rect) {
 							if r.W <= 0 {
-								return
-							}
-							lo, hi, _, selOk := s.blockSelectionSpanRange(idx)
-							if !selOk || hi <= lo {
 								return
 							}
 							codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
@@ -3359,8 +2997,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 						})
 					}
 				}
-				rt.Style(style.Cursor(style.CursorText))
-				s.recordCodeTextEl(id, rt)
+				rt.Cursor(ui.CursorText)
 				s.recordBlockTextLayoutBounds(id, rt)
 				rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					s.recordBlockTextWinRect(id, r)
@@ -3399,7 +3036,7 @@ func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark
 				if tk.Start > cursor {
 					spans = append(spans, ui.Span{Text: string(r[cursor:tk.Start])})
 				}
-				spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Style: style.TextColor(col)})
+				spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: col})
 				cursor = tk.End
 			}
 			if cursor < len(r) {
@@ -3441,14 +3078,13 @@ func (s *Session) cachedCodePreviewFor(id model.BlockID, canon, src string) cach
 	return entry
 }
 
-func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
+func (s *Session) renderCodePreview(c *ui.Context, id model.BlockID, canon, src string) {
 	const (
 		maxPreviewMermaidEdges = 120
 	)
 	pal := theme.Ocean()
 	f14 := s.scale(14)
 	prev := s.cachedCodePreviewFor(id, canon, src)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if canon == "csv" && len(prev.csvRows) > 0 {
 		rows := prev.csvRows
 		truncated := prev.csvTruncated
@@ -3462,17 +3098,20 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 		}
 		renderCSVTable := func() {
 			drawGrid := func(minW float32) {
-				grid := appUi.TableGrid(pal.Table().Border).Key("code-preview")
+				grid := appUi.TableGrid(c.Key("code-preview"), pal.Table().Border)
 				if minW > 0 {
-					grid.Style(style.MinWidth(minW))
+					grid.MinWidth(minW)
 				} else {
-					grid.Style(style.Width(style.Fill))
+					grid.FillWidth()
 				}
-				renderPlainTableRows(grid, rows, f14, s.zoom(), func(cell string) string { return cell })
+				if appUi.IsProbeEnabled() {
+					appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
+				}
+				renderPlainTableRows(c, grid, rows, f14, s.zoom(), func(cell string) string { return cell })
 			}
 			if maxCols > 6 {
 				minW := float32(maxCols) * 80 * s.zoom()
-				appUi.ScrollHorizontal().Key("code-preview-csv-scroll").Style(style.Width(style.Fill)).Children(func() {
+				appUi.ScrollHorizontal(c.Key("code-preview-csv-scroll")).FillWidth().Children(func() {
 					drawGrid(minW)
 				})
 				return
@@ -3480,10 +3119,10 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 			drawGrid(0)
 		}
 		if truncated {
-			ui.Column().Key("code-preview-csv-wrap").Style(style.Width(style.Fill), style.Gap(theme.Space6)).Children(func() {
+			ui.Column(c.Key("code-preview-csv-wrap")).FillWidth().Gap(theme.Space6).Children(func() {
 				renderCSVTable()
-				ui.Textf(theme.Tr("已省略其余行（仅展示前 %d 行）", "Remaining rows omitted (showing first %d rows)"), maxPreviewCSVDataRows).
-					Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary))
+				ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余行（仅展示前 %d 行）", "Remaining rows omitted (showing first %d rows)"), maxPreviewCSVDataRows)).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 			})
 			return
 		}
@@ -3491,45 +3130,36 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 		return
 	}
 
-	box := ui.Column().Key("code-preview").Style(style.Width(style.Fill), style.Padding(s.scale(12), s.scale(14)), style.Gap(s.scale(8)))
+	box := ui.Column(c.Key("code-preview")).FillWidth().Padding(s.scale(12), s.scale(14)).Gap(s.scale(8))
 	if theme.GlassShellEnabled() {
-		appUi.GroupCardSurface(box).Style(style.Radius(theme.RadiusMD))
+		appUi.GroupCardSurface(box).Radius(theme.RadiusMD)
 	} else {
-		box.Style(style.Radius(theme.RadiusSM), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+		box.Radius(theme.RadiusSM).Background(pal.Paper).Border(1, pal.Hairline)
 	}
+	if appUi.IsProbeEnabled() {
+		appUi.Probe(box, fmt.Sprintf("code-preview-%d", id))
+	}
+
 	box.Children(func() {
 		switch canon {
 		case "csv":
-			// TODO(mygo 1.0): .FontSize(f14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(theme.Tr("CSV 内容为空", "Empty CSV")).Style(style.FontSize(f14), style.TextColor(pal.TextSecondary))
+			ui.Text(c, theme.Tr("CSV 内容为空", "Empty CSV")).FontSize(f14).TextColor(pal.TextSecondary)
 		case "latex":
 			formatted, errMsg := prev.mathText, prev.mathErr
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if formatted != "" {
-				// TODO(mygo 1.0): .Padding(s.scale(8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Row().Key("math-paper").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Padding(s.scale(8), s.scale(12))).Children(func() {
-					// TODO(mygo 1.0): .FontSize(s.scale(18)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(formatted).Style(style.FontSize(s.scale(18)), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))
+				ui.Row(c.Key("math-paper")).FillWidth().Center().Padding(s.scale(8), s.scale(12)).Children(func() {
+					ui.Text(c, formatted).FontSize(s.scale(18)).FontWeight(theme.WeightControl).TextColor(pal.Text)
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if errMsg != "" {
-				// TODO(mygo 1.0): .FontSize(f14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(pal.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(errMsg).Style(style.FontSize(f14), style.TextColor(pal.Danger))
+				ui.Text(c, errMsg).FontSize(f14).TextColor(pal.Danger)
 			}
 		case "mermaid":
 			nodes, labels, edges, errMsg := prev.mmdNodes, prev.mmdLabels, prev.mmdEdges, prev.mmdErr
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if errMsg != "" {
-				// TODO(mygo 1.0): .FontSize(f14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(pal.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(errMsg).Style(style.FontSize(f14), style.TextColor(pal.Danger))
+				ui.Text(c, errMsg).FontSize(f14).TextColor(pal.Danger)
 				return
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(edges) > 0 {
 				renderEdges := edges
 				omitted := 0
@@ -3538,31 +3168,26 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 					renderEdges = renderEdges[:maxPreviewMermaidEdges]
 				}
 				for eIdx, e := range renderEdges {
-					// TODO(mygo 1.0): .Gap(s.scale(8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					row := ui.Row().Key(tableRowUIKey{row: eIdx}).Style(style.Align(style.Center), style.Gap(s.scale(8)), style.Wrap(true))
+					row := ui.Row(c.Key(tableRowUIKey{row: eIdx})).AlignItems(ui.Center).Gap(s.scale(8)).Wrap()
 					row.Children(func() {
-						mermaidNodeBox(labels[e.From], f14)
+						mermaidNodeBox(c, labels[e.From], f14)
 						arrow := "→"
 						if e.Label != "" {
 							arrow = fmt.Sprintf("— %s →", e.Label)
 						}
-						// TODO(mygo 1.0): .FontSize(f14) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .TextColor(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(arrow).Style(style.FontSize(f14), style.TextColor(pal.Accent), style.FontWeight(style.Weight(theme.WeightTitle)))
-						mermaidNodeBox(labels[e.To], f14)
+						ui.Text(c, arrow).FontSize(f14).TextColor(pal.Accent).FontWeight(theme.WeightTitle)
+						mermaidNodeBox(c, labels[e.To], f14)
 					})
 				}
 				if omitted > 0 {
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Textf(theme.Tr("已省略其余 %d 条连接", "%d more connections omitted"), omitted).
-						Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary))
+					ui.Text(c, fmt.Sprintf(theme.Tr("已省略其余 %d 条连接", "%d more connections omitted"), omitted)).
+						FontSize(theme.FontSmall).TextColor(pal.TextSecondary)
 				}
 			} else {
-				// TODO(mygo 1.0): .Gap(s.scale(8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				row := ui.Row().Key("mmd-nodes").Style(style.Gap(s.scale(8)), style.Wrap(true))
+				row := ui.Row(c.Key("mmd-nodes")).Gap(s.scale(8)).Wrap()
 				row.Children(func() {
 					for _, n := range nodes {
-						mermaidNodeBox(labels[n], f14)
+						mermaidNodeBox(c, labels[n], f14)
 					}
 				})
 			}
@@ -3570,22 +3195,20 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 	})
 }
 
-func mermaidNodeBox(label string, fontSize float32) {
+func mermaidNodeBox(c *ui.Context, label string, fontSize float32) {
 	pal := theme.Ocean()
-	// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(style.Padding(6, 12), style.Radius(theme.RadiusSM), style.Background(pal.Selected), style.BorderWidth(1), style.BorderColor(style.Transparent)).Children(func() {
-		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Text(label).Style(style.FontSize(fontSize), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))
+	ui.Box(c).Padding(6, 12).Radius(theme.RadiusSM).Background(pal.Selected).Border(1, ui.Transparent).Children(func() {
+		ui.Text(c, label).FontSize(fontSize).FontWeight(theme.WeightControl).TextColor(pal.Text)
 	})
 }
 
 // syntaxColorKey is the resolved highlight color set; it doubles as a cache key.
 type syntaxColorKey struct {
 	syn      theme.SyntaxColors
-	add, del style.Color
+	add, del ui.Color
 }
 
-func (k syntaxColorKey) color(kind syntaxTokenKind) style.Color {
+func (k syntaxColorKey) color(kind syntaxTokenKind) ui.Color {
 	syn := k.syn
 	switch kind {
 	case tokKeyword:
@@ -3623,7 +3246,7 @@ func syntaxPalette(dark bool) theme.Palette {
 	return pal
 }
 
-func syntaxTokenColor(kind syntaxTokenKind, dark bool) style.Color {
+func syntaxTokenColor(kind syntaxTokenKind, dark bool) ui.Color {
 	pal := syntaxPalette(dark)
 	syn := pal.Syntax()
 	switch kind {
@@ -3677,7 +3300,7 @@ func codeSyntaxSpans(src, lang string) []ui.Span {
 		if tk.Start > cursor {
 			spans = append(spans, ui.Span{Text: string(r[cursor:tk.Start])})
 		}
-		spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Style: style.TextColor(syntaxTokenColor(tk.Kind, dark))})
+		spans = append(spans, ui.Span{Text: string(r[tk.Start:tk.End]), Color: syntaxTokenColor(tk.Kind, dark)})
 		cursor = tk.End
 	}
 	if cursor < len(r) {
@@ -3696,7 +3319,7 @@ const (
 	tableMaxColWidth    float32 = 381.5
 )
 
-func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool, rowHoverSig *ui.Signal[bool]) {
+func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
 	pal := theme.Ocean()
 	id := b.ID
 	if b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0 {
@@ -3709,24 +3332,10 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 	headerBG := tblCols.HeaderBG
 
 	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
-	// TODO(mygo 1.0): .Gap(s.scale(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	wrap := ui.Column().Key("table-wrap").Style(style.Width(style.Fill), style.Gap(s.scale(4)))
-	showChromeBase := !readOnly && (isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
-	showChromeFn := func() bool {
-		if readOnly {
-			return false
-		}
-		if showChromeBase {
-			return true
-		}
-		hovered := isHovered
-		if rowHoverSig != nil {
-			hovered = rowHoverSig.Get()
-		}
-		return hovered && !s.handlesSuppressedByPointer()
-	}
+	wrap := ui.Column(c.Key("table-wrap")).FillWidth().Gap(s.scale(4))
+	showChrome := !readOnly && ((isHovered && !s.handlesSuppressedByPointer()) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
 	wrap.Children(func() {
-		gridRow := ui.Row().Key("table-grid-row").Style(style.Width(style.Fill), style.Align(style.Stretch))
+		gridRow := ui.Row(c.Key("table-grid-row")).FillWidth().AlignItems(ui.Stretch)
 		gridRow.Children(func() {
 			indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
 			availGrid := max(s.standardWidth()-indentPx, s.scale(240))
@@ -3741,16 +3350,14 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 			totalHScrollW += float32(cols+1) * appUi.TableGridRuleWidth
 
 			buildGrid := func() {
-				grid := appUi.TableGrid(borderCol).Key("table-grid")
+				grid := appUi.TableGrid(c.Key("table-grid"), borderCol)
 				if needHScroll {
-					grid.Style(style.Width(max(totalHScrollW, float32(cols)*tMinColW)), style.Shrink(0))
+					grid.Width(max(totalHScrollW, float32(cols)*tMinColW)).Shrink(0)
 				} else {
-					grid.Style(style.Width(style.Fill))
+					grid.FillWidth()
 				}
-				gridC := ui.Current()
-				tableHSig := s.tableGeomHeightSignal(id)
 				grid.DrawOver(func(p *ui.Painter, gr ui.Rect) {
-					docY := gr.Y - s.scrollRect.Y + s.bodyScrollState().Y()
+					docY := gr.Y - s.scrollRect.Y + s.bodyScroll.Y
 					prev, ok := s.tableGridGeoms[id]
 					if !ok || math.Abs(float64(prev.docY-docY)) > 0.5 || math.Abs(float64(prev.h-gr.H)) > 0.5 {
 						if s.tableGridGeoms == nil {
@@ -3758,13 +3365,11 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 						}
 						wasZero := !ok || prev.h <= 0
 						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H, rowH: prev.rowH}
-						showChromeNow := showChromeBase || (!readOnly && ((rowHoverSig != nil && rowHoverSig.Peek()) || isHovered) && !s.handlesSuppressedByPointer())
-						if (wasZero || appUi.FloatMoved(prev.h, gr.H, 0.5)) && showChromeNow {
-							appUi.PostSignalSet(gridC, tableHSig, gr.H)
+						if wasZero && showChrome {
+							c.Invalidate()
 						}
 					}
 					s.paintTableSelectionFrames(p, gr, id, tbl, colWidths, pal, tblCols)
-					s.paintTableLiveDragPreview(p, gr, id, tbl, colWidths, pal)
 				})
 				cellOffsets := buildTableCellOffsets(tbl)
 				grid.Children(func() {
@@ -3782,8 +3387,8 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 					var mountRow []bool
 					if virtualize {
 						mountRow = make([]bool, numRows)
-						relTop := s.bodyScrollState().Y() - geom.docY
-						relBot := s.bodyScrollState().Y() + s.scrollRect.H - geom.docY
+						relTop := s.bodyScroll.Y - geom.docY
+						relBot := s.bodyScroll.Y + s.scrollRect.H - geom.docY
 						visStart := numRows
 						visEnd := -1
 						var y float32
@@ -3836,7 +3441,7 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 
 					renderRow := func(rIdx int) {
 						row := tbl.Rows[rIdx]
-						rowEl := appUi.TableGridRow().Key(tableRowUIKey{row: rIdx}).Style(style.MinHeight(tMinRowH))
+						rowEl := appUi.TableGridRow(c.Key(tableRowUIKey{row: rIdx})).MinHeight(tMinRowH)
 						if numRows > 40 {
 							rowIdx := rIdx
 							rowEl.DrawOver(func(_ *ui.Painter, rr ui.Rect) {
@@ -3865,9 +3470,9 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 									if rIdx < len(cellOffsets) && cIdx < len(cellOffsets[rIdx]) {
 										cellBase = cellOffsets[rIdx][cIdx]
 									}
-									s.renderTableCell(idx, id, tbl, rIdx, cIdx, cellBase, colW, headerBG, needHScroll, readOnly, gridRow, grid)
+									s.renderTableCell(c, idx, id, tbl, rIdx, cIdx, cellBase, colW, headerBG, needHScroll, readOnly, gridRow, grid)
 								} else {
-									tableGridCell(rIdx, cIdx, colW, needHScroll).Style(style.Background(pal.Paper))
+									tableGridCell(c, rIdx, cIdx, colW, needHScroll).Background(pal.Paper)
 								}
 							}
 						})
@@ -3897,13 +3502,13 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 							skippedH += float32(skippedCount-1) * appUi.TableGridRuleWidth
 						}
 						if skippedH > 0 {
-							ui.Box().Key(tableRowSkipUIKey{start: skipStart}).Style(style.Width(style.Fill), style.Height(skippedH), style.Background(pal.Paper))
+							ui.Box(c.Key(tableRowSkipUIKey{start: skipStart})).FillWidth().Height(skippedH).Background(pal.Paper)
 						}
 					}
 				})
 			}
 			if needHScroll {
-				hs := appUi.ScrollHorizontal(s.tableHScroll(id)).Key("table-hscroll").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				hs := appUi.ScrollHorizontal(c.Key("table-hscroll"), s.tableHScroll(id)).Grow(1).Shrink(1).MinWidth(0)
 				hs.Children(func() {
 					buildGrid()
 				})
@@ -3911,90 +3516,87 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 				buildGrid()
 			}
 
-			ui.Show(showChromeFn, func() {
-				ui.Untrack(func() struct{} {
-					s.renderTableBorderChrome(idx, id, tbl, colWidths, availGrid, needHScroll, isFocused)
-					return struct{}{}
-				})
-			})
+			if showChrome {
+				s.renderTableBorderChrome(c, idx, id, tbl, colWidths, availGrid, needHScroll, isFocused)
+			}
 
 			// Right add column bar sits in the right gutter so table width aligns 1:1 with other blocks.
-			ui.Show(showChromeFn, func() {
-				ui.Untrack(func() struct{} {
-					colSlot := ui.Box().Key("table-add-col-slot").Style(style.Position(style.Absolute))
-					slotInset := float32(0)
-					if s.minimal {
-						slotInset = s.scale(2)
-						colSlot.Style(style.Top(slotInset), style.Bottom(slotInset), style.Right(s.scale(2)), style.Width(s.scale(20)))
-					} else {
-						colSlot.Style(style.Top(0), style.Bottom(0), style.Right(-s.scale(26)), style.Width(s.scale(22)))
+			if showChrome {
+				colSlot := ui.Box(c.Key("table-add-col-slot")).Absolute()
+				slotInset := float32(0)
+				if s.minimal {
+					slotInset = s.scale(2)
+					colSlot.Top(slotInset).Bottom(slotInset).Right(s.scale(2)).Width(s.scale(20))
+				} else {
+					colSlot.Top(0).Bottom(0).Right(-s.scale(26)).Width(s.scale(22))
+				}
+				colSlot.Children(func() {
+					iconSz := s.scale(theme.IconAction)
+					iconTop, stickyOK := s.tableAddColIconTop(id, slotInset, iconSz)
+					isColDrag := s.isTableExtendingAxis(id, tableExtendCol)
+					colCursor := ui.CursorPointer
+					if isColDrag {
+						colCursor = ui.CursorResizeColumn
 					}
-					colSlot.Children(func() {
-						iconSz := s.scale(theme.IconAction)
-						iconTop, stickyOK := s.tableAddColIconTop(id, slotInset, iconSz)
-						isColDrag := s.isTableExtendingAxis(id, tableExtendCol)
-						colCursor := style.CursorPointer
-						if isColDrag {
-							colCursor = style.CursorResizeColumn
+					addCol := ui.ButtonBase(c.Key("table-add-col")).Fill().
+						Radius(theme.RadiusXS).Cursor(colCursor).
+						Label(theme.Tr("添加列", "Add column"))
+					if !stickyOK {
+						addCol.Center()
+					}
+					addColActive := addCol.Hovered() || addCol.Pressed() || isColDrag
+					addColBG := pal.CodeBlockBG
+					if addColActive {
+						addColBG = pal.Hover
+					}
+					appUi.AnimateSurfaceColors(addCol, addColBG, ui.Transparent, false)
+					appUi.TactileCard(addCol, addCol.Hovered(), addCol.Pressed() && !isColDrag, false, isColDrag)
+					addCol.Children(func() {
+						if stickyOK {
+							ui.Box(c.Key("table-add-col-icon")).Absolute().Left(0).Right(0).Top(iconTop).Height(iconSz).
+								Center().IgnoreInput(true).Children(func() {
+								icons.DrawAnimated(c, icons.Plus, iconSz, pal.HoverIconColors(addColActive), addColActive)
+							})
+						} else {
+							icons.DrawAnimated(c, icons.Plus, iconSz, pal.HoverIconColors(addColActive), addColActive)
 						}
-						addCol := ui.ButtonBase().Key("table-add-col").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusXS), style.Cursor(colCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
-							Label(theme.Tr("添加列", "Add column"))
-						if !stickyOK {
-							addCol.Style(style.Align(style.Center), style.Justify(style.Center))
-						}
-						addColBG := pal.CodeBlockBG
-						if isColDrag {
-							addColBG = pal.Hover
-						}
-						appUi.AnimateSurfaceColors(addCol, addColBG, style.Transparent, false)
-						appUi.TactileCard(addCol, false, false, false, isColDrag)
-						addCol.Children(func() {
-							if stickyOK {
-								ui.Box().Key("table-add-col-icon").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(iconTop), style.Height(iconSz), style.Align(style.Center), style.Justify(style.Center)).IgnoreInput(true).Children(func() {
-									icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
-								})
-							} else {
-								icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
-							}
-						})
-						s.handleTableExtendGesture(addCol, idx, id, tableExtendCol, colWidths)
 					})
-					return struct{}{}
+					appUi.Probe(addCol, "table-add-col")
+					s.handleTableExtendGesture(c, addCol, idx, id, tableExtendCol, colWidths)
 				})
-			})
+			}
 		})
 
 		// Bottom add row bar (reserve 20px height + 4px gap = 24px EXTEND_ROOM so blocks below never jump)
-		rowSlot := ui.Box().Key("table-add-row-slot").Style(style.Width(style.Fill), style.Height(s.scale(20)))
-		rowSlot.Children(func() {
-			ui.Show(showChromeFn, func() {
-				ui.Untrack(func() struct{} {
-					isRowDrag := s.isTableExtendingAxis(id, tableExtendRow)
-					rowCursor := style.CursorPointer
-					if isRowDrag {
-						rowCursor = style.CursorResizeRow
-					}
-					addRow := ui.ButtonBase().Key("table-add-row").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Cursor(rowCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
-						Label(theme.Tr("添加行", "Add row"))
-					addRowBG := pal.CodeBlockBG
-					if isRowDrag {
-						addRowBG = pal.Hover
-					}
-					appUi.AnimateSurfaceColors(addRow, addRowBG, style.Transparent, false)
-					appUi.TactileCard(addRow, false, false, false, isRowDrag)
-					addRow.Children(func() {
-						icons.DrawAnimated(icons.Plus, s.scale(theme.IconAction), pal.HoverIconColors(isRowDrag), isRowDrag)
-					})
-					s.handleTableExtendGesture(addRow, idx, id, tableExtendRow, nil)
-					return struct{}{}
+		rowSlot := ui.Box(c.Key("table-add-row-slot")).FillWidth().Height(s.scale(20))
+		if showChrome {
+			rowSlot.Children(func() {
+				isRowDrag := s.isTableExtendingAxis(id, tableExtendRow)
+				rowCursor := ui.CursorPointer
+				if isRowDrag {
+					rowCursor = ui.CursorResizeRow
+				}
+				addRow := ui.ButtonBase(c.Key("table-add-row")).Fill().Center().
+					Radius(theme.RadiusXS).Cursor(rowCursor).
+					Label(theme.Tr("添加行", "Add row"))
+				addRowActive := addRow.Hovered() || addRow.Pressed() || isRowDrag
+				addRowBG := pal.CodeBlockBG
+				if addRowActive {
+					addRowBG = pal.Hover
+				}
+				appUi.AnimateSurfaceColors(addRow, addRowBG, ui.Transparent, false)
+				appUi.TactileCard(addRow, addRow.Hovered(), addRow.Pressed() && !isRowDrag, false, isRowDrag)
+				addRow.Children(func() {
+					icons.DrawAnimated(c, icons.Plus, s.scale(theme.IconAction), pal.HoverIconColors(addRowActive), addRowActive)
 				})
+				appUi.Probe(addRow, "table-add-row")
+				s.handleTableExtendGesture(c, addRow, idx, id, tableExtendRow, nil)
 			})
-		})
+		}
 	})
 }
 
-func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx, cellBase int, colW float32, headerBG style.Color, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
-	c := ui.Current()
+func (s *Session) renderTableCell(c *ui.Context, blockIdx int, blockID model.BlockID, tbl *model.TableData, rIdx, cIdx, cellBase int, colW float32, headerBG ui.Color, needHScroll, readOnly bool, gridRowElem, gridElem ui.Element) {
 	pal := theme.Ocean()
 	tFontSz, tLineH, _, _, _, tPadY, tPadX := s.tableMetrics()
 	cell := &tbl.Rows[rIdx][cIdx]
@@ -4009,36 +3611,22 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 		((cellLen == 0 && selLo <= cellBase && selHi >= cellBase) || (selHi > cellBase && selLo < cellBase+cellLen))
 
 	jumpTarget := s.jump.block == blockID && s.jump.row == rIdx && s.jump.col == cIdx
-	// TODO(mygo 1.0): .Padding(tPadY) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	box := tableGridCell(rIdx, cIdx, colW, needHScroll).Style(style.Padding(tPadY, tPadX))
+	box := tableGridCell(c, rIdx, cIdx, colW, needHScroll).Padding(tPadY, tPadX)
 	s.recordTableCellLayoutBounds(blockID, rIdx, cIdx, box, gridRowElem, gridElem, needHScroll)
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordTableCellWinRect(blockID, rIdx, cIdx, r, needHScroll)
 		if jumpTarget {
-			alpha, fading := s.jumpHighlightAt(p.Now())
-			if alpha > 0.005 {
-				p.Border(r, pal.Editor().JumpRing.Alpha(alpha), theme.JumpHighlightBorderW, theme.RadiusXS)
-			}
-			if fading {
-				p.AnimationFrame()
-			}
+			p.Stroke(r, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.RadiusXS, theme.JumpHighlightBorderW)
+			appUi.RecordBounds("search-target-cell", r)
 		}
 	})
-	box.Style(style.Cursor(style.CursorText))
+	box.Cursor(ui.CursorText)
 	_ = headerBG
 	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, pal, pal.Table(), isCellFocused, cellSelected)
-	box.Style(style.Background(bg))
 	if jumpTarget {
-		box.Draw(func(p *ui.Painter, r ui.Rect) {
-			alpha, fading := s.jumpHighlightAt(p.Now())
-			if alpha > 0.005 {
-				p.Fill(r, pal.EditorSelectionBG().Alpha(alpha), theme.RadiusXS)
-			}
-			if fading {
-				p.AnimationFrame()
-			}
-		})
+		bg = pal.EditorSelectionBG().Alpha(s.jumpAlpha).Over(bg)
 	}
+	box.Background(bg)
 	weight := tableCellTextWeight(tbl, rIdx, cIdx)
 	textCol := pal.Text
 	if tbl.IsHeaderCell(rIdx, cIdx) {
@@ -4050,7 +3638,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 
 	box.Children(func() {
 		if jumpTarget {
-			s.revealJump(0)
+			s.revealJump(c, 0)
 		}
 		cellBlock := model.Block{ID: blockID, Kind: model.BlockParagraph, Spans: cell.Spans}
 		if isCellFocused {
@@ -4099,9 +3687,9 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 					})
 				}
 			}
-			svcCell := appUi.CurrentServices()
+			svcCell := c.Services()
 			cellLinks := blockLinkRanges(&cellBlock)
-			if c.WindowActive().Peek() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
+			if c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil && !s.IsScrollingForHover(c.Now()) && !st.Composing() {
 				if ptrWin, hasPtr := s.windowPointerStatus(); hasPtr {
 					if s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) {
 						if _, cPlain, lay, origin, ok := s.tableCellTextLayout(&s.doc.Blocks[blockIdx], rIdx, cIdx); ok {
@@ -4112,7 +3700,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 					}
 				}
 			}
-			in := appUi.RichInput(st, appUi.RichInputOptions{
+			in := appUi.RichInput(c, st, appUi.RichInputOptions{
 				Key:               "cell-in",
 				Text:              draft,
 				Spans:             s.buildPureDisplaySpans(&cellBlock, tFontSz, weight),
@@ -4131,7 +3719,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 				SuppressSelection: multiSel,
 				SuppressNavKeys:   s.hasMenuPopupOpen(),
 				SuppressKey: func(key ui.Key, mods ui.Modifiers) bool {
-					return s.outlinePanelCapturesNav() && isOutlineNavKey(key, mods)
+					return s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)
 				},
 				SyncSelection: syncSel,
 				FocusPending:  s.focusPending,
@@ -4167,9 +3755,9 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 						prevOff = s.selHead.Offset - curBase
 					}
 					s.clearAutoConvertState()
-					// 跨块/跨格拖选期间由 drag handler 接管选区，普通点击或按键则允许折叠跨块选区。
-					crossDrag := s.isMouseDragging() && s.mouseOriginBlock == blockIdx && (s.hasMultiBlockSelection() || s.hasMultiCellTableSelection())
-					if !crossDrag {
+					// 跨格拖选期间由 updateFocusedRichTableCellDrag 接管选区，这里再回写单格选区会与之逐帧互相覆盖导致闪烁。
+					crossCellDrag := s.isMouseDragging() && s.mouseOriginBlock == blockIdx && s.hasMultiCellTableSelection()
+					if !s.hasMultiBlockSelection() && !crossCellDrag {
 						s.selAnchor = Position{Block: blockIdx, Offset: curBase + anchor}
 						s.selHead = Position{Block: blockIdx, Offset: curBase + caret}
 						if prevOff >= 0 {
@@ -4177,28 +3765,25 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 						}
 					}
 				},
-				OnDragMove: func(winPt ui.Point) {
-					s.handleRichTableCellDragMove(st, blockIdx, blockID, rIdx, cIdx, winPt)
-				},
-				OnCopy: func(svc appUi.Services) bool {
+				OnCopy: func(svc ui.Services) bool {
 					return s.CopySelection(svc)
 				},
-				OnCut: func(svc appUi.Services) bool {
+				OnCut: func(svc ui.Services) bool {
 					if s.hasNonEmptySelection() {
 						return s.CutSelection(svc)
 					}
 					return false
 				},
-				OnPaste: func(svc appUi.Services, pasted string) bool {
+				OnPaste: func(svc ui.Services, pasted string) bool {
 					return s.PasteFromClipboard(svc, pasted, true)
 				},
-				OnPastePlain: func(svc appUi.Services, pasted string) bool {
+				OnPastePlain: func(svc ui.Services, pasted string) bool {
 					return s.PastePlainFromClipboard(svc, pasted, true)
 				},
 				OnOpenLink: func(url string) {
 					s.openBlockLink(svcCell, url)
 				},
-				OnResolveCmdLink: func(pt ui.Point, lay *appUi.TextLayout, text string) string {
+				OnResolveCmdLink: func(pt ui.Point, lay *ui.TextLayout, text string) string {
 					if s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) || s.doc.Blocks[blockIdx].ID != blockID {
 						return ""
 					}
@@ -4213,7 +3798,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 				},
 				OnKey: func(key ui.Key, mods ui.Modifiers, curCellText string, cAnchor, cCaret int) bool {
 					s.caretHidden = false
-					if s.hasMenuPopupOpen() || (s.outlinePanelCapturesNav() && isOutlineNavKey(key, mods)) {
+					if s.hasMenuPopupOpen() || (s.outlinePanelCapturesNav(c) && isOutlineNavKey(key, mods)) {
 						return false
 					}
 					if s.navigateDocEdge(key, mods) {
@@ -4291,20 +3876,24 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 			if in.Focused() {
 				s.frameTabChildFocused = true
 			}
-			_ = s.updateFocusedRichTableCellDrag(s.frameRoot, st, blockIdx, blockID, rIdx, cIdx)
-			s.applyPendingFocus(in)
+			_ = s.updateFocusedRichTableCellDrag(c, s.frameRoot, st, blockIdx, blockID, rIdx, cIdx)
+			if s.focusPending {
+				in.Focus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
+				s.focusPending = false
+				s.focusPreventScroll = false
+			}
 		} else {
 			txt := cell.PlainText()
 			var t ui.Element
 			var cellPathCursor bool
 			if txt == "" {
-				t = ui.Text("").Key("cell-txt").PreserveSpaces().Style(style.FontSize(tFontSz), style.LineHeight(lhFactor), style.MinHeight(tLineH), style.FontWeight(style.Weight(
-					weight)), style.TextColor(textCol), style.Width(style.Fill))
+				t = ui.Text(c.Key("cell-txt"), "").PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
+					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 			} else {
 				codeRanges := blockCodeRanges(&cellBlock, tFontSz)
 				renderSpans := s.buildRenderDisplaySpans(&cellBlock, tFontSz, weight)
-				t = ui.Spans(renderSpans).Key("cell-txt").PreserveSpaces().Style(style.FontSize(tFontSz), style.LineHeight(lhFactor), style.MinHeight(tLineH), style.FontWeight(style.Weight(
-					weight)), style.TextColor(textCol), style.Width(style.Fill))
+				t = ui.RichText(c.Key("cell-txt"), renderSpans...).PreserveSpaces().FontSize(tFontSz).LineHeight(lhFactor).
+					MinHeight(tLineH).FontWeight(weight).TextColor(textCol).FillWidth()
 				var cellBands []appUi.RichBand
 				var cellSelRange [2]int
 				if hasBlockSel && selHi > cellBase && selLo < cellBase+cellLen {
@@ -4339,7 +3928,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 					}
 				}
 				var cellPathLinks []appUi.RichLinkRange
-				cmdActive := c.WindowActive().Peek() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
+				cmdActive := c.WindowActive() && c.Modifiers() == ui.Cmd && s.previewMedia == nil
 				if len(cellBands) > 0 || len(codeRanges) > 0 {
 					spansCopy := s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
 					effFont := edFont
@@ -4353,7 +3942,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 					if len(codeRanges) > 0 {
 						ptrWin, hasPtr = s.windowPointerStatus()
 						if cmdActive && hasPtr && !s.IsScrollingForHover(c.Now()) && s.doc != nil && blockIdx >= 0 && blockIdx < len(s.doc.Blocks) {
-							if cr, ok := s.tableCellRect(blockID, rIdx, cIdx); ok && cr.Contains(ptrWin) {
+							if cr, ok := s.tableCellRect(blockID, rIdx, cIdx); ok && cr.Contains(ptrWin.X, ptrWin.Y) {
 								if _, cPlain, lay, origin, ok := s.tableCellTextLayout(&s.doc.Blocks[blockIdx], rIdx, cIdx); ok {
 									if pr, hit := s.hoveredInlinePathRange(cellBlock.Spans, cPlain, lay, origin, ptrWin, true); hit {
 										cellPathLinks = []appUi.RichLinkRange{pr}
@@ -4363,7 +3952,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 							}
 						}
 					}
-					appUi.DrawRichDecorations(t, txt, func(w float32) *appUi.TextLayout {
+					appUi.DrawRichDecorations(c, t, txt, func(w float32) *ui.TextLayout {
 						return s.cachedShapeTableCell(cellKey, cellPlain, spansCopy, effFont, tFontSz, weight, lhFactor, cellAlign, w)
 					}, appUi.RichDecorOptions{
 						FontSize:     tFontSz,
@@ -4386,15 +3975,15 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 				}
 			}
 			if edFont != "" {
-				t.Style(style.Font(edFont))
+				t.Font(edFont)
 			}
 			if cellPathCursor {
-				t.Style(style.Cursor(style.CursorPointer))
+				t.Cursor(ui.CursorPointer)
 			} else {
-				t.Style(style.Cursor(style.CursorText))
+				t.Cursor(ui.CursorText)
 			}
-			if cellAlign != style.Start {
-				t.Style(style.TextAlign(cellAlign))
+			if cellAlign != ui.Start {
+				t.TextAlign(cellAlign)
 			}
 		}
 	})
@@ -4632,17 +4221,19 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		s.imageMu.Unlock()
 		return nil, false
 	}
-	// Never hit live remote hosts synchronously on the UI thread.
-	if isRemote && s.host == nil {
-		if raw, ct, ok := peekRemoteImageRaw(src); ok {
-			s.imageMu.Unlock()
-			if decoded, err := decodeEditorImage(raw, src, ct); err == nil {
-				s.imageMu.Lock()
-				s.storeCachedImageLocked(src, decoded)
+	// Never hit live remote hosts synchronously on the UI thread or inside offline tests/probes.
+	if isRemote && (s.host == nil || testing.Testing() || appUi.IsProbeEnabled()) {
+		if s.host == nil && !testing.Testing() && !appUi.IsProbeEnabled() {
+			if raw, ct, ok := peekRemoteImageRaw(src); ok {
 				s.imageMu.Unlock()
-				return decoded, true
+				if decoded, err := decodeEditorImage(raw, src, ct); err == nil {
+					s.imageMu.Lock()
+					s.storeCachedImageLocked(src, decoded)
+					s.imageMu.Unlock()
+					return decoded, true
+				}
+				return nil, false
 			}
-			return nil, false
 		}
 		s.imageMu.Unlock()
 		return nil, false
@@ -4657,7 +4248,7 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 			return loadLocalImageInScope(dir, projectRoot, src)
 		}
 	}
-	if s.host != nil {
+	if s.host != nil && !testing.Testing() && !appUi.IsProbeEnabled() {
 		if s.imageLoading == nil {
 			s.imageLoading = make(map[string]bool)
 		}
@@ -4699,16 +4290,16 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 	return decoded, true
 }
 
-func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly bool) {
+func (s *Session) renderImageBlock(c *ui.Context, idx int, b *model.Block, isFocused, readOnly bool) {
 	pal := theme.Ocean()
 	id := b.ID
 
-	align := style.Start
+	align := ui.Start
 	switch b.ImageAlign {
 	case model.ImageAlignCenter:
-		align = style.Center
+		align = ui.Center
 	case model.ImageAlignRight:
-		align = style.End
+		align = ui.End
 	}
 	widthPct := b.ImageWidth
 	if widthPct <= 0 || widthPct > 100 {
@@ -4721,7 +4312,7 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 	borderW := s.scale(theme.ImageSelectBorderWidth)
 	picBorder := pal.Hairline
 	if borderHighlighted {
-		picBorder = style.Transparent
+		picBorder = ui.Transparent
 	}
 	isVideo := IsSupportedVideoPath(b.ImageSrc)
 	if s.previewMedia != nil {
@@ -4738,21 +4329,6 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 			imgSrc, animation = asset.Image, asset.Animation
 			hasImage = imgSrc != nil || animation != nil
 			imgLoading = asset.Loading
-			var natW, natH float32
-			if imgSrc != nil {
-				natW, natH = ui.ImageSize(imgSrc)
-			} else if animation != nil {
-				aw, ah := animation.Size()
-				natW, natH = float32(aw), float32(ah)
-			}
-			if natW > 0 && natH > 0 {
-				s.imageMu.Lock()
-				if s.imageAspect == nil {
-					s.imageAspect = make(map[string]float32)
-				}
-				s.imageAspect[b.ImageSrc] = natH / natW
-				s.imageMu.Unlock()
-			}
 		} else {
 			imgSrc, hasImage = s.resolveImageSource(b.ImageSrc)
 			if !hasImage {
@@ -4763,59 +4339,36 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 	}
 	previewExpandable := s.previewMedia != nil && !isVideo && hasImage && s.onPreviewMediaOpen != nil
 	docExpandable := s.previewMedia == nil && !isVideo && hasImage
-	picCursor := style.CursorDefault
+	picCursor := ui.CursorDefault
 	if previewExpandable || (docExpandable && readOnly) {
-		picCursor = style.CursorZoomIn
+		picCursor = ui.CursorZoomIn
 	} else if !readOnly && (isVideo || (!hasImage && !imgLoading)) {
-		picCursor = style.CursorPointer
+		picCursor = ui.CursorPointer
 	}
 
-	outer := ui.Column().Key("img-outer").Style(style.Width(style.Fill), style.Align(align))
-	pctSig := s.imageResizePctSignal(id, widthPct)
-	activeSig := s.imageResizeActiveSignal(id, dragging)
-	frameHoverSig := s.imgFrameHoverSignal(id, !readOnly && s.hoveredImgFrame == id)
-	picHoverSig := s.imgPicHoverSignal(id, s.hoveredImgPic == id)
+	outer := ui.Column(c.Key("img-outer")).FillWidth().AlignItems(align)
 	outer.Children(func() {
-		frameWrap := ui.Box().Key(fmt.Sprintf("img-wrap-%d", id)).Style(style.Dynamic(func() style.Attr {
-			return style.Width(style.Percent(pctSig.Get()))
-		}))
-		if !readOnly {
-			frameWrap.OnHover(func(in bool) {
-				if s.imgResizeBlock != 0 {
-					return
-				}
-				if in {
-					s.hoveredImgFrame = id
-				} else if s.hoveredImgFrame == id {
-					s.hoveredImgFrame = 0
-				}
-				frameHoverSig.Set(in)
-			})
-		}
+		frameWrap := ui.Box(c.Key(fmt.Sprintf("img-wrap-%d", id)))
 		frameWrap.Children(func() {
 			picRadius := theme.RadiusSM
 			if theme.GlassShellEnabled() && isVideo {
 				picRadius = theme.RadiusMD
 			}
 			if s.embedded && readOnly && !isVideo && hasImage && !borderHighlighted {
-				picBorder = style.Transparent
+				picBorder = ui.Transparent
 				picRadius = 0
 			}
-			picBox := ui.Box().Key(fmt.Sprintf("img-frame-%d", id)).Style(style.Width(style.Fill), style.Radius(picRadius), style.Overflow(style.Clip), style.Cursor(picCursor), style.BorderWidth(1), style.BorderColor(picBorder))
-			picBox.OnHover(func(in bool) {
-				if appUi.IsScrollingForHover(ui.Element{}) || s.imgResizeBlock != 0 {
-					return
-				}
-				if in {
-					s.hoveredImgPic = id
-				} else if s.hoveredImgPic == id {
-					s.hoveredImgPic = 0
-				}
-				picHoverSig.Set(in)
-			})
-			if !readOnly {
-				picBox.OnClick(func() {
-					mods := ui.Current().Modifiers()
+			picBox := ui.Box(c.Key(fmt.Sprintf("img-frame-%d", id))).FillWidth().Radius(picRadius).Clip().
+				Cursor(picCursor).Border(1, picBorder)
+			picHovered := false
+			previewBadgeClicked := false
+			docBadgeClicked := false
+			if previewExpandable || (docExpandable && readOnly) {
+				picHovered = picBox.Hovered()
+			} else if !readOnly {
+				picHovered = picBox.Hovered()
+				if picBox.Clicked() {
+					mods := picBox.ClickModifiers()
 					s.pressJustBegan = false
 					s.firstLineDeleteArmed = false
 					s.closeTransientOverlays()
@@ -4827,12 +4380,17 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 						s.selHead = s.selAnchor
 					}
 					s.focusedBlock = idx
+					isFocused = true
+					_, _, _, imgSelected = s.blockSelectionSpanRange(idx)
+					borderHighlighted = true
+					picBorder = ui.Transparent
+					picBox.Border(1, picBorder)
 					if s.needsDetachedSelectionFocus() {
 						s.multiSelFocusPending = true
 						s.focusPending = false
 						s.selSyncPending = false
 					}
-					s.scheduleRebuild()
+					s.scheduleRebuild(c)
 					if !isVideo && !hasImage && !imgLoading && mods&(ui.Shift|ui.Alt|ui.Cmd) == 0 {
 						if isRemoteImg {
 							s.retryImageLoad(b.ImageSrc)
@@ -4840,276 +4398,239 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 							s.RequestPickImages(id, true)
 						}
 					}
-					appUi.Invalidate()
-				})
-			} else if previewExpandable {
-				picBox.OnClick(func() {
-					s.onPreviewMediaOpen(b.ImageSrc, false)
-					appUi.Invalidate()
-				})
-			}
-			if docExpandable {
-				picBox.OnPointer(func(ev ui.PointerEvent) {
-					if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 {
-						s.OpenMediaLightbox(id)
-						appUi.Invalidate()
-					}
-				})
+				}
 			}
 			s.recordImageLayoutBounds(id, picBox)
-			picC := ui.Current()
-			imgAnchorSig := s.imageAnchorSignal()
 			picBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				appUi.RecordBounds(fmt.Sprintf("image-%d", id), r)
 				if s.recordImageWinRect(id, r) && isFocused {
-					appUi.PostSignalSet(picC, imgAnchorSig, r)
+					c.Invalidate()
 				}
 				if borderHighlighted && r.W > borderW && r.H > borderW {
-					p.Border(r, pal.Accent, borderW, picRadius)
+					p.Stroke(r, pal.Accent, picRadius, borderW)
 				}
 				if imgSelected && s.hasMultiBlockSelection() {
 					p.Fill(r, pal.SelectionBG.Alpha(0.28), theme.RadiusSM)
 				}
 			})
 			if !isVideo && !b.ImageCrop.IsZero() {
-				picBox.Style(style.ClipInset(style.Inset{
-					Top:     b.ImageCrop.Top * 100,
-					Right:   b.ImageCrop.Right * 100,
-					Bottom:  b.ImageCrop.Bottom * 100,
-					Left:    b.ImageCrop.Left * 100,
-					Percent: true,
-					Radius:  theme.RadiusSM,
-				}))
+				picBox.ClipInsetPercent(b.ImageCrop.Top*100, b.ImageCrop.Right*100, b.ImageCrop.Bottom*100, b.ImageCrop.Left*100, theme.RadiusSM)
 			}
 
 			picBox.Children(func() {
 				if isVideo {
-					s.renderVideoContent(id, b)
+					s.renderVideoContent(c, id, b)
 				} else if animation != nil {
 					if animExpanded, _ := s.previewExpandedState(b.ImageSrc); animExpanded {
 						aw, ah := animation.Size()
 						animH := s.videoPlaceholderHeight(b, 0, aw, ah)
-						ui.Column().Style(style.Width(style.Fill), style.Height(animH), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8), style.Background(pal.CodeBlockBG)).Children(func() {
-							icons.Duo(icons.Image, theme.IconChrome, true)
-							ui.Text(theme.Tr("正在放大视图中查看", "Viewing in expanded viewer")).
-								Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+						ui.Column(c).FillWidth().Height(animH).Center().Gap(theme.Space8).Background(pal.CodeBlockBG).Children(func() {
+							icons.Duo(c, icons.Image, theme.IconChrome, true)
+							ui.Text(c, theme.Tr("正在放大视图中查看", "Viewing in expanded viewer")).
+								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+								TextColor(pal.TextSecondary).SingleLine()
 						})
 					} else {
-						ui.Video(animation).Style(style.Width(style.Fill), style.Dynamic(func() style.Attr {
-							if aw, ah := animation.Size(); aw > 0 && ah > 0 {
-								return style.Of(style.Height(style.Auto), style.AspectRatio(float32(aw)/float32(ah)))
-							}
-							return style.Attr{}
-						})).Label(b.ImageAlt)
+						ui.Video(c, animation).FillWidth().Label(b.ImageAlt)
 					}
 				} else if hasImage {
-					src := themedImageSource(imgSrc, pal.Dark)
-					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
-					if w, h := ui.ImageSize(src); w > 0 && h > 0 {
-						img.Style(style.Height(style.Auto), style.AspectRatio(w/h))
-					}
+					ui.Image(c, themedImageSource(imgSrc, pal.Dark)).FillWidth()
 				} else {
-					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
-						ui.Untrack(func() struct{} {
-							phActive := picHovered && !dragging && !imgLoading
-							phBG := pal.CodeBlockBG
-							if phActive {
-								phBG = pal.Hover
+					phActive := picHovered && !dragging && !imgLoading
+					phBG := pal.CodeBlockBG
+					if phActive {
+						phBG = pal.Hover
+					}
+					ph := ui.Row(c.Key("img-ph")).FillWidth().Height(s.imagePlaceholderHeight(b, widthPct)).Center().Gap(theme.Space8)
+					appUi.AnimateSurfaceColors(ph, phBG, ui.Transparent, false)
+					ph.Children(func() {
+						icCol := pal.HoverIconColors(phActive)
+						txtCol := pal.TextSecondary
+						if phActive {
+							txtCol = pal.Text
+						}
+						if imgLoading {
+							appUi.SparkleLoader(c, theme.IconAction, pal.Accent, pal.AccentHover)
+						} else {
+							icons.DrawAnimated(c, icons.Image, 20, icCol, phActive)
+						}
+						lbl := b.ImageAlt
+						if lbl == "" {
+							lbl = b.ImageSrc
+						}
+						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
+						if lbl == "" {
+							if imgLoading {
+								lbl = theme.Tr("正在加载图片…", "Loading image…")
+							} else if !readOnly {
+								lbl = theme.Tr("上传图片", "Upload image")
+							} else {
+								lbl = theme.Tr("图片", "Image")
 							}
-							ph := ui.Row().Key("img-ph").Style(style.Width(style.Fill), style.Height(s.imagePlaceholderHeight(b, widthPct)), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8))
-							appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
-							ph.Children(func() {
-								icCol := pal.HoverIconColors(phActive)
-								txtCol := pal.TextSecondary
-								if phActive {
-									txtCol = pal.Text
-								}
-								if imgLoading {
-									appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
-								} else {
-									icons.DrawAnimated(icons.Image, 20, icCol, phActive)
-								}
-								lbl := b.ImageAlt
-								if lbl == "" {
-									lbl = b.ImageSrc
-								}
-								canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
-								if lbl == "" {
-									if imgLoading {
-										lbl = theme.Tr("正在加载图片…", "Loading image…")
-									} else if !readOnly {
-										lbl = theme.Tr("上传图片", "Upload image")
-									} else {
-										lbl = theme.Tr("图片", "Image")
-									}
-								}
-								if canRetry {
-									appUi.SemanticTag(appUi.TagOptions{
-										Label:   theme.Tr("点击重试", "Click to retry"),
-										Tone:    appUi.TagAccent,
-										Pill:    true,
-										Compact: true,
-									})
-								}
-								ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.MinWidth(0), style.Shrink(1))
+						}
+						if canRetry {
+							appUi.SemanticTag(c, appUi.TagOptions{
+								Label:   theme.Tr("点击重试", "Click to retry"),
+								Tone:    appUi.TagAccent,
+								Pill:    true,
+								Compact: true,
 							})
-							return struct{}{}
-						})
+						}
+						ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(txtCol).MinWidth(0).Shrink(1)
 					})
 				}
 				if previewExpandable {
-					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
-						appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("点击放大", "Click to zoom"), picHovered, func() {
-							s.onPreviewMediaOpen(b.ImageSrc, false)
-							appUi.Invalidate()
-						})
-					})
+					if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("img-expand-%d", id), theme.Tr("点击放大", "Click to zoom"), picHovered) {
+						previewBadgeClicked = true
+					}
 				} else if docExpandable {
-					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
-						appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏查看", "Fullscreen"), picHovered, func() {
-							s.OpenMediaLightbox(id)
-							appUi.Invalidate()
-						})
-					})
+					if appUi.DrawMediaExpandBadge(c, fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏查看", "Fullscreen"), picHovered) {
+						docBadgeClicked = true
+					}
 				}
 			})
-
-			if !readOnly && !s.hasMultiBlockSelection() {
-				ui.Show(func() bool { return isFocused || activeSig.Get() || frameHoverSig.Get() }, func() {
-					ui.Untrack(func() struct{} {
-						scale := float32(1)
-						if b.ImageAlign == model.ImageAlignCenter {
-							scale = 2
-						}
-						indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
-						stdW := max(s.standardWidth()-indentPx, s.scale(240))
-						availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
-						if availW <= 0 {
-							availW = stdW
-						}
-						hitW := s.scale(theme.ImageResizeHitWidth)
-						strokeW := float32(1)
-						if borderHighlighted {
-							strokeW = borderW
-						}
-						edgeOffset := -hitW*0.5 + strokeW*0.5
-
-						for _, side := range []struct {
-							probe string
-							left  bool
-							dir   float32
-						}{
-							{"img-resize-left", true, -1},
-							{"img-resize-right", false, 1},
-						} {
-							rail := ui.Column().Key(fmt.Sprintf("%s-rail-%d", side.probe, id)).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(hitW), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.ClipY), appUi.ResizeHandleTransition(-side.dir*s.scale(theme.Space8))).PassThrough(true)
-							if side.left {
-								rail.Style(style.Left(edgeOffset))
-							} else {
-								rail.Style(style.Right(edgeOffset))
-							}
-							sideDir := side.dir
-							var h ui.Element
-							rail.Children(func() {
-								h = ui.Box().Key(fmt.Sprintf("%s-%d", side.probe, id)).
-									Style(style.Width(hitW), style.Height(style.Percent(theme.ImageResizeHitHeightPct)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorResizeEW))
-								held := s.imgResizeBlock == id
-								pillFill := pal.Accent
-								if held {
-									pillFill = pal.AccentPressed
-								}
-								targetExpand := float32(0)
-								if held {
-									targetExpand = 1
-								}
-								expandT := appUi.RevealTo(h, "resizeExpand", targetExpand)
-								pillW := s.scale(theme.ImageResizePillWidth + (theme.ImageResizePillHoverWidth-theme.ImageResizePillWidth)*expandT)
-								pillH := s.scale(theme.ImageResizePillHeight + (theme.ImageResizePillHoverHeight-theme.ImageResizePillHeight)*expandT)
-								maxHPct := clampFloat32(
-									theme.ImageResizePillMaxHeightPct+(theme.ImageResizePillHoverMaxHeightPct-theme.ImageResizePillMaxHeightPct)*expandT,
-									0, 100,
-								)
-								h.Children(func() {
-									pill := ui.Box().
-										Style(style.Width(pillW), style.Height(pillH), style.MaxHeight(style.Percent(maxHPct)), style.Radius(theme.RadiusPill), style.Background(pillFill)).
-										IgnoreInput(true)
-									appUi.Elevate(pill, theme.ElevationRaised)
-								})
-								h.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
-									if ev.Button != 0 && ev.Kind == ui.PointerPress {
-										return
-									}
-									winX := ev.Window.X
-									switch ev.Kind {
-									case ui.PointerPress:
-										curPct := pctSig.Peek()
-										if curPct <= 0 {
-											curPct = widthPct
-										}
-										s.imgResizeBlock = id
-										s.imgResizeStartPct = curPct
-										s.imgResizeCurPct = curPct
-										s.imgResizeStartX = winX
-										activeSig.Set(true)
-									case ui.PointerMove:
-										if s.imgResizeBlock == id {
-											dx := winX - s.imgResizeStartX
-											deltaPct := (dx * sideDir * scale / availW) * 100
-											nextPct := clampFloat32(s.imgResizeStartPct+deltaPct, 10, 100)
-											s.imgResizeCurPct = nextPct
-											pctSig.Set(nextPct)
-										}
-									case ui.PointerRelease, ui.PointerCancel:
-										if s.imgResizeBlock == id {
-											finalPct := clampFloat32(s.imgResizeCurPct, 10, 100)
-											startPct := s.imgResizeStartPct
-											s.imgResizeBlock = 0
-											activeSig.Set(false)
-											if ev.Kind == ui.PointerCancel {
-												pctSig.Set(startPct)
-												appUi.Invalidate()
-												return
-											}
-											if math.Abs(float64(finalPct-startPct)) >= 0.5 {
-												if bIdx := s.blockIndexByID(id); bIdx >= 0 && bIdx < len(s.doc.Blocks) {
-													s.pushUndo()
-													rounded := float32(math.Round(float64(finalPct)))
-													if rounded == 100 {
-														s.doc.Blocks[bIdx].ImageWidth = 0
-													} else {
-														s.doc.Blocks[bIdx].ImageWidth = rounded
-													}
-													s.doc.Blocks[bIdx].Dirty = true
-													s.doc.Blocks[bIdx].CleanSource = ""
-													s.markDirty()
-												}
-											}
-											appUi.Invalidate()
-										}
-									}
-								}))
-							})
-						}
-						return struct{}{}
-					})
-				})
+			if previewExpandable && (previewBadgeClicked || picBox.Clicked()) {
+				s.onPreviewMediaOpen(b.ImageSrc, false)
+			} else if docExpandable && (docBadgeClicked || picBox.DoubleClicked()) {
+				s.OpenMediaLightbox(id)
 			}
 
-			ui.Show(activeSig.Get, func() {
-				badge := ui.Row().Key(fmt.Sprintf("img-pct-%d", id)).Style(style.Position(style.Absolute), style.Right(appUi.MenuPx(theme.Space12)), style.Bottom(appUi.MenuPx(theme.Space10)), style.Height(appUi.MenuPx(theme.HeightCompact)), style.Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space8)), style.Align(style.Center), style.Justify(style.Center), appUi.TooltipFadeTransition()).IgnoreInput(true)
-				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
-				if !theme.GlassShellEnabled() {
-					badge.Style(style.Radius(appUi.MenuPx(theme.RadiusSM)))
+			// Hover of the frame includes the picture and the grips that stick
+			// out past its border, so moving from the picture onto a grip
+			// does not hide it. Focus and an in-progress drag keep the
+			// grips up; the selection border and image toolbar stay tied
+			// to focus.
+			gripHover := false
+			if !readOnly {
+				gripHover = frameWrap.Hovered()
+			}
+			showResizeHandles := !readOnly && !s.hasMultiBlockSelection() && (isFocused || dragging || gripHover)
+			if showResizeHandles {
+				scale := float32(1)
+				if b.ImageAlign == model.ImageAlignCenter {
+					scale = 2
 				}
-				badge.Children(func() {
-					ui.Dynamic(func() {
-						pctText := fmt.Sprintf("%d%%", int(math.Round(float64(pctSig.Get()))))
-						t := ui.Text(pctText).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true))
-						if cdFont := resolvedCodeFont(); cdFont != "" {
-							t.Style(style.Font(cdFont))
+				indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
+				stdW := max(s.standardWidth()-indentPx, s.scale(240))
+				availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+				if availW <= 0 {
+					availW = stdW
+				}
+				hitW := s.scale(theme.ImageResizeHitWidth)
+				strokeW := float32(1)
+				if borderHighlighted {
+					strokeW = borderW
+				}
+				edgeOffset := -hitW*0.5 + strokeW*0.5
+
+				anyHeld := false
+				for _, side := range []struct {
+					probe string
+					left  bool
+					dir   float32
+				}{
+					{"img-resize-left", true, -1},
+					{"img-resize-right", false, 1},
+				} {
+					rail := ui.Column(c.Key(fmt.Sprintf("%s-rail-%d", side.probe, id))).Absolute().
+						Top(0).Bottom(0).Width(hitW).Center().PassThrough().ClipY().
+						Transition(appUi.ResizeHandleTransition(-side.dir * s.scale(theme.Space8)))
+					if side.left {
+						rail.Left(edgeOffset)
+					} else {
+						rail.Right(edgeOffset)
+					}
+					var h ui.Element
+					rail.Children(func() {
+						h = ui.Box(c.Key(fmt.Sprintf("%s-%d", side.probe, id))).
+							Width(hitW).HeightPercent(theme.ImageResizeHitHeightPct).Center().Cursor(ui.CursorResizeEW)
+						hovered := h.Hovered()
+						dx, _, held := h.Dragged()
+						pillFill := pal.Accent
+						if held {
+							pillFill = pal.AccentPressed
+						} else if hovered {
+							pillFill = pal.AccentHover
+						}
+						targetExpand := float32(0)
+						if hovered || held {
+							targetExpand = 1
+						}
+						expandT := appUi.RevealTo(h, "resizeExpand", targetExpand)
+						pillW := s.scale(theme.ImageResizePillWidth + (theme.ImageResizePillHoverWidth-theme.ImageResizePillWidth)*expandT)
+						pillH := s.scale(theme.ImageResizePillHeight + (theme.ImageResizePillHoverHeight-theme.ImageResizePillHeight)*expandT)
+						maxHPct := clampFloat32(
+							theme.ImageResizePillMaxHeightPct+(theme.ImageResizePillHoverMaxHeightPct-theme.ImageResizePillMaxHeightPct)*expandT,
+							0, 100,
+						)
+						h.Children(func() {
+							pill := ui.Box(c).
+								Width(pillW).
+								Height(pillH).
+								MaxHeightPercent(maxHPct).
+								Radius(theme.RadiusPill).
+								Background(pillFill).
+								IgnoreInput(true)
+							appUi.Elevate(pill, theme.ElevationRaised)
+						})
+						appUi.Probe(h, side.probe)
+						if held {
+							anyHeld = true
+							if s.imgResizeBlock != id {
+								s.imgResizeBlock = id
+								s.imgResizeStartPct = widthPct
+								s.imgResizeCurPct = widthPct
+							}
+							if dx != 0 {
+								deltaPct := (dx * side.dir * scale / availW) * 100
+								s.imgResizeCurPct = clampFloat32(s.imgResizeCurPct+deltaPct, 10, 100)
+							}
 						}
 					})
+				}
+				if !anyHeld && s.imgResizeBlock == id {
+					finalPct := clampFloat32(s.imgResizeCurPct, 10, 100)
+					startPct := s.imgResizeStartPct
+					s.imgResizeBlock = 0
+					if math.Abs(float64(finalPct-startPct)) >= 0.5 {
+						s.pushUndo()
+						widthPct = float32(math.Round(float64(finalPct)))
+						b.ImageWidth = widthPct
+						if widthPct == 100 {
+							b.ImageWidth = 0
+						}
+						b.Dirty = true
+						b.CleanSource = ""
+						s.markDirty()
+					}
+				}
+			}
+
+			// Apply the drag delta to the current layout, including both rails.
+			dragging = s.imgResizeBlock == id
+			if dragging {
+				widthPct = s.imgResizeCurPct
+			}
+			frameWrap.WidthPercent(widthPct)
+
+			if dragging {
+				pctText := fmt.Sprintf("%d%%", int(math.Round(float64(widthPct))))
+				badge := ui.Row(c.Key(fmt.Sprintf("img-pct-%d", id))).Absolute().
+					Right(appUi.MenuPx(theme.Space12)).Bottom(appUi.MenuPx(theme.Space10)).Height(appUi.MenuPx(theme.HeightCompact)).
+					PaddingX(appUi.MenuPx(theme.Space8)).Center().IgnoreInput(true).
+					Transition(appUi.TooltipFadeTransition())
+				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
+				if !theme.GlassShellEnabled() {
+					badge.Radius(appUi.MenuPx(theme.RadiusSM))
+				}
+				badge.Children(func() {
+					t := ui.Text(c, pctText).FontSize(appUi.MenuPx(theme.FontBody)).FontWeight(theme.WeightMono).
+						TextColor(pal.Text).SingleLine()
+					if cdFont := resolvedCodeFont(); cdFont != "" {
+						t.Font(cdFont)
+					}
 				})
-			})
+			}
 		})
 	})
 
@@ -5137,7 +4658,7 @@ func (s *Session) runOrDeferFlowMutation(fn func()) {
 	fn()
 }
 
-func (s *Session) flushDeferredFlowMutations() {
+func (s *Session) flushDeferredFlowMutations(c *ui.Context) {
 	if len(s.frameDeferredMutations) == 0 {
 		return
 	}
@@ -5147,10 +4668,10 @@ func (s *Session) flushDeferredFlowMutations() {
 	for _, fn := range fns {
 		fn()
 	}
-	appUi.Invalidate()
+	c.Invalidate()
 }
 
-func (s *Session) renderImageToolbarOverlay() {
+func (s *Session) renderImageToolbarOverlay(c *ui.Context) {
 	if s.frameImageToolbarBlock == 0 || s.doc == nil {
 		return
 	}
@@ -5162,19 +4683,19 @@ func (s *Session) renderImageToolbarOverlay() {
 	if b.Kind != model.BlockImage {
 		return
 	}
-	s.renderImageToolbar(idx, b)
+	s.renderImageToolbar(c, idx, b)
 }
 
-func (s *Session) overlayBounds() (minX, maxX, winW, winH float32) {
-	vp, winW, winH := s.overlayViewport()
+func (s *Session) overlayBounds(c *ui.Context) (minX, maxX, winW, winH float32) {
+	vp, winW, winH := s.overlayViewport(c)
 	return vp.X + 8, max(vp.X+vp.W-8, vp.X+8), winW, winH
 }
 
-func (s *Session) renderImageToolbar(idx int, b *model.Block) {
+func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	id := b.ID
-	vp, winW, winH := s.overlayViewport()
+	vp, winW, winH := s.overlayViewport(c)
 	trigger := s.imageRectValue(id)
 	if trigger.W <= 0 {
 		trigger = s.blockRectValue(id)
@@ -5220,50 +4741,27 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 	}
 	pl := appUi.ResolvePlacement(spec, barW, barH, winW, winH)
 
-	imgBarID := fmt.Sprintf("image-toolbar-%d", id)
-	imgGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: barW, Height: barH, MaxWidth: maxBarW, Placement: pl}
-	appUi.PersistentOverlay(imgBarID, imgGeom, nil, func(slot *appUi.OverlaySlot) {
+	ui.Overlay(c, func() {
 		bar := appUi.ApplyPlacementMotion(
-			ui.Row().Key(imgBarID).Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
-				g := slot.Geom()
-				_ = s.imageAnchorSignal().Get()
-				_ = s.overlayAnchorSignal().Get()
-				_ = s.bodyScrollState().Y()
-				x, y := g.X, g.Y
-				curVP, curW, curH := s.overlayViewport()
-				tr := s.imageRectValue(id)
-				if tr.W <= 0 {
-					tr = s.blockRectValue(id)
-				}
-				if tr.W > 0 {
-					curBarW := g.Width
-					if curBarW <= 0 {
-						curBarW = barW
-					}
-					sp := appUi.PlaceAbove(tr).WithViewport(curVP).WithAlignX(appUi.AlignX{Kind: appUi.AlignCenter}).WithGap(appUi.MenuPx(6)).WithMargin(appUi.MenuPx(8))
-					p := appUi.ResolvePlacement(sp, curBarW, g.Height, curW, curH)
-					x, y = p.X, p.Y
-				}
-				return style.Of(style.Left(x), style.Top(y), style.Height(g.Height), style.MaxWidth(g.MaxWidth))
-			}), style.Padding(0, padX, 0, padX), style.Gap(barGap), style.Align(style.Center), style.Cursor(style.CursorDefault)),
-			slot.GeomPeek().Placement,
+			ui.Row(c.Key(fmt.Sprintf("image-toolbar-%d", id))).Absolute().Left(pl.X).Top(pl.Y).
+				Height(barH).MaxWidth(maxBarW).PaddingX(padX).Gap(barGap).AlignItems(ui.Center).
+				Cursor(ui.CursorDefault),
+			pl,
 		)
 		if glassShell {
-			appUi.GlassCapsuleSurface(bar).Style(style.Height(barH))
+			appUi.GlassCapsuleSurface(bar).Height(barH)
 		} else {
 			appUi.FloatingSurface(bar, appUi.FloatingPopover)
 		}
+		appUi.Probe(bar, "image-toolbar")
 		if !glassShell {
 			s.recordOverlayPanel("image-toolbar", bar)
 		}
+
 		bar.Children(func() {
-			slot.RenderBody()
-		})
-	}, func(_ *appUi.OverlaySlot) {
-		ui.Row().Style(style.Gap(barGap), style.Align(style.Center)).Children(func() {
 			if !s.minimal {
 				commentLbl := theme.Tr("添加批注", "Add annotation")
-				commentBtn := appUi.IconButton(icons.TbComment, appUi.IconButtonOptions{
+				commentBtn := appUi.IconButton(c, icons.TbComment, appUi.IconButtonOptions{
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,
 					Shortcut:    formatShortcutDisplay("⌥⌘M", "Ctrl+Alt+M"),
 					TooltipPill: true, TooltipAbove: true,
@@ -5271,32 +4769,28 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 					Active: s.toolbarPop == "comment",
 				})
 				s.recordOverlayBtn("img-tb-comment", commentBtn)
-				commentBtn.OnPointer(func(ev ui.PointerEvent) {
-					if ev.Kind == ui.PointerPress {
-						s.commentBtnPressed = true
-					}
-				})
-				commentBtn.OnClick(func() {
+				if commentBtn.Pressed() {
+					s.commentBtnPressed = true
+				}
+				if commentBtn.Clicked() {
 					s.FocusBlock(idx)
 					s.toggleToolbarPop("comment")
-					appUi.Invalidate()
-				})
+				}
 
 				reactLbl := theme.Tr("添加表情回应", "Add reaction")
-				reactBtn := appUi.IconButton(icons.TbReaction, appUi.IconButtonOptions{
+				reactBtn := appUi.IconButton(c, icons.TbReaction, appUi.IconButtonOptions{
 					ID: "img-tb-reaction", Label: reactLbl, Tooltip: reactLbl,
 					TooltipPill: true, TooltipAbove: true,
 					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius,
 					Active: s.toolbarPop == "reactions",
 				})
 				s.recordOverlayBtn("img-tb-reaction", reactBtn)
-				reactBtn.OnClick(func() {
+				if reactBtn.Clicked() {
 					s.FocusBlock(idx)
 					s.toggleToolbarPop("reactions")
-					appUi.Invalidate()
-				})
+				}
 
-				ui.Box().Style(style.Width(1), style.Height(divH), style.Margin(0, divMarginX, 0, divMarginX), style.Background(pal.Hairline))
+				ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
 			}
 
 			for _, item := range []struct {
@@ -5309,34 +4803,32 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 				{"img-align-center", icons.AlignCenter, model.ImageAlignCenter, theme.Tr("居中对齐", "Align center")},
 				{"img-align-right", icons.AlignRight, model.ImageAlignRight, theme.Tr("右对齐", "Align right")},
 			} {
-				alignVal := item.align
-				btn := appUi.IconButton(item.glyph, appUi.IconButtonOptions{
+				btn := appUi.IconButton(c, item.glyph, appUi.IconButtonOptions{
 					ID: item.id, Label: item.label, Tooltip: item.label,
 					TooltipPill: true, TooltipAbove: true,
-					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius, Active: b.ImageAlign == alignVal,
+					Size: btnSize, IconSize: iconActionSize, Radius: iconButtonRadius, Active: b.ImageAlign == item.align,
 				})
-				btn.OnClick(func() {
+				if btn.Clicked() {
 					s.pushUndo()
-					b.ImageAlign = alignVal
+					b.ImageAlign = item.align
 					b.Dirty = true
 					s.markDirty()
-					appUi.Invalidate()
-				})
+				}
 			}
 
-			ui.Box().Style(style.Width(1), style.Height(divH), style.Margin(0, divMarginX, 0, divMarginX), style.Background(pal.Hairline))
+			ui.Box(c).Width(1).Height(divH).MarginX(divMarginX).Background(pal.Hairline)
 
 			delLbl := theme.Tr("删除图片", "Delete image")
-			delBtn := appUi.IconButton(icons.Trash, appUi.IconButtonOptions{
+			delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{
 				ID: "img-delete", Label: delLbl, Tooltip: delLbl,
 				TooltipPill: true, TooltipAbove: true,
 				Size: btnSize, IconSize: iconRowSize, Radius: iconButtonRadius, Danger: true,
 			})
-			delBtn.OnClick(func() {
+			if delBtn.Clicked() {
 				s.closeTransientOverlays()
 				s.deleteBlock(idx)
-				appUi.Invalidate()
-			})
+				c.Invalidate()
+			}
 		})
 	})
 }
@@ -5438,37 +4930,4 @@ func applyCodeBlockTab(text string, selStart, selEnd int, outdent bool) (string,
 		return nextText, newHi, newLo
 	}
 	return nextText, newLo, newHi
-}
-
-// focusPendingGrace is how long a requested focus keeps being asked for.
-const focusPendingGrace = 300 * time.Millisecond
-
-// applyPendingFocus gives el the focus the session asked for (focusPending).
-// The request stays until el really has the focus: the window can be rebuilt
-// again before it is laid out, which drops el and its AutoFocus with it, so
-// the next build has to ask again. It is given up after focusPendingGrace,
-// for a focus that cannot land not to be taken back from elsewhere later.
-func (s *Session) applyPendingFocus(el ui.Element) {
-	if !s.focusPending {
-		s.focusPendingSince = time.Time{}
-		return
-	}
-	done := func() {
-		s.focusPending = false
-		s.focusPreventScroll = false
-		s.focusPendingSince = time.Time{}
-	}
-	el.AutoFocus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
-	now := ui.Current().Now()
-	if s.focusPendingSince.IsZero() {
-		s.focusPendingSince = now
-	} else if now.Sub(s.focusPendingSince) > focusPendingGrace {
-		done()
-		return
-	}
-	ui.Effect(func() {
-		if el.Focused() && s.focusPending {
-			done()
-		}
-	})
 }

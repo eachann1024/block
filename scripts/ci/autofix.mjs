@@ -15,7 +15,6 @@ const MODEL_TIMEOUT_MS = 240_000;
 const BUDGET_MS = 40 * 60 * 1000;
 const MAX_FILE_BYTES = 120_000;
 const MAX_CONTEXT_FILES = 12;
-const MAX_FILES_PER_REQUEST = 6;
 const AUTOFIX_SUBJECT = "fix(ci): autofix";
 
 const started = Date.now();
@@ -99,33 +98,7 @@ You may only edit files under ${EDITABLE.join(", ")}.
 Reply with ONE JSON object and nothing else, in one of these shapes:
 {"need_files": ["path/one.go", "path/two.go"]}   // ask to read more files first (repo-relative paths)
 {"summary": "one line in English", "edits": [{"path": "internal/x/y.go", "search": "exact existing text", "replace": "new text"}]}
-{"blocked": "one line in English"}   // stop: the fix needs files outside the editable folders, a human decision, or info you cannot get
-Each "search" must match the current file exactly once, including whitespace and tabs. Keep each search short but unique.
-Limits, so plan your reads: up to ${TURNS_PER_CHECK} replies per round and ${CHECKS_PER_MODEL} rounds (CI is re-run after each applied fix); one need_files request returns at most ${MAX_FILES_PER_REQUEST} files of up to ${Math.round(MAX_FILE_BYTES / 1000)} KB each; the whole run has a ${Math.round(BUDGET_MS / 60000)}-minute budget. Each message ends with what is left. If you cannot fix it within these limits, reply "blocked" instead of guessing.`;
-
-// Reasoning models (and gateways in front of them) reject or ignore temperature.
-function supportsTemperature(provider) {
-  if (provider.reasoningEffort) return false;
-  const name = String(provider.model || "").split("/").pop();
-  return !/^(o\d|gpt-[5-9]|claude)/i.test(name);
-}
-
-function budgetNote(check, turn) {
-  const minutesLeft = Math.max(0, Math.round((BUDGET_MS - (Date.now() - started)) / 60000));
-  return `[Budget] round ${check}/${CHECKS_PER_MODEL}, reply ${turn}/${TURNS_PER_CHECK} (${TURNS_PER_CHECK - turn} more after this), about ${minutesLeft} min left.`;
-}
-
-// Attach the budget to the newest user message without storing it in history.
-function withBudget(messages, note) {
-  const copy = messages.slice();
-  for (let i = copy.length - 1; i >= 0; i -= 1) {
-    if (copy[i].role === "user") {
-      copy[i] = { ...copy[i], content: `${copy[i].content}\n\n${note}` };
-      break;
-    }
-  }
-  return copy;
-}
+Each "search" must match the current file exactly once, including whitespace and tabs. Keep each search short but unique.`;
 
 function parseReply(raw) {
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(raw);
@@ -142,7 +115,7 @@ async function ask(provider, messages) {
     headers: provider.headers,
     redirect: "error",
     signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
-    body: JSON.stringify({ model: provider.model, ...(supportsTemperature(provider) ? { temperature: 0.1 } : {}), ...(provider.reasoningEffort ? { reasoning_effort: provider.reasoningEffort } : {}), messages }),
+    body: JSON.stringify({ model: provider.model, temperature: 0.1, ...(provider.reasoningEffort ? { reasoning_effort: provider.reasoningEffort } : {}), messages }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -200,7 +173,7 @@ async function tryProvider(provider, baseContext, firstLog) {
       if (Date.now() - started > BUDGET_MS) return { ok: false, reason: `${provider.model}：总时间预算已用完` };
       let raw;
       try {
-        raw = await ask(provider, withBudget(messages, budgetNote(check, turn)));
+        raw = await ask(provider, messages);
       } catch (err) {
         return { ok: false, reason: publicFailure(err, provider.model).replace("没有生成更新说明", "没有给出修改") };
       }
@@ -212,12 +185,8 @@ async function tryProvider(provider, baseContext, firstLog) {
         messages.push({ role: "user", content: "That was not a single valid JSON object. Reply again with JSON only." });
         continue;
       }
-      if (typeof reply.blocked === "string" && !reply.edits) {
-        const why = reply.blocked.replace(/\s+/g, " ").trim().slice(0, 200) || "no reason given";
-        return { ok: false, reason: `${provider.model}：模型判断无法自动修（${why}）` };
-      }
       if (Array.isArray(reply.need_files) && !reply.edits) {
-        const files = reply.need_files.map(readable).filter(Boolean).slice(0, MAX_FILES_PER_REQUEST);
+        const files = reply.need_files.map(readable).filter(Boolean).slice(0, 6);
         messages.push({
           role: "user",
           content: files.length ? files.map(fileBlock).join("\n\n") : "None of those files exist or they are too large. Work with what you have.",

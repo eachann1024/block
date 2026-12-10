@@ -9,7 +9,6 @@ import (
 	"block/internal/codepreview"
 	"block/internal/model"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,12 +17,12 @@ const maxMermaidDiagramNodes = 30
 type paintedDiagram struct {
 	nodes         []paintedDiagramNode
 	edges         []paintedDiagramEdge
-	nodeFill      style.Color
-	nodeStroke    style.Color
-	nodeText      style.Color
-	edgeCol       style.Color
-	labelBG       style.Color
-	labelText     style.Color
+	nodeFill      ui.Color
+	nodeStroke    ui.Color
+	nodeText      ui.Color
+	edgeCol       ui.Color
+	labelBG       ui.Color
+	labelText     ui.Color
 	rectRadius    float32
 	strokeW       float32
 	terminal      bool
@@ -35,7 +34,7 @@ type paintedDiagram struct {
 type paintedDiagramNode struct {
 	rect   ui.Rect
 	shape  codepreview.MermaidShape
-	layout *shapedTextLayout
+	layout *ui.TextLayout
 	label  string
 	textX  float32
 	textY  float32
@@ -46,7 +45,7 @@ type paintedDiagramEdge struct {
 	arrowTip       ui.Point
 	arrowDirX      float32 // unit vector pointing into target
 	arrowDirY      float32
-	labelLay       *shapedTextLayout
+	labelLay       *ui.TextLayout
 	label          string
 	labelRect      ui.Rect
 	labelX         float32
@@ -182,7 +181,7 @@ func layoutMermaidDiagram(code string, avail float32, pal PaperThemeSpec) (*pain
 		e.labelY += offY
 	}
 
-	return res.diagram, maxFloat32(avail, res.totalW), res.totalH + padY*2, true
+	return res.diagram, avail, res.totalH + padY*2, true
 }
 
 type mermaidTopo struct {
@@ -438,13 +437,13 @@ func layoutMermaidPass(
 		maxW = minW
 	}
 
-	font := exportFont{Family: fam, Size: fontSize, Weight: 500, LineHeight: 1.3}
+	font := ui.Font{Family: fam, Size: fontSize, Weight: 500, LineHeight: 1.3}
 	makeNodeSpan := func(txt string) []ui.Span {
-		attrs := []style.Attr{style.Font(fam), style.FontSize(fontSize), style.FontWeight(500)}
+		sp := ui.Span{Text: txt, Font: fam, Size: fontSize, Weight: 500}
 		if pal.Style.TextGlow.A > 0 {
-			attrs = append(attrs, ui.TextShadow(0, 0, 4, pal.Style.TextGlow))
+			sp.Shadow = ui.NewTextShadow(0, 0, 4, pal.Style.TextGlow)
 		}
-		return []ui.Span{{Text: txt, Style: style.Of(attrs...)}}
+		return []ui.Span{sp}
 	}
 
 	n := len(g.Nodes)
@@ -464,7 +463,7 @@ func layoutMermaidPass(
 		if maxTextW < 32 {
 			maxTextW = 32
 		}
-		probe := shapeRichTextWith(makeNodeSpan(lbl), font, ui.TextShape{Width: maxTextW, Align: style.Center})
+		probe := ui.ShapeRichTextWith(makeNodeSpan(lbl), font, ui.TextShape{Width: maxTextW, Align: ui.Center})
 		tw, th := probe.Size()
 		if tw < 12 {
 			tw = 12
@@ -492,7 +491,7 @@ func layoutMermaidPass(
 		if boxW > w-8 {
 			boxW = w - 8
 		}
-		lay := shapeRichTextWith(makeNodeSpan(lbl), font, ui.TextShape{Width: boxW, Align: style.Center})
+		lay := ui.ShapeRichTextWith(makeNodeSpan(lbl), font, ui.TextShape{Width: boxW, Align: ui.Center})
 		lw, lh := lay.Size()
 		nodes[i] = paintedDiagramNode{
 			rect:   ui.Rect{W: w, H: h},
@@ -688,34 +687,13 @@ func layoutMermaidPass(
 		}
 	}
 
-	labelFontSize := maxFloat32(fontSize*0.84, 10)
-	labelFont := exportFont{Family: fam, Size: labelFontSize, Weight: 400, LineHeight: 1.2}
-	var maxLeftLabel, maxRightLabel float32
-	for ei, e := range g.Edges {
-		if sideRoute[ei] == 0 || e.Label == "" {
-			continue
-		}
-		sp := ui.Span{Text: e.Label, Style: style.Of(style.Font(fam), style.FontSize(labelFontSize))}
-		lay := shapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: 140 * scale, Align: style.Center})
-		lw, lh := lay.Size()
-		need := lw + 20*scale
-		if horiz {
-			need = lh + 12*scale
-		}
-		if sideRoute[ei] < 0 && need > maxLeftLabel {
-			maxLeftLabel = need
-		} else if sideRoute[ei] > 0 && need > maxRightLabel {
-			maxRightLabel = need
-		}
-	}
-
 	leftGutter := float32(0)
 	if leftLanes > 0 {
-		leftGutter = maxFloat32((28+float32(leftLanes)*16)*scale, maxLeftLabel)
+		leftGutter = (28 + float32(leftLanes)*16) * scale
 	}
 	rightGutter := float32(0)
 	if rightLanes > 0 {
-		rightGutter = maxFloat32((28+float32(rightLanes)*16)*scale, maxRightLabel)
+		rightGutter = (28 + float32(rightLanes)*16) * scale
 	}
 
 	// Shift nodes by leftGutter (or topGutter for horiz) so all coordinates stay >= 0.
@@ -756,6 +734,9 @@ func layoutMermaidPass(
 	}
 	outSeen := make([]int, n)
 	inSeen := make([]int, n)
+
+	labelFontSize := maxFloat32(fontSize*0.84, 10)
+	labelFont := ui.Font{Family: fam, Size: labelFontSize, Weight: 400, LineHeight: 1.2}
 
 	edges := make([]paintedDiagramEdge, 0, len(g.Edges))
 	leftLaneIdx := 0
@@ -898,11 +879,11 @@ func layoutMermaidPass(
 		pe.p3.Y -= pe.arrowDirY * 3.5
 
 		if e.Label != "" {
-			sp := ui.Span{Text: e.Label, Style: style.Of(style.Font(fam), style.FontSize(labelFontSize))}
-			lay := shapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: 140 * scale, Align: style.Center})
+			sp := ui.Span{Text: e.Label, Font: fam, Size: labelFontSize}
+			lay := ui.ShapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: 140 * scale, Align: ui.Center})
 			lw, lh := lay.Size()
 			// Re-shape at tight width.
-			lay = shapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: lw + 4, Align: style.Center})
+			lay = ui.ShapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: lw + 4, Align: ui.Center})
 			lw, lh = lay.Size()
 			mid := cubicBezierPoint(pe.p0, pe.c1, pe.c2, pe.arrowTip, 0.5)
 			lpadX := 5 * scale
@@ -944,7 +925,7 @@ func layoutMermaidPass(
 	}
 }
 
-func blendOver(fg, bg style.Color) style.Color {
+func blendOver(fg, bg ui.Color) ui.Color {
 	if fg.A == 255 {
 		return fg
 	}
@@ -952,10 +933,10 @@ func blendOver(fg, bg style.Color) style.Color {
 		return bg
 	}
 	a := float32(fg.A) / 255.0
-	return mixUIColor(bg, style.RGB(fg.R, fg.G, fg.B), a)
+	return mixUIColor(bg, ui.RGB(fg.R, fg.G, fg.B), a)
 }
 
-func diagramColorLuma(c style.Color) float64 {
+func diagramColorLuma(c ui.Color) float64 {
 	return (0.299*float64(c.R) + 0.587*float64(c.G) + 0.114*float64(c.B)) / 255.0
 }
 
@@ -1013,7 +994,7 @@ func paintDiagramBlock(p *ui.Painter, b paintedBlock) {
 		}
 		lr := ui.Rect{X: ox + e.labelRect.X, Y: oy + e.labelRect.Y, W: e.labelRect.W, H: e.labelRect.H}
 		p.Fill(lr, d.labelBG, 3)
-		paintTextLayout(p, e.labelLay, ox+e.labelX, oy+e.labelY, d.labelText)
+		p.TextLayout(e.labelLay, ox+e.labelX, oy+e.labelY, d.labelText)
 	}
 
 	// 3. Draw nodes.
@@ -1047,15 +1028,15 @@ func paintDiagramBlock(p *ui.Painter, b paintedBlock) {
 				rad = 4
 			}
 			p.Fill(r, d.nodeFill, rad)
-			p.Border(r, d.nodeStroke, d.strokeW, rad)
+			p.Stroke(r, d.nodeStroke, rad, d.strokeW)
 
 		default: // MermaidShapeRect
 			p.Fill(r, d.nodeFill, d.rectRadius)
-			p.Border(r, d.nodeStroke, d.strokeW, d.rectRadius)
+			p.Stroke(r, d.nodeStroke, d.rectRadius, d.strokeW)
 		}
 
 		if n.layout != nil {
-			paintTextLayout(p, n.layout, ox+n.textX, oy+n.textY, d.nodeText)
+			p.TextLayout(n.layout, ox+n.textX, oy+n.textY, d.nodeText)
 		}
 	}
 }

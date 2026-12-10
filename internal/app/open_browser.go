@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
 )
 
@@ -21,6 +22,9 @@ var browserOpenFlight atomic.Bool
 // association for the file type, and Block itself is often that association
 // for HTML, so the click only reactivates Block.
 func openFileInDefaultBrowser(path string) error {
+	if blockui.IsProbeEnabled() {
+		return nil
+	}
 	if !browserOpenFlight.CompareAndSwap(false, true) {
 		return nil
 	}

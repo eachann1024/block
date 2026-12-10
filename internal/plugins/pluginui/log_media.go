@@ -17,12 +17,12 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"block/internal/icons"
 	"block/internal/media"
 	"block/internal/plugins"
-	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -165,7 +165,7 @@ func validLogMediaURL(u *url.URL) bool {
 	return (scheme == "http" || scheme == "https") && u.Hostname() != ""
 }
 
-func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services bui.Services) logMediaAsset {
+func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services ui.Services) logMediaAsset {
 	store := defaultLogMediaStore
 	if bindings != nil && bindings.LogMedia != nil {
 		store = bindings.LogMedia
@@ -173,8 +173,11 @@ func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services bui.S
 	return store.resolve(rawURL, services)
 }
 
-func (s *logMediaStore) resolve(rawURL string, services bui.Services) logMediaAsset {
+func (s *logMediaStore) resolve(rawURL string, services ui.Services) logMediaAsset {
 	if !validLogMediaURLString(rawURL) {
+		return logMediaAsset{Unavailable: true}
+	}
+	if testing.Testing() && !isLoopbackURL(rawURL) {
 		return logMediaAsset{Unavailable: true}
 	}
 	now := time.Now()
@@ -262,7 +265,7 @@ func (s *logMediaStore) storeLocked(key string, asset logMediaAsset) {
 	}
 }
 
-func (s *logMediaStore) load(rawURL string, services bui.Services) {
+func (s *logMediaStore) load(rawURL string, services ui.Services) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 

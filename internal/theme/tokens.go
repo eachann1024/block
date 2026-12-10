@@ -310,29 +310,6 @@ const (
 	SegmentedControlHeight = HeightControl
 	SegmentedInnerHeight   = HeightChrome
 
-	// Quick Note floating window & Swiss-ruler header metrics (方案一 · 纸页刻度).
-	QuickHeaderHeight       float32 = 38
-	QuickHeaderPadLeft      float32 = Space12
-	QuickHeaderPadRight     float32 = Space12
-	QuickSlotWidth          float32 = 22
-	QuickSlotHeight         float32 = 28
-	QuickSlotGap            float32 = Space6
-	QuickSlotLabelPadBottom float32 = 3
-	QuickSlotActiveBarW     float32 = 10
-	QuickSlotActiveBarH     float32 = 1.75
-	QuickSlotActiveBarY     float32 = 2
-	QuickSlotDotSize        float32 = 2.5
-	QuickSlotDotY           float32 = 3
-	QuickRenameWidth        float32 = 96
-	QuickRenameHeight       float32 = 24
-	QuickRenameEmptyOpacity float32 = 0.45
-	QuickActionIconSize     float32 = 15
-	QuickCloseIconSize      float32 = 14
-	QuickNoticeHeight       float32 = 26
-	QuickNoticeDotSize      float32 = 6
-	QuickNoticeInset        float32 = 14
-	QuickPaperBorderWidth   float32 = 0.5
-
 	// Global Pluck Switch & Plugin header metrics (designs/plugin-master-switch).
 	// Light switch (designs/settings-light V4 方案 C): 28×16 track, 12px knob when
 	// on, 10px when off, no shadow. Every size shares the same visual track; the

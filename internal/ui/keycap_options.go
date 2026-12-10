@@ -2,7 +2,6 @@ package ui
 
 import (
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,20 +18,19 @@ type KeycapOptions struct {
 }
 
 // KeycapWithOptions renders a shortcut keycap chip with optional recording-state styling.
-func KeycapWithOptions(label string, opts KeycapOptions) ui.Element {
+func KeycapWithOptions(c *ui.Context, label string, opts KeycapOptions) ui.Element {
 	pal := theme.Ocean()
 	h := opts.Height
 	if h <= 0 {
 		h = theme.KeycapHeight
 	}
 	if opts.Plain && !opts.Recording {
-		attrs := []s.Attr{s.Height(h), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)}
+		chip := ui.Row(c).Height(h).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 		if opts.MinWidth > 0 {
-			attrs = append(attrs, s.MinWidth(opts.MinWidth))
+			chip.MinWidth(opts.MinWidth)
 		}
-		chip := ui.Row().Style(attrs...)
 		return chip.Children(func() {
-			ShortcutLabel(label, ShortcutLabelStyle{
+			ShortcutLabel(c, label, ShortcutLabelStyle{
 				Font:       "monospace",
 				FontSize:   theme.KeycapFontSize,
 				LineHeight: theme.LineMeta,
@@ -68,13 +66,14 @@ func KeycapWithOptions(label string, opts KeycapOptions) ui.Element {
 	if opts.Mono {
 		weight = theme.WeightMono
 	}
-	attrs := []s.Attr{s.Height(h), s.Padding(0, padX, 0, padX), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(rad), s.Background(bg)}
+	chip := ui.Row(c).Height(h).Padding(0, padX, 0, padX).
+		Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+		Radius(rad).Background(bg)
 	if opts.MinWidth > 0 {
-		attrs = append(attrs, s.MinWidth(opts.MinWidth))
+		chip.MinWidth(opts.MinWidth)
 	}
-	chip := ui.Row().Style(attrs...)
 	return chip.Children(func() {
-		ShortcutLabel(label, ShortcutLabelStyle{
+		ShortcutLabel(c, label, ShortcutLabelStyle{
 			FontSize:   theme.KeycapFontSize,
 			LineHeight: theme.LineMeta,
 			FontWeight: weight,

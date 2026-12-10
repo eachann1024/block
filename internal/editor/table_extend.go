@@ -155,15 +155,14 @@ func (s *Session) tableHScroll(id model.BlockID) *ui.ScrollState {
 	}
 	st, ok := s.tableHScrolls[id]
 	if !ok || st == nil {
-		st = ui.NewScrollState()
+		st = &ui.ScrollState{}
 		s.tableHScrolls[id] = st
 	}
 	return st
 }
 
 func (s *Session) scrollTableRightEnd(id model.BlockID) {
-	st := s.tableHScroll(id)
-	st.ScrollTo(math.MaxFloat32, st.Y())
+	s.tableHScroll(id).X = math.MaxFloat32
 }
 
 func (s *Session) isTableExtending() bool {
@@ -195,7 +194,7 @@ func (s *Session) tableExtendSavedHeight() float32 {
 	return max(ext.peakGridH-curGridH, 0)
 }
 
-func (s *Session) preUpdateTableExtend() {
+func (s *Session) preUpdateTableExtend(_ *ui.Context) {
 	if s.tableExtend == nil {
 		return
 	}
@@ -221,8 +220,7 @@ func (s *Session) cancelTableExtend() {
 		s.selAnchor = s.clampPos(ext.startAnchor)
 		s.selHead = s.clampPos(ext.startHead)
 		if ext.axis == tableExtendCol {
-			st := s.tableHScroll(ext.blockID)
-			st.ScrollTo(ext.startHScrollX, st.Y())
+			s.tableHScroll(ext.blockID).X = ext.startHScrollX
 		}
 		s.bumpDocRev()
 	}
@@ -270,8 +268,8 @@ func (s *Session) beginTableExtend(idx int, id model.BlockID, axis tableExtendAx
 		blockID:          id,
 		axis:             axis,
 		startPt:          ui.Point{X: wx - dx, Y: wy - dy},
-		startScrollY:     s.bodyScrollState().Y(),
-		startHScrollX:    s.tableHScroll(id).X(),
+		startScrollY:     s.bodyScroll.Y,
+		startHScrollX:    s.tableHScroll(id).X,
 		baseTable:        base,
 		baseRows:         baseRows,
 		baseCols:         baseCols,
@@ -401,8 +399,7 @@ func (s *Session) commitTableExtend(idx int, ext *tableExtendState) {
 		s.selAnchor = s.clampPos(ext.startAnchor)
 		s.selHead = s.clampPos(ext.startHead)
 		if ext.axis == tableExtendCol {
-			st := s.tableHScroll(ext.blockID)
-			st.ScrollTo(ext.startHScrollX, st.Y())
+			s.tableHScroll(ext.blockID).X = ext.startHScrollX
 		}
 		s.bumpDocRev()
 		return
@@ -422,93 +419,77 @@ func (s *Session) commitTableExtend(idx int, ext *tableExtendState) {
 	s.markDirty()
 }
 
-func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.BlockID, axis tableExtendAxis, colWidths []float32) {
-	btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
-		b := btn.Bounds()
-		wx, wy := b.X+ev.X, b.Y+ev.Y
-		s.lastPointerWin = ui.Point{X: wx, Y: wy}
-		s.lastPointerInside = true
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			s.tableExtendSuppressClick = false
-			s.beginTableExtend(idx, id, axis, btn, 0, 0, colWidths)
-			if s.tableExtend != nil {
-				s.tableExtend.startPt = ui.Point{X: wx, Y: wy}
-			}
-		case ui.PointerMove:
-			ext := s.tableExtend
-			if ext == nil || ext.blockID != id || ext.axis != axis || ext.canceled {
-				return
-			}
-			if !ext.active {
-				var axisDist float64
-				if axis == tableExtendRow {
-					axisDist = math.Abs(float64((wy - ext.startPt.Y) + (s.bodyScrollState().Y() - ext.startScrollY)))
-				} else {
-					axisDist = math.Abs(float64(wx - ext.startPt.X))
-				}
-				if axisDist >= tableExtendActivateDist || math.Hypot(float64(wx-ext.startPt.X), float64(wy-ext.startPt.Y)) >= tableExtendActivateDist*1.5 {
-					ext.active = true
-					s.repaintEditorRoot()
-				}
-			}
-			if ext.active {
-				var delta float32
-				if axis == tableExtendRow {
-					s.autoScrollOnDrag(wy)
-					delta = (wy - ext.startPt.Y) + (s.bodyScrollState().Y() - ext.startScrollY)
-				} else {
-					delta = wx - ext.startPt.X
-				}
-				nextCount := ext.resolveCount(delta, s.scale(3))
-				if nextCount != ext.curCount {
-					ext.curCount = nextCount
-					if nextCount != ext.baseCount() {
-						ext.everChanged = true
-					}
-					s.repaintEditorRoot()
-				}
-			}
-		case ui.PointerCancel:
-			if s.tableExtend != nil && s.tableExtend.blockID == id && s.tableExtend.axis == axis {
-				s.cancelTableExtend()
-				s.resetTableExtend()
-				s.tableExtendSuppressClick = true
-				appUi.Invalidate()
-			}
-		case ui.PointerRelease:
-			if s.tableExtend != nil && s.tableExtend.blockID == id && s.tableExtend.axis == axis {
-				ext := s.tableExtend
-				wasActive := ext.active
-				wasCanceled := ext.canceled
-				everChanged := ext.everChanged
-				s.resetTableExtend()
-				if wasCanceled {
-					s.tableExtendSuppressClick = true
-					appUi.Invalidate()
-					return
-				}
-				if wasActive {
-					sloppyClick := !everChanged && math.Hypot(float64(wx-ext.startPt.X), float64(wy-ext.startPt.Y)) < tableExtendActivateDist*1.75
-					if !sloppyClick {
-						s.commitTableExtend(idx, ext)
-						s.tableExtendSuppressClick = true
-						appUi.Invalidate()
-						return
-					}
-				}
-			}
+func (s *Session) handleTableExtendGesture(c *ui.Context, btn ui.Element, idx int, id model.BlockID, axis tableExtendAxis, colWidths []float32) {
+	dx, dy, held := btn.Dragged()
+	if btn.PressCanceled() {
+		if s.tableExtend != nil && s.tableExtend.blockID == id && s.tableExtend.axis == axis {
+			s.cancelTableExtend()
+			s.resetTableExtend()
+			c.Invalidate()
 		}
-	}))
+		return
+	}
 
-	btn.OnClick(func() {
-		if s.tableExtendSuppressClick {
-			s.tableExtendSuppressClick = false
+	if held {
+		if s.tableExtend == nil || s.tableExtend.blockID != id || s.tableExtend.axis != axis {
+			s.beginTableExtend(idx, id, axis, btn, dx, dy, colWidths)
+		}
+		ext := s.tableExtend
+		if ext == nil || ext.canceled {
 			return
 		}
+		wx, wy := s.dragPointerPoint(btn)
+		if !ext.active {
+			var axisDist float64
+			if axis == tableExtendRow {
+				axisDist = math.Abs(float64((wy - ext.startPt.Y) + (s.bodyScroll.Y - ext.startScrollY)))
+			} else {
+				axisDist = math.Abs(float64(wx - ext.startPt.X))
+			}
+			if axisDist >= tableExtendActivateDist || math.Hypot(float64(wx-ext.startPt.X), float64(wy-ext.startPt.Y)) >= tableExtendActivateDist*1.5 {
+				ext.active = true
+				c.Invalidate()
+			}
+		}
+		if ext.active {
+			var delta float32
+			if axis == tableExtendRow {
+				s.autoScrollOnDrag(c, wy)
+				delta = (wy - ext.startPt.Y) + (s.bodyScroll.Y - ext.startScrollY)
+			} else {
+				delta = wx - ext.startPt.X
+			}
+			nextCount := ext.resolveCount(delta, s.scale(3))
+			if nextCount != ext.curCount {
+				s.applyTableExtendCount(idx, nextCount)
+				c.Invalidate()
+			}
+		}
+		return
+	}
+
+	if s.tableExtend != nil && s.tableExtend.blockID == id && s.tableExtend.axis == axis {
+		ext := s.tableExtend
+		wasActive := ext.active
+		wasCanceled := ext.canceled
+		everChanged := ext.everChanged
+		s.resetTableExtend()
+		if wasCanceled {
+			c.Invalidate()
+			return
+		}
+		if wasActive {
+			wx, wy := s.dragPointerPoint(btn)
+			sloppyClick := !everChanged && math.Hypot(float64(wx-ext.startPt.X), float64(wy-ext.startPt.Y)) < tableExtendActivateDist*1.75
+			if !sloppyClick {
+				s.commitTableExtend(idx, ext)
+				c.Invalidate()
+				return
+			}
+		}
+	}
+
+	if btn.Clicked() {
 		if idx < 0 || idx >= len(s.doc.Blocks) || s.doc.Blocks[idx].Table == nil || len(s.doc.Blocks[idx].Table.Rows) == 0 {
 			return
 		}
@@ -519,6 +500,5 @@ func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.Blo
 		} else {
 			s.tableAddRow(id, len(tbl.Rows))
 		}
-		appUi.Invalidate()
-	})
+	}
 }

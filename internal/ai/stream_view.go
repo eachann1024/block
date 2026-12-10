@@ -15,77 +15,13 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	mdparser "github.com/egoist/mygo/ui/markdown/parser"
 )
 
 type mdPaletteKey struct {
-	paper, text, textSecondary, accent, codeBlockBG, inlineCodeBG, hairline style.Color
-}
-
-type replySigKey struct {
-	convID   uint64
-	replyIdx int
-}
-
-type replySignalEntry struct {
-	textSig *ui.Signal[string]
-	doneSig *ui.Signal[bool]
-}
-
-func (c *Controller) streamRevSignal() *ui.Signal[uint64] {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.streamRevSig == nil {
-		c.streamRevSig = ui.NewSignal[uint64](0)
-	}
-	return c.streamRevSig
-}
-
-func (c *Controller) streamThinkSignal() *ui.Signal[string] {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.streamThinkSig == nil {
-		c.streamThinkSig = ui.NewSignal("")
-	}
-	return c.streamThinkSig
-}
-
-func (c *Controller) ensureReplySignals(cUI *ui.Context, convID uint64, replyIdx int, text string, done bool) *replySignalEntry {
-	key := replySigKey{convID: convID, replyIdx: replyIdx}
-	c.mu.Lock()
-	if c.replySignals == nil {
-		c.replySignals = make(map[replySigKey]*replySignalEntry)
-	}
-	entry := c.replySignals[key]
-	if entry == nil {
-		if len(c.replySignals) >= 256 {
-			for k := range c.replySignals {
-				if k.convID != convID {
-					if st := c.runs[k.convID]; st == nil || !st.streaming {
-						delete(c.replySignals, k)
-					}
-				}
-			}
-		}
-		entry = &replySignalEntry{
-			textSig: ui.NewSignal(text),
-			doneSig: ui.NewSignal(done),
-		}
-		c.replySignals[key] = entry
-		c.mu.Unlock()
-		return entry
-	}
-	c.mu.Unlock()
-	if entry.textSig.Peek() != text {
-		bui.PostSignalSet(cUI, entry.textSig, text)
-	}
-	if entry.doneSig.Peek() != done {
-		bui.PostSignalSet(cUI, entry.doneSig, done)
-	}
-	return entry
+	paper, text, textSecondary, accent, codeBlockBG, inlineCodeBG, hairline ui.Color
 }
 
 type cachedMsgEntry struct {
@@ -514,194 +450,7 @@ func (sc *chatStreamCache) syncLocked(found *model.Conversation) {
 	}
 }
 
-func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chrome *streamChromeState) {
-	cUI := ui.Current()
-	glassShell := theme.GlassShellEnabled()
-	glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences())
-	c.mu.Lock()
-	if c.streamCache == nil {
-		c.streamCache = newChatStreamCache()
-	}
-	prevConvID := c.streamCache.convID
-	convID := c.currentID
-	msgScroll := ensureScrollState(&c.messagesScroll)
-	if prevConvID != convID {
-		msgScroll = ui.NewScrollState()
-		c.messagesScroll = msgScroll
-		c.lastScrollY = 0
-		c.lastScrollMaxY = 0
-		c.scrollToBottom = convID != 0
-		c.scrollToBottomForce = convID != 0
-		c.streamCache.lastScrollSigValid = false
-		c.streamCache.lastScrollContentH = 0
-		c.activeStreamMounted = false
-		c.activeThinkMounted = false
-	}
-	scrollWrapH := c.scrollWrapH
-	if scrollWrapH <= 0 {
-		scrollWrapH = c.panelBox.H
-	}
-	if scrollWrapH <= 0 {
-		_, scrollWrapH = bui.WindowSize(cUI)
-	}
-	c.mu.Unlock()
-
-	streamRevSig := c.streamRevSignal()
-	scrollWrapHSig := c.scrollWrapHeightSignal()
-	dockHSig := c.composerDockHeightSignal()
-	scrollWrap := ui.Column().Key("ai-chat-scroll-wrap").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-	scrollWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		if r.H > 0 {
-			c.mu.Lock()
-			changed := bui.FloatMoved(r.H, c.scrollWrapH, 0.5)
-			c.scrollWrapH = r.H
-			c.mu.Unlock()
-			if changed {
-				bui.PostSignalSet(cUI, scrollWrapHSig, r.H)
-			}
-		}
-	})
-	if !glassShell {
-		drawScrollEdgeMasks(scrollWrap, msgScroll, pal)
-	} else if glassEdges {
-		type aiHeaderEdge struct {
-			scrolled bool
-			h        int
-		}
-		ui.Watch(func() aiHeaderEdge {
-			h := scrollWrapH
-			if b := scrollWrap.Bounds(); b.H > 0 {
-				h = b.H
-			}
-			return aiHeaderEdge{
-				scrolled: msgScroll.Y() > theme.Space2,
-				h:        int(h + 0.5),
-			}
-		}, func(st, _ aiHeaderEdge) {
-			if !scrollWrap.Valid() {
-				return
-			}
-			if st.scrolled && st.h > 0 {
-				h := float32(st.h)
-				fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
-				fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
-				scrollWrap.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-					{Color: style.Transparent, At: 0}, {Color: style.Transparent, At: fadeStart},
-					{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
-				}}})
-			} else {
-				scrollWrap.Mask()
-			}
-		})
-	}
-	scrollWrap.Children(func() {
-		scroll := bui.Scroll(msgScroll).Key("ai-chat-scroll").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-		scroll.OnScroll(func(ev ui.ScrollEvent) bool {
-			bui.NotifyScrollActivity()
-			c.mu.Lock()
-			if ev.DY < 0 {
-				c.scrollToBottom = false
-				c.scrollToBottomForce = false
-			} else if ev.DY > 0 && msgScroll.Y() >= msgScroll.MaxY()-2 {
-				c.scrollToBottom = true
-			}
-			c.mu.Unlock()
-			return false
-		})
-		if convID != 0 {
-			type scrollPos struct{ y, maxY float32 }
-			firstWatch := true
-			ui.Watch(func() scrollPos {
-				return scrollPos{y: msgScroll.Y(), maxY: msgScroll.MaxY()}
-			}, func(cur, _ scrollPos) {
-				if firstWatch {
-					firstWatch = false
-					return
-				}
-				atBottom := cur.y >= cur.maxY-2
-				c.mu.Lock()
-				if c.currentID == convID {
-					if c.scrollToBottomForce {
-						if atBottom {
-							c.scrollToBottomForce = false
-						}
-					} else if c.scrollToBottom && !atBottom && cur.y < c.lastScrollY-2 {
-						c.scrollToBottom = false
-					} else if !c.scrollToBottom && atBottom && cur.y > c.lastScrollY {
-						c.scrollToBottom = true
-					}
-					c.lastScrollY = cur.y
-					c.lastScrollMaxY = cur.maxY
-				}
-				c.mu.Unlock()
-			})
-		}
-
-		scroll.Children(func() {
-			var anchor ui.Element
-			var initScrollBottom bool
-			var initScrollAnim *ui.Animation
-			ui.Dynamic(func() {
-				_ = streamRevSig.Get()
-				ui.Untrack(func() struct{} {
-					wantScroll, anim := c.renderMessageStreamBody(pal, fullscreen, chrome, msgScroll, scrollWrapHSig, dockHSig, &anchor)
-					if wantScroll {
-						if anchor.Valid() {
-							anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-								Align:     style.End,
-								Animation: anim,
-							})
-						} else {
-							initScrollBottom = true
-							initScrollAnim = anim
-						}
-					}
-					return struct{}{}
-				})
-			})
-			anchor = ui.Box().Key("ai-chat-bottom").Style(style.Height(0))
-			if initScrollBottom && anchor.Valid() {
-				anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-					Align:     style.End,
-					Animation: initScrollAnim,
-				})
-			}
-			if convID != 0 {
-				firstMaxY := true
-				ui.Watch(func() float32 {
-					return msgScroll.MaxY()
-				}, func(curMaxY, prevMaxY float32) {
-					if firstMaxY {
-						firstMaxY = false
-						return
-					}
-					if curMaxY <= prevMaxY+0.5 || !anchor.Valid() {
-						return
-					}
-					c.mu.RLock()
-					follow := c.currentID == convID && c.scrollToBottom
-					stCur := c.runStateLocked(convID)
-					isStream := stCur != nil && stCur.streaming
-					c.mu.RUnlock()
-					if !follow {
-						return
-					}
-					var scrollAnim *ui.Animation
-					if isStream {
-						scrollAnim = streamingScrollAnimation()
-					}
-					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-						Align:     style.End,
-						Animation: scrollAnim,
-					})
-				})
-			}
-		})
-	})
-}
-
-func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool, chrome *streamChromeState, msgScroll *ui.ScrollState, scrollWrapHSig *ui.Signal[float32], dockHSig *ui.Signal[float32], anchorPtr *ui.Element) (bool, *ui.Animation) {
-	cUI := ui.Current()
+func (c *Controller) renderMessageStream(cUI *ui.Context, pal theme.Palette, fullscreen bool, chrome *streamChromeState) {
 	glassShell := theme.GlassShellEnabled()
 	glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences())
 	c.mu.Lock()
@@ -719,7 +468,7 @@ func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool,
 	if !fullscreen && c.renderWidth > 0 {
 		panelW = c.renderWidth
 	} else if glassShell && fullscreen {
-		winW, _ := bui.WindowSize(cUI)
+		winW, _ := cUI.Size()
 		panelW = max(winW-2*theme.GlassShellPad, 1)
 	}
 	if c.streamCache.lastWidth != panelW || c.streamCache.lastFullscreen != fullscreen {
@@ -753,6 +502,15 @@ func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool,
 		}
 	}
 	convID := c.currentID
+	if prevConvID != convID {
+		c.messagesScroll = ui.ScrollState{}
+		c.lastScrollY = 0
+		c.lastScrollMaxY = 0
+		c.scrollToBottom = convID != 0
+		c.scrollToBottomForce = convID != 0
+		c.streamCache.lastScrollSigValid = false
+		c.streamCache.lastScrollContentH = 0
+	}
 	lastScrollSig := c.streamCache.lastScrollSig
 	lastScrollSigValid := c.streamCache.lastScrollSigValid
 	lastScrollContentH := c.streamCache.lastScrollContentH
@@ -774,8 +532,11 @@ func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool,
 	if chrome != nil {
 		chrome.lastReplyRevealing = false
 	}
+	// 贴底跟随：在底部时内容增长（发消息、流式输出、步骤追加）一直跟到底部；
+	// 不写 math.MaxFloat32（否则 ScrollIntoView 在 place 夹紧前会把 Y 算成 0 跳到最顶部），
+	// 改用底部零高度锚点的 ScrollIntoView(ScrollEnd) 贴底。
 	if convID != 0 && prevConvID == convID {
-		y, maxY := msgScroll.Y(), msgScroll.MaxY()
+		y, maxY := c.messagesScroll.Y, c.messagesScroll.MaxY
 		atBottom := y >= maxY-2
 		if c.scrollToBottomForce {
 			if atBottom {
@@ -796,13 +557,6 @@ func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool,
 	forceScrollBottom := c.scrollToBottomForce && convID != 0
 	emptyCentered := c.emptyCentered
 	composerDockH := c.composerDockH
-	scrollWrapH := c.scrollWrapH
-	if scrollWrapH <= 0 {
-		scrollWrapH = c.panelBox.H
-	}
-	if scrollWrapH <= 0 {
-		_, scrollWrapH = bui.WindowSize(cUI)
-	}
 	expandedSnap := make(map[string]bool, len(turns))
 	for i := range turns {
 		k := turns[i].key
@@ -810,276 +564,225 @@ func (c *Controller) renderMessageStreamBody(pal theme.Palette, fullscreen bool,
 			expandedSnap[k] = true
 		}
 	}
-	c.activeStreamMounted = false
-	c.activeThinkMounted = false
 	c.mu.Unlock()
 
-	scrollH := scrollWrapH
-	if needScrollBottom && scrollH <= 0 {
-		c.bumpStreamRev()
+	scrollWrap := ui.Column(cUI.Key("ai-chat-scroll-wrap")).FillWidth().Grow(1).MinHeight(0)
+	if !glassShell {
+		drawScrollEdgeMasks(scrollWrap, &c.messagesScroll, pal)
+	} else if h := scrollWrap.LayoutBounds().H; glassEdges && c.messagesScroll.Y > theme.Space2 && h > 0 {
+		// Fade the text itself so it remains readable only below the floating header.
+		fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
+		fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
+		scrollWrap.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+			{Color: ui.Transparent, At: 0}, {Color: ui.Transparent, At: fadeStart},
+			{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
+		}})
 	}
-	overscan := max(scrollH*1.5, 600)
-	skipScrollBottom := false
-	contentH := float32(0)
-	m := chatMetricsFor(fullscreen)
-	basePadBottom := m.padBottom
-	if glassEdges {
-		m.padTop += theme.GlassTitlebarHeight
-		if !emptyCentered {
-			dockH := composerDockH
-			if dockH <= 0 {
-				dockH = 124
-			}
-			m.padBottom += dockH
-		}
-	}
-	if glassShell {
-		m.innerGap = max(m.innerGap, theme.GlassGroupGap)
-	}
-	outerAttrs := []style.Attr{style.Width(style.Fill), style.Gap(0)}
-	if glassEdges && !emptyCentered {
-		padTop, padX, padBase := m.padTop, m.padX, basePadBottom
-		outerAttrs = append(outerAttrs, style.Dynamic(func() style.Attr {
-			dh := dockHSig.Get()
-			if dh <= 0 {
-				dh = 124
-			}
-			return style.Padding(padTop, padX, padBase+dh, padX)
-		}))
-	} else {
-		outerAttrs = append(outerAttrs, style.Padding(m.padTop, m.padX, m.padBottom, m.padX))
-	}
-	if fullscreen {
-		outerAttrs = append(outerAttrs, style.MaxWidth(theme.AIChatColumnMax), style.Margin(0, style.AutoMargin))
-	}
-	outer := ui.Column().Style(outerAttrs...).Selectable()
-	bui.InputEditMenu(outer)
-	outer.Children(func() {
-		if !hasConv || (len(turns) == 0 && !streaming) {
-			padTop, padBase := m.padTop, basePadBottom
-			ui.Dynamic(func() {
-				sh := scrollWrapHSig.Get()
-				if sh <= 0 {
-					sh = scrollH
-				}
-				pb := padBase
-				if glassEdges && !emptyCentered {
-					dh := dockHSig.Get()
-					if dh <= 0 {
-						dh = 124
-					}
-					pb += dh
-				}
-				if pluginMode {
-					c.renderPluginEmptyState(pal, fullscreen, max(sh-padTop-pb, 0))
-				} else {
-					c.renderEmptySuggestions(pal, fullscreen, max(sh-padTop-pb, 0))
-				}
-			})
-			return
-		}
-
-		const virtualizeThreshold = 8
-		contentW := panelW - 2*m.padX
-		if fullscreen {
-			winW, _ := bui.WindowSize(cUI)
-			contentW = min(winW, theme.AIChatColumnMax) - 2*m.padX
-		}
-		turnTop := make([]float32, len(turns))
-		turnPhH := make([]float32, len(turns))
-		curY := m.padTop
-		for ti := range turns {
-			t := &turns[ti]
-			h := turnHeights[t.key]
-			if h <= 0 {
-				h = t.estimateHeight(m, contentW)
-			}
-			turnTop[ti] = curY
-			turnPhH[ti] = h
-			curY += h
-		}
-		contentH = curY
-
-		renderTurnSlice := func(visStart, visEnd int, virtActive bool) {
-			for ti := range turns {
-				t := &turns[ti]
-				isLastTurn := ti == len(turns)-1
-				turnStreaming := streaming && isLastTurn
-
-				h := turnHeights[t.key]
-				canVirtualize := virtActive &&
-					ti < len(turns)-2 &&
-					!turnStreaming &&
-					!t.hasInteractive &&
-					!expandedSnap[t.key] &&
-					(h > 0 || ti < len(turns)-4)
-				if canVirtualize && (ti < visStart || ti > visEnd) {
-					ui.Box().Key("ai-turn-ph-"+t.key).Style(style.Width(style.Fill), style.Height(turnPhH[ti]))
-					continue
-				}
-
-				hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
-				turnPadBottom := m.turnGap
-				if hasCopyRow {
-					turnPadBottom = max(m.turnGap-turnCopyRowHeight, 0)
-				}
-				turnWrap := ui.Column().Key("ai-turn-"+t.key).Style(style.Width(style.Fill), style.Gap(m.innerGap), style.Padding(0, 0, turnPadBottom, 0))
-				turnWrap.Children(func() {
-					if t.hasUser {
-						c.renderUserMessage(pal, m, convID, t.startIdx, t.userText, t.userAttachments, t.userAttachmentsSeparate)
-					}
-
-					if skin := theme.ActiveSkin(); skin != nil && skin.AIIndicator != nil && isLastTurn && (turnStreaming || indicatorGlintProg > 0) {
-						renderSkinAIIndicator(pal, skin.AIIndicator, turnStreaming, indicatorGlintProg)
-					}
-
-					steps := t.steps
-					notes := t.notes
-					if turnStreaming {
-						steps, notes = appendStreamingProcess(steps, notes, partial, partialSteps)
-					}
-					thinkText := ""
-					var thinkSig *ui.Signal[string]
-					if turnStreaming {
-						thinkText = partialThink
-						thinkSig = c.streamThinkSignal()
-						if thinkSig.Peek() != thinkText {
-							bui.PostSignalSet(cUI, thinkSig, thinkText)
-						}
-					}
-					if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
-						if turnStreaming && strings.TrimSpace(partial) == "" && strings.TrimSpace(thinkText) != "" {
-							c.mu.Lock()
-							c.activeThinkMounted = true
-							c.activeThinkConvID = convID
-							c.activeThinkSteps = len(partialSteps)
-							c.mu.Unlock()
-						}
-						if c.renderProcessCard(pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, thinkSig, chrome) {
-							skipScrollBottom = true
-						}
-					}
-
-					if len(t.cards) > 0 {
-						renderCards := func() {
-							for _, card := range t.cards {
-								if card.plan != nil {
-									c.renderPlanCard(pal, m, convID, card.msgIdx, card.plan)
-								}
-								if card.question != nil {
-									c.renderQuestionCard(pal, m, convID, card.msgIdx, card.question)
-								}
-								if card.approval != nil {
-									c.renderApprovalCard(pal, m, convID, card.msgIdx, card.approval)
-								}
-								if card.pluginCard != nil {
-									c.renderPluginCard(pal, m, convID, card.msgIdx, card.pluginCard)
-								}
-							}
-						}
-						if glassShell && len(t.cards) > 1 {
-							ui.Column().Style(style.Width(style.Fill), style.Gap(theme.GlassGroupGap)).Children(renderCards)
-						} else {
-							renderCards()
-						}
-					}
-
-					if !t.hasPendingPlan {
-						var turnCopyText string
-						if hasCopyRow {
-							if len(t.replies) == 1 {
-								turnCopyText = t.replies[0].content
-							} else {
-								parts := make([]string, len(t.replies))
-								for i, rep := range t.replies {
-									parts[i] = rep.content
-								}
-								turnCopyText = strings.Join(parts, "\n\n")
-							}
-						}
-						nextReplyIdx := t.nextReplyIdx
-						for ri, rep := range t.replies {
-							showCopy := hasCopyRow && ri == len(t.replies)-1
-							c.renderAssistantReply(pal, fullscreen, convID, rep.replyIdx, rep.content, showCopy, isLastTurn, turnCopyText, false, chrome)
-							nextReplyIdx = rep.replyIdx + 1
-						}
-						if turnStreaming && strings.TrimSpace(partial) != "" {
-							c.renderAssistantReply(pal, fullscreen, convID, nextReplyIdx, partial, false, isLastTurn, "", true, chrome)
-							c.mu.Lock()
-							c.activeStreamReplyKey = replySigKey{convID: convID, replyIdx: nextReplyIdx}
-							c.activeStreamMounted = true
-							c.mu.Unlock()
-						}
-					}
-
-				})
-				turnKey := t.key
-				turnWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					if r.H > 0 {
-						c.mu.Lock()
-						if c.streamCache != nil && c.streamCache.convID == convID {
-							c.streamCache.turnHeights[turnKey] = r.H
-						}
-						c.mu.Unlock()
-					}
-				})
-			}
-		}
-
-		if len(turns) > virtualizeThreshold && scrollH > 0 {
-			type aiVirtWin struct{ start, end int }
-			ui.DynamicOn(func() aiVirtWin {
-				scrollY := min(msgScroll.Y(), msgScroll.MaxY())
-				if scrollY < 0 {
-					scrollY = 0
-				}
-				visTop := scrollY - overscan
-				visBot := scrollY + scrollH + overscan
-				first, last := len(turns)-1, 0
-				for ti := range turns {
-					yTop := turnTop[ti]
-					yBot := yTop + turnPhH[ti]
-					if yBot >= visTop && yTop <= visBot {
-						if ti < first {
-							first = ti
-						}
-						if ti > last {
-							last = ti
-						}
-					}
-				}
-				if first > last {
-					first, last = 0, len(turns)-1
-				}
-				return aiVirtWin{start: first, end: last}
-			}, func(w aiVirtWin) {
-				renderTurnSlice(w.start, w.end, true)
-			})
-		} else {
-			renderTurnSlice(0, len(turns)-1, false)
-		}
-	})
-	if needScrollBottom && !skipScrollBottom {
-		revealing := chrome != nil && chrome.lastReplyRevealing
-		sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
-		revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
-		if forceScrollBottom || sigChanged || revealHeightChanged {
-			var scrollAnim *ui.Animation
-			if (streaming || revealing) && !forceScrollBottom {
-				scrollAnim = streamingScrollAnimation()
+	scrollWrap.Children(func() {
+		scroll := bui.Scroll(cUI.Key("ai-chat-scroll"), &c.messagesScroll).FillWidth().Grow(1).MinHeight(0)
+		bui.Probe(scroll, "ai-chat-scroll")
+		scroll.ObserveInput(func(ev ui.InputEvent) {
+			if ev.Kind != ui.InputScroll {
+				return
 			}
 			c.mu.Lock()
-			if c.streamCache != nil && c.streamCache.convID == convID {
-				c.streamCache.lastScrollSig = scrollSig
-				c.streamCache.lastScrollSigValid = true
-				c.streamCache.lastScrollContentH = contentH
+			if ev.DY < 0 {
+				c.scrollToBottom = false
+				c.scrollToBottomForce = false
+			} else if ev.DY > 0 && c.messagesScroll.Y >= c.messagesScroll.MaxY-2 {
+				c.scrollToBottom = true
 			}
 			c.mu.Unlock()
-			_ = anchorPtr
-			return true, scrollAnim
+		})
+		scrollH := scroll.Bounds().H
+		if needScrollBottom && scrollH <= 0 {
+			c.requestRedraw()
 		}
-	}
-	return false, nil
+		scrollY := min(c.messagesScroll.Y, c.messagesScroll.MaxY)
+		overscan := max(scrollH*1.5, 600)
+		visTop := scrollY - overscan
+		visBot := scrollY + scrollH + overscan
+
+		scroll.Children(func() {
+			skipScrollBottom := false
+			contentH := float32(0)
+			m := chatMetricsFor(fullscreen)
+			if glassEdges {
+				m.padTop += theme.GlassTitlebarHeight
+				if !emptyCentered {
+					dockH := composerDockH
+					if dockH <= 0 {
+						dockH = 124
+					}
+					m.padBottom += dockH
+				}
+			}
+			if glassShell {
+				m.innerGap = max(m.innerGap, theme.GlassGroupGap)
+			}
+			outer := ui.Column(cUI).FillWidth().Padding(m.padTop, m.padX, m.padBottom, m.padX).Gap(0).Selectable()
+			bui.InputEditMenu(outer)
+			if fullscreen {
+				outer.MaxWidth(theme.AIChatColumnMax).Margin(0, ui.Auto)
+			}
+			outer.Children(func() {
+				if !hasConv || (len(turns) == 0 && !streaming) {
+					if pluginMode {
+						c.renderPluginEmptyState(cUI, pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
+					} else {
+						c.renderEmptySuggestions(cUI, pal, fullscreen, max(scrollH-m.padTop-m.padBottom, 0))
+					}
+					return
+				}
+
+				const virtualizeThreshold = 8
+				contentW := panelW - 2*m.padX
+				if fullscreen {
+					winW, _ := cUI.Size()
+					contentW = min(winW, theme.AIChatColumnMax) - 2*m.padX
+				}
+				curY := m.padTop
+				for ti := range turns {
+					t := &turns[ti]
+					isLastTurn := ti == len(turns)-1
+					turnStreaming := streaming && isLastTurn
+
+					h := turnHeights[t.key]
+					canVirtualize := len(turns) > virtualizeThreshold &&
+						scrollH > 0 &&
+						ti < len(turns)-2 &&
+						!turnStreaming &&
+						!t.hasInteractive &&
+						!expandedSnap[t.key] &&
+						(h > 0 || (scrollY > overscan && ti < len(turns)-4))
+					if canVirtualize {
+						phH := h
+						if phH <= 0 {
+							phH = t.estimateHeight(m, contentW)
+						}
+						yBottom := curY + phH
+						if yBottom < visTop || curY > visBot {
+							ui.Box(cUI.Key("ai-turn-ph-" + t.key)).FillWidth().Height(phH)
+							curY = yBottom
+							continue
+						}
+					}
+
+					hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
+					turnPadBottom := m.turnGap
+					if hasCopyRow {
+						turnPadBottom = max(m.turnGap-turnCopyRowHeight, 0)
+					}
+					turnWrap := ui.Column(cUI.Key("ai-turn-"+t.key)).FillWidth().Gap(m.innerGap).Padding(0, 0, turnPadBottom, 0)
+					turnWrap.Children(func() {
+						if t.hasUser {
+							c.renderUserMessage(cUI, pal, m, convID, t.startIdx, t.userText, t.userAttachments, t.userAttachmentsSeparate)
+						}
+
+						if skin := theme.ActiveSkin(); skin != nil && skin.AIIndicator != nil && isLastTurn && (turnStreaming || indicatorGlintProg > 0) {
+							renderSkinAIIndicator(cUI, pal, skin.AIIndicator, turnStreaming, indicatorGlintProg)
+						}
+
+						steps := t.steps
+						notes := t.notes
+						if turnStreaming {
+							steps, notes = appendStreamingProcess(steps, notes, partial, partialSteps)
+						}
+						thinkText := ""
+						if turnStreaming {
+							thinkText = partialThink
+						}
+						if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
+							if c.renderProcessCard(cUI, pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, chrome) {
+								skipScrollBottom = true
+							}
+						}
+
+						if len(t.cards) > 0 {
+							renderCards := func() {
+								for _, card := range t.cards {
+									if card.plan != nil {
+										c.renderPlanCard(cUI, pal, m, convID, card.msgIdx, card.plan)
+									}
+									if card.question != nil {
+										c.renderQuestionCard(cUI, pal, m, convID, card.msgIdx, card.question)
+									}
+									if card.approval != nil {
+										c.renderApprovalCard(cUI, pal, m, convID, card.msgIdx, card.approval)
+									}
+									if card.pluginCard != nil {
+										c.renderPluginCard(cUI, pal, m, convID, card.msgIdx, card.pluginCard)
+									}
+								}
+							}
+							if glassShell && len(t.cards) > 1 {
+								ui.Column(cUI).FillWidth().Gap(theme.GlassGroupGap).Children(renderCards)
+							} else {
+								renderCards()
+							}
+						}
+
+						if !t.hasPendingPlan {
+							var turnCopyText string
+							if hasCopyRow {
+								if len(t.replies) == 1 {
+									turnCopyText = t.replies[0].content
+								} else {
+									parts := make([]string, len(t.replies))
+									for i, rep := range t.replies {
+										parts[i] = rep.content
+									}
+									turnCopyText = strings.Join(parts, "\n\n")
+								}
+							}
+							nextReplyIdx := t.nextReplyIdx
+							for ri, rep := range t.replies {
+								showCopy := hasCopyRow && ri == len(t.replies)-1
+								c.renderAssistantReply(cUI, pal, fullscreen, convID, rep.replyIdx, rep.content, showCopy, isLastTurn, turnCopyText, false, chrome)
+								nextReplyIdx = rep.replyIdx + 1
+							}
+							if turnStreaming && strings.TrimSpace(partial) != "" {
+								c.renderAssistantReply(cUI, pal, fullscreen, convID, nextReplyIdx, partial, false, isLastTurn, "", true, chrome)
+							}
+						}
+
+					})
+					if b := turnWrap.Bounds(); b.H > 0 {
+						turnHeights[t.key] = b.H
+						curY += b.H
+					} else if h > 0 {
+						curY += h
+					} else {
+						curY += t.estimateHeight(m, contentW)
+					}
+				}
+				contentH = curY
+			})
+			anchor := ui.Box(cUI.Key("ai-chat-bottom")).Height(0)
+			if needScrollBottom && !skipScrollBottom {
+				revealing := chrome != nil && chrome.lastReplyRevealing
+				sigChanged := !lastScrollSigValid || lastScrollSig != scrollSig
+				revealHeightChanged := revealing && (contentH > lastScrollContentH+0.5 || contentH < lastScrollContentH-0.5)
+				if forceScrollBottom || sigChanged || revealHeightChanged {
+					var scrollAnim *ui.Animation
+					if (streaming || revealing) && !forceScrollBottom {
+						scrollAnim = streamingScrollAnimation()
+					}
+					anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
+						Block:     ui.ScrollEnd,
+						Animation: scrollAnim,
+					})
+					c.mu.Lock()
+					if c.streamCache != nil && c.streamCache.convID == convID {
+						c.streamCache.lastScrollSig = scrollSig
+						c.streamCache.lastScrollSigValid = true
+						c.streamCache.lastScrollContentH = contentH
+					}
+					c.mu.Unlock()
+				}
+			}
+		})
+	})
 }
 
 func appendStreamingProcess(baseSteps []model.ProcessStep, baseNotes []string, partial string, partialSteps []model.ProcessStep) ([]model.ProcessStep, []string) {
@@ -1116,114 +819,100 @@ func streamingLiveStep(partial string, haveSteps bool) (model.ProcessStep, bool)
 	return st, true
 }
 
-func (c *Controller) renderUserMessage(pal theme.Palette, m chatMetrics, convID uint64, idx int, text string, atts []model.Attachment, separate bool) {
-	cUI := ui.Current()
+func (c *Controller) renderUserMessage(cUI *ui.Context, pal theme.Palette, m chatMetrics, convID uint64, idx int, text string, atts []model.Attachment, separate bool) {
 	ais := pal.AISurface()
 	cleanText := displayUserMessageText(text, atts, separate)
 	hasText := strings.TrimSpace(cleanText) != ""
-	ui.Row().Key(fmt.Sprintf("user-row-%d-%d", convID, idx)).Style(style.Width(style.Fill), style.Justify(style.End), bui.CascadeItemTransition(idx, true)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(theme.Space6)).Children(func() {
+	ui.Row(cUI.Key(fmt.Sprintf("user-row-%d-%d", convID, idx))).FillWidth().Justify(ui.End).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(idx, true))).Children(func() {
+		ui.Column(cUI).FillWidth().AlignItems(ui.End).Gap(theme.Space6).Children(func() {
 			if len(atts) > 0 {
-				c.renderUserMessageAttachments(pal, convID, idx, atts, !hasText)
+				c.renderUserMessageAttachments(cUI, pal, convID, idx, atts, !hasText)
 			}
 			if hasText || len(atts) == 0 {
-				bubbleAttrs := []style.Attr{style.MaxWidth(style.Percent(theme.AIChatBubbleMaxPct)), style.Padding(theme.Space8, theme.Space12)}
-				if !theme.GlassShellEnabled() {
-					bubbleAttrs = append(bubbleAttrs, style.Radius(theme.RadiusXL), style.Background(ais.UserBubbleBG))
-				}
-				bubble := ui.Box().Style(bubbleAttrs...)
+				bubble := ui.Box(cUI).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12)
 				if theme.GlassShellEnabled() {
 					bui.GlassUserBubbleSurface(bubble)
 					if theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
-						bubble.Style(style.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar)))
+						bubble.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar))
 					}
+				} else {
+					bubble.Radius(theme.RadiusXL).Background(ais.UserBubbleBG)
 				}
+				bui.Probe(bubble, "ai-user-message")
 				bubble.Children(func() {
 					lineHeight := float32(20.0 / 14.0)
 					if theme.GlassShellEnabled() {
 						lineHeight = m.lineHeight()
 					}
-					ui.Text(cleanText).Style(style.FontSize(m.font), style.LineHeight(lineHeight), style.TextColor(pal.Text))
+					ui.Text(cUI, cleanText).FontSize(m.font).LineHeight(lineHeight).TextColor(pal.Text)
 				})
 			}
 		})
 	})
 }
 
-func (c *Controller) renderAssistantReply(pal theme.Palette, fullscreen bool, convID uint64, replyIdx int, text string, copyable bool, alwaysShowCopy bool, copyText string, isStreaming bool, chrome *streamChromeState) {
-	cUI := ui.Current()
+func (c *Controller) renderAssistantReply(cUI *ui.Context, pal theme.Palette, fullscreen bool, convID uint64, replyIdx int, text string, copyable bool, alwaysShowCopy bool, copyText string, isStreaming bool, chrome *streamChromeState) {
 	boxKey := fmt.Sprintf("reply-%d-%d", convID, replyIdx)
-	wrapAttrs := []style.Attr{style.Width(style.Fill), style.Gap(4)}
+	wrap := ui.Column(cUI.Key(boxKey)).FillWidth().Gap(4)
 	if !isStreaming {
-		wrapAttrs = append(wrapAttrs, bui.CascadeItemTransition(replyIdx, false))
+		wrap.Transition(probeSafeTransition(bui.CascadeItemTransition(replyIdx, false)))
 	}
-	wrap := ui.Column().Key(boxKey).Style(wrapAttrs...)
+	hoveredWrap := wrap.Hovered()
 	focusedWrap := wrap.FocusWithin()
-	mdOpts := c.markdownOptions(pal, fullscreen, convID, replyIdx, chrome)
-	entry := c.ensureReplySignals(cUI, convID, replyIdx, text, !isStreaming)
+	mdOpts := c.markdownOptions(pal, fullscreen, chrome)
 
 	wrap.Children(func() {
-		msgBox := ui.Box().Key(boxKey + "-md").Style(style.Width(style.Fill))
-		var mdEl *markdown.ViewElement
+		msgBox := ui.Box(cUI.Key(boxKey + "-md")).FillWidth()
+		bui.Probe(msgBox, "ai-assistant-message")
+		var mdEl ui.Element
 		msgBox.Children(func() {
 			if isStreaming {
-				mdEl = markdown.Stream(entry.textSig, entry.doneSig, mdOpts)
+				mdEl = markdown.Stream(cUI, text, mdOpts)
 			} else {
-				mdEl = markdown.View(entry.textSig, mdOpts)
+				mdEl = markdown.View(cUI, text, mdOpts)
 			}
 		})
-		mdRevealed := mdEl == nil || mdEl.Revealed().Peek()
-		if chrome != nil && !streamInstantSettle() && !mdRevealed {
+		if chrome != nil && !streamInstantSettle() && !markdown.Revealed(mdEl) {
 			chrome.lastReplyRevealing = true
 		}
 		if copyable {
-			renderCopyRow := func(revealed bool) {
-				revealTarget := float32(0)
-				if revealed {
-					revealTarget = 1
-				}
-				revealAlpha := bui.RevealTo(wrap, "ai-msg-copy-reveal", revealTarget)
-				copyID := fmt.Sprintf("ai-msg-copy-%d", replyIdx)
-				ui.Row().Style(style.Width(style.Fill), style.Height(22), style.Justify(style.Start), style.Align(style.Center)).Children(func() {
-					copyBtn := bui.IconButton(icons.Copy, bui.IconButtonOptions{
-						ID:       copyID,
-						Label:    theme.Tr("复制回复", "Copy reply"),
-						Tooltip:  theme.Tr("复制", "Copy"),
-						Size:     22,
-						IconSize: 14,
-						Disabled: !revealed,
-					})
-					op := float32(0)
-					if revealed {
-						if alwaysShowCopy || focusedWrap {
-							op = 1
-						} else {
-							op = 0.72
-						}
-						op *= revealAlpha
-					}
-					copyBtn.Style(ui.LiveOpacity(op), style.Hover(style.Opacity(1)))
-					if revealed {
-						copyBtn.OnClick(func() {
-							c.mu.Lock()
-							c.cancelPendingClipboardLocked()
-							c.mu.Unlock()
-							cUI.WriteClipboard(copyText)
-						})
-					}
+			revealed := streamInstantSettle() || markdown.Revealed(mdEl)
+			revealTarget := float32(0)
+			if revealed {
+				revealTarget = 1
+			}
+			revealAlpha := bui.RevealTo(wrap, "ai-msg-copy-reveal", revealTarget)
+			copyID := fmt.Sprintf("ai-msg-copy-%d", replyIdx)
+			ui.Row(cUI).FillWidth().Height(22).Justify(ui.Start).AlignItems(ui.Center).Children(func() {
+				copyBtn := bui.IconButton(cUI, icons.Copy, bui.IconButtonOptions{
+					ID:       copyID,
+					Label:    theme.Tr("复制回复", "Copy reply"),
+					Tooltip:  theme.Tr("复制", "Copy"),
+					Size:     22,
+					IconSize: 14,
+					Disabled: !revealed,
 				})
-			}
-			if mdEl != nil && !streamInstantSettle() {
-				revReader := mdEl.Revealed()
-				ui.DynamicOn(revReader.Get, renderCopyRow)
-			} else {
-				renderCopyRow(true)
-			}
+				op := float32(0)
+				if revealed {
+					if alwaysShowCopy || hoveredWrap || focusedWrap || copyBtn.Hovered() {
+						op = 1
+					}
+					op *= revealAlpha
+				}
+				copyBtn.Opacity(op)
+				if revealed && copyBtn.Clicked() {
+					c.mu.Lock()
+					c.cancelPendingClipboardLocked()
+					c.mu.Unlock()
+					cUI.WriteClipboard(copyText)
+				}
+			})
 		}
 	})
 }
 
-func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, convID uint64, replyIdx int, chrome *streamChromeState) *markdown.Options {
+func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, chrome *streamChromeState) *markdown.Options {
 	key := mdPaletteKey{
 		paper:         pal.Paper,
 		text:          pal.Text,
@@ -1242,8 +931,8 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, convID 
 		c.mdOpts.Reveal = aiMarkdownReveal()
 		c.mdOpts.Theme = aiMarkdownTheme(pal, m, chrome)
 	}
-	if c.mdOpts.LoadImage == nil {
-		c.mdOpts.LoadImage = c.loadMarkdownImage
+	c.mdOpts.CodeBlock = func(cUI *ui.Context, b *markdown.CodeBlockView) {
+		c.renderAICodeBlock(cUI, b, chrome)
 	}
 	if c.mdOpts.OnLink == nil {
 		c.mdOpts.OnLink = func(url string) {
@@ -1257,16 +946,7 @@ func (c *Controller) markdownOptions(pal theme.Palette, fullscreen bool, convID 
 			}
 		}
 	}
-	return &markdown.Options{
-		Theme:          c.mdOpts.Theme,
-		Reveal:         c.mdOpts.Reveal,
-		ShareSelection: c.mdOpts.ShareSelection,
-		OnLink:         c.mdOpts.OnLink,
-		LoadImage:      c.mdOpts.LoadImage,
-		CodeBlock: func(b *markdown.CodeBlockView) {
-			c.renderAICodeBlock(b, convID, replyIdx, chrome)
-		},
-	}
+	return &c.mdOpts
 }
 
 func collectTurnProcess(turn []model.ChatMessage, streaming bool, partial string, partialSteps []model.ProcessStep) ([]model.ProcessStep, []string) {
@@ -1618,8 +1298,7 @@ func collectTurnSources(turn []model.ChatMessage) []model.SourceNote {
 	return out
 }
 
-func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, thinkSig *ui.Signal[string], chrome *streamChromeState) bool {
-	cUI := ui.Current()
+func (c *Controller) renderProcessCard(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, steps []model.ProcessStep, notes []string, streaming bool, partial string, partialThink string, chrome *streamChromeState) bool {
 	c.mu.RLock()
 	expanded := c.expandedProcess[turnKey]
 	c.mu.RUnlock()
@@ -1654,43 +1333,49 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 	}
 	liveExpanded := processLive && expanded && finishedCount > 0
 
-	card := ui.Column().Key("ai-process-card-"+turnKey).Style(style.Width(style.Fill), style.Gap(theme.Space2), bui.CascadeItemTransition(0, false))
+	card := ui.Column(cUI.Key("ai-process-card-" + turnKey)).FillWidth().Gap(theme.Space2).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(0, false)))
+	bui.Probe(card, "ai-process-card")
 	bui.RevealOnExpand(card, expanded)
 
 	card.Children(func() {
 		if processLive {
 			if liveExpanded {
-				if c.renderProcessTrailButton(pal, turnKey, finishedCount, true) {
+				if c.renderProcessTrailButton(cUI, pal, turnKey, finishedCount, true) {
 					localScroll = true
 				}
 			} else if activelyThinking {
 				if finishedCount > 0 {
-					ui.Column().Key("ai-process-live-think-group-"+turnKey).Style(style.Width(style.Fill), style.Gap(0)).Children(func() {
-						renderThinkingLive(pal, turnKey, liveThinkPreview, thinkSig, thinkSecs)
-						trailRail := ui.Column().Key("ai-process-trail-rail-"+turnKey).
-							Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space6), style.BorderColor(pal.Hairline), style.Padding(theme.Space2, 0, theme.Space2, theme.Space8), style.BorderWidth(0, 0, 0, 1.5))
+					ui.Column(cUI.Key("ai-process-live-think-group-" + turnKey)).FillWidth().Gap(0).Children(func() {
+						renderThinkingLive(cUI, pal, turnKey, liveThinkPreview, thinkSecs)
+						trailRail := ui.Column(cUI.Key("ai-process-trail-rail-"+turnKey)).
+							AlignSelf(ui.Stretch).MinWidth(0).
+							Margin(0, 0, 0, theme.Space6).
+							BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+							Padding(theme.Space2, 0, theme.Space2, theme.Space8)
 						trailRail.Children(func() {
-							if c.renderProcessTrailButton(pal, turnKey, finishedCount, false) {
+							if c.renderProcessTrailButton(cUI, pal, turnKey, finishedCount, false) {
 								localScroll = true
 							}
 						})
 					})
 				} else {
-					renderThinkingLive(pal, turnKey, liveThinkPreview, thinkSig, thinkSecs)
+					renderThinkingLive(cUI, pal, turnKey, liveThinkPreview, thinkSecs)
 				}
-			} else if c.renderProcessLive(pal, turnKey, steps, false) {
+			} else if c.renderProcessLive(cUI, pal, turnKey, steps, false) {
 				localScroll = true
 			}
 		} else {
-			toggleBtn := ui.ButtonBase().Key("ai-process-toggle-"+turnKey).
-				Style(
-					style.AlignSelf(style.Start), style.MaxWidth(style.Percent(100)), style.MinHeight(theme.HeightCompact),
-					style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space6), style.Align(style.Center),
-					style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
-					style.Hover(style.Background(pal.Hover)),
-					style.Pressed(style.Background(pal.Hover)),
-				).Label(headline)
-			bui.AnimateSurfaceColors(toggleBtn, style.Transparent, style.Transparent, true)
+			toggleBtn := ui.ButtonBase(cUI.Key("ai-process-toggle-"+turnKey)).
+				AlignSelf(ui.Start).MaxWidthPercent(100).MinHeight(theme.HeightCompact).
+				PaddingX(theme.Space6).Gap(theme.Space6).
+				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(headline)
+			active := toggleBtn.Hovered() || toggleBtn.Pressed()
+			bg := ui.Transparent
+			if active {
+				bg = pal.Hover
+			}
+			bui.AnimateSurfaceColors(toggleBtn, bg, ui.Transparent, true)
 			if !expanded && len(toolTags) > 0 {
 				chips := make([]string, 0, len(toolTags))
 				for _, tg := range toolTags {
@@ -1703,7 +1388,7 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 					}
 				}
 				if len(chips) > 0 {
-					bui.RichTooltip(toggleBtn, bui.TooltipSpec{
+					bui.RichTooltip(cUI, toggleBtn, bui.TooltipSpec{
 						Placement: bui.TooltipAbove,
 						Rows: []bui.TooltipRow{
 							{Trigger: headline},
@@ -1712,25 +1397,37 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 					})
 				}
 			}
+			bui.Probe(toggleBtn, "ai-process-toggle")
 			toggleBtn.Children(func() {
 				leadGlyph := icons.ToolThinkDot
 				leadCol := pal.TextSecondary
 				if outcome == "failed" {
 					leadGlyph = icons.Close
 					leadCol = pal.Danger
+				} else if active {
+					leadCol = pal.Text
 				}
-				icons.DrawStroke(leadGlyph, theme.IconInline, leadCol)
+				icons.DrawStroke(cUI, leadGlyph, theme.IconInline, leadCol)
 
-				ui.Text(headline).Key("ai-process-headline-"+turnKey).
-					Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+				textCol := pal.TextSecondary
+				if active {
+					textCol = pal.Text
+				}
+				ui.Text(cUI.Key("ai-process-headline-"+turnKey), headline).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(textCol).
+					Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
 
 				chev := icons.ChevronRight
 				if expanded {
 					chev = icons.ChevronDown
 				}
-				icons.DrawStroke(chev, theme.IconMicro, pal.Placeholder)
+				chevCol := pal.Placeholder
+				if active {
+					chevCol = pal.TextSecondary
+				}
+				icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
 			})
-			toggleBtn.OnClick(func() {
+			if toggleBtn.Clicked() {
 				c.mu.Lock()
 				next := !c.expandedProcess[turnKey]
 				c.expandedProcess[turnKey] = next
@@ -1739,14 +1436,21 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 					c.scrollToBottomForce = false
 				}
 				c.mu.Unlock()
-				c.bumpStreamRev()
-			})
+				if next {
+					localScroll = true
+				}
+			}
 		}
 
 		showStepsRail := (!processLive && expanded) || liveExpanded
 		if showStepsRail {
-			stepsWrap := ui.Column().Key("ai-process-steps-"+turnKey).
-				Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space12), style.BorderColor(pal.Hairline), style.Padding(theme.Space4, 0, theme.Space4, theme.Space8), style.Gap(theme.Space4), style.BorderWidth(0, 0, 0, 1.5))
+			stepsWrap := ui.Column(cUI.Key("ai-process-steps-"+turnKey)).
+				AlignSelf(ui.Stretch).MinWidth(0).
+				Margin(0, 0, 0, theme.Space12).
+				BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+				Padding(theme.Space4, 0, theme.Space4, theme.Space8).
+				Gap(theme.Space4)
+			bui.Probe(stepsWrap, "ai-process-steps")
 			stepsWrap.Children(func() {
 				listLen := len(steps)
 				if processLive {
@@ -1767,34 +1471,36 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 				for i := 0; i < listLen; i++ {
 					st := steps[i]
 					if st.Kind == model.ToolKindThink {
-						c.renderProcessThinkBlock(pal, turnKey, i, st)
+						renderProcessThinkBlock(cUI, pal, turnKey, i, st)
 						continue
 					}
 					curToolIdx := toolIdx
 					toolIdx++
 					inferredFail := outcome == "failed" && !hasIncompleteTool && i == lastToolStepIdx
-					if c.renderProcessToolRow(pal, turnKey, outcome, inferredFail, i, curToolIdx, st) {
+					if c.renderProcessToolRow(cUI, pal, turnKey, outcome, inferredFail, i, curToolIdx, st) {
 						localScroll = true
 					}
 				}
 
 				if liveExpanded {
 					if activelyThinking {
-						renderThinkingLiveInner(pal, turnKey, liveThinkPreview, thinkSig, thinkSecs, true)
+						renderThinkingLiveInner(cUI, pal, turnKey, liveThinkPreview, thinkSecs, true)
 					} else if len(steps) > 0 {
 						liveIdx := len(steps) - 1
-						renderProcessLiveRow(pal, turnKey, liveIdx, steps[liveIdx], true)
+						renderProcessLiveRow(cUI, pal, turnKey, liveIdx, steps[liveIdx], true)
 					}
 				}
 
 				if len(notes) > 0 {
-					renderProcessNotesRow(pal, turnKey, notes)
+					renderProcessNotesRow(cUI, pal, turnKey, notes)
 				}
 			})
 		}
 	})
 	return localScroll
 }
+
+type thinkFullExpandKey struct{}
 
 func thinkParagraphs(raw string) []string {
 	raw = strings.ReplaceAll(raw, "\r\n", "\n")
@@ -1837,7 +1543,7 @@ func truncateThinkPreview(paras []string, maxLines, maxRunes int) string {
 	return joined
 }
 
-func (c *Controller) renderProcessThinkBlock(pal theme.Palette, turnKey string, idx int, st model.ProcessStep) {
+func renderProcessThinkBlock(cUI *ui.Context, pal theme.Palette, turnKey string, idx int, st model.ProcessStep) {
 	paras := thinkParagraphs(st.Detail)
 	title := strings.TrimSpace(st.Title)
 	showTitle := title != "" && (!isGenericThinkTitle(title) || len(paras) == 0)
@@ -1845,55 +1551,54 @@ func (c *Controller) renderProcessThinkBlock(pal theme.Palette, turnKey string, 
 		return
 	}
 
-	thinkKey := fmt.Sprintf("ai-process-think-%s-%d", turnKey, idx)
-	thinkBox := ui.Column().Key(thinkKey).
-		Style(style.Width(style.Fill), style.Padding(theme.Space2, theme.Space6), style.Gap(theme.Space4))
-	c.mu.RLock()
-	fullExpanded := c.thinkFullExpand[thinkKey]
-	c.mu.RUnlock()
+	thinkBox := ui.Column(cUI.Key(fmt.Sprintf("ai-process-think-%s-%d", turnKey, idx))).
+		FillWidth().Padding(theme.Space2, theme.Space6).Gap(theme.Space4)
+	fullPtr := ui.Local(thinkBox, thinkFullExpandKey{}, func() bool { return false })
 
 	thinkBox.Children(func() {
 		if showTitle {
-			ui.Text(title).
-				Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-					theme.WeightControl)), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
+			ui.Text(cUI, title).
+				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).FillWidth()
 		}
 		if len(paras) > 0 {
 			fullText := strings.Join(paras, "\n")
 			collapsible := len(paras) > 4 || utf8.RuneCountInString(fullText) > 220
 			displayText := fullText
-			if collapsible && !fullExpanded {
+			if collapsible && !*fullPtr {
 				displayText = truncateThinkPreview(paras, 3, 180)
 			}
-			ui.Text(displayText).
-				Style(style.FontSize(theme.FontSmall), style.LineHeight(1.55), style.TextColor(pal.TextSecondary.Alpha(0.84)), style.Width(style.Fill))
+			ui.Text(cUI, displayText).
+				FontSize(theme.FontSmall).LineHeight(1.55).
+				TextColor(pal.TextSecondary.Alpha(0.84)).FillWidth()
 
 			if collapsible {
 				moreLabel := theme.Tr("展开完整思考", "Show full thinking")
-				if fullExpanded {
+				if *fullPtr {
 					moreLabel = theme.Tr("收起", "Collapse")
 				}
-				moreBtn := ui.ButtonBase().Key(fmt.Sprintf("ai-process-think-more-%s-%d", turnKey, idx)).
-					Style(style.AlignSelf(style.Start), style.MinHeight(theme.HeightMicro), style.Padding(0, theme.Space4, 0, 0), style.Align(style.Center), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer)).Label(moreLabel)
+				moreBtn := ui.ButtonBase(cUI.Key(fmt.Sprintf("ai-process-think-more-%s-%d", turnKey, idx))).
+					AlignSelf(ui.Start).MinHeight(theme.HeightMicro).
+					Padding(0, theme.Space4, 0, 0).AlignItems(ui.Center).
+					Radius(theme.RadiusXS).Cursor(ui.CursorPointer).Label(moreLabel)
+				moreCol := pal.Placeholder
+				if moreBtn.Hovered() || moreBtn.Pressed() {
+					moreCol = pal.Text
+				}
 				moreBtn.Children(func() {
-					ui.Text(moreLabel).
-						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder), style.Hover(style.TextColor(pal.Text)), style.SingleLine(true), style.NoShrink(true))
+					ui.Text(cUI, moreLabel).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(moreCol).SingleLine().Shrink(0)
 				})
-				moreBtn.OnClick(func() {
-					c.mu.Lock()
-					if c.thinkFullExpand == nil {
-						c.thinkFullExpand = make(map[string]bool)
-					}
-					c.thinkFullExpand[thinkKey] = !fullExpanded
-					c.mu.Unlock()
-					c.bumpStreamRev()
-				})
+				if moreBtn.Clicked() {
+					*fullPtr = !*fullPtr
+				}
 			}
 		}
 	})
 }
 
-func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep) bool {
+func (c *Controller) renderProcessToolRow(cUI *ui.Context, pal theme.Palette, turnKey string, outcome string, inferredFail bool, stepIdx int, curToolIdx int, st model.ProcessStep) bool {
 	localScroll := false
 	// 按步骤 ID 记展开状态：流式中新步骤插在实时行之前，按下标会串位。
 	stepKey := fmt.Sprintf("%s#%d", turnKey, stepIdx)
@@ -1908,31 +1613,33 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 	stepStopped := outcome == "stopped" && !st.Done
 
 	chipID := fmt.Sprintf("ai-process-tool-chip-%d", curToolIdx)
-	rowAttrs := []style.Attr{
-		style.Width(style.Fill), style.MinHeight(theme.HeightCompact), style.Padding(0, theme.Space6, 0, theme.Space6),
-		style.Gap(theme.Space8), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
-		bui.CascadeItemTransition(stepIdx, false),
-		style.Hover(style.Background(pal.Hover)),
-		style.Pressed(style.Background(pal.Selected)),
-	}
-	row := ui.ButtonBase().Key(chipID + "-" + turnKey).Style(rowAttrs...).Label(st.Title)
-	bg := style.Transparent
-	if detailOpen {
+	row := ui.ButtonBase(cUI.Key(chipID + "-" + turnKey)).
+		FillWidth().MinHeight(theme.HeightCompact).PaddingX(theme.Space6).Gap(theme.Space8).
+		AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(st.Title).
+		Transition(probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)))
+	hovered := row.Hovered()
+	pressed := row.Pressed()
+	active := hovered || pressed || detailOpen
+	bg := ui.Transparent
+	if pressed {
+		bg = pal.Selected
+	} else if hovered || detailOpen {
 		bg = pal.Hover
 	}
-	bui.AnimateSurfaceColors(row, bg, style.Transparent, true)
+	bui.AnimateSurfaceColors(row, bg, ui.Transparent, true)
+	bui.Probe(row, chipID)
 
 	row.Children(func() {
 		iconCol := pal.TextSecondary
 		if stepFailed {
 			iconCol = pal.Danger
-		} else if detailOpen {
+		} else if active {
 			iconCol = pal.Text
 		}
 		if st.ID == "streaming" && !st.Done {
-			bui.ThinkOrbitLoader(theme.IconInline, iconCol)
+			bui.ThinkOrbitLoader(cUI, theme.IconInline, iconCol)
 		} else {
-			icons.DrawStroke(processStepIcon(st), theme.IconInline, iconCol)
+			icons.DrawStroke(cUI, processStepIcon(st), theme.IconInline, iconCol)
 		}
 
 		// The streaming row's detail is already plain (latestStreamLine);
@@ -1947,23 +1654,19 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 			titleCol = pal.Danger
 		}
 		if live := st.ID == "streaming" && !st.Done; live && detail != "" {
-			ui.Text(detail).
-				Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+			ui.Text(cUI, detail).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 		} else {
-			titleAttrs := []style.Attr{
-				style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody),
-				style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(titleCol),
-				style.SingleLine(true),
-			}
+			stepTitle := ui.Text(cUI, st.Title).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightControl).TextColor(titleCol).SingleLine().Shrink(0)
 			if detail == "" {
-				titleAttrs = append(titleAttrs, style.Grow(1), style.MinWidth(0), style.Ellipsis("…"))
+				stepTitle.Grow(1).MinWidth(0).Ellipsis("…")
 			} else {
-				titleAttrs = append(titleAttrs, style.NoShrink(true))
-			}
-			ui.Text(st.Title).Style(titleAttrs...)
-			if detail != "" {
-				ui.Text(detail).
-					Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+				ui.Text(cUI, detail).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 			}
 		}
 
@@ -1972,12 +1675,12 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 			chev = icons.ChevronDown
 		}
 		chevCol := pal.Placeholder
-		if detailOpen {
+		if active {
 			chevCol = pal.TextSecondary
 		}
-		icons.DrawStroke(chev, theme.IconMicro, chevCol)
+		icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
 	})
-	row.OnClick(func() {
+	if row.Clicked() {
 		c.mu.Lock()
 		next := !c.expandedStepDetails[stepKey]
 		c.expandedStepDetails[stepKey] = next
@@ -1986,17 +1689,27 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 			c.scrollToBottomForce = false
 		}
 		c.mu.Unlock()
-		c.bumpStreamRev()
-	})
-
-	c.mu.Lock()
-	if c.stepDetailReveal == nil {
-		c.stepDetailReveal = make(map[string]bool)
+		if next {
+			localScroll = true
+		}
 	}
-	prevOpen, seen := c.stepDetailReveal[stepKey]
-	c.stepDetailReveal[stepKey] = detailOpen
-	c.mu.Unlock()
-	justOpenedDetail := seen && detailOpen && !prevOpen
+
+	type stepDetailRevealKey struct{}
+	type stepDetailRevealState struct {
+		initialized bool
+		open        bool
+	}
+	detRev := ui.Local(row, stepDetailRevealKey{}, func() stepDetailRevealState {
+		return stepDetailRevealState{}
+	})
+	justOpenedDetail := false
+	if !detRev.initialized {
+		detRev.initialized = true
+		detRev.open = detailOpen
+	} else if detailOpen != detRev.open {
+		detRev.open = detailOpen
+		justOpenedDetail = detailOpen
+	}
 
 	if detailOpen {
 		detID := fmt.Sprintf("ai-process-tool-detail-%d", curToolIdx)
@@ -2004,19 +1717,25 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 		if stepFailed {
 			detBG = pal.Danger.Alpha(0.10)
 		}
-		detBox := ui.Column().Key(detID+"-"+turnKey).
-			Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space24+theme.Space4), style.Background(detBG), style.Radius(theme.RadiusSM), style.Padding(theme.Space8, theme.Space10), style.Gap(theme.Space6))
+		detBox := ui.Column(cUI.Key(detID+"-"+turnKey)).
+			AlignSelf(ui.Stretch).MinWidth(0).
+			Margin(0, 0, 0, theme.Space24+theme.Space4).
+			Background(detBG).Radius(theme.RadiusSM).
+			Padding(theme.Space8, theme.Space10).Gap(theme.Space6)
+		bui.Probe(detBox, detID)
 		if justOpenedDetail {
 			localScroll = true
 			detBox.ScrollIntoView(ui.ScrollIntoViewOptions{
+				Block:     ui.ScrollNearest,
 				Animation: bui.JumpScrollAnimation(true),
 			})
 		}
 		detBox.Children(func() {
 			rawDetail := strings.TrimSpace(st.Detail)
 			if rawDetail != "" {
-				ui.Text(rawDetail).
-					Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
+				ui.Text(cUI, rawDetail).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).FillWidth()
 			}
 
 			statusBase := theme.Tr("执行中…", "Running…")
@@ -2036,88 +1755,95 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 				statusLabel = statusBase + " · " + strings.TrimSpace(st.Title)
 			}
 
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Start)).Children(func() {
-				ui.Box().Style(style.Width(theme.IconMicro), style.Height(theme.LineSmall), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+			ui.Row(cUI).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
+				ui.Box(cUI).Size(theme.IconMicro, theme.LineSmall).Center().Shrink(0).Children(func() {
 					switch {
 					case stepFailed:
-						icons.DrawStroke(icons.Close, theme.IconMicro, pal.Danger)
+						icons.DrawStroke(cUI, icons.Close, theme.IconMicro, pal.Danger)
 					case stepStopped:
-						icons.DrawStroke(icons.Close, theme.IconMicro, pal.TextSecondary)
+						icons.DrawStroke(cUI, icons.Close, theme.IconMicro, pal.TextSecondary)
 					case st.Done:
-						icons.DrawStroke(icons.Check, theme.IconMicro, pal.Success)
+						icons.DrawStroke(cUI, icons.Check, theme.IconMicro, pal.Success)
 					default:
-						bui.ThinkOrbitLoader(theme.IconMicro, pal.TextSecondary)
+						bui.ThinkOrbitLoader(cUI, theme.IconMicro, pal.TextSecondary)
 					}
 				})
-				ui.Text(statusLabel).
-					Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(statusTextCol), style.Grow(1), style.MinWidth(0))
+				ui.Text(cUI, statusLabel).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(statusTextCol).Grow(1).MinWidth(0)
 			})
 		})
 	}
 	return localScroll
 }
 
-func renderProcessNotesRow(pal theme.Palette, turnKey string, notes []string) {
-	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space2, theme.Space6, 0, theme.Space6), style.Align(style.Center), style.Gap(theme.Space6), style.Wrap(true)).Children(func() {
-		ui.Text(theme.Tr("引用", "Refs")).
-			Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder), style.SingleLine(true), style.NoShrink(true))
+func renderProcessNotesRow(cUI *ui.Context, pal theme.Palette, turnKey string, notes []string) {
+	ui.Row(cUI).FillWidth().MinWidth(0).
+		Padding(theme.Space2, theme.Space6, 0, theme.Space6).
+		AlignItems(ui.Center).Gap(theme.Space6).Wrap().Children(func() {
+		ui.Text(cUI, theme.Tr("引用", "Refs")).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(pal.Placeholder).SingleLine().Shrink(0)
 		for i, n := range notes {
 			if i >= 6 {
 				break
 			}
-			ui.Row().Key("ai-process-note-"+turnKey+"-"+n).
-				Style(
-					style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.Background(pal.Hover),
-					style.Radius(theme.RadiusSM), style.Padding(theme.Space2, theme.Space6), style.Gap(theme.Space4),
-					style.Align(style.Center), bui.LiveTrailItemTransition(),
-				).
+			ui.Row(cUI.Key("ai-process-note-"+turnKey+"-"+n)).
+				MaxWidthPercent(100).MinWidth(0).
+				Background(pal.Hover).Radius(theme.RadiusSM).
+				Padding(theme.Space2, theme.Space6).Gap(theme.Space4).
+				AlignItems(ui.Center).
+				Transition(probeSafeTransition(bui.LiveTrailItemTransition())).
 				Children(func() {
-					icons.DrawStroke(icons.Note, theme.IconMicro, pal.TextSecondary)
-					ui.Text(n+".md").
-						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+					icons.DrawStroke(cUI, icons.Note, theme.IconMicro, pal.TextSecondary)
+					ui.Text(cUI, n+".md").
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).
+						Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
 				})
 		}
 	})
 }
 
-func renderProcessLiveRow(pal theme.Palette, turnKey string, liveIdx int, live model.ProcessStep, inRail bool) {
+func renderProcessLiveRow(cUI *ui.Context, pal theme.Palette, turnKey string, liveIdx int, live model.ProcessStep, inRail bool) {
 	liveID := live.ID
 	if liveID == "" {
 		liveID = fmt.Sprintf("#%d", liveIdx)
 	}
-	slot := ui.Box().Key("ai-process-live-"+turnKey).Style(style.Width(style.Fill), style.Height(theme.HeightCompact), style.Overflow(style.ClipY))
+	slot := ui.Box(cUI.Key("ai-process-live-" + turnKey)).FillWidth().Height(theme.HeightCompact).ClipY()
+	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		// 按步骤身份换 key：新步骤进来时旧行上滑淡出、新行自下滑入；同一步内容增长不重播动画。
-		padX := float32(0)
+		row := ui.Row(cUI.Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID))).
+			FillWidth().Height(theme.HeightCompact).Gap(theme.Space8).AlignItems(ui.Center).
+			Transition(probeSafeTransition(bui.LiveStepSwapTransition()))
 		if inRail {
-			padX = theme.Space6
+			row.PaddingX(theme.Space6)
+		} else {
+			row.PaddingX(0)
 		}
-		row := ui.Row().Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID)).
-			Style(
-				style.Width(style.Fill), style.Height(theme.HeightCompact), style.Padding(0, padX),
-				style.Gap(theme.Space8), style.Align(style.Center), bui.LiveStepSwapTransition(),
-			)
 		row.Children(func() {
 			if live.ID == "streaming" || live.Kind == model.ToolKindThink {
-				bui.ThinkOrbitLoader(theme.IconInline, pal.TextSecondary)
+				bui.ThinkOrbitLoader(cUI, theme.IconInline, pal.TextSecondary)
 			} else {
-				icons.DrawStroke(processStepIcon(live), theme.IconInline, pal.TextSecondary)
+				icons.DrawStroke(cUI, processStepIcon(live), theme.IconInline, pal.TextSecondary)
 			}
-			bui.ShimmerText(live.Title, theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
-				Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip))
+			bui.ShimmerText(cUI, live.Title, theme.FontBody, theme.WeightControl, pal.TextSecondary, pal.Text).
+				Shrink(1).MinWidth(0).Clip()
 			detail := strings.TrimSpace(live.Detail)
 			if p := plainInline(live.Detail, nil, false); live.ID != "streaming" && p != "" {
 				detail = p
 			}
 			if detail != "" {
-				ui.Text(detail).
-					Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+				ui.Text(cUI, detail).
+					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+					TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 			}
 		})
 	})
 }
 
-func (c *Controller) renderProcessTrailButton(pal theme.Palette, turnKey string, finishedCount int, expanded bool) bool {
+func (c *Controller) renderProcessTrailButton(cUI *ui.Context, pal theme.Palette, turnKey string, finishedCount int, expanded bool) bool {
 	var trailLabel string
 	chev := icons.ChevronRight
 	if expanded {
@@ -2131,21 +1857,33 @@ func (c *Controller) renderProcessTrailButton(pal theme.Palette, turnKey string,
 		trailLabel = fmt.Sprintf("%d finished steps", finishedCount)
 	}
 
-	trail := ui.ButtonBase().Key("ai-process-trail-"+turnKey).
-		Style(
-			style.AlignSelf(style.Start), style.MinHeight(theme.HeightMicro), style.Align(style.Center),
-			style.Gap(theme.Space4), style.Padding(0, theme.Space6, 0, theme.Space6), style.Radius(theme.RadiusSM),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(pal.Hover)),
-			style.Pressed(style.Background(pal.Selected)),
-		).Label(trailLabel)
-	bui.AnimateSurfaceColors(trail, style.Transparent, style.Transparent, true)
+	trail := ui.ButtonBase(cUI.Key("ai-process-trail-" + turnKey)).
+		AlignSelf(ui.Start).MinHeight(theme.HeightMicro).
+		AlignItems(ui.Center).Gap(theme.Space4).PaddingX(theme.Space6).
+		Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(trailLabel)
+	hovered := trail.Hovered()
+	pressed := trail.Pressed()
+	bg := ui.Transparent
+	if pressed {
+		bg = pal.Selected
+	} else if hovered {
+		bg = pal.Hover
+	}
+	bui.AnimateSurfaceColors(trail, bg, ui.Transparent, true)
+	bui.Probe(trail, "ai-process-trail")
 	trail.Children(func() {
-		ui.Text(trailLabel).
-			Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
-		icons.DrawStroke(chev, theme.IconMicro, pal.Placeholder)
+		txtCol := pal.TextSecondary
+		chevCol := pal.Placeholder
+		if hovered || pressed {
+			txtCol = pal.Text
+			chevCol = pal.TextSecondary
+		}
+		ui.Text(cUI, trailLabel).
+			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			TextColor(txtCol).SingleLine().Shrink(0)
+		icons.DrawStroke(cUI, chev, theme.IconMicro, chevCol)
 	})
-	trail.OnClick(func() {
+	if trail.Clicked() {
 		c.mu.Lock()
 		next := !c.expandedProcess[turnKey]
 		c.expandedProcess[turnKey] = next
@@ -2154,28 +1892,30 @@ func (c *Controller) renderProcessTrailButton(pal theme.Palette, turnKey string,
 			c.scrollToBottomForce = false
 		}
 		c.mu.Unlock()
-		c.bumpStreamRev()
-	})
+		return next
+	}
 	return false
 }
 
 // renderProcessLive draws a running turn with the active step on a single top line
 // and a lightweight trail toggle on the shared rail for finished steps.
-func (c *Controller) renderProcessLive(pal theme.Palette, turnKey string, steps []model.ProcessStep, expanded bool) bool {
+func (c *Controller) renderProcessLive(cUI *ui.Context, pal theme.Palette, turnKey string, steps []model.ProcessStep, expanded bool) bool {
 	if len(steps) == 0 {
 		return false
 	}
 	liveIdx := len(steps) - 1
-	renderProcessLiveRow(pal, turnKey, liveIdx, steps[liveIdx], false)
+	renderProcessLiveRow(cUI, pal, turnKey, liveIdx, steps[liveIdx], false)
 	if liveIdx == 0 {
 		return false
 	}
 	var toggled bool
-	// TODO(mygo 1.0): .BorderColor(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	trailRail := ui.Column().Key("ai-process-trail-rail-"+turnKey).
-		Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space6), style.BorderColor(pal.Hairline), style.Padding(theme.Space2, 0, theme.Space2, theme.Space8), style.BorderWidth(0, 0, 0, 1.5))
+	trailRail := ui.Column(cUI.Key("ai-process-trail-rail-"+turnKey)).
+		AlignSelf(ui.Stretch).MinWidth(0).
+		Margin(0, 0, 0, theme.Space6).
+		BorderWidth(0, 0, 0, 1.5).BorderColor(pal.Hairline).
+		Padding(theme.Space2, 0, theme.Space2, theme.Space8)
 	trailRail.Children(func() {
-		toggled = c.renderProcessTrailButton(pal, turnKey, liveIdx, expanded)
+		toggled = c.renderProcessTrailButton(cUI, pal, turnKey, liveIdx, expanded)
 	})
 	return toggled
 }

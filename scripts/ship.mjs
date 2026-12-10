@@ -206,9 +206,6 @@ function runCheckAndBuildInArchive(noBuild, buildScript) {
   }
 }
 
-// 暂停发版：1.0.0 正式版之前 ship 只提交推送，不触发 release.yml。恢复时改回 false。
-const RELEASE_PAUSED = true;
-
 function getMaxReleaseRunId() {
   const res = run(
     "gh",
@@ -352,7 +349,7 @@ async function main() {
       if (!noBuild) console.log(`[dry-run] Step 4: bun run ${buildScript}`);
     }
     console.log(`[dry-run] Step 5: git push origin HEAD:main`);
-    console.log(RELEASE_PAUSED ? `[dry-run] Step 6: Release paused, skip release.yml` : `[dry-run] Step 6: Poll/trigger gh workflow release.yml for HEAD`);
+    console.log(`[dry-run] Step 6: Poll/trigger gh workflow release.yml for HEAD`);
     return;
   }
 
@@ -399,18 +396,13 @@ async function main() {
   }
 
   const headSha = run("git", ["rev-parse", "HEAD"], { capture: true }).stdout.trim();
-  let releaseRun = null;
-  if (RELEASE_PAUSED) {
-    console.log("[ship] Release paused until 1.0.0; skipped release.yml.");
-  } else {
-    console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
-    releaseRun = await waitForReleaseRun(headSha, prevMaxId);
-  }
+  console.log(`[ship] Checking release.yml for ${headSha.slice(0, 7)}...`);
+  const releaseRun = await waitForReleaseRun(headSha, prevMaxId);
 
   console.log(`[ship] Done!`);
   console.log(`  Commit:  ${headSha}`);
   console.log(`  Version: v${pkg.version}`);
-  console.log(`  Release: ${RELEASE_PAUSED ? "paused" : releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
+  console.log(`  Release: ${releaseRun ? `${releaseRun.url} (${releaseRun.status})` : "pending (check GitHub Actions)"}`);
   if (autostashConflicts.size > 0) {
     console.error(`[ship] ERROR: shipped, but putting back other uncommitted work hit merge conflicts in: ${[...autostashConflicts].join(", ")}. That work cannot build or ship until the conflict markers are resolved (originals stay in git stash). Tell the user.`);
     process.exitCode = 1;

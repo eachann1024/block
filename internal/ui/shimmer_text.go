@@ -3,7 +3,6 @@ package ui
 import (
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -23,23 +22,22 @@ type shimmerTextCache struct {
 // ShimmerText draws a single-line label whose glyphs a soft highlight band sweeps
 // across, for the live step of an AI run. It repaints from the painter's clock
 // without rebuilding the view, and stays still when the system asks for less motion.
-func ShimmerText(text string, size float32, weight int, base, highlight s.Color) ui.Element {
-	c := ui.Current()
+func ShimmerText(c *ui.Context, text string, size float32, weight int, base, highlight ui.Color) ui.Element {
 	font := ui.Font{Family: c.Theme().Font, Size: size, Weight: weight}
-	box := ui.Box().Style(s.NoShrink(true))
-	cache := &shimmerTextCache{
-		text:  text,
-		font:  font,
-		start: c.Now(),
-	}
-	cache.glyphs = ui.Shape(text, font)
-	for _, g := range cache.glyphs {
-		cache.width = max(cache.width, g.X+g.Advance)
+	box := ui.Box(c).Shrink(0)
+	cache := ui.Local(box, shimmerTextKey{}, func() shimmerTextCache { return shimmerTextCache{start: c.Now()} })
+	if cache.text != text || cache.font != font || cache.glyphs == nil {
+		cache.text, cache.font = text, font
+		cache.glyphs = ui.Shape(text, font)
+		cache.width = 0
+		for _, g := range cache.glyphs {
+			cache.width = max(cache.width, g.X+g.Advance)
+		}
 	}
 	glyphs, width := cache.glyphs, cache.width
 	m := font.Metrics()
 	lineH := max(size*20/14, m.Ascent+m.Descent)
-	return box.Style(s.Width(width), s.Height(lineH)).Label(text).Draw(func(p *ui.Painter, r ui.Rect) {
+	return box.Size(width, lineH).Label(text).Draw(func(p *ui.Painter, r ui.Rect) {
 		baseline := r.Y + (r.H-(m.Ascent+m.Descent))/2 + m.Ascent
 		if p.Preferences().ReduceMotion {
 			p.Glyphs(glyphs, r.X, baseline, base)

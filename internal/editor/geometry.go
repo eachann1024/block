@@ -23,7 +23,7 @@ func nearDocRect(a, b ui.Rect) bool {
 func (s *Session) winToDocRect(winR ui.Rect) ui.Rect {
 	return ui.Rect{
 		X: winR.X - s.scrollRect.X,
-		Y: winR.Y - s.scrollRect.Y + s.bodyScrollState().Y(),
+		Y: winR.Y - s.scrollRect.Y + s.bodyScroll.Y,
 		W: winR.W,
 		H: winR.H,
 	}
@@ -32,7 +32,7 @@ func (s *Session) winToDocRect(winR ui.Rect) ui.Rect {
 func (s *Session) docToWinRect(docR ui.Rect) ui.Rect {
 	return ui.Rect{
 		X: s.scrollRect.X + docR.X,
-		Y: s.scrollRect.Y + docR.Y - s.bodyScrollState().Y(),
+		Y: s.scrollRect.Y + docR.Y - s.bodyScroll.Y,
 		W: docR.W,
 		H: docR.H,
 	}
@@ -101,7 +101,7 @@ func (s *Session) tableCellRect(blockID model.BlockID, row, col int) (ui.Rect, b
 	winR := s.docToWinRect(g.docRect)
 	if g.hScroll {
 		if hs, hasHS := s.tableHScrolls[blockID]; hasHS && hs != nil {
-			winR.X -= hs.X()
+			winR.X -= hs.X
 		}
 	}
 	return winR, true
@@ -236,7 +236,7 @@ func (s *Session) recordTableCellWinRect(blockID model.BlockID, row, col int, wi
 	}
 	docR := s.winToDocRect(winR)
 	if needHScroll {
-		docR.X += s.tableHScroll(blockID).X()
+		docR.X += s.tableHScroll(blockID).X
 	}
 	s.setTableCellDocRect(blockID, row, col, docR, needHScroll)
 }

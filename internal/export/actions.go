@@ -13,10 +13,10 @@ import (
 	"block/internal/model"
 	"block/internal/systemintegration"
 	"block/internal/theme"
-	internalui "block/internal/ui"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 )
 
 type cachedExportPayload struct {
@@ -100,7 +100,7 @@ func hasExportMedia(doc *model.Doc) bool {
 	return false
 }
 
-func (c *Controller) copyWithCache(req exportRequest, services internalui.Services) (int, error) {
+func (c *Controller) copyWithCache(req exportRequest, services ui.Services) (int, error) {
 	if req.doc == nil {
 		return 0, errors.New(theme.Tr("当前没有可导出的内容", "Nothing to export"))
 	}
@@ -139,7 +139,7 @@ func (c *Controller) CopyToClipboard() error {
 	return c.copyRequest(req, services)
 }
 
-func (c *Controller) copyRequest(req exportRequest, services internalui.Services) error {
+func (c *Controller) copyRequest(req exportRequest, services ui.Services) error {
 	start := time.Now()
 	files.LogInfof("export started: target=clipboard format=%s", req.format)
 	size, err := c.copyWithCache(req, services)

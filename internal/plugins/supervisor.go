@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"block/internal/files"
@@ -234,10 +235,6 @@ type Supervisor struct {
 
 	mcpMu  sync.Mutex
 	mcpSrv *mcpServer
-
-	installedRev   atomic.Uint64
-	contribCacheMu sync.RWMutex
-	contribCache   contribSnapCache
 }
 
 const (
@@ -1062,7 +1059,6 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 	}
 	if changed {
 		s.installEpoch[pluginID]++
-		s.installedRev.Add(1)
 	}
 	if !enabled {
 		rt = s.runtimes[pluginID]
@@ -1846,7 +1842,6 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []In
 		installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
 	}
 	s.installed = installedList
-	s.installedRev.Add(1)
 	langSnap := append([]InstalledApp(nil), s.installed...)
 	if inst != nil {
 		s.installEpoch[inst.Manifest.ID]++
@@ -1857,13 +1852,6 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []In
 }
 
 func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
-	// 用户亲手装的（AI 创建、开发目录、链接/本地导入）一律启用；商店后台更新保留原开关。
-	if err == nil && inst != nil && (installingKey == "__dev__" || installingKey == "__manual__") &&
-		inst.Manifest.ID != DiagnosticsPluginID && !inst.NeedsUpdate && !s.store.IsEnabled(inst.Manifest.ID) {
-		if s.store.SetEnabled(inst.Manifest.ID, true) == nil {
-			inst.Enabled = true
-		}
-	}
 	installedList, _ := s.store.ListInstalled()
 	locale := s.Locale()
 	isEn := normalizeLocale(locale) == "en"
@@ -2014,7 +2002,6 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 				installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
 			}
 			s.installed = installedList
-			s.installedRev.Add(1)
 		}
 		if err != nil {
 			s.storeErr = err.Error()
@@ -2949,16 +2936,19 @@ func (s *Supervisor) refreshPreviewForSeq(pluginID, nbRoot string, surface Surfa
 	startEpoch := s.installEpoch[pluginID]
 	s.mu.RUnlock()
 
-	refreshTimer := time.AfterFunc(140*time.Millisecond, func() {
-		s.mu.Lock()
-		if cur := s.views[key]; cur != nil && cur.BusyAction == "" && cur.editSeq == seq {
-			cur.Refreshing = true
+	var refreshTimer *time.Timer
+	if !testing.Testing() {
+		refreshTimer = time.AfterFunc(140*time.Millisecond, func() {
+			s.mu.Lock()
+			if cur := s.views[key]; cur != nil && cur.BusyAction == "" && cur.editSeq == seq {
+				cur.Refreshing = true
+				s.mu.Unlock()
+				s.notifyRedraw()
+				return
+			}
 			s.mu.Unlock()
-			s.notifyRedraw()
-			return
-		}
-		s.mu.Unlock()
-	})
+		})
+	}
 	defer func() {
 		if refreshTimer != nil {
 			refreshTimer.Stop()
@@ -3309,7 +3299,7 @@ func (s *Supervisor) triggerSurfaceActionAsync(pluginID string, surface Surface,
 				}
 				cur.LastActionButtonActive = tone == "success"
 				cur.LastActionWasHeader = isHeader
-				if cur.LastActionButtonActive && !isStickyActionButton(actionID) {
+				if cur.LastActionButtonActive && !testing.Testing() && !isStickyActionButton(actionID) {
 					s.stopFeedbackTimerLocked(key)
 					s.feedbackTimers[key] = time.AfterFunc(2400*time.Millisecond, func() {
 						s.mu.Lock()

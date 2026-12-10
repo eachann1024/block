@@ -7,7 +7,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,21 +20,21 @@ func init() {
 
 type pressTOCBox struct {
 	rect     ui.Rect
-	titleLay *shapedTextLayout
+	titleLay *ui.TextLayout
 	items    []pressTOCItem
 }
 
 type pressTOCItem struct {
-	numLay  *shapedTextLayout
-	textLay *shapedTextLayout
+	numLay  *ui.TextLayout
+	textLay *ui.TextLayout
 	y       float32
 }
 
 type pressDecoData struct {
-	subLay    *shapedTextLayout
+	subLay    *ui.TextLayout
 	subY      float32
 	toc       *pressTOCBox
-	quoteMark *shapedTextLayout
+	quoteMark *ui.TextLayout
 }
 
 func pressScene(sc *exportScene) {
@@ -48,13 +47,13 @@ func pressScene(sc *exportScene) {
 
 	// 1. Optional AI subtitle below title.
 	if sc.showTitle && sc.title.present && sc.ai != nil && strings.TrimSpace(sc.ai.Subtitle) != "" {
-		sf := exportFont{Family: fontSerif, Size: 15, Italic: true, LineHeight: 1.45}
-		data.subLay = shapeRichTextWith([]ui.Span{{
-			Text: strings.TrimSpace(sc.ai.Subtitle),
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(15),
-				s.Italic(true),
-				s.TextColor(sec)),
+		sf := ui.Font{Family: fontSerif, Size: 15, Italic: true, LineHeight: 1.45}
+		data.subLay = ui.ShapeRichTextWith([]ui.Span{{
+			Text:   strings.TrimSpace(sc.ai.Subtitle),
+			Font:   fontSerif,
+			Size:   15,
+			Italic: true,
+			Color:  sec,
 		}}, sf, ui.TextShape{Width: sc.contentWidth})
 		_, sh := data.subLay.Size()
 		data.subY = sc.title.textY + sc.title.h + 10
@@ -99,14 +98,14 @@ func pressScene(sc *exportScene) {
 	}
 
 	// 4. Pull quote: add top space for the large red opening quote mark.
-	qf := exportFont{Family: fontSerif, Size: 40, Weight: 900, LineHeight: 0.9}
-	data.quoteMark = shapeRichTextWith([]ui.Span{{
-		Text: "“",
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(40),
-			s.FontWeight(900),
-			s.TextColor(red)),
-	}}, qf, ui.TextShape{Width: sc.contentWidth, Align: s.Center})
+	qf := ui.Font{Family: fontSerif, Size: 40, Weight: 900, LineHeight: 0.9}
+	data.quoteMark = ui.ShapeRichTextWith([]ui.Span{{
+		Text:   "“",
+		Font:   fontSerif,
+		Size:   40,
+		Weight: 900,
+		Color:  red,
+	}}, qf, ui.TextShape{Width: sc.contentWidth, Align: ui.Center})
 
 	for i := 0; i < len(sc.blocks); i++ {
 		if sc.blocks[i].kind != model.BlockQuote {
@@ -119,40 +118,40 @@ func pressScene(sc *exportScene) {
 	}
 }
 
-func buildPressTOC(sc *exportScene, firstH2 int, h2Texts []string, red, ink s.Color) *pressTOCBox {
+func buildPressTOC(sc *exportScene, firstH2 int, h2Texts []string, red, ink ui.Color) *pressTOCBox {
 	boxX := sc.marginLeft
 	boxY := sc.blocks[firstH2].y
 	boxW := sc.contentWidth
 	padX, padY := float32(16), float32(14)
 
-	tf := exportFont{Family: fontSerif, Size: 13, Weight: 700, LineHeight: 1.3}
-	titleLay := shapeRichTextWith([]ui.Span{{
-		Text: theme.Tr("要点速览", "HIGHLIGHTS"),
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(13),
-			s.FontWeight(700),
-			s.LetterSpacing(13*0.25),
-			s.TextColor(red)),
+	tf := ui.Font{Family: fontSerif, Size: 13, Weight: 700, LineHeight: 1.3}
+	titleLay := ui.ShapeRichTextWith([]ui.Span{{
+		Text:          theme.Tr("要点速览", "HIGHLIGHTS"),
+		Font:          fontSerif,
+		Size:          13,
+		Weight:        700,
+		LetterSpacing: 13 * 0.25,
+		Color:         red,
 	}}, tf, ui.TextShape{Width: boxW - padX*2})
 	_, th := titleLay.Size()
 
 	curY := boxY + padY + th + 10
-	itemFont := exportFont{Family: fontSerif, Size: 15, LineHeight: 1.65}
+	itemFont := ui.Font{Family: fontSerif, Size: 15, LineHeight: 1.65}
 	numW := float32(34)
 	items := make([]pressTOCItem, 0, len(h2Texts))
 	for i, txt := range h2Texts {
 		numStr := theme.Tr(chineseOrdinal(i+1)+"、", fmt.Sprintf("%d.", i+1))
-		nLay := shapeRichTextWith([]ui.Span{{
-			Text: numStr,
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(15),
-				s.TextColor(red)),
+		nLay := ui.ShapeRichTextWith([]ui.Span{{
+			Text:  numStr,
+			Font:  fontSerif,
+			Size:  15,
+			Color: red,
 		}}, itemFont, ui.TextShape{Width: numW})
-		tLay := shapeRichTextWith([]ui.Span{{
-			Text: txt,
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(15),
-				s.TextColor(ink)),
+		tLay := ui.ShapeRichTextWith([]ui.Span{{
+			Text:  txt,
+			Font:  fontSerif,
+			Size:  15,
+			Color: ink,
 		}}, itemFont, ui.TextShape{Width: boxW - padX*2 - numW})
 		_, ih := tLay.Size()
 		items = append(items, pressTOCItem{
@@ -182,7 +181,7 @@ func pressUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	if data.subLay != nil {
 		_, sh := data.subLay.Size()
 		if inBand(data.subY, data.subY+sh, from, to, 12) {
-			paintTextLayout(p, data.subLay, sc.marginLeft, data.subY, rgbHex(0x5a5244))
+			p.TextLayout(data.subLay, sc.marginLeft, data.subY, rgbHex(0x5a5244))
 		}
 	}
 
@@ -190,11 +189,11 @@ func pressUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	if data.toc != nil && inBand(data.toc.rect.Y, data.toc.rect.Y+data.toc.rect.H, from, to, 12) {
 		r := data.toc.rect
 		p.Fill(r, rgbaHex(0xffffff, 0.22), 0)
-		p.Border(r, ink, 1, 0)
-		paintTextLayout(p, data.toc.titleLay, r.X+16, r.Y+14, red)
+		p.Stroke(r, ink, 0, 1)
+		p.TextLayout(data.toc.titleLay, r.X+16, r.Y+14, red)
 		for _, it := range data.toc.items {
-			paintTextLayout(p, it.numLay, r.X+16, it.y, red)
-			paintTextLayout(p, it.textLay, r.X+16+34, it.y, ink)
+			p.TextLayout(it.numLay, r.X+16, it.y, red)
+			p.TextLayout(it.textLay, r.X+16+34, it.y, ink)
 		}
 	}
 }
@@ -218,10 +217,10 @@ func pressBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		p.Fill(ui.Rect{X: b.x, Y: b.y, W: b.w, H: 3}, ink, 0)
 		p.Fill(ui.Rect{X: b.x, Y: b.y + b.h - 1, W: b.w, H: 1}, ink, 0)
 		if data.quoteMark != nil {
-			paintTextLayout(p, data.quoteMark, b.x, b.y+8, red)
+			p.TextLayout(data.quoteMark, b.x, b.y+8, red)
 		}
 		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
 		}
 		return true
 	}

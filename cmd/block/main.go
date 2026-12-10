@@ -40,6 +40,8 @@ func main() {
 		dataDirFlag         string
 		notebookFlag        string
 		hiddenFlag          bool
+		smokeFlag           bool
+		smokeOnceFlag       bool
 		mockAIFlag          bool
 		versionFlag         bool
 		cleanupFileAssocFlg bool
@@ -47,6 +49,8 @@ func main() {
 	flag.StringVar(&dataDirFlag, "data-dir", "", "Override Block application data directory")
 	flag.StringVar(&notebookFlag, "notebook", "", "Open a specific notebook folder on launch")
 	flag.BoolVar(&hiddenFlag, "hidden", false, "Create windows hidden (for background automation)")
+	flag.BoolVar(&smokeFlag, "smoke", false, "Enable visual smoke HUD and interactive smoke runner")
+	flag.BoolVar(&smokeOnceFlag, "smoke-once", false, "Run headless/automated full click acceptance suite once and exit")
 	flag.BoolVar(&mockAIFlag, "mock-ai", false, "Enable deterministic offline AI responder for E2E verification")
 	flag.BoolVar(&versionFlag, "version", false, "Print version and exit")
 	flag.BoolVar(&cleanupFileAssocFlg, "cleanup-file-associations", false, "Remove current user's Block-managed OS file associations and exit")
@@ -112,7 +116,12 @@ func main() {
 		return
 	}
 
-	isIsolatedRun := dataDirFlag != "" || os.Getenv("MYGO_AUTOMATION") != ""
+	isIsolatedRun := smokeFlag || smokeOnceFlag || dataDirFlag != "" || os.Getenv("MYGO_AUTOMATION") != ""
+
+	if smokeOnceFlag {
+		code := runSmokeOnceCLI(dataDirFlag)
+		os.Exit(code)
+	}
 
 	if !isIsolatedRun {
 		app.ConfigureRuntimeMemory()
@@ -132,6 +141,9 @@ func main() {
 
 	mygo.App.SetName("Block")
 	mygo.App.SetLanguages("en", "zh-Hans", "zh-Hant", "ja")
+	if smokeFlag || os.Getenv("MYGO_AUTOMATION") != "" {
+		blockui.EnableSmokeMode()
+	}
 	// Marks the start of a run in the log before the workspace logs the notes
 	// it opens; "app started" below follows once the window is set up.
 	files.LogInfof("app launch: version=%s os=%s arch=%s", updater.CurrentVersion(), runtime.GOOS, runtime.GOARCH)
@@ -152,7 +164,7 @@ func main() {
 			files.EnsureHarmonyFontsAsync(files.AppDataDir(), ws.InvalidateAllWindows)
 		}
 	}
-	ws.SetPersistWindowBounds(!hiddenFlag)
+	ws.SetPersistWindowBounds(!smokeFlag && !smokeOnceFlag && !hiddenFlag)
 	if mockAIFlag {
 		ws.AI().EnableMockResponder(true)
 	}
@@ -185,6 +197,7 @@ func main() {
 	}
 
 	st := ws.State()
+	plugins.SetRegisterCodeAssociations(st.AssociateCodeFormats)
 	if !isIsolatedRun && strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
 		go func() {
 			_ = plugins.SyncCurrentExecFileAssociations(files.AppDataDir())
@@ -282,7 +295,7 @@ func main() {
 			ws.SaveActiveDocument()
 		},
 		OnQuickNote: func() {
-			ws.QuickNote().TriggerHotkey()
+			ws.QuickNote().Toggle()
 		},
 		OnSearch: func() {
 			ws.SearchWindow().Hide()
@@ -681,7 +694,7 @@ func main() {
 	mygo.App.OnOpenURL(handleDeepLink)
 	var launchNotification string
 	pluginSystemAttached := false
-	if os.Getenv("MYGO_AUTOMATION") == "" {
+	if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 		mygo.App.OnNotificationClick(func(id string) {
 			if !pluginSystemAttached {
 				launchNotification = id
@@ -760,7 +773,7 @@ func main() {
 		})
 
 		openMainWindow()
-		if os.Getenv("MYGO_AUTOMATION") == "" {
+		if !smokeFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.AttachPluginSystem(func() { revealMainWindow() })
 			ws.StartPluginDevWatch()
 			if sup := ws.Plugins(); sup != nil {
@@ -774,7 +787,7 @@ func main() {
 				launchNotification = ""
 			}
 		}
-		if os.Getenv("MYGO_AUTOMATION") == "" {
+		if !smokeFlag && !smokeOnceFlag && os.Getenv("MYGO_AUTOMATION") == "" {
 			ws.AI().PrewarmModelsAsync()
 			if !hiddenFlag {
 				files.PrewarmFileDialogs()
@@ -786,19 +799,6 @@ func main() {
 		}
 		ws.QuickNote().AttachDesktop()
 		ws.SearchWindow().AttachDesktop()
-		if !hiddenFlag {
-			// Quick Note stays on screen while the app is hidden, and then macOS
-			// leaves the main window behind other apps when the app comes back.
-			modals.OnAppUnhide(func() {
-				w := ws.Window()
-				if w == nil || w.IsDestroyed() || !w.IsVisible() || w.IsMinimized() {
-					return
-				}
-				w.Show()
-				w.Focus()
-				modals.EnsureWindowSurfaceFocus(w)
-			})
-		}
 		syncMenuAndHotkeys(ws.State())
 		syncTray(ws.State())
 		if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {

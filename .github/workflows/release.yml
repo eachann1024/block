@@ -4,10 +4,9 @@
 name: Release
 
 on:
-  # 暂停发版：1.0.0 正式版之前不自动发，恢复时取消下面三行注释（同步改 scripts/ship.mjs 的 RELEASE_PAUSED）。
-  # schedule:
-  #   # 每日定时发版：由 select-release.mjs --preflight 无变更短路，日常 push 只跑极速 ci.yml。
-  #   - cron: '0 0 * * *'
+  schedule:
+    # 每日定时发版：由 select-release.mjs --preflight 无变更短路，日常 push 只跑极速 ci.yml。
+    - cron: '0 0 * * *'
   workflow_dispatch:
     inputs:
       channel:

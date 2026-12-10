@@ -4824,8 +4824,7 @@ func (s *Session) handleEnterOnBlock(idx int, text string, caretRune int) bool {
 	}
 	// If slash menu is open, Enter activates the selected item.
 	if s.blockMenu != nil && s.blockMenu.Mode == menuSlash && s.blockMenu.BlockIdx == idx {
-		// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-		if s.activateSlashMenu(appUi.Services{}) {
+		if s.activateSlashMenu(ui.Services{}) {
 			return true
 		}
 	}
@@ -5801,7 +5800,7 @@ func (s *Session) syncSlashMenuText(idx int, text string) {
 	if s.blockMenu.Filter != filter {
 		s.blockMenu.Filter = filter
 		s.blockMenu.PointerActive = false
-		ensureScrollState(&s.blockMenu.Scroll).ScrollTo(0, 0)
+		s.blockMenu.Scroll.Y = 0
 	}
 	entries := s.slashMenuEntries()
 	if len(entries) == 0 {
@@ -5864,8 +5863,7 @@ func (s *Session) stepSlashMenu(down bool) bool {
 	return false
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (s *Session) activateSlashMenu(svc appUi.Services) bool {
+func (s *Session) activateSlashMenu(svc ui.Services) bool {
 	if s.blockMenu == nil {
 		return false
 	}
@@ -5881,8 +5879,7 @@ func (s *Session) activateSlashMenu(svc appUi.Services) bool {
 	return true
 }
 
-// TODO(mygo 1.0): appUi.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
-func (s *Session) executeBlockCmd(svc appUi.Services, idx int, mode blockMenuMode, cmd blockCmdKind) {
+func (s *Session) executeBlockCmd(svc ui.Services, idx int, mode blockMenuMode, cmd blockCmdKind) {
 	s.blockMenu = nil
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
@@ -5936,8 +5933,7 @@ func (s *Session) executeBlockCmd(svc appUi.Services, idx int, mode blockMenuMod
 		if b.Kind == model.BlockCode && codepreview.CanonicalLanguage(b.Language) == "mindmap" {
 			st := s.mindMapState(b.ID)
 			st.SetEditorBounds(s.editorRect)
-			// TODO(mygo 1.0): mindMapCallbacks reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-			st.EnterFullscreen(s.mindMapCallbacks(b.ID, s.readOnly))
+			st.EnterFullscreen(s.mindMapCallbacks(nil, b.ID, s.readOnly))
 		}
 		return
 	case cmdMindMapExport:

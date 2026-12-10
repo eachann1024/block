@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -13,7 +14,6 @@ import (
 	"block/internal/icons"
 	"block/internal/theme"
 	bui "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -44,8 +44,6 @@ type Callbacks struct {
 	ReadOnly          bool
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // BlockState keeps all interactive runtime state for one mindmap block.
 type BlockState struct {
 	Root        *Node
@@ -126,21 +124,20 @@ type BlockState struct {
 	EditSelectAll            bool
 	EditFocusPending         bool
 	EditInsertNewlinePending bool
-	EditHandle               ui.Element
+	EditHandle               ui.Handle
 
 	linkStatusCache   map[string]LinkStatus
 	linkStatusChecked time.Time
 
-	LinkNodeID        int
-	LinkDraft         string
-	LinkFocusPending  bool
-	LinkComposing     bool
-	LinkActiveIdx     int
-	LinkRevealPending bool
-	LinkBrokenNotice  bool
-	LinkHandle        ui.Element
-	LinkPanelHandle   ui.Element
-	LinkListScroll    *ui.ScrollState
+	LinkNodeID       int
+	LinkDraft        string
+	LinkFocusPending bool
+	LinkComposing    bool
+	LinkActiveIdx    int
+	LinkBrokenNotice bool
+	LinkHandle       ui.Handle
+	LinkPanelHandle  ui.Handle
+	LinkListScroll   ui.ScrollState
 
 	FindOpen         bool
 	FindQuery        string
@@ -149,14 +146,14 @@ type BlockState struct {
 	FindMatchIDs     []int
 	FindMatchSet     map[int]bool
 	FindCurrentIdx   int
-	FindHandle       ui.Element
-	FindBarHandle    ui.Element
+	FindHandle       ui.Handle
+	FindBarHandle    ui.Handle
 
 	ExportMenuOpen   bool
-	ExportMenuScroll *ui.ScrollState
+	ExportMenuScroll ui.ScrollState
 	ExportTheme      ExportTheme
 	ShortcutsOpen    bool
-	ShortcutsScroll  *ui.ScrollState
+	ShortcutsScroll  ui.ScrollState
 	TutorialOpen     bool
 	TutorialFirstRun bool
 	tutorial         *tutorialPlayerState
@@ -181,10 +178,6 @@ type BlockState struct {
 	OutlineComposing          bool
 	OutlineInsertNewlineID    int
 	outlinePending            *outlineAction
-	outlineDrafts             map[int]*ui.Signal[string]
-	outlineHoveredID          int
-	outlineDragOverID         int
-	outlineDragPos            DragDropPos
 	// Mubu-style row range (Shift+↑↓): anchor row keeps the caret, head row moves.
 	OutlineRangeAnchor int
 	OutlineRangeHead   int
@@ -202,24 +195,12 @@ type BlockState struct {
 	viewFocusPreventScroll   bool
 	tabFocusClaimedThisFrame bool
 
-	CanvasHandle  ui.Element
-	OutlineHandle ui.Element
-	SourceHandle  ui.Element
-	HintScroll    *ui.ScrollState
-	OutlineScroll *ui.ScrollState
-	SourceScroll  *ui.ScrollState
-	actionScroll  *ui.ScrollState
-	canvasHovered bool
-
-	editDraftSig    *ui.Signal[string]
-	findQuerySig    *ui.Signal[string]
-	linkDraftSig    *ui.Signal[string]
-	sourceDraftSig  *ui.Signal[string]
-	zoomPctSig      *ui.Signal[string]
-	canvasCursorSig *ui.Signal[style.CursorShape]
-	linkTooltipSig  *ui.Signal[int]
-	fsAnimProgSig   *ui.Signal[float32]
-	fsEscAlphaSig   *ui.Signal[float32]
+	CanvasHandle  ui.Handle
+	OutlineHandle ui.Handle
+	SourceHandle  ui.Handle
+	HintScroll    ui.ScrollState
+	OutlineScroll ui.ScrollState
+	SourceScroll  ui.ScrollState
 
 	editorBounds        ui.Rect
 	editorBoundsValid   bool
@@ -343,15 +324,14 @@ func (st *BlockState) clearTransientNodeState() {
 }
 
 // HasFocus reports whether any interactive MindMap control currently owns keyboard focus.
-func (st *BlockState) HasFocus() bool {
-	c := ui.Current()
+func (st *BlockState) HasFocus(c *ui.Context) bool {
 	if st == nil || c == nil {
 		return false
 	}
 	if st.Fullscreen || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
 		return true
 	}
-	if st.LinkNodeID != 0 || st.LinkFocusPending || st.LinkComposing || st.LinkHandle.Focused() || st.LinkPanelHandle.FocusWithin() {
+	if st.LinkNodeID != 0 || st.LinkFocusPending || st.LinkComposing || st.LinkHandle.Focused(c) || st.LinkPanelHandle.FocusWithin(c) {
 		return true
 	}
 	if st.viewFocusPending {
@@ -359,9 +339,9 @@ func (st *BlockState) HasFocus() bool {
 	}
 	switch st.View {
 	case ViewOutline:
-		return st.OutlineFocusPending || st.OutlineComposing || st.OutlineHandle.FocusWithin()
+		return st.OutlineFocusPending || st.OutlineComposing || st.OutlineHandle.FocusWithin(c)
 	case ViewSource:
-		return st.SourceComposing || st.SourceHandle.Focused()
+		return st.SourceComposing || st.SourceHandle.Focused(c)
 	default:
 		return st.EditingID != 0 ||
 			st.EditFocusPending ||
@@ -369,23 +349,22 @@ func (st *BlockState) HasFocus() bool {
 			st.FindFocusPending ||
 			st.FindComposing ||
 			st.ComposeText != "" ||
-			st.CanvasHandle.Focused() ||
-			st.EditHandle.Focused() ||
-			st.FindHandle.Focused() ||
-			(st.FindOpen && st.FindBarHandle.FocusWithin())
+			st.CanvasHandle.Focused(c) ||
+			st.EditHandle.Focused(c) ||
+			st.FindHandle.Focused(c) ||
+			(st.FindOpen && st.FindBarHandle.FocusWithin(c))
 	}
 }
 
-func (st *BlockState) canvasFocusedOrPending() bool {
-	return st.CanvasHandle.Focused() ||
+func (st *BlockState) canvasFocusedOrPending(c *ui.Context) bool {
+	return st.CanvasHandle.Focused(c) ||
 		(st.viewFocusPending && !st.EditFocusPending && !st.LinkFocusPending && !st.FindFocusPending)
 }
 
 // HasEscapeOwner reports whether this MindMap currently has an active cancelable edit,
 // IME preedit, popover, find bar, drag/box-select gesture, multi-selection, outline zoom,
 // or fullscreen overlay that must receive Escape before outer window/drawer shortcuts intercept it.
-func (st *BlockState) HasEscapeOwner() bool {
-	c := ui.Current()
+func (st *BlockState) HasEscapeOwner(c *ui.Context) bool {
 	if st == nil {
 		return false
 	}
@@ -396,7 +375,7 @@ func (st *BlockState) HasEscapeOwner() bool {
 		st.ImportResult != nil ||
 		st.LinkNodeID != 0 ||
 		st.LinkFocusPending ||
-		(c != nil && (st.LinkHandle.Focused() || st.LinkPanelHandle.FocusWithin())) {
+		(c != nil && (st.LinkHandle.Focused(c) || st.LinkPanelHandle.FocusWithin(c))) {
 		return true
 	}
 	switch st.View {
@@ -413,12 +392,12 @@ func (st *BlockState) HasEscapeOwner() bool {
 			st.DragNodeID != 0 ||
 			st.TopicDragID != 0 ||
 			st.ComposeText != "" ||
-			(c != nil && (st.EditHandle.Focused() || st.FindHandle.Focused())) {
+			(c != nil && (st.EditHandle.Focused(c) || st.FindHandle.Focused(c))) {
 			return true
 		}
 		if st.FindOpen {
 			if c != nil {
-				if st.HasFocus() || st.FindBarHandle.FocusWithin() {
+				if st.HasFocus(c) || st.FindBarHandle.FocusWithin(c) {
 					return true
 				}
 			} else if st.lastHasFocus || st.LastCanvasFocused {
@@ -427,32 +406,31 @@ func (st *BlockState) HasEscapeOwner() bool {
 		}
 		if st.hasMultiSelect() {
 			if c != nil {
-				return st.canvasFocusedOrPending()
+				return st.canvasFocusedOrPending(c)
 			}
 			return st.LastCanvasFocused || st.viewFocusPending
 		}
 		return false
 	case ViewOutline:
 		if st.OutlineComposing {
-			return c == nil || st.OutlineHandle.FocusWithin()
+			return c == nil || st.OutlineHandle.FocusWithin(c)
 		}
 		if st.OutlineZoomID != 0 {
 			if c != nil {
-				return st.OutlineHandle.FocusWithin() || st.OutlineFocusPending
+				return st.OutlineHandle.FocusWithin(c) || st.OutlineFocusPending
 			}
 			return st.lastHasFocus
 		}
 		return false
 	case ViewSource:
-		return st.SourceComposing && (c == nil || st.SourceHandle.Focused())
+		return st.SourceComposing && (c == nil || st.SourceHandle.Focused(c))
 	default:
 		return false
 	}
 }
 
 // HasZoomOwner reports whether host zoom shortcuts (Cmd/Ctrl+0/=/−) should target this Map.
-func (st *BlockState) HasZoomOwner() bool {
-	c := ui.Current()
+func (st *BlockState) HasZoomOwner(c *ui.Context) bool {
 	if st == nil || st.View != ViewMap {
 		return false
 	}
@@ -460,14 +438,13 @@ func (st *BlockState) HasZoomOwner() bool {
 		return true
 	}
 	if c != nil {
-		return st.HasFocus()
+		return st.HasFocus(c)
 	}
 	return st.LastCanvasFocused || st.lastHasFocus
 }
 
 // HasFindOwner reports whether host Cmd/Ctrl+F should open this MindMap's Find bar.
-func (st *BlockState) HasFindOwner() bool {
-	c := ui.Current()
+func (st *BlockState) HasFindOwner(c *ui.Context) bool {
 	if st == nil {
 		return false
 	}
@@ -475,15 +452,14 @@ func (st *BlockState) HasFindOwner() bool {
 		return true
 	}
 	if c != nil {
-		return st.HasFocus()
+		return st.HasFocus(c)
 	}
 	return st.LastCanvasFocused || st.lastHasFocus
 }
 
 // HasFindActive reports whether this MindMap has its in-canvas Find bar open and
 // currently owns keyboard focus (or fullscreen), so host Cmd+G / F3 should yield to it.
-func (st *BlockState) HasFindActive() bool {
-	c := ui.Current()
+func (st *BlockState) HasFindActive(c *ui.Context) bool {
 	if st == nil || st.View != ViewMap || !st.FindOpen {
 		return false
 	}
@@ -491,36 +467,33 @@ func (st *BlockState) HasFindActive() bool {
 		return true
 	}
 	if c != nil {
-		return st.HasFocus() || st.FindBarHandle.FocusWithin()
+		return st.HasFocus(c) || st.FindBarHandle.FocusWithin(c)
 	}
 	return st.LastCanvasFocused || st.lastHasFocus
 }
 
 // HasCanvasFocus reports whether the Map canvas itself (not a text field) owns focus.
-func (st *BlockState) HasCanvasFocus() bool {
-	c := ui.Current()
-	return st != nil && c != nil && st.View == ViewMap && st.canvasFocusedOrPending() &&
-		st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused() &&
-		!st.FindFocusPending && !(st.FindOpen && st.FindBarHandle.FocusWithin())
+func (st *BlockState) HasCanvasFocus(c *ui.Context) bool {
+	return st != nil && c != nil && st.View == ViewMap && st.canvasFocusedOrPending(c) &&
+		st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) &&
+		!st.FindFocusPending && !(st.FindOpen && st.FindBarHandle.FocusWithin(c))
 }
 
 // HasTabFocus reports whether any focused MindMap control should handle Tab / Shift+Tab
 // (or use framework focus traversal inside Find / Link / Source) instead of the outer
 // editor swallowing Tab.
-func (st *BlockState) HasTabFocus() bool {
-	c := ui.Current()
+func (st *BlockState) HasTabFocus(c *ui.Context) bool {
 	if st == nil || c == nil {
 		return false
 	}
-	return st.tabFocusClaimedThisFrame || st.HasFocus()
+	return st.tabFocusClaimedThisFrame || st.HasFocus(c)
 }
 
 // CapturesShortcut reports whether this MindMap currently owns keyboard focus and
 // handles the given shortcut chord in its active view/state, preventing host plugin
 // commands from hijacking active MindMap shortcuts.
-func (st *BlockState) CapturesShortcut(mods ui.Modifiers, key ui.Key) bool {
-	c := ui.Current()
-	if st == nil || c == nil || (!st.Fullscreen && !st.HasFocus()) {
+func (st *BlockState) CapturesShortcut(c *ui.Context, mods ui.Modifiers, key ui.Key) bool {
+	if st == nil || c == nil || (!st.Fullscreen && !st.HasFocus(c)) {
 		return false
 	}
 	// Block-scoped chords active across all MindMap views.
@@ -538,7 +511,7 @@ func (st *BlockState) CapturesShortcut(mods ui.Modifiers, key ui.Key) bool {
 
 	switch st.View {
 	case ViewOutline:
-		if !st.OutlineHandle.FocusWithin() && !st.OutlineFocusPending && !st.viewFocusPending {
+		if !st.OutlineHandle.FocusWithin(c) && !st.OutlineFocusPending && !st.viewFocusPending {
 			return false
 		}
 		if isMMPrimaryMod(mods) {
@@ -579,7 +552,7 @@ func (st *BlockState) CapturesShortcut(mods ui.Modifiers, key ui.Key) bool {
 			}
 			return mods == 0 && key == ui.KeyEscape
 		}
-		if st.FindOpen && (st.FindHandle.Focused() || st.FindFocusPending || st.FindBarHandle.FocusWithin()) {
+		if st.FindOpen && (st.FindHandle.Focused(c) || st.FindFocusPending || st.FindBarHandle.FocusWithin(c)) {
 			if theme.IsMacOS() && (isMMPrimaryMod(mods) || isMMPrimaryShiftMod(mods)) && key == ui.KeyG {
 				return true
 			}
@@ -588,7 +561,7 @@ func (st *BlockState) CapturesShortcut(mods ui.Modifiers, key ui.Key) bool {
 			}
 			return key == ui.KeyTab && (mods == 0 || mods == ui.Shift)
 		}
-		if !st.canvasFocusedOrPending() {
+		if !st.canvasFocusedOrPending(c) {
 			return false
 		}
 		if isMMPrimaryMod(mods) {
@@ -668,6 +641,7 @@ func (st *BlockState) DismissTransient(cb Callbacks) bool {
 		st.LinkNodeID = 0
 		st.LinkBrokenNotice = false
 		st.LinkFocusPending = false
+		st.LinkHandle.CancelFocus()
 		st.restoreCanvasFocusAfterEdit(cb)
 		return true
 	}
@@ -776,6 +750,7 @@ func (st *BlockState) cancelViewFocus() {
 	}
 	st.viewFocusPending = false
 	st.viewFocusPreventScroll = false
+	st.CanvasHandle.CancelFocus()
 }
 
 // ClearFocus releases any active or pending keyboard focus inside this MindMap block
@@ -789,18 +764,24 @@ func (st *BlockState) ClearFocus() {
 	st.FindFocusPending = false
 	st.LinkFocusPending = false
 	st.OutlineFocusPending = false
+	st.OutlineHandle.CancelFocus()
+	st.SourceHandle.CancelFocus()
+	st.EditHandle.CancelFocus()
+	st.FindHandle.CancelFocus()
+	st.FindBarHandle.CancelFocus()
+	st.LinkHandle.CancelFocus()
+	st.LinkPanelHandle.CancelFocus()
 }
 
 // focusCanvas hands keyboard focus back to the active view (Map canvas,
 // outline row, or source) on the next frame, always without scrolling the note.
-func (st *BlockState) focusCanvas(cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) focusCanvas(c *ui.Context, cb Callbacks) {
 	if st == nil {
 		return
 	}
 	st.RequestFocus(true)
 	if c != nil {
-		bui.InvalidateContext(c)
+		c.Invalidate()
 	}
 	if cb.OnRequestFocus != nil {
 		cb.OnRequestFocus()
@@ -819,20 +800,10 @@ func (st *BlockState) restoreCanvasFocusAfterEdit(cb Callbacks) {
 
 // swallowScroll keeps wheel/trackpad scrolling over block chrome (header, status
 // bars) from leaking out and scrolling the note around the block.
-func swallowScroll(ui.ScrollEvent) bool {
-	return true
-}
+func swallowScroll(ev ui.InputEvent) bool { return ev.Kind == ui.InputScroll }
 
-func syncTextSignal(slot **ui.Signal[string], val string) *ui.Signal[string] {
-	if *slot == nil || (*slot).Peek() != val {
-		*slot = ui.NewSignal(val)
-	}
-	return *slot
-}
-
-func (st *BlockState) keepCanvasButtonFocus(btn ui.Element) ui.Element {
-	c := ui.Current()
-	if st != nil && c != nil && st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused() {
+func (st *BlockState) keepCanvasButtonFocus(c *ui.Context, btn ui.Element) ui.Element {
+	if st != nil && c != nil && st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
 		btn.KeepFocus()
 	}
 	return btn
@@ -1937,8 +1908,7 @@ func serializeNodesForClipboard(nodes []*Node) string {
 	return strings.Join(parts, "\n")
 }
 
-func (st *BlockState) opCopy() bool {
-	c := ui.Current()
+func (st *BlockState) opCopy(c *ui.Context) bool {
 	if c == nil || st.Root == nil {
 		return false
 	}
@@ -1948,7 +1918,7 @@ func (st *BlockState) opCopy() bool {
 		if text == "" {
 			return false
 		}
-		bui.ServicesFrom(c).WriteClipboard(text)
+		c.Services().WriteClipboard(text)
 		return true
 	}
 	n := st.selectedNode()
@@ -1959,12 +1929,11 @@ func (st *BlockState) opCopy() bool {
 	if text == "" {
 		return false
 	}
-	bui.ServicesFrom(c).WriteClipboard(text)
+	c.Services().WriteClipboard(text)
 	return true
 }
 
-func (st *BlockState) opCut(cb Callbacks) bool {
-	c := ui.Current()
+func (st *BlockState) opCut(c *ui.Context, cb Callbacks) bool {
 	if cb.ReadOnly || c == nil || st.Root == nil {
 		return false
 	}
@@ -1981,7 +1950,7 @@ func (st *BlockState) opCut(cb Callbacks) bool {
 		if text == "" {
 			return false
 		}
-		bui.ServicesFrom(c).WriteClipboard(text)
+		c.Services().WriteClipboard(text)
 		st.deleteTargetNodes(targets, cb)
 		return true
 	}
@@ -1989,7 +1958,7 @@ func (st *BlockState) opCut(cb Callbacks) bool {
 	if n == nil {
 		return false
 	}
-	if !st.opCopy() {
+	if !st.opCopy(c) {
 		return false
 	}
 	if !n.IsTopic() {
@@ -1998,8 +1967,7 @@ func (st *BlockState) opCut(cb Callbacks) bool {
 	return true
 }
 
-func (st *BlockState) opPaste(cb Callbacks) bool {
-	c := ui.Current()
+func (st *BlockState) opPaste(c *ui.Context, cb Callbacks) bool {
 	if cb.ReadOnly || c == nil || st.Root == nil {
 		return false
 	}
@@ -2007,7 +1975,7 @@ func (st *BlockState) opPaste(cb Callbacks) bool {
 	if n == nil {
 		return false
 	}
-	raw := bui.ServicesFrom(c).ReadClipboard()
+	raw := c.Services().ReadClipboard()
 	nodes := ParseClipboardNodes(raw)
 	if len(nodes) == 0 {
 		return false
@@ -2424,6 +2392,7 @@ func (st *BlockState) finishEdit(commit bool, cb Callbacks) {
 	st.editLastLayoutText = ""
 	st.EditFocusPending = false
 	st.EditInsertNewlinePending = false
+	st.EditHandle.CancelFocus()
 	st.EditSelectAll = false
 	st.ComposeText = ""
 	st.lastKeyMod = 0
@@ -2554,7 +2523,7 @@ func (st *BlockState) beginLinkEdit(n *Node) {
 	st.LinkDraft = n.Link
 	st.LinkActiveIdx = -1
 	st.LinkBrokenNotice = false
-	ensureScrollState(&st.LinkListScroll).ScrollTo(0, 0)
+	st.LinkListScroll.Y = 0
 	st.LinkComposing = false
 	st.LinkFocusPending = true
 }
@@ -2570,6 +2539,7 @@ func (st *BlockState) applyLink(target string, cb Callbacks) {
 		st.LinkFocusPending = false
 		st.LinkComposing = false
 		st.LinkBrokenNotice = false
+		st.LinkHandle.CancelFocus()
 		return
 	}
 	n := st.Root.FindByID(st.LinkNodeID)
@@ -2577,6 +2547,7 @@ func (st *BlockState) applyLink(target string, cb Callbacks) {
 	st.LinkFocusPending = false
 	st.LinkComposing = false
 	st.LinkBrokenNotice = false
+	st.LinkHandle.CancelFocus()
 	if n == nil {
 		return
 	}
@@ -2622,6 +2593,7 @@ func (st *BlockState) CloseFind() {
 	st.FindOpen = false
 	st.FindFocusPending = false
 	st.FindComposing = false
+	st.FindHandle.CancelFocus()
 	st.FindMatchIDs = nil
 	st.FindMatchSet = nil
 	st.FindCurrentIdx = 0
@@ -2708,6 +2680,7 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 	st.LinkFocusPending = false
 	st.LinkComposing = false
 	st.FindComposing = false
+	st.LinkHandle.CancelFocus()
 	st.ExportMenuOpen = false
 	st.ShortcutsOpen = false
 	st.ImportResult = nil
@@ -2726,7 +2699,7 @@ func (st *BlockState) SwitchView(mode ViewMode, focus bool, cb Callbacks) {
 	st.resetDrag()
 	st.clearMultiSelect()
 	if st.View != mode {
-		ensureScrollState(&st.HintScroll).ScrollTo(0, 0)
+		st.HintScroll.X = 0
 	}
 	st.View = mode
 	st.fsCamAnimActive = false
@@ -2775,43 +2748,30 @@ func (st *BlockState) captureBlockTextKey(k ui.TextKey) bool {
 // handleBlockShortcuts runs chords scoped to this block. They only fire while
 // the block owns focus or is fullscreen, so ⌘1-9 still switch editor tabs
 // everywhere else.
-func (st *BlockState) handleBlockShortcuts(fullscreen bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) handleBlockShortcuts(c *ui.Context, fullscreen bool, cb Callbacks) {
 	view, fsToggle, toggleShortcuts := st.pendingView, st.pendingFSToggle, st.pendingShortcuts
 	st.pendingView, st.pendingFSToggle, st.pendingShortcuts = "", false, false
-	if fullscreen || st.HasFocus() {
+	if !fullscreen && !st.HasFocus(c) && view == "" && !fsToggle && !toggleShortcuts {
+		return
+	}
+	if view == "" {
 		for _, mode := range viewOrder {
-			m := mode
-			ui.Shortcut(ui.Cmd, viewDigitKey(m), func() {
-				st.SwitchView(m, true, cb)
-				bui.InvalidateContext(c)
-			})
-		}
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter, func() {
-			if fullscreen {
-				st.ExitFullscreen(cb)
-			} else {
-				st.EnterFullscreen(cb)
+			if d := viewDigitKey(mode); c.Shortcut(ui.Cmd, d) {
+				view = mode
+				break
 			}
-			bui.InvalidateContext(c)
-		})
-		toggleSC := func() {
-			st.ShortcutsOpen = !st.ShortcutsOpen
-			if st.ShortcutsOpen {
-				st.ExportMenuOpen = false
-				st.LinkNodeID = 0
-				st.ImportResult = nil
-			}
-			bui.InvalidateContext(c)
 		}
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeySlash, toggleSC)
-		if theme.IsMacOS() {
-			ui.Shortcut(0, ui.KeyF1, toggleSC)
-		}
+	}
+	if !fsToggle && c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEnter) {
+		fsToggle = true
+	}
+	if !toggleShortcuts && !c.ShortcutRepeated() &&
+		(c.Shortcut(ui.Cmd|ui.Shift, ui.KeySlash) || (theme.IsMacOS() && c.Shortcut(0, ui.KeyF1))) {
+		toggleShortcuts = true
 	}
 	if view != "" {
 		st.SwitchView(view, true, cb)
-		bui.InvalidateContext(c)
+		c.Invalidate()
 	}
 	if fsToggle {
 		if fullscreen {
@@ -2819,7 +2779,7 @@ func (st *BlockState) handleBlockShortcuts(fullscreen bool, cb Callbacks) {
 		} else {
 			st.EnterFullscreen(cb)
 		}
-		bui.InvalidateContext(c)
+		c.Invalidate()
 	}
 	if toggleShortcuts {
 		st.ShortcutsOpen = !st.ShortcutsOpen
@@ -2828,7 +2788,7 @@ func (st *BlockState) handleBlockShortcuts(fullscreen bool, cb Callbacks) {
 			st.LinkNodeID = 0
 			st.ImportResult = nil
 		}
-		bui.InvalidateContext(c)
+		c.Invalidate()
 	}
 }
 
@@ -2869,7 +2829,7 @@ func (st *BlockState) OpenExportMenu() {
 	st.ImportResult = nil
 	st.ImportUndoBefore = ""
 	st.ImportUndoAfter = ""
-	ensureScrollState(&st.ExportMenuScroll).ScrollTo(0, 0)
+	st.ExportMenuScroll.Y = 0
 	st.ExportMenuOpen = true
 }
 
@@ -2983,8 +2943,7 @@ func (st *BlockState) triggerExport(format Format, cb Callbacks) {
 	})
 }
 
-func (st *BlockState) copyPNGToClipboard(cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) copyPNGToClipboard(c *ui.Context, cb Callbacks) {
 	if st.Root == nil || c == nil {
 		return
 	}
@@ -2997,19 +2956,18 @@ func (st *BlockState) copyPNGToClipboard(cb Callbacks) {
 		}
 		return
 	}
-	bui.ServicesFrom(c).WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
+	c.Services().WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
 	if cb.OnNotify != nil {
 		cb.OnNotify(theme.Tr("已复制 PNG 图片", "Copied PNG image"), "success")
 	}
 }
 
-func (st *BlockState) copyMarkdownToClipboard(cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) copyMarkdownToClipboard(c *ui.Context, cb Callbacks) {
 	if st.Root == nil || c == nil {
 		return
 	}
 	st.ExportMenuOpen = false
-	bui.ServicesFrom(c).WriteClipboard(SerializeMarkdown(st.Root))
+	c.Services().WriteClipboard(SerializeMarkdown(st.Root))
 	if cb.OnNotify != nil {
 		cb.OnNotify(theme.Tr("已复制 Markdown", "Copied Markdown"), "success")
 	}
@@ -3121,7 +3079,7 @@ func (st *BlockState) hasValidFullscreenTransitionCoords() bool {
 }
 
 func (st *BlockState) shouldAnimateFullscreen() bool {
-	if st.reduceMotion {
+	if testing.Testing() || bui.IsProbeEnabled() || st.reduceMotion {
 		return false
 	}
 	return st.hasValidFullscreenTransitionCoords()
@@ -3527,8 +3485,7 @@ func lerpCameraViewport(from, to Camera, fromW, fromH, toW, toH, curW, curH, t f
 // --- Inline & Fullscreen Render Entry Points ---
 
 // RenderInline renders the interactive Ocean Paper MindMap block inside the note editor.
-func (st *BlockState) RenderInline(id string, source string, cfg Config, focused bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) RenderInline(c *ui.Context, id string, source string, cfg Config, focused bool, cb Callbacks) {
 	st.tabFocusClaimedThisFrame = false
 	st.inlineRenderedThisFrame = true
 	st.inlineRenderedLastFrame = true
@@ -3536,10 +3493,10 @@ func (st *BlockState) RenderInline(id string, source string, cfg Config, focused
 	st.lastCfg = cfg
 	st.lastCfgSet = true
 	st.reduceMotion = c.Preferences().ReduceMotion
-	st.lastHasFocus = st.HasFocus()
+	st.lastHasFocus = st.HasFocus(c)
 	st.lastInlineFocused = focused || st.lastHasFocus || st.EditingID != 0
 	if !st.IsFullscreenOverlayActive() {
-		st.handleBlockShortcuts(false, cb)
+		st.handleBlockShortcuts(c, false, cb)
 	}
 	pal := theme.Ocean()
 	borderCol := pal.Hairline
@@ -3547,11 +3504,11 @@ func (st *BlockState) RenderInline(id string, source string, cfg Config, focused
 		borderCol = pal.Accent
 	}
 
-	card := ui.Column().Key("mm-card-"+id).Style(style.Width(style.Fill), style.Overflow(style.Clip))
+	card := ui.Column(c.Key("mm-card-" + id)).FillWidth().Clip()
 	if theme.GlassShellEnabled() {
-		bui.GroupCardSurface(card).Style(style.Background(st.glassSurfaceBG(pal)))
+		bui.GroupCardSurface(card).Background(st.glassSurfaceBG(pal))
 	} else {
-		card.Style(style.Radius(theme.RadiusLG), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(borderCol))
+		card.Radius(theme.RadiusLG).Background(pal.Paper).Border(1, borderCol)
 	}
 	if cr := card.LayoutBounds(); cr.W > 0 && cr.H > 0 {
 		st.inlineCardRect = cr
@@ -3563,7 +3520,10 @@ func (st *BlockState) RenderInline(id string, source string, cfg Config, focused
 			st.inlineCardRectValid = true
 		}
 		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
-			p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent, 1, theme.RadiusMenuG)
+			p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent, theme.RadiusMenuG, 1)
+		}
+		if bui.IsProbeEnabled() {
+			bui.RecordBounds("mm-card-"+id, r)
 		}
 	})
 	card.Children(func() {
@@ -3571,48 +3531,51 @@ func (st *BlockState) RenderInline(id string, source string, cfg Config, focused
 			// Keep only one active interactive canvas mounted while fullscreen (or its exit
 			// animation) is active, preserving the exact inline height to prevent scroll jump.
 			placeholderH := st.inlinePlaceholderInnerHeight(cfg)
-			box := ui.Column().Key("mm-inline-fs-placeholder-"+id).Style(style.Width(style.Fill), style.Height(placeholderH), style.Padding(theme.Space16), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space10), style.Background(pal.CodeBG))
+			box := ui.Column(c.Key("mm-inline-fs-placeholder-" + id)).FillWidth().Height(placeholderH).
+				Padding(theme.Space16).AlignItems(ui.Center).Justify(ui.Center).Gap(theme.Space10).
+				Background(pal.CodeBG)
 			box.Children(func() {
-				ui.Text(theme.Tr("正在全屏查看思维导图", "Mind map is open in fullscreen")).
-					Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
-				exitBtn := ui.ButtonBase().Key("mm-inline-fs-exit-"+id).
-					Style(style.Height(theme.HeightChrome), style.Padding(0, theme.Space12, 0, theme.Space12), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				ui.Text(c, theme.Tr("正在全屏查看思维导图", "Mind map is open in fullscreen")).
+					FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				exitBtn := ui.ButtonBase(c.Key("mm-inline-fs-exit-" + id)).
+					Height(theme.HeightChrome).PaddingX(theme.Space12).Center().Cursor(ui.CursorPointer).
 					Label(theme.Tr("退出全屏", "Exit Fullscreen"))
 				if theme.GlassShellEnabled() {
-					bui.GlassControlSurface(exitBtn, false, false, false)
+					bui.GlassControlSurface(exitBtn, exitBtn.Hovered(), exitBtn.Pressed(), false)
 				} else {
-					exitBtn.Style(style.Radius(theme.RadiusSM), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper),
-						style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+					exitBtn.Radius(theme.RadiusSM).Border(1, pal.BtnBorder).Background(pal.Paper)
+					if exitBtn.Hovered() || exitBtn.Pressed() {
+						exitBtn.Background(pal.Hover)
+					}
 				}
 				exitBtn.Children(func() {
-					ui.Text(theme.Tr("退出全屏", "Exit Fullscreen")).
-						Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
+					ui.Text(c, theme.Tr("退出全屏", "Exit Fullscreen")).
+						FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 				})
-				exitBtn.OnClick(func() {
+				if exitBtn.Clicked() {
 					st.ExitFullscreen(cb)
-					bui.InvalidateContext(c)
-				})
+					c.Invalidate()
+				}
 			})
 			return
 		}
-		st.renderHeader(id, false, cb)
+		st.renderHeader(c, id, false, cb)
 		if st.IsFullscreenOverlayActive() {
 			// Fullscreen was just toggled on during header click; defer body/hint rendering
-			// to RenderFullscreen in this frame so handles/ScrollState are never bound twice.
-			bui.InvalidateContext(c)
+			// to RenderFullscreen in this frame so ui.Handle/ScrollState are never bound twice.
+			c.Invalidate()
 			return
 		}
 		st.inlineBodyMountedThisFrame = true
-		st.renderBody(id, st.inlineCanvasHeight(cfg), false, cb)
+		st.renderBody(c, id, st.inlineCanvasHeight(cfg), false, cb)
 		if cfg.ShowHints && st.View != ViewSource {
-			st.renderHintBar(id, cb)
+			st.renderHintBar(c, id, cb)
 		}
 	})
 }
 
 // RenderFullscreen renders the full-window interactive MindMap overlay when Fullscreen is active.
-func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) RenderFullscreen(c *ui.Context, id string, source string, cfg Config, cb Callbacks) {
 	if st == nil {
 		return
 	}
@@ -3627,7 +3590,7 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 	if st.inlineBodyMountedThisFrame {
 		// RenderInline already mounted live handles in this frame; defer overlay mount to next frame.
 		st.inlineBodyMountedThisFrame = false
-		bui.InvalidateContext(c)
+		c.Invalidate()
 		return
 	}
 	st.tabFocusClaimedThisFrame = false
@@ -3638,10 +3601,10 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 	pal := theme.Ocean()
 
 	if st.fsAnimActive {
-		if st.reduceMotion || !st.hasValidFullscreenTransitionCoords() {
+		if testing.Testing() || bui.IsProbeEnabled() || st.reduceMotion || !st.hasValidFullscreenTransitionCoords() {
 			st.snapFullscreenTransition()
 			if !st.Fullscreen {
-				bui.InvalidateContext(c)
+				c.Invalidate()
 				return
 			}
 		} else {
@@ -3666,6 +3629,8 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 					if rawT >= 1 {
 						st.fsAnimActive = false
 						st.fsVisualProgress = 1
+					} else {
+						c.AnimationFrame()
 					}
 				}
 			} else {
@@ -3673,7 +3638,7 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 				if dur <= 0 {
 					st.fsCamProgress = 1
 					st.finishExitAnimation()
-					bui.InvalidateContext(c)
+					c.Invalidate()
 				} else {
 					rawT := clampFloat32(float32(now.Sub(st.fsAnimStart))/float32(dur), 0, 1)
 					eased := fsTransitionEase(rawT)
@@ -3681,43 +3646,37 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 					st.fsVisualProgress = st.fsAnimFromProgress * (1 - eased)
 					if rawT >= 1 {
 						st.finishExitAnimation()
-						bui.InvalidateContext(c)
+						c.Invalidate()
+					} else {
+						c.AnimationFrame()
 					}
 				}
 			}
 		}
 	}
 
-	st.lastHasFocus = st.HasFocus()
+	st.lastHasFocus = st.HasFocus(c)
 	if st.Fullscreen && !st.fsAnimActive {
-		st.handleBlockShortcuts(true, cb)
+		st.handleBlockShortcuts(c, true, cb)
 	}
-	if st.Fullscreen && st.View == ViewOutline && st.EditingID == 0 && st.LinkNodeID == 0 && !st.OutlineHandle.FocusWithin() {
-		toggleFoldAll := func() {
+	if st.Fullscreen && st.View == ViewOutline && st.EditingID == 0 && st.LinkNodeID == 0 && !st.OutlineHandle.FocusWithin(c) {
+		if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyPeriod) || c.Shortcut(ui.Cmd|ui.Alt, ui.KeySlash) {
 			st.outlineToggleFoldAll()
-			bui.InvalidateContext(c)
-		}
-		ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyPeriod, toggleFoldAll)
-		ui.Shortcut(ui.Cmd|ui.Alt, ui.KeySlash, toggleFoldAll)
-		if !cb.ReadOnly {
-			doRedo := func() {
+			c.Invalidate()
+		} else if !cb.ReadOnly {
+			if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ) || c.Shortcut(ui.Cmd, ui.KeyY) {
 				st.opRedo(cb)
-				bui.InvalidateContext(c)
-			}
-			ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyZ, doRedo)
-			ui.Shortcut(ui.Cmd, ui.KeyY, doRedo)
-			ui.Shortcut(ui.Cmd, ui.KeyZ, func() {
+			} else if c.Shortcut(ui.Cmd, ui.KeyZ) {
 				st.opUndo(cb)
-				bui.InvalidateContext(c)
-			})
+			}
 		}
 	}
 
-	winW, winH := bui.WindowSize(c)
+	winW, winH := c.Size()
 	if winW > 0 && winH > 0 {
 		st.fsWinW, st.fsWinH = winW, winH
 	}
-	tb := bui.TitleBar()
+	tb := bui.TitleBar(c)
 	st.fsHeaderH = max(tb.Height, mindMapHeaderHeight())
 
 	overlayBG := pal.Paper
@@ -3725,16 +3684,10 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 		overlayBG = st.glassSurfaceBG(pal)
 	}
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
-	bui.PersistentOverlayContent("mm-fullscreen-"+id, func() {
+	ui.Overlay(c, func() {
 		var overlay ui.Element
 		if animatingOverlay {
-			initP := clampFloat32(st.fsVisualProgress, 0, 1)
-			if st.fsAnimProgSig == nil {
-				st.fsAnimProgSig = ui.NewSignal(initP)
-			} else if st.fsAnimProgSig.Peek() != initP {
-				bui.PostSignalSet(c, st.fsAnimProgSig, initP)
-			}
-			progSig := st.fsAnimProgSig
+			p := clampFloat32(st.fsVisualProgress, 0, 1)
 			inlineWin := st.inlineCardRect
 			if !st.Fullscreen {
 				targetH := st.inlinePlaceholderInnerHeight(cfg) + 2
@@ -3747,130 +3700,55 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 			if fullWin.W <= 0 || fullWin.H <= 0 {
 				fullWin = st.editorBounds
 			}
-			baseRadius := theme.RadiusLG
+			cur := lerpRect(inlineWin, fullWin, p)
+			radius := theme.RadiusLG * (1 - p)
 			borderCol := pal.Hairline
 			if theme.GlassShellEnabled() {
-				baseRadius = theme.RadiusMenuG
+				radius = theme.RadiusMenuG * (1 - p)
 				borderCol = pal.Glass(false).PaperBorder
 			}
 			if st.fsBorderFocused {
 				borderCol = pal.Accent
 			}
-			overlay = ui.Column().Key("mm-fullscreen-"+id).Style(
-				style.Position(style.Absolute),
-				style.Background(overlayBG),
-				style.BorderWidth(1),
-				style.Overflow(style.Clip),
-				style.Dynamic(func() style.Attr {
-					p := clampFloat32(progSig.Get(), 0, 1)
-					cur := lerpRect(inlineWin, fullWin, p)
-					radius := baseRadius * (1 - p)
-					borderAlpha := 1 - p
-					attrs := []style.Attr{
-						style.Left(cur.X), style.Top(cur.Y), style.Width(cur.W), style.Height(cur.H),
-						style.BorderColor(borderCol.Alpha(borderAlpha)),
-					}
-					if radius > 0.05 {
-						attrs = append(attrs, style.Radius(radius))
-					} else {
-						attrs = append(attrs, style.Radius(0))
-					}
-					return style.Of(attrs...)
-				}),
-			)
-			if st.fsAnimActive {
-				overlay.DrawOver(func(pt *ui.Painter, _ ui.Rect) {
-					if !st.fsAnimActive {
-						return
-					}
-					tNow := pt.Now()
-					if tNow.IsZero() {
-						tNow = time.Now()
-					}
-					if st.fsAnimEntering {
-						dur := time.Duration(float64(fsEnterDuration) * float64(max(1-st.fsAnimFromProgress, 0)))
-						if dur <= 0 {
-							st.fsAnimActive = false
-							st.fsVisualProgress = 1
-							st.fsCamProgress = 1
-							bui.PostSignalSet(c, progSig, 1)
-							bui.InvalidateContext(c)
-							return
-						}
-						rawT := clampFloat32(float32(tNow.Sub(st.fsAnimStart))/float32(dur), 0, 1)
-						eased := fsTransitionEase(rawT)
-						st.fsCamProgress = eased
-						st.fsVisualProgress = st.fsAnimFromProgress + (1-st.fsAnimFromProgress)*eased
-						bui.PostSignalSet(c, progSig, st.fsVisualProgress)
-						if st.CanvasHandle.Valid() {
-							st.CanvasHandle.Repaint()
-						}
-						if rawT >= 1 {
-							st.fsAnimActive = false
-							st.fsVisualProgress = 1
-							bui.InvalidateContext(c)
-						} else {
-							pt.AnimationFrame()
-						}
-					} else {
-						dur := time.Duration(float64(fsExitDuration) * float64(max(st.fsAnimFromProgress, 0)))
-						if dur <= 0 {
-							st.fsCamProgress = 1
-							st.finishExitAnimation()
-							bui.PostSignalSet(c, progSig, 0)
-							bui.InvalidateContext(c)
-							return
-						}
-						rawT := clampFloat32(float32(tNow.Sub(st.fsAnimStart))/float32(dur), 0, 1)
-						eased := fsTransitionEase(rawT)
-						st.fsCamProgress = eased
-						st.fsVisualProgress = st.fsAnimFromProgress * (1 - eased)
-						bui.PostSignalSet(c, progSig, st.fsVisualProgress)
-						if st.CanvasHandle.Valid() {
-							st.CanvasHandle.Repaint()
-						}
-						if rawT >= 1 {
-							st.finishExitAnimation()
-							bui.InvalidateContext(c)
-						} else {
-							pt.AnimationFrame()
-						}
-					}
-				})
+			borderAlpha := 1 - p
+			overlay = ui.Column(c.Key("mm-fullscreen-"+id)).Absolute().
+				Left(cur.X).Top(cur.Y).Width(cur.W).Height(cur.H).
+				Background(overlayBG).Border(1, borderCol.Alpha(borderAlpha)).Clip()
+			if radius > 0.05 {
+				overlay.Radius(radius)
 			}
 			if !st.Fullscreen {
 				overlay.IgnoreInput(true)
 			}
 		} else {
-			overlay = ui.Column().Key("mm-fullscreen-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(overlayBG), style.Overflow(style.Clip))
+			overlay = ui.Column(c.Key("mm-fullscreen-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				Background(overlayBG).Clip()
 			if !st.Fullscreen {
 				overlay.IgnoreInput(true)
 			}
 		}
+		bui.Probe(overlay, "mm-fullscreen-"+id)
 		hadModalPopup := st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
 		overlay.Children(func() {
-			st.renderHeader(id+"-fs", true, cb)
+			st.renderHeader(c, id+"-fs", true, cb)
 			if !st.IsFullscreenOverlayActive() && !animatingOverlay {
-				bui.InvalidateContext(c)
+				c.Invalidate()
 				return
 			}
-			st.renderBody(id+"-fs", 0, true, cb)
+			st.renderBody(c, id+"-fs", 0, true, cb)
 			if cfg.ShowHints && st.View != ViewSource {
-				st.renderHintBar(id+"-fs", cb)
+				st.renderHintBar(c, id+"-fs", cb)
 			}
 			if st.Fullscreen && !st.fsAnimActive && !st.fsEscHintShown {
-				st.renderFullscreenEscHint(id, cfg)
+				st.renderFullscreenEscHint(c, id, cfg)
 			}
 		})
-		overlay.OverlayShortcut(0, ui.KeyEscape, func() {
-			if !(st.Fullscreen && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
-				st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
-				st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
-				!st.FindHandle.Focused() && !st.FindFocusPending && !st.FindComposing &&
-				!(st.FindOpen && st.FindBarHandle.FocusWithin()) &&
-				!st.OutlineHandle.FocusWithin()) {
-				return
-			}
+		if st.Fullscreen && !hadModalPopup && st.EditingID == 0 && !st.EditFocusPending && st.EditCompose == "" &&
+			st.LinkNodeID == 0 && !st.LinkFocusPending && !st.LinkComposing &&
+			st.ComposeText == "" && !st.OutlineComposing && !st.SourceComposing &&
+			!st.FindHandle.Focused(c) && !st.FindFocusPending && !st.FindComposing &&
+			!(st.FindOpen && st.FindBarHandle.FocusWithin(c)) &&
+			!st.OutlineHandle.FocusWithin(c) && overlay.OverlayShortcut(0, ui.KeyEscape) {
 			switch {
 			case st.BoxSelecting:
 				st.resetBoxSelect()
@@ -3888,16 +3766,16 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 				} else {
 					st.OutlineZoomID = 0
 				}
+				c.Invalidate()
 			default:
 				st.ExitFullscreen(cb)
+				c.Invalidate()
 			}
-			bui.InvalidateContext(c)
-		})
+		}
 	})
 }
 
-func (st *BlockState) renderFullscreenEscHint(id string, cfg Config) {
-	c := ui.Current()
+func (st *BlockState) renderFullscreenEscHint(c *ui.Context, id string, cfg Config) {
 	now := c.Now()
 	if now.IsZero() {
 		now = time.Now()
@@ -3910,74 +3788,39 @@ func (st *BlockState) renderFullscreenEscHint(id string, cfg Config) {
 		st.fsEscHintShown = true
 		return
 	}
-	initAlpha := float32(1)
+	alpha := float32(1)
 	if elapsed > fsEscHintHold {
-		initAlpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
+		alpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
+		c.AnimationFrame()
+	} else if !testing.Testing() && !bui.IsProbeEnabled() {
+		c.After(fsEscHintHold - elapsed + 10*time.Millisecond)
 	}
-	if st.fsEscAlphaSig == nil {
-		st.fsEscAlphaSig = ui.NewSignal(initAlpha)
-	} else if st.fsEscAlphaSig.Peek() != initAlpha {
-		bui.PostSignalSet(c, st.fsEscAlphaSig, initAlpha)
-	}
-	alphaSig := st.fsEscAlphaSig
 	pal := theme.Ocean()
 	bottomOffset := theme.Space20
 	if cfg.ShowHints && st.View != ViewSource {
 		bottomOffset = mindMapHintBandHeight() + theme.Space12
 	}
-	hint := ui.Row().Key("mm-fs-esc-hint-"+id).Style(
-		style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottomOffset), style.Justify(style.Center),
-		style.Opacity(alphaSig),
-	).IgnoreInput(true)
-	if elapsed < fsEscHintHold && c != nil {
-		wait := fsEscHintHold - elapsed + 10*time.Millisecond
-		cancel := c.After(wait, func() {
-			if hint.Valid() {
-				hint.Repaint()
-			}
-		})
-		ui.OnCleanup(func() {
-			if cancel != nil {
-				cancel()
-			}
-		})
-	}
-	hint.DrawOver(func(pt *ui.Painter, _ ui.Rect) {
-		tNow := pt.Now()
-		if tNow.IsZero() {
-			tNow = time.Now()
-		}
-		el := tNow.Sub(st.fsEscHintStart)
-		if el >= fsEscHintTotal {
-			st.fsEscHintShown = true
-			bui.PostSignalSet(c, alphaSig, 0)
-			bui.InvalidateContext(c)
-			return
-		}
-		if el > fsEscHintHold {
-			a := clampFloat32(1-float32(el-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
-			bui.PostSignalSet(c, alphaSig, a)
-			pt.AnimationFrame()
-		}
-	})
-	hint.Children(func() {
-		ui.Row().Style(style.Padding(theme.Space4, theme.Space12), style.Radius(theme.RadiusPill), style.Background(pal.Menu.Alpha(0.92)), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Align(style.Center)).Children(func() {
-			ui.Text(theme.Tr("Esc 退出全屏", "Esc to exit")).
-				Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+	ui.Row(c.Key("mm-fs-esc-hint-"+id)).Absolute().Left(0).Right(0).Bottom(bottomOffset).
+		Justify(ui.Center).IgnoreInput(true).Children(func() {
+		ui.Row(c).Padding(theme.Space4, theme.Space12).Radius(theme.RadiusPill).
+			Background(pal.Menu.Alpha(0.92 * alpha)).Border(1, pal.Hairline.Alpha(alpha)).
+			AlignItems(ui.Center).Children(func() {
+			ui.Text(c, theme.Tr("Esc 退出全屏", "Esc to exit")).
+				FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+				TextColor(pal.TextSecondary.Alpha(alpha)).SingleLine()
 		})
 	})
 }
 
 // --- Header Bar ---
 
-func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderHeader(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
 	glass := theme.GlassShellEnabled()
 	narrow := !fullscreen && st.inlineCardRectValid && st.inlineCardRect.W > 0 && st.inlineCardRect.W < 520
 	compact := glass && narrow
 	if glass && fullscreen {
-		winW, _ := bui.WindowSize(c)
+		winW, _ := c.Size()
 		if winW > 0 {
 			compact = winW < 520
 		} else if st.editorBoundsValid {
@@ -3997,24 +3840,22 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 	hdrH := mindMapHeaderHeight()
 	var tb ui.TitleBar
 	if fullscreen {
-		tb = bui.TitleBar()
+		tb = bui.TitleBar(c)
 		hdrH = max(tb.Height, hdrH)
 	}
-	hdrAttrs := []style.Attr{style.Width(style.Fill), style.Height(hdrH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(hdrGap)}
+	hdr := ui.Row(c.Key("mm-hdr-" + id)).FillWidth().Height(hdrH).Shrink(0).
+		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(hdrGap)
 	if fullscreen {
-		hdrAttrs = append(hdrAttrs, style.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left))
+		hdr.Padding(0, hdrPadX+tb.Right, 0, hdrPadX+tb.Left)
 	} else {
-		hdrAttrs = append(hdrAttrs, style.Padding(0, hdrPadX))
+		hdr.PaddingX(hdrPadX)
 	}
-	if !glass {
-		hdrAttrs = append(hdrAttrs, style.Background(pal.Paper))
-	}
-	hdr := ui.Row().Key("mm-hdr-" + id).Style(hdrAttrs...)
-	hdr.OnScroll(swallowScroll)
+	hdr.HandleInput(swallowScroll)
 	if st.View == ViewMap {
-		st.keepCanvasButtonFocus(hdr)
+		st.keepCanvasButtonFocus(c, hdr)
 	}
 	if !glass {
+		hdr.Background(pal.Paper)
 		hdr.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			p.Line(r.X, r.Y+r.H-0.5, r.X+r.W, r.Y+r.H-0.5, 1, pal.Hairline)
 		})
@@ -4028,7 +3869,7 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 			fsTip = theme.Tr("退出全屏", "Exit fullscreen")
 			fsShortcut = "Esc"
 		}
-		fsBtn := st.keepCanvasButtonFocus(bui.IconButton(fsIcon, bui.IconButtonOptions{
+		fsBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, fsIcon, bui.IconButtonOptions{
 			ID:       "mm-fs-" + id,
 			Label:    fsTip,
 			Tooltip:  fsTip,
@@ -4037,28 +3878,28 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 			IconSize: theme.IconAction,
 			Radius:   btnRadius,
 		}))
-		fsBtn.OnClick(func() {
+		if fsBtn.Clicked() {
 			if fullscreen {
 				st.ExitFullscreen(cb)
 			} else {
 				st.EnterFullscreen(cb)
 			}
-			bui.InvalidateContext(c)
-		})
+			c.Invalidate()
+		}
 	}
 
 	hdr.Children(func() {
 		renderSegmented := func() {
 			// Neutral-ring segmented view switcher (导图 / 大纲 / 源码).
-			leftGroup := ui.Row().Key("mm-hdr-left-"+id).Style(style.Align(style.Center), style.Gap(theme.Space6), style.NoShrink(true))
+			leftGroup := ui.Row(c.Key("mm-hdr-left-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			leftGroup.Children(func() {
-				seg := ui.Row().Key("mm-seg-"+id).Style(style.Align(style.Center), style.Gap(theme.Space2), style.NoShrink(true))
+				seg := ui.Row(c.Key("mm-seg-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 				if glass {
-					bui.GlassCapsuleSurface(seg).Style(style.Padding(0, theme.Space4))
+					bui.GlassCapsuleSurface(seg).PaddingX(theme.Space4)
 				}
 				// Holding ⌘ while the block owns focus reveals each tab's ⌘1/2/3 keycap,
 				// the same way browsers surface tab numbers.
-				scoped := fullscreen || st.HasFocus() || st.EditingID != 0
+				scoped := fullscreen || st.HasFocus(c) || st.EditingID != 0
 				showDigits := scoped && isMMPrimaryMod(c.Modifiers()) && !compact
 				seg.Children(func() {
 					tabs := []struct {
@@ -4071,72 +3912,73 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 						{ViewSource, icons.Source, theme.Tr("源码", "Source")},
 					}
 					for _, tab := range tabs {
-						t := tab
-						active := st.View == t.mode
-						btnAttrs := []style.Attr{style.Height(btnSize), style.Radius(btnRadius), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.NoShrink(true)}
+						active := st.View == tab.mode
+						btn := ui.ButtonBase(c.Key("mm-tab-" + id + "-" + string(tab.mode))).
+							Height(btnSize).PaddingX(theme.Space8).Radius(btnRadius).
+							AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(tab.label)
 						if compact {
-							btnAttrs = append(btnAttrs, style.Width(btnSize), style.Padding(0), style.Justify(style.Center))
+							btn.Size(btnSize, btnSize).PaddingX(0).Center()
 						} else if narrow {
-							btnAttrs = append(btnAttrs, style.Padding(0, theme.Space6))
-						} else {
-							btnAttrs = append(btnAttrs, style.Padding(0, theme.Space8))
+							btn.PaddingX(theme.Space6)
 						}
-						btn := ui.ButtonBase().Key("mm-tab-" + id + "-" + string(t.mode)).Style(btnAttrs...).Label(t.label)
+						hov := btn.Hovered()
+						prs := btn.Pressed()
 						fg := pal.TextSecondary
-						if active {
+						if active || hov || prs {
 							fg = pal.Text
 						}
 						if glass {
-							bui.GlassBareControlSurface(btn, false, false, active, !active)
+							bui.GlassBareControlSurface(btn, hov, prs, active, !active)
 						} else {
-							bg := style.Transparent
-							border := style.Transparent
+							bg := ui.Transparent
+							border := ui.Transparent
 							if active {
 								bg = pal.Selected
 								border = pal.SelectedBorder
-							} else {
-								btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+							} else if hov || prs {
+								bg = pal.Hover
 							}
 							bui.AnimateSurfaceColors(btn, bg, border, active)
 						}
-						sc := viewShortcutLabel(t.mode)
+						sc := viewShortcutLabel(tab.mode)
 						if !showDigits {
-							bui.TooltipShortcut(btn, t.label, sc)
+							bui.TooltipShortcut(c, btn, tab.label, sc)
 						}
-						st.keepCanvasButtonFocus(btn)
+						st.keepCanvasButtonFocus(c, btn)
 						btn.Children(func() {
-							icons.DrawAnimated(t.icon, theme.IconInline, pal.DuoIconColors(fg), active)
+							icons.DrawAnimated(c, tab.icon, theme.IconInline, pal.DuoIconColors(fg), active || hov || prs)
 							if !compact {
-								ui.Text(t.label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
+								ui.Text(c, tab.label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 							}
 							if showDigits {
-								bui.Keycap(sc)
+								bui.Keycap(c, sc)
 							}
 						})
-						btn.OnClick(func() {
-							st.SwitchView(t.mode, true, cb)
-							bui.InvalidateContext(c)
-						})
+						if btn.Clicked() {
+							st.SwitchView(tab.mode, true, cb)
+						}
 					}
 				})
 			})
 		}
 
 		if fullscreen {
-			fsLeft := ui.Row().Key("mm-hdr-fs-left-"+id).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Center), style.Gap(theme.Space6)).DragWindow()
+			fsLeft := ui.Row(c.Key("mm-hdr-fs-left-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+				AlignItems(ui.Center).Gap(theme.Space6).DragWindow()
 			fsLeft.Children(func() {
 				if glass {
-					exitWrap := ui.Row().Key("mm-fs-exit-wrap-"+id).Style(style.Align(style.Center), style.NoShrink(true))
-					bui.GlassCapsuleSurface(exitWrap).Style(style.Padding(0, theme.Space4))
+					exitWrap := ui.Row(c.Key("mm-fs-exit-wrap-" + id)).AlignItems(ui.Center).Shrink(0)
+					bui.GlassCapsuleSurface(exitWrap).PaddingX(theme.Space4)
 					exitWrap.Children(renderFullscreenBtn)
 				} else {
 					renderFullscreenBtn()
 				}
 				if st.Root != nil {
 					if title := strings.TrimSpace(st.Root.Text); title != "" {
-						ui.Text(title).
-							Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-								theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+						ui.Text(c, title).
+							FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+							FontWeight(theme.WeightControl).TextColor(pal.Text).
+							SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					}
 				}
 			})
@@ -4147,250 +3989,245 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 
 		// Right: Context-aware actions tailored to the active view.
 		renderRightActions := func() {
-			actions := ui.Row().Key("mm-act-"+id).Style(style.Align(style.Center), style.Gap(theme.Space2), style.NoShrink(true))
+			actions := ui.Row(c.Key("mm-act-" + id)).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 			if glass {
-				bui.GlassCapsuleSurface(actions).Style(style.Padding(0, theme.Space4))
+				bui.GlassCapsuleSurface(actions).PaddingX(theme.Space4)
 				if compact {
-					actions.Style(style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip))
+					actions.Shrink(1).MinWidth(0).Clip()
 				}
 			}
 			renderActions := func() {
-				// Undo / Redo chrome buttons in Map and Outline views.
-				if st.View != ViewSource && !cb.ReadOnly {
-					st.renderHeaderHistoryBtn("mm-undo-"+id, false, st.canUndo(cb), btnSize, btnRadius, theme.Tr("撤销", "Undo"), mmShortcutLabel("⌘Z", "Ctrl+Z"), func() {
-						st.opUndo(cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
-					st.renderHeaderHistoryBtn("mm-redo-"+id, true, st.canRedo(cb), btnSize, btnRadius, theme.Tr("重做", "Redo"), mmShortcutLabel("⌘⇧Z", "Ctrl+Y"), func() {
-						st.opRedo(cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
-					ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Margin(0, theme.Space2), style.Background(pal.Hairline), style.NoShrink(true))
+			// Undo / Redo chrome buttons in Map and Outline views.
+			if st.View != ViewSource && !cb.ReadOnly {
+				st.renderHeaderHistoryBtn(c, "mm-undo-"+id, false, st.canUndo(cb), btnSize, btnRadius, theme.Tr("撤销", "Undo"), mmShortcutLabel("⌘Z", "Ctrl+Z"), func() {
+					st.opUndo(cb)
+					st.focusCanvas(c, cb)
+					c.Invalidate()
+				})
+				st.renderHeaderHistoryBtn(c, "mm-redo-"+id, true, st.canRedo(cb), btnSize, btnRadius, theme.Tr("重做", "Redo"), mmShortcutLabel("⌘⇧Z", "Ctrl+Y"), func() {
+					st.opRedo(cb)
+					st.focusCanvas(c, cb)
+					c.Invalidate()
+				})
+				ui.Box(c).Size(1, theme.Space12).Margin(0, theme.Space2).Background(pal.Hairline).Shrink(0)
+			}
+
+			switch st.View {
+			case ViewMap:
+				findTip := theme.Tr("查找节点", "Find in map")
+				findBtn := bui.IconButton(c, icons.FindSearch, bui.IconButtonOptions{
+					ID:       "mm-find-" + id,
+					Label:    findTip,
+					Tooltip:  findTip,
+					Shortcut: mmShortcutLabel("⌘F", "Ctrl+F"),
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+					Active:   st.FindOpen,
+				})
+				if findBtn.Clicked() {
+					if st.FindOpen {
+						st.CloseFind()
+						st.focusCanvas(c, cb)
+					} else {
+						st.OpenFind()
+					}
 				}
 
-				switch st.View {
-				case ViewMap:
-					findTip := theme.Tr("查找节点", "Find in map")
-					findBtn := bui.IconButton(icons.FindSearch, bui.IconButtonOptions{
-						ID:       "mm-find-" + id,
-						Label:    findTip,
-						Tooltip:  findTip,
-						Shortcut: mmShortcutLabel("⌘F", "Ctrl+F"),
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-						Active:   st.FindOpen,
-					})
-					findBtn.OnClick(func() {
-						if st.FindOpen {
-							st.CloseFind()
-							st.focusCanvas(cb)
-						} else {
-							st.OpenFind()
-						}
-						bui.InvalidateContext(c)
-					})
+				layIcon := icons.AlignLeft
+				layTip := theme.Tr("切换为左右平衡布局", "Switch to balanced layout")
+				if st.Layout == LayoutBoth {
+					layIcon = icons.Columns
+					layTip = theme.Tr("切换为向右布局", "Switch to right-side layout")
+				}
+				layBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, layIcon, bui.IconButtonOptions{
+					ID:       "mm-layout-" + id,
+					Label:    layTip,
+					Tooltip:  layTip,
+					Shortcut: mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"),
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+				}))
+				if layBtn.Clicked() {
+					st.ToggleLayout()
+					st.focusCanvas(c, cb)
+				}
 
-					layIcon := icons.AlignLeft
-					layTip := theme.Tr("切换为左右平衡布局", "Switch to balanced layout")
-					if st.Layout == LayoutBoth {
-						layIcon = icons.Columns
-						layTip = theme.Tr("切换为向右布局", "Switch to right-side layout")
-					}
-					layBtn := st.keepCanvasButtonFocus(bui.IconButton(layIcon, bui.IconButtonOptions{
-						ID:       "mm-layout-" + id,
-						Label:    layTip,
-						Tooltip:  layTip,
-						Shortcut: mmShortcutLabel("⌘⇧L", "Ctrl+Shift+L"),
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-					}))
-					layBtn.OnClick(func() {
-						st.ToggleLayout()
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+				fitTip := theme.Tr("适配画布", "Fit to view")
+				fitBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbReset, bui.IconButtonOptions{
+					ID:       "mm-fit-" + id,
+					Label:    fitTip,
+					Tooltip:  fitTip,
+					Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+				}))
+				if fitBtn.Clicked() {
+					st.AutoFitPending = true
+					st.focusCanvas(c, cb)
+				}
 
-					fitTip := theme.Tr("适配画布", "Fit to view")
-					fitBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.TbReset, bui.IconButtonOptions{
-						ID:       "mm-fit-" + id,
-						Label:    fitTip,
-						Tooltip:  fitTip,
-						Shortcut: mmShortcutLabel("⌘0", "Ctrl+0"),
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-					}))
-					fitBtn.OnClick(func() {
-						st.AutoFitPending = true
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+			case ViewOutline:
+				hasExpanded := st.outlineHasAnyExpanded()
+				foldIcon := icons.UnfoldAll
+				foldTip := theme.Tr("全部展开", "Expand all")
+				if hasExpanded {
+					foldIcon = icons.FoldAll
+					foldTip = theme.Tr("全部折叠", "Collapse all")
+				}
+				foldBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, foldIcon, bui.IconButtonOptions{
+					ID:       "mm-fold-all-" + id,
+					Label:    foldTip,
+					Tooltip:  foldTip,
+					Shortcut: mmShortcutLabel("⌘⇧.", "Ctrl+Shift+."),
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+				}))
+				if foldBtn.Clicked() {
+					st.outlineToggleFoldAll()
+					c.Invalidate()
+				}
 
-				case ViewOutline:
-					hasExpanded := st.outlineHasAnyExpanded()
-					foldIcon := icons.UnfoldAll
-					foldTip := theme.Tr("全部展开", "Expand all")
-					if hasExpanded {
-						foldIcon = icons.FoldAll
-						foldTip = theme.Tr("全部折叠", "Collapse all")
+			case ViewSource:
+				now := c.Now()
+				copied := !st.SourceCopiedUntil.IsZero() && now.Before(st.SourceCopiedUntil)
+				if copied {
+					if rem := st.SourceCopiedUntil.Sub(now); rem > 0 {
+						c.After(rem + 5*time.Millisecond)
 					}
-					foldBtn := st.keepCanvasButtonFocus(bui.IconButton(foldIcon, bui.IconButtonOptions{
-						ID:       "mm-fold-all-" + id,
-						Label:    foldTip,
-						Tooltip:  foldTip,
-						Shortcut: mmShortcutLabel("⌘⇧.", "Ctrl+Shift+."),
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-					}))
-					foldBtn.OnClick(func() {
-						st.outlineToggleFoldAll()
-						bui.InvalidateContext(c)
-					})
+				}
+				copyIcon := icons.Copy
+				copyTip := theme.Tr("复制源码", "Copy source")
+				if copied {
+					copyIcon = icons.Check
+					copyTip = theme.Tr("已复制", "Copied")
+				}
+				copyBtn := bui.IconButton(c, copyIcon, bui.IconButtonOptions{
+					ID:          "mm-src-copy-" + id,
+					Label:       copyTip,
+					Tooltip:     copyTip,
+					Size:        btnSize,
+					IconSize:    theme.IconAction,
+					Radius:      btnRadius,
+					Active:      copied,
+					ActiveStyle: bui.ActiveAccentFlat,
+				}).KeepFocus()
+				if copyBtn.Clicked() {
+					src := st.LastSource
+					if src == "" && st.Root != nil {
+						src = SerializeMarkdown(st.Root)
+					}
+					c.Services().WriteClipboard(src)
+					st.SourceCopiedUntil = c.Now().Add(1500 * time.Millisecond)
+					c.After(1505 * time.Millisecond)
+				}
+			}
 
-				case ViewSource:
-					now := c.Now()
-					copied := !st.SourceCopiedUntil.IsZero() && now.Before(st.SourceCopiedUntil)
-					if copied {
-						if rem := st.SourceCopiedUntil.Sub(now); rem > 0 {
-							bui.ScheduleInvalidate(rem + 5*time.Millisecond)
-						}
+			// Import & Export apply to structured views (Map & Outline); Source stays clean (Copy + Fullscreen).
+			if st.View != ViewSource {
+				if !cb.ReadOnly {
+					impSpec := bui.TooltipSpec{
+						Rows: []bui.TooltipRow{{
+							Trigger: theme.Tr("导入", "Import"),
+							Detail:  ".md / .opml / .mm / .xmind",
+						}},
 					}
-					copyIcon := icons.Copy
-					copyTip := theme.Tr("复制源码", "Copy source")
-					if copied {
-						copyIcon = icons.Check
-						copyTip = theme.Tr("已复制", "Copied")
-					}
-					copyBtn := bui.IconButton(copyIcon, bui.IconButtonOptions{
-						ID:          "mm-src-copy-" + id,
-						Label:       copyTip,
-						Tooltip:     copyTip,
+					impBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Upload, bui.IconButtonOptions{
+						ID:          "mm-import-" + id,
+						Label:       theme.Tr("导入 (.md / .opml / .mm / .xmind)", "Import (.md / .opml / .mm / .xmind)"),
+						TooltipSpec: &impSpec,
 						Size:        btnSize,
 						IconSize:    theme.IconAction,
 						Radius:      btnRadius,
-						Active:      copied,
-						ActiveStyle: bui.ActiveAccentFlat,
-					}).KeepFocus()
-					copyBtn.OnClick(func() {
-						src := st.LastSource
-						if src == "" && st.Root != nil {
-							src = SerializeMarkdown(st.Root)
-						}
-						bui.ServicesFrom(c).WriteClipboard(src)
-						st.SourceCopiedUntil = c.Now().Add(1500 * time.Millisecond)
-						bui.ScheduleInvalidate(1505 * time.Millisecond)
-						bui.InvalidateContext(c)
-					})
+					}))
+					if impBtn.Clicked() {
+						st.triggerImport(cb)
+					}
 				}
 
-				// Import & Export apply to structured views (Map & Outline); Source stays clean (Copy + Fullscreen).
-				if st.View != ViewSource {
-					if !cb.ReadOnly {
-						impSpec := bui.TooltipSpec{
-							Rows: []bui.TooltipRow{{
-								Trigger: theme.Tr("导入", "Import"),
-								Detail:  ".md / .opml / .mm / .xmind",
-							}},
-						}
-						impBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.Upload, bui.IconButtonOptions{
-							ID:          "mm-import-" + id,
-							Label:       theme.Tr("导入 (.md / .opml / .mm / .xmind)", "Import (.md / .opml / .mm / .xmind)"),
-							TooltipSpec: &impSpec,
-							Size:        btnSize,
-							IconSize:    theme.IconAction,
-							Radius:      btnRadius,
-						}))
-						impBtn.OnClick(func() {
-							st.triggerImport(cb)
-							bui.InvalidateContext(c)
-						})
-					}
-
-					expTip := theme.Tr("导出", "Export")
-					expOpts := bui.IconButtonOptions{
-						ID:       "mm-export-" + id,
-						Label:    expTip,
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-						Active:   st.ExportMenuOpen,
-					}
-					if !st.ExportMenuOpen {
-						expOpts.Tooltip = expTip
-					}
-					expBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.Download, expOpts))
-					expBtn.OnClick(func() {
-						st.ExportMenuOpen = !st.ExportMenuOpen
-						if st.ExportMenuOpen {
-							st.ShortcutsOpen = false
-							st.LinkNodeID = 0
-						}
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+				expTip := theme.Tr("导出", "Export")
+				expOpts := bui.IconButtonOptions{
+					ID:       "mm-export-" + id,
+					Label:    expTip,
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+					Active:   st.ExportMenuOpen,
 				}
-
-				if st.View != ViewSource && !st.effectiveCfg().ShowHints {
-					scOpts := bui.IconButtonOptions{
-						ID:       "mm-sc-hdr-" + id,
-						Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
-						Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
-						Size:     btnSize,
-						IconSize: theme.IconAction,
-						Radius:   btnRadius,
-						Active:   st.ShortcutsOpen,
-					}
-					if !st.ShortcutsOpen {
-						scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
-					}
-					scBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.HelpCircle, scOpts))
-					scBtn.OnClick(func() {
-						st.ShortcutsOpen = !st.ShortcutsOpen
-						if st.ShortcutsOpen {
-							st.ExportMenuOpen = false
-							st.LinkNodeID = 0
-							st.ImportResult = nil
-						}
-						if st.View == ViewMap {
-							st.focusCanvas(cb)
-						}
-						bui.InvalidateContext(c)
-					})
+				if !st.ExportMenuOpen {
+					expOpts.Tooltip = expTip
 				}
-
-				if !fullscreen {
-					renderFullscreenBtn()
+				expBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Download, expOpts))
+				if expBtn.Clicked() {
+					st.ExportMenuOpen = !st.ExportMenuOpen
+					if st.ExportMenuOpen {
+						st.ShortcutsOpen = false
+						st.LinkNodeID = 0
+					}
+					st.focusCanvas(c, cb)
 				}
 			}
-			actions.Children(func() {
-				if !compact {
-					renderActions()
-					return
+
+			if st.View != ViewSource && !st.effectiveCfg().ShowHints {
+				scOpts := bui.IconButtonOptions{
+					ID:       "mm-sc-hdr-" + id,
+					Label:    theme.Tr("快捷键速查", "Keyboard shortcuts"),
+					Shortcut: mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"),
+					Size:     btnSize,
+					IconSize: theme.IconAction,
+					Radius:   btnRadius,
+					Active:   st.ShortcutsOpen,
 				}
-				state := ensureScrollState(&st.actionScroll)
-				strip := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Height(style.Fill), style.Shrink(1), style.MinWidth(0), style.Gap(theme.Space2), style.Align(style.Center)).Key("mm-act-scroll-" + id).
-					Scrollbars(false).TrackScroll(state)
-				strip.OnScroll(func(ev ui.ScrollEvent) bool {
-					if ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
-						state.ScrollTo(clampFloat32(state.X()+ev.DY, 0, state.MaxX()), state.Y())
-						return true
+				if !st.ShortcutsOpen {
+					scOpts.Tooltip = theme.Tr("快捷键速查", "Keyboard shortcuts")
+				}
+				scBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.HelpCircle, scOpts))
+				if scBtn.Clicked() {
+					st.ShortcutsOpen = !st.ShortcutsOpen
+					if st.ShortcutsOpen {
+						st.ExportMenuOpen = false
+						st.LinkNodeID = 0
+						st.ImportResult = nil
 					}
-					return false
-				})
-				if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
-					maskHorizontalScrollEdge(strip, state, pal.Text)
+					if st.View == ViewMap {
+						st.focusCanvas(c, cb)
+					}
 				}
-				strip.Children(renderActions)
+			}
+
+			if !fullscreen {
+				renderFullscreenBtn()
+			}
+		}
+		actions.Children(func() {
+			if !compact {
+				renderActions()
+				return
+			}
+			type actionScrollKey struct{}
+			state := ui.Local(actions, actionScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
+			strip := ui.ScrollHorizontal(c.Key("mm-act-scroll-" + id)).FillHeight().Shrink(1).MinWidth(0).
+				Gap(theme.Space2).AlignItems(ui.Center).Scrollbars(false).TrackScroll(state)
+			strip.HandleInput(func(ev ui.InputEvent) bool {
+				if ev.Kind == ui.InputScroll && ev.DY != 0 && math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) {
+					state.X = clampFloat32(state.X+ev.DY, 0, state.MaxX)
+					return true
+				}
+				return false
 			})
+			if !theme.GlassUsesOpaqueSurface(c.Preferences()) {
+				maskHorizontalScrollEdge(strip, state, pal.Text)
+			}
+			strip.Children(renderActions)
+		})
 		}
 
 		if fullscreen {
-			fsRight := ui.Row().Key("mm-hdr-fs-right-"+id).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.End)).DragWindow()
+			fsRight := ui.Row(c.Key("mm-hdr-fs-right-" + id)).Grow(1).Shrink(1).MinWidth(0).FillHeight().
+				AlignItems(ui.Center).Justify(ui.End).DragWindow()
 			fsRight.Children(renderRightActions)
 		} else {
 			renderRightActions()
@@ -4398,72 +4235,56 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 	})
 }
 
-func maskHorizontalScrollEdge(strip ui.Element, scroll *ui.ScrollState, ink style.Color) {
-	if scroll == nil || !strip.Valid() {
+func maskHorizontalScrollEdge(strip ui.Element, scroll *ui.ScrollState, ink ui.Color) {
+	if scroll.MaxX <= 1 {
 		return
 	}
-	type hEdge struct {
-		over, left, right bool
-		wBucket           int
+	edge := min(theme.Space16/max(strip.LayoutBounds().W, 1), 0.25)
+	left, right := ink, ink
+	if scroll.X > 1 {
+		left = ui.Transparent
 	}
-	ui.Watch(func() hEdge {
-		x, maxX := scroll.X(), scroll.MaxX()
-		return hEdge{
-			over:    maxX > 1,
-			left:    x > 1,
-			right:   x < maxX-1,
-			wBucket: int(strip.Bounds().W + 0.5),
-		}
-	}, func(st, _ hEdge) {
-		if !strip.Valid() {
-			return
-		}
-		if !st.over || (!st.left && !st.right) {
-			strip.Mask()
-			return
-		}
-		edge := min(theme.Space16/max(float32(st.wBucket), 1), 0.25)
-		left, right := ink, ink
-		if st.left {
-			left = style.Transparent
-		}
-		if st.right {
-			right = style.Transparent
-		}
-		strip.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-			{Color: left, At: 0}, {Color: ink, At: edge},
-			{Color: ink, At: 1 - edge}, {Color: right, At: 1},
-		}}})
-	})
+	if scroll.X < scroll.MaxX-1 {
+		right = ui.Transparent
+	}
+	strip.MaskLinearGradient(ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+		{Color: left, At: 0}, {Color: ink, At: edge},
+		{Color: ink, At: 1 - edge}, {Color: right, At: 1},
+	}})
 }
 
-func (st *BlockState) renderHeaderHistoryBtn(key string, isRedo, enabled bool, size, radius float32, label, shortcut string, onClick func()) {
+func (st *BlockState) renderHeaderHistoryBtn(c *ui.Context, key string, isRedo, enabled bool, size, radius float32, label, shortcut string, onClick func()) {
 	pal := theme.Ocean()
-	btnAttrs := []style.Attr{style.Width(size), style.Height(size), style.Align(style.Center), style.Justify(style.Center), style.Radius(radius), style.NoShrink(true)}
+	btn := ui.ButtonBase(c.Key(key)).Size(size, size).Center().
+		Radius(radius).Shrink(0).Disabled(!enabled).Label(label)
+	st.keepCanvasButtonFocus(c, btn)
 	if enabled {
-		btnAttrs = append(btnAttrs, style.Cursor(style.CursorPointer))
-		if !theme.GlassShellEnabled() {
-			btnAttrs = append(btnAttrs, style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
-		}
+		btn.Cursor(ui.CursorPointer)
 	}
-	hotSig := ui.NewSignal(false)
-	btn := ui.ButtonBase().Key(key).Style(btnAttrs...).Disabled(!enabled).Label(label)
-	st.keepCanvasButtonFocus(btn)
+	hov := enabled && btn.Hovered()
+	prs := enabled && btn.Pressed()
+	bg := ui.Transparent
+	if prs {
+		bg = pal.Selected
+	} else if hov {
+		bg = pal.Hover
+	}
+	if theme.GlassShellEnabled() && (hov || prs) {
+		bui.GlassControlSurface(btn, hov, prs, false)
+	} else {
+		btn.Background(bg)
+	}
 	if enabled {
-		btn.OnHover(hotSig.Set)
-		if theme.GlassShellEnabled() {
-			bui.GlassControlSurface(btn, false, false, false)
+		bui.TooltipShortcut(c, btn, label, shortcut)
+	}
+	fg := pal.TextSecondary.Alpha(0.32)
+	if enabled {
+		fg = pal.TextSecondary
+		if hov || prs {
+			fg = pal.Text
 		}
-		bui.TooltipShortcut(btn, label, shortcut)
 	}
 	btn.Draw(func(p *ui.Painter, r ui.Rect) {
-		fg := pal.TextSecondary.Alpha(0.32)
-		if enabled {
-			fg = pal.TextSecondary
-			if hotSig.Peek() {
-				fg = pal.Text
-			}
-		}
 		cx := r.X + r.W*0.5
 		cy := r.Y + r.H*0.5
 		dir := float32(-1)
@@ -4483,228 +4304,69 @@ func (st *BlockState) renderHeaderHistoryBtn(key string, isRedo, enabled bool, s
 		path.LineTo(cx+dir*2.0, cy+0.4)
 		p.StrokePath(&path, 1.4, fg)
 	})
-	btn.OnClick(func() {
-		if enabled && onClick != nil {
-			onClick()
-		}
-	})
+	if btn.Clicked() && enabled && onClick != nil {
+		onClick()
+	}
 }
 
 // --- Body Area (Map / Outline / Source + Floating Overlays) ---
 
-func (st *BlockState) glassSurfaceBG(pal theme.Palette) style.Color {
+func (st *BlockState) glassSurfaceBG(pal theme.Palette) ui.Color {
 	if st.View == ViewOutline {
 		return pal.Paper
 	}
 	return pal.CodeBG
 }
 
-func (st *BlockState) renderBody(id string, fixedHeight float32, fullscreen bool, cb Callbacks) {
+func (st *BlockState) renderBody(c *ui.Context, id string, fixedHeight float32, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
-	bodyAttrs := []style.Attr{style.Width(style.Fill), style.Overflow(style.Clip)}
+	body := ui.Box(c.Key("mm-body-" + id)).FillWidth().Clip()
 	if !theme.GlassShellEnabled() {
 		bodyBG := pal.CodeBG
 		if st.View == ViewOutline {
 			bodyBG = pal.Paper
 		}
-		bodyAttrs = append(bodyAttrs, style.Background(bodyBG))
+		body.Background(bodyBG)
 	}
 	if fullscreen {
-		bodyAttrs = append(bodyAttrs, style.Grow(1), style.MinHeight(0))
+		body.Grow(1).MinHeight(0)
 	} else {
-		bodyAttrs = append(bodyAttrs, style.Height(fixedHeight), style.Shrink(0))
+		body.Height(fixedHeight).Shrink(0)
 	}
-	body := ui.Box().Key("mm-body-" + id).Style(bodyAttrs...)
 	body.Children(func() {
 		switch st.View {
 		case ViewOutline:
-			st.renderOutlineView(id, fullscreen, cb)
+			st.renderOutlineView(c, id, fullscreen, cb)
 		case ViewSource:
-			st.renderSourceView(id, fullscreen, cb)
+			st.renderSourceView(c, id, fullscreen, cb)
 		default:
-			st.renderCanvasView(id, fullscreen, cb)
+			st.renderCanvasView(c, id, fullscreen, cb)
 		}
 
 		if st.FindOpen && st.View == ViewMap {
-			st.renderFindBar(id, cb)
+			st.renderFindBar(c, id, cb)
 		}
 		if st.ExportMenuOpen {
-			st.renderExportMenu(id, fixedHeight, cb)
+			st.renderExportMenu(c, id, fixedHeight, cb)
 		}
 		if st.LinkNodeID != 0 {
-			st.renderLinkPopover(id, cb)
+			st.renderLinkPopover(c, id, cb)
 		}
 		if st.ShortcutsOpen {
-			st.renderShortcutsPopover(id, cb)
+			st.renderShortcutsPopover(c, id, cb)
 		}
 		if st.ImportResult != nil {
-			st.renderImportResultCard(id, cb)
+			st.renderImportResultCard(c, id, cb)
 		}
 	})
 }
 
 // --- Native GPU MindMap Canvas ---
 
-type canvasTextClient struct {
-	st     *BlockState
-	cb     Callbacks
-	c      *ui.Context
-	canvas ui.Element
-	cw, ch float32
-}
-
-func (tc *canvasTextClient) InsertText(s string, _ bool, _, _ int) {
-	st := tc.st
-	st.ComposeText = ""
-	if st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || tc.cb.ReadOnly || st.DragActive {
-		return
-	}
-	if st.EditingID != 0 {
-		if st.EditFocusPending && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) == 0 && isDirectEditText(s) {
-			if st.EditSelectAll {
-				st.EditDraft = s
-				st.EditSelectAll = false
-			} else {
-				st.EditDraft += s
-			}
-			bui.InvalidateContext(tc.c)
-		}
-		return
-	}
-	if st.SpaceHeld && s == " " {
-		return
-	}
-	if (st.lastKeyMod & (ui.Cmd | ui.Ctrl | ui.Alt)) != 0 {
-		return
-	}
-	if isDirectEditText(s) {
-		if n := st.selectedNode(); n != nil {
-			st.beginEditWithText(n, s)
-			bui.InvalidateContext(tc.c)
-		}
-	}
-}
-
-func (tc *canvasTextClient) Compose(s string, _ int, _ bool, _, _ int) {
-	st := tc.st
-	if st.EditingID != 0 || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || tc.cb.ReadOnly || st.DragActive {
-		st.ComposeText = ""
-		return
-	}
-	if s != "" && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) != 0 {
-		return
-	}
-	st.ComposeText = s
-	bui.InvalidateContext(tc.c)
-}
-
-func (tc *canvasTextClient) EndComposition() {
-	if tc.st.ComposeText != "" {
-		tc.st.ComposeText = ""
-		bui.InvalidateContext(tc.c)
-	}
-}
-
-func (tc *canvasTextClient) TextInputState() ui.TextInputState {
-	st := tc.st
-	b := tc.canvas.Bounds()
-	caretR := ui.Rect{X: b.X + 8, Y: b.Y + 8, W: 2, H: 16}
-	if sel := st.selectedNode(); sel != nil && sel.W > 0 && sel.H > 0 {
-		sx, sy := st.Camera.WorldToScreen(sel.X, sel.Y-sel.H/2)
-		scale := st.Camera.Scale
-		if scale <= 0 {
-			scale = 1
-		}
-		caretR = ui.Rect{
-			X: b.X + clampFloat32(sx, 0, max(tc.cw-2, 0)),
-			Y: b.Y + clampFloat32(sy, 0, max(tc.ch-16, 0)),
-			W: 2,
-			H: max(sel.H*scale, 16),
-		}
-	}
-	nRunes := utf8.RuneCountInString(st.ComposeText)
-	return ui.TextInputState{
-		Caret: caretR,
-		Text:  st.ComposeText,
-		Start: nRunes,
-		End:   nRunes,
-	}
-}
-
-func (tc *canvasTextClient) Command(name string, run bool) bool {
-	st := tc.st
-	if st.EditingID != 0 || st.LinkNodeID != 0 {
-		return false
-	}
-	switch name {
-	case "selectAll":
-		if run {
-			st.opSelectAll()
-			bui.InvalidateContext(tc.c)
-		}
-		return true
-	case "copy":
-		if run {
-			ok := st.opCopy()
-			bui.InvalidateContext(tc.c)
-			return ok
-		}
-		return st.selectedNode() != nil || st.hasMultiSelect()
-	case "cut":
-		if tc.cb.ReadOnly {
-			return false
-		}
-		if run {
-			ok := st.opCut(tc.cb)
-			bui.InvalidateContext(tc.c)
-			return ok
-		}
-		return st.selectedNode() != nil || st.hasMultiSelect()
-	case "paste", "pasteAndMatchStyle":
-		if tc.cb.ReadOnly {
-			return false
-		}
-		if run {
-			ok := st.opPaste(tc.cb)
-			bui.InvalidateContext(tc.c)
-			return ok
-		}
-		return st.selectedNode() != nil
-	case "undo":
-		if tc.cb.ReadOnly {
-			return false
-		}
-		if run {
-			st.opUndo(tc.cb)
-			bui.InvalidateContext(tc.c)
-		}
-		return st.canUndo(tc.cb)
-	case "redo":
-		if tc.cb.ReadOnly {
-			return false
-		}
-		if run {
-			st.opRedo(tc.cb)
-			bui.InvalidateContext(tc.c)
-		}
-		return st.canRedo(tc.cb)
-	case "delete":
-		if tc.cb.ReadOnly {
-			return false
-		}
-		if run {
-			st.opDelete(tc.cb)
-			bui.InvalidateContext(tc.c)
-		}
-		return st.selectedNode() != nil || st.hasMultiSelect()
-	}
-	return false
-}
-
-func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderCanvasView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	pal := theme.Ocean()
-	canvas := ui.Box().Key("mm-canvas-"+id).Style(style.Width(style.Fill), style.Height(style.Fill)).Focusable().FocusRing(false).Ref(&st.CanvasHandle)
+	canvas := ui.Box(c.Key("mm-canvas-" + id)).Fill().Focusable().FocusRing(false).Bind(&st.CanvasHandle)
+	bui.Probe(canvas, "mm-canvas-"+id)
 	fsRestore := !fullscreen && st.consumeFullscreenFocusRestore()
 	reqFocus, reqPreventScroll := st.consumeViewFocus()
 	if (fsRestore || reqFocus) && st.EditingID == 0 && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) {
@@ -4742,8 +4404,8 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	} else if st.LastCanvasW <= 0 || st.LastCanvasH <= 0 {
 		st.LastCanvasW, st.LastCanvasH = cw, ch
 	}
-	findFocused := st.FindOpen && (st.FindFocusPending || st.FindHandle.Focused() || st.FindBarHandle.FocusWithin())
-	canvasFocused := (canvas.Focused() || st.CanvasHandle.Focused()) &&
+	findFocused := st.FindOpen && (st.FindFocusPending || st.FindHandle.Focused(c) || st.FindBarHandle.FocusWithin(c))
+	canvasFocused := (canvas.Focused() || st.CanvasHandle.Focused(c)) &&
 		st.EditingID == 0 && st.LinkNodeID == 0 && !findFocused
 	st.LastCanvasFocused = canvasFocused
 	if st.EditingID != 0 || st.EditFocusPending || st.LinkNodeID != 0 || findFocused ||
@@ -4781,7 +4443,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	}
 	if st.Root != nil && activeEditID != 0 {
 		st.Measure.SetTextOverride(activeEditID, activeEditText)
-		wb := st.ensureLayout()
+		wb := st.ensureLayout(c)
 		if !st.CameraInit || st.AutoFitPending {
 			st.Camera = FitCamera(wb, cw, ch, 28, 22)
 			st.CameraInit = true
@@ -4807,73 +4469,75 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 
 	// Enable direct typing & IME composition on the selected node when canvas owns focus.
 	if !cb.ReadOnly && st.EditingID == 0 && st.LinkNodeID == 0 && st.Root != nil {
-		canvas.TextClient(&canvasTextClient{st: st, cb: cb, c: c, canvas: canvas, cw: cw, ch: ch})
+		caretR := ui.Rect{X: 8, Y: 8, W: 2, H: 16}
+		if sel := st.selectedNode(); sel != nil && sel.W > 0 && sel.H > 0 {
+			sx, sy := st.Camera.WorldToScreen(sel.X, sel.Y-sel.H/2)
+			scale := st.Camera.Scale
+			if scale <= 0 {
+				scale = 1
+			}
+			caretR = ui.Rect{
+				X: clampFloat32(sx, 0, max(cw-2, 0)),
+				Y: clampFloat32(sy, 0, max(ch-16, 0)),
+				W: 2,
+				H: max(sel.H*scale, 16),
+			}
+		}
+		canvas.TextCaret(caretR)
 	}
 
 	// Context menu (right-click on node or canvas).
 	buildContextMenu := func(m *ui.Menu) {
 		n := st.selectedNode()
 		if n == nil {
-			if !cb.ReadOnly {
-				m.Item(theme.Tr("新建中心主题", "New Central Topic")).OnClick(func() {
-					st.opAddTopic(nil, false, cb)
-					bui.InvalidateContext(c)
-				})
+			if !cb.ReadOnly && m.Item(theme.Tr("新建中心主题", "New Central Topic")).Chosen() {
+				st.opAddTopic(nil, false, cb)
 			}
 			return
 		}
 		// 只留高频动作；移动、升降级、插入父节点、副本、全部折叠等
 		// 已有快捷键、拖拽、底部提示或右下角按钮，不在菜单里重复。
 		if !cb.ReadOnly {
-			m.Item(theme.Tr("添加子节点", "Add Child")).Shortcut(0, ui.KeyTab).OnClick(func() {
+			if m.Item(theme.Tr("添加子节点", "Add Child")).Shortcut(0, ui.KeyTab).Chosen() {
 				st.opAddChild(cb)
-				bui.InvalidateContext(c)
-			})
+			}
 			if !n.IsTopic() {
-				m.Item(theme.Tr("添加同级", "Add Sibling")).Shortcut(0, ui.KeyEnter).OnClick(func() {
+				if m.Item(theme.Tr("添加同级", "Add Sibling")).Shortcut(0, ui.KeyEnter).Chosen() {
 					st.opAddSibling(cb)
-					bui.InvalidateContext(c)
-				})
-			} else {
-				m.Item(theme.Tr("新建中心主题", "New Central Topic")).Shortcut(0, ui.KeyEnter).OnClick(func() {
-					st.opAddTopic(n, false, cb)
-					bui.InvalidateContext(c)
-				})
+				}
+			} else if m.Item(theme.Tr("新建中心主题", "New Central Topic")).Shortcut(0, ui.KeyEnter).Chosen() {
+				st.opAddTopic(n, false, cb)
 			}
 			m.Separator()
 		}
-		m.Item(theme.Tr("复制", "Copy")).Shortcut(ui.Cmd, ui.KeyC).OnClick(func() {
-			st.opCopy()
-		})
+		if m.Item(theme.Tr("复制", "Copy")).Shortcut(ui.Cmd, ui.KeyC).Chosen() {
+			st.opCopy(c)
+		}
 		if !cb.ReadOnly {
 			if !n.IsTopic() {
-				m.Item(theme.Tr("剪切", "Cut")).Shortcut(ui.Cmd, ui.KeyX).OnClick(func() {
-					st.opCut(cb)
-					bui.InvalidateContext(c)
-				})
+				if m.Item(theme.Tr("剪切", "Cut")).Shortcut(ui.Cmd, ui.KeyX).Chosen() {
+					st.opCut(c, cb)
+				}
 			}
-			m.Item(theme.Tr("粘贴", "Paste")).Shortcut(ui.Cmd, ui.KeyV).OnClick(func() {
-				st.opPaste(cb)
-				bui.InvalidateContext(c)
-			})
+			if m.Item(theme.Tr("粘贴", "Paste")).Shortcut(ui.Cmd, ui.KeyV).Chosen() {
+				st.opPaste(c, cb)
+			}
 			m.Separator()
 			linkLbl := theme.Tr("链接", "Link")
 			if strings.TrimSpace(n.Link) != "" {
 				linkLbl = theme.Tr("编辑链接", "Edit Link")
 			}
-			m.Item(linkLbl).Shortcut(ui.Cmd, ui.KeyL).OnClick(func() {
+			if m.Item(linkLbl).Shortcut(ui.Cmd, ui.KeyL).Chosen() {
 				st.beginLinkEdit(n)
-				bui.InvalidateContext(c)
-			})
+			}
 			if !n.IsTopic() {
 				taskLbl := theme.Tr("设为任务", "Convert to Task")
 				if n.Task != nil {
 					taskLbl = theme.Tr("取消任务", "Remove Task")
 				}
-				m.Item(taskLbl).Shortcut(ui.Cmd|ui.Alt, ui.KeyT).OnClick(func() {
+				if m.Item(taskLbl).Shortcut(ui.Cmd|ui.Alt, ui.KeyT).Chosen() {
 					st.opToggleTask(n, cb)
-					bui.InvalidateContext(c)
-				})
+				}
 			}
 		}
 		if len(n.Children) > 0 {
@@ -4882,10 +4546,9 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			if n.Folded {
 				foldLbl = theme.Tr("展开", "Unfold")
 			}
-			m.Item(foldLbl).Shortcut(0, ui.KeySpace).OnClick(func() {
+			if m.Item(foldLbl).Shortcut(0, ui.KeySpace).Chosen() {
 				st.opToggleFold()
-				bui.InvalidateContext(c)
-			})
+			}
 		}
 		if !cb.ReadOnly && (isDeletable(n) || (st.hasMultiSelect() && st.multiSelectDeletableCount() > 0)) {
 			m.Separator()
@@ -4899,109 +4562,27 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			if !theme.IsMacOS() {
 				delKey = ui.KeyDelete
 			}
-			m.Item(delLbl).Shortcut(0, delKey).OnClick(func() {
+			if m.Item(delLbl).Shortcut(0, delKey).Chosen() {
 				st.opDelete(cb)
-				bui.InvalidateContext(c)
-			})
+			}
 		}
 	}
 	bui.ContextMenu(canvas, buildContextMenu)
 
-	resolveCanvasCursor := func() style.CursorShape {
-		cur := style.CursorDefault
-		switch {
-		case st.Panning || st.DragActive || st.TopicDragActive:
-			cur = style.CursorGrabbing
-		case st.BoxSelecting:
-			cur = style.CursorDefault
-		case st.canvasHovered && spacePanReady:
-			cur = style.CursorGrab
-		case st.canvasHovered && st.HoveredID != 0:
-			switch st.HoveredHit {
-			case HitLinkBadge, HitFoldBadge:
-				cur = style.CursorPointer
-			case HitCheckbox, HitHoverFold, HitHoverAdd:
-				if !cb.ReadOnly {
-					cur = style.CursorPointer
-				}
-			case HitNode:
-				if !cb.ReadOnly && st.Root != nil {
-					if hn := st.Root.FindByID(st.HoveredID); hn != nil {
-						cur = style.CursorGrab
-					}
-				}
-			}
-		}
-		return cur
-	}
-	resolveLinkTooltipID := func() int {
-		if st.canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !spacePanReady && st.Root != nil {
-			if hn := st.Root.FindByID(st.HoveredID); hn != nil && strings.TrimSpace(hn.Link) != "" {
-				return st.HoveredID
-			}
-		}
-		return 0
-	}
-	initCursor := resolveCanvasCursor()
-	if st.canvasCursorSig == nil {
-		st.canvasCursorSig = ui.NewSignal(initCursor)
-	} else if st.canvasCursorSig.Peek() != initCursor {
-		bui.PostSignalSet(c, st.canvasCursorSig, initCursor)
-	}
-	cursorSig := st.canvasCursorSig
-
-	initTipID := resolveLinkTooltipID()
-	if st.linkTooltipSig == nil {
-		st.linkTooltipSig = ui.NewSignal(initTipID)
-	} else if st.linkTooltipSig.Peek() != initTipID {
-		bui.PostSignalSet(c, st.linkTooltipSig, initTipID)
-	}
-	linkTipSig := st.linkTooltipSig
-
-	syncZoomPct := func() {
-		pct := int(math.Round(float64(st.Camera.Scale * 100)))
-		if pct <= 0 {
-			pct = 100
-		}
-		txt := fmt.Sprintf("%d%%", pct)
-		if st.zoomPctSig == nil {
-			st.zoomPctSig = ui.NewSignal(txt)
-		} else if st.zoomPctSig.Peek() != txt {
-			bui.PostSignalSet(c, st.zoomPctSig, txt)
-		}
-	}
-	syncZoomPct()
-
-	syncHoverChrome := func() {
-		if cur := resolveCanvasCursor(); cursorSig.Peek() != cur {
-			cursorSig.Set(cur)
-		}
-		if tipID := resolveLinkTooltipID(); linkTipSig.Peek() != tipID {
-			linkTipSig.Set(tipID)
-		}
-	}
-
-	// Pointer, Scroll, Zoom, and Keyboard input handlers.
-	canvas.OnPointer(func(ev ui.PointerEvent) {
+	// Pointer, Scroll, Zoom, and Keyboard input handler.
+	canvas.HandleInput(func(ev ui.InputEvent) bool {
 		switch ev.Kind {
-		case ui.PointerMove:
+		case ui.InputPointerMove:
 			// A lost release (capture taken by another control) leaves no button
 			// down: drop the stale gesture instead of panning / boxing / dragging on hover.
 			if (st.Panning || st.BoxSelecting || st.DragNodeID != 0 || st.TopicDragID != 0) && ev.Pointer == ui.PointerMouse && ev.Pressure == 0 {
 				st.releaselessMoves++
 				if st.releaselessMoves >= 2 {
 					st.releaselessMoves = 0
-					hadTopicDrag := st.TopicDragID != 0
 					st.endTopicDrag(true, cb)
 					st.Panning = false
 					st.resetBoxSelect()
 					st.resetDrag()
-					syncHoverChrome()
-					if hadTopicDrag {
-						bui.InvalidateContext(c)
-					} else {
-						canvas.Repaint()
-					}
 				}
 			} else {
 				st.releaselessMoves = 0
@@ -5016,23 +4597,15 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				st.Camera.X -= dx / st.Camera.Scale
 				st.Camera.Y -= dy / st.Camera.Scale
 				st.PanLastX, st.PanLastY = ev.X, ev.Y
-				if st.EditingID != 0 || st.LinkNodeID != 0 {
-					bui.InvalidateContext(c)
-				} else {
-					canvas.Repaint()
-				}
-				return
+				return true
 			}
 			if st.BoxSelecting {
 				st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
-				canvas.Repaint()
-				return
+				return true
 			}
 			if st.TopicDragID != 0 {
 				st.moveTopicDrag(ev.X, ev.Y)
-				syncHoverChrome()
-				canvas.Repaint()
-				return
+				return true
 			}
 			if st.DragNodeID != 0 {
 				st.DragCurrX, st.DragCurrY = ev.X, ev.Y
@@ -5061,27 +4634,17 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						}
 					}
 				}
-				syncHoverChrome()
-				canvas.Repaint()
-				return
+				return true
 			}
 			if spacePanReady {
-				if st.HoveredID != 0 || st.HoveredHit != HitNone {
-					st.HoveredID = 0
-					st.HoveredHit = HitNone
-					syncHoverChrome()
-					canvas.Repaint()
-				}
-				return
+				st.HoveredID = 0
+				st.HoveredHit = HitNone
+				return false
 			}
-			prevHovID, prevHovHit := st.HoveredID, st.HoveredHit
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			if st.HoveredID != prevHovID || st.HoveredHit != prevHovHit {
-				syncHoverChrome()
-				canvas.Repaint()
-			}
+			return false
 
-		case ui.PointerPress:
+		case ui.InputPointerDown:
 			// Decide action-button hits with the visibility state the user saw before this click clears it.
 			actionsLive := st.canvasActionsLive()
 			st.ExportMenuOpen = false
@@ -5107,7 +4670,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			if ev.Button == 1 {
 				// Right-click selects hit node and focuses canvas before ContextMenu opens.
 				st.RequestFocus(true)
-				st.CanvasHandle.Focus()
+				st.CanvasHandle.Focus(c)
 				if cb.OnRequestFocus != nil {
 					cb.OnRequestFocus()
 				}
@@ -5118,27 +4681,26 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						st.SelectedID = hit.Node.ID
 					}
 				}
-				bui.InvalidateContext(c)
-				return
+				return false
 			}
 			if ev.Button == 2 {
 				// Middle-mouse drag pans the canvas anywhere, even over a node.
 				st.RequestFocus(true)
-				st.CanvasHandle.Focus()
+				st.CanvasHandle.Focus(c)
 				if cb.OnRequestFocus != nil {
 					cb.OnRequestFocus()
 				}
-				if !st.fsAnimActive {
-					st.Panning = true
-					st.panButton = 2
-					st.panStartX, st.panStartY = ev.X, ev.Y
-					st.PanLastX, st.PanLastY = ev.X, ev.Y
+				if st.fsAnimActive {
+					return true
 				}
-				canvas.Repaint()
-				return
+				st.Panning = true
+				st.panButton = 2
+				st.panStartX, st.panStartY = ev.X, ev.Y
+				st.PanLastX, st.PanLastY = ev.X, ev.Y
+				return true
 			}
 			if ev.Button != 0 {
-				return
+				return false
 			}
 
 			// SpaceHeld is set only by an unmodified Space KeyDown the canvas itself
@@ -5147,7 +4709,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			// Space pressed before the canvas had focus (e.g. scrolled into an embedded map):
 			// honour the physically held key unless a text field owns it.
 			if !wasSpacePan && c.KeyDown(ui.KeySpace) && !c.FocusTakesText() && (ev.Mods&(ui.Cmd|ui.Ctrl|ui.Alt|ui.Shift)) == 0 &&
-				st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused() {
+				st.EditingID == 0 && st.LinkNodeID == 0 && !st.FindHandle.Focused(c) {
 				st.SpaceHeld = true
 				wasSpacePan = true
 			}
@@ -5156,7 +4718,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				st.SpaceUsedForPan = true
 			}
 			st.RequestFocus(true)
-			st.CanvasHandle.Focus()
+			st.CanvasHandle.Focus(c)
 			if cb.OnRequestFocus != nil {
 				cb.OnRequestFocus()
 			}
@@ -5168,43 +4730,45 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.panStartX, st.panStartY = ev.X, ev.Y
 					st.PanLastX, st.PanLastY = ev.X, ev.Y
 				}
-				canvas.Repaint()
-				return
+				return true
 			}
 
 			switch hit.Kind {
 			case HitLinkBadge:
 				st.setSingleSelection(hit.Node.ID)
 				st.openNodeLink(c.Now(), hit.Node, cb)
+				return true
 			case HitHoverFold:
 				if !cb.ReadOnly {
 					st.setSingleSelection(hit.Node.ID)
 					hit.Node.Folded = true
 					st.HoveredHit = HitNone
 				}
+				return true
 			case HitHoverAdd:
 				if !cb.ReadOnly {
 					st.setSingleSelection(hit.Node.ID)
 					st.HoveredHit = HitNone
 					st.opAddChild(cb)
 				}
+				return true
 			case HitCheckbox:
 				st.opFlipTaskDone(hit.Node, cb)
+				return true
 			case HitFoldBadge:
 				hit.Node.Folded = false
 				st.setSingleSelection(hit.Node.ID)
 				st.HoveredHit = HitNone
+				return true
 			case HitNode:
 				if (ev.Mods & (ui.Shift | ui.Cmd | ui.Ctrl)) != 0 {
 					st.toggleMultiSelectNode(hit.Node.ID)
-					bui.InvalidateContext(c)
-					return
+					return true
 				}
 				st.setSingleSelection(hit.Node.ID)
 				if ev.Clicks >= 2 && !cb.ReadOnly {
 					st.beginEdit(hit.Node, false)
-					bui.InvalidateContext(c)
-					return
+					return true
 				}
 				if hit.Node.IsTopic() && ev.Clicks <= 1 && !st.fsAnimActive {
 					if !cb.ReadOnly && st.Root.Virtual {
@@ -5217,8 +4781,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						st.panStartX, st.panStartY = ev.X, ev.Y
 						st.PanLastX, st.PanLastY = ev.X, ev.Y
 					}
-					canvas.Repaint()
-					return
+					return true
 				}
 				if !cb.ReadOnly && !hit.Node.IsTopic() && ev.Clicks <= 1 {
 					st.DragNodeID = hit.Node.ID
@@ -5227,59 +4790,53 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.DragCurrX, st.DragCurrY = ev.X, ev.Y
 					st.DragTargetID = 0
 					st.DragPos = DropNone
-					canvas.Repaint()
-					return
 				}
+				return true
 			default:
 				additive := (ev.Mods & (ui.Shift | ui.Cmd | ui.Ctrl)) != 0
 				if ev.Clicks >= 2 && !additive {
 					st.clearMultiSelect()
 					st.FitCanvas()
-					bui.InvalidateContext(c)
-					return
+					return true
 				}
 				if !additive {
 					st.setSingleSelection(0)
 				}
-				if !st.fsAnimActive {
-					st.BoxSelecting = true
-					st.BoxAdditive = additive
-					st.BoxStartX, st.BoxStartY = ev.X, ev.Y
-					st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
+				if st.fsAnimActive {
+					// Canvas is still moving during the fullscreen transition.
+					return true
 				}
-				canvas.Repaint()
-				return
+				st.BoxSelecting = true
+				st.BoxAdditive = additive
+				st.BoxStartX, st.BoxStartY = ev.X, ev.Y
+				st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
+				return true
 			}
-			bui.InvalidateContext(c)
 
-		case ui.PointerRelease, ui.PointerCancel:
-			canceled := ev.Kind == ui.PointerCancel
+		case ui.InputPointerUp:
 			if st.Panning {
-				if ev.Button == st.panButton || canceled {
+				if ev.Button == st.panButton || ev.Canceled {
 					st.Panning = false
 				}
-				bui.InvalidateContext(c)
-				return
+				return true
 			}
-			if st.BoxSelecting && (ev.Button == 0 || canceled) {
-				if !canceled && st.boxSelectActive() && st.Root != nil && st.Camera.Scale > 0 {
+			if st.BoxSelecting && (ev.Button == 0 || ev.Canceled) {
+				if !ev.Canceled && st.boxSelectActive() && st.Root != nil && st.Camera.Scale > 0 {
 					st.applyBoxSelection(st.BoxAdditive)
 				}
 				st.resetBoxSelect()
-				bui.InvalidateContext(c)
-				return
+				return true
 			}
 			st.releaselessMoves = 0
 			if st.TopicDragID != 0 {
-				if ev.Button == 0 || canceled {
-					st.endTopicDrag(!canceled, cb)
+				if ev.Button == 0 || ev.Canceled {
+					st.endTopicDrag(!ev.Canceled, cb)
 				}
-				bui.InvalidateContext(c)
-				return
+				return true
 			}
 			if st.DragNodeID != 0 {
 				// Re-resolve the drop at the actual release point, not the last move.
-				if !canceled && st.DragActive && st.Root != nil {
+				if !ev.Canceled && st.DragActive && st.Root != nil {
 					st.DragTargetID, st.DragPos = 0, DropNone
 					inCanvas := st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
 						(ev.X >= 0 && ev.X <= st.LastCanvasW && ev.Y >= 0 && ev.Y <= st.LastCanvasH)
@@ -5290,230 +4847,279 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						}
 					}
 				}
-				if !canceled && st.DragActive && st.DragTargetID != 0 && st.DragPos != DropNone && st.Root != nil {
+				if !ev.Canceled && st.DragActive && st.DragTargetID != 0 && st.DragPos != DropNone && st.Root != nil {
 					dragged := st.Root.FindByID(st.DragNodeID)
 					target := st.Root.FindByID(st.DragTargetID)
 					st.opReparent(dragged, target, st.DragPos, cb)
 				}
 				st.resetDrag()
-				bui.InvalidateContext(c)
+				return true
 			}
-		}
-	})
-
-	canvas.OnPinch(func(ev ui.Pinch) {
-		if ev.Scale > 0 && st.Camera.Scale > 0 {
-			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
-			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			syncZoomPct()
-			syncHoverChrome()
-			if st.EditingID != 0 || st.LinkNodeID != 0 {
-				bui.InvalidateContext(c)
-			} else {
-				canvas.Repaint()
-			}
-		}
-	})
-
-	canvas.OnScroll(func(ev ui.ScrollEvent) bool {
-		if st.Camera.Scale <= 0 {
 			return false
-		}
-		// Cmd/Ctrl + Wheel zooms smoothly around pointer.
-		if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
-			factor := float32(math.Exp(float64(-ev.DY) * 0.008))
-			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
-			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			syncZoomPct()
-			syncHoverChrome()
-			if st.EditingID != 0 || st.LinkNodeID != 0 {
-				bui.InvalidateContext(c)
-			} else {
-				canvas.Repaint()
-			}
-			return true
-		}
-		// In fullscreen or when actively holding Shift/horizontal scroll, pan the canvas.
-		if st.Fullscreen || math.Abs(float64(ev.DX)) > 0.5 || st.CanvasHandle.Focused() {
-			st.fsCamAnimActive = false
-			st.Camera.X += ev.DX / st.Camera.Scale
-			st.Camera.Y += ev.DY / st.Camera.Scale
-			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			syncHoverChrome()
-			if st.EditingID != 0 || st.LinkNodeID != 0 {
-				bui.InvalidateContext(c)
-			} else {
-				canvas.Repaint()
-			}
-			return true
-		}
-		return false
-	})
 
-	canvas.OnKey(func(ev ui.KeyEvent) bool {
-		st.lastKeyMod = ev.Mods
-		if st.TutorialOpen {
+		case ui.InputZoom:
+			if ev.Scale > 0 && st.Camera.Scale > 0 {
+				st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
+				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
+				return true
+			}
 			return false
-		}
-		if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.EditingID != 0 || st.LinkNodeID != 0) {
-			st.SpaceHeld = false
-			st.SpaceUsedForPan = false
-			if st.ImportResult != nil {
-				st.ImportResult = nil
-				st.ImportUndoBefore = ""
-				st.ImportUndoAfter = ""
-				bui.InvalidateContext(c)
+
+		case ui.InputScroll:
+			if st.Camera.Scale <= 0 {
+				return false
+			}
+			// Cmd/Ctrl + Wheel zooms smoothly around pointer.
+			if ev.Mods&(ui.Cmd|ui.Ctrl) != 0 {
+				factor := float32(math.Exp(float64(-ev.DY) * 0.008))
+				st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
+				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 				return true
 			}
-			if st.ShortcutsOpen {
-				st.ShortcutsOpen = false
-				bui.InvalidateContext(c)
+			// In fullscreen or when actively holding Shift/horizontal scroll, pan the canvas.
+			if st.Fullscreen || math.Abs(float64(ev.DX)) > 0.5 || st.CanvasHandle.Focused(c) {
+				st.fsCamAnimActive = false
+				st.Camera.X += ev.DX / st.Camera.Scale
+				st.Camera.Y += ev.DY / st.Camera.Scale
+				st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 				return true
 			}
-			if st.ExportMenuOpen {
-				st.ExportMenuOpen = false
-				bui.InvalidateContext(c)
+			return false
+
+		case ui.InputCommand:
+			if st.EditingID != 0 || st.LinkNodeID != 0 {
+				return false
+			}
+			switch ev.Text {
+			case "selectAll":
+				st.opSelectAll()
+				return true
+			case "copy":
+				return st.opCopy(c)
+			case "cut":
+				return st.opCut(c, cb)
+			case "paste", "pasteAndMatchStyle":
+				return st.opPaste(c, cb)
+			case "undo":
+				st.opUndo(cb)
+				return true
+			case "redo":
+				st.opRedo(cb)
+				return true
+			case "delete":
+				st.opDelete(cb)
 				return true
 			}
-			if st.LinkNodeID != 0 {
-				if st.LinkComposing {
-					return false
-				}
-				st.LinkNodeID = 0
-				st.LinkBrokenNotice = false
-				st.LinkFocusPending = false
-				st.LinkComposing = false
-				bui.InvalidateContext(c)
-				return true
+			return false
+
+		case ui.InputCompose:
+			if st.EditingID != 0 || st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || cb.ReadOnly || st.DragActive {
+				st.ComposeText = ""
+				return false
+			}
+			if ev.Text != "" && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) != 0 {
+				return false
+			}
+			st.ComposeText = ev.Text
+			return true
+
+		case ui.InputText:
+			st.ComposeText = ""
+			if st.LinkNodeID != 0 || st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || cb.ReadOnly || st.DragActive {
+				return false
 			}
 			if st.EditingID != 0 {
-				if st.EditCompose != "" {
-					return false
+				if st.EditFocusPending && (st.lastKeyMod&(ui.Cmd|ui.Ctrl|ui.Alt)) == 0 && isDirectEditText(ev.Text) {
+					if st.EditSelectAll {
+						st.EditDraft = ev.Text
+						st.EditSelectAll = false
+					} else {
+						st.EditDraft += ev.Text
+					}
+					return true
 				}
-				st.finishEdit(false, cb)
-				bui.InvalidateContext(c)
+				return false
+			}
+			if st.SpaceHeld && ev.Text == " " {
 				return true
 			}
-		}
-		if st.EditingID != 0 || st.LinkNodeID != 0 {
-			st.SpaceHeld = false
-			st.SpaceUsedForPan = false
-			return false
-		}
-		if ev.Key == ui.KeyEscape && ev.Mods == 0 {
-			if st.ComposeText != "" {
-				st.ComposeText = ""
-				bui.InvalidateContext(c)
-				return true
+			if (st.lastKeyMod & (ui.Cmd | ui.Ctrl | ui.Alt)) != 0 {
+				return false
 			}
-			if st.BoxSelecting {
-				st.resetBoxSelect()
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.Panning {
-				st.Panning = false
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.DragActive || st.DragNodeID != 0 {
-				st.resetDrag()
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.FindOpen {
-				st.CloseFind()
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.ShortcutsOpen {
-				st.ShortcutsOpen = false
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.ExportMenuOpen {
-				st.ExportMenuOpen = false
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.ImportResult != nil {
-				st.ImportResult = nil
-				st.ImportUndoBefore = ""
-				st.ImportUndoAfter = ""
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.hasMultiSelect() {
-				st.clearMultiSelect()
-				bui.InvalidateContext(c)
-				return true
-			}
-			if st.Fullscreen {
-				st.ExitFullscreen(cb)
-				bui.InvalidateContext(c)
-				return true
-			}
-		}
-		if st.ComposeText != "" || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
-			return false
-		}
-		if !st.FindOpen && !st.BoxSelecting && !st.Panning && !st.DragActive && st.DragNodeID == 0 && cb.OnHostNavKey != nil && cb.OnHostNavKey(ev.Key, ev.Mods) {
-			bui.InvalidateContext(c)
-			return true
-		}
-		if ev.Key == ui.KeySpace && ev.Mods == 0 {
-			if !st.DragActive && !st.BoxSelecting && !st.Panning {
-				if !ev.Repeat && !st.SpaceHeld {
-					st.SpaceHeld = true
-					st.SpaceUsedForPan = false
-					bui.InvalidateContext(c)
+			if isDirectEditText(ev.Text) {
+				if n := st.selectedNode(); n != nil {
+					st.beginEditWithText(n, ev.Text)
+					return true
 				}
 			}
-			return true
-		}
-		handled := st.handleCanvasKey(ev.Key, ev.Mods, cb)
-		if handled {
-			bui.InvalidateContext(c)
-		}
-		return handled
-	})
+			return false
 
-	canvas.OnKeyUp(func(ev ui.KeyEvent) bool {
-		st.lastKeyMod = 0
-		if ev.Key == ui.KeySpace && st.SpaceHeld {
-			shouldFold := !st.SpaceUsedForPan && st.EditingID == 0 && st.LinkNodeID == 0 &&
-				st.ComposeText == "" && !st.ShortcutsOpen && !st.ExportMenuOpen &&
-				!st.DragActive && !st.BoxSelecting
-			st.SpaceHeld = false
-			st.SpaceUsedForPan = false
-			if shouldFold {
-				st.opToggleFold()
+		case ui.InputKeyDown:
+			st.lastKeyMod = ev.Mods
+			if st.TutorialOpen {
+				return false
 			}
-			bui.InvalidateContext(c)
-			return true
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 && (st.EditingID != 0 || st.LinkNodeID != 0) {
+				st.SpaceHeld = false
+				st.SpaceUsedForPan = false
+				if st.ImportResult != nil {
+					st.ImportResult = nil
+					st.ImportUndoBefore = ""
+					st.ImportUndoAfter = ""
+					return true
+				}
+				if st.ShortcutsOpen {
+					st.ShortcutsOpen = false
+					return true
+				}
+				if st.ExportMenuOpen {
+					st.ExportMenuOpen = false
+					return true
+				}
+				if st.LinkNodeID != 0 {
+					if st.LinkComposing {
+						return false
+					}
+					st.LinkNodeID = 0
+					st.LinkBrokenNotice = false
+					st.LinkFocusPending = false
+					st.LinkComposing = false
+					st.LinkHandle.CancelFocus()
+					return true
+				}
+				if st.EditingID != 0 {
+					if st.EditCompose != "" {
+						return false
+					}
+					st.finishEdit(false, cb)
+					return true
+				}
+			}
+			if st.EditingID != 0 || st.LinkNodeID != 0 {
+				st.SpaceHeld = false
+				st.SpaceUsedForPan = false
+				return false
+			}
+			if ev.Key == ui.KeyEscape && ev.Mods == 0 {
+				if st.ComposeText != "" {
+					st.ComposeText = ""
+					return true
+				}
+				if st.BoxSelecting {
+					st.resetBoxSelect()
+					return true
+				}
+				if st.Panning {
+					st.Panning = false
+					return true
+				}
+				if st.DragActive || st.DragNodeID != 0 {
+					st.resetDrag()
+					return true
+				}
+				if st.FindOpen {
+					st.CloseFind()
+					return true
+				}
+				if st.ShortcutsOpen {
+					st.ShortcutsOpen = false
+					return true
+				}
+				if st.ExportMenuOpen {
+					st.ExportMenuOpen = false
+					return true
+				}
+				if st.ImportResult != nil {
+					st.ImportResult = nil
+					st.ImportUndoBefore = ""
+					st.ImportUndoAfter = ""
+					return true
+				}
+				if st.hasMultiSelect() {
+					st.clearMultiSelect()
+					return true
+				}
+				if st.Fullscreen {
+					st.ExitFullscreen(cb)
+					c.Invalidate()
+					return true
+				}
+			}
+			if st.ComposeText != "" || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil {
+				return false
+			}
+			if !st.FindOpen && !st.BoxSelecting && !st.Panning && !st.DragActive && st.DragNodeID == 0 && cb.OnHostNavKey != nil && cb.OnHostNavKey(ev.Key, ev.Mods) {
+				return true
+			}
+			if ev.Key == ui.KeySpace && ev.Mods == 0 {
+				if !st.DragActive && !st.BoxSelecting && !st.Panning {
+					if !ev.Repeat && !st.SpaceHeld {
+						st.SpaceHeld = true
+						st.SpaceUsedForPan = false
+					}
+				}
+				return true
+			}
+			return st.handleCanvasKey(c, ev.Key, ev.Mods, cb)
+
+		case ui.InputKeyUp:
+			st.lastKeyMod = 0
+			if ev.Key == ui.KeySpace && st.SpaceHeld {
+				shouldFold := !st.SpaceUsedForPan && st.EditingID == 0 && st.LinkNodeID == 0 &&
+					st.ComposeText == "" && !st.ShortcutsOpen && !st.ExportMenuOpen &&
+					!st.DragActive && !st.BoxSelecting
+				st.SpaceHeld = false
+				st.SpaceUsedForPan = false
+				if shouldFold {
+					st.opToggleFold()
+				}
+				return true
+			}
+			return false
 		}
 		return false
 	})
 
-	canvas.OnHover(func(in bool) {
-		if st.canvasHovered != in {
-			st.canvasHovered = in
-			hadHover := st.HoveredID != 0 || st.HoveredHit != HitNone
-			if !in && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && hadHover {
-				st.HoveredID = 0
-				st.HoveredHit = HitNone
-			}
-			syncHoverChrome()
-			if hadHover {
-				canvas.Repaint()
-			}
-		}
-	})
-	if !st.canvasHovered && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && st.HoveredID != 0 {
+	canvasHovered := canvas.Hovered()
+	if !canvasHovered && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && st.HoveredID != 0 {
 		st.HoveredID = 0
 		st.HoveredHit = HitNone
 	}
-	canvas.Style(style.Cursor(cursorSig))
+
+	// Dynamic canvas cursor: pointer over interactive badges/buttons, grab when Space-pan ready or on draggable nodes, grabbing when panning/dragging.
+	switch {
+	case st.Panning || st.DragActive || st.TopicDragActive:
+		canvas.Cursor(ui.CursorGrabbing)
+	case st.BoxSelecting:
+		canvas.Cursor(ui.CursorDefault)
+	case canvasHovered && spacePanReady:
+		canvas.Cursor(ui.CursorGrab)
+	case canvasHovered && st.HoveredID != 0:
+		switch st.HoveredHit {
+		case HitLinkBadge, HitFoldBadge:
+			canvas.Cursor(ui.CursorPointer)
+		case HitCheckbox, HitHoverFold, HitHoverAdd:
+			if !cb.ReadOnly {
+				canvas.Cursor(ui.CursorPointer)
+			} else {
+				canvas.Cursor(ui.CursorDefault)
+			}
+		case HitNode:
+			if !cb.ReadOnly && st.Root != nil {
+				if hn := st.Root.FindByID(st.HoveredID); hn != nil {
+					canvas.Cursor(ui.CursorGrab)
+				} else {
+					canvas.Cursor(ui.CursorDefault)
+				}
+			} else {
+				canvas.Cursor(ui.CursorDefault)
+			}
+		default:
+			canvas.Cursor(ui.CursorDefault)
+		}
+	default:
+		canvas.Cursor(ui.CursorDefault)
+	}
 
 	now := c.Now()
 	// Paint native vector mindmap.
@@ -5536,7 +5142,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 		if paintEditID == 0 {
 			st.Measure.ClearTextOverride()
 		}
-		worldBounds := st.ensureLayout(defaultTextMeasurer)
+		worldBounds := st.ensureLayout(p)
 		if !fullscreen && !st.fsAnimActive && st.fsInlineJustLanded {
 			if st.LastCanvasW <= 0 || st.LastCanvasH <= 0 ||
 				math.Abs(float64(r.W-st.LastCanvasW)) > 4 || math.Abs(float64(r.H-st.LastCanvasH)) > 4 {
@@ -5608,7 +5214,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 		}
 		hoveredID := st.HoveredID
 		hoveredHit := st.HoveredHit
-		if !st.canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil || spacePanReady || st.Panning || st.BoxSelecting {
+		if !canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil || spacePanReady || st.Panning || st.BoxSelecting {
 			hoveredID = 0
 			hoveredHit = HitNone
 		}
@@ -5651,64 +5257,54 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	})
 
 	// Floating link hover tooltip when pointer hovers a node's link badge.
-	ui.DynamicOn(linkTipSig.Get, func(tipNodeID int) {
-		if tipNodeID == 0 || st.Root == nil {
-			return
+	if canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !spacePanReady && st.Root != nil {
+		if hn := st.Root.FindByID(st.HoveredID); hn != nil && strings.TrimSpace(hn.Link) != "" {
+			st.renderLinkHoverTooltip(c, id, hn, cw, ch, cb)
 		}
-		if hn := st.Root.FindByID(tipNodeID); hn != nil && strings.TrimSpace(hn.Link) != "" {
-			st.renderLinkHoverTooltip(id, hn, cw, ch, cb)
-		}
-	})
+	}
 
 	var quickNode *Node
 	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
 		quickNode = st.Root.FindByID(st.SelectedID)
 	}
 	showZoom := st.Root != nil && !st.ShortcutsOpen
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if theme.GlassShellEnabled() && (quickNode != nil || showZoom) {
 		if !c.Preferences().ReduceTransparency {
-			bui.GlassBottomScrollEdge("mm-canvas-scroll-edge-"+id, pal.CodeBG, theme.GlassCapsuleHeight+2*theme.GlassShellPad)
+			bui.GlassBottomScrollEdge(c, "mm-canvas-scroll-edge-"+id, pal.CodeBG, theme.GlassCapsuleHeight+2*theme.GlassShellPad)
 		}
-		controls := ui.Row().Key("mm-canvas-controls-"+id).Style(style.Position(style.Absolute), style.Left(theme.GlassShellPad), style.Right(theme.GlassShellPad), style.Bottom(theme.GlassShellPad), style.Justify(style.SpaceBetween), style.Align(style.End), style.Gap(theme.GlassShellPad), style.Wrap(true)).PassThrough(true)
+		controls := ui.Row(c.Key("mm-canvas-controls-" + id)).Absolute().Left(theme.GlassShellPad).Right(theme.GlassShellPad).Bottom(theme.GlassShellPad).
+			Justify(ui.SpaceBetween).AlignItems(ui.End).Gap(theme.GlassShellPad).Wrap().PassThrough()
 		controls.Children(func() {
 			if quickNode != nil {
-				st.renderSelectionQuickBar(id, quickNode, cw < 400, cb)
+				st.renderSelectionQuickBar(c, id, quickNode, cw < 400, cb)
 			} else {
-				ui.Spacer()
+				ui.Spacer(c)
 			}
 			if showZoom {
-				st.renderZoomHUD(id, cb)
+				st.renderZoomHUD(c, id, cb)
 			}
 		})
 	} else {
 		if quickNode != nil {
-			st.renderSelectionQuickBar(id, quickNode, false, cb)
+			st.renderSelectionQuickBar(c, id, quickNode, false, cb)
 		}
 		if showZoom {
-			st.renderZoomHUD(id, cb)
+			st.renderZoomHUD(c, id, cb)
 		}
 	}
 
 	// Transparent inline IME composition preview while directly typing CJK on a selected node.
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if st.ComposeText != "" && st.EditingID == 0 && !cb.ReadOnly && st.Root != nil {
 		if n := st.selectedNode(); n != nil {
 			m := st.inlineEditMetrics(n, pal, st.ComposeText)
-			// TODO(mygo 1.0): .Left(m.x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Top(m.y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Width(m.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Height(m.h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Justify(m.align) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Justify(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			compBox := ui.Row().Key("mm-ime-compose-"+id).
-				Style(style.Position(style.Absolute), style.Left(m.x), style.Top(m.y), style.Width(m.w), style.Height(m.h), style.Background(style.Transparent), style.Align(style.Center), style.Justify(m.align)).IgnoreInput(true)
-
+			compBox := ui.Row(c.Key("mm-ime-compose-" + id)).
+				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
+				Background(ui.Transparent).IgnoreInput(true).
+				AlignItems(ui.Center).Justify(m.align)
 			compBox.Children(func() {
-				// TODO(mygo 1.0): .FontSize(m.fontSize) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .FontWeight(m.fontWeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontWeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .TextColor(m.textColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(st.ComposeText).
-					Style(style.FontSize(m.fontSize), style.FontWeight(style.Weight(m.fontWeight)), style.TextColor(m.textColor), style.Underline(true), style.SingleLine(true))
+				ui.Text(c, st.ComposeText).
+					FontSize(m.fontSize).FontWeight(m.fontWeight).
+					TextColor(m.textColor).Underline().SingleLine()
 			})
 		}
 	}
@@ -5716,24 +5312,18 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	// Transparent multi-line inline node editor aligned 1:1 inside the Scheme C vector node.
 	if st.EditingID != 0 && !cb.ReadOnly {
 		if n := st.Root.FindByID(st.EditingID); n != nil {
-			editSig := syncTextSignal(&st.editDraftSig, st.EditDraft)
-			input := ui.TextAreaBase(editSig)
-			input.Key(fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq))
-			bui.InputEditMenu(input.Element)
+			input := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-inline-edit-%s-%d-%d", id, st.EditingID, st.EditSeq)), &st.EditDraft)
+			bui.InputEditMenu(input)
 			if st.EditInsertNewlinePending {
 				st.EditInsertNewlinePending = false
 				s0, s1 := input.TextSelection()
 				input.ReplaceText(s0, s1, "\n")
 			}
-			input.OnChange(func() {
-				st.EditDraft = editSig.Peek()
-				bui.InvalidateContext(c)
-			})
 			if updatedText := st.EditDraft + st.EditCompose; updatedText != activeEditText {
 				activeEditText = updatedText
 				st.editLastLayoutText = updatedText
 				st.Measure.SetTextOverride(st.EditingID, updatedText)
-				st.ensureLayout()
+				st.ensureLayout(c)
 				if en := st.Root.FindByID(st.EditingID); en != nil {
 					n = en
 					scale := st.Camera.Scale
@@ -5746,22 +5336,24 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				}
 			}
 			m := st.inlineEditMetrics(n, pal, activeEditText)
-			input.Style(
-				style.Position(style.Absolute), style.Left(m.x), style.Top(m.y), style.Width(m.w), style.Height(m.h),
-				style.Padding(m.padTop, 0, 0, 0),
-				style.Background(style.Transparent),
-				style.FontSize(m.fontSize), style.FontWeight(style.Weight(m.fontWeight)),
-				style.FixedLineHeight(m.lineHeight),
-				style.NoWrap(true),
-				style.TextAlign(m.align), style.TextColor(m.textColor),
-				style.CaretColor(m.caretColor), style.CaretWidth(m.caretWidth),
-				style.SelectionColor(m.selColor),
-			).Scrollbars(false).Ref(&st.EditHandle)
+			input.
+				Absolute().Left(m.x).Top(m.y).Width(m.w).Height(m.h).
+				Padding(m.padTop, 0, 0, 0).
+				Background(ui.Transparent).
+				FontSize(m.fontSize).FontWeight(m.fontWeight).
+				FixedLineHeight(m.lineHeight).
+				NoWrap().Scrollbars(false).
+				TextAlign(m.align).TextColor(m.textColor).
+				CaretColor(m.caretColor).CaretWidth(m.caretWidth).
+				SelectionColor(m.selColor).
+				Bind(&st.EditHandle)
 			if st.EditFocusPending {
 				st.EditFocusPending = false
 				input.Focus(ui.FocusOptions{PreventScroll: true})
 				if st.EditSelectAll {
-					input.SetTextSelection(0, utf8.RuneCountInString(editSig.Peek()))
+					st.EditHandle.SelectAll(c)
+				} else {
+					st.EditHandle.Focus(c)
 				}
 			}
 			if !input.Composing() {
@@ -5774,7 +5366,6 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				switch ev.Kind {
 				case ui.InputCompose:
 					st.EditCompose = ev.Text
-					bui.InvalidateContext(c)
 				case ui.InputText, ui.InputCommand:
 					st.EditCompose = ""
 				}
@@ -5785,7 +5376,6 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				}
 				if st.captureBlockTextKey(k) {
 					st.EditDraft = k.Text()
-					bui.InvalidateContext(c)
 					return true
 				}
 				switch k.Key {
@@ -5796,7 +5386,6 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					}
 					if k.Mods == ui.Alt {
 						st.EditInsertNewlinePending = true
-						bui.InvalidateContext(c)
 						return true
 					}
 					if isMMPrimaryMod(k.Mods) {
@@ -5806,14 +5395,12 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 							st.opToggleTaskDoneOrCreate(target, cb)
 						}
 						st.restoreCanvasFocusAfterEdit(cb)
-						bui.InvalidateContext(c)
 						return true
 					}
 					if k.Mods == 0 {
 						st.EditDraft = k.Text()
 						st.finishEdit(true, cb)
 						st.restoreCanvasFocusAfterEdit(cb)
-						bui.InvalidateContext(c)
 						return true
 					}
 				case ui.KeyEscape:
@@ -5823,22 +5410,18 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 							st.ImportResult = nil
 							st.ImportUndoBefore = ""
 							st.ImportUndoAfter = ""
-							bui.InvalidateContext(c)
 							return true
 						}
 						if st.ShortcutsOpen {
 							st.ShortcutsOpen = false
-							bui.InvalidateContext(c)
 							return true
 						}
 						if st.ExportMenuOpen {
 							st.ExportMenuOpen = false
-							bui.InvalidateContext(c)
 							return true
 						}
 						st.finishEdit(false, cb)
 						st.restoreCanvasFocusAfterEdit(cb)
-						bui.InvalidateContext(c)
 						return true
 					}
 				case ui.KeyTab:
@@ -5849,7 +5432,6 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						if st.EditingID == 0 {
 							st.restoreCanvasFocusAfterEdit(cb)
 						}
-						bui.InvalidateContext(c)
 						return true
 					}
 					if k.Mods == 0 {
@@ -5859,18 +5441,14 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						if st.EditingID == 0 {
 							st.restoreCanvasFocusAfterEdit(cb)
 						}
-						bui.InvalidateContext(c)
 						return true
 					}
 				}
 				return false
 			}))
-			input.OnFocusLeave(func() {
-				if !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil {
-					st.finishEdit(true, cb)
-					bui.InvalidateContext(c)
-				}
-			})
+			if input.FocusLeft() && !st.ShortcutsOpen && !st.ExportMenuOpen && st.ImportResult == nil {
+				st.finishEdit(true, cb)
+			}
 		}
 	}
 }
@@ -5881,11 +5459,11 @@ type inlineEditMetrics struct {
 	lineHeight float32
 	fontSize   float32
 	fontWeight int
-	textColor  style.Color
-	caretColor style.Color
-	selColor   style.Color
+	textColor  ui.Color
+	caretColor ui.Color
+	selColor   ui.Color
 	caretWidth float32
-	align      style.Alignment
+	align      ui.Align
 }
 
 func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText string) inlineEditMetrics {
@@ -5918,13 +5496,13 @@ func (st *BlockState) inlineEditMetrics(n *Node, pal theme.Palette, activeText s
 	}
 	edX := sx + insetX
 	edW := max(sw-insetX-rightReserve, 24)
-	align := style.Center
+	align := ui.Center
 	if n.Task != nil {
 		textLeft := nodeContentLeft(n) + layoutTaskBox + layoutTaskGap
 		offX := (textLeft - n.X) * scale
 		edX = sx + offX
 		edW = max(sw-offX-rightReserve, 24)
-		align = style.Start
+		align = ui.Start
 	}
 
 	branches := pal.MindMapBranchColors()
@@ -6043,8 +5621,7 @@ func (st *BlockState) zoomAt(sx, sy, targetScale float32) {
 	st.Camera.Y = wy - sy/targetScale
 }
 
-func (st *BlockState) handleCanvasKey(key ui.Key, mods ui.Modifiers, cb Callbacks) bool {
-	c := ui.Current()
+func (st *BlockState) handleCanvasKey(c *ui.Context, key ui.Key, mods ui.Modifiers, cb Callbacks) bool {
 	n := st.selectedNode()
 	if n == nil {
 		// Empty selection: arrows pick the root again, node-scoped chords are
@@ -6102,11 +5679,11 @@ func (st *BlockState) handleCanvasKey(key ui.Key, mods ui.Modifiers, cb Callback
 			st.opSelectAll()
 			return true
 		case ui.KeyC:
-			return st.opCopy()
+			return st.opCopy(c)
 		case ui.KeyX:
-			return st.opCut(cb)
+			return st.opCut(c, cb)
 		case ui.KeyV:
-			return st.opPaste(cb)
+			return st.opPaste(c, cb)
 		case ui.KeyD:
 			st.opDuplicate(cb)
 			return true
@@ -6337,8 +5914,7 @@ func (st *BlockState) handleCanvasKey(key ui.Key, mods ui.Modifiers, cb Callback
 
 // --- Canvas Floating HUDs & Tooltips ---
 
-func (st *BlockState) renderLinkHoverTooltip(id string, n *Node, cw, ch float32, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderLinkHoverTooltip(c *ui.Context, id string, n *Node, cw, ch float32, cb Callbacks) {
 	pal := theme.Ocean()
 	status := st.resolveLinkStatusCached(c.Now(), n.Link, cb)
 	scale := st.Camera.Scale
@@ -6396,31 +5972,33 @@ func (st *BlockState) renderLinkHoverTooltip(id string, n *Node, cw, ch float32,
 	}
 	ty = clampFloat32(ty, inset, max(inset, ch-tipH-inset))
 
-	tip := ui.Row().Key("mm-link-tip-"+id).Style(style.Position(style.Absolute), style.Left(tx), style.Top(ty), style.MaxWidth(maxTipW), style.Height(tipH), style.Padding(0, theme.Space8, 0, theme.Space8), style.Align(style.Center), style.Gap(theme.Space6), bui.TooltipFadeTransition()).
-		IgnoreInput(true)
+	tip := ui.Row(c.Key("mm-link-tip-" + id)).Absolute().Left(tx).Top(ty).
+		MaxWidth(maxTipW).Height(tipH).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).
+		IgnoreInput(true).Transition(bui.TooltipFadeTransition())
 	if glassShell {
 		bui.FloatingSurface(tip, bui.FloatingTooltip)
 		if status == LinkStatusBroken {
-			tip.Style(style.BorderWidth(1), style.BorderColor(border))
+			tip.Border(1, border)
 		}
 	} else {
-		tip.Style(style.Radius(theme.RadiusMD), style.Background(bg), style.BorderWidth(1), style.BorderColor(border))
+		tip.Radius(theme.RadiusMD).Background(bg).Border(1, border)
 		bui.Elevate(tip, theme.ElevationPopover)
 	}
 	tip.Children(func() {
-		icons.Draw(glyph, theme.IconMicro, pal.DuoIconColors(icCol))
-		titleAttrs := []style.Attr{style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…")}
+		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(icCol))
+		titleEl := ui.Text(c, title).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+			TextColor(fg).SingleLine().Ellipsis("…")
 		if glassShell {
-			titleAttrs = append(titleAttrs, style.Shrink(1), style.MinWidth(0))
+			titleEl.Shrink(1).MinWidth(0)
 		} else {
-			titleAttrs = append(titleAttrs, style.Shrink(0), style.MaxWidth(maxTipW*0.55))
+			titleEl.Shrink(0).MaxWidth(maxTipW * 0.55)
 		}
-		ui.Text(title).Style(titleAttrs...)
 		if hint != "" {
-			ui.Text(hint).Style(style.FontSize(theme.FontMeta), style.TextColor(sub), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+			ui.Text(c, hint).FontSize(theme.FontMeta).TextColor(sub).
+				SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		}
 		if status == LinkStatusBroken {
-			bui.SemanticTag(bui.TagOptions{
+			bui.SemanticTag(c, bui.TagOptions{
 				Label:   theme.Tr("点击重连", "Click to relink"),
 				Tone:    bui.TagWarning,
 				Pill:    true,
@@ -6430,28 +6008,31 @@ func (st *BlockState) renderLinkHoverTooltip(id string, n *Node, cw, ch float32,
 	})
 }
 
-func (st *BlockState) renderSelectionQuickBar(id string, sel *Node, compact bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderSelectionQuickBar(c *ui.Context, id string, sel *Node, compact bool, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	bar := st.keepCanvasButtonFocus(ui.Row().Key("mm-sel-bar-"+id).Style(style.NoShrink(true), style.Padding(0, theme.Space4, 0, theme.Space4), style.Align(style.Center), style.Gap(theme.Space2), style.Origin(0, 1), bui.PopoverSpringTransitionDir(0, 5)))
+	bar := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-sel-bar-"+id)).Shrink(0).
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
+		TransformOrigin(0, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
 	buttonH := theme.HeightMicro
 	if glassShell {
 		bui.GlassCapsuleSurface(bar)
 		buttonH = theme.GlassCapsuleBtnSize
 	} else {
-		bar.Style(style.Position(style.Absolute), style.Left(theme.Space10), style.Bottom(theme.Space10), style.Height(theme.HeightChrome))
-		bui.FloatingSurface(bar, bui.FloatingPopover).Style(style.Radius(theme.RadiusPill))
+		bar.Absolute().Left(theme.Space10).Bottom(theme.Space10).Height(theme.HeightChrome)
+		bui.FloatingSurface(bar, bui.FloatingPopover).Radius(theme.RadiusPill)
 	}
 	bar.Children(func() {
 		renderPillBtn := func(key string, icon icons.Icon, label string, active, warn bool, onClick func()) {
-			btnAttrs := []style.Attr{style.Height(buttonH), style.Radius(theme.RadiusPill), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.NoShrink(true)}
+			btn := ui.ButtonBase(c.Key(key)).
+				Height(buttonH).PaddingX(theme.Space6).Radius(theme.RadiusPill).
+				AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).Label(label)
 			if compact {
-				btnAttrs = append(btnAttrs, style.Width(buttonH), style.Padding(0), style.Justify(style.Center))
-			} else {
-				btnAttrs = append(btnAttrs, style.Padding(0, theme.Space6))
+				btn.Size(buttonH, buttonH).PaddingX(0).Center()
+				bui.Tooltip(c, btn, label)
 			}
-			bg := style.Transparent
+			hov := btn.Hovered() || btn.Pressed()
+			bg := ui.Transparent
 			fg := pal.TextSecondary
 			if warn {
 				bg = pal.WarningSurface
@@ -6459,37 +6040,29 @@ func (st *BlockState) renderSelectionQuickBar(id string, sel *Node, compact bool
 			} else if active {
 				bg = pal.SelectionBG
 				fg = pal.Accent
+			} else if hov {
+				bg = pal.Hover
+				fg = pal.Text
 			}
 			if glassShell {
 				if warn {
-					btnAttrs = append(btnAttrs, style.Background(pal.Warning.Alpha(0.18)), style.BorderWidth(0.5), style.BorderColor(pal.Warning.Alpha(0.45)))
+					btn.Background(pal.Warning.Alpha(0.18)).Border(0.5, pal.Warning.Alpha(0.45))
+				} else if active || hov {
+					bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
 				}
 			} else {
-				btnAttrs = append(btnAttrs, style.Background(bg))
-				if !warn && !active {
-					btnAttrs = append(btnAttrs, style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
-				}
+				btn.Background(bg)
 			}
-			btn := ui.ButtonBase().Key(key).Style(btnAttrs...).Label(label)
-			if compact {
-				bui.Tooltip(btn, label)
-			}
-			if glassShell && !warn {
-				bui.GlassControlSurface(btn, false, false, active)
-			}
-			st.keepCanvasButtonFocus(btn)
+			st.keepCanvasButtonFocus(c, btn)
 			btn.Children(func() {
-				icons.DrawAnimated(icon, theme.IconMicro, pal.MonoIconColors(fg), active || warn)
+				icons.DrawAnimated(c, icon, theme.IconMicro, pal.MonoIconColors(fg), active || hov || warn)
 				if !compact {
-					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
+					ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 				}
 			})
-			btn.OnClick(func() {
-				if onClick != nil {
-					onClick()
-					bui.InvalidateContext(c)
-				}
-			})
+			if btn.Clicked() && onClick != nil {
+				onClick()
+			}
 		}
 
 		// One-click task toggle for non-root nodes.
@@ -6500,7 +6073,7 @@ func (st *BlockState) renderSelectionQuickBar(id string, sel *Node, compact bool
 			}
 			renderPillBtn("mm-qb-task-"+id, icons.Todo, taskLbl, sel.Task != nil, false, func() {
 				st.opToggleTask(sel, cb)
-				st.focusCanvas(cb)
+				st.focusCanvas(c, cb)
 			})
 			if sel.Task != nil {
 				doneLbl := theme.Tr("完成", "Done")
@@ -6509,7 +6082,7 @@ func (st *BlockState) renderSelectionQuickBar(id string, sel *Node, compact bool
 				}
 				renderPillBtn("mm-qb-done-"+id, icons.Check, doneLbl, *sel.Task, false, func() {
 					st.opFlipTaskDone(sel, cb)
-					st.focusCanvas(cb)
+					st.focusCanvas(c, cb)
 				})
 			}
 		}
@@ -6540,18 +6113,19 @@ func (st *BlockState) renderSelectionQuickBar(id string, sel *Node, compact bool
 	})
 }
 
-func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderZoomHUD(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	hud := st.keepCanvasButtonFocus(ui.Row().Key("mm-zoom-hud-"+id).Style(style.NoShrink(true), style.Padding(0, theme.Space4, 0, theme.Space4), style.Align(style.Center), style.Gap(theme.Space2), style.Origin(1, 1), bui.PopoverSpringTransitionDir(0, 5)))
+	hud := st.keepCanvasButtonFocus(c, ui.Row(c.Key("mm-zoom-hud-"+id)).Shrink(0).
+		PaddingX(theme.Space4).AlignItems(ui.Center).Gap(theme.Space2).
+		TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5)))
 	buttonH := theme.HeightMicro + theme.Space4
 	if glassShell {
 		bui.GlassCapsuleSurface(hud)
 		buttonH = theme.GlassCapsuleBtnSize
 	} else {
-		hud.Style(style.Position(style.Absolute), style.Right(theme.Space10), style.Bottom(theme.Space10), style.Height(theme.HeightChrome))
-		bui.FloatingSurface(hud, bui.FloatingPopover).Style(style.Radius(theme.RadiusPill))
+		hud.Absolute().Right(theme.Space10).Bottom(theme.Space10).Height(theme.HeightChrome)
+		bui.FloatingSurface(hud, bui.FloatingPopover).Radius(theme.RadiusPill)
 	}
 	hud.Children(func() {
 		anyFolded := st.hasAnyFolded()
@@ -6561,7 +6135,7 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 			foldIcon = icons.UnfoldAll
 			foldTip = theme.Tr("展开所有分支", "Expand all branches")
 		}
-		foldBtn := st.keepCanvasButtonFocus(bui.IconButton(foldIcon, bui.IconButtonOptions{
+		foldBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, foldIcon, bui.IconButtonOptions{
 			ID:       "mm-hud-fold-" + id,
 			Label:    foldTip,
 			Tooltip:  foldTip,
@@ -6570,15 +6144,14 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusPill,
 		}))
-		foldBtn.OnClick(func() {
+		if foldBtn.Clicked() {
 			st.opToggleExpandCollapseAll()
-			st.focusCanvas(cb)
-			bui.InvalidateContext(c)
-		})
+			st.focusCanvas(c, cb)
+		}
 
-		ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Background(pal.Hairline), style.NoShrink(true))
+		ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
 
-		outBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.TbMinus, bui.IconButtonOptions{
+		outBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbMinus, bui.IconButtonOptions{
 			ID:       "mm-hud-zout-" + id,
 			Label:    theme.Tr("缩小", "Zoom out"),
 			Tooltip:  theme.Tr("缩小", "Zoom out"),
@@ -6587,48 +6160,40 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusPill,
 		}))
-		outBtn.OnClick(func() {
+		if outBtn.Clicked() {
 			st.ZoomBy(1.0 / 1.15)
-			st.focusCanvas(cb)
-			bui.InvalidateContext(c)
-		})
+			st.focusCanvas(c, cb)
+		}
 
 		scalePct := int(math.Round(float64(st.Camera.Scale * 100)))
 		if scalePct <= 0 {
 			scalePct = 100
 		}
-		pctText := fmt.Sprintf("%d%%", scalePct)
-		if st.zoomPctSig == nil {
-			st.zoomPctSig = ui.NewSignal(pctText)
-		} else if st.zoomPctSig.Peek() != pctText {
-			bui.PostSignalSet(c, st.zoomPctSig, pctText)
-		}
-		zoomPctSig := st.zoomPctSig
-		pctBtn := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-hud-zpct-"+id).
-			Style(style.Height(buttonH), style.MinWidth(42), style.Padding(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+		pctBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-hud-zpct-"+id)).
+			Height(buttonH).MinWidth(42).PaddingX(theme.Space4).
+			Radius(theme.RadiusPill).Center().Cursor(ui.CursorPointer).Shrink(0).
 			Label(theme.Tr("适配画布", "Fit to view")))
 		if glassShell {
-			bui.GlassBareControlSurface(pctBtn, false, false, false, true)
-		} else {
-			pctBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+			bui.GlassBareControlSurface(pctBtn, pctBtn.Hovered(), pctBtn.Pressed(), false, true)
+		} else if pctBtn.Hovered() || pctBtn.Pressed() {
+			pctBtn.Background(pal.Hover)
 		}
-		bui.TooltipShortcut(pctBtn,
+		bui.TooltipShortcut(c, pctBtn,
 			theme.Tr("点击适配画布（"+mmShortcutLabel("⌘⇧0", "Ctrl+Shift+0")+" 还原 100%）", "Click to fit ("+mmShortcutLabel("⌘⇧0", "Ctrl+Shift+0")+" 100%)"),
 			mmShortcutLabel("⌘0", "Ctrl+0"))
 		pctBtn.Children(func() {
 			bui.ApplyUIFontFeatures(
-				ui.Text(zoomPctSig).
-					Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true)),
+				ui.Text(c, fmt.Sprintf("%d%%", scalePct)).
+					FontSize(theme.FontMeta).FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine(),
 				"tnum",
 			)
 		})
-		pctBtn.OnClick(func() {
+		if pctBtn.Clicked() {
 			st.FitCanvas()
-			st.focusCanvas(cb)
-			bui.InvalidateContext(c)
-		})
+			st.focusCanvas(c, cb)
+		}
 
-		inBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.TbPlus, bui.IconButtonOptions{
+		inBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.TbPlus, bui.IconButtonOptions{
 			ID:       "mm-hud-zin-" + id,
 			Label:    theme.Tr("放大", "Zoom in"),
 			Tooltip:  theme.Tr("放大", "Zoom in"),
@@ -6637,46 +6202,46 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusPill,
 		}))
-		inBtn.OnClick(func() {
+		if inBtn.Clicked() {
 			st.ZoomBy(1.15)
-			st.focusCanvas(cb)
-			bui.InvalidateContext(c)
-		})
+			st.focusCanvas(c, cb)
+		}
 	})
 }
 
-func (st *BlockState) renderFindBar(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderFindBar(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	insetRight, controlRadius := theme.Space10, theme.RadiusSM
 	if glassShell {
 		insetRight, controlRadius = theme.GlassShellPad, theme.RadiusPill
 	}
-	barAttrs := []style.Attr{style.Position(style.Absolute), style.Top(theme.Space8), style.Right(insetRight), style.Height(theme.HeightControl + theme.Space4), style.Padding(0, theme.Space8, 0, theme.Space8), style.Align(style.Center), style.Gap(theme.Space4), style.Origin(1, 0), bui.PopoverSpringTransition()}
+	bar := ui.Row(c.Key("mm-find-bar-" + id)).Absolute().Top(theme.Space8).Right(insetRight).
+		Height(theme.HeightControl + theme.Space4).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()).
+		Bind(&st.FindBarHandle)
 	if glassShell && st.LastCanvasW > 0 {
-		barAttrs = append(barAttrs, style.Width(min(328, max(st.LastCanvasW-2*theme.GlassShellPad, 1))), style.MinWidth(0))
+		bar.Width(min(328, max(st.LastCanvasW-2*theme.GlassShellPad, 1))).MinWidth(0)
 	}
-	bar := ui.Row().Key("mm-find-bar-" + id).Style(barAttrs...).Ref(&st.FindBarHandle)
 	bui.FloatingSurface(bar, bui.FloatingFindBar)
 	bar.Children(func() {
-		icons.DrawAnimated(icons.FindSearch, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
-		findSig := syncTextSignal(&st.findQuerySig, st.FindQuery)
-		inp := ui.TextInputBase(findSig).
+		icons.DrawAnimated(c, icons.FindSearch, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
+		prevQuery := st.FindQuery
+		inp := ui.TextInputBase(c.Key("mm-find-in-"+id), &st.FindQuery).
+			Width(156).Height(theme.HeightCompact).PaddingX(theme.Space4).
+			Background(ui.Transparent).BorderWidth(0).
+			FontSize(theme.FontSmall).TextColor(pal.Text).
 			Placeholder(theme.Tr("查找节点或链接…", "Find nodes or links…")).
-			OnTextKey(bui.TakeHostChord)
-		inpAttrs := []style.Attr{style.Height(theme.HeightCompact), style.Padding(0, theme.Space4, 0, theme.Space4), style.Background(style.Transparent), style.BorderWidth(0), style.FontSize(theme.FontSmall), style.TextColor(pal.Text), style.PlaceholderColor(pal.Placeholder), style.CaretColor(pal.Accent)}
+			PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
+			Bind(&st.FindHandle).OnTextKey(bui.TakeHostChord)
+		bui.InputEditMenu(inp)
 		if glassShell && st.LastCanvasW > 0 {
-			inpAttrs = append(inpAttrs, style.Grow(1), style.Shrink(1), style.MinWidth(0))
-		} else {
-			inpAttrs = append(inpAttrs, style.Width(156))
+			inp.Width(ui.Auto).Grow(1).Shrink(1).MinWidth(0)
 		}
-		inp.Key("mm-find-in-" + id).Style(inpAttrs...).Ref(&st.FindHandle)
-		bui.InputEditMenu(inp.Element)
 		if st.FindFocusPending {
 			st.FindFocusPending = false
 			inp.Focus(ui.FocusOptions{PreventScroll: true})
-			inp.SetTextSelection(0, utf8.RuneCountInString(findSig.Peek()))
+			st.FindHandle.SelectAll(c)
 		}
 		liveFindComposing := inp.Composing()
 		st.FindComposing = liveFindComposing
@@ -6690,8 +6255,8 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 				st.FindComposing = false
 			}
 		})
-		inp.OnKey(func(ev ui.KeyEvent) bool {
-			if ev.Key == ui.KeyUnknown || liveFindComposing || st.FindComposing {
+		inp.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputKeyDown || ev.Key == ui.KeyUnknown || liveFindComposing || st.FindComposing {
 				return false
 			}
 			switch ev.Key {
@@ -6703,7 +6268,6 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 				if ev.Mods == 0 {
 					st.CloseFind()
 					st.restoreCanvasFocusAfterEdit(cb)
-					bui.InvalidateContext(c)
 					return true
 				}
 			case ui.KeyEnter:
@@ -6714,56 +6278,44 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 				} else {
 					return false
 				}
-				bui.InvalidateContext(c)
 				return true
 			case ui.KeyDown:
 				if ev.Mods == 0 {
 					st.stepFind(1)
-					bui.InvalidateContext(c)
 					return true
 				}
 			case ui.KeyUp:
 				if ev.Mods == 0 {
 					st.stepFind(-1)
-					bui.InvalidateContext(c)
 					return true
 				}
 			case ui.KeyG:
 				if theme.IsMacOS() && isMMPrimaryShiftMod(ev.Mods) {
 					st.stepFind(-1)
-					bui.InvalidateContext(c)
 					return true
 				}
 				if theme.IsMacOS() && isMMPrimaryMod(ev.Mods) {
 					st.stepFind(1)
-					bui.InvalidateContext(c)
 					return true
 				}
 			case ui.KeyF3:
 				if !theme.IsMacOS() {
 					if ev.Mods == ui.Shift {
 						st.stepFind(-1)
-						bui.InvalidateContext(c)
 						return true
 					}
 					if ev.Mods == 0 {
 						st.stepFind(1)
-						bui.InvalidateContext(c)
 						return true
 					}
 				}
 			}
 			return false
 		})
-		inp.OnChange(func() {
-			next := findSig.Peek()
-			if next != st.FindQuery {
-				st.FindQuery = next
-				st.FindCurrentIdx = 0
-				st.recomputeFind(true)
-				bui.InvalidateContext(c)
-			}
-		})
+		if st.FindQuery != prevQuery {
+			st.FindCurrentIdx = 0
+			st.recomputeFind(true)
+		}
 
 		qTrim := strings.TrimSpace(st.FindQuery)
 		countText := ""
@@ -6777,11 +6329,12 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 			}
 		}
 		if countText != "" {
-			ui.Text(countText).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(countCol), style.Padding(0, theme.Space4, 0, theme.Space4), style.SingleLine(true), style.NoShrink(true))
+			ui.Text(c, countText).FontSize(theme.FontMeta).FontWeight(theme.WeightMono).
+				TextColor(countCol).PaddingX(theme.Space4).SingleLine().Shrink(0)
 		}
 
 		hasMatches := len(st.FindMatchIDs) > 0
-		prevBtn := bui.IconButton(icons.ChevronUp, bui.IconButtonOptions{
+		prevBtn := bui.IconButton(c, icons.ChevronUp, bui.IconButtonOptions{
 			ID:       "mm-find-prev-" + id,
 			Label:    theme.Tr("上一个", "Previous match"),
 			Tooltip:  theme.Tr("上一个", "Previous match"),
@@ -6791,13 +6344,10 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 			Radius:   controlRadius,
 			Disabled: !hasMatches,
 		}).KeepFocus()
-		prevBtn.OnClick(func() {
-			if hasMatches {
-				st.stepFind(-1)
-				bui.InvalidateContext(c)
-			}
-		})
-		nextBtn := bui.IconButton(icons.ChevronDown, bui.IconButtonOptions{
+		if prevBtn.Clicked() && hasMatches {
+			st.stepFind(-1)
+		}
+		nextBtn := bui.IconButton(c, icons.ChevronDown, bui.IconButtonOptions{
 			ID:       "mm-find-next-" + id,
 			Label:    theme.Tr("下一个", "Next match"),
 			Tooltip:  theme.Tr("下一个", "Next match"),
@@ -6807,13 +6357,10 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 			Radius:   controlRadius,
 			Disabled: !hasMatches,
 		}).KeepFocus()
-		nextBtn.OnClick(func() {
-			if hasMatches {
-				st.stepFind(1)
-				bui.InvalidateContext(c)
-			}
-		})
-		closeBtn := bui.IconButton(icons.Close, bui.IconButtonOptions{
+		if nextBtn.Clicked() && hasMatches {
+			st.stepFind(1)
+		}
+		closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 			ID:       "mm-find-close-" + id,
 			Label:    theme.Tr("关闭查找", "Close find"),
 			Shortcut: "Esc",
@@ -6822,47 +6369,45 @@ func (st *BlockState) renderFindBar(id string, cb Callbacks) {
 			IconSize: theme.IconMicro,
 			Radius:   controlRadius,
 		})
-		closeBtn.OnClick(func() {
+		if closeBtn.Clicked() {
 			st.CloseFind()
-			st.focusCanvas(cb)
-			bui.InvalidateContext(c)
-		})
-	})
-	bar.OverlayShortcut(0, ui.KeyEscape, func() {
-		if !st.FindComposing {
-			st.CloseFind()
-			st.restoreCanvasFocusAfterEdit(cb)
-			bui.InvalidateContext(c)
+			st.focusCanvas(c, cb)
 		}
 	})
+	if !st.FindComposing && bar.OverlayShortcut(0, ui.KeyEscape) {
+		st.CloseFind()
+		st.restoreCanvasFocusAfterEdit(cb)
+	}
 }
 
 // --- Source View ---
 
-func (st *BlockState) renderSourceView(id string, fullscreen bool, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderSourceView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
 	st.LastCanvasFocused = false
 	pal := theme.Ocean()
 	draft := st.LastSource
 	if draft == "" && st.Root != nil {
 		draft = SerializeMarkdown(st.Root)
 	}
-	draftSig := syncTextSignal(&st.sourceDraftSig, draft)
+	prev := draft
 	glassShell := theme.GlassShellEnabled()
 	padY, padX := theme.Space12, theme.Space16
 	if fullscreen {
 		padY, padX = theme.Space20, theme.Space24
 	}
 	codeFont := theme.ResolvedCodeFont()
-	srcScroll := ensureScrollState(&st.SourceScroll)
 
-	col := ui.Column().Key("mm-src-col-"+id).Style(style.Width(style.Fill), style.Height(style.Fill))
+	col := ui.Column(c.Key("mm-src-col-" + id)).Fill()
 	col.Children(func() {
-		ta := ui.TextAreaBase(draftSig).
-			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central Topic\n- Branch 1"))
-		ta.Key("mm-src-"+id).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0), style.Padding(padY, padX), style.BorderWidth(0), style.Background(pal.CodeBG), style.Font(codeFont), style.FontSize(theme.FontSmall), style.LineHeight(1.6), style.TextColor(pal.CodeBlock().TextFG), style.PlaceholderColor(pal.Placeholder), style.CaretColor(pal.Accent), style.SelectionColor(pal.EditorSelectionBG())).
-			Ref(&st.SourceHandle)
-		bui.InputEditMenu(ta.Element)
+		ta := ui.TextAreaBase(c.Key("mm-src-"+id), &draft).FillWidth().Grow(1).MinHeight(0).
+			Padding(padY, padX).BorderWidth(0).Background(pal.CodeBG).
+			Font(codeFont).FontSize(theme.FontSmall).LineHeight(1.6).
+			TextColor(pal.CodeBlock().TextFG).
+			Placeholder(theme.Tr("# 中心主题\n- 分支一", "# Central Topic\n- Branch 1")).
+			PlaceholderColor(pal.Placeholder).
+			CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
+			Bind(&st.SourceHandle)
+		bui.InputEditMenu(ta)
 		if cb.ReadOnly {
 			ta.ReadOnly(true)
 		}
@@ -6908,100 +6453,98 @@ func (st *BlockState) renderSourceView(id string, fullscreen bool, cb Callbacks)
 			}
 			if cb.OnHostNavKey != nil && cb.OnHostNavKey(k.Key, k.Mods) {
 				flushSource()
-				bui.InvalidateContext(c)
 				return true
 			}
 			if st.captureBlockTextKey(k) {
 				flushSource()
-				bui.InvalidateContext(c)
 				return true
 			}
 			return false
 		}))
-		bui.AutoHideScrollbars(ta.Element, srcScroll)
-		ta.OnChange(func() {
-			if cb.ReadOnly {
-				return
+		bui.AutoHideScrollbars(c, ta, &st.SourceScroll)
+		if !cb.ReadOnly && (ta.Changed() || draft != prev) {
+			st.SyncSource(draft, Config{})
+			if cb.OnChange != nil {
+				cb.OnChange(draft)
 			}
-			next := draftSig.Peek()
-			if next != st.LastSource {
-				st.SyncSource(next, Config{})
-				if cb.OnChange != nil {
-					cb.OnChange(next)
-				}
-				bui.InvalidateContext(c)
-			}
-		})
+		}
 
 		// Bottom syntax status bar with live counts, syntax warnings, and quick template inserts.
 		issues := CheckSourceSyntax(draft)
 		nodes, tasks, links := st.Root.CountStats()
-		bar := ui.Row().Key("mm-src-bar-"+id).Style(style.Width(style.Fill), style.Height(theme.HeightControl), style.NoShrink(true), style.Padding(0, theme.Space10, 0, theme.Space10), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space8))
-		bar.OnScroll(swallowScroll)
+		bar := ui.Row(c.Key("mm-src-bar-" + id)).FillWidth().Height(theme.HeightControl).Shrink(0).
+			PaddingX(theme.Space10).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
+		bar.HandleInput(swallowScroll)
 		if glassShell {
-			bui.GlassCapsuleSurface(bar).Style(style.Width(style.AutoMargin), style.AlignSelf(style.Stretch),
-				style.Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad))
+			bui.GlassCapsuleSurface(bar).Width(ui.Auto).AlignSelf(ui.Stretch).
+				Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad)
 			if !c.Preferences().ReduceTransparency {
-				ui.Show(func() bool { return srcScroll.Y() > theme.Space2 }, func() {
-					bui.GlassTopScrollEdge("mm-source-top-edge-"+id, pal.CodeBG).Style(style.Height(theme.Space16), style.ZIndex(0))
-				})
-				ui.Show(func() bool { return srcScroll.MaxY()-srcScroll.Y() > theme.Space2 }, func() {
-					bui.GlassBottomScrollEdge("mm-source-bottom-edge-"+id, pal.CodeBG, theme.Space16).
-						Style(style.Bottom(theme.GlassCapsuleHeight + theme.Space4 + theme.GlassShellPad))
-				})
+				if st.SourceScroll.Y > theme.Space2 {
+					bui.GlassTopScrollEdge(c, "mm-source-top-edge-"+id, pal.CodeBG).Height(theme.Space16).ZIndex(0)
+				}
+				if st.SourceScroll.MaxY-st.SourceScroll.Y > theme.Space2 {
+					bui.GlassBottomScrollEdge(c, "mm-source-bottom-edge-"+id, pal.CodeBG, theme.Space16).
+						Bottom(theme.GlassCapsuleHeight + theme.Space4 + theme.GlassShellPad)
+				}
 			}
 		} else {
-			bar.Style(style.Background(pal.HintBand)).DrawOver(func(p *ui.Painter, r ui.Rect) {
+			bar.Background(pal.HintBand).DrawOver(func(p *ui.Painter, r ui.Rect) {
 				p.Line(r.X, r.Y+0.5, r.X+r.W, r.Y+0.5, 1, pal.Hairline)
 			})
 		}
 		bar.Children(func() {
-			left := ui.Row().Key("mm-src-stat-"+id).Style(style.Align(style.Center), style.Gap(theme.Space8), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+			left := ui.Row(c.Key("mm-src-stat-" + id)).AlignItems(ui.Center).Gap(theme.Space8).Grow(1).Shrink(1).MinWidth(0)
 			left.Children(func() {
-				bui.MetricChip(strconv.Itoa(nodes), theme.Tr("节点", "nodes"))
-				bui.MetricChip(strconv.Itoa(tasks), theme.Tr("任务", "tasks"))
-				bui.MetricChip(strconv.Itoa(links), theme.Tr("链接", "links"))
+				bui.MetricChip(c, strconv.Itoa(nodes), theme.Tr("节点", "nodes"))
+				bui.MetricChip(c, strconv.Itoa(tasks), theme.Tr("任务", "tasks"))
+				bui.MetricChip(c, strconv.Itoa(links), theme.Tr("链接", "links"))
 				if len(issues) > 0 {
 					warnMsg := fmt.Sprintf("L%d: %s", issues[0].Line, issues[0].Message)
 					if len(issues) > 1 {
 						warnMsg += fmt.Sprintf(" (+%d)", len(issues)-1)
 					}
-					badge := ui.Row().Key("mm-src-warn-"+id).Style(style.Height(theme.HeightMicro+theme.Space2), style.Padding(0, theme.Space6, 0, theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Background(pal.WarningSurface), style.BorderWidth(1), style.BorderColor(pal.Warning.Alpha(0.45)), style.Shrink(1), style.MinWidth(0))
+					badge := ui.Row(c.Key("mm-src-warn-"+id)).Height(theme.HeightMicro+theme.Space2).
+						PaddingX(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusSM).
+						Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45)).
+						Shrink(1).MinWidth(0)
 					badge.Children(func() {
-						ui.Text(warnMsg).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Warning), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+						ui.Text(c, warnMsg).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+							TextColor(pal.Warning).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 					})
 				}
 			})
 
 			if !cb.ReadOnly {
-				right := ui.Row().Key("mm-src-ins-"+id).Style(style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
+				right := ui.Row(c.Key("mm-src-ins-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				right.Children(func() {
 					insertSnippet := func(snippet string) {
-						next := draftSig.Peek()
+						next := draft
 						if next != "" && !strings.HasSuffix(next, "\n") {
 							next += "\n"
 						}
 						next += snippet
-						draftSig.Set(next)
 						st.SyncSource(next, Config{})
 						if cb.OnChange != nil {
 							cb.OnChange(next)
 						}
-						bui.InvalidateContext(c)
+						c.Invalidate()
 					}
 					renderInsBtn := func(key, label, snippet string) {
-						btn := ui.ButtonBase().Key(key).Style(style.Height(theme.HeightMicro+theme.Space2), style.Padding(0, theme.Space6, 0, theme.Space6), style.Radius(theme.RadiusSM), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
+						btn := ui.ButtonBase(c.Key(key)).Height(theme.HeightMicro+theme.Space2).
+							PaddingX(theme.Space6).Radius(theme.RadiusSM).Border(1, pal.BtnBorder).
+							Background(pal.Paper).Center().Cursor(ui.CursorPointer).Shrink(0).Label(label)
 						if glassShell {
-							bui.GlassControlSurface(btn, false, false, false)
-						} else {
-							btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), false)
+						} else if btn.Hovered() || btn.Pressed() {
+							btn.Background(pal.Hover)
 						}
 						btn.Children(func() {
-							ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+							ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+								TextColor(pal.TextSecondary).SingleLine()
 						})
-						btn.OnClick(func() {
+						if btn.Clicked() {
 							insertSnippet(snippet)
-						})
+						}
 					}
 					renderInsBtn("mm-src-ins-task-"+id, theme.Tr("+ 任务", "+ Task"), theme.Tr("- [ ] 待办事项", "- [ ] Todo item"))
 					renderInsBtn("mm-src-ins-link-"+id, theme.Tr("+ 内链", "+ Link"), theme.Tr("- [相关笔记](note.md)", "- [Related Note](note.md)"))
@@ -7013,28 +6556,27 @@ func (st *BlockState) renderSourceView(id string, fullscreen bool, cb Callbacks)
 
 // --- Export Dropdown Menu ---
 
-func (st *BlockState) restoreFocusAfterPopover(cb Callbacks) {
+func (st *BlockState) restoreFocusAfterPopover(c *ui.Context, cb Callbacks) {
 	if st.EditingID != 0 {
-		if st.EditHandle.Valid() {
-			st.EditHandle.Focus(ui.FocusOptions{PreventScroll: true})
+		if el := c.Resolve(st.EditHandle); el.Valid() {
+			el.Focus(ui.FocusOptions{PreventScroll: true})
+		} else {
+			st.EditHandle.Focus(c)
 		}
 		return
 	}
-	st.focusCanvas(cb)
+	st.focusCanvas(c, cb)
 }
 
-func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderExportMenu(c *ui.Context, id string, fixedHeight float32, cb Callbacks) {
 	pal := theme.Ocean()
-	closeExport := func() {
-		st.ExportMenuOpen = false
-		st.restoreFocusAfterPopover(cb)
-		bui.InvalidateContext(c)
-	}
 	// Backdrop to close on outside click or Escape.
-	scrim := ui.Box().Key("mm-exp-scrim-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
-	scrim.OnClick(closeExport)
-	scrim.OverlayShortcut(0, ui.KeyEscape, closeExport)
+	scrim := ui.Box(c.Key("mm-exp-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
+	if scrim.Clicked() || scrim.OverlayShortcut(0, ui.KeyEscape) {
+		st.ExportMenuOpen = false
+		st.restoreFocusAfterPopover(c, cb)
+		return
+	}
 
 	availH := st.LastCanvasH
 	if availH <= 0 {
@@ -7055,24 +6597,27 @@ func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callba
 	if st.LastCanvasW > 0 {
 		menuWidth = min(menuWidth, max(st.LastCanvasW-2*menuInset, 1))
 	}
-	panel := ui.Column().Key("mm-exp-menu-"+id).Style(style.Position(style.Absolute), style.Top(menuTop), style.Right(theme.Space8), style.Width(menuWidth), style.MaxHeight(maxMenuH), style.Padding(theme.MenuPadding), style.Origin(1, 0), bui.PopoverSpringTransition())
+	panel := ui.Column(c.Key("mm-exp-menu-" + id)).Absolute().Top(menuTop).Right(theme.Space8).
+		Width(menuWidth).MaxHeight(maxMenuH).Padding(theme.MenuPadding).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(panel, bui.FloatingMenu)
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
-		scr := bui.Scroll(ensureScrollState(&st.ExportMenuScroll)).Key("mm-exp-scroll-"+id).
-			Style(style.Width(style.Fill), style.MaxHeight(scrollMaxH))
+		scr := bui.Scroll(c.Key("mm-exp-scroll-"+id), &st.ExportMenuScroll).
+			FillWidth().MaxHeight(scrollMaxH)
 		scr.Children(func() {
-			content := ui.Column().Key("mm-exp-content-"+id).Style(style.Width(style.Fill), style.Gap(theme.MenuGap))
+			content := ui.Column(c.Key("mm-exp-content-" + id)).FillWidth().Gap(theme.MenuGap)
 			content.Children(func() {
 				// Background theme selector for raster/PDF exports.
-				ui.Text(theme.Tr("导出背景", "Export background")).
-					Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.TextSecondary), style.Padding(theme.Space4, theme.Space8, theme.Space2, theme.Space8), style.SingleLine(true))
+				ui.Text(c, theme.Tr("导出背景", "Export background")).
+					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
+					Padding(theme.Space4, theme.Space8, theme.Space2, theme.Space8).SingleLine()
 
 				curTheme := st.ExportTheme
 				if curTheme == "" {
 					curTheme = ExportThemeAuto
 				}
-				themeRow := ui.Row().Key("mm-exp-theme-"+id).Style(style.Width(style.Fill), style.Padding(0, theme.Space4, 0, theme.Space4), style.Gap(theme.Space2))
+				themeRow := ui.Row(c.Key("mm-exp-theme-" + id)).FillWidth().PaddingX(theme.Space4).Gap(theme.Space2)
 				themeRow.Children(func() {
 					opts := []struct {
 						mode  ExportTheme
@@ -7083,75 +6628,87 @@ func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callba
 						{ExportThemeDark, theme.Tr("深色", "Dark")},
 					}
 					for _, o := range opts {
-						opt := o
-						active := curTheme == opt.mode
-						btn := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-exp-th-"+id+"-"+string(opt.mode)).
-							Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(theme.HeightCompact), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(opt.label))
+						active := curTheme == o.mode
+						btn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-th-"+id+"-"+string(o.mode))).
+							Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
+							Radius(theme.RadiusSM).Center().Cursor(ui.CursorPointer).Label(o.label))
 						if glassShell {
-							bui.GlassControlSurface(btn, false, false, active)
+							bui.GlassControlSurface(btn, btn.Hovered(), btn.Pressed(), active)
 						} else if active {
-							btn.Style(style.Background(pal.Selected), style.BorderWidth(1), style.BorderColor(pal.SelectedBorder))
-						} else {
-							btn.Style(style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover)))
+							btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
+						} else if btn.Hovered() || btn.Pressed() {
+							btn.Background(pal.MenuHover)
 						}
 						fg := pal.TextSecondary
 						if active {
 							fg = pal.Text
 						}
 						btn.Children(func() {
-							ui.Text(opt.label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
+							ui.Text(c, o.label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
 						})
-						btn.OnClick(func() {
-							st.ExportTheme = opt.mode
-							st.focusCanvas(cb)
-							bui.InvalidateContext(c)
-						})
+						if btn.Clicked() {
+							st.ExportTheme = o.mode
+							st.focusCanvas(c, cb)
+						}
 					}
 				})
 
-				bui.MenuDivider(pal.MenuSeparator, theme.Space4)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
 				// Quick clipboard copy actions.
 				renderClipRow := func(key string, icon icons.Icon, label string, onClick func()) {
-					row := st.keepCanvasButtonFocus(ui.ButtonBase().Key(key).
-						Style(style.Width(style.Fill), style.Height(rowHeight), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(rowRadius), style.Align(style.Center), style.Justify(style.Start), style.Gap(theme.Space8), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover))).Label(label))
+					row := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key(key)).
+						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
+						AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(label))
+					hot := row.Hovered() || row.Pressed()
+					if hot {
+						row.Background(pal.MenuHover)
+					}
 					row.Children(func() {
-						icons.DrawAnimated(icon, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
-						ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
-					})
-					row.OnClick(func() {
-						if onClick != nil {
-							onClick()
-							st.focusCanvas(cb)
-							bui.InvalidateContext(c)
+						ic := pal.DuoIconColors(pal.TextSecondary)
+						if hot {
+							ic = pal.DuoIconColors(pal.Text)
 						}
+						icons.DrawAnimated(c, icon, theme.IconInline, ic, hot)
+						ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+							TextColor(pal.Text).SingleLine().Shrink(1).MinWidth(0)
 					})
+					if row.Clicked() && onClick != nil {
+						onClick()
+						st.focusCanvas(c, cb)
+					}
 				}
 
 				renderClipRow("mm-exp-copy-png-"+id, icons.Image, theme.Tr("复制 PNG 图片", "Copy PNG Image"), func() {
-					st.copyPNGToClipboard(cb)
+					st.copyPNGToClipboard(c, cb)
 				})
 				renderClipRow("mm-exp-copy-md-"+id, icons.Copy, theme.Tr("复制 Markdown", "Copy Markdown"), func() {
-					st.copyMarkdownToClipboard(cb)
+					st.copyMarkdownToClipboard(c, cb)
 				})
 
-				bui.MenuDivider(pal.MenuSeparator, theme.Space4)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
-				ui.Text(theme.Tr("导出文件", "Export file")).
-					Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.TextSecondary), style.Padding(theme.Space2, theme.Space8, theme.Space2, theme.Space8), style.SingleLine(true))
+				ui.Text(c, theme.Tr("导出文件", "Export file")).
+					FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(pal.TextSecondary).
+					Padding(theme.Space2, theme.Space8, theme.Space2, theme.Space8).SingleLine()
 
 				renderFmtRow := func(label, ext string, format Format) {
-					row := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-exp-item-"+id+"-"+ext).
-						Style(style.Width(style.Fill), style.Height(rowHeight), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(rowRadius), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover))).Label(label))
+					row := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-item-"+id+"-"+ext)).
+						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Cursor(ui.CursorPointer).Label(label))
+					if row.Hovered() || row.Pressed() {
+						row.Background(pal.MenuHover)
+					}
 					row.Children(func() {
-						ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
-						ui.Text("."+ext).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
+						ui.Text(c, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+							TextColor(pal.Text).SingleLine().Shrink(1).MinWidth(0)
+						ui.Text(c, "."+ext).FontSize(theme.FontMeta).FontWeight(theme.WeightMono).
+							TextColor(pal.TextSecondary).SingleLine().Shrink(0)
 					})
-					row.OnClick(func() {
+					if row.Clicked() {
 						st.triggerExport(format, cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+						st.focusCanvas(c, cb)
+					}
 				}
 
 				renderFmtRow("Markdown", "md", FormatMarkdown)
@@ -7159,24 +6716,33 @@ func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callba
 				renderFmtRow("FreeMind", "mm", FormatFreeMind)
 				renderFmtRow("XMind", "xmind", FormatXMind)
 
-				bui.MenuDivider(pal.MenuSeparator, theme.Space4)
+				bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
 
 				renderFmtRow(theme.Tr("PNG 图片", "PNG Image"), "png", FormatPNG)
 				renderFmtRow("PDF", "pdf", FormatPDF)
 
 				if !cb.ReadOnly {
-					bui.MenuDivider(pal.MenuSeparator, theme.Space4)
-					impRow := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-exp-imp-"+id).
-						Style(style.Width(style.Fill), style.Height(rowHeight), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(rowRadius), style.Align(style.Center), style.Justify(style.Start), style.Gap(theme.Space8), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover))).Label(theme.Tr("导入文件", "Import File")))
+					bui.MenuDivider(c, pal.MenuSeparator, theme.Space4)
+					impRow := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-exp-imp-"+id)).
+						FillWidth().Height(rowHeight).PaddingX(theme.Space8).Radius(rowRadius).
+						AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(theme.Tr("导入文件", "Import File")))
+					impHot := impRow.Hovered() || impRow.Pressed()
+					if impHot {
+						impRow.Background(pal.MenuHover)
+					}
 					impRow.Children(func() {
-						icons.DrawAnimated(icons.Upload, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
-						ui.Text(theme.Tr("导入文件", "Import File")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
+						ic := pal.DuoIconColors(pal.TextSecondary)
+						if impHot {
+							ic = pal.DuoIconColors(pal.Text)
+						}
+						icons.DrawAnimated(c, icons.Upload, theme.IconInline, ic, impHot)
+						ui.Text(c, theme.Tr("导入文件", "Import File")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+							TextColor(pal.Text).SingleLine()
 					})
-					impRow.OnClick(func() {
+					if impRow.Clicked() {
 						st.triggerImport(cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+						st.focusCanvas(c, cb)
+					}
 				}
 			})
 		})
@@ -7185,24 +6751,21 @@ func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callba
 
 // --- Link-to-Note Popover (Anchored to Selected Node with Keyboard Navigation) ---
 
-func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderLinkPopover(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	closeLink := func() {
 		st.LinkNodeID = 0
 		st.LinkBrokenNotice = false
 		st.LinkFocusPending = false
 		st.LinkComposing = false
-		st.focusCanvas(cb)
-		bui.InvalidateContext(c)
+		st.LinkHandle.CancelFocus()
+		st.focusCanvas(c, cb)
 	}
-	scrim := ui.Box().Key("mm-link-scrim-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
-	scrim.OnClick(closeLink)
-	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-		if !st.LinkComposing {
-			closeLink()
-		}
-	})
+	scrim := ui.Box(c.Key("mm-link-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
+	if scrim.Clicked() || (!st.LinkComposing && scrim.OverlayShortcut(0, ui.KeyEscape)) {
+		closeLink()
+		return
+	}
 
 	var targetNode *Node
 	if st.Root != nil {
@@ -7242,42 +6805,63 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 		st.LinkActiveIdx = -1
 	}
 
-	// Every section is inset by linkGutter; the list alone spans the full panel
-	// width so its scrollbar rides in that gutter instead of over the rows.
 	const (
-		linkCandidateRowH float32 = 44
-		linkVisibleRows           = 4
-		linkGutter                = theme.Space12
-		linkFrameH                = 2*theme.Space12 + theme.HeightControl + theme.Space8 + theme.HeightCompact
+		linkCandidateRowH float32 = 40
+		linkCandidateGap  float32 = theme.Space2
 	)
 	glassShell := theme.GlassShellEnabled()
 	popInset := theme.Space8
 	if glassShell {
 		popInset = theme.GlassShellPad
 	}
-	frameH := linkFrameH
-	if st.LinkBrokenNotice {
-		frameH += 34 + theme.Space8
-	}
-	linkListH := bui.MenuListHeight(min(len(filtered), linkVisibleRows), linkCandidateRowH)
+	linkListMaxH := float32(160)
 	if st.LastCanvasH > 0 {
-		linkListH = min(linkListH, max(linkCandidateRowH, st.LastCanvasH-frameH-theme.Space8-2*popInset))
+		frameH := float32(124) + theme.Space8 + 2*popInset
+		if st.LinkBrokenNotice {
+			frameH += 34
+		}
+		linkListMaxH = min(linkListMaxH, max(linkCandidateRowH, st.LastCanvasH-frameH))
 	}
-	linkScroll := ensureScrollState(&st.LinkListScroll)
+	ensureCandidateVisible := func(idx int) {
+		if idx < 0 || idx >= len(filtered) {
+			return
+		}
+		step := linkCandidateRowH + linkCandidateGap
+		rowTop := float32(idx) * step
+		rowBot := rowTop + linkCandidateRowH
+		if rowTop < st.LinkListScroll.Y {
+			st.LinkListScroll.Y = rowTop
+		} else if rowBot > st.LinkListScroll.Y+linkListMaxH {
+			st.LinkListScroll.Y = rowBot - linkListMaxH
+		}
+		totalH := float32(len(filtered))*step - linkCandidateGap
+		maxY := max(float32(0), totalH-linkListMaxH)
+		if st.LinkListScroll.MaxY > 0 {
+			maxY = st.LinkListScroll.MaxY
+		}
+		st.LinkListScroll.Y = clampFloat32(st.LinkListScroll.Y, 0, maxY)
+	}
 
-	popW := float32(320)
+	popW := float32(312)
 	if st.LastCanvasW > 0 {
 		popW = min(popW, max(st.LastCanvasW-2*popInset, 1))
 	}
-	estH := frameH
+	estH := float32(124)
+	if st.LinkBrokenNotice {
+		estH += 34
+	}
 	if len(filtered) > 0 {
-		estH += linkListH + theme.Space8
+		estH += min(float32(len(filtered))*38, linkListMaxH) + theme.Space8
 	}
 
-	panelAttrs := []style.Attr{style.Position(style.Absolute), style.Width(popW), style.Padding(theme.Space12, 0), style.Gap(theme.Space8)}
+	panel := ui.Column(c.Key("mm-link-pop-" + id)).Absolute().
+		Width(popW).Padding(theme.Space12).Gap(theme.Space8).
+		Bind(&st.LinkPanelHandle)
 	if st.LastCanvasH > 0 {
-		panelAttrs = append(panelAttrs, style.MaxHeight(max(st.LastCanvasH-2*popInset, 1)), style.Overflow(style.Clip))
+		panel.MaxHeight(max(st.LastCanvasH-2*popInset, 1)).Clip()
 	}
+	bui.FloatingSurface(panel, bui.FloatingPopover)
+
 	// Anchor popover cleanly near the target node when in Map view, flipping above if near bottom edge.
 	if st.View == ViewMap && st.LastCanvasW > 0 && st.LastCanvasH > 0 {
 		scale := st.Camera.Scale
@@ -7298,59 +6882,54 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 				py = clampFloat32(py, theme.Space8, max(theme.Space8, st.LastCanvasH-estH-theme.Space8))
 			}
 		}
-		panelAttrs = append(panelAttrs, style.Left(px), style.Top(py))
+		panel.Left(px).Top(py)
 		if placedAbove {
-			panelAttrs = append(panelAttrs, style.Origin(0, 1), bui.PopoverSpringTransitionDir(0, 5))
+			panel.TransformOrigin(0, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
 		} else {
-			panelAttrs = append(panelAttrs, style.Origin(0, 0), bui.PopoverSpringTransition())
+			panel.TransformOrigin(0, 0).Transition(bui.PopoverSpringTransition())
 		}
 	} else {
-		panelAttrs = append(panelAttrs, style.Top(theme.Space12), style.Right(theme.Space12), style.Origin(1, 0), bui.PopoverSpringTransition())
+		panel.Top(theme.Space12).Right(theme.Space12).
+			TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	}
-	panel := ui.Column().Key("mm-link-pop-" + id).Style(panelAttrs...).Ref(&st.LinkPanelHandle)
-	bui.FloatingSurface(panel, bui.FloatingPopover)
-
-	// The wheel stays inside the popover: only a list that can still move takes
-	// it, everything else is swallowed instead of scrolling the note behind.
-	listTakesScroll := false
-	panel.OnScroll(func(ui.ScrollEvent) bool {
-		took := !listTakesScroll
-		listTakesScroll = false
-		return took
-	})
 
 	panel.Children(func() {
+		ui.Text(c, theme.Tr("链接到笔记或网址", "Link to Note or URL")).
+			FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+
 		if st.LinkBrokenNotice {
-			warn := ui.Row().Key("mm-link-warn-"+id).Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Padding(theme.Space6, theme.Space8), style.Radius(theme.RadiusSM), style.Background(pal.WarningSurface), style.BorderWidth(1), style.BorderColor(pal.Warning.Alpha(0.45)))
+			warn := ui.Row(c.Key("mm-link-warn-"+id)).FillWidth().Padding(theme.Space6, theme.Space8).
+				Radius(theme.RadiusSM).Background(pal.WarningSurface).Border(1, pal.Warning.Alpha(0.45))
 			warn.Children(func() {
-				ui.Text(theme.Tr("目标笔记不存在或已移动，请重新选择或移除链接", "Target note missing or moved; pick a new target or remove link")).
-					Style(style.FontSize(theme.FontMeta), style.TextColor(pal.Warning))
+				ui.Text(c, theme.Tr("目标笔记不存在或已移动，请重新选择或移除链接", "Target note missing or moved; pick a new target or remove link")).
+					FontSize(theme.FontMeta).TextColor(pal.Warning)
 			})
 		}
 
-		linkSig := syncTextSignal(&st.linkDraftSig, st.LinkDraft)
-		// Same inset as the candidate rows, so the typed text and their icons share one left edge.
-		linkPadX := theme.Space10
-		var linkInp *ui.TextInputElement
-		well, inp := bui.InputWell("mm-link-well-"+id, linkPadX, linkPadX, func() ui.Element {
-			linkInp = ui.TextInputBase(linkSig).
-				Placeholder(theme.Tr("链接到笔记，或输入 https://…", "Link to a note, or type https://…")).
-				OnTextKey(bui.TakeHostChord)
-			return linkInp.Key("mm-link-in-"+id).
-				Style(style.FontSize(theme.FontSmall), style.TextColor(pal.Text), style.PlaceholderColor(pal.Placeholder), style.CaretColor(pal.Accent)).
-				Ref(&st.LinkHandle)
+		prevDraft := st.LinkDraft
+		linkPadX := theme.Space8
+		if glassShell {
+			linkPadX = theme.Space12
+		}
+		well, inp := bui.InputWell(c, "mm-link-well-"+id, linkPadX, linkPadX, func() ui.Element {
+			return ui.TextInputBase(c.Key("mm-link-in-"+id), &st.LinkDraft).
+				FontSize(theme.FontSmall).TextColor(pal.Text).
+				Placeholder(theme.Tr("输入笔记路径或 https://…", "Note path or https://…")).
+				PlaceholderColor(pal.Placeholder).CaretColor(pal.Accent).
+				Bind(&st.LinkHandle).OnTextKey(bui.TakeHostChord)
 		})
-		well.Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Height(theme.HeightControl),
-			style.Radius(theme.RadiusMD), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
+		well.FillWidth().Height(theme.HeightControl).
+			Radius(theme.RadiusMD).Background(pal.Paper).Border(1, pal.BtnBorder)
 		bui.InputEditMenu(inp)
 		if glassShell {
-			bui.GlassControlSurface(well, false, false, inp.Focused())
+			bui.GlassControlSurface(well, well.Hovered(), false, inp.Focused())
 		}
 		if st.LinkFocusPending {
 			st.LinkFocusPending = false
 			inp.Focus(ui.FocusOptions{PreventScroll: true})
+			st.LinkHandle.Focus(c)
 		}
-		liveLinkComposing := linkInp.Composing()
+		liveLinkComposing := inp.Composing()
 		st.LinkComposing = liveLinkComposing
 		inp.ObserveInput(func(ev ui.InputEvent) {
 			switch ev.Kind {
@@ -7362,8 +6941,8 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 				st.LinkComposing = false
 			}
 		})
-		inp.OnKey(func(ev ui.KeyEvent) bool {
-			if ev.Key == ui.KeyUnknown || liveLinkComposing || st.LinkComposing {
+		inp.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind != ui.InputKeyDown || ev.Key == ui.KeyUnknown || liveLinkComposing || st.LinkComposing {
 				return false
 			}
 			switch ev.Key {
@@ -7374,8 +6953,7 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 			case ui.KeyDown:
 				if ev.Mods == 0 && len(filtered) > 0 {
 					st.LinkActiveIdx = (st.LinkActiveIdx + 1) % len(filtered)
-					st.LinkRevealPending = true
-					bui.InvalidateContext(c)
+					ensureCandidateVisible(st.LinkActiveIdx)
 					return true
 				}
 			case ui.KeyUp:
@@ -7385,8 +6963,7 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 					} else {
 						st.LinkActiveIdx--
 					}
-					st.LinkRevealPending = true
-					bui.InvalidateContext(c)
+					ensureCandidateVisible(st.LinkActiveIdx)
 					return true
 				}
 			case ui.KeyEnter:
@@ -7396,8 +6973,7 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 					} else {
 						st.applyLink(st.LinkDraft, cb)
 					}
-					st.focusCanvas(cb)
-					bui.InvalidateContext(c)
+					st.focusCanvas(c, cb)
 					return true
 				}
 			case ui.KeyEscape:
@@ -7408,153 +6984,152 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 			}
 			return false
 		})
-		linkInp.OnChange(func() {
-			next := linkSig.Peek()
-			if next != st.LinkDraft {
-				st.LinkDraft = next
-				st.LinkActiveIdx = -1
-				linkScroll.ScrollTo(0, 0)
-				bui.InvalidateContext(c)
-			}
-		})
+		if st.LinkDraft != prevDraft {
+			st.LinkActiveIdx = -1
+			st.LinkListScroll.Y = 0
+		}
 
 		// Scrollable candidate list with relative directory path.
 		if len(filtered) > 0 {
-			listEl := bui.VirtualMenuList(bui.VirtualMenuListOptions{
-				ID:           "mm-link-list-" + id,
-				Scroll:       linkScroll,
-				Count:        len(filtered),
-				RowHeight:    linkCandidateRowH,
-				Height:       linkListH,
-				Cursor:       st.LinkActiveIdx,
-				RevealCursor: &st.LinkRevealPending,
-				Row: func(idx int) {
-					cand := filtered[idx]
-					isActive := st.LinkActiveIdx == idx
-					row := ui.ButtonBase().Key("mm-link-note-"+id+"-"+cand.RelPath).
-						Style(style.Width(style.Fill), style.Height(linkCandidateRowH), style.NoShrink(true), style.Padding(0, theme.Space10), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Start), style.Gap(theme.Space10), style.Cursor(style.CursorPointer)).Label(cand.Title)
-					type mindmapLinkPickerSelectionMatch struct{ id string }
-					slide := isActive && glassShell && bui.SlidesSelection()
-					if glassShell {
-						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						bui.GlassListRowSurface(row, isActive && !slide, false)
-					} else if isActive {
-						row.Style(style.Background(pal.SelectionBG))
-					} else {
-						row.Style(style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover)))
-					}
-					row.Children(func() {
-						if slide {
-							bui.SlidingSelectionPill(mindmapLinkPickerSelectionMatch{id: id})
+			listScr := bui.Scroll(c.Key("mm-link-list-"+id), &st.LinkListScroll).
+				FillWidth().MaxHeight(linkListMaxH)
+			listScr.Children(func() {
+				listCol := ui.Column(c.Key("mm-link-col-" + id)).FillWidth().Gap(linkCandidateGap)
+				listCol.Children(func() {
+					for i, nc := range filtered {
+						idx := i
+						cand := nc
+						isActive := st.LinkActiveIdx == idx
+						row := ui.ButtonBase(c.Key("mm-link-note-" + id + "-" + cand.RelPath)).
+							FillWidth().Height(linkCandidateRowH).PaddingX(theme.Space8).Radius(theme.RadiusSM).
+							AlignItems(ui.Center).Justify(ui.Start).Gap(theme.Space8).Cursor(ui.CursorPointer).Label(cand.Title)
+						rowHot := row.Hovered() || row.Pressed()
+						type mindmapLinkPickerSelectionMatch struct{ id string }
+						slide := isActive && glassShell && bui.SlidesSelection(c)
+						if glassShell {
+							// A sliding capsule, drawn as the row's first child, is the selection surface.
+							bui.GlassListRowSurface(row, isActive && !slide, !isActive && rowHot)
+						} else if isActive {
+							row.Background(pal.SelectionBG)
+						} else if rowHot {
+							row.Background(pal.MenuHover)
 						}
-						icCol := pal.TextSecondary
-						if isActive {
-							icCol = pal.Accent
-						}
-						icons.DrawAnimated(icons.Note, theme.IconRow, pal.DuoIconColors(icCol), isActive)
-						infoCol := ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(theme.Space2))
-						infoCol.Children(func() {
-							titleCol := pal.Text
-							if isActive && !glassShell {
-								titleCol = pal.SelectionFG
+						row.Children(func() {
+							if slide {
+								bui.SlidingSelectionPill(c, mindmapLinkPickerSelectionMatch{id: id})
 							}
-							ui.Text(cand.Title).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(titleCol), style.SingleLine(true), style.Ellipsis("…"))
-							dispPath := cand.DisplayPath
-							if dispPath == "" {
-								dispPath = cand.RelPath
+							icCol := pal.TextSecondary
+							if isActive {
+								icCol = pal.Accent
+							} else if rowHot {
+								icCol = pal.Text
 							}
-							dir := filepath.ToSlash(filepath.Dir(dispPath))
-							pathLabel := dispPath
-							if dir != "." && dir != "" {
-								pathLabel = dir + "/"
-							}
-							ui.Text(pathLabel).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+							icons.DrawAnimated(c, icons.Note, theme.IconInline, pal.DuoIconColors(icCol), isActive || rowHot)
+							infoCol := ui.Column(c).Grow(1).Shrink(1).MinWidth(0).Gap(theme.Space2)
+							infoCol.Children(func() {
+								titleCol := pal.Text
+								if isActive && !glassShell {
+									titleCol = pal.SelectionFG
+								}
+								ui.Text(c, cand.Title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+									TextColor(titleCol).SingleLine().Ellipsis("…")
+								dispPath := cand.DisplayPath
+								if dispPath == "" {
+									dispPath = cand.RelPath
+								}
+								dir := filepath.ToSlash(filepath.Dir(dispPath))
+								pathLabel := dispPath
+								if dir != "." && dir != "" {
+									pathLabel = dir + "/"
+								}
+								ui.Text(c, pathLabel).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).
+									SingleLine().Ellipsis("…").TruncateMiddle()
+							})
 						})
-					})
-					row.OnClick(func() {
-						st.applyLink(cand.RelPath, cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
-				},
-			})
-			sb := bui.StandardScrollbarStyle(pal)
-			sb.TrackWidth, sb.ThumbWidth, sb.Square, sb.Flush = linkGutter, 3, false, false
-			listEl.Style(style.Padding(0, linkGutter)).ScrollbarStyle(sb)
-			listEl.OnScroll(func(ev ui.ScrollEvent) bool {
-				bui.NotifyScrollActivity()
-				listTakesScroll = (ev.DY > 0 && linkScroll.Y() < linkScroll.MaxY()-0.5) || (ev.DY < 0 && linkScroll.Y() > 0.5)
-				return false
+						if row.Clicked() {
+							st.applyLink(cand.RelPath, cb)
+							st.focusCanvas(c, cb)
+						}
+					}
+				})
 			})
 		}
 
 		// Footer action bar: [Remove] [Open] ... [Cancel] [Apply]
-		btnRow := ui.Row().Key("mm-link-btns-"+id).Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space6))
+		btnRow := ui.Row(c.Key("mm-link-btns-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space6)
 		btnRow.Children(func() {
-			leftBtns := ui.Row().Key("mm-link-lbtns-"+id).Style(style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
+			leftBtns := ui.Row(c.Key("mm-link-lbtns-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 			leftBtns.Children(func() {
 				if strings.TrimSpace(targetNode.Link) != "" {
-					remBtn := ui.ButtonBase().Key("mm-link-rem-"+id).Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.DangerSurface)), style.Pressed(style.Background(pal.DangerSurface))).
+					remBtn := ui.ButtonBase(c.Key("mm-link-rem-" + id)).Height(theme.HeightCompact).PaddingX(theme.Space8).
+						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
 						Label(theme.Tr("移除", "Remove"))
+					if remBtn.Hovered() || remBtn.Pressed() {
+						remBtn.Background(pal.DangerSurface)
+					}
 					remBtn.Children(func() {
-						ui.Text(theme.Tr("移除", "Remove")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.MenuDangerFG), style.SingleLine(true))
+						ui.Text(c, theme.Tr("移除", "Remove")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+							TextColor(pal.MenuDangerFG).SingleLine()
 					})
-					remBtn.OnClick(func() {
+					if remBtn.Clicked() {
 						st.applyLink("", cb)
-						st.focusCanvas(cb)
-						bui.InvalidateContext(c)
-					})
+						st.focusCanvas(c, cb)
+					}
 				}
 				draftTrim := strings.TrimSpace(st.LinkDraft)
 				if draftTrim != "" && st.resolveLinkStatusCached(c.Now(), draftTrim, cb) != LinkStatusBroken {
-					openBtn := ui.ButtonBase().Key("mm-link-open-"+id).Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusMD), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+					openBtn := ui.ButtonBase(c.Key("mm-link-open-"+id)).Height(theme.HeightCompact).PaddingX(theme.Space8).
+						Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
 						Label(theme.Tr("打开", "Open"))
 					if glassShell {
-						bui.GlassControlSurface(openBtn, false, false, false)
-					} else {
-						openBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+						bui.GlassControlSurface(openBtn, openBtn.Hovered(), openBtn.Pressed(), false)
+					} else if openBtn.Hovered() || openBtn.Pressed() {
+						openBtn.Background(pal.Hover)
 					}
 					openBtn.Children(func() {
-						ui.Text(theme.Tr("打开", "Open")).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.Accent), style.SingleLine(true))
+						ui.Text(c, theme.Tr("打开", "Open")).FontSize(theme.FontSmall).TextColor(pal.Accent).SingleLine()
 					})
-					openBtn.OnClick(func() {
+					if openBtn.Clicked() {
 						st.applyLink(draftTrim, cb)
 						st.openNodeLink(c.Now(), targetNode, cb)
-						bui.InvalidateContext(c)
-					})
+					}
 				}
 			})
 
-			rightBtns := ui.Row().Key("mm-link-rbtns-"+id).Style(style.Align(style.Center), style.Gap(theme.Space6), style.NoShrink(true))
+			rightBtns := ui.Row(c.Key("mm-link-rbtns-" + id)).AlignItems(ui.Center).Gap(theme.Space6).Shrink(0)
 			rightBtns.Children(func() {
-				cancel := ui.ButtonBase().Key("mm-link-cancel-"+id).Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space10, 0, theme.Space10), style.Radius(theme.RadiusMD), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				cancel := ui.ButtonBase(c.Key("mm-link-cancel-"+id)).Height(theme.HeightCompact).PaddingX(theme.Space10).
+					Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
 					Label(theme.Tr("取消", "Cancel"))
 				if glassShell {
-					bui.GlassControlSurface(cancel, false, false, false)
-				} else {
-					cancel.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+					bui.GlassControlSurface(cancel, cancel.Hovered(), cancel.Pressed(), false)
+				} else if cancel.Hovered() || cancel.Pressed() {
+					cancel.Background(pal.Hover)
 				}
 				cancel.Children(func() {
-					ui.Text(theme.Tr("取消", "Cancel")).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, theme.Tr("取消", "Cancel")).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 				})
-				cancel.OnClick(func() {
+				if cancel.Clicked() {
 					closeLink()
-				})
+				}
 
-				okBtn := ui.ButtonBase().Key("mm-link-ok-"+id).Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space12, 0, theme.Space12), style.Radius(theme.RadiusMD), style.Background(pal.Accent), style.Hover(style.Background(pal.AccentHover)), style.Pressed(style.Background(pal.AccentHover)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				okBtn := ui.ButtonBase(c.Key("mm-link-ok-" + id)).Height(theme.HeightCompact).PaddingX(theme.Space12).
+					Radius(theme.RadiusMD).Background(pal.Accent).Center().Cursor(ui.CursorPointer).
 					Label(theme.Tr("确定", "Apply"))
+				if okBtn.Hovered() {
+					okBtn.Background(pal.AccentHover)
+				}
 				okBtn.Children(func() {
-					ui.Text(theme.Tr("确定", "Apply")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Paper), style.SingleLine(true))
+					ui.Text(c, theme.Tr("确定", "Apply")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Paper).SingleLine()
 				})
-				okBtn.OnClick(func() {
+				if okBtn.Clicked() {
 					if st.LinkActiveIdx >= 0 && st.LinkActiveIdx < len(filtered) {
 						st.applyLink(filtered[st.LinkActiveIdx].RelPath, cb)
 					} else {
 						st.applyLink(st.LinkDraft, cb)
 					}
-					st.focusCanvas(cb)
-					bui.InvalidateContext(c)
-				})
+					st.focusCanvas(c, cb)
+				}
 			})
 		})
 	})
@@ -7562,17 +7137,14 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 
 // --- Grouped Shortcut Cheat-Sheet Popover ---
 
-func (st *BlockState) renderShortcutsPopover(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderShortcutsPopover(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
-	closeShortcuts := func() {
+	scrim := ui.Box(c.Key("mm-sc-scrim-" + id)).Absolute().Left(0).Top(0).Right(0).Bottom(0).Background(ui.Transparent)
+	if scrim.Clicked() || scrim.OverlayShortcut(0, ui.KeyEscape) {
 		st.ShortcutsOpen = false
-		st.restoreFocusAfterPopover(cb)
-		bui.InvalidateContext(c)
+		st.restoreFocusAfterPopover(c, cb)
+		return
 	}
-	scrim := ui.Box().Key("mm-sc-scrim-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
-	scrim.OnClick(closeShortcuts)
-	scrim.OverlayShortcut(0, ui.KeyEscape, closeShortcuts)
 
 	k := mmShortcutLabel
 	type scEntry struct {
@@ -7664,86 +7236,90 @@ func (st *BlockState) renderShortcutsPopover(id string, cb Callbacks) {
 	if glassShell && st.LastCanvasW > 0 {
 		panelWidth = min(panelWidth, max(st.LastCanvasW-2*theme.GlassShellPad, 1))
 	}
-	panelRight := theme.Space10
-	panelPad := theme.Space12
+	panel := ui.Column(c.Key("mm-sc-pop-" + id)).Absolute().Right(theme.Space10)
 	if glassShell {
-		panelRight = theme.GlassShellPad
-		panelPad = theme.Space8
+		panel.Right(theme.GlassShellPad)
 	}
-	panelAttrs := []style.Attr{style.Position(style.Absolute), style.Right(panelRight), style.Width(panelWidth), style.MaxHeight(maxPopH), style.Padding(panelPad), style.Gap(theme.Space8)}
 	if st.effectiveCfg().ShowHints {
-		panelAttrs = append(panelAttrs, style.Bottom(theme.Space8), style.Origin(1, 1), bui.PopoverSpringTransitionDir(0, 5))
+		panel.Bottom(theme.Space8).TransformOrigin(1, 1).Transition(bui.PopoverSpringTransitionDir(0, 5))
 	} else {
-		panelAttrs = append(panelAttrs, style.Top(theme.Space8), style.Origin(1, 0), bui.PopoverSpringTransition()) // opened from the header ? button
+		panel.Top(theme.Space8).TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition()) // opened from the header ? button
 	}
-	panel := ui.Column().Key("mm-sc-pop-" + id).Style(panelAttrs...)
+	panel.Width(panelWidth).MaxHeight(maxPopH).Padding(theme.Space12).Gap(theme.Space8)
+	if glassShell {
+		panel.Padding(theme.Space8)
+	}
 	bui.FloatingSurface(panel, bui.FloatingPopover)
 	panel.Children(func() {
-		hdr := ui.Row().Key("mm-sc-hdr-"+id).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.NoShrink(true))
+		hdr := ui.Row(c.Key("mm-sc-hdr-" + id)).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Shrink(0)
 		hdr.Children(func() {
-			ui.Text(theme.Tr("快捷键速查", "Keyboard Shortcuts")).
-				Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true))
-			hdrRight := ui.Row().Key("mm-sc-hdr-r-"+id).Style(style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
+			ui.Text(c, theme.Tr("快捷键速查", "Keyboard Shortcuts")).
+				FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
+			hdrRight := ui.Row(c.Key("mm-sc-hdr-r-" + id)).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 			hdrRight.Children(func() {
-				tutLink := ui.ButtonBase().Key("mm-sc-tut-"+id).
-					Style(style.Height(theme.HeightMicro+theme.Space2), style.Padding(0, theme.Space6, 0, theme.Space6), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+				tutLink := ui.ButtonBase(c.Key("mm-sc-tut-" + id)).
+					Height(theme.HeightMicro + theme.Space2).PaddingX(theme.Space6).Radius(theme.RadiusSM).
+					AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Shrink(0).
 					Label(theme.Tr("动画教程", "Guide")).KeepFocus()
+				tutHot := tutLink.Hovered() || tutLink.Pressed()
 				tutFG := pal.Accent
 				if glassShell {
-					bui.GlassControlSurface(tutLink, false, false, false)
-				} else {
-					tutLink.Style(style.Hover(style.Background(pal.SelectionBG)), style.Pressed(style.Background(pal.SelectionBG)))
+					bui.GlassControlSurface(tutLink, tutLink.Hovered(), tutLink.Pressed(), false)
+				} else if tutHot {
+					tutLink.Background(pal.SelectionBG)
 				}
 				tutLink.Children(func() {
-					icons.DrawAnimated(icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), false)
-					ui.Text(theme.Tr("动画教程", "Guide")).
-						Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(tutFG), style.SingleLine(true))
+					icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), tutHot)
+					ui.Text(c, theme.Tr("动画教程", "Guide")).
+						FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(tutFG).SingleLine()
 				})
-				tutLink.OnClick(func() {
+				if tutLink.Clicked() {
 					st.OpenTutorial(false)
-					bui.InvalidateContext(c)
-				})
+					c.Invalidate()
+				}
 
-				closeBtn := st.keepCanvasButtonFocus(bui.IconButton(icons.Close, bui.IconButtonOptions{
+				closeBtn := st.keepCanvasButtonFocus(c, bui.IconButton(c, icons.Close, bui.IconButtonOptions{
 					ID:       "mm-sc-close-" + id,
 					Label:    theme.Tr("关闭", "Close"),
 					Size:     theme.HeightMicro + theme.Space2,
 					IconSize: theme.IconMicro,
 					Radius:   theme.RadiusSM,
 				}))
-				closeBtn.OnClick(closeShortcuts)
+				if closeBtn.Clicked() {
+					st.ShortcutsOpen = false
+					st.restoreFocusAfterPopover(c, cb)
+				}
 			})
 		})
 
-		scr := bui.Scroll(ensureScrollState(&st.ShortcutsScroll)).Key("mm-sc-scroll-"+id).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		scr := bui.Scroll(c.Key("mm-sc-scroll-"+id), &st.ShortcutsScroll).FillWidth().Grow(1).MinHeight(0)
 		scr.Children(func() {
-			listGap := theme.Space10
+			list := ui.Column(c).FillWidth().Gap(theme.Space10)
 			if glassShell {
-				listGap = theme.GlassGroupGap
+				list.Gap(theme.GlassGroupGap)
 			}
-			list := ui.Column().Style(style.Width(style.Fill), style.Gap(listGap))
 			list.Children(func() {
 				for _, g := range groups {
-					grp := ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space4))
+					grp := ui.Column(c).FillWidth().Gap(theme.Space4)
 					if glassShell {
-						bui.GroupCardSurface(grp).Style(style.Padding(theme.Space8), style.Radius(theme.RadiusSM))
+						bui.GroupCardSurface(grp).Padding(theme.Space8).Radius(theme.RadiusSM)
 					}
 					grp.Children(func() {
-						ui.Text(g.title).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+						ui.Text(c, g.title).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).
+							TextColor(pal.TextSecondary).SingleLine()
 						for _, it := range g.items {
-							row := ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space8))
+							row := ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8)
 							row.Children(func() {
-								lblAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0)}
+								label := ui.Text(c, it.label).FontSize(theme.FontSmall).TextColor(pal.Text).Shrink(1).MinWidth(0)
 								if glassShell {
-									lblAttrs = append(lblAttrs, style.Grow(1), style.MinWidth(0), style.FixedLineHeight(theme.LineSmall))
+									label.Grow(1).MinWidth(0).FixedLineHeight(theme.LineSmall)
 								} else {
-									lblAttrs = append(lblAttrs, style.SingleLine(true))
+									label.SingleLine()
 								}
-								ui.Text(it.label).Style(lblAttrs...)
-								keysRow := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Space2), style.NoShrink(true))
+								keysRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space2).Shrink(0)
 								keysRow.Children(func() {
 									for _, kk := range it.keys {
-										bui.Keycap(kk)
+										bui.Keycap(c, kk)
 									}
 								})
 							})
@@ -7757,8 +7333,7 @@ func (st *BlockState) renderShortcutsPopover(id string, cb Callbacks) {
 
 // --- Import Result Card (with one-click Undo Import) ---
 
-func (st *BlockState) renderImportResultCard(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderImportResultCard(c *ui.Context, id string, cb Callbacks) {
 	rep := st.ImportResult
 	if rep == nil {
 		return
@@ -7769,36 +7344,38 @@ func (st *BlockState) renderImportResultCard(id string, cb Callbacks) {
 	if glassShell {
 		inset = theme.GlassShellPad
 	}
-	card := ui.Column().Key("mm-imp-res-"+id).Style(style.Position(style.Absolute), style.Top(inset), style.Right(inset), style.Width(232), style.Padding(theme.Space12, theme.Space16), style.Gap(theme.Space4), style.Origin(1, 0), bui.PopoverSpringTransition())
+	card := ui.Column(c.Key("mm-imp-res-"+id)).Absolute().Top(inset).Right(inset).
+		Width(232).Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
+		TransformOrigin(1, 0).Transition(bui.PopoverSpringTransition())
 	bui.FloatingSurface(card, bui.FloatingPopover)
-	card.OverlayShortcut(0, ui.KeyEscape, func() {
+	if card.OverlayShortcut(0, ui.KeyEscape) {
 		st.ImportResult = nil
 		st.ImportUndoBefore = ""
 		st.ImportUndoAfter = ""
-		st.restoreFocusAfterPopover(cb)
-		bui.InvalidateContext(c)
-	})
+		st.restoreFocusAfterPopover(c, cb)
+		return
+	}
 	card.Children(func() {
 		name := filepath.Base(rep.FileName)
 		if name == "" || name == "." {
 			name = "mindmap"
 		}
-		ui.Text(theme.Tr("已导入 ", "Imported ")+name).
-			Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true), style.Ellipsis("…"), style.Margin(0, 0, theme.Space4, 0))
+		ui.Text(c, theme.Tr("已导入 ", "Imported ")+name).
+			FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).
+			SingleLine().Ellipsis("…").Margin(0, 0, theme.Space4, 0)
 
 		renderStatRow := func(label, val string, dropped bool) {
-			row := ui.Row().Style(style.Width(style.Fill), style.Height(theme.HeightCompact), style.Align(style.Center), style.Justify(style.SpaceBetween))
+			row := ui.Row(c).FillWidth().Height(theme.HeightCompact).AlignItems(ui.Center).Justify(ui.SpaceBetween)
 			row.Children(func() {
 				lblCol := pal.Text
 				if dropped {
 					lblCol = pal.TextSecondary
 				}
-				tAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.TextColor(lblCol), style.SingleLine(true)}
+				t := ui.Text(c, label).FontSize(theme.FontSmall).TextColor(lblCol).SingleLine()
 				if dropped {
-					tAttrs = append(tAttrs, style.Strikethrough(true))
+					t.Strikethrough()
 				}
-				ui.Text(label).Style(tAttrs...)
-				ui.Text(val).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+				ui.Text(c, val).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 			})
 		}
 
@@ -7835,102 +7412,109 @@ func (st *BlockState) renderImportResultCard(id string, cb Callbacks) {
 			renderStatRow(theme.Tr("其余画布", "Extra Sheets"), droppedFmt(rep.ExtraSheets), true)
 		}
 
-		btnRow := ui.Row().Key("mm-imp-btns-"+id).Style(style.Width(style.Fill), style.Margin(theme.Space6, 0, 0, 0), style.Gap(theme.Space6))
+		btnRow := ui.Row(c.Key("mm-imp-btns-"+id)).FillWidth().Margin(theme.Space6, 0, 0, 0).Gap(theme.Space6)
 		btnRow.Children(func() {
 			if st.canUndoImport(cb) {
-				undoBtn := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-imp-undo-"+id).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(theme.HeightCompact), style.Radius(theme.RadiusMD), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				undoBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-imp-undo-"+id)).Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
+					Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
 					Label(theme.Tr("撤销导入", "Undo Import")))
 				if glassShell {
-					bui.GlassControlSurface(undoBtn, false, false, false)
-				} else {
-					undoBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+					bui.GlassControlSurface(undoBtn, undoBtn.Hovered(), undoBtn.Pressed(), false)
+				} else if undoBtn.Hovered() || undoBtn.Pressed() {
+					undoBtn.Background(pal.Hover)
 				}
 				undoBtn.Children(func() {
-					ui.Text(theme.Tr("撤销导入", "Undo Import")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+					ui.Text(c, theme.Tr("撤销导入", "Undo Import")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+						TextColor(pal.TextSecondary).SingleLine()
 				})
-				undoBtn.OnClick(func() {
+				if undoBtn.Clicked() {
 					st.opUndoImport(cb)
-					st.focusCanvas(cb)
-					bui.InvalidateContext(c)
-				})
+					st.focusCanvas(c, cb)
+					c.Invalidate()
+				}
 			}
 
-			okBtn := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-imp-ok-"+id).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(theme.HeightCompact), style.Radius(theme.RadiusMD), style.BorderWidth(1), style.BorderColor(pal.BtnBorder), style.Background(pal.Paper), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+			okBtn := st.keepCanvasButtonFocus(c, ui.ButtonBase(c.Key("mm-imp-ok-"+id)).Grow(1).Shrink(1).MinWidth(0).Height(theme.HeightCompact).
+				Radius(theme.RadiusMD).Border(1, pal.BtnBorder).Background(pal.Paper).Center().Cursor(ui.CursorPointer).
 				Label(theme.Tr("知道了", "Got it")))
 			if glassShell {
-				bui.GlassControlSurface(okBtn, false, false, false)
-			} else {
-				okBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+				bui.GlassControlSurface(okBtn, okBtn.Hovered(), okBtn.Pressed(), false)
+			} else if okBtn.Hovered() || okBtn.Pressed() {
+				okBtn.Background(pal.Hover)
 			}
 			okBtn.Children(func() {
-				ui.Text(theme.Tr("知道了", "Got it")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
+				ui.Text(c, theme.Tr("知道了", "Got it")).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).
+					TextColor(pal.Text).SingleLine()
 			})
-			okBtn.OnClick(func() {
+			if okBtn.Clicked() {
 				st.ImportResult = nil
 				st.ImportUndoBefore = ""
 				st.ImportUndoAfter = ""
-				st.focusCanvas(cb)
-				bui.InvalidateContext(c)
-			})
+				st.focusCanvas(c, cb)
+			}
 		})
 	})
 }
 
 // --- Bottom Shortcut Hint Bar (Single-Row Horizontal Scroll + Direct Mouse Wheel Scroll) ---
 
-func (st *BlockState) renderHintBar(id string, cb Callbacks) {
-	c := ui.Current()
+func (st *BlockState) renderHintBar(c *ui.Context, id string, cb Callbacks) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	hintScroll := ensureScrollState(&st.HintScroll)
-	bar := ui.Row().Key("mm-hint-bar-"+id).Style(style.Width(style.Fill), style.Height(theme.HeightControl), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip))
+	bar := ui.Row(c.Key("mm-hint-bar-" + id)).FillWidth().Height(theme.HeightControl).Shrink(0).AlignItems(ui.Center).Clip()
 	if glassShell {
-		bui.GlassCapsuleSurface(bar).Style(style.Width(style.AutoMargin), style.AlignSelf(style.Stretch),
-			style.Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad), style.Padding(0, theme.Space4))
+		bui.GlassCapsuleSurface(bar).Width(ui.Auto).AlignSelf(ui.Stretch).
+			Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad).PaddingX(theme.Space4)
 	} else {
-		bar.Style(style.Background(pal.HintBand))
+		bar.Background(pal.HintBand)
 	}
 
 	// Convert vertical mouse wheel directly into horizontal scroll over the bottom hint bar
 	// whenever the strip overflows horizontally (no line wrapping!), and keep canvas focused on click.
-	handleHintScroll := func(ev ui.ScrollEvent) bool {
-		if hintScroll.MaxX() <= 0 {
+	handleHintInput := func(ev ui.InputEvent) bool {
+		if ev.Kind != ui.InputScroll {
+			return false
+		}
+		if st.HintScroll.MaxX <= 0 {
 			return true // nothing to scroll here: don't let it scroll the note either
 		}
 		if math.Abs(float64(ev.DY)) >= math.Abs(float64(ev.DX)) && math.Abs(float64(ev.DY)) >= 0.1 {
-			hintScroll.ScrollTo(clampFloat32(hintScroll.X()+ev.DY, 0, hintScroll.MaxX()), hintScroll.Y())
+			st.HintScroll.X = clampFloat32(st.HintScroll.X+ev.DY, 0, st.HintScroll.MaxX)
 			return true
 		}
 		return false // sideways swipe: let the strip scroll natively
 	}
-	bar.OnScroll(handleHintScroll)
+	bar.HandleInput(handleHintInput)
 
 	bar.Children(func() {
-		strip := ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Center), style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space10)).Key("mm-hint-scroll-" + id).
-			Scrollbars(false).TrackScroll(hintScroll)
+		strip := ui.ScrollHorizontal(c.Key("mm-hint-scroll-" + id)).
+			Grow(1).Shrink(1).MinWidth(0).FillHeight().
+			AlignItems(ui.Center).PaddingX(theme.Space10).Gap(theme.Space10).
+			Scrollbars(false).TrackScroll(&st.HintScroll)
 		// Only the scrolling hint strip hands focus back to the canvas on click;
 		// the pinned Shortcuts button must still receive its own pointer events.
-		strip.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 0 && st.View == ViewMap && st.EditingID == 0 && st.LinkNodeID == 0 {
-				st.focusCanvas(cb)
+		strip.HandleInput(func(ev ui.InputEvent) bool {
+			if ev.Kind == ui.InputPointerDown && ev.Button == 0 && st.View == ViewMap && st.EditingID == 0 && st.LinkNodeID == 0 {
+				st.focusCanvas(c, cb)
+				return true
 			}
+			return handleHintInput(ev)
 		})
-		strip.OnScroll(handleHintScroll)
 		if glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences()) {
-			maskHorizontalScrollEdge(strip, hintScroll, pal.Text)
+			maskHorizontalScrollEdge(strip, &st.HintScroll, pal.Text)
 		}
 		strip.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if glassShell || hintScroll.MaxX() <= 1 {
+			if glassShell || st.HintScroll.MaxX <= 1 {
 				return
 			}
 			fadeAlphas := [3]float32{0.92, 0.58, 0.25}
 			const bandW float32 = 7
-			if hintScroll.X() > 1 {
+			if st.HintScroll.X > 1 {
 				for i, a := range fadeAlphas {
 					p.Fill(ui.Rect{X: r.X + float32(i)*bandW, Y: r.Y + 1, W: bandW, H: r.H - 1}, pal.HintBand.Alpha(a), 0)
 				}
 			}
-			if hintScroll.X() < hintScroll.MaxX()-1 {
+			if st.HintScroll.X < st.HintScroll.MaxX-1 {
 				for i, a := range fadeAlphas {
 					x := r.X + r.W - float32(i+1)*bandW
 					p.Fill(ui.Rect{X: x, Y: r.Y + 1, W: bandW, H: r.H - 1}, pal.HintBand.Alpha(a), 0)
@@ -7985,10 +7569,11 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 				)
 			}
 			for i, it := range items {
-				itemRow := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
+				itemRow := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
 				itemRow.Children(func() {
 					if it.dotKey {
-						dotKeyAttrs := []style.Attr{style.Width(theme.KeycapHeight), style.Height(theme.KeycapHeight), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)}
+						dotKey := ui.Row(c).Size(theme.KeycapHeight, theme.KeycapHeight).
+							Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
 						if theme.GlassShellEnabled() {
 							g := pal.Glass(false)
 							bg := g.SegmentTrackBG
@@ -8000,20 +7585,19 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 								border = pal.GlassOutlineOn(bg)
 								bw = theme.GlassAccessibleBorderWidth
 							}
-							dotKeyAttrs = append(dotKeyAttrs, style.Radius(theme.RadiusSM), style.Background(bg), style.BorderWidth(bw), style.BorderColor(border))
+							dotKey.Radius(theme.RadiusSM).Background(bg).Border(bw, border)
 						} else {
-							dotKeyAttrs = append(dotKeyAttrs, style.Radius(theme.RadiusXS), style.Background(pal.Shell))
+							dotKey.Radius(theme.RadiusXS).Background(pal.Shell)
 						}
-						dotKey := ui.Row().Style(dotKeyAttrs...)
 						dotKey.Children(func() {
-							ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.Radius(theme.RadiusPill), style.Background(pal.Accent))
+							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.Accent)
 						})
 					}
 					for _, key := range it.keys {
 						if it.highlight {
-							bui.KeycapWithOptions(key, bui.KeycapOptions{Accent: true})
+							bui.KeycapWithOptions(c, key, bui.KeycapOptions{Accent: true})
 						} else {
-							bui.Keycap(key)
+							bui.Keycap(c, key)
 						}
 					}
 					lblCol := pal.TextSecondary
@@ -8022,10 +7606,11 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 						lblCol = pal.Text
 						lblWeight = theme.WeightControl
 					}
-					ui.Text(it.label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(lblWeight)), style.TextColor(lblCol), style.SingleLine(true), style.NoShrink(true))
+					ui.Text(c, it.label).FontSize(theme.FontMeta).FontWeight(lblWeight).
+						TextColor(lblCol).SingleLine().Shrink(0)
 				})
 				if it.divider && i < len(items)-1 {
-					ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Background(pal.Hairline), style.NoShrink(true))
+					ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
 				}
 			}
 		})
@@ -8033,13 +7618,16 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 		// Pinned right-side Tutorial & Shortcuts buttons. 教程按钮只在未看过时露出，看过后永久收进快捷键面板。
 		unseen := st.lastCfgSet && !st.lastCfg.TutorialSeen
 		if unseen || st.TutorialOpen {
-			ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Background(pal.Hairline), style.NoShrink(true))
-			tutBtn := ui.ButtonBase().Key("mm-tut-btn-"+id).
-				Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space10, 0, theme.Space10), style.Margin(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(theme.Tr("教程", "Guide")).KeepFocus()
-			bui.Tooltip(tutBtn, theme.Tr("观看快捷键动画教程", "Watch animated shortcut guide"))
+			ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+			tutBtn := ui.ButtonBase(c.Key("mm-tut-btn-"+id)).
+				Height(theme.HeightCompact).PaddingX(theme.Space10).Margin(0, theme.Space4, 0, theme.Space4).
+				Radius(theme.RadiusMD).AlignItems(ui.Center).Gap(theme.Space4).
+				Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("教程", "Guide")).KeepFocus()
+			bui.Tooltip(c, tutBtn, theme.Tr("观看快捷键动画教程", "Watch animated shortcut guide"))
+			tutHot := tutBtn.Hovered() || tutBtn.Pressed()
 			tutFG := pal.TextSecondary
-			tutBG := style.Transparent
-			tutBD := style.Transparent
+			tutBG := ui.Transparent
+			tutBD := ui.Transparent
 			if st.TutorialOpen {
 				tutBG = pal.Accent
 				tutFG = pal.Paper
@@ -8048,56 +7636,67 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 				tutBG = pal.SelectionBG
 				tutFG = pal.Accent
 				tutBD = pal.Accent.Alpha(0.35)
+				if tutHot {
+					tutFG = pal.AccentHover
+					tutBD = pal.Accent
+				}
+			} else if tutHot {
+				tutBG = pal.Hover
+				tutFG = pal.Text
 			}
 			if glassShell {
-				bui.GlassControlSurface(tutBtn, false, false, st.TutorialOpen || unseen)
+				bui.GlassControlSurface(tutBtn, tutBtn.Hovered(), tutBtn.Pressed(), st.TutorialOpen || unseen)
 				if st.TutorialOpen {
 					tutFG = pal.Accent
 				}
 			} else {
-				tutBtn.Style(style.Background(tutBG), style.BorderWidth(1), style.BorderColor(tutBD))
-				if !st.TutorialOpen && !unseen {
-					tutBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
-				}
+				tutBtn.Background(tutBG).Border(1, tutBD)
 			}
 			tutBtn.Children(func() {
-				icons.DrawAnimated(icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), st.TutorialOpen || unseen)
-				ui.Text(theme.Tr("教程", "Guide")).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(tutFG), style.SingleLine(true))
+				icons.DrawAnimated(c, icons.Video, theme.IconMicro, pal.MonoIconColors(tutFG), st.TutorialOpen || tutHot || unseen)
+				ui.Text(c, theme.Tr("教程", "Guide")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+					TextColor(tutFG).SingleLine()
 			})
-			tutBtn.OnClick(func() {
+			if tutBtn.Clicked() {
 				if st.TutorialOpen {
 					st.CloseTutorial(cb)
 				} else {
 					st.OpenTutorial(unseen)
 				}
-				bui.InvalidateContext(c)
-			})
+				c.Invalidate()
+			}
 		}
 
-		ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.Background(pal.Hairline), style.NoShrink(true))
-		scAttrs := []style.Attr{style.Height(theme.HeightControl), style.Padding(0, theme.Space8, 0, theme.Space8), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.NoShrink(true)}
-		if glassShell {
-			scAttrs = append(scAttrs, style.Height(theme.GlassCapsuleBtnSize), style.Radius(theme.RadiusPill))
-		}
-		scBtn := ui.ButtonBase().Key("mm-sc-btn-" + id).Style(scAttrs...).Label(theme.Tr("快捷键", "Shortcuts")).KeepFocus()
-		bui.TooltipShortcut(scBtn, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"))
+		ui.Box(c).Size(1, theme.Space12).Background(pal.Hairline).Shrink(0)
+		scBtn := ui.ButtonBase(c.Key("mm-sc-btn-" + id)).
+			Height(theme.HeightControl).PaddingX(theme.Space8).AlignItems(ui.Center).Gap(theme.Space4).
+			Cursor(ui.CursorPointer).Shrink(0).Label(theme.Tr("快捷键", "Shortcuts")).KeepFocus()
+		bui.TooltipShortcut(c, scBtn, theme.Tr("快捷键速查", "Keyboard shortcuts"), mmShortcutLabel("⌘⇧/", "Ctrl+Shift+/"))
+		scHot := scBtn.Hovered() || scBtn.Pressed()
 		scFG := pal.TextSecondary
 		if glassShell {
-			bui.GlassControlSurface(scBtn, false, false, st.ShortcutsOpen)
+			scBtn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill)
+			if st.ShortcutsOpen || scHot {
+				bui.GlassControlSurface(scBtn, scBtn.Hovered(), scBtn.Pressed(), st.ShortcutsOpen)
+			}
 		}
 		if st.ShortcutsOpen {
 			if !glassShell {
-				scBtn.Style(style.Background(pal.SelectionBG))
+				scBtn.Background(pal.SelectionBG)
 			}
 			scFG = pal.Accent
-		} else if !glassShell {
-			scBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover)))
+		} else if scHot {
+			if !glassShell {
+				scBtn.Background(pal.Hover)
+			}
+			scFG = pal.Text
 		}
 		scBtn.Children(func() {
-			icons.DrawAnimated(icons.HelpCircle, theme.IconMicro, pal.MonoIconColors(scFG), st.ShortcutsOpen)
-			ui.Text(theme.Tr("快捷键", "Keys")).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(scFG), style.SingleLine(true))
+			icons.DrawAnimated(c, icons.HelpCircle, theme.IconMicro, pal.MonoIconColors(scFG), st.ShortcutsOpen || scHot)
+			ui.Text(c, theme.Tr("快捷键", "Keys")).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
+				TextColor(scFG).SingleLine()
 		})
-		scBtn.OnClick(func() {
+		if scBtn.Clicked() {
 			st.ShortcutsOpen = !st.ShortcutsOpen
 			if st.ShortcutsOpen {
 				st.ExportMenuOpen = false
@@ -8105,14 +7704,15 @@ func (st *BlockState) renderHintBar(id string, cb Callbacks) {
 				st.ImportResult = nil
 			}
 			if st.EditingID != 0 {
-				if st.EditHandle.Valid() {
-					st.EditHandle.Focus(ui.FocusOptions{PreventScroll: true})
+				if el := c.Resolve(st.EditHandle); el.Valid() {
+					el.Focus(ui.FocusOptions{PreventScroll: true})
+				} else {
+					st.EditHandle.Focus(c)
 				}
 			} else {
-				st.focusCanvas(cb)
+				st.focusCanvas(c, cb)
 			}
-			bui.InvalidateContext(c)
-		})
+		}
 	})
 
 	bar.DrawOver(func(p *ui.Painter, r ui.Rect) {

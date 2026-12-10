@@ -17,7 +17,6 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
-	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
@@ -307,7 +306,9 @@ func formatFileBytes(n int64) string {
 	}
 }
 
-func copyImageFileToClipboard(path string, svc blockui.Services) error {
+// copyImageFileToClipboard encodes path as PNG (passing PNG files through verbatim)
+// and writes it to the system clipboard.
+func copyImageFileToClipboard(path string, svc ui.Services) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return err

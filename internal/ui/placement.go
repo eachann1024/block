@@ -3,7 +3,6 @@ package ui
 import (
 	"math"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -326,5 +325,5 @@ func ResolvePlacement(spec PlacementSpec, menuW, menuH, winW, winH float32) Reso
 // ApplyPlacementMotion sets the resolved transform origin and directional
 // popover transition on el.
 func ApplyPlacementMotion(el ui.Element, p ResolvedPlacement) ui.Element {
-	return el.Style(s.Origin(p.OriginX, p.OriginY), PopoverTransitionForPlacement(p))
+	return el.TransformOrigin(p.OriginX, p.OriginY).Transition(PopoverTransitionForPlacement(p))
 }

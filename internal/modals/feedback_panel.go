@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
@@ -189,48 +188,46 @@ func (m *Manager) feedbackMediaFor(key string, load func() ([]byte, error)) *fee
 
 // RenderFeedbackPanel draws the feedback chat below the dock's header;
 // padTop clears a header that floats over the content.
-func (m *Manager) RenderFeedbackPanel(padTop float32) {
+func (m *Manager) RenderFeedbackPanel(c *ui.Context, padTop float32) {
 	if m.fb.view == feedbackViewLog {
-		m.renderFeedbackLogPane(padTop)
+		m.renderFeedbackLogPane(c, padTop)
 		return
 	}
 	pad := theme.Space12
 	if theme.GlassShellEnabled() {
 		pad = theme.GlassShellPad
 	}
-	if m.fb.chatScroll == nil {
-		m.fb.chatScroll = ui.NewScrollState()
-	}
 	if m.fb.scrollToEnd {
-		m.fb.chatScroll.ScrollTo(0, math.MaxFloat32)
+		m.fb.chatScroll.Y = math.MaxFloat32
 		m.fb.scrollToEnd = false
 	}
-	list := internalui.Scroll(m.fb.chatScroll).Key("feedback-chat-scroll").Style(
-		s.Direction(s.Vertical), s.Grow(1), s.MinHeight(0), s.Width(s.Fill),
-	)
-	internalui.ScrollEdgeFade(list, m.fb.chatScroll, 0)
+	list := internalui.Scroll(c.Key("feedback-chat-scroll"), &m.fb.chatScroll).Column().
+		Grow(1).MinHeight(0).FillWidth()
+	internalui.ScrollEdgeFade(list, &m.fb.chatScroll, 0)
 	list.Children(func() {
-		ui.Column().Key("feedback-chat-list").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(padTop+theme.Space8, pad, theme.Space12, pad), s.Gap(theme.Space10)).
-			Children(func() { m.renderFeedbackThread() })
+		ui.Column(c.Key("feedback-chat-list")).FillWidth().MinWidth(0).
+			Padding(padTop+theme.Space8, pad, theme.Space12, pad).Gap(theme.Space10).
+			Children(func() { m.renderFeedbackThread(c) })
 	})
-	m.renderFeedbackComposer(pad)
+	m.renderFeedbackComposer(c, pad)
 }
 
-func (m *Manager) renderFeedbackThread() {
+func (m *Manager) renderFeedbackThread(c *ui.Context) {
 	pal := theme.Ocean()
 	msgs := m.feedbackMessages()
 	if len(msgs) == 0 && m.fb.sender == nil {
 		if !m.fb.convLoaded && !m.fb.convFailed && feedback.Endpoint() != "" {
-			ui.Box().Key("feedback-chat-loading").Style(s.Width(s.Fill), s.Padding(theme.Space24, 0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Spinner().Style(s.FontSize(theme.FontTitle), s.TextColor(pal.TextSecondary))
+			ui.Box(c.Key("feedback-chat-loading")).FillWidth().Padding(theme.Space24, 0).Center().Children(func() {
+				ui.Spinner(c).FontSize(theme.FontTitle).TextColor(pal.TextSecondary)
 			})
 			return
 		}
-		ui.Column().Key("feedback-empty").Style(s.Width(s.Fill), s.Padding(theme.Space24, theme.Space8), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
-			icons.Draw(icons.MessageSquare, 28, pal.DuoIconColors(pal.TextSecondary))
-			internalui.EmptyHeading(theme.Tr("直接跟作者说", "Talk to the author"))
-			internalui.EmptyLead(theme.Tr("截图和日志可以一起发，作者的回复会出现在这里。",
-				"Send screenshots and logs along. The author's replies show up here.")).Style(s.TextAlign(s.Center))
+		ui.Column(c.Key("feedback-empty")).FillWidth().Padding(theme.Space24, theme.Space8).
+			Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			icons.Draw(c, icons.MessageSquare, 28, pal.DuoIconColors(pal.TextSecondary))
+			internalui.EmptyHeading(c, theme.Tr("直接跟作者说", "Talk to the author"))
+			internalui.EmptyLead(c, theme.Tr("截图和日志可以一起发，作者的回复会出现在这里。",
+				"Send screenshots and logs along. The author's replies show up here.")).TextAlign(ui.Center)
 		})
 		return
 	}
@@ -238,17 +235,18 @@ func (m *Manager) renderFeedbackThread() {
 	for i, msg := range msgs {
 		t := msg.Time().Local()
 		if i == 0 || t.Sub(prev) > 15*time.Minute {
-			ui.Text(feedbackTimeLabel(t)).Key("feedback-time-"+msg.ID).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.AlignSelf(s.Center), s.SingleLine(true))
+			ui.Text(c.Key("feedback-time-"+msg.ID), feedbackTimeLabel(t)).FontSize(theme.FontMeta).
+				FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).AlignSelf(ui.Center).SingleLine()
 		}
 		prev = t
 		if msg.Role == feedback.RoleAuthor {
-			m.renderFeedbackAuthorMessage(msg)
+			m.renderFeedbackAuthorMessage(c, msg)
 		} else {
-			m.renderFeedbackUserMessage(msg)
+			m.renderFeedbackUserMessage(c, msg)
 		}
 	}
 	if m.fb.sender != nil {
-		m.renderFeedbackPending(m.fb.sender.Snapshot())
+		m.renderFeedbackPending(c, m.fb.sender.Snapshot())
 	}
 }
 
@@ -270,66 +268,69 @@ func feedbackTimeLabel(t time.Time) string {
 	return t.Format("2006-01-02 15:04")
 }
 
-func feedbackUserBubble(key, text string) {
-	c := ui.Current()
+func feedbackUserBubble(c *ui.Context, key, text string) {
 	pal := theme.Ocean()
-	bubble := ui.Box().Key(key).Style(s.MaxWidth(s.Percent(theme.AIChatBubbleMaxPct)), s.Padding(theme.Space8, theme.Space12))
+	bubble := ui.Box(c.Key(key)).MaxWidthPercent(theme.AIChatBubbleMaxPct).Padding(theme.Space8, theme.Space12)
 	if theme.GlassShellEnabled() {
 		internalui.GlassUserBubbleSurface(bubble)
 		if theme.GlassUsesOpaqueSurface(c.Preferences()) {
-			bubble.Style(s.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar)))
+			bubble.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar))
 		}
 	} else {
-		bubble.Style(s.Radius(theme.RadiusXL), s.Background(pal.AISurface().UserBubbleBG))
+		bubble.Radius(theme.RadiusXL).Background(pal.AISurface().UserBubbleBG)
 	}
 	bubble.Children(func() {
-		ui.Text(text).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text))
+		ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
 	})
 }
 
-func (m *Manager) renderFeedbackUserMessage(msg feedback.Message) {
-	ui.Column().Key("feedback-msg-"+msg.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.End), s.Gap(theme.Space6), internalui.CascadeRowTransition(0)).Children(func() {
-		m.renderFeedbackMessageFiles(msg, s.End)
+func (m *Manager) renderFeedbackUserMessage(c *ui.Context, msg feedback.Message) {
+	ui.Column(c.Key("feedback-msg-" + msg.ID)).FillWidth().MinWidth(0).AlignItems(ui.End).Gap(theme.Space6).
+		Transition(internalui.CascadeRowTransition(0)).Children(func() {
+		m.renderFeedbackMessageFiles(c, msg, ui.End)
 		if strings.TrimSpace(msg.Message) != "" {
-			feedbackUserBubble("feedback-msg-text-"+msg.ID, msg.Message)
+			feedbackUserBubble(c, "feedback-msg-text-"+msg.ID, msg.Message)
 		}
 	})
 }
 
-func (m *Manager) renderFeedbackAuthorMessage(msg feedback.Message) {
+func (m *Manager) renderFeedbackAuthorMessage(c *ui.Context, msg feedback.Message) {
 	pal := theme.Ocean()
-	ui.Column().Key("feedback-msg-"+msg.ID).Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Start), s.Gap(theme.Space6), internalui.CascadeRowTransition(0)).Children(func() {
+	ui.Column(c.Key("feedback-msg-" + msg.ID)).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space6).
+		Transition(internalui.CascadeRowTransition(0)).Children(func() {
 		if strings.TrimSpace(msg.Message) != "" {
-			bubble := ui.Box().Key("feedback-msg-text-"+msg.ID).Style(s.MaxWidth(s.Percent(theme.AIChatBubbleMaxPct)), s.Padding(theme.Space8, theme.Space12))
+			bubble := ui.Box(c.Key("feedback-msg-text-"+msg.ID)).MaxWidthPercent(theme.AIChatBubbleMaxPct).
+				Padding(theme.Space8, theme.Space12)
 			if theme.GlassShellEnabled() {
 				internalui.GroupCardSurface(bubble)
 			} else {
-				bubble.Style(s.Radius(theme.RadiusXL), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+				bubble.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline)
 			}
+			internalui.Probe(bubble, "feedback-author-message")
 			bubble.Children(func() {
-				ui.Text(msg.Message).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text))
+				ui.Text(c, msg.Message).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
 			})
 		}
-		m.renderFeedbackMessageFiles(msg, s.Start)
+		m.renderFeedbackMessageFiles(c, msg, ui.Start)
 	})
 }
 
-func (m *Manager) renderFeedbackMessageFiles(msg feedback.Message, align s.Alignment) {
+func (m *Manager) renderFeedbackMessageFiles(c *ui.Context, msg feedback.Message, align ui.Align) {
 	if len(msg.Files) == 0 {
 		return
 	}
-	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6), s.Align(align)).Children(func() {
+	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(align).Children(func() {
 		for _, f := range msg.Files {
 			if f.Kind == "image" && f.Index >= 0 {
-				m.renderFeedbackRemoteImage(msg.ID, f)
+				m.renderFeedbackRemoteImage(c, msg.ID, f)
 				continue
 			}
-			feedbackFileChip("feedback-file-"+msg.ID+"-"+strconv.Itoa(f.Index), f)
+			feedbackFileChip(c, "feedback-file-"+msg.ID+"-"+strconv.Itoa(f.Index), f)
 		}
 	})
 }
 
-func feedbackFileChip(key string, f feedback.MessageFile) {
+func feedbackFileChip(c *ui.Context, key string, f feedback.MessageFile) {
 	pal := theme.Ocean()
 	glyph := feedbackAttachmentIcon(feedbackKindOf(f.Kind), f.Name)
 	label := f.Name
@@ -337,15 +338,17 @@ func feedbackFileChip(key string, f feedback.MessageFile) {
 		glyph = icons.ShieldCheck
 		label = theme.Tr("已附诊断日志", "Diagnostic log attached")
 	}
-	chip := ui.Row().Key(key).Style(s.Height(theme.HeightCompact), s.MaxWidth(s.Percent(theme.AIChatBubbleMaxPct)), s.MinWidth(0), s.Padding(0, theme.Space10, 0, theme.Space10), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusPill))
+	chip := ui.Row(c.Key(key)).Height(theme.HeightCompact).MaxWidthPercent(theme.AIChatBubbleMaxPct).MinWidth(0).
+		PaddingX(theme.Space10).Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusPill)
 	if theme.GlassShellEnabled() {
-		chip.Style(s.Background(pal.Hover))
+		chip.Background(pal.Hover)
 	} else {
-		chip.Style(s.Background(pal.Shell))
+		chip.Background(pal.Shell)
 	}
 	chip.Children(func() {
-		icons.Draw(glyph, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-		ui.Text(label).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0)).TruncateMiddle()
+		icons.Draw(c, glyph, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+		ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).
+			SingleLine().Ellipsis("…").TruncateMiddle().Shrink(1).MinWidth(0)
 	})
 }
 
@@ -359,25 +362,22 @@ func feedbackKindOf(kind string) feedback.Kind {
 	return feedback.KindFile
 }
 
-func (m *Manager) renderFeedbackRemoteImage(messageID string, f feedback.MessageFile) {
+func (m *Manager) renderFeedbackRemoteImage(c *ui.Context, messageID string, f feedback.MessageFile) {
 	key := messageID + "/" + strconv.Itoa(f.Index)
 	med := m.feedbackMediaFor(key, func() ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		return feedback.FetchMedia(ctx, messageID, f.Index, feedback.MaxImageBytes)
 	})
-	feedbackImageThumb("feedback-img-"+key, f.Name, med, 180, 220, func() {
-		if med.img != nil {
-			m.fb.lightboxKey = key
-			m.fb.lightbox = internalui.LightboxState{Open: true, FitMode: true}
-			m.requestRedraw()
-		}
-	})
+	if feedbackImageThumb(c, "feedback-img-"+key, f.Name, med, 180, 220) && med.img != nil {
+		m.fb.lightboxKey = key
+		m.fb.lightbox = internalui.LightboxState{Open: true, FitMode: true}
+	}
 }
 
 // feedbackImageThumb draws a picture scaled into maxW×maxH (a placeholder
-// while it loads) and runs onClick on click.
-func feedbackImageThumb(key, name string, med *feedbackMedia, maxW, maxH float32, onClick func()) {
+// while it loads) and reports a click on it.
+func feedbackImageThumb(c *ui.Context, key, name string, med *feedbackMedia, maxW, maxH float32) bool {
 	pal := theme.Ocean()
 	w, h := maxW, maxH*0.6
 	if med.img != nil && med.w > 0 && med.h > 0 {
@@ -388,64 +388,61 @@ func feedbackImageThumb(key, name string, med *feedbackMedia, maxW, maxH float32
 			w = h * med.w / med.h
 		}
 	}
-	btn := ui.ButtonBase().Key(key).Style(s.Width(w), s.Height(h), s.NoShrink(true), s.Radius(theme.RadiusMD), s.Overflow(s.Clip), s.Background(pal.Shell)).Label(name)
+	btn := ui.ButtonBase(c.Key(key)).Size(w, h).Shrink(0).Radius(theme.RadiusMD).Clip().
+		Background(pal.Shell).Label(name)
 	if med.img != nil {
-		btn.Style(s.Cursor(s.CursorPointer))
+		btn.Cursor(ui.CursorPointer)
 	}
 	btn.Children(func() {
 		switch {
 		case med.img != nil:
-			img := med.img
-			ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Style(s.Width(w), s.Height(h))
+			ui.Image(c, med.img).Size(w, h).Fit(ui.Cover)
 		case med.failed:
-			ui.Box().Style(s.Width(w), s.Height(h), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				icons.Draw(icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+			ui.Box(c).Size(w, h).Center().Children(func() {
+				icons.Draw(c, icons.Image, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 			})
 		default:
-			ui.Box().Style(s.Width(w), s.Height(h), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Spinner().Style(s.FontSize(theme.FontBody), s.TextColor(pal.TextSecondary))
+			ui.Box(c).Size(w, h).Center().Children(func() {
+				ui.Spinner(c).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 			})
 		}
 	})
-	if onClick != nil {
-		btn.OnClick(onClick)
-	}
+	return btn.Clicked()
 }
 
-func (m *Manager) renderFeedbackPending(snap feedback.Snapshot) {
+func (m *Manager) renderFeedbackPending(c *ui.Context, snap feedback.Snapshot) {
 	pal := theme.Ocean()
 	failed := snap.Phase == feedback.PhaseFailed
-	ui.Column().Key("feedback-pending").Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.End), s.Gap(theme.Space6), internalui.CascadeRowTransition(0)).Children(func() {
+	ui.Column(c.Key("feedback-pending")).FillWidth().MinWidth(0).AlignItems(ui.End).Gap(theme.Space6).
+		Transition(internalui.CascadeRowTransition(0)).Children(func() {
 		for i, a := range m.fb.sendAtts {
-			feedbackFileChip("feedback-pending-att-"+a.ID, feedback.MessageFile{Index: i, Name: a.Name, Kind: feedbackKindName(a.Kind)})
+			feedbackFileChip(c, "feedback-pending-att-"+a.ID, feedback.MessageFile{Index: i, Name: a.Name, Kind: feedbackKindName(a.Kind)})
 		}
 		if m.fb.sendLog {
-			feedbackFileChip("feedback-pending-log", feedback.MessageFile{Name: "block.log", Kind: "log"})
+			feedbackFileChip(c, "feedback-pending-log", feedback.MessageFile{Name: "block.log", Kind: "log"})
 		}
-		feedbackUserBubble("feedback-pending-text", m.fb.sendText)
+		feedbackUserBubble(c, "feedback-pending-text", m.fb.sendText)
 		if !failed {
-			ui.Spinner().Style(s.FontSize(theme.FontMeta), s.TextColor(pal.TextSecondary))
+			ui.Spinner(c).FontSize(theme.FontMeta).TextColor(pal.TextSecondary)
 			return
 		}
-		feedbackBand("feedback-send-error", feedbackSendErrorText(snap.Err), true, nil)
-		ui.Row().Style(s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
-			internalui.BtnBack("feedback-send-back", internalui.PresetOptions{
+		feedbackBand(c, "feedback-send-error", feedbackSendErrorText(snap.Err), true, nil)
+		ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+			if internalui.BtnBack(c, "feedback-send-back", internalui.PresetOptions{
 				Label:  theme.Tr("撤回编辑", "Edit again"),
 				Style:  internalui.StyleRef(internalui.ButtonSecondary),
 				Height: theme.HeightCompact,
-			}).OnClick(func() {
+			}).Clicked() {
 				m.backToFeedbackForm()
-				m.requestRedraw()
-			})
+			}
 			if feedbackRetryable(snap.Err) {
-				internalui.BtnRetry("feedback-send-retry", internalui.PresetOptions{
+				if internalui.BtnRetry(c, "feedback-send-retry", internalui.PresetOptions{
 					Style:  internalui.StyleRef(internalui.ButtonPrimary),
 					Height: theme.HeightCompact,
-				}).OnClick(func() {
+				}).Clicked() {
 					m.fb.failToasted = false
 					m.fb.sender.Retry()
-					m.requestRedraw()
-				})
+				}
 			}
 		})
 	})
@@ -453,60 +450,57 @@ func (m *Manager) renderFeedbackPending(snap feedback.Snapshot) {
 
 // --- Composer ---
 
-func (m *Manager) renderFeedbackComposer(pad float32) {
+func (m *Manager) renderFeedbackComposer(c *ui.Context, pad float32) {
 	pal := theme.Ocean()
 	fb := &m.fb
 	glass := theme.GlassShellEnabled()
-	outer := ui.Column().Key("feedback-composer-outer").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Padding(theme.Space4, pad, pad, pad), s.Gap(theme.Space8))
+	outer := ui.Column(c.Key("feedback-composer-outer")).FillWidth().MinWidth(0).Shrink(0).
+		Padding(theme.Space4, pad, pad, pad).Gap(theme.Space8)
 	outer.Children(func() {
 		total := feedback.TotalBytes(fb.attachments)
 		switch {
 		case m.feedbackErr != "":
-			feedbackBand("feedback-error", m.feedbackErr, true, nil)
+			feedbackBand(c, "feedback-error", m.feedbackErr, true, nil)
 		case m.feedbackOverLimit() > 0:
-			feedbackBand("feedback-limit", fmt.Sprintf(theme.Tr(
+			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
 				"视频最大 %s，其他文件最大 %s。把录屏剪短到出问题的那几秒再试。",
 				"Videos up to %s, other files up to %s. Trim the recording to the few seconds that show the problem."),
 				feedback.FormatBytes(feedback.MaxVideoBytes), feedback.FormatBytes(feedback.MaxFileBytes)), true, func() {
-				internalui.BtnDelete("feedback-remove-over", internalui.PresetOptions{
+				if internalui.BtnDelete(c, "feedback-remove-over", internalui.PresetOptions{
 					Label:  theme.Tr("移除超限项", "Remove oversized"),
 					Style:  internalui.StyleRef(internalui.ButtonSecondary),
 					Height: theme.HeightCompact,
-				}).OnClick(func() {
+				}).Clicked() {
 					m.removeFeedbackOverLimit()
-					m.requestRedraw()
-				})
+				}
 			})
 		case total > feedback.MaxTotalBytes:
-			feedbackBand("feedback-limit", fmt.Sprintf(theme.Tr(
+			feedbackBand(c, "feedback-limit", fmt.Sprintf(theme.Tr(
 				"附件合计最多 %s，现在是 %s。移除一些再发。",
 				"Attachments can total %s; these total %s. Remove some to send."),
 				feedback.FormatBytes(feedback.MaxTotalBytes), feedback.FormatBytes(total)), true, nil)
 		case fb.notice != "":
-			feedbackBand("feedback-notice", fb.notice, false, nil)
+			feedbackBand(c, "feedback-notice", fb.notice, false, nil)
 		}
 
-		shell := ui.Column().Key("feedback-composer").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space12), s.Gap(theme.Space8))
+		shell := ui.Column(c.Key("feedback-composer")).FillWidth().MinWidth(0).Padding(theme.Space12).Gap(theme.Space8)
 		if glass {
 			internalui.GlassAIInputSurface(shell, shell.FocusWithin())
 		} else {
-			shell.Style(s.Radius(theme.RadiusXL), s.Background(pal.AISurface().ComposerBG))
+			shell.Radius(theme.RadiusXL).Background(pal.AISurface().ComposerBG)
 		}
-		shell.OnFileDrop(func(dropped []string) {
-			if len(dropped) > 0 {
-				m.addFeedbackFiles(dropped)
-				m.requestRedraw()
-			}
-		})
+		if dropped := shell.DroppedFiles(); len(dropped) > 0 {
+			m.addFeedbackFiles(dropped)
+		}
 		shell.Children(func() {
 			if len(fb.attachments) > 0 || len(fb.pending) > 0 {
-				ui.Row().Key("feedback-composer-atts").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6), s.Wrap(true)).Children(func() {
+				ui.Row(c.Key("feedback-composer-atts")).FillWidth().MinWidth(0).Gap(theme.Space6).Wrap().Children(func() {
 					for _, a := range fb.attachments {
-						m.renderFeedbackComposerAtt(a)
+						m.renderFeedbackComposerAtt(c, a)
 					}
 					if len(fb.pending) > 0 {
-						ui.Box().Key("feedback-att-pending").Style(s.Width(64), s.Height(44), s.Radius(theme.RadiusSM), s.Background(pal.Shell), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-							ui.Spinner().Style(s.FontSize(theme.FontBody), s.TextColor(pal.Accent))
+						ui.Box(c.Key("feedback-att-pending")).Size(64, 44).Radius(theme.RadiusSM).Background(pal.Shell).Center().Children(func() {
+							ui.Spinner(c).FontSize(theme.FontBody).TextColor(pal.Accent)
 						})
 					}
 				})
@@ -516,14 +510,15 @@ func (m *Manager) renderFeedbackComposer(pad float32) {
 			if len(fb.conv.Messages) > 0 || len(fb.echo) > 0 {
 				ph = theme.Tr("回复作者", "Reply to the author")
 			}
-			msgSig := ui.NewSignal(m.feedbackMessage)
-			in := ui.TextAreaBase(msgSig).Lines(1, 8).Placeholder(ph)
-			in.Key("feedback-message").
-				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0), s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.CaretColor(pal.Accent), s.PlaceholderColor(pal.Placeholder)).Label(theme.Tr("反馈内容", "Feedback message"))
-			internalui.AutoHideScrollbars(in.Element)
-			svc := internalui.CurrentServices()
+			in := ui.TextAreaBase(c.Key("feedback-message"), &m.feedbackMessage).
+				FillWidth().MinWidth(0).Lines(1, 8).Padding(0).
+				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
+				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("反馈内容", "Feedback message"))
+			internalui.AutoHideScrollbars(c, in)
+			internalui.Probe(in, "feedback-message")
+			svc := c.Services()
 			in.OnPaste(func(string) bool { return m.handleFeedbackPaste(svc) })
-			internalui.InputEditMenu(in.Element)
+			internalui.InputEditMenu(in)
 			in.OnTextKey(internalui.WithHostChords(func(k ui.TextKey) bool {
 				if k.Key != ui.KeyEnter || k.Mods != 0 {
 					return false
@@ -532,22 +527,18 @@ func (m *Manager) renderFeedbackComposer(pad float32) {
 				if m.feedbackCanSend() {
 					m.submitFeedback()
 					k.SetText(m.feedbackMessage)
-					msgSig.Set(m.feedbackMessage)
-					m.requestRedraw()
 				}
 				return true
 			}))
-			in.OnChange(func() {
-				m.feedbackMessage = msgSig.Peek()
+			if in.Changed() {
 				m.feedbackErr = ""
 				m.persistFeedbackDraft()
-				m.requestRedraw()
-			})
+			}
 
 			full := len(fb.attachments)+len(fb.pending) >= feedback.MaxAttachments
-			ui.Row().Key("feedback-composer-actions").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space4), s.Align(s.Center)).Children(func() {
-				ui.Spacer()
-				attach := internalui.IconButton(icons.Paperclip, internalui.IconButtonOptions{
+			ui.Row(c.Key("feedback-composer-actions")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+				ui.Spacer(c)
+				attach := internalui.IconButton(c, icons.Paperclip, internalui.IconButtonOptions{
 					ID:           "feedback-add-file",
 					Label:        theme.Tr("添加图片或文件", "Add images or files"),
 					Tooltip:      theme.Tr("添加图片或文件", "Add images or files"),
@@ -557,57 +548,68 @@ func (m *Manager) renderFeedbackComposer(pad float32) {
 					Disabled:     full,
 				})
 				if glass {
-					internalui.GlassControlSurface(attach, false, false, false)
+					internalui.GlassControlSurface(attach, !full && attach.Hovered(), !full && attach.Pressed(), false)
 				}
-				attach.OnClick(func() {
-					if !full {
-						m.pickFeedbackFiles(false)
-					}
-				})
+				if attach.Clicked() {
+					m.pickFeedbackFiles(false)
+				}
 				canSend := m.feedbackCanSend()
-				sendBG, sendFG, cursor := pal.Selected, pal.TextSecondary, s.CursorDefault
+				sendBG, sendFG, cursor := pal.Selected, pal.TextSecondary, ui.CursorDefault
 				if canSend {
-					sendBG, sendFG, cursor = pal.Accent, pal.AccentText, s.CursorPointer
+					sendBG, sendFG, cursor = pal.Accent, pal.AccentText, ui.CursorPointer
 				}
-				send := ui.ButtonBase().Key("feedback-send").
-					Style(s.Width(theme.AIComposerActionSize), s.Height(theme.AIComposerActionSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusPill), s.Cursor(cursor), s.Background(sendBG)).Disabled(!canSend).DimDisabled(false).
-					Label(theme.Tr("发送", "Send"))
-				if canSend {
-					send.Style(s.Hover(s.Background(pal.AccentHover)))
+				send := ui.ButtonBase(c.Key("feedback-send")).
+					Size(theme.AIComposerActionSize, theme.AIComposerActionSize).Shrink(0).Center().
+					Radius(theme.RadiusPill).Cursor(cursor).Disabled(!canSend).DimDisabled(false).
+					Background(sendBG).Label(theme.Tr("发送", "Send"))
+				if canSend && send.Hovered() {
+					send.Background(pal.AccentHover)
 				}
+				internalui.Probe(send, "feedback-send")
 				internalui.TrackClick(send, "feedback-send", !canSend)
 				send.Children(func() {
-					icons.Draw(icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
+					icons.Draw(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
 				})
-				send.OnClick(func() {
-					if canSend {
-						m.submitFeedback()
-						m.requestRedraw()
-					}
-				})
+				if send.Clicked() && canSend {
+					m.submitFeedback()
+				}
 			})
 		})
 
-		m.renderFeedbackLogStrip()
+		m.renderFeedbackLogStrip(c)
 	})
 }
 
-func (m *Manager) renderFeedbackLogStrip() {
+// renderFeedbackLogStrip pairs the privacy commitment, direct log inspection
+// link with exact size, and an explicit switch right below the composer so
+// users know what is masked and can inspect every line before sending.
+func (m *Manager) renderFeedbackLogStrip(c *ui.Context) {
 	pal := theme.Ocean()
 	fb := &m.fb
 	hasLog := len(fb.log.Lines) > 0
 	logOn := fb.includeLog && hasLog
 
-	ui.Row().Key("feedback-log-strip").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, theme.Space4, 0, theme.Space2), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
-		btn := ui.ButtonBase().Key("feedback-log-view").Style(s.Grow(1), s.MinWidth(0), s.Height(theme.HeightCompact), s.Padding(0, theme.Space6, 0, theme.Space6), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusSM)).Disabled(!hasLog).DimDisabled(false).
+	ui.Row(c.Key("feedback-log-strip")).FillWidth().MinWidth(0).Padding(0, theme.Space4, 0, theme.Space2).
+		Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+		btn := ui.ButtonBase(c.Key("feedback-log-view")).Grow(1).MinWidth(0).Height(theme.HeightCompact).
+			Padding(0, theme.Space6, 0, theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).
+			Radius(theme.RadiusSM).Disabled(!hasLog).DimDisabled(false).
 			Label(theme.Tr("查看将要发送的日志", "View the log that will be sent"))
 		if hasLog {
-			btn.Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.Hover)), s.Pressed(s.Background(pal.Selected)))
+			btn.Cursor(ui.CursorPointer)
 		}
-		internalui.AnimateSurfaceColors(btn, s.Transparent, s.Transparent, false)
+		hovered, pressed := hasLog && btn.Hovered(), hasLog && btn.Pressed()
+		bg := ui.Transparent
+		if pressed {
+			bg = pal.Selected
+		} else if hovered {
+			bg = pal.Hover
+		}
+		internalui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		internalui.Probe(btn, "feedback-log-view")
 		internalui.TrackClick(btn, "feedback-log-view", !hasLog)
 		if hasLog {
-			internalui.RichTooltip(btn, internalui.TooltipSpec{
+			internalui.RichTooltip(c, btn, internalui.TooltipSpec{
 				Placement: internalui.TooltipAbove,
 				Rows: []internalui.TooltipRow{{
 					Trigger: theme.Tr("点击查看将要发送的日志", "Inspect the log before sending"),
@@ -621,30 +623,32 @@ func (m *Manager) renderFeedbackLogStrip() {
 			iconFG, labelFG = pal.Accent, pal.Text
 		}
 		viewFG := pal.TextSecondary
+		if hovered {
+			viewFG = pal.Text
+		}
 		btn.Children(func() {
-			icons.Draw(icons.ShieldCheck, theme.IconInline, pal.DuoIconColors(iconFG))
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space4), s.Align(s.Center)).Children(func() {
-				ui.Text(theme.Tr("附带脱敏日志", "Masked log")).
-					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
-						theme.WeightControl)), s.TextColor(labelFG), s.SingleLine(true), s.NoShrink(true))
-				ui.Text(theme.Tr("· 不含笔记", "· No notes")).
-					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+			icons.Draw(c, icons.ShieldCheck, theme.IconInline, pal.DuoIconColors(iconFG))
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, theme.Tr("附带脱敏日志", "Masked log")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					FontWeight(theme.WeightControl).TextColor(labelFG).SingleLine().Shrink(0)
+				ui.Text(c, theme.Tr("· 不含笔记", "· No notes")).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			})
 			if hasLog {
-				ui.Row().Style(s.NoShrink(true), s.Gap(theme.Space2), s.Align(s.Center)).Children(func() {
-					ui.Text(theme.Tr("查看", "View")).
-						Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(viewFG), s.SingleLine(true))
-					icons.Draw(icons.ChevronRight, theme.IconMicro, pal.MonoIconColors(viewFG))
+				ui.Row(c).Shrink(0).Gap(theme.Space2).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, theme.Tr("查看", "View")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(viewFG).SingleLine()
+					icons.Draw(c, icons.ChevronRight, theme.IconMicro, pal.MonoIconColors(viewFG))
 				})
 			}
 		})
-		btn.OnClick(func() {
-			if hasLog {
-				fb.view = feedbackViewLog
-				m.requestRedraw()
-			}
-		})
-		internalui.SwitchWithOptions(internalui.SwitchOptions{
+		if btn.Clicked() && hasLog {
+			fb.view = feedbackViewLog
+		}
+		internalui.SwitchWithOptions(c, internalui.SwitchOptions{
 			ID:       "feedback-log-check",
 			Label:    theme.Tr("附带脱敏日志", "Attach masked log"),
 			Value:    &fb.includeLog,
@@ -654,10 +658,10 @@ func (m *Manager) renderFeedbackLogStrip() {
 	})
 }
 
-func (m *Manager) renderFeedbackComposerAtt(a feedback.Attachment) {
+func (m *Manager) renderFeedbackComposerAtt(c *ui.Context, a feedback.Attachment) {
 	pal := theme.Ocean()
 	over := a.OverLimit()
-	box := ui.Box().Key("feedback-att-" + a.ID).Style(s.NoShrink(true), internalui.CascadeRowTransition(0))
+	box := ui.Box(c.Key("feedback-att-" + a.ID)).Shrink(0).Transition(internalui.CascadeRowTransition(0))
 	box.Children(func() {
 		if a.Kind == feedback.KindImage {
 			path := a.UploadPath
@@ -675,25 +679,26 @@ func (m *Manager) renderFeedbackComposerAtt(a feedback.Attachment) {
 			if med.img != nil && med.w > 0 && med.h > 0 {
 				tw = min(max(th*med.w/med.h, th), 2*th+th/4)
 			}
-			thumb := ui.Box().Style(s.Width(tw), s.Height(th), s.Radius(theme.RadiusSM), s.Overflow(s.Clip), s.Background(pal.Shell), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+			thumb := ui.Box(c).Size(tw, th).Radius(theme.RadiusSM).Clip().Background(pal.Shell).Border(1, pal.Hairline)
 			if over {
-				thumb.Style(s.BorderWidth(1.5), s.BorderColor(pal.Danger))
+				thumb.Border(1.5, pal.Danger)
 			}
 			thumb.Children(func() {
 				if med.img != nil {
-					img := med.img
-					ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Style(s.Width(tw), s.Height(th))
+					ui.Image(c, med.img).Size(tw, th).Fit(ui.Cover)
 				}
 			})
 		} else {
-			chip := ui.Row().Style(s.Height(44), s.MaxWidth(180), s.Padding(0, theme.Space10, 0, theme.Space10), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Background(pal.Shell))
+			chip := ui.Row(c).Height(44).MaxWidth(180).PaddingX(theme.Space10).Gap(theme.Space6).
+				AlignItems(ui.Center).Radius(theme.RadiusSM).Background(pal.Shell)
 			if over {
-				chip.Style(s.Background(pal.DangerSurface))
+				chip.Background(pal.DangerSurface)
 			}
 			chip.Children(func() {
-				icons.Draw(feedbackAttachmentIcon(a.Kind, a.Name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-				ui.Column().Style(s.Shrink(1), s.MinWidth(0)).Children(func() {
-					ui.Text(a.Name).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.Text), s.SingleLine(true), s.Ellipsis("…")).TruncateMiddle()
+				icons.Draw(c, feedbackAttachmentIcon(a.Kind, a.Name), theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+				ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
+					ui.Text(c, a.Name).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Text).
+						SingleLine().Ellipsis("…").TruncateMiddle()
 					color := pal.TextSecondary
 					if over {
 						color = pal.MenuDangerFG
@@ -703,89 +708,88 @@ func (m *Manager) renderFeedbackComposerAtt(a feedback.Attachment) {
 						if over {
 							tagTone = internalui.TagDanger
 						}
-						ui.Row().Style(s.Gap(theme.Space6), s.Align(s.Center), s.MinWidth(0)).Children(func() {
-							internalui.SemanticTag(internalui.TagOptions{
+						ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Children(func() {
+							internalui.SemanticTag(c, internalui.TagOptions{
 								Label:   feedback.FormatDuration(a.Duration),
 								Tone:    tagTone,
 								Mono:    true,
 								Compact: true,
 							})
-							feedbackMeta(feedback.FormatBytes(a.Bytes), color)
+							feedbackMeta(c, feedback.FormatBytes(a.Bytes), color)
 						})
 					} else {
-						feedbackMeta(feedback.FormatBytes(a.Bytes), color)
+						feedbackMeta(c, feedback.FormatBytes(a.Bytes), color)
 					}
 				})
 			})
 		}
-		ui.Box().Style(s.Position(s.Absolute), s.Top(-6), s.Right(-6)).Children(func() {
-			attID := a.ID
-			rm := internalui.IconButton(icons.Close, internalui.IconButtonOptions{
-				ID:         "feedback-att-remove-" + attID,
+		ui.Box(c).Absolute().Top(-6).Right(-6).Children(func() {
+			rm := internalui.IconButton(c, icons.Close, internalui.IconButtonOptions{
+				ID:         "feedback-att-remove-" + a.ID,
 				Label:      fmt.Sprintf(theme.Tr("移除 %s", "Remove %s"), a.Name),
 				Size:       18,
 				IconSize:   10,
 				Radius:     theme.RadiusPill,
 				CardBorder: true,
 			})
-			rm.OnClick(func() {
-				delete(m.fb.media, "local/"+attID)
-				m.removeFeedbackAttachment(attID)
-				m.requestRedraw()
-			})
+			if rm.Clicked() {
+				delete(m.fb.media, "local/"+a.ID)
+				m.removeFeedbackAttachment(a.ID)
+			}
 		})
 	})
 }
 
 // --- Log preview ---
 
-func (m *Manager) renderFeedbackLogPane(padTop float32) {
+func (m *Manager) renderFeedbackLogPane(c *ui.Context, padTop float32) {
 	pal := theme.Ocean()
 	fb := &m.fb
 	pad := theme.Space12
 	if theme.GlassShellEnabled() {
 		pad = theme.GlassShellPad
 	}
-	ui.Column().Key("feedback-logview").Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Padding(padTop+theme.Space4, pad, pad, pad), s.Gap(theme.Space10), internalui.SurfaceStageTransition()).Children(func() {
-		privacy := ui.Row().Key("feedback-log-privacy").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space10, theme.Space12), s.Gap(theme.Space10), s.Align(s.Start), s.Radius(theme.RadiusMD))
+	ui.Column(c.Key("feedback-logview")).FillWidth().Grow(1).MinHeight(0).
+		Padding(padTop+theme.Space4, pad, pad, pad).Gap(theme.Space10).
+		Transition(internalui.SurfaceStageTransition()).Children(func() {
+		privacy := ui.Row(c.Key("feedback-log-privacy")).FillWidth().MinWidth(0).
+			Padding(theme.Space10, theme.Space12).Gap(theme.Space10).AlignItems(ui.Start).
+			Radius(theme.RadiusMD)
 		if theme.GlassShellEnabled() {
-			privacy.Style(s.Background(pal.Hover))
+			privacy.Background(pal.Hover)
 		} else {
-			privacy.Style(s.Background(pal.HintBand), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+			privacy.Background(pal.HintBand).Border(1, pal.Hairline)
 		}
 		privacy.Children(func() {
-			ui.Box().Style(s.Padding(theme.Space2, 0, 0, 0), s.NoShrink(true)).Children(func() {
-				icons.Draw(icons.ShieldCheck, theme.IconRow, pal.DuoIconColors(pal.Accent))
+			ui.Box(c).Padding(theme.Space2, 0, 0, 0).Shrink(0).Children(func() {
+				icons.Draw(c, icons.ShieldCheck, theme.IconRow, pal.DuoIconColors(pal.Accent))
 			})
-			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
-				ui.Text(theme.Tr("不含笔记正文、AI 对话与剪贴板内容",
+			ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+				ui.Text(c, theme.Tr("不含笔记正文、AI 对话与剪贴板内容",
 					"Never includes note text, AI chats, or clipboard")).
-					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
-						theme.WeightControl)), s.TextColor(pal.Text), s.Width(s.Fill), s.MinWidth(0))
-				ui.Text(theme.Tr("用户名、路径、标题、密钥、邮箱与网址已替换为打码标签，以下就是将要发送的全部内容。",
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					FontWeight(theme.WeightControl).TextColor(pal.Text).FillWidth().MinWidth(0)
+				ui.Text(c, theme.Tr("用户名、路径、标题、密钥、邮箱与网址已替换为打码标签，以下就是将要发送的全部内容。",
 					"User names, paths, titles, keys, emails, and URLs are replaced with mask tags. Everything below is all that will be sent.")).
-					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.Width(s.Fill), s.MinWidth(0))
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
 			})
 		})
-		if fb.logScroll == nil {
-			fb.logScroll = ui.NewScrollState()
-		}
-		box := internalui.Scroll(fb.logScroll).Key("feedback-log-lines").Style(
-			s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0), s.Padding(theme.Space8, theme.Space10),
-		)
+		box := internalui.Scroll(c.Key("feedback-log-lines"), &fb.logScroll).Column().FillWidth().MinWidth(0).
+			Grow(1).MinHeight(0).Padding(theme.Space8, theme.Space10)
 		if theme.GlassShellEnabled() {
 			internalui.GroupCardSurface(box)
 		} else {
-			box.Style(s.Radius(theme.RadiusMD), s.Background(pal.Shell), s.BorderWidth(1), s.BorderColor(pal.Hairline))
+			box.Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline)
 		}
 		box.Children(func() {
 			for _, line := range fb.log.Lines {
-				feedbackLogLine(line)
+				feedbackLogLine(c, line)
 			}
 		})
-		ui.Row().Key("feedback-log-footer").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
-				internalui.SwitchWithOptions(internalui.SwitchOptions{
+		ui.Row(c.Key("feedback-log-footer")).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+				internalui.SwitchWithOptions(c, internalui.SwitchOptions{
 					ID:    "feedback-log-include",
 					Label: theme.Tr("随反馈附带", "Include with report"),
 					Value: &fb.includeLog,
@@ -795,41 +799,34 @@ func (m *Manager) renderFeedbackLogPane(padTop float32) {
 				if !fb.includeLog {
 					toggleLabel = theme.Tr("暂不附带", "Not included")
 				}
-				ui.Text(toggleLabel).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+				ui.Text(c, toggleLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			})
 			copied := time.Since(fb.copiedAt) < 1500*time.Millisecond
 			label, glyph := theme.Tr("复制", "Copy"), icons.Copy
 			if copied {
 				label, glyph = theme.Tr("已复制", "Copied"), icons.Check
 			}
-			internalui.ActionButton("feedback-log-copy", label, &glyph, internalui.ButtonSecondary, false).OnClick(func() {
-				internalui.CurrentServices().WriteClipboard(fb.log.Text)
+			if internalui.ActionButton(c, "feedback-log-copy", label, &glyph, internalui.ButtonSecondary, false).Clicked() {
+				c.Services().WriteClipboard(fb.log.Text)
 				fb.copiedAt = time.Now()
-				m.requestRedraw()
-				if fb.copiedTimer != nil {
-					fb.copiedTimer.Stop()
-				}
-				fb.copiedTimer = time.AfterFunc(1600*time.Millisecond, func() {
-					if m.feedbackOpen {
-						m.requestRedraw()
-					}
-				})
-			})
+				time.AfterFunc(1600*time.Millisecond, m.requestRedraw)
+			}
 		})
 	})
 }
 
 // --- Overlays: picture viewer and pasted images ---
 
-func (m *Manager) renderFeedbackOverlays() {
+func (m *Manager) renderFeedbackOverlays(c *ui.Context) {
 	if m.fb.lightbox.Open {
-		m.renderFeedbackLightbox()
+		m.renderFeedbackLightbox(c)
 	}
 }
 
 // handleFeedbackPaste turns a pasted file list or bitmap into attachments.
 // It reports false for ordinary text so the input pastes it as usual.
-func (m *Manager) handleFeedbackPaste(svc internalui.Services) bool {
+func (m *Manager) handleFeedbackPaste(svc ui.Services) bool {
 	if data := svc.ReadClipboardData(transfer.FileList); len(data.Items()) > 0 {
 		if paths, _ := data.Files(); len(paths) > 0 {
 			files.LogActionf("feedback paste files=%d", len(paths))
@@ -881,7 +878,7 @@ func (m *Manager) addFeedbackImageBytes(raw []byte, ext string) {
 	}()
 }
 
-func (m *Manager) renderFeedbackLightbox() {
+func (m *Manager) renderFeedbackLightbox(c *ui.Context) {
 	med := m.fb.media[m.fb.lightboxKey]
 	if med == nil || med.img == nil {
 		m.fb.lightbox.Open = false
@@ -895,7 +892,7 @@ func (m *Manager) renderFeedbackLightbox() {
 		ImageW:  int(med.w),
 		ImageH:  int(med.h),
 	}}
-	internalui.RenderLightbox("feedback-lightbox", &m.fb.lightbox, items, internalui.LightboxCallbacks{
+	internalui.RenderLightbox(c, "feedback-lightbox", &m.fb.lightbox, items, internalui.LightboxCallbacks{
 		OnClose: func() { m.fb.lightbox.Open = false },
 	})
 }

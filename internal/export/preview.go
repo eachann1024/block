@@ -8,13 +8,11 @@ import (
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
-	internalui "block/internal/ui"
 
 	"github.com/egoist/mygo/ui"
 )
 
 func init() {
-	markdown.SetOffscreenRenderHook(internalui.RunOffscreenRender)
 	markdown.RegisterMindMapRenderer(mindmap.RenderMarkdownRaster)
 }
 

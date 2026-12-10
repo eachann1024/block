@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -86,68 +85,61 @@ func (t *VideoTheaterState) followWindow() bool {
 // RenderVideoTheaterCurtain keeps the window covered by the black stage while th waits for its next
 // video to load, so switching videos in fullscreen never flashes the app underneath. id is the
 // player's ID.
-func RenderVideoTheaterCurtain(id string, th *VideoTheaterState) {
-	c := ui.Current()
+func RenderVideoTheaterCurtain(c *ui.Context, id string, th *VideoTheaterState) {
 	if th == nil || !th.Active {
 		return
 	}
 	if th.followWindow() {
-		InvalidateContext(c)
+		c.Invalidate()
 		return
 	}
-	PersistentOverlayShell(id+"-theater-blank", nil, func(_ *OverlaySlot) {
-		ui.Box().Key(id+"-theater").
-			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(theme.Ocean().LightboxStageBG()), s.Cursor(s.CursorNone), lightboxLayerTransition()).Modal().TabStop(false).FocusRing(false)
-	}, nil)
+	ui.Overlay(c, func() {
+		ui.Box(c.Key(id + "-theater")).
+			Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Background(theme.Ocean().LightboxStageBG()).
+			Modal().TabStop(false).FocusRing(false).Cursor(ui.CursorNone).
+			Transition(lightboxLayerTransition())
+	})
 }
 
 // RenderVideoTheater draws player over the whole window while th is active. opts carries the
 // player's identity and callbacks; layout, keyboard and fullscreen fields are set here.
-func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *VideoTheaterState, opts VideoPlayerOptions) {
-	c := ui.Current()
+func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlState, th *VideoTheaterState, opts VideoPlayerOptions) {
 	if th == nil || !th.Active || player == nil || st == nil {
 		return
 	}
 	if th.followWindow() {
-		InvalidateContext(c)
+		c.Invalidate()
 		return
 	}
 	if opts.ID == "" {
 		opts.ID = "video-player"
 	}
-	closeTheater := func() {
-		th.Leave()
-		InvalidateContext(c)
-	}
-	PersistentOverlayShell(opts.ID+"-theater", closeTheater, func(slot *OverlaySlot) {
+	ui.Overlay(c, func() {
 		pal := theme.Ocean()
-		layer := ui.Box().Key(opts.ID+"-theater").
-			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(pal.LightboxStageBG()), lightboxLayerTransition()).
-			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label)
+		layer := ui.Box(c.Key(opts.ID + "-theater")).
+			Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Background(pal.LightboxStageBG()).
+			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label).
+			Transition(lightboxLayerTransition())
 		ApplyUIFontFeatures(layer)
-		layer.OnPointerMove(func(px, py float32) {
+		Probe(layer, opts.ID+"-theater")
+
+		now := c.Now()
+		wake := func() { th.lastActive = now }
+		if th.lastActive.IsZero() {
+			wake()
+		}
+		if px, py, ok := layer.PointerPosition(); ok {
 			if !th.hasPointer || math.Abs(float64(px-th.pointerX)) > 1 || math.Abs(float64(py-th.pointerY)) > 1 {
 				th.pointerX, th.pointerY, th.hasPointer = px, py, true
-				th.lastActive = time.Now()
-				if !st.Scrubbing && !st.VolScrubbing {
-					InvalidateContext(c)
-				}
-			}
-		})
-		layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
-		layer.Children(func() {
-			slot.RenderBody()
-		})
-	}, func(_ *OverlaySlot) {
-		now := c.Now()
-		wake := func() {
-			th.lastActive = time.Now()
-			if !st.Scrubbing && !st.VolScrubbing {
-				InvalidateContext(c)
+				wake()
 			}
 		}
-		if th.lastActive.IsZero() {
-			th.lastActive = now
+		if layer.OverlayShortcut(0, ui.KeyEscape) {
+			th.Leave()
+			c.Invalidate()
+			return
 		}
 
 		chromeHidden := false
@@ -155,11 +147,11 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 			if idle := now.Sub(th.lastActive); idle >= lightboxChromeIdleHide {
 				chromeHidden = true
 			} else {
-				ScheduleInvalidate(lightboxChromeIdleHide - idle + 20*time.Millisecond)
+				c.After(lightboxChromeIdleHide - idle + 20*time.Millisecond)
 			}
 		}
 
-		w, h := WindowSize(c)
+		w, h := c.Size()
 		onInteract := opts.OnInteract
 		opts.StageWidth, opts.StageHeight = w, h
 		opts.InLightbox = true
@@ -167,13 +159,12 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 		opts.CaptureKeys = true
 		opts.HandleKeyboard = true
 		opts.AllowVolumeKeys = true
-		inner := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
-		opts.KeyboardOverlay = &inner
+		opts.KeyboardOverlay = &layer
 		opts.IsFullscreen = true
 		opts.ChromeHidden = chromeHidden
 		opts.OnToggleFullscreen = func() {
 			th.Leave()
-			InvalidateContext(c)
+			c.Invalidate()
 		}
 		opts.OnInteract = func() {
 			wake()
@@ -181,8 +172,8 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 				onInteract()
 			}
 		}
-		inner.Children(func() {
-			RenderVideoPlayer(player, st, opts)
+		layer.Children(func() {
+			RenderVideoPlayer(c, player, st, opts)
 		})
 	})
 }

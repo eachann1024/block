@@ -10,7 +10,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,32 +24,32 @@ func init() {
 
 type monoDropCap struct {
 	blockIdx int
-	capLay   *shapedTextLayout
-	sideLay  *shapedTextLayout
-	tailLay  *shapedTextLayout
+	capLay   *ui.TextLayout
+	sideLay  *ui.TextLayout
+	tailLay  *ui.TextLayout
 	indent   float32
 	tailOffY float32
 }
 
 type monoH2Prefix struct {
-	prefixLay *shapedTextLayout
-	textLay   *shapedTextLayout
+	prefixLay *ui.TextLayout
+	textLay   *ui.TextLayout
 	textOffX  float32
 }
 
 type monoDecoData struct {
-	hdrLeft   *shapedTextLayout
-	hdrRight  *shapedTextLayout
+	hdrLeft   *ui.TextLayout
+	hdrRight  *ui.TextLayout
 	hdrY      float32
 	hdrRuleY  float32
-	dateLay   *shapedTextLayout
+	dateLay   *ui.TextLayout
 	dateY     float32
-	subLay    *shapedTextLayout
+	subLay    *ui.TextLayout
 	subY      float32
 	dropCap   *monoDropCap
 	h2Map     map[int]monoH2Prefix
-	quoteMark *shapedTextLayout
-	fleuron   *shapedTextLayout
+	quoteMark *ui.TextLayout
+	fleuron   *ui.TextLayout
 	fleuronY  float32
 }
 
@@ -70,23 +69,23 @@ func monoScene(sc *exportScene) {
 	if t := strings.TrimSpace(sc.titleText); t != "" {
 		hdrLeftText = t + " · " + noteSuffix
 	}
-	hdrFont := exportFont{Family: fontSerif, Size: 11, LineHeight: 1.2}
-	data.hdrLeft = shapeRichTextWith([]ui.Span{{
-		Text: hdrLeftText,
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(11),
-			s.LetterSpacing(11*0.24),
-			s.TextColor(muted)),
+	hdrFont := ui.Font{Family: fontSerif, Size: 11, LineHeight: 1.2}
+	data.hdrLeft = ui.ShapeRichTextWith([]ui.Span{{
+		Text:          hdrLeftText,
+		Font:          fontSerif,
+		Size:          11,
+		LetterSpacing: 11 * 0.24,
+		Color:         muted,
 	}}, hdrFont, ui.TextShape{Width: sc.contentWidth * 0.72})
 
-	chapFont := exportFont{Family: fontSerif, Size: 13, Italic: true, LineHeight: 1.2}
-	data.hdrRight = shapeRichTextWith([]ui.Span{{
-		Text: "Chapter I",
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(13),
-			s.Italic(true),
-			s.LetterSpacing(13*0.08),
-			s.TextColor(muted)),
+	chapFont := ui.Font{Family: fontSerif, Size: 13, Italic: true, LineHeight: 1.2}
+	data.hdrRight = ui.ShapeRichTextWith([]ui.Span{{
+		Text:          "Chapter I",
+		Font:          fontSerif,
+		Size:          13,
+		Italic:        true,
+		LetterSpacing: 13 * 0.08,
+		Color:         muted,
 	}}, chapFont, ui.TextShape{Width: sc.contentWidth * 0.28})
 
 	data.hdrY = 38
@@ -117,25 +116,25 @@ func monoScene(sc *exportScene) {
 			now = time.Now()
 		}
 		dateStr := theme.Tr(formatChineseUpperDate(now), strings.ToUpper(now.Format("Jan 2, 2006")))
-		df := exportFont{Family: fontSerif, Size: 13, LineHeight: 1.3}
-		data.dateLay = shapeRichTextWith([]ui.Span{{
-			Text: dateStr,
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(13),
-				s.LetterSpacing(13*0.18),
-				s.TextColor(sec)),
+		df := ui.Font{Family: fontSerif, Size: 13, LineHeight: 1.3}
+		data.dateLay = ui.ShapeRichTextWith([]ui.Span{{
+			Text:          dateStr,
+			Font:          fontSerif,
+			Size:          13,
+			LetterSpacing: 13 * 0.18,
+			Color:         sec,
 		}}, df, ui.TextShape{Width: sc.contentWidth - 56})
 		data.dateY = sc.title.textY + sc.title.h + 12
 
 		if sc.ai != nil && strings.TrimSpace(sc.ai.Subtitle) != "" {
 			_, dh := data.dateLay.Size()
-			sf := exportFont{Family: fontSerif, Size: 14, Italic: true, LineHeight: 1.45}
-			data.subLay = shapeRichTextWith([]ui.Span{{
-				Text: strings.TrimSpace(sc.ai.Subtitle),
-				Style: s.Of(s.Font(fontSerif),
-					s.FontSize(14),
-					s.Italic(true),
-					s.TextColor(sec)),
+			sf := ui.Font{Family: fontSerif, Size: 14, Italic: true, LineHeight: 1.45}
+			data.subLay = ui.ShapeRichTextWith([]ui.Span{{
+				Text:   strings.TrimSpace(sc.ai.Subtitle),
+				Font:   fontSerif,
+				Size:   14,
+				Italic: true,
+				Color:  sec,
 			}}, sf, ui.TextShape{Width: sc.contentWidth})
 			_, sh := data.subLay.Size()
 			data.subY = data.dateY + dh + 10
@@ -162,24 +161,24 @@ func monoScene(sc *exportScene) {
 			continue
 		}
 		pref := "§ " + strings.ToUpper(romanOrdinal(b.headOrd))
-		pf := exportFont{Family: fontSerif, Size: 17, Weight: 500, LineHeight: 1.3}
-		pLay := shapeRichTextWith([]ui.Span{{
-			Text: pref,
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(17),
-				s.FontWeight(500),
-				s.TextColor(muted)),
+		pf := ui.Font{Family: fontSerif, Size: 17, Weight: 500, LineHeight: 1.3}
+		pLay := ui.ShapeRichTextWith([]ui.Span{{
+			Text:   pref,
+			Font:   fontSerif,
+			Size:   17,
+			Weight: 500,
+			Color:  muted,
 		}}, pf, ui.TextShape{Width: 90})
 		pw, _ := pLay.Size()
 		offX := pw + 10
 		avail := maxFloat32(b.w-offX, 80)
 
 		sz := sc.pal.HeadSizes[1]
-		hf := exportFont{Family: sc.pal.HeadingFamily, Size: sz, Weight: 600, LineHeight: 1.35}
+		hf := ui.Font{Family: sc.pal.HeadingFamily, Size: sz, Weight: 600, LineHeight: 1.35}
 		hSpans := toUISpansWith(b.rawSpans, sc.pal, sc.legacy, spanStyleOpts{
 			family: sc.pal.HeadingFamily, size: sz, weight: 600, defaultFG: b.textColor,
 		})
-		tLay := shapeRichTextWith(hSpans, hf, ui.TextShape{Width: avail})
+		tLay := ui.ShapeRichTextWith(hSpans, hf, ui.TextShape{Width: avail})
 		_, newH := tLay.Size()
 		if delta := newH - b.h; delta != 0 {
 			b.h = newH
@@ -193,23 +192,23 @@ func monoScene(sc *exportScene) {
 	}
 
 	// 5. Large opening quote mark for BlockQuote.
-	qf := exportFont{Family: fontSerif, Size: 48, LineHeight: 1.0}
-	data.quoteMark = shapeRichTextWith([]ui.Span{{
-		Text: "“",
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(48),
-			s.TextColor(rgbHex(0xc9c4b8))),
+	qf := ui.Font{Family: fontSerif, Size: 48, LineHeight: 1.0}
+	data.quoteMark = ui.ShapeRichTextWith([]ui.Span{{
+		Text:  "“",
+		Font:  fontSerif,
+		Size:  48,
+		Color: rgbHex(0xc9c4b8),
 	}}, qf, ui.TextShape{Width: 48})
 
 	// 6. Footer fleuron "❦" centered above the footer row.
 	if sc.footer.present {
-		ff := exportFont{Family: fontSerif, Size: 16, LineHeight: 1.2}
-		data.fleuron = shapeRichTextWith([]ui.Span{{
-			Text: "❦",
-			Style: s.Of(s.Font(fontSerif),
-				s.FontSize(16),
-				s.TextColor(rgbHex(0x8c877c))),
-		}}, ff, ui.TextShape{Width: sc.footer.w, Align: s.Center})
+		ff := ui.Font{Family: fontSerif, Size: 16, LineHeight: 1.2}
+		data.fleuron = ui.ShapeRichTextWith([]ui.Span{{
+			Text:  "❦",
+			Font:  fontSerif,
+			Size:  16,
+			Color: rgbHex(0x8c877c),
+		}}, ff, ui.TextShape{Width: sc.footer.w, Align: ui.Center})
 		data.fleuronY = sc.footer.y
 		sc.footer.y += 24
 		sc.footer.textY += 24
@@ -217,20 +216,20 @@ func monoScene(sc *exportScene) {
 	}
 }
 
-func buildMonoDropCap(sc *exportScene, idx int, ink s.Color) *monoDropCap {
+func buildMonoDropCap(sc *exportScene, idx int, ink ui.Color) *monoDropCap {
 	b := &sc.blocks[idx]
 	firstRune, restSpans, ok := splitFirstRuneSpans(b.rawSpans)
 	if !ok {
 		return nil
 	}
 	capSize := float32(52)
-	capFont := exportFont{Family: fontSerif, Size: capSize, Weight: 700, LineHeight: 1.0}
-	capLay := shapeRichTextWith([]ui.Span{{
-		Text: string(firstRune),
-		Style: s.Of(s.Font(fontSerif),
-			s.FontSize(capSize),
-			s.FontWeight(700),
-			s.TextColor(ink)),
+	capFont := ui.Font{Family: fontSerif, Size: capSize, Weight: 700, LineHeight: 1.0}
+	capLay := ui.ShapeRichTextWith([]ui.Span{{
+		Text:   string(firstRune),
+		Font:   fontSerif,
+		Size:   capSize,
+		Weight: 700,
+		Color:  ink,
 	}}, capFont, ui.TextShape{Width: 120})
 	dcW, dcH := capLay.Size()
 	if dcW <= 0 || dcH <= 0 {
@@ -242,7 +241,7 @@ func buildMonoDropCap(sc *exportScene, idx int, ink s.Color) *monoDropCap {
 		return nil
 	}
 
-	bodyFont := exportFont{Family: sc.pal.BodyFamily, Size: sc.pal.BodySize, LineHeight: sc.pal.Leading}
+	bodyFont := ui.Font{Family: sc.pal.BodyFamily, Size: sc.pal.BodySize, LineHeight: sc.pal.Leading}
 	restUI := toUISpansWith(restSpans, sc.pal, sc.legacy, spanStyleOpts{
 		family: sc.pal.BodyFamily, size: sc.pal.BodySize, defaultFG: b.textColor,
 	})
@@ -254,7 +253,7 @@ func buildMonoDropCap(sc *exportScene, idx int, ink s.Color) *monoDropCap {
 		return &monoDropCap{blockIdx: idx, capLay: capLay, indent: indent}
 	}
 
-	probe := shapeRichTextWith(restUI, bodyFont, ui.TextShape{Width: sideW})
+	probe := ui.ShapeRichTextWith(restUI, bodyFont, ui.TextShape{Width: sideW})
 	lines := probe.Lines()
 	if len(lines) == 0 {
 		return nil
@@ -295,14 +294,14 @@ func buildMonoDropCap(sc *exportScene, idx int, ink s.Color) *monoDropCap {
 		family: sc.pal.BodyFamily, size: sc.pal.BodySize, defaultFG: b.textColor,
 	})
 
-	sideLay := shapeRichTextWith(sideUI, bodyFont, ui.TextShape{Width: sideW})
+	sideLay := ui.ShapeRichTextWith(sideUI, bodyFont, ui.TextShape{Width: sideW})
 	_, sideH := sideLay.Size()
 	tailOffY := maxFloat32(sideH, dcH+2)
 
-	var tailLay *shapedTextLayout
+	var tailLay *ui.TextLayout
 	var tailH float32
 	if len(tailUI) > 0 {
-		tailLay = shapeRichTextWith(tailUI, bodyFont, ui.TextShape{Width: b.w})
+		tailLay = ui.ShapeRichTextWith(tailUI, bodyFont, ui.TextShape{Width: b.w})
 		_, tailH = tailLay.Size()
 	}
 	newH := tailOffY + tailH
@@ -328,11 +327,11 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	// Running header
 	if inBand(data.hdrY, data.hdrRuleY+4, from, to, 12) {
 		if data.hdrLeft != nil {
-			paintTextLayout(p, data.hdrLeft, sc.marginLeft, data.hdrY, rgbHex(0x9a968c))
+			p.TextLayout(data.hdrLeft, sc.marginLeft, data.hdrY, rgbHex(0x9a968c))
 		}
 		if data.hdrRight != nil {
 			rw, _ := data.hdrRight.Size()
-			paintTextLayout(p, data.hdrRight, sc.marginLeft+sc.contentWidth-rw, data.hdrY-1, rgbHex(0x9a968c))
+			p.TextLayout(data.hdrRight, sc.marginLeft+sc.contentWidth-rw, data.hdrY-1, rgbHex(0x9a968c))
 		}
 		p.Line(sc.marginLeft, data.hdrRuleY, sc.marginLeft+sc.contentWidth, data.hdrRuleY, 0.6, rgbHex(0xd9d5cc))
 	}
@@ -341,13 +340,13 @@ func monoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		_, dh := data.dateLay.Size()
 		midY := data.dateY + dh*0.5
 		p.Line(sc.marginLeft, midY, sc.marginLeft+40, midY, 0.8, rgbHex(0x111111))
-		paintTextLayout(p, data.dateLay, sc.marginLeft+54, data.dateY, rgbHex(0x7a776f))
+		p.TextLayout(data.dateLay, sc.marginLeft+54, data.dateY, rgbHex(0x7a776f))
 	}
 	// Optional AI italic subtitle below date line
 	if data.subLay != nil {
 		_, sh := data.subLay.Size()
 		if inBand(data.subY, data.subY+sh, from, to, 12) {
-			paintTextLayout(p, data.subLay, sc.marginLeft, data.subY, rgbHex(0x7a776f))
+			p.TextLayout(data.subLay, sc.marginLeft, data.subY, rgbHex(0x7a776f))
 		}
 	}
 }
@@ -363,26 +362,26 @@ func monoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 	// Drop cap paragraph
 	if data.dropCap != nil && idx == data.dropCap.blockIdx {
 		dc := data.dropCap
-		paintTextLayout(p, dc.capLay, b.x, b.y+4, rgbHex(0x111111))
+		p.TextLayout(dc.capLay, b.x, b.y+4, rgbHex(0x111111))
 		if dc.sideLay != nil {
-			paintTextLayout(p, dc.sideLay, b.x+dc.indent, b.y, b.textColor)
+			p.TextLayout(dc.sideLay, b.x+dc.indent, b.y, b.textColor)
 		}
 		if dc.tailLay != nil {
-			paintTextLayout(p, dc.tailLay, b.x, b.y+dc.tailOffY, b.textColor)
+			p.TextLayout(dc.tailLay, b.x, b.y+dc.tailOffY, b.textColor)
 		}
 		return true
 	}
 
 	// H2 Roman numeral prefix
 	if h2, ok := data.h2Map[idx]; ok {
-		paintTextLayout(p, h2.prefixLay, b.x, b.textY+4, rgbHex(0x9a968c))
-		paintTextLayout(p, h2.textLay, b.textX+h2.textOffX, b.textY, b.textColor)
+		p.TextLayout(h2.prefixLay, b.x, b.textY+4, rgbHex(0x9a968c))
+		p.TextLayout(h2.textLay, b.textX+h2.textOffX, b.textY, b.textColor)
 		return true
 	}
 
 	// Quote large muted opening quotation mark
 	if b.kind == model.BlockQuote && data.quoteMark != nil {
-		paintTextLayout(p, data.quoteMark, b.x-4, b.y-14, rgbHex(0xc9c4b8))
+		p.TextLayout(data.quoteMark, b.x-4, b.y-14, rgbHex(0xc9c4b8))
 		return false
 	}
 
@@ -395,7 +394,7 @@ func monoOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		return
 	}
 	if data.fleuron != nil && inBand(data.fleuronY, data.fleuronY+22, from, to, 8) {
-		paintTextLayout(p, data.fleuron, sc.footer.x, data.fleuronY, rgbHex(0x8c877c))
+		p.TextLayout(data.fleuron, sc.footer.x, data.fleuronY, rgbHex(0x8c877c))
 	}
 }
 

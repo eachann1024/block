@@ -5,15 +5,14 @@ import (
 	"strings"
 
 	"block/internal/model"
-	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
 	minimalTopPad     float32 = 14
 	minimalBottomPad  float32 = 20
-	minimalLeftInset  float32 = 22
-	minimalRightInset float32 = 22
+	minimalLeftInset  float32 = 20
+	minimalRightInset float32 = 20
 )
 
 // SetMinimal enables or disables Quick Note compact editor mode:
@@ -37,13 +36,12 @@ func (s *Session) SetMinCanvasHeight(h float32) {
 
 // CanScrollVertically reports whether the document body overflows the scroll viewport.
 func (s *Session) CanScrollVertically() bool {
-	return s.bodyScrollState().MaxY() > 1
+	return s.bodyScroll.MaxY > 1
 }
 
 // VerticalScrollBounds returns the current vertical scroll offset and maximum scroll offset.
 func (s *Session) VerticalScrollBounds() (y, maxY float32) {
-	bs := s.bodyScrollState()
-	return bs.Y(), bs.MaxY()
+	return s.bodyScroll.Y, s.bodyScroll.MaxY
 }
 
 // HasScrollablePopupOpen reports whether an editor popup menu with internal scrolling is open.
@@ -81,21 +79,12 @@ func (s *Session) DismissTransientOverlay() bool {
 		return true
 	}
 	if s.hasNonEmptySelection() {
-		_, b := s.orderedSelection()
-		s.clearRichInputSelections()
-		s.mouseMode = mouseSelNone
-		s.mouseOriginBlock = -1
-		s.mouseDragged = false
-		s.selAnchor = b
-		s.selHead = b
-		s.focusedBlock = b.Block
-		s.syncCollapsedTableCellFocus(b)
+		s.selAnchor = s.selHead
+		s.focusedBlock = s.selHead.Block
+		s.syncCollapsedTableCellFocus(s.selHead)
 		s.multiSelFocusPending = s.needsDetachedSelectionFocus()
 		s.focusPending = !s.multiSelFocusPending
 		s.selSyncPending = !s.multiSelFocusPending
-		return true
-	}
-	if s.clearRichInputSelections() {
 		return true
 	}
 	return false
@@ -337,7 +326,7 @@ func (s *Session) handleBlockAndFormatShortcut(mods ui.Modifiers, key ui.Key) bo
 	return false
 }
 
-func (s *Session) handleGlobalBlockShortcuts() {
+func (s *Session) handleGlobalBlockShortcuts(c *ui.Context) {
 	if s.readOnly || s.inlineAI != nil || s.findOpen || s.toolbarPop != "" || s.editingAnnotID != "" || s.hasMenuPopupOpen() {
 		return
 	}
@@ -378,11 +367,10 @@ func (s *Session) handleGlobalBlockShortcuts() {
 		if (combo.key == ui.KeyUp || combo.key == ui.KeyDown || combo.key == ui.KeyD) && s.hasBlockingOverlay() {
 			continue
 		}
-		mods, key := combo.mods, combo.key
-		ui.Shortcut(mods, key, func() {
-			s.handleBlockAndFormatShortcut(mods, key)
-			appUi.Invalidate()
-		})
+		if c.Shortcut(combo.mods, combo.key) {
+			s.handleBlockAndFormatShortcut(combo.mods, combo.key)
+			return
+		}
 	}
 }
 

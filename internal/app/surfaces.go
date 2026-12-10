@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"block/internal/files"
@@ -19,7 +20,6 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	blockui "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -249,7 +249,7 @@ func (s *TabSurface) reparseSVG() {
 	s.SVGParsed = true
 	s.SVGText = text
 	onRedraw := s.OnRedraw
-	if len(text) > svgAsyncParseThreshold && onRedraw != nil {
+	if len(text) > svgAsyncParseThreshold && onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
 		s.svgMu.Unlock()
 		go func(raw string, myGen uint64) {
 			parsed, err := ui.ParseSVG([]byte(raw))
@@ -308,7 +308,7 @@ func (s *TabSurface) ensureImageLoaded() {
 		}
 		return decoded, ""
 	}
-	if onRedraw != nil {
+	if onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
 		s.ImgLoading = true
 		s.imgMu.Unlock()
 		go func() {
@@ -468,12 +468,11 @@ const (
 // previewStageSize returns the preview stage's own size from the previous frame:
 // the pane between the sidebar and any side panels, not the whole window. Before
 // the first layout it falls back to the window size.
-func previewStageSize(stage ui.Element) (float32, float32) {
-	c := ui.Current()
+func previewStageSize(c *ui.Context, stage ui.Element) (float32, float32) {
 	if b := stage.LayoutBounds(); b.W > 0 && b.H > 0 {
 		return b.W, b.H
 	}
-	return blockui.WindowSize(c)
+	return c.Size()
 }
 
 // fitPreviewScale returns the scale that fits an iw×ih preview inside a stage of
@@ -606,7 +605,7 @@ func (s *TabSurface) SourceStatusLabel() string {
 // Render draws the non-Markdown file surface inside the main workspace column.
 // Preview top clearance belongs to the scroll contents when the titlebar overlays it.
 func (s *TabSurface) Render(
-
+	c *ui.Context,
 	previewTop float32,
 	onReveal func(path string),
 	onOpenExternal func(path string),
@@ -619,36 +618,34 @@ func (s *TabSurface) Render(
 	}
 	switch {
 	case s.Kind == model.OpenKindBlocked:
-		blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
-			icons.Mascot(icons.MascotReadError, theme.EmptyMascotSize)
-			blockui.EmptyHeading(filepath.Base(s.Path))
+		c.Key("blocked-file-view")
+		box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
+			icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
+			blockui.EmptyHeading(c, filepath.Base(s.Path))
 			reason := s.BlockedReason
 			if reason == "" {
 				reason = theme.Tr("此文件为二进制或超出编辑器大小限制，无法作为文本打开。", "This file is binary or exceeds the editor size limit.")
 			}
-			lead := blockui.EmptyLead(reason).Style(style.MaxWidth(theme.EmptyActionWidth))
-			actions := ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Wrap(true), style.Margin(theme.Space20, 0, 0, 0))
+			lead := blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth)
+			actions := ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0)
 			if glassShell {
-				lead.Style(style.MinWidth(0), style.Wrap(true))
-				blockui.GroupCardSurface(actions).Style(style.Padding(theme.Space8))
+				lead.MinWidth(0).Wrap()
+				blockui.GroupCardSurface(actions).Padding(theme.Space8)
 			}
 			actions.Children(func() {
 				icRev := icons.FolderReveal
-				revBtn := blockui.ActionButton("blocked-reveal", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
-				revBtn.OnClick(func() {
-					if onReveal != nil {
-						onReveal(s.Path)
-					}
-				})
+				revBtn := blockui.ActionButton(c, "blocked-reveal", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
+				if revBtn.Clicked() && onReveal != nil {
+					onReveal(s.Path)
+				}
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton("blocked-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonSecondary, false)
-				openBtn.OnClick(func() {
-					if onOpenExternal != nil {
-						onOpenExternal(s.Path)
-					}
-				})
+				openBtn := blockui.ActionButton(c, "blocked-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonSecondary, false)
+				if openBtn.Clicked() && onOpenExternal != nil {
+					onOpenExternal(s.Path)
+				}
 			})
-		}).Key("blocked-file-view")
+		})
+		blockui.Probe(box, "blocked-file-view")
 
 	case s.IsSVG:
 		if !s.SVGShowSource || !s.HasSource {
@@ -656,15 +653,17 @@ func (s *TabSurface) Render(
 				_ = s.saveSource()
 			}
 			s.reparseSVG()
-			stage := blockui.ScrollBoth(blockui.PersistScroll("svg-preview-stage")).Key("svg-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
+			c.Key("svg-preview-stage")
+			stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
+			blockui.Probe(stage, "svg-preview-stage")
 			stage.Children(func() {
-				vpW, vpH := previewStageSize(stage)
-				ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
-					card := ui.Column().Style(style.Padding(theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space10))
+				vpW, vpH := previewStageSize(c, stage)
+				ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+					card := ui.Column(c).Padding(theme.Space24).Center().Gap(theme.Space10)
 					if glassShell {
 						blockui.GroupCardSurface(card)
 					} else {
-						blockui.Elevate(card.Style(style.Radius(theme.RadiusXL), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Hairline)), theme.ElevationDialog)
+						blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
 					}
 					card.Children(func() {
 						s.svgMu.Lock()
@@ -684,36 +683,38 @@ func (s *TabSurface) Render(
 								s.FitScale = scale
 								drawW, drawH = iw*scale, ih*scale
 							}
-							ui.Image(svgSrc).Style(style.Width(max(drawW, 4)), style.Height(max(drawH, 4)))
+							ui.Image(c, svgSrc).Size(max(drawW, 4), max(drawH, 4))
 						} else {
-							icons.Duo(icons.FileSvg, 42, true)
-							ui.Text(theme.Tr("SVG 预览不可用，可切换到源码编辑", "SVG preview unavailable — switch to Source")).
-								Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							icons.Duo(c, icons.FileSvg, 42, true)
+							ui.Text(c, theme.Tr("SVG 预览不可用，可切换到源码编辑", "SVG preview unavailable — switch to Source")).
+								FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						}
 					})
 				})
 			})
 			return
 		}
-		s.renderSourceEditor()
+		s.renderSourceEditor(c)
 
 	case s.IsVideo:
-		s.renderVideoPreview(onOpenExternal)
+		s.renderVideoPreview(c, onOpenExternal)
 
 	case s.IsPDF:
-		s.renderPDFPreview(previewTop, onReveal, onOpenExternal)
+		s.renderPDFPreview(c, previewTop, onReveal, onOpenExternal)
 
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
-		stage := blockui.ScrollBoth(blockui.PersistScroll("image-preview-stage")).Key("image-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
+		c.Key("image-preview-stage")
+		stage := blockui.ScrollBoth(c).Fill().Background(previewBG)
+		blockui.Probe(stage, "image-preview-stage")
 		stage.Children(func() {
-			vpW, vpH := previewStageSize(stage)
-			ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
-				card := ui.Column().Style(style.Padding(theme.Space16), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space10))
+			vpW, vpH := previewStageSize(c, stage)
+			ui.Column(c).MinWidth(vpW).MinHeight(vpH).Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24).Center().Gap(theme.Space12).Children(func() {
+				card := ui.Column(c).Padding(theme.Space16).Center().Gap(theme.Space10)
 				if glassShell {
 					blockui.GroupCardSurface(card)
 				} else {
-					blockui.Elevate(card.Style(style.Radius(theme.RadiusXL), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Hairline)), theme.ElevationDialog)
+					blockui.Elevate(card.Radius(theme.RadiusXL).Background(pal.Paper).Border(1, pal.Hairline), theme.ElevationDialog)
 				}
 				card.Children(func() {
 					s.imgMu.Lock()
@@ -734,25 +735,21 @@ func (s *TabSurface) Render(
 							s.FitScale = scale
 							drawW, drawH = iw*scale, ih*scale
 						}
-						img := imgSrc
-						ui.Image(func() ui.ImageSource { return img }).Style(style.Width(max(drawW, 4)), style.Height(max(drawH, 4)))
+						ui.Image(c, imgSrc).Size(max(drawW, 4), max(drawH, 4))
 						captionW := max(drawW, previewCaptionMinW)
-						// TODO(mygo 1.0): .Width(captionW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Row().Style(style.Width(captionW), style.Height(20), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
-							// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(filepath.Base(s.Path)).
-								Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
-							ui.Row().Style(style.NoShrink(true), style.Align(style.Center)).Children(func() {
-								blockui.MetaBadge(fmt.Sprintf("%d×%d", int(iw), int(ih)))
+						ui.Row(c).Width(captionW).Height(20).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+							ui.Text(c, filepath.Base(s.Path)).
+								FontSize(theme.FontBody).TextColor(pal.TextSecondary).
+								Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+							ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+								blockui.MetaBadge(c, fmt.Sprintf("%d×%d", int(iw), int(ih)))
 							})
 						})
 					} else {
-						icons.Duo(icons.Image, 48, true)
-						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						ui.Text(filepath.Base(s.Path)).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))
+						icons.Duo(c, icons.Image, 48, true)
+						ui.Text(c, filepath.Base(s.Path)).FontSize(theme.FontTitle).FontWeight(theme.WeightControl).TextColor(pal.Text)
 						if imgErr != "" {
-							// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Text(imgErr).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Text(c, imgErr).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						}
 					}
 				})
@@ -760,7 +757,7 @@ func (s *TabSurface) Render(
 		})
 
 	default: // OpenKindSource (HTML, JSON, code, plain text)
-		s.renderSourceEditor()
+		s.renderSourceEditor(c)
 	}
 }
 
@@ -774,7 +771,6 @@ func formatSnapshotTime(ts int64, format string) string {
 	return tm.Local().Format(format)
 }
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // PageHistoryView manages the full-window Page History stage (`app_history_view.rs` 1:1).
 type PageHistoryView struct {
 	Open             bool
@@ -796,8 +792,8 @@ type PageHistoryView struct {
 	hasStat         bool
 	cleanCachedText string
 	cleanCachedDoc  *model.Doc
-	previewScroll   *ui.ScrollState
-	timelineScroll  *ui.ScrollState
+	previewScroll   ui.ScrollState
+	timelineScroll  ui.ScrollState
 	revealSelected  bool
 	diffHeights     []float32
 	diffPrefix      []float32
@@ -849,8 +845,8 @@ func (h *PageHistoryView) OpenForNote(
 	h.DiffLines = nil
 	h.cleanCachedText = ""
 	h.cleanCachedDoc = nil
-	h.previewScroll = ui.NewScrollState()
-	h.timelineScroll = ui.NewScrollState()
+	h.previewScroll = ui.ScrollState{}
+	h.timelineScroll = ui.ScrollState{}
 	h.revealSelected = false
 	h.diffHeights = nil
 	h.diffPrefix = nil
@@ -870,7 +866,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 		return true
 	}
 	now := time.Now()
-	if !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
+	if !testing.Testing() && !blockui.IsProbeEnabled() && !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
 		return h.ExternalConflict
 	}
 	h.lastStatCheck = now
@@ -962,17 +958,16 @@ func (h *PageHistoryView) selectedTimestamp() string {
 
 // Render renders the full-window Page History stage (40px titlebar + split diff/clean preview + timeline + confirm dialog).
 func (h *PageHistoryView) Render(
-
+	c *ui.Context,
 	onBack func(),
 	onSelect func(id string),
 	onNavigate func(delta int),
 	onRetry func(),
 	onConfirmRestore func(snapID, content string),
 ) {
-	c := ui.Current()
 	pal := theme.Ocean()
-	tb := blockui.TitleBar()
-	vpW, _ := blockui.WindowSize(c)
+	tb := blockui.TitleBar(c)
+	vpW, _ := c.Size()
 	if vpW <= 0 {
 		vpW = 1100
 	}
@@ -986,86 +981,81 @@ func (h *PageHistoryView) Render(
 		trailingPad = tb.Right + 8
 	}
 
-	root := ui.Column().Key("history-view").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper))
-	ui.Shortcut(0, ui.KeyEscape, func() {
+	c.Key("history-view")
+	root := ui.Column(c).Fill().Background(pal.Paper)
+	blockui.Probe(root, "history-view")
+	if root.Shortcut(0, ui.KeyEscape) {
 		if h.ConfirmOpen {
 			h.ConfirmOpen = false
-			blockui.Invalidate()
 		} else if onBack != nil {
 			onBack()
 		}
-	})
-	ui.Shortcut(0, ui.KeyUp, func() {
-		if onNavigate != nil {
-			onNavigate(-1)
-		}
-	})
-	ui.Shortcut(0, ui.KeyDown, func() {
-		if onNavigate != nil {
-			onNavigate(1)
-		}
-	})
+	}
+	if root.Shortcut(0, ui.KeyUp) && onNavigate != nil {
+		onNavigate(-1)
+	}
+	if root.Shortcut(0, ui.KeyDown) && onNavigate != nil {
+		onNavigate(1)
+	}
 
 	root.Children(func() {
 		// 1. Dedicated 40px Page History Titlebar.
 		glassShell := theme.GlassShellEnabled()
-		bar := ui.Row().Style(style.Width(style.Fill), style.Height(TitlebarHeight), style.NoShrink(true), style.Align(style.Center))
+		bar := ui.Row(c).FillWidth().Height(TitlebarHeight).Shrink(0).AlignItems(ui.Center)
 		if !glassShell {
-			bar.Style(style.Background(pal.Shell), style.BorderWidth(0, 0, 1, 0), style.BorderColor(pal.SidebarBorder))
+			bar.Background(pal.Shell).BorderWidth(0, 0, 1, 0).BorderColor(pal.SidebarBorder)
 		}
 		bar.Children(func() {
-			left := ui.Row().Style(style.Height(style.Fill), style.NoShrink(true), style.Padding(0, 12, 0, leftLead), style.Align(style.Center), style.Gap(8)).DragWindow()
+			left := ui.Row(c).FillHeight().Shrink(0).Padding(0, 12, 0, leftLead).AlignItems(ui.Center).Gap(8).DragWindow()
 			if !glassShell {
-				left.Style(style.BorderWidth(0, 1, 0, 0), style.BorderColor(pal.SidebarBorder))
+				left.BorderWidth(0, 1, 0, 0).BorderColor(pal.SidebarBorder)
 			}
 			left.Children(func() {
-				backBtn := blockui.IconButton(icons.ArrowLeft, blockui.IconButtonOptions{
+				backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
 					ID:      "history-back",
 					Tooltip: theme.Tr("返回", "Back"),
 				})
-				backBtn.OnClick(func() {
-					if onBack != nil {
-						onBack()
-					}
-				})
+				if backBtn.Clicked() && onBack != nil {
+					onBack()
+				}
 			})
 
-			center := ui.Row().Style(style.Grow(1), style.MinWidth(16), style.Height(style.Fill), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10), style.Overflow(style.Clip)).DragWindow()
+			center := ui.Row(c).Grow(1).MinWidth(16).FillHeight().PaddingX(12).AlignItems(ui.Center).
+				Justify(ui.SpaceBetween).Gap(10).Clip().DragWindow()
+			blockui.Probe(center, "history-titlebar-drag")
 			center.Children(func() {
 				noteName := noteDisplayTitle(h.NotePath, false)
-				pill := ui.Row().Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space10, 0, theme.Space10), style.MaxWidth(360), style.Shrink(1), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space8), style.Radius(theme.RadiusMD), style.Background(pal.Selected), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+				pill := ui.Row(c).Height(theme.HeightCompact).PaddingX(theme.Space10).MaxWidth(360).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).
+					Radius(theme.RadiusMD).Background(pal.Selected).Border(1, pal.Hairline)
 				pill.Children(func() {
-					ui.Text(noteName).
-						Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-					ui.Row().Style(style.NoShrink(true), style.Align(style.Center)).Children(func() {
-						blockui.MetaBadge(theme.Tr("历史", "History"))
+					ui.Text(c, noteName).
+						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Row(c).Shrink(0).AlignItems(ui.Center).Children(func() {
+						blockui.MetaBadge(c, theme.Tr("历史", "History"))
 					})
 				})
 				ts := h.selectedTimestamp()
 				if ts != "" && !narrowHist {
-					ui.Text(ts).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.Shrink(2), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).Shrink(2).MinWidth(0).SingleLine().Ellipsis("…")
 				}
 			})
 
-			right := ui.Row().Style(style.Height(style.Fill), style.NoShrink(true), style.Padding(0, trailingPad, 0, 0), style.Align(style.Center), style.Gap(8))
+			right := ui.Row(c).FillHeight().Shrink(0).Padding(0, trailingPad, 0, 0).AlignItems(ui.Center).Gap(8)
 			right.Children(func() {
 				modeIdx := 0
 				if h.Mode == "clean" {
 					modeIdx = 1
 				}
-				blockui.SegmentedControlWithOptions("history-mode-seg", &modeIdx, []blockui.SegmentOption{
+				if blockui.SegmentedControl(c, "history-mode-seg", &modeIdx, []blockui.SegmentOption{
 					{ID: "history-mode-diff", Label: theme.Tr("差异对比", "Diff")},
 					{ID: "history-mode-clean", Label: theme.Tr("阅读视图", "Clean")},
-				}, blockui.SegmentedControlOptions{
-					OnChange: func(next int) {
-						if next == 1 {
-							h.Mode = "clean"
-						} else {
-							h.Mode = "diff"
-						}
-						blockui.Invalidate()
-					},
-				})
+				}) {
+					if modeIdx == 1 {
+						h.Mode = "clean"
+					} else {
+						h.Mode = "diff"
+					}
+				}
 
 				canRestore := h.SelectedID != "" && !h.IsReadOnly && !h.ExternalConflict && h.ErrorMsg == "" && h.SelectedText != h.CurrentText
 				restoreHint := theme.Tr("恢复此版本", "Restore this version")
@@ -1079,6 +1069,7 @@ func (h *PageHistoryView) Render(
 				}
 				histIc := icons.History
 				resBtn := blockui.ActionButton(
+					c,
 					"history-restore",
 					theme.Tr("恢复此版本", "Restore Version"),
 					&histIc,
@@ -1086,61 +1077,34 @@ func (h *PageHistoryView) Render(
 					!canRestore || h.ConfirmOpen,
 				)
 				if restoreHint != "" {
-					blockui.Tooltip(resBtn, restoreHint)
+					blockui.Tooltip(c, resBtn, restoreHint)
 				}
-				resBtn.OnClick(func() {
-					if canRestore {
-						h.ConfirmOpen = true
-						blockui.Invalidate()
-					}
-				})
+				if resBtn.Clicked() && canRestore {
+					h.ConfirmOpen = true
+				}
 			})
 		})
 
 		// 2. Split body: Left preview + Right 268px timeline sidebar.
-		if !h.ExternalConflict {
-			pollDelay := 1500 * time.Millisecond
-			var cancel func()
-			var arm func(delay time.Duration)
-			stopped := false
-			arm = func(delay time.Duration) {
-				cancel = c.After(delay, func() {
-					if stopped || !h.Open {
-						return
-					}
-					if h.CheckExternalConflict() {
-						blockui.InvalidateNow(c)
-						return
-					}
-					arm(pollDelay)
-				})
-			}
-			arm(200 * time.Millisecond)
-			ui.OnCleanup(func() {
-				stopped = true
-				if cancel != nil {
-					cancel()
-				}
-			})
-		}
-		ui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
-			leftWrap := ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(pal.Paper))
+		h.CheckExternalConflict()
+		ui.Row(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			leftWrap := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Background(pal.Paper)
 			leftWrap.Children(func() {
 				if h.ExternalConflict {
 					bannerMarginX := float32(28)
 					if narrowHist {
 						bannerMarginX = 16
 					}
-					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(12, bannerMarginX, 0, bannerMarginX), style.Padding(10, 12, 10, 14), style.Radius(theme.RadiusMD), style.Background(pal.Shell), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
-						ui.Text(theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")).
-							Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0))
+					ui.Row(c).FillWidth().MinWidth(0).Margin(12, bannerMarginX, 0, bannerMarginX).Padding(10, 12, 10, 14).
+						Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline).
+						AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Children(func() {
+						ui.Text(c, theme.Tr("页面已更新，请重新对比。", "Page has been updated externally; please re-diff.")).
+							FontSize(theme.FontBody).TextColor(pal.TextSecondary).Grow(1).MinWidth(0)
 						refIc := icons.Refresh
-						reBtn := blockui.ActionButton("history-error-action", theme.Tr("重新对比", "Re-diff"), &refIc, blockui.ButtonSecondary, false)
-						reBtn.OnClick(func() {
-							if onRetry != nil {
-								onRetry()
-							}
-						})
+						reBtn := blockui.ActionButton(c, "history-error-action", theme.Tr("重新对比", "Re-diff"), &refIc, blockui.ButtonSecondary, false)
+						if reBtn.Clicked() && onRetry != nil {
+							onRetry()
+						}
 					})
 				}
 
@@ -1148,33 +1112,30 @@ func (h *PageHistoryView) Render(
 				if narrowHist {
 					previewPadX = 20
 				}
-				if h.previewScroll == nil {
-					h.previewScroll = ui.NewScrollState()
-				}
-				previewCol := blockui.Scroll(h.previewScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(28, previewPadX, 40, previewPadX), style.Background(pal.Paper))
+				previewCol := blockui.Scroll(c, &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
+				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()
 				edFont := theme.ResolvedEditorFont()
 				previewCol.Children(func() {
-					inner := ui.Column().Key("history-stage:"+h.Mode+":"+h.SelectedID).Style(style.Width(style.Fill), style.MaxWidth(672), style.Gap(8), style.Margin(0, 0, 0, 0), blockui.SurfaceStageTransition())
+					c.Key("history-stage:" + h.Mode + ":" + h.SelectedID)
+					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(8).MarginX(0).Transition(blockui.SurfaceStageTransition())
 					inner.Children(func() {
 						if len(h.Entries) == 0 {
-							ui.Column().Style(style.Width(style.Fill), style.Padding(48, 0, 48, 0), style.Align(style.Center), style.Justify(style.Center), style.Gap(10)).Children(func() {
-								icons.Duo(icons.History, 36, true)
-								ui.Text(theme.Tr("当前笔记还没有历史版本快照（保存修改后自动生成）", "No history snapshots recorded for this note yet.")).
-									Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
+							ui.Column(c).FillWidth().PaddingY(48).Center().Gap(10).Children(func() {
+								icons.Duo(c, icons.History, 36, true)
+								ui.Text(c, theme.Tr("当前笔记还没有历史版本快照（保存修改后自动生成）", "No history snapshots recorded for this note yet.")).
+									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 							})
 							return
 						}
 						if h.ErrorMsg != "" {
-							ui.Column().Style(style.Width(style.Fill), style.Padding(16), style.Radius(theme.RadiusMD), style.Background(pal.DangerSurface), style.Gap(8)).Children(func() {
-								ui.Text(h.ErrorMsg).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Danger))
-								retryBtn := blockui.BtnRetry("history-retry", blockui.PresetOptions{})
-								retryBtn.OnClick(func() {
-									if onRetry != nil {
-										onRetry()
-									}
-								})
+							ui.Column(c).FillWidth().Padding(16).Radius(theme.RadiusMD).Background(pal.DangerSurface).Gap(8).Children(func() {
+								ui.Text(c, h.ErrorMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
+								retryBtn := blockui.BtnRetry(c, "history-retry", blockui.PresetOptions{})
+								if retryBtn.Clicked() && onRetry != nil {
+									onRetry()
+								}
 							})
 							return
 						}
@@ -1183,7 +1144,7 @@ func (h *PageHistoryView) Render(
 								h.cleanCachedText = h.SelectedText
 								h.cleanCachedDoc = markdown.ParseMarkdown(h.SelectedText)
 							}
-							renderHistoryCleanDoc(h.cleanCachedDoc, edFont, codeFont)
+							renderHistoryCleanDoc(c, h.cleanCachedDoc, edFont, codeFont)
 							return
 						}
 						const estDiffRowPitch float32 = 34
@@ -1200,69 +1161,61 @@ func (h *PageHistoryView) Render(
 								h.diffPrefix[i+1] = h.diffPrefix[i] + estDiffRowPitch
 							}
 						}
-						renderDiffSlice := func(firstIdx, lastIdx int) {
-							if firstIdx > 0 {
-								ui.Box().Key("hist-diff-top").Style(style.Width(style.Fill), style.Height(max(h.diffPrefix[firstIdx]-diffRowGap, 0)))
+						firstIdx, lastIdx := 0, nDiff
+						if nDiff > 160 && !blockui.IsProbeEnabled() {
+							vpH := previewBounds.H
+							if vpH <= 0 {
+								vpH = 900
 							}
-							heightChanged := false
-							for ix := firstIdx; ix < lastIdx; ix++ {
-								dl := h.DiffLines[ix]
-								prefix := "  "
-								bg := style.Transparent
-								fg := pal.Text
-								switch dl.Kind {
-								case model.DiffInsert:
-									prefix = "+ "
-									bg = pal.DiffAddBG
-									fg = pal.DiffAddFG
-								case model.DiffDelete:
-									prefix = "- "
-									bg = pal.DiffDelBG
-									fg = pal.DiffDelFG
-								}
-								row := ui.Row().Key(fmt.Sprintf("hist-diff-%d", ix)).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(3, 10, 3, 10), style.Radius(theme.RadiusXS), style.Background(bg))
-								row.Children(func() {
-									ui.Text(prefix+dl.Text).Style(style.Font(codeFont), style.FontSize(theme.FontBody), style.LineHeight(1.5), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
-								})
-								if rb := row.Bounds(); rb.H > 0 {
-									measured := rb.H + diffRowGap
-									if math.Abs(float64(measured-h.diffHeights[ix])) > 0.5 {
-										h.diffHeights[ix] = measured
-										heightChanged = true
-									}
-								}
-							}
-							if heightChanged {
-								for i := firstIdx; i < nDiff; i++ {
-									h.diffPrefix[i+1] = h.diffPrefix[i] + h.diffHeights[i]
-								}
-							}
-							if lastIdx < nDiff {
-								botH := h.diffPrefix[nDiff] - h.diffPrefix[lastIdx]
-								ui.Box().Key("hist-diff-bot").Style(style.Width(style.Fill), style.Height(max(botH-diffRowGap, 0)))
+							scrollY := max(h.previewScroll.Y, 0)
+							topTarget := max(scrollY-400, 0)
+							botTarget := scrollY + vpH + 400
+							firstIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i+1] > topTarget })
+							lastIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i] >= botTarget })
+							if lastIdx <= firstIdx {
+								lastIdx = min(firstIdx+1, nDiff)
 							}
 						}
-						if nDiff > 160 {
-							type diffWin struct{ first, last int }
-							ui.DynamicOn(func() diffWin {
-								vpH := previewBounds.H
-								if vpH <= 0 {
-									vpH = 900
-								}
-								scrollY := max(h.previewScroll.Y(), 0)
-								topTarget := max(scrollY-400, 0)
-								botTarget := scrollY + vpH + 400
-								firstIdx := sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i+1] > topTarget })
-								lastIdx := sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i] >= botTarget })
-								if lastIdx <= firstIdx {
-									lastIdx = min(firstIdx+1, nDiff)
-								}
-								return diffWin{first: firstIdx, last: lastIdx}
-							}, func(w diffWin) {
-								renderDiffSlice(w.first, w.last)
+						if firstIdx > 0 {
+							ui.Box(c.Key("hist-diff-top")).FillWidth().Height(max(h.diffPrefix[firstIdx]-diffRowGap, 0))
+						}
+						heightChanged := false
+						for ix := firstIdx; ix < lastIdx; ix++ {
+							dl := h.DiffLines[ix]
+							c.Key(fmt.Sprintf("hist-diff-%d", ix))
+							prefix := "  "
+							bg := ui.Transparent
+							fg := pal.Text
+							switch dl.Kind {
+							case model.DiffInsert:
+								prefix = "+ "
+								bg = pal.DiffAddBG
+								fg = pal.DiffAddFG
+							case model.DiffDelete:
+								prefix = "- "
+								bg = pal.DiffDelBG
+								fg = pal.DiffDelFG
+							}
+							row := ui.Row(c).FillWidth().MinWidth(0).Padding(3, 10, 3, 10).Radius(theme.RadiusXS).Background(bg)
+							row.Children(func() {
+								ui.Text(c, prefix+dl.Text).Font(codeFont).FontSize(theme.FontBody).LineHeight(1.5).TextColor(fg).Grow(1).MinWidth(0)
 							})
-						} else {
-							renderDiffSlice(0, nDiff)
+							if rb := row.Bounds(); rb.H > 0 {
+								measured := rb.H + diffRowGap
+								if math.Abs(float64(measured-h.diffHeights[ix])) > 0.5 {
+									h.diffHeights[ix] = measured
+									heightChanged = true
+								}
+							}
+						}
+						if heightChanged {
+							for i := firstIdx; i < nDiff; i++ {
+								h.diffPrefix[i+1] = h.diffPrefix[i] + h.diffHeights[i]
+							}
+						}
+						if lastIdx < nDiff {
+							botH := h.diffPrefix[nDiff] - h.diffPrefix[lastIdx]
+							ui.Box(c.Key("hist-diff-bot")).FillWidth().Height(max(botH-diffRowGap, 0))
 						}
 					})
 				})
@@ -1273,54 +1226,62 @@ func (h *PageHistoryView) Render(
 			if narrowHist {
 				timelineW = 220
 			}
-			side := ui.Column().Key("history-timeline").Style(style.Width(timelineW), style.NoShrink(true), style.Height(style.Fill), style.Background(pal.Sidebar), style.BorderColor(pal.SidebarBorder), style.BorderWidth(0, 0, 0, 1), blockui.DockedPanelTransition(true))
+			c.Key("history-timeline")
+			side := ui.Column(c).Width(timelineW).Shrink(0).FillHeight().Background(pal.Sidebar).
+				BorderWidth(0, 0, 0, 1).BorderColor(pal.SidebarBorder).
+				Transition(blockui.DockedPanelTransition(true))
+			blockui.Probe(side, "history-timeline")
 			side.Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.Height(38), style.Padding(0, 14, 0, 14), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderColor(pal.Hairline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
-					ui.Textf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries)).
-						Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text))
+				ui.Row(c).FillWidth().Height(38).PaddingX(14).AlignItems(ui.Center).Justify(ui.SpaceBetween).
+					BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline).Children(func() {
+					ui.Text(c, fmt.Sprintf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries))).
+						FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text)
 				})
-				if h.timelineScroll == nil {
-					h.timelineScroll = ui.NewScrollState()
-				}
-				blockui.Scroll(h.timelineScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(8)).Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.Gap(4)).Children(func() {
+				blockui.Scroll(c, &h.timelineScroll).Grow(1).MinHeight(0).FillWidth().Padding(8).Children(func() {
+					ui.Column(c).FillWidth().Gap(4).Children(func() {
 						for ix, entry := range h.Entries {
 							entry := entry
 							sel := entry.ID == h.SelectedID
 							rowID := fmt.Sprintf("history-snap-%d", ix)
+							c.Key(rowID)
 							lbl := entry.Summary
 							if strings.TrimSpace(lbl) == "" {
 								lbl = fmt.Sprintf("%d B", entry.Size)
 							}
-							btn := ui.ButtonBase().Key(rowID).Style(style.Width(style.Fill), style.Padding(8, 10, 8, 10), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer), blockui.CascadeItemTransition(ix, true)).Label(lbl)
+							btn := ui.ButtonBase(c).FillWidth().Padding(8, 10, 8, 10).Radius(theme.RadiusMD).
+								Cursor(ui.CursorPointer).Label(lbl).
+								Transition(blockui.CascadeItemTransition(ix, true))
 							if sel && h.revealSelected {
-								btn.ScrollIntoView(ui.ScrollIntoViewOptions{})
+								btn.ScrollIntoView()
 								h.revealSelected = false
 							}
-							rowBG := style.Transparent
-							rowBD := style.Transparent
-							if sel {
+							rowHover := btn.Hovered()
+							rowPress := btn.Pressed()
+							rowBG := ui.Transparent
+							rowBD := ui.Transparent
+							switch {
+							case sel:
 								rowBG = pal.Selected
 								rowBD = pal.SelectedBorder
+							case rowPress:
+								rowBG = pal.Selected
+							case rowHover:
+								rowBG = pal.Hover
 							}
 							blockui.AnimateSurfaceColors(btn, rowBG, rowBD, true)
-							if !sel {
-								btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
-							}
-							blockui.TactileCard(btn, false, false, sel, false)
+							blockui.TactileCard(btn, rowHover, rowPress, sel, false)
 							btn.Children(func() {
-								col := ui.Column().Style(style.Width(style.Fill), style.Gap(3))
+								col := ui.Column(c).FillWidth().Gap(3)
 								col.Children(func() {
 									ts := formatSnapshotTime(entry.Timestamp, "01-02 15:04:05")
-									ui.Text(ts).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
-									ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…"))
+									ui.Text(c, ts).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+									ui.Text(c, lbl).FontSize(theme.FontBody).TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
 								})
 							})
-							btn.OnClick(func() {
-								if onSelect != nil {
-									onSelect(entry.ID)
-								}
-							})
+							blockui.Probe(btn, rowID)
+							if btn.Clicked() && onSelect != nil {
+								onSelect(entry.ID)
+							}
 						}
 					})
 				})
@@ -1330,78 +1291,72 @@ func (h *PageHistoryView) Render(
 
 	// 3. Restore confirmation modal overlay.
 	title := fmt.Sprintf(theme.Tr("恢复到「%s」？", `Restore to "%s"?`), h.selectedTimestamp())
-	blockui.Dialog("history-confirm-modal", title, &h.ConfirmOpen, blockui.ModalLayout{
-		Width:    400,
-		Centered: true,
-		OnClose: func() {
-			h.ConfirmOpen = false
-			blockui.Invalidate()
-		},
-	}, func() {
-		ui.Column().Style(style.Width(style.Fill), style.Padding(20), style.Gap(14)).Children(func() {
-			ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				ui.Text(title).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text))
-				btn := blockui.IconButton(icons.Close, blockui.IconButtonOptions{ID: "history-restore-close", Label: theme.Tr("关闭", "Close")})
-				btn.OnClick(func() {
+	blockui.ModalCard(c, "history-confirm-modal", title, &h.ConfirmOpen, 400, 0, func() {
+		ui.Column(c).FillWidth().Padding(20).Gap(14).Children(func() {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Text(c, title).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text)
+				btn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{ID: "history-restore-close", Label: theme.Tr("关闭", "Close")})
+				if btn.Clicked() {
 					h.ConfirmOpen = false
-					blockui.Invalidate()
-				})
+				}
 			})
-			ui.Text(theme.Tr("当前内容会保留在历史中。", "Current content will be retained in history.")).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))
-			ui.Row().Style(style.Width(style.Fill), style.Justify(style.End), style.Gap(8)).Children(func() {
-				cancelBtn := blockui.BtnCancel("history-cancel-restore", blockui.PresetOptions{})
-				cancelBtn.OnClick(func() {
+			ui.Text(c, theme.Tr("当前内容会保留在历史中。", "Current content will be retained in history.")).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+			ui.Row(c).FillWidth().Justify(ui.End).Gap(8).Children(func() {
+				cancelBtn := blockui.BtnCancel(c, "history-cancel-restore", blockui.PresetOptions{})
+				if cancelBtn.Clicked() {
 					h.ConfirmOpen = false
-					blockui.Invalidate()
-				})
+				}
 				histIc := icons.History
-				okBtn := blockui.ActionButton("history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, blockui.ButtonPrimary, false)
-				okBtn.OnClick(func() {
+				okBtn := blockui.ActionButton(c, "history-confirm-restore", theme.Tr("确认恢复", "Restore"), &histIc, blockui.ButtonPrimary, false)
+				if okBtn.Clicked() {
 					snapID := h.SelectedID
 					txt := h.SelectedText
 					h.ConfirmOpen = false
 					if onConfirmRestore != nil {
 						onConfirmRestore(snapID, txt)
 					}
-					blockui.Invalidate()
-				})
+				}
 			})
 		})
 	})
 }
 
-func renderHistoryCleanDoc(doc *model.Doc, edFont, codeFont string) {
+func renderHistoryCleanMarkdown(c *ui.Context, rawText, edFont, codeFont string) {
+	renderHistoryCleanDoc(c, markdown.ParseMarkdown(rawText), edFont, codeFont)
+}
+
+func renderHistoryCleanDoc(c *ui.Context, doc *model.Doc, edFont, codeFont string) {
 	pal := theme.Ocean()
 	if doc == nil || len(doc.Blocks) == 0 {
-		ui.Text(theme.Tr("（空笔记）", "(Empty note)")).Style(style.FontSize(theme.FontTitle), style.TextColor(pal.TextSecondary))
+		ui.Text(c, theme.Tr("（空笔记）", "(Empty note)")).FontSize(theme.FontTitle).TextColor(pal.TextSecondary)
 		return
 	}
 	for ix, b := range doc.Blocks {
-		blkKey := fmt.Sprintf("hist-clean-blk-%d", ix)
+		c.Key(fmt.Sprintf("hist-clean-blk-%d", ix))
 		switch b.Kind {
 		case model.BlockDivider:
-			ui.Box().Key(blkKey).Style(style.Width(style.Fill), style.Height(1), style.Margin(8, 0, 8, 0), style.Background(pal.Hairline))
+			ui.Box(c).FillWidth().Height(1).MarginY(8).Background(pal.Hairline)
 		case model.BlockCode, model.BlockRawHTML:
-			ui.Box().Key(blkKey).Style(style.Width(style.Fill), style.Padding(10, 14), style.Radius(theme.RadiusSM), style.Background(pal.CodeBlockBG)).Children(func() {
-				ui.Text(b.Code).Style(style.Font(codeFont), style.FontSize(theme.FontBody), style.LineHeight(1.5), style.TextColor(pal.Text))
+			ui.Box(c).FillWidth().Padding(10, 14).Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Children(func() {
+				ui.Text(c, b.Code).Font(codeFont).FontSize(theme.FontBody).LineHeight(1.5).TextColor(pal.Text)
 			})
 		case model.BlockTable:
 			if b.Table != nil && len(b.Table.Rows) > 0 {
-				ui.Column().Key(blkKey).Style(style.Width(style.Fill), style.Radius(theme.RadiusSM), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Overflow(style.Clip)).Children(func() {
+				ui.Column(c).FillWidth().Radius(theme.RadiusSM).Border(1, pal.Hairline).Clip().Children(func() {
 					for rIdx, r := range b.Table.Rows {
-						rowEl := ui.Row().Style(style.Width(style.Fill))
+						rowEl := ui.Row(c).FillWidth()
 						if rIdx+1 < len(b.Table.Rows) {
-							rowEl.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(pal.Hairline))
+							rowEl.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
 						}
 						if rIdx == 0 {
-							rowEl.Style(style.Background(pal.CodeBlockBG))
+							rowEl.Background(pal.CodeBlockBG)
 						}
 						rowEl.Children(func() {
 							for _, cell := range r {
-								ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10)).Children(func() {
-									t := ui.Text(cell.PlainText()).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text))
+								ui.Box(c).Grow(1).MinWidth(0).Padding(6, 10).Children(func() {
+									t := ui.Text(c, cell.PlainText()).FontSize(theme.FontBody).TextColor(pal.Text)
 									if rIdx == 0 {
-										t.Style(style.FontWeight(style.Weight(theme.WeightTitle)))
+										t.FontWeight(theme.WeightTitle)
 									}
 								})
 							}
@@ -1414,10 +1369,10 @@ func renderHistoryCleanDoc(doc *model.Doc, edFont, codeFont string) {
 			if b.Kind == model.BlockCallout && b.Callout != "" {
 				txt = fmt.Sprintf("[%s] %s", b.Callout, txt)
 			}
-			ui.Box().Key(blkKey).Style(style.Width(style.Fill), style.Padding(6, 12, 6, 14), style.BorderColor(pal.Accent), style.Background(pal.CodeBlockBG), style.Radius(theme.RadiusXS), style.BorderWidth(0, 0, 0, 3)).Children(func() {
-				t := ui.Text(txt).Style(style.FontSize(theme.FontTitle), style.LineHeight(1.6), style.TextColor(pal.Text))
+			ui.Box(c).FillWidth().Padding(6, 12, 6, 14).BorderWidth(0, 0, 0, 3).BorderColor(pal.Accent).Background(pal.CodeBlockBG).Radius(theme.RadiusXS).Children(func() {
+				t := ui.Text(c, txt).FontSize(theme.FontTitle).LineHeight(1.6).TextColor(pal.Text)
 				if edFont != "" {
-					t.Style(style.Font(edFont))
+					t.Font(edFont)
 				}
 			})
 		default:
@@ -1447,11 +1402,11 @@ func renderHistoryCleanDoc(doc *model.Doc, edFont, codeFont string) {
 			}
 			txt := prefix + b.PlainText()
 			if strings.TrimSpace(txt) == "" {
-				ui.Box().Key(blkKey).Style(style.Height(10))
+				ui.Box(c).Height(10)
 			} else {
-				t := ui.Text(txt).Key(blkKey).Style(style.FontSize(fs), style.FontWeight(style.Weight(fw)), style.LineHeight(1.55), style.TextColor(pal.Text))
+				t := ui.Text(c, txt).FontSize(fs).FontWeight(fw).LineHeight(1.55).TextColor(pal.Text)
 				if edFont != "" {
-					t.Style(style.Font(edFont))
+					t.Font(edFont)
 				}
 			}
 		}
@@ -1459,34 +1414,45 @@ func renderHistoryCleanDoc(doc *model.Doc, edFont, codeFont string) {
 }
 
 // RenderBanner registers the post-restore undo toast in the editor's top-right corner dock.
-func (t *HistoryToast) RenderBanner(colW float32, onUndo func(), onDismiss func()) {
+func (t *HistoryToast) RenderBanner(c *ui.Context, colW float32, onUndo func(), onDismiss func()) {
 	if t == nil || !t.Active {
 		return
 	}
-	blockui.RegisterCornerDockItem(blockui.CornerDockEditor, blockui.CornerDockItem{
+	blockui.RegisterCornerDockItem(c, blockui.CornerDockEditor, blockui.CornerDockItem{
 		Key:   "history-toast",
 		Order: blockui.CornerDockOrderToast + 1,
-		Render: func() {
+		Render: func(c *ui.Context) {
 			pal := theme.Ocean()
 			glassShell := theme.GlassShellEnabled()
 			minW, maxW := blockui.ToastWidthBounds(colW)
-			card := ui.Row().Key("history-toast").
-				Style(style.MinWidth(minW), style.MaxWidth(maxW), style.MinHeight(theme.ToastBannerPillMinHeight), style.Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12), style.Gap(theme.Space8), style.Align(style.Center), blockui.ToastBannerTransition())
+			card := ui.Row(c.Key("history-toast")).
+				MinWidth(minW).
+				MaxWidth(maxW).
+				MinHeight(theme.ToastBannerPillMinHeight).
+				Padding(theme.Space6, theme.Space8, theme.Space6, theme.Space12).
+				Gap(theme.Space8).
+				AlignItems(ui.Center).
+				Transition(blockui.ToastBannerTransition())
 			blockui.FloatingSurface(card, blockui.FloatingPopover)
 			if glassShell {
-				card.Style(style.Radius(theme.RadiusPill))
+				card.Radius(theme.RadiusPill)
 			} else {
-				card.Style(style.BorderWidth(1), style.BorderColor(pal.MenuBorder))
+				card.Border(1, pal.MenuBorder)
 			}
+			blockui.Probe(card, "history-toast")
 			card.Children(func() {
-				ui.Text(t.Message).
-					Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
-
-						theme.WeightControl)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.MaxLines(2))
-				ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+				ui.Text(c, t.Message).
+					FontSize(theme.FontBody).
+					FixedLineHeight(theme.LineBody).
+					FontWeight(theme.WeightControl).
+					TextColor(pal.Text).
+					Grow(1).
+					MinWidth(0).
+					MaxLines(2)
+				ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
 					if t.CanUndo {
 						undoIc := icons.TbReset
-						undoBtn := blockui.ActionButtonWithOptions(blockui.ActionButtonOptions{
+						undoBtn := blockui.ActionButtonWithOptions(c, blockui.ActionButtonOptions{
 							ID:          "history-toast-undo",
 							Label:       theme.Tr("撤销恢复", "Undo Restore"),
 							Leading:     &undoIc,
@@ -1496,17 +1462,15 @@ func (t *HistoryToast) RenderBanner(colW float32, onUndo func(), onDismiss func(
 							Height:      theme.ToastBannerActionHeight,
 							PaddingX:    theme.Space10,
 						})
-						undoBtn.OnClick(func() {
-							if onUndo != nil {
-								onUndo()
-							}
-						})
+						if undoBtn.Clicked() && onUndo != nil {
+							onUndo()
+						}
 					}
 					closeRadius := theme.RadiusSM
 					if glassShell {
 						closeRadius = theme.RadiusPill
 					}
-					closeBtn := blockui.IconButton(icons.Close, blockui.IconButtonOptions{
+					closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
 						ID:       "history-toast-dismiss",
 						Variant:  blockui.IconPlain,
 						Size:     theme.ToastBannerCloseSize,
@@ -1514,11 +1478,9 @@ func (t *HistoryToast) RenderBanner(colW float32, onUndo func(), onDismiss func(
 						IconSize: theme.IconMicro,
 						Label:    theme.Tr("关闭提示", "Dismiss"),
 					})
-					closeBtn.OnClick(func() {
-						if onDismiss != nil {
-							onDismiss()
-						}
-					})
+					if closeBtn.Clicked() && onDismiss != nil {
+						onDismiss()
+					}
 				})
 			})
 		},

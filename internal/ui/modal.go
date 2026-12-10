@@ -3,7 +3,6 @@ package ui
 import (
 	"block/internal/theme"
 	"github.com/egoist/mygo/plugins/glass"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,21 +21,18 @@ type ModalLayout struct {
 	Width, MaxHeight float32
 	Centered         bool
 	Offset           ui.Point
-	OffsetSig        *ui.Signal[ui.Point]
 	NoScroll         bool
-	OnClose          func()
 }
 
-func ModalCard(id, title string, open *bool, width, maxHeight float32, body func()) {
-	Dialog(id, title, open, ModalLayout{Width: width, MaxHeight: maxHeight}, body)
+func ModalCard(c *ui.Context, id, title string, open *bool, width, maxHeight float32, body func()) {
+	Dialog(c, id, title, open, ModalLayout{Width: width, MaxHeight: maxHeight}, body)
 }
 
-func Dialog(id, title string, open *bool, layout ModalLayout, body func()) {
-	c := ui.Current()
+func Dialog(c *ui.Context, id, title string, open *bool, layout ModalLayout, body func()) {
 	if !*open {
 		return
 	}
-	w, h := WindowSize(c)
+	w, h := c.Size()
 	margin := theme.ModalMargin
 	top := min(float32(96), max(h/4, 0))
 	if layout.Centered {
@@ -51,83 +47,43 @@ func Dialog(id, title string, open *bool, layout ModalLayout, body func()) {
 	if layout.MaxHeight > 0 {
 		height = min(height, layout.MaxHeight)
 	}
-	overlayID := id
-	if overlayID == "" {
-		overlayID = "dialog-" + title
-	}
-	geom := OverlayGeom{
-		Width:     width,
-		MaxHeight: height,
-		Centered:  layout.Centered,
-		PadTop:    top,
-		PadRight:  margin,
-		PadBottom: margin,
-		PadLeft:   margin,
-		Offset:    layout.Offset,
-	}
-	closeModal := func() {
-		if *open {
-			*open = false
-			if layout.OnClose != nil {
-				layout.OnClose()
-			}
-			Invalidate()
+	ui.Overlay(c, func() {
+		layer := ModalLayer(c, id).Padding(top, margin, margin, margin)
+		if layout.Centered {
+			layer.Justify(ui.Center)
 		}
-	}
-	PersistentOverlay(overlayID, geom, closeModal, func(slot *OverlaySlot) {
-		layer := ModalLayer(id).Style(s.Dynamic(func() s.Attr {
-			g := slot.Geom()
-			attrs := []s.Attr{s.Padding(g.PadTop, g.PadRight, g.PadBottom, g.PadLeft)}
-			if g.Centered {
-				attrs = append(attrs, s.Justify(s.Center))
-			}
-			return s.Of(attrs...)
-		}))
 		layer.Children(func() {
 			var card ui.Element
 			if layout.NoScroll {
-				card = ui.Column().Key(id).Style(s.Overflow(s.Clip))
+				card = ui.Column(c.Key(id)).Clip()
 			} else {
-				card = Scroll(slot.Scroll()).Key(id).Style(s.Direction(s.Vertical))
+				card = Scroll(c.Key(id)).Column()
 			}
-			card.Style(s.Dynamic(func() s.Attr {
-				g := slot.Geom()
-				off := g.Offset
-				if layout.OffsetSig != nil {
-					off = layout.OffsetSig.Get()
-				}
-				return s.Of(
-					s.Width(g.Width),
-					s.MaxHeight(g.MaxHeight),
-					s.Left(off.X),
-					s.Top(off.Y),
-				)
-			})).Role(ui.RoleDialog).Label(title)
+			card.Width(width).MaxHeight(height).
+				Left(layout.Offset.X).Top(layout.Offset.Y).
+				Role(ui.RoleDialog).Label(title)
 			FloatingSurface(card, FloatingModal)
-			slot.panel = card
-			card.Children(func() {
-				slot.RenderBody()
-			})
-			card.OnPressOutside(slot.Close)
-			layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
+			Probe(card, id)
+			modalDepth++
+			defer func() { modalDepth-- }()
+			card.Children(body)
+			if card.PressedOutside() || layer.OverlayShortcut(0, ui.KeyEscape) {
+				*open = false
+			}
 		})
-	}, func(_ *OverlaySlot) {
-		modalDepth++
-		defer func() { modalDepth-- }()
-		if body != nil {
-			body()
-		}
 	})
 }
 
 // ModalLayer builds the dimming scrim and focus scope as siblings inside an
-// overlay.
-func ModalLayer(id string) ui.Element {
+// overlay. The renderer can retire each visual independently on dismissal.
+func ModalLayer(c *ui.Context, id string) ui.Element {
 	scrimMotion := ScrimFadeTransition()
 	pal := theme.Ocean()
-	ui.Box().Key(id+"-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), scrimMotion).
-		Material(scrimMaterial{blur: glass.Blur{Radius: theme.ScrimBlurRadius}, tint: pal.ScrimBlurTint(), flat: pal.Scrim()})
-	layer := ui.Column().Key(id+"-layer").Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Align(s.Center), ModalSpringTransition()).Modal().TabStop(false).FocusRing(false)
+	ui.Box(c.Key(id + "-scrim")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+		Material(scrimMaterial{blur: glass.Blur{Radius: theme.ScrimBlurRadius}, tint: pal.ScrimBlurTint(), flat: pal.Scrim()}).
+		Transition(scrimMotion)
+	layer := ui.Column(c.Key(id + "-layer")).Absolute().Left(0).Right(0).Top(0).Bottom(0).
+		AlignItems(ui.Center).Modal().TabStop(false).FocusRing(false).Transition(ModalSpringTransition())
 	ApplyUIFontFeatures(layer)
 	return layer
 }
@@ -137,8 +93,8 @@ func ModalLayer(id string) ui.Element {
 // WebView whose pixels cannot be sampled, it falls back to the flat dim.
 type scrimMaterial struct {
 	blur glass.Blur
-	tint s.Color
-	flat s.Color
+	tint ui.Color
+	flat ui.Color
 }
 
 func (m scrimMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
@@ -155,43 +111,39 @@ func (m scrimMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float3
 
 // ModalBody wraps standard modal content with Space20 padding and Space16
 // inter-group spacing.
-func ModalBody(children func()) ui.Element {
-	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.ModalPad), s.Gap(theme.ModalSectionGap)).Children(children)
+func ModalBody(c *ui.Context, children func()) ui.Element {
+	return ui.Column(c).FillWidth().MinWidth(0).Padding(theme.ModalPad).Gap(theme.ModalSectionGap).Children(children)
 }
 
 // ModalTitle renders a system modal title (FontBody, title weight, primary text).
-func ModalTitle(text string) ui.Element {
+func ModalTitle(c *ui.Context, text string) ui.Element {
 	pal := theme.Ocean()
-	// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Text(text).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
-		theme.WeightTitle)), s.TextColor(pal.Text), s.MinWidth(0))
+	return ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+		FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0)
 }
 
 // ModalDescription renders secondary explanatory copy inside a modal.
-func ModalDescription(text string) ui.Element {
+func ModalDescription(c *ui.Context, text string) ui.Element {
 	pal := theme.Ocean()
-	// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	return ui.Text(text).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
-		theme.WeightRegular)), s.TextColor(pal.TextSecondary), s.MinWidth(0))
+	return ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+		FontWeight(theme.WeightRegular).TextColor(pal.TextSecondary).MinWidth(0)
 }
 
 // ModalField renders a labelled form field group (Space8 intra-group gap,
 // FontBody/WeightControl label, optional FontSmall/TextSecondary help text).
-func ModalField(label, help string, control func()) ui.Element {
+func ModalField(c *ui.Context, label, help string, control func()) ui.Element {
 	pal := theme.Ocean()
-	return ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.ModalGroupGap)).Children(func() {
+	return ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
 		if label != "" {
-			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
-				theme.WeightControl)), s.TextColor(pal.Text), s.SingleLine(true))
+			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
 		}
 		if control != nil {
 			control()
 		}
 		if help != "" {
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(help).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
-				theme.WeightRegular)), s.TextColor(pal.TextSecondary), s.MinWidth(0))
+			ui.Text(c, help).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+				FontWeight(theme.WeightRegular).TextColor(pal.TextSecondary).MinWidth(0)
 		}
 	})
 }
@@ -199,10 +151,11 @@ func ModalField(label, help string, control func()) ui.Element {
 // ModalFooter renders the right-aligned pill button bar at the bottom of a
 // modal with Space24 top spacing and Space10 button gap. Buttons placed inside
 // automatically use HeightCompact (28), ModalButtonPadX (14), and RadiusPill.
-func ModalFooter(children func()) ui.Element {
+func ModalFooter(c *ui.Context, children func()) ui.Element {
 	modalFooterDepth++
 	defer func() { modalFooterDepth-- }()
-	return ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Margin(theme.ModalFooterTopGap, 0, 0, 0), s.Align(s.Center), s.Justify(s.End), s.Gap(theme.ModalButtonGap)).Children(children)
+	return ui.Row(c).FillWidth().MinWidth(0).Margin(theme.ModalFooterTopGap, 0, 0, 0).
+		AlignItems(ui.Center).Justify(ui.End).Gap(theme.ModalButtonGap).Children(children)
 }
 
 // ConfirmDialogOptions configures a reusable system-style confirmation modal.
@@ -215,14 +168,12 @@ type ConfirmDialogOptions struct {
 	Danger          bool
 	ConfirmDisabled bool
 	Width           float32
-	OnConfirm       func()
-	OnCancel        func()
 }
 
 // ConfirmDialog renders a centered confirmation modal with pill Cancel and
-// Confirm/Danger buttons.
-func ConfirmDialog(open *bool, opts ConfirmDialogOptions) (confirmed, cancelled bool) {
-	c := ui.Current()
+// Confirm/Danger buttons. It closes *open on cancel, confirm, Escape, or
+// outside click and reports whether the user confirmed or cancelled.
+func ConfirmDialog(c *ui.Context, open *bool, opts ConfirmDialogOptions) (confirmed, cancelled bool) {
 	if open == nil || !*open {
 		return false, false
 	}
@@ -234,58 +185,56 @@ func ConfirmDialog(open *bool, opts ConfirmDialogOptions) (confirmed, cancelled 
 	if confirmLbl == "" {
 		confirmLbl = theme.Tr("确定", "Confirm")
 	}
-	_, winH := WindowSize(c)
+	_, winH := c.Size()
 	reservedH := 2*theme.ModalPad + theme.ModalSectionGap + theme.ModalFooterTopGap + theme.HeightCompact
 	maxContentH := float32(420)
 	if winH > 0 {
 		maxContentH = max(winH-2*theme.ModalMarginCentered-reservedH, 1)
 	}
-	Dialog(opts.ID, opts.Title, open, ModalLayout{
+	wasOpen := *open
+	Dialog(c, opts.ID, opts.Title, open, ModalLayout{
 		Width:    opts.Width,
 		Centered: true,
 		NoScroll: true,
 	}, func() {
-		ModalBody(func() {
-			Scroll().Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Shrink(1), s.MaxHeight(maxContentH)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.ModalGroupGap)).Children(func() {
-					ModalTitle(opts.Title)
+		ModalBody(c, func() {
+			Scroll(c.Key(opts.ID + "-content")).Column().FillWidth().MinWidth(0).MinHeight(0).Shrink(1).MaxHeight(maxContentH).Children(func() {
+				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.ModalGroupGap).Children(func() {
+					ModalTitle(c, opts.Title)
 					if opts.Description != "" {
-						ModalDescription(opts.Description)
+						ModalDescription(c, opts.Description)
 					}
 				})
 			})
-			ModalFooter(func() {
-				cancelBtn := ActionButtonWithOptions(ActionButtonOptions{
+			ModalFooter(c, func() {
+				cancelBtn := ActionButtonWithOptions(c, ActionButtonOptions{
 					ID:    opts.ID + "-cancel",
 					Label: cancelLbl,
 					Style: ButtonModalCancel,
 				})
-				cancelBtn.OnClick(func() {
+				if cancelBtn.Clicked() {
+					cancelled = true
 					*open = false
-					if opts.OnCancel != nil {
-						opts.OnCancel()
-					}
-					Invalidate()
-				})
+				}
 				confirmStyle := ButtonPrimary
 				if opts.Danger {
 					confirmStyle = ButtonModalDanger
 				}
-				confirmBtn := ActionButtonWithOptions(ActionButtonOptions{
+				confirmBtn := ActionButtonWithOptions(c, ActionButtonOptions{
 					ID:       opts.ID + "-confirm",
 					Label:    confirmLbl,
 					Style:    confirmStyle,
 					Disabled: opts.ConfirmDisabled,
 				})
-				confirmBtn.OnClick(func() {
+				if confirmBtn.Clicked() {
+					confirmed = true
 					*open = false
-					if opts.OnConfirm != nil {
-						opts.OnConfirm()
-					}
-					Invalidate()
-				})
-			}).Style(s.NoShrink(true))
+				}
+			}).Shrink(0)
 		})
 	})
-	return false, false
+	if wasOpen && !*open && !confirmed {
+		cancelled = true
+	}
+	return confirmed, cancelled
 }

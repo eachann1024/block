@@ -6,7 +6,6 @@ import (
 
 	"block/internal/model"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,7 +13,7 @@ type filmDecoData struct {
 	showClap  bool
 	clapRect  ui.Rect
 	clapCells [4]filmClapCell
-	recLay    *shapedTextLayout
+	recLay    *ui.TextLayout
 	recX      float32
 	recY      float32
 	recW      float32
@@ -24,14 +23,14 @@ type filmDecoData struct {
 }
 
 type filmClapCell struct {
-	label *shapedTextLayout
-	value *shapedTextLayout
+	label *ui.TextLayout
+	value *ui.TextLayout
 }
 
 type filmImgFrame struct {
 	frame    ui.Rect
 	dst      ui.Rect
-	badgeLay *shapedTextLayout
+	badgeLay *ui.TextLayout
 	badgeW   float32
 	badgeH   float32
 }
@@ -74,9 +73,9 @@ func filmBuildDeco(sc *exportScene) {
 	ff := (sc.vars.stats.words + sc.vars.stats.images*7) % 24
 	recText := fmt.Sprintf("REC %02d:%02d:%02d:%02d", hh, mm, ss, ff)
 
-	recFont := exportFont{Family: fontMono, Size: 10.5, Weight: 600, LineHeight: 1.2}
-	recLay := shapeRichTextWith([]ui.Span{{
-		Text: recText, Style: s.Of(s.Font(fontMono), s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(1.5)),
+	recFont := ui.Font{Family: fontMono, Size: 10.5, Weight: 600, LineHeight: 1.2}
+	recLay := ui.ShapeRichTextWith([]ui.Span{{
+		Text: recText, Font: fontMono, Size: 10.5, Weight: 600, LetterSpacing: 1.5,
 	}}, recFont, ui.TextShape{Width: 200})
 	rw, rh := recLay.Size()
 
@@ -98,8 +97,8 @@ func filmBuildDeco(sc *exportScene) {
 		d.clapRect = ui.Rect{X: sc.marginLeft, Y: clapY, W: sc.contentWidth, H: clapH}
 
 		cellW := sc.contentWidth / 4
-		lblFont := exportFont{Family: fontMono, Size: 8.5, Weight: 500, LineHeight: 1.1}
-		valFont := exportFont{Family: fontMonoCJK, Size: 10.5, Weight: 700, LineHeight: 1.2}
+		lblFont := ui.Font{Family: fontMono, Size: 8.5, Weight: 500, LineHeight: 1.1}
+		valFont := ui.Font{Family: fontMonoCJK, Size: 10.5, Weight: 700, LineHeight: 1.2}
 		pairs := [4][2]string{
 			{"SCENE", fmt.Sprintf("%02d", h2Count)},
 			{"TAKE", "01"},
@@ -108,8 +107,8 @@ func filmBuildDeco(sc *exportScene) {
 		}
 		for i, kv := range pairs {
 			d.clapCells[i] = filmClapCell{
-				label: shapeRichTextWith([]ui.Span{{Text: kv[0], Style: s.Of(s.Font(fontMono), s.FontSize(8.5), s.FontWeight(500), s.LetterSpacing(1.2))}}, lblFont, ui.TextShape{Width: cellW - 12}),
-				value: shapeRichTextWith([]ui.Span{{Text: kv[1], Style: s.Of(s.Font(fontMonoCJK), s.FontSize(10.5), s.FontWeight(700), s.LetterSpacing(0.6))}}, valFont, ui.TextShape{Width: cellW - 12}),
+				label: ui.ShapeRichTextWith([]ui.Span{{Text: kv[0], Font: fontMono, Size: 8.5, Weight: 500, LetterSpacing: 1.2}}, lblFont, ui.TextShape{Width: cellW - 12}),
+				value: ui.ShapeRichTextWith([]ui.Span{{Text: kv[1], Font: fontMonoCJK, Size: 10.5, Weight: 700, LetterSpacing: 0.6}}, valFont, ui.TextShape{Width: cellW - 12}),
 			}
 		}
 
@@ -123,7 +122,7 @@ func filmBuildDeco(sc *exportScene) {
 	}
 
 	// Precompute film frame badges for valid images
-	bf := exportFont{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.1}
+	bf := ui.Font{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.1}
 	imgIdx := 0
 	for i := range sc.blocks {
 		b := &sc.blocks[i]
@@ -132,7 +131,7 @@ func filmBuildDeco(sc *exportScene) {
 		}
 		imgIdx++
 		code := fmt.Sprintf("%dA", 11+imgIdx)
-		lay := shapeRichTextWith([]ui.Span{{Text: code, Style: s.Of(s.Font(fontMono), s.FontSize(10), s.FontWeight(600), s.LetterSpacing(0.8))}}, bf, ui.TextShape{Width: 60})
+		lay := ui.ShapeRichTextWith([]ui.Span{{Text: code, Font: fontMono, Size: 10, Weight: 600, LetterSpacing: 0.8}}, bf, ui.TextShape{Width: 60})
 		bw, bh := lay.Size()
 		d.imgFrames = append(d.imgFrames, filmImgFrame{
 			frame:    b.frame,
@@ -200,26 +199,26 @@ func filmPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	muted := rgbHex(0x9a8f80)
 
 	// 1. Film edge markings along left and right sprocket margins
-	edgeFont := exportFont{Family: fontMono, Size: 9, Weight: 500, LineHeight: 1.1}
+	edgeFont := ui.Font{Family: fontMono, Size: 9, Weight: 500, LineHeight: 1.1}
 	step := float32(480)
 	frameNum := 12
 	for y := float32(110); y < sc.height-80; y += step {
 		if inBand(y, y+260, from, to, 24) {
 			leftText := fmt.Sprintf("ISO 400 · %s · ▸ %dA", d.fileUpper, frameNum)
-			leftLay := shapeRichTextWith([]ui.Span{{
-				Text: leftText, Style: s.Of(s.Font(fontMono), s.FontSize(9), s.FontWeight(500), s.LetterSpacing(2.4)),
+			leftLay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: leftText, Font: fontMono, Size: 9, Weight: 500, LetterSpacing: 2.4,
 			}}, edgeFont, ui.TextShape{Width: 320})
-			p.Transform(ui.Rotation(90).Around(66, y), func() {
-				paintTextLayout(p, leftLay, 66, y-10, amber.Alpha(0.72))
+			p.Transform(ui.Rotation(90), 66, y, func() {
+				p.TextLayout(leftLay, 66, y-10, amber.Alpha(0.72))
 			})
 
 			rightText := fmt.Sprintf("▸ %d · ▸ %dA · ▸ %d", frameNum, frameNum, frameNum+1)
-			rightLay := shapeRichTextWith([]ui.Span{{
-				Text: rightText, Style: s.Of(s.Font(fontMono), s.FontSize(9), s.FontWeight(500), s.LetterSpacing(2.4)),
+			rightLay := ui.ShapeRichTextWith([]ui.Span{{
+				Text: rightText, Font: fontMono, Size: 9, Weight: 500, LetterSpacing: 2.4,
 			}}, edgeFont, ui.TextShape{Width: 260})
 			rx := sc.width - 66
-			p.Transform(ui.Rotation(90).Around(rx, y+40), func() {
-				paintTextLayout(p, rightLay, rx, y+30, amber.Alpha(0.65))
+			p.Transform(ui.Rotation(90), rx, y+40, func() {
+				p.TextLayout(rightLay, rx, y+30, amber.Alpha(0.65))
 			})
 		}
 		frameNum++
@@ -242,11 +241,11 @@ func filmPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 				p.FillPath(stripe, cream)
 			}
 		})
-		p.Border(topBar, cream.Alpha(0.85), 1, 0)
+		p.Stroke(topBar, cream.Alpha(0.85), 0, 1)
 
 		gridRect := ui.Rect{X: r.X, Y: r.Y + stripeH, W: r.W, H: r.H - stripeH}
 		p.Fill(gridRect, rgbHex(0x0d0b09), 0)
-		p.Border(gridRect, border, 1, 0)
+		p.Stroke(gridRect, border, 0, 1)
 
 		cellW := r.W / 4
 		for i := 0; i < 4; i++ {
@@ -256,10 +255,10 @@ func filmPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 			}
 			cell := d.clapCells[i]
 			if cell.label != nil {
-				paintTextLayout(p, cell.label, cx+8, gridRect.Y+4, muted)
+				p.TextLayout(cell.label, cx+8, gridRect.Y+4, muted)
 			}
 			if cell.value != nil {
-				paintTextLayout(p, cell.value, cx+8, gridRect.Y+15, cream)
+				p.TextLayout(cell.value, cx+8, gridRect.Y+15, cream)
 			}
 		}
 	}
@@ -270,7 +269,7 @@ func filmPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		dotCY := d.recY + d.recH*0.5
 		p.Fill(ui.Rect{X: dotCX - 5, Y: dotCY - 5, W: 10, H: 10}, red.Alpha(0.28), 5)
 		p.Fill(ui.Rect{X: dotCX - 3, Y: dotCY - 3, W: 6, H: 6}, red, 3)
-		paintTextLayout(p, d.recLay, d.recX, d.recY, red)
+		p.TextLayout(d.recLay, d.recX, d.recY, red)
 	}
 }
 
@@ -298,7 +297,7 @@ func filmPaintOver(p *ui.Painter, sc *exportScene, from, to float32) {
 			bx := im.dst.X + im.dst.W - im.badgeW - 8
 			by := im.dst.Y + im.dst.H - im.badgeH - 6
 			p.Fill(ui.Rect{X: bx - 4, Y: by - 2, W: im.badgeW + 8, H: im.badgeH + 4}, rgbaHex(0x0a0807, 0.72), 2)
-			paintTextLayout(p, im.badgeLay, bx, by, amber)
+			p.TextLayout(im.badgeLay, bx, by, amber)
 		}
 	}
 }

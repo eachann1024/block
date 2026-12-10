@@ -575,7 +575,7 @@ var hostMethodSpecsCore = []HostMethodSpec{
 		Params: []APIFieldSpec{
 			{Name: "system_prompt", Type: "string", Note: APIText{Zh: "系统提示词；与 user_prompt trim 后总字节数上限 128 KiB（131072 字节）。", En: "System prompt; combined trimmed bytes with user_prompt must not exceed 128 KiB (131072 bytes)."}},
 			{Name: "user_prompt", Type: "string", Required: true, Note: APIText{Zh: "必填非空白用户提示词；与 system_prompt 合计上限 128 KiB。", En: "Required non-blank user prompt; combined size with system_prompt max 128 KiB."}},
-			{Name: "max_tokens", Type: "number", Note: APIText{Zh: "已废弃：宿主忽略该值，不传给模型；为兼容旧插件仍校验 0..16384。新代码不要传。", En: "Deprecated: ignored by the host and not sent to the model; still validated in 0..16384 for old plugins. Omit it in new code."}},
+			{Name: "max_tokens", Type: "number", Note: APIText{Zh: "校验范围 0..16384，但当前宿主后端未透传给底层模型。", En: "Validated in 0..16384, though currently not forwarded to the underlying model."}},
 		},
 		Returns: "{ text: string; model?: string }",
 		Notes: []APIText{

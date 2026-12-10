@@ -14,7 +14,6 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	internalui "block/internal/ui"
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,9 +55,7 @@ func (st *searchPaletteState) previewFor(hit model.SearchHit, query string) *sea
 		st.closePreview()
 		st.preview = buildSearchPreview(hit, query)
 		st.preview.key = key
-		if st.previewScroll != nil {
-			st.previewScroll.ScrollTo(0, 0)
-		}
+		st.previewScroll.X, st.previewScroll.Y = 0, 0
 	}
 	return &st.preview
 }
@@ -204,26 +201,29 @@ func searchMatchCountText(n int) string {
 
 // renderSearchPreview 是右边的预览：顶上一行位置与命中标签，下面整篇笔记按编辑器的样子渲染、
 // 标出每一处命中并滚到第一处；底部提示回车打开到哪一行。
-func renderSearchPreview(pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg style.Color) {
+func renderSearchPreview(c *ui.Context, pal theme.Palette, st *searchPaletteState, hit model.SearchHit, meta searchHitMeta, query string, paneW float32, bg ui.Color) {
 	pv := st.previewFor(hit, query)
 	hasHeader := meta.folder != "" || pv.lines > 0 || meta.titleMatch
 
-	pane := ui.Column().Key("search-preview").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(bg))
+	pane := ui.Column(c.Key("search-preview")).Grow(1).MinWidth(0).FillHeight().
+		Background(bg)
+	internalui.Probe(pane, "search-preview")
 	pane.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasHeader {
-			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true), style.Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			ui.Row(c).FillWidth().MinWidth(0).Shrink(0).
+				Padding(theme.Space12, searchPreviewPadX, theme.Space4, searchPreviewPadX).
+				Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
 				if meta.folder != "" {
-					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Text(meta.folder).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0), style.Shrink(1))
+					ui.Text(c, meta.folder).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).Shrink(1)
 				} else {
-					ui.Box().Style(style.Grow(1), style.MinWidth(0))
+					ui.Box(c).Grow(1).MinWidth(0)
 				}
 				switch {
 				case pv.lines > 0:
-					internalui.CountTag(searchMatchCountText(pv.lines), true)
+					internalui.CountTag(c, searchMatchCountText(pv.lines), true)
 				case meta.titleMatch:
-					internalui.SemanticTag(internalui.TagOptions{
+					internalui.SemanticTag(c, internalui.TagOptions{
 						Label:   theme.Tr("标题匹配", "Title match"),
 						Tone:    internalui.TagAccent,
 						Pill:    true,
@@ -232,36 +232,30 @@ func renderSearchPreview(pal theme.Palette, st *searchPaletteState, hit model.Se
 				}
 			})
 		}
-		if st.previewScroll == nil {
-			st.previewScroll = ui.NewScrollState()
-		}
-		scroll := internalui.Scroll(st.previewScroll).Key("search-preview-scroll").Style(
-			style.Width(style.Fill), style.Grow(1), style.MinHeight(0),
-			style.Padding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX), style.Gap(theme.Space12),
-		)
+		scroll := internalui.Scroll(c.Key("search-preview-scroll"), &st.previewScroll).
+			FillWidth().Grow(1).MinHeight(0).
+			Padding(theme.Space8, searchPreviewPadX, theme.Space16, searchPreviewPadX).Gap(theme.Space12)
 		scroll.Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pv.doc != nil {
-				ui.Column().Key("search-preview-doc:"+pv.key).Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
-					pv.doc.Render(max(paneW-2*searchPreviewPadX, 160), true)
+				ui.Column(c.Key("search-preview-doc:" + pv.key)).FillWidth().MinWidth(0).Children(func() {
+					pv.doc.Render(c, max(paneW-2*searchPreviewPadX, 160), true)
 				})
 			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(pv.excerpts) > 0 && pv.lines > len(pv.excerpts) {
 				more := pv.lines - len(pv.excerpts)
-				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Text(theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
-					Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
+				ui.Text(c, theme.Tr(fmt.Sprintf("还有 %d 处", more), fmt.Sprintf("%d more", more))).
+					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
 			}
 		})
 		open := theme.Tr("打开", "Open")
 		if hit.Line > 0 {
 			open = theme.Tr(fmt.Sprintf("打开到第 %d 行", hit.Line), fmt.Sprintf("Open at line %d", hit.Line))
 		}
-		ui.Row().Key("search-preview-open").Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(theme.Space8, searchPreviewPadX, theme.Space12, searchPreviewPadX), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.End)).Children(func() {
-			internalui.Keycap("↵")
-			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			ui.Text(open).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+		ui.Row(c.Key("search-preview-open")).FillWidth().Shrink(0).
+			Padding(theme.Space8, searchPreviewPadX, theme.Space12, searchPreviewPadX).
+			Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+			internalui.Keycap(c, "↵")
+			ui.Text(c, open).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
 		})
 	})
 }

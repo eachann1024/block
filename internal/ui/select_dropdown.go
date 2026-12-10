@@ -5,7 +5,6 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,32 +20,31 @@ type SelectOption struct {
 type DropdownSelectState struct {
 	Open        bool
 	TriggerRect ui.Rect
-	Scroll      *ui.ScrollState
+	Scroll      ui.ScrollState
 	Cursor      int
-	MenuWidth   float32
-	Compact     bool
-	Borderless  bool
+	// MenuWidth, when set, is the menu's minimum width (default 144 or the trigger width).
+	MenuWidth float32
+	// Compact fixes the trigger and menu width to fit the widest option (with room for the checkmark)
+	// instead of using the 180px form-field minimum.
+	Compact bool
+	// Borderless renders the trigger with a transparent background and no border at rest,
+	// revealing a light hover background on interaction.
+	Borderless bool
+	// PreferAbove opens the menu above TriggerRect when space permits.
 	PreferAbove bool
-	AlignLeft   bool
-	OnChange    func(string)
-}
-
-func (st *DropdownSelectState) scrollState() *ui.ScrollState {
-	if st.Scroll == nil {
-		st.Scroll = ui.NewScrollState()
-	}
-	return st.Scroll
+	// AlignLeft pins the menu's left edge to TriggerRect instead of right-aligning.
+	AlignLeft bool
 }
 
 // DropdownSelect renders an Ocean Paper dropdown trigger button and viewport-aware floating menu.
 func DropdownSelect(
+	c *ui.Context,
 	id string,
 	value *string,
 	options []SelectOption,
 	state *DropdownSelectState,
 	placeholder string,
 ) bool {
-	c := ui.Current()
 	if state == nil || value == nil {
 		return false
 	}
@@ -64,128 +62,116 @@ func DropdownSelect(
 	}
 
 	open := state.Open
+
+	if id != "" {
+		c.Key(id)
+	}
 	trigH := theme.HeightControl
 	trigRad := theme.RadiusMD
 	if inSettingsSection() {
 		trigH = theme.HeightCompact
 		trigRad = theme.RadiusSM
 	}
-	btnAttrs := []s.Attr{
-		s.MaxWidth(theme.AIPanelDefaultWidth),
-		s.Height(trigH),
-		s.Padding(0, theme.Space10, 0, theme.Space12),
-		s.Align(s.Center),
-		s.Justify(s.SpaceBetween),
-		s.Gap(theme.Space8),
-		s.Radius(trigRad),
-		s.Cursor(s.CursorPointer),
-	}
+	btn := ui.ButtonBase(c).
+		MaxWidth(theme.AIPanelDefaultWidth).
+		Height(trigH).
+		Padding(0, theme.Space10, 0, theme.Space12).
+		AlignItems(ui.Center).
+		Justify(ui.SpaceBetween).
+		Gap(theme.Space8).
+		Radius(trigRad).
+		Cursor(ui.CursorPointer).
+		Label(activeLabel)
 	if state.Compact {
-		btnAttrs = append(btnAttrs, s.Width(compactSelectWidth(options, placeholder)), s.NoShrink(true))
+		btn.Width(compactSelectWidth(c, options, placeholder)).Shrink(0)
 	} else {
-		btnAttrs = append(btnAttrs, s.Width(180), s.MinWidth(0), s.Shrink(1))
-	}
-	btn := ui.ButtonBase().Style(btnAttrs...).Label(activeLabel)
-	if id != "" {
-		btn.Key(id)
+		btn.Width(180).MinWidth(0).Shrink(1)
 	}
 
+	hovered := btn.Hovered()
+	pressed := btn.Pressed()
+	var bg ui.Color
+	if state.Borderless {
+		bg = ui.Transparent
+		if pressed {
+			bg = pal.Selected
+		} else if hovered || open {
+			bg = pal.Hover
+		}
+	} else {
+		_, bg, _ = pal.SecondaryButtonColors(false, hovered || open, pressed)
+	}
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		prefs := c.Preferences()
-		bd := s.Transparent
-		var bg, hoverBG, pressBG s.Color
+		bd := ui.Transparent
 		if state.Borderless {
-			bg = glassGhostBackground(g, false, false, open)
-			hoverBG = glassGhostBackground(g, true, false, open)
-			pressBG = glassGhostBackground(g, false, true, open)
+			bg = glassGhostBackground(g, hovered, pressed, open)
 		} else {
-			bg = glassControlBackground(g, false, false, open)
-			hoverBG = glassControlBackground(g, true, false, open)
-			pressBG = glassControlBackground(g, false, true, open)
+			bg = glassControlBackground(g, hovered, pressed, open)
 			bd = g.ControlBorder
 		}
-		btn.Style(
-			s.Radius(theme.RadiusPill),
-			glassControlColorAttrs(pal, prefs, bg, bd),
-			s.Hover(glassControlColorAttrs(pal, prefs, hoverBG, bd)),
-			s.Pressed(glassControlColorAttrs(pal, prefs, pressBG, bd)),
-		)
+		applyGlassControlColors(btn.Radius(theme.RadiusPill), pal, c.Preferences(), bg, bd)
 		glassControlFocus(btn, pal, bg)
 	} else {
-		var bg, hoverBG, pressBG s.Color
-		if state.Borderless {
-			bg = s.Transparent
-			if open {
-				bg = pal.Hover
-			}
-			hoverBG = pal.Hover
-			pressBG = pal.Selected
-		} else {
-			_, bg, _ = pal.SecondaryButtonColors(false, open, false)
-			_, hoverBG, _ = pal.SecondaryButtonColors(false, true, false)
-			_, pressBG, _ = pal.SecondaryButtonColors(false, open, true)
-		}
-		var attrs []s.Attr
-		if bg.A > 0 {
-			attrs = append(attrs, s.Background(bg))
-		}
-		attrs = append(attrs, s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(pressBG)))
-		btn.Style(attrs...)
+		AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	}
-	TactileCard(btn, false, false, open, false)
+	TactileCard(btn, hovered, pressed, open, false)
 
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		state.TriggerRect = r
+		if id != "" && IsProbeEnabled() {
+			RecordBounds(id, r)
+		}
 	})
 
 	btn.Children(func() {
-		ui.Text(activeLabel).
-			Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
+		ui.Text(c, activeLabel).
+			FontSize(theme.FontBody).
+			FixedLineHeight(theme.LineBody).
+			TextColor(pal.Text).
+			Grow(1).
+			MinWidth(0).
+			SingleLine().
+			Ellipsis("…")
 		glyph := icons.ChevronDown
 		if open {
 			glyph = icons.ChevronUp
 		}
 		ic := pal.DuoIconColors(pal.TextSecondary)
-		if open {
+		if open || hovered || pressed {
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		icons.DrawAnimated(glyph, theme.IconInline, ic, open)
+		icons.DrawAnimated(c, glyph, theme.IconInline, ic, open || hovered || pressed)
 	})
-	btn.OnClick(func() {
+	if btn.Clicked() {
 		state.Open = !state.Open
 		state.Cursor = -1
-		Invalidate()
-	})
+	}
 
-	selectMenuWithCallback(id, options, state, curVal, 0, func(picked int) {
+	changed := false
+	// The menu matches the trigger width so both edges line up instead of overhanging it.
+	if picked := selectMenu(c, id, options, state, curVal, 0); picked >= 0 {
 		if nextVal := options[picked].Value; nextVal != *value {
 			*value = nextVal
-			if state.OnChange != nil {
-				state.OnChange(nextVal)
-			}
+			changed = true
 		}
-		Invalidate()
-	})
-	return false
-}
-
-// SelectMenu renders the floating option menu below state.TriggerRect while state.Open is set.
-func SelectMenu(id string, options []SelectOption, state *DropdownSelectState, curVal string) int {
-	return SelectMenuOnPick(id, options, state, curVal, nil)
-}
-
-// SelectMenuOnPick renders the floating option menu and calls onPick(idx) when chosen.
-func SelectMenuOnPick(id string, options []SelectOption, state *DropdownSelectState, curVal string, onPick func(int)) int {
-	contentW := compactSelectWidthScaled(options, "", MenuScale())
-	return selectMenuWithCallback(id, options, state, curVal, max(MenuPx(theme.SelectCompactMinWidth), contentW), onPick)
-}
-
-func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSelectState, curVal string, minW float32, onPick func(int)) int {
-	if !state.Open || state.TriggerRect.W <= 0 || state.TriggerRect.H <= 0 || len(options) == 0 {
-		return -1
 	}
-	winW, _ := MenuViewport()
+	return changed
+}
+
+// SelectMenu renders the floating option menu below state.TriggerRect while state.Open is set,
+// so custom triggers can reuse DropdownSelect's popover. It returns the picked index, or -1.
+func SelectMenu(c *ui.Context, id string, options []SelectOption, state *DropdownSelectState, curVal string) int {
+	contentW := compactSelectWidthScaled(c, options, "", MenuScale())
+	return selectMenu(c, id, options, state, curVal, max(MenuPx(theme.SelectCompactMinWidth), contentW))
+}
+
+func selectMenu(c *ui.Context, id string, options []SelectOption, state *DropdownSelectState, curVal string, minW float32) int {
+	pickedIdx := -1
+	if !state.Open || state.TriggerRect.W <= 0 || state.TriggerRect.H <= 0 || len(options) == 0 {
+		return pickedIdx
+	}
+	winW, _ := MenuViewport(c)
 	popW := max(state.TriggerRect.W, minW, state.MenuWidth)
 	popW = min(popW, max(winW-MenuPx(theme.Space16), MenuPx(160)))
 	if state.MenuWidth <= 0 {
@@ -205,6 +191,7 @@ func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSe
 	estH := float32(len(options))*(menuItemHeight()+gap) + MenuPx(theme.MenuPadding)*2
 	reserveH := float32(len(options))*MenuPx(30) + MenuPx(theme.Space12)
 	if theme.GlassShellEnabled() {
+		// The gap is only between rows; the floating menu adds a hairline on each edge.
 		estH += theme.GlassBorderWidth*2 - gap
 		reserveH = estH
 	}
@@ -223,7 +210,7 @@ func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSe
 		hoverScope = "select-menu"
 	}
 
-	FloatingMenuPanel(FloatingMenuPanelOptions{
+	FloatingMenuPanel(c, FloatingMenuPanelOptions{
 		ID:           menuID,
 		Spec:         spec,
 		Width:        popW,
@@ -231,14 +218,15 @@ func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSe
 		MaxHeightCap: capH,
 		Role:         ui.RoleMenu,
 		OnClose: func() {
-			state.Open = false
-			Invalidate()
+			if pickedIdx < 0 {
+				state.Open = false
+			}
 		},
 	}, func(panel ui.Element, layout FloatingMenuLayout) {
-		ObserveMenuPointer(panel, &state.Cursor)
+		ObserveMenuPointer(c, panel, &state.Cursor)
 		panel.Children(func() {
-			Scroll(state.scrollState()).Style(s.Width(s.Fill), s.MaxHeight(layout.InnerMaxHeight)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(gap)).Children(func() {
+			Scroll(c, &state.Scroll).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
+				ui.Column(c).FillWidth().Gap(gap).Children(func() {
 					for idx, opt := range options {
 						i := idx
 						o := opt
@@ -246,18 +234,15 @@ func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSe
 						if rowID == "" && id != "" {
 							rowID = id + "-opt-" + o.Value
 						}
-						MenuRow(MenuItemSpec{
+						MenuRow(c, MenuItemSpec{
 							ID:         rowID,
 							Label:      o.Label,
 							Hint:       o.Hint,
 							Checked:    o.Value == curVal,
 							HoverScope: hoverScope,
 							OnClick: func() {
+								pickedIdx = i
 								state.Open = false
-								if onPick != nil {
-									onPick(i)
-								}
-								Invalidate()
 							},
 						}, state.Cursor == i)
 					}
@@ -265,14 +250,14 @@ func selectMenuWithCallback(id string, options []SelectOption, state *DropdownSe
 			})
 		})
 	})
-	return -1
+	return pickedIdx
 }
 
-func compactSelectWidth(options []SelectOption, placeholder string) float32 {
-	return compactSelectWidthScaled(options, placeholder, 1)
+func compactSelectWidth(c *ui.Context, options []SelectOption, placeholder string) float32 {
+	return compactSelectWidthScaled(c, options, placeholder, 1)
 }
 
-func compactSelectWidthScaled(options []SelectOption, placeholder string, scale float32) float32 {
+func compactSelectWidthScaled(c *ui.Context, options []SelectOption, placeholder string, scale float32) float32 {
 	if scale <= 0 {
 		scale = 1
 	}
@@ -281,11 +266,8 @@ func compactSelectWidthScaled(options []SelectOption, placeholder string, scale 
 		if text == "" {
 			return 0
 		}
-		lay := ui.ShapeText(text, s.FontSize(theme.FontBody*scale), 0)
-		if lay == nil {
-			return 0
-		}
-		return lay.Width
+		w, _ := c.MeasureText(0, ui.Span{Text: text, Size: theme.FontBody * scale})
+		return w
 	}
 	if w := measure(placeholder); w > maxContentW {
 		maxContentW = w
@@ -293,14 +275,14 @@ func compactSelectWidthScaled(options []SelectOption, placeholder string, scale 
 	for _, opt := range options {
 		rowW := measure(opt.Label)
 		if opt.Hint != "" {
-			if lay := ui.ShapeText(opt.Hint, s.Of(s.Font("monospace"), s.FontSize(theme.FontMeta*scale)), 0); lay != nil {
-				rowW += theme.Space8*scale + lay.Width
-			}
+			hw, _ := c.MeasureText(0, ui.Span{Text: opt.Hint, Font: "monospace", Size: theme.FontMeta * scale})
+			rowW += theme.Space8*scale + hw
 		}
 		if rowW > maxContentW {
 			maxContentW = rowW
 		}
 	}
+	// MenuSurface border (2) + MenuPadding*2 + MenuRow PaddingX*2 + Gap + IconMenuCheck + breathing room.
 	menuChrome := 2 + (theme.MenuPadding*2+theme.Space10*2+theme.Space8+theme.IconMenuCheck+theme.Space24)*scale
 	w := float32(math.Ceil(float64(maxContentW + menuChrome)))
 	w = max(w, theme.SelectCompactMinWidth*scale)

@@ -1,6 +1,10 @@
 package ui
 
-import "github.com/egoist/mygo/ui"
+import (
+	"math"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // DefaultDragThreshold is the pointer travel distance in DIPs required before
 // an item activates value drag, preventing accidental drags from click jitter.
@@ -28,35 +32,42 @@ func (g *DragGate) Reset() {
 	g.armed = false
 }
 
-// Attach enables value dragging on el. MyGo 1.0's retained drag system handles
-// drag threshold and pointer tracking natively on el.Drag(value). Optional
-// onDragging callbacks are chained inside the single OnDragging handler so
-// callers do not overwrite DragGate's internal drag-state tracking.
-func (g *DragGate) Attach(el ui.Element, key string, value any, threshold float32, onDragging ...func(bool)) bool {
-	if !el.Valid() {
+// Attach tracks primary-button drag distance on el and calls el.Drag(value)
+// once the pointer has moved at least threshold DIPs (or while el is already
+// dragging). Returns whether drag is currently armed or active for this item.
+func (g *DragGate) Attach(el ui.Element, key string, value any, threshold float32) bool {
+	if g == nil {
+		el.Drag(value)
+		return true
+	}
+	if threshold <= 0 {
+		threshold = DefaultDragThreshold
+	}
+	dx, dy, pressing := el.Dragged()
+	if pressing {
+		if g.key != key {
+			g.key = key
+			g.dx = 0
+			g.dy = 0
+			g.armed = false
+		}
+		g.dx += dx
+		g.dy += dy
+		if !g.armed && float32(math.Hypot(float64(g.dx), float64(g.dy))) >= threshold {
+			g.armed = true
+		}
+		if g.armed || el.Dragging() {
+			el.Drag(value)
+			return true
+		}
 		return false
 	}
-	_ = threshold
-	el.Drag(value)
-	if g != nil || len(onDragging) > 0 {
-		el.OnDragging(func(active bool) {
-			if g != nil {
-				if active {
-					g.key = key
-					g.armed = true
-				} else if g.key == key {
-					g.Reset()
-				}
-			}
-			for _, fn := range onDragging {
-				if fn != nil {
-					fn(active)
-				}
-			}
-		})
-	}
-	if g != nil {
-		return g.armed && g.key == key
+	if g.key == key {
+		if el.Dragging() {
+			el.Drag(value)
+			return true
+		}
+		g.Reset()
 	}
 	return false
 }
