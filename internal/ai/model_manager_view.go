@@ -65,7 +65,7 @@ func (c *Controller) renderModelManagerTrigger(pal theme.Palette, isAPI bool, pr
 	anchorKey := modelMgrAnchorKey(isAPI, provID, kind)
 	glassShell := theme.GlassShellEnabled()
 
-	btnRad := theme.RadiusSM
+	btnRad := theme.RadiusXS
 	if glassShell {
 		btnRad = theme.RadiusPill
 	}
@@ -75,7 +75,7 @@ func (c *Controller) renderModelManagerTrigger(pal theme.Palette, isAPI bool, pr
 		ariaLbl = fmt.Sprintf("%s %d", btnLabel, enabledCnt)
 	}
 	btnAttrs := []style.Attr{
-		style.Height(theme.IconButtonBox), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space4),
+		style.Height(theme.KeycapHeight), style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space4),
 		style.NoShrink(true), style.Align(style.Center), style.Radius(btnRad), style.Cursor(style.CursorPointer),
 	}
 	if !glassShell {
@@ -112,7 +112,7 @@ func (c *Controller) renderModelManagerTrigger(pal theme.Palette, isAPI bool, pr
 	btn.Children(func() {
 		lblCol := pal.TextSecondary
 		lblWeight := theme.WeightRegular
-		lblAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.SingleLine(true)}
+		lblAttrs := []style.Attr{style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.SingleLine(true)}
 		if active {
 			lblCol = pal.Accent
 			lblWeight = theme.WeightControl
@@ -122,7 +122,7 @@ func (c *Controller) renderModelManagerTrigger(pal theme.Palette, isAPI bool, pr
 		lblAttrs = append(lblAttrs, style.FontWeight(style.Weight(lblWeight)), style.TextColor(lblCol))
 		ui.Text(btnLabel).Style(lblAttrs...)
 		if totalCnt > 0 {
-			ui.Text(strconv.Itoa(enabledCnt)).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall),
+			ui.Text(strconv.Itoa(enabledCnt)).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta),
 				style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 		}
 	})
