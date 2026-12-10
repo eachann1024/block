@@ -197,7 +197,6 @@ func main() {
 	}
 
 	st := ws.State()
-	plugins.SetRegisterCodeAssociations(st.AssociateCodeFormats)
 	if !isIsolatedRun && strings.TrimSpace(os.Getenv("BLOCK_DATA_DIR")) == "" {
 		go func() {
 			_ = plugins.SyncCurrentExecFileAssociations(files.AppDataDir())

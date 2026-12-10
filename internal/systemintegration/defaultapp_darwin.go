@@ -143,17 +143,24 @@ func IsDefaultMarkdownApp() (bool, error) {
 	return handler != "" && strings.EqualFold(handler, bundleID), nil
 }
 
-// SetDefaultMarkdownApp sets this running Block app bundle as the default
+// ApplyDefaultMarkdownApp sets this running Block app bundle as the default
 // macOS handler for Markdown files via LaunchServices.
-func SetDefaultMarkdownApp() error {
+func ApplyDefaultMarkdownApp() (DefaultMarkdownAppOutcome, error) {
 	bundleID, err := currentDarwinBundleID()
 	if err != nil {
-		return err
+		return DefaultMarkdownAppApplied, err
 	}
 	if err := setDarwinHandlerForUTI(darwinMarkdownUTI, bundleID); err != nil {
-		return err
+		return DefaultMarkdownAppApplied, err
 	}
 	// Best-effort for the secondary public.markdown UTI.
 	_ = setDarwinHandlerForUTI(darwinPublicMarkdownUTI, bundleID)
-	return nil
+	return DefaultMarkdownAppApplied, nil
+}
+
+// SetDefaultMarkdownApp sets this running Block app bundle as the default
+// macOS handler for Markdown files via LaunchServices.
+func SetDefaultMarkdownApp() error {
+	_, err := ApplyDefaultMarkdownApp()
+	return err
 }
