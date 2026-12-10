@@ -26,6 +26,11 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 				Armed: true,
 			}
 		}
+		if s.minimal {
+			return &emptyHintSpec{
+				Text: theme.Tr("记下想法，输入 / 插入块…", "Jot an idea, type / for blocks…"),
+			}
+		}
 		return &emptyHintSpec{
 			Text:     theme.Tr("开始输入…", "Start typing…"),
 			MenuKeys: true,
@@ -48,7 +53,7 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 }
 
 func (s *Session) paintEmptyHintBand(wrap ui.Element, hint *emptyHintSpec, fontSize, lh float32) {
-	if hint == nil || hint.Armed {
+	if s.minimal || hint == nil || hint.Armed {
 		return
 	}
 	pal := theme.Ocean()

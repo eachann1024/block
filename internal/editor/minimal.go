@@ -11,13 +11,13 @@ import (
 const (
 	minimalTopPad     float32 = 14
 	minimalBottomPad  float32 = 20
-	minimalLeftInset  float32 = 20
-	minimalRightInset float32 = 20
+	minimalLeftInset  float32 = 22
+	minimalRightInset float32 = 22
 )
 
 // SetMinimal enables or disables Quick Note compact editor mode:
 // compact horizontal/vertical insets and heading scale without the 56px left side-menu gutter
-// or side rails, while retaining empty-line hints, selection formatting toolbar, Slash menu,
+// or side rails, while retaining empty-line hint text, selection formatting toolbar, Slash menu,
 // paste/drop media, inline AI, and block shortcuts.
 func (s *Session) SetMinimal(minimal bool) {
 	s.minimal = minimal

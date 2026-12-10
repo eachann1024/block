@@ -114,6 +114,7 @@ const (
 	TbPlus           Icon = "tb-plus"
 	TbReset          Icon = "tb-reset"
 	NoteCheck        Icon = "note-check"
+	TrayIn           Icon = "tray-in"
 	HelpCircle       Icon = "help-circle"
 	PauseCircle      Icon = "pause-circle"
 	FolderReveal     Icon = "folder-reveal"
