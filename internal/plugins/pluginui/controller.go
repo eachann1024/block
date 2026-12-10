@@ -403,7 +403,7 @@ func (c *Controller) RenderHeaderExtras(tab string, onSelectTab func(nextTab str
 		if c.storeDetailOpen() {
 			renderStoreDetailBack(c)
 		} else {
-			renderStoreHeaderExtras(c)
+			renderStoreHeaderExtras(c, false)
 		}
 		return
 	}

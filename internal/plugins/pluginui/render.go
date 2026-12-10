@@ -382,7 +382,9 @@ func isStackedOrGroupItem(item plugins.UIItem) bool {
 	switch item.Kind {
 	case plugins.KindSegmented:
 		return item.Layout == "full" || item.Layout == "stacked"
-	case plugins.KindFolder, plugins.KindInput, plugins.KindSecret:
+	case plugins.KindInput:
+		return item.Layout == "stacked" || item.Multiline
+	case plugins.KindFolder, plugins.KindSecret:
 		return item.Layout == "stacked"
 	case plugins.KindGroup, plugins.KindProgress:
 		return true
@@ -820,6 +822,7 @@ func renderItem(
 				secretShown = bindings.IsSecretShown(item.ID)
 			}
 		}
+		multiline := item.Multiline && item.Kind == plugins.KindInput
 		renderInputControl := func() {
 			inputID := "plugin-in-" + pluginID + "-" + item.ID
 			var draftSig *ui.Signal[string]
@@ -829,28 +832,70 @@ func renderItem(
 				draftSig = ui.NewSignal(draft)
 			}
 			var ti *ui.TextInputElement
-			well, in := bui.InputWell(inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
-				ti = ui.TextInputBase(draftSig)
-				ti.Placeholder(item.Placeholder).
-					OnTextKey(bui.TakeHostChord).Key(inputID).
-					Label(item.Label).
-					Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.Text), mygostyle.CaretColor(pal.Accent), mygostyle.PlaceholderColor(pal.Placeholder))
-				if item.Kind == plugins.KindSecret && !secretShown {
-					ti.Password(true)
-				}
-				return ti.Element
-			})
+			var ta *ui.TextAreaElement
+			var well, in ui.Element
+			if multiline {
+				well = ui.Row().Key(inputID + "-well").Style(mygostyle.Padding(theme.InputMultiLinePadY, theme.Space10), mygostyle.Cursor(mygostyle.CursorText))
+				well.Children(func() {
+					ta = ui.TextAreaBase(draftSig).Lines(3, 8)
+					ta.Placeholder(item.Placeholder).
+						OnTextKey(bui.TakeHostChord).Key(inputID).
+						Label(item.Label).
+						Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(0), mygostyle.Background(mygostyle.Transparent), mygostyle.BorderWidth(0), mygostyle.Radius(0), mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.Text), mygostyle.CaretColor(pal.Accent), mygostyle.PlaceholderColor(pal.Placeholder)).
+						FocusRing(false)
+					bui.AutoHideScrollbars(ta.Element)
+					in = ta.Element
+				})
+				well.OnClick(func() {
+					if in.Valid() {
+						in.Focus()
+					}
+				})
+				well.Style(mygostyle.Radius(theme.RadiusMD), mygostyle.Grow(1), mygostyle.MinWidth(0))
+			} else {
+				well, in = bui.InputWell(inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
+					ti = ui.TextInputBase(draftSig)
+					ti.Placeholder(item.Placeholder).
+						OnTextKey(bui.TakeHostChord).Key(inputID).
+						Label(item.Label).
+						Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.Text), mygostyle.CaretColor(pal.Accent), mygostyle.PlaceholderColor(pal.Placeholder))
+					if item.Kind == plugins.KindSecret && !secretShown {
+						ti.Password(true)
+					}
+					return ti.Element
+				})
+				well.Style(mygostyle.Height(theme.HeightControl), mygostyle.Radius(theme.RadiusMD), mygostyle.Grow(1), mygostyle.MinWidth(0))
+			}
 			inBG, _ := pal.InputSurfaceColors(false, false)
 			hoverBG, _ := pal.InputSurfaceColors(false, true)
 			well.Style(
-				mygostyle.Height(theme.HeightControl),
-				mygostyle.Radius(theme.RadiusMD),
-				mygostyle.Grow(1),
-				mygostyle.MinWidth(0),
 				mygostyle.Background(inBG),
 				mygostyle.Hover(mygostyle.Background(hoverBG)),
 			)
 			bui.InputEditMenu(in)
+			onFocus := func(focused bool) {
+				if bindings != nil && bindings.SetInputFocus != nil {
+					if focused {
+						bindings.SetInputFocus(item.ID)
+					} else {
+						bindings.SetInputFocus("")
+					}
+				}
+			}
+			onChanged := func() {
+				next := draftSig.Peek()
+				values[item.ID] = next
+				if bindings != nil && bindings.OnDraftChanged != nil {
+					bindings.OnDraftChanged(item.ID, next)
+				}
+				if onChange != nil {
+					onChange(item.ID, next, false)
+				}
+			}
+			if ta != nil {
+				ta.OnFocus(onFocus)
+				ta.OnChange(onChanged)
+			}
 			if ti != nil {
 				ti.OnFocus(func(focused bool) {
 					if bindings != nil && bindings.SetInputFocus != nil {
@@ -888,7 +933,7 @@ func renderItem(
 				})
 			}
 		}
-		if item.Layout == "stacked" {
+		if item.Layout == "stacked" || multiline {
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
 					renderFieldLabel(item.Label)

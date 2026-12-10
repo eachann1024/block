@@ -49,6 +49,13 @@ type ModelOption struct {
 	Value string
 	Label string
 	Group string
+	// ThinkingManaged indicates this model explicitly declares its supported
+	// thinking levels in ThinkingLevels (empty means not configurable).
+	ThinkingManaged bool
+	ThinkingLevels  []ThinkingOption
+	// ThinkingModels maps a normalized thinking level to a backend's legacy
+	// suffixed model ID (e.g. "medium" -> "gemini-4-neon-medium").
+	ThinkingModels map[string]string
 }
 
 func (c *Controller) SetBackendStatusOverride(kind model.BackendKind, status *BackendStatus) {
@@ -675,12 +682,42 @@ func (c *Controller) SetActiveBackend(kind model.BackendKind) error {
 
 func (c *Controller) backendThinkingLocked(kind model.BackendKind) string {
 	if opt, ok := c.backendsCfg.Adapters[string(kind)]; ok {
-		switch opt.ThinkingLevel {
-		case "low", "medium", "high":
-			return opt.ThinkingLevel
+		if norm := normalizeThinkingLevel(opt.ThinkingLevel); norm != "" {
+			return norm
 		}
 	}
 	return "medium"
+}
+
+func (c *Controller) findModelOptionLocked(kind model.BackendKind, modelVal string) *ModelOption {
+	modelVal = strings.TrimSpace(modelVal)
+	choices := c.backendModels[kind]
+	if len(choices) == 0 {
+		return nil
+	}
+	if modelVal == "" {
+		return &choices[0]
+	}
+	for i := range choices {
+		if choices[i].Value == modelVal {
+			return &choices[i]
+		}
+	}
+	if kind == model.BackendAgy {
+		if base, _, ok := matchAgyModelSelection(modelVal, choices); ok {
+			for i := range choices {
+				if choices[i].Value == base {
+					return &choices[i]
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func (c *Controller) modelThinkingStateLocked(kind model.BackendKind, modelVal, desired string) ([]ThinkingOption, string) {
+	opt := c.findModelOptionLocked(kind, modelVal)
+	return resolveThinkingForOption(opt, desired)
 }
 
 func (c *Controller) backendModelLocked(kind model.BackendKind) string {
@@ -726,9 +763,9 @@ func (c *Controller) setBackendModelLocked(kind model.BackendKind, m string) err
 }
 
 func (c *Controller) setBackendThinkingLocked(kind model.BackendKind, level string) error {
-	switch level {
-	case "low", "medium", "high":
-	default:
+	if norm := normalizeThinkingLevel(level); norm != "" {
+		level = norm
+	} else {
 		level = "medium"
 	}
 	if c.backendsCfg.Adapters == nil {
@@ -747,7 +784,10 @@ const modelCacheFreshFor = 5 * time.Second
 
 func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string {
 	stored := strings.TrimSpace(c.backendModelLocked(kind))
-	choices := c.backendModels[kind]
+	choices := c.visibleModelsLocked(kind)
+	if len(choices) == 0 {
+		choices = c.backendModels[kind]
+	}
 	if stored != "" {
 		if len(choices) == 0 {
 			return stored
@@ -755,6 +795,11 @@ func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string 
 		for _, ch := range choices {
 			if ch.Value == stored {
 				return stored
+			}
+		}
+		if kind == model.BackendAgy {
+			if base, _, ok := matchAgyModelSelection(stored, choices); ok {
+				return base
 			}
 		}
 		if kind == model.BackendBuiltin {
@@ -839,6 +884,12 @@ func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {
 	delete(c.backendModels, kind)
 	delete(c.modelStatus, kind)
 	delete(c.modelRefreshed, kind)
+	if kind == model.BackendBuiltin {
+		clear(c.providerModels)
+		clear(c.providerModelStat)
+		clear(c.providerModelAt)
+		clear(c.providerModelGen)
+	}
 }
 
 func (c *Controller) beginModelRefreshLocked(kind model.BackendKind, force bool) (uint64, bool) {
@@ -869,6 +920,23 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 	c.backendModels[kind] = opts
 	c.modelRefreshed[kind] = time.Now()
 	c.modelStatus[kind] = "ready"
+	if kind == model.BackendBuiltin {
+		c.syncProviderModelsFromBuiltinLocked(opts)
+	}
+	if kind == model.BackendAgy && len(opts) > 0 {
+		if c.backendsCfg.Adapters != nil {
+			if aOpt, ok := c.backendsCfg.Adapters[string(kind)]; ok && !aOpt.Locked && strings.TrimSpace(aOpt.Model) != "" {
+				if base, inferredLv, matched := matchAgyModelSelection(aOpt.Model, opts); matched && base != aOpt.Model {
+					aOpt.Model = base
+					if inferredLv != "" {
+						aOpt.ThinkingLevel = inferredLv
+					}
+					c.backendsCfg.Adapters[string(kind)] = aOpt
+					_ = c.writeJSONFile("ai-backends.json", c.backendsCfg)
+				}
+			}
+		}
+	}
 	if c.annotCfg.Backend == kind && len(opts) > 0 {
 		next := c.annotCfg
 		curModel := strings.TrimSpace(next.Model)
@@ -919,10 +987,22 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 		} else {
 			found := false
 			if curModel != "" {
-				for _, opt := range opts {
-					if opt.Value == curModel {
+				if kind == model.BackendAgy {
+					if base, inferredLv, matched := matchAgyModelSelection(curModel, opts); matched {
 						found = true
-						break
+						if base != curModel {
+							next.Model = base
+							if inferredLv != "" {
+								next.Thinking = inferredLv
+							}
+						}
+					}
+				} else {
+					for _, opt := range opts {
+						if opt.Value == curModel {
+							found = true
+							break
+						}
 					}
 				}
 			}
@@ -1253,38 +1333,6 @@ func agySignInRequired(err error) bool {
 
 func agySignInMessage() string {
 	return theme.Tr("请先在终端运行 agy 完成登录", "Run agy in a terminal to sign in first")
-}
-
-func listAgyModels(ctx context.Context) ([]ModelOption, error) {
-	agyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	out, err := cliCommand(agyCtx, "agy", "models").Output()
-	if err != nil {
-		if agySignInRequired(err) {
-			return nil, errors.New(agySignInMessage())
-		}
-		return nil, fmt.Errorf("agy models failed: %w", err)
-	}
-	var opts []ModelOption
-	for _, line := range strings.Split(string(out), "\n") {
-		val, label, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
-		}
-		val = strings.TrimSpace(val)
-		label = strings.TrimSpace(label)
-		if val == "" {
-			continue
-		}
-		if label == "" {
-			label = val
-		}
-		opts = append(opts, ModelOption{Value: val, Label: label})
-	}
-	if len(opts) == 0 {
-		return nil, errors.New("agy returned no models; run agy in a terminal to check sign-in")
-	}
-	return opts, nil
 }
 
 func listClaudeModels(parent context.Context) ([]ModelOption, error) {
@@ -2511,27 +2559,60 @@ func (c *Controller) streamAgy(turn *assistantTurn, scanner *lineReader, stdin i
 	})
 
 	reqID := 3
-	if modelName != "" && modelName != "default" {
-		if err := send(reqID, "session/set_model", map[string]any{
-			"sessionId": sessionID,
-			"modelId":   modelName,
-		}); err != nil {
-			return err
+	sessionState := newRes
+	modelCfgID, targetModel, useSetModel, legacyThoughtCfgID, targetThinking := resolveAgyACPTurnConfig(sessionState, modelName, turn.thinking)
+	if targetModel != "" {
+		if modelCfgID != "" && !useSetModel {
+			if err := send(reqID, "session/set_config_option", map[string]any{
+				"sessionId": sessionID,
+				"configId":  modelCfgID,
+				"value":     targetModel,
+			}); err != nil {
+				return err
+			}
+			res, err := readResponse(strconv.Itoa(reqID))
+			if err != nil {
+				return err
+			}
+			if res != nil && res["configOptions"] != nil {
+				sessionState = res
+			}
+			reqID++
+		} else {
+			if err := send(reqID, "session/set_model", map[string]any{
+				"sessionId": sessionID,
+				"modelId":   targetModel,
+			}); err != nil {
+				return err
+			}
+			if _, err := readResponse(strconv.Itoa(reqID)); err != nil {
+				return err
+			}
+			reqID++
 		}
-		if _, err := readResponse(strconv.Itoa(reqID)); err != nil {
-			return err
+	}
+	if targetThinking != "" {
+		if cfgID, lv, shouldSet := resolveAgyACPThoughtLevel(sessionState, targetThinking); shouldSet {
+			if err := send(reqID, "session/set_config_option", map[string]any{
+				"sessionId": sessionID,
+				"configId":  cfgID,
+				"value":     lv,
+			}); err != nil {
+				return err
+			}
+			_, _ = readResponse(strconv.Itoa(reqID))
+			reqID++
+		} else if legacyThoughtCfgID != "" && modelCfgID == "" {
+			if err := send(reqID, "session/set_config_option", map[string]any{
+				"sessionId": sessionID,
+				"configId":  legacyThoughtCfgID,
+				"value":     targetThinking,
+			}); err != nil {
+				return err
+			}
+			_, _ = readResponse(strconv.Itoa(reqID))
+			reqID++
 		}
-		reqID++
-	} else if turn.thinking != "" {
-		if err := send(reqID, "session/set_config_option", map[string]any{
-			"sessionId": sessionID,
-			"configId":  "thought_level",
-			"value":     turn.thinking,
-		}); err != nil {
-			return err
-		}
-		_, _ = readResponse(strconv.Itoa(reqID))
-		reqID++
 	}
 
 	if err := send(reqID, "session/prompt", map[string]any{

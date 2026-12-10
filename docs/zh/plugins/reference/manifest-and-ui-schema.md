@@ -448,7 +448,7 @@ preview 控件的配置对象，支持文章、多卡、前后对比和计划列
 
 #### `input`
 
-单行文本输入框。
+文本输入框，默认单行。
 
 提交值类型：`string`
 
@@ -461,6 +461,7 @@ preview 控件的配置对象，支持文章、多卡、前后对比和计划列
 | `placeholder` | `string` |  | 严格模式禁 Emoji。 |
 | `layout` | `"" \| "stacked"` |  | 设为 "stacked" 改为上下排布；需 "form_layout"。 |
 | `autosave` | `string` |  | 动作 ID；失焦或停打 800ms 后触发自动保存；需 "form_autosave"。 |
+| `multiline` | `boolean` |  | 设为 true 改为多行输入，值里用真实换行分隔；需 "input_multiline"。 |
 | `visible_when` | `UIVisibleWhen` |  |  |
 
 此控件只认上表字段。

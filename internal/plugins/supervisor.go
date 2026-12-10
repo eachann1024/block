@@ -2028,7 +2028,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 				s.views[key] = vs
 			}
 			vs.BusyAction = ""
-			vs.Error = err.Error()
+			vs.Error = UserErrorText(err)
 			vs.RetryKind = RetryKindUninstall
 			vs.FailedActionID = ""
 			vs.FailedNotePath = ""
@@ -2471,7 +2471,7 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 			} else {
 				vs.Loading = false
 				if !vs.errorFromBg {
-					vs.Error = err.Error()
+					vs.Error = UserErrorText(err)
 					vs.RetryKind = RetryKindReload
 					logErr = !isPluginDisabledError(err)
 				}
@@ -2555,7 +2555,7 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 			} else {
 				vs.Loading = false
 				if !vs.errorFromBg {
-					vs.Error = err.Error()
+					vs.Error = UserErrorText(err)
 					vs.RetryKind = RetryKindReload
 					logErr = !isPluginDisabledError(err)
 				}
@@ -2999,7 +2999,7 @@ func (s *Supervisor) refreshPreviewForSeq(pluginID, nbRoot string, surface Surfa
 			if isPluginReplacingError(err) || replacingNow || replacedDuringCall {
 				cur.pendingReload = true
 			} else {
-				cur.Error = err.Error()
+				cur.Error = UserErrorText(err)
 				cur.RetryKind = RetryKindReload
 			}
 		}
@@ -3022,7 +3022,7 @@ func (s *Supervisor) refreshPreviewForSeq(pluginID, nbRoot string, surface Surfa
 			if replacingNow || replacedDuringCall {
 				cur.pendingReload = true
 			} else {
-				cur.Error = err.Error()
+				cur.Error = UserErrorText(err)
 				cur.RetryKind = RetryKindReload
 			}
 		}
@@ -3257,7 +3257,7 @@ func (s *Supervisor) triggerSurfaceActionAsync(pluginID string, surface Surface,
 				cur.Notice = ""
 				reloadAfterCancel = true
 			} else if err != nil {
-				cur.Error = err.Error()
+				cur.Error = UserErrorText(err)
 				cur.LastActionID = actionID
 				cur.LastActionTone = "danger"
 				cur.LastActionMessage = err.Error()

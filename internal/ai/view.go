@@ -817,6 +817,12 @@ func isModelOptionSelected(activeKind model.BackendKind, curModel, curProvider, 
 	if curModel == optValue {
 		return true
 	}
+	if activeKind == model.BackendAgy {
+		if base, _, ok := matchAgyModelSelection(curModel, allOptions); ok && base == optValue {
+			return true
+		}
+		return false
+	}
 	if activeKind != model.BackendBuiltin {
 		return false
 	}
@@ -875,10 +881,12 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 		selected = visible[0]
 	}
 	search := c.deckSearch
-	models := append([]ModelOption(nil), c.backendModels[selected]...)
+	models := c.visibleModelsLocked(selected)
+	rawModelCount := len(c.backendModels[selected])
 	mStatus := c.modelStatus[selected]
 	curModel := c.effectiveBackendModelLocked(selected)
 	curThinking := c.backendThinkingLocked(selected)
+	thinkLevels, effThinking := c.modelThinkingStateLocked(selected, curModel, curThinking)
 	curProvider := strings.TrimSpace(c.providerCfg.Provider)
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
 	c.mu.RUnlock()
@@ -991,12 +999,16 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 	// providers or filtering never shifts the popover under the cursor.
 	listMaxH := theme.Space6 + theme.Space8 + float32(maxRows)*rowH + float32(maxRows-1)*listGap
 	overhead := headerH + footerH + sepW + 2
-	effectiveListH := min(listMaxH, max(maxH-overhead, 64))
-	popH := min(effectiveListH+overhead, maxH)
+	baseListH := min(listMaxH, max(maxH-overhead, 64))
+	effectiveListH := baseListH
+	popH := min(baseListH+overhead, maxH)
+	if len(thinkLevels) == 0 {
+		effectiveListH = max(popH-(headerH+sepW+2), 64)
+	}
 
 	showTopBackendTabs := isMultiBackend && !showLeftRail
 	allContentH := estimateModelListHeight(models, rowH, listGap, listPadY, distinctModelGroups(models) >= 2)
-	showSearch := allContentH > effectiveListH || lowQ != "" || isElementFocused(c.deckSearchHandle)
+	showSearch := allContentH > baseListH || lowQ != "" || isElementFocused(c.deckSearchHandle)
 
 	ais := pal.AISurface()
 	deckScroll := ensureScrollState(&c.deckScroll)
@@ -1259,7 +1271,7 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							})
 							return
 						}
-						if len(models) == 0 && mStatus == "loading" {
+						if rawModelCount == 0 && mStatus == "loading" {
 							renderDeckModelSkeleton(pal, rowH, rowPX, listGap, min(maxRows, 6))
 							return
 						}
@@ -1348,61 +1360,12 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 						}
 					})
 
-					// 4. Footer: Plan B thinking level bar (icon + 3 equal buttons).
-					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(sepW, 0, 0, 0)).Children(func() {
-						thinkTip := ui.Box().Style(style.Width(theme.HeightCompact), style.Height(theme.HeightCompact), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
-						bui.Tooltip(thinkTip, theme.Tr("思考强度", "Thinking Level"))
-						thinkTip.Children(func() {
-							icons.Draw(icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-						})
-						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
-							for _, lv := range []struct{ id, label string }{
-								{"low", "Low"},
-								{"medium", "Medium"},
-								{"high", "High"},
-							} {
-								level := lv.id
-								isAct := curThinking == level || (curThinking == "" && level == "high")
-								btnID := "ai-thinking-" + level
-								btnRad := theme.RadiusMD
-								if glassShell {
-									btnRad = theme.RadiusListG
-								}
-								btnAttrs := []style.Attr{
-									style.Grow(1), style.MinWidth(0), style.Height(theme.HeightCompact),
-									style.Align(style.Center), style.Justify(style.Center),
-									style.Radius(btnRad), style.Cursor(style.CursorPointer),
-								}
-								if !isAct {
-									btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-								}
-								btn := ui.ButtonBase().Key(btnID).Style(btnAttrs...).Label(lv.label)
-								if glassShell && isAct {
-									bui.GlassListSelectedSurface(btn)
-								} else {
-									bg := style.Transparent
-									if isAct {
-										bg = ais.SelectedBG
-									}
-									bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
-								}
-								bui.TactileButton(btn, false, false, false)
-								btn.Children(func() {
-									col := pal.TextSecondary
-									fw := theme.WeightRegular
-									if isAct {
-										col, fw = pal.Text, theme.WeightControl
-									}
-									ui.Text(lv.label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(fw)), style.TextColor(col), style.SingleLine(true))
-								})
-								btn.OnClick(func() {
-									c.mu.Lock()
-									_ = c.setBackendThinkingLocked(selected, level)
-									c.mu.Unlock()
-									c.requestRedraw()
-								})
-							}
-						})
+					// 4. Footer: dynamic thinking level bar (hidden when the active model is not configurable).
+					renderThinkingLevelBar(pal, glassShell, sepW, sepCol, "ai-thinking-", thinkLevels, effThinking, func(level string) {
+						c.mu.Lock()
+						_ = c.setBackendThinkingLocked(selected, level)
+						c.mu.Unlock()
+						c.requestRedraw()
 					})
 				})
 			})
@@ -1524,6 +1487,7 @@ func (c *Controller) RenderSettingsTab() {
 	}
 	annotCfg := c.annotCfg
 	annotOpen := c.annotMenuOpen
+	modelMgrOpen := c.modelMgrOpen
 	provModalOpen := c.addProvModalOpen
 	agentModalOpen := c.addAgentModalOpen
 	c.mu.RUnlock()
@@ -1654,6 +1618,8 @@ func (c *Controller) RenderSettingsTab() {
 							})
 
 							ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+								c.renderModelManagerTrigger(pal, true, p.ID, "", "ai-provider-models-"+p.ID)
+
 								chev := icons.ChevronDown
 								chevLbl := theme.Tr("展开", "Expand")
 								if isExpanded {
@@ -1793,6 +1759,8 @@ func (c *Controller) RenderSettingsTab() {
 
 								trailingMetaBadge(verTag)
 
+								c.renderModelManagerTrigger(pal, false, "", k, "ai-agent-models-"+suffix)
+
 								on := enabled
 								bui.TogglePill(toggleID, lbl, &on, false, func(next bool) {
 									c.mu.Lock()
@@ -1832,6 +1800,9 @@ func (c *Controller) RenderSettingsTab() {
 
 		if cfg.Enabled && annotOpen {
 			c.renderAnnotationModelPopover(pal, recognized, backends, annotAnchor)
+		}
+		if cfg.Enabled && modelMgrOpen {
+			c.renderModelManagerPopover(pal)
 		}
 
 		if provModalOpen {
@@ -2257,6 +2228,7 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 
 func (c *Controller) openAddProviderModal() {
 	c.mu.Lock()
+	c.modelMgrOpen = false
 	c.addProvModalOpen = true
 	c.addProvPreset = "openai"
 	c.addProvName = theme.Tr("OpenAI 兼容", "OpenAI Compatible")
@@ -2504,6 +2476,7 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 
 func (c *Controller) openAddAgentModal() {
 	c.mu.Lock()
+	c.modelMgrOpen = false
 	pick := model.BackendCodex
 	for _, k := range c.detectedCLIAgentsLocked() {
 		if !c.backendsCfg.Adapters[string(k)].Added {
@@ -3022,15 +2995,59 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 	})
 }
 
-func thinkingDisplayLabel(lv string) string {
-	switch lv {
-	case "low":
-		return "Low"
-	case "medium":
-		return "Medium"
-	default:
-		return "High"
+// renderThinkingLevelBar draws the per-model thinking level footer: a think
+// icon plus one equal-width button per level; nothing when levels is empty.
+func renderThinkingLevelBar(pal theme.Palette, glassShell bool, sepW float32, sepCol style.Color, idPrefix string, levels []ThinkingOption, eff string, onPick func(level string)) {
+	if len(levels) == 0 {
+		return
 	}
+	ais := pal.AISurface()
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(sepW, 0, 0, 0)).Children(func() {
+		thinkTip := ui.Box().Style(style.Width(theme.HeightCompact), style.Height(theme.HeightCompact), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
+		bui.Tooltip(thinkTip, theme.Tr("思考强度", "Thinking Level"))
+		thinkTip.Children(func() {
+			icons.Draw(icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
+		})
+		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
+			for _, lv := range levels {
+				level := lv.Value
+				label := lv.Label
+				isAct := eff == level
+				btnRad := theme.RadiusMD
+				if glassShell {
+					btnRad = theme.RadiusListG
+				}
+				btnAttrs := []style.Attr{
+					style.Grow(1), style.MinWidth(0), style.Height(theme.HeightCompact),
+					style.Align(style.Center), style.Justify(style.Center),
+					style.Radius(btnRad), style.Cursor(style.CursorPointer),
+				}
+				if !isAct {
+					btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
+				}
+				btn := ui.ButtonBase().Key(idPrefix + level).Style(btnAttrs...).Label(label)
+				if glassShell && isAct {
+					bui.GlassListSelectedSurface(btn)
+				} else {
+					bg := style.Transparent
+					if isAct {
+						bg = ais.SelectedBG
+					}
+					bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
+				}
+				bui.TactileButton(btn, false, false, false)
+				btn.Children(func() {
+					col := pal.TextSecondary
+					fw := theme.WeightRegular
+					if isAct {
+						col, fw = pal.Text, theme.WeightControl
+					}
+					ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(fw)), style.TextColor(col), style.SingleLine(true))
+				})
+				btn.OnClick(func() { onPick(level) })
+			}
+		})
+	})
 }
 
 func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg model.AnnotationConfig, annotOpen bool) ui.Element {
@@ -3043,6 +3060,7 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 	}
 	lbl := c.modelLabelLocked(kind, strings.TrimSpace(annotCfg.Model))
 	tipGroup, tipModel := c.modelLabelPartsLocked(kind, strings.TrimSpace(annotCfg.Model))
+	_, effAnnotThinking := c.modelThinkingStateLocked(kind, strings.TrimSpace(annotCfg.Model), annotCfg.Thinking)
 	errTargetKind := kind
 	if annotOpen && c.annotMenuBackend != "" {
 		errTargetKind = c.annotMenuBackend
@@ -3056,7 +3074,7 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 	if lbl == "" {
 		lbl = backendLabel(kind)
 	}
-	thinkLbl := thinkingDisplayLabel(annotCfg.Thinking)
+	thinkLbl := thinkingDisplayLabel(effAnnotThinking)
 	if tipModel == "" {
 		tipModel = lbl
 	}
@@ -3132,6 +3150,7 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 				c.annotMenuOpen = !c.annotMenuOpen
 				nextOpen := c.annotMenuOpen
 				if nextOpen {
+					c.modelMgrOpen = false
 					c.annotMenuSearch = ""
 					_, _ = c.ensureValidAnnotationConfigLocked()
 					if c.annotCfg.Backend != "" {
@@ -3176,8 +3195,15 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 			activeKind = model.BackendBuiltin
 		}
 	}
-	choices := append([]ModelOption(nil), c.backendModels[activeKind]...)
+	choices := c.visibleModelsLocked(activeKind)
 	status := c.modelStatus[activeKind]
+	annotThinkModel := ""
+	if activeKind == annotCfg.Backend {
+		annotThinkModel = strings.TrimSpace(annotCfg.Model)
+	} else if len(choices) > 0 {
+		annotThinkModel = choices[0].Value
+	}
+	annotThinkLevels, effAnnotThinking := c.modelThinkingStateLocked(activeKind, annotThinkModel, annotCfg.Thinking)
 	c.mu.RUnlock()
 	_ = recognized
 	_ = backends
@@ -3223,6 +3249,9 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 		topRailH = 40
 	}
 	footerH := theme.HeightCompact + theme.Space6*2 + sepW
+	if len(annotThinkLevels) == 0 {
+		footerH = 0
+	}
 	listViewportNoSearch := max(popH-footerH-topRailH, 64)
 	allContentH := estimateModelListHeight(choices, theme.HeightControl, theme.Space2, theme.Space6, distinctModelGroups(choices) >= 2)
 	showSearch := true // keeps the refresh button reachable even for short lists
@@ -3557,63 +3586,14 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 						}
 					})
 
-					// 3. Bottom thinking level bar (full-width hairline top border + icon + 3 equal buttons).
-					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.BorderColor(sepCol), style.BorderWidth(sepW, 0, 0, 0)).Children(func() {
-						thinkTip := ui.Box().Style(style.Width(theme.HeightCompact), style.Height(theme.HeightCompact), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
-						bui.Tooltip(thinkTip, theme.Tr("思考强度", "Thinking Level"))
-						thinkTip.Children(func() {
-							icons.Draw(icons.ToolThink, theme.IconInline, pal.DuoIconColors(pal.TextSecondary))
-						})
-						ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
-							for _, lv := range []struct{ id, label string }{
-								{"low", "Low"},
-								{"medium", "Medium"},
-								{"high", "High"},
-							} {
-								level := lv.id
-								isAct := annotCfg.Thinking == level || (annotCfg.Thinking == "" && level == "high")
-								btnID := "annotation-thinking-" + level
-								btnRad := theme.RadiusMD
-								if glassShell {
-									btnRad = theme.RadiusListG
-								}
-								btnAttrs := []style.Attr{
-									style.Grow(1), style.MinWidth(0), style.Height(theme.HeightCompact),
-									style.Align(style.Center), style.Justify(style.Center),
-									style.Radius(btnRad), style.Cursor(style.CursorPointer),
-								}
-								if !isAct {
-									btnAttrs = append(btnAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
-								}
-								btn := ui.ButtonBase().Key(btnID).Style(btnAttrs...).Label(lv.label)
-								if glassShell && isAct {
-									bui.GlassListSelectedSurface(btn)
-								} else {
-									bg := style.Transparent
-									if isAct {
-										bg = ais.SelectedBG
-									}
-									bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
-								}
-								bui.TactileButton(btn, false, false, false)
-								btn.Children(func() {
-									col := pal.TextSecondary
-									fw := theme.WeightRegular
-									if isAct {
-										col, fw = pal.Text, theme.WeightControl
-									}
-									ui.Text(lv.label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(fw)), style.TextColor(col), style.SingleLine(true))
-								})
-								btn.OnClick(func() {
-									c.mu.Lock()
-									next := c.annotCfg
-									next.Thinking = level
-									_ = c.saveAnnotationConfigLocked(next)
-									c.mu.Unlock()
-									c.requestRedraw()
-								})
-							}
-						})
+					// 3. Bottom thinking level bar (dynamic per-model levels; hidden when not configurable).
+					renderThinkingLevelBar(pal, glassShell, sepW, sepCol, "annotation-thinking-", annotThinkLevels, effAnnotThinking, func(level string) {
+						c.mu.Lock()
+						next := c.annotCfg
+						next.Thinking = level
+						_ = c.saveAnnotationConfigLocked(next)
+						c.mu.Unlock()
+						c.requestRedraw()
 					})
 				})
 			})
