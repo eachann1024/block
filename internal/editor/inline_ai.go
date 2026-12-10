@@ -891,8 +891,7 @@ func (s *Session) aiRun(instruction, restoreInput string, refineExisting bool) {
 	if s.inlineAIStreamResponder == nil && s.inlineAIResponder == nil {
 		cancelCtx()
 		ai.CancelCtx = nil
-		out := offlineInlineAI(ai.ContextBefore, ai.Original, prevDraft, instruction)
-		s.applyInlineAIResult(aiAsyncResult{Serial: serial, Draft: out})
+		s.applyInlineAIResult(aiAsyncResult{Serial: serial, Err: theme.Tr("AI 未就绪，请先在设置里配置 AI。", "AI is not ready. Set up AI in Settings first.")})
 		return
 	}
 
@@ -1329,81 +1328,6 @@ func cleanInlineAIMarkdown(raw string) string {
 		}
 	}
 	return strings.TrimSpace(raw)
-}
-
-func offlineInlineAI(ctxBefore, orig, prevDraft, instruction string) string {
-	inst := strings.TrimSpace(instruction)
-	src := strings.TrimSpace(orig)
-	if strings.TrimSpace(prevDraft) != "" {
-		src = strings.TrimSpace(prevDraft)
-	}
-
-	if src == "" {
-		topic := lastNonEmptyLine(ctxBefore)
-		if topic == "" {
-			topic = theme.Tr("当前主题", "this topic")
-		}
-		switch {
-		case PresetContinue.MatchesInput(inst) || strings.Contains(inst, "续写"):
-			return theme.Tr(
-				"在此基础上，可以进一步明确关键步骤与预期产出，确保后续执行清晰可追踪。",
-				"From here, spell out the next steps and the expected result so the work stays easy to follow.",
-			)
-		case PresetOutline.MatchesInput(inst) || strings.Contains(inst, "大纲"):
-			return fmt.Sprintf(theme.Tr(
-				"### 背景与目标\n- 明确围绕「%s」的核心目标\n\n### 核心方案\n- 拆解关键里程碑与交付物",
-				"### Background and goal\n- State the goal for %s\n\n### Approach\n- Break out the milestones and deliverables",
-			), topic)
-		case PresetTasks.MatchesInput(inst) || strings.Contains(inst, "待办"):
-			return theme.Tr(
-				"- [ ] 梳理核心需求与边界\n- [ ] 完成第一版实现并自测\n- [ ] 复核细节并整理结论",
-				"- [ ] List the requirements and boundaries\n- [ ] Build a first version and try it\n- [ ] Review the details and write up the result",
-			)
-		case PresetBrainstorm.MatchesInput(inst) || strings.Contains(inst, "头脑风暴"):
-			return theme.Tr(
-				"- 从用户高频场景切入，减少前置配置成本\n- 优先打磨核心闭环体验\n- 提供可逆操作与清晰反馈\n- 结合示例模板降低上手门槛",
-				"- Start from the most common task and cut setup work\n- Polish the core loop first\n- Make actions reversible and the feedback clear\n- Add an example template so it is easier to start",
-			)
-		default:
-			return inst
-		}
-	}
-
-	switch {
-	case PresetSimplify.MatchesInput(inst) || strings.Contains(inst, "精简"):
-		lines := strings.Split(src, "\n")
-		if len(lines) > 1 {
-			return strings.TrimSpace(lines[0])
-		}
-		runes := []rune(src)
-		if len(runes) > 36 {
-			return strings.TrimSpace(string(runes[:36])) + theme.Tr("。", ".")
-		}
-		return src
-	case PresetTranslate.MatchesInput(inst) || strings.Contains(inst, "译") || strings.Contains(strings.ToLower(inst), "translate"):
-		if containsCJK(src) {
-			return "[EN] " + src
-		}
-		return theme.Tr("[译] ", "[ZH] ") + src
-	case PresetPlain.MatchesInput(inst) || strings.Contains(inst, "通俗"):
-		return strings.TrimSpace(src) + theme.Tr("（简言之：核心意思保持不变，表达更直观）", " (in short: same meaning, plainer wording)")
-	case PresetPolish.MatchesInput(inst) || strings.Contains(inst, "润色"):
-		return strings.TrimSpace(src)
-	default:
-		if strings.TrimSpace(prevDraft) != "" {
-			return strings.TrimSpace(prevDraft) + "\n\n" + inst
-		}
-		return strings.TrimSpace(src)
-	}
-}
-
-func containsCJK(s string) bool {
-	for _, r := range s {
-		if r >= 0x4e00 && r <= 0x9fff {
-			return true
-		}
-	}
-	return false
 }
 
 func lastNonEmptyLine(s string) string {

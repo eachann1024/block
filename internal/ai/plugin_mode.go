@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -28,8 +27,6 @@ import (
 const (
 	maxLocalFileBytes      = 48 * 1024
 	maxLocalLineScanBytes  = 4 * 1024 * 1024
-	defaultLocalDirEntries = 200
-	maxLocalDirEntries     = 500
 	defaultShellTimeoutSec = 30
 	maxShellTimeoutSec     = 120
 	maxShellOutputBytes    = 32 * 1024
@@ -56,7 +53,7 @@ type PluginCardState struct {
 type PluginToolBridge interface {
 	PluginToolSpecs() []PluginToolSpec
 	CallPluginTool(name string, rawArgs json.RawMessage) (string, bool)
-	PluginSystemPrompt(locale string, withLocalTools bool) string
+	PluginSystemPrompt(locale string, withLocalTools, directTools bool) string
 	EnsureLocalMCPPromptContext(locale string) string
 	OpenPluginSettings(pluginID string)
 	PluginCardState(pluginID string) PluginCardState
@@ -231,14 +228,6 @@ func localUnsandboxedToolDefinitions() []any {
 			},
 			"required": []string{"path"},
 		}),
-		fn("listLocalDir", "无沙箱列出本机任意目录的文件与子目录（支持 ~ 展开），默认最多返回 200 项，标注类型与大小。", map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"path":       map[string]any{"type": "string", "description": "本机目录路径（支持绝对路径或 ~ 开头路径）"},
-				"maxEntries": map[string]any{"type": "integer", "description": "最多返回的目录项数量（默认 200，上限 500）"},
-			},
-			"required": []string{"path"},
-		}),
 		fn("runShell", "无沙箱执行本机 Shell 命令（macOS/Linux 使用 zsh/sh，Windows 使用 PowerShell），默认 30 秒超时（上限 120 秒），返回 exitCode、合并输出（最多 32KB）与 timedOut。", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -277,7 +266,7 @@ func executeReadLocalFile(ctx context.Context, args map[string]any) (string, err
 		return "", err
 	}
 	if info.IsDir() {
-		return "", errors.New(theme.Tr("目标路径是目录，请使用 listLocalDir", "Path is a directory; use listLocalDir instead"))
+		return "", errors.New(theme.Tr("目标路径是目录，请用 runShell 列出目录内容", "Path is a directory; list it with runShell instead"))
 	}
 
 	f, err := os.Open(path)
@@ -377,74 +366,6 @@ func truncateUTF8Bytes(s string, maxBytes int) string {
 		n--
 	}
 	return s[:n]
-}
-
-func executeListLocalDir(ctx context.Context, args map[string]any) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	rawPath, _ := args["path"].(string)
-	path := expandHomePath(rawPath)
-	if path == "" {
-		return "", errors.New(theme.Tr("请提供目录路径", "Directory path is required"))
-	}
-	maxEntries, hasMax, err := parseOptionalPositiveInt(args, "maxEntries")
-	if err != nil {
-		return "", errors.New(theme.Tr("maxEntries 必须是正整数", "maxEntries must be a positive integer"))
-	}
-	if !hasMax || maxEntries <= 0 {
-		maxEntries = defaultLocalDirEntries
-	}
-	if maxEntries > maxLocalDirEntries {
-		maxEntries = maxLocalDirEntries
-	}
-
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return "", err
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		di, dj := entries[i].IsDir(), entries[j].IsDir()
-		if di != dj {
-			return di
-		}
-		return entries[i].Name() < entries[j].Name()
-	})
-
-	total := len(entries)
-	hasMore := total > maxEntries
-	if hasMore {
-		entries = entries[:maxEntries]
-	}
-
-	items := make([]map[string]any, 0, len(entries))
-	for _, ent := range entries {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		kind := "file"
-		if ent.IsDir() {
-			kind = "dir"
-		} else if ent.Type()&os.ModeSymlink != 0 {
-			kind = "symlink"
-		}
-		item := map[string]any{
-			"name": ent.Name(),
-			"type": kind,
-		}
-		if kind != "dir" {
-			if info, infoErr := ent.Info(); infoErr == nil {
-				item["size"] = info.Size()
-			}
-		}
-		items = append(items, item)
-	}
-	return marshalJSON(map[string]any{
-		"path":    path,
-		"entries": items,
-		"total":   total,
-		"hasMore": hasMore,
-	}), nil
 }
 
 type limitedShellBuffer struct {

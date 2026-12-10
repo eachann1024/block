@@ -157,7 +157,6 @@ function polishSelection(context) {
   const ai = callHost("host.ai.complete", {
     system_prompt: `Rewrite the user's Markdown snippet in a ${styleHint} style. Return only the rewritten Markdown without extra fences or commentary.`,
     user_prompt: raw,
-    max_tokens: 1500,
   });
 
   const rewritten = String(ai?.text || "").trim();
@@ -196,7 +195,6 @@ function prependSummary(context) {
   const ai = callHost("host.ai.complete", {
     system_prompt: "Summarize the Markdown note into 2-3 concise bullet points in the same language as the note. Output Markdown bullet list only.",
     user_prompt: content.slice(0, 12000),
-    max_tokens: 512,
   });
   const summary = String(ai?.text || "").trim();
   if (!summary) {
@@ -362,7 +360,7 @@ serve(async (method, params) => {
 - **Optimistic concurrency & dirty protection**: Always pass `doc.revision` as `expected_revision` in `host.notes.write`. When the editor has unsaved edits or the file changed on disk, Block returns `-32006` so you never clobber user work.
 - **Re-read before chained writes**: `host.notes.write` returns `{"ok": true, "changed": true|false}` without a new `revision`—re-read with `host.notes.read` before a second write.
 - **Immediate flush on selection edits**: `host.editor.insert` parses Markdown into native blocks and saves immediately, avoiding dirty-state races.
-- **AI API notes**: `host.ai.complete`'s `max_tokens` (`0..16384`) is validated only and currently not forwarded to the underlying model; `host.ai.open_with_prompt` auto-sends immediately when AI is ready and idle.
+- **AI API notes**: `host.ai.complete`'s `max_tokens` is deprecated and ignored by the host, so omit it; `host.ai.open_with_prompt` auto-sends immediately when AI is ready and idle.
 
 ## 3. How Users Install & Invoke
 

@@ -828,83 +828,18 @@ func (w *Workspace) inlineAIStreamRespond(ctx context.Context, ctxText, orig, dr
 			return stripOuterMarkdownFence(out), nil
 		}
 	}
-	out := w.inlineAIOfflineFallback(ctxText, orig, draft, instruction)
-	if onDelta != nil {
-		onDelta(out)
+	if w.ai == nil || !w.ai.IsLiveProviderReady() {
+		return "", errInlineAINotReady()
 	}
-	return out, nil
+	return "", errInlineAIEmpty()
 }
 
-func (w *Workspace) inlineAIOfflineFallback(ctxText, orig, draft, instruction string) string {
-	inst := strings.TrimSpace(instruction)
-	instLower := strings.ToLower(inst)
-	src := strings.TrimSpace(orig)
-	if src == "" {
-		src = strings.TrimSpace(draft)
-	}
+func errInlineAINotReady() error {
+	return errors.New(theme.Tr("AI 未就绪，请先在设置里配置可用的模型。", "AI is not ready. Set up a working model in Settings first."))
+}
 
-	// Empty-block generation modes (续写 / 列大纲 / 待办清单 / 头脑风暴 / 自定义)
-	if strings.TrimSpace(orig) == "" {
-		topic := strings.TrimSpace(ctxText)
-		if idx := strings.LastIndex(topic, "\n"); idx >= 0 {
-			lastLine := strings.TrimSpace(topic[idx+1:])
-			if lastLine != "" {
-				topic = lastLine
-			}
-		}
-		topic = strings.TrimLeft(topic, "#>-* ")
-		if topic == "" {
-			topic = theme.Tr("当前主题", "Current Topic")
-		}
-		switch {
-		case strings.Contains(inst, "大纲") || strings.Contains(instLower, "outline"):
-			return fmt.Sprintf(theme.Tr(
-				"### %s 核心脉络\n\n- 背景与目标界定\n- 关键执行步骤\n- 风险与验收标准",
-				"### %s outline\n\n- Background and goal\n- Main steps\n- Risks and how to check the result",
-			), topic)
-		case strings.Contains(inst, "待办") || strings.Contains(instLower, "to-do") || strings.Contains(instLower, "todo") || strings.Contains(inst, "- [ ]"):
-			return fmt.Sprintf(theme.Tr(
-				"- [ ] 梳理 %s 的核心需求\n- [ ] 完成方案设计与实现\n- [ ] 执行端到端验证与复盘",
-				"- [ ] List the core requirements for %s\n- [ ] Design and build the approach\n- [ ] Check the result end to end and review it",
-			), topic)
-		case strings.Contains(inst, "风暴") || strings.Contains(instLower, "brainstorm") || strings.Contains(inst, "发散"):
-			return fmt.Sprintf(theme.Tr(
-				"- 从用户高频痛点切入优化 %s\n- 简化交互层级，保持单屏直达\n- 引入自动化回归保障稳定性\n- 沉淀可复用的模块化组件",
-				"- Improve %s by starting from the most common pain\n- Keep the interaction shallow so one screen is enough\n- Add automatic checks so it stays stable\n- Save the reusable pieces",
-			), topic)
-		default:
-			return fmt.Sprintf(theme.Tr(
-				"围绕「%s」，进一步明确核心边界与落地路径，让整体结构紧凑清晰、易于推进。",
-				"For %s, make the boundary and the next step clearer so the structure stays compact and easy to move forward.",
-			), topic)
-		}
-	}
-
-	// Selection / block edit modes (润色 / 精简 / 通俗一点 / 翻译 / 自定义)
-	switch {
-	case strings.Contains(inst, "翻译") || strings.Contains(instLower, "translate"):
-		hasCJK := false
-		for _, r := range src {
-			if r >= 0x4E00 && r <= 0x9FFF {
-				hasCJK = true
-				break
-			}
-		}
-		if hasCJK {
-			return fmt.Sprintf("Translated: %s", src)
-		}
-		return fmt.Sprintf(theme.Tr("译文：%s", "Translation: %s"), src)
-	case strings.Contains(inst, "精简") || strings.Contains(instLower, "simplify"):
-		runes := []rune(src)
-		if len(runes) > 24 {
-			return string(runes[:24])
-		}
-		return strings.TrimSuffix(strings.TrimSuffix(src, "。"), ".")
-	case strings.Contains(inst, "通俗") || strings.Contains(instLower, "plain"):
-		return fmt.Sprintf(theme.Tr("通俗来说：%s", "In plain words: %s"), src)
-	default:
-		return fmt.Sprintf(theme.Tr("%s（已润色）", "%s (polished)"), strings.TrimSuffix(strings.TrimSuffix(src, "。"), "."))
-	}
+func errInlineAIEmpty() error {
+	return errors.New(theme.Tr("AI 返回为空，请重试。", "AI returned nothing. Try again."))
 }
 
 func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Annotation) map[string]model.AnnotationReply {
@@ -913,6 +848,7 @@ func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Ann
 		return out
 	}
 
+	failMsg := theme.Tr("AI 未就绪，请先在设置里配置可用的模型后再发送。", "AI is not ready. Set up a working model in Settings, then send again.")
 	if w.ai != nil && w.ai.IsLiveProviderReady() {
 		type reqItem struct {
 			ID         string                 `json:"id"`
@@ -942,6 +878,14 @@ func (w *Workspace) annotationAIRespond(docMarkdown string, pending []*model.Ann
 When unsure, prefer "answer". Return ONLY valid JSON: [{"id":"...","kind":"edit"|"answer","text":"..."}]. No markdown fences or extra prose.`
 		userPrompt := fmt.Sprintf("Document Markdown:\n%s\n\nNotes:\n%s", docMarkdown, string(payload))
 		raw, err := w.ai.CompletePrompt(context.Background(), sysPrompt, userPrompt)
+		switch {
+		case err != nil:
+			failMsg = theme.Tr("AI 请求失败：", "AI request failed: ") + err.Error()
+		case strings.TrimSpace(raw) == "":
+			failMsg = theme.Tr("AI 返回为空，请重试。", "AI returned nothing. Try again.")
+		default:
+			failMsg = theme.Tr("AI 没有给这条批注返回可用结果，请重试。", "AI returned no usable reply for this note. Try again.")
+		}
 		if err == nil && strings.TrimSpace(raw) != "" {
 			clean := stripOuterMarkdownFence(raw)
 			type respItem struct {
@@ -970,50 +914,14 @@ When unsure, prefer "answer". Return ONLY valid JSON: [{"id":"...","kind":"edit"
 		}
 	}
 
+	// No fabricated edits: notes without a real reply get an explicit error answer.
 	for _, a := range pending {
 		if a == nil || strings.TrimSpace(out[a.ID].Text) != "" {
 			continue
 		}
-		anchor := strings.TrimSpace(a.QuotedText)
-		note := strings.TrimSpace(a.Note)
-		noteLower := strings.ToLower(note)
-		edit := func(text string) { out[a.ID] = model.AnnotationReply{Kind: "edit", Text: text} }
-		switch {
-		case looksLikeQuestion(note):
-			out[a.ID] = model.AnnotationReply{Kind: model.AnnotationReplyAnswer, Text: theme.Tr("AI 暂时连不上，稍后再发一次试试。", "AI is unavailable right now. Try sending again later.")}
-		case strings.Contains(note, "翻译") || strings.Contains(noteLower, "translate"):
-			edit(fmt.Sprintf("Translated: %s", anchor))
-		case strings.Contains(note, "加粗") || strings.Contains(noteLower, "bold"):
-			edit(fmt.Sprintf("**%s**", anchor))
-		case strings.Contains(note, "精简") || strings.Contains(noteLower, "concise") || strings.Contains(noteLower, "shorten"):
-			runes := []rune(anchor)
-			if len(runes) > 16 {
-				edit(string(runes[:16]))
-			} else {
-				edit(strings.TrimSuffix(strings.TrimSuffix(anchor, "。"), "."))
-			}
-		default:
-			edit(fmt.Sprintf("%s（%s）", anchor, note))
-		}
+		out[a.ID] = model.AnnotationReply{Kind: model.AnnotationReplyAnswer, Text: failMsg}
 	}
 	return out
-}
-
-// looksLikeQuestion is the offline guess for notes that ask rather than request an edit.
-func looksLikeQuestion(note string) bool {
-	n := strings.TrimSpace(note)
-	if n == "" {
-		return false
-	}
-	if strings.HasSuffix(n, "?") || strings.HasSuffix(n, "？") || strings.HasSuffix(n, "吗") || strings.HasSuffix(n, "呢") {
-		return true
-	}
-	for _, p := range []string{"为什么", "什么", "怎么", "是否", "是不是", "能不能", "你觉得", "如何", "why", "what", "how", "is ", "does ", "should "} {
-		if strings.HasPrefix(strings.ToLower(n), p) {
-			return true
-		}
-	}
-	return false
 }
 
 func (w *Workspace) wireQuickNoteCallbacks() {
@@ -1031,10 +939,13 @@ func (w *Workspace) wireQuickNoteCallbacks() {
 		if !w.ai.Enabled() {
 			return "", errors.New(theme.Tr("AI Agent 已关闭", "AI Agent is off"))
 		}
-		if err == nil && strings.TrimSpace(out) != "" {
-			return out, nil
+		if err != nil {
+			return "", err
 		}
-		return w.inlineAIOfflineFallback(ctxText, orig, draft, instruction), nil
+		if strings.TrimSpace(out) == "" {
+			return "", errInlineAIEmpty()
+		}
+		return out, nil
 	})
 	w.quick.OnSavedNote = func(path string) {
 		w.RescanNotebook()

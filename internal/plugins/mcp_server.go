@@ -612,7 +612,7 @@ func mcpToolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "install_dev_plugin",
-			"description": "Write plugin files safely into apps-dev/<id>/, validate manifest, and install/reload into Block. Read-only workspace permissions auto-approve; high-risk permissions or non-dev replacements pop up Block's native 1-click confirmation card automatically.",
+			"description": "Write plugin files safely into apps-dev/<id>/, validate manifest, and install/reload into Block. Read-only workspace permissions auto-approve; high-risk permissions or non-dev replacements pop up Block's native 1-click confirmation card automatically. On a completed install the result already includes post-load diagnostics: `errors` (manifest/view/runtime) and `recent_webview_errors`; both empty means it loaded cleanly.",
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"id", "files"},
@@ -876,17 +876,19 @@ func mcpReplyInstruction(locale string) string {
 	return mcpReplyInstructionWithOptions(locale, false)
 }
 
+// mcpReplyInstructionWithOptions is the single source of the final-reply length
+// rule for plugin installs; system prompts point here instead of repeating it.
 func mcpReplyInstructionWithOptions(locale string, suppressOpenSettings bool) string {
 	if suppressOpenSettings {
 		if normalizeLocale(locale) == "en" {
-			return "Reply concisely (<=150 chars, zero code/paths), include display_name and how to use it, and remind the user to click \"View Plugin\" on the card below (settings_opened is false)."
+			return "Reply in plain words (<=150 chars, no code or paths): give display_name and how to use it, and tell the user to click \"View Plugin\" on the card below (settings_opened is false)."
 		}
-		return "请极简汇报（总字数≤150字、大白话、不贴代码或路径），必须带具体插件名 display_name 与用法，并提醒用户点击下方卡片的「查看插件」按钮打开设置（settings_opened 为 false）。"
+		return "用大白话简短汇报（总字数≤150字，不贴代码或路径）：写明插件名 display_name 与用法，并提醒用户点击下方卡片的「查看插件」打开设置（settings_opened 为 false）。"
 	}
 	if normalizeLocale(locale) == "en" {
-		return "Reply concisely (<=200 chars, <=50 chars/line, zero code/paths), include display_name, and guide the user to check it in Block Settings."
+		return "Reply in plain words (<=150 chars, no code or paths): give display_name and tell the user where to find it in Block Settings."
 	}
-	return "请极简汇报（总字数≤200字、每行≤50字、不贴代码或路径），必须带具体插件名 display_name，并指引用户前往 Block 设置查看。"
+	return "用大白话简短汇报（总字数≤150字，不贴代码或路径）：写明插件名 display_name，并告诉用户去 Block 设置哪里查看。"
 }
 
 func (s *Supervisor) acquireMCPInstallLock(pluginID string) error {
@@ -1255,6 +1257,14 @@ func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginTo
 		"settings_path":     settingsPath,
 		"reply_instruction": replyInstruction,
 	}
+	// Return post-load diagnostics directly so the model can judge success without
+	// an extra get_plugin_status round trip.
+	pluginErrs, webviewErrs := s.pluginInstallDiagnostics(inst.Manifest.ID, 1500*time.Millisecond)
+	res["errors"] = pluginErrs
+	res["recent_webview_errors"] = webviewErrs
+	if len(pluginErrs) > 0 || len(webviewErrs) > 0 {
+		res["status"] = "installed_with_errors"
+	}
 	if autoApprovedReadOnly {
 		res["auto_approved_readonly"] = true
 	}
@@ -1508,6 +1518,46 @@ func (s *Supervisor) collectPluginStatus(pluginID string) map[string]any {
 		res["background_errors"] = bgErrs
 	}
 	return res
+}
+
+// pluginInstallDiagnostics waits briefly for warmup to settle, then returns the
+// plugin's current manifest/view/background errors and recent WebView errors.
+// Both slices are non-nil so callers always see an explicit empty list.
+func (s *Supervisor) pluginInstallDiagnostics(pluginID string, settle time.Duration) ([]string, []string) {
+	deadline := time.Now().Add(settle)
+	for time.Now().Before(deadline) {
+		s.mu.RLock()
+		_, running := s.runtimes[pluginID]
+		hasBgErr := len(s.bgErrors[pluginID]) > 0
+		s.mu.RUnlock()
+		if running || hasBgErr {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	st := s.collectPluginStatus(pluginID)
+	errs := []string{}
+	for _, key := range []string{"manifest_error", "dev_error", "view_error"} {
+		if v, ok := st[key].(string); ok && strings.TrimSpace(v) != "" {
+			errs = append(errs, key+": "+strings.TrimSpace(v))
+		}
+	}
+	if bg, ok := st["background_errors"].([]BackgroundError); ok {
+		for _, e := range bg {
+			msg := strings.TrimSpace(e.Detail)
+			if msg == "" {
+				msg = strings.TrimSpace(e.Label)
+			}
+			if msg != "" {
+				errs = append(errs, "runtime: "+msg)
+			}
+		}
+	}
+	webview := s.RecentWebViewErrors(pluginID)
+	if webview == nil {
+		webview = []string{}
+	}
+	return errs, webview
 }
 
 func (s *Supervisor) pluginLastError(pluginID string) string {

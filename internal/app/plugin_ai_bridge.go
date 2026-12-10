@@ -49,8 +49,8 @@ func (b *workspacePluginBridge) CallPluginTool(name string, rawArgs json.RawMess
 	})
 }
 
-func (b *workspacePluginBridge) PluginSystemPrompt(locale string, withLocalTools bool) string {
-	return plugins.BuildBuiltinPluginSystemPrompt(locale, withLocalTools)
+func (b *workspacePluginBridge) PluginSystemPrompt(locale string, withLocalTools, directTools bool) string {
+	return plugins.BuildBuiltinPluginSystemPrompt(locale, withLocalTools, directTools)
 }
 
 func (b *workspacePluginBridge) EnsureLocalMCPPromptContext(locale string) string {
@@ -65,7 +65,7 @@ func (b *workspacePluginBridge) EnsureLocalMCPPromptContext(locale string) strin
 	devRoot := strings.TrimSpace(sup.DevRoot())
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(locale)), "en") {
 		if info.Running && info.InfoFilePath != "" {
-			return fmt.Sprintf("Local Block plugin MCP is running. Read %s (never print its token), POST JSON-RPC tools/call to its url with Authorization: Bearer <token> for get_plugin_guide / install_dev_plugin / get_plugin_status / reload_plugin, or write files directly under %s/<id>/.", info.InfoFilePath, devRoot)
+			return fmt.Sprintf("Local Block plugin MCP is running. Read %s (do not print its token: it grants control of local plugins), POST JSON-RPC tools/call to its url with Authorization: Bearer <token> for get_plugin_guide / install_dev_plugin / get_plugin_status / reload_plugin, or write files directly under %s/<id>/.", info.InfoFilePath, devRoot)
 		}
 		if devRoot != "" {
 			return fmt.Sprintf("Write plugin files directly under %s/<id>/ so Block hot-installs them.", devRoot)
@@ -73,7 +73,7 @@ func (b *workspacePluginBridge) EnsureLocalMCPPromptContext(locale string) strin
 		return ""
 	}
 	if info.Running && info.InfoFilePath != "" {
-		return fmt.Sprintf("本机 Block 插件 MCP 已就绪。可读取 %s（严禁打印或泄露 token），带 Authorization: Bearer <token> 向 url 发送 JSON-RPC tools/call 调用 get_plugin_guide / install_dev_plugin / get_plugin_status / reload_plugin，或直接将插件文件写入 %s/<id>/ 由 Block 自动热装。", info.InfoFilePath, devRoot)
+		return fmt.Sprintf("本机 Block 插件 MCP 已就绪。可读取 %s（不要打印或外泄其中的 token，它能直接操控本机插件），带 Authorization: Bearer <token> 向 url 发送 JSON-RPC tools/call 调用 get_plugin_guide / install_dev_plugin / get_plugin_status / reload_plugin，或直接将插件文件写入 %s/<id>/ 由 Block 自动热装。", info.InfoFilePath, devRoot)
 	}
 	if devRoot != "" {
 		return fmt.Sprintf("可直接将插件文件写入 %s/<id>/，Block 会自动热装。", devRoot)
