@@ -1073,14 +1073,16 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 						fit = ui.Cover
 					}
 					vidEl.Fit(fit).Style(style.Width(style.Fill), style.Height(style.Fill)).Label(opts.Label)
-				} else if opts.MaxHeight > 0 {
-					vidEl.Fit(ui.Contain).Style(style.Width(style.Fill), style.MaxHeight(opts.MaxHeight)).Label(opts.Label)
 				} else {
-					vidEl.Fit(ui.Contain).Style(style.Width(style.Fill)).Label(opts.Label)
+					attrs := []style.Attr{style.Width(style.Fill), style.Height(style.Auto), style.AspectRatio(float32(vw) / float32(vh))}
+					if opts.MaxHeight > 0 {
+						attrs = append(attrs, style.MaxHeight(opts.MaxHeight))
+					}
+					vidEl.Fit(ui.Contain).Style(attrs...).Label(opts.Label)
 				}
 				if showCover {
 					ui.Image(posterFn).
-						Fit(posterFit).Key(opts.ID+"-cover").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0)).
+						Fit(posterFit).Key(opts.ID+"-cover").Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0), style.Width(style.Fill), style.Height(style.Fill)).
 						IgnoreInput(true).Label(opts.Label)
 				}
 
@@ -1092,7 +1094,7 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 				}
 				if opts.Poster != nil {
 					ui.Image(posterFn).
-						Fit(posterFit).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0)).
+						Fit(posterFit).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0), style.Width(style.Fill), style.Height(style.Fill)).
 						IgnoreInput(true).Label(opts.Label)
 				}
 				loadingIndicator(opts.ID + "-loading-badge")
@@ -1182,8 +1184,8 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 				})
 			}
 
-			// Top-right expand badge on hover for inline videos.
-			if !opts.HideVideo && !opts.InLightbox && opts.OnExpand != nil {
+			// Top-right expand badge on hover for inline videos; hide while 3x boost chip owns the corner.
+			if !opts.HideVideo && !opts.InLightbox && opts.OnExpand != nil && !st.BoostActive {
 				onExp := opts.OnExpand
 				ui.Show(stageHoveredSig.Get, func() {
 					DrawMediaExpandBadge(opts.ID+"-expand-badge", theme.Tr("放大观看", "Expand"), true, func() {

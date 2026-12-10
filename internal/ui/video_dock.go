@@ -127,6 +127,7 @@ func renderVideoCapsuleDock(player *ui.VideoPlayer, st *VideoControlState, opts 
 			speedBtn.OnClick(func() {
 				interact()
 				st.SpeedMenuOpen = !st.SpeedMenuOpen
+				Invalidate()
 			})
 
 			if opts.OnToggleFullscreen != nil {
