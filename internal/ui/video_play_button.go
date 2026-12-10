@@ -116,37 +116,45 @@ func renderVideoPulse(key string, st *VideoControlState, now time.Time, theater 
 	if st.pulseAt.IsZero() {
 		return
 	}
-	el := now.Sub(st.pulseAt)
-	if el < 0 || el >= videoPulseDuration {
+	if el := now.Sub(st.pulseAt); el < 0 || el >= videoPulseDuration {
 		return
 	}
-	ScheduleInvalidate(16 * time.Millisecond)
-	t := float32(el) / float32(videoPulseDuration)
-	ease := 1 - (1-t)*(1-t)*(1-t)
 	pal := theme.Ocean()
-	ring := videoChromeFG(pal, theater || pal.Dark).Alpha(0.45 * (1 - t))
+	pulseAt := st.pulseAt
+	pulsePlaying := st.pulsePlaying
+	baseRing := videoChromeFG(pal, theater || pal.Dark)
+	ringAlphaScale := float32(0.45)
 	if !theater && !pal.Dark {
-		ring = pal.Paper.Alpha(0.7 * (1 - t))
+		baseRing = pal.Paper
+		ringAlphaScale = 0.7
 	}
-	var glyph *ui.SVG
-	if st.pulsePlaying {
-		glyph = svgVidPlay
-	}
-	fg := ring.Alpha(0.9 * (1 - t))
 	ui.Box().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0), style.Align(style.Center), style.Justify(style.Center)).IgnoreInput(true).Children(func() {
 		box := ui.Box().Style(style.Width(theme.VideoPulseSize), style.Height(theme.VideoPulseSize), style.Align(style.Center), style.Justify(style.Center))
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
+			el := p.Now().Sub(pulseAt)
+			if el < 0 || el >= videoPulseDuration {
+				return
+			}
+			t := float32(el) / float32(videoPulseDuration)
+			ease := 1 - (1-t)*(1-t)*(1-t)
+			ring := baseRing.Alpha(ringAlphaScale * (1 - t))
 			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 			rad := theme.VideoPlayBadgeSize*0.5 + (r.W*0.5-theme.VideoPlayBadgeSize*0.5)*ease
 			circle := &ui.Path{}
 			circle.Circle(cx, cy, rad)
 			p.StrokePath(circle, theme.VideoPlayRingWidth*(1-t*0.6), ring)
-		})
-		box.Children(func() {
-			if glyph != nil {
-				s := theme.VideoPlayBadgeGlyph * (1 + 0.25*ease)
-				ui.Icon(glyph).Style(style.Width(s), style.Height(s), style.TextColor(fg))
+			if pulsePlaying {
+				fg := ring.Alpha(0.9 * (1 - t))
+				sz := theme.VideoPlayBadgeGlyph * (1 + 0.25*ease)
+				half := sz * 0.42
+				tri := &ui.Path{}
+				tri.MoveTo(cx-half*0.72, cy-half)
+				tri.LineTo(cx+half*1.05, cy)
+				tri.LineTo(cx-half*0.72, cy+half)
+				tri.Close()
+				p.FillPath(tri, fg)
 			}
+			p.AnimationFrame()
 		})
 	})
 }
@@ -156,15 +164,18 @@ func renderVideoConfetti(key string, st *VideoControlState, now time.Time) {
 	if st.confettiAt.IsZero() {
 		return
 	}
-	el := now.Sub(st.confettiAt)
-	if el < 0 || el >= videoConfettiDuration {
+	if el := now.Sub(st.confettiAt); el < 0 || el >= videoConfettiDuration {
 		return
 	}
-	ScheduleInvalidate(16 * time.Millisecond)
-	t := float32(el) / float32(videoConfettiDuration)
+	confettiAt := st.confettiAt
 	pal := theme.Ocean()
 	colors := []style.Color{pal.Accent, pal.Success, pal.Warning, pal.AccentHover, pal.Danger}
 	ui.Box().Key(key).Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Bottom(0), style.Left(0)).IgnoreInput(true).Draw(func(p *ui.Painter, r ui.Rect) {
+		el := p.Now().Sub(confettiAt)
+		if el < 0 || el >= videoConfettiDuration {
+			return
+		}
+		t := float32(el) / float32(videoConfettiDuration)
 		cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 		ease := 1 - (1-t)*(1-t)
 		reach := theme.VideoPulseSize * 0.9
@@ -182,6 +193,7 @@ func renderVideoConfetti(key string, st *VideoControlState, now time.Time) {
 			}
 			p.Fill(ui.Rect{X: x - s*0.5, Y: y - s*0.5, W: s, H: s}, col, rad)
 		}
+		p.AnimationFrame()
 	})
 }
 

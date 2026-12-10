@@ -405,14 +405,20 @@ func renderStoreChangelogBullets(keyPrefix string, items []string, pal theme.Pal
 
 func renderStoreChangelogSkeleton() {
 	pal := theme.Ocean()
-	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-	bui.ScheduleInvalidate(40 * time.Millisecond)
-
+	baseCol := pal.Selected
 	bar := func(pct, h float32) {
-		ui.Box().Style(s.Width(s.Percent(pct)), s.Height(h), s.Radius(theme.RadiusXS), s.Background(pal.Selected))
+		b := ui.Box().Style(s.Width(s.Percent(pct)), s.Height(h), s.Radius(theme.RadiusXS))
+		b.Draw(func(p *ui.Painter, r ui.Rect) {
+			alpha := float32(0.75)
+			if !p.Preferences().ReduceMotion {
+				phase := float64(p.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
+				alpha = float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
+				p.AnimationFrameRate(60)
+			}
+			p.Fill(r, baseCol.Alpha(alpha), theme.RadiusXS)
+		})
 	}
-	ui.Column().Key("app-store-changelog-skeleton").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12), s.Opacity(alpha)).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
+	ui.Column().Key("app-store-changelog-skeleton").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
 		for i := range 3 {
 			skel := ui.Column().Key(fmt.Sprintf("app-store-changelog-skel-%d", i)).Style(s.Width(s.Fill), s.Gap(theme.Space10))
 			if theme.GlassShellEnabled() {

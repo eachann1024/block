@@ -952,12 +952,7 @@ func (c *Controller) renderTitlebarErrorPopover(tab string, _ func(nextTab strin
 				if c.copyErrorReportForAI(pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
 					c.titlebarErrAICopiedAt = time.Now()
 					bui.Invalidate()
-					sup := c.sup
-					time.AfterFunc(1550*time.Millisecond, func() {
-						if sup != nil {
-							sup.NotifyRedraw()
-						}
-					})
+					c.scheduleTitlebarErrCopyRedraw(true)
 				}
 			})
 			copyBtn := renderPopoverTextLink("plugin-err-copy-"+pluginID, copyLabel)
@@ -965,12 +960,7 @@ func (c *Controller) renderTitlebarErrorPopover(tab string, _ func(nextTab strin
 				ctx.WriteClipboard(detail)
 				c.titlebarErrCopiedAt = time.Now()
 				bui.Invalidate()
-				sup := c.sup
-				time.AfterFunc(1550*time.Millisecond, func() {
-					if sup != nil {
-						sup.NotifyRedraw()
-					}
-				})
+				c.scheduleTitlebarErrCopyRedraw(false)
 			})
 			logBtn := renderPopoverTextLink("plugin-err-logs-"+pluginID, theme.Tr("打开日志", "Open logs"))
 			logBtn.OnClick(func() {

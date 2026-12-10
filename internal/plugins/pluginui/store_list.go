@@ -4,7 +4,6 @@ import (
 	"math"
 	"strconv"
 	"strings"
-	"time"
 
 	"block/internal/fuzzy"
 	"block/internal/icons"
@@ -163,30 +162,37 @@ func renderStoreRowMeta(card storeCard, locale string, fadeBG s.Color) {
 }
 
 func renderStoreSkeleton() {
-	c := ui.Current()
 	pal := theme.Ocean()
-	alpha := float32(1)
-	if !c.Preferences().ReduceMotion {
-		phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-		alpha = float32(0.75 + 0.25*math.Cos(2*math.Pi*phase))
-		bui.ScheduleInvalidate(40 * time.Millisecond)
-	}
 	skelBG := pal.Selected
-	bar := func(width, height float32, extra ...s.Attr) ui.Element {
-		attrs := []s.Attr{s.Height(height), s.Radius(theme.RadiusXS), s.Background(skelBG), s.Opacity(alpha)}
+	drawBreathing := func(el ui.Element, radius float32) {
+		el.Draw(func(p *ui.Painter, r ui.Rect) {
+			alpha := float32(1)
+			if !p.Preferences().ReduceMotion {
+				phase := float64(p.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
+				alpha = float32(0.75 + 0.25*math.Cos(2*math.Pi*phase))
+				p.AnimationFrameRate(60)
+			}
+			p.Fill(r, skelBG.Alpha(alpha), radius)
+		})
+	}
+	bar := func(width, height, radius float32, extra ...s.Attr) ui.Element {
+		attrs := []s.Attr{s.Height(height), s.Radius(radius)}
 		if width > 0 {
 			attrs = append(attrs, s.Width(width))
 		}
 		attrs = append(attrs, extra...)
-		return ui.Box().Style(attrs...)
+		el := ui.Box().Style(attrs...)
+		drawBreathing(el, radius)
+		return el
 	}
 	ui.Column().Key("app-store-skeleton").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space24)).Role(ui.RoleStatus).
 		Label(theme.Tr("正在加载插件目录", "Loading plugin catalog")).Children(func() {
-		ui.Box().Style(s.Width(s.Fill), s.Height(theme.StoreHeroHeight), s.Radius(theme.RadiusXL), s.Background(skelBG), s.Opacity(alpha))
+		hero := ui.Box().Style(s.Width(s.Fill), s.Height(theme.StoreHeroHeight), s.Radius(theme.RadiusXL))
+		drawBreathing(hero, theme.RadiusXL)
 		ui.Column().Style(s.Width(s.Fill), s.Gap(theme.Space12)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(theme.Space4), s.Align(s.Center)).Children(func() {
 				for range 1 + len(plugins.StoreCategories()) {
-					bar(theme.StoreIconBoxSize+theme.Space24, theme.HeightControl)
+					bar(theme.StoreIconBoxSize+theme.Space24, theme.HeightControl, theme.RadiusXS)
 				}
 			})
 		})
@@ -200,14 +206,14 @@ func renderStoreSkeleton() {
 					bui.GroupCardSurface(row)
 				}
 				row.Children(func() {
-					bar(storeRankWidth, theme.StoreSkeletonLineH)
-					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize, s.Radius(theme.RadiusLG))
+					bar(storeRankWidth, theme.StoreSkeletonLineH, theme.RadiusXS)
+					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize, theme.RadiusLG)
 					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space8)).Children(func() {
-						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(30)))
-						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(70)))
-						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(40)))
+						bar(0, theme.StoreSkeletonLineH, theme.RadiusXS, s.Width(s.Percent(30)))
+						bar(0, theme.StoreSkeletonLineH, theme.RadiusXS, s.Width(s.Percent(70)))
+						bar(0, theme.StoreSkeletonLineH, theme.RadiusXS, s.Width(s.Percent(40)))
 					})
-					bar(theme.StoreCardActionWidth, theme.HeightCompact, s.Radius(theme.RadiusMD))
+					bar(theme.StoreCardActionWidth, theme.HeightCompact, theme.RadiusMD)
 				})
 			}
 		})

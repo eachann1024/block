@@ -80,7 +80,7 @@ func renderStoreHeaderExtras(ctrl *Controller) {
 	}
 	var filterBtn ui.Element
 	field.Children(func() {
-		querySig := ui.NewSignal(query)
+		querySig := ctrl.storeQuerySignal(query)
 		input := ui.TextInput(querySig)
 		input.Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors")).Key("app-store-search").
 			Style(s.Grow(1), s.MinWidth(0), s.Height(theme.HeightControl), s.Padding(0), s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.PlaceholderColor(pal.Placeholder), s.Background(s.Transparent), s.BorderWidth(0), s.BorderColor(s.Transparent)).

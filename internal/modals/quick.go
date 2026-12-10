@@ -285,6 +285,8 @@ type QuickNoteController struct {
 	sessHost           *quickSessionHost
 	renaming           bool
 	renameBuf          string
+	renameSig          *ui.Signal[string]
+	renameHoverSig     *ui.Signal[bool]
 	renameFocusPending bool
 	pagerScrubbing     bool
 	lastTrigger        time.Time
@@ -2301,7 +2303,12 @@ func (q *QuickNoteController) renderViewPaper() {
 						style.BorderColor(pal.Accent),
 					)
 					renameBox.Children(func() {
-						renameSig := ui.NewSignal(renameBuf)
+						if q.renameSig == nil {
+							q.renameSig = ui.NewSignal(renameBuf)
+						} else if q.renameSig.Peek() != renameBuf {
+							internalui.PostSignalSet(c, q.renameSig, renameBuf)
+						}
+						renameSig := q.renameSig
 						inp := ui.TextInputBase(renameSig).OnTextKey(internalui.TakeHostChord)
 						inp.Key("quick-rename-input")
 						inp.Placeholder(theme.Tr("便签名称", "Note name"))
@@ -2334,7 +2341,10 @@ func (q *QuickNoteController) renderViewPaper() {
 						internalui.InputEditMenu(inp.Element)
 					})
 				} else {
-					renameHoverSig := ui.NewSignal(false)
+					if q.renameHoverSig == nil {
+						q.renameHoverSig = ui.NewSignal(false)
+					}
+					renameHoverSig := q.renameHoverSig
 					renameBtn := ui.ButtonBase().Key("quick-rename-btn").Style(
 						style.Height(theme.QuickRenameHeight), style.Padding(0, theme.Space6, 0, theme.Space6),
 						style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),

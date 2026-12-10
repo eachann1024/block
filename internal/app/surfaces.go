@@ -1098,13 +1098,13 @@ func (h *PageHistoryView) Render(
 		})
 
 		// 2. Split body: Left preview + Right 268px timeline sidebar.
-		if !h.CheckExternalConflict() {
+		if !h.ExternalConflict {
 			pollDelay := 1500 * time.Millisecond
 			var cancel func()
-			var arm func()
+			var arm func(delay time.Duration)
 			stopped := false
-			arm = func() {
-				cancel = c.After(pollDelay, func() {
+			arm = func(delay time.Duration) {
+				cancel = c.After(delay, func() {
 					if stopped || !h.Open {
 						return
 					}
@@ -1112,10 +1112,10 @@ func (h *PageHistoryView) Render(
 						blockui.InvalidateNow(c)
 						return
 					}
-					arm()
+					arm(pollDelay)
 				})
 			}
-			arm()
+			arm(200 * time.Millisecond)
 			ui.OnCleanup(func() {
 				stopped = true
 				if cancel != nil {
@@ -1368,10 +1368,6 @@ func (h *PageHistoryView) Render(
 			})
 		})
 	})
-}
-
-func renderHistoryCleanMarkdown(rawText, edFont, codeFont string) {
-	renderHistoryCleanDoc(markdown.ParseMarkdown(rawText), edFont, codeFont)
 }
 
 func renderHistoryCleanDoc(doc *model.Doc, edFont, codeFont string) {

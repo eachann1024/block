@@ -479,45 +479,51 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				blankHovered, tailHovered := false, false
 				if !readOnly {
 					margin := ui.Box().Key("editor-bottom-margin").Style(style.Width(style.Fill), style.MaxWidth(outerMaxW), style.MinHeight(bottomMinH), style.Grow(1), style.Cursor(style.CursorText))
-					margin.OnHover(func(in bool) {
-						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-							return
-						}
-						if s.blankMarginHovered != in {
-							s.blankMarginHovered = in
-							appUi.Invalidate()
-						}
-					})
-					blankHovered = s.blankMarginHovered
+					if !s.minimal {
+						margin.OnHover(func(in bool) {
+							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+								return
+							}
+							if s.blankMarginHovered != in {
+								s.blankMarginHovered = in
+								appUi.Invalidate()
+							}
+						})
+						blankHovered = s.blankMarginHovered
+					}
 				}
 				if s.annotExtraBottom > 0 {
 					tail := ui.Box().Key("editor-annotation-tail").Style(style.Width(style.Fill), style.Height(s.annotExtraBottom), style.NoShrink(true))
-					tail.OnHover(func(in bool) {
-						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-							return
-						}
-						if s.tailMarginHovered != in {
-							s.tailMarginHovered = in
-							appUi.Invalidate()
-						}
-					})
-					tailHovered = s.tailMarginHovered
+					if !s.minimal {
+						tail.OnHover(func(in bool) {
+							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+								return
+							}
+							if s.tailMarginHovered != in {
+								s.tailMarginHovered = in
+								appUi.Invalidate()
+							}
+						})
+						tailHovered = s.tailMarginHovered
+					}
 				}
 				if !readOnly && bottomPad > 0 {
 					pad := ui.Box().Key("editor-bottom-pad").Style(style.Width(style.Fill), style.Height(bottomPad), style.NoShrink(true))
 					if !s.embedded {
 						pad.Style(style.MaxWidth(outerMaxW))
 					}
-					pad.OnHover(func(in bool) {
-						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
-							return
-						}
-						if s.bottomPadHovered != in {
-							s.bottomPadHovered = in
-							appUi.Invalidate()
-						}
-					})
-					blankHovered = s.bottomPadHovered || blankHovered
+					if !s.minimal {
+						pad.OnHover(func(in bool) {
+							if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+								return
+							}
+							if s.bottomPadHovered != in {
+								s.bottomPadHovered = in
+								appUi.Invalidate()
+							}
+						})
+						blankHovered = s.bottomPadHovered || blankHovered
+					}
 				}
 				if scrolling {
 					s.hoveredBlock = -1
@@ -1070,7 +1076,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	}
 	rowIdx := idx
 	isHovered := !s.minimal && !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
-	rowHoverSig := ui.NewSignal(isHovered)
+	rowHoverSig := s.rowHoverSignal(id, isHovered)
 	if !s.minimal {
 		row.OnHover(func(in bool) {
 			if appUi.IsScrollingForHover(ui.Element{}) {
@@ -1107,7 +1113,13 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 			}
 		}
 		row.Draw(func(p *ui.Painter, r ui.Rect) {
-			p.Fill(highlightBand(r), pal.EditorSelectionBG().Alpha(s.jumpAlpha), theme.RadiusSM)
+			alpha, fading := s.jumpHighlightAt(p.Now())
+			if alpha > 0.005 {
+				p.Fill(highlightBand(r), pal.EditorSelectionBG().Alpha(alpha), theme.RadiusSM)
+			}
+			if fading {
+				p.AnimationFrame()
+			}
 		})
 	}
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -1121,8 +1133,14 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 			}
 		}
 		if highlightBand != nil {
-			band := highlightBand(r)
-			p.Border(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.JumpHighlightBorderW, theme.RadiusSM)
+			alpha, fading := s.jumpHighlightAt(p.Now())
+			if alpha > 0.005 {
+				band := highlightBand(r)
+				p.Border(band, pal.Editor().JumpRing.Alpha(alpha), theme.JumpHighlightBorderW, theme.RadiusSM)
+			}
+			if fading {
+				p.AnimationFrame()
+			}
 		}
 		_ = dragTarget
 	})
@@ -1846,7 +1864,7 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly {
 				box.Style(style.Cursor(style.CursorPointer))
 			}
-			imgHovSig := ui.NewSignal(s.hoveredInlineImg == imgKey)
+			imgHovSig := s.inlineImgHoverSignal(imgKey, s.hoveredInlineImg == imgKey)
 			box.OnHover(func(in bool) {
 				if appUi.IsScrollingForHover(ui.Element{}) {
 					return
@@ -2426,34 +2444,130 @@ func blockHasLink(b *model.Block) bool {
 	return false
 }
 
-func (s *Session) buildRenderDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
+type cachedDisplaySpans struct {
+	spansHash    uint64
+	baseSize     float32
+	baseWeight   int
+	dark         bool
+	textCol      style.Color
+	accentCol    style.Color
+	linkCol      style.Color
+	inlineCodeFG style.Color
+	inlineCodeBG style.Color
+	edFont       string
+	codeFont     string
+	render       []ui.Span
+	pure         []ui.Span
+}
+
+func hashBlockSpans(spans []model.Span) uint64 {
+	const (
+		offset64 = 14695981039346656037
+		prime64  = 1099511628211
+	)
+	h := uint64(offset64)
+	mixByte := func(b byte) {
+		h ^= uint64(b)
+		h *= prime64
+	}
+	mixStr := func(str string) {
+		for i := 0; i < len(str); i++ {
+			h ^= uint64(str[i])
+			h *= prime64
+		}
+		mixByte(0xff)
+	}
+	for i := range spans {
+		sp := &spans[i]
+		mixStr(sp.Text)
+		m := uint64(sp.Marks)
+		h ^= m
+		h *= prime64
+		if sp.ImageAltEmpty {
+			mixByte(1)
+		} else {
+			mixByte(0)
+		}
+		mixStr(sp.Link)
+		mixStr(sp.LinkTitle)
+		mixStr(sp.ImageSrc)
+		mixStr(sp.ImageTitle)
+		mixStr(sp.FGColor)
+		mixStr(sp.BGColor)
+	}
+	return h
+}
+
+func (s *Session) cachedDisplaySpansEntry(b *model.Block, baseSize float32, baseWeight int, forRender bool) []ui.Span {
 	if b == nil || len(b.Spans) == 0 {
 		return nil
+	}
+	pal := theme.Ocean()
+	edFont := resolvedEditorFont()
+	cdFont := resolvedCodeFont()
+	sh := hashBlockSpans(b.Spans)
+	if s.displaySpansCache == nil {
+		s.displaySpansCache = make(map[model.BlockID]cachedDisplaySpans)
+	}
+	ent, ok := s.displaySpansCache[b.ID]
+	sameKey := ok &&
+		ent.spansHash == sh &&
+		ent.baseSize == baseSize &&
+		ent.baseWeight == baseWeight &&
+		ent.dark == pal.Dark &&
+		ent.textCol == pal.Text &&
+		ent.accentCol == pal.Accent &&
+		ent.linkCol == pal.Link &&
+		ent.inlineCodeFG == pal.InlineCodeFG &&
+		ent.inlineCodeBG == pal.InlineCodeBG &&
+		ent.edFont == edFont &&
+		ent.codeFont == cdFont
+	if sameKey {
+		if forRender && ent.render != nil {
+			return ent.render
+		}
+		if !forRender && ent.pure != nil {
+			return ent.pure
+		}
+	} else {
+		ent = cachedDisplaySpans{
+			spansHash:    sh,
+			baseSize:     baseSize,
+			baseWeight:   baseWeight,
+			dark:         pal.Dark,
+			textCol:      pal.Text,
+			accentCol:    pal.Accent,
+			linkCol:      pal.Link,
+			inlineCodeFG: pal.InlineCodeFG,
+			inlineCodeBG: pal.InlineCodeBG,
+			edFont:       edFont,
+			codeFont:     cdFont,
+		}
 	}
 	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
 	out := make([]ui.Span, 0, len(b.Spans))
 	hasFont := make([]bool, 0, len(b.Spans))
 	for _, sp := range b.Spans {
-		u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, true)
+		u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, forRender)
 		out = append(out, u)
 		hasFont = append(hasFont, cf)
 	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, resolvedEditorFont())
+	built := stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, edFont)
+	if forRender {
+		ent.render = built
+	} else {
+		ent.pure = built
+	}
+	s.displaySpansCache[b.ID] = ent
+	return built
+}
+
+func (s *Session) buildRenderDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
+	return s.cachedDisplaySpansEntry(b, baseSize, baseWeight, true)
 }
 
 func (s *Session) buildPureDisplaySpans(b *model.Block, baseSize float32, baseWeight int) []ui.Span {
-	if b == nil || len(b.Spans) == 0 {
-		return nil
-	}
-	codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(baseSize)
-	out := make([]ui.Span, 0, len(b.Spans))
-	hasFont := make([]bool, 0, len(b.Spans))
-	for _, sp := range b.Spans {
-		u, _, cf := buildPureSpan(sp, baseSize, baseWeight, codeFG, codeBG, codePadX, codePadY, codeRadius, false)
-		out = append(out, u)
-		hasFont = append(hasFont, cf)
-	}
-	return stabilizeSystemUICJKPunctBeforeFontChange(out, hasFont, resolvedEditorFont())
+	return s.cachedDisplaySpansEntry(b, baseSize, baseWeight, false)
 }
 
 func (s *Session) buildDisplaySpan(idx int, b *model.Block, sp model.Span, start, end int, baseSize float32, baseWeight int, codeFG, codeBG style.Color, codePadX, codePadY, codeRadius float32) (ui.Span, bool, bool) {
@@ -2985,7 +3099,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 			inOriginDrag := s.isMouseDragging() && s.mouseOriginBlock == idx
 			if isFocused && !readOnly && !s.needsDetachedSelectionFocus() && (!s.hasMultiBlockSelection() || inOriginDrag) {
 				draft := b.Code
-				draftSig := ui.NewSignal(draft)
+				draftSig := s.codeDraftSignal(id, draft)
 				handle := *s.blockHandle(id)
 				svc := appUi.CurrentServices()
 				maxLines := max(500, strings.Count(draft, "\n")+10)
@@ -3847,16 +3961,30 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordTableCellWinRect(blockID, rIdx, cIdx, r, needHScroll)
 		if jumpTarget {
-			p.Border(r, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.JumpHighlightBorderW, theme.RadiusXS)
+			alpha, fading := s.jumpHighlightAt(p.Now())
+			if alpha > 0.005 {
+				p.Border(r, pal.Editor().JumpRing.Alpha(alpha), theme.JumpHighlightBorderW, theme.RadiusXS)
+			}
+			if fading {
+				p.AnimationFrame()
+			}
 		}
 	})
 	box.Style(style.Cursor(style.CursorText))
 	_ = headerBG
 	bg := s.resolveTableCellFill(blockID, tbl, rIdx, cIdx, pal, pal.Table(), isCellFocused, cellSelected)
-	if jumpTarget {
-		bg = pal.EditorSelectionBG().Alpha(s.jumpAlpha).Over(bg)
-	}
 	box.Style(style.Background(bg))
+	if jumpTarget {
+		box.Draw(func(p *ui.Painter, r ui.Rect) {
+			alpha, fading := s.jumpHighlightAt(p.Now())
+			if alpha > 0.005 {
+				p.Fill(r, pal.EditorSelectionBG().Alpha(alpha), theme.RadiusXS)
+			}
+			if fading {
+				p.AnimationFrame()
+			}
+		})
+	}
 	weight := tableCellTextWeight(tbl, rIdx, cIdx)
 	textCol := pal.Text
 	if tbl.IsHeaderCell(rIdx, cIdx) {
@@ -4580,6 +4708,8 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 	outer := ui.Column().Key("img-outer").Style(style.Width(style.Fill), style.Align(align))
 	pctSig := s.imageResizePctSignal(id, widthPct)
 	activeSig := s.imageResizeActiveSignal(id, dragging)
+	frameHoverSig := s.imgFrameHoverSignal(id, !readOnly && s.hoveredImgFrame == id)
+	picHoverSig := s.imgPicHoverSignal(id, s.hoveredImgPic == id)
 	outer.Children(func() {
 		frameWrap := ui.Box().Key(fmt.Sprintf("img-wrap-%d", id)).Style(style.Dynamic(func() style.Attr {
 			return style.Width(style.Percent(pctSig.Get()))
@@ -4590,14 +4720,11 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 					return
 				}
 				if in {
-					if s.hoveredImgFrame != id {
-						s.hoveredImgFrame = id
-						appUi.Invalidate()
-					}
+					s.hoveredImgFrame = id
 				} else if s.hoveredImgFrame == id {
 					s.hoveredImgFrame = 0
-					appUi.Invalidate()
 				}
+				frameHoverSig.Set(in)
 			})
 		}
 		frameWrap.Children(func() {
@@ -4615,16 +4742,12 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 					return
 				}
 				if in {
-					if s.hoveredImgPic != id {
-						s.hoveredImgPic = id
-						appUi.Invalidate()
-					}
+					s.hoveredImgPic = id
 				} else if s.hoveredImgPic == id {
 					s.hoveredImgPic = 0
-					appUi.Invalidate()
 				}
+				picHoverSig.Set(in)
 			})
-			picHovered := s.hoveredImgPic == id
 			if !readOnly {
 				picBox.OnClick(func() {
 					mods := ui.Current().Modifiers()
@@ -4712,178 +4835,190 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 					src := themedImageSource(imgSrc, pal.Dark)
 					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
 				} else {
-					phActive := picHovered && !dragging && !imgLoading
-					phBG := pal.CodeBlockBG
-					if phActive {
-						phBG = pal.Hover
-					}
-					ph := ui.Row().Key("img-ph").Style(style.Width(style.Fill), style.Height(s.imagePlaceholderHeight(b, widthPct)), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8))
-					appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
-					ph.Children(func() {
-						icCol := pal.HoverIconColors(phActive)
-						txtCol := pal.TextSecondary
-						if phActive {
-							txtCol = pal.Text
-						}
-						if imgLoading {
-							appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
-						} else {
-							icons.DrawAnimated(icons.Image, 20, icCol, phActive)
-						}
-						lbl := b.ImageAlt
-						if lbl == "" {
-							lbl = b.ImageSrc
-						}
-						canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
-						if lbl == "" {
-							if imgLoading {
-								lbl = theme.Tr("正在加载图片…", "Loading image…")
-							} else if !readOnly {
-								lbl = theme.Tr("上传图片", "Upload image")
-							} else {
-								lbl = theme.Tr("图片", "Image")
+					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
+						ui.Untrack(func() struct{} {
+							phActive := picHovered && !dragging && !imgLoading
+							phBG := pal.CodeBlockBG
+							if phActive {
+								phBG = pal.Hover
 							}
-						}
-						if canRetry {
-							appUi.SemanticTag(appUi.TagOptions{
-								Label:   theme.Tr("点击重试", "Click to retry"),
-								Tone:    appUi.TagAccent,
-								Pill:    true,
-								Compact: true,
+							ph := ui.Row().Key("img-ph").Style(style.Width(style.Fill), style.Height(s.imagePlaceholderHeight(b, widthPct)), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8))
+							appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
+							ph.Children(func() {
+								icCol := pal.HoverIconColors(phActive)
+								txtCol := pal.TextSecondary
+								if phActive {
+									txtCol = pal.Text
+								}
+								if imgLoading {
+									appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
+								} else {
+									icons.DrawAnimated(icons.Image, 20, icCol, phActive)
+								}
+								lbl := b.ImageAlt
+								if lbl == "" {
+									lbl = b.ImageSrc
+								}
+								canRetry := isRemoteImg && !imgLoading && phActive && !readOnly && lbl != ""
+								if lbl == "" {
+									if imgLoading {
+										lbl = theme.Tr("正在加载图片…", "Loading image…")
+									} else if !readOnly {
+										lbl = theme.Tr("上传图片", "Upload image")
+									} else {
+										lbl = theme.Tr("图片", "Image")
+									}
+								}
+								if canRetry {
+									appUi.SemanticTag(appUi.TagOptions{
+										Label:   theme.Tr("点击重试", "Click to retry"),
+										Tone:    appUi.TagAccent,
+										Pill:    true,
+										Compact: true,
+									})
+								}
+								ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.MinWidth(0), style.Shrink(1))
 							})
-						}
-						ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.MinWidth(0), style.Shrink(1))
+							return struct{}{}
+						})
 					})
 				}
 				if previewExpandable {
-					appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("点击放大", "Click to zoom"), picHovered, func() {
-						s.onPreviewMediaOpen(b.ImageSrc, false)
-						appUi.Invalidate()
+					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
+						appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("点击放大", "Click to zoom"), picHovered, func() {
+							s.onPreviewMediaOpen(b.ImageSrc, false)
+							appUi.Invalidate()
+						})
 					})
 				} else if docExpandable {
-					appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏查看", "Fullscreen"), picHovered, func() {
-						s.OpenMediaLightbox(id)
-						appUi.Invalidate()
+					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
+						appUi.DrawMediaExpandBadge(fmt.Sprintf("img-expand-%d", id), theme.Tr("全屏查看", "Fullscreen"), picHovered, func() {
+							s.OpenMediaLightbox(id)
+							appUi.Invalidate()
+						})
 					})
 				}
 			})
 
-			gripHover := !readOnly && s.hoveredImgFrame == id
-			showResizeHandles := !readOnly && !s.hasMultiBlockSelection() && (isFocused || dragging || gripHover)
-			if showResizeHandles {
-				scale := float32(1)
-				if b.ImageAlign == model.ImageAlignCenter {
-					scale = 2
-				}
-				indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
-				stdW := max(s.standardWidth()-indentPx, s.scale(240))
-				availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
-				if availW <= 0 {
-					availW = stdW
-				}
-				hitW := s.scale(theme.ImageResizeHitWidth)
-				strokeW := float32(1)
-				if borderHighlighted {
-					strokeW = borderW
-				}
-				edgeOffset := -hitW*0.5 + strokeW*0.5
+			if !readOnly && !s.hasMultiBlockSelection() {
+				ui.Show(func() bool { return isFocused || activeSig.Get() || frameHoverSig.Get() }, func() {
+					ui.Untrack(func() struct{} {
+						scale := float32(1)
+						if b.ImageAlign == model.ImageAlignCenter {
+							scale = 2
+						}
+						indentPx := float32(min(max(b.Indent, 0), 12)) * s.indentStep()
+						stdW := max(s.standardWidth()-indentPx, s.scale(240))
+						availW := min(max(s.editorRect.W-s.leftContentGutter()-s.rightContentInset()-indentPx, 200), stdW)
+						if availW <= 0 {
+							availW = stdW
+						}
+						hitW := s.scale(theme.ImageResizeHitWidth)
+						strokeW := float32(1)
+						if borderHighlighted {
+							strokeW = borderW
+						}
+						edgeOffset := -hitW*0.5 + strokeW*0.5
 
-				for _, side := range []struct {
-					probe string
-					left  bool
-					dir   float32
-				}{
-					{"img-resize-left", true, -1},
-					{"img-resize-right", false, 1},
-				} {
-					rail := ui.Column().Key(fmt.Sprintf("%s-rail-%d", side.probe, id)).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(hitW), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.ClipY), appUi.ResizeHandleTransition(-side.dir*s.scale(theme.Space8))).PassThrough(true)
-					if side.left {
-						rail.Style(style.Left(edgeOffset))
-					} else {
-						rail.Style(style.Right(edgeOffset))
-					}
-					sideDir := side.dir
-					var h ui.Element
-					rail.Children(func() {
-						h = ui.Box().Key(fmt.Sprintf("%s-%d", side.probe, id)).
-							Style(style.Width(hitW), style.Height(style.Percent(theme.ImageResizeHitHeightPct)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorResizeEW))
-						held := s.imgResizeBlock == id
-						pillFill := pal.Accent
-						if held {
-							pillFill = pal.AccentPressed
-						}
-						targetExpand := float32(0)
-						if held {
-							targetExpand = 1
-						}
-						expandT := appUi.RevealTo(h, "resizeExpand", targetExpand)
-						pillW := s.scale(theme.ImageResizePillWidth + (theme.ImageResizePillHoverWidth-theme.ImageResizePillWidth)*expandT)
-						pillH := s.scale(theme.ImageResizePillHeight + (theme.ImageResizePillHoverHeight-theme.ImageResizePillHeight)*expandT)
-						maxHPct := clampFloat32(
-							theme.ImageResizePillMaxHeightPct+(theme.ImageResizePillHoverMaxHeightPct-theme.ImageResizePillMaxHeightPct)*expandT,
-							0, 100,
-						)
-						h.Children(func() {
-							pill := ui.Box().
-								Style(style.Width(pillW), style.Height(pillH), style.MaxHeight(style.Percent(maxHPct)), style.Radius(theme.RadiusPill), style.Background(pillFill)).
-								IgnoreInput(true)
-							appUi.Elevate(pill, theme.ElevationRaised)
-						})
-						h.OnPointer(func(ev ui.PointerEvent) {
-							if ev.Button != 0 && ev.Kind == ui.PointerPress {
-								return
+						for _, side := range []struct {
+							probe string
+							left  bool
+							dir   float32
+						}{
+							{"img-resize-left", true, -1},
+							{"img-resize-right", false, 1},
+						} {
+							rail := ui.Column().Key(fmt.Sprintf("%s-rail-%d", side.probe, id)).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(hitW), style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.ClipY), appUi.ResizeHandleTransition(-side.dir*s.scale(theme.Space8))).PassThrough(true)
+							if side.left {
+								rail.Style(style.Left(edgeOffset))
+							} else {
+								rail.Style(style.Right(edgeOffset))
 							}
-							winX := ev.Window.X
-							switch ev.Kind {
-							case ui.PointerPress:
-								curPct := pctSig.Peek()
-								if curPct <= 0 {
-									curPct = widthPct
+							sideDir := side.dir
+							var h ui.Element
+							rail.Children(func() {
+								h = ui.Box().Key(fmt.Sprintf("%s-%d", side.probe, id)).
+									Style(style.Width(hitW), style.Height(style.Percent(theme.ImageResizeHitHeightPct)), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorResizeEW))
+								held := s.imgResizeBlock == id
+								pillFill := pal.Accent
+								if held {
+									pillFill = pal.AccentPressed
 								}
-								s.imgResizeBlock = id
-								s.imgResizeStartPct = curPct
-								s.imgResizeCurPct = curPct
-								s.imgResizeStartX = winX
-								activeSig.Set(true)
-							case ui.PointerMove:
-								if s.imgResizeBlock == id {
-									dx := winX - s.imgResizeStartX
-									deltaPct := (dx * sideDir * scale / availW) * 100
-									nextPct := clampFloat32(s.imgResizeStartPct+deltaPct, 10, 100)
-									s.imgResizeCurPct = nextPct
-									pctSig.Set(nextPct)
+								targetExpand := float32(0)
+								if held {
+									targetExpand = 1
 								}
-							case ui.PointerRelease, ui.PointerCancel:
-								if s.imgResizeBlock == id {
-									finalPct := clampFloat32(s.imgResizeCurPct, 10, 100)
-									startPct := s.imgResizeStartPct
-									s.imgResizeBlock = 0
-									activeSig.Set(false)
-									if ev.Kind == ui.PointerCancel {
-										pctSig.Set(startPct)
-										appUi.Invalidate()
+								expandT := appUi.RevealTo(h, "resizeExpand", targetExpand)
+								pillW := s.scale(theme.ImageResizePillWidth + (theme.ImageResizePillHoverWidth-theme.ImageResizePillWidth)*expandT)
+								pillH := s.scale(theme.ImageResizePillHeight + (theme.ImageResizePillHoverHeight-theme.ImageResizePillHeight)*expandT)
+								maxHPct := clampFloat32(
+									theme.ImageResizePillMaxHeightPct+(theme.ImageResizePillHoverMaxHeightPct-theme.ImageResizePillMaxHeightPct)*expandT,
+									0, 100,
+								)
+								h.Children(func() {
+									pill := ui.Box().
+										Style(style.Width(pillW), style.Height(pillH), style.MaxHeight(style.Percent(maxHPct)), style.Radius(theme.RadiusPill), style.Background(pillFill)).
+										IgnoreInput(true)
+									appUi.Elevate(pill, theme.ElevationRaised)
+								})
+								h.OnPointer(func(ev ui.PointerEvent) {
+									if ev.Button != 0 && ev.Kind == ui.PointerPress {
 										return
 									}
-									if math.Abs(float64(finalPct-startPct)) >= 0.5 {
-										if bIdx := s.blockIndexByID(id); bIdx >= 0 && bIdx < len(s.doc.Blocks) {
-											s.pushUndo()
-											rounded := float32(math.Round(float64(finalPct)))
-											if rounded == 100 {
-												s.doc.Blocks[bIdx].ImageWidth = 0
-											} else {
-												s.doc.Blocks[bIdx].ImageWidth = rounded
+									winX := ev.Window.X
+									switch ev.Kind {
+									case ui.PointerPress:
+										curPct := pctSig.Peek()
+										if curPct <= 0 {
+											curPct = widthPct
+										}
+										s.imgResizeBlock = id
+										s.imgResizeStartPct = curPct
+										s.imgResizeCurPct = curPct
+										s.imgResizeStartX = winX
+										activeSig.Set(true)
+									case ui.PointerMove:
+										if s.imgResizeBlock == id {
+											dx := winX - s.imgResizeStartX
+											deltaPct := (dx * sideDir * scale / availW) * 100
+											nextPct := clampFloat32(s.imgResizeStartPct+deltaPct, 10, 100)
+											s.imgResizeCurPct = nextPct
+											pctSig.Set(nextPct)
+										}
+									case ui.PointerRelease, ui.PointerCancel:
+										if s.imgResizeBlock == id {
+											finalPct := clampFloat32(s.imgResizeCurPct, 10, 100)
+											startPct := s.imgResizeStartPct
+											s.imgResizeBlock = 0
+											activeSig.Set(false)
+											if ev.Kind == ui.PointerCancel {
+												pctSig.Set(startPct)
+												appUi.Invalidate()
+												return
 											}
-											s.doc.Blocks[bIdx].Dirty = true
-											s.doc.Blocks[bIdx].CleanSource = ""
-											s.markDirty()
+											if math.Abs(float64(finalPct-startPct)) >= 0.5 {
+												if bIdx := s.blockIndexByID(id); bIdx >= 0 && bIdx < len(s.doc.Blocks) {
+													s.pushUndo()
+													rounded := float32(math.Round(float64(finalPct)))
+													if rounded == 100 {
+														s.doc.Blocks[bIdx].ImageWidth = 0
+													} else {
+														s.doc.Blocks[bIdx].ImageWidth = rounded
+													}
+													s.doc.Blocks[bIdx].Dirty = true
+													s.doc.Blocks[bIdx].CleanSource = ""
+													s.markDirty()
+												}
+											}
+											appUi.Invalidate()
 										}
 									}
-									appUi.Invalidate()
-								}
-							}
-						})
+								})
+							})
+						}
+						return struct{}{}
 					})
-				}
+				})
 			}
 
 			ui.Show(activeSig.Get, func() {

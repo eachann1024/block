@@ -28,6 +28,7 @@ func (c *Controller) RenderPanel() {
 		return
 	}
 	c.services = bui.ServicesFrom(cUI)
+	c.uiCtx = cUI
 	shouldProbe := !c.panelProbedOnce && !c.mockResponder
 	if shouldProbe {
 		c.panelProbedOnce = true
@@ -1490,6 +1491,7 @@ func (c *Controller) RenderSettingsTab() {
 	cUI := ui.Current()
 	c.mu.Lock()
 	c.services = bui.ServicesFrom(cUI)
+	c.uiCtx = cUI
 	shouldProbe := c.providerCfg.Enabled && !c.settingsProbedOnce && !c.mockResponder
 	if shouldProbe {
 		c.settingsProbedOnce = true

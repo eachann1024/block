@@ -102,6 +102,76 @@ func (s *Session) imageResizeActiveSignal(id model.BlockID, active bool) *ui.Sig
 	return sig
 }
 
+func (s *Session) rowHoverSignal(id model.BlockID, initial bool) *ui.Signal[bool] {
+	if s.rowHoverSigs == nil {
+		s.rowHoverSigs = make(map[model.BlockID]*ui.Signal[bool])
+	}
+	sig, ok := s.rowHoverSigs[id]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.rowHoverSigs[id] = sig
+	} else if sig.Peek() != initial {
+		appUi.PostSignalSet(ui.Current(), sig, initial)
+	}
+	return sig
+}
+
+func (s *Session) inlineImgHoverSignal(key string, initial bool) *ui.Signal[bool] {
+	if s.inlineImgHoverSigs == nil {
+		s.inlineImgHoverSigs = make(map[string]*ui.Signal[bool])
+	}
+	sig, ok := s.inlineImgHoverSigs[key]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.inlineImgHoverSigs[key] = sig
+	} else if sig.Peek() != initial {
+		appUi.PostSignalSet(ui.Current(), sig, initial)
+	}
+	return sig
+}
+
+func (s *Session) imgFrameHoverSignal(id model.BlockID, initial bool) *ui.Signal[bool] {
+	if s.imgFrameHoverSigs == nil {
+		s.imgFrameHoverSigs = make(map[model.BlockID]*ui.Signal[bool])
+	}
+	sig, ok := s.imgFrameHoverSigs[id]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.imgFrameHoverSigs[id] = sig
+	} else if sig.Peek() != initial {
+		appUi.PostSignalSet(ui.Current(), sig, initial)
+	}
+	return sig
+}
+
+func (s *Session) imgPicHoverSignal(id model.BlockID, initial bool) *ui.Signal[bool] {
+	if s.imgPicHoverSigs == nil {
+		s.imgPicHoverSigs = make(map[model.BlockID]*ui.Signal[bool])
+	}
+	sig, ok := s.imgPicHoverSigs[id]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.imgPicHoverSigs[id] = sig
+	} else if sig.Peek() != initial {
+		appUi.PostSignalSet(ui.Current(), sig, initial)
+	}
+	return sig
+}
+
+func (s *Session) codeDraftSignal(id model.BlockID, initial string) *ui.Signal[string] {
+	if s.codeDraftSigs == nil {
+		s.codeDraftSigs = make(map[model.BlockID]*ui.Signal[string])
+	}
+	sig, ok := s.codeDraftSigs[id]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.codeDraftSigs[id] = sig
+	} else if sig.Peek() != initial {
+		appUi.PostSignalSet(ui.Current(), sig, initial)
+	}
+	return sig
+}
+
 func (s *Session) clearRichInputSelections() bool {
 	cleared := false
 	for _, st := range s.richInputs {

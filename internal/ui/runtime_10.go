@@ -217,10 +217,18 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 		host = newOverlayHost(c)
 		entry.overlays = host
 	}
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if active {
+			winRevMu.Lock()
+			if winRevSigs[c] == entry {
+				activeWinCtx = c
+			}
+			winRevMu.Unlock()
+		}
+	})
 	ui.Dynamic(func() {
 		_ = rev.Get()
 		_ = c.Size().Get()
-		_ = c.WindowActive().Get()
 		_ = c.TitleBar().Get()
 		_ = c.Preferences()
 		winRevMu.Lock()

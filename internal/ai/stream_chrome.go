@@ -479,11 +479,11 @@ func recentThinkPreviewLines(raw string) []string {
 	return nonEmpty
 }
 
-func renderThinkingLive(pal theme.Palette, turnKey string, preview string, thinkSecs int) {
-	renderThinkingLiveInner(pal, turnKey, preview, thinkSecs, false)
+func renderThinkingLive(pal theme.Palette, turnKey string, preview string, thinkSig *ui.Signal[string], thinkSecs int) {
+	renderThinkingLiveInner(pal, turnKey, preview, thinkSig, thinkSecs, false)
 }
 
-func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, thinkSecs int, inRail bool) {
+func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, thinkSig *ui.Signal[string], thinkSecs int, inRail bool) {
 	slot := ui.Column().Key("ai-process-live-"+turnKey).Style(s.Width(s.Fill), s.Gap(theme.Space2))
 	slot.Children(func() {
 		padX := float32(0)
@@ -499,7 +499,11 @@ func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, 
 					Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.Placeholder), s.SingleLine(true), s.NoShrink(true))
 			}
 		})
-		if lines := recentThinkPreviewLines(preview); len(lines) > 0 {
+		renderPreview := func(raw string) {
+			lines := recentThinkPreviewLines(raw)
+			if len(lines) == 0 {
+				return
+			}
 			prevAttrs := []s.Attr{s.AlignSelf(s.Stretch), s.MinWidth(0), s.Gap(theme.Space2), s.Overflow(s.Clip)}
 			if inRail {
 				prevAttrs = append(prevAttrs, s.Padding(0, theme.Space8, theme.Space2, theme.Space24+theme.Space4))
@@ -517,6 +521,14 @@ func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, 
 						Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary.Alpha(0.78)), s.Width(s.Fill), s.SingleLine(true), s.Ellipsis("…"))
 				}
 			})
+		}
+		if thinkSig != nil && strings.TrimSpace(preview) == strings.TrimSpace(thinkSig.Peek()) {
+			ui.DynamicOn(func() string {
+				lines := recentThinkPreviewLines(thinkSig.Get())
+				return strings.Join(lines, "\n")
+			}, renderPreview)
+		} else {
+			renderPreview(preview)
 		}
 	})
 }

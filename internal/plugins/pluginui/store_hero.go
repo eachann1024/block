@@ -474,6 +474,10 @@ func renderStoreHero(
 
 	// Gentle auto-advance only while untouched, unhovered, and motion is allowed.
 	ctrl.storeHeroLive = false
+	if ctrl.storeHeroTimerCancel != nil {
+		ctrl.storeHeroTimerCancel()
+		ctrl.storeHeroTimerCancel = nil
+	}
 	if autoActive {
 		if cardHovered || pagerHovered {
 			ctrl.storeHeroLastSwitch = now
@@ -484,13 +488,26 @@ func renderStoreHero(
 			ctrl.storeHeroLastSwitch = now
 			if ctrl.storeHeroElapsed >= storeHeroAutoAdvance {
 				ctrl.selectStoreHero((idx+1)%len(slides), 1, false, now)
-				bui.ScheduleInvalidate(16 * time.Millisecond)
+				ctrl.storeHeroTimerCancel = c.After(16*time.Millisecond, func() {
+					ctrl.storeHeroTimerCancel = nil
+					bui.InvalidateContext(c)
+				})
 			} else {
 				ctrl.storeHeroLive = true
-				bui.ScheduleInvalidate(storeHeroAutoAdvance - ctrl.storeHeroElapsed)
+				wait := storeHeroAutoAdvance - ctrl.storeHeroElapsed
+				ctrl.storeHeroTimerCancel = c.After(wait, func() {
+					ctrl.storeHeroTimerCancel = nil
+					bui.InvalidateContext(c)
+				})
 			}
 		}
 	}
+	ui.OnCleanup(func() {
+		if ctrl.storeHeroTimerCancel != nil {
+			ctrl.storeHeroTimerCancel()
+			ctrl.storeHeroTimerCancel = nil
+		}
+	})
 }
 
 func renderStoreHeroPrimaryAction(

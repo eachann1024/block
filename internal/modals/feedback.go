@@ -54,6 +54,7 @@ type feedbackUI struct {
 	log         files.DiagnosticLog
 	logScroll   *ui.ScrollState
 	copiedAt    time.Time
+	copiedTimer *time.Timer
 
 	sender        *feedback.Sender
 	sendContact   string
@@ -88,14 +89,16 @@ type feedbackUI struct {
 	stashedIncludeLog   bool
 	stashedIncludeSaved bool
 
-	mu    sync.Mutex
-	inbox []func() // worker results, applied on the UI thread by pumpFeedback
+	mu           sync.Mutex
+	inboxPending atomic.Bool
+	inbox        []func() // worker results, applied on the UI thread by pumpFeedback
 }
 
 // postFeedback hands a worker's result to the UI thread.
 func (m *Manager) postFeedback(fn func()) {
 	m.fb.mu.Lock()
 	m.fb.inbox = append(m.fb.inbox, fn)
+	m.fb.inboxPending.Store(true)
 	m.fb.mu.Unlock()
 	m.requestRedraw()
 }
@@ -103,12 +106,18 @@ func (m *Manager) postFeedback(fn func()) {
 // pumpFeedback applies worker results and settles an upload that finished,
 // whether or not the dialog is showing. It runs every frame.
 func (m *Manager) pumpFeedback() {
-	m.fb.mu.Lock()
-	inbox := m.fb.inbox
-	m.fb.inbox = nil
-	m.fb.mu.Unlock()
-	for _, fn := range inbox {
-		fn()
+	if !m.fb.inboxPending.Load() && m.fb.sender == nil {
+		return
+	}
+	if m.fb.inboxPending.Load() {
+		m.fb.mu.Lock()
+		inbox := m.fb.inbox
+		m.fb.inbox = nil
+		m.fb.inboxPending.Store(false)
+		m.fb.mu.Unlock()
+		for _, fn := range inbox {
+			fn()
+		}
 	}
 	s := m.fb.sender
 	if s == nil {

@@ -234,6 +234,10 @@ type Supervisor struct {
 
 	mcpMu  sync.Mutex
 	mcpSrv *mcpServer
+
+	installedRev   atomic.Uint64
+	contribCacheMu sync.RWMutex
+	contribCache   contribSnapCache
 }
 
 const (
@@ -1058,6 +1062,7 @@ func (s *Supervisor) SetPluginEnabled(pluginID string, enabled bool) {
 	}
 	if changed {
 		s.installEpoch[pluginID]++
+		s.installedRev.Add(1)
 	}
 	if !enabled {
 		rt = s.runtimes[pluginID]
@@ -1841,6 +1846,7 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []In
 		installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
 	}
 	s.installed = installedList
+	s.installedRev.Add(1)
 	langSnap := append([]InstalledApp(nil), s.installed...)
 	if inst != nil {
 		s.installEpoch[inst.Manifest.ID]++
@@ -2008,6 +2014,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 				installedList[i].Enabled = !installedList[i].NeedsUpdate && s.store.IsEnabled(installedList[i].Manifest.ID)
 			}
 			s.installed = installedList
+			s.installedRev.Add(1)
 		}
 		if err != nil {
 			s.storeErr = err.Error()

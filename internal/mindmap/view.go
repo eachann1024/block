@@ -210,10 +210,15 @@ type BlockState struct {
 	actionScroll  *ui.ScrollState
 	canvasHovered bool
 
-	editDraftSig   *ui.Signal[string]
-	findQuerySig   *ui.Signal[string]
-	linkDraftSig   *ui.Signal[string]
-	sourceDraftSig *ui.Signal[string]
+	editDraftSig    *ui.Signal[string]
+	findQuerySig    *ui.Signal[string]
+	linkDraftSig    *ui.Signal[string]
+	sourceDraftSig  *ui.Signal[string]
+	zoomPctSig      *ui.Signal[string]
+	canvasCursorSig *ui.Signal[style.CursorShape]
+	linkTooltipSig  *ui.Signal[int]
+	fsAnimProgSig   *ui.Signal[float32]
+	fsEscAlphaSig   *ui.Signal[float32]
 
 	editorBounds        ui.Rect
 	editorBoundsValid   bool
@@ -3660,8 +3665,6 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 					if rawT >= 1 {
 						st.fsAnimActive = false
 						st.fsVisualProgress = 1
-					} else {
-						bui.ScheduleInvalidate(16 * time.Millisecond)
 					}
 				}
 			} else {
@@ -3678,8 +3681,6 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 					if rawT >= 1 {
 						st.finishExitAnimation()
 						bui.InvalidateContext(c)
-					} else {
-						bui.ScheduleInvalidate(16 * time.Millisecond)
 					}
 				}
 			}
@@ -3726,7 +3727,13 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 	bui.PersistentOverlayContent("mm-fullscreen-"+id, func() {
 		var overlay ui.Element
 		if animatingOverlay {
-			p := clampFloat32(st.fsVisualProgress, 0, 1)
+			initP := clampFloat32(st.fsVisualProgress, 0, 1)
+			if st.fsAnimProgSig == nil {
+				st.fsAnimProgSig = ui.NewSignal(initP)
+			} else if st.fsAnimProgSig.Peek() != initP {
+				bui.PostSignalSet(c, st.fsAnimProgSig, initP)
+			}
+			progSig := st.fsAnimProgSig
 			inlineWin := st.inlineCardRect
 			if !st.Fullscreen {
 				targetH := st.inlinePlaceholderInnerHeight(cfg) + 2
@@ -3739,22 +3746,97 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 			if fullWin.W <= 0 || fullWin.H <= 0 {
 				fullWin = st.editorBounds
 			}
-			cur := lerpRect(inlineWin, fullWin, p)
-			radius := theme.RadiusLG * (1 - p)
+			baseRadius := theme.RadiusLG
 			borderCol := pal.Hairline
 			if theme.GlassShellEnabled() {
-				radius = theme.RadiusMenuG * (1 - p)
+				baseRadius = theme.RadiusMenuG
 				borderCol = pal.Glass(false).PaperBorder
 			}
 			if st.fsBorderFocused {
 				borderCol = pal.Accent
 			}
-			borderAlpha := 1 - p
-			ovAttrs := []style.Attr{style.Position(style.Absolute), style.Left(cur.X), style.Top(cur.Y), style.Width(cur.W), style.Height(cur.H), style.Background(overlayBG), style.BorderWidth(1), style.BorderColor(borderCol.Alpha(borderAlpha)), style.Overflow(style.Clip)}
-			if radius > 0.05 {
-				ovAttrs = append(ovAttrs, style.Radius(radius))
+			overlay = ui.Column().Key("mm-fullscreen-" + id).Style(
+				style.Position(style.Absolute),
+				style.Background(overlayBG),
+				style.BorderWidth(1),
+				style.Overflow(style.Clip),
+				style.Dynamic(func() style.Attr {
+					p := clampFloat32(progSig.Get(), 0, 1)
+					cur := lerpRect(inlineWin, fullWin, p)
+					radius := baseRadius * (1 - p)
+					borderAlpha := 1 - p
+					attrs := []style.Attr{
+						style.Left(cur.X), style.Top(cur.Y), style.Width(cur.W), style.Height(cur.H),
+						style.BorderColor(borderCol.Alpha(borderAlpha)),
+					}
+					if radius > 0.05 {
+						attrs = append(attrs, style.Radius(radius))
+					} else {
+						attrs = append(attrs, style.Radius(0))
+					}
+					return style.Of(attrs...)
+				}),
+			)
+			if st.fsAnimActive {
+				overlay.DrawOver(func(pt *ui.Painter, _ ui.Rect) {
+					if !st.fsAnimActive {
+						return
+					}
+					tNow := pt.Now()
+					if tNow.IsZero() {
+						tNow = time.Now()
+					}
+					if st.fsAnimEntering {
+						dur := time.Duration(float64(fsEnterDuration) * float64(max(1-st.fsAnimFromProgress, 0)))
+						if dur <= 0 {
+							st.fsAnimActive = false
+							st.fsVisualProgress = 1
+							st.fsCamProgress = 1
+							bui.PostSignalSet(c, progSig, 1)
+							bui.InvalidateContext(c)
+							return
+						}
+						rawT := clampFloat32(float32(tNow.Sub(st.fsAnimStart))/float32(dur), 0, 1)
+						eased := fsTransitionEase(rawT)
+						st.fsCamProgress = eased
+						st.fsVisualProgress = st.fsAnimFromProgress + (1-st.fsAnimFromProgress)*eased
+						bui.PostSignalSet(c, progSig, st.fsVisualProgress)
+						if st.CanvasHandle.Valid() {
+							st.CanvasHandle.Repaint()
+						}
+						if rawT >= 1 {
+							st.fsAnimActive = false
+							st.fsVisualProgress = 1
+							bui.InvalidateContext(c)
+						} else {
+							pt.AnimationFrame()
+						}
+					} else {
+						dur := time.Duration(float64(fsExitDuration) * float64(max(st.fsAnimFromProgress, 0)))
+						if dur <= 0 {
+							st.fsCamProgress = 1
+							st.finishExitAnimation()
+							bui.PostSignalSet(c, progSig, 0)
+							bui.InvalidateContext(c)
+							return
+						}
+						rawT := clampFloat32(float32(tNow.Sub(st.fsAnimStart))/float32(dur), 0, 1)
+						eased := fsTransitionEase(rawT)
+						st.fsCamProgress = eased
+						st.fsVisualProgress = st.fsAnimFromProgress * (1 - eased)
+						bui.PostSignalSet(c, progSig, st.fsVisualProgress)
+						if st.CanvasHandle.Valid() {
+							st.CanvasHandle.Repaint()
+						}
+						if rawT >= 1 {
+							st.finishExitAnimation()
+							bui.InvalidateContext(c)
+						} else {
+							pt.AnimationFrame()
+						}
+					}
+				})
 			}
-			overlay = ui.Column().Key("mm-fullscreen-" + id).Style(ovAttrs...)
 			if !st.Fullscreen {
 				overlay.IgnoreInput(true)
 			}
@@ -3827,22 +3909,60 @@ func (st *BlockState) renderFullscreenEscHint(id string, cfg Config) {
 		st.fsEscHintShown = true
 		return
 	}
-	alpha := float32(1)
+	initAlpha := float32(1)
 	if elapsed > fsEscHintHold {
-		alpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
-		bui.ScheduleInvalidate(16 * time.Millisecond)
-	} else {
-		bui.ScheduleInvalidate(fsEscHintHold - elapsed + 10*time.Millisecond)
+		initAlpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
 	}
+	if st.fsEscAlphaSig == nil {
+		st.fsEscAlphaSig = ui.NewSignal(initAlpha)
+	} else if st.fsEscAlphaSig.Peek() != initAlpha {
+		bui.PostSignalSet(c, st.fsEscAlphaSig, initAlpha)
+	}
+	alphaSig := st.fsEscAlphaSig
 	pal := theme.Ocean()
 	bottomOffset := theme.Space20
 	if cfg.ShowHints && st.View != ViewSource {
 		bottomOffset = mindMapHintBandHeight() + theme.Space12
 	}
-	ui.Row().Key("mm-fs-esc-hint-"+id).Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottomOffset), style.Justify(style.Center)).IgnoreInput(true).Children(func() {
-		ui.Row().Style(style.Padding(theme.Space4, theme.Space12), style.Radius(theme.RadiusPill), style.Background(pal.Menu.Alpha(0.92*alpha)), style.BorderWidth(1), style.BorderColor(pal.Hairline.Alpha(alpha)), style.Align(style.Center)).Children(func() {
+	hint := ui.Row().Key("mm-fs-esc-hint-"+id).Style(
+		style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(bottomOffset), style.Justify(style.Center),
+		style.Opacity(alphaSig),
+	).IgnoreInput(true)
+	if elapsed < fsEscHintHold && c != nil {
+		wait := fsEscHintHold - elapsed + 10*time.Millisecond
+		cancel := c.After(wait, func() {
+			if hint.Valid() {
+				hint.Repaint()
+			}
+		})
+		ui.OnCleanup(func() {
+			if cancel != nil {
+				cancel()
+			}
+		})
+	}
+	hint.DrawOver(func(pt *ui.Painter, _ ui.Rect) {
+		tNow := pt.Now()
+		if tNow.IsZero() {
+			tNow = time.Now()
+		}
+		el := tNow.Sub(st.fsEscHintStart)
+		if el >= fsEscHintTotal {
+			st.fsEscHintShown = true
+			bui.PostSignalSet(c, alphaSig, 0)
+			bui.InvalidateContext(c)
+			return
+		}
+		if el > fsEscHintHold {
+			a := clampFloat32(1-float32(el-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
+			bui.PostSignalSet(c, alphaSig, a)
+			pt.AnimationFrame()
+		}
+	})
+	hint.Children(func() {
+		ui.Row().Style(style.Padding(theme.Space4, theme.Space12), style.Radius(theme.RadiusPill), style.Background(pal.Menu.Alpha(0.92)), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Align(style.Center)).Children(func() {
 			ui.Text(theme.Tr("Esc 退出全屏", "Esc to exit")).
-				Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary.Alpha(alpha)), style.SingleLine(true))
+				Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 		})
 	})
 }
@@ -4786,6 +4906,80 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	}
 	bui.ContextMenu(canvas, buildContextMenu)
 
+	resolveCanvasCursor := func() style.CursorShape {
+		cur := style.CursorDefault
+		switch {
+		case st.Panning || st.DragActive || st.TopicDragActive:
+			cur = style.CursorGrabbing
+		case st.BoxSelecting:
+			cur = style.CursorDefault
+		case st.canvasHovered && spacePanReady:
+			cur = style.CursorGrab
+		case st.canvasHovered && st.HoveredID != 0:
+			switch st.HoveredHit {
+			case HitLinkBadge, HitFoldBadge:
+				cur = style.CursorPointer
+			case HitCheckbox, HitHoverFold, HitHoverAdd:
+				if !cb.ReadOnly {
+					cur = style.CursorPointer
+				}
+			case HitNode:
+				if !cb.ReadOnly && st.Root != nil {
+					if hn := st.Root.FindByID(st.HoveredID); hn != nil {
+						cur = style.CursorGrab
+					}
+				}
+			}
+		}
+		return cur
+	}
+	resolveLinkTooltipID := func() int {
+		if st.canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !spacePanReady && st.Root != nil {
+			if hn := st.Root.FindByID(st.HoveredID); hn != nil && strings.TrimSpace(hn.Link) != "" {
+				return st.HoveredID
+			}
+		}
+		return 0
+	}
+	initCursor := resolveCanvasCursor()
+	if st.canvasCursorSig == nil {
+		st.canvasCursorSig = ui.NewSignal(initCursor)
+	} else if st.canvasCursorSig.Peek() != initCursor {
+		bui.PostSignalSet(c, st.canvasCursorSig, initCursor)
+	}
+	cursorSig := st.canvasCursorSig
+
+	initTipID := resolveLinkTooltipID()
+	if st.linkTooltipSig == nil {
+		st.linkTooltipSig = ui.NewSignal(initTipID)
+	} else if st.linkTooltipSig.Peek() != initTipID {
+		bui.PostSignalSet(c, st.linkTooltipSig, initTipID)
+	}
+	linkTipSig := st.linkTooltipSig
+
+	syncZoomPct := func() {
+		pct := int(math.Round(float64(st.Camera.Scale * 100)))
+		if pct <= 0 {
+			pct = 100
+		}
+		txt := fmt.Sprintf("%d%%", pct)
+		if st.zoomPctSig == nil {
+			st.zoomPctSig = ui.NewSignal(txt)
+		} else if st.zoomPctSig.Peek() != txt {
+			bui.PostSignalSet(c, st.zoomPctSig, txt)
+		}
+	}
+	syncZoomPct()
+
+	syncHoverChrome := func() {
+		if cur := resolveCanvasCursor(); cursorSig.Peek() != cur {
+			cursorSig.Set(cur)
+		}
+		if tipID := resolveLinkTooltipID(); linkTipSig.Peek() != tipID {
+			linkTipSig.Set(tipID)
+		}
+	}
+
 	// Pointer, Scroll, Zoom, and Keyboard input handlers.
 	canvas.OnPointer(func(ev ui.PointerEvent) {
 		switch ev.Kind {
@@ -4796,11 +4990,17 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				st.releaselessMoves++
 				if st.releaselessMoves >= 2 {
 					st.releaselessMoves = 0
+					hadTopicDrag := st.TopicDragID != 0
 					st.endTopicDrag(true, cb)
 					st.Panning = false
 					st.resetBoxSelect()
 					st.resetDrag()
-					bui.InvalidateContext(c)
+					syncHoverChrome()
+					if hadTopicDrag {
+						bui.InvalidateContext(c)
+					} else {
+						canvas.Repaint()
+					}
 				}
 			} else {
 				st.releaselessMoves = 0
@@ -4815,7 +5015,11 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				st.Camera.X -= dx / st.Camera.Scale
 				st.Camera.Y -= dy / st.Camera.Scale
 				st.PanLastX, st.PanLastY = ev.X, ev.Y
-				canvas.Repaint()
+				if st.EditingID != 0 || st.LinkNodeID != 0 {
+					bui.InvalidateContext(c)
+				} else {
+					canvas.Repaint()
+				}
 				return
 			}
 			if st.BoxSelecting {
@@ -4825,6 +5029,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			}
 			if st.TopicDragID != 0 {
 				st.moveTopicDrag(ev.X, ev.Y)
+				syncHoverChrome()
 				canvas.Repaint()
 				return
 			}
@@ -4855,6 +5060,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						}
 					}
 				}
+				syncHoverChrome()
 				canvas.Repaint()
 				return
 			}
@@ -4862,6 +5068,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				if st.HoveredID != 0 || st.HoveredHit != HitNone {
 					st.HoveredID = 0
 					st.HoveredHit = HitNone
+					syncHoverChrome()
 					canvas.Repaint()
 				}
 				return
@@ -4869,6 +5076,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			prevHovID, prevHovHit := st.HoveredID, st.HoveredHit
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 			if st.HoveredID != prevHovID || st.HoveredHit != prevHovHit {
+				syncHoverChrome()
 				canvas.Repaint()
 			}
 
@@ -5096,7 +5304,13 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 		if ev.Scale > 0 && st.Camera.Scale > 0 {
 			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*ev.Scale)
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			bui.InvalidateContext(c)
+			syncZoomPct()
+			syncHoverChrome()
+			if st.EditingID != 0 || st.LinkNodeID != 0 {
+				bui.InvalidateContext(c)
+			} else {
+				canvas.Repaint()
+			}
 		}
 	})
 
@@ -5109,7 +5323,13 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			factor := float32(math.Exp(float64(-ev.DY) * 0.008))
 			st.zoomAt(ev.X, ev.Y, st.Camera.Scale*factor)
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			bui.InvalidateContext(c)
+			syncZoomPct()
+			syncHoverChrome()
+			if st.EditingID != 0 || st.LinkNodeID != 0 {
+				bui.InvalidateContext(c)
+			} else {
+				canvas.Repaint()
+			}
 			return true
 		}
 		// In fullscreen or when actively holding Shift/horizontal scroll, pan the canvas.
@@ -5118,7 +5338,12 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 			st.Camera.X += ev.DX / st.Camera.Scale
 			st.Camera.Y += ev.DY / st.Camera.Scale
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
-			bui.InvalidateContext(c)
+			syncHoverChrome()
+			if st.EditingID != 0 || st.LinkNodeID != 0 {
+				bui.InvalidateContext(c)
+			} else {
+				canvas.Repaint()
+			}
 			return true
 		}
 		return false
@@ -5272,45 +5497,22 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	canvas.OnHover(func(in bool) {
 		if st.canvasHovered != in {
 			st.canvasHovered = in
-			if !in && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && st.HoveredID != 0 {
+			hadHover := st.HoveredID != 0 || st.HoveredHit != HitNone
+			if !in && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && hadHover {
 				st.HoveredID = 0
 				st.HoveredHit = HitNone
 			}
-			bui.InvalidateContext(c)
+			syncHoverChrome()
+			if hadHover {
+				canvas.Repaint()
+			}
 		}
 	})
-	canvasHovered := st.canvasHovered
-	if !canvasHovered && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && st.HoveredID != 0 {
+	if !st.canvasHovered && !st.Panning && !st.BoxSelecting && st.DragNodeID == 0 && st.HoveredID != 0 {
 		st.HoveredID = 0
 		st.HoveredHit = HitNone
 	}
-
-	// Dynamic canvas cursor: pointer over interactive badges/buttons, grab when Space-pan ready or on draggable nodes, grabbing when panning/dragging.
-	cursor := style.CursorDefault
-	switch {
-	case st.Panning || st.DragActive || st.TopicDragActive:
-		cursor = style.CursorGrabbing
-	case st.BoxSelecting:
-		cursor = style.CursorDefault
-	case canvasHovered && spacePanReady:
-		cursor = style.CursorGrab
-	case canvasHovered && st.HoveredID != 0:
-		switch st.HoveredHit {
-		case HitLinkBadge, HitFoldBadge:
-			cursor = style.CursorPointer
-		case HitCheckbox, HitHoverFold, HitHoverAdd:
-			if !cb.ReadOnly {
-				cursor = style.CursorPointer
-			}
-		case HitNode:
-			if !cb.ReadOnly && st.Root != nil {
-				if hn := st.Root.FindByID(st.HoveredID); hn != nil {
-					cursor = style.CursorGrab
-				}
-			}
-		}
-	}
-	canvas.Style(style.Cursor(cursor))
+	canvas.Style(style.Cursor(cursorSig))
 
 	now := c.Now()
 	// Paint native vector mindmap.
@@ -5405,7 +5607,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 		}
 		hoveredID := st.HoveredID
 		hoveredHit := st.HoveredHit
-		if !canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil || spacePanReady || st.Panning || st.BoxSelecting {
+		if !st.canvasHovered || st.LinkNodeID != 0 || st.ExportMenuOpen || st.ShortcutsOpen || st.ImportResult != nil || spacePanReady || st.Panning || st.BoxSelecting {
 			hoveredID = 0
 			hoveredHit = HitNone
 		}
@@ -5448,11 +5650,14 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	})
 
 	// Floating link hover tooltip when pointer hovers a node's link badge.
-	if canvasHovered && st.HoveredID != 0 && st.HoveredHit == HitLinkBadge && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.BoxSelecting && !spacePanReady && st.Root != nil {
-		if hn := st.Root.FindByID(st.HoveredID); hn != nil && strings.TrimSpace(hn.Link) != "" {
+	ui.DynamicOn(linkTipSig.Get, func(tipNodeID int) {
+		if tipNodeID == 0 || st.Root == nil {
+			return
+		}
+		if hn := st.Root.FindByID(tipNodeID); hn != nil && strings.TrimSpace(hn.Link) != "" {
 			st.renderLinkHoverTooltip(id, hn, cw, ch, cb)
 		}
-	}
+	})
 
 	var quickNode *Node
 	if !cb.ReadOnly && st.SelectedID != 0 && st.EditingID == 0 && st.LinkNodeID == 0 && !st.DragActive && !st.Panning && !st.boxSelectActive() && !st.ExportMenuOpen && !st.ShortcutsOpen && st.ImportResult == nil && st.Root != nil {
@@ -6391,6 +6596,13 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 		if scalePct <= 0 {
 			scalePct = 100
 		}
+		pctText := fmt.Sprintf("%d%%", scalePct)
+		if st.zoomPctSig == nil {
+			st.zoomPctSig = ui.NewSignal(pctText)
+		} else if st.zoomPctSig.Peek() != pctText {
+			bui.PostSignalSet(c, st.zoomPctSig, pctText)
+		}
+		zoomPctSig := st.zoomPctSig
 		pctBtn := st.keepCanvasButtonFocus(ui.ButtonBase().Key("mm-hud-zpct-"+id).
 			Style(style.Height(buttonH), style.MinWidth(42), style.Padding(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 			Label(theme.Tr("适配画布", "Fit to view")))
@@ -6404,7 +6616,7 @@ func (st *BlockState) renderZoomHUD(id string, cb Callbacks) {
 			mmShortcutLabel("⌘0", "Ctrl+0"))
 		pctBtn.Children(func() {
 			bui.ApplyUIFontFeatures(
-				ui.Textf("%d%%", scalePct).
+				ui.Text(zoomPctSig).
 					Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true)),
 				"tnum",
 			)

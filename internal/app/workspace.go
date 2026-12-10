@@ -8310,14 +8310,7 @@ func (w *Workspace) renderWorkspaceChrome() {
 	var annGenerating, annHasAny bool
 	aiEnabled := w.ai.Enabled()
 	if aiEnabled && activeSess != nil {
-		for _, a := range activeSess.Annotations() {
-			body := strings.TrimSpace(a.Note) != ""
-			if body && a.RewriteResult == "" && a.Answer == "" && !a.RewriteBusy && !a.Applied {
-				annDrafts++
-			}
-			annGenerating = annGenerating || a.RewriteBusy
-			annHasAny = annHasAny || (body && !a.Applied)
-		}
+		annDrafts, annGenerating, annHasAny = activeSess.AnnotationToolbarStats()
 	}
 
 	tbSurface := SurfaceEmpty
@@ -8413,7 +8406,7 @@ func (w *Workspace) renderWorkspaceChrome() {
 			}
 			now := time.Now()
 			scID := blockui.ResolveBrandScene(stSnap.BrandDeco, pal.Dark, now)
-			pauseBrandAnim := !c.WindowActive().Get() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
+			pauseBrandAnim := !c.WindowActive().Peek() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
 			brandBand := ui.Box().Key(key).
 				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Height(blockui.BrandBandHeight), style.ZIndex(-1), style.Overflow(style.Clip)).IgnoreInput(true)
 			blockui.PaintBrandSceneBand(brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{

@@ -165,7 +165,7 @@ func renderPluginTitlebarButtons(p TitlebarProps, dividerBefore, dividerAfter bo
 	if m := p.MenuState; m != nil {
 		zone := pluginZoneWidth(len(inline))
 		if zone != m.pluginZoneW {
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			m.scheduleTabCenterSettle(c)
 		}
 		m.pluginZoneW = zone
 		m.pluginInlineN = len(inline)

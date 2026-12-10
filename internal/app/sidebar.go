@@ -1767,7 +1767,10 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 			} else {
 				drawIcon()
 			}
-			renameSig := ui.NewSignal(p.State.RenameBuffer)
+			renameSig := p.State.getRenameSig()
+			if renameSig.Peek() != p.State.RenameBuffer {
+				blockui.PostSignalSet(ui.Current(), renameSig, p.State.RenameBuffer)
+			}
 			inp := ui.TextInput(renameSig)
 			inp.Key("tree-rename-input").Style(style.Grow(1), style.MinWidth(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.BorderWidth(0), style.Background(style.Transparent), style.Padding(0))
 			inp.Ref(&p.State.renameInput)

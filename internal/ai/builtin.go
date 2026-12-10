@@ -2557,7 +2557,7 @@ func (c *Controller) startMockTurn(convID uint64, prompt string) {
 			isCur := convID == c.currentID
 			c.mu.Unlock()
 			if isCur {
-				c.requestRedraw()
+				c.requestStreamRedraw()
 			}
 		}
 

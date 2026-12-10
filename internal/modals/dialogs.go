@@ -80,6 +80,10 @@ func (m *Manager) CloseAbout() {
 	}
 	m.aboutOpen = false
 	m.aboutCopiedAt = time.Time{}
+	if m.aboutCopiedTimer != nil {
+		m.aboutCopiedTimer.Stop()
+		m.aboutCopiedTimer = nil
+	}
 	m.requestRedraw()
 }
 
@@ -140,7 +144,7 @@ func (m *Manager) renderAboutModal() {
 					internalui.CurrentServices().WriteClipboard("v" + ver)
 					m.aboutCopiedAt = time.Now()
 					m.requestRedraw()
-					time.AfterFunc(1450*time.Millisecond, m.requestRedraw)
+					m.scheduleAboutCopiedRedraw()
 				})
 			})
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space16, 0, 0, 0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {

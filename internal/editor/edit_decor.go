@@ -19,6 +19,10 @@ const (
 func (s *Session) annotationFlashAlpha() float32 {
 	c := ui.Current()
 	if s.annotFlashID == "" {
+		if s.annotFlashCancel != nil {
+			s.annotFlashCancel()
+			s.annotFlashCancel = nil
+		}
 		return 0
 	}
 	if s.annotFlashAt.IsZero() {
@@ -26,15 +30,31 @@ func (s *Session) annotationFlashAlpha() float32 {
 	}
 	elapsed := c.Now().Sub(s.annotFlashAt)
 	if elapsed < annotFlashHold {
-		appUi.ScheduleInvalidate(annotFlashHold - elapsed)
+		if s.annotFlashCancel != nil {
+			s.annotFlashCancel()
+		}
+		s.annotFlashCancel = c.After(annotFlashHold-elapsed, func() {
+			s.annotFlashCancel = nil
+			appUi.InvalidateContext(c)
+		})
 		return 1
 	}
 	if elapsed >= annotFlashHold+annotFlashFade {
 		s.annotFlashID = ""
 		s.annotFlashAt = time.Time{}
+		if s.annotFlashCancel != nil {
+			s.annotFlashCancel()
+			s.annotFlashCancel = nil
+		}
 		return 0
 	}
-	appUi.ScheduleInvalidate(16 * time.Millisecond)
+	if s.annotFlashCancel != nil {
+		s.annotFlashCancel()
+	}
+	s.annotFlashCancel = c.After(32*time.Millisecond, func() {
+		s.annotFlashCancel = nil
+		appUi.InvalidateContext(c)
+	})
 	return 1 - float32(elapsed-annotFlashHold)/float32(annotFlashFade)
 }
 

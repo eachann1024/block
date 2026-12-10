@@ -225,10 +225,16 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		ef.rightZoneHovered = false
 	}
 
-	if !c.WindowActive().Get() {
+	if !c.WindowActive().Peek() {
 		ef.primaryDown = false
 		ef.pressedInCard = false
 	}
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if !active {
+			ef.primaryDown = false
+			ef.pressedInCard = false
+		}
+	})
 
 	leftCardW, rightCardW := ef.cardWidths(vpW, w)
 	glassShell := theme.GlassShellEnabled()
@@ -272,7 +278,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			ef.pointerOver = true
 		})
 		body.OnHover(func(in bool) {
-			if !in {
+			if !in && ef.pointerOver {
 				ef.pointerOver = false
 				blockui.Invalidate()
 			}
@@ -293,6 +299,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				theme.Tr("贴边唤出浮动侧栏", "Float Sidebar"),
 				func(in bool) {
 					prevHover := ef.leftZoneHovered
+					prevActive := ef.active
 					ef.leftZoneHovered = in
 					if !in {
 						ef.suppressLeftUntilLeave = false
@@ -300,7 +307,9 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 						!ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
 						ef.openSide(edgeSideLeft, activeSess, true)
 					}
-					blockui.Invalidate()
+					if ef.active != prevActive {
+						blockui.Invalidate()
+					}
 				},
 				func() {
 					if ef.active == edgeSideLeft {
@@ -320,6 +329,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 				theme.Tr("贴边唤出浮动 AI", "Float AI Panel"),
 				func(in bool) {
 					prevHover := ef.rightZoneHovered
+					prevActive := ef.active
 					ef.rightZoneHovered = in
 					if !in {
 						ef.suppressRightUntilLeave = false
@@ -327,7 +337,9 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 						!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
 						ef.openSide(edgeSideRight, activeSess, true)
 					}
-					blockui.Invalidate()
+					if ef.active != prevActive {
+						blockui.Invalidate()
+					}
 				},
 				func() {
 					if ef.active == edgeSideRight {

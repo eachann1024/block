@@ -77,11 +77,17 @@ type TabMenuState struct {
 	tabsNeedW float32
 	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
 	brandHidden     bool
-	lastViewportW   float32
-	revealActiveTab bool
-	tabRevealUntil  time.Time
-	tabRevealTarget float32
-	tabStripRect    ui.Rect
+	lastViewportW         float32
+	revealActiveTab       bool
+	tabRevealFollowup     bool
+	tabRevealUntil        time.Time
+	tabRevealTarget       float32
+	tabStripRect          ui.Rect
+	resizeSettleCancel    func()
+	tabCenterSettleCancel func()
+	cueElapsedSig         *ui.Signal[float32]
+	cueStartAt            time.Time
+	cueHoldCancel         func()
 
 	TabScroll            *ui.ScrollState
 	LastActiveTab        string
@@ -118,6 +124,41 @@ func (s *TabMenuState) tabScroll() *ui.ScrollState {
 		s.TabScroll = ui.NewScrollState()
 	}
 	return s.TabScroll
+}
+
+func (s *TabMenuState) scheduleResizeSettle(c *ui.Context) {
+	if s == nil || c == nil {
+		return
+	}
+	if s.resizeSettleCancel != nil {
+		s.resizeSettleCancel()
+		s.resizeSettleCancel = nil
+	}
+	s.resizeSettleCancel = c.After(48*time.Millisecond, func() {
+		s.resizeSettleCancel = nil
+		blockui.InvalidateContext(c)
+	})
+}
+
+func (s *TabMenuState) scheduleTabCenterSettle(c *ui.Context) {
+	if s == nil || c == nil {
+		return
+	}
+	if s.tabCenterSettleCancel != nil {
+		s.tabCenterSettleCancel()
+		s.tabCenterSettleCancel = nil
+	}
+	s.tabCenterSettleCancel = c.After(16*time.Millisecond, func() {
+		s.tabCenterSettleCancel = nil
+		blockui.InvalidateContext(c)
+	})
+}
+
+func (s *TabMenuState) cueElapsedSignal(initial float32) *ui.Signal[float32] {
+	if s.cueElapsedSig == nil {
+		s.cueElapsedSig = ui.NewSignal(initial)
+	}
+	return s.cueElapsedSig
 }
 
 // ClearGhost resets all transient tab-bar ghost slot drag state.
@@ -426,8 +467,8 @@ func RenderTitlebar(p TitlebarProps) {
 			if vpW < m.lastViewportW {
 				m.revealActiveTab = true
 			}
-			// Request one post-layout frame so updated button anchors and centerW settle.
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			// Debounce a single post-layout settle frame so updated button anchors and centerW settle without flooding resize.
+			m.scheduleResizeSettle(c)
 		}
 		m.lastViewportW = vpW
 	}
@@ -730,7 +771,7 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 			if vpW < m.lastViewportW {
 				m.revealActiveTab = true
 			}
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			m.scheduleResizeSettle(c)
 		}
 		m.lastViewportW = vpW
 	}
@@ -2071,18 +2112,57 @@ func renderSidebarToggleButton(p TitlebarProps) {
 	nudgeStart := float32(theme.SidebarExpandCueNudgeDelayMs)
 	nudgeDur := float32(theme.SidebarExpandCueNudgeMs)
 	nudgeEnd := nudgeStart + nudgeDur
-	activeMotionEnd := max(ringEnd, nudgeEnd)
+	activeMotionEnd := max(max(ringEnd, nudgeEnd), float32(theme.SidebarExpandCuePillMs))
 
 	reduceMotion := c.Preferences().ReduceMotion
-	if cueActive {
-		if !reduceMotion && elapsedMs < activeMotionEnd {
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
-		} else {
+	var cueSig *ui.Signal[float32]
+	if m := p.MenuState; m != nil {
+		if m.cueHoldCancel != nil {
+			m.cueHoldCancel()
+			m.cueHoldCancel = nil
+		}
+		if cueActive {
+			cueSig = m.cueElapsedSignal(elapsedMs)
+			if m.cueStartAt != p.SidebarExpandCueAt {
+				m.cueStartAt = p.SidebarExpandCueAt
+				blockui.PostSignalSet(c, cueSig, elapsedMs)
+			}
 			remaining := cueHold - now.Sub(p.SidebarExpandCueAt)
 			if remaining > 0 {
-				blockui.ScheduleInvalidate(remaining)
+				m.cueHoldCancel = c.After(remaining, func() {
+					m.cueHoldCancel = nil
+					blockui.InvalidateContext(c)
+				})
 			}
+		} else {
+			m.cueStartAt = time.Time{}
 		}
+		ui.OnCleanup(func() {
+			if m.cueHoldCancel != nil {
+				m.cueHoldCancel()
+				m.cueHoldCancel = nil
+			}
+		})
+	} else if cueActive {
+		remaining := cueHold - now.Sub(p.SidebarExpandCueAt)
+		if remaining > 0 {
+			blockui.ScheduleInvalidate(remaining)
+		}
+	}
+
+	pillProgressAt := func(elMs float32) float32 {
+		if !cueActive {
+			return 0
+		}
+		if reduceMotion || elMs >= theme.SidebarExpandCuePillMs {
+			return 1
+		}
+		if elMs <= 0 {
+			return 0
+		}
+		u := elMs / theme.SidebarExpandCuePillMs
+		inv := 1 - u
+		return 1 - inv*inv*inv
 	}
 
 	toggleSize := theme.ChromeBoxSize
@@ -2100,21 +2180,20 @@ func renderSidebarToggleButton(p TitlebarProps) {
 		}},
 	})
 
-	pillP := float32(0)
-	if cueActive {
-		if reduceMotion || elapsedMs >= theme.SidebarExpandCuePillMs {
-			pillP = 1
-		} else {
-			u := elapsedMs / theme.SidebarExpandCuePillMs
-			inv := 1 - u
-			pillP = 1 - inv*inv*inv
-		}
-	}
-
+	pillP := pillProgressAt(elapsedMs)
 	basePad := (toggleSize - theme.IconChrome) / 2
-	padL := basePad + (theme.Space8-basePad)*pillP
-	padR := basePad + (theme.Space10-basePad)*pillP
-	btn.Style(style.Padding(0, padR, 0, padL))
+	if cueActive && cueSig != nil && !reduceMotion {
+		btn.Style(style.Dynamic(func() style.Attr {
+			pp := pillProgressAt(cueSig.Get())
+			padL := basePad + (theme.Space8-basePad)*pp
+			padR := basePad + (theme.Space10-basePad)*pp
+			return style.Padding(0, padR, 0, padL)
+		}))
+	} else {
+		padL := basePad + (theme.Space8-basePad)*pillP
+		padR := basePad + (theme.Space10-basePad)*pillP
+		btn.Style(style.Padding(0, padR, 0, padL))
+	}
 
 	bgCol := style.Transparent
 	bdCol := style.Transparent
@@ -2127,12 +2206,12 @@ func renderSidebarToggleButton(p TitlebarProps) {
 		pressBG = g.CapsuleActiveBG
 	}
 	switch {
-	case pillP >= 0.01:
-		bgCol = pal.Accent.Alpha(0.18 * pillP)
-		bdCol = pal.Accent.Alpha(0.56 * pillP)
+	case cueActive:
+		bgCol = pal.Accent.Alpha(0.18)
+		bdCol = pal.Accent.Alpha(0.56)
 		hasBorder = true
-		hoverBG = pal.Accent.Alpha(0.26 * pillP)
-		pressBG = pal.Accent.Alpha(0.26 * pillP)
+		hoverBG = pal.Accent.Alpha(0.26)
+		pressBG = pal.Accent.Alpha(0.26)
 	case p.SidebarFloating:
 		if theme.GlassShellEnabled() {
 			bgCol = pal.Glass(false).CapsuleActiveBG
@@ -2144,13 +2223,8 @@ func renderSidebarToggleButton(p TitlebarProps) {
 	btn.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pressBG)))
 	blockui.TactileButton(btn, false, false, false)
 
-	nudgeX := float32(0)
-	if cueActive {
-		nudgeX = sidebarCueArrowNudge(elapsedMs, nudgeStart, nudgeDur)
-	}
-
 	iconColors := pal.DuoIconColors(pal.TextSecondary)
-	if pillP >= 0.01 || p.SidebarFloating {
+	if cueActive || p.SidebarFloating {
 		iconColors = pal.DuoIconColors(pal.Accent)
 	}
 	playIconHover := cueActive && elapsedMs < nudgeEnd
@@ -2163,54 +2237,74 @@ func renderSidebarToggleButton(p TitlebarProps) {
 
 	btn.Children(func() {
 		iconWrap := ui.Box().Style(style.Width(theme.IconChrome), style.Height(theme.IconChrome), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center))
-		if nudgeX != 0 {
-			iconWrap.Style(style.X(nudgeX))
+		if cueActive && cueSig != nil && !reduceMotion {
+			iconWrap.Style(style.Dynamic(func() style.Attr {
+				return style.X(sidebarCueArrowNudge(cueSig.Get(), nudgeStart, nudgeDur))
+			}))
+		} else if cueActive {
+			if nudgeX := sidebarCueArrowNudge(elapsedMs, nudgeStart, nudgeDur); nudgeX != 0 {
+				iconWrap.Style(style.X(nudgeX))
+			}
 		}
 		iconWrap.Children(func() {
 			icons.DrawAnimated(glyph, theme.IconChrome, iconColors, playIconHover)
 		})
 
-		if pillP > 0.005 {
-			textAlpha := (pillP - 0.15) / 0.85
-			if textAlpha < 0 {
-				textAlpha = 0
-			} else if textAlpha > 1 {
-				textAlpha = 1
+		if cueActive {
+			labelRow := ui.Row().Key("sidebar-toggle-pill-label").Style(style.Height(theme.ChromeBoxSize), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip))
+			if cueSig != nil && !reduceMotion {
+				labelRow.Style(style.Dynamic(func() style.Attr {
+					pp := pillProgressAt(cueSig.Get())
+					ta := min(max((pp-0.15)/0.85, 0), 1)
+					return style.Of(style.Width(labelFullW*pp), style.Opacity(ta))
+				}))
+			} else {
+				ta := min(max((pillP-0.15)/0.85, 0), 1)
+				labelRow.Style(style.Width(labelFullW*pillP), style.Opacity(ta))
 			}
-			ui.Row().Key("sidebar-toggle-pill-label").Style(style.Width(labelFullW*pillP), style.Height(theme.ChromeBoxSize), style.NoShrink(true), style.Align(style.Center), style.Overflow(style.Clip), style.Opacity(textAlpha)).Children(func() {
+			labelRow.Children(func() {
 				ui.Box().Style(style.Width(theme.Space4), style.NoShrink(true))
 				ui.Text(labelText).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
 					theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 			})
 		}
-
-		if cueActive && elapsedMs <= ringEnd {
-			cueAt := p.SidebarExpandCueAt
-			accent := pal.Accent
-			ui.Box().Key("sidebar-toggle-pill-ring").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).
-				Draw(func(painter *ui.Painter, r ui.Rect) {
-					elMs := float32(painter.Now().Sub(cueAt).Seconds() * 1000)
-					if elMs < ringStart || elMs > ringEnd {
-						return
-					}
-					u := (elMs - ringStart) / ringDur
-					inv := 1 - u
-					e := 1 - inv*inv*inv
-					ex := (r.W*0.14 + 3) * e
-					ey := (r.H * 0.26) * e
-					ringRect := ui.Rect{
-						X: r.X - ex,
-						Y: r.Y - ey,
-						W: r.W + ex*2,
-						H: r.H + ey*2,
-					}
-					alpha := 0.78 * (1 - e)
-					if alpha > 0.005 {
-						painter.Border(ringRect, accent.Alpha(alpha), theme.SidebarExpandCueRingWidth, theme.RadiusMD+ey*0.35)
-					}
-				})
-		}
 	})
+	if cueActive && !reduceMotion {
+		cueAt := p.SidebarExpandCueAt
+		accent := pal.Accent
+		btn.DrawOver(func(painter *ui.Painter, r ui.Rect) {
+			elMs := float32(painter.Now().Sub(cueAt).Seconds() * 1000)
+			if elMs < 0 {
+				elMs = 0
+			}
+			if cueSig != nil {
+				clamped := min(elMs, activeMotionEnd)
+				if clamped != cueSig.Peek() {
+					blockui.PostSignalSet(c, cueSig, clamped)
+				}
+			}
+			if elMs >= ringStart && elMs <= ringEnd {
+				u := (elMs - ringStart) / ringDur
+				inv := 1 - u
+				e := 1 - inv*inv*inv
+				ex := (r.W*0.14 + 3) * e
+				ey := (r.H * 0.26) * e
+				ringRect := ui.Rect{
+					X: r.X - ex,
+					Y: r.Y - ey,
+					W: r.W + ex*2,
+					H: r.H + ey*2,
+				}
+				alpha := 0.78 * (1 - e)
+				if alpha > 0.005 {
+					painter.Border(ringRect, accent.Alpha(alpha), theme.SidebarExpandCueRingWidth, theme.RadiusMD+ey*0.35)
+				}
+			}
+			if elMs < activeMotionEnd {
+				painter.AnimationFrame()
+			}
+		})
+	}
 	if p.OnToggleSidebar != nil {
 		btn.OnClick(func() { p.OnToggleSidebar() })
 	}

@@ -69,11 +69,22 @@ func (m *Manager) IsUpdaterOpen() bool {
 	return m.updaterOpen
 }
 
+func (m *Manager) cancelUpdaterProgressTimer() {
+	if m.updaterProgressCancel != nil {
+		m.updaterProgressCancel()
+		m.updaterProgressCancel = nil
+	}
+}
+
 func (m *Manager) startUpdaterDownload() {
 	c := ui.Current()
 	if m.Updater != nil && m.Updater.StartDownload() {
 		m.updaterProgressCheck = c.Now().Add(updaterProgressDelay)
-		internalui.ScheduleInvalidate(updaterProgressDelay)
+		m.cancelUpdaterProgressTimer()
+		m.updaterProgressCancel = c.After(updaterProgressDelay, func() {
+			m.updaterProgressCancel = nil
+			internalui.InvalidateContext(c)
+		})
 		m.CloseUpdater()
 	}
 }
@@ -81,17 +92,25 @@ func (m *Manager) startUpdaterDownload() {
 func (m *Manager) checkUpdaterProgress(snap updater.Snapshot) {
 	c := ui.Current()
 	if m.updaterProgressCheck.IsZero() {
+		m.cancelUpdaterProgressTimer()
 		return
 	}
 	if snap.Status != updater.StatusDownloading {
 		m.updaterProgressCheck = time.Time{}
+		m.cancelUpdaterProgressTimer()
 		return
 	}
 	if wait := m.updaterProgressCheck.Sub(c.Now()); wait > 0 {
-		internalui.ScheduleInvalidate(wait)
+		if m.updaterProgressCancel == nil {
+			m.updaterProgressCancel = c.After(wait, func() {
+				m.updaterProgressCancel = nil
+				internalui.InvalidateContext(c)
+			})
+		}
 		return
 	}
 	m.updaterProgressCheck = time.Time{}
+	m.cancelUpdaterProgressTimer()
 	if snap.SpeedMBps < 1 && !m.updaterOpen {
 		m.OpenUpdater()
 	}

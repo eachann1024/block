@@ -479,14 +479,14 @@ func renderTabStrip(p TitlebarProps, centerW, availW float32, viewportResized bo
 	c := ui.Current()
 	widthShrank := false
 	if m := p.MenuState; m != nil {
-		widthShrank = centerW > 0 && m.tabCenterW > 0 && centerW < m.tabCenterW
+		widthShrank = centerW > 0 && m.tabCenterW > 0 && centerW < m.tabCenterW-0.5
 		switch {
-		case centerW > 0 && centerW != m.tabCenterW:
+		case centerW > 0 && (m.tabCenterW <= 0 || centerW-m.tabCenterW > 0.5 || m.tabCenterW-centerW > 0.5):
 			m.tabCenterW = centerW
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			m.scheduleTabCenterSettle(c)
 		case centerW <= 0 && m.tabCenterW >= 0:
 			m.tabCenterW = -1
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			m.scheduleTabCenterSettle(c)
 		}
 	}
 	showGhost := shouldShowGhostSlot(p, p.MenuState)
@@ -560,16 +560,17 @@ func renderTabStrip(p TitlebarProps, centerW, availW float32, viewportResized bo
 		if postResizeReveal {
 			p.MenuState.revealActiveTab = false
 		}
-		shouldReveal = widthShrank || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
-		// Pill bounds lag a frame and a new pill still grows in: keep nudging
-		// for a short while instead of scrolling once from stale geometry.
-		if shouldReveal {
-			p.MenuState.tabRevealUntil = c.Now().Add(350 * time.Millisecond)
+		triggerReveal := widthShrank || postResizeReveal || p.MenuState.LastActiveTab != p.ActiveTab || p.MenuState.LastTabCount != len(p.Tabs)
+		// Pill bounds settle after one layout pass: reveal now and schedule at most
+		// a single follow-up frame instead of polling at 60Hz for 350ms.
+		if triggerReveal {
 			p.MenuState.tabRevealTarget = -1
-		}
-		shouldReveal = c.Now().Before(p.MenuState.tabRevealUntil)
-		if shouldReveal {
-			blockui.ScheduleInvalidate(16 * time.Millisecond)
+			p.MenuState.tabRevealFollowup = true
+			p.MenuState.scheduleTabCenterSettle(c)
+			shouldReveal = true
+		} else if p.MenuState.tabRevealFollowup {
+			p.MenuState.tabRevealFollowup = false
+			shouldReveal = true
 		}
 		p.MenuState.tabStripRect = strip.Bounds()
 	}

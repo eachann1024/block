@@ -683,30 +683,37 @@ const storeReadmeSkeletonPeriod = 1600 * time.Millisecond
 // list) with soft bars that breathe in unison while the README downloads.
 func renderStoreReadmeSkeleton() {
 	pal := theme.Ocean()
-	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
-	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-	bui.ScheduleInvalidate(40 * time.Millisecond)
-
-	bar := func(pct, h float32) {
-		// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(style.Percent(pct)), style.Height(h), style.Radius(theme.RadiusXS), style.Background(pal.Selected))
+	baseCol := pal.Selected
+	drawBreathingBar := func(el ui.Element, radius float32) {
+		el.Draw(func(p *ui.Painter, r ui.Rect) {
+			alpha := float32(0.75)
+			if !p.Preferences().ReduceMotion {
+				phase := float64(p.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
+				alpha = float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
+				p.AnimationFrameRate(60)
+			}
+			p.Fill(r, baseCol.Alpha(alpha), radius)
+		})
 	}
-	// TODO(mygo 1.0): .Opacity(alpha) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Opacity(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Column().Key("app-store-readme-skeleton").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space24), style.Opacity(alpha)).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {
+	bar := func(pct, h float32) {
+		b := ui.Box().Style(style.Width(style.Percent(pct)), style.Height(h), style.Radius(theme.RadiusXS))
+		drawBreathingBar(b, theme.RadiusXS)
+	}
+	ui.Column().Key("app-store-readme-skeleton").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space24)).Role(ui.RoleStatus).Label(theme.Tr("正在加载说明…", "Loading README…")).Children(func() {
 		bar(36, theme.StoreSkeletonTitleH)
 		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
 			bar(94, theme.StoreSkeletonLineH)
 			bar(88, theme.StoreSkeletonLineH)
 			bar(62, theme.StoreSkeletonLineH)
 		})
-		// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(style.Width(style.Fill), style.Height(theme.StoreSkeletonMediaH), style.Radius(theme.RadiusLG), style.Background(pal.Selected))
+		media := ui.Box().Style(style.Width(style.Fill), style.Height(theme.StoreSkeletonMediaH), style.Radius(theme.RadiusLG))
+		drawBreathingBar(media, theme.RadiusLG)
 		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
 			bar(24, theme.StoreSkeletonSubtitleH)
 			for _, pct := range []float32{80, 72, 54} {
 				ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space10), style.Align(style.Center)).Children(func() {
-					// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.Radius(theme.RadiusPill), style.Background(pal.Selected), style.NoShrink(true))
+					dot := ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.Radius(theme.RadiusPill), style.NoShrink(true))
+					drawBreathingBar(dot, theme.RadiusPill)
 					bar(pct, theme.StoreSkeletonLineH)
 				})
 			}

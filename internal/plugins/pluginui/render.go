@@ -25,6 +25,7 @@ type InputBindings struct {
 	TreemapState        func(controlID string) *bui.TreemapState
 	OnTreemapSelect     func()
 	ResolveDraft        func(controlID, fallback string) string
+	DraftSignal         func(controlID, draft string) *ui.Signal[string]
 	OnDraftChanged      func(controlID, next string)
 	SetInputFocus       func(controlID string)
 	IsSecretShown       func(controlID string) bool
@@ -821,7 +822,12 @@ func renderItem(
 		}
 		renderInputControl := func() {
 			inputID := "plugin-in-" + pluginID + "-" + item.ID
-			draftSig := ui.NewSignal(draft)
+			var draftSig *ui.Signal[string]
+			if bindings != nil && bindings.DraftSignal != nil {
+				draftSig = bindings.DraftSignal(item.ID, draft)
+			} else {
+				draftSig = ui.NewSignal(draft)
+			}
 			var ti *ui.TextInputElement
 			well, in := bui.InputWell(inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
 				ti = ui.TextInputBase(draftSig)

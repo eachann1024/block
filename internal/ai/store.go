@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"block/internal/files"
@@ -125,6 +126,7 @@ type Controller struct {
 	codec   model.MarkdownCodec
 
 	services bui.Services
+	uiCtx    *ui.Context
 
 	open          bool
 	fullscreen    bool
@@ -178,6 +180,15 @@ type Controller struct {
 	mdThemeKey           mdPaletteKey
 	streamCache          *chatStreamCache
 	streamChrome         *streamChromeState
+	streamRevSig         *ui.Signal[uint64]
+	streamRevPending     atomic.Bool
+	streamThinkSig       *ui.Signal[string]
+	replySignals         map[replySigKey]*replySignalEntry
+	activeStreamReplyKey replySigKey
+	activeStreamMounted  bool
+	activeThinkMounted   bool
+	activeThinkConvID    uint64
+	activeThinkSteps     int
 	codeCopiedUntil      map[string]time.Time
 	deepFolds            map[string]bool
 	deepTabs             map[string]int
@@ -871,7 +882,7 @@ func (c *Controller) requestStreamRedraw() {
 		}
 		c.streamRedrawLast = now
 		c.mu.Unlock()
-		c.requestRedraw()
+		c.flushStreamUpdate()
 		return
 	}
 	if c.streamRedrawTimer != nil {
@@ -889,10 +900,61 @@ func (c *Controller) requestStreamRedraw() {
 		c.streamRedrawTimer = nil
 		c.streamRedrawLast = time.Now()
 		c.mu.Unlock()
-		c.requestRedraw()
+		c.flushStreamUpdate()
 	})
 	c.streamRedrawTimer = timer
 	c.mu.Unlock()
+}
+
+func (c *Controller) bumpStreamRev() {
+	c.mu.RLock()
+	uiCtx := c.uiCtx
+	sig := c.streamRevSig
+	c.mu.RUnlock()
+	if uiCtx == nil || sig == nil {
+		c.requestRedraw()
+		return
+	}
+	bui.PostSignalBump(uiCtx, sig, &c.streamRevPending)
+}
+
+func (c *Controller) flushStreamUpdate() {
+	c.mu.Lock()
+	uiCtx := c.uiCtx
+	convID := c.currentID
+	st := c.runStateLocked(convID)
+	if uiCtx == nil || c.streamRevSig == nil {
+		c.mu.Unlock()
+		c.requestRedraw()
+		return
+	}
+	if st == nil || !st.streaming {
+		c.mu.Unlock()
+		c.bumpStreamRev()
+		return
+	}
+	partial := st.partialText.String()
+	partialThink := st.partialThink.String()
+	hasText := strings.TrimSpace(partial) != ""
+	thinkSig := c.streamThinkSig
+	if c.activeStreamMounted && hasText && c.activeStreamReplyKey.convID == convID {
+		if entry := c.replySignals[c.activeStreamReplyKey]; entry != nil {
+			c.mu.Unlock()
+			bui.PostSignalSet(uiCtx, entry.textSig, partial)
+			if thinkSig != nil && thinkSig.Peek() != partialThink {
+				bui.PostSignalSet(uiCtx, thinkSig, partialThink)
+			}
+			return
+		}
+	}
+	if !hasText && c.activeThinkMounted && c.activeThinkConvID == convID &&
+		c.activeThinkSteps == len(st.partialSteps) && thinkSig != nil && strings.TrimSpace(partialThink) != "" {
+		c.mu.Unlock()
+		bui.PostSignalSet(uiCtx, thinkSig, partialThink)
+		return
+	}
+	c.mu.Unlock()
+	c.bumpStreamRev()
 }
 
 func (c *Controller) clearStreamRedrawLocked() {

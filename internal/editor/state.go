@@ -171,9 +171,17 @@ type Session struct {
 	blockTextDocRects    map[model.BlockID]ui.Rect
 	tableCellDocRects    map[tableCellKey]tableCellGeom
 	textLayoutCache      map[model.BlockID]cachedBlockLayout
+	displaySpansCache    map[model.BlockID]cachedDisplaySpans
 	tableCellLayouts     map[tableCellKey]cachedCellLayout
 	codeSyntaxCache      map[model.BlockID]cachedCodeSyntax
 	codePreviewCache     map[model.BlockID]cachedCodePreview
+	rowHoverSigs         map[model.BlockID]*ui.Signal[bool]
+	inlineImgHoverSigs   map[string]*ui.Signal[bool]
+	imgFrameHoverSigs    map[model.BlockID]*ui.Signal[bool]
+	imgPicHoverSigs      map[model.BlockID]*ui.Signal[bool]
+	codeDraftSigs        map[model.BlockID]*ui.Signal[string]
+	jumpSettleCancel     func()
+	annotFlashCancel     func()
 	tableColCache        map[model.BlockID]cachedTableCols
 	tableGridGeoms       map[model.BlockID]tableGridGeom
 	tableHScrolls        map[model.BlockID]*ui.ScrollState
@@ -737,9 +745,23 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	clear(s.imageDocRects)
 	s.hasCanvasOrigin = false
 	clear(s.textLayoutCache)
+	clear(s.displaySpansCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)
 	clear(s.codePreviewCache)
+	clear(s.rowHoverSigs)
+	clear(s.inlineImgHoverSigs)
+	clear(s.imgFrameHoverSigs)
+	clear(s.imgPicHoverSigs)
+	clear(s.codeDraftSigs)
+	if s.jumpSettleCancel != nil {
+		s.jumpSettleCancel()
+		s.jumpSettleCancel = nil
+	}
+	if s.annotFlashCancel != nil {
+		s.annotFlashCancel()
+		s.annotFlashCancel = nil
+	}
 	clear(s.tableColCache)
 	clear(s.tableGridGeoms)
 	clear(s.tableHScrolls)
@@ -802,9 +824,23 @@ func (s *Session) Close() {
 	s.resetMedia()
 	s.resetPathProbeCache()
 	clear(s.textLayoutCache)
+	clear(s.displaySpansCache)
 	clear(s.tableCellLayouts)
 	clear(s.codeSyntaxCache)
 	clear(s.codePreviewCache)
+	clear(s.rowHoverSigs)
+	clear(s.inlineImgHoverSigs)
+	clear(s.imgFrameHoverSigs)
+	clear(s.imgPicHoverSigs)
+	clear(s.codeDraftSigs)
+	if s.jumpSettleCancel != nil {
+		s.jumpSettleCancel()
+		s.jumpSettleCancel = nil
+	}
+	if s.annotFlashCancel != nil {
+		s.annotFlashCancel()
+		s.annotFlashCancel = nil
+	}
 	clear(s.tableColCache)
 	clear(s.blockIdxCache)
 	s.undoStack = nil
@@ -1072,6 +1108,24 @@ func (s *Session) Annotations() []*model.Annotation {
 	out := make([]*model.Annotation, len(s.annotations))
 	copy(out, s.annotations)
 	return out
+}
+
+// AnnotationToolbarStats computes the titlebar annotation counts without
+// copying s.annotations (fast-returns when the note has no annotations).
+func (s *Session) AnnotationToolbarStats() (drafts int, generating bool, hasAny bool) {
+	s.ensureAnnotationsLoaded()
+	if len(s.annotations) == 0 {
+		return 0, false, false
+	}
+	for _, a := range s.annotations {
+		body := strings.TrimSpace(a.Note) != ""
+		if body && a.RewriteResult == "" && a.Answer == "" && !a.RewriteBusy && !a.Applied {
+			drafts++
+		}
+		generating = generating || a.RewriteBusy
+		hasAny = hasAny || (body && !a.Applied)
+	}
+	return drafts, generating, hasAny
 }
 
 func (s *Session) ActivePlan() *model.BatchPlan {

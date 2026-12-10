@@ -806,7 +806,14 @@ func (m *Manager) renderFeedbackLogPane(padTop float32) {
 				internalui.CurrentServices().WriteClipboard(fb.log.Text)
 				fb.copiedAt = time.Now()
 				m.requestRedraw()
-				time.AfterFunc(1600*time.Millisecond, m.requestRedraw)
+				if fb.copiedTimer != nil {
+					fb.copiedTimer.Stop()
+				}
+				fb.copiedTimer = time.AfterFunc(1600*time.Millisecond, func() {
+					if m.feedbackOpen {
+						m.requestRedraw()
+					}
+				})
 			})
 		})
 	})

@@ -33,6 +33,7 @@ type Controller struct {
 
 	mu                       sync.Mutex
 	storeQuery               string
+	storeQuerySig            *ui.Signal[string]
 	storeSource              string
 	storeSort                string
 	storeFilterOpen          bool
@@ -69,6 +70,7 @@ type Controller struct {
 	storeHeroPaused          bool
 	storeHeroHovered         bool
 	storeHeroLive            bool // countdown is advancing right now (not hovered)
+	storeHeroTimerCancel     func()
 	storeFileDragOver        bool
 	storeWasUpdating         map[string]bool
 	storeUpdateDoneAt        map[string]time.Time
@@ -84,6 +86,7 @@ type Controller struct {
 	permQueue                []pendingPermissionPrompt
 	manualSpec               string
 	drafts                   map[string]map[string]string
+	draftSigs                map[string]map[string]*ui.Signal[string]
 	lastSynced               map[string]map[string]string
 	secretRevealed           map[string]map[string]bool
 	selectStates             map[string]map[string]*bui.DropdownSelectState
@@ -99,9 +102,11 @@ type Controller struct {
 	titlebarErrNotebook   string
 	titlebarErrAnchor     ui.Rect
 	titlebarErrScroll     *ui.ScrollState
-	titlebarErrCopiedAt   time.Time
-	titlebarErrAICopiedAt time.Time
-	activeSettingsTab     string
+	titlebarErrCopiedAt    time.Time
+	titlebarErrAICopiedAt  time.Time
+	titlebarErrCopyTimer   *time.Timer
+	titlebarErrAICopyTimer *time.Timer
+	activeSettingsTab      string
 }
 
 // NewController constructs a PluginSettingsHost controller backed by sup.
@@ -115,6 +120,7 @@ func NewController(sup *plugins.Supervisor) *Controller {
 		storeWasUpdating:  make(map[string]bool),
 		storeUpdateDoneAt: make(map[string]time.Time),
 		drafts:            make(map[string]map[string]string),
+		draftSigs:         make(map[string]map[string]*ui.Signal[string]),
 		lastSynced:        make(map[string]map[string]string),
 		secretRevealed:    make(map[string]map[string]bool),
 		selectStates:      make(map[string]map[string]*bui.DropdownSelectState),
@@ -126,6 +132,38 @@ func NewController(sup *plugins.Supervisor) *Controller {
 // Supervisor returns the underlying plugin Supervisor.
 func (c *Controller) Supervisor() *plugins.Supervisor {
 	return c.sup
+}
+
+func (c *Controller) storeQuerySignal(initial string) *ui.Signal[string] {
+	if c.storeQuerySig == nil {
+		c.storeQuerySig = ui.NewSignal(initial)
+	} else if c.storeQuerySig.Peek() != initial {
+		bui.PostSignalSet(ui.Current(), c.storeQuerySig, initial)
+	}
+	return c.storeQuerySig
+}
+
+func (c *Controller) scheduleTitlebarErrCopyRedraw(ai bool) {
+	sup := c.sup
+	if sup == nil {
+		return
+	}
+	c.mu.Lock()
+	var slot **time.Timer
+	if ai {
+		slot = &c.titlebarErrAICopyTimer
+	} else {
+		slot = &c.titlebarErrCopyTimer
+	}
+	if *slot != nil {
+		(*slot).Stop()
+	}
+	*slot = time.AfterFunc(1550*time.Millisecond, func() {
+		if c.titlebarErrOpen {
+			sup.NotifyRedraw()
+		}
+	})
+	c.mu.Unlock()
 }
 
 // OpenStoreSource presents a linked source for review without installing it.
@@ -877,6 +915,27 @@ func (c *Controller) inputBindingsForSurface(pluginID string, surface plugins.Su
 				return fallback
 			}
 			return pDrafts[controlID]
+		},
+		DraftSignal: func(controlID, draft string) *ui.Signal[string] {
+			c.mu.Lock()
+			if c.draftSigs == nil {
+				c.draftSigs = make(map[string]map[string]*ui.Signal[string])
+			}
+			pSigs := c.draftSigs[stateKey]
+			if pSigs == nil {
+				pSigs = make(map[string]*ui.Signal[string])
+				c.draftSigs[stateKey] = pSigs
+			}
+			sig := pSigs[controlID]
+			if sig == nil {
+				sig = ui.NewSignal(draft)
+				pSigs[controlID] = sig
+			}
+			c.mu.Unlock()
+			if sig.Peek() != draft {
+				bui.PostSignalSet(ui.Current(), sig, draft)
+			}
+			return sig
 		},
 		OnDraftChanged: func(controlID, next string) {
 			c.mu.Lock()

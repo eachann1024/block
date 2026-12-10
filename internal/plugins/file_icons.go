@@ -458,6 +458,17 @@ func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]Resolv
 	if nbKey == "" {
 		return nil
 	}
+	instRev, contribRev := s.contribRevSnapshot()
+	loc := s.Locale()
+	s.contribCacheMu.RLock()
+	if s.contribCache.installedRev == instRev && s.contribCache.contribRev == contribRev && s.contribCache.locale == loc {
+		if out, ok := s.contribCache.fileIcons[nbKey]; ok {
+			s.contribCacheMu.RUnlock()
+			return out
+		}
+	}
+	s.contribCacheMu.RUnlock()
+
 	contribs := s.enabledContribs()
 	var out map[string]ResolvedFileIcon
 	for _, a := range contribs {
@@ -508,6 +519,17 @@ func (s *Supervisor) FileIconsForNotebook(notebookRoot string) map[string]Resolv
 			out[rel] = resolved
 		}
 	}
+
+	s.contribCacheMu.Lock()
+	curInst, curContrib := s.contribRevSnapshot()
+	if curInst == instRev && curContrib == contribRev && s.Locale() == loc {
+		s.resetContribCacheLocked(instRev, contribRev, loc)
+		if s.contribCache.fileIcons == nil {
+			s.contribCache.fileIcons = make(map[string]map[string]ResolvedFileIcon)
+		}
+		s.contribCache.fileIcons[nbKey] = out
+	}
+	s.contribCacheMu.Unlock()
 	return out
 }
 

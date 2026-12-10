@@ -248,8 +248,9 @@ type Manager struct {
 	searchDialogDirty    bool
 
 	// About modal state.
-	aboutOpen     bool
-	aboutCopiedAt time.Time
+	aboutOpen        bool
+	aboutCopiedAt    time.Time
+	aboutCopiedTimer *time.Timer
 
 	// Feedback modal state.
 	feedbackOpen     bool
@@ -285,12 +286,24 @@ type Manager struct {
 	exportErr         string
 
 	// Updater modal state.
-	Updater              *updater.Service
-	updaterOpen          bool
-	updaterScroll        *ui.ScrollState
-	updaterSourceMenu    internalui.DropdownSelectState
-	updaterPreview       *updater.Snapshot
-	updaterProgressCheck time.Time
+	Updater               *updater.Service
+	updaterOpen           bool
+	updaterScroll         *ui.ScrollState
+	updaterSourceMenu     internalui.DropdownSelectState
+	updaterPreview        *updater.Snapshot
+	updaterProgressCheck  time.Time
+	updaterProgressCancel func()
+}
+
+func (m *Manager) scheduleAboutCopiedRedraw() {
+	if m.aboutCopiedTimer != nil {
+		m.aboutCopiedTimer.Stop()
+	}
+	m.aboutCopiedTimer = time.AfterFunc(1450*time.Millisecond, func() {
+		if m.aboutOpen || m.settingsOpen {
+			m.requestRedraw()
+		}
+	})
 }
 
 func ensureScrollState(slot **ui.ScrollState) *ui.ScrollState {
@@ -1605,7 +1618,7 @@ func (m *Manager) renderSettingsAboutTab() {
 								c.WriteClipboard("v" + curVer)
 								m.aboutCopiedAt = time.Now()
 								m.requestRedraw()
-								time.AfterFunc(1450*time.Millisecond, m.requestRedraw)
+								m.scheduleAboutCopiedRedraw()
 							})
 
 							badgeLabel := theme.Tr("稳定版", "Stable")
