@@ -18,7 +18,6 @@ import (
 	"block/internal/fuzzy"
 	"block/internal/icons"
 	"block/internal/model"
-	"block/internal/plugins"
 	"block/internal/systemintegration"
 	"block/internal/theme"
 	internalui "block/internal/ui"
@@ -418,10 +417,13 @@ func (m *Manager) OpenSettings(tab string) {
 	m.requestRedraw()
 }
 
+// RefreshDefaultMarkdownApp re-queries the OS for whether Block is currently
+// the default Markdown application and updates the Settings UI asynchronously.
+func (m *Manager) RefreshDefaultMarkdownApp() {
+	m.refreshDefaultMarkdownAppAsync()
+}
+
 func (m *Manager) refreshDefaultMarkdownAppAsync() {
-	if runtime.GOOS == "windows" {
-		return
-	}
 	go func() {
 		isDefault, err := systemintegration.IsDefaultMarkdownApp()
 		if err != nil {
@@ -443,14 +445,21 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 	}
 	m.defaultMdAppBusy = true
 	m.defaultMdAppMu.Unlock()
+	m.requestRedraw()
 
 	go func() {
-		err := systemintegration.SetDefaultMarkdownApp()
+		outcome, err := systemintegration.ApplyDefaultMarkdownApp()
+		isDefault, checkErr := systemintegration.IsDefaultMarkdownApp()
+		if checkErr != nil {
+			files.LogWarnf("check default markdown app failed: %v", checkErr)
+			if err == nil && outcome == systemintegration.DefaultMarkdownAppApplied && runtime.GOOS != "windows" {
+				isDefault = true
+			}
+		}
+
 		m.defaultMdAppMu.Lock()
 		m.defaultMdAppBusy = false
-		if err == nil {
-			m.defaultMdAppIsDefault = true
-		}
+		m.defaultMdAppIsDefault = isDefault
 		m.defaultMdAppMu.Unlock()
 
 		if err != nil {
@@ -459,7 +468,24 @@ func (m *Manager) setDefaultMarkdownAppAsync() {
 				m.FeedbackNoticeFn(fmt.Sprintf("%s: %v", theme.Tr("设为默认失败", "Failed to set as default"), err), "error")
 			}
 		} else if m.FeedbackNoticeFn != nil {
-			m.FeedbackNoticeFn(theme.Tr("已设为默认 Markdown 应用", "Set as default Markdown app"), "success")
+			switch outcome {
+			case systemintegration.DefaultMarkdownAppCancelled:
+				// User dismissed the OS picker; keep quiet and refresh state.
+			case systemintegration.DefaultMarkdownAppOpenedWin11Settings:
+				m.FeedbackNoticeFn(theme.Tr("已在系统设置中打开 Block，请为 .md 文件选择 Block", "Opened Block in Default Apps — select Block for .md files"), "info")
+			case systemintegration.DefaultMarkdownAppOpenedSystemSettings:
+				if runtime.GOOS == "windows" {
+					m.FeedbackNoticeFn(theme.Tr("已打开系统默认应用设置，请在按文件类型指定默认应用中为 .md 选择 Block", "Opened Default Apps settings — choose Block for .md files"), "info")
+				} else {
+					m.FeedbackNoticeFn(theme.Tr("已打开系统默认应用设置，请为 Markdown 文件选择 Block", "Opened Default Apps settings — choose Block for Markdown files"), "info")
+				}
+			default:
+				if isDefault {
+					m.FeedbackNoticeFn(theme.Tr("已设为默认 Markdown 应用", "Set as default Markdown app"), "success")
+				} else if runtime.GOOS == "windows" {
+					m.FeedbackNoticeFn(theme.Tr("尚未将 Block 设为 .md 默认应用，请在弹窗中选择 Block 并勾选始终使用", "Block is not yet the default for .md — select Block and keep Always use this app checked"), "info")
+				}
+			}
 		}
 		m.requestRedraw()
 	}()
@@ -1447,59 +1473,41 @@ func (m *Manager) renderSettingsAppearanceTab() {
 
 		internalui.SettingsGroup(theme.Tr("系统联动", "System Integration"), nil, func() {
 			internalui.SettingsRow(theme.Tr("默认 Markdown 应用", "Default Markdown App"), func() {
-				if runtime.GOOS == "windows" {
-					internalui.SettingsTextAction("settings-default-md-app", theme.Tr("前往系统设置", "Open Settings"), nil).OnClick(func() {
-						go func() {
-							if err := systemintegration.OpenDefaultAppsSettings(); err != nil {
-								files.LogWarnf("open default apps settings failed: %v", err)
-							}
-						}()
-					})
-					return
-				}
 				m.defaultMdAppMu.Lock()
 				isDefault := m.defaultMdAppIsDefault
+				busy := m.defaultMdAppBusy
 				m.defaultMdAppMu.Unlock()
-				if isDefault {
-					ui.Text(theme.Tr("已是默认", "Default")).
-						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
-							theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
-					return
+
+				actionLabel := theme.Tr("设为默认", "Set as Default")
+				if busy {
+					if runtime.GOOS == "windows" {
+						actionLabel = theme.Tr("正在打开…", "Opening…")
+					} else {
+						actionLabel = theme.Tr("设置中…", "Setting…")
+					}
+				} else if isDefault {
+					actionLabel = theme.Tr("已是默认", "Default")
 				}
-				internalui.SettingsTextAction("settings-default-md-app", theme.Tr("设为默认", "Set as Default"), nil).OnClick(func() {
+				internalui.SettingsTextAction("settings-default-md-app", actionLabel, nil).OnClick(func() {
 					m.setDefaultMarkdownAppAsync()
 				})
 			})
 
-			assocOn := st.AssociateCodeFormats
-			assocLabel := theme.Tr("关联代码与配置文件格式", "Associate Code & Config Formats")
-			internalui.SettingsRow(assocLabel, func() {
-				internalui.Switch("settings-associate-code-formats", assocLabel, &assocOn, func(on bool) {
-					m.mutateState(func(s *model.AppState) {
-						s.AssociateCodeFormats = on
-					})
-					plugins.SetRegisterCodeAssociations(on)
-					go func() {
-						if err := plugins.SyncCurrentExecFileAssociations(files.AppDataDir()); err != nil {
-							files.LogWarnf("sync file associations failed: %v", err)
+			if runtime.GOOS != "darwin" {
+				autoStartOn := st.LaunchAtLogin
+				autoStartLabel := theme.Tr("开机自启动", "Launch at Login")
+				internalui.SettingsRow(autoStartLabel, func() {
+					internalui.Switch("settings-launch-at-login", autoStartLabel, &autoStartOn, func(on bool) {
+						if err := systemintegration.SetAutoStart(on); err != nil {
+							files.LogWarnf("set auto start (%v) failed: %v", on, err)
+						} else {
+							m.mutateState(func(s *model.AppState) {
+								s.LaunchAtLogin = on
+							})
 						}
-					}()
+					})
 				})
-			})
-
-			autoStartOn := st.LaunchAtLogin
-			autoStartLabel := theme.Tr("开机自启动", "Launch at Login")
-			internalui.SettingsRow(autoStartLabel, func() {
-				internalui.Switch("settings-launch-at-login", autoStartLabel, &autoStartOn, func(on bool) {
-					if err := systemintegration.SetAutoStart(on); err != nil {
-						files.LogWarnf("set auto start (%v) failed: %v", on, err)
-					} else {
-						m.mutateState(func(s *model.AppState) {
-							s.LaunchAtLogin = on
-						})
-					}
-				})
-			})
+			}
 
 			if !theme.IsMacOS() {
 				closeToTrayOn := st.CloseToTray

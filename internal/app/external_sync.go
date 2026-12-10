@@ -361,6 +361,9 @@ func (w *Workspace) attachAppLifecycleHooks() {
 	s.lifecycleOnce.Do(func() {
 		onFocus := func() {
 			w.ReconcileExternalChanges("focus")
+			if w.modals != nil && w.modals.IsSettingsOpen() {
+				w.modals.RefreshDefaultMarkdownApp()
+			}
 			if sup := w.Plugins(); sup != nil && !s.isStopped() {
 				sup.EmitSystemEvent("app.focus", false)
 			}
