@@ -29,4 +29,4 @@ arrange_by = None
 icon_size = 96
 text_size = 12
 label_pos = "bottom"
-icon_locations = {app_name: (152, 88), " ": (488, 88)}
+icon_locations = {app_name: (152, 96), " ": (488, 96)}
