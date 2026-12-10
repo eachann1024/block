@@ -70,11 +70,22 @@ func DockPanelHandoff(key string, open bool, width float32, fromRight, snapMount
 		return 0
 	}
 	slot := ui.Row().Key(key).Style(s.NoShrink(true), s.Height(s.Fill))
-	slot.Style(ui.Animate(&ui.Transition{Width: true, Animation: DockAnimation(true)}))
+	slot.Style(s.Dynamic(dockSlotWidthAnim))
 	slot.Children(func() {
 		ui.Row().Key(key+"-content").Style(s.NoShrink(true), s.Height(s.Fill)).Children(content)
 	})
 	return 1
+}
+
+var dockSlotWidthTween = ui.Animate(&ui.Transition{Width: true, Animation: DockAnimation(true)})
+
+// dockSlotWidthAnim tweens a dock's width as it opens or closes, but not while
+// a resize grip is held: the drag then moves the dock 1:1 with the pointer.
+func dockSlotWidthAnim() s.Attr {
+	if resizeDragging.Get() {
+		return s.Attr{}
+	}
+	return dockSlotWidthTween
 }
 
 const dockWarmup = 400 * time.Millisecond

@@ -1190,6 +1190,11 @@ type resizeDragState struct {
 
 var resizeDragStates = map[string]*resizeDragState{}
 
+// resizeDragging is true while any panel resize grip is held: docks drop their
+// width tween then, so neighbours track the grip frame by frame instead of
+// trailing a 250ms animation behind the panel.
+var resizeDragging = ui.NewSignal(false)
+
 func getResizeDragState(id string, initial float32) *resizeDragState {
 	if id == "" {
 		return &resizeDragState{wSig: ui.NewSignal(initial)}
@@ -1227,6 +1232,7 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 		// Rebuilt mid-drag (window resize): the old node and its press are gone,
 		// so end the drag instead of leaving the grip stuck held.
 		st.held = false
+		resizeDragging.Set(false)
 		EndInvalidateHold()
 	}
 	if initW > 0 && st.wSig.Peek() != initW {
@@ -1283,6 +1289,7 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 					if !st.held {
 						BeginInvalidateHold()
 					}
+					resizeDragging.Set(true)
 					st.held = true
 					st.startX = ev.Window.X
 					st.startW = curW
@@ -1307,6 +1314,7 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 			case ui.PointerRelease, ui.PointerCancel:
 				if st.held {
 					st.held = false
+					resizeDragging.Set(false)
 					EndInvalidateHold()
 					finalW := st.wSig.Peek()
 					if width != nil {
