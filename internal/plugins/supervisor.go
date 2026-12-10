@@ -1851,6 +1851,13 @@ func (s *Supervisor) applyInstalledLocked(inst *InstalledApp, installedList []In
 }
 
 func (s *Supervisor) finishInstallAsync(installingKey string, inst *InstalledApp, err error, onInstalled func(pluginID string), wasUpdate bool) {
+	// 用户亲手装的（AI 创建、开发目录、链接/本地导入）一律启用；商店后台更新保留原开关。
+	if err == nil && inst != nil && (installingKey == "__dev__" || installingKey == "__manual__") &&
+		inst.Manifest.ID != DiagnosticsPluginID && !inst.NeedsUpdate && !s.store.IsEnabled(inst.Manifest.ID) {
+		if s.store.SetEnabled(inst.Manifest.ID, true) == nil {
+			inst.Enabled = true
+		}
+	}
 	installedList, _ := s.store.ListInstalled()
 	locale := s.Locale()
 	isEn := normalizeLocale(locale) == "en"
