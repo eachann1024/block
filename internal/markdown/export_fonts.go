@@ -44,7 +44,6 @@ var builtinJetBrainsFaces = []struct {
 	{"fonts/JetBrainsMono-Medium.ttf", 500, false},
 	{"fonts/JetBrainsMono-Bold.ttf", 700, false},
 	{"fonts/JetBrainsMono-Italic.ttf", 400, true},
-	{"fonts/JetBrainsMono-BoldItalic.ttf", 700, true},
 }
 
 // loadExportFontFamilyFaces returns all locally available static TrueType faces
@@ -54,7 +53,7 @@ func loadExportFontFamilyFaces(dataDir, family string) []exportFontFace {
 	case "jetbrains mono":
 		out := make([]exportFontFace, 0, len(builtinJetBrainsFaces))
 		for _, spec := range builtinJetBrainsFaces {
-			raw, err := assets.Read(spec.path)
+			raw, err := assets.ReadFont(spec.path)
 			if err != nil || len(raw) == 0 {
 				continue
 			}

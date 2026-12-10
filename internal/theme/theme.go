@@ -720,35 +720,35 @@ func (p Palette) ToUITheme(fontFamily string) ui.Theme {
 const windowsCJKFonts = "Microsoft YaHei UI, Microsoft YaHei"
 
 // DefaultUIFontStack is the chrome stack: sidebar, title bar, menus,
-// settings, and buttons. On macOS the native system font (SF Pro via system-ui)
-// leads with PingFang SC immediately following for CJK and fullwidth punctuation.
-// Other platforms keep bundled Geist ahead of platform system and CJK fallbacks.
-// Bundled JetBrains Mono sits at the tail as an open-source symbol patch for
-// arrows, box-drawing, and geometric glyphs (U+2190-21FF, U+2500-25FF).
+// settings, and buttons. Each platform leads with its native sans-serif and
+// CJK faces; bundled JetBrains Mono sits at the tail as an open-source symbol
+// patch for arrows, box-drawing, and geometric glyphs (U+2190-21FF, U+2500-25FF).
 func DefaultUIFontStack() string {
 	switch runtime.GOOS {
 	case "darwin":
 		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
 	case "js":
-		return DefaultUIFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
+		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	case "windows":
-		return DefaultUIFontName + ", Segoe UI, " + windowsCJKFonts + ", Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return "Segoe UI, " + windowsCJKFonts + ", Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
-		return DefaultUIFontName + ", " + DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return "Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
 }
 
 // DefaultEditorFontStack is the editor body stack for the default sans-serif
-// mode. Bundled Inter leads, with platform CJK fallbacks and bundled JetBrains
-// Mono at the tail for box-drawing and arrow symbol coverage.
+// mode. It uses platform system sans-serif and CJK faces, with bundled
+// JetBrains Mono at the tail for box-drawing and arrow symbol coverage.
 func DefaultEditorFontStack() string {
 	switch runtime.GOOS {
-	case "darwin", "js":
-		return DefaultEditorFontName + ", PingFang SC, Hiragino Sans GB, system-ui, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
+	case "darwin":
+		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName
+	case "js":
+		return "system-ui, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	case "windows":
-		return DefaultEditorFontName + ", " + windowsCJKFonts + ", Segoe UI, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return "Segoe UI, " + windowsCJKFonts + ", Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	default:
-		return DefaultEditorFontName + ", Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
+		return "Cantarell, Ubuntu, DejaVu Sans, Noto Sans CJK SC, Noto Sans SC, " + DefaultCodeFontName + ", sans-serif"
 	}
 }
 

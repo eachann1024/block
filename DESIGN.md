@@ -44,10 +44,10 @@ All design canvases (`.dc.html`) and Go MyGo components (`internal/theme/theme.g
 
 | Role | Font Stack | Size / Line Height | Weight |
 | --- | --- | --- | --- |
-| UI & controls | Platform system-first: macOS `system-ui` (SF Pro with OpenType `ss06`, `ss07`), followed by `PingFang SC`; Windows/Linux bundled `Geist` + `Segoe UI` / `Microsoft YaHei` / `Noto Sans SC` | `13px / 20px` baseline (`FontBody` / `LineBody`); scale: `FontMicro` `10px`, `FontMeta` `11px / 14px`, `FontSmall` `12px / 16px`, `FontTitle` `15px / 20px`, `FontHeading` `16px / 24px`, `FontDisplay` `32px / 36px` | Regular `400` (body/lists/nav), Control `500` (buttons/emphasis), Title `600` (headings/titles) |
+| UI & controls | Platform system-first: macOS `system-ui` (SF Pro with OpenType `ss06`, `ss07`) + `PingFang SC`; Windows `Segoe UI` + `Microsoft YaHei UI`; Linux `Cantarell` / `Ubuntu` / `Noto Sans CJK SC`; bundled `JetBrains Mono` as tail symbol patch | `13px / 20px` baseline (`FontBody` / `LineBody`); scale: `FontMicro` `10px`, `FontMeta` `11px / 14px`, `FontSmall` `12px / 16px`, `FontTitle` `15px / 20px`, `FontHeading` `16px / 24px`, `FontDisplay` `32px / 36px` | Regular `400` (body/lists/nav), Control `500` (buttons/emphasis), Title `600` (headings/titles) |
 | Settings page title | Same as UI stack | `20px / 28px` (`FontSettingsTitle` / `LineSettingsTitle`) | `600` (`WeightTitle`) |
 | Settings card title | Same as UI stack | `15px / 20px` (`FontTitle` / `LineTitle`) | `600` (`WeightTitle`) |
-| Editor body | bundled `Inter`; CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `672px`–`720px`) | `400` |
+| Editor body | Platform system sans (`system-ui` / `Segoe UI` / `Cantarell`); CJK `PingFang SC` / `Microsoft YaHei`; Serif `LXGW WenKai` / `Songti SC` (never inherits UI `ss06`/`ss07`) | `15px / 24px` (`FontEditor` / `LineEditor`; standard reading measure `672px`–`720px`) | `400` |
 | AI panel reading | Same as UI stack | Sidebar `14px / 22px` (`AIChatFont` / `AIChatLine`), fullscreen `16px / 26px` (`AIChatFontFull` / `AIChatLineFull`), independent of the `13px` UI baseline | `400` |
 | Monospace code & keycaps | `JetBrains Mono, Menlo, ui-monospace, monospace` | Code `13px–14px`; keycaps `11px / 14px` (`FontMeta` / `LineMeta`) | `400` / `500` (`WeightMono`) |
 

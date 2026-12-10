@@ -14,7 +14,7 @@
  *        manifest-and-ui-schema.md UI field dictionary, reference/block-plugin.d.ts
  *      - docs/plugin-dev-for-ai.md (+ zh) L0 router + 1+6+3 direct links
  *      - docs/llms.txt (+ zh) modular LLM discovery index
- *      - internal/plugins/docs_embed/{en,zh}/** byte-for-byte mirror of docs/{,zh/}plugins/**
+ *      - internal/plugins/docs_embed.json.br Brotli-compressed mirror of docs/{,zh/}plugins/**
  *      - internal/plugins/ai_prompt_gen.go (App in-product AI prompt SSOT)
  *      - docs/.vitepress/theme/aiPrompt.ts (Docs site AI prompt SSOT, 100% same source)
  *   3. Enforces anti-drift gates (in both sync and `--check` mode):
@@ -38,6 +38,7 @@ import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { dirname, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { brotliCompressSync, brotliDecompressSync, constants as zlibConstants } from "node:zlib";
 
 const execFileAsync = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -630,73 +631,60 @@ async function pruneEmptyDirs(dirAbs) {
   }
 }
 
-async function syncOrCheckEmbedMirror(locale, checkOnly, errors) {
-  const srcRoot = resolve(ROOT, locale.dir);
-  const dstRoot = resolve(ROOT, locale.embedDir);
+const EMBED_BUNDLE_REL = "internal/plugins/docs_embed.json.br";
+const LEGACY_EMBED_DIR_REL = "internal/plugins/docs_embed";
 
-  const srcFiles = await listFilesRecursive(srcRoot);
-  const dstFiles = await listFilesRecursive(dstRoot);
-  const srcSet = new Set(srcFiles);
-
-  for (const rel of srcFiles) {
-    const srcBuf = await readFile(resolve(srcRoot, rel));
-    const dstPath = resolve(dstRoot, rel);
-    const dstRel = posix.join(locale.embedDir, rel);
-
-    if (checkOnly) {
-      let existingBuf = null;
-      try {
-        existingBuf = await readFile(dstPath);
-      } catch (err) {
-        if (err.code !== "ENOENT") throw err;
-      }
-      if (!existingBuf || !existingBuf.equals(srcBuf)) {
-        errors.push(`docs-embed: ${dstRel} is out of sync with ${posix.join(locale.dir, rel)}; run \`bun run docs:sync\``);
-      }
-    } else {
-      await mkdir(dirname(dstPath), { recursive: true });
-      await writeFile(dstPath, srcBuf);
+async function syncOrCheckEmbedBundle(locales, checkOnly, errors) {
+  const entries = [];
+  for (const locale of locales) {
+    const srcRoot = resolve(ROOT, locale.dir);
+    const srcFiles = await listFilesRecursive(srcRoot);
+    for (const rel of srcFiles) {
+      const text = await readFile(resolve(srcRoot, rel), "utf8");
+      entries.push([posix.join(locale.lang, rel), text]);
     }
   }
+  entries.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  const payload = Object.fromEntries(entries);
+  const canonicalJSON = JSON.stringify(payload);
+  const bundleAbs = resolve(ROOT, EMBED_BUNDLE_REL);
+  const legacyDirAbs = resolve(ROOT, LEGACY_EMBED_DIR_REL);
 
-  for (const rel of dstFiles) {
-    if (srcSet.has(rel)) continue;
-    const dstPath = resolve(dstRoot, rel);
-    const dstRel = posix.join(locale.embedDir, rel);
-    if (checkOnly) {
-      errors.push(`docs-embed: stale extra file ${dstRel}; run \`bun run docs:sync\``);
-    } else {
-      await rm(dstPath, { force: true });
+  if (checkOnly) {
+    try {
+      await stat(legacyDirAbs);
+      errors.push(`docs-embed: legacy uncompressed directory ${LEGACY_EMBED_DIR_REL}/ still exists; run \`bun run docs:sync\``);
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
     }
-  }
-
-  if (!checkOnly) {
-    await pruneEmptyDirs(dstRoot);
-    console.log(`Synced ${locale.embedDir}/ (${srcFiles.length} files mirrored from ${locale.dir}/)`);
-  }
-}
-
-async function checkExtraEmbedTopLevel(checkOnly, errors) {
-  const embedRoot = resolve(ROOT, "internal/plugins/docs_embed");
-  let entries;
-  try {
-    entries = await readdir(embedRoot, { withFileTypes: true });
-  } catch (err) {
-    if (err.code === "ENOENT") return;
-    throw err;
-  }
-  const allowed = new Set(["en", "zh"]);
-  for (const ent of entries) {
-    if (ent.name === ".DS_Store") continue;
-    if (!allowed.has(ent.name)) {
-      const p = resolve(embedRoot, ent.name);
-      if (checkOnly) {
-        errors.push(`docs-embed: unexpected entry internal/plugins/docs_embed/${ent.name}; run \`bun run docs:sync\``);
-      } else {
-        await rm(p, { recursive: true, force: true });
+    let existing = null;
+    try {
+      existing = await readFile(bundleAbs);
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err;
+    }
+    if (!existing) {
+      errors.push(`docs-embed: missing ${EMBED_BUNDLE_REL}; run \`bun run docs:sync\``);
+      return;
+    }
+    try {
+      const decoded = brotliDecompressSync(existing).toString("utf8");
+      if (decoded !== canonicalJSON) {
+        errors.push(`docs-embed: ${EMBED_BUNDLE_REL} is out of sync with docs/{,zh/}plugins/**; run \`bun run docs:sync\``);
       }
+    } catch {
+      errors.push(`docs-embed: ${EMBED_BUNDLE_REL} is corrupt; run \`bun run docs:sync\``);
     }
+    return;
   }
+
+  const compressed = brotliCompressSync(Buffer.from(canonicalJSON, "utf8"), {
+    params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 11 },
+  });
+  await mkdir(dirname(bundleAbs), { recursive: true });
+  await writeFile(bundleAbs, compressed);
+  await rm(legacyDirAbs, { recursive: true, force: true });
+  console.log(`Synced ${EMBED_BUNDLE_REL} (${entries.length} files, ${(compressed.length / 1024).toFixed(1)} KiB Brotli)`);
 }
 
 async function scanDocsForForbiddenIdentifiers(errors) {
@@ -1139,11 +1127,9 @@ async function main() {
     const llms = composeLlmsTxt(locale, facts);
     await syncOrCheckFile(locale.aiGuideOutput, aiGuide, checkOnly, errors);
     await syncOrCheckFile(locale.llmsOutput, llms, checkOnly, errors);
-
-    // Mirror docs/{,zh/}plugins -> internal/plugins/docs_embed/{en,zh}
-    await syncOrCheckEmbedMirror(locale, checkOnly, errors);
   }
-  await checkExtraEmbedTopLevel(checkOnly, errors);
+  // Bundle docs/{,zh/}plugins -> internal/plugins/docs_embed.json.br
+  await syncOrCheckEmbedBundle(LOCALES, checkOnly, errors);
 
   // 3. Generate unified SSOT AI prompts (Go + VitePress TypeScript from the exact same source)
   const prompts = buildUnifiedPromptTemplates(facts);

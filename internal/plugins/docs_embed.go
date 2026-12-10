@@ -1,15 +1,42 @@
 package plugins
 
 import (
-	"embed"
-	"io/fs"
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"io"
 	"path"
 	"sort"
 	"strings"
+	"sync"
+
+	"github.com/andybalholm/brotli"
 )
 
-//go:embed docs_embed
-var embeddedPluginDocsFS embed.FS
+//go:embed docs_embed.json.br
+var embeddedPluginDocsBundle []byte
+
+var (
+	embeddedPluginDocsOnce sync.Once
+	embeddedPluginDocsMap  map[string]string
+)
+
+func loadEmbeddedPluginDocs() map[string]string {
+	embeddedPluginDocsOnce.Do(func() {
+		raw, err := io.ReadAll(brotli.NewReader(bytes.NewReader(embeddedPluginDocsBundle)))
+		if err != nil {
+			embeddedPluginDocsMap = map[string]string{}
+			return
+		}
+		var m map[string]string
+		if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+			embeddedPluginDocsMap = map[string]string{}
+			return
+		}
+		embeddedPluginDocsMap = m
+	})
+	return embeddedPluginDocsMap
+}
 
 // EmbeddedPluginDoc describes one Markdown file embedded from docs/plugins or docs/zh/plugins.
 type EmbeddedPluginDoc struct {
@@ -29,20 +56,17 @@ func readEmbeddedPluginDoc(locale, relPath string) (string, bool) {
 	if clean == "" {
 		return "", false
 	}
-	fullPath := path.Join("docs_embed", lang, clean)
-	raw, err := embeddedPluginDocsFS.ReadFile(fullPath)
-	if err != nil {
-		// Fall back to the other locale if a file only exists in one language.
-		fallbackLang := "en"
-		if lang == "en" {
-			fallbackLang = "zh"
-		}
-		raw, err = embeddedPluginDocsFS.ReadFile(path.Join("docs_embed", fallbackLang, clean))
-		if err != nil {
-			return "", false
-		}
+	docs := loadEmbeddedPluginDocs()
+	if content, ok := docs[path.Join(lang, clean)]; ok {
+		return content, true
 	}
-	return string(raw), true
+	// Fall back to the other locale if a file only exists in one language.
+	fallbackLang := "en"
+	if lang == "en" {
+		fallbackLang = "zh"
+	}
+	content, ok := docs[path.Join(fallbackLang, clean)]
+	return content, ok
 }
 
 func cleanEmbeddedDocRelPath(raw string) string {
@@ -65,34 +89,33 @@ func cleanEmbeddedDocRelPath(raw string) string {
 // listEmbeddedPluginDocs returns all embedded Markdown docs sorted deterministically
 // for MCP resources/list discovery.
 func listEmbeddedPluginDocs() []EmbeddedPluginDoc {
+	rawDocs := loadEmbeddedPluginDocs()
 	var docs []EmbeddedPluginDoc
-	for _, lang := range []string{"zh", "en"} {
-		root := path.Join("docs_embed", lang)
-		_ = fs.WalkDir(embeddedPluginDocsFS, root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
-			if !strings.HasSuffix(strings.ToLower(d.Name()), ".md") {
-				return nil
-			}
-			rel := strings.TrimPrefix(p, root+"/")
-			raw, readErr := embeddedPluginDocsFS.ReadFile(p)
-			title := rel
-			if readErr == nil {
-				if h := extractMarkdownH1(string(raw)); h != "" {
-					title = h
-				}
-			}
-			topic := strings.TrimSuffix(rel, ".md")
-			docs = append(docs, EmbeddedPluginDoc{
-				URI:      "block://docs/" + lang + "/" + rel,
-				Locale:   lang,
-				RelPath:  rel,
-				Topic:    topic,
-				Title:    title,
-				MimeType: "text/markdown",
-			})
-			return nil
+	for key, content := range rawDocs {
+		slash := strings.IndexByte(key, '/')
+		if slash <= 0 || slash >= len(key)-1 {
+			continue
+		}
+		lang := key[:slash]
+		rel := key[slash+1:]
+		if lang != "zh" && lang != "en" {
+			continue
+		}
+		if !strings.HasSuffix(strings.ToLower(rel), ".md") {
+			continue
+		}
+		title := extractMarkdownH1(content)
+		if title == "" {
+			title = rel
+		}
+		topic := strings.TrimSuffix(rel, ".md")
+		docs = append(docs, EmbeddedPluginDoc{
+			URI:      "block://docs/" + lang + "/" + rel,
+			Locale:   lang,
+			RelPath:  rel,
+			Topic:    topic,
+			Title:    title,
+			MimeType: "text/markdown",
 		})
 	}
 	sort.Slice(docs, func(i, j int) bool {
@@ -124,11 +147,10 @@ func readEmbeddedPluginDocByURI(rawURI string) (EmbeddedPluginDoc, string, bool)
 	if rel == "" {
 		return EmbeddedPluginDoc{}, "", false
 	}
-	raw, err := embeddedPluginDocsFS.ReadFile(path.Join("docs_embed", lang, rel))
-	if err != nil {
+	content, ok := loadEmbeddedPluginDocs()[path.Join(lang, rel)]
+	if !ok {
 		return EmbeddedPluginDoc{}, "", false
 	}
-	content := string(raw)
 	title := extractMarkdownH1(content)
 	if title == "" {
 		title = rel
