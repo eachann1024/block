@@ -224,7 +224,6 @@ func (p *CommandPalette) Render(items []PaletteItem, onRun func(PaletteItem)) {
 					p.focusPending = false
 				}
 				blockui.InputEditMenu(in.Element)
-				blockui.Probe(in.Element, "command-palette-input")
 			})
 
 		if in != nil && in.Valid() {
@@ -278,7 +277,6 @@ func (p *CommandPalette) Render(items []PaletteItem, onRun func(PaletteItem)) {
 				emptyMsg = theme.Tr("暂无可用命令", "No commands available")
 			}
 			empty := ui.Box().Key("command-palette-empty").Style(style.Width(style.Fill), style.Height(commandPaletteEmptyH), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, theme.Space24, 0, theme.Space24))
-			blockui.Probe(empty, "command-palette-empty")
 			empty.Children(func() {
 				ui.Text(emptyMsg).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
@@ -341,7 +339,6 @@ func (p *CommandPalette) Render(items []PaletteItem, onRun func(PaletteItem)) {
 							}
 						})
 					})
-					blockui.Probe(row, rowID)
 					row.OnClick(func() {
 						p.Close()
 						if onRun != nil {

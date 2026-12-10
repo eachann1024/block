@@ -93,7 +93,6 @@ func renderBrandMark(p TitlebarProps, leadingGap float32, owner bool) {
 			rim = pal.Sidebar
 		}
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("app-brand-mark", r)
 			paintTitlebarBadgeDot(pt, r, theme.UpdaterBadgeDotSize, theme.Space2, pal.UpdaterColors().BadgeDot, rim)
 		})
 	}
@@ -152,7 +151,6 @@ func renderHiddenMarkUpdateButton(p TitlebarProps, leadingGap float32) {
 		rim = pal.Sidebar
 	}
 	btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-		blockui.RecordBounds("titlebar-update", r)
 		paintTitlebarBadgeDot(pt, r, size, theme.Space2, dot, rim)
 	})
 	btn.OnClick(func() {
@@ -276,7 +274,6 @@ func renderTitlebarAnchoredMenu(p TitlebarProps, scrim ui.Element, m titlebarMen
 	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key(m.Key).Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).
 		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 	navigateTitlebarMenu(card, m.Items, p.MenuState)
-	blockui.Probe(card, m.Key)
 	card.Children(func() {
 		blockui.Scroll(nil).Style(s.Width(s.Fill), s.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {

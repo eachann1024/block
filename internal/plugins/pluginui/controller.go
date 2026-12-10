@@ -106,7 +106,7 @@ type Controller struct {
 
 // NewController constructs a PluginSettingsHost controller backed by sup.
 func NewController(sup *plugins.Supervisor) *Controller {
-	if sup != nil && !bui.IsSmokeActive() {
+	if sup != nil {
 		sup.StartCatalogAutoRefresh()
 	}
 	return &Controller{
@@ -175,7 +175,7 @@ func (c *Controller) SettingsTabChanged(previous, current string) {
 		c.storeHeroLive = false
 		c.sup.RefreshCatalogAsync()
 		c.sup.RefreshDevPluginsAsync()
-	} else if previous == "" && current != "" && !bui.IsSmokeActive() {
+	} else if previous == "" && current != "" {
 		// The freshness probe may hop to the UI loop; never block the current frame on it.
 		go c.sup.RefreshCatalogIfStaleAsync(2 * time.Minute)
 	}

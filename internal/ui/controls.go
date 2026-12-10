@@ -226,7 +226,6 @@ func IconButton(glyph icons.Icon, opts IconButtonOptions) ui.Element {
 		icons.DrawAnimated(glyph, glyphSize, ic, lit)
 	})
 	if opts.ID != "" {
-		Probe(btn, opts.ID)
 	}
 	TrackClick(btn, opts.ID, isDisabled)
 	return btn
@@ -536,7 +535,6 @@ func ActionButtonWithOptions(opts ActionButtonOptions) ui.Element {
 		ui.Text(opts.Label).Style(txtAttrs...)
 	})
 	if opts.ID != "" {
-		Probe(btn, opts.ID)
 	}
 	TrackClick(btn, opts.ID, isDisabled)
 	return btn
@@ -678,7 +676,6 @@ func SegmentedControlWithOptions(id string, active *int, options []SegmentOption
 		track.Style(s.Background(trackBG))
 	}
 	if id != "" {
-		Probe(track, id)
 	}
 	track.Children(func() {
 		for i, opt := range options {
@@ -742,7 +739,6 @@ func SegmentedControlWithOptions(id string, active *int, options []SegmentOption
 			}
 			TactileCard(item, false, false, isAct, opt.Disabled)
 			if opt.ID != "" {
-				Probe(item, opt.ID)
 			}
 			if opt.Tooltip != "" {
 				WrappedTooltip(item, opt.Tooltip)
@@ -979,7 +975,6 @@ func MenuRow(item MenuItemSpec, highlighted bool) ui.Element {
 		}
 	})
 	if item.ID != "" {
-		Probe(row, item.ID)
 	}
 	if item.OnClick != nil {
 		onClick := item.OnClick
@@ -1078,7 +1073,6 @@ func InlineConfirm(opts InlineConfirmOptions) (confirmed, cancelled bool) {
 			ui.Text(cancelText).Style(s.FontSize(MenuPx(theme.FontSmall)), s.FixedLineHeight(MenuPx(theme.LineMeta)), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(cancelFG), s.SingleLine(true))
 		})
 		if cancelID != "" {
-			Probe(cancelBtn, cancelID)
 		}
 		if opts.OnCancel != nil {
 			cancelBtn.OnClick(opts.OnCancel)
@@ -1130,7 +1124,6 @@ func InlineConfirm(opts InlineConfirmOptions) (confirmed, cancelled bool) {
 			ui.Text(confirmText).Style(s.FontSize(MenuPx(theme.FontSmall)), s.FixedLineHeight(MenuPx(theme.LineMeta)), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(confirmFG), s.SingleLine(true))
 		})
 		if confirmID != "" {
-			Probe(confirmBtn, confirmID)
 		}
 		if opts.OnConfirm != nil {
 			confirmBtn.OnClick(opts.OnConfirm)
@@ -1278,7 +1271,6 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 				drawGlassResizeGrip(p, r, show, hold, pal)
 			})
 			if id != "" {
-				Probe(h, id)
 			}
 			return
 		}
@@ -1323,7 +1315,6 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 			p.Fill(ui.Rect{X: lineX, Y: y, W: lineW, H: lh}, color, rad)
 		})
 		if id != "" {
-			Probe(h, id)
 		}
 	})
 	return false

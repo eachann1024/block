@@ -64,7 +64,6 @@ func FolderTile(s FolderTileSpec) (removed bool) {
 
 	// A fully transparent button is not painted, so its probe is recorded here.
 	tile.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-		RecordBounds(s.ID, ui.Rect{X: r.X + r.W - theme.Space8 - theme.HeightControl, Y: r.Y + theme.Space8, W: theme.HeightControl, H: theme.HeightControl})
 	})
 
 	tile.Children(func() {
@@ -128,7 +127,6 @@ func FolderAddTile(id, label string, anchor *ui.Rect, onClick ...func()) ui.Elem
 	// One DrawOver per element: dashed border, probe bounds, and optional menu anchor.
 	btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.StrokeDashed(r, pal.BtnBorder, theme.RadiusXL, 1)
-		RecordBounds(id, r)
 		if anchor != nil {
 			*anchor = r
 		}
@@ -171,7 +169,6 @@ func FolderInputTile(id string, draft *string, placeholder, label string) *ui.Te
 				FocusRing(false).
 				AutoFocus()
 			InputEditMenu(in.Element)
-			Probe(in.Element, id)
 		})
 	return in
 }

@@ -70,7 +70,6 @@ func (s *Session) paintEmptyHintBand(wrap ui.Element, hint *emptyHintSpec, fontS
 			H: bandH,
 		}
 		p.Fill(band, pal.HintBand, theme.RadiusSM)
-		appUi.RecordBounds("empty-line-band", band)
 	})
 }
 
@@ -112,7 +111,6 @@ func (s *Session) renderEmptyHintRow(hint *emptyHintSpec, fontSize float32, weig
 					ui.Text(theme.Tr("菜单", "Menu")).Style(style.FontSize(s.scale(theme.FontSmall)), style.TextColor(hintCol), style.SingleLine(true))
 				}
 			})
-			appUi.Probe(keys, "empty-hint-menu-keys")
 		}
 	})
 }

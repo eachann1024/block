@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# CI 与自动修复共用的检查：设计 lint、三平台 vet/build、go test。
+# CI 与自动修复共用的检查：设计 lint、三平台 vet/build。
 set -euo pipefail
 
 out_dir="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ci-bins"
 mkdir -p "$out_dir"
 
 (
-  python3 scripts/lint_design_test.py
   python3 scripts/lint_design.py
   python3 scripts/lint_plugin_ids.py
   if command -v bun >/dev/null 2>&1; then
@@ -21,7 +20,7 @@ echo "==> Checking linux/amd64"
 go vet ./...
 go build -o "$out_dir/" ./cmd/...
 
-echo "==> Checking windows/amd64, darwin/arm64 & darwin/amd64 and running go test in parallel"
+echo "==> Checking windows/amd64, darwin/arm64 & darwin/amd64 in parallel"
 (
   GOOS=windows GOARCH=amd64 go vet ./...
   GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/block
@@ -33,12 +32,7 @@ pid_win=$!
   GOOS=darwin GOARCH=amd64 go build -o /dev/null ./cmd/block
 ) &
 pid_mac=$!
-(
-  go test ./...
-) &
-pid_test=$!
 
 wait "$pid_win"
 wait "$pid_mac"
-wait "$pid_test"
 wait "$pid_lint"

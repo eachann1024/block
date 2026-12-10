@@ -2,7 +2,6 @@ package ui
 
 import (
 	"math"
-	"testing"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -79,7 +78,6 @@ func Checkbox(id, label string, value *bool, disabled bool) bool {
 		ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.SingleLine(true), s.MinWidth(0))
 	})
 	if id != "" {
-		Probe(row, id)
 	}
 	return false
 }
@@ -136,7 +134,7 @@ func ProgressBarIndeterminate(id string, height float32, fill s.Color) ui.Elemen
 		}
 		segW := r.W * 0.34
 		t := float32(0.35)
-		if !testing.Testing() && !reduceMotion {
+		if !reduceMotion {
 			ms := indeterminateBarCycle.Milliseconds()
 			raw := float32(p.Now().UnixMilli()%ms) / float32(ms)
 			// Ease in-out sweep across the full width.

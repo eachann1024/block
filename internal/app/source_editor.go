@@ -531,11 +531,9 @@ func (s *TabSurface) renderSourceEditor() {
 	right, bottom := s.scrollbars.Prepare(st, s.findOpen)
 	s.tabArrows.Prepare(st)
 	outer := ui.Column().Key("source-surface:"+s.Path).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper), style.Padding(0, right, bottom, 0))
-	blockui.Probe(outer, "source-surface")
 	var ed ui.Element
 	outer.Children(func() {
 		edWrap := ui.Box().Key("source-editor-wrap:"+s.Path).Style(style.Width(style.Fill), style.Height(style.Fill))
-		blockui.Probe(edWrap, "source-editor")
 		edWrap.Children(func() {
 			blockui.WithMenuScale(z, func() {
 				blockui.MenuThemed().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {

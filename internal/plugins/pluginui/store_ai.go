@@ -3,7 +3,6 @@ package pluginui
 import (
 	"os"
 	"strings"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -31,9 +30,6 @@ func normalizeClipboardNewlines(s string) string {
 // text area so the user can still copy manually.
 func (c *Controller) writeClipboardWithRetry(fallbackTitle, text string) bool {
 	ctx := ui.Current()
-	if testing.Testing() {
-		return true
-	}
 	if ctx == nil {
 		return false
 	}
@@ -49,9 +45,6 @@ func (c *Controller) writeClipboardWithRetry(fallbackTitle, text string) bool {
 	}
 	time.Sleep(storeClipboardRetryGap)
 	if tryWrite() {
-		return true
-	}
-	if bui.IsSmokeActive() {
 		return true
 	}
 	c.openClipboardFallback(fallbackTitle, text)
@@ -92,7 +85,7 @@ func (c *Controller) markPromptCopied(stamp *time.Time) {
 		now = time.Now()
 	}
 	*stamp = now
-	if ctx != nil && !testing.Testing() {
+	if ctx != nil {
 		bui.ScheduleInvalidate(storePromptCopiedHold)
 	}
 }
@@ -110,7 +103,7 @@ func (c *Controller) isPromptCopiedActive(stamp *time.Time) bool {
 		now = time.Now()
 	}
 	if rem := storePromptCopiedHold - now.Sub(*stamp); rem > 0 {
-		if ctx != nil && !testing.Testing() {
+		if ctx != nil {
 			bui.ScheduleInvalidate(rem)
 		}
 		return true
@@ -497,7 +490,7 @@ func renderStoreDevErrorDialog(ctrl *Controller) {
 	}
 	title := theme.Tr("本地插件配置有误", "Local Plugin Configuration Error")
 
-	copied := !ctrl.storeDevErrCopiedAt.IsZero() && !testing.Testing() &&
+	copied := !ctrl.storeDevErrCopiedAt.IsZero() &&
 		c.Now().Sub(ctrl.storeDevErrCopiedAt) < storeErrCopiedHold
 	if copied {
 		bui.ScheduleInvalidate(storeErrCopiedHold - c.Now().Sub(ctrl.storeDevErrCopiedAt))

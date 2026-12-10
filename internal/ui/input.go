@@ -93,7 +93,6 @@ func TextInput(value *string, opts TextInputOptions) (frame ui.Element, in *ui.T
 	}
 	InputEditMenu(inEl.Element)
 	if opts.ID != "" {
-		Probe(frame, opts.ID)
 	}
 	return frame, inEl
 }
@@ -191,7 +190,6 @@ func TextArea(value *string, opts TextAreaOptions) *ui.TextAreaElement {
 	}
 	AutoHideScrollbars(in.Element)
 	if opts.ID != "" {
-		Probe(in.Element, opts.ID)
 	}
 	return in
 }

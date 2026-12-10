@@ -70,7 +70,6 @@ func Dialog(id, title string, open *bool, layout ModalLayout, body func()) {
 				s.Top(layout.Offset.Y),
 			).Role(ui.RoleDialog).Label(title)
 			FloatingSurface(card, FloatingModal)
-			Probe(card, id)
 			modalDepth++
 			defer func() { modalDepth-- }()
 			card.Children(body)

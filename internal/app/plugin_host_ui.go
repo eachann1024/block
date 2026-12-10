@@ -906,9 +906,7 @@ func (h *pluginHostUI) renderToast(dockID string) {
 					}
 
 					if i == 0 {
-						blockui.Probe(card, "global-toast")
 					} else {
-						blockui.Probe(card, fmt.Sprintf("global-toast-%d", t.ID))
 					}
 					cardHovered := t.hovered
 					if t.remaining > 0 {
@@ -984,7 +982,6 @@ func (h *pluginHostUI) renderToast(dockID string) {
 							ToneCol:       toneCol,
 						})
 						if i == 0 {
-							blockui.Probe(cls, "global-toast-close")
 						}
 						cls.OnClick(func() {
 							h.finishToast(t.ID)
@@ -1339,7 +1336,7 @@ func (h *pluginHostUI) EditorInsert(pluginID, expectedRoot, expectedNote, mode, 
 		h.mu.Unlock()
 		h.w.mu.Lock()
 		virtual := h.w.virtualPreview[activeTab] || h.w.draftTabs[activeTab]
-		syncInline := h.w.win == nil || blockui.IsProbeEnabled()
+		syncInline := h.w.win == nil
 		if !virtual && !syncInline {
 			if h.w.autoSaveTimer != nil {
 				h.w.autoSaveTimer.Stop()

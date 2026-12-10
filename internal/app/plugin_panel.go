@@ -180,7 +180,6 @@ func (h *pluginHostUI) renderDockedPanel(open bool, width, vpW, cardHorizMargin,
 			if !glassShell {
 				col.Style(s.Background(pal.Paper))
 			}
-			blockui.Probe(col, "plugin-side-panel")
 			col.Children(func() {
 				hdrHeight := theme.TitleBarHeight
 				rightPad := theme.Space12

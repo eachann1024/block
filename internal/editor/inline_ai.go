@@ -1458,7 +1458,6 @@ func (s *Session) paintInlineAIOutline(blockID model.BlockID, topGap float32) {
 			} else {
 				ai.PreviewRect = unionRect(ai.PreviewRect, ring)
 			}
-			appUi.RecordBounds("inline-ai-preview", ai.PreviewRect)
 		})
 }
 
@@ -1527,7 +1526,6 @@ func (s *Session) renderInlineAIPreviewRow(idx int, readOnly bool) (handled bool
 				ai.PreviewRect = r
 				appUi.Invalidate()
 			}
-			appUi.RecordBounds("inline-ai-preview", r)
 		})
 
 		box.Children(func() {
@@ -1797,7 +1795,6 @@ func (s *Session) renderInlineAIPanel() {
 			),
 			pl,
 		)
-		appUi.Probe(shell, "inline-ai")
 		s.recordOverlayPanel(sizeKey, shell)
 
 		shell.Children(func() {
@@ -1828,7 +1825,6 @@ func (s *Session) renderInlineAIPanel() {
 					stopBtn.Children(func() {
 						ui.Text(theme.Tr("停止", "Stop")).Style(style.FontSize(fontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 					})
-					appUi.Probe(stopBtn, "ai-stop")
 					stopBtn.OnClick(func() {
 						s.aiStop()
 						appUi.Invalidate()
@@ -1852,7 +1848,6 @@ func (s *Session) renderInlineAIPanel() {
 					in.Key("inline-ai-input").Style(inAttrs...).Label("inline-ai-input")
 					ai.InputHandle = in.Element
 					appUi.InputEditMenu(in.Element)
-					appUi.Probe(in.Element, "inline-ai-input")
 					in.OnChange(func() {
 						ai.InputText = inSig.Peek()
 						appUi.Invalidate()
@@ -1909,7 +1904,6 @@ func (s *Session) renderInlineAIPanel() {
 					sendBtn.Children(func() {
 						icons.DrawAnimated(icons.ArrowUp, appUi.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), false)
 					})
-					appUi.Probe(sendBtn, "ai-send")
 					if canSend {
 						sendBtn.OnClick(func() {
 							ai.InputText = inSig.Peek()
@@ -1966,7 +1960,6 @@ func (s *Session) renderInlineAIPanel() {
 												label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
 											}
 										})
-										appUi.Probe(runBtn, runID)
 										runBtn.OnClick(func() {
 											s.aiRunPromptTarget(it.promptTarget)
 											appUi.Invalidate()
@@ -1990,7 +1983,6 @@ func (s *Session) renderInlineAIPanel() {
 											}
 											icons.DrawAnimated(icons.Star, appUi.MenuPx(13), ic, it.Starred)
 										})
-										appUi.Probe(starBtn, starID)
 										starBtn.OnClick(func() {
 											s.aiTogglePromptStar(scope, it.promptTarget)
 											appUi.Invalidate()

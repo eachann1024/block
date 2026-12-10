@@ -257,7 +257,7 @@ func (c *Controller) renderDeepUICodeBlock(b *markdown.CodeBlockView) bool {
 			ui.Text(title).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Width(style.Fill))
 		}
 		for i, blk := range blocks {
-			wrap := ui.Column().Key(fmt.Sprintf("%s-b%d", key, i)).Style(style.Width(style.Fill), probeSafeTransition(bui.CascadeItemTransition(i, false)))
+			wrap := ui.Column().Key(fmt.Sprintf("%s-b%d", key, i)).Style(style.Width(style.Fill), bui.CascadeItemTransition(i, false))
 			wrap.Children(func() {
 				c.renderDeepBlock(pal, fmt.Sprintf("%s-b%d", key, i), blk, 0)
 			})

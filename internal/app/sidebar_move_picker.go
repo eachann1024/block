@@ -466,7 +466,6 @@ func renderMovePicker(p SidebarProps, srcPaths []string, rowRect ui.Rect, menuW,
 	pl := blockui.ResolvePlacement(spec, panelW, min(estH, maxH), vpW, vpH)
 
 	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("tree-move-pop").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(panelW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
-	blockui.Probe(card, "tree-move-pop")
 	blockui.ObserveMenuPointer(card, &st.MoveCursor)
 
 	card.Children(func() {
@@ -479,7 +478,6 @@ func renderMovePicker(p SidebarProps, srcPaths []string, rowRect ui.Rect, menuW,
 				Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(0), style.Background(style.Transparent), style.BorderWidth(0), style.FontSize(blockui.MenuPx(theme.FontBody)), style.FixedLineHeight(blockui.MenuPx(theme.LineBody)), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).FocusRing(false).
 				AutoFocus()
 			blockui.InputEditMenu(ti.Element)
-			blockui.Probe(ti.Element, "tree-move-search")
 			ti.OnChange(func() {
 				st.MoveQuery = querySig.Peek()
 				st.MoveCursor = -1

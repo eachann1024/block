@@ -11,10 +11,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// forceVirtInTests allows internal tests/benchmarks to exercise the virtualized
-// scroll path even though appUi.IsProbeEnabled() returns true under testing.Testing().
-var forceVirtInTests bool
-
 // virtHeightIndex maintains an O(log N) Fenwick tree of block heights as deltas
 // from a uniform defaultH, so initialization for 1M blocks is O(1) (zero-filled
 // slices) and prefix sums / binary lifting / updates are all O(log N).

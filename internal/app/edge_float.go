@@ -442,7 +442,6 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			ef.cardHovered = in
 			blockui.Invalidate()
 		})
-		blockui.Probe(card, "edge-float-sidebar")
 		card.Children(func() {
 			if inSettings {
 				w.modals.RenderSettingsSidebar(true, func() {
@@ -473,7 +472,6 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			ef.cardHovered = in
 			blockui.Invalidate()
 		})
-		blockui.Probe(card, "edge-float-ai")
 		card.Children(func() {
 			w.ai.SetRenderWidth(rightCardW)
 			w.ai.RenderPanel()
@@ -499,7 +497,6 @@ func renderEdgeHotZone(zoneID string, rightEdge bool, label string, onHover func
 	} else {
 		zone.Style(style.Left(-pad))
 	}
-	blockui.Probe(zone, zoneID)
 	if onHover != nil {
 		zone.OnHover(onHover)
 	}

@@ -367,7 +367,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 		s.inlineTitleHandle = in.Element
 		appUi.AutoHideScrollbars(in.Element)
 		appUi.InputEditMenu(in.Element)
-		appUi.Probe(in.Element, "editor-inline-title")
 
 		if ib := in.Bounds(); ib.W > 0 {
 			s.inlineTitleInputRect = ib

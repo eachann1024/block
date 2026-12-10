@@ -54,7 +54,6 @@ func DotPager(opts DotPagerOptions) ui.Element {
 	}
 	pager := ui.Row().Key(pagerID).Style(s.Height(dotPagerTrackH), s.Padding(0, dotPagerTrackPad, 0, dotPagerTrackPad), s.Align(s.Center), s.Radius(theme.RadiusPill)).KeepFocus()
 	AnimateSurfaceColors(pager, dp.TrackBG, dp.TrackBorder, true)
-	Probe(pager, pagerID)
 
 	pager.Children(func() {
 		inner := ui.Row().Key(pagerID+"-inner").Style(s.Height(s.Fill), s.Gap(dotPagerSlotGap), s.Align(s.Center))
@@ -120,7 +119,6 @@ func DotPager(opts DotPagerOptions) ui.Element {
 						ui.Animate(&ui.Transition{Animation: FadeColor}),
 					)
 				})
-				Probe(btn, dotID)
 			}
 
 			if opts.Count > 0 {
@@ -189,7 +187,6 @@ func capsuleCountdownPager(opts DotPagerOptions) ui.Element {
 	}
 	pager := ui.Row().Key(pagerID).Style(s.Height(dotPagerTrackH), s.Padding(0, dotPagerTrackPad+1, 0, dotPagerTrackPad+1), s.Align(s.Center), s.Radius(theme.RadiusPill)).KeepFocus()
 	AnimateSurfaceColors(pager, dp.TrackBG, dp.TrackBorder, true)
-	Probe(pager, pagerID)
 
 	progress := min(max(opts.CountdownProgress, 0), 1)
 
@@ -293,7 +290,6 @@ func capsuleCountdownPager(opts DotPagerOptions) ui.Element {
 						}
 					})
 				})
-				Probe(btn, dotID)
 			}
 		})
 	})
@@ -351,7 +347,6 @@ func WindowDismissDot(id, label, tooltip, shortcut string) ui.Element {
 		})
 	})
 	if id != "" {
-		Probe(btn, id)
 	}
 	return btn
 }

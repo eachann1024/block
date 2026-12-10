@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -92,7 +91,6 @@ func renderStoreHeaderExtras(ctrl *Controller) {
 			ctrl.storeSearchFocused = focused
 			bui.Invalidate()
 		})
-		bui.Probe(input.Element, "app-store-search")
 		input.OnChange(func() {
 			ctrl.storeQuery = querySig.Peek()
 			bui.Invalidate()
@@ -181,7 +179,6 @@ func renderStoreFilterMenu(ctrl *Controller, opener ui.Element) {
 		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("app-store-filter-menu").Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(card, items, &ctrl.storeFilterCursor)
-		bui.Probe(card, "app-store-filter-menu")
 		card.Children(func() {
 			for i, it := range items {
 				bui.MenuRow(it, i == ctrl.storeFilterCursor)
@@ -227,7 +224,7 @@ func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
 
 	body.Children(func() {
 		if storeErr != "" {
-			errCopied := !ctrl.storeErrorCopiedAt.IsZero() && !testing.Testing() &&
+			errCopied := !ctrl.storeErrorCopiedAt.IsZero() &&
 				c.Now().Sub(ctrl.storeErrorCopiedAt) < storeErrCopiedHold
 			if errCopied {
 				bui.ScheduleInvalidate(storeErrCopiedHold - c.Now().Sub(ctrl.storeErrorCopiedAt))
@@ -256,11 +253,9 @@ func renderStoreBody(ctrl *Controller, onSelectTab func(nextTab string)) {
 				})
 				copyBtn.OnClick(func() {
 					if ctrl.copyErrorReportForAI("", "", theme.Tr("应用商店安装/加载错误", "App Store Install Error"), storeErr, ctrl.recentFrontendErrorsForAI(installingID)) {
-						if !testing.Testing() {
-							ctrl.storeErrorCopiedAt = c.Now()
-							bui.ScheduleInvalidate(storeErrCopiedHold)
-							bui.Invalidate()
-						}
+						ctrl.storeErrorCopiedAt = c.Now()
+						bui.ScheduleInvalidate(storeErrCopiedHold)
+						bui.Invalidate()
 					}
 				})
 
@@ -390,7 +385,6 @@ func renderStoreCategoryTabs(
 						ui.Text(strconv.Itoa(n)).Style(s.Font("monospace"), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Placeholder), s.SingleLine(true))
 					}
 				})
-				bui.Probe(btn, btnID)
 				btn.OnClick(func() {
 					ctrl.setStoreCategory(tab.cat)
 					bui.Invalidate()
@@ -442,12 +436,12 @@ func (ctrl *Controller) storeUpdateState(
 	}
 	if ctrl.storeWasUpdating[entry.ID] {
 		delete(ctrl.storeWasUpdating, entry.ID)
-		if !testing.Testing() && isInstalled && !hasUpdate {
+		if isInstalled && !hasUpdate {
 			ctrl.storeUpdateDoneAt[entry.ID] = c.Now()
 		}
 	}
 	if doneAt, ok := ctrl.storeUpdateDoneAt[entry.ID]; ok {
-		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(doneAt); rem > 0 && !testing.Testing() {
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(doneAt); rem > 0 {
 			bui.ScheduleInvalidate(rem)
 			return false, true, 1, doneAt
 		}
@@ -468,12 +462,12 @@ func (ctrl *Controller) storeBatchUpdateState(
 	}
 	if ctrl.storeBatchWasUpdating {
 		ctrl.storeBatchWasUpdating = false
-		if !testing.Testing() && updatableCount == 0 {
+		if updatableCount == 0 {
 			ctrl.storeBatchDoneAt = c.Now()
 		}
 	}
 	if !ctrl.storeBatchDoneAt.IsZero() {
-		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(ctrl.storeBatchDoneAt); rem > 0 && !testing.Testing() {
+		if rem := bui.UpdateDoneHoldDuration - c.Now().Sub(ctrl.storeBatchDoneAt); rem > 0 {
 			bui.ScheduleInvalidate(rem)
 			return false, true, 1, 0, 0, ctrl.storeBatchDoneAt
 		}

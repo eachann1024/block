@@ -419,7 +419,6 @@ func renderPageMoreExtensionsSection(
 								icons.DrawAnimated(icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), kbActive)
 							}
 						})
-						blockui.Probe(sel, selID)
 						sel.OnClick(func() {
 							if navIdx < len(navItems) && navItems[navIdx].OnClick != nil {
 								navItems[navIdx].OnClick()

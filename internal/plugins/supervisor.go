@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -2936,19 +2935,16 @@ func (s *Supervisor) refreshPreviewForSeq(pluginID, nbRoot string, surface Surfa
 	startEpoch := s.installEpoch[pluginID]
 	s.mu.RUnlock()
 
-	var refreshTimer *time.Timer
-	if !testing.Testing() {
-		refreshTimer = time.AfterFunc(140*time.Millisecond, func() {
-			s.mu.Lock()
-			if cur := s.views[key]; cur != nil && cur.BusyAction == "" && cur.editSeq == seq {
-				cur.Refreshing = true
-				s.mu.Unlock()
-				s.notifyRedraw()
-				return
-			}
+	refreshTimer := time.AfterFunc(140*time.Millisecond, func() {
+		s.mu.Lock()
+		if cur := s.views[key]; cur != nil && cur.BusyAction == "" && cur.editSeq == seq {
+			cur.Refreshing = true
 			s.mu.Unlock()
-		})
-	}
+			s.notifyRedraw()
+			return
+		}
+		s.mu.Unlock()
+	})
 	defer func() {
 		if refreshTimer != nil {
 			refreshTimer.Stop()
@@ -3299,7 +3295,7 @@ func (s *Supervisor) triggerSurfaceActionAsync(pluginID string, surface Surface,
 				}
 				cur.LastActionButtonActive = tone == "success"
 				cur.LastActionWasHeader = isHeader
-				if cur.LastActionButtonActive && !testing.Testing() && !isStickyActionButton(actionID) {
+				if cur.LastActionButtonActive && !isStickyActionButton(actionID) {
 					s.stopFeedbackTimerLocked(key)
 					s.feedbackTimers[key] = time.AfterFunc(2400*time.Millisecond, func() {
 						s.mu.Lock()

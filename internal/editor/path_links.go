@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -586,11 +585,6 @@ func (s *Session) initDefaultPathScope() {
 		cleanNote = filepath.Clean(noteDir)
 	}
 	var noteInfo os.FileInfo
-	if testing.Testing() && cleanNote != "" {
-		if st, err := os.Stat(cleanNote); err == nil && st.IsDir() {
-			noteInfo = st
-		}
-	}
 	s.pathScopeMu.Lock()
 	s.pathScope = pathScopeAnchor{
 		noteDir:     cleanNote,
@@ -654,34 +648,6 @@ func (s *Session) pathScopeSnapshot(noteDir, projRoot string) pathScopeAnchor {
 		noteInfo = nil
 	}
 	belongs := lexInProj || (snap.noteDir == cleanNote && snap.projRoot == cleanProj && snap.noteBelongsToProj)
-	// First-time lazy initialization in unit tests where SetPathScopeAnchor wasn't called.
-	if testing.Testing() && snap.projRoot == "" && cleanProj != "" {
-		if st, err := os.Stat(cleanProj); err == nil && st.IsDir() {
-			projInfo = st
-		}
-		if noteInfo == nil && cleanNote != "" {
-			if st, err := os.Stat(cleanNote); err == nil && st.IsDir() {
-				noteInfo = st
-			}
-		}
-		if !belongs && cleanNote != "" {
-			if realProj, errP := filepath.EvalSymlinks(cleanProj); errP == nil && realProj != "" {
-				if realNote, errN := filepath.EvalSymlinks(cleanNote); errN == nil && realNote != "" {
-					_, belongs = pathLexicallyUnder(realProj, realNote)
-				}
-			}
-		}
-		snap = pathScopeAnchor{
-			noteDir:           cleanNote,
-			noteDirInfo:       noteInfo,
-			projRoot:          cleanProj,
-			projRootInfo:      projInfo,
-			noteBelongsToProj: belongs,
-		}
-		s.pathScope = snap
-		s.pathScopeMu.Unlock()
-		return snap
-	}
 	s.pathScopeMu.Unlock()
 	return pathScopeAnchor{
 		noteDir:           cleanNote,
@@ -961,7 +927,7 @@ func (s *Session) probeInlinePath(raw string) (resolvedPathTarget, bool) {
 			return entry.target, true
 		}
 	}
-	if s.host == nil || testing.Testing() || appUi.IsProbeEnabled() {
+	if s.host == nil {
 		epoch := s.pathProbeEpoch
 		s.pathProbeMu.Unlock()
 		res := resolvePathTargetWithAnchor(raw, noteDir, projRoot, anchor)
@@ -1697,7 +1663,7 @@ func (s *Session) runPathAction(svc appUi.Services, work func(noteDir, projRoot 
 	hasHost := s.host != nil
 
 	asyncHost, canAsync := s.host.(pathAsyncHost)
-	if !canAsync || testing.Testing() || appUi.IsProbeEnabled() {
+	if !canAsync {
 		act := s.finalizeBackgroundPathAction(work(noteDir, projRoot, anchor, hasHost))
 		s.applyPreparedPathAction(svc, act)
 		return

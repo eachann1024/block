@@ -626,7 +626,6 @@ func (c *Controller) renderPluginEmptyState(pal theme.Palette, fullscreen bool, 
 		colAttrs = append(colAttrs, style.MinHeight(minH))
 	}
 	col := ui.Column().Key("ai-plugin-empty-state").Style(colAttrs...)
-	bui.Probe(col, "ai-plugin-empty-state")
 
 	ideas := []string{
 		theme.Tr("暖色护眼主题皮肤", "Warm eye-care theme"),
@@ -666,7 +665,6 @@ func (c *Controller) renderPluginEmptyState(pal theme.Palette, fullscreen bool, 
 						btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
 					}
 					bui.TactileCard(btn, false, false, false, false)
-					bui.Probe(btn, btnID)
 					btn.Children(func() {
 						icons.DrawAnimated(icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), false).Style(style.Shrink(0))
 						ui.Text(ideaText).

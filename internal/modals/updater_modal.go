@@ -381,7 +381,6 @@ func (m *Manager) renderUpdaterModal(snap updater.Snapshot) {
 					style.Direction(style.Vertical), style.Width(style.Fill), style.MaxHeight(notesMaxHeight),
 					style.Padding(0, theme.Space20), style.Gap(notesGap),
 				)
-				internalui.Probe(notesScroll, "updater-notes-scroll")
 				notesScroll.Children(func() {
 					if snap.Status == updater.StatusError {
 						if snap.AllRoutesUnavailable() {
@@ -411,7 +410,6 @@ func (m *Manager) renderUpdaterModal(snap updater.Snapshot) {
 						} else {
 							hintRow.Style(style.Radius(theme.RadiusLG), style.Background(pal.Shell))
 						}
-						internalui.Probe(hintRow, "updater-waiting-stable-hint")
 						hintRow.Children(func() {
 							msg := fmt.Sprintf(
 								updaterTr(showEn, "已切回稳定版，等稳定版追上 v%s 后再更新", "Switched to Stable; updates resume once Stable reaches v%s"),
@@ -677,7 +675,6 @@ func (m *Manager) renderUpdaterFooter(
 			ui.Text(label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
 				theme.WeightControl)), style.TextColor(pal.AccentText), style.SingleLine(true), style.Ellipsis("…"))
 		})
-		internalui.Probe(track, "updater-progress-track")
 
 	case updater.StatusReady:
 		ui.Row().Key("updater-footer-ready").Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space8)).Children(func() {
@@ -937,8 +934,7 @@ func renderUpdaterDownloadProgress(snap updater.Snapshot, showEn bool, pal theme
 	}
 	speed, remaining := UpdaterDownloadRate(snap, showEn)
 	ui.Column().Key("updater-download-details").Style(style.Width(style.Fill), style.Padding(0, theme.Space20, 0, theme.Space20), style.Gap(theme.Space8)).Children(func() {
-		bar := internalui.ProgressBar("updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
-		internalui.Probe(bar, "updater-progress-track")
+		internalui.ProgressBar("updater-progress-track", float32(snap.Percent), theme.Space6, false).Label(percent)
 		ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				feats := strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")
@@ -1033,9 +1029,6 @@ func (m *Manager) renderUpdaterSourcePicker(
 	internalui.TactileButton(btn, false, false, false)
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		m.updaterSourceMenu.TriggerRect = r
-		if internalui.IsProbeEnabled() {
-			internalui.RecordBounds("updater-source-btn", r)
-		}
 	})
 	btn.Children(func() {
 		ui.Box().Style(style.Width(theme.UpdaterBadgeDotSize), style.Height(theme.UpdaterBadgeDotSize), style.Radius(theme.RadiusPill), style.Background(dotCol), style.NoShrink(true))
@@ -1159,7 +1152,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 				Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH), style.Padding(theme.Space6), style.Gap(theme.Space4)),
 		)
 		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.Probe(panel, "updater-source-menu-menu")
 
 		panel.Children(func() {
 			// 1. Popover Header: "下载线路" + "重测" button (stays open).
@@ -1186,7 +1178,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 					ui.Text(updaterTr(showEn, "重测", "Retest")).
 						Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(rFG), style.SingleLine(true))
 				})
-				internalui.Probe(reprobeBtn, "updater-source-reprobe")
 				reprobeBtn.OnClick(func() {
 					if m.updaterPreview == nil && m.Updater != nil {
 						m.Updater.ProbeAllAsync()
@@ -1236,7 +1227,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 					autoBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
 				}
 			}
-			internalui.Probe(autoBtn, "updater-src-auto")
 			autoBtn.Children(func() {
 				zapColors := pal.LitDuoIconColors(pal.Accent)
 				if allUnavailable {
@@ -1330,7 +1320,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 					internalui.AnimateSurfaceColors(rowBtn, style.Transparent, style.Transparent, false)
 					rowBtn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
 				}
-				internalui.Probe(rowBtn, route.id)
 				rowBtn.Children(func() {
 					renderSignalBars(bars, barCol, uPal.SignalBarOff)
 					ui.Text(route.label).
@@ -1376,7 +1365,6 @@ func (m *Manager) renderUpdaterSourcePopover(
 							Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
 								theme.WeightTitle)), style.TextColor(uPal.BadgeDangerFG), style.SingleLine(true))
 					})
-					internalui.Probe(fbBtn, "updater-popover-feedback")
 					fbBtn.OnClick(func() {
 						st.Open = false
 						m.openUpdaterDiagnosticsFeedback(snap, showEn)

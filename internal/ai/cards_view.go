@@ -55,7 +55,7 @@ func (c *Controller) renderPluginCard(pal theme.Palette, m chatMetrics, convID u
 	}
 
 	cardID := fmt.Sprintf("plugin-card-%d-%d-%s", convID, msgIdx, pluginID)
-	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), s.Overflow(s.Clip), probeSafeTransition(bui.CascadeItemTransition(msgIdx, false))}
+	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), s.Overflow(s.Clip), bui.CascadeItemTransition(msgIdx, false)}
 	if !theme.GlassShellEnabled() {
 		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusLG), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	}
@@ -63,7 +63,6 @@ func (c *Controller) renderPluginCard(pal theme.Palette, m chatMetrics, convID u
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
 	}
-	bui.Probe(card, "ai-plugin-card")
 
 	card.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
@@ -96,7 +95,7 @@ func (c *Controller) renderPluginCard(pal theme.Palette, m chatMetrics, convID u
 
 func (c *Controller) renderPlanCard(pal theme.Palette, m chatMetrics, convID uint64, msgIdx int, plan *model.BatchPlan) {
 	cardID := fmt.Sprintf("plan-op-%d-0", msgIdx)
-	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), s.Overflow(s.Clip), probeSafeTransition(bui.CascadeItemTransition(msgIdx, false))}
+	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), s.Overflow(s.Clip), bui.CascadeItemTransition(msgIdx, false)}
 	if !theme.GlassShellEnabled() {
 		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusLG), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	}
@@ -104,7 +103,6 @@ func (c *Controller) renderPlanCard(pal theme.Palette, m chatMetrics, convID uin
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
 	}
-	bui.Probe(card, "ai-plan-card")
 
 	pending := plan.Status == "pending"
 	title := plan.Summary
@@ -141,7 +139,6 @@ func (c *Controller) renderPlanCard(pal theme.Palette, m chatMetrics, convID uin
 			s.Pressed(s.Background(ais.SelectedBG)),
 		).Label(title)
 		bui.AnimateSurfaceColors(topBtn, s.Transparent, s.Transparent, false)
-		bui.Probe(topBtn, cardID)
 		topBtn.Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
 				ui.Text(title).Style(s.FontSize(m.font), s.FontWeight(s.Weight(theme.WeightTitle)), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
@@ -221,10 +218,9 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 	c.mu.Unlock()
 
 	if qcard.Submitted {
-		done := ui.Row().Key("ai-q-done-" + qKey).Style(s.Width(s.Fill)).Children(func() {
+		ui.Row().Key("ai-q-done-" + qKey).Style(s.Width(s.Fill)).Children(func() {
 			ui.Text(theme.Tr("已提交选择", "Response submitted")).Style(s.FontSize(theme.FontBody), s.TextColor(pal.TextSecondary), s.Width(s.Fill), s.MinWidth(0))
 		})
-		bui.Probe(done, "ai-question-card-done")
 		return
 	}
 
@@ -243,7 +239,7 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 	total := len(qcard.Questions)
 	last := qi+1 >= total
 
-	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), probeSafeTransition(bui.CascadeItemTransition(0, false))}
+	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), bui.CascadeItemTransition(0, false)}
 	if !theme.GlassShellEnabled() {
 		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusLG), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	}
@@ -251,7 +247,6 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
 	}
-	bui.Probe(card, "ai-question-card")
 
 	card.Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Align(s.Start)).Children(func() {
@@ -293,7 +288,6 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 				row := ui.ButtonBase().Key(optID+"-"+qKey).Style(rowAttrs...).Label(opt.Label)
 				bui.AnimateSurfaceColors(row, bg, bd, true)
 				bui.TactileCard(row, false, false, on, false)
-				bui.Probe(row, optID)
 				row.Children(func() {
 					indRad := theme.RadiusPill
 					if q.MultiSelect {
@@ -356,7 +350,6 @@ func (c *Controller) renderQuestionCard(pal theme.Palette, m chatMetrics, convID
 				},
 			})
 			frame.Style(s.Width(s.Fill), s.Radius(theme.RadiusMD))
-			bui.Probe(frame, "ai-question-custom")
 		})
 
 		hasAnswer := len(pickedMap) > 0 || strings.TrimSpace(customVal) != ""
@@ -454,7 +447,7 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 	submitted := st.submitted
 	c.mu.Unlock()
 
-	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), probeSafeTransition(bui.CascadeItemTransition(0, false))}
+	cardAttrs := []s.Attr{s.Width(s.Fill), s.Padding(theme.Space12), s.Gap(theme.Space8), bui.CascadeItemTransition(0, false)}
 	if !theme.GlassShellEnabled() {
 		cardAttrs = append(cardAttrs, s.Radius(theme.RadiusLG), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	}
@@ -462,7 +455,6 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 	if theme.GlassShellEnabled() {
 		bui.GroupCardSurface(card)
 	}
-	bui.Probe(card, "ai-approval-card")
 
 	card.Children(func() {
 		ui.Text(cardModel.ToolName).Style(s.FontSize(m.font), s.FontWeight(s.Weight(theme.WeightTitle)), s.TextColor(pal.Text), s.Width(s.Fill), s.MinWidth(0))
@@ -490,9 +482,7 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 			row := ui.ButtonBase().Key(id+"-"+aKey).Style(rowAttrs...).Label(label)
 			bui.AnimateSurfaceColors(row, bg, bd, true)
 			bui.TactileCard(row, false, false, selected, submitted)
-			bui.Probe(row, id)
 			if selected {
-				bui.Probe(row, "ai-approval-selected-"+string(dec))
 			}
 			row.Children(func() {
 				dotAttrs := []s.Attr{s.Width(16), s.Height(16), s.NoShrink(true), s.Radius(theme.RadiusPill), s.BorderWidth(1), s.BorderColor(pal.BtnBorder), s.Align(s.Center), s.Justify(s.Center)}
@@ -553,7 +543,6 @@ func (c *Controller) renderApprovalCard(pal theme.Palette, m chatMetrics, convID
 				contBtn = bui.ActionButton("ai-approval-continue", theme.Tr("继续", "Continue"), &contIc, bui.ButtonPrimary, !enabled)
 			}
 			if !enabled {
-				bui.Probe(contBtn, "ai-approval-continue-disabled")
 			}
 			if enabled {
 				contBtn.OnClick(func() {

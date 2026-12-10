@@ -2,7 +2,6 @@ package ui
 
 import (
 	"math"
-	"testing"
 	"time"
 
 	"block/internal/theme"
@@ -165,7 +164,7 @@ func ToastAmbientFX(opts ToastFXOptions) ui.Element {
 
 		prefs := p.Preferences()
 		opaque := theme.GlassUsesOpaqueSurface(prefs)
-		staticMode := prefs.ReduceMotion || testing.Testing()
+		staticMode := prefs.ReduceMotion
 
 		var simTime float64
 		var hoverEnv float32
@@ -589,7 +588,7 @@ func AttachToastCountdownRing(btn ui.Element, opts ToastCountdownOptions) {
 			p.StrokePath(&arc, strokeW, opts.ToneCol.Alpha(arcAlpha))
 		}
 
-		if !opts.Hovered && !opts.StartedAt.IsZero() && !p.Preferences().ReduceMotion && !testing.Testing() && frac > 0 {
+		if !opts.Hovered && !opts.StartedAt.IsZero() && !p.Preferences().ReduceMotion && frac > 0 {
 			p.AnimationFrameRate(toastFXFPS)
 		}
 	})

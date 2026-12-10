@@ -159,7 +159,6 @@ func SettingsTextAction(id, label string, leading *icons.Icon) ui.Element {
 			s.Pressed(s.Background(pal.Selected)),
 		)
 	}
-	Probe(btn, id)
 	btn.Children(func() {
 		if leading != nil {
 			icons.Draw(*leading, theme.IconMicro, pal.DuoIconColors(fg))

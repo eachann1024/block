@@ -1,7 +1,6 @@
 package editor
 
 import (
-	"fmt"
 	"math"
 
 	"block/internal/icons"
@@ -391,19 +390,13 @@ func drawListGuides(id model.BlockID, ctx listCtx, leftGutter, zoom, selfStemTop
 		x := listGuideX(leftGutter, zoom, anc)
 		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Background(pal.ListGuide) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		g := ui.Box().Key(listGuideUIKey{id: id, idx: i}).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
-		if appUi.IsProbeEnabled() {
-			appUi.Probe(g, fmt.Sprintf("list-guide-%d-%d", id, i))
-		}
+		ui.Box().Key(listGuideUIKey{id: id, idx: i}).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
 	}
 	if showSelfStem && ctx.HasSelfGuide {
 		x := listGuideX(leftGutter, zoom, ctx.SelfGuide)
 		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Background(pal.ListGuide) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		g := ui.Box().Key(listSelfGuideUIKey{id: id}).Style(style.Position(style.Absolute), style.Top(selfStemTop), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
-		if appUi.IsProbeEnabled() {
-			appUi.Probe(g, fmt.Sprintf("list-stem-%d", id))
-		}
+		ui.Box().Key(listSelfGuideUIKey{id: id}).Style(style.Position(style.Absolute), style.Top(selfStemTop), style.Bottom(0), style.Left(x), style.Width(1), style.Background(pal.ListGuide)).IgnoreInput(true)
 	}
 }
 
@@ -429,10 +422,7 @@ func (s *Session) renderListMarker(idx int, b *model.Block, ctx listCtx, size, l
 			default:
 				dotAttrs = append(dotAttrs, style.BorderWidth(max(1, 1.25*z)), style.BorderColor(pal.ListBullet))
 			}
-			dot := ui.Box().Key(b.ID).Style(dotAttrs...)
-			if appUi.IsProbeEnabled() {
-				appUi.Probe(dot, fmt.Sprintf("list-bullet-%d", b.ID))
-			}
+			ui.Box().Key(b.ID).Style(dotAttrs...)
 		})
 	case model.BlockNumbered:
 		col := pal.TextSecondary
@@ -441,11 +431,8 @@ func (s *Session) renderListMarker(idx int, b *model.Block, ctx listCtx, size, l
 		}
 		cell := ui.Row().Key("num-cell").Style(style.Height(lineH), style.Padding(0, 8*z, 0, 0), style.Align(style.Center))
 		cell.Children(func() {
-			txt := ui.Text(formatMenuTitle(max(ctx.Number, 1))).Style(style.Font(resolvedCodeFont()), style.FontSize(size*0.84), style.FontWeight(style.Weight(
+			ui.Text(formatMenuTitle(max(ctx.Number, 1))).Style(style.Font(resolvedCodeFont()), style.FontSize(size*0.84), style.FontWeight(style.Weight(
 				theme.WeightMono)), style.TextColor(col), style.SingleLine(true))
-			if appUi.IsProbeEnabled() {
-				appUi.Probe(txt, fmt.Sprintf("list-number-%d", b.ID))
-			}
 		})
 	case model.BlockTodo:
 		s.renderTodoCheckbox(idx, b.Checked, readOnly, lineH)
@@ -480,10 +467,6 @@ func (s *Session) renderTodoCheckbox(idx int, checked, readOnly bool, lineH floa
 	appUi.AnimateSurfaceColors(cb, bg, bd, true)
 	appUi.TactileButton(cb, false, false, readOnly)
 	cb.Children(func() {
-		if appUi.IsProbeEnabled() {
-			idLayer := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Width(boxSz), style.Height(boxSz)).PassThrough(true)
-			appUi.Probe(idLayer, fmt.Sprintf("todo-checkbox-%d", id))
-		}
 		if checked {
 			mark := ui.Box().Style(style.Align(style.Center), style.Justify(style.Center))
 			mark.Children(func() {
@@ -491,7 +474,6 @@ func (s *Session) renderTodoCheckbox(idx int, checked, readOnly bool, lineH floa
 			})
 		}
 	})
-	appUi.Probe(cb, "todo-checkbox")
 	if !readOnly {
 		cb.OnClick(func() {
 			s.ToggleTodo(idx)

@@ -600,7 +600,6 @@ func (c *Controller) RenderPermissionModal() {
 
 		bodyScroll := bui.Scroll(nil).Key(fmt.Sprintf("plugin-permission-body-%d", prompt.id)).
 			Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.Shrink(1), s.MinHeight(0), s.MaxHeight(bodyMaxH))
-		bui.Probe(bodyScroll, "plugin-permission-body")
 		bodyScroll.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space16, theme.Space20), s.Gap(theme.Space12)).Children(func() {
 				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic

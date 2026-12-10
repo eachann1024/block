@@ -662,7 +662,6 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 						icons.DrawAnimated(icons.ArrowLeft, theme.IconAction, pal.DuoIconColors(backFG), false)
 						ui.Text(theme.Tr("返回", "Back")).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(theme.WeightRegular)), style.TextColor(backFG), style.SingleLine(true))
 					})
-					internalui.Probe(backRow, "settings-sidebar-back")
 					backRow.OnClick(func() {
 						m.CloseSettings()
 					})
@@ -689,7 +688,6 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 							}
 							ui.Text(title).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(weight)), style.TextColor(col), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 						})
-						internalui.Probe(btn, navID)
 						btn.OnClick(func() {
 							if isDrawer && onDismissDrawer != nil {
 								onDismissDrawer()
@@ -813,7 +811,6 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 										})
 									}
 								})
-								internalui.Probe(btn, navID)
 								btn.OnClick(func() {
 									if isDrawer && onDismissDrawer != nil {
 										onDismissDrawer()
@@ -849,7 +846,6 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 					}
 					ui.Text(title).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(weight)), style.TextColor(col), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 				})
-				internalui.Probe(btn, navID)
 				btn.OnClick(func() {
 					if isDrawer && onDismissDrawer != nil {
 						onDismissDrawer()
@@ -882,7 +878,6 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 							internalui.ShortcutKeycap(sbSpec)
 						}
 					})
-					internalui.Probe(dismissBtn, "settings-drawer-dismiss")
 					dismissBtn.OnClick(func() {
 						onDismissDrawer()
 					})
@@ -1002,7 +997,6 @@ func (m *Manager) renderSettingsBody(drawerOpen bool, onDismissDrawer func(), sh
 	root := ui.Column().Key("settings-page").Style(style.Grow(1), style.MinWidth(0), style.Width(style.Fill), style.Height(style.Fill), style.Background(canvasBG)).
 		TabStop(false).FocusRing(false).Ref(&m.settingsFocusHandle)
 	internalui.ApplyUIFontFeatures(root)
-	internalui.Probe(root, "settings-page")
 
 	// Capture keyboard for shortcut recording.
 	root.ObserveInput(func(ev ui.InputEvent) {
@@ -1585,7 +1579,6 @@ func (m *Manager) renderSettingsAboutTab() {
 								}
 							}
 							internalui.TactileButton(verBtn, false, false, false)
-							internalui.Probe(verBtn, "settings-about-version")
 							verBtn.Children(func() {
 								ui.Text(verLabel).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
 									theme.WeightMono)), style.TextColor(verFG), style.MaxWidth(style.Percent(
@@ -1608,7 +1601,6 @@ func (m *Manager) renderSettingsAboutTab() {
 							}
 							badge := ui.Row().Key("settings-about-channel-badge").
 								Style(style.Height(theme.Space20), style.Padding(0, theme.Space8, 0, theme.Space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Background(badgeBG), style.NoShrink(true))
-							internalui.Probe(badge, "settings-about-channel-badge")
 							badge.Children(func() {
 								ui.Text(badgeLabel).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
 									theme.WeightControl)), style.TextColor(badgeFG), style.SingleLine(true))
@@ -1634,7 +1626,6 @@ func (m *Manager) renderSettingsAboutTab() {
 							ui.Text(btnLabel).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
 								theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 						})
-						internalui.Probe(btn, "settings-open-updater")
 						btn.OnClick(func() {
 							m.OpenUpdater()
 						})
@@ -1712,7 +1703,6 @@ func (m *Manager) renderSettingsAboutTab() {
 					hintAttrs = append(hintAttrs, style.Radius(theme.RadiusLG), style.Background(pal.Shell))
 				}
 				hintRow := ui.Row().Key("settings-update-channel-hint").Style(hintAttrs...)
-				internalui.Probe(hintRow, "settings-update-channel-hint")
 				hintRow.Children(func() {
 					ui.Text(hintText).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0))
 					if showStayNightly {
@@ -1949,7 +1939,6 @@ func (m *Manager) fontPickerTrigger(id, role, label string, isDefault bool) {
 			m.requestRedraw()
 		}
 		m.fontTriggerRects[role] = r
-		internalui.RecordBounds(id, r)
 	})
 	btn.Children(func() {
 		if isDefault {
@@ -2370,7 +2359,6 @@ func (m *Manager) renderFontPickerOverlay() {
 		internalui.FloatingSurface(panel, internalui.FloatingMenu)
 		internalui.ApplyUIFontFeatures(panel)
 		internalui.ObserveMenuPointer(panel, &m.fontCursor)
-		internalui.Probe(panel, "font-picker-menu")
 
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
@@ -2394,7 +2382,6 @@ func (m *Manager) renderFontPickerOverlay() {
 					AutoFocus()
 				m.fontSearchHandle = in
 				internalui.InputEditMenu(in.Element)
-				internalui.Probe(in.Element, "font-picker-search")
 				in.OnChange(func() {
 					m.fontQuery = fontQuerySig.Peek()
 					m.fontCursor = 0
@@ -2523,8 +2510,6 @@ func (m *Manager) renderSettingsFoldersTab() {
 		internalui.SettingsGroup(theme.Tr("侧栏", "Sidebar"), nil, func() {
 			showRow := internalui.SettingsRowFrame(ui.Row().Key("folder-row-non-md")).Style(style.Justify(style.SpaceBetween))
 			showRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				internalui.RecordBounds("folder-hide-non-md", r)
-				internalui.RecordBounds("settings-hide-non-md", r)
 			})
 			showRow.Children(func() {
 				ui.Text(theme.Tr("显示非 Markdown 文件", "Show Non-Markdown Files")).
@@ -2540,8 +2525,6 @@ func (m *Manager) renderSettingsFoldersTab() {
 
 			hiddenFilesRow := internalui.SettingsRowFrame(ui.Row().Key("folder-row-hidden-files")).Style(style.Justify(style.SpaceBetween))
 			hiddenFilesRow.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				internalui.RecordBounds("folder-show-hidden-files", r)
-				internalui.RecordBounds("settings-show-hidden-files", r)
 			})
 			hiddenFilesRow.Children(func() {
 				ui.Text(theme.Tr("显示隐藏文件和文件夹", "Show Hidden Files and Folders")).
@@ -2636,7 +2619,6 @@ func (m *Manager) renderSettingsFoldersTab() {
 
 		// Global search exclusions grid.
 		ignoreWrap := ui.Column().Key("settings-ignore-search").Style(style.Width(style.Fill), style.MinWidth(0))
-		internalui.Probe(ignoreWrap, "settings-ignore-search")
 		ignoreWrap.Children(func() {
 			internalui.SettingsSectionTitle(theme.Tr("不参与搜索的文件夹", "Excluded Folders"), nil)
 			ignoreCol := ui.Column().Key("settings-ignore-search-card").Style(style.Width(style.Fill), style.MinWidth(0))
@@ -2834,7 +2816,6 @@ func (m *Manager) renderSearchIgnoreMenu(st model.AppState, notebooks []string, 
 		backdrop := ui.Box().Key("settings-ignore-search-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
 		panel := internalui.MenuSurface(internalui.Scroll(ensureScrollState(&state.Scroll)).Key("settings-ignore-search-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH)))
 		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.Probe(panel, "settings-ignore-search-picker-menu")
 		panel.Children(func() {
 			if dir != "" {
 				ui.Row().Key("settings-ignore-search-head").Style(style.Width(style.Fill), style.Height(theme.MenuItemHeight), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
@@ -2861,7 +2842,6 @@ func (m *Manager) renderSearchIgnoreMenu(st model.AppState, notebooks []string, 
 						return
 					}
 					exBtn := ui.ButtonBase().Key("settings-ignore-search-exclude-current").Style(style.Height(theme.MenuItemHeight), style.Padding(0, theme.Space10, 0, theme.Space10), style.Align(style.Center), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer), style.NoShrink(true), style.Hover(style.Background(pal.MenuHover))).Label(theme.Tr("排除此文件夹", "Exclude This Folder"))
-					internalui.Probe(exBtn, "settings-ignore-search-exclude-current")
 					exBtn.Children(func() {
 						ui.Text(theme.Tr("排除", "Exclude")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 					})
@@ -3256,7 +3236,6 @@ func (m *Manager) renderShortcutConflictNotice() {
 	}
 	pal := theme.Ocean()
 	noticeRow := ui.Row().Key("settings-shortcut-conflict-notice").Style(style.Width(style.Fill), style.Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12), style.Margin(0, 0, theme.Space8, 0), style.Radius(theme.RadiusMD), style.Background(pal.WarningSurface))
-	internalui.Probe(noticeRow, "settings-shortcut-conflict-notice")
 	noticeRow.Children(func() {
 		ui.Text(m.shortcutConflictNotice).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Warning))
 	})
@@ -3318,7 +3297,6 @@ func (m *Manager) shortcutRecorderTray(id, kind, spec string) {
 			})
 		}
 	})
-	internalui.Probe(btn, id)
 	btn.OnClick(func() {
 		if recording {
 			m.recordingShortcut = ""

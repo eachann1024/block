@@ -108,8 +108,7 @@ func (m *Manager) renderAboutModal() {
 			})
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space4), mygostyle.Align(mygostyle.Center)).Children(func() {
 				logo := aboutLogo()
-				emblem := ui.Image(func() ui.ImageSource { return logo }).Key("about-emblem").Style(mygostyle.Width(76), mygostyle.Height(76), mygostyle.Margin(0, 0, theme.Space4, 0))
-				internalui.Probe(emblem, "about-emblem")
+				ui.Image(func() ui.ImageSource { return logo }).Key("about-emblem").Style(mygostyle.Width(76), mygostyle.Height(76), mygostyle.Margin(0, 0, theme.Space4, 0))
 				ui.Text("Block").Style(mygostyle.FontSize(theme.FontPage), mygostyle.FixedLineHeight(theme.LinePage), mygostyle.FontWeight(mygostyle.Weight(theme.WeightTitle)), mygostyle.TextColor(pal.Text))
 
 				ver := updater.CurrentVersion()
@@ -133,7 +132,6 @@ func (m *Manager) renderAboutModal() {
 					}
 				}
 				internalui.TactileButton(verBtn, false, false, false)
-				internalui.Probe(verBtn, "about-version")
 				verBtn.Children(func() {
 					ui.Text(verLabel).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(verFG), mygostyle.MaxWidth(mygostyle.Percent(
 						100)), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
@@ -439,7 +437,6 @@ func (m *Manager) renderHistoryModal() {
 							}
 						})
 					})
-					internalui.Probe(row, rowID)
 					row.OnClick(func() {
 						m.selectHistorySnapshot(s.ID)
 						m.requestRedraw()

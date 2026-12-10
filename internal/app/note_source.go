@@ -290,11 +290,9 @@ func (w *Workspace) renderNoteSource(sess *editor.Session) {
 	right, bottom := w.noteSource.scrollbars.Prepare(st, findOpen)
 	w.noteSource.tabArrows.Prepare(st)
 	outer := ui.Column().Key("note-source:"+tab).Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pal.Paper), s.Padding(0, right, bottom, 0))
-	blockui.Probe(outer, "note-source")
 	var ed ui.Element
 	outer.Children(func() {
 		edWrap := ui.Box().Key("note-source-editor-wrap:"+tab).Style(s.Width(s.Fill), s.Height(s.Fill))
-		blockui.Probe(edWrap, "note-source-editor")
 		edWrap.Children(func() {
 			blockui.WithMenuScale(z, func() {
 				blockui.MenuThemed().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {

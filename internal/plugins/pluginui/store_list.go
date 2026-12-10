@@ -135,7 +135,6 @@ func renderStoreRow(
 		})
 		renderStoreCardAction(ctrl, card, busy, hasSettings, installingID, onSelectTab)
 	})
-	bui.Probe(row, id)
 	row.OnClick(func() {
 		ctrl.closeStoreMenus()
 		ctrl.openStoreReadme(entry, card.installed)

@@ -204,7 +204,6 @@ func (s *Session) renderFindBar() {
 			}
 			bar := ui.Column().Key("find-bar").Style(barAttrs...)
 			appUi.FloatingSurface(bar, appUi.FloatingFindBar)
-			appUi.Probe(bar, "find-bar")
 			s.recordOverlayPanel("find-bar", bar)
 
 			bar.Children(func() {
@@ -251,7 +250,6 @@ func (s *Session) renderFindBar() {
 					in.Key("find-input").Style(inAttrs...).Label("find-input")
 					s.findInputHandle = in.Element
 					appUi.InputEditMenu(in.Element)
-					appUi.Probe(in.Element, "find-input")
 					in.OnChange(func() {
 						s.findQuery = querySig.Peek()
 						s.SetFindQuery(s.findQuery)
@@ -401,7 +399,6 @@ func (s *Session) renderFindReplaceRow(inputW float32) {
 		in.Key("find-replace-input").Style(inAttrs...).Label("find-replace-input")
 		s.findReplaceHandle = in.Element
 		appUi.InputEditMenu(in.Element)
-		appUi.Probe(in.Element, "find-replace-input")
 		in.OnChange(func() {
 			s.findReplace = repSig.Peek()
 			appUi.Invalidate()
@@ -458,7 +455,6 @@ func (s *Session) renderFindReplaceRow(inputW float32) {
 			ID: "find-replace-one", Label: theme.Tr("替换", "Replace"), Style: appUi.ButtonGhost,
 			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
-		appUi.Probe(one, "find-replace-one")
 		if !none {
 			one.OnClick(func() {
 				s.ReplaceCurrentFind()
@@ -469,7 +465,6 @@ func (s *Session) renderFindReplaceRow(inputW float32) {
 			ID: "find-replace-all", Label: theme.Tr("全部替换", "Replace all"), Style: appUi.ButtonGhost,
 			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
-		appUi.Probe(all, "find-replace-all")
 		if !none {
 			all.OnClick(func() {
 				s.ReplaceAllFind()
@@ -946,7 +941,6 @@ func (s *Session) renderSelectionToolbar() {
 					s.overlayPanelRects = make(map[string]ui.Rect)
 				}
 				s.overlayPanelRects["selection-toolbar"] = r
-				appUi.RecordBounds("selection-toolbar", r)
 			})
 
 			s.clearToolbarBtnRects()
@@ -977,7 +971,6 @@ func (s *Session) renderSelectionToolbar() {
 						aiBtn.Children(func() {
 							icons.DrawAnimated(icons.Sparkles, iconAction, pal.DuoIconColors(pal.Accent), false)
 						})
-						appUi.Probe(aiBtn, "tb-ai")
 						s.recordOverlayBtn("tb-ai", aiBtn)
 						aiBtn.OnClick(func() {
 							s.runToolbarItem(tbAIRewrite, false)
@@ -1015,7 +1008,6 @@ func (s *Session) renderSelectionToolbar() {
 							icons.DrawAnimated(it.Icon, iconAction, ic, active)
 							icons.DrawAnimated(icons.TbChevron, iconMicro, pal.HoverIconColors(false), active)
 						})
-						appUi.Probe(btn, it.ID)
 						s.recordOverlayBtn(it.ID, btn)
 						if it.ID == "tb-comment" {
 							btn.OnPointer(func(ev ui.PointerEvent) {
@@ -1152,7 +1144,6 @@ func (s *Session) renderToolbarMoreMenu(vp ui.Rect, winW, winH float32, overflow
 
 	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("toolbar-more-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 	appUi.NavigateMenu(panel, specs, &s.toolbarMoreIndex)
-	appUi.Probe(panel, "toolbar-more-menu")
 	s.recordOverlayPanel("toolbar-more-menu", panel)
 
 	panel.Children(func() {
@@ -1269,7 +1260,6 @@ func (s *Session) renderPalettePanel(vp ui.Rect, winW, winH float32) {
 			}
 		})
 	}
-	appUi.Probe(panel, "palette-panel")
 	s.recordOverlayPanel("palette-panel", panel)
 
 	panel.Children(func() {
@@ -1317,7 +1307,6 @@ func (s *Session) renderPalettePanel(vp ui.Rect, winW, winH float32) {
 							icons.DrawAnimated(icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), highlighted)
 						}
 					})
-					appUi.Probe(row, "fg-sw-"+name)
 					row.OnClick(func() {
 						s.ApplyColorOnSelection(&name, nil)
 						s.toolbarPop = ""
@@ -1366,7 +1355,6 @@ func (s *Session) renderPalettePanel(vp ui.Rect, winW, winH float32) {
 							icons.DrawAnimated(icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), highlighted)
 						}
 					})
-					appUi.Probe(row, "bg-sw-"+bgName)
 					row.OnClick(func() {
 						bg := bgName
 						s.ApplyColorOnSelection(nil, &bg)
@@ -1408,7 +1396,6 @@ func (s *Session) renderLinkCardPopover(vp ui.Rect, winW, winH float32) {
 		),
 		pl,
 	)
-	appUi.Probe(card, "format-link-card")
 	s.recordOverlayPanel("format-link-card", card)
 
 	card.Children(func() {
@@ -1524,7 +1511,6 @@ func (s *Session) renderReactionPicker(vp ui.Rect, winW, winH float32) {
 	if rows > 1 {
 		bar.Style(style.Width(w), style.Wrap(true))
 	}
-	appUi.Probe(bar, "annotate-reactions")
 	s.recordOverlayPanel("annotate-reactions", bar)
 
 	btnRadius := appUi.MenuPx(theme.RadiusMD)
@@ -1549,7 +1535,6 @@ func (s *Session) renderReactionPicker(vp ui.Rect, winW, winH float32) {
 			btn.Children(func() {
 				ui.Text(emoji).Style(style.FontSize(emojiSize))
 			})
-			appUi.Probe(btn, id)
 			btn.OnClick(func() {
 				s.AddReaction(emoji)
 				s.toolbarPop = ""
@@ -1622,7 +1607,6 @@ func (s *Session) renderCommentComposer(vp ui.Rect, winW, winH float32) {
 	// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	card := appUi.ApplyPlacementMotion(appUi.MenuShellSurface(ui.Row().Key("annotate-composer").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(w), style.Padding(space4, space6, space4, space10), style.Gap(space6), style.Align(style.End))), pl)
-	appUi.Probe(card, "annotate-composer")
 	s.recordOverlayPanel("annotate-composer", card)
 
 	card.Children(func() {
@@ -1696,7 +1680,6 @@ func (s *Session) renderCommentComposer(vp ui.Rect, winW, winH float32) {
 		btn.Children(func() {
 			icons.DrawAnimated(icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), false)
 		})
-		appUi.Probe(btn, "annotate-submit")
 		btn.OnClick(func() {
 			submit()
 		})
@@ -1834,7 +1817,6 @@ func (s *Session) renderCalloutMenuOverlay() {
 				appUi.Invalidate()
 			}
 		})
-		appUi.Probe(shell, "callout-kind-menu")
 		s.recordOverlayPanel("callout-kind-menu", shell)
 
 		shell.Children(func() {
@@ -1873,7 +1855,6 @@ func (s *Session) renderCalloutMenuOverlay() {
 							ui.Text(calloutLabel(kind)).Style(style.FontSize(fontBody), style.FontWeight(style.Weight(boolToWeight(checked))), style.TextColor(pal.Text), style.Grow(1), style.SingleLine(true))
 							ui.Text(string(kind)).Style(style.Font("monospace"), style.FontSize(fontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 						})
-						appUi.Probe(row, fmt.Sprintf("callout-opt-%d", ix))
 						row.OnClick(func() {
 							s.setCalloutKind(b.ID, &kind)
 							appUi.Invalidate()
@@ -2000,7 +1981,6 @@ func (s *Session) renderBlockMenuOverlay() {
 				appUi.Invalidate()
 			}
 		})
-		appUi.Probe(shell, "block-menu")
 		s.recordOverlayPanel("block-menu", shell)
 
 		shell.Children(func() {
@@ -2172,7 +2152,6 @@ func (s *Session) renderCodeLangMenuOverlay() {
 			Focusable().FocusRing(false).AutoFocus()
 		cur := &s.codeLangCursor
 		appUi.NavigateMenu(shell, specs, cur)
-		appUi.Probe(shell, "code-lang-menu")
 		s.recordOverlayPanel("code-lang-menu", shell)
 		shell.Children(func() {
 			appUi.Scroll(s.codeLangScrollState()).Key("code-lang-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).
@@ -2315,7 +2294,6 @@ func (s *Session) renderReactionPill(id string, ann *model.Annotation, emoji str
 		ui.Text(emoji).Style(style.FontSize(theme.FontBody))
 		ui.Text("1").Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(rc.FG))
 	})
-	appUi.Probe(pill, id)
 	pill.OnClick(func() {
 		s.reactionPickerAnnotID = ""
 		s.toggleReactionByID(ann.ID, emoji)
@@ -2410,7 +2388,6 @@ func (s *Session) renderAnnotationItemBody(ann *model.Annotation, maxW float32) 
 		card.Style(style.Radius(theme.RadiusLG))
 		appUi.AnimateSurfaceColors(card, pal.Menu, borderCol, true)
 	}
-	appUi.Probe(card, "annotation-card-"+ann.ID)
 	card.Children(func() {
 		switch {
 		case editing:
@@ -2905,7 +2882,6 @@ func (s *Session) renderAnnotationFollowup(ann *model.Annotation, hasMultipleTur
 			})
 			appUi.AutoHideScrollbars(in.Element)
 			appUi.InputEditMenu(in.Element)
-			appUi.Probe(in.Element, "ann-followup-"+id)
 			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 				if in.Composing() {
 					return false
@@ -2946,7 +2922,6 @@ func (s *Session) renderAnnotationFollowup(ann *model.Annotation, hasMultipleTur
 			sendBtn.Children(func() {
 				icons.Draw(icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
 			})
-			appUi.Probe(sendBtn, "ann-followup-send-"+id)
 			sendBtn.OnClick(func() {
 				if hasDraft && s.SendAnnotationFollowup(id, *draft) {
 					delete(s.followupDrafts, id)
@@ -3173,7 +3148,6 @@ func (s *Session) renderAnnotationRail() {
 		// TODO(mygo 1.0): .Width(frame.railWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		// TODO(mygo 1.0): .Height(railHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		rail := ui.Box().Key("annotation-rail").Style(style.Position(style.Absolute), style.Left(frame.railLeft), style.Top(railTop), style.Width(frame.railWidth), style.Height(railHeight), style.Overflow(style.Clip)).PassThrough(true)
-		appUi.Probe(rail, "annotation-rail")
 		rail.Children(func() {
 			bottom := float32(-math.MaxFloat32)
 			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
@@ -3320,7 +3294,6 @@ func (s *Session) renderAnnotationReactionPicker() {
 		if rows > 1 {
 			picker.Style(style.Width(w), style.Wrap(true))
 		}
-		appUi.Probe(picker, "foot-reaction-picker")
 		s.recordOverlayPanel("foot-reaction-picker", picker)
 		picker.Children(func() {
 			for eIdx, emoji := range reactionEmojis {
@@ -3351,7 +3324,6 @@ func (s *Session) renderAnnotationReactionPicker() {
 				btn.Children(func() {
 					ui.Text(emoji).Style(style.FontSize(emojiSize))
 				})
-				appUi.Probe(btn, btnID)
 				btn.OnClick(func() {
 					s.reactionPickerAnnotID = ""
 					s.toggleReactionByID(targetAnn.ID, emoji)

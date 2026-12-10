@@ -734,7 +734,6 @@ func RenderSidebar(p SidebarProps) {
 	if p.FloatingCard && !glassShell {
 		root.Style(style.Background(pal.Sidebar))
 	}
-	blockui.Probe(root, "sidebar")
 	root.Children(func() {
 		col := ui.Column().Key("sidebar-body").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill))
 		if glassShell && !p.FloatingCard {
@@ -840,7 +839,6 @@ func RenderSidebar(p SidebarProps) {
 					}
 					treeState := p.State.getTreeScroll()
 					treeScroll := blockui.Scroll(treeState).Key("file-tree-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, treePadX, theme.Space8, treePadX))
-					blockui.Probe(treeScroll, "file-tree-root")
 					scrollBounds := treeScroll.Bounds()
 					scrollH = scrollBounds.H
 					blockui.ScrollEdgeFade(treeScroll, treeState, scrollBounds.H)
@@ -869,7 +867,7 @@ func RenderSidebar(p SidebarProps) {
 						anyDragOver := false
 						suppressHover := blockui.IsScrollingForHover(treeScroll)
 						rowGap := theme.TreeRowPitch - theme.HeightControl
-						canVirtTree := len(rows) > 100 && !blockui.IsProbeEnabled()
+						canVirtTree := len(rows) > 100
 						firstIdx, lastIdx := 0, len(rows)
 						if canVirtTree {
 							vpH := scrollBounds.H
@@ -1077,7 +1075,6 @@ func RenderSidebar(p SidebarProps) {
 							iconBtn.Children(func() {
 								drawFooterNBIcon(true, nbPickerTarget)
 							})
-							blockui.Probe(iconBtn, "notebook-switcher-icon")
 							nbIconRect = iconBtn.Bounds()
 							iconBtn.OnClick(func() {
 								if nbPickerTarget {
@@ -1116,7 +1113,6 @@ func RenderSidebar(p SidebarProps) {
 						icons.DrawAnimated(icons.ChevronUp, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), p.State.SwitcherOpen)
 					})
 				})
-				blockui.Probe(sw, "notebook-switcher")
 				sw.Draw(func(_ *ui.Painter, r ui.Rect) {
 					if r.W > 0 {
 						p.State.SwitcherBounds = r
@@ -1156,7 +1152,6 @@ func RenderSidebar(p SidebarProps) {
 					sortBtn.Children(func() {
 						icons.DrawAnimated(icons.SortFilter, theme.IconChrome, pal.DuoIconColors(pal.Text), p.State.SortFilterOpen)
 					})
-					blockui.Probe(sortBtn, "sidebar-sort-filter")
 					sortBtn.Draw(func(_ *ui.Painter, r ui.Rect) {
 						if r.W > 0 {
 							p.State.SortFilterBounds = r
@@ -1186,7 +1181,6 @@ func RenderSidebar(p SidebarProps) {
 					setBtn.Children(func() {
 						icons.DrawAnimated(icons.Sliders, theme.IconChrome, pal.DuoIconColors(pal.Text), p.SettingsOpen)
 					})
-					blockui.Probe(setBtn, "settings-button")
 					if p.OnOpenSettings != nil {
 						setBtn.OnClick(func() { p.OnOpenSettings() })
 					}
@@ -1343,7 +1337,6 @@ func renderSidebarHeaderBar(p SidebarProps) {
 			icons.DrawAnimated(icons.FindSearch, theme.IconChrome, sIcon, p.SearchOpen)
 			ui.Text(searchLabel).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(sFG), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 		})
-		blockui.Probe(searchBtn, "search-button")
 		if p.OnOpenSearch != nil {
 			searchBtn.OnClick(func() { p.OnOpenSearch() })
 		}
@@ -1750,7 +1743,6 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 				p.State.RenameFocus = false
 			}
 			blockui.InputEditMenu(inp.Element)
-			blockui.Probe(inp.Element, "tree-rename-input")
 			inp.OnSubmit(func() {
 				finish()
 			})
@@ -2113,7 +2105,6 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 			iconBtn.Children(func() {
 				drawLeadingIcon(litRow || menuTarget || iconPickerTarget, iconPickerTarget)
 			})
-			blockui.Probe(iconBtn, "tree-icon:"+entry.Path)
 			iconRect = iconBtn.Bounds()
 			iconBtn.OnClick(func() {
 				p.State.KeyboardNav = false
@@ -2166,11 +2157,8 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 			p.State.IconPickerRowBounds = rb
 		}
 	}
-	if showCursor || isDropReorder || blockui.IsProbeEnabled() {
+	if showCursor || isDropReorder {
 		btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
-			if blockui.IsProbeEnabled() {
-				blockui.RecordBounds(rowKey, rect)
-			}
 			if showCursor && !isDropInto && !isDropReorder {
 				pt.Border(rect, pal.Accent, 1.5, rowRadius)
 			}
@@ -2344,7 +2332,6 @@ func renderSidebarPopups(p SidebarProps) {
 
 			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("sidebar-sort-filter-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 			blockui.NavigateMenu(card, items, &p.State.MenuCursor)
-			blockui.Probe(card, "sidebar-sort-filter-menu")
 			card.Children(func() {
 				for i, it := range items {
 					blockui.MenuRow(it, i == p.State.MenuCursor)
@@ -2424,7 +2411,6 @@ func renderSidebarPopups(p SidebarProps) {
 			if !p.State.IconPickerOpen {
 				blockui.NavigateMenu(card, choices, &p.State.MenuCursor)
 			}
-			blockui.Probe(card, "notebook-switcher-pop")
 			card.Children(func() {
 				if p.State.ConfirmForgetNotebook != "" {
 					stillValid := false
@@ -2606,7 +2592,6 @@ func renderSidebarPopups(p SidebarProps) {
 										iconBtn.Children(func() {
 											drawNBRowIcon(checked || rowHover || kbActive || rowPickerTarget, rowPickerTarget)
 										})
-										blockui.Probe(iconBtn, "nb-switcher-icon:"+nb)
 										rowIconRect = iconBtn.Bounds()
 										iconBtn.OnClick(func() {
 											if rowPickerTarget {
@@ -2641,7 +2626,6 @@ func renderSidebarPopups(p SidebarProps) {
 										p.State.IconPickerRowBounds = rb
 									}
 								}
-								blockui.Probe(sel, "nb-select:"+nb)
 								if missing {
 									sel.Tooltip(nb)
 								}
@@ -3044,7 +3028,6 @@ func renderSidebarPopups(p SidebarProps) {
 			if !p.State.MoveSubmenuOpen {
 				blockui.NavigateMenu(mainCard, items, &p.State.MenuCursor)
 			}
-			blockui.Probe(mainCard, "tree-menu-pop")
 			mainCard.Children(func() {
 				blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {

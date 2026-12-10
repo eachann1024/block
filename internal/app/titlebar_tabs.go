@@ -516,7 +516,6 @@ func renderTabStrip(p TitlebarProps, centerW, availW float32, viewportResized bo
 		}
 		p.MenuState.tabStripRect = strip.Bounds()
 	}
-	blockui.Probe(strip, "titlebar-tab-strip")
 	strip.Children(func() {
 		if len(p.Tabs) == 1 {
 			if showGhost && p.MenuState.GhostIndex <= 0 {
@@ -603,7 +602,6 @@ func renderTitlebarNotebookIcon(p TitlebarProps, nbTitle string, rowEl ui.Elemen
 	iconBtn.Children(func() {
 		drawGlyph(true, active)
 	})
-	blockui.Probe(iconBtn, "titlebar-nb-icon")
 	iconRect := iconBtn.Bounds()
 	rowRect := rowEl.Bounds()
 	if active && p.OnUpdateNotebookIconBounds != nil && iconRect.W > 0 {
@@ -651,7 +649,6 @@ func renderExtPathButton(p TitlebarProps, path string) {
 	btn.Children(func() {
 		icons.DrawAnimated(icons.FolderReveal, theme.IconInline, pal.DuoIconColors(fg), open)
 	})
-	blockui.Probe(btn, "tab-ext-path")
 	btn.Draw(func(_ *ui.Painter, r ui.Rect) {
 		if open && p.MenuState != nil && r.W > 0 {
 			p.MenuState.ExtPathMenuAnchor = r
@@ -739,12 +736,6 @@ func renderSingleTab(p TitlebarProps, path string, centerW, availW float32) {
 		if p.OnFocusNoteTitle != nil {
 			pill.OnWindowDoubleClick(func() { p.OnFocusNoteTitle() })
 		}
-		if blockui.IsProbeEnabled() {
-			pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-				blockui.RecordBounds("tab-0", r)
-				blockui.RecordBounds("tab:"+path, r)
-			})
-		}
 		return
 	}
 
@@ -758,7 +749,6 @@ func renderSingleTab(p TitlebarProps, path string, centerW, availW float32) {
 			renderTitlebarNotebookIcon(p, nbTitle, crumb)
 			ui.Text(nbTitle).Style(style.FontSize(theme.FontBody), style.LineHeight(20.0/theme.FontBody), style.TextColor(pal.TextSecondary), style.MaxWidth(120), style.SingleLine(true), style.Ellipsis("…"), style.NoShrink(true))
 		})
-		blockui.Probe(crumb, "titlebar-nb-crumb")
 		ui.Text("/").Style(style.FontSize(theme.FontBody), style.TextColor(pal.Placeholder), style.SingleLine(true), style.NoShrink(true))
 	}
 
@@ -792,12 +782,6 @@ func renderSingleTab(p TitlebarProps, path string, centerW, availW float32) {
 	recordTabGhostMid(p.MenuState, 0, 1, pill.Bounds())
 	if p.OnFocusNoteTitle != nil {
 		pill.OnWindowDoubleClick(func() { p.OnFocusNoteTitle() })
-	}
-	if blockui.IsProbeEnabled() {
-		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("tab-0", r)
-			blockui.RecordBounds("tab:"+path, r)
-		})
 	}
 }
 
@@ -941,10 +925,6 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 		cb.Style(style.Hover(style.Background(cbHoverBG)), style.Pressed(style.Background(cbHoverBG)))
 		blockui.TactileButton(cb, false, false, false)
 		cb.Children(func() { icons.DrawAnimated(icons.Close, theme.IconMicro, ic, false) })
-		if blockui.IsProbeEnabled() {
-			id := fmt.Sprintf("tab-close-%d", ix)
-			blockui.Probe(cb, id)
-		}
 		cb.OnClick(func() {
 			if p.MenuState != nil {
 				p.MenuState.Close()
@@ -1003,12 +983,6 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 	})
 	if shouldReveal && active {
 		revealActiveTabPill(p.MenuState, pill.Bounds())
-	}
-	if blockui.IsProbeEnabled() {
-		pill.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds(fmt.Sprintf("tab-%d", ix), r)
-			blockui.RecordBounds("tab:"+path, r)
-		})
 	}
 
 	if middleClosePath == path {
@@ -1163,7 +1137,6 @@ func renderTabListMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
 	navigateTitlebarMenu(card, items, m)
 	reveal := m.MenuRevealCursor || m.tabListReveal
 	m.tabListReveal = false
-	blockui.Probe(card, "tab-list-menu")
 	card.Children(func() {
 		blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {

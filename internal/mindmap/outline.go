@@ -584,7 +584,6 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 			Scrollbars(false).
 			Label(theme.Tr("中心主题", "Central topic"))
 		bui.InputEditMenu(ta.Element)
-		bui.Probe(ta.Element, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
 		if cb.ReadOnly {
 			ta.ReadOnly(true)
 		}
@@ -942,7 +941,6 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 					Scrollbars(false).
 					Label(theme.Tr("大纲节点", "Outline item"))
 				bui.InputEditMenu(ta.Element)
-				bui.Probe(ta.Element, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
 				if cb.ReadOnly {
 					ta.ReadOnly(true)
 				}
@@ -1394,7 +1392,6 @@ func (st *BlockState) renderOutlineLinkBadge(key string, node *Node, showLabel b
 				Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 		}
 	})
-	bui.Probe(btn, key)
 	btn.OnClick(func() {
 		st.openNodeLink(c.Now(), node, cb)
 		bui.InvalidateContext(c)

@@ -170,7 +170,6 @@ func RenderStorageTreemap(
 		// TODO(mygo 1.0): .Height(bentoH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		bento := ui.Row().Key(canvasKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(bentoH), style.Gap(theme.Space8), style.Align(style.Stretch))
 		if opts.CanvasProbeID != "" {
-			Probe(bento, opts.CanvasProbeID)
 		}
 		bento.Children(func() {
 			if len(ranked) == 1 {
@@ -520,7 +519,6 @@ func renderBentoTile(
 		}
 	})
 	TactileCard(btn, false, false, isSelected, false)
-	Probe(btn, tileID)
 
 	renderTileTitle := func(fontSize, lineHeight float32) {
 		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {

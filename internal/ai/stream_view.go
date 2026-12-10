@@ -603,7 +603,6 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 	}
 	scrollWrap.Children(func() {
 		scroll := bui.Scroll(msgScroll).Key("ai-chat-scroll").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-		bui.Probe(scroll, "ai-chat-scroll")
 		scroll.OnScroll(func(ev ui.ScrollEvent) bool {
 			c.mu.Lock()
 			if ev.DY < 0 {
@@ -857,7 +856,7 @@ func (c *Controller) renderUserMessage(pal theme.Palette, m chatMetrics, convID 
 	ais := pal.AISurface()
 	cleanText := displayUserMessageText(text, atts, separate)
 	hasText := strings.TrimSpace(cleanText) != ""
-	ui.Row().Key(fmt.Sprintf("user-row-%d-%d", convID, idx)).Style(style.Width(style.Fill), style.Justify(style.End), probeSafeTransition(bui.CascadeItemTransition(idx, true))).Children(func() {
+	ui.Row().Key(fmt.Sprintf("user-row-%d-%d", convID, idx)).Style(style.Width(style.Fill), style.Justify(style.End), bui.CascadeItemTransition(idx, true)).Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Align(style.End), style.Gap(theme.Space6)).Children(func() {
 			if len(atts) > 0 {
 				c.renderUserMessageAttachments(pal, convID, idx, atts, !hasText)
@@ -874,7 +873,6 @@ func (c *Controller) renderUserMessage(pal theme.Palette, m chatMetrics, convID 
 						bubble.Style(style.Background(pal.Glass(false).AIUserBubbleBG.Over(pal.Sidebar)))
 					}
 				}
-				bui.Probe(bubble, "ai-user-message")
 				bubble.Children(func() {
 					lineHeight := float32(20.0 / 14.0)
 					if theme.GlassShellEnabled() {
@@ -892,7 +890,7 @@ func (c *Controller) renderAssistantReply(pal theme.Palette, fullscreen bool, co
 	boxKey := fmt.Sprintf("reply-%d-%d", convID, replyIdx)
 	wrapAttrs := []style.Attr{style.Width(style.Fill), style.Gap(4)}
 	if !isStreaming {
-		wrapAttrs = append(wrapAttrs, probeSafeTransition(bui.CascadeItemTransition(replyIdx, false)))
+		wrapAttrs = append(wrapAttrs, bui.CascadeItemTransition(replyIdx, false))
 	}
 	wrap := ui.Column().Key(boxKey).Style(wrapAttrs...)
 	focusedWrap := wrap.FocusWithin()
@@ -900,7 +898,6 @@ func (c *Controller) renderAssistantReply(pal theme.Palette, fullscreen bool, co
 
 	wrap.Children(func() {
 		msgBox := ui.Box().Key(boxKey + "-md").Style(style.Width(style.Fill))
-		bui.Probe(msgBox, "ai-assistant-message")
 		var mdEl *markdown.ViewElement
 		msgBox.Children(func() {
 			if isStreaming {
@@ -1375,8 +1372,7 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 	}
 	liveExpanded := processLive && expanded && finishedCount > 0
 
-	card := ui.Column().Key("ai-process-card-"+turnKey).Style(style.Width(style.Fill), style.Gap(theme.Space2), probeSafeTransition(bui.CascadeItemTransition(0, false)))
-	bui.Probe(card, "ai-process-card")
+	card := ui.Column().Key("ai-process-card-"+turnKey).Style(style.Width(style.Fill), style.Gap(theme.Space2), bui.CascadeItemTransition(0, false))
 	bui.RevealOnExpand(card, expanded)
 
 	card.Children(func() {
@@ -1434,7 +1430,6 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 					})
 				}
 			}
-			bui.Probe(toggleBtn, "ai-process-toggle")
 			toggleBtn.Children(func() {
 				leadGlyph := icons.ToolThinkDot
 				leadCol := pal.TextSecondary
@@ -1470,7 +1465,6 @@ func (c *Controller) renderProcessCard(pal theme.Palette, turnKey string, outcom
 		if showStepsRail {
 			stepsWrap := ui.Column().Key("ai-process-steps-"+turnKey).
 				Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space12), style.BorderColor(pal.Hairline), style.Padding(theme.Space4, 0, theme.Space4, theme.Space8), style.Gap(theme.Space4), style.BorderWidth(0, 0, 0, 1.5))
-			bui.Probe(stepsWrap, "ai-process-steps")
 			stepsWrap.Children(func() {
 				listLen := len(steps)
 				if processLive {
@@ -1635,7 +1629,7 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 	rowAttrs := []style.Attr{
 		style.Width(style.Fill), style.MinHeight(theme.HeightCompact), style.Padding(0, theme.Space6, 0, theme.Space6),
 		style.Gap(theme.Space8), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
-		probeSafeTransition(bui.CascadeItemTransition(stepIdx, false)),
+		bui.CascadeItemTransition(stepIdx, false),
 		style.Hover(style.Background(pal.Hover)),
 		style.Pressed(style.Background(pal.Selected)),
 	}
@@ -1645,7 +1639,6 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 		bg = pal.Hover
 	}
 	bui.AnimateSurfaceColors(row, bg, style.Transparent, true)
-	bui.Probe(row, chipID)
 
 	row.Children(func() {
 		iconCol := pal.TextSecondary
@@ -1731,7 +1724,6 @@ func (c *Controller) renderProcessToolRow(pal theme.Palette, turnKey string, out
 		}
 		detBox := ui.Column().Key(detID+"-"+turnKey).
 			Style(style.AlignSelf(style.Stretch), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space24+theme.Space4), style.Background(detBG), style.Radius(theme.RadiusSM), style.Padding(theme.Space8, theme.Space10), style.Gap(theme.Space6))
-		bui.Probe(detBox, detID)
 		if justOpenedDetail {
 			localScroll = true
 			detBox.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -1795,7 +1787,7 @@ func renderProcessNotesRow(pal theme.Palette, turnKey string, notes []string) {
 				Style(
 					style.MaxWidth(style.Percent(100)), style.MinWidth(0), style.Background(pal.Hover),
 					style.Radius(theme.RadiusSM), style.Padding(theme.Space2, theme.Space6), style.Gap(theme.Space4),
-					style.Align(style.Center), probeSafeTransition(bui.LiveTrailItemTransition()),
+					style.Align(style.Center), bui.LiveTrailItemTransition(),
 				).
 				Children(func() {
 					icons.DrawStroke(icons.Note, theme.IconMicro, pal.TextSecondary)
@@ -1812,7 +1804,6 @@ func renderProcessLiveRow(pal theme.Palette, turnKey string, liveIdx int, live m
 		liveID = fmt.Sprintf("#%d", liveIdx)
 	}
 	slot := ui.Box().Key("ai-process-live-"+turnKey).Style(style.Width(style.Fill), style.Height(theme.HeightCompact), style.Overflow(style.ClipY))
-	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		// 按步骤身份换 key：新步骤进来时旧行上滑淡出、新行自下滑入；同一步内容增长不重播动画。
 		padX := float32(0)
@@ -1822,7 +1813,7 @@ func renderProcessLiveRow(pal theme.Palette, turnKey string, liveIdx int, live m
 		row := ui.Row().Key(fmt.Sprintf("ai-process-live-row-%s-%d-%s", turnKey, liveIdx, liveID)).
 			Style(
 				style.Width(style.Fill), style.Height(theme.HeightCompact), style.Padding(0, padX),
-				style.Gap(theme.Space8), style.Align(style.Center), probeSafeTransition(bui.LiveStepSwapTransition()),
+				style.Gap(theme.Space8), style.Align(style.Center), bui.LiveStepSwapTransition(),
 			)
 		row.Children(func() {
 			if live.ID == "streaming" || live.Kind == model.ToolKindThink {
@@ -1867,7 +1858,6 @@ func (c *Controller) renderProcessTrailButton(pal theme.Palette, turnKey string,
 			style.Pressed(style.Background(pal.Selected)),
 		).Label(trailLabel)
 	bui.AnimateSurfaceColors(trail, style.Transparent, style.Transparent, true)
-	bui.Probe(trail, "ai-process-trail")
 	trail.Children(func() {
 		ui.Text(trailLabel).
 			Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))

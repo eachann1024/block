@@ -196,7 +196,6 @@ func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugin
 		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("app-store-dev-menu").Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(card, items, &ctrl.storeDevMenuCursor)
-		bui.Probe(card, "app-store-dev-menu")
 		card.Children(func() {
 			scrollMaxH := max(maxH-theme.MenuPadding*2, theme.MenuItemHeight)
 			bui.Scroll(nil).Key("app-store-dev-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(scrollMaxH), s.Gap(theme.MenuGap)).Children(func() {
@@ -273,7 +272,6 @@ func renderStoreLinkDialog(ctrl *Controller, installingID string) {
 			inHoverBG, _ := pal.InputSurfaceColors(false, true)
 			well.Style(s.Height(theme.HeightControl), s.Radius(theme.RadiusMD), s.Width(s.Fill), s.MinWidth(0), s.Background(inBG), s.Hover(s.Background(inHoverBG)))
 			bui.InputEditMenu(in)
-			bui.Probe(well, "app-store-manual-input")
 
 			manualBusy := installingID == "__manual__"
 			disabled := (installingID != "" && !manualBusy) || strings.TrimSpace(spec) == ""

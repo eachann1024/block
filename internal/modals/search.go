@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -1010,7 +1009,7 @@ func (m *Manager) runSearchWithDelay(delay time.Duration) {
 		return
 	}
 
-	if testing.Testing() || internalui.IsProbeEnabled() || m.SearchFn != nil {
+	if m.SearchFn != nil {
 		m.runSearchSync(gen, folders)
 		return
 	}
@@ -1181,7 +1180,6 @@ func (m *Manager) renderSearchModal() {
 				Style(cardStyle...).
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
 			internalui.FloatingSurface(card, internalui.FloatingModal)
-			internalui.Probe(card, "search-modal")
 
 			card.Children(func() {
 				scopeTrigger = renderSearchHeaderView(
@@ -1353,8 +1351,7 @@ func renderSearchHeaderView(
 	}
 	header.Children(func() {
 		drawSearchIcon := func() {
-			searchIcon := icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-			internalui.Probe(searchIcon, "search-header-icon")
+			icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 		}
 		if !glassShell {
 			drawSearchIcon()
@@ -1384,7 +1381,6 @@ func renderSearchHeaderView(
 				}
 			})
 			internalui.InputEditMenu(in.Element)
-			internalui.Probe(in.Element, "search-input")
 
 			if *query == "" && !in.Composing() {
 				phRow := ui.Row().Key("search-placeholder").
@@ -1409,7 +1405,6 @@ func renderSearchHeaderView(
 							Style(s.FontSize(theme.FontEditor), s.FixedLineHeight(theme.LineTitle), s.TextColor(pal.Placeholder), s.SingleLine(true), s.NoShrink(true))
 					}
 				})
-				internalui.Probe(phRow, "search-placeholder")
 			}
 			if glassShell {
 				ui.Row().Key("search-input-icon").Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(theme.Space10), s.Align(s.Center)).IgnoreInput(true).Children(drawSearchIcon)
@@ -1578,7 +1573,6 @@ func renderSearchHeaderView(
 			})
 			icons.DrawAnimated(icons.ChevronDown, theme.IconInline, pal.DuoIconColors(line), iconActive)
 		})
-		internalui.Probe(scopeTrigger, "search-scope-trigger")
 		scopeTrigger.OnClick(func() {
 			st.toggleScopeMenu()
 			if inputHandle != nil {
@@ -1977,7 +1971,6 @@ func renderSearchListResizeHandle(
 			edge := r.X + r.W*0.5
 			p.Fill(ui.Rect{X: edge - lineW/2, Y: r.Y, W: lineW, H: r.H}, color, 0)
 		})
-		internalui.Probe(h, "search-list-resize")
 	})
 }
 
@@ -1994,7 +1987,6 @@ func renderSearchIdle(pal theme.Palette, st *searchPaletteState, activeNotebook 
 	}
 
 	box := ui.Column().Key("search-idle").Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0), s.Align(s.Center), s.Justify(s.Center), s.Gap(theme.Space12), s.Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24), internalui.SurfaceStageTransition())
-	internalui.Probe(box, "search-idle")
 	box.Children(func() {
 		const tile, badge float32 = 64, 30
 		ui.Box().Key("search-idle-art").Style(s.Width(tile+8), s.Height(tile+8), s.NoShrink(true)).IgnoreInput(true).Children(func() {
@@ -2027,7 +2019,6 @@ func renderSearchNotice(pal theme.Palette, key, text string, color s.Color) {
 		pad = theme.Space8
 	}
 	wrap := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, pad, pad, pad), internalui.SurfaceStageTransition())
-	internalui.Probe(wrap, key)
 	wrap.Children(func() {
 		ui.Box().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(10, 12, 10, 12)).Children(func() {
 			ui.Text(text).Style(s.FontSize(theme.FontSmall), s.TextColor(color), s.SingleLine(true), s.Ellipsis("…"))
@@ -2043,7 +2034,6 @@ func renderSearchWidenRow(pal theme.Palette, scope string, fillHeight bool, onSe
 		wrap.Children(func() {
 			row := ui.ButtonBase().Key("search-widen").Style(s.Padding(theme.Space10, theme.Space16, theme.Space10, theme.Space16), s.Gap(theme.Space10), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer)).TabStop(false).Label(label)
 			internalui.ListRowSurface(row, true, false)
-			internalui.Probe(row, "search-widen")
 			row.Children(func() {
 				ui.Text(label).Style(s.FontSize(theme.FontBody), s.TextColor(pal.Text), s.SingleLine(true), s.Ellipsis("…"))
 				internalui.Keycap("↵")
@@ -2058,7 +2048,6 @@ func renderSearchWidenRow(pal theme.Palette, scope string, fillHeight bool, onSe
 	ui.Column().Key("search-widen-wrap").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, pad, pad, pad), internalui.SurfaceStageTransition()).Children(func() {
 		row := ui.ButtonBase().Key("search-widen").Style(s.Width(s.Fill), s.Padding(theme.Space10, theme.Space12, theme.Space10, theme.Space12), s.Gap(theme.Space8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer)).TabStop(false).Label(label)
 		internalui.ListRowSurface(row, true, false)
-		internalui.Probe(row, "search-widen")
 		row.Children(func() {
 			ui.Text(label).Style(s.FontSize(theme.FontBody), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 			internalui.Keycap("↵")
@@ -2080,7 +2069,6 @@ func renderSearchEmpty(pal theme.Palette, hint string, fillHeight bool, emptyH f
 		boxAttrs = append(boxAttrs, s.Height(emptyH))
 	}
 	box := ui.Box().Key("search-empty").Style(boxAttrs...)
-	internalui.Probe(box, "search-empty")
 	if hint != "" {
 		box.Children(func() {
 			ui.Text(hint).Style(s.FontSize(theme.FontSmall), s.TextColor(pal.TextSecondary))
@@ -2101,7 +2089,6 @@ func renderSearchHitRowView(
 	withPreview bool,
 	onOpenHit func(idx int),
 ) {
-	rowID := fmt.Sprintf("search-hit-%d", idx)
 	rowKey := fmt.Sprintf("search-hit-%d:%d:%s:%d", st.appliedGen, idx, hit.Path, hit.Line)
 	label := hit.Title
 	if label == "" {
@@ -2139,7 +2126,6 @@ func renderSearchHitRowView(
 		})
 	})
 
-	internalui.Probe(row, rowID)
 	row.OnClick(func() {
 		if onOpenHit != nil {
 			onOpenHit(idx)

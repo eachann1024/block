@@ -232,7 +232,6 @@ func renderStoreHero(
 		entry.ID != plugins.DiagnosticsPluginID
 
 	wrap := ui.Column().Key("app-store-hero").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space10))
-	bui.Probe(wrap, "app-store-hero")
 
 	cardHovered := false
 	pagerHovered := false
@@ -404,7 +403,6 @@ func renderStoreHero(
 			})
 		})
 
-		bui.Probe(card, "app-store-hero-card")
 		card.OnClick(func() {
 			ctrl.closeStoreMenus()
 			ctrl.openStoreReadme(entry, slide.card.installed)
@@ -605,7 +603,6 @@ func renderStoreHeroAccentButton(
 			Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
 				theme.WeightControl)), s.TextColor(hc.AccentFG), s.SingleLine(true))
 	})
-	bui.Probe(btn, id)
 	return btn
 }
 
@@ -629,7 +626,6 @@ func renderStoreHeroSurfaceButton(
 			Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
 				theme.WeightControl)), s.TextColor(pal.Text), s.SingleLine(true))
 	})
-	bui.Probe(btn, id)
 	return btn
 }
 

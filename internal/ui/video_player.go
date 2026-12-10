@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -1242,7 +1241,6 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 					renderVideoSiblingButton(opts, darkDock, false)
 					playBtn := renderVideoPlayButton(opts.ID+"-play", playIcon, playTip, darkDock)
 					if opts.PlayProbeID != "" {
-						Probe(playBtn, opts.PlayProbeID)
 					}
 					playBtn.OnClick(func() {
 						if opts.OnInteract != nil {
@@ -1749,9 +1747,6 @@ func renderVideoScrubber(
 }
 
 func videoBadgeTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0), style.Scale(0.94)),
 		style.Exit(style.Opacity(0), style.Scale(0.94)),
@@ -1763,9 +1758,6 @@ func videoBadgeTransition() style.Attr {
 }
 
 func videoChromeTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),
@@ -1777,9 +1769,6 @@ func videoChromeTransition() style.Attr {
 }
 
 func videoSpeedTrayTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),
@@ -1791,9 +1780,6 @@ func videoSpeedTrayTransition() style.Attr {
 }
 
 func videoTipTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),

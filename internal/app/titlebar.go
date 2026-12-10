@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -431,7 +430,6 @@ func RenderTitlebar(p TitlebarProps) {
 	}
 
 	bar := ui.Row().Key("titlebar").Style(style.Width(style.Fill), style.Height(TitlebarHeight), style.NoShrink(true), style.Align(style.Center))
-	blockui.Probe(bar, "titlebar")
 
 	bar.Children(func() {
 		// 1. Left cell: traffic-light clearance, fixed sidebar toggle, brand wordmark, and Back/Forward.
@@ -441,7 +439,6 @@ func RenderTitlebar(p TitlebarProps) {
 		} else if p.SidebarWide {
 			left.Style(style.MinWidth(leftW))
 		}
-		blockui.Probe(left, "titlebar-left")
 		if !p.InSettings && !p.AIImmersive && p.OnSetPluginToolbarPosition != nil {
 			left.OnDragOver(func(dragged pluginButtonDragItem, over bool) {
 				if p.MenuState != nil {
@@ -467,7 +464,6 @@ func RenderTitlebar(p TitlebarProps) {
 			if p.MenuState != nil && p.MenuState.leftPluginDrop {
 				accent := pal.Accent
 				left.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-					blockui.RecordBounds("titlebar-left", r)
 					pt.Fill(ui.Rect{X: r.X + r.W - 2, Y: r.Y + 6, W: 2, H: max(r.H-12, 12)}, accent, 1)
 				})
 			}
@@ -524,7 +520,6 @@ func RenderTitlebar(p TitlebarProps) {
 
 		// 2. Center cell: settings breadcrumb, empty notebook title, single-tab breadcrumb, or multi-tab strip.
 		center := ui.Row().Key("titlebar-tabs").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Center), style.Gap(4), style.Padding(0, 4, 0, 4), style.Overflow(style.Clip))
-		blockui.Probe(center, "titlebar-tabs")
 		centerW := center.Bounds().W
 		if p.MenuState != nil {
 			p.MenuState.pluginCenterW = centerW
@@ -658,7 +653,6 @@ func RenderGlassSidebarHeader(p TitlebarProps) {
 	updateNeed := leftLead + theme.GlassCapsuleBtnSize + theme.Space2 + actionsW + padR
 	showHiddenUpdate := hideMark && p.HasUpdate && p.SidebarWidth >= updateNeed
 	hdr := ui.Row().Key("titlebar-left").Style(style.Width(style.Fill), style.Height(theme.GlassTitlebarHeight), style.NoShrink(true), style.Padding(0, padR, 0, leftLead), style.Align(style.Center)).DragWindow()
-	blockui.Probe(hdr, "titlebar-left")
 	hdr.Children(func() {
 		if !hideMark {
 			renderBrandMark(p, 0, p.SidebarWide)
@@ -739,7 +733,6 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 	}
 
 	bar := ui.Row().Key("titlebar").Style(style.Position(style.Absolute), style.Left(leftLead), style.Top(theme.GlassShellPad), style.Right(rightLead), style.Height(theme.GlassCapsuleHeight), style.Gap(theme.GlassShellPad), style.Align(style.Center), style.ZIndex(5)).DragWindow()
-	blockui.Probe(bar, "titlebar")
 	// The paper column fixes this row's width independently of the capsules.
 	availW := bar.LayoutBounds().W
 	if availW <= 0 && vpW > 0 {
@@ -853,7 +846,6 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 			if ghostActive {
 				centerCap.Style(style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.45)), style.Background(pal.Accent.Alpha(0.06)))
 			}
-			blockui.Probe(centerCap, "titlebar-tabs")
 			centerCap.Children(func() {
 				if p.InSettings {
 					if p.RenderSettingsLeading != nil && p.RenderSettingsLeading() {
@@ -1141,7 +1133,6 @@ func renderZoomCluster(id string, p TitlebarProps, availW float32) bool {
 			style.BorderColor(pal.BtnBorder),
 		)
 	}
-	blockui.Probe(cluster, id)
 	cluster.Children(func() {
 		for _, part := range plugins.TitlebarSlotControls(plugins.TitlebarSlotZoom) {
 			tip := part.UIText()
@@ -1191,7 +1182,6 @@ func renderZoomCluster(id string, p TitlebarProps, availW float32) bool {
 						ui.Text(pct).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text), style.SingleLine(true))
 					}
 				})
-				blockui.Probe(pctBtn, id+"-pct")
 				if p.OnPreviewActual != nil {
 					pctBtn.OnClick(func() { p.OnPreviewActual() })
 				}
@@ -1244,7 +1234,6 @@ func renderZoomCluster(id string, p TitlebarProps, availW float32) bool {
 						ui.Text(tip).Style(style.FontSize(theme.FontBody), style.TextColor(pal.Text), style.SingleLine(true))
 					}
 				})
-				blockui.Probe(fitBtn, id+"-fit")
 				if p.OnPreviewFit != nil {
 					fitBtn.OnClick(func() { p.OnPreviewFit() })
 				}
@@ -1335,10 +1324,9 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 			menuW := min(float32(244), max(vpW-16, 1))
 			var stats []PageMenuStat
 			var items []blockui.MenuItemSpec
-			var legacyProbeIDs map[string]string
 			if surface != SurfaceEmpty {
 				stats = resolvePageMenuStats(p, surface)
-				items, legacyProbeIDs = buildPageMenuItems(p, surface, vpW, availW)
+				items = buildPageMenuItems(p, surface, vpW, availW)
 			}
 			navItems := make([]blockui.MenuItemSpec, 0, len(items)+len(tray))
 			navItems = append(navItems, items...)
@@ -1411,7 +1399,6 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 					}
 				})
 			}
-			blockui.Probe(card, "page-more-menu")
 			innerMaxH := blockui.MenuInnerMaxHeight(maxH)
 			topScrollMaxH := innerMaxH
 			if traySectionH > 0 {
@@ -1431,13 +1418,6 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 								row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
 								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
 									blockui.RevealActiveItem(row)
-								}
-								if blockui.IsProbeEnabled() && legacyProbeIDs[it.ID] != "" {
-									id, legacyID := it.ID, legacyProbeIDs[it.ID]
-									row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-										blockui.RecordBounds(id, r)
-										blockui.RecordBounds(legacyID, r)
-									})
 								}
 							}
 						})
@@ -1474,7 +1454,6 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("tab-context-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
 				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 			navigateTitlebarMenu(card, items, p.MenuState)
-			blockui.Probe(card, "tab-context-menu")
 			card.Children(func() {
 				blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
 					ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
@@ -1568,7 +1547,6 @@ func renderExtPathMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
 	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("ext-path-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
 		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
 	navigateTitlebarMenu(card, items, p.MenuState)
-	blockui.Probe(card, "ext-path-menu")
 	card.Children(func() {
 		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
 			ui.Box().Style(style.Width(style.Fill), style.Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10)).Children(func() {
@@ -1596,7 +1574,6 @@ func renderExtPathMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
 func renderPageStat(st PageMenuStat) {
 	pal := theme.Ocean()
 	row := ui.Row().Key(st.ID).Style(style.Width(style.Fill), style.Height(theme.MenuItemHeight), style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space8), style.Align(style.Center))
-	blockui.Probe(row, st.ID)
 	row.Children(func() {
 		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Text(st.Label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(36), style.SingleLine(true), style.Ellipsis("…"))
@@ -1624,8 +1601,7 @@ func estimateMenuHeight(items []blockui.MenuItemSpec) float32 {
 }
 
 // buildPageMenuItems builds the titlebar "more" menu tailored to the active surface.
-// It also returns any legacy smoke-probe aliases for collision-free plugin item IDs.
-func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, availW float32) ([]blockui.MenuItemSpec, map[string]string) {
+func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, availW float32) []blockui.MenuItemSpec {
 	icHist := icons.History
 	icImg := icons.Image
 	icCopy := icons.Copy
@@ -1640,7 +1616,6 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 	icZoomReset := icons.TbReset
 	narrow := isNarrowTitlebar(vpW, availW)
 	tight := isTightTitlebar(availW)
-	var legacyProbeIDs map[string]string
 	item := func(id, label, shortcut string, ic *icons.Icon, fn func()) blockui.MenuItemSpec {
 		return blockui.MenuItemSpec{ID: id, Label: label, Shortcut: shortcut, Icon: ic, OnClick: func() {
 			p.MenuState.Close()
@@ -1691,13 +1666,9 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			return items
 		}
 		items = appendSep(items)
-		if legacyProbeIDs == nil {
-			legacyProbeIDs = make(map[string]string, len(filtered))
-		}
 		for _, pm := range filtered {
 			pmItem := pm
 			id := "page-plugin:" + pmItem.PluginID + "/" + pmItem.ID
-			legacyProbeIDs[id] = "page-plugin-" + pmItem.PluginID + "-" + pmItem.ID
 			spec := item(id, pmItem.Title, "", nil, func() {
 				if p.OnPluginMenuItem != nil {
 					p.OnPluginMenuItem(pmItem)
@@ -1763,7 +1734,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 				}
 			}),
 		)
-		return items, legacyProbeIDs
+		return items
 	}
 
 	var items []blockui.MenuItemSpec
@@ -1865,7 +1836,7 @@ func buildPageMenuItems(p TitlebarProps, surface TitlebarSurfaceKind, vpW, avail
 			}
 		}),
 	)
-	return items, legacyProbeIDs
+	return items
 }
 
 func nonEmptyOr(val, fallback string) string {
@@ -2031,7 +2002,7 @@ func renderSidebarToggleButton(p TitlebarProps) {
 	activeMotionEnd := max(ringEnd, nudgeEnd)
 
 	reduceMotion := c.Preferences().ReduceMotion
-	if cueActive && !testing.Testing() {
+	if cueActive {
 		if !reduceMotion && elapsedMs < activeMotionEnd {
 			blockui.ScheduleInvalidate(16 * time.Millisecond)
 		} else {
@@ -2059,7 +2030,7 @@ func renderSidebarToggleButton(p TitlebarProps) {
 
 	pillP := float32(0)
 	if cueActive {
-		if testing.Testing() || reduceMotion || elapsedMs >= theme.SidebarExpandCuePillMs {
+		if reduceMotion || elapsedMs >= theme.SidebarExpandCuePillMs {
 			pillP = 1
 		} else {
 			u := elapsedMs / theme.SidebarExpandCuePillMs
@@ -2102,7 +2073,7 @@ func renderSidebarToggleButton(p TitlebarProps) {
 	blockui.TactileButton(btn, false, false, false)
 
 	nudgeX := float32(0)
-	if cueActive && !testing.Testing() {
+	if cueActive {
 		nudgeX = sidebarCueArrowNudge(elapsedMs, nudgeStart, nudgeDur)
 	}
 
@@ -2110,7 +2081,7 @@ func renderSidebarToggleButton(p TitlebarProps) {
 	if pillP >= 0.01 || p.SidebarFloating {
 		iconColors = pal.DuoIconColors(pal.Accent)
 	}
-	playIconHover := cueActive && !testing.Testing() && elapsedMs < nudgeEnd
+	playIconHover := cueActive && elapsedMs < nudgeEnd
 
 	labelText := theme.Tr("展开", "Expand")
 	labelFullW := theme.SidebarExpandCueLabelWidthZH
@@ -2141,7 +2112,7 @@ func renderSidebarToggleButton(p TitlebarProps) {
 			})
 		}
 
-		if cueActive && !testing.Testing() && elapsedMs <= ringEnd {
+		if cueActive && elapsedMs <= ringEnd {
 			cueAt := p.SidebarExpandCueAt
 			accent := pal.Accent
 			ui.Box().Key("sidebar-toggle-pill-ring").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0)).
@@ -2168,7 +2139,6 @@ func renderSidebarToggleButton(p TitlebarProps) {
 				})
 		}
 	})
-	blockui.Probe(btn, "sidebar-toggle")
 	if p.OnToggleSidebar != nil {
 		btn.OnClick(func() { p.OnToggleSidebar() })
 	}

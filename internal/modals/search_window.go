@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -489,7 +488,7 @@ func (s *SearchWindowController) runSearchWithDelay(delay time.Duration) {
 		return
 	}
 
-	if testing.Testing() || internalui.IsProbeEnabled() || s.SearchFn != nil {
+	if s.SearchFn != nil {
 		s.runSearchSync(gen, folders)
 		return
 	}
@@ -672,7 +671,6 @@ func (s *SearchWindowController) renderViewFrame() {
 	} else {
 		root.Style(style.Background(pal.Menu))
 	}
-	internalui.Probe(root, "search-window")
 	internalui.ApplyUIFontFeatures(root)
 
 	var scopeTrigger ui.Element

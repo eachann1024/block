@@ -1254,7 +1254,6 @@ func (c *pluginStageController) renderPlaceholder(pal theme.Palette, sup *plugin
 				theme.ElevationCard,
 			)
 		}
-		blockui.Probe(card, "plugin-stage-placeholder")
 		card.Children(func() {
 			header := ui.Row().Key("plugin-stage-placeholder-header").
 				Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space8))

@@ -721,7 +721,6 @@ func (c *Controller) Render() {
 		rootAttrs = append(rootAttrs, mygostyle.Padding(theme.GlassShellPad), mygostyle.Gap(theme.GlassShellPad))
 	}
 	root := ui.Column().Key("export-view").Style(rootAttrs...).Label("export-view")
-	internalui.Probe(root, "export-view")
 
 	root.Children(func() {
 		if !glassShell {
@@ -856,7 +855,6 @@ func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, s
 	stage := ui.Box().Style(stageAttrs...)
 	stage.Children(func() {
 		scroller := internalui.ScrollBoth().Key("export-stage").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Label("export-stage")
-		internalui.Probe(scroller, "export-stage")
 		scroller.Children(func() {
 			inner := ui.Column().Style(mygostyle.Width(contentW), mygostyle.Height(contentH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(padTop, previewPadX, previewPadBottom, previewPadX))
 			inner.Children(func() {
@@ -996,7 +994,6 @@ func (c *Controller) renderSidebar(
 	}
 	sidebar.Children(func() {
 		scrollBody := internalui.Scroll().Key("export-options").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Label("export-options")
-		internalui.Probe(scrollBody, "export-options")
 		scrollBody.Children(func() {
 			colGap := float32(18)
 			if glassShell {
@@ -1119,7 +1116,6 @@ func (c *Controller) renderSidebar(
 						rev.Children(func() {
 							ui.Text(revealLabel()).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl)), mygostyle.TextColor(pal.Accent), mygostyle.SingleLine(true))
 						})
-						internalui.Probe(rev, "export-reveal")
 						rev.OnClick(func() {
 							c.revealSaved()
 						})
@@ -1323,7 +1319,6 @@ func (c *Controller) renderSwatchCard(pal theme.Palette, st model.ExportTheme, s
 			}
 		})
 	})
-	internalui.Probe(btn, id)
 	if onClick != nil {
 		btn.OnClick(onClick)
 	}

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -3116,7 +3115,7 @@ func (st *BlockState) hasValidFullscreenTransitionCoords() bool {
 }
 
 func (st *BlockState) shouldAnimateFullscreen() bool {
-	if testing.Testing() || bui.IsProbeEnabled() || st.reduceMotion {
+	if st.reduceMotion {
 		return false
 	}
 	return st.hasValidFullscreenTransitionCoords()
@@ -3560,9 +3559,6 @@ func (st *BlockState) RenderInline(id string, source string, cfg Config, focused
 		if theme.GlassShellEnabled() && st.lastInlineFocused && r.W > 1 && r.H > 1 {
 			p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent, 1, theme.RadiusMenuG)
 		}
-		if bui.IsProbeEnabled() {
-			bui.RecordBounds("mm-card-"+id, r)
-		}
 	})
 	card.Children(func() {
 		if st.IsFullscreenOverlayActive() {
@@ -3636,7 +3632,7 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 	pal := theme.Ocean()
 
 	if st.fsAnimActive {
-		if testing.Testing() || bui.IsProbeEnabled() || st.reduceMotion || !st.hasValidFullscreenTransitionCoords() {
+		if st.reduceMotion || !st.hasValidFullscreenTransitionCoords() {
 			st.snapFullscreenTransition()
 			if !st.Fullscreen {
 				bui.InvalidateContext(c)
@@ -3768,7 +3764,6 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 				overlay.IgnoreInput(true)
 			}
 		}
-		bui.Probe(overlay, "mm-fullscreen-"+id)
 		hadModalPopup := st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil
 		overlay.Children(func() {
 			st.renderHeader(id+"-fs", true, cb)
@@ -3836,7 +3831,7 @@ func (st *BlockState) renderFullscreenEscHint(id string, cfg Config) {
 	if elapsed > fsEscHintHold {
 		alpha = clampFloat32(1-float32(elapsed-fsEscHintHold)/float32(fsEscHintFade), 0, 1)
 		bui.ScheduleInvalidate(16 * time.Millisecond)
-	} else if !testing.Testing() && !bui.IsProbeEnabled() {
+	} else {
 		bui.ScheduleInvalidate(fsEscHintHold - elapsed + 10*time.Millisecond)
 	}
 	pal := theme.Ocean()
@@ -4568,7 +4563,6 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 	c := ui.Current()
 	pal := theme.Ocean()
 	canvas := ui.Box().Key("mm-canvas-"+id).Style(style.Width(style.Fill), style.Height(style.Fill)).Focusable().FocusRing(false).Ref(&st.CanvasHandle)
-	bui.Probe(canvas, "mm-canvas-"+id)
 	fsRestore := !fullscreen && st.consumeFullscreenFocusRestore()
 	reqFocus, reqPreventScroll := st.consumeViewFocus()
 	if (fsRestore || reqFocus) && st.EditingID == 0 && st.LinkNodeID == 0 && !(st.FindOpen && st.FindFocusPending) {

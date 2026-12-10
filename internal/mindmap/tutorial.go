@@ -2,7 +2,6 @@ package mindmap
 
 import (
 	"math"
-	"testing"
 	"time"
 
 	"block/assets"
@@ -62,7 +61,7 @@ func (tp *tutorialPlayerState) openForTheme(dark bool, startSec float64, autoPla
 	tp.playing = autoPlay
 	tp.lastAt = time.Time{}
 
-	if testing.Testing() || bui.IsProbeEnabled() {
+	if false {
 		tp.failed = true
 		return
 	}
@@ -275,7 +274,7 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 			bui.ScheduleInvalidate(60 * time.Millisecond)
 		} else if hasPlayer {
 			bui.ScheduleInvalidate(30 * time.Millisecond)
-		} else if !testing.Testing() && !bui.IsProbeEnabled() {
+		} else {
 			bui.ScheduleInvalidate(16 * time.Millisecond)
 		}
 	} else if hasPlayer && !videoReady {
@@ -343,7 +342,6 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 				Style(s.Width(modalW), s.Padding(padY, padX), s.Gap(cardGap)).
 				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide"))
 			bui.FloatingSurface(card, bui.FloatingModal)
-			bui.Probe(card, "mm-tut-card-"+id)
 			card.OnPressOutside(closeAndRestore)
 
 			card.Children(func() {

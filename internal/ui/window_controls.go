@@ -108,7 +108,6 @@ func RenderWindowControls() {
 		if capsule {
 			row = GlassToolbarCapsuleSurface(row)
 		}
-		Probe(row, "window-controls")
 		row.Children(func() {
 			minBtn := IconButton(icons.Minus, IconButtonOptions{
 				ID:          "window-minimize",

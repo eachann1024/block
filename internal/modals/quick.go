@@ -12,7 +12,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -2000,7 +1999,6 @@ func (q *QuickNoteController) renderViewPaper() {
 			}
 		}
 	}
-	internalui.Probe(root, "quick-note-root")
 
 	root.Children(func() {
 		headerBG := pal.Paper
@@ -2027,7 +2025,6 @@ func (q *QuickNoteController) renderViewPaper() {
 		}
 		internalui.ApplyUIFontFeatures(header)
 		header.DragWindow()
-		internalui.Probe(header, "quick-header")
 		header.OnScroll(func(ev ui.ScrollEvent) bool {
 			if ev.Momentum {
 				return false
@@ -2106,7 +2103,6 @@ func (q *QuickNoteController) renderViewPaper() {
 							inp.SetTextSelection(0, utf8.RuneCountInString(renameBuf))
 						}
 						internalui.InputEditMenu(inp.Element)
-						internalui.Probe(inp.Element, "quick-rename-input")
 					})
 				} else {
 					curName := strings.TrimSpace(slotNames[activeSlot])
@@ -2126,7 +2122,6 @@ func (q *QuickNoteController) renderViewPaper() {
 						q.beginRename()
 					})
 					internalui.Tooltip(renameBtn, theme.Tr("点击修改页名", "Click to rename"))
-					internalui.Probe(renameBtn, "quick-rename-btn")
 					renameBtn.Children(func() {
 						ui.Text(displayName).Style(
 							style.FontSize(theme.FontSmall),
@@ -2186,12 +2181,12 @@ func (q *QuickNoteController) renderViewPaper() {
 					style.Align(style.Center),
 					style.Gap(theme.QuickSlotGap),
 				).KeepFocus()
-				internalui.Probe(pager, "quick-pager")
 
+				var slotBounds [quickSlotCount]ui.Rect
 				scrubToWindowX := func(winX float32) {
 					for k := 0; k < quickSlotCount; k++ {
-						r, ok := internalui.TargetBounds(fmt.Sprintf("quick-slot-%d", k))
-						if !ok || r.W <= 0 {
+						r := slotBounds[k]
+						if r.W <= 0 {
 							continue
 						}
 						if winX >= r.X-theme.QuickSlotGap*0.5 && winX <= r.X+r.W+theme.QuickSlotGap*0.5 {
@@ -2236,6 +2231,9 @@ func (q *QuickNoteController) renderViewPaper() {
 						if !isActive {
 							btn.Style(style.Hover(style.Background(qn.SlotHoverBG)))
 						}
+						btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							slotBounds[slot] = r
+						})
 
 						tipTitle := fmt.Sprintf(theme.Tr("速记页 %d", "Note %d"), slot+1)
 						if sName := strings.TrimSpace(slotNames[slot]); sName != "" {
@@ -2303,7 +2301,6 @@ func (q *QuickNoteController) renderViewPaper() {
 								)
 							}
 						})
-						internalui.Probe(btn, slotID)
 						internalui.TrackClick(btn, slotID, false)
 					}
 				})
@@ -2344,8 +2341,6 @@ func (q *QuickNoteController) renderViewPaper() {
 				})
 				internalui.TactileButton(saveBtn, false, false, false)
 				saveBtn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-					internalui.RecordBounds("quick-save", r)
-					internalui.RecordBounds("save-to-note", r)
 				})
 				internalui.TrackClick(saveBtn, "quick-save", false)
 				saveBtn.OnClick(func() {
@@ -2384,7 +2379,6 @@ func (q *QuickNoteController) renderViewPaper() {
 					}},
 				})
 				internalui.TactileButton(closeBtn, false, false, false)
-				internalui.Probe(closeBtn, "quick-close")
 				internalui.TrackClick(closeBtn, "quick-close", false)
 				closeBtn.OnClick(func() {
 					q.Hide()
@@ -2404,7 +2398,6 @@ func (q *QuickNoteController) renderViewPaper() {
 		// Minimal full-featured Block Markdown editor per slot.
 		editorBox := ui.Box().Key(fmt.Sprintf("quick-editor-slot-%d", activeSlot)).
 			Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), internalui.SurfaceStageTransition())
-		internalui.Probe(editorBox, "quick-note-editor")
 		editorBox.Children(func() {
 			if sess != nil {
 				sess.Render(editorW, false)
@@ -2453,7 +2446,6 @@ func (q *QuickNoteController) renderViewPaper() {
 			)
 		})
 		internalui.ApplyUIFontFeatures(noticeRow)
-		internalui.Probe(noticeRow, "quick-notice")
 	}
 }
 
@@ -2467,7 +2459,7 @@ func (q *QuickNoteController) scheduleSyncActiveSlot() {
 		q.mu.Unlock()
 		return
 	}
-	if testing.Testing() || q.win == nil || internalui.IsProbeEnabled() {
+	if q.win == nil {
 		q.syncSessionToDiskLocked(slot)
 		q.mu.Unlock()
 		return

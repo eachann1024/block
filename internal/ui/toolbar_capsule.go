@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"testing"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -18,7 +17,7 @@ const (
 func ToolbarCapsule(el ui.Element) ui.Element {
 	c := ui.Current()
 	el = GlassToolbarCapsuleSurface(el)
-	if !el.Valid() || testing.Testing() || (c != nil && c.Preferences().ReduceMotion) {
+	if !el.Valid() || (c != nil && c.Preferences().ReduceMotion) {
 		return el
 	}
 	return el.Style(

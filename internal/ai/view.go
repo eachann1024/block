@@ -90,7 +90,6 @@ func (c *Controller) RenderPanel() {
 			c.mu.Unlock()
 		}
 	})
-	bui.Probe(panel, "ai-chat-panel")
 	chrome := c.ensureStreamChrome()
 
 	c.mu.RLock()
@@ -474,7 +473,7 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 						rowAttrs := []style.Attr{
 							style.Width(style.Fill), style.Height(rowH), style.Padding(0, 8, 0, 8),
 							style.Gap(8), style.Align(style.Center), style.Radius(rowRadius),
-							probeSafeTransition(bui.CascadeItemTransition(idx, false)),
+							bui.CascadeItemTransition(idx, false),
 						}
 						if !active && !highlighted {
 							rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)))
@@ -493,7 +492,6 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 							bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
 						}
 						bui.TactileCard(row, highlighted, false, false, false)
-						bui.Probe(row, rowID)
 						row.Children(func() {
 							convTitle := displayConversationTitle(conv)
 							selBtn := ui.ButtonBase().Key("sel-"+rowID).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Label(convTitle)
@@ -534,7 +532,6 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 			EstHeight:     estH,
 			MaxHeightCap:  historyMaxH,
 			NoPadding:     true,
-			DisableMotion: bui.IsProbeEnabled(),
 			OnClose: func() {
 				c.mu.Lock()
 				c.historyOpen = false
@@ -578,10 +575,9 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 			style.Position(style.Absolute), style.Left(x), style.Top(y),
 			style.Width(menuW), style.MaxHeight(maxH), style.Height(maxH),
 			style.Origin(1, 0.5),
-			probeSafeTransition(bui.PopoverSpringTransitionDir(6, 0)),
+			bui.PopoverSpringTransitionDir(6, 0),
 		)
 		panel = bui.FloatingSurface(panel, bui.FloatingDrawer)
-		bui.Probe(panel, "ai-history-list")
 
 		innerH := bui.MenuInnerMaxHeight(maxH)
 		if glassShell {
@@ -984,7 +980,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 			bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
 		}
 		bui.TactileButton(btn, false, false, false)
-		bui.Probe(btn, cardID)
 		btn.Children(func() {
 			icCol := pal.TextSecondary
 			if active {
@@ -1025,7 +1020,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 		MaxHeightCap:  max(winH-16, bui.MinScrollHeight),
 		NoPadding:     true,
 		FixedHeight:   true,
-		DisableMotion: bui.IsProbeEnabled(),
 		OnClose: func() {
 			c.mu.Lock()
 			c.deckOpen = false
@@ -1072,7 +1066,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 								Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2), style.PlaceholderColor(pal.Placeholder)).
 								Ref(&c.deckSearchHandle).AutoFocus()
 							bui.InputEditMenu(sInput.Element)
-							bui.Probe(sInput.Element, "ai-deck-search")
 							sInput.OnChange(func() {
 								q := searchSig.Peek()
 								*deckCursor = 0
@@ -1164,7 +1157,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							bui.Tooltip(refBtn, refLbl)
 							bui.AnimateSurfaceColors(refBtn, style.Transparent, style.Transparent, false)
 							bui.TactileButton(refBtn, false, false, false)
-							bui.Probe(refBtn, "ai-deck-refresh")
 							refBtn.Children(func() {
 								if isLoading {
 									ui.Spinner().Style(style.FontSize(tabIco), style.TextColor(pal.Accent))
@@ -1193,7 +1185,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 							bui.Tooltip(setBtn, setLbl)
 							bui.AnimateSurfaceColors(setBtn, style.Transparent, style.Transparent, false)
 							bui.TactileButton(setBtn, false, false, false)
-							bui.Probe(setBtn, "ai-deck-settings")
 							setBtn.Children(func() {
 								icons.DrawAnimated(icons.Sliders, tabIco, pal.DuoIconColors(pal.Placeholder), false)
 							})
@@ -1257,7 +1248,7 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 								style.Width(style.Fill), style.MinWidth(0), style.Height(rowH),
 								style.Padding(0, rowPX, 0, rowPX), style.Gap(theme.Space8),
 								style.Align(style.Center), style.Radius(rowRad), style.Cursor(style.CursorPointer),
-								probeSafeTransition(bui.CascadeItemTransition(idx, false)),
+								bui.CascadeItemTransition(idx, false),
 							}
 							if !active {
 								rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
@@ -1279,7 +1270,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 								bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
 							}
 							bui.TactileCard(row, highlighted, false, false, false)
-							bui.Probe(row, mID)
 							row.Children(func() {
 								fw := theme.WeightRegular
 								if active {
@@ -1350,7 +1340,6 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 									bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
 								}
 								bui.TactileButton(btn, false, false, false)
-								bui.Probe(btn, btnID)
 								btn.Children(func() {
 									col := pal.TextSecondary
 									fw := theme.WeightRegular
@@ -1386,7 +1375,6 @@ func renderDeckModelSkeleton(pal theme.Palette, rowH, rowPX, listGap float32, ro
 	widths := []float32{56, 38, 48, 34, 52, 40, 30}
 	count := min(max(rows, 1), len(widths))
 	skel := ui.Column().Key("ai-deck-skeleton").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(listGap), style.Opacity(alpha)).Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
-	bui.Probe(skel, "ai-deck-skeleton")
 	skel.Children(func() {
 		for i := range count {
 			ui.Row().Key("ai-deck-skeleton-"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(rowH), style.Padding(0, rowPX, 0, rowPX), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
@@ -1512,7 +1500,6 @@ func (c *Controller) RenderSettingsTab() {
 		sectionGap = theme.Space20
 	}
 	root := ui.Column().Key("ai-settings-section").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(sectionGap))
-	bui.Probe(root, "ai-settings-section")
 
 	var secW float32
 	if !glassShell {
@@ -1596,7 +1583,6 @@ func (c *Controller) RenderSettingsTab() {
 
 						row.Children(func() {
 							selBtn := ui.ButtonBase().Key(rowID).Style(style.Grow(1), style.MinWidth(0), style.Height(theme.SettingsListRowHeight), style.Gap(theme.Space10), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(p.Name)
-							bui.Probe(selBtn, rowID)
 							selBtn.Children(func() {
 								ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 									icons.DrawAnimated(p.Icon, theme.IconRow, pal.MonoIconColors(p.BrandColor), isExpanded)
@@ -1731,7 +1717,6 @@ func (c *Controller) RenderSettingsTab() {
 						row := ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.SettingsListRowHeight), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween))
 						row.Children(func() {
 							nameRow := ui.Row().Key(cardID).Style(style.Grow(1), style.Basis(0), style.MinWidth(theme.Space24*5), style.Height(theme.SettingsListRowHeight), style.Gap(theme.Space10), style.Align(style.Center))
-							bui.Probe(nameRow, cardID)
 							nameRow.Children(func() {
 								ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 									icons.Brand(k, theme.IconRow, pal.Text)
@@ -1788,7 +1773,6 @@ func (c *Controller) RenderSettingsTab() {
 				k := kind
 				pillID := "ai-priority-pill-" + backendProbeSuffix(k)
 				pb := ui.ButtonBase().Key(pillID).Style(style.Width(1), style.Height(1)).Label(pillID)
-				bui.Probe(pb, pillID)
 				pb.OnClick(func() {
 					_ = c.PromoteBackend(k)
 				})
@@ -1936,7 +1920,6 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 					},
 				})
 				frame.Style(style.Grow(1), style.MinWidth(0), style.Width(style.Fill), style.Radius(theme.RadiusMD))
-				bui.Probe(frame, "ai-settings-baseurl")
 			}
 			renderAISettingsField(pal, theme.Tr("接口地址", "Base URL"), stackFields, renderBaseURLInput)
 		}
@@ -1958,7 +1941,6 @@ func (c *Controller) renderProviderDetailRows(pal theme.Palette, p ProviderEntry
 					},
 				})
 				frame.Style(style.Grow(1), style.MinWidth(0), style.Radius(theme.RadiusMD))
-				bui.Probe(frame, "ai-settings-apikey")
 				toggleLbl := theme.Tr("显示", "Show")
 				toggleIc := icons.Eye
 				if showKey {
@@ -2307,7 +2289,6 @@ func (c *Controller) renderAddProviderModal(pal theme.Palette) {
 					chip := ui.ButtonBase().Key(chipID).Style(chipAttrs...).Label(lbl)
 					bui.AnimateSurfaceColors(chip, bg, style.Transparent, true)
 					bui.TactileCard(chip, false, false, isSel, false)
-					bui.Probe(chip, chipID)
 					chip.Children(func() {
 						col := pal.TextSecondary
 						if isSel {
@@ -2699,7 +2680,6 @@ func (c *Controller) renderAddAgentModal(pal theme.Palette, backends model.AIBac
 								style.Pressed(style.Background(ais.SelectedBG)),
 							).Label(lbl)
 							bui.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
-							bui.Probe(btn, rowID)
 							btn.Children(func() {
 								ui.Row().Style(style.Gap(10), style.Align(style.Center), style.Grow(1), style.Basis(0), style.MinWidth(theme.Space24*5)).Children(func() {
 									ui.Box().Style(style.Width(28), style.Height(28), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Background(ais.CapsuleBG)).Children(func() {
@@ -3084,7 +3064,6 @@ func (c *Controller) renderGeneralFeaturesSection(pal theme.Palette, annotCfg mo
 				c.mu.Lock()
 				c.annotMenuTriggerBox = r
 				c.mu.Unlock()
-				bui.RecordBounds("annotation-model-trigger", r)
 			})
 			trig.Children(func() {
 				ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Shrink(1), style.MinWidth(0)).Children(func() {
@@ -3232,7 +3211,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 			bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
 		}
 		bui.TactileButton(btn, false, false, false)
-		bui.Probe(btn, id)
 		btn.Children(func() {
 			icCol := pal.TextSecondary
 			if sel {
@@ -3259,7 +3237,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 		MaxHeightCap:  targetH,
 		NoPadding:     true,
 		FixedHeight:   true,
-		DisableMotion: bui.IsProbeEnabled(),
 		OnClose: func() {
 			c.mu.Lock()
 			c.annotMenuOpen = false
@@ -3340,7 +3317,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2), style.PlaceholderColor(pal.Placeholder)).
 								Ref(&c.annotSearchHandle).AutoFocus()
 							bui.InputEditMenu(in.Element)
-							bui.Probe(in.Element, "annotation-model-search")
 							in.OnChange(func() {
 								*annotCursor = 0
 								annotScroll.ScrollTo(0, 0)
@@ -3472,7 +3448,7 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightControl),
 								style.Padding(0, theme.Space10, 0, theme.Space10), style.Gap(theme.Space8),
 								style.Align(style.Center), style.Radius(rowRad), style.Cursor(style.CursorPointer),
-								probeSafeTransition(bui.CascadeItemTransition(pos, false)),
+								bui.CascadeItemTransition(pos, false),
 							}
 							if !isAct {
 								rowAttrs = append(rowAttrs, style.Hover(style.Background(ais.HoverBG)), style.Pressed(style.Background(ais.SelectedBG)))
@@ -3494,7 +3470,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 								bui.AnimateSurfaceColors(row, bg, style.Transparent, false)
 							}
 							bui.TactileCard(row, highlighted, false, false, false)
-							bui.Probe(row, rowID)
 							row.Children(func() {
 								fw := theme.WeightRegular
 								if isAct {
@@ -3573,7 +3548,6 @@ func (c *Controller) renderAnnotationModelPopover(pal theme.Palette, recognized 
 									bui.AnimateSurfaceColors(btn, bg, style.Transparent, false)
 								}
 								bui.TactileButton(btn, false, false, false)
-								bui.Probe(btn, btnID)
 								btn.Children(func() {
 									col := pal.TextSecondary
 									fw := theme.WeightRegular
@@ -3707,16 +3681,6 @@ func boolToBorder(v bool) float32 {
 		return 1
 	}
 	return 0
-}
-
-// probeSafeTransition keeps Scheme B enter/exit physics in normal app runs while
-// settling layout transitions immediately when layout probes are active so
-// frame-0 TargetBounds/TargetCenter probes match hit-test coordinates.
-func probeSafeTransition(tr style.Attr) style.Attr {
-	if bui.IsProbeEnabled() {
-		return style.Attr{}
-	}
-	return tr
 }
 
 func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, streaming bool, glintProg float32) {

@@ -1015,7 +1015,6 @@ func (s *Session) renderTableBorderChrome(
 		wb.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR*0.9, stepA*0.8, stepB*0.8, wFg)
 		})
-		appUi.Probe(wb, wholeID)
 		s.recordOverlayBtn(wholeID, wb)
 		wb.OnClick(func() {
 			s.toggleTableWholeMenu(idx, id)
@@ -1068,8 +1067,6 @@ func (s *Session) renderTableBorderChrome(
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR, stepA, stepB, fg)
 		})
-		appUi.Probe(btn, btnID)
-		appUi.Probe(btn, "table-col-handle")
 		s.recordOverlayBtn(btnID, btn)
 
 		btn.OnPointer(func(ev ui.PointerEvent) {
@@ -1168,8 +1165,6 @@ func (s *Session) renderTableBorderChrome(
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, false, dotR, stepA, stepB, fg)
 		})
-		appUi.Probe(btn, btnID)
-		appUi.Probe(btn, "table-row-handle")
 		s.recordOverlayBtn(btnID, btn)
 
 		btn.OnPointer(func(ev ui.PointerEvent) {
@@ -1256,7 +1251,6 @@ func (s *Session) renderTableBorderChrome(
 				p.Fill(ui.Rect{X: lx, Y: r.Y, W: lineW, H: r.H}, pal.Accent, lineW*0.5)
 			})
 		}
-		appUi.Probe(seam, seamID)
 
 		seam.OnPointer(func(ev ui.PointerEvent) {
 			b := seam.Bounds()
@@ -1683,7 +1677,6 @@ func (s *Session) renderTableBorderMenuOverlay() {
 			closeMenu()
 			appUi.Invalidate()
 		})
-		appUi.Probe(shell, "table-menu")
 		s.recordOverlayPanel("table-menu", shell)
 
 		shell.Children(func() {
@@ -1760,7 +1753,6 @@ func (s *Session) renderTableBorderMenuOverlay() {
 										}
 										icons.DrawAnimated(opt.icon, segIconSz, ic, active)
 									})
-									appUi.Probe(ab, opt.id)
 									if !s.readOnly {
 										ab.OnClick(func() {
 											switch kind {
@@ -1859,7 +1851,6 @@ func (s *Session) renderTableMenuTintRow(
 					style.Hover(style.BorderColor(pal.Accent)),
 				).Label(sw.label)
 				appUi.TactileButton(btn, false, false, on)
-				appUi.Probe(btn, sw.id)
 				if !s.readOnly {
 					btn.OnClick(func() {
 						if kind == "row" {

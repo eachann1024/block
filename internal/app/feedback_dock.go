@@ -67,7 +67,6 @@ func (w *Workspace) renderFeedbackDock(open bool, width, vpW, cardHorizMargin, g
 			if !glassShell {
 				col.Style(s.Background(pal.Paper))
 			}
-			blockui.Probe(col, "feedback-side-panel")
 			col.Children(func() {
 				hdrHeight := theme.TitleBarHeight
 				rightPad := theme.Space12

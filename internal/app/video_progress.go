@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -37,7 +36,7 @@ var videoProgress struct {
 }
 
 func videoProgressDisabled() bool {
-	return testing.Testing()
+	return false
 }
 
 func loadVideoProgressLocked() {

@@ -257,11 +257,9 @@ func (c *Controller) RenderSidebarSections() {
 					}
 				}
 				if glassShell {
-					card := bui.SettingsSection(renderCard).Key(key).Style(style.Shrink(0), style.Padding(theme.Space8), style.Gap(theme.Space6))
-					bui.Probe(card, key)
+					bui.SettingsSection(renderCard).Key(key).Style(style.Shrink(0), style.Padding(theme.Space8), style.Gap(theme.Space6))
 				} else {
 					card := ui.Column().Key(key).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(theme.Space8), style.Gap(theme.Space6), style.Radius(theme.RadiusLG), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Hairline))
-					bui.Probe(card, key)
 					card.Children(renderCard)
 				}
 			}

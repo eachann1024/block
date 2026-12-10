@@ -420,7 +420,7 @@ func (c *Controller) renderPicker(pal theme.Palette, fullscreen bool, below bool
 	wrapAttrs := []style.Attr{
 		style.Width(style.Fill), style.Padding(padTop, inset, padBottom, inset),
 		style.Origin(originX, originY),
-		probeSafeTransition(pickerTrans),
+		pickerTrans,
 	}
 	if fullscreen {
 		wrapAttrs = append(wrapAttrs, style.MaxWidth(theme.AIComposerColumnMax), style.Margin(0, style.AutoMargin))
@@ -458,7 +458,6 @@ func (c *Controller) renderPicker(pal theme.Palette, fullscreen bool, below bool
 			}
 			return false
 		})
-		bui.Probe(card, probeID)
 		card.Children(func() {
 			ui.Text(headerTitle).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.Padding(8, 12, 4, 12))
 			if len(items) == 0 {
@@ -481,7 +480,6 @@ func (c *Controller) renderPicker(pal theme.Palette, fullscreen bool, below bool
 			pickerListEl := bui.Scroll(pickerScroll).Key("ai-picker-virtual-list").Style(listAttrs...)
 			pickerListEl.Children(func() {
 				for i, it := range items {
-					rowID := fmt.Sprintf("ai-pick-%d", i)
 					isFeatured := it.kind == pickCreatePlugin
 					isSel := !pointerMode && i == selected
 					ais := pal.AISurface()
@@ -545,7 +543,6 @@ func (c *Controller) renderPicker(pal theme.Palette, fullscreen bool, below bool
 						}
 					}
 					bui.TactileCard(row, false, false, false, false)
-					bui.Probe(row, rowID)
 					if isSel {
 						activeRowEl = row
 						activeItem = it
@@ -769,7 +766,6 @@ func (c *Controller) renderComposerArea(pal theme.Palette, fullscreen bool, pane
 			ui.Column().Key("ai-composer-header-slot").Style(headerAttrs...).Children(func() {
 				if pluginMode {
 					modeRow := ui.Row().Key("ai-plugin-mode-bar").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(theme.Space4))
-					bui.Probe(modeRow, "ai-plugin-mode-bar")
 					modeRow.Children(func() {
 						icons.Draw(icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.Accent)).Style(style.NoShrink(true))
 						ui.Text(theme.Tr("插件模式", "Plugin mode")).
@@ -845,7 +841,6 @@ func (c *Controller) renderComposerArea(pal theme.Palette, fullscreen bool, pane
 				Ref(&c.composerHandle).
 				Label(theme.Tr("AI 输入框", "AI composer"))
 			bui.AutoHideScrollbars(inputEl.Element)
-			bui.Probe(inputEl.Element, "ai-composer")
 			svc := bui.ServicesFrom(cUI)
 			inputEl.OnPaste(func(string) bool {
 				return c.handleComposerPaste(svc)
@@ -977,7 +972,6 @@ func (c *Controller) renderComposerArea(pal theme.Palette, fullscreen bool, pane
 			})
 
 			actionsRow := ui.Row().Key("ai-composer-actions").Style(style.Width(style.Fill), style.Margin(theme.Space8, 0, 0, 0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8))
-			bui.Probe(actionsRow, "ai-composer-actions")
 			actionsRow.Children(func() {
 				deckAnchor = c.renderDeckTrigger(pal)
 
@@ -1014,7 +1008,6 @@ func (c *Controller) renderComposerArea(pal theme.Palette, fullscreen bool, pane
 							Style(style.Width(theme.AIComposerActionSize), style.Height(theme.AIComposerActionSize), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Cursor(style.CursorPointer), style.Background(pal.Text)).Label(stopTip)
 						bui.Tooltip(stopBtn, stopTip)
 						bui.TactileCard(stopBtn, false, false, false, false)
-						bui.Probe(stopBtn, "ai-chat-stop")
 						stopBtn.Children(func() {
 							ui.Box().Style(style.Width(theme.Space10), style.Height(theme.Space10), style.Radius(theme.Space2), style.Background(pal.Paper))
 						})
@@ -1094,7 +1087,6 @@ func (c *Controller) renderComposerArea(pal theme.Palette, fullscreen bool, pane
 						if canSend {
 							bui.TactileCard(sendBtn, false, false, false, false)
 						}
-						bui.Probe(sendBtn, "ai-chat-send")
 						sendBtn.Children(func() {
 							icons.Draw(icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
 						})
@@ -1138,7 +1130,6 @@ func (c *Controller) renderSelectionChip(pal theme.Palette, sel *EditorSelection
 		}
 		bui.GlassControlSurface(chip, false, false, false).Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0))
 	}
-	bui.Probe(chip, "ai-selection-chip")
 	if sel.PlainPreview != "" {
 		bui.Tooltip(chip, sel.PlainPreview)
 	}
@@ -1284,7 +1275,6 @@ func (c *Controller) renderDeckTrigger(pal theme.Palette) ui.Element {
 			c.mu.Unlock()
 		}
 	})
-	bui.Probe(btn, "ai-deck-trigger")
 
 	trigFont := theme.FontSmall
 	if fullscreen {

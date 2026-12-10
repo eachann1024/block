@@ -376,7 +376,7 @@ func NewWorkspace(dataDir string) *Workspace {
 			return mygo.Network.Status().Online
 		},
 		ReportStoreError: func(pluginID, route, kind string) {
-			if !updater.IsPackagedBuild() || blockui.IsSmokeActive() || w.State().TelemetryOff || telemetry.EnvDisabled() {
+			if !updater.IsPackagedBuild() || w.State().TelemetryOff || telemetry.EnvDisabled() {
 				return
 			}
 			telemetry.ReportStoreError(pluginID, route, kind)
@@ -542,7 +542,7 @@ func NewWorkspace(dataDir string) *Workspace {
 	} else {
 		w.startupNanos.Store(0)
 	}
-	if updater.IsPackagedBuild() && !blockui.IsSmokeActive() {
+	if updater.IsPackagedBuild() {
 		if !w.State().TelemetryOff && !telemetry.EnvDisabled() {
 			w.dirtyExit.Store(telemetry.BeginSession(actualDir))
 			w.telemetryArmed.Store(true)
@@ -6605,7 +6605,7 @@ func (w *Workspace) updateStateAsync(mut func(*model.AppState)) {
 		return
 	}
 	w.mu.RLock()
-	syncMode := w.win == nil || blockui.IsProbeEnabled()
+	syncMode := w.win == nil
 	w.mu.RUnlock()
 	if syncMode {
 		_, _ = files.UpdateState(mut)
@@ -6811,7 +6811,7 @@ func (w *Workspace) flushOrScheduleDirtySessions() {
 		return
 	}
 	w.mu.Lock()
-	if w.win == nil || blockui.IsProbeEnabled() {
+	if w.win == nil {
 		w.mu.Unlock()
 		w.FlushDirtySessions()
 		return
@@ -7031,7 +7031,7 @@ func (w *Workspace) runSessionSaves(generation uint64, batch []pendingSessionSav
 
 func (w *Workspace) scheduleSaveSidebarWidth(clamped float32) {
 	w.mu.Lock()
-	if w.win == nil || blockui.IsProbeEnabled() {
+	if w.win == nil {
 		w.hasPendingSidebarW = false
 		w.mu.Unlock()
 		_, _ = files.UpdateState(func(st *model.AppState) {
@@ -8053,7 +8053,6 @@ func (w *Workspace) renderFrame() {
 	start := time.Now()
 	defer func() { mainStallWatch.observe(time.Since(start)) }()
 	mainStallWatch.vpW, mainStallWatch.vpH = blockui.WindowSize(c)
-	blockui.ClearTargets()
 
 	w.zoomEditor.Store(w.zoomTargetsEditor())
 	w.handleEditorZoomShortcuts()
@@ -8091,7 +8090,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 		w.mu.Unlock()
 		blockui.ClearWebViewHoles()
 		root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Shell), style.TextColor(pal.Text), style.Overflow(style.Clip))
-		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
 			ui.Column().Key("stage-export").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
 				w.exportCtrl.Render()
@@ -8101,7 +8099,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 				w.pluginUI.renderToast(blockui.CornerDockWindow)
 			}
 			blockui.RenderCornerDocks()
-			blockui.RenderSmokeHUD()
 		})
 		return
 	}
@@ -8116,7 +8113,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 		if feats := theme.UIFontFeatures(); len(feats) > 0 {
 			root.Style(style.FontFeatures(strings.Join(feats, ",")))
 		}
-		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
 			notePath := w.historyView.NotePath
 			ui.Column().Key("stage-history").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
@@ -8182,7 +8178,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStagePageHistory, TitlebarProps{}))
 			w.renderPluginOverlays(blockui.CornerDockWindow)
 			blockui.RenderCornerDocks()
-			blockui.RenderSmokeHUD()
 		})
 		return
 	}
@@ -8193,7 +8188,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 		w.wasFullWindowStage = true
 		w.mu.Unlock()
 		root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Shell), style.TextColor(pal.Text), style.Overflow(style.Clip))
-		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
 			ui.Column().Key("stage-plugin").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
 				w.RenderPluginStage(pal)
@@ -8202,7 +8196,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStagePluginFullWindow, TitlebarProps{}))
 			w.renderPluginOverlays(blockui.CornerDockWindow)
 			blockui.RenderCornerDocks()
-			blockui.RenderSmokeHUD()
 		})
 		return
 	}
@@ -8371,7 +8364,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
 		root.Style(style.FontFeatures(strings.Join(feats, ",")))
 	}
-	blockui.Probe(root, "workspace-root")
 
 	canEdgeLeft, canEdgeRight, edgeSafeL, edgeSafeR := w.edgeFloat.PrepareFrame(
 		w, vpW, layout, inSettings, aiImmersive, activeSess,
@@ -8921,7 +8913,7 @@ func (w *Workspace) renderWorkspaceChrome() {
 						w.chatDockOwner = dockOwner
 						useWebView := activeSurf != nil && ((activeSurf.IsHTML && (!activeSurf.HTMLShowSource || !activeSurf.HasSource)) ||
 							activeSurf.IsAudio || (activeSurf.IsPDF && !pdf.NativeSupported()) || activeSurf.IsPluginViewer() ||
-							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed() && !blockui.IsProbeEnabled()))
+							(activeSurf.UsesWebViewPreview() && w.Window() != nil && !w.Window().IsDestroyed()))
 						if !useWebView && activeStage == nil {
 							blockui.ClearWebViewHoles()
 						}
@@ -8943,7 +8935,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
 								panelCard.Style(style.BorderWidth(theme.GlassBorderWidth), style.BorderColor(pal.Glass(false).PaperBorder))
 							}
-							blockui.Probe(panelCard, "workspace-panel-card")
 							paperEdgeBG := chrome.Card
 							panelCard.Children(func() {
 								theme.WithSurface("paper", func() {
@@ -9179,7 +9170,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 					drawerTop, drawerInset = glassDrawerTop, 0 // workspace body already has the outer pad
 				}
 				scrim := ui.Box().Key("sidebar-drawer-scrim").Style(style.Position(style.Absolute), style.Left(0), style.Top(drawerTop), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
-				blockui.Probe(scrim, "sidebar-drawer-scrim")
 				scrim.OnClick(func() {
 					w.ToggleSidebar(vpW)
 				})
@@ -9193,7 +9183,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 				var drawer ui.Element
 				if glassShell {
 					drawer = blockui.FloatingSurface(drawerBox, blockui.FloatingDrawer)
-					blockui.Probe(drawer, "sidebar-drawer-panel")
 				} else {
 					drawerBox.Style(style.Radius(theme.RadiusLG), style.Overflow(style.Clip), style.Background(pal.Sidebar))
 					drawer = blockui.Elevate(drawerBox, theme.ElevationDrawer)
@@ -9257,7 +9246,6 @@ func (w *Workspace) renderWorkspaceChrome() {
 		blockui.RenderCornerDocks()
 
 		// 4. Visual Smoke HUD (click ripple + step banner when smoke mode is enabled).
-		blockui.RenderSmokeHUD()
 	})
 	if glassActive {
 		c.Root().Style(style.Background(style.Transparent))
@@ -10093,7 +10081,6 @@ func (w *Workspace) renderEmptyWorkspaceMascot(activeNB string, emptyFolder, all
 			editor.PaintBackdrop(p, r, paperPal, winBackdrop, false)
 		})
 	}
-	blockui.Probe(box, "workspace-empty")
 }
 
 func renderWorkspaceEmptyActions(rows func()) {
@@ -10121,7 +10108,6 @@ func (w *Workspace) renderGhostPage(st model.AppState, allowAutoFocus bool, winB
 			in.AutoFocus()
 		}
 		blockui.InputEditMenu(in.Element)
-		blockui.Probe(in.Element, "empty-ghost-title")
 		in.OnChange(func() {
 			w.ghostTitle = ghostSig.Peek()
 		})
@@ -10164,7 +10150,6 @@ func (w *Workspace) renderGhostPage(st model.AppState, allowAutoFocus bool, winB
 			editor.PaintBackdrop(p, r, paperPal, winBackdrop, false)
 		})
 	}
-	blockui.Probe(box, "workspace-empty")
 }
 
 // createTitledNote creates a note in the target folder, names it title when

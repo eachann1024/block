@@ -17,7 +17,6 @@ import (
 	"path"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -176,9 +175,6 @@ func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services bui.S
 
 func (s *logMediaStore) resolve(rawURL string, services bui.Services) logMediaAsset {
 	if !validLogMediaURLString(rawURL) {
-		return logMediaAsset{Unavailable: true}
-	}
-	if testing.Testing() && !isLoopbackURL(rawURL) {
 		return logMediaAsset{Unavailable: true}
 	}
 	now := time.Now()

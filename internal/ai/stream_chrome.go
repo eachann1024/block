@@ -469,7 +469,6 @@ func renderThinkingLive(pal theme.Palette, turnKey string, preview string, think
 
 func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, thinkSecs int, inRail bool) {
 	slot := ui.Column().Key("ai-process-live-"+turnKey).Style(s.Width(s.Fill), s.Gap(theme.Space2))
-	bui.Probe(slot, "ai-process-live")
 	slot.Children(func() {
 		padX := float32(0)
 		if inRail {
@@ -507,13 +506,10 @@ func renderThinkingLiveInner(pal theme.Palette, turnKey string, preview string, 
 }
 
 func streamInstantSettle() bool {
-	return bui.IsProbeEnabled()
+	return false
 }
 
 func streamingScrollAnimation() *ui.Animation {
-	if bui.IsProbeEnabled() {
-		return nil
-	}
 	return &ui.Smooth
 }
 

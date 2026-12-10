@@ -98,7 +98,6 @@ func RenderPage(
 	}
 
 	root := ui.Column().Key("plugin-page-"+pluginID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.SettingsSectionGap))
-	bui.Probe(root, "plugin-page-"+pluginID)
 
 	var wrappedChange func(string, any, bool)
 	if onChange != nil {
@@ -846,7 +845,6 @@ func renderItem(
 				mygostyle.Hover(mygostyle.Background(hoverBG)),
 			)
 			bui.InputEditMenu(in)
-			bui.Probe(well, inputID)
 			if ti != nil {
 				ti.OnFocus(func(focused bool) {
 					if bindings != nil && bindings.SetInputFocus != nil {
@@ -2055,7 +2053,6 @@ func renderPreviewItem(pluginID string, pv *plugins.UIPreview) {
 	// TODO(mygo 1.0): .Border(pcol.OuterBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	frame := ui.Column().Key("plugin-preview-"+pluginID+"-"+pv.Title).
 		Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space16), mygostyle.Gap(theme.Space12), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pcol.OuterBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.OuterBorder))
-	bui.Probe(frame, "plugin-preview-"+pluginID)
 
 	frame.Children(func() {
 		// Meta header bar: Title + Badge + resolved Subtitle (e.g. target path in ~/Downloads)
@@ -2909,7 +2906,6 @@ func renderChecklistItem(
 				if strings.TrimSpace(o.Tooltip) != "" {
 					bui.WrappedTooltip(row, o.Tooltip)
 				}
-				bui.Probe(row, rowID)
 
 				row.Children(func() {
 					boxBG := mygostyle.Transparent

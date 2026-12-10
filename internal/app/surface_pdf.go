@@ -6,7 +6,6 @@ import (
 	"math"
 	"path/filepath"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -473,7 +472,7 @@ func (s *TabSurface) renderPDFPreview(
 ) {
 	c := ui.Current()
 	pal := theme.Ocean()
-	syncMode := testing.Testing() || blockui.IsProbeEnabled()
+	syncMode := false
 	s.ensurePDFOpened(syncMode)
 
 	st := &s.pdf
@@ -495,7 +494,6 @@ func (s *TabSurface) renderPDFPreview(
 
 	// TODO(mygo 1.0): .Background(canvasBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	root := ui.Box().Key("pdf-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(canvasBG))
-	blockui.Probe(root, "pdf-preview-stage")
 	root.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if loading || len(pageSizes) == 0 {
@@ -705,7 +703,6 @@ func (s *TabSurface) renderPDFToolbarDock(
 			blockui.FloatingSurface(capsule, blockui.FloatingPopover).
 				Style(style.Height(theme.GlassCapsuleHeight), style.Radius(theme.RadiusPill))
 		}
-		blockui.Probe(capsule, "pdf-toolbar-capsule")
 		capsule.Children(func() {
 			// Group 1: Page navigation
 			prevBtn := blockui.IconButton(icons.ChevronUp, blockui.IconButtonOptions{
@@ -880,7 +877,7 @@ func (s *TabSurface) renderPDFErrorStage(
 		reason = theme.Tr("此 PDF 文件不包含可预览的页面。", "This PDF has no previewable pages.")
 	}
 
-	stage := blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
+	blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
 		icons.Mascot(icons.MascotReadError, theme.EmptyMascotSize)
 		blockui.EmptyHeading(filepath.Base(s.Path))
 		blockui.EmptyLead(reason).Style(style.MaxWidth(theme.EmptyActionWidth), style.MinWidth(0), style.Wrap(true))
@@ -901,5 +898,4 @@ func (s *TabSurface) renderPDFErrorStage(
 			}
 		})
 	}).Key("pdf-preview-failed")
-	blockui.Probe(stage, "pdf-preview-failed")
 }

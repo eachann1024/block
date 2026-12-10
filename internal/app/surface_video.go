@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"path/filepath"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -65,7 +64,7 @@ func (s *TabSurface) videoSiblings() (prev, next string) {
 	}
 	s.videoSiblingsAsked = true
 	path, onRedraw := s.Path, s.OnRedraw
-	if path == "" || onRedraw == nil || testing.Testing() || blockui.IsProbeEnabled() {
+	if path == "" || onRedraw == nil {
 		return "", ""
 	}
 	go func() {
@@ -157,7 +156,7 @@ func (s *TabSurface) videoCoverImage() ui.ImageSource {
 	}
 	s.videoCoverAsked = true
 	path, onRedraw := s.Path, s.OnRedraw
-	if path == "" || onRedraw == nil || testing.Testing() || blockui.IsProbeEnabled() {
+	if path == "" || onRedraw == nil {
 		return nil
 	}
 	go func() {
@@ -203,7 +202,6 @@ func (s *TabSurface) renderVideoPreview(onOpenExternal func(path string)) {
 	}
 	s.trackVideoProgress(player)
 	stage := ui.Box().Key("video-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper))
-	blockui.Probe(stage, "video-preview-stage")
 	stage.Children(func() {
 		opts := blockui.VideoPlayerOptions{
 			ID:                "tab-video",

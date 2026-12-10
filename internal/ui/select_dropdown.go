@@ -137,9 +137,6 @@ func DropdownSelect(
 
 	btn.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		state.TriggerRect = r
-		if id != "" && IsProbeEnabled() {
-			RecordBounds(id, r)
-		}
 	})
 
 	btn.Children(func() {

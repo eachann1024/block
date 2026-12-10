@@ -30,7 +30,6 @@ func renderPluginStatusStrip(sup *plugins.Supervisor, getSelection, getFile func
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.Hairline))
 		}
 		row := ui.Row().Style(s.Width(s.Fill), s.Height(theme.HeightChrome), s.Padding(0, theme.Space16), s.Gap(theme.Space12), s.Align(s.Center), s.Justify(s.End))
-		blockui.Probe(row, "plugin-status-strip")
 		renderItems := func() {
 			for _, it := range items {
 				item := it
@@ -60,7 +59,6 @@ func renderPluginStatusStrip(sup *plugins.Supervisor, getSelection, getFile func
 						ui.Text(item.Text).
 							Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(txtCol), s.SingleLine(true), s.Ellipsis("…"))
 					})
-					blockui.Probe(btn, key)
 					btn.OnClick(func() {
 						sel := ""
 						if getSelection != nil {
@@ -91,7 +89,6 @@ func renderPluginStatusStrip(sup *plugins.Supervisor, getSelection, getFile func
 						ui.Text(item.Text).
 							Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"))
 					})
-					blockui.Probe(wrap, key)
 				}
 			}
 		}

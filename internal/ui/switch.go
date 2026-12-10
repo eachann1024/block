@@ -3,7 +3,6 @@ package ui
 import (
 	"math"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/theme"
@@ -316,7 +315,7 @@ func SwitchWithOptions(opts SwitchOptions) bool {
 	if stateKey == "" && opts.Label != "" {
 		stateKey = "anon:" + opts.Label
 	}
-	reduceMotion := testing.Testing() || prefs.ReduceMotion
+	reduceMotion := prefs.ReduceMotion
 	now := time.Now()
 	if stateKey != "" {
 		updateSwitchState(stateKey, opts.PluckKey, curOn, phase, false, opts.ErrorKey, now, reduceMotion)
@@ -372,7 +371,7 @@ func SwitchWithOptions(opts SwitchOptions) bool {
 		if pNow.IsZero() {
 			pNow = time.Now()
 		}
-		rm := testing.Testing() || p.Preferences().ReduceMotion
+		rm := p.Preferences().ReduceMotion
 
 		pos := float32(0)
 		fillRatio := float32(0)
@@ -519,7 +518,6 @@ func SwitchWithOptions(opts SwitchOptions) bool {
 	})
 
 	if opts.ID != "" {
-		Probe(sw, opts.ID)
 	}
 	return false
 }
@@ -797,7 +795,7 @@ func PluckDivider(key string) ui.Element {
 			return
 		}
 		midY := bounds.Y + bounds.H*0.5
-		rm := testing.Testing() || p.Preferences().ReduceMotion
+		rm := p.Preferences().ReduceMotion
 		if rm || key == "" {
 			p.Line(bounds.X, midY, bounds.X+bounds.W, midY, 1, pal.Hairline)
 			return

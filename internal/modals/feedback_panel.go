@@ -306,7 +306,6 @@ func (m *Manager) renderFeedbackAuthorMessage(msg feedback.Message) {
 			} else {
 				bubble.Style(s.Radius(theme.RadiusXL), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 			}
-			internalui.Probe(bubble, "feedback-author-message")
 			bubble.Children(func() {
 				ui.Text(msg.Message).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text))
 			})
@@ -522,7 +521,6 @@ func (m *Manager) renderFeedbackComposer(pad float32) {
 			in.Key("feedback-message").
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0), s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.CaretColor(pal.Accent), s.PlaceholderColor(pal.Placeholder)).Label(theme.Tr("反馈内容", "Feedback message"))
 			internalui.AutoHideScrollbars(in.Element)
-			internalui.Probe(in.Element, "feedback-message")
 			svc := internalui.CurrentServices()
 			in.OnPaste(func(string) bool { return m.handleFeedbackPaste(svc) })
 			internalui.InputEditMenu(in.Element)
@@ -577,7 +575,6 @@ func (m *Manager) renderFeedbackComposer(pad float32) {
 				if canSend {
 					send.Style(s.Hover(s.Background(pal.AccentHover)))
 				}
-				internalui.Probe(send, "feedback-send")
 				internalui.TrackClick(send, "feedback-send", !canSend)
 				send.Children(func() {
 					icons.Draw(icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
@@ -608,7 +605,6 @@ func (m *Manager) renderFeedbackLogStrip() {
 			btn.Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.Hover)), s.Pressed(s.Background(pal.Selected)))
 		}
 		internalui.AnimateSurfaceColors(btn, s.Transparent, s.Transparent, false)
-		internalui.Probe(btn, "feedback-log-view")
 		internalui.TrackClick(btn, "feedback-log-view", !hasLog)
 		if hasLog {
 			internalui.RichTooltip(btn, internalui.TooltipSpec{

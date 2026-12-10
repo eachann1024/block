@@ -11,7 +11,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -731,17 +730,6 @@ func (c *Controller) snapshotChatsLocked() []model.Conversation {
 func (c *Controller) persistChatsLocked() {
 	snap := c.snapshotChatsLocked()
 	c.chatPersistSeq++
-	seq := c.chatPersistSeq
-	if testing.Testing() {
-		c.chatPersistDirty = false
-		c.chatPersistPending = nil
-		if c.chatPersistTimer != nil {
-			c.chatPersistTimer.Stop()
-			c.chatPersistTimer = nil
-		}
-		c.writeChatsSnapshot(snap, seq)
-		return
-	}
 	c.chatPersistPending = snap
 	c.chatPersistDirty = true
 	if c.chatPersistTimer == nil {

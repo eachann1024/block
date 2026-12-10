@@ -209,7 +209,6 @@ func renderSearchPreview(pal theme.Palette, st *searchPaletteState, hit model.Se
 	hasHeader := meta.folder != "" || pv.lines > 0 || meta.titleMatch
 
 	pane := ui.Column().Key("search-preview").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Background(bg))
-	internalui.Probe(pane, "search-preview")
 	pane.Children(func() {
 		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if hasHeader {

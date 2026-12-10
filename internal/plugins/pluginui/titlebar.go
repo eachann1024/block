@@ -55,7 +55,6 @@ func (c *Controller) RenderTitlebarLeading(tab string, _ func(nextTab string)) b
 				icons.DrawAnimated(icons.ChevronLeft, theme.IconInline, pal.HoverIconColors(false), false)
 				ui.Text(theme.Tr("应用商店", "App Store")).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
-			bui.Probe(backBtn, "store-tb-back")
 			backBtn.OnClick(func() {
 				c.CloseTitlebarOverlays()
 				c.closeStoreReadme()
@@ -498,7 +497,6 @@ func (c *Controller) renderTitlebarErrorPill(pluginID, label, detail string, isW
 		ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
 			theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
 	})
-	bui.Probe(btn, "plugin-tb-error-"+pluginID)
 	if open {
 		if b := btn.Bounds(); b.W > 0 {
 			c.titlebarErrAnchor = b
@@ -627,7 +625,6 @@ func renderTitlebarGhostAction(opts titlebarGhostActionOpts) ui.Element {
 		ui.Text(opts.Label).Style(lblAttrs...)
 	})
 	if opts.ID != "" {
-		bui.Probe(btn, opts.ID)
 	}
 	return btn
 }
@@ -779,7 +776,6 @@ func (c *Controller) renderRunningActionPill(
 			})
 		}
 	})
-	bui.Probe(pill, "plugin-tb-running-"+pluginID)
 	pill.OnClick(func() {
 		if canCancel {
 			c.sup.CancelAction(pluginID)
@@ -921,7 +917,6 @@ func (c *Controller) renderTitlebarErrorPopover(tab string, _ func(nextTab strin
 	card := bui.ApplyPlacementMotion(bui.PopoverSurface(ui.Column().Key("plugin-tb-err-popover-"+pluginID).
 		Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH), style.Padding(theme.Space16), style.Gap(theme.Space10)).
 		Role(ui.RoleDialog)), pl)
-	bui.Probe(card, "plugin-tb-err-popover-"+pluginID)
 	card.Children(func() {
 		ui.Text(headline).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
 			theme.WeightTitle)), style.TextColor(headlineCol))
@@ -1007,7 +1002,6 @@ func renderPopoverTextLink(id, label string) ui.Element {
 		ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
 			theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 	})
-	bui.Probe(btn, id)
 	return btn
 }
 
@@ -1053,7 +1047,6 @@ func (c *Controller) renderTitlebarMoreMenu(tab string, onSelectTab func(nextTab
 	panel := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("plugin-tb-more-menu").
 		Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 	bui.NavigateMenu(panel, items, &c.titlebarMenuCursor)
-	bui.Probe(panel, "plugin-tb-more-menu")
 	panel.Children(func() {
 		bui.Scroll(nil).Style(style.Width(style.Fill), style.MaxHeight(bui.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {

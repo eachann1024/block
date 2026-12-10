@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -1229,8 +1228,7 @@ const textUndoCoalesceWindow = 600 * time.Millisecond
 
 func (s *Session) pushCoalescedTextUndo(key string) {
 	now := time.Now()
-	if !testing.Testing() &&
-		key != "" &&
+	if key != "" &&
 		key == s.lastUndoKey &&
 		len(s.undoStack) > 0 &&
 		len(s.redoStack) == 0 &&

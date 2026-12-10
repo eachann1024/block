@@ -36,9 +36,8 @@ type FloatingMenuPanelOptions struct {
 	AutoFocus     bool
 	Inline        bool
 	OnClose       func()
-	DisableEsc    bool
-	DisableMotion bool
-	FixedHeight   bool
+	DisableEsc  bool
+	FixedHeight bool
 }
 
 // FloatingMenuPanel renders a unified top-level floating menu/popover container.
@@ -95,14 +94,7 @@ func FloatingMenuPanel(opts FloatingMenuPanelOptions, body func(panel ui.Element
 		} else {
 			MenuSurface(card)
 		}
-		if opts.DisableMotion {
-			card.Style(s.Origin(pl.OriginX, pl.OriginY))
-		} else {
-			ApplyPlacementMotion(card, pl)
-		}
-		if opts.ID != "" {
-			Probe(card, opts.ID)
-		}
+		ApplyPlacementMotion(card, pl)
 		if body != nil {
 			body(card, layout)
 		}

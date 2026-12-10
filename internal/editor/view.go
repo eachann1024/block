@@ -6,7 +6,6 @@ import (
 	"runtime"
 	"strings"
 	"sync/atomic"
-	"testing"
 	"time"
 	"unicode/utf8"
 
@@ -160,7 +159,6 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	})
 	root.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
-		appUi.RecordBounds("editor", r)
 		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) {
 			appUi.Invalidate()
 		}
@@ -311,7 +309,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 					defer func() { s.inBlockFlow = false }()
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
-					canVirt := !s.embedded && !s.minimal && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtualizeBlockThreshold
+					canVirt := !s.embedded && !s.minimal && nBlocks > virtualizeBlockThreshold
 					if !canVirt {
 						s.settleVirtDebt()
 					}
@@ -1069,13 +1067,9 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 				appUi.Invalidate()
 			}
 		}
-		if appUi.IsProbeEnabled() {
-			appUi.RecordBounds(fmt.Sprintf("block-%d", id), r)
-		}
 		if highlightBand != nil {
 			band := highlightBand(r)
 			p.Border(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.JumpHighlightBorderW, theme.RadiusSM)
-			appUi.RecordBounds("outline-target-highlight", band)
 		}
 		if dragTarget {
 			s.paintBlockDropMarker(p, r, b, pal)
@@ -1104,7 +1098,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		if s.soloAddID != id {
 			s.soloAddID, s.soloAddAt = id, time.Now()
 		}
-		if !testing.Testing() && time.Since(s.soloAddAt) < soloAddIntroDur {
+		if time.Since(s.soloAddAt) < soloAddIntroDur {
 			soloIntro = true
 			appUi.ScheduleInvalidate(16 * time.Millisecond)
 		}
@@ -1171,7 +1165,6 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 								delBtn.Children(func() {
 									icons.DrawAnimated(icons.KeyBackspace, s.scale(theme.IconAction), pal.TintedIconColors(pal.Danger), false)
 								})
-								appUi.Probe(delBtn, "first-line-delete-badge")
 								delBtn.OnClick(func() {
 									s.pressJustBegan = false
 									s.deferFlowMutation(func() {
@@ -1296,7 +1289,6 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 								grip.Children(func() {
 									icons.DrawAnimated(icons.Drag, icGutter, gripIcon, tableWholeActive || gripActive)
 								})
-								appUi.Probe(grip, gripID)
 								s.recordOverlayBtn(gripID, grip)
 								s.handleBlockGripGesture(grip, idx, id)
 							}
@@ -1340,7 +1332,6 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 										icons.DrawAnimated(icons.ChevronRight, icGutter, ic, false)
 									})
 								})
-								appUi.Probe(foldBtn, foldID)
 								foldBtn.OnClick(func() {
 									s.pressJustBegan = false
 									s.toggleFold(id)
@@ -1421,7 +1412,6 @@ func (s *Session) renderDividerBlock(idx int, isFocused bool) {
 	box.Children(func() {
 		ui.Box().Key("hr-line").Style(style.Width(style.Fill), style.Height(lineH), style.Background(lineColor))
 	})
-	appUi.Probe(box, fmt.Sprintf("divider-%d", s.doc.Blocks[idx].ID))
 }
 
 func resolvedEditorFont() string {
@@ -1551,7 +1541,6 @@ func (s *Session) renderRichTextBlock(idx int, b *model.Block, isFocused, isHove
 					calloutIC.Fill = st.IconFill
 					icons.DrawAnimated(calloutIcon(curKind), s.scale(16), calloutIC, open)
 				})
-				appUi.Probe(iconBtn, "callout-icon")
 				s.recordOverlayBtn(iconID, iconBtn)
 				iconBtn.OnClick(func() {
 					toggleMenu()
@@ -2781,7 +2770,6 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 			}
 		})
 	}
-	appUi.Probe(card, fmt.Sprintf("code-card-%d", id))
 
 	card.Children(func() {
 		// Top controls bar: left Source toggle (for Mermaid/LaTeX/CSV), right Copy + Lang pill
@@ -2902,7 +2890,6 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 							label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
 						}
 					})
-					appUi.Probe(langBtn, langID)
 					s.recordOverlayBtn(langID, langBtn)
 					if !readOnly {
 						langBtn.OnClick(func() {
@@ -3272,9 +3259,6 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 				} else {
 					grid.Style(style.Width(style.Fill))
 				}
-				if appUi.IsProbeEnabled() {
-					appUi.Probe(grid, fmt.Sprintf("code-preview-%d", id))
-				}
 				renderPlainTableRows(grid, rows, f14, s.zoom(), func(cell string) string { return cell })
 			}
 			if maxCols > 6 {
@@ -3304,10 +3288,6 @@ func (s *Session) renderCodePreview(id model.BlockID, canon, src string) {
 	} else {
 		box.Style(style.Radius(theme.RadiusSM), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.Hairline))
 	}
-	if appUi.IsProbeEnabled() {
-		appUi.Probe(box, fmt.Sprintf("code-preview-%d", id))
-	}
-
 	box.Children(func() {
 		switch canon {
 		case "csv":
@@ -3747,7 +3727,6 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 							icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
 						}
 					})
-					appUi.Probe(addCol, "table-add-col")
 					s.handleTableExtendGesture(addCol, idx, id, tableExtendCol, colWidths)
 				})
 			}
@@ -3773,7 +3752,6 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 				addRow.Children(func() {
 					icons.DrawAnimated(icons.Plus, s.scale(theme.IconAction), pal.HoverIconColors(isRowDrag), isRowDrag)
 				})
-				appUi.Probe(addRow, "table-add-row")
 				s.handleTableExtendGesture(addRow, idx, id, tableExtendRow, nil)
 			})
 		}
@@ -3803,7 +3781,6 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 		s.recordTableCellWinRect(blockID, rIdx, cIdx, r, needHScroll)
 		if jumpTarget {
 			p.Border(r, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.JumpHighlightBorderW, theme.RadiusXS)
-			appUi.RecordBounds("search-target-cell", r)
 		}
 	})
 	box.Style(style.Cursor(style.CursorText))
@@ -4407,19 +4384,17 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 		s.imageMu.Unlock()
 		return nil, false
 	}
-	// Never hit live remote hosts synchronously on the UI thread or inside offline tests/probes.
-	if isRemote && (s.host == nil || testing.Testing() || appUi.IsProbeEnabled()) {
-		if s.host == nil && !testing.Testing() && !appUi.IsProbeEnabled() {
-			if raw, ct, ok := peekRemoteImageRaw(src); ok {
+	// Never hit live remote hosts synchronously on the UI thread.
+	if isRemote && s.host == nil {
+		if raw, ct, ok := peekRemoteImageRaw(src); ok {
+			s.imageMu.Unlock()
+			if decoded, err := decodeEditorImage(raw, src, ct); err == nil {
+				s.imageMu.Lock()
+				s.storeCachedImageLocked(src, decoded)
 				s.imageMu.Unlock()
-				if decoded, err := decodeEditorImage(raw, src, ct); err == nil {
-					s.imageMu.Lock()
-					s.storeCachedImageLocked(src, decoded)
-					s.imageMu.Unlock()
-					return decoded, true
-				}
-				return nil, false
+				return decoded, true
 			}
+			return nil, false
 		}
 		s.imageMu.Unlock()
 		return nil, false
@@ -4434,7 +4409,7 @@ func (s *Session) resolveImageSource(src string) (ui.ImageSource, bool) {
 			return loadLocalImageInScope(dir, projectRoot, src)
 		}
 	}
-	if s.host != nil && !testing.Testing() && !appUi.IsProbeEnabled() {
+	if s.host != nil {
 		if s.imageLoading == nil {
 			s.imageLoading = make(map[string]bool)
 		}
@@ -4615,7 +4590,6 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 			}
 			s.recordImageLayoutBounds(id, picBox)
 			picBox.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				appUi.RecordBounds(fmt.Sprintf("image-%d", id), r)
 				if s.recordImageWinRect(id, r) && isFocused {
 					appUi.Invalidate()
 				}
@@ -4773,7 +4747,6 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 								IgnoreInput(true)
 							appUi.Elevate(pill, theme.ElevationRaised)
 						})
-						appUi.Probe(h, side.probe)
 						h.OnPointer(func(ev ui.PointerEvent) {
 							if ev.Button != 0 && ev.Kind == ui.PointerPress {
 								return
@@ -4961,7 +4934,6 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 		} else {
 			appUi.FloatingSurface(bar, appUi.FloatingPopover)
 		}
-		appUi.Probe(bar, "image-toolbar")
 		if !glassShell {
 			s.recordOverlayPanel("image-toolbar", bar)
 		}

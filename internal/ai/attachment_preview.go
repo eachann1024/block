@@ -280,9 +280,7 @@ func (c *Controller) renderUserMessageAttachments(pal theme.Palette, convID uint
 				bui.AnimateSurfaceColors(pill, ais.CapsuleBG, ais.CapsuleBorder, true)
 				bui.TactileButton(pill, false, false, false)
 				if probeFirst && i == 0 {
-					bui.Probe(pill, "ai-user-message")
 				}
-				bui.Probe(pill, "ai-user-attachment")
 				c.attachFileTooltip(pill, fa.att, 0, 0, false, theme.Tr("点击查看详情", "Click to preview"))
 				pill.Children(func() {
 					icons.DrawAnimated(icons.Note, theme.IconAction, pal.DuoIconColors(pal.Accent), false)
@@ -320,9 +318,7 @@ func (c *Controller) renderMessageImageTile(
 	bui.AnimateSurfaceColors(tile, ais.MediaFrameBG, ais.CapsuleBorder, true)
 	bui.TactileCard(tile, false, false, false, false)
 	if asUserMsgProbe {
-		bui.Probe(tile, "ai-user-message")
 	}
-	bui.Probe(tile, "ai-user-attachment")
 	c.attachFileTooltip(tile, att, iw, ih, failed, theme.Tr("点击放大查看", "Click to zoom"))
 
 	tile.Children(func() {
@@ -383,7 +379,6 @@ func (c *Controller) renderComposerImageTile(pal theme.Palette, ais theme.AISurf
 		s.BorderWidth(1), s.BorderColor(ais.CapsuleBorder),
 		s.Hover(s.BorderColor(pal.Accent)),
 	)
-	bui.Probe(frame, "ai-attachment-chip")
 
 	frame.Children(func() {
 		previewBtn := ui.ButtonBase().Key(id+"-preview").Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).Label(theme.Tr("预览 ", "Preview ") + att.Name)
@@ -443,7 +438,6 @@ func (c *Controller) renderComposerFileChip(pal theme.Palette, ais theme.AISurfa
 	} else {
 		bui.AnimateSurfaceColors(chip, ais.CapsuleBG, ais.CapsuleBorder, true)
 	}
-	bui.Probe(chip, "ai-attachment-chip")
 
 	chip.Children(func() {
 		openBtn := ui.ButtonBase().Key(id+"-open").Style(s.Height(s.Fill), s.Shrink(1), s.MinWidth(0), s.Gap(theme.Space6), s.Align(s.Center), s.Cursor(s.CursorPointer)).Label(theme.Tr("查看 ", "Preview ") + att.Name)

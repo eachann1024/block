@@ -3,7 +3,6 @@ package ui
 import (
 	"math"
 	"runtime"
-	"testing"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -85,9 +84,6 @@ func AIDockMorphTransition() s.Attr {
 // AIStageMorphTransition animates the full-screen AI stage in and out with pure
 // compositor transforms (opacity + subtle slide/scale).
 func AIStageMorphTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(18), s.Scale(0.985), s.Opacity(0.02)),
 		s.Exit(s.X(18), s.Scale(0.985), s.Opacity(0)),
@@ -104,9 +100,6 @@ func AIStageMorphTransition() s.Attr {
 
 // StageCrossfadeTransition cross-fades primary stages without relayouting children.
 func StageCrossfadeTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0.02)),
 		s.Exit(s.Opacity(0)),
@@ -131,7 +124,7 @@ func TreeDrawerProgress(_ ui.Element, _ string, expanded bool) (float32, bool) {
 // JumpScrollAnimation returns the scroll animation for in-document jumps,
 // snapping immediately during tests or initial tab mount when smooth is false.
 func JumpScrollAnimation(smooth bool) *ui.Animation {
-	if !smooth || testing.Testing() {
+	if !smooth {
 		return nil
 	}
 	return &jumpScroll
@@ -143,7 +136,7 @@ func almostZero(v, eps float32) bool {
 
 // TactileButtonStyle returns a declarative press-scale style for buttons.
 func TactileButtonStyle(disabled bool) s.Attr {
-	if disabled || testing.Testing() {
+	if disabled {
 		return s.Attr{}
 	}
 	return s.Of(
@@ -154,7 +147,7 @@ func TactileButtonStyle(disabled bool) s.Attr {
 
 // TactileCardStyle returns a declarative press-scale style for cards/rows.
 func TactileCardStyle(disabled bool) s.Attr {
-	if disabled || testing.Testing() {
+	if disabled {
 		return s.Attr{}
 	}
 	return s.Of(
@@ -165,14 +158,14 @@ func TactileCardStyle(disabled bool) s.Attr {
 
 // TactileButton and TactileCard apply declarative press-scale response to el.
 func TactileButton(el ui.Element, _, _, disabled bool) ui.Element {
-	if disabled || testing.Testing() {
+	if disabled {
 		return el
 	}
 	return el.Style(TactileButtonStyle(false))
 }
 
 func TactileCard(el ui.Element, _, _, _, disabled bool) ui.Element {
-	if disabled || testing.Testing() {
+	if disabled {
 		return el
 	}
 	return el.Style(TactileCardStyle(false))
@@ -195,9 +188,6 @@ func AnimateSurfaceColors(el ui.Element, bg, border s.Color, hasBorder bool) ui.
 
 // DockedPanelTransition animates docked side rails inside a surface.
 func DockedPanelTransition(fromRight bool) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	dx := float32(-8)
 	if fromRight {
 		dx = 8
@@ -218,9 +208,6 @@ func DockedPanelTransition(fromRight bool) s.Attr {
 
 // PanelContentSwapTransition cross-fades what a persistent panel shows.
 func PanelContentSwapTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0.02)),
 		s.Exit(s.Opacity(0)),
@@ -235,9 +222,6 @@ func PanelContentSwapTransition() s.Attr {
 
 // FloatingDrawerTransition animates the narrow-viewport floating sidebar drawer.
 func FloatingDrawerTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(-12), s.Opacity(0.02)),
 		s.Exit(s.X(-12), s.Opacity(0)),
@@ -255,9 +239,6 @@ func FloatingDrawerTransition() s.Attr {
 
 // EdgeFloatCardTransition slides the floating Sidebar and AI cards from their edge.
 func EdgeFloatCardTransition(fromRight bool) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	dx := float32(-8)
 	if fromRight {
 		dx = 8
@@ -280,9 +261,6 @@ func EdgeFloatCardTransition(fromRight bool) s.Attr {
 // SettingsDrawerGenieTransition pulls the narrow Settings floating navigation card
 // toward the top-left sidebar toggle on exit.
 func SettingsDrawerGenieTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(-12), s.Y(-10), s.Scale(0.92), s.Opacity(0.02)),
 		s.Exit(s.X(-18), s.Y(-22), s.Scale(0.16), s.Opacity(0)),
@@ -306,9 +284,6 @@ func SpringPanelTo(_ ui.Element, _ string, target float32) float32 {
 
 // ScrimFadeTransition fades modal and drawer backdrop scrims in and out cleanly.
 func ScrimFadeTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0.02)),
 		s.Exit(s.Opacity(0)),
@@ -337,9 +312,6 @@ func CascadeItemTransition(idx int, _ bool) s.Attr {
 }
 
 func rowRevealTransition(idx int) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	if idx < 0 {
 		idx = 0
 	} else if idx > 8 {
@@ -366,9 +338,6 @@ func rowRevealTransition(idx int) s.Attr {
 
 // SurfaceStageTransition uses a small rise when switching primary views.
 func SurfaceStageTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Y(3), s.Opacity(0.15)),
 		s.Exit(s.Opacity(0)),
@@ -385,9 +354,6 @@ func SurfaceStageTransition() s.Attr {
 
 // ModalSpringTransition gives centered and top-anchored dialogs a short entrance.
 func ModalSpringTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Y(-4), s.Scale(0.98), s.Opacity(0.01)),
 		s.Exit(s.Y(-3), s.Scale(0.99), s.Opacity(0)),
@@ -418,9 +384,6 @@ func MenuHoverPillTransition() s.Attr {
 
 // MenuHoverPillTransitionFor scopes the hover pill match identity.
 func MenuHoverPillTransitionFor(scope string) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	var match any = menuHoverMatch{}
 	if scope != "" {
 		match = scopedMenuHoverMatch{scope: scope}
@@ -441,9 +404,6 @@ func MenuHoverPillTransitionFor(scope string) s.Attr {
 
 // SelectionPillTransition slides a list's selection capsule to the newly selected row.
 func SelectionPillTransition(match any) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0)),
 		s.Exit(s.Opacity(0)),
@@ -465,9 +425,6 @@ func PopoverSpringTransition() s.Attr {
 
 // PopoverSpringTransitionDir animates a popover entering from offset (dx, dy).
 func PopoverSpringTransitionDir(dx, dy float32) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(dx), s.Y(dy), s.Scale(0.96), s.Opacity(0.01)),
 		s.Exit(s.X(dx*0.5), s.Y(dy*0.5), s.Scale(0.98), s.Opacity(0)),
@@ -491,9 +448,6 @@ func PopoverTransitionForPlacement(p ResolvedPlacement) s.Attr {
 
 // TooltipFadeTransition fades tooltips cleanly in and out.
 func TooltipFadeTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0.01)),
 		s.Exit(s.Opacity(0)),
@@ -508,9 +462,6 @@ func TooltipFadeTransition() s.Attr {
 
 // OutlinePopoverTransition blooms the outline card/panel smoothly.
 func OutlinePopoverTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(6), s.Opacity(0.01)),
 		s.Exit(s.X(4), s.Opacity(0)),
@@ -530,9 +481,6 @@ var toastEnterAnim = ui.Animation{Duration: 240 * time.Millisecond, Ease: treeDr
 
 // ToastBannerTransition floats top-right Liquid Glass notification banners in.
 func ToastBannerTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(4), s.Y(-10), s.Scale(0.96), s.Opacity(0.01)),
 		s.Exit(s.Y(-6), s.Scale(0.97), s.Opacity(0)),
@@ -551,9 +499,6 @@ func ToastBannerTransition() s.Attr {
 
 // GutterHandleTransition shows per-row editor affordances without overshoot.
 func GutterHandleTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Opacity(0.02)),
 		s.Exit(s.Opacity(0)),
@@ -569,9 +514,6 @@ func GutterHandleTransition() s.Attr {
 
 // LiveStepSwapTransition swaps the live step line of an AI run.
 func LiveStepSwapTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Y(14), s.Opacity(0)),
 		s.Exit(s.Y(-14), s.Opacity(0)),
@@ -589,9 +531,6 @@ func LiveStepSwapTransition() s.Attr {
 
 // LiveTrailItemTransition pops a finished-step icon or reference chip into place.
 func LiveTrailItemTransition() s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.Scale(0.7), s.Opacity(0)),
 		s.Exit(s.Opacity(0)),
@@ -617,9 +556,6 @@ func SpringTo(_ ui.Element, _ string, target float32) float32 {
 
 // ResizeHandleTransition fades an image resize grip in and out.
 func ResizeHandleTransition(inward float32) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	return s.Of(
 		s.Enter(s.X(min(max(inward, -3), 3)), s.Opacity(0.3)),
 		s.Exit(s.Opacity(0)),
@@ -644,9 +580,6 @@ func CarouselSlideExit(dir int) s.Attr {
 
 // CarouselSlideTransition slides and cross-fades a featured carousel slide.
 func CarouselSlideTransition(dir int) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	d := float32(1)
 	if dir < 0 {
 		d = -1
@@ -667,9 +600,6 @@ func CarouselSlideTransition(dir int) s.Attr {
 
 // CarouselArtParallaxTransition adds subtle horizontal depth to carousel slide art.
 func CarouselArtParallaxTransition(dir int) s.Attr {
-	if testing.Testing() {
-		return s.Attr{}
-	}
 	d := float32(1)
 	if dir < 0 {
 		d = -1

@@ -5,7 +5,6 @@ import (
 	"math"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -346,13 +345,11 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 		}
 		scrim := ui.Box().Key(id+"-scrim").
 			Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), style.Background(scrimColor), ScrimFadeTransition())
-		Probe(scrim, id+"-scrim")
 
 		layer := ui.Column().Key(id+"-layer").
 			Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Bottom(0), lightboxLayerTransition()).
 			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(displayName)
 		ApplyUIFontFeatures(layer)
-		Probe(layer, id)
 
 		indexChanged := !st.hasRenderedIndex || st.lastRenderedIndex != st.Index
 		st.hasRenderedIndex = true
@@ -621,7 +618,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 							Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
 								theme.WeightMono)), style.TextColor(mutedFG), style.SingleLine(true))
 					})
-					Probe(countEl, id+"-count")
 				}
 			}
 
@@ -663,7 +659,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 						zoomCluster.Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space4, 0, theme.Space4),
 							style.Radius(theme.RadiusMD), style.Background(zoomBG), style.BorderWidth(1), style.BorderColor(zoomBorder))
 					}
-					Probe(zoomCluster, id+"-zoom")
 
 					zoomCluster.Children(func() {
 						outBtn := renderLightboxToolbarIcon(id+"-zoom-out", icons.TbMinus, theme.Tr("缩小", "Zoom Out"), "-", zoomButtonH, theme.IconInline, darkChrome, false, false, effectiveZoom <= minZ+0.001)
@@ -699,7 +694,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 								"tnum",
 							)
 						})
-						Probe(pctBtn, id+"-zoom-pct")
 						pctBtn.OnClick(func() {
 							if st.FitMode {
 								setActualZoom()
@@ -754,7 +748,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 									return titleFG
 								}), style.SingleLine(true))
 						})
-						Probe(fitBtn, id+"-zoom-fit")
 						fitBtn.OnClick(func() {
 							setFitZoom()
 						})
@@ -791,7 +784,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 						copyShortcut = "cmd-c"
 					}
 					copyBtn := renderLightboxToolbarIcon(id+"-copy-"+itemKey, copyIcon, copyTip, copyShortcut, theme.IconButtonBox, theme.IconAction, darkChrome, copiedActive, false, item.Unavailable || item.Loading)
-					Probe(copyBtn, id+"-copy")
 					copyBtn.OnClick(func() {
 						if cb.OnCopy(st.Index) {
 							st.CopiedUntil = time.Now().Add(1500 * time.Millisecond)
@@ -803,7 +795,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 
 				if !isImageItem && cb.OnOpenURL != nil && item.OpenURL != "" {
 					openBtn := renderLightboxToolbarIcon(id+"-open-url-"+itemKey, icons.LinkOpen, theme.Tr("在浏览器中打开", "Open in Browser"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
-					Probe(openBtn, id+"-open-url")
 					openBtn.OnClick(func() {
 						cb.OnOpenURL(st.Index)
 					})
@@ -811,7 +802,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 
 				if cb.OnReveal != nil && !item.Unavailable {
 					revBtn := renderLightboxToolbarIcon(id+"-reveal-"+itemKey, icons.FolderReveal, lightboxRevealLabel(), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, false, false)
-					Probe(revBtn, id+"-reveal")
 					revBtn.OnClick(func() {
 						cb.OnReveal(st.Index)
 					})
@@ -825,7 +815,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 						fsTip = theme.Tr("退出全屏", "Exit Fullscreen")
 					}
 					fsBtn := renderLightboxToolbarSVG(id+"-fullscreen", fsGlyph, fsTip, "F", darkChrome, isWinFS)
-					Probe(fsBtn, id+"-fullscreen")
 					fsBtn.OnClick(func() {
 						wakeChrome()
 						toggleWindowFullscreen()
@@ -920,7 +909,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 
 				if item.CanRemove && cb.OnRemove != nil {
 					remBtn := renderLightboxToolbarIcon(id+"-remove-"+itemKey, icons.Trash, theme.Tr("移除附件", "Remove Attachment"), "", theme.IconButtonBox, theme.IconAction, darkChrome, false, true, false)
-					Probe(remBtn, id+"-remove")
 					remBtn.OnClick(func() {
 						cb.OnRemove(st.Index)
 					})
@@ -944,11 +932,9 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 				padL := tb.Left + theme.GlassShellPad
 				padR := tb.Right + theme.GlassShellPad
 				toolbarEl = ui.Row().Key(id+"-toolbar").Style(style.Width(style.Fill), style.Height(headerH), style.NoShrink(true), style.Padding(0, padR, 0, padL), style.Gap(theme.Space8), style.Align(style.Center), lightboxChromeTransition())
-				Probe(toolbarEl, id+"-toolbar")
 				toolbarEl.Children(func() {
 					leftCapsule := ui.Row().Key(id+"-toolbar-left").Style(style.Height(toolbarH), style.Shrink(1), style.MinWidth(0), style.Padding(0, theme.Space12, 0, theme.Space4), style.Gap(theme.Space8), style.Align(style.Center))
 					FloatingSurface(leftCapsule, FloatingMediaToolbar)
-					Probe(leftCapsule, id+"-toolbar-left")
 					leftCapsule.OnHover(func(in bool) { st.toolbarHovered = in })
 					leftCapsule.Children(renderLeftItems)
 
@@ -956,7 +942,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 
 					rightCapsule := ui.Row().Key(id+"-toolbar-right").Style(style.Height(toolbarH), style.NoShrink(true), style.Padding(0, theme.Space4, 0, theme.Space4), style.Gap(actionGap), style.Align(style.Center))
 					FloatingSurface(rightCapsule, FloatingMediaToolbar)
-					Probe(rightCapsule, id+"-toolbar-right")
 					rightCapsule.OnHover(func(in bool) { st.toolbarHovered = in })
 					rightCapsule.Children(renderRightItems)
 				})
@@ -965,7 +950,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 				padR := max(tb.Right+theme.Space12, theme.Space16)
 				toolbarEl = ui.Row().Key(id+"-toolbar").
 					Style(style.Width(style.Fill), style.Height(headerH), style.NoShrink(true), style.Padding(0, padR, 0, padL), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(toolbarBG), lightboxChromeTransition())
-				Probe(toolbarEl, id+"-toolbar")
 				toolbarEl.OnHover(func(in bool) { st.toolbarHovered = in })
 				toolbarEl.Children(renderToolbarContent)
 			} else {
@@ -982,7 +966,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 					toolbarEl = ui.Row().Key(id+"-toolbar").
 						Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(headerH), style.Padding(0, theme.Space12, 0, theme.Space12), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween), ModalSpringTransition())
 					FloatingSurface(toolbarEl, FloatingLightboxCard)
-					Probe(toolbarEl, id+"-toolbar")
 					toolbarEl.OnHover(func(in bool) { st.toolbarHovered = in })
 					toolbarEl.Children(renderToolbarContent)
 					if rightDragW > 0 {
@@ -1019,7 +1002,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 				} else {
 					FloatingSurface(filmstripEl, kind)
 				}
-				Probe(filmstripEl, id+"-filmstrip")
 				filmstripEl.OnHover(func(in bool) { st.toolbarHovered = in })
 
 				filmstripEl.Children(func() {
@@ -1122,7 +1104,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 										}
 									}
 								})
-								Probe(thumb, thumbID)
 								if isSelected && indexChanged {
 									thumb.ScrollIntoView(ui.ScrollIntoViewOptions{})
 								}
@@ -1165,7 +1146,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 
 			stageWrap.Children(func() {
 				stageEl = ScrollBoth(scrollSt).Key(id + "-stage-scroll").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
-				Probe(stageEl, id+"-stage")
 
 				stageEl.Children(func() {
 					ui.Column().
@@ -1362,7 +1342,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 								}
 								frame := ui.ButtonBase().Key(id+"-image-"+imgKey).
 									Style(style.NoShrink(true), style.Cursor(cursor)).Label(displayName)
-								Probe(frame, id+"-image")
 								itemImg := item.Image
 								frame.Children(func() {
 									if item.IsAnimation && item.Video != nil {
@@ -1500,9 +1479,6 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 }
 
 func lightboxLayerTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),
@@ -1516,9 +1492,6 @@ func lightboxLayerTransition() style.Attr {
 }
 
 func lightboxChromeTransition() style.Attr {
-	if testing.Testing() {
-		return style.Attr{}
-	}
 	return style.Of(
 		style.Enter(style.Opacity(0)),
 		style.Exit(style.Opacity(0)),
@@ -1986,7 +1959,6 @@ func renderLightboxStatusCard(
 	card := ui.Column().Key(cardID).
 		Style(style.Width(theme.EmptyActionWidth), style.Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24), style.Gap(theme.Space10), style.Align(style.Center), ModalSpringTransition())
 	FloatingSurface(card, FloatingLightboxCard)
-	Probe(card, cardID)
 
 	card.Children(func() {
 		if loading {
@@ -2042,12 +2014,10 @@ func renderLightboxFileCard(
 		card := ui.Column().Key(cardID).
 			Style(style.Width(cardW), style.MaxHeight(cardH), style.NoShrink(true), style.Overflow(style.Clip), ModalSpringTransition())
 		FloatingSurface(card, FloatingLightboxCard)
-		Probe(card, cardID)
 
 		card.Children(func() {
 			textScrollKey := fmt.Sprintf("%s-text-scroll-%d", id, st.Index)
 			textScroll := Scroll().Key(textScrollKey).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
-			Probe(textScroll, id+"-text-scroll")
 			textScroll.Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space16, theme.Space20)).Children(func() {
 					txt := ui.Text(item.TextPreview).
@@ -2094,7 +2064,6 @@ func renderLightboxFileCard(
 	card := ui.Column().Key(cardID).
 		Style(style.Width(cardW), style.NoShrink(true), style.Padding(theme.Space24, theme.Space24, theme.Space24, theme.Space24), style.Gap(theme.Space10), style.Align(style.Center), ModalSpringTransition())
 	FloatingSurface(card, FloatingLightboxCard)
-	Probe(card, cardID)
 
 	card.Children(func() {
 		icons.Duo(icons.Note, theme.EmptyMascotCompactSize, true)

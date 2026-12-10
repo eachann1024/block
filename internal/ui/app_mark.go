@@ -132,7 +132,6 @@ func AppMarkButton(o AppMarkOptions) ui.Element {
 		dot, size := pal.UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
 		// DrawOver replaces the smoke probe's, so record its bounds here too.
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			RecordBounds(id, r)
 			rect := ui.Rect{X: r.X + r.W - size - 2, Y: r.Y + 2, W: size, H: size}
 			if glassMode {
 				bg := glassGhostBackground(g, hoveredSig.Peek(), pressedSig.Peek(), o.Active)
@@ -145,7 +144,6 @@ func AppMarkButton(o AppMarkOptions) ui.Element {
 			pt.Fill(rect, dot, size/2)
 		})
 	} else {
-		Probe(btn, id)
 	}
 	return btn
 }

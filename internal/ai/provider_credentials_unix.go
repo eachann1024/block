@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"testing"
 	"time"
 
 	"github.com/zalando/go-keyring"
@@ -143,9 +142,6 @@ func unprotectProviderCredentials(data []byte) ([]byte, error) {
 
 // useKeyringForMasterKey avoids macOS keychain prompts on unsigned dev/test builds.
 func useKeyringForMasterKey() bool {
-	if testing.Testing() {
-		return false
-	}
 	if runtime.GOOS != "darwin" {
 		return true
 	}

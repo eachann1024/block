@@ -153,7 +153,6 @@ func emptyActionRow(id, label string, lead func(active bool), shortcut string) u
 		}
 	})
 	if id != "" {
-		Probe(row, id)
 	}
 	return row
 }
@@ -207,7 +206,6 @@ func GhostRow(id, label string, glyph icons.Icon) ui.Element {
 		ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(fg), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 	})
 	if id != "" {
-		Probe(row, id)
 	}
 	return row
 }

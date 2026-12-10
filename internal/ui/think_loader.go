@@ -20,7 +20,7 @@ func ThinkOrbitLoader(size float32, color s.Color) ui.Element {
 	if size <= 0 {
 		return ui.Box().Style(s.Width(0), s.Height(0), s.NoShrink(true))
 	}
-	staticMode := c.Preferences().ReduceMotion || IsProbeEnabled()
+	staticMode := c.Preferences().ReduceMotion
 	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
 	startTime := c.Now()
 	start := &startTime

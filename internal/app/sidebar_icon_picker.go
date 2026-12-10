@@ -252,7 +252,6 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 			}
 			pluginui.DrawFileIconAnimated(ic.Ref, spec, 20, colors, selected)
 		})
-		blockui.Probe(cell, "icon-picker-cell:"+ic.ID)
 
 		if allowReveal && selected && p.State.IconPickerRevealCurrent {
 			cell.ScrollIntoView(ui.ScrollIntoViewOptions{
@@ -345,7 +344,6 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 									blockui.SlidingSelectionPill(iconPickerRailSelectionMatch{})
 								})
 							}
-							blockui.Probe(cb, "icon-rail:"+cat.ID)
 							cb.OnClick(func() {
 								p.State.IconPickerActiveCat = cat.ID
 								p.State.IconPickerJumpCat = cat.ID
@@ -445,7 +443,6 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 									}
 								})
 						})
-						blockui.Probe(sw, "icon-tint:"+string(t))
 						sw.OnClick(func() {
 							applyTint(t)
 						})
@@ -471,7 +468,6 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 					resetBtn.Children(func() {
 						icons.DrawAnimated(icons.Refresh, theme.IconAction, pal.DuoIconColors(fg), false)
 					})
-					blockui.Probe(resetBtn, "icon-picker-reset")
 					if hasCustom {
 						resetBtn.OnClick(func() {
 							resetIcon()

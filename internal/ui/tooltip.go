@@ -421,7 +421,6 @@ func AttachedTooltipCard(key any, anchor ui.Element, spec TooltipCardSpec, probe
 		tip.Key(key).PassThrough(true).IgnoreInput(true)
 		renderTooltipCardBody(tip, anchor, pal, spec)
 		if probeID != "" {
-			Probe(tip, probeID)
 		}
 	})
 }

@@ -1188,7 +1188,6 @@ func (c *htmlPreviewController) renderPlaceholder(pal theme.Palette, surf *TabSu
 	if glassShell {
 		wrap.Style(style.Background(pal.Paper))
 	}
-	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
 		card := ui.Column().Key("html-preview-placeholder").
 			Style(style.Width(htmlPreviewPlaceholderCardW), style.MaxWidth(htmlPreviewPlaceholderCardW), style.MinWidth(0), style.Padding(theme.Space24), style.Gap(theme.Space12))
@@ -1282,8 +1281,7 @@ func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev 
 	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if loading {
 		// TODO(mygo 1.0): .Background(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		wrap := ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Paper))
-		blockui.Probe(wrap, "html-preview-stage")
+		ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Paper))
 		return
 	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
@@ -1310,7 +1308,6 @@ func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev 
 	}
 
 	wrap := ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
-	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
 		ui.WebView(entry.wv).Key("html-preview-webview-"+entry.token).Style(style.Width(style.Fill), style.Height(style.Fill)).
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {

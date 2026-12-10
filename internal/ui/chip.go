@@ -89,7 +89,6 @@ func Chip(opts ChipOptions) ui.Element {
 		}
 	})
 	if opts.ID != "" {
-		Probe(btn, opts.ID)
 	}
 	return btn
 }

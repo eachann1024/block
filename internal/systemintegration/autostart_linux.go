@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 )
 
 func linuxAutoStartDesktopPath() (string, error) {
@@ -34,9 +33,6 @@ func quoteDesktopExec(path string) string {
 
 // SetAutoStart enables or disables launching Block at login via an XDG autostart desktop entry.
 func SetAutoStart(enabled bool) error {
-	if testing.Testing() {
-		return nil
-	}
 	desktopPath, err := linuxAutoStartDesktopPath()
 	if err != nil {
 		return err
@@ -68,9 +64,6 @@ X-GNOME-Autostart-enabled=true
 
 // AutoStartEnabled reports whether the XDG autostart desktop entry is currently present.
 func AutoStartEnabled() bool {
-	if testing.Testing() {
-		return false
-	}
 	desktopPath, err := linuxAutoStartDesktopPath()
 	if err != nil {
 		return false

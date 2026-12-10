@@ -198,7 +198,6 @@ func renderPluginTitlebarButton(p TitlebarProps, b plugins.ResolvedTitlebarButto
 	slotID := pluginButtonSlotID(b)
 	ctxOpen := p.MenuState != nil && p.MenuState.PluginCtxOpen && p.MenuState.PluginCtxSlotID == slotID
 	key := "titlebar-plugin:" + slotID
-	legacyProbeID := "titlebar-plugin-" + b.PluginID + "-" + b.ID
 	boxSize := theme.ChromeBoxSize
 	boxRad := theme.RadiusMD
 	if theme.GlassShellEnabled() {
@@ -272,15 +271,10 @@ func renderPluginTitlebarButton(p TitlebarProps, b plugins.ResolvedTitlebarButto
 			})
 		}
 	})
-	if dotBadge || blockui.IsProbeEnabled() {
+	if dotBadge {
 		dot, ring := pal.Accent, titlebarBadgeRim(pal)
-		showDot := dotBadge
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds(key, r)
-			blockui.RecordBounds(legacyProbeID, r)
-			if showDot {
-				paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-			}
+			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 		})
 	}
 	if ctxOpen {
@@ -355,7 +349,6 @@ func renderFeedbackButton(p TitlebarProps) {
 		pal := theme.Ocean()
 		dot, ring := pal.Accent, titlebarBadgeRim(pal)
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("titlebar-feedback", r)
 			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 		})
 	}
@@ -542,7 +535,6 @@ func renderPageMorePill(p TitlebarProps, group string, availW float32) {
 					}
 					ring := titlebarBadgeRim(pal)
 					btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-						blockui.RecordBounds("titlebar-more", r)
 						paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
 					})
 				}
@@ -672,7 +664,6 @@ func renderSendAllSegment(p TitlebarProps) {
 			ui.Text(strconv.Itoa(p.AnnotDrafts)).Style(s.FontSize(theme.FontBody), s.LineHeight(20.0/theme.FontBody), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.Accent), s.SingleLine(true))
 		}
 	})
-	blockui.Probe(btn, "annotations-send-all")
 	if enabled {
 		btn.OnClick(func() {
 			p.OnSendAnnotations()

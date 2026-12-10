@@ -43,7 +43,6 @@ func renderSourceFindBar(bar ui.Element, f *codeed.FindBar) {
 	}
 	blockui.FloatingSurface(bar, blockui.FloatingFindBar)
 	bar.Style(s.Origin(1, 0), blockui.PopoverSpringTransitionDir(0, -4))
-	blockui.Probe(bar, "source-find-bar")
 	if h := bar.Bounds().H; h > 0 {
 		blockui.RegisterCornerDockItem(blockui.CornerDockEditor, blockui.CornerDockItem{
 			Key:   "source-findbar-spacer",
@@ -82,7 +81,6 @@ func renderSourceFindBar(bar ui.Element, f *codeed.FindBar) {
 				}
 				f.QueryInput(in).OnTextKey(blockui.TakeHostChord)
 				blockui.InputEditMenu(in.Element)
-				blockui.Probe(in.Element, "source-find-input")
 
 				sourceFindOption(f.CaseSensitive(), "Aa", theme.Tr("区分大小写", "Match case"))
 				sourceFindOption(f.Regexp(), ".*", theme.Tr("正则表达式", "Regular expression"))
@@ -145,7 +143,6 @@ func renderSourceReplaceRow(f *codeed.FindBar) {
 		}
 		f.ReplacementInput(in).OnTextKey(blockui.TakeHostChord)
 		blockui.InputEditMenu(in.Element)
-		blockui.Probe(in.Element, "source-find-replace-input")
 
 		ui.Box().Style(s.Grow(1))
 		count, _ := f.Matches()

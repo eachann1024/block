@@ -362,7 +362,6 @@ func (s *Session) renderPlanReviewRow(idx int, meta frameBlockMeta) (handled, ho
 			h.rect = content
 			appUi.Invalidate()
 		}
-		appUi.RecordBounds(fmt.Sprintf("plan-hunk-%d", k), content)
 	})
 	row.Children(func() {
 		if len(items) == 0 {
@@ -491,7 +490,6 @@ func (s *Session) renderPlanReviewBar() {
 		} else {
 			appUi.MenuSurface(bar).Style(style.Padding(padY, padX), style.Gap(barGap), style.Align(style.Center))
 		}
-		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if pr.barRect != r {
 				pr.barRect = r
@@ -585,7 +583,6 @@ func (s *Session) planBarButton(id, label string, fg style.Color, disabled bool,
 			style.Ellipsis("…"),
 		)
 	})
-	appUi.Probe(btn, id)
 	if !disabled {
 		if onHover != nil {
 			btn.OnHover(onHover)

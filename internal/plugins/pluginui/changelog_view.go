@@ -167,7 +167,6 @@ func renderStoreDetailTabs(
 						Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
 							theme.WeightControl)), s.TextColor(lblColor), s.SingleLine(true))
 				})
-				bui.Probe(btn, btnID)
 				btn.OnClick(func() {
 					preview.activeTab = tab.id
 					if tab.id == storeDetailTabChangelog {

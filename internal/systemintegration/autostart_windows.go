@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"testing"
 
 	"golang.org/x/sys/windows/registry"
 )
@@ -19,9 +18,6 @@ const (
 
 // SetAutoStart enables or disables launching Block at login via the HKCU Run registry key.
 func SetAutoStart(enabled bool) error {
-	if testing.Testing() {
-		return nil
-	}
 	if !enabled {
 		k, err := registry.OpenKey(registry.CURRENT_USER, windowsRunKeyPath, registry.SET_VALUE)
 		if err != nil {
@@ -53,9 +49,6 @@ func SetAutoStart(enabled bool) error {
 
 // AutoStartEnabled reports whether the Block Run registry entry is currently configured.
 func AutoStartEnabled() bool {
-	if testing.Testing() {
-		return false
-	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, windowsRunKeyPath, registry.QUERY_VALUE)
 	if err != nil {
 		return false

@@ -121,7 +121,6 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(pal.LightboxStageBG()), lightboxLayerTransition()).
 			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label)
 		ApplyUIFontFeatures(layer)
-		Probe(layer, opts.ID+"-theater")
 
 		now := c.Now()
 		wake := func() {

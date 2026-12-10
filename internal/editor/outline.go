@@ -1,11 +1,9 @@
 package editor
 
 import (
-	"fmt"
 	"math"
 	"slices"
 	"strings"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -512,13 +510,9 @@ func (s *Session) switchOutlineView(next model.OutlineViewMode, now time.Time) {
 		if s.outlineCardBlockID == 0 && s.outlineHoverBlockID != 0 {
 			s.outlineCardBlockID = s.outlineHoverBlockID
 		}
-		if !testing.Testing() {
-			// Switching from the tall list panel to the shorter centered card often places
-			// the cursor temporarily outside the card's top edge; give a brief grace window.
-			s.outlineLeaveAt = now.Add(650 * time.Millisecond)
-		} else {
-			s.outlineLeaveAt = time.Time{}
-		}
+		// Switching from the tall list panel to the shorter centered card often places
+		// the cursor temporarily outside the card's top edge; give a brief grace window.
+		s.outlineLeaveAt = now.Add(650 * time.Millisecond)
 	default:
 		s.outlineLeaveAt = time.Time{}
 	}
@@ -604,9 +598,7 @@ func (s *Session) syncOutlineTracking(now time.Time) {
 			s.outlineIdleFadeAt = time.Time{}
 		}
 		if now.Before(s.outlineJumpLockUntil) {
-			if !testing.Testing() {
-				appUi.ScheduleInvalidate(s.outlineJumpLockUntil.Sub(now) + 5*time.Millisecond)
-			}
+			appUi.ScheduleInvalidate(s.outlineJumpLockUntil.Sub(now) + 5*time.Millisecond)
 		} else {
 			s.outlineJumpLockID = 0
 			s.outlineJumpLockUntil = time.Time{}
@@ -649,7 +641,7 @@ func (s *Session) outlineOpacity(el ui.Element, now time.Time) float32 {
 	_ = el
 	hoverOrOpen := s.outlineRailHovered || s.outlineMode != outlineModeClosed
 	scrollingWake := !s.outlineWakeUntil.IsZero() && now.Before(s.outlineWakeUntil)
-	if scrollingWake && !testing.Testing() {
+	if scrollingWake {
 		appUi.ScheduleInvalidate(s.outlineWakeUntil.Sub(now) + 5*time.Millisecond)
 	} else if !s.outlineWakeUntil.IsZero() && !now.Before(s.outlineWakeUntil) {
 		s.outlineWakeUntil = time.Time{}
@@ -663,9 +655,6 @@ func (s *Session) outlineOpacity(el ui.Element, now time.Time) float32 {
 	} else if scrollingWake {
 		s.outlineIdleFadeAt = time.Time{}
 		target = 1.0
-	} else if testing.Testing() {
-		s.outlineWasAwake = false
-		s.outlineIdleFadeAt = time.Time{}
 	} else {
 		if s.outlineWasAwake {
 			s.outlineWasAwake = false
@@ -780,7 +769,6 @@ func (s *Session) renderOutlineRail() {
 		popupStage := ui.Column().Key("outline-popup-stage").
 			Style(style.Position(style.Absolute), style.Top(vp.Y), style.Bottom(bottomEdge), style.Left(popupLeft), style.Width(popupStageW), style.Justify(style.Center), style.Align(style.End)).
 			PassThrough(true)
-		appUi.Probe(popupStage, "outline-popup-stage")
 		popupStage.Children(func() {
 			switch s.outlineMode {
 			case outlineModeHoverCard:
@@ -855,7 +843,6 @@ func (s *Session) renderOutlineHoverCard(pal theme.Palette, items []model.Outlin
 	card := appUi.MenuShellSurface(ui.Column().Key("outline-hovercard").
 		Style(style.Width(cardW), style.Padding(padY, padX), style.Gap(space6), style.Origin(1, 0.5), appUi.OutlinePopoverTransition())).
 		OnScroll(s.forwardRailScroll)
-	appUi.Probe(card, "outline-hovercard")
 
 	card.Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(space6)).Children(func() {
@@ -927,7 +914,6 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 	panel := appUi.MenuShellSurface(ui.Column().Key("outline-popover").
 		Style(style.Width(panelW), style.MaxHeight(panelMaxH), style.Origin(1, 0.5), appUi.OutlinePopoverTransition()))
 	s.outlinePanelHandle = panel
-	appUi.Probe(panel, "outline-popover")
 
 	var (
 		listHoveredID model.BlockID
@@ -964,7 +950,6 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 						Label(theme.Tr("筛选目录", "Filter headings"))
 					s.outlineInputHandle = in.Element
 					appUi.InputEditMenu(in.Element)
-					appUi.Probe(in.Element, "outline-filter-input")
 					in.OnChange(func() {
 						s.outlineFilter = filterSig.Peek()
 						appUi.Invalidate()
@@ -1107,7 +1092,6 @@ func (s *Session) renderOutlinePanel(pal theme.Palette, items []model.OutlineIte
 							title.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
 						}
 					})
-					appUi.Probe(row, fmt.Sprintf("outline-item-%d", origIdx))
 					if isActive && s.outlineRevealPending {
 						row.ScrollIntoView(ui.ScrollIntoViewOptions{
 							Animation: appUi.JumpScrollAnimation(true),
@@ -1166,7 +1150,6 @@ func (s *Session) renderOutlineTicks(pal theme.Palette, items []model.OutlineIte
 	rail := ui.Column().Key("outline-rail").
 		Style(style.Width(theme.OutlineRailWidth), style.Align(style.Start), style.Gap(0)).
 		OnScroll(s.forwardRailScroll)
-	appUi.Probe(rail, "outline-rail")
 
 	var hoveredBlockID model.BlockID
 	rail.Children(func() {
@@ -1202,7 +1185,6 @@ func (s *Session) renderOutlineTicks(pal theme.Palette, items []model.OutlineIte
 				barBox.Style(style.Width(w))
 				appUi.AnimateSurfaceColors(barBox, barCol, style.Transparent, false)
 			})
-			appUi.Probe(tickBtn, fmt.Sprintf("outline-bar-%d", origIdx))
 			tickBtn.OnClick(func() {
 				s.JumpToBlock(item.BlockIndex)
 				appUi.Invalidate()
@@ -1257,11 +1239,6 @@ func (s *Session) updateOutlineHoverState(
 
 		switch s.outlineMode {
 		case outlineModeHoverCard:
-			if testing.Testing() {
-				s.clearOutlineOverlay(0)
-				appUi.Invalidate()
-				return
-			}
 			if s.outlineLeaveAt.IsZero() {
 				s.outlineLeaveAt = now
 			}
@@ -1275,11 +1252,6 @@ func (s *Session) updateOutlineHoverState(
 		case outlineModePanel:
 			if inputFocused {
 				s.outlineLeaveAt = time.Time{}
-				return
-			}
-			if testing.Testing() {
-				s.clearOutlineOverlay(0)
-				appUi.Invalidate()
 				return
 			}
 			if s.outlineLeaveAt.IsZero() {

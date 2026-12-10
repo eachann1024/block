@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"testing"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -71,9 +70,7 @@ func DockPanelHandoff(key string, open bool, width float32, fromRight, snapMount
 		return 0
 	}
 	slot := ui.Row().Key(key).Style(s.NoShrink(true), s.Height(s.Fill))
-	if !testing.Testing() {
-		slot.Style(ui.Animate(&ui.Transition{Width: true, Animation: DockAnimation(true)}))
-	}
+	slot.Style(ui.Animate(&ui.Transition{Width: true, Animation: DockAnimation(true)}))
 	slot.Children(func() {
 		ui.Row().Key(key+"-content").Style(s.NoShrink(true), s.Height(s.Fill)).Children(content)
 	})

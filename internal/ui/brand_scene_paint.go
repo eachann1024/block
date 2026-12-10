@@ -250,10 +250,6 @@ func stepBrandSceneFrame(st *brandSceneState, p *ui.Painter, r ui.Rect, id Brand
 		return brandSceneFrame{}, false
 	}
 
-	if IsProbeEnabled() {
-		RecordBounds("brand-scene-band", bandRect)
-	}
-
 	nowClock := opts.Now
 	if nowClock.IsZero() {
 		nowClock = time.Now()

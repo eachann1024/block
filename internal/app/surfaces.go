@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"block/internal/files"
@@ -250,7 +249,7 @@ func (s *TabSurface) reparseSVG() {
 	s.SVGParsed = true
 	s.SVGText = text
 	onRedraw := s.OnRedraw
-	if len(text) > svgAsyncParseThreshold && onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+	if len(text) > svgAsyncParseThreshold && onRedraw != nil {
 		s.svgMu.Unlock()
 		go func(raw string, myGen uint64) {
 			parsed, err := ui.ParseSVG([]byte(raw))
@@ -309,7 +308,7 @@ func (s *TabSurface) ensureImageLoaded() {
 		}
 		return decoded, ""
 	}
-	if onRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+	if onRedraw != nil {
 		s.ImgLoading = true
 		s.imgMu.Unlock()
 		go func() {
@@ -620,7 +619,7 @@ func (s *TabSurface) Render(
 	}
 	switch {
 	case s.Kind == model.OpenKindBlocked:
-		box := blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
+		blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
 			icons.Mascot(icons.MascotReadError, theme.EmptyMascotSize)
 			blockui.EmptyHeading(filepath.Base(s.Path))
 			reason := s.BlockedReason
@@ -650,7 +649,6 @@ func (s *TabSurface) Render(
 				})
 			})
 		}).Key("blocked-file-view")
-		blockui.Probe(box, "blocked-file-view")
 
 	case s.IsSVG:
 		if !s.SVGShowSource || !s.HasSource {
@@ -659,7 +657,6 @@ func (s *TabSurface) Render(
 			}
 			s.reparseSVG()
 			stage := blockui.ScrollBoth().Key("svg-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
-			blockui.Probe(stage, "svg-preview-stage")
 			stage.Children(func() {
 				vpW, vpH := previewStageSize(stage)
 				ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
@@ -709,7 +706,6 @@ func (s *TabSurface) Render(
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
 		stage := blockui.ScrollBoth().Key("image-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
-		blockui.Probe(stage, "image-preview-stage")
 		stage.Children(func() {
 			vpW, vpH := previewStageSize(stage)
 			ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
@@ -874,7 +870,7 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 		return true
 	}
 	now := time.Now()
-	if !testing.Testing() && !blockui.IsProbeEnabled() && !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
+	if !h.lastStatCheck.IsZero() && now.Sub(h.lastStatCheck) < 1500*time.Millisecond {
 		return h.ExternalConflict
 	}
 	h.lastStatCheck = now
@@ -991,7 +987,6 @@ func (h *PageHistoryView) Render(
 	}
 
 	root := ui.Column().Key("history-view").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper))
-	blockui.Probe(root, "history-view")
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if h.ConfirmOpen {
 			h.ConfirmOpen = false
@@ -1036,7 +1031,6 @@ func (h *PageHistoryView) Render(
 			})
 
 			center := ui.Row().Style(style.Grow(1), style.MinWidth(16), style.Height(style.Fill), style.Padding(0, 12, 0, 12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10), style.Overflow(style.Clip)).DragWindow()
-			blockui.Probe(center, "history-titlebar-drag")
 			center.Children(func() {
 				noteName := noteDisplayTitle(h.NotePath, false)
 				pill := ui.Row().Style(style.Height(theme.HeightCompact), style.Padding(0, theme.Space10, 0, theme.Space10), style.MaxWidth(360), style.Shrink(1), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space8), style.Radius(theme.RadiusMD), style.Background(pal.Selected), style.BorderWidth(1), style.BorderColor(pal.Hairline))
@@ -1106,9 +1100,6 @@ func (h *PageHistoryView) Render(
 		// 2. Split body: Left preview + Right 268px timeline sidebar.
 		if !h.CheckExternalConflict() {
 			pollDelay := 1500 * time.Millisecond
-			if testing.Testing() {
-				pollDelay = 16 * time.Millisecond
-			}
 			var cancel func()
 			var arm func()
 			stopped := false
@@ -1161,7 +1152,6 @@ func (h *PageHistoryView) Render(
 					h.previewScroll = ui.NewScrollState()
 				}
 				previewCol := blockui.Scroll(h.previewScroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill), style.Padding(28, previewPadX, 40, previewPadX), style.Background(pal.Paper))
-				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()
 				edFont := theme.ResolvedEditorFont()
@@ -1211,7 +1201,7 @@ func (h *PageHistoryView) Render(
 							}
 						}
 						firstIdx, lastIdx := 0, nDiff
-						if nDiff > 160 && !blockui.IsProbeEnabled() {
+						if nDiff > 160 {
 							vpH := previewBounds.H
 							if vpH <= 0 {
 								vpH = 900
@@ -1275,7 +1265,6 @@ func (h *PageHistoryView) Render(
 				timelineW = 220
 			}
 			side := ui.Column().Key("history-timeline").Style(style.Width(timelineW), style.NoShrink(true), style.Height(style.Fill), style.Background(pal.Sidebar), style.BorderColor(pal.SidebarBorder), style.BorderWidth(0, 0, 0, 1), blockui.DockedPanelTransition(true))
-			blockui.Probe(side, "history-timeline")
 			side.Children(func() {
 				ui.Row().Style(style.Width(style.Fill), style.Height(38), style.Padding(0, 14, 0, 14), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderColor(pal.Hairline), style.BorderWidth(0, 0, 1, 0)).Children(func() {
 					ui.Textf("%s (%d)", theme.Tr("历史版本", "Snapshots"), len(h.Entries)).
@@ -1318,7 +1307,6 @@ func (h *PageHistoryView) Render(
 									ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…"))
 								})
 							})
-							blockui.Probe(btn, rowID)
 							btn.OnClick(func() {
 								if onSelect != nil {
 									onSelect(entry.ID)
@@ -1485,7 +1473,6 @@ func (t *HistoryToast) RenderBanner(colW float32, onUndo func(), onDismiss func(
 			} else {
 				card.Style(style.BorderWidth(1), style.BorderColor(pal.MenuBorder))
 			}
-			blockui.Probe(card, "history-toast")
 			card.Children(func() {
 				ui.Text(t.Message).
 					Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(

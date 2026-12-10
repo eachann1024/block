@@ -63,7 +63,6 @@ func renderVideoCapsuleDock(player *ui.VideoPlayer, st *VideoControlState, opts 
 			renderVideoSiblingButton(opts, theater, false)
 			playBtn := renderVideoPlayButton(opts.ID+"-play", playIcon, playTip, theater)
 			if opts.PlayProbeID != "" {
-				Probe(playBtn, opts.PlayProbeID)
 			}
 			playBtn.OnClick(func() {
 				interact()

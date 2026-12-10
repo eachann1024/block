@@ -2,7 +2,6 @@ package ui
 
 import (
 	"math"
-	"testing"
 	"time"
 
 	"block/internal/icons"
@@ -134,7 +133,6 @@ func UpdateActionButton(opts UpdateActionOptions) ui.Element {
 	}
 
 	if opts.ID != "" {
-		Probe(btn, opts.ID)
 	}
 	return btn
 }
@@ -200,7 +198,7 @@ func renderUpdateProgressSurface(
 	now := c.Now()
 	shown := computeFastUpdateTarget(opts.Progress, opts.StartedAt, now, opts.Done)
 	shown = min(max(shown, 0.06), 1)
-	if opts.Updating && !opts.Done && !testing.Testing() && shown < 0.99 {
+	if opts.Updating && !opts.Done && shown < 0.99 {
 		ScheduleInvalidate(updateFastAnimMs * time.Millisecond)
 	}
 	pct := int(math.Round(float64(shown * 100)))
@@ -257,7 +255,7 @@ func renderUpdateProgressSurface(
 					To:    fillEnd,
 				}, 0)
 
-				if !isDone && !reduceMotion && !testing.Testing() {
+				if !isDone && !reduceMotion {
 					raw := float32(p.Now().UnixMilli()%updateSheenCycleMs) / float32(updateSheenCycleMs)
 					u := 1 - float32(math.Pow(float64(1-raw), 2.2))
 					bandW := max(r.W*0.46, 26)
@@ -326,12 +324,6 @@ func computeFastUpdateTarget(realProgress float32, startedAt, now time.Time, don
 		realProgress = 0
 	} else if realProgress > 0.98 {
 		realProgress = 0.98
-	}
-	if testing.Testing() {
-		if realProgress < 0.14 {
-			return 0.14
-		}
-		return realProgress
 	}
 	elapsed := float64(0)
 	if !startedAt.IsZero() {
