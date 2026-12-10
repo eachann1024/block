@@ -240,6 +240,35 @@ func renderVideoContextMenu(c *ui.Context, id string, player *ui.VideoPlayer, st
 			},
 		})
 	}
+	if opts.OnPrev != nil || opts.OnNext != nil {
+		items = append(items, MenuItemSpec{Separator: true})
+	}
+	if opts.OnPrev != nil {
+		prevIcon := icons.ChevronLeft
+		items = append(items, MenuItemSpec{
+			ID:       id + "-prev",
+			Label:    theme.Tr("上一个视频", "Previous Video"),
+			Shortcut: "⇧P",
+			Icon:     &prevIcon,
+			OnClick: func() {
+				closeMenu()
+				opts.OnPrev()
+			},
+		})
+	}
+	if opts.OnNext != nil {
+		nextIcon := icons.ChevronRight
+		items = append(items, MenuItemSpec{
+			ID:       id + "-next",
+			Label:    theme.Tr("下一个视频", "Next Video"),
+			Shortcut: "⇧N",
+			Icon:     &nextIcon,
+			OnClick: func() {
+				closeMenu()
+				opts.OnNext()
+			},
+		})
+	}
 	FloatingMenuList(c, FloatingMenuOptions{
 		ID:      id,
 		Spec:    PlaceAtPoint(st.menuX, st.menuY),

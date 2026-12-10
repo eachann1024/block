@@ -127,6 +127,7 @@ type Workspace struct {
 	htmlPreviewCtrl  *htmlPreviewController
 	pluginViewerCtrl *pluginFileViewerController
 	videoSurf        *TabSurface // video tab with an open player; released when another tab takes focus
+	videoHandoff     *videoHandoff
 	palette          CommandPalette
 	quick            *modals.QuickNoteController
 	searchWin        *modals.SearchWindowController
@@ -2069,6 +2070,7 @@ func (w *Workspace) installClassifiedTabPrepared(clean string, cf model.Classifi
 		surf = NewTabSurface(clean, cf)
 	}
 	surf.OnRedraw = w.RequestRedraw
+	surf.OnOpenSiblingVideo = w.openSiblingVideo
 	surf.GetBinding = func() (model.VerifiedFileTarget, bool) {
 		b, ok := w.tabBinding(surf.Path)
 		if !ok || (b.ConfineRoot == "" && !b.EnforceIdentity) {
@@ -8313,6 +8315,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	activeSurf := w.SurfaceFor(activeTab)
+	w.settleVideoHandoff(c, activeTab, activeSurf)
 	if w.videoSurf != nil && w.videoSurf != activeSurf {
 		w.videoSurf.releaseVideo()
 		w.videoSurf = nil

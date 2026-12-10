@@ -63,6 +63,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 				interact()
 				st.TogglePlayPause(target, now)
 			}
+			renderVideoSiblingButtons(c, opts, theater)
 			if renderVideoGlyphButton(c, opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, theater).Clicked() {
 				interact()
 				st.SeekBy(target, -videoSeekStep, now)

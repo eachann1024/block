@@ -93,6 +93,20 @@ type TabSurface struct {
 	// videoCover is the poster frame shown before playback first starts; guarded by imgMu.
 	videoCover      ui.ImageSource
 	videoCoverAsked bool
+	// videoPrev and videoNext are the neighbouring videos of the folder; guarded by imgMu.
+	videoPrev, videoNext string
+	videoSiblingsAsked   bool
+	// OnOpenSiblingVideo swaps this tab over to another video of the folder.
+	OnOpenSiblingVideo func(from *TabSurface, path string)
+	// videoStart is applied to the next player this tab opens.
+	videoStart         videoStartState
+	videoResumeChecked bool
+	videoProgressAt    time.Time
+	videoWasPlaying    bool
+	// videoOpenPos is where the open player started; videoMoved turns true once it has left there,
+	// and only then is its position worth writing down.
+	videoOpenPos time.Duration
+	videoMoved   bool
 
 	pdf pdfViewerState
 

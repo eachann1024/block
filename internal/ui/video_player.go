@@ -20,6 +20,7 @@ const (
 	videoBoostRate         = 3.0
 	videoRightHoldDelay    = 220 * time.Millisecond
 	videoOSDDuration       = 1100 * time.Millisecond
+	videoResumeOSDExtra    = 1400 * time.Millisecond
 	videoScrubSeekInterval = 90 * time.Millisecond
 	videoBoostSourceNone   = 0
 	videoBoostSourceKey    = 1
@@ -134,6 +135,39 @@ func (s *VideoControlState) ResetTransient() {
 	s.PendingPlay = false
 	s.pulseAt = time.Time{}
 	s.confettiAt = time.Time{}
+}
+
+// NoteResumed marks the player as picked up at pos from an earlier session: the cover stays away
+// and a short notice says where playback continues.
+func (s *VideoControlState) NoteResumed(pos time.Duration) {
+	if s == nil || pos <= 0 {
+		return
+	}
+	s.played = true
+	s.showOSD(theme.Tr("上次看到 ", "Resuming at ")+FormatMediaDuration(pos), time.Now().Add(videoResumeOSDExtra))
+}
+
+// CarryFrom takes over the listening preferences of the player this one replaces.
+func (s *VideoControlState) CarryFrom(src *VideoControlState) {
+	if s == nil || src == nil {
+		return
+	}
+	s.BaseRate = src.BaseRate
+	s.SavedVolume = src.SavedVolume
+}
+
+// renderVideoSiblingButtons draws the previous / next video buttons a dock shows beside play.
+func renderVideoSiblingButtons(c *ui.Context, opts VideoPlayerOptions, dark bool) {
+	if opts.OnPrev != nil {
+		if renderVideoGlyphButton(c, opts.ID+"-prev", svgVidPrev, theme.Tr("上一个视频", "Previous Video"), "⇧P", false, dark).Clicked() {
+			opts.OnPrev()
+		}
+	}
+	if opts.OnNext != nil {
+		if renderVideoGlyphButton(c, opts.ID+"-next", svgVidNext, theme.Tr("下一个视频", "Next Video"), "⇧N", false, dark).Clicked() {
+			opts.OnNext()
+		}
+	}
 }
 
 func (s *VideoControlState) effectiveBaseRate(target videoControlTarget) float64 {
@@ -581,9 +615,12 @@ type VideoPlayerOptions struct {
 	OnToggleFill       func()
 	OnOpenExternal     func()
 	OnInteract         func()
-	Poster             ui.ImageSource
-	PosterLoading      bool
-	OnRequestPlay      func()
+	// OnPrev and OnNext switch to the neighbouring video; nil hides the control.
+	OnPrev        func()
+	OnNext        func()
+	Poster        ui.ImageSource
+	PosterLoading bool
+	OnRequestPlay func()
 	// PosterUntilPlayed keeps Poster over a loaded player as its cover until playback first starts.
 	PosterUntilPlayed bool
 	// FollowTheme paints a lightbox-style stage with the app's light or dark theme instead of the theater dark.
@@ -596,12 +633,12 @@ type VideoPlayerOptions struct {
 // HandleVideoShortcuts processes video keyboard controls (Space/K, Left/Right, Hold-Right 3x,
 // Up/Down volume, M mute, R loop, F expand, J/L ±10s, Home/End, 0-9 jump, ,/. frame step, </> speed).
 func HandleVideoShortcuts(c *ui.Context, overlay *ui.Element, player *ui.VideoPlayer, st *VideoControlState, allowVolume bool, onExpand func()) {
-	handleVideoShortcuts(c, nil, overlay, player, st, allowVolume, onExpand)
+	handleVideoShortcuts(c, nil, overlay, player, st, allowVolume, onExpand, nil, nil)
 }
 
 // handleVideoShortcuts is HandleVideoShortcuts with an optional focus scope: keys registered on it
 // beat a focused button inside the player, so Space never presses that button instead of playing.
-func handleVideoShortcuts(c *ui.Context, scope, overlay *ui.Element, player *ui.VideoPlayer, st *VideoControlState, allowVolume bool, onExpand func()) {
+func handleVideoShortcuts(c *ui.Context, scope, overlay *ui.Element, player *ui.VideoPlayer, st *VideoControlState, allowVolume bool, onExpand, onPrev, onNext func()) {
 	if player == nil || st == nil {
 		return
 	}
@@ -665,6 +702,15 @@ func handleVideoShortcuts(c *ui.Context, scope, overlay *ui.Element, player *ui.
 	if onExpand != nil && match(0, ui.KeyF) && !c.ShortcutRepeated() {
 		onExpand()
 	}
+	// Shift+N / Shift+P or PageDown / PageUp: next / previous video.
+	if onNext != nil && (match(ui.Shift, ui.KeyN) || match(0, ui.KeyPageDown)) && !c.ShortcutRepeated() {
+		onNext()
+		return
+	}
+	if onPrev != nil && (match(ui.Shift, ui.KeyP) || match(0, ui.KeyPageUp)) && !c.ShortcutRepeated() {
+		onPrev()
+		return
+	}
 	if match(0, ui.KeyHome) {
 		st.SeekToRatio(target, 0, now, true)
 	}
@@ -710,6 +756,8 @@ var (
 	svgVidExpand     *ui.SVG
 	svgVidExitExpand *ui.SVG
 	svgVidFastSpeed  *ui.SVG
+	svgVidPrev       *ui.SVG
+	svgVidNext       *ui.SVG
 )
 
 func loadVideoIcons() {
@@ -729,6 +777,8 @@ func loadVideoIcons() {
 		svgVidLoop = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M11.5 2.5L13.8 4.8 11.5 7.1"/><path d="M2.5 7.8V6.3a1.5 1.5 0 0 1 1.5-1.5h9.5"/><path d="M4.5 13.5L2.2 11.2 4.5 8.9"/><path d="M13.5 8.2v1.5a1.5 1.5 0 0 1-1.5 1.5H2.5"/></svg>`)
 		svgVidExpand = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5h3.5V6"/><path d="M6 13.5H2.5V10"/><path d="M13.5 2.5L9.3 6.7"/><path d="M2.5 13.5l4.2-4.2"/></svg>`)
 		svgVidExitExpand = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 6H10V2.5"/><path d="M2.5 10H6v3.5"/><path d="M10 6l3.5-3.5"/><path d="M6 10l-3.5 3.5"/></svg>`)
+		svgVidPrev = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><rect x="2.8" y="3" width="1.8" height="10" rx=".9"/><path d="M13 3.6a.7.7 0 0 0-1.1-.57l-6.2 4.4a.7.7 0 0 0 0 1.14l6.2 4.4a.7.7 0 0 0 1.1-.57V3.6z"/></svg>`)
+		svgVidNext = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M3 3.6a.7.7 0 0 1 1.1-.57l6.2 4.4a.7.7 0 0 1 0 1.14l-6.2 4.4A.7.7 0 0 1 3 12.4V3.6z"/><rect x="11.4" y="3" width="1.8" height="10" rx=".9"/></svg>`)
 		svgVidFastSpeed = parse(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M1.8 4.2a.6.6 0 0 1 .93-.5l4.2 3.3a.6.6 0 0 1 0 .96l-4.2 3.3a.6.6 0 0 1-.93-.5V4.2z"/><path d="M6.8 4.2a.6.6 0 0 1 .93-.5l4.2 3.3a.6.6 0 0 1 0 .96l-4.2 3.3a.6.6 0 0 1-.93-.5V4.2z"/><path d="M11.8 4.2a.6.6 0 0 1 .93-.5l2.1 1.7a.6.6 0 0 1 0 .96l-2.1 1.7a.6.6 0 0 1-.93-.5V4.2z"/></svg>`)
 	})
 }
@@ -865,7 +915,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 		if opts.InLightbox && opts.OnToggleFullscreen != nil {
 			onF = opts.OnToggleFullscreen
 		}
-		handleVideoShortcuts(c, keyScope, opts.KeyboardOverlay, player, st, allowVol, onF)
+		handleVideoShortcuts(c, keyScope, opts.KeyboardOverlay, player, st, allowVol, onF, opts.OnPrev, opts.OnNext)
 	}
 
 	// Easter egg: a burst of sparks when the video plays through to its natural end.
@@ -1200,6 +1250,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						}
 						st.TogglePlayPause(target, now)
 					}
+					renderVideoSiblingButtons(c, opts, darkDock)
 
 					rewBtn := renderVideoGlyphButton(c, opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, darkDock)
 					if rewBtn.Clicked() {

@@ -65,21 +65,52 @@ func (t *VideoTheaterState) Exit() {
 	t.enteredFullscreen, t.sawFullscreen = false, false
 }
 
+// followWindow ends fullscreen playback when the window left native fullscreen some other way
+// (green button, system shortcut); it reports whether it did.
+func (t *VideoTheaterState) followWindow() bool {
+	if !t.enteredFullscreen {
+		return false
+	}
+	if isWindowFullscreen() {
+		t.sawFullscreen = true
+		return false
+	}
+	if !t.sawFullscreen {
+		return false
+	}
+	t.Exit()
+	return true
+}
+
+// RenderVideoTheaterCurtain keeps the window covered by the black stage while th waits for its next
+// video to load, so switching videos in fullscreen never flashes the app underneath. id is the
+// player's ID.
+func RenderVideoTheaterCurtain(c *ui.Context, id string, th *VideoTheaterState) {
+	if th == nil || !th.Active {
+		return
+	}
+	if th.followWindow() {
+		c.Invalidate()
+		return
+	}
+	ui.Overlay(c, func() {
+		ui.Box(c.Key(id + "-theater")).
+			Absolute().Left(0).Right(0).Top(0).Bottom(0).
+			Background(theme.Ocean().LightboxStageBG()).
+			Modal().Cursor(ui.CursorNone).
+			Transition(lightboxLayerTransition())
+	})
+}
+
 // RenderVideoTheater draws player over the whole window while th is active. opts carries the
 // player's identity and callbacks; layout, keyboard and fullscreen fields are set here.
 func RenderVideoTheater(c *ui.Context, player *ui.VideoPlayer, st *VideoControlState, th *VideoTheaterState, opts VideoPlayerOptions) {
 	if th == nil || !th.Active || player == nil || st == nil {
 		return
 	}
-	// The window left native fullscreen some other way (green button, system shortcut): follow it out.
-	if th.enteredFullscreen {
-		if isWindowFullscreen() {
-			th.sawFullscreen = true
-		} else if th.sawFullscreen {
-			th.Exit()
-			c.Invalidate()
-			return
-		}
+	if th.followWindow() {
+		c.Invalidate()
+		return
 	}
 	if opts.ID == "" {
 		opts.ID = "video-player"
