@@ -1203,7 +1203,18 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 				// Keep the gutter width fixed as controls appear and disappear.
 				gutter := ui.Box().Key("gutter").Style(style.Width(s.handleWidth()), style.Height(0), style.NoShrink(true), style.Margin(0, s.rowGap(), 0, 0))
 				gutter.Children(func() {
-					ui.DynamicOn(rowHoverSig.Get, func(rowHov bool) {
+					// The key must stay put during a pointer drag: flipping it rebuilds
+					// the gutter, disposing the pressed grip mid-drag (its Bounds go
+					// stale and the drop point flies around), and window rebuilds are
+					// parked then, so other rows would pop handles from stale state.
+					gutterKey := func() bool {
+						hov := rowHoverSig.Get()
+						if s.dragBlockID != 0 {
+							return s.dragBlockID == id
+						}
+						return hov && !s.isAnyPointerDragging()
+					}
+					ui.DynamicOn(gutterKey, func(rowHov bool) {
 						hoveredForHandles := rowHov
 						showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
 						showBlankAdd := !s.minimal && !readOnly && (soloBlank || (showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)))
