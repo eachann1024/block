@@ -539,7 +539,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 		}
 
 		if s.embedded {
-			col := ui.Box().Key("embedded-input-obs").Style(style.Width(style.Fill), style.Height(style.Fill)).ObserveInput(s.onScrollObserveInput)
+			col := ui.Box().Key("embedded-input-obs").Style(style.Width(style.Fill), style.Height(style.Auto)).ObserveInput(s.onScrollObserveInput)
 			col.OnScroll(func(_ ui.ScrollEvent) bool {
 				appUi.NotifyScrollActivity()
 				s.scrollInputSeen = true
@@ -569,7 +569,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				if appUi.RectMoved(r, renderedScrollRect, 0.5) && appUi.RectMoved(r, scrollRectSig.Peek(), 0.5) {
 					renderedScrollRect = r
 					appUi.PostSignalSet(c, scrollRectSig, r)
-					if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock != 0 || s.frameImageToolbarBlock != 0 {
+					if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock != 0 || s.codeLangMenuBlock != 0 || s.frameImageToolbarBlock != 0 {
 						s.bumpOverlayAnchor(c)
 					}
 					if len(s.frameAnnotations.right) > 0 {
@@ -1056,7 +1056,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	topGap := s.blockGap(meta.PrevVisible, b)
 	bandBleed := s.bandBleed()
 	leftPad := float32(0)
-	if s.minimal {
+	if s.minimal && !s.embedded {
 		leftPad = minimalLeftInset
 	}
 	rightPad := s.rightContentInset()
@@ -1125,7 +1125,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
-			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id {
+			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || s.codeLangMenuBlock == id {
 				s.bumpOverlayAnchor(c)
 			}
 			if len(s.frameAnnotations.right) > 0 {
@@ -1440,7 +1440,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 				if isCollapsedDrag {
 					s.renderCollapsedDragBlock(idx, b)
 				} else {
-					s.renderBlockBody(idx, b, isFocused, isHovered, readOnly, deleteArmed)
+					s.renderBlockBody(idx, b, isFocused, isHovered, readOnly, deleteArmed, rowHoverSig)
 				}
 			})
 		})
@@ -1449,16 +1449,16 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	return isHovered
 }
 
-func (s *Session) renderBlockBody(idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool) {
+func (s *Session) renderBlockBody(idx int, b *model.Block, isFocused, isHovered, readOnly, deleteArmed bool, rowHoverSig *ui.Signal[bool]) {
 	switch b.Kind {
 	case model.BlockDivider:
 		s.renderDividerBlock(idx, isFocused)
 	case model.BlockImage:
 		s.renderImageBlock(idx, b, isFocused, readOnly)
 	case model.BlockTable:
-		s.renderTableBlock(idx, b, isFocused, isHovered, readOnly)
+		s.renderTableBlock(idx, b, isFocused, isHovered, readOnly, rowHoverSig)
 	case model.BlockCode, model.BlockRawHTML:
-		s.renderCodeBlock(idx, b, isFocused, isHovered, readOnly)
+		s.renderCodeBlock(idx, b, isFocused, isHovered, readOnly, rowHoverSig)
 	default:
 		s.renderRichTextBlock(idx, b, isFocused, isHovered, readOnly, deleteArmed)
 	}
@@ -1881,7 +1881,10 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 			box.Children(func() {
 				if it.hasImage {
 					src := themedImageSource(it.imgSrc, pal.Dark)
-					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
+					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
+					if w, h := ui.ImageSize(src); w > 0 && h > 0 {
+						img.Style(style.Height(style.Auto), style.AspectRatio(w/h))
+					}
 					if previewExpandable {
 						ui.DynamicOn(imgHovSig.Get, func(hovered bool) {
 							appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered, func() {
@@ -1898,49 +1901,54 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 						})
 					}
 				} else {
-					phActive := s.hoveredInlineImg == imgKey && !it.loading && it.isRemote && !readOnly
-					phBG := pal.CodeBlockBG
-					if phActive {
-						phBG = pal.Hover
-					}
-					phH := s.scale(48)
-					if it.loading {
-						phH = s.scale(56)
-					}
-					ph := ui.Row().Key(fmt.Sprintf("inline-img-ph-%d-%d", b.ID, idxItem)).
-						Style(style.Width(style.Fill), style.Height(phH), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8), style.Padding(0, theme.Space12, 0, theme.Space12))
-					appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
-					if !it.loading && it.isRemote && !readOnly {
-						ph.Style(style.Hover(style.Background(pal.Hover)))
-					}
-					ph.Children(func() {
-						if it.loading {
-							appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
-						} else {
-							icons.DrawAnimated(icons.Image, 18, pal.HoverIconColors(phActive), phActive)
-						}
-						lbl := it.alt
-						if lbl == "" {
-							lbl = it.src
-						}
-						if it.loading && lbl == "" {
-							lbl = theme.Tr("正在加载图片…", "Loading image…")
-						}
-						if phActive {
-							appUi.SemanticTag(appUi.TagOptions{
-								Label:   theme.Tr("点击重试", "Click to retry"),
-								Tone:    appUi.TagAccent,
-								Pill:    true,
-								Compact: true,
+					ui.DynamicOn(imgHovSig.Get, func(imgHovered bool) {
+						ui.Untrack(func() struct{} {
+							phActive := imgHovered && !imgItem.loading && imgItem.isRemote && !readOnly
+							phBG := pal.CodeBlockBG
+							if phActive {
+								phBG = pal.Hover
+							}
+							phH := s.scale(48)
+							if imgItem.loading {
+								phH = s.scale(56)
+							}
+							ph := ui.Row().Key(fmt.Sprintf("inline-img-ph-%d-%d", imgBlockID, idxItem)).
+								Style(style.Width(style.Fill), style.Height(phH), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8), style.Padding(0, theme.Space12, 0, theme.Space12))
+							appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
+							if !imgItem.loading && imgItem.isRemote && !readOnly {
+								ph.Style(style.Hover(style.Background(pal.Hover)))
+							}
+							ph.Children(func() {
+								if imgItem.loading {
+									appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
+								} else {
+									icons.DrawAnimated(icons.Image, 18, pal.HoverIconColors(phActive), phActive)
+								}
+								lbl := imgItem.alt
+								if lbl == "" {
+									lbl = imgItem.src
+								}
+								if imgItem.loading && lbl == "" {
+									lbl = theme.Tr("正在加载图片…", "Loading image…")
+								}
+								if phActive {
+									appUi.SemanticTag(appUi.TagOptions{
+										Label:   theme.Tr("点击重试", "Click to retry"),
+										Tone:    appUi.TagAccent,
+										Pill:    true,
+										Compact: true,
+									})
+								}
+								txtCol := pal.TextSecondary
+								if phActive {
+									txtCol = pal.Text
+								}
+								if lbl != "" {
+									ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
+								}
 							})
-						}
-						txtCol := pal.TextSecondary
-						if phActive {
-							txtCol = pal.Text
-						}
-						if lbl != "" {
-							ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.TextColor(txtCol), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
-						}
+							return struct{}{}
+						})
 					})
 				}
 			})
@@ -2906,7 +2914,7 @@ func (s *Session) rangeHasFindMatch(idx, start, end int) bool {
 
 // --- Code Block + Syntax Highlight + Preview ---
 
-func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
+func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool, rowHoverSig *ui.Signal[bool]) {
 	pal := theme.Ocean()
 	dark := pal.Dark
 	id := b.ID
@@ -3010,76 +3018,81 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 				right.Style(style.MinWidth(0), style.Shrink(1))
 			}
 			right.Children(func() {
-				showControls := isFocused || isHovered || s.codeLangMenuBlock == id
-				if showControls || previewable {
-					copyGlyph := icons.Copy
-					if s.codeCopiedBlock == id {
-						copyGlyph = icons.Check
-					}
-					copyBtn := appUi.IconButton(copyGlyph, appUi.IconButtonOptions{
-						ID:         fmt.Sprintf("code-copy-%d", id),
-						Label:      theme.Tr("复制代码", "Copy code"),
-						Size:       buttonH,
-						IconSize:   theme.IconInline,
-						Radius:     iconButtonRadius,
-						CardBorder: glassShell,
-					})
-					copyBtn.OnClick(func() {
-						appUi.CurrentServices().WriteClipboard(b.Code)
-						s.codeCopiedBlock = id
-						appUi.Invalidate()
-					})
-					if frontmatter {
-						return
-					}
-
-					codeCols := pal.CodeBlock()
-					pillFG := codeCols.PillFG
-					pillHoverFG := codeCols.PillHoverFG
-					pillBG := codeCols.PillBG
-					pillHoverBG := codeCols.PillHoverBG
-					langID := fmt.Sprintf("code-lang-%d", id)
-					langBtn := ui.ButtonBase().Key(langID).Style(style.Height(buttonH), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(languageDisplayLabel(b.Language))
-					langActive := s.codeLangMenuBlock == id
-					langBG := pillBG
-					langFG := pillFG
-					if langActive {
-						langBG = pillHoverBG
-						langFG = pillHoverFG
-					}
-					if glassShell {
-						langBtn.Style(style.MinWidth(0), style.Shrink(1))
-						appUi.GlassControlSurface(langBtn, false, false, langActive)
-						langFG = pal.TextSecondary
-						if langActive {
-							langFG = pal.Text
+				showControlsBase := isFocused || s.codeLangMenuBlock == id || previewable
+				ui.Show(func() bool {
+					return showControlsBase || (rowHoverSig != nil && rowHoverSig.Get()) || isHovered
+				}, func() {
+					ui.Untrack(func() struct{} {
+						copyGlyph := icons.Copy
+						if s.codeCopiedBlock == id {
+							copyGlyph = icons.Check
 						}
-					} else {
-						appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
-						if !langActive {
-							langBtn.Style(style.Hover(style.Background(pillHoverBG)), style.Pressed(style.Background(pillHoverBG)))
-						}
-					}
-					appUi.TactileCard(langBtn, false, false, langActive, false)
-					langBtn.Children(func() {
-						label := ui.Text(languageDisplayLabel(b.Language)).Style(style.FontSize(theme.FontMeta), style.LineHeight(1.5), style.FontWeight(style.Weight(
-							theme.WeightRegular)), style.TextColor(langFG), style.SingleLine(true))
-						if glassShell {
-							label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
-						}
-					})
-					s.recordOverlayBtn(langID, langBtn)
-					if !readOnly {
-						langBtn.OnClick(func() {
-							if s.codeLangMenuBlock == id {
-								s.codeLangMenuBlock = 0
-							} else {
-								s.codeLangMenuBlock = id
-							}
+						copyBtn := appUi.IconButton(copyGlyph, appUi.IconButtonOptions{
+							ID:         fmt.Sprintf("code-copy-%d", id),
+							Label:      theme.Tr("复制代码", "Copy code"),
+							Size:       buttonH,
+							IconSize:   theme.IconInline,
+							Radius:     iconButtonRadius,
+							CardBorder: glassShell,
+						})
+						copyBtn.OnClick(func() {
+							appUi.CurrentServices().WriteClipboard(b.Code)
+							s.codeCopiedBlock = id
 							appUi.Invalidate()
 						})
-					}
-				}
+						if frontmatter {
+							return struct{}{}
+						}
+
+						codeCols := pal.CodeBlock()
+						pillFG := codeCols.PillFG
+						pillHoverFG := codeCols.PillHoverFG
+						pillBG := codeCols.PillBG
+						pillHoverBG := codeCols.PillHoverBG
+						langID := fmt.Sprintf("code-lang-%d", id)
+						langBtn := ui.ButtonBase().Key(langID).Style(style.Height(buttonH), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(languageDisplayLabel(b.Language))
+						langActive := s.codeLangMenuBlock == id
+						langBG := pillBG
+						langFG := pillFG
+						if langActive {
+							langBG = pillHoverBG
+							langFG = pillHoverFG
+						}
+						if glassShell {
+							langBtn.Style(style.MinWidth(0), style.Shrink(1))
+							appUi.GlassControlSurface(langBtn, false, false, langActive)
+							langFG = pal.TextSecondary
+							if langActive {
+								langFG = pal.Text
+							}
+						} else {
+							appUi.AnimateSurfaceColors(langBtn, langBG, pal.MenuSeparator, true)
+							if !langActive {
+								langBtn.Style(style.Hover(style.Background(pillHoverBG)), style.Pressed(style.Background(pillHoverBG)))
+							}
+						}
+						appUi.TactileCard(langBtn, false, false, langActive, false)
+						langBtn.Children(func() {
+							label := ui.Text(languageDisplayLabel(b.Language)).Style(style.FontSize(theme.FontMeta), style.LineHeight(1.5), style.FontWeight(style.Weight(
+								theme.WeightRegular)), style.TextColor(langFG), style.SingleLine(true))
+							if glassShell {
+								label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
+							}
+						})
+						s.recordOverlayBtn(langID, langBtn)
+						if !readOnly {
+							langBtn.OnClick(func() {
+								if s.codeLangMenuBlock == id {
+									s.codeLangMenuBlock = 0
+								} else {
+									s.codeLangMenuBlock = id
+								}
+								appUi.Invalidate()
+							})
+						}
+						return struct{}{}
+					})
+				})
 			})
 		})
 
@@ -3665,7 +3678,7 @@ const (
 	tableMaxColWidth    float32 = 381.5
 )
 
-func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool) {
+func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered, readOnly bool, rowHoverSig *ui.Signal[bool]) {
 	pal := theme.Ocean()
 	id := b.ID
 	if b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0 {
@@ -3680,7 +3693,20 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 	_, _, tMinRowH, tMinColW, _, _, _ := s.tableMetrics()
 	// TODO(mygo 1.0): .Gap(s.scale(4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	wrap := ui.Column().Key("table-wrap").Style(style.Width(style.Fill), style.Gap(s.scale(4)))
-	showChrome := !readOnly && ((isHovered && !s.handlesSuppressedByPointer()) || isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
+	showChromeBase := !readOnly && (isFocused || s.tableMenuBlock == id || s.isTableExtendingBlock(id) || s.tableResizeBlock == id || s.tableDragBlock == id)
+	showChromeFn := func() bool {
+		if readOnly {
+			return false
+		}
+		if showChromeBase {
+			return true
+		}
+		hovered := isHovered
+		if rowHoverSig != nil {
+			hovered = rowHoverSig.Get()
+		}
+		return hovered && !s.handlesSuppressedByPointer()
+	}
 	wrap.Children(func() {
 		gridRow := ui.Row().Key("table-grid-row").Style(style.Width(style.Fill), style.Align(style.Stretch))
 		gridRow.Children(func() {
@@ -3714,7 +3740,8 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 						}
 						wasZero := !ok || prev.h <= 0
 						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H, rowH: prev.rowH}
-						if (wasZero || appUi.FloatMoved(prev.h, gr.H, 0.5)) && showChrome {
+						showChromeNow := showChromeBase || (!readOnly && ((rowHoverSig != nil && rowHoverSig.Peek()) || isHovered) && !s.handlesSuppressedByPointer())
+						if (wasZero || appUi.FloatMoved(prev.h, gr.H, 0.5)) && showChromeNow {
 							appUi.PostSignalSet(gridC, tableHSig, gr.H)
 						}
 					}
@@ -3866,76 +3893,85 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 				buildGrid()
 			}
 
-			if showChrome {
-				s.renderTableBorderChrome(idx, id, tbl, colWidths, availGrid, needHScroll, isFocused)
-			}
+			ui.Show(showChromeFn, func() {
+				ui.Untrack(func() struct{} {
+					s.renderTableBorderChrome(idx, id, tbl, colWidths, availGrid, needHScroll, isFocused)
+					return struct{}{}
+				})
+			})
 
 			// Right add column bar sits in the right gutter so table width aligns 1:1 with other blocks.
-			if showChrome {
-				colSlot := ui.Box().Key("table-add-col-slot").Style(style.Position(style.Absolute))
-				slotInset := float32(0)
-				if s.minimal {
-					slotInset = s.scale(2)
-					colSlot.Style(style.Top(slotInset), style.Bottom(slotInset), style.Right(s.scale(2)), style.Width(s.scale(20)))
-				} else {
-					colSlot.Style(style.Top(0), style.Bottom(0), style.Right(-s.scale(26)), style.Width(s.scale(22)))
-				}
-				colSlot.Children(func() {
-					iconSz := s.scale(theme.IconAction)
-					iconTop, stickyOK := s.tableAddColIconTop(id, slotInset, iconSz)
-					isColDrag := s.isTableExtendingAxis(id, tableExtendCol)
-					colCursor := style.CursorPointer
-					if isColDrag {
-						colCursor = style.CursorResizeColumn
+			ui.Show(showChromeFn, func() {
+				ui.Untrack(func() struct{} {
+					colSlot := ui.Box().Key("table-add-col-slot").Style(style.Position(style.Absolute))
+					slotInset := float32(0)
+					if s.minimal {
+						slotInset = s.scale(2)
+						colSlot.Style(style.Top(slotInset), style.Bottom(slotInset), style.Right(s.scale(2)), style.Width(s.scale(20)))
+					} else {
+						colSlot.Style(style.Top(0), style.Bottom(0), style.Right(-s.scale(26)), style.Width(s.scale(22)))
 					}
-					addCol := ui.ButtonBase().Key("table-add-col").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusXS), style.Cursor(colCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
-						Label(theme.Tr("添加列", "Add column"))
-					if !stickyOK {
-						addCol.Style(style.Align(style.Center), style.Justify(style.Center))
-					}
-					addColBG := pal.CodeBlockBG
-					if isColDrag {
-						addColBG = pal.Hover
-					}
-					appUi.AnimateSurfaceColors(addCol, addColBG, style.Transparent, false)
-					appUi.TactileCard(addCol, false, false, false, isColDrag)
-					addCol.Children(func() {
-						if stickyOK {
-							ui.Box().Key("table-add-col-icon").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(iconTop), style.Height(iconSz), style.Align(style.Center), style.Justify(style.Center)).IgnoreInput(true).Children(func() {
-								icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
-							})
-						} else {
-							icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
+					colSlot.Children(func() {
+						iconSz := s.scale(theme.IconAction)
+						iconTop, stickyOK := s.tableAddColIconTop(id, slotInset, iconSz)
+						isColDrag := s.isTableExtendingAxis(id, tableExtendCol)
+						colCursor := style.CursorPointer
+						if isColDrag {
+							colCursor = style.CursorResizeColumn
 						}
+						addCol := ui.ButtonBase().Key("table-add-col").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(theme.RadiusXS), style.Cursor(colCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
+							Label(theme.Tr("添加列", "Add column"))
+						if !stickyOK {
+							addCol.Style(style.Align(style.Center), style.Justify(style.Center))
+						}
+						addColBG := pal.CodeBlockBG
+						if isColDrag {
+							addColBG = pal.Hover
+						}
+						appUi.AnimateSurfaceColors(addCol, addColBG, style.Transparent, false)
+						appUi.TactileCard(addCol, false, false, false, isColDrag)
+						addCol.Children(func() {
+							if stickyOK {
+								ui.Box().Key("table-add-col-icon").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(iconTop), style.Height(iconSz), style.Align(style.Center), style.Justify(style.Center)).IgnoreInput(true).Children(func() {
+									icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
+								})
+							} else {
+								icons.DrawAnimated(icons.Plus, iconSz, pal.HoverIconColors(isColDrag), isColDrag)
+							}
+						})
+						s.handleTableExtendGesture(addCol, idx, id, tableExtendCol, colWidths)
 					})
-					s.handleTableExtendGesture(addCol, idx, id, tableExtendCol, colWidths)
+					return struct{}{}
 				})
-			}
+			})
 		})
 
 		// Bottom add row bar (reserve 20px height + 4px gap = 24px EXTEND_ROOM so blocks below never jump)
 		rowSlot := ui.Box().Key("table-add-row-slot").Style(style.Width(style.Fill), style.Height(s.scale(20)))
-		if showChrome {
-			rowSlot.Children(func() {
-				isRowDrag := s.isTableExtendingAxis(id, tableExtendRow)
-				rowCursor := style.CursorPointer
-				if isRowDrag {
-					rowCursor = style.CursorResizeRow
-				}
-				addRow := ui.ButtonBase().Key("table-add-row").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Cursor(rowCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
-					Label(theme.Tr("添加行", "Add row"))
-				addRowBG := pal.CodeBlockBG
-				if isRowDrag {
-					addRowBG = pal.Hover
-				}
-				appUi.AnimateSurfaceColors(addRow, addRowBG, style.Transparent, false)
-				appUi.TactileCard(addRow, false, false, false, isRowDrag)
-				addRow.Children(func() {
-					icons.DrawAnimated(icons.Plus, s.scale(theme.IconAction), pal.HoverIconColors(isRowDrag), isRowDrag)
+		rowSlot.Children(func() {
+			ui.Show(showChromeFn, func() {
+				ui.Untrack(func() struct{} {
+					isRowDrag := s.isTableExtendingAxis(id, tableExtendRow)
+					rowCursor := style.CursorPointer
+					if isRowDrag {
+						rowCursor = style.CursorResizeRow
+					}
+					addRow := ui.ButtonBase().Key("table-add-row").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Cursor(rowCursor), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
+						Label(theme.Tr("添加行", "Add row"))
+					addRowBG := pal.CodeBlockBG
+					if isRowDrag {
+						addRowBG = pal.Hover
+					}
+					appUi.AnimateSurfaceColors(addRow, addRowBG, style.Transparent, false)
+					appUi.TactileCard(addRow, false, false, false, isRowDrag)
+					addRow.Children(func() {
+						icons.DrawAnimated(icons.Plus, s.scale(theme.IconAction), pal.HoverIconColors(isRowDrag), isRowDrag)
+					})
+					s.handleTableExtendGesture(addRow, idx, id, tableExtendRow, nil)
+					return struct{}{}
 				})
-				s.handleTableExtendGesture(addRow, idx, id, tableExtendRow, nil)
 			})
-		}
+		})
 	})
 }
 
@@ -4688,6 +4724,21 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 			imgSrc, animation = asset.Image, asset.Animation
 			hasImage = imgSrc != nil || animation != nil
 			imgLoading = asset.Loading
+			var natW, natH float32
+			if imgSrc != nil {
+				natW, natH = ui.ImageSize(imgSrc)
+			} else if animation != nil {
+				aw, ah := animation.Size()
+				natW, natH = float32(aw), float32(ah)
+			}
+			if natW > 0 && natH > 0 {
+				s.imageMu.Lock()
+				if s.imageAspect == nil {
+					s.imageAspect = make(map[string]float32)
+				}
+				s.imageAspect[b.ImageSrc] = natH / natW
+				s.imageMu.Unlock()
+			}
 		} else {
 			imgSrc, hasImage = s.resolveImageSource(b.ImageSrc)
 			if !hasImage {
@@ -4829,11 +4880,19 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 								Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 						})
 					} else {
-						ui.Video(animation).Style(style.Width(style.Fill)).Label(b.ImageAlt)
+						ui.Video(animation).Style(style.Width(style.Fill), style.Dynamic(func() style.Attr {
+							if aw, ah := animation.Size(); aw > 0 && ah > 0 {
+								return style.Of(style.Height(style.Auto), style.AspectRatio(float32(aw)/float32(ah)))
+							}
+							return style.Attr{}
+						})).Label(b.ImageAlt)
 					}
 				} else if hasImage {
 					src := themedImageSource(imgSrc, pal.Dark)
-					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
+					img := ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
+					if w, h := ui.ImageSize(src); w > 0 && h > 0 {
+						img.Style(style.Height(style.Auto), style.AspectRatio(w/h))
+					}
 				} else {
 					ui.DynamicOn(picHoverSig.Get, func(picHovered bool) {
 						ui.Untrack(func() struct{} {

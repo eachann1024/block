@@ -2248,7 +2248,7 @@ func (s *Session) renderCodeLangMenuOverlay() {
 		})
 	}
 
-	clGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	clGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, Height: estH, MaxHeight: maxH, Placement: pl}
 	closeCodeLang := func() {
 		s.codeLangMenuBlock = 0
 		appUi.Invalidate()
@@ -2256,7 +2256,31 @@ func (s *Session) renderCodeLangMenuOverlay() {
 	appUi.PersistentOverlay("code-lang-menu", clGeom, closeCodeLang, func(slot *appUi.OverlaySlot) {
 		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("code-lang-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
 			g := slot.Geom()
-			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+			_ = s.overlayAnchorSignal().Get()
+			_ = s.bodyScrollState().Y()
+			x, y, mh := g.X, g.Y, g.MaxHeight
+			if bid := s.codeLangMenuBlock; bid != 0 {
+				tr, ok := s.overlayBtnBounds(fmt.Sprintf("code-lang-%d", bid))
+				if !ok {
+					if r, rOk := s.blockRect(bid); rOk && r.W > 0 {
+						tr = ui.Rect{X: max(r.X+r.W-88, r.X), Y: r.Y + 6, W: 80, H: 22}
+					}
+				}
+				if tr.W > 0 {
+					curVP, curW, curH := s.overlayViewport()
+					mgn := appUi.MenuPx(theme.Space8)
+					cH := clampOverlayExtent(appUi.MenuPx(304), curVP.H, mgn)
+					sp := appUi.PlaceBelow(tr).WithViewport(curVP).WithAlignX(appUi.AlignX{Kind: appUi.AlignRight}).WithGap(appUi.MenuPx(6)).WithMargin(mgn).WithReserveHeight(cH)
+					mh = appUi.MaxHeightForSpec(sp, curW, curH, cH)
+					eh := min(g.Height, mh)
+					if eh <= 0 {
+						eh = mh
+					}
+					p := appUi.ResolvePlacement(sp, g.Width, eh, curW, curH)
+					x, y = p.X, p.Y
+				}
+			}
+			return style.Of(style.Left(x), style.Top(y), style.Width(g.Width), style.MaxHeight(mh))
 		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement).
 			Focusable().FocusRing(false).AutoFocus()
 		s.recordOverlayPanel("code-lang-menu", shell)

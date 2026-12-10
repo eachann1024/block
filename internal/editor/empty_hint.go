@@ -83,8 +83,7 @@ func (s *Session) renderEmptyHintRow(hint *emptyHintSpec, fontSize float32, weig
 		hintCol = pal.Danger
 	}
 	linePx := fontSize * lh
-	// TODO(mygo 1.0): .Left(s.bandBleed()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	hintRow := ui.Row().Key("empty-hint-row").Style(style.Position(style.Absolute), style.Top(0), style.Left(s.bandBleed()), style.Right(0), style.Height(linePx), style.Align(style.Center), style.Justify(style.SpaceBetween)).IgnoreInput(true)
+	hintRow := ui.Row().Key("empty-hint-row").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Height(linePx), style.Align(style.Center), style.Justify(style.SpaceBetween)).IgnoreInput(true)
 	hintRow.Children(func() {
 		txtAttrs := []style.Attr{style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.TextColor(hintCol), style.SingleLine(true)}
 		if edFont := resolvedEditorFont(); edFont != "" {
