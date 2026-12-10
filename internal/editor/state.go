@@ -150,6 +150,7 @@ type Session struct {
 	selHead              Position
 	focusPending         bool
 	focusPreventScroll   bool
+	focusPendingSince    time.Time
 	selSyncPending       bool
 	multiSelFocusPending bool
 	firstLineDeleteArmed bool

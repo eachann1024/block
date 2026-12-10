@@ -1423,8 +1423,10 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		}
 		// Post-event fallback: ObserveInput runs before element PointerRelease/PointerCancel.
 		// If the release was lost (pointer outside or element unmounted), clean up drag state
-		// so selection drag can never get stuck.
-		mygo.RunOnMain(func() {
+		// so selection drag can never get stuck. It must be queued from another goroutine:
+		// RunOnMain runs inline on the main thread, which would wipe the press state before
+		// the release handler reads it, so a plain click would never place the caret.
+		go mygo.RunOnMain(func() {
 			s.cleanupOrphanedPointerDrag()
 		})
 		return

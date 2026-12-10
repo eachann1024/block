@@ -85,6 +85,9 @@ type RichDecorOptions struct {
 	LiveSelectionBG       style.Color
 	LiveSuppressSelection bool
 	LiveCaretEnabled      bool
+	// LiveCaretOn, when set, decides the caret as the text paints instead:
+	// a view is built before its node is given the focus.
+	LiveCaretOn func() bool
 }
 
 // TODO(mygo 1.0): ui.Services is gone: take c := ui.Current() before a goroutine starts and change signals in c.Post
@@ -2072,7 +2075,11 @@ func resolveLiveDecor(opts RichDecorOptions) (bands []RichBand, selRange [2]int,
 		caretPos = -1
 		return
 	}
-	if opts.LiveCaretEnabled && !opts.LiveSuppressSelection && lo == hi {
+	caretOn := opts.LiveCaretEnabled
+	if opts.LiveCaretOn != nil {
+		caretOn = opts.LiveCaretOn()
+	}
+	if caretOn && !opts.LiveSuppressSelection && lo == hi {
 		caretPos = st.caret
 		caretAff = st.affinity
 		caretCodeEdge = st.codeEdge
@@ -2522,8 +2529,15 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 	caretPos := -1
 	var caretAlpha float32 = 1
 	var caretBlinkEpoch time.Time
-	isFocused := box.Focused() || opts.FocusPending
-	caretEnabled := !opts.ReadOnly && !opts.HideCaret && isFocused && winActive
+	// A rebuilt view is not focused yet while it is built (the focus moves to
+	// the new node after), so what is known here only covers a caret asked
+	// for or composing; the painted caret asks the node itself (liveCaret).
+	caretAllowed := !opts.ReadOnly && !opts.HideCaret && winActive
+	isFocused := box.Focused() || opts.FocusPending || st.Composing()
+	caretEnabled := caretAllowed && isFocused
+	liveCaret := func() bool {
+		return caretAllowed && box.Valid() && (opts.FocusPending || box.Focused())
+	}
 	if caretEnabled && !opts.SuppressSelection && (lo == hi || st.Composing()) {
 		now := c.Now()
 		visCaret := st.caret
@@ -2591,21 +2605,31 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 			LiveSelectionBG:       opts.SelectionBG,
 			LiveSuppressSelection: opts.SuppressSelection,
 			LiveCaretEnabled:      caretEnabled,
+			LiveCaretOn:           liveCaret,
 		})
-		if caretPos >= 0 && !caretBlinkEpoch.IsZero() && c != nil {
-			epoch := caretBlinkEpoch
+		if caretAllowed && c != nil {
+			// The caret blinks while the node has the focus, whenever it gets
+			// it: at once, or after this build.
 			var cancelBlink func()
 			stopped := false
 			var scheduleBlink func()
 			scheduleBlink = func() {
-				if stopped || !rt.Valid() {
+				if cancelBlink != nil {
+					cancelBlink()
+					cancelBlink = nil
+				}
+				if stopped || !rt.Valid() || !liveCaret() {
 					return
 				}
-				_, wait := caretBlinkAlpha(float64(c.Now().Sub(epoch).Milliseconds()))
+				if st.blinkEpoch.IsZero() {
+					st.blinkEpoch = c.Now()
+				}
+				_, wait := caretBlinkAlpha(float64(c.Now().Sub(st.blinkEpoch).Milliseconds()))
 				if wait < 16 {
 					wait = 16
 				}
 				cancelBlink = c.After(time.Duration(wait)*time.Millisecond, func() {
+					cancelBlink = nil
 					if stopped || !rt.Valid() {
 						return
 					}
@@ -2613,7 +2637,15 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 					scheduleBlink()
 				})
 			}
-			scheduleBlink()
+			first := true
+			ui.Effect(func() {
+				_ = box.Focused()
+				scheduleBlink()
+				if !first && rt.Valid() {
+					rt.Repaint()
+				}
+				first = false
+			})
 			ui.OnCleanup(func() {
 				stopped = true
 				if cancelBlink != nil {

@@ -2267,11 +2267,7 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 		s.recordBlockTextLayoutBounds(b.ID, in)
 		_ = s.updateFocusedRichInputDrag(s.frameRoot, st, idx)
 
-		if s.focusPending {
-			in.AutoFocus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
-			s.focusPending = false
-			s.focusPreventScroll = false
-		}
+		s.applyPendingFocus(in)
 		s.renderEmptyHintRow(hint, fontSize, weight, lh)
 	})
 }
@@ -3291,11 +3287,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					s.applyBlockTextEdit(idx, draftSig.Peek(), selEnd)
 					appUi.Invalidate()
 				})
-				if s.focusPending {
-					ta.AutoFocus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
-					s.focusPending = false
-					s.focusPreventScroll = false
-				}
+				s.applyPendingFocus(ta.Element)
 				if s.selSyncPending && s.selAnchor.Block == idx && s.selHead.Block == idx {
 					ta.SetTextSelection(s.selAnchor.Offset, s.selHead.Offset)
 					s.selSyncPending = false
@@ -4300,11 +4292,7 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 				s.frameTabChildFocused = true
 			}
 			_ = s.updateFocusedRichTableCellDrag(s.frameRoot, st, blockIdx, blockID, rIdx, cIdx)
-			if s.focusPending {
-				in.AutoFocus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
-				s.focusPending = false
-				s.focusPreventScroll = false
-			}
+			s.applyPendingFocus(in)
 		} else {
 			txt := cell.PlainText()
 			var t ui.Element
@@ -5450,4 +5438,37 @@ func applyCodeBlockTab(text string, selStart, selEnd int, outdent bool) (string,
 		return nextText, newHi, newLo
 	}
 	return nextText, newLo, newHi
+}
+
+// focusPendingGrace is how long a requested focus keeps being asked for.
+const focusPendingGrace = 300 * time.Millisecond
+
+// applyPendingFocus gives el the focus the session asked for (focusPending).
+// The request stays until el really has the focus: the window can be rebuilt
+// again before it is laid out, which drops el and its AutoFocus with it, so
+// the next build has to ask again. It is given up after focusPendingGrace,
+// for a focus that cannot land not to be taken back from elsewhere later.
+func (s *Session) applyPendingFocus(el ui.Element) {
+	if !s.focusPending {
+		s.focusPendingSince = time.Time{}
+		return
+	}
+	done := func() {
+		s.focusPending = false
+		s.focusPreventScroll = false
+		s.focusPendingSince = time.Time{}
+	}
+	el.AutoFocus(ui.FocusOptions{PreventScroll: s.focusPreventScroll})
+	now := ui.Current().Now()
+	if s.focusPendingSince.IsZero() {
+		s.focusPendingSince = now
+	} else if now.Sub(s.focusPendingSince) > focusPendingGrace {
+		done()
+		return
+	}
+	ui.Effect(func() {
+		if el.Focused() && s.focusPending {
+			done()
+		}
+	})
 }
