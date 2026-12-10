@@ -2312,6 +2312,19 @@ func (s *Session) liveSelPaintsUnder(b *model.Block) bool {
 	return !decorated
 }
 
+// codeBlockPaintsOwnSelection reports whether renderCodeBlock shows the source
+// text and paints its selection live beneath the glyphs.
+func codeBlockPaintsOwnSelection(b *model.Block) bool {
+	if b.Kind != model.BlockCode {
+		return false
+	}
+	canon := codepreview.CanonicalLanguage(b.Language)
+	if canon == "mindmap" {
+		return false
+	}
+	return !codepreview.IsPreviewLanguage(canon) || b.ShowSource || strings.TrimSpace(b.Code) == ""
+}
+
 // paintLiveDragOverlay runs twice per paint: under=true before the editor
 // content (text selection fills), under=false after it (everything else).
 func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palette, under bool) {
@@ -2362,7 +2375,7 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 				continue
 			}
 			blk := &s.doc.Blocks[i]
-			if s.liveSelPaintsUnder(blk) != under {
+			if s.liveSelPaintsUnder(blk) != under || codeBlockPaintsOwnSelection(blk) {
 				continue
 			}
 			switch blk.Kind {

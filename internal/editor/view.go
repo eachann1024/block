@@ -3146,29 +3146,35 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					s.recordBlockTextWinRect(id, r)
 				})
 				taDragging := s.updateFocusedInputDrag(s.frameRoot, ta, idx)
-				var codeSelLo, codeSelHi int
-				hasCodeSel := false
-				if s.hasMultiBlockSelection() {
-					ta.Style(style.SelectionColor(style.Transparent), style.CaretColor(style.Transparent))
-					if lo, hi, _, selOk := s.blockSelectionSpanRange(idx); selOk && hi > lo {
-						codeSelLo, codeSelHi, hasCodeSel = lo, hi, true
-					}
-				} else if selA, selB := ta.TextSelection(); selA != selB {
+				multiSel := s.hasMultiBlockSelection()
+				if selA, selB := ta.TextSelection(); multiSel || selA != selB {
 					ta.Style(style.CaretColor(style.Transparent))
-					if !ta.Composing() {
-						ta.Style(style.SelectionColor(style.Transparent))
-						codeSelLo, codeSelHi, hasCodeSel = min(selA, selB), max(selA, selB), true
-					}
 				}
-				if hasCodeSel {
+				// Paint the selection ourselves, reading the range at paint time:
+				// a drag that leaves the block only repaints, so build-time ranges go stale.
+				if multiSel || !ta.Composing() {
+					ta.Style(style.SelectionColor(style.Transparent))
 					selFill := pal.EditorSelectionBG()
 					blockID := id
-					codeText := draft
-					lo, hi := codeSelLo, codeSelHi
 					ta.Draw(func(p *ui.Painter, r ui.Rect) {
 						if r.W <= 0 {
 							return
 						}
+						var lo, hi int
+						if s.hasMultiBlockSelection() {
+							l, h, _, ok := s.blockSelectionSpanRange(idx)
+							if !ok {
+								return
+							}
+							lo, hi = l, h
+						} else {
+							a, b := ta.TextSelection()
+							lo, hi = min(a, b), max(a, b)
+						}
+						if hi <= lo {
+							return
+						}
+						codeText := draftSig.Peek()
 						codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
 						if codeLay == nil {
 							return
@@ -3315,10 +3321,13 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 				var rt ui.Element
 				if len(spans) == 0 {
 					rt = ui.Text(codePlaceholder).Key("code-empty").PreserveSpaces().Style(style.SingleLine(true), style.Font(cdFont), style.FontSize(codeFontSz), style.LineHeight(1.5), style.MinHeight(codeMinLineH), style.TextColor(pal.Placeholder), style.Width(style.Fill))
-					if _, _, _, selOk := s.blockSelectionSpanRange(idx); selOk && s.hasMultiBlockSelection() {
+					{
 						selFill := pal.EditorSelectionBG()
 						rt.Draw(func(p *ui.Painter, r ui.Rect) {
-							if r.W <= 0 || r.H <= 0 {
+							if r.W <= 0 || r.H <= 0 || !s.hasMultiBlockSelection() {
+								return
+							}
+							if _, _, _, selOk := s.blockSelectionSpanRange(idx); !selOk {
 								return
 							}
 							h := max(r.H-1, codeSelMinH)
@@ -3327,13 +3336,16 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					}
 				} else {
 					rt = ui.Spans(spans).Key("code-rt").PreserveSpaces().Style(style.Font(cdFont), style.FontSize(codeFontSz), style.LineHeight(1.5), style.MinHeight(codeMinLineH), style.TextColor(codeFG), style.Width(style.Fill))
-					if selLo, selHi, _, selOk := s.blockSelectionSpanRange(idx); selOk && selHi > selLo {
+					{
 						selFill := pal.EditorSelectionBG()
 						blockID := id
 						codeText := b.Code
-						lo, hi := selLo, selHi
 						rt.Draw(func(p *ui.Painter, r ui.Rect) {
 							if r.W <= 0 {
+								return
+							}
+							lo, hi, _, selOk := s.blockSelectionSpanRange(idx)
+							if !selOk || hi <= lo {
 								return
 							}
 							codeLay := s.cachedShapeBlock(blockID, codeText, nil, idx, cdFont, codeFontSz, theme.WeightRegular, 1.5, r.W, false)
