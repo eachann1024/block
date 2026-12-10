@@ -46,6 +46,19 @@ func (err *rpcError) Error() string {
 	return fmt.Sprintf("rpc error (%d): %s", err.Code, err.Message)
 }
 
+// UserErrorText returns the message a plugin raised without the transport
+// prefix ("plugin.action rpc error (-32000): ..."), for display in the UI.
+func UserErrorText(err error) string {
+	if err == nil {
+		return ""
+	}
+	var re *rpcError
+	if errors.As(err, &re) && strings.TrimSpace(re.Message) != "" {
+		return re.Message
+	}
+	return err.Error()
+}
+
 type PerfBreakdownEntry struct {
 	Name  string `json:"name"`
 	Path  string `json:"path,omitempty"`
@@ -750,7 +763,7 @@ func (rt *Runtime) Initialize(ctx context.Context) error {
 		"notes_open", "log_actions", "log_media", "action_progress", "panel_toggle", "editor_insert_mode", "dialog_token",
 		"checklist_add_folder", "item_icons", "tab_menu", "file_path", "log_timeline",
 		"progress_bar", "segmented_status", "toast_banner", "open_settings", "form_autosave", "button_link",
-		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file",
+		"save_download", "fs_chunked", "fs_create_asset_url", "workspace_open_file", "input_multiline",
 	}
 	if rt.cfg.ContribHost != nil {
 		capabilities = append(capabilities, "sidebar_ignored_dirs")

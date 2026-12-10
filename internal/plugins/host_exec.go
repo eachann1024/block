@@ -50,10 +50,18 @@ func isAllowedGitConfigKey(raw string) bool {
 	}
 	lower := strings.ToLower(raw)
 	switch lower {
-	case "http.extraheader", "user.name", "user.email", "core.quotepath", "advice.detachedhead":
+	case "http.extraheader", "http.followredirects", "user.name", "user.email", "core.quotepath", "advice.detachedhead", "pack.usesparse":
 		return true
 	}
-	return strings.HasPrefix(lower, "http.") && strings.HasSuffix(lower, ".extraheader") && len(lower) > len("http..extraheader")
+	if !strings.HasPrefix(lower, "http.") {
+		return false
+	}
+	for _, suffix := range []string{".extraheader", ".followredirects"} {
+		if strings.HasSuffix(lower, suffix) && len(lower) > len("http.")+len(suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 type cappedOutputBuffer struct {

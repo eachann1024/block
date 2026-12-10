@@ -253,7 +253,7 @@ var uiKindSpecs = []UIKindSpec{
 	},
 	{
 		Kind:      KindInput,
-		Summary:   APIText{Zh: "单行文本输入框。", En: "Single-line text input."},
+		Summary:   APIText{Zh: "文本输入框，默认单行。", En: "Text input, single-line by default."},
 		ValueType: "string",
 		Fields: []APIFieldSpec{
 			{Name: "id", Required: true},
@@ -262,6 +262,7 @@ var uiKindSpecs = []UIKindSpec{
 			{Name: "placeholder", Note: APIText{Zh: "严格模式禁 Emoji。", En: "No Emoji in strict mode."}},
 			{Name: "layout", Type: `"" | "stacked"`, Note: APIText{Zh: "设为 \"stacked\" 改为上下排布；需 \"form_layout\"。", En: "Use \"stacked\" for label-above-input layout; requires \"form_layout\"."}},
 			{Name: "autosave", Note: APIText{Zh: "动作 ID；失焦或停打 800ms 后触发自动保存；需 \"form_autosave\"。", En: "Action ID; triggers autosave on blur or 800ms idle; requires \"form_autosave\"."}},
+			{Name: "multiline", Type: "boolean", Note: APIText{Zh: "设为 true 改为多行输入，值里用真实换行分隔；需 \"input_multiline\"。", En: "Set true for a multi-line field; lines are separated by real newlines; requires \"input_multiline\"."}},
 			{Name: "visible_when"},
 		},
 		Example: `{"kind":"input","id":"endpoint","label":"服务器地址","value":"","placeholder":"https://dav.example.com","autosave":"save"}`,

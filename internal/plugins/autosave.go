@@ -236,7 +236,7 @@ func (s *Supervisor) runNextAutosave(key viewKey, view *PluginViewState) bool {
 			view.AutosaveTone = tone
 			switch {
 			case err != nil:
-				view.AutosaveMessage = err.Error()
+				view.AutosaveMessage = UserErrorText(err)
 			case res != nil:
 				view.AutosaveMessage = strings.TrimSpace(res.Status)
 			}

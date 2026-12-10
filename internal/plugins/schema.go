@@ -228,6 +228,7 @@ type UIItem struct {
 	Value            any               `json:"value,omitempty"`
 	Autosave         string            `json:"autosave,omitempty"`
 	Placeholder      string            `json:"placeholder,omitempty"`
+	Multiline        bool              `json:"multiline,omitempty"` // input: multi-line text area
 	AcceptExtensions []string          `json:"accept_extensions,omitempty"`
 	AddFolder        bool              `json:"add_folder,omitempty"`
 	Options          []UIOption        `json:"options,omitempty"`

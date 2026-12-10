@@ -448,7 +448,7 @@ No other fields are valid for this kind.
 
 #### `input`
 
-Single-line text input.
+Text input, single-line by default.
 
 Submitted value: `string`
 
@@ -461,6 +461,7 @@ Submitted value: `string`
 | `placeholder` | `string` |  | No Emoji in strict mode. |
 | `layout` | `"" \| "stacked"` |  | Use "stacked" for label-above-input layout; requires "form_layout". |
 | `autosave` | `string` |  | Action ID; triggers autosave on blur or 800ms idle; requires "form_autosave". |
+| `multiline` | `boolean` |  | Set true for a multi-line field; lines are separated by real newlines; requires "input_multiline". |
 | `visible_when` | `UIVisibleWhen` |  |  |
 
 No other fields are valid for this kind.

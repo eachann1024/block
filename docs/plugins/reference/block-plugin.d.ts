@@ -285,7 +285,7 @@ declare namespace BlockPlugin {
     visible_when?: UIVisibleWhen;
   }
 
-  /** Single-line text input. */
+  /** Text input, single-line by default. */
   interface UIInputItem {
     kind: "input";
     id: string;
@@ -298,6 +298,8 @@ declare namespace BlockPlugin {
     layout?: "" | "stacked";
     /** Action ID; triggers autosave on blur or 800ms idle; requires "form_autosave". */
     autosave?: string;
+    /** Set true for a multi-line field; lines are separated by real newlines; requires "input_multiline". */
+    multiline?: boolean;
     visible_when?: UIVisibleWhen;
   }
 

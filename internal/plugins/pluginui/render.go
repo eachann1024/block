@@ -401,7 +401,9 @@ func isStackedOrGroupItem(item plugins.UIItem) bool {
 	switch item.Kind {
 	case plugins.KindSegmented:
 		return item.Layout == "full" || item.Layout == "stacked"
-	case plugins.KindFolder, plugins.KindInput, plugins.KindSecret:
+	case plugins.KindInput:
+		return item.Layout == "stacked" || item.Multiline
+	case plugins.KindFolder, plugins.KindSecret:
 		return item.Layout == "stacked"
 	case plugins.KindGroup, plugins.KindProgress:
 		return true
@@ -841,18 +843,40 @@ func renderItem(
 				secretShown = bindings.IsSecretShown(item.ID)
 			}
 		}
+		multiline := item.Multiline && item.Kind == plugins.KindInput
 		renderInputControl := func() {
 			inputID := "plugin-in-" + pluginID + "-" + item.ID
-			well, in := bui.InputWell(c, inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
-				return ui.TextInputBase(c.Key(inputID), &draft).
-					Placeholder(item.Placeholder).
-					Label(item.Label).
-					FontSize(theme.FontBody).
-					FixedLineHeight(theme.LineBody).
-					TextColor(pal.Text).CaretColor(pal.Accent).
-					PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
-			})
-			well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+			var well, in ui.Element
+			if multiline {
+				well = ui.Row(c.Key(inputID+"-well")).Padding(theme.InputMultiLinePadY, theme.Space10).Cursor(ui.CursorText)
+				well.Children(func() {
+					in = ui.TextAreaBase(c.Key(inputID), &draft).
+						Grow(1).MinWidth(0).Lines(3, 8).Padding(0).
+						Background(ui.Transparent).BorderWidth(0).Radius(0).FocusRing(false).
+						Placeholder(item.Placeholder).
+						Label(item.Label).
+						FontSize(theme.FontBody).
+						FixedLineHeight(theme.LineBody).
+						TextColor(pal.Text).CaretColor(pal.Accent).
+						PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
+					bui.AutoHideScrollbars(c, in)
+				})
+				if well.Clicked() {
+					in.Focus()
+				}
+				well.Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+			} else {
+				well, in = bui.InputWell(c, inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
+					return ui.TextInputBase(c.Key(inputID), &draft).
+						Placeholder(item.Placeholder).
+						Label(item.Label).
+						FontSize(theme.FontBody).
+						FixedLineHeight(theme.LineBody).
+						TextColor(pal.Text).CaretColor(pal.Accent).
+						PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
+				})
+				well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
+			}
 			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
 			well.Background(inBG)
 			if in.Focused() {
@@ -888,7 +912,7 @@ func renderItem(
 				}
 			}
 		}
-		if item.Layout == "stacked" {
+		if item.Layout == "stacked" || multiline {
 			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
 					renderFieldLabel(c, item.Label)
