@@ -11,6 +11,7 @@ import (
 	notemd "block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	mdparser "github.com/egoist/mygo/ui/markdown/parser"
@@ -19,9 +20,9 @@ import (
 // DiffLineStyle is the look of one rendered line in an AI diff review.
 type DiffLineStyle struct {
 	// Text colors the line: the diff add/delete foreground or the muted context color.
-	Text ui.Color
+	Text style.Color
 	// CodeBG sits behind inline code spans.
-	CodeBG ui.Color
+	CodeBG style.Color
 	// Code marks a line inside a fenced code block (see DiffFenceMask): shown verbatim
 	// in the code font, since alone it would parse as a heading or list.
 	Code bool
@@ -36,7 +37,7 @@ type DiffLineStyle struct {
 	Refs map[string]bool
 	// Aligns is DiffTableAligns for a table row: each column's alignment from its
 	// table's separator ("---:" is right-aligned).
-	Aligns []ui.Align
+	Aligns []style.Alignment
 	// Math marks a line of a multi-line display math block (see DiffMathMask): its
 	// text shows as math, a delimiter alone as a spacer.
 	Math bool
@@ -1103,7 +1104,7 @@ func diffPlainLinks(s string, refs map[string]bool) string {
 	return s
 }
 
-type diffMDKey struct{ text, code ui.Color }
+type diffMDKey struct{ text, code style.Color }
 
 var diffMDOpts = map[diffMDKey]*markdown.Options{}
 
@@ -1141,7 +1142,7 @@ func diffMarkdownOptions(st DiffLineStyle) *markdown.Options {
 // DiffMarkdownLine renders one Markdown source line of a diff the way the note shows
 // it (headings, emphasis, inline code, list markers) instead of as raw source.
 // Blank lines collapse to a thin spacer so paragraphs keep their rhythm.
-func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
+func DiffMarkdownLine(line string, st DiffLineStyle) ui.Element {
 	line = strings.TrimRight(line, "\r\n")
 	if st.Alert != "" || st.AlertBody > 0 {
 		trimmed := strings.TrimLeft(line, " \t")
@@ -1153,20 +1154,22 @@ func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
 			body = diffInlineStart(diffLiteralStart(diffEscapeURLs(diffPlainLinks(body, st.Refs))))
 		}
 		if body == "" {
-			return ui.Box(c).FillWidth().Height(theme.Space4)
+			return ui.Box().Style(style.Width(style.Fill), style.Height(theme.Space4))
 		}
 		indent := len(strings.ReplaceAll(line[:len(line)-len(trimmed)], "\t", "    "))
-		return ui.Box(c).Grow(1).MinWidth(0).Padding(0, 0, 0, float32(indent/2)*theme.Space8).Children(func() {
-			markdown.View(c, strings.Repeat("> ", depth)+body, diffMarkdownOptions(st))
+		// TODO(mygo 1.0): .Padding(float32(indent/2) * theme.Space8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		return ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(0, 0, 0, float32(indent/2)*theme.Space8)).Children(func() {
+			markdown.View(strings.Repeat("> ", depth)+body, diffMarkdownOptions(st))
 		})
 	}
 	if strings.TrimSpace(line) == "" || (st.Setext < 0 || st.RefDef) && !st.Code {
-		return ui.Box(c).FillWidth().Height(theme.Space4)
+		return ui.Box().Style(style.Width(style.Fill), style.Height(theme.Space4))
 	}
 	if st.Fence {
 		// The language is the info string's first word: "```sh title=x" shows sh.
 		info := strings.Fields(strings.TrimLeft(diffFenceLineRE.ReplaceAllString(strings.TrimSpace(line), "$3"), "`~"))
 		// A fence opening a list item ("1. ```bash") keeps the item's marker.
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if lead := diffFenceLineRE.ReplaceAllString(strings.TrimSpace(line), "$1"); strings.ContainsAny(lead, "-*+.)") {
 			if m := diffCellListRE.FindStringSubmatchIndex(lead[len(diffQuoteRE.FindString(lead)):]); m != nil && st.ListNum > 0 {
 				q := diffQuoteRE.FindString(lead)
@@ -1176,14 +1179,16 @@ func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
 			if len(info) > 0 {
 				label = "`" + info[0] + "`"
 			}
-			return ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-				markdown.View(c, lead+label, diffMarkdownOptions(st))
+			return ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+				markdown.View(lead+label, diffMarkdownOptions(st))
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(info) == 0 {
-			return ui.Box(c).FillWidth().Height(theme.Space4)
+			return ui.Box().Style(style.Width(style.Fill), style.Height(theme.Space4))
 		}
-		return ui.Text(c, info[0]).Font("monospace").FontSize(theme.FontBody).TextColor(st.Text).Grow(1).MinWidth(0)
+		// TODO(mygo 1.0): .TextColor(st.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		return ui.Text(info[0]).Style(style.Font("monospace"), style.FontSize(theme.FontBody), style.TextColor(st.Text), style.Grow(1), style.MinWidth(0))
 	}
 	if st.Math {
 		t := strings.TrimSpace(line)
@@ -1194,18 +1199,18 @@ func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
 			t = strings.TrimSuffix(t, d[1])
 		}
 		if t = strings.TrimSpace(t); t == "" {
-			return ui.Box(c).FillWidth().Height(theme.Space4)
+			return ui.Box().Style(style.Width(style.Fill), style.Height(theme.Space4))
 		}
-		return ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-			markdown.View(c, "$$"+t+"$$", diffMarkdownOptions(st))
+		return ui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+			markdown.View("$$"+t+"$$", diffMarkdownOptions(st))
 		})
 	}
 	if st.Code {
 		if st.Quote > 0 {
 			line = diffStripQuotes(line, st.Quote)
 		}
-		return ui.Text(c, strings.ReplaceAll(line, "\t", "    ")).Font("monospace").FontSize(theme.FontBody).
-			TextColor(st.Text).Grow(1).MinWidth(0)
+		// TODO(mygo 1.0): .TextColor(st.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		return ui.Text(strings.ReplaceAll(line, "\t", "    ")).Style(style.Font("monospace"), style.FontSize(theme.FontBody), style.TextColor(st.Text), style.Grow(1), style.MinWidth(0))
 	}
 	// A hard line break's "\" is no text: "安装完成\" shows 安装完成.
 	if st.Break {
@@ -1215,7 +1220,8 @@ func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
 	// and a nested list item keeps its depth.
 	body := strings.TrimLeft(line, " \t")
 	indent := len(strings.ReplaceAll(line[:len(line)-len(body)], "\t", "    "))
-	return ui.Box(c).Grow(1).MinWidth(0).Padding(0, 0, 0, float32(indent/2)*theme.Space8).Children(func() {
+	// TODO(mygo 1.0): .Padding(float32(indent/2) * theme.Space8) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(0, 0, 0, float32(indent/2)*theme.Space8)).Children(func() {
 		// Links turn into their text first, so "[\[ A \]](…)" or "[v2 #](…)" is guarded too.
 		// A line of its own starting with "\[" is display math, as in the note.
 		math := strings.HasPrefix(body, `\[`)
@@ -1267,7 +1273,7 @@ func DiffMarkdownLine(c *ui.Context, line string, st DiffLineStyle) ui.Element {
 			q := diffQuoteRE.FindString(body)
 			body = q + strings.Repeat("#", st.Setext) + " " + body[len(q):]
 		}
-		markdown.View(c, body, diffMarkdownOptions(st))
+		markdown.View(body, diffMarkdownOptions(st))
 	})
 }
 
@@ -1463,7 +1469,7 @@ func diffInlineStart(s string) string {
 }
 
 // DiffMarkdownCell renders one table cell's inline Markdown (code spans, emphasis).
-func DiffMarkdownCell(c *ui.Context, cell string, st DiffLineStyle, header bool) ui.Element {
+func DiffMarkdownCell(cell string, st DiffLineStyle, header bool) ui.Element {
 	// A cell holds inline content only; links turn into their text first, so their
 	// start is guarded too.
 	// A cell starting with a closed "\[…\]" is math, as in the note.
@@ -1472,8 +1478,9 @@ func DiffMarkdownCell(c *ui.Context, cell string, st DiffLineStyle, header bool)
 		s = diffLiteralStart(s)
 	}
 	s = strings.TrimSpace(s)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s == "" {
-		return ui.Box(c)
+		return ui.Box()
 	}
 	// An unclosed "$$" opening a cell ("$$$" for a price) is text in the note's
 	// row; alone it would open display math.
@@ -1500,7 +1507,7 @@ func DiffMarkdownCell(c *ui.Context, cell string, st DiffLineStyle, header bool)
 		}
 		s = "**" + s + "**"
 	}
-	return markdown.View(c, s, diffMarkdownOptions(st))
+	return markdown.View(s, diffMarkdownOptions(st)).Element
 }
 
 // diffUnbold drops the "**" pairs outside code spans: a header cell is bold all
@@ -1643,22 +1650,22 @@ func DiffTableCols(lines []string, change []int) []int {
 // DiffTableAligns gives each table row its columns' alignment, read from its
 // table's separator in the row's own text (an unchanged row: the new one), so a
 // "---" turned "---:" shows the column right-aligned. Other lines get nil.
-func DiffTableAligns(lines []string, change []int) [][]ui.Align {
-	var side [2][][]ui.Align
-	side[0], side[1] = make([][]ui.Align, len(lines)), make([][]ui.Align, len(lines))
+func DiffTableAligns(lines []string, change []int) [][]style.Alignment {
+	var side [2][][]style.Alignment
+	side[0], side[1] = make([][]style.Alignment, len(lines)), make([][]style.Alignment, len(lines))
 	diffTableRuns(lines, change, func(si int, run []int, h int) {
 		if h < 0 {
 			return
 		}
-		var al []ui.Align
+		var al []style.Alignment
 		for _, cell := range ParseDiffTableCells(strings.TrimSpace(lines[run[h+1]])) {
 			cell = strings.TrimSpace(cell)
-			a := ui.Start
+			a := style.Start
 			switch l, r := strings.HasPrefix(cell, ":"), strings.HasSuffix(cell, ":"); {
 			case l && r:
-				a = ui.Center
+				a = style.Center
 			case r:
-				a = ui.End
+				a = style.End
 			}
 			al = append(al, a)
 		}
@@ -1720,28 +1727,29 @@ func diffMathSides(lines []string, change []int) (side [2][]bool) {
 }
 
 // DiffTableRow draws one table row as cells split by hairlines, padded to cols cells.
-func DiffTableRow(c *ui.Context, trimmed string, cols int, st DiffLineStyle, header bool, divider ui.Color) ui.Element {
+func DiffTableRow(trimmed string, cols int, st DiffLineStyle, header bool, divider style.Color) ui.Element {
 	cells := ParseDiffTableCells(trimmed)
 	for len(cells) < cols {
 		cells = append(cells, "")
 	}
-	return ui.Row(c).Grow(1).MinWidth(0).Children(func() {
+	return ui.Row().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for ci, cell := range cells {
-			ui.Box(c).Grow(1).Shrink(1).Basis(0).MinWidth(0).Padding(theme.Space4, theme.Space8).
-				BorderWidth(0, boolBorder(ci+1 < len(cells)), 0, 0).BorderColor(divider).
-				TextAlign(diffCellAlign(st.Aligns, ci)).
+			// TODO(mygo 1.0): .BorderWidth(boolBorder(ci+1 < len(cells))) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .TextAlign(diffCellAlign(st.Aligns, ci)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextAlign(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Grow(1), style.Shrink(1), style.Basis(0), style.MinWidth(0), style.Padding(theme.Space4, theme.Space8), style.BorderColor(divider), style.TextAlign(diffCellAlign(st.Aligns, ci)), style.BorderWidth(0, boolBorder(ci+1 < len(cells)), 0, 0)).
 				Children(func() {
-					DiffMarkdownCell(c, cell, st, header)
+					DiffMarkdownCell(cell, st, header)
 				})
 		}
 	})
 }
 
-func diffCellAlign(al []ui.Align, ci int) ui.Align {
+func diffCellAlign(al []style.Alignment, ci int) style.Alignment {
 	if ci < len(al) {
 		return al[ci]
 	}
-	return ui.Start
+	return style.Start
 }
 
 func boolBorder(b bool) float32 {

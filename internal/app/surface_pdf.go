@@ -14,6 +14,7 @@ import (
 	"block/internal/pdf"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,10 +27,10 @@ const (
 
 	// Keep enough decoded pages around the viewport for instant scrolling while
 	// bounding bitmap memory on long documents.
-	pdfMaxCachedPages  = 12
-	pdfPrefetchMargin  = 1
-	pdfMaxWorkers      = 2
-	pdfRasterMinScale  = float32(2.0)
+	pdfMaxCachedPages   = 12
+	pdfPrefetchMargin   = 1
+	pdfMaxWorkers       = 2
+	pdfRasterMinScale   = float32(2.0)
 	pdfRescaleThreshold = 0.12
 
 	pdfDockBottomClear = theme.GlassCapsuleHeight + theme.Space24 + theme.Space20
@@ -57,6 +58,7 @@ type pdfPageSlot struct {
 	top   float32
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type pdfViewerState struct {
 	mu        sync.Mutex
 	started   bool
@@ -65,13 +67,13 @@ type pdfViewerState struct {
 	loadErr   error
 	pageSizes []pdf.PageSize
 
-	cache    map[int]*pdfCachedPage
-	inFlight map[int]uint64
+	cache     map[int]*pdfCachedPage
+	inFlight  map[int]uint64
 	renderGen uint64
 	useClock  uint64
 	sem       chan struct{}
 
-	scroll       ui.ScrollState
+	scroll       *ui.ScrollState
 	zoomMode     pdfZoomMode
 	currentPage  int
 	lastScale    float32
@@ -464,11 +466,12 @@ func (st *pdfViewerState) storeCachedPageLocked(index int, bmp *ui.Bitmap, pixel
 }
 
 func (s *TabSurface) renderPDFPreview(
-	c *ui.Context,
+
 	previewTop float32,
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	syncMode := testing.Testing() || blockui.IsProbeEnabled()
 	s.ensurePDFOpened(syncMode)
@@ -481,7 +484,7 @@ func (s *TabSurface) renderPDFPreview(
 	st.mu.Unlock()
 
 	if loadErr != nil {
-		s.renderPDFErrorStage(c, pal, loadErr, onReveal, onOpenExternal)
+		s.renderPDFErrorStage(pal, loadErr, onReveal, onOpenExternal)
 		return
 	}
 
@@ -490,20 +493,22 @@ func (s *TabSurface) renderPDFPreview(
 		canvasBG = pal.Paper
 	}
 
-	root := ui.Box(c.Key("pdf-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(canvasBG)
+	// TODO(mygo 1.0): .Background(canvasBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	root := ui.Box().Key("pdf-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(canvasBG))
 	blockui.Probe(root, "pdf-preview-stage")
 	root.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if loading || len(pageSizes) == 0 {
-			ui.Column(c.Key("pdf-loading-stage")).Fill().Center().Gap(theme.Space10).Children(func() {
-				icons.Duo(c, icons.FilePdf, theme.EmptyMascotCompactSize, false)
-				ui.Text(c, theme.Tr("正在打开 PDF…", "Opening PDF…")).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary)
+			ui.Column().Key("pdf-loading-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space10)).Children(func() {
+				icons.Duo(icons.FilePdf, theme.EmptyMascotCompactSize, false)
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(theme.Tr("正在打开 PDF…", "Opening PDF…")).
+					Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 			})
 			return
 		}
 
-		vpW, vpH := previewStageSize(c, root)
+		vpW, vpH := previewStageSize(root)
 		if vpW <= 0 {
 			vpW = 900
 		}
@@ -535,39 +540,56 @@ func (s *TabSurface) renderPDFPreview(
 			}
 		}
 
+		if st.scroll == nil {
+			st.scroll = ui.NewScrollState()
+		}
 		if st.hasPendingPg {
 			target := st.pendingPage
 			if target >= 0 && target < len(slots) {
 				targetY := max(slots[target].top-topPad, 0)
-				st.scroll.ScrollTo(st.scroll.X, targetY, ui.Animation{Duration: 180 * time.Millisecond})
+				st.scroll.ScrollTo(st.scroll.X(), targetY, ui.Animation{Duration: 180 * time.Millisecond})
 			}
 			st.hasPendingPg = false
 		}
 
 		// Handle keyboard navigation when no text field has focus.
 		if !c.FocusTakesText() {
-			switch {
-			case c.Shortcut(0, ui.KeyPageDown), c.Shortcut(0, ui.KeyRight):
+			ui.Shortcut(0, ui.KeyPageDown, func() {
 				if st.currentPage < len(slots)-1 {
 					s.jumpPDFPage(st.currentPage + 1)
-					c.Invalidate()
+					blockui.Invalidate()
 				}
-			case c.Shortcut(0, ui.KeyPageUp), c.Shortcut(0, ui.KeyLeft):
+			})
+			ui.Shortcut(0, ui.KeyRight, func() {
+				if st.currentPage < len(slots)-1 {
+					s.jumpPDFPage(st.currentPage + 1)
+					blockui.Invalidate()
+				}
+			})
+			ui.Shortcut(0, ui.KeyPageUp, func() {
 				if st.currentPage > 0 {
 					s.jumpPDFPage(st.currentPage - 1)
-					c.Invalidate()
+					blockui.Invalidate()
 				}
-			case c.Shortcut(0, ui.KeyHome):
+			})
+			ui.Shortcut(0, ui.KeyLeft, func() {
+				if st.currentPage > 0 {
+					s.jumpPDFPage(st.currentPage - 1)
+					blockui.Invalidate()
+				}
+			})
+			ui.Shortcut(0, ui.KeyHome, func() {
 				s.jumpPDFPage(0)
-				c.Invalidate()
-			case c.Shortcut(0, ui.KeyEnd):
+				blockui.Invalidate()
+			})
+			ui.Shortcut(0, ui.KeyEnd, func() {
 				s.jumpPDFPage(len(slots) - 1)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 		}
 
 		// Determine current page and visible window from scroll position.
-		scrollY := st.scroll.Y
+		scrollY := st.scroll.Y()
 		viewTop := scrollY
 		viewBottom := scrollY + vpH
 		viewCenter := scrollY + vpH*0.45
@@ -604,30 +626,31 @@ func (s *TabSurface) renderPDFPreview(
 		renderEnd := min(lastVis+pdfPrefetchMargin, len(slots)-1)
 		rasterScale := max(pdfRasterMinScale*max(c.Zoom(), 1.0), pdfRasterMinScale)
 
-		scrollEl := blockui.ScrollBoth(c.Key("pdf-scroll"), &st.scroll).Fill().MinWidth(0).MinHeight(0)
-		scrollEl.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind == ui.InputZoom && ev.Scale > 0 && math.Abs(float64(ev.Scale-1)) > 0.001 {
+		scrollEl := blockui.ScrollBoth(st.scroll).Key("pdf-scroll").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
+		scrollEl.OnPinch(func(ev ui.Pinch) {
+			if ev.Scale > 0 && math.Abs(float64(ev.Scale-1)) > 0.001 {
 				next := s.effectivePDFScale(vpW, vpH, previewTop, pageSizes) * ev.Scale
 				s.setPDFZoomManual(next)
-				c.Invalidate()
-				return true
+				blockui.Invalidate()
 			}
-			if ev.Kind == ui.InputScroll && (ev.Mods&(ui.Super|ui.Ctrl)) != 0 && ev.DY != 0 {
+		})
+		scrollEl.OnScroll(func(ev ui.ScrollEvent) bool {
+			if (ev.Mods&(ui.Super|ui.Ctrl)) != 0 && ev.DY != 0 {
 				factor := float32(math.Exp(float64(-ev.DY) * 0.004))
 				next := s.effectivePDFScale(vpW, vpH, previewTop, pageSizes) * factor
 				s.setPDFZoomManual(next)
-				c.Invalidate()
+				blockui.Invalidate()
 				return true
 			}
 			return false
 		})
 		scrollEl.Children(func() {
-			ui.Column(c.Key("pdf-pages-column")).
-				MinWidth(vpW).MinHeight(vpH).
-				Padding(topPad, theme.Space24, bottomPad, theme.Space24).
-				AlignItems(ui.Center).
-				Gap(pageGap).
+			// TODO(mygo 1.0): .MinWidth(vpW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .MinHeight(vpH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key("pdf-pages-column").
+				Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(topPad, theme.Space24, bottomPad, theme.Space24), style.Align(style.Center), style.Gap(pageGap)).
 				Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i, sl := range slots {
 						var bmp *ui.Bitmap
 						if i >= renderStart && i <= renderEnd {
@@ -635,27 +658,28 @@ func (s *TabSurface) renderPDFPreview(
 							pxH := max(int(math.Round(float64(sl.h*rasterScale))), 1)
 							bmp = s.requestPDFPageRender(i, pxW, pxH, syncMode)
 						}
-						pageCard := ui.Box(c.Key(fmt.Sprintf("pdf-page-%d", i))).
-							Size(sl.w, sl.h).Shrink(0).
-							Radius(theme.RadiusSM).Clip().
-							Background(pal.Card).
-							Border(1, pal.Hairline)
+						// TODO(mygo 1.0): .Size(sl.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						pageCard := ui.Box().Key(fmt.Sprintf("pdf-page-%d", i)).
+							Style(style.Width(sl.w), style.Height(sl.h), style.NoShrink(true), style.Radius(theme.RadiusSM), style.Overflow(style.Clip), style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline))
 						blockui.Elevate(pageCard, theme.ElevationCard)
 						if bmp != nil {
 							pageCard.Children(func() {
-								ui.Image(c, bmp).Size(sl.w, sl.h)
+								// TODO(mygo 1.0): .Size(sl.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Image(bmp).Style(style.Width(sl.w), style.Height(sl.h))
 							})
 						}
 					}
 				})
 		})
 
-		s.renderPDFToolbarDock(c, pal, len(slots), scale, onReveal, onOpenExternal)
+		s.renderPDFToolbarDock(pal, len(slots), scale, onReveal, onOpenExternal)
 	})
 }
 
 func (s *TabSurface) renderPDFToolbarDock(
-	c *ui.Context,
+
 	pal theme.Palette,
 	pageCount int,
 	scale float32,
@@ -671,25 +695,20 @@ func (s *TabSurface) renderPDFToolbarDock(
 		modPrefix = "⌘"
 	}
 
-	dock := ui.Row(c.Key("pdf-toolbar-dock")).Absolute().
-		Left(theme.Space12).Right(theme.Space12).Bottom(theme.Space16).
-		Justify(ui.Center).AlignItems(ui.Center).PassThrough()
+	dock := ui.Row().Key("pdf-toolbar-dock").Style(style.Position(style.Absolute), style.Left(theme.Space12), style.Right(theme.Space12), style.Bottom(theme.Space16), style.Justify(style.Center), style.Align(style.Center)).PassThrough(true)
 	dock.Children(func() {
-		capsule := ui.Row(c.Key("pdf-toolbar-capsule")).
-			Padding(0, theme.Space6, 0, theme.Space6).
-			Gap(theme.Space2).
-			AlignItems(ui.Center)
+		capsule := ui.Row().Key("pdf-toolbar-capsule").
+			Style(style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space2), style.Align(style.Center))
 		if glassMode {
-			blockui.ToolbarCapsule(c, capsule)
+			blockui.ToolbarCapsule(capsule)
 		} else {
 			blockui.FloatingSurface(capsule, blockui.FloatingPopover).
-				Height(theme.GlassCapsuleHeight).
-				Radius(theme.RadiusPill)
+				Style(style.Height(theme.GlassCapsuleHeight), style.Radius(theme.RadiusPill))
 		}
 		blockui.Probe(capsule, "pdf-toolbar-capsule")
 		capsule.Children(func() {
 			// Group 1: Page navigation
-			prevBtn := blockui.IconButton(c, icons.ChevronUp, blockui.IconButtonOptions{
+			prevBtn := blockui.IconButton(icons.ChevronUp, blockui.IconButtonOptions{
 				ID:           "pdf-prev-page",
 				Tooltip:      theme.Tr("上一页", "Previous Page"),
 				Shortcut:     "PgUp",
@@ -699,29 +718,30 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Radius:       theme.RadiusPill,
 				Disabled:     st.currentPage <= 0,
 			})
-			if prevBtn.Clicked() {
+			prevBtn.OnClick(func() {
 				s.jumpPDFPage(st.currentPage - 1)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
 			pageText := fmt.Sprintf("%d / %d", st.currentPage+1, pageCount)
-			pageChip := blockui.Chip(c, blockui.ChipOptions{
+			pageChip := blockui.Chip(blockui.ChipOptions{
 				ID:    "pdf-page-indicator",
 				Label: pageText,
 				Style: blockui.ChipMuted,
 			})
 			blockui.TooltipShortcut(
-				c,
 				pageChip,
 				fmt.Sprintf(theme.Tr("第 %d 页，共 %d 页（点击回到首页）", "Page %d of %d (click for first page)"), st.currentPage+1, pageCount),
 				"Home",
 			)
-			if pageChip.Clicked() && st.currentPage > 0 {
-				s.jumpPDFPage(0)
-				c.Invalidate()
-			}
+			pageChip.OnClick(func() {
+				if st.currentPage > 0 {
+					s.jumpPDFPage(0)
+					blockui.Invalidate()
+				}
+			})
 
-			nextBtn := blockui.IconButton(c, icons.ChevronDown, blockui.IconButtonOptions{
+			nextBtn := blockui.IconButton(icons.ChevronDown, blockui.IconButtonOptions{
 				ID:           "pdf-next-page",
 				Tooltip:      theme.Tr("下一页", "Next Page"),
 				Shortcut:     "PgDn",
@@ -731,15 +751,15 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Radius:       theme.RadiusPill,
 				Disabled:     st.currentPage >= pageCount-1,
 			})
-			if nextBtn.Clicked() {
+			nextBtn.OnClick(func() {
 				s.jumpPDFPage(st.currentPage + 1)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
-			renderPDFToolbarDivider(c, pal)
+			renderPDFToolbarDivider(pal)
 
 			// Group 2: Zoom controls
-			zoomOutBtn := blockui.IconButton(c, icons.TbMinus, blockui.IconButtonOptions{
+			zoomOutBtn := blockui.IconButton(icons.TbMinus, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-out",
 				Tooltip:      theme.Tr("缩小", "Zoom Out"),
 				Shortcut:     modPrefix + "-",
@@ -749,13 +769,13 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Radius:       theme.RadiusPill,
 				Disabled:     scale <= pdfMinZoom+0.001,
 			})
-			if zoomOutBtn.Clicked() {
+			zoomOutBtn.OnClick(func() {
 				s.handlePDFZoom(-1)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
 			pct := int(math.Round(float64(scale * 100)))
-			zoomChip := blockui.Chip(c, blockui.ChipOptions{
+			zoomChip := blockui.Chip(blockui.ChipOptions{
 				ID:    "pdf-zoom-reset",
 				Label: fmt.Sprintf("%d%%", pct),
 				Style: blockui.ChipDefault,
@@ -764,13 +784,13 @@ func (s *TabSurface) renderPDFToolbarDock(
 			if st.zoomMode == pdfZoomManual && math.Abs(float64(scale-1.0)) < 0.01 {
 				zoomResetLabel = theme.Tr("适应宽度", "Fit Width")
 			}
-			blockui.TooltipShortcut(c, zoomChip, zoomResetLabel, modPrefix+"0")
-			if zoomChip.Clicked() {
+			blockui.TooltipShortcut(zoomChip, zoomResetLabel, modPrefix+"0")
+			zoomChip.OnClick(func() {
 				s.handlePDFZoom(0)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
-			zoomInBtn := blockui.IconButton(c, icons.TbPlus, blockui.IconButtonOptions{
+			zoomInBtn := blockui.IconButton(icons.TbPlus, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-in",
 				Tooltip:      theme.Tr("放大", "Zoom In"),
 				Shortcut:     modPrefix + "+",
@@ -780,16 +800,16 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Radius:       theme.RadiusPill,
 				Disabled:     scale >= pdfMaxZoom-0.001,
 			})
-			if zoomInBtn.Clicked() {
+			zoomInBtn.OnClick(func() {
 				s.handlePDFZoom(1)
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
 			fitTip := theme.Tr("适应整页", "Fit Page")
 			if st.zoomMode == pdfZoomFitPage {
 				fitTip = theme.Tr("适应宽度", "Fit Width")
 			}
-			fitBtn := blockui.IconButton(c, icons.Maximize, blockui.IconButtonOptions{
+			fitBtn := blockui.IconButton(icons.Maximize, blockui.IconButtonOptions{
 				ID:           "pdf-zoom-fit",
 				Tooltip:      fitTip,
 				TooltipAbove: true,
@@ -798,20 +818,20 @@ func (s *TabSurface) renderPDFToolbarDock(
 				Radius:       theme.RadiusPill,
 				Active:       st.zoomMode != pdfZoomManual,
 			})
-			if fitBtn.Clicked() {
+			fitBtn.OnClick(func() {
 				if st.zoomMode == pdfZoomFitWidth {
 					s.setPDFZoomFit(pdfZoomFitPage)
 				} else {
 					s.setPDFZoomFit(pdfZoomFitWidth)
 				}
-				c.Invalidate()
-			}
+				blockui.Invalidate()
+			})
 
-			renderPDFToolbarDivider(c, pal)
+			renderPDFToolbarDivider(pal)
 
 			// Group 3: Local file actions
 			if onReveal != nil {
-				revBtn := blockui.IconButton(c, icons.FolderReveal, blockui.IconButtonOptions{
+				revBtn := blockui.IconButton(icons.FolderReveal, blockui.IconButtonOptions{
 					ID:           "pdf-reveal",
 					Tooltip:      revealFileLabel(),
 					TooltipAbove: true,
@@ -819,13 +839,13 @@ func (s *TabSurface) renderPDFToolbarDock(
 					IconSize:     btnIcon,
 					Radius:       theme.RadiusPill,
 				})
-				if revBtn.Clicked() {
+				revBtn.OnClick(func() {
 					onReveal(s.Path)
-				}
+				})
 			}
 
 			if onOpenExternal != nil {
-				openBtn := blockui.IconButton(c, icons.LinkOpen, blockui.IconButtonOptions{
+				openBtn := blockui.IconButton(icons.LinkOpen, blockui.IconButtonOptions{
 					ID:           "pdf-open-external",
 					Tooltip:      theme.Tr("用默认应用打开", "Open in Default App"),
 					TooltipAbove: true,
@@ -833,22 +853,20 @@ func (s *TabSurface) renderPDFToolbarDock(
 					IconSize:     btnIcon,
 					Radius:       theme.RadiusPill,
 				})
-				if openBtn.Clicked() {
+				openBtn.OnClick(func() {
 					onOpenExternal(s.Path)
-				}
+				})
 			}
 		})
 	})
 }
 
-func renderPDFToolbarDivider(c *ui.Context, pal theme.Palette) {
-	ui.Box(c).Width(1).Height(theme.IconAction).Shrink(0).
-		Margin(0, theme.Space4, 0, theme.Space4).
-		Background(pal.Hairline)
+func renderPDFToolbarDivider(pal theme.Palette) {
+	ui.Box().Style(style.Width(1), style.Height(theme.IconAction), style.NoShrink(true), style.Margin(0, theme.Space4, 0, theme.Space4), style.Background(pal.Hairline))
 }
 
 func (s *TabSurface) renderPDFErrorStage(
-	c *ui.Context,
+
 	pal theme.Palette,
 	err error,
 	onReveal func(path string),
@@ -862,27 +880,26 @@ func (s *TabSurface) renderPDFErrorStage(
 		reason = theme.Tr("此 PDF 文件不包含可预览的页面。", "This PDF has no previewable pages.")
 	}
 
-	c.Key("pdf-preview-failed")
-	stage := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
-		icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
-		blockui.EmptyHeading(c, filepath.Base(s.Path))
-		blockui.EmptyLead(c, reason).MaxWidth(theme.EmptyActionWidth).MinWidth(0).Wrap()
-		ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Wrap().Margin(theme.Space20, 0, 0, 0).Children(func() {
+	stage := blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
+		icons.Mascot(icons.MascotReadError, theme.EmptyMascotSize)
+		blockui.EmptyHeading(filepath.Base(s.Path))
+		blockui.EmptyLead(reason).Style(style.MaxWidth(theme.EmptyActionWidth), style.MinWidth(0), style.Wrap(true))
+		ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Wrap(true), style.Margin(theme.Space20, 0, 0, 0)).Children(func() {
 			if onOpenExternal != nil {
 				icExt := icons.LinkOpen
-				openBtn := blockui.ActionButton(c, "pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonPrimary, false)
-				if openBtn.Clicked() {
+				openBtn := blockui.ActionButton("pdf-open-external-fallback", theme.Tr("用默认应用打开", "Open in Default App"), &icExt, blockui.ButtonPrimary, false)
+				openBtn.OnClick(func() {
 					onOpenExternal(s.Path)
-				}
+				})
 			}
 			if onReveal != nil {
 				icRev := icons.FolderReveal
-				revBtn := blockui.ActionButton(c, "pdf-reveal-fallback", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
-				if revBtn.Clicked() {
+				revBtn := blockui.ActionButton("pdf-reveal-fallback", revealFileLabel(), &icRev, blockui.ButtonSecondary, false)
+				revBtn.OnClick(func() {
 					onReveal(s.Path)
-				}
+				})
 			}
 		})
-	})
+	}).Key("pdf-preview-failed")
 	blockui.Probe(stage, "pdf-preview-failed")
 }

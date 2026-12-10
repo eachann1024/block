@@ -16,9 +16,9 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
+	bui "block/internal/ui"
 
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 )
 
 func (c *Controller) attachmentsDir() string {
@@ -27,7 +27,7 @@ func (c *Controller) attachmentsDir() string {
 
 // handleComposerPaste turns a pasted file list or bitmap into draft attachments.
 // It reports false for ordinary text so the input pastes it as usual.
-func (c *Controller) handleComposerPaste(svc ui.Services) bool {
+func (c *Controller) handleComposerPaste(svc bui.Services) bool {
 	if paths := clipboardPaths(svc.ReadClipboardData(transfer.FileList)); len(paths) > 0 {
 		if c.addAttachmentFiles(paths) < len(paths) {
 			c.showAttachmentPasteError()

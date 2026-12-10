@@ -17,6 +17,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -527,7 +528,7 @@ type inlineAISession struct {
 	NotePath      string
 
 	InputText        string
-	InputHandle      ui.Handle
+	InputHandle      ui.Element
 	FocusPending     bool
 	SelectEndPending bool
 	Status           aiStatusKind
@@ -1422,7 +1423,7 @@ func lastNonEmptyLine(s string) string {
 
 // --- Paper Live Preview Rendering ---
 
-func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, topGap float32) {
+func (s *Session) paintInlineAIOutline(blockID model.BlockID, topGap float32) {
 	ai := s.inlineAI
 	if ai == nil || ai.Status != aiStatusInput {
 		return
@@ -1442,8 +1443,8 @@ func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, top
 	rightInset := s.rightContentInset()
 	bleed := s.bandBleed()
 	padY := s.scale(3)
-	ui.Box(c.Key(fmt.Sprintf("inline-ai-outline-%d", blockID))).
-		Absolute().Top(0).Left(0).Right(0).Bottom(0).IgnoreInput(true).
+	ui.Box().Key(fmt.Sprintf("inline-ai-outline-%d", blockID)).
+		Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Right(0), style.Bottom(0)).IgnoreInput(true).
 		DrawOver(func(p *ui.Painter, r ui.Rect) {
 			ring := ui.Rect{
 				X: r.X + leftGutter - bleed,
@@ -1461,7 +1462,7 @@ func (s *Session) paintInlineAIOutline(c *ui.Context, blockID model.BlockID, top
 		})
 }
 
-func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool) (handled bool, hovered bool) {
+func (s *Session) renderInlineAIPreviewRow(idx int, readOnly bool) (handled bool, hovered bool) {
 	ai := s.inlineAI
 	if ai == nil || (ai.Status != aiStatusThinking && ai.Status != aiStatusReview) || len(ai.Parts) == 0 {
 		return false, false
@@ -1509,24 +1510,28 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 
 	outerMaxW := s.outerFlowWidth()
 	bleed := s.bandBleed()
-	row := ui.Row(c.Key(fmt.Sprintf("ai-preview-%d", ai.Parts[0].BlockID))).
-		FillWidth().MaxWidth(outerMaxW).Padding(6, max(s.rightContentInset()-bleed, 0), 6, max(s.leftContentGutter()-bleed, 0))
+	// TODO(mygo 1.0): .MaxWidth(outerMaxW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Padding(max(s.rightContentInset()-bleed, 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.Row().Key(fmt.Sprintf("ai-preview-%d", ai.Parts[0].BlockID)).
+		Style(style.Width(style.Fill), style.MaxWidth(outerMaxW), style.Padding(6, max(s.rightContentInset()-bleed, 0), 6, max(s.leftContentGutter()-bleed, 0)))
 	s.recordBlockLayoutBounds(ai.Parts[0].BlockID, row)
 	row.Children(func() {
-		box := ui.Column(c.Key("inline-ai-preview-box")).FillWidth().MaxWidth(s.standardWidth()+2*bleed).
-			Padding(8, 10).Gap(0).Radius(theme.RadiusLG).Background(tintBG)
+		// TODO(mygo 1.0): .MaxWidth(s.standardWidth() + 2*bleed) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxWidth(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(tintBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		box := ui.Column().Key("inline-ai-preview-box").Style(style.Width(style.Fill), style.MaxWidth(s.standardWidth()+2*bleed), style.Padding(8, 10), style.Gap(0), style.Radius(theme.RadiusLG), style.Background(tintBG))
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			p.StrokeDashed(r, pal.Accent, 10, 1)
 		})
 		box.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if ai.PreviewRect != r {
 				ai.PreviewRect = r
-				c.Invalidate()
+				appUi.Invalidate()
 			}
 			appUi.RecordBounds("inline-ai-preview", r)
 		})
 
 		box.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if !ai.isEmptyCtx() {
 				for pIdx, part := range ai.Parts {
 					bIdx := s.blockIndexByID(part.BlockID)
@@ -1545,16 +1550,21 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 						continue
 					}
 					frag := string(runes[s0:s1])
-					ui.Box(c.Key(fmt.Sprintf("ai-struck-%d", pIdx))).FillWidth().Padding(2, 6).Margin(0, 0, 4, 0).Radius(theme.RadiusSM).Background(delBG).
+					// TODO(mygo 1.0): .Background(delBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Key(fmt.Sprintf("ai-struck-%d", pIdx)).Style(style.Width(style.Fill), style.Padding(2, 6), style.Margin(0, 0, 4, 0), style.Radius(theme.RadiusSM), style.Background(delBG)).
 						Children(func() {
-							ui.Text(c, frag).FontSize(s.scale(theme.FontEditor)).TextColor(delFG).Strikethrough().FillWidth()
+							// TODO(mygo 1.0): .FontSize(s.scale(theme.FontEditor)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							// TODO(mygo 1.0): .TextColor(delFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(frag).Style(style.FontSize(s.scale(theme.FontEditor)), style.TextColor(delFG), style.Strikethrough(true), style.Width(style.Fill))
 						})
 				}
 			}
 
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(parsedBlocks) == 0 && ai.Status == aiStatusThinking {
-				ui.Row(c).Height(24).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Width(2).Height(18).Radius(theme.RadiusXS).Background(pal.Accent)
+				ui.Row().Style(style.Height(24), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(2), style.Height(18), style.Radius(theme.RadiusXS), style.Background(pal.Accent))
 				})
 			}
 
@@ -1585,86 +1595,84 @@ func (s *Session) renderInlineAIPreviewRow(c *ui.Context, idx int, readOnly bool
 				if bIdx == 0 {
 					topGap = 0
 				}
-				ui.Box(c.Key(fmt.Sprintf("aip-slot-%d", bIdx))).FillWidth().Padding(topGap, 0, 0, 0).Children(func() {
-					s.renderPreviewNativeBlock(c, bIdx, blk, numRun)
+				// TODO(mygo 1.0): .Padding(topGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Key(fmt.Sprintf("aip-slot-%d", bIdx)).Style(style.Width(style.Fill), style.Padding(topGap, 0, 0, 0)).Children(func() {
+					s.renderPreviewNativeBlock(bIdx, blk, numRun)
 				})
 			}
 		})
 	})
 	_ = readOnly
-	return true, row.Hovered()
+	return true, s.pointerInElement(row)
 }
 
-func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Block, listNum int) {
+func (s *Session) renderPreviewNativeBlock(idx int, b *model.Block, listNum int) {
 	pal := theme.Ocean()
 	fontSize, weight, lh := s.textMetrics(b.Kind)
 	switch b.Kind {
 	case model.BlockDivider:
-		ui.Box(c.Key(fmt.Sprintf("aip-hr-%d", idx))).FillWidth().Height(1).MarginY(theme.Space6).Background(pal.Hairline)
+		ui.Box().Key(fmt.Sprintf("aip-hr-%d", idx)).Style(style.Width(style.Fill), style.Height(1), style.Margin(theme.Space6, 0, theme.Space6, 0), style.Background(pal.Hairline))
 	case model.BlockCode, model.BlockRawHTML:
-		ui.Column(c.Key(fmt.Sprintf("aip-code-%d", idx))).FillWidth().Padding(theme.Space10, theme.Space12).Radius(theme.RadiusSM).
-			Background(pal.CodeBlockBG).Children(func() {
-			ui.Text(c, b.Code).Font(resolvedCodeFont()).FontSize(theme.FontBody).LineHeight(1.5).TextColor(pal.Text).FillWidth()
+		ui.Column().Key(fmt.Sprintf("aip-code-%d", idx)).Style(style.Width(style.Fill), style.Padding(theme.Space10, theme.Space12), style.Radius(theme.RadiusSM), style.Background(pal.CodeBlockBG)).Children(func() {
+			ui.Text(b.Code).Style(style.Font(resolvedCodeFont()), style.FontSize(theme.FontBody), style.LineHeight(1.5), style.TextColor(pal.Text), style.Width(style.Fill))
 		})
 	case model.BlockCallout:
 		st := calloutTone(b.Callout, pal.Dark)
-		card := ui.Box(c.Key(fmt.Sprintf("aip-callout-%d", idx))).FillWidth().
-			Padding(38, theme.Space16, theme.Space12, 44).Radius(theme.RadiusLG).Background(st.BG).Border(1, st.Border)
+		card := ui.Box().Key(fmt.Sprintf("aip-callout-%d", idx)).Style(style.Width(style.Fill), style.Padding(38, theme.Space16, theme.Space12, 44), style.Radius(theme.RadiusLG), style.Background(st.BG), style.BorderWidth(1), style.BorderColor(st.Border))
 		card.Children(func() {
-			ui.Row(c).Absolute().Left(theme.Space12).Top(theme.Space6).Height(theme.HeightChrome).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+			ui.Row().Style(style.Position(style.Absolute), style.Left(theme.Space12), style.Top(theme.Space6), style.Height(theme.HeightChrome), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
 				calloutIC := pal.TintedIconColors(st.Accent)
 				calloutIC.Fill = st.IconFill
-				icons.Draw(c, calloutIcon(b.Callout), 16, calloutIC)
-				ui.Text(c, calloutLabel(b.Callout)).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(st.Text).SingleLine()
+				icons.Draw(calloutIcon(b.Callout), 16, calloutIC)
+				ui.Text(calloutLabel(b.Callout)).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(st.Text), style.SingleLine(true))
 			})
-			ui.RichText(c, s.buildDisplaySpans(0, b, fontSize, weight)...).FontSize(fontSize).LineHeight(lh).TextColor(pal.Text).FillWidth()
+			ui.Spans(s.buildDisplaySpans(0, b, fontSize, weight)).Style(style.FontSize(fontSize), style.LineHeight(lh), style.TextColor(pal.Text), style.Width(style.Fill))
 		})
 	case model.BlockTable:
 		if b.Table == nil || len(b.Table.Rows) == 0 || len(b.Table.Rows[0]) == 0 {
 			return
 		}
-		grid := appUi.TableGrid(c.Key(fmt.Sprintf("aip-tbl-%d", idx)), pal.Table().Border).FillWidth()
-		renderPlainTableRows(c, grid, b.Table.Rows, theme.FontBody, 1, model.TableCell.PlainText)
+		grid := appUi.TableGrid(pal.Table().Border).Key(fmt.Sprintf("aip-tbl-%d", idx)).Style(style.Width(style.Fill))
+		renderPlainTableRows(grid, b.Table.Rows, theme.FontBody, 1, model.TableCell.PlainText)
 	case model.BlockBullet, model.BlockNumbered, model.BlockTodo:
 		depth := min(max(b.Indent, 0)/2, 3)
 		indentPx := float32(min(max(b.Indent, 0), 12)) * editorIndentStep
 		lineH := fontSize * lh
-		ui.Row(c.Key(fmt.Sprintf("aip-list-%d", idx))).FillWidth().AlignItems(ui.Start).Children(func() {
-			marker := ui.Row(c).Width(editorMarkerWidth+indentPx).Height(lineH).Shrink(0).Padding(0, 0, 0, indentPx)
+		ui.Row().Key(fmt.Sprintf("aip-list-%d", idx)).Style(style.Width(style.Fill), style.Align(style.Start)).Children(func() {
+			marker := ui.Row().Style(style.Width(editorMarkerWidth+indentPx), style.Height(lineH), style.NoShrink(true), style.Padding(0, 0, 0, indentPx))
 			if b.Kind == model.BlockTodo {
 				top := max((lineH-16)*0.5, 0)
-				marker.AlignItems(ui.Start).Children(func() {
-					cb := ui.Box(c).Margin(top, 0, 0, 4.8).Size(16, 16).Center().Radius(theme.RadiusSM).
-						Background(pal.TodoBG).Border(1, pal.TodoRing)
+				marker.Style(style.Align(style.Start)).Children(func() {
+					cb := ui.Box().Style(style.Margin(top, 0, 0, 4.8), style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Background(pal.TodoBG), style.BorderWidth(1), style.BorderColor(pal.TodoRing))
 					if b.Checked {
 						cb.Children(func() {
-							icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
+							icons.Draw(icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent))
 						})
 					}
 				})
 			} else {
-				marker.Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				marker.Style(style.Justify(style.End), style.Align(style.Center)).Children(func() {
 					if b.Kind == model.BlockNumbered {
 						col := pal.TextSecondary
 						if depth == 0 {
 							col = pal.Accent
 						}
-						ui.Text(c, fmt.Sprintf("%d", max(listNum, 1))).Font(resolvedCodeFont()).
-							FontSize(fontSize*0.84).FontWeight(theme.WeightMono).TextColor(col).Padding(0, 8, 0, 0).SingleLine()
+						ui.Textf("%d", max(listNum, 1)).Style(style.Font(resolvedCodeFont()), style.FontSize(fontSize*0.84), style.FontWeight(style.Weight(
+							theme.WeightMono)), style.TextColor(col), style.Padding(0, 8, 0, 0), style.SingleLine(true))
 					} else {
 						d := float32(5)
 						if depth == 0 {
 							d = 6
 						}
-						ui.Row(c).Height(lineH).AlignItems(ui.Center).Padding(0, 11-d/2, 0, 0).Children(func() {
-							dot := ui.Box(c).Size(d, d).Radius(d / 2)
+						ui.Row().Style(style.Height(lineH), style.Align(style.Center), style.Padding(0, 11-d/2, 0, 0)).Children(func() {
+							dot := ui.Box().Style(style.Width(d), style.Height(d), style.Radius(d/2))
 							switch depth {
 							case 0:
-								dot.Background(pal.Accent)
+								dot.Style(style.Background(pal.Accent))
 							case 1:
-								dot.Background(pal.ListBullet)
+								dot.Style(style.Background(pal.ListBullet))
 							default:
-								dot.Border(1.25, pal.ListBullet)
+								dot.Style(style.BorderWidth(1.25), style.BorderColor(pal.ListBullet))
 							}
 						})
 					}
@@ -1672,22 +1680,22 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 			}
 			spans := s.buildDisplaySpans(0, b, fontSize, weight)
 			if len(spans) == 0 {
-				ui.Text(c, " ").FontSize(fontSize).LineHeight(lh).Grow(1).MinWidth(0)
+				ui.Text(" ").Style(style.FontSize(fontSize), style.LineHeight(lh), style.Grow(1), style.MinWidth(0))
 			} else {
-				ui.RichText(c, spans...).FontSize(fontSize).FontWeight(weight).LineHeight(lh).TextColor(pal.Text).Grow(1).MinWidth(0)
+				ui.Spans(spans).Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0))
 			}
 		})
 	default:
-		wrap := ui.Column(c.Key(fmt.Sprintf("aip-txt-%d", idx))).FillWidth()
+		wrap := ui.Column().Key(fmt.Sprintf("aip-txt-%d", idx)).Style(style.Width(style.Fill))
 		if b.Kind == model.BlockQuote {
-			wrap.Padding(2, 0, 2, 16).BorderWidth(0, 0, 0, 3).BorderColor(pal.QuoteBar)
+			wrap.Style(style.Padding(2, 0, 2, 16), style.BorderWidth(0, 0, 0, 3), style.BorderColor(pal.QuoteBar))
 		}
 		wrap.Children(func() {
 			spans := s.buildDisplaySpans(0, b, fontSize, weight)
 			if len(spans) == 0 {
-				ui.Text(c, " ").FontSize(fontSize).LineHeight(lh).FillWidth()
+				ui.Text(" ").Style(style.FontSize(fontSize), style.LineHeight(lh), style.Width(style.Fill))
 			} else {
-				ui.RichText(c, spans...).FontSize(fontSize).FontWeight(weight).LineHeight(lh).TextColor(pal.Text).FillWidth()
+				ui.Spans(spans).Style(style.FontSize(fontSize), style.FontWeight(style.Weight(weight)), style.LineHeight(lh), style.TextColor(pal.Text), style.Width(style.Fill))
 			}
 		})
 	}
@@ -1695,7 +1703,7 @@ func (s *Session) renderPreviewNativeBlock(c *ui.Context, idx int, b *model.Bloc
 
 // --- Floating Inline AI Panel ---
 
-func (s *Session) renderInlineAIPanel(c *ui.Context) {
+func (s *Session) renderInlineAIPanel() {
 	ai := s.inlineAI
 	if ai == nil {
 		return
@@ -1705,7 +1713,7 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	busy := ai.Status == aiStatusThinking
 	emptyCtx := ai.isEmptyCtx()
 
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	var trigger ui.Rect
 	if ai.PreviewRect.W > 0 && ai.PreviewRect.H > 0 {
 		trigger = ai.PreviewRect
@@ -1778,10 +1786,14 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 	estH = min(estH, maxH)
 	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(panelW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(maxH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		shell := appUi.ApplyPlacementMotion(
 			appUi.MenuShellSurface(
-				ui.Column(c.Key("inline-ai")).Absolute().Left(pl.X).Top(pl.Y).Width(panelW).MaxHeight(maxH).Gap(0),
+				ui.Column().Key("inline-ai").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(panelW), style.MaxHeight(maxH), style.Gap(0)),
 			),
 			pl,
 		)
@@ -1789,55 +1801,66 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 		s.recordOverlayPanel(sizeKey, shell)
 
 		shell.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ai.Error != "" {
-				ui.Text(c, ai.Error).FontSize(fontSmall).TextColor(pal.Danger).Padding(space8, space12, 0, space12).FillWidth()
+				// TODO(mygo 1.0): .TextColor(pal.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(ai.Error).Style(style.FontSize(fontSmall), style.TextColor(pal.Danger), style.Padding(space8, space12, 0, space12), style.Width(style.Fill))
 			}
 
 			// Capsule input or Thinking row
-			capsule := ui.Row(c.Key("inline-ai-capsule")).FillWidth().Height(heightLarge).Padding(0, space8, 0, space12).
-				Gap(space8).AlignItems(ui.Center)
+			capsule := ui.Row().Key("inline-ai-capsule").Style(style.Width(style.Fill), style.Height(heightLarge), style.Padding(0, space8, 0, space12), style.Gap(space8), style.Align(style.Center))
 			if glassShell {
-				capsule.PaddingX(space10)
+				capsule.Style(style.Padding(0, space10))
 			}
 
 			capsule.Children(func() {
 				if busy {
 					dotSz := appUi.MenuPx(6)
-					ui.Box(c).Size(dotSz, dotSz).Radius(theme.RadiusPill).Background(pal.Accent)
+					ui.Box().Style(style.Width(dotSz), style.Height(dotSz), style.Radius(theme.RadiusPill), style.Background(pal.Accent))
 					lbl := theme.Tr("正在生成…", "Generating…")
-					ui.Text(c, lbl).FontSize(fontSmall).TextColor(pal.TextSecondary).Grow(1).SingleLine()
-					stopBtn := ui.ButtonBase(c.Key("ai-stop")).Height(heightMicro).PaddingX(space8).Center().Radius(appUi.MenuPx(theme.RadiusSM)).
-						Cursor(ui.CursorPointer).Label(theme.Tr("停止", "Stop"))
+					ui.Text(lbl).Style(style.FontSize(fontSmall), style.TextColor(pal.TextSecondary), style.Grow(1), style.SingleLine(true))
+					stopBtn := ui.ButtonBase().Key("ai-stop").Style(style.Height(heightMicro), style.Padding(0, space8, 0, space8), style.Align(style.Center), style.Justify(style.Center), style.Radius(appUi.MenuPx(theme.RadiusSM)), style.Cursor(style.CursorPointer)).Label(theme.Tr("停止", "Stop"))
 					if glassShell {
-						appUi.GlassControlSurface(stopBtn, stopBtn.Hovered(), stopBtn.Pressed(), false)
-					} else if stopBtn.Hovered() {
-						stopBtn.Background(pal.Hover)
+						appUi.GlassControlSurface(stopBtn, false, false, false)
+					} else {
+						stopBtn.Style(style.Hover(style.Background(pal.Hover)))
 					}
 					stopBtn.Children(func() {
-						ui.Text(c, theme.Tr("停止", "Stop")).FontSize(fontSmall).TextColor(pal.TextSecondary).SingleLine()
+						ui.Text(theme.Tr("停止", "Stop")).Style(style.FontSize(fontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 					})
 					appUi.Probe(stopBtn, "ai-stop")
-					if stopBtn.Clicked() {
+					stopBtn.OnClick(func() {
 						s.aiStop()
-					}
+						appUi.Invalidate()
+					})
 				} else {
-					icons.Draw(c, icons.Sparkles, appUi.MenuPx(theme.IconInline), pal.DuoIconColors(pal.Accent))
+					icons.Draw(icons.Sparkles, appUi.MenuPx(theme.IconInline), pal.DuoIconColors(pal.Accent))
 					ph := inlineAIInputPlaceholder(emptyCtx)
 					if ai.Status == aiStatusReview {
 						ph = inlineAIReviewPlaceholder()
 					}
-					in := ui.TextInputBase(c.Key("inline-ai-input"), &ai.InputText).Grow(1).Height(appUi.MenuPx(24)).Padding(0).
-						FontSize(fontSmall).TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
-						Placeholder(ph).PlaceholderColor(pal.Placeholder).
-						Label("inline-ai-input").Bind(&ai.InputHandle)
-					if glassShell {
-						in.MinWidth(0).Shrink(1)
+					inSig := ui.NewSignal(ai.InputText)
+					in := ui.TextInputBase(inSig).Placeholder(ph)
+					inAttrs := []style.Attr{
+						style.Grow(1), style.MinWidth(0), style.Height(appUi.MenuPx(24)), style.Padding(0), style.FontSize(fontSmall),
+						style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2), style.PlaceholderColor(pal.Placeholder),
 					}
-					appUi.InputEditMenu(in)
-					appUi.Probe(in, "inline-ai-input")
+					if glassShell {
+						inAttrs = append(inAttrs, style.MinWidth(0), style.Shrink(1))
+					}
+					wasFocused := ai.InputHandle.Focused()
+					in.Key("inline-ai-input").Style(inAttrs...).Label("inline-ai-input")
+					ai.InputHandle = in.Element
+					appUi.InputEditMenu(in.Element)
+					appUi.Probe(in.Element, "inline-ai-input")
+					in.OnChange(func() {
+						ai.InputText = inSig.Peek()
+						appUi.Invalidate()
+					})
 					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEscape && k.Mods == 0 {
 							s.aiEscape()
+							appUi.Invalidate()
 							return true
 						}
 						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -1846,12 +1869,13 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						if k.Key == ui.KeyEnter && k.Mods == 0 {
 							ai.InputText = k.Text()
 							s.aiSubmitInput()
+							appUi.Invalidate()
 							return true
 						}
 						return false
 					}))
-					if ai.FocusPending {
-						in.Focus()
+					if ai.FocusPending || wasFocused {
+						in.AutoFocus()
 						ai.FocusPending = false
 					}
 					if ai.SelectEndPending {
@@ -1859,34 +1883,39 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 						in.SetTextSelection(n, n)
 						ai.SelectEndPending = false
 					}
-					if in.Submitted() {
+					in.OnSubmit(func() {
+						ai.InputText = inSig.Peek()
 						s.aiSubmitInput()
-					}
+						appUi.Invalidate()
+					})
 
 					canSend := ai.Status == aiStatusReview || strings.TrimSpace(ai.InputText) != ""
-					sendBG := ui.Transparent
+					sendBG := style.Transparent
 					sendFG := pal.Placeholder
 					if canSend {
 						sendBG = pal.Hover
 						sendFG = pal.Accent
 					}
-					sendBtn := ui.ButtonBase(c.Key("ai-send")).Size(heightMicro, heightMicro).Center().Radius(appUi.MenuPx(theme.RadiusSM)).
-						Disabled(!canSend).Cursor(ui.CursorPointer).Label(theme.Tr("发送（回车）", "Send (Enter)"))
+					sendBtn := ui.ButtonBase().Key("ai-send").Style(style.Width(heightMicro), style.Height(heightMicro), style.Align(style.Center), style.Justify(style.Center), style.Radius(appUi.MenuPx(theme.RadiusSM)), style.Cursor(style.CursorPointer)).Disabled(!canSend).Label(theme.Tr("发送（回车）", "Send (Enter)"))
 					if glassShell {
-						sendBtn.Shrink(0).Radius(theme.RadiusPill)
+						sendBtn.Style(style.Shrink(0), style.Radius(theme.RadiusPill))
 						if canSend {
-							appUi.GlassControlSurface(sendBtn, sendBtn.Hovered(), sendBtn.Pressed(), true)
+							appUi.GlassControlSurface(sendBtn, false, false, true)
 						}
 					} else {
-						sendBtn.Background(sendBG)
+						sendBtn.Style(style.Background(sendBG))
 					}
-					appUi.WrappedTooltip(c, sendBtn, theme.Tr("使用在线 AI 时，指令、选区或草稿，以及光标前的少量上下文会发给已配置的服务。", "With online AI, the configured provider receives your instruction, selection or draft, and a small amount of preceding text."))
+					appUi.WrappedTooltip(sendBtn, theme.Tr("使用在线 AI 时，指令、选区或草稿，以及光标前的少量上下文会发给已配置的服务。", "With online AI, the configured provider receives your instruction, selection or draft, and a small amount of preceding text."))
 					sendBtn.Children(func() {
-						icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), canSend && (sendBtn.Hovered() || sendBtn.Pressed()))
+						icons.DrawAnimated(icons.ArrowUp, appUi.MenuPx(theme.IconMicro), pal.MonoIconColors(sendFG), false)
 					})
 					appUi.Probe(sendBtn, "ai-send")
-					if sendBtn.Clicked() && canSend {
-						s.aiSubmitInput()
+					if canSend {
+						sendBtn.OnClick(func() {
+							ai.InputText = inSig.Peek()
+							s.aiSubmitInput()
+							appUi.Invalidate()
+						})
 					}
 				}
 			})
@@ -1899,55 +1928,49 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				}
 				entries := s.ensurePromptStore().list(scope)
 				if len(entries) > 0 {
-					footer := inlineAIFooter(ui.Column(c.Key("ai-chip-footer")), pal).Padding(space8)
+					footer := inlineAIFooter(ui.Column().Key("ai-chip-footer"), pal).Style(style.Padding(space8))
 					footer.Children(func() {
 						renderGrid := func() {
-							grid := ui.Row(c.Key("ai-chip-grid")).FillWidth().Wrap().AlignItems(ui.Center).Gap(chipGap)
+							grid := ui.Row().Key("ai-chip-grid").Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(chipGap))
 							if !glassShell {
-								grid.MaxHeight(chipAreaH).Clip()
+								grid.Style(style.MaxHeight(chipAreaH), style.Overflow(style.Clip))
 							}
 							grid.Children(func() {
 								for ix, entry := range entries {
 									it := entry
 									short := it.ShortLabel()
 									full := it.FullLabel()
-									chip := ui.Row(c.Key(fmt.Sprintf("ai-chip-%d", ix)))
+									chip := ui.Row().Key(fmt.Sprintf("ai-chip-%d", ix))
 									if glassShell {
 										if it.Kind != "preset" {
 											short = full
 										}
-										appUi.GlassControlSurface(chip, chip.Hovered(), false, it.Starred).
-											Height(chipH).Padding(0, space4, 0, space8).Gap(space2).
-											AlignItems(ui.Center).MaxWidthPercent(100)
+										appUi.GlassControlSurface(chip, false, false, it.Starred).
+											Style(style.Height(chipH), style.Padding(0, space4, 0, space8), style.Gap(space2), style.Align(style.Center), style.MaxWidth(style.Percent(100)))
 									} else {
 										appUi.ChipSurface(chip, it.Starred).
-											Height(chipH).Padding(0, space4, 0, space8).Gap(space2).
-											Radius(appUi.MenuPx(theme.RadiusSM))
+											Style(style.Height(chipH), style.Padding(0, space4, 0, space8), style.Gap(space2), style.Radius(appUi.MenuPx(theme.RadiusSM)))
 									}
 									chip.Children(func() {
 										runID := fmt.Sprintf("ai-saved-prompt-%d", ix)
-										runBtn := ui.ButtonBase(c.Key(runID)).Height(chipH).PaddingX(space2).
-											AlignItems(ui.Center).Radius(appUi.MenuPx(theme.RadiusXS)).Cursor(ui.CursorPointer).Label(full)
+										runBtn := ui.ButtonBase().Key(runID).Style(style.Height(chipH), style.Padding(0, space2, 0, space2), style.Align(style.Center), style.Radius(appUi.MenuPx(theme.RadiusXS)), style.Cursor(style.CursorPointer)).Label(full)
 										if glassShell {
-											runBtn.MinWidth(0).Shrink(1).MaxWidth(max(panelW-2*space8-appUi.MenuPx(inlineAIChipChromeW), 0))
+											runBtn.Style(style.MinWidth(0), style.Shrink(1), style.MaxWidth(max(panelW-2*space8-appUi.MenuPx(inlineAIChipChromeW), 0)))
 										}
 										if full != "" {
-											appUi.Tooltip(c, runBtn, full)
+											appUi.Tooltip(runBtn, full)
 										}
 										runBtn.Children(func() {
-											fg := pal.Text
-											if runBtn.Hovered() {
-												fg = pal.Accent
-											}
-											label := ui.Text(c, short).FontSize(fontSmall).TextColor(fg).SingleLine()
+											label := ui.Text(short).Style(style.FontSize(fontSmall), style.TextColor(pal.Text), style.Hover(style.TextColor(pal.Accent)), style.SingleLine(true))
 											if glassShell {
-												label.MinWidth(0).Shrink(1).Ellipsis("…")
+												label.Style(style.MinWidth(0), style.Shrink(1), style.Ellipsis("…"))
 											}
 										})
 										appUi.Probe(runBtn, runID)
-										if runBtn.Clicked() {
+										runBtn.OnClick(func() {
 											s.aiRunPromptTarget(it.promptTarget)
-										}
+											appUi.Invalidate()
+										})
 
 										starID := fmt.Sprintf("ai-saved-star-%d", ix)
 										starTip := theme.Tr("收藏该提示词（防被新输入顶掉）", "Star prompt to keep permanently")
@@ -1955,32 +1978,29 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 											starTip = theme.Tr("取消收藏该提示词", "Unstar prompt")
 										}
 										starSz := appUi.MenuPx(20)
-										starBtn := ui.ButtonBase(c.Key(starID)).Size(starSz, starSz).Center().Radius(appUi.MenuPx(theme.RadiusXS)).
-											Cursor(ui.CursorPointer).Label(starTip)
+										starBtn := ui.ButtonBase().Key(starID).Style(style.Width(starSz), style.Height(starSz), style.Align(style.Center), style.Justify(style.Center), style.Radius(appUi.MenuPx(theme.RadiusXS)), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.Hover))).Label(starTip)
 										if glassShell {
-											starBtn.Shrink(0).Radius(theme.RadiusPill)
+											starBtn.Style(style.Shrink(0), style.Radius(theme.RadiusPill))
 										}
-										appUi.Tooltip(c, starBtn, starTip)
-										if starBtn.Hovered() {
-											starBtn.Background(pal.Hover)
-										}
+										appUi.Tooltip(starBtn, starTip)
 										starBtn.Children(func() {
 											ic := pal.DuoIconColors(pal.TextSecondary)
 											if it.Starred {
 												ic = pal.LitDuoIconColors(pal.Accent)
 											}
-											icons.DrawAnimated(c, icons.Star, appUi.MenuPx(13), ic, it.Starred || starBtn.Hovered() || starBtn.Pressed())
+											icons.DrawAnimated(icons.Star, appUi.MenuPx(13), ic, it.Starred)
 										})
 										appUi.Probe(starBtn, starID)
-										if starBtn.Clicked() {
+										starBtn.OnClick(func() {
 											s.aiTogglePromptStar(scope, it.promptTarget)
-										}
+											appUi.Invalidate()
+										})
 									})
 								}
 							})
 						}
 						if glassShell {
-							appUi.Scroll(c.Key("ai-chip-scroll")).FillWidth().MaxHeight(chipAreaH).Children(renderGrid)
+							appUi.Scroll().Key("ai-chip-scroll").Style(style.Width(style.Fill), style.MaxHeight(chipAreaH)).Children(renderGrid)
 						} else {
 							renderGrid()
 						}
@@ -1992,48 +2012,51 @@ func (s *Session) renderInlineAIPanel(c *ui.Context) {
 				if emptyCtx {
 					acceptLabel = theme.Tr("完成", "Done")
 				}
-				actions := inlineAIFooter(ui.Row(c.Key("ai-review-actions")), pal).MinHeight(heightLarge).Padding(space6).
-					AlignItems(ui.Center).Gap(space2).Wrap()
+				actions := inlineAIFooter(ui.Row().Key("ai-review-actions"), pal).Style(style.MinHeight(heightLarge), style.Padding(space6), style.Align(style.Center), style.Gap(space2), style.Wrap(true))
 				actions.Children(func() {
 					renderAction := func(opts appUi.ChipOptions) ui.Element {
-						btn := appUi.Chip(c, opts).Height(heightMicro).PaddingX(space8).Gap(space4)
+						rad := appUi.MenuPx(theme.RadiusSM)
 						if glassShell {
-							btn.Radius(theme.RadiusPill)
-						} else {
-							btn.Radius(appUi.MenuPx(theme.RadiusSM))
+							rad = theme.RadiusPill
 						}
-						return btn
+						return appUi.Chip(opts).Style(style.Height(heightMicro), style.Padding(0, space8), style.Gap(space4), style.Radius(rad))
 					}
 					accBtn := renderAction(appUi.ChipOptions{ID: "ai-accept", Label: acceptLabel, Hint: "↵", Style: appUi.ChipPrimary})
-					if accBtn.Clicked() {
+					accBtn.OnClick(func() {
 						s.aiAccept()
-					}
+						appUi.Invalidate()
+					})
 					if !emptyCtx {
 						insBtn := renderAction(appUi.ChipOptions{ID: "ai-insert-below", Label: theme.Tr("插入下方", "Insert Below")})
-						if insBtn.Clicked() {
+						insBtn.OnClick(func() {
 							s.aiInsertBelow()
-						}
+							appUi.Invalidate()
+						})
 					}
 					retryBtn := renderAction(appUi.ChipOptions{ID: "ai-retry", Label: theme.Tr("重写", "Regenerate")})
-					if retryBtn.Clicked() {
+					retryBtn.OnClick(func() {
 						s.aiRetry()
-					}
-					ui.Spacer(c)
+						appUi.Invalidate()
+					})
+					ui.Spacer()
 					discBtn := renderAction(appUi.ChipOptions{ID: "ai-discard", Label: theme.Tr("放弃", "Discard"), Style: appUi.ChipMuted})
-					if discBtn.Clicked() {
+					discBtn.OnClick(func() {
 						s.aiClose()
-					}
+						appUi.Invalidate()
+					})
 				})
 			}
 		})
 
-		if shell.PressedOutside() {
+		shell.OnPressOutside(func() {
 			if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" && !ai.HasPrevDraft {
 				s.aiClose()
+				appUi.Invalidate()
 			} else if ai.Status == aiStatusReview {
 				ai.FocusPending = true
+				appUi.Invalidate()
 			}
-		}
+		})
 	})
 }
 
@@ -2131,10 +2154,10 @@ func tableCellAtRuneRange(tbl *model.TableData, startRune, endRune int) (row, co
 
 // inlineAIFooter separates the actions from the prompt without covering the panel's glass.
 func inlineAIFooter(el ui.Element, pal theme.Palette) ui.Element {
-	el.FillWidth().BorderWidth(1, 0, 0, 0).BorderColor(pal.Hairline)
+	el.Style(style.Width(style.Fill), style.BorderWidth(1, 0, 0, 0), style.BorderColor(pal.Hairline))
 	if !theme.GlassShellEnabled() {
 		r := appUi.MenuPx(theme.RadiusXLInner)
-		el.Background(pal.CodeBlockBG).Radius(0, 0, r, r)
+		el.Style(style.Background(pal.CodeBlockBG), style.Radius(0, 0, r, r))
 	}
 	return el
 }

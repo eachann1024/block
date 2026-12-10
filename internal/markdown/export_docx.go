@@ -15,7 +15,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 )
 
 // ---- DOCX Export (OOXML zip, aligned with 12 paper themes & PaperStyle) ----
@@ -83,11 +83,11 @@ func (a *docxAssets) addImage(data []byte, ext string, widthPx, heightPx float32
 	)
 }
 
-func docxHex(c ui.Color) string {
+func docxHex(c mygostyle.Color) string {
 	return fmt.Sprintf("%02X%02X%02X", c.R, c.G, c.B)
 }
 
-func docxHexOn(c, base ui.Color) string {
+func docxHexOn(c, base mygostyle.Color) string {
 	if c.A == 0 {
 		return docxHex(base)
 	}
@@ -220,7 +220,7 @@ func exportDOCX(doc *model.Doc, notePath string, prefs model.ExportPreferences) 
 					docxFontXML(fontMono), docxHex(divCol), docxTextXML(rep),
 				))
 			} else if !legacy && ds.EndColor.A > 0 {
-				rule := func(color ui.Color) string {
+				rule := func(color mygostyle.Color) string {
 					return fmt.Sprintf(`<w:p><w:pPr><w:pBdr><w:bottom w:val="single" w:sz="%d" w:space="0" w:color="%s"/></w:pBdr><w:spacing w:before="120" w:line="20" w:lineRule="exact"/></w:pPr></w:p>`,
 						docxBorderSz(orF(ds.Width, 1)), docxHex(color))
 				}
@@ -1151,7 +1151,7 @@ func escapeXMLText(s string) string {
 	return b.String()
 }
 
-func renderDOCXRuns(spans []model.Span, pal PaperThemeSpec, legacy, baseBold, baseStrike bool, halfPt int, baseFG ui.Color, assets *docxAssets) string {
+func renderDOCXRuns(spans []model.Span, pal PaperThemeSpec, legacy, baseBold, baseStrike bool, halfPt int, baseFG mygostyle.Color, assets *docxAssets) string {
 	if len(spans) == 0 {
 		return ""
 	}
@@ -1333,11 +1333,11 @@ type docxBoxCell struct {
 	content string
 }
 
-func renderDOCXBox(content string, widthPx, indentPx float32, bg ui.Color, borders string) string {
+func renderDOCXBox(content string, widthPx, indentPx float32, bg mygostyle.Color, borders string) string {
 	return renderDOCXBoxCells([]docxBoxCell{{widthPx, content}}, widthPx, indentPx, bg, borders, 14, 10)
 }
 
-func renderDOCXBoxCells(cells []docxBoxCell, widthPx, indentPx float32, bg ui.Color, borders string, padX, padY float32) string {
+func renderDOCXBoxCells(cells []docxBoxCell, widthPx, indentPx float32, bg mygostyle.Color, borders string, padX, padY float32) string {
 	var out strings.Builder
 	fmt.Fprintf(&out, `<w:tbl><w:tblPr><w:tblW w:w="%d" w:type="dxa"/><w:tblInd w:w="%d" w:type="dxa"/>`,
 		docxTwips(widthPx), docxTwips(indentPx))
@@ -1443,7 +1443,7 @@ func renderDOCXTable(t *model.TableData, widthPx, indentPx float32, pal PaperThe
 		totalTwips, docxTwips(indentPx), bdrTag, grid.String(),
 	))
 
-	var defaultHeaderBG ui.Color
+	var defaultHeaderBG mygostyle.Color
 	if ts.Rules {
 		defaultHeaderBG = ts.HeaderBG
 	} else {

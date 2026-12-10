@@ -2,13 +2,15 @@ package ui
 
 import (
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // menuUITheme is the ui.Theme the framework draws its own popup menus with,
 // set to the look of MenuSurface and MenuRow in both appearances and sized by
 // scale, as the menus of the shared components are by MenuPx.
-func menuUITheme(c *ui.Context, scale float32) ui.Theme {
+func menuUITheme(scale float32) ui.Theme {
+	c := ui.Current()
 	pal := theme.Ocean()
 	t := pal.ToUITheme("")
 	t.ScrollbarStyle = StandardScrollbarStyle(pal)
@@ -55,7 +57,8 @@ func menuUITheme(c *ui.Context, scale float32) ui.Theme {
 // own and follows the scale of the region it is built in (WithMenuScale). The
 // wrapper paints nothing. What the widget draws from the theme changes with it:
 // give the widget its own colors where it takes them.
-func MenuThemed(c *ui.Context) ui.Element {
-	mt := menuUITheme(c, MenuScale())
-	return ui.Themed(c, &mt).Background(ui.Transparent)
+func MenuThemed() ui.Element {
+	mt := menuUITheme(MenuScale())
+	// TODO(mygo 1.0): ui.Themed takes a signal in 1.0, not a pointer: keep mt in a *ui.Signal and pass it
+	return ui.Themed(&mt).Style(s.Background(s.Transparent))
 }

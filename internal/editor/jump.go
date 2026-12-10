@@ -11,6 +11,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUI "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -31,8 +32,8 @@ type editorJump struct {
 const maxJumpSettles = 3
 
 // settleJump 在跳转滚动停下后确认目标真的落在可视区；不在就重新发起一次滚动。
-func (s *Session) settleJump(c *ui.Context) {
-	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScroll.Scrolling() {
+func (s *Session) settleJump() {
+	if s.jump.pending || s.jump.settles >= maxJumpSettles || s.scrollRect.H <= 0 || s.bodyScrollState().Scrolling() {
 		return
 	}
 	var r ui.Rect
@@ -49,7 +50,7 @@ func (s *Session) settleJump(c *ui.Context) {
 	}
 	s.jump.settles++
 	s.jump.pending = true
-	c.AnimationFrame()
+	appUI.ScheduleInvalidate(16 * time.Millisecond)
 }
 
 func (s *Session) JumpToSearchHit(hit model.SearchHit) {
@@ -342,14 +343,12 @@ func (s *Session) canvasTopPad() float32 {
 }
 
 func (s *Session) shiftScrollY(delta float32) {
-	if delta == 0 || s.bodyScroll.Y <= 0 {
+	bs := s.bodyScrollState()
+	if delta == 0 || bs.Y() <= 0 {
 		return
 	}
-	nextY := max(s.bodyScroll.Y+delta, 0)
-	s.bodyScroll.Y = nextY
-	if s.bodyScroll.Scrolling() {
-		s.bodyScroll.ScrollTo(s.bodyScroll.X, nextY, ui.Animation{})
-	}
+	nextY := max(bs.Y()+delta, 0)
+	bs.ScrollTo(bs.X(), nextY, ui.Animation{})
 }
 
 func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32) float32 {
@@ -367,7 +366,7 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 		indentW := float32(b.Indent) * s.scale(editorIndentStep)
 		textW = max(flowW-s.leftContentGutter()-s.rightContentInset()-indentW, 80)
 	}
-	var layout *ui.TextLayout
+	var layout *appUI.TextLayout
 	var plain string
 	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
 		plain = b.Code
@@ -390,23 +389,25 @@ func (s *Session) matchLineOffsetInBlock(idx int, b *model.Block, topGap float32
 
 // revealJump uses the freshly laid-out row or cell. The scroll containers
 // clamp to their actual extents and reveal horizontally clipped cells too.
-func (s *Session) revealJump(c *ui.Context, contentTop float32) {
+func (s *Session) revealJump(contentTop float32) {
 	// Input can rebuild the view before layout. Keep the anchor in every
 	// pass so layout can apply the one-shot scroll request.
-	anchor := ui.Box(c.Key("jump-anchor")).Absolute().Top(contentTop - s.jumpTopClearance()).Left(0).Right(0).
-		Height(theme.Space2).IgnoreInput(true).AccessHidden(true)
+	// TODO(mygo 1.0): .Top(contentTop - s.jumpTopClearance()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	anchor := ui.Box().Key("jump-anchor").Style(style.Position(style.Absolute), style.Top(contentTop-s.jumpTopClearance()), style.Left(0), style.Right(0), style.Height(theme.Space2)).IgnoreInput(true).AccessHidden(true)
 	if !s.jump.pending {
 		return
 	}
 	s.jump.pending = false
+	// TODO(mygo 1.0): ScrollIntoViewOptions has one Align for both axes in 1.0 (zero: as little as shows it): Inline was left out
 	anchor.ScrollIntoView(ui.ScrollIntoViewOptions{
-		Block:     ui.ScrollStart,
-		Inline:    ui.ScrollNearest,
+		Align: style.Start,
+
 		Animation: appUI.JumpScrollAnimation(s.scrollRect.H > 0),
 	})
 }
 
-func (s *Session) jumpHighlight(c *ui.Context) float32 {
+func (s *Session) jumpHighlight() float32 {
+	c := ui.Current()
 	if s.jump.block == 0 {
 		return 0
 	}
@@ -420,11 +421,11 @@ func (s *Session) jumpHighlight(c *ui.Context) float32 {
 	fade := appUI.FadeColor.Duration
 	elapsed := c.Now().Sub(s.jump.shownAt)
 	if elapsed < jumpHighlightHold {
-		s.settleJump(c)
+		s.settleJump()
 		if s.jump.settles < maxJumpSettles {
-			c.AnimationFrame()
+			appUI.ScheduleInvalidate(16 * time.Millisecond)
 		} else {
-			c.After(jumpHighlightHold - elapsed)
+			appUI.ScheduleInvalidate(jumpHighlightHold - elapsed)
 		}
 		return 1
 	}
@@ -432,6 +433,6 @@ func (s *Session) jumpHighlight(c *ui.Context) float32 {
 		s.jump = editorJump{}
 		return 0
 	}
-	c.AnimationFrame()
+	appUI.ScheduleInvalidate(16 * time.Millisecond)
 	return 1 - float32(elapsed-jumpHighlightHold)/float32(fade)
 }

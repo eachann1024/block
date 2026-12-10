@@ -6,6 +6,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -19,9 +20,9 @@ func init() {
 
 type briefDecoData struct {
 	summaryIdx int
-	aiBodyLay  *ui.TextLayout
+	aiBodyLay  *shapedTextLayout
 	aiBodyY    float32
-	labelLay   *ui.TextLayout
+	labelLay   *shapedTextLayout
 	labelY     float32
 	boxRect    ui.Rect
 }
@@ -42,19 +43,19 @@ func briefDecoScene(sc *exportScene) {
 		innerW := maxFloat32(boxW-2*padX, 60)
 
 		labelText := theme.Tr("摘要", "Summary")
-		labelFont := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
-		labelLay := ui.ShapeRichTextWith([]ui.Span{{
-			Text: labelText, Font: fontSans, Size: 13, Weight: 700,
+		labelFont := exportFont{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
+		labelLay := shapeRichTextWith([]ui.Span{{
+			Text: labelText, Style: s.Of(s.Font(fontSans), s.FontSize(13), s.FontWeight(700)),
 		}}, labelFont, ui.TextShape{Width: innerW})
 		_, labelH := labelLay.Size()
 
 		bodyCol := rgbHex(0x2c3440)
-		bodyFont := ui.Font{Family: sc.pal.BodyFamily, Size: 16, LineHeight: 1.85}
-		bodyLay := ui.ShapeRichTextWith([]ui.Span{{
-			Text:  strings.TrimSpace(sc.ai.Summary),
-			Font:  sc.pal.BodyFamily,
-			Size:  16,
-			Color: bodyCol,
+		bodyFont := exportFont{Family: sc.pal.BodyFamily, Size: 16, LineHeight: 1.85}
+		bodyLay := shapeRichTextWith([]ui.Span{{
+			Text: strings.TrimSpace(sc.ai.Summary),
+			Style: s.Of(s.Font(sc.pal.BodyFamily),
+				s.FontSize(16),
+				s.TextColor(bodyCol)),
 		}}, bodyFont, ui.TextShape{Width: innerW})
 		_, bodyH := bodyLay.Size()
 
@@ -87,9 +88,9 @@ func briefDecoScene(sc *exportScene) {
 	b := &sc.blocks[data.summaryIdx]
 
 	labelText := theme.Tr("摘要", "Summary")
-	labelFont := ui.Font{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
-	labelLay := ui.ShapeRichTextWith([]ui.Span{{
-		Text: labelText, Font: fontSans, Size: 13, Weight: 700,
+	labelFont := exportFont{Family: fontSans, Size: 13, Weight: 700, LineHeight: 1.3}
+	labelLay := shapeRichTextWith([]ui.Span{{
+		Text: labelText, Style: s.Of(s.Font(fontSans), s.FontSize(13), s.FontWeight(700)),
 	}}, labelFont, ui.TextShape{Width: maxFloat32(b.w-2*padX, 60)})
 	_, labelH := labelLay.Size()
 
@@ -97,11 +98,11 @@ func briefDecoScene(sc *exportScene) {
 	innerW := maxFloat32(b.w-2*padX, 60)
 	bodyCol := rgbHex(0x2c3440)
 	if len(b.rawSpans) > 0 {
-		font := ui.Font{Family: sc.pal.BodyFamily, Size: 16, LineHeight: 1.85}
+		font := exportFont{Family: sc.pal.BodyFamily, Size: 16, LineHeight: 1.85}
 		spans := toUISpansWith(b.rawSpans, sc.pal, sc.legacy, spanStyleOpts{
 			family: sc.pal.BodyFamily, size: 16, defaultFG: bodyCol,
 		})
-		b.layout = ui.ShapeRichTextWith(spans, font, ui.TextShape{Width: innerW})
+		b.layout = shapeRichTextWith(spans, font, ui.TextShape{Width: innerW})
 	}
 	_, bodyH := b.layout.Size()
 	oldH := b.h
@@ -155,9 +156,9 @@ func briefDecoUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 	p.Fill(data.boxRect, rgbHex(0xf3f6fa), 6)
 	if data.labelLay != nil {
-		p.TextLayout(data.labelLay, data.boxRect.X+20, data.labelY, sc.pal.Accent)
+		paintTextLayout(p, data.labelLay, data.boxRect.X+20, data.labelY, sc.pal.Accent)
 	}
-	p.TextLayout(data.aiBodyLay, data.boxRect.X+20, data.aiBodyY, rgbHex(0x2c3440))
+	paintTextLayout(p, data.aiBodyLay, data.boxRect.X+20, data.aiBodyY, rgbHex(0x2c3440))
 }
 
 func briefDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
@@ -171,10 +172,10 @@ func briefDecoBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 	}
 	p.Fill(data.boxRect, rgbHex(0xf3f6fa), 6)
 	if data.labelLay != nil {
-		p.TextLayout(data.labelLay, data.boxRect.X+20, data.labelY, sc.pal.Accent)
+		paintTextLayout(p, data.labelLay, data.boxRect.X+20, data.labelY, sc.pal.Accent)
 	}
 	if b.layout != nil {
-		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+		paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
 	}
 	return true
 }

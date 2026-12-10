@@ -14,11 +14,13 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (s *Session) overlayViewport(c *ui.Context) (vp ui.Rect, winW, winH float32) {
-	winW, winH = c.Size()
+func (s *Session) overlayViewport() (vp ui.Rect, winW, winH float32) {
+	c := ui.Current()
+	winW, winH = appUi.WindowSize(c)
 	if winW <= 0 {
 		winW = max(s.editorRect.X+s.viewportWidth, s.viewportWidth)
 	}
@@ -127,13 +129,13 @@ func (s *Session) findCountText() string {
 	return fmt.Sprintf("%d / %d", s.findCurrent+1, len(s.findMatches))
 }
 
-func (s *Session) renderFindBar(c *ui.Context) {
+func (s *Session) renderFindBar() {
 	if !s.findOpen || s.findBarHidden {
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, _ := s.overlayViewport(c)
+	vp, winW, _ := s.overlayViewport()
 	insetRight := float32(20)
 	if glassShell || (vp.W > 0 && vp.W < 420) {
 		insetRight = theme.Space8
@@ -157,12 +159,12 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		if canReplace {
 			prefixW += theme.HeightControl + theme.Space4
 		}
-		countW, _ := c.MeasureText(0, ui.Span{Text: s.findCountText(), Size: theme.FontMeta})
+		countW := ui.ShapeText(s.findCountText(), style.FontSize(theme.FontMeta), 0).Width
 		dividerW := 1 + 2*theme.Space2
 		tailW := countW + 2*theme.Space6 + dividerW + 3*theme.HeightControl + 5*theme.Space4
 		if canReplace && s.findReplaceOpen {
-			oneW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("替换", "Replace"), Size: theme.FontBody})
-			allW, _ := c.MeasureText(0, ui.Span{Text: theme.Tr("全部替换", "Replace all"), Size: theme.FontBody})
+			oneW := ui.ShapeText(theme.Tr("替换", "Replace"), style.FontSize(theme.FontBody), 0).Width
+			allW := ui.ShapeText(theme.Tr("全部替换", "Replace all"), style.FontSize(theme.FontBody), 0).Width
 			tailW = max(tailW, oneW+allW+4*theme.Space8+3*theme.Space4)
 		}
 		chromeW := float32(math.Ceil(float64(prefixW+tailW))) + 2*theme.Space4 + theme.FindBarBorderWidth*2
@@ -170,7 +172,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		inputW = max(barW-chromeW, 0)
 	}
 
-	hosted := appUi.HasCornerDockHost(c)
+	hosted := appUi.HasCornerDockHost()
 	if !hosted {
 		topOffset := theme.FindBarTopOffset
 		if !s.embedded && !s.minimal && glassShell {
@@ -182,31 +184,33 @@ func (s *Session) renderFindBar(c *ui.Context) {
 		}
 		topY := clampFloat32(vp.Y+topOffset, vp.Y+theme.Space8, max(vp.Y+vp.H-barH-theme.Space6, vp.Y+theme.Space8))
 		rightX := max(winW-(vp.X+vp.W), 0) + insetRight
-		appUi.SetCornerDockAnchor(c, appUi.CornerDockEditor, appUi.CornerDockAnchor{
+		appUi.SetCornerDockAnchor(appUi.CornerDockEditor, appUi.CornerDockAnchor{
 			Top:   topY,
 			Right: rightX,
 			Snap:  true,
 		})
 	}
 
-	appUi.RegisterCornerDockItem(c, appUi.CornerDockEditor, appUi.CornerDockItem{
+	appUi.RegisterCornerDockItem(appUi.CornerDockEditor, appUi.CornerDockItem{
 		Key:   "find-bar",
 		Order: appUi.CornerDockOrderFindBar,
-		Render: func(c *ui.Context) {
-			bar := ui.Column(c.Key("find-bar")).MaxWidth(maxBarW).
-				Padding(theme.Space4, theme.Space4, theme.Space4, padLeft).Gap(theme.Space4).
-				TransformOrigin(1, 0).Transition(appUi.PopoverSpringTransition())
-			appUi.FloatingSurface(bar, appUi.FloatingFindBar)
-			if glassShell {
-				bar.Width(barW)
+		Render: func() {
+			barAttrs := []style.Attr{
+				style.MaxWidth(maxBarW), style.Padding(theme.Space4, theme.Space4, theme.Space4, padLeft),
+				style.Gap(theme.Space4), style.Origin(1, 0), appUi.PopoverSpringTransition(),
 			}
+			if glassShell {
+				barAttrs = append(barAttrs, style.Width(barW))
+			}
+			bar := ui.Column().Key("find-bar").Style(barAttrs...)
+			appUi.FloatingSurface(bar, appUi.FloatingFindBar)
 			appUi.Probe(bar, "find-bar")
 			s.recordOverlayPanel("find-bar", bar)
 
 			bar.Children(func() {
-				row := ui.Row(c.Key("find-row")).Gap(theme.Space4).AlignItems(ui.Center)
+				row := ui.Row().Key("find-row").Style(style.Gap(theme.Space4), style.Align(style.Center))
 				if glassShell {
-					row.FillWidth()
+					row.Style(style.Width(style.Fill))
 				}
 				row.Children(func() {
 					if canReplace {
@@ -214,7 +218,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						if s.findReplaceOpen {
 							glyph, label = icons.ChevronDown, theme.Tr("收起替换", "Hide replace")
 						}
-						toggle := appUi.IconButton(c, glyph, appUi.IconButtonOptions{
+						toggle := appUi.IconButton(glyph, appUi.IconButtonOptions{
 							ID:       "find-replace-toggle",
 							Label:    label,
 							Tooltip:  label,
@@ -222,26 +226,37 @@ func (s *Session) renderFindBar(c *ui.Context) {
 							Size:     theme.HeightControl,
 							IconSize: theme.IconInline,
 						})
-						if toggle.Clicked() {
+						toggle.OnClick(func() {
 							s.findReplaceOpen = !s.findReplaceOpen
 							if s.findReplaceOpen {
 								s.findReplaceFocusPending = true
 							} else {
 								s.findFocusPending = true
 							}
-						}
+							appUi.Invalidate()
+						})
 					}
-					icons.DrawAnimated(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), s.findQuery != "")
+					icons.DrawAnimated(icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary), s.findQuery != "")
 
-					in := ui.TextInputBase(c.Key("find-input"), &s.findQuery).Width(inputW).Height(theme.HeightCompact).
-						Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-						Placeholder(theme.Tr("查找…", "Find…")).PlaceholderColor(pal.Placeholder).Label("find-input").
-						Bind(&s.findInputHandle)
-					if glassShell {
-						in.MinWidth(0).Shrink(1)
+					querySig := ui.NewSignal(s.findQuery)
+					in := ui.TextInputBase(querySig).Placeholder(theme.Tr("查找…", "Find…"))
+					inAttrs := []style.Attr{
+						style.Width(inputW), style.Height(theme.HeightCompact), style.Padding(0),
+						style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody),
+						style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder),
 					}
-					appUi.InputEditMenu(in)
-					appUi.Probe(in, "find-input")
+					if glassShell {
+						inAttrs = append(inAttrs, style.MinWidth(0), style.Shrink(1))
+					}
+					in.Key("find-input").Style(inAttrs...).Label("find-input")
+					s.findInputHandle = in.Element
+					appUi.InputEditMenu(in.Element)
+					appUi.Probe(in.Element, "find-input")
+					in.OnChange(func() {
+						s.findQuery = querySig.Peek()
+						s.SetFindQuery(s.findQuery)
+						appUi.Invalidate()
+					})
 					in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 						if k.Key == ui.KeyEnter {
 							if k.Mods == ui.Shift {
@@ -249,6 +264,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 							} else {
 								s.FindNext()
 							}
+							appUi.Invalidate()
 							return true
 						}
 						if k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -257,6 +273,7 @@ func (s *Session) renderFindBar(c *ui.Context) {
 							} else {
 								s.FindNext()
 							}
+							appUi.Invalidate()
 							return true
 						}
 						if theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift) {
@@ -265,23 +282,25 @@ func (s *Session) renderFindBar(c *ui.Context) {
 							} else {
 								s.FindNext()
 							}
+							appUi.Invalidate()
 							return true
 						}
 						if canReplace && ((!theme.IsMacOS() && k.Mods == ui.Cmd && k.Key == ui.KeyH) ||
 							(theme.IsMacOS() && k.Mods == ui.Cmd|ui.Alt && k.Key == ui.KeyF)) {
 							s.findReplaceOpen = true
 							s.findReplaceFocusPending = true
-							c.Invalidate()
+							appUi.Invalidate()
 							return true
 						}
 						if k.Key == ui.KeyEscape {
 							s.CloseFind()
+							appUi.Invalidate()
 							return true
 						}
 						if k.Key == ui.KeyTab && k.Mods == 0 && canReplace {
 							s.findReplaceOpen = true
 							s.findReplaceFocusPending = true
-							c.Invalidate()
+							appUi.Invalidate()
 							return true
 						}
 						if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -293,17 +312,14 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						in.Focus()
 						s.findFocusPending = false
 					}
-					if in.Changed() {
-						s.SetFindQuery(s.findQuery)
-					}
 
-					ui.Row(c).PaddingX(theme.Space6).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, s.findCountText()).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+					ui.Row().Style(style.Padding(0, theme.Space6, 0, theme.Space6), style.Align(style.Center)).Children(func() {
+						ui.Text(s.findCountText()).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 					})
 
-					ui.Box(c).Width(1).Height(theme.IconChrome).Margin(0, theme.Space2).Background(pal.SidebarBorder)
+					ui.Box().Style(style.Width(1), style.Height(theme.IconChrome), style.Margin(0, theme.Space2), style.Background(pal.SidebarBorder))
 
-					prevBtn := appUi.IconButton(c, icons.ChevronUp, appUi.IconButtonOptions{
+					prevBtn := appUi.IconButton(icons.ChevronUp, appUi.IconButtonOptions{
 						ID:       "find-prev",
 						Label:    theme.Tr("上一处", "Previous match"),
 						Tooltip:  theme.Tr("上一处", "Previous match"),
@@ -312,11 +328,14 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						IconSize: theme.IconInline,
 						Disabled: len(s.findMatches) == 0,
 					})
-					if prevBtn.Clicked() {
-						s.FindPrev()
+					if len(s.findMatches) > 0 {
+						prevBtn.OnClick(func() {
+							s.FindPrev()
+							appUi.Invalidate()
+						})
 					}
 
-					nextBtn := appUi.IconButton(c, icons.ChevronDown, appUi.IconButtonOptions{
+					nextBtn := appUi.IconButton(icons.ChevronDown, appUi.IconButtonOptions{
 						ID:       "find-next",
 						Label:    theme.Tr("下一处", "Next match"),
 						Tooltip:  theme.Tr("下一处", "Next match"),
@@ -325,11 +344,14 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						IconSize: theme.IconInline,
 						Disabled: len(s.findMatches) == 0,
 					})
-					if nextBtn.Clicked() {
-						s.FindNext()
+					if len(s.findMatches) > 0 {
+						nextBtn.OnClick(func() {
+							s.FindNext()
+							appUi.Invalidate()
+						})
 					}
 
-					closeBtn := appUi.IconButton(c, icons.Close, appUi.IconButtonOptions{
+					closeBtn := appUi.IconButton(icons.Close, appUi.IconButtonOptions{
 						ID:       "find-close",
 						Label:    theme.Tr("关闭查找", "Close find"),
 						Tooltip:  theme.Tr("关闭查找", "Close find"),
@@ -337,50 +359,64 @@ func (s *Session) renderFindBar(c *ui.Context) {
 						Size:     theme.HeightControl,
 						IconSize: theme.IconInline,
 					})
-					if closeBtn.Clicked() {
+					closeBtn.OnClick(func() {
 						s.CloseFind()
-					}
+						appUi.Invalidate()
+					})
 				})
 				if canReplace && s.findReplaceOpen {
-					s.renderFindReplaceRow(c, inputW)
+					s.renderFindReplaceRow(inputW)
 				}
 			})
 		},
 	})
 	if !hosted {
-		appUi.RenderCornerDocks(c)
+		appUi.RenderCornerDocks()
 	}
 }
 
-func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
+func (s *Session) renderFindReplaceRow(inputW float32) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	row := ui.Row(c.Key("find-replace-row")).Gap(theme.Space4).AlignItems(ui.Center)
+	row := ui.Row().Key("find-replace-row").Style(style.Gap(theme.Space4), style.Align(style.Center))
 	if glassShell {
-		row.FillWidth()
+		row.Style(style.Width(style.Fill))
 	}
 	row.Children(func() {
-		lead := ui.Box(c).Width(theme.HeightControl + theme.Space4 + theme.IconRow).Height(theme.IconRow)
+		lead := ui.Box().Style(style.Width(theme.HeightControl+theme.Space4+theme.IconRow), style.Height(theme.IconRow))
 		if glassShell {
-			lead.Shrink(0)
+			lead.Style(style.Shrink(0))
 		}
 
-		in := ui.TextInputBase(c.Key("find-replace-input"), &s.findReplace).Width(inputW).Height(theme.HeightCompact).
-			Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("替换为…", "Replace…")).PlaceholderColor(pal.Placeholder).Label("find-replace-input").
-			Bind(&s.findReplaceHandle)
-		if glassShell {
-			in.MinWidth(0).Shrink(1)
+		repSig := ui.NewSignal(s.findReplace)
+		in := ui.TextInputBase(repSig).Placeholder(theme.Tr("替换为…", "Replace…"))
+		inAttrs := []style.Attr{
+			style.Width(inputW), style.Height(theme.HeightCompact), style.Padding(0),
+			style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody),
+			style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder),
 		}
-		appUi.InputEditMenu(in)
-		appUi.Probe(in, "find-replace-input")
+		if glassShell {
+			inAttrs = append(inAttrs, style.MinWidth(0), style.Shrink(1))
+		}
+		in.Key("find-replace-input").Style(inAttrs...).Label("find-replace-input")
+		s.findReplaceHandle = in.Element
+		appUi.InputEditMenu(in.Element)
+		appUi.Probe(in.Element, "find-replace-input")
+		in.OnChange(func() {
+			s.findReplace = repSig.Peek()
+			appUi.Invalidate()
+		})
 		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			switch {
 			case k.Key == ui.KeyEnter && k.Mods == ui.Cmd:
+				s.findReplace = k.Text()
 				s.ReplaceAllFind()
+				appUi.Invalidate()
 				return true
 			case k.Key == ui.KeyEnter && k.Mods == 0:
+				s.findReplace = k.Text()
 				s.ReplaceCurrentFind()
+				appUi.Invalidate()
 				return true
 			case k.Key == ui.KeyF3 && (k.Mods == 0 || k.Mods == ui.Shift):
 				if k.Mods == ui.Shift {
@@ -388,6 +424,7 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 				} else {
 					s.FindNext()
 				}
+				appUi.Invalidate()
 				return true
 			case theme.IsMacOS() && k.Key == ui.KeyG && (k.Mods == ui.Cmd || k.Mods == ui.Cmd|ui.Shift):
 				if k.Mods&ui.Shift != 0 {
@@ -395,13 +432,15 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 				} else {
 					s.FindNext()
 				}
+				appUi.Invalidate()
 				return true
 			case k.Key == ui.KeyEscape:
 				s.CloseFind()
+				appUi.Invalidate()
 				return true
 			case k.Key == ui.KeyTab && k.Mods == ui.Shift:
 				s.findFocusPending = true
-				c.Invalidate()
+				appUi.Invalidate()
 				return true
 			case k.Key == ui.KeyTab && k.Mods == 0:
 				return true
@@ -413,23 +452,29 @@ func (s *Session) renderFindReplaceRow(c *ui.Context, inputW float32) {
 			s.findReplaceFocusPending = false
 		}
 
-		ui.Box(c).Grow(1)
+		ui.Box().Style(style.Grow(1))
 		none := len(s.findMatches) == 0
-		one := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+		one := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 			ID: "find-replace-one", Label: theme.Tr("替换", "Replace"), Style: appUi.ButtonGhost,
 			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
 		appUi.Probe(one, "find-replace-one")
-		if one.Clicked() {
-			s.ReplaceCurrentFind()
+		if !none {
+			one.OnClick(func() {
+				s.ReplaceCurrentFind()
+				appUi.Invalidate()
+			})
 		}
-		all := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+		all := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 			ID: "find-replace-all", Label: theme.Tr("全部替换", "Replace all"), Style: appUi.ButtonGhost,
 			Height: theme.HeightControl, PaddingX: theme.Space8, RegularWeight: true, Disabled: none,
 		})
 		appUi.Probe(all, "find-replace-all")
-		if all.Clicked() {
-			s.ReplaceAllFind()
+		if !none {
+			all.OnClick(func() {
+				s.ReplaceAllFind()
+				appUi.Invalidate()
+			})
 		}
 	})
 }
@@ -737,7 +782,7 @@ func (s *Session) selectionSpanRects(vp ui.Rect, union bool) (rect ui.Rect, isWh
 		blk := &s.doc.Blocks[idx]
 		if tr, ok := s.blockTextRect(blk.ID); ok && tr.W > 0 && tr.H > 0 {
 			sawMeasured = true
-			var layout *ui.TextLayout
+			var layout *appUi.TextLayout
 			var plain string
 			if blk.Kind == model.BlockCode || blk.Kind == model.BlockRawHTML {
 				plain = blk.Code
@@ -822,14 +867,14 @@ func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, gap floa
 	return appUi.PlaceBelow(trigger).WithViewport(vp).WithAlignX(appUi.AlignX{Kind: align}).WithGap(gap).WithMargin(appUi.MenuPx(8))
 }
 
-func (s *Session) renderSelectionToolbar(c *ui.Context) {
+func (s *Session) renderSelectionToolbar() {
 	if (!s.IsSelectionToolbarOpen() && s.toolbarPop == "") || s.isMouseDragging() {
 		s.clearToolbarBtnRects()
 		return
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	margin := appUi.MenuPx(theme.Space8)
 	room := max(vp.W-2*margin, 1)
 	barH, padX, buttonRadius := appUi.MenuPx(38), appUi.MenuPx(theme.Space6), appUi.MenuPx(theme.RadiusSM)
@@ -866,7 +911,8 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 		s.clearToolbarBtnRects()
 	}
 
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if barOpen {
 			align := appUi.AlignPinLeft
 			if isWholeTable {
@@ -882,15 +928,16 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 			}
 			pl := appUi.ResolvePlacement(spec, estW, barH, winW, winH)
 
+			// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			bar := appUi.ApplyPlacementMotion(
-				ui.Row(c.Key("selection-toolbar")).Absolute().Left(pl.X).Top(pl.Y).
-					Height(barH).PaddingX(padX).Gap(space2).AlignItems(ui.Center),
+				ui.Row().Key("selection-toolbar").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Height(barH), style.Padding(0, padX, 0, padX), style.Gap(space2), style.Align(style.Center)),
 				pl,
 			)
 			if glassShell {
 				appUi.GlassCapsuleSurface(bar)
 			} else {
-				bar.Padding(space4, padX)
+				bar.Style(style.Padding(space4, padX))
 				appUi.FloatingSurface(bar, appUi.FloatingPopover)
 			}
 			bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
@@ -909,84 +956,89 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 				for _, item := range inline {
 					it := item
 					if hasPrev && prevGroup != it.Group {
-						toolbarDivider(c)
+						toolbarDivider()
 					}
 					hasPrev = true
 					prevGroup = it.Group
 
 					if it.Kind == tbAIRewrite {
-						aiBtn := ui.ButtonBase(c.Key("tb-ai")).Height(btnSize).Width(btnSize).
-							Center().Radius(buttonRadius).Cursor(ui.CursorPointer).
-							Label(it.Label)
-						aiHovered := aiBtn.Hovered()
-						aiPressed := aiBtn.Pressed()
-						aiBG := pal.Selected
-						if aiHovered && !aiPressed {
-							aiBG = pal.Hover
-						}
-						appUi.AnimateSurfaceColors(aiBtn, aiBG, pal.Accent, true)
-						appUi.TactileCard(aiBtn, aiHovered, aiPressed, true, false)
-						appUi.RichTooltip(c, aiBtn, appUi.TooltipSpec{
+						aiBtn := ui.ButtonBase().Key("tb-ai").Style(
+							style.Height(btnSize), style.Width(btnSize), style.Align(style.Center), style.Justify(style.Center),
+							style.Radius(buttonRadius), style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)),
+						).Label(it.Label)
+						appUi.AnimateSurfaceColors(aiBtn, pal.Selected, pal.Accent, true)
+						appUi.TactileCard(aiBtn, false, false, true, false)
+						appUi.RichTooltip(aiBtn, appUi.TooltipSpec{
 							Pill:      true,
 							Placement: appUi.TooltipAbove,
 							Rows:      []appUi.TooltipRow{{Trigger: it.Label}},
 						})
 						aiBtn.Children(func() {
-							icons.DrawAnimated(c, icons.Sparkles, iconAction, pal.DuoIconColors(pal.Accent), aiHovered || aiPressed)
+							icons.DrawAnimated(icons.Sparkles, iconAction, pal.DuoIconColors(pal.Accent), false)
 						})
 						appUi.Probe(aiBtn, "tb-ai")
 						s.recordOverlayBtn("tb-ai", aiBtn)
-						if aiBtn.Clicked() {
+						aiBtn.OnClick(func() {
 							s.runToolbarItem(tbAIRewrite, false)
-						}
+							appUi.Invalidate()
+						})
 						continue
 					}
 
 					active := s.toolbarItemActive(it.Kind)
 					if it.HasSubmenu {
-						btn := ui.ButtonBase(c.Key(it.ID)).Height(btnSize).MinWidth(appUi.MenuPx(41)).PaddingX(space6).Gap(space2).
-							Center().Radius(buttonRadius).Cursor(ui.CursorPointer).Label(it.Label)
-						btnHovered := btn.Hovered()
-						btnPressed := btn.Pressed()
+						btn := ui.ButtonBase().Key(it.ID).Style(
+							style.Height(btnSize), style.MinWidth(appUi.MenuPx(41)), style.Padding(0, space6, 0, space6),
+							style.Gap(space2), style.Align(style.Center), style.Justify(style.Center),
+							style.Radius(buttonRadius), style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)),
+						).Label(it.Label)
 						if !active {
-							appUi.RichTooltip(c, btn, appUi.TooltipSpec{
+							appUi.RichTooltip(btn, appUi.TooltipSpec{
 								Pill:      true,
 								Placement: appUi.TooltipAbove,
 								Rows:      []appUi.TooltipRow{{Trigger: it.Label, Shortcut: it.Shortcut}},
 							})
 						}
-						btnBG := ui.Transparent
-						if active || btnPressed {
+						btnBG := style.Transparent
+						if active {
 							btnBG = pal.Selected
-						} else if btnHovered {
-							btnBG = pal.Hover
 						}
-						appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-						appUi.TactileCard(btn, btnHovered, btnPressed, active, false)
+						appUi.AnimateSurfaceColors(btn, btnBG, style.Transparent, false)
+						appUi.TactileCard(btn, false, false, active, false)
 						btn.Children(func() {
 							ic := pal.DuoIconColors(pal.TextSecondary)
 							if active {
 								ic = pal.LitDuoIconColors(pal.Text)
-							} else if btnHovered || btnPressed {
-								ic = pal.DuoIconColors(pal.Text)
 							}
-							icons.DrawAnimated(c, it.Icon, iconAction, ic, active || btnHovered || btnPressed)
-							icons.DrawAnimated(c, icons.TbChevron, iconMicro, pal.HoverIconColors(btnHovered || btnPressed), active || btnHovered || btnPressed)
+							icons.DrawAnimated(it.Icon, iconAction, ic, active)
+							icons.DrawAnimated(icons.TbChevron, iconMicro, pal.HoverIconColors(false), active)
 						})
 						appUi.Probe(btn, it.ID)
 						s.recordOverlayBtn(it.ID, btn)
-						if it.ID == "tb-comment" && btn.Pressed() {
-							s.commentBtnPressed = true
+						if it.ID == "tb-comment" {
+							btn.OnPointer(func(ev ui.PointerEvent) {
+								if ev.Kind == ui.PointerPress {
+									s.commentBtnPressed = true
+								}
+							})
 						}
-						if btn.Clicked() {
+						btn.OnClick(func() {
 							s.runToolbarItem(it.Kind, false)
-						}
-						if it.Kind == tbPalette && btn.RightClicked() {
-							s.toolbarPop = ""
-							s.ApplyLastFormatColorsOnSelection()
+							appUi.Invalidate()
+						})
+						if it.Kind == tbPalette {
+							btn.OnPointer(func(ev ui.PointerEvent) {
+								if ev.Kind == ui.PointerRelease && ev.Button == 1 {
+									s.toolbarPop = ""
+									s.ApplyLastFormatColorsOnSelection()
+									appUi.Invalidate()
+								}
+							})
 						}
 					} else {
-						btn := appUi.IconButton(c, it.Icon, appUi.IconButtonOptions{
+						btn := appUi.IconButton(it.Icon, appUi.IconButtonOptions{
 							ID:           it.ID,
 							Label:        it.Label,
 							Tooltip:      it.Label,
@@ -999,18 +1051,23 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 							Active:       active,
 						})
 						s.recordOverlayBtn(it.ID, btn)
-						if it.ID == "tb-comment" && btn.Pressed() {
-							s.commentBtnPressed = true
+						if it.ID == "tb-comment" {
+							btn.OnPointer(func(ev ui.PointerEvent) {
+								if ev.Kind == ui.PointerPress {
+									s.commentBtnPressed = true
+								}
+							})
 						}
-						if btn.Clicked() {
+						btn.OnClick(func() {
 							s.runToolbarItem(it.Kind, false)
-						}
+							appUi.Invalidate()
+						})
 					}
 				}
 
 				if len(overflow) > 0 {
 					if hasPrev {
-						toolbarDivider(c)
+						toolbarDivider()
 					}
 					moreActive := s.toolbarPop == "more"
 					for _, ov := range overflow {
@@ -1024,15 +1081,16 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 					if s.toolbarPop == "more" {
 						moreTip = ""
 					}
-					moreBtn := appUi.IconButton(c, icons.More, appUi.IconButtonOptions{
+					moreBtn := appUi.IconButton(icons.More, appUi.IconButtonOptions{
 						ID: "tb-more", Label: moreLbl, Tooltip: moreTip,
 						TooltipPill: true, TooltipAbove: true,
 						Size: btnSize, IconSize: iconAction, Radius: iconButtonRadius, Active: moreActive,
 					})
 					s.recordOverlayBtn("tb-more", moreBtn)
-					if moreBtn.Clicked() {
+					moreBtn.OnClick(func() {
 						s.toggleToolbarPop("more")
-					}
+						appUi.Invalidate()
+					})
 				}
 			})
 		}
@@ -1040,20 +1098,20 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 		// Toolbar sub-popovers anchored directly to measured trigger buttons
 		switch s.toolbarPop {
 		case "more":
-			s.renderToolbarMoreMenu(c, vp, winW, winH, overflow)
+			s.renderToolbarMoreMenu(vp, winW, winH, overflow)
 		case "palette":
-			s.renderPalettePanel(c, vp, winW, winH)
+			s.renderPalettePanel(vp, winW, winH)
 		case "link":
-			s.renderLinkCardPopover(c, vp, winW, winH)
+			s.renderLinkCardPopover(vp, winW, winH)
 		case "reactions":
-			s.renderReactionPicker(c, vp, winW, winH)
+			s.renderReactionPicker(vp, winW, winH)
 		case "comment":
-			s.renderCommentComposer(c, vp, winW, winH)
+			s.renderCommentComposer(vp, winW, winH)
 		}
 	})
 }
 
-func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH float32, overflow []toolbarItemSpec) {
+func (s *Session) renderToolbarMoreMenu(vp ui.Rect, winW, winH float32, overflow []toolbarItemSpec) {
 	if len(overflow) == 0 {
 		return
 	}
@@ -1085,38 +1143,45 @@ func (s *Session) renderToolbarMoreMenu(c *ui.Context, vp ui.Rect, winW, winH fl
 			HasSubmenu: it.HasSubmenu,
 			OnClick: func() {
 				s.runToolbarItem(it.Kind, true)
+				appUi.Invalidate()
 			},
 		})
 	}
 	estH := min(appUi.EstimateMenuHeight(specs), maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("toolbar-more-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	appUi.NavigateMenu(c, panel, specs, &s.toolbarMoreIndex)
+	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("toolbar-more-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	appUi.NavigateMenu(panel, specs, &s.toolbarMoreIndex)
 	appUi.Probe(panel, "toolbar-more-menu")
 	s.recordOverlayPanel("toolbar-more-menu", panel)
 
 	panel.Children(func() {
-		appUi.Scroll(c.Key("toolbar-more-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c.Key("toolbar-more-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+		appUi.Scroll().Key("toolbar-more-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+			ui.Column().Key("toolbar-more-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap))).Children(func() {
 				for i, sp := range specs {
-					row := appUi.MenuRow(c, sp, i == s.toolbarMoreIndex)
-					if paletteID != "" && sp.ID == paletteID && row.RightClicked() {
-						s.toolbarPop = ""
-						s.ApplyLastFormatColorsOnSelection()
+					row := appUi.MenuRow(sp, i == s.toolbarMoreIndex)
+					if paletteID != "" && sp.ID == paletteID {
+						row.OnPointer(func(ev ui.PointerEvent) {
+							if ev.Kind == ui.PointerRelease && ev.Button == 1 {
+								s.toolbarPop = ""
+								s.ApplyLastFormatColorsOnSelection()
+								appUi.Invalidate()
+							}
+						})
 					}
 				}
 			})
 		})
 	})
-	if panel.PressedOutside() {
+	panel.OnPressOutside(func() {
 		s.toolbarPop = ""
-	}
+		appUi.Invalidate()
+	})
 }
 
-func toolbarDivider(c *ui.Context) {
+func toolbarDivider() {
 	pal := theme.Ocean()
-	ui.Box(c).Width(1).Height(appUi.MenuPx(20)).MarginX(appUi.MenuPx(theme.Space4)).Background(pal.Hairline)
+	ui.Box().Style(style.Width(1), style.Height(appUi.MenuPx(20)), style.Margin(0, appUi.MenuPx(theme.Space4), 0, appUi.MenuPx(theme.Space4)), style.Background(pal.Hairline))
 }
 
 func (s *Session) toggleToolbarPop(name string) {
@@ -1126,6 +1191,7 @@ func (s *Session) toggleToolbarPop(name string) {
 	}
 	s.toolbarPop = name
 	s.toolbarMoreIndex = -1
+	s.paletteCursor = -1
 	if name == "comment" {
 		s.flushAnnotationEdit()
 		s.commentDraft = ""
@@ -1133,9 +1199,7 @@ func (s *Session) toggleToolbarPop(name string) {
 	}
 }
 
-type localMenuCursorKey struct{}
-
-func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderPalettePanel(vp ui.Rect, winW, winH float32) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	dark := pal.Dark
@@ -1171,43 +1235,47 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 	estH := min(measH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("palette-panel")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	cur := ui.Local(panel, localMenuCursorKey{}, func() int { return -1 })
-	appUi.ObserveMenuPointer(c, panel, cur)
+	panel := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("palette-panel").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	cur := &s.paletteCursor
+	appUi.ObserveMenuPointer(panel, cur)
 	if totalChoices > 0 {
-		down := panel.OverlayShortcut(0, ui.KeyDown)
-		right := panel.OverlayShortcut(0, ui.KeyRight)
-		up := panel.OverlayShortcut(0, ui.KeyUp)
-		left := panel.OverlayShortcut(0, ui.KeyLeft)
-		enter := panel.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
+		stepDown := func() {
 			*cur = (*cur + 1 + totalChoices) % totalChoices
-		case up || left:
+			appUi.Invalidate()
+		}
+		stepUp := func() {
 			if *cur < 0 {
 				*cur = totalChoices - 1
 			} else {
 				*cur = (*cur - 1 + totalChoices) % totalChoices
 			}
-		case enter && *cur >= 0 && *cur < totalChoices:
-			if *cur < limit {
-				name := swatches[*cur].Name
-				s.ApplyColorOnSelection(&name, nil)
-			} else {
-				bg := bgChoices[*cur-limit]
-				s.ApplyColorOnSelection(nil, &bg)
-			}
-			s.toolbarPop = ""
+			appUi.Invalidate()
 		}
+		panel.OverlayShortcut(0, ui.KeyDown, stepDown)
+		panel.OverlayShortcut(0, ui.KeyRight, stepDown)
+		panel.OverlayShortcut(0, ui.KeyUp, stepUp)
+		panel.OverlayShortcut(0, ui.KeyLeft, stepUp)
+		panel.OverlayShortcut(0, ui.KeyEnter, func() {
+			if *cur >= 0 && *cur < totalChoices {
+				if *cur < limit {
+					name := swatches[*cur].Name
+					s.ApplyColorOnSelection(&name, nil)
+				} else {
+					bg := bgChoices[*cur-limit]
+					s.ApplyColorOnSelection(nil, &bg)
+				}
+				s.toolbarPop = ""
+				appUi.Invalidate()
+			}
+		})
 	}
 	appUi.Probe(panel, "palette-panel")
 	s.recordOverlayPanel("palette-panel", panel)
 
 	panel.Children(func() {
-		appUi.Scroll(c.Key("palette-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c.Key("palette-list")).FillWidth().Gap(menuGap).Children(func() {
-				ui.Text(c, theme.Tr("文字颜色", "Text color")).FontSize(fontSmall).FontWeight(theme.WeightControl).
-					TextColor(pal.MenuMuted).Padding(space4, space10)
+		appUi.Scroll().Key("palette-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+			ui.Column().Key("palette-list").Style(style.Width(style.Fill), style.Gap(menuGap)).Children(func() {
+				ui.Text(theme.Tr("文字颜色", "Text color")).Style(style.FontSize(fontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.MenuMuted), style.Padding(space4, space10))
 				rowH := editorMenuRowHeight()
 				rowRadius := appUi.MenuPx(theme.RadiusMD)
 				hoverBG := pal.MenuHover
@@ -1222,46 +1290,46 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						lbl = sw.En
 					}
 					highlighted := *cur == i
-					row := ui.ButtonBase(c.Key("fg-sw-" + name)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
-						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
+					row := ui.ButtonBase().Key("fg-sw-"+name).Style(style.Width(style.Fill), style.Height(rowH), style.Padding(0, space10, 0, space10), style.Gap(space8), style.Align(style.Center), style.Radius(rowRadius), style.Cursor(style.CursorPointer)).Label(lbl)
 					appUi.RevealOnHighlight(row, highlighted)
-					rowHovered := *cur < 0 && row.Hovered()
-					rowPressed := row.Pressed()
-					rowBG := ui.Transparent
-					if curFG == name || rowPressed {
+					rowBG := style.Transparent
+					if curFG == name {
 						rowBG = pal.Selected
-					} else if highlighted || rowHovered {
+					} else if highlighted {
 						rowBG = hoverBG
 					}
-					slide := glassShell && curFG == name && appUi.SlidesSelection(c)
+					slide := glassShell && curFG == name && appUi.SlidesSelection()
 					if glassShell {
-						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						appUi.GlassListRowSurface(row, !slide && (curFG == name || rowPressed), curFG != name && (highlighted || rowHovered))
+						appUi.GlassListRowSurface(row, !slide && curFG == name, curFG != name && highlighted)
 					} else {
-						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
+						appUi.AnimateSurfaceColors(row, rowBG, style.Transparent, false)
+						if curFG != name {
+							row.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
+						}
 					}
 					row.Children(func() {
 						if slide {
-							appUi.SlidingSelectionPill(c, colorFGSelectionMatch{session: s})
+							appUi.SlidingSelectionPill(colorFGSelectionMatch{session: s})
 						}
-						ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(sw.FG).Border(1, pal.Hairline)
-						ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
+						ui.Box().Style(style.Width(iconAction), style.Height(iconAction), style.Radius(swatchRadius), style.Background(sw.FG), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+						ui.Text(lbl).Style(style.FontSize(fontBody), style.TextColor(pal.Text), style.Grow(1), style.SingleLine(true))
 						if curFG == name {
-							icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							icons.DrawAnimated(icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), highlighted)
 						}
 					})
 					appUi.Probe(row, "fg-sw-"+name)
-					if row.Clicked() {
+					row.OnClick(func() {
 						s.ApplyColorOnSelection(&name, nil)
 						s.toolbarPop = ""
-					}
+						appUi.Invalidate()
+					})
 				}
 
-				appUi.MenuDivider(c, pal.MenuSeparator, space4)
-				ui.Text(c, theme.Tr("高亮背景", "Highlight")).FontSize(fontSmall).FontWeight(theme.WeightControl).
-					TextColor(pal.MenuMuted).Padding(space4, space10)
+				appUi.MenuDivider(pal.MenuSeparator, space4)
+				ui.Text(theme.Tr("高亮背景", "Highlight")).Style(style.FontSize(fontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.MenuMuted), style.Padding(space4, space10))
 
 				for j, bgName := range bgChoices {
+					bgName := bgName
 					lbl := theme.Tr("无高亮", "None")
 					swatchCol := pal.Paper
 					if bgName == "yellow" {
@@ -1271,50 +1339,51 @@ func (s *Session) renderPalettePanel(c *ui.Context, vp ui.Rect, winW, winH float
 						}
 					}
 					highlighted := *cur == limit+j
-					row := ui.ButtonBase(c.Key("bg-sw-" + bgName)).FillWidth().Height(rowH).PaddingX(space10).Gap(space8).
-						AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).Label(lbl)
+					row := ui.ButtonBase().Key("bg-sw-"+bgName).Style(style.Width(style.Fill), style.Height(rowH), style.Padding(0, space10, 0, space10), style.Gap(space8), style.Align(style.Center), style.Radius(rowRadius), style.Cursor(style.CursorPointer)).Label(lbl)
 					appUi.RevealOnHighlight(row, highlighted)
-					rowHovered := *cur < 0 && row.Hovered()
-					rowPressed := row.Pressed()
-					rowBG := ui.Transparent
-					if curBG == bgName || rowPressed {
+					rowBG := style.Transparent
+					if curBG == bgName {
 						rowBG = pal.Selected
-					} else if highlighted || rowHovered {
+					} else if highlighted {
 						rowBG = hoverBG
 					}
-					slide := glassShell && curBG == bgName && appUi.SlidesSelection(c)
+					slide := glassShell && curBG == bgName && appUi.SlidesSelection()
 					if glassShell {
-						// A sliding capsule, drawn as the row's first child, is the selection surface.
-						appUi.GlassListRowSurface(row, !slide && (curBG == bgName || rowPressed), curBG != bgName && (highlighted || rowHovered))
+						appUi.GlassListRowSurface(row, !slide && curBG == bgName, curBG != bgName && highlighted)
 					} else {
-						appUi.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
+						appUi.AnimateSurfaceColors(row, rowBG, style.Transparent, false)
+						if curBG != bgName {
+							row.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
+						}
 					}
 					row.Children(func() {
 						if slide {
-							appUi.SlidingSelectionPill(c, colorBGSelectionMatch{session: s})
+							appUi.SlidingSelectionPill(colorBGSelectionMatch{session: s})
 						}
-						ui.Box(c).Size(iconAction, iconAction).Radius(swatchRadius).Background(swatchCol).Border(1, pal.BtnBorder)
-						ui.Text(c, lbl).FontSize(fontBody).TextColor(pal.Text).Grow(1).SingleLine()
+						ui.Box().Style(style.Width(iconAction), style.Height(iconAction), style.Radius(swatchRadius), style.Background(swatchCol), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
+						ui.Text(lbl).Style(style.FontSize(fontBody), style.TextColor(pal.Text), style.Grow(1), style.SingleLine(true))
 						if curBG == bgName {
-							icons.DrawAnimated(c, icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), rowHovered || rowPressed || highlighted)
+							icons.DrawAnimated(icons.Check, iconCheck, pal.MinimalIconColors(pal.Text), highlighted)
 						}
 					})
 					appUi.Probe(row, "bg-sw-"+bgName)
-					if row.Clicked() {
+					row.OnClick(func() {
 						bg := bgName
 						s.ApplyColorOnSelection(nil, &bg)
 						s.toolbarPop = ""
-					}
+						appUi.Invalidate()
+					})
 				}
 			})
 		})
 	})
-	if panel.PressedOutside() {
+	panel.OnPressOutside(func() {
 		s.toolbarPop = ""
-	}
+		appUi.Invalidate()
+	})
 }
 
-func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderLinkCardPopover(vp ui.Rect, winW, winH float32) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	hasLink := s.selectionLinkURL() != ""
@@ -1335,8 +1404,7 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 
 	card := appUi.ApplyPlacementMotion(
 		appUi.MenuShellSurface(
-			ui.Row(c.Key("format-link-card")).Absolute().Left(pl.X).Top(pl.Y).Width(cardW).
-				Padding(space8, space10).Gap(space6).AlignItems(ui.Center),
+			ui.Row().Key("format-link-card").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(cardW), style.Padding(space8, space10), style.Gap(space6), style.Align(style.Center)),
 		),
 		pl,
 	)
@@ -1348,22 +1416,30 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 		if glassShell {
 			linkPadX = space10
 		}
-		well, in := appUi.InputWell(c, "link-input-well", linkPadX, linkPadX, func() ui.Element {
-			return ui.TextInputBase(c.Key("link-input"), &s.linkDraft).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).
-				TextColor(pal.Text).Placeholder("https://...").PlaceholderColor(pal.Placeholder).Label("link-url").
-				Bind(&s.linkInputHandle)
+		linkSig := ui.NewSignal(s.linkDraft)
+		var inEl *ui.TextInputElement
+		well, _ := appUi.InputWell("link-input-well", linkPadX, linkPadX, func() ui.Element {
+			el := ui.TextInputBase(linkSig).Placeholder("https://...")
+			el.Key("link-input").Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.FixedLineHeight(appUi.MenuPx(theme.LineBody)), style.TextColor(pal.Text), style.PlaceholderColor(pal.Placeholder)).Label("link-url")
+			s.linkInputHandle = el.Element
+			inEl = el
+			return el.Element
 		})
-		well.Grow(1).MinWidth(0).Height(btnSize).Radius(appUi.MenuPx(theme.RadiusSM)).Border(1, pal.BtnBorder)
-		appUi.InputEditMenu(in)
+		well.Style(style.Grow(1), style.MinWidth(0), style.Height(btnSize), style.Radius(appUi.MenuPx(theme.RadiusSM)), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
+		appUi.InputEditMenu(inEl.Element)
 		if glassShell {
-			appUi.GlassControlSurface(well, well.Hovered(), false, false)
-			if in.Focused() {
-				well.Border(0.5, pal.Accent)
+			appUi.GlassControlSurface(well, false, false, false)
+			if inEl.Focused() {
+				well.Style(style.BorderWidth(0.5), style.BorderColor(pal.Accent))
 			}
 		}
-		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
+		inEl.OnChange(func() {
+			s.linkDraft = linkSig.Peek()
+		})
+		inEl.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyEscape {
 				s.toolbarPop = ""
+				appUi.Invalidate()
 				return true
 			}
 			if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
@@ -1372,13 +1448,15 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 			return false
 		}))
 		if s.linkFocusPending {
-			in.Focus()
+			inEl.Focus()
 			s.linkFocusPending = false
 		}
-		if in.Submitted() {
+		inEl.OnSubmit(func() {
+			s.linkDraft = linkSig.Peek()
 			s.ApplyLinkOnSelection(s.linkDraft)
 			s.toolbarPop = ""
-		}
+			appUi.Invalidate()
+		})
 
 		chkIc := icons.Check
 		applyOpts := appUi.ActionButtonOptions{ID: "link-apply", Label: theme.Tr("应用", "Apply"), Leading: &chkIc, Style: appUi.ButtonPrimary}
@@ -1387,25 +1465,29 @@ func (s *Session) renderLinkCardPopover(c *ui.Context, vp ui.Rect, winW, winH fl
 		} else {
 			applyOpts.Height, applyOpts.PaddingX, applyOpts.Radius = appUi.MenuPx(theme.HeightControl), appUi.MenuPx(theme.Space12), appUi.MenuPx(theme.RadiusMD)
 		}
-		applyBtn := appUi.ActionButtonWithOptions(c, applyOpts)
-		if applyBtn.Clicked() {
+		applyBtn := appUi.ActionButtonWithOptions(applyOpts)
+		applyBtn.OnClick(func() {
+			s.linkDraft = linkSig.Peek()
 			s.ApplyLinkOnSelection(s.linkDraft)
 			s.toolbarPop = ""
-		}
+			appUi.Invalidate()
+		})
 		if hasLink {
 			rmLbl := theme.Tr("移除链接", "Remove link")
-			rmBtn := appUi.IconButton(c, icons.LinkOff, appUi.IconButtonOptions{
+			rmBtn := appUi.IconButton(icons.LinkOff, appUi.IconButtonOptions{
 				ID: "link-remove", Label: rmLbl, Tooltip: rmLbl, Size: btnSize, IconSize: appUi.MenuPx(theme.IconAction), Danger: true,
 			})
-			if rmBtn.Clicked() {
+			rmBtn.OnClick(func() {
 				s.ApplyLinkOnSelection("")
 				s.toolbarPop = ""
-			}
+				appUi.Invalidate()
+			})
 		}
 	})
-	if card.PressedOutside() {
+	card.OnPressOutside(func() {
 		s.toolbarPop = ""
-	}
+		appUi.Invalidate()
+	})
 }
 
 var reactionEmojis = []string{"👍", "❤️", "🎉", "🤔", "👀", "🔥", "✅", "💡"}
@@ -1425,7 +1507,7 @@ func reactionPickerMetrics(vpW, padY, padX, gap, margin, btnSize float32, glassS
 	return w, h, rows
 }
 
-func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderReactionPicker(vp ui.Rect, winW, winH float32) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
 	padY := appUi.MenuPx(theme.Space6)
@@ -1437,50 +1519,48 @@ func (s *Session) renderReactionPicker(c *ui.Context, vp ui.Rect, winW, winH flo
 	spec := s.toolbarDropSpec("tb-reaction", appUi.AlignCenter, appUi.MenuPx(6), vp)
 	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 
-	bar := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Row(c.Key("annotate-reactions")).Absolute().Left(pl.X).Top(pl.Y)), pl).
-		Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
+	bar := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Row().Key("annotate-reactions").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y))), pl).
+		Style(style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center))
 	if rows > 1 {
-		bar.Width(w).Wrap()
+		bar.Style(style.Width(w), style.Wrap(true))
 	}
 	appUi.Probe(bar, "annotate-reactions")
 	s.recordOverlayPanel("annotate-reactions", bar)
 
 	btnRadius := appUi.MenuPx(theme.RadiusMD)
+	hoverBG := pal.Hover
 	if glassShell {
 		btnRadius = appUi.MenuPx(theme.RadiusListG)
+		hoverBG = pal.Glass(false).MenuHoverBG
 	}
 	emojiSize := appUi.MenuPx(theme.FontTitle)
 
 	bar.Children(func() {
 		for idx, emoji := range reactionEmojis {
+			emoji := emoji
 			id := fmt.Sprintf("pick-emoji-%d", idx)
-			btn := ui.ButtonBase(c.Key(id)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
-				Cursor(ui.CursorPointer).Label(emoji)
-			btnHovered := btn.Hovered()
-			btnPressed := btn.Pressed()
-			btnBG := ui.Transparent
-			if btnPressed {
-				btnBG = pal.Selected
-			} else if btnHovered && glassShell {
-				btnBG = pal.Glass(false).MenuHoverBG
-			} else if btnHovered {
-				btnBG = pal.Hover
-			}
-			appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-			appUi.TactileButton(btn, btnHovered, btnPressed, false)
+			btn := ui.ButtonBase().Key(id).Style(
+				style.Width(btnSize), style.Height(btnSize), style.NoShrink(true),
+				style.Align(style.Center), style.Justify(style.Center), style.Radius(btnRadius), style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)),
+			).Label(emoji)
+			appUi.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
+			appUi.TactileButton(btn, false, false, false)
 			btn.Children(func() {
-				ui.Text(c, emoji).FontSize(emojiSize)
+				ui.Text(emoji).Style(style.FontSize(emojiSize))
 			})
 			appUi.Probe(btn, id)
-			if btn.Clicked() {
+			btn.OnClick(func() {
 				s.AddReaction(emoji)
 				s.toolbarPop = ""
-			}
+				appUi.Invalidate()
+			})
 		}
 	})
-	if bar.PressedOutside() {
+	bar.OnPressOutside(func() {
 		s.toolbarPop = ""
-	}
+		appUi.Invalidate()
+	})
 }
 
 const annotationComposerWidth float32 = 320
@@ -1521,7 +1601,7 @@ func (s *Session) commentComposerSpec(vp ui.Rect, h float32) (appUi.PlacementSpe
 	return s.toolbarDropSpec("tb-comment", appUi.AlignLeft, gap, vp), true
 }
 
-func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH float32) {
+func (s *Session) renderCommentComposer(vp ui.Rect, winW, winH float32) {
 	pal := theme.Ocean()
 	margin := appUi.MenuPx(theme.Space8)
 	w := clampOverlayExtent(appUi.MenuPx(annotationComposerWidth), vp.W, margin)
@@ -1538,17 +1618,21 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 	space10 := appUi.MenuPx(theme.Space10)
 	btnSize := appUi.MenuPx(theme.HeightMicro)
 
-	card := appUi.ApplyPlacementMotion(appUi.MenuShellSurface(ui.Row(c.Key("annotate-composer")).Absolute().Left(pl.X).Top(pl.Y).Width(w).
-		Padding(space4, space6, space4, space10).Gap(space6).AlignItems(ui.End)), pl)
+	// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	card := appUi.ApplyPlacementMotion(appUi.MenuShellSurface(ui.Row().Key("annotate-composer").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(w), style.Padding(space4, space6, space4, space10), style.Gap(space6), style.Align(style.End))), pl)
 	appUi.Probe(card, "annotate-composer")
 	s.recordOverlayPanel("annotate-composer", card)
 
 	card.Children(func() {
 		submitted := false
+		commentSig := ui.NewSignal(s.commentDraft)
 		submit := func() {
 			if submitted || s.toolbarPop != "comment" {
 				return
 			}
+			s.commentDraft = commentSig.Peek()
 			if strings.TrimSpace(s.commentDraft) != "" {
 				submitted = true
 				s.AddAnnotation(s.commentDraft)
@@ -1556,14 +1640,18 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 				s.toolbarPop = ""
 				s.selAnchor = s.selHead
 				s.selSyncPending = true
+				appUi.Invalidate()
 			}
 		}
-		in := ui.TextAreaBase(c.Key("comment-input"), &s.commentDraft).Grow(1).MinWidth(0).Lines(1, 4).
-			Padding(0).FontSize(appUi.MenuPx(theme.FontBody)).FixedLineHeight(appUi.MenuPx(theme.LineBody)).TextColor(pal.Text).CaretColor(pal.Accent).
-			Placeholder(theme.Tr("添加批注…", "Add annotation…")).PlaceholderColor(pal.Placeholder).Label("annotation-note").
-			Bind(&s.commentHandle)
-		appUi.AutoHideScrollbars(c, in)
-		appUi.InputEditMenu(in)
+		in := ui.TextAreaBase(commentSig).Lines(1, 4).Placeholder(theme.Tr("添加批注…", "Add annotation…"))
+		in.Key("comment-input").Style(style.Grow(1), style.MinWidth(0), style.Padding(0), style.FontSize(appUi.MenuPx(theme.FontBody)), style.FixedLineHeight(appUi.MenuPx(theme.LineBody)), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).Label("annotation-note")
+		s.commentHandle = in.Element
+		appUi.AutoHideScrollbars(in.Element)
+		appUi.InputEditMenu(in.Element)
+		in.OnChange(func() {
+			s.commentDraft = commentSig.Peek()
+			appUi.Invalidate()
+		})
 		composing := in.Composing()
 		in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 			if composing {
@@ -1573,12 +1661,14 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 			case k.Key == ui.KeyEscape:
 				s.commentDraft = ""
 				s.toolbarPop = ""
+				appUi.Invalidate()
 				return true
 			case isAnnotationSubmitKey(k):
 				if submitted || s.toolbarPop != "comment" {
 					return true
 				}
 				s.commentDraft = k.Text()
+				commentSig.Set(s.commentDraft)
 				submit()
 				return true
 			}
@@ -1589,36 +1679,34 @@ func (s *Session) renderCommentComposer(c *ui.Context, vp ui.Rect, winW, winH fl
 			s.commentFocusPending = false
 		}
 		hasText := strings.TrimSpace(s.commentDraft) != ""
-		btn := ui.ButtonBase(c.Key("annotate-submit")).Size(btnSize, btnSize).Shrink(0).Center().
-			Radius(theme.RadiusPill).Disabled(!hasText).
-			Label(theme.Tr("保存", "Save"))
-		if hasText {
-			btn.Cursor(ui.CursorPointer)
+		btnAttrs := []style.Attr{
+			style.Width(btnSize), style.Height(btnSize), style.NoShrink(true),
+			style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill),
 		}
-		btnHovered := btn.Hovered() && hasText
-		btnPressed := btn.Pressed() && hasText
-		btnBG := ui.Transparent
+		btnBG := style.Transparent
 		iconColor := pal.Placeholder
 		if hasText {
 			btnBG = pal.Accent
-			if btnHovered {
-				btnBG = pal.AccentHover
-			}
 			iconColor = pal.AccentText
+			btnAttrs = append(btnAttrs, style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.AccentHover)))
 		}
-		appUi.AnimateSurfaceColors(btn, btnBG, ui.Transparent, false)
-		appUi.TactileButton(btn, btnHovered, btnPressed, !hasText)
+		btn := ui.ButtonBase().Key("annotate-submit").Style(btnAttrs...).Disabled(!hasText).Label(theme.Tr("保存", "Save"))
+		appUi.AnimateSurfaceColors(btn, btnBG, style.Transparent, false)
+		appUi.TactileButton(btn, false, false, !hasText)
 		btn.Children(func() {
-			icons.DrawAnimated(c, icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), btnHovered || btnPressed)
+			icons.DrawAnimated(icons.ArrowUp, appUi.MenuPx(theme.IconInline), pal.MonoIconColors(iconColor), false)
 		})
 		appUi.Probe(btn, "annotate-submit")
-		if btn.Clicked() {
+		btn.OnClick(func() {
 			submit()
+		})
+	})
+	card.OnPressOutside(func() {
+		if !s.commentBtnPressed {
+			s.toolbarPop = ""
+			appUi.Invalidate()
 		}
 	})
-	if card.PressedOutside() && !s.commentBtnPressed {
-		s.toolbarPop = ""
-	}
 }
 
 // Callout 5-state semantic style & dropdown menu (aligned with src/ui/callout_controls.rs)
@@ -1673,7 +1761,7 @@ func calloutLabel(kind model.CalloutKind) string {
 	}
 }
 
-func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
+func (s *Session) renderCalloutMenuOverlay() {
 	if s.calloutMenuBlock == 0 {
 		return
 	}
@@ -1697,7 +1785,7 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	if trigger.W <= 0 {
 		trigger = ui.Rect{X: 120, Y: 100, W: 140, H: 28}
 	}
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	margin := appUi.MenuPx(theme.Space8)
 	menuW := clampOverlayExtent(appUi.MenuPx(204), vp.W, margin)
 	glassShell := theme.GlassShellEnabled()
@@ -1719,83 +1807,86 @@ func (s *Session) renderCalloutMenuOverlay(c *ui.Context) {
 	estH := min(rawH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("callout-kind-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-		appUi.ObserveMenuPointer(c, shell, &s.calloutMenuIndex)
+	ui.Overlay(func() {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("callout-kind-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+		appUi.ObserveMenuPointer(shell, &s.calloutMenuIndex)
 		total := len(allCalloutKinds)
-		down := shell.OverlayShortcut(0, ui.KeyDown)
-		right := shell.OverlayShortcut(0, ui.KeyRight)
-		up := shell.OverlayShortcut(0, ui.KeyUp)
-		left := shell.OverlayShortcut(0, ui.KeyLeft)
-		enter := shell.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
+		stepDown := func() {
 			s.calloutMenuIndex = (s.calloutMenuIndex + 1 + total) % total
-		case up || left:
+			appUi.Invalidate()
+		}
+		stepUp := func() {
 			if s.calloutMenuIndex < 0 {
 				s.calloutMenuIndex = total - 1
 			} else {
 				s.calloutMenuIndex = (s.calloutMenuIndex - 1 + total) % total
 			}
-		case enter && s.calloutMenuIndex >= 0 && s.calloutMenuIndex < total:
-			k := allCalloutKinds[s.calloutMenuIndex]
-			s.setCalloutKind(b.ID, &k)
-			return
+			appUi.Invalidate()
 		}
+		shell.OverlayShortcut(0, ui.KeyDown, stepDown)
+		shell.OverlayShortcut(0, ui.KeyRight, stepDown)
+		shell.OverlayShortcut(0, ui.KeyUp, stepUp)
+		shell.OverlayShortcut(0, ui.KeyLeft, stepUp)
+		shell.OverlayShortcut(0, ui.KeyEnter, func() {
+			if s.calloutMenuIndex >= 0 && s.calloutMenuIndex < total {
+				k := allCalloutKinds[s.calloutMenuIndex]
+				s.setCalloutKind(b.ID, &k)
+				appUi.Invalidate()
+			}
+		})
 		appUi.Probe(shell, "callout-kind-menu")
 		s.recordOverlayPanel("callout-kind-menu", shell)
 
 		shell.Children(func() {
-			appUi.Scroll(c.Key("callout-kind-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-				ui.Column(c.Key("callout-kind-list")).FillWidth().Gap(menuGap).Children(func() {
+			appUi.Scroll().Key("callout-kind-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+				ui.Column().Key("callout-kind-list").Style(style.Width(style.Fill), style.Gap(menuGap)).Children(func() {
 					for ix, k := range allCalloutKinds {
 						kind := k
 						st := calloutTone(kind, dark)
 						checked := kind == curKind
 						highlighted := s.calloutMenuIndex == ix
-						row := ui.ButtonBase(c.Key(fmt.Sprintf("callout-opt-%d", ix))).FillWidth().Height(rowH).
-							PaddingX(padX).Gap(space8).AlignItems(ui.Center).Radius(rowRadius).Cursor(ui.CursorPointer).
+						row := ui.ButtonBase().Key(fmt.Sprintf("callout-opt-%d", ix)).Style(style.Width(style.Fill), style.Height(rowH), style.Padding(0, padX, 0, padX), style.Gap(space8), style.Align(style.Center), style.Radius(rowRadius), style.Cursor(style.CursorPointer)).
 							Label(calloutLabel(kind))
 						appUi.RevealOnHighlight(row, highlighted)
-						rowHovered := s.calloutMenuIndex < 0 && row.Hovered()
-						rowPressed := row.Pressed()
-						rowBG, rowBD := ui.Transparent, ui.Transparent
+						rowBG, rowBD := style.Transparent, style.Transparent
 						if checked {
 							rowBG, rowBD = pal.Selected, pal.SelectedBorder
-						} else if rowPressed {
-							rowBG = pal.Selected
-						} else if highlighted || rowHovered {
+						} else if highlighted {
 							rowBG = hoverBG
 						}
-						slide := glassShell && checked && appUi.SlidesSelection(c)
+						slide := glassShell && checked && appUi.SlidesSelection()
 						if glassShell {
-							// A sliding capsule, drawn as the row's first child, is the selection surface.
-							appUi.GlassListRowSurface(row, !slide && (checked || rowPressed), !checked && (highlighted || rowHovered))
+							appUi.GlassListRowSurface(row, !slide && checked, !checked && highlighted)
 						} else {
 							appUi.AnimateSurfaceColors(row, rowBG, rowBD, true)
+							if !checked {
+								row.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
+							}
 						}
 						row.Children(func() {
 							if slide {
-								appUi.SlidingSelectionPill(c, calloutKindSelectionMatch{session: s})
+								appUi.SlidingSelectionPill(calloutKindSelectionMatch{session: s})
 							}
 							kindIC := pal.TintedIconColors(st.Accent)
 							kindIC.Fill = st.IconFill
-							icons.Draw(c, calloutIcon(kind), iconRow, kindIC)
-							ui.Text(c, calloutLabel(kind)).FontSize(fontBody).FontWeight(boolToWeight(checked)).TextColor(pal.Text).Grow(1).SingleLine()
-							ui.Text(c, string(kind)).Font("monospace").FontSize(fontMeta).TextColor(pal.TextSecondary).SingleLine()
+							icons.Draw(calloutIcon(kind), iconRow, kindIC)
+							ui.Text(calloutLabel(kind)).Style(style.FontSize(fontBody), style.FontWeight(style.Weight(boolToWeight(checked))), style.TextColor(pal.Text), style.Grow(1), style.SingleLine(true))
+							ui.Text(string(kind)).Style(style.Font("monospace"), style.FontSize(fontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 						})
 						appUi.Probe(row, fmt.Sprintf("callout-opt-%d", ix))
-						if row.Clicked() {
+						row.OnClick(func() {
 							s.setCalloutKind(b.ID, &kind)
-						}
+							appUi.Invalidate()
+						})
 					}
 				})
 			})
 		})
 
-		if shell.PressedOutside() {
+		shell.OnPressOutside(func() {
 			s.calloutMenuBlock = 0
-		}
+			appUi.Invalidate()
+		})
 	})
 }
 
@@ -1808,7 +1899,8 @@ func boolToWeight(on bool) int {
 
 // --- 3. Slash & Handle Block Menu Overlay (with internal scroll containment) ---
 
-func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
+func (s *Session) renderBlockMenuOverlay() {
+	c := ui.Current()
 	if s.blockMenu == nil {
 		return
 	}
@@ -1817,7 +1909,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 		return
 	}
 	menu := s.blockMenu
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	margin := appUi.MenuPx(theme.Space8)
 	menuW := appUi.MenuPx(224)
 	if menu.Mode == menuSlash {
@@ -1867,60 +1959,59 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("block-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	ui.Overlay(func() {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("block-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 		if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
 			fk := s.doc.Blocks[s.focusedBlock].Kind
 			if fk == model.BlockCode || fk == model.BlockRawHTML {
 				shell.Focusable().FocusRing(false).AutoFocus()
 			}
 		}
-		svc := c.Services()
-		shell.HandleInput(func(ev ui.InputEvent) bool {
-			switch ev.Kind {
-			case ui.InputPointerMove:
-				if !menu.PointerActive || menu.ActiveIndex >= 0 {
-					menu.PointerActive = true
-					menu.ActiveIndex = -1
-					return true
-				}
-			case ui.InputScroll:
-				// 滚轮同样视为鼠标接管：不吞事件以便内部 Scroll 正常滚动，同时让悬停立即接管高亮。
-				if !menu.PointerActive || menu.ActiveIndex >= 0 {
-					menu.PointerActive = true
-					menu.ActiveIndex = -1
-					svc.Invalidate()
-				}
+		svc := appUi.ServicesFrom(c)
+		shell.OnPointerMove(func(_, _ float32) {
+			if !menu.PointerActive || menu.ActiveIndex >= 0 {
+				menu.PointerActive = true
+				menu.ActiveIndex = -1
+				appUi.Invalidate()
+			}
+		})
+		shell.OnScroll(func(_ ui.ScrollEvent) bool {
+			if !menu.PointerActive || menu.ActiveIndex >= 0 {
+				menu.PointerActive = true
+				menu.ActiveIndex = -1
+				appUi.Invalidate()
 			}
 			return false
 		})
-		down := shell.OverlayShortcut(0, ui.KeyDown)
-		right := shell.OverlayShortcut(0, ui.KeyRight)
-		up := shell.OverlayShortcut(0, ui.KeyUp)
-		left := shell.OverlayShortcut(0, ui.KeyLeft)
-		enter := shell.OverlayShortcut(0, ui.KeyEnter)
-		switch {
-		case down || right:
+		stepDown := func() {
 			s.stepSlashMenu(true)
-		case up || left:
-			s.stepSlashMenu(false)
-		case enter:
-			if s.activateSlashMenu(svc) {
-				c.Invalidate()
-				return
-			}
+			appUi.Invalidate()
 		}
+		stepUp := func() {
+			s.stepSlashMenu(false)
+			appUi.Invalidate()
+		}
+		shell.OverlayShortcut(0, ui.KeyDown, stepDown)
+		shell.OverlayShortcut(0, ui.KeyRight, stepDown)
+		shell.OverlayShortcut(0, ui.KeyUp, stepUp)
+		shell.OverlayShortcut(0, ui.KeyLeft, stepUp)
+		shell.OverlayShortcut(0, ui.KeyEnter, func() {
+			if s.activateSlashMenu(svc) {
+				appUi.Invalidate()
+			}
+		})
 		appUi.Probe(shell, "block-menu")
 		s.recordOverlayPanel("block-menu", shell)
 
 		shell.Children(func() {
-			sc := appUi.Scroll(c.Key("block-menu-scroll"), &menu.Scroll).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH))
+			sc := appUi.Scroll(ensureScrollState(&menu.Scroll)).Key("block-menu-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH)))
 			sc.Children(func() {
-				list := ui.Column(c.Key("block-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
+				list := ui.Column().Key("block-menu-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap)))
 				list.Children(func() {
 					for i, item := range entries {
+						i, item := i, item
 						if item.Separator {
-							appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
+							appUi.MenuRow(appUi.MenuItemSpec{Separator: true}, false)
 							continue
 						}
 						cmd := item.Kind
@@ -1929,7 +2020,7 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 						if menu.Mode == menuSlash {
 							shortcut, hint = "", item.Hint
 						}
-						row := appUi.MenuRow(c, appUi.MenuItemSpec{
+						row := appUi.MenuRow(appUi.MenuItemSpec{
 							ID:            fmt.Sprintf("block-menu-item-%d", i),
 							Label:         item.Label,
 							Shortcut:      shortcut,
@@ -1941,20 +2032,24 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 							OnClick: func() {
 								if !item.Disabled {
 									s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
+									appUi.Invalidate()
 								}
 							},
 						}, !menu.PointerActive && i == menu.ActiveIndex)
-						if menu.PointerActive && row.Hovered() && !item.Disabled {
-							menu.ActiveIndex = i
-						}
+						row.OnHover(func(in bool) {
+							if in && menu.PointerActive && !item.Disabled {
+								menu.ActiveIndex = i
+							}
+						})
 					}
 				})
 			})
 		})
 
-		if shell.PressedOutside() {
+		shell.OnPressOutside(func() {
 			s.blockMenu = nil
-		}
+			appUi.Invalidate()
+		})
 	})
 }
 
@@ -2025,7 +2120,7 @@ func cmdIcon(cmd blockCmdKind) icons.Icon {
 
 // --- 4. Code Block Language Picker & Table Menu & Image Sub-Popovers ---
 
-func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
+func (s *Session) renderCodeLangMenuOverlay() {
 	if s.codeLangMenuBlock == 0 {
 		return
 	}
@@ -2037,7 +2132,7 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 	b := &s.doc.Blocks[idx]
 	curCanon := codepreview.CanonicalLanguage(b.Language)
 
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	trigger, ok := s.overlayBtnBounds(fmt.Sprintf("code-lang-%d", b.ID))
 	if !ok {
 		if r, rOk := s.blockRect(b.ID); rOk && r.W > 0 {
@@ -2072,34 +2167,32 @@ func (s *Session) renderCodeLangMenuOverlay(c *ui.Context) {
 		})
 	}
 
-	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("code-lang-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl).
+	ui.Overlay(func() {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("code-lang-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl).
 			Focusable().FocusRing(false).AutoFocus()
-		cur := ui.Local(shell, localMenuCursorKey{}, func() int {
-			s.codeLangScroll = ui.ScrollState{}
-			return -1
-		})
-		appUi.NavigateMenu(c, shell, specs, cur)
+		cur := &s.codeLangCursor
+		appUi.NavigateMenu(shell, specs, cur)
 		appUi.Probe(shell, "code-lang-menu")
 		s.recordOverlayPanel("code-lang-menu", shell)
 		shell.Children(func() {
-			appUi.Scroll(c.Key("code-lang-scroll"), &s.codeLangScroll).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).
+			appUi.Scroll(s.codeLangScrollState()).Key("code-lang-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).
 				Children(func() {
-					ui.Column(c.Key("code-lang-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+					ui.Column().Key("code-lang-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap))).Children(func() {
 						for i, sp := range specs {
-							appUi.MenuRow(c, sp, i == *cur)
+							appUi.MenuRow(sp, i == *cur)
 						}
 					})
 				})
 		})
-		if shell.PressedOutside() {
+		shell.OnPressOutside(func() {
 			s.codeLangMenuBlock = 0
-		}
+			appUi.Invalidate()
+		})
 	})
 }
 
-func (s *Session) renderTableMenuOverlay(c *ui.Context) {
-	s.renderTableBorderMenuOverlay(c)
+func (s *Session) renderTableMenuOverlay() {
+	s.renderTableBorderMenuOverlay()
 }
 
 // --- 6. Right-side annotations & block-foot fallback ---
@@ -2148,7 +2241,7 @@ type annotationFrame struct {
 	pickerAnchor        ui.Element
 }
 
-func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float32) annotationFrame {
+func (s *Session) placeAnnotations(canvasLeft, canvasWidth float32) annotationFrame {
 	var frame annotationFrame
 	if s.minimal || len(s.annotations) == 0 {
 		return frame
@@ -2160,7 +2253,7 @@ func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float3
 	frame.railLeft = bodyRight + s.bandBleed() + theme.Space8
 	frame.railWidth = max(canvasLeft+canvasWidth-theme.ScrollGutter-frame.railLeft, 0)
 
-	countW, _ := c.MeasureText(0, ui.Span{Text: "1", Size: theme.FontBody, Weight: theme.WeightControl})
+	countW := ui.ShapeText("1", style.Of(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl))), 0).Width
 	for _, ann := range s.annotations {
 		if !isAnnotationVisible(ann) {
 			continue
@@ -2170,7 +2263,7 @@ func (s *Session) placeAnnotations(c *ui.Context, canvasLeft, canvasWidth float3
 			need = 0
 		}
 		for _, emoji := range ann.Reactions {
-			iconW, _ := c.MeasureText(0, ui.Span{Text: emoji, Size: theme.FontBody})
+			iconW := ui.ShapeText(emoji, style.FontSize(theme.FontBody), 0).Width
 			need = max(need, iconW+countW+2*theme.Space8+theme.Space4+2) // Include the pill's border.
 		}
 		right := frame.railWidth >= need
@@ -2201,43 +2294,46 @@ func isReactionOnlyAnnotation(ann *model.Annotation) bool {
 	return ann != nil && ann.Note == "" && ann.RewriteResult == "" && ann.Answer == "" && ann.RewritePrompt == "" && ann.AIError == "" && len(ann.Reactions) > 0
 }
 
-func (s *Session) renderReactionPill(c *ui.Context, id string, ann *model.Annotation, emoji string) {
+func (s *Session) renderReactionPill(id string, ann *model.Annotation, emoji string) {
 	active := s.activeAnnotID == ann.ID || s.hoveredAnnotID == ann.ID || s.reactionPickerAnnotID == ann.ID
 	rc := theme.Ocean().ReactionPill(active)
-	pill := ui.ButtonBase(c.Key(id)).Height(theme.IconButtonBox).PaddingX(theme.Space8).Gap(theme.Space4).Radius(theme.RadiusPill).
-		AlignItems(ui.Center).Justify(ui.Center).
-		Cursor(ui.CursorPointer).Label(emoji)
-	pillHovered := pill.Hovered()
-	pillPressed := pill.Pressed()
+	pill := ui.ButtonBase().Key(id).Style(style.Height(theme.IconButtonBox), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space4), style.Radius(theme.RadiusPill), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(emoji)
+	pillHovered := s.pointerInElement(pill)
 	pillBG := rc.BG
 	if pillHovered {
 		pillBG = rc.HoverBG
 		s.frameAnnotations.hovered = ann.ID
 	}
 	if theme.GlassShellEnabled() {
-		appUi.GlassControlSurface(pill, pillHovered, pillPressed, active)
+		appUi.GlassControlSurface(pill, pillHovered, false, active)
 	} else {
 		appUi.AnimateSurfaceColors(pill, pillBG, rc.Border, true)
+		pill.Style(style.Hover(style.Background(rc.HoverBG)))
 	}
-	appUi.TactileCard(pill, pillHovered, pillPressed, active, false)
+	appUi.TactileCard(pill, pillHovered, false, active, false)
 	pill.Children(func() {
-		ui.Text(c, emoji).FontSize(theme.FontBody)
-		ui.Text(c, "1").FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(rc.FG)
+		ui.Text(emoji).Style(style.FontSize(theme.FontBody))
+		ui.Text("1").Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(rc.FG))
 	})
 	appUi.Probe(pill, id)
-	if pill.Clicked() {
+	pill.OnClick(func() {
 		s.reactionPickerAnnotID = ""
 		s.toggleReactionByID(ann.ID, emoji)
+		appUi.Invalidate()
+	})
+	if !s.readOnly {
+		pill.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerRelease && ev.Button == 1 {
+				if s.reactionPickerAnnotID == ann.ID {
+					s.reactionPickerAnnotID = ""
+				} else {
+					s.reactionPickerAnnotID = ann.ID
+				}
+				appUi.Invalidate()
+			}
+		})
 	}
-	rightClicked := !s.readOnly && pill.RightClicked()
-	if rightClicked {
-		if s.reactionPickerAnnotID == ann.ID {
-			s.reactionPickerAnnotID = ""
-		} else {
-			s.reactionPickerAnnotID = ann.ID
-		}
-	}
-	if !s.readOnly && s.reactionPickerAnnotID == ann.ID && (!s.frameAnnotations.pickerAnchor.Valid() || rightClicked) {
+	if !s.readOnly && s.reactionPickerAnnotID == ann.ID && !s.frameAnnotations.pickerAnchor.Valid() {
 		s.frameAnnotations.pickerAnn = ann
 		s.frameAnnotations.pickerAnchor = pill
 	}
@@ -2263,11 +2359,11 @@ func (s *Session) annotationBlockInEditMode(ann *model.Annotation) bool {
 
 // renderAnnotationItem draws one annotation. An annotation keeps its size at
 // every text zoom, so the popups it opens do too.
-func (s *Session) renderAnnotationItem(c *ui.Context, ann *model.Annotation, maxW float32) {
-	appUi.WithMenuScale(1, func() { s.renderAnnotationItemBody(c, ann, maxW) })
+func (s *Session) renderAnnotationItem(ann *model.Annotation, maxW float32) {
+	appUi.WithMenuScale(1, func() { s.renderAnnotationItemBody(ann, maxW) })
 }
 
-func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation, maxW float32) {
+func (s *Session) renderAnnotationItemBody(ann *model.Annotation, maxW float32) {
 	pal := theme.Ocean()
 	mode := annotationLayoutForWidth(maxW)
 	editing := s.editingAnnotID == ann.ID && !s.readOnly
@@ -2286,16 +2382,17 @@ func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation,
 			padTop, padRight, padBottom, padLeft = theme.Space12, theme.Space12, theme.Space12, theme.Space12
 		}
 	}
-	card := ui.Column(c.Key("annotation-card-"+ann.ID)).MinWidth(0).
-		Padding(padTop, padRight, padBottom, padLeft).
-		Gap(theme.Space6).Clip().
-		Transition(appUi.GutterHandleTransition())
-	if maxW > 0 {
-		card.Width(maxW).MaxWidthPercent(100)
-	} else {
-		card.FillWidth()
+	cardAttrs := []style.Attr{
+		style.MinWidth(0), style.Padding(padTop, padRight, padBottom, padLeft),
+		style.Gap(theme.Space6), style.Overflow(style.Clip), appUi.GutterHandleTransition(),
 	}
-	cardHovered := card.Hovered()
+	if maxW > 0 {
+		cardAttrs = append(cardAttrs, style.Width(maxW), style.MaxWidth(style.Percent(100)))
+	} else {
+		cardAttrs = append(cardAttrs, style.Width(style.Fill))
+	}
+	card := ui.Column().Key("annotation-card-"+ann.ID).Style(cardAttrs...)
+	cardHovered := s.pointerInElement(card)
 	if cardHovered {
 		s.frameAnnotations.hovered = ann.ID
 	}
@@ -2303,48 +2400,52 @@ func (s *Session) renderAnnotationItemBody(c *ui.Context, ann *model.Annotation,
 	if glassShell {
 		appUi.GroupCardSurface(card)
 		if hot || editing || busy {
-			card.Border(0.5, pal.SelectedBorder)
+			card.Style(style.BorderWidth(0.5), style.BorderColor(pal.SelectedBorder))
 		}
 	} else {
 		borderCol := pal.Hairline
 		if hot || editing || busy {
 			borderCol = pal.SelectedBorder
 		}
-		appUi.AnimateSurfaceColors(card.Radius(theme.RadiusLG), pal.Menu, borderCol, true)
+		card.Style(style.Radius(theme.RadiusLG))
+		appUi.AnimateSurfaceColors(card, pal.Menu, borderCol, true)
 	}
 	appUi.Probe(card, "annotation-card-"+ann.ID)
 	card.Children(func() {
 		switch {
 		case editing:
-			s.renderAnnotationHeader(c, ann, false, false)
-			s.renderAnnotationEditor(c, ann)
+			s.renderAnnotationHeader(ann, false, false)
+			s.renderAnnotationEditor(ann)
 		case busy:
-			s.renderAnnotationBusy(c, ann, mode)
+			s.renderAnnotationBusy(ann, mode)
 		case isResult:
-			s.renderAnnotationResultBar(c, ann, activeVer, verIdx, verTotal, mode)
+			s.renderAnnotationResultBar(ann, activeVer, verIdx, verTotal, mode)
 		default:
 			if mode == annotLayoutNarrow {
-				s.renderAnnotationHeader(c, ann, false, hot && !s.readOnly)
-				s.renderAnnotationNote(c, ann)
+				s.renderAnnotationHeader(ann, false, hot && !s.readOnly)
+				s.renderAnnotationNote(ann)
 			} else {
-				s.renderAnnotationNoteBar(c, ann)
+				s.renderAnnotationNoteBar(ann)
 			}
 		}
 	})
-	if editing && card.PressedOutside() {
-		s.commitAnnotationEdit(ann.ID)
+	if editing {
+		card.OnPressOutside(func() {
+			s.commitAnnotationEdit(ann.ID)
+			appUi.Invalidate()
+		})
 	}
 }
 
 // renderAnnotationHeader draws the quote row: marker, quoted source text, hover actions.
-func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, isResult, showActions bool) {
+func (s *Session) renderAnnotationHeader(ann *model.Annotation, isResult, showActions bool) {
 	pal := theme.Ocean()
-	ui.Row(c).FillWidth().MinWidth(0).Height(theme.HeightMicro).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Row(c).Width(theme.IconInline).Shrink(0).Center().Children(func() {
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightMicro), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+		ui.Row().Style(style.Width(theme.IconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if isResult {
-				icons.Draw(c, icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
+				icons.Draw(icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
 			} else {
-				ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
+				ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.Radius(theme.RadiusPill), style.Background(pal.AnnotSendDot))
 			}
 		})
 		head := ann.QuotedText
@@ -2354,60 +2455,59 @@ func (s *Session) renderAnnotationHeader(c *ui.Context, ann *model.Annotation, i
 				head = theme.Tr("AI 回答", "AI answer")
 			}
 		}
-		ui.Text(c, head).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
-			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		ui.Text(head).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 		if !showActions {
 			return
 		}
-		delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{
+		delBtn := appUi.IconButton(icons.Trash, appUi.IconButtonOptions{
 			ID: "annotation-delete-" + ann.ID, Label: theme.Tr("删除批注", "Delete annotation"), Size: theme.HeightMicro, IconSize: theme.IconInline, Danger: true,
 		})
-		if delBtn.Clicked() {
+		delBtn.OnClick(func() {
 			s.deleteAnnotationByID(ann.ID)
-		}
+			appUi.Invalidate()
+		})
 	})
 }
 
 // renderAnnotationNoteBar draws the compact Scheme C full-width note bar (C1).
-func (s *Session) renderAnnotationNoteBar(c *ui.Context, ann *model.Annotation) {
+func (s *Session) renderAnnotationNoteBar(ann *model.Annotation) {
 	pal := theme.Ocean()
 	noteTxt := ann.Note
 	if noteTxt == "" && !s.aiDisabled {
 		noteTxt = ann.RewritePrompt
 	}
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightCompact), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+		ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.NoShrink(true), style.Radius(theme.RadiusPill), style.Background(pal.AnnotSendDot))
 		if s.readOnly {
-			ui.Text(c, noteTxt).Grow(1).Shrink(1).MinWidth(0).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+			ui.Text(noteTxt).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text))
 		} else {
-			body := ui.ButtonBase(c.Key("annotation-edit-" + ann.ID)).Grow(1).Shrink(1).MinWidth(0).
-				Cursor(ui.CursorText).Label(theme.Tr("编辑批注", "Edit annotation"))
+			body := ui.ButtonBase().Key("annotation-edit-"+ann.ID).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Cursor(style.CursorText)).Label(theme.Tr("编辑批注", "Edit annotation"))
 			body.Children(func() {
-				ui.Text(c, noteTxt).FillWidth().MinWidth(0).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+				ui.Text(noteTxt).Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text))
 			})
-			if body.Clicked() {
+			body.OnClick(func() {
 				s.beginAnnotationEdit(ann)
-			}
+				appUi.Invalidate()
+			})
 		}
 		if s.readOnly {
 			return
 		}
-		delBtn := appUi.IconButton(c, icons.Trash, appUi.IconButtonOptions{
+		delBtn := appUi.IconButton(icons.Trash, appUi.IconButtonOptions{
 			ID: "annotation-delete-" + ann.ID, Label: theme.Tr("删除批注", "Delete annotation"), Size: theme.HeightCompact, IconSize: theme.IconInline, Danger: true,
 		})
-		if delBtn.Clicked() {
+		delBtn.OnClick(func() {
 			s.deleteAnnotationByID(ann.ID)
-		}
+			appUi.Invalidate()
+		})
 		canRewrite := !s.aiDisabled && (ann.RewritePrompt != "" || (strings.TrimSpace(ann.Note) != "" && s.annotationAIResponder != nil))
 		if canRewrite {
 			sparkles := icons.Sparkles
-			apply := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+			apply := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 				ID: "annotation-accept-" + ann.ID, Label: theme.Tr("按批注改写", "Rewrite"), Leading: &sparkles,
 				Style: appUi.ButtonSecondary, Height: theme.HeightCompact,
 			})
-			if apply.Clicked() {
+			apply.OnClick(func() {
 				if ann.RewritePrompt != "" {
 					annID, prompt := ann.ID, ann.RewritePrompt
 					s.runOrDeferFlowMutation(func() {
@@ -2416,12 +2516,13 @@ func (s *Session) renderAnnotationNoteBar(c *ui.Context, ann *model.Annotation) 
 				} else {
 					s.GenerateAnnotationByID(ann.ID)
 				}
-			}
+				appUi.Invalidate()
+			})
 		}
 	})
 }
 
-func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
+func (s *Session) renderAnnotationNote(ann *model.Annotation) {
 	pal := theme.Ocean()
 	noteTxt := ann.Note
 	if noteTxt == "" && !s.aiDisabled {
@@ -2429,24 +2530,21 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 	}
 	if n := len(ann.Thread); n > 0 && !s.aiDisabled {
 		if prev := strings.Join(strings.Fields(ann.Thread[n-1].A), " "); prev != "" {
-			ui.Text(c, prev).FillWidth().MinWidth(0).SingleLine().
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
+			ui.Text(prev).Style(style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder))
 		}
 	}
 	if noteTxt != "" {
 		if s.readOnly {
-			ui.Text(c, noteTxt).FillWidth().MinWidth(0).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+			ui.Text(noteTxt).Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text))
 		} else {
-			body := ui.ButtonBase(c.Key("annotation-edit-" + ann.ID)).FillWidth().MinWidth(0).
-				Cursor(ui.CursorText).Label(theme.Tr("编辑批注", "Edit annotation"))
+			body := ui.ButtonBase().Key("annotation-edit-"+ann.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Cursor(style.CursorText)).Label(theme.Tr("编辑批注", "Edit annotation"))
 			body.Children(func() {
-				ui.Text(c, noteTxt).FillWidth().MinWidth(0).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text)
+				ui.Text(noteTxt).Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text))
 			})
-			if body.Clicked() {
+			body.OnClick(func() {
 				s.beginAnnotationEdit(ann)
-			}
+				appUi.Invalidate()
+			})
 		}
 	}
 	canRewrite := !s.aiDisabled && !s.readOnly && (ann.RewritePrompt != "" || (strings.TrimSpace(ann.Note) != "" && s.annotationAIResponder != nil))
@@ -2454,12 +2552,12 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 		return
 	}
 	sparkles := icons.Sparkles
-	ui.Row(c).FillWidth().Padding(theme.Space4, 0, 0, 0).Justify(ui.End).Children(func() {
-		apply := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+	ui.Row().Style(style.Width(style.Fill), style.Padding(theme.Space4, 0, 0, 0), style.Justify(style.End)).Children(func() {
+		apply := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 			ID: "annotation-accept-" + ann.ID, Label: theme.Tr("按批注改写", "Rewrite"), Leading: &sparkles,
 			Style: appUi.ButtonSecondary, Height: theme.HeightCompact,
 		})
-		if apply.Clicked() {
+		apply.OnClick(func() {
 			if ann.RewritePrompt != "" {
 				annID, prompt := ann.ID, ann.RewritePrompt
 				s.runOrDeferFlowMutation(func() {
@@ -2468,33 +2566,34 @@ func (s *Session) renderAnnotationNote(c *ui.Context, ann *model.Annotation) {
 			} else {
 				s.GenerateAnnotationByID(ann.ID)
 			}
-		}
+			appUi.Invalidate()
+		})
 	})
 }
 
 // renderAnnotationBusy renders the in-flight generation bar (C3) with stop control and prompt history.
-func (s *Session) renderAnnotationBusy(c *ui.Context, ann *model.Annotation, mode annotationLayoutMode) {
+func (s *Session) renderAnnotationBusy(ann *model.Annotation, mode annotationLayoutMode) {
 	pal := theme.Ocean()
 	isFollowup := len(ann.Thread) > 0
 	statusLabel := theme.Tr("思考中…", "Thinking…")
 	if isFollowup {
 		statusLabel = theme.Tr("正在按追问改写…", "Revising follow-up…")
 	}
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Row(c).Width(theme.IconInline).Shrink(0).Center().Children(func() {
-			ui.Spinner(c).FontSize(theme.IconInline).TextColor(pal.Accent)
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightCompact), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+		ui.Row().Style(style.Width(theme.IconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			ui.Spinner().Style(style.FontSize(theme.IconInline), style.TextColor(pal.Accent))
 		})
-		ui.Text(c, statusLabel).Grow(1).Shrink(1).MinWidth(0).SingleLine().
-			FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		ui.Text(statusLabel).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 		if !s.readOnly {
 			stopIc := icons.Stop
-			stopBtn := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+			stopBtn := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 				ID: "ann-stop-" + ann.ID, Label: theme.Tr("停止", "Stop"), Leading: &stopIc,
 				Style: appUi.ButtonSecondary, Height: theme.HeightCompact,
 			})
-			if stopBtn.Clicked() {
+			stopBtn.OnClick(func() {
 				s.CancelAnnotationGeneration(ann.ID)
-			}
+				appUi.Invalidate()
+			})
 		}
 	})
 	prompts := make([]string, 0, len(ann.Thread)+1)
@@ -2505,12 +2604,12 @@ func (s *Session) renderAnnotationBusy(c *ui.Context, ann *model.Annotation, mod
 		prompts = append(prompts, ann.Note)
 	}
 	if len(prompts) > 0 {
-		s.renderAnnotationPromptHistory(c, ann.ID, prompts, len(prompts)-1, false, mode)
+		s.renderAnnotationPromptHistory(ann.ID, prompts, len(prompts)-1, false, mode)
 	}
 }
 
 // renderAnnotationResultBar renders Scheme C's control bar for single-turn (C2) and multi-turn (C4) results.
-func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation, activeVer annotationVersion, verIdx, verTotal int, mode annotationLayoutMode) {
+func (s *Session) renderAnnotationResultBar(ann *model.Annotation, activeVer annotationVersion, verIdx, verTotal int, mode annotationLayoutMode) {
 	pal := theme.Ocean()
 	narrow := mode == annotLayoutNarrow
 	isAnswer := activeVer.Kind == model.AnnotationReplyAnswer
@@ -2526,86 +2625,88 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			if narrow {
 				padX = theme.Space8
 			}
-			done := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+			done := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 				ID: "ann-answer-done-" + ann.ID, Label: theme.Tr("知道了", "Got it"), Leading: &checkIc,
 				Style: appUi.ButtonSecondary, SecondaryShellBG: true, Height: theme.HeightCompact, PaddingX: padX,
 			})
-			if done.Clicked() {
+			done.OnClick(func() {
 				s.deleteAnnotationByID(ann.ID)
-			}
+				appUi.Invalidate()
+			})
 			return
 		}
-		dismiss := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+		dismiss := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 			ID: "ann-dismiss-" + ann.ID, Label: theme.Tr("忽略", "Dismiss"),
 			Style: appUi.ButtonGhost, Height: theme.HeightCompact,
 		})
-		if dismiss.Clicked() {
+		dismiss.OnClick(func() {
 			s.dismissAnnotationRewrite(ann.ID)
-		}
-		acc := appUi.ActionButtonWithOptions(c, appUi.ActionButtonOptions{
+			appUi.Invalidate()
+		})
+		acc := appUi.ActionButtonWithOptions(appUi.ActionButtonOptions{
 			ID: "ann-accept-" + ann.ID, Label: theme.Tr("替换原文", "Replace"),
 			Style: appUi.ButtonPrimary, Height: theme.HeightCompact,
 		})
-		if acc.Clicked() {
+		acc.OnClick(func() {
 			annID, text := ann.ID, activeVer.Text
 			s.runOrDeferFlowMutation(func() {
 				s.ApplyAnnotationRewrite(annID, text)
 			})
-		}
+			appUi.Invalidate()
+		})
 	}
 
 	inlinePromptInHeader := mode == annotLayoutBelow && isAnswer && verTotal == 1 && strings.TrimSpace(activeVer.Prompt) != ""
 	actionsBelow := narrow && (!isAnswer || theme.GlassShellEnabled())
 
 	// Top row: sparkles + version switcher / title / inline prompt + right-aligned actions.
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightCompact).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-		ui.Row(c).Width(theme.IconInline).Shrink(0).Center().Children(func() {
-			icons.Draw(c, icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
+	ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightCompact), style.Align(style.Center), style.Gap(theme.Space8)).Children(func() {
+		ui.Row().Style(style.Width(theme.IconInline), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			icons.Draw(icons.Sparkles, theme.IconInline, pal.DuoIconColors(pal.Accent))
 		})
 		switch {
 		case verTotal > 1:
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space2).Children(func() {
-				prevBtn := appUi.IconButton(c, icons.ChevronLeft, appUi.IconButtonOptions{
+			ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space2)).Children(func() {
+				prevBtn := appUi.IconButton(icons.ChevronLeft, appUi.IconButtonOptions{
 					ID: "ann-ver-prev-" + ann.ID, Label: theme.Tr("上一版", "Previous version"),
 					Size: theme.IconButtonBox, IconSize: theme.IconMicro, Disabled: verIdx <= 0,
 				})
-				if prevBtn.Clicked() && verIdx > 0 {
-					s.setAnnotationVersion(ann.ID, verIdx-1)
+				if verIdx > 0 {
+					prevBtn.OnClick(func() {
+						s.setAnnotationVersion(ann.ID, verIdx-1)
+						appUi.Invalidate()
+					})
 				}
-				ui.Text(c, fmt.Sprintf("%d / %d", verIdx+1, verTotal)).SingleLine().
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary)
-				nextBtn := appUi.IconButton(c, icons.ChevronRight, appUi.IconButtonOptions{
+				ui.Textf("%d / %d", verIdx+1, verTotal).Style(style.SingleLine(true), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary))
+				nextBtn := appUi.IconButton(icons.ChevronRight, appUi.IconButtonOptions{
 					ID: "ann-ver-next-" + ann.ID, Label: theme.Tr("下一版", "Next version"),
 					Size: theme.IconButtonBox, IconSize: theme.IconMicro, Disabled: verIdx >= verTotal-1,
 				})
-				if nextBtn.Clicked() && verIdx < verTotal-1 {
-					s.setAnnotationVersion(ann.ID, verIdx+1)
+				if verIdx < verTotal-1 {
+					nextBtn.OnClick(func() {
+						s.setAnnotationVersion(ann.ID, verIdx+1)
+						appUi.Invalidate()
+					})
 				}
 			})
 		case !narrow && !isAnswer:
-			ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
-			ui.Text(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			ui.Text(theme.Tr("批注", "Note")).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder))
+			ui.Text(activeVer.Prompt).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 		case inlinePromptInHeader:
-			ui.Text(c, theme.Tr("AI 回答", "AI answer")).Shrink(0).SingleLine().
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
-			ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Padding(0, 0, 0, theme.Space8).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
-				ui.Text(c, theme.Tr("批注", "Note")).Shrink(0).SingleLine().
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
-				ui.Text(c, activeVer.Prompt).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)
+			ui.Text(theme.Tr("AI 回答", "AI answer")).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
+			ui.Row().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(0, 0, 0, theme.Space8), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
+				ui.Text(theme.Tr("批注", "Note")).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder))
+				ui.Text(activeVer.Prompt).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Text))
 			})
 		default:
 			head := theme.Tr("AI 改写", "AI rewrite")
 			if isAnswer {
 				head = theme.Tr("AI 回答", "AI answer")
 			}
-			ui.Text(c, head).Grow(1).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…").
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			ui.Text(head).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 		}
 		if !actionsBelow && !s.readOnly {
-			ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space4).Children(renderActions)
+			ui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(theme.Space4)).Children(renderActions)
 		}
 	})
 
@@ -2616,7 +2717,7 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			prompts[i] = v.Prompt
 		}
 		if len(prompts) > 0 && (verTotal > 1 || strings.TrimSpace(prompts[0]) != "") {
-			s.renderAnnotationPromptHistory(c, ann.ID, prompts, verIdx, verTotal > 1, mode)
+			s.renderAnnotationPromptHistory(ann.ID, prompts, verIdx, verTotal > 1, mode)
 		}
 	}
 
@@ -2624,17 +2725,17 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 	// is focused for editing (so inline diff in the paragraph yields cleanly to the editor input).
 	padLeft := annotationContentPadLeft(mode)
 	renderBodyWrap := func(fn func()) {
-		ui.Box(c).FillWidth().MinWidth(0).Padding(theme.Space2, 0, theme.Space2, padLeft).Children(func() {
-			col := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4)
+		ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space2, 0, theme.Space2, padLeft)).Children(func() {
+			col := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space4))
 			if mode == annotLayoutBelow {
-				col.MaxWidth(theme.AnnotBelowContentMaxWidth)
+				col.Style(style.MaxWidth(theme.AnnotBelowContentMaxWidth))
 			}
 			col.Children(fn)
 		})
 	}
 	if isAnswer {
 		renderBodyWrap(func() {
-			s.annotationMarkdown(c, activeVer.Text, mode)
+			s.annotationMarkdown(activeVer.Text, mode)
 		})
 	} else if s.annotationBlockInEditMode(ann) {
 		renderBodyWrap(func() {
@@ -2645,25 +2746,23 @@ func (s *Session) renderAnnotationResultBar(c *ui.Context, ann *model.Annotation
 			case annotLayoutBelow:
 				fontSize, lineH = theme.FontEditor, theme.LineEditor
 				if q := strings.TrimSpace(ann.QuotedText); q != "" {
-					ui.Text(c, q).FillWidth().MinWidth(0).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).Strikethrough()
+					ui.Text(q).Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Placeholder), style.Strikethrough(true))
 				}
 			}
-			ui.Text(c, activeVer.Text).FillWidth().MinWidth(0).
-				FontSize(fontSize).FixedLineHeight(lineH).TextColor(pal.SelectionFG)
+			ui.Text(activeVer.Text).Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(fontSize), style.FixedLineHeight(lineH), style.TextColor(pal.SelectionFG))
 		})
 	}
 
 	// Narrow rail fallback: put rewrite actions on their own right-aligned row above follow-up.
 	if actionsBelow && !s.readOnly {
-		ui.Row(c).FillWidth().Padding(theme.Space2, 0, 0, 0).AlignItems(ui.Center).Justify(ui.End).Gap(theme.Space4).Children(renderActions)
+		ui.Row().Style(style.Width(style.Fill), style.Padding(theme.Space2, 0, 0, 0), style.Align(style.Center), style.Justify(style.End), style.Gap(theme.Space4)).Children(renderActions)
 	}
 
-	s.renderAnnotationFollowup(c, ann, verTotal > 1, mode)
+	s.renderAnnotationFollowup(ann, verTotal > 1, mode)
 }
 
 // renderAnnotationPromptHistory displays initial note + follow-up rounds, folding middle turns when > 2.
-func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompts []string, activeIdx int, selectable bool, mode annotationLayoutMode) {
+func (s *Session) renderAnnotationPromptHistory(id string, prompts []string, activeIdx int, selectable bool, mode annotationLayoutMode) {
 	pal := theme.Ocean()
 	padLeft := annotationContentPadLeft(mode)
 	expanded := s.annotThreadExpanded != nil && s.annotThreadExpanded[id]
@@ -2681,39 +2780,35 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 			txtCol = pal.Text
 		}
 		rowFn := func() {
-			ui.Text(c, label).Shrink(0).SingleLine().
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Placeholder)
-			ui.Text(c, text).Grow(1).Shrink(1).MinWidth(0).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(txtCol)
+			ui.Text(label).Style(style.NoShrink(true), style.SingleLine(true), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Placeholder))
+			ui.Text(text).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(txtCol))
 		}
 		if selectable {
-			btn := ui.ButtonBase(c.Key(fmt.Sprintf("ann-turn-%s-%d", id, turnIdx))).FillWidth().MinWidth(0).
-				Radius(theme.RadiusSM).Padding(theme.Space2, theme.Space4).AlignItems(ui.Start).Gap(theme.Space8).
-				Cursor(ui.CursorPointer).Label(label)
-			slide := theme.GlassShellEnabled() && isActive && appUi.SlidesSelection(c)
+			btn := ui.ButtonBase().Key(fmt.Sprintf("ann-turn-%s-%d", id, turnIdx)).Style(style.Width(style.Fill), style.MinWidth(0), style.Radius(theme.RadiusSM), style.Padding(theme.Space2, theme.Space4), style.Align(style.Start), style.Gap(theme.Space8), style.Cursor(style.CursorPointer)).Label(label)
+			slide := theme.GlassShellEnabled() && isActive && appUi.SlidesSelection()
 			if theme.GlassShellEnabled() {
-				// A sliding capsule, drawn as the row's first child, is the selection surface.
-				appUi.GlassListRowSurface(btn, isActive && !slide, !isActive && btn.Hovered())
-			} else if btn.Hovered() {
-				btn.Background(pal.Hover)
+				appUi.GlassListRowSurface(btn, isActive && !slide, false)
+			} else {
+				btn.Style(style.Hover(style.Background(pal.Hover)))
 			}
 			btn.Children(func() {
 				if slide {
-					appUi.SlidingSelectionPill(c, annotTurnSelectionMatch{session: s, id: id})
+					appUi.SlidingSelectionPill(annotTurnSelectionMatch{session: s, id: id})
 				}
 				rowFn()
 			})
-			if btn.Clicked() {
+			btn.OnClick(func() {
 				s.setAnnotationVersion(id, turnIdx)
-			}
+				appUi.Invalidate()
+			})
 			return
 		}
-		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Start).Gap(theme.Space8).Children(rowFn)
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Start), style.Gap(theme.Space8)).Children(rowFn)
 	}
 
-	histCol := ui.Column(c).FillWidth().MinWidth(0).Padding(0, 0, 0, padLeft).Gap(theme.Space2)
+	histCol := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 0, 0, padLeft), style.Gap(theme.Space2))
 	if mode == annotLayoutBelow {
-		histCol.MaxWidth(theme.AnnotBelowContentMaxWidth + padLeft)
+		histCol.Style(style.MaxWidth(theme.AnnotBelowContentMaxWidth + padLeft))
 	}
 	histCol.Children(func() {
 		n := len(prompts)
@@ -2722,24 +2817,19 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 				renderTurnRow(i, p)
 			}
 			if n > 2 {
-				toggle := ui.ButtonBase(c.Key("ann-thread-toggle-" + id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
-					Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).
+				toggle := ui.ButtonBase().Key("ann-thread-toggle-"+id).Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.Hover))).
 					Label(theme.Tr("收起历史", "Collapse history"))
-				if toggle.Hovered() {
-					toggle.Background(pal.Hover)
-				}
 				toggle.Children(func() {
-					icons.DrawAnimated(c, icons.ChevronUp, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), toggle.Hovered() || toggle.Pressed())
-					ui.Text(c, theme.Tr("收起历史", "Collapse history")).SingleLine().
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Placeholder)
+					icons.DrawAnimated(icons.ChevronUp, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), false)
+					ui.Text(theme.Tr("收起历史", "Collapse history")).Style(style.SingleLine(true), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.Placeholder))
 				})
-				if toggle.Clicked() {
+				toggle.OnClick(func() {
 					if s.annotThreadExpanded == nil {
 						s.annotThreadExpanded = make(map[string]bool)
 					}
 					s.annotThreadExpanded[id] = false
 					s.requestRedraw()
-				}
+				})
 			}
 			return
 		}
@@ -2753,23 +2843,18 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 		}
 		if hidden > 0 {
 			lbl := fmt.Sprintf(theme.Tr("展开其余 %d 条追问", "Show %d earlier follow-ups"), hidden)
-			toggle := ui.ButtonBase(c.Key("ann-thread-toggle-" + id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
-				Radius(theme.RadiusSM).AlignItems(ui.Center).Gap(theme.Space4).Cursor(ui.CursorPointer).Label(lbl)
-			if toggle.Hovered() {
-				toggle.Background(pal.Hover)
-			}
+			toggle := ui.ButtonBase().Key("ann-thread-toggle-"+id).Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Gap(theme.Space4), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.Hover))).Label(lbl)
 			toggle.Children(func() {
-				icons.DrawAnimated(c, icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), toggle.Hovered() || toggle.Pressed())
-				ui.Text(c, lbl).SingleLine().
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).TextColor(pal.Placeholder)
+				icons.DrawAnimated(icons.ChevronDown, theme.IconMicro, pal.DuoIconColors(pal.Placeholder), false)
+				ui.Text(lbl).Style(style.SingleLine(true), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.Placeholder))
 			})
-			if toggle.Clicked() {
+			toggle.OnClick(func() {
 				if s.annotThreadExpanded == nil {
 					s.annotThreadExpanded = make(map[string]bool)
 				}
 				s.annotThreadExpanded[id] = true
 				s.requestRedraw()
-			}
+			})
 		}
 		if showMidActive {
 			renderTurnRow(activeIdx, prompts[activeIdx])
@@ -2779,7 +2864,7 @@ func (s *Session) renderAnnotationPromptHistory(c *ui.Context, id string, prompt
 }
 
 // renderAnnotationFollowup is the rounded follow-up input bar under an AI reply: type, Enter or click arrow to send.
-func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation, hasMultipleTurns bool, mode annotationLayoutMode) {
+func (s *Session) renderAnnotationFollowup(ann *model.Annotation, hasMultipleTurns bool, mode annotationLayoutMode) {
 	if s.readOnly || s.aiDisabled || s.annotationAIResponder == nil {
 		return
 	}
@@ -2803,29 +2888,33 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 	if mode == annotLayoutBelow {
 		padTop, padLeft = theme.Space2, theme.Space20
 	}
-	ui.Box(c).FillWidth().MinWidth(0).Padding(padTop, 0, 0, padLeft).Children(func() {
-		field := ui.Row(c.Key("ann-followup-wrap-"+id)).FillWidth().MinWidth(0).MinHeight(theme.HeightControl).
-			Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space10).Gap(theme.Space6).AlignItems(ui.Center)
+	ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(padTop, 0, 0, padLeft)).Children(func() {
+		field := ui.Row().Key("ann-followup-wrap-"+id).Style(style.Width(style.Fill), style.MinWidth(0), style.MinHeight(theme.HeightControl), style.Padding(theme.Space4, theme.Space4, theme.Space4, theme.Space10), style.Gap(theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusMD))
 		if theme.GlassShellEnabled() {
-			appUi.GlassControlSurface(field, field.Hovered(), false, false).Radius(theme.RadiusMD)
+			appUi.GlassControlSurface(field, false, false, false)
 		} else {
-			field.Radius(theme.RadiusMD).Background(pal.Shell)
+			field.Style(style.Background(pal.Shell))
 		}
 		field.Children(func() {
-			in := ui.TextAreaBase(c.Key("ann-followup-"+id), draft).Grow(1).Shrink(1).MinWidth(0).Lines(1, 4).
-				Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-				Placeholder(ph).PlaceholderColor(pal.Placeholder).Label(theme.Tr("追问", "Follow up"))
-			appUi.AutoHideScrollbars(c, in)
-			appUi.InputEditMenu(in)
-			appUi.Probe(in, "ann-followup-"+id)
-			composing := in.Composing()
+			draftSig := ui.NewSignal(*draft)
+			in := ui.TextAreaBase(draftSig).Lines(1, 4).Placeholder(ph)
+			in.Key("ann-followup-"+id).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).Label(theme.Tr("追问", "Follow up"))
+			in.OnChange(func() {
+				*draft = draftSig.Peek()
+				appUi.Invalidate()
+			})
+			appUi.AutoHideScrollbars(in.Element)
+			appUi.InputEditMenu(in.Element)
+			appUi.Probe(in.Element, "ann-followup-"+id)
 			in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
-				if composing {
+				if in.Composing() {
 					return false
 				}
 				switch {
 				case k.Key == ui.KeyEscape:
 					*draft = ""
+					draftSig.Set("")
+					appUi.Invalidate()
 					return true
 				case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
 					return true
@@ -2833,6 +2922,7 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 					if s.SendAnnotationFollowup(id, k.Text()) {
 						delete(s.followupDrafts, id)
 					}
+					appUi.Invalidate()
 					return true
 				}
 				return false
@@ -2846,66 +2936,66 @@ func (s *Session) renderAnnotationFollowup(c *ui.Context, ann *model.Annotation,
 			if hasDraft {
 				sendBG = pal.Accent
 			}
-			sendBtn := ui.ButtonBase(c.Key("ann-followup-send-"+id)).Size(theme.IconButtonBox, theme.IconButtonBox).
-				Shrink(0).Center().Radius(theme.RadiusPill).Background(sendBG).
+			sendBtn := ui.ButtonBase().Key("ann-followup-send-"+id).Style(style.Width(theme.IconButtonBox), style.Height(theme.IconButtonBox), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Background(sendBG)).
 				Label(theme.Tr("发送追问", "Send follow-up"))
 			if hasDraft {
-				sendBtn.Cursor(ui.CursorPointer)
-				if sendBtn.Hovered() {
-					sendBtn.Background(pal.AccentHover)
-				}
+				sendBtn.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.AccentHover)))
 			} else {
 				sendBtn.Disabled(true)
 			}
 			sendBtn.Children(func() {
-				icons.Draw(c, icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
+				icons.Draw(icons.ArrowUp, theme.IconMicro, pal.MonoIconColors(sendFG))
 			})
 			appUi.Probe(sendBtn, "ann-followup-send-"+id)
-			if hasDraft && sendBtn.Clicked() {
-				if s.SendAnnotationFollowup(id, *draft) {
+			sendBtn.OnClick(func() {
+				if hasDraft && s.SendAnnotationFollowup(id, *draft) {
 					delete(s.followupDrafts, id)
+					appUi.Invalidate()
 				}
-			}
+			})
 		})
 	})
 }
 
 // forwardRailScroll lets the wheel over a margin card scroll the document beneath it.
-func (s *Session) forwardRailScroll(ev ui.InputEvent) bool {
-	if ev.Kind != ui.InputScroll || ev.Mods&ui.Ctrl != 0 {
+func (s *Session) forwardRailScroll(ev ui.ScrollEvent) bool {
+	if ev.Mods&ui.Ctrl != 0 {
 		return false
 	}
+	bs := s.bodyScrollState()
+	maxY := bs.MaxY()
 	if !ev.Precise {
 		// A wheel notch glides as it does over the page itself.
-		from := s.bodyScroll.Y
-		if s.bodyScroll.Scrolling() {
+		from := bs.Y()
+		if bs.Scrolling() {
 			from = s.railWheelTo
 		}
-		if next := min(max(from+ev.DY, 0), s.bodyScroll.MaxY); next != from {
+		if next := min(max(from+ev.DY, 0), maxY); next != from {
 			s.railWheelTo = next
-			s.bodyScroll.ScrollTo(s.bodyScroll.X, next, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
+			bs.ScrollTo(bs.X(), next, ui.Animation{Duration: 150 * time.Millisecond, Ease: ui.EaseOut})
 		}
 		return true
 	}
-	next := min(max(s.bodyScroll.Y+ev.DY, 0), s.bodyScroll.MaxY)
-	if next != s.bodyScroll.Y {
-		s.bodyScroll.Y = next
-		if s.bodyScroll.Scrolling() {
-			s.bodyScroll.ScrollTo(s.bodyScroll.X, next, ui.Animation{})
-		}
+	curY := bs.Y()
+	next := min(max(curY+ev.DY, 0), maxY)
+	if next != curY {
+		bs.ScrollTo(bs.X(), next)
 	}
 	return true
 }
 
 // renderAnnotationEditor edits the note in place: Enter or clicking outside saves, Shift+Enter breaks the line, Esc cancels.
-func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
+func (s *Session) renderAnnotationEditor(ann *model.Annotation) {
 	pal := theme.Ocean()
-	in := ui.TextAreaBase(c.Key("edit-ann-"+ann.ID), &s.editingAnnotText).FillWidth().MinWidth(0).Lines(1, 8).
-		Padding(0).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).CaretColor(pal.Accent).
-		Placeholder(theme.Tr("写下批注…", "Write a note…")).PlaceholderColor(pal.Placeholder).Label(theme.Tr("批注内容", "Annotation")).
-		Bind(&s.editingHandle)
-	appUi.AutoHideScrollbars(c, in)
-	appUi.InputEditMenu(in)
+	editSig := ui.NewSignal(s.editingAnnotText)
+	in := ui.TextAreaBase(editSig).Lines(1, 8).Placeholder(theme.Tr("写下批注…", "Write a note…"))
+	in.Key("edit-ann-"+ann.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.PlaceholderColor(pal.Placeholder)).Label(theme.Tr("批注内容", "Annotation"))
+	s.editingHandle = in.Element
+	appUi.AutoHideScrollbars(in.Element)
+	appUi.InputEditMenu(in.Element)
+	in.OnChange(func() {
+		s.editingAnnotText = editSig.Peek()
+	})
 	composing := in.Composing()
 	in.OnTextKey(appUi.WithHostChords(func(k ui.TextKey) bool {
 		if composing {
@@ -2914,6 +3004,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 		switch {
 		case k.Key == ui.KeyEscape:
 			s.editingAnnotID = ""
+			appUi.Invalidate()
 			return true
 		case k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift):
 			return true
@@ -2923,6 +3014,7 @@ func (s *Session) renderAnnotationEditor(c *ui.Context, ann *model.Annotation) {
 			}
 			s.editingAnnotText = k.Text()
 			s.commitAnnotationEdit(ann.ID)
+			appUi.Invalidate()
 			return true
 		}
 		return false
@@ -3016,7 +3108,7 @@ func (s *Session) estimateAnnotationRowMetrics(ann *model.Annotation, isEditing 
 	return height, stepGap
 }
 
-func (s *Session) renderAnnotationRail(c *ui.Context) {
+func (s *Session) renderAnnotationRail() {
 	frame := &s.frameAnnotations
 	if len(frame.right) == 0 {
 		s.setAnnotExtraBottom(0)
@@ -3041,7 +3133,7 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 		if idx < 0 {
 			continue
 		}
-		targetY := s.canvasTopPad() - s.bodyScroll.Y
+		targetY := s.canvasTopPad() - s.bodyScrollState().Y()
 		if r, ok := s.blockRect(anchored.blockID); ok {
 			targetY = r.Y - railTop
 			if prev := s.prevVisibleBlock(idx); prev != nil {
@@ -3075,12 +3167,16 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 	}
 	s.setAnnotExtraBottom(extra)
 
-	ui.Overlay(c, func() {
-		rail := ui.Box(c.Key("annotation-rail")).Absolute().Left(frame.railLeft).Top(railTop).
-			Width(frame.railWidth).Height(railHeight).PassThrough().Clip()
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(frame.railLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(railTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(frame.railWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(railHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		rail := ui.Box().Key("annotation-rail").Style(style.Position(style.Absolute), style.Left(frame.railLeft), style.Top(railTop), style.Width(frame.railWidth), style.Height(railHeight), style.Overflow(style.Clip)).PassThrough(true)
 		appUi.Probe(rail, "annotation-rail")
 		rail.Children(func() {
 			bottom := float32(-math.MaxFloat32)
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, row := range rows {
 				ann := row.ann
 				top := max(row.targetY, bottom+row.gap)
@@ -3092,9 +3188,8 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 					continue
 				}
 
-				slot := ui.Column(c.Key("annotation-wrap-" + ann.ID)).Absolute().Top(top).Left(0).
-					Width(frame.railWidth).AlignItems(ui.Start).Gap(theme.Space4).
-					HandleInput(s.forwardRailScroll)
+				slot := ui.Column().Key("annotation-wrap-"+ann.ID).Style(style.Position(style.Absolute), style.Top(top), style.Left(0), style.Width(frame.railWidth), style.Align(style.Start), style.Gap(theme.Space4)).
+					OnScroll(s.forwardRailScroll)
 				slot.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					if r.H > 0 {
 						if s.annotRowHeights == nil {
@@ -3102,18 +3197,18 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 						}
 						if prev, ok := s.annotRowHeights[ann.ID]; !ok || math.Abs(float64(prev-r.H)) > 1 {
 							s.annotRowHeights[ann.ID] = r.H
-							c.Invalidate()
+							appUi.Invalidate()
 						}
 					}
 				})
 				slot.Children(func() {
 					if !isReactionOnlyAnnotation(ann) {
-						s.renderAnnotationItem(c, ann, frame.railWidth)
+						s.renderAnnotationItem(ann, frame.railWidth)
 					}
 					if len(ann.Reactions) > 0 {
-						ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
 							for rIdx, em := range ann.Reactions {
-								s.renderReactionPill(c, fmt.Sprintf("reaction-pill-%s-%d", ann.ID, rIdx), ann, em)
+								s.renderReactionPill(fmt.Sprintf("reaction-pill-%s-%d", ann.ID, rIdx), ann, em)
 							}
 						})
 					}
@@ -3121,8 +3216,8 @@ func (s *Session) renderAnnotationRail(c *ui.Context) {
 			}
 		})
 		if rail.FocusWithin() && !s.frameTabChildFocused {
-			rail.Shortcut(0, ui.KeyTab)
-			rail.Shortcut(ui.Shift, ui.KeyTab)
+			rail.OnShortcut(0, ui.KeyTab, func() {})
+			rail.OnShortcut(ui.Shift, ui.KeyTab, func() {})
 		}
 	})
 }
@@ -3156,7 +3251,7 @@ func (s *Session) visibleAnnotationAnchorIndex(anchor int) int {
 	return anchor
 }
 
-func (s *Session) renderBlockAnnotationsFoot(c *ui.Context, b *model.Block) {
+func (s *Session) renderBlockAnnotationsFoot(b *model.Block) {
 	anchored := s.frameAnnotations.below[b.ID]
 	if len(anchored) == 0 {
 		return
@@ -3166,27 +3261,27 @@ func (s *Session) renderBlockAnnotationsFoot(c *ui.Context, b *model.Block) {
 		botPad = theme.Space10
 	}
 
-	strip := ui.Column(c.Key(fmt.Sprintf("annotate-foot-%d", b.ID))).FillWidth().MinWidth(0).
-		Padding(theme.Space6, 0, botPad, 0).Gap(theme.Space6).AlignItems(ui.Start)
+	strip := ui.Column().Key(fmt.Sprintf("annotate-foot-%d", b.ID)).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space6, 0, botPad, 0), style.Gap(theme.Space6), style.Align(style.Start))
 	strip.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if slices.ContainsFunc(anchored, func(ann *model.Annotation) bool { return len(ann.Reactions) > 0 }) {
-			ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
 				for _, ann := range anchored {
 					if len(ann.Reactions) > 0 {
-						s.renderReactionPill(c, fmt.Sprintf("annotation-marker-%s", ann.ID), ann, ann.Reactions[0])
+						s.renderReactionPill(fmt.Sprintf("annotation-marker-%s", ann.ID), ann, ann.Reactions[0])
 					}
 				}
 			})
 		}
 		for _, ann := range anchored {
 			if !isReactionOnlyAnnotation(ann) {
-				s.renderAnnotationItem(c, ann, 0)
+				s.renderAnnotationItem(ann, 0)
 			}
 		}
 	})
 }
 
-func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
+func (s *Session) renderAnnotationReactionPicker() {
 	if s.reactionPickerAnnotID == "" {
 		return
 	}
@@ -3199,7 +3294,7 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	anchorRect := anchor.Bounds()
 	padY := appUi.MenuPx(theme.Space4)
 	padX := appUi.MenuPx(theme.Space6)
@@ -3211,63 +3306,67 @@ func (s *Session) renderAnnotationReactionPicker(c *ui.Context) {
 		WithAlignX(appUi.AlignX{Kind: appUi.AlignPinLeft}).WithGap(gap).WithMargin(margin)
 	pl := appUi.ResolvePlacement(spec, w, h, winW, winH)
 	btnRadius := appUi.MenuPx(theme.RadiusMD)
+	hoverBG := pal.Hover
 	if glassShell {
 		btnRadius = appUi.MenuPx(theme.RadiusListG)
+		hoverBG = pal.Glass(false).MenuHoverBG
 	}
 	emojiSize := appUi.MenuPx(theme.FontTitle)
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		picker := appUi.ApplyPlacementMotion(
-			appUi.MenuSurface(ui.Row(c.Key("foot-reaction-picker-"+targetAnn.ID)).Absolute().Left(pl.X).Top(pl.Y)),
+			appUi.MenuSurface(ui.Row().Key("foot-reaction-picker-"+targetAnn.ID).Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y))),
 			pl,
-		).Padding(padY, padX).Gap(gap).AlignItems(ui.Center)
+		).Style(style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center))
 		if rows > 1 {
-			picker.Width(w).Wrap()
+			picker.Style(style.Width(w), style.Wrap(true))
 		}
 		appUi.Probe(picker, "foot-reaction-picker")
 		s.recordOverlayPanel("foot-reaction-picker", picker)
 		picker.Children(func() {
 			for eIdx, emoji := range reactionEmojis {
+				emoji := emoji
 				btnID := fmt.Sprintf("foot-pick-emoji-%s-%d", targetAnn.ID, eIdx)
 				selected := slices.Contains(targetAnn.Reactions, emoji)
-				btn := ui.ButtonBase(c.Key(btnID)).Size(btnSize, btnSize).Shrink(0).Center().Radius(btnRadius).
-					Cursor(ui.CursorPointer).Label(emoji)
-				btnHovered := btn.Hovered()
-				btnPressed := btn.Pressed()
-				btnBG, btnBD := ui.Transparent, ui.Transparent
+				btn := ui.ButtonBase().Key(btnID).Style(
+					style.Width(btnSize), style.Height(btnSize), style.NoShrink(true),
+					style.Align(style.Center), style.Justify(style.Center), style.Radius(btnRadius), style.Cursor(style.CursorPointer),
+				).Label(emoji)
+				btnBG, btnBD := style.Transparent, style.Transparent
 				if selected {
 					btnBG, btnBD = pal.Selected, pal.SelectedBorder
-				} else if btnPressed {
-					btnBG = pal.Selected
-				} else if btnHovered {
-					btnBG = pal.Hover
 				}
 				if glassShell {
 					if selected {
 						appUi.GlassListSelectedSurface(btn)
 					} else {
-						if btnHovered && !btnPressed {
-							btnBG = pal.Glass(false).MenuHoverBG
-						}
-						btn.Background(btnBG).Border(0.5, ui.Transparent)
+						btn.Style(style.Background(btnBG), style.BorderWidth(0.5), style.BorderColor(style.Transparent), style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
 					}
 				} else {
 					appUi.AnimateSurfaceColors(btn, btnBG, btnBD, selected)
+					if !selected {
+						btn.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pal.Selected)))
+					}
 				}
-				appUi.TactileButton(btn, btnHovered, btnPressed, false)
+				appUi.TactileButton(btn, false, false, false)
 				btn.Children(func() {
-					ui.Text(c, emoji).FontSize(emojiSize)
+					ui.Text(emoji).Style(style.FontSize(emojiSize))
 				})
 				appUi.Probe(btn, btnID)
-				if btn.Clicked() {
+				btn.OnClick(func() {
 					s.reactionPickerAnnotID = ""
 					s.toggleReactionByID(targetAnn.ID, emoji)
-				}
+					appUi.Invalidate()
+				})
 			}
 		})
-		if picker.PressedOutside() || picker.OverlayShortcut(0, ui.KeyEscape) {
+		picker.OnPressOutside(func() {
 			s.reactionPickerAnnotID = ""
-			c.Invalidate()
-		}
+			appUi.Invalidate()
+		})
+		picker.OverlayShortcut(0, ui.KeyEscape, func() {
+			s.reactionPickerAnnotID = ""
+			appUi.Invalidate()
+		})
 	})
 }
 

@@ -9,6 +9,7 @@ import (
 	"block/internal/icons"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -286,9 +287,29 @@ func (st *BlockState) commitOutlineLiveText(nodeID int, raw string, cb Callbacks
 	st.commitChange(cb)
 }
 
+func ensureScrollState(slot **ui.ScrollState) *ui.ScrollState {
+	if *slot == nil {
+		*slot = ui.NewScrollState()
+	}
+	return *slot
+}
+
+func (st *BlockState) outlineDraftSignal(nodeID int, text string) *ui.Signal[string] {
+	if st.outlineDrafts == nil {
+		st.outlineDrafts = make(map[int]*ui.Signal[string])
+	}
+	sig, ok := st.outlineDrafts[nodeID]
+	if !ok || sig.Peek() != text {
+		sig = ui.NewSignal(text)
+		st.outlineDrafts[nodeID] = sig
+	}
+	return sig
+}
+
 // renderOutlineView renders a Mubu-style direct-edit outliner aligned with Ocean Paper tokens
 // and Block's native list bullet, vertical guide, and todo checkbox design language.
-func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen bool, cb Callbacks) {
+func (st *BlockState) renderOutlineView(id string, fullscreen bool, cb Callbacks) {
+	c := ui.Current()
 	st.LastCanvasFocused = false
 	st.OutlineComposing = false
 	pal := theme.Ocean()
@@ -321,37 +342,38 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 		focusIDAtStart = st.OutlineFocusID
 	}
 	glassShell := theme.GlassShellEnabled()
-	scr := bui.Scroll(c.Key("mm-out-scroll-"+id), &st.OutlineScroll).Fill().Padding(padY, padX)
+	os := ensureScrollState(&st.OutlineScroll)
+	scrAttrs := []style.Attr{style.Width(style.Fill), style.Height(style.Fill), style.Padding(padY, padX)}
 	if !glassShell {
-		scr.Background(pal.Paper)
+		scrAttrs = append(scrAttrs, style.Background(pal.Paper))
 	}
+	scr := bui.Scroll(os).Key("mm-out-scroll-"+id).Style(scrAttrs...)
 	// Keep wheel/trackpad scrolling inside the outline: once it is at an end (or
 	// has nothing to scroll), swallow the rest instead of scrolling the note.
-	scr.HandleInput(func(ev ui.InputEvent) bool {
-		if ev.Kind != ui.InputScroll {
-			return false
-		}
-		os := &st.OutlineScroll
-		canMove := (ev.DY > 0 && os.Y < os.MaxY-0.5) || (ev.DY < 0 && os.Y > 0.5)
+	scr.OnScroll(func(ev ui.ScrollEvent) bool {
+		canMove := (ev.DY > 0 && os.Y() < os.MaxY()-0.5) || (ev.DY < 0 && os.Y() > 0.5)
 		return !canMove
 	})
 	scr.Children(func() {
-		outer := ui.Column(c.Key("mm-out-outer-" + id)).FillWidth().Bind(&st.OutlineHandle)
+		outerAttrs := []style.Attr{style.Width(style.Fill)}
 		if fullscreen {
-			outer.AlignItems(ui.Center)
+			outerAttrs = append(outerAttrs, style.Align(style.Center))
 		}
+		outer := ui.Column().Key("mm-out-outer-" + id).Style(outerAttrs...).Ref(&st.OutlineHandle)
 		outer.Children(func() {
-			col := ui.Column(c.Key("mm-out-col-" + id)).FillWidth().Gap(theme.Space2)
+			colGap := theme.Space2
 			if glassShell {
-				col.Gap(theme.GlassGroupGap)
+				colGap = theme.GlassGroupGap
 			}
+			colAttrs := []style.Attr{style.Width(style.Fill), style.Gap(colGap)}
 			if fullscreen {
-				col.MaxWidth(theme.EditorStandardWidth)
+				colAttrs = append(colAttrs, style.MaxWidth(theme.EditorStandardWidth))
 			}
+			col := ui.Column().Key("mm-out-col-" + id).Style(colAttrs...)
 			col.Children(func() {
 				// Zoom breadcrumb bar (only visible when zoomed into a branch).
 				if st.OutlineZoomID != 0 && activeRoot != st.Root {
-					st.renderOutlineBreadcrumb(c, id, activeRoot)
+					st.renderOutlineBreadcrumb(id, activeRoot)
 				}
 
 				st.computeOutlineRange(activeRoot)
@@ -361,49 +383,46 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 				}
 				for secIdx, section := range sections {
 					if secIdx > 0 && !glassShell {
-						ui.Box(c.Key(fmt.Sprintf("mm-out-sec-gap-%s-%d", id, section.ID))).FillWidth().Height(theme.Space16)
+						ui.Box().Key(fmt.Sprintf("mm-out-sec-gap-%s-%d", id, section.ID)).Style(style.Width(style.Fill), style.Height(theme.Space16))
 					}
 					renderSection := func() {
 						// Editable heading for the active root (root topic or zoomed branch).
-						st.renderOutlineTitle(c, id, section, fullscreen, &focusJustMoved, cb)
+						st.renderOutlineTitle(id, section, fullscreen, &focusJustMoved, cb)
 
 						// Recursive branch items (or subtle add prompt when branch has no children).
 						if len(section.Children) == 0 && !cb.ReadOnly {
-							addBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-empty-add-%s-%d", id, section.ID))).
-								FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).
-								AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
-								Cursor(ui.CursorPointer).Label(theme.Tr("添加分支", "Add item"))
-							if addBtn.Hovered() || addBtn.Pressed() {
-								addBtn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
-							}
+							hoverBG := pal.Hover.Over(pal.Paper).Alpha(0.6)
+							addBtn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-empty-add-%s-%d", id, section.ID)).
+								Style(style.Width(style.Fill), style.Height(theme.HeightChrome), style.Padding(0, theme.Space8), style.Align(style.Center), style.Gap(theme.Space6), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(hoverBG))).
+								Label(theme.Tr("添加分支", "Add item"))
 							addBtn.Children(func() {
-								icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), addBtn.Hovered())
-								ui.Text(c, theme.Tr("点击添加第一个分支，或在标题按 ↵", "Click to add first item, or press Enter in title")).
-									FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+								icons.DrawAnimated(icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
+								ui.Text(theme.Tr("点击添加第一个分支，或在标题按 ↵", "Click to add first item, or press Enter in title")).
+									Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 							})
-							if addBtn.Clicked() {
+							sec := section
+							addBtn.OnClick(func() {
 								st.pushUndo()
 								st.OutlineUndoNodeID = 0
-								created := &Node{ID: st.allocID(), Text: "", Parent: section}
-								section.Children = append(section.Children, created)
+								created := &Node{ID: st.allocID(), Text: "", Parent: sec}
+								sec.Children = append(sec.Children, created)
 								st.commitChange(cb)
 								st.focusOutlineNode(created.ID, 0)
-								c.Invalidate()
-							}
+								bui.InvalidateContext(c)
+							})
 						} else {
-							st.renderOutlineBranch(c, id, section, 0, fullscreen, &focusJustMoved, cb)
+							st.renderOutlineBranch(id, section, 0, fullscreen, &focusJustMoved, cb)
 						}
 					}
 					if glassShell {
-						card := ui.Column(c.Key(fmt.Sprintf("mm-out-section-%s-%d", id, section.ID))).FillWidth().MinWidth(0).
-							Padding(theme.Space4).Gap(theme.Space2)
+						card := ui.Column().Key(fmt.Sprintf("mm-out-section-%s-%d", id, section.ID)).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(theme.Space4), style.Gap(theme.Space2))
 						bui.GroupCardSurface(card).Children(renderSection)
 					} else {
 						renderSection()
 					}
 				}
 				if !cb.ReadOnly && activeRoot == st.Root {
-					st.renderOutlineAddTopic(c, id, cb)
+					st.renderOutlineAddTopic(id, cb)
 				}
 			})
 		})
@@ -413,11 +432,11 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	})
 
 	if glassShell && !c.Preferences().ReduceTransparency {
-		if st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassTopScrollEdge(c, "mm-outline-top-edge-"+id, pal.Paper).Height(theme.Space16).ZIndex(0)
+		if os.Y() > theme.Space2 {
+			bui.GlassTopScrollEdge("mm-outline-top-edge-"+id, pal.Paper).Style(style.Height(theme.Space16), style.ZIndex(0))
 		}
-		if st.OutlineScroll.MaxY-st.OutlineScroll.Y > theme.Space2 {
-			bui.GlassBottomScrollEdge(c, "mm-outline-bottom-edge-"+id, pal.Paper, theme.Space16)
+		if os.MaxY()-os.Y() > theme.Space2 {
+			bui.GlassBottomScrollEdge("mm-outline-bottom-edge-"+id, pal.Paper, theme.Space16)
 		}
 	}
 
@@ -432,7 +451,7 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 	if st.outlinePending != nil {
 		act := st.outlinePending
 		st.outlinePending = nil
-		st.applyOutlineAction(c, act, fullscreen, cb)
+		st.applyOutlineAction(act, fullscreen, cb)
 		if st.OutlineFocusPending {
 			st.tabFocusClaimedThisFrame = true
 		}
@@ -440,21 +459,19 @@ func (st *BlockState) renderOutlineView(c *ui.Context, id string, fullscreen boo
 }
 
 // renderOutlineAddTopic draws the quiet "new central topic" row under the last topic.
-func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbacks) {
+func (st *BlockState) renderOutlineAddTopic(id string, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
-	btn := ui.ButtonBase(c.Key("mm-out-add-topic-"+id)).
-		FillWidth().Height(theme.HeightChrome).Padding(0, theme.Space8).Margin(theme.Space12, 0, 0, 0).
-		AlignItems(ui.Center).Gap(theme.Space6).Radius(theme.RadiusSM).
-		Cursor(ui.CursorPointer).Label(theme.Tr("新建中心主题", "New central topic"))
-	if btn.Hovered() || btn.Pressed() {
-		btn.Background(pal.Hover.Over(pal.Paper).Alpha(0.6))
-	}
+	hoverBG := pal.Hover.Over(pal.Paper).Alpha(0.6)
+	btn := ui.ButtonBase().Key("mm-out-add-topic-"+id).
+		Style(style.Width(style.Fill), style.Height(theme.HeightChrome), style.Padding(0, theme.Space8), style.Margin(theme.Space12, 0, 0, 0), style.Align(style.Center), style.Gap(theme.Space6), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(hoverBG))).
+		Label(theme.Tr("新建中心主题", "New central topic"))
 	btn.Children(func() {
-		icons.DrawAnimated(c, icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), btn.Hovered())
-		ui.Text(c, theme.Tr("新建中心主题", "New central topic")).
-			FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+		icons.DrawAnimated(icons.Plus, theme.IconMicro, pal.MonoIconColors(pal.TextSecondary), false)
+		ui.Text(theme.Tr("新建中心主题", "New central topic")).
+			Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 	})
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		last := FirstTopic(st.Root)
 		if topics := Topics(st.Root); len(topics) > 0 {
 			last = topics[len(topics)-1]
@@ -466,18 +483,18 @@ func (st *BlockState) renderOutlineAddTopic(c *ui.Context, id string, cb Callbac
 		if sel := st.selectedNode(); sel != nil {
 			st.focusOutlineNode(sel.ID, utf8.RuneCountInString(sel.Text))
 		}
-		c.Invalidate()
-	}
+		bui.InvalidateContext(c)
+	})
 }
 
-func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRoot *Node) {
+func (st *BlockState) renderOutlineBreadcrumb(id string, activeRoot *Node) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	path := outlinePathTo(st.Root, activeRoot)
 	if len(path) <= 1 {
 		return
 	}
-	bar := ui.Row(c.Key("mm-out-crumb-"+id)).FillWidth().AlignItems(ui.Center).
-		Gap(theme.Space4).Margin(0, 0, theme.Space6, 0).Wrap()
+	bar := ui.Row().Key("mm-out-crumb-"+id).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(theme.Space4), style.Margin(0, 0, theme.Space6, 0), style.Wrap(true))
 	bar.Children(func() {
 		for idx, p := range path {
 			node := p
@@ -486,65 +503,88 @@ func (st *BlockState) renderOutlineBreadcrumb(c *ui.Context, id string, activeRo
 				label = theme.Tr("无标题", "Untitled")
 			}
 			if idx > 0 {
-				ui.Text(c, "›").FontSize(theme.FontMeta).TextColor(pal.TextSecondary.Alpha(0.55)).SingleLine().Shrink(0)
+				ui.Text("›").Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary.Alpha(0.55)), style.SingleLine(true), style.NoShrink(true))
 			}
 			if idx < len(path)-1 {
-				btn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-crumb-%s-%d", id, node.ID))).
-					Padding(theme.Space2, theme.Space6).Radius(theme.RadiusXS).
-					Cursor(ui.CursorPointer).Shrink(0).Label(label)
-				if btn.Hovered() || btn.Pressed() {
-					btn.Background(pal.Hover)
-				}
+				btn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-crumb-%s-%d", id, node.ID)).
+					Style(style.Padding(theme.Space2, theme.Space6), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer), style.NoShrink(true), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Hover))).
+					Label(label)
 				btn.Children(func() {
-					ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-						TextColor(pal.TextSecondary).SingleLine()
+					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 				})
-				if btn.Clicked() {
+				btn.OnClick(func() {
 					st.outlinePending = &outlineAction{kind: outlineActZoomTo, nodeID: node.ID}
-				}
+					bui.InvalidateContext(c)
+				})
 			} else {
-				ui.Text(c, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-					TextColor(pal.Text).Padding(theme.Space2, theme.Space4).SingleLine().Shrink(0)
+				ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.Padding(theme.Space2, theme.Space4), style.SingleLine(true), style.NoShrink(true))
 			}
 		}
 	})
 }
 
-func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *Node, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	rootID := activeRoot.ID
-	draft := activeRoot.Text
-	titleRow := ui.Row(c.Key(fmt.Sprintf("mm-out-title-row-%s-%d", id, rootID))).
-		FillWidth().Padding(theme.Space2, theme.Space4, theme.Space8, theme.Space4).
-		AlignItems(ui.Start).Gap(theme.Space6).Radius(theme.RadiusSM)
-	titleHovered := titleRow.Hovered()
+	draftSig := st.outlineDraftSignal(rootID, activeRoot.Text)
+	titleHovered := st.outlineHoveredID == rootID
+	titleDragOver := !cb.ReadOnly && st.outlineDragOverID == rootID
+	titleRowAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space2, theme.Space4, theme.Space8, theme.Space4), style.Align(style.Start), style.Gap(theme.Space6), style.Radius(theme.RadiusSM)}
+	if titleDragOver {
+		titleRowAttrs = append(titleRowAttrs, style.Background(pal.Accent.Alpha(0.1)))
+	}
+	titleRow := ui.Row().Key(fmt.Sprintf("mm-out-title-row-%s-%d", id, rootID)).Style(titleRowAttrs...)
+	titleRow.OnHover(func(in bool) {
+		if in && st.outlineHoveredID != rootID {
+			st.outlineHoveredID = rootID
+			bui.InvalidateContext(c)
+		} else if !in && st.outlineHoveredID == rootID {
+			st.outlineHoveredID = 0
+			bui.InvalidateContext(c)
+		}
+	})
 	if !cb.ReadOnly {
 		// Dropping a row on the title makes it the first item under it.
-		if dragged, over := ui.DragOver[outlineDragItem](titleRow); over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), activeRoot) {
-			titleRow.Background(pal.Accent.Alpha(0.1))
+		titleRow.OnDragOver(func(dragged outlineDragItem, over bool) {
+			if over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), activeRoot) {
+				if st.outlineDragOverID != rootID || st.outlineDragPos != DropInside {
+					st.outlineDragOverID = rootID
+					st.outlineDragPos = DropInside
+					bui.InvalidateContext(c)
+				}
+			} else if !over && st.outlineDragOverID == rootID {
+				st.outlineDragOverID = 0
+				st.outlineDragPos = DropNone
+				bui.InvalidateContext(c)
+			}
+		})
+		if titleDragOver {
 			titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				if r.W > 1 && r.H > 1 {
-					p.Stroke(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), theme.RadiusSM, 1)
+					p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), 1, theme.RadiusSM)
 				}
 			})
 		}
-		if dropped, ok := ui.Drop[outlineDragItem](titleRow); ok {
+		titleRow.OnDrop(func(dropped outlineDragItem, _ ui.Point) {
+			st.outlineDragOverID = 0
+			st.outlineDragPos = DropNone
 			st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: rootID, selEnd: int(DropInside)}
-		}
+			bui.InvalidateContext(c)
+		})
 	}
 
 	titleRow.Children(func() {
-		ta := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-out-title-%s-%d", id, rootID)), &draft).
-			Grow(1).Shrink(1).MinWidth(0).Lines(1, 20).Scrollbars(false).
-			Background(ui.Transparent).BorderWidth(0).Padding(0).
-			Font(theme.ResolvedEditorFont()).
-			FontSize(theme.FontHeading).FontWeight(theme.WeightTitle).
-			FixedLineHeight(theme.LineHeading).
-			TextColor(pal.Text).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
-			Placeholder(theme.Tr("输入主题…", "Untitled topic…")).PlaceholderColor(pal.Placeholder).
+		ta := ui.TextAreaBase(draftSig).
+			Lines(1, 20).
+			Placeholder(theme.Tr("输入主题…", "Untitled topic…"))
+		ta.Key(fmt.Sprintf("mm-out-title-%s-%d", id, rootID)).
+			Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Background(style.Transparent), style.BorderWidth(0), style.Padding(0), style.Font(theme.ResolvedEditorFont()), style.FontSize(theme.FontHeading), style.FontWeight(style.Weight(
+				theme.WeightTitle)), style.FixedLineHeight(theme.LineHeading), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.SelectionColor(pal.EditorSelectionBG()), style.PlaceholderColor(pal.Placeholder)).
+			Scrollbars(false).
 			Label(theme.Tr("中心主题", "Central topic"))
-		bui.InputEditMenu(ta)
-		bui.Probe(ta, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
+		bui.InputEditMenu(ta.Element)
+		bui.Probe(ta.Element, fmt.Sprintf("mm-out-title-%s-%d", id, rootID))
 		if cb.ReadOnly {
 			ta.ReadOnly(true)
 		}
@@ -569,46 +609,48 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 				st.OutlineComposing = false
 			}
 		})
+		queueAction := func(act *outlineAction) bool {
+			st.outlinePending = act
+			bui.InvalidateContext(c)
+			return true
+		}
 		ta.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 			if k.Key == ui.KeyUnknown || liveComposing {
 				return false
 			}
 			if st.captureBlockTextKey(k) {
 				st.commitOutlineLiveText(rootID, k.Text(), cb)
+				bui.InvalidateContext(c)
 				return true
 			}
 			if !st.FindOpen && cb.OnHostNavKey != nil && cb.OnHostNavKey(k.Key, k.Mods) {
 				st.commitOutlineLiveText(rootID, k.Text(), cb)
+				bui.InvalidateContext(c)
 				return true
 			}
 			live := k.Text()
 			s0, s1 := st.estimateOutlineSelection(rootID, live)
 			if isMMPrimaryMod(k.Mods) && k.Key == ui.KeyZ {
 				if !cb.ReadOnly {
-					st.outlinePending = &outlineAction{kind: outlineActUndo}
-					return true
+					return queueAction(&outlineAction{kind: outlineActUndo})
 				}
 			}
 			if isOutlineRedoKey(k.Mods, k.Key) {
 				if !cb.ReadOnly {
-					st.outlinePending = &outlineAction{kind: outlineActRedo}
-					return true
+					return queueAction(&outlineAction{kind: outlineActRedo})
 				}
 			}
 			if (isMMPrimaryShiftMod(k.Mods) && k.Key == ui.KeyPeriod) || (isMMPrimaryAltMod(k.Mods) && k.Key == ui.KeySlash) {
-				st.outlinePending = &outlineAction{kind: outlineActToggleFoldAll}
-				return true
+				return queueAction(&outlineAction{kind: outlineActToggleFoldAll})
 			}
 			if isMMPrimaryMod(k.Mods) && k.Key == ui.KeyL {
 				if !cb.ReadOnly {
-					st.outlinePending = &outlineAction{kind: outlineActEditLink, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-					return true
+					return queueAction(&outlineAction{kind: outlineActEditLink, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				}
 			}
 			if isMMPrimaryMod(k.Mods) && k.Key == ui.KeyEnter {
 				if !cb.ReadOnly && !activeRoot.IsTopic() {
-					st.outlinePending = &outlineAction{kind: outlineActToggleTask, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-					return true
+					return queueAction(&outlineAction{kind: outlineActToggleTask, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				}
 			}
 			if k.Mods == 0 && k.Key == ui.KeyEscape {
@@ -616,63 +658,55 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 					return false
 				}
 				if st.OutlineZoomID != 0 {
-					st.outlinePending = &outlineAction{kind: outlineActZoomOut}
-					return true
+					return queueAction(&outlineAction{kind: outlineActZoomOut})
 				}
 				if fullscreen {
-					st.outlinePending = &outlineAction{kind: outlineActExitFullscreen}
-					return true
+					return queueAction(&outlineAction{kind: outlineActExitFullscreen})
 				}
 			}
 			if k.Key == ui.KeyTab && (k.Mods == 0 || k.Mods == ui.Shift) {
 				if k.Mods == 0 && !cb.ReadOnly {
-					st.outlinePending = &outlineAction{kind: outlineActAddChild, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
+					return queueAction(&outlineAction{kind: outlineActAddChild, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				}
 				return true
 			}
 			if k.Mods == ui.Alt && k.Key == ui.KeyEnter {
 				if !cb.ReadOnly {
 					st.OutlineInsertNewlineID = rootID
+					bui.InvalidateContext(c)
 					return true
 				}
 			}
 			if k.Mods == 0 && k.Key == ui.KeyEnter {
 				if !cb.ReadOnly {
-					st.outlinePending = &outlineAction{kind: outlineActTitleEnter, nodeID: rootID}
-					return true
+					return queueAction(&outlineAction{kind: outlineActTitleEnter, nodeID: rootID})
 				}
 			}
 			if isMMPrimaryMod(k.Mods) && k.Key == ui.KeyV && !cb.ReadOnly &&
-				strings.Contains(strings.TrimSpace(c.Services().ReadClipboard()), "\n") {
-				st.outlinePending = &outlineAction{kind: outlineActPaste, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-				return true
+				strings.Contains(strings.TrimSpace(bui.ServicesFrom(c).ReadClipboard()), "\n") {
+				return queueAction(&outlineAction{kind: outlineActPaste, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 			}
 			if activeRoot.IsTopic() && st.Root.Virtual && !cb.ReadOnly {
 				// Several central topics: duplicate / reorder them like any other row.
 				switch {
 				case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyD:
-					st.outlinePending = &outlineAction{kind: outlineActDuplicate, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-					return true
+					return queueAction(&outlineAction{kind: outlineActDuplicate, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				case k.Mods == ui.Alt && k.Key == ui.KeyUp:
-					st.outlinePending = &outlineAction{kind: outlineActMoveUp, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-					return true
+					return queueAction(&outlineAction{kind: outlineActMoveUp, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				case k.Mods == ui.Alt && k.Key == ui.KeyDown:
-					st.outlinePending = &outlineAction{kind: outlineActMoveDown, nodeID: rootID, text: live, selStart: s0, selEnd: s1}
-					return true
+					return queueAction(&outlineAction{kind: outlineActMoveDown, nodeID: rootID, text: live, selStart: s0, selEnd: s1})
 				}
 			}
 			if k.Mods == 0 && k.Key == ui.KeyBackspace && s0 == 0 && s1 == 0 && live == "" {
 				// Empty central topic with nothing under it: Backspace removes it (others remain).
 				if !cb.ReadOnly && activeRoot.IsTopic() && len(activeRoot.Children) == 0 && isDeletable(activeRoot) {
-					st.outlinePending = &outlineAction{kind: outlineActDeleteNode, nodeID: rootID}
-					return true
+					return queueAction(&outlineAction{kind: outlineActDeleteNode, nodeID: rootID})
 				}
 			}
 			if k.Mods == 0 && k.Key == ui.KeyDown {
 				runes := []rune(live)
 				if !strings.ContainsRune(string(runes[s1:]), '\n') {
-					st.outlinePending = &outlineAction{kind: outlineActTitleDown, nodeID: rootID}
-					return true
+					return queueAction(&outlineAction{kind: outlineActTitleDown, nodeID: rootID})
 				}
 			}
 			return false
@@ -688,20 +722,20 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			st.OutlineFocusPending = false
 			*focusJustMoved = true
 			if st.OutlineCaretPending {
-				pos := clampInt(st.OutlineCaretTarget, 0, utf8.RuneCountInString(draft))
+				pos := clampInt(st.OutlineCaretTarget, 0, utf8.RuneCountInString(draftSig.Peek()))
 				ta.SetTextSelection(pos, pos)
 				st.OutlineCaretPending = false
 				st.OutlineSelNodeID = rootID
 				st.OutlineSelStart = pos
 				st.OutlineSelEnd = pos
-				st.OutlineSelRuneLen = utf8.RuneCountInString(draft)
+				st.OutlineSelRuneLen = utf8.RuneCountInString(draftSig.Peek())
 			}
 		}
 
 		taFocused := ta.Focused()
 		if !st.OutlineFocusPending && !*focusJustMoved && taFocused {
 			if st.OutlineFocusID != rootID {
-				c.Invalidate()
+				bui.InvalidateContext(c)
 			}
 			st.OutlineFocusID = rootID
 			st.SelectedID = rootID
@@ -709,11 +743,14 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 			st.OutlineSelNodeID = rootID
 			st.OutlineSelStart = s0
 			st.OutlineSelEnd = s1
-			st.OutlineSelRuneLen = utf8.RuneCountInString(draft)
+			st.OutlineSelRuneLen = utf8.RuneCountInString(draftSig.Peek())
 		}
 
-		if !cb.ReadOnly && ta.Changed() {
-			next := normalizeNodeLineEndings(draft)
+		ta.OnChange(func() {
+			if cb.ReadOnly {
+				return
+			}
+			next := normalizeNodeLineEndings(draftSig.Peek())
 			if next != activeRoot.Text {
 				if st.OutlineUndoNodeID != rootID {
 					st.pushUndo()
@@ -722,118 +759,156 @@ func (st *BlockState) renderOutlineTitle(c *ui.Context, id string, activeRoot *N
 				activeRoot.Text = next
 				st.commitChange(cb)
 			}
-		}
+		})
 
 		hasLink := strings.TrimSpace(activeRoot.Link) != ""
 		showActions := !cb.ReadOnly && (titleHovered || st.OutlineFocusID == rootID || taFocused || st.LinkNodeID == rootID)
 		if hasLink || showActions {
-			trail := ui.Row(c.Key(fmt.Sprintf("mm-out-title-trail-%s-%d", id, rootID))).
-				Height(theme.LineHeading).AlignItems(ui.Center).Gap(theme.Space4).Shrink(0)
+			trail := ui.Row().Key(fmt.Sprintf("mm-out-title-trail-%s-%d", id, rootID)).
+				Style(style.Height(theme.LineHeading), style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
 			trail.Children(func() {
 				if hasLink {
-					st.renderOutlineLinkBadge(c, fmt.Sprintf("mm-out-title-link-%s-%d", id, rootID), activeRoot, true, cb)
+					st.renderOutlineLinkBadge(fmt.Sprintf("mm-out-title-link-%s-%d", id, rootID), activeRoot, true, cb)
 				}
 				if showActions {
-					st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, activeRoot.IsTopic() && isDeletable(activeRoot), cb)
+					st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, activeRoot.IsTopic() && isDeletable(activeRoot), cb)
 				}
 			})
 		}
 	})
 }
 
-func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node, depth int, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fullscreen bool, focusJustMoved *bool, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	for _, ch := range parent.Children {
 		node := ch
 		hasKids := len(node.Children) > 0
 		focused := st.OutlineFocusID == node.ID
 
-		item := ui.Column(c.Key(fmt.Sprintf("mm-out-item-%s-%d", id, node.ID))).FillWidth()
+		item := ui.Column().Key(fmt.Sprintf("mm-out-item-%s-%d", id, node.ID)).Style(style.Width(style.Fill))
 		item.Children(func() {
-			row := ui.Row(c.Key(fmt.Sprintf("mm-out-row-%s-%d", id, node.ID))).
-				FillWidth().Padding(theme.Space2, theme.Space6, theme.Space2, 0).
-				AlignItems(ui.Start).Radius(theme.RadiusSM)
-			rowHovered := row.Hovered()
+			rowHovered := st.outlineHoveredID == node.ID
 			inRange := st.outlineRangeSet[node.ID]
 			dropPos := DropNone
-			if !cb.ReadOnly {
-				row.Drag(outlineDragItem{NodeID: node.ID})
-				if dragged, over := ui.DragOver[outlineDragItem](row); over {
-					if outlineCanDrop(st.Root.FindByID(dragged.NodeID), node) {
-						if px, py, ok := row.PointerPosition(); ok {
-							dropPos = outlineDropPos(node, px, py, row.Bounds().H)
-						}
-					}
-				}
-				if dropped, ok := ui.Drop[outlineDragItem](row); ok {
-					if px, py, okp := row.PointerPosition(); okp {
-						st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: node.ID, selEnd: int(outlineDropPos(node, px, py, row.Bounds().H))}
-					}
-				}
+			if st.outlineDragOverID == node.ID {
+				dropPos = st.outlineDragPos
 			}
-			if inRange && theme.GlassShellEnabled() {
-				g := pal.Glass(false)
-				row.Background(g.ListSelectedBG)
-				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					if r.W > 1 && r.H > 1 {
-						half := theme.GlassBorderWidth * 0.5
-						p.Stroke(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.RadiusSM, theme.GlassBorderWidth)
-					}
-				})
+			rowAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space2, theme.Space6, theme.Space2, 0), style.Align(style.Start), style.Radius(theme.RadiusSM)}
+			glassShell := theme.GlassShellEnabled()
+			if inRange && glassShell {
+				rowAttrs = append(rowAttrs, style.Background(pal.Glass(false).ListSelectedBG))
 			} else if inRange {
-				row.Background(pal.EditorSelectionBG())
+				rowAttrs = append(rowAttrs, style.Background(pal.EditorSelectionBG()))
 			} else if focused {
 				bgAlpha := float32(0.045)
 				if pal.Dark {
 					bgAlpha = 0.075
 				}
-				row.Background(pal.Accent.Alpha(bgAlpha))
+				rowAttrs = append(rowAttrs, style.Background(pal.Accent.Alpha(bgAlpha)))
 			} else if rowHovered {
-				row.Background(pal.Hover.Over(pal.Paper).Alpha(0.55))
+				rowAttrs = append(rowAttrs, style.Background(pal.Hover.Over(pal.Paper).Alpha(0.55)))
+			}
+			row := ui.Row().Key(fmt.Sprintf("mm-out-row-%s-%d", id, node.ID)).Style(rowAttrs...)
+			row.OnHover(func(in bool) {
+				if in && st.outlineHoveredID != node.ID {
+					st.outlineHoveredID = node.ID
+					bui.InvalidateContext(c)
+				} else if !in && st.outlineHoveredID == node.ID {
+					st.outlineHoveredID = 0
+					bui.InvalidateContext(c)
+				}
+			})
+			if !cb.ReadOnly {
+				row.Drag(outlineDragItem{NodeID: node.ID})
+				var lastLocalX, lastLocalY float32
+				row.OnPointerMove(func(x, y float32) {
+					lastLocalX, lastLocalY = x, y
+					if st.outlineDragOverID == node.ID {
+						b := row.Bounds()
+						np := outlineDropPos(node, x, y, b.H)
+						if np != st.outlineDragPos {
+							st.outlineDragPos = np
+							bui.InvalidateContext(c)
+						}
+					}
+				})
+				row.OnDragOver(func(dragged outlineDragItem, over bool) {
+					if over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), node) {
+						b := row.Bounds()
+						np := outlineDropPos(node, lastLocalX, lastLocalY, b.H)
+						if st.outlineDragOverID != node.ID || st.outlineDragPos != np {
+							st.outlineDragOverID = node.ID
+							st.outlineDragPos = np
+							bui.InvalidateContext(c)
+						}
+					} else if !over && st.outlineDragOverID == node.ID {
+						st.outlineDragOverID = 0
+						st.outlineDragPos = DropNone
+						bui.InvalidateContext(c)
+					}
+				})
+				row.OnDrop(func(dropped outlineDragItem, at ui.Point) {
+					st.outlineDragOverID = 0
+					st.outlineDragPos = DropNone
+					b := row.Bounds()
+					px := at.X - b.X
+					py := at.Y - b.Y
+					st.outlinePending = &outlineAction{kind: outlineActDrop, nodeID: dropped.NodeID, selStart: node.ID, selEnd: int(outlineDropPos(node, px, py, b.H))}
+					bui.InvalidateContext(c)
+				})
+			}
+			if inRange && glassShell {
+				g := pal.Glass(false)
+				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+					if r.W > 1 && r.H > 1 {
+						half := theme.GlassBorderWidth * 0.5
+						p.Border(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.GlassBorderWidth, theme.RadiusSM)
+					}
+				})
 			}
 
 			row.Children(func() {
 				// Leading gutter aligned to first text line (theme.LineTitle = 22px).
-				gutter := ui.Row(c.Key(fmt.Sprintf("mm-out-gut-%s-%d", id, node.ID))).
-					Height(theme.LineTitle).AlignItems(ui.Center).Shrink(0)
+				gutter := ui.Row().Key(fmt.Sprintf("mm-out-gut-%s-%d", id, node.ID)).
+					Style(style.Height(theme.LineTitle), style.Align(style.Center), style.NoShrink(true))
 				gutter.Children(func() {
 					// Fold chevron slot (14px).
 					if hasKids {
 						// Starts 2px right of the parent's guide line so the two never touch.
-						foldBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID))).
-							Size(outlineFoldSlotW-2, theme.LineTitle).Margin(0, 0, 0, 2).Center().Radius(theme.RadiusXS).
-							Cursor(ui.CursorPointer).Shrink(0).KeepFocus().
+						foldBtn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID)).
+							Style(style.Width(outlineFoldSlotW-2), style.Height(theme.LineTitle), style.Margin(0, 0, 0, 2), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer), style.NoShrink(true)).KeepFocus().
 							Label(theme.Tr("折叠或展开分支", "Toggle branch fold"))
-						showFold := node.Folded || rowHovered || focused || foldBtn.Hovered()
+						showFold := node.Folded || rowHovered || focused
 						if showFold {
 							iconGlyph := icons.ChevronDown
 							if node.Folded {
 								iconGlyph = icons.ChevronRight
 							}
 							fg := pal.TextSecondary.Alpha(0.75)
-							if foldBtn.Hovered() || node.Folded {
+							if node.Folded {
 								fg = pal.Text
 							}
 							foldBtn.Children(func() {
-								icons.DrawAnimated(c, iconGlyph, theme.IconMicro, pal.MonoIconColors(fg), foldBtn.Hovered())
+								icons.DrawAnimated(iconGlyph, theme.IconMicro, pal.MonoIconColors(fg), false)
 							})
 						}
-						if foldBtn.Clicked() {
+						foldBtn.OnClick(func() {
 							st.setOutlineFolded(node, !node.Folded)
-							c.Invalidate()
-						}
+							bui.InvalidateContext(c)
+						})
 					} else {
-						ui.Box(c).Size(outlineFoldSlotW, theme.LineTitle).Shrink(0)
+						ui.Box().Style(style.Width(outlineFoldSlotW), style.Height(theme.LineTitle), style.NoShrink(true))
 					}
 
 					// Bullet / Todo checkbox slot (20px), aligned with Block editor's list_marker.go.
-					markCell := ui.Row(c.Key(fmt.Sprintf("mm-out-mk-%s-%d", id, node.ID))).
-						Size(outlineMarkSlotW, theme.LineTitle).Center().Shrink(0)
+					markCell := ui.Row().Key(fmt.Sprintf("mm-out-mk-%s-%d", id, node.ID)).
+						Style(style.Width(outlineMarkSlotW), style.Height(theme.LineTitle), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true))
 					markCell.Children(func() {
 						if node.Task != nil {
-							st.renderOutlineCheckbox(c, id, node, cb)
+							st.renderOutlineCheckbox(id, node, cb)
 						} else {
-							st.renderOutlineBullet(c, id, node, depth, hasKids, focused)
+							st.renderOutlineBullet(id, node, depth, hasKids, focused)
 						}
 					})
 				})
@@ -841,7 +916,7 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 				// Direct-edit multi-line text area (Mubu flow).
 				hasLink := strings.TrimSpace(node.Link) != ""
 				linkBroken := hasLink && st.resolveLinkStatusCached(c.Now(), node.Link, cb) == LinkStatusBroken
-				draft := node.Text
+				draftSig := st.outlineDraftSignal(node.ID, node.Text)
 				txtCol := pal.Text
 				if hasLink {
 					if linkBroken {
@@ -858,18 +933,16 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					weight = theme.WeightControl
 				}
 
-				ta := ui.TextAreaBase(c.Key(fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID)), &draft).
-					Grow(1).Shrink(1).MinWidth(0).Lines(1, 200).Scrollbars(false).
-					Margin(0, 0, 0, theme.Space4).Padding(0, theme.Space2).
-					Background(ui.Transparent).BorderWidth(0).
-					Font(theme.ResolvedEditorFont()).
-					FontSize(theme.FontBody).FontWeight(weight).
-					FixedLineHeight(theme.LineTitle).
-					TextColor(txtCol).CaretColor(pal.Accent).SelectionColor(pal.EditorSelectionBG()).
-					Placeholder(theme.Tr("输入内容…", "Type something…")).PlaceholderColor(pal.Placeholder).
+				ta := ui.TextAreaBase(draftSig).
+					Lines(1, 200).
+					Placeholder(theme.Tr("输入内容…", "Type something…"))
+				ta.Key(fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID)).
+					Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Margin(0, 0, 0, theme.Space4), style.Padding(0, theme.Space2), style.Background(style.Transparent), style.BorderWidth(0), style.Font(theme.ResolvedEditorFont()), style.FontSize(theme.FontBody), style.FontWeight(style.Weight(
+						weight)), style.FixedLineHeight(theme.LineTitle), style.TextColor(txtCol), style.CaretColor(pal.Accent), style.SelectionColor(pal.EditorSelectionBG()), style.PlaceholderColor(pal.Placeholder)).
+					Scrollbars(false).
 					Label(theme.Tr("大纲节点", "Outline item"))
-				bui.InputEditMenu(ta)
-				bui.Probe(ta, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
+				bui.InputEditMenu(ta.Element)
+				bui.Probe(ta.Element, fmt.Sprintf("mm-out-ta-%s-%d", id, node.ID))
 				if cb.ReadOnly {
 					ta.ReadOnly(true)
 				}
@@ -895,22 +968,30 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						st.OutlineComposing = false
 					}
 				})
+				queueNodeAction := func(act *outlineAction) bool {
+					st.outlinePending = act
+					bui.InvalidateContext(c)
+					return true
+				}
 				ta.OnTextKey(bui.WithHostChords(func(k ui.TextKey) bool {
 					if k.Key == ui.KeyUnknown || liveComposing {
 						return false
 					}
 					if st.captureBlockTextKey(k) {
 						st.commitOutlineLiveText(nodeID, k.Text(), cb)
+						bui.InvalidateContext(c)
 						return true
 					}
 					if !st.FindOpen && cb.OnHostNavKey != nil && cb.OnHostNavKey(k.Key, k.Mods) {
 						st.commitOutlineLiveText(nodeID, k.Text(), cb)
+						bui.InvalidateContext(c)
 						return true
 					}
 					live := k.Text()
 					s0, s1 := st.estimateOutlineSelection(nodeID, live)
 					if st.outlineRangeActive() && st.OutlineRangeAnchor == nodeID {
 						if st.outlineRangeKey(k, nodeID, cb.ReadOnly) {
+							bui.InvalidateContext(c)
 							return true
 						}
 					}
@@ -918,110 +999,93 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					case k.Mods == ui.Shift && k.Key == ui.KeyUp && !strings.ContainsRune(string([]rune(live)[:s0]), '\n'),
 						k.Mods == ui.Shift && k.Key == ui.KeyDown && !strings.ContainsRune(string([]rune(live)[s1:]), '\n'):
 						// Mubu: Shift+↑↓ past the first / last text line selects whole rows.
-						st.outlinePending = &outlineAction{kind: outlineActRangeStart, nodeID: nodeID}
-						return true
+						return queueNodeAction(&outlineAction{kind: outlineActRangeStart, nodeID: nodeID})
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyV && !cb.ReadOnly:
-						if strings.Contains(strings.TrimSpace(c.Services().ReadClipboard()), "\n") {
-							st.outlinePending = &outlineAction{kind: outlineActPaste, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+						if strings.Contains(strings.TrimSpace(bui.ServicesFrom(c).ReadClipboard()), "\n") {
+							return queueNodeAction(&outlineAction{kind: outlineActPaste, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyZ:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActUndo}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActUndo})
 						}
 					case isOutlineRedoKey(k.Mods, k.Key):
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActRedo}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActRedo})
 						}
 					case (isMMPrimaryShiftMod(k.Mods) && k.Key == ui.KeyPeriod) || (isMMPrimaryAltMod(k.Mods) && k.Key == ui.KeySlash):
-						st.outlinePending = &outlineAction{kind: outlineActToggleFoldAll}
-						return true
+						return queueNodeAction(&outlineAction{kind: outlineActToggleFoldAll})
 					case (isMMPrimaryMod(k.Mods) && k.Key == ui.KeyPeriod) || (isMMPrimaryMod(k.Mods) && k.Key == ui.KeySlash):
-						st.outlinePending = &outlineAction{kind: outlineActToggleFold, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-						return true
+						return queueNodeAction(&outlineAction{kind: outlineActToggleFold, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyD:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActDuplicate, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActDuplicate, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyL:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActEditLink, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActEditLink, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case isMMPrimaryAltMod(k.Mods) && k.Key == ui.KeyT:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActToggleTaskProp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActToggleTaskProp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case isMMPrimaryMod(k.Mods) && k.Key == ui.KeyEnter:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActToggleTask, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActToggleTask, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == ui.Alt && k.Key == ui.KeyUp:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActMoveUp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActMoveUp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == ui.Alt && k.Key == ui.KeyDown:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActMoveDown, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActMoveDown, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == ui.Alt && k.Key == ui.KeyEnter:
 						if !cb.ReadOnly {
 							st.OutlineInsertNewlineID = nodeID
+							bui.InvalidateContext(c)
 							return true
 						}
 					case k.Mods == 0 && k.Key == ui.KeyEnter:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActNodeEnter, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActNodeEnter, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == ui.Shift && k.Key == ui.KeyEnter:
 						// Shift+Enter inserts a line break inside the current outline node.
 						return false
 					case k.Mods == 0 && k.Key == ui.KeyTab:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActIndent, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
+							return queueNodeAction(&outlineAction{kind: outlineActIndent, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 						return true
 					case k.Mods == ui.Shift && k.Key == ui.KeyTab:
 						if !cb.ReadOnly {
-							st.outlinePending = &outlineAction{kind: outlineActOutdent, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
+							return queueNodeAction(&outlineAction{kind: outlineActOutdent, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 						return true
 					case k.Mods == 0 && k.Key == ui.KeyBackspace:
 						if !cb.ReadOnly && s0 == 0 && s1 == 0 {
-							st.outlinePending = &outlineAction{kind: outlineActBackspaceStart, nodeID: nodeID, text: live, selStart: 0, selEnd: 0}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActBackspaceStart, nodeID: nodeID, text: live, selStart: 0, selEnd: 0})
 						}
 					case k.Mods == 0 && k.Key == ui.KeyUp:
 						runes := []rune(live)
 						if !strings.ContainsRune(string(runes[:s0]), '\n') {
-							st.outlinePending = &outlineAction{kind: outlineActArrowUp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActArrowUp, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == 0 && k.Key == ui.KeyDown:
 						runes := []rune(live)
 						if !strings.ContainsRune(string(runes[s1:]), '\n') {
-							st.outlinePending = &outlineAction{kind: outlineActArrowDown, nodeID: nodeID, text: live, selStart: s0, selEnd: s1}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActArrowDown, nodeID: nodeID, text: live, selStart: s0, selEnd: s1})
 						}
 					case k.Mods == 0 && k.Key == ui.KeyEscape:
 						if st.TutorialOpen || st.ShortcutsOpen || st.ExportMenuOpen || st.ImportResult != nil || st.LinkNodeID != 0 {
 							return false
 						}
 						if st.OutlineZoomID != 0 {
-							st.outlinePending = &outlineAction{kind: outlineActZoomOut}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActZoomOut})
 						}
 						if fullscreen {
-							st.outlinePending = &outlineAction{kind: outlineActExitFullscreen}
-							return true
+							return queueNodeAction(&outlineAction{kind: outlineActExitFullscreen})
 						}
 					}
 					return false
@@ -1037,20 +1101,20 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					st.OutlineFocusPending = false
 					*focusJustMoved = true
 					if st.OutlineCaretPending {
-						pos := clampInt(st.OutlineCaretTarget, 0, utf8.RuneCountInString(draft))
+						pos := clampInt(st.OutlineCaretTarget, 0, utf8.RuneCountInString(draftSig.Peek()))
 						ta.SetTextSelection(pos, pos)
 						st.OutlineCaretPending = false
 						st.OutlineSelNodeID = nodeID
 						st.OutlineSelStart = pos
 						st.OutlineSelEnd = pos
-						st.OutlineSelRuneLen = utf8.RuneCountInString(draft)
+						st.OutlineSelRuneLen = utf8.RuneCountInString(draftSig.Peek())
 					}
 				}
 
 				taFocused := ta.Focused()
 				if !st.OutlineFocusPending && !*focusJustMoved && taFocused {
 					if st.OutlineFocusID != nodeID {
-						c.Invalidate()
+						bui.InvalidateContext(c)
 					}
 					st.OutlineFocusID = nodeID
 					st.SelectedID = nodeID
@@ -1058,22 +1122,26 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					st.OutlineSelNodeID = nodeID
 					st.OutlineSelStart = s0
 					st.OutlineSelEnd = s1
-					st.OutlineSelRuneLen = utf8.RuneCountInString(draft)
+					st.OutlineSelRuneLen = utf8.RuneCountInString(draftSig.Peek())
 				}
 
-				if !cb.ReadOnly && ta.Changed() {
+				ta.OnChange(func() {
+					if cb.ReadOnly {
+						return
+					}
 					st.clearOutlineRange()
-					next := normalizeNodeLineEndings(draft)
+					next := normalizeNodeLineEndings(draftSig.Peek())
 					if done, stripped, matched := matchOutlineTodoPrefix(next); node.Task == nil && matched {
-						_, caret := ta.TextAnchorCaret()
+						_, caret := ta.TextSelection()
 						prefixLen := len(next) - len(stripped)
 						st.pushUndo()
 						st.OutlineUndoNodeID = 0
 						node.Task = BoolPtr(done)
 						node.Text = stripped
+						draftSig.Set(stripped)
 						st.commitChange(cb)
 						st.focusOutlineNode(nodeID, max(0, caret-prefixLen))
-						c.Invalidate()
+						bui.InvalidateContext(c)
 					} else if next != node.Text {
 						if st.OutlineUndoNodeID != nodeID {
 							st.pushUndo()
@@ -1082,33 +1150,32 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 						node.Text = next
 						st.commitChange(cb)
 					}
-				}
+				})
 
 				// Drop indicator: a line above / below, or an indented line for "as child".
 				if dropPos != DropNone {
-					ind := ui.Box(c.Key(fmt.Sprintf("mm-out-drop-%s-%d", id, node.ID))).
-						Absolute().Right(0).Height(2).Radius(theme.RadiusPill).Background(pal.Accent).ZIndex(2)
 					left := outlineFoldSlotW + outlineMarkSlotW*0.5
+					indAttrs := []style.Attr{style.Position(style.Absolute), style.Right(0), style.Height(2), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.ZIndex(2)}
 					switch dropPos {
 					case DropBefore:
-						ind.Top(-2)
+						indAttrs = append(indAttrs, style.Top(-2))
 					case DropInside:
-						ind.Bottom(-2)
+						indAttrs = append(indAttrs, style.Bottom(-2))
 						left += outlineIndentStep
 					default:
-						ind.Bottom(-2)
+						indAttrs = append(indAttrs, style.Bottom(-2))
 					}
-					ind.Left(left)
+					indAttrs = append(indAttrs, style.Left(left))
+					ui.Box().Key(fmt.Sprintf("mm-out-drop-%s-%d", id, node.ID)).Style(indAttrs...)
 				}
 
 				// Link jump button stays in-flow; hover/focus quick actions float over the right edge
 				// so the TextArea width never shrinks and re-wraps on hover/focus transitions.
 				if hasLink {
-					linkTrail := ui.Row(c.Key(fmt.Sprintf("mm-out-trail-%s-%d", id, node.ID))).
-						Height(theme.LineTitle).AlignItems(ui.Center).
-						Margin(0, 0, 0, theme.Space4).Shrink(0)
+					linkTrail := ui.Row().Key(fmt.Sprintf("mm-out-trail-%s-%d", id, node.ID)).
+						Style(style.Height(theme.LineTitle), style.Align(style.Center), style.Margin(0, 0, 0, theme.Space4), style.NoShrink(true))
 					linkTrail.Children(func() {
-						st.renderOutlineLinkBadge(c, fmt.Sprintf("mm-out-link-%s-%d", id, node.ID), node, false, cb)
+						st.renderOutlineLinkBadge(fmt.Sprintf("mm-out-link-%s-%d", id, node.ID), node, false, cb)
 					})
 				}
 				showActions := !cb.ReadOnly && (rowHovered || focused || taFocused || st.LinkNodeID == node.ID)
@@ -1117,57 +1184,51 @@ func (st *BlockState) renderOutlineBranch(c *ui.Context, id string, parent *Node
 					if hasLink {
 						rightOffset += theme.HeightMicro + theme.Space4
 					}
-					actOverlay := ui.Row(c.Key(fmt.Sprintf("mm-out-act-wrap-%s-%d", id, node.ID))).
-						Absolute().Top(theme.Space2).Right(rightOffset).
-						Height(theme.LineTitle).AlignItems(ui.Center).Gap(theme.Space2).
-						PaddingX(theme.Space2).Radius(theme.RadiusSM).
-						Background(pal.Paper.Alpha(0.92)).ZIndex(3)
+					actOverlay := ui.Row().Key(fmt.Sprintf("mm-out-act-wrap-%s-%d", id, node.ID)).
+						Style(style.Position(style.Absolute), style.Top(theme.Space2), style.Right(rightOffset), style.Height(theme.LineTitle), style.Align(style.Center), style.Gap(theme.Space2), style.Padding(0, theme.Space2, 0, theme.Space2), style.Radius(theme.RadiusSM), style.Background(pal.Paper.Alpha(0.92)), style.ZIndex(3))
 					actOverlay.Children(func() {
-						st.renderOutlineNodeQuickActions(c, fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
+						st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
 					})
 				}
 			})
 
 			// Children with vertical Block-style ListGuide aligned to the parent bullet center.
 			if hasKids && !node.Folded {
-				chWrap := ui.Column(c.Key(fmt.Sprintf("mm-out-ch-%s-%d", id, node.ID))).
-					FillWidth().Padding(0, 0, 0, outlineIndentStep).Gap(theme.Space2)
+				chWrap := ui.Column().Key(fmt.Sprintf("mm-out-ch-%s-%d", id, node.ID)).
+					Style(style.Width(style.Fill), style.Padding(0, 0, 0, outlineIndentStep), style.Gap(theme.Space2))
 				chWrap.Children(func() {
 					// Plain guide line: decoration only, folding lives on the chevron.
-					guide := ui.Box(c.Key(fmt.Sprintf("mm-out-guide-%s-%d", id, node.ID))).
-						Absolute().Top(0).Bottom(theme.Space4).Left(outlineGuideX - 0.5).Width(1).IgnoreInput(true)
+					guide := ui.Box().Key(fmt.Sprintf("mm-out-guide-%s-%d", id, node.ID)).
+						Style(style.Position(style.Absolute), style.Top(0), style.Bottom(theme.Space4), style.Left(outlineGuideX-0.5), style.Width(1)).IgnoreInput(true)
 					guide.Draw(func(p *ui.Painter, r ui.Rect) {
 						cx := float32(math.Round(float64(r.X + r.W*0.5)))
 						p.Line(cx, r.Y, cx, r.Y+r.H, 1, pal.ListGuide)
 					})
-					st.renderOutlineBranch(c, id, node, depth+1, fullscreen, focusJustMoved, cb)
+					st.renderOutlineBranch(id, node, depth+1, fullscreen, focusJustMoved, cb)
 				})
 			}
 		})
 	}
 }
 
-func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, depth int, hasKids, focused bool) {
+func (st *BlockState) renderOutlineBullet(id string, node *Node, depth int, hasKids, focused bool) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	foldedHalo := hasKids && node.Folded
-	btn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-bul-%s-%d", id, node.ID))).
-		Size(18, 18).Center().Radius(theme.RadiusPill).
-		Cursor(ui.CursorPointer).KeepFocus().
-		Label(theme.Tr("聚焦此分支", "Zoom into branch"))
-	hov := btn.Hovered()
+	btnAttrs := []style.Attr{style.Width(18), style.Height(18), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Cursor(style.CursorPointer)}
 	if foldedHalo {
 		alpha := float32(0.16)
 		if pal.Dark {
 			alpha = 0.24
 		}
-		btn.Background(pal.Accent.Alpha(alpha))
-		if hov {
-			btn.Border(1, pal.Accent)
-		}
-	} else if hov {
-		btn.Background(pal.Hover)
+		btnAttrs = append(btnAttrs, style.Background(pal.Accent.Alpha(alpha)), style.Hover(style.BorderWidth(1), style.BorderColor(pal.Accent)))
+	} else {
+		btnAttrs = append(btnAttrs, style.Hover(style.Background(pal.Hover)))
 	}
-	bui.Tooltip(c, btn, theme.Tr("点击聚焦此分支", "Zoom into branch"))
+	btn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-bul-%s-%d", id, node.ID)).
+		Style(btnAttrs...).KeepFocus().
+		Label(theme.Tr("聚焦此分支", "Zoom into branch"))
+	bui.Tooltip(btn, theme.Tr("点击聚焦此分支", "Zoom into branch"))
 
 	// Mirror Block editor's 3-tier list bullet hierarchy (internal/editor/list_marker.go).
 	dotSz := float32(5)
@@ -1175,64 +1236,56 @@ func (st *BlockState) renderOutlineBullet(c *ui.Context, id string, node *Node, 
 		dotSz = 6
 	}
 	btn.Children(func() {
-		dot := ui.Box(c).Size(dotSz, dotSz).Radius(theme.RadiusPill)
 		color := pal.ListBullet
 		if depth == 0 || focused || foldedHalo {
 			color = pal.Accent
 		}
 		if depth >= 2 && !foldedHalo {
-			dot.Border(1.25, color)
+			ui.Box().Style(style.Width(dotSz), style.Height(dotSz), style.Radius(theme.RadiusPill), style.BorderWidth(1.25), style.BorderColor(color))
 		} else {
-			dot.Background(color)
+			ui.Box().Style(style.Width(dotSz), style.Height(dotSz), style.Radius(theme.RadiusPill), style.Background(color))
 		}
 	})
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		st.outlinePending = &outlineAction{kind: outlineActZoomTo, nodeID: node.ID}
-	}
+		bui.InvalidateContext(c)
+	})
 }
 
 // renderOutlineCheckbox mirrors Block editor's native Ocean Paper todo checkbox
 // (16x16, RadiusSM, TodoBG/TodoRing + tactile spring Accent check glyph).
-func (st *BlockState) renderOutlineCheckbox(c *ui.Context, id string, node *Node, cb Callbacks) {
+func (st *BlockState) renderOutlineCheckbox(id string, node *Node, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	checked := node.Task != nil && *node.Task
-	cbBtn := ui.ButtonBase(c.Key(fmt.Sprintf("mm-out-cb-%s-%d", id, node.ID))).
-		Size(16, 16).Center().Radius(theme.RadiusSM).
-		Cursor(ui.CursorPointer).Disabled(cb.ReadOnly).KeepFocus().
-		Label(theme.Tr("待办复选框", "Todo checkbox"))
-	hov := cbBtn.Hovered() && !cb.ReadOnly
-	prs := cbBtn.Pressed() && !cb.ReadOnly
 	bg := pal.TodoBG
 	bd := pal.TodoRing
-	if checked || hov {
+	if checked {
 		bd = pal.TodoRingHover
 	}
-	if checked && hov {
-		bg = pal.Selected
-	}
-	bui.AnimateSurfaceColors(cbBtn, bg, bd, true)
-	bui.TactileButton(cbBtn, hov, prs, cb.ReadOnly)
-	targetChk := float32(0)
+	hoverAttrs := []style.Attr{style.BorderColor(pal.TodoRingHover)}
 	if checked {
-		targetChk = 1
+		hoverAttrs = append(hoverAttrs, style.Background(pal.Selected))
 	}
-	chkP := cbBtn.AnimateTo("olTodoChk", targetChk, bui.SpringTactile)
+	cbBtn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-cb-%s-%d", id, node.ID)).
+		Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.Hover(hoverAttrs...)).
+		Disabled(cb.ReadOnly).KeepFocus().
+		Label(theme.Tr("待办复选框", "Todo checkbox"))
+	bui.AnimateSurfaceColors(cbBtn, bg, bd, true)
+	bui.TactileButton(cbBtn, false, false, cb.ReadOnly)
 	cbBtn.Children(func() {
-		if chkP > 0.01 {
-			chkScale := 0.55 + 0.45*chkP
-			chkAlpha := min(max(chkP, 0), 1)
-			mark := ui.Box(c).Center().Opacity(chkAlpha)
-			if float32(math.Abs(float64(chkScale-1))) > 0.001 {
-				mark.Scale(chkScale, chkScale)
-			}
-			mark.Children(func() {
-				icons.DrawAnimated(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent), hov || prs || checked)
+		if checked {
+			ui.Box().Style(style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				icons.DrawAnimated(icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Accent), true)
 			})
 		}
 	})
-	if cbBtn.Clicked() && !cb.ReadOnly {
-		st.opFlipTaskDone(node, cb)
-	}
+	cbBtn.OnClick(func() {
+		if !cb.ReadOnly {
+			st.opFlipTaskDone(node, cb)
+			bui.InvalidateContext(c)
+		}
+	})
 }
 
 func outlineLinkBadgeLabel(target string, status LinkStatus) string {
@@ -1258,7 +1311,8 @@ func outlineLinkBadgeLabel(target string, status LinkStatus) string {
 	return s
 }
 
-func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *Node, showLabel bool, cb Callbacks) {
+func (st *BlockState) renderOutlineLinkBadge(key string, node *Node, showLabel bool, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	target := strings.TrimSpace(node.Link)
 	status := st.resolveLinkStatusCached(c.Now(), target, cb)
@@ -1273,13 +1327,48 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 		glyph = icons.LinkOpen
 	}
 
-	btn := ui.ButtonBase(c.Key(key)).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(tip)
-	if showLabel {
-		btn.Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-			Gap(theme.Space4).MaxWidth(220).Shrink(0)
-	} else {
-		btn.Size(theme.HeightMicro, theme.HeightMicro).Center().Radius(theme.RadiusXS).Shrink(0)
+	var fg, bg, bd, hovBG, hovBD, prsBG, prsBD style.Color
+	hasBorder := false
+	switch status {
+	case LinkStatusBroken:
+		fg = pal.Warning
+		bg = pal.WarningSurface
+		bd = pal.Warning.Alpha(0.45)
+		hovBG = pal.Warning.Alpha(0.20)
+		hovBD = pal.Warning
+		prsBG = pal.Warning.Alpha(0.26)
+		prsBD = pal.Warning
+		hasBorder = true
+	default:
+		fg = pal.Accent
+		if showLabel {
+			bg = pal.Accent.Alpha(0.10)
+			bd = pal.Accent.Alpha(0.32)
+			hovBG = pal.SelectionBG
+			hovBD = pal.Accent.Alpha(0.65)
+			prsBG = pal.SelectionBG
+			prsBD = pal.Accent
+			hasBorder = true
+		} else {
+			bg = style.Transparent
+			bd = style.Transparent
+			hovBG = pal.Hover
+			prsBG = pal.Selected
+		}
 	}
+
+	btnAttrs := []style.Attr{style.Align(style.Center), style.Cursor(style.CursorPointer)}
+	if showLabel {
+		btnAttrs = append(btnAttrs, style.Height(theme.HeightMicro), style.Padding(0, theme.Space8), style.Radius(theme.RadiusPill), style.Gap(theme.Space4), style.MaxWidth(220), style.Shrink(0))
+	} else {
+		btnAttrs = append(btnAttrs, style.Width(theme.HeightMicro), style.Height(theme.HeightMicro), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Shrink(0))
+	}
+	if hasBorder {
+		btnAttrs = append(btnAttrs, style.Hover(style.Background(hovBG), style.BorderColor(hovBD)), style.Pressed(style.Background(prsBG), style.BorderColor(prsBD)))
+	} else {
+		btnAttrs = append(btnAttrs, style.Hover(style.Background(hovBG)), style.Pressed(style.Background(prsBG)))
+	}
+	btn := ui.ButtonBase().Key(key).Style(btnAttrs...).Label(tip)
 	if status == LinkStatusBroken {
 		rows := []bui.TooltipRow{
 			{
@@ -1291,72 +1380,31 @@ func (st *BlockState) renderOutlineLinkBadge(c *ui.Context, key string, node *No
 		if target != "" {
 			rows = append(rows, bui.TooltipRow{Detail: target})
 		}
-		bui.RichTooltip(c, btn, bui.TooltipSpec{Rows: rows})
+		bui.RichTooltip(btn, bui.TooltipSpec{Rows: rows})
 	} else {
-		bui.Tooltip(c, btn, tip)
-	}
-
-	hov := btn.Hovered()
-	prs := btn.Pressed()
-	var fg, bg, bd ui.Color
-	hasBorder := false
-	switch status {
-	case LinkStatusBroken:
-		fg = pal.Warning
-		bg = pal.WarningSurface
-		bd = pal.Warning.Alpha(0.45)
-		if prs {
-			bg = pal.Warning.Alpha(0.26)
-			bd = pal.Warning
-		} else if hov {
-			bg = pal.Warning.Alpha(0.20)
-			bd = pal.Warning
-		}
-		hasBorder = true
-	default:
-		fg = pal.Accent
-		if showLabel {
-			bg = pal.Accent.Alpha(0.10)
-			bd = pal.Accent.Alpha(0.32)
-			if prs {
-				bg = pal.SelectionBG
-				bd = pal.Accent
-			} else if hov {
-				bg = pal.SelectionBG
-				bd = pal.Accent.Alpha(0.65)
-			}
-			hasBorder = true
-		} else {
-			bg = ui.Transparent
-			bd = ui.Transparent
-			if prs {
-				bg = pal.Selected
-			} else if hov {
-				bg = pal.Hover
-			}
-		}
+		bui.Tooltip(btn, tip)
 	}
 
 	bui.AnimateSurfaceColors(btn, bg, bd, hasBorder)
-	bui.TactileButton(btn, hov, prs, false)
+	bui.TactileButton(btn, false, false, false)
 	btn.Children(func() {
-		icons.DrawAnimated(c, glyph, theme.IconMicro, pal.DuoIconColors(fg), hov || prs)
+		icons.DrawAnimated(glyph, theme.IconMicro, pal.DuoIconColors(fg), false)
 		if showLabel {
-			ui.Text(c, outlineLinkBadgeLabel(target, status)).
-				FontSize(theme.FontMeta).FontWeight(theme.WeightControl).
-				TextColor(fg).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Text(outlineLinkBadgeLabel(target, status)).
+				Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 		}
 	})
 	bui.Probe(btn, key)
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		st.openNodeLink(c.Now(), node, cb)
-		c.Invalidate()
-	}
+		bui.InvalidateContext(c)
+	})
 }
 
-func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix string, node *Node, allowDelete bool, cb Callbacks) {
+func (st *BlockState) renderOutlineNodeQuickActions(keyPrefix string, node *Node, allowDelete bool, cb Callbacks) {
+	c := ui.Current()
 	pal := theme.Ocean()
-	addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
+	bui.IconButton(icons.Plus, bui.IconButtonOptions{
 		ID:       keyPrefix + "-add",
 		Label:    theme.Tr("添加子节点", "Add child"),
 		Tooltip:  theme.Tr("添加子节点", "Add child"),
@@ -1364,10 +1412,10 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 		Size:     theme.HeightMicro,
 		IconSize: theme.IconMicro,
 		Radius:   theme.RadiusXS,
-	})
-	if addBtn.Clicked() {
+	}).OnClick(func() {
 		st.outlinePending = &outlineAction{kind: outlineActAddChild, nodeID: node.ID}
-	}
+		bui.InvalidateContext(c)
+	})
 
 	hasLink := strings.TrimSpace(node.Link) != ""
 	linkBroken := hasLink && st.resolveLinkStatusCached(c.Now(), node.Link, cb) == LinkStatusBroken
@@ -1394,18 +1442,17 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 	} else if hasLink {
 		linkOpts.RestColor = pal.Accent
 	}
-	linkEditBtn := bui.IconButton(c, linkGlyph, linkOpts)
-	if linkEditBtn.Clicked() {
+	bui.IconButton(linkGlyph, linkOpts).OnClick(func() {
 		if linkBroken {
 			st.beginLinkEditBroken(node)
 		} else {
 			st.beginLinkEdit(node)
 		}
-		c.Invalidate()
-	}
+		bui.InvalidateContext(c)
+	})
 
 	if allowDelete {
-		delBtn := bui.IconButton(c, icons.Trash, bui.IconButtonOptions{
+		bui.IconButton(icons.Trash, bui.IconButtonOptions{
 			ID:       keyPrefix + "-del",
 			Label:    theme.Tr("删除分支", "Delete branch"),
 			Tooltip:  theme.Tr("删除分支", "Delete branch"),
@@ -1414,10 +1461,10 @@ func (st *BlockState) renderOutlineNodeQuickActions(c *ui.Context, keyPrefix str
 			IconSize: theme.IconMicro,
 			Radius:   theme.RadiusXS,
 			Danger:   true,
-		})
-		if delBtn.Clicked() {
+		}).OnClick(func() {
 			st.outlinePending = &outlineAction{kind: outlineActDeleteNode, nodeID: node.ID}
-		}
+			bui.InvalidateContext(c)
+		})
 	}
 }
 
@@ -1434,7 +1481,8 @@ func matchOutlineTodoPrefix(s string) (done bool, rest string, ok bool) {
 	}
 }
 
-func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, fullscreen bool, cb Callbacks) {
+func (st *BlockState) applyOutlineAction(act *outlineAction, fullscreen bool, cb Callbacks) {
+	c := ui.Current()
 	if act == nil || st.Root == nil {
 		return
 	}
@@ -1442,7 +1490,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 	if activeRoot == nil {
 		return
 	}
-	if st.applyOutlineExtAction(c, act, activeRoot, cb) {
+	if st.applyOutlineExtAction(act, activeRoot, cb) {
 		return
 	}
 
@@ -1450,16 +1498,17 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 	case outlineActUndo:
 		st.OutlineUndoNodeID = 0
 		st.opUndo(cb)
-		c.Invalidate()
+		// TODO(mygo 1.0): c.Invalidate is gone: change a signal, and what reads it updates (from a goroutine, in c.Post)
+		bui.InvalidateContext(c)
 		return
 	case outlineActRedo:
 		st.OutlineUndoNodeID = 0
 		st.opRedo(cb)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	case outlineActToggleFoldAll:
 		st.outlineToggleFoldAll()
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	case outlineActZoomTo:
 		if target := st.Root.FindByID(act.nodeID); target != nil {
@@ -1469,7 +1518,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			}
 			target.Folded = false
 			st.focusOutlineNode(target.ID, utf8.RuneCountInString(target.Text))
-			c.Invalidate()
+			bui.InvalidateContext(c)
 		}
 		return
 	case outlineActZoomOut:
@@ -1484,12 +1533,12 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		} else {
 			st.OutlineZoomID = 0
 		}
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	case outlineActExitFullscreen:
 		if fullscreen {
 			st.ExitFullscreen(cb)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 		}
 		return
 	case outlineActTitleEnter:
@@ -1508,14 +1557,14 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			first := section.Children[0]
 			st.focusOutlineNode(first.ID, 0)
 		}
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	case outlineActTitleDown:
 		section := st.outlineSection(activeRoot, act.nodeID)
 		if len(section.Children) > 0 {
 			first := section.Children[0]
 			st.focusOutlineNode(first.ID, 0)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 		}
 		return
 	case outlineActAddChild:
@@ -1533,7 +1582,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		target.Children = append(target.Children, created)
 		st.commitChange(cb)
 		st.focusOutlineNode(created.ID, 0)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	case outlineActEditLink:
 		if cb.ReadOnly {
@@ -1550,7 +1599,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			st.commitChange(cb)
 		}
 		st.beginLinkEdit(target)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 		return
 	}
 
@@ -1581,7 +1630,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.SelectedID = cp.ID
 		st.commitChange(cb)
 		st.focusOutlineNode(cp.ID, utf8.RuneCountInString(cp.Text))
-		c.Invalidate()
+		bui.InvalidateContext(c)
 	case outlineActToggleTaskProp:
 		if cb.ReadOnly {
 			return
@@ -1590,7 +1639,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.OutlineUndoNodeID = 0
 		st.opToggleTask(node, cb)
 		st.focusOutlineNode(node.ID, act.selStart)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 	case outlineActDeleteNode:
 		if cb.ReadOnly || !isDeletable(node) {
 			return
@@ -1629,12 +1678,12 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 				st.focusOutlineNode(nextFocus.ID, utf8.RuneCountInString(nextFocus.Text))
 			}
 		}
-		c.Invalidate()
+		bui.InvalidateContext(c)
 	case outlineActToggleFold:
 		if len(node.Children) > 0 {
 			node.Folded = !node.Folded
 			st.focusOutlineNode(node.ID, act.selStart)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 		}
 
 	case outlineActToggleTask:
@@ -1645,7 +1694,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		st.OutlineUndoNodeID = 0
 		st.opToggleTaskDoneOrCreate(node, cb)
 		st.focusOutlineNode(node.ID, act.selStart)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 
 	case outlineActNodeEnter:
 		if cb.ReadOnly || node.IsTopic() {
@@ -1672,7 +1721,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			node.Parent.Children[idx] = blank
 			st.commitChange(cb)
 			st.focusOutlineNode(node.ID, 0)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 			return
 		}
 
@@ -1695,7 +1744,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		}
 		st.commitChange(cb)
 		st.focusOutlineNode(created.ID, 0)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 
 	case outlineActIndent:
 		if cb.ReadOnly || node.IsTopic() {
@@ -1715,7 +1764,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		prevSib.Children = append(prevSib.Children, node)
 		st.commitChange(cb)
 		st.focusOutlineNode(node.ID, act.selStart)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 
 	case outlineActOutdent:
 		if cb.ReadOnly || node.IsTopic() || node.Parent == activeRoot || node.Parent.IsTopic() {
@@ -1738,7 +1787,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		grand.Children[parIdx+1] = node
 		st.commitChange(cb)
 		st.focusOutlineNode(node.ID, act.selStart)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 
 	case outlineActBackspaceStart:
 		if cb.ReadOnly || node.IsTopic() {
@@ -1752,7 +1801,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			node.Task = nil
 			st.commitChange(cb)
 			st.focusOutlineNode(node.ID, 0)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 			return
 		}
 		if len(node.Children) > 0 {
@@ -1783,7 +1832,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			} else {
 				st.focusOutlineSection(activeRoot)
 			}
-			c.Invalidate()
+			bui.InvalidateContext(c)
 			return
 		}
 		if flatIdx > 0 {
@@ -1795,7 +1844,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 			node.Parent.Children = append(node.Parent.Children[:idx], node.Parent.Children[idx+1:]...)
 			st.commitChange(cb)
 			st.focusOutlineNode(prev.ID, joinCaret)
-			c.Invalidate()
+			bui.InvalidateContext(c)
 		}
 
 	case outlineActMoveUp, outlineActMoveDown:
@@ -1817,7 +1866,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 		ch[idx], ch[target] = ch[target], ch[idx]
 		st.commitChange(cb)
 		st.focusOutlineNode(node.ID, act.selStart)
-		c.Invalidate()
+		bui.InvalidateContext(c)
 
 	case outlineActArrowUp:
 		flat := outlineVisibleNodes(activeRoot)
@@ -1829,7 +1878,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 				} else {
 					st.focusOutlineSection(activeRoot)
 				}
-				c.Invalidate()
+				bui.InvalidateContext(c)
 				return
 			}
 		}
@@ -1841,7 +1890,7 @@ func (st *BlockState) applyOutlineAction(c *ui.Context, act *outlineAction, full
 				next := flat[i+1]
 				caret := min(act.selStart, utf8.RuneCountInString(next.Text))
 				st.focusOutlineNode(next.ID, caret)
-				c.Invalidate()
+				bui.InvalidateContext(c)
 				return
 			}
 		}

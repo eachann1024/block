@@ -77,13 +77,14 @@ type blockMenuItem struct {
 	Disabled bool
 }
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 type blockMenuState struct {
 	BlockIdx      int
 	Mode          blockMenuMode
 	Filter        string
 	ActiveIndex   int
 	PointerActive bool
-	Scroll        ui.ScrollState
+	Scroll        *ui.ScrollState
 	TriggerRect   ui.Rect
 }
 
@@ -119,6 +120,8 @@ type undoSnapshot struct {
 	ToolbarPop        string
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // Session holds all document, selection, overlay, and collaboration state for an editor instance.
 type Session struct {
 	notePath    string
@@ -136,6 +139,14 @@ type Session struct {
 
 	focusedBlock         int
 	hoveredBlock         int
+	hoveredBlockRow      int
+	blankMarginHovered   bool
+	tailMarginHovered    bool
+	bottomPadHovered     bool
+	hoveredImgFrame      model.BlockID
+	hoveredImgPic        model.BlockID
+	hoveredInlineImg     string
+	imgResizeStartX      float32
 	selAnchor            Position
 	selHead              Position
 	focusPending         bool
@@ -152,7 +163,7 @@ type Session struct {
 	navCarryX float32
 	navCarry  bool
 
-	blockHandles         map[model.BlockID]ui.Handle
+	blockHandles         map[model.BlockID]ui.Element
 	richInputs           map[model.BlockID]*appUi.RichInputState
 	tableInputs          map[tableCellKey]*appUi.RichInputState
 	canvasLayoutOrigin   ui.Point
@@ -215,11 +226,13 @@ type Session struct {
 	// Selection floating toolbar & format popovers
 	toolbarPop          string // "", "more", "palette", "link", "reactions", "comment"
 	toolbarMoreIndex    int
+	paletteCursor       int
+	codeLangCursor      int
 	linkDraft           string
-	linkInputHandle     ui.Handle
+	linkInputHandle     ui.Element
 	linkFocusPending    bool
 	commentDraft        string
-	commentHandle       ui.Handle
+	commentHandle       ui.Element
 	commentFocusPending bool
 	commentBtnPressed   bool
 
@@ -244,7 +257,7 @@ type Session struct {
 	findMatchesRev   uint64
 	findMatchesQuery string
 	findCurrent      int
-	findInputHandle  ui.Handle
+	findInputHandle  ui.Element
 	findFocusPending bool
 	// findBarHidden 用在只读预览里：照常标出命中，但不画查找栏。
 	findBarHidden bool
@@ -252,12 +265,12 @@ type Session struct {
 	// Replace row of the find bar
 	findReplace             string
 	findReplaceOpen         bool
-	findReplaceHandle       ui.Handle
+	findReplaceHandle       ui.Element
 	findReplaceFocusPending bool
 
 	// Outline rail (Scheme B: right-side vertical-centered dual-threshold rail)
-	outlineMode            outlineOverlayMode
-	outlineViewMode        model.OutlineViewMode
+	outlineMode     outlineOverlayMode
+	outlineViewMode model.OutlineViewMode
 	// externalFocus is true while an outer pane (such as the sidebar file tree
 	// or its inline rename input) owns keyboard focus and must not have editor
 	// window-level shortcuts steal or mutate document state.
@@ -265,10 +278,10 @@ type Session struct {
 	outlineHoverBlockID    model.BlockID
 	outlineCardBlockID     model.BlockID
 	outlineLeaveAt         time.Time
-	outlineListScroll      ui.ScrollState
+	outlineListScroll      *ui.ScrollState
 	outlineFilter          string
-	outlineInputHandle     ui.Handle
-	outlinePanelHandle     ui.Handle
+	outlineInputHandle     ui.Element
+	outlinePanelHandle     ui.Element
 	outlineFocusPending    bool
 	outlineSelectedBlockID model.BlockID
 	outlineLastFilterQuery string
@@ -332,7 +345,7 @@ type Session struct {
 	editingAnnotID        string
 	editingAnnotText      string
 	editingFocusPending   bool
-	editingHandle         ui.Handle
+	editingHandle         ui.Element
 	nextAnnotSeq          int
 	annotFlashID          string
 	annotFlashAt          time.Time
@@ -347,7 +360,7 @@ type Session struct {
 
 	// Code block UI
 	codeLangMenuBlock model.BlockID
-	codeLangScroll    ui.ScrollState
+	codeLangScroll    *ui.ScrollState
 	codeCopiedBlock   model.BlockID
 	codeCopiedUntil   time.Time
 
@@ -371,7 +384,7 @@ type Session struct {
 	imagePopKind           string // "", "more", "alt", "size", "crop"
 	imageAltDraft          string
 	lightbox               appUi.LightboxState
-	imageAltHandle         ui.Handle
+	imageAltHandle         ui.Element
 	imageMu                sync.Mutex
 	imageCache             map[string]ui.ImageSource
 	imageOrder             []string
@@ -409,10 +422,12 @@ type Session struct {
 	tableMenuBlock    model.BlockID
 	tableMenuKind     string // "", "row", "col", "table", "cell"
 	tableMenuIndex    int
+	tableMenuCursor   int
 	tableExtend       *tableExtendState
 	tableResizeBlock  model.BlockID
 	tableResizeCol    int
 	tableResizeStartW float32
+	tableResizeStartX float32
 	tableResizeCurW   float32
 	tableDragBlock    model.BlockID
 	tableDragKind     string // "", "col", "row"
@@ -441,13 +456,13 @@ type Session struct {
 	dragDropTo      int
 
 	// Layout & Scroll
-	bodyScroll           ui.ScrollState
+	bodyScroll           *ui.ScrollState
 	viewportWidth        float32
 	viewportHeight       float32
 	editorRect           ui.Rect
 	scrollRect           ui.Rect
-	rootHandle           ui.Handle
-	detachedFocus        ui.Handle
+	rootHandle           ui.Element
+	detachedFocus        ui.Element
 	frameRoot            ui.Element
 	frameTabChildFocused bool
 	toolbarRect          ui.Rect
@@ -497,7 +512,7 @@ type Session struct {
 	inlineTitleDraft        string
 	inlineTitleEditing      bool
 	inlineTitleErr          string
-	inlineTitleHandle       ui.Handle
+	inlineTitleHandle       ui.Element
 	inlineTitleFocusPending bool
 	inlineTitleSelectAll    bool
 	inlineTitleFocusAtX     bool
@@ -514,6 +529,13 @@ type Session struct {
 	inlineTitleMouseIgnored bool
 	inlineTitleWasFocused   bool
 	inlineTitleFocusEntered bool
+	inlineTitleHovered      bool
+
+	// 1.0 pointer & drag tracking
+	lastPointerWin           ui.Point
+	lastPointerInside        bool
+	tableExtendSuppressClick bool
+	dragSuppressClick        bool
 }
 
 // ContextMenuExtra describes an extra item appended to the editor canvas context menu.
@@ -526,6 +548,8 @@ type ContextMenuExtra struct {
 // NewSession constructs a Session for a note path and document.
 func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host model.WorkspaceHost) *Session {
 	d := normalizeDoc(doc)
+	// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+	// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 	s := &Session{
 		notePath:           notePath,
 		inlineTitleDraft:   inlineTitleDisplayName(notePath),
@@ -534,6 +558,7 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		host:               host,
 		focusedBlock:       defaultFocusedBlock(d),
 		hoveredBlock:       -1,
+		hoveredBlockRow:    -1,
 		dragOverIdx:        -1,
 		dragTargetIdx:      -1,
 		dragSlot:           -1,
@@ -541,7 +566,10 @@ func NewSession(notePath string, doc *model.Doc, codec model.MarkdownCodec, host
 		dragDropFrom:       -1,
 		dragDropTo:         -1,
 		mouseOriginBlock:   -1,
-		blockHandles:       make(map[model.BlockID]ui.Handle),
+		blockHandles:       make(map[model.BlockID]ui.Element),
+		outlineListScroll:  ui.NewScrollState(),
+		codeLangScroll:     ui.NewScrollState(),
+		bodyScroll:         ui.NewScrollState(),
 		richInputs:         make(map[model.BlockID]*appUi.RichInputState),
 		tableInputs:        make(map[tableCellKey]*appUi.RichInputState),
 		blockDocRects:      make(map[model.BlockID]ui.Rect),
@@ -898,6 +926,7 @@ func (s *Session) FocusBlock(idx int) {
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
 	s.navCarry = false
+	s.scheduleRebuild()
 }
 
 func isEmptyDoc(doc *model.Doc) bool {
@@ -935,6 +964,7 @@ func (s *Session) ClearFocus() {
 	s.tableActiveBlock = 0
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
+	s.scheduleRebuild()
 }
 
 func (s *Session) FirstLineDeleteArmed() bool {
@@ -1080,16 +1110,44 @@ func (s *Session) LastFormatColors() *model.LastFormatColors {
 	return &cp
 }
 
-func (s *Session) blockHandle(id model.BlockID) *ui.Handle {
+func (s *Session) bodyScrollState() *ui.ScrollState {
+	if s.bodyScroll == nil {
+		s.bodyScroll = ui.NewScrollState()
+	}
+	return s.bodyScroll
+}
+
+func (s *Session) outlineScrollState() *ui.ScrollState {
+	if s.outlineListScroll == nil {
+		s.outlineListScroll = ui.NewScrollState()
+	}
+	return s.outlineListScroll
+}
+
+func (s *Session) codeLangScrollState() *ui.ScrollState {
+	if s.codeLangScroll == nil {
+		s.codeLangScroll = ui.NewScrollState()
+	}
+	return s.codeLangScroll
+}
+
+func ensureScrollState(st **ui.ScrollState) *ui.ScrollState {
+	if *st == nil {
+		*st = ui.NewScrollState()
+	}
+	return *st
+}
+
+func (s *Session) blockHandle(id model.BlockID) *ui.Element {
 	h, ok := s.blockHandles[id]
 	if !ok {
-		h = ui.Handle{}
+		h = ui.Element{}
 		s.blockHandles[id] = h
 	}
 	return &h
 }
 
-func (s *Session) setBlockHandle(id model.BlockID, h ui.Handle) {
+func (s *Session) setBlockHandle(id model.BlockID, h ui.Element) {
 	s.blockHandles[id] = h
 }
 
@@ -1459,6 +1517,7 @@ func (s *Session) markDirty() {
 		}
 		s.doc.CleanRaw = ""
 	}
+	s.scheduleRebuild()
 }
 
 func (s *Session) orderedSelection() (Position, Position) {
@@ -1538,6 +1597,7 @@ func (s *Session) SelectRange(startBlock, startOff, endBlock, endOff int) {
 	s.caretHidden = false
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
+	s.scheduleRebuild()
 }
 
 func (s *Session) hasAnyOverlayOpen() bool {
@@ -1744,6 +1804,7 @@ func (s *Session) notifyFocusBlock(idx int) {
 	s.caretHidden = false
 	s.detachedCompose = ""
 	s.codeUndoCmd = ""
+	s.scheduleRebuild()
 }
 
 func trimSpaces(s string) string {

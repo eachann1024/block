@@ -9,6 +9,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,16 +18,16 @@ import (
 type metaScene struct {
 	present    bool
 	x, y, w, h float32
-	leftLay    *ui.TextLayout
-	rightLay   *ui.TextLayout
-	mastLay    *ui.TextLayout
-	leftCol    ui.Color
-	rightCol   ui.Color
-	mastCol    ui.Color
+	leftLay    *shapedTextLayout
+	rightLay   *shapedTextLayout
+	mastLay    *shapedTextLayout
+	leftCol    mygostyle.Color
+	rightCol   mygostyle.Color
+	mastCol    mygostyle.Color
 	moon       bool
 	earBoxes   bool
 	rule       MetaRule
-	ruleCol    ui.Color
+	ruleCol    mygostyle.Color
 	ruleY      float32
 }
 
@@ -37,16 +38,16 @@ type titleScene struct {
 	h            float32
 	bottomY      float32
 	fontSize     float32
-	layout       *ui.TextLayout
-	color        ui.Color
+	layout       *shapedTextLayout
+	color        mygostyle.Color
 	mark         TitleMark
 	topRule      bool
-	topTick      ui.Color
+	topTick      mygostyle.Color
 	moon         bool
 	ruleWidth    float32
 	ruleThick    float32
-	ruleCol      ui.Color
-	star         ui.Color
+	ruleCol      mygostyle.Color
+	star         mygostyle.Color
 	facts        []factCell
 	factsY       float32
 	factsH       float32
@@ -54,7 +55,7 @@ type titleScene struct {
 
 // factCell is one label-over-value column of the title's Facts row.
 type factCell struct {
-	label, value *ui.TextLayout
+	label, value *shapedTextLayout
 }
 
 type noTitleBarScene struct {
@@ -62,8 +63,8 @@ type noTitleBarScene struct {
 	kind     NoTitleBarKind
 	x, y, w  float32
 	h        float32
-	color    ui.Color
-	color2   ui.Color
+	color    mygostyle.Color
+	color2   mygostyle.Color
 	centered bool
 }
 
@@ -71,20 +72,20 @@ type footerScene struct {
 	present    bool
 	x, y, w, h float32
 	textY      float32
-	leftLay    *ui.TextLayout
-	centerLay  *ui.TextLayout
-	rightLay   *ui.TextLayout
-	color      ui.Color
-	rightColor ui.Color
+	leftLay    *shapedTextLayout
+	centerLay  *shapedTextLayout
+	rightLay   *shapedTextLayout
+	color      mygostyle.Color
+	rightColor mygostyle.Color
 	rule       FooterRule
-	ruleCol    ui.Color
-	swatches   []ui.Color
+	ruleCol    mygostyle.Color
+	swatches   []mygostyle.Color
 }
 
 type ornamentScene struct {
 	spec      Ornament
-	textLay   *ui.TextLayout
-	text2Lay  *ui.TextLayout
+	textLay   *shapedTextLayout
+	text2Lay  *shapedTextLayout
 	relocated bool
 }
 
@@ -93,36 +94,36 @@ type paintedBlock struct {
 	x, y, w, h float32
 	textX      float32
 	textY      float32
-	layout     *ui.TextLayout
-	textColor  ui.Color
-	bgColor    ui.Color
-	borderCol  ui.Color
-	accentCol  ui.Color
-	glowCol    ui.Color
+	layout     *shapedTextLayout
+	textColor  mygostyle.Color
+	bgColor    mygostyle.Color
+	borderCol  mygostyle.Color
+	accentCol  mygostyle.Color
+	glowCol    mygostyle.Color
 	borderW    float32
 	dashed     bool
 
-	labelLay  *ui.TextLayout
-	label2Lay *ui.TextLayout
+	labelLay  *shapedTextLayout
+	label2Lay *shapedTextLayout
 	labelX    float32
 	labelY    float32
-	labelCol  ui.Color
-	labelBG   ui.Color
+	labelCol  mygostyle.Color
+	labelBG   mygostyle.Color
 
-	markerLay  *ui.TextLayout
-	markerCol  ui.Color
+	markerLay  *shapedTextLayout
+	markerCol  mygostyle.Color
 	bulletKind BulletKind
 	bulletSize float32
 	todoKind   TodoKind
-	todoBorder ui.Color
-	todoCheck  ui.Color
+	todoBorder mygostyle.Color
+	todoCheck  mygostyle.Color
 	checked    bool
 
 	headPrefix  HeadPrefix
 	headRule    bool
-	headRuleCol ui.Color
+	headRuleCol mygostyle.Color
 	headWavy    bool
-	subDot      ui.Color
+	subDot      mygostyle.Color
 
 	quoteKind   QuoteKind
 	quoteAngle  float32
@@ -139,19 +140,19 @@ type paintedBlock struct {
 	// Shared by the callout, image and sub-heading looks.
 	radius     float32
 	angle      float32
-	shadowCol  ui.Color
-	ruleCol    ui.Color
-	tapeCol    ui.Color
+	shadowCol  mygostyle.Color
+	ruleCol    mygostyle.Color
+	tapeCol    mygostyle.Color
 	barW       float32
 	frame      ui.Rect
 	frameKind  ImageFrame
 	subMark    SubMark
 	numShape   NumberShape
-	numFill    ui.Color
-	numStroke  ui.Color
+	numFill    mygostyle.Color
+	numStroke  mygostyle.Color
 	numD       float32
 	todoFill   bool
-	topRuleCol ui.Color
+	topRuleCol mygostyle.Color
 	topRuleW   float32
 	imgRadius  float32
 	imgOffset  float32
@@ -181,8 +182,8 @@ type paintedTable struct {
 	style     TableStyle
 	padX      float32
 	padY      float32
-	ruleCol   ui.Color
-	strongCol ui.Color
+	ruleCol   mygostyle.Color
+	strongCol mygostyle.Color
 }
 
 type paintedTableRow struct {
@@ -192,10 +193,10 @@ type paintedTableRow struct {
 
 type paintedTableCell struct {
 	x, w      float32
-	layout    *ui.TextLayout
+	layout    *shapedTextLayout
 	header    bool
-	textColor ui.Color
-	bgColor   ui.Color
+	textColor mygostyle.Color
+	bgColor   mygostyle.Color
 }
 
 type paintedImage struct {
@@ -215,7 +216,7 @@ type exportScene struct {
 	showTitle    bool
 	bodyBottom   float32
 	cardRect     ui.Rect
-	cardLabelLay *ui.TextLayout
+	cardLabelLay *shapedTextLayout
 	sections     []ui.Rect
 	ornaments    []ornamentScene
 	meta         metaScene
@@ -235,7 +236,7 @@ type spanStyleOpts struct {
 	weight      int
 	italic      bool
 	track       float32
-	defaultFG   ui.Color
+	defaultFG   mygostyle.Color
 	isCodeBlock bool
 	strikeAll   bool
 	noGlow      bool
@@ -243,148 +244,218 @@ type spanStyleOpts struct {
 
 func toUISpansWith(spans []model.Span, pal PaperThemeSpec, legacy bool, o spanStyleOpts) []ui.Span {
 	if len(spans) == 0 {
-		return []ui.Span{{Text: " ", Font: o.family, Size: o.size}}
+		return []ui.Span{{Text: " ", Style: mygostyle.Of(mygostyle.Font(o.family), mygostyle.FontSize(o.size))}}
 	}
 	inl := pal.Style.Inline
 	linkFG := pal.LinkFG()
 	out := make([]ui.Span, 0, len(spans))
 	for _, sp := range spans {
-		us := ui.Span{
-			Text:          sp.Text,
-			Font:          o.family,
-			Size:          o.size,
-			Weight:        o.weight,
-			Italic:        o.italic || sp.Marks&model.MarkItalic != 0,
-			Underline:     sp.Marks&model.MarkUnderline != 0,
-			Strikethrough: o.strikeAll || sp.Marks&model.MarkStrike != 0,
-			LetterSpacing: o.track * o.size,
+		fontFam := o.family
+		fontSz := o.size
+		weight := o.weight
+		italic := o.italic || sp.Marks&model.MarkItalic != 0
+		underline := sp.Marks&model.MarkUnderline != 0
+		wavyUnderline := false
+		dottedUnderline := false
+		strike := o.strikeAll || sp.Marks&model.MarkStrike != 0
+		letterSp := o.track * o.size
+		noLetterSp := false
+		var decoCol mygostyle.Color
+		var decoThick float32
+		var underOff float32
+		var fgCol mygostyle.Color
+		var bgCol mygostyle.Color
+		var radius float32
+		var padX, padY float32
+		var baseShift float32
+		hasGlow := false
+		var glowCol mygostyle.Color
+
+		if !legacy && strike && inl.StrikeColor.A > 0 {
+			decoCol = inl.StrikeColor
 		}
-		if !legacy && us.Strikethrough && inl.StrikeColor.A > 0 {
-			us.DecorationColor = inl.StrikeColor
-		}
-		if !legacy && us.Underline && inl.UnderColor.A > 0 {
-			us.DecorationColor = inl.UnderColor
+		if !legacy && underline && inl.UnderColor.A > 0 {
+			decoCol = inl.UnderColor
 			if inl.UnderThick > 0 {
-				us.DecorationThickness = inl.UnderThick
+				decoThick = inl.UnderThick
 			}
-			us.UnderlineOffset = 3
+			underOff = 3
 		}
 		if o.defaultFG.A > 0 {
-			us.Color = o.defaultFG
+			fgCol = o.defaultFG
 		}
 		if !legacy && pal.Style.TextGlow.A > 0 && !o.noGlow {
-			us.Shadow = ui.NewTextShadow(0, 0, 6, pal.Style.TextGlow)
+			hasGlow = true
+			glowCol = pal.Style.TextGlow
 		}
 		if sp.Marks&model.MarkBold != 0 {
 			bw := 700
 			if !legacy && inl.BoldWeight > 0 {
 				bw = inl.BoldWeight
 			}
-			if bw > us.Weight {
-				us.Weight = bw
+			if bw > weight {
+				weight = bw
 			}
 			if !legacy && inl.BoldColor.A > 0 {
-				us.Color = inl.BoldColor
+				fgCol = inl.BoldColor
 			}
 			if !legacy && inl.BoldFamily != "" {
-				us.Font = inl.BoldFamily
+				fontFam = inl.BoldFamily
 			}
 		}
 		if sp.Marks&model.MarkSuperscript != 0 {
-			us.Size = maxFloat32(o.size*0.72, 9)
-			us.BaselineShift = o.size * 0.34
+			fontSz = maxFloat32(o.size*0.72, 9)
+			baseShift = o.size * 0.34
 		} else if sp.Marks&model.MarkSubscript != 0 {
-			us.Size = maxFloat32(o.size*0.72, 9)
-			us.BaselineShift = -o.size * 0.18
+			fontSz = maxFloat32(o.size*0.72, 9)
+			baseShift = -o.size * 0.18
 		}
 		if sp.Marks&model.MarkCode != 0 || sp.Marks&model.MarkMath != 0 || o.isCodeBlock {
-			us.Font = fontMono
-			us.NoLetterSpacing = true
+			fontFam = fontMono
+			noLetterSp = true
 			if sp.Marks&model.MarkMath != 0 {
-				us.Italic = true
+				italic = true
 			}
 			if !o.isCodeBlock {
-				us.Size = o.size * 0.9
+				fontSz = o.size * 0.9
 				cbg := pal.CodeBG
 				if !legacy && inl.CodeBG.A > 0 {
 					cbg = inl.CodeBG
 				}
-				us.Background = cbg
-				us.Radius = 4
+				bgCol = cbg
+				radius = 4
 				if !legacy && inl.CodeRadius != 0 {
-					us.Radius = maxFloat32(inl.CodeRadius, 0.01)
+					radius = maxFloat32(inl.CodeRadius, 0.01)
 				}
-				us.PaddingX = 4
-				us.PaddingY = 1
+				padX = 4
+				padY = 1
 				if !legacy && inl.CodeFG.A > 0 {
-					us.Color = inl.CodeFG
+					fgCol = inl.CodeFG
 					if cbg.A > 160 && colorLuma(inl.CodeFG) < 0.35 {
-						us.Shadow = ui.TextShadow{}
+						hasGlow = false
 					}
 				}
 			}
 		}
 		if sp.Link != "" {
-			us.Color = linkFG
+			fgCol = linkFG
 			if !legacy {
-				us.DecorationColor = orC(inl.LinkDeco, linkFG)
+				decoCol = orC(inl.LinkDeco, linkFG)
 				if inl.LinkThick > 0 {
-					us.DecorationThickness = inl.LinkThick
+					decoThick = inl.LinkThick
 				}
 				if inl.LinkOffset != 0 {
-					us.UnderlineOffset = inl.LinkOffset
+					underOff = inl.LinkOffset
 				}
 				switch {
 				case inl.LinkWavy:
-					us.WavyUnderline = true
+					wavyUnderline = true
 				case inl.LinkDotted:
-					us.DottedUnderline = true
+					dottedUnderline = true
 				default:
-					us.Underline = true
+					underline = true
 				}
 				if inl.LinkMono {
-					us.Font = fontMono
-					us.Size = o.size * 0.9
-					us.NoLetterSpacing = true
+					fontFam = fontMono
+					fontSz = o.size * 0.9
+					noLetterSp = true
 				}
 			} else {
-				us.Underline = true
+				underline = true
 			}
 		}
 		if !legacy && isDefaultHighlightSpan(sp) && inl.Highlight != nil {
 			hl := inl.Highlight
 			if hl.BG.A > 0 {
-				us.Background = hl.BG
-				us.Radius = 3
-				us.PaddingX = 3
-				us.PaddingY = 1
+				bgCol = hl.BG
+				radius = 3
+				padX = 3
+				padY = 1
 			}
 			if hl.FG.A > 0 {
-				us.Color = hl.FG
+				fgCol = hl.FG
 			}
-			if hl.Weight > us.Weight {
-				us.Weight = hl.Weight
+			if hl.Weight > weight {
+				weight = hl.Weight
 			}
 			if hl.Rule.A > 0 {
-				us.Underline = true
-				us.DecorationColor = hl.Rule
-				us.DecorationThickness = orF(hl.RuleW, 1.5)
-				us.UnderlineOffset = 3
+				underline = true
+				decoCol = hl.Rule
+				decoThick = orF(hl.RuleW, 1.5)
+				underOff = 3
 			}
 			if c, ok := resolveSpanColor(sp.FGColor, false, pal); ok {
-				us.Color = c
+				fgCol = c
 			}
 		} else {
 			if c, ok := resolveSpanColor(sp.FGColor, false, pal); ok {
-				us.Color = c
+				fgCol = c
 			}
 			if c, ok := resolveSpanColor(sp.BGColor, true, pal); ok {
-				us.Background = c
-				us.Radius = 3
-				us.PaddingX = 2
+				bgCol = c
+				radius = 3
+				padX = 2
 			}
 		}
-		out = append(out, us)
+
+		attrs := make([]mygostyle.Attr, 0, 16)
+		if fontFam != "" {
+			attrs = append(attrs, mygostyle.Font(fontFam))
+		}
+		if fontSz > 0 {
+			attrs = append(attrs, mygostyle.FontSize(fontSz))
+		}
+		if weight > 0 {
+			attrs = append(attrs, mygostyle.FontWeight(mygostyle.Weight(weight)))
+		}
+		if italic {
+			attrs = append(attrs, mygostyle.Italic(true))
+		}
+		if underline {
+			attrs = append(attrs, mygostyle.Underline(true))
+		}
+		if wavyUnderline {
+			attrs = append(attrs, mygostyle.WavyUnderline(true))
+		}
+		if dottedUnderline {
+			attrs = append(attrs, mygostyle.DottedUnderline(true))
+		}
+		if strike {
+			attrs = append(attrs, mygostyle.Strikethrough(true))
+		}
+		if noLetterSp {
+			attrs = append(attrs, mygostyle.LetterSpacing(0))
+		} else if letterSp != 0 {
+			attrs = append(attrs, mygostyle.LetterSpacing(letterSp))
+		}
+		if decoCol.A > 0 {
+			attrs = append(attrs, mygostyle.DecorationColor(decoCol))
+		}
+		if decoThick > 0 {
+			attrs = append(attrs, mygostyle.DecorationThickness(decoThick))
+		}
+		if underOff != 0 {
+			attrs = append(attrs, mygostyle.UnderlineOffset(underOff))
+		}
+		if fgCol.A > 0 {
+			attrs = append(attrs, mygostyle.TextColor(fgCol))
+		}
+		if bgCol.A > 0 {
+			attrs = append(attrs, mygostyle.Background(bgCol))
+		}
+		if radius > 0 {
+			attrs = append(attrs, mygostyle.Radius(radius))
+		}
+		if padX > 0 || padY > 0 {
+			attrs = append(attrs, mygostyle.Padding(mygostyle.Pad(padY, padX)))
+		}
+		if baseShift != 0 {
+			attrs = append(attrs, mygostyle.BaselineShift(baseShift))
+		}
+		if hasGlow {
+			attrs = append(attrs, ui.TextShadow(0, 0, 6, glowCol))
+		}
+		out = append(out, ui.Span{Text: sp.Text, Style: mygostyle.Of(attrs...)})
 	}
 	return out
 }
@@ -585,12 +656,12 @@ func buildExportSceneLayout(ctx context.Context, doc *model.Doc, notePath string
 			}
 			if !legacy && pal.Card.Label != "" {
 				lbl := vars.expand(pal.Card.Label)
-				lf := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.2}
-				sp := ui.Span{Text: lbl, Font: pal.BodyFamily, Size: 12}
+				lf := exportFont{Family: pal.BodyFamily, Size: 12, LineHeight: 1.2}
+				sp := ui.Span{Text: lbl, Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(12))}
 				if pal.Style.TextGlow.A > 0 {
-					sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+					sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 				}
-				sc.cardLabelLay = ui.ShapeRichTextWith([]ui.Span{sp}, lf, ui.TextShape{Width: sc.cardRect.W - 36})
+				sc.cardLabelLay = shapeRichTextWith([]ui.Span{sp}, lf, ui.TextShape{Width: sc.cardRect.W - 36})
 			}
 		}
 	}
@@ -677,26 +748,26 @@ func buildOrnaments(pal PaperThemeSpec, vars templateVars, pageH float32, showTi
 		switch o.Kind {
 		case OrnamentSideText:
 			txt := vars.expand(o.Text)
-			f := ui.Font{Family: fam, Size: sz, Italic: o.Italic, LineHeight: 1.2}
-			os.textLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text:          txt,
-				Font:          fam,
-				Size:          sz,
-				Italic:        o.Italic,
-				LetterSpacing: o.Track * sz,
+			f := exportFont{Family: fam, Size: sz, Italic: o.Italic, LineHeight: 1.2}
+			os.textLay = shapeRichTextWith([]ui.Span{{
+				Text: txt,
+				Style: mygostyle.Of(mygostyle.Font(fam),
+					mygostyle.FontSize(sz),
+					mygostyle.Italic(o.Italic),
+					mygostyle.LetterSpacing(o.Track*sz)),
 			}}, f, ui.TextShape{Width: maxFloat32(pageH-o.Y, 400)})
 		case OrnamentStamp:
 			txt := vars.expand(o.Text)
 			if relocated {
 				sz = maxFloat32(sz-2, 16)
 			}
-			f := ui.Font{Family: fam, Size: sz, Italic: o.Italic, LineHeight: 1.2}
-			os.textLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text:          txt,
-				Font:          fam,
-				Size:          sz,
-				Italic:        o.Italic,
-				LetterSpacing: o.Track * sz,
+			f := exportFont{Family: fam, Size: sz, Italic: o.Italic, LineHeight: 1.2}
+			os.textLay = shapeRichTextWith([]ui.Span{{
+				Text: txt,
+				Style: mygostyle.Of(mygostyle.Font(fam),
+					mygostyle.FontSize(sz),
+					mygostyle.Italic(o.Italic),
+					mygostyle.LetterSpacing(o.Track*sz)),
 			}}, f, ui.TextShape{Width: 240})
 		case OrnamentSeal:
 			t1 := vars.expand(o.Text)
@@ -708,22 +779,22 @@ func buildOrnaments(pal PaperThemeSpec, vars templateVars, pageH float32, showTi
 				s1 = maxFloat32(s1-2, 14)
 			}
 			os.spec.W = sealW
-			f1 := ui.Font{Family: fam, Size: s1, Weight: 600, LineHeight: 1.1}
-			os.textLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text:          t1,
-				Font:          fam,
-				Size:          s1,
-				Weight:        600,
-				LetterSpacing: 0.08 * s1,
-			}}, f1, ui.TextShape{Width: sealW, Align: ui.Center})
+			f1 := exportFont{Family: fam, Size: s1, Weight: 600, LineHeight: 1.1}
+			os.textLay = shapeRichTextWith([]ui.Span{{
+				Text: t1,
+				Style: mygostyle.Of(mygostyle.Font(fam),
+					mygostyle.FontSize(s1),
+					mygostyle.FontWeight(600),
+					mygostyle.LetterSpacing(0.08*s1)),
+			}}, f1, ui.TextShape{Width: sealW, Align: mygostyle.Center})
 			if t2 != "" {
-				f2 := ui.Font{Family: fontMono, Size: 9, LineHeight: 1.1}
-				os.text2Lay = ui.ShapeRichTextWith([]ui.Span{{
-					Text:          t2,
-					Font:          fontMono,
-					Size:          9,
-					LetterSpacing: 0.9,
-				}}, f2, ui.TextShape{Width: sealW, Align: ui.Center})
+				f2 := exportFont{Family: fontMono, Size: 9, LineHeight: 1.1}
+				os.text2Lay = shapeRichTextWith([]ui.Span{{
+					Text: t2,
+					Style: mygostyle.Of(mygostyle.Font(fontMono),
+						mygostyle.FontSize(9),
+						mygostyle.LetterSpacing(0.9)),
+				}}, f2, ui.TextShape{Width: sealW, Align: mygostyle.Center})
 			}
 		}
 		out = append(out, os)
@@ -764,14 +835,14 @@ func buildMetaScene(pal PaperThemeSpec, vars templateVars, x, y, w float32) (met
 
 	makeMetaSpan := func(txt string) []ui.Span {
 		sp := ui.Span{
-			Text:          txt,
-			Font:          fam,
-			Size:          sz,
-			Italic:        ms.Italic,
-			LetterSpacing: ms.Track * sz,
+			Text: txt,
+			Style: mygostyle.Of(mygostyle.Font(fam),
+				mygostyle.FontSize(sz),
+				mygostyle.Italic(ms.Italic),
+				mygostyle.LetterSpacing(ms.Track*sz)),
 		}
 		if pal.Style.TextGlow.A > 0 {
-			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
 		return []ui.Span{sp}
 	}
@@ -780,10 +851,10 @@ func buildMetaScene(pal PaperThemeSpec, vars templateVars, x, y, w float32) (met
 	if mast != "" {
 		sideMaxW = w * 0.28
 	}
-	f := ui.Font{Family: fam, Size: sz, Italic: ms.Italic, LineHeight: 1.35}
+	f := exportFont{Family: fam, Size: sz, Italic: ms.Italic, LineHeight: 1.35}
 	var h float32
 	if left != "" {
-		out.leftLay = ui.ShapeRichTextWith(makeMetaSpan(left), f, ui.TextShape{Width: sideMaxW})
+		out.leftLay = shapeRichTextWith(makeMetaSpan(left), f, ui.TextShape{Width: sideMaxW})
 		_, lh := out.leftLay.Size()
 		if out.earBoxes {
 			lh += 10
@@ -791,7 +862,7 @@ func buildMetaScene(pal PaperThemeSpec, vars templateVars, x, y, w float32) (met
 		h = maxFloat32(h, lh)
 	}
 	if right != "" {
-		out.rightLay = ui.ShapeRichTextWith(makeMetaSpan(right), f, ui.TextShape{Width: sideMaxW})
+		out.rightLay = shapeRichTextWith(makeMetaSpan(right), f, ui.TextShape{Width: sideMaxW})
 		_, rh := out.rightLay.Size()
 		if out.earBoxes {
 			rh += 10
@@ -801,14 +872,14 @@ func buildMetaScene(pal PaperThemeSpec, vars templateVars, x, y, w float32) (met
 	if mast != "" {
 		mfam := orS(ms.MastheadFamily, pal.TitleFamily)
 		msz := orF(ms.MastheadSize, 48)
-		mf := ui.Font{Family: mfam, Size: msz, Weight: 700, LineHeight: 1.05}
-		out.mastLay = ui.ShapeRichTextWith([]ui.Span{{
-			Text:          mast,
-			Font:          mfam,
-			Size:          msz,
-			Weight:        700,
-			LetterSpacing: ms.MastheadTrack * msz,
-		}}, mf, ui.TextShape{Width: w, Align: ui.Center})
+		mf := exportFont{Family: mfam, Size: msz, Weight: 700, LineHeight: 1.05}
+		out.mastLay = shapeRichTextWith([]ui.Span{{
+			Text: mast,
+			Style: mygostyle.Of(mygostyle.Font(mfam),
+				mygostyle.FontSize(msz),
+				mygostyle.FontWeight(700),
+				mygostyle.LetterSpacing(ms.MastheadTrack*msz)),
+		}}, mf, ui.TextShape{Width: w, Align: mygostyle.Center})
 		_, mh := out.mastLay.Size()
 		h = maxFloat32(h, mh)
 	}
@@ -842,9 +913,9 @@ func buildTitleScene(pal PaperThemeSpec, legacy bool, vars templateVars, title s
 		fam = pal.HeadingFamily
 	}
 	lead := orF(ts.Leading, 1.3)
-	align := ui.Start
+	align := mygostyle.Start
 	if (!legacy && ts.Center) || pal.Mark == TitleMarkDoubleRule {
-		align = ui.Center
+		align = mygostyle.Center
 	}
 
 	textX := x
@@ -863,11 +934,11 @@ func buildTitleScene(pal PaperThemeSpec, legacy bool, vars templateVars, title s
 	}
 
 	minSz := orF(ts.MinSize, 36)
-	var tLay *ui.TextLayout
+	var tLay *shapedTextLayout
 	for {
 		spans := buildTitleSpans(pal, legacy, title, fam, sz, weight)
-		tFont := ui.Font{Family: fam, Size: sz, Weight: weight, LineHeight: lead}
-		tLay = ui.ShapeRichTextWith(spans, tFont, ui.TextShape{Width: textW, Align: align})
+		tFont := exportFont{Family: fam, Size: sz, Weight: weight, LineHeight: lead}
+		tLay = shapeRichTextWith(spans, tFont, ui.TextShape{Width: textW, Align: align})
 		if legacy || ts.MaxLines <= 0 || len(tLay.Lines()) <= ts.MaxLines || sz <= minSz {
 			break
 		}
@@ -944,11 +1015,11 @@ func buildFactCells(pal PaperThemeSpec, vars templateVars, w float32) ([]factCel
 	var cells []factCell
 	var h float32
 	for _, r := range rows {
-		lf := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.4}
-		vf := ui.Font{Family: pal.BodyFamily, Size: 15, Weight: 500, LineHeight: 1.4}
+		lf := exportFont{Family: pal.BodyFamily, Size: 12, LineHeight: 1.4}
+		vf := exportFont{Family: pal.BodyFamily, Size: 15, Weight: 500, LineHeight: 1.4}
 		c := factCell{
-			label: ui.ShapeRichTextWith([]ui.Span{{Text: r[0], Font: pal.BodyFamily, Size: 12}}, lf, ui.TextShape{Width: cellW}),
-			value: ui.ShapeRichTextWith([]ui.Span{{Text: r[1], Font: pal.BodyFamily, Size: 15, Weight: 500}}, vf, ui.TextShape{Width: cellW}),
+			label: shapeRichTextWith([]ui.Span{{Text: r[0], Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(12))}}, lf, ui.TextShape{Width: cellW}),
+			value: shapeRichTextWith([]ui.Span{{Text: r[1], Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(15), mygostyle.FontWeight(500))}}, vf, ui.TextShape{Width: cellW}),
 		}
 		_, lh := c.label.Size()
 		_, vh := c.value.Size()
@@ -960,26 +1031,27 @@ func buildFactCells(pal PaperThemeSpec, vars templateVars, w float32) ([]factCel
 
 func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz float32, weight int) []ui.Span {
 	ts := pal.Style.Title
-	var baseShadow ui.TextShadow
+	var baseShadow mygostyle.Attr
 	glow := orC(ts.Glow, pal.Style.TextGlow)
 	if !legacy && glow.A > 0 {
-		baseShadow = ui.NewTextShadow(0, 0, 10, glow)
+		baseShadow = ui.TextShadow(0, 0, 10, glow)
 	}
 	makeSpan := func(txt string) ui.Span {
 		return ui.Span{
-			Text:          txt,
-			Font:          fam,
-			Size:          sz,
-			Weight:        weight,
-			Color:         pal.Title,
-			LetterSpacing: ts.Track * sz,
-			Shadow:        baseShadow,
+			Text: txt,
+			Style: mygostyle.Of(
+				mygostyle.Font(fam),
+				mygostyle.FontSize(sz),
+				mygostyle.FontWeight(mygostyle.Weight(weight)),
+				mygostyle.TextColor(pal.Title),
+				mygostyle.LetterSpacing(ts.Track*sz),
+				baseShadow,
+			),
 		}
 	}
 	var out []ui.Span
 	if !legacy && ts.Prefix != "" {
-		ps := makeSpan(ts.Prefix)
-		ps.Color = pal.Secondary
+		ps := withSpanAttr(makeSpan(ts.Prefix), mygostyle.TextColor(pal.Secondary))
 		out = append(out, ps)
 	}
 	if !legacy && ts.Accent != nil {
@@ -988,17 +1060,14 @@ func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz floa
 			if head != "" {
 				out = append(out, makeSpan(head))
 			}
-			as := makeSpan(tail)
-			as.Color = orC(ts.Accent.FG, pal.Title)
+			extra := []mygostyle.Attr{mygostyle.TextColor(orC(ts.Accent.FG, pal.Title))}
 			if ts.Accent.BG.A > 0 {
-				as.Background = ts.Accent.BG
-				as.PaddingX = maxFloat32(sz*0.07, 6)
-				as.PaddingY = 2
+				extra = append(extra, mygostyle.Background(ts.Accent.BG), mygostyle.Padding(mygostyle.Pad(2, maxFloat32(sz*0.07, 6))))
 			}
 			if ts.Accent.Glow.A > 0 {
-				as.Shadow = ui.NewTextShadow(0, 0, 14, ts.Accent.Glow)
+				extra = append(extra, ui.TextShadow(0, 0, 14, ts.Accent.Glow))
 			}
-			out = append(out, as)
+			out = append(out, withSpanAttr(makeSpan(tail), extra...))
 			return out
 		}
 	}
@@ -1008,9 +1077,9 @@ func buildTitleSpans(pal PaperThemeSpec, legacy bool, title, fam string, sz floa
 
 func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, w float32) footerScene {
 	if legacy {
-		ff := ui.Font{Family: pal.BodyFamily, Size: 14, LineHeight: 1.4}
-		left := ui.ShapeRichTextWith([]ui.Span{{Text: vars.expand("{watermark}"), Font: pal.BodyFamily, Size: 14}}, ff, ui.TextShape{Width: w / 2})
-		right := ui.ShapeRichTextWith([]ui.Span{{Text: vars.expand("{date}"), Font: pal.BodyFamily, Size: 14}}, ff, ui.TextShape{Width: w / 2})
+		ff := exportFont{Family: pal.BodyFamily, Size: 14, LineHeight: 1.4}
+		left := shapeRichTextWith([]ui.Span{{Text: vars.expand("{watermark}"), Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(14))}}, ff, ui.TextShape{Width: w / 2})
+		right := shapeRichTextWith([]ui.Span{{Text: vars.expand("{date}"), Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(14))}}, ff, ui.TextShape{Width: w / 2})
 		_, lh := left.Size()
 		return footerScene{
 			present:    true,
@@ -1045,18 +1114,18 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 	sz := orF(fs.Size, 13)
 	col := orC(fs.Color, pal.Secondary)
 	rCol := orC(fs.RightColor, col)
-	ff := ui.Font{Family: fam, Size: sz, Italic: fs.Italic, LineHeight: 1.4}
+	ff := exportFont{Family: fam, Size: sz, Italic: fs.Italic, LineHeight: 1.4}
 
 	makeSpan := func(txt string) []ui.Span {
 		sp := ui.Span{
-			Text:          txt,
-			Font:          fam,
-			Size:          sz,
-			Italic:        fs.Italic,
-			LetterSpacing: fs.Track * sz,
+			Text: txt,
+			Style: mygostyle.Of(mygostyle.Font(fam),
+				mygostyle.FontSize(sz),
+				mygostyle.Italic(fs.Italic),
+				mygostyle.LetterSpacing(fs.Track*sz)),
 		}
 		if pal.Style.TextGlow.A > 0 {
-			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
 		return []ui.Span{sp}
 	}
@@ -1083,23 +1152,23 @@ func buildFooterScene(pal PaperThemeSpec, legacy bool, vars templateVars, x, y, 
 	}
 	var maxH float32
 	if left != "" {
-		out.leftLay = ui.ShapeRichTextWith(makeSpan(left), ff, ui.TextShape{Width: sideW})
+		out.leftLay = shapeRichTextWith(makeSpan(left), ff, ui.TextShape{Width: sideW})
 		_, lh := out.leftLay.Size()
 		maxH = maxFloat32(maxH, lh)
 	}
 	if center != "" {
-		align := ui.Center
+		align := mygostyle.Center
 		cw := w
 		if fs.Rule == FooterFlank {
-			align = ui.Start
+			align = mygostyle.Start
 			cw = w * 0.7
 		}
-		out.centerLay = ui.ShapeRichTextWith(makeSpan(center), ff, ui.TextShape{Width: cw, Align: align})
+		out.centerLay = shapeRichTextWith(makeSpan(center), ff, ui.TextShape{Width: cw, Align: align})
 		_, ch := out.centerLay.Size()
 		maxH = maxFloat32(maxH, ch)
 	}
 	if right != "" {
-		out.rightLay = ui.ShapeRichTextWith(makeSpan(right), ff, ui.TextShape{Width: sideW})
+		out.rightLay = shapeRichTextWith(makeSpan(right), ff, ui.TextShape{Width: sideW})
 		_, rh := out.rightLay.Size()
 		maxH = maxFloat32(maxH, rh)
 	}
@@ -1161,26 +1230,26 @@ func appendSceneBlocks(
 		case b.Kind == model.BlockDivider:
 			ds := pal.Style.Divider
 			divCol := orC(ds.Color, pal.Divider)
-			var lay *ui.TextLayout
+			var lay *shapedTextLayout
 			bh := float32(20)
 			if !legacy && ds.Kind == DividerText && ds.Text != "" {
-				f := ui.Font{Family: pal.BodyFamily, Size: 14, LineHeight: 1.4}
-				sp := ui.Span{Text: ds.Text, Font: pal.BodyFamily, Size: 14, LetterSpacing: orF(ds.Track, 0.25) * 14}
+				f := exportFont{Family: pal.BodyFamily, Size: 14, LineHeight: 1.4}
+				sp := ui.Span{Text: ds.Text, Style: mygostyle.Of(mygostyle.Font(pal.BodyFamily), mygostyle.FontSize(14), mygostyle.LetterSpacing(orF(ds.Track, 0.25)*14))}
 				if pal.Style.TextGlow.A > 0 {
-					sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+					sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 				}
-				lay = ui.ShapeRichTextWith([]ui.Span{sp}, f, ui.TextShape{Width: avail, Align: ui.Center})
+				lay = shapeRichTextWith([]ui.Span{sp}, f, ui.TextShape{Width: avail, Align: mygostyle.Center})
 				_, th := lay.Size()
 				bh = maxFloat32(th+8, 22)
 			} else if !legacy && ds.Kind == DividerRepeat && ds.Text != "" {
 				unit := ds.Text
 				rep := strings.Repeat(unit, max(int(avail/6)+4, 8))
-				f := ui.Font{Family: fontMono, Size: 13, LineHeight: 1.3}
-				sp := ui.Span{Text: rep, Font: fontMono, Size: 13}
+				f := exportFont{Family: fontMono, Size: 13, LineHeight: 1.3}
+				sp := ui.Span{Text: rep, Style: mygostyle.Of(mygostyle.Font(fontMono), mygostyle.FontSize(13))}
 				if pal.Style.TextGlow.A > 0 {
-					sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+					sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 				}
-				lay = ui.ShapeRichTextWith([]ui.Span{sp}, f, ui.TextShape{Width: avail * 3})
+				lay = shapeRichTextWith([]ui.Span{sp}, f, ui.TextShape{Width: avail * 3})
 				bh = 22
 			}
 			sc.blocks = append(sc.blocks, paintedBlock{
@@ -1315,12 +1384,12 @@ func appendSceneBlocks(
 				pJustify = false
 				pGap = 6
 			}
-			font := ui.Font{Family: pFam, Size: pal.BodySize, Weight: pWeight, LineHeight: pal.Leading}
+			font := exportFont{Family: pFam, Size: pal.BodySize, Weight: pWeight, LineHeight: pal.Leading}
 			spans := toUISpansWith(b.Spans, pal, legacy, spanStyleOpts{
 				family: pFam, size: pal.BodySize, weight: pWeight, defaultFG: pCol,
 			})
 			shape := ui.TextShape{Width: avail, Justify: pJustify}
-			lay := ui.ShapeRichTextWith(spans, font, shape)
+			lay := shapeRichTextWith(spans, font, shape)
 			_, th := lay.Size()
 			sc.blocks = append(sc.blocks, paintedBlock{
 				kind:      model.BlockParagraph,
@@ -1433,46 +1502,52 @@ func buildPaintedHeading(
 	if !legacy && hs.Prefix == HeadPrefixHashes {
 		pCol := orC(hs.PrefixColor, pal.Secondary)
 		ps := ui.Span{
-			Text:          strings.Repeat("#", lvl) + " ",
-			Font:          orS(hs.PrefixFont, headFam),
-			Size:          sz,
-			Weight:        weight,
-			Color:         pCol,
-			LetterSpacing: track * sz,
+			Text: strings.Repeat("#", lvl) + " ",
+			Style: mygostyle.Of(mygostyle.Font(orS(hs.PrefixFont, headFam)),
+				mygostyle.FontSize(sz),
+				mygostyle.FontWeight(mygostyle.Weight(
+
+					weight)),
+				mygostyle.TextColor(pCol),
+				mygostyle.LetterSpacing(track*sz)),
 		}
 		if pal.Style.TextGlow.A > 0 {
-			ps.Shadow = ui.NewTextShadow(0, 0, 6, pal.Style.TextGlow)
+			ps = withSpanAttr(ps, ui.TextShadow(0, 0, 6, pal.Style.TextGlow))
 		}
 		spans = append(spans, ps)
 	}
 	if !legacy && lvl == 2 && hs.Prefix == HeadPrefixOutline {
 		spans = append(spans, ui.Span{
-			Text:   fmt.Sprintf("%d   ", max(h2Idx, 1)),
-			Font:   orS(hs.PrefixFont, headFam),
-			Size:   sz,
-			Weight: weight,
-			Color:  orC(hs.PrefixColor, orC(hs.Accent, pal.Accent)),
+			Text: fmt.Sprintf("%d   ", max(h2Idx, 1)),
+			Style: mygostyle.Of(mygostyle.Font(orS(hs.PrefixFont, headFam)),
+				mygostyle.FontSize(sz),
+				mygostyle.FontWeight(mygostyle.Weight(
+
+					weight)),
+				mygostyle.TextColor(orC(hs.PrefixColor, orC(hs.Accent, pal.Accent)))),
 		})
 	}
 	if isSub && lvl == 3 && sub.Outline {
 		spans = append(spans, ui.Span{
-			Text:   fmt.Sprintf("%d.%d   ", max(h2Idx, 1), max(h3Idx, 1)),
-			Font:   orS(sub.PrefixFont, headFam),
-			Size:   sz,
-			Weight: 500,
-			Color:  orC(sub.PrefixColor, pal.Secondary),
+			Text: fmt.Sprintf("%d.%d   ", max(h2Idx, 1), max(h3Idx, 1)),
+			Style: mygostyle.Of(mygostyle.Font(orS(sub.PrefixFont, headFam)),
+				mygostyle.FontSize(sz),
+				mygostyle.FontWeight(500),
+				mygostyle.TextColor(orC(sub.PrefixColor, pal.Secondary))),
 		})
 	}
 	if isSub && sub.Prefix != "" {
 		ps := ui.Span{
-			Text:   sub.Prefix,
-			Font:   orS(sub.PrefixFont, headFam),
-			Size:   sz,
-			Weight: weight,
-			Color:  orC(sub.PrefixColor, pal.Accent),
+			Text: sub.Prefix,
+			Style: mygostyle.Of(mygostyle.Font(orS(sub.PrefixFont, headFam)),
+				mygostyle.FontSize(sz),
+				mygostyle.FontWeight(mygostyle.Weight(
+
+					weight)),
+				mygostyle.TextColor(orC(sub.PrefixColor, pal.Accent))),
 		}
 		if pal.Style.TextGlow.A > 0 {
-			ps.Shadow = ui.NewTextShadow(0, 0, 6, pal.Style.TextGlow)
+			ps = withSpanAttr(ps, ui.TextShadow(0, 0, 6, pal.Style.TextGlow))
 		}
 		spans = append(spans, ps)
 	}
@@ -1510,22 +1585,22 @@ func buildPaintedHeading(
 		case HeadPrefixTag:
 			ordStr := fmt.Sprintf("%02d", max(h2Idx, 1))
 			pfam := orS(hs.PrefixFont, fontMono)
-			pf := ui.Font{Family: pfam, Size: 13, Weight: 700, LineHeight: 1.2}
-			pb.labelLay = ui.ShapeRichTextWith([]ui.Span{{Text: ordStr, Font: pfam, Size: 13, Weight: 700}}, pf, ui.TextShape{Width: 60})
+			pf := exportFont{Family: pfam, Size: 13, Weight: 700, LineHeight: 1.2}
+			pb.labelLay = shapeRichTextWith([]ui.Span{{Text: ordStr, Style: mygostyle.Of(mygostyle.Font(pfam), mygostyle.FontSize(13), mygostyle.FontWeight(700))}}, pf, ui.TextShape{Width: 60})
 			lw, lh := pb.labelLay.Size()
 			tagW := lw + 12
 			pb.labelX = bx
 			pb.labelY = y + maxFloat32((sz*1.35-lh-6)*0.5, 0)
-			pb.labelCol = orC(hs.TagFG, ui.RGB(255, 255, 255))
+			pb.labelCol = orC(hs.TagFG, mygostyle.RGB(255, 255, 255))
 			pb.labelBG = orC(hs.Accent, pal.Accent)
 			pb.textX = bx + tagW + 12
 			textAvail = maxFloat32(avail-tagW-36, 60)
 		case HeadPrefixLabel:
 			ordStr := fmt.Sprintf("%02d —", max(h2Idx, 1))
 			pfam := orS(hs.PrefixFont, fontMono)
-			pf := ui.Font{Family: pfam, Size: 11, Weight: 500, LineHeight: 1.2}
-			pb.labelLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text: ordStr, Font: pfam, Size: 11, Weight: 500, LetterSpacing: 0.24 * 11,
+			pf := exportFont{Family: pfam, Size: 11, Weight: 500, LineHeight: 1.2}
+			pb.labelLay = shapeRichTextWith([]ui.Span{{
+				Text: ordStr, Style: mygostyle.Of(mygostyle.Font(pfam), mygostyle.FontSize(11), mygostyle.FontWeight(500), mygostyle.LetterSpacing(0.24*11)),
 			}}, pf, ui.TextShape{Width: 120})
 			_, lh := pb.labelLay.Size()
 			pb.labelX = bx
@@ -1535,13 +1610,13 @@ func buildPaintedHeading(
 		case HeadPrefixNumber:
 			ordStr := fmt.Sprintf(orS(hs.PrefixFormat, "%02d"), max(h2Idx, 1))
 			pfam := orS(hs.PrefixFont, fontMono)
-			pf := ui.Font{Family: pfam, Size: 12, Weight: 500, LineHeight: 1.2}
+			pf := exportFont{Family: pfam, Size: 12, Weight: 500, LineHeight: 1.2}
 			pw := float32(60)
 			if hs.PrefixFormat != "" {
 				pw = 120
 			}
-			pb.labelLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text: ordStr, Font: pfam, Size: 12, Weight: 500, LetterSpacing: 0.18 * 12,
+			pb.labelLay = shapeRichTextWith([]ui.Span{{
+				Text: ordStr, Style: mygostyle.Of(mygostyle.Font(pfam), mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.LetterSpacing(0.18*12)),
 			}}, pf, ui.TextShape{Width: pw})
 			lw, _ := pb.labelLay.Size()
 			gutter := maxFloat32(lw+14, 30)
@@ -1553,8 +1628,8 @@ func buildPaintedHeading(
 		}
 	}
 
-	font := ui.Font{Family: headFam, Size: sz, Weight: weight, LineHeight: 1.35}
-	lay := ui.ShapeRichTextWith(spans, font, ui.TextShape{Width: textAvail})
+	font := exportFont{Family: headFam, Size: sz, Weight: weight, LineHeight: 1.35}
+	lay := shapeRichTextWith(spans, font, ui.TextShape{Width: textAvail})
 	_, th := lay.Size()
 	pb.layout = lay
 
@@ -1606,18 +1681,18 @@ func buildPaintedCode(b *model.Block, bx, y, avail float32, pal PaperThemeSpec, 
 		langLabel = "yaml"
 	}
 
-	makeCodeSpan := func(txt string, col ui.Color, w int) []ui.Span {
-		sp := ui.Span{Text: txt, Font: fontMono, Size: sz, Weight: w, Color: col}
+	makeCodeSpan := func(txt string, col mygostyle.Color, w int) []ui.Span {
+		sp := ui.Span{Text: txt, Style: mygostyle.Of(mygostyle.Font(fontMono), mygostyle.FontSize(sz), mygostyle.FontWeight(mygostyle.Weight(w)), mygostyle.TextColor(col))}
 		if !legacy && pal.Style.TextGlow.A > 0 {
-			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
 		return []ui.Span{sp}
 	}
-	font := ui.Font{Family: fontMono, Size: sz, LineHeight: lead}
+	font := exportFont{Family: fontMono, Size: sz, LineHeight: lead}
 
 	switch kind {
 	case CodePlain:
-		lay := ui.ShapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: avail})
+		lay := shapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: avail})
 		_, th := lay.Size()
 		return paintedBlock{
 			kind:      b.Kind,
@@ -1635,11 +1710,11 @@ func buildPaintedCode(b *model.Block, bx, y, avail float32, pal PaperThemeSpec, 
 	case CodeFenced:
 		padX, padY := float32(14), float32(6)
 		openFence := "```" + langLabel
-		topLay := ui.ShapeRichTextWith(makeCodeSpan(openFence, lblCol, 400), font, ui.TextShape{Width: avail - padX})
-		botLay := ui.ShapeRichTextWith(makeCodeSpan("```", lblCol, 400), font, ui.TextShape{Width: avail - padX})
+		topLay := shapeRichTextWith(makeCodeSpan(openFence, lblCol, 400), font, ui.TextShape{Width: avail - padX})
+		botLay := shapeRichTextWith(makeCodeSpan("```", lblCol, 400), font, ui.TextShape{Width: avail - padX})
 		_, fh1 := topLay.Size()
 		_, fh2 := botLay.Size()
-		lay := ui.ShapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: maxFloat32(avail-padX, 60)})
+		lay := shapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: maxFloat32(avail-padX, 60)})
 		_, th := lay.Size()
 		bh := padY*2 + fh1 + th + fh2 + 4
 		return paintedBlock{
@@ -1668,17 +1743,17 @@ func buildPaintedCode(b *model.Block, bx, y, avail float32, pal PaperThemeSpec, 
 			padX = orF(cs.PadX, 18)
 			padY = orF(cs.PadY, 14)
 		}
-		var labelLay *ui.TextLayout
+		var labelLay *shapedTextLayout
 		labelH := float32(0)
 		if langLabel != "" && (legacy || !cs.NoLabel) {
-			lf := ui.Font{Family: fontMono, Size: 12, Weight: 600, LineHeight: 1.3}
-			labelLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text: strings.ToUpper(langLabel), Font: fontMono, Size: 12, Weight: 600, LetterSpacing: 0.9,
+			lf := exportFont{Family: fontMono, Size: 12, Weight: 600, LineHeight: 1.3}
+			labelLay = shapeRichTextWith([]ui.Span{{
+				Text: strings.ToUpper(langLabel), Style: mygostyle.Of(mygostyle.Font(fontMono), mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.LetterSpacing(0.9)),
 			}}, lf, ui.TextShape{Width: maxFloat32(avail-2*padX, 60)})
 			_, lh := labelLay.Size()
 			labelH = lh + 6
 		}
-		lay := ui.ShapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: maxFloat32(avail-2*padX, 60)})
+		lay := shapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: maxFloat32(avail-2*padX, 60)})
 		_, th := lay.Size()
 		bh := th + 2*padY + labelH
 		bw := float32(1)
@@ -1744,8 +1819,8 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 		ind := qs.Indent
 		padY := qs.PadY
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-ind, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-ind, 80)})
 		_, th := lay.Size()
 		return paintedBlock{
 			kind:      model.BlockQuote,
@@ -1769,8 +1844,8 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 		padX := orF(qs.PadX, 20)
 		padY := orF(qs.PadY, 16)
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(sw-2*padX, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(sw-2*padX, 80)})
 		_, th := lay.Size()
 		sh := th + 2*padY
 		sx := bx + avail - sw
@@ -1794,8 +1869,8 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 		padX := orF(qs.PadX, 24)
 		padY := orF(qs.PadY, 18)
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX-6, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX-6, 80)})
 		_, th := lay.Size()
 		bh := th + 2*padY
 		return paintedBlock{
@@ -1817,13 +1892,13 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 		padX := orF(qs.PadX, 20)
 		padY := orF(qs.PadY, 22)
 		var spans []ui.Span
-		markSp := ui.Span{Text: "「", Font: fam, Size: sz, Weight: weight, Color: accent}
-		endSp := ui.Span{Text: "」", Font: fam, Size: sz, Weight: weight, Color: accent}
+		markSp := ui.Span{Text: "「", Style: mygostyle.Of(mygostyle.Font(fam), mygostyle.FontSize(sz), mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.TextColor(accent))}
+		endSp := ui.Span{Text: "」", Style: mygostyle.Of(mygostyle.Font(fam), mygostyle.FontSize(sz), mygostyle.FontWeight(mygostyle.Weight(weight)), mygostyle.TextColor(accent))}
 		spans = append(spans, markSp)
 		spans = append(spans, toUISpansWith(b.Spans, pal, legacy, opts)...)
 		spans = append(spans, endSp)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80), Align: ui.Center})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80), Align: mygostyle.Center})
 		_, th := lay.Size()
 		bh := th + 2*padY + 6
 		return paintedBlock{
@@ -1849,11 +1924,11 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 			markSz = 56
 			topExtra = 20
 		}
-		mf := ui.Font{Family: fontSerif, Size: markSz, LineHeight: 0.9}
-		markLay := ui.ShapeRichTextWith([]ui.Span{{Text: "“", Font: fontSerif, Size: markSz, Color: accent}}, mf, ui.TextShape{Width: 120})
+		mf := exportFont{Family: fontSerif, Size: markSz, LineHeight: 0.9}
+		markLay := shapeRichTextWith([]ui.Span{{Text: "“", Style: mygostyle.Of(mygostyle.Font(fontSerif), mygostyle.FontSize(markSz), mygostyle.TextColor(accent))}}, mf, ui.TextShape{Width: 120})
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80)})
 		_, th := lay.Size()
 		bh := th + 2*padY + topExtra
 		return paintedBlock{
@@ -1877,17 +1952,17 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 	case QuoteFramed:
 		padX := orF(qs.PadX, 24)
 		padY := orF(qs.PadY, 20)
-		var labelLay *ui.TextLayout
+		var labelLay *shapedTextLayout
 		if qs.Label != "" {
 			lbl := strings.ReplaceAll(qs.Label, "{n}", fmt.Sprintf("%02d", quoteOrd))
-			lf := ui.Font{Family: fontMono, Size: 10, Weight: 500, LineHeight: 1.2}
-			labelLay = ui.ShapeRichTextWith([]ui.Span{{
-				Text: lbl, Font: fontMono, Size: 10, Weight: 500, LetterSpacing: 2,
+			lf := exportFont{Family: fontMono, Size: 10, Weight: 500, LineHeight: 1.2}
+			labelLay = shapeRichTextWith([]ui.Span{{
+				Text: lbl, Style: mygostyle.Of(mygostyle.Font(fontMono), mygostyle.FontSize(10), mygostyle.FontWeight(500), mygostyle.LetterSpacing(2)),
 			}}, lf, ui.TextShape{Width: avail - 32})
 		}
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-2*padX, 80)})
 		_, th := lay.Size()
 		bh := th + 2*padY
 		return paintedBlock{
@@ -1909,9 +1984,9 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 
 	case QuotePrefix:
 		var spans []ui.Span
-		ps := ui.Span{Text: "> ", Font: fam, Size: sz, Color: accent}
+		ps := ui.Span{Text: "> ", Style: mygostyle.Of(mygostyle.Font(fam), mygostyle.FontSize(sz), mygostyle.TextColor(accent))}
 		if pal.Style.TextGlow.A > 0 {
-			ps.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			ps = withSpanAttr(ps, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
 		spans = append(spans, ps)
 		bodySpans := toUISpansWith(b.Spans, pal, legacy, opts)
@@ -1921,8 +1996,8 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 			}
 		}
 		spans = append(spans, bodySpans...)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: avail})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: avail})
 		_, th := lay.Size()
 		return paintedBlock{
 			kind:      model.BlockQuote,
@@ -1952,8 +2027,8 @@ func buildPaintedQuote(b *model.Block, bx, y, avail float32, pal PaperThemeSpec,
 			barW = orF(qs.BarW, 4)
 		}
 		spans := toUISpansWith(b.Spans, pal, legacy, opts)
-		f := ui.Font{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
-		lay := ui.ShapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-padX-8, 80)})
+		f := exportFont{Family: fam, Size: sz, Weight: weight, Italic: italic, LineHeight: lead}
+		lay := shapeRichTextWith(spans, f, ui.TextShape{Width: maxFloat32(avail-padX-8, 80)})
 		_, th := lay.Size()
 		bh := th + 2*padY
 		return paintedBlock{
@@ -1981,7 +2056,7 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 	if !legacy {
 		gutter = orF(ls.Gutter, 28)
 	}
-	var mLay *ui.TextLayout
+	var mLay *shapedTextLayout
 	mCol := pal.Title
 	numD := float32(0)
 	bulletKind, bulletSize, bulletCol := ls.Bullet, ls.BulletSize, orC(ls.BulletColor, pal.Accent)
@@ -2015,12 +2090,12 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 		if nsz != pal.BodySize {
 			lh = 1.2
 		}
-		mFont := ui.Font{Family: nfam, Size: nsz, Weight: weight, LineHeight: lh}
-		sp := ui.Span{Text: marker, Font: nfam, Size: nsz, Weight: weight}
+		mFont := exportFont{Family: nfam, Size: nsz, Weight: weight, LineHeight: lh}
+		sp := ui.Span{Text: marker, Style: mygostyle.Of(mygostyle.Font(nfam), mygostyle.FontSize(nsz), mygostyle.FontWeight(mygostyle.Weight(weight)))}
 		if !legacy && pal.Style.TextGlow.A > 0 {
-			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
-		mLay = ui.ShapeRichTextWith([]ui.Span{sp}, mFont, ui.TextShape{Width: 72})
+		mLay = shapeRichTextWith([]ui.Span{sp}, mFont, ui.TextShape{Width: 72})
 		mw, _ := mLay.Size()
 		if !legacy && ls.NumberShape != NumberShapeNone {
 			numD = maxFloat32(mw+10, nsz*1.75)
@@ -2038,12 +2113,12 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 				tok = "[x]"
 				mCol = orC(ls.TodoCheck, pal.Accent)
 			}
-			mFont := ui.Font{Family: fontMono, Size: pal.BodySize, LineHeight: pal.Leading}
-			sp := ui.Span{Text: tok, Font: fontMono, Size: pal.BodySize}
+			mFont := exportFont{Family: fontMono, Size: pal.BodySize, LineHeight: pal.Leading}
+			sp := ui.Span{Text: tok, Style: mygostyle.Of(mygostyle.Font(fontMono), mygostyle.FontSize(pal.BodySize))}
 			if pal.Style.TextGlow.A > 0 {
-				sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+				sp = withSpanAttr(sp, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 			}
-			mLay = ui.ShapeRichTextWith([]ui.Span{sp}, mFont, ui.TextShape{Width: 60})
+			mLay = shapeRichTextWith([]ui.Span{sp}, mFont, ui.TextShape{Width: 60})
 			mw, _ := mLay.Size()
 			if mw+10 > gutter {
 				gutter = mw + 10
@@ -2053,8 +2128,8 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 	default: // BlockBullet
 		if nested && ls.Bullet2Glyph != "" {
 			mCol = bulletCol
-			mFont := ui.Font{Family: fontMonoCJK, Size: pal.BodySize, LineHeight: pal.Leading}
-			mLay = ui.ShapeRichTextWith([]ui.Span{{Text: ls.Bullet2Glyph, Font: fontMonoCJK, Size: pal.BodySize}}, mFont, ui.TextShape{Width: 40})
+			mFont := exportFont{Family: fontMonoCJK, Size: pal.BodySize, LineHeight: pal.Leading}
+			mLay = shapeRichTextWith([]ui.Span{{Text: ls.Bullet2Glyph, Style: mygostyle.Of(mygostyle.Font(fontMonoCJK), mygostyle.FontSize(pal.BodySize))}}, mFont, ui.TextShape{Width: 40})
 		} else if !legacy && (bulletKind == BulletArrow || bulletKind == BulletMiddot) {
 			glyph := "→"
 			gfam := fontMono
@@ -2063,8 +2138,8 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 				gfam = pal.BodyFamily
 			}
 			mCol = bulletCol
-			mFont := ui.Font{Family: gfam, Size: pal.BodySize, Weight: 700, LineHeight: pal.Leading}
-			mLay = ui.ShapeRichTextWith([]ui.Span{{Text: glyph, Font: gfam, Size: pal.BodySize, Weight: 700}}, mFont, ui.TextShape{Width: 32})
+			mFont := exportFont{Family: gfam, Size: pal.BodySize, Weight: 700, LineHeight: pal.Leading}
+			mLay = shapeRichTextWith([]ui.Span{{Text: glyph, Style: mygostyle.Of(mygostyle.Font(gfam), mygostyle.FontSize(pal.BodySize), mygostyle.FontWeight(700))}}, mFont, ui.TextShape{Width: 32})
 		}
 	}
 
@@ -2076,11 +2151,11 @@ func buildPaintedListItem(b *model.Block, ord int, bx, y, avail float32, pal Pap
 		}
 		strike = ls.DoneStrike
 	}
-	bodyFont := ui.Font{Family: pal.BodyFamily, Size: pal.BodySize, LineHeight: pal.Leading}
+	bodyFont := exportFont{Family: pal.BodyFamily, Size: pal.BodySize, LineHeight: pal.Leading}
 	spans := toUISpansWith(b.Spans, pal, legacy, spanStyleOpts{
 		family: pal.BodyFamily, size: pal.BodySize, defaultFG: itemFG, strikeAll: strike,
 	})
-	lay := ui.ShapeRichTextWith(spans, bodyFont, ui.TextShape{Width: maxFloat32(avail-gutter, 60), Justify: !legacy && pal.Style.Justify})
+	lay := shapeRichTextWith(spans, bodyFont, ui.TextShape{Width: maxFloat32(avail-gutter, 60), Justify: !legacy && pal.Style.Justify})
 	_, th := lay.Size()
 
 	gap := float32(4)
@@ -2198,7 +2273,7 @@ func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperTheme
 	ruleCol := orC(ts.RuleColor, pal.TableBorder)
 	strongCol := orC(ts.StrongColor, ruleCol)
 
-	var defaultHeaderBG ui.Color
+	var defaultHeaderBG mygostyle.Color
 	if ts.Rules {
 		defaultHeaderBG = ts.HeaderBG // zero in rules mode unless explicitly set (e.g. Riso pink)
 	} else {
@@ -2236,7 +2311,7 @@ func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperTheme
 			weight := 400
 			track := float32(0)
 			fg := pal.Text
-			var bg ui.Color
+			var bg mygostyle.Color
 			if !ts.Rules {
 				bg = pal.InnerCanvas
 			}
@@ -2267,21 +2342,21 @@ func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperTheme
 				bg = tint
 			}
 
-			align := ui.Start
+			align := mygostyle.Start
 			if a := t.CellAlign(r, c); a != model.ColAlignNone {
 				switch a {
 				case model.ColAlignCenter:
-					align = ui.Center
+					align = mygostyle.Center
 				case model.ColAlignRight:
-					align = ui.End
+					align = mygostyle.End
 				}
 			}
 
-			font := ui.Font{Family: fam, Size: sz, Weight: weight, LineHeight: bodyLead}
+			font := exportFont{Family: fam, Size: sz, Weight: weight, LineHeight: bodyLead}
 			uSpans := toUISpansWith(cellSpans, pal, legacy, spanStyleOpts{
 				family: fam, size: sz, weight: weight, track: track, defaultFG: fg,
 			})
-			lay := ui.ShapeRichTextWith(uSpans, font, ui.TextShape{Width: maxFloat32(cw-2*padCellX, 20), Align: align})
+			lay := shapeRichTextWith(uSpans, font, ui.TextShape{Width: maxFloat32(cw-2*padCellX, 20), Align: align})
 			_, th := lay.Size()
 			if th+2*padCellY > rowH {
 				rowH = th + 2*padCellY

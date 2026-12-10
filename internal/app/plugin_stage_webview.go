@@ -21,6 +21,7 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1045,7 +1046,7 @@ func (c *pluginStageController) NotifyLocaleChanged() {
 	})
 }
 
-func stagePaletteHex(col ui.Color) string {
+func stagePaletteHex(col style.Color) string {
 	return fmt.Sprintf("#%02x%02x%02x", col.R, col.G, col.B)
 }
 
@@ -1220,7 +1221,7 @@ func (c *pluginStageController) ensureWebView(win *mygo.Window, sup *plugins.Sup
 	return wv, ""
 }
 
-func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.Palette, sup *plugins.Supervisor, stage *plugins.ActiveStage, errMsg string) {
+func (c *pluginStageController) renderPlaceholder(pal theme.Palette, sup *plugins.Supervisor, stage *plugins.ActiveStage, errMsg string) {
 	title := strings.TrimSpace(stage.Title)
 	if title == "" {
 		title = stage.StageID
@@ -1234,38 +1235,35 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 	if glassShell {
 		wrapBG = pal.Glass(false).SettingsCanvasBG
 	}
-	wrap := ui.Column(uiCtx.Key("plugin-stage-placeholder-wrap")).
-		Fill().MinWidth(0).MinHeight(0).
-		Background(wrapBG).
-		Padding(theme.Space24).
-		Justify(ui.Center).
-		AlignItems(ui.Center)
+	// TODO(mygo 1.0): .Background(wrapBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	wrap := ui.Column().Key("plugin-stage-placeholder-wrap").
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(wrapBG), style.Padding(theme.Space24), style.Justify(style.Center), style.Align(style.Center))
 	wrap.Children(func() {
 		var card ui.Element
 		if glassShell {
 			card = blockui.GroupCardSurface(
-				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
-					FillWidth().MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
-					Padding(theme.Space24).Gap(theme.Space12),
+				ui.Column().Key("plugin-stage-placeholder").
+					Style(style.Width(style.Fill), style.MaxWidth(pluginStagePlaceholderCardW), style.MinWidth(0), style.Padding(theme.Space24), style.Gap(theme.Space12)),
 			)
 		} else {
+			// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			card = blockui.Elevate(
-				ui.Column(uiCtx.Key("plugin-stage-placeholder")).
-					Width(pluginStagePlaceholderCardW).MaxWidth(pluginStagePlaceholderCardW).MinWidth(0).
-					Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG).
-					Padding(theme.Space24).Gap(theme.Space12),
+				ui.Column().Key("plugin-stage-placeholder").
+					Style(style.Width(pluginStagePlaceholderCardW), style.MaxWidth(pluginStagePlaceholderCardW), style.MinWidth(0), style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusLG), style.Padding(theme.Space24), style.Gap(theme.Space12)),
 				theme.ElevationCard,
 			)
 		}
 		blockui.Probe(card, "plugin-stage-placeholder")
 		card.Children(func() {
-			header := ui.Row(uiCtx.Key("plugin-stage-placeholder-header")).
-				FillWidth().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8)
+			header := ui.Row().Key("plugin-stage-placeholder-header").
+				Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space8))
 			header.Children(func() {
-				ui.Text(uiCtx, title).
-					Grow(1).MinWidth(0).SingleLine().Ellipsis("…").
-					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-					FontWeight(theme.WeightTitle).TextColor(pal.Text)
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(title).
+					Style(style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
+
+						theme.WeightTitle)), style.TextColor(pal.Text))
 				closeIconOpts := blockui.IconButtonOptions{
 					ID:      "plugin-stage-placeholder-close-icon",
 					Label:   theme.Tr("关闭", "Close"),
@@ -1274,15 +1272,15 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 				if glassShell {
 					closeIconOpts.Radius = theme.RadiusPill
 				}
-				closeIcon := blockui.IconButton(uiCtx, icons.Close, closeIconOpts)
-				if closeIcon.Clicked() {
+				closeIcon := blockui.IconButton(icons.Close, closeIconOpts)
+				closeIcon.OnClick(func() {
 					sup.CloseStage(stage.PluginID, stage.StageID)
-				}
+				})
 			})
 
-			ui.Row(uiCtx.Key("plugin-stage-placeholder-meta")).
-				FillWidth().MinWidth(0).Gap(theme.Space6).Wrap().AlignItems(ui.Center).Children(func() {
-				blockui.SemanticTag(uiCtx, blockui.TagOptions{
+			ui.Row().Key("plugin-stage-placeholder-meta").
+				Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				blockui.SemanticTag(blockui.TagOptions{
 					Label:    stage.PluginID,
 					Tone:     blockui.TagOutline,
 					Mono:     true,
@@ -1290,7 +1288,7 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 					Truncate: true,
 				})
 				if route := strings.TrimSpace(stage.Route); route != "" {
-					blockui.SemanticTag(uiCtx, blockui.TagOptions{
+					blockui.SemanticTag(blockui.TagOptions{
 						Label:    route,
 						Tone:     blockui.TagNeutral,
 						Mono:     true,
@@ -1301,40 +1299,40 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 			})
 
 			if strings.TrimSpace(errMsg) != "" {
-				ui.Text(uiCtx, errMsg).
-					FillWidth().MinWidth(0).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.Danger)
+				// TODO(mygo 1.0): .TextColor(pal.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(errMsg).
+					Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger))
 			}
 
-			actions := ui.Row(uiCtx.Key("plugin-stage-placeholder-actions")).
-				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
+			actions := ui.Row().Key("plugin-stage-placeholder-actions").
+				Style(style.Width(style.Fill), style.MinWidth(0), style.Justify(style.End), style.Align(style.Center), style.Gap(theme.Space8))
 			actions.Children(func() {
 				if glassShell {
-					closeBtn := blockui.ActionButtonWithOptions(uiCtx, blockui.ActionButtonOptions{
+					closeBtn := blockui.ActionButtonWithOptions(blockui.ActionButtonOptions{
 						ID:       "plugin-stage-placeholder-close-btn",
 						Label:    theme.Tr("关闭", "Close"),
 						Style:    blockui.ButtonPrimary,
 						Height:   theme.HeightControl,
 						PaddingX: theme.Space16,
 					})
-					if closeBtn.Clicked() {
+					closeBtn.OnClick(func() {
 						sup.CloseStage(stage.PluginID, stage.StageID)
-					}
+					})
 				} else {
-					closeBtn := ui.ButtonBase(uiCtx.Key("plugin-stage-placeholder-close-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Hover).Border(1, pal.BtnBorder).
+					// TODO(mygo 1.0): .Background(pal.Hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(pal.BtnBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					closeBtn := ui.ButtonBase().Key("plugin-stage-placeholder-close-btn").
+						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(pal.Hover), style.BorderWidth(1), style.BorderColor(pal.BtnBorder)).
 						Label(theme.Tr("关闭", "Close"))
 					closeBtn.Children(func() {
-						ui.Text(uiCtx, theme.Tr("关闭", "Close")).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text)
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(theme.Tr("关闭", "Close")).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+								theme.WeightControl)), style.TextColor(pal.Text))
 					})
-					if closeBtn.Clicked() {
+					closeBtn.OnClick(func() {
 						sup.CloseStage(stage.PluginID, stage.StageID)
-					}
+					})
 				}
 			})
 		})
@@ -1343,7 +1341,8 @@ func (c *pluginStageController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 
 // RenderPluginStage renders the active plugin WebView stage (or a themed placeholder
 // when running headless without a native window).
-func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
+func (w *Workspace) RenderPluginStage(pal theme.Palette) {
+	c := ui.Current()
 	if w == nil || w.stageCtrl == nil {
 		return
 	}
@@ -1358,23 +1357,24 @@ func (w *Workspace) RenderPluginStage(c *ui.Context, pal theme.Palette) {
 		return
 	}
 
-	if !(w.modals.HasActiveModal() || w.hasActivePluginModal() || w.modals.IsRecordingShortcut()) && c.Shortcut(0, ui.KeyEscape) {
-		sup.CloseStage(stage.PluginID, stage.StageID)
-		return
+	if !(w.modals.HasActiveModal() || w.hasActivePluginModal() || w.modals.IsRecordingShortcut()) {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			sup.CloseStage(stage.PluginID, stage.StageID)
+		})
 	}
 
 	win := w.Window()
 	if win == nil || win.IsDestroyed() {
-		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, "")
+		w.stageCtrl.renderPlaceholder(pal, sup, stage, "")
 		return
 	}
-	w.stageCtrl.updateChrome(stageChromeFor(blockui.TitleBar(c), c.Zoom(), stage.FullWindow))
+	w.stageCtrl.updateChrome(stageChromeFor(blockui.TitleBar(), c.Zoom(), stage.FullWindow))
 	wv, errMsg := w.stageCtrl.ensureWebView(win, sup, stage, pal)
 	if wv == nil || wv.IsDestroyed() {
-		w.stageCtrl.renderPlaceholder(c, pal, sup, stage, errMsg)
+		w.stageCtrl.renderPlaceholder(pal, sup, stage, errMsg)
 		return
 	}
-	ui.WebView(c.Key("plugin-stage-webview-"+stage.PluginID+"-"+stage.StageID), wv).Fill().
+	ui.WebView(wv).Key("plugin-stage-webview-"+stage.PluginID+"-"+stage.StageID).Style(style.Width(style.Fill), style.Height(style.Fill)).
 		DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			blockui.SetWebViewHole(r)
 		})

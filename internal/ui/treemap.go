@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"block/internal/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,7 +27,7 @@ type TreemapItem struct {
 	Detail    string
 	Bytes     uint64
 	FileCount int
-	Color     ui.Color
+	Color     style.Color
 	Entries   []TreemapEntry
 }
 
@@ -98,7 +99,7 @@ func resolveTileColorKey(it TreemapItem) string {
 // (each category has its own soft pastel surface, border, and harmonized text, zero left bars,
 // zero bottom pill tags) + synchronized同色系 inline granular breakdown list.
 func RenderStorageTreemap(
-	c *ui.Context,
+
 	state *TreemapState,
 	items []TreemapItem,
 	totalBytes uint64,
@@ -152,9 +153,9 @@ func RenderStorageTreemap(
 		}
 	}
 
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space16).Children(func() {
+	ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space16)).Children(func() {
 		if opts.Summary != nil {
-			renderTreemapSummaryHeader(c, opts.Summary)
+			renderTreemapSummaryHeader(opts.Summary)
 		}
 
 		// 2D borderless Bento pastel storage blocks.
@@ -166,61 +167,64 @@ func RenderStorageTreemap(
 		if minH := bentoMinHeight(len(ranked)); bentoH < minH {
 			bentoH = minH
 		}
-		bento := ui.Row(c.Key(canvasKey)).FillWidth().MinWidth(0).Height(bentoH).Gap(theme.Space8).AlignItems(ui.Stretch)
+		// TODO(mygo 1.0): .Height(bentoH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		bento := ui.Row().Key(canvasKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(bentoH), style.Gap(theme.Space8), style.Align(style.Stretch))
 		if opts.CanvasProbeID != "" {
 			Probe(bento, opts.CanvasProbeID)
 		}
 		bento.Children(func() {
 			if len(ranked) == 1 {
-				renderBentoTile(c, ranked[0], totalBytes, selectedID, tilePrefix, bentoTierHero, selectID)
+				renderBentoTile(ranked[0], totalBytes, selectedID, tilePrefix, bentoTierHero, selectID)
 				return
 			}
 
 			// Left column (1.25fr): #1 largest category hero tile.
-			ui.Column(c).Grow(125).Basis(0).MinWidth(0).FillHeight().Children(func() {
-				renderBentoTile(c, ranked[0], totalBytes, selectedID, tilePrefix, bentoTierHero, selectID)
+			ui.Column().Style(style.Grow(125), style.Basis(0), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+				renderBentoTile(ranked[0], totalBytes, selectedID, tilePrefix, bentoTierHero, selectID)
 			})
 
 			// Right column (1fr): stacked tiers (#2 top 94px, #3-#4 flex middle, #5-#7 bottom 60px).
 			rest := ranked[1:]
-			ui.Column(c).Grow(100).Basis(0).MinWidth(0).FillHeight().Gap(theme.Space8).Children(func() {
+			ui.Column().Style(style.Grow(100), style.Basis(0), style.MinWidth(0), style.Height(style.Fill), style.Gap(theme.Space8)).Children(func() {
 				if len(rest) == 1 {
-					renderBentoTile(c, rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
+					renderBentoTile(rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
 					return
 				}
 
-				ui.Row(c).FillWidth().MinWidth(0).Height(bentoSecondaryH).Shrink(0).Children(func() {
-					renderBentoTile(c, rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
+				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(bentoSecondaryH), style.NoShrink(true)).Children(func() {
+					renderBentoTile(rest[0], totalBytes, selectedID, tilePrefix, bentoTierSecondary, selectID)
 				})
 
 				midEnd := min(len(rest), 3)
 				mid := rest[1:midEnd]
 				bot := rest[midEnd:]
 
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if len(mid) > 0 {
-					ui.Row(c).FillWidth().MinWidth(0).Grow(1).MinHeight(bentoMediumMinH).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Grow(1), style.MinHeight(bentoMediumMinH), style.Gap(theme.Space8), style.Align(style.Stretch)).Children(func() {
 						for _, it := range mid {
 							item := it
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
-								renderBentoTile(c, item, totalBytes, selectedID, tilePrefix, bentoTierMedium, selectID)
+							ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+								renderBentoTile(item, totalBytes, selectedID, tilePrefix, bentoTierMedium, selectID)
 							})
 						}
 					})
 				}
 
 				// Compact tiles wrap into rows of at most 3 equal-width tiles so they never get squeezed.
+				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for start := 0; start < len(bot); start += bentoCompactPerRow {
 					row := bot[start:min(start+bentoCompactPerRow, len(bot))]
-					ui.Row(c).FillWidth().MinWidth(0).Height(bentoCompactH).Shrink(0).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(bentoCompactH), style.NoShrink(true), style.Gap(theme.Space8), style.Align(style.Stretch)).Children(func() {
 						for _, it := range row {
 							item := it
-							ui.Column(c).Grow(1).Basis(0).MinWidth(0).FillHeight().Children(func() {
-								renderBentoTile(c, item, totalBytes, selectedID, tilePrefix, bentoTierCompact, selectID)
+							ui.Column().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(style.Fill)).Children(func() {
+								renderBentoTile(item, totalBytes, selectedID, tilePrefix, bentoTierCompact, selectID)
 							})
 						}
 						// Pad short rows so tile widths stay identical across rows.
 						for i := len(row); i < bentoCompactPerRow; i++ {
-							ui.Box(c).Grow(1).Basis(0).MinWidth(0)
+							ui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
 						}
 					})
 				}
@@ -228,31 +232,32 @@ func RenderStorageTreemap(
 		})
 
 		// Borderless synchronized breakdown section separated by whitespace alone.
-		ui.Column(c.Key(detailKey)).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
-					dot := ui.Box(c).Size(theme.Space8, theme.Space8).Shrink(0).Radius(theme.RadiusPill)
-					dot.Background(dot.AnimateColor("treemapDot-"+canvasKey, activeTC.Dot, FadeColor))
-					ui.Text(c, active.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
+		ui.Column().Key(detailKey).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space8)).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center), style.Grow(1), style.MinWidth(0)).Children(func() {
+					ui.Box().Style(style.Width(theme.Space8), style.Height(theme.Space8), style.NoShrink(true), style.Radius(theme.RadiusPill), style.Background(activeTC.Dot), ui.Animate(&ui.Transition{Animation: FadeColor}))
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(active.Label).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
+						theme.WeightControl)), style.TextColor(pal.Text), style.NoShrink(true), style.SingleLine(true))
 					meta := active.Detail
 					if meta != "" {
-						ui.Text(c, meta).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(meta).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					}
 				})
-				ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(style.Gap(theme.Space10), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 					if active.FileCount > 0 {
-						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), active.FileCount)).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Textf(theme.Tr("%d 项", "%d files"), active.FileCount).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 					}
-					ui.Text(c, FormatBytesIEC(active.Bytes)).
-						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
-					ui.Text(c, FormatPercent(active.Bytes, totalBytes)).
-						Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatBytesIEC(active.Bytes)).
+						Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+							theme.WeightControl)), style.TextColor(pal.Text), style.NoShrink(true), style.SingleLine(true))
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatPercent(active.Bytes, totalBytes)).
+						Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 				})
 			})
 
@@ -263,9 +268,11 @@ func RenderStorageTreemap(
 			}
 
 			if len(active.Entries) == 0 {
-				ui.Column(c.Key(detailKey + "-entries")).FillWidth().MinWidth(0).Height(listH).Shrink(0).Children(func() {
-					ui.Text(c, theme.Tr("暂无文件占用", "No files in this category")).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+				// TODO(mygo 1.0): .Height(listH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Column().Key(detailKey+"-entries").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(listH), style.NoShrink(true)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(theme.Tr("暂无文件占用", "No files in this category")).
+						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 				})
 				return
 			}
@@ -279,7 +286,8 @@ func RenderStorageTreemap(
 
 			var shownBytes uint64
 			var shownCount int
-			ui.Column(c.Key(detailKey + "-entries")).FillWidth().MinWidth(0).Height(listH).Shrink(0).Gap(theme.Space2).Children(func() {
+			// TODO(mygo 1.0): .Height(listH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key(detailKey+"-entries").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(listH), style.NoShrink(true), style.Gap(theme.Space2)).Children(func() {
 				for i, ent := range active.Entries {
 					e := ent
 					shownBytes += e.Bytes
@@ -307,39 +315,36 @@ func RenderStorageTreemap(
 						}
 					}
 
-					row := ui.Row(c.Key(fmt.Sprintf("%s-ent-%d", detailKey, i))).FillWidth().MinWidth(0).
-						Height(theme.HeightCompact).Gap(theme.Space12).
-						Radius(theme.RadiusSM).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween)
-					if row.Hovered() {
-						row.Background(pal.Hover)
-					}
+					row := ui.Row().Key(fmt.Sprintf("%s-ent-%d", detailKey, i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightCompact), style.Gap(theme.Space12), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Hover(style.Background(pal.Hover)))
 					row.Children(func() {
-						nameEl := ui.Text(c, displayName).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-						WrappedTooltip(c, nameEl, tip)
-						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						nameEl := ui.Text(displayName).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+						WrappedTooltip(nameEl, tip)
+						ui.Row().Style(style.Gap(theme.Space10), style.NoShrink(true), style.Align(style.Center)).Children(func() {
 							if e.Count > 1 {
-								ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d files"), e.Count)).
-									FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+								// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Textf(theme.Tr("%d 项", "%d files"), e.Count).
+									Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 							}
 							const barTrackW float32 = 56
-							ui.Row(c).Size(barTrackW, theme.Space4).Radius(theme.RadiusPill).Background(pal.Hover).Shrink(0).Children(func() {
+							// TODO(mygo 1.0): .Background(pal.Hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Row().Style(style.Width(barTrackW), style.Height(theme.Space4), style.Radius(theme.RadiusPill), style.Background(pal.Hover), style.NoShrink(true)).Children(func() {
 								if ratio > 0 {
 									fillW := max(float32(3), barTrackW*ratio)
-									ui.Box(c).Size(fillW, theme.Space4).Radius(theme.RadiusPill).Background(activeTC.Dot)
+									// TODO(mygo 1.0): .Size(fillW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									// TODO(mygo 1.0): .Background(activeTC.Dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Box().Style(style.Width(fillW), style.Height(theme.Space4), style.Radius(theme.RadiusPill), style.Background(activeTC.Dot))
 								}
 							})
-							ui.Row(c).Width(68).Justify(ui.End).Shrink(0).Children(func() {
-								ui.Text(c, FormatBytesIEC(e.Bytes)).
-									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(pal.Text).Shrink(0).SingleLine()
+							ui.Row().Style(style.Width(68), style.Justify(style.End), style.NoShrink(true)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(FormatBytesIEC(e.Bytes)).
+									Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.Text), style.NoShrink(true), style.SingleLine(true))
 							})
-							ui.Row(c).Width(42).Justify(ui.End).Shrink(0).Children(func() {
-								ui.Text(c, FormatPercent(e.Bytes, active.Bytes)).
-									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+							ui.Row().Style(style.Width(42), style.Justify(style.End), style.NoShrink(true)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(FormatPercent(e.Bytes, active.Bytes)).
+									Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 							})
 						})
 					})
@@ -355,21 +360,19 @@ func RenderStorageTreemap(
 					if remFiles > 0 {
 						remLabel = fmt.Sprintf(theme.Tr("其余 %d 个文件", "%d other files"), remFiles)
 					}
-					ui.Row(c.Key(detailKey+"-ent-rest")).FillWidth().MinWidth(0).
-						Height(theme.HeightChrome).Gap(theme.Space12).
-						AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, remLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine()
-						ui.Row(c).Gap(theme.Space10).Shrink(0).AlignItems(ui.Center).Children(func() {
-							ui.Row(c).Width(68).Justify(ui.End).Shrink(0).Children(func() {
-								ui.Text(c, FormatBytesIEC(remBytes)).
-									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+					ui.Row().Key(detailKey+"-ent-rest").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(theme.HeightChrome), style.Gap(theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(remLabel).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						ui.Row().Style(style.Gap(theme.Space10), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+							ui.Row().Style(style.Width(68), style.Justify(style.End), style.NoShrink(true)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(FormatBytesIEC(remBytes)).
+									Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 							})
-							ui.Row(c).Width(42).Justify(ui.End).Shrink(0).Children(func() {
-								ui.Text(c, FormatPercent(remBytes, active.Bytes)).
-									Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+							ui.Row().Style(style.Width(42), style.Justify(style.End), style.NoShrink(true)).Children(func() {
+								// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text(FormatPercent(remBytes, active.Bytes)).
+									Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.NoShrink(true), style.SingleLine(true))
 							})
 						})
 					})
@@ -379,33 +382,37 @@ func RenderStorageTreemap(
 	})
 }
 
-func renderTreemapSummaryHeader(c *ui.Context, sum *TreemapSummary) {
+func renderTreemapSummaryHeader(sum *TreemapSummary) {
 	pal := theme.Ocean()
-	ui.Row(c.Key("treemap-summary-header")).FillWidth().MinWidth(0).Gap(theme.Space16).
-		AlignItems(ui.End).Justify(ui.SpaceBetween).Wrap().Children(func() {
-		ui.Column(c).Gap(theme.Space2).MinWidth(0).Children(func() {
+	ui.Row().Key("treemap-summary-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space16), style.Align(style.End), style.Justify(style.SpaceBetween), style.Wrap(true)).Children(func() {
+		ui.Column().Style(style.Gap(theme.Space2), style.MinWidth(0)).Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(sum.TotalLabel) != "" {
-				ui.Text(c, sum.TotalLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine()
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(sum.TotalLabel).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			}
-			ui.Row(c).Gap(theme.Space10).AlignItems(ui.Baseline).Children(func() {
-				ui.Text(c, sum.TotalValue).Font("monospace").FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
-					FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+			ui.Row().Style(style.Gap(theme.Space10), style.Align(style.Baseline)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(sum.TotalValue).Style(style.Font("monospace"), style.FontSize(theme.FontPage), style.FixedLineHeight(theme.LinePage), style.FontWeight(style.Weight(
+					theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if strings.TrimSpace(sum.SubText) != "" {
-					ui.Text(c, sum.SubText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).SingleLine()
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(sum.SubText).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 				}
 			})
 		})
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(sum.Metrics) > 0 {
-			ui.Row(c).Gap(theme.Space20).AlignItems(ui.Center).Wrap().Children(func() {
+			ui.Row().Style(style.Gap(theme.Space20), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				for _, m := range sum.Metrics {
-					ui.Column(c).Gap(theme.Space2).AlignItems(ui.End).Children(func() {
-						ui.Text(c, m.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).SingleLine()
-						ui.Text(c, m.Value).Font("monospace").FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+					ui.Column().Style(style.Gap(theme.Space2), style.Align(style.End)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(m.Label).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(m.Value).Style(style.Font("monospace"), style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
+							theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true))
 					})
 				}
 			})
@@ -464,7 +471,7 @@ const (
 )
 
 func renderBentoTile(
-	c *ui.Context,
+
 	item TreemapItem,
 	totalBytes uint64,
 	selectedID string,
@@ -489,99 +496,106 @@ func renderBentoTile(
 		padY, padX = theme.Space8, theme.Space10
 	}
 
-	btn := ui.ButtonBase(c.Key(tileID)).FillWidth().FillHeight().MinWidth(0).
-		Padding(padY, padX, padY, padX).Radius(theme.RadiusMD).Clip().
-		Cursor(ui.CursorPointer).Label(item.Label)
-
-	hovered := btn.Hovered()
-	pressed := btn.Pressed()
-
 	bg := tc.BG
-	if isSelected || pressed || hovered {
+	if isSelected {
 		bg = tc.HotBG
 	}
-
-	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	TactileCard(btn, hovered, pressed, isSelected, false)
+	btn := ui.ButtonBase().Key(tileID).Style(
+		style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0),
+		style.Padding(padY, padX, padY, padX), style.Radius(theme.RadiusMD),
+		style.Overflow(style.Clip), style.Cursor(style.CursorPointer),
+		style.Background(bg),
+		style.Hover(style.Background(tc.HotBG)),
+		style.Pressed(style.Background(tc.HotBG)),
+		ui.Animate(&ui.Transition{Animation: FadeColor}),
+	).Label(item.Label)
+	btn.OnHover(func(in bool) {
+		if in && onSelect != nil {
+			onSelect(item.ID)
+		}
+	})
+	btn.OnClick(func() {
+		if onSelect != nil {
+			onSelect(item.ID)
+		}
+	})
+	TactileCard(btn, false, false, isSelected, false)
 	Probe(btn, tileID)
 
 	renderTileTitle := func(fontSize, lineHeight float32) {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(c, item.Label).FontSize(fontSize).FixedLineHeight(lineHeight).
-				FontWeight(theme.WeightControl).TextColor(tc.TitleText).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(tc.TitleText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(item.Label).Style(style.FontSize(fontSize), style.FixedLineHeight(lineHeight), style.FontWeight(style.Weight(
+				theme.WeightControl)), style.TextColor(tc.TitleText), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			if isSelected {
-				ui.Box(c).Size(theme.Space6, theme.Space6).Shrink(0).Radius(theme.RadiusPill).Background(tc.Dot)
+				// TODO(mygo 1.0): .Background(tc.Dot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(style.Width(theme.Space6), style.Height(theme.Space6), style.NoShrink(true), style.Radius(theme.RadiusPill), style.Background(tc.Dot))
 			}
 		})
 	}
 
 	btn.Children(func() {
-		ui.Column(c).FillWidth().FillHeight().MinWidth(0).Justify(ui.SpaceBetween).Children(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Justify(style.SpaceBetween)).Children(func() {
 			switch tier {
 			case bentoTierHero:
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6)).Children(func() {
 					renderTileTitle(theme.FontTitle, theme.LineTitle)
-					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
-						FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
-						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
-					ui.Text(c, FormatPercent(item.Bytes, totalBytes)).Font("monospace").
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(tc.SubText).SingleLine()
+					// TODO(mygo 1.0): .TextColor(tc.TitleText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatBytesIEC(item.Bytes)).Style(style.Font("monospace"), style.FontSize(theme.FontPage), style.FixedLineHeight(theme.LinePage), style.FontWeight(style.Weight(
+
+						theme.WeightControl)), style.TextColor(tc.TitleText), style.SingleLine(true), style.Ellipsis("…"))
+					// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatPercent(item.Bytes, totalBytes)).Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(tc.SubText), style.SingleLine(true))
 				})
 				if item.FileCount > 0 {
-					ui.Text(c, fmt.Sprintf(theme.Tr("%d 个文件", "%d files"), item.FileCount)).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(tc.SubText).SingleLine()
+					// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf(theme.Tr("%d 个文件", "%d files"), item.FileCount).
+						Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(tc.SubText), style.SingleLine(true))
 				}
 
 			case bentoTierSecondary:
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space4)).Children(func() {
 					renderTileTitle(theme.FontTitle, theme.LineTitle)
-					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
-						FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
+					// TODO(mygo 1.0): .TextColor(tc.TitleText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatBytesIEC(item.Bytes)).Style(style.Font("monospace"), style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(
+
+						theme.WeightControl)), style.TextColor(tc.TitleText), style.SingleLine(true), style.Ellipsis("…"))
 				})
-				ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-					ui.Text(c, FormatPercent(item.Bytes, totalBytes)).Font("monospace").
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(tc.SubText).SingleLine()
+				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space8)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatPercent(item.Bytes, totalBytes)).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(tc.SubText), style.SingleLine(true))
 					if item.FileCount > 0 {
-						ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(tc.SubText).SingleLine()
+						// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Textf(theme.Tr("%d 项", "%d items"), item.FileCount).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(tc.SubText), style.SingleLine(true))
 					}
 				})
 
 			case bentoTierMedium:
 				renderTileTitle(theme.FontBody, theme.LineBody)
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
-					ui.Text(c, FormatBytesIEC(item.Bytes)).Font("monospace").
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(tc.TitleText).SingleLine().Ellipsis("…")
-					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-						ui.Text(c, FormatPercent(item.Bytes, totalBytes)).Font("monospace").
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(tc.SubText).Shrink(0).SingleLine()
+				ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space2)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(tc.TitleText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(FormatBytesIEC(item.Bytes)).Style(style.Font("monospace"), style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
+
+						theme.WeightControl)), style.TextColor(tc.TitleText), style.SingleLine(true), style.Ellipsis("…"))
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.Space6), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(FormatPercent(item.Bytes, totalBytes)).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(tc.SubText), style.NoShrink(true), style.SingleLine(true))
 						if item.FileCount > 0 {
-							ui.Text(c, fmt.Sprintf(theme.Tr("%d 项", "%d items"), item.FileCount)).
-								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								TextColor(tc.SubText).Shrink(0).SingleLine()
+							// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Textf(theme.Tr("%d 项", "%d items"), item.FileCount).
+								Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(tc.SubText), style.NoShrink(true), style.SingleLine(true))
 						}
 					})
 				})
 
 			case bentoTierCompact:
 				renderTileTitle(theme.FontSmall, theme.LineSmall)
-				ui.Text(c, formatBytesCompact(item.Bytes)).Font("monospace").
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(tc.SubText).SingleLine().Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(tc.SubText) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(formatBytesCompact(item.Bytes)).Style(style.Font("monospace"), style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(tc.SubText), style.SingleLine(true), style.Ellipsis("…"))
 			}
 		})
 	})
-
-	if btn.Clicked() || hovered {
-		onSelect(item.ID)
-	}
 }
 
 // FormatBytesIEC formats byte counts using binary IEC units (B, KiB, MiB, GiB, TiB).

@@ -9,6 +9,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -585,7 +586,7 @@ func (s *Session) tableMoveRow(blockID model.BlockID, from, to int) {
 	s.markDirty()
 }
 
-func (s *Session) tableCopyMarkdown(svc ui.Services, idx int) {
+func (s *Session) tableCopyMarkdown(svc appUi.Services, idx int) {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
@@ -625,7 +626,7 @@ func tableMaxCols(tbl *model.TableData) int {
 	return maxCols
 }
 
-func (s *Session) tableCopyMenuSelection(svc ui.Services, idx int, kind string, targetRow, targetCol int) bool {
+func (s *Session) tableCopyMenuSelection(svc appUi.Services, idx int, kind string, targetRow, targetCol int) bool {
 	if s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
 	}
@@ -690,7 +691,7 @@ func (s *Session) tableCopyMenuSelection(svc ui.Services, idx int, kind string, 
 	return false
 }
 
-func (s *Session) tableCutMenuSelection(svc ui.Services, idx int, kind string, targetRow, targetCol int) bool {
+func (s *Session) tableCutMenuSelection(svc appUi.Services, idx int, kind string, targetRow, targetCol int) bool {
 	if !s.tableCopyMenuSelection(svc, idx, kind, targetRow, targetCol) {
 		return false
 	}
@@ -747,7 +748,7 @@ func (s *Session) tableCutMenuSelection(svc ui.Services, idx int, kind string, t
 	return false
 }
 
-func (s *Session) tablePasteMenuSelection(svc ui.Services, idx int, kind string, targetRow, targetCol int) bool {
+func (s *Session) tablePasteMenuSelection(svc appUi.Services, idx int, kind string, targetRow, targetCol int) bool {
 	if s.readOnly || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
 	}
@@ -789,7 +790,7 @@ func (s *Session) resolveTableCellFill(
 	pal theme.Palette,
 	tblCols theme.TableColors,
 	isCellFocused, cellSelected bool,
-) ui.Color {
+) style.Color {
 	bg := pal.Paper
 	if tbl.IsHeaderCell(rIdx, cIdx) {
 		bg = tblCols.HeaderBG
@@ -827,8 +828,8 @@ func (s *Session) paintTableSelectionFrames(
 	case "table":
 		spread := s.scale(theme.TableOuterHaloSpread)
 		halo := ui.Rect{X: gr.X - spread, Y: gr.Y - spread, W: gr.W + 2*spread, H: gr.H + 2*spread}
-		p.Stroke(halo, tblCols.OuterSelectRing, theme.RadiusSM+spread, spread)
-		p.Stroke(gr, pal.Accent, theme.RadiusSM, strokeW)
+		p.Border(halo, tblCols.OuterSelectRing, spread, theme.RadiusSM+spread)
+		p.Border(gr, pal.Accent, strokeW, theme.RadiusSM)
 	case "col":
 		col := s.tableMenuIndex
 		if col < 0 || col >= len(colWidths) {
@@ -844,7 +845,7 @@ func (s *Session) paintTableSelectionFrames(
 			W: colWidths[col] + 2*ruleW,
 			H: gr.H,
 		}
-		p.Stroke(colRect, pal.Accent, theme.RadiusXS, strokeW)
+		p.Border(colRect, pal.Accent, strokeW, theme.RadiusXS)
 	case "row":
 		row := s.tableMenuIndex
 		if row < 0 || row >= len(tbl.Rows) {
@@ -860,13 +861,13 @@ func (s *Session) paintTableSelectionFrames(
 			W: gr.W,
 			H: cellR.H + 2*ruleW,
 		}
-		p.Stroke(rowRect, pal.Accent, theme.RadiusXS, strokeW)
+		p.Border(rowRect, pal.Accent, strokeW, theme.RadiusXS)
 	}
 }
 
 // --- Notion-Style Edge Pill Handles, Seam Splitters & Intersection '+' Pins ---
 
-func drawPillSixDots(p *ui.Painter, r ui.Rect, horizontal bool, dotR, stepA, stepB float32, col ui.Color) {
+func drawPillSixDots(p *ui.Painter, r ui.Rect, horizontal bool, dotR, stepA, stepB float32, col style.Color) {
 	cx := r.X + r.W*0.5
 	cy := r.Y + r.H*0.5
 	d := dotR * 2
@@ -886,7 +887,6 @@ func drawPillSixDots(p *ui.Painter, r ui.Rect, horizontal bool, dotR, stepA, ste
 }
 
 func (s *Session) renderTableBorderChrome(
-	c *ui.Context,
 	idx int,
 	id model.BlockID,
 	tbl *model.TableData,
@@ -911,7 +911,7 @@ func (s *Session) renderTableBorderChrome(
 	ruleW := appUi.TableGridRuleWidth
 	scrollX := float32(0)
 	if needHScroll {
-		scrollX = s.tableHScroll(id).X
+		scrollX = s.tableHScroll(id).X()
 	}
 
 	var totalGridW float32 = ruleW
@@ -993,39 +993,37 @@ func (s *Session) renderTableBorderChrome(
 	if s.minimal {
 		wholeID := fmt.Sprintf("table-whole-handle-%d", id)
 		wholeSel := s.isTableWholeSelected(id)
-		wb := ui.ButtonBase(c.Key(wholeID)).Absolute().
-			Left(-rowW*0.5).Top(-colH*0.5).Size(rowW+s.scale(theme.Space2), colH+s.scale(theme.Space2)).
-			Radius(theme.RadiusXS).Cursor(ui.CursorPointer).KeepFocus().
+		wb := ui.ButtonBase().Key(wholeID).Style(style.Position(style.Absolute), style.Left(-rowW*0.5), style.Top(-colH*0.5), style.Width(rowW+s.scale(theme.Space2)), style.Height(colH+s.scale(theme.Space2)), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer)).KeepFocus().
 			Label(theme.Tr("整表操作", "Table options"))
-		wHov := wb.Hovered()
 		wBg := tblCols.HandleBG
 		wBd := tblCols.HandleBorder
 		wFg := tblCols.HandleFG
 		if wholeSel {
 			wBg, wBd, wFg = tblCols.HandleActiveBG, pal.Accent, tblCols.HandleActiveFG
-		} else if wHov {
-			wBg, wBd = tblCols.HandleHoverBG, pal.Accent
 		}
 		if glassShell {
-			appUi.GlassControlSurface(wb, wHov, wb.Pressed(), wholeSel)
+			appUi.GlassControlSurface(wb, false, false, wholeSel)
 			if wholeSel {
-				wb.Border(0.5, pal.Accent)
+				wb.Style(style.BorderWidth(0.5), style.BorderColor(pal.Accent))
 			}
 		} else {
 			appUi.AnimateSurfaceColors(wb, wBg, wBd, true)
+			if !wholeSel {
+				wb.Style(style.Hover(style.Background(tblCols.HandleHoverBG), style.BorderColor(pal.Accent)))
+			}
 		}
 		wb.DrawOver(func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR*0.9, stepA*0.8, stepB*0.8, wFg)
 		})
 		appUi.Probe(wb, wholeID)
 		s.recordOverlayBtn(wholeID, wb)
-		if wb.Clicked() {
+		wb.OnClick(func() {
 			s.toggleTableWholeMenu(idx, id)
-		}
+			appUi.Invalidate()
+		})
 	}
 
 	// 1. Column top-border centered pill handles (click -> column menu, drag -> reorder columns).
-	anyColDragHeld := false
 	for ci := 0; ci < cols; ci++ {
 		cIdx := ci
 		centerX := colLefts[cIdx] + colWidths[cIdx]*0.5 - scrollX
@@ -1044,32 +1042,27 @@ func (s *Session) renderTableBorderChrome(
 		if colName == "" {
 			colName = fmt.Sprintf("#%d", cIdx+1)
 		}
-		btn := ui.ButtonBase(c.Key(btnID)).Absolute().
-			Left(centerX-colW*0.5).Top(-colH*0.5).Size(colW, colH).
-			Radius(theme.RadiusXS).KeepFocus().
-			Label(fmt.Sprintf(theme.Tr("选中列 %s", "Select column %s"), colName))
-		hovered := btn.Hovered()
-		pressed := btn.Pressed()
-		dx, dy, held := btn.Dragged()
-		if held || draggingThis {
-			btn.Cursor(ui.CursorGrabbing)
-		} else {
-			btn.Cursor(ui.CursorPointer)
+		cur := style.CursorPointer
+		if draggingThis {
+			cur = style.CursorGrabbing
 		}
+		btn := ui.ButtonBase().Key(btnID).Style(style.Position(style.Absolute), style.Left(centerX-colW*0.5), style.Top(-colH*0.5), style.Width(colW), style.Height(colH), style.Radius(theme.RadiusXS), style.Cursor(cur)).KeepFocus().
+			Label(fmt.Sprintf(theme.Tr("选中列 %s", "Select column %s"), colName))
 
 		bg, bd, fg := tblCols.HandleBG, tblCols.HandleBorder, tblCols.HandleFG
-		if selected || draggingThis || pressed {
+		if selected || draggingThis {
 			bg, bd, fg = tblCols.HandleActiveBG, pal.Accent, tblCols.HandleActiveFG
-		} else if hovered {
-			bg, bd, fg = tblCols.HandleHoverBG, pal.Accent, pal.Text
 		}
 		if glassShell {
-			appUi.GlassControlSurface(btn, hovered, pressed, selected || draggingThis)
+			appUi.GlassControlSurface(btn, false, false, selected || draggingThis)
 			if selected || draggingThis {
-				btn.Border(0.5, pal.Accent)
+				btn.Style(style.BorderWidth(0.5), style.BorderColor(pal.Accent))
 			}
 		} else {
 			appUi.AnimateSurfaceColors(btn, bg, bd, true)
+			if !selected && !draggingThis {
+				btn.Style(style.Hover(style.Background(tblCols.HandleHoverBG), style.BorderColor(pal.Accent)))
+			}
 		}
 		appUi.Elevate(btn, theme.ElevationRaised)
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -1079,49 +1072,65 @@ func (s *Session) renderTableBorderChrome(
 		appUi.Probe(btn, "table-col-handle")
 		s.recordOverlayBtn(btnID, btn)
 
-		if held {
-			anyColDragHeld = true
-			wx, wy := s.dragPointerPoint(btn)
-			if !draggingThis {
+		btn.OnPointer(func(ev ui.PointerEvent) {
+			b := btn.Bounds()
+			wx, wy := b.X+ev.X, b.Y+ev.Y
+			s.lastPointerWin = ui.Point{X: wx, Y: wy}
+			s.lastPointerInside = true
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
 				s.tableDragBlock = id
 				s.tableDragKind = "col"
 				s.tableDragIndex = cIdx
-				s.tableDragStartPt = ui.Point{X: wx - dx, Y: wy - dy}
+				s.tableDragStartPt = ui.Point{X: wx, Y: wy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
-			}
-			if !s.tableDragActive && math.Abs(float64(wx-s.tableDragStartPt.X)) >= blockDragThreshold {
-				s.tableDragActive = true
-				s.tableMenuBlock = 0
-				s.tableMenuKind = ""
-			}
-			if s.tableDragActive && hasFirst {
-				docX := (wx - gridWinLeft) + scrollX
-				for targetC := 0; targetC < cols; targetC++ {
-					mid := colLefts[targetC] + colWidths[targetC]*0.5
-					half := colWidths[targetC] * 0.45
-					if targetC != s.tableDragIndex && docX >= mid-half && docX <= mid+half {
-						s.tableMoveCol(id, s.tableDragIndex, targetC)
-						s.tableDragIndex = targetC
-						s.tableDragMoved = true
-						c.Invalidate()
-						break
+			case ui.PointerMove:
+				if s.tableDragBlock != id || s.tableDragKind != "col" {
+					return
+				}
+				if !s.tableDragActive && math.Abs(float64(wx-s.tableDragStartPt.X)) >= blockDragThreshold {
+					s.tableDragActive = true
+					s.tableMenuBlock = 0
+					s.tableMenuKind = ""
+				}
+				if s.tableDragActive && hasFirst {
+					docX := (wx - gridWinLeft) + scrollX
+					for targetC := 0; targetC < cols; targetC++ {
+						mid := colLefts[targetC] + colWidths[targetC]*0.5
+						half := colWidths[targetC] * 0.45
+						if targetC != s.tableDragIndex && docX >= mid-half && docX <= mid+half {
+							s.tableMoveCol(id, s.tableDragIndex, targetC)
+							s.tableDragIndex = targetC
+							s.tableDragMoved = true
+							appUi.Invalidate()
+							break
+						}
 					}
 				}
+			case ui.PointerRelease, ui.PointerCancel:
+				if s.tableDragBlock == id && s.tableDragKind == "col" {
+					s.tableDragBlock = 0
+					s.tableDragKind = ""
+					s.tableDragActive = false
+					appUi.Invalidate()
+				}
 			}
-		} else if btn.Clicked() && !s.tableDragMoved {
+		})
+		btn.OnClick(func() {
+			if s.tableDragMoved {
+				s.tableDragMoved = false
+				return
+			}
 			s.toggleTableColMenu(idx, id, cIdx)
-		}
-	}
-	if !anyColDragHeld && s.tableDragBlock == id && s.tableDragKind == "col" {
-		s.tableDragBlock = 0
-		s.tableDragKind = ""
-		s.tableDragActive = false
-		s.tableDragMoved = false
+			appUi.Invalidate()
+		})
 	}
 
 	// 2. Row left-border centered pill handles (click -> row menu, drag -> reorder rows).
-	anyRowDragHeld := false
 	for ri := 0; ri < rows; ri++ {
 		rIdx := ri
 		centerY := rowTops[rIdx] + rowHeights[rIdx]*0.5
@@ -1133,32 +1142,27 @@ func (s *Session) renderTableBorderChrome(
 			continue
 		}
 
-		btn := ui.ButtonBase(c.Key(btnID)).Absolute().
-			Left(-rowW*0.5).Top(centerY-rowH*0.5).Size(rowW, rowH).
-			Radius(theme.RadiusXS).KeepFocus().
-			Label(fmt.Sprintf(theme.Tr("选中第 %d 行", "Select row %d"), rIdx+1))
-		hovered := btn.Hovered()
-		pressed := btn.Pressed()
-		dx, dy, held := btn.Dragged()
-		if held || draggingThis {
-			btn.Cursor(ui.CursorGrabbing)
-		} else {
-			btn.Cursor(ui.CursorPointer)
+		cur := style.CursorPointer
+		if draggingThis {
+			cur = style.CursorGrabbing
 		}
+		btn := ui.ButtonBase().Key(btnID).Style(style.Position(style.Absolute), style.Left(-rowW*0.5), style.Top(centerY-rowH*0.5), style.Width(rowW), style.Height(rowH), style.Radius(theme.RadiusXS), style.Cursor(cur)).KeepFocus().
+			Label(fmt.Sprintf(theme.Tr("选中第 %d 行", "Select row %d"), rIdx+1))
 
 		bg, bd, fg := tblCols.HandleBG, tblCols.HandleBorder, tblCols.HandleFG
-		if selected || draggingThis || pressed {
+		if selected || draggingThis {
 			bg, bd, fg = tblCols.HandleActiveBG, pal.Accent, tblCols.HandleActiveFG
-		} else if hovered {
-			bg, bd, fg = tblCols.HandleHoverBG, pal.Accent, pal.Text
 		}
 		if glassShell {
-			appUi.GlassControlSurface(btn, hovered, pressed, selected || draggingThis)
+			appUi.GlassControlSurface(btn, false, false, selected || draggingThis)
 			if selected || draggingThis {
-				btn.Border(0.5, pal.Accent)
+				btn.Style(style.BorderWidth(0.5), style.BorderColor(pal.Accent))
 			}
 		} else {
 			appUi.AnimateSurfaceColors(btn, bg, bd, true)
+			if !selected && !draggingThis {
+				btn.Style(style.Hover(style.Background(tblCols.HandleHoverBG), style.BorderColor(pal.Accent)))
+			}
 		}
 		appUi.Elevate(btn, theme.ElevationRaised)
 		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
@@ -1168,49 +1172,66 @@ func (s *Session) renderTableBorderChrome(
 		appUi.Probe(btn, "table-row-handle")
 		s.recordOverlayBtn(btnID, btn)
 
-		if held {
-			anyRowDragHeld = true
-			wx, wy := s.dragPointerPoint(btn)
-			if !draggingThis {
+		btn.OnPointer(func(ev ui.PointerEvent) {
+			b := btn.Bounds()
+			wx, wy := b.X+ev.X, b.Y+ev.Y
+			s.lastPointerWin = ui.Point{X: wx, Y: wy}
+			s.lastPointerInside = true
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
 				s.tableDragBlock = id
 				s.tableDragKind = "row"
 				s.tableDragIndex = rIdx
-				s.tableDragStartPt = ui.Point{X: wx - dx, Y: wy - dy}
+				s.tableDragStartPt = ui.Point{X: wx, Y: wy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
-			}
-			if !s.tableDragActive && math.Abs(float64(wy-s.tableDragStartPt.Y)) >= blockDragThreshold {
-				s.tableDragActive = true
-				s.tableMenuBlock = 0
-				s.tableMenuKind = ""
-			}
-			if s.tableDragActive && hasFirst {
-				relY := wy - gridWinTop
-				minTarget := 1
-				if tbl.NoHeaderRow || s.tableDragIndex == 0 {
-					minTarget = 0
+			case ui.PointerMove:
+				if s.tableDragBlock != id || s.tableDragKind != "row" {
+					return
 				}
-				for targetR := minTarget; targetR < rows; targetR++ {
-					mid := rowTops[targetR] + rowHeights[targetR]*0.5
-					half := rowHeights[targetR] * 0.45
-					if targetR != s.tableDragIndex && relY >= mid-half && relY <= mid+half {
-						s.tableMoveRow(id, s.tableDragIndex, targetR)
-						s.tableDragIndex = targetR
-						s.tableDragMoved = true
-						c.Invalidate()
-						break
+				if !s.tableDragActive && math.Abs(float64(wy-s.tableDragStartPt.Y)) >= blockDragThreshold {
+					s.tableDragActive = true
+					s.tableMenuBlock = 0
+					s.tableMenuKind = ""
+				}
+				if s.tableDragActive && hasFirst {
+					relY := wy - gridWinTop
+					minTarget := 1
+					if tbl.NoHeaderRow || s.tableDragIndex == 0 {
+						minTarget = 0
+					}
+					for targetR := minTarget; targetR < rows; targetR++ {
+						mid := rowTops[targetR] + rowHeights[targetR]*0.5
+						half := rowHeights[targetR] * 0.45
+						if targetR != s.tableDragIndex && relY >= mid-half && relY <= mid+half {
+							s.tableMoveRow(id, s.tableDragIndex, targetR)
+							s.tableDragIndex = targetR
+							s.tableDragMoved = true
+							appUi.Invalidate()
+							break
+						}
 					}
 				}
+			case ui.PointerRelease, ui.PointerCancel:
+				if s.tableDragBlock == id && s.tableDragKind == "row" {
+					s.tableDragBlock = 0
+					s.tableDragKind = ""
+					s.tableDragActive = false
+					appUi.Invalidate()
+				}
 			}
-		} else if btn.Clicked() && !s.tableDragMoved {
+		})
+		btn.OnClick(func() {
+			if s.tableDragMoved {
+				s.tableDragMoved = false
+				return
+			}
 			s.toggleTableRowMenu(idx, id, rIdx)
-		}
-	}
-	if !anyRowDragHeld && s.tableDragBlock == id && s.tableDragKind == "row" {
-		s.tableDragBlock = 0
-		s.tableDragKind = ""
-		s.tableDragActive = false
-		s.tableDragMoved = false
+			appUi.Invalidate()
+		})
 	}
 
 	// 3. Vertical column border seams: drag to resize width, double-click to auto-fit.
@@ -1218,7 +1239,6 @@ func (s *Session) renderTableBorderChrome(
 	lineW := s.scale(theme.ResizeLineWidth)
 	z := s.zoom()
 
-	anyResizeHeld := false
 	for ci := 0; ci < cols-1; ci++ {
 		cIdx := ci
 		seamX := colLefts[cIdx] + colWidths[cIdx] + ruleW*0.5 - scrollX
@@ -1226,14 +1246,11 @@ func (s *Session) renderTableBorderChrome(
 			continue
 		}
 		seamID := fmt.Sprintf("table-col-seam-%d-%d", id, cIdx)
-		seam := ui.Box(c.Key(seamID)).Absolute().
-			Left(seamX - splitHitW*0.5).Top(0).Height(gridH).Width(splitHitW).
-			Cursor(ui.CursorResizeColumn)
-		dx, _, held := seam.Dragged()
-		seamHov := seam.Hovered()
+		seam := ui.Box().Key(seamID).Style(style.Position(style.Absolute), style.Left(seamX-splitHitW*0.5), style.Top(0), style.Height(gridH), style.Width(splitHitW), style.Cursor(style.CursorResizeColumn))
 		resizingThis := s.tableResizeBlock == id && s.tableResizeCol == cIdx
+		seamHov := s.pointerInElement(seam)
 
-		if (seamHov && s.tableMenuBlock != id) || held || resizingThis {
+		if (seamHov && s.tableMenuBlock != id) || resizingThis {
 			seam.DrawOver(func(p *ui.Painter, r ui.Rect) {
 				lx := r.X + r.W*0.5 - lineW*0.5
 				p.Fill(ui.Rect{X: lx, Y: r.Y, W: lineW, H: r.H}, pal.Accent, lineW*0.5)
@@ -1241,84 +1258,100 @@ func (s *Session) renderTableBorderChrome(
 		}
 		appUi.Probe(seam, seamID)
 
-		if seam.DoubleClicked() {
-			if cIdx < len(tbl.Widths) && tbl.Widths[cIdx] > 0 {
-				s.pushUndo()
-				tbl.Widths[cIdx] = 0
-				hasAny := false
-				for _, w := range tbl.Widths {
-					if w > 0 {
-						hasAny = true
-						break
+		seam.OnPointer(func(ev ui.PointerEvent) {
+			b := seam.Bounds()
+			wx, wy := b.X+ev.X, b.Y+ev.Y
+			s.lastPointerWin = ui.Point{X: wx, Y: wy}
+			s.lastPointerInside = true
+			switch ev.Kind {
+			case ui.PointerPress:
+				if ev.Button != 0 {
+					return
+				}
+				if ev.Clicks >= 2 {
+					if cIdx < len(tbl.Widths) && tbl.Widths[cIdx] > 0 {
+						s.pushUndo()
+						tbl.Widths[cIdx] = 0
+						hasAny := false
+						for _, w := range tbl.Widths {
+							if w > 0 {
+								hasAny = true
+								break
+							}
+						}
+						if !hasAny {
+							tbl.Widths = nil
+						}
+						s.doc.Blocks[idx].Dirty = true
+						s.doc.Blocks[idx].CleanSource = ""
+						s.markDirty()
+						appUi.Invalidate()
 					}
+					return
 				}
-				if !hasAny {
-					tbl.Widths = nil
-				}
-				s.doc.Blocks[idx].Dirty = true
-				s.doc.Blocks[idx].CleanSource = ""
-				s.markDirty()
-			}
-		} else if held {
-			anyResizeHeld = true
-			if !resizingThis {
 				s.tableResizeBlock = id
 				s.tableResizeCol = cIdx
 				baseUnscaled := colWidths[cIdx] / max(z, 0.1)
 				s.tableResizeStartW = baseUnscaled
+				s.tableResizeStartX = wx
 				s.tableResizeCurW = baseUnscaled
 				s.tableMenuBlock = 0
 				s.tableMenuKind = ""
-			}
-			if dx != 0 {
+				appUi.Invalidate()
+			case ui.PointerMove:
+				if s.tableResizeBlock != id || s.tableResizeCol != cIdx {
+					return
+				}
+				dx := wx - s.tableResizeStartX
 				minUnscaled := tMinColW / max(z, 0.1)
 				maxUnscaled := max(tMaxColW*1.6, 560) / max(z, 0.1)
-				s.tableResizeCurW = clampFloat32(s.tableResizeCurW+dx/max(z, 0.1), minUnscaled, maxUnscaled)
-				c.Invalidate()
+				nextW := clampFloat32(s.tableResizeStartW+dx/max(z, 0.1), minUnscaled, maxUnscaled)
+				if nextW != s.tableResizeCurW {
+					s.tableResizeCurW = nextW
+					appUi.Invalidate()
+				}
+			case ui.PointerRelease, ui.PointerCancel:
+				if s.tableResizeBlock == id && s.tableResizeCol == cIdx {
+					rc := s.tableResizeCol
+					finalW := float32(math.Round(float64(s.tableResizeCurW)))
+					startW := s.tableResizeStartW
+					s.tableResizeBlock = 0
+					if ev.Kind == ui.PointerRelease && rc >= 0 && rc < cols && math.Abs(float64(finalW-startW)) >= 1 {
+						s.pushUndo()
+						if len(tbl.Widths) < cols {
+							ws := make([]float32, cols)
+							for i := 0; i < cols; i++ {
+								if i < len(tbl.Widths) && tbl.Widths[i] > 0 {
+									ws[i] = tbl.Widths[i]
+								} else {
+									ws[i] = float32(math.Round(float64(colWidths[i] / max(z, 0.1))))
+								}
+							}
+							tbl.Widths = ws
+						}
+						tbl.Widths[rc] = finalW
+						s.doc.Blocks[idx].Dirty = true
+						s.doc.Blocks[idx].CleanSource = ""
+						s.markDirty()
+					}
+					appUi.Invalidate()
+				}
 			}
-		}
+		})
 
-		if held || resizingThis {
+		if resizingThis {
 			badgeText := fmt.Sprintf("%dpx", int(math.Round(float64(colWidths[cIdx]/max(z, 0.1)))))
-			badge := ui.Row(c.Key(fmt.Sprintf("table-col-badge-%d-%d", id, cIdx))).Absolute().
-				Left(min(seamX+appUi.MenuPx(theme.Space6), max(visW-appUi.MenuPx(72), 0))).
-				Top(appUi.MenuPx(theme.Space8)).Height(appUi.MenuPx(theme.TableResizeBadgeH)).
-				PaddingX(appUi.MenuPx(theme.Space8)).AlignItems(ui.Center).IgnoreInput(true)
+			badge := ui.Row().Key(fmt.Sprintf("table-col-badge-%d-%d", id, cIdx)).Style(style.Position(style.Absolute), style.Left(min(seamX+appUi.MenuPx(theme.Space6), max(visW-appUi.MenuPx(72), 0))), style.Top(appUi.MenuPx(theme.Space8)), style.Height(appUi.MenuPx(theme.TableResizeBadgeH)), style.Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space8)), style.Align(style.Center)).IgnoreInput(true)
 			if glassShell {
 				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
 			} else {
-				badge.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Menu).Border(1, pal.Accent)
+				badge.Style(style.Radius(appUi.MenuPx(theme.RadiusSM)), style.Background(pal.Menu), style.BorderWidth(1), style.BorderColor(pal.Accent))
 				appUi.Elevate(badge, theme.ElevationRaised)
 			}
 			badge.Children(func() {
-				ui.Text(c, badgeText).Font(resolvedCodeFont()).FontSize(appUi.MenuPx(theme.FontMeta)).
-					FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
+				ui.Text(badgeText).Style(style.Font(resolvedCodeFont()), style.FontSize(appUi.MenuPx(theme.FontMeta)), style.FontWeight(style.Weight(
+					theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true))
 			})
-		}
-	}
-
-	if !anyResizeHeld && s.tableResizeBlock == id {
-		rc := s.tableResizeCol
-		finalW := float32(math.Round(float64(s.tableResizeCurW)))
-		startW := s.tableResizeStartW
-		s.tableResizeBlock = 0
-		if rc >= 0 && rc < cols && math.Abs(float64(finalW-startW)) >= 1 {
-			s.pushUndo()
-			if len(tbl.Widths) < cols {
-				ws := make([]float32, cols)
-				for i := 0; i < cols; i++ {
-					if i < len(tbl.Widths) && tbl.Widths[i] > 0 {
-						ws[i] = tbl.Widths[i]
-					} else {
-						ws[i] = float32(math.Round(float64(colWidths[i] / max(z, 0.1))))
-					}
-				}
-				tbl.Widths = ws
-			}
-			tbl.Widths[rc] = finalW
-			s.doc.Blocks[idx].Dirty = true
-			s.doc.Blocks[idx].CleanSource = ""
-			s.markDirty()
 		}
 	}
 }
@@ -1338,7 +1371,8 @@ func (s *Session) isOverlayBtnHovered(btnID string) bool {
 
 // --- Notion-Style Table Border Context Menu Overlay ---
 
-func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
+func (s *Session) renderTableBorderMenuOverlay() {
+	c := ui.Current()
 	if s.tableMenuBlock == 0 || s.tableMenuKind == "" {
 		return
 	}
@@ -1371,7 +1405,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 		targetCol = clampInt(s.tableMenuIndex, 0, cols-1)
 	}
 
-	vp, winW, winH := s.overlayViewport(c)
+	vp, winW, winH := s.overlayViewport()
 	var trigger ui.Rect
 	var hasTrig bool
 	alignKind := appUi.AlignLeft
@@ -1527,7 +1561,7 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 			}},
 			{Separator: true},
 			{ID: "tbl-copy-md", Label: theme.Tr("复制为 Markdown 表格", "Copy as Markdown"), Icon: &icCopy, OnClick: func() {
-				s.tableCopyMarkdown(c.Services(), idx)
+				s.tableCopyMarkdown(appUi.ServicesFrom(c), idx)
 				closeMenu()
 			}},
 			{ID: "tbl-fit-cols", Label: theme.Tr("均分自动列宽", "Auto-fit column widths"), Icon: &icCols, Disabled: len(tbl.Widths) == 0, OnClick: func() {
@@ -1607,58 +1641,58 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 	estH := min(measH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(c, func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column(c.Key("table-menu")).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(menuW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .MaxHeight(maxH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("table-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 		shell.Focusable().FocusRing(false).AutoFocus()
-		cur := ui.Local(shell, localMenuCursorKey{}, func() int { return -1 })
-		appUi.NavigateMenu(c, shell, entries, cur)
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyC) {
-			if s.tableCopyMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
+		cur := &s.tableMenuCursor
+		appUi.NavigateMenu(shell, entries, cur)
+		shell.OverlayShortcut(ui.Cmd, ui.KeyC, func() {
+			if s.tableCopyMenuSelection(appUi.ServicesFrom(c), idx, kind, targetRow, targetCol) {
 				closeMenu()
-				c.Invalidate()
-				return
+				appUi.Invalidate()
 			}
-		}
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyX) {
-			if s.tableCutMenuSelection(c.Services(), idx, kind, targetRow, targetCol) {
+		})
+		shell.OverlayShortcut(ui.Cmd, ui.KeyX, func() {
+			if s.tableCutMenuSelection(appUi.ServicesFrom(c), idx, kind, targetRow, targetCol) {
 				closeMenu()
-				c.Invalidate()
-				return
+				appUi.Invalidate()
 			}
-		}
-		if shell.OverlayShortcut(ui.Cmd, ui.KeyV) {
-			if s.readOnly {
-				closeMenu()
-				c.Invalidate()
-				return
-			}
+		})
+		shell.OverlayShortcut(ui.Cmd, ui.KeyV, func() {
 			closeMenu()
-			s.tablePasteMenuSelection(c.Services(), idx, kind, targetRow, targetCol)
-			c.Invalidate()
-			return
+			if !s.readOnly {
+				s.tablePasteMenuSelection(appUi.ServicesFrom(c), idx, kind, targetRow, targetCol)
+			}
+			appUi.Invalidate()
+		})
+		if !s.readOnly && deleteAction != nil {
+			shell.OverlayShortcut(0, ui.KeyBackspace, func() {
+				deleteAction()
+				appUi.Invalidate()
+			})
+			shell.OverlayShortcut(0, ui.KeyDelete, func() {
+				deleteAction()
+				appUi.Invalidate()
+			})
 		}
-		if !s.readOnly && deleteAction != nil && (shell.OverlayShortcut(0, ui.KeyBackspace) || shell.OverlayShortcut(0, ui.KeyDelete)) {
-			deleteAction()
-			c.Invalidate()
-			return
-		}
-		if shell.OverlayShortcut(0, ui.KeyEscape) {
+		shell.OverlayShortcut(0, ui.KeyEscape, func() {
 			closeMenu()
-			c.Invalidate()
-			return
-		}
+			appUi.Invalidate()
+		})
 		appUi.Probe(shell, "table-menu")
 		s.recordOverlayPanel("table-menu", shell)
 
 		shell.Children(func() {
-			appUi.Scroll(c.Key("table-menu-scroll")).FillWidth().MaxHeight(appUi.MenuInnerMaxHeight(maxH)).Children(func() {
-				ui.Column(c.Key("table-menu-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap)).Children(func() {
+			appUi.Scroll().Key("table-menu-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+				ui.Column().Key("table-menu-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap))).Children(func() {
 					if headerTitle != "" {
-						hdr := ui.Row(c.Key("table-menu-hdr")).FillWidth().Height(appUi.MenuPx(theme.HeightCompact)).
-							PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center)
+						hdr := ui.Row().Key("table-menu-hdr").Style(style.Width(style.Fill), style.Height(appUi.MenuPx(theme.HeightCompact)), style.Padding(0, appUi.MenuPx(theme.Space10), 0, appUi.MenuPx(theme.Space10)), style.Align(style.Center))
 						hdr.Children(func() {
-							ui.Text(c, headerTitle).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).
-								TextColor(pal.MenuMuted).Grow(1).SingleLine()
+							ui.Text(headerTitle).Style(style.FontSize(appUi.MenuPx(theme.FontSmall)), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.MenuMuted), style.Grow(1), style.SingleLine(true))
 						})
 					}
 
@@ -1668,17 +1702,16 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 						if kind == "table" {
 							alignLabel = theme.Tr("整表对齐", "Alignment")
 						}
-						alignRow := ui.Row(c.Key("table-menu-align-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
-							Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+						alignRow := ui.Row().Key("table-menu-align-row").Style(style.Width(style.Fill), style.Height(appUi.MenuPx(theme.HeightControl)), style.Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space10)), style.Align(style.Center), style.Justify(style.SpaceBetween))
 						alignRow.Children(func() {
-							ui.Text(c, alignLabel).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
+							ui.Text(alignLabel).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.TextColor(pal.Text), style.SingleLine(true))
 							glassShell := theme.GlassShellEnabled()
 							segPad := appUi.MenuPx(theme.Space2)
-							seg := ui.Row(c.Key("table-menu-align-seg")).Padding(segPad).Gap(segPad)
+							seg := ui.Row().Key("table-menu-align-seg").Style(style.Padding(segPad), style.Gap(segPad))
 							if glassShell {
-								appUi.GlassControlSurface(seg, seg.Hovered(), false, false)
+								appUi.GlassControlSurface(seg, false, false, false)
 							} else {
-								seg.Radius(appUi.MenuPx(theme.RadiusSM)).Background(pal.Shell).Border(1, tblCols.Border)
+								seg.Style(style.Radius(appUi.MenuPx(theme.RadiusSM)), style.Background(pal.Shell), style.BorderWidth(1), style.BorderColor(tblCols.Border))
 							}
 							segBoxW := appUi.MenuPx(theme.TableAlignSegBoxW)
 							segBoxH := appUi.MenuPx(theme.TableAlignSegBoxH)
@@ -1695,15 +1728,15 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 									{"tbl-align-center", model.ColAlignCenter, icons.AlignCenter, theme.Tr("居中对齐", "Align center")},
 									{"tbl-align-right", model.ColAlignRight, icons.AlignRight, theme.Tr("右对齐", "Align right")},
 								} {
+									opt := opt
 									active := uniform && curAlign == opt.align
-									ab := ui.ButtonBase(c.Key(opt.id)).Size(segBoxW, segBoxH).
-										Center().Radius(segBtnRad).Cursor(ui.CursorPointer).Label(opt.label)
+									rad := segBtnRad
 									if glassShell {
-										ab.Radius(theme.RadiusPill)
+										rad = theme.RadiusPill
 									}
-									hov := ab.Hovered()
-									bg := ui.Transparent
-									bd := ui.Transparent
+									ab := ui.ButtonBase().Key(opt.id).Style(style.Width(segBoxW), style.Height(segBoxH), style.Align(style.Center), style.Justify(style.Center), style.Radius(rad), style.Cursor(style.CursorPointer)).Label(opt.label)
+									bg := style.Transparent
+									bd := style.Transparent
 									fg := pal.TextSecondary
 									if active {
 										if glassShell {
@@ -1712,12 +1745,12 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 										} else {
 											bg, bd, fg = pal.Selected, pal.SelectedBorder, pal.Text
 										}
-									} else if hov {
+									} else {
+										hoverBG := pal.MenuHover
 										if glassShell {
-											bg, fg = pal.Glass(false).MenuHoverBG, pal.Text
-										} else {
-											bg, fg = pal.MenuHover, pal.Text
+											hoverBG = pal.Glass(false).MenuHoverBG
 										}
+										ab.Style(style.Hover(style.Background(hoverBG)))
 									}
 									appUi.AnimateSurfaceColors(ab, bg, bd, active)
 									ab.Children(func() {
@@ -1725,18 +1758,21 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 										if active {
 											ic = pal.LitDuoIconColors(pal.Text)
 										}
-										icons.DrawAnimated(c, opt.icon, segIconSz, ic, active || hov || ab.Pressed())
+										icons.DrawAnimated(opt.icon, segIconSz, ic, active)
 									})
 									appUi.Probe(ab, opt.id)
-									if !s.readOnly && ab.Clicked() {
-										switch kind {
-										case "row":
-											s.tableSetRowAlign(id, targetRow, opt.align)
-										case "table":
-											s.tableSetAllAlign(id, opt.align)
-										default:
-											s.tableSetColAlign(id, targetCol, opt.align)
-										}
+									if !s.readOnly {
+										ab.OnClick(func() {
+											switch kind {
+											case "row":
+												s.tableSetRowAlign(id, targetRow, opt.align)
+											case "table":
+												s.tableSetAllAlign(id, opt.align)
+											default:
+												s.tableSetColAlign(id, targetCol, opt.align)
+											}
+											appUi.Invalidate()
+										})
 									}
 								}
 							})
@@ -1756,31 +1792,31 @@ func (s *Session) renderTableBorderMenuOverlay(c *ui.Context) {
 
 					for i, it := range entries {
 						if showTintBar && i == lastSepIdx {
-							appUi.MenuRow(c, appUi.MenuItemSpec{Separator: true}, false)
-							s.renderTableMenuTintRow(c, id, tbl, kind, targetRow, targetCol, pal, tblCols)
+							appUi.MenuRow(appUi.MenuItemSpec{Separator: true}, false)
+							s.renderTableMenuTintRow(id, tbl, kind, targetRow, targetCol, pal, tblCols)
 						}
 						if s.readOnly && it.ID != "tbl-copy-md" && !it.Separator {
 							it.Disabled = true
 						}
-						appUi.MenuRow(c, it, i == *cur)
+						appUi.MenuRow(it, i == *cur)
 					}
 				})
 			})
 		})
-		if shell.PressedOutside() {
+		shell.OnPressOutside(func() {
 			pt, hasPt := s.windowPointerStatus()
 			inTrigger := hasPt && trigger.W > 0 && trigger.H > 0 &&
 				pt.X >= trigger.X && pt.X <= trigger.X+trigger.W &&
 				pt.Y >= trigger.Y && pt.Y <= trigger.Y+trigger.H
 			if !inTrigger {
 				closeMenu()
+				appUi.Invalidate()
 			}
-		}
+		})
 	})
 }
 
 func (s *Session) renderTableMenuTintRow(
-	c *ui.Context,
 	id model.BlockID,
 	tbl *model.TableData,
 	kind string,
@@ -1790,17 +1826,16 @@ func (s *Session) renderTableMenuTintRow(
 ) {
 	curTint, uniform := tableUniformTint(tbl, kind, targetRow, targetCol)
 
-	tintRow := ui.Row(c.Key("table-menu-tint-row")).FillWidth().Height(appUi.MenuPx(theme.HeightControl)).
-		PaddingX(appUi.MenuPx(theme.Space10)).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+	tintRow := ui.Row().Key("table-menu-tint-row").Style(style.Width(style.Fill), style.Height(appUi.MenuPx(theme.HeightControl)), style.Padding(0, appUi.MenuPx(theme.Space10), 0, appUi.MenuPx(theme.Space10)), style.Align(style.Center), style.Justify(style.SpaceBetween))
 	tintRow.Children(func() {
-		ui.Text(c, theme.Tr("底色标记", "Background")).FontSize(appUi.MenuPx(theme.FontBody)).TextColor(pal.Text).SingleLine()
+		ui.Text(theme.Tr("底色标记", "Background")).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.TextColor(pal.Text), style.SingleLine(true))
 		swatchSz := appUi.MenuPx(theme.TableSwatchSize)
-		swRow := ui.Row(c.Key("table-menu-swatches")).AlignItems(ui.Center).Gap(appUi.MenuPx(theme.Space4))
+		swRow := ui.Row().Key("table-menu-swatches").Style(style.Align(style.Center), style.Gap(appUi.MenuPx(theme.Space4)))
 		swRow.Children(func() {
 			for _, sw := range []struct {
 				id    string
 				tint  model.TableTint
-				fill  ui.Color
+				fill  style.Color
 				label string
 			}{
 				{"tbl-tint-none", model.TableTintNone, pal.Paper, theme.Tr("默认无底色", "Default")},
@@ -1810,26 +1845,30 @@ func (s *Session) renderTableMenuTintRow(
 				{"tbl-tint-amber", model.TableTintAmber, tblCols.SwatchAmber, theme.Tr("琥珀提醒底色", "Amber")},
 				{"tbl-tint-rose", model.TableTintRose, tblCols.SwatchRose, theme.Tr("珊瑚警示底色", "Rose")},
 			} {
+				sw := sw
 				on := uniform && curTint == sw.tint
-				btn := ui.ButtonBase(c.Key(sw.id)).Size(swatchSz, swatchSz).
-					Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(sw.label)
 				bd := tblCols.HandleBorder
 				bw := float32(1)
 				if on {
 					bd = pal.Accent
 					bw = theme.TableSwatchRingWidth
-				} else if btn.Hovered() {
-					bd = pal.Accent
 				}
-				btn.Background(sw.fill).Border(bw, bd)
-				appUi.TactileButton(btn, btn.Hovered(), btn.Pressed(), on)
+				btn := ui.ButtonBase().Key(sw.id).Style(
+					style.Width(swatchSz), style.Height(swatchSz), style.Radius(theme.RadiusPill), style.Cursor(style.CursorPointer),
+					style.Background(sw.fill), style.BorderWidth(bw), style.BorderColor(bd),
+					style.Hover(style.BorderColor(pal.Accent)),
+				).Label(sw.label)
+				appUi.TactileButton(btn, false, false, on)
 				appUi.Probe(btn, sw.id)
-				if !s.readOnly && btn.Clicked() {
-					if kind == "row" {
-						s.tableSetRowTint(id, targetRow, sw.tint)
-					} else {
-						s.tableSetColTint(id, targetCol, sw.tint)
-					}
+				if !s.readOnly {
+					btn.OnClick(func() {
+						if kind == "row" {
+							s.tableSetRowTint(id, targetRow, sw.tint)
+						} else {
+							s.tableSetColTint(id, targetCol, sw.tint)
+						}
+						appUi.Invalidate()
+					})
 				}
 			}
 		})

@@ -3,11 +3,12 @@ package ui
 import (
 	"unicode/utf8"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // BuildHighlightSpans slices text into plain and highlighted spans based on UTF-8 byte ranges.
-func BuildHighlightSpans(text string, marks [][2]int, hlBG ui.Color) []ui.Span {
+func BuildHighlightSpans(text string, marks [][2]int, hlBG s.Color) []ui.Span {
 	spans := make([]ui.Span, 0, len(marks)*2+1)
 	pos := 0
 	for _, r := range marks {
@@ -27,7 +28,7 @@ func BuildHighlightSpans(text string, marks [][2]int, hlBG ui.Color) []ui.Span {
 		if start > pos {
 			spans = append(spans, ui.Span{Text: text[pos:start]})
 		}
-		spans = append(spans, ui.Span{Text: text[start:end], Background: hlBG})
+		spans = append(spans, ui.Span{Text: text[start:end], Style: s.Background(hlBG)})
 		pos = end
 	}
 	if pos < len(text) {
@@ -40,33 +41,31 @@ func BuildHighlightSpans(text string, marks [][2]int, hlBG ui.Color) []ui.Span {
 }
 
 // HighlightedText renders single-line ellipsized text with search highlight ranges.
-func HighlightedText(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color) ui.Element {
-	return highlightedText(c, text, marks, size, weight, fg, hlBG, false)
+func HighlightedText(text string, marks [][2]int, size float32, weight int, fg, hlBG s.Color) ui.Element {
+	return highlightedText(text, marks, size, weight, fg, hlBG, false)
 }
 
 // HighlightedTextMiddle renders single-line middle-truncated ellipsized text with search highlight ranges.
-func HighlightedTextMiddle(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color) ui.Element {
-	return highlightedText(c, text, marks, size, weight, fg, hlBG, true)
+func HighlightedTextMiddle(text string, marks [][2]int, size float32, weight int, fg, hlBG s.Color) ui.Element {
+	return highlightedText(text, marks, size, weight, fg, hlBG, true)
 }
 
-func highlightedText(c *ui.Context, text string, marks [][2]int, size float32, weight int, fg, hlBG ui.Color, truncateMiddle bool) ui.Element {
+func highlightedText(text string, marks [][2]int, size float32, weight int, fg, hlBG s.Color, truncateMiddle bool) ui.Element {
+	attrs := []s.Attr{s.FontSize(size), s.TextColor(fg), s.SingleLine(true), s.Ellipsis("…")}
+	if weight > 0 {
+		attrs = append(attrs, s.FontWeight(s.Weight(weight)))
+	}
 	if len(marks) == 0 {
-		el := ui.Text(c, text).FontSize(size).TextColor(fg).SingleLine().Ellipsis("…")
+		el := ui.Text(text).Style(attrs...)
 		if truncateMiddle {
 			el.TruncateMiddle()
-		}
-		if weight > 0 {
-			el.FontWeight(weight)
 		}
 		return el
 	}
 	spans := BuildHighlightSpans(text, marks, hlBG)
-	el := ui.RichText(c, spans...).FontSize(size).TextColor(fg).SingleLine().Ellipsis("…")
+	el := ui.Spans(spans).Style(attrs...)
 	if truncateMiddle {
 		el.TruncateMiddle()
-	}
-	if weight > 0 {
-		el.FontWeight(weight)
 	}
 	return el
 }

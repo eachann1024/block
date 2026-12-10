@@ -9,6 +9,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -309,7 +310,7 @@ func pluginButtonLabel(b plugins.ResolvedTitlebarButton) string {
 // renderPageMoreExtensionsSection renders the sticky bottom "Extensions" tray inside
 // the page-more menu, supporting click, keyboard highlight, pin/unpin, and drag-and-drop.
 func renderPageMoreExtensionsSection(
-	c *ui.Context,
+
 	p TitlebarProps,
 	tray []plugins.ResolvedTitlebarButton,
 	pinnedSet map[string]bool,
@@ -318,32 +319,30 @@ func renderPageMoreExtensionsSection(
 	hasAbove bool,
 	availW float32,
 ) {
+	c := ui.Current()
 	if len(tray) == 0 {
 		return
 	}
 	pal := theme.Ocean()
-	vpW, _ := c.Size()
+	vpW, _ := blockui.WindowSize(c)
 	narrow := isNarrowTitlebar(vpW, availW)
 
 	if hasAbove {
-		blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+		blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
 	}
 
-	extSection := ui.Column(c.Key("page-more-extensions")).FillWidth().Shrink(0).Gap(theme.MenuGap)
-	rowHandledDrop := false
-	nextHoveredSlot := ""
+	extSection := ui.Column().Key("page-more-extensions").Style(s.Width(s.Fill), s.NoShrink(true), s.Gap(theme.MenuGap))
 	trayMaxH := float32(5)*theme.MenuItemHeight + float32(4)*theme.MenuGap
 
 	extSection.Children(func() {
-		ui.Row(c.Key("page-more-extensions-header")).FillWidth().Shrink(0).
-			Padding(theme.Space4, theme.Space10, theme.Space2, theme.Space10).AlignItems(ui.Center).
+		ui.Row().Key("page-more-extensions-header").Style(s.Width(s.Fill), s.NoShrink(true), s.Padding(theme.Space4, theme.Space10, theme.Space2, theme.Space10), s.Align(s.Center)).
 			Children(func() {
-				ui.Text(c, theme.Tr("拓展", "Extensions")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).TextColor(pal.MenuMuted).SingleLine()
+				ui.Text(theme.Tr("拓展", "Extensions")).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
+					theme.WeightControl)), s.TextColor(pal.MenuMuted), s.SingleLine(true))
 			})
 
-		blockui.Scroll(c).FillWidth().MaxHeight(trayMaxH).Children(func() {
-			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+		blockui.Scroll(nil).Style(s.Width(s.Fill), s.MaxHeight(trayMaxH)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {
 				for i, raw := range tray {
 					b := raw
 					slotID := pluginButtonSlotID(b)
@@ -351,95 +350,81 @@ func renderPageMoreExtensionsSection(
 					pinned := pinnedSet[slotID]
 					kbActive := p.MenuState != nil && navIdx == p.MenuState.MenuCursor
 					rowKey := "titlebar-plugin-menu-row:" + slotID
-					row := ui.Row(c.Key(rowKey)).FillWidth().Height(theme.MenuItemHeight).
-						Padding(0, theme.Space6-1, 0, theme.Space10-1).Gap(theme.Space6).
-						AlignItems(ui.Center).Radius(theme.RadiusMD)
+					row := ui.Row().Key(rowKey).Style(s.Width(s.Fill), s.Height(theme.MenuItemHeight), s.Padding(0, theme.Space6-1, 0, theme.Space10-1), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusMD))
 					blockui.RevealOnHighlight(row, kbActive)
 					if kbActive && p.MenuState != nil && p.MenuState.MenuRevealCursor {
 						blockui.RevealActiveItem(row)
 					}
 
-					dropOver := false
-					dropAfter := false
 					if p.OnReorderPluginButton != nil {
-						if dragged, over := ui.DragOver[pluginButtonDragItem](row); over && dragged.SlotID != "" && dragged.SlotID != slotID {
-							dropOver = true
-							bRect := row.Bounds()
-							if _, py, hasPos := row.PointerPosition(); hasPos && bRect.H > 0 {
-								dropAfter = py >= bRect.H*0.5
+						row.OnDrop(func(dropped pluginButtonDragItem, at ui.Point) {
+							if dropped.SlotID != "" && dropped.SlotID != slotID {
+								bRect := row.Bounds()
+								after := bRect.H > 0 && at.Y >= bRect.Y+bRect.H*0.5
+								p.OnReorderPluginButton(dropped.SlotID, slotID, after, false)
+								blockui.Invalidate()
 							}
-						}
-						if dropped, ok := ui.Drop[pluginButtonDragItem](row); ok && dropped.SlotID != "" && dropped.SlotID != slotID {
-							rowHandledDrop = true
-							after := dropAfter
-							bRect := row.Bounds()
-							if _, py, hasPos := row.PointerPosition(); hasPos && bRect.H > 0 {
-								after = py >= bRect.H*0.5
-							}
-							p.OnReorderPluginButton(dropped.SlotID, slotID, after, false)
-						}
+						})
 					}
 
-					rowHover := (navIdx < len(navItems) && !navItems[navIdx].SuppressHover) && row.Hovered()
-					if rowHover {
-						nextHoveredSlot = slotID
-					}
-					rowBG, rowBorder := ui.Transparent, ui.Transparent
+					suppressHover := navIdx < len(navItems) && navItems[navIdx].SuppressHover
+					row.OnHover(func(in bool) {
+						if p.MenuState == nil {
+							return
+						}
+						if in && !suppressHover {
+							p.MenuState.HoverPluginSlotID = slotID
+						} else if !in && p.MenuState.HoverPluginSlotID == slotID {
+							p.MenuState.HoverPluginSlotID = ""
+						}
+					})
+					rowBG, rowBorder := s.Transparent, s.Transparent
 					switch {
 					case b.Active && kbActive:
 						rowBG, rowBorder = pal.Selected, pal.Accent
 					case b.Active:
 						rowBG = pal.Selected
-					case rowHover || kbActive:
+					case kbActive:
 						rowBG = pal.MenuHover
 					}
 					blockui.AnimateSurfaceColors(row, rowBG, rowBorder, true)
-					if dropOver {
-						after := dropAfter
-						accent := pal.Accent
-						row.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-							y := r.Y
-							if after {
-								y = r.Y + r.H - 2
-							}
-							pt.Fill(ui.Rect{X: r.X + 4, Y: y, W: max(r.W-8, 8), H: 2}, accent, 1)
-						})
+					if !suppressHover && !b.Active && !kbActive {
+						row.Style(s.Hover(s.Background(pal.MenuHover)))
 					}
 
 					row.Children(func() {
 						label := pluginButtonLabel(b)
 						selID := "titlebar-plugin-menu:" + slotID
-						sel := ui.ButtonBase(c.Key(selID)).Grow(1).MinWidth(0).FillHeight().Gap(theme.Space8).
-							AlignItems(ui.Center).Justify(ui.Start).Cursor(ui.CursorPointer).Label(label)
+						sel := ui.ButtonBase().Key(selID).Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Gap(theme.Space8), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer)).Label(label)
 						if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
 							p.MenuState.PluginDragGate.Attach(sel, "tray:"+slotID, pluginButtonDragItem{SlotID: slotID, FromTray: true}, blockui.DefaultDragThreshold)
 						}
 						sel.Children(func() {
 							ic := pal.DuoIconColors(pal.MenuIcon)
-							pluginui.DrawDuoSpecAnimated(c, b.Icon, theme.IconRow, ic, b.Active || rowHover || kbActive)
-							ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-								TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+							pluginui.DrawDuoSpecAnimated(b.Icon, theme.IconRow, ic, b.Active || kbActive)
+							ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 							badge := strings.TrimSpace(b.Badge)
 							if badge != "" {
 								if isDotBadge(badge) {
-									ui.Box(c).Size(6, 6).Shrink(0).Radius(theme.RadiusPill).Background(pal.Accent)
+									ui.Box().Style(s.Width(6), s.Height(6), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(pal.Accent))
 								} else {
-									ui.Box(c).Height(16).MinWidth(16).PaddingX(theme.Space4).Shrink(0).
-										Center().Radius(theme.RadiusPill).Background(pal.Accent).
+									ui.Box().Style(s.Height(16), s.MinWidth(16), s.Padding(0, theme.Space4, 0, theme.Space4), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusPill), s.Background(pal.Accent)).
 										Children(func() {
-											ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
-												FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
+											ui.Text(badge).Style(s.FontSize(theme.FontMicro), s.LineHeight(1), s.FontWeight(s.Weight(
+												theme.WeightControl)), s.TextColor(pal.AccentText), s.SingleLine(true))
 										})
 								}
 							}
 							if b.Active {
-								icons.DrawAnimated(c, icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), rowHover || kbActive)
+								icons.DrawAnimated(icons.Check, theme.IconMenuCheck, pal.MinimalIconColors(pal.Text), kbActive)
 							}
 						})
 						blockui.Probe(sel, selID)
-						if sel.Clicked() && navIdx < len(navItems) && navItems[navIdx].OnClick != nil {
-							navItems[navIdx].OnClick()
-						}
+						sel.OnClick(func() {
+							if navIdx < len(navItems) && navItems[navIdx].OnClick != nil {
+								navItems[navIdx].OnClick()
+							}
+						})
 						if p.OnTogglePinPlugin != nil {
 							var pinA11y, pinTip string
 							if pinned {
@@ -453,7 +438,7 @@ func renderPageMoreExtensionsSection(
 								pinA11y = fmt.Sprintf(theme.Tr("固定「%s」到顶栏", "Pin %s to Titlebar"), label)
 								pinTip = theme.Tr("固定到顶栏", "Pin to Titlebar")
 							}
-							pinBtn := blockui.IconButton(c, icons.Pin, blockui.IconButtonOptions{
+							pinBtn := blockui.IconButton(icons.Pin, blockui.IconButtonOptions{
 								ID:          "titlebar-plugin-pin:" + slotID,
 								Label:       pinA11y,
 								Tooltip:     pinTip,
@@ -465,9 +450,9 @@ func renderPageMoreExtensionsSection(
 								ActiveStyle: blockui.ActiveAccentFlat,
 								AlwaysDuo:   pinned,
 							}).KeepFocus()
-							if pinBtn.Clicked() {
+							pinBtn.OnClick(func() {
 								p.OnTogglePinPlugin(slotID)
-							}
+							})
 						}
 					})
 				}
@@ -475,18 +460,19 @@ func renderPageMoreExtensionsSection(
 		})
 	})
 
-	if !rowHandledDrop && p.OnReorderPluginButton != nil {
-		if dropped, ok := ui.Drop[pluginButtonDragItem](extSection); ok && dropped.SlotID != "" {
-			p.OnReorderPluginButton(dropped.SlotID, "", true, false)
-		}
-	}
-	if p.MenuState != nil {
-		p.MenuState.HoverPluginSlotID = nextHoveredSlot
+	if p.OnReorderPluginButton != nil {
+		extSection.OnDrop(func(dropped pluginButtonDragItem, _ ui.Point) {
+			if dropped.SlotID != "" {
+				p.OnReorderPluginButton(dropped.SlotID, "", true, false)
+				blockui.Invalidate()
+			}
+		})
 	}
 }
 
-func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, availW float32) {
-	vpW, _ := c.Size()
+func renderPluginContextMenu(p TitlebarProps, scrim ui.Element, availW float32) {
+	c := ui.Current()
+	vpW, _ := blockui.WindowSize(c)
 	slotID := p.MenuState.PluginCtxSlotID
 	inline, _, _ := splitPluginTitlebarButtons(p, vpW, availW)
 	var target *plugins.ResolvedTitlebarButton
@@ -516,8 +502,8 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 		}
 		if len(pmItem.Icon.StrokePaths) > 0 {
 			icSpec := pmItem.Icon
-			spec.CustomIcon = func(c *ui.Context, size float32, colors theme.IconColors) {
-				pluginui.DrawDuoSpec(c, icSpec, size, colors)
+			spec.CustomIcon = func(size float32, colors theme.IconColors) {
+				pluginui.DrawDuoSpec(icSpec, size, colors)
 			}
 		}
 		items = append(items, spec)
@@ -536,7 +522,7 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 				if saved {
 					p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
 				}
-				p.MenuState.CloseAndRestoreFocus(c)
+				p.MenuState.CloseAndRestoreFocus()
 			},
 		})
 	}
@@ -544,7 +530,7 @@ func renderPluginContextMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, a
 		p.MenuState.Close()
 		return
 	}
-	renderTitlebarAnchoredMenu(c, p, scrim, titlebarMenuSpec{
+	renderTitlebarAnchoredMenu(p, scrim, titlebarMenuSpec{
 		Key:        "titlebar-plugin-ctx-menu",
 		Anchor:     p.MenuState.PluginCtxAnchor,
 		AlignRight: true,

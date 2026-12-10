@@ -13,6 +13,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,13 +23,15 @@ func clickProbe(t *testing.T, tt *ui.Tester, id string) {
 	if !ok {
 		t.Fatalf("probe %q has no bounds", id)
 	}
-	tt.ClickAt(r.X+r.W*0.5, r.Y+r.H*0.5)
+	tt.ClickAt(ui.Point{X: r.X + r.W*0.5, Y: r.Y + r.H*0.5})
 }
 
-func makeSessionView(s *Session, readOnly bool) func(c *ui.Context) {
-	return func(c *ui.Context) {
-		w, _ := c.Size()
-		s.Render(c, w, readOnly)
+func makeSessionView(s *Session, readOnly bool) func() {
+	return func() {
+		appUi.RenderRoot(ui.Current(), func(c *ui.Context) {
+			w, _ := appUi.WindowSizePeek(c)
+			s.Render(w, readOnly)
+		})
 	}
 }
 
@@ -184,7 +187,7 @@ func TestSlashMenuAndCompactZoomScrollContainment(t *testing.T) {
 	}
 
 	// Compact window (380x371) + 90% zoom: slash menu must scroll internally without scrolling body!
-	tt.SetSize(380, 371)
+	tt.Resize(380, 371)
 	const zoom = float32(0.9)
 	tt.SetZoom(zoom)
 	s.doc.Blocks = append(s.doc.Blocks, model.Block{ID: model.NewBlockID(), Kind: model.BlockParagraph})
@@ -202,23 +205,23 @@ func TestSlashMenuAndCompactZoomScrollContainment(t *testing.T) {
 	if (menuBounds.Y+menuBounds.H)*zoom > 371 {
 		t.Fatalf("slash menu overflows compact viewport: %+v (scaled bottom=%v)", menuBounds, (menuBounds.Y+menuBounds.H)*zoom)
 	}
-	bodyBefore := s.bodyScroll.Y
+	bodyBefore := s.bodyScroll.Y()
 	mx, my := (menuBounds.X+menuBounds.W*0.5)*zoom, (menuBounds.Y+menuBounds.H*0.5)*zoom
 	for i := 0; i < 6; i++ {
-		tt.Scroll(mx, my, 0, 80)
+		tt.Scroll(ui.Point{X: mx, Y: my}, 0, 80)
 	}
-	if s.blockMenu.Scroll.Y <= 0 {
-		t.Fatalf("expected slash menu internal scroll, got Y=%v", s.blockMenu.Scroll.Y)
+	if s.blockMenu.Scroll.Y() <= 0 {
+		t.Fatalf("expected slash menu internal scroll, got Y=%v", s.blockMenu.Scroll.Y())
 	}
-	if s.bodyScroll.Y != bodyBefore {
-		t.Fatalf("slash menu scroll bled into body: %v -> %v", bodyBefore, s.bodyScroll.Y)
+	if s.bodyScroll.Y() != bodyBefore {
+		t.Fatalf("slash menu scroll bled into body: %v -> %v", bodyBefore, s.bodyScroll.Y())
 	}
 	for i := 0; i < 10; i++ {
-		tt.Scroll(mx, my, 0, -80)
+		tt.Scroll(ui.Point{X: mx, Y: my}, 0, -80)
 	}
-	if s.blockMenu.Scroll.Y != 0 || s.bodyScroll.Y != bodyBefore {
+	if s.blockMenu.Scroll.Y() != 0 || s.bodyScroll.Y() != bodyBefore {
 		t.Fatalf("expected menu scroll clamped at top without body scroll: menu=%v body=%v/%v",
-			s.blockMenu.Scroll.Y, s.bodyScroll.Y, bodyBefore)
+			s.blockMenu.Scroll.Y(), s.bodyScroll.Y(), bodyBefore)
 	}
 }
 
@@ -369,7 +372,7 @@ func TestOutlineRailHoverJumpAndAutoHide(t *testing.T) {
 	}
 
 	// Hover outline rail (<=20 items) -> opens outline-hovercard directly, not outline-popover
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if _, ok := appUi.TargetBounds("outline-hovercard"); !ok {
 		t.Fatalf("expected outline-hovercard on hover when <=20 headings")
 	}
@@ -399,11 +402,11 @@ func TestOutlineRailHoverJumpAndAutoHide(t *testing.T) {
 
 	// Auto-hide when right margin < 36px (e.g. 800px viewport)
 	appUi.ResetSmoke()
-	tt.SetSize(800, 700)
+	tt.Resize(800, 700)
 	if _, ok := appUi.TargetBounds("outline-rail"); ok {
 		t.Fatalf("expected outline-rail hidden when right margin < 36px")
 	}
-	tt.SetSize(1100, 700)
+	tt.Resize(1100, 700)
 	if _, ok := appUi.TargetBounds("outline-rail"); !ok {
 		t.Fatalf("expected outline-rail visible again at width 1100")
 	}
@@ -460,7 +463,7 @@ func TestOutlineSamplingAndListMode(t *testing.T) {
 
 	// >20 items (listMode): hover goes directly to outline-popover without HoverCard
 	appUi.ResetSmoke()
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if _, ok := appUi.TargetBounds("outline-popover"); !ok {
 		t.Fatalf("expected outline-popover in listMode")
 	}
@@ -495,8 +498,9 @@ func TestOutlineSamplingAndListMode(t *testing.T) {
 	// Bottom-lock check (<=4px from bottom locks last heading)
 	s.outlineJumpLockID = 0
 	s.outlinePreferScroll = true
-	s.bodyScroll.MaxY = 500
-	s.bodyScroll.Y = 497
+	if maxY := s.bodyScroll.MaxY(); maxY > 4 {
+		s.bodyScroll.ScrollTo(0, maxY-3)
+	}
 	if got := s.resolveActiveOutlineIndex(s.Outline(), time.Now()); got != 24 {
 		t.Fatalf("expected bottom-lock active index 24, got %d", got)
 	}
@@ -521,11 +525,11 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected outline-rail bounds")
 	}
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if s.outlineMode != outlineModeHoverCard {
 		t.Fatalf("expected outlineModeHoverCard on quick hover-in, got %v", s.outlineMode)
 	}
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
 	if s.outlineMode != outlineModeClosed {
 		t.Fatalf("expected outlineModeClosed after quick hover-out, got %v", s.outlineMode)
@@ -549,7 +553,7 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	}
 
 	// 3. Outline must remain hoverable & clickable when annotations occupy the right rail.
-	tt.SetSize(1400, 700)
+	tt.Resize(1400, 700)
 	s.SelectRange(1, 0, 1, 9)
 	if ann := s.AddAnnotation("Review"); ann == nil {
 		t.Fatalf("expected annotation created")
@@ -563,7 +567,7 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected outline-rail probe with annotations")
 	}
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if _, ok := appUi.TargetBounds("outline-hovercard"); !ok {
 		t.Fatalf("expected outline-hovercard over annotation-rail")
 	}
@@ -579,40 +583,40 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	if s.outlineMode != outlineModePanel || s.outlineFilter != "Beta" {
 		t.Fatalf("expected panel mode with filter 'Beta', got mode=%v filter=%q", s.outlineMode, s.outlineFilter)
 	}
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
 	if s.outlineMode != outlineModePanel {
 		t.Fatalf("expected panel to stay open while filter input focused on leave, got %v", s.outlineMode)
 	}
-	tt.ClickAt(10, 120)
+	tt.ClickAt(ui.Point{X: 10, Y: 120})
 	if s.outlineMode != outlineModeClosed {
 		t.Fatalf("expected outside click to close outline panel, got %v", s.outlineMode)
 	}
-	if s.outlineFilter != "" || s.outlineListScroll.Y != 0 {
-		t.Fatalf("expected filter and scroll cleared on close, got filter=%q scrollY=%v", s.outlineFilter, s.outlineListScroll.Y)
+	if s.outlineFilter != "" || s.outlineListScroll.Y() != 0 {
+		t.Fatalf("expected filter and scroll cleared on close, got filter=%q scrollY=%v", s.outlineFilter, s.outlineListScroll.Y())
 	}
 
 	// Switching from panel to card view via outline-view-toggle-btn clears filter & scroll.
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if _, ok := appUi.TargetBounds("outline-popover"); !ok {
 		t.Fatalf("expected outline-popover after expand persisted")
 	}
 	clickProbe(t, tt, "outline-filter-input")
 	tt.Type("Beta")
 	tt.Frame()
-	s.outlineListScroll.Y = 12
+	s.outlineListScroll.ScrollTo(0, 12)
 	clickProbe(t, tt, "outline-view-toggle-btn")
 	if s.outlineViewMode != model.OutlineViewCard {
 		t.Fatalf("expected OutlineViewCard after clicking toggle button, got %q", s.outlineViewMode)
 	}
-	if s.outlineFilter != "" || s.outlineListScroll.Y != 0 {
-		t.Fatalf("expected filter and scroll cleared on view toggle, got filter=%q scrollY=%v", s.outlineFilter, s.outlineListScroll.Y)
+	if s.outlineFilter != "" || s.outlineListScroll.Y() != 0 {
+		t.Fatalf("expected filter and scroll cleared on view toggle, got filter=%q scrollY=%v", s.outlineFilter, s.outlineListScroll.Y())
 	}
 
 	// Verify clicking outline item jumps properly even with annotation rail active.
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	clickProbe(t, tt, "outline-expand-btn")
 	clickProbe(t, tt, "outline-item-2")
 	if s.HighlightedBlockID() != 4 {
@@ -620,13 +624,13 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	}
 
 	// 5. Horizontal-only resize (height unchanged) must invalidate and shift outline-rail right.
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
 	beforeRail, ok := appUi.TargetBounds("outline-rail")
 	if !ok {
 		t.Fatalf("expected outline-rail bounds before horizontal resize")
 	}
-	tt.SetSize(1640, 700)
+	tt.Resize(1640, 700)
 	tt.Frame()
 	afterRail, ok := appUi.TargetBounds("outline-rail")
 	if !ok {
@@ -649,19 +653,24 @@ func TestOutlineReviewRegressions(t *testing.T) {
 		t.Fatalf("expected divider focus to require detached selection focus")
 	}
 	var sawMultiSelPending, detachedFocused bool
-	td := ui.NewTester(func(c *ui.Context) {
-		if sd.multiSelFocusPending {
-			sawMultiSelPending = true
-		}
-		w, _ := c.Size()
-		sd.Render(c, w, false)
-		detachedFocused = sd.detachedFocus.Focused(c)
+	td := ui.NewTester(func() {
+		c := ui.Current()
+		rev := appUi.RegisterWindowRev(c)
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			if sd.multiSelFocusPending {
+				sawMultiSelPending = true
+			}
+			w, _ := appUi.WindowSize(c)
+			sd.Render(w, false)
+			detachedFocused = sd.detachedFocus.Focused()
+		})
 	}, 1100, 700)
 	rail, ok = appUi.TargetBounds("outline-rail")
 	if !ok {
 		t.Fatalf("expected outline-rail for detached focus test")
 	}
-	td.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	td.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	clickProbe(t, td, "outline-expand-btn")
 	clickProbe(t, td, "outline-filter-input")
 	sawMultiSelPending = false
@@ -688,7 +697,7 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected outline-rail bounds for popup-stage check")
 	}
-	tt.Move(rail.X+rail.W*0.5, rail.Y+rail.H*0.5)
+	tt.MoveTo(ui.Point{X: rail.X+rail.W*0.5, Y: rail.Y+rail.H*0.5})
 	if s.outlineMode != outlineModeHoverCard {
 		t.Fatalf("expected outlineModeHoverCard, got %v", s.outlineMode)
 	}
@@ -719,7 +728,7 @@ func TestOutlineReviewRegressions(t *testing.T) {
 	if diff := math.Abs(float64((panelBounds.X + panelBounds.W) - (rail.X - theme.OutlineBridgeWidth))); diff > 0.5 {
 		t.Fatalf("expected panel right edge adjacent to rail left minus bridge: panel=%+v rail=%+v bridge=%v", panelBounds, rail, theme.OutlineBridgeWidth)
 	}
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
 	if s.outlineMode != outlineModeClosed {
 		t.Fatalf("expected outlineModeClosed after leave, got %v", s.outlineMode)
@@ -765,21 +774,21 @@ func TestOutlineTickMoveReopenAndViewModeToggle(t *testing.T) {
 	}
 
 	// Hover tick 0 -> opens card; click tick 0 -> closes suppressing block 1; staying on tick 0 stays closed.
-	tt.Move(bar0.X+bar0.W*0.5, bar0.Y+bar0.H*0.5)
+	tt.MoveTo(ui.Point{X: bar0.X+bar0.W*0.5, Y: bar0.Y+bar0.H*0.5})
 	if s.outlineMode != outlineModeHoverCard || s.outlineCardBlockID != 1 {
 		t.Fatalf("expected HoverCard on tick 0, got mode=%v card=%d", s.outlineMode, s.outlineCardBlockID)
 	}
-	tt.ClickAt(bar0.X+bar0.W*0.5, bar0.Y+bar0.H*0.5)
+	tt.ClickAt(ui.Point{X: bar0.X+bar0.W*0.5, Y: bar0.Y+bar0.H*0.5})
 	if s.outlineMode != outlineModeClosed || s.outlineSuppressBlockID != 1 {
 		t.Fatalf("expected closed suppressing block 1 after clicking tick 0, got mode=%v suppress=%d", s.outlineMode, s.outlineSuppressBlockID)
 	}
-	tt.Move(bar0.X+bar0.W*0.5, bar0.Y+bar0.H*0.5)
+	tt.MoveTo(ui.Point{X: bar0.X+bar0.W*0.5, Y: bar0.Y+bar0.H*0.5})
 	if s.outlineMode != outlineModeClosed {
 		t.Fatalf("expected staying on clicked tick 0 to keep overlay closed, got %v", s.outlineMode)
 	}
 
 	// Move directly along the rail to tick 1 without leaving hotzone -> immediately reopens HoverCard for block 2.
-	tt.Move(bar1.X+bar1.W*0.5, bar1.Y+bar1.H*0.5)
+	tt.MoveTo(ui.Point{X: bar1.X+bar1.W*0.5, Y: bar1.Y+bar1.H*0.5})
 	if s.outlineMode != outlineModeHoverCard || s.outlineCardBlockID != 2 {
 		t.Fatalf("expected immediate HoverCard reopen for block 2 when moving to tick 1, got mode=%v card=%d", s.outlineMode, s.outlineCardBlockID)
 	}
@@ -800,22 +809,22 @@ func TestOutlineTickMoveReopenAndViewModeToggle(t *testing.T) {
 	}
 
 	// In list view too: clicking tick 0 closes, then moving along rail to tick 1 immediately reopens list panel.
-	tt.ClickAt(bar0.X+bar0.W*0.5, bar0.Y+bar0.H*0.5)
+	tt.ClickAt(ui.Point{X: bar0.X+bar0.W*0.5, Y: bar0.Y+bar0.H*0.5})
 	if s.outlineMode != outlineModeClosed || s.outlineSuppressBlockID != 1 {
 		t.Fatalf("expected closed suppressing block 1 in list view, got mode=%v suppress=%d", s.outlineMode, s.outlineSuppressBlockID)
 	}
-	tt.Move(bar1.X+bar1.W*0.5, bar1.Y+bar1.H*0.5)
+	tt.MoveTo(ui.Point{X: bar1.X+bar1.W*0.5, Y: bar1.Y+bar1.H*0.5})
 	if s.outlineMode != outlineModePanel {
 		t.Fatalf("expected immediate outlineModePanel reopen when moving to tick 1, got %v", s.outlineMode)
 	}
 
 	// Leave and re-hover <=20 headings: directly opens outlineModePanel.
-	tt.Move(10, 10)
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
 	tt.Frame()
 	if s.outlineMode != outlineModeClosed {
 		t.Fatalf("expected closed after leaving rail, got %v", s.outlineMode)
 	}
-	tt.Move(bar0.X+bar0.W*0.5, bar0.Y+bar0.H*0.5)
+	tt.MoveTo(ui.Point{X: bar0.X+bar0.W*0.5, Y: bar0.Y+bar0.H*0.5})
 	if s.outlineMode != outlineModePanel {
 		t.Fatalf("expected persisted list view to open outlineModePanel directly on re-hover, got %v", s.outlineMode)
 	}
@@ -838,18 +847,23 @@ func TestOutlineTickMoveReopenAndViewModeToggle(t *testing.T) {
 	}
 	var filterFocused bool
 	var rootFocused bool
-	t25 := ui.NewTester(func(c *ui.Context) {
-		w, _ := c.Size()
-		s25.Render(c, w, false)
-		filterFocused = s25.outlineInputHandle.Focused(c)
-		rootFocused = s25.rootHandle.FocusWithin(c)
+	t25 := ui.NewTester(func() {
+		c := ui.Current()
+		rev := appUi.RegisterWindowRev(c)
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			w, _ := appUi.WindowSize(c)
+			s25.Render(w, false)
+			filterFocused = s25.outlineInputHandle.Focused()
+			rootFocused = s25.rootHandle.FocusWithin()
+		})
 	}, 1100, 700)
 
 	rail25, ok := appUi.TargetBounds("outline-rail")
 	if !ok {
 		t.Fatalf("expected outline-rail for 25 headings")
 	}
-	t25.Move(rail25.X+rail25.W*0.5, rail25.Y+rail25.H*0.5)
+	t25.MoveTo(ui.Point{X: rail25.X+rail25.W*0.5, Y: rail25.Y+rail25.H*0.5})
 	if s25.outlineMode != outlineModePanel {
 		t.Fatalf("expected >20 headings in Auto mode to open outlineModePanel, got %v", s25.outlineMode)
 	}
@@ -857,44 +871,44 @@ func TestOutlineTickMoveReopenAndViewModeToggle(t *testing.T) {
 	clickProbe(t, t25, "outline-filter-input")
 	t25.Type("Section 02")
 	t25.Frame()
-	s25.outlineListScroll.Y = 24
+	s25.outlineListScroll.ScrollTo(0, 24)
 
 	// (d) Moving pointer out while filter input focused keeps panel open; outside click closes & clears filter and focus.
-	t25.Move(10, 10)
+	t25.MoveTo(ui.Point{X: 10, Y: 10})
 	t25.Frame()
 	if s25.outlineMode != outlineModePanel || s25.outlineFilter != "Section 02" {
 		t.Fatalf("expected panel & filter preserved when pointer leaves focused filter, got mode=%v filter=%q", s25.outlineMode, s25.outlineFilter)
 	}
-	t25.ClickAt(10, 200)
+	t25.ClickAt(ui.Point{X: 10, Y: 200})
 	t25.Frame()
 	if s25.outlineMode != outlineModeClosed || s25.outlineFilter != "" || filterFocused {
 		t.Fatalf("expected outside click to close panel, clear filter, and blur input; mode=%v filter=%q focused=%v", s25.outlineMode, s25.outlineFilter, filterFocused)
 	}
 
 	// Re-open, type filter + scroll, then toggle to card view.
-	t25.Move(rail25.X+rail25.W*0.5, rail25.Y+rail25.H*0.5)
+	t25.MoveTo(ui.Point{X: rail25.X+rail25.W*0.5, Y: rail25.Y+rail25.H*0.5})
 	clickProbe(t, t25, "outline-filter-input")
 	t25.Type("Section 02")
 	t25.Frame()
-	s25.outlineListScroll.Y = 24
+	s25.outlineListScroll.ScrollTo(0, 24)
 	clickProbe(t, t25, "outline-view-toggle-btn")
 	if s25.OutlineViewMode() != model.OutlineViewCard || s25.outlineMode != outlineModeHoverCard {
 		t.Fatalf("expected OutlineViewCard & outlineModeHoverCard after toggle button, got view=%q mode=%v", s25.OutlineViewMode(), s25.outlineMode)
 	}
-	if s25.outlineFilter != "" || s25.outlineListScroll.Y != 0 {
-		t.Fatalf("expected filter & scroll cleared on toggle to card view, got filter=%q scrollY=%v", s25.outlineFilter, s25.outlineListScroll.Y)
+	if s25.outlineFilter != "" || s25.outlineListScroll.Y() != 0 {
+		t.Fatalf("expected filter & scroll cleared on toggle to card view, got filter=%q scrollY=%v", s25.outlineFilter, s25.outlineListScroll.Y())
 	}
 	if len(changes25) != 1 || changes25[0] != model.OutlineViewCard {
 		t.Fatalf("expected OnOutlineViewModeChange([card]), got %v", changes25)
 	}
 
 	// Close and re-hover >20 headings: directly opens card preview.
-	t25.Move(10, 10)
+	t25.MoveTo(ui.Point{X: 10, Y: 10})
 	t25.Frame()
 	if s25.outlineMode != outlineModeClosed {
 		t.Fatalf("expected closed after leave, got %v", s25.outlineMode)
 	}
-	t25.Move(rail25.X+rail25.W*0.5, rail25.Y+rail25.H*0.5)
+	t25.MoveTo(ui.Point{X: rail25.X+rail25.W*0.5, Y: rail25.Y+rail25.H*0.5})
 	if s25.outlineMode != outlineModeHoverCard {
 		t.Fatalf("expected >20 headings with OutlineViewCard to open HoverCard on re-hover, got %v", s25.outlineMode)
 	}
@@ -1121,12 +1135,12 @@ func TestSelectionToolbarAdaptiveMoreFoldingAndBlockCapabilities(t *testing.T) {
 	}
 	// Click Bold inside overflow menu if bold was folded, or toggle via menu item.
 	if r, ok := appUi.TargetBounds("toolbar-more-item-0"); ok {
-		tt.ClickAt(r.X+r.W*0.5, r.Y+r.H*0.5)
+		tt.ClickAt(ui.Point{X: r.X+r.W*0.5, Y: r.Y+r.H*0.5})
 	}
 
 	// Code block selection: hides rich-text & block-type buttons, keeps comment/reaction/ai.
 	s.closeTransientOverlays()
-	tt.SetSize(900, 500)
+	tt.Resize(900, 500)
 	s.FocusBlock(1)
 	s.SelectRange(1, 0, 1, 5)
 	appUi.ResetSmoke()
@@ -1469,13 +1483,13 @@ func TestEmptyLineHintBandKeycapsAndOverlaySuppressesHandles(t *testing.T) {
 
 	// Narrow column drops keycaps to avoid crowding hint text.
 	appUi.ResetSmoke()
-	tt.SetSize(250, 500)
+	tt.Resize(250, 500)
 	if _, ok := appUi.TargetBounds("empty-hint-menu-keys"); ok {
 		t.Fatalf("expected keycaps hidden in narrow 250px viewport")
 	}
 
 	// Empty heading shows Heading 1 placeholder without menu keycaps.
-	tt.SetSize(900, 500)
+	tt.Resize(900, 500)
 	s.FocusBlock(1)
 	appUi.ResetSmoke()
 	tt.Frame()
@@ -1493,7 +1507,7 @@ func TestEmptyLineHintBandKeycapsAndOverlaySuppressesHandles(t *testing.T) {
 	if !ok {
 		t.Fatal("expected active block bounds")
 	}
-	tt.Move(body.X+body.W/2, body.Y+body.H/2)
+	tt.MoveTo(ui.Point{X: body.X+body.W/2, Y: body.Y+body.H/2})
 	appUi.ResetSmoke()
 	tt.Type("x")
 	if s.Doc().Blocks[2].PlainText() == "Body line" {
@@ -1503,7 +1517,7 @@ func TestEmptyLineHintBandKeycapsAndOverlaySuppressesHandles(t *testing.T) {
 		t.Fatal("expected no block handle while editing text")
 	}
 	appUi.ResetSmoke()
-	tt.Move(body.X+s.handleWidth()/2, body.Y+body.H/2)
+	tt.MoveTo(ui.Point{X: body.X+s.handleWidth()/2, Y: body.Y+body.H/2})
 	if _, ok := appUi.TargetBounds("block-grip-3"); !ok {
 		t.Fatal("expected block-grip-3 when hovering the gutter")
 	}
@@ -1549,9 +1563,9 @@ func TestCalloutFiveStateHeaderMenuAndImageResize(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected img-resize-right probe on focused image")
 	}
-	tt.Press(rightR.X+rightR.W*0.5, rightR.Y+rightR.H*0.5)
-	tt.Move(rightR.X+rightR.W*0.5-120, rightR.Y+rightR.H*0.5)
-	tt.Release(rightR.X+rightR.W*0.5-120, rightR.Y+rightR.H*0.5)
+	tt.PressButton(ui.Point{X: rightR.X+rightR.W*0.5, Y: rightR.Y+rightR.H*0.5}, 0, 1)
+	tt.MoveTo(ui.Point{X: rightR.X+rightR.W*0.5-120, Y: rightR.Y+rightR.H*0.5})
+	tt.ReleaseButton(ui.Point{X: rightR.X+rightR.W*0.5-120, Y: rightR.Y+rightR.H*0.5}, 0)
 	if s.Doc().Blocks[1].ImageWidth <= 0 || s.Doc().Blocks[1].ImageWidth >= 100 {
 		t.Fatalf("expected resized ImageWidth in (0, 100), got %v", s.Doc().Blocks[1].ImageWidth)
 	}
@@ -1589,7 +1603,7 @@ func TestEditorZeroHoverAndFocusJitter(t *testing.T) {
 
 	s := NewSession("", doc, nil, nil)
 	tt := ui.NewTester(makeSessionView(s, false), 1080, 960)
-	tt.Move(-20, -20)
+	tt.MoveTo(ui.Point{X: -20, Y: -20})
 	tt.Frame()
 
 	captureAll := func(phase string) map[model.BlockID]ui.Rect {
@@ -1622,10 +1636,10 @@ func TestEditorZeroHoverAndFocusJitter(t *testing.T) {
 
 	// Adversarial hover sweep in 8px increments across entire viewport height.
 	for y := float32(24); y <= 920; y += 8 {
-		tt.Move(420, y)
+		tt.MoveTo(ui.Point{X: 420, Y: y})
 		assertMatchesBaseline(fmt.Sprintf("hover-y=%.0f", y))
 	}
-	tt.Move(-20, -20)
+	tt.MoveTo(ui.Point{X: -20, Y: -20})
 
 	// Focus sweep across every block type (including empty paragraph, code, mermaid, table, divider, image).
 	for i, b := range doc.Blocks {
@@ -1781,14 +1795,17 @@ func TestEditorRenderingParity(t *testing.T) {
 		},
 	}, nil, nil)
 	spans := s.buildDisplaySpans(1, &richBlk, 16, 400)
-	if spans[0].Weight != 600 {
-		t.Fatalf("bold weight: got %d, want 600", spans[0].Weight)
+	st0 := style.Resolve(spans[0].Style)
+	st1 := style.Resolve(spans[1].Style)
+	st2 := style.Resolve(spans[2].Style)
+	if st0.FontWeight() != 600 {
+		t.Fatalf("bold weight: got %d, want 600", st0.FontWeight())
 	}
-	if spans[1].Size != 16 || spans[1].Weight != 400 || spans[1].Color != pal.InlineCodeFG || spans[1].PaddingX != 4 || spans[1].Radius != 4 {
-		t.Fatalf("inline code span mismatch: %+v", spans[1])
+	if st1.FontSize() != 16 || st1.FontWeight() != 400 || st1.TextColor() != pal.InlineCodeFG || st1.Padding().Left != 4 || st1.Radius() != 4 {
+		t.Fatalf("inline code span mismatch: size=%v weight=%v color=%v pad=%+v radius=%v", st1.FontSize(), st1.FontWeight(), st1.TextColor(), st1.Padding(), st1.Radius())
 	}
-	if spans[2].Color != pal.Link || spans[2].Underline {
-		t.Fatalf("link span mismatch (expected pal.Link and no default underline): %+v", spans[2])
+	if st2.TextColor() != pal.Link || st2.Underline() {
+		t.Fatalf("link span mismatch (expected pal.Link and no default underline): color=%v underline=%v", st2.TextColor(), st2.Underline())
 	}
 	ranges := s.buildInputTextRanges(1, &richBlk)
 	if ranges[0].Weight != 600 || ranges[1].Color != pal.InlineCodeFG || ranges[2].Color != pal.Link {

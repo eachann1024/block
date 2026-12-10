@@ -41,7 +41,7 @@ func TestResolveStoreEmptySpecVariants(t *testing.T) {
 	})
 
 	// 1. Empty category shows dedicated icon, copy, suggest button, and guide link.
-	spec := resolveStoreEmptySpec(nil, ctrl, plugins.CategoryAI, "zh")
+	spec := resolveStoreEmptySpec(ctrl, plugins.CategoryAI, "zh")
 	if spec.glyph != icons.Sparkles {
 		t.Fatalf("AI empty glyph = %q, want %q", spec.glyph, icons.Sparkles)
 	}
@@ -57,14 +57,14 @@ func TestResolveStoreEmptySpecVariants(t *testing.T) {
 	}
 
 	// 2. Unknown future category falls back cleanly.
-	fb := resolveStoreEmptySpec(nil, ctrl, plugins.Category("future"), "zh")
+	fb := resolveStoreEmptySpec(ctrl, plugins.Category("future"), "zh")
 	if fb.glyph != icons.Package || fb.title != "这个分类暂无插件" || fb.body != "插件上架后会出现在这里。" {
 		t.Fatalf("fallback spec = %+v", fb)
 	}
 
 	// 3. Search query with no results uses search icon, omits guide link, and clears query.
 	ctrl.storeQuery = "思维导图"
-	searchSpec := resolveStoreEmptySpec(nil, ctrl, plugins.CategoryAI, "zh")
+	searchSpec := resolveStoreEmptySpec(ctrl, plugins.CategoryAI, "zh")
 	if searchSpec.glyph != icons.FindSearch || searchSpec.showGuide || searchSpec.primaryID != "app-store-empty-clear-search" {
 		t.Fatalf("search empty spec = %+v", searchSpec)
 	}
@@ -75,7 +75,7 @@ func TestResolveStoreEmptySpecVariants(t *testing.T) {
 	// 4. Source filter without query resets filters.
 	ctrl.storeQuery = ""
 	ctrl.storeSource = storeSourceOfficial
-	filterSpec := resolveStoreEmptySpec(nil, ctrl, plugins.CategoryTools, "zh")
+	filterSpec := resolveStoreEmptySpec(ctrl, plugins.CategoryTools, "zh")
 	if filterSpec.glyph != icons.FindSearch || filterSpec.showGuide || filterSpec.primaryID != "app-store-empty-reset-filter" {
 		t.Fatalf("filter empty spec = %+v", filterSpec)
 	}

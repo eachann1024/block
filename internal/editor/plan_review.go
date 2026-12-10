@@ -9,6 +9,7 @@ import (
 	"block/internal/theme"
 	appUi "block/internal/ui"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -279,7 +280,7 @@ func (s *Session) isPlanReviewMember(id model.BlockID) bool {
 }
 
 // renderPlanReviewRow draws a pending hunk in place of its original blocks.
-func (s *Session) renderPlanReviewRow(c *ui.Context, idx int, meta frameBlockMeta) (handled, hovered bool) {
+func (s *Session) renderPlanReviewRow(idx int, meta frameBlockMeta) (handled, hovered bool) {
 	pr := s.planReview
 	if pr == nil {
 		return false, false
@@ -297,7 +298,7 @@ func (s *Session) renderPlanReviewRow(c *ui.Context, idx int, meta frameBlockMet
 
 	type item struct {
 		b    *model.Block
-		tint ui.Color
+		tint style.Color
 	}
 	var items []item
 	switch pr.peek {
@@ -340,8 +341,8 @@ func (s *Session) renderPlanReviewRow(c *ui.Context, idx int, meta frameBlockMet
 	}
 	topGap := s.blockGap(meta.PrevVisible, first)
 	leftGutter := s.leftContentGutter()
-	row := ui.Column(c.Key(fmt.Sprintf("plan-hunk-%d", id))).FillWidth().
-		Padding(topGap, s.rightContentInset(), 0, leftGutter)
+	// TODO(mygo 1.0): .Padding(topGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	row := ui.Column().Key(fmt.Sprintf("plan-hunk-%d", id)).Style(style.Width(style.Fill), style.Padding(topGap, s.rightContentInset(), 0, leftGutter))
 	s.recordBlockLayoutBounds(id, row)
 
 	lineColor := pal.Accent
@@ -359,14 +360,14 @@ func (s *Session) renderPlanReviewRow(c *ui.Context, idx int, meta frameBlockMet
 		content := ui.Rect{X: r.X + leftGutter, Y: r.Y + topGap, W: max(r.W-leftGutter-s.rightContentInset(), 0), H: max(r.H-topGap, minH)}
 		if h.rect != content {
 			h.rect = content
-			c.Invalidate()
+			appUi.Invalidate()
 		}
 		appUi.RecordBounds(fmt.Sprintf("plan-hunk-%d", k), content)
 	})
 	row.Children(func() {
 		if len(items) == 0 {
 			// Removed blocks leave a thin dashed placeholder.
-			ui.Box(c.Key("plan-del-mark")).FillWidth().Height(minH).Draw(func(p *ui.Painter, r ui.Rect) {
+			ui.Box().Key("plan-del-mark").Style(style.Width(style.Fill), style.Height(minH)).Draw(func(p *ui.Painter, r ui.Rect) {
 				y := r.Y + r.H*0.5
 				dash, gap := s.scale(6), s.scale(4)
 				for x := r.X; x < r.X+r.W; x += dash + gap {
@@ -393,19 +394,19 @@ func (s *Session) renderPlanReviewRow(c *ui.Context, idx int, meta frameBlockMet
 			if i > 0 {
 				gap = s.blockGap(items[i-1].b, blk)
 			}
-			slot := ui.Box(c.Key(fmt.Sprintf("plan-slot-%d", i))).FillWidth().Padding(gap, 0, 0, 0)
+			slot := ui.Box().Key(fmt.Sprintf("plan-slot-%d", i)).Style(style.Width(style.Fill), style.Padding(gap, 0, 0, 0))
 			slot.Children(func() {
-				inner := ui.Box(c).FillWidth()
-				if it.tint != (ui.Color{}) {
-					inner.Background(it.tint).Radius(theme.RadiusXS)
+				inner := ui.Box().Style(style.Width(style.Fill))
+				if it.tint != (style.Color{}) {
+					inner.Style(style.Background(it.tint), style.Radius(theme.RadiusXS))
 				}
 				inner.Children(func() {
-					s.renderPreviewNativeBlock(c, i, blk, numRun)
+					s.renderPreviewNativeBlock(i, blk, numRun)
 				})
 			})
 		}
 	})
-	return true, row.Hovered()
+	return true, pr.active == k
 }
 
 func (s *Session) planPointerHunk() int {
@@ -437,7 +438,7 @@ func (s *Session) planPointerHunk() int {
 }
 
 // renderPlanReviewBar floats the review actions over the hovered hunk.
-func (s *Session) renderPlanReviewBar(c *ui.Context) {
+func (s *Session) renderPlanReviewBar() {
 	pr := s.planReview
 	if pr == nil || s.activePlan == nil {
 		return
@@ -445,13 +446,13 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 	active := s.planPointerHunk()
 	if active != pr.active {
 		pr.active = active
-		c.Invalidate()
+		appUi.Invalidate()
 	}
 	if active < 0 {
 		pr.barRect = ui.Rect{}
 		if pr.peek != planPeekNone {
 			pr.peek = planPeekNone
-			c.Invalidate()
+			appUi.Invalidate()
 		}
 		return
 	}
@@ -461,7 +462,7 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	vp, winW, _ := s.overlayViewport(c)
+	vp, winW, _ := s.overlayViewport()
 	margin := appUi.MenuPx(theme.Space8)
 	padY := appUi.MenuPx(theme.Space2)
 	padX := appUi.MenuPx(theme.Space4)
@@ -480,86 +481,119 @@ func (s *Session) renderPlanReviewBar(c *ui.Context) {
 	right = max(right, winW-(vp.X+vp.W)+margin)
 	maxBarW := max(winW-right-vp.X-margin, 0)
 
-	peek := planPeekNone
-	ui.Overlay(c, func() {
-		bar := ui.Row(c.Key("plan-review-bar")).Absolute().Top(top).Right(right).
-			MaxWidth(maxBarW).
-			TransformOrigin(1, 1).Transition(appUi.PopoverSpringTransitionDir(0, 4))
+	ui.Overlay(func() {
+		bar := ui.Row().Key("plan-review-bar").Style(
+			style.Position(style.Absolute), style.Top(top), style.Right(right), style.MaxWidth(maxBarW),
+			style.Origin(1, 1), appUi.PopoverSpringTransitionDir(0, 4),
+		)
 		if glassShell {
-			appUi.GlassCapsuleSurface(bar).Height(barH).PaddingX(padX).
-				Gap(barGap).AlignItems(ui.Center)
+			appUi.GlassCapsuleSurface(bar).Style(style.Height(barH), style.Padding(0, padX), style.Gap(barGap), style.Align(style.Center))
 		} else {
-			appUi.MenuSurface(bar).Padding(padY, padX).Gap(barGap).AlignItems(ui.Center)
+			appUi.MenuSurface(bar).Style(style.Padding(padY, padX), style.Gap(barGap), style.Align(style.Center))
 		}
 		appUi.Probe(bar, "plan-review-bar")
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if pr.barRect != r {
 				pr.barRect = r
-				c.Invalidate()
+				appUi.Invalidate()
 			}
 		})
 		bar.Children(func() {
-			if _, hov := s.planBarButton(c, "plan-peek-diff", theme.Tr("差异", "Changes"), pal.TextSecondary, pr.isCreate); hov {
-				peek = planPeekDiff
-			}
-			if _, hov := s.planBarButton(c, "plan-peek-orig", theme.Tr("原文", "Original"), pal.TextSecondary, pr.isCreate); hov {
-				peek = planPeekOrig
-			}
-			ui.Box(c).Width(1).Height(appUi.MenuPx(theme.Space12)).Margin(0, appUi.MenuPx(theme.Space2)).Background(pal.Hairline)
-			if clicked, _ := s.planBarButton(c, "plan-reject", theme.Tr("拒绝", "Reject"), pal.TextSecondary, false); clicked {
+			s.planBarButton("plan-peek-diff", theme.Tr("差异", "Changes"), pal.TextSecondary, pr.isCreate, nil, func(hov bool) {
+				if s.planReview == nil {
+					return
+				}
+				if hov {
+					s.planReview.peek = planPeekDiff
+				} else if s.planReview.peek == planPeekDiff {
+					s.planReview.peek = planPeekNone
+				}
+				appUi.Invalidate()
+			})
+			s.planBarButton("plan-peek-orig", theme.Tr("原文", "Original"), pal.TextSecondary, pr.isCreate, nil, func(hov bool) {
+				if s.planReview == nil {
+					return
+				}
+				if hov {
+					s.planReview.peek = planPeekOrig
+				} else if s.planReview.peek == planPeekOrig {
+					s.planReview.peek = planPeekNone
+				}
+				appUi.Invalidate()
+			})
+			ui.Box().Style(style.Width(1), style.Height(appUi.MenuPx(theme.Space12)), style.Margin(0, appUi.MenuPx(theme.Space2)), style.Background(pal.Hairline))
+			s.planBarButton("plan-reject", theme.Tr("拒绝", "Reject"), pal.TextSecondary, false, func() {
 				s.rejectActivePlan()
-			}
-			if clicked, _ := s.planBarButton(c, "plan-retry", theme.Tr("重试", "Retry"), pal.TextSecondary, !s.canRetryPlan()); clicked {
+				appUi.Invalidate()
+			}, nil)
+			s.planBarButton("plan-retry", theme.Tr("重试", "Retry"), pal.TextSecondary, !s.canRetryPlan(), func() {
 				s.retryActivePlan()
-			}
-			if clicked, _ := s.planBarButton(c, "plan-accept", theme.Tr("接受", "Accept"), pal.Accent, !s.canAcceptPlan()); clicked {
+				appUi.Invalidate()
+			}, nil)
+			s.planBarButton("plan-accept", theme.Tr("接受", "Accept"), pal.Accent, !s.canAcceptPlan(), func() {
 				s.acceptActivePlan()
-			}
+				appUi.Invalidate()
+			}, nil)
 		})
 	})
-	if s.planReview != nil && peek != pr.peek {
-		pr.peek = peek
-		c.Invalidate()
-	}
 }
 
-func (s *Session) planBarButton(c *ui.Context, id, label string, fg ui.Color, disabled bool) (clicked, hovered bool) {
+func (s *Session) planBarButton(id, label string, fg style.Color, disabled bool, onClick func(), onHover func(bool)) {
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	btn := ui.ButtonBase(c.Key(id)).Height(appUi.MenuPx(theme.HeightCompact)).Padding(0, appUi.MenuPx(theme.Space8)).Center().
-		Radius(appUi.MenuPx(theme.RadiusSM)).Label(label).MinWidth(0)
+	attrs := []style.Attr{
+		style.Height(appUi.MenuPx(theme.HeightCompact)),
+		style.Padding(0, appUi.MenuPx(theme.Space8)),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.Radius(appUi.MenuPx(theme.RadiusSM)),
+		style.MinWidth(0),
+	}
 	if glassShell {
-		btn.Height(appUi.MenuPx(theme.GlassCapsuleBtnSize)).PaddingX(appUi.MenuPx(theme.Space6)).Radius(theme.RadiusPill).MinWidth(0)
+		attrs = append(attrs,
+			style.Height(appUi.MenuPx(theme.GlassCapsuleBtnSize)),
+			style.Padding(0, appUi.MenuPx(theme.Space6)),
+			style.Radius(theme.RadiusPill),
+		)
 	}
 	if disabled {
-		btn.Cursor(ui.CursorDefault)
+		attrs = append(attrs, style.Cursor(style.CursorDefault))
 		fg = pal.Hairline
 	} else {
-		btn.Cursor(ui.CursorPointer)
-	}
-	hovered = btn.Hovered() && !disabled
-	pressed := btn.Pressed() && !disabled
-	bg := ui.Transparent
-	if pressed {
-		bg = pal.Selected
-	} else if hovered {
-		bg = pal.Hover
-	}
-	if glassShell && !disabled {
-		g := pal.Glass(false)
-		if pressed {
-			bg = g.CapsuleActiveBG
-		} else if hovered {
-			bg = g.CapsuleHoverBG
+		hoverBG := pal.Hover
+		activeBG := pal.Selected
+		if glassShell {
+			g := pal.Glass(false)
+			hoverBG = g.CapsuleHoverBG
+			activeBG = g.CapsuleActiveBG
 		}
+		attrs = append(attrs,
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(hoverBG)),
+			style.Pressed(style.Background(activeBG)),
+		)
 	}
-	appUi.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	btn := ui.ButtonBase().Key(id).Style(attrs...).Label(label)
+	appUi.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
 	btn.Children(func() {
-		text := ui.Text(c, label).FontSize(appUi.MenuPx(theme.FontSmall)).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
-		text.MinWidth(0).Shrink(1).Ellipsis("…")
+		ui.Text(label).Style(
+			style.FontSize(appUi.MenuPx(theme.FontSmall)),
+			style.FontWeight(style.Weight(theme.WeightControl)),
+			style.TextColor(fg),
+			style.SingleLine(true),
+			style.MinWidth(0), style.Shrink(1),
+			style.Ellipsis("…"),
+		)
 	})
 	appUi.Probe(btn, id)
-	return btn.Clicked() && !disabled, hovered
+	if !disabled {
+		if onHover != nil {
+			btn.OnHover(onHover)
+		}
+		if onClick != nil {
+			btn.OnClick(onClick)
+		}
+	}
 }
 
 // canAcceptPlan: a stale review or a read-only note can only be rejected or retried.
@@ -589,18 +623,22 @@ func (s *Session) retryActivePlan() {
 }
 
 // handlePlanReviewShortcuts: ⌘⏎ accepts and ⌘⌫ rejects the pending plan.
-func (s *Session) handlePlanReviewShortcuts(c *ui.Context, annotInputFocused bool) {
+func (s *Session) handlePlanReviewShortcuts(annotInputFocused bool) {
+	c := ui.Current()
 	if s.planReview == nil || s.activePlan == nil || annotInputFocused {
 		return
 	}
-	if !s.HasFocus(c) && c.FocusTakesText() {
+	if !s.HasFocus() && c.FocusTakesText() {
 		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyEnter) {
+	ui.Shortcut(ui.Cmd, ui.KeyEnter, func() {
 		if s.canAcceptPlan() {
 			s.acceptActivePlan()
+			appUi.Invalidate()
 		}
-	} else if c.Shortcut(ui.Cmd, ui.KeyBackspace) {
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyBackspace, func() {
 		s.rejectActivePlan()
-	}
+		appUi.Invalidate()
+	})
 }

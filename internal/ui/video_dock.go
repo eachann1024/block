@@ -7,12 +7,13 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // renderVideoCapsuleDock draws the floating player controls as one glass capsule in the titlebar's
 // design language: play · seek · time · scrubber · duration · volume · speed · fullscreen.
-func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoControlState, opts VideoPlayerOptions, now time.Time, theater bool) {
+func renderVideoCapsuleDock(player *ui.VideoPlayer, st *VideoControlState, opts VideoPlayerOptions, now time.Time, theater bool) {
 	pal := theme.Ocean()
 	target := uiVideoTarget{p: player}
 	interact := func() {
@@ -20,27 +21,28 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			opts.OnInteract()
 		}
 	}
-	muted := func() ui.Color {
+	muted := func() s.Color {
 		if theater {
 			return pal.LightboxChromeMutedFG()
 		}
 		return pal.TextSecondary
 	}()
 
-	wrap := ui.Column(c.Key(opts.ID + "-dock")).Absolute().
-		Left(theme.Space12).Right(theme.Space12).Bottom(max(opts.BottomInset, theme.Space12)).
-		AlignItems(ui.Center).Gap(theme.Space6).Transition(videoChromeTransition())
-	st.DockHovered = wrap.Hovered()
+	wrap := ui.Column().Key(opts.ID+"-dock").Style(s.Position(s.Absolute), s.Left(theme.Space12), s.Right(theme.Space12), s.Bottom(max(opts.BottomInset, theme.Space12)), s.Align(s.Center), s.Gap(theme.Space6), videoChromeTransition())
+	wrap.OnHover(func(in bool) {
+		st.DockHovered = in
+		Invalidate()
+	})
 	wrap.Children(func() {
 		if st.SpeedMenuOpen {
-			renderVideoSpeedCapsule(c, opts.ID+"-speed-tray", st, target, now, theater)
+			renderVideoSpeedCapsule(opts.ID+"-speed-tray", st, target, now, theater)
 		}
 
-		capsule := ui.Row(c.Key(opts.ID+"-capsule")).FillWidth().MaxWidth(theme.VideoDockMaxWidth).
-			Padding(0, theme.Space8, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center)
+		padLeft := theme.Space4
 		if opts.OnPrev != nil {
-			capsule.Padding(0, theme.Space8, 0, theme.Space8)
+			padLeft = theme.Space8
 		}
+		capsule := ui.Row().Key(opts.ID+"-capsule").Style(s.Width(s.Fill), s.MaxWidth(theme.VideoDockMaxWidth), s.Padding(0, theme.Space8, 0, padLeft), s.Gap(theme.Space4), s.Align(s.Center))
 		videoCapsuleSurface(capsule, theater)
 		capsule.Children(func() {
 			dur := player.Duration()
@@ -58,42 +60,42 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			} else if player.Ended() {
 				playIcon, playTip = svgVidReplay, theme.Tr("重新播放", "Replay")
 			}
-			renderVideoSiblingButton(c, opts, theater, false)
-			playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, theater)
+			renderVideoSiblingButton(opts, theater, false)
+			playBtn := renderVideoPlayButton(opts.ID+"-play", playIcon, playTip, theater)
 			if opts.PlayProbeID != "" {
 				Probe(playBtn, opts.PlayProbeID)
 			}
-			if playBtn.Clicked() {
+			playBtn.OnClick(func() {
 				interact()
 				st.TogglePlayPause(target, now)
-			}
-			renderVideoSiblingButton(c, opts, theater, true)
+			})
+			renderVideoSiblingButton(opts, theater, true)
 			if opts.OnPrev != nil || opts.OnNext != nil {
-				ui.Box(c).Width(theme.Space4)
+				ui.Box().Style(s.Width(theme.Space4))
 			}
-			if renderVideoGlyphButton(c, opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, theater).Clicked() {
+			renderVideoGlyphButton(opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, theater).OnClick(func() {
 				interact()
 				st.SeekBy(target, -videoSeekStep, now)
-			}
-			if renderVideoGlyphButton(c, opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒（按住 → 3 倍速）", "Forward 5s (Hold → for 3x)"), "→", false, theater).Clicked() {
+			})
+			renderVideoGlyphButton(opts.ID+"-fwd", svgVidForward, theme.Tr("快进 5 秒（按住 → 3 倍速）", "Forward 5s (Hold → for 3x)"), "→", false, theater).OnClick(func() {
 				interact()
 				st.SeekBy(target, videoSeekStep, now)
-			}
+			})
 
 			timeText := func(d time.Duration) {
-				ApplyUIFontFeatures(ui.Text(c, FormatMediaDuration(d)).
-					FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(muted).SingleLine().Shrink(0), "tnum")
+				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ApplyUIFontFeatures(ui.Text(FormatMediaDuration(d)).
+					Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true)), "tnum")
 			}
-			ui.Box(c).Width(theme.Space4)
+			ui.Box().Style(s.Width(theme.Space4))
 			timeText(pos)
-			ui.Box(c).Grow(1).MinWidth(theme.VideoVolumeSliderW).Children(func() {
-				renderVideoScrubber(c, opts.ID+"-scrubber", pal, theater, target, st, pos, dur, opts.OnInteract)
+			ui.Box().Style(s.Grow(1), s.MinWidth(theme.VideoVolumeSliderW)).Children(func() {
+				renderVideoScrubber(opts.ID+"-scrubber", pal, theater, target, st, pos, dur, opts.OnInteract)
 			})
 			if dur > 0 {
 				timeText(dur)
 			}
-			ui.Box(c).Width(theme.Space4)
+			ui.Box().Style(s.Width(theme.Space4))
 
 			vol := player.Volume()
 			isMuted := player.Muted() || vol <= 0.001
@@ -103,104 +105,125 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			} else if vol < 0.5 {
 				volIcon = svgVidVolLow
 			}
-			if renderVideoGlyphButton(c, opts.ID+"-mute", volIcon, volTip, "M", false, theater).Clicked() {
+			renderVideoGlyphButton(opts.ID+"-mute", volIcon, volTip, "M", false, theater).OnClick(func() {
 				interact()
 				st.ToggleMute(target, now)
-			}
-			renderVideoVolumeSlider(c, opts.ID+"-vol", pal, theater, target, st, vol, isMuted, opts.OnInteract)
+			})
+			renderVideoVolumeSlider(opts.ID+"-vol", pal, theater, target, st, vol, isMuted, opts.OnInteract)
 
 			shownRate := st.effectiveBaseRate(target)
 			if st.BoostActive {
 				shownRate = videoBoostRate
 			}
 			speedActive := st.BoostActive || st.SpeedMenuOpen || math.Abs(shownRate-1.0) > 0.01
-			speedBtn := renderVideoTextPill(c, opts.ID+"-speed", formatPlaybackRate(shownRate), theme.Tr("倍速", "Speed"), speedActive, theater)
-			RichTooltip(c, speedBtn, TooltipSpec{
+			speedBtn := renderVideoTextPill(opts.ID+"-speed", formatPlaybackRate(shownRate), theme.Tr("倍速", "Speed"), speedActive, theater)
+			RichTooltip(speedBtn, TooltipSpec{
 				Placement: TooltipAbove,
 				Rows: []TooltipRow{
 					{Trigger: theme.Tr("切换播放倍速", "Playback speed"), Shortcut: "< / >"},
 					{Trigger: theme.Tr("按住右键 / → 3x 倍速", "Hold Right / → for 3x")},
 				},
 			})
-			if speedBtn.Clicked() {
+			// TODO(mygo 1.0): this handler changes st.SpeedMenuOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+			speedBtn.OnClick(func() {
 				interact()
 				st.SpeedMenuOpen = !st.SpeedMenuOpen
-			}
+			})
 
 			if opts.OnToggleFullscreen != nil {
 				fsIcon, fsTip := svgVidExpand, theme.Tr("全屏", "Fullscreen")
 				if opts.IsFullscreen {
 					fsIcon, fsTip = svgVidExitExpand, theme.Tr("退出全屏", "Exit Fullscreen")
 				}
-				if renderVideoGlyphButton(c, opts.ID+"-fullscreen", fsIcon, fsTip, "F", opts.IsFullscreen, theater).Clicked() {
+				renderVideoGlyphButton(opts.ID+"-fullscreen", fsIcon, fsTip, "F", opts.IsFullscreen, theater).OnClick(func() {
 					interact()
 					opts.OnToggleFullscreen()
-				}
+				})
 			}
 			if opts.OnOpenExternal != nil {
-				openBtn := IconButton(c, icons.LinkOpen, IconButtonOptions{
+				openBtn := IconButton(icons.LinkOpen, IconButtonOptions{
 					ID:       opts.ID + "-open-ext",
 					Label:    theme.Tr("用默认播放器打开", "Open in default player"),
 					Tooltip:  theme.Tr("用默认播放器打开", "Open in default player"),
 					Size:     theme.IconButtonBox,
 					IconSize: theme.IconInline,
 				})
-				if openBtn.Clicked() {
+				openBtn.OnClick(func() {
 					player.Pause()
 					opts.OnOpenExternal()
-				}
+				})
 			}
 		})
 	})
 }
 
 // renderVideoTextPill is a ghost pill button holding short text, as the speed control.
-func renderVideoTextPill(c *ui.Context, id, text, label string, active, theater bool) ui.Element {
+func renderVideoTextPill(id, text, label string, active, theater bool) ui.Element {
 	pal := theme.Ocean()
-	btn := ui.ButtonBase(c.Key(id)).Height(theme.IconButtonBox).PaddingX(theme.Space8).
-		Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(label).FocusRing(false)
-	hovered, pressed := btn.Hovered(), btn.Pressed()
-	bg, fg := ui.Transparent, pal.TextSecondary
-	if theater {
-		fg = pal.LightboxChromeMutedFG()
-		switch {
-		case active || pressed:
-			bg, fg = pal.LightboxChromeActive(), pal.LightboxChromeFG()
-		case hovered:
-			bg, fg = pal.LightboxChromeHover(), pal.LightboxChromeFG()
+	hoveredSig := ui.NewSignal(false)
+	pressedSig := ui.NewSignal(false)
+	btn := ui.ButtonBase().Key(id).Style(
+		s.Height(theme.IconButtonBox), s.Padding(0, theme.Space8, 0, theme.Space8),
+		s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusPill), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			hov, prs := hoveredSig.Get(), pressedSig.Get()
+			if theater {
+				switch {
+				case active || prs:
+					return pal.LightboxChromeActive()
+				case hov:
+					return pal.LightboxChromeHover()
+				}
+				return s.Transparent
+			}
+			switch {
+			case active || prs:
+				return pal.Selected
+			case hov:
+				return pal.Hover
+			}
+			return s.Transparent
+		}),
+		ui.Animate(&ui.Transition{Animation: FadeColor}),
+	).Label(label).FocusRing(false)
+	btn.OnHover(func(in bool) { hoveredSig.Set(in) })
+	btn.OnPress(func(down bool) { pressedSig.Set(down) })
+	fgFn := func() s.Color {
+		hov, prs := hoveredSig.Get(), pressedSig.Get()
+		if theater {
+			if active || prs || hov {
+				return pal.LightboxChromeFG()
+			}
+			return pal.LightboxChromeMutedFG()
 		}
-	} else {
-		switch {
-		case active || pressed:
-			bg, fg = pal.Selected, pal.Text
-		case hovered:
-			bg, fg = pal.Hover, pal.Text
+		if active || prs || hov {
+			return pal.Text
 		}
+		return pal.TextSecondary
 	}
-	AnimateSurfaceColors(btn, bg, ui.Transparent, false)
 	btn.Children(func() {
-		ApplyUIFontFeatures(ui.Text(c, text).
-			FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine(), "tnum")
+		ApplyUIFontFeatures(ui.Text(text).
+			Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+				theme.WeightControl)), s.TextColor(fgFn), s.SingleLine(true)), "tnum")
 	})
 	return btn
 }
 
 // renderVideoSpeedCapsule is the small capsule of playback rates floating above the dock.
-func renderVideoSpeedCapsule(c *ui.Context, id string, st *VideoControlState, target videoControlTarget, now time.Time, theater bool) {
+func renderVideoSpeedCapsule(id string, st *VideoControlState, target videoControlTarget, now time.Time, theater bool) {
 	cur := st.effectiveBaseRate(target)
-	tray := ui.Row(c.Key(id)).PaddingX(theme.Space6).Gap(theme.Space2).AlignItems(ui.Center).
-		Transition(videoBadgeTransition())
+	tray := ui.Row().Key(id).Style(s.Padding(0, theme.Space6, 0, theme.Space6), s.Gap(theme.Space2), s.Align(s.Center), videoBadgeTransition())
 	videoCapsuleSurface(tray, theater)
 	tray.Children(func() {
 		for _, rate := range videoPlaybackRates {
 			r := rate
 			lbl := formatPlaybackRate(r)
-			btn := renderVideoTextPill(c, fmt.Sprintf("%s-%s", id, lbl), lbl, lbl, math.Abs(cur-r) < 0.01, theater)
-			if btn.Clicked() {
+			btn := renderVideoTextPill(fmt.Sprintf("%s-%s", id, lbl), lbl, lbl, math.Abs(cur-r) < 0.01, theater)
+			btn.OnClick(func() {
 				st.SetBaseRate(target, r, now)
 				st.SpeedMenuOpen = false
-			}
+				Invalidate()
+			})
 		}
 	})
 }

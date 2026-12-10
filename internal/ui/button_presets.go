@@ -32,7 +32,7 @@ func StyleRef(s ActionButtonStyle) *ActionButtonStyle {
 }
 
 func renderPresetButton(
-	c *ui.Context,
+
 	id string,
 	defaultLabel string,
 	glyph icons.Icon,
@@ -47,7 +47,7 @@ func renderPresetButton(
 	if opts.Style != nil {
 		style = *opts.Style
 	}
-	return ActionButtonWithOptions(c, ActionButtonOptions{
+	return ActionButtonWithOptions(ActionButtonOptions{
 		ID:                 id,
 		Label:              label,
 		AccessibilityLabel: opts.AccessibilityLabel,
@@ -69,66 +69,66 @@ func renderPresetButton(
 }
 
 // BtnConfirm renders a primary confirmation button with a checkmark icon.
-func BtnConfirm(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("确定", "Confirm"), icons.Check, ButtonPrimary, opts)
+func BtnConfirm(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("确定", "Confirm"), icons.Check, ButtonPrimary, opts)
 }
 
 // BtnCancel renders a secondary cancel button with a close icon (borderless
 // translucent pill when placed inside a modal dialog).
-func BtnCancel(c *ui.Context, id string, opts PresetOptions) ui.Element {
+func BtnCancel(id string, opts PresetOptions) ui.Element {
 	style := ButtonSecondary
 	if inModal() && opts.Style == nil {
 		style = ButtonModalCancel
 	}
-	return renderPresetButton(c, id, theme.Tr("取消", "Cancel"), icons.Close, style, opts)
+	return renderPresetButton(id, theme.Tr("取消", "Cancel"), icons.Close, style, opts)
 }
 
 // BtnClose renders a secondary close button with a close icon.
-func BtnClose(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("关闭", "Close"), icons.Close, ButtonSecondary, opts)
+func BtnClose(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("关闭", "Close"), icons.Close, ButtonSecondary, opts)
 }
 
 // BtnBack renders a ghost back button with a left-arrow icon.
-func BtnBack(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("返回", "Back"), icons.ArrowLeft, ButtonGhost, opts)
+func BtnBack(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("返回", "Back"), icons.ArrowLeft, ButtonGhost, opts)
 }
 
 // BtnRetry renders an accent-outlined retry button with a refresh icon.
-func BtnRetry(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("重试", "Retry"), icons.Refresh, ButtonAccentOutline, opts)
+func BtnRetry(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("重试", "Retry"), icons.Refresh, ButtonAccentOutline, opts)
 }
 
 // BtnInstall renders a primary install button with a download icon.
-func BtnInstall(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("安装", "Install"), icons.Download, ButtonPrimary, opts)
+func BtnInstall(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("安装", "Install"), icons.Download, ButtonPrimary, opts)
 }
 
 // BtnDelete renders a danger delete button with a trash icon.
-func BtnDelete(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("删除", "Delete"), icons.Trash, ButtonDanger, opts)
+func BtnDelete(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("删除", "Delete"), icons.Trash, ButtonDanger, opts)
 }
 
 // BtnStop renders a secondary stop button with a stop icon.
-func BtnStop(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("停止", "Stop"), icons.Stop, ButtonSecondary, opts)
+func BtnStop(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("停止", "Stop"), icons.Stop, ButtonSecondary, opts)
 }
 
 // BtnLater renders a secondary defer button with a clock icon.
-func BtnLater(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("稍后提醒", "Later"), icons.Clock, ButtonSecondary, opts)
+func BtnLater(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("稍后提醒", "Later"), icons.Clock, ButtonSecondary, opts)
 }
 
 // BtnSkip renders a secondary skip button with a skip-forward icon.
-func BtnSkip(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("跳过", "Skip"), icons.SkipForward, ButtonSecondary, opts)
+func BtnSkip(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("跳过", "Skip"), icons.SkipForward, ButtonSecondary, opts)
 }
 
 // BtnExpand renders a secondary expand/viewer button with a maximize icon.
-func BtnExpand(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("放大观看", "Open in viewer"), icons.Maximize, ButtonSecondary, opts)
+func BtnExpand(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("放大观看", "Open in viewer"), icons.Maximize, ButtonSecondary, opts)
 }
 
 // BtnMore renders a ghost show-more button with a down-chevron icon.
-func BtnMore(c *ui.Context, id string, opts PresetOptions) ui.Element {
-	return renderPresetButton(c, id, theme.Tr("显示更多", "Show more"), icons.ChevronDown, ButtonGhost, opts)
+func BtnMore(id string, opts PresetOptions) ui.Element {
+	return renderPresetButton(id, theme.Tr("显示更多", "Show more"), icons.ChevronDown, ButtonGhost, opts)
 }

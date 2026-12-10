@@ -5,6 +5,7 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"block/internal/updater"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,7 +22,7 @@ const (
 // sidebar's toggle still leaves the tab cell the width its titles need; the
 // mark is decoration, so it yields before tabs get squeezed. The check uses last
 // frame's tab cell width with the mark's own width added back while hidden.
-func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
+func titlebarBrandFits(p TitlebarProps) bool {
 	m := p.MenuState
 	if m == nil || m.pluginCenterW <= 0 {
 		return true
@@ -37,7 +38,7 @@ func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
 	fits := centerW >= pluginCenterNeed(p)
 	if fits == m.brandHidden {
 		m.brandHidden = !fits
-		c.Invalidate()
+		blockui.Invalidate()
 	}
 	return fits
 }
@@ -47,7 +48,7 @@ func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
 // sidebar slides shut, its header mark and the titlebar's collapsed-state mark
 // share a frame; only the owner binds the menu trigger and anchor, since one
 // handle bound to two controls in a build panics.
-func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner bool) {
+func renderBrandMark(p TitlebarProps, leadingGap float32, owner bool) {
 	open := p.MenuState != nil && p.MenuState.BrandMenuOpen
 	versionLabel := brandVersionLabel(p)
 	a11yLabel := versionLabel
@@ -76,18 +77,18 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 		Placement: blockui.TooltipBelow,
 		Rows:      rows,
 	}
-	btn := blockui.AppMarkButton(c, blockui.AppMarkOptions{
+	btn := blockui.AppMarkButton(blockui.AppMarkOptions{
 		Label:       a11yLabel,
 		TooltipSpec: &spec,
 		Active:      open,
 		UpdateDot:   p.HasUpdate,
 	})
 	if leadingGap > 0 {
-		btn.Margin(0, 0, 0, leadingGap)
+		btn.Style(s.Margin(0, 0, 0, leadingGap))
 	}
 	if theme.GlassShellEnabled() && p.HasUpdate {
 		pal := theme.Ocean()
-		rim := titlebarBadgeRim(c, pal)
+		rim := titlebarBadgeRim(pal)
 		if p.SidebarWide {
 			rim = pal.Sidebar
 		}
@@ -100,23 +101,33 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner b
 		return
 	}
 	if p.MenuState != nil {
-		btn.Bind(&p.MenuState.BrandTrigger)
+		btn.Ref(&p.MenuState.BrandTrigger)
+		ms := p.MenuState
+		btn.Draw(func(_ *ui.Painter, r ui.Rect) {
+			if r.W > 0 {
+				ms.BrandMenuAnchor = r
+			}
+		})
 	}
-	if b := btn.Bounds(); p.MenuState != nil && b.W > 0 {
-		p.MenuState.BrandMenuAnchor = b
-	}
-	if btn.Clicked() && p.MenuState != nil {
+	btn.OnClick(func() {
+		if p.MenuState == nil {
+			return
+		}
+		if b := btn.Bounds(); b.W > 0 {
+			p.MenuState.BrandMenuAnchor = b
+		}
 		p.MenuState.Close()
 		p.MenuState.BrandMenuOpen = !open
 		if !open {
 			p.MenuState.MenuTrigger = &p.MenuState.BrandTrigger
 		}
-	}
+		blockui.Invalidate()
+	})
 }
 
 // renderHiddenMarkUpdateButton keeps the update hint reachable when the brand
 // wordmark is hidden: a download glyph with a dot appears only while an update waits.
-func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap float32) {
+func renderHiddenMarkUpdateButton(p TitlebarProps, leadingGap float32) {
 	status := nonEmptyOr(p.UpdateTooltip, theme.Tr("有可用更新", "Update available"))
 	opts := blockui.IconButtonOptions{
 		ID:          "titlebar-update",
@@ -130,13 +141,13 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap flo
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, icons.Download, opts)
+	btn := blockui.IconButton(icons.Download, opts)
 	if leadingGap > 0 {
-		btn.Margin(0, 0, 0, leadingGap)
+		btn.Style(s.Margin(0, 0, 0, leadingGap))
 	}
 	pal := theme.Ocean()
 	dot, size := pal.UpdaterColors().BadgeDot, theme.UpdaterBadgeDotSize
-	rim := titlebarBadgeRim(c, pal)
+	rim := titlebarBadgeRim(pal)
 	if theme.GlassShellEnabled() && p.SidebarWide {
 		rim = pal.Sidebar
 	}
@@ -144,13 +155,13 @@ func renderHiddenMarkUpdateButton(c *ui.Context, p TitlebarProps, leadingGap flo
 		blockui.RecordBounds("titlebar-update", r)
 		paintTitlebarBadgeDot(pt, r, size, theme.Space2, dot, rim)
 	})
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		if p.Update.Status == updater.StatusReady && p.OnInstallUpdate != nil {
 			p.OnInstallUpdate()
 		} else if p.OnOpenUpdater != nil {
 			p.OnOpenUpdater()
 		}
-	}
+	})
 }
 
 func brandVersionLabel(p TitlebarProps) string {
@@ -161,7 +172,8 @@ func brandVersionLabel(p TitlebarProps) string {
 }
 
 // buildBrandMenuItems lists where the app comes from and how to keep it current.
-func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec {
+func buildBrandMenuItems(p TitlebarProps) []blockui.MenuItemSpec {
+	c := ui.Current()
 	icSite := icons.LinkOpen
 	icUpdate := icons.Refresh
 	if p.HasUpdate {
@@ -172,7 +184,7 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 	item := func(id, label, hint string, ic *icons.Icon, restoreFocus bool, fn func()) blockui.MenuItemSpec {
 		return blockui.MenuItemSpec{ID: id, Label: label, Hint: hint, Icon: ic, OnClick: func() {
 			if restoreFocus {
-				p.MenuState.CloseAndRestoreFocus(c)
+				p.MenuState.CloseAndRestoreFocus()
 			} else {
 				p.MenuState.Close()
 			}
@@ -202,29 +214,29 @@ func buildBrandMenuItems(c *ui.Context, p TitlebarProps) []blockui.MenuItemSpec 
 	return items
 }
 
-func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
+func renderBrandMenu(p TitlebarProps, scrim ui.Element) {
 	pal := theme.Ocean()
-	renderTitlebarAnchoredMenu(c, p, scrim, titlebarMenuSpec{
+	renderTitlebarAnchoredMenu(p, scrim, titlebarMenuSpec{
 		Key:            "brand-menu",
 		Anchor:         p.MenuState.BrandMenuAnchor,
 		InGlassCapsule: !p.SidebarWide,
 		Width:          SidebarDefaultW,
-		Items:          buildBrandMenuItems(c, p),
+		Items:          buildBrandMenuItems(p),
 		HeaderH:        brandMenuHeaderH + 7 + theme.MenuGap*2,
 		Header: func() {
-			ui.Row(c.Key("brand-menu-header")).FillWidth().Height(brandMenuHeaderH).Shrink(0).
-				PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-				ui.Box(c).Size(theme.IconRow, theme.IconRow).Shrink(0).Center().Children(func() {
-					blockui.AppMarkImage(c, theme.IconAction)
+			ui.Row().Key("brand-menu-header").Style(s.Width(s.Fill), s.Height(brandMenuHeaderH), s.NoShrink(true), s.Padding(0, theme.Space10, 0, theme.Space10), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
+				ui.Box().Style(s.Width(theme.IconRow), s.Height(theme.IconRow), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					blockui.AppMarkImage(theme.IconAction)
 				})
-				ui.Text(c, "Block").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine()
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("Block").Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+					theme.WeightRegular)), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 				if p.AppVersion != "" {
-					ui.Text(c, "v"+p.AppVersion).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.MenuMuted).SingleLine().Shrink(0)
+					// TODO(mygo 1.0): .TextColor(pal.MenuMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text("v"+p.AppVersion).Style(s.Font("monospace"), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.MenuMuted), s.SingleLine(true), s.NoShrink(true))
 				}
 			})
-			blockui.MenuRow(c, blockui.MenuItemSpec{Separator: true}, false)
+			blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
 		},
 	})
 }
@@ -241,8 +253,9 @@ type titlebarMenuSpec struct {
 }
 
 // renderTitlebarAnchoredMenu drops a keyboard-navigable menu card below a titlebar button.
-func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element, m titlebarMenuSpec) {
-	vpW, vpH := c.Size()
+func renderTitlebarAnchoredMenu(p TitlebarProps, scrim ui.Element, m titlebarMenuSpec) {
+	c := ui.Current()
+	vpW, vpH := blockui.WindowSize(c)
 	menuW := min(m.Width, max(vpW-16, 1))
 	anchor := m.Anchor
 	if anchor.W <= 0 {
@@ -260,19 +273,18 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 	popH := min(blockui.EstimateMenuHeight(m.Items)+m.HeaderH, maxH)
 	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	c.Key(m.Key)
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).
+	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key(m.Key).Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).
 		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(c, card, m.Items, p.MenuState)
+	navigateTitlebarMenu(card, m.Items, p.MenuState)
 	blockui.Probe(card, m.Key)
 	card.Children(func() {
-		blockui.Scroll(c).FillWidth().MaxHeight(blockui.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(c).FillWidth().Gap(theme.MenuGap).Children(func() {
+		blockui.Scroll(nil).Style(s.Width(s.Fill), s.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {
 				if m.Header != nil {
 					m.Header()
 				}
 				for i, it := range m.Items {
-					row := blockui.MenuRow(c, it, i == p.MenuState.MenuCursor)
+					row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
 					if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
 						blockui.RevealActiveItem(row)
 					}
@@ -280,9 +292,12 @@ func renderTitlebarAnchoredMenu(c *ui.Context, p TitlebarProps, scrim ui.Element
 			})
 		})
 	})
-	if scrim.OverlayShortcut(0, ui.KeyEscape) {
-		p.MenuState.CloseAndRestoreFocus(c)
-	} else if card.PressedOutside() {
+	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
+		p.MenuState.CloseAndRestoreFocus()
+		blockui.Invalidate()
+	})
+	card.OnPressOutside(func() {
 		p.MenuState.Close()
-	}
+		blockui.Invalidate()
+	})
 }

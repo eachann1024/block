@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,9 +70,14 @@ func TestLightboxArrowNavigationZoomPanAndEscape(t *testing.T) {
 	st := LightboxState{Open: true, Index: 0}
 	st.ResetView()
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill()
-		RenderLightbox(c, "test-lb", &st, items, LightboxCallbacks{})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		rev := RegisterWindowRev(c)
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+			RenderLightbox("test-lb", &st, items, LightboxCallbacks{})
+		})
 	}, 900, 640)
 	tt.Frame()
 
@@ -103,9 +109,9 @@ func TestLightboxArrowNavigationZoomPanAndEscape(t *testing.T) {
 	if st.Index != 0 {
 		t.Fatalf("arrows while zoomed should pan, not switch index (got %d)", st.Index)
 	}
-	if st.Scroll.X <= 0 || st.Scroll.Y <= 0 {
+	if st.Scroll.X() <= 0 || st.Scroll.Y() <= 0 {
 		t.Fatalf("expected positive pan offsets after Right+Down, got X=%v Y=%v (maxX=%v maxY=%v)",
-			st.Scroll.X, st.Scroll.Y, st.Scroll.MaxX, st.Scroll.MaxY)
+			st.Scroll.X(), st.Scroll.Y(), st.Scroll.MaxX(), st.Scroll.MaxY())
 	}
 
 	// Cmd+Right still switches gallery items while zoomed in.
@@ -131,9 +137,14 @@ func TestLightboxVideoPlaybackShortcuts(t *testing.T) {
 	st := LightboxState{Open: true, Index: 0}
 	st.ResetView()
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill()
-		RenderLightbox(c, "test-vid-lb", &st, items, LightboxCallbacks{})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		rev := RegisterWindowRev(c)
+		ui.Dynamic(func() {
+			_ = rev.Get()
+			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+			RenderLightbox("test-vid-lb", &st, items, LightboxCallbacks{})
+		})
 	}, 960, 680)
 	tt.Frame()
 

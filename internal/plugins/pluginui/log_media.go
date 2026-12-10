@@ -23,6 +23,7 @@ import (
 	"block/internal/icons"
 	"block/internal/media"
 	"block/internal/plugins"
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/webp"
@@ -165,7 +166,7 @@ func validLogMediaURL(u *url.URL) bool {
 	return (scheme == "http" || scheme == "https") && u.Hostname() != ""
 }
 
-func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services ui.Services) logMediaAsset {
+func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services bui.Services) logMediaAsset {
 	store := defaultLogMediaStore
 	if bindings != nil && bindings.LogMedia != nil {
 		store = bindings.LogMedia
@@ -173,7 +174,7 @@ func resolveLogMediaAsset(bindings *InputBindings, rawURL string, services ui.Se
 	return store.resolve(rawURL, services)
 }
 
-func (s *logMediaStore) resolve(rawURL string, services ui.Services) logMediaAsset {
+func (s *logMediaStore) resolve(rawURL string, services bui.Services) logMediaAsset {
 	if !validLogMediaURLString(rawURL) {
 		return logMediaAsset{Unavailable: true}
 	}
@@ -265,7 +266,7 @@ func (s *logMediaStore) storeLocked(key string, asset logMediaAsset) {
 	}
 }
 
-func (s *logMediaStore) load(rawURL string, services ui.Services) {
+func (s *logMediaStore) load(rawURL string, services bui.Services) {
 	s.slots <- struct{}{}
 	defer func() { <-s.slots }()
 

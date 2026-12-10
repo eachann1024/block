@@ -568,12 +568,12 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-fullscreen-toggle")
 	}
-	tt.ClickAt(fsPt.X, fsPt.Y)
+	tt.ClickAt(ui.Point{X: fsPt.X, Y: fsPt.Y})
 	if !ctrl.IsFullscreen() {
 		t.Fatal("expected fullscreen toggled on")
 	}
 	fsPt, _ = bui.TargetCenter("ai-fullscreen-toggle")
-	tt.ClickAt(fsPt.X, fsPt.Y)
+	tt.ClickAt(ui.Point{X: fsPt.X, Y: fsPt.Y})
 	if ctrl.IsFullscreen() {
 		t.Fatal("expected fullscreen toggled off")
 	}
@@ -582,7 +582,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-history-toggle")
 	}
-	tt.ClickAt(histPt.X, histPt.Y)
+	tt.ClickAt(ui.Point{X: histPt.X, Y: histPt.Y})
 	if _, ok := bui.TargetBounds("ai-history-list"); !ok {
 		t.Fatal("expected history popover opened")
 	}
@@ -592,7 +592,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-new-chat")
 	}
-	tt.ClickAt(newPt.X, newPt.Y)
+	tt.ClickAt(ui.Point{X: newPt.X, Y: newPt.Y})
 	if ctrl.CurrentConversation() != nil {
 		t.Fatal("expected NewConversation via ai-new-chat button")
 	}
@@ -609,7 +609,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-composer")
 	}
-	tt.ClickAt(compPt.X, compPt.Y)
+	tt.ClickAt(ui.Point{X: compPt.X, Y: compPt.Y})
 	tt.Type("第一行")
 	tt.Key(ui.Shift, ui.KeyEnter)
 	if ctrl.ActiveDraftText() != "第一行\n" {
@@ -626,7 +626,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-process-toggle")
 	}
-	tt.ClickAt(procToggle.X, procToggle.Y)
+	tt.ClickAt(ui.Point{X: procToggle.X, Y: procToggle.Y})
 	if _, ok := bui.TargetBounds("ai-process-steps"); !ok {
 		t.Fatal("expected process steps expanded")
 	}
@@ -634,7 +634,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-process-tool-chip-0")
 	}
-	tt.ClickAt(chip0.X, chip0.Y)
+	tt.ClickAt(ui.Point{X: chip0.X, Y: chip0.Y})
 	if _, ok := bui.TargetBounds("ai-process-tool-detail-0"); !ok {
 		t.Fatal("expected ai-process-tool-detail-0 expanded")
 	}
@@ -644,7 +644,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 		t.Fatal("missing chat scroll area")
 	}
 	// Expanded process and source cards can push the reply below the viewport.
-	tt.Scroll(scroll.X+scroll.W/2, scroll.Y+scroll.H/2, 0, scroll.H)
+	tt.Scroll(ui.Point{X: scroll.X+scroll.W/2, Y: scroll.Y+scroll.H/2}, 0, scroll.H)
 	if err := tt.Click("复制回复"); err != nil {
 		t.Fatalf("click copy reply: %v", err)
 	}
@@ -654,7 +654,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 
 	// Test @ virtualized picker with 1200+ files, folder navigation, and IME guard.
 	compPt, _ = bui.TargetCenter("ai-composer")
-	tt.ClickAt(compPt.X, compPt.Y)
+	tt.ClickAt(ui.Point{X: compPt.X, Y: compPt.Y})
 	tt.Type("@")
 	if _, ok := bui.TargetBounds("ai-ref-picker"); !ok {
 		t.Fatal("expected ai-ref-picker opened on @")
@@ -713,11 +713,11 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-question-opt-0-0")
 	}
-	tt.ClickAt(optPt.X, optPt.Y)
+	tt.ClickAt(ui.Point{X: optPt.X, Y: optPt.Y})
 	contPt, _ := bui.TargetCenter("ai-question-continue")
-	tt.ClickAt(contPt.X, contPt.Y)
+	tt.ClickAt(ui.Point{X: contPt.X, Y: contPt.Y})
 	skipPt, _ := bui.TargetCenter("ai-question-skip")
-	tt.ClickAt(skipPt.X, skipPt.Y)
+	tt.ClickAt(ui.Point{X: skipPt.X, Y: skipPt.Y})
 	if !ctrl.CurrentConversation().Messages[1].Question.Submitted {
 		t.Fatal("expected question card submitted")
 	}
@@ -735,14 +735,14 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 		t.Fatal("expected continue disabled before option selection")
 	}
 	allowPt, _ := bui.TargetCenter("ai-approval-option-allow")
-	tt.ClickAt(allowPt.X, allowPt.Y)
+	tt.ClickAt(ui.Point{X: allowPt.X, Y: allowPt.Y})
 	contPt, _ = bui.TargetCenter("ai-approval-continue")
-	tt.ClickAt(contPt.X, contPt.Y)
+	tt.ClickAt(ui.Point{X: contPt.X, Y: contPt.Y})
 	if !ctrl.CurrentConversation().Messages[1].Approval.Failed {
 		t.Fatal("expected simulated approval failure on first click")
 	}
 	contPt, _ = bui.TargetCenter("ai-approval-continue")
-	tt.ClickAt(contPt.X, contPt.Y)
+	tt.ClickAt(ui.Point{X: contPt.X, Y: contPt.Y})
 	if ctrl.CurrentConversation().Messages[1].Approval.Decision != model.ApprovalAllow {
 		t.Fatalf("expected ApprovalAllow after retry, got %v", ctrl.CurrentConversation().Messages[1].Approval.Decision)
 	}
@@ -755,7 +755,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-deck-trigger")
 	}
-	tt.ClickAt(deckTrig.X, deckTrig.Y)
+	tt.ClickAt(ui.Point{X: deckTrig.X, Y: deckTrig.Y})
 	cardRect, ok := bui.TargetBounds("ai-backend-Builtin")
 	if !ok {
 		t.Fatal("missing ai-backend-Builtin in deck")
@@ -767,7 +767,7 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-backend-Pi in deck")
 	}
-	tt.ClickAt(piPt.X, piPt.Y)
+	tt.ClickAt(ui.Point{X: piPt.X, Y: piPt.Y})
 	if ctrl.BackendsConfig().Selected != model.BackendPi {
 		t.Fatalf("expected Pi selected after click, got %v", ctrl.BackendsConfig().Selected)
 	}
@@ -802,7 +802,7 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-add-provider-btn")
 	}
-	ttSet.ClickAt(addBtnRect.X+addBtnRect.W*0.5, addBtnRect.Y+addBtnRect.H*0.5)
+	ttSet.ClickAt(ui.Point{X: addBtnRect.X+addBtnRect.W*0.5, Y: addBtnRect.Y+addBtnRect.H*0.5})
 	if _, ok := bui.TargetBounds("ai-add-provider-modal"); !ok {
 		t.Fatal("expected ai-add-provider-modal to open")
 	}
@@ -818,12 +818,12 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	}
 
 	claudeChip, _ := bui.TargetBounds("ai-preset-anthropic")
-	ttSet.ClickAt(claudeChip.X+claudeChip.W*0.5, claudeChip.Y+claudeChip.H*0.5)
+	ttSet.ClickAt(ui.Point{X: claudeChip.X+claudeChip.W*0.5, Y: claudeChip.Y+claudeChip.H*0.5})
 	subBtn, ok := bui.TargetBounds("ai-add-provider-submit")
 	if !ok {
 		t.Fatal("missing ai-add-provider-submit")
 	}
-	ttSet.ClickAt(subBtn.X+subBtn.W*0.5, subBtn.Y+subBtn.H*0.5)
+	ttSet.ClickAt(ui.Point{X: subBtn.X+subBtn.W*0.5, Y: subBtn.Y+subBtn.H*0.5})
 	if _, ok := bui.TargetBounds("ai-provider-row-anthropic"); !ok {
 		t.Fatal("expected newly added anthropic provider row in list")
 	}
@@ -836,7 +836,7 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-add-agent-btn")
 	}
-	ttSet.ClickAt(addAgRect.X+addAgRect.W*0.5, addAgRect.Y+addAgRect.H*0.5)
+	ttSet.ClickAt(ui.Point{X: addAgRect.X+addAgRect.W*0.5, Y: addAgRect.Y+addAgRect.H*0.5})
 	if _, ok := bui.TargetBounds("ai-add-agent-modal"); !ok {
 		t.Fatal("expected ai-add-agent-modal to open")
 	}
@@ -848,7 +848,7 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-agent-driver-Codex in Step 1 catalog")
 	}
-	ttSet.ClickAt(codexDrv.X+codexDrv.W*0.5, codexDrv.Y+codexDrv.H*0.5)
+	ttSet.ClickAt(ui.Point{X: codexDrv.X+codexDrv.W*0.5, Y: codexDrv.Y+codexDrv.H*0.5})
 	// Step 2 only asks for a display name: no binary path or thinking level.
 	if _, ok := bui.TargetBounds("ai-add-agent-binpath"); ok {
 		t.Fatal("binary path field should not appear in Step 2")
@@ -857,7 +857,7 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-add-agent-submit in Step 2")
 	}
-	ttSet.ClickAt(agSubmit.X+agSubmit.W*0.5, agSubmit.Y+agSubmit.H*0.5)
+	ttSet.ClickAt(ui.Point{X: agSubmit.X+agSubmit.W*0.5, Y: agSubmit.Y+agSubmit.H*0.5})
 
 	if _, ok := bui.TargetBounds("ai-backend-card-Codex"); !ok {
 		t.Fatal("expected Codex row in Local Agents list after adding")
@@ -869,13 +869,13 @@ func TestAISettingsSchemeAAndAddProvider(t *testing.T) {
 	// 3. Verify Annotation Model popover still works. The card-based settings
 	// layout is taller, so render in a taller viewport to keep the annotation
 	// row inside the tab before clicking its trigger.
-	ttSet.SetSize(560, 1200)
+	ttSet.Resize(560, 1200)
 	ttSet.Frame()
 	annRect, ok := bui.TargetBounds("annotation-model-trigger")
 	if !ok {
 		t.Fatal("missing annotation-model-trigger")
 	}
-	ttSet.ClickAt(annRect.X+annRect.W*0.5, annRect.Y+annRect.H*0.5)
+	ttSet.ClickAt(ui.Point{X: annRect.X+annRect.W*0.5, Y: annRect.Y+annRect.H*0.5})
 	if _, ok := bui.TargetBounds("annotation-model-menu"); !ok {
 		t.Fatal("missing annotation-model-menu popover after clicking trigger")
 	}
@@ -1279,12 +1279,12 @@ func TestRealAnthropicSSEStreamAndQuestionToolE2E(t *testing.T) {
 	if !ok {
 		t.Fatal("missing ai-question-opt-0-0")
 	}
-	tt.ClickAt(optPt.X, optPt.Y)
+	tt.ClickAt(ui.Point{X: optPt.X, Y: optPt.Y})
 	contPt, ok := bui.TargetCenter("ai-question-continue")
 	if !ok {
 		t.Fatal("missing ai-question-continue")
 	}
-	tt.ClickAt(contPt.X, contPt.Y)
+	tt.ClickAt(ui.Point{X: contPt.X, Y: contPt.Y})
 
 	waitUntil(t, 4*time.Second, func() bool {
 		c := ctrl.CurrentConversation()

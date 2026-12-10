@@ -26,6 +26,7 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1175,74 +1176,66 @@ func (c *htmlPreviewController) recordFailure(win *mygo.Window, cleanPath, errMs
 	c.mu.Unlock()
 }
 
-func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, errMsg string, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) renderPlaceholder(pal theme.Palette, surf *TabSurface, errMsg string, onOpenInBrowser func(), onSwitchToSource func()) {
 	title := ""
 	if surf != nil {
 		title = filepath.Base(surf.Path)
 	}
 
-	wrap := ui.Column(uiCtx.Key("html-preview-stage")).
-		Fill().MinWidth(0).MinHeight(0).
-		Background(pal.Shell).
-		Padding(theme.Space24).
-		Justify(ui.Center).
-		AlignItems(ui.Center)
+	wrap := ui.Column().Key("html-preview-stage").
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Shell), style.Padding(theme.Space24), style.Justify(style.Center), style.Align(style.Center))
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		wrap.Background(pal.Paper)
+		wrap.Style(style.Background(pal.Paper))
 	}
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		card := ui.Column(uiCtx.Key("html-preview-placeholder")).
-			Width(htmlPreviewPlaceholderCardW).MaxWidth(htmlPreviewPlaceholderCardW).MinWidth(0).
-			Padding(theme.Space24).Gap(theme.Space12)
+		card := ui.Column().Key("html-preview-placeholder").
+			Style(style.Width(htmlPreviewPlaceholderCardW), style.MaxWidth(htmlPreviewPlaceholderCardW), style.MinWidth(0), style.Padding(theme.Space24), style.Gap(theme.Space12))
 		if glassShell {
-			blockui.GroupCardSurface(card.FillWidth())
+			blockui.GroupCardSurface(card.Style(style.Width(style.Fill)))
 		} else {
-			blockui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
+			blockui.Elevate(card.Style(style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusLG)), theme.ElevationCard)
 		}
 		card.Children(func() {
 			if title != "" {
-				ui.Text(uiCtx, title).
-					FillWidth().MinWidth(0).SingleLine().Ellipsis("…").
-					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-					FontWeight(theme.WeightTitle).TextColor(pal.Text)
+				ui.Text(title).
+					Style(style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
+
+						theme.WeightTitle)), style.TextColor(pal.Text))
 			}
 
 			if strings.TrimSpace(errMsg) != "" {
-				message := ui.Text(uiCtx, errMsg).
-					FillWidth().MinWidth(0).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.Danger)
+				message := ui.Text(errMsg).
+					Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger))
 				if glassShell {
-					message.Wrap()
+					message.Style(style.Wrap(true))
 				}
 			}
 
-			actions := ui.Row(uiCtx.Key("html-preview-placeholder-actions")).
-				FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
+			actions := ui.Row().Key("html-preview-placeholder-actions").
+				Style(style.Width(style.Fill), style.MinWidth(0), style.Justify(style.End), style.Align(style.Center), style.Gap(theme.Space8))
 			if glassShell {
-				actions.Wrap()
+				actions.Style(style.Wrap(true))
 			}
 			actions.Children(func() {
 				if surf != nil && surf.HasSource && onSwitchToSource != nil {
 					srcLabel := theme.Tr("查看源码", "View Source")
-					srcBtn := ui.ButtonBase(uiCtx.Key("html-preview-switch-source-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Center().Cursor(ui.CursorPointer).Label(srcLabel)
+					srcBtn := ui.ButtonBase().Key("html-preview-switch-source-btn").
+						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(srcLabel)
 					if glassShell {
-						blockui.GlassControlSurface(srcBtn, srcBtn.Hovered(), srcBtn.Pressed(), false)
+						blockui.GlassControlSurface(srcBtn, false, false, false)
 					} else {
-						srcBtn.Radius(theme.RadiusMD).Background(pal.Hover).Border(1, pal.BtnBorder)
+						srcBtn.Style(style.Radius(theme.RadiusMD), style.Background(pal.Hover), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
 					}
 					srcBtn.Children(func() {
-						ui.Text(uiCtx, srcLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text)
+						ui.Text(srcLabel).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+								theme.WeightControl)), style.TextColor(pal.Text))
 					})
-					if srcBtn.Clicked() {
+					srcBtn.OnClick(func() {
 						onSwitchToSource()
-					}
+					})
 				}
 
 				if onOpenInBrowser != nil {
@@ -1250,22 +1243,21 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 					if surf != nil && !surf.IsHTML {
 						openLabel = theme.Tr("用默认应用打开", "Open in Default App")
 					}
-					openBtn := ui.ButtonBase(uiCtx.Key("html-preview-open-browser-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Accent).Border(1, pal.Accent).
+					openBtn := ui.ButtonBase().Key("html-preview-open-browser-btn").
+						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(pal.Accent), style.BorderWidth(1), style.BorderColor(pal.Accent)).
 						Label(openLabel)
 					if glassShell {
-						openBtn.Radius(theme.RadiusPill)
+						openBtn.Style(style.Radius(theme.RadiusPill))
 					}
 					openBtn.Children(func() {
-						ui.Text(uiCtx, openLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Paper)
+						// TODO(mygo 1.0): .TextColor(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(openLabel).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+								theme.WeightControl)), style.TextColor(pal.Paper))
 					})
-					if openBtn.Clicked() {
+					openBtn.OnClick(func() {
 						onOpenInBrowser()
-					}
+					})
 				}
 			})
 		})
@@ -1273,7 +1265,7 @@ func (c *htmlPreviewController) renderPlaceholder(uiCtx *ui.Context, pal theme.P
 }
 
 // Render displays the native preview WebView for surf, or a themed placeholder when headless or unavailable.
-func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
+func (c *htmlPreviewController) Render(pal theme.Palette, surf *TabSurface, rev uint64, onOpenInBrowser func(), onSwitchToSource func()) {
 	if c == nil || surf == nil {
 		return
 	}
@@ -1282,18 +1274,20 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 		win = c.w.Window()
 	}
 	if win == nil || win.IsDestroyed() {
-		c.renderPlaceholder(uiCtx, pal, surf, "", onOpenInBrowser, onSwitchToSource)
+		c.renderPlaceholder(pal, surf, "", onOpenInBrowser, onSwitchToSource)
 		return
 	}
 
 	entry, errMsg, loading := c.ensureEntry(win, pal, surf, rev)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if loading {
-		wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
+		// TODO(mygo 1.0): .Background(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		wrap := ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Paper))
 		blockui.Probe(wrap, "html-preview-stage")
 		return
 	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
-		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
+		c.renderPlaceholder(pal, surf, errMsg, onOpenInBrowser, onSwitchToSource)
 		return
 	}
 
@@ -1315,10 +1309,10 @@ func (c *htmlPreviewController) Render(uiCtx *ui.Context, pal theme.Palette, sur
 		}
 	}
 
-	wrap := ui.Column(uiCtx.Key("html-preview-stage")).Fill().MinWidth(0).MinHeight(0)
+	wrap := ui.Column().Key("html-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
 	blockui.Probe(wrap, "html-preview-stage")
 	wrap.Children(func() {
-		ui.WebView(uiCtx.Key("html-preview-webview-"+entry.token), entry.wv).Fill().
+		ui.WebView(entry.wv).Key("html-preview-webview-"+entry.token).Style(style.Width(style.Fill), style.Height(style.Fill)).
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				blockui.SetWebViewHole(r)
 			})

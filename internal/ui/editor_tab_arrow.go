@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"block/internal/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -43,25 +44,25 @@ type deferredTabArrow struct {
 // ASCII space replacements in mygo (preserving wrapIndent, line-break points,
 // and selection hit-testing) and paint the arrow in Observe via DrawOver.
 type EditorTabWhitespace struct {
-	initialized       bool
-	lastState         *codeed.State
-	lastBuf           *codeed.Buffer
-	lastBufVer        uint64
-	lastMode          codeed.Whitespace
-	lastTabSize       int
-	lastFont          ui.Font
-	lastFontEpoch     uint64
-	lastSoftWrap      bool
-	lastWrapAvailW    float32
-	lastWinFrom       int
-	lastWinTo         int
-	lastSels          []codeed.Selection
-	hasReplacements   bool
-	windowClipped     bool
-	hasLeadingTabs    bool
-	lastEditorW       float32
-	lastScale         float32
-	toggledNumbers    bool
+	initialized     bool
+	lastState       *codeed.State
+	lastBuf         *codeed.Buffer
+	lastBufVer      uint64
+	lastMode        codeed.Whitespace
+	lastTabSize     int
+	lastFont        ui.Font
+	lastFontEpoch   uint64
+	lastSoftWrap    bool
+	lastWrapAvailW  float32
+	lastWinFrom     int
+	lastWinTo       int
+	lastSels        []codeed.Selection
+	hasReplacements bool
+	windowClipped   bool
+	hasLeadingTabs  bool
+	lastEditorW     float32
+	lastScale       float32
+	toggledNumbers  bool
 
 	widthsValid       bool
 	measuredFont      ui.Font
@@ -79,7 +80,8 @@ type EditorTabWhitespace struct {
 // Prepare runs before codeed.View each frame. It installs tab replacements for
 // visible tabs under st.Whitespace and keeps subsequent unselected tabs on the
 // same line aligned to their original tab stops.
-func (h *EditorTabWhitespace) Prepare(c *ui.Context, st *codeed.State) {
+func (h *EditorTabWhitespace) Prepare(st *codeed.State) {
+	c := ui.Current()
 	if h == nil || c == nil || st == nil || st.Buffer == nil {
 		return
 	}
@@ -92,14 +94,14 @@ func (h *EditorTabWhitespace) Prepare(c *ui.Context, st *codeed.State) {
 	font := normalizeEditorFont(st.Font)
 	tabSize := resolveEditorTabSize(st)
 	fontEpoch := theme.FontEpoch()
-	h.ensureTabWidths(c, font, tabSize, fontEpoch)
+	h.ensureTabWidths(font, tabSize, fontEpoch)
 
 	mode := st.Whitespace
 	buf := st.Buffer
 	snap := buf.Snapshot()
 	bufVer := snap.Version()
 	lineCount := snap.LineCount()
-	availWrapW := h.computeAvailWrapW(c, st, font, lineCount)
+	availWrapW := h.computeAvailWrapW(st, font, lineCount)
 
 	var sels []codeed.Selection
 	if mode == codeed.WhitespaceSelection {
@@ -181,7 +183,8 @@ func (h *EditorTabWhitespace) Prepare(c *ui.Context, st *codeed.State) {
 // Observe runs right after codeed.View each frame. It tracks editor width and
 // line-number toggles, invalidates if doReveal moved past the prepared window,
 // and paints deferred leading-tab arrows via DrawOver.
-func (h *EditorTabWhitespace) Observe(c *ui.Context, ed ui.Element, st *codeed.State, findBarBounds ui.Rect) {
+func (h *EditorTabWhitespace) Observe(ed ui.Element, st *codeed.State, findBarBounds ui.Rect) {
+	c := ui.Current()
 	if h == nil || c == nil || st == nil || st.Buffer == nil || !ed.Valid() {
 		return
 	}
@@ -189,7 +192,7 @@ func (h *EditorTabWhitespace) Observe(c *ui.Context, ed ui.Element, st *codeed.S
 	if w := ed.Bounds().W; w > 0 && w != h.lastEditorW {
 		h.lastEditorW = w
 		if st.SoftWrap && h.hasLeadingTabs {
-			c.Invalidate()
+			InvalidateContext(c)
 		}
 	}
 
@@ -205,7 +208,7 @@ func (h *EditorTabWhitespace) Observe(c *ui.Context, ed ui.Element, st *codeed.S
 		lineCount := st.Buffer.Snapshot().LineCount()
 		if curFirst, curLast, ok := currentVisibleLines(st, lineCount); ok {
 			if curFirst < h.lastWinFrom || curLast > h.lastWinTo {
-				c.Invalidate()
+				InvalidateContext(c)
 			}
 		}
 	}
@@ -216,8 +219,8 @@ func (h *EditorTabWhitespace) Observe(c *ui.Context, ed ui.Element, st *codeed.S
 
 	font := normalizeEditorFont(st.Font)
 	tabSize := resolveEditorTabSize(st)
-	h.ensureTabWidths(c, font, tabSize, theme.FontEpoch())
-	col := resolveWhitespaceColor(c, st)
+	h.ensureTabWidths(font, tabSize, theme.FontEpoch())
+	col := resolveWhitespaceColor(st)
 	lineCount := st.Buffer.Snapshot().LineCount()
 	charW := h.charW
 	toggledNumbers := h.toggledNumbers
@@ -304,7 +307,8 @@ func (h *EditorTabWhitespace) storeCache(
 	}
 }
 
-func (h *EditorTabWhitespace) ensureTabWidths(c *ui.Context, font ui.Font, tabSize int, fontEpoch uint64) {
+func (h *EditorTabWhitespace) ensureTabWidths(font ui.Font, tabSize int, fontEpoch uint64) {
+	c := ui.Current()
 	if h.widthsValid &&
 		h.measuredFont == font &&
 		h.measuredTabSize == tabSize &&
@@ -322,32 +326,26 @@ func (h *EditorTabWhitespace) ensureTabWidths(c *ui.Context, font ui.Font, tabSi
 		Features: font.Features,
 	}
 
+	spanStyle := style.Of(
+		style.Font(font.Family),
+		style.FontSize(font.Size),
+		style.FontWeight(style.Weight(font.Weight)),
+		style.Italic(font.Italic),
+		style.FontFeatures(font.Features),
+	)
+	measureSpan := func(txt string) float32 {
+		return ui.ShapeRichText([]ui.Span{{Text: txt, Style: spanStyle}}, spanStyle, 0).Width
+	}
+
 	charW := shapeWidth(ui.Shape("0", shapeFont))
 	if charW <= 0 && c != nil {
-		charW, _ = c.MeasureText(0, ui.Span{
-			Text:     "0",
-			Font:     font.Family,
-			Size:     font.Size,
-			Weight:   font.Weight,
-			Italic:   font.Italic,
-			Features: font.Features,
-			Lang:     font.Lang,
-		})
+		charW = measureSpan("0")
 	}
 	if charW <= 0 {
 		charW = font.Size * 0.6
 	}
 	h.charW = charW
 
-	span := ui.Span{
-		Text:     "00",
-		Font:     font.Family,
-		Size:     font.Size,
-		Weight:   font.Weight,
-		Italic:   font.Italic,
-		Features: font.Features,
-		Lang:     font.Lang,
-	}
 	var w00, shapeW00 float32
 	measuredBase := false
 	shapedBase := false
@@ -368,18 +366,10 @@ func (h *EditorTabWhitespace) ensureTabWidths(c *ui.Context, font ui.Font, tabSi
 		if w <= 0 {
 			if c != nil {
 				if !measuredBase {
-					w00, _ = c.MeasureText(0, span)
+					w00 = measureSpan("00")
 					measuredBase = true
 				}
-				wk, _ := c.MeasureText(0, ui.Span{
-					Text:     "0" + spaces(k) + "0",
-					Font:     font.Family,
-					Size:     font.Size,
-					Weight:   font.Weight,
-					Italic:   font.Italic,
-					Features: font.Features,
-					Lang:     font.Lang,
-				})
+				wk := measureSpan("0" + spaces(k) + "0")
 				w = wk - w00
 			}
 			if w <= 0 {
@@ -418,7 +408,7 @@ func (h *EditorTabWhitespace) spacesWidth(cols, tabSize int) float32 {
 	return float32(full)*h.tabWidths[tabSize] + h.tabWidths[rem]
 }
 
-func (h *EditorTabWhitespace) computeAvailWrapW(c *ui.Context, st *codeed.State, font ui.Font, lineCount int) float32 {
+func (h *EditorTabWhitespace) computeAvailWrapW(st *codeed.State, font ui.Font, lineCount int) float32 {
 	if !st.SoftWrap || h.lastEditorW <= 0 {
 		return 0
 	}
@@ -429,7 +419,7 @@ func (h *EditorTabWhitespace) computeAvailWrapW(c *ui.Context, st *codeed.State,
 	rowH := editorRowHeight(st, font, scale)
 	gutterW := editorGutterWidth(st, lineCount, h.charW, rowH, h.toggledNumbers)
 	textX := editorTextX(gutterW)
-	trackW := editorTrackWidth(c, st)
+	trackW := editorTrackWidth(st)
 	ww := h.lastEditorW - textX - trackW - 4
 	if st.WrapColumn > 0 {
 		ww = min(ww, float32(st.WrapColumn)*h.charW)
@@ -523,9 +513,9 @@ func (h *EditorTabWhitespace) buildReplacements(
 	arrows := h.deferredArrows[:0]
 	hasLeadingTabs := false
 
-	contentFn := func(ctx *ui.Context, e ui.Element, _ codeed.Replacement) {
-		col := resolveWhitespaceColor(ctx, st)
-		e.PassThrough().Draw(func(p *ui.Painter, r ui.Rect) {
+	contentFn := func(e ui.Element, _ codeed.Replacement) {
+		col := resolveWhitespaceColor(st)
+		e.PassThrough(true).Draw(func(p *ui.Painter, r ui.Rect) {
 			paintTabArrow(p, r, col)
 		})
 	}
@@ -630,13 +620,14 @@ func (h *EditorTabWhitespace) buildReplacements(
 	return repls, arrows, hasLeadingTabs
 }
 
-func resolveWhitespaceColor(c *ui.Context, st *codeed.State) ui.Color {
-	if st != nil && st.Theme != nil && st.Theme.Whitespace != (ui.Color{}) {
+func resolveWhitespaceColor(st *codeed.State) style.Color {
+	c := ui.Current()
+	if st != nil && st.Theme != nil && st.Theme.Whitespace != (style.Color{}) {
 		return st.Theme.Whitespace
 	}
 	if c != nil {
 		if t := c.Theme(); t != nil {
-			if col := codeed.DefaultTheme(t).Whitespace; col != (ui.Color{}) {
+			if col := codeed.DefaultTheme(t).Whitespace; col != (style.Color{}) {
 				return col
 			}
 		}
@@ -644,7 +635,7 @@ func resolveWhitespaceColor(c *ui.Context, st *codeed.State) ui.Color {
 	return theme.Ocean().GutterText
 }
 
-func paintTabArrow(p *ui.Painter, r ui.Rect, col ui.Color) {
+func paintTabArrow(p *ui.Painter, r ui.Rect, col style.Color) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -663,7 +654,7 @@ func paintTabArrow(p *ui.Painter, r ui.Rect, col ui.Color) {
 	p.StrokePath(&path, 1, col)
 }
 
-func paintDeferredTabArrow(p *ui.Painter, arrowRect ui.Rect, col ui.Color, findBarBounds ui.Rect) {
+func paintDeferredTabArrow(p *ui.Painter, arrowRect ui.Rect, col style.Color, findBarBounds ui.Rect) {
 	if findBarBounds.W <= 0 || findBarBounds.H <= 0 || !rectsIntersect(arrowRect, findBarBounds) {
 		paintTabArrow(p, arrowRect, col)
 		return
@@ -743,7 +734,8 @@ func editorTextX(gutterW float32) float32 {
 	return gutterW + pad
 }
 
-func editorTrackWidth(c *ui.Context, st *codeed.State) float32 {
+func editorTrackWidth(st *codeed.State) float32 {
+	c := ui.Current()
 	if st.FitContent || st.NoScrollbars {
 		return 0
 	}
@@ -758,7 +750,14 @@ func editorTrackWidth(c *ui.Context, st *codeed.State) float32 {
 	return 10
 }
 
-func normalizeEditorFont(f ui.Font) ui.Font {
+func normalizeEditorFont(ef codeed.Font) ui.Font {
+	f := ui.Font{
+		Family:   ef.Family,
+		Size:     ef.Size,
+		Weight:   ef.Weight,
+		Italic:   ef.Italic,
+		Features: ef.Features,
+	}
 	if strings.TrimSpace(f.Family) == "" {
 		f.Family = "monospace"
 	}

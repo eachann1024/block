@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	bui "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -122,10 +123,11 @@ func (st *BlockState) outlineRangeKey(k ui.TextKey, nodeID int, readOnly bool) b
 }
 
 // applyOutlineExtAction runs drag-drop, multi-line paste and row-range actions.
-func (st *BlockState) applyOutlineExtAction(c *ui.Context, act *outlineAction, activeRoot *Node, cb Callbacks) bool {
+func (st *BlockState) applyOutlineExtAction(act *outlineAction, activeRoot *Node, cb Callbacks) bool {
+	c := ui.Current()
 	switch act.kind {
 	case outlineActPaste:
-		st.outlinePasteLines(c, act, activeRoot, cb)
+		st.outlinePasteLines(act, activeRoot, cb)
 	case outlineActDrop:
 		st.outlineDrop(act, cb)
 	case outlineActRangeStart:
@@ -150,7 +152,7 @@ func (st *BlockState) applyOutlineExtAction(c *ui.Context, act *outlineAction, a
 	case outlineActRangeCopy, outlineActRangeCut:
 		tops := st.outlineRangeTops(activeRoot)
 		if text := serializeNodesForClipboard(tops); text != "" {
-			c.Services().WriteClipboard(text)
+			bui.ServicesFrom(c).WriteClipboard(text)
 		}
 		if act.kind == outlineActRangeCut && !cb.ReadOnly {
 			st.outlineRangeDelete(activeRoot, tops, cb)
@@ -166,7 +168,7 @@ func (st *BlockState) applyOutlineExtAction(c *ui.Context, act *outlineAction, a
 	default:
 		return false
 	}
-	c.Invalidate()
+	bui.InvalidateContext(c)
 	return true
 }
 
@@ -337,7 +339,8 @@ func (st *BlockState) outlineRangeMove(activeRoot *Node, up bool, cb Callbacks) 
 
 // outlinePasteLines turns multi-line clipboard text into outline rows: an empty row is
 // replaced by them, otherwise they land as siblings right below the current row.
-func (st *BlockState) outlinePasteLines(c *ui.Context, act *outlineAction, activeRoot *Node, cb Callbacks) {
+func (st *BlockState) outlinePasteLines(act *outlineAction, activeRoot *Node, cb Callbacks) {
+	c := ui.Current()
 	if cb.ReadOnly {
 		return
 	}
@@ -345,7 +348,7 @@ func (st *BlockState) outlinePasteLines(c *ui.Context, act *outlineAction, activ
 	if node == nil {
 		return
 	}
-	nodes := ParseClipboardNodes(c.Services().ReadClipboard())
+	nodes := ParseClipboardNodes(bui.ServicesFrom(c).ReadClipboard())
 	if len(nodes) == 0 {
 		return
 	}

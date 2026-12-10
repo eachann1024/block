@@ -21,6 +21,7 @@ import (
 	"block/internal/theme"
 	blockui "block/internal/ui"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -1001,68 +1002,60 @@ func (c *pluginFileViewerController) DestroyAll() {
 	}
 }
 
-func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, errMsg string, onOpenExternal func()) {
+func (c *pluginFileViewerController) renderPlaceholder(pal theme.Palette, surf *TabSurface, errMsg string, onOpenExternal func()) {
 	title := ""
 	if surf != nil {
 		title = filepath.Base(surf.Path)
 	}
-	wrap := ui.Column(uiCtx.Key("plugin-file-viewer-stage")).
-		Fill().MinWidth(0).MinHeight(0).
-		Background(pal.Shell).
-		Padding(theme.Space24).
-		Justify(ui.Center).
-		AlignItems(ui.Center)
+	wrap := ui.Column().Key("plugin-file-viewer-stage").
+		Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Shell), style.Padding(theme.Space24), style.Justify(style.Center), style.Align(style.Center))
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		wrap.Background(pal.Paper)
+		wrap.Style(style.Background(pal.Paper))
 	}
 	blockui.Probe(wrap, "plugin-file-viewer-stage")
 	wrap.Children(func() {
-		card := ui.Column(uiCtx.Key("plugin-file-viewer-placeholder")).
-			Width(pluginFileViewerCardW).MaxWidth(pluginFileViewerCardW).MinWidth(0).
-			Padding(theme.Space24).Gap(theme.Space12)
+		card := ui.Column().Key("plugin-file-viewer-placeholder").
+			Style(style.Width(pluginFileViewerCardW), style.MaxWidth(pluginFileViewerCardW), style.MinWidth(0), style.Padding(theme.Space24), style.Gap(theme.Space12))
 		if glassShell {
-			blockui.GroupCardSurface(card.FillWidth())
+			blockui.GroupCardSurface(card.Style(style.Width(style.Fill)))
 		} else {
-			blockui.Elevate(card.Background(pal.Card).Border(1, pal.Hairline).Radius(theme.RadiusLG), theme.ElevationCard)
+			blockui.Elevate(card.Style(style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusLG)), theme.ElevationCard)
 		}
 		card.Children(func() {
 			if title != "" {
-				ui.Text(uiCtx, title).
-					FillWidth().MinWidth(0).SingleLine().Ellipsis("…").
-					FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-					FontWeight(theme.WeightTitle).TextColor(pal.Text)
+				ui.Text(title).
+					Style(style.Width(style.Fill), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"), style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(
+
+						theme.WeightTitle)), style.TextColor(pal.Text))
 			}
 			if strings.TrimSpace(errMsg) != "" {
-				msg := ui.Text(uiCtx, errMsg).
-					FillWidth().MinWidth(0).
-					FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.Danger)
+				msg := ui.Text(errMsg).
+					Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Danger))
 				if glassShell {
-					msg.Wrap()
+					msg.Style(style.Wrap(true))
 				}
 			}
 			if onOpenExternal != nil {
-				actions := ui.Row(uiCtx.Key("plugin-file-viewer-placeholder-actions")).
-					FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8)
+				actions := ui.Row().Key("plugin-file-viewer-placeholder-actions").
+					Style(style.Width(style.Fill), style.MinWidth(0), style.Justify(style.End), style.Align(style.Center), style.Gap(theme.Space8))
 				actions.Children(func() {
 					openLabel := theme.Tr("用默认应用打开", "Open in Default App")
-					openBtn := ui.ButtonBase(uiCtx.Key("plugin-file-viewer-open-external-btn")).
-						Height(theme.HeightControl).Padding(0, theme.Space16).
-						Radius(theme.RadiusMD).Center().Cursor(ui.CursorPointer).
-						Background(pal.Accent).Border(1, pal.Accent).
+					openBtn := ui.ButtonBase().Key("plugin-file-viewer-open-external-btn").
+						Style(style.Height(theme.HeightControl), style.Padding(0, theme.Space16), style.Radius(theme.RadiusMD), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.Background(pal.Accent), style.BorderWidth(1), style.BorderColor(pal.Accent)).
 						Label(openLabel)
 					if glassShell {
-						openBtn.Radius(theme.RadiusPill)
+						openBtn.Style(style.Radius(theme.RadiusPill))
 					}
 					openBtn.Children(func() {
-						ui.Text(uiCtx, openLabel).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Paper)
+						// TODO(mygo 1.0): .TextColor(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(openLabel).
+							Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+								theme.WeightControl)), style.TextColor(pal.Paper))
 					})
-					if openBtn.Clicked() {
+					openBtn.OnClick(func() {
 						onOpenExternal()
-					}
+					})
 				})
 			}
 		})
@@ -1070,7 +1063,7 @@ func (c *pluginFileViewerController) renderPlaceholder(uiCtx *ui.Context, pal th
 }
 
 // Render displays the isolated per-tab plugin file viewer WebView for surf.
-func (c *pluginFileViewerController) Render(uiCtx *ui.Context, pal theme.Palette, surf *TabSurface, onOpenExternal func()) {
+func (c *pluginFileViewerController) Render(pal theme.Palette, surf *TabSurface, onOpenExternal func()) {
 	if c == nil || surf == nil {
 		return
 	}
@@ -1079,23 +1072,25 @@ func (c *pluginFileViewerController) Render(uiCtx *ui.Context, pal theme.Palette
 		win = c.w.Window()
 	}
 	if win == nil || win.IsDestroyed() {
-		c.renderPlaceholder(uiCtx, pal, surf, "", onOpenExternal)
+		c.renderPlaceholder(pal, surf, "", onOpenExternal)
 		return
 	}
 	entry, errMsg, loading := c.ensureEntry(win, pal, surf)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if loading {
-		wrap := ui.Column(uiCtx.Key("plugin-file-viewer-stage")).Fill().MinWidth(0).MinHeight(0).Background(pal.Paper)
+		// TODO(mygo 1.0): .Background(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		wrap := ui.Column().Key("plugin-file-viewer-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0), style.Background(pal.Paper))
 		blockui.Probe(wrap, "plugin-file-viewer-stage")
 		return
 	}
 	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() {
-		c.renderPlaceholder(uiCtx, pal, surf, errMsg, onOpenExternal)
+		c.renderPlaceholder(pal, surf, errMsg, onOpenExternal)
 		return
 	}
-	wrap := ui.Column(uiCtx.Key("plugin-file-viewer-stage")).Fill().MinWidth(0).MinHeight(0)
+	wrap := ui.Column().Key("plugin-file-viewer-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
 	blockui.Probe(wrap, "plugin-file-viewer-stage")
 	wrap.Children(func() {
-		ui.WebView(uiCtx.Key("plugin-file-viewer-webview-"+entry.pluginID+"-"+entry.viewerID+"-"+entry.path), entry.wv).Fill().
+		ui.WebView(entry.wv).Key("plugin-file-viewer-webview-"+entry.pluginID+"-"+entry.viewerID+"-"+entry.path).Style(style.Width(style.Fill), style.Height(style.Fill)).
 			DrawOver(func(_ *ui.Painter, r ui.Rect) {
 				blockui.SetWebViewHole(r)
 			})
@@ -1103,7 +1098,8 @@ func (c *pluginFileViewerController) Render(uiCtx *ui.Context, pal theme.Palette
 }
 
 // RenderPluginFileViewer renders the per-tab plugin file viewer for surf.
-func (w *Workspace) RenderPluginFileViewer(c *ui.Context, pal theme.Palette, surf *TabSurface) {
+func (w *Workspace) RenderPluginFileViewer(pal theme.Palette, surf *TabSurface) {
+	c := ui.Current()
 	if w == nil || w.pluginViewerCtrl == nil || surf == nil {
 		return
 	}
@@ -1122,5 +1118,5 @@ func (w *Workspace) RenderPluginFileViewer(c *ui.Context, pal theme.Palette, sur
 			}
 		}(path)
 	}
-	w.pluginViewerCtrl.Render(c, pal, surf, onOpenExternal)
+	w.pluginViewerCtrl.Render(pal, surf, onOpenExternal)
 }

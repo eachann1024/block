@@ -1,0 +1,295 @@
+package ui
+
+import (
+	"bytes"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+type winRevEntry struct {
+	sig      *ui.Signal[uint64]
+	pending  atomic.Bool
+	inRender atomic.Bool
+	uiGID    uint64
+	closed   chan struct{}
+}
+
+func currentGoroutineID() uint64 {
+	var buf [48]byte
+	n := runtime.Stack(buf[:], false)
+	// Format: "goroutine 123 [running]:\n..."
+	line := buf[:n]
+	if i := bytes.IndexByte(line, ' '); i >= 0 {
+		line = line[i+1:]
+	}
+	if i := bytes.IndexByte(line, ' '); i >= 0 {
+		line = line[:i]
+	}
+	id, _ := strconv.ParseUint(string(line), 10, 64)
+	return id
+}
+
+var (
+	winRevMu          sync.RWMutex
+	winRevSigs        = map[*ui.Context]*winRevEntry{}
+	activeWinCtx      *ui.Context
+	offscreenRenderMu sync.Mutex
+	offscreenOwnerGID atomic.Uint64
+)
+
+// RegisterWindowRev binds a per-window reactive revision signal to c and cleans
+// it up when the owning view unmounts. It also subscribes to global theme
+// revision bumps so dark mode, skin, language, typography, and zoom changes
+// immediately refresh the window on the UI thread.
+func RegisterWindowRev(c *ui.Context) *ui.Signal[uint64] {
+	if c == nil {
+		return ui.NewSignal[uint64](0)
+	}
+	entry := &winRevEntry{sig: ui.NewSignal[uint64](0), uiGID: currentGoroutineID(), closed: make(chan struct{})}
+	winRevMu.Lock()
+	winRevSigs[c] = entry
+	activeWinCtx = c
+	winRevMu.Unlock()
+
+	unsub := theme.SubscribeRevision(func() {
+		InvalidateContext(c)
+	})
+	ui.OnCleanup(func() {
+		unsub()
+		winRevMu.Lock()
+		if winRevSigs[c] == entry {
+			delete(winRevSigs, c)
+		}
+		if activeWinCtx == c {
+			activeWinCtx = nil
+			for other := range winRevSigs {
+				activeWinCtx = other
+				break
+			}
+		}
+		winRevMu.Unlock()
+		close(entry.closed)
+	})
+	return entry.sig
+}
+
+// RunOffscreenRender executes an offscreen ui.Render callback safely on the
+// active window's UI thread (MyGo 1.0's ui.Render uses process-global context
+// state and must not run concurrently with a window frame or another ui.Render).
+// When no window is mounted (CLI/headless tests), it serializes directly.
+func RunOffscreenRender(fn func()) {
+	if fn == nil {
+		return
+	}
+	gid := currentGoroutineID()
+	if offscreenOwnerGID.Load() == gid {
+		fn()
+		return
+	}
+
+	winRevMu.RLock()
+	target := activeWinCtx
+	var entry *winRevEntry
+	if target != nil {
+		entry = winRevSigs[target]
+	}
+	if entry == nil {
+		for c, e := range winRevSigs {
+			target, entry = c, e
+			break
+		}
+	}
+	winRevMu.RUnlock()
+
+	runLocked := func() {
+		offscreenRenderMu.Lock()
+		offscreenOwnerGID.Store(currentGoroutineID())
+		defer func() {
+			offscreenOwnerGID.Store(0)
+			offscreenRenderMu.Unlock()
+		}()
+		fn()
+	}
+
+	if target == nil || entry == nil || entry.uiGID == gid {
+		runLocked()
+		return
+	}
+	done := make(chan struct{})
+	target.Post(func() {
+		defer close(done)
+		runLocked()
+	})
+	select {
+	case <-done:
+	case <-entry.closed:
+	}
+}
+
+// RenderRoot mounts a Block view inside a MyGo 1.0 reactive window.
+// Only window-level invalidation, size, focus, titlebar, theme, preferences,
+// and zoom trigger a full tree rebuild; reads of element focus/bounds/scroll
+// inside render run untracked so event dispatch (e.g. PointerDown -> PointerUp
+// or AutoFocus) never tears down the active subtree mid-event.
+func RenderRoot(c *ui.Context, render func(*ui.Context)) {
+	rev := RegisterWindowRev(c)
+	winRevMu.RLock()
+	entry := winRevSigs[c]
+	winRevMu.RUnlock()
+	ui.Dynamic(func() {
+		_ = rev.Get()
+		_ = c.Size().Get()
+		_ = c.WindowActive().Get()
+		_ = c.TitleBar().Get()
+		_ = c.Preferences()
+		winRevMu.Lock()
+		if winRevSigs[c] == entry {
+			activeWinCtx = c
+		}
+		winRevMu.Unlock()
+		if entry != nil {
+			entry.inRender.Store(true)
+			defer func() {
+				entry.inRender.Store(false)
+				entry.pending.Store(false)
+			}()
+		}
+		ui.Untrack(func() struct{} {
+			render(c)
+			return struct{}{}
+		})
+	})
+}
+
+// InvalidateNow immediately bumps the window revision signal on the UI thread
+// (for timer callbacks inside c.After so the current frame lays out the update
+// without waiting an extra frame). Falls back to InvalidateContext if not safe.
+func InvalidateNow(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	winRevMu.RLock()
+	entry := winRevSigs[c]
+	winRevMu.RUnlock()
+	if entry == nil || entry.inRender.Load() {
+		return
+	}
+	if entry.uiGID == currentGoroutineID() {
+		entry.sig.Set(entry.sig.Peek() + 1)
+		return
+	}
+	InvalidateContext(c)
+}
+
+// InvalidateContext bumps the reactive revision signal for c via c.Post so it
+// is safe to call from both UI event handlers and background goroutines without
+// triggering OwnedWrites.
+func InvalidateContext(c *ui.Context) {
+	if c == nil {
+		return
+	}
+	winRevMu.RLock()
+	entry := winRevSigs[c]
+	winRevMu.RUnlock()
+	if entry == nil || entry.inRender.Load() || !entry.pending.CompareAndSwap(false, true) {
+		return
+	}
+	c.Post(func() {
+		entry.sig.Set(entry.sig.Peek() + 1)
+	})
+}
+
+// Invalidate bumps the reactive revision signal for every registered window.
+// Safe to call from UI handlers, background goroutines, menu callbacks, or tests.
+func Invalidate() {
+	InvalidateAll()
+}
+
+// InvalidateAll bumps the reactive revision signal for every registered window.
+func InvalidateAll() {
+	winRevMu.RLock()
+	ctxs := make([]*ui.Context, 0, len(winRevSigs))
+	for c := range winRevSigs {
+		ctxs = append(ctxs, c)
+	}
+	winRevMu.RUnlock()
+	for _, c := range ctxs {
+		InvalidateContext(c)
+	}
+}
+
+// ScheduleInvalidate requests a reactive refresh of the current window after d.
+func ScheduleInvalidate(d time.Duration) func() {
+	c := ui.Current()
+	if c == nil {
+		return func() {}
+	}
+	return c.After(d, func() {
+		InvalidateContext(c)
+	})
+}
+
+// WindowSize returns the current window content width and height.
+func WindowSize(c *ui.Context) (float32, float32) {
+	if c == nil {
+		return 0, 0
+	}
+	sz := c.Size().Get()
+	return sz.Width, sz.Height
+}
+
+// WindowSizePeek reads the current window content size without tracking.
+func WindowSizePeek(c *ui.Context) (float32, float32) {
+	if c == nil {
+		return 0, 0
+	}
+	sz := c.Size().Peek()
+	return sz.Width, sz.Height
+}
+
+// ThemeBoxShadows converts theme shadows (and an optional inset top highlight)
+// into a single style.Shadow attribute.
+func ThemeBoxShadows(shadows []theme.Shadow, topHighlight ...s.Color) s.Attr {
+	var list []s.BoxShadow
+	for _, hi := range topHighlight {
+		if hi.A > 0 {
+			list = append(list, s.BoxShadow{X: 0, Y: 1, Blur: 0, Spread: 0, Color: hi, Inset: true})
+		}
+	}
+	for _, sh := range shadows {
+		list = append(list, s.BoxShadow{X: sh.X, Y: sh.Y, Blur: sh.Blur, Spread: sh.Spread, Color: sh.Color})
+	}
+	if len(list) == 0 {
+		return s.Attr{}
+	}
+	return s.Shadow(list[0], list[1:]...) // design:allow
+}
+
+// UIFontFeaturesAttr builds a style.FontFeatures attribute combining
+// theme.UIFontFeatures() with any extra tags.
+func UIFontFeaturesAttr(extra ...string) s.Attr {
+	base := theme.UIFontFeatures()
+	if len(base) == 0 && len(extra) == 0 {
+		return s.Attr{}
+	}
+	merged := make([]string, 0, len(base)+len(extra))
+	merged = append(merged, base...)
+	merged = append(merged, extra...)
+	return s.FontFeatures(strings.Join(merged, ","))
+}
+
+// FontFeaturesAttr joins OpenType feature tags into a style.FontFeatures attribute.
+func FontFeaturesAttr(tags ...string) s.Attr {
+	if len(tags) == 0 {
+		return s.Attr{}
+	}
+	return s.FontFeatures(strings.Join(tags, ","))
+}

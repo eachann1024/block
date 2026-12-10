@@ -61,9 +61,11 @@ func MenuPx(v float32) float32 {
 
 // MenuViewport returns the current window content viewport size from c,
 // falling back to a default viewport before the first layout frame reports one.
-func MenuViewport(c *ui.Context) (w, h float32) {
+func MenuViewport() (w, h float32) {
+	c := ui.Current()
 	if c != nil {
-		w, h = c.Size()
+		sz := c.Size().Get()
+		w, h = sz.Width, sz.Height
 	}
 	if w <= 0 {
 		w = defaultMenuViewportW

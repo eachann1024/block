@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -14,13 +15,15 @@ type thinkOrbitStartKey struct{}
 
 // ThinkOrbitLoader draws a monochrome orbital ring with a breathing center dot
 // for active AI thinking states, matching the 24-grid proportions of tool-think-dot.
-func ThinkOrbitLoader(c *ui.Context, size float32, color ui.Color) ui.Element {
+func ThinkOrbitLoader(size float32, color s.Color) ui.Element {
+	c := ui.Current()
 	if size <= 0 {
-		return ui.Box(c).Size(0, 0).Shrink(0)
+		return ui.Box().Style(s.Width(0), s.Height(0), s.NoShrink(true))
 	}
 	staticMode := c.Preferences().ReduceMotion || IsProbeEnabled()
-	box := ui.Box(c).Size(size, size).Shrink(0)
-	start := ui.Local(box, thinkOrbitStartKey{}, func() time.Time { return c.Now() })
+	box := ui.Box().Style(s.Width(size), s.Height(size), s.NoShrink(true))
+	startTime := c.Now()
+	start := &startTime
 	return box.Draw(func(p *ui.Painter, r ui.Rect) {
 		cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 		rad := size * (7.5 / 24.0)

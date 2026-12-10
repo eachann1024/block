@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 func TestParseHexColor(t *testing.T) {
@@ -12,7 +12,7 @@ func TestParseHexColor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseHexColor(#1a2b3c) failed: %v", err)
 	}
-	if c6 != ui.RGB(0x1a, 0x2b, 0x3c) {
+	if c6 != s.RGB(0x1a, 0x2b, 0x3c) {
 		t.Fatalf("got %+v, want #1a2b3c", c6)
 	}
 
@@ -160,26 +160,26 @@ func TestActiveSkinStateAndApplySkinPalette(t *testing.T) {
 
 	// Empty surface follows base.Dark.
 	lightPal := ApplySkinPalette(OceanLight, "")
-	if lightPal.Dark || lightPal.Paper != ui.Hex("#f3ecdc") || lightPal.Text != ui.Hex("#221d16") {
+	if lightPal.Dark || lightPal.Paper != s.Hex("#f3ecdc") || lightPal.Text != s.Hex("#221d16") {
 		t.Fatalf("unexpected light palette: dark=%v paper=%+v", lightPal.Dark, lightPal.Paper)
 	}
 	darkPal := ApplySkinPalette(OceanDark, "")
-	if !darkPal.Dark || darkPal.Shell != ui.Hex("#09111e") || darkPal.Paper != ui.Hex("#0a1322") {
+	if !darkPal.Dark || darkPal.Shell != s.Hex("#09111e") || darkPal.Paper != s.Hex("#0a1322") {
 		t.Fatalf("unexpected dark palette: dark=%v shell=%+v", darkPal.Dark, darkPal.Shell)
 	}
 
 	// Chrome surface honors chrome_dark=true even from OceanLight base.
 	chromePal := ApplySkinPalette(OceanLight, "chrome")
-	if !chromePal.Dark || chromePal.Shell != ui.Hex("#08101c") || chromePal.Accent != ui.Hex("#c9a25a") || chromePal.SyntaxKeyword != ui.Hex("#9dbcf5") {
+	if !chromePal.Dark || chromePal.Shell != s.Hex("#08101c") || chromePal.Accent != s.Hex("#c9a25a") || chromePal.SyntaxKeyword != s.Hex("#9dbcf5") {
 		t.Fatalf("unexpected chrome palette: dark=%v shell=%+v accent=%+v", chromePal.Dark, chromePal.Shell, chromePal.Accent)
 	}
 
 	// A light paper surface is light-mode only: dark mode keeps the dark palette.
-	if darkPaper := ApplySkinPalette(OceanDark, "paper"); !darkPaper.Dark || darkPaper.Paper != ui.Hex("#0a1322") {
+	if darkPaper := ApplySkinPalette(OceanDark, "paper"); !darkPaper.Dark || darkPaper.Paper != s.Hex("#0a1322") {
 		t.Fatalf("dark paper should follow the dark palette: dark=%v paper=%+v", darkPaper.Dark, darkPaper.Paper)
 	}
 	paperPal := ApplySkinPalette(OceanLight, "paper")
-	if paperPal.Dark || paperPal.Paper != ui.Hex("#f4ecd9") || paperPal.Accent != ui.Hex("#8a6526") || paperPal.SyntaxKeyword != ui.Hex("#395fb0") {
+	if paperPal.Dark || paperPal.Paper != s.Hex("#f4ecd9") || paperPal.Accent != s.Hex("#8a6526") || paperPal.SyntaxKeyword != s.Hex("#395fb0") {
 		t.Fatalf("unexpected paper palette: dark=%v paper=%+v accent=%+v", paperPal.Dark, paperPal.Paper, paperPal.Accent)
 	}
 
@@ -261,17 +261,17 @@ func TestWithSurfaceOceanAndResolvedFonts(t *testing.T) {
 
 	WithSurface("chrome", func() {
 		chromePal := Ocean()
-		if !chromePal.Dark || chromePal.Shell != ui.Hex("#08101c") {
+		if !chromePal.Dark || chromePal.Shell != s.Hex("#08101c") {
 			t.Fatalf("chrome surface unexpected: dark=%v shell=%+v", chromePal.Dark, chromePal.Shell)
 		}
 		WithSurface("paper", func() {
 			paperPal := Ocean()
-			if paperPal.Dark || paperPal.Paper != ui.Hex("#f4ecd9") {
+			if paperPal.Dark || paperPal.Paper != s.Hex("#f4ecd9") {
 				t.Fatalf("nested paper surface unexpected: dark=%v paper=%+v", paperPal.Dark, paperPal.Paper)
 			}
 		})
 		afterNested := Ocean()
-		if !afterNested.Dark || afterNested.Shell != ui.Hex("#08101c") {
+		if !afterNested.Dark || afterNested.Shell != s.Hex("#08101c") {
 			t.Fatalf("expected chrome surface restored after nested WithSurface, got dark=%v shell=%+v", afterNested.Dark, afterNested.Shell)
 		}
 	})

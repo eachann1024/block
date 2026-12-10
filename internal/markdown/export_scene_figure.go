@@ -3,6 +3,7 @@ package markdown
 import (
 	"block/internal/model"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -67,31 +68,32 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	if side > 0 {
 		capWidth = side
 	}
-	var capLay *ui.TextLayout
+	var capLay *shapedTextLayout
 	capH := float32(0)
 	if text := imageCaptionText(is, exportCaption(b.ImageAlt), ord); text != "" && pb.img != nil {
 		fam := orS(is.CaptionFamily, pal.BodyFamily)
 		sz := orF(is.CaptionSize, 12)
-		align := ui.Start
+		align := s.Start
 		if is.CaptionCenter {
-			align = ui.Center
+			align = s.Center
 		}
-		sp := ui.Span{Text: text, Font: fam, Size: sz, Italic: is.CaptionItalic, LetterSpacing: is.CaptionTrack * sz}
+		baseAttrs := []s.Attr{s.Font(fam), s.FontSize(sz), s.Italic(is.CaptionItalic), s.LetterSpacing(is.CaptionTrack * sz)}
 		if pal.Style.TextGlow.A > 0 {
-			sp.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+			baseAttrs = append(baseAttrs, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
 		}
+		sp := ui.Span{Text: text, Style: s.Of(baseAttrs...)}
 		spans := []ui.Span{sp}
 		if (is.CaptionPrefixBold || is.CaptionPrefixColor.A > 0) && is.CaptionPrefix != "" {
 			prefix := imageCaptionText(ImageStyle{Caption: true, CaptionAlways: true, CaptionPrefix: is.CaptionPrefix}, "", ord)
 			if prefix != "" && len(text) >= len(prefix) && text[:len(prefix)] == prefix {
-				pSp := sp
-				pSp.Text = prefix
+				pAttrs := append([]s.Attr(nil), baseAttrs...)
 				if is.CaptionPrefixBold {
-					pSp.Weight = 700
+					pAttrs = append(pAttrs, s.FontWeight(700))
 				}
 				if is.CaptionPrefixColor.A > 0 {
-					pSp.Color = is.CaptionPrefixColor
+					pAttrs = append(pAttrs, s.TextColor(is.CaptionPrefixColor))
 				}
+				pSp := ui.Span{Text: prefix, Style: s.Of(pAttrs...)}
 				rest := text[len(prefix):]
 				if rest != "" {
 					rSp := sp
@@ -102,7 +104,7 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 				}
 			}
 		}
-		capLay = ui.ShapeRichTextWith(spans, ui.Font{Family: fam, Size: sz, LineHeight: 1.45}, ui.TextShape{Width: capWidth, Align: align})
+		capLay = shapeRichTextAttr(spans, s.Of(s.Font(fam), s.FontSize(sz), s.LineHeight(1.45)), ui.TextShape{Width: capWidth, Align: align})
 		_, capH = capLay.Size()
 	}
 
@@ -171,7 +173,7 @@ func paintFigure(p *ui.Painter, b paintedBlock) {
 		f := b.frame
 		if b.imgOffset > 0 && b.ruleCol.A > 0 {
 			off := ui.Rect{X: f.X + b.imgOffset, Y: f.Y + b.imgOffset, W: f.W, H: f.H}
-			p.Stroke(off, b.ruleCol, 0, b.borderW)
+			p.Border(off, b.ruleCol, b.borderW, 0)
 		} else if b.frameKind != ImageFrameNone || b.shadowCol.A > 0 {
 			r := b.radius
 			if b.frameKind == ImageFramePolaroid {
@@ -184,7 +186,7 @@ func paintFigure(p *ui.Painter, b paintedBlock) {
 				p.Fill(f, b.labelBG, r)
 			}
 			if b.ruleCol.A > 0 && b.frameKind != ImageFrameNone && b.frameKind != ImageFrameBorder {
-				p.Stroke(f, b.ruleCol, r, b.borderW)
+				p.Border(f, b.ruleCol, b.borderW, r)
 			}
 		}
 		if b.img != nil {
@@ -199,11 +201,11 @@ func paintFigure(p *ui.Painter, b paintedBlock) {
 			_, th := b.layout.Size()
 			r := ui.Rect{X: b.textX - 12, Y: b.textY - 10, W: b.w, H: th + 20}
 			p.Fill(r, b.bgColor, 8)
-			p.Stroke(r, b.borderCol, 8, 1)
-			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+			p.Border(r, b.borderCol, 1, 8)
+			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
 		}
 		if b.imgOffset == 0 && b.frameKind == ImageFrameBorder && b.ruleCol.A > 0 {
-			p.Stroke(f, b.ruleCol, b.radius, b.borderW)
+			p.Border(f, b.ruleCol, b.borderW, b.radius)
 		}
 		if b.imgCorners && b.ruleCol.A > 0 {
 			arm := float32(22)
@@ -216,12 +218,12 @@ func paintFigure(p *ui.Painter, b paintedBlock) {
 			paintWashiStrip(p, f.X+f.W*0.5, f.Y, 88, 24, -4, b.tapeCol)
 		}
 		if b.labelLay != nil {
-			p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
+			paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
 		}
 	}
 	if b.angle != 0 {
 		f := b.frame
-		p.Transform(ui.Rotation(b.angle), f.X+f.W*0.5, f.Y+f.H*0.5, draw)
+		p.Transform(ui.Rotation(b.angle).Around(f.X+f.W*0.5, f.Y+f.H*0.5), draw)
 		return
 	}
 	draw()

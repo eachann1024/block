@@ -12,6 +12,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	internalui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -143,9 +144,9 @@ func TestExportViewUIWithTester(t *testing.T) {
 		done(savedTarget)
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			ctrl.Render(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ctrl.Render()
 		})
 	}, 1280, 820)
 
@@ -199,7 +200,7 @@ func TestExportViewUIWithTester(t *testing.T) {
 
 	// Scroll options panel down to reveal Page Elements toggles (below 7-theme grid), then toggle Show Title and Watermark.
 	if optRect, ok := internalui.TargetBounds("export-options"); ok {
-		tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, 400)
+		tt.Scroll(ui.Point{X: optRect.X+optRect.W/2, Y: optRect.Y+optRect.H/2}, 0, 400)
 		tt.Frame()
 	}
 	for _, id := range []string{"export-title-toggle", "export-watermark"} {
@@ -220,7 +221,7 @@ func TestExportViewUIWithTester(t *testing.T) {
 		t.Fatalf("expected Watermark=false after toggle")
 	}
 	if optRect, ok := internalui.TargetBounds("export-options"); ok {
-		tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, -400)
+		tt.Scroll(ui.Point{X: optRect.X+optRect.W/2, Y: optRect.Y+optRect.H/2}, 0, -400)
 		tt.Frame()
 	}
 

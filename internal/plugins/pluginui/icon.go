@@ -10,14 +10,15 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 var (
-	specSVGMu      sync.RWMutex
-	specSVGCache   = make(map[string]*ui.SVG)
-	menuIconMu     sync.RWMutex
-	menuIconCache  = make(map[string]ui.MenuIcon)
+	specSVGMu     sync.RWMutex
+	specSVGCache  = make(map[string]*ui.SVG)
+	menuIconMu    sync.RWMutex
+	menuIconCache = make(map[string]ui.MenuIcon)
 )
 
 const (
@@ -27,30 +28,38 @@ const (
 
 // DrawDuoSpec renders an Ocean Paper Scheme A two-tone icon from a declarative DuoIconSpec
 // by assembling cached viewBox="0 0 24 24" SVG layers for fill, stroke, and accent paths.
-func DrawDuoSpec(c *ui.Context, spec plugins.DuoIconSpec, size float32, colors theme.IconColors) {
+func DrawDuoSpec(spec plugins.DuoIconSpec, size float32, colors theme.IconColors) {
 	if size <= 0 {
 		return
 	}
-	root := ui.Box(c).Size(size, size).Shrink(0)
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	root.Children(func() {
 		if colors.Fill.A > 0 && len(spec.FillPaths) > 0 {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if fill := cachedLayerSVG("fill", spec.FillPaths); fill != nil {
-				ui.Icon(c, fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
+				// TODO(mygo 1.0): .TextColor(colors.Fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(fill).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Fill))
 			}
 		}
 		if colors.Line.A > 0 && len(spec.StrokePaths) > 0 {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if line := cachedLayerSVG("stroke", spec.StrokePaths); line != nil {
-				ui.Icon(c, line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
+				// TODO(mygo 1.0): .TextColor(colors.Line) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(line).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Line))
 			}
 		}
 		if colors.Accent.A > 0 && len(spec.AccentPaths) > 0 {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if acc := cachedLayerSVG("accent", spec.AccentPaths); acc != nil {
-				ui.Icon(c, acc).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
+				// TODO(mygo 1.0): .TextColor(colors.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(acc).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Accent))
 			}
 		}
 		if colors.Accent.A > 0 && len(spec.AccentFillPaths) > 0 {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if af := cachedLayerSVG("fill", spec.AccentFillPaths); af != nil {
-				ui.Icon(c, af).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
+				// TODO(mygo 1.0): .TextColor(colors.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Icon(af).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Accent))
 			}
 		}
 	})
@@ -58,11 +67,11 @@ func DrawDuoSpec(c *ui.Context, spec plugins.DuoIconSpec, size float32, colors t
 
 // DrawDuoSpecAnimated renders a plugin DuoIconSpec whose geometry stays fixed while
 // its fill and accent layers transition smoothly on hover/active.
-func DrawDuoSpecAnimated(c *ui.Context, spec plugins.DuoIconSpec, size float32, colors theme.IconColors, active bool) {
+func DrawDuoSpecAnimated(spec plugins.DuoIconSpec, size float32, colors theme.IconColors, active bool) {
 	if size <= 0 {
 		return
 	}
-	root := ui.Box(c).Size(size, size).Shrink(0)
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	fillTarget, lineTarget, accTarget := colors.Fill, colors.Line, colors.Accent
 	fillAnim, lineAnim, accAnim := icons.IconFadeOut, icons.IconFadeOut, icons.IconFadeOut
 	if active && colors.Lit {
@@ -71,35 +80,35 @@ func DrawDuoSpecAnimated(c *ui.Context, spec plugins.DuoIconSpec, size float32, 
 		fillAnim = icons.IconLitFill
 		accAnim = icons.IconLitAccent
 	}
-	var fillCol, lineCol, accCol ui.Color
+	var fillCol, lineCol, accCol style.Color
 	if len(spec.FillPaths) > 0 {
-		fillCol = root.AnimateColor("pIcoFill", fillTarget, fillAnim)
+		fillCol = fillTarget
 	}
 	if len(spec.StrokePaths) > 0 {
-		lineCol = root.AnimateColor("pIcoLine", lineTarget, lineAnim)
+		lineCol = lineTarget
 	}
 	if len(spec.AccentPaths) > 0 || len(spec.AccentFillPaths) > 0 {
-		accCol = root.AnimateColor("pIcoAcc", accTarget, accAnim)
+		accCol = accTarget
 	}
 	root.Children(func() {
 		if fillCol.A > 0 && len(spec.FillPaths) > 0 {
 			if fill := cachedLayerSVG("fill", spec.FillPaths); fill != nil {
-				ui.Icon(c, fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(fillCol)
+				ui.Icon(fill).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(fillCol), ui.Animate(&ui.Transition{Animation: fillAnim}))
 			}
 		}
 		if lineCol.A > 0 && len(spec.StrokePaths) > 0 {
 			if line := cachedLayerSVG("stroke", spec.StrokePaths); line != nil {
-				ui.Icon(c, line).Absolute().Top(0).Left(0).Size(size, size).TextColor(lineCol)
+				ui.Icon(line).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(lineCol), ui.Animate(&ui.Transition{Animation: lineAnim}))
 			}
 		}
 		if accCol.A > 0 && len(spec.AccentPaths) > 0 {
 			if acc := cachedLayerSVG("accent", spec.AccentPaths); acc != nil {
-				ui.Icon(c, acc).Absolute().Top(0).Left(0).Size(size, size).TextColor(accCol)
+				ui.Icon(acc).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(accCol), ui.Animate(&ui.Transition{Animation: accAnim}))
 			}
 		}
 		if accCol.A > 0 && len(spec.AccentFillPaths) > 0 {
 			if af := cachedLayerSVG("fill", spec.AccentFillPaths); af != nil {
-				ui.Icon(c, af).Absolute().Top(0).Left(0).Size(size, size).TextColor(accCol)
+				ui.Icon(af).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(accCol), ui.Animate(&ui.Transition{Animation: accAnim}))
 			}
 		}
 	})
@@ -107,77 +116,79 @@ func DrawDuoSpecAnimated(c *ui.Context, spec plugins.DuoIconSpec, size float32, 
 
 // DrawFileIcon renders a resolved custom file icon (either a host built-in ref
 // or an inline DuoIconSpec) at the given size and colors.
-func DrawFileIcon(c *ui.Context, ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors) {
+func DrawFileIcon(ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors) {
 	if ref != "" {
-		icons.Draw(c, icons.Icon(ref), size, colors)
+		icons.Draw(icons.Icon(ref), size, colors)
 		return
 	}
-	DrawDuoSpec(c, spec, size, colors)
+	DrawDuoSpec(spec, size, colors)
 }
 
 // DrawFileIconAnimated renders a resolved custom file icon with staggered color lighting.
-func DrawFileIconAnimated(c *ui.Context, ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors, active bool) {
+func DrawFileIconAnimated(ref string, spec plugins.DuoIconSpec, size float32, colors theme.IconColors, active bool) {
 	if ref != "" {
-		icons.DrawAnimated(c, icons.Icon(ref), size, colors, active)
+		icons.DrawAnimated(icons.Icon(ref), size, colors, active)
 		return
 	}
-	DrawDuoSpecAnimated(c, spec, size, colors, active)
+	DrawDuoSpecAnimated(spec, size, colors, active)
 }
 
 // DrawUIIcon renders a plugin UI icon: a host built-in glyph by name, or an inline vector.
-func DrawUIIcon(c *ui.Context, ic plugins.UIIcon, size float32, colors theme.IconColors) {
+func DrawUIIcon(ic plugins.UIIcon, size float32, colors theme.IconColors) {
 	if ic.Chip != "" || ic.Dot {
-		ui.Box(c).Size(size, size).Shrink(0).Center().Children(func() {
+		ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if ic.Dot {
-				drawChipDot(c)
+				drawChipDot()
 			}
 		})
 		return
 	}
 	if ic.Name != "" {
-		icons.Draw(c, icons.Icon(ic.Name), size, colors)
+		icons.Draw(icons.Icon(ic.Name), size, colors)
 		return
 	}
-	DrawDuoSpec(c, ic.Spec(), size, colors)
+	DrawDuoSpec(ic.Spec(), size, colors)
 }
 
 // DrawUIIconAnimated renders a plugin UI icon with staggered color lighting on hover/active.
-func DrawUIIconAnimated(c *ui.Context, ic plugins.UIIcon, size float32, colors theme.IconColors, active bool) {
+func DrawUIIconAnimated(ic plugins.UIIcon, size float32, colors theme.IconColors, active bool) {
 	if ic.Chip != "" || ic.Dot {
-		ui.Box(c).Size(size, size).Shrink(0).Center().Children(func() {
+		ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if ic.Dot {
-				drawChipDot(c)
+				drawChipDot()
 			}
 		})
 		return
 	}
 	if ic.Name != "" {
-		icons.DrawAnimated(c, icons.Icon(ic.Name), size, colors, active)
+		icons.DrawAnimated(icons.Icon(ic.Name), size, colors, active)
 		return
 	}
-	DrawDuoSpecAnimated(c, ic.Spec(), size, colors, active)
+	DrawDuoSpecAnimated(ic.Spec(), size, colors, active)
 }
 
-func drawChipDot(c *ui.Context) {
-	ui.Box(c).Size(theme.Space8-1, theme.Space8-1).Shrink(0).Radius(theme.RadiusPill).Background(theme.Ocean().AnnotSendDot)
+func drawChipDot() {
+	// TODO(mygo 1.0): .Background(theme.Ocean().AnnotSendDot) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(style.Width(theme.Space8-1), style.Height(theme.Space8-1), style.NoShrink(true), style.Radius(theme.RadiusPill), style.Background(theme.Ocean().AnnotSendDot))
 }
 
 // DrawUIChip renders a text chip such as the titlebar "Send all" segment.
-func DrawUIChip(c *ui.Context, ic plugins.UIIcon) ui.Element {
+func DrawUIChip(ic plugins.UIIcon) ui.Element {
 	pal := theme.Ocean()
-	chip := ui.Row(c).Height(theme.IconButtonBox).PaddingX(theme.Space8).Gap(theme.Space6).Shrink(0).
-		Radius(theme.RadiusSM).AlignItems(ui.Center)
+	chipAttrs := []style.Attr{style.Height(theme.IconButtonBox), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space6), style.NoShrink(true), style.Radius(theme.RadiusSM), style.Align(style.Center)}
 	fg := pal.Text
 	if ic.Dot {
-		chip.Background(pal.Selected)
+		chipAttrs = append(chipAttrs, style.Background(pal.Selected))
 		fg = pal.AnnotSendFG
 	}
+	chip := ui.Row().Style(chipAttrs...)
 	chip.Children(func() {
 		if ic.Dot {
-			drawChipDot(c)
+			drawChipDot()
 		}
 		if ic.Chip != "" {
-			ui.Text(c, ic.Chip).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(ic.Chip).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
 		}
 	})
 	return chip
@@ -211,7 +222,7 @@ func BuildMenuIcon(spec plugins.DuoIconSpec, colors theme.IconColors) ui.MenuIco
 	return out
 }
 
-func svgRGBA(c ui.Color) (hex string, opacity string) {
+func svgRGBA(c style.Color) (hex string, opacity string) {
 	s := c.SRGB()
 	hex = fmt.Sprintf("#%02x%02x%02x", s.R, s.G, s.B)
 	if s.A >= 255 {
@@ -224,7 +235,7 @@ func assembleColoredSVG(spec plugins.DuoIconSpec, colors theme.IconColors) strin
 	var b strings.Builder
 	hasPath := false
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">`)
-	writeGroup := func(fill bool, paths []string, col ui.Color) {
+	writeGroup := func(fill bool, paths []string, col style.Color) {
 		if col.A == 0 || len(paths) == 0 {
 			return
 		}

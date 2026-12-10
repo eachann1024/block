@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -130,7 +131,7 @@ func Probe(el ui.Element, id string) ui.Element {
 
 // RenderSmokeHUD draws the non-interactive click ripple and bottom step HUD pill
 // when smoke mode is active.
-func RenderSmokeHUD(c *ui.Context) {
+func RenderSmokeHUD() {
 	if !IsSmokeActive() {
 		return
 	}
@@ -144,17 +145,24 @@ func RenderSmokeHUD(c *ui.Context) {
 		return
 	}
 	pal := theme.Ocean()
-	ui.Overlay(c, func() {
-		layer := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).IgnoreInput(true).AccessHidden(true)
+	ui.Overlay(func() {
+		layer := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0)).IgnoreInput(true).AccessHidden(true)
 		ApplyUIFontFeatures(layer)
 		layer.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if pt != nil {
 				r := float32(22)
-				ui.Box(c).Absolute().Left(pt.X-r).Top(pt.Y-r).Size(r*2, r*2).
-					Radius(theme.RadiusPill).Border(2, pal.Accent).Background(pal.Accent.Alpha(0.16)).IgnoreInput(true)
-				ui.Box(c).Absolute().Left(pt.X-4).Top(pt.Y-4).Size(8, 8).
-					Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true)
+				// TODO(mygo 1.0): .Left(pt.X - r) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Top(pt.Y - r) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Border(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(pal.Accent.Alpha(0.16)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Position(s.Absolute), s.Left(pt.X-r), s.Top(pt.Y-r), s.Width(r*2), s.Height(r*2), s.Radius(theme.RadiusPill), s.BorderWidth(2), s.BorderColor(pal.Accent), s.Background(pal.Accent.Alpha(0.16))).IgnoreInput(true)
+				// TODO(mygo 1.0): .Left(pt.X - 4) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Top(pt.Y - 4) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Position(s.Absolute), s.Left(pt.X-4), s.Top(pt.Y-4), s.Width(8), s.Height(8), s.Radius(theme.RadiusPill), s.Background(pal.Accent)).IgnoreInput(true)
 			}
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if txt != "" {
 				dotColor := pal.Accent
 				if passed != nil {
@@ -164,13 +172,16 @@ func RenderSmokeHUD(c *ui.Context) {
 						dotColor = pal.Danger
 					}
 				}
-				ui.Row(c).Absolute().Bottom(20).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
-					banner := ui.Row(c).Height(theme.HeightLarge).PaddingX(theme.Space16).Gap(theme.Space8).AlignItems(ui.Center).
-						Radius(theme.RadiusMD).Background(pal.Paper).Border(1, dotColor).
+				ui.Row().Style(s.Position(s.Absolute), s.Bottom(20), s.Left(0), s.Right(0), s.Justify(s.Center)).IgnoreInput(true).Children(func() {
+					// TODO(mygo 1.0): .Background(pal.Paper) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(dotColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					banner := ui.Row().Style(s.Height(theme.HeightLarge), s.Padding(0, theme.Space16, 0, theme.Space16), s.Gap(theme.Space8), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Background(pal.Paper), s.BorderWidth(1), s.BorderColor(dotColor)).
 						IgnoreInput(true).
 						Children(func() {
-							ui.Box(c).Size(8, 8).Shrink(0).Radius(theme.RadiusPill).Background(dotColor)
-							ui.Text(c, txt).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+							// TODO(mygo 1.0): .Background(dotColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Box().Style(s.Width(8), s.Height(8), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(dotColor))
+							// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(txt).Style(s.FontSize(theme.FontBody), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.Text), s.SingleLine(true))
 						})
 					Elevate(banner, theme.ElevationPopover)
 				})

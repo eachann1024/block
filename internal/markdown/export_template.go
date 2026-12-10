@@ -11,7 +11,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	"github.com/egoist/mygo/ui"
+	mygostyle "github.com/egoist/mygo/style"
 )
 
 // templateVars fills the placeholders a theme's furniture text may use:
@@ -190,7 +190,7 @@ func (s PaperThemeSpec) resolveCallout(kind model.CalloutKind, legacy bool) (ton
 	return tone, label
 }
 
-func colorLuma(c ui.Color) float32 {
+func colorLuma(c mygostyle.Color) float32 {
 	return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255.0
 }
 
@@ -270,7 +270,7 @@ func exportQuoteLevels(b *model.Block) int {
 	return max(depth, 0)
 }
 
-func exportTableTint(t *model.TableData, row, col int, pal PaperThemeSpec) (ui.Color, bool) {
+func exportTableTint(t *model.TableData, row, col int, pal PaperThemeSpec) (mygostyle.Color, bool) {
 	colors := theme.OceanLight.Table()
 	if pal.Dark {
 		colors = theme.OceanDark.Table()
@@ -278,7 +278,7 @@ func exportTableTint(t *model.TableData, row, col int, pal PaperThemeSpec) (ui.C
 	if tint := t.CellTint(row, col); tint != model.TableTintNone {
 		return colors.CellTint(string(tint))
 	}
-	return ui.Color{}, false
+	return mygostyle.Color{}, false
 }
 
 // imageCaptionSide keeps a narrow figure readable on small paper widths.

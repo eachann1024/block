@@ -10,6 +10,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,11 +90,14 @@ func TestAnnotationsRustJSONCompatibilityAndPersistence(t *testing.T) {
 	if len(display) != 3 {
 		t.Fatalf("expected 3 split spans (你好, 世界, Hello), got %d: %+v", len(display), display)
 	}
-	if display[0].Background.A != 0 {
-		t.Fatalf("expected applied annotation without reactions (你好) to have no highlight, got %+v", display[0].Background)
+	bg0 := style.Resolve(display[0].Style).Background()
+	bg1 := style.Resolve(display[1].Style).Background()
+	bg2 := style.Resolve(display[2].Style).Background()
+	if bg0.A != 0 {
+		t.Fatalf("expected applied annotation without reactions (你好) to have no highlight, got %+v", bg0)
 	}
-	if display[1].Background != pal.AnnotationBG || display[2].Background != pal.AnnotationBG {
-		t.Fatalf("expected AnnotationBG on 世界 and Hello, got %+v and %+v", display[1].Background, display[2].Background)
+	if bg1 != pal.AnnotationBG || bg2 != pal.AnnotationBG {
+		t.Fatalf("expected AnnotationBG on 世界 and Hello, got %+v and %+v", bg1, bg2)
 	}
 
 	// Render wide rail: reaction-only pill renders without card; applied without reactions is hidden.
@@ -155,7 +159,7 @@ func TestAnnotationsRustJSONCompatibilityAndPersistence(t *testing.T) {
 
 	// Verify narrow mode renders inline foot chip instead of right rail.
 	appUi.ResetSmoke()
-	tt.SetSize(820, 700)
+	tt.Resize(820, 700)
 	if _, ok := appUi.TargetBounds("annotation-rail"); ok {
 		t.Fatalf("expected annotation-rail hidden in narrow 820px viewport")
 	}
@@ -202,8 +206,10 @@ func TestFindBarParityLabelsAndMatchColors(t *testing.T) {
 	if len(spans) != 3 {
 		t.Fatalf("expected 3 split spans for 'foo bar foo', got %d", len(spans))
 	}
-	if spans[0].Background != pal.FindActive || spans[2].Background != pal.FindMatch {
-		t.Fatalf("expected FindActive on first match and FindMatch on second, got %+v / %+v", spans[0].Background, spans[2].Background)
+	sbg0 := style.Resolve(spans[0].Style).Background()
+	sbg2 := style.Resolve(spans[2].Style).Background()
+	if sbg0 != pal.FindActive || sbg2 != pal.FindMatch {
+		t.Fatalf("expected FindActive on first match and FindMatch on second, got %+v / %+v", sbg0, sbg2)
 	}
 	_ = strings.TrimSpace("")
 }

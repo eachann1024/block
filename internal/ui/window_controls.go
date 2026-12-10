@@ -6,6 +6,7 @@ import (
 
 	"block/internal/icons"
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -72,8 +73,9 @@ func windowControlsInset() float32 {
 }
 
 // TitleBar is c.TitleBar() that also keeps clear of the drawn window controls.
-func TitleBar(c *ui.Context) ui.TitleBar {
-	tb := c.TitleBar()
+func TitleBar() ui.TitleBar {
+	c := ui.Current()
+	tb := c.TitleBar().Get()
 	if tb.Right > 0 || !windowControlsShown() {
 		return tb
 	}
@@ -89,7 +91,7 @@ func TitleBar(c *ui.Context) ui.TitleBar {
 
 // RenderWindowControls draws the window controls at the top-right corner,
 // above every other layer, as the system's buttons sit.
-func RenderWindowControls(c *ui.Context) {
+func RenderWindowControls() {
 	if !windowControlsShown() {
 		return
 	}
@@ -101,50 +103,48 @@ func RenderWindowControls(c *ui.Context) {
 	}
 	maximized := h.IsMaximized != nil && h.IsMaximized()
 
-	ui.Overlay(c, func() {
-		c.Key("window-controls")
-		row := ui.Row(c).Absolute().Top(top).Right(right).Height(height).
-			PaddingX(padX).Gap(gap).AlignItems(ui.Center).ZIndex(100)
+	ui.Overlay(func() {
+		row := ui.Row().Key("window-controls").Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Height(height), s.Padding(0, padX, 0, padX), s.Gap(gap), s.Align(s.Center), s.ZIndex(100))
 		if capsule {
 			row = GlassToolbarCapsuleSurface(row)
 		}
 		Probe(row, "window-controls")
 		row.Children(func() {
-			minBtn := IconButton(c, icons.Minus, IconButtonOptions{
+			minBtn := IconButton(icons.Minus, IconButtonOptions{
 				ID:          "window-minimize",
 				Label:       theme.Tr("最小化", "Minimize"),
 				Size:        btn,
 				Radius:      radius,
 				ChromeHover: true,
 			})
-			if minBtn.Clicked() && h.Minimize != nil {
-				h.Minimize()
+			if h.Minimize != nil {
+				minBtn.OnClick(h.Minimize)
 			}
 
 			maxIcon, maxLabel := icons.WindowMax, theme.Tr("最大化", "Maximize")
 			if maximized {
 				maxIcon, maxLabel = icons.WindowRestore, theme.Tr("还原", "Restore")
 			}
-			maxBtn := IconButton(c, maxIcon, IconButtonOptions{
+			maxBtn := IconButton(maxIcon, IconButtonOptions{
 				ID:          "window-maximize",
 				Label:       maxLabel,
 				Size:        btn,
 				Radius:      radius,
 				ChromeHover: true,
 			}).MaximizeButton()
-			if maxBtn.Clicked() && h.ToggleMaximize != nil {
-				h.ToggleMaximize()
+			if h.ToggleMaximize != nil {
+				maxBtn.OnClick(h.ToggleMaximize)
 			}
 
-			closeBtn := IconButton(c, icons.Close, IconButtonOptions{
+			closeBtn := IconButton(icons.Close, IconButtonOptions{
 				ID:     "window-close",
 				Label:  theme.Tr("关闭", "Close"),
 				Size:   btn,
 				Radius: radius,
 				Danger: true,
 			})
-			if closeBtn.Clicked() && h.Close != nil {
-				h.Close()
+			if h.Close != nil {
+				closeBtn.OnClick(h.Close)
 			}
 		})
 	})

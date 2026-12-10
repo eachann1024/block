@@ -9,6 +9,7 @@ import (
 	"block/assets"
 	"block/internal/model"
 	"block/internal/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -440,27 +441,27 @@ var (
 )
 
 // Draw stacks the 5 SVG layers (.fill, .shade, .line, .detail, .accent) of an icon.
-func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.Element {
+func Draw(glyph Icon, size float32, colors theme.IconColors) ui.Element {
 	if size <= 0 {
-		return ui.Box(c).Size(0, 0).Shrink(0)
+		return ui.Box().Style(style.Width(0), style.Height(0), style.NoShrink(true))
 	}
 	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
-	root := ui.Box(c).Size(size, size).Shrink(0)
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	root.Children(func() {
 		if colors.Fill.A > 0 && layers.fill != nil {
-			ui.Icon(c, layers.fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
+			ui.Icon(layers.fill).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Fill))
 		}
 		if colors.Shade.A > 0 && layers.shade != nil {
-			ui.Icon(c, layers.shade).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Shade)
+			ui.Icon(layers.shade).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Shade))
 		}
 		if colors.Line.A > 0 && layers.line != nil {
-			ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
+			ui.Icon(layers.line).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Line))
 		}
 		if colors.Detail.A > 0 && layers.detail != nil {
-			ui.Icon(c, layers.detail).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Detail)
+			ui.Icon(layers.detail).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Detail))
 		}
 		if colors.Accent.A > 0 && layers.accent != nil {
-			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
+			ui.Icon(layers.accent).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(colors.Accent))
 		}
 	})
 	return root
@@ -468,18 +469,18 @@ func Draw(c *ui.Context, glyph Icon, size float32, colors theme.IconColors) ui.E
 
 // DrawStroke renders only the line and accent SVG layers of an icon in a single tint,
 // skipping fill, shade, and detail layers for clean monochrome stroke glyphs.
-func DrawStroke(c *ui.Context, glyph Icon, size float32, tint ui.Color) ui.Element {
+func DrawStroke(glyph Icon, size float32, tint style.Color) ui.Element {
 	if size <= 0 {
-		return ui.Box(c).Size(0, 0).Shrink(0)
+		return ui.Box().Style(style.Width(0), style.Height(0), style.NoShrink(true))
 	}
 	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
-	root := ui.Box(c).Size(size, size).Shrink(0)
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	root.Children(func() {
 		if tint.A > 0 && layers.line != nil {
-			ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
+			ui.Icon(layers.line).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(tint))
 		}
 		if tint.A > 0 && layers.accent != nil {
-			ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(tint)
+			ui.Icon(layers.accent).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(tint))
 		}
 	})
 	return root
@@ -490,71 +491,66 @@ type iconAnimState struct {
 	ch      [5]iconColorChannel
 }
 
-// DrawAnimated renders a 5-layer icon whose geometry stays fixed while its semantic
-// layers light up in staggered Ocean-blue order on active/hover and fade back together.
-func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColors, active bool) ui.Element {
+// DrawAnimated renders a 5-layer icon whose semantic layers show resting colors
+// when inactive and Ocean-blue lit colors when active.
+func DrawAnimated(glyph Icon, size float32, colors theme.IconColors, active bool) ui.Element {
 	if size <= 0 {
-		return ui.Box(c).Size(0, 0).Shrink(0)
+		return ui.Box().Style(style.Width(0), style.Height(0), style.NoShrink(true))
+	}
+	if active && colors.Lit {
+		litColors := colors
+		litColors.Fill = colors.LitFill
+		litColors.Shade = colors.LitShade
+		litColors.Detail = colors.LitDetail
+		litColors.Accent = colors.LitAccent
+		return Draw(glyph, size, litColors)
+	}
+	return Draw(glyph, size, colors)
+}
+
+// DrawAnimatedReactive renders a 5-layer icon that reacts to a reactive active
+// predicate (reading signals inside activeFn) and smoothly staggers its color
+// channels in paint without rebuilding the tree.
+func DrawAnimatedReactive(glyph Icon, size float32, colors theme.IconColors, activeFn func() bool) ui.Element {
+	if size <= 0 {
+		return ui.Box().Style(style.Width(0), style.Height(0), style.NoShrink(true))
 	}
 	layers := loadIconLayersForBucket(glyph, strokeBucketForSize(size))
-	root := ui.Box(c).Size(size, size).Shrink(0)
-
-	lit := active && colors.Lit
-	state := ui.Local(root, "icoAnimState", func() iconAnimState { return iconAnimState{} })
-	if state != nil && !state.engaged && !lit {
-		root.Children(func() {
-			if colors.Fill.A > 0 && layers.fill != nil {
-				ui.Icon(c, layers.fill).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Fill)
-			}
-			if colors.Shade.A > 0 && layers.shade != nil {
-				ui.Icon(c, layers.shade).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Shade)
-			}
-			if colors.Line.A > 0 && layers.line != nil {
-				ui.Icon(c, layers.line).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Line)
-			}
-			if colors.Detail.A > 0 && layers.detail != nil {
-				ui.Icon(c, layers.detail).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Detail)
-			}
-			if colors.Accent.A > 0 && layers.accent != nil {
-				ui.Icon(c, layers.accent).Absolute().Top(0).Left(0).Size(size, size).TextColor(colors.Accent)
-			}
-		})
-		return root
-	}
-
-	if state == nil {
-		return root
-	}
-	now := c.Now()
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	slots := [5]*ui.SVG{layers.fill, layers.shade, layers.line, layers.detail, layers.accent}
-	rest := [5]ui.Color{colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent}
-	if !state.engaged && lit {
-		// Light up from the resting colors as they are now, without fading
-		// in from whatever the icon showed before a theme change.
-		for i := range state.ch {
-			state.ch[i] = iconColorChannel{from: rest[i], to: rest[i], ready: true}
-		}
-		state.engaged = true
-	}
-	targets := rest
-	anims := [5]ui.Animation{IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut}
-	if lit {
-		targets = [5]ui.Color{colors.LitFill, colors.LitShade, colors.Line, colors.LitDetail, colors.LitAccent}
-		anims = [5]ui.Animation{IconLitFill, IconLitShade, IconFadeOut, IconLitDetail, IconLitAccent}
-	}
-	allSettled := true
+	rest := [5]style.Color{colors.Fill, colors.Shade, colors.Line, colors.Detail, colors.Accent}
+	state := &iconAnimState{}
 	for i := range state.ch {
-		state.ch[i].retarget(now, targets[i], anims[i])
-		if slots[i] != nil && !state.ch[i].settled(now) {
-			allSettled = false
-		}
-	}
-	if !lit && allSettled {
-		state.engaged = false
+		state.ch[i] = iconColorChannel{from: rest[i], to: rest[i], ready: true}
 	}
 
-	// The colors move as the icon paints: a hover fade repaints the icon
-	// alone instead of building the whole window anew every frame.
+	ui.Effect(func() {
+		lit := activeFn != nil && activeFn() && colors.Lit
+		c := ui.Current()
+		now := time.Now()
+		if c != nil {
+			now = c.Now()
+		}
+		targets := rest
+		anims := [5]ui.Animation{IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut, IconFadeOut}
+		if lit {
+			targets = [5]style.Color{colors.LitFill, colors.LitShade, colors.Line, colors.LitDetail, colors.LitAccent}
+			anims = [5]ui.Animation{IconLitFill, IconLitShade, IconFadeOut, IconLitDetail, IconLitAccent}
+		}
+		if !state.engaged {
+			// Initial mount snaps immediately to the starting state.
+			for i := range state.ch {
+				state.ch[i] = iconColorChannel{from: targets[i], to: targets[i], ready: true}
+			}
+			state.engaged = true
+		} else {
+			for i := range state.ch {
+				state.ch[i].retarget(now, targets[i], anims[i])
+			}
+		}
+		root.Repaint()
+	})
+
 	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		at := p.Now()
 		moving := false
@@ -580,13 +576,13 @@ func DrawAnimated(c *ui.Context, glyph Icon, size float32, colors theme.IconColo
 // iconColorChannel is one layer's color fading from from to to, as
 // AnimateColor would, but read while painting.
 type iconColorChannel struct {
-	from, to ui.Color
+	from, to style.Color
 	start    time.Time
 	anim     ui.Animation
 	ready    bool
 }
 
-func (ch *iconColorChannel) at(now time.Time) ui.Color {
+func (ch *iconColorChannel) at(now time.Time) style.Color {
 	if !ch.ready || ch.anim.Duration <= 0 {
 		return ch.to
 	}
@@ -608,7 +604,7 @@ func (ch *iconColorChannel) settled(now time.Time) bool {
 	return !ch.ready || ch.anim.Duration <= 0 || now.Sub(ch.start) >= ch.anim.Delay+ch.anim.Duration
 }
 
-func (ch *iconColorChannel) retarget(now time.Time, to ui.Color, anim ui.Animation) {
+func (ch *iconColorChannel) retarget(now time.Time, to style.Color, anim ui.Animation) {
 	if !ch.ready {
 		*ch = iconColorChannel{from: to, to: to, ready: true}
 		return
@@ -624,24 +620,24 @@ func (ch *iconColorChannel) retarget(now time.Time, to ui.Color, anim ui.Animati
 
 // Duo renders a 5-layer icon using Ocean Paper's neutral resting depth and
 // staggered Ocean-blue color lighting when active.
-func Duo(c *ui.Context, glyph Icon, size float32, active bool) ui.Element {
+func Duo(glyph Icon, size float32, active bool) ui.Element {
 	pal := theme.Ocean()
 	if active {
-		return DrawAnimated(c, glyph, size, pal.DuoIconColors(pal.Text), true)
+		return DrawAnimated(glyph, size, pal.DuoIconColors(pal.Text), true)
 	}
-	return DrawAnimated(c, glyph, size, pal.DuoIconColors(pal.TextSecondary), false)
+	return DrawAnimated(glyph, size, pal.DuoIconColors(pal.TextSecondary), false)
 }
 
 // Brand renders an AI backend brand mark at `size`.
-func Brand(c *ui.Context, kind model.BackendKind, size float32, tint ui.Color) ui.Element {
+func Brand(kind model.BackendKind, size float32, tint style.Color) ui.Element {
 	if size <= 0 {
-		return ui.Box(c).Size(0, 0).Shrink(0)
+		return ui.Box().Style(style.Width(0), style.Height(0), style.NoShrink(true))
 	}
 	s := AgentBrandSVG(kind)
 	if s == nil {
-		return Duo(c, Sparkles, size, true)
+		return Duo(Sparkles, size, true)
 	}
-	return ui.Icon(c, s).Size(size, size).Shrink(0).TextColor(tint)
+	return ui.Icon(s).Style(style.Width(size), style.Height(size), style.NoShrink(true), style.TextColor(tint))
 }
 
 type mascotRole uint8
@@ -665,10 +661,10 @@ var mascotLayers = map[MascotState][]mascotRole{
 }
 
 // Mascot renders a small square line illustration for an empty state at size px.
-func Mascot(c *ui.Context, state MascotState, size float32) ui.Element {
+func Mascot(state MascotState, size float32) ui.Element {
 	size = max(size, 1)
 	pal := theme.Ocean()
-	root := ui.Box(c).Size(size, size).Shrink(0)
+	root := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
 	root.Children(func() {
 		for i, role := range mascotLayers[state] {
 			col := pal.Accent
@@ -681,7 +677,7 @@ func Mascot(c *ui.Context, state MascotState, size float32) ui.Element {
 				col = pal.Paper
 			}
 			if s := loadSVG(fmt.Sprintf("mascot/%s.%d.svg", state, i+1)); s != nil {
-				ui.Icon(c, s).Absolute().Top(0).Left(0).Size(size, size).TextColor(col)
+				ui.Icon(s).Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Width(size), style.Height(size), style.TextColor(col))
 			}
 		}
 	})

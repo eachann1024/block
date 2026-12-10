@@ -259,8 +259,8 @@ func TestPluginStageRuntimeIdempotentAndHeadlessPlaceholder(t *testing.T) {
 		FullWindow: true,
 		Route:      "overview",
 	}
-	tt := ui.NewTester(func(c *ui.Context) {
-		ws.stageCtrl.renderPlaceholder(c, theme.Ocean(), ws.Plugins(), stage, "")
+	tt := ui.NewTester(func() {
+		ws.stageCtrl.renderPlaceholder(theme.Ocean(), ws.Plugins(), stage, "")
 	}, 1000, 700)
 	tt.Frame()
 

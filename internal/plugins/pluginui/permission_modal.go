@@ -8,6 +8,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -474,7 +475,8 @@ func (c *Controller) confirmPermissionPrompt(promptID uint64) {
 // RenderPermissionModal draws the Ocean Paper permission confirmation modal
 // whenever a fresh install requests sensitive permissions or an update adds
 // new sensitive permissions.
-func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
+func (c *Controller) RenderPermissionModal() {
+	ctx := ui.Current()
 	if c == nil || c.sup == nil {
 		return
 	}
@@ -508,7 +510,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 		queueTag = fmt.Sprintf("1/%d", queueLen)
 	}
 
-	_, vpH := ctx.Size()
+	_, vpH := bui.WindowSize(ctx)
 	dialogMaxH := max(vpH-theme.Space20*2, 1)
 	if theme.PermissionModalMaxHeight > 0 {
 		dialogMaxH = min(dialogMaxH, theme.PermissionModalMaxHeight)
@@ -518,45 +520,46 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 	bodyMaxH := max(dialogMaxH-modalChromeHeight, 80)
 
 	open := true
-	bui.Dialog(ctx, "plugin-permission-modal", modalTitle, &open, bui.ModalLayout{
+	bui.Dialog("plugin-permission-modal", modalTitle, &open, bui.ModalLayout{
 		Width:     theme.PermissionModalWidth,
 		MaxHeight: theme.PermissionModalMaxHeight,
 		Centered:  true,
 		NoScroll:  true,
+		OnClose: func() {
+			c.dismissPermissionPrompt(prompt.id)
+			bui.Invalidate()
+		},
 	}, func() {
 		// Fixed Header
-		ui.Row(ctx).FillWidth().MinWidth(0).Shrink(0).
-			Padding(theme.Space20, theme.Space20, theme.Space16, theme.Space20).
-			Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-			ui.Row(ctx).Size(theme.PermissionModalIconBox, theme.PermissionModalIconBox).
-				Radius(theme.RadiusMD).Background(pal.Shell).Border(1, pal.Hairline).
-				AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Padding(theme.Space20, theme.Space20, theme.Space16, theme.Space20), s.Gap(theme.Space12), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(s.Width(theme.PermissionModalIconBox), s.Height(theme.PermissionModalIconBox), s.Radius(theme.RadiusMD), s.Background(pal.Shell), s.BorderWidth(1), s.BorderColor(pal.Hairline), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
 				iconSpec := prompt.icon
 				if len(iconSpec.StrokePaths) == 0 {
 					iconSpec = plugins.AppStoreIconSpec()
 				}
-				DrawDuoSpec(ctx, iconSpec, theme.IconAction, pal.DuoIconColors(pal.Accent))
+				DrawDuoSpec(iconSpec, theme.IconAction, pal.DuoIconColors(pal.Accent))
 			})
-			ui.Column(ctx).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(ctx, modalTitle).
-						FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-						FontWeight(theme.WeightTitle).TextColor(pal.Text).
-						Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(modalTitle).
+						Style(s.FontSize(theme.FontTitle), s.FixedLineHeight(theme.LineTitle), s.FontWeight(s.Weight(
+							theme.WeightTitle)), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 					if queueTag != "" {
-						ui.Row(ctx).Shrink(0).AlignItems(ui.Center).Children(func() {
-							bui.MetaBadge(ctx, queueTag)
+						ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+							bui.MetaBadge(queueTag)
 						})
 					}
 				})
-				ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Row(ctx).Grow(1).Basis(0).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-						ui.Text(ctx, pluginName).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).
-							MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Grow(1), s.Basis(0), s.MinWidth(0), s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(pluginName).
+							Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 						if prompt.author != "" {
-							bui.SemanticTag(ctx, bui.TagOptions{
+							bui.SemanticTag(bui.TagOptions{
 								Label:    prompt.author,
 								Tone:     bui.TagNeutral,
 								Pill:     true,
@@ -566,17 +569,17 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						}
 					})
 					if toVer != "" {
-						ui.Row(ctx).Gap(theme.Space4).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
+						ui.Row().Style(s.Gap(theme.Space4), s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
 							if fromVer != "" {
-								ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-									bui.MetaBadge(ctx, fromVer)
+								ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+									bui.MetaBadge(fromVer)
 								})
-								ui.Text(ctx, "→").
-									FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+								// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Text("→").
+									Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.NoShrink(true), s.SingleLine(true))
 							}
-							ui.Row(ctx).Shrink(1).MinWidth(0).AlignItems(ui.Center).Children(func() {
-								bui.MetaBadge(ctx, toVer)
+							ui.Row().Style(s.Shrink(1), s.MinWidth(0), s.Align(s.Center)).Children(func() {
+								bui.MetaBadge(toVer)
 							})
 						})
 					}
@@ -584,7 +587,8 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			})
 		})
 
-		ui.Box(ctx).Height(1).FillWidth().Shrink(0).Background(pal.Hairline)
+		// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Height(1), s.Width(s.Fill), s.NoShrink(true), s.Background(pal.Hairline))
 
 		// Grouped sensitive permissions (scrollable middle body)
 		byCat := make(map[plugins.PermissionCategory][]plugins.Permission, len(plugins.PermissionCategoryOrder))
@@ -594,12 +598,12 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			}
 		}
 
-		bodyScroll := bui.Scroll(ctx.Key(fmt.Sprintf("plugin-permission-body-%d", prompt.id))).
-			Column().FillWidth().MinWidth(0).Shrink(1).MinHeight(0).MaxHeight(bodyMaxH)
+		bodyScroll := bui.Scroll(nil).Key(fmt.Sprintf("plugin-permission-body-%d", prompt.id)).
+			Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.Shrink(1), s.MinHeight(0), s.MaxHeight(bodyMaxH))
 		bui.Probe(bodyScroll, "plugin-permission-body")
 		bodyScroll.Children(func() {
-			ui.Column(ctx).FillWidth().MinWidth(0).
-				Padding(theme.Space16, theme.Space20).Gap(theme.Space12).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space16, theme.Space20), s.Gap(theme.Space12)).Children(func() {
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if prompt.sourceChanged {
 					// Name what is being replaced, not what the candidate calls itself.
 					replaced := pluginName
@@ -612,10 +616,11 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						"将替换已安装的 "+replaced+"，改用开发文件夹里的版本",
 						"This will replace the installed "+replaced+" with the version from your development folder.",
 					)
-					ui.Text(ctx, replaceNote).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(replaceNote).
+						Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 				}
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if permissionPromptIsThirdParty(prompt) {
 					author := strings.TrimSpace(prompt.author)
 					note := theme.Tr("此插件由第三方开发者独立开发和维护，并非 Block 出品，Block 未审核其代码。请确认你信任它的来源。",
@@ -624,9 +629,9 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						note = theme.Tr("此插件由 "+author+" 独立开发和维护，并非 Block 出品，Block 未审核其代码。请确认你信任它的来源。",
 							"This plugin is built and maintained by "+author+", not by Block, and Block has not reviewed its code. Install only if you trust its source.")
 					}
-					ui.Text(ctx, note).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.TextSecondary).MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(note).
+						Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 				}
 				for _, cat := range plugins.PermissionCategoryOrder {
 					perms := byCat[cat]
@@ -634,18 +639,19 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 						continue
 					}
 					catTitle := plugins.PermissionCategoryLabel(cat, locale)
-					ui.Column(ctx.Key("perm-cat-" + string(cat))).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-						ui.Text(ctx, catTitle).
-							FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).
-							MinWidth(0).SingleLine()
+					ui.Column().Key("perm-cat-"+string(cat)).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(catTitle).
+							Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+								theme.WeightControl)), s.TextColor(pal.TextSecondary), s.MinWidth(0), s.SingleLine(true))
 
-						ui.Column(ctx).FillWidth().MinWidth(0).
-							Radius(theme.RadiusMD).Background(pal.Shell).
-							Padding(theme.Space10, theme.Space12).Gap(theme.Space10).Children(func() {
+						// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Radius(theme.RadiusMD), s.Background(pal.Shell), s.Padding(theme.Space10, theme.Space12), s.Gap(theme.Space10)).Children(func() {
+							// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 							for i, p := range perms {
 								if i > 0 {
-									ui.Box(ctx).Height(1).FillWidth().Background(pal.Hairline)
+									// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Box().Style(s.Height(1), s.Width(s.Fill), s.Background(pal.Hairline))
 								}
 								label := plugins.PermissionLabel(p, locale)
 								customReason := ""
@@ -656,46 +662,47 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 								if desc == "" {
 									desc = plugins.PermissionDescription(p, locale)
 								}
-								ui.Column(ctx.Key("perm-item-" + string(p))).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
-									ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-										ui.Text(ctx, label).
-											FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-											FontWeight(theme.WeightControl).TextColor(pal.Text).
-											MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+								ui.Column().Key("perm-item-"+string(p)).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space4)).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
+										// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(label).
+											Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+												theme.WeightControl)), s.TextColor(pal.Text), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 										if prompt.isUpdate && !slices.Contains(prompt.existing, p) {
-											ui.Row(ctx).Height(theme.KeycapHeight).PaddingX(theme.Space6).
-												Radius(theme.RadiusXS).Background(pal.WarningSurface).
-												AlignItems(ui.Center).Shrink(0).Children(func() {
-												ui.Text(ctx, theme.Tr("新增", "New")).
-													FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
-													FontWeight(theme.WeightControl).TextColor(pal.Warning).SingleLine()
+											// TODO(mygo 1.0): .Background(pal.WarningSurface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+											ui.Row().Style(s.Height(theme.KeycapHeight), s.Padding(0, theme.Space6, 0, theme.Space6), s.Radius(theme.RadiusXS), s.Background(pal.WarningSurface), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+												// TODO(mygo 1.0): .TextColor(pal.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+												ui.Text(theme.Tr("新增", "New")).
+													Style(s.FontSize(theme.FontMicro), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+														theme.WeightControl)), s.TextColor(pal.Warning), s.SingleLine(true))
 											})
 										}
 									})
-									ui.Text(ctx, desc).
-										FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-										TextColor(pal.TextSecondary).MinWidth(0)
+									// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+									ui.Text(desc).
+										Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 									if examples := plugins.PermissionImpactExamples(p, locale); len(examples) > 0 {
-										ui.Column(ctx).FillWidth().MinWidth(0).Gap(theme.Space2).Children(func() {
-											ui.Text(ctx, theme.Tr("可能的效果：", "What it could do:")).
-												FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-												FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).MinWidth(0)
+										ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
+											// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+											ui.Text(theme.Tr("可能的效果：", "What it could do:")).
+												Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+													theme.WeightControl)), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 											for _, ex := range examples {
-												ui.Row(ctx).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
-													ui.Row(ctx).Height(theme.LineMeta).AlignItems(ui.Center).Shrink(0).Children(func() {
-														ui.Box(ctx).Size(theme.Space4, theme.Space4).
-															Radius(theme.RadiusPill).Background(pal.Placeholder)
+												ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6), s.Align(s.Start)).Children(func() {
+													ui.Row().Style(s.Height(theme.LineMeta), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+														// TODO(mygo 1.0): .Background(pal.Placeholder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+														ui.Box().Style(s.Width(theme.Space4), s.Height(theme.Space4), s.Radius(theme.RadiusPill), s.Background(pal.Placeholder))
 													})
-													ui.Text(ctx, ex).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-														TextColor(pal.TextSecondary).MinWidth(0).Grow(1).Shrink(1)
+													// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+													ui.Text(ex).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.MinWidth(0), s.Grow(1), s.Shrink(1))
 												})
 											}
 										})
 									}
 									if p == plugins.PermNetwork && customReason != "" {
-										ui.Text(ctx, theme.Tr("Block 不在进程层拦截联网，此项为插件自述。", "Self-declared by the plugin; Block does not sandbox outbound network access.")).
-											FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											TextColor(pal.TextSecondary).MinWidth(0)
+										// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Text(theme.Tr("Block 不在进程层拦截联网，此项为插件自述。", "Self-declared by the plugin; Block does not sandbox outbound network access.")).
+											Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 									}
 								})
 							}
@@ -703,15 +710,17 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					})
 				}
 
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if permissionPromptNeedsOSConfirmation(prompt.requested) {
-					ui.Text(ctx, theme.Tr(
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(theme.Tr(
 						"部分系统能力首次使用时，操作系统还会弹出原生确认框。",
 						"Some system capabilities will also ask for an OS confirmation on first use.",
 					)).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.TextSecondary).MinWidth(0)
+						Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 				}
 
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if prompt.isUpdate && !prompt.sourceChanged && len(prompt.existing) > 0 {
 					labels := make([]string, 0, len(prompt.existing))
 					for _, p := range prompt.existing {
@@ -721,33 +730,32 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 					if strings.HasPrefix(strings.ToLower(locale), "en") {
 						sep = ", "
 					}
-					ui.Text(ctx, theme.Tr("已有权限：", "Already granted: ")+strings.Join(labels, sep)).
-						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.TextSecondary).MinWidth(0)
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(theme.Tr("已有权限：", "Already granted: ")+strings.Join(labels, sep)).
+						Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.MinWidth(0))
 				}
 			})
 		})
 
-		ui.Box(ctx).Height(1).FillWidth().Shrink(0).Background(pal.Hairline)
+		// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Height(1), s.Width(s.Fill), s.NoShrink(true), s.Background(pal.Hairline))
 
 		// Fixed Footer actions
-		ui.Row(ctx).FillWidth().MinWidth(0).Shrink(0).
-			Padding(theme.Space12, theme.Space20, theme.Space16, theme.Space20).
-			Gap(theme.Space8).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Padding(theme.Space12, theme.Space20, theme.Space16, theme.Space20), s.Gap(theme.Space8), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 			cancelLabel := theme.Tr("取消", "Cancel")
 			if queueLen > 1 {
 				cancelLabel = theme.Tr("跳过", "Skip")
 			}
-			cancelBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+			cancelBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 				ID:     fmt.Sprintf("plugin-permission-cancel-%d", prompt.id),
 				Label:  cancelLabel,
 				Style:  bui.ButtonSecondary,
 				Height: theme.HeightControl,
 			})
-			if cancelBtn.Clicked() {
+			cancelBtn.OnClick(func() {
 				c.dismissPermissionPrompt(prompt.id)
-				ctx.Invalidate()
-			}
+				bui.Invalidate()
+			})
 
 			confirmLabel := theme.Tr("允许并安装", "Allow & Install")
 			if prompt.sourceChanged {
@@ -755,7 +763,7 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 			} else if prompt.isUpdate {
 				confirmLabel = theme.Tr("允许并更新", "Allow & Update")
 			}
-			confirmBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+			confirmBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 				ID:       fmt.Sprintf("plugin-permission-confirm-%d", prompt.id),
 				Label:    confirmLabel,
 				Style:    bui.ButtonPrimary,
@@ -763,17 +771,14 @@ func (c *Controller) RenderPermissionModal(ctx *ui.Context) {
 				Disabled: busy,
 				Loading:  busy,
 			})
-			if confirmBtn.Clicked() && !busy {
-				c.confirmPermissionPrompt(prompt.id)
-				ctx.Invalidate()
-			}
+			confirmBtn.OnClick(func() {
+				if !busy {
+					c.confirmPermissionPrompt(prompt.id)
+					bui.Invalidate()
+				}
+			})
 		})
 	})
-
-	if !open {
-		c.dismissPermissionPrompt(prompt.id)
-		ctx.Invalidate()
-	}
 }
 
 // permissionPromptIsThirdParty reports whether the prompted plugin comes from

@@ -2,15 +2,14 @@ package ui
 
 import (
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // MenuShellSurface styles el with the same floating menu material as MenuSurface
-// (Liquid Glass frosted surface in glass mode, solid card in classic mode) without
-// forcing MenuPadding or MenuGap, for custom-layout popovers.
+// without forcing MenuPadding or MenuGap, for custom-layout popovers.
 func MenuShellSurface(el ui.Element) ui.Element {
-	el.Cursor(ui.CursorDefault).
-		Transition(PopupTransition())
+	el.Style(s.Cursor(s.CursorDefault), PopupTransition())
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingMenu)
 }
@@ -32,7 +31,7 @@ type FloatingMenuPanelOptions struct {
 	EstHeight     float32
 	MaxHeightCap  float32
 	NoPadding     bool
-	Role          ui.Role
+	Role          ui.AccessRole
 	Focusable     bool
 	AutoFocus     bool
 	Inline        bool
@@ -42,11 +41,9 @@ type FloatingMenuPanelOptions struct {
 	FixedHeight   bool
 }
 
-// FloatingMenuPanel renders a unified top-level floating menu/popover container
-// with automatic viewport-aware placement, directional spring motion, Esc/backdrop
-// dismissal, and exact Probe ID passthrough.
-func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(panel ui.Element, layout FloatingMenuLayout)) {
-	vpW, vpH := MenuViewport(c)
+// FloatingMenuPanel renders a unified top-level floating menu/popover container.
+func FloatingMenuPanel(opts FloatingMenuPanelOptions, body func(panel ui.Element, layout FloatingMenuLayout)) {
+	vpW, vpH := MenuViewport()
 	capH := opts.MaxHeightCap
 	pointAnchor := opts.Spec.Trigger.W <= 0 && opts.Spec.Trigger.H <= 0
 	if capH <= 0 && !pointAnchor {
@@ -72,14 +69,15 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 	}
 
 	renderCard := func(backdrop ui.Element) {
-		if opts.ID != "" {
-			c.Key(opts.ID)
-		}
-		card := ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW)
+		cardAttrs := []s.Attr{s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW)}
 		if opts.FixedHeight {
-			card.Height(popH)
+			cardAttrs = append(cardAttrs, s.Height(popH))
 		} else {
-			card.MaxHeight(maxH)
+			cardAttrs = append(cardAttrs, s.MaxHeight(maxH))
+		}
+		card := ui.Column().Style(cardAttrs...)
+		if opts.ID != "" {
+			card.Key(opts.ID)
 		}
 		role := opts.Role
 		if role == 0 {
@@ -98,7 +96,7 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 			MenuSurface(card)
 		}
 		if opts.DisableMotion {
-			card.TransformOrigin(pl.OriginX, pl.OriginY).Transition(ui.ElementTransition{Duration: -1})
+			card.Style(s.Origin(pl.OriginX, pl.OriginY))
 		} else {
 			ApplyPlacementMotion(card, pl)
 		}
@@ -109,10 +107,12 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 			body(card, layout)
 		}
 		if opts.OnClose != nil {
-			escPressed := !opts.DisableEsc && card.OverlayShortcut(0, ui.KeyEscape)
-			backdropClicked := backdrop.Valid() && backdrop.Clicked()
-			if escPressed || backdropClicked {
-				opts.OnClose()
+			onClose := opts.OnClose
+			if !opts.DisableEsc {
+				card.OverlayShortcut(0, ui.KeyEscape, onClose)
+			}
+			if backdrop.Valid() {
+				backdrop.OnClick(onClose)
 			}
 		}
 	}
@@ -121,12 +121,12 @@ func FloatingMenuPanel(c *ui.Context, opts FloatingMenuPanelOptions, body func(p
 		renderCard(ui.Element{})
 		return
 	}
-	ui.Overlay(c, func() {
+	ui.Overlay(func() {
 		backdropKey := "floating-menu-backdrop"
 		if opts.ID != "" {
 			backdropKey = opts.ID + "-backdrop"
 		}
-		backdrop := ui.Box(c.Key(backdropKey)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		backdrop := ui.Box().Key(backdropKey).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
 		renderCard(backdrop)
 	})
 }
@@ -145,9 +145,8 @@ type FloatingMenuOptions struct {
 	OnDismiss    func()
 }
 
-// FloatingMenuList renders a standard scrollable item menu with automatic height
-// estimation, scoped hover pills, keyboard/pointer mutual exclusion, and Esc/backdrop dismissal.
-func FloatingMenuList(c *ui.Context, opts FloatingMenuOptions) {
+// FloatingMenuList renders a standard scrollable item menu.
+func FloatingMenuList(opts FloatingMenuOptions) {
 	onClose := opts.OnClose
 	if onClose == nil {
 		onClose = opts.OnDismiss
@@ -158,7 +157,7 @@ func FloatingMenuList(c *ui.Context, opts FloatingMenuOptions) {
 		hoverScope = "floating-menu"
 	}
 
-	FloatingMenuPanel(c, FloatingMenuPanelOptions{
+	FloatingMenuPanel(FloatingMenuPanelOptions{
 		ID:           opts.ID,
 		Spec:         opts.Spec,
 		Width:        opts.Width,
@@ -179,17 +178,17 @@ func FloatingMenuList(c *ui.Context, opts FloatingMenuOptions) {
 		}
 		if opts.Cursor != nil {
 			prevCursor := *opts.Cursor
-			NavigateMenu(c, panel, items, opts.Cursor)
+			NavigateMenu(panel, items, opts.Cursor)
 			if opts.RevealCursor != nil && *opts.Cursor != prevCursor && *opts.Cursor >= 0 {
 				*opts.RevealCursor = true
 			}
 		}
 		panel.Children(func() {
-			Scroll(c).FillWidth().MaxHeight(layout.InnerMaxHeight).Children(func() {
-				ui.Column(c).FillWidth().Gap(MenuPx(theme.MenuGap)).Children(func() {
+			Scroll().Style(s.Width(s.Fill), s.MaxHeight(layout.InnerMaxHeight)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(MenuPx(theme.MenuGap))).Children(func() {
 					for i, it := range items {
 						highlighted := opts.Cursor != nil && *opts.Cursor == i
-						row := MenuRow(c, it, highlighted)
+						row := MenuRow(it, highlighted)
 						if highlighted && opts.RevealCursor != nil && *opts.RevealCursor {
 							RevealActiveItem(row)
 							*opts.RevealCursor = false

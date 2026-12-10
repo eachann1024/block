@@ -1,22 +1,22 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // ShellChromeColors holds the T3-inspired floating-card shell tokens:
 // quiet window ground, elevated paper card + contour, translucent chrome hover
 // over the brand landscape, sidebar search field, and notebook monogram badge.
 type ShellChromeColors struct {
-	Ground           ui.Color
-	Card             ui.Color
-	CardBorder       ui.Color
-	PathBarBorder    ui.Color // subtle bottom hairline of the external-file breadcrumb bar
-	TabBorder        ui.Color // hairline ring of the active titlebar tab
-	Hover            ui.Color
-	FieldBG          ui.Color
-	FieldBorder      ui.Color
-	FieldBorderHover ui.Color
-	KbdBG            ui.Color
-	BadgeFG          ui.Color
+	Ground           s.Color
+	Card             s.Color
+	CardBorder       s.Color
+	PathBarBorder    s.Color // subtle bottom hairline of the external-file breadcrumb bar
+	TabBorder        s.Color // hairline ring of the active titlebar tab
+	Hover            s.Color
+	FieldBG          s.Color
+	FieldBorder      s.Color
+	FieldBorderHover s.Color
+	KbdBG            s.Color
+	BadgeFG          s.Color
 }
 
 // ShellChrome returns the window shell and floating-card token set for p.
@@ -45,48 +45,48 @@ func (p Palette) ShellChrome() ShellChromeColors {
 		}
 	}
 	if p.Dark {
-		badgeFG := ui.Hex("#b9cdf5")
+		badgeFG := s.Hex("#b9cdf5")
 		if skinActive() {
 			badgeFG = p.Accent
 		}
 		return ShellChromeColors{
-			Ground:           ui.Hex("#222222"),
-			Card:             ui.Hex("#181818"),
+			Ground:           s.Hex("#222222"),
+			Card:             s.Hex("#181818"),
 			CardBorder:       p.Hairline,
-			PathBarBorder:    ui.RGBA(0xff, 0xff, 0xff, 0.09),
-			TabBorder:        ui.RGBA(0xff, 0xff, 0xff, 0.10),
+			PathBarBorder:    s.RGBA(0xff, 0xff, 0xff, 0.09),
+			TabBorder:        s.RGBA(0xff, 0xff, 0xff, 0.10),
 			Hover:            p.Hover,
-			FieldBG:          ui.Hex("#292929"),
-			FieldBorder:      ui.Hex("#3f3f3f"),
-			FieldBorderHover: ui.Hex("#545454"),
-			KbdBG:            ui.Hex("#303030"),
+			FieldBG:          s.Hex("#292929"),
+			FieldBorder:      s.Hex("#3f3f3f"),
+			FieldBorderHover: s.Hex("#545454"),
+			KbdBG:            s.Hex("#303030"),
 			BadgeFG:          badgeFG,
 		}
 	}
 	return ShellChromeColors{
-		Ground:           ui.Hex("#f1f1f1"),
-		Card:             ui.Hex("#ffffff"),
+		Ground:           s.Hex("#f1f1f1"),
+		Card:             s.Hex("#ffffff"),
 		CardBorder:       p.Hairline,
-		PathBarBorder:    ui.RGBA(0, 0, 0, 0.05),
-		TabBorder:        ui.RGBA(0, 0, 0, 0.06),
+		PathBarBorder:    s.RGBA(0, 0, 0, 0.05),
+		TabBorder:        s.RGBA(0, 0, 0, 0.06),
 		Hover:            p.Hover,
-		FieldBG:          ui.Hex("#ffffff"),
-		FieldBorder:      ui.Hex("#e1e4e9"),
-		FieldBorderHover: ui.Hex("#d0d0d0"),
-		KbdBG:            ui.Hex("#f3f4f6"),
-		BadgeFG:          ui.Hex("#2f4f8f"),
+		FieldBG:          s.Hex("#ffffff"),
+		FieldBorder:      s.Hex("#e1e4e9"),
+		FieldBorderHover: s.Hex("#d0d0d0"),
+		KbdBG:            s.Hex("#f3f4f6"),
+		BadgeFG:          s.Hex("#2f4f8f"),
 	}
 }
 
 // SidebarDropColors holds Ocean Paper tokens for the external-folder drag-over
 // cue layered over the sidebar while dragging folders from the OS file manager.
 type SidebarDropColors struct {
-	ScrimBG     ui.Color
-	SurfaceBG   ui.Color
-	Border      ui.Color
-	BadgeBG     ui.Color
-	BadgeBorder ui.Color
-	Text        ui.Color
+	ScrimBG     s.Color
+	SurfaceBG   s.Color
+	Border      s.Color
+	BadgeBG     s.Color
+	BadgeBorder s.Color
+	Text        s.Color
 }
 
 // SidebarDrop returns the sidebar external-drop overlay palette for p.
@@ -114,18 +114,18 @@ func (p Palette) SidebarDrop() SidebarDropColors {
 // StoreCardColors holds surface, icon badge, footer, and chip colours for App Store
 // tinted paper cards (Scheme A: recessed tile lifting to crisp paper on hover).
 type StoreCardColors struct {
-	BG                 ui.Color
-	Border             ui.Color
-	HoverBG            ui.Color
-	HoverBorder        ui.Color
-	IconBG             ui.Color
-	IconBorder         ui.Color
-	OfficialIconBG     ui.Color
-	OfficialIconBorder ui.Color
-	Divider            ui.Color
-	CategoryBG         ui.Color
-	ExtBG              ui.Color
-	ExtBorder          ui.Color
+	BG                 s.Color
+	Border             s.Color
+	HoverBG            s.Color
+	HoverBorder        s.Color
+	IconBG             s.Color
+	IconBorder         s.Color
+	OfficialIconBG     s.Color
+	OfficialIconBorder s.Color
+	Divider            s.Color
+	CategoryBG         s.Color
+	ExtBG              s.Color
+	ExtBorder          s.Color
 }
 
 // StoreCard returns the tinted App Store card token set for p.
@@ -147,38 +147,38 @@ func (p Palette) StoreCard() StoreCardColors {
 		}
 	}
 	if p.Dark {
-		officialBG, officialBorder := ui.Hex("#1e2a3f"), ui.Hex("#2f4569")
+		officialBG, officialBorder := s.Hex("#1e2a3f"), s.Hex("#2f4569")
 		if skinActive() {
 			officialBG, officialBorder = p.SelectionBG.Alpha(0.55).Over(p.Paper), p.SelectionBG
 		}
 		return StoreCardColors{
-			BG:                 ui.Hex("#1e1e1e"),
-			Border:             ui.Hex("#313131"),
-			HoverBG:            ui.Hex("#242424"),
-			HoverBorder:        ui.Hex("#484848"),
-			IconBG:             ui.Hex("#181818"),
-			IconBorder:         ui.Hex("#323232"),
+			BG:                 s.Hex("#1e1e1e"),
+			Border:             s.Hex("#313131"),
+			HoverBG:            s.Hex("#242424"),
+			HoverBorder:        s.Hex("#484848"),
+			IconBG:             s.Hex("#181818"),
+			IconBorder:         s.Hex("#323232"),
 			OfficialIconBG:     officialBG,
 			OfficialIconBorder: officialBorder,
-			Divider:            ui.Hex("#2e2e2e"),
-			CategoryBG:         ui.Hex("#2a2a2a"),
-			ExtBG:              ui.Hex("#272727"),
-			ExtBorder:          ui.Hex("#393939"),
+			Divider:            s.Hex("#2e2e2e"),
+			CategoryBG:         s.Hex("#2a2a2a"),
+			ExtBG:              s.Hex("#272727"),
+			ExtBorder:          s.Hex("#393939"),
 		}
 	}
 	return StoreCardColors{
-		BG:                 ui.Hex("#f8f8f7"),
-		Border:             ui.Hex("#e6e6e3"),
-		HoverBG:            ui.Hex("#ffffff"),
-		HoverBorder:        ui.Hex("#cfd3da"),
-		IconBG:             ui.Hex("#ffffff"),
-		IconBorder:         ui.Hex("#e4e5e2"),
-		OfficialIconBG:     ui.Hex("#eef3fc"),
-		OfficialIconBorder: ui.Hex("#d3e0f6"),
-		Divider:            ui.Hex("#eaeae7"),
-		CategoryBG:         ui.Hex("#ecece9"),
-		ExtBG:              ui.Hex("#ffffff"),
-		ExtBorder:          ui.Hex("#e2e4e8"),
+		BG:                 s.Hex("#f8f8f7"),
+		Border:             s.Hex("#e6e6e3"),
+		HoverBG:            s.Hex("#ffffff"),
+		HoverBorder:        s.Hex("#cfd3da"),
+		IconBG:             s.Hex("#ffffff"),
+		IconBorder:         s.Hex("#e4e5e2"),
+		OfficialIconBG:     s.Hex("#eef3fc"),
+		OfficialIconBorder: s.Hex("#d3e0f6"),
+		Divider:            s.Hex("#eaeae7"),
+		CategoryBG:         s.Hex("#ecece9"),
+		ExtBG:              s.Hex("#ffffff"),
+		ExtBorder:          s.Hex("#e2e4e8"),
 	}
 }
 
@@ -194,20 +194,20 @@ const (
 // StoreHeroColors holds the atmospheric backdrop gradient, ambient blooms,
 // border, and action button colours for one App Store featured showcase slide.
 type StoreHeroColors struct {
-	BGStart           ui.Color
-	BGMid             ui.Color
-	BGEnd             ui.Color
-	GlowPrimary       ui.Color
-	GlowSecondary     ui.Color
-	Border            ui.Color
-	HoverBorder       ui.Color
-	AccentBG          ui.Color
-	AccentHoverBG     ui.Color
-	AccentPressedBG   ui.Color
-	AccentFG          ui.Color
-	SurfaceBtnBG      ui.Color
-	SurfaceBtnHoverBG ui.Color
-	SurfaceBtnBorder  ui.Color
+	BGStart           s.Color
+	BGMid             s.Color
+	BGEnd             s.Color
+	GlowPrimary       s.Color
+	GlowSecondary     s.Color
+	Border            s.Color
+	HoverBorder       s.Color
+	AccentBG          s.Color
+	AccentHoverBG     s.Color
+	AccentPressedBG   s.Color
+	AccentFG          s.Color
+	SurfaceBtnBG      s.Color
+	SurfaceBtnHoverBG s.Color
+	SurfaceBtnBorder  s.Color
 }
 
 // StoreHero returns the themed atmospheric showcase palette for tone.
@@ -216,37 +216,37 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 	case StoreHeroToneAmber:
 		if p.Dark {
 			return StoreHeroColors{
-				BGStart:           ui.Hex("#162527"),
-				BGMid:             ui.Hex("#132022"),
-				BGEnd:             ui.Hex("#182a2c"),
-				GlowPrimary:       ui.RGBA(62, 208, 174, 0.18),
-				GlowSecondary:     ui.RGBA(64, 160, 210, 0.10),
-				Border:            ui.RGBA(86, 208, 182, 0.22),
-				HoverBorder:       ui.RGBA(86, 208, 182, 0.42),
-				AccentBG:          ui.Hex("#229e8c"),
-				AccentHoverBG:     ui.Hex("#2ab29e"),
-				AccentPressedBG:   ui.Hex("#1c8f7d"),
-				AccentFG:          ui.Hex("#111416"),
-				SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.08),
-				SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.14),
-				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
+				BGStart:           s.Hex("#162527"),
+				BGMid:             s.Hex("#132022"),
+				BGEnd:             s.Hex("#182a2c"),
+				GlowPrimary:       s.RGBA(62, 208, 174, 0.18),
+				GlowSecondary:     s.RGBA(64, 160, 210, 0.10),
+				Border:            s.RGBA(86, 208, 182, 0.22),
+				HoverBorder:       s.RGBA(86, 208, 182, 0.42),
+				AccentBG:          s.Hex("#229e8c"),
+				AccentHoverBG:     s.Hex("#2ab29e"),
+				AccentPressedBG:   s.Hex("#1c8f7d"),
+				AccentFG:          s.Hex("#111416"),
+				SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.08),
+				SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.14),
+				SurfaceBtnBorder:  s.RGBA(255, 255, 255, 0.14),
 			}
 		}
 		res := StoreHeroColors{
-			BGStart:           ui.Hex("#f7fdfb"),
-			BGMid:             ui.Hex("#ebf8f4"),
-			BGEnd:             ui.Hex("#ddf2ec"),
-			GlowPrimary:       ui.RGBA(42, 186, 156, 0.16),
-			GlowSecondary:     ui.RGBA(56, 158, 196, 0.10),
-			Border:            ui.RGBA(42, 158, 138, 0.26),
-			HoverBorder:       ui.RGBA(32, 142, 124, 0.46),
-			AccentBG:          ui.Hex("#197d70"),
-			AccentHoverBG:     ui.Hex("#147568"),
-			AccentPressedBG:   ui.Hex("#106358"),
-			AccentFG:          ui.Hex("#ffffff"),
-			SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.78),
-			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
-			SurfaceBtnBorder:  ui.RGBA(120, 184, 172, 0.36),
+			BGStart:           s.Hex("#f7fdfb"),
+			BGMid:             s.Hex("#ebf8f4"),
+			BGEnd:             s.Hex("#ddf2ec"),
+			GlowPrimary:       s.RGBA(42, 186, 156, 0.16),
+			GlowSecondary:     s.RGBA(56, 158, 196, 0.10),
+			Border:            s.RGBA(42, 158, 138, 0.26),
+			HoverBorder:       s.RGBA(32, 142, 124, 0.46),
+			AccentBG:          s.Hex("#197d70"),
+			AccentHoverBG:     s.Hex("#147568"),
+			AccentPressedBG:   s.Hex("#106358"),
+			AccentFG:          s.Hex("#ffffff"),
+			SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.78),
+			SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.96),
+			SurfaceBtnBorder:  s.RGBA(120, 184, 172, 0.36),
 		}
 		if p.SkinRepaintsShell() {
 			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
@@ -256,37 +256,37 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 	case StoreHeroToneViolet:
 		if p.Dark {
 			return StoreHeroColors{
-				BGStart:           ui.Hex("#1d2028"),
-				BGMid:             ui.Hex("#181b22"),
-				BGEnd:             ui.Hex("#20242e"),
-				GlowPrimary:       ui.RGBA(76, 210, 156, 0.15),
-				GlowSecondary:     ui.RGBA(240, 184, 92, 0.10),
-				Border:            ui.RGBA(132, 146, 174, 0.24),
-				HoverBorder:       ui.RGBA(132, 146, 174, 0.42),
-				AccentBG:          ui.Hex("#2da476"),
-				AccentHoverBG:     ui.Hex("#36b886"),
-				AccentPressedBG:   ui.Hex("#248e65"),
-				AccentFG:          ui.Hex("#111416"),
-				SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.08),
-				SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.14),
-				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
+				BGStart:           s.Hex("#1d2028"),
+				BGMid:             s.Hex("#181b22"),
+				BGEnd:             s.Hex("#20242e"),
+				GlowPrimary:       s.RGBA(76, 210, 156, 0.15),
+				GlowSecondary:     s.RGBA(240, 184, 92, 0.10),
+				Border:            s.RGBA(132, 146, 174, 0.24),
+				HoverBorder:       s.RGBA(132, 146, 174, 0.42),
+				AccentBG:          s.Hex("#2da476"),
+				AccentHoverBG:     s.Hex("#36b886"),
+				AccentPressedBG:   s.Hex("#248e65"),
+				AccentFG:          s.Hex("#111416"),
+				SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.08),
+				SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.14),
+				SurfaceBtnBorder:  s.RGBA(255, 255, 255, 0.14),
 			}
 		}
 		res := StoreHeroColors{
-			BGStart:           ui.Hex("#f9fafc"),
-			BGMid:             ui.Hex("#f1f4f8"),
-			BGEnd:             ui.Hex("#e7ecf3"),
-			GlowPrimary:       ui.RGBA(62, 192, 138, 0.14),
-			GlowSecondary:     ui.RGBA(238, 184, 88, 0.11),
-			Border:            ui.RGBA(136, 150, 174, 0.28),
-			HoverBorder:       ui.RGBA(108, 126, 154, 0.46),
-			AccentBG:          ui.Hex("#21865d"),
-			AccentHoverBG:     ui.Hex("#1c7d57"),
-			AccentPressedBG:   ui.Hex("#166b49"),
-			AccentFG:          ui.Hex("#ffffff"),
-			SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.80),
-			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
-			SurfaceBtnBorder:  ui.RGBA(158, 170, 192, 0.36),
+			BGStart:           s.Hex("#f9fafc"),
+			BGMid:             s.Hex("#f1f4f8"),
+			BGEnd:             s.Hex("#e7ecf3"),
+			GlowPrimary:       s.RGBA(62, 192, 138, 0.14),
+			GlowSecondary:     s.RGBA(238, 184, 88, 0.11),
+			Border:            s.RGBA(136, 150, 174, 0.28),
+			HoverBorder:       s.RGBA(108, 126, 154, 0.46),
+			AccentBG:          s.Hex("#21865d"),
+			AccentHoverBG:     s.Hex("#1c7d57"),
+			AccentPressedBG:   s.Hex("#166b49"),
+			AccentFG:          s.Hex("#ffffff"),
+			SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.80),
+			SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.96),
+			SurfaceBtnBorder:  s.RGBA(158, 170, 192, 0.36),
 		}
 		if p.SkinRepaintsShell() {
 			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
@@ -296,37 +296,37 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 	default: // StoreHeroToneOcean
 		if p.Dark {
 			return StoreHeroColors{
-				BGStart:           ui.Hex("#231f2c"),
-				BGMid:             ui.Hex("#1e1b26"),
-				BGEnd:             ui.Hex("#271f28"),
-				GlowPrimary:       ui.RGBA(240, 124, 104, 0.18),
-				GlowSecondary:     ui.RGBA(56, 198, 150, 0.11),
-				Border:            ui.RGBA(240, 148, 126, 0.22),
-				HoverBorder:       ui.RGBA(240, 148, 126, 0.42),
-				AccentBG:          ui.Hex("#e06558"),
-				AccentHoverBG:     ui.Hex("#eb7467"),
-				AccentPressedBG:   ui.Hex("#ce5c4f"),
-				AccentFG:          ui.Hex("#111416"),
-				SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.08),
-				SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.14),
-				SurfaceBtnBorder:  ui.RGBA(255, 255, 255, 0.14),
+				BGStart:           s.Hex("#231f2c"),
+				BGMid:             s.Hex("#1e1b26"),
+				BGEnd:             s.Hex("#271f28"),
+				GlowPrimary:       s.RGBA(240, 124, 104, 0.18),
+				GlowSecondary:     s.RGBA(56, 198, 150, 0.11),
+				Border:            s.RGBA(240, 148, 126, 0.22),
+				HoverBorder:       s.RGBA(240, 148, 126, 0.42),
+				AccentBG:          s.Hex("#e06558"),
+				AccentHoverBG:     s.Hex("#eb7467"),
+				AccentPressedBG:   s.Hex("#ce5c4f"),
+				AccentFG:          s.Hex("#111416"),
+				SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.08),
+				SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.14),
+				SurfaceBtnBorder:  s.RGBA(255, 255, 255, 0.14),
 			}
 		}
 		res := StoreHeroColors{
-			BGStart:           ui.Hex("#fffdf9"),
-			BGMid:             ui.Hex("#fdf5eb"),
-			BGEnd:             ui.Hex("#f7e8dc"),
-			GlowPrimary:       ui.RGBA(238, 126, 102, 0.16),
-			GlowSecondary:     ui.RGBA(42, 163, 119, 0.10),
-			Border:            ui.RGBA(217, 134, 108, 0.28),
-			HoverBorder:       ui.RGBA(217, 110, 88, 0.48),
-			AccentBG:          ui.Hex("#cb473d"),
-			AccentHoverBG:     ui.Hex("#c8453b"),
-			AccentPressedBG:   ui.Hex("#b23a31"),
-			AccentFG:          ui.Hex("#ffffff"),
-			SurfaceBtnBG:      ui.RGBA(255, 255, 255, 0.78),
-			SurfaceBtnHoverBG: ui.RGBA(255, 255, 255, 0.96),
-			SurfaceBtnBorder:  ui.RGBA(205, 162, 142, 0.36),
+			BGStart:           s.Hex("#fffdf9"),
+			BGMid:             s.Hex("#fdf5eb"),
+			BGEnd:             s.Hex("#f7e8dc"),
+			GlowPrimary:       s.RGBA(238, 126, 102, 0.16),
+			GlowSecondary:     s.RGBA(42, 163, 119, 0.10),
+			Border:            s.RGBA(217, 134, 108, 0.28),
+			HoverBorder:       s.RGBA(217, 110, 88, 0.48),
+			AccentBG:          s.Hex("#cb473d"),
+			AccentHoverBG:     s.Hex("#c8453b"),
+			AccentPressedBG:   s.Hex("#b23a31"),
+			AccentFG:          s.Hex("#ffffff"),
+			SurfaceBtnBG:      s.RGBA(255, 255, 255, 0.78),
+			SurfaceBtnHoverBG: s.RGBA(255, 255, 255, 0.96),
+			SurfaceBtnBorder:  s.RGBA(205, 162, 142, 0.36),
 		}
 		if p.SkinRepaintsShell() {
 			res.SurfaceBtnBG = p.Paper.Alpha(0.82)
@@ -338,12 +338,12 @@ func (p Palette) StoreHero(tone StoreHeroTone) StoreHeroColors {
 
 // DotPagerColors holds recessed-track tactile bead and companion header dot colours.
 type DotPagerColors struct {
-	TrackBG          ui.Color
-	TrackBorder      ui.Color
-	Idle             ui.Color
-	Hover            ui.Color
-	Core             ui.Color
-	CloseHoverBorder ui.Color
+	TrackBG          s.Color
+	TrackBorder      s.Color
+	Idle             s.Color
+	Hover            s.Color
+	Core             s.Color
+	CloseHoverBorder s.Color
 }
 
 // DotPager returns the DotPager colour set for p.
@@ -364,27 +364,27 @@ func (p Palette) DotPager() DotPagerColors {
 	}
 	if p.Dark {
 		return DotPagerColors{
-			TrackBG:          ui.Hex("#24272f"),
-			TrackBorder:      ui.Hex("#333844"),
-			Idle:             ui.Hex("#4d5565"),
-			Hover:            ui.Hex("#8d97ab"),
-			Core:             ui.Hex("#eef4ff"),
-			CloseHoverBorder: ui.Hex("#6e3232"),
+			TrackBG:          s.Hex("#24272f"),
+			TrackBorder:      s.Hex("#333844"),
+			Idle:             s.Hex("#4d5565"),
+			Hover:            s.Hex("#8d97ab"),
+			Core:             s.Hex("#eef4ff"),
+			CloseHoverBorder: s.Hex("#6e3232"),
 		}
 	}
 	return DotPagerColors{
-		TrackBG:          ui.Hex("#f1f3f7"),
-		TrackBorder:      ui.Hex("#e2e6ee"),
-		Idle:             ui.Hex("#bcc4d2"),
-		Hover:            ui.Hex("#7b869a"),
-		Core:             ui.Hex("#eef4ff"),
-		CloseHoverBorder: ui.Hex("#f3c7c7"),
+		TrackBG:          s.Hex("#f1f3f7"),
+		TrackBorder:      s.Hex("#e2e6ee"),
+		Idle:             s.Hex("#bcc4d2"),
+		Hover:            s.Hex("#7b869a"),
+		Core:             s.Hex("#eef4ff"),
+		CloseHoverBorder: s.Hex("#f3c7c7"),
 	}
 }
 
 // KeycapColors holds surface colours for Keycap chips.
 type KeycapColors struct {
-	BG ui.Color
+	BG s.Color
 }
 
 // Keycap returns the Keycap colour set for p.
@@ -397,15 +397,15 @@ func (p Palette) Keycap() KeycapColors {
 		return KeycapColors{BG: bg}
 	}
 	if p.Dark {
-		return KeycapColors{BG: ui.Hex("#292b2f")}
+		return KeycapColors{BG: s.Hex("#292b2f")}
 	}
-	return KeycapColors{BG: ui.Hex("#f4f4f2")}
+	return KeycapColors{BG: s.Hex("#f4f4f2")}
 }
 
 // ExportColors holds export preview stage and swatch chip colours.
 type ExportColors struct {
-	StageBG    ui.Color
-	ChipBorder ui.Color
+	StageBG    s.Color
+	ChipBorder s.Color
 }
 
 // Export returns the Export modal colour set for p.
@@ -418,21 +418,21 @@ func (p Palette) Export() ExportColors {
 	}
 	if p.Dark {
 		return ExportColors{
-			StageBG:    ui.Hex("#121316"),
-			ChipBorder: ui.Hex("#3a3a3a"),
+			StageBG:    s.Hex("#121316"),
+			ChipBorder: s.Hex("#3a3a3a"),
 		}
 	}
 	return ExportColors{
-		StageBG:    ui.Hex("#e8eaee"),
-		ChipBorder: ui.Hex("#d8d2c5"),
+		StageBG:    s.Hex("#e8eaee"),
+		ChipBorder: s.Hex("#d8d2c5"),
 	}
 }
 
 // AIColors holds AI panel informational banner colours.
 type AIColors struct {
-	InfoBannerBG     ui.Color
-	InfoBannerBorder ui.Color
-	InfoBannerFG     ui.Color
+	InfoBannerBG     s.Color
+	InfoBannerBorder s.Color
+	InfoBannerFG     s.Color
 }
 
 // AI returns the AI panel colour set for p.
@@ -446,9 +446,9 @@ func (p Palette) AI() AIColors {
 			}
 		}
 		return AIColors{
-			InfoBannerBG:     ui.Hex("#1f2b40"),
-			InfoBannerBorder: ui.Hex("#31456a"),
-			InfoBannerFG:     ui.Hex("#9dbcf5"),
+			InfoBannerBG:     s.Hex("#1f2b40"),
+			InfoBannerBorder: s.Hex("#31456a"),
+			InfoBannerFG:     s.Hex("#9dbcf5"),
 		}
 	}
 	if skinActive() {
@@ -459,28 +459,28 @@ func (p Palette) AI() AIColors {
 		}
 	}
 	return AIColors{
-		InfoBannerBG:     ui.Hex("#eef4ff"),
-		InfoBannerBorder: ui.Hex("#c9d8f3"),
-		InfoBannerFG:     ui.Hex("#345498"),
+		InfoBannerBG:     s.Hex("#eef4ff"),
+		InfoBannerBorder: s.Hex("#c9d8f3"),
+		InfoBannerFG:     s.Hex("#345498"),
 	}
 }
 
 // PerfCategoryColor returns the chart series colour for a disk-usage category ID.
-func (p Palette) PerfCategoryColor(id string) ui.Color {
+func (p Palette) PerfCategoryColor(id string) s.Color {
 	return p.PerfTileColors(id).Dot
 }
 
 // PerfTileColors defines the low-saturation pastel palette for one storage Bento tile
 // and its synchronized breakdown strip (matching D1-PastelMist).
 type PerfTileColors struct {
-	BG        ui.Color
-	HotBG     ui.Color
-	Border    ui.Color
-	HotBorder ui.Color
-	BarBG     ui.Color
-	Dot       ui.Color
-	TitleText ui.Color
-	SubText   ui.Color
+	BG        s.Color
+	HotBG     s.Color
+	Border    s.Color
+	HotBorder s.Color
+	BarBG     s.Color
+	Dot       s.Color
+	TitleText s.Color
+	SubText   s.Color
 }
 
 // PerfTileColors returns the category-specific low-saturation pastel colour set.
@@ -489,52 +489,52 @@ func (p Palette) PerfTileColors(id string) PerfTileColors {
 		switch id {
 		case "assets":
 			return PerfTileColors{
-				BG: ui.Hex("#1f3029"), HotBG: ui.Hex("#284036"),
-				Border: ui.Hex("#2d433a"), HotBorder: ui.Hex("#5da685"),
-				BarBG: ui.Hex("#23342d"), Dot: ui.Hex("#5da685"),
-				TitleText: ui.Hex("#dceee5"), SubText: ui.Hex("#99bba9"),
+				BG: s.Hex("#1f3029"), HotBG: s.Hex("#284036"),
+				Border: s.Hex("#2d433a"), HotBorder: s.Hex("#5da685"),
+				BarBG: s.Hex("#23342d"), Dot: s.Hex("#5da685"),
+				TitleText: s.Hex("#dceee5"), SubText: s.Hex("#99bba9"),
 			}
 		case "config":
 			return PerfTileColors{
-				BG: ui.Hex("#202a3c"), HotBG: ui.Hex("#293954"),
-				Border: ui.Hex("#2e3e5c"), HotBorder: ui.Hex("#779de8"),
-				BarBG: ui.Hex("#232f44"), Dot: ui.Hex("#779de8"),
-				TitleText: ui.Hex("#e0e9fa"), SubText: ui.Hex("#9bb0d4"),
+				BG: s.Hex("#202a3c"), HotBG: s.Hex("#293954"),
+				Border: s.Hex("#2e3e5c"), HotBorder: s.Hex("#779de8"),
+				BarBG: s.Hex("#232f44"), Dot: s.Hex("#779de8"),
+				TitleText: s.Hex("#e0e9fa"), SubText: s.Hex("#9bb0d4"),
 			}
 		case "notes":
 			return PerfTileColors{
-				BG: ui.Hex("#27263a"), HotBG: ui.Hex("#33314f"),
-				Border: ui.Hex("#3b3959"), HotBorder: ui.Hex("#8e87d4"),
-				BarBG: ui.Hex("#2b2a40"), Dot: ui.Hex("#8e87d4"),
-				TitleText: ui.Hex("#e5e3f8"), SubText: ui.Hex("#aba7cf"),
+				BG: s.Hex("#27263a"), HotBG: s.Hex("#33314f"),
+				Border: s.Hex("#3b3959"), HotBorder: s.Hex("#8e87d4"),
+				BarBG: s.Hex("#2b2a40"), Dot: s.Hex("#8e87d4"),
+				TitleText: s.Hex("#e5e3f8"), SubText: s.Hex("#aba7cf"),
 			}
 		case "history":
 			return PerfTileColors{
-				BG: ui.Hex("#2f2438"), HotBG: ui.Hex("#3f2f4d"),
-				Border: ui.Hex("#4a3757"), HotBorder: ui.Hex("#b585cf"),
-				BarBG: ui.Hex("#33273d"), Dot: ui.Hex("#b585cf"),
-				TitleText: ui.Hex("#efe0f6"), SubText: ui.Hex("#be9fcc"),
+				BG: s.Hex("#2f2438"), HotBG: s.Hex("#3f2f4d"),
+				Border: s.Hex("#4a3757"), HotBorder: s.Hex("#b585cf"),
+				BarBG: s.Hex("#33273d"), Dot: s.Hex("#b585cf"),
+				TitleText: s.Hex("#efe0f6"), SubText: s.Hex("#be9fcc"),
 			}
 		case "recovery":
 			return PerfTileColors{
-				BG: ui.Hex("#1f2f33"), HotBG: ui.Hex("#284046"),
-				Border: ui.Hex("#2f474d"), HotBorder: ui.Hex("#6db0bd"),
-				BarBG: ui.Hex("#223337"), Dot: ui.Hex("#6db0bd"),
-				TitleText: ui.Hex("#dcf0f4"), SubText: ui.Hex("#99bec4"),
+				BG: s.Hex("#1f2f33"), HotBG: s.Hex("#284046"),
+				Border: s.Hex("#2f474d"), HotBorder: s.Hex("#6db0bd"),
+				BarBG: s.Hex("#223337"), Dot: s.Hex("#6db0bd"),
+				TitleText: s.Hex("#dcf0f4"), SubText: s.Hex("#99bec4"),
 			}
 		case "logs":
 			return PerfTileColors{
-				BG: ui.Hex("#352424"), HotBG: ui.Hex("#472f2f"),
-				Border: ui.Hex("#543838"), HotBorder: ui.Hex("#d98480"),
-				BarBG: ui.Hex("#3b2727"), Dot: ui.Hex("#d98480"),
-				TitleText: ui.Hex("#f6e0df"), SubText: ui.Hex("#cca09e"),
+				BG: s.Hex("#352424"), HotBG: s.Hex("#472f2f"),
+				Border: s.Hex("#543838"), HotBorder: s.Hex("#d98480"),
+				BarBG: s.Hex("#3b2727"), Dot: s.Hex("#d98480"),
+				TitleText: s.Hex("#f6e0df"), SubText: s.Hex("#cca09e"),
 			}
 		case "ai_sessions":
 			return PerfTileColors{
-				BG: ui.Hex("#352b1f"), HotBG: ui.Hex("#463827"),
-				Border: ui.Hex("#52422d"), HotBorder: ui.Hex("#d9a45b"),
-				BarBG: ui.Hex("#392e21"), Dot: ui.Hex("#d9a45b"),
-				TitleText: ui.Hex("#f6e9d6"), SubText: ui.Hex("#ccb391"),
+				BG: s.Hex("#352b1f"), HotBG: s.Hex("#463827"),
+				Border: s.Hex("#52422d"), HotBorder: s.Hex("#d9a45b"),
+				BarBG: s.Hex("#392e21"), Dot: s.Hex("#d9a45b"),
+				TitleText: s.Hex("#f6e9d6"), SubText: s.Hex("#ccb391"),
 			}
 		default:
 			return PerfTileColors{
@@ -549,52 +549,52 @@ func (p Palette) PerfTileColors(id string) PerfTileColors {
 	switch id {
 	case "assets":
 		return PerfTileColors{
-			BG: ui.Hex("#edf5f1"), HotBG: ui.Hex("#dbede3"),
-			Border: ui.Hex("#cfe2d7"), HotBorder: ui.Hex("#5da685"),
-			BarBG: ui.Hex("#e2f1e9"), Dot: ui.Hex("#5da685"),
-			TitleText: ui.Hex("#1f332a"), SubText: ui.Hex("#436154"),
+			BG: s.Hex("#edf5f1"), HotBG: s.Hex("#dbede3"),
+			Border: s.Hex("#cfe2d7"), HotBorder: s.Hex("#5da685"),
+			BarBG: s.Hex("#e2f1e9"), Dot: s.Hex("#5da685"),
+			TitleText: s.Hex("#1f332a"), SubText: s.Hex("#436154"),
 		}
 	case "config":
 		return PerfTileColors{
-			BG: ui.Hex("#edf2fa"), HotBG: ui.Hex("#dae6f8"),
-			Border: ui.Hex("#cddcf2"), HotBorder: ui.Hex("#547dd0"),
-			BarBG: ui.Hex("#e3ecfa"), Dot: ui.Hex("#547dd0"),
-			TitleText: ui.Hex("#202d45"), SubText: ui.Hex("#45597d"),
+			BG: s.Hex("#edf2fa"), HotBG: s.Hex("#dae6f8"),
+			Border: s.Hex("#cddcf2"), HotBorder: s.Hex("#547dd0"),
+			BarBG: s.Hex("#e3ecfa"), Dot: s.Hex("#547dd0"),
+			TitleText: s.Hex("#202d45"), SubText: s.Hex("#45597d"),
 		}
 	case "notes":
 		return PerfTileColors{
-			BG: ui.Hex("#f1f0fa"), HotBG: ui.Hex("#e1def7"),
-			Border: ui.Hex("#d8d5f0"), HotBorder: ui.Hex("#7068ba"),
-			BarBG: ui.Hex("#e9e7f8"), Dot: ui.Hex("#7068ba"),
-			TitleText: ui.Hex("#2b2847"), SubText: ui.Hex("#54507a"),
+			BG: s.Hex("#f1f0fa"), HotBG: s.Hex("#e1def7"),
+			Border: s.Hex("#d8d5f0"), HotBorder: s.Hex("#7068ba"),
+			BarBG: s.Hex("#e9e7f8"), Dot: s.Hex("#7068ba"),
+			TitleText: s.Hex("#2b2847"), SubText: s.Hex("#54507a"),
 		}
 	case "history":
 		return PerfTileColors{
-			BG: ui.Hex("#f6eff9"), HotBG: ui.Hex("#eadbf3"),
-			Border: ui.Hex("#e0cce9"), HotBorder: ui.Hex("#9c6ab5"),
-			BarBG: ui.Hex("#efe4f5"), Dot: ui.Hex("#9c6ab5"),
-			TitleText: ui.Hex("#3a2444"), SubText: ui.Hex("#684b76"),
+			BG: s.Hex("#f6eff9"), HotBG: s.Hex("#eadbf3"),
+			Border: s.Hex("#e0cce9"), HotBorder: s.Hex("#9c6ab5"),
+			BarBG: s.Hex("#efe4f5"), Dot: s.Hex("#9c6ab5"),
+			TitleText: s.Hex("#3a2444"), SubText: s.Hex("#684b76"),
 		}
 	case "recovery":
 		return PerfTileColors{
-			BG: ui.Hex("#edf5f6"), HotBG: ui.Hex("#daecef"),
-			Border: ui.Hex("#cce1e5"), HotBorder: ui.Hex("#5596a3"),
-			BarBG: ui.Hex("#e2f0f2"), Dot: ui.Hex("#5596a3"),
-			TitleText: ui.Hex("#1f3539"), SubText: ui.Hex("#466368"),
+			BG: s.Hex("#edf5f6"), HotBG: s.Hex("#daecef"),
+			Border: s.Hex("#cce1e5"), HotBorder: s.Hex("#5596a3"),
+			BarBG: s.Hex("#e2f0f2"), Dot: s.Hex("#5596a3"),
+			TitleText: s.Hex("#1f3539"), SubText: s.Hex("#466368"),
 		}
 	case "logs":
 		return PerfTileColors{
-			BG: ui.Hex("#fbf0ef"), HotBG: ui.Hex("#f6dedc"),
-			Border: ui.Hex("#ecd0cd"), HotBorder: ui.Hex("#c8706c"),
-			BarBG: ui.Hex("#f7e5e3"), Dot: ui.Hex("#c8706c"),
-			TitleText: ui.Hex("#442424"), SubText: ui.Hex("#744949"),
+			BG: s.Hex("#fbf0ef"), HotBG: s.Hex("#f6dedc"),
+			Border: s.Hex("#ecd0cd"), HotBorder: s.Hex("#c8706c"),
+			BarBG: s.Hex("#f7e5e3"), Dot: s.Hex("#c8706c"),
+			TitleText: s.Hex("#442424"), SubText: s.Hex("#744949"),
 		}
 	case "ai_sessions":
 		return PerfTileColors{
-			BG: ui.Hex("#fbf4eb"), HotBG: ui.Hex("#f4e4cd"),
-			Border: ui.Hex("#ebd7ba"), HotBorder: ui.Hex("#c68e47"),
-			BarBG: ui.Hex("#f6ebd9"), Dot: ui.Hex("#c68e47"),
-			TitleText: ui.Hex("#42301b"), SubText: ui.Hex("#72593b"),
+			BG: s.Hex("#fbf4eb"), HotBG: s.Hex("#f4e4cd"),
+			Border: s.Hex("#ebd7ba"), HotBorder: s.Hex("#c68e47"),
+			BarBG: s.Hex("#f6ebd9"), Dot: s.Hex("#c68e47"),
+			TitleText: s.Hex("#42301b"), SubText: s.Hex("#72593b"),
 		}
 	default:
 		return PerfTileColors{

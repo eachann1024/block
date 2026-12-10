@@ -1,11 +1,14 @@
 package markdown
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// PaperStyle is the per-theme design vocabulary beyond colours: page substrate,
+	// ornaments, header/footer furniture and the treatment of every block kind.
+	// Each field's zero value is the plain look the legacy Ocean export uses, so a
+	// spec without a Style renders as before.
+)
 
-// PaperStyle is the per-theme design vocabulary beyond colours: page substrate,
-// ornaments, header/footer furniture and the treatment of every block kind.
-// Each field's zero value is the plain look the legacy Ocean export uses, so a
-// spec without a Style renders as before.
 type PaperStyle struct {
 	Substrate  []SubstrateLayer
 	Ornaments  []Ornament
@@ -29,7 +32,7 @@ type PaperStyle struct {
 	// Justify sets body paragraphs flush on both edges.
 	Justify bool
 	// TextGlow, when opaque, gives all text a soft phosphor glow.
-	TextGlow ui.Color
+	TextGlow style.Color
 }
 
 // SubstrateKind is a texture painted over the canvas colour.
@@ -47,7 +50,7 @@ const (
 
 type SubstrateLayer struct {
 	Kind                  SubstrateKind
-	Color, Color2, Color3 ui.Color
+	Color, Color2, Color3 style.Color
 	Gap, Size             float32
 	At                    ui.Point
 	Radius                float32
@@ -70,7 +73,7 @@ const (
 
 type Ornament struct {
 	Kind              OrnamentKind
-	Color, Color2     ui.Color
+	Color, Color2     style.Color
 	X, Y, W, H        float32
 	Angle             float32
 	Text, Text2       string // templates, see expandTemplate
@@ -103,12 +106,12 @@ type MetaStyle struct {
 	Track          float32 // em
 	Upper          bool
 	Italic         bool
-	Color          ui.Color
-	RightColor     ui.Color
+	Color          style.Color
+	RightColor     style.Color
 	Gap            float32 // space between meta and title
 	Moon           bool    // a crescent before Left
 	Rule           MetaRule
-	RuleColor      ui.Color
+	RuleColor      style.Color
 }
 
 // TitleMark describes how the document title is separated from the body.
@@ -134,20 +137,20 @@ type TitleStyle struct {
 	Center   bool
 	Prefix   string // e.g. "# "
 	TopRule  bool   // hairline above the title (Press)
-	TopTick  ui.Color
+	TopTick  style.Color
 	Moon     bool // crescent icon aligned before the title (Night)
 	MaxLines int  // shrink the title until it fits; 0 = no limit
 	MinSize  float32
 	// RuleWidth is the rule / wave length as a fraction of the measure (0 = full).
 	RuleWidth float32
 	RuleThick float32
-	RuleColor ui.Color // 0 = Accent
-	Gap       float32  // space between the title mark and the body; 0 = per-mark default
-	Glow      ui.Color
+	RuleColor style.Color // 0 = Accent
+	Gap       float32     // space between the title mark and the body; 0 = per-mark default
+	Glow      style.Color
 	// Accent styles the title's last word (Poster block, Neon glowing word).
 	Accent *TitleAccent
 	// Star, when opaque, is a hand-drawn star after the title's last line (Journal).
-	Star ui.Color
+	Star style.Color
 	// Facts is a ruled row under the title: date, word count, pictures or reading time (Brief).
 	Facts bool
 }
@@ -169,21 +172,21 @@ const (
 
 type NoTitleBarStyle struct {
 	Kind     NoTitleBarKind
-	Color    ui.Color
-	Color2   ui.Color
+	Color    style.Color
+	Color2   style.Color
 	Centered bool
 }
 
 // LeadStyle styles a short single-line paragraph immediately preceding a list.
 type LeadStyle struct {
-	Color  ui.Color
+	Color  style.Color
 	Family string
 	Weight int
 }
 
 type TitleAccent struct {
-	FG, BG ui.Color
-	Glow   ui.Color
+	FG, BG style.Color
+	Glow   style.Color
 }
 
 // HeadPrefix decorates H2 headings.
@@ -203,16 +206,16 @@ type HeadingStyle struct {
 	Prefix      HeadPrefix
 	Weight      int // 0 = 700
 	Track       float32
-	Color       ui.Color // 0 = Title
-	Accent      ui.Color // 0 = spec Accent
-	Accent2     ui.Color
-	TagFG       ui.Color
+	Color       style.Color // 0 = Title
+	Accent      style.Color // 0 = spec Accent
+	Accent2     style.Color
+	TagFG       style.Color
 	Underline   bool // hairline under H2
-	RuleColor   ui.Color
-	PrefixColor ui.Color
+	RuleColor   style.Color
+	PrefixColor style.Color
 	PrefixFont  string
 	TopGap      float32 // space above H2; 0 = 12
-	Glow        ui.Color
+	Glow        style.Color
 	// Wavy draws a hand-drawn wave under the H2 text, as long as the text.
 	Wavy         bool
 	PrefixFormat string // optional fmt format for HeadPrefixNumber (e.g. "SC.%02d")
@@ -220,32 +223,32 @@ type HeadingStyle struct {
 
 // HighlightStyle restyles the default (yellow) ==highlight== into the theme's marker.
 type HighlightStyle struct {
-	BG     ui.Color
-	FG     ui.Color
-	Rule   ui.Color // underline drawn under the highlight
+	BG     style.Color
+	FG     style.Color
+	Rule   style.Color // underline drawn under the highlight
 	RuleW  float32
 	Weight int
 }
 
 type InlineStyle struct {
-	BoldColor  ui.Color
+	BoldColor  style.Color
 	BoldWeight int
 	BoldFamily string
-	LinkColor  ui.Color // 0 = LinkFG()
-	LinkDeco   ui.Color // underline colour; 0 = link colour
+	LinkColor  style.Color // 0 = LinkFG()
+	LinkDeco   style.Color // underline colour; 0 = link colour
 	LinkThick  float32
 	LinkOffset float32
 	LinkWavy   bool
 	LinkDotted bool
 	LinkMono   bool
 	Highlight  *HighlightStyle
-	CodeBG     ui.Color // 0 = CodeBG
-	CodeFG     ui.Color
+	CodeBG     style.Color // 0 = CodeBG
+	CodeFG     style.Color
 	// CodeRadius rounds inline code; negative = square corners, 0 = 4.
 	CodeRadius float32
 	// StrikeColor / UnderColor recolour ~~strike~~ and <u>underline</u> decorations.
-	StrikeColor ui.Color
-	UnderColor  ui.Color
+	StrikeColor style.Color
+	UnderColor  style.Color
 	UnderThick  float32
 }
 
@@ -263,18 +266,18 @@ const (
 // SubHeadStyle is the treatment of H3 and below; zero keeps the H2 look at a smaller size.
 type SubHeadStyle struct {
 	Prefix      string // literal text set before the heading, e.g. "§ ", "▍", "> "
-	PrefixColor ui.Color
+	PrefixColor style.Color
 	PrefixFont  string
 	Family      string
-	Color       ui.Color
+	Color       style.Color
 	Size        float32 // 0 = HeadSizes[2]
 	Weight      int
 	Track       float32
 	Mark        SubMark
-	MarkColor   ui.Color
+	MarkColor   style.Color
 	TopGap      float32
 	// Dot, when opaque, is a small round dot before the text.
-	Dot ui.Color
+	Dot style.Color
 	// Outline prefixes the H2.H3 section number ("1.1") in PrefixColor.
 	Outline bool
 }
@@ -290,8 +293,8 @@ const (
 
 // CalloutTone overrides one callout kind's colours; zero fields fall back to CalloutColors.
 type CalloutTone struct {
-	BG, Border, Label, LabelBG, FG ui.Color
-	TopRule                        ui.Color
+	BG, Border, Label, LabelBG, FG style.Color
+	TopRule                        style.Color
 	TopRuleW                       float32
 	Dashed                         bool
 	Bold                           bool // body text set in the bold weight
@@ -311,10 +314,10 @@ type CalloutStyle struct {
 	Radius      float32
 	BorderW     float32 // 0 = 1 when a border colour is set
 	Dashed      bool
-	Bar         float32  // left accent bar width (0 = 4 for the default look, negative = none)
-	Rule        ui.Color // hairline under each untinted, unbordered callout (row lists)
-	Angle       float32  // alternating tilt (sticky notes)
-	Shadow      ui.Color
+	Bar         float32     // left accent bar width (0 = 4 for the default look, negative = none)
+	Rule        style.Color // hairline under each untinted, unbordered callout (row lists)
+	Angle       float32     // alternating tilt (sticky notes)
+	Shadow      style.Color
 	PadX, PadY  float32
 	Gap         float32 // space after each callout; 0 = 14
 	Tones       [5]CalloutTone
@@ -335,30 +338,30 @@ const (
 type ImageStyle struct {
 	Frame         ImageFrame
 	Pad           float32
-	BG            ui.Color
-	Border        ui.Color
+	BG            style.Color
+	Border        style.Color
 	BorderW       float32
 	Radius        float32 // 0 = theme Radius
 	InnerRadius   float32 // picture corner radius inside a mat
 	Offset        float32 // misregistered outline offset (Riso)
 	Corners       bool    // photo-album corner brackets (Kraft)
-	Shadow        ui.Color
+	Shadow        style.Color
 	Angle         float32
-	Tape          ui.Color // washi strip across the top edge
-	Caption       bool     // show alt text as a caption
-	CaptionPrefix string   // e.g. "图 · ", "FIG.01 " ("{n}" = two-digit ordinal, "{i}" = plain)
+	Tape          style.Color // washi strip across the top edge
+	Caption       bool        // show alt text as a caption
+	CaptionPrefix string      // e.g. "图 · ", "FIG.01 " ("{n}" = two-digit ordinal, "{i}" = plain)
 	CaptionFamily string
 	CaptionSize   float32 // 0 = 12
 	CaptionItalic bool
 	CaptionTrack  float32
-	CaptionColor  ui.Color // 0 = Secondary
+	CaptionColor  style.Color // 0 = Secondary
 	CaptionCenter bool
 	CaptionSide   float32 // reserved caption width; 0 places it below the picture
 	// CaptionAlways numbers pictures without alt text too, using the trimmed prefix.
 	CaptionAlways bool
 	// CaptionPrefixBold and CaptionPrefixColor style the prefix ("图 1") separately from the alt text.
 	CaptionPrefixBold  bool
-	CaptionPrefixColor ui.Color
+	CaptionPrefixColor style.Color
 }
 
 type QuoteKind uint8
@@ -383,8 +386,8 @@ type QuoteStyle struct {
 	Family  string  // 0 = body family
 	Weight  int
 	Track   float32
-	Accent  ui.Color // bar, brackets, big mark, outline; 0 = QuoteBar
-	Glow    ui.Color
+	Accent  style.Color // bar, brackets, big mark, outline; 0 = QuoteBar
+	Glow    style.Color
 	Indent  float32
 	PadX    float32
 	PadY    float32
@@ -410,8 +413,8 @@ type CodeStyle struct {
 	Leading float32 // 0 = 1.6
 	PadX    float32 // 0 = 18
 	PadY    float32 // 0 = 14
-	FG      ui.Color
-	Label   ui.Color // 0 = Secondary
+	FG      style.Color
+	Label   style.Color // 0 = Secondary
 	NoLabel bool
 }
 
@@ -436,20 +439,20 @@ type TableStyle struct {
 	ColSep      float32
 	ColSepLine  LineStyle
 	Bottom      float32
-	RuleColor   ui.Color // 0 = TableBorder
-	StrongColor ui.Color // top / header / bottom rules; 0 = RuleColor
-	HeaderBG    ui.Color // rules mode: 0 = none; grid: 0 = TableHeaderBG
-	HeaderFG    ui.Color
+	RuleColor   style.Color // 0 = TableBorder
+	StrongColor style.Color // top / header / bottom rules; 0 = RuleColor
+	HeaderBG    style.Color // rules mode: 0 = none; grid: 0 = TableHeaderBG
+	HeaderFG    style.Color
 	HeaderSize  float32
 	HeaderUpper bool
 	HeaderTrack float32
 	HeaderFont  string
 	HeaderWt    int
-	PadX, PadY  float32  // 0 = 10 / 7
-	Size        float32  // 0 = 14
-	Leading     float32  // 0 = 1.45
-	FirstColor  ui.Color // first column text colour
-	Secondary   ui.Color // colour for columns after the first
+	PadX, PadY  float32     // 0 = 10 / 7
+	Size        float32     // 0 = 14
+	Leading     float32     // 0 = 1.45
+	FirstColor  style.Color // first column text colour
+	Secondary   style.Color // colour for columns after the first
 }
 
 type BulletKind uint8
@@ -495,27 +498,27 @@ const (
 type ListStyle struct {
 	Bullet      BulletKind
 	BulletSize  float32
-	BulletColor ui.Color // 0 = Accent
+	BulletColor style.Color // 0 = Accent
 	// Bullet2 marks nested (indented) bullet items; Bullet2Glyph, when set, is drawn as text instead.
 	Bullet2      BulletKind
 	Bullet2Size  float32
-	Bullet2Color ui.Color // 0 = Secondary
+	Bullet2Color style.Color // 0 = Secondary
 	Bullet2Glyph string
 	Number       NumberKind
-	NumberColor  ui.Color // 0 = Title
+	NumberColor  style.Color // 0 = Title
 	NumberFont   string
 	NumberShape  NumberShape
-	NumberFill   ui.Color
-	NumberStroke ui.Color
+	NumberFill   style.Color
+	NumberStroke style.Color
 	NumberSize   float32 // ordinal text size; 0 = body size (badges: 12)
 	Gutter       float32 // 0 = 28
 	Gap          float32 // space after each item; 0 = 4
 	Todo         TodoKind
-	TodoBorder   ui.Color // 0 = Accent
-	TodoCheck    ui.Color // 0 = Accent
-	TodoFill     bool     // a checked box is filled with TodoCheck and the tick drawn in the canvas colour
-	TodoRadius   float32  // 0 = 3; ≥ 7 draws a circle
-	DoneFG       ui.Color // checked item text colour; 0 = Text
+	TodoBorder   style.Color // 0 = Accent
+	TodoCheck    style.Color // 0 = Accent
+	TodoFill     bool        // a checked box is filled with TodoCheck and the tick drawn in the canvas colour
+	TodoRadius   float32     // 0 = 3; ≥ 7 draws a circle
+	DoneFG       style.Color // checked item text colour; 0 = Text
 	DoneStrike   bool
 }
 
@@ -533,8 +536,8 @@ type DividerStyle struct {
 	Width    float32 // line width; 0 = 1
 	Text     string
 	Track    float32
-	Color    ui.Color // 0 = Divider
-	EndColor ui.Color
+	Color    style.Color // 0 = Divider
+	EndColor style.Color
 	EndWidth float32
 }
 
@@ -550,20 +553,20 @@ const (
 type FooterStyle struct {
 	Left, Center, Right string // templates; all empty = "cooool.top" / date
 	Rule                FooterRule
-	RuleColor           ui.Color // 0 = Divider
+	RuleColor           style.Color // 0 = Divider
 	Family              string
 	Size                float32 // 0 = 14
 	Track               float32 // em
 	Upper               bool
 	Italic              bool
-	Color               ui.Color // 0 = Secondary
-	RightColor          ui.Color
-	Swatches            []ui.Color // small ink chips after the left text
-	Gap                 float32    // space above the footer; 0 = 28
+	Color               style.Color // 0 = Secondary
+	RightColor          style.Color
+	Swatches            []style.Color // small ink chips after the left text
+	Gap                 float32       // space above the footer; 0 = 28
 }
 
 type SectionCards struct {
-	Fill, Border, Shadow ui.Color
+	Fill, Border, Shadow style.Color
 	Radius, PadX, PadY   float32
 	Gap                  float32
 }
@@ -582,8 +585,8 @@ func orI(v, def int) int {
 	return v
 }
 
-func orC(c, def ui.Color) ui.Color {
-	if c == (ui.Color{}) {
+func orC(c, def style.Color) style.Color {
+	if c == (style.Color{}) {
 		return def
 	}
 	return c

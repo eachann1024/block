@@ -7,6 +7,7 @@ import (
 
 	"block/internal/model"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -68,9 +69,9 @@ func paintKraftUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		dateText = strings.TrimSpace(sc.vars.r.Replace("{date}"))
 	}
 	if dateText != "" && inBand(card.Y, card.Y+52, from, to, 8) {
-		f := ui.Font{Family: fontMono, Size: 11, Weight: 600, LineHeight: 1.1}
-		lay := ui.ShapeRichTextWith([]ui.Span{{
-			Text: dateText, Font: fontMono, Size: 11, Weight: 600, LetterSpacing: 0.6,
+		f := exportFont{Family: fontMono, Size: 11, Weight: 600, LineHeight: 1.1}
+		lay := shapeRichTextWith([]ui.Span{{
+			Text: dateText, Style: style.Of(style.Font(fontMono), style.FontSize(11), style.FontWeight(600), style.LetterSpacing(0.6)),
 		}}, f, ui.TextShape{Width: 140})
 		tw, th := lay.Size()
 		tagX := sc.marginLeft
@@ -94,7 +95,7 @@ func paintKraftUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 		p.FillPath(tag, gold)
 		// 穿线孔
 		p.FillPath((&ui.Path{}).Circle(holeX, holeY, 2.8), rgbHex(0x1d1b18))
-		p.TextLayout(lay, tagX+18, tagY+(tagH-th)*0.5, rgbHex(0x1d1b18))
+		paintTextLayout(p, lay, tagX+18, tagY+(tagH-th)*0.5, rgbHex(0x1d1b18))
 	}
 }
 
@@ -111,7 +112,7 @@ func paintKraftBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		cy := b.textY + th*0.5
 		p.StrokePath((&ui.Path{}).Circle(cx, cy, 6), 1.6, gold)
 		p.FillPath((&ui.Path{}).Circle(cx, cy, 2), rgbHex(0xe4bf68))
-		p.TextLayout(b.layout, b.textX+20, b.textY, b.textColor)
+		paintTextLayout(p, b.layout, b.textX+20, b.textY, b.textColor)
 		return true
 
 	case model.BlockQuote:
@@ -127,7 +128,7 @@ func paintKraftBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		// 顶边居中一小条半透明和纸胶带
 		paintWashiStrip(p, r.X+r.W*0.5, r.Y, 64, 14, -2, rgbaHex(0xd6b05c, 0.32))
 		if b.layout != nil {
-			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
 		}
 		return true
 
@@ -152,7 +153,7 @@ func paintKraftBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		}
 		if b.angle != 0 {
 			f := b.frame
-			p.Transform(ui.Rotation(b.angle), f.X+f.W*0.5, f.Y+f.H*0.5, drawCorners)
+			p.Transform(ui.Rotation(b.angle).Around(f.X+f.W*0.5, f.Y+f.H*0.5), drawCorners)
 		} else {
 			drawCorners()
 		}
@@ -194,7 +195,7 @@ func paintKraftOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 
 	sealChar := kraftSealChar(sc)
-	p.Transform(ui.Rotation(-10), cx, cy, func() {
+	p.Transform(ui.Rotation(-10).Around(cx, cy), func() {
 		// 柔和投影
 		p.FillPath((&ui.Path{}).Circle(cx+2, cy+4, radius), rgbaHex(0x000000, 0.42))
 
@@ -208,12 +209,12 @@ func paintKraftOver(p *ui.Painter, sc *exportScene, from, to float32) {
 		p.StrokePath((&ui.Path{}).Circle(cx, cy, radius-8.5), 0.7, rgbaHex(0xf2d2a8, 0.35))
 
 		// 中间印字
-		f := ui.Font{Family: fontSerif, Size: 22, Weight: 700, LineHeight: 1.1}
-		lay := ui.ShapeRichTextWith([]ui.Span{{
-			Text: sealChar, Font: fontSerif, Size: 22, Weight: 700,
+		f := exportFont{Family: fontSerif, Size: 22, Weight: 700, LineHeight: 1.1}
+		lay := shapeRichTextWith([]ui.Span{{
+			Text: sealChar, Style: style.Of(style.Font(fontSerif), style.FontSize(22), style.FontWeight(700)),
 		}}, f, ui.TextShape{Width: radius * 2})
 		tw, lh := lay.Size()
-		p.TextLayout(lay, cx-tw*0.5, cy-lh*0.5, rgbHex(0xf6e6c8))
+		paintTextLayout(p, lay, cx-tw*0.5, cy-lh*0.5, rgbHex(0xf6e6c8))
 	})
 }
 

@@ -3,6 +3,7 @@ package ui
 import (
 	"block/internal/icons"
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -10,14 +11,14 @@ import (
 // block hugs its content (capped at width) and sits in the middle of the pane,
 // its items left-aligned inside it; the free space splits 35:65 above/below,
 // lifting the block above true centre.
-func EmptyStage(c *ui.Context, bg ui.Color, width float32, content func()) ui.Element {
-	return emptyStage(c, bg, width, false, content)
+func EmptyStage(bg s.Color, width float32, content func()) ui.Element {
+	return emptyStage(bg, width, false, content)
 }
 
 // EmptyPageStage is EmptyStage with a content column that always spans width
 // (shrinking on narrow panes), for empty states laid out like a page.
-func EmptyPageStage(c *ui.Context, bg ui.Color, width float32, content func()) ui.Element {
-	return emptyStage(c, bg, width, true, content)
+func EmptyPageStage(bg s.Color, width float32, content func()) ui.Element {
+	return emptyStage(bg, width, true, content)
 }
 
 // emptyStageGutterMax matches the editor's side gutter (54px handle + 14px
@@ -37,70 +38,71 @@ func emptyStageGutter(paneW float32) float32 {
 	return min(max(paneW*0.1, theme.Space24), hi)
 }
 
-func emptyStage(c *ui.Context, bg ui.Color, width float32, fill bool, content func()) ui.Element {
-	stage := ui.Column(c).Fill().AlignItems(ui.Center).Background(bg)
+func emptyStage(bg s.Color, width float32, fill bool, content func()) ui.Element {
+	stage := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Background(bg))
 	glassMode := theme.GlassShellEnabled()
 	if !glassMode {
-		stage.Padding(0, emptyStageGutter(stage.Bounds().W))
+		stage.Style(s.Padding(0, emptyStageGutter(stage.Bounds().W)))
 	}
 	stage.Children(func() {
-		ui.Box(c).FillWidth().Grow(theme.EmptyLiftTop).Shrink(1)
+		ui.Box().Style(s.Width(s.Fill), s.Grow(theme.EmptyLiftTop), s.Shrink(1))
 		if glassMode {
-			ui.Row(c).FillWidth().Justify(ui.Center).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Justify(s.Center)).Children(func() {
 				gutter := func() {
-					ui.Box(c).WidthPercent(10).MinWidth(theme.Space24).MaxWidth(emptyStageGutter(0)).Shrink(0)
+					ui.Box().Style(s.Width(s.Percent(10)), s.MinWidth(theme.Space24), s.MaxWidth(emptyStageGutter(0)), s.NoShrink(true))
 				}
 				gutter()
-				col := ui.Column(c).MaxWidth(width).MinWidth(0).Shrink(1).AlignItems(ui.Start)
+				col := ui.Column().Style(s.MaxWidth(width), s.MinWidth(0), s.Shrink(1), s.Align(s.Start))
 				if fill {
-					col.Grow(1).MinWidth(0)
+					col.Style(s.Grow(1), s.MinWidth(0))
 				}
 				col.Children(content)
 				gutter()
 			})
 		} else {
-			col := ui.Column(c).MaxWidth(width).MinWidth(0).Shrink(0).AlignItems(ui.Start)
+			col := ui.Column().Style(s.MaxWidth(width), s.MinWidth(0), s.NoShrink(true), s.Align(s.Start))
 			if fill {
-				col.FillWidth()
+				col.Style(s.Width(s.Fill))
 			}
 			col.Children(content)
 		}
-		ui.Box(c).FillWidth().Grow(theme.EmptyLiftBottom).Shrink(1)
+		ui.Box().Style(s.Width(s.Fill), s.Grow(theme.EmptyLiftBottom), s.Shrink(1))
 	})
 	return stage
 }
 
 // EmptyHeading is the 18px empty-state title placed under the illustration.
-func EmptyHeading(c *ui.Context, text string) ui.Element {
+func EmptyHeading(text string) ui.Element {
 	pal := theme.Ocean()
-	return ui.Text(c, text).FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-		FontWeight(theme.WeightTitle).TextColor(pal.Text).Margin(theme.Space20, 0, 0, 0)
+	// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Text(text).Style(s.FontSize(theme.FontHeading), s.FixedLineHeight(theme.LineHeading), s.FontWeight(s.Weight(
+		theme.WeightTitle)), s.TextColor(pal.Text), s.Margin(theme.Space20, 0, 0, 0))
 }
 
 // EmptyLead is the optional secondary line under an empty-state heading.
-func EmptyLead(c *ui.Context, text string) ui.Element {
+func EmptyLead(text string) ui.Element {
 	pal := theme.Ocean()
-	return ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-		TextColor(pal.TextSecondary).Margin(theme.Space6, 0, 0, 0)
+	// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Text(text).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary), s.Margin(theme.Space6, 0, 0, 0))
 }
 
 // EmptyActions lays out the action rows of an empty state; the rows' icons
 // line up with the heading above.
-func EmptyActions(c *ui.Context, rows func()) ui.Element {
-	return ui.Column(c).MaxWidth(theme.EmptyActionWidth).Gap(theme.Space2).
-		Margin(theme.Space16, 0, 0, -theme.Space10).Children(rows)
+func EmptyActions(rows func()) ui.Element {
+	return ui.Column().Style(s.MaxWidth(theme.EmptyActionWidth), s.Gap(theme.Space2), s.Margin(theme.Space16, 0, 0, -theme.Space10)).Children(rows)
 }
 
 // EmptyActionSeparator is a hairline between groups of empty-state actions.
-func EmptyActionSeparator(c *ui.Context) ui.Element {
+func EmptyActionSeparator() ui.Element {
 	pal := theme.Ocean()
-	return ui.Box(c).FillWidth().Height(1).Shrink(0).Margin(theme.Space8, theme.Space10).Background(pal.Hairline)
+	// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	return ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Margin(theme.Space8, theme.Space10), s.Background(pal.Hairline))
 }
 
 // EmptyActionRow renders one 36px action row: lead (an icon or badge), the
 // label, and a right-aligned shortcut keycap when shortcut is non-empty.
-func EmptyActionRow(c *ui.Context, id, label string, lead func(), shortcut string) ui.Element {
-	return emptyActionRow(c, id, label, func(_ bool) {
+func EmptyActionRow(id, label string, lead func(), shortcut string) ui.Element {
+	return emptyActionRow(id, label, func(_ bool) {
 		if lead != nil {
 			lead()
 		}
@@ -108,44 +110,46 @@ func EmptyActionRow(c *ui.Context, id, label string, lead func(), shortcut strin
 }
 
 // EmptyActionGlyphRow renders an EmptyActionRow whose leading Duo icon animates on row hover or press.
-func EmptyActionGlyphRow(c *ui.Context, id, label string, glyph icons.Icon, shortcut string) ui.Element {
-	return emptyActionRow(c, id, label, func(active bool) {
+func EmptyActionGlyphRow(id, label string, glyph icons.Icon, shortcut string) ui.Element {
+	return emptyActionRow(id, label, func(active bool) {
 		pal := theme.Ocean()
-		icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(pal.Accent), active)
+		icons.DrawAnimated(glyph, theme.IconAction, pal.DuoIconColors(pal.Accent), active)
 	}, shortcut)
 }
 
-func emptyActionRow(c *ui.Context, id, label string, lead func(active bool), shortcut string) ui.Element {
+func emptyActionRow(id, label string, lead func(active bool), shortcut string) ui.Element {
+	c := ui.Current()
 	pal := theme.Ocean()
+	row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(theme.HeightLarge), s.Padding(0, theme.Space10, 0, theme.Space10), s.Gap(theme.Space10), s.Align(s.Center), s.Justify(s.Start), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer)).Label(label)
 	if id != "" {
-		c.Key(id)
-	}
-	row := ui.ButtonBase(c).FillWidth().Height(theme.HeightLarge).PaddingX(theme.Space10).Gap(theme.Space10).
-		AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).Label(label)
-	hovered := row.Hovered()
-	pressed := row.Pressed()
-	bg := ui.Transparent
-	switch {
-	case pressed:
-		bg = pal.Selected
-	case hovered:
-		bg = pal.Hover
+		row.Key(id)
 	}
 	if theme.GlassShellEnabled() {
-		bg = glassGhostBackground(pal.Glass(false), hovered, pressed, false)
-		applyGlassControlColors(row.Radius(theme.RadiusListG), pal, c.Preferences(), bg, ui.Transparent)
+		g := pal.Glass(false)
+		prefs := c.Preferences()
+		bg := glassGhostBackground(g, false, false, false)
+		hoverBG := glassGhostBackground(g, true, false, false)
+		pressBG := glassGhostBackground(g, false, true, false)
+		row.Style(
+			s.Radius(theme.RadiusListG),
+			glassControlColorAttrs(pal, prefs, bg, s.Transparent),
+			s.Hover(glassControlColorAttrs(pal, prefs, hoverBG, s.Transparent)),
+			s.Pressed(glassControlColorAttrs(pal, prefs, pressBG, s.Transparent)),
+		)
 		glassControlFocus(row, pal, bg)
 	} else {
-		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+		row.Style(
+			s.Hover(s.Background(pal.Hover)),
+			s.Pressed(s.Background(pal.Selected)),
+		)
 	}
 	row.Children(func() {
 		if lead != nil {
-			lead(hovered || pressed)
+			lead(false)
 		}
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightControl).
-			TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 		if shortcut != "" {
-			ShortcutKeycap(c, shortcut)
+			ShortcutKeycap(shortcut)
 		}
 	})
 	if id != "" {
@@ -155,46 +159,52 @@ func emptyActionRow(c *ui.Context, id, label string, lead func(active bool), sho
 }
 
 // EmptyActionIcon draws the accent-coloured leading glyph of an action row.
-func EmptyActionIcon(c *ui.Context, glyph icons.Icon) ui.Element {
+func EmptyActionIcon(glyph icons.Icon) ui.Element {
 	pal := theme.Ocean()
-	return icons.Draw(c, glyph, theme.IconAction, pal.DuoIconColors(pal.Accent))
+	return icons.Draw(glyph, theme.IconAction, pal.DuoIconColors(pal.Accent))
 }
 
 // EmptyHint renders a keycap followed by what it does ("/ 插入块").
-func EmptyHint(c *ui.Context, keycap func(), label string) ui.Element {
+func EmptyHint(keycap func(), label string) ui.Element {
 	pal := theme.Ocean()
-	return ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+	return ui.Row().Style(s.Gap(theme.Space6), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 		keycap()
-		ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).SingleLine()
+		ui.Text(label).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true))
 	})
 }
 
-// GhostRow is a bordered placeholder row for empty lists (the sidebar tree):
-// it stands where the first item would be and runs its action on click.
-func GhostRow(c *ui.Context, id, label string, glyph icons.Icon) ui.Element {
+// GhostRow is a bordered placeholder row for empty lists.
+func GhostRow(id, label string, glyph icons.Icon) ui.Element {
+	c := ui.Current()
 	pal := theme.Ocean()
+	row := ui.ButtonBase().Style(s.Width(s.Fill), s.Height(theme.HeightControl), s.Padding(0, theme.Space10, 0, theme.Space10), s.Gap(theme.Space8), s.Align(s.Center), s.Justify(s.Start), s.Radius(theme.RadiusSM), s.Cursor(s.CursorPointer)).Label(label)
 	if id != "" {
-		c.Key(id)
+		row.Key(id)
 	}
-	row := ui.ButtonBase(c).FillWidth().Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
-		AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
-	hovered := row.Hovered() || row.Pressed()
-	fg, bg := pal.TextSecondary, pal.Hover
-	if hovered {
-		fg, bg = pal.Text, pal.Selected
-	}
+	fg := pal.TextSecondary
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
-		bg = glassControlBackground(g, row.Hovered(), row.Pressed(), false)
-		applyGlassControlColors(row.Radius(theme.RadiusListG), pal, c.Preferences(), bg, g.ControlBorder)
+		prefs := c.Preferences()
+		bg := glassControlBackground(g, false, false, false)
+		hoverBG := glassControlBackground(g, true, false, false)
+		pressBG := glassControlBackground(g, false, true, false)
+		row.Style(
+			s.Radius(theme.RadiusListG),
+			glassControlColorAttrs(pal, prefs, bg, g.ControlBorder),
+			s.Hover(glassControlColorAttrs(pal, prefs, hoverBG, g.ControlBorder)),
+			s.Pressed(glassControlColorAttrs(pal, prefs, pressBG, g.ControlBorder)),
+		)
 		glassControlFocus(row, pal, bg)
 	} else {
-		AnimateSurfaceColors(row, bg, ui.Transparent, false)
+		row.Style(
+			s.Background(pal.Hover),
+			s.Hover(s.Background(pal.Selected)),
+			s.Pressed(s.Background(pal.Selected)),
+		)
 	}
 	row.Children(func() {
-		icons.DrawAnimated(c, glyph, theme.IconAction, pal.DuoIconColors(fg), hovered)
-		ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(fg).
-			Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		icons.DrawAnimated(glyph, theme.IconAction, pal.DuoIconColors(fg), false)
+		ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(fg), s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 	})
 	if id != "" {
 		Probe(row, id)

@@ -5,12 +5,14 @@ import (
 	"math"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"block/internal/icons"
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,7 +82,7 @@ func actionFeedbackFromView(vs plugins.PluginViewState) ActionFeedback {
 // RenderPage renders a complete validated declarative plugin UIPage (header + cards)
 // using Block's native Ocean Paper components.
 func RenderPage(
-	c *ui.Context,
+
 	pluginID string,
 	page *plugins.UIPage,
 	values map[string]any,
@@ -95,7 +97,7 @@ func RenderPage(
 		values = page.ExtractDefaultValues()
 	}
 
-	root := ui.Column(c.Key("plugin-page-" + pluginID)).FillWidth().MinWidth(0).Gap(theme.SettingsSectionGap)
+	root := ui.Column().Key("plugin-page-"+pluginID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.SettingsSectionGap))
 	bui.Probe(root, "plugin-page-"+pluginID)
 
 	var wrappedChange func(string, any, bool)
@@ -106,42 +108,44 @@ func RenderPage(
 	}
 
 	root.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-			ui.Row(c).Gap(theme.Space10).AlignItems(ui.Center).MinWidth(0).Grow(1).Children(func() {
-				ui.Text(c, page.Title).
-					FontSize(theme.FontSettingsTitle).
-					FixedLineHeight(theme.LineSettingsTitle).
-					FontWeight(theme.WeightTitle).
-					TextColor(pal.Text).
-					SingleLine().
-					Ellipsis("…")
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+			ui.Row().Style(mygostyle.Gap(theme.Space10), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Grow(1)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(page.Title).
+					Style(mygostyle.FontSize(theme.FontSettingsTitle), mygostyle.FixedLineHeight(theme.LineSettingsTitle), mygostyle.FontWeight(mygostyle.Weight(
+
+						theme.WeightTitle)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if page.Status != "" {
-					ui.Row(c).Grow(1).Basis(0).MinWidth(0).AlignItems(ui.Center).Children(func() {
-						renderStatusText(c, page.Status)
+					ui.Row().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center)).Children(func() {
+						renderStatusText(page.Status)
 					})
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if len(page.HeaderActions) > 0 {
-				ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Row().Style(mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
 					for _, btn := range page.HeaderActions {
 						b := btn
-						leading, leadingCustom := resolveButtonIcon(c, b.Icon)
-						el := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+						leading, leadingCustom := resolveButtonIcon(b.Icon)
+						el := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 							ID:            "plugin-act-" + pluginID + "-" + b.ID,
 							Label:         b.Label,
 							Leading:       leading,
 							LeadingCustom: leadingCustom,
 							Style:         mapButtonStyle(b.Variant),
 						})
-						if el.Clicked() && onAction != nil {
-							onAction(b.ID, cloneValues(values))
-						}
+						el.OnClick(func() {
+							if onAction != nil {
+								onAction(b.ID, cloneValues(values))
+							}
+						})
 					}
 				})
 			}
 		})
 
-		renderPageCards(c, pluginID, page, values, ActionFeedback{}, nil, wrappedChange, onAction)
+		renderPageCards(pluginID, page, values, ActionFeedback{}, nil, wrappedChange, onAction)
 	})
 }
 
@@ -175,11 +179,11 @@ func isCardActionID(page *plugins.UIPage, actionID string) bool {
 	return false
 }
 
-func renderStatusText(c *ui.Context, text string) {
-	renderStatusTextWithTone(c, text, "")
+func renderStatusText(text string) {
+	renderStatusTextWithTone(text, "")
 }
 
-func renderStatusTextWithTone(c *ui.Context, text, tone string) {
+func renderStatusTextWithTone(text, tone string) {
 	pal := theme.Ocean()
 	textCol := pal.TextSecondary
 	dotCol, showDot := logToneDotColor(pal, tone)
@@ -189,20 +193,17 @@ func renderStatusTextWithTone(c *ui.Context, text, tone string) {
 	case "warning", "warn":
 		textCol = pal.Warning
 	}
-	wrap := ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(1)
-	bui.WrappedTooltip(c, wrap, text)
+	wrap := ui.Row().Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1))
+	bui.WrappedTooltip(wrap, text)
 	wrap.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if showDot {
-			ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+			// TODO(mygo 1.0): .Background(dotCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(mygostyle.Width(theme.Space6), mygostyle.Height(theme.Space6), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotCol), mygostyle.NoShrink(true))
 		}
-		ui.Text(c, text).
-			FontSize(theme.FontSmall).
-			FixedLineHeight(theme.LineSmall).
-			TextColor(textCol).
-			MinWidth(0).
-			Shrink(1).
-			SingleLine().
-			Ellipsis("…")
+		// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(text).
+			Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(textCol), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 	})
 }
 
@@ -220,7 +221,7 @@ func pluginItemKey(pluginID, cardID string, idx int, item plugins.UIItem) string
 }
 
 func renderPageCards(
-	c *ui.Context,
+
 	pluginID string,
 	page *plugins.UIPage,
 	values map[string]any,
@@ -229,11 +230,11 @@ func renderPageCards(
 	onChange func(controlID string, nextValue any, immediate bool),
 	onAction func(actionID string, currentValues map[string]any),
 ) {
-	renderPageCardsWithScope(c, pluginID, theme.SettingsSectionGap, page, values, fb, bindings, onChange, onAction)
+	renderPageCardsWithScope(pluginID, theme.SettingsSectionGap, page, values, fb, bindings, onChange, onAction)
 }
 
 func renderPageCardsWithScope(
-	c *ui.Context,
+
 	pluginID string,
 	cardGap float32,
 	page *plugins.UIPage,
@@ -254,15 +255,7 @@ func renderPageCardsWithScope(
 		cardGap = theme.SettingsSectionGap
 	}
 
-	cards := ui.Column(c.Key("plugin-cards-" + pluginID)).FillWidth().MinWidth(0).Gap(cardGap)
-	var focusedInput string
-	var reportFocus func(string)
-	if bindings != nil && bindings.SetInputFocus != nil {
-		reportFocus = bindings.SetInputFocus
-		bound := *bindings
-		bound.SetInputFocus = func(controlID string) { focusedInput = controlID }
-		bindings = &bound
-	}
+	cards := ui.Column().Key("plugin-cards-"+pluginID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(cardGap))
 	cards.Children(func() {
 		for _, card := range page.Cards {
 			cd := card
@@ -275,7 +268,6 @@ func renderPageCardsWithScope(
 			if len(visibleItems) == 0 {
 				continue
 			}
-			c.Key("plugin-card-" + pluginID + "-" + cd.ID)
 			expanded := true
 			if cd.Collapsible {
 				if bindings != nil && bindings.IsCardExpanded != nil {
@@ -300,31 +292,26 @@ func renderPageCardsWithScope(
 			if hasBadge || hasMeta || cd.Collapsible || mergedChecklist {
 				trailing = func() {
 					if hasBadge {
-						badge := ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-							AlignItems(ui.Center).Shrink(0)
+						badge := ui.Row().Style(mygostyle.Height(theme.HeightMicro), mygostyle.Padding(0, theme.Space8, 0, theme.Space8), mygostyle.Radius(theme.RadiusPill), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true))
 						if theme.GlassShellEnabled() {
-							bui.ChipSurface(badge, false).PaddingX(theme.Space8)
+							bui.ChipSurface(badge, false).Style(mygostyle.Padding(0, theme.Space8))
 						} else {
-							badge.Background(pal.Selected)
+							badge.Style(mygostyle.Background(pal.Selected))
 						}
 						badge.Children(func() {
-							ui.Text(c, cd.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+							ui.Text(cd.Badge).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.FontWeight(mygostyle.Weight(
+								theme.WeightControl)), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 						})
 					}
 					if hasMeta {
-						ui.Text(c, cd.Meta).
-							FontSize(theme.FontSmall).
-							FixedLineHeight(theme.LineSmall).
-							TextColor(pal.TextSecondary).
-							Shrink(0).
-							SingleLine()
+						ui.Text(cd.Meta).
+							Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 					if mergedChecklist {
 						if addFolderList {
-							renderChecklistAddFolderAction(c, pluginID, visibleItems[0], bindings, fb.BusyAction != "")
+							renderChecklistAddFolderAction(pluginID, visibleItems[0], bindings, fb.BusyAction != "")
 						} else {
-							renderChecklistSelectAllAction(c, pluginID, visibleItems[0], values, fb.BusyAction != "", onChange)
+							renderChecklistSelectAllAction(pluginID, visibleItems[0], values, fb.BusyAction != "", onChange)
 						}
 					}
 					if cd.Collapsible {
@@ -334,67 +321,61 @@ func renderPageCardsWithScope(
 							toggleLabel = theme.Tr("收起配置", "Collapse")
 							toggleIcon = icons.ChevronUp
 						}
-						toggleBtn := bui.IconButton(c, toggleIcon, bui.IconButtonOptions{
+						toggleBtn := bui.IconButton(toggleIcon, bui.IconButtonOptions{
 							ID:       "plugin-card-toggle-" + pluginID + "-" + cd.ID,
 							Label:    toggleLabel,
 							Tooltip:  toggleLabel,
 							Variant:  bui.IconChrome,
 							IconSize: theme.IconInline,
 						})
-						if toggleBtn.Clicked() && bindings != nil && bindings.ToggleCardExpanded != nil {
-							bindings.ToggleCardExpanded(cd.ID, cd.DefaultCollapsed)
-						}
+						toggleBtn.OnClick(func() {
+							if bindings != nil && bindings.ToggleCardExpanded != nil {
+								bindings.ToggleCardExpanded(cd.ID, cd.DefaultCollapsed)
+								bui.Invalidate()
+							}
+						})
 					}
 				}
 			}
 			inGlassCard := !fb.SidebarLayout && theme.GlassShellEnabled()
 			renderItems := func() {
 				if expanded {
-					ui.Column(c.Key("plugin-card-body-" + pluginID + "-" + cd.ID)).FillWidth().MinWidth(0).
-						Transition(bui.CascadeRowTransition(0)).Children(func() {
+					ui.Column().Key("plugin-card-body-"+pluginID+"-"+cd.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), bui.CascadeRowTransition(0)).Children(func() {
 						for idx, item := range visibleItems {
 							it := item
 							i := idx
-							ui.Column(c.Key(pluginItemKey(pluginID, cd.ID, i, it))).FillWidth().MinWidth(0).
-								Transition(bui.CascadeRowTransition(i)).Children(func() {
+							ui.Column().Key(pluginItemKey(pluginID, cd.ID, i, it)).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), bui.CascadeRowTransition(i)).Children(func() {
 								if mergedChecklist {
-									renderChecklistItem(c, pluginID, it, values, fb.BusyAction, true, inGlassCard, bindings, onChange)
+									renderChecklistItem(pluginID, it, values, fb.BusyAction, true, inGlassCard, bindings, onChange)
 									return
 								}
-								renderSectionItem(c, pluginID, it, i, len(visibleItems), values, fb, bindings, onChange, onAction)
+								renderSectionItem(pluginID, it, i, len(visibleItems), values, fb, bindings, onChange, onAction)
 							})
 						}
 					})
 				}
 			}
-			if !fb.SidebarLayout && hasHeader && theme.GlassShellEnabled() {
-				ui.Column(c).FillWidth().MinWidth(0).Children(func() {
-					bui.SettingsSectionTitle(c, cd.Title, trailing)
+			cardWrap := ui.Column().Key("plugin-card-"+pluginID+"-"+cd.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
+			cardWrap.Children(func() {
+				if !fb.SidebarLayout && hasHeader && theme.GlassShellEnabled() {
+					bui.SettingsSectionTitle(cd.Title, trailing)
 					if expanded {
-						bui.SettingsSection(c, renderItems)
+						bui.SettingsSection(renderItems)
 					}
-				})
-			} else {
-				bui.SettingsSection(c, func() {
-					if hasHeader {
-						bui.SettingsSectionTitle(c, cd.Title, trailing)
-					}
-					renderItems()
-				})
-			}
+				} else {
+					bui.SettingsSection(func() {
+						if hasHeader {
+							bui.SettingsSectionTitle(cd.Title, trailing)
+						}
+						renderItems()
+					})
+				}
+			})
 		}
 		if fb.AutosaveMessage != "" {
-			renderActionCallout(c, "plugin-autosave-callout-"+pluginID, fb.AutosaveMessage, fb.AutosaveTone)
+			renderActionCallout("plugin-autosave-callout-"+pluginID, fb.AutosaveMessage, fb.AutosaveTone)
 		}
 	})
-	if reportFocus != nil {
-		reportFocus(focusedInput)
-		if focusedInput != "" {
-			cards.OnUnmount(func() { reportFocus("") })
-		} else {
-			cards.OnUnmount(nil)
-		}
-	}
 }
 
 func isStackedOrGroupItem(item plugins.UIItem) bool {
@@ -420,7 +401,7 @@ func isDataBlockItem(item plugins.UIItem) bool {
 }
 
 func renderSectionItem(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	idx int,
@@ -434,22 +415,22 @@ func renderSectionItem(
 	switch {
 	case item.Kind == plugins.KindActions:
 		if fb.SidebarLayout {
-			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space6, 0, 0, 0).Children(func() {
-				renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space6, 0, 0, 0)).Children(func() {
+				renderItem(pluginID, item, false, values, fb, bindings, onChange, onAction)
 			})
 		} else {
-			bui.SettingsRowFrame(ui.Column(c)).AlignItems(ui.Stretch).Justify(ui.Center).
-				Padding(theme.Space8, 0).Children(func() {
-				renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
+			bui.SettingsRowFrame(ui.Column()).Style(mygostyle.Align(mygostyle.Stretch), mygostyle.Justify(mygostyle.Center),
+				mygostyle.Padding(theme.Space8, 0)).Children(func() {
+				renderItem(pluginID, item, false, values, fb, bindings, onChange, onAction)
 			})
 		}
 	case isStackedOrGroupItem(item):
-		block := ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space12, 0)
+		block := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, 0))
 		if !fb.SidebarLayout {
-			block.Margin(theme.Space4, 0, 0, 0)
+			block.Style(mygostyle.Margin(theme.Space4, 0, 0, 0))
 		}
 		block.Children(func() {
-			renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
+			renderItem(pluginID, item, false, values, fb, bindings, onChange, onAction)
 		})
 	case isDataBlockItem(item):
 		topPad := float32(0)
@@ -467,25 +448,25 @@ func renderSectionItem(
 				bottomPad = theme.Space8
 			}
 		}
-		block := ui.Column(c).FillWidth().MinWidth(0).Padding(topPad, 0, bottomPad, 0)
+		block := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(topPad, 0, bottomPad, 0))
 		if idx > 0 && !fb.SidebarLayout {
 			if glassCard {
-				block.BorderWidth(theme.GlassBorderWidth, 0, 0, 0).
-					BorderColor(theme.Ocean().Glass(false).SettingsRowDivider)
+				block.Style(mygostyle.BorderWidth(theme.GlassBorderWidth, 0, 0, 0),
+					mygostyle.BorderColor(theme.Ocean().Glass(false).SettingsRowDivider))
 			} else {
-				block.Margin(theme.Space4, 0, 0, 0)
+				block.Style(mygostyle.Margin(theme.Space4, 0, 0, 0))
 			}
 		}
 		block.Children(func() {
-			renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
+			renderItem(pluginID, item, false, values, fb, bindings, onChange, onAction)
 		})
 	default:
-		renderItem(c, pluginID, item, false, values, fb, bindings, onChange, onAction)
+		renderItem(pluginID, item, false, values, fb, bindings, onChange, onAction)
 	}
 }
 
 func renderItem(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	inGroup bool,
@@ -495,6 +476,7 @@ func renderItem(
 	onChange func(controlID string, nextValue any, immediate bool),
 	onAction func(actionID string, currentValues map[string]any),
 ) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	busyAction := fb.BusyAction
 	switch item.Kind {
@@ -503,6 +485,7 @@ func renderItem(
 		if curStr == "" {
 			curStr, _ = item.Value.(string)
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if bindings != nil && bindings.SelectState != nil {
 			selOpts := make([]bui.SelectOption, len(item.Options))
 			matched := false
@@ -520,23 +503,27 @@ func renderItem(
 				curStr = item.Options[0].Value
 			}
 			renderSelect := func() {
-				if bui.DropdownSelect(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &curStr, selOpts, bindings.SelectState(item.ID), item.Placeholder) {
-					values[item.ID] = curStr
-					if onChange != nil {
-						onChange(item.ID, curStr, true)
+				selState := bindings.SelectState(item.ID)
+				if selState != nil {
+					selState.OnChange = func(nextVal string) {
+						values[item.ID] = nextVal
+						if onChange != nil {
+							onChange(item.ID, nextVal, true)
+						}
 					}
 				}
+				bui.DropdownSelect("plugin-ctrl-"+pluginID+"-"+item.ID, &curStr, selOpts, selState, item.Placeholder)
 			}
 			if inGroup {
-				ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+				ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 					if strings.TrimSpace(item.Label) != "" {
-						renderFieldLabel(c, item.Label)
+						renderFieldLabel(item.Label)
 					}
-					ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Children(renderSelect)
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center)).Children(renderSelect)
 				})
 				return
 			}
-			bui.SettingsRow(c, item.Label, renderSelect)
+			bui.SettingsRow(item.Label, renderSelect)
 			return
 		}
 		fallthrough
@@ -578,9 +565,9 @@ func renderItem(
 				activeIdx = i
 			}
 		}
-		commitSeg := func() {
-			if activeIdx >= 0 && activeIdx < len(item.Options) {
-				nextVal := item.Options[activeIdx].Value
+		commitSeg := func(nextIdx int) {
+			if nextIdx >= 0 && nextIdx < len(item.Options) {
+				nextVal := item.Options[nextIdx].Value
 				values[item.ID] = nextVal
 				if onChange != nil {
 					onChange(item.ID, nextVal, true)
@@ -588,62 +575,55 @@ func renderItem(
 			}
 		}
 		if item.Layout == "full" {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
-					renderFieldLabel(c, item.Label)
+					renderFieldLabel(item.Label)
 				}
-				if bui.SegmentedControlWithOptions(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
+				bui.SegmentedControlWithOptions("plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
 					FillWidth:     true,
 					Quiet:         true,
 					TrackHeight:   theme.HeightLarge,
 					TrackPadding:  theme.Space4,
 					SegmentHeight: theme.HeightCompact,
 					SegmentRadius: theme.RadiusSM,
-				}) {
-					commitSeg()
-				}
+					OnChange:      commitSeg,
+				})
 			})
 			return
 		}
 		if item.Layout == "stacked" {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
-					renderFieldLabel(c, item.Label)
+					renderFieldLabel(item.Label)
 				}
-				if bui.SegmentedControlWithOptions(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
+				bui.SegmentedControlWithOptions("plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, bui.SegmentedControlOptions{
 					FillWidth:     true,
 					Quiet:         true,
 					TrackHeight:   theme.HeightControl,
 					TrackPadding:  theme.Space2,
 					SegmentHeight: theme.HeightChrome,
 					SegmentRadius: theme.RadiusSM,
-				}) {
-					commitSeg()
-				}
-			})
-			return
-		}
-		if inGroup {
-			ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightLarge).Gap(theme.Space16).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightRegular).TextColor(pal.Text).SingleLine().Shrink(0)
-				ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-					if bui.SettingsSegmented(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
-						commitSeg()
-					}
+					OnChange:      commitSeg,
 				})
 			})
 			return
 		}
-		bui.SettingsRow(c, item.Label, func() {
-			if bui.SettingsSegmented(c, "plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts) {
-				commitSeg()
-			}
+		if inGroup {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.HeightLarge), mygostyle.Gap(theme.Space16), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				ui.Text(item.Label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightRegular)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
+				ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center)).Children(func() {
+					bui.SettingsSegmented("plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, commitSeg)
+				})
+			})
+			return
+		}
+		bui.SettingsRow(item.Label, func() {
+			bui.SettingsSegmented("plugin-ctrl-"+pluginID+"-"+item.ID, &activeIdx, segOpts, commitSeg)
 		})
 
 	case plugins.KindChecklist:
-		renderChecklistItem(c, pluginID, item, values, busyAction, false, !fb.SidebarLayout && theme.GlassShellEnabled(), bindings, onChange)
+		renderChecklistItem(pluginID, item, values, busyAction, false, !fb.SidebarLayout && theme.GlassShellEnabled(), bindings, onChange)
 
 	case plugins.KindGroup:
 		visibleFields := make([]plugins.UIItem, 0, len(item.Fields))
@@ -658,16 +638,16 @@ func renderItem(
 		if len(visibleFields) == 0 {
 			return
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.End).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.End)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for fi, field := range visibleFields {
 				f := field
 				fKey := f.ID
 				if fKey == "" {
 					fKey = fmt.Sprintf("%s-%d", f.Kind, fi)
 				}
-				ui.Column(c.Key("plugin-grp-field-" + pluginID + "-" + fKey)).Grow(1).Basis(0).MinWidth(0).
-					Transition(bui.CascadeItemTransition(fi, false)).Children(func() {
-					renderItem(c, pluginID, f, true, values, fb, bindings, onChange, onAction)
+				ui.Column().Key("plugin-grp-field-"+pluginID+"-"+fKey).Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), bui.CascadeItemTransition(fi, false)).Children(func() {
+					renderItem(pluginID, f, true, values, fb, bindings, onChange, onAction)
 				})
 			}
 		})
@@ -682,31 +662,32 @@ func renderItem(
 			if curBool {
 				onLbl = theme.Tr("已开启", "On")
 			}
-			if bui.SwitchWithOptions(c, bui.SwitchOptions{
+			bui.SwitchWithOptions(bui.SwitchOptions{
 				ID:       "plugin-sw-" + pluginID + "-" + item.ID,
 				Label:    onLbl,
 				Value:    &curBool,
 				Disabled: busyAction != "",
-			}) {
-				values[item.ID] = curBool
-				if onChange != nil {
-					onChange(item.ID, curBool, true)
-				}
-			}
+				OnChange: func(nextVal bool) {
+					values[item.ID] = nextVal
+					if onChange != nil {
+						onChange(item.ID, nextVal, true)
+					}
+				},
+			})
 		}
 		if inGroup {
-			ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightLarge).Gap(theme.Space16).
-				AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Row(c).Grow(1).MinWidth(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-					renderRowIcon(c, item.Icon)
-					ui.Text(c, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightRegular).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.HeightLarge), mygostyle.Gap(theme.Space16), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space8)).Children(func() {
+					renderRowIcon(item.Icon)
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(item.Label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+						theme.WeightRegular)), mygostyle.TextColor(pal.Text), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 				})
 				renderSwitch()
 			})
 			return
 		}
-		renderIconSettingsRow(c, item.Icon, item.Label, renderSwitch)
+		renderIconSettingsRow(item.Icon, item.Label, renderSwitch)
 
 	case plugins.KindFolder:
 		path, ok := values[item.ID].(string)
@@ -728,37 +709,30 @@ func renderItem(
 			}
 		}
 		if item.Layout == "stacked" {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
-					renderFieldLabel(c, item.Label)
+					renderFieldLabel(item.Label)
 				}
-				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					boxCursor := ui.CursorPointer
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
+					boxCursor := mygostyle.CursorPointer
 					if disabled {
-						boxCursor = ui.CursorDefault
+						boxCursor = mygostyle.CursorDefault
 					}
-					pathBox := ui.ButtonBase(c.Key("plugin-folder-box-" + pluginID + "-" + item.ID)).
-						Grow(1).MinWidth(0).Height(theme.HeightControl).PaddingX(theme.Space10).Gap(theme.Space8).
-						AlignItems(ui.Center).Justify(ui.Start).Radius(theme.RadiusMD).
-						Cursor(boxCursor).Disabled(disabled).DimDisabled(false).Label(item.Label)
-					boxHover := pathBox.Hovered() && !disabled
-					boxPress := pathBox.Pressed() && !disabled
-					boxBG := pal.Shell
-					boxBD := pal.Hairline
-					if boxPress {
-						boxBG = pal.Selected
-						boxBD = pal.BtnBorder.Mix(pal.Text, 0.24)
-					} else if boxHover {
-						boxBG = pal.Hover
-						boxBD = pal.BtnBorder
+					pathBox := ui.ButtonBase().Key("plugin-folder-box-"+pluginID+"-"+item.ID).
+						Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(theme.HeightControl), mygostyle.Padding(0, theme.Space10, 0, theme.Space10), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Start), mygostyle.Radius(theme.RadiusMD), mygostyle.Cursor(boxCursor)).Disabled(disabled).DimDisabled(false).Label(item.Label)
+					bui.AnimateSurfaceColors(pathBox, pal.Shell, pal.Hairline, true)
+					if !disabled {
+						pathBox.Style(
+							mygostyle.Hover(mygostyle.Background(pal.Hover), mygostyle.BorderColor(pal.BtnBorder)),
+							mygostyle.Pressed(mygostyle.Background(pal.Selected), mygostyle.BorderColor(pal.BtnBorder.Mix(pal.Text, 0.24))),
+						)
 					}
-					bui.AnimateSurfaceColors(pathBox, boxBG, boxBD, true)
-					bui.TactileCard(pathBox, boxHover, boxPress, false, disabled)
+					bui.TactileCard(pathBox, false, false, false, disabled)
 					if disabled {
-						pathBox.Opacity(theme.DisabledOpacity)
+						pathBox.Style(mygostyle.Opacity(theme.DisabledOpacity))
 					}
 					if path != "" {
-						bui.WrappedTooltip(c, pathBox, path)
+						bui.WrappedTooltip(pathBox, path)
 					}
 					pathBox.Children(func() {
 						icCol := pal.DuoIconColors(pal.TextSecondary)
@@ -767,59 +741,64 @@ func renderItem(
 							displayPath = theme.Tr("未选择文件夹或归档", "No folder or archive selected")
 						}
 						textCol := pal.Placeholder
-						if path != "" || boxHover || boxPress {
-							icCol = pal.DuoIconColors(pal.Text)
-						}
 						if path != "" {
+							icCol = pal.DuoIconColors(pal.Text)
 							displayPath = compactFolderPath(path)
 							textCol = pal.Text
 						}
-						icons.DrawAnimated(c, icons.Folder, theme.IconAction, icCol, boxHover || boxPress)
-						pathText := ui.Text(c, displayPath).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(textCol).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+						icons.DrawAnimated(icons.Folder, theme.IconAction, icCol, false)
+						pathText := ui.Text(displayPath).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(textCol), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						if path != "" {
 							pathText.TruncateMiddle()
 						}
 					})
-					if !disabled && pathBox.Clicked() {
-						bindings.PickDirectory(item.ID, item.Label)
+					if !disabled {
+						pathBox.OnClick(func() {
+							bindings.PickDirectory(item.ID, item.Label)
+						})
 					}
 					folderIc := icons.Folder
-					pick := bui.ActionButton(c, "plugin-folder-pick-"+pluginID+"-"+item.ID, label, &folderIc, bui.ButtonSecondary, disabled)
-					if !disabled && pick.Clicked() {
-						bindings.PickDirectory(item.ID, item.Label)
+					pick := bui.ActionButton("plugin-folder-pick-"+pluginID+"-"+item.ID, label, &folderIc, bui.ButtonSecondary, disabled)
+					if !disabled {
+						pick.OnClick(func() {
+							bindings.PickDirectory(item.ID, item.Label)
+						})
 					}
 					if hasFilePicker {
 						fileIc := icons.Note
-						pickFile := bui.ActionButton(c, "plugin-file-pick-"+pluginID+"-"+item.ID, fileLabel, &fileIc, bui.ButtonSecondary, fileDisabled)
-						if !fileDisabled && pickFile.Clicked() {
-							bindings.PickFile(item.ID, item.Label, item.AcceptExtensions)
+						pickFile := bui.ActionButton("plugin-file-pick-"+pluginID+"-"+item.ID, fileLabel, &fileIc, bui.ButtonSecondary, fileDisabled)
+						if !fileDisabled {
+							pickFile.OnClick(func() {
+								bindings.PickFile(item.ID, item.Label, item.AcceptExtensions)
+							})
 						}
 					}
 				})
 			})
 			return
 		}
-		bui.SettingsRow(c, item.Label, func() {
-			ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+		bui.SettingsRow(item.Label, func() {
+			ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End)).Children(func() {
 				if path != "" {
-					folder := ui.Text(c.Key("plugin-folder-name-"+pluginID+"-"+item.ID), filepath.Base(path)).
-						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
-					bui.WrappedTooltip(c, folder, path)
+					folder := ui.Text(filepath.Base(path)).Key("plugin-folder-name-"+pluginID+"-"+item.ID).
+						Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TruncateMiddle()
+					bui.WrappedTooltip(folder, path)
 				}
 				folderIc := icons.Folder
-				pick := bui.ActionButton(c, "plugin-folder-pick-"+pluginID+"-"+item.ID, label, &folderIc, bui.ButtonSecondary, disabled)
+				pick := bui.ActionButton("plugin-folder-pick-"+pluginID+"-"+item.ID, label, &folderIc, bui.ButtonSecondary, disabled)
 				if !disabled {
-					bui.WrappedTooltip(c, pick, path)
-					if pick.Clicked() {
+					bui.WrappedTooltip(pick, path)
+					pick.OnClick(func() {
 						bindings.PickDirectory(item.ID, item.Label)
-					}
+					})
 				}
 				if hasFilePicker {
 					fileIc := icons.Note
-					pickFile := bui.ActionButton(c, "plugin-file-pick-"+pluginID+"-"+item.ID, fileLabel, &fileIc, bui.ButtonSecondary, fileDisabled)
-					if !fileDisabled && pickFile.Clicked() {
-						bindings.PickFile(item.ID, item.Label, item.AcceptExtensions)
+					pickFile := bui.ActionButton("plugin-file-pick-"+pluginID+"-"+item.ID, fileLabel, &fileIc, bui.ButtonSecondary, fileDisabled)
+					if !fileDisabled {
+						pickFile.OnClick(func() {
+							bindings.PickFile(item.ID, item.Label, item.AcceptExtensions)
+						})
 					}
 				}
 			})
@@ -843,37 +822,51 @@ func renderItem(
 		}
 		renderInputControl := func() {
 			inputID := "plugin-in-" + pluginID + "-" + item.ID
-			well, in := bui.InputWell(c, inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
-				return ui.TextInputBase(c.Key(inputID), &draft).
-					Placeholder(item.Placeholder).
+			draftSig := ui.NewSignal(draft)
+			var ti *ui.TextInputElement
+			well, in := bui.InputWell(inputID+"-well", theme.Space10, theme.Space10, func() ui.Element {
+				ti = ui.TextInputBase(draftSig)
+				ti.Placeholder(item.Placeholder).
+					OnTextKey(bui.TakeHostChord).Key(inputID).
 					Label(item.Label).
-					FontSize(theme.FontBody).
-					FixedLineHeight(theme.LineBody).
-					TextColor(pal.Text).CaretColor(pal.Accent).
-					PlaceholderColor(pal.Placeholder).OnTextKey(bui.TakeHostChord)
-			})
-			well.Height(theme.HeightControl).Radius(theme.RadiusMD).Grow(1).MinWidth(0)
-			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
-			well.Background(inBG)
-			if in.Focused() {
-				bui.ApplyInputFocusHalo(well)
-				if bindings != nil && bindings.SetInputFocus != nil {
-					bindings.SetInputFocus(item.ID)
+					Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.Text), mygostyle.CaretColor(pal.Accent), mygostyle.PlaceholderColor(pal.Placeholder))
+				if item.Kind == plugins.KindSecret && !secretShown {
+					ti.Password(true)
 				}
-			}
-			if item.Kind == plugins.KindSecret && !secretShown {
-				in.Password()
-			}
+				return ti.Element
+			})
+			inBG, _ := pal.InputSurfaceColors(false, false)
+			hoverBG, _ := pal.InputSurfaceColors(false, true)
+			well.Style(
+				mygostyle.Height(theme.HeightControl),
+				mygostyle.Radius(theme.RadiusMD),
+				mygostyle.Grow(1),
+				mygostyle.MinWidth(0),
+				mygostyle.Background(inBG),
+				mygostyle.Hover(mygostyle.Background(hoverBG)),
+			)
 			bui.InputEditMenu(in)
 			bui.Probe(well, inputID)
-			if in.Changed() {
-				values[item.ID] = draft
-				if bindings != nil && bindings.OnDraftChanged != nil {
-					bindings.OnDraftChanged(item.ID, draft)
-				}
-				if onChange != nil {
-					onChange(item.ID, draft, false)
-				}
+			if ti != nil {
+				ti.OnFocus(func(focused bool) {
+					if bindings != nil && bindings.SetInputFocus != nil {
+						if focused {
+							bindings.SetInputFocus(item.ID)
+						} else {
+							bindings.SetInputFocus("")
+						}
+					}
+				})
+				ti.OnChange(func() {
+					next := draftSig.Peek()
+					values[item.ID] = next
+					if bindings != nil && bindings.OnDraftChanged != nil {
+						bindings.OnDraftChanged(item.ID, next)
+					}
+					if onChange != nil {
+						onChange(item.ID, next, false)
+					}
+				})
 			}
 			if item.Kind == plugins.KindSecret {
 				toggleLbl := theme.Tr("显示", "Show")
@@ -882,28 +875,30 @@ func renderItem(
 					toggleLbl = theme.Tr("隐藏", "Hide")
 					toggleIc = icons.EyeOff
 				}
-				tBtn := bui.ActionButton(c, "plugin-secret-toggle-"+pluginID+"-"+item.ID, toggleLbl, &toggleIc, bui.ButtonSecondary, false)
-				if tBtn.Clicked() && bindings != nil && bindings.ToggleSecret != nil {
-					bindings.ToggleSecret(item.ID)
-				}
+				tBtn := bui.ActionButton("plugin-secret-toggle-"+pluginID+"-"+item.ID, toggleLbl, &toggleIc, bui.ButtonSecondary, false)
+				tBtn.OnClick(func() {
+					if bindings != nil && bindings.ToggleSecret != nil {
+						bindings.ToggleSecret(item.ID)
+						bui.Invalidate()
+					}
+				})
 			}
 		}
 		if item.Layout == "stacked" {
-			ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6)).Children(func() {
 				if strings.TrimSpace(item.Label) != "" {
-					renderFieldLabel(c, item.Label)
+					renderFieldLabel(item.Label)
 				}
-				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(renderInputControl)
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(renderInputControl)
 			})
 			return
 		}
-		bui.SettingsRow(c, item.Label, func() {
-			ui.Row(c).Grow(1).MinWidth(0).MaxWidth(theme.AIPanelDefaultWidth).Gap(theme.Space8).
-				AlignItems(ui.Center).Justify(ui.End).Children(renderInputControl)
+		bui.SettingsRow(item.Label, func() {
+			ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.MaxWidth(theme.AIPanelDefaultWidth), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End)).Children(renderInputControl)
 		})
 
 	case plugins.KindMetrics:
-		vpW, _ := c.Size()
+		vpW, _ := bui.WindowSize(c)
 		cols := 4
 		if len(item.Metrics) < cols {
 			cols = len(item.Metrics)
@@ -911,11 +906,11 @@ func renderItem(
 		if vpW > 0 && vpW < 760 && cols > 2 {
 			cols = 2
 		}
-		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space12)).Children(func() {
 			for i := 0; i < len(item.Metrics); i += cols {
 				start := i
 				end := min(i+cols, len(item.Metrics))
-				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Stretch).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Stretch)).Children(func() {
 					for j := start; j < end; j++ {
 						m := item.Metrics[j]
 						bg, border, labelCol, valCol := pal.Shell, pal.Hairline, pal.TextSecondary, pal.Text
@@ -926,13 +921,14 @@ func renderItem(
 							labelCol = tc.SubText
 							valCol = tc.TitleText
 						}
-						ui.Column(c).Grow(1).Basis(0).MinWidth(0).
-							Padding(theme.Space12, theme.Space16).Gap(theme.Space4).
-							Radius(theme.RadiusLG).Background(bg).Border(1, border).Children(func() {
-							ui.Text(c, m.Label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(labelCol).SingleLine().Ellipsis("…")
-							ui.Text(c, m.Value).Font("monospace").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-								FontWeight(theme.WeightControl).TextColor(valCol).SingleLine().Ellipsis("…")
+						// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Border(border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, theme.Space16), mygostyle.Gap(theme.Space4), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(border)).Children(func() {
+							// TODO(mygo 1.0): .TextColor(labelCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(m.Label).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(labelCol), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+							// TODO(mygo 1.0): .TextColor(valCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(m.Value).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontHeading), mygostyle.FixedLineHeight(theme.LineHeading), mygostyle.FontWeight(mygostyle.Weight(
+								theme.WeightControl)), mygostyle.TextColor(valCol), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						})
 					}
 				})
@@ -1005,7 +1001,7 @@ func renderItem(
 			}
 		}
 		keyPrefix := "plugin-treemap-" + pluginID + "-" + tmID
-		bui.RenderStorageTreemap(c, tmState, tmItems, totalBytes, bui.TreemapOptions{
+		bui.RenderStorageTreemap(tmState, tmItems, totalBytes, bui.TreemapOptions{
 			CanvasKey:       keyPrefix,
 			CanvasProbeID:   keyPrefix,
 			DetailKey:       keyPrefix + "-detail",
@@ -1020,32 +1016,32 @@ func renderItem(
 
 	case plugins.KindPreview:
 		if item.Preview != nil {
-			renderPreviewItem(c, pluginID, item.Preview)
+			renderPreviewItem(pluginID, item.Preview)
 		}
 
 	case plugins.KindActions:
-		renderActionsItem(c, pluginID, item, values, fb, onAction)
+		renderActionsItem(pluginID, item, values, fb, onAction)
 
 	case plugins.KindKV:
-		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 			for _, row := range item.Rows {
 				rw := row
-				renderIconSettingsRow(c, rw.Icon, rw.Label, func() {
-					value := ui.Text(c, rw.Value).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-					bui.WrappedTooltip(c, value, rw.Tooltip)
+				renderIconSettingsRow(rw.Icon, rw.Label, func() {
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					value := ui.Text(rw.Value).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+					bui.WrappedTooltip(value, rw.Tooltip)
 				})
 			}
 		})
 
 	case plugins.KindIconStrip:
-		renderIconStrip(c, item)
+		renderIconStrip(item)
 
 	case plugins.KindLogList:
-		renderLogListItem(c, pluginID, item, values, bindings, fb.BusyAction, fb.SidebarLayout, onAction)
+		renderLogListItem(pluginID, item, values, bindings, fb.BusyAction, fb.SidebarLayout, onAction)
 
 	case plugins.KindProgress:
-		renderProgressItem(c, pluginID, item, fb)
+		renderProgressItem(pluginID, item, fb)
 	}
 }
 
@@ -1071,7 +1067,7 @@ func formatChannelProgressText(ap plugins.ActionProgress) string {
 	}
 }
 
-func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb ActionFeedback) {
+func renderProgressItem(pluginID string, item plugins.UIItem, fb ActionFeedback) {
 	pal := theme.Ocean()
 	live := false
 	var ap plugins.ActionProgress
@@ -1138,117 +1134,123 @@ func renderProgressItem(c *ui.Context, pluginID string, item plugins.UIItem, fb 
 	if strings.TrimSpace(item.ID) == "" {
 		barKey = fmt.Sprintf("plugin-progress-%s-%s", pluginID, item.Channel)
 	}
-	wrap := ui.Column(c.Key(barKey)).FillWidth().MinWidth(0).Gap(theme.Space6).
-		Padding(theme.Space10, theme.Space12).Radius(theme.RadiusMD).
-		Background(pal.Sidebar).Border(1, pal.Hairline)
+	// TODO(mygo 1.0): .Background(pal.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	wrap := ui.Column().Key(barKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6), mygostyle.Padding(theme.Space10, theme.Space12), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pal.Sidebar), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline))
 	if tooltip != "" {
-		bui.WrappedTooltip(c, wrap, tooltip)
+		bui.WrappedTooltip(wrap, tooltip)
 	}
 	wrap.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 			if isLiveText {
-				ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+				ui.Row().Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.Grow(1), mygostyle.MinWidth(0)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if spinning {
-						ui.Spinner(c).FontSize(theme.FontMeta).TextColor(fill).Label(label).Shrink(0)
+						// TODO(mygo 1.0): .TextColor(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Spinner().Style(mygostyle.FontSize(theme.FontMeta), mygostyle.TextColor(fill), mygostyle.NoShrink(true)).Label(label)
 					} else if showDot {
-						ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-							Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+						// TODO(mygo 1.0): .Background(dotCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(mygostyle.Width(theme.StoreStatusDotSize), mygostyle.Height(theme.StoreStatusDotSize), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotCol), mygostyle.NoShrink(true))
 					}
 					if label != "" {
-						ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).Shrink(0).SingleLine()
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(label).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(
+							theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 					if statusText != "" {
-						ui.Text(c, statusText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							TextColor(statusCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						// TODO(mygo 1.0): .TextColor(statusCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(statusText).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(statusCol), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 					}
 				})
 				if metricTag != "" {
-					bui.CountTag(c, metricTag, tone == "accent")
+					bui.CountTag(metricTag, tone == "accent")
 				}
 			} else {
-				ui.Row(c).Gap(theme.Space6).AlignItems(ui.Center).MinWidth(0).Shrink(0).Children(func() {
+				ui.Row().Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.NoShrink(true)).Children(func() {
+					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					if spinning {
-						ui.Spinner(c).FontSize(theme.FontMeta).TextColor(fill).Label(label)
+						// TODO(mygo 1.0): .TextColor(fill) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Spinner().Style(mygostyle.FontSize(theme.FontMeta), mygostyle.TextColor(fill)).Label(label)
 					} else if showDot {
-						ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-							Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+						// TODO(mygo 1.0): .Background(dotCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(mygostyle.Width(theme.StoreStatusDotSize), mygostyle.Height(theme.StoreStatusDotSize), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotCol), mygostyle.NoShrink(true))
 					}
 					if label != "" {
-						ui.Text(c, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(label).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(
+							theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true))
 					}
 				})
 				if statusText != "" {
-					ui.Text(c, statusText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(statusCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					// TODO(mygo 1.0): .TextColor(statusCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(statusText).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(statusCol), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 				}
 			}
 		})
 		if indeterminate {
-			bui.ProgressBarIndeterminate(c, barKey+"-indet", theme.Space4, fill)
+			bui.ProgressBarIndeterminate(barKey+"-indet", theme.Space4, fill)
 		} else {
-			bui.ProgressBarWithColor(c, barKey+"-bar", pct, theme.Space4, fill)
+			bui.ProgressBarWithColor(barKey+"-bar", pct, theme.Space4, fill)
 		}
 	})
 }
 
-func renderRowIcon(c *ui.Context, ic *plugins.UIIcon) {
+func renderRowIcon(ic *plugins.UIIcon) {
 	if ic == nil {
 		return
 	}
 	pal := theme.Ocean()
-	DrawUIIcon(c, *ic, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+	DrawUIIcon(*ic, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
 }
 
 // renderIconSettingsRow is bui.SettingsRow with an optional leading icon.
-func renderIconSettingsRow(c *ui.Context, ic *plugins.UIIcon, label string, control func()) {
+func renderIconSettingsRow(ic *plugins.UIIcon, label string, control func()) {
 	if ic == nil {
-		bui.SettingsRow(c, label, control)
+		bui.SettingsRow(label, control)
 		return
 	}
 	pal := theme.Ocean()
-	bui.SettingsRowFrame(ui.Row(c)).Justify(ui.SpaceBetween).Children(func() {
-		ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-			renderRowIcon(c, ic)
-			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightRegular).
-				TextColor(pal.Text).SingleLine().Shrink(0)
+	bui.SettingsRowFrame(ui.Row()).Style(mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+		ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space8)).Children(func() {
+			renderRowIcon(ic)
+			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(theme.WeightRegular)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 		})
-		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space12).Children(control)
+		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space12)).Children(control)
 	})
 }
 
 // renderIconStrip draws a titlebar-like bar of right-aligned icons in their visible order.
-func renderIconStrip(c *ui.Context, item plugins.UIItem) {
+func renderIconStrip(item plugins.UIItem) {
 	pal := theme.Ocean()
 	colors := pal.DuoIconColors(pal.TextSecondary)
-	ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.HeightLarge).Padding(theme.Space4, theme.Space8).
-		Radius(theme.RadiusMD).Background(pal.Sidebar).Border(1, pal.Hairline).
-		AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+	// TODO(mygo 1.0): .Background(pal.Sidebar) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.HeightLarge), mygostyle.Padding(theme.Space4, theme.Space8), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pal.Sidebar), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space4)).Children(func() {
 		if strings.TrimSpace(item.Label) != "" {
-			ui.Text(c, item.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(item.Label).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.Ellipsis("…"))
 		}
-		ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space4).Children(func() {
+		ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center), mygostyle.Gap(theme.Space4)).Children(func() {
 			if len(item.Icons) == 0 {
-				ui.Text(c, item.EmptyText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine()
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(item.EmptyText).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 				return
 			}
 			for _, ic := range item.Icons {
 				icon := ic
 				if icon.Chip != "" {
-					chip := DrawUIChip(c, icon)
+					chip := DrawUIChip(icon)
 					if icon.Tooltip != "" {
-						bui.WrappedTooltip(c, chip, icon.Tooltip)
+						bui.WrappedTooltip(chip, icon.Tooltip)
 					}
 					continue
 				}
-				box := ui.Box(c).Size(theme.HeightChrome, theme.HeightChrome).Shrink(0).Center().Children(func() {
-					DrawUIIcon(c, icon, theme.IconChrome, colors)
+				box := ui.Box().Style(mygostyle.Width(theme.HeightChrome), mygostyle.Height(theme.HeightChrome), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() {
+					DrawUIIcon(icon, theme.IconChrome, colors)
 				})
 				if icon.Tooltip != "" {
-					bui.WrappedTooltip(c, box, icon.Tooltip)
+					bui.WrappedTooltip(box, icon.Tooltip)
 				}
 			}
 		})
@@ -1267,10 +1269,10 @@ func logVisualWidth(s string) int {
 	return w
 }
 
-func logToneDotColor(pal theme.Palette, tone string) (ui.Color, bool) {
+func logToneDotColor(pal theme.Palette, tone string) (mygostyle.Color, bool) {
 	switch strings.ToLower(strings.TrimSpace(tone)) {
 	case "":
-		return ui.Transparent, false
+		return mygostyle.Transparent, false
 	case "success":
 		return pal.Success, true
 	case "danger", "error":
@@ -1284,7 +1286,7 @@ func logToneDotColor(pal theme.Palette, tone string) (ui.Color, bool) {
 	}
 }
 
-func logToneBarColor(pal theme.Palette, tone string) ui.Color {
+func logToneBarColor(pal theme.Palette, tone string) mygostyle.Color {
 	t := strings.ToLower(strings.TrimSpace(tone))
 	if t == "" {
 		return pal.Hover
@@ -1293,7 +1295,7 @@ func logToneBarColor(pal theme.Palette, tone string) ui.Color {
 }
 
 func renderLogListItem(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -1304,14 +1306,14 @@ func renderLogListItem(
 ) {
 	renderBody := func() {
 		if item.Variant == "timeline" {
-			renderLogTimeline(c, pluginID, item, values, bindings, busyAction, sidebar, onAction)
+			renderLogTimeline(pluginID, item, values, bindings, busyAction, sidebar, onAction)
 			return
 		}
-		renderLogEntries(c, pluginID, item, values, bindings, busyAction, sidebar, onAction)
+		renderLogEntries(pluginID, item, values, bindings, busyAction, sidebar, onAction)
 	}
 	if strings.TrimSpace(item.Label) != "" {
-		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
-			renderFieldLabel(c, item.Label)
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8)).Children(func() {
+			renderFieldLabel(item.Label)
 			renderBody()
 		})
 		return
@@ -1320,7 +1322,7 @@ func renderLogListItem(
 }
 
 func renderLogTimeline(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -1332,7 +1334,8 @@ func renderLogTimeline(
 	pal := theme.Ocean()
 	if len(item.Entries) == 0 {
 		if strings.TrimSpace(item.EmptyText) != "" {
-			ui.Text(c, item.EmptyText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(item.EmptyText).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 		}
 		return
 	}
@@ -1354,7 +1357,7 @@ func renderLogTimeline(
 	railColW := float32(20)
 	total := len(item.Entries)
 
-	ui.Column(c).FillWidth().MinWidth(0).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0)).Children(func() {
 		for idx, entry := range item.Entries {
 			e := entry
 			isFirst := idx == 0
@@ -1373,21 +1376,21 @@ func renderLogTimeline(
 				timeColor = pal.Danger
 			}
 
-			ui.Row(c.Key(rowKey)).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Key(rowKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Stretch)).Children(func() {
 				// 1. Left time column
 				timePadTop := float32(10)
 				if isSpan {
 					timePadTop = 16
 				}
-				ui.Row(c).Width(timeColW).Shrink(0).Justify(ui.End).Padding(timePadTop, 0, 0, 0).Children(func() {
+				ui.Row().Style(mygostyle.Width(timeColW), mygostyle.NoShrink(true), mygostyle.Justify(mygostyle.End), mygostyle.Padding(timePadTop, 0, 0, 0)).Children(func() {
 					if strings.TrimSpace(e.Time) != "" {
-						ui.Text(c, e.Time).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(timeColor).SingleLine()
+						// TODO(mygo 1.0): .TextColor(timeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(e.Time).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(timeColor), mygostyle.SingleLine(true))
 					}
 				})
 
 				// 2. Center vertical rail (solid line + dot, or dotted line for quiet spans)
-				ui.Box(c).Width(railColW).Shrink(0).Draw(func(p *ui.Painter, bounds ui.Rect) {
+				ui.Box().Style(mygostyle.Width(railColW), mygostyle.NoShrink(true)).Draw(func(p *ui.Painter, bounds ui.Rect) {
 					cx := bounds.X + bounds.W/2
 					if isSpan {
 						yStart := bounds.Y + 2
@@ -1433,63 +1436,55 @@ func renderLogTimeline(
 					if hasDetails && bindings != nil && bindings.IsCardExpanded != nil {
 						expanded = bindings.IsCardExpanded(spanStateKey, true)
 					}
-					ui.Column(c).Grow(1).MinWidth(0).PaddingY(theme.Space6).Children(func() {
-						card := ui.Column(c.Key(rowKey + "-span")).FillWidth().MinWidth(0).
-							Radius(theme.RadiusMD).Background(spanBG)
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space6, 0, theme.Space6, 0)).Children(func() {
+						// TODO(mygo 1.0): .Background(spanBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						card := ui.Column().Key(rowKey+"-span").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(spanBG))
 						card.Children(func() {
 							var hdr ui.Element
 							if hasDetails {
-								hdr = ui.ButtonBase(c.Key(rowKey+"-btn")).FillWidth().MinWidth(0).
-									Padding(theme.Space8, theme.Space12).Gap(theme.Space10).
-									Radius(theme.RadiusMD).AlignItems(ui.Center).
-									Cursor(ui.CursorPointer).Label(e.Title)
-								if hdr.Hovered() {
-									hdr.Background(spanHoverBG)
-								}
+								hdr = ui.ButtonBase().Key(rowKey+"-btn").Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space10), mygostyle.Radius(theme.RadiusMD), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(spanHoverBG))).Label(e.Title)
 							} else {
-								hdr = ui.Row(c).FillWidth().MinWidth(0).
-									Padding(theme.Space8, theme.Space12).Gap(theme.Space10).
-									AlignItems(ui.Center)
+								hdr = ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space10), mygostyle.Align(mygostyle.Center))
 							}
 							if tip := strings.TrimSpace(e.Tooltip); tip != "" {
-								bui.WrappedTooltip(c, hdr, tip)
+								bui.WrappedTooltip(hdr, tip)
 							}
 							hdr.Children(func() {
 								if strings.TrimSpace(e.Badge) != "" {
-									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
-										Background(pal.Card).Border(1, spanBadgeBorder).
-										AlignItems(ui.Center).Shrink(0).Children(func() {
-										ui.Text(c, e.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+									ui.Row().Style(mygostyle.Height(22), mygostyle.Padding(0, theme.Space8, 0, theme.Space8), mygostyle.Radius(theme.RadiusSM), mygostyle.Background(pal.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(spanBadgeBorder), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+										ui.Text(e.Badge).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.FontWeight(mygostyle.Weight(
+											theme.WeightControl)), mygostyle.TextColor(pal.Accent), mygostyle.SingleLine(true))
 									})
 								}
-								ui.Text(c, e.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-									TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+								ui.Text(e.Title).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 								if strings.TrimSpace(e.Span) != "" {
-									ui.Text(c, e.Span).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-										TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+									ui.Text(e.Span).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 								}
 								if hasDetails {
 									chev := icons.ChevronDown
 									if expanded {
 										chev = icons.ChevronUp
 									}
-									hdrActive := hdr.Hovered() || hdr.Pressed()
-									icons.DrawAnimated(c, chev, theme.IconInline, pal.HoverIconColors(hdrActive), hdrActive)
+									icons.DrawAnimated(chev, theme.IconInline, pal.HoverIconColors(false), false)
 								}
 							})
-							if hasDetails && hdr.Clicked() && bindings != nil && bindings.ToggleCardExpanded != nil {
-								bindings.ToggleCardExpanded(spanStateKey, true)
+							if hasDetails {
+								hdr.OnClick(func() {
+									if bindings != nil && bindings.ToggleCardExpanded != nil {
+										bindings.ToggleCardExpanded(spanStateKey, true)
+										bui.Invalidate()
+									}
+								})
 							}
 							if expanded && hasDetails {
-								ui.Box(c).FillWidth().Height(1).Background(spanBadgeBorder)
-								ui.Row(c).FillWidth().MinWidth(0).Wrap().
-									Padding(theme.Space8, theme.Space12).Gap(theme.Space6).Children(func() {
+								// TODO(mygo 1.0): .Background(spanBadgeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+								ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(1), mygostyle.Background(spanBadgeBorder))
+								ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space6)).Children(func() {
 									for _, det := range e.Details {
-										ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
-											Background(pal.Card).AlignItems(ui.Center).Shrink(0).Children(func() {
-											ui.Text(c, det).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-												TextColor(pal.TextSecondary).SingleLine()
+										// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+										ui.Row().Style(mygostyle.Height(22), mygostyle.Padding(0, theme.Space8, 0, theme.Space8), mygostyle.Radius(theme.RadiusSM), mygostyle.Background(pal.Card), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+											// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+											ui.Text(det).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 										})
 									}
 								})
@@ -1507,78 +1502,87 @@ func renderLogTimeline(
 					padBot = theme.Space4
 				}
 				if clickable {
-					content = ui.ButtonBase(c.Key(rowKey+"-act")).Grow(1).MinWidth(0).
-						Padding(theme.Space8, theme.Space6, padBot, theme.Space6).
-						Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Disabled(busyAction != "").Label(e.Title)
-					if content.Hovered() {
-						content.Background(pal.Hover)
-					}
+					content = ui.ButtonBase().Key(rowKey+"-act").Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, theme.Space6, padBot, theme.Space6), mygostyle.Radius(theme.RadiusSM), mygostyle.Cursor(mygostyle.CursorPointer), mygostyle.Hover(mygostyle.Background(pal.Hover))).Disabled(busyAction != "").Label(e.Title)
 				} else {
-					content = ui.Column(c).Grow(1).MinWidth(0).
-						Padding(theme.Space8, 0, padBot, 0)
+					content = ui.Column().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, 0, padBot, 0))
 				}
 				if tip := strings.TrimSpace(e.Tooltip); tip != "" {
-					bui.WrappedTooltip(c, content, tip)
+					bui.WrappedTooltip(content, tip)
 				}
 				content.Children(func() {
-					ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
-						ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, e.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-								TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space4)).Children(func() {
+						ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
+							ui.Text(e.Title).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pal.Text), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 							if strings.TrimSpace(e.Status) != "" {
 								statusColor := pal.TextSecondary
 								if toneLower == "danger" || toneLower == "error" {
 									statusColor = pal.Danger
 								}
-								ui.Text(c, e.Status).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-									TextColor(statusColor).Shrink(0).SingleLine()
+								ui.Text(e.Status).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(statusColor), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 							}
 						})
 						if strings.TrimSpace(e.SubText) != "" {
-							ui.Text(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).MinWidth(0).SingleLine().Ellipsis("…")
+							ui.Text(e.SubText).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						}
 						if len(e.Tags) > 0 {
-							ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space6).Padding(theme.Space2, 0, 0, 0).Children(func() {
+							ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(theme.Space6), mygostyle.Padding(theme.Space2, 0, 0, 0)).Children(func() {
 								for _, tag := range e.Tags {
-									ui.Row(c).Height(22).PaddingX(theme.Space8).Radius(theme.RadiusSM).
-										Background(pal.Shell).AlignItems(ui.Center).MinWidth(0).Shrink(1).Children(func() {
-										ui.Text(c, tag).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+									ui.Row().Style(mygostyle.Height(22), mygostyle.Padding(0, theme.Space8, 0, theme.Space8), mygostyle.Radius(theme.RadiusSM), mygostyle.Background(pal.Shell), mygostyle.Align(mygostyle.Center), mygostyle.MinWidth(0), mygostyle.Shrink(1)).Children(func() {
+										ui.Text(tag).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.Text), mygostyle.Shrink(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 									})
 								}
 							})
 						}
 					})
 				})
-				if clickable && busyAction == "" && content.Clicked() {
-					onAction(actID, cloneValues(values))
+				if clickable && busyAction == "" {
+					content.OnClick(func() {
+						onAction(actID, cloneValues(values))
+					})
 				}
 			})
 		}
 	})
 }
 
-type logListCopyKey struct{}
+var (
+	logListStateMu sync.Mutex
+	logListStates  = map[string]*logListCopyState{}
+)
 
 type logListCopyState struct {
-	RowIndex    int
-	Key         string
-	CopiedUntil time.Time
+	RowIndex         int
+	Key              string
+	CopiedUntil      time.Time
+	HoveredThumbKey  string
+	HoveredThumbRect ui.Rect
+	ThumbRects       map[string]ui.Rect
+}
+
+func getLogListCopyState(scopeKey string) *logListCopyState {
+	logListStateMu.Lock()
+	defer logListStateMu.Unlock()
+	st, ok := logListStates[scopeKey]
+	if !ok {
+		st = &logListCopyState{RowIndex: -1, ThumbRects: map[string]ui.Rect{}}
+		logListStates[scopeKey] = st
+	}
+	return st
 }
 
 func renderLogThumbZoomOverlay(
-	c *ui.Context,
+
 	pal theme.Palette,
 	rowKey string,
-	thumb ui.Element,
+	thumbRect ui.Rect,
 	asset logMediaAsset,
 	fileName string,
 ) {
-	if c == nil || !thumb.Valid() || asset.Image == nil {
+	c := ui.Current()
+	if c == nil || thumbRect.W <= 0 || asset.Image == nil {
 		return
 	}
-	vpW, vpH := c.Size()
+	vpW, vpH := bui.WindowSize(c)
 	maxW := float32(280)
 	maxH := float32(220)
 	if vpW > theme.Space24*2 {
@@ -1614,34 +1618,40 @@ func renderLogThumbZoomOverlay(
 			frameBorder = pal.GlassOutlineOn(frameBG)
 		}
 	}
-	ui.Overlay(c, func() {
-		card := ui.Column(c.Key(rowKey+"-zoom-pop")).
+	cardW := drawW + pad*2
+	cardH := drawH + pad*2 + 24
+	left := thumbRect.X
+	if vpW > 0 && left+cardW > vpW-theme.Space8 {
+		left = max(theme.Space8, vpW-theme.Space8-cardW)
+	}
+	top := thumbRect.Y + thumbRect.H + theme.Space6
+	if vpH > 0 && top+cardH > vpH-theme.Space8 {
+		top = max(theme.Space8, thumbRect.Y-theme.Space6-cardH)
+	}
+	ui.Overlay(func() {
+		card := ui.Column().Key(rowKey+"-zoom-pop").
 			IgnoreInput(true).
-			Padding(pad).Gap(theme.Space6).
-			AttachTo(thumb, ui.AnchorTopLeft, ui.AnchorBottomLeft).
-			AttachedOrigin().
-			Margin(theme.Space6, 0)
+			Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(left), mygostyle.Top(top), mygostyle.Padding(pad), mygostyle.Gap(theme.Space6))
+
 		if glassShell {
-			bui.FloatingSurface(card, bui.FloatingLightboxCard).Transition(bui.PopupTransition())
+			bui.FloatingSurface(card, bui.FloatingLightboxCard).Style(bui.PopupTransition())
 		} else {
 			bui.PopoverSurface(card)
 		}
 		card.Children(func() {
-			frame := ui.Box(c).Size(drawW, drawH).Radius(frameRadius).Clip().
-				Background(frameBG).Border(1, frameBorder).Center()
+			frame := ui.Box().Style(mygostyle.Width(drawW), mygostyle.Height(drawH), mygostyle.Radius(frameRadius), mygostyle.Overflow(mygostyle.Clip), mygostyle.Background(frameBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(frameBorder), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
 			frame.Children(func() {
-				ui.Image(c, asset.Image).Fill().Fit(ui.Contain)
+				img := asset.Image
+				ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
 			})
 			if strings.TrimSpace(fileName) != "" || (sw > 0 && sh > 0) {
-				ui.Row(c).Width(drawW).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row().Style(mygostyle.Width(drawW), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 					if strings.TrimSpace(fileName) != "" {
-						ui.Text(c, fileName).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+						ui.Text(fileName).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TruncateMiddle()
 					}
 					if sw > 0 && sh > 0 {
 						dims := fmt.Sprintf("%d×%d", int(math.Round(float64(sw))), int(math.Round(float64(sh))))
-						ui.Text(c, dims).Font("monospace").FontSize(theme.FontMicro).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).Shrink(0).SingleLine()
+						ui.Text(dims).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMicro), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
 					}
 				})
 			}
@@ -1650,7 +1660,7 @@ func renderLogThumbZoomOverlay(
 }
 
 func renderLogEntries(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -1659,10 +1669,12 @@ func renderLogEntries(
 	sidebar bool,
 	onAction func(actionID string, currentValues map[string]any),
 ) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	if len(item.Entries) == 0 {
 		if strings.TrimSpace(item.EmptyText) != "" {
-			ui.Text(c, item.EmptyText).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(item.EmptyText).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 		}
 		return
 	}
@@ -1745,7 +1757,7 @@ func renderLogEntries(
 		rowRadius = theme.RadiusMD
 		rowPadX = theme.Space8
 		rowGap = theme.Space8
-		rowBG = ui.Transparent
+		rowBG = mygostyle.Transparent
 		titleSize = theme.FontBody
 		titleLine = theme.LineBody
 	}
@@ -1753,33 +1765,28 @@ func renderLogEntries(
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
 		rowRadius = theme.RadiusListG
-		rowBG = ui.Transparent
+		rowBG = mygostyle.Transparent
 	}
-	listCol := ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6)
-	var copyState *logListCopyState
-	var now time.Time
-	if anyCopyable {
-		copyState = ui.Local(listCol, logListCopyKey{}, func() logListCopyState {
-			return logListCopyState{RowIndex: -1}
-		})
-		now = c.Now()
-		if copyState != nil && !copyState.CopiedUntil.IsZero() {
-			if now.Before(copyState.CopiedUntil) {
-				if rem := copyState.CopiedUntil.Sub(now); rem > 0 {
-					c.After(rem + 5*time.Millisecond)
-				}
-			} else {
-				copyState.RowIndex = -1
-				copyState.Key = ""
-				copyState.CopiedUntil = time.Time{}
+	listCol := ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6))
+	copyState := getLogListCopyState(pluginID + ":" + item.ID)
+	now := c.Now()
+	if anyCopyable && copyState != nil && !copyState.CopiedUntil.IsZero() {
+		if now.Before(copyState.CopiedUntil) {
+			if rem := copyState.CopiedUntil.Sub(now); rem > 0 {
+				bui.ScheduleInvalidate(rem + 5*time.Millisecond)
 			}
+		} else {
+			copyState.RowIndex = -1
+			copyState.Key = ""
+			copyState.CopiedUntil = time.Time{}
 		}
 	}
 
 	listCol.Children(func() {
 		for idx, entry := range item.Entries {
+			rowIdx := idx
 			e := entry
-			rowKey := fmt.Sprintf("plugin-log-%s-%s-%d", pluginID, item.ID, idx)
+			rowKey := fmt.Sprintf("plugin-log-%s-%s-%d", pluginID, item.ID, rowIdx)
 			copyText := strings.TrimSpace(e.CopyText)
 			canCopy := canCopyClipboard && copyText != ""
 			actID := strings.TrimSpace(e.ActionID)
@@ -1808,11 +1815,11 @@ func renderLogEntries(
 
 			var asset logMediaAsset
 			if spec.HasBox && spec.FetchImage {
-				asset = resolveLogMediaAsset(bindings, spec.MediaURL, c.Services())
+				asset = resolveLogMediaAsset(bindings, spec.MediaURL, bui.CurrentServices())
 			}
 
 			copyKey := copyText + "\x00" + e.Title + "\x00" + e.Time
-			isCopied := canCopy && copyState != nil && copyState.RowIndex == idx && copyState.Key == copyKey &&
+			isCopied := canCopy && copyState != nil && copyState.RowIndex == rowIdx && copyState.Key == copyKey &&
 				!copyState.CopiedUntil.IsZero() && now.Before(copyState.CopiedUntil)
 
 			itemPadX := rowPadX
@@ -1822,29 +1829,21 @@ func renderLogEntries(
 
 			var row ui.Element
 			if clickable {
-				row = ui.ButtonBase(c.Key(rowKey)).FillWidth().MinWidth(0).
-					Height(rowHeight).PaddingX(itemPadX).Gap(rowGap).
-					Radius(rowRadius).Background(rowBG).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween).
-					Cursor(ui.CursorPointer).Disabled(rowDisabled).Label(e.Title)
+				row = ui.ButtonBase().Key(rowKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(rowHeight), mygostyle.Padding(0, itemPadX, 0, itemPadX), mygostyle.Gap(rowGap), mygostyle.Radius(rowRadius), mygostyle.Background(rowBG), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween), mygostyle.Cursor(mygostyle.CursorPointer)).Disabled(rowDisabled).Label(e.Title)
 				if e.Ratio <= 0 && !glassShell {
-					if row.Pressed() {
-						row.Background(pal.Selected)
-					} else if row.Hovered() {
-						row.Background(pal.Hover)
-					}
+					row.Style(
+						mygostyle.Hover(mygostyle.Background(pal.Hover)),
+						mygostyle.Pressed(mygostyle.Background(pal.Selected)),
+					)
 				}
 			} else {
-				row = ui.Row(c.Key(rowKey)).FillWidth().MinWidth(0).
-					Height(rowHeight).PaddingX(itemPadX).Gap(rowGap).
-					Radius(rowRadius).Background(rowBG).
-					AlignItems(ui.Center).Justify(ui.SpaceBetween)
-				if e.Ratio <= 0 && row.Hovered() && !glassShell {
-					row.Background(pal.Hover)
+				row = ui.Row().Key(rowKey).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Height(rowHeight), mygostyle.Padding(0, itemPadX, 0, itemPadX), mygostyle.Gap(rowGap), mygostyle.Radius(rowRadius), mygostyle.Background(rowBG), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween))
+				if e.Ratio <= 0 && !glassShell {
+					row.Style(mygostyle.Hover(mygostyle.Background(pal.Hover)))
 				}
 			}
 			if glassShell && e.Ratio <= 0 {
-				bui.GlassListRowSurface(row, isCopied || row.Pressed(), row.Hovered())
+				bui.GlassListRowSurface(row, isCopied, false)
 			}
 
 			if e.Ratio > 0 {
@@ -1864,34 +1863,38 @@ func renderLogEntries(
 				})
 			}
 
-			if allArrow {
-				if tip := strings.TrimSpace(e.Tooltip); tip != "" {
-					bui.WrappedTooltip(c, row, tip)
+			attachRowClick := func(el ui.Element) {
+				if !clickable {
+					return
 				}
-				row.Children(func() {
-					ui.Text(c, e.Title).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.TextSecondary).Grow(1).Basis(0).MinWidth(0).SingleLine().Ellipsis("…")
-					ui.Text(c, "→").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.Accent).Shrink(0).SingleLine()
-					ui.Row(c).Grow(1).Basis(0).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, e.Time).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
-					})
-				})
-				if clickable && row.Clicked() {
+				el.OnClick(func() {
 					if canCopy {
-						c.Services().WriteClipboard(copyText)
+						c.WriteClipboard(copyText)
 						if copyState != nil {
-							copyState.RowIndex = idx
+							copyState.RowIndex = rowIdx
 							copyState.Key = copyKey
 							copyState.CopiedUntil = c.Now().Add(1500 * time.Millisecond)
-							c.After(1505 * time.Millisecond)
+							bui.ScheduleInvalidate(1505 * time.Millisecond)
 						}
-						c.Invalidate()
+						bui.Invalidate()
 					} else if !rowDisabled && onAction != nil {
 						onAction(actID, cloneValues(values))
 					}
+				})
+			}
+
+			if allArrow {
+				if tip := strings.TrimSpace(e.Tooltip); tip != "" {
+					bui.WrappedTooltip(row, tip)
 				}
+				row.Children(func() {
+					ui.Text(e.Title).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+					ui.Text("→").Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.Accent), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+					ui.Row().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center)).Children(func() {
+						ui.Text(e.Time).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.Text), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+					})
+				})
+				attachRowClick(row)
 				continue
 			}
 
@@ -1900,101 +1903,105 @@ func renderLogEntries(
 				showDot = false
 			}
 			toneLower := strings.ToLower(strings.TrimSpace(e.Tone))
-			rowHovered := row.Hovered()
 
 			var thumbEl ui.Element
 			var infoEl ui.Element
 
 			row.Children(func() {
 				if spec.HasBox {
-					thumb := ui.Box(c.Key(rowKey+"-thumb")).Size(thumbSize, thumbSize).Shrink(0).
-						Radius(theme.RadiusSM).Clip().Center()
+					thumb := ui.Box().Key(rowKey+"-thumb").Style(mygostyle.Width(thumbSize), mygostyle.Height(thumbSize), mygostyle.NoShrink(true), mygostyle.Radius(theme.RadiusSM), mygostyle.Overflow(mygostyle.Clip), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
 					thumbEl = thumb
-					thumbBorder := pal.Hairline
-					if thumb.Hovered() && asset.Image != nil {
-						thumbBorder = pal.Accent
-					} else if rowHovered {
-						thumbBorder = pal.BtnBorder
-					}
 					if glassShell {
-						bui.ChipSurface(thumb, false).Size(thumbSize, thumbSize).Padding(0).Radius(theme.RadiusSM)
-						if thumb.Hovered() && asset.Image != nil {
-							thumb.Border(theme.GlassBorderWidth, thumbBorder)
+						bui.ChipSurface(thumb, false).Style(mygostyle.Width(thumbSize), mygostyle.Height(thumbSize), mygostyle.Padding(0), mygostyle.Radius(theme.RadiusSM))
+						if asset.Image != nil {
+							thumb.Style(mygostyle.Hover(mygostyle.BorderWidth(theme.GlassBorderWidth), mygostyle.BorderColor(pal.Accent)))
 						}
 					} else {
-						thumb.Background(pal.Card).Border(1, thumbBorder)
+						thumb.Style(mygostyle.Background(pal.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline))
+						if asset.Image != nil {
+							thumb.Style(mygostyle.Hover(mygostyle.BorderColor(pal.Accent)))
+						}
+					}
+					if asset.Image != nil {
+						rk := rowKey
+						thumb.DrawOver(func(_ *ui.Painter, bounds ui.Rect) {
+							copyState.ThumbRects[rk] = bounds
+						})
+						thumb.OnHover(func(in bool) {
+							if in {
+								copyState.HoveredThumbKey = rk
+								copyState.HoveredThumbRect = copyState.ThumbRects[rk]
+							} else if copyState.HoveredThumbKey == rk {
+								copyState.HoveredThumbKey = ""
+							}
+							bui.Invalidate()
+						})
 					}
 					thumb.Children(func() {
 						switch {
 						case asset.Image != nil:
-							ui.Image(c, asset.Image).Fill().Fit(ui.Cover)
+							img := asset.Image
+							ui.Image(func() ui.ImageSource { return img }).Fit(ui.Cover).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
 						case asset.Loading:
-							icons.Draw(c, icons.Image, thumbIconSize, pal.DuoIconColors(pal.TextSecondary))
+							icons.Draw(icons.Image, thumbIconSize, pal.DuoIconColors(pal.TextSecondary))
 						default:
-							icons.DrawAnimated(c, spec.Icon, thumbIconSize, pal.DuoIconColors(pal.TextSecondary), rowHovered)
+							icons.DrawAnimated(spec.Icon, thumbIconSize, pal.DuoIconColors(pal.TextSecondary), false)
 						}
 					})
 				}
 
-				info := ui.Row(c).Grow(1).MinWidth(0).FillHeight().Gap(rowGap).AlignItems(ui.Center).Justify(ui.SpaceBetween)
+				info := ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill), mygostyle.Gap(rowGap), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween))
 				infoEl = info
 				info.Children(func() {
-					ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+					ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
 						if !spec.HasBox && showDot {
-							ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+							ui.Box().Style(mygostyle.Width(theme.Space6), mygostyle.Height(theme.Space6), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotColor), mygostyle.NoShrink(true))
 						}
-						ui.Text(c, e.Title).FontSize(titleSize).FixedLineHeight(titleLine).
-							TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						ui.Text(e.Title).Style(mygostyle.FontSize(titleSize), mygostyle.FixedLineHeight(titleLine), mygostyle.TextColor(pal.Text), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						if strings.TrimSpace(e.SubText) != "" {
-							ui.Text(c, e.SubText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).MinWidth(0).Shrink(2).SingleLine().Ellipsis("…")
+							ui.Text(e.SubText).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(2), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						}
 					})
 					if hasStatus || hasTime {
-						meta := ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Shrink(0)
+						meta := ui.Row().Style(mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true))
 						if glassShell {
-							meta.Gap(theme.Space6).Shrink(1).MinWidth(0)
+							meta.Style(mygostyle.Gap(theme.Space6), mygostyle.Shrink(1), mygostyle.MinWidth(0))
 						}
 						meta.Children(func() {
 							if hasStatus {
-								status := ui.Row(c).Width(statusColW).Gap(theme.Space4).Justify(ui.End).AlignItems(ui.Center).Shrink(0)
+								status := ui.Row().Style(mygostyle.Width(statusColW), mygostyle.Gap(theme.Space4), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true))
 								if glassShell {
-									status.Shrink(1).MinWidth(0)
+									status.Style(mygostyle.Shrink(1), mygostyle.MinWidth(0))
 								}
 								status.Children(func() {
 									switch {
 									case isCopied:
-										icons.Draw(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Success))
-										ui.Text(c, theme.Tr("已复制", "Copied")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											FontWeight(theme.WeightControl).TextColor(pal.Success).SingleLine()
+										icons.Draw(icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.Success))
+										ui.Text(theme.Tr("已复制", "Copied")).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.FontWeight(mygostyle.Weight(
+											theme.WeightControl)), mygostyle.TextColor(pal.Success), mygostyle.SingleLine(true))
 									case strings.TrimSpace(e.Status) != "":
 										if spec.HasBox && showDot {
-											ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotColor).Shrink(0)
+											ui.Box().Style(mygostyle.Width(theme.Space6), mygostyle.Height(theme.Space6), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotColor), mygostyle.NoShrink(true))
 										}
 										statusCol := pal.TextSecondary
 										if toneLower == "danger" || toneLower == "error" {
 											statusCol = pal.Danger
 										}
-										ui.Text(c, e.Status).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-											TextColor(statusCol).SingleLine().Ellipsis("…")
-									case canCopy && rowHovered:
-										icons.Draw(c, icons.Copy, theme.IconMicro, pal.MinimalIconColors(pal.TextSecondary))
+										ui.Text(e.Status).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(statusCol), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 									}
 								})
 							}
 							if hasTime {
-								timeLabel := ui.Row(c).Width(timeColW).Justify(ui.End).AlignItems(ui.Center).Shrink(0)
+								timeLabel := ui.Row().Style(mygostyle.Width(timeColW), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true))
 								if glassShell {
-									timeLabel.Shrink(1).MinWidth(0)
+									timeLabel.Style(mygostyle.Shrink(1), mygostyle.MinWidth(0))
 								}
 								timeLabel.Children(func() {
 									if strings.TrimSpace(e.Time) != "" {
 										if sidebar {
-											ui.Text(c, e.Time).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-												TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+											ui.Text(e.Time).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 										} else {
-											ui.Text(c, e.Time).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-												TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+											ui.Text(e.Time).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 										}
 									}
 								})
@@ -2011,97 +2018,91 @@ func renderLogEntries(
 			if asset.Image != nil && thumbEl.Valid() {
 				if tip != "" && infoEl.Valid() {
 					if canCopy {
-						bui.TooltipCard(c, infoEl, bui.TooltipCardSpec{
+						bui.TooltipCard(infoEl, bui.TooltipCardSpec{
 							Placement: bui.TooltipAbove,
 							Body:      tip,
 							Note:      theme.Tr("点击复制链接", "Click to copy link"),
 						})
 					} else {
-						bui.WrappedTooltip(c, infoEl, tip)
+						bui.WrappedTooltip(infoEl, tip)
 					}
 				}
-				if thumbEl.Hovered() && !row.Pressed() {
-					renderLogThumbZoomOverlay(c, pal, rowKey, thumbEl, asset, spec.FileName)
+				if copyState.HoveredThumbKey == rowKey {
+					renderLogThumbZoomOverlay(pal, rowKey, copyState.HoveredThumbRect, asset, spec.FileName)
 				}
 			} else if tip != "" {
 				if canCopy {
-					bui.TooltipCard(c, row, bui.TooltipCardSpec{
+					bui.TooltipCard(row, bui.TooltipCardSpec{
 						Placement: bui.TooltipAbove,
 						Body:      tip,
 						Note:      theme.Tr("点击复制链接", "Click to copy link"),
 					})
 				} else {
-					bui.WrappedTooltip(c, row, tip)
+					bui.WrappedTooltip(row, tip)
 				}
 			}
 
-			if clickable && row.Clicked() {
-				if canCopy {
-					c.Services().WriteClipboard(copyText)
-					if copyState != nil {
-						copyState.RowIndex = idx
-						copyState.Key = copyKey
-						copyState.CopiedUntil = c.Now().Add(1500 * time.Millisecond)
-						c.After(1505 * time.Millisecond)
-					}
-					c.Invalidate()
-				} else if !rowDisabled && onAction != nil {
-					onAction(actID, cloneValues(values))
-				}
-			}
+			attachRowClick(row)
 		}
 	})
 }
 
-func renderPreviewItem(c *ui.Context, pluginID string, pv *plugins.UIPreview) {
+func renderPreviewItem(pluginID string, pv *plugins.UIPreview) {
 	pal := theme.Ocean()
 	pcol := pal.PluginPreview(pv.Palette)
 
-	frame := ui.Column(c.Key("plugin-preview-"+pluginID+"-"+pv.Title)).
-		FillWidth().MinWidth(0).
-		Padding(theme.Space16).Gap(theme.Space12).
-		Radius(theme.RadiusLG).Background(pcol.OuterBG).Border(1, pcol.OuterBorder)
+	// TODO(mygo 1.0): .Background(pcol.OuterBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pcol.OuterBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	frame := ui.Column().Key("plugin-preview-"+pluginID+"-"+pv.Title).
+		Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space16), mygostyle.Gap(theme.Space12), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pcol.OuterBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.OuterBorder))
 	bui.Probe(frame, "plugin-preview-"+pluginID)
 
 	frame.Children(func() {
 		// Meta header bar: Title + Badge + resolved Subtitle (e.g. target path in ~/Downloads)
-		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space4).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
-				ui.Text(c, pv.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space4)).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(pv.Title).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
+				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				if strings.TrimSpace(pv.Badge) != "" {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).Radius(theme.RadiusPill).
-						Background(pal.Selected).Border(1, ui.Transparent).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, pv.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+					// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(mygostyle.Height(theme.HeightMicro), mygostyle.Padding(0, theme.Space8, 0, theme.Space8), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(pal.Selected), mygostyle.BorderWidth(1), mygostyle.BorderColor(mygostyle.Transparent), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(pv.Badge).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.FontWeight(mygostyle.Weight(
+							theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true))
 					})
 				}
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if strings.TrimSpace(pv.Subtitle) != "" {
-				ui.Text(c, pv.Subtitle).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(pv.Subtitle).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 			}
 		})
 
 		switch pv.Variant {
 		case "cards":
-			renderPreviewCards(c, pv, pcol)
+			renderPreviewCards(pv, pcol)
 		case "diff":
-			renderPreviewDiff(c, pv, pcol)
+			renderPreviewDiff(pv, pcol)
 		case "article":
-			renderPreviewArticle(c, pv, pcol)
+			renderPreviewArticle(pv, pcol)
 		default:
-			renderPreviewPlan(c, pv, pcol)
+			renderPreviewPlan(pv, pcol)
 		}
 	})
 }
 
-func renderPreviewArticle(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
-	ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16).Radius(theme.RadiusLG).
-		Background(pcol.CanvasBG).Border(1, pcol.CardBorder).Children(func() {
-		ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space16, theme.Space20).Gap(theme.Space10).
-			Radius(theme.RadiusMD).Background(pcol.CardBG).Border(1, pcol.CardBorder).Children(func() {
+func renderPreviewArticle(pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
+	// TODO(mygo 1.0): .Background(pcol.CanvasBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pcol.CardBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space16), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pcol.CanvasBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.CardBorder)).Children(func() {
+		// TODO(mygo 1.0): .Background(pcol.CardBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pcol.CardBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space16, theme.Space20), mygostyle.Gap(theme.Space10), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pcol.CardBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.CardBorder)).Children(func() {
 			lines := splitPreviewLines(pv.Body, 14)
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for _, rawLine := range lines {
 				line := strings.TrimSpace(rawLine)
 				if line == "" {
@@ -2109,39 +2110,45 @@ func renderPreviewArticle(c *ui.Context, pv *plugins.UIPreview, pcol theme.Plugi
 				}
 				switch {
 				case strings.HasPrefix(line, "# "):
-					ui.Text(c, strings.TrimSpace(strings.TrimPrefix(line, "# "))).
-						FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-						FontWeight(theme.WeightTitle).TextColor(pcol.TitleFG)
+					// TODO(mygo 1.0): .TextColor(pcol.TitleFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(strings.TrimSpace(strings.TrimPrefix(line, "# "))).
+						Style(mygostyle.FontSize(theme.FontHeading), mygostyle.FixedLineHeight(theme.LineHeading), mygostyle.FontWeight(mygostyle.Weight(
+							theme.WeightTitle)), mygostyle.TextColor(pcol.TitleFG))
 				case strings.HasPrefix(line, "## "):
-					ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-						ui.Box(c).Size(theme.EdgeStripIdleWidth, theme.FontTitle).Radius(theme.RadiusXS).Background(pcol.AccentFG).Shrink(0)
-						ui.Text(c, strings.TrimSpace(strings.TrimPrefix(line, "## "))).
-							FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-							FontWeight(theme.WeightTitle).TextColor(pcol.AccentFG).Grow(1).MinWidth(0)
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
+						// TODO(mygo 1.0): .Background(pcol.AccentFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Box().Style(mygostyle.Width(theme.EdgeStripIdleWidth), mygostyle.Height(theme.FontTitle), mygostyle.Radius(theme.RadiusXS), mygostyle.Background(pcol.AccentFG), mygostyle.NoShrink(true))
+						// TODO(mygo 1.0): .TextColor(pcol.AccentFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(strings.TrimSpace(strings.TrimPrefix(line, "## "))).
+							Style(mygostyle.FontSize(theme.FontTitle), mygostyle.FixedLineHeight(theme.LineTitle), mygostyle.FontWeight(mygostyle.Weight(
+								theme.WeightTitle)), mygostyle.TextColor(pcol.AccentFG), mygostyle.Grow(1), mygostyle.MinWidth(0))
 					})
 				case strings.HasPrefix(line, "> "):
-					ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space8, theme.Space12).Gap(theme.Space8).
-						Radius(theme.RadiusSM).Background(pcol.AccentSoft).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, strings.TrimSpace(strings.TrimPrefix(line, "> "))).
-							FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pcol.BodyFG).Grow(1).MinWidth(0)
+					// TODO(mygo 1.0): .Background(pcol.AccentSoft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space8), mygostyle.Radius(theme.RadiusSM), mygostyle.Background(pcol.AccentSoft), mygostyle.Align(mygostyle.Center)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pcol.BodyFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(strings.TrimSpace(strings.TrimPrefix(line, "> "))).
+							Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pcol.BodyFG), mygostyle.Grow(1), mygostyle.MinWidth(0))
 					})
 				case strings.HasPrefix(line, "[") && strings.Contains(line, "] "):
-					ui.Text(c, line).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pcol.MutedFG)
+					// TODO(mygo 1.0): .TextColor(pcol.MutedFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(line).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pcol.MutedFG))
 				default:
-					ui.Text(c, line).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pcol.BodyFG)
+					// TODO(mygo 1.0): .TextColor(pcol.BodyFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(line).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.TextColor(pcol.BodyFG))
 				}
 			}
 		})
 	})
 }
 
-func renderPreviewCards(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
+func renderPreviewCards(pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
+	c := ui.Current()
 	if len(pv.Cards) == 0 {
-		renderPreviewArticle(c, pv, pcol)
+		renderPreviewArticle(pv, pcol)
 		return
 	}
-	vpW, _ := c.Size()
+	vpW, _ := bui.WindowSize(c)
 	cols := 3
 	if len(pv.Cards) < cols {
 		cols = len(pv.Cards)
@@ -2149,32 +2156,36 @@ func renderPreviewCards(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginP
 	if vpW > 0 && vpW < 820 && cols > 2 {
 		cols = 2
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space12).Gap(theme.Space12).
-		Radius(theme.RadiusLG).Background(pcol.CanvasBG).Border(1, pcol.CardBorder).Children(func() {
+	// TODO(mygo 1.0): .Background(pcol.CanvasBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pcol.CardBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12), mygostyle.Gap(theme.Space12), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pcol.CanvasBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.CardBorder)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i := 0; i < len(pv.Cards); i += cols {
 			start := i
 			end := min(i+cols, len(pv.Cards))
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Stretch).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Stretch)).Children(func() {
 				for j := start; j < end; j++ {
 					card := pv.Cards[j]
 					cardBG := pcol.CardBG
 					if j == 0 && len(pv.Cards) > 1 {
 						cardBG = pcol.AccentSoft
 					}
-					ui.Column(c).Grow(1).Basis(0).MinWidth(0).
-						Padding(theme.Space12, theme.Space16).Gap(theme.Space8).
-						Radius(theme.RadiusMD).Background(cardBG).Border(1, pcol.CardBorder).Children(func() {
+					// TODO(mygo 1.0): .Background(cardBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(pcol.CardBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Column().Style(mygostyle.Grow(1), mygostyle.Basis(0), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, theme.Space16), mygostyle.Gap(theme.Space8), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(cardBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.CardBorder)).Children(func() {
 						if strings.TrimSpace(card.Badge) != "" {
-							ui.Text(c, card.Badge).Font("monospace").FontSize(theme.FontMeta).
-								FixedLineHeight(theme.LineMeta).TextColor(pcol.MutedFG).SingleLine()
+							// TODO(mygo 1.0): .TextColor(pcol.MutedFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(card.Badge).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pcol.MutedFG), mygostyle.SingleLine(true))
 						}
-						ui.Text(c, card.Title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-							FontWeight(theme.WeightControl).TextColor(pcol.AccentFG).SingleLine().Ellipsis("…")
+						// TODO(mygo 1.0): .TextColor(pcol.AccentFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(card.Title).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+							theme.WeightControl)), mygostyle.TextColor(pcol.AccentFG), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						for _, ln := range splitPreviewLines(card.Body, 5) {
 							if strings.TrimSpace(ln) == "" {
 								continue
 							}
-							ui.Text(c, ln).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pcol.BodyFG)
+							// TODO(mygo 1.0): .TextColor(pcol.BodyFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							ui.Text(ln).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pcol.BodyFG))
 						}
 					})
 				}
@@ -2183,63 +2194,78 @@ func renderPreviewCards(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginP
 	})
 }
 
-func renderPreviewDiff(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
+func renderPreviewDiff(pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
 	pal := theme.Ocean()
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space10)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(pv.Before) != "" {
-			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
-				Radius(theme.RadiusMD).Background(pcol.BeforeBG).Border(1, pcol.BeforeBorder).Children(func() {
-				ui.Text(c, theme.Tr("处理前", "Before")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+			// TODO(mygo 1.0): .Background(pcol.BeforeBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pcol.BeforeBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space10, theme.Space12), mygostyle.Gap(theme.Space4), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pcol.BeforeBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pcol.BeforeBorder)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(theme.Tr("处理前", "Before")).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightControl)), mygostyle.TextColor(pal.TextSecondary))
 				for _, ln := range splitPreviewLines(pv.Before, 6) {
-					ui.Text(c, ln).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(ln).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(pv.After) != "" {
-			ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space10, theme.Space12).Gap(theme.Space4).
-				Radius(theme.RadiusMD).Background(pcol.AfterBG).Border(1, pal.Hairline).Children(func() {
-				ui.Text(c, theme.Tr("处理后", "After")).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-					FontWeight(theme.WeightControl).TextColor(pal.Accent)
+			// TODO(mygo 1.0): .Background(pcol.AfterBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space10, theme.Space12), mygostyle.Gap(theme.Space4), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pcol.AfterBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(theme.Tr("处理后", "After")).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightControl)), mygostyle.TextColor(pal.Accent))
 				for _, ln := range splitPreviewLines(pv.After, 6) {
-					ui.Text(c, ln).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.Text)
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(ln).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.Text))
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if strings.TrimSpace(pv.Body) != "" {
 			for _, ln := range splitPreviewLines(pv.Body, 6) {
 				if strings.TrimSpace(ln) == "" {
 					continue
 				}
-				ui.Text(c, ln).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(ln).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 			}
 		}
 	})
 }
 
-func renderPreviewPlan(c *ui.Context, pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
+func renderPreviewPlan(pv *plugins.UIPreview, pcol theme.PluginPreviewColors) {
 	pal := theme.Ocean()
 	bg, fg, muted := planListColors(pal, pv.Palette, pcol)
-	ui.Column(c).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space16).Gap(theme.Space6).
-		Radius(theme.RadiusMD).Background(bg).Border(1, pal.Hairline).Children(func() {
+	// TODO(mygo 1.0): .Background(bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, theme.Space16), mygostyle.Gap(theme.Space6), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(bg), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline)).Children(func() {
 		lines := splitPreviewLines(pv.Body, 10)
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(lines) == 0 {
-			ui.Text(c, pv.Title).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(muted)
+			// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(pv.Title).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(muted))
 			return
 		}
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, ln := range lines {
 			trimmed := strings.TrimSpace(ln)
 			if trimmed == "" {
 				continue
 			}
-			ui.Text(c, trimmed).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(fg)
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(trimmed).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(fg))
 		}
 	})
 }
 
 // planListColors keeps an operational change list on the app surface. paper and
 // warm are fixed light sheets; using them in dark mode paints light text on white.
-func planListColors(pal theme.Palette, preset string, pcol theme.PluginPreviewColors) (bg, fg, muted ui.Color) {
+func planListColors(pal theme.Palette, preset string, pcol theme.PluginPreviewColors) (bg, fg, muted mygostyle.Color) {
 	if pal.Dark && (preset == "paper" || preset == "warm") {
 		return pal.Card, pal.Text, pal.TextSecondary
 	}
@@ -2324,7 +2350,7 @@ func resolveBuiltInButtonIcon(icon *plugins.UIIcon) *icons.Icon {
 	return nil
 }
 
-func resolveButtonIcon(c *ui.Context, icon *plugins.UIIcon) (*icons.Icon, func(size float32, colors theme.IconColors, active bool)) {
+func resolveButtonIcon(icon *plugins.UIIcon) (*icons.Icon, func(size float32, colors theme.IconColors, active bool)) {
 	if icon == nil {
 		return nil, nil
 	}
@@ -2334,14 +2360,14 @@ func resolveButtonIcon(c *ui.Context, icon *plugins.UIIcon) (*icons.Icon, func(s
 	if icon.Chip != "" || icon.Dot || len(icon.FillPaths) > 0 || len(icon.StrokePaths) > 0 || len(icon.AccentPaths) > 0 {
 		ic := *icon
 		return nil, func(size float32, colors theme.IconColors, active bool) {
-			DrawUIIconAnimated(c, ic, size, colors, active)
+			DrawUIIconAnimated(ic, size, colors, active)
 		}
 	}
 	return nil, nil
 }
 
 func renderPluginActionButton(
-	c *ui.Context,
+
 	idPrefix string,
 	pluginID string,
 	btn plugins.UIButton,
@@ -2359,13 +2385,13 @@ func renderPluginActionButton(
 			style = bui.ButtonSuccess
 		}
 		if fb.LastActionIcon != nil {
-			leading, leadingCustom = resolveButtonIcon(c, fb.LastActionIcon)
+			leading, leadingCustom = resolveButtonIcon(fb.LastActionIcon)
 		} else {
 			chk := icons.Check
 			leading = &chk
 		}
 	} else {
-		leading, leadingCustom = resolveButtonIcon(c, btn.Icon)
+		leading, leadingCustom = resolveButtonIcon(btn.Icon)
 	}
 	label := resolveActionButtonLabel(btn, fb, isBusy, isSuccess)
 	opts := bui.ActionButtonOptions{
@@ -2383,11 +2409,11 @@ func renderPluginActionButton(
 		opts.Height = theme.HeightCompact
 		opts.PaddingX = theme.Space10
 	}
-	return bui.ActionButtonWithOptions(c, opts)
+	return bui.ActionButtonWithOptions(opts)
 }
 
 func renderActionsItem(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -2426,42 +2452,38 @@ func renderActionsItem(
 	renderStatusNode := func(stacked bool) {
 		if activeBusyID != "" {
 			hint := resolveBusyActionHint(activeBusyBtn, fb.ActionProgress)
-			row := ui.Row(c.Key("plugin-act-busy-hint-" + pluginID + "-" + activeBusyID)).
-				Gap(theme.Space6).AlignItems(ui.Center).
-				Transition(bui.CascadeRowTransition(0))
+			row := ui.Row().Key("plugin-act-busy-hint-"+pluginID+"-"+activeBusyID).
+				Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), bui.CascadeRowTransition(0))
 			if stacked {
-				row.FillWidth().MinWidth(0)
+				row.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 			} else {
-				row.Grow(1).MinWidth(theme.SelectCompactMinWidth)
+				row.Style(mygostyle.Grow(1), mygostyle.MinWidth(theme.SelectCompactMinWidth))
 			}
 			row.Children(func() {
-				ui.Text(c, hint).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(hint).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 			})
 			return
 		}
 		if showInlineStatus {
 			firstID := item.Buttons[0].ID
 			dotCol, hasDot := logToneDotColor(pal, resTone)
-			statusWrap := ui.Row(c.Key("plugin-act-status-" + pluginID + "-" + firstID)).
-				Gap(theme.Space6).AlignItems(ui.Center).
-				Transition(bui.CascadeRowTransition(0))
+			statusWrap := ui.Row().Key("plugin-act-status-"+pluginID+"-"+firstID).
+				Style(mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), bui.CascadeRowTransition(0))
 			if stacked {
-				statusWrap.FillWidth().MinWidth(0)
+				statusWrap.Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 			} else {
-				statusWrap.Grow(1).MinWidth(theme.SelectCompactMinWidth)
+				statusWrap.Style(mygostyle.Grow(1), mygostyle.MinWidth(theme.SelectCompactMinWidth))
 			}
-			bui.WrappedTooltip(c, statusWrap, resMsg)
+			bui.WrappedTooltip(statusWrap, resMsg)
 			statusWrap.Children(func() {
 				if hasDot && !fb.SidebarLayout {
-					ui.Box(c).Size(theme.Space6, theme.Space6).Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+					ui.Box().Style(mygostyle.Width(theme.Space6), mygostyle.Height(theme.Space6), mygostyle.Radius(theme.RadiusPill), mygostyle.Background(dotCol), mygostyle.NoShrink(true))
 				}
 				msgColor := pal.TextSecondary
 				if fb.SidebarLayout && resTone == "success" {
 					msgColor = pal.Success
 				}
-				ui.Text(c, resMsg).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(msgColor).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+				ui.Text(resMsg).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(msgColor), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 			})
 		}
 	}
@@ -2470,57 +2492,62 @@ func renderActionsItem(
 	if fb.CompactLayout {
 		colGap = theme.Space6
 	}
-	ui.Column(c).FillWidth().MinWidth(0).Gap(colGap).Children(func() {
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(colGap)).Children(func() {
 		if showCallout {
-			renderActionCallout(c, "plugin-act-callout-"+pluginID+"-"+item.Buttons[0].ID, resMsg, resTone)
+			renderActionCallout("plugin-act-callout-"+pluginID+"-"+item.Buttons[0].ID, resMsg, resTone)
 		}
 
 		if fb.CompactLayout {
 			if showInlineStatus {
 				renderStatusNode(true)
 			}
-			btnRow := ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center)
+			btnRow := ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center))
 			if fb.SidebarLayout {
-				btnRow.Justify(ui.Start)
+				btnRow.Style(mygostyle.Justify(mygostyle.Start))
 				if theme.GlassShellEnabled() {
-					btnRow.Wrap()
+					btnRow.Style(mygostyle.Wrap(true))
 				}
 			} else {
-				btnRow.Wrap().Justify(ui.End)
+				btnRow.Style(mygostyle.Wrap(true), mygostyle.Justify(mygostyle.End))
 			}
 			btnRow.Children(func() {
 				for _, btn := range item.Buttons {
 					b := btn
-					el := renderPluginActionButton(c, "plugin-act-", pluginID, b, fb)
-					if el.Clicked() && fb.BusyAction == "" && onAction != nil {
-						onAction(b.ID, cloneValues(values))
-					}
+					el := renderPluginActionButton("plugin-act-", pluginID, b, fb)
+					el.OnClick(func() {
+						if fb.BusyAction == "" && onAction != nil {
+							onAction(b.ID, cloneValues(values))
+						}
+					})
 				}
 			})
 			return
 		}
 
-		justify := ui.End
+		justify := mygostyle.End
 		if showInlineStatus {
-			justify = ui.SpaceBetween
+			justify = mygostyle.SpaceBetween
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space12).AlignItems(ui.Center).Justify(justify).Children(func() {
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Wrap(true), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center), mygostyle.Justify(justify)).Children(func() {
 			renderStatusNode(false)
 
-			ui.Row(c).Wrap().Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.End).Shrink(0).Children(func() {
+			ui.Row().Style(mygostyle.Wrap(true), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End), mygostyle.NoShrink(true)).Children(func() {
 				for _, btn := range item.Buttons {
 					b := btn
-					el := renderPluginActionButton(c, "plugin-act-", pluginID, b, fb)
-					if el.Clicked() && fb.BusyAction == "" && onAction != nil {
-						onAction(b.ID, cloneValues(values))
-					}
+					el := renderPluginActionButton("plugin-act-", pluginID, b, fb)
+					el.OnClick(func() {
+						if fb.BusyAction == "" && onAction != nil {
+							onAction(b.ID, cloneValues(values))
+						}
+					})
 				}
 			})
 		})
 	})
 }
 
-func renderActionCallout(c *ui.Context, id, message, tone string) {
+func renderActionCallout(id, message, tone string) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	bg, border, fg := pal.DangerSurface, pal.Danger.Alpha(0.35), pal.Danger
 	if tone == "warning" {
@@ -2537,12 +2564,8 @@ func renderActionCallout(c *ui.Context, id, message, tone string) {
 		}
 		fg = pal.GlassTextColor(fg, bg)
 	}
-	ui.Row(c.Key(id)).FillWidth().MinWidth(0).
-		Padding(theme.Space8, theme.Space12).Gap(theme.Space8).Radius(theme.RadiusMD).
-		Background(bg).Border(borderWidth, border).AlignItems(ui.Center).
-		Transition(bui.CascadeRowTransition(0)).Children(func() {
-		ui.Text(c, message).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			TextColor(fg).Grow(1).MinWidth(0)
+	ui.Row().Key(id).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space8, theme.Space12), mygostyle.Gap(theme.Space8), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(bg), mygostyle.BorderWidth(borderWidth), mygostyle.BorderColor(border), mygostyle.Align(mygostyle.Center), bui.CascadeRowTransition(0)).Children(func() {
+		ui.Text(message).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(fg), mygostyle.Grow(1), mygostyle.MinWidth(0))
 	})
 }
 
@@ -2559,14 +2582,13 @@ func compactFolderPath(path string) string {
 	return "…/" + tail
 }
 
-func renderFieldLabel(c *ui.Context, text string) {
+func renderFieldLabel(text string) {
 	pal := theme.Ocean()
-	ui.Text(c, text).
-		FontSize(theme.FontSmall).
-		FixedLineHeight(theme.LineSmall).
-		FontWeight(theme.WeightRegular).
-		TextColor(pal.TextSecondary).
-		SingleLine()
+	// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Text(text).
+		Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.FontWeight(mygostyle.Weight(
+
+			theme.WeightRegular)), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 }
 
 func checklistSelectionSet(item plugins.UIItem, values map[string]any) (map[string]bool, int) {
@@ -2606,7 +2628,7 @@ func commitChecklistSelection(
 }
 
 func renderChecklistSelectAllAction(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -2619,22 +2641,24 @@ func renderChecklistSelectAllAction(
 	if allSelected {
 		toggleLabel = theme.Tr("全不选", "Clear All")
 	}
-	actBtn := bui.SettingsTextAction(c, "plugin-chk-all-"+pluginID+"-"+item.ID, toggleLabel, nil)
+	actBtn := bui.SettingsTextAction("plugin-chk-all-"+pluginID+"-"+item.ID, toggleLabel, nil)
 	if disabled {
-		actBtn.Disabled(true).Opacity(theme.DisabledOpacity)
-	} else if actBtn.Clicked() {
-		nextSet := make(map[string]bool, len(item.Options))
-		if !allSelected {
-			for _, opt := range item.Options {
-				nextSet[opt.Value] = true
+		actBtn.Disabled(true).Style(mygostyle.Opacity(theme.DisabledOpacity))
+	} else {
+		actBtn.OnClick(func() {
+			nextSet := make(map[string]bool, len(item.Options))
+			if !allSelected {
+				for _, opt := range item.Options {
+					nextSet[opt.Value] = true
+				}
 			}
-		}
-		commitChecklistSelection(item, values, nextSet, onChange)
+			commitChecklistSelection(item, values, nextSet, onChange)
+		})
 	}
 }
 
 func renderChecklistAddFolderAction(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	bindings *InputBindings,
@@ -2642,7 +2666,7 @@ func renderChecklistAddFolderAction(
 ) {
 	label := theme.Tr("添加文件夹", "Add Folder")
 	canPick := bindings != nil && bindings.PickChecklistFolder != nil
-	addBtn := bui.IconButton(c, icons.Plus, bui.IconButtonOptions{
+	addBtn := bui.IconButton(icons.Plus, bui.IconButtonOptions{
 		ID:       "plugin-chk-add-" + pluginID + "-" + item.ID,
 		Label:    label,
 		Tooltip:  label,
@@ -2650,8 +2674,10 @@ func renderChecklistAddFolderAction(
 		IconSize: theme.IconInline,
 		Disabled: disabled || !canPick,
 	})
-	if !disabled && canPick && addBtn.Clicked() {
-		bindings.PickChecklistFolder(item.ID, label)
+	if !disabled && canPick {
+		addBtn.OnClick(func() {
+			bindings.PickChecklistFolder(item.ID, label)
+		})
 	}
 }
 
@@ -2678,7 +2704,7 @@ func commitChecklistRemoval(
 }
 
 func renderChecklistFolderRows(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -2694,24 +2720,28 @@ func renderChecklistFolderRows(
 			rows = append(rows, opt)
 		}
 	}
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if len(rows) == 0 {
 		empty := strings.TrimSpace(item.EmptyText)
 		if empty == "" {
 			empty = theme.Tr("点击右上角 + 添加文件夹", "Click + to add a folder")
 		}
 		if inGlassCard {
-			ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.SettingsRowHeight), mygostyle.Align(mygostyle.Center)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(empty).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 			})
 			return
 		}
-		ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space16).Radius(theme.RadiusLG).
-			Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
-			ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+		// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, theme.Space16), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pal.Shell), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(empty).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 		})
 		return
 	}
-	chkCard := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
+	chkCard := ui.Column().Key("plugin-chk-card-"+pluginID+"-"+item.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 	rowPadX := theme.Space16
 	dividerColor := pal.Hairline
 	dividerWidth := float32(1)
@@ -2720,46 +2750,41 @@ func renderChecklistFolderRows(
 		dividerColor = pal.Glass(false).SettingsRowDivider
 		dividerWidth = theme.GlassBorderWidth
 	} else {
-		chkCard.Clip()
+		chkCard.Style(mygostyle.Overflow(mygostyle.Clip))
 		if theme.GlassShellEnabled() {
 			bui.GroupCardSurface(chkCard)
 		} else {
-			chkCard.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+			chkCard.Style(mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pal.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline))
 		}
 	}
 	chkCard.Children(func() {
 		for idx, opt := range rows {
 			o := opt
 			rowID := fmt.Sprintf("plugin-chk-%s-%s-%s", pluginID, item.ID, o.Value)
-			row := ui.Row(c.Key(rowID)).FillWidth().MinWidth(0).
-				MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, rowPadX).
-				Gap(theme.Space12).AlignItems(ui.Center)
+			row := ui.Row().Key(rowID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.SettingsListRowHeight), mygostyle.Padding(theme.Space6, rowPadX), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center))
 			if idx > 0 {
-				row.BorderWidth(dividerWidth, 0, 0, 0).BorderColor(dividerColor)
+				row.Style(mygostyle.BorderWidth(dividerWidth, 0, 0, 0), mygostyle.BorderColor(dividerColor))
 			}
 			row.Children(func() {
-				icons.Draw(c, icons.Folder, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
-				ui.Text(c, o.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Shrink(0)
+				icons.Draw(icons.Folder, theme.IconAction, pal.DuoIconColors(pal.TextSecondary))
+				ui.Text(o.Label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightControl)), mygostyle.TextColor(pal.Text), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 				if strings.TrimSpace(o.Badge) != "" {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusXS).
-						Background(pal.Shell).AlignItems(ui.Center).Shrink(0).Children(func() {
-						ui.Text(c, o.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							TextColor(pal.TextSecondary).SingleLine()
+					ui.Row().Style(mygostyle.Height(theme.HeightMicro), mygostyle.Padding(0, theme.Space6, 0, theme.Space6), mygostyle.Radius(theme.RadiusXS), mygostyle.Background(pal.Shell), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+						ui.Text(o.Badge).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 					})
 				}
-				ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
+				ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center)).Children(func() {
 					if strings.TrimSpace(o.Detail) == "" {
 						return
 					}
-					detail := ui.Text(c, o.Detail).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-						TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+					detail := ui.Text(o.Detail).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 					if strings.TrimSpace(o.Tooltip) != "" {
-						bui.WrappedTooltip(c, detail, o.Tooltip)
+						bui.WrappedTooltip(detail, o.Tooltip)
 					}
 				})
 				removeLabel := theme.Tr("移除", "Remove")
-				removeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+				removeBtn := bui.IconButton(icons.Close, bui.IconButtonOptions{
 					ID:       "plugin-chk-rm-" + pluginID + "-" + item.ID + "-" + o.Value,
 					Label:    removeLabel,
 					Tooltip:  removeLabel,
@@ -2767,8 +2792,10 @@ func renderChecklistFolderRows(
 					IconSize: theme.IconInline,
 					Disabled: disabled,
 				})
-				if !disabled && removeBtn.Clicked() {
-					commitChecklistRemoval(item, values, o.Value, onChange)
+				if !disabled {
+					removeBtn.OnClick(func() {
+						commitChecklistRemoval(item, values, o.Value, onChange)
+					})
 				}
 			})
 		}
@@ -2776,7 +2803,7 @@ func renderChecklistFolderRows(
 }
 
 func renderChecklistItem(
-	c *ui.Context,
+
 	pluginID string,
 	item plugins.UIItem,
 	values map[string]any,
@@ -2791,19 +2818,19 @@ func renderChecklistItem(
 
 	selectedSet, _ := checklistSelectionSet(item, values)
 
-	ui.Column(c.Key("plugin-chk-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0).Gap(theme.Space8).Children(func() {
+	ui.Column().Key("plugin-chk-"+pluginID+"-"+item.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8)).Children(func() {
 		if item.AddFolder {
 			if !hideHeader {
-				ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 					if strings.TrimSpace(item.Label) != "" {
-						renderFieldLabel(c, item.Label)
+						renderFieldLabel(item.Label)
 					} else {
-						ui.Box(c).Grow(1)
+						ui.Box().Style(mygostyle.Grow(1))
 					}
-					renderChecklistAddFolderAction(c, pluginID, item, bindings, disabled)
+					renderChecklistAddFolderAction(pluginID, item, bindings, disabled)
 				})
 			}
-			renderChecklistFolderRows(c, pluginID, item, values, disabled, inGlassCard, onChange)
+			renderChecklistFolderRows(pluginID, item, values, disabled, inGlassCard, onChange)
 			return
 		}
 		if len(item.Options) == 0 {
@@ -2812,34 +2839,37 @@ func renderChecklistItem(
 				empty = theme.Tr("暂无可选项", "No options available")
 			}
 			if inGlassCard {
-				ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+				ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.SettingsRowHeight), mygostyle.Align(mygostyle.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(empty).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 				})
 				return
 			}
-			ui.Row(c).FillWidth().MinWidth(0).Padding(theme.Space12, theme.Space16).Radius(theme.RadiusLG).
-				Background(pal.Shell).Border(1, pal.Hairline).Children(func() {
-				ui.Text(c, empty).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary)
+			// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12, theme.Space16), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pal.Shell), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(empty).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary))
 			})
 			return
 		}
 
 		hasLabel := strings.TrimSpace(item.Label) != ""
 		if !hideHeader && (hasLabel || len(item.Options) > 1) {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Justify(ui.SpaceBetween).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
 				if hasLabel {
-					renderFieldLabel(c, item.Label)
+					renderFieldLabel(item.Label)
 				} else {
-					ui.Box(c).Grow(1)
+					ui.Box().Style(mygostyle.Grow(1))
 				}
 				if len(item.Options) > 1 {
-					renderChecklistSelectAllAction(c, pluginID, item, values, disabled, onChange)
+					renderChecklistSelectAllAction(pluginID, item, values, disabled, onChange)
 				}
 			})
 		}
 
 		// Unified single card with hairline dividers between rows.
-		chkWrap := ui.Column(c.Key("plugin-chk-card-" + pluginID + "-" + item.ID)).FillWidth().MinWidth(0)
+		chkWrap := ui.Column().Key("plugin-chk-card-"+pluginID+"-"+item.ID).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 		rowPadX := theme.Space16
 		dividerColor := pal.Hairline
 		dividerWidth := float32(1)
@@ -2848,101 +2878,91 @@ func renderChecklistItem(
 			dividerColor = pal.Glass(false).SettingsRowDivider
 			dividerWidth = theme.GlassBorderWidth
 		} else {
-			chkWrap.Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline).Clip()
+			chkWrap.Style(mygostyle.Radius(theme.RadiusLG), mygostyle.Background(pal.Card), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Hairline), mygostyle.Overflow(mygostyle.Clip))
 		}
 		chkWrap.Children(func() {
 			for idx, opt := range item.Options {
 				o := opt
 				checked := selectedSet[o.Value]
-				rowChecked := checked
 				rowID := fmt.Sprintf("plugin-chk-%s-%s-%s", pluginID, item.ID, o.Value)
-				cursor := ui.CursorPointer
+				cursor := mygostyle.CursorPointer
 				if disabled {
-					cursor = ui.CursorDefault
+					cursor = mygostyle.CursorDefault
 				}
-				row := ui.CheckboxBase(c.Key(rowID), &rowChecked).Row().FillWidth().MinWidth(0).
-					MinHeight(theme.SettingsListRowHeight).Padding(theme.Space6, rowPadX).
-					Gap(theme.Space12).AlignItems(ui.Center).
-					Cursor(cursor).Disabled(disabled).DimDisabled(false).Label(o.Label)
+				row := ui.ButtonBase().Key(rowID).Role(ui.RoleCheckBox).Style(mygostyle.Direction(mygostyle.Horizontal), mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MinHeight(theme.SettingsListRowHeight), mygostyle.Padding(theme.Space6, rowPadX), mygostyle.Gap(theme.Space12), mygostyle.Align(mygostyle.Center), mygostyle.Cursor(cursor)).Disabled(disabled).DimDisabled(false).Label(o.Label)
 				if inGlassCard {
-					row.Radius(theme.RadiusListG)
+					row.Style(mygostyle.Radius(theme.RadiusListG))
 				}
 				if idx > 0 {
-					row.BorderWidth(dividerWidth, 0, 0, 0).BorderColor(dividerColor)
+					row.Style(mygostyle.BorderWidth(dividerWidth, 0, 0, 0), mygostyle.BorderColor(dividerColor))
 				}
-				hovered := row.Hovered() && !disabled
-				pressed := row.Pressed() && !disabled
-
-				bg := ui.Transparent
-				if pressed {
-					bg = pal.Selected
-				} else if hovered {
-					bg = pal.Hover
+				bui.AnimateSurfaceColors(row, mygostyle.Transparent, mygostyle.Transparent, false)
+				if !disabled {
+					row.Style(
+						mygostyle.Hover(mygostyle.Background(pal.Hover)),
+						mygostyle.Pressed(mygostyle.Background(pal.Selected)),
+					)
 				}
-				bui.AnimateSurfaceColors(row, bg, ui.Transparent, false)
 				if disabled {
-					row.Opacity(theme.DisabledOpacity)
+					row.Style(mygostyle.Opacity(theme.DisabledOpacity))
 				}
 				if strings.TrimSpace(o.Tooltip) != "" {
-					bui.WrappedTooltip(c, row, o.Tooltip)
+					bui.WrappedTooltip(row, o.Tooltip)
 				}
 				bui.Probe(row, rowID)
 
 				row.Children(func() {
-					boxBG := ui.Transparent
+					boxBG := mygostyle.Transparent
 					boxBD := pal.BtnBorder
 					if checked {
 						boxBG = pal.Accent
 						boxBD = pal.Accent
-					} else if hovered {
-						boxBD = pal.Accent
 					}
-					box := ui.Box(c).Size(theme.IconAction, theme.IconAction).Radius(theme.RadiusXS).Center().Shrink(0)
+					box := ui.Box().Style(mygostyle.Width(theme.IconAction), mygostyle.Height(theme.IconAction), mygostyle.Radius(theme.RadiusXS), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.NoShrink(true))
 					bui.AnimateSurfaceColors(box, boxBG, boxBD, true)
 					box.Children(func() {
 						if checked {
-							icons.DrawAnimated(c, icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.AccentText), hovered || pressed)
+							icons.DrawAnimated(icons.Check, theme.IconMicro, pal.MinimalIconColors(pal.AccentText), false)
 						}
 					})
 
 					nameCol := pal.Text
 					nameWeight := theme.WeightControl
-					if !checked && !hovered {
+					if !checked {
 						nameCol = pal.TextSecondary
 						nameWeight = theme.WeightRegular
 					}
-					ui.Text(c, o.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(nameWeight).TextColor(nameCol).SingleLine().Shrink(0)
+					ui.Text(o.Label).Style(mygostyle.FontSize(theme.FontBody), mygostyle.FixedLineHeight(theme.LineBody), mygostyle.FontWeight(mygostyle.Weight(
+						nameWeight)), mygostyle.TextColor(nameCol), mygostyle.SingleLine(true), mygostyle.NoShrink(true))
 
 					if strings.TrimSpace(o.Badge) != "" {
-						ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).Radius(theme.RadiusXS).
-							Background(pal.Shell).AlignItems(ui.Center).Shrink(0).Children(func() {
-							ui.Text(c, o.Badge).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).SingleLine()
+						ui.Row().Style(mygostyle.Height(theme.HeightMicro), mygostyle.Padding(0, theme.Space6, 0, theme.Space6), mygostyle.Radius(theme.RadiusXS), mygostyle.Background(pal.Shell), mygostyle.Align(mygostyle.Center), mygostyle.NoShrink(true)).Children(func() {
+							ui.Text(o.Badge).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.SingleLine(true))
 						})
 					}
 
 					if strings.TrimSpace(o.Detail) != "" {
-						ui.Row(c).Grow(1).MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, o.Detail).Font("monospace").FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-								TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+						ui.Row().Style(mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Justify(mygostyle.End), mygostyle.Align(mygostyle.Center)).Children(func() {
+							ui.Text(o.Detail).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0), mygostyle.Shrink(1), mygostyle.SingleLine(true), mygostyle.Ellipsis("…"))
 						})
 					} else {
-						ui.Box(c).Grow(1)
+						ui.Box().Style(mygostyle.Grow(1))
 					}
 				})
 
-				if !disabled && rowChecked != checked {
-					nextSet := make(map[string]bool, len(selectedSet)+1)
-					for k, v := range selectedSet {
-						nextSet[k] = v
-					}
-					if rowChecked {
-						nextSet[o.Value] = true
-					} else {
-						delete(nextSet, o.Value)
-					}
-					commitChecklistSelection(item, values, nextSet, onChange)
+				if !disabled {
+					row.OnClick(func() {
+						nextSet := make(map[string]bool, len(selectedSet)+1)
+						for k, v := range selectedSet {
+							nextSet[k] = v
+						}
+						if !checked {
+							nextSet[o.Value] = true
+						} else {
+							delete(nextSet, o.Value)
+						}
+						commitChecklistSelection(item, values, nextSet, onChange)
+					})
 				}
 			}
 		})

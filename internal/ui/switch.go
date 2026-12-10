@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"block/internal/theme"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,6 +57,7 @@ type SwitchOptions struct {
 	Disabled    bool
 	PluckKey    string // optional key shared with PluckDivider to emit wave ripples below the switch
 	Tooltip     string // optional hover tooltip
+	OnChange    func(bool)
 }
 
 type pluckKind uint8
@@ -250,12 +252,17 @@ func fillAlphaTarget(on bool, phase SwitchPhase) float32 {
 }
 
 // Switch renders the global Block Pluck Switch at compact size.
-func Switch(c *ui.Context, id, label string, value *bool) bool {
-	return SwitchWithOptions(c, SwitchOptions{
-		ID:    id,
-		Label: label,
-		Value: value,
-		Size:  SwitchCompact,
+func Switch(id, label string, value *bool, onChange ...func(bool)) bool {
+	var fn func(bool)
+	if len(onChange) > 0 {
+		fn = onChange[0]
+	}
+	return SwitchWithOptions(SwitchOptions{
+		ID:       id,
+		Label:    label,
+		Value:    value,
+		Size:     SwitchCompact,
+		OnChange: fn,
 	})
 }
 
@@ -263,7 +270,8 @@ func Switch(c *ui.Context, id, label string, value *bool) bool {
 // coverage: off/on, hover, directional press stretch, busy spinner, error ring
 // and shake, disabled (both on & off), keyboard focus ring, reduced motion,
 // and optional PluckDivider ripple coordination.
-func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
+func SwitchWithOptions(opts SwitchOptions) bool {
+	c := ui.Current()
 	pal := theme.Ocean()
 	var fallback bool
 	valPtr := opts.Value
@@ -271,47 +279,29 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 		valPtr = &fallback
 		opts.Disabled = true
 	}
-	prev := *valPtr
 	phase := resolveSwitchPhase(opts)
 	isBusy := phase == SwitchBusy
 	isDisabled := opts.Disabled
 	blocked := isDisabled || isBusy
 
 	if opts.ID != "" {
-		c.Key(opts.ID)
+		// key applied below
 	}
 
 	trackW, trackH, knobSize, pad, maxStretch, hitH := switchMetrics(opts.Size)
-	cursor := ui.CursorPointer
+	cursor := s.CursorPointer
 	if blocked {
-		cursor = ui.CursorDefault
+		cursor = s.CursorDefault
 	}
 
-	sw := ui.SwitchBase(c, valPtr).Size(trackW, hitH).Shrink(0).
-		Cursor(cursor).Disabled(blocked).DimDisabled(false).Label(opts.Label).FocusRing(false)
-
-	// Guard against any value mutation while busy or disabled.
-	if blocked && *valPtr != prev {
-		*valPtr = prev
+	valSig := ui.NewSignal(*valPtr)
+	hoveredSig := ui.NewSignal(false)
+	pressedSig := ui.NewSignal(false)
+	sw := ui.SwitchBase(valSig).Style(s.Width(trackW), s.Height(hitH), s.NoShrink(true), s.Cursor(cursor)).Disabled(blocked).DimDisabled(false).Label(opts.Label).FocusRing(false)
+	if opts.ID != "" {
+		sw.Key(opts.ID)
 	}
-
 	curOn := *valPtr
-	changed := curOn != prev
-	if changed && curOn && opts.AsyncEnable {
-		phase = SwitchBusy
-		isBusy = true
-	}
-	hovered := sw.Hovered() && !blocked
-	pressed := sw.Pressed() && !blocked
-	focused := sw.FocusVisible() && !isDisabled
-
-	if isDisabled {
-		sw.Opacity(theme.DisabledOpacity)
-	}
-	if opts.Tooltip != "" {
-		Tooltip(c, sw, opts.Tooltip)
-	}
-
 	glassMode := theme.GlassShellEnabled()
 	prefs := c.Preferences()
 	useOpaque := glassMode && theme.GlassUsesOpaqueSurface(prefs)
@@ -329,10 +319,55 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	reduceMotion := testing.Testing() || prefs.ReduceMotion
 	now := time.Now()
 	if stateKey != "" {
-		updateSwitchState(stateKey, opts.PluckKey, curOn, phase, pressed, opts.ErrorKey, now, reduceMotion)
+		updateSwitchState(stateKey, opts.PluckKey, curOn, phase, false, opts.ErrorKey, now, reduceMotion)
+	}
+
+	sw.OnHover(func(in bool) {
+		hoveredSig.Set(in && !blocked)
+		sw.Repaint()
+	})
+	sw.OnPress(func(down bool) {
+		pressedSig.Set(down && !blocked)
+		if stateKey != "" {
+			updateSwitchState(stateKey, opts.PluckKey, valSig.Peek(), phase, down && !blocked, opts.ErrorKey, time.Now(), reduceMotion)
+		}
+		sw.Repaint()
+	})
+
+	sw.OnChange(func() {
+		v := valSig.Peek()
+		if blocked {
+			valSig.Set(*valPtr)
+			return
+		}
+		if v == *valPtr {
+			return
+		}
+		*valPtr = v
+		trackToggle(opts.ID, v)
+		if stateKey != "" {
+			updateSwitchState(stateKey, opts.PluckKey, v, phase, pressedSig.Peek() && !blocked, opts.ErrorKey, time.Now(), reduceMotion)
+		}
+		if opts.OnChange != nil {
+			opts.OnChange(v)
+		}
+		sw.Repaint()
+		Invalidate()
+	})
+
+	if isDisabled {
+		sw.Style(ui.LiveOpacity(theme.DisabledOpacity))
+	}
+	if opts.Tooltip != "" {
+		Tooltip(sw, opts.Tooltip)
 	}
 
 	sw.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		onNow := valSig.Peek()
+		hovered := hoveredSig.Peek() && !blocked
+		pressed := pressedSig.Peek() && !blocked
+		focused := sw.FocusVisible() && !isDisabled
+
 		pNow := p.Now()
 		if pNow.IsZero() {
 			pNow = time.Now()
@@ -341,16 +376,16 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 
 		pos := float32(0)
 		fillRatio := float32(0)
-		fillA := fillAlphaTarget(curOn, phase)
+		fillA := fillAlphaTarget(onNow, phase)
 		stretchAmt := float32(0)
 		shakeX := float32(0)
 		animating := false
 		var spinAngle float32
 
 		if stateKey != "" {
-			pos, fillRatio, fillA, stretchAmt, shakeX, spinAngle, animating = sampleSwitchState(stateKey, curOn, phase, pressed, pNow, rm)
+			pos, fillRatio, fillA, stretchAmt, shakeX, spinAngle, animating = sampleSwitchState(stateKey, onNow, phase, pressed, pNow, rm)
 		} else {
-			if curOn {
+			if onNow {
 				pos = 1
 				fillRatio = 1
 			}
@@ -382,7 +417,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 				W: trackRect.W + 6,
 				H: trackRect.H + 6,
 			}
-			p.Stroke(ringRect, pal.Accent, trackR+3, 1.5)
+			p.Border(ringRect, pal.Accent, 1.5, trackR+3)
 		}
 
 		// Base track surface: quiet grey when off (design V4 方案 C).
@@ -427,7 +462,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 
 		// Opaque (accessibility) glass keeps a contrast rim; otherwise the fill alone reads.
 		if useOpaque {
-			p.Stroke(trackRect, pal.GlassOutlineOn(trackCol), trackR, theme.GlassAccessibleBorderWidth)
+			p.Border(trackRect, pal.GlassOutlineOn(trackCol), theme.GlassAccessibleBorderWidth, trackR)
 		}
 
 		// Failed state inner danger ring (1.5px inset).
@@ -438,7 +473,7 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 				W: trackRect.W - 1.5,
 				H: trackRect.H - 1.5,
 			}
-			p.Stroke(errRect, pal.Danger, max(trackR-0.75, 0), 1.5)
+			p.Border(errRect, pal.Danger, 1.5, max(trackR-0.75, 0))
 		}
 
 		// Knob geometry: the knob grows from the small off size to the on size as
@@ -486,13 +521,10 @@ func SwitchWithOptions(c *ui.Context, opts SwitchOptions) bool {
 	if opts.ID != "" {
 		Probe(sw, opts.ID)
 	}
-	if changed {
-		trackToggle(opts.ID, *valPtr)
-	}
-	return changed
+	return false
 }
 
-func drawKnobSpinner(p *ui.Painter, knob ui.Rect, col ui.Color, angle float32, reduced bool) {
+func drawKnobSpinner(p *ui.Painter, knob ui.Rect, col s.Color, angle float32, reduced bool) {
 	cx := knob.X + knob.W*0.5
 	cy := knob.Y + knob.H*0.5
 	r := min(knob.W, knob.H) * 0.27
@@ -757,9 +789,9 @@ func pluckParamsFor(kind pluckKind) pluckParams {
 // PluckDivider renders a quiet 1px hairline that ripples like a plucked string
 // whenever a paired SwitchWithOptions(PluckKey: key) changes state. Zero frames
 // are scheduled at rest or under ReduceMotion.
-func PluckDivider(c *ui.Context, key string) ui.Element {
+func PluckDivider(key string) ui.Element {
 	pal := theme.Ocean()
-	el := ui.Box(c.Key("pluck-div-" + key)).FillWidth().Height(theme.PluckDividerHeight).MinWidth(0)
+	el := ui.Box().Key("pluck-div-"+key).Style(s.Width(s.Fill), s.Height(theme.PluckDividerHeight), s.MinWidth(0))
 	el.Draw(func(p *ui.Painter, bounds ui.Rect) {
 		if bounds.W <= 0 {
 			return
@@ -878,7 +910,7 @@ func pluckOffsetY(x, x0, W, tMs, speed, kWave, decay float64, cfg pluckParams) f
 // PluckSwitchRow renders a self-contained settings row with a Pluck Switch on
 // the right and an automatically wired PluckDivider underneath. Callers only
 // supply id, label, and value; no manual coordinate or wave wiring is needed.
-func PluckSwitchRow(c *ui.Context, id, label string, value *bool, opts SwitchOptions) bool {
+func PluckSwitchRow(id, label string, value *bool, opts SwitchOptions) bool {
 	pal := theme.Ocean()
 	opts.ID = id
 	opts.Label = label
@@ -887,14 +919,14 @@ func PluckSwitchRow(c *ui.Context, id, label string, value *bool, opts SwitchOpt
 		opts.PluckKey = id
 	}
 	var changed bool
-	ui.Column(c.Key("pluck-row-" + id)).FillWidth().MinWidth(0).Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).MinHeight(theme.SettingsRowHeight).
-			AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space16).Children(func() {
-			ui.Text(c, label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightRegular).TextColor(pal.Text).SingleLine().MinWidth(0).Shrink(1).Ellipsis("…")
-			changed = SwitchWithOptions(c, opts)
+	ui.Column().Key("pluck-row-"+id).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(theme.SettingsRowHeight), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(theme.Space16)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+				theme.WeightRegular)), s.TextColor(pal.Text), s.SingleLine(true), s.MinWidth(0), s.Shrink(1), s.Ellipsis("…"))
+			changed = SwitchWithOptions(opts)
 		})
-		PluckDivider(c, opts.PluckKey)
+		PluckDivider(opts.PluckKey)
 	})
 	return changed
 }

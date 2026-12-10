@@ -1,6 +1,7 @@
 package app
 
 import (
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"block/internal/icons"
@@ -41,8 +42,9 @@ func (w *Workspace) feedbackPanelWidth() float32 {
 	return ClampChatWidth(w.feedbackPanelW)
 }
 
-func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-feedback-slot", open, width, gap, true, false, handoff, func() {
+func (w *Workspace) renderFeedbackDock(open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	c := ui.Current()
+	return blockui.DockPanelGapHandoff("docked-feedback-slot", open, width, gap, true, false, handoff, func() {
 		pal := theme.Ocean()
 		pw := w.feedbackPanelWidth()
 		w.mu.RLock()
@@ -50,20 +52,20 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 		sbCollapsed := w.state.SidebarCollapsed
 		w.mu.RUnlock()
 		maxW := ChatLimit(vpW-cardHorizMargin, sbW, sbCollapsed, ChatMinW, ChatMaxW)
-		host := ui.Row(c.Key("feedback-panel-host")).FillHeight().Shrink(0)
+		host := ui.Row().Key("feedback-panel-host").Style(s.Height(s.Fill), s.NoShrink(true))
 		if wrap != nil {
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.VerticalResizeHandle(c, "feedback-panel-resize", &pw, ChatMinW, maxW, true) {
-				w.feedbackPanelW = ClampChatWidth(pw)
-				c.Invalidate()
-			}
+			blockui.VerticalResizeHandle("feedback-panel-resize", &pw, ChatMinW, maxW, true, func(nextW float32) {
+				w.feedbackPanelW = ClampChatWidth(nextW)
+				blockui.Invalidate()
+			})
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column(c.Key("feedback-side-panel")).FillHeight().Width(width).Shrink(0).TextColor(pal.Text)
+			col := ui.Column().Key("feedback-side-panel").Style(s.Height(s.Fill), s.Width(width), s.NoShrink(true), s.TextColor(pal.Text))
 			if !glassShell {
-				col.Background(pal.Paper)
+				col.Style(s.Background(pal.Paper))
 			}
 			blockui.Probe(col, "feedback-side-panel")
 			col.Children(func() {
@@ -73,12 +75,11 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 					hdrHeight = theme.GlassTopOverlayClear
 					rightPad = theme.Space8
 				}
-				header := ui.Row(c.Key("feedback-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
-					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).AlignItems(ui.Center)
+				header := ui.Row().Key("feedback-panel-header").Style(s.Width(s.Fill), s.Height(hdrHeight), s.NoShrink(true), s.Padding(0, rightPad, 0, theme.Space16), s.Gap(theme.Space8), s.Align(s.Center))
 				if glassEdges {
-					header.Absolute().Top(0).Left(0).Right(0).ZIndex(5).PassThrough()
+					header.Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(5)).PassThrough(true)
 				} else if !glassShell {
-					header.Background(pal.Paper)
+					header.Style(s.Background(pal.Paper))
 				}
 				header.Children(func() {
 					viewingLog := w.modals.IsFeedbackViewingLog()
@@ -94,41 +95,43 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 					if glassShell {
 						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
 					}
-					ui.Text(c, title).FontSize(titleSize).FixedLineHeight(titleLine).
-						FontWeight(titleWeight).TextColor(titleColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-					ui.Spacer(c)
+					ui.Text(title).Style(s.FontSize(titleSize), s.FixedLineHeight(titleLine), s.FontWeight(s.Weight(
+						titleWeight)), s.TextColor(titleColor), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0))
+					ui.Spacer()
 					btnSize, btnRad := float32(0), float32(0)
 					if glassShell {
 						btnSize, btnRad = theme.GlassCapsuleBtnSize, theme.RadiusPill
 					}
 					renderAction := func() {
 						if viewingLog {
-							backBtn := blockui.IconButton(c, icons.ArrowLeft, blockui.IconButtonOptions{
+							backBtn := blockui.IconButton(icons.ArrowLeft, blockui.IconButtonOptions{
 								ID:      "feedback-log-back",
 								Label:   theme.Tr("返回反馈", "Back to feedback"),
 								Tooltip: theme.Tr("返回", "Back"),
 								Size:    btnSize,
 								Radius:  btnRad,
 							})
-							if backBtn.Clicked() {
+							backBtn.OnClick(func() {
 								w.modals.CloseFeedbackLog()
-							}
+								blockui.Invalidate()
+							})
 							return
 						}
-						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						closeBtn := blockui.IconButton(icons.Close, blockui.IconButtonOptions{
 							ID:      "feedback-panel-close",
 							Label:   theme.Tr("关闭反馈", "Close feedback"),
 							Tooltip: theme.Tr("关闭", "Close"),
 							Size:    btnSize,
 							Radius:  btnRad,
 						})
-						if closeBtn.Clicked() {
+						closeBtn.OnClick(func() {
 							w.modals.CloseFeedback()
-						}
+							blockui.Invalidate()
+						})
 					}
 					if glassShell {
 						blockui.GlassCapsuleSurface(
-							ui.Row(c.Key("feedback-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+							ui.Row().Key("feedback-panel-header-capsule").Style(s.NoShrink(true), s.Padding(0, theme.Space4, 0, theme.Space4), s.Gap(theme.Space2), s.Align(s.Center)),
 						).Children(renderAction)
 					} else {
 						renderAction()
@@ -138,7 +141,7 @@ func (w *Workspace) renderFeedbackDock(c *ui.Context, open bool, width, vpW, car
 				if glassEdges {
 					padTop = hdrHeight
 				}
-				w.modals.RenderFeedbackPanel(c, padTop)
+				w.modals.RenderFeedbackPanel(padTop)
 			})
 		})
 	})

@@ -1,11 +1,11 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // EdgeFloatColors holds Ocean Paper tokens for the rounded floating
 // Sidebar / AI drawer cards (Scheme A).
 type EdgeFloatColors struct {
-	CardBorder ui.Color
+	CardBorder s.Color
 }
 
 // EdgeFloat returns the floating card colour set for p.
@@ -18,10 +18,10 @@ func (p Palette) EdgeFloat() EdgeFloatColors {
 	}
 	if p.Dark {
 		return EdgeFloatColors{
-			CardBorder: ui.Hex("#343944"),
+			CardBorder: s.Hex("#343944"),
 		}
 	}
 	return EdgeFloatColors{
-		CardBorder: ui.Hex("#dedede"),
+		CardBorder: s.Hex("#dedede"),
 	}
 }

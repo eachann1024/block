@@ -16,6 +16,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
@@ -404,16 +405,16 @@ func (s *Session) insertImportedBlocks(inserted []model.Block, targetID model.Bl
 // PasteFromClipboard inspects clipboard file lists, image bitmaps, URL-over-selection,
 // and semantic HTML / Markdown before falling back to plain text insertion.
 // Returns true when handled by Session (preventing default plain insert).
-func (s *Session) PasteFromClipboard(svc ui.Services, fallbackText string, inlineInput bool) bool {
+func (s *Session) PasteFromClipboard(svc appUi.Services, fallbackText string, inlineInput bool) bool {
 	return s.pasteFromClipboard(svc, fallbackText, inlineInput, false)
 }
 
 // PastePlainFromClipboard handles pasteAndMatchStyle (Cmd/Ctrl+Shift+V) as unformatted plain text.
-func (s *Session) PastePlainFromClipboard(svc ui.Services, fallbackText string, inlineInput bool) bool {
+func (s *Session) PastePlainFromClipboard(svc appUi.Services, fallbackText string, inlineInput bool) bool {
 	return s.pasteFromClipboard(svc, fallbackText, inlineInput, true)
 }
 
-func (s *Session) pasteFromClipboard(svc ui.Services, fallbackText string, inlineInput bool, plainOnly bool) bool {
+func (s *Session) pasteFromClipboard(svc appUi.Services, fallbackText string, inlineInput bool, plainOnly bool) bool {
 	if s.readOnly {
 		return true
 	}
@@ -591,7 +592,7 @@ func localFileURL(absPath string) string {
 	return string(b)
 }
 
-func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
+func (s *Session) openBlockLink(svc appUi.Services, rawLink string) {
 	if s.previewMedia != nil {
 		return
 	}
@@ -994,11 +995,12 @@ func (s *Session) resolveVideoPoster(src, explicitPoster string, allowLoad bool)
 	return nil, false, false
 }
 
-func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.Block) {
+func (s *Session) renderVideoContent(id model.BlockID, b *model.Block) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	renderPlayer := func(player *ui.VideoPlayer, ctrlState *appUi.VideoControlState, opts appUi.VideoPlayerOptions) {
 		appUi.WithMenuScale(1, func() {
-			appUi.RenderVideoPlayer(c, player, ctrlState, opts)
+			appUi.RenderVideoPlayer(player, ctrlState, opts)
 		})
 	}
 	lbl := strings.TrimSpace(b.ImageAlt)
@@ -1010,6 +1012,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	}
 
 	allowLoad := !s.IsScrollingForHover(c.Now())
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s.previewMedia != nil {
 		var previewPoster ui.ImageSource
 		if ep := strings.TrimSpace(b.ImagePoster); ep != "" {
@@ -1090,43 +1093,50 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 			label = theme.Tr("视频无法播放", "Video unavailable")
 		}
 		cardH := s.videoCardPlaceholderHeight(b, theme.VideoMaxInlineHeight)
-		card := ui.Column(c.Key(fmt.Sprintf("preview-video-card-%d", id))).FillWidth().
-			Height(cardH).Center().Gap(theme.Space10).
-			Padding(theme.Space16, theme.Space20).Background(pal.CodeBlockBG)
-		if !asset.Loading && !unavailable {
-			card.Cursor(ui.CursorPointer)
+		cardAttrs := []style.Attr{
+			style.Width(style.Fill), style.Height(cardH), style.Align(style.Center), style.Justify(style.Center),
+			style.Gap(theme.Space10), style.Padding(theme.Space16, theme.Space20), style.Background(pal.CodeBlockBG),
 		}
-		var expandClicked bool
-		var playClicked bool
+		if !asset.Loading && !unavailable {
+			cardAttrs = append(cardAttrs, style.Cursor(style.CursorPointer))
+		}
+		card := ui.Column().Key(fmt.Sprintf("preview-video-card-%d", id)).Style(cardAttrs...)
+		src := b.ImageSrc
 		card.Children(func() {
 			if asset.Loading {
-				appUi.SparkleLoader(c, theme.IconChrome, pal.Accent, pal.AccentHover)
+				appUi.SparkleLoader(theme.IconChrome, pal.Accent, pal.AccentHover)
 			} else {
-				icons.Duo(c, icons.Video, theme.IconChrome, !unavailable)
+				icons.Duo(icons.Video, theme.IconChrome, !unavailable)
 			}
-			ui.Text(c, lbl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine().Ellipsis("…").TruncateMiddle()
-			ui.Row(c).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
+				theme.WeightControl)), style.TextColor(pal.Text), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+			ui.Row().Style(style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
 				vidIc := icons.Video
-				btn := appUi.ActionButton(c, fmt.Sprintf("preview-video-%d", id), label, &vidIc, appUi.ButtonPrimary, asset.Loading || unavailable)
-				if btn.Clicked() {
-					playClicked = true
+				btn := appUi.ActionButton(fmt.Sprintf("preview-video-%d", id), label, &vidIc, appUi.ButtonPrimary, asset.Loading || unavailable)
+				if !asset.Loading && !unavailable {
+					btn.OnClick(func() {
+						s.activeVideoSrc = src
+						s.previewMedia(src, true, true)
+						appUi.Invalidate()
+					})
 				}
 				if s.onPreviewMediaOpen != nil && !unavailable {
-					expBtn := appUi.BtnExpand(c, fmt.Sprintf("preview-video-expand-%d", id), appUi.PresetOptions{})
-					if expBtn.Clicked() {
-						expandClicked = true
-					}
+					expBtn := appUi.BtnExpand(fmt.Sprintf("preview-video-expand-%d", id), appUi.PresetOptions{})
+					expBtn.OnClick(func() {
+						s.activeVideoSrc = src
+						s.previewMedia(src, true, true)
+						s.onPreviewMediaOpen(src, true)
+						appUi.Invalidate()
+					})
 				}
 			})
 		})
-		if expandClicked {
-			s.activeVideoSrc = b.ImageSrc
-			s.previewMedia(b.ImageSrc, true, true)
-			s.onPreviewMediaOpen(b.ImageSrc, true)
-		} else if playClicked || (!asset.Loading && !unavailable && card.Clicked()) {
-			s.activeVideoSrc = b.ImageSrc
-			s.previewMedia(b.ImageSrc, true, true)
+		if !asset.Loading && !unavailable {
+			card.OnClick(func() {
+				s.activeVideoSrc = src
+				s.previewMedia(src, true, true)
+				appUi.Invalidate()
+			})
 		}
 		return
 	}
@@ -1157,7 +1167,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 					s.videoPlayRequested[b.ImageSrc] = true
 					ctrlState.PendingPlay = true
 					s.resolveVideoPlayerWithOptions(b.ImageSrc, true, true)
-					c.Invalidate()
+					appUi.Invalidate()
 				},
 				OnExpand: func() {
 					s.activeVideoSrc = b.ImageSrc
@@ -1169,7 +1179,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 		}
 		if !posterFailed {
 			phH := s.videoCardPlaceholderHeight(b, 0)
-			ui.Box(c.Key(fmt.Sprintf("video-placeholder-%d", id))).FillWidth().Height(phH).Background(pal.CodeBlockBG)
+			ui.Box().Key(fmt.Sprintf("video-placeholder-%d", id)).Style(style.Width(style.Fill), style.Height(phH), style.Background(pal.CodeBlockBG))
 			return
 		}
 	}
@@ -1203,7 +1213,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 				s.OpenMediaLightbox(id)
 			},
 			OnOpenExternal: func() {
-				s.openBlockLink(c.Services(), b.ImageSrc)
+				s.openBlockLink(appUi.ServicesFrom(c), b.ImageSrc)
 			},
 		}
 		renderPlayer(player, ctrlState, opts)
@@ -1236,7 +1246,7 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	// While scrolling or loading in the background, keep a stable 16:9 / cached-aspect placeholder.
 	if !s.videoFailed[b.ImageSrc] && !s.videoWaitsForRoom(b.ImageSrc) {
 		phH := s.videoCardPlaceholderHeight(b, 0)
-		ui.Box(c.Key(fmt.Sprintf("video-placeholder-%d", id))).FillWidth().Height(phH).Background(pal.CodeBlockBG)
+		ui.Box().Key(fmt.Sprintf("video-placeholder-%d", id)).Style(style.Width(style.Fill), style.Height(phH), style.Background(pal.CodeBlockBG))
 		return
 	}
 
@@ -1246,36 +1256,37 @@ func (s *Session) renderVideoContent(c *ui.Context, id model.BlockID, b *model.B
 	if !s.videoFailed[b.ImageSrc] && s.videoAspect[b.ImageSrc] > 0 {
 		fallbackH = s.videoCardPlaceholderHeight(b, 0)
 	}
-	card := ui.Row(c.Key(fmt.Sprintf("video-fallback-%d", id))).FillWidth().Height(fallbackH).PaddingX(theme.Space16).
-		AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space10).Cursor(ui.CursorPointer)
+	card := ui.Row().Key(fmt.Sprintf("video-fallback-%d", id)).Style(style.Width(style.Fill), style.Height(fallbackH), style.Padding(0, theme.Space16, 0, theme.Space16), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space10), style.Cursor(style.CursorPointer))
 	if theme.GlassShellEnabled() {
-		appUi.GlassControlSurface(card, card.Hovered(), false, false).Radius(theme.RadiusSM)
+		appUi.GlassControlSurface(card, false, false, false).Style(style.Radius(theme.RadiusSM))
 	} else {
-		card.Background(pal.CodeBlockBG)
+		card.Style(style.Background(pal.CodeBlockBG))
 	}
+	src := b.ImageSrc
 	card.Children(func() {
-		left := ui.Row(c).AlignItems(ui.Center).Gap(theme.Space10).Shrink(1).MinWidth(0)
+		left := ui.Row().Style(style.Align(style.Center), style.Gap(theme.Space10), style.Shrink(1), style.MinWidth(0))
 		left.Children(func() {
-			badge := ui.Box(c).Size(theme.HeightControl, theme.HeightControl).Center().Radius(theme.RadiusMD).Background(pal.Selected).Shrink(0)
+			badgeBG := pal.Selected
 			if theme.GlassShellEnabled() {
-				badge.Background(ui.Transparent)
+				badgeBG = style.Transparent
 			}
+			badge := ui.Box().Style(style.Width(theme.HeightControl), style.Height(theme.HeightControl), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusMD), style.Background(badgeBG), style.NoShrink(true))
 			badge.Children(func() {
-				ui.Text(c, "▶").FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Accent).SingleLine()
+				ui.Text("▶").Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Accent), style.SingleLine(true))
 			})
-			ui.Text(c, lbl).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Text).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…").TruncateMiddle()
+			ui.Text(lbl).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
 		})
-		openBtn := appUi.IconButton(c, icons.LinkOpen, appUi.IconButtonOptions{
+		openBtn := appUi.IconButton(icons.LinkOpen, appUi.IconButtonOptions{
 			ID:       fmt.Sprintf("vid-open-%d", id),
 			Label:    theme.Tr("打开视频", "Open video"),
 			Size:     theme.HeightCompact,
 			IconSize: theme.IconAction,
 		})
-		if openBtn.Clicked() {
-			s.openBlockLink(c.Services(), b.ImageSrc)
-		}
+		openBtn.OnClick(func() {
+			s.openBlockLink(appUi.ServicesFrom(c), src)
+		})
 	})
-	if card.Clicked() {
-		s.openBlockLink(c.Services(), b.ImageSrc)
-	}
+	card.OnClick(func() {
+		s.openBlockLink(appUi.ServicesFrom(c), src)
+	})
 }

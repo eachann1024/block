@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,10 +16,12 @@ type sparkleStartKey struct{}
 // SparkleLoader draws a looping four-point sparkle for "AI is working" rows. The main
 // star eases through a quarter turn while breathing, and a small companion star
 // twinkles out of phase. It repaints from the painter's clock without rebuilding the view.
-func SparkleLoader(c *ui.Context, size float32, main, accent ui.Color) ui.Element {
+func SparkleLoader(size float32, main, accent style.Color) ui.Element {
+	c := ui.Current()
 	reduceMotion := c.Preferences().ReduceMotion
-	box := ui.Box(c).Size(size, size).Shrink(0)
-	start := ui.Local(box, sparkleStartKey{}, func() time.Time { return c.Now() })
+	box := ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true))
+	startTime := c.Now()
+	start := &startTime
 	return box.Draw(func(p *ui.Painter, r ui.Rect) {
 		t := float32(0.25)
 		if !reduceMotion {

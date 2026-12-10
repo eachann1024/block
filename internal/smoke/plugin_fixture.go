@@ -306,7 +306,7 @@ func scrollSettingsUntilVisible(tt *ui.Tester, id string) (ui.Rect, error) {
 		return initial, nil
 	}
 	for i := 0; i < 20; i++ {
-		tt.Scroll(scrollX, scrollY, 0, 200)
+		tt.Scroll(ui.Point{X: scrollX, Y: scrollY}, 0, 200)
 		tt.Frame()
 		cur, curOK := blockui.TargetBounds(id)
 		if curOK && inView(cur) {
@@ -376,7 +376,7 @@ func runPluginUIAcceptance(ws *app.Workspace, tt *ui.Tester, notePath string) (s
 	if err != nil {
 		return "", err
 	}
-	tt.ClickAt(hideRect.X+hideRect.W*0.5, hideRect.Y+hideRect.H*0.5)
+	tt.ClickAt(ui.Point{X: hideRect.X + hideRect.W*0.5, Y: hideRect.Y + hideRect.H*0.5})
 	if _, err := waitForProbe(tt, "global-toast", 5*time.Second); err != nil {
 		return "", fmt.Errorf("appearance settings plugin action did not trigger toast: %w", err)
 	}

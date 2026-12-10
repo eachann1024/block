@@ -53,7 +53,7 @@ func clickTarget(tt *ui.Tester, id string) error {
 	}
 	cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
 	blockui.SetSmokeStep(&ui.Point{X: cx, Y: cy}, id)
-	tt.ClickAt(cx, cy)
+	tt.ClickAt(ui.Point{X: cx, Y: cy})
 	return nil
 }
 
@@ -62,7 +62,7 @@ func rightClickTarget(tt *ui.Tester, id string) error {
 	if !ok {
 		return fmt.Errorf("probe %q not found for right-click", id)
 	}
-	tt.RightClickAt(r.X+r.W*0.5, r.Y+r.H*0.5)
+	tt.RightClickAt(ui.Point{X: r.X + r.W*0.5, Y: r.Y + r.H*0.5})
 	return nil
 }
 
@@ -203,7 +203,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		sess = ws.ActiveSession()
 		ws.SetZoomPct(90)
-		tt.SetSize(680, 480)
+		tt.Resize(680, 480)
 		tt.Frame()
 
 		// Append an empty trailing paragraph and type '/'
@@ -221,11 +221,11 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// Scroll wheel inside slash menu and verify menu stays open without crashing or overflowing
 		mx, my := menuRect.X+menuRect.W*0.5, menuRect.Y+menuRect.H*0.5
 		for i := 0; i < 5; i++ {
-			tt.Scroll(mx, my, 0, 72)
+			tt.Scroll(ui.Point{X: mx, Y: my}, 0, 72)
 		}
 		tt.Key(0, ui.KeyEscape)
 		ws.SetZoomPct(100)
-		tt.SetSize(1200, 780)
+		tt.Resize(1200, 780)
 		tt.Frame()
 		return "90% & 100% zoom scroll contained", nil
 	}); err != nil {
@@ -536,7 +536,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 		// Step 9 left an annotation on this note, so the wide annotation rail
 		// takes 232px of the margin; 1400px keeps the left margin >= 36px.
-		tt.SetSize(1400, 780)
+		tt.Resize(1400, 780)
 		tt.Frame()
 		sess := ws.ActiveSession()
 		if len(sess.Outline()) != 4 {
@@ -547,7 +547,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("outline-rail missing at 1400px")
 		}
 		// Hover rail to expand popover and click item 3 (#### Level 4)
-		tt.Move(railRect.X+railRect.W*0.5, railRect.Y+railRect.H*0.5)
+		tt.MoveTo(ui.Point{X: railRect.X + railRect.W*0.5, Y: railRect.Y + railRect.H*0.5})
 		if err := clickTarget(tt, "outline-item-3"); err != nil {
 			if err2 := clickTarget(tt, "outline-bar-3"); err2 != nil {
 				return "", fmt.Errorf("outline click failed: %v / %v", err, err2)
@@ -557,12 +557,12 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", fmt.Errorf("expected HighlightedBlockID set after outline jump")
 		}
 		// Shrink below 960px -> outline rail must auto-hide!
-		tt.SetSize(820, 780)
+		tt.Resize(820, 780)
 		tt.Advance(popupSettle)
 		if _, stillVisible := blockui.TargetBounds("outline-rail"); stillVisible {
 			return "", fmt.Errorf("expected outline-rail hidden below 960px")
 		}
-		tt.SetSize(1200, 780)
+		tt.Resize(1200, 780)
 		tt.Frame()
 		return "4 levels jumped & <960px hidden", nil
 	}); err != nil {
@@ -625,7 +625,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 
 		// Narrow window (700px): sidebar yields -> click sidebar-toggle opens floating drawer -> click scrim closes
-		tt.SetSize(700, 720)
+		tt.Resize(700, 720)
 		tt.Frame()
 		if err := clickTarget(tt, "sidebar-toggle"); err != nil {
 			return "", err
@@ -636,7 +636,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := clickTarget(tt, "sidebar-drawer-scrim"); err != nil {
 			return "", err
 		}
-		tt.SetSize(1200, 780)
+		tt.Resize(1200, 780)
 		tt.Frame()
 
 		// Feedback panel: opens in the right dock, keeps the draft, and a sent
@@ -1056,7 +1056,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 
 		// Narrow window + open docked AI -> sidebar yields first, AI stays docked, narrow note triggers tb-more!
 		ws.AI().SetOpen(true)
-		tt.SetSize(680, 720)
+		tt.Resize(680, 720)
 		tt.Frame()
 		tt.Advance(popupSettle)
 		if _, sideDocked := blockui.TargetBounds("sidebar"); sideDocked {
@@ -1089,7 +1089,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		}
 
 		ws.AI().SetOpen(false)
-		tt.SetSize(1200, 780)
+		tt.Resize(1200, 780)
 		tt.Frame()
 		return "tb-more + SelectedMarkdown + docked AI priority verified", nil
 	}); err != nil {
@@ -1427,7 +1427,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		if optRect, ok := blockui.TargetBounds("export-options"); ok {
-			tt.Scroll(optRect.X+optRect.W/2, optRect.Y+optRect.H/2, 0, 400)
+			tt.Scroll(ui.Point{X: optRect.X + optRect.W/2, Y: optRect.Y + optRect.H/2}, 0, 400)
 			tt.Frame()
 		}
 		for _, id := range []string{"export-title-toggle", "export-watermark"} {
@@ -1489,8 +1489,8 @@ func RunAll(baseTempDir string) (*Report, error) {
 			return "", err
 		}
 		// 1x1 sample.png 按正文宽度铺满成方图，窗口要够高才能让末段也在可视区。
-		tt.SetSize(1200, 1500)
-		tt.Move(-20, -20)
+		tt.Resize(1200, 1500)
+		tt.MoveTo(ui.Point{X: -20, Y: -20})
 		tt.Frame()
 
 		sess := ws.ActiveSession()
@@ -1534,7 +1534,7 @@ func RunAll(baseTempDir string) (*Report, error) {
 		// Sweep X columns (sidebar, block gutter/handle, note body, right outline rail) every 16px Y
 		for _, x := range []float32{90, 290, 480, 1140} {
 			for y := float32(12); y <= 780; y += 16 {
-				tt.Move(x, y)
+				tt.MoveTo(ui.Point{X: x, Y: y})
 				tt.Frame()
 				if err := assertNoShift(fmt.Sprintf("hover(%.0f,%.0f)", x, y)); err != nil {
 					return "", err

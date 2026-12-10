@@ -16,6 +16,7 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	"block/internal/updater"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -115,7 +116,7 @@ func (ctrl *Controller) pollStoreChangelog(preview *storeReadmePreview) {
 }
 
 func renderStoreDetailTabs(
-	c *ui.Context,
+
 	ctrl *Controller,
 	preview *storeReadmePreview,
 	entry plugins.StoreAppEntry,
@@ -137,41 +138,37 @@ func renderStoreDetailTabs(
 		{id: storeDetailTabChangelog, label: theme.Tr("更新日志", "Changelog")},
 	}
 
-	ui.Column(c.Key("app-store-detail-tabs-wrap")).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-		ui.Row(c.Key("app-store-detail-tabs")).FillWidth().MinWidth(0).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+	ui.Column().Key("app-store-detail-tabs-wrap").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Children(func() {
+		ui.Row().Key("app-store-detail-tabs").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space4), s.Align(s.Center)).Children(func() {
 			for _, t := range tabs {
 				tab := t
 				active := activeTab == tab.id
 				btnID := "app-store-detail-tab-" + tab.id
-				btn := ui.ButtonBase(c.Key(btnID)).
-					Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
-					AlignItems(ui.Center).Radius(theme.RadiusMD).Cursor(ui.CursorPointer).
-					Label(tab.label).Shrink(0)
-				hovered := btn.Hovered()
-				pressed := btn.Pressed()
+				btn := ui.ButtonBase().Key(btnID).
+					Style(s.Height(theme.HeightControl), s.Padding(0, theme.Space12, 0, theme.Space12), s.Gap(theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusMD), s.Cursor(s.CursorPointer), s.NoShrink(true)).Label(tab.label)
 				if glassShell {
-					bui.GlassControlSurface(btn, hovered, pressed, active)
+					bui.GlassControlSurface(btn, false, false, active)
 				} else if active {
-					btn.Background(pal.Selected).Border(1, pal.SelectedBorder)
-				} else if pressed {
-					btn.Background(pal.Selected).Border(1, ui.Transparent)
-				} else if hovered {
-					btn.Background(pal.Hover).Border(1, ui.Transparent)
+					btn.Style(s.Background(pal.Selected), s.BorderWidth(1), s.BorderColor(pal.SelectedBorder))
 				} else {
-					btn.Border(1, ui.Transparent)
+					btn.Style(
+						s.BorderWidth(1), s.BorderColor(s.Transparent),
+						s.Hover(s.Background(pal.Hover), s.BorderColor(s.Transparent)),
+						s.Pressed(s.Background(pal.Selected), s.BorderColor(s.Transparent)),
+					)
 				}
-				bui.TactileCard(btn, hovered, pressed, active, false)
+				bui.TactileCard(btn, false, false, active, false)
 				btn.Children(func() {
 					lblColor := pal.TextSecondary
-					if active || hovered || pressed {
+					if active {
 						lblColor = pal.Text
 					}
-					ui.Text(c, tab.label).
-						FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-						FontWeight(theme.WeightControl).TextColor(lblColor).SingleLine()
+					ui.Text(tab.label).
+						Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+							theme.WeightControl)), s.TextColor(lblColor), s.SingleLine(true))
 				})
 				bui.Probe(btn, btnID)
-				if btn.Clicked() {
+				btn.OnClick(func() {
 					preview.activeTab = tab.id
 					if tab.id == storeDetailTabChangelog {
 						preview.changelogMu.Lock()
@@ -181,18 +178,19 @@ func renderStoreDetailTabs(
 							ctrl.loadStoreChangelog(preview, entry, installed)
 						}
 					}
-					c.Invalidate()
-				}
+					bui.Invalidate()
+				})
 			}
 		})
 		if !glassShell {
-			ui.Box(c).FillWidth().Height(1).Background(pal.Hairline)
+			// TODO(mygo 1.0): .Background(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(pal.Hairline))
 		}
 	})
 }
 
 func renderStoreDetailChangelog(
-	c *ui.Context,
+
 	ctrl *Controller,
 	preview *storeReadmePreview,
 	entry plugins.StoreAppEntry,
@@ -216,25 +214,26 @@ func renderStoreDetailChangelog(
 	if theme.GlassShellEnabled() {
 		groupGap = theme.GlassGroupGap
 	}
-	ui.Column(c.Key("app-store-detail-changelog")).FillWidth().MinWidth(0).Gap(groupGap).Children(func() {
+	ui.Column().Key("app-store-detail-changelog").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(groupGap)).Children(func() {
 		if len(doc.Releases) > 0 {
 			installedVer := ""
 			if isInstalled {
 				installedVer = strings.TrimPrefix(strings.TrimSpace(installed.Manifest.Version), "v")
 			}
 			for i, rel := range doc.Releases {
-				renderStoreChangelogCard(c, rel, i == 0, installedVer, showEn, pal, uPal)
+				renderStoreChangelogCard(rel, i == 0, installedVer, showEn, pal, uPal)
 			}
 			return
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if mdEditor != nil {
-			ui.Column(c.Key("app-store-detail-changelog-md")).FillWidth().MinWidth(0).Children(func() {
-				mdEditor.Render(c, width, true)
+			ui.Column().Key("app-store-detail-changelog-md").Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+				mdEditor.Render(width, true)
 			})
 			return
 		}
 		if pending {
-			renderStoreChangelogSkeleton(c)
+			renderStoreChangelogSkeleton()
 			return
 		}
 
@@ -244,21 +243,22 @@ func renderStoreDetailChangelog(
 			msg = theme.Tr("这个应用还没有更新日志", "This app has no changelog yet")
 			failed = false
 		}
-		ui.Row(c).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, msg).Role(ui.RoleStatus).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+		ui.Row().Style(s.Gap(theme.Space12), s.Align(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(msg).Role(ui.RoleStatus).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary))
 			if failed {
 				refIc := icons.Refresh
-				retry := bui.ActionButton(c, "app-store-changelog-retry", theme.Tr("重试", "Retry"), &refIc, bui.ButtonSecondary, false)
-				if retry.Clicked() {
+				retry := bui.ActionButton("app-store-changelog-retry", theme.Tr("重试", "Retry"), &refIc, bui.ButtonSecondary, false)
+				retry.OnClick(func() {
 					ctrl.loadStoreChangelog(preview, entry, installed)
-				}
+				})
 			}
 		})
 	})
 }
 
 func renderStoreChangelogCard(
-	c *ui.Context,
+
 	rel plugins.PluginReleaseEntry,
 	isLatest bool,
 	installedVer string,
@@ -266,46 +266,49 @@ func renderStoreChangelogCard(
 	pal theme.Palette,
 	uPal theme.UpdaterPalette,
 ) {
+	c := ui.Current()
 	ver := strings.TrimPrefix(strings.TrimSpace(rel.Version), "v")
 	isCurrent := installedVer != "" && ver == installedVer
 	notes := rel.NotesForLanguage(showEn)
 
-	card := ui.Column(c.Key("store-changelog-ver-" + ver)).FillWidth().MinWidth(0).Gap(theme.Space10)
+	card := ui.Column().Key("store-changelog-ver-"+ver).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space10))
 	if theme.GlassShellEnabled() {
-		card.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+		card.Style(s.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX))
 		bui.GroupCardSurface(card)
 	} else {
-		card.Padding(theme.Space12, theme.Space16).
-			Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+		card.Style(s.Padding(theme.Space12, theme.Space16), s.Radius(theme.RadiusLG), s.Background(pal.Card), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 	}
 	card.Children(func() {
-		ui.Row(c).FillWidth().MinWidth(0).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(theme.Space8).Children(func() {
-			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).MinWidth(0).Children(func() {
-				ui.Text(c, "v"+ver).Font("monospace").FontSize(theme.FontSmall).
-					FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).TextColor(pal.Text).SingleLine()
+		ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(theme.Space8)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(theme.Space8), s.MinWidth(0)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text("v"+ver).Style(s.Font("monospace"), s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.FontWeight(s.Weight(
+					theme.WeightMono)), s.TextColor(pal.Text), s.SingleLine(true))
 				if isLatest {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusXS).Background(uPal.VersionPillBG).Shrink(0).Children(func() {
-						ui.Text(c, theme.Tr("最新", "Latest")).FontSize(theme.FontMeta).
-							FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightControl).TextColor(uPal.VersionPillFG).SingleLine()
+					// TODO(mygo 1.0): .Background(uPal.VersionPillBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Height(theme.HeightMicro), s.Padding(0, theme.Space6, 0, theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusXS), s.Background(uPal.VersionPillBG), s.NoShrink(true)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(uPal.VersionPillFG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(theme.Tr("最新", "Latest")).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+							theme.WeightControl)), s.TextColor(uPal.VersionPillFG), s.SingleLine(true))
 					})
 				}
 				if isCurrent {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space6).AlignItems(ui.Center).
-						Radius(theme.RadiusXS).Background(pal.Shell).Border(1, pal.Hairline).Shrink(0).Children(func() {
-						ui.Text(c, theme.Tr("当前版本", "Installed")).FontSize(theme.FontMeta).
-							FixedLineHeight(theme.LineMeta).TextColor(pal.TextSecondary).SingleLine()
+					// TODO(mygo 1.0): .Background(pal.Shell) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Height(theme.HeightMicro), s.Padding(0, theme.Space6, 0, theme.Space6), s.Align(s.Center), s.Radius(theme.RadiusXS), s.Background(pal.Shell), s.BorderWidth(1), s.BorderColor(pal.Hairline), s.NoShrink(true)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(theme.Tr("当前版本", "Installed")).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.SingleLine(true))
 					})
 				}
 			})
 
-			ui.Row(c).AlignItems(ui.Center).Gap(theme.Space8).Shrink(0).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(theme.Space8), s.NoShrink(true)).Children(func() {
 				if d := updater.ShortDate(rel.PublishedAt); d != "" {
-					ui.Text(c, d).Font("monospace").FontSize(theme.FontMeta).
-						FixedLineHeight(theme.LineMeta).TextColor(pal.Placeholder).SingleLine()
+					// TODO(mygo 1.0): .TextColor(pal.Placeholder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(d).Style(s.Font("monospace"), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.Placeholder), s.SingleLine(true))
 				}
 				if linkURL := strings.TrimSpace(rel.HTMLURL); linkURL != "" {
-					openBtn := bui.IconButton(c, icons.TbLink, bui.IconButtonOptions{
+					openBtn := bui.IconButton(icons.TbLink, bui.IconButtonOptions{
 						ID:       "store-changelog-open-" + ver,
 						Size:     theme.HeightMicro,
 						IconSize: theme.IconMicro,
@@ -313,23 +316,24 @@ func renderStoreChangelogCard(
 						Tooltip:  theme.Tr("查看发布页", "Open Release"),
 						Variant:  bui.IconPlain,
 					})
-					if openBtn.Clicked() {
+					openBtn.OnClick(func() {
 						c.OpenURL(linkURL)
-					}
+					})
 				}
 			})
 		})
 
 		if hl := strings.TrimSpace(notes.Highlights); hl != "" {
-			ui.Text(c, hl).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.Text)
+			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(hl).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+				theme.WeightControl)), s.TextColor(pal.Text))
 		}
 
 		type sectionGroup struct {
 			id    string
 			title string
-			fg    ui.Color
-			bg    ui.Color
+			fg    s.Color
+			bg    s.Color
 			items []string
 		}
 		groups := []sectionGroup{
@@ -349,73 +353,74 @@ func renderStoreChangelogCard(
 
 		if nonEmptyCount == 0 {
 			if body := strings.TrimSpace(rel.Body); body != "" {
-				ui.Text(c, body).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(body).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary))
 			} else if strings.TrimSpace(notes.Highlights) == "" {
-				ui.Text(c, theme.Tr("常规稳定性与维护更新。", "Routine stability and maintenance update.")).
-					FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary)
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(theme.Tr("常规稳定性与维护更新。", "Routine stability and maintenance update.")).
+					Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary))
 			}
 			return
 		}
 
 		if nonEmptyCount == 1 && onlyOther {
-			renderStoreChangelogBullets(c, ver+"-other", notes.Other, pal)
+			renderStoreChangelogBullets(ver+"-other", notes.Other, pal)
 			return
 		}
 
-		ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space10).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space10)).Children(func() {
 			for _, g := range groups {
 				if len(g.items) == 0 {
 					continue
 				}
 				grp := g
-				ui.Column(c.Key("store-cl-sec-" + ver + "-" + grp.id)).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
-					ui.Row(c).Height(theme.HeightMicro).PaddingX(theme.Space8).AlignItems(ui.Center).
-						Radius(theme.RadiusSM).Background(grp.bg).Shrink(0).Children(func() {
-						ui.Text(c, grp.title).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-							FontWeight(theme.WeightControl).TextColor(grp.fg).SingleLine()
+				ui.Column().Key("store-cl-sec-"+ver+"-"+grp.id).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6)).Children(func() {
+					// TODO(mygo 1.0): .Background(grp.bg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Row().Style(s.Height(theme.HeightMicro), s.Padding(0, theme.Space8, 0, theme.Space8), s.Align(s.Center), s.Radius(theme.RadiusSM), s.Background(grp.bg), s.NoShrink(true)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(grp.fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(grp.title).Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.FontWeight(s.Weight(
+							theme.WeightControl)), s.TextColor(grp.fg), s.SingleLine(true))
 					})
-					renderStoreChangelogBullets(c, ver+"-"+grp.id, grp.items, pal)
+					renderStoreChangelogBullets(ver+"-"+grp.id, grp.items, pal)
 				})
 			}
 		})
 	})
 }
 
-func renderStoreChangelogBullets(c *ui.Context, keyPrefix string, items []string, pal theme.Palette) {
-	ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space6).Children(func() {
+func renderStoreChangelogBullets(keyPrefix string, items []string, pal theme.Palette) {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6)).Children(func() {
 		for i, line := range items {
 			text := line
-			ui.Row(c.Key(fmt.Sprintf("store-cl-%s-%d", keyPrefix, i))).FillWidth().MinWidth(0).
-				Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				ui.Box(c).Width(theme.UpdaterBulletBoxWidth).Height(theme.LineBody).Center().Shrink(0).Children(func() {
-					ui.Box(c).Width(theme.UpdaterBulletDotSize).Height(theme.UpdaterBulletDotSize).
-						Radius(theme.RadiusPill).Background(pal.Accent)
+			ui.Row().Key(fmt.Sprintf("store-cl-%s-%d", keyPrefix, i)).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Start)).Children(func() {
+				ui.Box().Style(s.Width(theme.UpdaterBulletBoxWidth), s.Height(theme.LineBody), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+					// TODO(mygo 1.0): .Background(pal.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(s.Width(theme.UpdaterBulletDotSize), s.Height(theme.UpdaterBulletDotSize), s.Radius(theme.RadiusPill), s.Background(pal.Accent))
 				})
-				ui.Text(c, text).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Text).Grow(1).MinWidth(0)
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(text).Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.Grow(1), s.MinWidth(0))
 			})
 		}
 	})
 }
 
-func renderStoreChangelogSkeleton(c *ui.Context) {
+func renderStoreChangelogSkeleton() {
 	pal := theme.Ocean()
 	phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
 	alpha := float32(0.55 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-	c.Invalidate()
+	bui.ScheduleInvalidate(40 * time.Millisecond)
 
 	bar := func(pct, h float32) {
-		ui.Box(c).WidthPercent(pct).Height(h).Radius(theme.RadiusXS).Background(pal.Selected)
+		ui.Box().Style(s.Width(s.Percent(pct)), s.Height(h), s.Radius(theme.RadiusXS), s.Background(pal.Selected))
 	}
-	ui.Column(c.Key("app-store-changelog-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space12).
-		Opacity(alpha).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
+	ui.Column().Key("app-store-changelog-skeleton").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12), s.Opacity(alpha)).Role(ui.RoleStatus).Label(theme.Tr("正在加载更新日志…", "Loading changelog…")).Children(func() {
 		for i := range 3 {
-			skel := ui.Column(c.Key(fmt.Sprintf("app-store-changelog-skel-%d", i))).FillWidth().Gap(theme.Space10)
+			skel := ui.Column().Key(fmt.Sprintf("app-store-changelog-skel-%d", i)).Style(s.Width(s.Fill), s.Gap(theme.Space10))
 			if theme.GlassShellEnabled() {
-				skel.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX)
+				skel.Style(s.Padding(theme.GlassGroupPadY, theme.GlassGroupPadX))
 				bui.GroupCardSurface(skel)
 			} else {
-				skel.Padding(theme.Space12, theme.Space16).
-					Radius(theme.RadiusLG).Background(pal.Card).Border(1, pal.Hairline)
+				skel.Style(s.Padding(theme.Space12, theme.Space16), s.Radius(theme.RadiusLG), s.Background(pal.Card), s.BorderWidth(1), s.BorderColor(pal.Hairline))
 			}
 			skel.Children(func() {
 				bar(24, theme.StoreSkeletonLineH)

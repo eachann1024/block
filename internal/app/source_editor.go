@@ -11,6 +11,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	codeed "github.com/egoist/mygo/ui/editor"
 )
@@ -59,7 +60,7 @@ func sourceEditorTheme(pal theme.Palette) *codeed.Theme {
 		Deleted:           pal.Danger,
 		Modified:          pal.Accent,
 	}
-	set := func(c ui.Color, kinds ...codeed.TokenKind) {
+	set := func(c style.Color, kinds ...codeed.TokenKind) {
 		for _, k := range kinds {
 			ct.Tokens[k].Color = c
 		}
@@ -504,7 +505,7 @@ func sourceCodeFont() string {
 
 // renderSourceEditor shows non-Markdown text as a full-bleed code editor (Zed/VS Code
 // style): gutter flush left, current-line band, syntax colors, no paper margins.
-func (s *TabSurface) renderSourceEditor(c *ui.Context) {
+func (s *TabSurface) renderSourceEditor() {
 	s.applyPendingSaveResult()
 	pal := theme.Ocean()
 	st := s.ensureCodeState()
@@ -513,45 +514,42 @@ func (s *TabSurface) renderSourceEditor(c *ui.Context) {
 	if z <= 0 {
 		z = 1.0
 	}
-	st.Font = ui.Font{Family: sourceCodeFont(), Size: 13 * z}
+	st.Font = codeed.Font{Family: sourceCodeFont(), Size: 13 * z}
 	st.LineHeight = 1.54
 	st.SoftWrap = sourceSoftWrap
 	st.Theme = sourceEditorTheme(pal)
 	findRendered := false
 	var findBarBounds ui.Rect
 	st.Bindings = sourceFindBindings(st.Bindings)
-	st.RenderFindBar = func(ctx *ui.Context, bar ui.Element, f *codeed.FindBar) {
+	st.RenderFindBar = func(bar ui.Element, f *codeed.FindBar) {
 		findRendered = true
 		findBarBounds = bar.Bounds()
 		// The bar keeps its size at every text zoom, and so do its tips.
-		blockui.WithMenuScale(1, func() { renderSourceFindBar(ctx, bar, f) })
+		blockui.WithMenuScale(1, func() { renderSourceFindBar(bar, f) })
 	}
 
-	right, bottom := s.scrollbars.Prepare(c, st, s.findOpen)
-	s.tabArrows.Prepare(c, st)
-	c.Key("source-surface:" + s.Path)
-	outer := ui.Column(c).Fill().Background(pal.Paper).Padding(0, right, bottom, 0)
+	right, bottom := s.scrollbars.Prepare(st, s.findOpen)
+	s.tabArrows.Prepare(st)
+	outer := ui.Column().Key("source-surface:"+s.Path).Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper), style.Padding(0, right, bottom, 0))
 	blockui.Probe(outer, "source-surface")
 	var ed ui.Element
 	outer.Children(func() {
-		c.Key("source-editor-wrap:" + s.Path)
-		edWrap := ui.Box(c).Fill()
+		edWrap := ui.Box().Key("source-editor-wrap:"+s.Path).Style(style.Width(style.Fill), style.Height(style.Fill))
 		blockui.Probe(edWrap, "source-editor")
 		edWrap.Children(func() {
 			blockui.WithMenuScale(z, func() {
-				blockui.MenuThemed(c).Fill().Children(func() {
-					c.Key("source-editor:" + s.Path)
-					ed = codeed.View(c, st).Fill()
+				blockui.MenuThemed().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					ed = codeed.View(st).Key("source-editor:"+s.Path).Style(style.Width(style.Fill), style.Height(style.Fill))
 				})
 			})
 		})
 	})
 	if findRendered != s.findOpen {
 		s.findOpen = findRendered
-		c.Invalidate()
+		blockui.Invalidate()
 	}
-	s.scrollbars.Observe(c, outer, ed, st)
-	s.tabArrows.Observe(c, ed, st, findBarBounds)
+	s.scrollbars.Observe(outer, ed, st)
+	s.tabArrows.Observe(ed, st, findBarBounds)
 
 	if v := st.Buffer.Version(); v != s.codeVersion {
 		s.codeVersion = v

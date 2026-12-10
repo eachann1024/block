@@ -17,7 +17,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	"github.com/egoist/mygo/ui"
+	s "github.com/egoist/mygo/style"
 )
 
 const (
@@ -270,14 +270,14 @@ func resolveDocTitle(doc *model.Doc, notePath string) string {
 	return theme.Tr("未命名", "Untitled")
 }
 
-func uiColorCSS(c ui.Color) string {
+func uiColorCSS(c s.Color) string {
 	if c.A == 255 {
 		return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B)
 	}
 	return fmt.Sprintf("rgba(%d,%d,%d,%.3f)", c.R, c.G, c.B, float32(c.A)/255.0)
 }
 
-func mixUIColor(a, b ui.Color, t float32) ui.Color {
+func mixUIColor(a, b s.Color, t float32) s.Color {
 	lerp := func(x, y uint8) uint8 {
 		v := float32(x) + (float32(y)-float32(x))*t
 		if v < 0 {
@@ -288,13 +288,13 @@ func mixUIColor(a, b ui.Color, t float32) ui.Color {
 		}
 		return uint8(v + 0.5)
 	}
-	return ui.RGB(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B))
+	return s.RGB(lerp(a.R, b.R), lerp(a.G, b.G), lerp(a.B, b.B))
 }
 
-func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) {
+func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (s.Color, bool) {
 	v := strings.TrimSpace(strings.ToLower(raw))
 	if v == "" || v == "default" || v == "none" || v == "transparent" {
-		return ui.Transparent, false
+		return s.Transparent, false
 	}
 	if bg {
 		if c, ok := theme.ResolveNamedBG(v, pal.Dark); ok {
@@ -306,7 +306,7 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 		}
 	}
 	if v == "black" {
-		c := ui.RGB(0, 0, 0)
+		c := s.RGB(0, 0, 0)
 		if !bg {
 			c = pal.FG(c)
 		} else {
@@ -315,13 +315,13 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 		return c, true
 	}
 	if v == "white" {
-		c := ui.RGB(255, 255, 255)
+		c := s.RGB(255, 255, 255)
 		if bg {
 			c = pal.BG(c)
 		}
 		return c, true
 	}
-	var parsed ui.Color
+	var parsed s.Color
 	var ok bool
 	if strings.HasPrefix(v, "#") {
 		h := v[1:]
@@ -330,7 +330,7 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 			g, e2 := strconv.ParseUint(h[1:2]+h[1:2], 16, 8)
 			b, e3 := strconv.ParseUint(h[2:3]+h[2:3], 16, 8)
 			if e1 == nil && e2 == nil && e3 == nil {
-				parsed, ok = ui.RGB(uint8(r), uint8(g), uint8(b)), true
+				parsed, ok = s.RGB(uint8(r), uint8(g), uint8(b)), true
 			}
 		} else if len(h) == 6 || len(h) == 8 {
 			r, e1 := strconv.ParseUint(h[0:2], 16, 8)
@@ -342,7 +342,8 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 				a, e4 = strconv.ParseUint(h[6:8], 16, 8)
 			}
 			if e1 == nil && e2 == nil && e3 == nil && e4 == nil {
-				parsed, ok = ui.Color{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, true
+				// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+				parsed, ok = s.Color{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, true
 			}
 		}
 	} else if strings.HasPrefix(v, "rgb(") && strings.HasSuffix(v, ")") {
@@ -352,7 +353,7 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 			g, e2 := strconv.Atoi(strings.TrimSpace(parts[1]))
 			b, e3 := strconv.Atoi(strings.TrimSpace(parts[2]))
 			if e1 == nil && e2 == nil && e3 == nil {
-				parsed, ok = ui.RGB(clampU8(r), clampU8(g), clampU8(b)), true
+				parsed, ok = s.RGB(clampU8(r), clampU8(g), clampU8(b)), true
 			}
 		}
 	} else if strings.HasPrefix(v, "rgba(") && strings.HasSuffix(v, ")") {
@@ -363,12 +364,13 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (ui.Color, bool) 
 			b, e3 := strconv.Atoi(strings.TrimSpace(parts[2]))
 			a, e4 := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
 			if e1 == nil && e2 == nil && e3 == nil && e4 == nil {
-				parsed, ok = ui.Color{R: clampU8(r), G: clampU8(g), B: clampU8(b), A: clampU8(int(a*255 + 0.5))}, true
+				// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+				parsed, ok = s.Color{R: clampU8(r), G: clampU8(g), B: clampU8(b), A: clampU8(int(a*255 + 0.5))}, true
 			}
 		}
 	}
 	if !ok {
-		return ui.Transparent, false
+		return s.Transparent, false
 	}
 	if bg {
 		return pal.BG(parsed), true

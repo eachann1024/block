@@ -12,6 +12,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"golang.org/x/mod/semver"
 )
@@ -33,7 +34,7 @@ func (c *Controller) CloseTitlebarOverlays() bool {
 // RenderTitlebarLeading renders the unified Settings titlebar breadcrumb for
 // plugin pages ("设置 / <Plugin> [Beta]") and App Store detail pages
 // ("← 应用商店 / <Plugin> [Beta]"). Returns true when handled.
-func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(nextTab string)) bool {
+func (c *Controller) RenderTitlebarLeading(tab string, _ func(nextTab string)) bool {
 	if c.sup == nil {
 		return false
 	}
@@ -45,41 +46,28 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 		}
 		locale := c.sup.Locale()
 		isBeta := storeAppIsBeta(entry, installedApp, isInstalled)
-		row := ui.Row(ctx.Key("store-tb-crumb")).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).Padding(0, theme.Space16, 0, theme.Space10).DragWindow()
+		row := ui.Row().Key("store-tb-crumb").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space6), style.Padding(0, theme.Space16, 0, theme.Space10)).DragWindow()
 		row.Children(func() {
-			backBtn := ui.ButtonBase(ctx.Key("store-tb-back")).Height(theme.HeightChrome).
-				Padding(0, theme.Space6, 0, theme.Space4).Gap(theme.Space2).
-				AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Shrink(0).
+			backBtn := ui.ButtonBase().Key("store-tb-back").Style(style.Height(theme.HeightChrome), style.Padding(0, theme.Space6, 0, theme.Space4), style.Gap(theme.Space2), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.NoShrink(true), style.Hover(style.Background(pal.ShellChrome().Hover)), style.Pressed(style.Background(pal.ShellChrome().Hover))).
 				Label(theme.Tr("返回应用商店", "Back to App Store"))
-			hov := backBtn.Hovered()
-			prs := backBtn.Pressed()
-			bg := ui.Transparent
-			fg := pal.TextSecondary
-			if prs {
-				bg = pal.ShellChrome().Hover
-				fg = pal.Text
-			} else if hov {
-				bg = pal.ShellChrome().Hover
-				fg = pal.Text
-			}
-			bui.AnimateSurfaceColors(backBtn, bg, ui.Transparent, false)
+			bui.AnimateSurfaceColors(backBtn, style.Transparent, style.Transparent, false)
 			backBtn.Children(func() {
-				icons.DrawAnimated(ctx, icons.ChevronLeft, theme.IconInline, pal.HoverIconColors(hov || prs), hov || prs)
-				ui.Text(ctx, theme.Tr("应用商店", "App Store")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-					TextColor(fg).SingleLine()
+				icons.DrawAnimated(icons.ChevronLeft, theme.IconInline, pal.HoverIconColors(false), false)
+				ui.Text(theme.Tr("应用商店", "App Store")).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
 			bui.Probe(backBtn, "store-tb-back")
-			if backBtn.Clicked() {
+			backBtn.OnClick(func() {
 				c.CloseTitlebarOverlays()
 				c.closeStoreReadme()
-				ctx.Invalidate()
-			}
+				bui.Invalidate()
+			})
 
-			ui.Text(ctx, "/").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-			ui.Text(ctx, entry.Name.Resolve(locale)).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).
-				TextColor(pal.Text).Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+			// TODO(mygo 1.0): .TextColor(pal.Placeholder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text("/").Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Placeholder), style.SingleLine(true), style.NoShrink(true))
+			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(entry.Name.Resolve(locale)).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			if isBeta {
-				bui.BetaBadge(ctx, true)
+				bui.BetaBadge(true)
 			}
 		})
 		return true
@@ -96,14 +84,16 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 		title = inst.Manifest.Name.Resolve(c.sup.Locale())
 		isBeta = inst.Manifest.Beta
 	}
-	row := ui.Row(ctx.Key("plugin-tb-crumb-" + pluginID)).Fill().MinWidth(0).AlignItems(ui.Center).Gap(theme.Space6).PaddingX(theme.Space16).DragWindow()
+	row := ui.Row().Key("plugin-tb-crumb-"+pluginID).Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(theme.Space6), style.Padding(0, theme.Space16, 0, theme.Space16)).DragWindow()
 	row.Children(func() {
-		ui.Text(ctx, theme.Tr("设置", "Settings")).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
-		ui.Text(ctx, "/").FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).TextColor(pal.Placeholder).SingleLine().Shrink(0)
-		ui.Text(ctx, title).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).
-			Shrink(1).MinWidth(0).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(theme.Tr("设置", "Settings")).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
+		// TODO(mygo 1.0): .TextColor(pal.Placeholder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text("/").Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Placeholder), style.SingleLine(true), style.NoShrink(true))
+		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(title).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Shrink(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 		if isBeta {
-			bui.BetaBadge(ctx, true)
+			bui.BetaBadge(true)
 		}
 	})
 	return true
@@ -111,12 +101,12 @@ func (c *Controller) RenderTitlebarLeading(ctx *ui.Context, tab string, _ func(n
 
 // RenderTitlebarTrailing renders the unified right-hand titlebar controls for
 // plugin pages and App Store detail pages.
-func (c *Controller) RenderTitlebarTrailing(ctx *ui.Context, tab string, onSelectTab func(nextTab string)) {
+func (c *Controller) RenderTitlebarTrailing(tab string, onSelectTab func(nextTab string)) {
 	if c.sup == nil {
 		return
 	}
 	if modals.IsStoreTab(tab) {
-		c.renderStoreDetailTitlebarTrailing(ctx, onSelectTab)
+		c.renderStoreDetailTitlebarTrailing(onSelectTab)
 		return
 	}
 	pluginID, ok := strings.CutPrefix(tab, modals.TabPluginPrefix)
@@ -127,23 +117,23 @@ func (c *Controller) RenderTitlebarTrailing(ctx *ui.Context, tab string, onSelec
 	if !found {
 		return
 	}
-	c.renderPluginTitlebarTrailing(ctx, pluginID, inst, onSelectTab)
+	c.renderPluginTitlebarTrailing(pluginID, inst, onSelectTab)
 }
 
-func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelectTab func(nextTab string)) {
+func (c *Controller) renderStoreDetailTitlebarTrailing(onSelectTab func(nextTab string)) {
 	entry, installedApp, isInstalled, installingID, ok := c.resolveStoreDetailState()
 	if !ok {
 		return
 	}
 	busy := c.sup.IsInstalling(entry.ID)
-	ui.Row(ctx.Key("store-detail-tb-actions-" + entry.ID)).Gap(theme.Space8).AlignItems(ui.Center).Shrink(0).Children(func() {
+	ui.Row().Key("store-detail-tb-actions-"+entry.ID).Style(style.Gap(theme.Space8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 		if !isInstalled {
 			lbl := theme.Tr("安装", "Install")
 			if busy {
 				lbl = theme.Tr("安装中…", "Installing…")
 			}
 			dlIc := icons.Download
-			btn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+			btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 				ID:       "app-store-detail-install",
 				Label:    lbl,
 				Leading:  &dlIc,
@@ -152,31 +142,33 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 				Disabled: installingID != "" && !busy,
 				Loading:  busy,
 			})
-			if btn.Clicked() && !busy {
-				c.RequestInstallEntry(entry, nil)
-			}
+			btn.OnClick(func() {
+				if !busy {
+					c.RequestInstallEntry(entry, nil)
+					bui.Invalidate()
+				}
+			})
 			return
 		}
 
 		if entry.ID == plugins.DiagnosticsPluginID {
-			txt := ui.Text(ctx, theme.Tr("已内置于 Block", "Built into Block")).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(theme.Ocean().TextSecondary).SingleLine()
+			txtAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(theme.Ocean().TextSecondary), style.SingleLine(true)}
 			if theme.GlassShellEnabled() {
-				txt.PaddingX(theme.Space8)
+				txtAttrs = append(txtAttrs, style.Padding(0, theme.Space8))
 			}
+			ui.Text(theme.Tr("已内置于 Block", "Built into Block")).Style(txtAttrs...)
 			return
 		}
 
 		if installedApp.NeedsUpdate {
-			renderPluginUpdateRequired(ctx)
+			renderPluginUpdateRequired()
 		}
 		hasUpdate := storeEntryHasUpdate(entry, installedApp)
-		updating, done, prog, startedAt := c.storeUpdateState(ctx, entry, installedApp, true)
+		updating, done, prog, startedAt := c.storeUpdateState(entry, installedApp, true)
 		pluginBusy := c.sup.IsPluginBusyAnyNotebook(entry.ID)
 		if hasUpdate || updating || done {
 			disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
-			upBtn := bui.UpdateActionButton(ctx, bui.UpdateActionOptions{
+			upBtn := bui.UpdateActionButton(bui.UpdateActionOptions{
 				ID:          "app-store-detail-update",
 				Label:       theme.Tr("更新", "Update"),
 				BusyLabel:   theme.Tr("更新中", "Updating"),
@@ -191,28 +183,33 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 				MinWidth:    theme.StoreCardActionWidth,
 				PaddingX:    theme.Space8,
 			})
-			if upBtn.Clicked() && !updating && !done && !disabled {
-				c.RequestInstallEntry(entry, c.clearPluginState)
-			}
+			upBtn.OnClick(func() {
+				if !updating && !done && !disabled {
+					c.RequestInstallEntry(entry, c.clearPluginState)
+					bui.Invalidate()
+				}
+			})
 		}
 
 		if installedApp.Manifest.HasSettingsPage() {
 			slidersIc := icons.Sliders
-			openBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+			openBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 				ID:      "app-store-detail-open",
 				Label:   theme.Tr("打开设置", "Open Settings"),
 				Leading: &slidersIc,
 				Style:   bui.ButtonPrimary,
 				Height:  theme.HeightCompact,
 			})
-			if openBtn.Clicked() && onSelectTab != nil {
-				c.CloseTitlebarOverlays()
-				c.closeStoreReadme()
-				onSelectTab(modals.TabPluginPrefix + entry.ID)
-			}
+			openBtn.OnClick(func() {
+				if onSelectTab != nil {
+					c.CloseTitlebarOverlays()
+					c.closeStoreReadme()
+					onSelectTab(modals.TabPluginPrefix + entry.ID)
+				}
+			})
 
 			target := storeDetailMenuTargetPrefix + entry.ID
-			c.renderMoreMenuTrigger(ctx, "store-detail-more-"+entry.ID, target, c.sup.StoreBusy(), false)
+			c.renderMoreMenuTrigger("store-detail-more-"+entry.ID, target, c.sup.StoreBusy(), false)
 			return
 		}
 
@@ -223,7 +220,7 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 		}
 		trashIc := icons.Trash
 		uninstDisabled := c.sup.StoreBusy() || uninstBusy || pluginBusy
-		uninstBtn := bui.ActionButtonWithOptions(ctx, bui.ActionButtonOptions{
+		uninstBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 			ID:       "app-store-detail-uninstall",
 			Label:    uninstLbl,
 			Leading:  &trashIc,
@@ -232,10 +229,13 @@ func (c *Controller) renderStoreDetailTitlebarTrailing(ctx *ui.Context, onSelect
 			Disabled: uninstDisabled,
 			Loading:  uninstBusy,
 		})
-		if uninstBtn.Clicked() && !uninstDisabled {
-			c.CloseTitlebarOverlays()
-			c.uninstallPlugin(entry.ID, nil)
-		}
+		uninstBtn.OnClick(func() {
+			if !uninstDisabled {
+				c.CloseTitlebarOverlays()
+				c.uninstallPlugin(entry.ID, nil)
+				bui.Invalidate()
+			}
+		})
 	})
 }
 
@@ -249,11 +249,12 @@ func storeEntryHasUpdate(entry plugins.StoreAppEntry, inst plugins.InstalledApp)
 }
 
 func (c *Controller) renderPluginTitlebarTrailing(
-	ctx *ui.Context,
+
 	pluginID string,
 	inst plugins.InstalledApp,
 	onSelectTab func(nextTab string),
 ) {
+	ctx := ui.Current()
 	c.activeSettingsTab = modals.TabPluginPrefix + pluginID
 	vs, starting, failed, live := c.pluginVisualState(pluginID, inst)
 	declarative := inst.Manifest.IsDeclarativeOnly()
@@ -274,14 +275,15 @@ func (c *Controller) renderPluginTitlebarTrailing(
 	primaryAct, _ := splitHeaderActions(vs.Page)
 	fb := actionFeedbackFromView(vs)
 	pal := theme.Ocean()
-	vpW, _ := ctx.Size()
+	vpW, _ := bui.WindowSize(ctx)
 	narrowTitlebar := vpW > 0 && vpW < 860
 
-	controls := ui.Row(ctx.Key("plugin-tb-controls-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+	ctrlAttrs := []style.Attr{style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)}
 	glassShell := theme.GlassShellEnabled()
 	if glassShell && vpW > 0 {
-		controls.MaxWidth(vpW * 0.52).MinWidth(0).Gap(theme.Space6)
+		ctrlAttrs = append(ctrlAttrs, style.MaxWidth(vpW*0.52), style.MinWidth(0))
 	}
+	controls := ui.Row().Key("plugin-tb-controls-" + pluginID).Style(ctrlAttrs...)
 	controls.Children(func() {
 		hasLeadingContent := false
 
@@ -291,77 +293,79 @@ func (c *Controller) renderPluginTitlebarTrailing(
 		case hasError:
 			hasLeadingContent = true
 			isWarning := !failed && uninstErr == "" && vs.BackgroundError != nil && vs.BackgroundError.Severity == "warning"
-			c.renderTitlebarErrorPill(ctx, pluginID, shortPluginErrorLabel(failed, uninstErr != "", vs), errDetail, isWarning)
+			c.renderTitlebarErrorPill(pluginID, shortPluginErrorLabel(failed, uninstErr != "", vs), errDetail, isWarning)
 		case actionRunning:
 			// Progress is integrated directly into the running primary action control.
 		case starting:
 			hasLeadingContent = true
-			startRow := ui.Row(ctx.Key("plugin-tb-starting-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+			startAttrs := []style.Attr{style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)}
 			if glassShell {
-				startRow.Padding(0, 0, 0, theme.Space6)
+				startAttrs = append(startAttrs, style.Padding(0, 0, 0, theme.Space6))
 			}
+			startRow := ui.Row().Key("plugin-tb-starting-" + pluginID).Style(startAttrs...)
 			startRow.Children(func() {
-				ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Accent).Label(theme.Tr("启动中", "Starting"))
-				ui.Text(ctx, theme.Tr("启动中…", "Starting…")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine()
+				ui.Spinner().Style(style.FontSize(theme.IconInline), style.TextColor(pal.Accent)).Label(theme.Tr("启动中", "Starting"))
+				ui.Text(theme.Tr("启动中…", "Starting…")).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
 		case narrowTitlebar:
 			// Keep breadcrumb, primary action, switch and overflow menu legible on narrow windows.
 		case live && vs.PendingSaves > 0:
 			hasLeadingContent = true
-			c.renderTitlebarPendingStatus(ctx, pluginID, vs.PendingSaves)
+			c.renderTitlebarPendingStatus(pluginID, vs.PendingSaves)
 		case declarative && inst.Enabled:
 			if exts := formatLanguageExtensions(inst); exts != "" {
 				hasLeadingContent = true
-				extText := ui.Text(ctx, exts).Font("monospace").FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightMono).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				extAttrs := []style.Attr{style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true)}
 				if glassShell {
-					extText.Padding(0, 0, 0, theme.Space6)
+					extAttrs = append(extAttrs, style.Padding(0, 0, 0, theme.Space6))
 				}
+				ui.Text(exts).Style(extAttrs...)
 			}
 		case live:
 			statusText, statusTone := resolvePluginTitlebarStatus(vs)
 			if display, tip, ok := compactTitlebarStatus(statusText, statusTone); ok {
 				hasLeadingContent = true
-				renderTitlebarQuietStatus(ctx, display, tip, statusTone)
+				renderTitlebarQuietStatus(display, tip, statusTone)
 			}
 		}
 
 		// ③ Primary action slot: at most 1 button, locked to the lightweight ghost style
 		// for all built-in and third-party plugins.
-		// When a retried note.saved paused for confirmation, surface the plugin's primary action
-		// (e.g. Sync Now / Confirm Sync) instead of trapping the user behind a repeating Retry Sync button.
 		showRetryPrimary := hasError && !(vs.RetryKind == plugins.RetryKindNoteSaved && vs.SavePausedConfirm && live && primaryAct != nil)
 		switch {
 		case uninstBusy:
 			hasLeadingContent = true
-			status := ui.Row(ctx.Key("plugin-tb-uninstalling-" + pluginID)).Height(theme.HeightChrome).PaddingX(theme.Space8).
-				Gap(theme.Space6).Radius(theme.RadiusSM).AlignItems(ui.Center).Shrink(0)
+			stAttrs := []style.Attr{style.Height(theme.HeightChrome), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space6), style.Radius(theme.RadiusSM), style.Align(style.Center), style.NoShrink(true)}
+			if !glassShell {
+				stAttrs = append(stAttrs, style.Background(pal.DangerSurface))
+			}
+			status := ui.Row().Key("plugin-tb-uninstalling-" + pluginID).Style(stAttrs...)
 			if glassShell {
-				bui.GlassControlSurface(status, false, false, false).Height(theme.GlassCapsuleBtnSize)
-			} else {
-				status.Background(pal.DangerSurface)
+				bui.GlassControlSurface(status, false, false, false).Style(style.Height(theme.GlassCapsuleBtnSize))
 			}
 			status.Children(func() {
-				ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Danger).Label(theme.Tr("卸载中", "Uninstalling"))
-				ui.Text(ctx, theme.Tr("卸载中…", "Uninstalling…")).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					FontWeight(theme.WeightControl).TextColor(pal.Danger).SingleLine()
+				ui.Spinner().Style(style.FontSize(theme.IconInline), style.TextColor(pal.Danger)).Label(theme.Tr("卸载中", "Uninstalling"))
+				ui.Text(theme.Tr("卸载中…", "Uninstalling…")).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+					theme.WeightControl)), style.TextColor(pal.Danger), style.SingleLine(true))
 			})
 		case actionRunning:
 			hasLeadingContent = true
-			c.renderRunningActionPill(ctx, pluginID, vs, primaryAct, canCancel)
+			c.renderRunningActionPill(pluginID, vs, primaryAct, canCancel)
 		case showRetryPrimary:
 			hasLeadingContent = true
 			retryLabel := resolvePluginRetryLabel(failed, uninstErr != "", vs)
 			refIc := icons.Refresh
 			retryDisabled := vs.Loading || (uninstErr != "" && pluginBusyAny)
-			retryBtn := renderTitlebarGhostAction(ctx, titlebarGhostActionOpts{
+			retryBtn := renderTitlebarGhostAction(titlebarGhostActionOpts{
 				ID:       "plugin-tb-retry-" + pluginID,
 				Label:    retryLabel,
 				Leading:  &refIc,
 				Disabled: retryDisabled,
 			})
-			if retryBtn.Clicked() && !retryDisabled {
+			retryBtn.OnClick(func() {
+				if retryDisabled {
+					return
+				}
 				c.CloseTitlebarOverlays()
 				switch {
 				case uninstErr != "" || vs.RetryKind == plugins.RetryKindUninstall:
@@ -379,7 +383,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 				default:
 					c.sup.ReloadPluginViewAsync(pluginID)
 				}
-			}
+			})
 		case live && primaryAct != nil:
 			hasLeadingContent = true
 			b := *primaryAct
@@ -390,7 +394,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 			if isSuccess {
 				tone = "success"
 				if fb.LastActionIcon != nil {
-					leading, leadingCustom = resolveButtonIcon(ctx, fb.LastActionIcon)
+					leading, leadingCustom = resolveButtonIcon(fb.LastActionIcon)
 				} else {
 					chk := icons.Check
 					leading = &chk
@@ -399,10 +403,10 @@ func (c *Controller) renderPluginTitlebarTrailing(
 				if b.Variant == plugins.VariantDanger {
 					tone = "danger"
 				}
-				leading, leadingCustom = resolveButtonIcon(ctx, b.Icon)
+				leading, leadingCustom = resolveButtonIcon(b.Icon)
 			}
 			label := resolveActionButtonLabel(b, fb, false, isSuccess)
-			btn := renderTitlebarGhostAction(ctx, titlebarGhostActionOpts{
+			btn := renderTitlebarGhostAction(titlebarGhostActionOpts{
 				ID:            "plugin-hdr-act-" + pluginID + "-" + b.ID,
 				Label:         label,
 				Leading:       leading,
@@ -410,20 +414,19 @@ func (c *Controller) renderPluginTitlebarTrailing(
 				Tone:          tone,
 				Disabled:      vs.Loading,
 			})
-			if btn.Clicked() && !vs.Loading {
-				c.CloseTitlebarOverlays()
-				c.sup.TriggerActionAsync(pluginID, b.ID)
-			}
+			btn.OnClick(func() {
+				if !vs.Loading {
+					c.CloseTitlebarOverlays()
+					c.sup.TriggerActionAsync(pluginID, b.ID)
+				}
+			})
 		}
 
 		if hasLeadingContent {
-			ui.Box(ctx).Size(1, 14).Background(pal.BtnBorder).MarginX(theme.Space2).Shrink(0)
+			ui.Box().Style(style.Width(1), style.Height(14), style.Background(pal.BtnBorder), style.Margin(0, theme.Space2, 0, theme.Space2), style.NoShrink(true))
 		}
 
 		if !inst.NeedsUpdate {
-			// ④ Light enable switch (28x16, same as settings rows). Reflects actual
-			// persisted enabled state; when startup failed, stays ON with error ring
-			// so toggling OFF disables cleanly.
 			renderSwitch := func() {
 				switchVal := inst.Enabled
 				phase := bui.SwitchIdle
@@ -432,7 +435,7 @@ func (c *Controller) renderPluginTitlebarTrailing(
 				} else if failed {
 					phase = bui.SwitchError
 				}
-				if bui.SwitchWithOptions(ctx, bui.SwitchOptions{
+				bui.SwitchWithOptions(bui.SwitchOptions{
 					ID:          "plugin-hdr-enable-" + pluginID,
 					Label:       theme.Tr("启用插件", "Enable Plugin"),
 					Value:       &switchVal,
@@ -442,64 +445,58 @@ func (c *Controller) renderPluginTitlebarTrailing(
 					AsyncEnable: !declarative,
 					Disabled:    pluginBusyAny,
 					Tooltip:     theme.Tr("启用或停用插件", "Enable or disable plugin"),
-				}) {
-					c.CloseTitlebarOverlays()
-					c.sup.SetPluginEnabled(pluginID, switchVal)
-				}
+					OnChange: func(on bool) {
+						c.CloseTitlebarOverlays()
+						c.sup.SetPluginEnabled(pluginID, on)
+					},
+				})
 			}
 			if glassShell && !hasLeadingContent {
-				// Keep the 16pt switch concentric with the 36pt glass capsule (4 + 6 = 10pt left inset).
-				ui.Row(ctx.Key("plugin-hdr-enable-pad-" + pluginID)).Padding(0, 0, 0, theme.Space6).AlignItems(ui.Center).Shrink(0).Children(renderSwitch)
+				ui.Row().Key("plugin-hdr-enable-pad-"+pluginID).Style(style.Padding(0, 0, 0, theme.Space6), style.Align(style.Center), style.NoShrink(true)).Children(renderSwitch)
 			} else {
 				renderSwitch()
 			}
 		}
 
 		// ⑤ Unified "⋯" More menu trigger (lightweight chrome icon button).
-		c.renderMoreMenuTrigger(ctx, "plugin-tb-more-"+pluginID, pluginID, uninstBusy, true)
+		c.renderMoreMenuTrigger("plugin-tb-more-"+pluginID, pluginID, uninstBusy, true)
 	})
 }
 
-func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, detail string, isWarning bool) {
+func (c *Controller) renderTitlebarErrorPill(pluginID, label, detail string, isWarning bool) {
 	pal := theme.Ocean()
 	open := c.titlebarErrOpen && c.titlebarErrPluginID == pluginID
-	btn := ui.ButtonBase(ctx.Key("plugin-tb-error-" + pluginID)).Height(theme.HeightChrome).
-		PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
-		Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Shrink(0).Label(label)
-	hov := btn.Hovered()
-	prs := btn.Pressed()
+	btn := ui.ButtonBase().Key("plugin-tb-error-"+pluginID).Style(style.Height(theme.HeightChrome), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer), style.NoShrink(true)).Label(label)
 	fg := pal.Danger
 	bg := pal.DangerSurface
 	if isWarning {
 		fg = pal.Warning
 		bg = pal.WarningSurface
 	}
-	bd := ui.Transparent
+	bd := style.Transparent
 	hasBD := false
-	switch {
-	case open:
+	if open {
 		bg = fg.Alpha(0.16)
 		bd = fg.Alpha(0.45)
 		hasBD = true
-	case prs:
-		bg = fg.Alpha(0.20)
-	case hov:
-		bg = fg.Alpha(0.14)
 	}
 	if theme.GlassShellEnabled() {
-		bui.GlassControlSurface(btn, hov, prs, open).Height(theme.GlassCapsuleBtnSize)
+		bui.GlassControlSurface(btn, false, false, open).Style(style.Height(theme.GlassCapsuleBtnSize))
 		fg = pal.GlassTextColor(fg, pal.Glass(false).ControlBG)
 	} else {
 		bui.AnimateSurfaceColors(btn, bg, bd, hasBD)
+		if !open {
+			btn.Style(style.Hover(style.Background(fg.Alpha(0.14))), style.Pressed(style.Background(fg.Alpha(0.20))))
+		}
 	}
-	bui.TactileButton(btn, hov, prs, false)
+	bui.TactileButton(btn, false, false, false)
 	if !open && detail != "" {
-		bui.Tooltip(ctx, btn, theme.Tr("点击查看失败原因", "Click to view error details"))
+		bui.Tooltip(btn, theme.Tr("点击查看失败原因", "Click to view error details"))
 	}
 	btn.Children(func() {
-		drawDangerAlertIcon(ctx, theme.IconInline, fg)
-		ui.Text(ctx, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		drawDangerAlertIcon(theme.IconInline, fg)
+		ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+			theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
 	})
 	bui.Probe(btn, "plugin-tb-error-"+pluginID)
 	if open {
@@ -507,7 +504,7 @@ func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, d
 			c.titlebarErrAnchor = b
 		}
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		if open {
 			c.titlebarErrOpen = false
 			c.titlebarErrPluginID = ""
@@ -519,22 +516,25 @@ func (c *Controller) renderTitlebarErrorPill(ctx *ui.Context, pluginID, label, d
 			c.titlebarErrPluginID = pluginID
 			c.titlebarErrNotebook = c.sup.NotebookRoot()
 			c.titlebarErrAnchor = btn.Bounds()
-			c.titlebarErrScroll.Y = 0
+			if c.titlebarErrScroll != nil {
+				c.titlebarErrScroll.ScrollTo(0, 0)
+			}
 			c.titlebarErrCopiedAt = time.Time{}
 			c.titlebarErrAICopiedAt = time.Time{}
 		}
-	}
+		bui.Invalidate()
+	})
 }
 
-func drawDangerAlertIcon(ctx *ui.Context, size float32, col ui.Color) {
-	ui.Box(ctx).Size(size, size).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+func drawDangerAlertIcon(size float32, col style.Color) {
+	ui.Box().Style(style.Width(size), style.Height(size), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 		cx := r.X + r.W*0.5
 		cy := r.Y + r.H*0.5
 		rad := min(r.W, r.H)*0.5 - 1
 		if rad <= 0 {
 			return
 		}
-		p.Stroke(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, col, rad, 1.5)
+		p.Border(ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, col, 1.5, rad)
 		stemW := float32(1.5)
 		stemH := rad * 0.72
 		p.Fill(ui.Rect{X: cx - stemW*0.5, Y: cy - stemH*0.68, W: stemW, H: stemH}, col, stemW*0.5)
@@ -543,21 +543,20 @@ func drawDangerAlertIcon(ctx *ui.Context, size float32, col ui.Color) {
 	})
 }
 
-func (c *Controller) renderTitlebarPendingStatus(ctx *ui.Context, pluginID string, count int) {
+func (c *Controller) renderTitlebarPendingStatus(pluginID string, count int) {
 	pal := theme.Ocean()
 	suffix := theme.Tr(" 项待处理", " pending")
-	row := ui.Row(ctx.Key("plugin-tb-pending-" + pluginID)).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0)
+	rowAttrs := []style.Attr{style.Gap(theme.Space6), style.Align(style.Center), style.NoShrink(true)}
 	if theme.GlassShellEnabled() {
-		row.Padding(0, 0, 0, theme.Space6)
+		rowAttrs = append(rowAttrs, style.Padding(0, 0, 0, theme.Space6))
 	}
+	row := ui.Row().Key("plugin-tb-pending-" + pluginID).Style(rowAttrs...)
 	row.Children(func() {
-		ui.Box(ctx).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-			Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
-		ui.Row(ctx).Gap(0).AlignItems(ui.Center).Children(func() {
-			ui.Text(ctx, strconv.Itoa(count)).Font("monospace").FontSize(theme.FontSmall).
-				FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).TextColor(pal.Accent).SingleLine()
-			ui.Text(ctx, suffix).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.Accent).SingleLine()
+		ui.Box().Style(style.Width(theme.StoreStatusDotSize), style.Height(theme.StoreStatusDotSize), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.NoShrink(true))
+		ui.Row().Style(style.Gap(0), style.Align(style.Center)).Children(func() {
+			ui.Text(strconv.Itoa(count)).Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+				theme.WeightMono)), style.TextColor(pal.Accent), style.SingleLine(true))
+			ui.Text(suffix).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.Accent), style.SingleLine(true))
 		})
 	})
 }
@@ -574,71 +573,58 @@ type titlebarGhostActionOpts struct {
 // renderTitlebarGhostAction renders the unified lightweight ghost text button
 // for all plugin titlebar primary/retry actions so every plugin shares one calm
 // chrome style instead of heavy filled pills.
-func renderTitlebarGhostAction(ctx *ui.Context, opts titlebarGhostActionOpts) ui.Element {
+func renderTitlebarGhostAction(opts titlebarGhostActionOpts) ui.Element {
 	pal := theme.Ocean()
-	cursor := ui.CursorPointer
+	cursor := style.CursorPointer
 	if opts.Disabled {
-		cursor = ui.CursorDefault
+		cursor = style.CursorDefault
 	}
-	btn := ui.ButtonBase(ctx.Key(opts.ID)).Height(theme.HeightChrome).
-		PaddingX(theme.Space8).Gap(theme.Space6).AlignItems(ui.Center).
-		Radius(theme.RadiusSM).Cursor(cursor).Disabled(opts.Disabled).Shrink(0).Label(opts.Label)
-	hov := btn.Hovered() && !opts.Disabled
-	prs := btn.Pressed() && !opts.Disabled
-	bg := ui.Transparent
+	glassShell := theme.GlassShellEnabled()
+	btnAttrs := []style.Attr{style.Height(theme.HeightChrome), style.Padding(0, theme.Space8, 0, theme.Space8), style.Gap(theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(cursor), style.NoShrink(true)}
+	if glassShell {
+		btnAttrs = append(btnAttrs, style.Height(theme.GlassCapsuleBtnSize), style.Radius(theme.RadiusPill), style.Shrink(1), style.MinWidth(0))
+	}
+	if opts.Disabled {
+		btnAttrs = append(btnAttrs, style.Opacity(theme.DisabledOpacity))
+	}
+	btn := ui.ButtonBase().Key(opts.ID).Style(btnAttrs...).Disabled(opts.Disabled).Label(opts.Label)
 	fg := pal.TextSecondary
+	hoverBG := pal.ShellChrome().Hover
+	pressBG := pal.Selected
 	switch opts.Tone {
 	case "success":
 		fg = pal.Success
-		if prs {
-			bg = pal.Selected
-		} else if hov {
-			bg = pal.ShellChrome().Hover
-		}
 	case "danger":
 		fg = pal.Danger
-		if prs {
-			bg = pal.Danger.Alpha(0.20)
-		} else if hov {
-			bg = pal.DangerSurface
-		}
-	default:
-		if prs {
-			bg = pal.Selected
-			fg = pal.Text
-		} else if hov {
-			bg = pal.ShellChrome().Hover
-			fg = pal.Text
-		}
+		hoverBG = pal.DangerSurface
+		pressBG = pal.Danger.Alpha(0.20)
 	}
-	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		btn.Height(theme.GlassCapsuleBtnSize).Radius(theme.RadiusPill).Shrink(1).MinWidth(0)
-		if hov || prs || btn.FocusVisible() {
-			bui.GlassControlSurface(btn, hov, prs, false)
-		}
 		fg = pal.GlassTextColor(fg, pal.Glass(false).ControlBG)
-		bui.Tooltip(ctx, btn, opts.Label)
+		if !opts.Disabled {
+			btn.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pressBG)))
+		}
+		bui.Tooltip(btn, opts.Label)
 	} else {
-		bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+		bui.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
+		if !opts.Disabled {
+			btn.Style(style.Hover(style.Background(hoverBG)), style.Pressed(style.Background(pressBG)))
+		}
 	}
-	bui.TactileButton(btn, hov, prs, opts.Disabled)
-	if opts.Disabled {
-		btn.Opacity(theme.DisabledOpacity)
-	}
+	bui.TactileButton(btn, false, false, opts.Disabled)
 	btn.Children(func() {
 		if opts.Leading != nil {
-			icons.DrawAnimated(ctx, *opts.Leading, theme.IconInline, pal.DuoIconColors(fg), hov || prs)
+			icons.DrawAnimated(*opts.Leading, theme.IconInline, pal.DuoIconColors(fg), false)
 		} else if opts.LeadingCustom != nil {
-			opts.LeadingCustom(theme.IconInline, pal.DuoIconColors(fg), hov || prs)
+			opts.LeadingCustom(theme.IconInline, pal.DuoIconColors(fg), false)
 		}
-		label := ui.Text(ctx, opts.Label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Ellipsis("…")
+		lblAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true), style.Ellipsis("…")}
 		if glassShell {
-			label.Shrink(1).MinWidth(0)
+			lblAttrs = append(lblAttrs, style.Shrink(1), style.MinWidth(0))
 		} else {
-			label.MaxWidth(150)
+			lblAttrs = append(lblAttrs, style.MaxWidth(150))
 		}
+		ui.Text(opts.Label).Style(lblAttrs...)
 	})
 	if opts.ID != "" {
 		bui.Probe(btn, opts.ID)
@@ -685,7 +671,7 @@ func extractShortTime(s string) string {
 	return ""
 }
 
-func renderTitlebarQuietStatus(ctx *ui.Context, display, tooltip, tone string) {
+func renderTitlebarQuietStatus(display, tooltip, tone string) {
 	pal := theme.Ocean()
 	textCol := pal.TextSecondary
 	dotCol, showDot := logToneDotColor(pal, tone)
@@ -697,23 +683,23 @@ func renderTitlebarQuietStatus(ctx *ui.Context, display, tooltip, tone string) {
 	default:
 		showDot = false
 	}
-	wrap := ui.Row(ctx).Height(theme.HeightChrome).PaddingX(theme.Space6).Gap(theme.Space6).
-		AlignItems(ui.Center).MaxWidth(theme.PluginTitlebarStatusMaxW).MinWidth(0).Shrink(1)
+	wrap := ui.Row().Style(style.Height(theme.HeightChrome), style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space6), style.Align(style.Center), style.MaxWidth(theme.PluginTitlebarStatusMaxW), style.MinWidth(0), style.Shrink(1))
 	if strings.TrimSpace(tooltip) != "" {
-		bui.WrappedTooltip(ctx, wrap, tooltip)
+		bui.WrappedTooltip(wrap, tooltip)
 	}
 	wrap.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if showDot {
-			ui.Box(ctx).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-				Radius(theme.RadiusPill).Background(dotCol).Shrink(0)
+			// TODO(mygo 1.0): .Background(dotCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Box().Style(style.Width(theme.StoreStatusDotSize), style.Height(theme.StoreStatusDotSize), style.Radius(theme.RadiusPill), style.Background(dotCol), style.NoShrink(true))
 		}
-		ui.Text(ctx, display).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			TextColor(textCol).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+		// TODO(mygo 1.0): .TextColor(textCol) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(display).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(textCol), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"))
 	})
 }
 
 func (c *Controller) renderRunningActionPill(
-	ctx *ui.Context,
+
 	pluginID string,
 	vs plugins.PluginViewState,
 	primaryAct *plugins.UIButton,
@@ -738,9 +724,9 @@ func (c *Controller) renderRunningActionPill(
 	}
 	verb, progressText := formatRunningActionLabel(actionID, activeBtn, vs)
 
-	cursor := ui.CursorDefault
+	cursor := style.CursorDefault
 	if canCancel {
-		cursor = ui.CursorPointer
+		cursor = style.CursorPointer
 	}
 	padR := theme.Space8
 	if canCancel {
@@ -754,70 +740,54 @@ func (c *Controller) renderRunningActionPill(
 		a11y += theme.Tr("，点击取消", ", click to cancel")
 	}
 
-	pill := ui.ButtonBase(ctx.Key("plugin-tb-running-"+pluginID)).Height(theme.HeightChrome).
-		Padding(0, padR, 0, theme.Space8).Gap(theme.Space6).
-		AlignItems(ui.Center).Radius(theme.RadiusSM).
-		Cursor(cursor).Disabled(!canCancel).DimDisabled(false).Shrink(0).Label(a11y)
-	hov := pill.Hovered() && canCancel
-	prs := pill.Pressed() && canCancel
-	bg := ui.Transparent
-	if prs {
-		bg = pal.Selected
-	} else if hov {
-		bg = pal.ShellChrome().Hover
-	}
+	pill := ui.ButtonBase().Key("plugin-tb-running-"+pluginID).Style(style.Height(theme.HeightChrome), style.Padding(0, padR, 0, theme.Space8), style.Gap(theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(cursor), style.NoShrink(true)).Disabled(!canCancel).DimDisabled(false).Label(a11y)
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		bui.GlassControlSurface(pill, hov, prs, true).Height(theme.GlassCapsuleBtnSize).Shrink(1).MinWidth(0)
+		bui.GlassControlSurface(pill, false, false, true).Style(style.Height(theme.GlassCapsuleBtnSize), style.Shrink(1), style.MinWidth(0))
 	} else {
-		bui.AnimateSurfaceColors(pill, bg, ui.Transparent, false)
+		bui.AnimateSurfaceColors(pill, style.Transparent, style.Transparent, false)
+		if canCancel {
+			pill.Style(style.Hover(style.Background(pal.ShellChrome().Hover)), style.Pressed(style.Background(pal.Selected)))
+		}
 	}
 	if canCancel {
-		bui.TactileButton(pill, hov, prs, false)
-		bui.Tooltip(ctx, pill, theme.Tr("点击取消当前任务", "Click to cancel task"))
+		bui.TactileButton(pill, false, false, false)
+		bui.Tooltip(pill, theme.Tr("点击取消当前任务", "Click to cancel task"))
 	}
 	pill.Children(func() {
-		ui.Spinner(ctx).FontSize(theme.IconInline).TextColor(pal.Accent).Label(verb)
-		label := ui.Text(ctx, verb).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine().Ellipsis("…")
+		ui.Spinner().Style(style.FontSize(theme.IconInline), style.TextColor(pal.Accent)).Label(verb)
+		lblAttrs := []style.Attr{style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true), style.Ellipsis("…")}
 		if glassShell {
-			label.Shrink(1).MinWidth(0)
+			lblAttrs = append(lblAttrs, style.Shrink(1), style.MinWidth(0))
 		} else {
-			label.MaxWidth(150)
+			lblAttrs = append(lblAttrs, style.MaxWidth(150))
 		}
+		ui.Text(verb).Style(lblAttrs...)
 		if progressText != "" {
-			ui.Text(ctx, progressText).Font("monospace").FontSize(theme.FontSmall).
-				FixedLineHeight(theme.LineSmall).FontWeight(theme.WeightMono).TextColor(pal.Accent).SingleLine().Shrink(0)
+			ui.Text(progressText).Style(style.Font("monospace"), style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+				theme.WeightMono)), style.TextColor(pal.Accent), style.SingleLine(true), style.NoShrink(true))
 		}
 		if canCancel {
-			chipBG := ui.Transparent
-			sqCol := pal.Accent
-			if prs {
-				chipBG = pal.AccentPressed
-				sqCol = pal.AccentText
-			} else if hov {
-				chipBG = pal.Accent
-				sqCol = pal.AccentText
-			}
-			chip := ui.Box(ctx).Size(theme.PluginCancelChipSize, theme.PluginCancelChipSize).
-				Radius(theme.RadiusSM).Center().Shrink(0)
+			chipRad := theme.RadiusSM
 			if glassShell {
-				chip.Radius(theme.RadiusPill)
+				chipRad = theme.RadiusPill
 			}
-			bui.AnimateSurfaceColors(chip, chipBG, ui.Transparent, false)
+			chip := ui.Box().Style(style.Width(theme.PluginCancelChipSize), style.Height(theme.PluginCancelChipSize), style.Radius(chipRad), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true), style.Hover(style.Background(pal.Accent)), style.Pressed(style.Background(pal.AccentPressed)))
+			bui.AnimateSurfaceColors(chip, style.Transparent, style.Transparent, false)
 			chip.Children(func() {
-				ui.Box(ctx).Size(theme.PluginCancelStopSize, theme.PluginCancelStopSize).
-					Radius(theme.RadiusXS).Background(sqCol)
+				ui.Box().Style(style.Width(theme.PluginCancelStopSize), style.Height(theme.PluginCancelStopSize), style.Radius(theme.RadiusXS), style.Background(pal.Accent))
 			})
 		}
 	})
 	bui.Probe(pill, "plugin-tb-running-"+pluginID)
-	if canCancel && pill.Clicked() {
-		c.sup.CancelAction(pluginID)
-	}
+	pill.OnClick(func() {
+		if canCancel {
+			c.sup.CancelAction(pluginID)
+		}
+	})
 }
 
-func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, disabled, ghost bool) {
+func (c *Controller) renderMoreMenuTrigger(id, target string, disabled, ghost bool) {
 	open := c.titlebarMenuOpen && c.titlebarMenuTarget == target
 	opts := bui.IconButtonOptions{
 		ID:          id,
@@ -843,13 +813,16 @@ func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, d
 			opts.Radius = theme.RadiusPill
 		}
 	}
-	btn := bui.IconButton(ctx, icons.More, opts)
+	btn := bui.IconButton(icons.More, opts)
 	if open {
 		if b := btn.Bounds(); b.W > 0 {
 			c.titlebarMenuAnchor = b
 		}
 	}
-	if btn.Clicked() && !disabled {
+	btn.OnClick(func() {
+		if disabled {
+			return
+		}
 		if open {
 			c.titlebarMenuOpen = false
 			c.titlebarMenuTarget = ""
@@ -862,12 +835,13 @@ func (c *Controller) renderMoreMenuTrigger(ctx *ui.Context, id, target string, d
 			c.titlebarMenuAnchor = btn.Bounds()
 			c.titlebarMenuCursor = -1
 		}
-	}
+		bui.Invalidate()
+	})
 }
 
 // RenderTitlebarOverlays draws the floating "⋯" More menu and Error detail
 // popover inside the window's top Overlay layer.
-func (c *Controller) RenderTitlebarOverlays(ctx *ui.Context, tab string, onSelectTab func(nextTab string)) {
+func (c *Controller) RenderTitlebarOverlays(tab string, onSelectTab func(nextTab string)) {
 	if c.sup == nil {
 		return
 	}
@@ -875,25 +849,32 @@ func (c *Controller) RenderTitlebarOverlays(ctx *ui.Context, tab string, onSelec
 		return
 	}
 
-	scrim := ui.Box(ctx.Key("plugin-tb-overlay-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-	if scrim.OverlayShortcut(0, ui.KeyEscape) {
+	scrim := ui.Box().Key("plugin-tb-overlay-scrim").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
 		c.CloseTitlebarOverlays()
-		ctx.Invalidate()
-		return
-	}
+		bui.Invalidate()
+	})
 	var surface ui.Element
 	var hasSurface bool
 	if c.titlebarErrOpen {
-		surface, hasSurface = c.renderTitlebarErrorPopover(ctx, tab, onSelectTab)
+		surface, hasSurface = c.renderTitlebarErrorPopover(tab, onSelectTab)
 	} else if c.titlebarMenuOpen {
-		surface, hasSurface = c.renderTitlebarMoreMenu(ctx, tab, onSelectTab)
+		surface, hasSurface = c.renderTitlebarMoreMenu(tab, onSelectTab)
 	}
-	if scrim.Clicked() && (!hasSurface || !surface.Hovered()) {
+	if hasSurface {
+		surface.OnPressOutside(func() {
+			c.CloseTitlebarOverlays()
+			bui.Invalidate()
+		})
+	}
+	scrim.OnClick(func() {
 		c.CloseTitlebarOverlays()
-	}
+		bui.Invalidate()
+	})
 }
 
-func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ func(nextTab string)) (ui.Element, bool) {
+func (c *Controller) renderTitlebarErrorPopover(tab string, _ func(nextTab string)) (ui.Element, bool) {
+	ctx := ui.Current()
 	pluginID, ok := strings.CutPrefix(tab, modals.TabPluginPrefix)
 	if !ok || pluginID == "" || pluginID != c.titlebarErrPluginID || c.sup.NotebookRoot() != c.titlebarErrNotebook {
 		c.titlebarErrOpen = false
@@ -927,7 +908,7 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 	}
 
 	pal := theme.Ocean()
-	vpW, vpH := ctx.Size()
+	vpW, vpH := bui.WindowSize(ctx)
 	popW := min(theme.PluginTitlebarPopoverW, max(vpW-theme.Space16, 1))
 	anchor := c.titlebarErrAnchor
 	if anchor.W <= 0 {
@@ -937,18 +918,20 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
 	pl := bui.ResolvePlacement(spec, popW, min(float32(200), maxH), vpW, vpH)
 
-	card := bui.ApplyPlacementMotion(bui.PopoverSurface(ui.Column(ctx.Key("plugin-tb-err-popover-"+pluginID)).
-		Absolute().Left(pl.X).Top(pl.Y).Width(popW).MaxHeight(maxH).Padding(theme.Space16).Gap(theme.Space10).
+	card := bui.ApplyPlacementMotion(bui.PopoverSurface(ui.Column().Key("plugin-tb-err-popover-"+pluginID).
+		Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH), style.Padding(theme.Space16), style.Gap(theme.Space10)).
 		Role(ui.RoleDialog)), pl)
 	bui.Probe(card, "plugin-tb-err-popover-"+pluginID)
 	card.Children(func() {
-		ui.Text(ctx, headline).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			FontWeight(theme.WeightTitle).TextColor(headlineCol)
+		ui.Text(headline).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(
+			theme.WeightTitle)), style.TextColor(headlineCol))
 
-		bui.Scroll(ctx.Key("plugin-tb-err-scroll-"+pluginID), &c.titlebarErrScroll).
-			FillWidth().MinWidth(0).MaxHeight(max(maxH-96, 80)).Children(func() {
-			ui.Text(ctx, detail).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary)
+		if c.titlebarErrScroll == nil {
+			c.titlebarErrScroll = ui.NewScrollState()
+		}
+		bui.Scroll(c.titlebarErrScroll).Key("plugin-tb-err-scroll-"+pluginID).
+			Style(style.Width(style.Fill), style.MinWidth(0), style.MaxHeight(max(maxH-96, 80))).Children(func() {
+			ui.Text(detail).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
 		})
 
 		copied := !c.titlebarErrCopiedAt.IsZero() && time.Since(c.titlebarErrCopiedAt) < 1500*time.Millisecond
@@ -961,17 +944,19 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 		if aiCopied {
 			aiCopyLabel = theme.Tr("已复制", "Copied")
 		}
-		actions := ui.Row(ctx).FillWidth().Gap(theme.Space12).AlignItems(ui.Center).Wrap()
+		actGap := theme.Space12
 		if theme.GlassShellEnabled() {
-			actions.Gap(theme.Space6)
+			actGap = theme.Space6
 		}
+		actions := ui.Row().Style(style.Width(style.Fill), style.Gap(actGap), style.Align(style.Center), style.Wrap(true))
 		actions.Children(func() {
-			aiCopyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-ai-"+pluginID, aiCopyLabel)
-			if aiCopyBtn.Clicked() {
+			aiCopyBtn := renderPopoverTextLink("plugin-err-copy-ai-"+pluginID, aiCopyLabel)
+			aiCopyBtn.OnClick(func() {
 				locale := c.localeString()
 				pluginName := inst.Manifest.Name.Resolve(locale)
-				if c.copyErrorReportForAI(ctx, pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
+				if c.copyErrorReportForAI(pluginID, pluginName, headline, detail, c.recentFrontendErrorsForAI(pluginID)) {
 					c.titlebarErrAICopiedAt = time.Now()
+					bui.Invalidate()
 					sup := c.sup
 					time.AfterFunc(1550*time.Millisecond, func() {
 						if sup != nil {
@@ -979,59 +964,55 @@ func (c *Controller) renderTitlebarErrorPopover(ctx *ui.Context, tab string, _ f
 						}
 					})
 				}
-			}
-			copyBtn := renderPopoverTextLink(ctx, "plugin-err-copy-"+pluginID, copyLabel)
-			if copyBtn.Clicked() {
-				ctx.Services().WriteClipboard(detail)
+			})
+			copyBtn := renderPopoverTextLink("plugin-err-copy-"+pluginID, copyLabel)
+			copyBtn.OnClick(func() {
+				ctx.WriteClipboard(detail)
 				c.titlebarErrCopiedAt = time.Now()
+				bui.Invalidate()
 				sup := c.sup
 				time.AfterFunc(1550*time.Millisecond, func() {
 					if sup != nil {
 						sup.NotifyRedraw()
 					}
 				})
-			}
-			logBtn := renderPopoverTextLink(ctx, "plugin-err-logs-"+pluginID, theme.Tr("打开日志", "Open logs"))
-			if logBtn.Clicked() {
+			})
+			logBtn := renderPopoverTextLink("plugin-err-logs-"+pluginID, theme.Tr("打开日志", "Open logs"))
+			logBtn.OnClick(func() {
 				c.CloseTitlebarOverlays()
 				plugins.OpenLogFile()
-			}
+				bui.Invalidate()
+			})
 			if !inst.Manifest.IsDeclarativeOnly() && uninstErr == "" && (vs.Page == nil || vs.RetryKind != plugins.RetryKindNone) {
-				reloadBtn := renderPopoverTextLink(ctx, "plugin-err-reload-"+pluginID, theme.Tr("重新加载", "Reload"))
-				if reloadBtn.Clicked() {
+				reloadBtn := renderPopoverTextLink("plugin-err-reload-"+pluginID, theme.Tr("重新加载", "Reload"))
+				reloadBtn.OnClick(func() {
 					c.CloseTitlebarOverlays()
 					c.sup.RestartPluginAsync(pluginID)
-				}
+					bui.Invalidate()
+				})
 			}
 		})
 	})
 	return card, true
 }
 
-func renderPopoverTextLink(ctx *ui.Context, id, label string) ui.Element {
+func renderPopoverTextLink(id, label string) ui.Element {
 	if theme.GlassShellEnabled() {
-		return bui.SettingsTextAction(ctx, id, label, nil).Height(theme.HeightMicro)
+		return bui.SettingsTextAction(id, label, nil).Style(style.Height(theme.HeightMicro))
 	}
 	pal := theme.Ocean()
-	btn := ui.ButtonBase(ctx.Key(id)).Height(theme.HeightMicro).PaddingX(theme.Space4).
-		Radius(theme.RadiusXS).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(label)
-	fg := pal.Accent
-	bg := ui.Transparent
-	if btn.Pressed() {
-		bg = pal.Selected
-	} else if btn.Hovered() {
-		bg = pal.Hover
-	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
+	btn := ui.ButtonBase().Key(id).Style(style.Height(theme.HeightMicro), style.Padding(0, theme.Space4, 0, theme.Space4), style.Radius(theme.RadiusXS), style.Align(style.Center), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected))).Label(label)
+	bui.AnimateSurfaceColors(btn, style.Transparent, style.Transparent, false)
 	btn.Children(func() {
-		ui.Text(ctx, label).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-			FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
+			theme.WeightControl)), style.TextColor(pal.Accent), style.SingleLine(true))
 	})
 	bui.Probe(btn, id)
 	return btn
 }
 
-func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelectTab func(nextTab string)) (ui.Element, bool) {
+func (c *Controller) renderTitlebarMoreMenu(tab string, onSelectTab func(nextTab string)) (ui.Element, bool) {
+	ctx := ui.Current()
 	var items []bui.MenuItemSpec
 	if modals.IsStoreTab(tab) {
 		entry, _, isInstalled, installingID, ok := c.resolveStoreDetailState()
@@ -1039,7 +1020,7 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 			c.CloseTitlebarOverlays()
 			return ui.Element{}, false
 		}
-		items = c.buildStoreDetailMoreMenuItems(ctx, entry, installingID)
+		items = c.buildStoreDetailMoreMenuItems(entry, installingID)
 	} else {
 		pluginID, ok := strings.CutPrefix(tab, modals.TabPluginPrefix)
 		if !ok || pluginID == "" || c.titlebarMenuTarget != pluginID {
@@ -1058,7 +1039,7 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 		return ui.Element{}, false
 	}
 
-	vpW, vpH := ctx.Size()
+	vpW, vpH := bui.WindowSize(ctx)
 	menuW := min(theme.PluginTitlebarMenuW, max(vpW-theme.Space16, 1))
 	anchor := c.titlebarMenuAnchor
 	if anchor.W <= 0 {
@@ -1069,18 +1050,15 @@ func (c *Controller) renderTitlebarMoreMenu(ctx *ui.Context, tab string, onSelec
 	estH := bui.EstimateMenuHeight(items)
 	pl := bui.ResolvePlacement(spec, menuW, min(estH, maxH), vpW, vpH)
 
-	panel := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(ctx.Key("plugin-tb-more-menu")).
-		Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
-	bui.NavigateMenu(ctx, panel, items, &c.titlebarMenuCursor)
+	panel := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("plugin-tb-more-menu").
+		Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	bui.NavigateMenu(panel, items, &c.titlebarMenuCursor)
 	bui.Probe(panel, "plugin-tb-more-menu")
 	panel.Children(func() {
-		bui.Scroll(ctx).FillWidth().MaxHeight(bui.MenuInnerMaxHeight(maxH)).Children(func() {
-			ui.Column(ctx).FillWidth().Gap(theme.MenuGap).Children(func() {
+		bui.Scroll(nil).Style(style.Width(style.Fill), style.MaxHeight(bui.MenuInnerMaxHeight(maxH))).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
 				for i, item := range items {
-					row := bui.MenuRow(ctx, item, i == c.titlebarMenuCursor)
-					if !item.Separator && !item.Disabled && row.Clicked() && item.OnClick != nil {
-						item.OnClick()
-					}
+					bui.MenuRow(item, i == c.titlebarMenuCursor)
 				}
 			})
 		})
@@ -1131,10 +1109,11 @@ func (c *Controller) buildMenubarToggleItem(id, pluginID string) (bui.MenuItemSp
 }
 
 func (c *Controller) buildStoreDetailMoreMenuItems(
-	ctx *ui.Context,
+
 	entry plugins.StoreAppEntry,
 	installingID string,
 ) []bui.MenuItemSpec {
+	ctx := ui.Current()
 	items := make([]bui.MenuItemSpec, 0, 3)
 	if repo := strings.TrimSpace(entry.Repo); repo != "" && !strings.Contains(repo, "://") {
 		linkIc := icons.LinkOpen

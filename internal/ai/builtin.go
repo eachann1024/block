@@ -22,7 +22,7 @@ import (
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // ProviderPreset defines an AI API provider preset template.
@@ -33,7 +33,7 @@ type ProviderPreset struct {
 	DefaultName string
 	Protocol    model.Protocol
 	BaseURL     string
-	BrandColor  ui.Color
+	BrandColor  style.Color
 	Icon        icons.Icon
 	KeyRequired bool
 	KeyOnly     bool
@@ -47,7 +47,7 @@ var providerPresets = []ProviderPreset{
 		DefaultName: "DeepSeek",
 		Protocol:    model.ProtocolOpenAI,
 		BaseURL:     "https://api.deepseek.com/v1",
-		BrandColor:  ui.Hex("#4d6bfe"), // design:allow brand
+		BrandColor:  style.Hex("#4d6bfe"), // design:allow brand
 		Icon:        icons.ProvDeepseek,
 		KeyRequired: true,
 		KeyOnly:     true,
@@ -59,7 +59,7 @@ var providerPresets = []ProviderPreset{
 		DefaultName: "OpenAI 兼容",
 		Protocol:    model.ProtocolOpenAI,
 		BaseURL:     "https://api.openai.com/v1",
-		BrandColor:  ui.Hex("#10a37f"), // design:allow brand
+		BrandColor:  style.Hex("#10a37f"), // design:allow brand
 		Icon:        icons.ProvOpenai,
 		KeyRequired: true,
 	},
@@ -70,7 +70,7 @@ var providerPresets = []ProviderPreset{
 		DefaultName: "Claude 协议",
 		Protocol:    model.ProtocolAnthropic,
 		BaseURL:     "https://api.anthropic.com/v1",
-		BrandColor:  ui.Hex("#d97757"), // design:allow brand
+		BrandColor:  style.Hex("#d97757"), // design:allow brand
 		Icon:        icons.ProvAnthropic,
 		KeyRequired: true,
 	},
@@ -88,7 +88,7 @@ type ProviderEntry struct {
 	Enabled    bool
 	Custom     bool
 	KeyOnly    bool
-	BrandColor ui.Color
+	BrandColor style.Color
 	Icon       icons.Icon
 }
 
@@ -149,18 +149,18 @@ func endpointHostLabel(baseURL string) string {
 	return s
 }
 
-func providerBrandVisual(id string, proto model.Protocol, baseURL string) (icons.Icon, ui.Color) {
+func providerBrandVisual(id string, proto model.Protocol, baseURL string) (icons.Icon, style.Color) {
 	if p := findProviderPreset(id); p != nil {
 		return p.Icon, p.BrandColor
 	}
 	low := strings.ToLower(baseURL)
 	if strings.Contains(low, "deepseek") {
-		return icons.ProvDeepseek, ui.Hex("#4d6bfe") // design:allow brand
+		return icons.ProvDeepseek, style.Hex("#4d6bfe") // design:allow brand
 	}
 	if proto == model.ProtocolAnthropic || strings.Contains(low, "anthropic") {
-		return icons.ProvAnthropic, ui.Hex("#d97757") // design:allow brand
+		return icons.ProvAnthropic, style.Hex("#d97757") // design:allow brand
 	}
-	return icons.ProvOpenai, ui.Hex("#10a37f") // design:allow brand
+	return icons.ProvOpenai, style.Hex("#10a37f") // design:allow brand
 }
 
 func providerDisplayName(id string, prof model.ProviderProfile) string {

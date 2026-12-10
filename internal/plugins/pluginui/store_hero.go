@@ -15,6 +15,7 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 	storedata "block/store"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -56,7 +57,7 @@ var storeArtSlots = make(chan struct{}, 4)
 
 // storeArtSVG returns store/<filename> from the installed package when present,
 // otherwise fetches it from the plugin repository in the background.
-func (ctrl *Controller) storeArtSVG(c *ui.Context, entry plugins.StoreAppEntry, filename string) *ui.SVG {
+func (ctrl *Controller) storeArtSVG(entry plugins.StoreAppEntry, filename string) *ui.SVG {
 	if svg := ctrl.installedArtSVG(entry.ID, filename); svg != nil {
 		return svg
 	}
@@ -78,7 +79,7 @@ func (ctrl *Controller) storeArtSVG(c *ui.Context, entry plugins.StoreAppEntry, 
 		ctrl.storeArt = make(map[storeArtKey]*ui.SVG)
 	}
 	ctrl.storeArt[key] = nil
-	services := c.Services()
+	services := bui.CurrentServices()
 	go func() {
 		storeArtSlots <- struct{}{}
 		defer func() { <-storeArtSlots }()
@@ -133,29 +134,30 @@ func (ctrl *Controller) installedArtSVG(id, filename string) *ui.SVG {
 }
 
 // pluginIconArt returns the store icon for an installed plugin (local package first, then repository).
-func (ctrl *Controller) pluginIconArt(c *ui.Context, m plugins.Manifest) *ui.SVG {
-	return ctrl.storeArtSVG(c, plugins.StoreAppEntry{ID: m.ID, Repo: m.Repo, Version: m.Version}, "icon.svg")
+func (ctrl *Controller) pluginIconArt(m plugins.Manifest) *ui.SVG {
+	return ctrl.storeArtSVG(plugins.StoreAppEntry{ID: m.ID, Repo: m.Repo, Version: m.Version}, "icon.svg")
 }
 
 func renderStorePluginIcon(
-	c *ui.Context,
+
 	ctrl *Controller,
 	entry plugins.StoreAppEntry,
 	boxSize, glyphSize, radius float32,
-	fallbackBG, fallbackBorder ui.Color,
+	fallbackBG, fallbackBorder s.Color,
 	fallbackColors theme.IconColors,
 	active bool,
 ) {
-	if svg := ctrl.storeArtSVG(c, entry, "icon.svg"); svg != nil {
-		ui.Image(c, svg.WithDark(theme.IsDark())).Size(boxSize, boxSize).Shrink(0)
+	if svg := ctrl.storeArtSVG(entry, "icon.svg"); svg != nil {
+		ui.Image(svg.WithDark(theme.IsDark())).Style(s.Width(boxSize), s.Height(boxSize), s.NoShrink(true))
 		return
 	}
-	box := ui.Box(c).Size(boxSize, boxSize).Shrink(0).Center().Radius(radius).Background(fallbackBG)
+	boxAttrs := []s.Attr{s.Width(boxSize), s.Height(boxSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(radius), s.Background(fallbackBG)}
 	if fallbackBorder.A > 0 {
-		box.Border(1, fallbackBorder)
+		boxAttrs = append(boxAttrs, s.BorderWidth(1), s.BorderColor(fallbackBorder))
 	}
+	box := ui.Box().Style(boxAttrs...)
 	box.Children(func() {
-		DrawDuoSpecAnimated(c, entry.Icon, glyphSize, fallbackColors, active)
+		DrawDuoSpecAnimated(entry.Icon, glyphSize, fallbackColors, active)
 	})
 }
 
@@ -194,11 +196,12 @@ func resolveStoreHeroSlides(ctrl *Controller) []storeHeroSlide {
 }
 
 func renderStoreHero(
-	c *ui.Context,
+
 	ctrl *Controller,
 	locale, installingID string,
 	onSelectTab func(nextTab string),
 ) {
+	c := ui.Current()
 	slides := resolveStoreHeroSlides(ctrl)
 	if len(slides) == 0 {
 		return
@@ -228,7 +231,7 @@ func renderStoreHero(
 		slide.card.installed.Manifest.HasSettingsPage() &&
 		entry.ID != plugins.DiagnosticsPluginID
 
-	wrap := ui.Column(c.Key("app-store-hero")).FillWidth().MinWidth(0).Gap(theme.Space10)
+	wrap := ui.Column().Key("app-store-hero").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space10))
 	bui.Probe(wrap, "app-store-hero")
 
 	cardHovered := false
@@ -245,24 +248,27 @@ func renderStoreHero(
 	}
 
 	wrap.Children(func() {
-		card := ui.ButtonBase(c.Key("app-store-hero-card")).
-			FillWidth().MinWidth(0).Height(theme.StoreHeroHeight).
-			Radius(theme.RadiusXL).Clip().Cursor(ui.CursorPointer).Label(name).
-			ChildExit(bui.CarouselSlideExit(dir))
-		hovered, pressed := card.Hovered(), card.Pressed()
-		cardHovered = hovered || pressed
+		card := ui.ButtonBase().Key("app-store-hero-card").
+			Style(s.Width(s.Fill), s.MinWidth(0), s.Height(theme.StoreHeroHeight), s.Radius(theme.RadiusXL), s.Overflow(s.Clip), s.Cursor(s.CursorPointer)).Label(name)
+		card.OnHover(func(in bool) {
+			if ctrl.storeHeroHovered != in {
+				ctrl.storeHeroHovered = in
+				bui.Invalidate()
+			}
+		})
+		hovered := ctrl.storeHeroHovered
+		cardHovered = hovered
 
-		bgStart := card.AnimateColor("heroBgS", hc.BGStart, bui.HeroSurfaceFade)
-		bgMid := card.AnimateColor("heroBgM", hc.BGMid, bui.HeroSurfaceFade)
-		bgEnd := card.AnimateColor("heroBgE", hc.BGEnd, bui.HeroSurfaceFade)
-		glowPrimary := card.AnimateColor("heroGlowP", hc.GlowPrimary, bui.HeroSurfaceFade)
-		glowSecondary := card.AnimateColor("heroGlowS", hc.GlowSecondary, bui.HeroSurfaceFade)
-		progressAccent := card.AnimateColor("heroProgAcc", hc.AccentBG, bui.HeroSurfaceFade)
-		targetBorder := hc.Border
-		if hovered || pressed {
-			targetBorder = hc.HoverBorder
+		bgStart := hc.BGStart
+		bgMid := hc.BGMid
+		bgEnd := hc.BGEnd
+		glowPrimary := hc.GlowPrimary
+		glowSecondary := hc.GlowSecondary
+		progressAccent := hc.AccentBG
+		borderCol := hc.Border
+		if hovered {
+			borderCol = hc.HoverBorder
 		}
-		borderCol := card.AnimateColor("heroBorder", targetBorder, bui.FadeColor)
 
 		card.Draw(func(p *ui.Painter, bounds ui.Rect) {
 			p.FillGradient(bounds, ui.LinearGradient{
@@ -292,7 +298,7 @@ func renderStoreHero(
 					{Color: glowSecondary.Alpha(0), At: 1},
 				},
 			}, theme.RadiusXL)
-			p.Stroke(bounds, borderCol, theme.RadiusXL, 1)
+			p.Border(bounds, borderCol, 1, theme.RadiusXL)
 		})
 
 		glassShell := theme.GlassShellEnabled()
@@ -304,76 +310,58 @@ func renderStoreHero(
 		}
 		var heroArt *ui.SVG
 		if showArt {
-			heroArt = ctrl.storeArtSVG(c, entry, "hero.svg")
+			heroArt = ctrl.storeArtSVG(entry, "hero.svg")
 		}
 
-		actionHandled := false
-		actionHovered := false
-
 		card.Children(func() {
-			inner := ui.Row(c.Key("app-store-hero-slide-"+entry.ID)).
-				Absolute().Fill().MinWidth(0).
-				Padding(theme.StoreHeroPadY, theme.StoreHeroPadX).
-				Gap(theme.Space20).AlignItems(ui.Center).Justify(ui.SpaceBetween).
-				Transition(bui.CarouselSlideTransition(dir))
+			inner := ui.Row().Key("app-store-hero-slide-"+entry.ID).
+				Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Padding(theme.StoreHeroPadY, theme.StoreHeroPadX), s.Gap(theme.Space20), s.Align(s.Center), s.Justify(s.SpaceBetween), bui.CarouselSlideTransition(dir))
 
 			inner.Children(func() {
 				// Left editorial copy and action column.
-				copyCol := ui.Column(c).Grow(1).MinWidth(0).FillHeight().Justify(ui.SpaceBetween).Gap(theme.Space12)
+				copyAttrs := []s.Attr{s.Grow(1), s.MinWidth(0), s.Height(s.Fill), s.Justify(s.SpaceBetween), s.Gap(theme.Space12)}
 				if showArt {
-					copyCol.MaxWidth(theme.StoreHeroCopyMaxW)
+					copyAttrs = append(copyAttrs, s.MaxWidth(theme.StoreHeroCopyMaxW))
 					if glassShell {
-						copyCol.Basis(theme.StoreHeroCopyMaxW)
+						copyAttrs = append(copyAttrs, s.Basis(theme.StoreHeroCopyMaxW))
 					}
 				}
+				copyCol := ui.Column().Style(copyAttrs...)
 				copyCol.Children(func() {
-					ui.Column(c).FillWidth().MinWidth(0).Gap(theme.Space12).Children(func() {
-						ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space12).AlignItems(ui.Center).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space12), s.Align(s.Center)).Children(func() {
 							sc := pal.StoreCard()
 							renderStorePluginIcon(
-								c, ctrl, entry,
+								ctrl, entry,
 								theme.StoreHeroIconSize, theme.StoreIconGlyphSize, theme.RadiusLG,
 								sc.IconBG, sc.IconBorder, pal.DuoIconColors(pal.Text), false,
 							)
-							ui.Row(c).Grow(1).MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, name).
-									FontSize(theme.FontPage).FixedLineHeight(theme.LinePage).
-									FontWeight(theme.WeightTitle).TextColor(pal.Text).
-									MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
+							ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center)).Children(func() {
+								ui.Text(name).
+									Style(s.FontSize(theme.FontPage), s.FixedLineHeight(theme.LinePage), s.FontWeight(s.Weight(
+										theme.WeightTitle)), s.TextColor(pal.Text), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.Ellipsis("…"))
 								if storeAppIsBeta(entry, slide.card.installed, slide.card.isInstalled) {
-									bui.BetaBadge(c, true)
+									bui.BetaBadge(true)
 								}
 								if slide.card.installed.NeedsUpdate {
-									renderPluginUpdateRequired(c)
+									renderPluginUpdateRequired()
 								}
 							})
 						})
 						if summary != "" {
-							ui.Text(c, summary).
-								FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-								TextColor(pal.TextSecondary).FillWidth().MinWidth(0)
+							ui.Text(summary).
+								Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.TextSecondary), s.Width(s.Fill), s.MinWidth(0))
 						}
 					})
 
-					actions := ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center)
+					actAttrs := []s.Attr{s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center)}
 					if glassShell {
-						actions.Wrap()
+						actAttrs = append(actAttrs, s.Wrap(true))
 					}
+					actions := ui.Row().Style(actAttrs...)
 					actions.Children(func() {
-						pHandled, pHovered := renderStoreHeroPrimaryAction(c, ctrl, slide.card, hc, busy, hasSettings, installingID, onSelectTab)
-						if pHandled {
-							actionHandled = true
-						}
-						if pHovered {
-							actionHovered = true
-						}
-						dHandled, dHovered := renderStoreHeroDetailButton(c, ctrl, slide.card, hc)
-						if dHandled {
-							actionHandled = true
-						}
-						if dHovered {
-							actionHovered = true
-						}
+						renderStoreHeroPrimaryAction(ctrl, slide.card, hc, busy, hasSettings, installingID, onSelectTab)
+						renderStoreHeroDetailButton(ctrl, slide.card, hc)
 					})
 				})
 
@@ -390,51 +378,44 @@ func renderStoreHero(
 						artH = theme.StoreHeroArtH
 						artW = artH * (460.0 / 220.0)
 					}
-					artBox := ui.Box(c.Key("app-store-hero-art-" + entry.ID)).Center().PassThrough().
-						Transition(bui.CarouselArtParallaxTransition(dir))
+					artAttrs := []s.Attr{s.Align(s.Center), s.Justify(s.Center), bui.CarouselArtParallaxTransition(dir)}
 					if glassShell {
-						artBox.Basis(0).Grow(1).MinWidth(0).MaxWidth(artW).
-							Height(artH).MaxHeightPercent(100).Clip()
+						artAttrs = append(artAttrs, s.Basis(0), s.Grow(1), s.MinWidth(0), s.MaxWidth(artW), s.Height(artH), s.MaxHeight(s.Percent(100)), s.Overflow(s.Clip))
 					} else {
-						artBox.Size(artW, artH).Shrink(0)
+						artAttrs = append(artAttrs, s.Width(artW), s.Height(artH), s.Shrink(0))
 					}
-					hoverTarget := float32(0)
 					if hovered && !c.Preferences().ReduceMotion {
-						hoverTarget = 1
+						artAttrs = append(artAttrs, s.Y(-2.5), s.Scale(1.02))
 					}
-					artLift := card.AnimateTo("heroArtHover", hoverTarget, bui.TreeDrawerOpen)
-					if artLift > 0.001 {
-						artBox.Translate(0, -2.5*artLift).Scale(1+0.02*artLift, 1+0.02*artLift)
-					}
+					artBox := ui.Box().Key("app-store-hero-art-"+entry.ID).Style(artAttrs...).PassThrough(true)
 					artBox.Children(func() {
 						if heroArt != nil {
-							image := ui.Image(c, heroArt.WithDark(theme.IsDark()))
+							image := ui.Image(heroArt.WithDark(theme.IsDark()))
 							if glassShell {
-								image.Fill().MinWidth(0).Fit(ui.Contain)
+								image.Fit(ui.Contain).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0))
 							} else {
-								image.Size(artW, artH)
+								image.Style(s.Width(artW), s.Height(artH))
 							}
 							return
 						}
-						DrawDuoSpecAnimated(c, entry.Icon, min(artW, artH, theme.StoreHeroFallbackGlyph), pal.DuoIconColors(hc.AccentBG), false)
+						DrawDuoSpecAnimated(entry.Icon, min(artW, artH, theme.StoreHeroFallbackGlyph), pal.DuoIconColors(hc.AccentBG), false)
 					})
 				}
 			})
 		})
 
 		bui.Probe(card, "app-store-hero-card")
-		if !actionHandled && !actionHovered && card.Clicked() {
+		card.OnClick(func() {
 			ctrl.closeStoreMenus()
 			ctrl.openStoreReadme(entry, slide.card.installed)
-			c.Invalidate()
-		}
+			bui.Invalidate()
+		})
 
 		if len(slides) > 1 {
-			navRow := ui.Row(c.Key("app-store-hero-nav")).
-				FillWidth().MinWidth(0).Gap(theme.Space8).
-				AlignItems(ui.Center).Justify(ui.Center)
+			navRow := ui.Row().Key("app-store-hero-nav").
+				Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space8), s.Align(s.Center), s.Justify(s.Center))
 			navRow.Children(func() {
-				prevBtn := bui.IconButton(c, icons.ChevronLeft, bui.IconButtonOptions{
+				prevBtn := bui.IconButton(icons.ChevronLeft, bui.IconButtonOptions{
 					ID:       "app-store-hero-prev",
 					Label:    theme.Tr("上一个推荐", "Previous featured"),
 					Tooltip:  theme.Tr("上一个推荐", "Previous featured"),
@@ -442,15 +423,12 @@ func renderStoreHero(
 					Size:     theme.IconButtonBox,
 					IconSize: theme.IconInline,
 				})
-				if prevBtn.Hovered() {
-					pagerHovered = true
-				}
-				if prevBtn.Clicked() {
+				prevBtn.OnClick(func() {
 					ctrl.selectStoreHero((idx-1+len(slides))%len(slides), -1, true, now)
-					c.Invalidate()
-				}
+					bui.Invalidate()
+				})
 
-				pager := bui.DotPager(c, bui.DotPagerOptions{
+				bui.DotPager(bui.DotPagerOptions{
 					PagerID:          "app-store-hero-pager",
 					IDPrefix:         "app-store-hero-dot",
 					Count:            len(slides),
@@ -476,14 +454,11 @@ func renderStoreHero(
 							stepDir = -1
 						}
 						ctrl.selectStoreHero(slot, stepDir, true, now)
-						c.Invalidate()
+						bui.Invalidate()
 					},
 				})
-				if pager.Hovered() {
-					pagerHovered = true
-				}
 
-				nextBtn := bui.IconButton(c, icons.ChevronRight, bui.IconButtonOptions{
+				nextBtn := bui.IconButton(icons.ChevronRight, bui.IconButtonOptions{
 					ID:       "app-store-hero-next",
 					Label:    theme.Tr("下一个推荐", "Next featured"),
 					Tooltip:  theme.Tr("下一个推荐", "Next featured"),
@@ -491,13 +466,10 @@ func renderStoreHero(
 					Size:     theme.IconButtonBox,
 					IconSize: theme.IconInline,
 				})
-				if nextBtn.Hovered() {
-					pagerHovered = true
-				}
-				if nextBtn.Clicked() {
+				nextBtn.OnClick(func() {
 					ctrl.selectStoreHero((idx+1)%len(slides), 1, true, now)
-					c.Invalidate()
-				}
+					bui.Invalidate()
+				})
 			})
 		}
 	})
@@ -514,17 +486,16 @@ func renderStoreHero(
 			ctrl.storeHeroLastSwitch = now
 			if ctrl.storeHeroElapsed >= storeHeroAutoAdvance {
 				ctrl.selectStoreHero((idx+1)%len(slides), 1, false, now)
-				c.Invalidate()
+				bui.ScheduleInvalidate(16 * time.Millisecond)
 			} else {
 				ctrl.storeHeroLive = true
-				c.After(storeHeroAutoAdvance - ctrl.storeHeroElapsed)
+				bui.ScheduleInvalidate(storeHeroAutoAdvance - ctrl.storeHeroElapsed)
 			}
 		}
 	}
 }
 
 func renderStoreHeroPrimaryAction(
-	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
 	hc theme.StoreHeroColors,
@@ -535,12 +506,12 @@ func renderStoreHeroPrimaryAction(
 	pal := theme.Ocean()
 	entry := card.entry
 	hasUpdate := card.isInstalled && entry.ID != plugins.DiagnosticsPluginID && storeEntryHasUpdate(entry, card.installed)
-	updating, done, prog, startedAt := ctrl.storeUpdateState(c, entry, card.installed, card.isInstalled)
+	updating, done, prog, startedAt := ctrl.storeUpdateState(entry, card.installed, card.isInstalled)
 
 	if hasUpdate || updating || done {
 		pluginBusy := ctrl.sup.IsPluginBusyAnyNotebook(entry.ID)
 		disabled := (installingID != "" && !updating) || (pluginBusy && !updating)
-		btn := bui.UpdateActionButton(c, bui.UpdateActionOptions{
+		btn := bui.UpdateActionButton(bui.UpdateActionOptions{
 			ID:              "app-store-hero-primary-" + entry.ID,
 			Label:           theme.Tr("更新", "Update"),
 			BusyLabel:       theme.Tr("更新中", "Updating"),
@@ -558,43 +529,42 @@ func renderStoreHeroPrimaryAction(
 			CustomPressedBG: hc.AccentPressedBG,
 			CustomFG:        hc.AccentFG,
 		})
-		hovered = btn.Hovered()
-		if btn.Clicked() && !updating && !done && !disabled {
-			handled = true
-			ctrl.closeStoreMenus()
-			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
-		}
-		return handled, hovered
+		btn.OnClick(func() {
+			if !updating && !done && !disabled {
+				ctrl.closeStoreMenus()
+				ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
+				bui.Invalidate()
+			}
+		})
+		return false, false
 	}
 
 	if card.isInstalled && hasSettings {
-		btn := renderStoreHeroSurfaceButton(c, "app-store-hero-primary-"+entry.ID, theme.Tr("打开", "Open"), hc, busy)
-		hovered = btn.Hovered()
-		if btn.Clicked() && !busy {
-			handled = true
-			ctrl.closeStoreMenus()
-			if onSelectTab != nil {
-				onSelectTab(modals.TabPluginPrefix + entry.ID)
-			} else {
-				ctrl.openStoreReadme(entry, card.installed)
-				c.Invalidate()
+		btn := renderStoreHeroSurfaceButton("app-store-hero-primary-"+entry.ID, theme.Tr("打开", "Open"), hc, busy)
+		btn.OnClick(func() {
+			if !busy {
+				ctrl.closeStoreMenus()
+				if onSelectTab != nil {
+					onSelectTab(modals.TabPluginPrefix + entry.ID)
+				} else {
+					ctrl.openStoreReadme(entry, card.installed)
+					bui.Invalidate()
+				}
 			}
-		}
-		return handled, hovered
+		})
+		return false, false
 	}
 
 	if card.isInstalled {
-		pill := ui.Row(c.Key("app-store-hero-installed-"+entry.ID)).
-			Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
-			Radius(theme.RadiusMD).Background(hc.SurfaceBtnBG).Border(1, hc.SurfaceBtnBorder).
-			AlignItems(ui.Center).Shrink(0)
+		pill := ui.Row().Key("app-store-hero-installed-"+entry.ID).
+			Style(s.Height(theme.HeightControl), s.Padding(0, theme.Space12, 0, theme.Space12), s.Gap(theme.Space6), s.Radius(theme.RadiusMD), s.Background(hc.SurfaceBtnBG), s.BorderWidth(1), s.BorderColor(hc.SurfaceBtnBorder), s.Align(s.Center), s.NoShrink(true))
 		pill.Children(func() {
-			icons.Draw(c, icons.Check, theme.IconInline, pal.MinimalIconColors(pal.TextSecondary))
-			ui.Text(c, theme.Tr("已安装", "Installed")).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+			icons.Draw(icons.Check, theme.IconInline, pal.MinimalIconColors(pal.TextSecondary))
+			ui.Text(theme.Tr("已安装", "Installed")).
+				Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+					theme.WeightControl)), s.TextColor(pal.TextSecondary), s.SingleLine(true))
 		})
-		return false, pill.Hovered()
+		return false, false
 	}
 
 	label := theme.Tr("安装", "Install")
@@ -602,101 +572,78 @@ func renderStoreHeroPrimaryAction(
 		label = theme.Tr("安装中", "Installing")
 	}
 	disabled := installingID != "" && !busy
-	btn := renderStoreHeroAccentButton(c, "app-store-hero-primary-"+entry.ID, label, hc, false, disabled, busy)
-	hovered = btn.Hovered()
-	if btn.Clicked() && !busy && !disabled {
-		handled = true
-		ctrl.closeStoreMenus()
-		ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
-	}
-	return handled, hovered
+	btn := renderStoreHeroAccentButton("app-store-hero-primary-"+entry.ID, label, hc, false, disabled, busy)
+	btn.OnClick(func() {
+		if !busy && !disabled {
+			ctrl.closeStoreMenus()
+			ctrl.RequestInstallEntry(entry, ctrl.clearPluginState)
+			bui.Invalidate()
+		}
+	})
+	return false, false
 }
 
 func renderStoreHeroAccentButton(
-	c *ui.Context,
 	id, label string,
 	hc theme.StoreHeroColors,
 	leadingDot, disabled, loading bool,
 ) ui.Element {
-	btn := ui.ButtonBase(c.Key(id)).
-		Height(theme.HeightControl).PaddingX(theme.Space16).Gap(theme.Space6).
-		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-		Label(label)
+	btnAttrs := []s.Attr{s.Height(theme.HeightControl), s.Padding(0, theme.Space16, 0, theme.Space16), s.Gap(theme.Space6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)}
 	if disabled {
-		btn.Disabled(true).Opacity(theme.DisabledOpacity)
+		btnAttrs = append(btnAttrs, s.Opacity(theme.DisabledOpacity))
 	} else {
-		btn.Cursor(ui.CursorPointer)
+		btnAttrs = append(btnAttrs, s.Cursor(s.CursorPointer), s.Hover(s.Background(hc.AccentHoverBG)), s.Pressed(s.Background(hc.AccentPressedBG)))
 	}
-	hovered := !disabled && btn.Hovered()
-	pressed := !disabled && btn.Pressed()
-	bg := hc.AccentBG
-	if pressed {
-		bg = hc.AccentPressedBG
-	} else if hovered {
-		bg = hc.AccentHoverBG
-	}
-	bui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	bui.TactileButton(btn, hovered, pressed, false)
+	btn := ui.ButtonBase().Key(id).Style(btnAttrs...).Disabled(disabled).Label(label)
+	bui.AnimateSurfaceColors(btn, hc.AccentBG, s.Transparent, false)
+	bui.TactileButton(btn, false, false, false)
 	btn.Children(func() {
 		if leadingDot && !loading {
-			ui.Box(c).Size(theme.StoreStatusDotSize, theme.StoreStatusDotSize).
-				Shrink(0).Radius(theme.RadiusPill).Background(hc.AccentFG)
+			ui.Box().Style(s.Width(theme.StoreStatusDotSize), s.Height(theme.StoreStatusDotSize), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(hc.AccentFG))
 		}
-		ui.Text(c, label).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			FontWeight(theme.WeightControl).TextColor(hc.AccentFG).SingleLine()
+		ui.Text(label).
+			Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+				theme.WeightControl)), s.TextColor(hc.AccentFG), s.SingleLine(true))
 	})
 	bui.Probe(btn, id)
 	return btn
 }
 
 func renderStoreHeroSurfaceButton(
-	c *ui.Context,
 	id, label string,
 	hc theme.StoreHeroColors,
 	disabled bool,
 ) ui.Element {
 	pal := theme.Ocean()
-	btn := ui.ButtonBase(c.Key(id)).
-		Height(theme.HeightControl).PaddingX(theme.Space12).Gap(theme.Space6).
-		Radius(theme.RadiusMD).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
-		Label(label)
+	btnAttrs := []s.Attr{s.Height(theme.HeightControl), s.Padding(0, theme.Space12, 0, theme.Space12), s.Gap(theme.Space6), s.Radius(theme.RadiusMD), s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)}
 	if disabled {
-		btn.Disabled(true).Opacity(theme.DisabledOpacity)
+		btnAttrs = append(btnAttrs, s.Opacity(theme.DisabledOpacity))
 	} else {
-		btn.Cursor(ui.CursorPointer)
+		btnAttrs = append(btnAttrs, s.Cursor(s.CursorPointer), s.Hover(s.Background(hc.SurfaceBtnHoverBG)), s.Pressed(s.Background(hc.SurfaceBtnHoverBG)))
 	}
-	hovered := !disabled && btn.Hovered()
-	pressed := !disabled && btn.Pressed()
-	bg := hc.SurfaceBtnBG
-	if hovered || pressed {
-		bg = hc.SurfaceBtnHoverBG
-	}
-	bui.AnimateSurfaceColors(btn, bg, hc.SurfaceBtnBorder, true)
-	bui.TactileButton(btn, hovered, pressed, false)
+	btn := ui.ButtonBase().Key(id).Style(btnAttrs...).Disabled(disabled).Label(label)
+	bui.AnimateSurfaceColors(btn, hc.SurfaceBtnBG, hc.SurfaceBtnBorder, true)
+	bui.TactileButton(btn, false, false, false)
 	btn.Children(func() {
-		ui.Text(c, label).
-			FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-			FontWeight(theme.WeightControl).TextColor(pal.Text).SingleLine()
+		ui.Text(label).
+			Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+				theme.WeightControl)), s.TextColor(pal.Text), s.SingleLine(true))
 	})
 	bui.Probe(btn, id)
 	return btn
 }
 
 func renderStoreHeroDetailButton(
-	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
 	hc theme.StoreHeroColors,
 ) (handled, hovered bool) {
 	label := theme.Tr("查看详情", "Details")
-	btn := renderStoreHeroSurfaceButton(c, "app-store-hero-detail-"+card.entry.ID, label, hc, false)
-	hovered = btn.Hovered()
-	if btn.Clicked() {
-		handled = true
+	btn := renderStoreHeroSurfaceButton("app-store-hero-detail-"+card.entry.ID, label, hc, false)
+	btn.OnClick(func() {
 		ctrl.closeStoreMenus()
 		ctrl.openStoreReadme(card.entry, card.installed)
-		c.Invalidate()
-	}
-	return handled, hovered
+		bui.Invalidate()
+	})
+	return false, false
 }

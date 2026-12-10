@@ -1,16 +1,16 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // SyntaxColors holds syntax highlighting colours for code blocks.
 type SyntaxColors struct {
-	Keyword ui.Color
-	String  ui.Color
-	Comment ui.Color
-	Number  ui.Color
-	Type    ui.Color
-	Func    ui.Color
-	Default ui.Color
+	Keyword s.Color
+	String  s.Color
+	Comment s.Color
+	Number  s.Color
+	Type    s.Color
+	Func    s.Color
+	Default s.Color
 }
 
 // Syntax returns the code block syntax highlighting palette.
@@ -18,22 +18,22 @@ func (p Palette) Syntax() SyntaxColors {
 	var syn SyntaxColors
 	if p.Dark {
 		syn = SyntaxColors{
-			Keyword: ui.Hex("#ff7b72"),
-			String:  ui.Hex("#a5d6ff"),
-			Comment: ui.Hex("#8b949e"),
-			Number:  ui.Hex("#79c0ff"),
-			Type:    ui.Hex("#ffa657"),
-			Func:    ui.Hex("#d2a8ff"),
+			Keyword: s.Hex("#ff7b72"),
+			String:  s.Hex("#a5d6ff"),
+			Comment: s.Hex("#8b949e"),
+			Number:  s.Hex("#79c0ff"),
+			Type:    s.Hex("#ffa657"),
+			Func:    s.Hex("#d2a8ff"),
 			Default: p.Text,
 		}
 	} else {
 		syn = SyntaxColors{
-			Keyword: ui.Hex("#cf222e"),
-			String:  ui.Hex("#0a3069"),
-			Comment: ui.Hex("#6e7781"),
-			Number:  ui.Hex("#0550ae"),
-			Type:    ui.Hex("#953800"),
-			Func:    ui.Hex("#8250df"),
+			Keyword: s.Hex("#cf222e"),
+			String:  s.Hex("#0a3069"),
+			Comment: s.Hex("#6e7781"),
+			Number:  s.Hex("#0550ae"),
+			Type:    s.Hex("#953800"),
+			Func:    s.Hex("#8250df"),
 			Default: p.Text,
 		}
 	}
@@ -62,30 +62,30 @@ func (p Palette) Syntax() SyntaxColors {
 
 // TableColors holds border, header, edge-pill handle, selection ring and tint colours for tables.
 type TableColors struct {
-	Border          ui.Color
-	HeaderBG        ui.Color
-	SelectedTint    ui.Color
-	OuterSelectRing ui.Color
-	HandleBG        ui.Color
-	HandleHoverBG   ui.Color
-	HandleBorder    ui.Color
-	HandleFG        ui.Color
-	HandleActiveBG  ui.Color
-	HandleActiveFG  ui.Color
-	TintSlate       ui.Color
-	TintOcean       ui.Color
-	TintEmerald     ui.Color
-	TintAmber       ui.Color
-	TintRose        ui.Color
-	SwatchSlate     ui.Color
-	SwatchOcean     ui.Color
-	SwatchEmerald   ui.Color
-	SwatchAmber     ui.Color
-	SwatchRose      ui.Color
+	Border          s.Color
+	HeaderBG        s.Color
+	SelectedTint    s.Color
+	OuterSelectRing s.Color
+	HandleBG        s.Color
+	HandleHoverBG   s.Color
+	HandleBorder    s.Color
+	HandleFG        s.Color
+	HandleActiveBG  s.Color
+	HandleActiveFG  s.Color
+	TintSlate       s.Color
+	TintOcean       s.Color
+	TintEmerald     s.Color
+	TintAmber       s.Color
+	TintRose        s.Color
+	SwatchSlate     s.Color
+	SwatchOcean     s.Color
+	SwatchEmerald   s.Color
+	SwatchAmber     s.Color
+	SwatchRose      s.Color
 }
 
 // CellTint resolves a subtle row/column background fill for a semantic tint name.
-func (tc TableColors) CellTint(name string) (ui.Color, bool) {
+func (tc TableColors) CellTint(name string) (s.Color, bool) {
 	switch name {
 	case "slate":
 		return tc.TintSlate, true
@@ -98,15 +98,15 @@ func (tc TableColors) CellTint(name string) (ui.Color, bool) {
 	case "rose":
 		return tc.TintRose, true
 	default:
-		return ui.Transparent, false
+		return s.Transparent, false
 	}
 }
 
 // Table returns the table border, header, handle, selection and tint colours.
 func (p Palette) Table() TableColors {
 	if p.Dark {
-		selectedTint := ui.Hex("#1f2b40")
-		handleActiveFG := ui.Hex("#141820")
+		selectedTint := s.Hex("#1f2b40")
+		handleActiveFG := s.Hex("#141820")
 		if skinActive() {
 			selectedTint = p.SelectionBG.Alpha(0.55).Over(p.Paper)
 			handleActiveFG = p.AccentText
@@ -122,16 +122,16 @@ func (p Palette) Table() TableColors {
 			HandleFG:        p.TextSecondary,
 			HandleActiveBG:  p.Accent,
 			HandleActiveFG:  handleActiveFG,
-			TintSlate:       ui.Hex("#2a2d32"),
-			TintOcean:       ui.Hex("#1f2d46"),
-			TintEmerald:     ui.Hex("#1c3329"),
-			TintAmber:       ui.Hex("#352b1b"),
-			TintRose:        ui.Hex("#392224"),
-			SwatchSlate:     ui.Hex("#3a3f47"),
-			SwatchOcean:     ui.Hex("#314972"),
-			SwatchEmerald:   ui.Hex("#275340"),
-			SwatchAmber:     ui.Hex("#5c4824"),
-			SwatchRose:      ui.Hex("#663438"),
+			TintSlate:       s.Hex("#2a2d32"),
+			TintOcean:       s.Hex("#1f2d46"),
+			TintEmerald:     s.Hex("#1c3329"),
+			TintAmber:       s.Hex("#352b1b"),
+			TintRose:        s.Hex("#392224"),
+			SwatchSlate:     s.Hex("#3a3f47"),
+			SwatchOcean:     s.Hex("#314972"),
+			SwatchEmerald:   s.Hex("#275340"),
+			SwatchAmber:     s.Hex("#5c4824"),
+			SwatchRose:      s.Hex("#663438"),
 		}
 	}
 	if skinActive() && !p.Dark {
@@ -146,21 +146,21 @@ func (p Palette) Table() TableColors {
 			HandleFG:        p.TextSecondary,
 			HandleActiveBG:  p.AccentHover,
 			HandleActiveFG:  p.AccentText,
-			TintSlate:       ui.Hex("#e7e2d7"),
-			TintOcean:       ui.Hex("#dde4eb"),
-			TintEmerald:     ui.Hex("#dde7dc"),
-			TintAmber:       ui.Hex("#f1e4c6"),
-			TintRose:        ui.Hex("#f0dad4"),
-			SwatchSlate:     ui.Hex("#d5cfbe"),
-			SwatchOcean:     ui.Hex("#bfd0e4"),
-			SwatchEmerald:   ui.Hex("#bad2bd"),
-			SwatchAmber:     ui.Hex("#e6cb8e"),
-			SwatchRose:      ui.Hex("#e3b9b0"),
+			TintSlate:       s.Hex("#e7e2d7"),
+			TintOcean:       s.Hex("#dde4eb"),
+			TintEmerald:     s.Hex("#dde7dc"),
+			TintAmber:       s.Hex("#f1e4c6"),
+			TintRose:        s.Hex("#f0dad4"),
+			SwatchSlate:     s.Hex("#d5cfbe"),
+			SwatchOcean:     s.Hex("#bfd0e4"),
+			SwatchEmerald:   s.Hex("#bad2bd"),
+			SwatchAmber:     s.Hex("#e6cb8e"),
+			SwatchRose:      s.Hex("#e3b9b0"),
 		}
 	}
 	return TableColors{
 		Border:          p.Hairline,
-		HeaderBG:        ui.Hex("#fafaf9"),
+		HeaderBG:        s.Hex("#fafaf9"),
 		SelectedTint:    p.Hover,
 		OuterSelectRing: p.Accent.Alpha(0.20),
 		HandleBG:        p.Paper,
@@ -168,33 +168,33 @@ func (p Palette) Table() TableColors {
 		HandleBorder:    p.BtnBorder,
 		HandleFG:        p.TextSecondary,
 		HandleActiveBG:  p.AccentHover,
-		HandleActiveFG:  ui.Hex("#ffffff"),
-		TintSlate:       ui.Hex("#f1f3f6"),
-		TintOcean:       ui.Hex("#e8f0fe"),
-		TintEmerald:     ui.Hex("#e7f5ee"),
-		TintAmber:       ui.Hex("#fef6e4"),
-		TintRose:        ui.Hex("#fdeeed"),
-		SwatchSlate:     ui.Hex("#dfe4ec"),
-		SwatchOcean:     ui.Hex("#c9d8f3"),
-		SwatchEmerald:   ui.Hex("#bce6d1"),
-		SwatchAmber:     ui.Hex("#f6dc9c"),
-		SwatchRose:      ui.Hex("#f6c9c5"),
+		HandleActiveFG:  s.Hex("#ffffff"),
+		TintSlate:       s.Hex("#f1f3f6"),
+		TintOcean:       s.Hex("#e8f0fe"),
+		TintEmerald:     s.Hex("#e7f5ee"),
+		TintAmber:       s.Hex("#fef6e4"),
+		TintRose:        s.Hex("#fdeeed"),
+		SwatchSlate:     s.Hex("#dfe4ec"),
+		SwatchOcean:     s.Hex("#c9d8f3"),
+		SwatchEmerald:   s.Hex("#bce6d1"),
+		SwatchAmber:     s.Hex("#f6dc9c"),
+		SwatchRose:      s.Hex("#f6c9c5"),
 	}
 }
 
 // CodeBlockColors holds foreground and header pill colours for code blocks.
 type CodeBlockColors struct {
-	TextFG      ui.Color
-	PillFG      ui.Color
-	PillHoverFG ui.Color
-	PillBG      ui.Color
-	PillHoverBG ui.Color
+	TextFG      s.Color
+	PillFG      s.Color
+	PillHoverFG s.Color
+	PillBG      s.Color
+	PillHoverBG s.Color
 }
 
 // CodeBlock returns the code block text and language/copy pill colours.
 func (p Palette) CodeBlock() CodeBlockColors {
 	if p.Dark {
-		pillBG := ui.Hex("#2a2a2a")
+		pillBG := s.Hex("#2a2a2a")
 		if p.SkinRepaintsShell() {
 			pillBG = p.Card
 		}
@@ -216,34 +216,34 @@ func (p Palette) CodeBlock() CodeBlockColors {
 		}
 	}
 	return CodeBlockColors{
-		TextFG:      ui.Hex("#393a34"),
+		TextFG:      s.Hex("#393a34"),
 		PillFG:      p.MenuMuted,
 		PillHoverFG: p.Text,
-		PillBG:      ui.Hex("#fcfcfb"),
-		PillHoverBG: ui.Hex("#f4f3f0"),
+		PillBG:      s.Hex("#fcfcfb"),
+		PillHoverBG: s.Hex("#f4f3f0"),
 	}
 }
 
 // EditorColors holds editor-specific chrome and overlay colours.
 type EditorColors struct {
-	GripHoverBG      ui.Color
-	ResizeHandleBG   ui.Color
-	InlineAIDiffTint ui.Color
-	JumpRing         ui.Color
-	BgDotStandard    ui.Color
-	BgDotHigh        ui.Color
-	BgGridStandard   ui.Color
-	BgGridHigh       ui.Color
+	GripHoverBG      s.Color
+	ResizeHandleBG   s.Color
+	InlineAIDiffTint s.Color
+	JumpRing         s.Color
+	BgDotStandard    s.Color
+	BgDotHigh        s.Color
+	BgGridStandard   s.Color
+	BgGridHigh       s.Color
 }
 
 // Editor returns editor-specific chrome and overlay colours.
 func (p Palette) Editor() EditorColors {
 	if p.Dark {
-		diffTint := ui.RGBA(43, 53, 72, 0.42)
+		diffTint := s.RGBA(43, 53, 72, 0.42)
 		if skinActive() {
 			diffTint = p.SelectionBG.Alpha(0.42)
 		}
-		resizeHandleBG := ui.RGBA(34, 34, 34, 0.85)
+		resizeHandleBG := s.RGBA(34, 34, 34, 0.85)
 		if p.SkinRepaintsShell() {
 			resizeHandleBG = p.Card.Alpha(0.88)
 		}
@@ -258,7 +258,7 @@ func (p Palette) Editor() EditorColors {
 			BgGridHigh:       p.Text.Alpha(0.18),
 		}
 	}
-	resizeHandleBG := ui.RGBA(255, 255, 255, 0.85)
+	resizeHandleBG := s.RGBA(255, 255, 255, 0.85)
 	if p.SkinRepaintsShell() {
 		resizeHandleBG = p.Paper.Alpha(0.88)
 	}

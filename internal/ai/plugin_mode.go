@@ -22,6 +22,7 @@ import (
 	"block/internal/theme"
 	bui "block/internal/ui"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -610,20 +611,21 @@ func parsePluginInstallCard(rawJSON string, bridge PluginToolBridge) *model.Plug
 	return card
 }
 
-func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, fullscreen bool, minH float32) {
+func (c *Controller) renderPluginEmptyState(pal theme.Palette, fullscreen bool, minH float32) {
 	c.mu.RLock()
 	centered := c.emptyCentered
 	c.mu.RUnlock()
 
-	col := ui.Column(cUI.Key("ai-plugin-empty-state")).FillWidth().AlignItems(ui.Center)
+	colAttrs := []style.Attr{style.Width(style.Fill), style.Align(style.Center)}
 	if centered {
-		col.Justify(ui.End).Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16)
+		colAttrs = append(colAttrs, style.Justify(style.End), style.Padding(theme.Space16, theme.Space16, theme.Space24, theme.Space16))
 	} else {
-		col.Center().Padding(theme.Space24, theme.Space16)
+		colAttrs = append(colAttrs, style.Justify(style.Center), style.Padding(theme.Space24, theme.Space16))
 	}
 	if minH > 0 {
-		col.MinHeight(minH)
+		colAttrs = append(colAttrs, style.MinHeight(minH))
 	}
+	col := ui.Column().Key("ai-plugin-empty-state").Style(colAttrs...)
 	bui.Probe(col, "ai-plugin-empty-state")
 
 	ideas := []string{
@@ -639,72 +641,41 @@ func (c *Controller) renderPluginEmptyState(cUI *ui.Context, pal theme.Palette, 
 	glassShell := theme.GlassShellEnabled()
 
 	col.Children(func() {
-		ui.Column(cUI).FillWidth().MaxWidth(colWidth).AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
-			ui.Box(cUI).
-				Size(theme.SettingsRowHeight, theme.SettingsRowHeight).
-				Radius(theme.RadiusXL).
-				Background(pal.Shell).
-				Border(1, pal.Hairline).
-				Center().
+		ui.Column().Style(style.Width(style.Fill), style.MaxWidth(colWidth), style.Align(style.Center), style.Gap(theme.Space10)).Children(func() {
+			ui.Box().
+				Style(style.Width(theme.SettingsRowHeight), style.Height(theme.SettingsRowHeight), style.Radius(theme.RadiusXL), style.Background(pal.Shell), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Align(style.Center), style.Justify(style.Center)).
 				Children(func() {
-					icons.Draw(cUI, icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
+					icons.Draw(icons.Sparkles, theme.StoreIconGlyphSize, pal.DuoIconColors(pal.Accent))
 				})
 
-			ui.Text(cUI, theme.Tr("创建插件", "Create Plugin")).
-				FontSize(theme.FontHeading).
-				FixedLineHeight(theme.LineHeading).
-				FontWeight(theme.WeightTitle).
-				TextColor(pal.Text).
-				TextAlign(ui.Center)
+			ui.Text(theme.Tr("创建插件", "Create Plugin")).
+				Style(style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(
+					theme.WeightTitle)), style.TextColor(pal.Text), style.TextAlign(style.Center))
 
-			ui.Column(cUI).FillWidth().MaxWidth(theme.EmptyActionWidth).Gap(theme.Space6).Margin(theme.Space8, 0, 0, 0).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MaxWidth(theme.EmptyActionWidth), style.Gap(theme.Space6), style.Margin(theme.Space8, 0, 0, 0)).Children(func() {
 				for idx, idea := range ideas {
 					ideaText := idea
 					btnID := fmt.Sprintf("ai-plugin-idea-%d", idx)
-					btn := ui.ButtonBase(cUI.Key(btnID)).
-						FillWidth().
-						MinHeight(theme.HeightControl).
-						Padding(theme.Space6, theme.Space12).
-						Gap(theme.Space8).
-						AlignItems(ui.Center).
-						Justify(ui.SpaceBetween).
-						Radius(theme.RadiusMD).
-						Cursor(ui.CursorPointer).
+					btn := ui.ButtonBase().Key(btnID).
+						Style(style.Width(style.Fill), style.MinHeight(theme.HeightControl), style.Padding(theme.Space6, theme.Space12), style.Gap(theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer)).
 						Label(ideaText)
-					hovered := btn.Hovered()
-					pressed := btn.Pressed()
 					if glassShell {
-						bui.GlassControlSurface(btn, hovered, pressed, false)
+						bui.GlassControlSurface(btn, false, false, false)
 					} else {
-						bg := pal.Paper
-						if pressed {
-							bg = pal.Selected
-						} else if hovered {
-							bg = pal.Hover
-						}
-						bui.AnimateSurfaceColors(btn, bg, pal.Hairline, true)
+						bui.AnimateSurfaceColors(btn, pal.Paper, pal.Hairline, true)
+						btn.Style(style.Hover(style.Background(pal.Hover)), style.Pressed(style.Background(pal.Selected)))
 					}
-					bui.TactileCard(btn, hovered, pressed, false, false)
+					bui.TactileCard(btn, false, false, false, false)
 					bui.Probe(btn, btnID)
 					btn.Children(func() {
-						iconTint := pal.TextSecondary
-						if hovered || pressed {
-							iconTint = pal.Accent
-						}
-						icons.DrawAnimated(cUI, icons.Sparkles, theme.IconMicro, pal.DuoIconColors(iconTint), hovered || pressed).Shrink(0)
-						ui.Text(cUI, ideaText).
-							FontSize(theme.FontBody).
-							FixedLineHeight(theme.LineBody).
-							TextColor(pal.Text).
-							Grow(1).
-							MinWidth(0).
-							SingleLine().
-							Ellipsis("…")
-						icons.DrawAnimated(cUI, icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(hovered || pressed), hovered || pressed).Shrink(0)
+						icons.DrawAnimated(icons.Sparkles, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary), false).Style(style.Shrink(0))
+						ui.Text(ideaText).
+							Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+						icons.DrawAnimated(icons.ArrowRight, theme.IconMicro, pal.HoverIconColors(false), false).Style(style.Shrink(0))
 					})
-					if btn.Clicked() {
+					btn.OnClick(func() {
 						c.prefillPluginIdea(ideaText)
-					}
+					})
 				}
 			})
 		})

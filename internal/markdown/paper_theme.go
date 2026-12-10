@@ -8,7 +8,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 // CardKind is how a theme's page card is drawn.
@@ -26,19 +26,19 @@ type CardSpec struct {
 	Inset    float32
 	InsetTop float32
 	Radius   float32
-	Fill     ui.Color // 0 = InnerCanvas
-	Border   ui.Color
+	Fill     style.Color // 0 = InnerCanvas
+	Border   style.Color
 	// HasBorder draws Border BorderW wide (0 = 1).
 	HasBorder bool
 	BorderW   float32
-	Shadow    ui.Color
+	Shadow    style.Color
 	ShadowY   float32 // 0 = 6
 	Blur      float32 // 0 = 16
 	// TopEdge is a highlight along the card's top edge (glass, lacquer).
-	TopEdge ui.Color
+	TopEdge style.Color
 	// Label is a template set into the top border (Terminal window title).
 	Label      string
-	LabelColor ui.Color
+	LabelColor style.Color
 	// BodyOnly keeps the meta line above the card and the footer below it,
 	// on the canvas, so the card holds only the title and body (Neon).
 	BodyOnly bool
@@ -50,21 +50,21 @@ func (c *CardSpec) top() float32 { return orF(c.InsetTop, c.Inset) }
 type PaperThemeSpec struct {
 	Theme         model.ExportTheme
 	Dark          bool
-	Canvas        ui.Color
-	InnerCanvas   ui.Color
-	Text          ui.Color
-	Title         ui.Color
-	Secondary     ui.Color
-	Accent        ui.Color
-	Accent2       ui.Color
-	CodeBG        ui.Color
-	CodeBorder    ui.Color
-	QuoteBG       ui.Color
-	QuoteFG       ui.Color
-	QuoteBar      ui.Color
-	TableBorder   ui.Color
-	Divider       ui.Color
-	Swatch        [3]ui.Color // [paper, accent, inner_card]
+	Canvas        style.Color
+	InnerCanvas   style.Color
+	Text          style.Color
+	Title         style.Color
+	Secondary     style.Color
+	Accent        style.Color
+	Accent2       style.Color
+	CodeBG        style.Color
+	CodeBorder    style.Color
+	QuoteBG       style.Color
+	QuoteFG       style.Color
+	QuoteBar      style.Color
+	TableBorder   style.Color
+	Divider       style.Color
+	Swatch        [3]style.Color // [paper, accent, inner_card]
 	Card          *CardSpec
 	PadTop        float32
 	PadRight      float32
@@ -92,16 +92,17 @@ const (
 	fontMonoCJK = "JetBrains Mono, HarmonyOS Sans SC, Menlo, PingFang SC, Consolas, Microsoft YaHei, Noto Sans CJK SC, monospace"
 )
 
-func rgbHex(v uint32) ui.Color {
-	return ui.RGB(uint8(v>>16), uint8(v>>8), uint8(v))
+func rgbHex(v uint32) style.Color {
+	return style.RGB(uint8(v>>16), uint8(v>>8), uint8(v))
 }
 
-func rgbaBytes(r, g, b, a uint8) ui.Color {
-	return ui.Color{R: r, G: g, B: b, A: a}
+func rgbaBytes(r, g, b, a uint8) style.Color {
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: r, G: g, B: b, A: a}
 }
 
 // rgbaHex is rgbHex at opacity a (0–1).
-func rgbaHex(v uint32, a float32) ui.Color {
+func rgbaHex(v uint32, a float32) style.Color {
 	c := rgbHex(v)
 	c.A = uint8(a*255 + 0.5)
 	return c
@@ -203,11 +204,11 @@ func (s PaperThemeSpec) BlockRadius() float32 { return s.Radius }
 func (s PaperThemeSpec) UsesSquareBullets() bool { return s.Style.List.Bullet == BulletSquare }
 
 // LinkFG returns Inline.LinkColor when set, else Accent when WCAG AA contrast against InnerCanvas is >= 4.5, otherwise Title.
-func (s PaperThemeSpec) LinkFG() ui.Color {
+func (s PaperThemeSpec) LinkFG() style.Color {
 	if s.Style.Inline.LinkColor.A > 0 {
 		return s.Style.Inline.LinkColor
 	}
-	lum := func(c ui.Color) float64 {
+	lum := func(c style.Color) float64 {
 		lin := func(v uint8) float64 {
 			x := float64(v) / 255.0
 			if x <= 0.04045 {
@@ -227,7 +228,7 @@ func (s PaperThemeSpec) LinkFG() ui.Color {
 	return s.Title
 }
 
-func (s PaperThemeSpec) TableHeaderBG() ui.Color {
+func (s PaperThemeSpec) TableHeaderBG() style.Color {
 	t := float32(0.08)
 	if s.Dark {
 		t = 0.16
@@ -235,7 +236,7 @@ func (s PaperThemeSpec) TableHeaderBG() ui.Color {
 	return mixUIColor(s.InnerCanvas, s.Accent, t)
 }
 
-func (s PaperThemeSpec) HighlightBG() ui.Color {
+func (s PaperThemeSpec) HighlightBG() style.Color {
 	if h := s.Style.Inline.Highlight; h != nil && h.BG.A > 0 {
 		return h.BG
 	}
@@ -246,7 +247,7 @@ func (s PaperThemeSpec) HighlightBG() ui.Color {
 	return mixUIColor(s.InnerCanvas, s.Accent, t)
 }
 
-func (s PaperThemeSpec) FG(c ui.Color) ui.Color {
+func (s PaperThemeSpec) FG(c style.Color) style.Color {
 	if !s.Dark {
 		return c
 	}
@@ -255,18 +256,19 @@ func (s PaperThemeSpec) FG(c ui.Color) ui.Color {
 		return c
 	}
 	t := (0.5-luma)/0.5*0.7 + 0.2
-	return mixUIColor(c, ui.RGB(255, 255, 255), t)
+	return mixUIColor(c, style.RGB(255, 255, 255), t)
 }
 
-func (s PaperThemeSpec) BG(c ui.Color) ui.Color {
+func (s PaperThemeSpec) BG(c style.Color) style.Color {
 	if !s.Dark || c.A == 0 {
 		return c
 	}
 	mixed := mixUIColor(c, s.InnerCanvas, 0.78)
-	return ui.Color{R: mixed.R, G: mixed.G, B: mixed.B, A: c.A}
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{R: mixed.R, G: mixed.G, B: mixed.B, A: c.A}
 }
 
-func (s PaperThemeSpec) CalloutColors(kind model.CalloutKind) (bg, border, accent ui.Color, title string) {
+func (s PaperThemeSpec) CalloutColors(kind model.CalloutKind) (bg, border, accent style.Color, title string) {
 	switch kind {
 	case model.CalloutTip:
 		if s.Dark {
@@ -277,9 +279,9 @@ func (s PaperThemeSpec) CalloutColors(kind model.CalloutKind) (bg, border, accen
 		title = "TIP"
 	case model.CalloutImportant:
 		if s.Dark {
-			accent = ui.Hex("#a78bfa")
+			accent = style.Hex("#a78bfa")
 		} else {
-			accent = ui.Hex("#7c3aed")
+			accent = style.Hex("#7c3aed")
 		}
 		title = "IMPORTANT"
 	case model.CalloutWarning:
@@ -327,7 +329,7 @@ func legacyOceanPaperSpec(pal theme.Palette) PaperThemeSpec {
 		QuoteBar:      pal.QuoteBar,
 		TableBorder:   pal.Hairline,
 		Divider:       pal.Hairline,
-		Swatch:        [3]ui.Color{pal.Shell, pal.Accent, pal.Paper},
+		Swatch:        [3]style.Color{pal.Shell, pal.Accent, pal.Paper},
 		Card:          &CardSpec{Inset: 24, Radius: 14, Border: pal.Hairline, HasBorder: true},
 		PadTop:        48,
 		PadRight:      56,

@@ -34,6 +34,7 @@ import (
 	blockui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -46,6 +47,7 @@ type Workspace struct {
 
 	dataDir string
 	win     *mygo.Window
+	winCtx  *ui.Context
 
 	state                   model.AppState
 	sidebarWidth            float32
@@ -458,6 +460,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		ApplyNoteTrash: w.applyPluginNoteTrash,
 		OnIgnoredDirsChanged: func() {
 			if w.searchWin != nil {
+				// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 				w.searchWin.Invalidate()
 			}
 			go func() {
@@ -1267,6 +1270,7 @@ func (w *Workspace) wireModalCallbacks() {
 			}
 		}
 		if w.searchWin != nil {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			w.searchWin.Invalidate()
 		}
 		if w.quick != nil {
@@ -1275,8 +1279,8 @@ func (w *Workspace) wireModalCallbacks() {
 		w.RequestRedraw()
 	}
 	w.modals.AIEnabled = w.ai.Enabled
-	w.modals.RenderAISettings = func(c *ui.Context) {
-		w.ai.RenderSettingsTab(c)
+	w.modals.RenderAISettings = func() {
+		w.ai.RenderSettingsTab()
 	}
 	w.modals.PluginHost = w.pluginsUI
 	w.modals.SidebarWidth = &w.sidebarWidth
@@ -1701,7 +1705,8 @@ func (w *Workspace) NotifyPluginStageThemeChanged() {
 }
 
 // RenderHTMLPreview renders the native WebView preview (or headless placeholder) for a WebView-backed TabSurface.
-func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *TabSurface) {
+func (w *Workspace) RenderHTMLPreview(pal theme.Palette, surf *TabSurface) {
+	c := ui.Current()
 	if w == nil || w.htmlPreviewCtrl == nil || surf == nil {
 		return
 	}
@@ -1745,7 +1750,7 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 			w.RequestRedraw()
 		}
 	}
-	w.htmlPreviewCtrl.Render(c, pal, surf, surf.HTMLPreviewRev, onOpenBrowser, onSwitchSource)
+	w.htmlPreviewCtrl.Render(pal, surf, surf.HTMLPreviewRev, onOpenBrowser, onSwitchSource)
 }
 
 func (w *Workspace) activePluginStage() *plugins.ActiveStage {
@@ -3579,7 +3584,11 @@ func (w *Workspace) clearSidebarExpandCueLocked() {
 func (w *Workspace) RequestRedraw() {
 	w.mu.RLock()
 	win := w.win
+	winCtx := w.winCtx
 	w.mu.RUnlock()
+	if winCtx != nil {
+		blockui.InvalidateContext(winCtx)
+	}
 	if win != nil {
 		win.Invalidate()
 	}
@@ -3588,6 +3597,7 @@ func (w *Workspace) RequestRedraw() {
 // InvalidateAllWindows marks the main workspace, Quick Note, and standalone search
 // windows dirty (e.g. after background CDN font registration completes).
 func (w *Workspace) InvalidateAllWindows() {
+	blockui.InvalidateAll()
 	w.RequestRedraw()
 	if w.quick != nil {
 		w.quick.Invalidate()
@@ -3998,6 +4008,7 @@ func (w *Workspace) ForgetNotebook(root string) {
 		}
 	}
 	if w.searchWin != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		w.searchWin.Invalidate()
 	}
 	w.RequestRedraw()
@@ -6546,7 +6557,7 @@ func (w *Workspace) AppZoomPct() int {
 // zoomTargetsEditor reports whether zoom shortcuts scale the editor text rather
 // than the whole interface. A visible source view always claims them, even right
 // after opening or while its find bar has focus; the block editor needs the caret.
-func (w *Workspace) zoomTargetsEditor(c *ui.Context) bool {
+func (w *Workspace) zoomTargetsEditor() bool {
 	if w.modals.IsSettingsOpen() || w.activePluginStage() != nil {
 		return false
 	}
@@ -6560,7 +6571,7 @@ func (w *Workspace) zoomTargetsEditor(c *ui.Context) bool {
 		return true
 	}
 	sess := w.ActiveSession()
-	return sess != nil && sess.HasFocus(c)
+	return sess != nil && sess.HasFocus()
 }
 
 func (w *Workspace) snapshotPersistedTabBindingsLocked(tabs []string) map[string]model.PersistedTabBinding {
@@ -7600,14 +7611,16 @@ func (w *Workspace) ToggleFullScreen() {
 // HandleZoomShortcut routes zoom shortcuts to the active mind map, image/SVG preview,
 // the text of the visible source view or focused note, or the whole interface otherwise.
 func (w *Workspace) HandleZoomShortcut(delta int) {
-	w.handleZoomShortcutWithContext(nil, delta)
+	// TODO(mygo 1.0): handleZoomShortcutWithContext reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	w.handleZoomShortcutWithContext(delta)
 }
 
-func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
+func (w *Workspace) handleZoomShortcutWithContext(delta int) {
+	c := ui.Current()
 	inSettings := w.modals.IsSettingsOpen()
 	activeTab := w.ActiveNotePath()
 	if !inSettings && !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
-		if sess := w.ActiveSession(); sess != nil && sess.HandleMindMapZoomContext(c, delta) {
+		if sess := w.ActiveSession(); sess != nil && sess.HandleMindMapZoomContext(delta) {
 			w.RequestRedraw()
 			return
 		}
@@ -7627,7 +7640,7 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 	// Native menu clicks carry no frame context, so use the target of the last frame.
 	zoomEditor := w.zoomEditor.Load()
 	if c != nil {
-		zoomEditor = w.zoomTargetsEditor(c)
+		zoomEditor = w.zoomTargetsEditor()
 	}
 	if inSettings || !zoomEditor {
 		switch {
@@ -7650,7 +7663,8 @@ func (w *Workspace) handleZoomShortcutWithContext(c *ui.Context, delta int) {
 	}
 }
 
-func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
+func (w *Workspace) handleAppShortcuts(vpW float32) {
+	c := ui.Current()
 	w.pluginChordArmed.Store(false)
 	w.pluginChordFrame = w.pluginChordPending.Swap(nil)
 	if w.pluginsUI != nil && w.pluginsUI.IsStoreLightboxOpen() {
@@ -7672,203 +7686,163 @@ func (w *Workspace) handleAppShortcuts(c *ui.Context, vpW float32) {
 	st := w.State()
 	editor.SetFindShortcut(modals.EffectiveShortcut(st, "find"))
 
-	matchRaw := func(raw string) bool {
+	onRaw := func(raw string, fn func()) {
 		mods, key, ok := blockui.ParseShortcut(raw)
 		if !ok {
-			return false
+			return
 		}
-		return c.Shortcut(mods, key)
+		ui.Shortcut(mods, key, fn)
 	}
-	matchAction := func(action string) bool {
-		if !matchRaw(modals.EffectiveShortcut(st, action)) {
-			return false
-		}
-		if !c.ShortcutRepeated() {
-			files.LogActionf("shortcut %s", action)
-		}
-		return true
+	onAction := func(action string, fn func()) {
+		onRaw(modals.EffectiveShortcut(st, action), func() {
+			if !c.ShortcutRepeated() {
+				files.LogActionf("shortcut %s", action)
+			}
+			fn()
+		})
 	}
 
 	if w.modals.IsSearchOpen() {
-		if matchRaw("cmd-w") || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
-			w.modals.CloseSearch()
-			return
+		onRaw("cmd-w", func() { w.modals.CloseSearch(); blockui.Invalidate() })
+		if !theme.IsMacOS() {
+			ui.Shortcut(ui.Ctrl, ui.KeyF4, func() { w.modals.CloseSearch(); blockui.Invalidate() })
 		}
-		if c.Shortcut(ui.Cmd, ui.Key0) {
-			w.modals.ResetSearchScopeAll()
-			return
-		}
-		if matchAction("global_summon") {
+		ui.Shortcut(ui.Cmd, ui.Key0, func() { w.modals.ResetSearchScopeAll(); blockui.Invalidate() })
+		onAction("global_summon", func() {
 			if modals.MarkSearchTriggered() {
 				w.modals.OpenSearch(true)
+				blockui.Invalidate()
 			}
-			return
-		}
-		if matchAction("search") {
-			w.modals.OpenSearch(false)
-			return
-		}
-		if matchAction("quick_note") {
-			w.quick.TriggerHotkey()
-			return
-		}
+		})
+		onAction("search", func() { w.modals.OpenSearch(false); blockui.Invalidate() })
+		onAction("quick_note", func() { w.quick.TriggerHotkey() })
 		return
 	}
 
-	if !theme.IsMacOS() && c.Shortcut(0, ui.KeyF11) {
-		if !c.ShortcutRepeated() {
-			w.ToggleFullScreen()
-		}
-		return
+	if !theme.IsMacOS() {
+		ui.Shortcut(0, ui.KeyF11, func() {
+			if !c.ShortcutRepeated() {
+				w.ToggleFullScreen()
+			}
+		})
+		ui.Shortcut(ui.Ctrl, ui.KeyQ, func() {
+			if w.OnQuitApp != nil {
+				w.OnQuitApp()
+			}
+		})
 	}
-	if !theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyQ) {
-		if w.OnQuitApp != nil {
-			w.OnQuitApp()
-		}
-		return
-	}
-	if matchAction("global_summon") {
+	onAction("global_summon", func() {
 		if modals.MarkSearchTriggered() {
 			w.modals.OpenSearch(true)
+			blockui.Invalidate()
 		}
-		return
-	}
-	if matchAction("quick_note") {
-		w.quick.TriggerHotkey()
-		return
-	}
-	if matchAction("search") {
-		w.modals.OpenSearch(false)
-		return
-	}
-	if matchRaw(blockui.SettingsShortcut) {
+	})
+	onAction("quick_note", func() { w.quick.TriggerHotkey() })
+	onAction("search", func() { w.modals.OpenSearch(false); blockui.Invalidate() })
+	onRaw(blockui.SettingsShortcut, func() {
 		if !c.ShortcutRepeated() {
 			w.ToggleSettings()
+			blockui.Invalidate()
 		}
-		return
-	}
+	})
 	if w.modals.IsSettingsOpen() {
-		if matchAction("toggle_sidebar") || c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-			w.ToggleSidebar(vpW)
-			return
-		}
+		onAction("toggle_sidebar", func() { w.ToggleSidebar(vpW); blockui.Invalidate() })
+		ui.Shortcut(ui.Cmd, ui.KeyBackslash, func() { w.ToggleSidebar(vpW); blockui.Invalidate() })
 		return
 	}
-	if w.modals.IsPerformanceOpen() && matchAction("performance") {
-		w.modals.ClosePerformance()
-		return
+	if w.modals.IsPerformanceOpen() {
+		onAction("performance", func() { w.modals.ClosePerformance(); blockui.Invalidate() })
 	}
 	if w.palette.IsOpen() || w.modals.HasActiveModal() || w.hasActivePluginModal() {
 		return
 	}
-	if matchRaw(blockui.DefaultCommandPaletteShortcut) || (!theme.IsMacOS() && c.Shortcut(0, ui.KeyF1)) {
+	togglePalette := func() {
 		if !c.ShortcutRepeated() {
 			w.ToggleCommandPalette()
+			blockui.Invalidate()
 		}
-		return
 	}
-	if matchAction("performance") {
+	onRaw(blockui.DefaultCommandPaletteShortcut, togglePalette)
+	if !theme.IsMacOS() {
+		ui.Shortcut(0, ui.KeyF1, togglePalette)
+	}
+	onAction("performance", func() {
 		if w.modals.IsPerformanceOpen() {
 			w.modals.ClosePerformance()
 		} else {
 			w.modals.OpenPerformance()
 		}
-		return
+		blockui.Invalidate()
+	})
+	if w.ai.Enabled() {
+		onAction("toggle_ai", func() { w.ToggleAIPanel(); blockui.Invalidate() })
 	}
-	if w.ai.Enabled() && matchAction("toggle_ai") {
-		w.ToggleAIPanel()
-		return
+	onAction("toggle_sidebar", func() { w.ToggleSidebar(vpW); blockui.Invalidate() })
+	ui.Shortcut(ui.Cmd, ui.KeyBackslash, func() { w.ToggleSidebar(vpW); blockui.Invalidate() })
+	onAction("new_note", func() { _, _ = w.CreateNewNote(); blockui.Invalidate() })
+	onRaw("cmd-t", func() { w.OpenNewTab(); blockui.Invalidate() })
+	onRaw("cmd-shift-n", func() { _, _ = w.CreateNewFolder(); blockui.Invalidate() })
+	onRaw("cmd-o", func() { w.ChooseNotebookDialog() })
+	onRaw("cmd-w", func() { w.CloseActiveTab(); blockui.Invalidate() })
+	if !theme.IsMacOS() {
+		ui.Shortcut(ui.Ctrl, ui.KeyF4, func() { w.CloseActiveTab(); blockui.Invalidate() })
 	}
-	if matchAction("toggle_sidebar") || c.Shortcut(ui.Cmd, ui.KeyBackslash) {
-		w.ToggleSidebar(vpW)
-		return
-	}
-	if matchAction("new_note") {
-		_, _ = w.CreateNewNote()
-		return
-	}
-	if matchRaw("cmd-t") {
-		w.OpenNewTab()
-		return
-	}
-	if matchRaw("cmd-shift-n") {
-		_, _ = w.CreateNewFolder()
-		return
-	}
-	if matchRaw("cmd-o") {
-		w.ChooseNotebookDialog()
-		return
-	}
-	if matchRaw("cmd-w") || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
-		w.CloseActiveTab()
-		return
-	}
-	if matchRaw("cmd-shift-t") {
-		w.ReopenClosedTab()
-		return
-	}
+	onRaw("cmd-shift-t", func() { w.ReopenClosedTab(); blockui.Invalidate() })
 	if w.sidebarUI.RenamingPath == "" {
 		if !w.sidebarUI.HasActiveOverlay() {
-			if sess := w.ActiveSession(); sess != nil && sess.HasFocus(c) && !sess.InlineTitleFocused(c) && !sess.IsFindOpen() && !sess.IsInlineAIOpen() && !sess.IsSlashMenuOpen() && c.Shortcut(0, ui.KeyF2) {
-				w.FocusCurrentNoteTitle()
-				return
+			if sess := w.ActiveSession(); sess != nil && sess.HasFocus() && !sess.InlineTitleFocused() && !sess.IsFindOpen() && !sess.IsInlineAIOpen() && !sess.IsSlashMenuOpen() {
+				ui.Shortcut(0, ui.KeyF2, func() {
+					w.FocusCurrentNoteTitle()
+					blockui.Invalidate()
+				})
 			}
 		}
-		if matchAction("find") {
-			w.TriggerFind(false)
-			return
-		}
-		if matchRaw(blockui.FindReplaceShortcut()) {
-			w.TriggerFind(true)
-			return
-		}
+		onAction("find", func() { w.TriggerFind(false); blockui.Invalidate() })
+		onRaw(blockui.FindReplaceShortcut(), func() { w.TriggerFind(true); blockui.Invalidate() })
 	}
-	if matchAction("export_image") {
-		w.OpenExportStage()
-		return
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyS) {
-		w.SaveActiveDocument()
-		return
-	}
-	if c.Shortcut(ui.Ctrl, ui.KeyTab) || c.Shortcut(ui.Ctrl, ui.KeyPageDown) ||
-		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight) || c.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight) {
-		w.StepTab(1)
-		return
-	}
-	if c.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab) || c.Shortcut(ui.Ctrl, ui.KeyPageUp) ||
-		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft) || c.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft) {
-		w.StepTab(-1)
-		return
-	}
+	onAction("export_image", func() { w.OpenExportStage(); blockui.Invalidate() })
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { w.SaveActiveDocument(); blockui.Invalidate() })
+	stepNext := func() { w.StepTab(1); blockui.Invalidate() }
+	stepPrev := func() { w.StepTab(-1); blockui.Invalidate() }
+	ui.Shortcut(ui.Ctrl, ui.KeyTab, stepNext)
+	ui.Shortcut(ui.Ctrl, ui.KeyPageDown, stepNext)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketRight, stepNext)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyRight, stepNext)
+	ui.Shortcut(ui.Ctrl|ui.Shift, ui.KeyTab, stepPrev)
+	ui.Shortcut(ui.Ctrl, ui.KeyPageUp, stepPrev)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyBracketLeft, stepPrev)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyLeft, stepPrev)
+
 	// A focused MindMap block owns ⌘1/2/3 (Map / Outline / Source) and, on
 	// Windows/Linux, Alt+Left/Right (promote/demote node).
 	mindMapFocused, mindMapCanvasFocused := false, false
 	if sess := w.ActiveSession(); sess != nil {
-		mindMapFocused = sess.HasMindMapFocus(c)
-		mindMapCanvasFocused = sess.HasMindMapCanvasFocus(c)
+		mindMapFocused = sess.HasMindMapFocus()
+		mindMapCanvasFocused = sess.HasMindMapCanvasFocus()
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyBracketLeft) || (!theme.IsMacOS() && !mindMapCanvasFocused && c.Shortcut(ui.Alt, ui.KeyLeft)) {
-		w.NavigateBack()
-		return
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyBracketRight) || (!theme.IsMacOS() && !mindMapCanvasFocused && c.Shortcut(ui.Alt, ui.KeyRight)) {
-		w.NavigateForward()
-		return
+	navBack := func() { w.NavigateBack(); blockui.Invalidate() }
+	navFwd := func() { w.NavigateForward(); blockui.Invalidate() }
+	ui.Shortcut(ui.Cmd, ui.KeyBracketLeft, navBack)
+	ui.Shortcut(ui.Cmd, ui.KeyBracketRight, navFwd)
+	if !theme.IsMacOS() && !mindMapCanvasFocused {
+		ui.Shortcut(ui.Alt, ui.KeyLeft, navBack)
+		ui.Shortcut(ui.Alt, ui.KeyRight, navFwd)
 	}
 	for n := 1; n <= 9; n++ {
 		if n <= 3 && mindMapFocused {
 			continue
 		}
-		if c.Shortcut(ui.Cmd, ui.Key0+ui.Key(n)) {
-			w.SelectTabOneBased(n)
-			return
-		}
+		idx := n
+		ui.Shortcut(ui.Cmd, ui.Key0+ui.Key(idx), func() {
+			w.SelectTabOneBased(idx)
+			blockui.Invalidate()
+		})
 	}
-	w.handlePluginCommandShortcuts(c)
+	w.handlePluginCommandShortcuts()
 }
 
-func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
+func (w *Workspace) handlePluginCommandShortcuts() {
+	c := ui.Current()
 	sup := w.Plugins()
 	if sup == nil {
 		return
@@ -7879,7 +7853,7 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 	sess := w.ActiveSession()
 	// 查找栏、行内 AI、斜杠菜单开着时只让出它们要用的裸键和文本编辑键，
 	// 带修饰键的插件快捷键（如复制路径 ⌘⇧C）照常生效。
-	textFocused := c.FocusTakesText() || w.sidebarUI.HasTreeFocus(c) ||
+	textFocused := c.FocusTakesText() || w.sidebarUI.HasTreeFocus() ||
 		(sess != nil && (sess.IsFindOpen() || sess.IsInlineAIOpen() || sess.IsSlashMenuOpen()))
 	run := func(pluginID, commandID string) {
 		sup.RunCommandAsync(pluginID, commandID, plugins.CommandContext{
@@ -7892,7 +7866,7 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 	w.armPluginChords()
 	if p := w.pluginChordFrame; p != nil {
 		w.pluginChordFrame = nil
-		if sess == nil || !sess.CapturesMindMapShortcut(c, p.mods, p.key) {
+		if sess == nil || !sess.CapturesMindMapShortcut(p.mods, p.key) {
 			run(p.pluginID, p.commandID)
 			return
 		}
@@ -7903,7 +7877,7 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 		if !ok {
 			continue
 		}
-		if sess != nil && (sess.CapturesOutlineNavKey(c, key, mods) || sess.CapturesMindMapShortcut(c, mods, key)) {
+		if sess != nil && (sess.CapturesOutlineNavKey(key, mods) || sess.CapturesMindMapShortcut(mods, key)) {
 			continue
 		}
 		if textFocused {
@@ -7911,10 +7885,10 @@ func (w *Workspace) handlePluginCommandShortcuts(c *ui.Context) {
 				continue
 			}
 		}
-		if c.Shortcut(mods, key) {
-			run(cmd.PluginID, cmd.ID)
-			return
-		}
+		pluginID, commandID := cmd.PluginID, cmd.ID
+		ui.Shortcut(mods, key, func() {
+			run(pluginID, commandID)
+		})
 	}
 }
 
@@ -7996,7 +7970,7 @@ func isTextInputReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
+func (w *Workspace) copyActiveMarkdown(svc blockui.Services) {
 	active := w.ActiveNotePath()
 	if w.noteSourceActive(active) {
 		w.mu.RLock()
@@ -8029,46 +8003,60 @@ func (w *Workspace) copyActiveMarkdown(svc ui.Services) {
 	svc.WriteClipboard(txt)
 }
 
-func (w *Workspace) handleEditorZoomShortcuts(c *ui.Context) bool {
+func (w *Workspace) handleEditorZoomShortcuts() {
 	if w.modals.IsRecordingShortcut() ||
 		w.modals.HasActiveModal() || w.hasActivePluginModal() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
-		return false
+		return
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
-		w.handleZoomShortcutWithContext(c, 1)
-		return true
-	}
-	if c.Shortcut(ui.Cmd, ui.KeyMinus) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
-		w.handleZoomShortcutWithContext(c, -1)
-		return true
-	}
+	zoomIn := func() { w.handleZoomShortcutWithContext(1); blockui.Invalidate() }
+	zoomOut := func() { w.handleZoomShortcutWithContext(-1); blockui.Invalidate() }
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, zoomIn)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, zoomIn)
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, zoomOut)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, zoomOut)
+
 	activeTab := w.ActiveNotePath()
 	if !w.modals.IsSettingsOpen() && !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
-		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapZoomOwner(c) {
-			if c.Shortcut(ui.Cmd|ui.Shift, ui.Key0) || c.Shortcut(ui.Cmd|ui.Alt, ui.Key0) {
-				if sess.HandleMindMapZoomContext(c, 2) {
+		if sess := w.ActiveSession(); sess != nil && sess.HasMindMapZoomOwner() {
+			fitMindMap := func() {
+				if sess.HandleMindMapZoomContext(2) {
 					w.RequestRedraw()
-					return true
 				}
 			}
+			ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, fitMindMap)
+			ui.Shortcut(ui.Cmd|ui.Alt, ui.Key0, fitMindMap)
 		}
 	}
-	if c.Shortcut(ui.Cmd, ui.Key0) {
-		w.handleZoomShortcutWithContext(c, 0)
-		return true
-	}
-	return false
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { w.handleZoomShortcutWithContext(0); blockui.Invalidate() })
 }
 
-// Render renders the complete main window UI for one frame.
-func (w *Workspace) Render(c *ui.Context) {
+// Render mounts the reactive main window view.
+func (w *Workspace) Render() {
+	c := ui.Current()
+	w.mu.Lock()
+	w.winCtx = c
+	w.mu.Unlock()
+	ui.OnCleanup(func() {
+		w.mu.Lock()
+		if w.winCtx == c {
+			w.winCtx = nil
+		}
+		w.mu.Unlock()
+	})
+	blockui.RenderRoot(c, func(*ui.Context) {
+		w.renderFrame()
+	})
+}
+
+func (w *Workspace) renderFrame() {
+	c := ui.Current()
 	start := time.Now()
 	defer func() { mainStallWatch.observe(time.Since(start)) }()
-	mainStallWatch.vpW, mainStallWatch.vpH = c.Size()
+	mainStallWatch.vpW, mainStallWatch.vpH = blockui.WindowSize(c)
 	blockui.ClearTargets()
 
-	w.zoomEditor.Store(w.zoomTargetsEditor(c))
-	w.handleEditorZoomShortcuts(c)
+	w.zoomEditor.Store(w.zoomTargetsEditor())
+	w.handleEditorZoomShortcuts()
 
 	zoom := float32(w.ZoomPct()) / 100.0
 	if zoom <= 0 {
@@ -8082,18 +8070,19 @@ func (w *Workspace) Render(c *ui.Context) {
 	theme.SetZoom(zoom)
 
 	theme.WithSurface("chrome", func() {
-		w.renderWorkspaceChrome(c)
-		blockui.RenderWindowControls(c)
+		w.renderWorkspaceChrome()
+		blockui.RenderWindowControls()
 	})
 }
 
-func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
+func (w *Workspace) renderWorkspaceChrome() {
+	c := ui.Current()
 	pal := theme.Ocean()
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(pal)
 	c.SetTheme(&uiTheme)
 	c.SetMenuPresentation(ui.PopoverMenus)
-	blockui.BeginCornerDocks(c)
+	blockui.BeginCornerDocks()
 
 	// Full-window 12-theme A-Export stage covers the entire window when active.
 	if w.exportCtrl.IsOpen() {
@@ -8101,19 +8090,18 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.wasFullWindowStage = true
 		w.mu.Unlock()
 		blockui.ClearWebViewHoles()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
+		root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Shell), style.TextColor(pal.Text), style.Overflow(style.Clip))
 		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
-			ui.Column(c.Key("stage-export")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
-				w.exportCtrl.Render(c)
+			ui.Column().Key("stage-export").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
+				w.exportCtrl.Render()
 			})
 			if w.pluginUI != nil {
-				blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageExport, TitlebarProps{}))
-				w.pluginUI.renderToast(c, blockui.CornerDockWindow)
+				blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStageExport, TitlebarProps{}))
+				w.pluginUI.renderToast(blockui.CornerDockWindow)
 			}
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+			blockui.RenderCornerDocks()
+			blockui.RenderSmokeHUD()
 		})
 		return
 	}
@@ -8124,17 +8112,16 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.wasFullWindowStage = true
 		w.mu.Unlock()
 		blockui.ClearWebViewHoles()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
+		root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Shell), style.TextColor(pal.Text), style.Overflow(style.Clip))
 		if feats := theme.UIFontFeatures(); len(feats) > 0 {
-			root.FontFeatures(feats...)
+			root.Style(style.FontFeatures(strings.Join(feats, ",")))
 		}
 		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
 			notePath := w.historyView.NotePath
-			ui.Column(c.Key("stage-history")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
+			ui.Column().Key("stage-history").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
 				w.historyView.Render(
-					c,
+
 					func() { w.ClosePageHistory() },
 					func(id string) {
 						w.historyView.SelectVersion(id, func(snapID string) (string, error) {
@@ -8191,11 +8178,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					},
 				)
 			})
-			w.modals.RenderModals(c)
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePageHistory, TitlebarProps{}))
-			w.renderPluginOverlays(c, blockui.CornerDockWindow)
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+			w.modals.RenderModals()
+			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStagePageHistory, TitlebarProps{}))
+			w.renderPluginOverlays(blockui.CornerDockWindow)
+			blockui.RenderCornerDocks()
+			blockui.RenderSmokeHUD()
 		})
 		return
 	}
@@ -8205,28 +8192,27 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.mu.Lock()
 		w.wasFullWindowStage = true
 		w.mu.Unlock()
-		c.Key("workspace-root")
-		root := ui.Column(c).Fill().Background(pal.Shell).TextColor(pal.Text).Clip()
+		root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Shell), style.TextColor(pal.Text), style.Overflow(style.Clip))
 		blockui.Probe(root, "workspace-root")
 		root.Children(func() {
-			ui.Column(c.Key("stage-plugin")).Fill().Transition(blockui.SurfaceStageTransition()).Children(func() {
-				w.RenderPluginStage(c, pal)
+			ui.Column().Key("stage-plugin").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.SurfaceStageTransition()).Children(func() {
+				w.RenderPluginStage(pal)
 			})
-			w.modals.RenderModals(c)
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStagePluginFullWindow, TitlebarProps{}))
-			w.renderPluginOverlays(c, blockui.CornerDockWindow)
-			blockui.RenderCornerDocks(c)
-			blockui.RenderSmokeHUD(c)
+			w.modals.RenderModals()
+			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStagePluginFullWindow, TitlebarProps{}))
+			w.renderPluginOverlays(blockui.CornerDockWindow)
+			blockui.RenderCornerDocks()
+			blockui.RenderSmokeHUD()
 		})
 		return
 	}
 
-	vpW, _ := c.Size()
+	vpW, _ := blockui.WindowSize(c)
 	if vpW <= 0 {
 		vpW = 1100
 	}
 
-	w.handleAppShortcuts(c, vpW)
+	w.handleAppShortcuts(vpW)
 	w.materializeReadyDraftTabs()
 	w.flushOrScheduleDirtySessions()
 	w.syncFeedbackDock()
@@ -8311,7 +8297,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	}
 
 	activeSurf := w.SurfaceFor(activeTab)
-	w.settleVideoHandoff(c, activeTab, activeSurf)
+	w.settleVideoHandoff(activeTab, activeSurf)
 	if w.videoSurf != nil && w.videoSurf != activeSurf {
 		w.videoSurf.releaseVideo()
 		w.videoSurf = nil
@@ -8365,47 +8351,54 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 	w.sidebarPopupsQueued = false
 	shellGround := chrome.Ground
 	glassShell := theme.GlassShellEnabled()
-	glassActive := w.syncWindowGlass(c, stSnap)
+	glassActive := w.syncWindowGlass(stSnap)
 	if glassShell {
 		shellGround = pal.Glass(glassActive).ShellBG
 		if glassActive {
 			// The framework fills the root with the opaque theme background every
 			// frame and on each SetTheme; it is cleared again after the children
 			// build so modals and popovers keep the opaque theme background.
-			c.Root().Background(ui.Transparent)
+			c.Root().Style(style.Background(style.Transparent))
 		}
 	} else if glassActive {
 		shellGround = pal.GlassGround(chrome.Ground)
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(style.Background(style.Transparent))
 	}
-	c.Key("workspace-root")
-	root := ui.Column(c).Fill().Background(shellGround).TextColor(pal.Text).Clip()
+	root := ui.Column().Key("workspace-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(shellGround), style.TextColor(pal.Text), style.Overflow(style.Clip))
 	if glassShell {
-		root.Padding(theme.GlassShellPad)
+		root.Style(style.Padding(theme.GlassShellPad))
 	}
 	if feats := theme.UIFontFeatures(); len(feats) > 0 {
-		root.FontFeatures(feats...)
+		root.Style(style.FontFeatures(strings.Join(feats, ",")))
 	}
 	blockui.Probe(root, "workspace-root")
 
 	canEdgeLeft, canEdgeRight, edgeSafeL, edgeSafeR := w.edgeFloat.PrepareFrame(
-		c, w, vpW, layout, inSettings, aiImmersive, activeSess,
+		w, vpW, layout, inSettings, aiImmersive, activeSess,
 	)
 	noteEditorLive := activeSess != nil && activeSurf == nil && !w.noteSourceActive(activeTab)
 	webPreviewPath := w.activeWebPreviewPath()
-	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
-	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
-		if sup := w.Plugins(); sup != nil {
-			sup.CloseStage(activeStage.PluginID, activeStage.StageID)
-		}
+	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused() || activeSess.HasMindMapEscapeOwner() || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused())
+	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape() && !sessOwnsEsc {
+		stagePluginID, stageID := activeStage.PluginID, activeStage.StageID
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if sup := w.Plugins(); sup != nil {
+				sup.CloseStage(stagePluginID, stageID)
+			}
+		})
 	}
 	// Handle narrow sidebar drawer Escape before activeSess.Render registers its window Escape shortcut.
-	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
-		w.ToggleSidebar(vpW)
-		layout.SidebarDrawer = false
+	if layout.SidebarDrawer && !aiImmersive && !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape() && !sessOwnsEsc {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			w.ToggleSidebar(vpW)
+			blockui.Invalidate()
+		})
 	}
-	if aiImmersive && !inSettings && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && !w.ai.BlocksEscape() && c.Shortcut(0, ui.KeyEscape) {
-		w.ai.SetFullscreen(false)
+	if aiImmersive && !inSettings && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.palette.IsOpen() && !w.exportCtrl.IsOpen() && !w.IsPageHistoryOpen() && !w.ai.BlocksEscape() {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			w.ai.SetFullscreen(false)
+			blockui.Invalidate()
+		})
 	}
 
 	frameBackdrop := w.activeBackdropSpec(false)
@@ -8418,9 +8411,9 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		if glassShell {
 			// 玻璃壳外圈留白：四条透明拖动条，只盖住内边距，不影响卡片内部。
 			pad := theme.GlassShellPad
-			ui.Box(c.Key("shell-drag-top")).Absolute().Left(0).Right(0).Top(0).Height(pad).DragWindow()
-			ui.Box(c.Key("shell-drag-bottom")).Absolute().Left(0).Right(0).Bottom(0).Height(pad).DragWindow()
-			ui.Box(c.Key("shell-drag-right")).Absolute().Right(0).Top(pad).Bottom(pad).Width(pad).DragWindow()
+			ui.Box().Key("shell-drag-top").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Top(0), style.Height(pad)).DragWindow()
+			ui.Box().Key("shell-drag-bottom").Style(style.Position(style.Absolute), style.Left(0), style.Right(0), style.Bottom(0), style.Height(pad)).DragWindow()
+			ui.Box().Key("shell-drag-right").Style(style.Position(style.Absolute), style.Right(0), style.Top(pad), style.Bottom(pad), style.Width(pad)).DragWindow()
 		}
 		renderBrandBand := func(key string, sceneW float32) {
 			if glassShell {
@@ -8429,11 +8422,10 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			}
 			now := time.Now()
 			scID := blockui.ResolveBrandScene(stSnap.BrandDeco, pal.Dark, now)
-			pauseBrandAnim := !c.WindowActive() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
-			brandBand := ui.Box(c.Key(key)).
-				Absolute().Left(0).Top(0).Right(0).Height(blockui.BrandBandHeight).
-				IgnoreInput(true).ZIndex(-1).Clip()
-			blockui.PaintBrandSceneBand(c, brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{
+			pauseBrandAnim := !c.WindowActive().Get() || (activeSess != nil && activeSess.IsScrollingForHover(c.Now()))
+			brandBand := ui.Box().Key(key).
+				Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Height(blockui.BrandBandHeight), style.ZIndex(-1), style.Overflow(style.Clip)).IgnoreInput(true)
+			blockui.PaintBrandSceneBand(brandBand, scID, chrome.Ground, blockui.BrandScenePaintOpts{
 				ShowOrb:    sidebarWide && !stSnap.BrandDeco.HideOrb,
 				ShowCat:    !stSnap.BrandDeco.HideCat,
 				SceneWidth: sceneW,
@@ -8469,7 +8461,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			tbNBPickerActive := tbNBPicker && w.sidebarUI != nil && w.sidebarUI.IconPickerOpen &&
 				w.sidebarUI.IconPickerAnchor == "titlebar" &&
 				filepath.Clean(w.sidebarUI.IconPickerPath) == filepath.Clean(activeNB)
-			var settingsTrailing func(c *ui.Context)
+			var settingsTrailing func()
 			if inSettings && w.modals.HasSettingsTitlebarTrailing() {
 				settingsTrailing = w.modals.RenderSettingsTitlebarTrailing
 			}
@@ -8612,7 +8604,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					w.OpenExportStage()
 				},
 				OnCopyMarkdown: func() {
-					w.copyActiveMarkdown(c.Services())
+					w.copyActiveMarkdown(blockui.CurrentServices())
 				},
 				OnToggleNoteSource: func() {
 					w.toggleNoteSource(activeTab, activeSess)
@@ -8622,7 +8614,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						return
 					}
 					if txt := activeSurf.CurrentText(); txt != "" {
-						c.Services().WriteClipboard(txt)
+						c.WriteClipboard(txt)
 						w.notify(theme.Tr("已复制全部内容", "Copied content"), "success")
 					}
 				},
@@ -8646,7 +8638,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 					if activeTab == "" {
 						return
 					}
-					if err := copyImageFileToClipboard(activeTab, c.Services()); err != nil {
+					if err := copyImageFileToClipboard(activeTab, blockui.CurrentServices()); err != nil {
 						w.notify(fmt.Sprintf(theme.Tr("复制图片失败：%v", "Failed to copy image: %v"), err), "error")
 						return
 					}
@@ -8776,12 +8768,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				OnPluginTabMenu:            w.onPluginTabMenuItem,
 			}
 			if !glassShell {
-				RenderTitlebar(c, tbProps)
+				RenderTitlebar(tbProps)
 			}
 		}
 
 		// 2. Main Split Body.
-		body := ui.Row(c.Key("workspace-body")).Grow(1).MinHeight(0).FillWidth()
+		body := ui.Row().Key("workspace-body").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 		var editorPaneRect ui.Rect
 		// Glass columns are spaced by the docked panels themselves, so a closed
 		// panel collapses its gap too instead of leaving an extra margin.
@@ -8790,24 +8782,23 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 			dockGap = theme.GlassShellPad
 		}
 		body.Children(func() {
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if aiImmersive {
 				w.syncAIEditorSelectionHidden(activeTab)
 				blockui.ClearWebViewHoles()
 				if layout.ChatDocked {
 					w.chatDockP = 0
-					immCol := ui.Column(c.Key("stage-ai-immersive")).Grow(1).MinWidth(0).FillHeight().
-						TransformOrigin(1, 0.5).Transition(blockui.AIStageMorphTransition())
+					immCol := ui.Column().Key("stage-ai-immersive").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Origin(1, 0.5), blockui.AIStageMorphTransition())
 					if glassShell {
 						blockui.GlassSlabSurface(immCol, glassActive)
 					}
 					immCol.Children(func() {
 						w.ai.SetRenderWidth(layout.ChatWidth)
-						w.ai.RenderPanel(c)
+						w.ai.RenderPanel()
 					})
 				}
 			} else {
-				ui.Row(c.Key("workspace-body-shell")).Fill().
-					Transition(blockui.StageCrossfadeTransition()).Children(func() {
+				ui.Row().Key("workspace-body-shell").Style(style.Width(style.Fill), style.Height(style.Fill), blockui.StageCrossfadeTransition()).Children(func() {
 					// Docked Sidebar (File Tree in workspace mode, Category Nav in Settings mode).
 					// One persistent slot keeps its width across workspace ↔ settings and only
 					// cross-fades its content, so the main column never collapses and regrows.
@@ -8819,36 +8810,34 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						if glassTBProps.SidebarWidth <= 0 {
 							glassTBProps.SidebarWidth = layout.SidebarWidth
 						}
-						glassTopFn = func() { RenderGlassSidebarHeader(c, glassTBProps) }
+						glassTopFn = func() { RenderGlassSidebarHeader(glassTBProps) }
 						glassBrandFn = func() { renderBrandBand("sidebar-brand-band", glassTBProps.SidebarWidth) }
 					}
 					dockOpen := layout.SidebarDocked && !layout.SidebarDrawer
-					blockui.DockPanelGapSnap(c, "docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
+					blockui.DockPanelGapSnap("docked-sidebar-slot", dockOpen, layout.SidebarWidth, dockGap, false, exitedAIImmersive, func() {
 						if layout.SidebarDrawer {
-							ui.Box(c.Key("docked-sidebar-drawer-placeholder")).Width(layout.SidebarWidth).FillHeight()
+							ui.Box().Key("docked-sidebar-drawer-placeholder").Style(style.Width(layout.SidebarWidth), style.Height(style.Fill))
 							return
 						}
 						if inSettings {
-							settingsSbWrap := ui.Column(c.Key("docked-sidebar-settings")).Shrink(0).FillHeight().
-								Transition(blockui.PanelContentSwapTransition())
+							settingsSbWrap := ui.Column().Key("docked-sidebar-settings").Style(style.NoShrink(true), style.Height(style.Fill), blockui.PanelContentSwapTransition())
 							if glassShell {
-								blockui.GlassSlabSurface(settingsSbWrap.Width(layout.SidebarWidth), glassActive)
+								blockui.GlassSlabSurface(settingsSbWrap.Style(style.Width(layout.SidebarWidth)), glassActive)
 							}
 							settingsSbWrap.Children(func() {
 								if glassShell {
 									glassBrandFn()
 									glassTopFn()
-									ui.Row(c.Key("docked-settings-navigation")).Grow(1).MinHeight(0).FillWidth().Children(func() {
-										w.modals.RenderSettingsSidebar(c, false, nil)
+									ui.Row().Key("docked-settings-navigation").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill)).Children(func() {
+										w.modals.RenderSettingsSidebar(false, nil)
 									})
 								} else {
-									w.modals.RenderSettingsSidebar(c, false, nil)
+									w.modals.RenderSettingsSidebar(false, nil)
 								}
 							})
 						} else {
-							ui.Row(c.Key("docked-sidebar-workspace")).Shrink(0).FillHeight().
-								Transition(blockui.PanelContentSwapTransition()).Children(func() {
-								w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
+							ui.Row().Key("docked-sidebar-workspace").Style(style.NoShrink(true), style.Height(style.Fill), blockui.PanelContentSwapTransition()).Children(func() {
+								w.renderSidebarColumn(stSnap, activeNB, notebooks, entries, activeTab, false, glassTopFn, glassBrandFn)
 							})
 						}
 					})
@@ -8871,8 +8860,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						if glassShell {
 							minMainW = 0
 						}
-						ui.Box(c.Key("stage-settings-slot")).Grow(1).MinWidth(minMainW).FillHeight().
-							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+						ui.Box().Key("stage-settings-slot").Style(style.Grow(1), style.MinWidth(minMainW), style.Height(style.Fill), style.Padding(0, cardPadRight, cardPadBottom, cardLeft)).Children(func() {
 							settingsRad := theme.RadiusLG
 							settingsBG := chrome.Card
 							if glassShell {
@@ -8880,24 +8868,22 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 								settingsBG = pal.Glass(false).SettingsCanvasBG
 							}
 							settingsCard := blockui.Elevate(
-								ui.Column(c.Key("stage-settings")).Fill().Radius(settingsRad).Clip().
-									Background(settingsBG).
-									Transition(blockui.SurfaceStageTransition()),
+								ui.Column().Key("stage-settings").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(settingsRad), style.Overflow(style.Clip), style.Background(settingsBG), blockui.SurfaceStageTransition()),
 								theme.ElevationCard,
 							)
 							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-								settingsCard.Border(0.5, pal.Glass(false).PaperBorder)
+								settingsCard.Style(style.BorderWidth(0.5), style.BorderColor(pal.Glass(false).PaperBorder))
 							}
 							settingsCard.Children(func() {
 								blockui.ClearWebViewHoles()
-								ui.Column(c.Key("stage-settings-body")).Fill().Children(func() {
-									w.modals.RenderSettingsBody(c, layout.SidebarDrawer, func() {
+								ui.Column().Key("stage-settings-body").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+									w.modals.RenderSettingsBody(layout.SidebarDrawer, func() {
 										w.ToggleSidebar(vpW)
 									})
 								})
 								if glassShell {
-									blockui.GlassTopScrollEdge(c, "settings-top-scroll-edge", settingsBG)
-									RenderGlassTitlebarOverlay(c, tbProps)
+									blockui.GlassTopScrollEdge("settings-top-scroll-edge", settingsBG)
+									RenderGlassTitlebarOverlay(tbProps)
 								}
 							})
 						})
@@ -8940,8 +8926,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							blockui.ClearWebViewHoles()
 						}
 
-						ui.Row(c.Key("workspace-panel-slot")).Grow(1).MinWidth(0).FillHeight().
-							Padding(0, cardPadRight, cardPadBottom, cardLeft).Children(func() {
+						ui.Row().Key("workspace-panel-slot").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Padding(0, cardPadRight, cardPadBottom, cardLeft)).Children(func() {
 							cardElev := theme.ElevationCard
 							if pal.Dark && pal.SkinRepaintsShell() {
 								cardElev = theme.ElevationDialog
@@ -8950,13 +8935,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 							if glassShell {
 								cardRad = theme.RadiusSlab
 							}
+							// TODO(mygo 1.0): .Background(chrome.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							panelCard := blockui.Elevate(
-								ui.Row(c.Key("workspace-panel-card")).Fill().Radius(cardRad).Clip().
-									Background(chrome.Card),
+								ui.Row().Key("workspace-panel-card").Style(style.Width(style.Fill), style.Height(style.Fill), style.Radius(cardRad), style.Overflow(style.Clip), style.Background(chrome.Card)),
 								cardElev,
 							)
 							if glassShell && theme.GlassUsesOpaqueSurface(c.Preferences()) {
-								panelCard.Border(theme.GlassBorderWidth, pal.Glass(false).PaperBorder)
+								panelCard.Style(style.BorderWidth(theme.GlassBorderWidth), style.BorderColor(pal.Glass(false).PaperBorder))
 							}
 							blockui.Probe(panelCard, "workspace-panel-card")
 							paperEdgeBG := chrome.Card
@@ -8967,8 +8952,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 									paperTheme := paperPal.ToUITheme("")
 									paperTheme.ScrollbarStyle = blockui.StandardScrollbarStyle(paperPal)
 									c.SetTheme(&paperTheme)
-									mainCol := ui.Column(c.Key("stage-workspace")).Grow(1).MinWidth(minMainW).FillHeight().
-										Background(paperPal.Paper).Transition(blockui.SurfaceStageTransition())
+									mainCol := ui.Column().Key("stage-workspace").Style(style.Grow(1), style.MinWidth(minMainW), style.Height(style.Fill), style.Background(paperPal.Paper), blockui.SurfaceStageTransition())
 									editorHandlesTopClear := activeStage == nil && activeSurf == nil && activeSess != nil && !w.noteSourceActive(activeTab)
 									var previewTop float32
 									if glassShell && !editorHandlesTopClear {
@@ -8979,13 +8963,13 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											if c.Preferences().ReduceTransparency {
 												topClear += theme.Space8
 											}
-											mainCol.Padding(topClear, 0, 0, 0)
+											mainCol.Style(style.Padding(topClear, 0, 0, 0))
 										}
 									}
 									mainCol.Children(func() {
 										if toast != nil && toast.Active && toast.NotePath == activeTab {
 											toast.RenderBanner(
-												c,
+
 												effMainW,
 												func() {
 													w.bgSaveMu.Lock()
@@ -9015,11 +8999,11 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 											)
 										}
 
-										noteArea := ui.Column(c.Key("workspace-note-area")).Grow(1).MinHeight(0).FillWidth()
+										noteArea := ui.Column().Key("workspace-note-area").Style(style.Grow(1), style.MinHeight(0), style.Width(style.Fill))
 										if (activeStage == nil || activeStage.FullWindow) && (activeSurf != nil || activeSess != nil) {
 											// Clear UI-only OpenType features (ss06/ss07) so editor and code fonts
 											// keep their native glyph and punctuation shapes.
-											noteArea.FontFeatures()
+											noteArea.Style(style.FontFeatures(""))
 										}
 										noteArea.Children(func() {
 											switch {
@@ -9027,18 +9011,18 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												w.RenderPluginStage(c, paperPal)
+												w.RenderPluginStage(paperPal)
 											case activeSurf != nil:
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
 												if activeSurf.IsPluginViewer() {
-													w.RenderPluginFileViewer(c, paperPal, activeSurf)
+													w.RenderPluginFileViewer(paperPal, activeSurf)
 												} else if useWebView {
-													w.RenderHTMLPreview(c, paperPal, activeSurf)
+													w.RenderHTMLPreview(paperPal, activeSurf)
 												} else {
 													activeSurf.Render(
-														c, previewTop,
+														previewTop,
 														func(p string) {
 															if mygo.App.IsReady() {
 																mygo.Shell.ShowItemInFolder(p)
@@ -9055,7 +9039,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												if w.pluginUI != nil {
 													w.pluginUI.setEditorFocus(activeTab, false)
 												}
-												w.renderNoteSource(c, activeSess)
+												w.renderNoteSource(activeSess)
 											case activeSess != nil:
 												headlessLock := !mygo.App.IsReady()
 												if headlessLock {
@@ -9070,24 +9054,24 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												activeSess.SetMindMapTutorialSeenFunc(w.markMindMapTutorialSeen)
 												activeSess.SetNotifyFunc(w.notify)
 												activeSess.SetInlineTitleEnabled(stSnap.ShowNoteTitleOn())
-												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield(c))
+												activeSess.SetExternalFocus(w.sidebarUI.OwnsEditorYield())
 												if w.sidebarUI.RenamingPath != "" && activeSess.HasInlineTitleDraft() {
 													activeSess.CancelInlineTitleEdit()
 												}
-												activeSess.Render(c, effMainW, false)
+												activeSess.Render(effMainW, false)
 												if w.sidebarUI.RenamingPath != "" && activeSess.InlineTitleFocusEntered() {
 													w.sidebarUI.CancelRename()
 												}
 												scrolledPast := activeSess.InlineTitleScrolledPast()
 												if !glassShell && scrolledPast != tbProps.TitleScrolledPast {
-													c.Invalidate()
+													blockui.Invalidate()
 												}
 												tbProps.TitleScrolledPast = scrolledPast
 												if w.pluginUI != nil {
-													w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus(c))
+													w.pluginUI.setEditorFocus(activeTab, activeSess.HasFocus())
 												}
 												if aiEligible {
-													w.syncAIEditorSelection(c, activeSess)
+													w.syncAIEditorSelection(activeSess)
 												}
 												if headlessLock {
 													w.headlessMainMu.Unlock()
@@ -9102,12 +9086,12 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 													if headlessLock {
 														w.headlessMainMu.Lock()
 													}
-													prevSess.Render(c, effMainW, true)
+													prevSess.Render(effMainW, true)
 													if headlessLock {
 														w.headlessMainMu.Unlock()
 													}
 												} else {
-													ui.Box(c.Key("workspace-note-loading")).Grow(1).FillWidth()
+													ui.Box().Key("workspace-note-loading").Style(style.Grow(1), style.Width(style.Fill))
 												}
 											default:
 												w.lastRenderedSess = nil
@@ -9117,36 +9101,35 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 												allowGhostFocus := !inSettings && !w.modals.HasActiveModal() && !w.hasActivePluginModal() &&
 													w.sidebarUI.RenamingPath == "" && !layout.SidebarDrawer &&
 													!w.edgeFloat.LeftOpen() && !w.edgeFloat.RightOpen()
-												w.renderEmptyWorkspaceMascot(c, activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
+												w.renderEmptyWorkspaceMascot(activeNB, len(entries) == 0, allowGhostFocus, effMainW, winBackdrop)
 											}
 										})
-										renderPluginStatusStrip(c, w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
+										renderPluginStatusStrip(w.Plugins(), w.activeSelectionText, w.ActiveNotePath)
 									})
 									editorPaneRect = mainCol.Bounds()
 									c.SetTheme(&uiTheme)
 								})
 
 								if glassShell {
-									blockui.GlassTopScrollEdge(c, "paper-top-scroll-edge", paperEdgeBG)
-									RenderGlassTitlebarOverlay(c, tbProps)
+									blockui.GlassTopScrollEdge("paper-top-scroll-edge", paperEdgeBG)
+									RenderGlassTitlebarOverlay(tbProps)
 								} else {
-									w.chatDockP = blockui.DockPanelHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
-										ui.Row(c.Key("ai-dock-morph")).FillHeight().Shrink(0).
-											Transition(blockui.AIDockMorphTransition()).Children(func() {
+									w.chatDockP = blockui.DockPanelHandoff("docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, true, exitedAIImmersive, dockHandoff, func() {
+										ui.Row().Key("ai-dock-morph").Style(style.Height(style.Fill), style.NoShrink(true), blockui.AIDockMorphTransition()).Children(func() {
 											chatW := w.ai.PanelWidth()
 											maxChat := ChatLimit(vpW-cardHorizMargin, w.sidebarWidth, w.state.SidebarCollapsed, ChatMinW, ChatMaxW)
-											if blockui.VerticalResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, true) {
-												w.ai.SyncPanelWidth(chatW)
-												c.Invalidate()
-											}
+											blockui.VerticalResizeHandle("ai-panel-resize", &chatW, ChatMinW, maxChat, true, func(nextW float32) {
+												w.ai.SyncPanelWidth(nextW)
+												blockui.Invalidate()
+											})
 											w.ai.SetRenderWidth(layout.ChatWidth)
-											w.ai.RenderPanel(c)
+											w.ai.RenderPanel()
 										})
 									})
 									if w.pluginUI != nil {
-										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
+										w.chatDockP = max(w.chatDockP, w.pluginUI.renderDockedPanel(layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
 									}
-									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
+									w.chatDockP = max(w.chatDockP, w.renderFeedbackDock(layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, 0, dockHandoff, nil))
 								}
 							})
 						})
@@ -9154,29 +9137,28 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 						// In Liquid Glass mode, docked AI and plugin panels float as independent
 						// 18px glass slabs beside the solid paper card.
 						if glassShell {
-							w.chatDockP = blockui.DockPanelGapHandoff(c, "docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, dockHandoff, func() {
+							w.chatDockP = blockui.DockPanelGapHandoff("docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, dockHandoff, func() {
 								chatW := w.ai.PanelWidth()
 								maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
-								if blockui.SeamlessInvertResizeHandle(c, "ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth) {
-									w.ai.SyncPanelWidth(chatW)
-									c.Invalidate()
-								}
+								blockui.SeamlessInvertResizeHandle("ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth, func(nextW float32) {
+									w.ai.SyncPanelWidth(nextW)
+									blockui.Invalidate()
+								})
 								aiSlab := blockui.GlassSlabSurface(
-									ui.Column(c.Key("ai-glass-slab")).Width(layout.ChatWidth).FillHeight().Shrink(0).
-										Transition(blockui.AIDockMorphTransition()),
+									ui.Column().Key("ai-glass-slab").Style(style.Width(layout.ChatWidth), style.Height(style.Fill), style.NoShrink(true), blockui.AIDockMorphTransition()),
 									glassActive,
 								)
 								aiSlab.Children(func() {
 									w.ai.SetRenderWidth(layout.ChatWidth)
-									w.ai.RenderPanel(c)
+									w.ai.RenderPanel()
 								})
 							})
 							if w.pluginUI != nil {
-								pluginP := w.pluginUI.renderDockedPanel(c, layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
+								pluginP := w.pluginUI.renderDockedPanel(layout.ChatDocked && pluginPanelOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
 									func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 								w.chatDockP = max(w.chatDockP, pluginP)
 							}
-							feedbackP := w.renderFeedbackDock(c, layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
+							feedbackP := w.renderFeedbackDock(layout.ChatDocked && feedbackOpen, layout.ChatWidth, vpW, cardHorizMargin, dockGap, dockHandoff,
 								func(el ui.Element) ui.Element { return blockui.GlassSlabSurface(el, glassActive) })
 							w.chatDockP = max(w.chatDockP, feedbackP)
 						}
@@ -9186,7 +9168,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 
 			// Scheme A Edge-Summoned Floating Sidebar / AI Cards & Colored Edge Hot-Zones.
 			w.edgeFloat.RenderBodyOverlays(
-				c, body, w, vpW, inSettings, canEdgeLeft, canEdgeRight,
+				body, w, vpW, inSettings, canEdgeLeft, canEdgeRight,
 				stSnap, activeNB, notebooks, entries, activeTab, activeSess,
 			)
 
@@ -9196,48 +9178,43 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				if glassShell {
 					drawerTop, drawerInset = glassDrawerTop, 0 // workspace body already has the outer pad
 				}
-				c.Key("sidebar-drawer-scrim")
-				scrim := ui.Box(c).Absolute().Left(0).Top(drawerTop).Right(0).Bottom(0).
-					Background(ui.Transparent)
+				scrim := ui.Box().Key("sidebar-drawer-scrim").Style(style.Position(style.Absolute), style.Left(0), style.Top(drawerTop), style.Right(0), style.Bottom(0), style.Background(style.Transparent))
 				blockui.Probe(scrim, "sidebar-drawer-scrim")
-				if scrim.Clicked() {
+				scrim.OnClick(func() {
 					w.ToggleSidebar(vpW)
-				}
+				})
 				drawerW := min(ClampSidebarWidth(w.sidebarWidth), max(vpW-40, SidebarMinW))
-				c.Key("sidebar-drawer-panel")
-				drawerBox := ui.Row(c).Absolute().
-					Left(drawerInset).Top(drawerTop).Bottom(drawerInset).
-					Width(drawerW)
+				drawerBox := ui.Row().Key("sidebar-drawer-panel").Style(style.Position(style.Absolute), style.Left(drawerInset), style.Top(drawerTop), style.Bottom(drawerInset), style.Width(drawerW))
 				if inSettings {
-					drawerBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
+					drawerBox.Style(style.Origin(0.10, 0), blockui.SettingsDrawerGenieTransition())
 				} else {
-					drawerBox.Transition(blockui.EdgeFloatCardTransition(false))
+					drawerBox.Style(blockui.EdgeFloatCardTransition(false))
 				}
 				var drawer ui.Element
 				if glassShell {
 					drawer = blockui.FloatingSurface(drawerBox, blockui.FloatingDrawer)
 					blockui.Probe(drawer, "sidebar-drawer-panel")
 				} else {
-					drawerBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar)
+					drawerBox.Style(style.Radius(theme.RadiusLG), style.Overflow(style.Clip), style.Background(pal.Sidebar))
 					drawer = blockui.Elevate(drawerBox, theme.ElevationDrawer)
 				}
 				drawer.Children(func() {
 					if inSettings {
-						w.modals.RenderSettingsSidebar(c, true, func() {
+						w.modals.RenderSettingsSidebar(true, func() {
 							w.mu.Lock()
 							w.sidebarPinned = false
 							w.mu.Unlock()
 							w.triggerSidebarExpandCue()
 						})
 					} else {
-						w.renderSidebarColumn(c, stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil)
+						w.renderSidebarColumn(stSnap, activeNB, notebooks, entries, activeTab, true, nil, nil)
 					}
 				})
 				renderEdgeHotZone(
-					c,
 					"edge-hotzone-left",
 					false,
 					theme.Tr("收起侧栏", "Collapse Sidebar"),
+					nil,
 					func() {
 						w.ToggleSidebar(vpW)
 					},
@@ -9251,7 +9228,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		if !w.sidebarPopupsQueued && !inSettings && !aiImmersive && w.sidebarUI != nil && w.sidebarUI.IconPickerOpen {
 			nbIcons := w.pluginNotebookIcons(notebooks, activeNB)
 			w.deferChromePopup(func() {
-				renderSidebarPopups(c, SidebarProps{
+				renderSidebarPopups(SidebarProps{
 					State:          w.sidebarUI,
 					ActiveNotebook: activeNB,
 					FileIcons:      w.pluginSidebarFileIcons(activeNB),
@@ -9264,26 +9241,26 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		w.flushChromePopups()
 
 		// 3. Modal Overlays (Search, About, Performance, Updater).
-		w.modals.RenderModals(c)
+		w.modals.RenderModals()
 		dockID := blockui.CornerDockEditor
 		switch {
 		case aiImmersive:
 			dockID = blockui.CornerDockWindow
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageAIImmersive, tbProps))
+			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStageAIImmersive, tbProps))
 		case inSettings:
 			dockID = blockui.CornerDockWindow
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockWindow, resolveWindowCornerDockAnchor(c, windowStageSettings, tbProps))
+			blockui.SetCornerDockAnchor(blockui.CornerDockWindow, resolveWindowCornerDockAnchor(windowStageSettings, tbProps))
 		default:
-			blockui.SetCornerDockAnchor(c, blockui.CornerDockEditor, resolveEditorCornerDockAnchor(c, editorPaneRect))
+			blockui.SetCornerDockAnchor(blockui.CornerDockEditor, resolveEditorCornerDockAnchor(editorPaneRect))
 		}
-		w.renderPluginOverlays(c, dockID)
-		blockui.RenderCornerDocks(c)
+		w.renderPluginOverlays(dockID)
+		blockui.RenderCornerDocks()
 
 		// 4. Visual Smoke HUD (click ripple + step banner when smoke mode is enabled).
-		blockui.RenderSmokeHUD(c)
+		blockui.RenderSmokeHUD()
 	})
 	if glassActive {
-		c.Root().Background(ui.Transparent)
+		c.Root().Style(style.Background(style.Transparent))
 	}
 }
 
@@ -9518,9 +9495,9 @@ func (w *Workspace) onPluginSidebarMenuItem(it plugins.ResolvedMenuItem, targetP
 	sup.RunCommandAsync(it.PluginID, it.Command, cc)
 }
 
-func (w *Workspace) renderPluginSidebarSections(c *ui.Context) {
+func (w *Workspace) renderPluginSidebarSections() {
 	if w.pluginsUI != nil {
-		w.pluginsUI.RenderSidebarSections(c)
+		w.pluginsUI.RenderSidebarSections()
 	}
 }
 
@@ -9629,19 +9606,19 @@ const (
 	windowStageSettings
 )
 
-func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {
+func resolveWindowCornerDockAnchor(stage windowCornerStage, tbProps TitlebarProps) blockui.CornerDockAnchor {
 	glassShell := theme.GlassShellEnabled()
 	if glassShell && stage != windowStagePageHistory {
 		top := 2 * theme.GlassShellPad
 		switch stage {
 		case windowStageExport, windowStagePluginFullWindow:
-			if hasWindowTopRightControls(c) {
+			if hasWindowTopRightControls() {
 				top = theme.GlassTopOverlayClear + theme.Space16
 			}
 		case windowStageAIImmersive:
 			top = theme.GlassTopOverlayClear + theme.Space16
 		case windowStageSettings:
-			if glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls(c) {
+			if glassTitlebarHasRightCapsule(tbProps) || hasWindowTopRightControls() {
 				top = theme.GlassTopOverlayClear + theme.Space16
 			}
 		}
@@ -9656,7 +9633,7 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 		right = trailing
 	}
 	top := theme.TitleBarHeight + theme.Space12
-	if stage == windowStagePluginFullWindow && !hasWindowTopRightControls(c) {
+	if stage == windowStagePluginFullWindow && !hasWindowTopRightControls() {
 		top = theme.Space12
 	}
 	return blockui.CornerDockAnchor{
@@ -9665,8 +9642,9 @@ func resolveWindowCornerDockAnchor(c *ui.Context, stage windowCornerStage, tbPro
 	}
 }
 
-func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect) blockui.CornerDockAnchor {
-	winW, winH := c.Size()
+func resolveEditorCornerDockAnchor(paneRect ui.Rect) blockui.CornerDockAnchor {
+	c := ui.Current()
+	winW, winH := blockui.WindowSize(c)
 	if winW <= 0 {
 		winW = 1100
 	}
@@ -9701,13 +9679,13 @@ func resolveEditorCornerDockAnchor(c *ui.Context, paneRect ui.Rect) blockui.Corn
 	}
 }
 
-func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
+func (w *Workspace) renderPluginOverlays(dockID string) {
 	if w.pluginsUI != nil {
-		w.pluginsUI.RenderPermissionModal(c)
+		w.pluginsUI.RenderPermissionModal()
 	}
 	if w.pluginUI != nil {
-		w.pluginUI.renderDialog(c)
-		w.pluginUI.renderToast(c, dockID)
+		w.pluginUI.renderDialog()
+		w.pluginUI.renderToast(dockID)
 	}
 	if w.palette.IsOpen() {
 		var items []PaletteItem
@@ -9728,7 +9706,7 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 				})
 			}
 		}
-		w.palette.Render(c, items, func(chosen PaletteItem) {
+		w.palette.Render(items, func(chosen PaletteItem) {
 			files.LogActionf("command %s", chosen.ID)
 			sup := w.Plugins()
 			if sup == nil {
@@ -9749,7 +9727,7 @@ func (w *Workspace) renderPluginOverlays(c *ui.Context, dockID string) {
 }
 
 func (w *Workspace) renderSidebarColumn(
-	c *ui.Context,
+
 	stSnap model.AppState,
 	activeNB string,
 	notebooks []string,
@@ -9768,7 +9746,7 @@ func (w *Workspace) renderSidebarColumn(
 		hideAssets = *stSnap.HideAssetsFolder
 	}
 	w.sidebarPopupsQueued = true
-	RenderSidebar(c, SidebarProps{
+	RenderSidebar(SidebarProps{
 		DeferPopups:      w.deferChromePopup,
 		State:            w.sidebarUI,
 		Width:            &w.sidebarWidth,
@@ -10047,27 +10025,26 @@ func (w *Workspace) openDirInShell(path string) {
 	}
 }
 
-func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, emptyFolder, allowGhostFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
+func (w *Workspace) renderEmptyWorkspaceMascot(activeNB string, emptyFolder, allowGhostFocus bool, paneW float32, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
 	st := w.state
-	c.Key("workspace-empty")
 	if activeNB != "" && !emptyFolder {
-		w.renderGhostPage(c, st, allowGhostFocus, winBackdrop)
+		w.renderGhostPage(st, allowGhostFocus, winBackdrop)
 		return
 	}
 	mascotSize := theme.EmptyMascotSize
 	if theme.GlassShellEnabled() && paneW < theme.EmptyStateWidth {
 		mascotSize = theme.EmptyMascotCompactSize
 	}
-	box := blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
+	box := blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
 		if activeNB == "" {
-			icons.Mascot(c, icons.MascotNoFolder, mascotSize)
-			blockui.EmptyHeading(c, theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
-			blockui.EmptyLead(c, theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
-			renderWorkspaceEmptyActions(c, func() {
-				if blockui.EmptyActionGlyphRow(c, "empty-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen, "").Clicked() {
+			icons.Mascot(icons.MascotNoFolder, mascotSize)
+			blockui.EmptyHeading(theme.Tr("打开一个文件夹开始记录", "Open a folder to start writing"))
+			blockui.EmptyLead(theme.Tr("笔记就是这个文件夹里的 Markdown 文件。", "Notes are the Markdown files in that folder."))
+			renderWorkspaceEmptyActions(func() {
+				blockui.EmptyActionGlyphRow("empty-choose-folder", theme.Tr("选择文件夹…", "Choose Folder…"), icons.FolderOpen, "").OnClick(func() {
 					w.ChooseNotebookDialog()
-				}
+				})
 				recent := make([]string, 0, 3)
 				for _, nb := range st.Notebooks {
 					if nb != "" && len(recent) < 3 {
@@ -10075,40 +10052,41 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 					}
 				}
 				if len(recent) > 0 {
-					blockui.EmptyActionSeparator(c)
+					blockui.EmptyActionSeparator()
 				}
 				recentIcons := w.pluginNotebookIcons(recent, "")
 				for i, nb := range recent {
-					title := noteDisplayTitle(nb, true)
-					nbIcon, hasNBIcon := recentIcons[nb]
-					if blockui.EmptyActionRow(c, fmt.Sprintf("empty-recent-notebook-%d", i), title, func() {
+					nbPath := nb
+					title := noteDisplayTitle(nbPath, true)
+					nbIcon, hasNBIcon := recentIcons[nbPath]
+					blockui.EmptyActionRow(fmt.Sprintf("empty-recent-notebook-%d", i), title, func() {
 						if hasNBIcon {
 							ic := pal.TintedDuoIconColors(theme.NormalizeIconTint(nbIcon.Tint), pal.Text, false)
-							pluginui.DrawFileIcon(c, nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic)
+							pluginui.DrawFileIcon(nbIcon.Ref, nbIcon.Spec, theme.IconRow, ic)
 						} else {
-							blockui.MonogramBadge(c, title)
+							blockui.MonogramBadge(title)
 						}
-					}, "").Clicked() {
-						_ = w.SetNotebook(nb)
-					}
+					}, "").OnClick(func() {
+						_ = w.SetNotebook(nbPath)
+					})
 				}
 			})
 			return
 		}
-		icons.Mascot(c, icons.MascotEmptyFolder, mascotSize)
-		blockui.EmptyHeading(c, theme.Tr("这个笔记本还没有笔记", "This notebook has no notes yet"))
-		renderWorkspaceEmptyActions(c, func() {
-			if blockui.EmptyActionGlyphRow(c, "empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).Clicked() {
+		icons.Mascot(icons.MascotEmptyFolder, mascotSize)
+		blockui.EmptyHeading(theme.Tr("这个笔记本还没有笔记", "This notebook has no notes yet"))
+		renderWorkspaceEmptyActions(func() {
+			blockui.EmptyActionGlyphRow("empty-new-note", theme.Tr("新建笔记", "New Note"), icons.NotePlus, modals.EffectiveShortcut(st, "new_note")).OnClick(func() {
 				_, _ = w.CreateNewNote()
-			}
-			if blockui.EmptyActionGlyphRow(c, "empty-new-folder", theme.Tr("新建文件夹", "New Folder"), icons.FolderPlus, "").Clicked() {
+			})
+			blockui.EmptyActionGlyphRow("empty-new-folder", theme.Tr("新建文件夹", "New Folder"), icons.FolderPlus, "").OnClick(func() {
 				_, _ = w.CreateNewFolder()
-			}
-			if blockui.EmptyActionGlyphRow(c, "empty-switch-notebook", theme.Tr("切换到其他笔记本", "Switch Notebook"), icons.FolderOpen, "").Clicked() {
+			})
+			blockui.EmptyActionGlyphRow("empty-switch-notebook", theme.Tr("切换到其他笔记本", "Switch Notebook"), icons.FolderOpen, "").OnClick(func() {
 				w.ChooseNotebookDialog()
-			}
+			})
 		})
-	})
+	}).Key("workspace-empty")
 	if winBackdrop != nil {
 		paperPal := pal
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -10118,52 +10096,65 @@ func (w *Workspace) renderEmptyWorkspaceMascot(c *ui.Context, activeNB string, e
 	blockui.Probe(box, "workspace-empty")
 }
 
-func renderWorkspaceEmptyActions(c *ui.Context, rows func()) {
+func renderWorkspaceEmptyActions(rows func()) {
 	if theme.GlassShellEnabled() {
-		blockui.GroupCardSurface(ui.Column(c).MaxWidth(theme.EmptyActionWidth).MinWidth(0).
-			Padding(theme.Space4).Gap(theme.Space2).Margin(theme.Space16, 0, 0, 0)).Children(rows)
+		blockui.GroupCardSurface(ui.Column().Style(style.MaxWidth(theme.EmptyActionWidth), style.MinWidth(0), style.Padding(theme.Space4), style.Gap(theme.Space2), style.Margin(theme.Space16, 0, 0, 0))).Children(rows)
 	} else {
-		blockui.EmptyActions(c, rows)
+		blockui.EmptyActions(rows)
 	}
 }
 
 // renderGhostPage is the no-note state: a blank page whose title field creates
 // a note on Enter (named after what was typed, or the default name).
-func (w *Workspace) renderGhostPage(c *ui.Context, st model.AppState, allowAutoFocus bool, winBackdrop *editor.BackdropSpec) {
+func (w *Workspace) renderGhostPage(st model.AppState, allowAutoFocus bool, winBackdrop *editor.BackdropSpec) {
 	pal := theme.Ocean()
-	box := blockui.EmptyPageStage(c, pal.Paper, theme.EditorStandardWidth, func() {
-		in := ui.TextInputBase(c.Key("empty-ghost-title"), &w.ghostTitle).
-			FillWidth().Padding(0).Label(theme.Tr("新笔记标题", "New note title")).
-			Placeholder(theme.Tr("输入标题…", "Note title…")).PlaceholderColor(pal.Placeholder).
-			FontSize(theme.FontDisplay).FixedLineHeight(theme.LineDisplay).FontWeight(theme.WeightTitle).
-			TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).OnTextKey(blockui.TakeHostChord)
+	box := blockui.EmptyPageStage(pal.Paper, theme.EditorStandardWidth, func() {
+		ghostSig := ui.NewSignal(w.ghostTitle)
+		in := ui.TextInputBase(ghostSig)
+		in.Placeholder(theme.Tr("输入标题…", "Note title…")).
+			OnTextKey(blockui.TakeHostChord).Key("empty-ghost-title").
+			Style(style.Width(style.Fill), style.Padding(0), style.PlaceholderColor(pal.Placeholder), style.FontSize(theme.FontDisplay), style.FixedLineHeight(theme.LineDisplay), style.FontWeight(style.Weight(
+
+				theme.WeightTitle)), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2)).Label(theme.Tr("新笔记标题", "New note title"))
+
 		if allowAutoFocus {
 			in.AutoFocus()
 		}
-		blockui.InputEditMenu(in)
-		blockui.Probe(in, "empty-ghost-title")
-		if in.Submitted() && w.createTitledNote(w.ghostTitle) {
+		blockui.InputEditMenu(in.Element)
+		blockui.Probe(in.Element, "empty-ghost-title")
+		in.OnChange(func() {
+			w.ghostTitle = ghostSig.Peek()
+		})
+		in.OnSubmit(func() {
+			title := ghostSig.Peek()
+			if w.createTitledNote(title) {
+				w.ghostTitle = ""
+				ghostSig.Set("")
+				blockui.Invalidate()
+			}
+		})
+		in.OnShortcut(0, ui.KeyEscape, func() {
 			w.ghostTitle = ""
-		}
-		if in.Shortcut(0, ui.KeyEscape) {
-			w.ghostTitle = ""
-		}
+			ghostSig.Set("")
+			blockui.Invalidate()
+		})
 		hint := theme.Tr("直接输入就会新建一篇笔记，也可以从左侧选一篇。", "Type a title and press Return to create a note, or pick one on the left.")
 		glassShell := theme.GlassShellEnabled()
 		if glassShell {
 			hint = theme.Tr("输入标题后按回车新建笔记。", "Type a title and press Return to create a note.")
 		}
-		ui.Text(c, hint).
-			FillWidth().MinWidth(0).FontSize(theme.FontEditor).FixedLineHeight(theme.LineEditor).TextColor(pal.TextSecondary).Margin(theme.Space12, 0, 0, 0)
-		ui.Row(c).Gap(theme.Space20).AlignItems(ui.Center).Wrap().Margin(theme.Space24, 0, 0, 0).Children(func() {
+		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(hint).
+			Style(style.Width(style.Fill), style.MinWidth(0), style.FontSize(theme.FontEditor), style.FixedLineHeight(theme.LineEditor), style.TextColor(pal.TextSecondary), style.Margin(theme.Space12, 0, 0, 0))
+		ui.Row().Style(style.Gap(theme.Space20), style.Align(style.Center), style.Wrap(true), style.Margin(theme.Space24, 0, 0, 0)).Children(func() {
 			if !glassShell {
-				blockui.EmptyHint(c, func() { blockui.Keycap(c, "/") }, theme.Tr("插入块", "Insert block"))
+				blockui.EmptyHint(func() { blockui.Keycap("/") }, theme.Tr("插入块", "Insert block"))
 			}
 			if sc := modals.EffectiveShortcut(st, "search"); sc != "" {
-				blockui.EmptyHint(c, func() { blockui.ShortcutKeycap(c, sc) }, theme.Tr("搜索", "Search"))
+				blockui.EmptyHint(func() { blockui.ShortcutKeycap(sc) }, theme.Tr("搜索", "Search"))
 			}
 			if sc := modals.EffectiveShortcut(st, "toggle_ai"); sc != "" {
-				blockui.EmptyHint(c, func() { blockui.ShortcutKeycap(c, sc) }, theme.Tr("AI Agent", "AI Agent"))
+				blockui.EmptyHint(func() { blockui.ShortcutKeycap(sc) }, theme.Tr("AI Agent", "AI Agent"))
 			}
 		})
 	})
@@ -10221,11 +10212,11 @@ func (w *Workspace) syncAIEditorSelectionHidden(activeTab string) {
 	w.hasAISelKey = false
 }
 
-func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
+func (w *Workspace) syncAIEditorSelection(sess *editor.Session) {
 	notePath, docRev, anchor, head, nonEmpty := sess.SelectionKey()
 	if !nonEmpty {
 		w.hasAISelKey = false
-		if notePath != w.aiSelNote || sess.HasFocus(c) {
+		if notePath != w.aiSelNote || sess.HasFocus() {
 			w.ai.ClearEditorSelection()
 			w.aiSelNote = notePath
 		}
@@ -10247,7 +10238,7 @@ func (w *Workspace) syncAIEditorSelection(c *ui.Context, sess *editor.Session) {
 
 	md, preview, startLine, endLine, ok := sess.ExportSelectionSnapshot()
 	if !ok {
-		if noteChanged || sess.HasFocus(c) {
+		if noteChanged || sess.HasFocus() {
 			w.ai.ClearEditorSelection()
 		} else {
 			w.ai.HideEditorSelection()

@@ -4,12 +4,13 @@ import (
 	"block/internal/theme"
 	appUi "block/internal/ui"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
 
 type annotMDKey struct {
-	text, muted, accent, codeBG, hairline, quoteBar ui.Color
+	text, muted, accent, codeBG, hairline, quoteBar style.Color
 	fontSize, lineHeight                            float32
 }
 
@@ -25,7 +26,8 @@ func annotationAnswerTypography(mode annotationLayoutMode) (fontSize, lineHeight
 }
 
 // annotationMarkdown renders an AI answer read-only as Markdown, styled like the AI panel.
-func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotationLayoutMode) {
+func (s *Session) annotationMarkdown(text string, mode annotationLayoutMode) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	fontSize, lineHeight := annotationAnswerTypography(mode)
 	key := annotMDKey{pal.Text, pal.TextSecondary, pal.Accent, pal.CodeBlockBG, pal.Hairline, pal.QuoteBar, fontSize, lineHeight}
@@ -54,13 +56,13 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 			Checkbox:        pal.Accent,
 		}
 	}
-	svc := c.Services()
+	svc := appUi.ServicesFrom(c)
 	s.annotMDOpts.OnLink = func(url string) {
 		if ui.SafeToOpen(url) {
 			svc.OpenURL(url)
 		}
 	}
-	appUi.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {
-		markdown.View(c, text, &s.annotMDOpts)
+	appUi.MenuThemed().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+		markdown.View(text, &s.annotMDOpts)
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,14 +29,15 @@ func normalizeClipboardNewlines(s string) string {
 // holds the clipboard lock; one 50ms backoff retry recovers cleanly. If the
 // clipboard stays unavailable, a minimal fallback dialog opens with a read-only
 // text area so the user can still copy manually.
-func (c *Controller) writeClipboardWithRetry(ctx *ui.Context, fallbackTitle, text string) bool {
+func (c *Controller) writeClipboardWithRetry(fallbackTitle, text string) bool {
+	ctx := ui.Current()
 	if testing.Testing() {
 		return true
 	}
 	if ctx == nil {
 		return false
 	}
-	svc := ctx.Services()
+	svc := bui.CurrentServices()
 	want := normalizeClipboardNewlines(text)
 	tryWrite := func() bool {
 		svc.WriteClipboard(text)
@@ -77,7 +79,8 @@ func (c *Controller) hostVersionString() string {
 	return ""
 }
 
-func (c *Controller) markPromptCopied(ctx *ui.Context, stamp *time.Time) {
+func (c *Controller) markPromptCopied(stamp *time.Time) {
+	ctx := ui.Current()
 	if stamp == nil {
 		return
 	}
@@ -90,14 +93,15 @@ func (c *Controller) markPromptCopied(ctx *ui.Context, stamp *time.Time) {
 	}
 	*stamp = now
 	if ctx != nil && !testing.Testing() {
-		ctx.After(storePromptCopiedHold)
+		bui.ScheduleInvalidate(storePromptCopiedHold)
 	}
 }
 
-func (c *Controller) isPromptCopiedActive(ctx *ui.Context, stamp *time.Time) bool {
+func (c *Controller) isPromptCopiedActive(stamp *time.Time) bool {
 	if stamp == nil || stamp.IsZero() {
 		return false
 	}
+	ctx := ui.Current()
 	var now time.Time
 	if ctx != nil {
 		now = ctx.Now()
@@ -107,7 +111,7 @@ func (c *Controller) isPromptCopiedActive(ctx *ui.Context, stamp *time.Time) boo
 	}
 	if rem := storePromptCopiedHold - now.Sub(*stamp); rem > 0 {
 		if ctx != nil && !testing.Testing() {
-			ctx.After(rem)
+			bui.ScheduleInvalidate(rem)
 		}
 		return true
 	}
@@ -118,24 +122,22 @@ func (c *Controller) isPromptCopiedActive(ctx *ui.Context, stamp *time.Time) boo
 // copyAIPluginPrompt ensures Block's local loopback MCP service is ready
 // (writing mcp-server.json and syncing installed standard MCP clients), copies
 // the complete self-contained AI plugin prompt, and triggers copied feedback.
-func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
-	return c.copyAIPluginPromptTarget(ctx, prefillIdea, &c.storePromptCopiedAt)
+func (c *Controller) copyAIPluginPrompt(prefillIdea string) bool {
+	return c.copyAIPluginPromptTarget(prefillIdea, &c.storePromptCopiedAt)
 }
 
-func (c *Controller) copyAIPluginPromptTarget(ctx *ui.Context, prefillIdea string, stamp *time.Time) bool {
+func (c *Controller) copyAIPluginPromptTarget(prefillIdea string, stamp *time.Time) bool {
 	var info plugins.MCPServerInfo
 	if c != nil && c.sup != nil {
 		info = c.sup.EnsureMCPReady()
 	}
 	prompt := plugins.BuildAIPluginPromptWithMCP(c.localeString(), prefillIdea, info)
 	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
-	ok := c.writeClipboardWithRetry(ctx, title, prompt)
+	ok := c.writeClipboardWithRetry(title, prompt)
 	if ok {
-		c.markPromptCopied(ctx, stamp)
+		c.markPromptCopied(stamp)
 	}
-	if ctx != nil {
-		ctx.Invalidate()
-	}
+	bui.Invalidate()
 	return ok
 }
 
@@ -157,15 +159,15 @@ func (c *Controller) createPluginTooltip() string {
 // startCreatePluginFlow routes "Create Plugin" directly to Block's built-in AI
 // panel when any AI backend (local Agent or API provider) is configured, or
 // immediately copies the complete AI plugin prompt when AI is unconfigured.
-func (c *Controller) startCreatePluginFlow(ctx *ui.Context, prefillIdea string) bool {
-	return c.startCreatePluginFlowWithStamp(ctx, prefillIdea, &c.storePromptCopiedAt)
+func (c *Controller) startCreatePluginFlow(prefillIdea string) bool {
+	return c.startCreatePluginFlowWithStamp(prefillIdea, &c.storePromptCopiedAt)
 }
 
-func (c *Controller) startCreatePluginFlowFromEmpty(ctx *ui.Context, prefillIdea string) bool {
-	return c.startCreatePluginFlowWithStamp(ctx, prefillIdea, &c.storeEmptyPromptCopiedAt)
+func (c *Controller) startCreatePluginFlowFromEmpty(prefillIdea string) bool {
+	return c.startCreatePluginFlowWithStamp(prefillIdea, &c.storeEmptyPromptCopiedAt)
 }
 
-func (c *Controller) startCreatePluginFlowWithStamp(ctx *ui.Context, prefillIdea string, stamp *time.Time) bool {
+func (c *Controller) startCreatePluginFlowWithStamp(prefillIdea string, stamp *time.Time) bool {
 	if c == nil {
 		return false
 	}
@@ -174,7 +176,7 @@ func (c *Controller) startCreatePluginFlowWithStamp(ctx *ui.Context, prefillIdea
 		c.aiCreatorHooks().OpenCreator(prefillIdea)
 		return true
 	}
-	return c.copyAIPluginPromptTarget(ctx, prefillIdea, stamp)
+	return c.copyAIPluginPromptTarget(prefillIdea, stamp)
 }
 
 func (c *Controller) openLocalImportEntry() {
@@ -251,7 +253,7 @@ func (c *Controller) recentFrontendErrorsForAI(pluginID string) string {
 }
 
 func (c *Controller) copyErrorReportForAI(
-	ctx *ui.Context,
+
 	pluginID, pluginName, headline, detail, extraFrontendErr string,
 ) bool {
 	frontendErr := strings.TrimSpace(extraFrontendErr)
@@ -273,7 +275,7 @@ func (c *Controller) copyErrorReportForAI(
 		ExtraFrontendErr: frontendErr,
 	})
 	title := theme.Tr("无法写入剪贴板，请手动复制报错信息", "Clipboard unavailable — copy the error report manually")
-	return c.writeClipboardWithRetry(ctx, title, report)
+	return c.writeClipboardWithRetry(title, report)
 }
 
 func (c *Controller) handleStoreDroppedFiles(paths []string) {
@@ -307,8 +309,9 @@ func (c *Controller) handleStoreDroppedFiles(paths []string) {
 // renderStoreCreatePluginButton draws the restrained Ocean Paper "✦ Create Plugin"
 // header button. Clicking opens Block's AI panel directly when any AI backend is
 // configured, or copies the complete AI plugin prompt with brief "Copied" feedback.
-func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
-	vpW, _ := c.Size()
+func renderStoreCreatePluginButton(ctrl *Controller) {
+	c := ui.Current()
+	vpW, _ := bui.WindowSize(c)
 	narrow := vpW > 0 && vpW < 860
 	locale := ctrl.localeString()
 	enLabel := "Create Plugin"
@@ -318,7 +321,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	idleLabel := theme.Tr("创建插件", enLabel)
 
 	aiReady := ctrl.isAICreatorReady()
-	copied := ctrl.isPromptCopiedActive(c, &ctrl.storePromptCopiedAt)
+	copied := ctrl.isPromptCopiedActive(&ctrl.storePromptCopiedAt)
 
 	if ctrl.storeCreateBtnLocale != locale || ctrl.storeCreateBtnNarrow != narrow {
 		ctrl.storeCreateBtnLocale = locale
@@ -327,7 +330,10 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	}
 	minW := ctrl.storeCreateBtnMinW
 	if minW <= 0 {
-		textW, _ := c.MeasureText(0, ui.Span{Text: idleLabel, Size: theme.FontBody, Weight: theme.WeightControl})
+		var textW float32
+		if lay := ui.ShapeText(idleLabel, mygostyle.Of(mygostyle.FontSize(theme.FontBody), mygostyle.FontWeight(mygostyle.Weight(theme.WeightControl))), 0); lay != nil {
+			textW = lay.Width
+		}
 		minW = textW + theme.IconAction + theme.Space6 + theme.Space12*2
 	}
 
@@ -345,7 +351,7 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	}
 
 	zeroShrink := float32(0)
-	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+	btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 		ID:                 "app-store-create-plugin",
 		Label:              label,
 		AccessibilityLabel: a11yLabel,
@@ -361,39 +367,32 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 			ctrl.storeCreateBtnMinW = b.W
 		}
 	}
-	bui.Tooltip(c, btn, ctrl.createPluginTooltip())
-	if btn.Clicked() {
-		ctrl.startCreatePluginFlow(c, "")
-	}
+	bui.Tooltip(btn, ctrl.createPluginTooltip())
+	btn.OnClick(func() {
+		ctrl.startCreatePluginFlow("")
+	})
 }
 
-func renderStoreDropOverlay(c *ui.Context) {
+func renderStoreDropOverlay() {
 	pal := theme.Ocean()
 	drop := pal.SidebarDrop()
-	ui.Column(c.Key("app-store-drop-overlay")).
-		Absolute().Fill().PassThrough().
-		Radius(theme.RadiusLG).
-		Background(drop.ScrimBG).
-		Border(theme.ImageSelectBorderWidth, drop.Border).
-		Center().Padding(theme.Space24).Gap(theme.Space10).
-		Transition(bui.ScrimFadeTransition()).
+	ui.Column().Key("app-store-drop-overlay").
+		Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(drop.ScrimBG), mygostyle.BorderWidth(theme.ImageSelectBorderWidth), mygostyle.BorderColor(drop.Border), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(theme.Space24), mygostyle.Gap(theme.Space10), bui.ScrimFadeTransition()).PassThrough(true).
 		Children(func() {
-			ui.Box(c).Size(theme.SettingsRowHeight, theme.SettingsRowHeight).Shrink(0).Center().
-				Radius(theme.RadiusLG).Background(drop.BadgeBG).Border(1, drop.BadgeBorder).Children(func() {
-				icons.Draw(c, icons.Package, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
+			ui.Box().Style(mygostyle.Width(theme.SettingsRowHeight), mygostyle.Height(theme.SettingsRowHeight), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Radius(theme.RadiusLG), mygostyle.Background(drop.BadgeBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(drop.BadgeBorder)).Children(func() {
+				icons.Draw(icons.Package, theme.FolderTileGlyph, pal.LitDuoIconColors(pal.Accent))
 			})
-			ui.Text(c, theme.Tr("松开以安装插件", "Drop to install plugin")).
-				FontSize(theme.FontTitle).FixedLineHeight(theme.LineTitle).
-				FontWeight(theme.WeightTitle).TextColor(drop.Text).TextAlign(ui.Center)
-			ui.Text(c, theme.Tr("支持 .zip、.tar.gz 压缩包或本地插件目录", "Supports .zip, .tar.gz archives or local plugin folders")).
-				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-				TextColor(pal.TextSecondary).TextAlign(ui.Center)
+			ui.Text(theme.Tr("松开以安装插件", "Drop to install plugin")).
+				Style(mygostyle.FontSize(theme.FontTitle), mygostyle.FixedLineHeight(theme.LineTitle), mygostyle.FontWeight(mygostyle.Weight(
+					theme.WeightTitle)), mygostyle.TextColor(drop.Text), mygostyle.TextAlign(mygostyle.Center))
+			ui.Text(theme.Tr("支持 .zip、.tar.gz 压缩包或本地插件目录", "Supports .zip, .tar.gz archives or local plugin folders")).
+				Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.TextAlign(mygostyle.Center))
 		})
 }
 
 // renderStoreLocalImportDialog offers one-click local archive (.zip / .tar.gz)
 // and folder pickers, plus drag-and-drop right onto the dialog.
-func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID string) {
+func renderStoreLocalImportDialog(ctrl *Controller, installingID string) {
 	if !ctrl.storeLocalImportOpen {
 		return
 	}
@@ -401,22 +400,26 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 	title := theme.Tr("从本地压缩包或目录安装", "Install from Local Archive or Folder")
 	busy := installingID != ""
 
-	bui.Dialog(c, "app-store-local-import-dialog", title, &ctrl.storeLocalImportOpen, bui.ModalLayout{
+	bui.Dialog("app-store-local-import-dialog", title, &ctrl.storeLocalImportOpen, bui.ModalLayout{
 		Width:    theme.ModalDefaultWidth,
 		Centered: true,
 		NoScroll: true,
+		OnClose: func() {
+			ctrl.storeLocalImportOpen = false
+			bui.Invalidate()
+		},
 	}, func() {
-		body := bui.ModalBody(c, func() {
-			bui.ModalTitle(c, title)
-			ui.Text(c, theme.Tr(
+		body := bui.ModalBody(func() {
+			bui.ModalTitle(title)
+			ui.Text(theme.Tr(
 				"选择或拖入 .zip / .tar.gz 压缩包或插件目录。",
 				"Choose or drop a .zip / .tar.gz archive or plugin folder.",
-			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
+			)).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0))
 
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space8), mygostyle.Align(mygostyle.Center)).Children(func() {
 				if ctrl.sup != nil && ctrl.sup.CanPickFile() {
 					arcIc := icons.FileArchive
-					arcBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					arcBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 						ID:       "app-store-pick-archive",
 						Label:    theme.Tr("选择压缩包 (.zip / .tar.gz)", "Choose Archive (.zip / .tar.gz)"),
 						Leading:  &arcIc,
@@ -425,14 +428,17 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 						Grow:     1,
 						Disabled: busy,
 					})
-					if arcBtn.Clicked() && !busy {
-						ctrl.storeLocalImportOpen = false
-						ctrl.pickLocalArchiveFile()
-					}
+					arcBtn.OnClick(func() {
+						if !busy {
+							ctrl.storeLocalImportOpen = false
+							ctrl.pickLocalArchiveFile()
+							bui.Invalidate()
+						}
+					})
 				}
 				if ctrl.sup != nil && ctrl.sup.CanPickDirectory() {
 					dirIc := icons.Folder
-					dirBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					dirBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 						ID:       "app-store-pick-folder",
 						Label:    theme.Tr("选择插件目录", "Choose Folder"),
 						Leading:  &dirIc,
@@ -441,33 +447,41 @@ func renderStoreLocalImportDialog(c *ui.Context, ctrl *Controller, installingID 
 						Grow:     1,
 						Disabled: busy,
 					})
-					if dirBtn.Clicked() && !busy {
-						ctrl.storeLocalImportOpen = false
-						ctrl.pickLocalPluginDirectory()
-					}
+					dirBtn.OnClick(func() {
+						if !busy {
+							ctrl.storeLocalImportOpen = false
+							ctrl.pickLocalPluginDirectory()
+							bui.Invalidate()
+						}
+					})
 				}
 			})
 
-			bui.ModalFooter(c, func() {
-				cancelBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+			bui.ModalFooter(func() {
+				cancelBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:    "app-store-local-import-cancel",
 					Label: theme.Tr("取消", "Cancel"),
 					Style: bui.ButtonModalCancel,
 				})
-				if cancelBtn.Clicked() {
+				cancelBtn.OnClick(func() {
 					ctrl.storeLocalImportOpen = false
-				}
+					bui.Invalidate()
+				})
 			})
 		})
-		if dropped := body.DroppedFiles(); len(dropped) > 0 {
-			ctrl.handleStoreDroppedFiles(dropped)
-		}
+		body.OnFileDrop(func(dropped []string) {
+			if len(dropped) > 0 {
+				ctrl.handleStoreDroppedFiles(dropped)
+				bui.Invalidate()
+			}
+		})
 	})
 }
 
 // renderStoreDevErrorDialog displays structured diagnostics when clicking a
 // DevPluginInvalid entry, complete with a "Copy Error for AI" button.
-func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
+func renderStoreDevErrorDialog(ctrl *Controller) {
+	c := ui.Current()
 	if !ctrl.storeDevErrDialogOpen {
 		return
 	}
@@ -486,44 +500,45 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 	copied := !ctrl.storeDevErrCopiedAt.IsZero() && !testing.Testing() &&
 		c.Now().Sub(ctrl.storeDevErrCopiedAt) < storeErrCopiedHold
 	if copied {
-		c.After(storeErrCopiedHold - c.Now().Sub(ctrl.storeDevErrCopiedAt))
+		bui.ScheduleInvalidate(storeErrCopiedHold - c.Now().Sub(ctrl.storeDevErrCopiedAt))
 	}
 
-	bui.Dialog(c, "app-store-dev-error-dialog", title, &ctrl.storeDevErrDialogOpen, bui.ModalLayout{
+	bui.Dialog("app-store-dev-error-dialog", title, &ctrl.storeDevErrDialogOpen, bui.ModalLayout{
 		Width:    theme.ModalDefaultWidth,
 		Centered: true,
 		NoScroll: true,
+		OnClose: func() {
+			ctrl.storeDevErrDialogOpen = false
+			bui.Invalidate()
+		},
 	}, func() {
-		bui.ModalBody(c, func() {
-			bui.ModalTitle(c, title)
+		bui.ModalBody(func() {
+			bui.ModalTitle(title)
 			if name != "" {
-				ui.Text(c, name).Font("monospace").FontSize(theme.FontSmall).
-					FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
+				ui.Text(name).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.TextSecondary), mygostyle.MinWidth(0))
 			}
 
-			ui.Column(c).FillWidth().MinWidth(0).
-				Padding(theme.Space12).Radius(theme.RadiusMD).
-				Background(pal.DangerSurface).Border(1, pal.Danger).Children(func() {
-				bui.Scroll(c.Key("app-store-dev-err-scroll")).Column().
-					FillWidth().MinWidth(0).MaxHeight(theme.StoreHeroHeight).Children(func() {
-					ui.Text(c, detail).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-						TextColor(pal.Danger).MinWidth(0)
+			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pal.DangerSurface), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Danger)).Children(func() {
+				bui.Scroll(nil).Key("app-store-dev-err-scroll").
+					Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MaxHeight(theme.StoreHeroHeight)).Children(func() {
+					ui.Text(detail).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.Danger), mygostyle.MinWidth(0))
 				})
 			})
 
-			bui.ModalFooter(c, func() {
+			bui.ModalFooter(func() {
 				if ctrl.sup != nil {
 					openIc := icons.FolderReveal
-					openBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+					openBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 						ID:      "app-store-dev-err-open-folder",
 						Label:   theme.Tr("打开开发文件夹", "Open Folder"),
 						Leading: &openIc,
 						Style:   bui.ButtonModalCancel,
 					})
-					if openBtn.Clicked() {
+					openBtn.OnClick(func() {
 						ctrl.storeDevErrDialogOpen = false
 						ctrl.sup.OpenDevFolder()
-					}
+						bui.Invalidate()
+					})
 				}
 
 				copyLbl := theme.Tr("复制报错给 AI", "Copy Error for AI")
@@ -534,31 +549,33 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 					copyIc = icons.Check
 					copyStyle = bui.ButtonSuccess
 				}
-				copyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				copyBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:      "app-store-dev-err-copy-ai",
 					Label:   copyLbl,
 					Leading: &copyIc,
 					Style:   copyStyle,
 				})
-				if copyBtn.Clicked() {
+				copyBtn.OnClick(func() {
 					pluginID := dp.ID
 					if pluginID == "" {
 						pluginID = dp.Folder
 					}
-					if ctrl.copyErrorReportForAI(c, pluginID, name, title, detail, ctrl.recentFrontendErrorsForAI(pluginID)) {
+					if ctrl.copyErrorReportForAI(pluginID, name, title, detail, ctrl.recentFrontendErrorsForAI(pluginID)) {
 						ctrl.storeDevErrCopiedAt = c.Now()
-						c.After(storeErrCopiedHold)
+						bui.ScheduleInvalidate(storeErrCopiedHold)
+						bui.Invalidate()
 					}
-				}
+				})
 
-				closeBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				closeBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:    "app-store-dev-err-close",
 					Label: theme.Tr("关闭", "Close"),
 					Style: bui.ButtonModalCancel,
 				})
-				if closeBtn.Clicked() {
+				closeBtn.OnClick(func() {
 					ctrl.storeDevErrDialogOpen = false
-				}
+					bui.Invalidate()
+				})
 			})
 		})
 	})
@@ -566,7 +583,7 @@ func renderStoreDevErrorDialog(c *ui.Context, ctrl *Controller) {
 
 // renderStoreClipboardFallbackDialog only appears when writing to the OS
 // clipboard fails even after the 50ms backoff retry.
-func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
+func renderStoreClipboardFallbackDialog(ctrl *Controller) {
 	if !ctrl.storeClipFallbackOpen {
 		return
 	}
@@ -576,43 +593,49 @@ func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
 	}
 	readonlyText := ctrl.storeClipFallbackText
 
-	bui.Dialog(c, "app-store-clipboard-fallback-dialog", title, &ctrl.storeClipFallbackOpen, bui.ModalLayout{
+	bui.Dialog("app-store-clipboard-fallback-dialog", title, &ctrl.storeClipFallbackOpen, bui.ModalLayout{
 		Width:    theme.EmptyStateWidth,
 		Centered: true,
 		NoScroll: true,
+		OnClose: func() {
+			ctrl.storeClipFallbackOpen = false
+			bui.Invalidate()
+		},
 	}, func() {
-		bui.ModalBody(c, func() {
-			bui.ModalTitle(c, title)
-			bui.TextArea(c, &readonlyText, bui.TextAreaOptions{
+		bui.ModalBody(func() {
+			bui.ModalTitle(title)
+			bui.TextArea(&readonlyText, bui.TextAreaOptions{
 				ID:     "app-store-clipboard-fallback-text",
 				Label:  title,
 				Height: theme.StoreHeroHeight,
-			}).FillWidth().MinWidth(0)
+			}).Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0))
 
-			bui.ModalFooter(c, func() {
+			bui.ModalFooter(func() {
 				copyIc := icons.Copy
-				retryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				retryBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:      "app-store-clipboard-retry",
 					Label:   theme.Tr("重试复制", "Retry Copy"),
 					Leading: &copyIc,
 					Style:   bui.ButtonPrimary,
 				})
-				if retryBtn.Clicked() {
-					svc := c.Services()
+				retryBtn.OnClick(func() {
+					svc := bui.CurrentServices()
 					svc.WriteClipboard(ctrl.storeClipFallbackText)
 					if normalizeClipboardNewlines(svc.ReadClipboard()) == normalizeClipboardNewlines(ctrl.storeClipFallbackText) {
 						ctrl.storeClipFallbackOpen = false
-						ctrl.markPromptCopied(c, &ctrl.storePromptCopiedAt)
+						ctrl.markPromptCopied(&ctrl.storePromptCopiedAt)
+						bui.Invalidate()
 					}
-				}
-				closeBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				})
+				closeBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:    "app-store-clipboard-close",
 					Label: theme.Tr("关闭", "Close"),
 					Style: bui.ButtonModalCancel,
 				})
-				if closeBtn.Clicked() {
+				closeBtn.OnClick(func() {
 					ctrl.storeClipFallbackOpen = false
-				}
+					bui.Invalidate()
+				})
 			})
 		})
 	})

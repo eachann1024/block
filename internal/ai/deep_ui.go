@@ -10,6 +10,7 @@ import (
 	"block/internal/icons"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -55,15 +56,18 @@ func (c *Controller) deepAIEnabled() bool {
 	return c.deepAI
 }
 
-func (c *Controller) renderDeepAISettingRow(cUI *ui.Context) {
+func (c *Controller) renderDeepAISettingRow() {
 	if !showDeepAISetting {
 		return
 	}
 	on := c.deepAIEnabled()
-	bui.SettingsRow(cUI, theme.Tr("深层次 AI", "Deep AI"), func() {
-		if bui.Switch(cUI, "ai-deep-ui-switch", theme.Tr("深层次 AI", "Deep AI"), &on) {
-			c.SetDeepAI(on)
-		}
+	bui.SettingsRow(theme.Tr("深层次 AI", "Deep AI"), func() {
+		bui.SwitchWithOptions(bui.SwitchOptions{
+			ID:       "ai-deep-ui-switch",
+			Label:    theme.Tr("深层次 AI", "Deep AI"),
+			Value:    &on,
+			OnChange: func(v bool) { c.SetDeepAI(v) },
+		})
 	})
 }
 
@@ -206,7 +210,7 @@ func formatDeepNum(v float64) string {
 
 // ---- tones ----
 
-func deepTone(pal theme.Palette, tone string) (fg, surface ui.Color) {
+func deepTone(pal theme.Palette, tone string) (fg, surface style.Color) {
 	switch strings.ToLower(tone) {
 	case "ok", "good", "success", "pass", "up":
 		return pal.Success, pal.SuccessSurface
@@ -220,8 +224,8 @@ func deepTone(pal theme.Palette, tone string) (fg, surface ui.Color) {
 	return pal.TextSecondary, pal.CodeBlockBG
 }
 
-func deepSeries(pal theme.Palette, i int) ui.Color {
-	cs := []ui.Color{pal.Accent, pal.SyntaxType, pal.SyntaxString, pal.Warning, pal.SyntaxKeyword, pal.SyntaxNumber}
+func deepSeries(pal theme.Palette, i int) style.Color {
+	cs := []style.Color{pal.Accent, pal.SyntaxType, pal.SyntaxString, pal.Warning, pal.SyntaxKeyword, pal.SyntaxNumber}
 	return cs[((i%len(cs))+len(cs))%len(cs)]
 }
 
@@ -229,17 +233,16 @@ func deepSeries(pal theme.Palette, i int) ui.Color {
 
 // renderDeepUICodeBlock renders a ```ui fence as native components. It returns
 // false when the block should fall back to an ordinary code card.
-func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBlockView) bool {
+func (c *Controller) renderDeepUICodeBlock(b *markdown.CodeBlockView) bool {
 	if !deepUIFenceLangs[strings.ToLower(strings.TrimSpace(b.Language))] || !c.deepAIEnabled() {
 		return false
 	}
 	pal := theme.Ocean()
-	key := fmt.Sprintf("ai-deep-%d-%d", b.SourceLine(), b.Index)
-	if b.Open {
-		ui.Row(cUI.Key(key + "-pending")).FillWidth().Height(theme.HeightCompact).PaddingX(0).Gap(theme.Space8).
-			AlignItems(ui.Center).Children(func() {
-			bui.SparkleLoader(cUI, theme.IconInline, pal.TextSecondary, pal.Accent)
-			bui.ShimmerText(cUI, theme.Tr("正在生成界面…", "Building view…"), theme.FontMeta, theme.WeightControl, pal.TextSecondary, pal.Text)
+	key := fmt.Sprintf("ai-deep-%d", b.SourceLine())
+	if b.Open() {
+		ui.Row().Key(key+"-pending").Style(style.Width(style.Fill), style.Height(theme.HeightCompact), style.Padding(0, 0, 0, 0), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+			bui.SparkleLoader(theme.IconInline, pal.TextSecondary, pal.Accent)
+			bui.ShimmerText(theme.Tr("正在生成界面…", "Building view…"), theme.FontMeta, theme.WeightControl, pal.TextSecondary, pal.Text)
 		})
 		return true
 	}
@@ -247,125 +250,135 @@ func (c *Controller) renderDeepUICodeBlock(cUI *ui.Context, b *markdown.CodeBloc
 	if !ok {
 		return false
 	}
-	card := ui.Column(cUI.Key(key)).FillWidth().Gap(theme.Space12)
+	card := ui.Column().Key(key).Style(style.Width(style.Fill), style.Gap(theme.Space12))
 	card.Role(ui.RoleGroup)
 	card.Children(func() {
 		if title != "" {
-			ui.Text(cUI, title).FontSize(theme.FontBody).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth()
+			ui.Text(title).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Width(style.Fill))
 		}
 		for i, blk := range blocks {
-			wrap := ui.Column(cUI.Key(fmt.Sprintf("%s-b%d", key, i))).FillWidth()
-			wrap.Transition(probeSafeTransition(bui.CascadeItemTransition(i, false)))
+			wrap := ui.Column().Key(fmt.Sprintf("%s-b%d", key, i)).Style(style.Width(style.Fill), probeSafeTransition(bui.CascadeItemTransition(i, false)))
 			wrap.Children(func() {
-				renderDeepBlock(cUI, pal, fmt.Sprintf("%s-b%d", key, i), blk, 0)
+				c.renderDeepBlock(pal, fmt.Sprintf("%s-b%d", key, i), blk, 0)
 			})
 		}
 		if foot != "" {
-			ui.Text(cUI, foot).FontSize(theme.FontMicro).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+			ui.Text(foot).Style(style.FontSize(theme.FontMicro), style.LineHeight(1.45), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 		}
 	})
 	return true
 }
 
-func renderDeepBlock(cUI *ui.Context, pal theme.Palette, key string, m deepNode, depth int) {
+func (c *Controller) renderDeepBlock(pal theme.Palette, key string, m deepNode, depth int) {
 	if depth > 3 {
 		return
 	}
 	t := deepType(m)
 	title := deepStr(m, "title")
 	sub := deepStr(m, "sub", "subtitle")
-	ui.Column(cUI.Key(key + "-sec")).FillWidth().Gap(theme.Space8).Children(func() {
+	ui.Column().Key(key+"-sec").Style(style.Width(style.Fill), style.Gap(theme.Space8)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if t != "fold" && t != "callout" && (title != "" || sub != "") {
-			ui.Column(cUI).FillWidth().Gap(theme.Space2).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space2)).Children(func() {
 				if title != "" {
-					ui.Text(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).FillWidth()
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(title).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Width(style.Fill))
 				}
 				if sub != "" {
-					ui.Text(cUI, sub).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(sub).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 				}
 			})
 		}
 		switch t {
 		case "kpi", "metric", "metrics", "stats":
-			renderDeepKPI(cUI, pal, key, m)
+			renderDeepKPI(pal, key, m)
 		case "bars", "bar":
-			renderDeepBars(cUI, pal, key, m, false)
+			renderDeepBars(pal, key, m, false)
 		case "progress":
-			renderDeepBars(cUI, pal, key, m, true)
+			renderDeepBars(pal, key, m, true)
 		case "line", "trend":
-			renderDeepLine(cUI, pal, key, m)
+			renderDeepLine(pal, key, m)
 		case "share", "pie", "donut":
-			renderDeepShare(cUI, pal, key, m)
+			renderDeepShare(pal, key, m)
 		case "table":
-			renderDeepTable(cUI, pal, key, m)
+			renderDeepTable(pal, key, m)
 		case "cards", "options":
-			renderDeepCards(cUI, pal, key, m)
+			renderDeepCards(pal, key, m)
 		case "steps", "timeline", "flow":
-			renderDeepSteps(cUI, pal, key, m)
+			renderDeepSteps(pal, key, m)
 		case "checklist", "todo", "checks":
-			renderDeepChecklist(cUI, pal, key, m)
+			renderDeepChecklist(pal, key, m)
 		case "tags", "chips":
-			renderDeepTags(cUI, pal, key, m)
+			renderDeepTags(pal, key, m)
 		case "callout", "note", "alert":
-			renderDeepCallout(cUI, pal, key, m)
+			renderDeepCallout(pal, key, m)
 		case "proscons", "compare":
-			renderDeepProsCons(cUI, pal, key, m)
+			renderDeepProsCons(pal, key, m)
 		case "group", "row", "grid":
-			renderDeepGroup(cUI, pal, key, m, depth)
+			c.renderDeepGroup(pal, key, m, depth)
 		case "fold", "details":
-			renderDeepFold(cUI, pal, key, m, depth)
+			c.renderDeepFold(pal, key, m, depth)
 		case "tabs":
-			renderDeepTabs(cUI, pal, key, m, depth)
+			c.renderDeepTabs(pal, key, m, depth)
 		default:
-			renderDeepText(cUI, pal, key, m)
+			renderDeepText(pal, key, m)
 		}
 	})
 }
 
-func renderDeepText(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepText(pal theme.Palette, key string, m deepNode) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if s := deepStr(m, "text", "md", "body", "content"); s != "" {
-		ui.Text(cUI.Key(key+"-txt"), s).FontSize(theme.FontSmall).LineHeight(1.55).TextColor(pal.Text).FillWidth()
+		// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(s).Key(key+"-txt").Style(style.FontSize(theme.FontSmall), style.LineHeight(1.55), style.TextColor(pal.Text), style.Width(style.Fill))
 	}
 	if pts := deepStrs(m, "items", "pts", "points"); len(pts) > 0 {
-		renderDeepBullets(cUI, pal, key, pts, pal.TextSecondary)
+		renderDeepBullets(pal, key, pts, pal.TextSecondary)
 	}
 }
 
-func renderDeepBullets(cUI *ui.Context, pal theme.Palette, key string, pts []string, dot ui.Color) {
-	ui.Column(cUI.Key(key + "-pts")).FillWidth().Gap(theme.Space4).Children(func() {
+func renderDeepBullets(pal theme.Palette, key string, pts []string, dot style.Color) {
+	ui.Column().Key(key+"-pts").Style(style.Width(style.Fill), style.Gap(theme.Space4)).Children(func() {
 		for i, p := range pts {
-			ui.Row(cUI.Key(fmt.Sprintf("%s-pt%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				ui.Box(cUI).Size(5, 5).Margin(7, 0, 0, 0).Radius(theme.RadiusPill).Background(dot).Shrink(0)
-				ui.Text(cUI, p).FontSize(theme.FontSmall).LineHeight(1.5).TextColor(pal.Text).Grow(1).MinWidth(0)
+			ui.Row().Key(fmt.Sprintf("%s-pt%d", key, i)).Style(style.Width(style.Fill), style.Gap(theme.Space8), style.Align(style.Start)).Children(func() {
+				ui.Box().Style(style.Width(5), style.Height(5), style.Margin(7, 0, 0, 0), style.Radius(theme.RadiusPill), style.Background(dot), style.NoShrink(true))
+				// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(p).Style(style.FontSize(theme.FontSmall), style.LineHeight(1.5), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0))
 			})
 		}
 	})
 }
 
-func renderDeepKPI(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepKPI(pal theme.Palette, key string, m deepNode) {
 	items := deepNodes(deepArr(m, "items"))
-	ui.Row(cUI.Key(key + "-kpi")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
+	ui.Row().Key(key+"-kpi").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space8)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, it := range items {
 			fg, _ := deepTone(pal, deepStr(it, "tone"))
-			tile := ui.Column(cUI.Key(fmt.Sprintf("%s-k%d", key, i))).Basis(116).Grow(1).MinWidth(0).
-				Gap(theme.Space2).Padding(theme.Space8, theme.Space10).Background(pal.CodeBlockBG).Radius(theme.RadiusMD)
+			// TODO(mygo 1.0): .Background(pal.CodeBlockBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			tile := ui.Column().Key(fmt.Sprintf("%s-k%d", key, i)).Style(style.Basis(116), style.Grow(1), style.MinWidth(0), style.Gap(theme.Space2), style.Padding(theme.Space8, theme.Space10), style.Background(pal.CodeBlockBG), style.Radius(theme.RadiusMD))
 			tile.Children(func() {
-				ui.Text(cUI, deepStr(it, "l", "label", "name", "title")).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth().SingleLine().Ellipsis("…")
-				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Baseline).Children(func() {
-					ui.Text(cUI, deepStr(it, "v", "value")).FontSize(theme.FontTitle).FontWeight(theme.WeightTitle).TextColor(pal.Text).MinWidth(0).SingleLine().Ellipsis("…")
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(deepStr(it, "l", "label", "name", "title")).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.Width(style.Fill), style.SingleLine(true), style.Ellipsis("…"))
+				ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space6), style.Align(style.Baseline)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(deepStr(it, "v", "value")).Style(style.FontSize(theme.FontTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 					if tag := deepStr(it, "tag", "delta"); tag != "" {
-						ui.Text(cUI, tag).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(fg).SingleLine().Shrink(0)
+						// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(tag).Style(style.FontSize(theme.FontMicro), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true), style.NoShrink(true))
 					}
 				})
 				if s := deepStr(it, "s", "sub", "note"); s != "" {
-					ui.Text(cUI, s).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(s).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 				}
 			})
 		}
 	})
 }
 
-func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, percent bool) {
+func renderDeepBars(pal theme.Palette, key string, m deepNode, percent bool) {
 	items := deepNodes(deepArr(m, "items"))
 	unit := deepStr(m, "unit")
 	maxV := 0.0
@@ -379,7 +392,8 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 	if maxV <= 0 {
 		maxV = 1
 	}
-	ui.Column(cUI.Key(key + "-bars")).FillWidth().Gap(theme.Space8).Children(func() {
+	ui.Column().Key(key+"-bars").Style(style.Width(style.Fill), style.Gap(theme.Space8)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, it := range items {
 			v, _ := deepNum(it, "v", "value")
 			label := deepStr(it, "l", "label", "name")
@@ -397,13 +411,16 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 				col = deepSeries(pal, i)
 			}
 			frac := float32(math.Min(math.Abs(v)/maxV, 1))
-			row := ui.Column(cUI.Key(fmt.Sprintf("%s-bar%d", key, i))).FillWidth().Gap(theme.Space4)
+			row := ui.Column().Key(fmt.Sprintf("%s-bar%d", key, i)).Style(style.Width(style.Fill), style.Gap(theme.Space4))
 			row.Children(func() {
-				ui.Row(cUI).FillWidth().Gap(theme.Space8).AlignItems(ui.Center).Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					ui.Text(cUI, valText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(valText).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
 				})
-				track := ui.Box(cUI).FillWidth().Height(6).Radius(theme.RadiusPill).Background(pal.Hover)
+				// TODO(mygo 1.0): .Background(pal.Hover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				track := ui.Box().Style(style.Width(style.Fill), style.Height(6), style.Radius(theme.RadiusPill), style.Background(pal.Hover))
 				track.Draw(func(p *ui.Painter, r ui.Rect) {
 					if frac <= 0 {
 						return
@@ -413,18 +430,18 @@ func renderDeepBars(cUI *ui.Context, pal theme.Palette, key string, m deepNode, 
 				})
 			})
 			if s := deepStr(it, "s", "note"); s != "" {
-				bui.Tooltip(cUI, row, s)
+				bui.Tooltip(row, s)
 			}
 		}
 	})
 }
 
-func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepLine(pal theme.Palette, key string, m deepNode) {
 	xs := deepStrs(m, "x", "labels")
 	type series struct {
 		name string
 		vals []float64
-		col  ui.Color
+		col  style.Color
 	}
 	var ss []series
 	for i, sv := range deepNodes(deepArr(m, "series")) {
@@ -460,12 +477,14 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 	pad := (hi - lo) * 0.08
 	lo, hi = lo-pad, hi+pad
 	unit := deepStr(m, "yUnit", "unit")
-	ui.Column(cUI.Key(key + "-line")).FillWidth().Gap(theme.Space6).Children(func() {
-		ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Children(func() {
-			ui.Text(cUI, formatDeepNum(math.Round((hi-pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
-			ui.Text(cUI, formatDeepNum(math.Round((lo+pad)*100)/100)+unit).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+	ui.Column().Key(key+"-line").Style(style.Width(style.Fill), style.Gap(theme.Space6)).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(formatDeepNum(math.Round((hi-pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(formatDeepNum(math.Round((lo+pad)*100)/100)+unit).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 		})
-		chart := ui.Box(cUI.Key(key + "-chart")).FillWidth().Height(132)
+		chart := ui.Box().Key(key+"-chart").Style(style.Width(style.Fill), style.Height(132))
 		chart.Draw(func(p *ui.Painter, r ui.Rect) {
 			if r.W <= 0 || r.H <= 0 {
 				return
@@ -498,42 +517,47 @@ func renderDeepLine(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 				}
 			}
 		})
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if len(xs) > 0 {
 			shown := xs
 			if len(xs) > 5 {
 				shown = []string{xs[0], xs[len(xs)/2], xs[len(xs)-1]}
 			}
-			ui.Row(cUI).FillWidth().Justify(ui.SpaceBetween).Children(func() {
+			ui.Row().Style(style.Width(style.Fill), style.Justify(style.SpaceBetween)).Children(func() {
 				for _, x := range shown {
-					ui.Text(cUI, x).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(x).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 				}
 			})
 		}
 		if len(ss) > 1 || ss[0].name != "" {
-			renderDeepLegend(cUI, pal, key, func(yield func(string, ui.Color)) {
+			renderDeepLegend(pal, key, func(yield func(string, style.Color)) {
 				for _, s := range ss {
 					yield(s.name, s.col)
 				}
 			})
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if note := deepStr(m, "note"); note != "" {
-			ui.Text(cUI, note).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).FillWidth()
+			// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(note).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 		}
 	})
 }
 
-func renderDeepLegend(cUI *ui.Context, pal theme.Palette, key string, each func(yield func(string, ui.Color))) {
-	ui.Row(cUI.Key(key + "-legend")).FillWidth().Wrap().Gap(theme.Space12).Children(func() {
-		each(func(name string, col ui.Color) {
-			ui.Row(cUI).Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
-				ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
-				ui.Text(cUI, name).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine()
+func renderDeepLegend(pal theme.Palette, key string, each func(yield func(string, style.Color))) {
+	ui.Row().Key(key+"-legend").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space12)).Children(func() {
+		each(func(name string, col style.Color) {
+			ui.Row().Style(style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
+				ui.Box().Style(style.Width(8), style.Height(8), style.Radius(theme.RadiusPill), style.Background(col), style.NoShrink(true))
+				// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(name).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
 		})
 	})
 }
 
-func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepShare(pal theme.Palette, key string, m deepNode) {
 	items := deepNodes(deepArr(m, "items"))
 	total := 0.0
 	vals := make([]float64, len(items))
@@ -545,8 +569,8 @@ func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	if total <= 0 {
 		return
 	}
-	ui.Row(cUI.Key(key + "-share")).FillWidth().Wrap().Gap(theme.Space16).AlignItems(ui.Center).Children(func() {
-		ring := ui.Box(cUI.Key(key+"-ring")).Size(104, 104).Shrink(0)
+	ui.Row().Key(key+"-share").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space16), style.Align(style.Center)).Children(func() {
+		ring := ui.Box().Key(key+"-ring").Style(style.Width(104), style.Height(104), style.NoShrink(true))
 		ring.Draw(func(p *ui.Painter, r ui.Rect) {
 			cx, cy := r.X+r.W/2, r.Y+r.H/2
 			const thick float32 = 14
@@ -576,24 +600,28 @@ func renderDeepShare(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				p.StrokePolyline(pts, thick, col)
 			}
 		})
-		ui.Column(cUI).Basis(140).Grow(1).MinWidth(0).Gap(theme.Space6).Children(func() {
+		ui.Column().Style(style.Basis(140), style.Grow(1), style.MinWidth(0), style.Gap(theme.Space6)).Children(func() {
+			// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			for i, it := range items {
 				col := deepSeries(pal, i)
 				if tone := deepStr(it, "tone"); tone != "" {
 					col, _ = deepTone(pal, tone)
 				}
 				pct := vals[i] / total * 100
-				ui.Row(cUI.Key(fmt.Sprintf("%s-sl%d", key, i))).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Box(cUI).Size(8, 8).Radius(theme.RadiusPill).Background(col).Shrink(0)
-					ui.Text(cUI, deepStr(it, "l", "label", "name")).FontSize(theme.FontMeta).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					ui.Text(cUI, fmt.Sprintf("%.0f%%", pct)).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				ui.Row().Key(fmt.Sprintf("%s-sl%d", key, i)).Style(style.Width(style.Fill), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .Background(col) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Box().Style(style.Width(8), style.Height(8), style.Radius(theme.RadiusPill), style.Background(col), style.NoShrink(true))
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(deepStr(it, "l", "label", "name")).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Textf("%.0f%%", pct).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
 				})
 			}
 		})
 	})
 }
 
-func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepTable(pal theme.Palette, key string, m deepNode) {
 	cols := deepStrs(m, "cols", "columns", "head")
 	var rows [][]string
 	for _, r := range deepArr(m, "rows") {
@@ -633,17 +661,16 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 		return
 	}
 	cellRow := func(rk string, cells []string, head bool, last bool) {
-		row := ui.Row(cUI.Key(rk)).FillWidth().Gap(theme.Space8).Padding(theme.Space6, theme.Space10).AlignItems(ui.Start)
+		rowAttrs := []style.Attr{style.Width(style.Fill), style.Gap(theme.Space8), style.Padding(theme.Space6, theme.Space10), style.Align(style.Start)}
 		if head {
-			row.Background(pal.CodeBlockBG)
+			rowAttrs = append(rowAttrs, style.Background(pal.CodeBlockBG))
+		} else {
+			rowAttrs = append(rowAttrs, style.Hover(style.Background(pal.Hover)))
 		}
 		if !last {
-			row.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
+			rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(pal.Hairline))
 		}
-		hovered := !head && row.Hovered()
-		if hovered {
-			row.Background(pal.Hover)
-		}
+		row := ui.Row().Key(rk).Style(rowAttrs...)
 		row.Children(func() {
 			for i := 0; i < n; i++ {
 				s := ""
@@ -656,11 +683,11 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 				} else if i == 0 {
 					weight = theme.WeightControl
 				}
-				ui.Text(cUI, s).FontSize(theme.FontMeta).FontWeight(weight).LineHeight(1.45).TextColor(fg).Basis(0).Grow(1).MinWidth(0)
+				ui.Text(s).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(weight)), style.LineHeight(1.45), style.TextColor(fg), style.Basis(0), style.Grow(1), style.MinWidth(0))
 			}
 		})
 	}
-	ui.Column(cUI.Key(key+"-table")).FillWidth().Border(1, pal.Hairline).Radius(theme.RadiusMD).Clip().Children(func() {
+	ui.Column().Key(key+"-table").Style(style.Width(style.Fill), style.BorderWidth(1), style.BorderColor(pal.Hairline), style.Radius(theme.RadiusMD), style.Overflow(style.Clip)).Children(func() {
 		if len(cols) > 0 {
 			cellRow(key+"-th", cols, true, len(rows) == 0)
 		}
@@ -670,13 +697,14 @@ func renderDeepTable(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	})
 }
 
-func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepCards(pal theme.Palette, key string, m deepNode) {
 	items := deepNodes(deepArr(m, "items", "cards"))
 	glassShell := theme.GlassShellEnabled()
-	row := ui.Row(cUI.Key(key + "-cards")).FillWidth().Wrap().Gap(theme.Space8)
+	gap := theme.Space8
 	if glassShell {
-		row.Gap(theme.GlassGroupGap)
+		gap = theme.GlassGroupGap
 	}
+	row := ui.Row().Key(key+"-cards").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(gap))
 	row.Children(func() {
 		for i, it := range items {
 			fg, surface := deepTone(pal, deepStr(it, "tone"))
@@ -685,46 +713,48 @@ func renderDeepCards(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 			if pick {
 				bd = pal.Accent
 			}
-			card := ui.Column(cUI.Key(fmt.Sprintf("%s-c%d", key, i))).Basis(200).Grow(1).MinWidth(0).
-				Gap(theme.Space6).Padding(theme.Space10, theme.Space12)
+			cardAttrs := []style.Attr{style.Basis(200), style.Grow(1), style.MinWidth(0), style.Gap(theme.Space6), style.Padding(theme.Space10, theme.Space12)}
+			if !glassShell {
+				cardAttrs = append(cardAttrs, style.BorderWidth(1), style.BorderColor(bd), style.Radius(theme.RadiusMD), style.Hover(style.Background(pal.Hover)))
+			}
+			card := ui.Column().Key(fmt.Sprintf("%s-c%d", key, i)).Style(cardAttrs...)
 			if glassShell {
 				bui.GroupCardSurface(card)
 				if pick {
-					card.Border(1, bd)
-				}
-			} else {
-				card.Border(1, bd).Radius(theme.RadiusMD)
-				if card.Hovered() {
-					card.Background(pal.Hover)
+					card.Style(style.BorderWidth(1), style.BorderColor(bd))
 				}
 			}
 			card.Children(func() {
-				ui.Row(cUI).FillWidth().Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-					ui.Text(cUI, deepStr(it, "name", "l", "label", "title")).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(pal.Text).Grow(1).MinWidth(0)
+				ui.Row().Style(style.Width(style.Fill), style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
+					// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(deepStr(it, "name", "l", "label", "title")).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0))
 					badge := deepStr(it, "badge", "tag")
 					if badge == "" && pick {
 						badge = theme.Tr("推荐", "Pick")
 						fg, surface = pal.Accent, pal.Accent.Alpha(0.1)
 					}
 					if badge != "" {
-						ui.Text(cUI, badge).FontSize(theme.FontMicro).FontWeight(theme.WeightControl).TextColor(fg).
-							Background(surface).Radius(theme.RadiusPill).Padding(theme.Space2, theme.Space6).SingleLine().Shrink(0)
+						// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(badge).Style(style.FontSize(theme.FontMicro), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.Background(surface), style.Radius(theme.RadiusPill), style.Padding(theme.Space2, theme.Space6), style.SingleLine(true), style.NoShrink(true))
 					}
 				})
 				if d := deepStr(it, "desc", "s", "text"); d != "" {
-					ui.Text(cUI, d).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+					// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+					ui.Text(d).Style(style.FontSize(theme.FontSmall), style.LineHeight(1.45), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 				}
 				if pts := deepStrs(it, "pts", "points", "items"); len(pts) > 0 {
-					renderDeepBullets(cUI, pal, fmt.Sprintf("%s-c%d", key, i), pts, fg)
+					renderDeepBullets(pal, fmt.Sprintf("%s-c%d", key, i), pts, fg)
 				}
 			})
 		}
 	})
 }
 
-func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepSteps(pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "steps")
-	ui.Column(cUI.Key(key + "-steps")).FillWidth().Children(func() {
+	ui.Column().Key(key + "-steps").Style(style.Width(style.Fill)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for i, raw := range items {
 			var label, sub, state string
 			switch v := raw.(type) {
@@ -740,38 +770,41 @@ func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 			}
 			last := i == len(items)-1
 			const dot float32 = 16
-			row := ui.Row(cUI.Key(fmt.Sprintf("%s-s%d", key, i))).FillWidth().Gap(theme.Space10).AlignItems(ui.Start)
+			rowAttrs := []style.Attr{style.Width(style.Fill), style.Gap(theme.Space10), style.Align(style.Start)}
 			if !last {
-				row.Padding(0, 0, theme.Space10, 0)
+				rowAttrs = append(rowAttrs, style.Padding(0, 0, theme.Space10, 0))
+			}
+			row := ui.Row().Key(fmt.Sprintf("%s-s%d", key, i)).Style(rowAttrs...)
+			if !last {
 				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 					x := r.X + dot/2
 					p.Line(x, r.Y+dot+3, x, r.Y+r.H-1, 1, pal.Hairline)
 				})
 			}
 			row.Children(func() {
-				ind := ui.Box(cUI).Size(dot, dot).Radius(theme.RadiusPill).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+				indAttrs := []style.Attr{style.Width(dot), style.Height(dot), style.Radius(theme.RadiusPill), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)}
 				switch state {
 				case "done", "ok", "complete", "completed":
-					ind.Background(pal.Accent).Children(func() {
-						icons.Draw(cUI, icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
+					ui.Box().Style(append(indAttrs, style.Background(pal.Accent))...).Children(func() {
+						icons.Draw(icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
 					})
 				case "doing", "active", "current", "now", "running":
-					ind.Border(2, pal.Accent).Children(func() {
-						ui.Box(cUI).Size(6, 6).Radius(theme.RadiusPill).Background(pal.Accent)
+					ui.Box().Style(append(indAttrs, style.BorderWidth(2), style.BorderColor(pal.Accent))...).Children(func() {
+						ui.Box().Style(style.Width(6), style.Height(6), style.Radius(theme.RadiusPill), style.Background(pal.Accent))
 					})
 				case "fail", "bad", "blocked", "error":
-					ind.Background(pal.DangerSurface).Border(1, pal.Danger)
+					ui.Box().Style(append(indAttrs, style.Background(pal.DangerSurface), style.BorderWidth(1), style.BorderColor(pal.Danger))...)
 				default:
-					ind.Border(1, pal.BtnBorder)
+					ui.Box().Style(append(indAttrs, style.BorderWidth(1), style.BorderColor(pal.BtnBorder))...)
 				}
-				ui.Column(cUI).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+				ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space2)).Children(func() {
 					fg := pal.Text
 					if state == "" || state == "todo" || state == "pending" {
 						fg = pal.TextSecondary
 					}
-					ui.Text(cUI, label).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).LineHeight(1.4).TextColor(fg).FillWidth()
+					ui.Text(label).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.LineHeight(1.4), style.TextColor(fg), style.Width(style.Fill))
 					if sub != "" {
-						ui.Text(cUI, sub).FontSize(theme.FontMeta).LineHeight(1.45).TextColor(pal.TextSecondary).FillWidth()
+						ui.Text(sub).Style(style.FontSize(theme.FontMeta), style.LineHeight(1.45), style.TextColor(pal.TextSecondary), style.Width(style.Fill))
 					}
 				})
 			})
@@ -779,9 +812,9 @@ func renderDeepSteps(cUI *ui.Context, pal theme.Palette, key string, m deepNode)
 	})
 }
 
-func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepChecklist(pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "checks", "checklist")
-	ui.Column(cUI.Key(key + "-checks")).FillWidth().Gap(theme.Space6).Children(func() {
+	ui.Column().Key(key+"-checks").Style(style.Width(style.Fill), style.Gap(theme.Space6)).Children(func() {
 		for i, raw := range items {
 			label, ok := "", false
 			switch v := raw.(type) {
@@ -791,28 +824,30 @@ func renderDeepChecklist(cUI *ui.Context, pal theme.Palette, key string, m deepN
 				label = deepStr(v, "l", "label", "name", "text", "title")
 				ok = deepBool(v, "ok", "done", "checked", "state")
 			}
-			ui.Row(cUI.Key(fmt.Sprintf("%s-ck%d", key, i))).FillWidth().Gap(theme.Space8).AlignItems(ui.Start).Children(func() {
-				box := ui.Box(cUI).Size(16, 16).Margin(1, 0, 0, 0).Radius(theme.RadiusXS).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+			ui.Row().Key(fmt.Sprintf("%s-ck%d", key, i)).Style(style.Width(style.Fill), style.Gap(theme.Space8), style.Align(style.Start)).Children(func() {
+				boxAttrs := []style.Attr{style.Width(16), style.Height(16), style.Margin(1, 0, 0, 0), style.Radius(theme.RadiusXS), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)}
 				if ok {
-					box.Background(pal.Success).Children(func() {
-						icons.Draw(cUI, icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
+					ui.Box().Style(append(boxAttrs, style.Background(pal.Success))...).Children(func() {
+						icons.Draw(icons.Check, theme.IconMicro, pal.DuoIconColors(pal.AccentText))
 					})
 				} else {
-					box.Border(1, pal.BtnBorder)
+					ui.Box().Style(append(boxAttrs, style.BorderWidth(1), style.BorderColor(pal.BtnBorder))...)
 				}
 				fg := pal.Text
 				if ok {
 					fg = pal.TextSecondary
 				}
-				ui.Text(cUI, label).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(fg).Grow(1).MinWidth(0)
+				// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(label).Style(style.FontSize(theme.FontSmall), style.LineHeight(1.45), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
 			})
 		}
 	})
 }
 
-func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepTags(pal theme.Palette, key string, m deepNode) {
 	items := deepArr(m, "items", "tags")
-	ui.Row(cUI.Key(key + "-tags")).FillWidth().Wrap().Gap(theme.Space6).Children(func() {
+	ui.Row().Key(key+"-tags").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space6)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for _, raw := range items {
 			label, tone := "", ""
 			switch v := raw.(type) {
@@ -826,41 +861,46 @@ func renderDeepTags(cUI *ui.Context, pal theme.Palette, key string, m deepNode) 
 			if tone == "" {
 				fg = pal.Text
 			}
-			ui.Text(cUI, label).FontSize(theme.FontMeta).TextColor(fg).Background(surface).
-				Radius(theme.RadiusPill).Padding(theme.Space2, theme.Space8).SingleLine()
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(label).Style(style.FontSize(theme.FontMeta), style.TextColor(fg), style.Background(surface), style.Radius(theme.RadiusPill), style.Padding(theme.Space2, theme.Space8), style.SingleLine(true))
 		}
 	})
 }
 
-func renderDeepCallout(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepCallout(pal theme.Palette, key string, m deepNode) {
 	tone := deepStr(m, "tone")
 	if tone == "" {
 		tone = "info"
 	}
 	fg, surface := deepTone(pal, tone)
-	box := ui.Column(cUI).FillWidth().Gap(theme.Space2).Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space16).
-		Background(surface).Radius(theme.RadiusMD).Clip()
+	// TODO(mygo 1.0): .Background(surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	box := ui.Column().Style(style.Width(style.Fill), style.Gap(theme.Space2), style.Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space16), style.Background(surface), style.Radius(theme.RadiusMD), style.Overflow(style.Clip))
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		p.Fill(ui.Rect{X: r.X, Y: r.Y, W: 3, H: r.H}, fg, 0)
 	})
 	box.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if t := deepStr(m, "title"); t != "" {
-			ui.Text(cUI, t).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(fg).FillWidth()
+			// TODO(mygo 1.0): .TextColor(fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(t).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(fg), style.Width(style.Fill))
 		}
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if s := deepStr(m, "text", "body", "md", "sub"); s != "" {
-			ui.Text(cUI, s).FontSize(theme.FontSmall).LineHeight(1.5).TextColor(pal.Text).FillWidth()
+			// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Text(s).Style(style.FontSize(theme.FontSmall), style.LineHeight(1.5), style.TextColor(pal.Text), style.Width(style.Fill))
 		}
 		if pts := deepStrs(m, "items", "pts", "points"); len(pts) > 0 {
-			renderDeepBullets(cUI, pal, key+"-callout", pts, fg)
+			renderDeepBullets(pal, key+"-callout", pts, fg)
 		}
 	})
 }
 
-func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNode) {
+func renderDeepProsCons(pal theme.Palette, key string, m deepNode) {
 	type side struct {
 		name string
 		pts  []string
-		fg   ui.Color
+		fg   style.Color
 		mark string
 	}
 	sides := []side{
@@ -884,7 +924,7 @@ func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNo
 		}
 		if len(sides[0].pts) == 0 && len(sides[1].pts) == 0 {
 			if pts := deepStrs(m, "items", "pts", "points"); len(pts) > 0 {
-				renderDeepBullets(cUI, pal, key, pts, pal.TextSecondary)
+				renderDeepBullets(pal, key, pts, pal.TextSecondary)
 				return
 			}
 		}
@@ -895,18 +935,22 @@ func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNo
 	if sides[1].name == "" {
 		sides[1].name = theme.Tr("顾虑", "Cons")
 	}
-	ui.Row(cUI.Key(key + "-pc")).FillWidth().Wrap().Gap(theme.Space8).Children(func() {
+	ui.Row().Key(key+"-pc").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space8)).Children(func() {
+		// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		for si, s := range sides {
 			if len(s.pts) == 0 {
 				continue
 			}
-			ui.Column(cUI.Key(fmt.Sprintf("%s-pc%d", key, si))).Basis(200).Grow(1).MinWidth(0).Gap(theme.Space6).
-				Padding(theme.Space10, theme.Space12).Background(pal.CodeBlockBG).Radius(theme.RadiusMD).Children(func() {
-				ui.Text(cUI, s.name).FontSize(theme.FontMeta).FontWeight(theme.WeightTitle).TextColor(s.fg).FillWidth()
+			// TODO(mygo 1.0): .Background(pal.CodeBlockBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			ui.Column().Key(fmt.Sprintf("%s-pc%d", key, si)).Style(style.Basis(200), style.Grow(1), style.MinWidth(0), style.Gap(theme.Space6), style.Padding(theme.Space10, theme.Space12), style.Background(pal.CodeBlockBG), style.Radius(theme.RadiusMD)).Children(func() {
+				// TODO(mygo 1.0): .TextColor(s.fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Text(s.name).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(s.fg), style.Width(style.Fill))
 				for pi, pt := range s.pts {
-					ui.Row(cUI.Key(fmt.Sprintf("%s-pc%d-%d", key, si, pi))).FillWidth().Gap(theme.Space6).AlignItems(ui.Start).Children(func() {
-						ui.Text(cUI, s.mark).FontSize(theme.FontSmall).FontWeight(theme.WeightTitle).TextColor(s.fg).Shrink(0)
-						ui.Text(cUI, pt).FontSize(theme.FontSmall).LineHeight(1.45).TextColor(pal.Text).Grow(1).MinWidth(0)
+					ui.Row().Key(fmt.Sprintf("%s-pc%d-%d", key, si, pi)).Style(style.Width(style.Fill), style.Gap(theme.Space6), style.Align(style.Start)).Children(func() {
+						// TODO(mygo 1.0): .TextColor(s.fg) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(s.mark).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(s.fg), style.NoShrink(true))
+						// TODO(mygo 1.0): .TextColor(pal.Text) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+						ui.Text(pt).Style(style.FontSize(theme.FontSmall), style.LineHeight(1.45), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0))
 					})
 				}
 			})
@@ -914,118 +958,136 @@ func renderDeepProsCons(cUI *ui.Context, pal theme.Palette, key string, m deepNo
 	})
 }
 
-func renderDeepGroup(cUI *ui.Context, pal theme.Palette, key string, m deepNode, depth int) {
+func (c *Controller) renderDeepGroup(pal theme.Palette, key string, m deepNode, depth int) {
 	kids := deepNodes(deepArr(m, "blocks", "items"))
 	basis := float32(220)
-	if c, ok := deepNum(m, "cols"); ok && c >= 3 {
+	if cols, ok := deepNum(m, "cols"); ok && cols >= 3 {
 		basis = 150
 	}
-	ui.Row(cUI.Key(key + "-grp")).FillWidth().Wrap().Gap(theme.Space12).AlignItems(ui.Start).Children(func() {
+	ui.Row().Key(key+"-grp").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space12), style.Align(style.Start)).Children(func() {
 		for i, k := range kids {
-			ui.Column(cUI.Key(fmt.Sprintf("%s-g%d", key, i))).Basis(basis).Grow(1).MinWidth(0).Children(func() {
-				renderDeepBlock(cUI, pal, fmt.Sprintf("%s-g%d", key, i), k, depth+1)
+			ui.Column().Key(fmt.Sprintf("%s-g%d", key, i)).Style(style.Basis(basis), style.Grow(1), style.MinWidth(0)).Children(func() {
+				c.renderDeepBlock(pal, fmt.Sprintf("%s-g%d", key, i), k, depth+1)
 			})
 		}
 	})
 }
 
-func renderDeepFold(cUI *ui.Context, pal theme.Palette, key string, m deepNode, depth int) {
+func (c *Controller) renderDeepFold(pal theme.Palette, key string, m deepNode, depth int) {
 	kids := deepNodes(deepArr(m, "blocks", "items"))
 	title := deepStr(m, "title", "l", "label")
 	if title == "" {
 		title = theme.Tr("展开详情", "Details")
 	}
-	wrap := ui.Column(cUI.Key(key + "-fold")).FillWidth().Gap(theme.Space8)
-	open := ui.Local(wrap, deepFoldKey{}, func() bool { return deepBool(m, "open") })
-	if open == nil {
-		return
+	wrap := ui.Column().Key(key+"-fold").Style(style.Width(style.Fill), style.Gap(theme.Space8))
+	foldKey := key + "-fold"
+	c.mu.Lock()
+	if c.deepFolds == nil {
+		c.deepFolds = make(map[string]bool)
 	}
+	open, exists := c.deepFolds[foldKey]
+	if !exists {
+		open = deepBool(m, "open")
+		c.deepFolds[foldKey] = open
+	}
+	c.mu.Unlock()
 	wrap.Children(func() {
-		head := ui.ButtonBase(cUI.Key(key + "-fold-head")).FillWidth().Height(theme.HeightCompact).PaddingX(theme.Space6).
-			Gap(theme.Space6).AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(title)
-		head.Expanded(*open)
-		hovered := head.Hovered()
-		bg := ui.Transparent
-		if hovered {
-			bg = pal.Hover
-		}
-		bui.AnimateSurfaceColors(head, bg, ui.Transparent, true)
+		head := ui.ButtonBase().Key(key+"-fold-head").Style(
+			style.Width(style.Fill), style.Height(theme.HeightCompact), style.Padding(0, theme.Space6, 0, theme.Space6),
+			style.Gap(theme.Space6), style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(pal.Hover)),
+		).Label(title)
+		head.Expanded(open)
+		bui.AnimateSurfaceColors(head, style.Transparent, style.Transparent, true)
 		head.Children(func() {
 			chev := icons.ChevronRight
-			if *open {
+			if open {
 				chev = icons.ChevronDown
 			}
-			icons.DrawAnimated(cUI, chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), hovered)
-			ui.Text(cUI, title).FontSize(theme.FontSmall).FontWeight(theme.WeightControl).TextColor(pal.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			icons.DrawAnimated(chev, theme.IconInline, pal.DuoIconColors(pal.TextSecondary), false)
+			ui.Text(title).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			if s := deepStr(m, "sub"); s != "" {
-				ui.Text(cUI, s).FontSize(theme.FontMicro).TextColor(pal.TextSecondary).SingleLine().Shrink(0)
+				ui.Text(s).Style(style.FontSize(theme.FontMicro), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.NoShrink(true))
 			}
 		})
-		if head.Clicked() {
-			*open = !*open
-		}
-		if *open {
-			ui.Column(cUI.Key(key+"-fold-body")).FillWidth().Gap(theme.Space12).Padding(0, 0, 0, theme.Space20).Children(func() {
+		head.OnClick(func() {
+			c.mu.Lock()
+			c.deepFolds[foldKey] = !open
+			c.mu.Unlock()
+			c.requestRedraw()
+		})
+		if open {
+			ui.Column().Key(key+"-fold-body").Style(style.Width(style.Fill), style.Gap(theme.Space12), style.Padding(0, 0, 0, theme.Space20)).Children(func() {
 				for i, k := range kids {
-					renderDeepBlock(cUI, pal, fmt.Sprintf("%s-f%d", key, i), k, depth+1)
+					c.renderDeepBlock(pal, fmt.Sprintf("%s-f%d", key, i), k, depth+1)
 				}
 			})
 		}
 	})
 }
 
-func renderDeepTabs(cUI *ui.Context, pal theme.Palette, key string, m deepNode, depth int) {
+func (c *Controller) renderDeepTabs(pal theme.Palette, key string, m deepNode, depth int) {
 	tabs := deepNodes(deepArr(m, "items", "tabs"))
 	if len(tabs) == 0 {
 		return
 	}
-	wrap := ui.Column(cUI.Key(key + "-tabs")).FillWidth().Gap(theme.Space10)
-	sel := ui.Local(wrap, deepTabsKey{}, func() int { return 0 })
-	if sel == nil {
-		return
+	wrap := ui.Column().Key(key+"-tabs").Style(style.Width(style.Fill), style.Gap(theme.Space10))
+	tabKey := key + "-tabs"
+	c.mu.Lock()
+	if c.deepTabs == nil {
+		c.deepTabs = make(map[string]int)
 	}
-	if *sel < 0 || *sel >= len(tabs) {
-		*sel = 0
+	sel := c.deepTabs[tabKey]
+	if sel < 0 || sel >= len(tabs) {
+		sel = 0
+		c.deepTabs[tabKey] = 0
 	}
+	c.mu.Unlock()
 	wrap.Children(func() {
-		ui.Row(cUI.Key(key + "-tabbar")).FillWidth().Wrap().Gap(theme.Space4).Padding(theme.Space2).
-			Background(pal.CodeBlockBG).Radius(theme.RadiusMD).Children(func() {
+		ui.Row().Key(key+"-tabbar").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(theme.Space4), style.Padding(theme.Space2), style.Background(pal.CodeBlockBG), style.Radius(theme.RadiusMD)).Children(func() {
 			for i, tb := range tabs {
 				label := deepStr(tb, "label", "l", "name", "title")
 				if label == "" {
 					label = strconv.Itoa(i + 1)
 				}
-				active := i == *sel
-				btn := ui.ButtonBase(cUI.Key(fmt.Sprintf("%s-tab%d", key, i))).Height(theme.HeightMicro).PaddingX(theme.Space10).
-					AlignItems(ui.Center).Radius(theme.RadiusSM).Cursor(ui.CursorPointer).Label(label)
-				btn.AccessSelected(active)
-				bg := ui.Transparent
+				active := i == sel
+				btnAttrs := []style.Attr{
+					style.Height(theme.HeightMicro), style.Padding(0, theme.Space10, 0, theme.Space10),
+					style.Align(style.Center), style.Radius(theme.RadiusSM), style.Cursor(style.CursorPointer),
+				}
+				bg := style.Transparent
 				if active {
 					bg = pal.Paper
-				} else if btn.Hovered() {
-					bg = pal.Hover
+				} else {
+					btnAttrs = append(btnAttrs, style.Hover(style.Background(pal.Hover)))
 				}
-				bui.AnimateSurfaceColors(btn, bg, ui.Transparent, true)
+				btn := ui.ButtonBase().Key(fmt.Sprintf("%s-tab%d", key, i)).Style(btnAttrs...).Label(label)
+				btn.AccessSelected(active)
+				bui.AnimateSurfaceColors(btn, bg, style.Transparent, true)
 				fg := pal.TextSecondary
 				if active {
 					fg = pal.Text
 				}
 				btn.Children(func() {
-					ui.Text(cUI, label).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+					ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(fg), style.SingleLine(true))
 				})
-				if btn.Clicked() {
-					*sel = i
-				}
+				idx := i
+				btn.OnClick(func() {
+					c.mu.Lock()
+					c.deepTabs[tabKey] = idx
+					c.mu.Unlock()
+					c.requestRedraw()
+				})
 			}
 		})
-		cur := tabs[*sel]
+		cur := tabs[sel]
 		kids := deepNodes(deepArr(cur, "blocks"))
-		ui.Column(cUI.Key(fmt.Sprintf("%s-tabbody%d", key, *sel))).FillWidth().Gap(theme.Space12).Children(func() {
+		ui.Column().Key(fmt.Sprintf("%s-tabbody%d", key, sel)).Style(style.Width(style.Fill), style.Gap(theme.Space12)).Children(func() {
 			if len(kids) == 0 {
-				renderDeepText(cUI, pal, fmt.Sprintf("%s-tt%d", key, *sel), cur)
+				renderDeepText(pal, fmt.Sprintf("%s-tt%d", key, sel), cur)
 			}
 			for i, k := range kids {
-				renderDeepBlock(cUI, pal, fmt.Sprintf("%s-t%d-%d", key, *sel, i), k, depth+1)
+				c.renderDeepBlock(pal, fmt.Sprintf("%s-t%d-%d", key, sel, i), k, depth+1)
 			}
 		})
 	})

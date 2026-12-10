@@ -19,12 +19,12 @@ import (
 )
 
 const (
-	remoteImageTimeout        = 12 * time.Second
-	remoteImageFallbackDelay  = 1500 * time.Millisecond
-	remoteImageRawCacheCount  = 32
-	remoteImageRawCacheBytes  = 32 << 20
-	remoteImageUserAgent      = "Block/1.0"
-	remoteImageAcceptHeader   = "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+	remoteImageTimeout       = 12 * time.Second
+	remoteImageFallbackDelay = 1500 * time.Millisecond
+	remoteImageRawCacheCount = 32
+	remoteImageRawCacheBytes = 32 << 20
+	remoteImageUserAgent     = "Block/1.0"
+	remoteImageAcceptHeader  = "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
 )
 
 var errRemoteImageBlocked = errors.New("remote image unavailable")

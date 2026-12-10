@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -34,7 +33,7 @@ type PluginNavEntry struct {
 	StatusDot     bool
 	Starting      bool
 	HasError      bool
-	DrawIcon      func(c *ui.Context, size float32, colors theme.IconColors, active bool)
+	DrawIcon      func(size float32, colors theme.IconColors, active bool)
 }
 
 // PluginCommandShortcut describes one enabled plugin command whose shortcut
@@ -56,13 +55,13 @@ type PluginSettingsHost interface {
 	InstalledCount() int
 	TabTitle(tab string) string
 	TabIsBeta(tab string) bool
-	RenderTitlebarLeading(c *ui.Context, tab string, onSelectTab func(nextTab string)) bool
-	RenderTitlebarTrailing(c *ui.Context, tab string, onSelectTab func(nextTab string))
-	RenderTitlebarOverlays(c *ui.Context, tab string, onSelectTab func(nextTab string))
+	RenderTitlebarLeading(tab string, onSelectTab func(nextTab string)) bool
+	RenderTitlebarTrailing(tab string, onSelectTab func(nextTab string))
+	RenderTitlebarOverlays(tab string, onSelectTab func(nextTab string))
 	CloseTitlebarOverlays() bool
 	IsStoreLightboxOpen() bool
-	RenderHeaderExtras(c *ui.Context, tab string, onSelectTab func(nextTab string))
-	RenderTabBody(c *ui.Context, tab string, onSelectTab func(nextTab string))
-	RenderSettingsSections(c *ui.Context, tab string, onSelectTab func(nextTab string))
+	RenderHeaderExtras(tab string, onSelectTab func(nextTab string))
+	RenderTabBody(tab string, onSelectTab func(nextTab string))
+	RenderSettingsSections(tab string, onSelectTab func(nextTab string))
 	CommandShortcuts(pluginID string) []PluginCommandShortcut
 }

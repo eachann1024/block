@@ -20,6 +20,7 @@ import (
 	bui "block/internal/ui"
 	"block/internal/updater"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -206,6 +207,7 @@ func (s *setup) invalidate() {
 	win := s.win
 	s.mu.Unlock()
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -429,68 +431,74 @@ func existingAncestor(dir string) string {
 	return ""
 }
 
-func (s *setup) render(c *ui.Context) {
+func (s *setup) render() {
+	bui.RenderRoot(ui.Current(), func(*ui.Context) {
+		s.renderFrame()
+	})
+}
+
+func (s *setup) renderFrame() {
+	c := ui.Current()
 	pal := theme.Ocean()
 	snap := s.snapshot()
 	busy := snap.stage == stageInstalling
 	glassShell := theme.GlassShellEnabled()
 	cardBG := pal.Paper
 
-	root := ui.Column(c).Fill()
+	root := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill))
 	if glassShell {
-		if theme.WindowGlassActive(c, true) {
-			c.Root().Background(ui.Transparent)
+		if theme.WindowGlassActive(true) {
+			c.Root().Style(style.Background(style.Transparent))
 		}
-		bui.FloatingSurface(root, bui.FloatingModal).Padding(theme.GlassShellPad).Gap(theme.GlassShellPad).Clip()
+		bui.FloatingSurface(root, bui.FloatingModal).Style(style.Padding(theme.GlassShellPad), style.Gap(theme.GlassShellPad), style.Overflow(style.Clip))
 		cardBG = pal.Glass(false).SettingsCardBG
 	} else {
-		root.Background(pal.Paper)
+		root.Style(style.Background(pal.Paper))
 	}
 	root.Children(func() {
-		ui.Row(c).FillWidth().Height(titlebarH).Shrink(0).AlignItems(ui.Center).PaddingX(theme.Space6).Gap(theme.Space2).Children(func() {
-			ui.Box(c).Fill().DragWindow()
-			minBtn := bui.IconButton(c, icons.Minus, bui.IconButtonOptions{
+		ui.Row().Style(style.Width(style.Fill), style.Height(titlebarH), style.NoShrink(true), style.Align(style.Center), style.Padding(0, theme.Space6, 0, theme.Space6), style.Gap(theme.Space2)).Children(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).DragWindow()
+			minBtn := bui.IconButton(icons.Minus, bui.IconButtonOptions{
 				ID: "setup-minimize", Label: s.tr.minimize, Variant: bui.IconPlain,
 			})
 			if glassShell {
-				bui.GlassControlSurface(minBtn, minBtn.Hovered(), minBtn.Pressed(), false)
+				bui.GlassControlSurface(minBtn, false, false, false)
 			}
-			if minBtn.Clicked() {
+			minBtn.OnClick(func() {
 				s.minimizeWindow()
-			}
-			closeBtn := bui.IconButton(c, icons.Close, bui.IconButtonOptions{
+			})
+			closeBtn := bui.IconButton(icons.Close, bui.IconButtonOptions{
 				ID: "setup-close", Label: s.tr.close, Variant: bui.IconPlain, Disabled: busy,
 			})
 			if glassShell {
-				bui.GlassControlSurface(closeBtn, !busy && closeBtn.Hovered(), !busy && closeBtn.Pressed(), false)
+				bui.GlassControlSurface(closeBtn, false, false, false)
 			}
-			if closeBtn.Clicked() {
-				s.closeWindow()
-			}
+			closeBtn.OnClick(func() {
+				if !busy {
+					s.closeWindow()
+				}
+			})
 		})
 
-		main := ui.Column(c).Fill().AlignItems(ui.Center).Justify(ui.Center).DragWindow()
+		main := ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).DragWindow()
 		if glassShell {
-			bui.GroupCardSurface(main).MinHeight(0)
+			bui.GroupCardSurface(main).Style(style.MinHeight(0))
 		}
 		main.Children(func() {
-			s.renderIcon(c, snap.stage == stageDone, cardBG)
-			ui.Box(c).Size(1, theme.Space12).Shrink(0)
-			ui.Text(c, "Block").FontSize(theme.FontHeading).FixedLineHeight(theme.LineHeading).
-				FontWeight(theme.WeightTitle).TextColor(pal.Text).SingleLine()
-			ui.Box(c).Size(1, theme.Space2).Shrink(0)
-			ui.Text(c, updater.CurrentVersion()).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				TextColor(pal.TextSecondary).SingleLine()
+			s.renderIcon(snap.stage == stageDone, cardBG)
+			ui.Box().Style(style.Width(1), style.Height(theme.Space12), style.NoShrink(true))
+			ui.Text("Block").Style(style.FontSize(theme.FontHeading), style.FixedLineHeight(theme.LineHeading), style.FontWeight(style.Weight(
+				theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true))
+			ui.Box().Style(style.Width(1), style.Height(theme.Space2), style.NoShrink(true))
+			ui.Text(updater.CurrentVersion()).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 
-			ui.Column(c).FillWidth().Height(actionAreaH).Shrink(0).AlignItems(ui.Center).Justify(ui.End).
-				PaddingX(theme.Space24).Children(func() {
-				s.renderAction(c, snap)
+			ui.Column().Style(style.Width(style.Fill), style.Height(actionAreaH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.End), style.Padding(0, theme.Space24, 0, theme.Space24)).Children(func() {
+				s.renderAction(snap)
 			})
 		})
 
 		showLocation := !snap.update && (snap.stage == stageReady || snap.stage == stageError)
-		footer := ui.Row(c).FillWidth().Height(footerH).Shrink(0).AlignItems(ui.Center).
-			Justify(ui.SpaceBetween).Gap(theme.Space12).PaddingX(theme.Space16)
+		footer := ui.Row().Style(style.Width(style.Fill), style.Height(footerH), style.NoShrink(true), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space12), style.Padding(0, theme.Space16, 0, theme.Space16))
 		if glassShell && showLocation {
 			bui.GroupCardSurface(footer)
 		}
@@ -498,9 +506,8 @@ func (s *setup) render(c *ui.Context) {
 			if !showLocation {
 				return
 			}
-			ui.Text(c, snap.dir).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-				TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").TruncateMiddle().Grow(1).Shrink(1).MinWidth(0)
-			change := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+			ui.Text(snap.dir).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+			change := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 				ID:          "setup-change-dir",
 				Label:       s.tr.changeLocation,
 				Style:       bui.ButtonGhost,
@@ -509,21 +516,22 @@ func (s *setup) render(c *ui.Context) {
 				CompactText: true,
 			})
 			if glassShell {
-				bui.GlassControlSurface(change, change.Hovered(), change.Pressed(), false)
+				bui.GlassControlSurface(change, false, false, false)
 			}
-			if change.Clicked() {
+			change.OnClick(func() {
 				s.chooseDir()
-			}
+			})
 		})
 	})
 }
 
-func (s *setup) renderIcon(c *ui.Context, done bool, ringBG ui.Color) {
+func (s *setup) renderIcon(done bool, ringBG style.Color) {
 	pal := theme.Ocean()
-	box := ui.Box(c.Key("setup-icon")).Size(iconSize, iconSize).Shrink(0)
+	box := ui.Box().Key("setup-icon").Style(style.Width(iconSize), style.Height(iconSize), style.NoShrink(true))
 	box.Children(func() {
 		if s.icon != nil {
-			ui.Image(c, s.icon).Size(iconSize, iconSize)
+			ic := s.icon
+			ui.Image(func() ui.ImageSource { return ic }).Style(style.Width(iconSize), style.Height(iconSize))
 		}
 	})
 	if !done {
@@ -540,20 +548,20 @@ func (s *setup) renderIcon(c *ui.Context, done bool, ringBG ui.Color) {
 	})
 }
 
-func (s *setup) renderAction(c *ui.Context, snap snapshot) {
+func (s *setup) renderAction(snap snapshot) {
 	pal := theme.Ocean()
 	switch snap.stage {
 	case stageReady:
-		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+		btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 			ID: "setup-install", Label: s.tr.install, Style: bui.ButtonPrimary,
 			MinWidth: 120, Height: theme.HeightControl,
 		})
-		if btn.Clicked() {
+		btn.OnClick(func() {
 			s.startInstall()
-		}
+		})
 	case stageInstalling:
 		started := snap.started
-		ui.Box(c.Key("setup-progress")).Size(progressW, progressH).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		ui.Box().Key("setup-progress").Style(style.Width(progressW), style.Height(progressH), style.NoShrink(true)).Draw(func(p *ui.Painter, r ui.Rect) {
 			// The silent setup reports no progress, so ease toward 92% and let
 			// completion close the gap.
 			elapsed := p.Now().Sub(started).Seconds()
@@ -566,33 +574,32 @@ func (s *setup) renderAction(c *ui.Context, snap snapshot) {
 		if snap.update {
 			label = s.tr.updating
 		}
-		ui.Box(c).Size(1, theme.Space10).Shrink(0)
-		ui.Text(c, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-			TextColor(pal.TextSecondary).SingleLine()
-		ui.Box(c).Size(1, theme.Space4).Shrink(0)
+		ui.Box().Style(style.Width(1), style.Height(theme.Space10), style.NoShrink(true))
+		ui.Text(label).Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
+		ui.Box().Style(style.Width(1), style.Height(theme.Space4), style.NoShrink(true))
 	case stageDone:
-		btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+		btn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 			ID: "setup-open", Label: s.tr.openBlock, Style: bui.ButtonPrimary,
 			MinWidth: 120, Height: theme.HeightControl,
 		})
-		if btn.Clicked() {
+		btn.OnClick(func() {
 			if !s.preview {
 				_ = launchInstalledApp(filepath.Join(cleanInstallDir(snap.dir), appExeName))
 			}
 			s.closeWindow()
-		}
+		})
 	case stageError:
-		text := ui.Text(c, snap.errText).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
-			TextColor(pal.Danger).Ellipsis("…")
+		textAttrs := []style.Attr{style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(pal.Danger), style.Ellipsis("…")}
 		if theme.GlassShellEnabled() {
-			text.FillWidth().MinWidth(0).MaxLines(2).TextAlign(ui.Center)
+			textAttrs = append(textAttrs, style.Width(style.Fill), style.MinWidth(0), style.MaxLines(2), style.TextAlign(style.Center))
 		} else {
-			text.SingleLine()
+			textAttrs = append(textAttrs, style.SingleLine(true))
 		}
-		ui.Box(c).Size(1, theme.Space8).Shrink(0)
-		btn := bui.BtnRetry(c, "setup-retry", bui.PresetOptions{Label: s.tr.retry, MinWidth: 120, Height: theme.HeightControl})
-		if btn.Clicked() {
+		ui.Text(snap.errText).Style(textAttrs...)
+		ui.Box().Style(style.Width(1), style.Height(theme.Space8), style.NoShrink(true))
+		btn := bui.BtnRetry("setup-retry", bui.PresetOptions{Label: s.tr.retry, MinWidth: 120, Height: theme.HeightControl})
+		btn.OnClick(func() {
 			s.startInstall()
-		}
+		})
 	}
 }

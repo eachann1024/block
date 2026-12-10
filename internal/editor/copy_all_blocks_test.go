@@ -14,6 +14,7 @@ import (
 	"block/internal/markdown"
 	"block/internal/model"
 	"block/internal/theme"
+	appUi "block/internal/ui"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -521,9 +522,9 @@ func TestCanvasDragUnfocusedHeadingThenCommandCopy(t *testing.T) {
 		t.Fatalf("expected blockTextRect for heading block 2, got %+v ok=%v", r, ok)
 	}
 	y := r.Y + r.H*0.5
-	tt.Press(r.X+1, y)
-	tt.Move(r.X+r.W-1, y)
-	tt.Release(r.X+r.W-1, y)
+	tt.Press(ui.Point{X: r.X + 1, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: r.X + r.W - 1, Y: y})
+	tt.Release(ui.Point{X: r.X + r.W - 1, Y: y})
 	tt.Frame()
 
 	if !s.IsSelectionToolbarOpen() {
@@ -718,7 +719,7 @@ func TestEditorCanvasContextMenuOnMultiBlockAndReadOnly(t *testing.T) {
 	if !ok {
 		t.Fatalf("missing block 1 rect")
 	}
-	tt.RightClickAt(r.X+20, r.Y+r.H*0.5)
+	tt.RightClickAt(ui.Point{X: r.X+20, Y: r.Y+r.H*0.5})
 	items := tt.Menu()
 	if len(items) == 0 {
 		t.Fatalf("expected context menu on multi-block selection")
@@ -738,7 +739,7 @@ func TestEditorCanvasContextMenuOnMultiBlockAndReadOnly(t *testing.T) {
 	sRO.SelectRange(0, 0, 0, 5)
 	ttRO.Frame()
 	rRO, _ := sRO.blockRect(1)
-	ttRO.RightClickAt(rRO.X+20, rRO.Y+rRO.H*0.5)
+	ttRO.RightClickAt(ui.Point{X: rRO.X+20, Y: rRO.Y+rRO.H*0.5})
 	roItems := ttRO.Menu()
 	if len(roItems) == 0 {
 		t.Fatalf("expected context menu in read-only mode")
@@ -1015,10 +1016,10 @@ func TestTableRectangularCopyCutPasteFidelityAndReadOnly(t *testing.T) {
 		}
 		s := NewSession("/tmp/tbl-spaces.md", doc, codec, nil)
 		s.focusedBlock = 0
-		var svc ui.Services
-		tt := ui.NewTester(func(c *ui.Context) {
-			svc = c.Services()
-			makeSessionView(s, false)(c)
+		var svc appUi.Services
+		tt := ui.NewTester(func() {
+			svc = appUi.CurrentServices()
+			makeSessionView(s, false)()
 		}, 900, 500)
 
 		// Out-of-bounds column copy returns false without writing clipboard.

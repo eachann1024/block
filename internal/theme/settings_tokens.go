@@ -1,6 +1,6 @@
 package theme
 
-import "github.com/egoist/mygo/ui"
+import s "github.com/egoist/mygo/style"
 
 // Settings, shared control, input, and system modal metrics & colour helpers.
 // Kept separate from tokens.go / elevation.go so settings & modal styling stays
@@ -21,9 +21,9 @@ const (
 	SegmentItemHeight  float32 = 24
 
 	// Standard form input geometry.
-	InputHeight          = HeightCompact // 28
-	InputPadX            = Space8
-	InputMultiLinePadY   = Space6
+	InputHeight                  = HeightCompact // 28
+	InputPadX                    = Space8
+	InputMultiLinePadY           = Space6
 	InputFocusHaloSpread float32 = 3
 
 	// Compact monospace metadata chip (hostnames, versions, addresses).
@@ -53,17 +53,17 @@ const (
 	// is the share of its length that melts into the glass at each end.
 	MenuSeparatorInset float32 = Space10
 	MenuSeparatorFade  float32 = 0.22
-	InlineConfirmPadX            = Space8
-	TooltipPadY          float32 = 5
-	TooltipPadXCompact           = Space10
-	TooltipPadXDefault   float32 = 11
-	TooltipGapCompact    float32 = 5
-	TooltipGapDefault    float32 = 7
+	InlineConfirmPadX          = Space8
+	TooltipPadY        float32 = 5
+	TooltipPadXCompact         = Space10
+	TooltipPadXDefault float32 = 11
+	TooltipGapCompact  float32 = 5
+	TooltipGapDefault  float32 = 7
 )
 
 // SettingsCardBG returns the card fill for settings sections: crisp Paper in
 // light mode and elevated Card above SettingsBG in dark mode.
-func (p Palette) SettingsCardBG() ui.Color {
+func (p Palette) SettingsCardBG() s.Color {
 	if p.Dark {
 		return p.Card
 	}
@@ -72,12 +72,12 @@ func (p Palette) SettingsCardBG() ui.Color {
 
 // SettingsNavActiveBG returns the selected row fill in the settings sidebar:
 // pure Paper in light mode and a gently lifted neutral surface in dark mode.
-func (p Palette) SettingsNavActiveBG() ui.Color {
+func (p Palette) SettingsNavActiveBG() s.Color {
 	if p.Dark {
 		if p.SkinRepaintsShell() {
 			return p.Card
 		}
-		return ui.Hex("#2c2c2c")
+		return s.Hex("#2c2c2c")
 	}
 	return p.Paper
 }
@@ -86,14 +86,14 @@ func (p Palette) SettingsNavActiveBG() ui.Color {
 // surfaces such as the active settings sidebar row and active segmented thumb.
 func (p Palette) SettingsSubtleShadows() []Shadow {
 	if p.Dark {
-		return []Shadow{{0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.28)}}
+		return []Shadow{{0, 1, 2, 0, s.RGBA(0, 0, 0, 0.28)}}
 	}
-	return []Shadow{{0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.06)}}
+	return []Shadow{{0, 1, 2, 0, s.RGBA(0, 0, 0, 0.06)}}
 }
 
 // InkPrimaryColors returns foreground and background colours for the ink
 // primary button: primary text fill with paper ink, inverting cleanly in dark mode.
-func (p Palette) InkPrimaryColors(hovered, pressed bool) (fg, bg ui.Color) {
+func (p Palette) InkPrimaryColors(hovered, pressed bool) (fg, bg s.Color) {
 	fg = p.Paper
 	bg = p.Text
 	if p.Dark {
@@ -105,7 +105,7 @@ func (p Palette) InkPrimaryColors(hovered, pressed bool) (fg, bg ui.Color) {
 		return fg, bg
 	}
 	if pressed {
-		bg = p.Text.Mix(ui.Hex("#000000"), 0.28)
+		bg = p.Text.Mix(s.Hex("#000000"), 0.28)
 	} else if hovered {
 		bg = p.Text.Mix(p.Paper, 0.14)
 	}
@@ -114,9 +114,9 @@ func (p Palette) InkPrimaryColors(hovered, pressed bool) (fg, bg ui.Color) {
 
 // SecondaryButtonColors returns foreground, background, and border colours for
 // a borderless tonal secondary button.
-func (p Palette) SecondaryButtonColors(shellBG, hovered, pressed bool) (fg, bg, bd ui.Color) {
+func (p Palette) SecondaryButtonColors(shellBG, hovered, pressed bool) (fg, bg, bd s.Color) {
 	fg = p.Text
-	bd = ui.Transparent
+	bd = s.Transparent
 	if p.Dark {
 		switch {
 		case pressed:
@@ -141,9 +141,9 @@ func (p Palette) SecondaryButtonColors(shellBG, hovered, pressed bool) (fg, bg, 
 
 // DangerButtonColors returns foreground, background, and border colours for a
 // borderless soft-tinted danger button.
-func (p Palette) DangerButtonColors(hovered, pressed bool) (fg, bg, bd ui.Color) {
+func (p Palette) DangerButtonColors(hovered, pressed bool) (fg, bg, bd s.Color) {
 	fg = p.Danger
-	bd = ui.Transparent
+	bd = s.Transparent
 	bg = p.DangerSurface
 	if pressed {
 		bg = p.DangerSurface.Mix(p.Danger, 0.24)
@@ -155,7 +155,7 @@ func (p Palette) DangerButtonColors(hovered, pressed bool) (fg, bg, bd ui.Color)
 
 // ModalCancelColors returns foreground and borderless translucent gray fill for
 // cancel pill buttons in modal footers.
-func (p Palette) ModalCancelColors(hovered, pressed bool) (fg, bg ui.Color) {
+func (p Palette) ModalCancelColors(hovered, pressed bool) (fg, bg s.Color) {
 	fg = p.Text
 	if p.Dark {
 		switch {
@@ -179,37 +179,37 @@ func (p Palette) ModalCancelColors(hovered, pressed bool) (fg, bg ui.Color) {
 
 // ModalDangerColors returns white text on solid danger fill for destructive
 // modal confirmation pill buttons.
-func (p Palette) ModalDangerColors(hovered, pressed bool) (fg, bg ui.Color) {
+func (p Palette) ModalDangerColors(hovered, pressed bool) (fg, bg s.Color) {
 	fg = p.MenuDangerHoverFG
 	bg = p.Danger
 	if p.Dark {
 		if pressed {
-			bg = p.Danger.Mix(ui.Hex("#000000"), 0.16)
+			bg = p.Danger.Mix(s.Hex("#000000"), 0.16)
 		} else if hovered {
-			bg = p.Danger.Mix(ui.Hex("#ffffff"), 0.10)
+			bg = p.Danger.Mix(s.Hex("#ffffff"), 0.10)
 		}
 		return fg, bg
 	}
 	if pressed {
-		bg = p.Danger.Mix(ui.Hex("#000000"), 0.18)
+		bg = p.Danger.Mix(s.Hex("#000000"), 0.18)
 	} else if hovered {
-		bg = p.Danger.Mix(ui.Hex("#000000"), 0.08)
+		bg = p.Danger.Mix(s.Hex("#000000"), 0.08)
 	}
 	return fg, bg
 }
 
 // SegmentedTrackBG returns the track fill for segmented controls: translucent
 // selected gray in light mode, softly recessed trough in dark mode.
-func (p Palette) SegmentedTrackBG() ui.Color {
+func (p Palette) SegmentedTrackBG() s.Color {
 	if p.Dark {
-		return ui.RGBA(0, 0, 0, 0.28)
+		return s.RGBA(0, 0, 0, 0.28)
 	}
 	return p.Selected
 }
 
 // SegmentedActiveBG returns the raised thumb fill for the active segment: pure
 // Paper white in light mode, elevated neutral in dark mode.
-func (p Palette) SegmentedActiveBG() ui.Color {
+func (p Palette) SegmentedActiveBG() s.Color {
 	if p.Dark {
 		return p.Selected.Over(p.Card)
 	}
@@ -218,8 +218,8 @@ func (p Palette) SegmentedActiveBG() ui.Color {
 
 // InputSurfaceColors returns borderless tonal background colours for single-line
 // and multi-line form inputs.
-func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd ui.Color) {
-	bd = ui.Transparent
+func (p Palette) InputSurfaceColors(focused, hovered bool) (bg, bd s.Color) {
+	bd = s.Transparent
 	if p.Dark {
 		switch {
 		case focused:
@@ -255,23 +255,23 @@ func (p Palette) InputFocusHalo() []Shadow {
 // UpdateActionPalette holds semantic surface, badge, and high-speed progress
 // colours for actionable plugin update buttons across the App Store.
 type UpdateActionPalette struct {
-	FG           ui.Color
-	BG           ui.Color
-	HoverBG      ui.Color
-	PressedBG    ui.Color
-	BadgeDisc    ui.Color
-	TrackBG      ui.Color
-	TrackBorder  ui.Color
-	FillStart    ui.Color
-	FillEnd      ui.Color
-	RailFill     ui.Color
-	RailTip      ui.Color
-	Sheen        ui.Color
-	ProgressText ui.Color
-	DoneBG       ui.Color
-	DoneTrackBG  ui.Color
-	DoneBorder   ui.Color
-	DoneFG       ui.Color
+	FG           s.Color
+	BG           s.Color
+	HoverBG      s.Color
+	PressedBG    s.Color
+	BadgeDisc    s.Color
+	TrackBG      s.Color
+	TrackBorder  s.Color
+	FillStart    s.Color
+	FillEnd      s.Color
+	RailFill     s.Color
+	RailTip      s.Color
+	Sheen        s.Color
+	ProgressText s.Color
+	DoneBG       s.Color
+	DoneTrackBG  s.Color
+	DoneBorder   s.Color
+	DoneFG       s.Color
 }
 
 // UpdateActionColors returns light or dark semantic tokens for store update
@@ -279,9 +279,9 @@ type UpdateActionPalette struct {
 func (p Palette) UpdateActionColors() UpdateActionPalette {
 	fg := p.AccentText
 	if fg.A == 0 {
-		fg = readableOn(p.Accent, ui.Hex("#ffffff"), ui.Hex("#111622"), ui.Hex("#ffffff"))
+		fg = readableOn(p.Accent, s.Hex("#ffffff"), s.Hex("#111622"), s.Hex("#ffffff"))
 	}
-	doneFG := readableOn(p.Success, ui.Hex("#ffffff"), ui.Hex("#111622"), ui.Hex("#ffffff"))
+	doneFG := readableOn(p.Success, s.Hex("#ffffff"), s.Hex("#111622"), s.Hex("#ffffff"))
 	if p.Dark {
 		return UpdateActionPalette{
 			FG:           fg,
@@ -294,8 +294,8 @@ func (p Palette) UpdateActionColors() UpdateActionPalette {
 			FillStart:    p.Accent.Alpha(0.20),
 			FillEnd:      p.Accent.Alpha(0.34),
 			RailFill:     p.Accent,
-			RailTip:      ui.RGBA(255, 255, 255, 0.85),
-			Sheen:        ui.RGBA(255, 255, 255, 0.16),
+			RailTip:      s.RGBA(255, 255, 255, 0.85),
+			Sheen:        s.RGBA(255, 255, 255, 0.16),
 			ProgressText: p.Text,
 			DoneBG:       p.Success,
 			DoneTrackBG:  p.Success.Alpha(0.16),
@@ -314,8 +314,8 @@ func (p Palette) UpdateActionColors() UpdateActionPalette {
 		FillStart:    p.Accent.Alpha(0.16),
 		FillEnd:      p.Accent.Alpha(0.28),
 		RailFill:     p.Accent,
-		RailTip:      ui.RGBA(255, 255, 255, 0.92),
-		Sheen:        ui.RGBA(255, 255, 255, 0.42),
+		RailTip:      s.RGBA(255, 255, 255, 0.92),
+		Sheen:        s.RGBA(255, 255, 255, 0.42),
 		ProgressText: p.AccentPressed,
 		DoneBG:       p.Success,
 		DoneTrackBG:  p.Success.Alpha(0.12),

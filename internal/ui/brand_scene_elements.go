@@ -3,6 +3,7 @@ package ui
 import (
 	"math"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,20 +19,27 @@ type sceneRenderCtx struct {
 	layerShiftY    float32 // gentle vertical settle during scene transitions
 	showCat        bool
 	vars           sceneTimeVars
-	dstGround      ui.Color
+	dstGround      style.Color
 	hasGroundRemap bool
 	skinChrome     bool
-	skinAccent     ui.Color
+	skinAccent     style.Color
 }
 
-func (rc *sceneRenderCtx) adaptGround(c ui.Color) ui.Color {
+func (rc *sceneRenderCtx) transform(m ui.Matrix, ox, oy float32, fn func()) {
+	if ox != 0 || oy != 0 {
+		m = m.Around(ox, oy)
+	}
+	rc.p.Transform(m, fn)
+}
+
+func (rc *sceneRenderCtx) adaptGround(c style.Color) style.Color {
 	if !rc.hasGroundRemap {
 		return c
 	}
 	return c.Mix(rc.dstGround, 0.72)
 }
 
-func (rc *sceneRenderCtx) adaptAccent(c ui.Color, w float32) ui.Color {
+func (rc *sceneRenderCtx) adaptAccent(c style.Color, w float32) style.Color {
 	if !rc.skinChrome || rc.skinAccent.A == 0 {
 		return c
 	}
@@ -73,7 +81,7 @@ func (rc *sceneRenderCtx) at(x, y float32) (float32, float32) {
 	return rc.ox + x, rc.oy + y
 }
 
-func (rc *sceneRenderCtx) col(c ui.Color, op float32) ui.Color {
+func (rc *sceneRenderCtx) col(c style.Color, op float32) style.Color {
 	return c.Alpha(op * rc.alpha)
 }
 
@@ -96,7 +104,7 @@ func (rc *sceneRenderCtx) loopPhase(t float64, delay, dur float32) float32 {
 	return modPos(t+float64(delay), float64(dur))
 }
 
-func (rc *sceneRenderCtx) radialGlow(cx, cy, r float32, c ui.Color, op float32) {
+func (rc *sceneRenderCtx) radialGlow(cx, cy, r float32, c style.Color, op float32) {
 	a := op * rc.alpha
 	if a <= 0.002 || r <= 0 {
 		return
@@ -110,12 +118,12 @@ func (rc *sceneRenderCtx) radialGlow(cx, cy, r float32, c ui.Color, op float32) 
 	}, r)
 }
 
-func (rc *sceneRenderCtx) ellipseGlow(cx, cy, rx, ry float32, c ui.Color, op float32) {
+func (rc *sceneRenderCtx) ellipseGlow(cx, cy, rx, ry float32, c style.Color, op float32) {
 	a := op * rc.alpha
 	if a <= 0.002 || rx <= 0 || ry <= 0 {
 		return
 	}
-	rc.p.Transform(ui.Scaling(rx/ry, 1), cx, cy, func() {
+	rc.transform(ui.Scaling(rx/ry, 1), cx, cy, func() {
 		rc.p.FillRadialGradient(ui.Rect{X: cx - ry, Y: cy - ry, W: 2 * ry, H: 2 * ry}, ui.RadialGradient{
 			Radius: ry,
 			Stops: []ui.GradientStop{
@@ -126,23 +134,23 @@ func (rc *sceneRenderCtx) ellipseGlow(cx, cy, rx, ry float32, c ui.Color, op flo
 	})
 }
 
-func (rc *sceneRenderCtx) fillTerrain(path *ui.Path, c ui.Color) {
+func (rc *sceneRenderCtx) fillTerrain(path *ui.Path, c style.Color) {
 	if rc.alpha <= 0.002 {
 		return
 	}
 	col := rc.adaptGround(c).Alpha(rc.alpha)
-	rc.p.Transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
 		rc.p.FillPath(path, col)
 	})
 }
 
-func (rc *sceneRenderCtx) strokeRim(path *ui.Path, width float32, c ui.Color, midStop, midOp, extraOp float32) {
+func (rc *sceneRenderCtx) strokeRim(path *ui.Path, width float32, c style.Color, midStop, midOp, extraOp float32) {
 	a := midOp * extraOp * rc.alpha
 	if a <= 0.002 {
 		return
 	}
 	c = rc.adaptAccent(c, 0.72)
-	rc.p.Transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
 		rc.p.StrokePathGradient(path, width, ui.LinearGradient{
 			Angle: 90,
 			Stops: []ui.GradientStop{
@@ -277,7 +285,7 @@ func evalKeyframes1D(ks [][2]float32, ph float32) float32 {
 	return ks[len(ks)-1][1]
 }
 
-func (rc *sceneRenderCtx) paintSparkle(cx, cy, s float32, c ui.Color, op float32) {
+func (rc *sceneRenderCtx) paintSparkle(cx, cy, s float32, c style.Color, op float32) {
 	a := op * rc.alpha
 	if a <= 0.002 || s <= 0.05 {
 		return
@@ -292,7 +300,7 @@ func (rc *sceneRenderCtx) paintSparkle(cx, cy, s float32, c ui.Color, op float32
 	rc.p.FillPath(&sp, c.Alpha(a))
 }
 
-func (rc *sceneRenderCtx) paintHouse(x, y float32, wall, roof, win ui.Color, hasWin, flickerWin bool, winDelay, winDur float32) {
+func (rc *sceneRenderCtx) paintHouse(x, y float32, wall, roof, win style.Color, hasWin, flickerWin bool, winDelay, winDur float32) {
 	if rc.alpha <= 0.002 {
 		return
 	}
@@ -313,7 +321,7 @@ func (rc *sceneRenderCtx) paintHouse(x, y float32, wall, roof, win ui.Color, has
 	}
 }
 
-func (rc *sceneRenderCtx) paintSmoke(x, y float32, c ui.Color) {
+func (rc *sceneRenderCtx) paintSmoke(x, y float32, c style.Color) {
 	if rc.wm <= 0.002 || rc.alpha <= 0.002 {
 		return
 	}
@@ -384,7 +392,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 			if rc.t > 0 {
 				breatheY = lerp(1.0, 1.08, cosWave01(rc.loopPhase(rc.t, 0, 4.4)))
 			}
-			rc.p.Transform(ui.Scaling(1, breatheY), 0, 0, func() {
+			rc.transform(ui.Scaling(1, breatheY), 0, 0, func() {
 				var body ui.Path
 				body.MoveTo(-4.6, 0).
 					CubeTo(-4.8, -3.2, -1.6, -4.5, 1, -4.3).
@@ -452,7 +460,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 					earDeg = 20 * (1 - smooth((ph-0.94)/0.06))
 				}
 			}
-			rc.p.Transform(ui.Rotation(earDeg), 1.84, -8.2, func() {
+			rc.transform(ui.Rotation(earDeg), 1.84, -8.2, func() {
 				var er ui.Path
 				er.MoveTo(1.5, -9.2).LineTo(3, -10.6).LineTo(3.2, -8.2).Close()
 				rc.p.FillPath(&er, col)
@@ -469,7 +477,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 				}
 				eyeCol := c.eyeColor.Alpha(rc.alpha)
 				for _, ecx := range [2]float32{0.7, 2.1} {
-					rc.p.Transform(ui.Scaling(1, blinkY), ecx, -7.3, func() {
+					rc.transform(ui.Scaling(1, blinkY), ecx, -7.3, func() {
 						var ep ui.Path
 						ep.Circle(ecx, -7.3, 0.45)
 						rc.p.FillPath(&ep, eyeCol)
@@ -478,7 +486,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 			}
 		}
 		if c.lookDeg != 0 {
-			rc.p.Transform(ui.Rotation(c.lookDeg), 0.6, -6, drawHead)
+			rc.transform(ui.Rotation(c.lookDeg), 0.6, -6, drawHead)
 		} else {
 			drawHead()
 		}
@@ -488,7 +496,7 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 		if rc.t > 0 && c.tailDur > 0 {
 			tailDeg = lerp(-8, 15, cosWave01(rc.loopPhase(rc.t, 0, c.tailDur)))
 		}
-		rc.p.Transform(ui.Rotation(tailDeg), -2.6, -0.7, func() {
+		rc.transform(ui.Rotation(tailDeg), -2.6, -0.7, func() {
 			var tp ui.Path
 			tp.MoveTo(-2.6, -0.7).QuadTo(-5.8, -0.2, -6.0, -3.7).Cap(ui.RoundCap)
 			rc.p.StrokePath(&tp, 1.1, col)
@@ -499,10 +507,10 @@ func (rc *sceneRenderCtx) paintCat(c sceneCatSpec) {
 	if c.flip {
 		xform = ui.Scaling(-1, 1).Then(xform)
 	}
-	rc.p.Transform(xform, 0, 0, draw)
+	rc.transform(xform, 0, 0, draw)
 }
 
-func (rc *sceneRenderCtx) paintBlades(blades []sceneBlade, c ui.Color, animMode string) {
+func (rc *sceneRenderCtx) paintBlades(blades []sceneBlade, c style.Color, animMode string) {
 	if len(blades) == 0 || rc.alpha <= 0.002 {
 		return
 	}
@@ -598,7 +606,7 @@ func (rc *sceneRenderCtx) paintMeteors(meteors []sceneMeteor) {
 
 // paintFlock draws a small formation of gliding birds. Each entry is the bird's offset from the
 // lead bird at (fx, fy) plus its wing-beat duration in seconds.
-func (rc *sceneRenderCtx) paintFlock(flock [][3]float32, fx, fy, size float32, c ui.Color) {
+func (rc *sceneRenderCtx) paintFlock(flock [][3]float32, fx, fy, size float32, c style.Color) {
 	if rc.alpha <= 0.003 {
 		return
 	}
@@ -610,7 +618,7 @@ func (rc *sceneRenderCtx) paintFlock(flock [][3]float32, fx, fy, size float32, c
 		}
 		w := rc.altWave(rc.t, g[2]*0.5, g[2])
 		for _, side := range [2]float32{-1, 1} {
-			rc.p.Transform(ui.Rotation(side*lerp(-24, 28, w)), bx, by, func() {
+			rc.transform(ui.Rotation(side*lerp(-24, 28, w)), bx, by, func() {
 				var wing ui.Path
 				wing.MoveTo(bx, by).QuadTo(bx+side*1.6*size, by-2.2*size, bx+side*3.6*size, by-0.6*size).Cap(ui.RoundCap)
 				rc.p.StrokePath(&wing, 0.9*size, birdCol)
@@ -647,7 +655,7 @@ func evalDrift(item sceneDriftItem, ph float32) (x, y, rot, op float32) {
 	return lerp(a.x, b.x, local), lerp(a.y, b.y, local), lerp(a.rot, b.rot, local), lerp(a.op, b.op, local)
 }
 
-func paintCrescentMoon(p *ui.Painter, cx, cy, r float32, col ui.Color) {
+func paintCrescentMoon(p *ui.Painter, cx, cy, r float32, col style.Color) {
 	const k = 0.5523
 	rxIn := r * 0.66
 	var m ui.Path
@@ -807,7 +815,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 			if rc.t > 0 {
 				rayDeg = 360 * rc.loopPhase(rc.t, 0, 80)
 			}
-			rc.p.Transform(ui.Rotation(rayDeg), cx, cy, func() {
+			rc.transform(ui.Rotation(rayDeg), cx, cy, func() {
 				var rp ui.Path
 				for i := range 8 {
 					a := float64(i) * math.Pi / 4
@@ -837,7 +845,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 			dx = lerp(0, cl.drift, rc.altWave(rc.t, cl.delaySec, cl.durSec))
 		}
 		xform := ui.Scaling(cl.scale, cl.scale).Then(ui.Translation(rc.ox+cl.x+dx, rc.oy+cl.y))
-		rc.p.Transform(xform, 0, 0, func() {
+		rc.transform(xform, 0, 0, func() {
 			rc.p.Fill(ui.Rect{X: 1, Y: 6, W: 34, H: 5}, shadeCol, 2.5)
 			rc.p.Fill(ui.Rect{X: 0, Y: 4, W: 34, H: 6}, whiteCol, 3)
 			var puffs ui.Path
@@ -856,7 +864,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 			by += evalKeyframes1D(kby[:], u)
 		}
 		a := vis * rc.alpha
-		rc.p.Transform(ui.Scaling(0.8, 0.8).Then(ui.Translation(rc.ox+bx, rc.oy+by)), 0, 0, func() {
+		rc.transform(ui.Scaling(0.8, 0.8).Then(ui.Translation(rc.ox+bx, rc.oy+by)), 0, 0, func() {
 			var env ui.Path
 			env.MoveTo(0, -4.2).
 				CubeTo(2.6, -4.2, 3.6, -2.2, 3.4, -0.6).
@@ -892,7 +900,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 		headCol := sceneColor("#93a38d").Alpha(vis)
 		woolCol := sceneColor("#ffffff").Alpha(vis)
 		sy := sc.mid.y(float64(sh.x)) + 1.2 + rc.layerShiftY
-		rc.p.Transform(ui.Translation(rc.ox+sh.x, rc.oy+sy), 0, 0, func() {
+		rc.transform(ui.Translation(rc.ox+sh.x, rc.oy+sy), 0, 0, func() {
 			rc.p.Line(-1.6, 0.4, -1.6, -1.2, 0.6, legCol)
 			rc.p.Line(1.3, 0.4, 1.3, -1.2, 0.6, legCol)
 			var wool ui.Path
@@ -904,7 +912,7 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 				ks := [5][2]float32{{0, 0}, {0.52, 0}, {0.62, 58}, {0.88, 58}, {1, 0}}
 				gDeg = evalKeyframes1D(ks[:], ph)
 			}
-			rc.p.Transform(ui.Rotation(gDeg), 2.2, -3.3, func() {
+			rc.transform(ui.Rotation(gDeg), 2.2, -3.3, func() {
 				var hd ui.Path
 				fillEllipse(&hd, func(x, y float32) (float32, float32) { return x, y }, 3.2, -3.1, 1.1, 0.85)
 				rc.p.FillPath(&hd, headCol)
@@ -976,8 +984,8 @@ func (rc *sceneRenderCtx) paintMeadow(sc *compiledScene, tr *sceneTerrainCache) 
 			wingSX = lerp(1.0, 0.18, rc.altWave(rc.t, 0, 0.55))
 		}
 		bfCol := sceneColor("#e79bb2").Alpha(vis * rc.alpha)
-		rc.p.Transform(ui.Translation(rc.ox+bfX, rc.oy+bfY), 0, 0, func() {
-			rc.p.Transform(ui.Scaling(wingSX, 1), 0, -1.5, func() {
+		rc.transform(ui.Translation(rc.ox+bfX, rc.oy+bfY), 0, 0, func() {
+			rc.transform(ui.Scaling(wingSX, 1), 0, -1.5, func() {
 				var wl, wr ui.Path
 				fillEllipse(&wl, func(x, y float32) (float32, float32) { return x, y }, -1.3, -1.5, 1.4, 1.9)
 				fillEllipse(&wr, func(x, y float32) (float32, float32) { return x, y }, 1.3, -1.5, 1.4, 1.9)
@@ -1010,7 +1018,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 
 	// Flowing wind ribbons; only the ones that fit inside the sidebar are drawn
 	if vis := rc.wm * rc.dCalm; vis > 0.002 {
-		rc.p.Transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
+		rc.transform(ui.Translation(rc.ox, rc.oy+rc.layerShiftY), 0, 0, func() {
 			for i := range sc.winds {
 				wr := &sc.winds[i]
 				fit := rc.fit(wr.endX)
@@ -1057,8 +1065,8 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 		}
 		a := vis * rc.alpha
 		const ax = 20
-		rc.p.Transform(ui.Translation(rc.ox+ax, rc.oy+sc.mid.y(ax)+1+rc.layerShiftY), 0, 0, func() {
-			rc.p.Transform(ui.Rotation(kiteDeg), 0, 0, func() {
+		rc.transform(ui.Translation(rc.ox+ax, rc.oy+sc.mid.y(ax)+1+rc.layerShiftY), 0, 0, func() {
+			rc.transform(ui.Rotation(kiteDeg), 0, 0, func() {
 				var str ui.Path
 				str.MoveTo(0, 0).QuadTo(19, -5, 40, -13)
 				rc.p.StrokePath(&str, 0.45, sceneColor("#b9c4b4").Alpha(a))
@@ -1068,7 +1076,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 				var spar ui.Path
 				spar.MoveTo(40, -21).LineTo(40, -13).MoveTo(37.2, -17).LineTo(42.8, -17)
 				rc.p.StrokePath(&spar, 0.4, sceneColor("#d99a8d").Alpha(a))
-				rc.p.Transform(ui.Skewing(tailSkew, 0), 40, -13, func() {
+				rc.transform(ui.Skewing(tailSkew, 0), 40, -13, func() {
 					var tl ui.Path
 					tl.MoveTo(40, -13).QuadTo(38.4, -11, 40, -9.2).QuadTo(41.6, -7.6, 40, -5.6).Cap(ui.RoundCap)
 					rc.p.StrokePath(&tl, 0.6, sceneColor("#ecb1a5").Alpha(a))
@@ -1088,15 +1096,15 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 		ks := [5][2]float32{{0, 0}, {0.22, 150}, {0.48, 250}, {0.70, 460}, {1, 720}}
 		millDeg = evalKeyframes1D(ks[:], ph)
 	}
-	rc.p.Transform(ui.Translation(rc.ox+mx, rc.oy+my), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox+mx, rc.oy+my), 0, 0, func() {
 		var tw ui.Path
 		tw.MoveTo(-1.7, 0.5).LineTo(-0.9, -9).LineTo(0.9, -9).LineTo(1.7, 0.5).Close()
 		rc.p.FillPath(&tw, sceneColor("#c6d4c0").Alpha(rc.alpha))
 		armCol := sceneColor("#b5c5ae").Alpha(rc.alpha)
 		sailCol := sceneColor("#dbe5d6").Alpha(rc.alpha)
-		rc.p.Transform(ui.Rotation(millDeg), 0, -9, func() {
+		rc.transform(ui.Rotation(millDeg), 0, -9, func() {
 			for _, a := range [4]float32{0, 90, 180, 270} {
-				rc.p.Transform(ui.Rotation(a), 0, -9, func() {
+				rc.transform(ui.Rotation(a), 0, -9, func() {
 					rc.p.Line(0, -9, 0, -15.8, 0.6, armCol)
 					rc.p.Fill(ui.Rect{X: 0.3, Y: -15.8, W: 1.5, H: 4.8}, sailCol, 0)
 				})
@@ -1120,7 +1128,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 		stemCol := sceneColor("#a9c69f").Alpha(vis)
 		puffCol := sceneColor("#b9c6b3").Alpha(vis)
 		dy := sc.near.y(float64(dn[0])) + 1 + rc.layerShiftY
-		rc.p.Transform(ui.Translation(rc.ox+dn[0], rc.oy+dy), 0, 0, func() {
+		rc.transform(ui.Translation(rc.ox+dn[0], rc.oy+dy), 0, 0, func() {
 			var st ui.Path
 			st.MoveTo(0, 0).QuadTo(1.6, -5, 1, -9.5).Cap(ui.RoundCap)
 			rc.p.StrokePath(&st, 0.9, stemCol)
@@ -1151,7 +1159,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 				continue
 			}
 			c := item.color.Alpha(a)
-			rc.p.Transform(ui.Rotation(rot).Then(ui.Translation(rc.ox+x, rc.oy+y)), 0, 0, func() {
+			rc.transform(ui.Rotation(rot).Then(ui.Translation(rc.ox+x, rc.oy+y)), 0, 0, func() {
 				if item.isLeaf {
 					var lf ui.Path
 					lf.MoveTo(-1.8, 0).QuadTo(0, -1.3, 1.8, 0).QuadTo(0, 1.3, -1.8, 0).Close()
@@ -1171,7 +1179,7 @@ func (rc *sceneRenderCtx) paintBreeze(sc *compiledScene, tr *sceneTerrainCache) 
 	}
 }
 
-func paintBreezeWindPath(p *ui.Painter, idx int, from, to float32, c ui.Color) {
+func paintBreezeWindPath(p *ui.Painter, idx int, from, to float32, c style.Color) {
 	var wp ui.Path
 	switch idx {
 	case 0:
@@ -1261,7 +1269,7 @@ func (rc *sceneRenderCtx) paintDusk(sc *compiledScene, tr *sceneTerrainCache) {
 		}
 		treeCol := sceneColor("#cbc3b5").Alpha(vis)
 		tx, ty := rc.ox+ts[0], rc.oy+sc.mid.y(float64(ts[0]))+1+rc.layerShiftY
-		rc.p.Transform(ui.Scaling(ts[1], ts[1]).Then(ui.Translation(tx, ty)), 0, 0, func() {
+		rc.transform(ui.Scaling(ts[1], ts[1]).Then(ui.Translation(tx, ty)), 0, 0, func() {
 			rc.p.Fill(ui.Rect{X: -0.6, Y: -6, W: 1.2, H: 7}, treeCol, 0)
 			var canopy ui.Path
 			canopy.Circle(0, -8.4, 3.4).Circle(-2.6, -6.6, 2.5).Circle(2.6, -6.8, 2.3)
@@ -1481,7 +1489,7 @@ func (rc *sceneRenderCtx) paintFirefly(sc *compiledScene, tr *sceneTerrainCache)
 		if rc.t > 0 {
 			skew = lerp(-2, 3, rc.altWave(rc.t, sc.cattailDel[i], sc.cattailDur[i]))
 		}
-		rc.p.Transform(ui.Skewing(skew, 0).Then(ui.Translation(rc.ox+cx, rc.oy+cy)), 0, 0, func() {
+		rc.transform(ui.Skewing(skew, 0).Then(ui.Translation(rc.ox+cx, rc.oy+cy)), 0, 0, func() {
 			var st ui.Path
 			st.MoveTo(0, 0).QuadTo(1, -7, 0.4, -13).Cap(ui.RoundCap)
 			rc.p.StrokePath(&st, 0.9, stalkCol)
@@ -1505,7 +1513,7 @@ func (rc *sceneRenderCtx) paintFirefly(sc *compiledScene, tr *sceneTerrainCache)
 			gOp = lerp(0.20, 1.0, cosWave01(rc.loopPhase(rc.t, sc.mushDel[i], sc.mushDur[i])))
 		}
 		rc.radialGlow(mx, my-2.4*ms[1], 4*ms[1], glowCol, 0.5*gOp*vis)
-		rc.p.Transform(ui.Scaling(ms[1], ms[1]).Then(ui.Translation(mx, my)), 0, 0, func() {
+		rc.transform(ui.Scaling(ms[1], ms[1]).Then(ui.Translation(mx, my)), 0, 0, func() {
 			rc.p.Fill(ui.Rect{X: -0.4, Y: -2, W: 0.8, H: 2.6}, mStem, 0)
 			var cap ui.Path
 			cap.MoveTo(-2.1, -2).CubeTo(-2.1, -4.53, 2.1, -4.53, 2.1, -2).Close()
@@ -1572,7 +1580,6 @@ func evalFireflyBlinkV2(kind fireflyBlinkKind, ph float32) float32 {
 // -----------------------------------------------------------------------------
 
 func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
-
 	rc.paintStars(sc.stars, 1.0)
 
 	// Constellations, drawn small in the sky under the titlebar controls: the Big Dipper on the
@@ -1667,7 +1674,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 		}
 		pineCol := rc.adaptGround(sceneColor("#1c2029")).Alpha(vis)
 		px, py := rc.ox+pn[0], rc.oy+sc.far.y(float64(pn[0]))+0.4+rc.layerShiftY
-		rc.p.Transform(ui.Scaling(pn[1], pn[1]).Then(ui.Translation(px, py)), 0, 0, func() {
+		rc.transform(ui.Scaling(pn[1], pn[1]).Then(ui.Translation(px, py)), 0, 0, func() {
 			var pp ui.Path
 			pp.MoveTo(-2.3, 0.6).LineTo(0, -7.5).LineTo(2.3, 0.6).Close()
 			rc.p.FillPath(&pp, pineCol)
@@ -1688,7 +1695,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 	rc.radialGlow(rc.ox+fx, rc.oy+fy-1.8, 11*glowScale, sceneColor("#f2a25c"), 0.34*glowOp)
 
 	// Tent
-	rc.p.Transform(ui.Translation(rc.ox+tx, rc.oy+ty), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox+tx, rc.oy+ty), 0, 0, func() {
 		var body, lit, door ui.Path
 		body.MoveTo(-6.5, 0).LineTo(0, -7).LineTo(6.5, 0).Close()
 		lit.MoveTo(0, -7).LineTo(6.5, 0).LineTo(2.2, 0).Close()
@@ -1699,13 +1706,13 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 	})
 
 	// Campfire logs, dancing flames, sparks
-	rc.p.Transform(ui.Translation(rc.ox+fx, rc.oy+fy), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox+fx, rc.oy+fy), 0, 0, func() {
 		logCol := sceneColor("#3b3230").Alpha(rc.alpha)
 		var logs ui.Path
 		logs.MoveTo(-2.4, 0.2).LineTo(2.4, -0.6).MoveTo(-2.4, -0.6).LineTo(2.4, 0.2).Cap(ui.RoundCap)
 		rc.p.StrokePath(&logs, 0.8, logCol)
 
-		paintFlame := func(delay, dur float32, c ui.Color, outer bool) {
+		paintFlame := func(delay, dur float32, c style.Color, outer bool) {
 			sx, sy, sk := float32(1), float32(1), float32(0)
 			if rc.t > 0 {
 				u := rc.altWave(rc.t, delay, dur)
@@ -1716,7 +1723,7 @@ func (rc *sceneRenderCtx) paintNight(sc *compiledScene, tr *sceneTerrainCache) {
 				sy = evalKeyframes1D(ksY[:], u)
 				sk = evalKeyframes1D(ksS[:], u)
 			}
-			rc.p.Transform(ui.Scaling(sx, sy).Then(ui.Skewing(sk, 0)), 0, 0, func() {
+			rc.transform(ui.Scaling(sx, sy).Then(ui.Skewing(sk, 0)), 0, 0, func() {
 				var fl ui.Path
 				if outer {
 					fl.MoveTo(-1.5, 0).CubeTo(-1.7, -1.7, -0.3, -2.1, 0, -4.1).CubeTo(0.5, -2.3, 1.8, -1.7, 1.5, 0).Close()
@@ -1807,7 +1814,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 		x := rc.w + 10 - (rc.w+110)*modPos(rc.t+float64(mw.delaySec), float64(mw.durSec))
 		wispBody := rc.adaptGround(sceneColor("#343c50")).Alpha(0.5 * vis)
 		wispRim := rc.adaptAccent(sceneColor("#8fa0c8"), 0.65).Alpha(0.3 * vis)
-		rc.p.Transform(ui.Scaling(mw.scale, mw.scale).Then(ui.Translation(rc.ox+x, rc.oy+mw.y)), 0, 0, func() {
+		rc.transform(ui.Scaling(mw.scale, mw.scale).Then(ui.Translation(rc.ox+x, rc.oy+mw.y)), 0, 0, func() {
 			rc.p.Fill(ui.Rect{X: 0, Y: 3, W: 150, H: 5}, wispBody, 2.5)
 			rc.p.Fill(ui.Rect{X: 28, Y: 0, W: 92, H: 5}, wispBody, 2.5)
 			rc.p.Fill(ui.Rect{X: 54, Y: 6.5, W: 124, H: 4}, wispBody, 2)
@@ -1824,7 +1831,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 	tx := float32(58)
 	ty := sc.far.y(float64(tx)) + 0.6 + rc.layerShiftY
 	treeCol := rc.adaptGround(sceneColor("#1d2029")).Alpha(rc.alpha)
-	rc.p.Transform(ui.Translation(rc.ox+tx, rc.oy+ty), 0, 0, func() {
+	rc.transform(ui.Translation(rc.ox+tx, rc.oy+ty), 0, 0, func() {
 		var trunk ui.Path
 		trunk.MoveTo(0, 0.6).CubeTo(0.5, -5, -0.6, -9, 0, -14.5).Cap(ui.RoundCap)
 		rc.p.StrokePath(&trunk, 1.3, treeCol)
@@ -1839,7 +1846,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 		rc.p.StrokePath(&b4, 0.6, treeCol)
 
 		// Owl perched on branch at (4.4, -9.5)
-		rc.p.Transform(ui.Translation(4.4, -9.5), 0, 0, func() {
+		rc.transform(ui.Translation(4.4, -9.5), 0, 0, func() {
 			var body ui.Path
 			fillEllipse(&body, func(x, y float32) (float32, float32) { return x, y }, 0, -2, 1.6, 2.1)
 			rc.p.FillPath(&body, treeCol)
@@ -1860,7 +1867,7 @@ func (rc *sceneRenderCtx) paintMoon(sc *compiledScene, tr *sceneTerrainCache) {
 			}
 			eyeCol := sceneColor("#e7ecf8").Alpha(rc.alpha)
 			for _, ex := range [2]float32{-0.6, 0.6} {
-				rc.p.Transform(ui.Scaling(1, blinkY), ex, -2.7, func() {
+				rc.transform(ui.Scaling(1, blinkY), ex, -2.7, func() {
 					var ep ui.Path
 					ep.Circle(ex, -2.7, 0.45)
 					rc.p.FillPath(&ep, eyeCol)

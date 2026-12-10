@@ -11,6 +11,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -49,9 +50,10 @@ func hasTitlebarTail(p TitlebarProps) bool {
 // renderTitlebarTail renders the right rail (thinkly-fast render_titlebar_tail):
 // notes show feedback, AI, then the page more pill; other surfaces put their
 // context tools before feedback and AI.
-func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float32) {
+func renderTitlebarTail(p TitlebarProps, rightInset, availW float32) {
+	c := ui.Current()
 	glassMode := theme.GlassShellEnabled()
-	vpW, _ := c.Size()
+	vpW, _ := blockui.WindowSize(c)
 	pad := float32(titlebarActionTrailing)
 	if glassMode {
 		pad = 0
@@ -78,16 +80,17 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 	if glassMode {
 		tailGap = theme.Space2
 	}
-	tail := ui.Row(c).FillHeight().Shrink(0).AlignItems(ui.Center).Gap(tailGap).Padding(0, pad, 0, 0)
+	tail := ui.Row().Style(s.Height(s.Fill), s.NoShrink(true), s.Align(s.Center), s.Gap(tailGap), s.Padding(0, pad, 0, 0))
 	group := plugins.TitlebarGroupForMode(titlebarSurfaceMode(surface, p.SVGShowSource, p.HTMLShowSource, p.HTMLHasSource))
 	renderCapsuleDivider := func() {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(theme.Space2).Background(theme.Ocean().Hairline)
+		// TODO(mygo 1.0): .Background(theme.Ocean().Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Margin(0, theme.Space2, 0, theme.Space2), s.Background(theme.Ocean().Hairline))
 	}
 	tail.Children(func() {
 		hasContextTools := false
 		contextDividerDrawn := false
 		if surface != SurfaceNote {
-			hasContextTools = renderNonNoteTitlebarChrome(c, p, surface, availW)
+			hasContextTools = renderNonNoteTitlebarChrome(p, surface, availW)
 		}
 		ensureContextDivider := func() {
 			if glassMode && hasContextTools && !contextDividerDrawn {
@@ -98,7 +101,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 		plugins.ForEachTitlebarTailSlot(group, func(slotID string) {
 			switch slotID {
 			case plugins.TitlebarSlotWrap:
-				if renderSourceWrapButton(c, p, availW) {
+				if renderSourceWrapButton(p, availW) {
 					hasContextTools = true
 				}
 			case plugins.TitlebarSlotZoom:
@@ -109,7 +112,7 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 				if surface == SurfaceSVG {
 					zoomID = "tb-svg-zoom"
 				}
-				if renderZoomCluster(c, zoomID, p, availW) {
+				if renderZoomCluster(zoomID, p, availW) {
 					hasContextTools = true
 				}
 			case plugins.TitlebarSlotPlugins:
@@ -118,42 +121,43 @@ func renderTitlebarTail(c *ui.Context, p TitlebarProps, rightInset, availW float
 					if len(inline) > 0 {
 						ensureContextDivider()
 					}
-					renderPluginTitlebarButtons(c, p, false, hasBuiltinTail, availW)
+					renderPluginTitlebarButtons(p, false, hasBuiltinTail, availW)
 				}
 			case plugins.TitlebarSlotFeedback:
 				if showFeedback {
 					ensureContextDivider()
-					renderFeedbackButton(c, p)
+					renderFeedbackButton(p)
 				}
 			case plugins.TitlebarSlotAI:
 				if showAI {
 					ensureContextDivider()
-					renderAIButton(c, p)
+					renderAIButton(p)
 				}
 				if pos == model.PluginToolbarAfterAI {
-					renderPluginTitlebarButtons(c, p, showFeedback || showAI, showMore, availW)
+					renderPluginTitlebarButtons(p, showFeedback || showAI, showMore, availW)
 					pluginsRenderedAfterAI = true
 				}
 			case plugins.TitlebarSlotMore:
 				if pos == model.PluginToolbarAfterAI && !pluginsRenderedAfterAI {
-					renderPluginTitlebarButtons(c, p, showFeedback || showAI, showMore, availW)
+					renderPluginTitlebarButtons(p, showFeedback || showAI, showMore, availW)
 					pluginsRenderedAfterAI = true
 				}
 				if showMore {
 					ensureContextDivider()
-					renderPageMorePill(c, p, group, availW)
+					renderPageMorePill(p, group, availW)
 				}
 			}
 		})
-		renderTitlebarUpdate(c, p)
+		renderTitlebarUpdate(p)
 	})
 }
 
 // renderPluginTitlebarButtons draws the pinned inline plugin buttons that fit the free
 // titlebar space, plus optional hairline dividers. When no inline buttons exist it
 // returns immediately without drawing an empty divider.
-func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, dividerAfter bool, availW float32) {
-	vpW, _ := c.Size()
+func renderPluginTitlebarButtons(p TitlebarProps, dividerBefore, dividerAfter bool, availW float32) {
+	c := ui.Current()
+	vpW, _ := blockui.WindowSize(c)
 	if m := p.MenuState; m != nil {
 		m.pluginLimitReady = false
 	}
@@ -161,7 +165,7 @@ func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, 
 	if m := p.MenuState; m != nil {
 		zone := pluginZoneWidth(len(inline))
 		if zone != m.pluginZoneW {
-			c.After(16 * time.Millisecond)
+			blockui.ScheduleInvalidate(16 * time.Millisecond)
 		}
 		m.pluginZoneW = zone
 		m.pluginInlineN = len(inline)
@@ -171,13 +175,15 @@ func renderPluginTitlebarButtons(c *ui.Context, p TitlebarProps, dividerBefore, 
 		return
 	}
 	if dividerBefore {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(2).Background(theme.Ocean().BtnBorder)
+		// TODO(mygo 1.0): .Background(theme.Ocean().BtnBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Margin(0, 2, 0, 2), s.Background(theme.Ocean().BtnBorder))
 	}
 	for _, b := range inline {
-		renderPluginTitlebarButton(c, p, b)
+		renderPluginTitlebarButton(p, b)
 	}
 	if dividerAfter {
-		ui.Box(c).Size(1, 14).Shrink(0).MarginX(2).Background(theme.Ocean().BtnBorder)
+		// TODO(mygo 1.0): .Background(theme.Ocean().BtnBorder) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Margin(0, 2, 0, 2), s.Background(theme.Ocean().BtnBorder))
 	}
 }
 
@@ -186,112 +192,94 @@ func isDotBadge(badge string) bool {
 	return badge == "." || badge == "•" || badge == "dot"
 }
 
-func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.ResolvedTitlebarButton) {
+func renderPluginTitlebarButton(p TitlebarProps, b plugins.ResolvedTitlebarButton) {
+	c := ui.Current()
 	pal := theme.Ocean()
 	slotID := pluginButtonSlotID(b)
 	ctxOpen := p.MenuState != nil && p.MenuState.PluginCtxOpen && p.MenuState.PluginCtxSlotID == slotID
 	key := "titlebar-plugin:" + slotID
 	legacyProbeID := "titlebar-plugin-" + b.PluginID + "-" + b.ID
-	c.Key(key)
 	boxSize := theme.ChromeBoxSize
 	boxRad := theme.RadiusMD
 	if theme.GlassShellEnabled() {
 		boxSize = theme.GlassCapsuleBtnSize
 		boxRad = theme.RadiusPill
 	}
-	btn := ui.ButtonBase(c).Size(boxSize, boxSize).Shrink(0).Center().
-		Radius(boxRad).Cursor(ui.CursorPointer)
+	btn := ui.ButtonBase().Key(key).Style(s.Width(boxSize), s.Height(boxSize), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Radius(boxRad), s.Cursor(s.CursorPointer))
 	if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
 		p.MenuState.PluginDragGate.Attach(btn, slotID, pluginButtonDragItem{SlotID: slotID, FromTray: false}, blockui.DefaultDragThreshold)
 	}
-	dropTarget := false
-	dropAfter := false
 	if p.OnReorderPluginButton != nil {
-		if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" && dragged.SlotID != slotID {
-			dropTarget = true
-			bRect := btn.Bounds()
-			if px, _, hasPos := btn.PointerPosition(); hasPos && bRect.W > 0 {
-				dropAfter = px >= bRect.W*0.5
+		btn.OnDrop(func(dropped pluginButtonDragItem, at ui.Point) {
+			if dropped.SlotID != "" && dropped.SlotID != slotID {
+				bRect := btn.Bounds()
+				after := bRect.W > 0 && at.X >= bRect.X+bRect.W*0.5
+				p.OnReorderPluginButton(dropped.SlotID, slotID, after, true)
+				blockui.Invalidate()
 			}
-		}
-		if dropped, ok := ui.Drop[pluginButtonDragItem](btn); ok && dropped.SlotID != "" && dropped.SlotID != slotID {
-			after := dropAfter
-			bRect := btn.Bounds()
-			if px, _, hasPos := btn.PointerPosition(); hasPos && bRect.W > 0 {
-				after = px >= bRect.W*0.5
-			}
-			p.OnReorderPluginButton(dropped.SlotID, slotID, after, true)
-		}
+		})
 	}
 	if ctxOpen {
-		btn.Bind(&p.MenuState.PluginCtxTrigger)
+		btn.Ref(&p.MenuState.PluginCtxTrigger)
 	}
 	btn.Label(pluginButtonLabel(b))
 	if b.Tooltip != "" && !ctxOpen {
-		blockui.RichTooltip(c, btn, blockui.TooltipSpec{
+		blockui.RichTooltip(btn, blockui.TooltipSpec{
 			Placement: blockui.TooltipBelow,
 			Rows:      []blockui.TooltipRow{{Trigger: b.Tooltip}},
 		})
 	}
-	hovered := btn.Hovered()
-	pressed := btn.Pressed()
 	active := b.Active || ctxOpen
-	bgCol, bdCol, hasBorder := ui.Transparent, ui.Transparent, active
+	bgCol, bdCol, hasBorder := s.Transparent, s.Transparent, active
+	var hoverBG, pressBG s.Color
 	if theme.GlassShellEnabled() {
 		g := pal.Glass(false)
 		hasBorder = false
-		switch {
-		case active || pressed:
+		hoverBG = g.CapsuleHoverBG
+		pressBG = g.CapsuleActiveBG
+		if active {
 			bgCol = g.CapsuleActiveBG
-		case hovered:
-			bgCol = g.CapsuleHoverBG
 		}
 	} else if active {
 		bgCol = pal.Selected
 		bdCol = pal.SelectedBorder
-	} else if pressed || hovered {
-		bgCol = pal.ShellChrome().Hover
+		hoverBG = pal.Selected
+		pressBG = pal.Selected
+	} else {
+		hoverBG = pal.ShellChrome().Hover
+		pressBG = pal.ShellChrome().Hover
 	}
 	blockui.AnimateSurfaceColors(btn, bgCol, bdCol, hasBorder)
-	blockui.TactileButton(btn, hovered, pressed, false)
+	btn.Style(s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(pressBG)))
+	blockui.TactileButton(btn, false, false, false)
 
 	badge := strings.TrimSpace(b.Badge)
 	dotBadge := isDotBadge(badge)
 	btn.Children(func() {
 		ic := pal.DuoIconColors(pal.TextSecondary)
-		if active || hovered || pressed {
+		if active {
 			ic = pal.DuoIconColors(pal.Text)
 		}
-		pluginui.DrawDuoSpecAnimated(c, b.Icon, theme.IconChrome, ic, active || hovered || pressed)
+		pluginui.DrawDuoSpecAnimated(b.Icon, theme.IconChrome, ic, active)
 		if badge != "" && !dotBadge {
-			chip := ui.Box(c).Absolute().Top(0).Right(0).Height(13).MinWidth(13).PaddingX(theme.Space2).
-				Center().Radius(theme.RadiusPill).Background(pal.Accent).IgnoreInput(true)
+			chip := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(13), s.MinWidth(13), s.Padding(0, theme.Space2, 0, theme.Space2), s.Align(s.Center), s.Justify(s.Center), s.Radius(theme.RadiusPill), s.Background(pal.Accent)).IgnoreInput(true)
 			if theme.GlassShellEnabled() {
-				chip.Top(-1).Right(-1).Height(15).MinWidth(15).Border(theme.GlassBadgeRingWidth, titlebarBadgeRim(c, pal))
+				chip.Style(s.Top(-1), s.Right(-1), s.Height(15), s.MinWidth(15), s.BorderWidth(theme.GlassBadgeRingWidth), s.BorderColor(titlebarBadgeRim(pal)))
 			}
 			chip.Children(func() {
-				ui.Text(c, badge).FontSize(theme.FontMicro).LineHeight(1).
-					FontWeight(theme.WeightControl).TextColor(pal.AccentText).SingleLine()
+				ui.Text(badge).Style(s.FontSize(theme.FontMicro), s.LineHeight(1), s.FontWeight(s.Weight(
+					theme.WeightControl)), s.TextColor(pal.AccentText), s.SingleLine(true))
 			})
 		}
 	})
-	if dotBadge || dropTarget || blockui.IsProbeEnabled() {
-		dot, ring, accent := pal.Accent, titlebarBadgeRim(c, pal), pal.Accent
-		after := dropAfter
-		showDrop := dropTarget
+	if dotBadge || blockui.IsProbeEnabled() {
+		dot, ring := pal.Accent, titlebarBadgeRim(pal)
 		showDot := dotBadge
 		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 			blockui.RecordBounds(key, r)
 			blockui.RecordBounds(legacyProbeID, r)
 			if showDot {
 				paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-			}
-			if showDrop {
-				x := r.X
-				if after {
-					x = r.X + r.W - 2
-				}
-				pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(r.H-8, 10)}, accent, 1)
 			}
 		})
 	}
@@ -300,20 +288,39 @@ func renderPluginTitlebarButton(c *ui.Context, p TitlebarProps, b plugins.Resolv
 			p.MenuState.PluginCtxAnchor = bounds
 		}
 	}
-	openCtx := btn.RightClicked() ||
-		((btn.Shortcut(0, ui.KeyP) || btn.Shortcut(ui.Shift, ui.KeyF10)) && !c.ShortcutRepeated())
-	if openCtx && p.MenuState != nil && (p.OnTogglePinPlugin != nil || p.OnSetPluginToolbarPosition != nil || p.OnOpenPluginStore != nil) {
-		p.MenuState.Close()
-		p.MenuState.PluginCtxOpen = true
-		p.MenuState.PluginCtxSlotID = slotID
-		p.MenuState.PluginCtxAnchor = btn.Bounds()
-		p.MenuState.MenuTrigger = &p.MenuState.PluginCtxTrigger
-	} else if btn.Clicked() && p.OnPluginButton != nil {
-		p.OnPluginButton(b)
+	openCtxMenu := func() {
+		if p.MenuState != nil && (p.OnTogglePinPlugin != nil || p.OnSetPluginToolbarPosition != nil || p.OnOpenPluginStore != nil) {
+			p.MenuState.Close()
+			p.MenuState.PluginCtxOpen = true
+			p.MenuState.PluginCtxSlotID = slotID
+			p.MenuState.PluginCtxAnchor = btn.Bounds()
+			p.MenuState.MenuTrigger = &p.MenuState.PluginCtxTrigger
+			blockui.Invalidate()
+		}
 	}
+	btn.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 1 {
+			openCtxMenu()
+		}
+	})
+	btn.OnShortcut(0, ui.KeyP, func() {
+		if !c.ShortcutRepeated() {
+			openCtxMenu()
+		}
+	})
+	btn.OnShortcut(ui.Shift, ui.KeyF10, func() {
+		if !c.ShortcutRepeated() {
+			openCtxMenu()
+		}
+	})
+	btn.OnClick(func() {
+		if p.OnPluginButton != nil {
+			p.OnPluginButton(b)
+		}
+	})
 }
 
-func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
+func renderFeedbackButton(p TitlebarProps) {
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotFeedback)
 	label := def.UIText()
 	tip := label
@@ -332,41 +339,34 @@ func renderFeedbackButton(c *ui.Context, p TitlebarProps) {
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, def.Icon, opts)
-	dropOver := false
+	btn := blockui.IconButton(def.Icon, opts)
 	if p.OnSetPluginToolbarPosition != nil {
-		if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" {
-			dropOver = true
-		}
-		if dropped, ok := ui.Drop[pluginButtonDragItem](btn); ok && dropped.SlotID != "" {
-			if dropped.FromTray && p.OnReorderPluginButton != nil {
-				p.OnReorderPluginButton(dropped.SlotID, "", true, true)
-			}
-			p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
-		}
-	}
-	if (p.HasFeedbackDraft && !p.FeedbackOpen) || dropOver {
-		pal := theme.Ocean()
-		dot, ring, accent := pal.Accent, titlebarBadgeRim(c, pal), pal.Accent
-		showDot := p.HasFeedbackDraft && !p.FeedbackOpen
-		showDrop := dropOver
-		// DrawOver replaces the smoke probe's, so record its bounds here too.
-		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-			blockui.RecordBounds("titlebar-feedback", r)
-			if showDot {
-				paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-			}
-			if showDrop {
-				pt.Fill(ui.Rect{X: r.X, Y: r.Y + 4, W: 2, H: max(r.H-8, 10)}, accent, 1)
+		btn.OnDrop(func(dropped pluginButtonDragItem, _ ui.Point) {
+			if dropped.SlotID != "" {
+				if dropped.FromTray && p.OnReorderPluginButton != nil {
+					p.OnReorderPluginButton(dropped.SlotID, "", true, true)
+				}
+				p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
+				blockui.Invalidate()
 			}
 		})
 	}
-	if btn.Clicked() && p.OnToggleFeedback != nil {
-		p.OnToggleFeedback()
+	if p.HasFeedbackDraft && !p.FeedbackOpen {
+		pal := theme.Ocean()
+		dot, ring := pal.Accent, titlebarBadgeRim(pal)
+		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			blockui.RecordBounds("titlebar-feedback", r)
+			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
+		})
 	}
+	btn.OnClick(func() {
+		if p.OnToggleFeedback != nil {
+			p.OnToggleFeedback()
+		}
+	})
 }
 
-func renderAIButton(c *ui.Context, p TitlebarProps) {
+func renderAIButton(p TitlebarProps) {
 	def, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotAI)
 	sc := nonEmptyOr(p.ShortcutAI, "cmd-j")
 	opts := blockui.IconButtonOptions{
@@ -381,56 +381,38 @@ func renderAIButton(c *ui.Context, p TitlebarProps) {
 		opts.Size = theme.GlassCapsuleBtnSize
 		opts.Radius = theme.RadiusPill
 	}
-	btn := blockui.IconButton(c, def.Icon, opts)
+	btn := blockui.IconButton(def.Icon, opts)
 	if p.OnSetPluginToolbarPosition != nil {
-		dropOver := false
-		dropAfter := false
-		if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" {
-			dropOver = true
-			bRect := btn.Bounds()
-			if px, _, hasPos := btn.PointerPosition(); hasPos && bRect.W > 0 {
-				dropAfter = px >= bRect.W*0.5
-			}
-		}
-		if dropped, ok := ui.Drop[pluginButtonDragItem](btn); ok && dropped.SlotID != "" {
-			after := dropAfter
-			bRect := btn.Bounds()
-			if px, _, hasPos := btn.PointerPosition(); hasPos && bRect.W > 0 {
-				after = px >= bRect.W*0.5
-			}
-			if dropped.FromTray && p.OnReorderPluginButton != nil {
-				p.OnReorderPluginButton(dropped.SlotID, "", true, true)
-			}
-			if after {
-				p.OnSetPluginToolbarPosition(model.PluginToolbarAfterAI)
-			} else {
-				p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
-			}
-		}
-		if dropOver {
-			accent := theme.Ocean().Accent
-			after := dropAfter
-			btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-				blockui.RecordBounds("titlebar-ai", r)
-				x := r.X
-				if after {
-					x = r.X + r.W - 2
+		btn.OnDrop(func(dropped pluginButtonDragItem, at ui.Point) {
+			if dropped.SlotID != "" {
+				bRect := btn.Bounds()
+				after := bRect.W > 0 && at.X >= bRect.X+bRect.W*0.5
+				if dropped.FromTray && p.OnReorderPluginButton != nil {
+					p.OnReorderPluginButton(dropped.SlotID, "", true, true)
 				}
-				pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(r.H-8, 10)}, accent, 1)
-			})
+				if after {
+					p.OnSetPluginToolbarPosition(model.PluginToolbarAfterAI)
+				} else {
+					p.OnSetPluginToolbarPosition(model.PluginToolbarBeforeBuiltin)
+				}
+				blockui.Invalidate()
+			}
+		})
+	}
+	btn.OnClick(func() {
+		if p.OnToggleAI != nil {
+			p.OnToggleAI()
 		}
-	}
-	if btn.Clicked() && p.OnToggleAI != nil {
-		p.OnToggleAI()
-	}
+	})
 }
 
 // renderPageMorePill is thinkly-fast titlebar_split_pill: the page more button,
 // joined with the annotation send segment when the note has annotations. Its
 // sub-items follow plugins.TitlebarPillSlots(group).
-func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW float32) {
+func renderPageMorePill(p TitlebarProps, group string, availW float32) {
+	c := ui.Current()
 	pal := theme.Ocean()
-	vpW, _ := c.Size()
+	vpW, _ := blockui.WindowSize(c)
 	narrow := isNarrowTitlebar(vpW, availW)
 	pillSubs := plugins.TitlebarPillSlots(group)
 	sendIdx := slices.Index(pillSubs, plugins.TitlebarSlotSendAll)
@@ -448,16 +430,15 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 		}
 	}
 	open := p.MenuState != nil && p.MenuState.PageMenuOpen
-	c.Key("titlebar-action-pill")
-	pill := ui.Row(c).Shrink(0).AlignItems(ui.Center).Radius(theme.RadiusMD)
+	pill := ui.Row().Key("titlebar-action-pill").Style(s.NoShrink(true), s.Align(s.Center), s.Radius(theme.RadiusMD))
 	target := float32(0)
-	bg, border := ui.Transparent, ui.Transparent
+	bg, border := s.Transparent, s.Transparent
 	if split {
 		target, bg, border = 1, pal.Menu, pal.BtnBorder
 	}
 	pillHeight := theme.HeightChrome
 	if theme.GlassShellEnabled() {
-		pill.Radius(theme.RadiusPill)
+		pill.Style(s.Radius(theme.RadiusPill))
 		pillHeight = theme.GlassCapsuleBtnSize
 		if split {
 			g := pal.Glass(false)
@@ -466,20 +447,18 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 	}
 	reveal := blockui.RevealTo(pill, "pillReveal", target)
 	inset := pillInset * reveal
-	pill.Height(pillHeight + inset).Padding(inset)
+	pill.Style(s.Height(pillHeight+inset), s.Padding(inset))
 	blockui.AnimateSurfaceColors(pill, bg, border, true)
 	pill.Children(func() {
 		moreDef, _ := plugins.BuiltinTitlebarSlotDef(plugins.TitlebarSlotMore)
-		// Leaving a send-capable group (e.g. Markdown -> source): keep the send
-		// segment on its default left side until the collapse animation ends.
 		if sendIdx < 0 && reveal > 0.001 {
-			renderSendGroup(c, p, reveal, false)
+			renderSendGroup(p, reveal, false)
 		}
 		for _, sub := range pillSubs {
 			switch sub {
 			case plugins.TitlebarSlotSendAll:
 				if split || reveal > 0.001 {
-					renderSendGroup(c, p, reveal, sendAfterMore)
+					renderSendGroup(p, reveal, sendAfterMore)
 				}
 			case plugins.TitlebarSlotMore:
 				moreTitle := moreDef.UIText()
@@ -499,7 +478,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					moreSize = theme.GlassCapsuleBtnSize
 					moreRad = theme.RadiusPill
 				}
-				btn := blockui.IconButton(c, moreDef.Icon, blockui.IconButtonOptions{
+				btn := blockui.IconButton(moreDef.Icon, blockui.IconButtonOptions{
 					ID:          "titlebar-more",
 					Label:       moreLabel,
 					Tooltip:     "",
@@ -510,7 +489,7 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					ChromeHover: !split,
 				})
 				if foldedSendAttention && !open {
-					blockui.RichTooltip(c, btn, blockui.TooltipSpec{
+					blockui.RichTooltip(btn, blockui.TooltipSpec{
 						Placement: blockui.TooltipBelow,
 						Rows: []blockui.TooltipRow{{
 							Trigger:   moreTitle,
@@ -520,74 +499,84 @@ func renderPageMorePill(c *ui.Context, p TitlebarProps, group string, availW flo
 					})
 				}
 				if p.MenuState != nil {
-					btn.Bind(&p.MenuState.PageMoreTrigger)
+					btn.Ref(&p.MenuState.PageMoreTrigger)
 				}
-				moreDropOver := false
-				if dragged, over := ui.DragOver[pluginButtonDragItem](btn); over && dragged.SlotID != "" && !dragged.FromTray {
-					moreDropOver = true
-					if p.MenuState != nil && !open {
-						now := c.Now()
-						if now.IsZero() {
-							now = time.Now()
-						}
+				btn.OnDragOver(func(dragged pluginButtonDragItem, over bool) {
+					if p.MenuState == nil || dragged.SlotID == "" || dragged.FromTray {
+						return
+					}
+					if !over {
+						p.MenuState.PluginMoreHoverSince = time.Time{}
+						return
+					}
+					if !p.MenuState.PageMenuOpen {
+						now := time.Now()
 						if p.MenuState.PluginMoreHoverSince.IsZero() {
 							p.MenuState.PluginMoreHoverSince = now
-							c.After(220 * time.Millisecond)
-						} else if now.Sub(p.MenuState.PluginMoreHoverSince) >= 220*time.Millisecond {
-							p.MenuState.Close()
-							p.MenuState.PageMenuOpen = true
-							p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
+							c.After(220*time.Millisecond, func() {
+								if p.MenuState != nil && !p.MenuState.PluginMoreHoverSince.IsZero() && !p.MenuState.PageMenuOpen {
+									p.MenuState.Close()
+									p.MenuState.PageMenuOpen = true
+									p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
+									blockui.Invalidate()
+								}
+							})
 						}
 					}
-				} else if p.MenuState != nil && !p.MenuState.PluginMoreHoverSince.IsZero() {
-					p.MenuState.PluginMoreHoverSince = time.Time{}
-				}
-				if dropped, ok := ui.Drop[pluginButtonDragItem](btn); ok && dropped.SlotID != "" && !dropped.FromTray {
-					if p.MenuState != nil {
-						p.MenuState.PluginMoreHoverSince = time.Time{}
+				})
+				btn.OnDrop(func(dropped pluginButtonDragItem, _ ui.Point) {
+					if dropped.SlotID != "" && !dropped.FromTray {
+						if p.MenuState != nil {
+							p.MenuState.PluginMoreHoverSince = time.Time{}
+						}
+						if p.OnReorderPluginButton != nil {
+							p.OnReorderPluginButton(dropped.SlotID, "", true, false)
+							blockui.Invalidate()
+						}
 					}
-					if p.OnReorderPluginButton != nil {
-						p.OnReorderPluginButton(dropped.SlotID, "", true, false)
-					}
-				}
-				if (!open && (foldedSendAttention || trayAttention)) || moreDropOver {
+				})
+				if !open && (foldedSendAttention || trayAttention) {
 					dot := pal.Accent
 					if foldedSendAttention {
 						dot = pal.AnnotSendDot
 					}
-					ring := titlebarBadgeRim(c, pal)
-					showDot := !open && (foldedSendAttention || trayAttention)
-					showOutline := moreDropOver
-					outlineCol := pal.Accent
-					outlineRad := moreRad
+					ring := titlebarBadgeRim(pal)
 					btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
 						blockui.RecordBounds("titlebar-more", r)
-						if showOutline {
-							pt.Stroke(r, outlineCol, outlineRad, 1.5)
-						}
-						if showDot {
-							paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
+						paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
+					})
+				}
+				if p.MenuState != nil {
+					ms := p.MenuState
+					btn.Draw(func(_ *ui.Painter, r ui.Rect) {
+						if r.W > 0 {
+							ms.PageMenuAnchor = r
 						}
 					})
 				}
-				if b := btn.Bounds(); p.MenuState != nil && b.W > 0 {
-					p.MenuState.PageMenuAnchor = b
-				}
-				if btn.Clicked() && p.MenuState != nil {
+				btn.OnClick(func() {
+					if p.MenuState == nil {
+						return
+					}
+					if b := btn.Bounds(); b.W > 0 {
+						p.MenuState.PageMenuAnchor = b
+					}
 					p.MenuState.Close()
 					p.MenuState.PageMenuOpen = !open
 					if !open {
 						p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
 					}
-				}
+					blockui.Invalidate()
+				})
 			}
 		}
 	})
 }
 
-func titlebarBadgeRim(c *ui.Context, pal theme.Palette) ui.Color {
+func titlebarBadgeRim(pal theme.Palette) s.Color {
+	c := ui.Current()
 	if !theme.GlassShellEnabled() {
-		return ui.Transparent
+		return s.Transparent
 	}
 	if c.Preferences().ReduceTransparency {
 		return pal.Menu
@@ -595,7 +584,7 @@ func titlebarBadgeRim(c *ui.Context, pal theme.Palette) ui.Color {
 	return pal.Glass(false).CapsuleBG.Over(pal.Paper)
 }
 
-func paintTitlebarBadgeDot(p *ui.Painter, box ui.Rect, size, inset float32, dot, ring ui.Color) {
+func paintTitlebarBadgeDot(p *ui.Painter, box ui.Rect, size, inset float32, dot, ring s.Color) {
 	r := ui.Rect{X: box.X + box.W - size - inset, Y: box.Y + inset, W: size, H: size}
 	if ring.A > 0 {
 		w := theme.GlassBadgeRingWidth
@@ -609,47 +598,45 @@ const pillInset = 2
 
 // renderSendGroup clips the send segment and divider to reveal × their width,
 // anchored to the more button's adjacent edge, fading with the reveal.
-func renderSendGroup(c *ui.Context, p TitlebarProps, reveal float32, sendAfterMore bool) {
+func renderSendGroup(p TitlebarProps, reveal float32, sendAfterMore bool) {
 	pal := theme.Ocean()
 	moving := reveal < 0.999
-	c.Key("titlebar-send-group")
-	clip := ui.Box(c).Shrink(0)
+	clip := ui.Box().Key("titlebar-send-group").Style(s.NoShrink(true))
 	if moving {
-		clip.ClipX().Opacity(reveal)
+		clip.Style(s.Overflow(s.ClipX), s.Opacity(reveal))
 	}
 	clip.Children(func() {
-		c.Key("titlebar-send-content")
-		content := ui.Row(c).Shrink(0).AlignItems(ui.Center).Gap(pillInset)
+		content := ui.Row().Key("titlebar-send-content").Style(s.NoShrink(true), s.Align(s.Center), s.Gap(pillInset))
 		if sendAfterMore {
-			content.Padding(0, 0, 0, pillInset)
+			content.Style(s.Padding(0, 0, 0, pillInset))
 		} else {
-			content.Padding(0, pillInset, 0, 0)
+			content.Style(s.Padding(0, pillInset, 0, 0))
 		}
 		if moving {
 			natural := content.Bounds().W
 			if natural <= 0 {
-				c.Invalidate()
+				blockui.Invalidate()
 			}
 			shown := natural * reveal
-			clip.Width(shown)
+			clip.Style(s.Width(shown))
 			if !sendAfterMore {
-				content.Translate(shown-natural, 0)
+				content.Style(s.X(shown - natural))
 			}
 		}
 		content.Children(func() {
 			if sendAfterMore {
-				ui.Box(c).Size(1, 14).Shrink(0).Background(pal.BtnBorder)
-				renderSendAllSegment(c, p)
+				ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Background(pal.BtnBorder))
+				renderSendAllSegment(p)
 			} else {
-				renderSendAllSegment(c, p)
-				ui.Box(c).Size(1, 14).Shrink(0).Background(pal.BtnBorder)
+				renderSendAllSegment(p)
+				ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Background(pal.BtnBorder))
 			}
 		})
 	})
 }
 
 // renderSendAllSegment is thinkly-fast send_all_button: `统一发送 n` / `生成中…`.
-func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
+func renderSendAllSegment(p TitlebarProps) {
 	pal := theme.Ocean()
 	enabled := p.AnnotDrafts > 0 && !p.AnnotGenerating && p.OnSendAnnotations != nil
 	active := enabled || p.AnnotGenerating
@@ -660,41 +647,35 @@ func renderSendAllSegment(c *ui.Context, p TitlebarProps) {
 	if p.AnnotGenerating {
 		label = theme.Tr("生成中…", "Generating…")
 	}
-	c.Key("annotations-send-all")
-	btn := ui.ButtonBase(c).Height(24).PaddingX(9).Gap(6).Shrink(0).Radius(theme.RadiusSM).Center().Label(label).Disabled(!enabled).DimDisabled(false)
+	btn := ui.ButtonBase().Key("annotations-send-all").Style(s.Height(24), s.Padding(0, 9, 0, 9), s.Gap(6), s.NoShrink(true), s.Radius(theme.RadiusSM), s.Align(s.Center), s.Justify(s.Center)).Label(label).Disabled(!enabled).DimDisabled(false)
 	fg := pal.TextSecondary
-	bg := ui.Transparent
+	bg := s.Transparent
 	if active {
 		fg = pal.AnnotSendFG
 		bg = pal.Selected
 	} else {
-		btn.Opacity(0.55)
+		btn.Style(s.Opacity(0.55))
 	}
-	hovered := false
-	pressed := false
+	blockui.AnimateSurfaceColors(btn, bg, s.Transparent, false)
 	if enabled {
-		btn.Cursor(ui.CursorPointer)
-		hovered = btn.Hovered()
-		pressed = btn.Pressed()
-		if hovered && !pressed {
-			bg = pal.Hover
-		}
+		btn.Style(s.Cursor(s.CursorPointer), s.Hover(s.Background(pal.Hover)))
 	}
-	blockui.AnimateSurfaceColors(btn, bg, ui.Transparent, false)
-	blockui.TactileCard(btn, hovered, pressed, false, !enabled)
+	blockui.TactileCard(btn, false, false, false, !enabled)
 	btn.Children(func() {
 		if p.AnnotGenerating {
-			ui.Spinner(c).FontSize(theme.IconInline).TextColor(pal.Accent)
+			ui.Spinner().Style(s.FontSize(theme.IconInline), s.TextColor(pal.Accent))
 		} else {
-			ui.Box(c).Size(7, 7).Shrink(0).Radius(theme.RadiusPill).Background(pal.AnnotSendDot)
+			ui.Box().Style(s.Width(7), s.Height(7), s.NoShrink(true), s.Radius(theme.RadiusPill), s.Background(pal.AnnotSendDot))
 		}
-		ui.Text(c, label).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).FontWeight(theme.WeightControl).TextColor(fg).SingleLine()
+		ui.Text(label).Style(s.FontSize(theme.FontBody), s.LineHeight(20.0/theme.FontBody), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(fg), s.SingleLine(true))
 		if p.AnnotDrafts > 0 && !p.AnnotGenerating {
-			ui.Text(c, strconv.Itoa(p.AnnotDrafts)).FontSize(theme.FontBody).LineHeight(20.0 / theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
+			ui.Text(strconv.Itoa(p.AnnotDrafts)).Style(s.FontSize(theme.FontBody), s.LineHeight(20.0/theme.FontBody), s.FontWeight(s.Weight(theme.WeightControl)), s.TextColor(pal.Accent), s.SingleLine(true))
 		}
 	})
 	blockui.Probe(btn, "annotations-send-all")
-	if enabled && btn.Clicked() {
-		p.OnSendAnnotations()
+	if enabled {
+		btn.OnClick(func() {
+			p.OnSendAnnotations()
+		})
 	}
 }

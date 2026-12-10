@@ -11,6 +11,7 @@ import (
 	"block/internal/media"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -38,7 +39,8 @@ func (s *TabSurface) saveVideoProgress() {
 }
 
 // trackVideoProgress saves the position every few seconds while playing and right when playback stops.
-func (s *TabSurface) trackVideoProgress(c *ui.Context, p *ui.VideoPlayer) {
+func (s *TabSurface) trackVideoProgress(p *ui.VideoPlayer) {
+	c := ui.Current()
 	now := c.Now()
 	playing := p.Playing()
 	if !s.videoMoved {
@@ -176,29 +178,31 @@ func (s *TabSurface) videoCoverImage() ui.ImageSource {
 }
 
 // renderVideoPreview draws a video file tab with Block's own player, the same one the expanded viewer uses.
-func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path string)) {
+func (s *TabSurface) renderVideoPreview(onOpenExternal func(path string)) {
 	pal := theme.Ocean()
 	player := s.ensureVideoPlayer()
 	if player == nil {
-		c.Key("video-preview-failed")
-		blockui.EmptyStage(c, pal.Paper, theme.EmptyStateWidth, func() {
-			icons.Mascot(c, icons.MascotReadError, theme.EmptyMascotSize)
-			blockui.EmptyHeading(c, filepath.Base(s.Path))
-			blockui.EmptyLead(c, theme.Tr("当前视频格式不支持预览", "This video format can't be previewed")).
-				MaxWidth(theme.EmptyActionWidth)
-			ui.Row(c).Margin(theme.Space20, 0, 0, 0).Children(func() {
-				ic := icons.LinkOpen
-				btn := blockui.ActionButton(c, "video-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &ic, blockui.ButtonSecondary, false)
-				if btn.Clicked() && onOpenExternal != nil {
-					onOpenExternal(s.Path)
-				}
+		ui.Box().Key("video-preview-failed").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			blockui.EmptyStage(pal.Paper, theme.EmptyStateWidth, func() {
+				icons.Mascot(icons.MascotReadError, theme.EmptyMascotSize)
+				blockui.EmptyHeading(filepath.Base(s.Path))
+				blockui.EmptyLead(theme.Tr("当前视频格式不支持预览", "This video format can't be previewed")).
+					Style(style.MaxWidth(theme.EmptyActionWidth))
+				ui.Row().Style(style.Margin(theme.Space20, 0, 0, 0)).Children(func() {
+					ic := icons.LinkOpen
+					btn := blockui.ActionButton("video-open-external", theme.Tr("用默认应用打开", "Open in Default App"), &ic, blockui.ButtonSecondary, false)
+					btn.OnClick(func() {
+						if onOpenExternal != nil {
+							onOpenExternal(s.Path)
+						}
+					})
+				})
 			})
 		})
 		return
 	}
-	s.trackVideoProgress(c, player)
-	c.Key("video-preview-stage")
-	stage := ui.Box(c).Fill().Background(pal.Paper)
+	s.trackVideoProgress(player)
+	stage := ui.Box().Key("video-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(pal.Paper))
 	blockui.Probe(stage, "video-preview-stage")
 	stage.Children(func() {
 		opts := blockui.VideoPlayerOptions{
@@ -209,6 +213,7 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 			PosterUntilPlayed: true,
 			OnToggleFill: func() {
 				s.videoFill = !s.videoFill
+				blockui.Invalidate()
 			},
 		}
 		if open := s.OnOpenSiblingVideo; open != nil {
@@ -219,10 +224,10 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		}
 		if s.videoTheater.Active {
 			// Fullscreen: the player moves to a window-covering layer; the tab underneath stays blank.
-			blockui.RenderVideoTheater(c, player, &s.videoCtrl, &s.videoTheater, opts)
+			blockui.RenderVideoTheater(player, &s.videoCtrl, &s.videoTheater, opts)
 			return
 		}
-		opts.StageWidth, opts.StageHeight = previewStageSize(c, stage)
+		opts.StageWidth, opts.StageHeight = previewStageSize(stage)
 		opts.InLightbox = true
 		opts.FollowTheme = true
 		opts.CaptureKeys = true
@@ -230,9 +235,9 @@ func (s *TabSurface) renderVideoPreview(c *ui.Context, onOpenExternal func(path 
 		opts.AllowVolumeKeys = true
 		opts.OnToggleFullscreen = func() {
 			s.videoTheater.Enter()
-			c.Invalidate()
+			blockui.Invalidate()
 		}
-		blockui.RenderVideoPlayer(c, player, &s.videoCtrl, opts)
+		blockui.RenderVideoPlayer(player, &s.videoCtrl, opts)
 	})
 }
 
@@ -279,7 +284,7 @@ func (w *Workspace) openSiblingVideo(from *TabSurface, path string) {
 
 // settleVideoHandoff gives a pending handoff to the surface it waited for, or drops it when the
 // tab went elsewhere. While still waiting in fullscreen it keeps the window covered.
-func (w *Workspace) settleVideoHandoff(c *ui.Context, activeTab string, activeSurf *TabSurface) {
+func (w *Workspace) settleVideoHandoff(activeTab string, activeSurf *TabSurface) {
 	h := w.videoHandoff
 	if h == nil {
 		return
@@ -292,7 +297,7 @@ func (w *Workspace) settleVideoHandoff(c *ui.Context, activeTab string, activeSu
 		}
 		activeSurf.videoTheater = h.theater
 	case activeTab == h.path && activeSurf == nil && time.Now().Before(h.deadline):
-		blockui.RenderVideoTheaterCurtain(c, "tab-video", &h.theater)
+		blockui.RenderVideoTheaterCurtain("tab-video", &h.theater)
 		return
 	default:
 		h.theater.Exit()

@@ -125,7 +125,7 @@ type Controller struct {
 	host    model.WorkspaceHost
 	codec   model.MarkdownCodec
 
-	services ui.Services
+	services bui.Services
 
 	open          bool
 	fullscreen    bool
@@ -154,21 +154,34 @@ type Controller struct {
 	deferredDrafts   []model.SentDraft
 	tabDrafts        map[uint64]tabDraft
 
-	composerEpoch       int
-	composerHandle      ui.Handle
-	composerComposing   bool
-	composerSelectEnd   bool
-	composerDockH       float32
-	messagesList        ui.ListState
-	messagesScroll      ui.ScrollState
-	scrollToBottom      bool
-	scrollToBottomForce bool
-	lastScrollY         float32
-	lastScrollMaxY      float32
-	pickerList          ui.ListState
-	mdOpts              markdown.Options
-	mdThemeKey          mdPaletteKey
-	streamCache         *chatStreamCache
+	composerEpoch        int
+	composerHandle       ui.Element
+	composerDraftSig     *ui.Signal[string]
+	composerDragOver     bool
+	composerComposing    bool
+	composerSelectEnd    bool
+	composerDockH        float32
+	scrollWrapH          float32
+	headerBox            ui.Rect
+	messagesScroll       *ui.ScrollState
+	scrollToBottom       bool
+	scrollToBottomForce  bool
+	lastScrollY          float32
+	lastScrollMaxY       float32
+	pickerScroll         *ui.ScrollState
+	pickerNavSelected    int
+	pickerNavPointer     bool
+	pickerScrollNeedSync bool
+	mdOpts               markdown.Options
+	mdThemeKey           mdPaletteKey
+	streamCache          *chatStreamCache
+	streamChrome         *streamChromeState
+	codeCopiedUntil      map[string]time.Time
+	deepFolds            map[string]bool
+	deepTabs             map[string]int
+	thinkFullExpand      map[string]bool
+	stepDetailReveal     map[string]bool
+	composerRimCache     composerRimCache
 
 	pickIndex        int
 	pickerDismissed  bool
@@ -186,14 +199,18 @@ type Controller struct {
 	pickerCache      pickerItemsCache
 
 	historyOpen      bool
-	historyScroll    ui.ScrollState
+	historyScroll    *ui.ScrollState
+	historyCursor    int
 	panelBox         ui.Rect
 	histTriggerBox   ui.Rect
 	deckOpen         bool
 	deckSearch       string
+	deckSearchSig    *ui.Signal[string]
 	deckTriggerBox   ui.Rect
-	deckSearchHandle ui.Handle
-	deckScroll       ui.ScrollState
+	deckSearchHandle ui.Element
+	deckScroll       *ui.ScrollState
+	deckCursor       int
+	deckFilterCache  deckModelFilterCache
 
 	backendStatuses map[model.BackendKind]BackendStatus
 	backendModels   map[model.BackendKind][]ModelOption
@@ -282,7 +299,7 @@ type Controller struct {
 	addAgentCopiedCmd string
 	addAgentErr       string
 	addAgentShowAll   bool
-	addAgentScroll    ui.ScrollState
+	addAgentScroll    *ui.ScrollState
 
 	annotCfg            model.AnnotationConfig
 	deepAI              bool
@@ -290,9 +307,51 @@ type Controller struct {
 	annotMenuOpen       bool
 	annotMenuBackend    model.BackendKind
 	annotMenuSearch     string
+	annotSearchSig      *ui.Signal[string]
 	annotMenuTriggerBox ui.Rect
-	annotMenuScroll     ui.ScrollState
-	annotSearchHandle   ui.Handle
+	annotMenuScroll     *ui.ScrollState
+	annotMenuCursor     int
+	annotFilterCache    annotFilterCache
+	annotSearchHandle   ui.Element
+}
+
+type deckModelFilterCache struct {
+	valid    bool
+	query    string
+	count    int
+	hash     uint64
+	filtered []ModelOption
+}
+
+type indexedAnnotChoice struct {
+	idx   int
+	opt   ModelOption
+	score int
+}
+
+type annotFilterCache struct {
+	valid    bool
+	query    string
+	count    int
+	hash     uint64
+	filtered []indexedAnnotChoice
+}
+
+func focusElement(el ui.Element) {
+	if el.Valid() {
+		el.Focus()
+	}
+}
+
+func isElementFocused(el ui.Element) bool {
+	return el.Valid() && el.Focused()
+}
+
+func ensureScrollState(st **ui.ScrollState) *ui.ScrollState {
+	if *st == nil {
+		*st = ui.NewScrollState()
+	}
+	return *st
 }
 
 // NewController initializes an AI Controller backed by dataDir, host, and codec.
@@ -309,6 +368,19 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 		host:                  host,
 		codec:                 codec,
 		panelWidth:            defaultPanelWidth,
+		messagesScroll:        ui.NewScrollState(),
+		pickerScroll:          ui.NewScrollState(),
+		historyScroll:         ui.NewScrollState(),
+		historyCursor:         -1,
+		deckScroll:            ui.NewScrollState(),
+		deckCursor:            -1,
+		addAgentScroll:        ui.NewScrollState(),
+		annotMenuScroll:       ui.NewScrollState(),
+		annotMenuCursor:       -1,
+		streamChrome:          &streamChromeState{thinkTiming: make(map[string]*thinkTimingEntry)},
+		codeCopiedUntil:       make(map[string]time.Time),
+		deepFolds:             make(map[string]bool),
+		deepTabs:              make(map[string]int),
 		notebookStates:        make(map[string]model.NotebookSessionState),
 		tabDrafts:             make(map[uint64]tabDraft),
 		runs:                  make(map[uint64]*convRunState),
@@ -338,7 +410,6 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 	needAnnotRefresh := ctrl.loadAllFromDisk()
 	ctrl.settingsExpandedProv = ctrl.providerCfg.Provider
 	ctrl.syncSettingsFieldsLocked()
-	ctrl.messagesList.FollowEnd = true
 	if ctrl.providerCfg.Enabled && !ctrl.mockResponder && needAnnotRefresh != "" {
 		ctrl.refreshAnnotationModelsAsync(needAnnotRefresh)
 	}
@@ -982,7 +1053,7 @@ func (c *Controller) SetOpen(open bool) {
 		c.pendingClip = nil
 		c.draftSelection = nil
 	} else {
-		c.composerHandle.Focus()
+		focusElement(c.composerHandle)
 	}
 	shouldRefresh := open && !c.mockResponder
 	c.mu.Unlock()
@@ -1015,7 +1086,7 @@ func (c *Controller) ToggleOpen() {
 		c.pendingClip = nil
 		c.draftSelection = nil
 	} else {
-		c.composerHandle.Focus()
+		focusElement(c.composerHandle)
 	}
 	shouldRefresh := next && !c.mockResponder
 	c.mu.Unlock()
@@ -1824,7 +1895,7 @@ func (c *Controller) NewConversation() {
 	c.pickIndex = 0
 	c.pickerDismissed = false
 	c.composerEpoch++
-	c.composerHandle.Focus()
+	focusElement(c.composerHandle)
 	c.persistActiveDraftLocked()
 	c.mu.Unlock()
 	c.requestRedraw()
@@ -1931,7 +2002,7 @@ func (c *Controller) SelectConversation(id uint64) {
 		c.retryDraft = nil
 	}
 	c.composerEpoch++
-	c.composerHandle.Focus()
+	focusElement(c.composerHandle)
 	c.persistActiveDraftLocked()
 	linkedPlan := c.linkLatestPendingPlanLocked()
 	c.mu.Unlock()

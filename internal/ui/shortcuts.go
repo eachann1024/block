@@ -332,16 +332,16 @@ func IsHostReservedShortcut(mods ui.Modifiers, key ui.Key) bool {
 	return false
 }
 
-// MatchShortcut reports whether the current frame's key press matches spec (e.g. "cmd-shift-t").
-func MatchShortcut(c *ui.Context, spec string) bool {
-	if c == nil {
-		return false
+// OnShortcut registers a window shortcut for spec (e.g. "cmd-shift-t").
+func OnShortcut(spec string, fn func()) {
+	if fn == nil {
+		return
 	}
 	mods, key, ok := ParseShortcut(spec)
 	if !ok {
-		return false
+		return
 	}
-	return c.Shortcut(mods, key)
+	ui.Shortcut(mods, key, fn)
 }
 
 // TreeKeyAction identifies keyboard actions scoped to a focused file tree.
@@ -378,57 +378,54 @@ const (
 	TreeKeyShiftPageDown
 )
 
-// MatchTreeShortcut routes file-tree keyboard bindings only while el or one of
-// its descendants holds focus. Every binding is registered on every frame so
-// mygo's focus-chain routing never leaks keys to window-level editor shortcuts.
-func MatchTreeShortcut(el ui.Element, claimEscape bool) TreeKeyAction {
-	matched := TreeKeyNone
-	check := func(mods ui.Modifiers, key ui.Key, act TreeKeyAction) {
-		if el.Shortcut(mods, key) && matched == TreeKeyNone {
-			matched = act
-		}
+// OnTreeShortcut binds file-tree keyboard shortcuts on el so they trigger fn
+// only while el or one of its descendants holds focus.
+func OnTreeShortcut(el ui.Element, claimEscape bool, fn func(TreeKeyAction)) {
+	if !el.Valid() || fn == nil {
+		return
+	}
+	bind := func(mods ui.Modifiers, key ui.Key, act TreeKeyAction) {
+		el.OnShortcut(mods, key, func() { fn(act) })
 	}
 
 	if theme.IsMacOS() {
-		check(0, ui.KeyEnter, TreeKeyRename)
-		check(0, ui.KeyF2, TreeKeyRename)
-		check(0, ui.KeySpace, TreeKeyOpen)
-		check(ui.Cmd, ui.KeyDown, TreeKeyOpen)
+		bind(0, ui.KeyEnter, TreeKeyRename)
+		bind(0, ui.KeyF2, TreeKeyRename)
+		bind(0, ui.KeySpace, TreeKeyOpen)
+		bind(ui.Cmd, ui.KeyDown, TreeKeyOpen)
 	} else {
-		check(0, ui.KeyF2, TreeKeyRename)
-		check(0, ui.KeyEnter, TreeKeyOpen)
-		check(0, ui.KeySpace, TreeKeyOpen)
+		bind(0, ui.KeyF2, TreeKeyRename)
+		bind(0, ui.KeyEnter, TreeKeyOpen)
+		bind(0, ui.KeySpace, TreeKeyOpen)
 	}
-	check(ui.Cmd, ui.KeyEnter, TreeKeyOpenNewTab)
+	bind(ui.Cmd, ui.KeyEnter, TreeKeyOpenNewTab)
 
-	check(ui.Cmd, ui.KeyBackspace, TreeKeyTrash)
-	check(0, ui.KeyDelete, TreeKeyTrash)
-	check(ui.Cmd, ui.KeyZ, TreeKeyUndoTrash)
-	check(ui.Cmd, ui.KeyA, TreeKeySelectAll)
-	check(ui.Cmd, ui.KeyC, TreeKeyCopy)
-	check(ui.Cmd, ui.KeyX, TreeKeyCut)
-	check(ui.Cmd, ui.KeyV, TreeKeyPaste)
-	check(ui.Cmd, ui.KeyD, TreeKeyDuplicate)
+	bind(ui.Cmd, ui.KeyBackspace, TreeKeyTrash)
+	bind(0, ui.KeyDelete, TreeKeyTrash)
+	bind(ui.Cmd, ui.KeyZ, TreeKeyUndoTrash)
+	bind(ui.Cmd, ui.KeyA, TreeKeySelectAll)
+	bind(ui.Cmd, ui.KeyC, TreeKeyCopy)
+	bind(ui.Cmd, ui.KeyX, TreeKeyCut)
+	bind(ui.Cmd, ui.KeyV, TreeKeyPaste)
+	bind(ui.Cmd, ui.KeyD, TreeKeyDuplicate)
 	if claimEscape {
-		check(0, ui.KeyEscape, TreeKeyEscape)
+		bind(0, ui.KeyEscape, TreeKeyEscape)
 	}
 
-	check(0, ui.KeyUp, TreeKeyUp)
-	check(0, ui.KeyDown, TreeKeyDown)
-	check(ui.Shift, ui.KeyUp, TreeKeyShiftUp)
-	check(ui.Shift, ui.KeyDown, TreeKeyShiftDown)
-	check(0, ui.KeyLeft, TreeKeyLeft)
-	check(0, ui.KeyRight, TreeKeyRight)
-	check(ui.Alt, ui.KeyLeft, TreeKeyAltLeft)
-	check(ui.Alt, ui.KeyRight, TreeKeyAltRight)
-	check(0, ui.KeyHome, TreeKeyHome)
-	check(0, ui.KeyEnd, TreeKeyEnd)
-	check(ui.Shift, ui.KeyHome, TreeKeyShiftHome)
-	check(ui.Shift, ui.KeyEnd, TreeKeyShiftEnd)
-	check(0, ui.KeyPageUp, TreeKeyPageUp)
-	check(0, ui.KeyPageDown, TreeKeyPageDown)
-	check(ui.Shift, ui.KeyPageUp, TreeKeyShiftPageUp)
-	check(ui.Shift, ui.KeyPageDown, TreeKeyShiftPageDown)
-
-	return matched
+	bind(0, ui.KeyUp, TreeKeyUp)
+	bind(0, ui.KeyDown, TreeKeyDown)
+	bind(ui.Shift, ui.KeyUp, TreeKeyShiftUp)
+	bind(ui.Shift, ui.KeyDown, TreeKeyShiftDown)
+	bind(0, ui.KeyLeft, TreeKeyLeft)
+	bind(0, ui.KeyRight, TreeKeyRight)
+	bind(ui.Alt, ui.KeyLeft, TreeKeyAltLeft)
+	bind(ui.Alt, ui.KeyRight, TreeKeyAltRight)
+	bind(0, ui.KeyHome, TreeKeyHome)
+	bind(0, ui.KeyEnd, TreeKeyEnd)
+	bind(ui.Shift, ui.KeyHome, TreeKeyShiftHome)
+	bind(ui.Shift, ui.KeyEnd, TreeKeyShiftEnd)
+	bind(0, ui.KeyPageUp, TreeKeyPageUp)
+	bind(0, ui.KeyPageDown, TreeKeyPageDown)
+	bind(ui.Shift, ui.KeyPageUp, TreeKeyShiftPageUp)
+	bind(ui.Shift, ui.KeyPageDown, TreeKeyShiftPageDown)
 }

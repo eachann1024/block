@@ -5,11 +5,12 @@ import (
 
 	"block/internal/model"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type neonDecoData struct {
-	liveLay   *ui.TextLayout
+	liveLay   *shapedTextLayout
 	liveW     float32
 	liveH     float32
 	liveX     float32
@@ -19,7 +20,7 @@ type neonDecoData struct {
 
 type neonImgBadge struct {
 	dst ui.Rect
-	lay *ui.TextLayout
+	lay *shapedTextLayout
 	w   float32
 	h   float32
 }
@@ -33,9 +34,9 @@ func init() {
 }
 
 func neonBuildDeco(sc *exportScene) {
-	f := ui.Font{Family: fontMono, Size: 10.5, Weight: 600, LineHeight: 1.2}
-	liveLay := ui.ShapeRichTextWith([]ui.Span{{
-		Text: "LIVE", Font: fontMono, Size: 10.5, Weight: 600, LetterSpacing: 2.0,
+	f := exportFont{Family: fontMono, Size: 10.5, Weight: 600, LineHeight: 1.2}
+	liveLay := shapeRichTextWith([]ui.Span{{
+		Text: "LIVE", Style: s.Of(s.Font(fontMono), s.FontSize(10.5), s.FontWeight(600), s.LetterSpacing(2.0)),
 	}}, f, ui.TextShape{Width: 80})
 	lw, lh := liveLay.Size()
 	pillW := lw + 26
@@ -61,7 +62,7 @@ func neonBuildDeco(sc *exportScene) {
 		liveY:   liveY,
 	}
 
-	bf := ui.Font{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
+	bf := exportFont{Family: fontMono, Size: 10, Weight: 600, LineHeight: 1.2}
 	imgIdx := 0
 	for i := range sc.blocks {
 		b := &sc.blocks[i]
@@ -70,8 +71,8 @@ func neonBuildDeco(sc *exportScene) {
 		}
 		imgIdx++
 		label := fmt.Sprintf("IMG_%02d", imgIdx)
-		lay := ui.ShapeRichTextWith([]ui.Span{{
-			Text: label, Font: fontMono, Size: 10, Weight: 600, LetterSpacing: 1.4,
+		lay := shapeRichTextWith([]ui.Span{{
+			Text: label, Style: s.Of(s.Font(fontMono), s.FontSize(10), s.FontWeight(600), s.LetterSpacing(1.4)),
 		}}, bf, ui.TextShape{Width: 120})
 		bw, bh := lay.Size()
 		d.imgBadges = append(d.imgBadges, neonImgBadge{
@@ -133,7 +134,7 @@ func neonPaintUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 
 // neonPaintPerspectiveGrid draws a faint synthwave vanishing-point grid.
 // When topDown is true, lines fade out downward from y0; otherwise they fade out upward toward y0.
-func neonPaintPerspectiveGrid(p *ui.Painter, width, y0, h float32, topDown bool, col ui.Color) {
+func neonPaintPerspectiveGrid(p *ui.Painter, width, y0, h float32, topDown bool, col s.Color) {
 	if h <= 10 || width <= 0 {
 		return
 	}
@@ -179,13 +180,13 @@ func neonPaintOver(p *ui.Painter, sc *exportScene, from, to float32) {
 	if d.liveLay != nil && inBand(d.liveY, d.liveY+d.liveH, from, to, 12) {
 		pill := ui.Rect{X: d.liveX, Y: d.liveY, W: d.liveW, H: d.liveH}
 		p.Fill(pill, rgbaHex(0x0d0c14, 0.78), d.liveH*0.5)
-		p.Stroke(pill, pink.Alpha(0.65), d.liveH*0.5, 1)
+		p.Border(pill, pink.Alpha(0.65), 1, d.liveH*0.5)
 		dotCX := d.liveX + 11
 		dotCY := d.liveY + d.liveH*0.5
 		// Glowing halo + core dot
 		p.Fill(ui.Rect{X: dotCX - 6, Y: dotCY - 6, W: 12, H: 12}, pink.Alpha(0.28), 6)
 		p.Fill(ui.Rect{X: dotCX - 3, Y: dotCY - 3, W: 6, H: 6}, pink, 3)
-		p.TextLayout(d.liveLay, d.liveX+19, d.liveY+4, rgbHex(0xff6aa6))
+		paintTextLayout(p, d.liveLay, d.liveX+19, d.liveY+4, rgbHex(0xff6aa6))
 	}
 
 	// 2. Four HUD L-shaped glowing corner brackets on the body card
@@ -211,19 +212,19 @@ func neonPaintOver(p *ui.Painter, sc *exportScene, from, to float32) {
 			continue
 		}
 		// Soft outer glow frame
-		p.Stroke(ui.Rect{X: ib.dst.X - 1, Y: ib.dst.Y - 1, W: ib.dst.W + 2, H: ib.dst.H + 2}, cyan.Alpha(0.24), 9, 3.5)
-		p.Stroke(ib.dst, cyan.Alpha(0.65), 8, 1)
+		p.Border(ui.Rect{X: ib.dst.X - 1, Y: ib.dst.Y - 1, W: ib.dst.W + 2, H: ib.dst.H + 2}, cyan.Alpha(0.24), 3.5, 9)
+		p.Border(ib.dst, cyan.Alpha(0.65), 1, 8)
 		// Top-left IMG_01 badge
 		bx := ib.dst.X + 10
 		by := ib.dst.Y + 10
 		badge := ui.Rect{X: bx, Y: by, W: ib.w, H: ib.h}
 		p.Fill(badge, rgbaHex(0x0d0c14, 0.82), 4)
-		p.Stroke(badge, cyan.Alpha(0.6), 4, 1)
-		p.TextLayout(ib.lay, bx+7, by+3, cyan)
+		p.Border(badge, cyan.Alpha(0.6), 1, 4)
+		paintTextLayout(p, ib.lay, bx+7, by+3, cyan)
 	}
 }
 
-func neonCorner(p *ui.Painter, x, y, dx, dy float32, col ui.Color) {
+func neonCorner(p *ui.Painter, x, y, dx, dy float32, col s.Color) {
 	// Outer soft glow
 	p.Line(x, y, x+dx, y, 4.5, col.Alpha(0.26))
 	p.Line(x, y, x, y+dy, 4.5, col.Alpha(0.26))

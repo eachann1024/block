@@ -11,6 +11,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,8 +43,8 @@ type CommandPalette struct {
 	selected       int
 	revealSelected bool
 	focusPending   bool
-	inputHandle    ui.Handle
-	scroll         ui.ScrollState
+	inputHandle    *ui.TextInputElement
+	scroll         *ui.ScrollState
 
 	cacheValid    bool
 	cacheQuery    string
@@ -75,13 +76,20 @@ func hashPaletteItems64(items []PaletteItem) uint64 {
 	return h
 }
 
+func (p *CommandPalette) scrollState() *ui.ScrollState {
+	if p.scroll == nil {
+		p.scroll = ui.NewScrollState()
+	}
+	return p.scroll
+}
+
 // Open opens the command palette and resets filter and selection state.
 func (p *CommandPalette) Open() {
 	p.open = true
 	p.query = ""
 	p.lastQuery = ""
 	p.selected = 0
-	p.scroll = ui.ScrollState{}
+	p.scroll = ui.NewScrollState()
 	p.revealSelected = false
 	p.focusPending = true
 	p.cacheValid = false
@@ -93,7 +101,7 @@ func (p *CommandPalette) Close() {
 	p.query = ""
 	p.lastQuery = ""
 	p.selected = 0
-	p.scroll = ui.ScrollState{}
+	p.scroll = ui.NewScrollState()
 	p.revealSelected = false
 	p.focusPending = false
 	p.cacheValid = false
@@ -120,7 +128,8 @@ func (p *CommandPalette) IsOpen() bool {
 }
 
 // Render draws the command palette modal when open and invokes onRun when an item is chosen.
-func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(PaletteItem)) {
+func (p *CommandPalette) Render(items []PaletteItem, onRun func(PaletteItem)) {
+	c := ui.Current()
 	if !p.open {
 		return
 	}
@@ -135,7 +144,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		p.selected = len(filtered) - 1
 	}
 
-	_, vpH := c.Size()
+	_, vpH := blockui.WindowSize(c)
 	maxCardH := commandPaletteMaxHeight
 	if vpH > 0 {
 		availH := max(vpH-2*theme.ModalMarginCentered, 1)
@@ -147,7 +156,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		if p.query != p.lastQuery {
 			p.lastQuery = p.query
 			p.selected = 0
-			p.scroll.Y = 0
+			p.scrollState().ScrollTo(0, 0)
 			filtered = p.filteredItems(items)
 		}
 		if len(filtered) == 0 || p.selected < 0 || p.selected >= len(filtered) {
@@ -158,6 +167,7 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		if onRun != nil {
 			onRun(chosen)
 		}
+		blockui.Invalidate()
 	}
 
 	stepSelection := func(delta int) {
@@ -166,46 +176,60 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 		}
 		p.selected = (p.selected + delta + len(filtered)) % len(filtered)
 		p.revealSelected = true
+		blockui.Invalidate()
 	}
 
-	blockui.Dialog(c, "command-palette", theme.Tr("命令面板", "Command Palette"), &p.open, blockui.ModalLayout{
+	blockui.Dialog("command-palette", theme.Tr("命令面板", "Command Palette"), &p.open, blockui.ModalLayout{
 		Width:     commandPaletteWidth,
 		MaxHeight: maxCardH,
 		Centered:  true,
+		OnClose: func() {
+			p.Close()
+			blockui.Invalidate()
+		},
 	}, func() {
-		if blockui.MatchShortcut(c, blockui.DefaultCommandPaletteShortcut) ||
-			(!theme.IsMacOS() && (c.Shortcut(0, ui.KeyF1) || c.Shortcut(ui.Ctrl, ui.KeyF4))) {
+		blockui.OnShortcut(blockui.DefaultCommandPaletteShortcut, func() {
 			if !c.ShortcutRepeated() {
 				p.Close()
-				return
+				blockui.Invalidate()
 			}
-		}
-		if p.focusPending {
-			p.inputHandle.Focus()
-			p.focusPending = false
+		})
+		if !theme.IsMacOS() {
+			ui.Shortcut(0, ui.KeyF1, func() {
+				if !c.ShortcutRepeated() {
+					p.Close()
+					blockui.Invalidate()
+				}
+			})
+			ui.Shortcut(ui.Ctrl, ui.KeyF4, func() {
+				if !c.ShortcutRepeated() {
+					p.Close()
+					blockui.Invalidate()
+				}
+			})
 		}
 
-		var in ui.Element
-		ui.Row(c.Key("command-palette-header")).FillWidth().Height(commandPaletteHeaderH).Shrink(0).
-			Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space10).AlignItems(ui.Center).
+		querySig := ui.NewSignal(p.query)
+		var in *ui.TextInputElement
+		ui.Row().Key("command-palette-header").Style(style.Width(style.Fill), style.Height(commandPaletteHeaderH), style.NoShrink(true), style.Padding(0, theme.Space16, 0, theme.Space16), style.Gap(theme.Space10), style.Align(style.Center)).
 			Children(func() {
-				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
-				in = ui.TextInputBase(c.Key("command-palette-input"), &p.query).
-					Grow(1).MinWidth(0).Height(30).Padding(0).
-					Label(theme.Tr("命令面板", "Command Palette")).
-					Placeholder(theme.Tr("输入命令名称…", "Type a command…")).
-					PlaceholderColor(pal.Placeholder).
-					FontSize(theme.FontEditor).FixedLineHeight(theme.LineTitle).
-					TextColor(pal.Text).CaretColor(pal.Accent).CaretWidth(2).
-					Bind(&p.inputHandle).AutoFocus()
-				blockui.InputEditMenu(in)
-				blockui.Probe(in, "command-palette-input")
+				icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
+				in = ui.TextInputBase(querySig)
+				p.inputHandle = in
+				in.Placeholder(theme.Tr("输入命令名称…", "Type a command…")).Key("command-palette-input").
+					Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Padding(0), style.PlaceholderColor(pal.Placeholder), style.FontSize(theme.FontEditor), style.FixedLineHeight(theme.LineTitle), style.TextColor(pal.Text), style.CaretColor(pal.Accent), style.CaretWidth(2)).Label(theme.Tr("命令面板", "Command Palette")).
+					AutoFocus()
+				if p.focusPending {
+					in.Focus()
+					p.focusPending = false
+				}
+				blockui.InputEditMenu(in.Element)
+				blockui.Probe(in.Element, "command-palette-input")
 			})
 
-		if in.Valid() {
-			composing := in.Composing()
+		if in != nil && in.Valid() {
 			in.OnTextKey(func(k ui.TextKey) bool {
-				if composing {
+				if in.Composing() {
 					return false
 				}
 				switch k.Key {
@@ -220,25 +244,32 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					return true
 				case ui.KeyEscape:
 					p.Close()
+					blockui.Invalidate()
 					return true
 				case ui.KeyW:
 					if k.Mods == ui.Cmd {
 						p.Close()
+						blockui.Invalidate()
 						return true
 					}
 				}
 				return false
 			})
-			if in.Changed() || p.query != p.lastQuery {
-				p.lastQuery = p.query
-				p.selected = 0
-				p.scroll.Y = 0
-				p.revealSelected = true
-				filtered = p.filteredItems(items)
-			}
-			if !in.Composing() && in.Submitted() {
-				runSelected()
-			}
+			in.OnChange(func() {
+				p.query = querySig.Peek()
+				if p.query != p.lastQuery {
+					p.lastQuery = p.query
+					p.selected = 0
+					p.scrollState().ScrollTo(0, 0)
+					p.revealSelected = true
+				}
+				blockui.Invalidate()
+			})
+			in.OnSubmit(func() {
+				if !in.Composing() {
+					runSelected()
+				}
+			})
 		}
 
 		if len(filtered) == 0 {
@@ -246,11 +277,10 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			if len(items) == 0 {
 				emptyMsg = theme.Tr("暂无可用命令", "No commands available")
 			}
-			empty := ui.Box(c.Key("command-palette-empty")).FillWidth().Height(commandPaletteEmptyH).Center().
-				Padding(0, theme.Space24, 0, theme.Space24)
+			empty := ui.Box().Key("command-palette-empty").Style(style.Width(style.Fill), style.Height(commandPaletteEmptyH), style.Align(style.Center), style.Justify(style.Center), style.Padding(0, theme.Space24, 0, theme.Space24))
 			blockui.Probe(empty, "command-palette-empty")
 			empty.Children(func() {
-				ui.Text(c, emptyMsg).FontSize(theme.FontSmall).TextColor(pal.TextSecondary).SingleLine()
+				ui.Text(emptyMsg).Style(style.FontSize(theme.FontSmall), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 			})
 		} else {
 			glassShell := theme.GlassShellEnabled()
@@ -258,9 +288,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 			if glassShell {
 				listGap = theme.Space4
 			}
-			scroll := blockui.Scroll(c.Key("command-palette-list"), &p.scroll).
-				FillWidth().MaxHeight(maxBodyH).
-				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(listGap)
+			scroll := blockui.Scroll(p.scrollState()).Key("command-palette-list").
+				Style(style.Width(style.Fill), style.MaxHeight(maxBodyH),
+					style.Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8), style.Gap(listGap))
 			scroll.Children(func() {
 				for idx, it := range filtered {
 					item := it
@@ -270,32 +300,28 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 					if glassShell {
 						rowRad = theme.RadiusListG
 					}
-					row := ui.ButtonBase(c.Key(rowID)).FillWidth().
-						Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12).
-						Radius(rowRad).Cursor(ui.CursorPointer).TabStop(false).Label(item.Title)
-					hovered := row.Hovered()
-					pressed := row.Pressed()
-					slidePill := glassShell && selected && blockui.SlidesSelection(c)
+					row := ui.ButtonBase().Key(rowID).Style(style.Width(style.Fill), style.Padding(theme.Space8, theme.Space12, theme.Space8, theme.Space12), style.Radius(rowRad), style.Cursor(style.CursorPointer)).TabStop(false).Label(item.Title)
+					slidePill := glassShell && selected && blockui.SlidesSelection()
 					// A sliding capsule, drawn as the row's first child, is the selection surface.
-					blockui.ListRowSurface(row, !slidePill && (selected || pressed), !slidePill && hovered)
-					blockui.TactileCard(row, hovered, pressed, selected, false)
+					blockui.ListRowSurface(row, !slidePill && selected, false)
+					blockui.TactileCard(row, false, false, selected, false)
 					if selected && p.revealSelected {
 						blockui.RevealActiveItem(row)
 						p.revealSelected = false
 					}
 					row.Children(func() {
 						if slidePill {
-							blockui.SlidingSelectionPill(c, commandPaletteSelectionMatch{})
+							blockui.SlidingSelectionPill(commandPaletteSelectionMatch{})
 						}
-						ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(theme.Space10).Children(func() {
+						ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(theme.Space10)).Children(func() {
 							if item.Icon != nil && len(item.Icon.StrokePaths) > 0 {
 								ic := pal.DuoIconColors(pal.TextSecondary)
-								if selected || hovered || pressed {
+								if selected {
 									ic = pal.DuoIconColors(pal.Text)
 								}
-								pluginui.DrawDuoSpecAnimated(c, *item.Icon, theme.IconRow, ic, selected || hovered || pressed)
+								pluginui.DrawDuoSpecAnimated(*item.Icon, theme.IconRow, ic, selected)
 							}
-							ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
+							ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(theme.Space2)).Children(func() {
 								var titleMarks, subMarks [][2]int
 								if strings.TrimSpace(p.query) != "" {
 									titleMarks = fuzzy.HighlightRanges(item.Title, p.query)
@@ -303,69 +329,62 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 										subMarks = fuzzy.HighlightRanges(item.Subtitle, p.query)
 									}
 								}
-								blockui.HighlightedText(c, item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
-									LineHeight(theme.LineBody / theme.FontBody)
+								blockui.HighlightedText(item.Title, titleMarks, theme.FontBody, theme.WeightControl, pal.Text, pal.SearchHighlight).
+									Style(style.LineHeight(theme.LineBody / theme.FontBody))
 								if item.Subtitle != "" {
-									blockui.HighlightedText(c, item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
-										LineHeight(theme.LineSmall / theme.FontSmall)
+									blockui.HighlightedText(item.Subtitle, subMarks, theme.FontSmall, 0, pal.TextSecondary, pal.SearchHighlight).
+										Style(style.LineHeight(theme.LineSmall / theme.FontSmall))
 								}
 							})
 							if item.Shortcut != "" {
-								blockui.ShortcutKeycap(c, item.Shortcut)
+								blockui.ShortcutKeycap(item.Shortcut)
 							}
 						})
 					})
 					blockui.Probe(row, rowID)
-					if row.Clicked() {
+					row.OnClick(func() {
 						p.Close()
 						if onRun != nil {
 							onRun(item)
 						}
-					}
+						blockui.Invalidate()
+					})
 				}
 			})
 		}
 
-		renderPaletteFooter(c, pal)
+		renderPaletteFooter(pal)
 	})
-
-	if !p.open {
-		p.query = ""
-		p.lastQuery = ""
-		p.selected = 0
-		p.revealSelected = false
-		p.focusPending = false
-	}
 }
 
-func renderPaletteFooter(c *ui.Context, pal theme.Palette) {
+func renderPaletteFooter(pal theme.Palette) {
 	glassShell := theme.GlassShellEnabled()
 	if glassShell {
-		ui.Box(c).FillWidth().Height(1).Shrink(0).Background(pal.Glass(false).ModalBorder)
+		ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Background(pal.Glass(false).ModalBorder))
 	}
-	footer := ui.Row(c.Key("command-palette-footer")).FillWidth().Height(commandPaletteFooterH).Shrink(0).
-		Padding(0, theme.Space16, 0, theme.Space16).Gap(theme.Space12).AlignItems(ui.Center)
+	footer := ui.Row().Key("command-palette-footer").Style(style.Width(style.Fill), style.Height(commandPaletteFooterH), style.NoShrink(true), style.Padding(0, theme.Space16, 0, theme.Space16), style.Gap(theme.Space12), style.Align(style.Center))
 	if !glassShell {
-		footer.Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner).
-			Background(pal.Sidebar)
+		footer.Style(style.Radius(0, 0, theme.RadiusXLInner, theme.RadiusXLInner),
+			style.Background(pal.Sidebar))
 	}
 	footer.Children(func() {
-		renderPaletteHint(c, pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
+		renderPaletteHint(pal, []string{"↑", "↓"}, theme.Tr("选择", "Select"))
 		enterKey := "↵"
 		if !theme.IsMacOS() {
 			enterKey = "Enter"
 		}
-		renderPaletteHint(c, pal, []string{enterKey}, theme.Tr("运行", "Run"))
-		renderPaletteHint(c, pal, []string{"esc"}, theme.Tr("关闭", "Close"))
+		renderPaletteHint(pal, []string{enterKey}, theme.Tr("运行", "Run"))
+		renderPaletteHint(pal, []string{"esc"}, theme.Tr("关闭", "Close"))
 	})
 }
 
-func renderPaletteHint(c *ui.Context, pal theme.Palette, keys []string, label string) {
-	ui.Row(c).AlignItems(ui.Center).Gap(theme.Space6).Children(func() {
+func renderPaletteHint(pal theme.Palette, keys []string, label string) {
+	ui.Row().Style(style.Align(style.Center), style.Gap(theme.Space6)).Children(func() {
 		for _, k := range keys {
-			blockui.Keycap(c, k)
+			blockui.Keycap(k)
 		}
-		ui.Text(c, label).FontSize(theme.FontMeta).TextColor(pal.TextSecondary).SingleLine()
+		// TODO(mygo 1.0): .TextColor(pal.TextSecondary) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Text(label).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true))
 	})
 }
 

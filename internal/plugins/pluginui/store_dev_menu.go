@@ -7,10 +7,11 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
+func renderStoreDevEntry(ctrl *Controller) {
 	_, installingID, _, _ := ctrl.sup.StoreStatus()
 	devPlugins := ctrl.sup.DevPlugins()
 	devBusy := installingID == "__manual__" || installingID == "__dev__"
@@ -24,7 +25,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 	}
 
 	lbl := theme.Tr("导入与开发", "Import & Develop")
-	btn := bui.IconButton(c, icons.Code, bui.IconButtonOptions{
+	btn := bui.IconButton(icons.Code, bui.IconButtonOptions{
 		ID:          "app-store-dev",
 		Label:       lbl,
 		Tooltip:     lbl,
@@ -38,7 +39,7 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 	if b := btn.Bounds(); b.W > 0 {
 		ctrl.storeDevMenuAnchor = b
 	}
-	if btn.Clicked() {
+	btn.OnClick(func() {
 		nextOpen := !ctrl.storeDevMenuOpen
 		ctrl.storeFilterOpen = false
 		ctrl.storeDevMenuOpen = nextOpen
@@ -47,16 +48,18 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 		if nextOpen && ctrl.sup != nil {
 			ctrl.sup.RefreshDevPluginsAsync()
 		}
-	}
+		bui.Invalidate()
+	})
 
-	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
-	renderStoreLinkDialog(c, ctrl, installingID)
-	renderStoreLocalImportDialog(c, ctrl, installingID)
-	renderStoreDevErrorDialog(c, ctrl)
-	renderStoreClipboardFallbackDialog(c, ctrl)
+	renderStoreDevMenu(ctrl, btn, devPlugins, installingID)
+	renderStoreLinkDialog(ctrl, installingID)
+	renderStoreLocalImportDialog(ctrl, installingID)
+	renderStoreDevErrorDialog(ctrl)
+	renderStoreClipboardFallbackDialog(ctrl)
 }
 
-func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string) {
+func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string) {
+	c := ui.Current()
 	if !ctrl.storeDevMenuOpen || ctrl.storeDevMenuAnchor.W <= 0 {
 		return
 	}
@@ -83,8 +86,8 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 				ID:    "app-store-dev-item-" + dp.Folder,
 				Label: name,
 				Hint:  devPluginStateHint(dp.State),
-				CustomIcon: func(ic *ui.Context, size float32, colors theme.IconColors) {
-					DrawDuoSpec(ic, iconSpec, size, colors)
+				CustomIcon: func(size float32, colors theme.IconColors) {
+					DrawDuoSpec(iconSpec, size, colors)
 				},
 				Danger:   isInvalid,
 				Disabled: busy && !isInvalid,
@@ -142,7 +145,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 			Icon:  &sparklesIc,
 			OnClick: func() {
 				ctrl.storeDevMenuOpen = false
-				ctrl.copyAIPluginPrompt(c, "")
+				ctrl.copyAIPluginPrompt("")
 			},
 		},
 		bui.MenuItemSpec{
@@ -178,7 +181,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 		},
 	)
 
-	vpW, vpH := c.Size()
+	vpW, vpH := bui.WindowSize(c)
 	menuW := min(theme.TableMenuWidth, max(vpW-theme.Space16, 1))
 	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).
@@ -188,27 +191,31 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	ui.Overlay(c, func() {
-		scrim := ui.Box(c.Key("app-store-dev-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0)
-		c.Key("app-store-dev-menu")
-		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column(c).Absolute().Left(pl.X).Top(pl.Y).Width(menuW).MaxHeight(maxH).Role(ui.RoleMenu)), pl)
+	ui.Overlay(func() {
+		scrim := ui.Box().Key("app-store-dev-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
+		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("app-store-dev-menu").Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 		focusStoreMenu(ctrl, card)
-		bui.NavigateMenu(c, card, items, &ctrl.storeDevMenuCursor)
+		bui.NavigateMenu(card, items, &ctrl.storeDevMenuCursor)
 		bui.Probe(card, "app-store-dev-menu")
 		card.Children(func() {
 			scrollMaxH := max(maxH-theme.MenuPadding*2, theme.MenuItemHeight)
-			bui.Scroll(c.Key("app-store-dev-scroll")).Column().FillWidth().MinWidth(0).MaxHeight(scrollMaxH).Gap(theme.MenuGap).Children(func() {
+			bui.Scroll(nil).Key("app-store-dev-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(scrollMaxH), s.Gap(theme.MenuGap)).Children(func() {
 				for i, it := range items {
-					bui.MenuRow(c, it, i == ctrl.storeDevMenuCursor)
+					bui.MenuRow(it, i == ctrl.storeDevMenuCursor)
 				}
 			})
 		})
-		if scrim.OverlayShortcut(0, ui.KeyEscape) {
+		scrim.OverlayShortcut(0, ui.KeyEscape, func() {
 			ctrl.storeDevMenuOpen = false
-			opener.Focus()
-		} else if card.PressedOutside() {
+			if opener.Valid() {
+				opener.Focus()
+			}
+			bui.Invalidate()
+		})
+		card.OnPressOutside(func() {
 			ctrl.storeDevMenuOpen = false
-		}
+			bui.Invalidate()
+		})
 	})
 }
 
@@ -229,7 +236,7 @@ func devPluginStateHint(state plugins.DevPluginState) string {
 	}
 }
 
-func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string) {
+func renderStoreLinkDialog(ctrl *Controller, installingID string) {
 	if !ctrl.storeLinkDialogOpen {
 		return
 	}
@@ -237,55 +244,70 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 	title := theme.Tr("从链接安装", "Install from Link")
 	spec := ctrl.manualSpecValue()
 
-	bui.Dialog(c, "app-store-link-dialog", title, &ctrl.storeLinkDialogOpen, bui.ModalLayout{
+	bui.Dialog("app-store-link-dialog", title, &ctrl.storeLinkDialogOpen, bui.ModalLayout{
 		Width:    theme.ModalDefaultWidth,
 		Centered: true,
 		NoScroll: true,
+		OnClose: func() {
+			ctrl.storeLinkDialogOpen = false
+			bui.Invalidate()
+		},
 	}, func() {
-		bui.ModalBody(c, func() {
-			bui.ModalTitle(c, title)
+		bui.ModalBody(func() {
+			bui.ModalTitle(title)
 
-			well, in := bui.InputWell(c, "app-store-manual-input-well", theme.Space12, theme.Space12, func() ui.Element {
-				return ui.TextInputBase(c.Key("app-store-manual-input"), &spec).
-					Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).
+			specSig := ui.NewSignal(spec)
+			var textIn *ui.TextInputElement
+			well, in := bui.InputWell("app-store-manual-input-well", theme.Space12, theme.Space12, func() ui.Element {
+				textIn = ui.TextInputBase(specSig)
+				textIn.Placeholder(theme.Tr("输入 owner/repo、压缩包 URL 或本地目录路径", "Enter owner/repo, archive URL, or local directory path")).Key("app-store-manual-input").
 					Label(theme.Tr("插件来源", "Plugin Source")).
-					FontSize(theme.FontBody).
-					FixedLineHeight(theme.LineBody).
-					TextColor(pal.Text).CaretColor(pal.Accent).
-					PlaceholderColor(pal.Placeholder)
+					Style(s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.TextColor(pal.Text), s.CaretColor(pal.Accent), s.PlaceholderColor(pal.Placeholder))
+				if ctrl.storeLinkFocusPending {
+					textIn.AutoFocus()
+					ctrl.storeLinkFocusPending = false
+				}
+				return textIn.Element
 			})
-			well.Height(theme.HeightControl).Radius(theme.RadiusMD).FillWidth().MinWidth(0)
-			inBG, _ := pal.InputSurfaceColors(in.Focused(), well.Hovered())
-			well.Background(inBG)
-			if in.Focused() {
-				bui.ApplyInputFocusHalo(well)
-			}
+			inBG, _ := pal.InputSurfaceColors(false, false)
+			inHoverBG, _ := pal.InputSurfaceColors(false, true)
+			well.Style(s.Height(theme.HeightControl), s.Radius(theme.RadiusMD), s.Width(s.Fill), s.MinWidth(0), s.Background(inBG), s.Hover(s.Background(inHoverBG)))
 			bui.InputEditMenu(in)
 			bui.Probe(well, "app-store-manual-input")
-			if ctrl.storeLinkFocusPending {
-				in.Focus()
-				ctrl.storeLinkFocusPending = false
-			}
-			if in.Changed() {
-				ctrl.setManualSpec(spec)
-			}
-			submitted := in.Submitted()
 
 			manualBusy := installingID == "__manual__"
 			disabled := (installingID != "" && !manualBusy) || strings.TrimSpace(spec) == ""
+			submitInstall := func() {
+				source := strings.TrimSpace(ctrl.manualSpecValue())
+				if source == "" || (installingID != "" && !manualBusy) || manualBusy {
+					return
+				}
+				ctrl.storeLinkDialogOpen = false
+				ctrl.RequestManualInstall(source, func(pluginID string) {
+					ctrl.clearManualSpec()
+					ctrl.clearPluginState(pluginID)
+				})
+				bui.Invalidate()
+			}
+			textIn.OnChange(func() {
+				ctrl.setManualSpec(specSig.Peek())
+				bui.Invalidate()
+			})
+			textIn.OnSubmit(submitInstall)
 
-			ui.Row(c).FillWidth().MinWidth(0).Justify(ui.End).AlignItems(ui.Center).Gap(theme.Space8).Children(func() {
-				cancelBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Justify(s.End), s.Align(s.Center), s.Gap(theme.Space8)).Children(func() {
+				cancelBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:    "app-store-link-cancel",
 					Label: theme.Tr("取消", "Cancel"),
 					Style: bui.ButtonGhost,
 				})
-				if cancelBtn.Clicked() {
+				cancelBtn.OnClick(func() {
 					ctrl.storeLinkDialogOpen = false
-				}
+					bui.Invalidate()
+				})
 
 				installIc := icons.Download
-				installBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
+				installBtn := bui.ActionButtonWithOptions(bui.ActionButtonOptions{
 					ID:       "app-store-manual-install",
 					Label:    theme.Tr("安装", "Install"),
 					Leading:  &installIc,
@@ -293,14 +315,7 @@ func renderStoreLinkDialog(c *ui.Context, ctrl *Controller, installingID string)
 					Disabled: disabled,
 					Loading:  manualBusy,
 				})
-				if (installBtn.Clicked() || submitted) && !disabled && !manualBusy {
-					source := spec
-					ctrl.storeLinkDialogOpen = false
-					ctrl.RequestManualInstall(source, func(pluginID string) {
-						ctrl.clearManualSpec()
-						ctrl.clearPluginState(pluginID)
-					})
-				}
+				installBtn.OnClick(submitInstall)
 			})
 		})
 	})

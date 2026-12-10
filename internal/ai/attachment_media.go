@@ -503,7 +503,7 @@ func applyExifOrientation(src *image.RGBA, orient int) *image.RGBA {
 // copyAttachmentToClipboard prepares an image (as upright PNG) or full UTF-8 text
 // attachment for the system clipboard. Expensive image transcoding runs off the UI
 // thread and is flushed on the next UI frame so large JPEGs never stall the interface.
-func (c *Controller) copyAttachmentToClipboard(svc ui.Services, att model.Attachment) bool {
+func (c *Controller) copyAttachmentToClipboard(svc bui.Services, att model.Attachment) bool {
 	if !att.IsImage() && !attachmentIsText(att) {
 		return false
 	}
@@ -553,7 +553,7 @@ func (c *Controller) cancelPendingClipboardLocked() {
 	c.pendingClip = nil
 }
 
-func (c *Controller) flushPendingClipboard(svc ui.Services) {
+func (c *Controller) flushPendingClipboard(svc bui.Services) {
 	c.mu.Lock()
 	clip := c.pendingClip
 	if clip != nil && clip.seq != c.clipSeq {
@@ -566,7 +566,7 @@ func (c *Controller) flushPendingClipboard(svc ui.Services) {
 	}
 }
 
-func applyAttachmentClip(svc ui.Services, clip pendingAttachmentClip) {
+func applyAttachmentClip(svc bui.Services, clip pendingAttachmentClip) {
 	if len(clip.pngBytes) > 0 {
 		svc.WriteClipboardData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, clip.pngBytes))))
 	} else if clip.text != "" {

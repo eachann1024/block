@@ -7,6 +7,7 @@ import (
 
 	"block/internal/model"
 	"block/internal/theme"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -224,7 +225,7 @@ func neighborFilesForDeletedPath(entries []model.FileEntry, expanded map[string]
 // renderVirtualizedTreeRows renders the visible [firstIdx, lastIdx) window plus
 // any pinned rows (active inline rename, drag-drop target, or pending reveal) at their exact
 // vertical offsets so focus and drag state survive scrolling on 100k-row trees.
-func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow, firstIdx, lastIdx int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool, rowClicked *bool) {
+func renderVirtualizedTreeRows(p SidebarProps, rows []flatTreeRow, firstIdx, lastIdx int, rowGap float32, treeFocus ui.Element, suppressHover bool, anyDragOver *bool, rowClicked *bool) {
 	var pins [4]int
 	pinCount := 0
 	addPin := func(path string) {
@@ -258,7 +259,8 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			return
 		}
 		h := float32(count)*theme.TreeRowPitch - rowGap
-		ui.Box(c.Key(key)).FillWidth().Height(max(h, 0))
+		// TODO(mygo 1.0): .Height(max(h, 0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key(key).Style(style.Width(style.Fill), style.Height(max(h, 0)))
 	}
 
 	topSpacerKey := func(i int) string {
@@ -292,7 +294,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			break
 		}
 		emitSpacer(topSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
+		if renderTreeRow(p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 		cursor = pins[i] + 1
@@ -300,7 +302,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 
 	emitSpacer("tree-virt-top", firstIdx-cursor)
 	for i := firstIdx; i < lastIdx; i++ {
-		if renderTreeRow(c, p, rows, rows[i], treeFocus, suppressHover, rowClicked) {
+		if renderTreeRow(p, rows, rows[i], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 	}
@@ -311,7 +313,7 @@ func renderVirtualizedTreeRows(c *ui.Context, p SidebarProps, rows []flatTreeRow
 			continue
 		}
 		emitSpacer(botSpacerKey(i), pins[i]-cursor)
-		if renderTreeRow(c, p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
+		if renderTreeRow(p, rows, rows[pins[i]], treeFocus, suppressHover, rowClicked) {
 			*anyDragOver = true
 		}
 		cursor = pins[i] + 1

@@ -8,6 +8,7 @@ import (
 	"block/internal/plugins/pluginui"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -141,8 +142,9 @@ type pluginPanelScrollKey struct{}
 // renderDockedPanel must run every frame, open or not, so the shared dock
 // motion animates a plugin panel opened or closed through the plugin API;
 // wrap styles its surface (the glass slab) inside the moving slot.
-func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
-	return blockui.DockPanelGapHandoff(c, "docked-plugin-slot", open, width, gap, true, false, handoff, func() {
+func (h *pluginHostUI) renderDockedPanel(open bool, width, vpW, cardHorizMargin, gap float32, handoff blockui.DockHandoff, wrap func(ui.Element) ui.Element) float32 {
+	c := ui.Current()
+	return blockui.DockPanelGapHandoff("docked-plugin-slot", open, width, gap, true, false, handoff, func() {
 		ref := h.currentOrClosingPanel()
 		if ref == nil {
 			return
@@ -162,22 +164,21 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 		sbCollapsed := h.w.state.SidebarCollapsed
 		h.w.mu.RUnlock()
 		maxW := ChatLimit(vpW-cardHorizMargin, sbW, sbCollapsed, ChatMinW, ChatMaxW)
-		host := ui.Row(c.Key("plugin-panel-host")).FillHeight().Shrink(0)
+		host := ui.Row().Key("plugin-panel-host").Style(s.Height(s.Fill), s.NoShrink(true))
 		if wrap != nil {
 			host = wrap(host)
 		}
 		host.Children(func() {
-			if blockui.VerticalResizeHandle(c, "plugin-panel-resize", &pw, ChatMinW, maxW, true) {
-				h.setPanelWidth(pw)
-				c.Invalidate()
-			}
+			blockui.VerticalResizeHandle("plugin-panel-resize", &pw, ChatMinW, maxW, true, func(nextW float32) {
+				h.setPanelWidth(nextW)
+				blockui.Invalidate()
+			})
 
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column(c.Key("plugin-side-panel")).FillHeight().Width(width).Shrink(0).
-				TextColor(pal.Text)
+			col := ui.Column().Key("plugin-side-panel").Style(s.Height(s.Fill), s.Width(width), s.NoShrink(true), s.TextColor(pal.Text))
 			if !glassShell {
-				col.Background(pal.Paper)
+				col.Style(s.Background(pal.Paper))
 			}
 			blockui.Probe(col, "plugin-side-panel")
 			col.Children(func() {
@@ -187,35 +188,28 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 					hdrHeight = theme.GlassTopOverlayClear
 					rightPad = theme.Space8
 				}
-				header := ui.Row(c.Key("plugin-panel-header")).FillWidth().Height(hdrHeight).Shrink(0).
-					Padding(0, rightPad, 0, theme.Space16).Gap(theme.Space8).
-					AlignItems(ui.Center)
+				header := ui.Row().Key("plugin-panel-header").Style(s.Width(s.Fill), s.Height(hdrHeight), s.NoShrink(true), s.Padding(0, rightPad, 0, theme.Space16), s.Gap(theme.Space8), s.Align(s.Center))
 				if glassEdges {
-					header.Absolute().Top(0).Left(0).Right(0).ZIndex(5).PassThrough()
+					header.Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(5)).PassThrough(true)
 				} else if !glassShell {
-					header.Background(pal.Paper)
+					header.Style(s.Background(pal.Paper))
 				}
 				header.Children(func() {
 					if len(panel.Icon.StrokePaths) > 0 {
-						pluginui.DrawDuoSpec(c, panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
+						pluginui.DrawDuoSpec(panel.Icon, theme.IconRow, pal.DuoIconColors(pal.Text))
 					}
 					titleSize, titleLine, titleWeight, titleColor := theme.FontSmall, theme.LineSmall, theme.WeightControl, pal.TextSecondary
 					if glassShell {
 						titleSize, titleLine, titleWeight, titleColor = theme.FontBody, theme.LineBody, theme.WeightTitle, pal.Text
 					}
-					title := ui.Text(c, panel.Title).
-						FontSize(titleSize).
-						FixedLineHeight(titleLine).
-						FontWeight(titleWeight).
-						TextColor(titleColor).
-						Shrink(1).
-						MinWidth(0).
-						SingleLine().
-						Ellipsis("…")
+					title := ui.Text(panel.Title).
+						Style(s.FontSize(titleSize), s.FixedLineHeight(titleLine), s.FontWeight(s.Weight(
+
+							titleWeight)), s.TextColor(titleColor), s.Shrink(1), s.MinWidth(0), s.SingleLine(true), s.Ellipsis("…"))
 					if !glassShell {
-						title.MaxWidth(theme.TitleBarTitleMaxWidth)
+						title.Style(s.MaxWidth(theme.TitleBarTitleMaxWidth))
 					}
-					ui.Spacer(c)
+					ui.Spacer()
 					renderActions := func() {
 						btnSize := float32(0)
 						btnRad := float32(0)
@@ -223,20 +217,20 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 							btnSize = theme.GlassCapsuleBtnSize
 							btnRad = theme.RadiusPill
 						}
-						closeBtn := blockui.IconButton(c, icons.Close, blockui.IconButtonOptions{
+						closeBtn := blockui.IconButton(icons.Close, blockui.IconButtonOptions{
 							ID:      "plugin-panel-close",
 							Label:   theme.Tr("关闭面板", "Close panel"),
 							Tooltip: theme.Tr("关闭", "Close"),
 							Size:    btnSize,
 							Radius:  btnRad,
 						})
-						if closeBtn.Clicked() {
+						closeBtn.OnClick(func() {
 							h.closePanelLocal(panel.PluginID, panel.ID)
-						}
+						})
 					}
 					if glassShell {
 						capRow := blockui.GlassCapsuleSurface(
-							ui.Row(c.Key("plugin-panel-header-capsule")).Shrink(0).PaddingX(theme.Space4).Gap(theme.Space2).AlignItems(ui.Center),
+							ui.Row().Key("plugin-panel-header-capsule").Style(s.NoShrink(true), s.Padding(0, theme.Space4, 0, theme.Space4), s.Gap(theme.Space2), s.Align(s.Center)),
 						)
 						capRow.Children(renderActions)
 					} else {
@@ -244,28 +238,33 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 					}
 				})
 
-				body := ui.Scroll(c.Key("plugin-panel-body-" + panel.PluginID + "-" + panel.ID)).
-					Grow(1).MinHeight(0).FillWidth()
+				body := ui.ScrollView().Key("plugin-panel-body-"+panel.PluginID+"-"+panel.ID).
+					Style(s.Grow(1), s.MinHeight(0), s.Width(s.Fill))
 				if glassEdges {
-					scroll := ui.Local(body, pluginPanelScrollKey{}, func() ui.ScrollState { return ui.ScrollState{} })
-					blockui.AutoHideScrollbars(c, body, scroll)
-					if scroll.Y > theme.Space2 {
-						blockui.GlassTopScrollEdge(c, "plugin-panel-top-edge", pal.Glass(false).SlabBG)
-						if h := body.LayoutBounds().H; h > 0 {
-							fadeStart := min((hdrHeight-theme.Space8)/h, 1)
-							fadeEnd := min((hdrHeight+theme.Space12)/h, 1)
-							body.MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-								{Color: ui.Transparent, At: 0}, {Color: ui.Transparent, At: fadeStart},
+					h.mu.Lock()
+					if h.panelScroll == nil {
+						h.panelScroll = ui.NewScrollState()
+					}
+					scroll := h.panelScroll
+					h.mu.Unlock()
+					blockui.AutoHideScrollbars(body, scroll)
+					if scroll.Y() > theme.Space2 {
+						blockui.GlassTopScrollEdge("plugin-panel-top-edge", pal.Glass(false).SlabBG)
+						if bh := body.LayoutBounds().H; bh > 0 {
+							fadeStart := min((hdrHeight-theme.Space8)/bh, 1)
+							fadeEnd := min((hdrHeight+theme.Space12)/bh, 1)
+							body.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+								{Color: s.Transparent, At: 0}, {Color: s.Transparent, At: fadeStart},
 								{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
-							}})
+							}}})
 						}
 					}
 				} else {
-					blockui.AutoHideScrollbars(c, body).Padding(theme.Space12, theme.Space16)
+					blockui.AutoHideScrollbars(body).Style(s.Padding(theme.Space12, theme.Space16))
 				}
 				renderBody := func() {
 					if h.w.pluginsUI != nil {
-						h.w.pluginsUI.RenderSurface(c, panel.PluginID, plugins.PanelSurface(panel.ID))
+						h.w.pluginsUI.RenderSurface(panel.PluginID, plugins.PanelSurface(panel.ID))
 					}
 				}
 				body.Children(func() {
@@ -274,8 +273,7 @@ func (h *pluginHostUI) renderDockedPanel(c *ui.Context, open bool, width, vpW, c
 						if glassEdges {
 							padTop += hdrHeight
 						}
-						ui.Column(c.Key("plugin-panel-content")).FillWidth().MinWidth(0).
-							Padding(padTop, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad).
+						ui.Column().Key("plugin-panel-content").Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(padTop, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad)).
 							Children(renderBody)
 					} else {
 						renderBody()

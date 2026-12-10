@@ -9,6 +9,7 @@ import (
 	"block/internal/files"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -358,10 +359,12 @@ func TestSingleTabTitleStyleHasNoBackground(t *testing.T) {
 
 	th := pal.ToUITheme("")
 	blockui.ClearTargets()
-	tt := ui.NewTester(func(c *ui.Context) {
+	tt := ui.NewTester(func() {
+		c := ui.Current()
 		c.SetTheme(&th)
-		ui.Box(c).Fill().Background(pal.ShellChrome().Ground).Children(func() {
-			RenderTitlebar(c, TitlebarProps{
+		// TODO(mygo 1.0): .Background(pal.ShellChrome().Ground) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(pal.ShellChrome().Ground)).Children(func() {
+			RenderTitlebar(TitlebarProps{
 				Tabs:         tabs,
 				ActiveTab:    active,
 				SidebarWide:  true,
@@ -453,7 +456,7 @@ func TestEdgeHotZoneOnlyWhenYieldedAndHovered(t *testing.T) {
 	}
 
 	// Narrow window while sidebar is still closed by user -> still no left or right hot-zone!
-	tt.SetSize(700, 760)
+	tt.Resize(700, 760)
 	tt.Frame()
 	if _, ok := blockui.TargetBounds("edge-hotzone-left"); ok {
 		t.Fatal("unexpected left edge hot-zone on narrow window when sidebar was not opened by user")
@@ -464,7 +467,7 @@ func TestEdgeHotZoneOnlyWhenYieldedAndHovered(t *testing.T) {
 
 	// 3. Re-expand sidebar at wide size, then shrink window so sidebar yields due to space:
 	// hot-zone exists, strip width is 0 at rest, and reveals only on hover.
-	tt.SetSize(1200, 760)
+	tt.Resize(1200, 760)
 	tt.Frame()
 	ws.ToggleSidebar(1200)
 	tt.Frame()
@@ -472,8 +475,8 @@ func TestEdgeHotZoneOnlyWhenYieldedAndHovered(t *testing.T) {
 		t.Fatal("expected sidebar open")
 	}
 
-	tt.Move(400, 400)
-	tt.SetSize(680, 760)
+	tt.MoveTo(ui.Point{X: 400, Y: 400})
+	tt.Resize(680, 760)
 	ws.AI().SetOpen(true) // forces sidebar (240+560+320 > 680) to yield while sidebar is open
 	tt.Frame()
 
@@ -482,7 +485,7 @@ func TestEdgeHotZoneOnlyWhenYieldedAndHovered(t *testing.T) {
 	}
 
 	// Hovering over the left edge opens the floating sidebar card at once, with no visible edge strip.
-	tt.Move(2, 300)
+	tt.MoveTo(ui.Point{X: 2, Y: 300})
 	tt.Frame()
 	if _, ok := blockui.TargetBounds("edge-strip-left"); ok {
 		t.Fatal("expected no visible edge strip on hover")

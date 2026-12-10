@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"block/internal/model"
+	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,12 +37,13 @@ func (s *Session) SetMinCanvasHeight(h float32) {
 
 // CanScrollVertically reports whether the document body overflows the scroll viewport.
 func (s *Session) CanScrollVertically() bool {
-	return s.bodyScroll.MaxY > 1
+	return s.bodyScrollState().MaxY() > 1
 }
 
 // VerticalScrollBounds returns the current vertical scroll offset and maximum scroll offset.
 func (s *Session) VerticalScrollBounds() (y, maxY float32) {
-	return s.bodyScroll.Y, s.bodyScroll.MaxY
+	bs := s.bodyScrollState()
+	return bs.Y(), bs.MaxY()
 }
 
 // HasScrollablePopupOpen reports whether an editor popup menu with internal scrolling is open.
@@ -326,7 +328,7 @@ func (s *Session) handleBlockAndFormatShortcut(mods ui.Modifiers, key ui.Key) bo
 	return false
 }
 
-func (s *Session) handleGlobalBlockShortcuts(c *ui.Context) {
+func (s *Session) handleGlobalBlockShortcuts() {
 	if s.readOnly || s.inlineAI != nil || s.findOpen || s.toolbarPop != "" || s.editingAnnotID != "" || s.hasMenuPopupOpen() {
 		return
 	}
@@ -367,10 +369,11 @@ func (s *Session) handleGlobalBlockShortcuts(c *ui.Context) {
 		if (combo.key == ui.KeyUp || combo.key == ui.KeyDown || combo.key == ui.KeyD) && s.hasBlockingOverlay() {
 			continue
 		}
-		if c.Shortcut(combo.mods, combo.key) {
-			s.handleBlockAndFormatShortcut(combo.mods, combo.key)
-			return
-		}
+		mods, key := combo.mods, combo.key
+		ui.Shortcut(mods, key, func() {
+			s.handleBlockAndFormatShortcut(mods, key)
+			appUi.Invalidate()
+		})
 	}
 }
 

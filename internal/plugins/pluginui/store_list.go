@@ -11,6 +11,7 @@ import (
 	"block/internal/plugins"
 	"block/internal/theme"
 	bui "block/internal/ui"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,22 +26,22 @@ const (
 	storeSkeletonRow         = 6
 )
 
-func storeListFrame(c *ui.Context, id string) ui.Element {
-	list := ui.Column(c.Key(id)).FillWidth().MinWidth(0)
+func storeListFrame(id string) ui.Element {
 	if theme.GlassShellEnabled() {
-		return list.Gap(theme.GlassGroupGap)
+		return ui.Column().Key(id).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.GlassGroupGap))
 	}
-	return list.Padding(storeListPad).Radius(theme.RadiusXL).Background(theme.Ocean().StoreCard().BG)
+	return ui.Column().Key(id).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(storeListPad), s.Radius(theme.RadiusXL), s.Background(theme.Ocean().StoreCard().BG))
 }
 
-func storeRowDivider(c *ui.Context, ranked bool) {
+func storeRowDivider(ranked bool) {
 	// Borderless layout: row spacing replaces hairline dividers.
+	c := ui.Current()
 	_ = c
 	_ = ranked
 }
 
 func renderStoreList(
-	c *ui.Context,
+
 	ctrl *Controller,
 	list []storeCard,
 	ranked bool,
@@ -48,22 +49,21 @@ func renderStoreList(
 	onSelectTab func(nextTab string),
 ) {
 	query := strings.TrimSpace(ctrl.storeQuery)
-	storeListFrame(c, "app-store-list").Children(func() {
+	storeListFrame("app-store-list").Children(func() {
 		for i, card := range list {
 			if i > 0 {
-				storeRowDivider(c, ranked)
+				storeRowDivider(ranked)
 			}
 			rank := 0
 			if ranked {
 				rank = i + 1
 			}
-			renderStoreRow(c, ctrl, card, rank, query, locale, installingID, onSelectTab)
+			renderStoreRow(ctrl, card, rank, query, locale, installingID, onSelectTab)
 		}
 	})
 }
 
 func renderStoreRow(
-	c *ui.Context,
 	ctrl *Controller,
 	card storeCard,
 	rank int,
@@ -78,11 +78,8 @@ func renderStoreRow(
 	hasSettings := card.isInstalled && card.installed.Manifest.HasSettingsPage() && entry.ID != plugins.DiagnosticsPluginID
 
 	id := "app-store-card-" + entry.ID
-	row := ui.ButtonBase(c.Key(id)).FillWidth().MinWidth(0).
-		Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center).
-		Radius(theme.RadiusLG).Cursor(ui.CursorPointer).Label(name)
+	row := ui.ButtonBase().Key(id).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(storeRowPadY, storeRowPadX), s.Gap(theme.Space12), s.Align(s.Center), s.Radius(theme.RadiusLG), s.Cursor(s.CursorPointer)).Label(name)
 	glassShell := theme.GlassShellEnabled()
-	hovered, pressed := row.Hovered(), row.Pressed()
 	rowBG, hoverBG, iconRadius := sc.BG, sc.HoverBG, theme.RadiusLG
 	if glassShell {
 		bui.GroupCardSurface(row)
@@ -91,11 +88,9 @@ func renderStoreRow(
 		hoverBG = g.MenuHoverBG.Over(rowBG)
 		iconRadius = theme.RadiusMenuG - theme.Space6
 	}
-	if hovered || pressed {
-		rowBG = hoverBG
-	}
-	bui.AnimateSurfaceColors(row, rowBG, ui.Transparent, false)
-	bui.TactileCard(row, hovered, pressed, false, false)
+	bui.AnimateSurfaceColors(row, rowBG, s.Transparent, false)
+	row.Style(s.Hover(s.Background(hoverBG)), s.Pressed(s.Background(hoverBG)))
+	bui.TactileCard(row, false, false, false, false)
 
 	iconBG, iconBorder := sc.IconBG, sc.IconBorder
 	iconColors := pal.DuoIconColors(pal.Text)
@@ -104,117 +99,116 @@ func renderStoreRow(
 		iconColors = pal.DuoIconColors(pal.Accent)
 	}
 
-	actionHandled, actionHovered := false, false
 	row.Children(func() {
 		if rank > 0 {
 			rankColor := pal.Placeholder
 			if rank <= storeRankTopN {
 				rankColor = pal.Text
 			}
-			ui.Text(c, strconv.Itoa(rank)).Width(storeRankWidth).Shrink(0).TextAlign(ui.End).
-				FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-				FontWeight(theme.WeightTitle).TextColor(rankColor).SingleLine()
+			ui.Text(strconv.Itoa(rank)).Style(s.Width(storeRankWidth), s.NoShrink(true), s.TextAlign(s.End), s.FontSize(theme.FontBody), s.FixedLineHeight(theme.LineBody), s.FontWeight(s.Weight(
+				theme.WeightTitle)), s.TextColor(rankColor), s.SingleLine(true))
 		}
 		renderStorePluginIcon(
-			c, ctrl, entry,
+			ctrl, entry,
 			theme.StoreIconBoxSize, theme.StoreIconGlyphSize, iconRadius,
-			iconBG, iconBorder, iconColors, hovered || pressed,
+			iconBG, iconBorder, iconColors, false,
 		)
-		ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space2).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space2)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
 				var marks [][2]int
 				if query != "" {
 					marks = fuzzy.HighlightRanges(name, query)
 				}
-				bui.HighlightedText(c, name, marks, theme.FontBody, theme.WeightTitle, pal.Text, pal.SearchHighlight).
-					FixedLineHeight(theme.LineBody).MinWidth(0).Shrink(1)
+				bui.HighlightedText(name, marks, theme.FontBody, theme.WeightTitle, pal.Text, pal.SearchHighlight).
+					Style(s.FixedLineHeight(theme.LineBody), s.MinWidth(0), s.Shrink(1))
 				if storeAppIsBeta(entry, card.installed, card.isInstalled) {
-					bui.BetaBadge(c, true)
+					bui.BetaBadge(true)
 				}
 				if card.installed.NeedsUpdate {
-					renderPluginUpdateRequired(c)
+					renderPluginUpdateRequired()
 				}
 			})
 			if summary := strings.TrimSpace(entry.Summary.Resolve(locale)); summary != "" {
-				ui.Text(c, summary).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-					TextColor(pal.TextSecondary).SingleLine().Ellipsis("…").MinWidth(0)
+				ui.Text(summary).Style(s.FontSize(theme.FontSmall), s.FixedLineHeight(theme.LineSmall), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.Ellipsis("…"), s.MinWidth(0))
 			}
-			renderStoreRowMeta(c, card, locale, rowBG)
+			renderStoreRowMeta(card, locale, rowBG)
 		})
-		actionHandled, actionHovered = renderStoreCardAction(c, ctrl, card, busy, hasSettings, installingID, onSelectTab)
+		renderStoreCardAction(ctrl, card, busy, hasSettings, installingID, onSelectTab)
 	})
 	bui.Probe(row, id)
-	if !actionHandled && !actionHovered && row.Clicked() {
+	row.OnClick(func() {
 		ctrl.closeStoreMenus()
 		ctrl.openStoreReadme(entry, card.installed)
-		c.Invalidate()
-	}
+		bui.Invalidate()
+	})
 }
 
 // renderStoreRowMeta renders source/author, category tag, and download count.
-func renderStoreRowMeta(c *ui.Context, card storeCard, locale string, fadeBG ui.Color) {
+func renderStoreRowMeta(card storeCard, locale string, fadeBG s.Color) {
 	pal := theme.Ocean()
 	catLabel := plugins.CategoryLabel(card.entry.EffectiveCategory(), locale)
-	ui.Row(c).FillWidth().MinWidth(0).Height(theme.KeycapHeight).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
-		renderStoreSource(c, card.entry.Author, card.source, fadeBG)
+	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(theme.KeycapHeight), s.Gap(theme.Space6), s.Align(s.Center)).Children(func() {
+		renderStoreSource(card.entry.Author, card.source, fadeBG)
 		if catLabel != "" {
-			bui.SemanticTag(c, bui.TagOptions{
+			bui.SemanticTag(bui.TagOptions{
 				Label:   catLabel,
 				Tone:    bui.TagNeutral,
 				Compact: true,
 			})
 		}
-		ui.Row(c).Gap(theme.Space4).Margin(0, 0, 0, theme.Space4).AlignItems(ui.Center).Shrink(0).Children(func() {
-			icons.Draw(c, icons.Download, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
-			ui.Text(c, formatDownloadCount(card.downloads)).Font("monospace").FontSize(theme.FontMeta).
-				FixedLineHeight(theme.LineMeta).FontFeatures(append(theme.UIFontFeatures(), "tnum")...).
-				TextColor(pal.TextSecondary).SingleLine()
+		ui.Row().Style(s.Gap(theme.Space4), s.Margin(0, 0, 0, theme.Space4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			icons.Draw(icons.Download, theme.IconMicro, pal.DuoIconColors(pal.TextSecondary))
+			ui.Text(formatDownloadCount(card.downloads)).Style(s.Font("monospace"), s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(pal.TextSecondary), s.SingleLine(true), s.FontFeatures(strings.Join(append(theme.UIFontFeatures(), "tnum"), ",")))
 		})
 	})
 }
 
-func renderStoreSkeleton(c *ui.Context) {
+func renderStoreSkeleton() {
+	c := ui.Current()
 	pal := theme.Ocean()
 	alpha := float32(1)
 	if !c.Preferences().ReduceMotion {
 		phase := float64(time.Now().UnixNano()%int64(storeReadmeSkeletonPeriod)) / float64(storeReadmeSkeletonPeriod)
 		alpha = float32(0.75 + 0.25*math.Cos(2*math.Pi*phase))
-		c.Invalidate()
+		bui.ScheduleInvalidate(40 * time.Millisecond)
 	}
 	skelBG := pal.Selected
-	bar := func(width, height float32) ui.Element {
-		return ui.Box(c).Size(width, height).Radius(theme.RadiusXS).Background(skelBG).Opacity(alpha)
+	bar := func(width, height float32, extra ...s.Attr) ui.Element {
+		attrs := []s.Attr{s.Height(height), s.Radius(theme.RadiusXS), s.Background(skelBG), s.Opacity(alpha)}
+		if width > 0 {
+			attrs = append(attrs, s.Width(width))
+		}
+		attrs = append(attrs, extra...)
+		return ui.Box().Style(attrs...)
 	}
-	ui.Column(c.Key("app-store-skeleton")).FillWidth().MinWidth(0).Gap(theme.Space24).Role(ui.RoleStatus).
+	ui.Column().Key("app-store-skeleton").Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.Space24)).Role(ui.RoleStatus).
 		Label(theme.Tr("正在加载插件目录", "Loading plugin catalog")).Children(func() {
-		ui.Box(c).FillWidth().Height(theme.StoreHeroHeight).Radius(theme.RadiusXL).
-			Background(skelBG).Opacity(alpha)
-		ui.Column(c).FillWidth().Gap(theme.Space12).Children(func() {
-			ui.Row(c).FillWidth().MinWidth(0).Wrap().Gap(theme.Space4).AlignItems(ui.Center).Children(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(theme.StoreHeroHeight), s.Radius(theme.RadiusXL), s.Background(skelBG), s.Opacity(alpha))
+		ui.Column().Style(s.Width(s.Fill), s.Gap(theme.Space12)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Wrap(true), s.Gap(theme.Space4), s.Align(s.Center)).Children(func() {
 				for range 1 + len(plugins.StoreCategories()) {
 					bar(theme.StoreIconBoxSize+theme.Space24, theme.HeightControl)
 				}
 			})
 		})
-		storeListFrame(c, "app-store-skeleton-list").Children(func() {
+		storeListFrame("app-store-skeleton-list").Children(func() {
 			for i := range storeSkeletonRow {
 				if i > 0 {
-					storeRowDivider(c, true)
+					storeRowDivider(true)
 				}
-				row := ui.Row(c.Key("app-store-skeleton-"+strconv.Itoa(i))).FillWidth().MinWidth(0).
-					Padding(storeRowPadY, storeRowPadX).Gap(theme.Space12).AlignItems(ui.Center)
+				row := ui.Row().Key("app-store-skeleton-"+strconv.Itoa(i)).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(storeRowPadY, storeRowPadX), s.Gap(theme.Space12), s.Align(s.Center))
 				if theme.GlassShellEnabled() {
 					bui.GroupCardSurface(row)
 				}
 				row.Children(func() {
 					bar(storeRankWidth, theme.StoreSkeletonLineH)
-					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize).Radius(theme.RadiusLG)
-					ui.Column(c).Grow(1).MinWidth(0).Gap(theme.Space8).Children(func() {
-						bar(0, theme.StoreSkeletonLineH).WidthPercent(30)
-						bar(0, theme.StoreSkeletonLineH).WidthPercent(70)
-						bar(0, theme.StoreSkeletonLineH).WidthPercent(40)
+					bar(theme.StoreIconBoxSize, theme.StoreIconBoxSize, s.Radius(theme.RadiusLG))
+					ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(theme.Space8)).Children(func() {
+						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(30)))
+						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(70)))
+						bar(0, theme.StoreSkeletonLineH, s.Width(s.Percent(40)))
 					})
-					bar(theme.StoreCardActionWidth, theme.HeightCompact).Radius(theme.RadiusMD)
+					bar(theme.StoreCardActionWidth, theme.HeightCompact, s.Radius(theme.RadiusMD))
 				})
 			}
 		})

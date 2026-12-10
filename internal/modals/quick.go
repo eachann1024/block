@@ -24,6 +24,7 @@ import (
 	"block/internal/theme"
 	internalui "block/internal/ui"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -242,6 +243,7 @@ func (h *quickSessionHost) OpenSettings(tab string) {
 	}
 }
 func (h *quickSessionHost) RequestRedraw() {
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	h.q.Invalidate()
 }
 
@@ -391,6 +393,7 @@ func (q *QuickNoteController) SetAIEnabled(enabled bool) {
 			sess.SetAIEnabled(enabled)
 		}
 	}
+	// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 	q.Invalidate()
 }
 
@@ -879,6 +882,7 @@ func (q *QuickNoteController) AttachDesktop() {
 			if sess != nil {
 				sess.EnsureEditorFocus()
 			}
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			win.Invalidate()
 		})
 		win.OnMove(func() { q.scheduleSaveBounds() })
@@ -927,6 +931,7 @@ func (q *QuickNoteController) Invalidate() {
 	win := q.win
 	q.mu.Unlock()
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -938,6 +943,7 @@ func (q *QuickNoteController) RefreshStyle() {
 	q.mu.Unlock()
 	if win != nil {
 		win.SetTitle(theme.Tr("速记", "Quick Note"))
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -979,6 +985,7 @@ func (q *QuickNoteController) Show() {
 		}
 		win.Show()
 		win.Focus()
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1108,6 +1115,7 @@ func (q *QuickNoteController) OpenFind(replace bool) {
 		sess.ToggleFind()
 	}
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1121,6 +1129,7 @@ func (q *QuickNoteController) HandleZoomShortcut(mode int) {
 	q.mu.Unlock()
 	if sess != nil && sess.HandleMindMapZoom(mode) {
 		if win != nil {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			win.Invalidate()
 		}
 		return
@@ -1161,6 +1170,7 @@ func (q *QuickNoteController) SetText(s string) {
 	q.mu.Unlock()
 
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1190,6 +1200,7 @@ func (q *QuickNoteController) ImportDroppedFiles(paths []string) int {
 		q.syncSessionToDiskLocked(slot)
 		q.mu.Unlock()
 		if win != nil {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			win.Invalidate()
 		}
 	}
@@ -1214,6 +1225,7 @@ func (q *QuickNoteController) ImportDroppedImages(paths []string) int {
 		q.syncSessionToDiskLocked(slot)
 		q.mu.Unlock()
 		if win != nil {
+			// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 			win.Invalidate()
 		}
 	}
@@ -1256,6 +1268,7 @@ func (q *QuickNoteController) pickImagesForSlot(slot int, blockID model.BlockID,
 				q.mu.Unlock()
 				if win != nil {
 					win.Focus()
+					// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 					win.Invalidate()
 				}
 			}
@@ -1334,6 +1347,7 @@ func (q *QuickNoteController) switchSlot(slot int) {
 		sess.EnsureEditorFocus()
 	}
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1531,6 +1545,7 @@ func (q *QuickNoteController) setNotice(text string, flash bool) {
 	q.mu.Unlock()
 
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1549,6 +1564,7 @@ func (q *QuickNoteController) clearNoticeIfSeq(seq uint64) {
 	q.mu.Unlock()
 
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 }
@@ -1600,6 +1616,7 @@ func (q *QuickNoteController) setQuickZoom(z float32) float32 {
 		q.OnQuickZoomChanged(z)
 	}
 	if win != nil {
+		// TODO(mygo 1.0): w.Invalidate() only repaints in 1.0, and runs no view again: keep what the view shows in signals, and set them (from a goroutine, in c.Post or w.Update)
 		win.Invalidate()
 	}
 	return z
@@ -1692,13 +1709,16 @@ func createUniqueQuickNoteFile(folder, title, content string) (string, error) {
 }
 
 // RenderView renders the standalone Quick Note panel UI.
-func (q *QuickNoteController) RenderView(c *ui.Context) {
-	theme.WithSurface("paper", func() {
-		q.renderViewPaper(c)
+func (q *QuickNoteController) RenderView() {
+	internalui.RenderRoot(ui.Current(), func(*ui.Context) {
+		theme.WithSurface("paper", func() {
+			q.renderViewPaper()
+		})
 	})
 }
 
-func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
+func (q *QuickNoteController) renderViewPaper() {
+	c := ui.Current()
 	pal := theme.Ocean()
 	uiTheme := pal.ToUITheme("")
 	uiTheme.ScrollbarStyle = internalui.StandardScrollbarStyle(pal)
@@ -1710,82 +1730,93 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	sess := q.sessions[activeSlot]
 	q.mu.Unlock()
 
-	if !theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyQ) {
-		if mygo.App.IsReady() {
-			mygo.App.Quit()
-		}
-		return
+	if !theme.IsMacOS() {
+		ui.Shortcut(ui.Ctrl, ui.KeyQ, func() {
+			if mygo.App.IsReady() {
+				mygo.App.Quit()
+			}
+		})
+		ui.Shortcut(ui.Ctrl, ui.KeyF4, func() { q.Hide() })
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyW) || (!theme.IsMacOS() && c.Shortcut(ui.Ctrl, ui.KeyF4)) {
-		q.Hide()
-		return
-	}
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() { q.Hide() })
 	if q.GetQuickShortcut != nil {
-		if mods, key, ok := internalui.ParseShortcut(q.GetQuickShortcut()); ok && c.Shortcut(mods, key) {
-			q.TriggerHotkey()
-			return
+		if mods, key, ok := internalui.ParseShortcut(q.GetQuickShortcut()); ok {
+			ui.Shortcut(mods, key, func() { q.TriggerHotkey() })
 		}
 	}
 	// A focused MindMap owns ⌘1/2/3 (view switch); only yield Esc while the
 	// MindMap has an active cancelable edit, popup, find bar, gesture, or zoom.
-	mindMapFocused := sess != nil && sess.HasMindMapFocus(c)
-	mindMapOwnsEsc := sess != nil && sess.HasMindMapEscapeOwner(c)
-	if !mindMapOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
-		if sess != nil && sess.DismissTransientOverlay() {
-			q.syncActiveSlotIfDirty()
-			return
-		}
-		q.Hide()
-		return
+	mindMapFocused := sess != nil && sess.HasMindMapFocus()
+	mindMapOwnsEsc := sess != nil && sess.HasMindMapEscapeOwner()
+	if !mindMapOwnsEsc {
+		ui.Shortcut(0, ui.KeyEscape, func() {
+			if sess != nil && sess.DismissTransientOverlay() {
+				q.syncActiveSlotIfDirty()
+				internalui.Invalidate()
+				return
+			}
+			q.Hide()
+		})
 	}
-	if c.Shortcut(ui.Cmd, ui.KeyP) ||
-		c.Shortcut(ui.Cmd|ui.Alt, ui.KeyK) ||
-		c.Shortcut(ui.Cmd|ui.Shift, ui.KeyK) ||
-		c.Shortcut(ui.Cmd, ui.KeyK) {
+	summonSearch := func() {
 		if q.OnSummonSearch != nil {
 			q.OnSummonSearch()
 		}
-		return
 	}
+	ui.Shortcut(ui.Cmd, ui.KeyP, summonSearch)
+	ui.Shortcut(ui.Cmd|ui.Alt, ui.KeyK, summonSearch)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyK, summonSearch)
+	ui.Shortcut(ui.Cmd, ui.KeyK, summonSearch)
 	// Leave ⌘1/2/3 to the MindMap view switcher while a MindMap is focused.
-	if !mindMapFocused && c.Shortcut(ui.Cmd, ui.Key1) {
-		q.switchSlot(0)
-		activeSlot = 0
-	} else if !mindMapFocused && c.Shortcut(ui.Cmd, ui.Key2) {
-		q.switchSlot(1)
-		activeSlot = 1
-	} else if !mindMapFocused && c.Shortcut(ui.Cmd, ui.Key3) {
-		q.switchSlot(2)
-		activeSlot = 2
-	} else if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyS) {
-		_, _ = q.SaveToNotebook()
+	if !mindMapFocused {
+		ui.Shortcut(ui.Cmd, ui.Key1, func() { q.switchSlot(0); internalui.Invalidate() })
+		ui.Shortcut(ui.Cmd, ui.Key2, func() { q.switchSlot(1); internalui.Invalidate() })
+		ui.Shortcut(ui.Cmd, ui.Key3, func() { q.switchSlot(2); internalui.Invalidate() })
 	}
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyS, func() {
+		_, _ = q.SaveToNotebook()
+		internalui.Invalidate()
+	})
 
 	zoom := q.currentZoom()
-	mindMapZoomOwner := sess != nil && sess.HasMindMapZoomOwner(c)
-	if c.Shortcut(ui.Cmd, ui.KeyEqual) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual) {
-		if mindMapZoomOwner && sess.HandleMindMapZoomContext(c, 1) {
-			c.Invalidate()
+	mindMapZoomOwner := sess != nil && sess.HasMindMapZoomOwner()
+	zoomIn := func() {
+		if mindMapZoomOwner && sess.HandleMindMapZoomContext(1) {
+			internalui.Invalidate()
 		} else {
-			zoom = q.StepZoom(quickStepZoomPct)
-		}
-	} else if c.Shortcut(ui.Cmd, ui.KeyMinus) || c.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus) {
-		if mindMapZoomOwner && sess.HandleMindMapZoomContext(c, -1) {
-			c.Invalidate()
-		} else {
-			zoom = q.StepZoom(-quickStepZoomPct)
-		}
-	} else if mindMapZoomOwner && (c.Shortcut(ui.Cmd|ui.Shift, ui.Key0) || c.Shortcut(ui.Cmd|ui.Alt, ui.Key0)) {
-		if sess.HandleMindMapZoomContext(c, 2) {
-			c.Invalidate()
-		}
-	} else if c.Shortcut(ui.Cmd, ui.Key0) {
-		if mindMapZoomOwner && sess.HandleMindMapZoomContext(c, 0) {
-			c.Invalidate()
-		} else {
-			zoom = q.ResetZoom()
+			c.SetZoom(q.StepZoom(quickStepZoomPct))
+			internalui.Invalidate()
 		}
 	}
+	zoomOut := func() {
+		if mindMapZoomOwner && sess.HandleMindMapZoomContext(-1) {
+			internalui.Invalidate()
+		} else {
+			c.SetZoom(q.StepZoom(-quickStepZoomPct))
+			internalui.Invalidate()
+		}
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, zoomIn)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, zoomIn)
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, zoomOut)
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyMinus, zoomOut)
+	if mindMapZoomOwner {
+		fitZoom := func() {
+			if sess.HandleMindMapZoomContext(2) {
+				internalui.Invalidate()
+			}
+		}
+		ui.Shortcut(ui.Cmd|ui.Shift, ui.Key0, fitZoom)
+		ui.Shortcut(ui.Cmd|ui.Alt, ui.Key0, fitZoom)
+	}
+	ui.Shortcut(ui.Cmd, ui.Key0, func() {
+		if mindMapZoomOwner && sess.HandleMindMapZoomContext(0) {
+			internalui.Invalidate()
+		} else {
+			c.SetZoom(q.ResetZoom())
+			internalui.Invalidate()
+		}
+	})
 	if c.Zoom() != zoom {
 		c.SetZoom(zoom)
 	}
@@ -1812,11 +1843,11 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 
 	if (notice != "" || savedFlash) && !noticeUntil.IsZero() {
 		if rem := noticeUntil.Sub(now); rem > 0 {
-			c.After(rem)
+			internalui.ScheduleInvalidate(rem)
 		}
 	}
 
-	winW, winH := c.Size()
+	winW, winH := internalui.WindowSize(c)
 	if winW <= 0 {
 		winW = quickDefaultWidth
 	}
@@ -1839,18 +1870,18 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 		qnSkin = skin.QuickNote
 	}
 
-	root := ui.Column(c.Key("quick-note-root")).Fill().TextColor(pal.Text).Clip()
+	root := ui.Column().Key("quick-note-root").Style(style.Width(style.Fill), style.Height(style.Fill), style.TextColor(pal.Text), style.Overflow(style.Clip))
 	if glassShell {
-		root.Background(pal.Glass(false).ShellBG).Padding(theme.GlassShellPad)
+		root.Style(style.Background(pal.Glass(false).ShellBG), style.Padding(theme.GlassShellPad))
 	} else {
-		root.Background(pal.Paper)
+		root.Style(style.Background(pal.Paper))
 	}
-	borderAccent := ui.Transparent
+	borderAccent := style.Transparent
 	if qnSkin != nil && strings.TrimSpace(qnSkin.BorderAccent) != "" {
 		if accent, err := theme.ParseHexColor(qnSkin.BorderAccent); err == nil {
 			borderAccent = accent
 			if !glassShell {
-				root.Border(1, borderAccent)
+				root.Style(style.BorderWidth(1), style.BorderColor(borderAccent))
 			}
 		}
 	}
@@ -1866,7 +1897,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 						return
 					}
 					alpha := float32(1.0 - el/0.9)
-					p.Stroke(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, flashColor.Alpha(0.75*alpha), 0, 2)
+					p.Border(ui.Rect{X: r.X + 1, Y: r.Y + 1, W: r.W - 2, H: r.H - 2}, flashColor.Alpha(0.75*alpha), 2, 0)
 					p.AnimationFrame()
 				})
 			}
@@ -1883,18 +1914,16 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				headerDark = lum <= 0.5
 			}
 		}
-		// Slim integrated drag strip: dismiss dot, centered bead pager, and single save action.
-		header := ui.Row(c.Key("quick-header")).FillWidth().Height(headerHeight).Shrink(0).
-			PaddingX(theme.Space12).AlignItems(ui.Center).Justify(ui.SpaceBetween).KeepFocus().
-			Background(headerBG)
+		header := ui.Row().Key("quick-header").Style(style.Width(style.Fill), style.Height(headerHeight), style.NoShrink(true), style.Padding(0, theme.Space12, 0, theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(headerBG)).KeepFocus()
+
 		if borderAccent.A > 0 {
-			header.BorderWidth(0, 0, 1, 0).BorderColor(borderAccent.Alpha(0.35))
+			header.Style(style.BorderWidth(0, 0, 1, 0), style.BorderColor(borderAccent.Alpha(0.35)))
 		}
 		internalui.ApplyUIFontFeatures(header)
 		header.DragWindow()
 		internalui.Probe(header, "quick-header")
-		header.HandleInput(func(ev ui.InputEvent) bool {
-			if ev.Kind != ui.InputScroll || ev.Momentum {
+		header.OnScroll(func(ev ui.ScrollEvent) bool {
+			if ev.Momentum {
 				return false
 			}
 			if ev.Mods&(ui.Ctrl|ui.Alt|ui.Super) != 0 {
@@ -1919,25 +1948,24 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				badgeText = strings.TrimSpace(qnSkin.BadgeText.Resolve(string(theme.Language())))
 			}
 			// Reserve the center for the note pager, even with a long skin badge.
-			leftRow := ui.Row(c.Key("quick-header-left")).AlignItems(ui.Center).Gap(theme.Space8).
-				MaxWidthPercent(37).MinWidth(0)
+			leftRow := ui.Row().Key("quick-header-left").Style(style.Align(style.Center), style.Gap(theme.Space8), style.MaxWidth(style.Percent(
+				37)), style.MinWidth(0))
 			leftRow.Children(func() {
 				closeBtn := internalui.WindowDismissDot(
-					c,
 					"quick-close",
 					theme.Tr("关闭", "Close"),
 					theme.Tr("隐藏速记", "Hide Quick Note"),
 					"Esc",
 				).KeepFocus()
-				if closeBtn.Clicked() {
+				closeBtn.OnClick(func() {
 					q.Hide()
-				}
+				})
 				if badgeText != "" {
 					badgeFG := pal.TextSecondary
 					badgeBG := pal.Hover
 					if headerDark && !pal.Dark {
-						badgeFG = ui.Hex("#e8dec6")            // design:allow dark skin header badge
-						badgeBG = ui.RGBA(255, 255, 255, 0.12) // design:allow dark skin header badge
+						badgeFG = style.Hex("#e8dec6")            // design:allow dark skin header badge
+						badgeBG = style.RGBA(255, 255, 255, 0.12) // design:allow dark skin header badge
 					}
 					if qnSkin != nil && strings.TrimSpace(qnSkin.BorderAccent) != "" {
 						if accent, err := theme.ParseHexColor(qnSkin.BorderAccent); err == nil {
@@ -1945,19 +1973,16 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 							badgeBG = accent.Alpha(0.14)
 						}
 					}
-					badge := ui.Row(c.Key("quick-skin-badge")).Height(20).PaddingX(theme.Space8).AlignItems(ui.Center).
-						Radius(theme.RadiusPill).Background(badgeBG).Shrink(1).MinWidth(0)
+					badge := ui.Row().Key("quick-skin-badge").Style(style.Height(20), style.Padding(0, theme.Space8, 0, theme.Space8), style.Align(style.Center), style.Radius(theme.RadiusPill), style.Background(badgeBG), style.Shrink(1), style.MinWidth(0))
 					badge.Children(func() {
-						ui.Text(c, badgeText).FontSize(theme.FontMeta).FontWeight(theme.WeightControl).TextColor(badgeFG).
-							SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+						ui.Text(badgeText).Style(style.FontSize(theme.FontMeta), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(badgeFG), style.SingleLine(true), style.Shrink(1), style.MinWidth(0), style.Ellipsis("…"))
 					})
 				}
 			})
 
 			// Centered 3-slot recessed-track bead pager inside a pass-through layer so drag & side actions work.
-			ui.Row(c.Key("quick-pager-layer")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-				Center().PassThrough().Children(func() {
-				internalui.DotPager(c, internalui.DotPagerOptions{
+			ui.Row().Key("quick-pager-layer").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0), style.Align(style.Center), style.Justify(style.Center)).PassThrough(true).Children(func() {
+				internalui.DotPager(internalui.DotPagerOptions{
 					PagerID:  "quick-pager",
 					IDPrefix: "quick-slot",
 					Count:    quickSlotCount,
@@ -1986,7 +2011,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				saveTip = theme.Tr("已存入正式笔记", "Saved to Note")
 				saveSc = ""
 			}
-			saveBtn := internalui.IconButton(c, saveIcon, internalui.IconButtonOptions{
+			saveBtn := internalui.IconButton(saveIcon, internalui.IconButtonOptions{
 				ID:        "quick-save",
 				Size:      theme.HeightChrome,
 				IconSize:  theme.IconChrome,
@@ -2000,18 +2025,19 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 				internalui.RecordBounds("quick-save", r)
 				internalui.RecordBounds("save-to-note", r)
 			})
-			if saveBtn.Clicked() {
+			saveBtn.OnClick(func() {
 				_, _ = q.SaveToNotebook()
-			}
+				internalui.Invalidate()
+			})
 		})
 
 		// Minimal full-featured Block Markdown editor per slot.
-		editorBox := ui.Box(c.Key(fmt.Sprintf("quick-editor-slot-%d", activeSlot))).
-			Grow(1).FillWidth().Clip().Transition(internalui.SurfaceStageTransition())
+		editorBox := ui.Box().Key(fmt.Sprintf("quick-editor-slot-%d", activeSlot)).
+			Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), internalui.SurfaceStageTransition())
 		internalui.Probe(editorBox, "quick-note-editor")
 		editorBox.Children(func() {
 			if sess != nil {
-				sess.Render(c, editorW, false)
+				sess.Render(editorW, false)
 			}
 		})
 	}
@@ -2021,8 +2047,7 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 			if borderAccent.A > 0 {
 				edge = borderAccent
 			}
-			ui.Column(c.Key("quick-paper-card")).Grow(1).FillWidth().Clip().
-				Radius(theme.RadiusSlab).Background(pal.Paper).Border(0.5, edge).
+			ui.Column().Key("quick-paper-card").Style(style.Grow(1), style.Width(style.Fill), style.Overflow(style.Clip), style.Radius(theme.RadiusSlab), style.Background(pal.Paper), style.BorderWidth(0.5), style.BorderColor(edge)).
 				Children(renderBody)
 		} else {
 			renderBody()
@@ -2032,22 +2057,20 @@ func (q *QuickNoteController) renderViewPaper(c *ui.Context) {
 	q.scheduleSyncActiveSlot()
 
 	if notice != "" {
-		noticeRow := ui.Row(c.Key("quick-notice")).Absolute().Right(theme.Space16).Bottom(theme.Space16).
-			MaxWidth(min(360, max(winW-2*theme.Space16, 1))).PaddingX(theme.Space12).
-			AlignItems(ui.Center).Transition(internalui.TooltipFadeTransition())
+		noticeRow := ui.Row().Key("quick-notice").Style(style.Position(style.Absolute), style.Right(theme.Space16), style.Bottom(theme.Space16), style.MaxWidth(min(360, max(winW-2*theme.Space16, 1))), style.Padding(0, theme.Space12, 0, theme.Space12), style.Align(style.Center), internalui.TooltipFadeTransition())
 		if glassShell {
-			noticeRow.MinHeight(theme.HeightCompact).Padding(theme.Space6, theme.Space12)
+			noticeRow.Style(style.MinHeight(theme.HeightCompact), style.Padding(theme.Space6, theme.Space12))
 			internalui.FloatingSurface(noticeRow, internalui.FloatingTooltip)
 		} else {
-			noticeRow.Height(30)
-			internalui.FloatingSurface(noticeRow, internalui.FloatingPopover).Radius(theme.RadiusPill)
+			noticeRow.Style(style.Height(30))
+			internalui.FloatingSurface(noticeRow, internalui.FloatingPopover).Style(style.Radius(theme.RadiusPill))
 		}
 		noticeRow.Children(func() {
-			text := ui.Text(c, notice).FontSize(theme.FontBody).FontWeight(theme.WeightControl).TextColor(pal.TextSecondary)
+			text := ui.Text(notice).Style(style.FontSize(theme.FontBody), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.TextSecondary))
 			if glassShell {
-				text.MinWidth(0).MaxLines(3).Ellipsis("…")
+				text.Style(style.MinWidth(0), style.MaxLines(3), style.Ellipsis("…"))
 			} else {
-				text.MinWidth(0).SingleLine().Ellipsis("…")
+				text.Style(style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
 			}
 		})
 		internalui.ApplyUIFontFeatures(noticeRow)

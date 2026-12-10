@@ -3,6 +3,7 @@ package markdown
 import (
 	"block/internal/model"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -42,10 +43,16 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 
 	invertNoGlow := tone.BG.A > 160 && colorLuma(tone.FG) < 0.35
 	glow := !legacy && pal.Style.TextGlow.A > 0 && !invertNoGlow
-	labelSpan := ui.Span{Text: label, Font: lfam, Size: lsz, Weight: lwt, LetterSpacing: ltrack * lsz, NoLetterSpacing: ltrack == 0}
-	if glow && !(tone.LabelBG.A > 160 && colorLuma(tone.Label) < 0.35) {
-		labelSpan.Shadow = ui.NewTextShadow(0, 0, 5, pal.Style.TextGlow)
+	labelAttrs := []s.Attr{s.Font(lfam), s.FontSize(lsz), s.FontWeight(s.Weight(lwt))}
+	if ltrack == 0 {
+		labelAttrs = append(labelAttrs, s.LetterSpacing(0))
+	} else {
+		labelAttrs = append(labelAttrs, s.LetterSpacing(ltrack*lsz))
 	}
+	if glow && !(tone.LabelBG.A > 160 && colorLuma(tone.Label) < 0.35) {
+		labelAttrs = append(labelAttrs, ui.TextShadow(0, 0, 5, pal.Style.TextGlow))
+	}
+	labelSpan := ui.Span{Text: label, Style: s.Of(labelAttrs...)}
 
 	innerX := bx + padX
 	innerW := maxFloat32(avail-2*padX, 60)
@@ -56,19 +63,19 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 	bodyW := innerW
 	bodyX := innerX
 
-	var labelLay *ui.TextLayout
+	var labelLay *shapedTextLayout
 	lw, lh := float32(0), float32(0)
 	chipPad := float32(0)
 	if tone.LabelBG.A > 0 {
 		chipPad = 6
 	}
 	if pos != CalloutLabelInline {
-		lf := ui.Font{Family: lfam, Size: lsz, Weight: lwt, LineHeight: 1.3}
+		lf := exportFont{Family: lfam, Size: lsz, Weight: lwt, LineHeight: 1.3}
 		width := innerW
 		if pos == CalloutLabelColumn {
 			width = orF(cs.LabelW, 92)
 		}
-		labelLay = ui.ShapeRichTextWith([]ui.Span{labelSpan}, lf, ui.TextShape{Width: width})
+		labelLay = shapeRichTextWith([]ui.Span{labelSpan}, lf, ui.TextShape{Width: width})
 		lw, lh = labelLay.Size()
 	}
 
@@ -76,7 +83,7 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 	if tone.Bold {
 		weight = 600
 	}
-	bodyFont := ui.Font{Family: pal.BodyFamily, Size: pal.BodySize, Weight: weight, LineHeight: pal.Leading}
+	bodyFont := exportFont{Family: pal.BodyFamily, Size: pal.BodySize, Weight: weight, LineHeight: pal.Leading}
 	spans := toUISpansWith(b.Spans, pal, legacy, spanStyleOpts{
 		family: pal.BodyFamily, size: pal.BodySize, weight: weight, defaultFG: tone.FG, noGlow: invertNoGlow,
 	})
@@ -90,15 +97,13 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 		// Align the label's cap height with the body's first line.
 		labelY = y + padY + maxFloat32((pal.BodySize*pal.Leading-lh)*0.5, 0)
 	case CalloutLabelInline:
-		ls := labelSpan
-		ls.Color = tone.Label
-		ls.Size = pal.BodySize
-		ls.Text = label + "  "
+		inlineAttrs := append(append([]s.Attr(nil), labelAttrs...), s.TextColor(tone.Label), s.FontSize(pal.BodySize))
+		ls := ui.Span{Text: label + "  ", Style: s.Of(inlineAttrs...)}
 		spans = append([]ui.Span{ls}, spans...)
 	default:
 		bodyY = y + padY + lh + 6
 	}
-	lay := ui.ShapeRichTextWith(spans, bodyFont, ui.TextShape{Width: bodyW})
+	lay := shapeRichTextWith(spans, bodyFont, ui.TextShape{Width: bodyW})
 	_, th := lay.Size()
 	bh := (bodyY - y) + th + padY
 	if pos == CalloutLabelColumn {
@@ -112,7 +117,7 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 			angle = -angle * 0.7
 		}
 	}
-	rule := ui.Color{}
+	rule := s.Color{}
 	if custom && !boxed {
 		rule = cs.Rule
 	}
@@ -161,7 +166,7 @@ func paintCalloutBlock(p *ui.Painter, b paintedBlock) {
 			if b.dashed {
 				p.StrokeDashed(rect, b.borderCol, b.radius, b.borderW)
 			} else {
-				p.Stroke(rect, b.borderCol, b.radius, b.borderW)
+				p.Border(rect, b.borderCol, b.borderW, b.radius)
 			}
 		}
 		if b.topRuleCol.A > 0 {
@@ -183,14 +188,14 @@ func paintCalloutBlock(p *ui.Painter, b paintedBlock) {
 				lw, lh := b.labelLay.Size()
 				p.Fill(ui.Rect{X: b.labelX - 6, Y: b.labelY - 1, W: lw + 12, H: lh + 2}, b.labelBG, 0)
 			}
-			p.TextLayout(b.labelLay, b.labelX, b.labelY, b.labelCol)
+			paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
 		}
 		if b.layout != nil {
-			p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
 		}
 	}
 	if b.angle != 0 {
-		p.Transform(ui.Rotation(b.angle), b.x+b.w*0.5, b.y+b.h*0.5, draw)
+		p.Transform(ui.Rotation(b.angle).Around(b.x+b.w*0.5, b.y+b.h*0.5), draw)
 		return
 	}
 	draw()

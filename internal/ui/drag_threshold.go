@@ -1,10 +1,6 @@
 package ui
 
-import (
-	"math"
-
-	"github.com/egoist/mygo/ui"
-)
+import "github.com/egoist/mygo/ui"
 
 // DefaultDragThreshold is the pointer travel distance in DIPs required before
 // an item activates value drag, preventing accidental drags from click jitter.
@@ -32,42 +28,24 @@ func (g *DragGate) Reset() {
 	g.armed = false
 }
 
-// Attach tracks primary-button drag distance on el and calls el.Drag(value)
-// once the pointer has moved at least threshold DIPs (or while el is already
-// dragging). Returns whether drag is currently armed or active for this item.
+// Attach enables value dragging on el. MyGo 1.0's retained drag system handles
+// drag threshold and pointer tracking natively on el.Drag(value).
 func (g *DragGate) Attach(el ui.Element, key string, value any, threshold float32) bool {
-	if g == nil {
-		el.Drag(value)
-		return true
-	}
-	if threshold <= 0 {
-		threshold = DefaultDragThreshold
-	}
-	dx, dy, pressing := el.Dragged()
-	if pressing {
-		if g.key != key {
-			g.key = key
-			g.dx = 0
-			g.dy = 0
-			g.armed = false
-		}
-		g.dx += dx
-		g.dy += dy
-		if !g.armed && float32(math.Hypot(float64(g.dx), float64(g.dy))) >= threshold {
-			g.armed = true
-		}
-		if g.armed || el.Dragging() {
-			el.Drag(value)
-			return true
-		}
+	if !el.Valid() {
 		return false
 	}
-	if g.key == key {
-		if el.Dragging() {
-			el.Drag(value)
-			return true
-		}
-		g.Reset()
+	_ = threshold
+	el.Drag(value)
+	if g != nil {
+		el.OnDragging(func(active bool) {
+			if active {
+				g.key = key
+				g.armed = true
+			} else if g.key == key {
+				g.Reset()
+			}
+		})
+		return g.armed && g.key == key
 	}
 	return false
 }

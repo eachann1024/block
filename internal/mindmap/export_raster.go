@@ -11,13 +11,15 @@ import (
 	"strings"
 
 	"block/internal/theme"
+	bui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	rasterPadDIP     float32 = 40
-	rasterMaxSide            = 8192
-	rasterMaxPixels          = 8 * 1024 * 1024
+	rasterPadDIP    float32 = 40
+	rasterMaxSide           = 8192
+	rasterMaxPixels         = 8 * 1024 * 1024
 )
 
 // RenderRaster lays out and renders the mind map at up to 2x resolution onto a
@@ -152,12 +154,14 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette) (*ima
 	cloned := root.Clone()
 	var mc MeasureCache
 	var bounds Bounds
-	// Measure layout using a real Painter first so node widths match rendered text metrics.
-	_ = ui.Render(func(c *ui.Context) {
-		ui.Box(c).Size(1, 1).Draw(func(p *ui.Painter, _ ui.Rect) {
-			bounds = ComputeLayout(cloned, layout, p, &mc)
-		})
-	}, 1, 1, 1)
+	// Measure layout using a real Render frame first so node widths match rendered text metrics.
+	bui.RunOffscreenRender(func() {
+		_ = ui.Render(func() {
+			ui.Box().Style(style.Width(1), style.Height(1)).Draw(func(_ *ui.Painter, _ ui.Rect) {
+				bounds = ComputeLayout(cloned, layout, defaultTextMeasurer, &mc)
+			})
+		}, 1, 1, 1)
+	})
 	if bounds.Width() <= 0 || bounds.Height() <= 0 {
 		bounds = ComputeLayout(cloned, layout, nil, &mc)
 	}
@@ -192,21 +196,24 @@ func renderMindmapRaster(root *Node, layout LayoutMode, pal theme.Palette) (*ima
 		camScale = scale
 	}
 
-	rgba := ui.Render(func(c *ui.Context) {
-		ui.Box(c).Size(float32(renderW), float32(renderH)).Draw(func(p *ui.Painter, _ ui.Rect) {
-			PaintScene(p, cloned, ui.Rect{W: float32(renderW), H: float32(renderH)}, Camera{
-				X:     bounds.MinX - rasterPadDIP,
-				Y:     bounds.MinY - rasterPadDIP,
-				Scale: camScale,
-			}, PaintOptions{
-				Palette:        pal,
-				FillBackground: true,
-				Background:     bg,
-				ForceLabels:    true,
-				ExportMode:     true,
+	var rgba *image.RGBA
+	bui.RunOffscreenRender(func() {
+		rgba = ui.Render(func() {
+			ui.Box().Style(style.Width(float32(renderW)), style.Height(float32(renderH))).Draw(func(p *ui.Painter, _ ui.Rect) {
+				PaintScene(p, cloned, ui.Rect{W: float32(renderW), H: float32(renderH)}, Camera{
+					X:     bounds.MinX - rasterPadDIP,
+					Y:     bounds.MinY - rasterPadDIP,
+					Scale: camScale,
+				}, PaintOptions{
+					Palette:        pal,
+					FillBackground: true,
+					Background:     bg,
+					ForceLabels:    true,
+					ExportMode:     true,
+				})
 			})
-		})
-	}, renderW, renderH, renderScale)
+		}, renderW, renderH, renderScale)
+	})
 	if rgba == nil || rgba.Bounds().Empty() {
 		return nil, 0, 0, errors.New("mindmap raster render returned empty image")
 	}

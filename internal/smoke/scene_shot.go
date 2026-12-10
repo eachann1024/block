@@ -326,7 +326,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		return SceneShotResult{}, fmt.Errorf("OpenNote: %w", err)
 	}
 
-	tt := ui.NewTester(ws.Render, sz.Width, sz.Height)
+	tt := ui.NewTester(ws.Render, float32(sz.Width), float32(sz.Height))
 	theme.SetDark(dark)
 	tt.SetDark(dark)
 	tt.Frame()
@@ -409,7 +409,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		tt.Frame()
 		tt.Frame()
 		if pt, ok := blockui.TargetCenter("annotation-model-trigger"); ok {
-			tt.ClickAt(pt.X, pt.Y)
+			tt.ClickAt(pt)
 		}
 	case "settings-folders", "settings-folders-en", "settings-folders-input", "settings-folders-typed":
 		ignoredA := filepath.Join(nbDir, "TeamA", "Archive")
@@ -483,6 +483,18 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if !ws.OpenExportStage() {
 			return SceneShotResult{}, fmt.Errorf("OpenExportStage returned false for scene %q", scene)
 		}
+		waitExportPreview := func() {
+			deadline := time.Now().Add(5 * time.Second)
+			for time.Now().Before(deadline) {
+				tt.Frame()
+				if ws.Export().PreviewReady() {
+					tt.Frame()
+					return
+				}
+				time.Sleep(15 * time.Millisecond)
+			}
+		}
+		waitExportPreview()
 		if scene == "export-ai" {
 			ws.Export().SetAIProvider(func() bool { return true }, func(context.Context, string, string) (string, error) {
 				return "", errors.New("HTTP 402 insufficient_balance_error")
@@ -492,8 +504,9 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 				tt.Frame()
 				tt.Advance(50 * time.Millisecond)
 			}
+			waitExportPreview()
 			if pt, ok := blockui.TargetCenter("export-options"); ok {
-				tt.Scroll(pt.X, pt.Y, 0, 2000)
+				tt.Scroll(pt, 0, 2000)
 				tt.Frame()
 				tt.Advance(300 * time.Millisecond)
 				tt.Frame()
@@ -689,7 +702,7 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			if !ok {
 				return SceneShotResult{}, fmt.Errorf("missing updater-source-btn target for scene %q", scene)
 			}
-			tt.ClickAt(pt.X, pt.Y)
+			tt.ClickAt(pt)
 		}
 	default:
 		return SceneShotResult{}, fmt.Errorf("unknown scene %q (supported: workspace, settings, settings-font, settings-ai, settings-folders, settings-folders-en, settings-folders-input, settings-folders-typed, store, export, export-ai, find, toast, toast-tones, search, search-open, search-table, ai, ai-models, ai-stream, updater-ready, updater-downloading, updater-installing, updater-error, updater-versions, updater-ready-en, updater-downloading-en, updater-source-menu, updater-titlebar-downloading, updater-titlebar-preparing, updater-titlebar-ready, updater-titlebar-installing, updater-titlebar-downloading-solid, updater-titlebar-ready-solid)", scene)

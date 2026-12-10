@@ -12,7 +12,7 @@ import (
 	"block/internal/files"
 	"block/internal/model"
 	"block/internal/theme"
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/style"
 )
 
 var lastAnnotID atomic.Uint64
@@ -489,6 +489,7 @@ func (s *Session) ensureAnnotationsLoaded() {
 }
 
 func (s *Session) persistAnnotations() {
+	s.scheduleRebuild()
 	if s.minimal || s.notePath == "" || s.doc == nil || s.annotLoadFailed {
 		return
 	}
@@ -633,10 +634,10 @@ func (s *Session) splitSpansForHighlights(blockIdx int, blockID model.BlockID, s
 	return out
 }
 
-func (s *Session) annotationHighlightColor(id model.BlockID, start, end int, pal theme.Palette) (ui.Color, bool) {
+func (s *Session) annotationHighlightColor(id model.BlockID, start, end int, pal theme.Palette) (style.Color, bool) {
 	idx := s.blockIndexByID(id)
 	if idx < 0 {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	found := false
 	active := false
@@ -655,7 +656,7 @@ func (s *Session) annotationHighlightColor(id model.BlockID, start, end int, pal
 		}
 	}
 	if !found {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	if active {
 		return pal.AnnotationActive, true
@@ -663,9 +664,9 @@ func (s *Session) annotationHighlightColor(id model.BlockID, start, end int, pal
 	return pal.AnnotationBG, true
 }
 
-func (s *Session) findHighlightColor(blockIdx, start, end int, pal theme.Palette) (ui.Color, bool) {
+func (s *Session) findHighlightColor(blockIdx, start, end int, pal theme.Palette) (style.Color, bool) {
 	if !s.findOpen {
-		return ui.Transparent, false
+		return style.Transparent, false
 	}
 	if i := s.findCurrent; i >= 0 && i < len(s.findMatches) {
 		m := s.findMatches[i]
@@ -676,7 +677,7 @@ func (s *Session) findHighlightColor(blockIdx, start, end int, pal theme.Palette
 	if s.rangeHasFindMatch(blockIdx, start, end) {
 		return pal.FindMatch, true
 	}
-	return ui.Transparent, false
+	return style.Transparent, false
 }
 
 func init() {

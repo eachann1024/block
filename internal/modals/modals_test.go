@@ -14,6 +14,7 @@ import (
 	"block/internal/theme"
 	internalui "block/internal/ui"
 	"block/internal/updater"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -89,9 +90,9 @@ func setupManager(t *testing.T) (*Manager, *stubHost, *model.AppState) {
 func TestSettingsNavigationControlsAndShortcutRecording(t *testing.T) {
 	m, _, state := setupManager(t)
 	aiRendered := false
-	m.RenderAISettings = func(c *ui.Context) {
+	m.RenderAISettings = func() {
 		aiRendered = true
-		ui.Text(c, "Custom AI Settings")
+		ui.Text("Custom AI Settings")
 	}
 
 	m.OpenSettings("ai")
@@ -99,9 +100,9 @@ func TestSettingsNavigationControlsAndShortcutRecording(t *testing.T) {
 		t.Fatalf("expected settings open on ai tab")
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderSettings(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderSettings()
 		})
 	}, 1000, 720)
 
@@ -134,7 +135,7 @@ func TestSettingsNavigationControlsAndShortcutRecording(t *testing.T) {
 		t.Fatal(err)
 	}
 	if r, ok := internalui.TargetBounds("settings-show-non-md-pill"); ok {
-		tt.ClickAt(r.X+r.W*0.5, r.Y+r.H*0.5)
+		tt.ClickAt(ui.Point{X: r.X+r.W*0.5, Y: r.Y+r.H*0.5})
 	} else {
 		t.Fatal("missing settings-show-non-md-pill probe")
 	}
@@ -246,9 +247,9 @@ func TestPerformanceDiskSparseAndZeroFilesAndUI(t *testing.T) {
 	defer m.ClosePerformance()
 	m.RefreshPerformanceDisk(root)
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderModals(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderModals()
 		})
 	}, 900, 680)
 
@@ -271,10 +272,10 @@ func TestFeedbackSearchHistoryExportAboutUpdaterModals(t *testing.T) {
 	// The real upload needs the network; the hook stands in for it.
 	m.FeedbackSubmitFn = func(category, message, contact string) error { return nil }
 	m.OpenFeedback()
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Column(c).Fill().Children(func() {
-			m.RenderFeedbackPanel(c, 0)
-			m.RenderModals(c)
+	tt := ui.NewTester(func() {
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderFeedbackPanel(0)
+			m.RenderModals()
 		})
 	}, 420, 680)
 
@@ -487,20 +488,20 @@ func TestQuickNoteParityPagerScrollZoomAndCallbacks(t *testing.T) {
 	if q.Session().CanScrollVertically() {
 		t.Fatalf("expected short slot not to report vertical overflow")
 	}
-	tt.Wheel(220, 260, 0, 24)
+	tt.Wheel(ui.Point{X: 220, Y: 260}, 0, 24, false, 0)
 	if q.ActiveSlot() != 0 {
 		t.Fatalf("expected vertical wheel on editor body NOT to switch slot, got %d", q.ActiveSlot())
 	}
-	tt.Wheel(220, 260, 24, 0)
+	tt.Wheel(ui.Point{X: 220, Y: 260}, 24, 0, false, 0)
 	if q.ActiveSlot() != 0 {
 		t.Fatalf("expected horizontal/Shift wheel on editor body NOT to switch slot, got %d", q.ActiveSlot())
 	}
-	tt.Wheel(40, 22, 0, 24)
+	tt.Wheel(ui.Point{X: 40, Y: 22}, 0, 24, false, 0)
 	if q.ActiveSlot() != 1 {
 		t.Fatalf("expected wheel on header blank area to advance to slot 1, got %d", q.ActiveSlot())
 	}
 	time.Sleep(170 * time.Millisecond)
-	tt.Wheel(220, 22, 0, -24)
+	tt.Wheel(ui.Point{X: 220, Y: 22}, 0, -24, false, 0)
 	if q.ActiveSlot() != 0 {
 		t.Fatalf("expected upward wheel on header pager to return to slot 0, got %d", q.ActiveSlot())
 	}
@@ -584,9 +585,9 @@ func TestShortcutSettingsCustomActionsConflictsExpandedKeysAndReset(t *testing.T
 	}
 
 	m.OpenSettings("shortcuts")
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderSettings(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderSettings()
 		})
 	}, 1000, 760)
 
@@ -747,9 +748,9 @@ func TestFontPickerSortOrderAndFoldersListOrder(t *testing.T) {
 	m.fontPickerOpen = ""
 	m.OpenSettings("folders")
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderSettings(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderSettings()
 		})
 	}, 1000, 820)
 
@@ -766,7 +767,7 @@ func TestFontPickerSortOrderAndFoldersListOrder(t *testing.T) {
 		if !ok {
 			t.Fatalf("missing %s probe", id)
 		}
-		tt.ClickAt(r.X+r.W*0.5, r.Y+r.H*0.5)
+		tt.ClickAt(ui.Point{X: r.X+r.W*0.5, Y: r.Y+r.H*0.5})
 		tt.Frame()
 	}
 	// Every notebook is searchable by default; excluding one goes through the add menu.
@@ -802,9 +803,9 @@ func TestDefaultBodyFontShowsFirstFontWithMutedDefaultSuffix(t *testing.T) {
 	}
 	m.OpenSettings("appearance")
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderSettings(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderSettings()
 		})
 	}, 1000, 820)
 
@@ -823,7 +824,7 @@ func TestDefaultBodyFontShowsFirstFontWithMutedDefaultSuffix(t *testing.T) {
 	if !ok {
 		t.Fatal("missing settings-body-font-trigger bounds")
 	}
-	tt.ClickAt(b.X+b.W/2, b.Y+b.H/2)
+	tt.ClickAt(ui.Point{X: b.X+b.W/2, Y: b.Y+b.H/2})
 	tt.Frame()
 	if m.fontPickerOpen != "body" {
 		t.Fatal("expected body font picker popover to open")
@@ -853,9 +854,9 @@ func TestSearchTabTogglesCurrentAndAllWithShortcutPlaceholder(t *testing.T) {
 	state.Notebooks = []string{nbCurrent, nbWork, nbStudy}
 
 	m.OpenSearch(false)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderModals(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderModals()
 		})
 	}, 900, 680)
 
@@ -1043,11 +1044,11 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 			snap := updaterTestSnapshot()
 			m.OpenUpdaterPreview(snap)
 
-			tt := ui.NewTester(func(c *ui.Context) {
-				ui.Box(c).Fill().Children(func() {
-					m.RenderModals(c)
+			tt := ui.NewTester(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+					m.RenderModals()
 				})
-			}, tc.w, tc.h)
+			}, float32(tc.w), float32(tc.h))
 
 			internalui.ClearTargets()
 			tt.Frame()
@@ -1060,7 +1061,7 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 			}
 
 			internalui.ClearTargets()
-			tt.ClickAt(btn.X+btn.W*0.5, btn.Y+btn.H*0.5)
+			tt.ClickAt(ui.Point{X: btn.X+btn.W*0.5, Y: btn.Y+btn.H*0.5})
 			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 
@@ -1085,7 +1086,7 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 			if !ok {
 				t.Fatal("missing updater-src-mirror option probe")
 			}
-			tt.ClickAt(mirrorOpt.X+mirrorOpt.W*0.5, mirrorOpt.Y+mirrorOpt.H*0.5)
+			tt.ClickAt(ui.Point{X: mirrorOpt.X+mirrorOpt.W*0.5, Y: mirrorOpt.Y+mirrorOpt.H*0.5})
 			tt.Frame()
 			if m.updaterSourceMenu.Open {
 				t.Fatal("expected source menu to close after picking option")
@@ -1101,7 +1102,7 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 			if !ok {
 				t.Fatal("missing updater-source-btn probe on reopen")
 			}
-			tt.ClickAt(btn2.X+btn2.W*0.5, btn2.Y+btn2.H*0.5)
+			tt.ClickAt(ui.Point{X: btn2.X+btn2.W*0.5, Y: btn2.Y+btn2.H*0.5})
 			tt.Advance(250 * time.Millisecond)
 			tt.Frame()
 			if !m.updaterSourceMenu.Open {
@@ -1146,9 +1147,9 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 		AlignLeft:   true,
 	}
 
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderModals(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderModals()
 		})
 	}, 900, 680)
 	internalui.ClearTargets()
@@ -1158,7 +1159,7 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("missing updater-source-btn probe for live service")
 	}
-	tt.ClickAt(btn.X+btn.W*0.5, btn.Y+btn.H*0.5)
+	tt.ClickAt(ui.Point{X: btn.X+btn.W*0.5, Y: btn.Y+btn.H*0.5})
 	tt.Advance(250 * time.Millisecond)
 	tt.Frame()
 
@@ -1168,7 +1169,7 @@ func TestUpdaterSourceMenuPlacementAndSwitch(t *testing.T) {
 	if !ok {
 		t.Fatal("missing updater-src-github probe")
 	}
-	tt.ClickAt(ghOpt.X+ghOpt.W*0.5, ghOpt.Y+ghOpt.H*0.5)
+	tt.ClickAt(ui.Point{X: ghOpt.X+ghOpt.W*0.5, Y: ghOpt.Y+ghOpt.H*0.5})
 	tt.Frame()
 
 	if !slices.Equal(modeChanges, []updater.SourceMode{updater.SourceGitHub}) {
@@ -1192,9 +1193,9 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	defer theme.SetLanguage(prevLang)
 
 	m, _, _ := setupManager(t)
-	tt := ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Children(func() {
-			m.RenderModals(c)
+	tt := ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			m.RenderModals()
 		})
 	}, 900, 680)
 
@@ -1381,7 +1382,7 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	if !ok {
 		t.Fatal("missing updater-view-toggle probe for multi-version notes")
 	}
-	tt.ClickAt(toggleBtn.X+toggleBtn.W*0.5, toggleBtn.Y+toggleBtn.H*0.5)
+	tt.ClickAt(ui.Point{X: toggleBtn.X+toggleBtn.W*0.5, Y: toggleBtn.Y+toggleBtn.H*0.5})
 	tt.Frame()
 	if m.updaterPreview.ViewMode != updater.ViewByVersion {
 		t.Fatalf("expected ViewByVersion after first toggle, got %q", m.updaterPreview.ViewMode)
@@ -1394,7 +1395,7 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	if !ok {
 		t.Fatal("missing updater-view-toggle probe after first toggle")
 	}
-	tt.ClickAt(toggleBtn2.X+toggleBtn2.W*0.5, toggleBtn2.Y+toggleBtn2.H*0.5)
+	tt.ClickAt(ui.Point{X: toggleBtn2.X+toggleBtn2.W*0.5, Y: toggleBtn2.Y+toggleBtn2.H*0.5})
 	tt.Frame()
 	if m.updaterPreview.ViewMode != updater.ViewMerged {
 		t.Fatalf("expected ViewMerged after second toggle, got %q", m.updaterPreview.ViewMode)
@@ -1459,11 +1460,11 @@ func TestUpdaterModalAllStatesAndEnglishWidth(t *testing.T) {
 	}
 
 	for _, vpW := range []int{520, 480} {
-		narrowTT := ui.NewTester(func(c *ui.Context) {
-			ui.Box(c).Fill().Children(func() {
-				m.RenderModals(c)
+		narrowTT := ui.NewTester(func() {
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+				m.RenderModals()
 			})
-		}, vpW, 680)
+		}, float32(vpW), 680)
 		for _, sc := range enSnaps {
 			m.OpenUpdaterPreview(sc.snap)
 			internalui.ClearTargets()

@@ -12,11 +12,12 @@ func (s *Session) IsMarkdownNote() bool {
 }
 
 // HasFocus reports whether keyboard focus currently resides inside this editor session.
-func (s *Session) HasFocus(c *ui.Context) bool {
+func (s *Session) HasFocus() bool {
+	c := ui.Current()
 	if c == nil {
 		return false
 	}
-	return s.rootHandle.FocusWithin(c) || s.detachedFocus.Focused(c)
+	return s.rootHandle.FocusWithin() || s.detachedFocus.Focused()
 }
 
 // SelectionKey returns cheap change-detection fields for the current selection

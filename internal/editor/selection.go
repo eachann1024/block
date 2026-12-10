@@ -13,6 +13,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,6 +31,7 @@ type tableCellKey struct {
 	Col     int
 }
 
+// TODO(mygo 1.0): ui.TextLayout is gone: lay text out with ui.ShapeText(s, style, width) (p.ShapeText in a Draw) and paint it with p.Text(l, x, y, color)
 type cachedBlockLayout struct {
 	text       string
 	spans      []model.Span
@@ -40,7 +42,7 @@ type cachedBlockLayout struct {
 	lineHeight float32
 	width      float32
 	fontEpoch  uint64
-	layout     *ui.TextLayout
+	layout     *appUi.TextLayout
 }
 
 func (s *Session) isMouseDragging() bool {
@@ -277,8 +279,8 @@ func (s *Session) DeleteSelection() bool {
 }
 
 // copyFocusedAtomicBlock copies the currently focused atomic block (image, divider, or preview-only code)
-// as multi-format Markdown/HTML/(PNG for local images) to the clipboard via persistent ui.Services.
-func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
+// as multi-format Markdown/HTML/(PNG for local images) to the clipboard via persistent appUi.Services.
+func (s *Session) copyFocusedAtomicBlock(svc appUi.Services) bool {
 	if !s.hasFocusedAtomicBlock() {
 		return false
 	}
@@ -297,7 +299,7 @@ func (s *Session) copyFocusedAtomicBlock(svc ui.Services) bool {
 }
 
 // CopySelection copies the current selection (or focused atomic block) as Markdown/HTML to clipboard.
-func (s *Session) CopySelection(svc ui.Services) bool {
+func (s *Session) CopySelection(svc appUi.Services) bool {
 	if s.hasNonEmptySelection() {
 		return s.writeSelectionToClipboard(svc)
 	}
@@ -305,7 +307,7 @@ func (s *Session) CopySelection(svc ui.Services) bool {
 }
 
 // CutSelection copies the selected Markdown/HTML to clipboard and deletes the selection when editable.
-func (s *Session) CutSelection(svc ui.Services) bool {
+func (s *Session) CutSelection(svc appUi.Services) bool {
 	if !s.CopySelection(svc) {
 		return false
 	}
@@ -770,7 +772,7 @@ func clearTableRangeAt(tbl *model.TableData, startRune, endRune int, insertFirst
 	return actRow, actCol, caretOffset, ok
 }
 
-func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bool {
+func (s *Session) handleFocusedAtomicInput(svc appUi.Services, ev ui.InputEvent) bool {
 	idx := s.focusedBlock
 	if idx < 0 || idx >= len(s.doc.Blocks) {
 		return false
@@ -842,6 +844,7 @@ func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bo
 		s.markDirty()
 		return true
 	case ui.InputKeyDown:
+		// TODO(mygo 1.0): outlinePanelCapturesNav reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		switch {
 		case ev.Mods == ui.Cmd && ev.Key == ui.KeyA:
 			s.SelectCurrentBlockOrAll()
@@ -867,7 +870,7 @@ func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bo
 			}
 			s.deleteBlock(idx)
 			return true
-		case (s.hasMenuPopupOpen() && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape)) || (s.outlinePanelCapturesNav(nil) && isOutlineNavKey(ev.Key, ev.Mods)):
+		case (s.hasMenuPopupOpen() && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape)) || (s.outlinePanelCapturesNav() && isOutlineNavKey(ev.Key, ev.Mods)):
 			return false
 		case !s.hasMenuPopupOpen() && !s.lightbox.Open && ev.Mods == 0 &&
 			(ev.Key == ui.KeyF || (theme.IsMacOS() && ev.Key == ui.KeySpace)) &&
@@ -892,7 +895,7 @@ func (s *Session) handleFocusedAtomicInput(svc ui.Services, ev ui.InputEvent) bo
 	return false
 }
 
-func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) bool {
+func (s *Session) handleMultiSelectionInput(svc appUi.Services, ev ui.InputEvent) bool {
 	if !s.hasNonEmptySelection() {
 		if s.hasFocusedAtomicBlock() {
 			return s.handleFocusedAtomicInput(svc, ev)
@@ -974,6 +977,7 @@ func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) b
 		return s.ReplaceSelectionWithText(ev.Text)
 
 	case ui.InputKeyDown:
+		// TODO(mygo 1.0): outlinePanelCapturesNav reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		switch {
 		case ev.Mods == ui.Cmd && ev.Key == ui.KeyA:
 			s.SelectAllBlocks()
@@ -998,7 +1002,7 @@ func (s *Session) handleMultiSelectionInput(svc ui.Services, ev ui.InputEvent) b
 				return true
 			}
 			return s.DeleteSelection()
-		case (s.hasMenuPopupOpen() && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape)) || (s.outlinePanelCapturesNav(nil) && isOutlineNavKey(ev.Key, ev.Mods)):
+		case (s.hasMenuPopupOpen() && ev.Mods == 0 && (ev.Key == ui.KeyUp || ev.Key == ui.KeyDown || ev.Key == ui.KeyLeft || ev.Key == ui.KeyRight || ev.Key == ui.KeyEnter || ev.Key == ui.KeyEscape)) || (s.outlinePanelCapturesNav() && isOutlineNavKey(ev.Key, ev.Mods)):
 			return false
 		case !s.readOnly && s.detachedCompose == "" && ev.Mods == 0 && ev.Key == ui.KeyEnter:
 			if !s.DeleteSelection() {
@@ -1170,7 +1174,7 @@ func (s *Session) clearInlinePathContextMenuLock() {
 }
 
 func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
-	if ev.Kind == ui.InputScroll || ev.Kind == ui.InputKeyDown {
+	if ev.Kind == ui.InputKeyDown {
 		s.scrollInputSeen = true
 	}
 	isContextClick := ev.Kind == ui.InputPointerDown && (ev.Button == 1 || (runtime.GOOS == "darwin" && ev.Button == 0 && ev.Mods&ui.Ctrl != 0))
@@ -1198,7 +1202,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		s.lastPressCmdIntact = ev.Mods == ui.Cmd
 		s.lastPressClicks = max(ev.Clicks, 1)
 		s.lastPressLocal = ui.Point{X: ev.X, Y: ev.Y}
-		s.lastPressScrollY = s.bodyScroll.Y
+		s.lastPressScrollY = s.bodyScrollState().Y()
 		s.lastPressCanceled = false
 		s.lastPressComposing = s.isAnyInputComposing()
 		s.lastReleaseMods = 0
@@ -1225,7 +1229,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 	}
 	if s.lastPressCmdIntact {
 		switch ev.Kind {
-		case ui.InputKeyDown, ui.InputKeyUp, ui.InputPointerMove, ui.InputScroll, ui.InputZoom:
+		case ui.InputKeyDown, ui.InputKeyUp:
 			if ev.Mods != ui.Cmd {
 				s.lastPressCmdIntact = false
 			}
@@ -1241,16 +1245,12 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 }
 
 func (s *Session) windowPointer(root ui.Element) (wx, wy float32) {
-	rx, ry, _ := root.PointerPosition()
-	return s.editorRect.X + rx, s.editorRect.Y + ry
+	_ = root
+	return s.lastPointerWin.X, s.lastPointerWin.Y
 }
 
 func (s *Session) windowPointerStatus() (pt ui.Point, ok bool) {
-	rx, ry, over := s.frameRoot.PointerPosition()
-	if !over {
-		return ui.Point{}, false
-	}
-	return ui.Point{X: s.editorRect.X + rx, Y: s.editorRect.Y + ry}, true
+	return s.lastPointerWin, s.lastPointerInside
 }
 
 // blockHitBoundsY returns the vertical hit-test territory of visible block idx,
@@ -1282,7 +1282,7 @@ func (s *Session) blockHitBoundsY(idx int) (top, bottom float32, ok bool) {
 // preUpdateFocusedDrag updates cross-block selection ahead of building rows when an
 // already-focused block input is being dragged across other blocks, ensuring 0-frame lag
 // even when dragging upwards to earlier blocks.
-func (s *Session) preUpdateFocusedDrag(c *ui.Context, root ui.Element) {
+func (s *Session) preUpdateFocusedDrag(root ui.Element) {
 	if s.mouseMode != mouseSelText || s.mouseOriginBlock < 0 || s.doc == nil {
 		return
 	}
@@ -1299,40 +1299,34 @@ func (s *Session) preUpdateFocusedDrag(c *ui.Context, root ui.Element) {
 	if topY, botY, ok := s.blockHitBoundsY(s.mouseOriginBlock); ok && (wy < topY || wy > botY) {
 		s.selAnchor = s.mouseTextAnchor
 		s.selHead = s.hitPositionAtPoint(wx, wy)
-		s.autoScrollOnDrag(c, wy)
+		s.autoScrollOnDrag(wy)
 	}
 }
 
 // updateCanvasMouseSelection handles pointer press, drag, and release initiated on
 // unfocused blocks or margins/gutters of editor-canvas.
-func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Element, readOnly bool) {
-	_, _, canvasHeld := canvas.Dragged()
-	canvasClicked := canvas.Clicked()
-	if s.lastPressCmdIntact && (!c.WindowActive() || c.Modifiers() != ui.Cmd) {
+func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly bool) {
+	_ = root
+	c := ui.Current()
+	if s.lastPressCmdIntact && (!c.WindowActive().Peek() || c.Modifiers() != ui.Cmd) {
 		s.lastPressCmdIntact = false
 	}
-	if canvasHeld {
-		if s.inlineTitleMouseIgnored && !s.pressJustBegan {
-			return
-		}
-		wx, wy := s.windowPointer(root)
-		curPt := ui.Point{X: wx, Y: wy}
+	canvas.OnPointer(func(ev ui.PointerEvent) {
+		b := canvas.Bounds()
+		curPt := ui.Point{X: b.X + ev.X, Y: b.Y + ev.Y}
+		s.lastPointerWin = curPt
+		s.lastPointerInside = true
+		scrollY := s.bodyScrollState().Y()
 
-		if s.mouseMode == mouseSelNone || s.mouseOriginBlock >= 0 || s.pressJustBegan {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
 			startPt := curPt
 			docPt := ui.Point{
 				X: startPt.X - s.scrollRect.X,
-				Y: startPt.Y - s.scrollRect.Y + s.bodyScroll.Y,
-			}
-			if s.pressJustBegan && s.scrollRect.W > 0 {
-				startPt = ui.Point{
-					X: s.scrollRect.X + s.lastPressLocal.X,
-					Y: s.scrollRect.Y + s.lastPressLocal.Y - (s.bodyScroll.Y - s.lastPressScrollY),
-				}
-				docPt = ui.Point{
-					X: s.lastPressLocal.X,
-					Y: s.lastPressLocal.Y + s.lastPressScrollY,
-				}
+				Y: startPt.Y - s.scrollRect.Y + scrollY,
 			}
 			s.pressJustBegan = false
 			if s.pointInInlineTitleBand(startPt.Y) {
@@ -1347,11 +1341,11 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 			s.mouseStartPt = startPt
 			s.mouseCurPt = curPt
 			s.mouseStartDocPt = docPt
-			s.mouseDragged = math.Hypot(float64(curPt.X-startPt.X), float64(curPt.Y-startPt.Y)) > 3
+			s.mouseDragged = false
 			s.firstLineDeleteArmed = false
 			s.closeTransientOverlays()
 
-			if s.lastPressMods&ui.Shift != 0 {
+			if ev.Mods&ui.Shift != 0 || s.lastPressMods&ui.Shift != 0 {
 				s.mouseMode = mouseSelText
 				s.selAnchor = s.clampPos(s.selAnchor)
 				s.selHead = s.hitPositionAtPoint(curPt.X, curPt.Y)
@@ -1360,127 +1354,101 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 			} else {
 				s.mouseMode = mouseSelText
 				pos := s.hitPositionAtPoint(startPt.X, startPt.Y)
+				clicks := max(ev.Clicks, s.lastPressClicks)
 				switch {
-				case s.lastPressClicks >= 3:
+				case clicks >= 3:
 					a := Position{Block: pos.Block, Offset: 0}
-					b := Position{Block: pos.Block, Offset: s.blockSelectionLen(pos.Block)}
-					s.mouseUnitRange = [2]Position{a, b}
-					s.selAnchor, s.selHead = a, b
-				case s.lastPressClicks == 2:
+					bPos := Position{Block: pos.Block, Offset: s.blockSelectionLen(pos.Block)}
+					s.mouseUnitRange = [2]Position{a, bPos}
+					s.selAnchor, s.selHead = a, bPos
+				case clicks == 2:
 					w0, w1 := s.wordRangeAt(pos.Block, pos.Offset)
 					a := Position{Block: pos.Block, Offset: w0}
-					b := Position{Block: pos.Block, Offset: w1}
-					s.mouseUnitRange = [2]Position{a, b}
-					s.selAnchor, s.selHead = a, b
+					bPos := Position{Block: pos.Block, Offset: w1}
+					s.mouseUnitRange = [2]Position{a, bPos}
+					s.selAnchor, s.selHead = a, bPos
 				default:
 					s.mouseTextAnchor = pos
 					s.selAnchor = pos
 					s.selHead = pos
 				}
 			}
-		}
+			appUi.Invalidate()
 
-		s.mouseCurPt = curPt
-		startWinX := s.scrollRect.X + s.mouseStartDocPt.X
-		startWinY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScroll.Y
-		if math.Hypot(float64(curPt.X-startWinX), float64(curPt.Y-startWinY)) > 3 {
-			s.mouseDragged = true
-		}
-
-		switch s.mouseMode {
-		case mouseSelText:
-			head := s.hitPositionAtPoint(curPt.X, curPt.Y)
-			switch {
-			case s.lastPressMods&ui.Shift != 0:
-				s.selHead = head
-			case s.lastPressClicks >= 3:
-				s.extendBlockUnitSelection(head.Block)
-			case s.lastPressClicks == 2:
-				s.extendWordUnitSelection(head)
-			default:
-				s.selAnchor = s.mouseTextAnchor
-				s.selHead = head
+		case ui.PointerMove:
+			if s.inlineTitleMouseIgnored || s.mouseMode == mouseSelNone || s.mouseOriginBlock >= 0 {
+				return
 			}
-			s.autoScrollOnDrag(c, curPt.Y)
+			s.mouseCurPt = curPt
+			startWinX := s.scrollRect.X + s.mouseStartDocPt.X
+			startWinY := s.scrollRect.Y + s.mouseStartDocPt.Y - scrollY
+			if math.Hypot(float64(curPt.X-startWinX), float64(curPt.Y-startWinY)) > 3 {
+				s.mouseDragged = true
+			}
+			switch s.mouseMode {
+			case mouseSelText:
+				head := s.hitPositionAtPoint(curPt.X, curPt.Y)
+				switch {
+				case s.lastPressMods&ui.Shift != 0:
+					s.selHead = head
+				case s.lastPressClicks >= 3:
+					s.extendBlockUnitSelection(head.Block)
+				case s.lastPressClicks == 2:
+					s.extendWordUnitSelection(head)
+				default:
+					s.selAnchor = s.mouseTextAnchor
+					s.selHead = head
+				}
+				s.autoScrollOnDrag(curPt.Y)
+			case mouseSelBox:
+				if s.mouseDragged {
+					s.applyBoxSelection(curPt.X, curPt.Y)
+					s.autoScrollOnDrag(curPt.Y)
+				}
+			}
+			appUi.Invalidate()
 
-		case mouseSelBox:
-			if s.mouseDragged {
-				s.applyBoxSelection(curPt.X, curPt.Y)
-				s.autoScrollOnDrag(c, curPt.Y)
+		case ui.PointerCancel:
+			s.inlineTitleMouseIgnored = false
+			if s.mouseMode != mouseSelNone && s.mouseOriginBlock < 0 {
+				s.mouseMode = mouseSelNone
+				s.mouseDragged = false
+				s.pressJustBegan = false
+				s.lastPressCanceled = false
+				s.lastPressCmdIntact = false
+				appUi.Invalidate()
+			}
+
+		case ui.PointerRelease:
+			if s.inlineTitleMouseIgnored {
+				s.inlineTitleMouseIgnored = false
+				return
+			}
+			if s.mouseMode != mouseSelNone && s.mouseOriginBlock < 0 {
+				mode := s.mouseMode
+				dragged := s.mouseDragged
+				canceled := s.lastPressCanceled || !c.WindowActive().Peek()
+				endPt := curPt
+				if !dragged && (s.mouseStartPt.X != 0 || s.mouseStartPt.Y != 0) {
+					endPt = s.mouseStartPt
+				}
+				s.mouseMode = mouseSelNone
+				s.mouseDragged = false
+				s.pressJustBegan = false
+				s.lastPressCanceled = false
+				if canceled {
+					s.lastPressCmdIntact = false
+					appUi.Invalidate()
+					return
+				}
+				if mode == mouseSelBox && dragged {
+					s.applyBoxSelection(endPt.X, endPt.Y)
+				}
+				s.finishCanvasPointerSelection(mode, dragged, endPt, readOnly)
+				appUi.Invalidate()
 			}
 		}
-		return
-	}
-
-	if s.inlineTitleMouseIgnored {
-		s.inlineTitleMouseIgnored = false
-		return
-	}
-
-	// Released after a canvas-owned gesture
-	if s.mouseMode != mouseSelNone && s.mouseOriginBlock < 0 {
-		mode := s.mouseMode
-		dragged := s.mouseDragged
-		canceled := s.lastPressCanceled || canvas.PressCanceled() || !c.WindowActive()
-		endPt := s.mouseCurPt
-		if !dragged && (s.mouseStartPt.X != 0 || s.mouseStartPt.Y != 0) {
-			endPt = s.mouseStartPt
-		}
-		s.mouseMode = mouseSelNone
-		s.mouseDragged = false
-		s.pressJustBegan = false
-		s.lastPressCanceled = false
-		if canceled {
-			s.lastPressCmdIntact = false
-			return
-		}
-		if mode == mouseSelBox && dragged {
-			s.applyBoxSelection(endPt.X, endPt.Y)
-		}
-		s.finishCanvasPointerSelection(c, mode, dragged, endPt, readOnly)
-		return
-	}
-
-	// Same-frame tap-to-click (PointerDown + PointerUp delivered before next frame build)
-	if canvasClicked {
-		pt := s.windowPointerPoint(root)
-		if s.pressJustBegan && s.scrollRect.W > 0 {
-			pt = ui.Point{
-				X: s.scrollRect.X + s.lastPressLocal.X,
-				Y: s.scrollRect.Y + s.lastPressLocal.Y,
-			}
-		}
-		s.pressJustBegan = false
-		if s.pointInInlineTitleBand(pt.Y) {
-			return
-		}
-		s.firstLineDeleteArmed = false
-		s.closeTransientOverlays()
-		if s.lastPressMods&ui.Shift != 0 {
-			s.selAnchor = s.clampPos(s.selAnchor)
-			s.selHead = s.hitPositionAtPoint(pt.X, pt.Y)
-			s.finishCanvasPointerSelection(c, mouseSelText, false, pt, readOnly)
-			return
-		}
-		if s.isMarginBoxSelectStart(pt.X, pt.Y) {
-			s.finishCanvasPointerSelection(c, mouseSelBox, false, pt, readOnly)
-			return
-		}
-		pos := s.hitPositionAtPoint(pt.X, pt.Y)
-		switch {
-		case s.lastPressClicks >= 3:
-			s.selAnchor = Position{Block: pos.Block, Offset: 0}
-			s.selHead = Position{Block: pos.Block, Offset: s.blockSelectionLen(pos.Block)}
-		case s.lastPressClicks == 2:
-			w0, w1 := s.wordRangeAt(pos.Block, pos.Offset)
-			s.selAnchor = Position{Block: pos.Block, Offset: w0}
-			s.selHead = Position{Block: pos.Block, Offset: w1}
-		default:
-			s.selAnchor = pos
-			s.selHead = pos
-		}
-		s.finishCanvasPointerSelection(c, mouseSelText, false, pt, readOnly)
-	}
+	})
 }
 
 func (s *Session) windowPointerPoint(root ui.Element) ui.Point {
@@ -1488,9 +1456,8 @@ func (s *Session) windowPointerPoint(root ui.Element) ui.Point {
 	return ui.Point{X: wx, Y: wy}
 }
 
-func (s *Session) scheduleRebuild(c *ui.Context) {
-	c.AnimationFrame()
-	c.Invalidate()
+func (s *Session) scheduleRebuild() {
+	appUi.Invalidate()
 }
 
 func rectContainsPoint(r ui.Rect, x, y float32) bool {
@@ -1579,7 +1546,8 @@ func (s *Session) dismissImageBlockFocus() {
 	s.imagePopKind = ""
 }
 
-func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode, dragged bool, pt ui.Point, readOnly bool) {
+func (s *Session) finishCanvasPointerSelection(mode mouseSelMode, dragged bool, pt ui.Point, readOnly bool) {
+	c := ui.Current()
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return
 	}
@@ -1588,10 +1556,10 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 		releaseMods = s.lastReleaseMods
 	}
 	s.lastReleaseValid = false
-	cmdIntact := s.lastPressCmdIntact && c.WindowActive() && c.Modifiers() == ui.Cmd
+	cmdIntact := s.lastPressCmdIntact && c.WindowActive().Peek() && c.Modifiers() == ui.Cmd
 	s.lastPressCmdIntact = false
 	exactCmdClick := cmdIntact && s.lastPressMods == ui.Cmd && releaseMods == ui.Cmd && s.lastPressClicks == 1 && !s.lastPressComposing && !s.isAnyInputComposing()
-	if mode == mouseSelText && !dragged && c.WindowActive() && (readOnly || exactCmdClick) {
+	if mode == mouseSelText && !dragged && c.WindowActive().Peek() && (readOnly || exactCmdClick) {
 		pos := s.hitPositionAtPoint(pt.X, pt.Y)
 		if pos.Block >= 0 && pos.Block < len(s.doc.Blocks) {
 			blk := &s.doc.Blocks[pos.Block]
@@ -1602,16 +1570,16 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			if link != "" {
 				s.selAnchor = pos
 				s.selHead = pos
-				s.openBlockLink(c.Services(), link)
-				s.scheduleRebuild(c)
+				s.openBlockLink(appUi.ServicesFrom(c), link)
+				s.scheduleRebuild()
 				return
 			}
 			if exactCmdClick && s.previewMedia == nil {
 				if cand, ok := s.hitInlinePathAtPoint(pos.Block, blk, pt); ok {
 					res, ready := s.probeInlinePath(cand.raw)
 					if !ready || res.exists || res.permErr {
-						s.openInlinePathLink(c.Services(), cand.raw)
-						s.scheduleRebuild(c)
+						s.openInlinePathLink(appUi.ServicesFrom(c), cand.raw)
+						s.scheduleRebuild()
 						return
 					}
 				}
@@ -1627,7 +1595,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			return
 		}
 		if !readOnly && s.lastPressMods&(ui.Shift|ui.Alt) == 0 && s.tryBlankMarginInsert(pt.X, pt.Y) {
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 		if !readOnly && s.isAboveFirstVisibleBlock(pt.Y) {
@@ -1638,7 +1606,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 				s.FocusBlock(firstVis)
 				s.focusPreventScroll = true
 			}
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 		if !readOnly && s.isBelowLastVisibleBlock(pt.Y) {
@@ -1664,7 +1632,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 				s.selSyncPending = true
 				s.multiSelFocusPending = false
 			}
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 		idx := s.nearestVisibleBlockAtY(pt.Y)
@@ -1674,7 +1642,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 		if k := s.doc.Blocks[idx].Kind; k == model.BlockDivider || k == model.BlockImage || s.isPreviewOnlyCodeBlock(idx) {
 			if s.atomicRowBlankClick(idx, pt) {
 				s.dismissImageBlockFocus()
-				s.scheduleRebuild(c)
+				s.scheduleRebuild()
 				return
 			}
 			s.clearOtherMindMapFocus(s.doc.Blocks[idx].ID)
@@ -1684,7 +1652,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 				s.focusPending = false
 				s.selSyncPending = false
 			}
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 		pos := s.hitPositionAtPoint(pt.X, pt.Y)
@@ -1695,7 +1663,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 	idx := clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
 	if !dragged && s.atomicRowBlankClick(idx, pt) {
 		s.dismissImageBlockFocus()
-		s.scheduleRebuild(c)
+		s.scheduleRebuild()
 		return
 	}
 	s.clearOtherMindMapFocus(s.doc.Blocks[idx].ID)
@@ -1711,7 +1679,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 		s.multiSelFocusPending = true
 		s.focusPending = false
 		s.selSyncPending = false
-		s.scheduleRebuild(c)
+		s.scheduleRebuild()
 		return
 	}
 
@@ -1727,7 +1695,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			s.focusPending = true
 			s.focusPreventScroll = true
 			s.selSyncPending = true
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 		if row, col, _, _, ok := tableCellAtRuneRange(blk.Table, a.Offset, b.Offset); ok {
@@ -1737,7 +1705,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 			s.focusPending = true
 			s.focusPreventScroll = true
 			s.selSyncPending = true
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 			return
 		}
 	}
@@ -1747,20 +1715,24 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 		s.focusPreventScroll = true
 		s.selSyncPending = true
 	}
-	s.scheduleRebuild(c)
+	s.scheduleRebuild()
 }
 
 // updateFocusedInputDrag bridges an active drag inside a focused TextAreaBase (or code block)
 // into a live multi-block selection when the pointer leaves the block's vertical bounds.
-func (s *Session) updateFocusedInputDrag(c *ui.Context, root, in ui.Element, idx int) bool {
-	_, _, held := in.Dragged()
-	if held {
-		wx, wy := s.windowPointer(root)
-		anchorOff, caretOff := in.TextAnchorCaret()
-		topY, botY, hasBounds := s.blockHitBoundsY(idx)
-		outsideBlock := hasBounds && (wy < topY || wy > botY)
-
-		if s.mouseMode == mouseSelNone || s.mouseOriginBlock != idx || s.pressJustBegan {
+func (s *Session) updateFocusedInputDrag(root ui.Element, in *ui.TextAreaElement, idx int) bool {
+	_ = root
+	in.OnPointer(func(ev ui.PointerEvent) {
+		b := in.Bounds()
+		wx, wy := b.X+ev.X, b.Y+ev.Y
+		s.lastPointerWin = ui.Point{X: wx, Y: wy}
+		s.lastPointerInside = true
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			anchorOff, _ := in.TextSelection()
 			s.pressJustBegan = false
 			s.mouseMode = mouseSelText
 			s.mouseOriginBlock = idx
@@ -1768,62 +1740,73 @@ func (s *Session) updateFocusedInputDrag(c *ui.Context, root, in ui.Element, idx
 			s.mouseCurPt = s.mouseStartPt
 			s.mouseDragged = false
 			s.closeTransientOverlays()
-			if s.lastPressMods&ui.Shift != 0 && s.selAnchor.Block != idx {
+			if (ev.Mods&ui.Shift != 0 || s.lastPressMods&ui.Shift != 0) && s.selAnchor.Block != idx {
 				s.mouseTextAnchor = s.clampPos(s.selAnchor)
 			} else {
 				s.mouseTextAnchor = Position{Block: idx, Offset: anchorOff}
 			}
-		} else if !outsideBlock && s.lastPressMods&ui.Shift == 0 && s.lastPressClicks >= 2 {
-			s.mouseTextAnchor = Position{Block: idx, Offset: anchorOff}
-		}
-
-		s.mouseCurPt = ui.Point{X: wx, Y: wy}
-		if math.Hypot(float64(wx-s.mouseStartPt.X), float64(wy-s.mouseStartPt.Y)) > 3 {
-			s.mouseDragged = true
-		}
-
-		if outsideBlock || s.mouseTextAnchor.Block != idx {
-			prevHead := s.selHead
-			s.selAnchor = s.mouseTextAnchor
-			s.selHead = s.hitPositionAtPoint(wx, wy)
-			s.autoScrollOnDrag(c, wy)
-			if s.selHead != prevHead && s.selHead.Block < idx {
-				s.scheduleRebuild(c)
+		case ui.PointerMove:
+			if s.mouseMode != mouseSelText || s.mouseOriginBlock != idx {
+				return
 			}
-		} else {
-			s.selAnchor = Position{Block: idx, Offset: anchorOff}
-			s.selHead = Position{Block: idx, Offset: caretOff}
-		}
-		return true
-	}
-
-	if s.mouseMode == mouseSelText && s.mouseOriginBlock == idx {
-		s.mouseMode = mouseSelNone
-		s.mouseOriginBlock = -1
-		s.mouseDragged = false
-		s.pressJustBegan = false
-		if s.needsDetachedSelectionFocus() {
-			if s.doc != nil && len(s.doc.Blocks) > 0 {
-				s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
+			anchorOff, caretOff := in.TextSelection()
+			topY, botY, hasBounds := s.blockHitBoundsY(idx)
+			outsideBlock := hasBounds && (wy < topY || wy > botY)
+			if !outsideBlock && s.lastPressMods&ui.Shift == 0 && s.lastPressClicks >= 2 {
+				s.mouseTextAnchor = Position{Block: idx, Offset: anchorOff}
 			}
-			s.multiSelFocusPending = true
-			s.focusPending = false
-			s.scheduleRebuild(c)
+			s.mouseCurPt = ui.Point{X: wx, Y: wy}
+			if math.Hypot(float64(wx-s.mouseStartPt.X), float64(wy-s.mouseStartPt.Y)) > 3 {
+				s.mouseDragged = true
+			}
+			if outsideBlock || s.mouseTextAnchor.Block != idx {
+				prevHead := s.selHead
+				s.selAnchor = s.mouseTextAnchor
+				s.selHead = s.hitPositionAtPoint(wx, wy)
+				s.autoScrollOnDrag(wy)
+				if s.selHead != prevHead {
+					s.scheduleRebuild()
+				}
+			} else {
+				s.selAnchor = Position{Block: idx, Offset: anchorOff}
+				s.selHead = Position{Block: idx, Offset: caretOff}
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if s.mouseMode == mouseSelText && s.mouseOriginBlock == idx {
+				s.mouseMode = mouseSelNone
+				s.mouseOriginBlock = -1
+				s.mouseDragged = false
+				s.pressJustBegan = false
+				if s.needsDetachedSelectionFocus() {
+					if s.doc != nil && len(s.doc.Blocks) > 0 {
+						s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
+					}
+					s.multiSelFocusPending = true
+					s.focusPending = false
+					s.scheduleRebuild()
+				}
+			}
 		}
-	}
-	return false
+	})
+	return s.mouseMode == mouseSelText && s.mouseOriginBlock == idx
 }
 
 // updateFocusedTableCellDrag promotes a drag starting inside a focused table cell input
 // into a multi-cell or multi-block selection when dragged outside that cell.
-func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
-	_, _, held := in.Dragged()
-	if held {
-		wx, wy := s.windowPointer(root)
-		anchorOff, caretOff := in.TextAnchorCaret()
+func (s *Session) updateFocusedTableCellDrag(root ui.Element, in *ui.TextAreaElement, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
+	_ = root
+	in.OnPointer(func(ev ui.PointerEvent) {
+		b := in.Bounds()
+		wx, wy := b.X+ev.X, b.Y+ev.Y
+		s.lastPointerWin = ui.Point{X: wx, Y: wy}
+		s.lastPointerInside = true
 		cellBase := tableCellStartOffset(s.doc.Blocks[blockIdx].Table, rIdx, cIdx)
-
-		if s.mouseMode == mouseSelNone || s.mouseOriginBlock != blockIdx || s.pressJustBegan {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			anchorOff, _ := in.TextSelection()
 			s.pressJustBegan = false
 			s.mouseMode = mouseSelText
 			s.mouseOriginBlock = blockIdx
@@ -1831,55 +1814,58 @@ func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element,
 			s.mouseCurPt = s.mouseStartPt
 			s.mouseDragged = false
 			s.closeTransientOverlays()
-			if s.lastPressMods&ui.Shift != 0 && s.selAnchor.Block != blockIdx {
+			if (ev.Mods&ui.Shift != 0 || s.lastPressMods&ui.Shift != 0) && s.selAnchor.Block != blockIdx {
 				s.mouseTextAnchor = s.clampPos(s.selAnchor)
 			} else {
 				s.mouseTextAnchor = Position{Block: blockIdx, Offset: cellBase + anchorOff}
 			}
-		}
-
-		cellRect, hasCell := s.tableCellRect(blockID, rIdx, cIdx)
-		inSameCell := hasCell && wx >= cellRect.X && wx <= cellRect.X+cellRect.W && wy >= cellRect.Y && wy <= cellRect.Y+cellRect.H
-		if inSameCell && s.mouseTextAnchor.Block == blockIdx {
-			s.selAnchor = Position{Block: blockIdx, Offset: cellBase + anchorOff}
-			s.selHead = Position{Block: blockIdx, Offset: cellBase + caretOff}
-		} else {
-			prevHead := s.selHead
-			s.selAnchor = s.mouseTextAnchor
-			s.selHead = s.hitPositionAtPoint(wx, wy)
-			s.autoScrollOnDrag(c, wy)
-			if s.selHead != prevHead {
-				s.scheduleRebuild(c)
+		case ui.PointerMove:
+			if s.mouseMode != mouseSelText || s.mouseOriginBlock != blockIdx {
+				return
+			}
+			anchorOff, caretOff := in.TextSelection()
+			cellRect, hasCell := s.tableCellRect(blockID, rIdx, cIdx)
+			inSameCell := hasCell && wx >= cellRect.X && wx <= cellRect.X+cellRect.W && wy >= cellRect.Y && wy <= cellRect.Y+cellRect.H
+			if inSameCell && s.mouseTextAnchor.Block == blockIdx {
+				s.selAnchor = Position{Block: blockIdx, Offset: cellBase + anchorOff}
+				s.selHead = Position{Block: blockIdx, Offset: cellBase + caretOff}
+			} else {
+				prevHead := s.selHead
+				s.selAnchor = s.mouseTextAnchor
+				s.selHead = s.hitPositionAtPoint(wx, wy)
+				s.autoScrollOnDrag(wy)
+				if s.selHead != prevHead {
+					s.scheduleRebuild()
+				}
+			}
+			if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
+				s.tableTextSelBlock = blockID
+			} else {
+				s.tableTextSelBlock = 0
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			if s.mouseMode == mouseSelText && s.mouseOriginBlock == blockIdx {
+				s.mouseMode = mouseSelNone
+				s.mouseOriginBlock = -1
+				s.mouseDragged = false
+				s.pressJustBegan = false
+				if s.needsDetachedSelectionFocus() {
+					if s.doc != nil && len(s.doc.Blocks) > 0 {
+						s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
+					}
+					s.multiSelFocusPending = true
+					s.focusPending = false
+					s.scheduleRebuild()
+				}
 			}
 		}
-		if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
-			s.tableTextSelBlock = blockID
-		} else {
-			s.tableTextSelBlock = 0
-		}
-		return true
-	}
-
-	if s.mouseMode == mouseSelText && s.mouseOriginBlock == blockIdx {
-		s.mouseMode = mouseSelNone
-		s.mouseOriginBlock = -1
-		s.mouseDragged = false
-		s.pressJustBegan = false
-		if s.needsDetachedSelectionFocus() {
-			if s.doc != nil && len(s.doc.Blocks) > 0 {
-				s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
-			}
-			s.multiSelFocusPending = true
-			s.focusPending = false
-			s.scheduleRebuild(c)
-		}
-	}
-	return false
+	})
+	return s.mouseMode == mouseSelText && s.mouseOriginBlock == blockIdx
 }
 
 // updateFocusedRichInputDrag bridges an active pointer drag inside a RichInput into live
 // multi-block selection when the pointer crosses out of the block's vertical bounds.
-func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, idx int) bool {
+func (s *Session) updateFocusedRichInputDrag(root ui.Element, st *appUi.RichInputState, idx int) bool {
 	if st != nil && st.Dragging() {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
@@ -1912,9 +1898,9 @@ func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st 
 			prevHead := s.selHead
 			s.selAnchor = s.mouseTextAnchor
 			s.selHead = s.hitPositionAtPoint(wx, wy)
-			s.autoScrollOnDrag(c, wy)
+			s.autoScrollOnDrag(wy)
 			if s.selHead != prevHead && s.selHead.Block < idx {
-				s.scheduleRebuild(c)
+				s.scheduleRebuild()
 			}
 		} else {
 			s.selAnchor = Position{Block: idx, Offset: anchorOff}
@@ -1934,7 +1920,7 @@ func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st 
 			}
 			s.multiSelFocusPending = true
 			s.focusPending = false
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 		}
 	}
 	return false
@@ -1942,7 +1928,7 @@ func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st 
 
 // updateFocusedRichTableCellDrag promotes a drag inside a RichInput table cell into
 // multi-cell or multi-block selection when dragged outside that cell.
-func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
+func (s *Session) updateFocusedRichTableCellDrag(root ui.Element, st *appUi.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
 	if st != nil && st.Dragging() {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
@@ -1972,9 +1958,9 @@ func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element,
 			prevHead := s.selHead
 			s.selAnchor = s.mouseTextAnchor
 			s.selHead = s.hitPositionAtPoint(wx, wy)
-			s.autoScrollOnDrag(c, wy)
+			s.autoScrollOnDrag(wy)
 			if s.selHead != prevHead {
-				s.scheduleRebuild(c)
+				s.scheduleRebuild()
 			}
 		}
 		if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
@@ -1996,7 +1982,7 @@ func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element,
 			}
 			s.multiSelFocusPending = true
 			s.focusPending = false
-			s.scheduleRebuild(c)
+			s.scheduleRebuild()
 		}
 	}
 	return false
@@ -2031,7 +2017,7 @@ func (s *Session) applyBoxSelection(curWX, curWY float32) {
 	if s.doc == nil || len(s.doc.Blocks) == 0 {
 		return
 	}
-	startWinY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScroll.Y
+	startWinY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScrollState().Y()
 	minY := min(startWinY, curWY)
 	maxY := max(startWinY, curWY)
 
@@ -2088,13 +2074,13 @@ func (s *Session) applyBoxSelection(curWX, curWY float32) {
 	}
 }
 
-func (s *Session) renderBoxSelectMarquee(c *ui.Context) {
+func (s *Session) renderBoxSelectMarquee() {
 	if s.mouseMode != mouseSelBox || !s.mouseDragged {
 		return
 	}
 	pal := theme.Ocean()
 	startX := s.scrollRect.X + s.mouseStartDocPt.X
-	startY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScroll.Y
+	startY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScrollState().Y()
 	curX := s.mouseCurPt.X
 	curY := s.mouseCurPt.Y
 
@@ -2117,17 +2103,21 @@ func (s *Session) renderBoxSelectMarquee(c *ui.Context) {
 		return
 	}
 
-	ui.Overlay(c, func() {
-		ui.Box(c.Key("editor-marquee")).Absolute().
-			Left(rx).Top(ry).Size(rw, rh).Radius(theme.RadiusXS).
-			Background(pal.Accent.Alpha(0.10)).
-			Border(1, pal.Accent.Alpha(0.45)).
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(rx) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(ry) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Size(rw) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(pal.Accent.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(pal.Accent.Alpha(0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Key("editor-marquee").Style(style.Position(style.Absolute), style.Left(rx), style.Top(ry), style.Width(rw), style.Height(rh), style.Radius(theme.RadiusXS), style.Background(pal.Accent.Alpha(0.10)), style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.45))).
 			IgnoreInput(true)
 	})
 }
 
-func (s *Session) autoScrollOnDrag(c *ui.Context, wy float32) {
-	if s.scrollRect.H <= 0 || s.bodyScroll.MaxY <= 0 {
+func (s *Session) autoScrollOnDrag(wy float32) {
+	bs := s.bodyScrollState()
+	maxY := bs.MaxY()
+	if s.scrollRect.H <= 0 || maxY <= 0 {
 		return
 	}
 	const edge = float32(36)
@@ -2141,10 +2131,11 @@ func (s *Session) autoScrollOnDrag(c *ui.Context, wy float32) {
 		dy = min(edge-botDist, edge*2) * 0.45
 	}
 	if dy != 0 {
-		nextY := clampFloat32(s.bodyScroll.Y+dy, 0, s.bodyScroll.MaxY)
-		if nextY != s.bodyScroll.Y {
-			s.bodyScroll.Y = nextY
-			c.AnimationFrame()
+		curY := bs.Y()
+		nextY := clampFloat32(curY+dy, 0, maxY)
+		if nextY != curY {
+			bs.ScrollTo(bs.X(), nextY)
+			appUi.Invalidate()
 		}
 	}
 }
@@ -2450,12 +2441,12 @@ func (s *Session) hitOffsetInTableBlock(idx int, b *model.Block, rowRect ui.Rect
 	weight := tableCellTextWeight(b.Table, rIdx, cIdx)
 	cellBlock := model.Block{ID: b.ID, Kind: model.BlockParagraph, Spans: cell.Spans}
 	uiSpans := s.buildPureDisplaySpans(&cellBlock, tFontSz, weight)
-	layout := ui.ShapeRichTextWith(uiSpans, ui.Font{
-		Family:     resolvedEditorFont(),
-		Size:       tFontSz,
-		Weight:     weight,
-		LineHeight: tableCellLineHeight / tableCellFontSize,
-	}, ui.TextShape{Width: max(cr.W-2*tPadX, 1), Align: tableCellTextAlign(b.Table, rIdx, cIdx)})
+	layout := appUi.ShapeRichTextLayout(uiSpans, style.Of(
+		style.Font(resolvedEditorFont()),
+		style.FontSize(tFontSz),
+		style.FontWeight(style.Weight(weight)),
+		style.LineHeight(tableCellLineHeight/tableCellFontSize),
+	), ui.TextShape{Width: max(cr.W-2*tPadX, 1), Align: tableCellTextAlign(b.Table, rIdx, cIdx)})
 	_, textH := layout.Size()
 	textY := cr.Y + max((cr.H-max(tLineH, textH))*0.5, tPadY)
 	cp := layout.PositionAt(ui.Point{X: wx - cr.X - tPadX, Y: wy - textY})
@@ -2473,7 +2464,7 @@ func (s *Session) cachedShapeBlock(
 	lineHeight float32,
 	width float32,
 	rich bool,
-) *ui.TextLayout {
+) *appUi.TextLayout {
 	if s.textLayoutCache == nil {
 		s.textLayoutCache = make(map[model.BlockID]cachedBlockLayout)
 	}
@@ -2492,24 +2483,26 @@ func (s *Session) cachedShapeBlock(
 		entry.layout != nil {
 		return entry.layout
 	}
-	font := ui.Font{
-		Family:     fontFamily,
-		Size:       fontSize,
-		Weight:     weight,
-		LineHeight: lineHeight,
-	}
-	var layout *ui.TextLayout
+	fontAttr := style.Of(
+		style.Font(fontFamily),
+		style.FontSize(fontSize),
+		style.FontWeight(style.Weight(weight)),
+		style.LineHeight(lineHeight),
+	)
+	var layout *appUi.TextLayout
 	if rich && len(spans) > 0 {
 		uiSpans := make([]ui.Span, 0, len(spans))
+		hasFont := make([]bool, 0, len(spans))
 		codeFG, codeBG, codePadX, codePadY, codeRadius := inlineCodeStyle(fontSize)
 		for _, sp := range spans {
-			u, _ := buildPureSpan(sp, fontSize, weight, codeFG, codeBG, codePadX, codePadY, codeRadius)
+			u, _, cf := buildPureSpan(sp, fontSize, weight, codeFG, codeBG, codePadX, codePadY, codeRadius, false)
 			uiSpans = append(uiSpans, u)
+			hasFont = append(hasFont, cf)
 		}
-		uiSpans = stabilizeSystemUICJKPunctBeforeFontChange(uiSpans, fontFamily)
-		layout = ui.ShapeRichText(uiSpans, font, width)
+		uiSpans = stabilizeSystemUICJKPunctBeforeFontChange(uiSpans, hasFont, fontFamily)
+		layout = appUi.ShapeRichTextLayout(uiSpans, fontAttr, ui.TextShape{Width: width})
 	} else {
-		layout = ui.ShapeText(plain, font, width)
+		layout = appUi.ShapeTextLayout(plain, fontAttr, width)
 	}
 	s.textLayoutCache[id] = cachedBlockLayout{
 		text:       plain,
@@ -2528,15 +2521,16 @@ func (s *Session) cachedShapeBlock(
 
 type cachedCellLayout struct {
 	text       string
-	spans      []ui.Span
+	spanCount  int
+	docRev     uint64
 	fontFamily string
 	fontSize   float32
 	weight     int
 	lineHeight float32
-	align      ui.Align
+	align      style.Alignment
 	width      float32
 	fontEpoch  uint64
-	layout     *ui.TextLayout
+	layout     *appUi.TextLayout
 }
 
 func (s *Session) cachedShapeTableCell(
@@ -2547,9 +2541,9 @@ func (s *Session) cachedShapeTableCell(
 	fontSize float32,
 	weight int,
 	lineHeight float32,
-	align ui.Align,
+	align style.Alignment,
 	width float32,
-) *ui.TextLayout {
+) *appUi.TextLayout {
 	if s.tableCellLayouts == nil {
 		s.tableCellLayouts = make(map[tableCellKey]cachedCellLayout)
 	}
@@ -2557,6 +2551,8 @@ func (s *Session) cachedShapeTableCell(
 	epoch := theme.FontEpoch()
 	if entry, ok := s.tableCellLayouts[key]; ok &&
 		entry.text == plain &&
+		entry.docRev == s.docRev &&
+		entry.spanCount == len(spans) &&
 		entry.fontFamily == fontFamily &&
 		entry.fontSize == fontSize &&
 		entry.weight == weight &&
@@ -2564,22 +2560,22 @@ func (s *Session) cachedShapeTableCell(
 		entry.align == align &&
 		entry.width == width &&
 		entry.fontEpoch == epoch &&
-		slices.Equal(entry.spans, spans) &&
 		entry.layout != nil {
 		return entry.layout
 	}
-	lay := ui.ShapeRichTextWith(spans, ui.Font{
-		Family:     fontFamily,
-		Size:       fontSize,
-		Weight:     weight,
-		LineHeight: lineHeight,
-	}, ui.TextShape{Width: width, Align: align})
+	lay := appUi.ShapeRichTextLayout(spans, style.Of(
+		style.Font(fontFamily),
+		style.FontSize(fontSize),
+		style.FontWeight(style.Weight(weight)),
+		style.LineHeight(lineHeight),
+	), ui.TextShape{Width: width, Align: align})
 	if len(s.tableCellLayouts) > 4096 {
 		clear(s.tableCellLayouts)
 	}
 	s.tableCellLayouts[key] = cachedCellLayout{
 		text:       plain,
-		spans:      slices.Clone(spans),
+		spanCount:  len(spans),
+		docRev:     s.docRev,
 		fontFamily: fontFamily,
 		fontSize:   fontSize,
 		weight:     weight,
@@ -2715,7 +2711,7 @@ func (s *Session) codeSyntaxSpansWithSelection(idx int, src, lang string) []ui.S
 		if midHi > midLo {
 			mid := sp
 			mid.Text = string(runes[midLo:midHi])
-			mid.Background = pal.EditorSelectionBG()
+			mid.Style = style.Of(mid.Style, style.Background(pal.EditorSelectionBG()))
 			out = append(out, mid)
 		}
 		if s1 > selHi {

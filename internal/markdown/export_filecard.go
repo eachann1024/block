@@ -13,6 +13,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -30,12 +31,12 @@ const (
 )
 
 type fileCardPalette struct {
-	accent    ui.Color
-	cardBG    ui.Color
-	borderCol ui.Color
-	titleCol  ui.Color
-	secCol    ui.Color
-	pillBG    ui.Color
+	accent    style.Color
+	cardBG    style.Color
+	borderCol style.Color
+	titleCol  style.Color
+	secCol    style.Color
+	pillBG    style.Color
 }
 
 func resolveFileCardPalette(kind string, pal PaperThemeSpec) fileCardPalette {
@@ -71,15 +72,15 @@ func resolveFileCardPalette(kind string, pal PaperThemeSpec) fileCardPalette {
 	}
 }
 
-func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeSpec) (nameLay, extLay, infoLay *ui.TextLayout, nameH, contentH float32) {
-	nameFont := ui.Font{Family: pal.BodyFamily, Size: 14.5, Weight: 600, LineHeight: 1.35}
-	nameSpan := ui.Span{Text: name, Font: pal.BodyFamily, Size: 14.5, Weight: 600}
-	nameLay = ui.ShapeRichTextWith([]ui.Span{nameSpan}, nameFont, ui.TextShape{Width: textMaxW})
+func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeSpec) (nameLay, extLay, infoLay *shapedTextLayout, nameH, contentH float32) {
+	nameFont := exportFont{Family: pal.BodyFamily, Size: 14.5, Weight: 600, LineHeight: 1.35}
+	nameSpan := ui.Span{Text: name, Style: style.Of(style.Font(pal.BodyFamily), style.FontSize(14.5), style.FontWeight(600))}
+	nameLay = shapeRichTextWith([]ui.Span{nameSpan}, nameFont, ui.TextShape{Width: textMaxW})
 	_, nameH = nameLay.Size()
 
-	extFont := ui.Font{Family: fontMono, Size: 10.5, Weight: 700, LineHeight: 1.2}
-	extSpan := ui.Span{Text: ext, Font: fontMono, Size: 10.5, Weight: 700, LetterSpacing: 0.5}
-	extLay = ui.ShapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: 90})
+	extFont := exportFont{Family: fontMono, Size: 10.5, Weight: 700, LineHeight: 1.2}
+	extSpan := ui.Span{Text: ext, Style: style.Of(style.Font(fontMono), style.FontSize(10.5), style.FontWeight(700), style.LetterSpacing(0.5))}
+	extLay = shapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: 90})
 	extW, extH := extLay.Size()
 
 	pillW := extW + 12
@@ -88,9 +89,9 @@ func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeS
 	var infoH float32
 	if info != "" {
 		infoMaxW := maxFloat32(textMaxW-pillW-8, 60)
-		infoFont := ui.Font{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
-		infoSpan := ui.Span{Text: info, Font: pal.BodyFamily, Size: 12}
-		infoLay = ui.ShapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
+		infoFont := exportFont{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
+		infoSpan := ui.Span{Text: info, Style: style.Of(style.Font(pal.BodyFamily), style.FontSize(12))}
+		infoLay = shapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
 		_, infoH = infoLay.Size()
 	}
 
@@ -234,7 +235,7 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 
 func paintFileCardFooterMeta(p *ui.Painter, b paintedBlock) {
 	if b.layout != nil {
-		p.TextLayout(b.layout, b.textX, b.textY, b.textColor)
+		paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
 	}
 
 	pillX := b.labelX
@@ -246,14 +247,14 @@ func paintFileCardFooterMeta(p *ui.Painter, b paintedBlock) {
 		pillH = maxFloat32(eh+4, 18)
 		pillR := minFloat32(b.radius, 4)
 		p.Fill(ui.Rect{X: pillX, Y: pillY, W: pillW, H: pillH}, b.labelBG, pillR)
-		p.TextLayout(b.labelLay, pillX+6, pillY+(pillH-eh)*0.5, b.accentCol)
+		paintTextLayout(p, b.labelLay, pillX+6, pillY+(pillH-eh)*0.5, b.accentCol)
 	}
 
 	if b.label2Lay != nil {
 		_, ih := b.label2Lay.Size()
 		infoX := pillX + pillW + 8
 		infoY := pillY + (pillH-ih)*0.5
-		p.TextLayout(b.label2Lay, infoX, infoY, b.labelCol)
+		paintTextLayout(p, b.label2Lay, infoX, infoY, b.labelCol)
 	}
 }
 
@@ -276,15 +277,15 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 				scrimBase, iconBase = pal.Canvas, pal.Text
 			}
 			if scrimBase.A == 0 {
-				scrimBase = ui.RGB(18, 22, 28)
+				scrimBase = style.RGB(18, 22, 28)
 			}
 			if iconBase.A == 0 {
-				iconBase = ui.RGB(248, 248, 248)
+				iconBase = style.RGB(248, 248, 248)
 			}
 			const badgeR float32 = 26
 			badgeRect := ui.Rect{X: cx - badgeR, Y: cy - badgeR, W: badgeR * 2, H: badgeR * 2}
 			p.Fill(badgeRect, fileCardWithAlpha(scrimBase, 140), badgeR)
-			p.Stroke(badgeRect, fileCardWithAlpha(iconBase, 210), badgeR, 1.5)
+			p.Border(badgeRect, fileCardWithAlpha(iconBase, 210), 1.5, badgeR)
 			tri := (&ui.Path{}).
 				MoveTo(cx-6, cy-10).
 				LineTo(cx+11, cy).
@@ -294,13 +295,13 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 		})
 		paintFileCardFooterMeta(p, b)
 		if b.borderCol.A > 0 {
-			p.Stroke(rect, b.borderCol, r, 1)
+			p.Border(rect, b.borderCol, 1, r)
 		}
 		return
 	}
 
 	if b.borderCol.A > 0 {
-		p.Stroke(rect, b.borderCol, r, 1)
+		p.Border(rect, b.borderCol, 1, r)
 	}
 
 	const (
@@ -325,7 +326,7 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 	}
 }
 
-func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color, radius float32) {
+func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg style.Color, radius float32) {
 	p.Fill(rect, bg, radius)
 	cx := rect.X + rect.W*0.5
 	cy := rect.Y + rect.H*0.5
@@ -334,7 +335,7 @@ func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color
 	case fileKindVideo:
 		// Rounded frame + play triangle.
 		box := ui.Rect{X: cx - 11, Y: cy - 8, W: 22, H: 16}
-		p.Stroke(box, fg, 3, 1.7)
+		p.Border(box, fg, 1.7, 3)
 		tri := (&ui.Path{}).
 			MoveTo(cx-3, cy-4.5).
 			LineTo(cx+5, cy).
@@ -366,14 +367,14 @@ func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color
 
 	case fileKindSheet:
 		box := ui.Rect{X: cx - 10, Y: cy - 9, W: 20, H: 18}
-		p.Stroke(box, fg, 2, 1.6)
+		p.Border(box, fg, 1.6, 2)
 		p.Line(cx-10, cy-3, cx+10, cy-3, 1.4, fg)
 		p.Line(cx-10, cy+3, cx+10, cy+3, 1.4, fg)
 		p.Line(cx-3, cy-9, cx-3, cy+9, 1.4, fg)
 
 	case fileKindSlide:
 		screen := ui.Rect{X: cx - 11, Y: cy - 9, W: 22, H: 14}
-		p.Stroke(screen, fg, 2, 1.6)
+		p.Border(screen, fg, 1.6, 2)
 		stand := (&ui.Path{}).
 			MoveTo(cx, cy+5).LineTo(cx, cy+10).
 			MoveTo(cx-5, cy+10).LineTo(cx+5, cy+10)
@@ -384,7 +385,7 @@ func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color
 
 	case fileKindArchive:
 		box := ui.Rect{X: cx - 10, Y: cy - 9, W: 20, H: 18}
-		p.Stroke(box, fg, 2.5, 1.6)
+		p.Border(box, fg, 1.6, 2.5)
 		p.Line(cx-10, cy-3.5, cx+10, cy-3.5, 1.4, fg)
 		// Zipper teeth.
 		for i := 0; i < 4; i++ {
@@ -402,7 +403,7 @@ func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color
 
 	case fileKindImage:
 		box := ui.Rect{X: cx - 10, Y: cy - 8, W: 20, H: 16}
-		p.Stroke(box, fg, 2, 1.6)
+		p.Border(box, fg, 1.6, 2)
 		mtn := (&ui.Path{}).
 			MoveTo(cx-7, cy+5).
 			LineTo(cx-2, cy-1).
@@ -419,7 +420,7 @@ func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg ui.Color
 	}
 }
 
-func drawFoldedDoc(p *ui.Painter, cx, cy float32, fg ui.Color) {
+func drawFoldedDoc(p *ui.Painter, cx, cy float32, fg style.Color) {
 	doc := (&ui.Path{}).
 		MoveTo(cx-8.5, cy-10.5).
 		LineTo(cx+3, cy-10.5).
@@ -435,7 +436,7 @@ func drawFoldedDoc(p *ui.Painter, cx, cy float32, fg ui.Color) {
 	p.StrokePath(fold, 1.4, fg)
 }
 
-func paintFileCardRightDeco(p *ui.Painter, kind string, cx, cy float32, accent ui.Color, dark bool) {
+func paintFileCardRightDeco(p *ui.Painter, kind string, cx, cy float32, accent style.Color, dark bool) {
 	switch kind {
 	case fileKindVideo:
 		ringBG := fileCardWithAlpha(accent, 22)
@@ -443,7 +444,7 @@ func paintFileCardRightDeco(p *ui.Painter, kind string, cx, cy float32, accent u
 			ringBG = fileCardWithAlpha(accent, 38)
 		}
 		p.Fill(ui.Rect{X: cx - 14, Y: cy - 14, W: 28, H: 28}, ringBG, 14)
-		p.Stroke(ui.Rect{X: cx - 14, Y: cy - 14, W: 28, H: 28}, fileCardWithAlpha(accent, 110), 14, 1.2)
+		p.Border(ui.Rect{X: cx - 14, Y: cy - 14, W: 28, H: 28}, fileCardWithAlpha(accent, 110), 1.2, 14)
 		tri := (&ui.Path{}).
 			MoveTo(cx-3.5, cy-5.5).
 			LineTo(cx+6, cy).
@@ -465,7 +466,7 @@ func paintFileCardRightDeco(p *ui.Painter, kind string, cx, cy float32, accent u
 	}
 }
 
-func fileCardAccent(kind string, pal PaperThemeSpec) ui.Color {
+func fileCardAccent(kind string, pal PaperThemeSpec) style.Color {
 	base := pal.Accent
 	if base.A == 0 {
 		base = pal.Title
@@ -475,24 +476,24 @@ func fileCardAccent(kind string, pal PaperThemeSpec) ui.Color {
 	}
 	// Blend theme accent with a subtle per-kind tint so every file type is
 	// distinguishable while staying harmonious on both light and dark themes.
-	var tint ui.Color
+	var tint style.Color
 	switch kind {
 	case fileKindVideo:
-		tint = ui.RGB(214, 69, 69)
+		tint = style.RGB(214, 69, 69)
 	case fileKindAudio:
-		tint = ui.RGB(147, 84, 212)
+		tint = style.RGB(147, 84, 212)
 	case fileKindPDF:
-		tint = ui.RGB(204, 62, 54)
+		tint = style.RGB(204, 62, 54)
 	case fileKindDoc:
-		tint = ui.RGB(52, 116, 212)
+		tint = style.RGB(52, 116, 212)
 	case fileKindSheet:
-		tint = ui.RGB(42, 148, 92)
+		tint = style.RGB(42, 148, 92)
 	case fileKindSlide:
-		tint = ui.RGB(216, 114, 42)
+		tint = style.RGB(216, 114, 42)
 	case fileKindArchive:
-		tint = ui.RGB(184, 132, 40)
+		tint = style.RGB(184, 132, 40)
 	case fileKindCode:
-		tint = ui.RGB(46, 146, 168)
+		tint = style.RGB(46, 146, 168)
 	case fileKindImage:
 		tint = pal.Secondary
 		if tint.A == 0 {
@@ -504,17 +505,17 @@ func fileCardAccent(kind string, pal PaperThemeSpec) ui.Color {
 	}
 	if pal.Dark {
 		// Lift tint brightness for dark surfaces.
-		tint = fileCardMixColor(tint, ui.RGB(245, 245, 245), 0.25)
+		tint = fileCardMixColor(tint, style.RGB(245, 245, 245), 0.25)
 	}
 	return fileCardMixColor(base, tint, 0.55)
 }
 
-func fileCardWithAlpha(c ui.Color, a uint8) ui.Color {
+func fileCardWithAlpha(c style.Color, a uint8) style.Color {
 	c.A = a
 	return c
 }
 
-func fileCardMixColor(a, b ui.Color, t float32) ui.Color {
+func fileCardMixColor(a, b style.Color, t float32) style.Color {
 	if t <= 0 {
 		return a
 	}
@@ -522,7 +523,8 @@ func fileCardMixColor(a, b ui.Color, t float32) ui.Color {
 		return b
 	}
 	inv := 1 - t
-	return ui.Color{
+	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
+	return style.Color{
 		R: uint8(float32(a.R)*inv + float32(b.R)*t),
 		G: uint8(float32(a.G)*inv + float32(b.G)*t),
 		B: uint8(float32(a.B)*inv + float32(b.B)*t),
@@ -827,7 +829,7 @@ func fileCardFoldedDocSVG(fg string) string {
 	)
 }
 
-func fileCardRightDecoSVG(kind string, accent ui.Color, dark bool) string {
+func fileCardRightDecoSVG(kind string, accent style.Color, dark bool) string {
 	switch kind {
 	case fileKindVideo:
 		ringBG := fileCardWithAlpha(accent, 22)
@@ -860,15 +862,15 @@ func fileCardRightDecoSVG(kind string, accent ui.Color, dark bool) string {
 
 // fileCardReadable swaps the card's text colours for light or dark ones when
 // they would vanish into the card (Poster's black code box under black ink).
-func fileCardReadable(bg, title, sec ui.Color) (ui.Color, ui.Color) {
-	luma := func(c ui.Color) float32 {
+func fileCardReadable(bg, title, sec style.Color) (style.Color, style.Color) {
+	luma := func(c style.Color) float32 {
 		return (0.299*float32(c.R) + 0.587*float32(c.G) + 0.114*float32(c.B)) / 255
 	}
 	if d := luma(title) - luma(bg); d > 0.4 || d < -0.4 {
 		return title, sec
 	}
 	if luma(bg) < 0.5 {
-		return ui.RGB(245, 242, 236), ui.RGBA(245, 242, 236, 0.68)
+		return style.RGB(245, 242, 236), style.RGBA(245, 242, 236, 0.68)
 	}
-	return ui.RGB(24, 22, 20), ui.RGBA(24, 22, 20, 0.62)
+	return style.RGB(24, 22, 20), style.RGBA(24, 22, 20, 0.62)
 }

@@ -6,6 +6,7 @@ import (
 
 	"block/internal/model"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -81,7 +82,7 @@ func paintInkUnder(p *ui.Painter, sc *exportScene, from, to float32) {
 	}
 }
 
-func paintInkFrameRect(p *ui.Painter, inset, w float32, col ui.Color, pageW, pageH, from, to float32) {
+func paintInkFrameRect(p *ui.Painter, inset, w float32, col s.Color, pageW, pageH, from, to float32) {
 	x0, x1 := inset, pageW-inset
 	y0, y1 := inset, pageH-inset
 	if inBand(y0, y0, from, to, 4) {
@@ -99,7 +100,7 @@ func paintInkFrameRect(p *ui.Painter, inset, w float32, col ui.Color, pageW, pag
 }
 
 // paintInkCorner draws a symmetric corner ornament at (ox, oy) oriented by sx, sy in {-1, +1}.
-func paintInkCorner(p *ui.Painter, ox, oy, sx, sy float32, gold ui.Color) {
+func paintInkCorner(p *ui.Painter, ox, oy, sx, sy float32, gold s.Color) {
 	pt := func(dx, dy float32) (float32, float32) {
 		return ox + sx*dx, oy + sy*dy
 	}
@@ -124,7 +125,7 @@ func paintInkCorner(p *ui.Painter, ox, oy, sx, sy float32, gold ui.Color) {
 	paintInkDiamond(p, d2x, d2y, 3.2, gold)
 }
 
-func paintInkDiamond(p *ui.Painter, cx, cy, r float32, col ui.Color) {
+func paintInkDiamond(p *ui.Painter, cx, cy, r float32, col s.Color) {
 	path := (&ui.Path{}).
 		MoveTo(cx, cy-r).
 		LineTo(cx+r, cy).
@@ -147,7 +148,7 @@ func paintInkBlock(p *ui.Painter, sc *exportScene, b *paintedBlock) bool {
 		if tx < b.x {
 			tx = b.x
 		}
-		p.TextLayout(b.layout, tx, b.textY, b.textColor)
+		paintTextLayout(p, b.layout, tx, b.textY, b.textColor)
 
 		// H2 两侧细金线 + 末端小菱形
 		midY := b.textY + th*0.5
@@ -206,23 +207,23 @@ func paintInkOver(p *ui.Painter, sc *exportScene, from, to float32) {
 
 	sealBorder := rgbHex(0xb8402e)
 	sealInk := rgbHex(0xd0533e)
-	p.Transform(ui.Rotation(-6), cx, cy, func() {
+	p.Transform(ui.Rotation(-6).Around(cx, cy), func() {
 		r := ui.Rect{X: cx - size*0.5, Y: cy - size*0.5, W: size, H: size}
 		// 微微不规则的手作双层印边
 		p.Fill(r, rgbaHex(0xb8402e, 0.08), 3)
-		p.Stroke(r, sealBorder, 3, 1.6)
-		p.Stroke(ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, sealBorder.Alpha(0.45), 2, 0.6)
+		p.Border(r, sealBorder, 1.6, 3)
+		p.Border(ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, sealBorder.Alpha(0.45), 0.6, 2)
 
 		fontSize := float32(18)
 		if len([]rune(sealText)) > 1 {
 			fontSize = 13
 		}
-		f := ui.Font{Family: fontSerif, Size: fontSize, Weight: 700, LineHeight: 1.1}
-		lay := ui.ShapeRichTextWith([]ui.Span{{
-			Text: sealText, Font: fontSerif, Size: fontSize, Weight: 700,
+		f := exportFont{Family: fontSerif, Size: fontSize, Weight: 700, LineHeight: 1.1}
+		lay := shapeRichTextWith([]ui.Span{{
+			Text: sealText, Style: s.Of(s.Font(fontSerif), s.FontSize(fontSize), s.FontWeight(700)),
 		}}, f, ui.TextShape{Width: size})
 		tw, lh := lay.Size()
-		p.TextLayout(lay, cx-tw*0.5, cy-lh*0.5, sealInk)
+		paintTextLayout(p, lay, cx-tw*0.5, cy-lh*0.5, sealInk)
 	})
 }
 

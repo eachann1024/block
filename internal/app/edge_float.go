@@ -8,6 +8,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	blockui "block/internal/ui"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -39,8 +40,11 @@ type EdgeFloatController struct {
 	leftZoneHovered         bool
 	rightZoneHovered        bool
 	openedWithoutHover      bool
-	leftCardHandle          ui.Handle
-	rightCardHandle         ui.Handle
+	pointerX                float32
+	pointerY                float32
+	pointerOver             bool
+	leftCardHandle          ui.Element
+	rightCardHandle         ui.Element
 }
 
 // LeftOpen reports whether the left floating sidebar card is currently open.
@@ -124,7 +128,7 @@ func (ef *EdgeFloatController) isPointInsideOpenCard(px, bodyW, inset, leftCardW
 // handles Escape dismissal and auto-collapse on editor typing / block dragging,
 // and returns the target handle-safe left/right insets for the active editor session.
 func (ef *EdgeFloatController) PrepareFrame(
-	c *ui.Context,
+
 	w *Workspace,
 	vpW float32,
 	layout ShellLayout,
@@ -145,28 +149,28 @@ func (ef *EdgeFloatController) PrepareFrame(
 
 	// Escape closes an open floating edge card when no inner menu/popover or active MindMap/outline owns Escape.
 	noteEditorLive := activeSess != nil && w.ActiveSurface() == nil && !w.noteSourceActive(w.ActiveNotePath())
-	mindMapOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen())
-	if ef.active != edgeSideNone && !w.sidebarUI.OwnsEscape(c) && !w.ai.HasActiveOverlay() && !mindMapOwnsEsc {
-		if c.Shortcut(0, ui.KeyEscape) {
+	mindMapOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused() || activeSess.HasMindMapEscapeOwner() || activeSess.HasOutlineOverlayOpen())
+	if ef.active != edgeSideNone && !w.sidebarUI.OwnsEscape() && !w.ai.HasActiveOverlay() && !mindMapOwnsEsc {
+		ui.Shortcut(0, ui.KeyEscape, func() {
 			ef.closeSide(w, ef.active, true)
-			c.Invalidate()
-		}
+			blockui.Invalidate()
+		})
 	}
 
 	// Starting a block drag or typing directly in the editor smoothly tucks away the floating card.
 	if ef.active != edgeSideNone && activeSess != nil {
 		if activeSess.IsDraggingBlock() {
 			ef.closeSide(w, ef.active, false)
-			c.Invalidate()
+			blockui.Invalidate()
 		} else if curRev := activeSess.DocRevision(); curRev != ef.openDocRev {
-			cardFocused := (ef.active == edgeSideLeft && ef.leftCardHandle.FocusWithin(c)) ||
-				(ef.active == edgeSideRight && ef.rightCardHandle.FocusWithin(c))
+			cardFocused := (ef.active == edgeSideLeft && ef.leftCardHandle.FocusWithin()) ||
+				(ef.active == edgeSideRight && ef.rightCardHandle.FocusWithin())
 			// Background reloads, AI edits and tab switches also move the revision; only typing dismisses.
-			if cardFocused || !activeSess.HasFocus(c) {
+			if cardFocused || !activeSess.HasFocus() {
 				ef.openDocRev = curRev
 			} else {
 				ef.closeSide(w, ef.active, false)
-				c.Invalidate()
+				blockui.Invalidate()
 			}
 		}
 	}
@@ -195,7 +199,7 @@ func (ef *EdgeFloatController) PrepareFrame(
 // RenderBodyOverlays tracks edge dwell / leave timing on the workspace split body
 // and renders the rounded floating Sidebar / AI cards plus the left/right colored edge hot-zones.
 func (ef *EdgeFloatController) RenderBodyOverlays(
-	c *ui.Context,
+
 	body ui.Element,
 	w *Workspace,
 	vpW float32,
@@ -208,6 +212,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	activeTab string,
 	activeSess *editor.Session,
 ) {
+	c := ui.Current()
 	if !canLeft && !canRight {
 		ef.leftZoneHovered = false
 		ef.rightZoneHovered = false
@@ -220,7 +225,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		ef.rightZoneHovered = false
 	}
 
-	if !c.WindowActive() {
+	if !c.WindowActive().Get() {
 		ef.primaryDown = false
 		ef.pressedInCard = false
 	}
@@ -245,7 +250,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 					inRightStrip := canRight && ev.X >= bodyW-theme.EdgeHotZoneWidth
 					if !inLeftStrip && !inRightStrip {
 						ef.closeSide(w, ef.active, false)
-						c.Invalidate()
+						blockui.Invalidate()
 					}
 				}
 			}
@@ -260,11 +265,19 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	now := c.Now()
 	var px, py float32
 	var over, inVertBounds bool
-	// Only track full-body pointer position while a floating card is open.
-	// Calling body.PointerPosition() sets flagTrackPointer on the workspace root,
-	// forcing a full-window Metal redraw on every pixel of pointer movement.
 	if ef.active != edgeSideNone {
-		px, py, over = body.PointerPosition()
+		body.OnPointerMove(func(x, y float32) {
+			ef.pointerX = x
+			ef.pointerY = y
+			ef.pointerOver = true
+		})
+		body.OnHover(func(in bool) {
+			if !in {
+				ef.pointerOver = false
+				blockui.Invalidate()
+			}
+		})
+		px, py, over = ef.pointerX, ef.pointerY, ef.pointerOver
 		bodyH := body.Bounds().H
 		inVertBounds = over && py >= 0 && (bodyH <= 0 || py <= bodyH)
 	}
@@ -274,55 +287,60 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 
 	renderHotZones := func() {
 		if canLeft {
-			prevHover := ef.leftZoneHovered
-			ef.leftZoneHovered = renderEdgeHotZone(
-				c,
+			renderEdgeHotZone(
 				"edge-hotzone-left",
 				false,
 				theme.Tr("贴边唤出浮动侧栏", "Float Sidebar"),
+				func(in bool) {
+					prevHover := ef.leftZoneHovered
+					ef.leftZoneHovered = in
+					if !in {
+						ef.suppressLeftUntilLeave = false
+					} else if !prevHover && ef.active != edgeSideLeft &&
+						!ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
+						ef.openSide(edgeSideLeft, activeSess, true)
+					}
+					blockui.Invalidate()
+				},
 				func() {
 					if ef.active == edgeSideLeft {
 						ef.closeSide(w, edgeSideLeft, true)
 					} else {
 						ef.openSide(edgeSideLeft, activeSess, true)
 					}
-					c.Invalidate()
+					blockui.Invalidate()
 				},
 			)
-			if ef.leftZoneHovered && !prevHover && ef.active != edgeSideLeft &&
-				!ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy {
-				ef.openSide(edgeSideLeft, activeSess, true)
-				c.Invalidate()
-			}
 		}
 
 		if canRight {
-			prevHover := ef.rightZoneHovered
-			ef.rightZoneHovered = renderEdgeHotZone(
-				c,
+			renderEdgeHotZone(
 				"edge-hotzone-right",
 				true,
 				theme.Tr("贴边唤出浮动 AI", "Float AI Panel"),
+				func(in bool) {
+					prevHover := ef.rightZoneHovered
+					ef.rightZoneHovered = in
+					if !in {
+						ef.suppressRightUntilLeave = false
+					} else if !prevHover && ef.active != edgeSideRight &&
+						!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
+						ef.openSide(edgeSideRight, activeSess, true)
+					}
+					blockui.Invalidate()
+				},
 				func() {
 					if ef.active == edgeSideRight {
 						ef.closeSide(w, edgeSideRight, true)
 					} else {
 						ef.openSide(edgeSideRight, activeSess, true)
 					}
-					c.Invalidate()
+					blockui.Invalidate()
 				},
 			)
-			if ef.rightZoneHovered && !prevHover && ef.active != edgeSideRight &&
-				!ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling {
-				ef.openSide(edgeSideRight, activeSess, true)
-				c.Invalidate()
-			}
 		}
 	}
 
-	// When no card is open, render the narrow 8px edge hot-zones before the floating
-	// cards so hovering an edge opens its card immediately on the very same frame
-	// without attaching flagTrackPointer to the full workspace body.
 	hotZonesRendered := false
 	if ef.active == edgeSideNone {
 		renderHotZones()
@@ -343,10 +361,10 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 	switch {
 	case inLeftZone && ef.active != edgeSideLeft && !ef.suppressLeftUntilLeave && !ef.primaryDown && !editorBusy:
 		ef.openSide(edgeSideLeft, activeSess, true)
-		c.Invalidate()
+		blockui.Invalidate()
 	case inRightZone && ef.active != edgeSideRight && !ef.suppressRightUntilLeave && !ef.primaryDown && !editorBusy && !editorScrolling:
 		ef.openSide(edgeSideRight, activeSess, true)
-		c.Invalidate()
+		blockui.Invalidate()
 	}
 
 	// 2. Active card hold / 160ms leave-grace state machine.
@@ -359,7 +377,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		hold := inCardCorridor ||
 			(ef.openedWithoutHover && !inVertBounds) ||
 			w.sidebarUI.HasActiveOverlay() ||
-			ef.leftCardHandle.FocusWithin(c) ||
+			ef.leftCardHandle.FocusWithin() ||
 			(ef.primaryDown && ef.pressedInCard)
 		if hold {
 			ef.leaveStart = time.Time{}
@@ -370,9 +388,9 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			elapsed := now.Sub(ef.leaveStart)
 			if elapsed >= edgeFloatLeaveDuration {
 				ef.closeSide(w, edgeSideLeft, false)
-				c.Invalidate()
+				blockui.Invalidate()
 			} else {
-				c.After(edgeFloatLeaveDuration - elapsed + 5*time.Millisecond)
+				blockui.ScheduleInvalidate(edgeFloatLeaveDuration - elapsed + 5*time.Millisecond)
 			}
 		}
 	case edgeSideRight:
@@ -383,7 +401,7 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 		hold := inCardCorridor ||
 			(ef.openedWithoutHover && !inVertBounds) ||
 			w.ai.HasActiveOverlay() ||
-			ef.rightCardHandle.FocusWithin(c) ||
+			ef.rightCardHandle.FocusWithin() ||
 			(ef.primaryDown && ef.pressedInCard)
 		if hold {
 			ef.leaveStart = time.Time{}
@@ -394,46 +412,45 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			elapsed := now.Sub(ef.leaveStart)
 			if elapsed >= edgeFloatLeaveDuration {
 				ef.closeSide(w, edgeSideRight, false)
-				c.Invalidate()
+				blockui.Invalidate()
 			} else {
-				c.After(edgeFloatLeaveDuration - elapsed + 5*time.Millisecond)
+				blockui.ScheduleInvalidate(edgeFloatLeaveDuration - elapsed + 5*time.Millisecond)
 			}
 		}
 	}
 
 	pal := theme.Ocean()
 	efPal := pal.EdgeFloat()
-	ef.cardHovered = false
 
 	// 3. Rounded Floating Left Sidebar Card.
 	if canLeft && ef.active == edgeSideLeft {
-		c.Key("edge-float-sidebar")
-		cardBox := ui.Row(c).Absolute().
-			Left(cardInset).Top(cardTop).Bottom(cardInset).
-			Width(leftCardW).
-			Bind(&ef.leftCardHandle)
+		cardBox := ui.Row().Key("edge-float-sidebar").Style(style.Position(style.Absolute), style.Left(cardInset), style.Top(cardTop), style.Bottom(cardInset), style.Width(leftCardW)).
+			Ref(&ef.leftCardHandle)
 		if inSettings {
-			cardBox.TransformOrigin(0.10, 0).Transition(blockui.SettingsDrawerGenieTransition())
+			cardBox.Style(style.Origin(0.10, 0), blockui.SettingsDrawerGenieTransition())
 		} else {
-			cardBox.Transition(blockui.EdgeFloatCardTransition(false))
+			cardBox.Style(blockui.EdgeFloatCardTransition(false))
 		}
 		var card ui.Element
 		if glassShell {
 			card = blockui.FloatingSurface(cardBox, blockui.FloatingDrawer)
 		} else {
-			cardBox.Radius(theme.RadiusLG).Clip().Background(pal.Sidebar).Border(1, efPal.CardBorder)
+			cardBox.Style(style.Radius(theme.RadiusLG), style.Overflow(style.Clip), style.Background(pal.Sidebar), style.BorderWidth(1), style.BorderColor(efPal.CardBorder))
 			card = blockui.Elevate(cardBox, theme.ElevationDrawer)
 		}
-		ef.cardHovered = card.Hovered()
+		card.OnHover(func(in bool) {
+			ef.cardHovered = in
+			blockui.Invalidate()
+		})
 		blockui.Probe(card, "edge-float-sidebar")
 		card.Children(func() {
 			if inSettings {
-				w.modals.RenderSettingsSidebar(c, true, func() {
+				w.modals.RenderSettingsSidebar(true, func() {
 					ef.closeSide(w, edgeSideLeft, false)
 					w.triggerSidebarExpandCue()
 				})
 			} else {
-				w.renderFloatingSidebarCard(c, leftCardW, stSnap, activeNB, notebooks, entries, activeTab)
+				w.renderFloatingSidebarCard(leftCardW, stSnap, activeNB, notebooks, entries, activeTab)
 			}
 		})
 		if !inSettings && w.sidebarUI != nil && w.sidebarUI.FileDragOver {
@@ -443,24 +460,23 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 
 	// 4. Rounded Floating Right AI Card.
 	if canRight && ef.active == edgeSideRight {
-		c.Key("edge-float-ai")
-		aiBox := ui.Column(c).Absolute().
-			Right(cardInset).Top(cardTop).Bottom(cardInset).
-			Width(rightCardW).
-			Bind(&ef.rightCardHandle).
-			Transition(blockui.EdgeFloatCardTransition(true))
+		aiBox := ui.Column().Key("edge-float-ai").Style(style.Position(style.Absolute), style.Right(cardInset), style.Top(cardTop), style.Bottom(cardInset), style.Width(rightCardW), blockui.EdgeFloatCardTransition(true)).
+			Ref(&ef.rightCardHandle)
 		var card ui.Element
 		if glassShell {
 			card = blockui.FloatingSurface(aiBox, blockui.FloatingDrawer)
 		} else {
-			aiBox.Radius(theme.RadiusLG).Clip().Background(pal.Paper).Border(1, efPal.CardBorder)
+			aiBox.Style(style.Radius(theme.RadiusLG), style.Overflow(style.Clip), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(efPal.CardBorder))
 			card = blockui.Elevate(aiBox, theme.ElevationDrawer)
 		}
-		ef.cardHovered = card.Hovered()
+		card.OnHover(func(in bool) {
+			ef.cardHovered = in
+			blockui.Invalidate()
+		})
 		blockui.Probe(card, "edge-float-ai")
 		card.Children(func() {
 			w.ai.SetRenderWidth(rightCardW)
-			w.ai.RenderPanel(c)
+			w.ai.RenderPanel()
 		})
 	}
 
@@ -472,28 +488,28 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 
 // renderEdgeHotZone is the invisible window-edge sensor that summons a
 // floating card; it draws nothing so the edge stays clean.
-func renderEdgeHotZone(c *ui.Context, zoneID string, rightEdge bool, label string, onClick func()) bool {
+func renderEdgeHotZone(zoneID string, rightEdge bool, label string, onHover func(bool), onClick func()) {
 	pad := float32(0)
 	if theme.GlassShellEnabled() {
 		pad = theme.GlassShellPad
 	}
-	zone := ui.ButtonBase(c.Key(zoneID)).Absolute().Top(0).Bottom(0).
-		Width(theme.EdgeHotZoneWidth + pad).
-		Cursor(ui.CursorPointer).KeepFocus().Label(label)
+	zone := ui.ButtonBase().Key(zoneID).Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Width(theme.EdgeHotZoneWidth+pad), style.Cursor(style.CursorPointer)).KeepFocus().Label(label)
 	if rightEdge {
-		zone.Right(-pad)
+		zone.Style(style.Right(-pad))
 	} else {
-		zone.Left(-pad)
+		zone.Style(style.Left(-pad))
 	}
 	blockui.Probe(zone, zoneID)
-	if zone.Clicked() && onClick != nil {
-		onClick()
+	if onHover != nil {
+		zone.OnHover(onHover)
 	}
-	return zone.Hovered()
+	if onClick != nil {
+		zone.OnClick(onClick)
+	}
 }
 
 func (w *Workspace) renderFloatingSidebarCard(
-	c *ui.Context,
+
 	cardWidth float32,
 	stSnap model.AppState,
 	activeNB string,
@@ -515,7 +531,7 @@ func (w *Workspace) renderFloatingSidebarCard(
 	if stSnap.HideAssetsFolder != nil {
 		hideAssets = *stSnap.HideAssetsFolder
 	}
-	RenderSidebar(c, SidebarProps{
+	RenderSidebar(SidebarProps{
 		DeferPopups:       deferPopups,
 		State:             w.sidebarUI,
 		Width:             &fw,
