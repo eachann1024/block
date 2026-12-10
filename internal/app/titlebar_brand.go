@@ -43,8 +43,11 @@ func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
 }
 
 // renderBrandMark draws the "cooool.top" brand button; leadingGap separates it
-// from a preceding sidebar toggle when one sits to its left.
-func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32) {
+// from a preceding sidebar toggle when one sits to its left. While the glass
+// sidebar slides shut, its header mark and the titlebar's collapsed-state mark
+// share a frame; only the owner binds the menu trigger and anchor, since one
+// handle bound to two controls in a build panics.
+func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32, owner bool) {
 	open := p.MenuState != nil && p.MenuState.BrandMenuOpen
 	versionLabel := brandVersionLabel(p)
 	a11yLabel := versionLabel
@@ -92,6 +95,9 @@ func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32) {
 			blockui.RecordBounds("app-brand-mark", r)
 			paintTitlebarBadgeDot(pt, r, theme.UpdaterBadgeDotSize, theme.Space2, pal.UpdaterColors().BadgeDot, rim)
 		})
+	}
+	if !owner {
+		return
 	}
 	if p.MenuState != nil {
 		btn.Bind(&p.MenuState.BrandTrigger)

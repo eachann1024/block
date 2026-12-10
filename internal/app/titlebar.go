@@ -460,7 +460,7 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			renderSidebarToggleButton(c, p)
 
 			if !hideMark {
-				renderBrandMark(c, p, brandMarkGap)
+				renderBrandMark(c, p, brandMarkGap, true)
 			} else if p.HasUpdate {
 				renderHiddenMarkUpdateButton(c, p, brandMarkGap)
 			}
@@ -645,7 +645,7 @@ func RenderGlassSidebarHeader(c *ui.Context, p TitlebarProps) {
 	blockui.Probe(hdr, "titlebar-left")
 	hdr.Children(func() {
 		if !hideMark {
-			renderBrandMark(c, p, 0)
+			renderBrandMark(c, p, 0, p.SidebarWide)
 		} else if showHiddenUpdate {
 			renderHiddenMarkUpdateButton(c, p, 0)
 		}
@@ -772,7 +772,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 					}
 					renderSidebarToggleButton(c, navProps)
 					if !p.InSettings && !compact && titlebarBrandFits(c, p) {
-						renderBrandMark(c, p, brandMarkGap)
+						renderBrandMark(c, p, brandMarkGap, true)
 					} else if p.HasUpdate && !compact {
 						renderHiddenMarkUpdateButton(c, p, brandMarkGap)
 					}
