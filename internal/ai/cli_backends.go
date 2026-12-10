@@ -586,8 +586,18 @@ func (c *Controller) ensureValidSelectionLocked() {
 
 func (c *Controller) selectedBackendLocked() model.BackendKind {
 	cand := c.backendsCfg.Selected
+	hasConvBackend := false
 	if conv := c.findConvLocked(c.currentID); conv != nil && conv.Backend != "" {
 		cand = conv.Backend
+		hasConvBackend = true
+	}
+	if c.isBackendConfiguredLocked(cand) {
+		return cand
+	}
+	if !hasConvBackend {
+		if configured := c.configuredBackendsLocked(); len(configured) > 0 {
+			return configured[0]
+		}
 	}
 	if c.isBackendAvailableLocked(cand) {
 		return cand

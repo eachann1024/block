@@ -42,18 +42,20 @@ func storeCategoryIcon(cat plugins.Category) icons.Icon {
 }
 
 type storeEmptySpec struct {
-	glyph          icons.Icon
-	title          string
-	body           string
-	primaryID      string
-	primaryLabel   string
-	primaryIcon    icons.Icon
-	onPrimary      func()
-	secondaryID    string
-	secondaryLabel string
-	secondaryIcon  icons.Icon
-	onSecondary    func()
-	showGuide      bool
+	glyph            icons.Icon
+	title            string
+	body             string
+	primaryID        string
+	primaryLabel     string
+	primaryIcon      icons.Icon
+	onPrimary        func()
+	secondaryID      string
+	secondaryLabel   string
+	secondaryTooltip string
+	secondaryIcon    icons.Icon
+	secondaryStyle   bui.ActionButtonStyle
+	onSecondary      func()
+	showGuide        bool
 }
 
 func resolveStoreEmptySpec(
@@ -68,6 +70,14 @@ func resolveStoreEmptySpec(
 		if selectedCat != "" || ctrl.storeSource != "" {
 			body = theme.Tr("换个关键词，或切换到「全部」分类再试。", "Try another keyword, or switch back to All.")
 		}
+		secLabel := theme.Tr("用 AI 创建", "Create with AI")
+		secIcon := icons.Sparkles
+		secStyle := bui.ButtonSecondary
+		if ctrl.isPromptCopiedActive(c, &ctrl.storeEmptyPromptCopiedAt) {
+			secLabel = theme.Tr("已复制", "Copied")
+			secIcon = icons.Check
+			secStyle = bui.ButtonSuccess
+		}
 		return storeEmptySpec{
 			glyph:        icons.FindSearch,
 			title:        fmt.Sprintf(theme.Tr("没有找到「%s」相关插件", "No plugins found for %q"), query),
@@ -81,11 +91,13 @@ func resolveStoreEmptySpec(
 					c.Invalidate()
 				}
 			},
-			secondaryID:    "app-store-empty-create-ai",
-			secondaryLabel: theme.Tr("用 AI 创建", "Create with AI"),
-			secondaryIcon:  icons.Sparkles,
+			secondaryID:      "app-store-empty-create-ai",
+			secondaryLabel:   secLabel,
+			secondaryTooltip: ctrl.createPluginTooltip(),
+			secondaryIcon:    secIcon,
+			secondaryStyle:   secStyle,
 			onSecondary: func() {
-				ctrl.startCreatePluginFlow(c, query)
+				ctrl.startCreatePluginFlowFromEmpty(c, query)
 			},
 		}
 	}
@@ -203,14 +215,21 @@ func renderStoreEmptyState(
 
 				if spec.secondaryID != "" && spec.secondaryLabel != "" {
 					secIc := spec.secondaryIcon
+					secStyle := spec.secondaryStyle
+					if secStyle == 0 {
+						secStyle = bui.ButtonSecondary
+					}
 					secondary := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 						ID:       spec.secondaryID,
 						Label:    spec.secondaryLabel,
 						Leading:  &secIc,
-						Style:    bui.ButtonSecondary,
+						Style:    secStyle,
 						Height:   theme.HeightControl,
 						PaddingX: theme.Space16,
 					})
+					if spec.secondaryTooltip != "" {
+						bui.Tooltip(c, secondary, spec.secondaryTooltip)
+					}
 					if secondary.Clicked() && spec.onSecondary != nil {
 						spec.onSecondary()
 					}

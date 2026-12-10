@@ -50,7 +50,6 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 	}
 
 	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
-	renderStoreCreateAIGuideDialog(c, ctrl)
 	renderStoreLinkDialog(c, ctrl, installingID)
 	renderStoreLocalImportDialog(c, ctrl, installingID)
 	renderStoreDevErrorDialog(c, ctrl)

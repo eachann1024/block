@@ -126,23 +126,11 @@ func (w *Workspace) wirePluginAICreator() {
 		return
 	}
 	w.pluginsUI.SetAICreatorHooks(pluginui.AICreatorHooks{
-		IsEnabled: func() bool {
-			return w.ai != nil && w.ai.Enabled()
-		},
 		IsReady: func() bool {
 			return w.ai != nil && w.ai.IsChatReady()
 		},
-		CanQuickEnable: func() bool {
-			return w.ai != nil && w.ai.CanQuickEnableChat()
-		},
 		OpenCreator: func(prefillIdea string) {
 			w.openPluginCreatorWithAI(prefillIdea)
-		},
-		QuickEnableOpen: func(prefillIdea string) {
-			w.quickEnableAndOpenPluginCreator(prefillIdea)
-		},
-		OpenAISettings: func() {
-			w.OpenSettings("ai")
 		},
 	})
 }
@@ -162,15 +150,4 @@ func (w *Workspace) openPluginCreatorWithAI(prefillIdea string) {
 	}
 	w.ai.OpenPluginCreator(prefillIdea)
 	w.RequestRedraw()
-}
-
-func (w *Workspace) quickEnableAndOpenPluginCreator(prefillIdea string) {
-	if w == nil || w.ai == nil {
-		return
-	}
-	if err := w.ai.EnableAI(); err != nil || !w.ai.IsChatReady() {
-		w.OpenSettings("ai")
-		return
-	}
-	w.openPluginCreatorWithAI(prefillIdea)
 }

@@ -658,7 +658,7 @@ func (c *Controller) renderComposerArea(cUI *ui.Context, pal theme.Palette, full
 	pluginMode := c.isCurrentPluginModeLocked()
 	isDraftPlugin := c.currentID == 0 && c.draftPluginMode
 	backend := c.selectedBackendLocked()
-	provider := resolveProviderExecutionConfig(c.providerCfg)
+	provider := c.effectiveBuiltinExecutionConfigLocked()
 	nativeTools := supportsCLI(backend)
 	if pluginMode {
 		nativeTools = true

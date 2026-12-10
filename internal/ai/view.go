@@ -57,12 +57,13 @@ func (c *Controller) RenderPanel(cUI *ui.Context) {
 	}
 	provCfg := c.providerCfg
 	selectedBackend := c.selectedBackendLocked()
+	builtinConfigured := c.isBackendConfiguredLocked(model.BackendBuiltin)
 	conv := c.findConvLocked(c.currentID)
 	hasMessages := conv != nil && len(conv.Messages) > 0
 	streaming := c.isConvStreamingLocked(c.currentID)
 	c.mu.RUnlock()
 
-	blocked := !provCfg.Enabled || (selectedBackend == model.BackendBuiltin && !builtinReady(provCfg))
+	blocked := !provCfg.Enabled || (selectedBackend == model.BackendBuiltin && !builtinConfigured)
 	_, winH := cUI.Size()
 	centered := fullscreen && !hasMessages && !streaming && !blocked && winH >= 680
 	c.mu.Lock()

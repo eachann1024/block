@@ -19,12 +19,8 @@ var _ modals.PluginSettingsHost = (*Controller)(nil)
 
 // AICreatorHooks wires the App Store's "Create Plugin" flow to Block's built-in AI panel.
 type AICreatorHooks struct {
-	IsEnabled       func() bool
-	IsReady         func() bool
-	CanQuickEnable  func() bool
-	OpenCreator     func(prefillIdea string)
-	QuickEnableOpen func(prefillIdea string)
-	OpenAISettings  func()
+	IsReady     func() bool
+	OpenCreator func(prefillIdea string)
 }
 
 // Controller bridges Block's Settings UI with the App Store catalog and installed plugin Supervisor.
@@ -46,11 +42,13 @@ type Controller struct {
 	storeMenuFocusPending  bool
 	storeLinkDialogOpen    bool
 	storeLinkFocusPending  bool
-	storeSearchFocused     bool
-	storePromptCopiedAt    time.Time
-	storeCreateAIGuideOpen bool
-	storeCreateAIIdea      string
-	storeErrorCopiedAt     time.Time
+	storeSearchFocused       bool
+	storePromptCopiedAt      time.Time
+	storeEmptyPromptCopiedAt time.Time
+	storeCreateBtnLocale     string
+	storeCreateBtnNarrow     bool
+	storeCreateBtnMinW       float32
+	storeErrorCopiedAt       time.Time
 	storeLocalImportOpen   bool
 	storeDevErrDialogOpen  bool
 	storeDevErrPlugin      plugins.DevPlugin
@@ -214,7 +212,6 @@ func (c *Controller) closeStoreMenus() {
 	c.storeLocalImportOpen = false
 	c.storeDevErrDialogOpen = false
 	c.storeClipFallbackOpen = false
-	c.storeCreateAIGuideOpen = false
 }
 
 // InstalledCount returns the number of installed plugins that provide a Settings page.

@@ -481,7 +481,6 @@ func NewWorkspace(dataDir string) *Workspace {
 					staged.Cleanup()
 					return
 				}
-				w.pluginsUI.DismissCreatePluginGuide()
 				if w.pluginUI != nil && w.pluginUI.systemReveal != nil {
 					w.pluginUI.systemReveal()
 				}
@@ -495,9 +494,6 @@ func NewWorkspace(dataDir string) *Workspace {
 				return
 			}
 			w.pluginUI.onMain(func() {
-				if w.pluginsUI != nil {
-					w.pluginsUI.DismissCreatePluginGuide()
-				}
 				if openSettings {
 					if w.pluginUI != nil && w.pluginUI.systemReveal != nil {
 						w.pluginUI.systemReveal()

@@ -2159,6 +2159,7 @@ func (c *Controller) SendPrompt(text string) {
 		question = ""
 	}
 	backend := c.selectedBackendLocked()
+	var builtinExecCfg model.AIProviderConfig
 	if !c.mockResponder && backend != model.BackendBuiltin && !supportsCLI(backend) {
 		c.setTurnErrorLocked(c.currentID, theme.Tr("暂不支持此本机 Agent，请选择其他后端。", "This local agent is not supported. Select another backend."), false)
 		c.mu.Unlock()
@@ -2166,7 +2167,8 @@ func (c *Controller) SendPrompt(text string) {
 		return
 	}
 	if backend == model.BackendBuiltin && !c.mockResponder {
-		if msg, needSettings := validateProviderConfig(c.providerCfg); msg != "" {
+		builtinExecCfg = c.effectiveBuiltinExecutionConfigLocked()
+		if msg, needSettings := validateProviderConfig(builtinExecCfg); msg != "" {
 			c.setTurnErrorLocked(c.currentID, msg, needSettings)
 			c.mu.Unlock()
 			c.requestRedraw()
@@ -2383,7 +2385,7 @@ func (c *Controller) SendPrompt(text string) {
 		turnNativeTools := nativeTools || turnPluginMode
 		turn = &assistantTurn{
 			ctx: ctx, cancel: cancel, notebookScope: scope, convID: convID, serial: c.streamSerial,
-			cfg: resolveProviderExecutionConfig(c.providerCfg), thinking: c.backendThinkingLocked(backend),
+			cfg: builtinExecCfg, thinking: c.backendThinkingLocked(backend),
 			nativeTools: turnNativeTools, pluginMode: turnPluginMode, attachmentImages: images, deepUI: c.deepAI, webSearch: c.webSearch,
 			userIndex: st.sentDraft.MessageIndex, historyEnd: len(conv.Messages), questionIndex: -1,
 		}

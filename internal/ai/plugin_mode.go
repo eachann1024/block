@@ -78,39 +78,15 @@ func (c *Controller) SetPluginBridge(bridge PluginToolBridge) {
 	c.mu.Unlock()
 }
 
-// IsChatReady reports whether AI is enabled and the currently selected backend is ready to chat.
+// IsChatReady reports whether AI is enabled and at least one backend—either an
+// API provider or a local AI Agent—is configured and ready to use.
 func (c *Controller) IsChatReady() bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	selectedBackend := c.selectedBackendLocked()
-	return c.providerCfg.Enabled && (selectedBackend != model.BackendBuiltin || builtinReady(c.providerCfg))
-}
-
-// CanQuickEnableChat reports whether AI is currently disabled but already has a ready backend or model
-// so turning on the master AI switch immediately makes chat available.
-func (c *Controller) CanQuickEnableChat() bool {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	if c.providerCfg.Enabled {
+	if !c.providerCfg.Enabled {
 		return false
 	}
-	selectedBackend := c.selectedBackendLocked()
-	if selectedBackend != model.BackendBuiltin {
-		return true
-	}
-	cfg := c.providerCfg
-	cfg.Enabled = true
-	return builtinReady(cfg)
-}
-
-// EnableAI turns on the master AI switch, persists the config, and triggers onEnabledChanged.
-func (c *Controller) EnableAI() error {
-	cfg := c.ProviderConfig()
-	if cfg.Enabled {
-		return nil
-	}
-	cfg.Enabled = true
-	return c.SaveProviderConfig(cfg)
+	return len(c.configuredBackendsLocked()) > 0
 }
 
 // OpenPluginCreator opens the AI panel in a fresh Plugin Workshop draft, optionally prefilled with an idea.
@@ -124,13 +100,18 @@ func (c *Controller) OpenPluginCreator(prefillIdea string) {
 
 func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.mu.Lock()
-	wasOpen := c.open
 	c.saveTabDraftLocked()
 	c.clearActivePlanLocked()
 	delete(c.tabDrafts, 0)
 	delete(c.runs, 0)
 	c.currentID = 0
 	c.draftPluginMode = true
+	if !c.isBackendConfiguredLocked(c.backendsCfg.Selected) {
+		if configured := c.configuredBackendsLocked(); len(configured) > 0 {
+			c.backendsCfg.Selected = configured[0]
+			_ = c.writeJSONFile("ai-backends.json", c.backendsCfg)
+		}
+	}
 	c.scrollToBottom = false
 	c.scrollToBottomForce = false
 	c.draftText = rawDraft
@@ -152,7 +133,7 @@ func (c *Controller) openPluginCreatorWithDraft(rawDraft string) {
 	c.composerEpoch++
 	c.composerHandle.Focus()
 	c.persistActiveDraftLocked()
-	shouldRefresh := !wasOpen && c.open && !c.mockResponder
+	shouldRefresh := c.open && !c.mockResponder
 	c.mu.Unlock()
 	if shouldRefresh {
 		c.refreshVisibleModelsAsync()

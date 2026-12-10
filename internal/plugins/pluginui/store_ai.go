@@ -77,10 +77,52 @@ func (c *Controller) hostVersionString() string {
 	return ""
 }
 
+func (c *Controller) markPromptCopied(ctx *ui.Context, stamp *time.Time) {
+	if stamp == nil {
+		return
+	}
+	var now time.Time
+	if ctx != nil {
+		now = ctx.Now()
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	*stamp = now
+	if ctx != nil && !testing.Testing() {
+		ctx.After(storePromptCopiedHold)
+	}
+}
+
+func (c *Controller) isPromptCopiedActive(ctx *ui.Context, stamp *time.Time) bool {
+	if stamp == nil || stamp.IsZero() {
+		return false
+	}
+	var now time.Time
+	if ctx != nil {
+		now = ctx.Now()
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	if rem := storePromptCopiedHold - now.Sub(*stamp); rem > 0 {
+		if ctx != nil && !testing.Testing() {
+			ctx.After(rem)
+		}
+		return true
+	}
+	*stamp = time.Time{}
+	return false
+}
+
 // copyAIPluginPrompt ensures Block's local loopback MCP service is ready
 // (writing mcp-server.json and syncing installed standard MCP clients), copies
-// the universal AI plugin prompt.
+// the complete self-contained AI plugin prompt, and triggers copied feedback.
 func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) bool {
+	return c.copyAIPluginPromptTarget(ctx, prefillIdea, &c.storePromptCopiedAt)
+}
+
+func (c *Controller) copyAIPluginPromptTarget(ctx *ui.Context, prefillIdea string, stamp *time.Time) bool {
 	var info plugins.MCPServerInfo
 	if c != nil && c.sup != nil {
 		info = c.sup.EnsureMCPReady()
@@ -89,12 +131,7 @@ func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) boo
 	title := theme.Tr("无法写入剪贴板，请手动复制 AI 提示词", "Clipboard unavailable — copy the AI prompt manually")
 	ok := c.writeClipboardWithRetry(ctx, title, prompt)
 	if ok {
-		if ctx != nil && !testing.Testing() {
-			c.storePromptCopiedAt = ctx.Now()
-			ctx.After(storePromptCopiedHold)
-		} else {
-			c.storePromptCopiedAt = time.Now()
-		}
+		c.markPromptCopied(ctx, stamp)
 	}
 	if ctx != nil {
 		ctx.Invalidate()
@@ -102,33 +139,42 @@ func (c *Controller) copyAIPluginPrompt(ctx *ui.Context, prefillIdea string) boo
 	return ok
 }
 
-// startCreatePluginFlow routes "Create Plugin" either directly to Block's
-// built-in AI panel when ready, or to the minimal AI setup / external AI guide.
+func (c *Controller) isAICreatorReady() bool {
+	if c == nil {
+		return false
+	}
+	hooks := c.aiCreatorHooks()
+	return hooks.IsReady != nil && hooks.IsReady() && hooks.OpenCreator != nil
+}
+
+func (c *Controller) createPluginTooltip() string {
+	if c.isAICreatorReady() {
+		return theme.Tr("打开 AI 面板直接创建并安装插件", "Open AI panel to create and install a plugin")
+	}
+	return theme.Tr("复制完整提示词，粘贴给任意 AI 创建插件", "Copy full prompt to create a plugin with any AI")
+}
+
+// startCreatePluginFlow routes "Create Plugin" directly to Block's built-in AI
+// panel when any AI backend (local Agent or API provider) is configured, or
+// immediately copies the complete AI plugin prompt when AI is unconfigured.
 func (c *Controller) startCreatePluginFlow(ctx *ui.Context, prefillIdea string) bool {
+	return c.startCreatePluginFlowWithStamp(ctx, prefillIdea, &c.storePromptCopiedAt)
+}
+
+func (c *Controller) startCreatePluginFlowFromEmpty(ctx *ui.Context, prefillIdea string) bool {
+	return c.startCreatePluginFlowWithStamp(ctx, prefillIdea, &c.storeEmptyPromptCopiedAt)
+}
+
+func (c *Controller) startCreatePluginFlowWithStamp(ctx *ui.Context, prefillIdea string, stamp *time.Time) bool {
 	if c == nil {
 		return false
 	}
 	c.closeStoreMenus()
-	hooks := c.aiCreatorHooks()
-	if hooks.IsReady != nil && hooks.IsReady() && hooks.OpenCreator != nil {
-		hooks.OpenCreator(prefillIdea)
+	if c.isAICreatorReady() {
+		c.aiCreatorHooks().OpenCreator(prefillIdea)
 		return true
 	}
-	c.storeCreateAIIdea = prefillIdea
-	c.storePromptCopiedAt = time.Time{}
-	c.storeCreateAIGuideOpen = true
-	if ctx != nil {
-		ctx.Invalidate()
-	}
-	return true
-}
-
-// DismissCreatePluginGuide closes the create-plugin AI guide modal if open.
-func (c *Controller) DismissCreatePluginGuide() {
-	if c == nil {
-		return
-	}
-	c.storeCreateAIGuideOpen = false
+	return c.copyAIPluginPromptTarget(ctx, prefillIdea, stamp)
 }
 
 func (c *Controller) openLocalImportEntry() {
@@ -259,30 +305,63 @@ func (c *Controller) handleStoreDroppedFiles(paths []string) {
 }
 
 // renderStoreCreatePluginButton draws the restrained Ocean Paper "✦ Create Plugin"
-// header button. Clicking opens Block's AI panel directly when ready, or opens
-// the minimal AI enable/configure guide modal.
+// header button. Clicking opens Block's AI panel directly when any AI backend is
+// configured, or copies the complete AI plugin prompt with brief "Copied" feedback.
 func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 	vpW, _ := c.Size()
 	narrow := vpW > 0 && vpW < 860
+	locale := ctrl.localeString()
 	enLabel := "Create Plugin"
 	if narrow {
 		enLabel = "Create"
 	}
-	label := theme.Tr("创建插件", enLabel)
-	leading := icons.Sparkles
-	zeroShrink := float32(0)
+	idleLabel := theme.Tr("创建插件", enLabel)
 
+	aiReady := ctrl.isAICreatorReady()
+	copied := ctrl.isPromptCopiedActive(c, &ctrl.storePromptCopiedAt)
+
+	if ctrl.storeCreateBtnLocale != locale || ctrl.storeCreateBtnNarrow != narrow {
+		ctrl.storeCreateBtnLocale = locale
+		ctrl.storeCreateBtnNarrow = narrow
+		ctrl.storeCreateBtnMinW = 0
+	}
+	minW := ctrl.storeCreateBtnMinW
+	if minW <= 0 {
+		textW, _ := c.MeasureText(0, ui.Span{Text: idleLabel, Size: theme.FontBody, Weight: theme.WeightControl})
+		minW = textW + theme.IconAction + theme.Space6 + theme.Space12*2
+	}
+
+	label := idleLabel
+	style := bui.ButtonAccentOutline
+	leading := icons.Sparkles
+	if copied {
+		label = theme.Tr("已复制", "Copied")
+		style = bui.ButtonSuccess
+		leading = icons.Check
+	}
+	a11yLabel := theme.Tr("创建插件：复制完整 AI 提示词", "Create Plugin: copy full AI prompt")
+	if aiReady {
+		a11yLabel = theme.Tr("创建插件", "Create Plugin")
+	}
+
+	zeroShrink := float32(0)
 	btn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
 		ID:                 "app-store-create-plugin",
 		Label:              label,
-		AccessibilityLabel: theme.Tr("创建插件", "Create Plugin"),
+		AccessibilityLabel: a11yLabel,
 		Leading:            &leading,
-		Style:              bui.ButtonAccentOutline,
+		Style:              style,
 		Height:             theme.HeightControl,
+		MinWidth:           minW,
 		PaddingX:           theme.Space12,
 		Shrink:             &zeroShrink,
 	})
-	bui.Tooltip(c, btn, theme.Tr("打开 AI 面板直接创建并安装插件", "Open AI panel to create and install a plugin"))
+	if !copied {
+		if b := btn.Bounds(); b.W > ctrl.storeCreateBtnMinW {
+			ctrl.storeCreateBtnMinW = b.W
+		}
+	}
+	bui.Tooltip(c, btn, ctrl.createPluginTooltip())
 	if btn.Clicked() {
 		ctrl.startCreatePluginFlow(c, "")
 	}
@@ -310,110 +389,6 @@ func renderStoreDropOverlay(c *ui.Context) {
 				FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 				TextColor(pal.TextSecondary).TextAlign(ui.Center)
 		})
-}
-
-// renderStoreCreateAIGuideDialog presents a minimal Ocean Paper modal when built-in
-// AI is disabled or unconfigured, letting the user enable/configure AI or copy
-// the prompt for an external local AI.
-func renderStoreCreateAIGuideDialog(c *ui.Context, ctrl *Controller) {
-	if ctrl == nil || !ctrl.storeCreateAIGuideOpen {
-		return
-	}
-	pal := theme.Ocean()
-	hooks := ctrl.aiCreatorHooks()
-	enabled := hooks.IsEnabled != nil && hooks.IsEnabled()
-	canQuickEnable := hooks.CanQuickEnable != nil && hooks.CanQuickEnable() && hooks.QuickEnableOpen != nil
-
-	title := theme.Tr("启用 AI 以创建插件", "Enable AI to Create Plugins")
-	if enabled {
-		title = theme.Tr("配置 AI 以创建插件", "Configure AI to Create Plugins")
-	}
-
-	now := c.Now()
-	if now.IsZero() {
-		now = time.Now()
-	}
-	copied := false
-	if !ctrl.storePromptCopiedAt.IsZero() && !testing.Testing() {
-		if rem := storeErrCopiedHold - now.Sub(ctrl.storePromptCopiedAt); rem > 0 {
-			copied = true
-			c.After(rem)
-		} else {
-			ctrl.storePromptCopiedAt = time.Time{}
-		}
-	}
-
-	bui.Dialog(c, "app-store-create-ai-guide-dialog", title, &ctrl.storeCreateAIGuideOpen, bui.ModalLayout{
-		Width:    theme.ModalDefaultWidth,
-		Centered: true,
-		NoScroll: true,
-	}, func() {
-		bui.ModalBody(c, func() {
-			bui.ModalTitle(c, title)
-			ui.Text(c, theme.Tr(
-				"开启内置 AI 可直接生成并安装插件，也可复制给本机外部 AI 自动完成。",
-				"Enable built-in AI to build and install plugins directly, or copy for a local external AI.",
-			)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).TextColor(pal.TextSecondary).MinWidth(0)
-
-			bui.ModalFooter(c, func() {
-				copyLbl := theme.Tr("复制给外部 AI", "Copy for External AI")
-				copyIc := icons.Copy
-				copyStyle := bui.ButtonSecondary
-				if copied {
-					copyLbl = theme.Tr("已复制", "Copied")
-					copyIc = icons.Check
-					copyStyle = bui.ButtonSuccess
-				}
-				copyBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-					ID:      "app-store-create-ai-guide-copy",
-					Label:   copyLbl,
-					Leading: &copyIc,
-					Style:   copyStyle,
-				})
-				if copyBtn.Clicked() {
-					if ctrl.copyAIPluginPrompt(c, ctrl.storeCreateAIIdea) {
-						ctrl.storePromptCopiedAt = now
-						if !testing.Testing() {
-							c.After(storeErrCopiedHold)
-						}
-					}
-				}
-
-				if canQuickEnable {
-					primaryIc := icons.Sparkles
-					primaryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:      "app-store-create-ai-guide-enable",
-						Label:   theme.Tr("启用并创建", "Enable & Create"),
-						Leading: &primaryIc,
-						Style:   bui.ButtonPrimary,
-					})
-					if primaryBtn.Clicked() {
-						idea := ctrl.storeCreateAIIdea
-						ctrl.storeCreateAIGuideOpen = false
-						hooks.QuickEnableOpen(idea)
-					}
-				} else {
-					primaryIc := icons.ArrowRight
-					primaryLbl := theme.Tr("前往启用 AI", "Open AI Settings")
-					if enabled {
-						primaryLbl = theme.Tr("前往配置 AI", "Open AI Settings")
-					}
-					primaryBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{
-						ID:      "app-store-create-ai-guide-settings",
-						Label:   primaryLbl,
-						Leading: &primaryIc,
-						Style:   bui.ButtonPrimary,
-					})
-					if primaryBtn.Clicked() {
-						ctrl.storeCreateAIGuideOpen = false
-						if hooks.OpenAISettings != nil {
-							hooks.OpenAISettings()
-						}
-					}
-				}
-			})
-		})
-	})
 }
 
 // renderStoreLocalImportDialog offers one-click local archive (.zip / .tar.gz)
@@ -627,8 +602,7 @@ func renderStoreClipboardFallbackDialog(c *ui.Context, ctrl *Controller) {
 					svc.WriteClipboard(ctrl.storeClipFallbackText)
 					if normalizeClipboardNewlines(svc.ReadClipboard()) == normalizeClipboardNewlines(ctrl.storeClipFallbackText) {
 						ctrl.storeClipFallbackOpen = false
-						ctrl.storePromptCopiedAt = c.Now()
-						c.After(storePromptCopiedHold)
+						ctrl.markPromptCopied(c, &ctrl.storePromptCopiedAt)
 					}
 				}
 				closeBtn := bui.ActionButtonWithOptions(c, bui.ActionButtonOptions{

@@ -463,6 +463,59 @@ func builtinReady(cfg model.AIProviderConfig) bool {
 	return msg == ""
 }
 
+// effectiveBuiltinExecutionConfigLocked resolves the built-in provider config
+// for chat execution, falling back to the composer's effective model (including
+// the first fetched model before the user persists a manual pick) and any
+// configured enabled provider when the default provider has no credentials.
+func (c *Controller) effectiveBuiltinExecutionConfigLocked() model.AIProviderConfig {
+	cfg := c.providerCfg
+	if strings.TrimSpace(cfg.Model) == "" {
+		if mdl := strings.TrimSpace(c.effectiveBackendModelLocked(model.BackendBuiltin)); mdl != "" {
+			cfg.Model = mdl
+		} else if (c.annotCfg.Backend == "" || c.annotCfg.Backend == model.BackendBuiltin) && strings.TrimSpace(c.annotCfg.Model) != "" {
+			cfg.Model = strings.TrimSpace(c.annotCfg.Model)
+		}
+	}
+	resolved := resolveProviderExecutionConfig(cfg)
+	if builtinReady(resolved) {
+		return resolved
+	}
+	if mdl := strings.TrimSpace(c.effectiveBackendModelLocked(model.BackendBuiltin)); mdl != "" && mdl != cfg.Model {
+		alt := cfg
+		alt.Model = mdl
+		if altResolved := resolveProviderExecutionConfig(alt); builtinReady(altResolved) {
+			return altResolved
+		}
+	}
+	if (c.annotCfg.Backend == "" || c.annotCfg.Backend == model.BackendBuiltin) && strings.TrimSpace(c.annotCfg.Model) != "" && strings.TrimSpace(c.annotCfg.Model) != cfg.Model {
+		alt := cfg
+		alt.Model = strings.TrimSpace(c.annotCfg.Model)
+		if altResolved := resolveProviderExecutionConfig(alt); builtinReady(altResolved) {
+			return altResolved
+		}
+	}
+	if !isProviderEntryConfigured(ProviderEntry{
+		ID:       resolved.Provider,
+		Protocol: resolved.Protocol,
+		BaseURL:  resolved.BaseURL,
+		APIKey:   resolved.APIKey,
+		Enabled:  true,
+	}) {
+		for _, e := range orderedProviderEntries(c.providerCfg) {
+			if isProviderEntryConfigured(e) {
+				alt := cfg
+				alt.Provider = e.ID
+				alt.Protocol = e.Protocol
+				alt.BaseURL = e.BaseURL
+				alt.APIKey = e.APIKey
+				alt.Model = e.Model
+				return resolveProviderExecutionConfig(alt)
+			}
+		}
+	}
+	return resolved
+}
+
 // IsLiveProviderReady reports whether the built-in provider is configured and mock mode is disabled.
 func (c *Controller) IsLiveProviderReady() bool {
 	if c.IsMockEnabled() {
