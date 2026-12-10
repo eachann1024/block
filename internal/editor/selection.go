@@ -54,6 +54,22 @@ func (s *Session) repaintEditorRoot() {
 	if s.rootHandle.Valid() {
 		s.rootHandle.Repaint()
 	}
+	// Code blocks paint their selection in their own Draw; a root repaint
+	// does not rerun it, so nudge them too.
+	for id, el := range s.codeTextEls {
+		if el.Valid() {
+			el.Repaint()
+		} else {
+			delete(s.codeTextEls, id)
+		}
+	}
+}
+
+func (s *Session) recordCodeTextEl(id model.BlockID, el ui.Element) {
+	if s.codeTextEls == nil {
+		s.codeTextEls = make(map[model.BlockID]ui.Element)
+	}
+	s.codeTextEls[id] = el
 }
 
 func (s *Session) isAnyPointerDragging() bool {

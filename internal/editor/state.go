@@ -480,6 +480,7 @@ type Session struct {
 	annotRailPending     atomic.Bool
 	tableGeomHeightSigs  map[model.BlockID]*ui.Signal[float32]
 	rootHandle           ui.Element
+	codeTextEls          map[model.BlockID]ui.Element // code text elements, repainted live during drags
 	detachedFocus        ui.Element
 	frameRoot            ui.Element
 	frameTabChildFocused bool

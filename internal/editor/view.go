@@ -3146,6 +3146,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					s.recordBlockTextWinRect(id, r)
 				})
 				taDragging := s.updateFocusedInputDrag(s.frameRoot, ta, idx)
+				s.recordCodeTextEl(id, ta.Element)
 				multiSel := s.hasMultiBlockSelection()
 				if selA, selB := ta.TextSelection(); multiSel || selA != selB {
 					ta.Style(style.CaretColor(style.Transparent))
@@ -3367,6 +3368,7 @@ func (s *Session) renderCodeBlock(idx int, b *model.Block, isFocused, isHovered,
 					}
 				}
 				rt.Style(style.Cursor(style.CursorText))
+				s.recordCodeTextEl(id, rt)
 				s.recordBlockTextLayoutBounds(id, rt)
 				rt.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 					s.recordBlockTextWinRect(id, r)
