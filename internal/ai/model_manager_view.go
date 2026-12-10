@@ -37,7 +37,6 @@ func (c *Controller) openModelManagerPopover(isAPI bool, provID string, kind mod
 	c.modelMgrProvID = provID
 	c.modelMgrBackend = kind
 	c.modelMgrSearch = ""
-	c.modelMgrFilterOn = false
 	c.modelMgrSearchSig = nil
 	ensureScrollState(&c.modelMgrScroll).ScrollTo(0, 0)
 	c.annotMenuOpen = false
@@ -220,7 +219,6 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 	provID := c.modelMgrProvID
 	kind := c.modelMgrBackend
 	query := strings.TrimSpace(c.modelMgrSearch)
-	filterOn := c.modelMgrFilterOn
 	anchorKey := modelMgrAnchorKey(isAPI, provID, kind)
 	trigger := c.modelMgrAnchors[anchorKey]
 
@@ -289,17 +287,11 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 	if query == "" {
 		filtered = make([]managedModelItem, 0, len(items))
 		for _, it := range items {
-			if filterOn && !it.Enabled {
-				continue
-			}
 			filtered = append(filtered, it)
 		}
 	} else {
 		var scored []scoredManagedItem
 		for _, it := range items {
-			if filterOn && !it.Enabled {
-				continue
-			}
 			if sc, ok := fuzzy.Score(query, []string{it.Label, it.RawValue}, nil, true); ok {
 				scored = append(scored, scoredManagedItem{item: it, score: sc})
 			}
@@ -402,7 +394,7 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 				})
 			})
 
-			// 2. Search bar + All/On compact segmented toggle.
+			// 2. Search bar.
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Height(searchH), style.Padding(0, theme.Space10, 0, theme.Space12),
 				style.Gap(theme.Space8), style.Align(style.Center),
 				style.BorderColor(sepCol), style.BorderWidth(0, 0, sepW, 0)).Children(func() {
@@ -438,25 +430,6 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 					return false
 				}))
 
-				filterIdx := 0
-				if filterOn {
-					filterIdx = 1
-				}
-				bui.SegmentedControlWithOptions("ai-model-mgr-filter", &filterIdx, []bui.SegmentOption{
-					{ID: "ai-model-mgr-filter-all", Label: theme.Tr("全部", "All")},
-					{ID: "ai-model-mgr-filter-on", Label: theme.Tr("已开", "On")},
-				}, bui.SegmentedControlOptions{
-					Quiet:         true,
-					TrackHeight:   theme.HeightChrome,
-					SegmentHeight: theme.HeightMicro,
-					OnChange: func(idx int) {
-						c.mu.Lock()
-						c.modelMgrFilterOn = idx == 1
-						c.mu.Unlock()
-						mgrScroll.ScrollTo(0, 0)
-						c.requestRedraw()
-					},
-				})
 			})
 
 			// 3. Scrollable grouped model list (group header + select all, full-row click toggle, star pin + Pluck switch).
@@ -478,8 +451,6 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 						msg = theme.Tr("无法获取模型", "Models unavailable")
 					case query != "" && len(items) > 0:
 						msg = theme.Tr("无匹配模型", "No matching models")
-					case filterOn && len(items) > 0:
-						msg = theme.Tr("暂无已开启模型", "No enabled models")
 					}
 					ui.Column().Style(style.Width(style.Fill), style.Height(emptyH), style.Align(style.Center), style.Justify(style.Center), style.Padding(theme.Space12)).Children(func() {
 						ui.Text(msg).Style(style.FontSize(theme.FontBody), style.TextColor(pal.TextSecondary))

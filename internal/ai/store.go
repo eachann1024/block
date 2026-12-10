@@ -339,7 +339,6 @@ type Controller struct {
 	modelMgrBackend   model.BackendKind
 	modelMgrSearch    string
 	modelMgrSearchSig *ui.Signal[string]
-	modelMgrFilterOn  bool
 	modelMgrAnchors   map[string]ui.Rect
 	modelMgrScroll    *ui.ScrollState
 	modelMgrSearchHdl ui.Element
