@@ -111,22 +111,11 @@ func iconPickerTarget(state *SidebarUIState, activeNB string) (nbRoot, rel strin
 	return nbRoot, sidebarRelPath(nbRoot, state.IconPickerPath)
 }
 
-func renderSidebarIconPicker(p SidebarProps, scrim ui.Element, vpW, vpH float32) {
-	card := renderSidebarIconPickerCard(p, scrim, vpW, vpH)
-	if !card.Valid() {
-		return
-	}
-	card.OnPressOutside(func() {
-		p.State.ClosePopups()
-		blockui.Invalidate()
-	})
-	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-		p.State.ClosePopups()
-		blockui.Invalidate()
-	})
+func renderSidebarIconPicker(p SidebarProps, vpW, vpH float32) {
+	renderSidebarIconPickerCard(p, vpW, vpH)
 }
 
-func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH float32) ui.Element {
+func renderSidebarIconPickerCard(p SidebarProps, vpW, vpH float32) ui.Element {
 	pack := p.FileIconPack
 	if pack == nil || pack.Pack == nil || len(pack.Pack.Icons) == 0 || p.OnSetFileIcon == nil {
 		p.State.CloseIconPicker()
@@ -276,6 +265,14 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 		}
 	}
 
+	onClosePicker := func() {
+		if p.State.SwitcherOpen {
+			p.State.CloseIconPicker()
+		} else {
+			p.State.ClosePopups()
+		}
+		blockui.Invalidate()
+	}
 	var card ui.Element
 	blockui.FloatingMenuPanel(blockui.FloatingMenuPanelOptions{
 		ID:           "sidebar-icon-picker",
@@ -285,8 +282,8 @@ func renderSidebarIconPickerCard(p SidebarProps, scrim ui.Element, vpW, vpH floa
 		MaxHeightCap: iconPickerMaxHeight,
 		NoPadding:    true,
 		Role:         ui.RoleDialog,
-		Inline:       true,
 		FixedHeight:  true,
+		OnClose:      onClosePicker,
 	}, func(panel ui.Element, layout blockui.FloatingMenuLayout) {
 		card = panel
 		panel.Label(theme.Tr("选择图标", "Choose Icon"))

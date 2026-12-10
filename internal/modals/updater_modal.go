@@ -1136,23 +1136,21 @@ func (m *Manager) renderUpdaterSourcePopover(
 		m.requestRedraw()
 	}
 
-	ui.Overlay(func() {
-		backdrop := ui.Box().Key("updater-source-menu-select-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
-		backdrop.OnClick(func() {
+	internalui.PersistentMenuOverlay(internalui.PersistentMenuSpec{
+		ID:          "updater-source-menu-menu",
+		Placement:   pl,
+		Width:       popW,
+		MaxHeight:   maxH,
+		BackdropKey: "updater-source-menu-select-backdrop",
+		CardExtraStyle: []style.Attr{
+			style.Padding(theme.Space6),
+			style.Gap(theme.Space4),
+		},
+		OnClose: func() {
 			st.Open = false
 			m.requestRedraw()
-		})
-		backdrop.OverlayShortcut(0, ui.KeyEscape, func() {
-			st.Open = false
-			m.requestRedraw()
-		})
-
-		panel := internalui.MenuSurface(
-			ui.Column().Key("updater-source-menu-menu").
-				Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH), style.Padding(theme.Space6), style.Gap(theme.Space4)),
-		)
-		internalui.ApplyPlacementMotion(panel, pl)
-
+		},
+	}, func(panel ui.Element) {
 		panel.Children(func() {
 			// 1. Popover Header: "下载线路" + "重测" button (stays open).
 			ui.Row().Key("updater-source-popover-header").Style(style.Width(style.Fill), style.Height(theme.UpdaterSourcePopoverHeader), style.Padding(0, theme.Space6, 0, theme.Space8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {

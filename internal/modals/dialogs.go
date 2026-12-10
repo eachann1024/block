@@ -23,12 +23,12 @@ func renderGlassScrollEdges(key string, scroll *ui.ScrollState, bg mygostyle.Col
 	if scroll == nil || !theme.GlassShellEnabled() || theme.GlassUsesOpaqueSurface(c.Preferences()) {
 		return
 	}
-	if scroll.Y() > 0.5 {
+	ui.Show(func() bool { return scroll.Y() > 0.5 }, func() {
 		internalui.GlassTopScrollEdge(key+"-top", bg).Style(mygostyle.Height(theme.Space16))
-	}
-	if scroll.Y() < scroll.MaxY()-0.5 {
+	})
+	ui.Show(func() bool { return scroll.Y() < scroll.MaxY()-0.5 }, func() {
 		internalui.GlassBottomScrollEdge(key+"-bottom", bg, theme.Space16).Style(mygostyle.ZIndex(4))
-	}
+	})
 }
 
 // HasActiveModal reports whether any modal dialog is currently open.
@@ -389,7 +389,7 @@ func (m *Manager) renderHistoryModal() {
 		}
 		body.Children(func() {
 			// Left snapshot list.
-			listCol := internalui.Scroll().Key("history-list").Style(mygostyle.Width(220), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(10), mygostyle.Gap(4))
+			listCol := internalui.Scroll(internalui.PersistScroll("history-list")).Key("history-list").Style(mygostyle.Width(220), mygostyle.Height(mygostyle.Fill), mygostyle.Padding(10), mygostyle.Gap(4))
 			if glassShell {
 				internalui.GroupCardSurface(listCol).Style(mygostyle.Width(mygostyle.Percent(32)), mygostyle.MaxWidth(220), mygostyle.MinWidth(0), mygostyle.Shrink(0), mygostyle.Padding(theme.Space8), mygostyle.Overflow(mygostyle.Clip))
 			} else {
@@ -541,62 +541,70 @@ func (m *Manager) renderHistoryDiffLines(pal theme.Palette) {
 
 	heights := m.ensureHistoryDiffRowHeights()
 	gap := theme.Space4
-	var curYScroll float32
-	if m.historyScroll != nil {
-		curYScroll = m.historyScroll.Y()
-	}
-	scrollY := max(curYScroll, 0)
-	winTop := max(scrollY-historyDiffOverscanPx, 0)
-	winBot := scrollY + historyDiffViewHeight + historyDiffOverscanPx
-
-	start := 0
-	var y float32
-	for start < total {
-		rowEnd := y + heights[start]
-		if rowEnd >= winTop {
-			break
+	histScroll := m.historyScroll
+	type histDiffWin struct{ start, end int }
+	computeWin := func() histDiffWin {
+		var curYScroll float32
+		if histScroll != nil {
+			curYScroll = histScroll.Y()
 		}
-		y = rowEnd + gap
-		start++
-	}
-	if start >= total {
-		start = total - 1
-	}
+		scrollY := max(curYScroll, 0)
+		winTop := max(scrollY-historyDiffOverscanPx, 0)
+		winBot := scrollY + historyDiffViewHeight + historyDiffOverscanPx
 
-	end := start
-	curY := y
-	for end < total {
-		curY += heights[end]
-		end++
-		if curY > winBot {
-			break
+		start := 0
+		var y float32
+		for start < total {
+			rowEnd := y + heights[start]
+			if rowEnd >= winTop {
+				break
+			}
+			y = rowEnd + gap
+			start++
 		}
-		curY += gap
-	}
-
-	if start > 0 {
-		var topH float32
-		for i := 0; i < start; i++ {
-			topH += heights[i]
+		if start >= total {
+			start = total - 1
 		}
-		topH += float32(start-1) * gap
-		// TODO(mygo 1.0): .Height(topH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key("history-diff-spacer-top").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(topH), mygostyle.NoShrink(true))
-	}
 
-	for i := start; i < end; i++ {
-		m.renderHistoryDiffRow(pal, i, m.historyDiffLines[i], true)
-	}
-
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if end < total {
-		var botH float32
-		for i := end; i < total; i++ {
-			botH += heights[i]
+		end := start
+		curY := y
+		for end < total {
+			curY += heights[end]
+			end++
+			if curY > winBot {
+				break
+			}
+			curY += gap
 		}
-		botH += float32(total-end-1) * gap
-		// TODO(mygo 1.0): .Height(botH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key("history-diff-spacer-bot").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(botH), mygostyle.NoShrink(true))
+		return histDiffWin{start: start, end: end}
+	}
+	renderSlice := func(w histDiffWin) {
+		if w.start > 0 {
+			var topH float32
+			for i := 0; i < w.start; i++ {
+				topH += heights[i]
+			}
+			topH += float32(w.start-1) * gap
+			ui.Box().Key("history-diff-spacer-top").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(topH), mygostyle.NoShrink(true))
+		}
+
+		for i := w.start; i < w.end; i++ {
+			m.renderHistoryDiffRow(pal, i, m.historyDiffLines[i], true)
+		}
+
+		if w.end < total {
+			var botH float32
+			for i := w.end; i < total; i++ {
+				botH += heights[i]
+			}
+			botH += float32(total-w.end-1) * gap
+			ui.Box().Key("history-diff-spacer-bot").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(botH), mygostyle.NoShrink(true))
+		}
+	}
+	if histScroll != nil {
+		ui.DynamicOn(computeWin, renderSlice)
+	} else {
+		renderSlice(computeWin())
 	}
 }
 

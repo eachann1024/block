@@ -1176,8 +1176,10 @@ func (m *Manager) renderSettingsBody(drawerOpen bool, onDismissDrawer func(), sh
 				})
 			})
 		})
-		if glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences()) && scroll.Y() < scroll.MaxY()-0.5 {
-			internalui.GlassBottomScrollEdge("settings-bottom-scroll-edge", canvasBG, theme.Space16).Style(style.ZIndex(4))
+		if glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences()) {
+			ui.Show(func() bool { return scroll.Y() < scroll.MaxY()-0.5 }, func() {
+				internalui.GlassBottomScrollEdge("settings-bottom-scroll-edge", canvasBG, theme.Space16).Style(style.ZIndex(4))
+			})
 		}
 	})
 
@@ -1998,9 +2000,7 @@ func (m *Manager) openFontPicker(role string) {
 	m.fontQuery = ""
 	m.fontCursor = -1
 	m.fontScrollToCursor = false
-	if m.fontScroll != nil {
-		m.fontScroll.ScrollTo(0, 0)
-	}
+	m.fontScroll = ui.NewScrollState()
 	base := m.fontFamilies
 	if len(base) == 0 {
 		edFont, cdFont, _ := theme.Typography()
@@ -2359,15 +2359,25 @@ func (m *Manager) renderFontPickerOverlay() {
 	popH := min(listH+54, maxH)
 	pl := internalui.ResolvePlacement(spec, popW, popH, winW, winH)
 
-	ui.Overlay(func() {
-		backdrop := ui.Box().Key("font-picker-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
-
-		panel := ui.Column().Key("font-picker-menu-"+role).Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH), style.Padding(theme.Space6), style.Gap(theme.Space4), style.Overflow(style.Clip))
-		internalui.ApplyPlacementMotion(panel, pl)
-		internalui.FloatingSurface(panel, internalui.FloatingMenu)
-		internalui.ApplyUIFontFeatures(panel)
+	closeFontPicker := func() {
+		m.fontPickerOpen = ""
+		m.requestRedraw()
+	}
+	internalui.PersistentMenuOverlay(internalui.PersistentMenuSpec{
+		ID:            "font-picker-menu-" + role,
+		Placement:     pl,
+		Width:         popW,
+		MaxHeight:     maxH,
+		NoPadding:     true,
+		BackdropKey:   "font-picker-backdrop",
+		CardExtraStyle: []style.Attr{
+			style.Padding(theme.Space6),
+			style.Gap(theme.Space4),
+			style.Overflow(style.Clip),
+		},
+		OnClose: closeFontPicker,
+	}, func(panel ui.Element) {
 		internalui.ObserveMenuPointer(panel, &m.fontCursor)
-
 		panel.Children(func() {
 			// Search bar matching font_picker.rs:100-105.
 			searchBarAttrs := []style.Attr{style.Width(style.Fill), style.Gap(theme.Space8), style.Align(style.Center)}
@@ -2393,9 +2403,7 @@ func (m *Manager) renderFontPickerOverlay() {
 				in.OnChange(func() {
 					m.fontQuery = fontQuerySig.Peek()
 					m.fontCursor = 0
-					if m.fontScroll != nil {
-						m.fontScroll.ScrollTo(0, 0)
-					}
+					m.fontScroll = ui.NewScrollState()
 					m.requestRedraw()
 				})
 				in.OnTextKey(func(k ui.TextKey) bool {
@@ -2490,14 +2498,6 @@ func (m *Manager) renderFontPickerOverlay() {
 				},
 			})
 		})
-
-		closeFontPicker := func() {
-			m.fontPickerOpen = ""
-			m.requestRedraw()
-		}
-		panel.OverlayShortcut(0, ui.KeyEscape, closeFontPicker)
-		panel.OnPressOutside(closeFontPicker)
-		backdrop.OnClick(closeFontPicker)
 	})
 }
 
@@ -2820,11 +2820,25 @@ func (m *Manager) renderSearchIgnoreMenu(st model.AppState, notebooks []string, 
 			state.Scroll.ScrollTo(0, 0)
 		}
 	}
-	ui.Overlay(func() {
+	closeIgnore := func() {
+		state.Open = false
+		m.requestRedraw()
+	}
+	ignoreGeom := internalui.OverlayGeom{X: pl.X, Y: pl.Y, Width: popW, MaxHeight: maxH, Placement: pl}
+	internalui.PersistentOverlay("settings-ignore-search-menu", ignoreGeom, closeIgnore, func(slot *internalui.OverlaySlot) {
 		backdrop := ui.Box().Key("settings-ignore-search-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
-		panel := internalui.MenuSurface(internalui.Scroll(ensureScrollState(&state.Scroll)).Key("settings-ignore-search-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(popW), style.MaxHeight(maxH)))
-		internalui.ApplyPlacementMotion(panel, pl)
+		backdrop.OnClick(slot.Close)
+		backdrop.OverlayShortcut(0, ui.KeyEscape, slot.Close)
+		panel := internalui.MenuSurface(internalui.Scroll(ensureScrollState(&state.Scroll)).Key("settings-ignore-search-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})))
+		internalui.ApplyPlacementMotion(panel, slot.GeomPeek().Placement)
 		panel.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *internalui.OverlaySlot) {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.MenuGap)).Children(func() {
 			if dir != "" {
 				ui.Row().Key("settings-ignore-search-head").Style(style.Width(style.Fill), style.Height(theme.MenuItemHeight), style.Gap(theme.Space4), style.Align(style.Center)).Children(func() {
 					backBtn := ui.ButtonBase().Key("settings-ignore-search-back").Style(style.Width(theme.MenuItemHeight), style.Height(theme.MenuItemHeight), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusMD), style.Cursor(style.CursorPointer), style.Hover(style.Background(pal.MenuHover))).Label(theme.Tr("返回上一级", "Back"))
@@ -2896,12 +2910,6 @@ func (m *Manager) renderSearchIgnoreMenu(st model.AppState, notebooks []string, 
 				}, false)
 			}
 		})
-		closeIgnore := func() {
-			state.Open = false
-			m.requestRedraw()
-		}
-		backdrop.OnClick(closeIgnore)
-		backdrop.OverlayShortcut(0, ui.KeyEscape, closeIgnore)
 	})
 }
 

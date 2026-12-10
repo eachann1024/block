@@ -74,6 +74,7 @@ type RichDecorOptions struct {
 	CaretCodeEdge   RichCodeEdge
 	CaretColor      style.Color
 	CaretAlpha      float32
+	CaretBlinkEpoch time.Time
 	HasChipBG       bool // whether any span carries an opaque background chip
 	PointerWin      ui.Point
 	HasPointer      bool
@@ -2189,7 +2190,11 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 			}
 		}
 
-		if opts.CaretPos >= 0 && opts.CaretAlpha > 0 {
+		caretAlpha := opts.CaretAlpha
+		if !opts.CaretBlinkEpoch.IsZero() {
+			caretAlpha, _ = caretBlinkAlpha(float64(p.Now().Sub(opts.CaretBlinkEpoch).Milliseconds()))
+		}
+		if opts.CaretPos >= 0 && caretAlpha > 0 {
 			cr := lay.CaretAt(ui.TextCaretPosition{Index: opts.CaretPos, Affinity: opts.CaretAff})
 			h := float32(math.Round(float64(opts.FontSize * 1.125)))
 			caretYForMid := func(midY, fallbackY, fallbackH float32) float32 {
@@ -2253,7 +2258,7 @@ func DrawRichDecorations(target ui.Element, text string, layFn func(width float3
 					break
 				}
 			}
-			col := opts.CaretColor.Alpha(opts.CaretAlpha)
+			col := opts.CaretColor.Alpha(caretAlpha)
 			p.Fill(ui.Rect{X: r.X + caretX, Y: r.Y + caretY, W: 2, H: h}, col, 1)
 		}
 	})
@@ -2404,6 +2409,7 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 
 	caretPos := -1
 	var caretAlpha float32
+	var caretBlinkEpoch time.Time
 	isFocused := box.Focused() || opts.FocusPending
 	if !opts.ReadOnly && !opts.HideCaret && !opts.SuppressSelection && (lo == hi || st.Composing()) && isFocused && winActive {
 		now := c.Now()
@@ -2416,10 +2422,9 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 			st.blinkPos = visCaret
 			st.blinkEpoch = now
 		}
-		alpha, wait := caretBlinkAlpha(float64(now.Sub(st.blinkEpoch).Milliseconds()))
-		ScheduleInvalidate(time.Duration(wait) * time.Millisecond)
 		caretPos = visCaret
-		caretAlpha = alpha
+		caretAlpha = 1
+		caretBlinkEpoch = st.blinkEpoch
 	}
 
 	cmdActive := winActive && c.Modifiers() == ui.Cmd
@@ -2464,11 +2469,42 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 			CaretCodeEdge:   st.codeEdge,
 			CaretColor:      opts.CaretColor,
 			CaretAlpha:      caretAlpha,
+			CaretBlinkEpoch: caretBlinkEpoch,
 			HasChipBG:       opts.HasChipBG,
 			LocalPointer:    localPtr,
 			HasLocalPointer: hasLocalPtr,
 			CmdActive:       cmdActive,
 		})
+		if caretPos >= 0 && !caretBlinkEpoch.IsZero() && c != nil {
+			epoch := caretBlinkEpoch
+			var cancelBlink func()
+			stopped := false
+			var scheduleBlink func()
+			scheduleBlink = func() {
+				if stopped || !rt.Valid() {
+					return
+				}
+				_, wait := caretBlinkAlpha(float64(c.Now().Sub(epoch).Milliseconds()))
+				if wait < 16 {
+					wait = 16
+				}
+				cancelBlink = c.After(time.Duration(wait)*time.Millisecond, func() {
+					if stopped || !rt.Valid() {
+						return
+					}
+					rt.Repaint()
+					scheduleBlink()
+				})
+			}
+			scheduleBlink()
+			ui.OnCleanup(func() {
+				stopped = true
+				if cancelBlink != nil {
+					cancelBlink()
+					cancelBlink = nil
+				}
+			})
+		}
 	})
 
 	box.DrawOver(func(_ *ui.Painter, r ui.Rect) {

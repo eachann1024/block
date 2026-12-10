@@ -1048,7 +1048,7 @@ func (c *Controller) renderTitlebarMoreMenu(tab string, onSelectTab func(nextTab
 		Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
 	bui.NavigateMenu(panel, items, &c.titlebarMenuCursor)
 	panel.Children(func() {
-		bui.Scroll(nil).Style(style.Width(style.Fill), style.MaxHeight(bui.MenuInnerMaxHeight(maxH))).Children(func() {
+		bui.Scroll(bui.PersistScroll("plugin-tb-more-menu")).Style(style.Width(style.Fill), style.MaxHeight(bui.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
 				for i, item := range items {
 					bui.MenuRow(item, i == c.titlebarMenuCursor)

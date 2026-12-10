@@ -247,19 +247,43 @@ func (h *pluginHostUI) renderDockedPanel(open bool, width, vpW, cardHorizMargin,
 					scroll := h.panelScroll
 					h.mu.Unlock()
 					blockui.AutoHideScrollbars(body, scroll)
-					if scroll.Y() > theme.Space2 {
-						blockui.GlassTopScrollEdge("plugin-panel-top-edge", pal.Glass(false).SlabBG)
-						if bh := body.LayoutBounds().H; bh > 0 {
+					slabBG := pal.Glass(false).SlabBG
+					ui.Show(func() bool { return scroll.Y() > theme.Space2 }, func() {
+						blockui.GlassTopScrollEdge("plugin-panel-top-edge", slabBG)
+					})
+					type panelEdge struct {
+						scrolled bool
+						bh       int
+					}
+					ui.Watch(func() panelEdge {
+						return panelEdge{
+							scrolled: scroll.Y() > theme.Space2,
+							bh:       int(body.Bounds().H + 0.5),
+						}
+					}, func(st, _ panelEdge) {
+						if !body.Valid() {
+							return
+						}
+						if st.scrolled && st.bh > 0 {
+							bh := float32(st.bh)
 							fadeStart := min((hdrHeight-theme.Space8)/bh, 1)
 							fadeEnd := min((hdrHeight+theme.Space12)/bh, 1)
 							body.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
 								{Color: s.Transparent, At: 0}, {Color: s.Transparent, At: fadeStart},
 								{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
 							}}})
+						} else {
+							body.Mask()
 						}
-					}
+					})
 				} else {
-					blockui.AutoHideScrollbars(body).Style(s.Padding(theme.Space12, theme.Space16))
+					h.mu.Lock()
+					if h.panelScroll == nil {
+						h.panelScroll = ui.NewScrollState()
+					}
+					scroll := h.panelScroll
+					h.mu.Unlock()
+					blockui.AutoHideScrollbars(body, scroll).Style(s.Padding(theme.Space12, theme.Space16))
 				}
 				renderBody := func() {
 					if h.w.pluginsUI != nil {

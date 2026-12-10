@@ -9,7 +9,7 @@ import (
 // MenuShellSurface styles el with the same floating menu material as MenuSurface
 // without forcing MenuPadding or MenuGap, for custom-layout popovers.
 func MenuShellSurface(el ui.Element) ui.Element {
-	el.Style(s.Cursor(s.CursorDefault), PopupTransition())
+	el.Style(s.Cursor(s.CursorDefault))
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingMenu)
 }
@@ -21,6 +21,7 @@ type FloatingMenuLayout struct {
 	InnerMaxHeight float32
 	ViewportW      float32
 	ViewportH      float32
+	Scroll         *ui.ScrollState
 }
 
 // FloatingMenuPanelOptions configures a viewport-aware floating menu/popover shell.
@@ -36,8 +37,9 @@ type FloatingMenuPanelOptions struct {
 	AutoFocus     bool
 	Inline        bool
 	OnClose       func()
-	DisableEsc  bool
-	FixedHeight bool
+	DisableEsc    bool
+	DisableMotion bool
+	FixedHeight   bool
 }
 
 // FloatingMenuPanel renders a unified top-level floating menu/popover container.
@@ -67,7 +69,12 @@ func FloatingMenuPanel(opts FloatingMenuPanelOptions, body func(panel ui.Element
 		ViewportH:      vpH,
 	}
 
-	renderCard := func(backdrop ui.Element) {
+	role := opts.Role
+	if role == 0 {
+		role = ui.RoleMenu
+	}
+
+	if opts.Inline {
 		cardAttrs := []s.Attr{s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW)}
 		if opts.FixedHeight {
 			cardAttrs = append(cardAttrs, s.Height(popH))
@@ -77,10 +84,6 @@ func FloatingMenuPanel(opts FloatingMenuPanelOptions, body func(panel ui.Element
 		card := ui.Column().Style(cardAttrs...)
 		if opts.ID != "" {
 			card.Key(opts.ID)
-		}
-		role := opts.Role
-		if role == 0 {
-			role = ui.RoleMenu
 		}
 		card.Role(role)
 		if opts.Focusable || opts.AutoFocus {
@@ -94,32 +97,88 @@ func FloatingMenuPanel(opts FloatingMenuPanelOptions, body func(panel ui.Element
 		} else {
 			MenuSurface(card)
 		}
-		ApplyPlacementMotion(card, pl)
+		if !opts.DisableMotion {
+			ApplyPlacementMotion(card, pl)
+		}
 		if body != nil {
 			body(card, layout)
 		}
-		if opts.OnClose != nil {
-			onClose := opts.OnClose
-			if !opts.DisableEsc {
-				card.OverlayShortcut(0, ui.KeyEscape, onClose)
-			}
-			if backdrop.Valid() {
-				backdrop.OnClick(onClose)
-			}
+		if opts.OnClose != nil && !opts.DisableEsc {
+			card.OverlayShortcut(0, ui.KeyEscape, opts.OnClose)
 		}
-	}
-
-	if opts.Inline {
-		renderCard(ui.Element{})
 		return
 	}
-	ui.Overlay(func() {
+
+	overlayID := opts.ID
+	if overlayID == "" {
+		overlayID = "floating-menu"
+	}
+	geom := OverlayGeom{
+		X:           pl.X,
+		Y:           pl.Y,
+		Width:       menuW,
+		Height:      popH,
+		MaxHeight:   maxH,
+		FixedHeight: opts.FixedHeight,
+		Placement:   pl,
+	}
+	PersistentOverlay(overlayID, geom, opts.OnClose, func(slot *OverlaySlot) {
 		backdropKey := "floating-menu-backdrop"
 		if opts.ID != "" {
 			backdropKey = opts.ID + "-backdrop"
 		}
 		backdrop := ui.Box().Key(backdropKey).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
-		renderCard(backdrop)
+		backdrop.OnClick(slot.Close)
+
+		card := ui.Column().Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			g := slot.Geom()
+			if g.FixedHeight {
+				return s.Of(s.Left(g.X), s.Top(g.Y), s.Width(g.Width), s.Height(g.Height))
+			}
+			return s.Of(s.Left(g.X), s.Top(g.Y), s.Width(g.Width), s.MaxHeight(g.MaxHeight))
+		}))
+		if opts.ID != "" {
+			card.Key(opts.ID)
+		}
+		card.Role(role)
+		if opts.Focusable || opts.AutoFocus {
+			card.Focusable().FocusRing(false)
+		}
+		if opts.AutoFocus {
+			card.AutoFocus()
+		}
+		if opts.NoPadding {
+			MenuShellSurface(card)
+		} else {
+			MenuSurface(card)
+		}
+		if !opts.DisableMotion {
+			ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+		}
+		if !opts.DisableEsc {
+			card.OverlayShortcut(0, ui.KeyEscape, slot.Close)
+		}
+		slot.panel = card
+		card.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(slot *OverlaySlot) {
+		if body == nil {
+			return
+		}
+		curLayout := layout
+		if slot != nil {
+			curLayout.Scroll = slot.Scroll()
+		}
+		innerAttrs := []s.Attr{s.Width(s.Fill), s.MinWidth(0)}
+		if opts.FixedHeight {
+			innerAttrs = append(innerAttrs, s.Grow(1), s.MinHeight(0))
+		}
+		if !opts.NoPadding {
+			innerAttrs = append(innerAttrs, s.Gap(MenuPx(theme.MenuGap)))
+		}
+		inner := ui.Column().Style(innerAttrs...)
+		body(inner, curLayout)
 	})
 }
 
@@ -176,7 +235,7 @@ func FloatingMenuList(opts FloatingMenuOptions) {
 			}
 		}
 		panel.Children(func() {
-			Scroll().Style(s.Width(s.Fill), s.MaxHeight(layout.InnerMaxHeight)).Children(func() {
+			Scroll(layout.Scroll).Style(s.Width(s.Fill), s.MaxHeight(layout.InnerMaxHeight)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(MenuPx(theme.MenuGap))).Children(func() {
 					for i, it := range items {
 						highlighted := opts.Cursor != nil && *opts.Cursor == i

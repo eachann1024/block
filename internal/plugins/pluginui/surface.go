@@ -204,7 +204,7 @@ func (c *Controller) RenderSidebarSections() {
 	}
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
-	bui.Scroll(nil).Key("plugin-sidebar-sections").Style(style.Width(style.Fill), style.MaxHeight(240), style.Shrink(1)).Children(func() {
+	bui.Scroll(bui.PersistScroll("plugin-sidebar-sections")).Key("plugin-sidebar-sections").Style(style.Width(style.Fill), style.MaxHeight(240), style.Shrink(1)).Children(func() {
 		listAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space6, theme.TreeOuterPadX, theme.Space4, theme.TreeOuterPadX), style.Gap(theme.Space8)}
 		if glassShell {
 			listAttrs = []style.Attr{style.Width(style.Fill), style.Padding(theme.Space4, theme.GlassShellPad), style.Gap(theme.GlassGroupGap)}

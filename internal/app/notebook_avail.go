@@ -14,6 +14,7 @@ type notebookAvailability struct {
 	missing map[string]bool
 	pending int
 	gen     int
+	changed bool
 }
 
 const notebookStatTimeout = 2 * time.Second
@@ -23,6 +24,7 @@ func (a *notebookAvailability) Check(roots []string, redraw func()) {
 	a.gen++
 	gen := a.gen
 	a.pending = len(roots)
+	a.changed = false
 	a.mu.Unlock()
 	for _, root := range roots {
 		root := root
@@ -38,18 +40,26 @@ func (a *notebookAvailability) Check(roots []string, redraw func()) {
 				known = true
 			case <-time.After(notebookStatTimeout):
 			}
+			shouldRedraw := false
 			a.mu.Lock()
 			if a.gen == gen {
 				if a.missing == nil {
 					a.missing = map[string]bool{}
 				}
 				if known {
+					prev, had := a.missing[root]
+					if (!had && gone) || (had && prev != gone) {
+						a.changed = true
+					}
 					a.missing[root] = gone
 				}
 				a.pending--
+				if a.pending == 0 && a.changed {
+					shouldRedraw = true
+				}
 			}
 			a.mu.Unlock()
-			if redraw != nil {
+			if shouldRedraw && redraw != nil {
 				redraw()
 			}
 		}()

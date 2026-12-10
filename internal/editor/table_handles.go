@@ -1635,13 +1635,30 @@ func (s *Session) renderTableBorderMenuOverlay() {
 	estH := min(measH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(menuW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(maxH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("table-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	tblGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	onPressOutTbl := func() {
+		pt, hasPt := s.windowPointerStatus()
+		inTrigger := hasPt && trigger.W > 0 && trigger.H > 0 &&
+			pt.X >= trigger.X && pt.X <= trigger.X+trigger.W &&
+			pt.Y >= trigger.Y && pt.Y <= trigger.Y+trigger.H
+		if !inTrigger {
+			closeMenu()
+			appUi.Invalidate()
+		}
+	}
+	appUi.PersistentOverlay("table-menu", tblGeom, onPressOutTbl, func(slot *appUi.OverlaySlot) {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("table-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement)
 		shell.Focusable().FocusRing(false).AutoFocus()
+		shell.OnPressOutside(slot.Close)
+		s.recordOverlayPanel("table-menu", shell)
+		shell.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		shell := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(appUi.MenuPx(theme.MenuGap)))
 		cur := &s.tableMenuCursor
 		appUi.NavigateMenu(shell, entries, cur)
 		shell.OverlayShortcut(ui.Cmd, ui.KeyC, func() {
@@ -1680,7 +1697,7 @@ func (s *Session) renderTableBorderMenuOverlay() {
 		s.recordOverlayPanel("table-menu", shell)
 
 		shell.Children(func() {
-			appUi.Scroll().Key("table-menu-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+			appUi.Scroll(appUi.PersistScroll("table-menu-scroll")).Key("table-menu-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
 				ui.Column().Key("table-menu-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap))).Children(func() {
 					if headerTitle != "" {
 						hdr := ui.Row().Key("table-menu-hdr").Style(style.Width(style.Fill), style.Height(appUi.MenuPx(theme.HeightCompact)), style.Padding(0, appUi.MenuPx(theme.Space10), 0, appUi.MenuPx(theme.Space10)), style.Align(style.Center))
@@ -1794,16 +1811,6 @@ func (s *Session) renderTableBorderMenuOverlay() {
 					}
 				})
 			})
-		})
-		shell.OnPressOutside(func() {
-			pt, hasPt := s.windowPointerStatus()
-			inTrigger := hasPt && trigger.W > 0 && trigger.H > 0 &&
-				pt.X >= trigger.X && pt.X <= trigger.X+trigger.W &&
-				pt.Y >= trigger.Y && pt.Y <= trigger.Y+trigger.H
-			if !inTrigger {
-				closeMenu()
-				appUi.Invalidate()
-			}
 		})
 	})
 }

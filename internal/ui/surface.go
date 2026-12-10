@@ -605,14 +605,12 @@ func Card(children func()) ui.Element {
 
 // PopoverSurface styles el as a floating popover.
 func PopoverSurface(el ui.Element) ui.Element {
-	el.Style(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingPopover)
 }
 
 // FocusedPopoverSurface styles el as a focused floating input popover.
 func FocusedPopoverSurface(el ui.Element) ui.Element {
-	el.Style(PopupTransition())
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingPopover)
 }

@@ -592,18 +592,41 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 	})
 	if !glassShell {
 		drawScrollEdgeMasks(scrollWrap, msgScroll, pal)
-	} else if h := scrollWrapH; glassEdges && msgScroll.Y() > theme.Space2 && h > 0 {
-		// Fade the text itself so it remains readable only below the floating header.
-		fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
-		fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
-		scrollWrap.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
-			{Color: style.Transparent, At: 0}, {Color: style.Transparent, At: fadeStart},
-			{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
-		}}})
+	} else if glassEdges {
+		type aiHeaderEdge struct {
+			scrolled bool
+			h        int
+		}
+		ui.Watch(func() aiHeaderEdge {
+			h := scrollWrapH
+			if b := scrollWrap.Bounds(); b.H > 0 {
+				h = b.H
+			}
+			return aiHeaderEdge{
+				scrolled: msgScroll.Y() > theme.Space2,
+				h:        int(h + 0.5),
+			}
+		}, func(st, _ aiHeaderEdge) {
+			if !scrollWrap.Valid() {
+				return
+			}
+			if st.scrolled && st.h > 0 {
+				h := float32(st.h)
+				fadeStart := min((theme.GlassTitlebarHeight-theme.Space8)/h, 1)
+				fadeEnd := min((theme.GlassTitlebarHeight+theme.Space12)/h, 1)
+				scrollWrap.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{
+					{Color: style.Transparent, At: 0}, {Color: style.Transparent, At: fadeStart},
+					{Color: pal.Text, At: fadeEnd}, {Color: pal.Text, At: 1},
+				}}})
+			} else {
+				scrollWrap.Mask()
+			}
+		})
 	}
 	scrollWrap.Children(func() {
 		scroll := bui.Scroll(msgScroll).Key("ai-chat-scroll").Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 		scroll.OnScroll(func(ev ui.ScrollEvent) bool {
+			bui.NotifyScrollActivity()
 			c.mu.Lock()
 			if ev.DY < 0 {
 				c.scrollToBottom = false
@@ -614,14 +637,39 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 			c.mu.Unlock()
 			return false
 		})
+		if convID != 0 {
+			type scrollPos struct{ y, maxY float32 }
+			firstWatch := true
+			ui.Watch(func() scrollPos {
+				return scrollPos{y: msgScroll.Y(), maxY: msgScroll.MaxY()}
+			}, func(cur, _ scrollPos) {
+				if firstWatch {
+					firstWatch = false
+					return
+				}
+				atBottom := cur.y >= cur.maxY-2
+				c.mu.Lock()
+				if c.currentID == convID {
+					if c.scrollToBottomForce {
+						if atBottom {
+							c.scrollToBottomForce = false
+						}
+					} else if c.scrollToBottom && !atBottom && cur.y < c.lastScrollY-2 {
+						c.scrollToBottom = false
+					} else if !c.scrollToBottom && atBottom && cur.y > c.lastScrollY {
+						c.scrollToBottom = true
+					}
+					c.lastScrollY = cur.y
+					c.lastScrollMaxY = cur.maxY
+				}
+				c.mu.Unlock()
+			})
+		}
 		scrollH := scrollWrapH
 		if needScrollBottom && scrollH <= 0 {
 			c.requestRedraw()
 		}
-		scrollY := min(msgScroll.Y(), msgScroll.MaxY())
 		overscan := max(scrollH*1.5, 600)
-		visTop := scrollY - overscan
-		visBot := scrollY + scrollH + overscan
 
 		scroll.Children(func() {
 			skipScrollBottom := false
@@ -662,133 +710,163 @@ func (c *Controller) renderMessageStream(pal theme.Palette, fullscreen bool, chr
 					winW, _ := bui.WindowSize(cUI)
 					contentW = min(winW, theme.AIChatColumnMax) - 2*m.padX
 				}
+				turnTop := make([]float32, len(turns))
+				turnPhH := make([]float32, len(turns))
 				curY := m.padTop
-				// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 				for ti := range turns {
 					t := &turns[ti]
-					isLastTurn := ti == len(turns)-1
-					turnStreaming := streaming && isLastTurn
-
 					h := turnHeights[t.key]
-					canVirtualize := len(turns) > virtualizeThreshold &&
-						scrollH > 0 &&
-						ti < len(turns)-2 &&
-						!turnStreaming &&
-						!t.hasInteractive &&
-						!expandedSnap[t.key] &&
-						(h > 0 || (scrollY > overscan && ti < len(turns)-4))
-					if canVirtualize {
-						phH := h
-						if phH <= 0 {
-							phH = t.estimateHeight(m, contentW)
-						}
-						yBottom := curY + phH
-						if yBottom < visTop || curY > visBot {
-							// TODO(mygo 1.0): .Height(phH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Box().Key("ai-turn-ph-"+t.key).Style(style.Width(style.Fill), style.Height(phH))
-							curY = yBottom
-							continue
-						}
+					if h <= 0 {
+						h = t.estimateHeight(m, contentW)
 					}
-
-					hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
-					turnPadBottom := m.turnGap
-					if hasCopyRow {
-						turnPadBottom = max(m.turnGap-turnCopyRowHeight, 0)
-					}
-					// TODO(mygo 1.0): .Gap(m.innerGap) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Padding(turnPadBottom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					turnWrap := ui.Column().Key("ai-turn-"+t.key).Style(style.Width(style.Fill), style.Gap(m.innerGap), style.Padding(0, 0, turnPadBottom, 0))
-					turnWrap.Children(func() {
-						if t.hasUser {
-							c.renderUserMessage(pal, m, convID, t.startIdx, t.userText, t.userAttachments, t.userAttachmentsSeparate)
-						}
-
-						if skin := theme.ActiveSkin(); skin != nil && skin.AIIndicator != nil && isLastTurn && (turnStreaming || indicatorGlintProg > 0) {
-							renderSkinAIIndicator(pal, skin.AIIndicator, turnStreaming, indicatorGlintProg)
-						}
-
-						steps := t.steps
-						notes := t.notes
-						if turnStreaming {
-							steps, notes = appendStreamingProcess(steps, notes, partial, partialSteps)
-						}
-						thinkText := ""
-						if turnStreaming {
-							thinkText = partialThink
-						}
-						if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
-							if c.renderProcessCard(pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, chrome) {
-								skipScrollBottom = true
-							}
-						}
-
-						if len(t.cards) > 0 {
-							renderCards := func() {
-								for _, card := range t.cards {
-									if card.plan != nil {
-										c.renderPlanCard(pal, m, convID, card.msgIdx, card.plan)
-									}
-									if card.question != nil {
-										c.renderQuestionCard(pal, m, convID, card.msgIdx, card.question)
-									}
-									if card.approval != nil {
-										c.renderApprovalCard(pal, m, convID, card.msgIdx, card.approval)
-									}
-									if card.pluginCard != nil {
-										c.renderPluginCard(pal, m, convID, card.msgIdx, card.pluginCard)
-									}
-								}
-							}
-							if glassShell && len(t.cards) > 1 {
-								ui.Column().Style(style.Width(style.Fill), style.Gap(theme.GlassGroupGap)).Children(renderCards)
-							} else {
-								renderCards()
-							}
-						}
-
-						if !t.hasPendingPlan {
-							var turnCopyText string
-							if hasCopyRow {
-								if len(t.replies) == 1 {
-									turnCopyText = t.replies[0].content
-								} else {
-									parts := make([]string, len(t.replies))
-									for i, rep := range t.replies {
-										parts[i] = rep.content
-									}
-									turnCopyText = strings.Join(parts, "\n\n")
-								}
-							}
-							nextReplyIdx := t.nextReplyIdx
-							for ri, rep := range t.replies {
-								showCopy := hasCopyRow && ri == len(t.replies)-1
-								c.renderAssistantReply(pal, fullscreen, convID, rep.replyIdx, rep.content, showCopy, isLastTurn, turnCopyText, false, chrome)
-								nextReplyIdx = rep.replyIdx + 1
-							}
-							if turnStreaming && strings.TrimSpace(partial) != "" {
-								c.renderAssistantReply(pal, fullscreen, convID, nextReplyIdx, partial, false, isLastTurn, "", true, chrome)
-							}
-						}
-
-					})
-					turnKey := t.key
-					turnWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
-						if r.H > 0 {
-							c.mu.Lock()
-							if c.streamCache != nil && c.streamCache.convID == convID {
-								c.streamCache.turnHeights[turnKey] = r.H
-							}
-							c.mu.Unlock()
-						}
-					})
-					if h > 0 {
-						curY += h
-					} else {
-						curY += t.estimateHeight(m, contentW)
-					}
+					turnTop[ti] = curY
+					turnPhH[ti] = h
+					curY += h
 				}
 				contentH = curY
+
+				renderTurnSlice := func(visStart, visEnd int, virtActive bool) {
+					for ti := range turns {
+						t := &turns[ti]
+						isLastTurn := ti == len(turns)-1
+						turnStreaming := streaming && isLastTurn
+
+						h := turnHeights[t.key]
+						canVirtualize := virtActive &&
+							ti < len(turns)-2 &&
+							!turnStreaming &&
+							!t.hasInteractive &&
+							!expandedSnap[t.key] &&
+							(h > 0 || ti < len(turns)-4)
+						if canVirtualize && (ti < visStart || ti > visEnd) {
+							ui.Box().Key("ai-turn-ph-"+t.key).Style(style.Width(style.Fill), style.Height(turnPhH[ti]))
+							continue
+						}
+
+						hasCopyRow := !turnStreaming && !t.hasPendingPlan && len(t.replies) > 0
+						turnPadBottom := m.turnGap
+						if hasCopyRow {
+							turnPadBottom = max(m.turnGap-turnCopyRowHeight, 0)
+						}
+						turnWrap := ui.Column().Key("ai-turn-"+t.key).Style(style.Width(style.Fill), style.Gap(m.innerGap), style.Padding(0, 0, turnPadBottom, 0))
+						turnWrap.Children(func() {
+							if t.hasUser {
+								c.renderUserMessage(pal, m, convID, t.startIdx, t.userText, t.userAttachments, t.userAttachmentsSeparate)
+							}
+
+							if skin := theme.ActiveSkin(); skin != nil && skin.AIIndicator != nil && isLastTurn && (turnStreaming || indicatorGlintProg > 0) {
+								renderSkinAIIndicator(pal, skin.AIIndicator, turnStreaming, indicatorGlintProg)
+							}
+
+							steps := t.steps
+							notes := t.notes
+							if turnStreaming {
+								steps, notes = appendStreamingProcess(steps, notes, partial, partialSteps)
+							}
+							thinkText := ""
+							if turnStreaming {
+								thinkText = partialThink
+							}
+							if len(steps) > 0 || (turnStreaming && strings.TrimSpace(thinkText) != "") {
+								if c.renderProcessCard(pal, t.key, t.outcome, steps, notes, turnStreaming, partial, thinkText, chrome) {
+									skipScrollBottom = true
+								}
+							}
+
+							if len(t.cards) > 0 {
+								renderCards := func() {
+									for _, card := range t.cards {
+										if card.plan != nil {
+											c.renderPlanCard(pal, m, convID, card.msgIdx, card.plan)
+										}
+										if card.question != nil {
+											c.renderQuestionCard(pal, m, convID, card.msgIdx, card.question)
+										}
+										if card.approval != nil {
+											c.renderApprovalCard(pal, m, convID, card.msgIdx, card.approval)
+										}
+										if card.pluginCard != nil {
+											c.renderPluginCard(pal, m, convID, card.msgIdx, card.pluginCard)
+										}
+									}
+								}
+								if glassShell && len(t.cards) > 1 {
+									ui.Column().Style(style.Width(style.Fill), style.Gap(theme.GlassGroupGap)).Children(renderCards)
+								} else {
+									renderCards()
+								}
+							}
+
+							if !t.hasPendingPlan {
+								var turnCopyText string
+								if hasCopyRow {
+									if len(t.replies) == 1 {
+										turnCopyText = t.replies[0].content
+									} else {
+										parts := make([]string, len(t.replies))
+										for i, rep := range t.replies {
+											parts[i] = rep.content
+										}
+										turnCopyText = strings.Join(parts, "\n\n")
+									}
+								}
+								nextReplyIdx := t.nextReplyIdx
+								for ri, rep := range t.replies {
+									showCopy := hasCopyRow && ri == len(t.replies)-1
+									c.renderAssistantReply(pal, fullscreen, convID, rep.replyIdx, rep.content, showCopy, isLastTurn, turnCopyText, false, chrome)
+									nextReplyIdx = rep.replyIdx + 1
+								}
+								if turnStreaming && strings.TrimSpace(partial) != "" {
+									c.renderAssistantReply(pal, fullscreen, convID, nextReplyIdx, partial, false, isLastTurn, "", true, chrome)
+								}
+							}
+
+						})
+						turnKey := t.key
+						turnWrap.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+							if r.H > 0 {
+								c.mu.Lock()
+								if c.streamCache != nil && c.streamCache.convID == convID {
+									c.streamCache.turnHeights[turnKey] = r.H
+								}
+								c.mu.Unlock()
+							}
+						})
+					}
+				}
+
+				if len(turns) > virtualizeThreshold && scrollH > 0 {
+					type aiVirtWin struct{ start, end int }
+					ui.DynamicOn(func() aiVirtWin {
+						scrollY := min(msgScroll.Y(), msgScroll.MaxY())
+						if scrollY < 0 {
+							scrollY = 0
+						}
+						visTop := scrollY - overscan
+						visBot := scrollY + scrollH + overscan
+						first, last := len(turns)-1, 0
+						for ti := range turns {
+							yTop := turnTop[ti]
+							yBot := yTop + turnPhH[ti]
+							if yBot >= visTop && yTop <= visBot {
+								if ti < first {
+									first = ti
+								}
+								if ti > last {
+									last = ti
+								}
+							}
+						}
+						if first > last {
+							first, last = 0, len(turns)-1
+						}
+						return aiVirtWin{start: first, end: last}
+					}, func(w aiVirtWin) {
+						renderTurnSlice(w.start, w.end, true)
+					})
+				} else {
+					renderTurnSlice(0, len(turns)-1, false)
+				}
 			})
 			anchor := ui.Box().Key("ai-chat-bottom").Style(style.Height(0))
 			if needScrollBottom && !skipScrollBottom {

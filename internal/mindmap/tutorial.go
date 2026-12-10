@@ -304,10 +304,13 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 		bui.InvalidateContext(c)
 	}
 
-	ui.Overlay(func() {
-		layer := bui.ModalLayer("mm-tut-" + id).Style(s.Padding(margin), s.Justify(s.Center))
-
-		layer.OverlayShortcut(0, ui.KeyEscape, closeAndRestore)
+	tutGeom := bui.OverlayGeom{Width: modalW, PadTop: margin, PadRight: margin, PadBottom: margin, PadLeft: margin}
+	bui.PersistentOverlay("mm-tut-"+id, tutGeom, closeAndRestore, func(slot *bui.OverlaySlot) {
+		layer := bui.ModalLayer("mm-tut-"+id).Style(s.Dynamic(func() s.Attr {
+			g := slot.Geom()
+			return s.Of(s.Padding(g.PadTop), s.Justify(s.Center))
+		}))
+		layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
 		layer.OverlayShortcut(0, ui.KeySpace, func() {
 			tp.setPlaying(!tp.isPlaying(), c.Now())
 			bui.InvalidateContext(c)
@@ -339,12 +342,21 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 				cardGap = theme.GlassGroupGap
 			}
 			card := ui.Column().Key("mm-tut-card-"+id).
-				Style(s.Width(modalW), s.Padding(padY, padX), s.Gap(cardGap)).
+				Style(s.Dynamic(func() s.Attr { return s.Width(slot.Geom().Width) }), s.Padding(padY, padX), s.Gap(cardGap)).
 				Role(ui.RoleDialog).Label(theme.Tr("思维导图快捷键教程", "Mind Map Shortcut Guide"))
 			bui.FloatingSurface(card, bui.FloatingModal)
-			card.OnPressOutside(closeAndRestore)
+			card.OnPressOutside(slot.Close)
 
 			card.Children(func() {
+				slot.RenderBody()
+			})
+		})
+	}, func(_ *bui.OverlaySlot) {
+		cardGap := theme.Space12
+		if glassShell {
+			cardGap = theme.GlassGroupGap
+		}
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(cardGap)).Children(func() {
 				// 1. Minimal header: title on left, close button on right (no redundant subtitle).
 				hdrAttrs := []s.Attr{s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween)}
 				btnRadius := theme.RadiusSM
@@ -559,7 +571,6 @@ func (st *BlockState) RenderTutorialOverlay(id string, cb Callbacks) {
 					})
 				})
 			})
-		})
 	})
 }
 

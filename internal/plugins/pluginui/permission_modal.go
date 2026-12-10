@@ -598,7 +598,7 @@ func (c *Controller) RenderPermissionModal() {
 			}
 		}
 
-		bodyScroll := bui.Scroll(nil).Key(fmt.Sprintf("plugin-permission-body-%d", prompt.id)).
+		bodyScroll := bui.Scroll(bui.PersistScroll(fmt.Sprintf("plugin-permission-body-%d", prompt.id))).Key(fmt.Sprintf("plugin-permission-body-%d", prompt.id)).
 			Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.Shrink(1), s.MinHeight(0), s.MaxHeight(bodyMaxH))
 		bodyScroll.Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(theme.Space16, theme.Space20), s.Gap(theme.Space12)).Children(func() {

@@ -341,7 +341,7 @@ func renderPageMoreExtensionsSection(
 					theme.WeightControl)), s.TextColor(pal.MenuMuted), s.SingleLine(true))
 			})
 
-		blockui.Scroll(nil).Style(s.Width(s.Fill), s.MaxHeight(trayMaxH)).Children(func() {
+		blockui.Scroll(blockui.PersistScroll("titlebar-plugin-tray")).Style(s.Width(s.Fill), s.MaxHeight(trayMaxH)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {
 				for i, raw := range tray {
 					b := raw
@@ -469,7 +469,7 @@ func renderPageMoreExtensionsSection(
 	}
 }
 
-func renderPluginContextMenu(p TitlebarProps, scrim ui.Element, availW float32) {
+func renderPluginContextMenu(p TitlebarProps, availW float32) {
 	c := ui.Current()
 	vpW, _ := blockui.WindowSize(c)
 	slotID := p.MenuState.PluginCtxSlotID
@@ -529,7 +529,7 @@ func renderPluginContextMenu(p TitlebarProps, scrim ui.Element, availW float32) 
 		p.MenuState.Close()
 		return
 	}
-	renderTitlebarAnchoredMenu(p, scrim, titlebarMenuSpec{
+	renderTitlebarAnchoredMenu(p, titlebarMenuSpec{
 		Key:        "titlebar-plugin-ctx-menu",
 		Anchor:     p.MenuState.PluginCtxAnchor,
 		AlignRight: true,

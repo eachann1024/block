@@ -95,10 +95,10 @@ func RenderVideoTheaterCurtain(id string, th *VideoTheaterState) {
 		InvalidateContext(c)
 		return
 	}
-	ui.Overlay(func() {
+	PersistentOverlayShell(id+"-theater-blank", nil, func(_ *OverlaySlot) {
 		ui.Box().Key(id+"-theater").
 			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(theme.Ocean().LightboxStageBG()), s.Cursor(s.CursorNone), lightboxLayerTransition()).Modal().TabStop(false).FocusRing(false)
-	})
+	}, nil)
 }
 
 // RenderVideoTheater draws player over the whole window while th is active. opts carries the
@@ -115,13 +115,28 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 	if opts.ID == "" {
 		opts.ID = "video-player"
 	}
-	ui.Overlay(func() {
+	closeTheater := func() {
+		th.Leave()
+		InvalidateContext(c)
+	}
+	PersistentOverlayShell(opts.ID+"-theater", closeTheater, func(slot *OverlaySlot) {
 		pal := theme.Ocean()
 		layer := ui.Box().Key(opts.ID+"-theater").
 			Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0), s.Bottom(0), s.Background(pal.LightboxStageBG()), lightboxLayerTransition()).
 			Modal().TabStop(false).FocusRing(false).Role(ui.RoleDialog).Label(opts.Label)
 		ApplyUIFontFeatures(layer)
-
+		layer.OnPointerMove(func(px, py float32) {
+			if !th.hasPointer || math.Abs(float64(px-th.pointerX)) > 1 || math.Abs(float64(py-th.pointerY)) > 1 {
+				th.pointerX, th.pointerY, th.hasPointer = px, py, true
+				th.lastActive = time.Now()
+				InvalidateContext(c)
+			}
+		})
+		layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
+		layer.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *OverlaySlot) {
 		now := c.Now()
 		wake := func() {
 			th.lastActive = time.Now()
@@ -130,16 +145,6 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 		if th.lastActive.IsZero() {
 			th.lastActive = now
 		}
-		layer.OnPointerMove(func(px, py float32) {
-			if !th.hasPointer || math.Abs(float64(px-th.pointerX)) > 1 || math.Abs(float64(py-th.pointerY)) > 1 {
-				th.pointerX, th.pointerY, th.hasPointer = px, py, true
-				wake()
-			}
-		})
-		layer.OverlayShortcut(0, ui.KeyEscape, func() {
-			th.Leave()
-			InvalidateContext(c)
-		})
 
 		chromeHidden := false
 		if player.Playing() && !st.Scrubbing && !st.VolScrubbing && !st.SpeedMenuOpen && !st.DockHovered && !st.menuOpen {
@@ -158,7 +163,8 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 		opts.CaptureKeys = true
 		opts.HandleKeyboard = true
 		opts.AllowVolumeKeys = true
-		opts.KeyboardOverlay = &layer
+		inner := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill))
+		opts.KeyboardOverlay = &inner
 		opts.IsFullscreen = true
 		opts.ChromeHidden = chromeHidden
 		opts.OnToggleFullscreen = func() {
@@ -171,7 +177,7 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 				onInteract()
 			}
 		}
-		layer.Children(func() {
+		inner.Children(func() {
 			RenderVideoPlayer(player, st, opts)
 		})
 	})

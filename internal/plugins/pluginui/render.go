@@ -1626,34 +1626,40 @@ func renderLogThumbZoomOverlay(
 	if vpH > 0 && top+cardH > vpH-theme.Space8 {
 		top = max(theme.Space8, thumbRect.Y-theme.Space6-cardH)
 	}
-	ui.Overlay(func() {
+	zoomGeom := bui.OverlayGeom{X: left, Y: top}
+	bui.PersistentOverlay(rowKey+"-zoom-pop", zoomGeom, nil, func(slot *bui.OverlaySlot) {
 		card := ui.Column().Key(rowKey+"-zoom-pop").
 			IgnoreInput(true).
-			Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(left), mygostyle.Top(top), mygostyle.Padding(pad), mygostyle.Gap(theme.Space6))
+			Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Dynamic(func() mygostyle.Attr {
+				g := slot.Geom()
+				return mygostyle.Of(mygostyle.Left(g.X), mygostyle.Top(g.Y))
+			}), mygostyle.Padding(pad), mygostyle.Gap(theme.Space6))
 
 		if glassShell {
 			bui.FloatingSurface(card, bui.FloatingLightboxCard).Style(bui.PopupTransition())
 		} else {
-			bui.PopoverSurface(card)
+			bui.PopoverSurface(card).Style(bui.PopupTransition())
 		}
 		card.Children(func() {
-			frame := ui.Box().Style(mygostyle.Width(drawW), mygostyle.Height(drawH), mygostyle.Radius(frameRadius), mygostyle.Overflow(mygostyle.Clip), mygostyle.Background(frameBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(frameBorder), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
-			frame.Children(func() {
-				img := asset.Image
-				ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
-			})
-			if strings.TrimSpace(fileName) != "" || (sw > 0 && sh > 0) {
-				ui.Row().Style(mygostyle.Width(drawW), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
-					if strings.TrimSpace(fileName) != "" {
-						ui.Text(fileName).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TruncateMiddle()
-					}
-					if sw > 0 && sh > 0 {
-						dims := fmt.Sprintf("%d×%d", int(math.Round(float64(sw))), int(math.Round(float64(sh))))
-						ui.Text(dims).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMicro), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
-					}
-				})
-			}
+			slot.RenderBody()
 		})
+	}, func(_ *bui.OverlaySlot) {
+		frame := ui.Box().Style(mygostyle.Width(drawW), mygostyle.Height(drawH), mygostyle.Radius(frameRadius), mygostyle.Overflow(mygostyle.Clip), mygostyle.Background(frameBG), mygostyle.BorderWidth(1), mygostyle.BorderColor(frameBorder), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center))
+		frame.Children(func() {
+			img := asset.Image
+			ui.Image(func() ui.ImageSource { return img }).Fit(ui.Contain).Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill))
+		})
+		if strings.TrimSpace(fileName) != "" || (sw > 0 && sh > 0) {
+			ui.Row().Style(mygostyle.Width(drawW), mygostyle.MinWidth(0), mygostyle.Gap(theme.Space6), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.SpaceBetween)).Children(func() {
+				if strings.TrimSpace(fileName) != "" {
+					ui.Text(fileName).Style(mygostyle.FontSize(theme.FontMeta), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.SingleLine(true), mygostyle.Ellipsis("…")).TruncateMiddle()
+				}
+				if sw > 0 && sh > 0 {
+					dims := fmt.Sprintf("%d×%d", int(math.Round(float64(sw))), int(math.Round(float64(sh))))
+					ui.Text(dims).Style(mygostyle.Font("monospace"), mygostyle.FontSize(theme.FontMicro), mygostyle.FixedLineHeight(theme.LineMeta), mygostyle.TextColor(pal.TextSecondary), mygostyle.NoShrink(true), mygostyle.SingleLine(true))
+				}
+			})
+		}
 	})
 }
 

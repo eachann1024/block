@@ -52,6 +52,9 @@ func (s *Session) IsScrollingRecently(now time.Time) bool {
 // IsScrollingForHover reports whether the document is actively scrolling or just scrolled,
 // suppressing transient block/table hover chrome, link span mounting, and backdrop path churn.
 func (s *Session) IsScrollingForHover(now time.Time) bool {
+	if appUi.IsScrollingForHover(ui.Element{}) {
+		return true
+	}
 	if s.edgeScrollInit && math.Abs(float64(s.bodyScrollState().Y()-s.edgeLastScrollY)) > scrollDetectEpsilon {
 		return true
 	}

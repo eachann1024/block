@@ -20,6 +20,15 @@ type winRevEntry struct {
 	inRender atomic.Bool
 	uiGID    uint64
 	closed   chan struct{}
+	overlays *overlayHost
+
+	schedMu     sync.Mutex
+	schedDue    time.Time
+	schedGen    uint64
+	schedCancel func()
+
+	scrollsMu sync.Mutex
+	scrolls   map[string]*ui.ScrollState
 }
 
 func currentGoroutineID() uint64 {
@@ -64,6 +73,13 @@ func RegisterWindowRev(c *ui.Context) *ui.Signal[uint64] {
 	})
 	ui.OnCleanup(func() {
 		unsub()
+		entry.schedMu.Lock()
+		if entry.schedCancel != nil {
+			entry.schedCancel()
+			entry.schedCancel = nil
+		}
+		entry.schedDue = time.Time{}
+		entry.schedMu.Unlock()
 		winRevMu.Lock()
 		if winRevSigs[c] == entry {
 			delete(winRevSigs, c)
@@ -144,6 +160,11 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 	winRevMu.RLock()
 	entry := winRevSigs[c]
 	winRevMu.RUnlock()
+	var host *overlayHost
+	if entry != nil {
+		host = newOverlayHost(c)
+		entry.overlays = host
+	}
 	ui.Dynamic(func() {
 		_ = rev.Get()
 		_ = c.Size().Get()
@@ -162,11 +183,20 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 				entry.pending.Store(false)
 			}()
 		}
+		if host != nil {
+			host.beginScope("")
+		}
 		ui.Untrack(func() struct{} {
 			render(c)
 			return struct{}{}
 		})
+		if host != nil {
+			host.endScope("")
+		}
 	})
+	if host != nil {
+		host.mount()
+	}
 }
 
 // InvalidateNow immediately bumps the window revision signal on the UI thread
@@ -227,14 +257,59 @@ func InvalidateAll() {
 }
 
 // ScheduleInvalidate requests a reactive refresh of the current window after d.
+// Requests for the same window are coalesced onto a single earliest timer so
+// rapid frames never accumulate duplicate timers in the engine.
 func ScheduleInvalidate(d time.Duration) func() {
 	c := ui.Current()
 	if c == nil {
 		return func() {}
 	}
-	return c.After(d, func() {
+	winRevMu.RLock()
+	entry := winRevSigs[c]
+	winRevMu.RUnlock()
+	if entry == nil {
+		return c.After(d, func() {
+			InvalidateContext(c)
+		})
+	}
+	if d < 0 {
+		d = 0
+	}
+	due := time.Now().Add(d)
+	entry.schedMu.Lock()
+	if entry.schedCancel != nil && !entry.schedDue.IsZero() && !due.Before(entry.schedDue) {
+		entry.schedMu.Unlock()
+		return func() {}
+	}
+	prevCancel := entry.schedCancel
+	entry.schedGen++
+	gen := entry.schedGen
+	entry.schedDue = due
+	entry.schedCancel = c.After(d, func() {
+		entry.schedMu.Lock()
+		if entry.schedGen == gen {
+			entry.schedCancel = nil
+			entry.schedDue = time.Time{}
+		}
+		entry.schedMu.Unlock()
 		InvalidateContext(c)
 	})
+	entry.schedMu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
+	return func() {
+		entry.schedMu.Lock()
+		if entry.schedGen == gen && entry.schedCancel != nil {
+			cancel := entry.schedCancel
+			entry.schedCancel = nil
+			entry.schedDue = time.Time{}
+			entry.schedMu.Unlock()
+			cancel()
+			return
+		}
+		entry.schedMu.Unlock()
+	}
 }
 
 // WindowSize returns the current window content width and height.

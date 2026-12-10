@@ -1141,7 +1141,6 @@ func MenuSurface(el ui.Element) ui.Element {
 		s.Padding(MenuPx(theme.MenuPadding)),
 		s.Gap(MenuPx(theme.MenuGap)),
 		s.Cursor(s.CursorDefault),
-		PopupTransition(),
 	)
 	ApplyUIFontFeatures(el)
 	return FloatingSurface(el, FloatingMenu)

@@ -1159,16 +1159,27 @@ func (m *Manager) renderSearchModal() {
 	cardW, cardH, minW, minH, maxW, maxH := resolveSearchDialogSize(vpW, vpH, savedW, savedH)
 
 	var scopeTrigger ui.Element
-	var card ui.Element
 
-	ui.Overlay(func() {
+	searchGeom := internalui.OverlayGeom{
+		Width:       cardW,
+		Height:      cardH,
+		FixedHeight: true,
+	}
+	closeSearchOutside := func() {
+		if !st.scopeMenuOpen && !wasScopeOpen && !m.searchDialogResizing && !st.listResizing {
+			m.CloseSearch()
+		}
+	}
+	internalui.PersistentOverlay("search-modal", searchGeom, closeSearchOutside, func(slot *internalui.OverlaySlot) {
 		backdrop := internalui.ModalLayer("search-modal").
 			Style(s.Padding(searchDialogMargin), s.Justify(s.Center))
 
 		backdrop.Children(func() {
 			cardStyle := []s.Attr{
-				s.Width(cardW),
-				s.Height(cardH),
+				s.Dynamic(func() s.Attr {
+					g := slot.Geom()
+					return s.Of(s.Width(g.Width), s.Height(g.Height))
+				}),
 				s.MaxWidth(s.Percent(100)),
 				s.MaxHeight(s.Percent(100)),
 				s.Overflow(s.Clip),
@@ -1176,43 +1187,49 @@ func (m *Manager) renderSearchModal() {
 			if !theme.GlassShellEnabled() {
 				cardStyle = append(cardStyle, s.Radius(searchModalRadius))
 			}
-			card = ui.Column().Key("search-modal").
+			c := ui.Column().Key("search-modal").
 				Style(cardStyle...).
 				Role(ui.RoleDialog).Label(theme.Tr("搜索笔记", "Search Notes"))
-			internalui.FloatingSurface(card, internalui.FloatingModal)
-
-			card.Children(func() {
-				scopeTrigger = renderSearchHeaderView(
-					pal, st, m.searchActiveNotebookPath(), &m.searchQuery, &m.searchLastQuery, &m.searchInputHandle,
-					searchHeaderCallbacks{
-						onRunSearch:     m.runSearch,
-						onInputChanged:  m.runSearchDebounced,
-						onMoveSelection: m.moveSearchSelection,
-						onAcceptScope: func() {
-							if m.acceptScopeCursor() {
-								m.runSearch()
-							}
-						},
-						onOpenSelected: func() {
-							m.ensureFreshSearchHits()
-							m.openSelectedOrWiden()
-						},
-						onToggleScope: func() {
-							if m.toggleScope() {
-								m.runSearch()
-							}
-						},
-						onResetScopeAll: func() {
-							if m.resetScopeAll() {
-								m.runSearch()
-							}
-						},
-						onStepAppZoom: m.OnStepAppZoom,
-						onClose:       m.CloseSearch,
+			internalui.FloatingSurface(c, internalui.FloatingModal)
+			c.OnPressOutside(slot.Close)
+			c.Children(func() {
+				slot.RenderBody()
+			})
+		})
+	}, func(_ *internalui.OverlaySlot) {
+		inner := ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+		inner.Children(func() {
+			scopeTrigger = renderSearchHeaderView(
+				pal, st, m.searchActiveNotebookPath(), &m.searchQuery, &m.searchLastQuery, &m.searchInputHandle,
+				searchHeaderCallbacks{
+					onRunSearch:     m.runSearch,
+					onInputChanged:  m.runSearchDebounced,
+					onMoveSelection: m.moveSearchSelection,
+					onAcceptScope: func() {
+						if m.acceptScopeCursor() {
+							m.runSearch()
+						}
 					},
-				)
-				renderSearchBodyView(
-					pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
+					onOpenSelected: func() {
+						m.ensureFreshSearchHits()
+						m.openSelectedOrWiden()
+					},
+					onToggleScope: func() {
+						if m.toggleScope() {
+							m.runSearch()
+						}
+					},
+					onResetScopeAll: func() {
+						if m.resetScopeAll() {
+							m.runSearch()
+						}
+					},
+					onStepAppZoom: m.OnStepAppZoom,
+					onClose:       m.CloseSearch,
+				},
+			)
+			renderSearchBodyView(
+				pal, st, m.searchQuery, m.searchHits, m.searchSelected, m.searchErr,
 					true, cardW, m.SearchFn != nil,
 					m.searchActiveNotebookPath(),
 					m.widenSearchScope,
@@ -1228,7 +1245,6 @@ func (m *Manager) renderSearchModal() {
 				)
 				m.renderSearchDialogResizeHandles(cardW, cardH, minW, minH, maxW, maxH)
 			})
-		})
 
 		if scopeTrigger.Valid() {
 			renderScopeMenuPopoverView(pal, st, scopeTrigger, &m.searchInputHandle, func(idx int) {
@@ -1239,19 +1255,19 @@ func (m *Manager) renderSearchModal() {
 		}
 
 		// Fallback shortcuts when the search input does not hold keyboard focus.
-		backdrop.OverlayShortcut(0, ui.KeyDown, func() {
+		inner.OverlayShortcut(0, ui.KeyDown, func() {
 			if !st.stepScopeMenu(true) {
 				m.moveSearchSelection(1)
 			}
 			m.requestRedraw()
 		})
-		backdrop.OverlayShortcut(0, ui.KeyUp, func() {
+		inner.OverlayShortcut(0, ui.KeyUp, func() {
 			if !st.stepScopeMenu(false) {
 				m.moveSearchSelection(-1)
 			}
 			m.requestRedraw()
 		})
-		backdrop.OverlayShortcut(0, ui.KeyEnter, func() {
+		inner.OverlayShortcut(0, ui.KeyEnter, func() {
 			if st.scopeMenuOpen {
 				if m.acceptScopeCursor() {
 					m.runSearch()
@@ -1262,19 +1278,19 @@ func (m *Manager) renderSearchModal() {
 			}
 			m.requestRedraw()
 		})
-		backdrop.OverlayShortcut(0, ui.KeyTab, func() {
+		inner.OverlayShortcut(0, ui.KeyTab, func() {
 			if m.toggleScope() {
 				m.runSearch()
 			}
 			m.requestRedraw()
 		})
-		backdrop.OverlayShortcut(ui.Shift, ui.KeyTab, func() {
+		inner.OverlayShortcut(ui.Shift, ui.KeyTab, func() {
 			if m.toggleScope() {
 				m.runSearch()
 			}
 			m.requestRedraw()
 		})
-		backdrop.OverlayShortcut(ui.Cmd, ui.Key0, func() {
+		inner.OverlayShortcut(ui.Cmd, ui.Key0, func() {
 			if m.resetScopeAll() {
 				m.runSearch()
 			}
@@ -1290,30 +1306,25 @@ func (m *Manager) renderSearchModal() {
 				m.OnStepAppZoom(-1)
 			}
 		}
-		backdrop.OverlayShortcut(ui.Cmd, ui.KeyEqual, stepZoomIn)
-		backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, stepZoomIn)
-		backdrop.OverlayShortcut(ui.Cmd, ui.KeyMinus, stepZoomOut)
-		backdrop.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyMinus, stepZoomOut)
-		backdrop.OverlayShortcut(ui.Cmd, ui.KeyW, func() {
+		inner.OverlayShortcut(ui.Cmd, ui.KeyEqual, stepZoomIn)
+		inner.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual, stepZoomIn)
+		inner.OverlayShortcut(ui.Cmd, ui.KeyMinus, stepZoomOut)
+		inner.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyMinus, stepZoomOut)
+		inner.OverlayShortcut(ui.Cmd, ui.KeyW, func() {
 			m.CloseSearch()
 		})
 		if !theme.IsMacOS() {
-			backdrop.OverlayShortcut(ui.Ctrl, ui.KeyF4, func() {
+			inner.OverlayShortcut(ui.Ctrl, ui.KeyF4, func() {
 				m.CloseSearch()
 			})
 		}
-		m.handleSearchAppShortcuts(backdrop)
-		backdrop.OverlayShortcut(0, ui.KeyEscape, func() {
+		m.handleSearchAppShortcuts(inner)
+		inner.OverlayShortcut(0, ui.KeyEscape, func() {
 			if st.scopeMenuOpen || wasScopeOpen {
 				st.scopeMenuOpen = false
 				focusTextInput(m.searchInputHandle)
 				m.requestRedraw()
 			} else if !m.searchDialogResizing && !st.listResizing {
-				m.CloseSearch()
-			}
-		})
-		card.OnPressOutside(func() {
-			if !st.scopeMenuOpen && !wasScopeOpen && !m.searchDialogResizing && !st.listResizing {
 				m.CloseSearch()
 			}
 		})
@@ -1603,8 +1614,11 @@ func renderScopeMenuPopoverView(
 		EstHeight:    estH,
 		MaxHeightCap: searchScopeMenuH,
 		Role:         ui.RoleMenu,
-		Inline:       true,
 		DisableEsc:   true,
+		OnClose: func() {
+			st.scopeMenuOpen = false
+			internalui.Invalidate()
+		},
 	}, func(panel ui.Element, layout internalui.FloatingMenuLayout) {
 		internalui.ObserveMenuPointer(panel, &st.scopeCursor)
 

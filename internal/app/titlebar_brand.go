@@ -212,9 +212,9 @@ func buildBrandMenuItems(p TitlebarProps) []blockui.MenuItemSpec {
 	return items
 }
 
-func renderBrandMenu(p TitlebarProps, scrim ui.Element) {
+func renderBrandMenu(p TitlebarProps) {
 	pal := theme.Ocean()
-	renderTitlebarAnchoredMenu(p, scrim, titlebarMenuSpec{
+	renderTitlebarAnchoredMenu(p, titlebarMenuSpec{
 		Key:            "brand-menu",
 		Anchor:         p.MenuState.BrandMenuAnchor,
 		InGlassCapsule: !p.SidebarWide,
@@ -251,7 +251,7 @@ type titlebarMenuSpec struct {
 }
 
 // renderTitlebarAnchoredMenu drops a keyboard-navigable menu card below a titlebar button.
-func renderTitlebarAnchoredMenu(p TitlebarProps, scrim ui.Element, m titlebarMenuSpec) {
+func renderTitlebarAnchoredMenu(p TitlebarProps, m titlebarMenuSpec) {
 	c := ui.Current()
 	vpW, vpH := blockui.WindowSize(c)
 	menuW := min(m.Width, max(vpW-16, 1))
@@ -271,30 +271,48 @@ func renderTitlebarAnchoredMenu(p TitlebarProps, scrim ui.Element, m titlebarMen
 	popH := min(blockui.EstimateMenuHeight(m.Items)+m.HeaderH, maxH)
 	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key(m.Key).Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(card, m.Items, p.MenuState)
-	card.Children(func() {
-		blockui.Scroll(nil).Style(s.Width(s.Fill), s.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {
-				if m.Header != nil {
-					m.Header()
-				}
-				for i, it := range m.Items {
-					row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
-					if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-						blockui.RevealActiveItem(row)
-					}
-				}
-			})
-		})
-	})
-	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-		p.MenuState.CloseAndRestoreFocus()
-		blockui.Invalidate()
-	})
-	card.OnPressOutside(func() {
+	closeMenu := func() {
 		p.MenuState.Close()
 		blockui.Invalidate()
+	}
+	geom := blockui.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	blockui.PersistentOverlay(m.Key, geom, closeMenu, func(slot *blockui.OverlaySlot) {
+		backdrop := ui.Box().Key(m.Key + "-backdrop").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
+		backdrop.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
+				slot.Close()
+			}
+		})
+		card := ui.Column().Key(m.Key).Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			g := slot.Geom()
+			return s.Of(s.Left(g.X), s.Top(g.Y), s.Width(g.Width), s.MaxHeight(g.MaxHeight))
+		})).Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)
+		blockui.MenuSurface(card)
+		blockui.ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+		card.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(slot *blockui.OverlaySlot) {
+		inner := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.MenuGap))
+		inner.OverlayShortcut(0, ui.KeyEscape, func() {
+			p.MenuState.CloseAndRestoreFocus()
+			blockui.Invalidate()
+		})
+		navigateTitlebarMenu(inner, m.Items, p.MenuState)
+		inner.Children(func() {
+			blockui.Scroll(slot.Scroll()).Style(s.Width(s.Fill), s.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(theme.MenuGap)).Children(func() {
+					if m.Header != nil {
+						m.Header()
+					}
+					for i, it := range m.Items {
+						row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
+						if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+							blockui.RevealActiveItem(row)
+						}
+					}
+				})
+			})
+		})
 	})
 }

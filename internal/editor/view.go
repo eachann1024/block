@@ -120,7 +120,6 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 		s.lastPointerInside = in
 		if !in && s.hoveredBlockRow >= 0 {
 			s.hoveredBlockRow = -1
-			appUi.Invalidate()
 		}
 	})
 	var ptrX, ptrY float32
@@ -353,7 +352,6 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 
 					if canVirt {
 						vi := s.ensureVirtIndex(virtSig, frameMeta)
-						vi.beginFrame()
 						vi.flowTop = topPad + s.inlineTitleHeight
 						if fb := flow.Bounds(); fb.W > 0 {
 							vi.flowW = fb.W
@@ -377,83 +375,88 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 							s.settleVirtDebt()
 						}
 						overscan := max(viewH*0.5, 400)
-						logicalY := s.bodyScrollState().Y() + vi.debt
-						visTopY := max(logicalY-vi.flowTop-overscan, 0)
-						visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
-						visStart := vi.findIndexAtY(visTopY)
-						visEnd := vi.findIndexAtY(visBotY)
-						if visEnd < visStart {
-							visEnd = visStart
-						}
-						if visEnd >= nBlocks {
-							visEnd = nBlocks - 1
-						}
-
+						bodyScroll := s.bodyScrollState()
 						pinned := s.collectPinnedVirtIndices(nBlocks)
-						cursor := 0
-						emitGap := func(lo, hi int) {
-							curLen := len(s.doc.Blocks)
-							if hi > curLen {
-								hi = curLen
+						type editorVirtWin struct{ start, end int }
+						ui.DynamicOn(func() editorVirtWin {
+							logicalY := bodyScroll.Y() + vi.debt
+							visTopY := max(logicalY-vi.flowTop-overscan, 0)
+							visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
+							visStart := vi.findIndexAtY(visTopY)
+							visEnd := vi.findIndexAtY(visBotY)
+							if visEnd < visStart {
+								visEnd = visStart
 							}
-							if hi <= lo || lo < 0 || lo >= curLen {
-								return
+							if visEnd >= nBlocks {
+								visEnd = nBlocks - 1
 							}
-							h := vi.rangeHeight(lo, hi)
-							if h > 0 {
-								// TODO(mygo 1.0): .Height(h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID}).Style(style.Width(style.Fill), style.Height(h))
+							return editorVirtWin{start: visStart, end: visEnd}
+						}, func(win editorVirtWin) {
+							vi.beginFrame()
+							visStart, visEnd := win.start, win.end
+							cursor := 0
+							emitGap := func(lo, hi int) {
+								curLen := len(s.doc.Blocks)
+								if hi > curLen {
+									hi = curLen
+								}
+								if hi <= lo || lo < 0 || lo >= curLen {
+									return
+								}
+								h := vi.rangeHeight(lo, hi)
+								if h > 0 {
+									ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[lo].ID}).Style(style.Width(style.Fill), style.Height(h))
+								}
 							}
-						}
-						emitIdx := func(idx int) {
-							if idx < cursor {
-								return
+							emitIdx := func(idx int) {
+								if idx < cursor {
+									return
+								}
+								if idx > cursor {
+									emitGap(cursor, idx)
+								}
+								renderIdx(idx)
+								cursor = idx + 1
 							}
-							if idx > cursor {
-								emitGap(cursor, idx)
-							}
-							renderIdx(idx)
-							cursor = idx + 1
-						}
 
-						p := 0
-						for p < len(pinned) && pinned[p] < visStart {
-							emitIdx(pinned[p])
-							p++
-						}
-						// The gap right above the rendered window absorbs the height
-						// blocks above the viewport gained since their estimate.
-						gapH := vi.rangeHeight(cursor, visStart)
-						if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
-							s.settleVirtDebt()
-						}
-						vi.debtFrom = visStart
-						vi.gapped = visStart > cursor && gapH > 0
-						vi.debtRoom = 0
-						if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
-							vi.debtRoom = gapH - vi.debt
-							// TODO(mygo 1.0): .Height(vi.debtRoom) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID}).Style(style.Width(style.Fill), style.Height(vi.debtRoom))
-							cursor = visStart
-						} else if visStart > cursor {
-							cursor = visStart
-						}
-						for i := visStart; i <= visEnd; i++ {
-							renderIdx(i)
-						}
-						if visEnd+1 > cursor {
-							cursor = visEnd + 1
-						}
-						for p < len(pinned) {
-							if pinned[p] >= cursor {
+							p := 0
+							for p < len(pinned) && pinned[p] < visStart {
 								emitIdx(pinned[p])
+								p++
 							}
-							p++
-						}
-						if cursor < nBlocks {
-							emitGap(cursor, nBlocks)
-						}
-						vi.endFrame()
+							// The gap right above the rendered window absorbs the height
+							// blocks above the viewport gained since their estimate.
+							gapH := vi.rangeHeight(cursor, visStart)
+							if vi.debt != 0 && (visStart <= cursor || gapH-vi.debt < 0) {
+								s.settleVirtDebt()
+							}
+							vi.debtFrom = visStart
+							vi.gapped = visStart > cursor && gapH > 0
+							vi.debtRoom = 0
+							if vi.gapped && cursor >= 0 && cursor < len(s.doc.Blocks) {
+								vi.debtRoom = gapH - vi.debt
+								ui.Box().Key(virtBlockSpanKey{first: s.doc.Blocks[cursor].ID}).Style(style.Width(style.Fill), style.Height(vi.debtRoom))
+								cursor = visStart
+							} else if visStart > cursor {
+								cursor = visStart
+							}
+							for i := visStart; i <= visEnd; i++ {
+								renderIdx(i)
+							}
+							if visEnd+1 > cursor {
+								cursor = visEnd + 1
+							}
+							for p < len(pinned) {
+								if pinned[p] >= cursor {
+									emitIdx(pinned[p])
+								}
+								p++
+							}
+							if cursor < nBlocks {
+								emitGap(cursor, nBlocks)
+							}
+							vi.endFrame()
+						})
 					} else {
 						for i := 0; i < nBlocks; i++ {
 							renderIdx(i)
@@ -468,6 +471,9 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				if !readOnly {
 					margin := ui.Box().Key("editor-bottom-margin").Style(style.Width(style.Fill), style.MaxWidth(outerMaxW), style.MinHeight(bottomMinH), style.Grow(1), style.Cursor(style.CursorText))
 					margin.OnHover(func(in bool) {
+						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+							return
+						}
 						if s.blankMarginHovered != in {
 							s.blankMarginHovered = in
 							appUi.Invalidate()
@@ -478,6 +484,9 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 				if s.annotExtraBottom > 0 {
 					tail := ui.Box().Key("editor-annotation-tail").Style(style.Width(style.Fill), style.Height(s.annotExtraBottom), style.NoShrink(true))
 					tail.OnHover(func(in bool) {
+						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+							return
+						}
 						if s.tailMarginHovered != in {
 							s.tailMarginHovered = in
 							appUi.Invalidate()
@@ -491,6 +500,9 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 						pad.Style(style.MaxWidth(outerMaxW))
 					}
 					pad.OnHover(func(in bool) {
+						if appUi.IsScrollingForHover(ui.Element{}) || (!in && s.hasAnyOverlayOpen()) {
+							return
+						}
 						if s.bottomPadHovered != in {
 							s.bottomPadHovered = in
 							appUi.Invalidate()
@@ -514,6 +526,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 		if s.embedded {
 			col := ui.Box().Key("embedded-input-obs").Style(style.Width(style.Fill), style.Height(style.Fill)).ObserveInput(s.onScrollObserveInput)
 			col.OnScroll(func(_ ui.ScrollEvent) bool {
+				appUi.NotifyScrollActivity()
 				s.scrollInputSeen = true
 				return false
 			})
@@ -523,6 +536,7 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 			scroll := appUi.Scroll(s.bodyScrollState()).Key("editor-scroll").Style(style.Width(style.Fill), style.Height(style.Fill)).
 				ObserveInput(s.onScrollObserveInput)
 			scroll.OnScroll(func(_ ui.ScrollEvent) bool {
+				appUi.NotifyScrollActivity()
 				s.scrollInputSeen = true
 				return false
 			})
@@ -1024,21 +1038,24 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		}
 	}
 	rowIdx := idx
+	isHovered := !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
+	rowHoverSig := ui.NewSignal(isHovered)
 	row.OnHover(func(in bool) {
+		if appUi.IsScrollingForHover(ui.Element{}) {
+			return
+		}
 		if in {
-			if s.hoveredBlockRow != rowIdx {
-				s.hoveredBlockRow = rowIdx
-				appUi.Invalidate()
+			s.hoveredBlockRow = rowIdx
+			rowHoverSig.Set(true)
+		} else {
+			if s.hoveredBlockRow == rowIdx {
+				s.hoveredBlockRow = -1
 			}
-		} else if s.hoveredBlockRow == rowIdx {
-			s.hoveredBlockRow = -1
-			appUi.Invalidate()
+			rowHoverSig.Set(false)
 		}
 	})
-	isHovered := !s.IsScrollingForHover(c.Now()) && s.hoveredBlockRow == idx
 	isFocused := s.focusedBlock == idx
 	hasBlockFocus := isFocused && isAtomic && (row.FocusWithin() || s.detachedFocus.Focused())
-	hoveredForHandles := isHovered
 	isHighlighted := s.jump.block == id && s.jump.row < 0
 	deleteArmed := idx == 0 && s.firstLineDeleteArmed && s.canArmFirstLineDelete()
 
@@ -1064,7 +1081,11 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		s.recordVirtMeasuredHeight(idx, r.H)
 		if s.recordBlockWinRect(id, r) {
 			if s.IsSelectionToolbarOpen() || s.inlineAI != nil || s.blockMenu != nil || s.calloutMenuBlock == id || len(s.frameAnnotations.right) > 0 {
-				appUi.Invalidate()
+				if appUi.IsScrollingForHover(ui.Element{}) {
+					appUi.ScheduleInvalidate(150 * time.Millisecond)
+				} else {
+					appUi.Invalidate()
+				}
 			}
 		}
 		if highlightBand != nil {
@@ -1086,15 +1107,12 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 	showIdleHandles := !overlayBlocking && !isDraggingAny && !s.handlesSuppressedByPointer()
 	// 块菜单从本块手柄打开时，手柄保持可见并高亮，作为菜单的锚点。
 	gripMenuOpen := s.blockMenu != nil && s.blockMenu.Mode == menuHandle && s.blockMenu.BlockIdx == idx
-	showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
-	showBlankAdd := !s.minimal && !readOnly && showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)
 	// A document that is just one blank line keeps its add button visible;
 	// it enters by playing the hover animation once instead of popping in.
 	soloBlank := !s.minimal && !readOnly && len(s.doc.Blocks) == 1 && isPlainEmptyParagraph(b) &&
 		!overlayBlocking && !isDraggingAny
 	soloIntro := false
 	if soloBlank {
-		showBlankAdd = true
 		if s.soloAddID != id {
 			s.soloAddID, s.soloAddAt = id, time.Now()
 		}
@@ -1134,13 +1152,18 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 		line.Children(func() {
 			if !s.minimal {
 				// Keep the gutter width fixed as controls appear and disappear.
-				showDeleteArm := !readOnly && !overlayBlocking && !isDraggingAny && deleteArmed
-				showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
-				hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
-
 				gutter := ui.Box().Key("gutter").Style(style.Width(s.handleWidth()), style.Height(0), style.NoShrink(true), style.Margin(0, s.rowGap(), 0, 0))
-				if hasGutterControls {
-					gutter.Children(func() {
+				gutter.Children(func() {
+					ui.DynamicOn(rowHoverSig.Get, func(rowHov bool) {
+						hoveredForHandles := rowHov
+						showHandles := !s.minimal && !readOnly && ((showIdleHandles && (hoveredForHandles || hasBlockFocus)) || (!overlayBlocking && s.dragBlockID == id) || tableWholeActive || gripMenuOpen)
+						showBlankAdd := !s.minimal && !readOnly && (soloBlank || (showIdleHandles && (hoveredForHandles || s.hoveredBlock == idx)))
+						showDeleteArm := !readOnly && !overlayBlocking && !isDraggingAny && deleteArmed
+						showFold := !readOnly && b.Kind.IsHeading() && !overlayBlocking && (!isDraggingBlock || s.dragBlockID == id) && (showHandles || isFolded)
+						hasGutterControls := showDeleteArm || (blankPara && showBlankAdd) || (!blankPara && showHandles) || showFold
+						if !hasGutterControls {
+							return
+						}
 						btn24 := s.scale(24)
 						handleTop := s.blockHandleTopScaled(b, topGap)
 						if isCollapsedDrag {
@@ -1340,7 +1363,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 							}
 						})
 					})
-				}
+				})
 			}
 
 			// List / indent marker gutter (depth-aware bullets, accent numbers, paper-tag todo box)
@@ -1793,18 +1816,18 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 			} else if !it.hasImage && !it.loading && it.isRemote && !readOnly {
 				box.Style(style.Cursor(style.CursorPointer))
 			}
+			imgHovSig := ui.NewSignal(s.hoveredInlineImg == imgKey)
 			box.OnHover(func(in bool) {
+				if appUi.IsScrollingForHover(ui.Element{}) {
+					return
+				}
 				if in {
-					if s.hoveredInlineImg != imgKey {
-						s.hoveredInlineImg = imgKey
-						appUi.Invalidate()
-					}
+					s.hoveredInlineImg = imgKey
 				} else if s.hoveredInlineImg == imgKey {
 					s.hoveredInlineImg = ""
-					appUi.Invalidate()
 				}
+				imgHovSig.Set(in)
 			})
-			hovered := s.hoveredInlineImg == imgKey
 			imgItem := it
 			imgBlockID := b.ID
 			box.Children(func() {
@@ -1812,18 +1835,22 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 					src := themedImageSource(it.imgSrc, pal.Dark)
 					ui.Image(func() ui.ImageSource { return src }).Style(style.Width(style.Fill))
 					if previewExpandable {
-						appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered, func() {
-							s.onPreviewMediaOpen(imgItem.src, false)
-							appUi.Invalidate()
+						ui.DynamicOn(imgHovSig.Get, func(hovered bool) {
+							appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("点击放大", "Click to zoom"), hovered, func() {
+								s.onPreviewMediaOpen(imgItem.src, false)
+								appUi.Invalidate()
+							})
 						})
 					} else if docExpandable {
-						appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered, func() {
-							s.OpenMediaLightboxBySrc(imgBlockID, imgItem.src)
-							appUi.Invalidate()
+						ui.DynamicOn(imgHovSig.Get, func(hovered bool) {
+							appUi.DrawMediaExpandBadge(fmt.Sprintf("inline-img-expand-%d-%d", b.ID, idxItem), theme.Tr("全屏查看", "Fullscreen"), hovered, func() {
+								s.OpenMediaLightboxBySrc(imgBlockID, imgItem.src)
+								appUi.Invalidate()
+							})
 						})
 					}
 				} else {
-					phActive := hovered && !it.loading && it.isRemote && !readOnly
+					phActive := s.hoveredInlineImg == imgKey && !it.loading && it.isRemote && !readOnly
 					phBG := pal.CodeBlockBG
 					if phActive {
 						phBG = pal.Hover
@@ -1835,6 +1862,9 @@ func (s *Session) renderInlineSpanImages(b *model.Block, readOnly bool) {
 					ph := ui.Row().Key(fmt.Sprintf("inline-img-ph-%d-%d", b.ID, idxItem)).
 						Style(style.Width(style.Fill), style.Height(phH), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space8), style.Padding(0, theme.Space12, 0, theme.Space12))
 					appUi.AnimateSurfaceColors(ph, phBG, style.Transparent, false)
+					if !it.loading && it.isRemote && !readOnly {
+						ph.Style(style.Hover(style.Background(pal.Hover)))
+					}
 					ph.Children(func() {
 						if it.loading {
 							appUi.SparkleLoader(theme.IconAction, pal.Accent, pal.AccentHover)
@@ -4534,6 +4564,9 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 			}
 			picBox := ui.Box().Key(fmt.Sprintf("img-frame-%d", id)).Style(style.Width(style.Fill), style.Radius(picRadius), style.Overflow(style.Clip), style.Cursor(picCursor), style.BorderWidth(1), style.BorderColor(picBorder))
 			picBox.OnHover(func(in bool) {
+				if appUi.IsScrollingForHover(ui.Element{}) {
+					return
+				}
 				if in {
 					if s.hoveredImgPic != id {
 						s.hoveredImgPic = id
@@ -4924,10 +4957,15 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 	}
 	pl := appUi.ResolvePlacement(spec, barW, barH, winW, winH)
 
-	ui.Overlay(func() {
+	imgBarID := fmt.Sprintf("image-toolbar-%d", id)
+	imgGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Height: barH, MaxWidth: maxBarW, Placement: pl}
+	appUi.PersistentOverlay(imgBarID, imgGeom, nil, func(slot *appUi.OverlaySlot) {
 		bar := appUi.ApplyPlacementMotion(
-			ui.Row().Key(fmt.Sprintf("image-toolbar-%d", id)).Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Height(barH), style.MaxWidth(maxBarW), style.Padding(0, padX, 0, padX), style.Gap(barGap), style.Align(style.Center), style.Cursor(style.CursorDefault)),
-			pl,
+			ui.Row().Key(imgBarID).Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+				g := slot.Geom()
+				return style.Of(style.Left(g.X), style.Top(g.Y), style.Height(g.Height), style.MaxWidth(g.MaxWidth))
+			}), style.Padding(0, padX, 0, padX), style.Gap(barGap), style.Align(style.Center), style.Cursor(style.CursorDefault)),
+			slot.GeomPeek().Placement,
 		)
 		if glassShell {
 			appUi.GlassCapsuleSurface(bar).Style(style.Height(barH))
@@ -4937,8 +4975,11 @@ func (s *Session) renderImageToolbar(idx int, b *model.Block) {
 		if !glassShell {
 			s.recordOverlayPanel("image-toolbar", bar)
 		}
-
 		bar.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		ui.Row().Style(style.Gap(barGap), style.Align(style.Center)).Children(func() {
 			if !s.minimal {
 				commentLbl := theme.Tr("添加批注", "Add annotation")
 				commentBtn := appUi.IconButton(icons.TbComment, appUi.IconButtonOptions{

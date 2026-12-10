@@ -854,7 +854,7 @@ func (c *Controller) renderStage(pal theme.Palette, bm *ui.Bitmap, pw, ph int, s
 	}
 	stage := ui.Box().Style(stageAttrs...)
 	stage.Children(func() {
-		scroller := internalui.ScrollBoth().Key("export-stage").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Label("export-stage")
+		scroller := internalui.ScrollBoth(internalui.PersistScroll("export-stage")).Key("export-stage").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Label("export-stage")
 		scroller.Children(func() {
 			inner := ui.Column().Style(mygostyle.Width(contentW), mygostyle.Height(contentH), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Padding(padTop, previewPadX, previewPadBottom, previewPadX))
 			inner.Children(func() {
@@ -993,7 +993,7 @@ func (c *Controller) renderSidebar(
 		internalui.GlassSlabSurface(sidebar, false)
 	}
 	sidebar.Children(func() {
-		scrollBody := internalui.Scroll().Key("export-options").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Label("export-options")
+		scrollBody := internalui.Scroll(internalui.PersistScroll("export-options")).Key("export-options").Style(mygostyle.Width(mygostyle.Fill), mygostyle.Grow(1), mygostyle.MinHeight(0)).Label("export-options")
 		scrollBody.Children(func() {
 			colGap := float32(18)
 			if glassShell {

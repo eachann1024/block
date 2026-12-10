@@ -439,8 +439,13 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			card = blockui.Elevate(cardBox, theme.ElevationDrawer)
 		}
 		card.OnHover(func(in bool) {
+			if ef.cardHovered == in {
+				return
+			}
 			ef.cardHovered = in
-			blockui.Invalidate()
+			if !blockui.IsScrollingForHover(ui.Element{}) && (in || w.sidebarUI == nil || (!w.sidebarUI.ContextOpen && !w.sidebarUI.SwitcherOpen && !w.sidebarUI.SortFilterOpen && !w.sidebarUI.IconPickerOpen)) {
+				blockui.Invalidate()
+			}
 		})
 		card.Children(func() {
 			if inSettings {
@@ -469,8 +474,13 @@ func (ef *EdgeFloatController) RenderBodyOverlays(
 			card = blockui.Elevate(aiBox, theme.ElevationDrawer)
 		}
 		card.OnHover(func(in bool) {
+			if ef.cardHovered == in {
+				return
+			}
 			ef.cardHovered = in
-			blockui.Invalidate()
+			if !blockui.IsScrollingForHover(ui.Element{}) && (in || w.sidebarUI == nil || (!w.sidebarUI.ContextOpen && !w.sidebarUI.SwitcherOpen && !w.sidebarUI.SortFilterOpen && !w.sidebarUI.IconPickerOpen)) {
+				blockui.Invalidate()
+			}
 		})
 		card.Children(func() {
 			w.ai.SetRenderWidth(rightCardW)

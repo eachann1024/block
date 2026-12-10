@@ -197,7 +197,7 @@ func RenderCornerDocks() {
 		}
 		items := append([]CornerDockItem(nil), slot.items...)
 
-		ui.Overlay(func() {
+		PersistentOverlayContent("corner-dock-"+dockID, func() {
 			col := ui.Column().Key("corner-dock-" + dockID).Style(s.Position(s.Absolute))
 			top := anchor.Top
 			right := anchor.Right

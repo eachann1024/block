@@ -522,9 +522,12 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 				}
 			})
 			in.OnHover(func(h bool) {
+				if appUi.IsScrollingForHover(ui.Element{}) {
+					return
+				}
 				if s.inlineTitleHovered != h {
 					s.inlineTitleHovered = h
-					appUi.Invalidate()
+					in.Repaint()
 				}
 			})
 		} else {
@@ -538,7 +541,6 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 		}
 
 		focused := !readOnly && in.Focused()
-		hovered := !readOnly && s.inlineTitleHovered
 		s.inlineTitleFocusEntered = focused && !s.inlineTitleWasFocused
 		s.inlineTitleWasFocused = focused
 		if focused {
@@ -556,7 +558,7 @@ func (s *Session) renderInlineTitle(readOnly bool) {
 			case focused:
 				lineCol = pal.Accent.Alpha(0.45)
 				lineH = 1
-			case hovered:
+			case !readOnly && s.inlineTitleHovered:
 				lineCol = pal.Hairline
 				lineH = 1
 			default:

@@ -351,7 +351,7 @@ func (c *Controller) renderComposerAttachments(pal theme.Palette, atts []model.A
 		maxAttH = min(max(vpH*0.22, 96), 180)
 	}
 
-	bui.Scroll().Key("ai-composer-att-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MaxHeight(maxAttH)).Children(func() {
+	bui.Scroll(bui.PersistScroll("ai-composer-att-scroll")).Key("ai-composer-att-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MaxHeight(maxAttH)).Children(func() {
 		if len(images) > 0 {
 			ui.Row().Key("ai-composer-att-images").Style(s.Width(s.Fill), s.Gap(theme.Space8), s.Wrap(true), s.Padding(0, 0, theme.Space4, 0)).Children(func() {
 				for _, ia := range images {

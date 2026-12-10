@@ -191,29 +191,45 @@ func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugin
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	ui.Overlay(func() {
+	closeDevMenu := func() {
+		ctrl.storeDevMenuOpen = false
+		bui.Invalidate()
+	}
+	devGeom := bui.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	bui.PersistentOverlay("app-store-dev-menu", devGeom, closeDevMenu, func(slot *bui.OverlaySlot) {
 		scrim := ui.Box().Key("app-store-dev-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
-		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("app-store-dev-menu").Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+		scrim.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
+				slot.Close()
+			}
+		})
+		card := ui.Column().Key("app-store-dev-menu").Style(s.Position(s.Absolute), s.Dynamic(func() s.Attr {
+			g := slot.Geom()
+			return s.Of(s.Left(g.X), s.Top(g.Y), s.Width(g.Width), s.MaxHeight(g.MaxHeight))
+		})).Role(ui.RoleMenu)
+		bui.MenuSurface(card)
+		bui.ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+		card.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(slot *bui.OverlaySlot) {
+		card := ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(theme.MenuGap))
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(card, items, &ctrl.storeDevMenuCursor)
-		card.Children(func() {
-			scrollMaxH := max(maxH-theme.MenuPadding*2, theme.MenuItemHeight)
-			bui.Scroll(nil).Key("app-store-dev-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(scrollMaxH), s.Gap(theme.MenuGap)).Children(func() {
-				for i, it := range items {
-					bui.MenuRow(it, i == ctrl.storeDevMenuCursor)
-				}
-			})
-		})
-		scrim.OverlayShortcut(0, ui.KeyEscape, func() {
+		card.OverlayShortcut(0, ui.KeyEscape, func() {
 			ctrl.storeDevMenuOpen = false
 			if opener.Valid() {
 				opener.Focus()
 			}
 			bui.Invalidate()
 		})
-		card.OnPressOutside(func() {
-			ctrl.storeDevMenuOpen = false
-			bui.Invalidate()
+		card.Children(func() {
+			scrollMaxH := max(maxH-theme.MenuPadding*2, theme.MenuItemHeight)
+			bui.Scroll(slot.Scroll()).Key("app-store-dev-scroll").Style(s.Direction(s.Vertical), s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(scrollMaxH), s.Gap(theme.MenuGap)).Children(func() {
+				for i, it := range items {
+					bui.MenuRow(it, i == ctrl.storeDevMenuCursor)
+				}
+			})
 		})
 	})
 }

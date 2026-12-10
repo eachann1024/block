@@ -436,6 +436,24 @@ func PopoverSpringTransitionDir(dx, dy float32) s.Attr {
 			Shadow:       true,
 			Opacity:      true,
 			Pose:         true,
+		}),
+	)
+}
+
+// PopoverSpringTransitionFlipped is PopoverSpringTransition with Flip enabled
+// for MyGo anchored layers (e.g. PopoverMenu / ContextMenu).
+func PopoverSpringTransitionFlipped() s.Attr {
+	return s.Of(
+		s.Enter(s.X(0), s.Y(-5), s.Scale(0.96), s.Opacity(0.01)),
+		s.Exit(s.X(0), s.Y(-2.5), s.Scale(0.98), s.Opacity(0)),
+		ui.Animate(&ui.Transition{
+			Animation:    popoverOpenAnim,
+			ExitDuration: 120 * time.Millisecond,
+			ExitEase:     motionEase,
+			Colors:       true,
+			Shadow:       true,
+			Opacity:      true,
+			Pose:         true,
 			Flip:         true,
 		}),
 	)

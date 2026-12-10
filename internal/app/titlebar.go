@@ -64,7 +64,9 @@ type TabMenuState struct {
 	hoverTabPath      string
 
 	// tabCenterW is the tab cell width the pills were last sized from (-1: not laid out yet).
-	tabCenterW float32
+	tabCenterW       float32
+	measuredBarW     float32
+	measuredTabSlotW float32
 	// plugin*: last laid-out center cell width and plugin zone, so inline plugin
 	// buttons fill real free space instead of fixed window breakpoints.
 	pluginCenterW    float32
@@ -734,10 +736,22 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 
 	bar := ui.Row().Key("titlebar").Style(style.Position(style.Absolute), style.Left(leftLead), style.Top(theme.GlassShellPad), style.Right(rightLead), style.Height(theme.GlassCapsuleHeight), style.Gap(theme.GlassShellPad), style.Align(style.Center), style.ZIndex(5)).DragWindow()
 	// The paper column fixes this row's width independently of the capsules.
-	availW := bar.LayoutBounds().W
+	availW := float32(0)
+	if p.MenuState != nil && p.MenuState.measuredBarW > 0 {
+		availW = p.MenuState.measuredBarW
+	}
 	if availW <= 0 && vpW > 0 {
 		availW = max(vpW-leftW-rightLead-2*theme.GlassShellPad, 1)
 	}
+	bar.Draw(func(_ *ui.Painter, r ui.Rect) {
+		if p.MenuState != nil && r.W > 0 {
+			diff := r.W - p.MenuState.measuredBarW
+			if diff > 0.5 || diff < -0.5 {
+				p.MenuState.measuredBarW = r.W
+				blockui.Invalidate()
+			}
+		}
+	})
 	compact := isTightTitlebar(availW)
 
 	bar.Children(func() {
@@ -834,10 +848,21 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 		// A zero basis gives the tab slot the room left after the fixed rails.
 		// Its width stays independent of the pills it contains.
 		tabSlot := ui.Row().Key("titlebar-tabs-slot").Style(style.Basis(0), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(style.Fill), style.Align(style.Center)).DragWindow()
-		centerW := tabSlot.LayoutBounds().W
+		centerW := float32(0)
 		if p.MenuState != nil {
+			centerW = p.MenuState.measuredTabSlotW
 			p.MenuState.pluginCenterW = centerW
 		}
+		tabSlot.Draw(func(_ *ui.Painter, r ui.Rect) {
+			if p.MenuState != nil && r.W > 0 {
+				diff := r.W - p.MenuState.measuredTabSlotW
+				if diff > 0.5 || diff < -0.5 {
+					p.MenuState.measuredTabSlotW = r.W
+					p.MenuState.pluginCenterW = r.W
+					blockui.Invalidate()
+				}
+			}
+		})
 		ghostActive := handleTitlebarTabDrop(p, tabSlot)
 		tabSlot.Children(func() {
 			centerCap := blockui.GlassToolbarCapsuleSurface(
@@ -1291,27 +1316,26 @@ func placeBelowTitlebarAnchor(anchor ui.Rect, inGlassCapsule bool) blockui.Place
 }
 
 func renderTitlebarMenus(p TitlebarProps, availW float32) {
+	if p.InSettings && p.RenderSettingsOverlays != nil {
+		p.RenderSettingsOverlays()
+	}
+	if p.MenuState == nil || !p.MenuState.anyOpen() {
+		return
+	}
+	if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {
+		p.MenuState.Close()
+		return
+	}
 	c := ui.Current()
 	vpW, vpH := blockui.WindowSize(c)
 
-	ui.Overlay(func() {
-		if p.InSettings && p.RenderSettingsOverlays != nil {
-			p.RenderSettingsOverlays()
-		}
-		if p.MenuState == nil || !p.MenuState.anyOpen() {
-			return
-		}
-		if p.InSettings && (p.MenuState.PluginCtxOpen || p.MenuState.PageMenuOpen || p.MenuState.TabMenuOpen || p.MenuState.ExtPathMenuOpen || p.MenuState.TabListOpen) {
-			p.MenuState.Close()
-			return
-		}
-		scrim := ui.Box().Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+	renderOpen := func() {
 		if p.MenuState.BrandMenuOpen {
-			renderBrandMenu(p, scrim)
+			renderBrandMenu(p)
 			return
 		}
 		if p.MenuState.PluginCtxOpen {
-			renderPluginContextMenu(p, scrim, availW)
+			renderPluginContextMenu(p, availW)
 			return
 		}
 		if p.MenuState.PageMenuOpen {
@@ -1374,66 +1398,84 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("page-more-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-			navigateTitlebarMenu(card, navItems, p.MenuState)
-			if len(tray) > 0 && p.OnTogglePinPlugin != nil {
-				card.OverlayShortcut(0, ui.KeyP, func() {
-					if c.ShortcutRepeated() {
-						return
-					}
-					targetSlot := ""
-					if idx := p.MenuState.MenuCursor - trayStartIdx; idx >= 0 && idx < len(tray) {
-						targetSlot = pluginButtonSlotID(tray[idx])
-					} else if p.MenuState.HoverPluginSlotID != "" {
-						for _, b := range tray {
-							if pluginButtonSlotID(b) == p.MenuState.HoverPluginSlotID {
-								targetSlot = p.MenuState.HoverPluginSlotID
-								break
-							}
-						}
-					}
-					if targetSlot != "" {
-						p.OnTogglePinPlugin(targetSlot)
-						blockui.Invalidate()
-					}
-				})
-			}
 			innerMaxH := blockui.MenuInnerMaxHeight(maxH)
 			topScrollMaxH := innerMaxH
 			if traySectionH > 0 {
 				topScrollMaxH = max(innerMaxH-traySectionH, theme.MenuItemHeight*2)
 			}
-			card.Children(func() {
-				if hasAbove {
-					blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(topScrollMaxH)).Children(func() {
-						ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
-							if len(stats) > 0 {
-								for _, st := range stats {
-									renderPageStat(st)
-								}
-								blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
-							}
-							for i, it := range items {
-								row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
-								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-									blockui.RevealActiveItem(row)
-								}
-							}
-						})
-					})
-				}
-				if len(tray) > 0 {
-					renderPageMoreExtensionsSection(p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
-				}
-			})
-			scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-				p.MenuState.CloseAndRestoreFocus()
-				blockui.Invalidate()
-			})
-			card.OnPressOutside(func() {
+			closePage := func() {
 				p.MenuState.Close()
 				blockui.Invalidate()
+			}
+			geom := blockui.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+			blockui.PersistentOverlay("page-more-menu", geom, closePage, func(slot *blockui.OverlaySlot) {
+				backdrop := ui.Box().Key("page-more-menu-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+				backdrop.OnPointer(func(ev ui.PointerEvent) {
+					if ev.Kind == ui.PointerPress {
+						slot.Close()
+					}
+				})
+				card := ui.Column().Key("page-more-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+					g := slot.Geom()
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+				})).Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)
+				blockui.MenuSurface(card)
+				blockui.ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+				card.Children(func() {
+					slot.RenderBody()
+				})
+			}, func(slot *blockui.OverlaySlot) {
+				inner := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.MenuGap))
+				inner.OverlayShortcut(0, ui.KeyEscape, func() {
+					p.MenuState.CloseAndRestoreFocus()
+					blockui.Invalidate()
+				})
+				navigateTitlebarMenu(inner, navItems, p.MenuState)
+				if len(tray) > 0 && p.OnTogglePinPlugin != nil {
+					inner.OverlayShortcut(0, ui.KeyP, func() {
+						if c.ShortcutRepeated() {
+							return
+						}
+						targetSlot := ""
+						if idx := p.MenuState.MenuCursor - trayStartIdx; idx >= 0 && idx < len(tray) {
+							targetSlot = pluginButtonSlotID(tray[idx])
+						} else if p.MenuState.HoverPluginSlotID != "" {
+							for _, b := range tray {
+								if pluginButtonSlotID(b) == p.MenuState.HoverPluginSlotID {
+									targetSlot = p.MenuState.HoverPluginSlotID
+									break
+								}
+							}
+						}
+						if targetSlot != "" {
+							p.OnTogglePinPlugin(targetSlot)
+							blockui.Invalidate()
+						}
+					})
+				}
+				inner.Children(func() {
+					if hasAbove {
+						blockui.Scroll(slot.Scroll()).Style(style.Width(style.Fill), style.MaxHeight(topScrollMaxH)).Children(func() {
+							ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
+								if len(stats) > 0 {
+									for _, st := range stats {
+										renderPageStat(st)
+									}
+									blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
+								}
+								for i, it := range items {
+									row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
+									if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+										blockui.RevealActiveItem(row)
+									}
+								}
+							})
+						})
+					}
+					if len(tray) > 0 {
+						renderPageMoreExtensionsSection(p, tray, pinnedSet, navItems, trayStartIdx, hasAbove, availW)
+					}
+				})
 			})
 			return
 		}
@@ -1451,41 +1493,60 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 			popH := min(estH, maxH)
 			pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-			card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("tab-context-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
-				Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-			navigateTitlebarMenu(card, items, p.MenuState)
-			card.Children(func() {
-				blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
-					ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
-						for i, it := range items {
-							row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
-							if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-								blockui.RevealActiveItem(row)
-							}
-						}
-					})
-				})
-			})
-			scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-				p.MenuState.CloseAndRestoreFocus()
-				blockui.Invalidate()
-			})
-			card.OnPressOutside(func() {
+			closeTab := func() {
 				p.MenuState.Close()
 				blockui.Invalidate()
+			}
+			geom := blockui.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+			blockui.PersistentOverlay("tab-context-menu", geom, closeTab, func(slot *blockui.OverlaySlot) {
+				backdrop := ui.Box().Key("tab-context-menu-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+				backdrop.OnPointer(func(ev ui.PointerEvent) {
+					if ev.Kind == ui.PointerPress {
+						slot.Close()
+					}
+				})
+				card := ui.Column().Key("tab-context-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+					g := slot.Geom()
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+				})).Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)
+				blockui.MenuSurface(card)
+				blockui.ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+				card.Children(func() {
+					slot.RenderBody()
+				})
+			}, func(slot *blockui.OverlaySlot) {
+				inner := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.MenuGap))
+				inner.OverlayShortcut(0, ui.KeyEscape, func() {
+					p.MenuState.CloseAndRestoreFocus()
+					blockui.Invalidate()
+				})
+				navigateTitlebarMenu(inner, items, p.MenuState)
+				inner.Children(func() {
+					blockui.Scroll(slot.Scroll()).Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
+						ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
+							for i, it := range items {
+								row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
+								if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+									blockui.RevealActiveItem(row)
+								}
+							}
+						})
+					})
+				})
 			})
 			return
 		}
 
 		if p.MenuState.ExtPathMenuOpen {
-			renderExtPathMenu(p, scrim, vpW, vpH)
+			renderExtPathMenu(p, vpW, vpH)
 			return
 		}
 		if p.MenuState.TabListOpen {
-			renderTabListMenu(p, scrim, vpW, vpH)
+			renderTabListMenu(p, vpW, vpH)
 			return
 		}
-	})
+	}
+	renderOpen()
 	if p.MenuState != nil && p.MenuState.anyOpen() {
 		blockui.ReserveMenuNavKeys()
 		ui.Shortcut(0, ui.KeyTab, func() {})
@@ -1496,7 +1557,7 @@ func renderTitlebarMenus(p TitlebarProps, availW float32) {
 	}
 }
 
-func renderExtPathMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
+func renderExtPathMenu(p TitlebarProps, vpW, vpH float32) {
 	absPath := p.MenuState.ExtPathMenuPath
 	if absPath == "" || absPath != p.ActiveTab || !isExternalFile(absPath, p.NotebookPath) {
 		p.MenuState.Close()
@@ -1544,30 +1605,40 @@ func renderExtPathMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
 	popH := min(estH, maxH)
 	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("ext-path-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(card, items, p.MenuState)
-	card.Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
-			ui.Box().Style(style.Width(style.Fill), style.Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10)).Children(func() {
-				ui.Text(displayPath).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
-			})
-			blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
-			for i, it := range items {
-				row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
-				if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
-					blockui.RevealActiveItem(row)
-				}
-			}
+	blockui.PersistentMenuOverlay(blockui.PersistentMenuSpec{
+		ID:            "ext-path-menu",
+		Placement:     pl,
+		Width:         menuW,
+		MaxHeight:     maxH,
+		Role:          ui.RoleMenu,
+		Focusable:     true,
+		AutoFocus:     true,
+		BackdropPress: true,
+		DisableEsc:    true,
+		OnClose: func() {
+			p.MenuState.Close()
+			blockui.Invalidate()
+		},
+	}, func(card ui.Element) {
+		card.OverlayShortcut(0, ui.KeyEscape, func() {
+			p.MenuState.CloseAndRestoreFocus()
+			blockui.Invalidate()
 		})
-	})
-	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-		p.MenuState.CloseAndRestoreFocus()
-		blockui.Invalidate()
-	})
-	card.OnPressOutside(func() {
-		p.MenuState.Close()
-		blockui.Invalidate()
+		navigateTitlebarMenu(card, items, p.MenuState)
+		card.Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
+				ui.Box().Style(style.Width(style.Fill), style.Padding(theme.Space6, theme.Space10, theme.Space6, theme.Space10)).Children(func() {
+					ui.Text(displayPath).Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.TextColor(pal.TextSecondary))
+				})
+				blockui.MenuRow(blockui.MenuItemSpec{Separator: true}, false)
+				for i, it := range items {
+					row := blockui.MenuRow(it, i == p.MenuState.MenuCursor)
+					if i == p.MenuState.MenuCursor && p.MenuState.MenuRevealCursor {
+						blockui.RevealActiveItem(row)
+					}
+				}
+			})
+		})
 	})
 }
 

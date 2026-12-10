@@ -483,18 +483,36 @@ func renderTabStrip(p TitlebarProps, centerW, availW float32, viewportResized bo
 		strip.TrackScroll(scroll)
 		// A plain mouse wheel only reports DY: let it scroll the strip sideways.
 		strip.OnScroll(func(ev ui.ScrollEvent) bool {
+			blockui.NotifyScrollActivity()
 			maxX := scroll.MaxX()
 			if ev.DX != 0 || ev.DY == 0 || maxX <= 0.5 {
 				return false
 			}
 			nextX := min(max(scroll.X()+ev.DY, 0), maxX)
 			scroll.ScrollTo(nextX, scroll.Y())
-			blockui.Invalidate()
 			return true
 		})
-		if mask, ok := theme.ScrollEdgeMaskX(scroll.X() > 0.5, scroll.MaxX() > 0.5 && scroll.X() < scroll.MaxX()-0.5, strip.Bounds().W, tabEdgeFadeW); ok {
-			strip.Mask(ui.Mask{Image: mask})
+		type tabEdgeState struct {
+			left, right bool
+			wBucket     int
 		}
+		ui.Watch(func() tabEdgeState {
+			x, maxX := scroll.X(), scroll.MaxX()
+			return tabEdgeState{
+				left:    x > 0.5,
+				right:   maxX > 0.5 && x < maxX-0.5,
+				wBucket: int(strip.Bounds().W + 0.5),
+			}
+		}, func(st, _ tabEdgeState) {
+			if !strip.Valid() {
+				return
+			}
+			if mask, ok := theme.ScrollEdgeMaskX(st.left, st.right, float32(st.wBucket), tabEdgeFadeW); ok {
+				strip.Mask(ui.Mask{Image: mask})
+			} else {
+				strip.Mask()
+			}
+		})
 		if p.MenuState.MiddleClosePath != "" {
 			middleClosePath = p.MenuState.MiddleClosePath
 			p.MenuState.MiddleClosePath = ""
@@ -1115,7 +1133,7 @@ func buildTabListItems(p TitlebarProps) []blockui.MenuItemSpec {
 	return items
 }
 
-func renderTabListMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
+func renderTabListMenu(p TitlebarProps, vpW, vpH float32) {
 	m := p.MenuState
 	if len(p.Tabs) < 2 {
 		m.Close()
@@ -1132,30 +1150,48 @@ func renderTabListMenu(p TitlebarProps, scrim ui.Element, vpW, vpH float32) {
 	popH := min(estimateMenuHeight(items), maxH)
 	pl := blockui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	card := blockui.ApplyPlacementMotion(blockui.MenuSurface(ui.Column().Key("tab-list-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).
-		Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)), pl)
-	navigateTitlebarMenu(card, items, m)
 	reveal := m.MenuRevealCursor || m.tabListReveal
 	m.tabListReveal = false
-	card.Children(func() {
-		blockui.Scroll().Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
-			ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
-				for i, it := range items {
-					row := blockui.MenuRow(it, i == m.MenuCursor)
-					if reveal && i == m.MenuCursor {
-						blockui.RevealActiveItem(row)
-					}
-				}
-			})
-		})
-	})
-	scrim.OverlayShortcut(0, ui.KeyEscape, func() {
-		m.CloseAndRestoreFocus()
-		blockui.Invalidate()
-	})
-	card.OnPressOutside(func() {
+	closeTabList := func() {
 		m.Close()
 		blockui.Invalidate()
+	}
+	geom := blockui.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	blockui.PersistentOverlay("tab-list-menu", geom, closeTabList, func(slot *blockui.OverlaySlot) {
+		backdrop := ui.Box().Key("tab-list-menu-backdrop").Style(style.Position(style.Absolute), style.Left(0), style.Top(0), style.Right(0), style.Bottom(0))
+		backdrop.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
+				slot.Close()
+			}
+		})
+		card := ui.Column().Key("tab-list-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})).Focusable().FocusRing(false).AutoFocus().Role(ui.RoleMenu)
+		blockui.MenuSurface(card)
+		blockui.ApplyPlacementMotion(card, slot.GeomPeek().Placement)
+		card.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(slot *blockui.OverlaySlot) {
+		inner := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(theme.MenuGap))
+		inner.OverlayShortcut(0, ui.KeyEscape, func() {
+			m.CloseAndRestoreFocus()
+			blockui.Invalidate()
+		})
+		navigateTitlebarMenu(inner, items, m)
+		inner.Children(func() {
+			blockui.Scroll(slot.Scroll()).Style(style.Width(style.Fill), style.MaxHeight(blockui.MenuInnerMaxHeight(maxH))).Children(func() {
+				ui.Column().Style(style.Width(style.Fill), style.Gap(theme.MenuGap)).Children(func() {
+					for i, it := range items {
+						row := blockui.MenuRow(it, i == m.MenuCursor)
+						if reveal && i == m.MenuCursor {
+							blockui.RevealActiveItem(row)
+						}
+					}
+				})
+			})
+		})
 	})
 }
 

@@ -174,26 +174,33 @@ func renderStoreFilterMenu(ctrl *Controller, opener ui.Element) {
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
 
-	ui.Overlay(func() {
-		scrim := ui.Box().Key("app-store-filter-scrim").Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
-		card := bui.ApplyPlacementMotion(bui.MenuSurface(ui.Column().Key("app-store-filter-menu").Style(s.Position(s.Absolute), s.Left(pl.X), s.Top(pl.Y), s.Width(menuW), s.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	bui.PersistentMenuOverlay(bui.PersistentMenuSpec{
+		ID:            "app-store-filter-menu",
+		Placement:     pl,
+		Width:         menuW,
+		MaxHeight:     maxH,
+		Role:          ui.RoleMenu,
+		BackdropKey:   "app-store-filter-scrim",
+		BackdropPress: true,
+		DisableEsc:    true,
+		OnClose: func() {
+			ctrl.storeFilterOpen = false
+			bui.Invalidate()
+		},
+	}, func(card ui.Element) {
 		focusStoreMenu(ctrl, card)
 		bui.NavigateMenu(card, items, &ctrl.storeFilterCursor)
-		card.Children(func() {
-			for i, it := range items {
-				bui.MenuRow(it, i == ctrl.storeFilterCursor)
-			}
-		})
-		scrim.OverlayShortcut(0, ui.KeyEscape, func() {
+		card.OverlayShortcut(0, ui.KeyEscape, func() {
 			ctrl.storeFilterOpen = false
 			if opener.Valid() {
 				opener.Focus()
 			}
 			bui.Invalidate()
 		})
-		card.OnPressOutside(func() {
-			ctrl.storeFilterOpen = false
-			bui.Invalidate()
+		card.Children(func() {
+			for i, it := range items {
+				bui.MenuRow(it, i == ctrl.storeFilterCursor)
+			}
 		})
 	})
 }

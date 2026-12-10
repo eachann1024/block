@@ -2217,21 +2217,31 @@ func (s *Session) renderHoveredPathTooltip() {
 		y = max(margin, winH-estH-margin)
 	}
 
-	ui.Overlay(func() {
+	tipGeom := appUi.OverlayGeom{X: x, Y: y, Width: estW, MaxWidth: maxW}
+	appUi.PersistentOverlay("inline-path-tooltip", tipGeom, nil, func(slot *appUi.OverlaySlot) {
 		pill := appUi.FloatingSurface(
 			ui.Row().Key("inline-path-tooltip").Style(
-				style.Position(style.Absolute), style.Left(x), style.Top(y), style.MaxWidth(maxW),
+				style.Position(style.Absolute),
+				style.Dynamic(func() style.Attr {
+					g := slot.Geom()
+					if glassShell {
+						return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxWidth(g.MaxWidth))
+					}
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.MaxWidth(g.MaxWidth))
+				}),
 				style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center),
 				appUi.TooltipFadeTransition(),
 			).IgnoreInput(true),
 			appUi.FloatingTooltip,
 		).Style(style.Radius(theme.RadiusPill))
-		if glassShell {
-			pill.Style(style.Width(estW))
-		} else {
+		if !glassShell {
 			s.recordOverlayPanel("inline-path-tooltip", pill)
 		}
 		pill.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		ui.Row().Style(style.Gap(gap), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 			ui.Text(trigger).Key("path-tip-trigger").
 				Style(style.FontSize(fontSmall), style.FixedLineHeight(lineSmall), style.FontWeight(style.Weight(
 					theme.WeightControl)), style.TextColor(pal.TooltipAccent), style.SingleLine(true), style.NoShrink(true))

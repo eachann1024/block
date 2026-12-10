@@ -222,6 +222,22 @@ func (c *Controller) renderAICodeBlock(b *markdown.CodeBlockView, chrome *stream
 }
 
 func drawScrollEdgeMasks(wrap ui.Element, scrollState *ui.ScrollState, pal theme.Palette) {
+	if scrollState != nil && wrap.Valid() {
+		type edgeBucket struct {
+			top, bot int
+		}
+		ui.Watch(func() edgeBucket {
+			y := scrollState.Y()
+			maxY := scrollState.MaxY()
+			top := int(min(max(y, 0), 30))
+			bot := int(min(max(maxY-y, 0), 30))
+			return edgeBucket{top: top, bot: bot}
+		}, func(_, _ edgeBucket) {
+			if wrap.Valid() {
+				wrap.Repaint()
+			}
+		})
+	}
 	wrap.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 || scrollState == nil {
 			return

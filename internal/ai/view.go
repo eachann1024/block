@@ -6,7 +6,6 @@ import (
 	"math"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -115,8 +114,12 @@ func (c *Controller) RenderPanel() {
 		}
 
 		c.renderMessageStream(pal, fullscreen, chrome)
-		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) && ensureScrollState(&c.messagesScroll).Y() > theme.Space2 {
-			bui.GlassTopScrollEdge("ai-header-scroll-edge", pal.Glass(false).SlabBG)
+		if glassShell && !theme.GlassUsesOpaqueSurface(cUI.Preferences()) {
+			msgScroll := ensureScrollState(&c.messagesScroll)
+			slabBG := pal.Glass(false).SlabBG
+			ui.Show(func() bool { return msgScroll.Y() > theme.Space2 }, func() {
+				bui.GlassTopScrollEdge("ai-header-scroll-edge", slabBG)
+			})
 		}
 		if floatingComposer {
 			dock := ui.Column().Key("ai-composer-dock").Style(style.Position(style.Absolute), style.Bottom(0), style.Left(0), style.Right(0), style.ZIndex(5)).PassThrough(true)
@@ -562,37 +565,44 @@ func (c *Controller) renderHistoryPopover(pal theme.Palette, anchor ui.Element, 
 		c.requestRedraw()
 	}
 
-	ui.Overlay(func() {
+	drawerGeom := bui.OverlayGeom{X: x, Y: y, Width: menuW, Height: maxH, MaxHeight: maxH, FixedHeight: true}
+	innerH := bui.MenuInnerMaxHeight(maxH)
+	if glassShell {
+		innerH -= 2 * (menuPad - theme.MenuPadding)
+	}
+	var anchorPressed bool
+	anchor.OnPressInside(func() { anchorPressed = true })
+	bui.PersistentOverlay("ai-history-drawer", drawerGeom, closeHistory, func(slot *bui.OverlaySlot) {
 		scrim := ui.Box().Key("ai-history-scrim").Style(
 			style.Position(style.Absolute), style.Left(scrimBox.X), style.Top(scrimBox.Y),
 			style.Width(scrimBox.W), style.Height(scrimBox.H), style.Background(pal.Scrim()),
 			style.Enter(style.Opacity(0.01)),
 			ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: time.Duration(theme.MotionMs) * time.Millisecond, Ease: ui.EaseOut}, Opacity: true}),
 		)
-		scrim.OnClick(closeHistory)
+		scrim.OnClick(slot.Close)
 
 		panel := ui.Column().Key("ai-history-popover").Style(
-			style.Position(style.Absolute), style.Left(x), style.Top(y),
-			style.Width(menuW), style.MaxHeight(maxH), style.Height(maxH),
+			style.Position(style.Absolute),
+			style.Dynamic(func() style.Attr {
+				g := slot.Geom()
+				return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight), style.Height(g.Height))
+			}),
 			style.Origin(1, 0.5),
 			bui.PopoverSpringTransitionDir(6, 0),
 		)
 		panel = bui.FloatingSurface(panel, bui.FloatingDrawer)
-
-		innerH := bui.MenuInnerMaxHeight(maxH)
-		if glassShell {
-			innerH -= 2 * (menuPad - theme.MenuPadding)
-		}
-		renderHistoryBody(panel, innerH)
-
-		panel.OverlayShortcut(0, ui.KeyEscape, closeHistory)
-		var anchorPressed bool
-		anchor.OnPressInside(func() { anchorPressed = true })
+		panel.OverlayShortcut(0, ui.KeyEscape, slot.Close)
 		panel.OnPressOutside(func() {
 			if !anchorPressed {
-				closeHistory()
+				slot.Close()
 			}
 		})
+		panel.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *bui.OverlaySlot) {
+		inner := ui.Column().Style(style.Width(style.Fill), style.Grow(1), style.MinWidth(0), style.MinHeight(0))
+		renderHistoryBody(inner, innerH)
 	})
 }
 
@@ -1364,26 +1374,26 @@ func (c *Controller) renderDeckPopover(pal theme.Palette, anchor ui.Element, ful
 }
 
 func renderDeckModelSkeleton(pal theme.Palette, rowH, rowPX, listGap float32, rows int) {
-	cUI := ui.Current()
 	const skeletonPeriod = 1600 * time.Millisecond
-	alpha := float32(0.75)
-	if !cUI.Preferences().ReduceMotion {
-		phase := float64(time.Now().UnixNano()%int64(skeletonPeriod)) / float64(skeletonPeriod)
-		alpha = float32(0.45 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
-		bui.ScheduleInvalidate(16 * time.Millisecond)
-	}
-	widths := []float32{56, 38, 48, 34, 52, 40, 30}
+	widths := []float32{0.56, 0.38, 0.48, 0.34, 0.52, 0.40, 0.30}
 	count := min(max(rows, 1), len(widths))
-	skel := ui.Column().Key("ai-deck-skeleton").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(listGap), style.Opacity(alpha)).Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
-	skel.Children(func() {
+	totalH := float32(count)*rowH + float32(max(count-1, 0))*listGap
+	skel := ui.Box().Key("ai-deck-skeleton").
+		Style(style.Width(style.Fill), style.MinWidth(0), style.Height(totalH)).
+		Role(ui.RoleStatus).Label(theme.Tr("正在获取模型…", "Loading models…"))
+	skel.Draw(func(p *ui.Painter, r ui.Rect) {
+		alpha := float32(0.75)
+		if !p.Preferences().ReduceMotion {
+			phase := float64(p.Now().UnixNano()%int64(skeletonPeriod)) / float64(skeletonPeriod)
+			alpha = float32(0.45 + 0.45*(0.5+0.5*math.Cos(2*math.Pi*phase)))
+			p.AnimationFrameRate(60)
+		}
+		col := pal.Selected.Alpha(alpha)
+		innerW := max(r.W-2*rowPX, 0)
+		lineH := float32(theme.StoreSkeletonLineH)
 		for i := range count {
-			ui.Row().Key("ai-deck-skeleton-"+strconv.Itoa(i)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(rowH), style.Padding(0, rowPX, 0, rowPX), style.Gap(theme.Space8), style.Align(style.Center)).Children(func() {
-				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					// TODO(mygo 1.0): .WidthPercent(widths[i]) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					// TODO(mygo 1.0): .Background(pal.Selected) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ui.Box().Style(style.Width(style.Percent(widths[i])), style.Height(theme.StoreSkeletonLineH), style.Radius(theme.RadiusXS), style.Background(pal.Selected))
-				})
-			})
+			ry := r.Y + float32(i)*(rowH+listGap) + (rowH-lineH)*0.5
+			p.Fill(ui.Rect{X: r.X + rowPX, Y: ry, W: innerW * widths[i], H: lineH}, col, theme.RadiusXS)
 		}
 	})
 }
@@ -3703,17 +3713,18 @@ func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, 
 		}
 	}
 	opacity := float32(1)
+	var fadeStart time.Time
+	var fadeDur time.Duration
 	if !streaming && glintProg > 0 {
 		opacity = max(1-glintProg, 0)
-		if !cUI.Preferences().ReduceMotion {
-			bui.ScheduleInvalidate(16 * time.Millisecond)
-		} else if glintProg < 1 {
+		if glintProg < 1 {
 			remMs := max(int64(float32(1300)*(1-glintProg))+20, 20)
-			bui.ScheduleInvalidate(time.Duration(remMs) * time.Millisecond)
+			fadeStart = cUI.Now()
+			fadeDur = time.Duration(remMs) * time.Millisecond
+			bui.ScheduleInvalidate(fadeDur)
 		}
 	}
 	ais := pal.AISurface()
-	// TODO(mygo 1.0): .Background(ais.WellBG) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	card := ui.Row().Key("ai-skin-indicator").Style(style.Width(style.Fill), style.Height(36), style.Padding(0, theme.Space12, 0, theme.Space12), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(theme.RadiusMD), style.Background(ais.WellBG))
 	card.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 4 || r.H <= 4 || p.Preferences().ReduceMotion {
@@ -3731,7 +3742,15 @@ func renderSkinAIIndicator(pal theme.Palette, spec *theme.ThemeSkinAIIndicator, 
 			}
 			p.AnimationFrameRate(60)
 		} else if glintProg > 0 {
-			p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent.Alpha(0.75*opacity), 1.5, theme.RadiusMD)
+			curOpacity := opacity
+			if fadeDur > 0 && !fadeStart.IsZero() {
+				frac := float32(p.Now().Sub(fadeStart)) / float32(fadeDur)
+				curOpacity = max(opacity*(1-min(max(frac, 0), 1)), 0)
+				if frac < 1 {
+					p.AnimationFrameRate(60)
+				}
+			}
+			p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, accent.Alpha(0.75*curOpacity), 1.5, theme.RadiusMD)
 		}
 	})
 	card.Children(func() {

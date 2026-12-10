@@ -103,7 +103,7 @@ func RenderWindowControls() {
 	}
 	maximized := h.IsMaximized != nil && h.IsMaximized()
 
-	ui.Overlay(func() {
+	PersistentOverlayContent("window-controls", func() {
 		row := ui.Row().Key("window-controls").Style(s.Position(s.Absolute), s.Top(top), s.Right(right), s.Height(height), s.Padding(0, padX, 0, padX), s.Gap(gap), s.Align(s.Center), s.ZIndex(100))
 		if capsule {
 			row = GlassToolbarCapsuleSurface(row)

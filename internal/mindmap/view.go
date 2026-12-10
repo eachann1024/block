@@ -3723,7 +3723,7 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 		overlayBG = st.glassSurfaceBG(pal)
 	}
 	animatingOverlay := (st.fsAnimActive || !st.Fullscreen) && st.hasValidFullscreenTransitionCoords()
-	ui.Overlay(func() {
+	bui.PersistentOverlayContent("mm-fullscreen-"+id, func() {
 		var overlay ui.Element
 		if animatingOverlay {
 			p := clampFloat32(st.fsVisualProgress, 0, 1)
@@ -4278,21 +4278,42 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 }
 
 func maskHorizontalScrollEdge(strip ui.Element, scroll *ui.ScrollState, ink style.Color) {
-	if scroll == nil || scroll.MaxX() <= 1 {
+	if scroll == nil || !strip.Valid() {
 		return
 	}
-	edge := min(theme.Space16/max(strip.LayoutBounds().W, 1), 0.25)
-	left, right := ink, ink
-	if scroll.X() > 1 {
-		left = style.Transparent
+	type hEdge struct {
+		over, left, right bool
+		wBucket           int
 	}
-	if scroll.X() < scroll.MaxX()-1 {
-		right = style.Transparent
-	}
-	strip.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
-		{Color: left, At: 0}, {Color: ink, At: edge},
-		{Color: ink, At: 1 - edge}, {Color: right, At: 1},
-	}}})
+	ui.Watch(func() hEdge {
+		x, maxX := scroll.X(), scroll.MaxX()
+		return hEdge{
+			over:    maxX > 1,
+			left:    x > 1,
+			right:   x < maxX-1,
+			wBucket: int(strip.Bounds().W + 0.5),
+		}
+	}, func(st, _ hEdge) {
+		if !strip.Valid() {
+			return
+		}
+		if !st.over || (!st.left && !st.right) {
+			strip.Mask()
+			return
+		}
+		edge := min(theme.Space16/max(float32(st.wBucket), 1), 0.25)
+		left, right := ink, ink
+		if st.left {
+			left = style.Transparent
+		}
+		if st.right {
+			right = style.Transparent
+		}
+		strip.Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+			{Color: left, At: 0}, {Color: ink, At: edge},
+			{Color: ink, At: 1 - edge}, {Color: right, At: 1},
+		}}})
+	})
 }
 
 func (st *BlockState) renderHeaderHistoryBtn(key string, isRedo, enabled bool, size, radius float32, label, shortcut string, onClick func()) {
@@ -6704,13 +6725,13 @@ func (st *BlockState) renderSourceView(id string, fullscreen bool, cb Callbacks)
 			bui.GlassCapsuleSurface(bar).Style(style.Width(style.AutoMargin), style.AlignSelf(style.Stretch),
 				style.Margin(theme.Space4, theme.GlassShellPad, theme.GlassShellPad, theme.GlassShellPad))
 			if !c.Preferences().ReduceTransparency {
-				if srcScroll.Y() > theme.Space2 {
+				ui.Show(func() bool { return srcScroll.Y() > theme.Space2 }, func() {
 					bui.GlassTopScrollEdge("mm-source-top-edge-"+id, pal.CodeBG).Style(style.Height(theme.Space16), style.ZIndex(0))
-				}
-				if srcScroll.MaxY()-srcScroll.Y() > theme.Space2 {
+				})
+				ui.Show(func() bool { return srcScroll.MaxY()-srcScroll.Y() > theme.Space2 }, func() {
 					bui.GlassBottomScrollEdge("mm-source-bottom-edge-"+id, pal.CodeBG, theme.Space16).
 						Style(style.Bottom(theme.GlassCapsuleHeight + theme.Space4 + theme.GlassShellPad))
-				}
+				})
 			}
 		} else {
 			bar.Style(style.Background(pal.HintBand)).DrawOver(func(p *ui.Painter, r ui.Rect) {

@@ -512,7 +512,7 @@ func renderStoreDevErrorDialog(ctrl *Controller) {
 			}
 
 			ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.Padding(theme.Space12), mygostyle.Radius(theme.RadiusMD), mygostyle.Background(pal.DangerSurface), mygostyle.BorderWidth(1), mygostyle.BorderColor(pal.Danger)).Children(func() {
-				bui.Scroll(nil).Key("app-store-dev-err-scroll").
+				bui.Scroll(bui.PersistScroll("app-store-dev-err-scroll")).Key("app-store-dev-err-scroll").
 					Style(mygostyle.Direction(mygostyle.Vertical), mygostyle.Width(mygostyle.Fill), mygostyle.MinWidth(0), mygostyle.MaxHeight(theme.StoreHeroHeight)).Children(func() {
 					ui.Text(detail).Style(mygostyle.FontSize(theme.FontSmall), mygostyle.FixedLineHeight(theme.LineSmall), mygostyle.TextColor(pal.Danger), mygostyle.MinWidth(0))
 				})

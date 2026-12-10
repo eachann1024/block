@@ -22,7 +22,7 @@ func ContextMenu(el ui.Element, build func(*ui.Menu)) {
 				s.Padding(MenuPx(theme.MenuPadding)),
 				s.Gap(MenuPx(theme.MenuGap)),
 				s.Cursor(s.CursorDefault),
-				PopupTransition(),
+				PopoverSpringTransitionFlipped(),
 			}
 			if glassMode {
 				g := pal.Glass(false)

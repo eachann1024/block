@@ -94,7 +94,7 @@ func renderPluginStatusStrip(sup *plugins.Supervisor, getSelection, getFile func
 		}
 		if glassShell {
 			blockui.GlassCapsuleSurface(row).Style(s.Padding(0, theme.Space4)).Children(func() {
-				blockui.ScrollHorizontal().Key("plugin-status-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+				blockui.ScrollHorizontal(blockui.PersistScroll("plugin-status-scroll")).Key("plugin-status-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
 					ui.Row().Style(s.Height(s.Fill), s.MinWidth(s.Percent(100)), s.Gap(theme.Space4), s.Align(s.Center), s.Justify(s.End)).Children(renderItems)
 				})
 			})

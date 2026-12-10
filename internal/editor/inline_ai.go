@@ -1784,20 +1784,33 @@ func (s *Session) renderInlineAIPanel() {
 	estH = min(estH, maxH)
 	pl := appUi.ResolvePlacement(spec, panelW, estH, winW, winH)
 
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(panelW) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .MaxHeight(maxH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MaxHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	aiGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: panelW, MaxHeight: maxH, Placement: pl}
+	onPressOutAI := func() {
+		if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" && !ai.HasPrevDraft {
+			s.aiClose()
+			appUi.Invalidate()
+		} else if ai.Status == aiStatusReview {
+			ai.FocusPending = true
+			appUi.Invalidate()
+		}
+	}
+	appUi.PersistentOverlay("inline-ai", aiGeom, onPressOutAI, func(slot *appUi.OverlaySlot) {
 		shell := appUi.ApplyPlacementMotion(
 			appUi.MenuShellSurface(
-				ui.Column().Key("inline-ai").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(panelW), style.MaxHeight(maxH), style.Gap(0)),
+				ui.Column().Key("inline-ai").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+					g := slot.Geom()
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+				}), style.Gap(0)),
 			),
-			pl,
+			slot.GeomPeek().Placement,
 		)
 		s.recordOverlayPanel(sizeKey, shell)
-
+		shell.OnPressOutside(slot.Close)
 		shell.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(0)).Children(func() {
 			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if ai.Error != "" {
 				// TODO(mygo 1.0): .TextColor(pal.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -1992,7 +2005,7 @@ func (s *Session) renderInlineAIPanel() {
 							})
 						}
 						if glassShell {
-							appUi.Scroll().Key("ai-chip-scroll").Style(style.Width(style.Fill), style.MaxHeight(chipAreaH)).Children(renderGrid)
+							appUi.Scroll(appUi.PersistScroll("ai-chip-scroll")).Key("ai-chip-scroll").Style(style.Width(style.Fill), style.MaxHeight(chipAreaH)).Children(renderGrid)
 						} else {
 							renderGrid()
 						}
@@ -2037,16 +2050,6 @@ func (s *Session) renderInlineAIPanel() {
 						appUi.Invalidate()
 					})
 				})
-			}
-		})
-
-		shell.OnPressOutside(func() {
-			if ai.Status == aiStatusInput && strings.TrimSpace(ai.InputText) == "" && !ai.HasPrevDraft {
-				s.aiClose()
-				appUi.Invalidate()
-			} else if ai.Status == aiStatusReview {
-				ai.FocusPending = true
-				appUi.Invalidate()
 			}
 		})
 	})

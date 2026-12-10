@@ -742,7 +742,7 @@ func (s *Session) renderOutlineRail() {
 		popupLeft = max(winW-panelMargin-popupStageW, 0)
 	}
 
-	ui.Overlay(func() {
+	appUi.PersistentOverlayContent("editor-outline", func() {
 		outer := ui.Column().Key("outline-overlay-root").
 			Style(style.Position(style.Absolute), style.Top(vp.Y), style.Bottom(bottomEdge), style.Left(leftEdge), style.Justify(style.Center), style.Align(style.Start)).
 			PassThrough(true)

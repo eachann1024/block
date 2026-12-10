@@ -91,21 +91,29 @@ func VirtualMenuList(opts VirtualMenuListOptions) ui.Element {
 			}
 			return
 		}
-		start, end := 0, opts.Count
-		if opts.Count > virtualMenuListThreshold {
+		if opts.Count <= virtualMenuListThreshold {
+			for i := 0; i < opts.Count; i++ {
+				opts.Row(i)
+			}
+			return
+		}
+		type windowKey struct{ start, end int }
+		ui.DynamicOn(func() windowKey {
 			y := max(scroll.Y(), 0)
-			start = max(int(y/pitch)-virtualMenuListOverscan, 0)
-			end = min(int((y+opts.Height)/pitch)+1+virtualMenuListOverscan, opts.Count)
-		}
-		if start > 0 {
-			ui.Box().Key("menu-list-spacer-top").Style(s.Width(s.Fill), s.Height(float32(start)*pitch-gap), s.NoShrink(true))
-		}
-		for i := start; i < end; i++ {
-			opts.Row(i)
-		}
-		if end < opts.Count {
-			ui.Box().Key("menu-list-spacer-bot").Style(s.Width(s.Fill), s.Height(float32(opts.Count-end)*pitch-gap), s.NoShrink(true))
-		}
+			start := max(int(y/pitch)-virtualMenuListOverscan, 0)
+			end := min(int((y+opts.Height)/pitch)+1+virtualMenuListOverscan, opts.Count)
+			return windowKey{start: start, end: end}
+		}, func(w windowKey) {
+			if w.start > 0 {
+				ui.Box().Key("menu-list-spacer-top").Style(s.Width(s.Fill), s.Height(float32(w.start)*pitch-gap), s.NoShrink(true))
+			}
+			for i := w.start; i < w.end; i++ {
+				opts.Row(i)
+			}
+			if w.end < opts.Count {
+				ui.Box().Key("menu-list-spacer-bot").Style(s.Width(s.Fill), s.Height(float32(opts.Count-w.end)*pitch-gap), s.NoShrink(true))
+			}
+		})
 	})
 	return list
 }

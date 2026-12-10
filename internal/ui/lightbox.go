@@ -336,7 +336,7 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 		Invalidate()
 	}
 
-	ui.Overlay(func() {
+	PersistentOverlayContent(id+"-lightbox", func() {
 		loadVideoIcons()
 		immersiveMedia := activeVideo || canZoom || videoPosterPreview
 		scrimColor := pal.LightboxScrim()
@@ -1005,7 +1005,7 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 				filmstripEl.OnHover(func(in bool) { st.toolbarHovered = in })
 
 				filmstripEl.Children(func() {
-					stripScroll := ScrollHorizontal().Key(id + "-filmstrip-scroll").Style(style.Shrink(1), style.MinWidth(0))
+					stripScroll := ScrollHorizontal(PersistScroll(id + "-filmstrip-scroll")).Key(id + "-filmstrip-scroll").Style(style.Shrink(1), style.MinWidth(0))
 					stripScroll.Children(func() {
 						ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
 							const filmstripHalfWindow = 20
@@ -2017,7 +2017,7 @@ func renderLightboxFileCard(
 
 		card.Children(func() {
 			textScrollKey := fmt.Sprintf("%s-text-scroll-%d", id, st.Index)
-			textScroll := Scroll().Key(textScrollKey).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+			textScroll := Scroll(PersistScroll(textScrollKey)).Key(textScrollKey).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 			textScroll.Children(func() {
 				ui.Column().Style(style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space16, theme.Space20)).Children(func() {
 					txt := ui.Text(item.TextPreview).

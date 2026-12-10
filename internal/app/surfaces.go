@@ -656,7 +656,7 @@ func (s *TabSurface) Render(
 				_ = s.saveSource()
 			}
 			s.reparseSVG()
-			stage := blockui.ScrollBoth().Key("svg-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
+			stage := blockui.ScrollBoth(blockui.PersistScroll("svg-preview-stage")).Key("svg-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
 			stage.Children(func() {
 				vpW, vpH := previewStageSize(stage)
 				ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
@@ -705,7 +705,7 @@ func (s *TabSurface) Render(
 
 	case s.Kind == model.OpenKindPreview && !s.IsHTML && !s.IsVideo && !s.IsAudio && !s.IsPDF:
 		s.ensureImageLoaded()
-		stage := blockui.ScrollBoth().Key("image-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
+		stage := blockui.ScrollBoth(blockui.PersistScroll("image-preview-stage")).Key("image-preview-stage").Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(previewBG))
 		stage.Children(func() {
 			vpW, vpH := previewStageSize(stage)
 			ui.Column().Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(theme.Space24+previewTop, theme.Space24, theme.Space24, theme.Space24), style.Align(style.Center), style.Justify(style.Center), style.Gap(theme.Space12)).Children(func() {
@@ -1200,60 +1200,69 @@ func (h *PageHistoryView) Render(
 								h.diffPrefix[i+1] = h.diffPrefix[i] + estDiffRowPitch
 							}
 						}
-						firstIdx, lastIdx := 0, nDiff
-						if nDiff > 160 {
-							vpH := previewBounds.H
-							if vpH <= 0 {
-								vpH = 900
+						renderDiffSlice := func(firstIdx, lastIdx int) {
+							if firstIdx > 0 {
+								ui.Box().Key("hist-diff-top").Style(style.Width(style.Fill), style.Height(max(h.diffPrefix[firstIdx]-diffRowGap, 0)))
 							}
-							scrollY := max(h.previewScroll.Y(), 0)
-							topTarget := max(scrollY-400, 0)
-							botTarget := scrollY + vpH + 400
-							firstIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i+1] > topTarget })
-							lastIdx = sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i] >= botTarget })
-							if lastIdx <= firstIdx {
-								lastIdx = min(firstIdx+1, nDiff)
-							}
-						}
-						if firstIdx > 0 {
-							ui.Box().Key("hist-diff-top").Style(style.Width(style.Fill), style.Height(max(h.diffPrefix[firstIdx]-diffRowGap, 0)))
-						}
-						heightChanged := false
-						for ix := firstIdx; ix < lastIdx; ix++ {
-							dl := h.DiffLines[ix]
-							prefix := "  "
-							bg := style.Transparent
-							fg := pal.Text
-							switch dl.Kind {
-							case model.DiffInsert:
-								prefix = "+ "
-								bg = pal.DiffAddBG
-								fg = pal.DiffAddFG
-							case model.DiffDelete:
-								prefix = "- "
-								bg = pal.DiffDelBG
-								fg = pal.DiffDelFG
-							}
-							row := ui.Row().Key(fmt.Sprintf("hist-diff-%d", ix)).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(3, 10, 3, 10), style.Radius(theme.RadiusXS), style.Background(bg))
-							row.Children(func() {
-								ui.Text(prefix+dl.Text).Style(style.Font(codeFont), style.FontSize(theme.FontBody), style.LineHeight(1.5), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
-							})
-							if rb := row.Bounds(); rb.H > 0 {
-								measured := rb.H + diffRowGap
-								if math.Abs(float64(measured-h.diffHeights[ix])) > 0.5 {
-									h.diffHeights[ix] = measured
-									heightChanged = true
+							heightChanged := false
+							for ix := firstIdx; ix < lastIdx; ix++ {
+								dl := h.DiffLines[ix]
+								prefix := "  "
+								bg := style.Transparent
+								fg := pal.Text
+								switch dl.Kind {
+								case model.DiffInsert:
+									prefix = "+ "
+									bg = pal.DiffAddBG
+									fg = pal.DiffAddFG
+								case model.DiffDelete:
+									prefix = "- "
+									bg = pal.DiffDelBG
+									fg = pal.DiffDelFG
+								}
+								row := ui.Row().Key(fmt.Sprintf("hist-diff-%d", ix)).Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(3, 10, 3, 10), style.Radius(theme.RadiusXS), style.Background(bg))
+								row.Children(func() {
+									ui.Text(prefix+dl.Text).Style(style.Font(codeFont), style.FontSize(theme.FontBody), style.LineHeight(1.5), style.TextColor(fg), style.Grow(1), style.MinWidth(0))
+								})
+								if rb := row.Bounds(); rb.H > 0 {
+									measured := rb.H + diffRowGap
+									if math.Abs(float64(measured-h.diffHeights[ix])) > 0.5 {
+										h.diffHeights[ix] = measured
+										heightChanged = true
+									}
 								}
 							}
-						}
-						if heightChanged {
-							for i := firstIdx; i < nDiff; i++ {
-								h.diffPrefix[i+1] = h.diffPrefix[i] + h.diffHeights[i]
+							if heightChanged {
+								for i := firstIdx; i < nDiff; i++ {
+									h.diffPrefix[i+1] = h.diffPrefix[i] + h.diffHeights[i]
+								}
+							}
+							if lastIdx < nDiff {
+								botH := h.diffPrefix[nDiff] - h.diffPrefix[lastIdx]
+								ui.Box().Key("hist-diff-bot").Style(style.Width(style.Fill), style.Height(max(botH-diffRowGap, 0)))
 							}
 						}
-						if lastIdx < nDiff {
-							botH := h.diffPrefix[nDiff] - h.diffPrefix[lastIdx]
-							ui.Box().Key("hist-diff-bot").Style(style.Width(style.Fill), style.Height(max(botH-diffRowGap, 0)))
+						if nDiff > 160 {
+							type diffWin struct{ first, last int }
+							ui.DynamicOn(func() diffWin {
+								vpH := previewBounds.H
+								if vpH <= 0 {
+									vpH = 900
+								}
+								scrollY := max(h.previewScroll.Y(), 0)
+								topTarget := max(scrollY-400, 0)
+								botTarget := scrollY + vpH + 400
+								firstIdx := sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i+1] > topTarget })
+								lastIdx := sort.Search(nDiff, func(i int) bool { return h.diffPrefix[i] >= botTarget })
+								if lastIdx <= firstIdx {
+									lastIdx = min(firstIdx+1, nDiff)
+								}
+								return diffWin{first: firstIdx, last: lastIdx}
+							}, func(w diffWin) {
+								renderDiffSlice(w.first, w.last)
+							})
+						} else {
+							renderDiffSlice(0, nDiff)
 						}
 					})
 				})

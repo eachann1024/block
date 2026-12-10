@@ -351,6 +351,7 @@ func (st *BlockState) renderOutlineView(id string, fullscreen bool, cb Callbacks
 	// Keep wheel/trackpad scrolling inside the outline: once it is at an end (or
 	// has nothing to scroll), swallow the rest instead of scrolling the note.
 	scr.OnScroll(func(ev ui.ScrollEvent) bool {
+		bui.NotifyScrollActivity()
 		canMove := (ev.DY > 0 && os.Y() < os.MaxY()-0.5) || (ev.DY < 0 && os.Y() > 0.5)
 		return !canMove
 	})
@@ -432,12 +433,12 @@ func (st *BlockState) renderOutlineView(id string, fullscreen bool, cb Callbacks
 	})
 
 	if glassShell && !c.Preferences().ReduceTransparency {
-		if os.Y() > theme.Space2 {
+		ui.Show(func() bool { return os.Y() > theme.Space2 }, func() {
 			bui.GlassTopScrollEdge("mm-outline-top-edge-"+id, pal.Paper).Style(style.Height(theme.Space16), style.ZIndex(0))
-		}
-		if os.MaxY()-os.Y() > theme.Space2 {
+		})
+		ui.Show(func() bool { return os.MaxY()-os.Y() > theme.Space2 }, func() {
 			bui.GlassBottomScrollEdge("mm-outline-bottom-edge-"+id, pal.Paper, theme.Space16)
-		}
+		})
 	}
 
 	// Only discard earlier requests that could not find their target. A click
@@ -536,12 +537,13 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 	}
 	titleRow := ui.Row().Key(fmt.Sprintf("mm-out-title-row-%s-%d", id, rootID)).Style(titleRowAttrs...)
 	titleRow.OnHover(func(in bool) {
+		if bui.IsScrollingForHover(ui.Element{}) {
+			return
+		}
 		if in && st.outlineHoveredID != rootID {
 			st.outlineHoveredID = rootID
-			bui.InvalidateContext(c)
 		} else if !in && st.outlineHoveredID == rootID {
 			st.outlineHoveredID = 0
-			bui.InvalidateContext(c)
 		}
 	})
 	if !cb.ReadOnly {
@@ -805,18 +807,28 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 					bgAlpha = 0.075
 				}
 				rowAttrs = append(rowAttrs, style.Background(pal.Accent.Alpha(bgAlpha)))
-			} else if rowHovered {
-				rowAttrs = append(rowAttrs, style.Background(pal.Hover.Over(pal.Paper).Alpha(0.55)))
+			}
+			rowHoverSig := ui.NewSignal(rowHovered)
+			if !inRange && !focused {
+				hoverCol := pal.Hover.Over(pal.Paper).Alpha(0.55)
+				rowAttrs = append(rowAttrs, style.Dynamic(func() style.Attr {
+					if rowHoverSig.Get() {
+						return style.Background(hoverCol)
+					}
+					return style.Background(style.Transparent)
+				}))
 			}
 			row := ui.Row().Key(fmt.Sprintf("mm-out-row-%s-%d", id, node.ID)).Style(rowAttrs...)
 			row.OnHover(func(in bool) {
-				if in && st.outlineHoveredID != node.ID {
-					st.outlineHoveredID = node.ID
-					bui.InvalidateContext(c)
-				} else if !in && st.outlineHoveredID == node.ID {
-					st.outlineHoveredID = 0
-					bui.InvalidateContext(c)
+				if bui.IsScrollingForHover(ui.Element{}) {
+					return
 				}
+				if in {
+					st.outlineHoveredID = node.ID
+				} else if st.outlineHoveredID == node.ID {
+					st.outlineHoveredID = 0
+				}
+				rowHoverSig.Set(in)
 			})
 			if !cb.ReadOnly {
 				row.Drag(outlineDragItem{NodeID: node.ID})
@@ -878,20 +890,19 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 						foldBtn := ui.ButtonBase().Key(fmt.Sprintf("mm-out-fold-%s-%d", id, node.ID)).
 							Style(style.Width(outlineFoldSlotW-2), style.Height(theme.LineTitle), style.Margin(0, 0, 0, 2), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusXS), style.Cursor(style.CursorPointer), style.NoShrink(true)).KeepFocus().
 							Label(theme.Tr("折叠或展开分支", "Toggle branch fold"))
-						showFold := node.Folded || rowHovered || focused
-						if showFold {
-							iconGlyph := icons.ChevronDown
-							if node.Folded {
-								iconGlyph = icons.ChevronRight
-							}
-							fg := pal.TextSecondary.Alpha(0.75)
-							if node.Folded {
-								fg = pal.Text
-							}
-							foldBtn.Children(func() {
+						foldBtn.Children(func() {
+							ui.Show(func() bool { return node.Folded || focused || rowHoverSig.Get() }, func() {
+								iconGlyph := icons.ChevronDown
+								if node.Folded {
+									iconGlyph = icons.ChevronRight
+								}
+								fg := pal.TextSecondary.Alpha(0.75)
+								if node.Folded {
+									fg = pal.Text
+								}
 								icons.DrawAnimated(iconGlyph, theme.IconMicro, pal.MonoIconColors(fg), false)
 							})
-						}
+						})
 						foldBtn.OnClick(func() {
 							st.setOutlineFolded(node, !node.Folded)
 							bui.InvalidateContext(c)

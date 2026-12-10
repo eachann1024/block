@@ -50,41 +50,68 @@ func Dialog(id, title string, open *bool, layout ModalLayout, body func()) {
 	if layout.MaxHeight > 0 {
 		height = min(height, layout.MaxHeight)
 	}
-	ui.Overlay(func() {
-		layerAttrs := []s.Attr{s.Padding(top, margin, margin, margin)}
-		if layout.Centered {
-			layerAttrs = append(layerAttrs, s.Justify(s.Center))
+	overlayID := id
+	if overlayID == "" {
+		overlayID = "dialog-" + title
+	}
+	geom := OverlayGeom{
+		Width:     width,
+		MaxHeight: height,
+		Centered:  layout.Centered,
+		PadTop:    top,
+		PadRight:  margin,
+		PadBottom: margin,
+		PadLeft:   margin,
+		Offset:    layout.Offset,
+	}
+	closeModal := func() {
+		if *open {
+			*open = false
+			if layout.OnClose != nil {
+				layout.OnClose()
+			}
+			Invalidate()
 		}
-		layer := ModalLayer(id).Style(layerAttrs...)
+	}
+	PersistentOverlay(overlayID, geom, closeModal, func(slot *OverlaySlot) {
+		layer := ModalLayer(id).Style(s.Dynamic(func() s.Attr {
+			g := slot.Geom()
+			attrs := []s.Attr{s.Padding(g.PadTop, g.PadRight, g.PadBottom, g.PadLeft)}
+			if g.Centered {
+				attrs = append(attrs, s.Justify(s.Center))
+			}
+			return s.Of(attrs...)
+		}))
 		layer.Children(func() {
 			var card ui.Element
 			if layout.NoScroll {
 				card = ui.Column().Key(id).Style(s.Overflow(s.Clip))
 			} else {
-				card = Scroll().Key(id).Style(s.Direction(s.Vertical))
+				card = Scroll(slot.Scroll()).Key(id).Style(s.Direction(s.Vertical))
 			}
-			card.Style(
-				s.Width(width),
-				s.MaxHeight(height),
-				s.Left(layout.Offset.X),
-				s.Top(layout.Offset.Y),
-			).Role(ui.RoleDialog).Label(title)
+			card.Style(s.Dynamic(func() s.Attr {
+				g := slot.Geom()
+				return s.Of(
+					s.Width(g.Width),
+					s.MaxHeight(g.MaxHeight),
+					s.Left(g.Offset.X),
+					s.Top(g.Offset.Y),
+				)
+			})).Role(ui.RoleDialog).Label(title)
 			FloatingSurface(card, FloatingModal)
-			modalDepth++
-			defer func() { modalDepth-- }()
-			card.Children(body)
-			closeModal := func() {
-				if *open {
-					*open = false
-					if layout.OnClose != nil {
-						layout.OnClose()
-					}
-					Invalidate()
-				}
-			}
-			card.OnPressOutside(closeModal)
-			layer.OverlayShortcut(0, ui.KeyEscape, closeModal)
+			slot.panel = card
+			card.Children(func() {
+				slot.RenderBody()
+			})
+			card.OnPressOutside(slot.Close)
+			layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
 		})
+	}, func(_ *OverlaySlot) {
+		modalDepth++
+		defer func() { modalDepth-- }()
+		if body != nil {
+			body()
+		}
 	})
 }
 

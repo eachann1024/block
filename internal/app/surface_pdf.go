@@ -586,43 +586,50 @@ func (s *TabSurface) renderPDFPreview(
 			})
 		}
 
-		// Determine current page and visible window from scroll position.
-		scrollY := st.scroll.Y()
-		viewTop := scrollY
-		viewBottom := scrollY + vpH
-		viewCenter := scrollY + vpH*0.45
+		// Determine current page and visible window reactively from scroll position.
+		computePDFWindow := func(scrollY float32) (firstVis, lastVis, bestPage int) {
+			viewTop := scrollY
+			viewBottom := scrollY + vpH
+			viewCenter := scrollY + vpH*0.45
 
-		firstVis, lastVis := len(slots)-1, 0
-		bestPage := st.currentPage
-		bestDist := float32(math.MaxFloat32)
-		for i, sl := range slots {
-			slBottom := sl.top + sl.h
-			if slBottom >= viewTop-vpH*0.5 && sl.top <= viewBottom+vpH*0.5 {
-				if i < firstVis {
-					firstVis = i
+			firstVis, lastVis = len(slots)-1, 0
+			bestPage = st.currentPage
+			bestDist := float32(math.MaxFloat32)
+			for i, sl := range slots {
+				slBottom := sl.top + sl.h
+				if slBottom >= viewTop-vpH*0.5 && sl.top <= viewBottom+vpH*0.5 {
+					if i < firstVis {
+						firstVis = i
+					}
+					if i > lastVis {
+						lastVis = i
+					}
 				}
-				if i > lastVis {
-					lastVis = i
+				center := sl.top + sl.h*0.5
+				dist := float32(math.Abs(float64(center - viewCenter)))
+				if dist < bestDist {
+					bestDist = dist
+					bestPage = i
 				}
 			}
-			center := sl.top + sl.h*0.5
-			dist := float32(math.Abs(float64(center - viewCenter)))
-			if dist < bestDist {
-				bestDist = dist
-				bestPage = i
+			if firstVis > lastVis {
+				firstVis = 0
+				lastVis = min(len(slots)-1, 1)
 			}
-		}
-		if firstVis > lastVis {
-			firstVis = 0
-			lastVis = min(len(slots)-1, 1)
-		}
-		if !st.hasPendingPg && bestPage >= 0 && bestPage < len(slots) {
-			st.currentPage = bestPage
+			return firstVis, lastVis, bestPage
 		}
 
-		renderStart := max(firstVis-pdfPrefetchMargin, 0)
-		renderEnd := min(lastVis+pdfPrefetchMargin, len(slots)-1)
 		rasterScale := max(pdfRasterMinScale*max(c.Zoom(), 1.0), pdfRasterMinScale)
+		pageSig := ui.NewSignal(st.currentPage)
+		ui.Watch(func() int {
+			_, _, bestPage := computePDFWindow(st.scroll.Y())
+			return bestPage
+		}, func(bestPage, _ int) {
+			if !st.hasPendingPg && bestPage >= 0 && bestPage < len(slots) {
+				st.currentPage = bestPage
+				pageSig.Set(bestPage)
+			}
+		})
 
 		scrollEl := blockui.ScrollBoth(st.scroll).Key("pdf-scroll").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0), style.MinHeight(0))
 		scrollEl.OnPinch(func(ev ui.Pinch) {
@@ -633,6 +640,7 @@ func (s *TabSurface) renderPDFPreview(
 			}
 		})
 		scrollEl.OnScroll(func(ev ui.ScrollEvent) bool {
+			blockui.NotifyScrollActivity()
 			if (ev.Mods&(ui.Super|ui.Ctrl)) != 0 && ev.DY != 0 {
 				factor := float32(math.Exp(float64(-ev.DY) * 0.004))
 				next := s.effectivePDFScale(vpW, vpH, previewTop, pageSizes) * factor
@@ -648,31 +656,35 @@ func (s *TabSurface) renderPDFPreview(
 			ui.Column().Key("pdf-pages-column").
 				Style(style.MinWidth(vpW), style.MinHeight(vpH), style.Padding(topPad, theme.Space24, bottomPad, theme.Space24), style.Align(style.Center), style.Gap(pageGap)).
 				Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					for i, sl := range slots {
-						var bmp *ui.Bitmap
-						if i >= renderStart && i <= renderEnd {
-							pxW := max(int(math.Round(float64(sl.w*rasterScale))), 1)
-							pxH := max(int(math.Round(float64(sl.h*rasterScale))), 1)
-							bmp = s.requestPDFPageRender(i, pxW, pxH, syncMode)
+					type pdfWin struct{ start, end int }
+					ui.DynamicOn(func() pdfWin {
+						firstVis, lastVis, _ := computePDFWindow(st.scroll.Y())
+						return pdfWin{
+							start: max(firstVis-pdfPrefetchMargin, 0),
+							end:   min(lastVis+pdfPrefetchMargin, len(slots)-1),
 						}
-						// TODO(mygo 1.0): .Size(sl.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Background(pal.Card) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						// TODO(mygo 1.0): .Border(pal.Hairline) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-						pageCard := ui.Box().Key(fmt.Sprintf("pdf-page-%d", i)).
-							Style(style.Width(sl.w), style.Height(sl.h), style.NoShrink(true), style.Radius(theme.RadiusSM), style.Overflow(style.Clip), style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline))
-						blockui.Elevate(pageCard, theme.ElevationCard)
-						if bmp != nil {
-							pageCard.Children(func() {
-								// TODO(mygo 1.0): .Size(sl.w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-								ui.Image(bmp).Style(style.Width(sl.w), style.Height(sl.h))
-							})
+					}, func(w pdfWin) {
+						for i, sl := range slots {
+							var bmp *ui.Bitmap
+							if i >= w.start && i <= w.end {
+								pxW := max(int(math.Round(float64(sl.w*rasterScale))), 1)
+								pxH := max(int(math.Round(float64(sl.h*rasterScale))), 1)
+								bmp = s.requestPDFPageRender(i, pxW, pxH, syncMode)
+							}
+							pageCard := ui.Box().Key(fmt.Sprintf("pdf-page-%d", i)).
+								Style(style.Width(sl.w), style.Height(sl.h), style.NoShrink(true), style.Radius(theme.RadiusSM), style.Overflow(style.Clip), style.Background(pal.Card), style.BorderWidth(1), style.BorderColor(pal.Hairline))
+							blockui.Elevate(pageCard, theme.ElevationCard)
+							if bmp != nil {
+								pageCard.Children(func() {
+									ui.Image(bmp).Style(style.Width(sl.w), style.Height(sl.h))
+								})
+							}
 						}
-					}
+					})
 				})
 		})
 
-		s.renderPDFToolbarDock(pal, len(slots), scale, onReveal, onOpenExternal)
+		s.renderPDFToolbarDock(pal, len(slots), scale, pageSig, onReveal, onOpenExternal)
 	})
 }
 
@@ -681,6 +693,7 @@ func (s *TabSurface) renderPDFToolbarDock(
 	pal theme.Palette,
 	pageCount int,
 	scale float32,
+	pageSig *ui.Signal[int],
 	onReveal func(path string),
 	onOpenExternal func(path string),
 ) {
@@ -705,52 +718,54 @@ func (s *TabSurface) renderPDFToolbarDock(
 		}
 		capsule.Children(func() {
 			// Group 1: Page navigation
-			prevBtn := blockui.IconButton(icons.ChevronUp, blockui.IconButtonOptions{
-				ID:           "pdf-prev-page",
-				Tooltip:      theme.Tr("上一页", "Previous Page"),
-				Shortcut:     "PgUp",
-				TooltipAbove: true,
-				Size:         btnSize,
-				IconSize:     btnIcon,
-				Radius:       theme.RadiusPill,
-				Disabled:     st.currentPage <= 0,
-			})
-			prevBtn.OnClick(func() {
-				s.jumpPDFPage(st.currentPage - 1)
-				blockui.Invalidate()
-			})
-
-			pageText := fmt.Sprintf("%d / %d", st.currentPage+1, pageCount)
-			pageChip := blockui.Chip(blockui.ChipOptions{
-				ID:    "pdf-page-indicator",
-				Label: pageText,
-				Style: blockui.ChipMuted,
-			})
-			blockui.TooltipShortcut(
-				pageChip,
-				fmt.Sprintf(theme.Tr("第 %d 页，共 %d 页（点击回到首页）", "Page %d of %d (click for first page)"), st.currentPage+1, pageCount),
-				"Home",
-			)
-			pageChip.OnClick(func() {
-				if st.currentPage > 0 {
-					s.jumpPDFPage(0)
+			ui.DynamicOn(pageSig.Get, func(curPage int) {
+				prevBtn := blockui.IconButton(icons.ChevronUp, blockui.IconButtonOptions{
+					ID:           "pdf-prev-page",
+					Tooltip:      theme.Tr("上一页", "Previous Page"),
+					Shortcut:     "PgUp",
+					TooltipAbove: true,
+					Size:         btnSize,
+					IconSize:     btnIcon,
+					Radius:       theme.RadiusPill,
+					Disabled:     curPage <= 0,
+				})
+				prevBtn.OnClick(func() {
+					s.jumpPDFPage(st.currentPage - 1)
 					blockui.Invalidate()
-				}
-			})
+				})
 
-			nextBtn := blockui.IconButton(icons.ChevronDown, blockui.IconButtonOptions{
-				ID:           "pdf-next-page",
-				Tooltip:      theme.Tr("下一页", "Next Page"),
-				Shortcut:     "PgDn",
-				TooltipAbove: true,
-				Size:         btnSize,
-				IconSize:     btnIcon,
-				Radius:       theme.RadiusPill,
-				Disabled:     st.currentPage >= pageCount-1,
-			})
-			nextBtn.OnClick(func() {
-				s.jumpPDFPage(st.currentPage + 1)
-				blockui.Invalidate()
+				pageText := fmt.Sprintf("%d / %d", curPage+1, pageCount)
+				pageChip := blockui.Chip(blockui.ChipOptions{
+					ID:    "pdf-page-indicator",
+					Label: pageText,
+					Style: blockui.ChipMuted,
+				})
+				blockui.TooltipShortcut(
+					pageChip,
+					fmt.Sprintf(theme.Tr("第 %d 页，共 %d 页（点击回到首页）", "Page %d of %d (click for first page)"), curPage+1, pageCount),
+					"Home",
+				)
+				pageChip.OnClick(func() {
+					if st.currentPage > 0 {
+						s.jumpPDFPage(0)
+						blockui.Invalidate()
+					}
+				})
+
+				nextBtn := blockui.IconButton(icons.ChevronDown, blockui.IconButtonOptions{
+					ID:           "pdf-next-page",
+					Tooltip:      theme.Tr("下一页", "Next Page"),
+					Shortcut:     "PgDn",
+					TooltipAbove: true,
+					Size:         btnSize,
+					IconSize:     btnIcon,
+					Radius:       theme.RadiusPill,
+					Disabled:     curPage >= pageCount-1,
+				})
+				nextBtn.OnClick(func() {
+					s.jumpPDFPage(st.currentPage + 1)
+					blockui.Invalidate()
+				})
 			})
 
 			renderPDFToolbarDivider(pal)

@@ -906,28 +906,28 @@ func (s *Session) renderSelectionToolbar() {
 		s.clearToolbarBtnRects()
 	}
 
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if barOpen {
-			align := appUi.AlignPinLeft
-			if isWholeTable {
-				align = appUi.AlignCenter
+	if barOpen {
+		align := appUi.AlignPinLeft
+		if isWholeTable {
+			align = appUi.AlignCenter
+		}
+		spec := appUi.PlaceAbove(selRect).WithViewport(vp).
+			WithAlignX(appUi.AlignX{Kind: align}).WithGap(appUi.MenuPx(8)).WithMargin(margin)
+		estW := barW
+		if !glassShell {
+			if r, ok := s.overlayPanelRects["selection-toolbar"]; ok && r.W > 0 && math.Abs(float64(r.W-barW)) < float64(appUi.MenuPx(24)) {
+				estW = r.W
 			}
-			spec := appUi.PlaceAbove(selRect).WithViewport(vp).
-				WithAlignX(appUi.AlignX{Kind: align}).WithGap(appUi.MenuPx(8)).WithMargin(margin)
-			estW := barW
-			if !glassShell {
-				if r, ok := s.overlayPanelRects["selection-toolbar"]; ok && r.W > 0 && math.Abs(float64(r.W-barW)) < float64(appUi.MenuPx(24)) {
-					estW = r.W
-				}
-			}
-			pl := appUi.ResolvePlacement(spec, estW, barH, winW, winH)
-
-			// TODO(mygo 1.0): .Left(pl.X) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Top(pl.Y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		}
+		pl := appUi.ResolvePlacement(spec, estW, barH, winW, winH)
+		tbGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Height: barH, Placement: pl}
+		appUi.PersistentOverlay("selection-toolbar", tbGeom, nil, func(slot *appUi.OverlaySlot) {
 			bar := appUi.ApplyPlacementMotion(
-				ui.Row().Key("selection-toolbar").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Height(barH), style.Padding(0, padX, 0, padX), style.Gap(space2), style.Align(style.Center)),
-				pl,
+				ui.Row().Key("selection-toolbar").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+					g := slot.Geom()
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.Height(g.Height))
+				}), style.Padding(0, padX, 0, padX), style.Gap(space2), style.Align(style.Center)),
+				slot.GeomPeek().Placement,
 			)
 			if glassShell {
 				appUi.GlassCapsuleSurface(bar)
@@ -942,9 +942,12 @@ func (s *Session) renderSelectionToolbar() {
 				}
 				s.overlayPanelRects["selection-toolbar"] = r
 			})
-
-			s.clearToolbarBtnRects()
 			bar.Children(func() {
+				slot.RenderBody()
+			})
+		}, func(_ *appUi.OverlaySlot) {
+			s.clearToolbarBtnRects()
+			ui.Row().Style(style.Gap(space2), style.Align(style.Center)).Children(func() {
 				hasPrev := false
 				var prevGroup uint8
 				for _, item := range inline {
@@ -1085,22 +1088,26 @@ func (s *Session) renderSelectionToolbar() {
 					})
 				}
 			})
-		}
+		})
+	}
 
-		// Toolbar sub-popovers anchored directly to measured trigger buttons
-		switch s.toolbarPop {
-		case "more":
-			s.renderToolbarMoreMenu(vp, winW, winH, overflow)
-		case "palette":
-			s.renderPalettePanel(vp, winW, winH)
-		case "link":
-			s.renderLinkCardPopover(vp, winW, winH)
-		case "reactions":
-			s.renderReactionPicker(vp, winW, winH)
-		case "comment":
-			s.renderCommentComposer(vp, winW, winH)
-		}
-	})
+	// Toolbar sub-popovers anchored directly to measured trigger buttons
+	if s.toolbarPop != "" {
+		appUi.PersistentOverlayContent("toolbar-pop-"+s.toolbarPop, func() {
+			switch s.toolbarPop {
+			case "more":
+				s.renderToolbarMoreMenu(vp, winW, winH, overflow)
+			case "palette":
+				s.renderPalettePanel(vp, winW, winH)
+			case "link":
+				s.renderLinkCardPopover(vp, winW, winH)
+			case "reactions":
+				s.renderReactionPicker(vp, winW, winH)
+			case "comment":
+				s.renderCommentComposer(vp, winW, winH)
+			}
+		})
+	}
 }
 
 func (s *Session) renderToolbarMoreMenu(vp ui.Rect, winW, winH float32, overflow []toolbarItemSpec) {
@@ -1147,7 +1154,7 @@ func (s *Session) renderToolbarMoreMenu(vp ui.Rect, winW, winH float32, overflow
 	s.recordOverlayPanel("toolbar-more-menu", panel)
 
 	panel.Children(func() {
-		appUi.Scroll().Key("toolbar-more-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+		appUi.Scroll(appUi.PersistScroll("toolbar-more-scroll")).Key("toolbar-more-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Key("toolbar-more-list").Style(style.Width(style.Fill), style.Gap(appUi.MenuPx(theme.MenuGap))).Children(func() {
 				for i, sp := range specs {
 					row := appUi.MenuRow(sp, i == s.toolbarMoreIndex)
@@ -1263,7 +1270,7 @@ func (s *Session) renderPalettePanel(vp ui.Rect, winW, winH float32) {
 	s.recordOverlayPanel("palette-panel", panel)
 
 	panel.Children(func() {
-		appUi.Scroll().Key("palette-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+		appUi.Scroll(appUi.PersistScroll("palette-scroll")).Key("palette-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
 			ui.Column().Key("palette-list").Style(style.Width(style.Fill), style.Gap(menuGap)).Children(func() {
 				ui.Text(theme.Tr("文字颜色", "Text color")).Style(style.FontSize(fontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(pal.MenuMuted), style.Padding(space4, space10))
 				rowH := editorMenuRowHeight()
@@ -1790,8 +1797,23 @@ func (s *Session) renderCalloutMenuOverlay() {
 	estH := min(rawH, maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("callout-kind-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
+	calloutGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	closeCallout := func() {
+		s.calloutMenuBlock = 0
+		appUi.Invalidate()
+	}
+	appUi.PersistentOverlay("callout-kind-menu", calloutGeom, closeCallout, func(slot *appUi.OverlaySlot) {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("callout-kind-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement)
+		s.recordOverlayPanel("callout-kind-menu", shell)
+		shell.OnPressOutside(slot.Close)
+		shell.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(slot *appUi.OverlaySlot) {
+		shell := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(menuGap))
 		appUi.ObserveMenuPointer(shell, &s.calloutMenuIndex)
 		total := len(allCalloutKinds)
 		stepDown := func() {
@@ -1817,10 +1839,8 @@ func (s *Session) renderCalloutMenuOverlay() {
 				appUi.Invalidate()
 			}
 		})
-		s.recordOverlayPanel("callout-kind-menu", shell)
-
 		shell.Children(func() {
-			appUi.Scroll().Key("callout-kind-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
+			appUi.Scroll(slot.Scroll()).Key("callout-kind-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).Children(func() {
 				ui.Column().Key("callout-kind-list").Style(style.Width(style.Fill), style.Gap(menuGap)).Children(func() {
 					for ix, k := range allCalloutKinds {
 						kind := k
@@ -1862,11 +1882,6 @@ func (s *Session) renderCalloutMenuOverlay() {
 					}
 				})
 			})
-		})
-
-		shell.OnPressOutside(func() {
-			s.calloutMenuBlock = 0
-			appUi.Invalidate()
 		})
 	})
 }
@@ -1940,14 +1955,28 @@ func (s *Session) renderBlockMenuOverlay() {
 	estH := min(estimateEditorMenuHeight(itemCount, sepCount), maxH)
 	pl := appUi.ResolvePlacement(spec, menuW, estH, winW, winH)
 
-	ui.Overlay(func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("block-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl)
-		if menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
-			fk := s.doc.Blocks[s.focusedBlock].Kind
-			if fk == model.BlockCode || fk == model.BlockRawHTML {
-				shell.Focusable().FocusRing(false).AutoFocus()
-			}
+	bmGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	closeBlockMenu := func() {
+		s.blockMenu = nil
+		appUi.Invalidate()
+	}
+	bmAutoFocus := menu.Mode == menuHandle && s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) &&
+		(s.doc.Blocks[s.focusedBlock].Kind == model.BlockCode || s.doc.Blocks[s.focusedBlock].Kind == model.BlockRawHTML)
+	appUi.PersistentOverlay("block-menu", bmGeom, closeBlockMenu, func(slot *appUi.OverlaySlot) {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("block-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement)
+		if bmAutoFocus {
+			shell.Focusable().FocusRing(false).AutoFocus()
 		}
+		s.recordOverlayPanel("block-menu", shell)
+		shell.OnPressOutside(slot.Close)
+		shell.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		shell := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0))
 		svc := appUi.ServicesFrom(c)
 		shell.OnPointerMove(func(_, _ float32) {
 			if !menu.PointerActive || menu.ActiveIndex >= 0 {
@@ -1981,7 +2010,6 @@ func (s *Session) renderBlockMenuOverlay() {
 				appUi.Invalidate()
 			}
 		})
-		s.recordOverlayPanel("block-menu", shell)
 
 		shell.Children(func() {
 			sc := appUi.Scroll(ensureScrollState(&menu.Scroll)).Key("block-menu-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH)))
@@ -2024,11 +2052,6 @@ func (s *Session) renderBlockMenuOverlay() {
 					}
 				})
 			})
-		})
-
-		shell.OnPressOutside(func() {
-			s.blockMenu = nil
-			appUi.Invalidate()
 		})
 	})
 }
@@ -2147,12 +2170,26 @@ func (s *Session) renderCodeLangMenuOverlay() {
 		})
 	}
 
-	ui.Overlay(func() {
-		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("code-lang-menu").Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y), style.Width(menuW), style.MaxHeight(maxH)).Role(ui.RoleMenu)), pl).
+	clGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: menuW, MaxHeight: maxH, Placement: pl}
+	closeCodeLang := func() {
+		s.codeLangMenuBlock = 0
+		appUi.Invalidate()
+	}
+	appUi.PersistentOverlay("code-lang-menu", clGeom, closeCodeLang, func(slot *appUi.OverlaySlot) {
+		shell := appUi.ApplyPlacementMotion(appUi.MenuSurface(ui.Column().Key("code-lang-menu").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.MaxHeight(g.MaxHeight))
+		})).Role(ui.RoleMenu)), slot.GeomPeek().Placement).
 			Focusable().FocusRing(false).AutoFocus()
+		s.recordOverlayPanel("code-lang-menu", shell)
+		shell.OnPressOutside(slot.Close)
+		shell.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		shell := ui.Column().Style(style.Width(style.Fill), style.MinWidth(0))
 		cur := &s.codeLangCursor
 		appUi.NavigateMenu(shell, specs, cur)
-		s.recordOverlayPanel("code-lang-menu", shell)
 		shell.Children(func() {
 			appUi.Scroll(s.codeLangScrollState()).Key("code-lang-scroll").Style(style.Width(style.Fill), style.MaxHeight(appUi.MenuInnerMaxHeight(maxH))).
 				Children(func() {
@@ -2162,10 +2199,6 @@ func (s *Session) renderCodeLangMenuOverlay() {
 						}
 					})
 				})
-		})
-		shell.OnPressOutside(func() {
-			s.codeLangMenuBlock = 0
-			appUi.Invalidate()
 		})
 	})
 }
@@ -3142,11 +3175,7 @@ func (s *Session) renderAnnotationRail() {
 	}
 	s.setAnnotExtraBottom(extra)
 
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(frame.railLeft) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(railTop) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(frame.railWidth) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(railHeight) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	appUi.PersistentOverlayContent("annotation-rail", func() {
 		rail := ui.Box().Key("annotation-rail").Style(style.Position(style.Absolute), style.Left(frame.railLeft), style.Top(railTop), style.Width(frame.railWidth), style.Height(railHeight), style.Overflow(style.Clip)).PassThrough(true)
 		rail.Children(func() {
 			bottom := float32(-math.MaxFloat32)
@@ -3286,16 +3315,38 @@ func (s *Session) renderAnnotationReactionPicker() {
 		hoverBG = pal.Glass(false).MenuHoverBG
 	}
 	emojiSize := appUi.MenuPx(theme.FontTitle)
-	ui.Overlay(func() {
+	fpID := "foot-reaction-picker-" + targetAnn.ID
+	fpGeom := appUi.OverlayGeom{X: pl.X, Y: pl.Y, Width: w, Placement: pl}
+	closeFootPicker := func() {
+		s.reactionPickerAnnotID = ""
+		appUi.Invalidate()
+	}
+	appUi.PersistentOverlay(fpID, fpGeom, closeFootPicker, func(slot *appUi.OverlaySlot) {
 		picker := appUi.ApplyPlacementMotion(
-			appUi.MenuSurface(ui.Row().Key("foot-reaction-picker-"+targetAnn.ID).Style(style.Position(style.Absolute), style.Left(pl.X), style.Top(pl.Y))),
-			pl,
+			appUi.MenuSurface(ui.Row().Key(fpID).Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+				g := slot.Geom()
+				if rows > 1 {
+					return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width))
+				}
+				return style.Of(style.Left(g.X), style.Top(g.Y))
+			}))),
+			slot.GeomPeek().Placement,
 		).Style(style.Padding(padY, padX), style.Gap(gap), style.Align(style.Center))
 		if rows > 1 {
-			picker.Style(style.Width(w), style.Wrap(true))
+			picker.Style(style.Wrap(true))
 		}
 		s.recordOverlayPanel("foot-reaction-picker", picker)
+		picker.OnPressOutside(slot.Close)
+		picker.OverlayShortcut(0, ui.KeyEscape, slot.Close)
 		picker.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		rowAttrs := []style.Attr{style.Gap(gap), style.Align(style.Center)}
+		if rows > 1 {
+			rowAttrs = append(rowAttrs, style.Width(style.Fill), style.Wrap(true))
+		}
+		ui.Row().Style(rowAttrs...).Children(func() {
 			for eIdx, emoji := range reactionEmojis {
 				emoji := emoji
 				btnID := fmt.Sprintf("foot-pick-emoji-%s-%d", targetAnn.ID, eIdx)
@@ -3330,14 +3381,6 @@ func (s *Session) renderAnnotationReactionPicker() {
 					appUi.Invalidate()
 				})
 			}
-		})
-		picker.OnPressOutside(func() {
-			s.reactionPickerAnnotID = ""
-			appUi.Invalidate()
-		})
-		picker.OverlayShortcut(0, ui.KeyEscape, func() {
-			s.reactionPickerAnnotID = ""
-			appUi.Invalidate()
 		})
 	})
 }

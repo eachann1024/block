@@ -480,9 +480,14 @@ func (s *Session) renderPlanReviewBar() {
 	right = max(right, winW-(vp.X+vp.W)+margin)
 	maxBarW := max(winW-right-vp.X-margin, 0)
 
-	ui.Overlay(func() {
+	barGeom := appUi.OverlayGeom{Y: top, PadRight: right, MaxWidth: maxBarW}
+	appUi.PersistentOverlay("plan-review-bar", barGeom, nil, func(slot *appUi.OverlaySlot) {
 		bar := ui.Row().Key("plan-review-bar").Style(
-			style.Position(style.Absolute), style.Top(top), style.Right(right), style.MaxWidth(maxBarW),
+			style.Position(style.Absolute),
+			style.Dynamic(func() style.Attr {
+				g := slot.Geom()
+				return style.Of(style.Top(g.Y), style.Right(g.PadRight), style.MaxWidth(g.MaxWidth))
+			}),
 			style.Origin(1, 1), appUi.PopoverSpringTransitionDir(0, 4),
 		)
 		if glassShell {
@@ -493,10 +498,13 @@ func (s *Session) renderPlanReviewBar() {
 		bar.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if pr.barRect != r {
 				pr.barRect = r
-				appUi.Invalidate()
 			}
 		})
 		bar.Children(func() {
+			slot.RenderBody()
+		})
+	}, func(_ *appUi.OverlaySlot) {
+		ui.Row().Style(style.Gap(barGap), style.Align(style.Center)).Children(func() {
 			s.planBarButton("plan-peek-diff", theme.Tr("差异", "Changes"), pal.TextSecondary, pr.isCreate, nil, func(hov bool) {
 				if s.planReview == nil {
 					return

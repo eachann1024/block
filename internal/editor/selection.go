@@ -2103,15 +2103,13 @@ func (s *Session) renderBoxSelectMarquee() {
 		return
 	}
 
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(rx) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(ry) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Size(rw) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(pal.Accent.Alpha(0.10)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(pal.Accent.Alpha(0.45)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Key("editor-marquee").Style(style.Position(style.Absolute), style.Left(rx), style.Top(ry), style.Width(rw), style.Height(rh), style.Radius(theme.RadiusXS), style.Background(pal.Accent.Alpha(0.10)), style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.45))).
+	appUi.PersistentOverlay("editor-marquee", appUi.OverlayGeom{X: rx, Y: ry, Width: rw, Height: rh}, nil, func(slot *appUi.OverlaySlot) {
+		ui.Box().Key("editor-marquee").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
+			g := slot.Geom()
+			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.Height(g.Height))
+		}), style.Radius(theme.RadiusXS), style.Background(pal.Accent.Alpha(0.10)), style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.45))).
 			IgnoreInput(true)
-	})
+	}, nil)
 }
 
 func (s *Session) autoScrollOnDrag(wy float32) {
