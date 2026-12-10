@@ -116,7 +116,12 @@ func (c *Controller) RenderTitlebarTrailing(ctx *ui.Context, tab string, onSelec
 		return
 	}
 	if modals.IsStoreTab(tab) {
-		c.renderStoreDetailTitlebarTrailing(ctx, onSelectTab)
+		if c.storeDetailOpen() {
+			c.renderStoreDetailTitlebarTrailing(ctx, onSelectTab)
+		} else {
+			// 商店列表：搜索、创建插件、导入与开发都放进系统顶栏右侧。
+			renderStoreHeaderExtras(ctx, c, true)
+		}
 		return
 	}
 	pluginID, ok := strings.CutPrefix(tab, modals.TabPluginPrefix)

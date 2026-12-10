@@ -360,7 +360,7 @@ func (c *Controller) RenderHeaderExtras(ctx *ui.Context, tab string, onSelectTab
 		if c.storeDetailOpen() {
 			renderStoreDetailBack(ctx, c)
 		} else {
-			renderStoreHeaderExtras(ctx, c)
+			renderStoreHeaderExtras(ctx, c, false)
 		}
 		return
 	}

@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
+func renderStoreDevEntry(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics) {
 	_, installingID, _, _ := ctrl.sup.StoreStatus()
 	devPlugins := ctrl.sup.DevPlugins()
 	devBusy := installingID == "__manual__" || installingID == "__dev__"
@@ -28,9 +28,9 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 		ID:          "app-store-dev",
 		Label:       lbl,
 		Tooltip:     lbl,
-		Size:        theme.HeightControl,
+		Size:        hm.height,
 		IconSize:    theme.IconRow,
-		Radius:      theme.RadiusMD,
+		Radius:      hm.radius,
 		Active:      ctrl.storeDevMenuOpen,
 		ActiveStyle: bui.ActiveAccent,
 		Loading:     devBusy,
@@ -49,14 +49,14 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 		}
 	}
 
-	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID)
+	renderStoreDevMenu(c, ctrl, btn, devPlugins, installingID, hm)
 	renderStoreLinkDialog(c, ctrl, installingID)
 	renderStoreLocalImportDialog(c, ctrl, installingID)
 	renderStoreDevErrorDialog(c, ctrl)
 	renderStoreClipboardFallbackDialog(c, ctrl)
 }
 
-func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string) {
+func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string, hm storeHeaderMetrics) {
 	if !ctrl.storeDevMenuOpen || ctrl.storeDevMenuAnchor.W <= 0 {
 		return
 	}
@@ -183,7 +183,7 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(theme.Space6)
+		WithGap(hm.menuGap(ctrl.storeDevMenuAnchor))
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)

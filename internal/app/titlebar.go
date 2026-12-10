@@ -219,7 +219,9 @@ type TitlebarProps struct {
 	SettingsTabLabel       string
 	RenderSettingsLeading  func(c *ui.Context) bool
 	RenderSettingsTrailing func(c *ui.Context)
-	RenderSettingsOverlays func(c *ui.Context)
+	// SettingsTrailingIsField: the right capsule is itself a search field, so hovering it stays subtle.
+	SettingsTrailingIsField bool
+	RenderSettingsOverlays  func(c *ui.Context)
 	AIImmersive            bool
 	AIEnabled              bool
 	AIOpen                 bool
@@ -888,7 +890,11 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 		// 3. Right glass capsule: settings trailing controls or workspace actions.
 		if p.InSettings {
 			if glassTitlebarHasRightCapsule(p) {
-				rightCap := blockui.GlassToolbarCapsuleSurface(
+				capSurface := blockui.GlassToolbarCapsuleSurface
+				if p.SettingsTrailingIsField {
+					capSurface = blockui.GlassToolbarFieldCapsuleSurface
+				}
+				rightCap := capSurface(
 					ui.Row(c.Key("glass-cap-settings-tail")).Shrink(0).PaddingX(theme.Space12).Gap(theme.Space6).AlignItems(ui.Center),
 				)
 				rightCap.Children(func() {
