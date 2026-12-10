@@ -131,15 +131,16 @@ type BlockState struct {
 	linkStatusCache   map[string]LinkStatus
 	linkStatusChecked time.Time
 
-	LinkNodeID       int
-	LinkDraft        string
-	LinkFocusPending bool
-	LinkComposing    bool
-	LinkActiveIdx    int
-	LinkBrokenNotice bool
-	LinkHandle       ui.Element
-	LinkPanelHandle  ui.Element
-	LinkListScroll   *ui.ScrollState
+	LinkNodeID        int
+	LinkDraft         string
+	LinkFocusPending  bool
+	LinkComposing     bool
+	LinkActiveIdx     int
+	LinkRevealPending bool
+	LinkBrokenNotice  bool
+	LinkHandle        ui.Element
+	LinkPanelHandle   ui.Element
+	LinkListScroll    *ui.ScrollState
 
 	FindOpen         bool
 	FindQuery        string
@@ -3755,7 +3756,7 @@ func (st *BlockState) RenderFullscreen(id string, source string, cfg Config, cb 
 			if st.fsBorderFocused {
 				borderCol = pal.Accent
 			}
-			overlay = ui.Column().Key("mm-fullscreen-" + id).Style(
+			overlay = ui.Column().Key("mm-fullscreen-"+id).Style(
 				style.Position(style.Absolute),
 				style.Background(overlayBG),
 				style.BorderWidth(1),
@@ -4080,7 +4081,7 @@ func (st *BlockState) renderHeader(id string, fullscreen bool, cb Callbacks) {
 						} else {
 							btnAttrs = append(btnAttrs, style.Padding(0, theme.Space8))
 						}
-						btn := ui.ButtonBase().Key("mm-tab-"+id+"-"+string(t.mode)).Style(btnAttrs...).Label(t.label)
+						btn := ui.ButtonBase().Key("mm-tab-" + id + "-" + string(t.mode)).Style(btnAttrs...).Label(t.label)
 						fg := pal.TextSecondary
 						if active {
 							fg = pal.Text
@@ -7058,7 +7059,7 @@ func (st *BlockState) renderExportMenu(id string, fixedHeight float32, cb Callba
 	bui.FloatingSurface(panel, bui.FloatingMenu)
 	panel.Children(func() {
 		scrollMaxH := max(float32(120), maxMenuH-theme.MenuPadding*2)
-		scr := bui.Scroll(ensureScrollState(&st.ExportMenuScroll)).Key("mm-exp-scroll-" + id).
+		scr := bui.Scroll(ensureScrollState(&st.ExportMenuScroll)).Key("mm-exp-scroll-"+id).
 			Style(style.Width(style.Fill), style.MaxHeight(scrollMaxH))
 		scr.Children(func() {
 			content := ui.Column().Key("mm-exp-content-"+id).Style(style.Width(style.Fill), style.Gap(theme.MenuGap))
@@ -7241,58 +7242,39 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 		st.LinkActiveIdx = -1
 	}
 
+	// Every section is inset by linkGutter; the list alone spans the full panel
+	// width so its scrollbar rides in that gutter instead of over the rows.
 	const (
-		linkCandidateRowH float32 = 40
-		linkCandidateGap  float32 = theme.Space2
+		linkCandidateRowH float32 = 44
+		linkVisibleRows           = 4
+		linkGutter                = theme.Space12
+		linkFrameH                = 2*theme.Space12 + theme.HeightControl + theme.Space8 + theme.HeightCompact
 	)
 	glassShell := theme.GlassShellEnabled()
 	popInset := theme.Space8
 	if glassShell {
 		popInset = theme.GlassShellPad
 	}
-	linkListMaxH := float32(160)
+	frameH := linkFrameH
+	if st.LinkBrokenNotice {
+		frameH += 34 + theme.Space8
+	}
+	linkListH := bui.MenuListHeight(min(len(filtered), linkVisibleRows), linkCandidateRowH)
 	if st.LastCanvasH > 0 {
-		frameH := float32(124) + theme.Space8 + 2*popInset
-		if st.LinkBrokenNotice {
-			frameH += 34
-		}
-		linkListMaxH = min(linkListMaxH, max(linkCandidateRowH, st.LastCanvasH-frameH))
+		linkListH = min(linkListH, max(linkCandidateRowH, st.LastCanvasH-frameH-theme.Space8-2*popInset))
 	}
 	linkScroll := ensureScrollState(&st.LinkListScroll)
-	ensureCandidateVisible := func(idx int) {
-		if idx < 0 || idx >= len(filtered) {
-			return
-		}
-		step := linkCandidateRowH + linkCandidateGap
-		rowTop := float32(idx) * step
-		rowBot := rowTop + linkCandidateRowH
-		curY := linkScroll.Y()
-		if rowTop < curY {
-			curY = rowTop
-		} else if rowBot > curY+linkListMaxH {
-			curY = rowBot - linkListMaxH
-		}
-		totalH := float32(len(filtered))*step - linkCandidateGap
-		maxY := max(float32(0), totalH-linkListMaxH)
-		if linkScroll.MaxY() > 0 {
-			maxY = linkScroll.MaxY()
-		}
-		linkScroll.ScrollTo(0, clampFloat32(curY, 0, maxY))
-	}
 
-	popW := float32(312)
+	popW := float32(320)
 	if st.LastCanvasW > 0 {
 		popW = min(popW, max(st.LastCanvasW-2*popInset, 1))
 	}
-	estH := float32(124)
-	if st.LinkBrokenNotice {
-		estH += 34
-	}
+	estH := frameH
 	if len(filtered) > 0 {
-		estH += min(float32(len(filtered))*38, linkListMaxH) + theme.Space8
+		estH += linkListH + theme.Space8
 	}
 
-	panelAttrs := []style.Attr{style.Position(style.Absolute), style.Width(popW), style.Padding(theme.Space12), style.Gap(theme.Space8)}
+	panelAttrs := []style.Attr{style.Position(style.Absolute), style.Width(popW), style.Padding(theme.Space12, 0), style.Gap(theme.Space8)}
 	if st.LastCanvasH > 0 {
 		panelAttrs = append(panelAttrs, style.MaxHeight(max(st.LastCanvasH-2*popInset, 1)), style.Overflow(style.Clip))
 	}
@@ -7328,12 +7310,18 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 	panel := ui.Column().Key("mm-link-pop-" + id).Style(panelAttrs...).Ref(&st.LinkPanelHandle)
 	bui.FloatingSurface(panel, bui.FloatingPopover)
 
-	panel.Children(func() {
-		ui.Text(theme.Tr("链接到笔记或网址", "Link to Note or URL")).
-			Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text), style.SingleLine(true))
+	// The wheel stays inside the popover: only a list that can still move takes
+	// it, everything else is swallowed instead of scrolling the note behind.
+	listTakesScroll := false
+	panel.OnScroll(func(ui.ScrollEvent) bool {
+		took := !listTakesScroll
+		listTakesScroll = false
+		return took
+	})
 
+	panel.Children(func() {
 		if st.LinkBrokenNotice {
-			warn := ui.Row().Key("mm-link-warn-"+id).Style(style.Width(style.Fill), style.Padding(theme.Space6, theme.Space8), style.Radius(theme.RadiusSM), style.Background(pal.WarningSurface), style.BorderWidth(1), style.BorderColor(pal.Warning.Alpha(0.45)))
+			warn := ui.Row().Key("mm-link-warn-"+id).Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Padding(theme.Space6, theme.Space8), style.Radius(theme.RadiusSM), style.Background(pal.WarningSurface), style.BorderWidth(1), style.BorderColor(pal.Warning.Alpha(0.45)))
 			warn.Children(func() {
 				ui.Text(theme.Tr("目标笔记不存在或已移动，请重新选择或移除链接", "Target note missing or moved; pick a new target or remove link")).
 					Style(style.FontSize(theme.FontMeta), style.TextColor(pal.Warning))
@@ -7341,20 +7329,18 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 		}
 
 		linkSig := syncTextSignal(&st.linkDraftSig, st.LinkDraft)
-		linkPadX := theme.Space8
-		if glassShell {
-			linkPadX = theme.Space12
-		}
+		// Same inset as the candidate rows, so the typed text and their icons share one left edge.
+		linkPadX := theme.Space10
 		var linkInp *ui.TextInputElement
 		well, inp := bui.InputWell("mm-link-well-"+id, linkPadX, linkPadX, func() ui.Element {
 			linkInp = ui.TextInputBase(linkSig).
-				Placeholder(theme.Tr("输入笔记路径或 https://…", "Note path or https://…")).
+				Placeholder(theme.Tr("链接到笔记，或输入 https://…", "Link to a note, or type https://…")).
 				OnTextKey(bui.TakeHostChord)
-			return linkInp.Key("mm-link-in-" + id).
+			return linkInp.Key("mm-link-in-"+id).
 				Style(style.FontSize(theme.FontSmall), style.TextColor(pal.Text), style.PlaceholderColor(pal.Placeholder), style.CaretColor(pal.Accent)).
 				Ref(&st.LinkHandle)
 		})
-		well.Style(style.Width(style.Fill), style.Height(theme.HeightControl),
+		well.Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Height(theme.HeightControl),
 			style.Radius(theme.RadiusMD), style.Background(pal.Paper), style.BorderWidth(1), style.BorderColor(pal.BtnBorder))
 		bui.InputEditMenu(inp)
 		if glassShell {
@@ -7388,7 +7374,7 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 			case ui.KeyDown:
 				if ev.Mods == 0 && len(filtered) > 0 {
 					st.LinkActiveIdx = (st.LinkActiveIdx + 1) % len(filtered)
-					ensureCandidateVisible(st.LinkActiveIdx)
+					st.LinkRevealPending = true
 					bui.InvalidateContext(c)
 					return true
 				}
@@ -7399,7 +7385,7 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 					} else {
 						st.LinkActiveIdx--
 					}
-					ensureCandidateVisible(st.LinkActiveIdx)
+					st.LinkRevealPending = true
 					bui.InvalidateContext(c)
 					return true
 				}
@@ -7434,67 +7420,76 @@ func (st *BlockState) renderLinkPopover(id string, cb Callbacks) {
 
 		// Scrollable candidate list with relative directory path.
 		if len(filtered) > 0 {
-			listScr := bui.Scroll(linkScroll).Key("mm-link-list-" + id).
-				Style(style.Width(style.Fill), style.MaxHeight(linkListMaxH))
-			listScr.Children(func() {
-				listCol := ui.Column().Key("mm-link-col-"+id).Style(style.Width(style.Fill), style.Gap(linkCandidateGap))
-				listCol.Children(func() {
-					for i, nc := range filtered {
-						idx := i
-						cand := nc
-						isActive := st.LinkActiveIdx == idx
-						row := ui.ButtonBase().Key("mm-link-note-"+id+"-"+cand.RelPath).
-							Style(style.Width(style.Fill), style.Height(linkCandidateRowH), style.Padding(0, theme.Space8, 0, theme.Space8), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Start), style.Gap(theme.Space8), style.Cursor(style.CursorPointer)).Label(cand.Title)
-						type mindmapLinkPickerSelectionMatch struct{ id string }
-						slide := isActive && glassShell && bui.SlidesSelection()
-						if glassShell {
-							// A sliding capsule, drawn as the row's first child, is the selection surface.
-							bui.GlassListRowSurface(row, isActive && !slide, false)
-						} else if isActive {
-							row.Style(style.Background(pal.SelectionBG))
-						} else {
-							row.Style(style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover)))
-						}
-						row.Children(func() {
-							if slide {
-								bui.SlidingSelectionPill(mindmapLinkPickerSelectionMatch{id: id})
-							}
-							icCol := pal.TextSecondary
-							if isActive {
-								icCol = pal.Accent
-							}
-							icons.DrawAnimated(icons.Note, theme.IconInline, pal.DuoIconColors(icCol), isActive)
-							infoCol := ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(theme.Space2))
-							infoCol.Children(func() {
-								titleCol := pal.Text
-								if isActive && !glassShell {
-									titleCol = pal.SelectionFG
-								}
-								ui.Text(cand.Title).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(titleCol), style.SingleLine(true), style.Ellipsis("…"))
-								dispPath := cand.DisplayPath
-								if dispPath == "" {
-									dispPath = cand.RelPath
-								}
-								dir := filepath.ToSlash(filepath.Dir(dispPath))
-								pathLabel := dispPath
-								if dir != "." && dir != "" {
-									pathLabel = dir + "/"
-								}
-								ui.Text(pathLabel).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
-							})
-						})
-						row.OnClick(func() {
-							st.applyLink(cand.RelPath, cb)
-							st.focusCanvas(cb)
-							bui.InvalidateContext(c)
-						})
+			listEl := bui.VirtualMenuList(bui.VirtualMenuListOptions{
+				ID:           "mm-link-list-" + id,
+				Scroll:       linkScroll,
+				Count:        len(filtered),
+				RowHeight:    linkCandidateRowH,
+				Height:       linkListH,
+				Cursor:       st.LinkActiveIdx,
+				RevealCursor: &st.LinkRevealPending,
+				Row: func(idx int) {
+					cand := filtered[idx]
+					isActive := st.LinkActiveIdx == idx
+					row := ui.ButtonBase().Key("mm-link-note-"+id+"-"+cand.RelPath).
+						Style(style.Width(style.Fill), style.Height(linkCandidateRowH), style.NoShrink(true), style.Padding(0, theme.Space10), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Start), style.Gap(theme.Space10), style.Cursor(style.CursorPointer)).Label(cand.Title)
+					type mindmapLinkPickerSelectionMatch struct{ id string }
+					slide := isActive && glassShell && bui.SlidesSelection()
+					if glassShell {
+						// A sliding capsule, drawn as the row's first child, is the selection surface.
+						bui.GlassListRowSurface(row, isActive && !slide, false)
+					} else if isActive {
+						row.Style(style.Background(pal.SelectionBG))
+					} else {
+						row.Style(style.Hover(style.Background(pal.MenuHover)), style.Pressed(style.Background(pal.MenuHover)))
 					}
-				})
+					row.Children(func() {
+						if slide {
+							bui.SlidingSelectionPill(mindmapLinkPickerSelectionMatch{id: id})
+						}
+						icCol := pal.TextSecondary
+						if isActive {
+							icCol = pal.Accent
+						}
+						icons.DrawAnimated(icons.Note, theme.IconRow, pal.DuoIconColors(icCol), isActive)
+						infoCol := ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(theme.Space2))
+						infoCol.Children(func() {
+							titleCol := pal.Text
+							if isActive && !glassShell {
+								titleCol = pal.SelectionFG
+							}
+							ui.Text(cand.Title).Style(style.FontSize(theme.FontSmall), style.FontWeight(style.Weight(theme.WeightControl)), style.TextColor(titleCol), style.SingleLine(true), style.Ellipsis("…"))
+							dispPath := cand.DisplayPath
+							if dispPath == "" {
+								dispPath = cand.RelPath
+							}
+							dir := filepath.ToSlash(filepath.Dir(dispPath))
+							pathLabel := dispPath
+							if dir != "." && dir != "" {
+								pathLabel = dir + "/"
+							}
+							ui.Text(pathLabel).Style(style.FontSize(theme.FontMeta), style.TextColor(pal.TextSecondary), style.SingleLine(true), style.Ellipsis("…")).TruncateMiddle()
+						})
+					})
+					row.OnClick(func() {
+						st.applyLink(cand.RelPath, cb)
+						st.focusCanvas(cb)
+						bui.InvalidateContext(c)
+					})
+				},
+			})
+			sb := bui.StandardScrollbarStyle(pal)
+			sb.TrackWidth, sb.ThumbWidth, sb.Square, sb.Flush = linkGutter, 3, false, false
+			listEl.Style(style.Padding(0, linkGutter)).ScrollbarStyle(sb)
+			listEl.OnScroll(func(ev ui.ScrollEvent) bool {
+				bui.NotifyScrollActivity()
+				listTakesScroll = (ev.DY > 0 && linkScroll.Y() < linkScroll.MaxY()-0.5) || (ev.DY < 0 && linkScroll.Y() > 0.5)
+				return false
 			})
 		}
 
 		// Footer action bar: [Remove] [Open] ... [Cancel] [Apply]
-		btnRow := ui.Row().Key("mm-link-btns-"+id).Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space6))
+		btnRow := ui.Row().Key("mm-link-btns-"+id).Style(style.Width(style.Fill), style.Margin(0, linkGutter), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(theme.Space6))
 		btnRow.Children(func() {
 			leftBtns := ui.Row().Key("mm-link-lbtns-"+id).Style(style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
 			leftBtns.Children(func() {
@@ -7720,7 +7715,7 @@ func (st *BlockState) renderShortcutsPopover(id string, cb Callbacks) {
 			})
 		})
 
-		scr := bui.Scroll(ensureScrollState(&st.ShortcutsScroll)).Key("mm-sc-scroll-" + id).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
+		scr := bui.Scroll(ensureScrollState(&st.ShortcutsScroll)).Key("mm-sc-scroll-"+id).Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0))
 		scr.Children(func() {
 			listGap := theme.Space10
 			if glassShell {
