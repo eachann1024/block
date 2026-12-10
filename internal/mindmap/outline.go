@@ -530,11 +530,8 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 	rootID := activeRoot.ID
 	draftSig := st.outlineDraftSignal(rootID, activeRoot.Text)
 	titleHovered := st.outlineHoveredID == rootID
-	titleDragOver := !cb.ReadOnly && st.outlineDragOverID == rootID
+	titleHoverSig := ui.NewSignal(titleHovered)
 	titleRowAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space2, theme.Space4, theme.Space8, theme.Space4), style.Align(style.Start), style.Gap(theme.Space6), style.Radius(theme.RadiusSM)}
-	if titleDragOver {
-		titleRowAttrs = append(titleRowAttrs, style.Background(pal.Accent.Alpha(0.1)))
-	}
 	titleRow := ui.Row().Key(fmt.Sprintf("mm-out-title-row-%s-%d", id, rootID)).Style(titleRowAttrs...)
 	titleRow.OnHover(func(in bool) {
 		if bui.IsScrollingForHover(ui.Element{}) {
@@ -545,6 +542,7 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 		} else if !in && st.outlineHoveredID == rootID {
 			st.outlineHoveredID = 0
 		}
+		titleHoverSig.Set(in)
 	})
 	if !cb.ReadOnly {
 		// Dropping a row on the title makes it the first item under it.
@@ -553,21 +551,20 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 				if st.outlineDragOverID != rootID || st.outlineDragPos != DropInside {
 					st.outlineDragOverID = rootID
 					st.outlineDragPos = DropInside
-					bui.InvalidateContext(c)
+					titleRow.Repaint()
 				}
 			} else if !over && st.outlineDragOverID == rootID {
 				st.outlineDragOverID = 0
 				st.outlineDragPos = DropNone
-				bui.InvalidateContext(c)
+				titleRow.Repaint()
 			}
 		})
-		if titleDragOver {
-			titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
-				if r.W > 1 && r.H > 1 {
-					p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), 1, theme.RadiusSM)
-				}
-			})
-		}
+		titleRow.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			if st.outlineDragOverID == rootID && r.W > 1 && r.H > 1 {
+				p.Fill(r, pal.Accent.Alpha(0.1), theme.RadiusSM)
+				p.Border(ui.Rect{X: r.X + 0.5, Y: r.Y + 0.5, W: r.W - 1, H: r.H - 1}, pal.Accent.Alpha(0.5), 1, theme.RadiusSM)
+			}
+		})
 		titleRow.OnDrop(func(dropped outlineDragItem, _ ui.Point) {
 			st.outlineDragOverID = 0
 			st.outlineDragPos = DropNone
@@ -763,16 +760,17 @@ func (st *BlockState) renderOutlineTitle(id string, activeRoot *Node, fullscreen
 		})
 
 		hasLink := strings.TrimSpace(activeRoot.Link) != ""
-		showActions := !cb.ReadOnly && (titleHovered || st.OutlineFocusID == rootID || taFocused || st.LinkNodeID == rootID)
-		if hasLink || showActions {
+		if hasLink || !cb.ReadOnly {
 			trail := ui.Row().Key(fmt.Sprintf("mm-out-title-trail-%s-%d", id, rootID)).
 				Style(style.Height(theme.LineHeading), style.Align(style.Center), style.Gap(theme.Space4), style.NoShrink(true))
 			trail.Children(func() {
 				if hasLink {
 					st.renderOutlineLinkBadge(fmt.Sprintf("mm-out-title-link-%s-%d", id, rootID), activeRoot, true, cb)
 				}
-				if showActions {
-					st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, activeRoot.IsTopic() && isDeletable(activeRoot), cb)
+				if !cb.ReadOnly {
+					ui.Show(func() bool { return titleHoverSig.Get() || st.OutlineFocusID == rootID || taFocused || st.LinkNodeID == rootID }, func() {
+						st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-title-act-%s-%d", id, rootID), activeRoot, activeRoot.IsTopic() && isDeletable(activeRoot), cb)
+					})
 				}
 			})
 		}
@@ -791,10 +789,6 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 		item.Children(func() {
 			rowHovered := st.outlineHoveredID == node.ID
 			inRange := st.outlineRangeSet[node.ID]
-			dropPos := DropNone
-			if st.outlineDragOverID == node.ID {
-				dropPos = st.outlineDragPos
-			}
 			rowAttrs := []style.Attr{style.Width(style.Fill), style.Padding(theme.Space2, theme.Space6, theme.Space2, 0), style.Align(style.Start), style.Radius(theme.RadiusSM)}
 			glassShell := theme.GlassShellEnabled()
 			if inRange && glassShell {
@@ -832,31 +826,33 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 			})
 			if !cb.ReadOnly {
 				row.Drag(outlineDragItem{NodeID: node.ID})
-				var lastLocalX, lastLocalY float32
-				row.OnPointerMove(func(x, y float32) {
-					lastLocalX, lastLocalY = x, y
-					if st.outlineDragOverID == node.ID {
-						b := row.Bounds()
-						np := outlineDropPos(node, x, y, b.H)
-						if np != st.outlineDragPos {
-							st.outlineDragPos = np
-							bui.InvalidateContext(c)
-						}
-					}
-				})
 				row.OnDragOver(func(dragged outlineDragItem, over bool) {
 					if over && outlineCanDrop(st.Root.FindByID(dragged.NodeID), node) {
-						b := row.Bounds()
-						np := outlineDropPos(node, lastLocalX, lastLocalY, b.H)
+						np := st.outlineDragPos
+						if st.outlineDragOverID != node.ID || np == DropNone {
+							np = DropAfter
+						}
 						if st.outlineDragOverID != node.ID || st.outlineDragPos != np {
 							st.outlineDragOverID = node.ID
 							st.outlineDragPos = np
-							bui.InvalidateContext(c)
+							row.Repaint()
 						}
 					} else if !over && st.outlineDragOverID == node.ID {
 						st.outlineDragOverID = 0
 						st.outlineDragPos = DropNone
-						bui.InvalidateContext(c)
+						row.Repaint()
+					}
+				})
+				row.OnDragMove(func(dragged outlineDragItem, at ui.Point) {
+					if !outlineCanDrop(st.Root.FindByID(dragged.NodeID), node) {
+						return
+					}
+					b := row.Bounds()
+					np := outlineDropPos(node, at.X-b.X, at.Y-b.Y, b.H)
+					if st.outlineDragOverID != node.ID || st.outlineDragPos != np {
+						st.outlineDragOverID = node.ID
+						st.outlineDragPos = np
+						row.Repaint()
 					}
 				})
 				row.OnDrop(func(dropped outlineDragItem, at ui.Point) {
@@ -869,15 +865,27 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 					bui.InvalidateContext(c)
 				})
 			}
-			if inRange && glassShell {
-				g := pal.Glass(false)
-				row.DrawOver(func(p *ui.Painter, r ui.Rect) {
-					if r.W > 1 && r.H > 1 {
-						half := theme.GlassBorderWidth * 0.5
-						p.Border(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, g.ListSelectedBorder, theme.GlassBorderWidth, theme.RadiusSM)
+			glassListBorder := pal.Glass(false).ListSelectedBorder
+			row.DrawOver(func(p *ui.Painter, r ui.Rect) {
+				if inRange && glassShell && r.W > 1 && r.H > 1 {
+					half := theme.GlassBorderWidth * 0.5
+					p.Border(ui.Rect{X: r.X + half, Y: r.Y + half, W: r.W - theme.GlassBorderWidth, H: r.H - theme.GlassBorderWidth}, glassListBorder, theme.GlassBorderWidth, theme.RadiusSM)
+				}
+				if !cb.ReadOnly && st.outlineDragOverID == node.ID && st.outlineDragPos != DropNone && r.W > 4 {
+					left := outlineFoldSlotW + outlineMarkSlotW*0.5
+					var y float32
+					switch st.outlineDragPos {
+					case DropBefore:
+						y = r.Y
+					case DropInside:
+						y = r.Y + r.H - 2
+						left += outlineIndentStep
+					default:
+						y = r.Y + r.H - 2
 					}
-				})
-			}
+					p.Fill(ui.Rect{X: r.X + left, Y: y, W: max(r.W-left, 12), H: 2}, pal.Accent, 1)
+				}
+			})
 
 			row.Children(func() {
 				// Leading gutter aligned to first text line (theme.LineTitle = 22px).
@@ -1161,23 +1169,6 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 					}
 				})
 
-				// Drop indicator: a line above / below, or an indented line for "as child".
-				if dropPos != DropNone {
-					left := outlineFoldSlotW + outlineMarkSlotW*0.5
-					indAttrs := []style.Attr{style.Position(style.Absolute), style.Right(0), style.Height(2), style.Radius(theme.RadiusPill), style.Background(pal.Accent), style.ZIndex(2)}
-					switch dropPos {
-					case DropBefore:
-						indAttrs = append(indAttrs, style.Top(-2))
-					case DropInside:
-						indAttrs = append(indAttrs, style.Bottom(-2))
-						left += outlineIndentStep
-					default:
-						indAttrs = append(indAttrs, style.Bottom(-2))
-					}
-					indAttrs = append(indAttrs, style.Left(left))
-					ui.Box().Key(fmt.Sprintf("mm-out-drop-%s-%d", id, node.ID)).Style(indAttrs...)
-				}
-
 				// Link jump button stays in-flow; hover/focus quick actions float over the right edge
 				// so the TextArea width never shrinks and re-wraps on hover/focus transitions.
 				if hasLink {
@@ -1187,16 +1178,17 @@ func (st *BlockState) renderOutlineBranch(id string, parent *Node, depth int, fu
 						st.renderOutlineLinkBadge(fmt.Sprintf("mm-out-link-%s-%d", id, node.ID), node, false, cb)
 					})
 				}
-				showActions := !cb.ReadOnly && (rowHovered || focused || taFocused || st.LinkNodeID == node.ID)
-				if showActions {
-					rightOffset := theme.Space6
-					if hasLink {
-						rightOffset += theme.HeightMicro + theme.Space4
-					}
-					actOverlay := ui.Row().Key(fmt.Sprintf("mm-out-act-wrap-%s-%d", id, node.ID)).
-						Style(style.Position(style.Absolute), style.Top(theme.Space2), style.Right(rightOffset), style.Height(theme.LineTitle), style.Align(style.Center), style.Gap(theme.Space2), style.Padding(0, theme.Space2, 0, theme.Space2), style.Radius(theme.RadiusSM), style.Background(pal.Paper.Alpha(0.92)), style.ZIndex(3))
-					actOverlay.Children(func() {
-						st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
+				if !cb.ReadOnly {
+					ui.Show(func() bool { return rowHoverSig.Get() || focused || taFocused || st.LinkNodeID == node.ID }, func() {
+						rightOffset := theme.Space6
+						if hasLink {
+							rightOffset += theme.HeightMicro + theme.Space4
+						}
+						actOverlay := ui.Row().Key(fmt.Sprintf("mm-out-act-wrap-%s-%d", id, node.ID)).
+							Style(style.Position(style.Absolute), style.Top(theme.Space2), style.Right(rightOffset), style.Height(theme.LineTitle), style.Align(style.Center), style.Gap(theme.Space2), style.Padding(0, theme.Space2, 0, theme.Space2), style.Radius(theme.RadiusSM), style.Background(pal.Paper.Alpha(0.92)), style.ZIndex(3))
+						actOverlay.Children(func() {
+							st.renderOutlineNodeQuickActions(fmt.Sprintf("mm-out-act-%s-%d", id, node.ID), node, !node.IsTopic(), cb)
+						})
 					})
 				}
 			})

@@ -100,7 +100,7 @@ type TabMenuState struct {
 	natFileIconsLen int
 	natWidths       []float32
 
-	// Ghost slot drag-and-drop state (Ghost Slot Reflow).
+	// Ghost slot drag-and-drop state (DrawOver preview without full-tree Invalidate).
 	GhostActive     bool
 	GhostIndex      int
 	GhostLabel      string
@@ -108,6 +108,7 @@ type TabMenuState struct {
 	GhostSourcePath string
 	GhostWidth      float32
 	ghostTabMids    []float32
+	ghostTabRects   []ui.Rect
 	ghostLastHitX   float32
 	ghostHasHitX    bool
 }
@@ -447,7 +448,7 @@ func RenderTitlebar(p TitlebarProps) {
 					next := over && dragged.SlotID != ""
 					if p.MenuState.leftPluginDrop != next {
 						p.MenuState.leftPluginDrop = next
-						blockui.Invalidate()
+						left.Repaint()
 					}
 				}
 			})
@@ -463,12 +464,12 @@ func RenderTitlebar(p TitlebarProps) {
 				}
 				blockui.Invalidate()
 			})
-			if p.MenuState != nil && p.MenuState.leftPluginDrop {
-				accent := pal.Accent
-				left.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+			accent := pal.Accent
+			left.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				if p.MenuState != nil && p.MenuState.leftPluginDrop {
 					pt.Fill(ui.Rect{X: r.X + r.W - 2, Y: r.Y + 6, W: 2, H: max(r.H-12, 12)}, accent, 1)
-				})
-			}
+				}
+			})
 		}
 		left.Children(func() {
 			if p.AIImmersive {
@@ -774,7 +775,7 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 						next := over && dragged.SlotID != ""
 						if p.MenuState.leftPluginDrop != next {
 							p.MenuState.leftPluginDrop = next
-							blockui.Invalidate()
+							leftCap.Repaint()
 						}
 					}
 				})
@@ -790,12 +791,12 @@ func RenderGlassTitlebarOverlay(p TitlebarProps) {
 					}
 					blockui.Invalidate()
 				})
-				if p.MenuState != nil && p.MenuState.leftPluginDrop {
-					accent := pal.Accent
-					leftCap.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+				accent := pal.Accent
+				leftCap.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					if p.MenuState != nil && p.MenuState.leftPluginDrop {
 						pt.Fill(ui.Rect{X: r.X + r.W - 2, Y: r.Y + 6, W: 2, H: max(r.H-12, 12)}, accent, 1)
-					})
-				}
+					}
+				})
 			}
 			leftCap.Children(func() {
 				if showExpand {

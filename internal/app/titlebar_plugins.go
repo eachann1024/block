@@ -357,13 +357,46 @@ func renderPageMoreExtensionsSection(
 					}
 
 					if p.OnReorderPluginButton != nil {
+						var trayDropOver, trayDropAfter bool
+						row.OnDragOver(func(dragged pluginButtonDragItem, over bool) {
+							next := over && dragged.SlotID != "" && dragged.SlotID != slotID
+							if trayDropOver != next {
+								trayDropOver = next
+								row.Repaint()
+							}
+						})
+						row.OnDragMove(func(dragged pluginButtonDragItem, at ui.Point) {
+							if dragged.SlotID == "" || dragged.SlotID == slotID {
+								return
+							}
+							bRect := row.Bounds()
+							after := bRect.H > 0 && at.Y >= bRect.Y+bRect.H*0.5
+							if !trayDropOver || trayDropAfter != after {
+								trayDropOver = true
+								trayDropAfter = after
+								row.Repaint()
+							}
+						})
 						row.OnDrop(func(dropped pluginButtonDragItem, at ui.Point) {
+							trayDropOver = false
 							if dropped.SlotID != "" && dropped.SlotID != slotID {
 								bRect := row.Bounds()
 								after := bRect.H > 0 && at.Y >= bRect.Y+bRect.H*0.5
 								p.OnReorderPluginButton(dropped.SlotID, slotID, after, false)
 								blockui.Invalidate()
+							} else {
+								row.Repaint()
 							}
+						})
+						row.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
+							if !trayDropOver {
+								return
+							}
+							y := rect.Y
+							if trayDropAfter {
+								y = rect.Y + rect.H - 2
+							}
+							pt.Fill(ui.Rect{X: rect.X + 6, Y: y, W: max(rect.W-12, 16), H: 2}, pal.Accent, 1)
 						})
 					}
 

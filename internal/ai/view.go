@@ -79,7 +79,8 @@ func (c *Controller) RenderPanel() {
 	if fullscreen {
 		panelAttrs = append(panelAttrs, style.Width(style.Fill), style.Grow(1))
 	} else {
-		panelAttrs = append(panelAttrs, style.Width(panelW), style.NoShrink(true))
+		aiWSig := bui.ResizeWidthSignal("ai-panel-resize", panelW)
+		panelAttrs = append(panelAttrs, style.Dynamic(func() style.Attr { return style.Width(aiWSig.Get()) }), style.NoShrink(true))
 	}
 	panel := ui.Column().Key("ai-chat-panel").Style(panelAttrs...)
 	panel.DrawOver(func(_ *ui.Painter, r ui.Rect) {

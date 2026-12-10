@@ -203,33 +203,9 @@ func (s *Session) activateBlockDrag(fromIdx int) {
 	s.dragSlot = -1
 	s.dragLevelKey = [2]int{-2, -2}
 	s.dragLevelOffset = 0
-	if s.doc == nil || fromIdx < 0 || fromIdx >= len(s.doc.Blocks) {
-		return
-	}
-	b := &s.doc.Blocks[fromIdx]
-	end := s.dragSubtreeEnd(fromIdx)
-	var totalH float32
-	for i := fromIdx; i <= end; i++ {
-		if len(s.folded) > 0 && i > fromIdx && s.isBlockHiddenByFold(i) {
-			continue
-		}
-		if r, ok := s.blockRect(s.doc.Blocks[i].ID); ok && r.H > 0 {
-			totalH += r.H
-		}
-	}
-	compactH := s.dragCompactRowHeight(fromIdx)
-	isTall := totalH-compactH > s.scale(14)
-	isBlockSurface := b.Kind == model.BlockImage || b.Kind == model.BlockTable ||
-		b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML || b.Kind == model.BlockCallout
-	if isBlockSurface || end > fromIdx || isTall {
-		s.dragCollapsed = true
-		if totalH > compactH {
-			s.dragSavedHeight = totalH - compactH
-		}
-		for i := fromIdx + 1; i <= end; i++ {
-			s.deleteBlockRect(s.doc.Blocks[i].ID)
-		}
-	}
+	s.dragCollapsed = false
+	s.dragSavedHeight = 0
+	_ = fromIdx
 }
 
 func collapsedDragBlockIcon(b *model.Block) icons.Icon {
@@ -712,7 +688,7 @@ func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.Bloc
 			if !s.dragActive {
 				if math.Hypot(float64(wx-s.dragStartPt.X), float64(wy-s.dragStartPt.Y)) >= blockDragThreshold {
 					s.activateBlockDrag(idx)
-					appUi.Invalidate()
+					s.repaintEditorRoot()
 				}
 			}
 			if s.dragActive {
@@ -720,7 +696,7 @@ func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.Bloc
 				s.updateBlockDropTarget(idx, wx, wy)
 				s.autoScrollOnDrag(wy)
 				if s.dragOverIdx != prevOver || s.dragAfter != prevAfter || s.dragIndent != prevIndent {
-					appUi.Invalidate()
+					s.repaintEditorRoot()
 				}
 			}
 		case ui.PointerCancel:

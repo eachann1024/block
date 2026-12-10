@@ -129,7 +129,9 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 			if !th.hasPointer || math.Abs(float64(px-th.pointerX)) > 1 || math.Abs(float64(py-th.pointerY)) > 1 {
 				th.pointerX, th.pointerY, th.hasPointer = px, py, true
 				th.lastActive = time.Now()
-				InvalidateContext(c)
+				if !st.Scrubbing && !st.VolScrubbing {
+					InvalidateContext(c)
+				}
 			}
 		})
 		layer.OverlayShortcut(0, ui.KeyEscape, slot.Close)
@@ -140,7 +142,9 @@ func RenderVideoTheater(player *ui.VideoPlayer, st *VideoControlState, th *Video
 		now := c.Now()
 		wake := func() {
 			th.lastActive = time.Now()
-			InvalidateContext(c)
+			if !st.Scrubbing && !st.VolScrubbing {
+				InvalidateContext(c)
+			}
 		}
 		if th.lastActive.IsZero() {
 			th.lastActive = now

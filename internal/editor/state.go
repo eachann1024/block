@@ -412,6 +412,8 @@ type Session struct {
 	imgResizeBlock         model.BlockID
 	imgResizeStartPct      float32
 	imgResizeCurPct        float32
+	imgResizePctSigs       map[model.BlockID]*ui.Signal[float32]
+	imgResizeActiveSigs    map[model.BlockID]*ui.Signal[bool]
 
 	// Table block UI
 	tableActiveBlock  model.BlockID
@@ -431,6 +433,7 @@ type Session struct {
 	tableDragBlock    model.BlockID
 	tableDragKind     string // "", "col", "row"
 	tableDragIndex    int
+	tableDragTarget   int
 	tableDragStartPt  ui.Point
 	tableDragActive   bool
 	tableDragMoved    bool

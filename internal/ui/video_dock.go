@@ -31,7 +31,9 @@ func renderVideoCapsuleDock(player *ui.VideoPlayer, st *VideoControlState, opts 
 	wrap := ui.Column().Key(opts.ID+"-dock").Style(s.Position(s.Absolute), s.Left(theme.Space12), s.Right(theme.Space12), s.Bottom(max(opts.BottomInset, theme.Space12)), s.Align(s.Center), s.Gap(theme.Space6), videoChromeTransition())
 	wrap.OnHover(func(in bool) {
 		st.DockHovered = in
-		Invalidate()
+		if !st.Scrubbing && !st.VolScrubbing {
+			Invalidate()
+		}
 	})
 	wrap.Children(func() {
 		if st.SpeedMenuOpen {
@@ -81,18 +83,16 @@ func renderVideoCapsuleDock(player *ui.VideoPlayer, st *VideoControlState, opts 
 				st.SeekBy(target, videoSeekStep, now)
 			})
 
-			timeText := func(d time.Duration) {
-				// TODO(mygo 1.0): .TextColor(muted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ApplyUIFontFeatures(ui.Text(FormatMediaDuration(d)).
-					Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true)), "tnum")
-			}
+			posSig := st.posSignal(pos)
 			ui.Box().Style(s.Width(theme.Space4))
-			timeText(pos)
+			ApplyUIFontFeatures(ui.Text(func() string { return FormatMediaDuration(posSig.Get()) }).
+				Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true)), "tnum")
 			ui.Box().Style(s.Grow(1), s.MinWidth(theme.VideoVolumeSliderW)).Children(func() {
 				renderVideoScrubber(opts.ID+"-scrubber", pal, theater, target, st, pos, dur, opts.OnInteract)
 			})
 			if dur > 0 {
-				timeText(dur)
+				ApplyUIFontFeatures(ui.Text(FormatMediaDuration(dur)).
+					Style(s.FontSize(theme.FontMeta), s.FixedLineHeight(theme.LineMeta), s.TextColor(muted), s.SingleLine(true), s.NoShrink(true)), "tnum")
 			}
 			ui.Box().Style(s.Width(theme.Space4))
 

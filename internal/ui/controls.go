@@ -1180,10 +1180,51 @@ func drawGlassResizeGrip(p *ui.Painter, r ui.Rect, show, hold float32, pal theme
 	p.Fill(grip, fill, gripW/2)
 }
 
+type resizeDragState struct {
+	hovered bool
+	held    bool
+	startX  float32
+	startW  float32
+	wSig    *ui.Signal[float32]
+}
+
+var resizeDragStates = map[string]*resizeDragState{}
+
+func getResizeDragState(id string, initial float32) *resizeDragState {
+	if id == "" {
+		return &resizeDragState{wSig: ui.NewSignal(initial)}
+	}
+	st, ok := resizeDragStates[id]
+	if !ok {
+		st = &resizeDragState{wSig: ui.NewSignal(initial)}
+		resizeDragStates[id] = st
+	}
+	return st
+}
+
+// ResizeWidthSignal returns a persistent width signal shared between a resize
+// handle and its host panel so PointerMove updates width reactively via
+// style.Dynamic without triggering a full-tree Invalidate() during the drag.
+func ResizeWidthSignal(id string, initial float32) *ui.Signal[float32] {
+	st := getResizeDragState(id, initial)
+	if !st.held && st.wSig.Peek() != initial {
+		st.wSig.Set(initial)
+	}
+	return st.wSig
+}
+
 func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, reset float32, idleLine bool, onChange ...func(float32)) bool {
 	var notify func(float32)
 	if len(onChange) > 0 {
 		notify = onChange[0]
+	}
+	initW := float32(0)
+	if width != nil {
+		initW = *width
+	}
+	st := getResizeDragState(id, initW)
+	if !st.held && initW > 0 && st.wSig.Peek() != initW {
+		st.wSig.Set(initW)
 	}
 	pal := theme.Ocean()
 	slotAttrs := []s.Attr{s.Width(0), s.Height(s.Fill), s.NoShrink(true)}
@@ -1209,68 +1250,77 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 		if id != "" {
 			h.Key(id)
 		}
-		hovered := false
-		held := false
-		startX := float32(0)
-		startW := float32(0)
 		h.OnHover(func(in bool) {
-			hovered = in
+			st.hovered = in
 			h.Repaint()
 		})
 		h.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
 				if ev.Button == 0 {
-					if reset > 0 && ev.Clicks == 2 && *width != reset {
+					curW := st.wSig.Peek()
+					if curW <= 0 && width != nil {
+						curW = *width
+					}
+					if reset > 0 && ev.Clicks == 2 && curW != reset {
 						next := max(min(reset, maxW), minW)
-						*width = next
+						if width != nil {
+							*width = next
+						}
+						st.wSig.Set(next)
 						if notify != nil {
 							notify(next)
 						}
 						Invalidate()
 						return
 					}
-					held = true
-					startX = ev.Window.X
-					startW = *width
+					st.held = true
+					st.startX = ev.Window.X
+					st.startW = curW
 					h.Repaint()
 				}
 			case ui.PointerMove:
-				if held {
-					dx := ev.Window.X - startX
+				if st.held {
+					dx := ev.Window.X - st.startX
 					delta := dx
 					if invert {
 						delta = -dx
 					}
-					next := max(min(startW+delta, maxW), minW)
-					if next != *width {
-						*width = next
-						if notify != nil {
-							notify(next)
+					next := max(min(st.startW+delta, maxW), minW)
+					if next != st.wSig.Peek() {
+						if width != nil {
+							*width = next
 						}
-						Invalidate()
+						st.wSig.Set(next)
+						h.Repaint()
 					}
 				}
 			case ui.PointerRelease, ui.PointerCancel:
-				if held {
-					held = false
+				if st.held {
+					st.held = false
+					finalW := st.wSig.Peek()
+					if width != nil {
+						*width = finalW
+					}
+					if notify != nil {
+						notify(finalW)
+					}
 					h.Repaint()
+					Invalidate()
 				}
 			}
 		})
 		if glassGrip {
 			h.Draw(func(p *ui.Painter, r ui.Rect) {
 				var show, hold float32
-				if hovered || held {
+				if st.hovered || st.held {
 					show = 1
 				}
-				if held {
+				if st.held {
 					hold = 1
 				}
 				drawGlassResizeGrip(p, r, show, hold, pal)
 			})
-			if id != "" {
-			}
 			return
 		}
 		h.Draw(func(p *ui.Painter, r ui.Rect) {
@@ -1280,21 +1330,21 @@ func resizeHandle(id string, width *float32, minW, maxW float32, invert bool, re
 				lineW, color = 1, pal.SidebarBorder
 			}
 			switch {
-			case held:
+			case st.held:
 				lineW, color = theme.ResizeLineWidth, pal.Accent
-			case hovered:
+			case st.hovered:
 				lineW, color = theme.ResizeLineWidth, pal.MenuBorder
 			}
 			if lineW <= 0 {
 				return
 			}
 			if theme.GlassShellEnabled() {
-				if hovered && !held {
+				if st.hovered && !st.held {
 					color = pal.BtnBorder
 				}
 				if theme.GlassUsesOpaqueSurface(p.Preferences()) {
 					lineW = max(lineW, theme.GlassAccessibleBorderWidth)
-					if !held {
+					if !st.held {
 						color = pal.GlassOutlineOn(pal.Sidebar)
 					}
 				}

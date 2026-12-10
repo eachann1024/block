@@ -730,7 +730,14 @@ func RenderSidebar(p SidebarProps) {
 	}
 
 	glassShell := theme.GlassShellEnabled()
-	root := ui.Row().Key("sidebar").Style(style.Width(w), style.Height(style.Fill), style.NoShrink(true))
+	rootAttrs := []style.Attr{style.Height(style.Fill), style.NoShrink(true)}
+	if !p.FloatingCard && p.Width != nil {
+		wSig := blockui.ResizeWidthSignal("sidebar-resize", w)
+		rootAttrs = append(rootAttrs, style.Dynamic(func() style.Attr { return style.Width(wSig.Get()) }))
+	} else {
+		rootAttrs = append(rootAttrs, style.Width(w))
+	}
+	root := ui.Row().Key("sidebar").Style(rootAttrs...)
 	if p.FloatingCard && !glassShell {
 		root.Style(style.Background(pal.Sidebar))
 	}
@@ -740,15 +747,17 @@ func RenderSidebar(p SidebarProps) {
 			blockui.GlassSlabSurface(col, glassActive)
 		}
 		allowFileDrop := p.OnDropFiles != nil
+		fileDragOverSig := ui.NewSignal(allowFileDrop && p.State.FileDragOver)
 		if allowFileDrop {
 			col.OnFileDragOver(func(over bool) {
 				if p.State.FileDragOver != over {
 					p.State.FileDragOver = over
-					blockui.Invalidate()
+					fileDragOverSig.Set(over)
 				}
 			})
 			col.OnFileDrop(func(dropped []string) {
 				p.State.FileDragOver = false
+				fileDragOverSig.Set(false)
 				if len(dropped) > 0 {
 					p.OnDropFiles(dropped)
 				}
@@ -757,7 +766,6 @@ func RenderSidebar(p SidebarProps) {
 		} else {
 			p.State.FileDragOver = false
 		}
-		fileDragOver := allowFileDrop && p.State.FileDragOver
 		col.Children(func() {
 			if glassShell && !p.FloatingCard {
 				if p.RenderGlassBrand != nil {
@@ -804,12 +812,14 @@ func RenderSidebar(p SidebarProps) {
 				next := over && (canDropFirst(dragged) || canDropToRoot(dragged))
 				if p.State.TopDropOver != next {
 					p.State.TopDropOver = next
-					blockui.Invalidate()
+					topDrop.Repaint()
 				}
 			})
-			if p.State.TopDropOver {
-				topDrop.Style(style.BorderWidth(0, 0, 2, 0), style.BorderColor(pal.Accent))
-			}
+			topDrop.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
+				if p.State.TopDropOver {
+					pt.Fill(ui.Rect{X: rect.X, Y: rect.Y + rect.H - 2, W: rect.W, H: 2}, pal.Accent, 1)
+				}
+			})
 			topDrop.OnDrop(func(dropped treeDragItem, _ ui.Point) {
 				p.State.ClearDrag()
 				if canDropFirst(dropped) {
@@ -902,7 +912,27 @@ func RenderSidebar(p SidebarProps) {
 						// plain left-click clears multi-selection while keeping tree focus.
 						contentH := float32(len(rows))*theme.TreeRowPitch + theme.Space16
 						rootDropMinH := max(scrollBounds.H-contentH, theme.Space24)
-						rootDrop := ui.Box().Key("tree-root-drop").Style(style.Width(style.Fill), style.MinHeight(rootDropMinH), style.Radius(theme.RadiusSM), style.Align(style.Center), style.Justify(style.Center))
+						rootDropOverSig := ui.NewSignal(p.State.RootDropOver)
+						rootDrop := ui.Box().Key("tree-root-drop").Style(
+							style.Width(style.Fill), style.MinHeight(rootDropMinH), style.Radius(theme.RadiusSM),
+							style.Align(style.Center), style.Justify(style.Center),
+							style.Dynamic(func() style.Attr {
+								if rootDropOverSig.Get() {
+									return style.Of(
+										style.Background(pal.SelectionBG.Alpha(0.28)),
+										style.BorderWidth(1),
+										style.BorderColor(pal.Accent.Alpha(0.55)),
+										style.Padding(theme.Space8),
+									)
+								}
+								return style.Of(
+									style.Background(style.Transparent),
+									style.BorderWidth(0),
+									style.BorderColor(style.Transparent),
+									style.Padding(0),
+								)
+							}),
+						)
 						rootDrop.OnDragOver(func(dragged treeDragItem, over bool) {
 							next := over && canDropToRoot(dragged)
 							if p.State.RootDropOver != next {
@@ -914,20 +944,23 @@ func RenderSidebar(p SidebarProps) {
 								} else if p.State.DropTargetPath == p.ActiveNotebook {
 									p.State.ClearDrag()
 								}
-								blockui.Invalidate()
+								rootDropOverSig.Set(next)
+								treeFocus.Repaint()
 							}
 						})
 						if p.State.RootDropOver {
 							anyDragOver = true
-							rootDrop.Style(style.Background(pal.SelectionBG.Alpha(0.28)), style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.55)), style.Padding(theme.Space8))
-							rootDrop.Children(func() {
+						}
+						rootDrop.Children(func() {
+							ui.Show(rootDropOverSig.Get, func() {
 								ui.Text(theme.Tr("移至根目录", "Move to Root")).
 									Style(style.FontSize(theme.FontSmall), style.FixedLineHeight(theme.LineSmall), style.FontWeight(style.Weight(
 										theme.WeightControl)), style.TextColor(pal.SelectionFG), style.SingleLine(true))
 							})
-						}
+						})
 						rootDrop.OnDrop(func(dropped treeDragItem, _ ui.Point) {
 							p.State.ClearDrag()
+							rootDropOverSig.Set(false)
 							if canDropToRoot(dropped) {
 								treeFocus.Focus()
 								sidebarMoveItems(p, dropped.allPaths(), p.ActiveNotebook)
@@ -1205,9 +1238,9 @@ func RenderSidebar(p SidebarProps) {
 					}
 				}
 			})
-			if fileDragOver {
+			ui.Show(fileDragOverSig.Get, func() {
 				renderSidebarFileDropOverlay(p, pal, glassShell)
-			}
+			})
 		})
 
 		// Right-edge resize splitter (omitted inside rounded floating edge card).
@@ -1839,16 +1872,20 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 			dragPayload.FilePaths = fps
 		}
 	}
-	p.State.TreeDragGate.Attach(btn, entry.Path, dragPayload, blockui.DefaultDragThreshold)
-	btn.OnDragging(func(dragging bool) {
+	draggingSig := ui.NewSignal(p.State.DraggingRowPath == entry.Path)
+	p.State.TreeDragGate.Attach(btn, entry.Path, dragPayload, blockui.DefaultDragThreshold, func(dragging bool) {
 		if dragging {
 			if p.State.DraggingRowPath != entry.Path {
 				p.State.DraggingRowPath = entry.Path
-				blockui.Invalidate()
 			}
-		} else if p.State.DraggingRowPath == entry.Path {
-			p.State.DraggingRowPath = ""
-			blockui.Invalidate()
+			draggingSig.Set(true)
+			treeFocus.Repaint()
+		} else {
+			if p.State.DraggingRowPath == entry.Path {
+				p.State.DraggingRowPath = ""
+			}
+			draggingSig.Set(false)
+			treeFocus.Repaint()
 		}
 	})
 
@@ -1890,7 +1927,7 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 		if !ok {
 			if p.State.DropTargetPath == entry.Path {
 				p.State.ClearDrag()
-				blockui.Invalidate()
+				treeFocus.Repaint()
 			}
 			return
 		}
@@ -1898,34 +1935,15 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 		p.State.DropTargetPath = entry.Path
 		p.State.DropIntoDir = into
 		p.State.DropAfter = after
-		// Spring-loaded folder: auto-expand a collapsed folder after hovering over it.
-		if into && entry.IsDir && !r.Expanded {
-			now := c.Now()
-			if p.State.HoverExpandDir != cleanEntry {
-				p.State.HoverExpandDir = cleanEntry
-				p.State.HoverExpandSince = now
-				blockui.ScheduleInvalidate(treeHoverExpandDelay)
-			} else if now.Sub(p.State.HoverExpandSince) >= treeHoverExpandDelay {
-				p.State.ToggleDir(entry.Path)
-				p.State.HoverExpandDir = ""
-				p.State.HoverExpandSince = time.Time{}
-				changed = true
-			} else {
-				blockui.ScheduleInvalidate(treeHoverExpandDelay - now.Sub(p.State.HoverExpandSince) + 16*time.Millisecond)
-			}
-		} else if p.State.HoverExpandDir == cleanEntry {
-			p.State.HoverExpandDir = ""
-			p.State.HoverExpandSince = time.Time{}
-		}
 		if changed {
-			blockui.Invalidate()
+			treeFocus.Repaint()
 		}
 	}
 	btn.OnDragOver(func(dragged treeDragItem, over bool) {
 		if !over {
 			if p.State.DropTargetPath == entry.Path {
 				p.State.ClearDrag()
-				blockui.Invalidate()
+				treeFocus.Repaint()
 			}
 			return
 		}
@@ -1950,15 +1968,7 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 	dragOverHere := p.State.DropTargetPath == entry.Path
 	isDropInto := dragOverHere && p.State.DropIntoDir
 	isDropReorder := dragOverHere && !p.State.DropIntoDir
-	dropAfter := p.State.DropAfter
-	if isDropInto && entry.IsDir && !r.Expanded && p.State.HoverExpandDir == cleanEntry && !p.State.HoverExpandSince.IsZero() {
-		if c.Now().Sub(p.State.HoverExpandSince) >= treeHoverExpandDelay {
-			p.State.ToggleDir(entry.Path)
-			p.State.HoverExpandDir = ""
-			p.State.HoverExpandSince = time.Time{}
-			blockui.Invalidate()
-		}
-	}
+	_ = c
 
 	hoverBG := pal.ShellChrome().Hover
 	if p.FloatingCard {
@@ -2124,22 +2134,18 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 				}
 				blockui.Invalidate()
 			})
-			iconBtn.OnPointer(func(ev ui.PointerEvent) {
-				if ev.Kind == ui.PointerPress && ev.Button == 1 {
-					b := iconBtn.Bounds()
-					openContextMenu(b.X+ev.X, b.Y+ev.Y)
-				}
-			})
 		} else {
 			drawLeadingIcon(litRow || menuTarget, false)
 		}
 		rowTitle, extBadge := splitSidebarFileLabel(entry)
 		ui.Text(rowTitle).Style(style.FontSize(theme.FontBody), style.FixedLineHeight(theme.LineBody), style.FontWeight(style.Weight(theme.WeightRegular)), style.TextColor(pal.Text), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Ellipsis("…"))
-		if p.State.DraggingRowPath == entry.Path && len(dragPayload.Paths) > 1 {
-			ui.Box().Style(style.Padding(0, theme.Space6), style.Height(theme.KeycapHeight), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Background(pal.Accent)).Children(func() {
-				ui.Text(strconv.Itoa(len(dragPayload.Paths))).
-					Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
-						theme.WeightControl)), style.TextColor(pal.AccentText), style.SingleLine(true))
+		if len(dragPayload.Paths) > 1 {
+			ui.Show(draggingSig.Get, func() {
+				ui.Box().Style(style.Padding(0, theme.Space6), style.Height(theme.KeycapHeight), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center), style.Radius(theme.RadiusPill), style.Background(pal.Accent)).Children(func() {
+					ui.Text(strconv.Itoa(len(dragPayload.Paths))).
+						Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.FontWeight(style.Weight(
+							theme.WeightControl)), style.TextColor(pal.AccentText), style.SingleLine(true))
+				})
 			})
 		}
 		if entry.IsDir && !r.Expanded && p.ActiveNote != "" && isSameOrDescendant(p.ActiveNote, entry.Path) {
@@ -2162,20 +2168,28 @@ func renderTreeRow(p SidebarProps, rows []flatTreeRow, r flatTreeRow, treeFocus 
 			p.State.IconPickerRowBounds = rb
 		}
 	}
-	if showCursor || isDropReorder {
-		btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
-			if showCursor && !isDropInto && !isDropReorder {
-				pt.Border(rect, pal.Accent, 1.5, rowRadius)
+	btn.DrawOver(func(pt *ui.Painter, rect ui.Rect) {
+		liveOver := p.State.DropTargetPath == entry.Path
+		liveInto := liveOver && p.State.DropIntoDir
+		liveReorder := liveOver && !p.State.DropIntoDir
+		if liveInto {
+			pt.Fill(rect, pal.Selected.Alpha(0.55), rowRadius)
+			pt.Border(rect, pal.Accent, 1.5, rowRadius)
+			return
+		}
+		if liveReorder {
+			pt.Fill(rect, hoverBG.Alpha(0.6), rowRadius)
+			y := rect.Y
+			if p.State.DropAfter {
+				y = rect.Y + rect.H - 2
 			}
-			if isDropReorder {
-				y := rect.Y
-				if dropAfter {
-					y = rect.Y + rect.H - 2
-				}
-				pt.Fill(ui.Rect{X: rect.X + indent, Y: y, W: max(rect.W-indent-6, 16), H: 2}, pal.Accent, 1)
-			}
-		})
-	}
+			pt.Fill(ui.Rect{X: rect.X + indent, Y: y, W: max(rect.W-indent-6, 16), H: 2}, pal.Accent, 1)
+			return
+		}
+		if showCursor {
+			pt.Border(rect, pal.Accent, 1.5, rowRadius)
+		}
+	})
 
 	btn.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind != ui.PointerPress {
@@ -2516,7 +2530,7 @@ func renderSidebarPopups(p SidebarProps) {
 										p.State.NBDragTarget = nb
 										p.State.NBDragAfter = after
 										p.State.ConfirmForgetNotebook = ""
-										row.Repaint()
+										inner.Repaint()
 									}
 								}
 								row.OnDragOver(func(dragged nbDragItem, over bool) {
@@ -2524,7 +2538,7 @@ func renderSidebarPopups(p SidebarProps) {
 										if p.State.NBDragTarget == nb {
 											p.State.NBDragTarget = ""
 											p.State.NBDragAfter = false
-											row.Repaint()
+											inner.Repaint()
 										}
 										return
 									}
@@ -2590,7 +2604,7 @@ func renderSidebarPopups(p SidebarProps) {
 								if slidePill {
 									blockui.SlidingSelectionPill(notebookSwitcherSelectionMatch{})
 								}
-								sel := ui.ButtonBase().Key("nb-sel:"+nb).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(selGap), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(noteDisplayTitle(nb, true))
+								sel := ui.ButtonBase().Key("nb-select:"+nb).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Fill), style.Gap(selGap), style.Align(style.Center), style.Cursor(style.CursorPointer)).Label(noteDisplayTitle(nb, true))
 								if len(p.Notebooks) > 1 && p.OnReorderNotebooks != nil && !confirming {
 									p.State.NBDragGate.Attach(sel, nb, nbDragItem{Path: nb, Index: ix}, blockui.DefaultDragThreshold)
 								}

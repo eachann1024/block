@@ -660,7 +660,13 @@ func (m *Manager) RenderSettingsSidebar(isDrawer bool, onDismissDrawer func()) {
 	wrap := ui.Row().Key("settings-sidebar-wrap").Style(style.NoShrink(true), style.Height(style.Fill))
 	internalui.ApplyUIFontFeatures(wrap)
 	wrap.Children(func() {
-		colAttrs := []style.Attr{style.Width(sbW), style.Height(style.Fill), style.NoShrink(true)}
+		colAttrs := []style.Attr{style.Height(style.Fill), style.NoShrink(true)}
+		if !isDrawer && m.SidebarWidth != nil {
+			sbWSig := internalui.ResizeWidthSignal("settings-sidebar-resize", sbW)
+			colAttrs = append(colAttrs, style.Dynamic(func() style.Attr { return style.Width(sbWSig.Get()) }))
+		} else {
+			colAttrs = append(colAttrs, style.Width(sbW))
+		}
 		if isDrawer && !glassShell {
 			colAttrs = append(colAttrs, style.Background(pal.Sidebar))
 		}

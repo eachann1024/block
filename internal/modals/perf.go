@@ -63,10 +63,26 @@ type perfExtraState struct {
 	// lastMemRepaint is when memory alone last caused a repaint (guarded by perfMu).
 	lastMemRepaint time.Time
 	// cpuOff records that the previous sample already differed from the painted CPU figure.
-	cpuOff     bool
-	dragging   bool
-	dragStart  ui.Point
-	dragOrigin ui.Point
+	cpuOff      bool
+	dragging    bool
+	dragStart   ui.Point
+	dragOrigin  ui.Point
+	offsetSig   *ui.Signal[ui.Point]
+	draggingSig *ui.Signal[bool]
+}
+
+func (m *Manager) perfOffsetSignal() *ui.Signal[ui.Point] {
+	if m.perfState.offsetSig == nil {
+		m.perfState.offsetSig = ui.NewSignal(m.perfOffset)
+	}
+	return m.perfState.offsetSig
+}
+
+func (m *Manager) perfDraggingSignal() *ui.Signal[bool] {
+	if m.perfState.draggingSig == nil {
+		m.perfState.draggingSig = ui.NewSignal(m.perfState.dragging)
+	}
+	return m.perfState.draggingSig
 }
 
 func (m *Manager) perfExtra() *perfExtraState {
@@ -126,6 +142,13 @@ func (m *Manager) OpenPerformance() {
 	m.perfCancel = cancel
 	m.perfOpen = true
 	m.perfOffset = ui.Point{}
+	if ex.offsetSig != nil {
+		ex.offsetSig.Set(ui.Point{})
+	}
+	ex.dragging = false
+	if ex.draggingSig != nil {
+		ex.draggingSig.Set(false)
+	}
 	m.perfSamples = 0
 	m.perfScanErr = ""
 	ex.refreshGen++
@@ -929,18 +952,27 @@ func (m *Manager) renderPerformanceModal() {
 	winW, winH := internalui.WindowSize(c)
 	limitX := max((winW-720)/2, 0) + 120
 	limitY := max((winH-520)/2, 20)
+	offsetSig := m.perfOffsetSignal()
+	dragSig := m.perfDraggingSignal()
 	clampOffset := func() {
 		m.perfOffset.X = max(-limitX, min(limitX, m.perfOffset.X))
 		m.perfOffset.Y = max(-limitY, min(limitY, m.perfOffset.Y))
 	}
 	clampOffset()
-	internalui.Dialog("perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset, OnClose: m.ClosePerformance}, func() {
+	if offsetSig.Peek() != m.perfOffset {
+		offsetSig.Set(m.perfOffset)
+	}
+	internalui.Dialog("perf-modal", title, &open, internalui.ModalLayout{Width: 720, MaxHeight: 620, Centered: true, Offset: m.perfOffset, OffsetSig: offsetSig, OnClose: m.ClosePerformance}, func() {
 		// Header bar (borderless, draggable).
-		hdrCursor := style.CursorGrab
-		if m.perfState.dragging {
-			hdrCursor = style.CursorGrabbing
-		}
-		header := ui.Row().Key("perf-header").Style(style.Cursor(hdrCursor), style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20), style.Align(style.Center), style.Justify(style.SpaceBetween))
+		header := ui.Row().Key("perf-header").Style(
+			style.Dynamic(func() style.Attr {
+				if dragSig.Get() {
+					return style.Cursor(style.CursorGrabbing)
+				}
+				return style.Cursor(style.CursorGrab)
+			}),
+			style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20), style.Align(style.Center), style.Justify(style.SpaceBetween),
+		)
 		header.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
@@ -948,19 +980,19 @@ func (m *Manager) renderPerformanceModal() {
 					m.perfState.dragging = true
 					m.perfState.dragStart = ev.Window
 					m.perfState.dragOrigin = m.perfOffset
-					m.requestRedraw()
+					dragSig.Set(true)
 				}
 			case ui.PointerMove:
 				if m.perfState.dragging {
 					m.perfOffset.X = m.perfState.dragOrigin.X + (ev.Window.X - m.perfState.dragStart.X)
 					m.perfOffset.Y = m.perfState.dragOrigin.Y + (ev.Window.Y - m.perfState.dragStart.Y)
 					clampOffset()
-					m.requestRedraw()
+					offsetSig.Set(m.perfOffset)
 				}
-			case ui.PointerRelease:
+			case ui.PointerRelease, ui.PointerCancel:
 				if m.perfState.dragging {
 					m.perfState.dragging = false
-					m.requestRedraw()
+					dragSig.Set(false)
 				}
 			}
 		})

@@ -155,6 +155,10 @@ type RichInputOptions struct {
 	OnResolveCmdLink func(pt ui.Point, lay *TextLayout, text string) string
 	// OnContextMenu appends optional host items to the RichInput context menu.
 	OnContextMenu func(m *ui.Menu)
+	// OnDragMove runs during an active pointer drag inside this input with the
+	// current window-space pointer position, allowing the host to bridge into
+	// cross-block or cross-cell selection without calling Invalidate() mid-drag.
+	OnDragMove func(winPt ui.Point)
 }
 
 type richLayoutKey struct {
@@ -243,6 +247,7 @@ type RichInputState struct {
 	onEdge           func(RichEdge) bool
 	onOpenLink       func(url string)
 	onResolveCmdLink func(pt ui.Point, lay *TextLayout, text string) string
+	onDragMove       func(winPt ui.Point)
 
 	edgeSyncedInChange bool
 	blinkPos           int
@@ -349,6 +354,16 @@ func (s *RichInputState) OrderedSelection() (lo, hi int) {
 // Dragging reports whether a pointer drag gesture initiated inside this input is active.
 func (s *RichInputState) Dragging() bool {
 	return s.dragging && !s.pressLinkPending
+}
+
+// CancelDrag clears any in-flight pointer drag state without modifying selection.
+func (s *RichInputState) CancelDrag() {
+	if s == nil {
+		return
+	}
+	s.dragging = false
+	s.pressLink = ""
+	s.pressLinkPending = false
 }
 
 // Composing reports whether an IME preedit session is active.
@@ -1632,7 +1647,7 @@ func (s *RichInputState) handleKey(key ui.Key, mods ui.Modifiers) bool {
 	return false
 }
 
-func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent) {
+func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent, box ui.Element) {
 	switch ev.Kind {
 	case ui.PointerPress:
 		if ev.Button != 0 {
@@ -1707,7 +1722,9 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent) {
 			}
 		}
 		s.dragStart = [2]int{s.anchor, s.caret}
-		Invalidate()
+		if box.Valid() {
+			box.Repaint()
+		}
 
 	case ui.PointerMove:
 		if !s.dragging {
@@ -1758,7 +1775,12 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent) {
 		if s.onSelect != nil {
 			s.onSelect(s.anchor, s.caret)
 		}
-		Invalidate()
+		if s.onDragMove != nil {
+			s.onDragMove(ev.Window)
+		}
+		if box.Valid() {
+			box.Repaint()
+		}
 
 	case ui.PointerRelease, ui.PointerCancel:
 		if ev.Button != 0 {
@@ -1775,6 +1797,9 @@ func (s *RichInputState) handlePointerEvent(ev ui.PointerEvent) {
 		s.pressLink = ""
 		if link != "" && ev.Kind == ui.PointerRelease && ev.Mods == ui.Cmd && s.onOpenLink != nil {
 			s.onOpenLink(link)
+		}
+		if box.Valid() {
+			box.Repaint()
 		}
 		Invalidate()
 	}
@@ -2285,6 +2310,7 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 	st.onEdge = opts.OnEdge
 	st.onOpenLink = opts.OnOpenLink
 	st.onResolveCmdLink = opts.OnResolveCmdLink
+	st.onDragMove = opts.OnDragMove
 	winActive := c.WindowActive().Peek()
 	if (st.pressLink != "" || st.pressLinkPending) && (!winActive || c.Modifiers() != ui.Cmd) {
 		st.pressLink = ""
@@ -2368,7 +2394,9 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 		}
 		return false
 	})
-	box.OnPointer(st.handlePointerEvent)
+	box.OnPointer(func(ev ui.PointerEvent) {
+		st.handlePointerEvent(ev, box)
+	})
 	buildContextMenu := func(m *ui.Menu) {
 		if !opts.ReadOnly {
 			m.EditItems()

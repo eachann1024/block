@@ -4815,17 +4815,17 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 				st.Camera.X -= dx / st.Camera.Scale
 				st.Camera.Y -= dy / st.Camera.Scale
 				st.PanLastX, st.PanLastY = ev.X, ev.Y
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 			if st.BoxSelecting {
 				st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 			if st.TopicDragID != 0 {
 				st.moveTopicDrag(ev.X, ev.Y)
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 			if st.DragNodeID != 0 {
@@ -4855,21 +4855,21 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						}
 					}
 				}
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 			if spacePanReady {
 				if st.HoveredID != 0 || st.HoveredHit != HitNone {
 					st.HoveredID = 0
 					st.HoveredHit = HitNone
-					bui.InvalidateContext(c)
+					canvas.Repaint()
 				}
 				return
 			}
 			prevHovID, prevHovHit := st.HoveredID, st.HoveredHit
 			st.refreshHoverAt(ev.X, ev.Y, cb.ReadOnly)
 			if st.HoveredID != prevHovID || st.HoveredHit != prevHovHit {
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 			}
 
 		case ui.PointerPress:
@@ -4925,7 +4925,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.panStartX, st.panStartY = ev.X, ev.Y
 					st.PanLastX, st.PanLastY = ev.X, ev.Y
 				}
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 			if ev.Button != 0 {
@@ -4959,7 +4959,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.panStartX, st.panStartY = ev.X, ev.Y
 					st.PanLastX, st.PanLastY = ev.X, ev.Y
 				}
-				bui.InvalidateContext(c)
+				canvas.Repaint()
 				return
 			}
 
@@ -5008,7 +5008,7 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 						st.panStartX, st.panStartY = ev.X, ev.Y
 						st.PanLastX, st.PanLastY = ev.X, ev.Y
 					}
-					bui.InvalidateContext(c)
+					canvas.Repaint()
 					return
 				}
 				if !cb.ReadOnly && !hit.Node.IsTopic() && ev.Clicks <= 1 {
@@ -5018,6 +5018,8 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.DragCurrX, st.DragCurrY = ev.X, ev.Y
 					st.DragTargetID = 0
 					st.DragPos = DropNone
+					canvas.Repaint()
+					return
 				}
 			default:
 				additive := (ev.Mods & (ui.Shift | ui.Cmd | ui.Ctrl)) != 0
@@ -5036,6 +5038,8 @@ func (st *BlockState) renderCanvasView(id string, fullscreen bool, cb Callbacks)
 					st.BoxStartX, st.BoxStartY = ev.X, ev.Y
 					st.BoxCurrX, st.BoxCurrY = ev.X, ev.Y
 				}
+				canvas.Repaint()
+				return
 			}
 			bui.InvalidateContext(c)
 

@@ -113,7 +113,9 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 			s.typingPointer = &ui.Point{X: x, Y: y}
 		} else if s.typingPointer != nil && *s.typingPointer != (ui.Point{X: x, Y: y}) {
 			s.typingPointer = nil
-			appUi.Invalidate()
+			if !s.isAnyPointerDragging() {
+				appUi.Invalidate()
+			}
 		}
 	})
 	root.OnHover(func(in bool) {
@@ -156,11 +158,12 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	root.Draw(func(_ *ui.Painter, r ui.Rect) {
 		s.editorRect = r
 	})
-	root.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+	root.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.editorRect = r
-		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) {
+		if len(s.annotations) > 0 && !nearDocRect(r, editorBounds) && !s.isAnyPointerDragging() {
 			appUi.Invalidate()
 		}
+		s.paintLiveDragOverlay(p, r, pal)
 	})
 
 	s.preUpdateBlockDrag()
@@ -607,7 +610,6 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 
 		// Render floating overlays
 		s.renderTrailingAddOverlay(readOnly)
-		s.renderBoxSelectMarquee()
 		s.renderFindBar()
 		s.renderImageToolbarOverlay()
 		s.renderSelectionToolbar()
@@ -1092,9 +1094,7 @@ func (s *Session) renderBlockRowMeta(idx int, readOnly bool, meta frameBlockMeta
 			band := highlightBand(r)
 			p.Border(band, pal.Editor().JumpRing.Alpha(s.jumpAlpha), theme.JumpHighlightBorderW, theme.RadiusSM)
 		}
-		if dragTarget {
-			s.paintBlockDropMarker(p, r, b, pal)
-		}
+		_ = dragTarget
 	})
 	if s.dragActive && s.dragBlockID == id {
 		row.Style(style.Opacity(0.55))
@@ -2068,6 +2068,9 @@ func (s *Session) renderEditableTextBlock(idx int, b *model.Block, fontSize floa
 						s.recordRightStyleBias(b.ID, false, tableCellKey{}, s.doc.Blocks[idx].Spans, prevOff, anchor, caret)
 					}
 				}
+			},
+			OnDragMove: func(winPt ui.Point) {
+				s.handleRichInputDragMove(st, idx, winPt)
 			},
 			OnCopy: func(svc appUi.Services) bool {
 				return s.CopySelection(svc)
@@ -3569,6 +3572,7 @@ func (s *Session) renderTableBlock(idx int, b *model.Block, isFocused, isHovered
 						}
 					}
 					s.paintTableSelectionFrames(p, gr, id, tbl, colWidths, pal, tblCols)
+					s.paintTableLiveDragPreview(p, gr, id, tbl, colWidths, pal)
 				})
 				cellOffsets := buildTableCellOffsets(tbl)
 				grid.Children(func() {
@@ -3957,6 +3961,9 @@ func (s *Session) renderTableCell(blockIdx int, blockID model.BlockID, tbl *mode
 							s.recordRightStyleBias(blockID, true, tableCellKey{BlockID: blockID, Row: rIdx, Col: cIdx}, cell.Spans, prevOff, anchor, caret)
 						}
 					}
+				},
+				OnDragMove: func(winPt ui.Point) {
+					s.handleRichTableCellDragMove(st, blockIdx, blockID, rIdx, cIdx, winPt)
 				},
 				OnCopy: func(svc appUi.Services) bool {
 					return s.CopySelection(svc)
@@ -4538,10 +4545,17 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 	}
 
 	outer := ui.Column().Key("img-outer").Style(style.Width(style.Fill), style.Align(align))
+	pctSig := s.imageResizePctSignal(id, widthPct)
+	activeSig := s.imageResizeActiveSignal(id, dragging)
 	outer.Children(func() {
-		frameWrap := ui.Box().Key(fmt.Sprintf("img-wrap-%d", id))
+		frameWrap := ui.Box().Key(fmt.Sprintf("img-wrap-%d", id)).Style(style.Dynamic(func() style.Attr {
+			return style.Width(style.Percent(pctSig.Get()))
+		}))
 		if !readOnly {
 			frameWrap.OnHover(func(in bool) {
+				if s.imgResizeBlock != 0 {
+					return
+				}
 				if in {
 					if s.hoveredImgFrame != id {
 						s.hoveredImgFrame = id
@@ -4564,7 +4578,7 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 			}
 			picBox := ui.Box().Key(fmt.Sprintf("img-frame-%d", id)).Style(style.Width(style.Fill), style.Radius(picRadius), style.Overflow(style.Clip), style.Cursor(picCursor), style.BorderWidth(1), style.BorderColor(picBorder))
 			picBox.OnHover(func(in bool) {
-				if appUi.IsScrollingForHover(ui.Element{}) {
+				if appUi.IsScrollingForHover(ui.Element{}) || s.imgResizeBlock != 0 {
 					return
 				}
 				if in {
@@ -4787,23 +4801,34 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 							winX := ev.Window.X
 							switch ev.Kind {
 							case ui.PointerPress:
+								curPct := pctSig.Peek()
+								if curPct <= 0 {
+									curPct = widthPct
+								}
 								s.imgResizeBlock = id
-								s.imgResizeStartPct = widthPct
-								s.imgResizeCurPct = widthPct
+								s.imgResizeStartPct = curPct
+								s.imgResizeCurPct = curPct
 								s.imgResizeStartX = winX
-								appUi.Invalidate()
+								activeSig.Set(true)
 							case ui.PointerMove:
 								if s.imgResizeBlock == id {
 									dx := winX - s.imgResizeStartX
 									deltaPct := (dx * sideDir * scale / availW) * 100
-									s.imgResizeCurPct = clampFloat32(s.imgResizeStartPct+deltaPct, 10, 100)
-									appUi.Invalidate()
+									nextPct := clampFloat32(s.imgResizeStartPct+deltaPct, 10, 100)
+									s.imgResizeCurPct = nextPct
+									pctSig.Set(nextPct)
 								}
-							case ui.PointerRelease:
+							case ui.PointerRelease, ui.PointerCancel:
 								if s.imgResizeBlock == id {
 									finalPct := clampFloat32(s.imgResizeCurPct, 10, 100)
 									startPct := s.imgResizeStartPct
 									s.imgResizeBlock = 0
+									activeSig.Set(false)
+									if ev.Kind == ui.PointerCancel {
+										pctSig.Set(startPct)
+										appUi.Invalidate()
+										return
+									}
 									if math.Abs(float64(finalPct-startPct)) >= 0.5 {
 										if bIdx := s.blockIndexByID(id); bIdx >= 0 && bIdx < len(s.doc.Blocks) {
 											s.pushUndo()
@@ -4826,27 +4851,22 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 				}
 			}
 
-			// Apply the drag delta to the current layout, including both rails.
-			dragging = s.imgResizeBlock == id
-			if dragging {
-				widthPct = s.imgResizeCurPct
-			}
-			frameWrap.Style(style.Width(style.Percent(widthPct)))
-
-			if dragging {
-				pctText := fmt.Sprintf("%d%%", int(math.Round(float64(widthPct))))
+			ui.Show(activeSig.Get, func() {
 				badge := ui.Row().Key(fmt.Sprintf("img-pct-%d", id)).Style(style.Position(style.Absolute), style.Right(appUi.MenuPx(theme.Space12)), style.Bottom(appUi.MenuPx(theme.Space10)), style.Height(appUi.MenuPx(theme.HeightCompact)), style.Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space8)), style.Align(style.Center), style.Justify(style.Center), appUi.TooltipFadeTransition()).IgnoreInput(true)
 				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
 				if !theme.GlassShellEnabled() {
 					badge.Style(style.Radius(appUi.MenuPx(theme.RadiusSM)))
 				}
 				badge.Children(func() {
-					t := ui.Text(pctText).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true))
-					if cdFont := resolvedCodeFont(); cdFont != "" {
-						t.Style(style.Font(cdFont))
-					}
+					ui.Dynamic(func() {
+						pctText := fmt.Sprintf("%d%%", int(math.Round(float64(pctSig.Get()))))
+						t := ui.Text(pctText).Style(style.FontSize(appUi.MenuPx(theme.FontBody)), style.FontWeight(style.Weight(theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true))
+						if cdFont := resolvedCodeFont(); cdFont != "" {
+							t.Style(style.Font(cdFont))
+						}
+					})
 				})
-			}
+			})
 		})
 	})
 

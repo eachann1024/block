@@ -9129,14 +9129,15 @@ func (w *Workspace) renderWorkspaceChrome() {
 						// 18px glass slabs beside the solid paper card.
 						if glassShell {
 							w.chatDockP = blockui.DockPanelGapHandoff("docked-ai-slot", layout.ChatDocked && aiOpen, layout.ChatWidth, dockGap, true, exitedAIImmersive, dockHandoff, func() {
-								chatW := w.ai.PanelWidth()
+								chatW := layout.ChatWidth
 								maxChat := ChatLimit(vpW-3*theme.GlassShellPad, layout.SidebarWidth+dockGap, !layout.SidebarDocked, ChatMinW, ChatMaxW)
+								aiWSig := blockui.ResizeWidthSignal("ai-panel-resize", chatW)
 								blockui.SeamlessInvertResizeHandle("ai-panel-resize", &chatW, ChatMinW, maxChat, theme.AIPanelDefaultWidth, func(nextW float32) {
 									w.ai.SyncPanelWidth(nextW)
 									blockui.Invalidate()
 								})
 								aiSlab := blockui.GlassSlabSurface(
-									ui.Column().Key("ai-glass-slab").Style(style.Width(layout.ChatWidth), style.Height(style.Fill), style.NoShrink(true), blockui.AIDockMorphTransition()),
+									ui.Column().Key("ai-glass-slab").Style(style.Dynamic(func() style.Attr { return style.Width(aiWSig.Get()) }), style.Height(style.Fill), style.NoShrink(true), blockui.AIDockMorphTransition()),
 									glassActive,
 								)
 								aiSlab.Children(func() {

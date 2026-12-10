@@ -22,6 +22,7 @@ type ModalLayout struct {
 	Width, MaxHeight float32
 	Centered         bool
 	Offset           ui.Point
+	OffsetSig        *ui.Signal[ui.Point]
 	NoScroll         bool
 	OnClose          func()
 }
@@ -91,11 +92,15 @@ func Dialog(id, title string, open *bool, layout ModalLayout, body func()) {
 			}
 			card.Style(s.Dynamic(func() s.Attr {
 				g := slot.Geom()
+				off := g.Offset
+				if layout.OffsetSig != nil {
+					off = layout.OffsetSig.Get()
+				}
 				return s.Of(
 					s.Width(g.Width),
 					s.MaxHeight(g.MaxHeight),
-					s.Left(g.Offset.X),
-					s.Top(g.Offset.Y),
+					s.Left(off.X),
+					s.Top(off.Y),
 				)
 			})).Role(ui.RoleDialog).Label(title)
 			FloatingSurface(card, FloatingModal)

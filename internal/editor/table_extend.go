@@ -452,7 +452,7 @@ func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.Blo
 				}
 				if axisDist >= tableExtendActivateDist || math.Hypot(float64(wx-ext.startPt.X), float64(wy-ext.startPt.Y)) >= tableExtendActivateDist*1.5 {
 					ext.active = true
-					appUi.Invalidate()
+					s.repaintEditorRoot()
 				}
 			}
 			if ext.active {
@@ -465,8 +465,11 @@ func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.Blo
 				}
 				nextCount := ext.resolveCount(delta, s.scale(3))
 				if nextCount != ext.curCount {
-					s.applyTableExtendCount(idx, nextCount)
-					appUi.Invalidate()
+					ext.curCount = nextCount
+					if nextCount != ext.baseCount() {
+						ext.everChanged = true
+					}
+					s.repaintEditorRoot()
 				}
 			}
 		case ui.PointerCancel:

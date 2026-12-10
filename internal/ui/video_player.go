@@ -89,6 +89,7 @@ type VideoControlState struct {
 	VolScrubbing   bool
 	SpeedMenuOpen  bool
 	DockHovered    bool
+	posSig         *ui.Signal[time.Duration]
 
 	OSDText      string
 	OSDBadge     string
@@ -115,6 +116,15 @@ type VideoControlState struct {
 	menuCursor        int
 
 	PendingPlay bool
+}
+
+func (s *VideoControlState) posSignal(pos time.Duration) *ui.Signal[time.Duration] {
+	if s.posSig == nil {
+		s.posSig = ui.NewSignal(pos)
+	} else if !s.Scrubbing && s.posSig.Peek() != pos {
+		s.posSig.Set(pos)
+	}
+	return s.posSig
 }
 
 // ResetTransient clears transient gesture/OSD state while preserving BaseRate and SavedVolume.
@@ -844,7 +854,7 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 	}
 
 	// Keep the UI ticking smoothly while playing or while an OSD pill is visible.
-	if player != nil && player.Playing() {
+	if player != nil && player.Playing() && !st.Scrubbing && !st.VolScrubbing {
 		ScheduleInvalidate(100 * time.Millisecond)
 	}
 	osdActive := !st.OSDUntil.IsZero() && now.Before(st.OSDUntil)
@@ -1211,7 +1221,9 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 		}
 		dock.OnHover(func(in bool) {
 			st.DockHovered = in
-			Invalidate()
+			if !st.Scrubbing && !st.VolScrubbing {
+				Invalidate()
+			}
 		})
 		dock.Children(func() {
 			dur := player.Duration()
@@ -1269,16 +1281,18 @@ func RenderVideoPlayer(player *ui.VideoPlayer, st *VideoControlState, opts Video
 						st.SeekBy(target, videoSeekStep, now)
 					})
 
-					timeStr := FormatMediaDuration(pos)
-					if dur > 0 {
-						timeStr += " / " + FormatMediaDuration(dur)
-					}
+					posSig := st.posSignal(pos)
 					timeColor := pal.TextSecondary
 					if darkDock {
 						timeColor = pal.LightboxChromeMutedFG()
 					}
-					// TODO(mygo 1.0): .TextColor(timeColor) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-					ApplyUIFontFeatures(ui.Text(timeStr).
+					ApplyUIFontFeatures(ui.Text(func() string {
+						s := FormatMediaDuration(posSig.Get())
+						if dur > 0 {
+							s += " / " + FormatMediaDuration(dur)
+						}
+						return s
+					}).
 						Style(style.FontSize(theme.FontMeta), style.FixedLineHeight(theme.LineMeta), style.TextColor(timeColor), style.SingleLine(true), style.NoShrink(true), style.Margin(0, 0, 0, theme.Space4)), "tnum")
 				})
 
@@ -1625,12 +1639,15 @@ func renderVideoScrubber(
 		switch ev.Kind {
 		case ui.PointerPress, ui.PointerMove:
 			wasScrubbing := st.Scrubbing
+			st.Scrubbing = true
 			if !wasScrubbing && onInteract != nil {
 				onInteract()
 			}
-			st.Scrubbing = true
 			r := ratioFor(ev.X)
 			st.ScrubTarget = time.Duration(float64(dur) * r)
+			if st.posSig != nil {
+				st.posSig.Set(st.ScrubTarget)
+			}
 			now := time.Now()
 			if !wasScrubbing || st.lastScrubSeek.IsZero() || now.Sub(st.lastScrubSeek) >= videoScrubSeekInterval {
 				target.Seek(st.ScrubTarget)
@@ -1638,7 +1655,6 @@ func renderVideoScrubber(
 				st.lastSeekTarget = st.ScrubTarget
 			}
 			scrubber.Repaint()
-			Invalidate()
 		case ui.PointerRelease, ui.PointerCancel:
 			if st.Scrubbing {
 				st.Scrubbing = false
@@ -1817,10 +1833,11 @@ func renderVideoVolumeSlider(
 		}
 		switch ev.Kind {
 		case ui.PointerPress, ui.PointerMove:
-			if !st.VolScrubbing && onInteract != nil {
+			wasVolScrubbing := st.VolScrubbing
+			st.VolScrubbing = true
+			if !wasVolScrubbing && onInteract != nil {
 				onInteract()
 			}
-			st.VolScrubbing = true
 			b := slider.Bounds()
 			if b.W > 0 {
 				tw := max(b.W-2*padX, 1)
@@ -1830,7 +1847,6 @@ func renderVideoVolumeSlider(
 				mutedSig.Set(ratio <= 0.001)
 			}
 			slider.Repaint()
-			Invalidate()
 		case ui.PointerRelease, ui.PointerCancel:
 			st.VolScrubbing = false
 			slider.Repaint()

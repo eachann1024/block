@@ -107,7 +107,11 @@ func recordTabGhostMid(m *TabMenuState, ix, total int, r ui.Rect) {
 	if len(m.ghostTabMids) != total {
 		m.ghostTabMids = make([]float32, total)
 	}
+	if len(m.ghostTabRects) != total {
+		m.ghostTabRects = make([]ui.Rect, total)
+	}
 	m.ghostTabMids[ix] = r.X + r.W*0.5
+	m.ghostTabRects[ix] = r
 }
 
 func computeTabInsertIndex(m *TabMenuState, tabCount int, winX float32) int {
@@ -184,14 +188,14 @@ func handleTitlebarTabDrop(p TitlebarProps, containerEl ui.Element) bool {
 			m.GhostSourcePath = path
 			m.GhostWidth = ghostPillWidth(label, ext)
 			if changed {
-				blockui.Invalidate()
+				containerEl.Repaint()
 			}
 		}
 		containerEl.OnDragOver(func(dragged tabBarDragPayload, over bool) {
 			if !over {
 				if m != nil && m.GhostActive {
 					m.ClearGhost()
-					blockui.Invalidate()
+					containerEl.Repaint()
 				}
 				return
 			}
@@ -244,7 +248,7 @@ func handleTitlebarTabDrop(p TitlebarProps, containerEl ui.Element) bool {
 			if !over {
 				if m.GhostActive && m.GhostSourcePath == "" {
 					m.ClearGhost()
-					blockui.Invalidate()
+					containerEl.Repaint()
 				}
 				return
 			}
@@ -258,7 +262,7 @@ func handleTitlebarTabDrop(p TitlebarProps, containerEl ui.Element) bool {
 			m.GhostSourcePath = ""
 			m.GhostWidth = ghostPillWidth(label, true)
 			if changed {
-				blockui.Invalidate()
+				containerEl.Repaint()
 			}
 		})
 		containerEl.OnFileDragMove(func(at ui.Point) {
@@ -268,7 +272,7 @@ func handleTitlebarTabDrop(p TitlebarProps, containerEl ui.Element) bool {
 			insertIdx := resolveInsertIdxAt(at.X, true)
 			if m.GhostIndex != insertIdx {
 				m.GhostIndex = insertIdx
-				blockui.Invalidate()
+				containerEl.Repaint()
 			}
 		})
 		containerEl.OnDataDrop(tabFileDropOptions, func(dropped transfer.Drop) {
@@ -281,7 +285,42 @@ func handleTitlebarTabDrop(p TitlebarProps, containerEl ui.Element) bool {
 		})
 	}
 
-	return m != nil && m.GhostActive
+	pal := theme.Ocean()
+	dropRad := theme.RadiusMD
+	if theme.GlassShellEnabled() {
+		dropRad = theme.RadiusPill
+	}
+	containerEl.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		if m == nil || !m.GhostActive || r.W <= 0 || r.H <= 0 {
+			return
+		}
+		pt.Fill(r, pal.Accent.Alpha(0.06), dropRad)
+		pt.Border(r, pal.Accent.Alpha(0.45), 1, dropRad)
+		if !shouldShowGhostSlot(p, m) && len(p.Tabs) > 0 {
+			return
+		}
+		var x float32
+		rects := m.ghostTabRects
+		switch {
+		case len(p.Tabs) == 0 || len(rects) == 0:
+			x = r.X + theme.Space8
+		case m.GhostIndex <= 0:
+			x = rects[0].X - tabStripGap*0.5
+		case m.GhostIndex >= len(rects):
+			last := rects[len(rects)-1]
+			x = last.X + last.W + tabStripGap*0.5
+		default:
+			prev := rects[m.GhostIndex-1]
+			next := rects[m.GhostIndex]
+			x = (prev.X + prev.W + next.X) * 0.5
+		}
+		x = min(max(x, r.X+4), r.X+r.W-4)
+		barH := min(tabPillH, max(r.H-8, 12))
+		barY := r.Y + (r.H-barH)*0.5
+		pt.Fill(ui.Rect{X: x - 1.5, Y: barY, W: 3, H: barH}, pal.Accent, 1.5)
+	})
+
+	return false
 }
 
 func renderTabGhostPill(p TitlebarProps, m *TabMenuState) {
@@ -834,18 +873,16 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 			Rows:      []blockui.TooltipRow{{Trigger: tip}},
 		})
 	}
+	hoverSig := ui.NewSignal(false)
+	draggingSelfSig := ui.NewSignal(false)
 	pill.OnHover(func(in bool) {
-		if p.MenuState == nil {
-			return
-		}
-		if in {
-			if p.MenuState.hoverTabPath != path {
+		hoverSig.Set(in)
+		if p.MenuState != nil {
+			if in {
 				p.MenuState.hoverTabPath = path
-				blockui.Invalidate()
+			} else if p.MenuState.hoverTabPath == path {
+				p.MenuState.hoverTabPath = ""
 			}
-		} else if p.MenuState.hoverTabPath == path {
-			p.MenuState.hoverTabPath = ""
-			blockui.Invalidate()
 		}
 	})
 	openTabContext := func(px, py float32, hasPos bool) {
@@ -885,12 +922,13 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 	})
 
 	recordTabGhostMid(p.MenuState, ix, len(p.Tabs), pill.Bounds())
-	isDraggingSelf := p.MenuState != nil && p.MenuState.GhostActive && p.MenuState.GhostSourcePath == path
-	if isDraggingSelf {
-		pill.Style(style.Opacity(0.38))
-	}
+	pill.Style(style.Dynamic(func() style.Attr {
+		if draggingSelfSig.Get() {
+			return style.Opacity(0.38)
+		}
+		return style.Opacity(1)
+	}))
 
-	hovered := p.MenuState != nil && p.MenuState.hoverTabPath == path
 	tabCtxOpen := p.MenuState != nil && p.MenuState.TabMenuOpen && p.MenuState.TabMenuPath == path
 	chrome := pal.ShellChrome()
 	fg := pal.TextSecondary
@@ -907,7 +945,7 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 				pill.Style(style.BorderWidth(0.5), style.BorderColor(g.CapsuleActiveBorder))
 			}
 			fg = g.CapsuleActiveFG
-		case hovered || tabCtxOpen:
+		case tabCtxOpen:
 			pill.Style(style.Background(g.CapsuleHoverBG))
 			fg = pal.Text
 		default:
@@ -919,7 +957,7 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 		case active:
 			blockui.Elevate(pill.Style(style.Background(pal.Paper)), theme.ElevationCard)
 			fg = pal.Text
-		case hovered || tabCtxOpen:
+		case tabCtxOpen:
 			pill.Style(style.Background(chrome.Hover))
 			fg = pal.Text
 		default:
@@ -968,18 +1006,20 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 			if p.MenuState != nil {
 				gate = &p.MenuState.TabDragGate
 			}
-			gate.Attach(sel, path, tabDragItem{Path: path}, blockui.DefaultDragThreshold)
+			gate.Attach(sel, path, tabDragItem{Path: path}, blockui.DefaultDragThreshold, func(dragging bool) {
+				draggingSelfSig.Set(dragging)
+			})
 		}
 		if tabCtxOpen {
 			sel.Ref(&p.MenuState.TabCtxTrigger)
 		}
 		sel.Children(func() {
 			if external && !active {
-				icons.DrawAnimated(icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), hovered)
+				icons.DrawAnimated(icons.LinkOpen, theme.IconMicro, pal.DuoIconColors(pal.MenuMuted), false)
 			} else if !external {
 				if customIcon, ok := titlebarTabCustomIcon(p, path); ok {
 					pluginui.DrawFileIconAnimated(customIcon.Ref, customIcon.Spec, theme.IconInline,
-						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active || hovered)
+						pal.TintedDuoIconColors(theme.NormalizeIconTint(customIcon.Tint), fg, false), active)
 				}
 			}
 			tabLabel(label, fg)
@@ -990,14 +1030,13 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 		})
 		// The close slot is always reserved so a pill never changes width on hover.
 		// FocusWithin keeps the close button reachable via keyboard Tab on any tab.
-		switch {
-		case hovered || pill.FocusWithin() || (active && !dirty):
-			closeBtn()
-		case dirty:
-			ui.Box().Style(style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() { tabDirtyDot() })
-		default:
-			ui.Box().Style(style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.NoShrink(true))
-		}
+		ui.Show(func() bool { return hoverSig.Get() || pill.FocusWithin() || (active && !dirty) }, closeBtn, func() {
+			if dirty {
+				ui.Box().Style(style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() { tabDirtyDot() })
+			} else {
+				ui.Box().Style(style.Width(tabCloseSlot), style.Height(tabCloseSlot), style.NoShrink(true))
+			}
+		})
 	})
 	if shouldReveal && active {
 		revealActiveTabPill(p.MenuState, pill.Bounds())
@@ -1024,14 +1063,6 @@ func renderMultiTab(p TitlebarProps, ix int, path, dirSuffix string, tabW float3
 					p.MenuState.Close()
 				}
 				p.OnFocusNoteTitle()
-				blockui.Invalidate()
-			} else if !active {
-				if p.MenuState != nil {
-					p.MenuState.Close()
-				}
-				if p.OnSelectTab != nil {
-					p.OnSelectTab(path)
-				}
 				blockui.Invalidate()
 			}
 		}

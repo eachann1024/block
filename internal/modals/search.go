@@ -102,6 +102,9 @@ type searchPaletteState struct {
 	dialogDragStart     ui.Point
 	dialogDragStartW    float32
 	dialogDragStartH    float32
+	dialogWSig          *ui.Signal[float32]
+	dialogHSig          *ui.Signal[float32]
+	listWSig            *ui.Signal[float32]
 	closedAt            time.Time
 
 	searchGen     atomic.Uint64
@@ -1157,6 +1160,16 @@ func (m *Manager) renderSearchModal() {
 		}
 	}
 	cardW, cardH, minW, minH, maxW, maxH := resolveSearchDialogSize(vpW, vpH, savedW, savedH)
+	if st.dialogWSig == nil {
+		st.dialogWSig = ui.NewSignal(cardW)
+	} else if !m.searchDialogResizing && st.dialogWSig.Peek() != cardW {
+		st.dialogWSig.Set(cardW)
+	}
+	if st.dialogHSig == nil {
+		st.dialogHSig = ui.NewSignal(cardH)
+	} else if !m.searchDialogResizing && st.dialogHSig.Peek() != cardH {
+		st.dialogHSig.Set(cardH)
+	}
 
 	var scopeTrigger ui.Element
 
@@ -1178,7 +1191,14 @@ func (m *Manager) renderSearchModal() {
 			cardStyle := []s.Attr{
 				s.Dynamic(func() s.Attr {
 					g := slot.Geom()
-					return s.Of(s.Width(g.Width), s.Height(g.Height))
+					w, h := st.dialogWSig.Get(), st.dialogHSig.Get()
+					if w <= 0 {
+						w = g.Width
+					}
+					if h <= 0 {
+						h = g.Height
+					}
+					return s.Of(s.Width(w), s.Height(h))
 				}),
 				s.MaxWidth(s.Percent(100)),
 				s.MaxHeight(s.Percent(100)),
@@ -1723,9 +1743,14 @@ func (m *Manager) renderSearchDialogResizeHandles(cardW, cardH, minW, minH, maxW
 					m.searchDialogW = nextW
 					m.searchDialogH = nextH
 					m.searchDialogDirty = true
-					m.requestRedraw()
+					if st.dialogWSig != nil {
+						st.dialogWSig.Set(nextW)
+					}
+					if st.dialogHSig != nil {
+						st.dialogHSig.Set(nextH)
+					}
 				}
-			case ui.PointerRelease:
+			case ui.PointerRelease, ui.PointerCancel:
 				if m.searchDialogResizing {
 					m.searchDialogResizing = false
 					if m.searchDialogDirty {
@@ -1830,6 +1855,11 @@ func renderSearchBodyView(
 	}
 	showPreview := cardW >= searchPreviewMinCardW
 	listW, listMinW, listMaxW := resolveSearchListWidth(cardW, st.listWidth)
+	if st.listWSig == nil {
+		st.listWSig = ui.NewSignal(listW)
+	} else if !st.listResizing && st.listWSig.Peek() != listW {
+		st.listWSig.Set(listW)
+	}
 	divider, paneBG := pal.Hairline, pal.Paper
 	listEdgeBG := pal.Menu
 	if glassShell {
@@ -1844,7 +1874,7 @@ func renderSearchBodyView(
 	split.Children(func() {
 		listStyle := []s.Attr{s.Height(s.Fill), s.MinWidth(0), s.Overflow(s.Clip)}
 		if showPreview {
-			listStyle = append(listStyle, s.Width(listW), s.Shrink(0))
+			listStyle = append(listStyle, s.Dynamic(func() s.Attr { return s.Width(st.listWSig.Get()) }), s.Shrink(0))
 		} else {
 			listStyle = append(listStyle, s.Grow(1), s.MinWidth(0))
 		}
@@ -1923,7 +1953,7 @@ func renderSearchListResizeHandle(
 
 		h.OnHover(func(in bool) {
 			st.listHovered = in
-			internalui.Invalidate()
+			h.Repaint()
 		})
 		h.OnPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
@@ -1936,6 +1966,9 @@ func renderSearchListResizeHandle(
 					st.listWidth = reset
 					st.listWidthDirty = false
 					st.listResizing = false
+					if st.listWSig != nil {
+						st.listWSig.Set(reset)
+					}
 					if onPersist != nil {
 						onPersist(reset)
 					}
@@ -1943,9 +1976,13 @@ func renderSearchListResizeHandle(
 					return
 				}
 				st.listDragStartX = ev.Window.X
-				st.listDragStartW = displayW
+				if st.listWSig != nil && st.listWSig.Peek() > 0 {
+					st.listDragStartW = st.listWSig.Peek()
+				} else {
+					st.listDragStartW = displayW
+				}
 				st.listResizing = true
-				internalui.Invalidate()
+				h.Repaint()
 			case ui.PointerMove:
 				if !st.listResizing {
 					return
@@ -1955,9 +1992,12 @@ func renderSearchListResizeHandle(
 				if next != st.listWidth {
 					st.listWidth = next
 					st.listWidthDirty = true
-					internalui.Invalidate()
+					if st.listWSig != nil {
+						st.listWSig.Set(next)
+					}
+					h.Repaint()
 				}
-			case ui.PointerRelease:
+			case ui.PointerRelease, ui.PointerCancel:
 				if st.listResizing {
 					st.listResizing = false
 					if st.listWidthDirty {
@@ -1966,6 +2006,7 @@ func renderSearchListResizeHandle(
 							onPersist(st.listWidth)
 						}
 					}
+					h.Repaint()
 					internalui.Invalidate()
 				}
 			}

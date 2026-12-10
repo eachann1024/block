@@ -1082,6 +1082,7 @@ func (s *Session) renderTableBorderChrome(
 				s.tableDragBlock = id
 				s.tableDragKind = "col"
 				s.tableDragIndex = cIdx
+				s.tableDragTarget = cIdx
 				s.tableDragStartPt = ui.Point{X: wx, Y: wy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
@@ -1093,26 +1094,41 @@ func (s *Session) renderTableBorderChrome(
 					s.tableDragActive = true
 					s.tableMenuBlock = 0
 					s.tableMenuKind = ""
+					s.repaintEditorRoot()
 				}
 				if s.tableDragActive && hasFirst {
 					docX := (wx - gridWinLeft) + scrollX
+					nextTarget := s.tableDragTarget
 					for targetC := 0; targetC < cols; targetC++ {
 						mid := colLefts[targetC] + colWidths[targetC]*0.5
-						half := colWidths[targetC] * 0.45
-						if targetC != s.tableDragIndex && docX >= mid-half && docX <= mid+half {
-							s.tableMoveCol(id, s.tableDragIndex, targetC)
-							s.tableDragIndex = targetC
-							s.tableDragMoved = true
-							appUi.Invalidate()
+						half := colWidths[targetC] * 0.5
+						if docX >= mid-half && docX <= mid+half {
+							nextTarget = targetC
 							break
 						}
+					}
+					if docX < colLefts[0] {
+						nextTarget = 0
+					} else if cols > 0 && docX > colLefts[cols-1]+colWidths[cols-1] {
+						nextTarget = cols - 1
+					}
+					if nextTarget != s.tableDragTarget {
+						s.tableDragTarget = nextTarget
+						s.repaintEditorRoot()
 					}
 				}
 			case ui.PointerRelease, ui.PointerCancel:
 				if s.tableDragBlock == id && s.tableDragKind == "col" {
+					wasActive := s.tableDragActive
+					fromIdx := s.tableDragIndex
+					toIdx := s.tableDragTarget
 					s.tableDragBlock = 0
 					s.tableDragKind = ""
 					s.tableDragActive = false
+					if ev.Kind == ui.PointerRelease && wasActive && toIdx >= 0 && toIdx < cols && toIdx != fromIdx {
+						s.tableMoveCol(id, fromIdx, toIdx)
+						s.tableDragMoved = true
+					}
 					appUi.Invalidate()
 				}
 			}
@@ -1180,6 +1196,7 @@ func (s *Session) renderTableBorderChrome(
 				s.tableDragBlock = id
 				s.tableDragKind = "row"
 				s.tableDragIndex = rIdx
+				s.tableDragTarget = rIdx
 				s.tableDragStartPt = ui.Point{X: wx, Y: wy}
 				s.tableDragActive = false
 				s.tableDragMoved = false
@@ -1191,6 +1208,7 @@ func (s *Session) renderTableBorderChrome(
 					s.tableDragActive = true
 					s.tableMenuBlock = 0
 					s.tableMenuKind = ""
+					s.repaintEditorRoot()
 				}
 				if s.tableDragActive && hasFirst {
 					relY := wy - gridWinTop
@@ -1198,23 +1216,37 @@ func (s *Session) renderTableBorderChrome(
 					if tbl.NoHeaderRow || s.tableDragIndex == 0 {
 						minTarget = 0
 					}
+					nextTarget := s.tableDragTarget
 					for targetR := minTarget; targetR < rows; targetR++ {
 						mid := rowTops[targetR] + rowHeights[targetR]*0.5
-						half := rowHeights[targetR] * 0.45
-						if targetR != s.tableDragIndex && relY >= mid-half && relY <= mid+half {
-							s.tableMoveRow(id, s.tableDragIndex, targetR)
-							s.tableDragIndex = targetR
-							s.tableDragMoved = true
-							appUi.Invalidate()
+						half := rowHeights[targetR] * 0.5
+						if relY >= mid-half && relY <= mid+half {
+							nextTarget = targetR
 							break
 						}
+					}
+					if minTarget < rows && relY < rowTops[minTarget] {
+						nextTarget = minTarget
+					} else if rows > 0 && relY > rowTops[rows-1]+rowHeights[rows-1] {
+						nextTarget = rows - 1
+					}
+					if nextTarget != s.tableDragTarget {
+						s.tableDragTarget = nextTarget
+						s.repaintEditorRoot()
 					}
 				}
 			case ui.PointerRelease, ui.PointerCancel:
 				if s.tableDragBlock == id && s.tableDragKind == "row" {
+					wasActive := s.tableDragActive
+					fromIdx := s.tableDragIndex
+					toIdx := s.tableDragTarget
 					s.tableDragBlock = 0
 					s.tableDragKind = ""
 					s.tableDragActive = false
+					if ev.Kind == ui.PointerRelease && wasActive && toIdx >= 0 && toIdx < rows && toIdx != fromIdx {
+						s.tableMoveRow(id, fromIdx, toIdx)
+						s.tableDragMoved = true
+					}
 					appUi.Invalidate()
 				}
 			}
@@ -1242,15 +1274,18 @@ func (s *Session) renderTableBorderChrome(
 		}
 		seamID := fmt.Sprintf("table-col-seam-%d-%d", id, cIdx)
 		seam := ui.Box().Key(seamID).Style(style.Position(style.Absolute), style.Left(seamX-splitHitW*0.5), style.Top(0), style.Height(gridH), style.Width(splitHitW), style.Cursor(style.CursorResizeColumn))
-		resizingThis := s.tableResizeBlock == id && s.tableResizeCol == cIdx
-		seamHov := s.pointerInElement(seam)
-
-		if (seamHov && s.tableMenuBlock != id) || resizingThis {
-			seam.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		seamHovered := s.pointerInElement(seam)
+		seam.OnHover(func(in bool) {
+			seamHovered = in
+			seam.Repaint()
+		})
+		seam.DrawOver(func(p *ui.Painter, r ui.Rect) {
+			resizingNow := s.tableResizeBlock == id && s.tableResizeCol == cIdx
+			if (seamHovered && s.tableMenuBlock != id) || resizingNow {
 				lx := r.X + r.W*0.5 - lineW*0.5
 				p.Fill(ui.Rect{X: lx, Y: r.Y, W: lineW, H: r.H}, pal.Accent, lineW*0.5)
-			})
-		}
+			}
+		})
 
 		seam.OnPointer(func(ev ui.PointerEvent) {
 			b := seam.Bounds()
@@ -1291,7 +1326,7 @@ func (s *Session) renderTableBorderChrome(
 				s.tableResizeCurW = baseUnscaled
 				s.tableMenuBlock = 0
 				s.tableMenuKind = ""
-				appUi.Invalidate()
+				s.repaintEditorRoot()
 			case ui.PointerMove:
 				if s.tableResizeBlock != id || s.tableResizeCol != cIdx {
 					return
@@ -1302,7 +1337,7 @@ func (s *Session) renderTableBorderChrome(
 				nextW := clampFloat32(s.tableResizeStartW+dx/max(z, 0.1), minUnscaled, maxUnscaled)
 				if nextW != s.tableResizeCurW {
 					s.tableResizeCurW = nextW
-					appUi.Invalidate()
+					s.repaintEditorRoot()
 				}
 			case ui.PointerRelease, ui.PointerCancel:
 				if s.tableResizeBlock == id && s.tableResizeCol == cIdx {
@@ -1332,20 +1367,138 @@ func (s *Session) renderTableBorderChrome(
 				}
 			}
 		})
+	}
+}
 
-		if resizingThis {
-			badgeText := fmt.Sprintf("%dpx", int(math.Round(float64(colWidths[cIdx]/max(z, 0.1)))))
-			badge := ui.Row().Key(fmt.Sprintf("table-col-badge-%d-%d", id, cIdx)).Style(style.Position(style.Absolute), style.Left(min(seamX+appUi.MenuPx(theme.Space6), max(visW-appUi.MenuPx(72), 0))), style.Top(appUi.MenuPx(theme.Space8)), style.Height(appUi.MenuPx(theme.TableResizeBadgeH)), style.Padding(0, appUi.MenuPx(theme.Space8), 0, appUi.MenuPx(theme.Space8)), style.Align(style.Center)).IgnoreInput(true)
-			if glassShell {
-				appUi.FloatingSurface(badge, appUi.FloatingTooltip)
-			} else {
-				badge.Style(style.Radius(appUi.MenuPx(theme.RadiusSM)), style.Background(pal.Menu), style.BorderWidth(1), style.BorderColor(pal.Accent))
-				appUi.Elevate(badge, theme.ElevationRaised)
+func (s *Session) paintTableLiveDragPreview(p *ui.Painter, gr ui.Rect, id model.BlockID, tbl *model.TableData, colWidths []float32, pal theme.Palette) {
+	if tbl == nil || len(tbl.Rows) == 0 || gr.W <= 0 || gr.H <= 0 {
+		return
+	}
+	ruleW := appUi.TableGridRuleWidth
+	cols := len(colWidths)
+	colLefts := make([]float32, cols)
+	var cx float32 = ruleW
+	for i, cw := range colWidths {
+		colLefts[i] = cx
+		cx += cw + ruleW
+	}
+	z := s.zoom()
+
+	// 1. Live column width resize preview line + px badge.
+	if s.tableResizeBlock == id && s.tableResizeCol >= 0 && s.tableResizeCol < cols {
+		rc := s.tableResizeCol
+		previewW := s.tableResizeCurW * max(z, 0.1)
+		lineX := gr.X + colLefts[rc] + previewW
+		lineW := s.scale(theme.ResizeLineWidth)
+		p.Fill(ui.Rect{X: lineX - lineW*0.5, Y: gr.Y, W: lineW, H: gr.H}, pal.Accent, lineW*0.5)
+		badgeText := fmt.Sprintf("%dpx", int(math.Round(float64(s.tableResizeCurW))))
+		st := style.Of(style.FontSize(appUi.MenuPx(theme.FontMeta)), style.FontWeight(style.Weight(theme.WeightMono)))
+		if cdFont := resolvedCodeFont(); cdFont != "" {
+			st = style.Of(st, style.Font(cdFont))
+		}
+		lay := p.ShapeText(badgeText, st, 0)
+		padX := appUi.MenuPx(theme.Space6)
+		bh := appUi.MenuPx(theme.TableResizeBadgeH)
+		bw := padX * 2
+		if lay != nil {
+			bw += lay.Width
+		}
+		bx := min(lineX+appUi.MenuPx(theme.Space6), max(gr.X+gr.W-bw-4, gr.X+4))
+		by := gr.Y + appUi.MenuPx(theme.Space8)
+		br := ui.Rect{X: bx, Y: by, W: bw, H: bh}
+		p.Fill(br, pal.Menu, appUi.MenuPx(theme.RadiusSM))
+		p.Border(br, pal.Accent, 1, appUi.MenuPx(theme.RadiusSM))
+		if lay != nil {
+			p.Text(lay, bx+padX, by+(bh-lay.Height)*0.5, pal.Text)
+		}
+	}
+
+	// 2. Live column/row reorder preview highlight + insertion bar.
+	if s.tableDragBlock == id && s.tableDragActive {
+		switch s.tableDragKind {
+		case "col":
+			if s.tableDragIndex >= 0 && s.tableDragIndex < cols {
+				srcX := gr.X + colLefts[s.tableDragIndex]
+				p.Fill(ui.Rect{X: srcX, Y: gr.Y, W: colWidths[s.tableDragIndex], H: gr.H}, pal.Accent.Alpha(0.10), 0)
 			}
-			badge.Children(func() {
-				ui.Text(badgeText).Style(style.Font(resolvedCodeFont()), style.FontSize(appUi.MenuPx(theme.FontMeta)), style.FontWeight(style.Weight(
-					theme.WeightMono)), style.TextColor(pal.Text), style.SingleLine(true))
-			})
+			if s.tableDragTarget >= 0 && s.tableDragTarget < cols && s.tableDragTarget != s.tableDragIndex {
+				var lineX float32
+				if s.tableDragTarget < s.tableDragIndex {
+					lineX = gr.X + colLefts[s.tableDragTarget]
+				} else {
+					lineX = gr.X + colLefts[s.tableDragTarget] + colWidths[s.tableDragTarget]
+				}
+				p.Fill(ui.Rect{X: lineX - 1.5, Y: gr.Y, W: 3, H: gr.H}, pal.Accent, 1.5)
+			}
+		case "row":
+			rows := len(tbl.Rows)
+			if s.tableDragIndex >= 0 && s.tableDragIndex < rows {
+				if cr, ok := s.tableCellRect(id, s.tableDragIndex, 0); ok && cr.H > 0 {
+					p.Fill(ui.Rect{X: gr.X, Y: cr.Y, W: gr.W, H: cr.H}, pal.Accent.Alpha(0.10), 0)
+				}
+			}
+			if s.tableDragTarget >= 0 && s.tableDragTarget < rows && s.tableDragTarget != s.tableDragIndex {
+				if tr, ok := s.tableCellRect(id, s.tableDragTarget, 0); ok && tr.H > 0 {
+					lineY := tr.Y
+					if s.tableDragTarget > s.tableDragIndex {
+						lineY = tr.Y + tr.H
+					}
+					p.Fill(ui.Rect{X: gr.X, Y: lineY - 1.5, W: gr.W, H: 3}, pal.Accent, 1.5)
+				}
+			}
+		}
+	}
+
+	// 3. Live table extend (add/remove rows or cols) preview overlay.
+	if ext := s.tableExtend; ext != nil && ext.blockID == id && ext.active && !ext.canceled {
+		diff := ext.curCount - ext.baseCount()
+		if diff == 0 {
+			return
+		}
+		if ext.axis == tableExtendRow {
+			if diff > 0 {
+				addH := float32(diff) * ext.addStep
+				pr := ui.Rect{X: gr.X, Y: gr.Y + gr.H, W: gr.W, H: addH}
+				p.Fill(pr, pal.Accent.Alpha(0.09), theme.RadiusXS)
+				p.Border(pr, pal.Accent.Alpha(0.7), 1.5, theme.RadiusXS)
+				for i := 1; i < diff; i++ {
+					ly := gr.Y + gr.H + float32(i)*ext.addStep
+					p.Fill(ui.Rect{X: gr.X, Y: ly, W: gr.W, H: 1}, pal.Accent.Alpha(0.35), 0)
+				}
+			} else {
+				var rmH float32
+				for r := max(ext.curCount, 1); r < ext.baseRows && r < len(ext.removeSteps); r++ {
+					rmH += ext.removeSteps[r]
+				}
+				rmH = min(rmH, gr.H)
+				if rmH > 0 {
+					pr := ui.Rect{X: gr.X, Y: gr.Y + gr.H - rmH, W: gr.W, H: rmH}
+					p.Fill(pr, pal.Danger.Alpha(0.14), theme.RadiusXS)
+					p.Border(pr, pal.Danger.Alpha(0.7), 1.5, theme.RadiusXS)
+				}
+			}
+		} else {
+			if diff > 0 {
+				addW := float32(diff) * ext.addStep
+				pr := ui.Rect{X: gr.X + gr.W, Y: gr.Y, W: addW, H: gr.H}
+				p.Fill(pr, pal.Accent.Alpha(0.09), theme.RadiusXS)
+				p.Border(pr, pal.Accent.Alpha(0.7), 1.5, theme.RadiusXS)
+				for i := 1; i < diff; i++ {
+					lx := gr.X + gr.W + float32(i)*ext.addStep
+					p.Fill(ui.Rect{X: lx, Y: gr.Y, W: 1, H: gr.H}, pal.Accent.Alpha(0.35), 0)
+				}
+			} else {
+				var rmW float32
+				for c := max(ext.curCount, 1); c < ext.baseCols && c < len(ext.removeSteps); c++ {
+					rmW += ext.removeSteps[c]
+				}
+				rmW = min(rmW, gr.W)
+				if rmW > 0 {
+					pr := ui.Rect{X: gr.X + gr.W - rmW, Y: gr.Y, W: rmW, H: gr.H}
+					p.Fill(pr, pal.Danger.Alpha(0.14), theme.RadiusXS)
+					p.Border(pr, pal.Danger.Alpha(0.7), 1.5, theme.RadiusXS)
+				}
+			}
 		}
 	}
 }

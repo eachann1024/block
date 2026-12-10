@@ -13,6 +13,7 @@ import (
 	"block/internal/model"
 	"block/internal/theme"
 	appUi "block/internal/ui"
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -47,6 +48,84 @@ type cachedBlockLayout struct {
 
 func (s *Session) isMouseDragging() bool {
 	return s.mouseMode != mouseSelNone
+}
+
+func (s *Session) repaintEditorRoot() {
+	if s.rootHandle.Valid() {
+		s.rootHandle.Repaint()
+	}
+}
+
+func (s *Session) isAnyPointerDragging() bool {
+	if s.mouseMode != mouseSelNone || s.dragBlockID != 0 || s.imgResizeBlock != 0 ||
+		s.tableDragBlock != 0 || s.tableResizeBlock != 0 || s.tableExtend != nil {
+		return true
+	}
+	for _, st := range s.richInputs {
+		if st != nil && st.Dragging() {
+			return true
+		}
+	}
+	for _, st := range s.tableInputs {
+		if st != nil && st.Dragging() {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) imageResizePctSignal(id model.BlockID, initial float32) *ui.Signal[float32] {
+	if s.imgResizePctSigs == nil {
+		s.imgResizePctSigs = make(map[model.BlockID]*ui.Signal[float32])
+	}
+	sig, ok := s.imgResizePctSigs[id]
+	if !ok {
+		sig = ui.NewSignal(initial)
+		s.imgResizePctSigs[id] = sig
+	} else if s.imgResizeBlock != id && sig.Peek() != initial {
+		sig.Set(initial)
+	}
+	return sig
+}
+
+func (s *Session) imageResizeActiveSignal(id model.BlockID, active bool) *ui.Signal[bool] {
+	if s.imgResizeActiveSigs == nil {
+		s.imgResizeActiveSigs = make(map[model.BlockID]*ui.Signal[bool])
+	}
+	sig, ok := s.imgResizeActiveSigs[id]
+	if !ok {
+		sig = ui.NewSignal(active)
+		s.imgResizeActiveSigs[id] = sig
+	} else if s.imgResizeBlock != id && sig.Peek() != active {
+		sig.Set(active)
+	}
+	return sig
+}
+
+func (s *Session) cleanupOrphanedPointerDrag() {
+	changed := false
+	if s.mouseMode != mouseSelNone {
+		s.mouseMode = mouseSelNone
+		s.mouseOriginBlock = -1
+		s.mouseDragged = false
+		s.pressJustBegan = false
+		changed = true
+	}
+	for _, st := range s.richInputs {
+		if st != nil && st.Dragging() {
+			st.CancelDrag()
+			changed = true
+		}
+	}
+	for _, st := range s.tableInputs {
+		if st != nil && st.Dragging() {
+			st.CancelDrag()
+			changed = true
+		}
+	}
+	if changed {
+		appUi.Invalidate()
+	}
 }
 
 // isMouseActivelyDragging reports whether a pointer press on the canvas or text
@@ -1225,6 +1304,12 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		} else if ev.Mods != ui.Cmd {
 			s.lastPressCmdIntact = false
 		}
+		// Post-event fallback: ObserveInput runs before element PointerRelease/PointerCancel.
+		// If the release was lost (pointer outside or element unmounted), clean up drag state
+		// so selection drag can never get stuck.
+		mygo.RunOnMain(func() {
+			s.cleanupOrphanedPointerDrag()
+		})
 		return
 	}
 	if s.lastPressCmdIntact {
@@ -1373,7 +1458,7 @@ func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly b
 					s.selHead = pos
 				}
 			}
-			appUi.Invalidate()
+			s.repaintEditorRoot()
 
 		case ui.PointerMove:
 			if s.inlineTitleMouseIgnored || s.mouseMode == mouseSelNone || s.mouseOriginBlock >= 0 {
@@ -1406,7 +1491,7 @@ func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly b
 					s.autoScrollOnDrag(curPt.Y)
 				}
 			}
-			appUi.Invalidate()
+			s.repaintEditorRoot()
 
 		case ui.PointerCancel:
 			s.inlineTitleMouseIgnored = false
@@ -1765,7 +1850,7 @@ func (s *Session) updateFocusedInputDrag(root ui.Element, in *ui.TextAreaElement
 				s.selHead = s.hitPositionAtPoint(wx, wy)
 				s.autoScrollOnDrag(wy)
 				if s.selHead != prevHead {
-					s.scheduleRebuild()
+					s.repaintEditorRoot()
 				}
 			} else {
 				s.selAnchor = Position{Block: idx, Offset: anchorOff}
@@ -1835,7 +1920,7 @@ func (s *Session) updateFocusedTableCellDrag(root ui.Element, in *ui.TextAreaEle
 				s.selHead = s.hitPositionAtPoint(wx, wy)
 				s.autoScrollOnDrag(wy)
 				if s.selHead != prevHead {
-					s.scheduleRebuild()
+					s.repaintEditorRoot()
 				}
 			}
 			if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
@@ -1899,8 +1984,8 @@ func (s *Session) updateFocusedRichInputDrag(root ui.Element, st *appUi.RichInpu
 			s.selAnchor = s.mouseTextAnchor
 			s.selHead = s.hitPositionAtPoint(wx, wy)
 			s.autoScrollOnDrag(wy)
-			if s.selHead != prevHead && s.selHead.Block < idx {
-				s.scheduleRebuild()
+			if s.selHead != prevHead {
+				s.repaintEditorRoot()
 			}
 		} else {
 			s.selAnchor = Position{Block: idx, Offset: anchorOff}
@@ -1960,7 +2045,7 @@ func (s *Session) updateFocusedRichTableCellDrag(root ui.Element, st *appUi.Rich
 			s.selHead = s.hitPositionAtPoint(wx, wy)
 			s.autoScrollOnDrag(wy)
 			if s.selHead != prevHead {
-				s.scheduleRebuild()
+				s.repaintEditorRoot()
 			}
 		}
 		if s.selAnchor.Block == blockIdx && s.selHead.Block == blockIdx && s.selAnchor.Offset != s.selHead.Offset {
@@ -2074,42 +2159,158 @@ func (s *Session) applyBoxSelection(curWX, curWY float32) {
 	}
 }
 
-func (s *Session) renderBoxSelectMarquee() {
-	if s.mouseMode != mouseSelBox || !s.mouseDragged {
+func (s *Session) handleRichInputDragMove(st *appUi.RichInputState, idx int, winPt ui.Point) {
+	if st == nil || !st.Dragging() || s.doc == nil || idx < 0 || idx >= len(s.doc.Blocks) {
 		return
 	}
-	pal := theme.Ocean()
-	startX := s.scrollRect.X + s.mouseStartDocPt.X
-	startY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScrollState().Y()
-	curX := s.mouseCurPt.X
-	curY := s.mouseCurPt.Y
+	s.lastPointerWin = winPt
+	s.lastPointerInside = true
+	s.updateFocusedRichInputDrag(ui.Element{}, st, idx)
+	s.repaintEditorRoot()
+}
 
-	rx := min(startX, curX)
-	ry := min(startY, curY)
-	rw := float32(math.Abs(float64(curX - startX)))
-	rh := float32(math.Abs(float64(curY - startY)))
+func (s *Session) handleRichTableCellDragMove(st *appUi.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int, winPt ui.Point) {
+	if st == nil || !st.Dragging() || s.doc == nil || blockIdx < 0 || blockIdx >= len(s.doc.Blocks) {
+		return
+	}
+	s.lastPointerWin = winPt
+	s.lastPointerInside = true
+	s.updateFocusedRichTableCellDrag(ui.Element{}, st, blockIdx, blockID, rIdx, cIdx)
+	s.repaintEditorRoot()
+}
 
-	if s.scrollRect.W > 0 && s.scrollRect.H > 0 {
-		x0 := max(rx, s.scrollRect.X)
-		y0 := max(ry, s.scrollRect.Y)
-		x1 := min(rx+rw, s.scrollRect.X+s.scrollRect.W)
-		y1 := min(ry+rh, s.scrollRect.Y+s.scrollRect.H)
-		if x1 <= x0 || y1 <= y0 {
-			return
+func clipRect(r, bounds ui.Rect) (ui.Rect, bool) {
+	if bounds.W <= 0 || bounds.H <= 0 {
+		return r, r.W > 0 && r.H > 0
+	}
+	x0 := max(r.X, bounds.X)
+	y0 := max(r.Y, bounds.Y)
+	x1 := min(r.X+r.W, bounds.X+bounds.W)
+	y1 := min(r.Y+r.H, bounds.Y+bounds.H)
+	if x1 <= x0 || y1 <= y0 {
+		return ui.Rect{}, false
+	}
+	return ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, true
+}
+
+func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palette) {
+	if s.doc == nil {
+		return
+	}
+	vp := s.scrollRect
+	if vp.W <= 0 || vp.H <= 0 {
+		vp = s.editorRect
+	}
+
+	// 1. Live block-grip drag feedback (dragged block dim + target insertion line).
+	if s.dragActive && s.dragBlockID != 0 {
+		if fromIdx := s.blockIndexByID(s.dragBlockID); fromIdx >= 0 && fromIdx < len(s.doc.Blocks) {
+			end := s.dragSubtreeEnd(fromIdx)
+			for i := fromIdx; i <= end && i < len(s.doc.Blocks); i++ {
+				if br, ok := s.blockRect(s.doc.Blocks[i].ID); ok {
+					if cr, vis := clipRect(br, vp); vis {
+						p.Fill(cr, pal.Paper.Alpha(0.45), theme.RadiusSM)
+						p.Border(cr, pal.Accent.Alpha(0.35), 1, theme.RadiusSM)
+					}
+				}
+			}
 		}
-		rx, ry, rw, rh = x0, y0, x1-x0, y1-y0
-	}
-	if rw < 2 && rh < 2 {
-		return
+		if s.dragOverIdx >= 0 && s.dragOverIdx < len(s.doc.Blocks) {
+			targetBlk := &s.doc.Blocks[s.dragOverIdx]
+			if tr, ok := s.blockRect(targetBlk.ID); ok && tr.W > 0 && tr.H > 0 {
+				s.paintBlockDropMarker(p, tr, targetBlk, pal)
+			}
+		}
 	}
 
-	appUi.PersistentOverlay("editor-marquee", appUi.OverlayGeom{X: rx, Y: ry, Width: rw, Height: rh}, nil, func(slot *appUi.OverlaySlot) {
-		ui.Box().Key("editor-marquee").Style(style.Position(style.Absolute), style.Dynamic(func() style.Attr {
-			g := slot.Geom()
-			return style.Of(style.Left(g.X), style.Top(g.Y), style.Width(g.Width), style.Height(g.Height))
-		}), style.Radius(theme.RadiusXS), style.Background(pal.Accent.Alpha(0.10)), style.BorderWidth(1), style.BorderColor(pal.Accent.Alpha(0.45))).
-			IgnoreInput(true)
-	}, nil)
+	// 2. Live mouse selection highlight during drag (without full-tree Invalidate).
+	if s.isMouseDragging() && s.hasNonEmptySelection() {
+		a, b := s.orderedSelection()
+		multiBlock := a.Block != b.Block
+		selCol := pal.EditorSelectionBG()
+		for i := max(a.Block, 0); i <= b.Block && i < len(s.doc.Blocks); i++ {
+			if s.isBlockHiddenByFold(i) {
+				continue
+			}
+			// Single-block drag inside a focused input already paints its own selection via box.Repaint().
+			if !multiBlock && s.mouseOriginBlock == i {
+				continue
+			}
+			lo, hi, fullBlock, selOk := s.blockSelectionSpanRange(i)
+			if !selOk {
+				continue
+			}
+			blk := &s.doc.Blocks[i]
+			switch blk.Kind {
+			case model.BlockImage:
+				if ir, ok := s.imageRect(blk.ID); ok {
+					if cr, vis := clipRect(ir, vp); vis {
+						p.Fill(cr, pal.SelectionBG.Alpha(0.28), theme.RadiusSM)
+					}
+				}
+			case model.BlockTable:
+				if blk.Table != nil {
+					offsets := buildTableCellOffsets(blk.Table)
+					for rIdx, row := range blk.Table.Rows {
+						for cIdx := range row {
+							if rIdx >= len(offsets) || cIdx >= len(offsets[rIdx]) {
+								continue
+							}
+							cStart := offsets[rIdx][cIdx]
+							cEnd := cStart + utf8.RuneCountInString(row[cIdx].PlainText())
+							if cEnd >= lo && cStart <= hi {
+								if cr, ok := s.tableCellRect(blk.ID, rIdx, cIdx); ok {
+									if clipped, vis := clipRect(cr, vp); vis {
+										p.Fill(clipped, selCol, 0)
+									}
+								}
+							}
+						}
+					}
+				}
+			default:
+				tr, ok := s.blockTextRect(blk.ID)
+				if !ok || tr.W <= 0 || tr.H <= 0 {
+					tr, ok = s.blockRect(blk.ID)
+				}
+				if !ok || tr.W <= 0 || tr.H <= 0 {
+					continue
+				}
+				if !fullBlock {
+					if cl, hasLay := s.textLayoutCache[blk.ID]; hasLay && cl.layout != nil {
+						if rects := cl.layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}); len(rects) > 0 {
+							for _, sr := range rects {
+								wr := ui.Rect{X: tr.X + sr.X, Y: tr.Y + sr.Y, W: max(sr.W, 4), H: sr.H}
+								if clipped, vis := clipRect(wr, vp); vis {
+									p.Fill(clipped, selCol, theme.RadiusXS)
+								}
+							}
+							continue
+						}
+					}
+				}
+				if clipped, vis := clipRect(tr, vp); vis {
+					p.Fill(clipped, selCol, theme.RadiusXS)
+				}
+			}
+		}
+	}
+
+	// 3. Live box-select marquee rectangle.
+	if s.mouseMode == mouseSelBox && s.mouseDragged {
+		startX := s.scrollRect.X + s.mouseStartDocPt.X
+		startY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScrollState().Y()
+		curX := s.mouseCurPt.X
+		curY := s.mouseCurPt.Y
+		rx := min(startX, curX)
+		ry := min(startY, curY)
+		rw := float32(math.Abs(float64(curX - startX)))
+		rh := float32(math.Abs(float64(curY - startY)))
+		if mr, vis := clipRect(ui.Rect{X: rx, Y: ry, W: rw, H: rh}, vp); vis && (mr.W >= 2 || mr.H >= 2) {
+			p.Fill(mr, pal.Accent.Alpha(0.10), theme.RadiusXS)
+			p.Border(mr, pal.Accent.Alpha(0.45), 1, theme.RadiusXS)
+		}
+	}
 }
 
 func (s *Session) autoScrollOnDrag(wy float32) {
@@ -2133,7 +2334,7 @@ func (s *Session) autoScrollOnDrag(wy float32) {
 		nextY := clampFloat32(curY+dy, 0, maxY)
 		if nextY != curY {
 			bs.ScrollTo(bs.X(), nextY)
-			appUi.Invalidate()
+			s.repaintEditorRoot()
 		}
 	}
 }

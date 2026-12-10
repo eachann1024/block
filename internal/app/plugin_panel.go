@@ -169,6 +169,8 @@ func (h *pluginHostUI) renderDockedPanel(open bool, width, vpW, cardHorizMargin,
 			host = wrap(host)
 		}
 		host.Children(func() {
+			pw = width
+			plWSig := blockui.ResizeWidthSignal("plugin-panel-resize", width)
 			blockui.VerticalResizeHandle("plugin-panel-resize", &pw, ChatMinW, maxW, true, func(nextW float32) {
 				h.setPanelWidth(nextW)
 				blockui.Invalidate()
@@ -176,7 +178,7 @@ func (h *pluginHostUI) renderDockedPanel(open bool, width, vpW, cardHorizMargin,
 
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column().Key("plugin-side-panel").Style(s.Height(s.Fill), s.Width(width), s.NoShrink(true), s.TextColor(pal.Text))
+			col := ui.Column().Key("plugin-side-panel").Style(s.Height(s.Fill), s.Dynamic(func() s.Attr { return s.Width(plWSig.Get()) }), s.NoShrink(true), s.TextColor(pal.Text))
 			if !glassShell {
 				col.Style(s.Background(pal.Paper))
 			}

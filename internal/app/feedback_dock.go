@@ -57,13 +57,15 @@ func (w *Workspace) renderFeedbackDock(open bool, width, vpW, cardHorizMargin, g
 			host = wrap(host)
 		}
 		host.Children(func() {
+			pw = width
+			fbWSig := blockui.ResizeWidthSignal("feedback-panel-resize", width)
 			blockui.VerticalResizeHandle("feedback-panel-resize", &pw, ChatMinW, maxW, true, func(nextW float32) {
 				w.feedbackPanelW = ClampChatWidth(nextW)
 				blockui.Invalidate()
 			})
 			glassShell := theme.GlassShellEnabled()
 			glassEdges := glassShell && !theme.GlassUsesOpaqueSurface(c.Preferences())
-			col := ui.Column().Key("feedback-side-panel").Style(s.Height(s.Fill), s.Width(width), s.NoShrink(true), s.TextColor(pal.Text))
+			col := ui.Column().Key("feedback-side-panel").Style(s.Height(s.Fill), s.Dynamic(func() s.Attr { return s.Width(fbWSig.Get()) }), s.NoShrink(true), s.TextColor(pal.Text))
 			if !glassShell {
 				col.Style(s.Background(pal.Paper))
 			}

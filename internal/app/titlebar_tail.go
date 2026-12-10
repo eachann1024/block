@@ -208,13 +208,36 @@ func renderPluginTitlebarButton(p TitlebarProps, b plugins.ResolvedTitlebarButto
 	if p.MenuState != nil && (p.OnReorderPluginButton != nil || p.OnSetPluginToolbarPosition != nil) {
 		p.MenuState.PluginDragGate.Attach(btn, slotID, pluginButtonDragItem{SlotID: slotID, FromTray: false}, blockui.DefaultDragThreshold)
 	}
+	var pluginDropOver, pluginDropAfter bool
 	if p.OnReorderPluginButton != nil {
+		btn.OnDragOver(func(dragged pluginButtonDragItem, over bool) {
+			next := over && dragged.SlotID != "" && dragged.SlotID != slotID
+			if pluginDropOver != next {
+				pluginDropOver = next
+				btn.Repaint()
+			}
+		})
+		btn.OnDragMove(func(dragged pluginButtonDragItem, at ui.Point) {
+			if dragged.SlotID == "" || dragged.SlotID == slotID {
+				return
+			}
+			bRect := btn.Bounds()
+			after := bRect.W > 0 && at.X >= bRect.X+bRect.W*0.5
+			if !pluginDropOver || pluginDropAfter != after {
+				pluginDropOver = true
+				pluginDropAfter = after
+				btn.Repaint()
+			}
+		})
 		btn.OnDrop(func(dropped pluginButtonDragItem, at ui.Point) {
+			pluginDropOver = false
 			if dropped.SlotID != "" && dropped.SlotID != slotID {
 				bRect := btn.Bounds()
 				after := bRect.W > 0 && at.X >= bRect.X+bRect.W*0.5
 				p.OnReorderPluginButton(dropped.SlotID, slotID, after, true)
 				blockui.Invalidate()
+			} else {
+				btn.Repaint()
 			}
 		})
 	}
@@ -271,12 +294,19 @@ func renderPluginTitlebarButton(p TitlebarProps, b plugins.ResolvedTitlebarButto
 			})
 		}
 	})
-	if dotBadge {
-		dot, ring := pal.Accent, titlebarBadgeRim(pal)
-		btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+	dot, ring := pal.Accent, titlebarBadgeRim(pal)
+	btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+		if dotBadge {
 			paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-		})
-	}
+		}
+		if pluginDropOver {
+			x := r.X
+			if pluginDropAfter {
+				x = r.X + r.W - 2
+			}
+			pt.Fill(ui.Rect{X: x, Y: r.Y + 4, W: 2, H: max(r.H-8, 10)}, dot, 1)
+		}
+	})
 	if ctxOpen {
 		if bounds := btn.Bounds(); bounds.W > 0 {
 			p.MenuState.PluginCtxAnchor = bounds
@@ -494,30 +524,19 @@ func renderPageMorePill(p TitlebarProps, group string, availW float32) {
 				if p.MenuState != nil {
 					btn.Ref(&p.MenuState.PageMoreTrigger)
 				}
+				var moreDropOver bool
 				btn.OnDragOver(func(dragged pluginButtonDragItem, over bool) {
-					if p.MenuState == nil || dragged.SlotID == "" || dragged.FromTray {
-						return
+					next := over && dragged.SlotID != "" && !dragged.FromTray
+					if moreDropOver != next {
+						moreDropOver = next
+						btn.Repaint()
 					}
-					if !over {
+					if p.MenuState != nil && !next {
 						p.MenuState.PluginMoreHoverSince = time.Time{}
-						return
-					}
-					if !p.MenuState.PageMenuOpen {
-						now := time.Now()
-						if p.MenuState.PluginMoreHoverSince.IsZero() {
-							p.MenuState.PluginMoreHoverSince = now
-							c.After(220*time.Millisecond, func() {
-								if p.MenuState != nil && !p.MenuState.PluginMoreHoverSince.IsZero() && !p.MenuState.PageMenuOpen {
-									p.MenuState.Close()
-									p.MenuState.PageMenuOpen = true
-									p.MenuState.MenuTrigger = &p.MenuState.PageMoreTrigger
-									blockui.Invalidate()
-								}
-							})
-						}
 					}
 				})
 				btn.OnDrop(func(dropped pluginButtonDragItem, _ ui.Point) {
+					moreDropOver = false
 					if dropped.SlotID != "" && !dropped.FromTray {
 						if p.MenuState != nil {
 							p.MenuState.PluginMoreHoverSince = time.Time{}
@@ -526,18 +545,24 @@ func renderPageMorePill(p TitlebarProps, group string, availW float32) {
 							p.OnReorderPluginButton(dropped.SlotID, "", true, false)
 							blockui.Invalidate()
 						}
+					} else {
+						btn.Repaint()
 					}
 				})
-				if !open && (foldedSendAttention || trayAttention) {
-					dot := pal.Accent
-					if foldedSendAttention {
-						dot = pal.AnnotSendDot
-					}
-					ring := titlebarBadgeRim(pal)
-					btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
-						paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
-					})
+				dot := pal.Accent
+				if foldedSendAttention {
+					dot = pal.AnnotSendDot
 				}
+				ring := titlebarBadgeRim(pal)
+				accent := pal.Accent
+				btn.DrawOver(func(pt *ui.Painter, r ui.Rect) {
+					if !open && (foldedSendAttention || trayAttention) {
+						paintTitlebarBadgeDot(pt, r, 5.5, 3, dot, ring)
+					}
+					if moreDropOver {
+						pt.Border(r, accent, 1.5, moreRad)
+					}
+				})
 				if p.MenuState != nil {
 					ms := p.MenuState
 					btn.Draw(func(_ *ui.Painter, r ui.Rect) {
