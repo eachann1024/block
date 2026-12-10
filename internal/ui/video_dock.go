@@ -38,6 +38,9 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 
 		capsule := ui.Row(c.Key(opts.ID+"-capsule")).FillWidth().MaxWidth(theme.VideoDockMaxWidth).
 			Padding(0, theme.Space8, 0, theme.Space4).Gap(theme.Space4).AlignItems(ui.Center)
+		if opts.OnPrev != nil {
+			capsule.Padding(0, theme.Space8, 0, theme.Space8)
+		}
 		videoCapsuleSurface(capsule, theater)
 		capsule.Children(func() {
 			dur := player.Duration()
@@ -55,6 +58,7 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 			} else if player.Ended() {
 				playIcon, playTip = svgVidReplay, theme.Tr("重新播放", "Replay")
 			}
+			renderVideoSiblingButton(c, opts, theater, false)
 			playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, theater)
 			if opts.PlayProbeID != "" {
 				Probe(playBtn, opts.PlayProbeID)
@@ -63,7 +67,10 @@ func renderVideoCapsuleDock(c *ui.Context, player *ui.VideoPlayer, st *VideoCont
 				interact()
 				st.TogglePlayPause(target, now)
 			}
-			renderVideoSiblingButtons(c, opts, theater)
+			renderVideoSiblingButton(c, opts, theater, true)
+			if opts.OnPrev != nil || opts.OnNext != nil {
+				ui.Box(c).Width(theme.Space4)
+			}
 			if renderVideoGlyphButton(c, opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, theater).Clicked() {
 				interact()
 				st.SeekBy(target, -videoSeekStep, now)

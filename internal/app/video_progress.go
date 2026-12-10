@@ -14,10 +14,12 @@ import (
 const (
 	videoProgressFile       = "video-progress.json"
 	videoProgressMaxEntries = 500
-	// Shorter videos always start over; so does a video left near either end.
-	videoProgressMinDuration = time.Minute
-	videoProgressHeadSkip    = 5 * time.Second
-	videoProgressTailSkip    = 10 * time.Second
+	// Shorter clips always start over; so does a video left near either end. The tail that counts
+	// as "finished" is a tenth of the video, kept between the two bounds.
+	videoProgressMinDuration = 10 * time.Second
+	videoProgressHeadSkip    = 2 * time.Second
+	videoProgressTailMin     = 2 * time.Second
+	videoProgressTailMax     = 10 * time.Second
 )
 
 // videoProgressEntry is where one video file was left off.
@@ -82,7 +84,7 @@ func rememberVideoProgress(path string, pos, dur time.Duration, ended bool) {
 	}
 	clean := filepath.Clean(path)
 	keep := !ended && dur >= videoProgressMinDuration &&
-		pos >= videoProgressHeadSkip && pos <= dur-videoProgressTailSkip
+		pos >= videoProgressHeadSkip && pos <= dur-min(max(dur/10, videoProgressTailMin), videoProgressTailMax)
 	var size int64
 	if keep {
 		info, err := os.Stat(clean)

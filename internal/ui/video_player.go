@@ -156,17 +156,14 @@ func (s *VideoControlState) CarryFrom(src *VideoControlState) {
 	s.SavedVolume = src.SavedVolume
 }
 
-// renderVideoSiblingButtons draws the previous / next video buttons a dock shows beside play.
-func renderVideoSiblingButtons(c *ui.Context, opts VideoPlayerOptions, dark bool) {
-	if opts.OnPrev != nil {
-		if renderVideoGlyphButton(c, opts.ID+"-prev", svgVidPrev, theme.Tr("上一个视频", "Previous Video"), "⇧P", false, dark).Clicked() {
-			opts.OnPrev()
-		}
+// renderVideoSiblingButton draws the previous or next video button that flanks a dock's play button.
+func renderVideoSiblingButton(c *ui.Context, opts VideoPlayerOptions, dark, next bool) {
+	id, glyph, tip, key, fn := "-prev", svgVidPrev, theme.Tr("上一个视频", "Previous Video"), "⇧P", opts.OnPrev
+	if next {
+		id, glyph, tip, key, fn = "-next", svgVidNext, theme.Tr("下一个视频", "Next Video"), "⇧N", opts.OnNext
 	}
-	if opts.OnNext != nil {
-		if renderVideoGlyphButton(c, opts.ID+"-next", svgVidNext, theme.Tr("下一个视频", "Next Video"), "⇧N", false, dark).Clicked() {
-			opts.OnNext()
-		}
+	if fn != nil && renderVideoGlyphButton(c, opts.ID+id, glyph, tip, key, false, dark).Clicked() {
+		fn()
 	}
 }
 
@@ -1065,8 +1062,26 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 				renderVideoConfetti(c, opts.ID+"-confetti", st, now)
 			}
 
-			// Floating top-center OSD pill: persistent during 3x hold boost, transient for seek/volume/speed/loop.
-			if !opts.HideVideo && (st.BoostActive || osdActive) {
+			// 3x hold boost: a floating dock already lights its speed pill, so the picture stays clear;
+			// with no dock in sight a faint corner chip says it instead.
+			if !opts.HideVideo && st.BoostActive && (chromeGone || !opts.InLightbox) {
+				chipFG := pal.LightboxChromeFG().Alpha(0.9)
+				ui.Row(c.Key(opts.ID+"-boost-chip")).Absolute().
+					Top(max(opts.TopInset, theme.Space12)).Right(theme.Space12).
+					Padding(theme.Space2, theme.Space8).Gap(theme.Space4).AlignItems(ui.Center).
+					Radius(theme.RadiusPill).Background(pal.LightboxStageBG().Alpha(0.4)).
+					IgnoreInput(true).Transition(videoBadgeTransition()).Children(func() {
+					if svgVidFastSpeed != nil {
+						ui.Icon(c, svgVidFastSpeed).Size(theme.IconMicro, theme.IconMicro).TextColor(chipFG)
+					}
+					ApplyUIFontFeatures(ui.Text(c, "3x").
+						FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
+						FontWeight(theme.WeightControl).TextColor(chipFG).SingleLine(), "tnum")
+				})
+			}
+
+			// Floating top-center OSD pill, transient for seek/volume/speed/loop.
+			if !opts.HideVideo && !st.BoostActive && osdActive {
 				osdTop := max(opts.TopInset, theme.Space12)
 				ui.Row(c).Absolute().Top(osdTop).Left(0).Right(0).Justify(ui.Center).IgnoreInput(true).Children(func() {
 					pill := ui.Row(c.Key(opts.ID+"-osd")).
@@ -1079,14 +1094,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						Elevate(pill, theme.ElevationPopover)
 					}
 					pill.Children(func() {
-						if st.BoostActive {
-							if svgVidFastSpeed != nil {
-								ui.Icon(c, svgVidFastSpeed).Size(theme.IconInline, theme.IconInline).TextColor(pal.Accent)
-							}
-							ui.Text(c, theme.Tr("3.0x 倍速播放中", "3.0x Speed")).
-								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
-								FontWeight(theme.WeightControl).TextColor(pal.ImageOverlayBadgeFG()).SingleLine()
-						} else {
+						{
 							ApplyUIFontFeatures(ui.Text(c, st.OSDText).
 								FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
 								FontWeight(theme.WeightControl).
@@ -1240,6 +1248,7 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						playIcon = svgVidReplay
 						playTip = theme.Tr("重新播放", "Replay")
 					}
+					renderVideoSiblingButton(c, opts, darkDock, false)
 					playBtn := renderVideoPlayButton(c, opts.ID+"-play", playIcon, playTip, darkDock)
 					if opts.PlayProbeID != "" {
 						Probe(playBtn, opts.PlayProbeID)
@@ -1250,7 +1259,10 @@ func RenderVideoPlayer(c *ui.Context, player *ui.VideoPlayer, st *VideoControlSt
 						}
 						st.TogglePlayPause(target, now)
 					}
-					renderVideoSiblingButtons(c, opts, darkDock)
+					renderVideoSiblingButton(c, opts, darkDock, true)
+					if opts.OnPrev != nil || opts.OnNext != nil {
+						ui.Box(c).Width(theme.Space4)
+					}
 
 					rewBtn := renderVideoGlyphButton(c, opts.ID+"-rew", svgVidRewind, theme.Tr("后退 5 秒", "Rewind 5s"), "←", false, darkDock)
 					if rewBtn.Clicked() {
