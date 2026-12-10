@@ -111,8 +111,11 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 	} else {
 		fieldAttrs = append(fieldAttrs, s.Basis(240), s.Grow(1), s.Shrink(1), s.MinWidth(120), s.MaxWidth(theme.StoreSearchFieldWidth))
 	}
-	if !(glassShell && !inTitlebar) {
-		// 玻璃顶栏胶囊内不再叠一层玻璃，只铺输入底色。
+	// 玻璃顶栏里外面的胶囊本身就是搜索框：里面不再套第二个圆角底，只留放大镜和一条分隔线。
+	flatInCapsule := glassShell && inTitlebar
+	if flatInCapsule {
+		fieldAttrs = append(fieldAttrs, s.Padding(0, 0, 0, theme.Space2), s.Gap(theme.Space6))
+	} else if !glassShell {
 		fieldAttrs = append(fieldAttrs, s.Radius(hm.radius), s.Background(bg))
 	}
 	field.Style(fieldAttrs...)
@@ -121,6 +124,13 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 	}
 	var filterBtn ui.Element
 	field.Children(func() {
+		if flatInCapsule {
+			searchTint := pal.TextSecondary
+			if ctrl.storeSearchFocused {
+				searchTint = pal.Accent
+			}
+			icons.Draw(icons.FindSearch, theme.IconRow, pal.DuoIconColors(searchTint))
+		}
 		querySig := ctrl.storeQuerySignal(query)
 		input := ui.TextInput(querySig)
 		input.Placeholder(theme.Tr("搜索插件或作者", "Search plugins or authors")).Key("app-store-search").
@@ -160,6 +170,10 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 			ctrl.storeFilterAnchor = b
 		}
 		filterBtn.OnClick(func() {
+			// 顶栏里刚重建的按钮在渲染时还量不到位置，点击这一刻再取一次。
+			if b := filterBtn.Bounds(); b.W > 0 {
+				ctrl.storeFilterAnchor = b
+			}
 			ctrl.storeDevMenuOpen = false
 			ctrl.storeFilterOpen = !ctrl.storeFilterOpen
 			ctrl.storeMenuFocusPending = ctrl.storeFilterOpen
@@ -167,7 +181,10 @@ func renderStoreHeaderExtras(ctrl *Controller, inTitlebar bool) {
 			bui.Invalidate()
 		})
 	})
-	renderStoreFilterMenu(ctrl, filterBtn)
+	if flatInCapsule {
+		ui.Box().Style(s.Width(1), s.Height(14), s.NoShrink(true), s.Margin(0, theme.Space2, 0, theme.Space2), s.Background(pal.Hairline))
+	}
+	renderStoreFilterMenu(ctrl, filterBtn, hm)
 	renderStoreCreatePluginButton(ctrl, hm)
 	renderStoreDevEntry(ctrl, hm)
 	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
@@ -187,7 +204,16 @@ func focusStoreMenu(ctrl *Controller, card ui.Element) {
 	}
 }
 
-func renderStoreFilterMenu(ctrl *Controller, opener ui.Element) {
+// menuGap is the distance from a header button to its menu. Inside the glass
+// capsule the button sits inset from the rim, so the menu clears the rim too.
+func (m storeHeaderMetrics) menuGap(anchor ui.Rect) float32 {
+	if m.inTitlebar && theme.GlassShellEnabled() {
+		return max((theme.GlassCapsuleHeight-anchor.H)*0.5, 0) + theme.Space6
+	}
+	return theme.Space6
+}
+
+func renderStoreFilterMenu(ctrl *Controller, opener ui.Element, hm storeHeaderMetrics) {
 	c := ui.Current()
 	if !ctrl.storeFilterOpen || ctrl.storeFilterAnchor.W <= 0 {
 		return
@@ -214,7 +240,7 @@ func renderStoreFilterMenu(ctrl *Controller, opener ui.Element) {
 	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeFilterAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(theme.Space6)
+		WithGap(hm.menuGap(ctrl.storeFilterAnchor))
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 320)
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)

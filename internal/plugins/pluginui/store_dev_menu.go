@@ -40,6 +40,10 @@ func renderStoreDevEntry(ctrl *Controller, hm storeHeaderMetrics) {
 		ctrl.storeDevMenuAnchor = b
 	}
 	btn.OnClick(func() {
+		// 顶栏里刚重建的按钮在渲染时还量不到位置，点击这一刻再取一次。
+		if b := btn.Bounds(); b.W > 0 {
+			ctrl.storeDevMenuAnchor = b
+		}
 		nextOpen := !ctrl.storeDevMenuOpen
 		ctrl.storeFilterOpen = false
 		ctrl.storeDevMenuOpen = nextOpen
@@ -51,14 +55,14 @@ func renderStoreDevEntry(ctrl *Controller, hm storeHeaderMetrics) {
 		bui.Invalidate()
 	})
 
-	renderStoreDevMenu(ctrl, btn, devPlugins, installingID)
+	renderStoreDevMenu(ctrl, btn, devPlugins, installingID, hm)
 	renderStoreLinkDialog(ctrl, installingID)
 	renderStoreLocalImportDialog(ctrl, installingID)
 	renderStoreDevErrorDialog(ctrl)
 	renderStoreClipboardFallbackDialog(ctrl)
 }
 
-func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string) {
+func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugins.DevPlugin, installingID string, hm storeHeaderMetrics) {
 	c := ui.Current()
 	if !ctrl.storeDevMenuOpen || ctrl.storeDevMenuAnchor.W <= 0 {
 		return
@@ -186,7 +190,7 @@ func renderStoreDevMenu(ctrl *Controller, opener ui.Element, devPlugins []plugin
 	estH := bui.EstimateMenuHeight(items)
 	spec := bui.PlaceBelow(ctrl.storeDevMenuAnchor).
 		WithAlignX(bui.AlignX{Kind: bui.AlignRight}).
-		WithGap(theme.Space6)
+		WithGap(hm.menuGap(ctrl.storeDevMenuAnchor))
 	maxH := bui.MaxHeightForSpec(spec, vpW, vpH, 360)
 	popH := min(estH, maxH)
 	pl := bui.ResolvePlacement(spec, menuW, popH, vpW, vpH)
