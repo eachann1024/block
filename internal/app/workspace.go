@@ -7523,12 +7523,13 @@ func (w *Workspace) ToggleFullScreen() {
 // HandleZoomShortcut routes zoom shortcuts to the active mind map, image/SVG preview,
 // the text of the visible source view or focused note, or the whole interface otherwise.
 func (w *Workspace) HandleZoomShortcut(delta int) {
-	// TODO(mygo 1.0): handleZoomShortcutWithContext reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
-	w.handleZoomShortcutWithContext(delta)
+	// Called from native menu clicks, which run outside any window frame.
+	w.handleZoomShortcutWithContext(delta, false)
 }
 
-func (w *Workspace) handleZoomShortcutWithContext(delta int) {
-	c := ui.Current()
+// handleZoomShortcutWithContext: inFrame says whether a window frame is running
+// (ui.Current would panic outside one, e.g. from a native menu click).
+func (w *Workspace) handleZoomShortcutWithContext(delta int, inFrame bool) {
 	inSettings := w.modals.IsSettingsOpen()
 	activeTab := w.ActiveNotePath()
 	if !inSettings && !w.noteSourceActive(activeTab) && w.ActiveSurface() == nil {
@@ -7551,7 +7552,7 @@ func (w *Workspace) handleZoomShortcutWithContext(delta int) {
 	}
 	// Native menu clicks carry no frame context, so use the target of the last frame.
 	zoomEditor := w.zoomEditor.Load()
-	if c != nil {
+	if inFrame {
 		zoomEditor = w.zoomTargetsEditor()
 	}
 	if inSettings || !zoomEditor {
@@ -7920,8 +7921,8 @@ func (w *Workspace) handleEditorZoomShortcuts() {
 		w.modals.HasActiveModal() || w.hasActivePluginModal() || w.exportCtrl.IsOpen() || w.IsPageHistoryOpen() {
 		return
 	}
-	zoomIn := func() { w.handleZoomShortcutWithContext(1); blockui.Invalidate() }
-	zoomOut := func() { w.handleZoomShortcutWithContext(-1); blockui.Invalidate() }
+	zoomIn := func() { w.handleZoomShortcutWithContext(1, true); blockui.Invalidate() }
+	zoomOut := func() { w.handleZoomShortcutWithContext(-1, true); blockui.Invalidate() }
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, zoomIn)
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyEqual, zoomIn)
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, zoomOut)
@@ -7939,7 +7940,7 @@ func (w *Workspace) handleEditorZoomShortcuts() {
 			ui.Shortcut(ui.Cmd|ui.Alt, ui.Key0, fitMindMap)
 		}
 	}
-	ui.Shortcut(ui.Cmd, ui.Key0, func() { w.handleZoomShortcutWithContext(0); blockui.Invalidate() })
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { w.handleZoomShortcutWithContext(0, true); blockui.Invalidate() })
 }
 
 // Render mounts the reactive main window view.
