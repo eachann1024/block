@@ -973,12 +973,8 @@ func (s *Session) renderOutlinePanel(c *ui.Context, pal theme.Palette, items []m
 				}
 				field := ui.Row(c).Grow(1).MinWidth(0).Height(heightCompact).
 					PaddingX(inPadX).Gap(space6).AlignItems(ui.Center)
-				if glassShell {
-					appUi.GlassControlSurface(field, field.Hovered(), false, false)
-					if inFocusNow {
-						field.Border(0.5, inBorder)
-					}
-				} else {
+				// 玻璃面板里筛选行直接平铺，靠下面那条线和列表分开，不再套一枚胶囊。
+				if !glassShell {
 					field.Radius(appUi.MenuPx(theme.RadiusMD)).Background(pal.Paper).Border(1, inBorder)
 				}
 				field.Children(func() {

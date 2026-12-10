@@ -2368,8 +2368,8 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 			searchBar := ui.Row(c.Key("font-picker-search-bar")).FillWidth().Padding(theme.Space2, theme.Space8, theme.Space6, theme.Space8).Gap(theme.Space8).
 				AlignItems(ui.Center)
 			if theme.GlassShellEnabled() {
+				// 玻璃菜单里搜索行直接平铺在面板上，下面用一条线和列表分开，不再套一枚胶囊。
 				searchBar.Padding(0, theme.Space10)
-				internalui.GlassControlSurface(searchBar, searchBar.Hovered(), false, searchBar.FocusWithin())
 			}
 			searchBar.Children(func() {
 				icons.Draw(c, icons.FindSearch, theme.IconRow, pal.DuoIconColors(pal.TextSecondary))
@@ -2442,6 +2442,10 @@ func (m *Manager) renderFontPickerOverlay(c *ui.Context) {
 					return false
 				})
 			})
+
+			if theme.GlassShellEnabled() {
+				internalui.MenuDivider(c, pal.MenuSeparator, 0)
+			}
 
 			hasDefaultRow := role == "body" && strings.TrimSpace(m.fontQuery) == ""
 			curRows := len(fonts)
