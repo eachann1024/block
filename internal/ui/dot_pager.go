@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"block/internal/icons"
 	"block/internal/theme"
@@ -30,8 +31,11 @@ type DotPagerOptions struct {
 	// Optional morphing capsule countdown mode for auto-advancing carousels.
 	CountdownMode     bool
 	CountdownRunning  bool
-	CountdownProgress float32  // 0..1 forward fill progress for the active capsule
-	AccentColor       ui.Color // optional active tint; defaults to pal.Accent
+	CountdownProgress float32 // 0..1 forward fill progress for the active capsule
+	// CountdownAt, when set, gives the fill at paint time and whether it is
+	// still moving, so the fill animates without rebuilding the window.
+	CountdownAt func(now time.Time) (float32, bool)
+	AccentColor ui.Color // optional active tint; defaults to pal.Accent
 }
 
 // DotPager renders the recessed-track circular bead pager ("嵌槽圆珠")
@@ -247,6 +251,14 @@ func capsuleCountdownPager(c *ui.Context, opts DotPagerOptions) ui.Element {
 						Draw(func(p *ui.Painter, bounds ui.Rect) {
 							p.Fill(bounds, trackCol, theme.RadiusPill)
 							if activeNow && runningNow {
+								progress := progress
+								if opts.CountdownAt != nil {
+									var moving bool
+									progress, moving = opts.CountdownAt(p.Now())
+									if moving {
+										p.AnimationFrame()
+									}
+								}
 								baseW := min(bounds.H, bounds.W)
 								fillW := baseW + (bounds.W-baseW)*progress
 								if fillW > 0.5 {

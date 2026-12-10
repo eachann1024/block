@@ -5,8 +5,8 @@ import (
 	"time"
 
 	"block/internal/theme"
-	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/plugins/glass"
+	"github.com/egoist/mygo/ui"
 )
 
 var (
@@ -229,31 +229,63 @@ func GlassCapsuleSurface(el ui.Element) ui.Element {
 
 type toolbarCapsuleHoverKey struct{}
 
+const toolbarCapsuleHoverDur = 120 * time.Millisecond
+
+// toolbarCapsuleHover is the rim's fade, moved as the capsule paints.
+type toolbarCapsuleHover struct {
+	from, target float32
+	at           time.Time
+}
+
+func (h *toolbarCapsuleHover) value(now time.Time) float32 {
+	k := float32(now.Sub(h.at)) / float32(toolbarCapsuleHoverDur)
+	if k >= 1 || h.at.IsZero() {
+		return h.target
+	}
+	k = max(k, 0)
+	return h.from + (h.target-h.from)*k*(2-k)
+}
+
 // hoverGlassMaterial lights the glass rim on pointer hover without calling
 // Element.Pressed(), which would mark the capsule container clickable and
-// block window dragging on its padding and inter-button gaps.
+// block window dragging on its padding and inter-button gaps. The hover is
+// read as the capsule paints, so moving onto it repaints the capsule alone
+// instead of building the window anew for every frame of the fade.
 type hoverGlassMaterial struct {
 	glass     glass.Glass
 	lift, rim ui.Color
-	hover     float32
+	el        ui.Element
+	st        *toolbarCapsuleHover
 }
 
 func (m hoverGlassMaterial) BuildMaterial(e ui.Element) ui.Material {
-	target := float32(0)
-	if e.Hovered() {
-		target = 1
-	}
-	m.hover = e.Animate(toolbarCapsuleHoverKey{}, target, 120*time.Millisecond)
+	m.el = e
+	m.st = ui.Local(e, toolbarCapsuleHoverKey{}, func() toolbarCapsuleHover { return toolbarCapsuleHover{} })
 	return m
 }
 
 func (m hoverGlassMaterial) PaintMaterial(p *ui.Painter, box ui.Rect, radii [4]float32) {
 	m.glass.PaintMaterial(p, box, radii)
-	if m.hover <= 0 {
+	if m.st == nil {
 		return
 	}
-	p.FillRadii(box, radii, m.lift.Alpha(m.hover))
-	p.Stroke(box, m.rim.Alpha(m.hover), radii[0], 1)
+	now := p.Now()
+	target := float32(0)
+	if m.el.Hovered() {
+		target = 1
+	}
+	if target != m.st.target {
+		m.st.from, m.st.target, m.st.at = m.st.value(now), target, now
+	}
+	hover := m.st.value(now)
+	if hover != m.st.target {
+		p.AnimationFrame()
+	}
+	if hover <= 0 {
+		return
+	}
+	p.FillRadii(box, radii, m.lift.Alpha(hover))
+	p.Stroke(box, m.rim.Alpha(hover), radii[0], 1)
 }
 
 // GlassToolbarCapsuleSurface styles the window titlebar's capsules: the glass

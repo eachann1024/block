@@ -67,6 +67,7 @@ type Controller struct {
 	storeHeroLastSwitch    time.Time
 	storeHeroElapsed       time.Duration
 	storeHeroPaused        bool
+	storeHeroLive          bool // countdown is advancing right now (not hovered)
 	storeWasUpdating       map[string]bool
 	storeUpdateDoneAt      map[string]time.Time
 	storeBatchWasUpdating  bool
@@ -77,15 +78,15 @@ type Controller struct {
 	onSuggestPlugin        func(category plugins.Category)
 	onOpenStore            func()
 	isStoreVisibleFn       func() bool
-	nextPromptID               uint64
-	permQueue                  []pendingPermissionPrompt
-	manualSpec                 string
-	drafts                     map[string]map[string]string
-	lastSynced                 map[string]map[string]string
-	secretRevealed             map[string]map[string]bool
-	selectStates               map[string]map[string]*bui.DropdownSelectState
-	treemapStates              map[string]map[string]*bui.TreemapState
-	cardExpanded               map[string]map[string]bool
+	nextPromptID           uint64
+	permQueue              []pendingPermissionPrompt
+	manualSpec             string
+	drafts                 map[string]map[string]string
+	lastSynced             map[string]map[string]string
+	secretRevealed         map[string]map[string]bool
+	selectStates           map[string]map[string]*bui.DropdownSelectState
+	treemapStates          map[string]map[string]*bui.TreemapState
+	cardExpanded           map[string]map[string]bool
 
 	titlebarMenuOpen      bool
 	titlebarMenuTarget    string
@@ -169,6 +170,7 @@ func (c *Controller) SettingsTabChanged(previous, current string) {
 		c.storeHeroPaused = false
 		c.storeHeroLastSwitch = time.Time{}
 		c.storeHeroElapsed = 0
+		c.storeHeroLive = false
 		c.sup.RefreshCatalogAsync()
 		c.sup.RefreshDevPluginsAsync()
 	} else if previous == "" && current != "" && !bui.IsSmokeActive() {

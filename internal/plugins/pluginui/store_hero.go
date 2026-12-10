@@ -234,9 +234,14 @@ func renderStoreHero(
 	cardHovered := false
 	pagerHovered := false
 	autoActive := len(slides) > 1 && !ctrl.storeHeroPaused && installingID == "" && !c.Preferences().ReduceMotion
-	countdownProgress := float32(0)
-	if autoActive {
-		countdownProgress = min(max(float32(ctrl.storeHeroElapsed)/float32(storeHeroAutoAdvance), 0), 1)
+	// The countdown fill is read as the pager paints, so the 5-second fill
+	// repaints the capsule alone instead of building the window every frame.
+	countdownAt := func(now time.Time) (float32, bool) {
+		elapsed := ctrl.storeHeroElapsed
+		if ctrl.storeHeroLive {
+			elapsed += max(now.Sub(ctrl.storeHeroLastSwitch), 0)
+		}
+		return min(max(float32(elapsed)/float32(storeHeroAutoAdvance), 0), 1), ctrl.storeHeroLive
 	}
 
 	wrap.Children(func() {
@@ -446,14 +451,14 @@ func renderStoreHero(
 				}
 
 				pager := bui.DotPager(c, bui.DotPagerOptions{
-					PagerID:           "app-store-hero-pager",
-					IDPrefix:          "app-store-hero-dot",
-					Count:             len(slides),
-					Active:            idx,
-					CountdownMode:     true,
-					CountdownRunning:  autoActive,
-					CountdownProgress: countdownProgress,
-					AccentColor:       progressAccent,
+					PagerID:          "app-store-hero-pager",
+					IDPrefix:         "app-store-hero-dot",
+					Count:            len(slides),
+					Active:           idx,
+					CountdownMode:    true,
+					CountdownRunning: autoActive,
+					CountdownAt:      countdownAt,
+					AccentColor:      progressAccent,
 					SlotTooltip: func(slot int) *bui.TooltipSpec {
 						if slot < 0 || slot >= len(slides) {
 							return nil
@@ -498,6 +503,7 @@ func renderStoreHero(
 	})
 
 	// Gentle auto-advance only while untouched, unhovered, and motion is allowed.
+	ctrl.storeHeroLive = false
 	if autoActive {
 		if cardHovered || pagerHovered {
 			ctrl.storeHeroLastSwitch = now
@@ -510,8 +516,8 @@ func renderStoreHero(
 				ctrl.selectStoreHero((idx+1)%len(slides), 1, false, now)
 				c.Invalidate()
 			} else {
-				rem := storeHeroAutoAdvance - ctrl.storeHeroElapsed
-				c.After(bui.CarouselTickInterval(rem))
+				ctrl.storeHeroLive = true
+				c.After(storeHeroAutoAdvance - ctrl.storeHeroElapsed)
 			}
 		}
 	}
