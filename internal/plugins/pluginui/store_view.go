@@ -26,8 +26,36 @@ const (
 // renderStoreHeaderExtras draws an Update All button (when updates exist) and
 // one search field with an inline filter button; source and sort live together
 // in the button's menu so the header stays light.
-func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
+// storeHeaderMetrics sizes the store listing controls: full height in the
+// standalone Settings body header, compact when they sit in the window titlebar.
+type storeHeaderMetrics struct {
+	height     float32
+	radius     float32
+	inTitlebar bool
+}
+
+func newStoreHeaderMetrics(inTitlebar bool) storeHeaderMetrics {
+	m := storeHeaderMetrics{height: theme.HeightControl, radius: theme.RadiusMD, inTitlebar: inTitlebar}
+	if inTitlebar {
+		m.height = theme.HeightCompact
+		if theme.GlassShellEnabled() {
+			m.radius = theme.RadiusPill
+		}
+	}
+	return m
+}
+
+// buttonRadius keeps the button presets' own corner unless the glass capsule asks for pills.
+func (m storeHeaderMetrics) buttonRadius() float32 {
+	if m.inTitlebar && theme.GlassShellEnabled() {
+		return theme.RadiusPill
+	}
+	return 0
+}
+
+func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller, inTitlebar bool) {
 	pal := theme.Ocean()
+	hm := newStoreHeaderMetrics(inTitlebar)
 	refreshing, _, _, _ := ctrl.sup.StoreStatus()
 	updatable := updatableStoreEntries(ctrl)
 	batchUpdating, batchDone, batchProg, batchCompleted, batchTotal, batchStarted := ctrl.storeBatchUpdateState(c, len(updatable))
@@ -56,7 +84,8 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 			Done:      batchDone,
 			Progress:  batchProg,
 			StartedAt: batchStarted,
-			Height:    theme.HeightControl,
+			Height:    hm.height,
+			Radius:    hm.buttonRadius(),
 			PaddingX:  theme.Space12,
 		})
 		if upAllBtn.Clicked() && !batchUpdating && !batchDone && !disabled && len(updatable) > 0 {
@@ -67,19 +96,29 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 	query := ctrl.storeQuery
 	bg, _ := pal.InputSurfaceColors(ctrl.storeSearchFocused, false)
 	glassShell := theme.GlassShellEnabled()
-	field := ui.Row(c.Key("app-store-search-field")).
-		Basis(240).Grow(1).Shrink(1).
-		MinWidth(120).MaxWidth(theme.StoreSearchFieldWidth).Height(theme.HeightControl).
-		Padding(0, theme.Space4, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
-	if glassShell {
-		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
+	field := ui.Row(c.Key("app-store-search-field")).Height(hm.height).
+		Padding(0, theme.Space2, 0, theme.Space12).AlignItems(ui.Center).Gap(theme.Space4)
+	if inTitlebar {
+		// 顶栏右侧整体不收缩，按窗口宽度给搜索框定宽。
+		fieldW := float32(220)
+		if vpW, _ := c.Size(); vpW > 0 && vpW < 980 {
+			fieldW = 160
+		}
+		field.Width(fieldW).Shrink(0)
 	} else {
-		field.Radius(theme.RadiusMD).Background(bg)
+		field.Basis(240).Grow(1).Shrink(1).MinWidth(120).MaxWidth(theme.StoreSearchFieldWidth)
+	}
+	switch {
+	case glassShell && !inTitlebar:
+		bui.GlassControlSurface(field, field.Hovered(), false, ctrl.storeSearchFocused)
+	default:
+		// 玻璃顶栏胶囊内不再叠一层玻璃，只铺输入底色。
+		field.Radius(hm.radius).Background(bg)
 	}
 	var filterBtn ui.Element
 	field.Children(func() {
 		input := ui.TextInput(c.Key("app-store-search"), &query).
-			Grow(1).MinWidth(0).Height(theme.HeightControl).
+			Grow(1).MinWidth(0).Height(hm.height).
 			Padding(0).FontSize(theme.FontBody).
 			FixedLineHeight(theme.LineBody).TextColor(pal.Text).PlaceholderColor(pal.Placeholder).
 			Background(ui.Transparent).Border(0, ui.Transparent).
@@ -97,9 +136,13 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		if glassShell {
 			filterRadius = theme.RadiusPill
 		}
+		filterSize := theme.StoreFilterButtonSize
+		if inTitlebar {
+			filterSize = hm.height - theme.Space4
+		}
 		filterBtn = bui.IconButton(c, icons.SortFilter, bui.IconButtonOptions{
 			ID:          "app-store-filter",
-			Size:        theme.StoreFilterButtonSize,
+			Size:        filterSize,
 			IconSize:    theme.IconRow,
 			Radius:      filterRadius,
 			Tooltip:     theme.Tr("来源与排序", "Source & Sort"),
@@ -118,8 +161,8 @@ func renderStoreHeaderExtras(c *ui.Context, ctrl *Controller) {
 		}
 	})
 	renderStoreFilterMenu(c, ctrl, filterBtn)
-	renderStoreCreatePluginButton(c, ctrl)
-	renderStoreDevEntry(c, ctrl)
+	renderStoreCreatePluginButton(c, ctrl, hm)
+	renderStoreDevEntry(c, ctrl, hm)
 	if ctrl.storeFilterOpen || ctrl.storeDevMenuOpen {
 		bui.ReserveMenuNavKeys(c)
 	}

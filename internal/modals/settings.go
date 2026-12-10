@@ -941,7 +941,7 @@ func (m *Manager) RenderSettingsTitlebarLeading(c *ui.Context) bool {
 }
 
 // HasSettingsTitlebarTrailing reports whether the active settings tab renders
-// trailing controls in the titlebar (plugin pages and store detail views).
+// trailing controls in the titlebar (plugin pages, store listing and detail views).
 func (m *Manager) HasSettingsTitlebarTrailing() bool {
 	if !m.settingsOpen || m.PluginHost == nil {
 		return false
@@ -950,7 +950,7 @@ func (m *Manager) HasSettingsTitlebarTrailing() bool {
 	if !IsPluginSystemTab(tab) {
 		return false
 	}
-	return !m.PluginHost.StoreListing(tab)
+	return true
 }
 
 // RenderSettingsTitlebarTrailing renders the unified right-side controls
@@ -1007,7 +1007,6 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	pal := theme.Ocean()
 	tab := m.ActiveSettingsTab()
 	listing := m.PluginHost != nil && m.PluginHost.StoreListing(tab)
-	isPluginPage := strings.HasPrefix(tab, TabPluginPrefix) && m.PluginHost != nil
 	inStoreDetail := IsStoreTab(tab) && !listing
 	if inStoreDetail != m.wasStoreDetail {
 		if inStoreDetail {
@@ -1079,8 +1078,8 @@ func (m *Manager) renderSettingsBody(c *ui.Context, drawerOpen bool, onDismissDr
 	}
 
 	contentGap := settingsGroupGap()
-	// 顶栏面包屑已显示「设置 / 页名」，内置页不再重复画大标题；商店列表保留（带搜索等控件）。
-	hideBodyHeader := !showCloseBtn && (isPluginPage || inStoreDetail || !IsPluginSystemTab(tab))
+	// 顶栏面包屑已显示「设置 / 页名」，页内不再重复画大标题；商店列表的搜索等控件也进顶栏右侧。
+	hideBodyHeader := !showCloseBtn
 	padTop := theme.SettingsPagePad
 	if listing {
 		padTop = theme.StorePagePadding

@@ -307,7 +307,7 @@ func (c *Controller) handleStoreDroppedFiles(paths []string) {
 // renderStoreCreatePluginButton draws the restrained Ocean Paper "✦ Create Plugin"
 // header button. Clicking opens Block's AI panel directly when any AI backend is
 // configured, or copies the complete AI plugin prompt with brief "Copied" feedback.
-func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
+func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics) {
 	vpW, _ := c.Size()
 	narrow := vpW > 0 && vpW < 860
 	locale := ctrl.localeString()
@@ -351,7 +351,8 @@ func renderStoreCreatePluginButton(c *ui.Context, ctrl *Controller) {
 		AccessibilityLabel: a11yLabel,
 		Leading:            &leading,
 		Style:              style,
-		Height:             theme.HeightControl,
+		Height:             hm.height,
+		Radius:             hm.buttonRadius(),
 		MinWidth:           minW,
 		PaddingX:           theme.Space12,
 		Shrink:             &zeroShrink,

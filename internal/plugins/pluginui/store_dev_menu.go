@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
+func renderStoreDevEntry(c *ui.Context, ctrl *Controller, hm storeHeaderMetrics) {
 	_, installingID, _, _ := ctrl.sup.StoreStatus()
 	devPlugins := ctrl.sup.DevPlugins()
 	devBusy := installingID == "__manual__" || installingID == "__dev__"
@@ -28,9 +28,9 @@ func renderStoreDevEntry(c *ui.Context, ctrl *Controller) {
 		ID:          "app-store-dev",
 		Label:       lbl,
 		Tooltip:     lbl,
-		Size:        theme.HeightControl,
+		Size:        hm.height,
 		IconSize:    theme.IconRow,
-		Radius:      theme.RadiusMD,
+		Radius:      hm.radius,
 		Active:      ctrl.storeDevMenuOpen,
 		ActiveStyle: bui.ActiveAccent,
 		Loading:     devBusy,
