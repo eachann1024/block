@@ -2300,7 +2300,21 @@ func clipRect(r, bounds ui.Rect) (ui.Rect, bool) {
 	return ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, true
 }
 
-func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palette) {
+// liveSelPaintsUnder reports whether a block's live drag selection can be
+// painted beneath the editor content (so glyphs stay on top, matching the
+// settled selection). Blocks with their own opaque surface would hide it.
+func (s *Session) liveSelPaintsUnder(b *model.Block) bool {
+	switch b.Kind {
+	case model.BlockCallout, model.BlockCode, model.BlockRawHTML, model.BlockImage, model.BlockTable:
+		return false
+	}
+	_, _, decorated := s.matchBlockDecorator(b)
+	return !decorated
+}
+
+// paintLiveDragOverlay runs twice per paint: under=true before the editor
+// content (text selection fills), under=false after it (everything else).
+func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palette, under bool) {
 	if s.doc == nil {
 		return
 	}
@@ -2310,7 +2324,7 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 	}
 
 	// 1. Live block-grip drag feedback (dragged block dim + target insertion line).
-	if s.dragActive && s.dragBlockID != 0 {
+	if !under && s.dragActive && s.dragBlockID != 0 {
 		if fromIdx := s.blockIndexByID(s.dragBlockID); fromIdx >= 0 && fromIdx < len(s.doc.Blocks) {
 			end := s.dragSubtreeEnd(fromIdx)
 			for i := fromIdx; i <= end && i < len(s.doc.Blocks); i++ {
@@ -2348,6 +2362,9 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 				continue
 			}
 			blk := &s.doc.Blocks[i]
+			if s.liveSelPaintsUnder(blk) != under {
+				continue
+			}
 			switch blk.Kind {
 			case model.BlockImage:
 				if ir, ok := s.imageRect(blk.ID); ok {
@@ -2387,9 +2404,9 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 					if cl, hasLay := s.textLayoutCache[blk.ID]; hasLay && cl.layout != nil {
 						if rects := cl.layout.SelectionRects(ui.TextInputRange{Start: lo, End: hi}); len(rects) > 0 {
 							for _, sr := range rects {
-								wr := ui.Rect{X: tr.X + sr.X, Y: tr.Y + sr.Y, W: max(sr.W, 4), H: sr.H}
+								wr := ui.Rect{X: tr.X + sr.X - theme.EditorSelectionPadX, Y: tr.Y + sr.Y, W: max(sr.W, 4) + 2*theme.EditorSelectionPadX, H: sr.H}
 								if clipped, vis := clipRect(wr, vp); vis {
-									p.Fill(clipped, selCol, theme.RadiusXS)
+									p.Fill(clipped, selCol, theme.EditorSelectionRadius)
 								}
 							}
 							continue
@@ -2397,14 +2414,14 @@ func (s *Session) paintLiveDragOverlay(p *ui.Painter, _ ui.Rect, pal theme.Palet
 					}
 				}
 				if clipped, vis := clipRect(tr, vp); vis {
-					p.Fill(clipped, selCol, theme.RadiusXS)
+					p.Fill(clipped, selCol, theme.EditorSelectionRadius)
 				}
 			}
 		}
 	}
 
 	// 3. Live box-select marquee rectangle.
-	if s.mouseMode == mouseSelBox && s.mouseDragged {
+	if !under && s.mouseMode == mouseSelBox && s.mouseDragged {
 		startX := s.scrollRect.X + s.mouseStartDocPt.X
 		startY := s.scrollRect.Y + s.mouseStartDocPt.Y - s.bodyScrollState().Y()
 		curX := s.mouseCurPt.X

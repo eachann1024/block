@@ -155,15 +155,16 @@ func (s *Session) render(viewportWidth float32, readOnly bool) {
 	}
 	s.frameAnnotations = s.placeAnnotations(editorBounds.X+animEdgeL, canvasWidth)
 
-	root.Draw(func(_ *ui.Painter, r ui.Rect) {
+	root.Draw(func(p *ui.Painter, r ui.Rect) {
 		s.editorRect = r
+		s.paintLiveDragOverlay(p, r, pal, true)
 	})
 	root.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		s.editorRect = r
 		if len(s.annotations) > 0 && appUi.RectMoved(r, editorBounds, 0.5) && !s.isAnyPointerDragging() {
 			s.bumpAnnotRail(c)
 		}
-		s.paintLiveDragOverlay(p, r, pal)
+		s.paintLiveDragOverlay(p, r, pal, false)
 	})
 
 	s.preUpdateBlockDrag()
