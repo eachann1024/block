@@ -732,6 +732,27 @@ func isExternalHTTPURL(rawURL string) bool {
 	return (scheme == "http" || scheme == "https") && u.Host != ""
 }
 
+// isHTMLPreviewAppScheme 只放行交给系统处理的邮件、电话链接。
+func isHTMLPreviewAppScheme(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "mailto", "tel", "sms", "facetime":
+		return true
+	}
+	return false
+}
+
+func isHTMLPreviewLocalURL(rawURL, token string) bool {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" || strings.EqualFold(trimmed, "about:blank") {
+		return true
+	}
+	return isAllowedHTMLPreviewNavigation(trimmed, token)
+}
+
 func isAllowedHTMLPreviewNavigation(rawURL, token string) bool {
 	trimmed := strings.TrimSpace(rawURL)
 	if strings.EqualFold(trimmed, "about:blank") {
@@ -840,12 +861,20 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			c.useClock++
 			existing.lastUsed = c.useClock
 			existing.surf.Store(surf)
-			needReload := existing.lastRev != rev
-			existing.lastRev = rev
 			page := existing.page
+			needReload := existing.lastRev != rev
+			// 用户正在预览里浏览外部网页时不把他拽回来，等退回本地页再刷新。
+			if needReload && page != nil && !isHTMLPreviewLocalURL(page.URL(), existing.token) {
+				needReload = false
+			} else {
+				existing.lastRev = rev
+			}
 			targetURL := htmlPreviewEntryURL(existing.token, existing.entryName, existing.kind, rev)
 			c.mu.Unlock()
-			if needReload && page != nil {
+			if needReload && page != nil && existing.kind == previewKindHTML && isHTMLPreviewLocalURL(page.URL(), existing.token) && page.URL() != "" && !strings.EqualFold(page.URL(), "about:blank") {
+				// 原地刷新，不往浏览历史里塞一条同页记录。
+				page.ReloadIgnoringCache()
+			} else if needReload && page != nil {
 				if err := page.LoadURL(targetURL); err != nil {
 					files.LogWarnf("reload html preview URL %s failed: %v", targetURL, err)
 				}
@@ -941,28 +970,43 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		getTheme: c.currentTheme,
 	})
 
+	// 像浏览器一样：链接（含 target=_blank / window.open）都在预览区原地打开，
+	// 靠顶栏前进后退、Cmd+[ / Cmd+]、双指轻扫回来。
 	page.SetWindowOpenHandler(func(req mygo.WindowOpenRequest) *mygo.WindowOptions {
 		if isExternalHTTPURL(req.URL) {
-			go func(u string) {
-				_ = mygo.Shell.OpenExternal(u)
-			}(req.URL)
+			if err := page.LoadURL(req.URL); err != nil {
+				files.LogWarnf("open html preview link %s failed: %v", req.URL, err)
+			}
+		} else if isHTMLPreviewAppScheme(req.URL) {
+			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(req.URL)
 		}
 		return nil
 	})
-	entry.unsubNav = page.OnWillNavigate(func(e *mygo.NavigateEvent) {
+	unsubWill := page.OnWillNavigate(func(e *mygo.NavigateEvent) {
 		if e == nil {
 			return
 		}
-		if isAllowedHTMLPreviewNavigation(e.URL, token) {
+		if isAllowedHTMLPreviewNavigation(e.URL, token) || isExternalHTTPURL(e.URL) {
 			return
 		}
 		e.PreventDefault()
-		if e.UserInitiated && isExternalHTTPURL(e.URL) {
-			go func(u string) {
-				_ = mygo.Shell.OpenExternal(u)
-			}(e.URL)
+		if e.UserInitiated && isHTMLPreviewAppScheme(e.URL) {
+			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(e.URL)
 		}
 	})
+	var redraw func()
+	if c.w != nil {
+		redraw = c.w.RequestRedraw
+	}
+	unsubDid := page.OnDidNavigate(func(string) {
+		if redraw != nil {
+			redraw()
+		}
+	})
+	entry.unsubNav = func() {
+		unsubWill()
+		unsubDid()
+	}
 
 	var evicted []*htmlPreviewEntry
 	c.mu.Lock()
@@ -1013,6 +1057,63 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		files.LogWarnf("load html preview URL %s failed: %v", targetURL, err)
 	}
 	return entry, "", false
+}
+
+func (c *htmlPreviewController) livePage(p string) (*mygo.Page, string) {
+	if c == nil || strings.TrimSpace(p) == "" {
+		return nil, ""
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry := c.entries[filepath.Clean(p)]
+	if entry == nil || entry.wv == nil || entry.wv.IsDestroyed() || entry.page == nil {
+		return nil, ""
+	}
+	return entry.page, entry.token
+}
+
+// CanGoBack 报告预览页自身的浏览历史能否后退。
+func (c *htmlPreviewController) CanGoBack(p string) bool {
+	page, _ := c.livePage(p)
+	return page != nil && page.CanGoBack()
+}
+
+// CanGoForward 报告预览页自身的浏览历史能否前进。
+func (c *htmlPreviewController) CanGoForward(p string) bool {
+	page, _ := c.livePage(p)
+	return page != nil && page.CanGoForward()
+}
+
+// GoBack 在预览页里后退一步；没有可退的历史时返回 false。
+func (c *htmlPreviewController) GoBack(p string) bool {
+	page, _ := c.livePage(p)
+	if page == nil || !page.CanGoBack() {
+		return false
+	}
+	page.GoBack()
+	return true
+}
+
+// GoForward 在预览页里前进一步；没有可进的历史时返回 false。
+func (c *htmlPreviewController) GoForward(p string) bool {
+	page, _ := c.livePage(p)
+	if page == nil || !page.CanGoForward() {
+		return false
+	}
+	page.GoForward()
+	return true
+}
+
+// ExternalURL 返回预览区当前正在浏览的外部网址；仍停在本地文件时返回空。
+func (c *htmlPreviewController) ExternalURL(p string) string {
+	page, token := c.livePage(p)
+	if page == nil {
+		return ""
+	}
+	if u := page.URL(); isExternalHTTPURL(u) && !isHTMLPreviewLocalURL(u, token) {
+		return u
+	}
+	return ""
 }
 
 // AdjustZoom adjusts the WebView page zoom factor for an active preview entry (Cmd+/Cmd-/Cmd0).

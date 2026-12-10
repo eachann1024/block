@@ -1711,8 +1711,14 @@ func (w *Workspace) RenderHTMLPreview(c *ui.Context, pal theme.Palette, surf *Ta
 	}
 	path := surf.Path
 	isHTML := surf.IsHTML
+	ctrl := w.htmlPreviewCtrl
 	onOpenBrowser := func() {
 		if path == "" {
+			return
+		}
+		// 预览里点进了外部网页，就把那个网页交给系统浏览器。
+		if ext := ctrl.ExternalURL(path); ext != "" {
+			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(ext)
 			return
 		}
 		if !mygo.App.IsReady() {
@@ -6273,9 +6279,25 @@ func (w *Workspace) SelectTabOneBased(num int) {
 	}
 }
 
-// NavigateBack navigates backward in note history (`Cmd+[`).
+// activeWebPreviewPath 返回当前标签正在显示的网页预览路径；不是网页预览时返回空。
+func (w *Workspace) activeWebPreviewPath() string {
+	if w == nil || w.htmlPreviewCtrl == nil {
+		return ""
+	}
+	surf := w.ActiveSurface()
+	if surf == nil || surf.IsPluginViewer() || !surf.UsesWebViewPreview() {
+		return ""
+	}
+	return surf.Path
+}
+
+// NavigateBack navigates backward: first inside the active web preview, then in note history (`Cmd+[`).
 func (w *Workspace) NavigateBack() {
 	if w.modals != nil && w.modals.IsSettingsOpen() {
+		return
+	}
+	if p := w.activeWebPreviewPath(); p != "" && w.htmlPreviewCtrl.GoBack(p) {
+		w.RequestRedraw()
 		return
 	}
 	for {
@@ -6293,6 +6315,10 @@ func (w *Workspace) NavigateBack() {
 // NavigateForward navigates forward in note history (`Cmd+]`).
 func (w *Workspace) NavigateForward() {
 	if w.modals != nil && w.modals.IsSettingsOpen() {
+		return
+	}
+	if p := w.activeWebPreviewPath(); p != "" && w.htmlPreviewCtrl.GoForward(p) {
+		w.RequestRedraw()
 		return
 	}
 	for {
@@ -8374,6 +8400,7 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 		c, w, vpW, layout, inSettings, aiImmersive, activeSess,
 	)
 	noteEditorLive := activeSess != nil && activeSurf == nil && !w.noteSourceActive(activeTab)
+	webPreviewPath := w.activeWebPreviewPath()
 	sessOwnsEsc := noteEditorLive && (activeSess.HasAnnotationInputFocused(c) || activeSess.HasMindMapEscapeOwner(c) || activeSess.HasOutlineOverlayOpen() || activeSess.InlineTitleFocused(c))
 	if activeStage != nil && !activeStage.FullWindow && !w.modals.IsRecordingShortcut() && !w.modals.HasActiveModal() && !w.hasActivePluginModal() && !w.sidebarUI.OwnsEscape(c) && !sessOwnsEsc && c.Shortcut(0, ui.KeyEscape) {
 		if sup := w.Plugins(); sup != nil {
@@ -8518,8 +8545,8 @@ func (w *Workspace) renderWorkspaceChrome(c *ui.Context) {
 				SourceWrap:      SourceSoftWrap(),
 				HasCopyableText: activeSurf != nil && activeSurf.HasCopyableText(),
 				CanFormatJSON:   activeSurf != nil && activeSurf.CanFormatJSON(),
-				CanBack:         w.nav.CanBack(),
-				CanForward:      w.nav.CanForward(),
+				CanBack:         w.nav.CanBack() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoBack(webPreviewPath)),
+				CanForward:      w.nav.CanForward() || (webPreviewPath != "" && w.htmlPreviewCtrl.CanGoForward(webPreviewPath)),
 				AnnotDrafts:     annDrafts,
 				AnnotGenerating: annGenerating,
 				AnnotHasAny:     annHasAny,
