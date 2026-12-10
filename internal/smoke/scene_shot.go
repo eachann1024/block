@@ -411,6 +411,20 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 		if pt, ok := blockui.TargetCenter("annotation-model-trigger"); ok {
 			tt.ClickAt(pt.X, pt.Y)
 		}
+	case "settings-ai-models":
+		ws.AI().SeedModelManagerPreview()
+		ws.OpenSettings("ai")
+		tt.Frame()
+		tt.Advance(300 * time.Millisecond)
+		tt.Frame()
+		tt.Frame()
+		if pt, ok := blockui.TargetCenter("ai-provider-models-openai"); ok {
+			tt.ClickAt(pt.X, pt.Y)
+		}
+		for i := 0; i < 6; i++ {
+			tt.Frame()
+			tt.Advance(50 * time.Millisecond)
+		}
 	case "settings-folders", "settings-folders-en", "settings-folders-input", "settings-folders-typed":
 		ignoredA := filepath.Join(nbDir, "TeamA", "Archive")
 		ignoredB := filepath.Join(nbDir, "TeamB", "Archive")

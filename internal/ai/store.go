@@ -195,14 +195,18 @@ type Controller struct {
 	deckSearchHandle ui.Handle
 	deckScroll       ui.ScrollState
 
-	backendStatuses map[model.BackendKind]BackendStatus
-	backendModels   map[model.BackendKind][]ModelOption
-	modelStatus     map[model.BackendKind]string
-	modelRefreshed  map[model.BackendKind]time.Time
-	modelGeneration map[model.BackendKind]uint64
-	modelGenSeq     uint64
-	statusOverrides map[model.BackendKind]BackendStatus
-	panelProbedOnce bool
+	backendStatuses   map[model.BackendKind]BackendStatus
+	backendModels     map[model.BackendKind][]ModelOption
+	modelStatus       map[model.BackendKind]string
+	modelRefreshed    map[model.BackendKind]time.Time
+	modelGeneration   map[model.BackendKind]uint64
+	providerModels    map[string][]ModelOption
+	providerModelStat map[string]string
+	providerModelAt   map[string]time.Time
+	providerModelGen  map[string]uint64
+	modelGenSeq       uint64
+	statusOverrides   map[model.BackendKind]BackendStatus
+	panelProbedOnce   bool
 
 	runs                  map[uint64]*convRunState
 	streamSerial          uint64
@@ -293,6 +297,16 @@ type Controller struct {
 	annotMenuTriggerBox ui.Rect
 	annotMenuScroll     ui.ScrollState
 	annotSearchHandle   ui.Handle
+
+	modelMgrOpen       bool
+	modelMgrIsAPI      bool
+	modelMgrProvID     string
+	modelMgrBackend    model.BackendKind
+	modelMgrSearch     string
+	modelMgrFilterOn   bool
+	modelMgrAnchors    map[string]ui.Rect
+	modelMgrScroll     ui.ScrollState
+	modelMgrSearchHdl  ui.Handle
 }
 
 // NewController initializes an AI Controller backed by dataDir, host, and codec.
@@ -317,6 +331,11 @@ func NewController(dataDir string, host model.WorkspaceHost, codec model.Markdow
 		modelStatus:           make(map[model.BackendKind]string),
 		modelRefreshed:        make(map[model.BackendKind]time.Time),
 		modelGeneration:       make(map[model.BackendKind]uint64),
+		providerModels:        make(map[string][]ModelOption),
+		providerModelStat:     make(map[string]string),
+		providerModelAt:       make(map[string]time.Time),
+		providerModelGen:      make(map[string]uint64),
+		modelMgrAnchors:       make(map[string]ui.Rect),
 		statusOverrides:       make(map[model.BackendKind]BackendStatus),
 		planSelections:        make(map[planSelKey]*diffSelection),
 		expandedProcess:       make(map[string]bool),
@@ -440,7 +459,10 @@ func (c *Controller) loadOrSeedAnnotationConfigLocked() model.BackendKind {
 
 func (c *Controller) pickBuiltinAnnotationModelLocked(entry ProviderEntry) (string, bool) {
 	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
-	cached := c.backendModels[model.BackendBuiltin]
+	cached := c.visibleModelsLocked(model.BackendBuiltin)
+	if len(cached) == 0 {
+		cached = c.backendModels[model.BackendBuiltin]
+	}
 	var firstPure string
 	matchedEntryModel := false
 	_, pureEntryModel := splitProviderModelRef(strings.TrimSpace(entry.Model))
@@ -540,7 +562,11 @@ func (c *Controller) ensureValidAnnotationConfigLocked() (changed bool, needRefr
 		if backendChanged || strings.TrimSpace(next.Model) == "" {
 			mdl := strings.TrimSpace(c.backendModelLocked(targetBackend))
 			if mdl == "" {
-				if opts := c.backendModels[targetBackend]; len(opts) > 0 {
+				opts := c.visibleModelsLocked(targetBackend)
+				if len(opts) == 0 {
+					opts = c.backendModels[targetBackend]
+				}
+				if len(opts) > 0 {
 					mdl = opts[0].Value
 				}
 			}
@@ -977,6 +1003,7 @@ func (c *Controller) SetOpen(open bool) {
 	if !open {
 		c.historyOpen = false
 		c.deckOpen = false
+		c.modelMgrOpen = false
 		c.lightboxOpen = false
 		c.clipSeq++
 		c.pendingClip = nil
@@ -1010,6 +1037,7 @@ func (c *Controller) ToggleOpen() {
 	if !next {
 		c.historyOpen = false
 		c.deckOpen = false
+		c.modelMgrOpen = false
 		c.lightboxOpen = false
 		c.clipSeq++
 		c.pendingClip = nil
@@ -1246,6 +1274,7 @@ func (c *Controller) SaveProviderConfig(cfg model.AIProviderConfig) error {
 		c.fullscreen = false
 		c.historyOpen = false
 		c.deckOpen = false
+		c.modelMgrOpen = false
 		c.lightboxOpen = false
 		c.clipSeq++
 		c.pendingClip = nil
@@ -1522,6 +1551,9 @@ func (c *Controller) RemoveProviderEntry(id string) error {
 		_ = c.SetBackendEnabled(model.BackendBuiltin, false)
 	}
 	c.mu.Lock()
+	if c.modelMgrOpen && c.modelMgrIsAPI && c.modelMgrProvID == id {
+		c.modelMgrOpen = false
+	}
 	if c.settingsExpandedProv == id {
 		if len(remaining) > 0 {
 			c.settingsExpandedProv = remaining[0].ID
@@ -1697,6 +1729,9 @@ func (c *Controller) RemoveAgentEntry(kind model.BackendKind) error {
 	opt.Added = false
 	opt.Enabled = &off
 	c.backendsCfg.Adapters[string(kind)] = opt
+	if c.modelMgrOpen && !c.modelMgrIsAPI && c.modelMgrBackend == kind {
+		c.modelMgrOpen = false
+	}
 	c.resetAgentProbeStateLocked(kind)
 	c.ensureValidSelectionLocked()
 	_, needAnnotRefresh := c.ensureValidAnnotationConfigLocked()
@@ -3263,6 +3298,8 @@ func cloneProviderConfig(cfg model.AIProviderConfig) model.AIProviderConfig {
 				b := *v.Enabled
 				v.Enabled = &b
 			}
+			v.HiddenModels = slices.Clone(v.HiddenModels)
+			v.PinnedModels = slices.Clone(v.PinnedModels)
 			cp.Providers[k] = v
 		}
 	}
@@ -3279,6 +3316,8 @@ func cloneBackendsConfig(cfg model.AIBackendsConfig) model.AIBackendsConfig {
 				b := *v.Enabled
 				v.Enabled = &b
 			}
+			v.HiddenModels = slices.Clone(v.HiddenModels)
+			v.PinnedModels = slices.Clone(v.PinnedModels)
 			cp.Adapters[k] = v
 		}
 	}

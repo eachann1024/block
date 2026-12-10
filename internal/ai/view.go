@@ -788,7 +788,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 		selected = visible[0]
 	}
 	search := c.deckSearch
-	models := append([]ModelOption(nil), c.backendModels[selected]...)
+	models := c.visibleModelsLocked(selected)
+	rawModelCount := len(c.backendModels[selected])
 	mStatus := c.modelStatus[selected]
 	curModel := c.effectiveBackendModelLocked(selected)
 	curThinking := c.backendThinkingLocked(selected)
@@ -980,7 +981,8 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 				if changed {
 					c.mu.RLock()
 					selected = c.selectedBackendLocked()
-					models = append([]ModelOption(nil), c.backendModels[selected]...)
+					models = c.visibleModelsLocked(selected)
+					rawModelCount = len(c.backendModels[selected])
 					mStatus = c.modelStatus[selected]
 					curModel = c.effectiveBackendModelLocked(selected)
 					curThinking = c.backendThinkingLocked(selected)
@@ -1200,7 +1202,7 @@ func (c *Controller) renderDeckPopover(cUI *ui.Context, pal theme.Palette, ancho
 							})
 							return
 						}
-						if len(models) == 0 && mStatus == "loading" {
+						if rawModelCount == 0 && mStatus == "loading" {
 							renderDeckModelSkeleton(cUI, pal, rowH, rowPX, listGap, min(maxRows, 6))
 							return
 						}
@@ -1455,6 +1457,7 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 	}
 	annotCfg := c.annotCfg
 	annotOpen := c.annotMenuOpen
+	modelMgrOpen := c.modelMgrOpen
 	provModalOpen := c.addProvModalOpen
 	agentModalOpen := c.addAgentModalOpen
 	c.mu.RUnlock()
@@ -1588,6 +1591,8 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 							}
 
 							ui.Row(cUI).Gap(theme.Space6).AlignItems(ui.Center).Shrink(0).Children(func() {
+								c.renderModelManagerTrigger(cUI, pal, true, p.ID, "", "ai-provider-models-"+p.ID)
+
 								chev := icons.ChevronDown
 								chevLbl := theme.Tr("展开", "Expand")
 								if isExpanded {
@@ -1732,6 +1737,8 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 
 								trailingMetaBadge(cUI, verTag)
 
+								c.renderModelManagerTrigger(cUI, pal, false, "", k, "ai-agent-models-"+suffix)
+
 								on := enabled
 								if bui.TogglePill(cUI, toggleID, lbl, &on, false) {
 									c.mu.Lock()
@@ -1770,6 +1777,9 @@ func (c *Controller) RenderSettingsTab(cUI *ui.Context) {
 
 		if cfg.Enabled && annotOpen {
 			c.renderAnnotationModelPopover(cUI, pal, recognized, backends, annotAnchor)
+		}
+		if cfg.Enabled && modelMgrOpen {
+			c.renderModelManagerPopover(cUI, pal)
 		}
 
 		if provModalOpen {
@@ -2187,6 +2197,7 @@ func (c *Controller) reprobeSingleBackendAsync(kind model.BackendKind) {
 
 func (c *Controller) openAddProviderModal() {
 	c.mu.Lock()
+	c.modelMgrOpen = false
 	c.addProvModalOpen = true
 	c.addProvPreset = "openai"
 	c.addProvName = theme.Tr("OpenAI 兼容", "OpenAI Compatible")
@@ -2427,6 +2438,7 @@ func (c *Controller) renderAddProviderModal(cUI *ui.Context, pal theme.Palette) 
 
 func (c *Controller) openAddAgentModal() {
 	c.mu.Lock()
+	c.modelMgrOpen = false
 	pick := model.BackendCodex
 	for _, k := range c.detectedCLIAgentsLocked() {
 		if !c.backendsCfg.Adapters[string(k)].Added {
@@ -3051,6 +3063,7 @@ func (c *Controller) renderGeneralFeaturesSection(cUI *ui.Context, pal theme.Pal
 				c.annotMenuOpen = !c.annotMenuOpen
 				nextOpen := c.annotMenuOpen
 				if nextOpen {
+					c.modelMgrOpen = false
 					c.annotMenuSearch = ""
 					_, _ = c.ensureValidAnnotationConfigLocked()
 					if c.annotCfg.Backend != "" {
@@ -3093,7 +3106,7 @@ func (c *Controller) renderAnnotationModelPopover(cUI *ui.Context, pal theme.Pal
 			activeKind = model.BackendBuiltin
 		}
 	}
-	choices := append([]ModelOption(nil), c.backendModels[activeKind]...)
+	choices := c.visibleModelsLocked(activeKind)
 	status := c.modelStatus[activeKind]
 	annotThinkModel := ""
 	if activeKind == annotCfg.Backend {

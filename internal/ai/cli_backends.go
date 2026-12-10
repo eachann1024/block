@@ -784,7 +784,10 @@ const modelCacheFreshFor = 5 * time.Second
 
 func (c *Controller) effectiveBackendModelLocked(kind model.BackendKind) string {
 	stored := strings.TrimSpace(c.backendModelLocked(kind))
-	choices := c.backendModels[kind]
+	choices := c.visibleModelsLocked(kind)
+	if len(choices) == 0 {
+		choices = c.backendModels[kind]
+	}
 	if stored != "" {
 		if len(choices) == 0 {
 			return stored
@@ -881,6 +884,12 @@ func (c *Controller) invalidateModelCacheLocked(kind model.BackendKind) {
 	delete(c.backendModels, kind)
 	delete(c.modelStatus, kind)
 	delete(c.modelRefreshed, kind)
+	if kind == model.BackendBuiltin {
+		clear(c.providerModels)
+		clear(c.providerModelStat)
+		clear(c.providerModelAt)
+		clear(c.providerModelGen)
+	}
 }
 
 func (c *Controller) beginModelRefreshLocked(kind model.BackendKind, force bool) (uint64, bool) {
@@ -911,6 +920,9 @@ func (c *Controller) finishModelRefreshLocked(kind model.BackendKind, gen uint64
 	c.backendModels[kind] = opts
 	c.modelRefreshed[kind] = time.Now()
 	c.modelStatus[kind] = "ready"
+	if kind == model.BackendBuiltin {
+		c.syncProviderModelsFromBuiltinLocked(opts)
+	}
 	if kind == model.BackendAgy && len(opts) > 0 {
 		if c.backendsCfg.Adapters != nil {
 			if aOpt, ok := c.backendsCfg.Adapters[string(kind)]; ok && !aOpt.Locked && strings.TrimSpace(aOpt.Model) != "" {

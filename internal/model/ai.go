@@ -83,13 +83,15 @@ const (
 )
 
 type ProviderProfile struct {
-	Name     string   `json:"name,omitempty"`
-	BaseURL  string   `json:"base_url,omitempty"`
-	APIKey   string   `json:"api_key,omitempty"`
-	Model    string   `json:"model,omitempty"`
-	Protocol Protocol `json:"protocol,omitempty"`
-	Enabled  *bool    `json:"enabled,omitempty"`
-	Custom   bool     `json:"custom,omitempty"`
+	Name         string   `json:"name,omitempty"`
+	BaseURL      string   `json:"base_url,omitempty"`
+	APIKey       string   `json:"api_key,omitempty"`
+	Model        string   `json:"model,omitempty"`
+	Protocol     Protocol `json:"protocol,omitempty"`
+	Enabled      *bool    `json:"enabled,omitempty"`
+	Custom       bool     `json:"custom,omitempty"`
+	HiddenModels []string `json:"hidden_models,omitempty"`
+	PinnedModels []string `json:"pinned_models,omitempty"`
 }
 
 // AIProviderConfig matches ~/Library/Application Support/Block/ai.json.
@@ -106,13 +108,15 @@ type AIProviderConfig struct {
 
 // AIBackendAdapterOptions stores per-CLI-adapter preferences in ai-backends.json.
 type AIBackendAdapterOptions struct {
-	Added         bool   `json:"added,omitempty"`
-	Name          string `json:"name,omitempty"`
-	BinaryPath    string `json:"binaryPath,omitempty"`
-	Enabled       *bool  `json:"enabled,omitempty"`
-	Model         string `json:"model,omitempty"`
-	ThinkingLevel string `json:"thinkingLevel,omitempty"` // "low", "medium", "high", "xhigh", ...
-	Locked        bool   `json:"locked,omitempty"`
+	Added         bool     `json:"added,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	BinaryPath    string   `json:"binaryPath,omitempty"`
+	Enabled       *bool    `json:"enabled,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	ThinkingLevel string   `json:"thinkingLevel,omitempty"` // "low", "medium", "high", "xhigh", ...
+	Locked        bool     `json:"locked,omitempty"`
+	HiddenModels  []string `json:"hiddenModels,omitempty"`
+	PinnedModels  []string `json:"pinnedModels,omitempty"`
 }
 
 // AIBackendsConfig matches ~/Library/Application Support/Block/ai-backends.json.

@@ -717,6 +717,100 @@ func (c *Controller) SeedModelDeckPreview() {
 	c.deckOpen = true
 }
 
+// SeedModelManagerPreview seeds Settings > AI Agent with realistic API providers
+// and local agents plus preloaded models so offscreen scene shots can verify
+// the anchored lightweight model manager popover.
+func (c *Controller) SeedModelManagerPreview() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	on := true
+	off := false
+	c.mockResponder = true
+	c.providerCfg = model.AIProviderConfig{
+		Enabled:       true,
+		Provider:      "openai",
+		Protocol:      model.ProtocolOpenAI,
+		BaseURL:       "http://127.0.0.1:3425",
+		APIKey:        "sk-demo-key",
+		Model:         "r/claude-sonnet-5-5",
+		ProviderOrder: []string{"deepseek", "openai"},
+		Providers: map[string]model.ProviderProfile{
+			"deepseek": {
+				Name:         "DeepSeek",
+				Protocol:     model.ProtocolOpenAI,
+				BaseURL:      "https://api.deepseek.com/v1",
+				Enabled:      &off,
+				PinnedModels: []string{"deepseek-chat"},
+			},
+			"openai": {
+				Name:         "OpenAI 兼容",
+				Protocol:     model.ProtocolOpenAI,
+				BaseURL:      "http://127.0.0.1:3425",
+				APIKey:       "sk-demo-key",
+				Model:        "r/claude-sonnet-5-5",
+				Enabled:      &on,
+				PinnedModels: []string{"Claude Sonnet 5.5", "GPT-6.2 Astra"},
+				HiddenModels: []string{"Gemini 4 Hydrogen", "GPT-6 Luna", "Claude Fable 5.2"},
+			},
+		},
+	}
+	c.settingsExpandedProv = "openai"
+	if c.backendsCfg.Adapters == nil {
+		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
+	}
+	c.backendsCfg.Adapters[string(model.BackendBuiltin)] = model.AIBackendAdapterOptions{Enabled: &on}
+	c.backendsCfg.Adapters[string(model.BackendPi)] = model.AIBackendAdapterOptions{
+		Added:        true,
+		Enabled:      &on,
+		PinnedModels: []string{"Claude Sonnet 5.5"},
+		HiddenModels: []string{"Grok 4.7"},
+	}
+	c.backendsCfg.Adapters[string(model.BackendAgy)] = model.AIBackendAdapterOptions{
+		Added:        true,
+		Enabled:      &on,
+		PinnedModels: []string{"Gemini 4 Neon"},
+		HiddenModels: []string{"Claude Sonnet 5.5"},
+	}
+	c.backendStatuses[model.BackendPi] = BackendStatus{State: BackendStateReady, Version: "1.8.0"}
+	c.backendStatuses[model.BackendAgy] = BackendStatus{State: BackendStateReady, Version: "1.5.28"}
+	c.providerModels["deepseek"] = []ModelOption{
+		{Value: "deepseek-chat", Label: "DeepSeek V3.2"},
+		{Value: "deepseek-reasoner", Label: "DeepSeek R2"},
+	}
+	c.providerModels["openai"] = []ModelOption{
+		{Value: "Claude Sonnet 5.5", Label: "Claude Sonnet 5.5"},
+		{Value: "GPT-6.2 Astra", Label: "GPT-6.2 Astra"},
+		{Value: "Claude Opus 5.5", Label: "Claude Opus 5.5"},
+		{Value: "Claude Haiku 5.5", Label: "Claude Haiku 5.5"},
+		{Value: "Grok 4.7", Label: "Grok 4.7"},
+		{Value: "Gemini 4 Hydrogen", Label: "Gemini 4 Hydrogen"},
+		{Value: "GPT-6 Luna", Label: "GPT-6 Luna"},
+		{Value: "Claude Fable 5.2", Label: "Claude Fable 5.2"},
+	}
+	c.providerModelStat["deepseek"] = "ready"
+	c.providerModelStat["openai"] = "ready"
+	c.backendModels[model.BackendPi] = []ModelOption{
+		{Value: "Claude Sonnet 5.5", Label: "Claude Sonnet 5.5"},
+		{Value: "GPT-6.2 Astra", Label: "GPT-6.2 Astra"},
+		{Value: "Claude Haiku 5.5", Label: "Claude Haiku 5.5"},
+		{Value: "Grok 4.7", Label: "Grok 4.7"},
+	}
+	c.backendModels[model.BackendAgy] = []ModelOption{
+		{Value: "Gemini 4 Neon", Label: "Gemini 4 Neon"},
+		{Value: "Gemini 4 Hydrogen", Label: "Gemini 4 Hydrogen"},
+		{Value: "Claude Opus 5.5", Label: "Claude Opus 5.5"},
+		{Value: "Claude Sonnet 5.5", Label: "Claude Sonnet 5.5"},
+	}
+	c.modelStatus[model.BackendPi] = "ready"
+	c.modelStatus[model.BackendAgy] = "ready"
+	c.annotCfg = model.AnnotationConfig{
+		Backend:  model.BackendBuiltin,
+		Provider: "openai",
+		Model:    "openai::Claude Sonnet 5.5",
+		Thinking: "medium",
+	}
+}
+
 // SeedAgyModelDeckPreview opens the composer model picker on the Agy backend
 // with folded base models and dynamic per-model thinking levels for offscreen
 // visual verification.

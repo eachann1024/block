@@ -1,0 +1,735 @@
+package ai
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"block/internal/files"
+	"block/internal/model"
+	"block/internal/theme"
+)
+
+type managedModelItem struct {
+	CanonicalID string
+	RawValue    string
+	Label       string
+	Enabled     bool
+	Pinned      bool
+}
+
+func isProviderEntryQueryable(e ProviderEntry) bool {
+	baseURL := strings.TrimSpace(e.BaseURL)
+	if baseURL == "" {
+		return false
+	}
+	endpoint, err := providerEndpoint(baseURL)
+	if err != nil {
+		return false
+	}
+	keyReq := !loopbackProviderHost(endpoint.Hostname())
+	if p := findProviderPreset(e.ID); p != nil && !p.KeyRequired {
+		keyReq = false
+	}
+	if keyReq && strings.TrimSpace(e.APIKey) == "" {
+		return false
+	}
+	return true
+}
+
+func modelDisplayLabel(opt ModelOption) string {
+	lbl := strings.TrimSpace(opt.Label)
+	if lbl != "" {
+		return lbl
+	}
+	_, pure := splitProviderModelRef(strings.TrimSpace(opt.Value))
+	if pure != "" {
+		return pure
+	}
+	return strings.TrimSpace(opt.Value)
+}
+
+func modelSliceIndex(list []string, target string) int {
+	for i, item := range list {
+		if item == target {
+			return i
+		}
+	}
+	return -1
+}
+
+func addUniqueModelID(list []string, id string) []string {
+	if id == "" || modelSliceIndex(list, id) >= 0 {
+		return list
+	}
+	return append(list, id)
+}
+
+func removeModelID(list []string, id string) []string {
+	if id == "" || len(list) == 0 {
+		return list
+	}
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if item != id {
+			out = append(out, item)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func applyModelListPrefs(raw []ModelOption, hidden, pinned []string) []ModelOption {
+	if len(raw) == 0 {
+		return nil
+	}
+	if len(hidden) == 0 && len(pinned) == 0 {
+		return append([]ModelOption(nil), raw...)
+	}
+	hiddenSet := make(map[string]struct{}, len(hidden))
+	for _, id := range hidden {
+		if id = strings.TrimSpace(id); id != "" {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	pinnedRank := make(map[string]int, len(pinned))
+	for i, id := range pinned {
+		if id = strings.TrimSpace(id); id != "" {
+			if _, exists := pinnedRank[id]; !exists {
+				pinnedRank[id] = i
+			}
+		}
+	}
+
+	pinnedOut := make([]ModelOption, 0, len(pinnedRank))
+	pinnedRanks := make([]int, 0, len(pinnedRank))
+	normalOut := make([]ModelOption, 0, len(raw))
+	for _, opt := range raw {
+		key := strings.TrimSpace(opt.Value)
+		if _, isHidden := hiddenSet[key]; isHidden {
+			continue
+		}
+		if rank, isPinned := pinnedRank[key]; isPinned {
+			pinnedOut = append(pinnedOut, opt)
+			pinnedRanks = append(pinnedRanks, rank)
+		} else {
+			normalOut = append(normalOut, opt)
+		}
+	}
+	// Preserve pinned order explicitly.
+	for i := 1; i < len(pinnedOut); i++ {
+		curOpt, curRank := pinnedOut[i], pinnedRanks[i]
+		j := i - 1
+		for j >= 0 && pinnedRanks[j] > curRank {
+			pinnedOut[j+1], pinnedRanks[j+1] = pinnedOut[j], pinnedRanks[j]
+			j--
+		}
+		pinnedOut[j+1], pinnedRanks[j+1] = curOpt, curRank
+	}
+	return append(pinnedOut, normalOut...)
+}
+
+func (c *Controller) visibleModelsLocked(kind model.BackendKind) []ModelOption {
+	raw := c.backendModels[kind]
+	if len(raw) == 0 {
+		return nil
+	}
+	if kind != model.BackendBuiltin {
+		opt := c.backendsCfg.Adapters[string(kind)]
+		return applyModelListPrefs(raw, opt.HiddenModels, opt.PinnedModels)
+	}
+
+	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
+	type provBucket struct {
+		provID string
+		opts   []ModelOption
+	}
+	var buckets []provBucket
+	bucketIdx := make(map[string]int)
+	for _, opt := range raw {
+		provID, _ := splitProviderModelRef(opt.Value)
+		if provID == "" {
+			provID = normPrimary
+		}
+		idx, ok := bucketIdx[provID]
+		if !ok {
+			idx = len(buckets)
+			bucketIdx[provID] = idx
+			buckets = append(buckets, provBucket{provID: provID})
+		}
+		buckets[idx].opts = append(buckets[idx].opts, opt)
+	}
+
+	out := make([]ModelOption, 0, len(raw))
+	for _, b := range buckets {
+		prof := c.providerCfg.Providers[b.provID]
+		if len(prof.HiddenModels) == 0 && len(prof.PinnedModels) == 0 {
+			out = append(out, b.opts...)
+			continue
+		}
+		// Match against pure model ID so preferences remain stable when primary provider changes.
+		hiddenSet := make(map[string]struct{}, len(prof.HiddenModels))
+		for _, id := range prof.HiddenModels {
+			if id = strings.TrimSpace(id); id != "" {
+				hiddenSet[id] = struct{}{}
+			}
+		}
+		pinnedRank := make(map[string]int, len(prof.PinnedModels))
+		for i, id := range prof.PinnedModels {
+			if id = strings.TrimSpace(id); id != "" {
+				if _, exists := pinnedRank[id]; !exists {
+					pinnedRank[id] = i
+				}
+			}
+		}
+		pinnedOpts := make([]ModelOption, 0, len(pinnedRank))
+		pinnedRanks := make([]int, 0, len(pinnedRank))
+		normalOpts := make([]ModelOption, 0, len(b.opts))
+		for _, opt := range b.opts {
+			_, pure := splitProviderModelRef(opt.Value)
+			pure = strings.TrimSpace(pure)
+			if _, isHidden := hiddenSet[pure]; isHidden {
+				continue
+			}
+			if rank, isPinned := pinnedRank[pure]; isPinned {
+				pinnedOpts = append(pinnedOpts, opt)
+				pinnedRanks = append(pinnedRanks, rank)
+			} else {
+				normalOpts = append(normalOpts, opt)
+			}
+		}
+		for i := 1; i < len(pinnedOpts); i++ {
+			curOpt, curRank := pinnedOpts[i], pinnedRanks[i]
+			j := i - 1
+			for j >= 0 && pinnedRanks[j] > curRank {
+				pinnedOpts[j+1], pinnedRanks[j+1] = pinnedOpts[j], pinnedRanks[j]
+				j--
+			}
+			pinnedOpts[j+1], pinnedRanks[j+1] = curOpt, curRank
+		}
+		out = append(out, pinnedOpts...)
+		out = append(out, normalOpts...)
+	}
+
+	if distinctModelGroups(out) <= 1 {
+		for i := range out {
+			out[i].Group = ""
+		}
+	}
+	return out
+}
+
+func (c *Controller) syncProviderModelsFromBuiltinLocked(opts []ModelOption) {
+	if c.providerModels == nil {
+		c.providerModels = make(map[string][]ModelOption)
+	}
+	if c.providerModelStat == nil {
+		c.providerModelStat = make(map[string]string)
+	}
+	if c.providerModelAt == nil {
+		c.providerModelAt = make(map[string]time.Time)
+	}
+	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
+	grouped := make(map[string][]ModelOption)
+	for _, opt := range opts {
+		provID, pure := splitProviderModelRef(opt.Value)
+		if provID == "" {
+			provID = normPrimary
+		}
+		pure = strings.TrimSpace(pure)
+		if provID == "" || pure == "" {
+			continue
+		}
+		grouped[provID] = append(grouped[provID], ModelOption{
+			Value: pure,
+			Label: modelDisplayLabel(opt),
+		})
+	}
+	now := time.Now()
+	for provID, list := range grouped {
+		c.providerModels[provID] = list
+		c.providerModelStat[provID] = "ready"
+		c.providerModelAt[provID] = now
+	}
+}
+
+func (c *Controller) mergeProviderModelsIntoBuiltinLocked(provID string, pureOpts []ModelOption) {
+	entries := orderedProviderEntries(c.providerCfg)
+	var entry *ProviderEntry
+	for i := range entries {
+		if entries[i].ID == provID {
+			entry = &entries[i]
+			break
+		}
+	}
+	if entry == nil || !entry.Enabled {
+		return
+	}
+	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
+	existing := c.backendModels[model.BackendBuiltin]
+	other := make([]ModelOption, 0, len(existing))
+	for _, opt := range existing {
+		p, _ := splitProviderModelRef(opt.Value)
+		if p == "" {
+			p = normPrimary
+		}
+		if p != provID {
+			other = append(other, opt)
+		}
+	}
+	next := make([]ModelOption, 0, len(other)+len(pureOpts))
+	next = append(next, other...)
+	for _, opt := range pureOpts {
+		val := provID + "::" + opt.Value
+		if provID == normPrimary {
+			val = opt.Value
+		}
+		next = append(next, ModelOption{
+			Value: val,
+			Label: opt.Label,
+			Group: entry.Name,
+		})
+	}
+	// Restore provider order and group headers cleanly.
+	orderRank := make(map[string]int, len(entries))
+	nameByID := make(map[string]string, len(entries))
+	for i, e := range entries {
+		orderRank[e.ID] = i
+		nameByID[e.ID] = e.Name
+	}
+	for i := range next {
+		p, _ := splitProviderModelRef(next[i].Value)
+		if p == "" {
+			p = normPrimary
+		}
+		next[i].Group = nameByID[p]
+	}
+	slices.SortStableFunc(next, func(a, b ModelOption) int {
+		pa, _ := splitProviderModelRef(a.Value)
+		if pa == "" {
+			pa = normPrimary
+		}
+		pb, _ := splitProviderModelRef(b.Value)
+		if pb == "" {
+			pb = normPrimary
+		}
+		return orderRank[pa] - orderRank[pb]
+	})
+	if distinctModelGroups(next) <= 1 {
+		for i := range next {
+			next[i].Group = ""
+		}
+	}
+	c.backendModels[model.BackendBuiltin] = next
+	c.modelStatus[model.BackendBuiltin] = "ready"
+	c.modelRefreshed[model.BackendBuiltin] = time.Now()
+}
+
+func (c *Controller) refreshProviderModelsAsync(provID string, force bool) {
+	provID = strings.TrimSpace(provID)
+	if provID == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.mockResponder {
+		c.mu.Unlock()
+		return
+	}
+	if c.providerModelStat == nil {
+		c.providerModelStat = make(map[string]string)
+	}
+	if c.providerModelAt == nil {
+		c.providerModelAt = make(map[string]time.Time)
+	}
+	if c.providerModelGen == nil {
+		c.providerModelGen = make(map[string]uint64)
+	}
+	if c.providerModelStat[provID] == "loading" {
+		c.mu.Unlock()
+		return
+	}
+	if !force {
+		if at := c.providerModelAt[provID]; !at.IsZero() && time.Since(at) < modelCacheFreshFor && len(c.providerModels[provID]) > 0 {
+			c.mu.Unlock()
+			return
+		}
+	}
+	entries := orderedProviderEntries(c.providerCfg)
+	var target *ProviderEntry
+	for i := range entries {
+		if entries[i].ID == provID {
+			target = &entries[i]
+			break
+		}
+	}
+	if target == nil || !isProviderEntryQueryable(*target) {
+		c.providerModelStat[provID] = "unconfigured"
+		c.mu.Unlock()
+		c.requestRedraw()
+		return
+	}
+	c.modelGenSeq++
+	gen := c.modelGenSeq
+	c.providerModelGen[provID] = gen
+	c.providerModelStat[provID] = "loading"
+	subCfg := model.AIProviderConfig{
+		Enabled:  true,
+		Provider: target.ID,
+		Protocol: target.Protocol,
+		BaseURL:  target.BaseURL,
+		APIKey:   target.APIKey,
+	}
+	c.mu.Unlock()
+	c.requestRedraw()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		ids, err := listBuiltinModels(ctx, subCfg)
+		if err != nil {
+			files.LogWarnf("ai provider model refresh failed: provider=%s err=%v", provID, err)
+		}
+		c.mu.Lock()
+		if c.providerModelGen[provID] != gen {
+			c.mu.Unlock()
+			return
+		}
+		if err != nil {
+			c.providerModelStat[provID] = "error:" + fmt.Sprintf("%s: %v", theme.Tr("获取模型列表失败", "Could not load models"), err)
+			c.mu.Unlock()
+			c.requestRedraw()
+			return
+		}
+		opts := make([]ModelOption, 0, len(ids))
+		for _, id := range ids {
+			opts = append(opts, ModelOption{Value: id, Label: id})
+		}
+		if c.providerModels == nil {
+			c.providerModels = make(map[string][]ModelOption)
+		}
+		c.providerModels[provID] = opts
+		c.providerModelStat[provID] = "ready"
+		c.providerModelAt[provID] = time.Now()
+		c.mergeProviderModelsIntoBuiltinLocked(provID, opts)
+		c.mu.Unlock()
+		c.requestRedraw()
+	}()
+}
+
+func (c *Controller) providerModelOptionsLocked(provID string) []ModelOption {
+	if cached := c.providerModels[provID]; len(cached) > 0 {
+		return cached
+	}
+	raw := c.backendModels[model.BackendBuiltin]
+	if len(raw) == 0 {
+		return nil
+	}
+	normPrimary := normalizeProviderConfig(c.providerCfg).Provider
+	var out []ModelOption
+	for _, opt := range raw {
+		p, pure := splitProviderModelRef(opt.Value)
+		if p == "" {
+			p = normPrimary
+		}
+		if p != provID {
+			continue
+		}
+		pure = strings.TrimSpace(pure)
+		if pure == "" {
+			continue
+		}
+		out = append(out, ModelOption{Value: pure, Label: modelDisplayLabel(opt)})
+	}
+	return out
+}
+
+func buildManagedItems(raw []ModelOption, hidden, pinned []string) []managedModelItem {
+	if len(raw) == 0 {
+		return nil
+	}
+	hiddenSet := make(map[string]struct{}, len(hidden))
+	for _, id := range hidden {
+		if id = strings.TrimSpace(id); id != "" {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	pinnedRank := make(map[string]int, len(pinned))
+	for i, id := range pinned {
+		if id = strings.TrimSpace(id); id != "" {
+			if _, exists := pinnedRank[id]; !exists {
+				pinnedRank[id] = i
+			}
+		}
+	}
+
+	pinnedItems := make([]managedModelItem, 0, len(pinnedRank))
+	pinnedRanks := make([]int, 0, len(pinnedRank))
+	normalItems := make([]managedModelItem, 0, len(raw))
+	for _, opt := range raw {
+		canon := strings.TrimSpace(opt.Value)
+		if canon == "" {
+			continue
+		}
+		_, isHidden := hiddenSet[canon]
+		rank, isPinned := pinnedRank[canon]
+		if isHidden {
+			isPinned = false
+		}
+		item := managedModelItem{
+			CanonicalID: canon,
+			RawValue:    strings.TrimSpace(opt.Value),
+			Label:       modelDisplayLabel(opt),
+			Enabled:     !isHidden,
+			Pinned:      isPinned,
+		}
+		if isPinned {
+			pinnedItems = append(pinnedItems, item)
+			pinnedRanks = append(pinnedRanks, rank)
+		} else {
+			normalItems = append(normalItems, item)
+		}
+	}
+	for i := 1; i < len(pinnedItems); i++ {
+		curItem, curRank := pinnedItems[i], pinnedRanks[i]
+		j := i - 1
+		for j >= 0 && pinnedRanks[j] > curRank {
+			pinnedItems[j+1], pinnedRanks[j+1] = pinnedItems[j], pinnedRanks[j]
+			j--
+		}
+		pinnedItems[j+1], pinnedRanks[j+1] = curItem, curRank
+	}
+	return append(pinnedItems, normalItems...)
+}
+
+func (c *Controller) managedProviderModelsLocked(provID string) ([]managedModelItem, string) {
+	raw := c.providerModelOptionsLocked(provID)
+	prof := c.providerCfg.Providers[provID]
+	status := c.providerModelStat[provID]
+	if status == "" && len(raw) == 0 {
+		if c.modelStatus[model.BackendBuiltin] == "loading" {
+			entries := orderedProviderEntries(c.providerCfg)
+			for _, e := range entries {
+				if e.ID == provID && e.Enabled {
+					status = "loading"
+					break
+				}
+			}
+		}
+	}
+	return buildManagedItems(raw, prof.HiddenModels, prof.PinnedModels), status
+}
+
+func (c *Controller) managedBackendModelsLocked(kind model.BackendKind) ([]managedModelItem, string) {
+	raw := c.backendModels[kind]
+	opt := c.backendsCfg.Adapters[string(kind)]
+	return buildManagedItems(raw, opt.HiddenModels, opt.PinnedModels), c.modelStatus[kind]
+}
+
+func (c *Controller) providerEnabledModelCountLocked(provID string) (enabled, total int) {
+	raw := c.providerModelOptionsLocked(provID)
+	total = len(raw)
+	if total == 0 {
+		return 0, 0
+	}
+	prof := c.providerCfg.Providers[provID]
+	if len(prof.HiddenModels) == 0 {
+		return total, total
+	}
+	hiddenSet := make(map[string]struct{}, len(prof.HiddenModels))
+	for _, id := range prof.HiddenModels {
+		if id = strings.TrimSpace(id); id != "" {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	for _, opt := range raw {
+		if _, isHidden := hiddenSet[strings.TrimSpace(opt.Value)]; !isHidden {
+			enabled++
+		}
+	}
+	return enabled, total
+}
+
+func (c *Controller) backendEnabledModelCountLocked(kind model.BackendKind) (enabled, total int) {
+	raw := c.backendModels[kind]
+	total = len(raw)
+	if total == 0 {
+		return 0, 0
+	}
+	opt := c.backendsCfg.Adapters[string(kind)]
+	if len(opt.HiddenModels) == 0 {
+		return total, total
+	}
+	hiddenSet := make(map[string]struct{}, len(opt.HiddenModels))
+	for _, id := range opt.HiddenModels {
+		if id = strings.TrimSpace(id); id != "" {
+			hiddenSet[id] = struct{}{}
+		}
+	}
+	for _, m := range raw {
+		if _, isHidden := hiddenSet[strings.TrimSpace(m.Value)]; !isHidden {
+			enabled++
+		}
+	}
+	return enabled, total
+}
+
+// SetProviderModelEnabled toggles visibility of one model under an API provider
+// without invalidating or re-fetching the provider's cached model list.
+func (c *Controller) SetProviderModelEnabled(provID, modelID string, enabled bool) error {
+	provID = strings.TrimSpace(provID)
+	_, pure := splitProviderModelRef(strings.TrimSpace(modelID))
+	pure = strings.TrimSpace(pure)
+	if provID == "" || pure == "" {
+		return nil
+	}
+	c.mu.Lock()
+	cfg := cloneProviderConfig(c.providerCfg)
+	if cfg.Providers == nil {
+		cfg.Providers = make(map[string]model.ProviderProfile)
+	}
+	if _, ok := cfg.Providers[provID]; !ok {
+		for _, e := range orderedProviderEntries(cfg) {
+			if e.ID == provID {
+				on := e.Enabled
+				cfg.Providers[provID] = model.ProviderProfile{
+					Name:     e.Name,
+					Protocol: e.Protocol,
+					BaseURL:  e.BaseURL,
+					APIKey:   e.APIKey,
+					Model:    e.Model,
+					Enabled:  &on,
+					Custom:   e.Custom,
+				}
+				break
+			}
+		}
+	}
+	prof := cfg.Providers[provID]
+	if enabled {
+		prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
+	} else {
+		prof.HiddenModels = addUniqueModelID(prof.HiddenModels, pure)
+		prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
+	}
+	cfg.Providers[provID] = prof
+	if err := c.saveProviderConfigLocked(cfg); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.providerCfg = cfg
+	c.mu.Unlock()
+	c.requestRedraw()
+	return nil
+}
+
+// SetProviderModelPinned pins or unpins one model under an API provider.
+// Pinning automatically enables the model if it was hidden.
+func (c *Controller) SetProviderModelPinned(provID, modelID string, pinned bool) error {
+	provID = strings.TrimSpace(provID)
+	_, pure := splitProviderModelRef(strings.TrimSpace(modelID))
+	pure = strings.TrimSpace(pure)
+	if provID == "" || pure == "" {
+		return nil
+	}
+	c.mu.Lock()
+	cfg := cloneProviderConfig(c.providerCfg)
+	if cfg.Providers == nil {
+		cfg.Providers = make(map[string]model.ProviderProfile)
+	}
+	if _, ok := cfg.Providers[provID]; !ok {
+		for _, e := range orderedProviderEntries(cfg) {
+			if e.ID == provID {
+				on := e.Enabled
+				cfg.Providers[provID] = model.ProviderProfile{
+					Name:     e.Name,
+					Protocol: e.Protocol,
+					BaseURL:  e.BaseURL,
+					APIKey:   e.APIKey,
+					Model:    e.Model,
+					Enabled:  &on,
+					Custom:   e.Custom,
+				}
+				break
+			}
+		}
+	}
+	prof := cfg.Providers[provID]
+	if pinned {
+		prof.HiddenModels = removeModelID(prof.HiddenModels, pure)
+		prof.PinnedModels = addUniqueModelID(prof.PinnedModels, pure)
+	} else {
+		prof.PinnedModels = removeModelID(prof.PinnedModels, pure)
+	}
+	cfg.Providers[provID] = prof
+	if err := c.saveProviderConfigLocked(cfg); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.providerCfg = cfg
+	c.mu.Unlock()
+	c.requestRedraw()
+	return nil
+}
+
+// SetBackendModelEnabled toggles visibility of one model under a local CLI agent.
+func (c *Controller) SetBackendModelEnabled(kind model.BackendKind, modelValue string, enabled bool) error {
+	modelValue = strings.TrimSpace(modelValue)
+	if kind == "" || kind == model.BackendBuiltin || modelValue == "" {
+		return nil
+	}
+	c.mu.Lock()
+	cfg := cloneBackendsConfig(c.backendsCfg)
+	if cfg.Adapters == nil {
+		cfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
+	}
+	opt := cfg.Adapters[string(kind)]
+	if enabled {
+		opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
+	} else {
+		opt.HiddenModels = addUniqueModelID(opt.HiddenModels, modelValue)
+		opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
+	}
+	cfg.Adapters[string(kind)] = opt
+	if err := c.writeJSONFile("ai-backends.json", cfg); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.backendsCfg = cfg
+	c.mu.Unlock()
+	c.requestRedraw()
+	return nil
+}
+
+// SetBackendModelPinned pins or unpins one model under a local CLI agent.
+// Pinning automatically enables the model if it was hidden.
+func (c *Controller) SetBackendModelPinned(kind model.BackendKind, modelValue string, pinned bool) error {
+	modelValue = strings.TrimSpace(modelValue)
+	if kind == "" || kind == model.BackendBuiltin || modelValue == "" {
+		return nil
+	}
+	c.mu.Lock()
+	cfg := cloneBackendsConfig(c.backendsCfg)
+	if cfg.Adapters == nil {
+		cfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
+	}
+	opt := cfg.Adapters[string(kind)]
+	if pinned {
+		opt.HiddenModels = removeModelID(opt.HiddenModels, modelValue)
+		opt.PinnedModels = addUniqueModelID(opt.PinnedModels, modelValue)
+	} else {
+		opt.PinnedModels = removeModelID(opt.PinnedModels, modelValue)
+	}
+	cfg.Adapters[string(kind)] = opt
+	if err := c.writeJSONFile("ai-backends.json", cfg); err != nil {
+		c.mu.Unlock()
+		return err
+	}
+	c.backendsCfg = cfg
+	c.mu.Unlock()
+	c.requestRedraw()
+	return nil
+}
