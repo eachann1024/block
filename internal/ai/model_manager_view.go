@@ -144,49 +144,24 @@ type managedModelGroup struct {
 	items []managedModelItem
 }
 
+// groupManagedModels splits a provider's models into two sections: enabled
+// first (pinned ones stay on top, as buildManagedItems already orders them),
+// then disabled. Each section header carries a select-all / deselect-all.
 func groupManagedModels(items []managedModelItem) []managedModelGroup {
-	if len(items) == 0 {
-		return nil
-	}
-	otherLabel := theme.Tr("其他", "Other")
-	var pinned []managedModelItem
-	var other []managedModelItem
-	var buckets []managedModelGroup
-	bucketIdx := make(map[string]int, 8)
+	var on, off []managedModelItem
 	for _, it := range items {
-		if it.Pinned {
-			pinned = append(pinned, it)
-			continue
+		if it.Enabled {
+			on = append(on, it)
+		} else {
+			off = append(off, it)
 		}
-		lbl := strings.TrimSpace(it.Group)
-		if lbl == "" || lbl == otherLabel {
-			other = append(other, it)
-			continue
-		}
-		k := "grp:" + strings.ToLower(lbl)
-		idx, ok := bucketIdx[k]
-		if !ok {
-			idx = len(buckets)
-			bucketIdx[k] = idx
-			buckets = append(buckets, managedModelGroup{key: k, label: lbl})
-		}
-		buckets[idx].items = append(buckets[idx].items, it)
 	}
-	out := make([]managedModelGroup, 0, len(buckets)+2)
-	if len(pinned) > 0 {
-		out = append(out, managedModelGroup{
-			key:   "pinned",
-			label: theme.Tr("置顶", "Pinned"),
-			items: pinned,
-		})
+	out := make([]managedModelGroup, 0, 2)
+	if len(on) > 0 {
+		out = append(out, managedModelGroup{key: "on", label: theme.Tr("已启用", "Enabled"), items: on})
 	}
-	out = append(out, buckets...)
-	if len(other) > 0 {
-		out = append(out, managedModelGroup{
-			key:   "other",
-			label: otherLabel,
-			items: other,
-		})
+	if len(off) > 0 {
+		out = append(out, managedModelGroup{key: "off", label: theme.Tr("未启用", "Disabled"), items: off})
 	}
 	return out
 }
@@ -307,7 +282,7 @@ func (c *Controller) renderModelManagerPopover(pal theme.Palette) {
 
 	allGroups := groupManagedModels(items)
 	groups := groupManagedModels(filtered)
-	showGroups := len(groups) >= 2
+	showGroups := len(groups) > 0
 	isLoading := status == "loading"
 	mgrScroll := ensureScrollState(&c.modelMgrScroll)
 

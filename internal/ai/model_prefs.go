@@ -16,124 +16,8 @@ type managedModelItem struct {
 	CanonicalID string
 	RawValue    string
 	Label       string
-	Group       string
 	Enabled     bool
 	Pinned      bool
-}
-
-func resolveManagedModelGroup(opt ModelOption) string {
-	if g := strings.TrimSpace(opt.Group); g != "" {
-		return g
-	}
-	_, pure := splitProviderModelRef(strings.TrimSpace(opt.Value))
-	if g := inferModelFamilyGroup(pure); g != "" {
-		return g
-	}
-	if g := inferModelFamilyGroup(opt.Label); g != "" {
-		return g
-	}
-	return theme.Tr("其他", "Other")
-}
-
-func inferModelFamilyGroup(raw string) string {
-	raw = strings.TrimSpace(strings.ToLower(raw))
-	if raw == "" {
-		return ""
-	}
-	parts := strings.Split(raw, "/")
-	// Prefer the trailing model slug first so proxy/router prefixes like
-	// "magpie/r/claude-opus-5-5" resolve directly to the actual model family.
-	for i := len(parts) - 1; i >= 0; i-- {
-		seg := strings.TrimSpace(parts[i])
-		if seg == "" {
-			continue
-		}
-		if g := matchModelFamilySegment(seg, i < len(parts)-1); g != "" {
-			return g
-		}
-	}
-	return ""
-}
-
-func matchModelFamilySegment(seg string, allowVendor bool) string {
-	if seg == "" {
-		return ""
-	}
-	switch seg {
-	case "r", "model", "models", "v1", "v2", "chat", "api", "proxy", "router", "openrouter", "magpie", "group", "free", "pro", "default", "latest":
-		return ""
-	}
-	tokens := strings.FieldsFunc(seg, func(r rune) bool {
-		return r == '-' || r == '_' || r == '.' || r == ':' || r == ' '
-	})
-	hasPrefix := func(prefixes ...string) bool {
-		for _, p := range prefixes {
-			if strings.HasPrefix(seg, p) {
-				return true
-			}
-			for _, tok := range tokens {
-				if strings.HasPrefix(tok, p) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	hasToken := func(names ...string) bool {
-		for _, tok := range tokens {
-			for _, n := range names {
-				if tok == n {
-					return true
-				}
-			}
-		}
-		return false
-	}
-
-	switch {
-	case hasPrefix("claude"):
-		return "Claude"
-	case hasPrefix("gpt", "chatgpt") || hasToken("o1", "o3", "o4", "codex"):
-		return "OpenAI"
-	case hasPrefix("gemini", "gemma"):
-		return "Gemini"
-	case hasPrefix("deepseek"):
-		return "DeepSeek"
-	case hasPrefix("qwen", "qwq", "qvq"):
-		return "Qwen"
-	case hasPrefix("grok"):
-		return "Grok"
-	case hasPrefix("llama"):
-		return "Llama"
-	case hasPrefix("mistral", "mixtral", "codestral", "pixtral", "ministral", "devstral"):
-		return "Mistral"
-	case hasPrefix("glm", "chatglm"):
-		return "GLM"
-	case hasPrefix("kimi", "moonshot"):
-		return "Kimi"
-	}
-
-	if allowVendor {
-		switch {
-		case hasPrefix("anthropic"):
-			return "Claude"
-		case hasPrefix("openai"):
-			return "OpenAI"
-		case hasPrefix("google"):
-			return "Gemini"
-		case seg == "x-ai" || seg == "xai":
-			return "Grok"
-		case seg == "meta-llama" || seg == "meta":
-			return "Llama"
-		case hasPrefix("mistralai"):
-			return "Mistral"
-		case hasPrefix("zhipu") || seg == "z-ai" || seg == "zai":
-			return "GLM"
-		case hasPrefix("moonshotai"):
-			return "Kimi"
-		}
-	}
-	return ""
 }
 
 func isProviderEntryQueryable(e ProviderEntry) bool {
@@ -599,7 +483,6 @@ func buildManagedItems(raw []ModelOption, hidden, pinned []string) []managedMode
 			CanonicalID: canon,
 			RawValue:    strings.TrimSpace(opt.Value),
 			Label:       modelDisplayLabel(opt),
-			Group:       resolveManagedModelGroup(opt),
 			Enabled:     !isHidden,
 			Pinned:      isPinned,
 		}
