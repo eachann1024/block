@@ -91,6 +91,7 @@ func (s *Session) resetBlockDrag() {
 	s.dragSlot = -1
 	s.dragAfter = false
 	s.dragIndent = 0
+	s.dragAboveIndent = -1
 	s.dragLevelKey = [2]int{-2, -2}
 	s.dragLevelOffset = 0
 	s.dragCollapsed = false
@@ -626,6 +627,10 @@ func (s *Session) updateBlockDropTarget(fromIdx int, wx, wy float32) {
 		nextIdx = vis[nextPos].idx
 	}
 
+	s.dragAboveIndent = -1
+	if prevIdx >= 0 {
+		s.dragAboveIndent = s.doc.Blocks[prevIdx].Indent
+	}
 	levels := s.allowedDropIndents(fromIdx, last, prevIdx, nextIdx)
 	s.dragIndent = s.resolveHorizontalDropIndent(levels, s.doc.Blocks[fromIdx].Indent, wx, [2]int{prevIdx, nextIdx})
 
@@ -775,6 +780,16 @@ func (s *Session) paintBlockDropMarker(p *ui.Painter, r ui.Rect, b *model.Block,
 	lineY := r.Y
 	if s.dragAfter {
 		lineY = r.Y + r.H - 3
+	}
+	// Dropping as a child of the block above: a dashed lead-in from that
+	// block's level to the nested start, so nesting reads at a glance instead
+	// of as just a shorter line.
+	if s.dragAboveIndent >= 0 && s.dragIndent > s.dragAboveIndent {
+		parentX := r.X + s.leftContentGutter() + float32(min(s.dragAboveIndent, 12))*s.indentStep()
+		dash, gap := s.scale(5), s.scale(4)
+		for x := parentX; x < leftX-gap; x += dash + gap {
+			p.Fill(ui.Rect{X: x, Y: lineY, W: min(dash, leftX-gap-x), H: 3}, pal.Accent.Alpha(0.55), 1.5)
+		}
 	}
 	p.Fill(ui.Rect{X: leftX, Y: lineY, W: lineW, H: 3}, pal.Accent, 0)
 	p.Fill(ui.Rect{X: leftX - 3, Y: lineY - 2, W: 7, H: 7}, pal.Accent, 3.5)

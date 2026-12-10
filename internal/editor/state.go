@@ -428,6 +428,7 @@ type Session struct {
 	dragSlot        int
 	dragAfter       bool
 	dragIndent      int
+	dragAboveIndent int // indent of the block just above the drop slot, -1 if none
 	dragLevelKey    [2]int
 	dragLevelOffset int
 	dragCollapsed   bool
