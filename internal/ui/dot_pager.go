@@ -256,7 +256,8 @@ func capsuleCountdownPager(c *ui.Context, opts DotPagerOptions) ui.Element {
 									var moving bool
 									progress, moving = opts.CountdownAt(p.Now())
 									if moving {
-										p.AnimationFrame()
+										// A 34px fill over 5s needs no more.
+										p.AnimationFrameRate(30)
 									}
 								}
 								baseW := min(bounds.H, bounds.W)
