@@ -6,7 +6,7 @@
 
 ## 执行
 
-- 对每个目标先调用 `readPage`（传 `pageId`，省略时读发送时打开的页面）；若笔记较长或输出被截断，用 `startLine`/`lineCount` 分段读完整篇后再构造修改。
+- 对每个目标先用 `readPage` 读完整篇（传 `pageId`，省略时读发送时打开的页面），再构造修改。
 - 只改用户要求改动的部分，未触及段落保持原样。
 - 局部修改优先用 `search_replace`：`oldString` 从 `readPage` 原文原样复制并确保在文中唯一匹配（多处命中时补充上下文，或明确传 `replaceAll: true`）；追加时取文末稳定片段。
 - 仅在整页重写、空页填满，或 `search_replace` 无法表达时用 `edit`。

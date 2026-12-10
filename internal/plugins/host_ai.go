@@ -25,7 +25,9 @@ type AICompleteRequest struct {
 	PluginID     string `json:"plugin_id,omitempty"`
 	SystemPrompt string `json:"system_prompt,omitempty"`
 	UserPrompt   string `json:"user_prompt"`
-	MaxTokens    int    `json:"max_tokens,omitempty"`
+	// Deprecated: MaxTokens is ignored by the host and never sent to the model.
+	// It is still range-checked so old plugins keep getting the same errors.
+	MaxTokens int `json:"max_tokens,omitempty"`
 }
 
 // AICompleteResult holds the generated text and optional model identifier.
@@ -73,7 +75,7 @@ func (rt *Runtime) dispatchAIHostMethod(method string, params json.RawMessage) (
 		var p struct {
 			SystemPrompt string `json:"system_prompt"`
 			UserPrompt   string `json:"user_prompt"`
-			MaxTokens    int    `json:"max_tokens"`
+			MaxTokens    int    `json:"max_tokens"` // deprecated, validated then ignored
 		}
 		if e := decode(&p); e != nil {
 			return nil, e
@@ -107,7 +109,6 @@ func (rt *Runtime) dispatchAIHostMethod(method string, params json.RawMessage) (
 			PluginID:     rt.manifest.ID,
 			SystemPrompt: sys,
 			UserPrompt:   usr,
-			MaxTokens:    p.MaxTokens,
 		})
 		close(done)
 		cancel()

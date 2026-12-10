@@ -50,7 +50,7 @@ All entry points live in **Settings → App Store** at the top-right header cont
 ### 1.2 Post-Install Lifecycle & How Users Invoke Plugins
 
 - **Enabled by default & auto-open Settings**: Whether installed via MCP, `apps-dev/` takeover, paste, local import, or App Store, once any sensitive permission prompt is confirmed, newly installed plugins **enable automatically**; Block closes the create-video overlay and calls `OpenPluginSettings(id)` (**Settings → Installed → `<display_name>`** when `settings_page` exists, or **Settings → App Store → `<display_name>`** detail view otherwise).
-- **Minimal AI reply spec**: After auto-install or triggering confirmation, AI replies must stay **`<= 200` characters total, `<= 50` characters per line, zero code or file paths, and explicitly include the localized plugin name (`display_name`) and Settings location**.
+- **AI reply**: After auto-install or triggering confirmation, follow the `reply_instruction` field returned by `install_dev_plugin` (`<= 150` characters, no code or file paths, with the plugin's `display_name` and Settings location) so users get a short answer they can act on.
 - **Where users invoke plugins**:
   - **Dedicated Settings Page** (`surfaces: ["settings_page"]`): Appears under **Settings → Installed** with a live status dot. The host renders the Ocean Paper Pluck Switch, single-line status, primary action / live progress pill, and `⋯` menu (secondary actions, details, reload, uninstall)—never draw your own toggle or uninstall button.
   - **Headless / Declarative Plugins** (language packs, pure `file_viewers`, surface-less themes/commands): Managed and uninstalled directly from their Store detail card without cluttering the Settings sidebar.

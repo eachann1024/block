@@ -28,14 +28,14 @@ User Action (Tree/Tab/Menu/Palette/Titlebar/Settings/Menubar)
 
 - **Zero-Manual Flow**:
   1. **Local MCP**: Block auto-serves `127.0.0.1` HTTP MCP (`get_plugin_guide` reads SSOT docs, `list_dev_plugins`, `install_dev_plugin`, `get_plugin_status`, `reload_plugin`, `open_plugin_settings`).
-  2. **No MCP Mounted**: Read `<BlockAppData>/mcp-server.json` (never print token!) to call HTTP MCP directly, or write `<BlockAppData>/apps-dev/<id>/` for host auto-takeover; web AI falls back to `/* @block-plugin */` / `=== FILE: ... ===`.
-  3. **Minimal Reply**: Reply in `<= 200` chars (`<= 50`/line), zero code, naming the plugin (`display_name`) and Settings path.
+  2. **No MCP Mounted**: Read `<BlockAppData>/mcp-server.json` (don't print its token: it controls local plugins) to call HTTP MCP directly, or write `<BlockAppData>/apps-dev/<id>/` for host auto-takeover; web AI falls back to `/* @block-plugin */` / `=== FILE: ... ===`.
+  3. **Short Reply**: Follow `reply_instruction` from `install_dev_plugin` (`<= 150` chars, no code).
 - **Tracks & Auto-Enable**: Local dev is lenient and auto-enables (sensitive perms pop 1-click native card); Store enforces strict bilingual + 0 Emoji.
 
 ## 2. Memory & Large-File Design
 
 - **Off-heap sandbox**: Up to **3 GiB** linear memory off-heap without risking host stability (limits in `reference/host-api-reference.md`).
-- **Zero-copy streams**: Never Base64-buffer large files in JS—use `await blockView.getFileUrl()` (`file_viewers`), `host.fs.create_asset_url()` (`stages`), or chunked `host.fs.read/write`.
+- **Zero-copy streams**: No Base64 of large files in JS (keeps the sandbox small)—use `await blockView.getFileUrl()` (`file_viewers`), `host.fs.create_asset_url()` (`stages`), or chunked `host.fs.read/write`.
 
 ## 3. Capability Boundaries (Traffic Light)
 
@@ -66,10 +66,10 @@ Raw Markdown base URL: `https://docs.block.cooool.top/plugins/`
 | Look up `manifest.json`, 16 `UIItem`, 21 `contributes`, `blockView` | Manifest & UI schema | [manifest-ui](reference/manifest-and-ui-schema.md) |
 | MCP auto-install, paste install, debug & Store | Install, debug & Store | [install-store](reference/install-debug-and-store.md) |
 
-## 5. Five Zero-Error Rules for AI
+## 5. Five Rules That Prevent Install Errors
 
-1. **Zero-Git delivery**: Use MCP `install_dev_plugin`, `apps-dev/<id>/`, `/* @block-plugin */`, or `=== FILE: path ===`. Never ask users to run `git`/`go`/`node`.
-2. **Real APIs & zero CDN**: Never invent unverified permissions/callbacks/methods (use `system:fs`, no `plugin.change`); never emit `<script src="https://...">` in `web/`.
+1. **Zero-Git delivery**: Use MCP `install_dev_plugin`, `apps-dev/<id>/`, `/* @block-plugin */`, or `=== FILE: path ===`. Users may lack dev tools: don't ask for `git`/`go`/`node`.
+2. **Real APIs & zero CDN**: Unlisted permissions/callbacks/methods are rejected (`system:fs`, no `plugin.change`); CSP blocks `<script src="https://...">` in `web/`.
 3. **Interactive OS calls & icons**: Call `clipboard`/`dialogs`/`open_*`/`reveal`/`trash` only in `action`/`command`/`stage_action`; `menubar_items` needs `stroke_paths`.
 4. **Stream large files**: `await window.blockView.getFileUrl()` in `file_viewers`, `host.fs.create_asset_url()` in `stages`.
-5. **Concise reply**: Reply `<= 200` chars (`<= 50`/line), zero code, naming the plugin (`display_name`) and Settings path.
+5. **Short reply**: Follow `reply_instruction` (`<= 150` chars, no code, plugin name + Settings path).

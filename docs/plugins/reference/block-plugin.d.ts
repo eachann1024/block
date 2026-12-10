@@ -516,7 +516,7 @@ declare namespace BlockPlugin {
         system_prompt?: string;
         /** Required non-blank user prompt; combined size with system_prompt max 128 KiB. */
         user_prompt: string;
-        /** Validated in 0..16384, though currently not forwarded to the underlying model. */
+        /** Deprecated: ignored by the host and not sent to the model; still validated in 0..16384 for old plugins. Omit it in new code. */
         max_tokens?: number;
       };
       result: { text: string; model?: string };
