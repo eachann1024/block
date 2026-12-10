@@ -1012,10 +1012,9 @@ func (s *Session) renderTableBorderChrome(
 				wb.Style(style.Hover(style.Background(tblCols.HandleHoverBG), style.BorderColor(pal.Accent)))
 			}
 		}
-		wb.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		s.recordOverlayBtn(wholeID, wb, func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR*0.9, stepA*0.8, stepB*0.8, wFg)
 		})
-		s.recordOverlayBtn(wholeID, wb)
 		wb.OnClick(func() {
 			s.toggleTableWholeMenu(idx, id)
 			appUi.Invalidate()
@@ -1064,10 +1063,9 @@ func (s *Session) renderTableBorderChrome(
 			}
 		}
 		appUi.Elevate(btn, theme.ElevationRaised)
-		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		s.recordOverlayBtn(btnID, btn, func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, true, dotR, stepA, stepB, fg)
 		})
-		s.recordOverlayBtn(btnID, btn)
 
 		btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 			b := btn.Bounds()
@@ -1178,10 +1176,9 @@ func (s *Session) renderTableBorderChrome(
 			}
 		}
 		appUi.Elevate(btn, theme.ElevationRaised)
-		btn.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		s.recordOverlayBtn(btnID, btn, func(p *ui.Painter, r ui.Rect) {
 			drawPillSixDots(p, r, false, dotR, stepA, stepB, fg)
 		})
-		s.recordOverlayBtn(btnID, btn)
 
 		btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 			b := btn.Bounds()

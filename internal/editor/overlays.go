@@ -42,22 +42,42 @@ func (s *Session) overlayViewport() (vp ui.Rect, winW, winH float32) {
 	return vp, winW, winH
 }
 
-func (s *Session) recordOverlayBtn(key string, el ui.Element) {
+// recordOverlayBtn remembers where a menu-trigger button is, for the menu
+// it opens to sit against it. Views are built before layout, so the box is
+// read as the button paints (over, if given, is the button's own DrawOver,
+// which this one takes the place of); when it moved while a menu is open,
+// the menus anchored to it are told to place themselves again.
+func (s *Session) recordOverlayBtn(key string, el ui.Element, over ...func(*ui.Painter, ui.Rect)) {
 	if key == "" || !el.Valid() {
 		return
 	}
-	// Views are built once, before layout, so the box is usually empty
-	// here: keep the element too and read its box when it is asked for.
 	if s.overlayBtnEls == nil {
 		s.overlayBtnEls = make(map[string]ui.Element)
 	}
+	if s.overlayBtnRects == nil {
+		s.overlayBtnRects = make(map[string]ui.Rect)
+	}
 	s.overlayBtnEls[key] = el
 	if r := el.LayoutBounds(); r.W > 0 && r.H > 0 {
-		if s.overlayBtnRects == nil {
-			s.overlayBtnRects = make(map[string]ui.Rect)
-		}
 		s.overlayBtnRects[key] = r
 	}
+	c := ui.Current()
+	el.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		for _, fn := range over {
+			fn(p, r)
+		}
+		lb := el.LayoutBounds()
+		if lb.W <= 0 || lb.H <= 0 {
+			return
+		}
+		if prev, ok := s.overlayBtnRects[key]; ok && prev == lb {
+			return
+		}
+		s.overlayBtnRects[key] = lb
+		if s.hasMenuPopupOpen() || s.hasAnyOverlayOpen() {
+			s.bumpOverlayAnchor(c)
+		}
+	})
 }
 
 func (s *Session) recordOverlayPanel(key string, el ui.Element) {
