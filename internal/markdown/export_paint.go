@@ -320,7 +320,7 @@ func paintSubstrate(p *ui.Painter, r ui.Rect, from, to float32, pal PaperThemeSp
 		case SubstrateVignette:
 			p.FillRadialGradient(r, ui.RadialGradient{
 				Center: ui.Point{X: 0.5, Y: 0.5},
-				Radius: 0,
+				Radius: orF(layer.Radius*r.W, float32(math.Hypot(float64(r.W), float64(r.H)))*0.5),
 				Stops: []ui.GradientStop{
 					{Color: layer.Color.Alpha(0), At: 0.55},
 					{Color: layer.Color, At: 1},
@@ -596,8 +596,7 @@ func paintWashiStrip(p *ui.Painter, cx, cy, w, h, angle float32, col mygostyle.C
 		}
 		path.Close()
 		p.FillPath(path, col)
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		stripe := mygostyle.Color{R: 255, G: 255, B: 255, A: 68}
+		stripe := mygostyle.RGBA(255, 255, 255, 68.0/255.0)
 		for sx := x0 + 6; sx+5 < x0+w-4; sx += 12 {
 			p.Fill(ui.Rect{X: sx, Y: y0 + 1, W: 5, H: h - 2}, stripe, 0)
 		}
@@ -729,8 +728,7 @@ func paintExportHeader(p *ui.Painter, sc exportScene) {
 		titleCol = pal.Accent2
 
 	case TitleMarkHighlight:
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		ink := mygostyle.Color{R: ruleCol.R, G: ruleCol.G, B: ruleCol.B, A: 105}
+		ink := mygostyle.RGBA(ruleCol.R, ruleCol.G, ruleCol.B, 105.0/255.0)
 		for _, ln := range t.layout.Lines() {
 			lineH := orF(ln.Rect.H, t.fontSize*1.3)
 			p.Fill(ui.Rect{X: tx + ln.Rect.X - 4, Y: ty + ln.Rect.Y + lineH*0.5, W: ln.Rect.W + 8, H: lineH * 0.38}, ink, 2)
@@ -1099,16 +1097,18 @@ func paintCodeBlock(p *ui.Painter, b paintedBlock, radius float32) {
 
 	case CodeFenced:
 		p.Fill(ui.Rect{X: b.x, Y: b.y, W: 2, H: b.h}, b.borderCol, 0)
-		if b.labelLay != nil {
-			paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
-		}
-		if b.layout != nil {
-			paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
-			if b.label2Lay != nil {
-				_, th := b.layout.Size()
-				paintTextLayout(p, b.label2Lay, b.labelX, b.textY+th+2, b.labelCol)
+		p.Clip(ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}, 0, func() {
+			if b.labelLay != nil {
+				paintTextLayout(p, b.labelLay, b.labelX, b.labelY, b.labelCol)
 			}
-		}
+			if b.layout != nil {
+				paintTextLayout(p, b.layout, b.textX, b.textY, b.textColor)
+				if b.label2Lay != nil {
+					_, th := b.layout.Size()
+					paintTextLayout(p, b.label2Lay, b.labelX, b.textY+th+2, b.labelCol)
+				}
+			}
+		})
 
 	default: // CodeBox
 		rect := ui.Rect{X: b.x, Y: b.y, W: b.w, H: b.h}
@@ -1331,7 +1331,9 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 				}
 				p.Border(rect, pt.ruleCol, 1, 0)
 				if cell.layout != nil {
-					paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
+					p.Clip(rect, 0, func() {
+						paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
+					})
 				}
 			}
 		}
@@ -1342,11 +1344,14 @@ func paintTableBlock(p *ui.Painter, b paintedBlock) {
 	paintInner := func() {
 		for _, row := range pt.rows {
 			for _, cell := range row.cells {
+				rect := ui.Rect{X: cell.x, Y: row.y, W: cell.w, H: row.h}
 				if cell.bgColor.A > 0 {
-					p.Fill(ui.Rect{X: cell.x, Y: row.y, W: cell.w, H: row.h}, cell.bgColor, 0)
+					p.Fill(rect, cell.bgColor, 0)
 				}
 				if cell.layout != nil {
-					paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
+					p.Clip(rect, 0, func() {
+						paintTextLayout(p, cell.layout, cell.x+pt.padX, row.y+pt.padY, cell.textColor)
+					})
 				}
 			}
 		}

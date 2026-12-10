@@ -97,15 +97,12 @@ func rgbHex(v uint32) style.Color {
 }
 
 func rgbaBytes(r, g, b, a uint8) style.Color {
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: r, G: g, B: b, A: a}
+	return style.RGBA(r, g, b, float32(a)/255.0)
 }
 
 // rgbaHex is rgbHex at opacity a (0–1).
 func rgbaHex(v uint32, a float32) style.Color {
-	c := rgbHex(v)
-	c.A = uint8(a*255 + 0.5)
-	return c
+	return style.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), a)
 }
 
 // NormalizeExportTheme resolves t to one of the 13 supported ExportTheme values (defaulting to Mono).
@@ -264,8 +261,7 @@ func (s PaperThemeSpec) BG(c style.Color) style.Color {
 		return c
 	}
 	mixed := mixUIColor(c, s.InnerCanvas, 0.78)
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{R: mixed.R, G: mixed.G, B: mixed.B, A: c.A}
+	return style.RGBA(mixed.R, mixed.G, mixed.B, float32(c.A)/255.0)
 }
 
 func (s PaperThemeSpec) CalloutColors(kind model.CalloutKind) (bg, border, accent style.Color, title string) {

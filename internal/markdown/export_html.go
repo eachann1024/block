@@ -820,8 +820,7 @@ func renderHTMLHeader(pal PaperThemeSpec, legacy bool, title string, compact boo
 			gap, topAcc, ruleCol, inner)
 	case TitleMarkHighlight:
 		rc := orC(ts.RuleColor, pal.Accent)
-		// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-		ink := uiColorCSS(mygostyle.Color{R: rc.R, G: rc.G, B: rc.B, A: 105})
+		ink := uiColorCSS(mygostyle.RGBA(rc.R, rc.G, rc.B, 105.0/255.0))
 		return fmt.Sprintf(`<header style="margin-bottom:%.0fpx">%s<h1 class="doc-title"><span style="background:linear-gradient(transparent 50%%,%s 50%%,%s 88%%,transparent 88%%);box-decoration-break:clone">%s</span></h1></header>`,
 			gap, topAcc, ink, ink, inner)
 	case TitleMarkCursor:

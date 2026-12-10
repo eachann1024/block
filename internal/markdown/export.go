@@ -342,8 +342,11 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (s.Color, bool) {
 				a, e4 = strconv.ParseUint(h[6:8], 16, 8)
 			}
 			if e1 == nil && e2 == nil && e3 == nil && e4 == nil {
-				// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-				parsed, ok = s.Color{R: uint8(r), G: uint8(g), B: uint8(b), A: uint8(a)}, true
+				if len(h) == 6 {
+					parsed, ok = s.RGB(uint8(r), uint8(g), uint8(b)), true
+				} else {
+					parsed, ok = s.RGBA(uint8(r), uint8(g), uint8(b), float32(a)/255.0), true
+				}
 			}
 		}
 	} else if strings.HasPrefix(v, "rgb(") && strings.HasSuffix(v, ")") {
@@ -362,10 +365,14 @@ func resolveSpanColor(raw string, bg bool, pal PaperThemeSpec) (s.Color, bool) {
 			r, e1 := strconv.Atoi(strings.TrimSpace(parts[0]))
 			g, e2 := strconv.Atoi(strings.TrimSpace(parts[1]))
 			b, e3 := strconv.Atoi(strings.TrimSpace(parts[2]))
-			a, e4 := strconv.ParseFloat(strings.TrimSpace(parts[3]), 64)
+			a, e4 := strconv.ParseFloat(strings.TrimSpace(parts[3]), 32)
 			if e1 == nil && e2 == nil && e3 == nil && e4 == nil {
-				// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-				parsed, ok = s.Color{R: clampU8(r), G: clampU8(g), B: clampU8(b), A: clampU8(int(a*255 + 0.5))}, true
+				if a < 0 {
+					a = 0
+				} else if a > 1 {
+					a = 1
+				}
+				parsed, ok = s.RGBA(clampU8(r), clampU8(g), clampU8(b), float32(a)), true
 			}
 		}
 	}

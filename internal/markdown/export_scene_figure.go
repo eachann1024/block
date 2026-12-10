@@ -52,12 +52,13 @@ func buildPaintedImage(b *model.Block, notePath string, bx, by, avail float32, p
 	}
 	// Place the print in the original measure after narrowing its available width.
 	if is.Angle != 0 && is.Frame == ImageFramePolaroid && pb.img != nil {
+		availSpan := maxFloat32(avail-reserved-2*pad-innerAvail, 0)
 		var shift float32
 		switch b.ImageAlign {
 		case model.ImageAlignCenter:
-			shift = (avail - 2*pad - innerAvail) / 2
+			shift = availSpan / 2
 		case model.ImageAlignRight:
-			shift = avail - 2*pad - innerAvail
+			shift = availSpan
 		}
 		picX += shift
 		pb.img.dst.X += shift

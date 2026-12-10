@@ -182,7 +182,7 @@ func layoutMermaidDiagram(code string, avail float32, pal PaperThemeSpec) (*pain
 		e.labelY += offY
 	}
 
-	return res.diagram, avail, res.totalH + padY*2, true
+	return res.diagram, maxFloat32(avail, res.totalW), res.totalH + padY*2, true
 }
 
 type mermaidTopo struct {
@@ -688,13 +688,34 @@ func layoutMermaidPass(
 		}
 	}
 
+	labelFontSize := maxFloat32(fontSize*0.84, 10)
+	labelFont := exportFont{Family: fam, Size: labelFontSize, Weight: 400, LineHeight: 1.2}
+	var maxLeftLabel, maxRightLabel float32
+	for ei, e := range g.Edges {
+		if sideRoute[ei] == 0 || e.Label == "" {
+			continue
+		}
+		sp := ui.Span{Text: e.Label, Style: style.Of(style.Font(fam), style.FontSize(labelFontSize))}
+		lay := shapeRichTextWith([]ui.Span{sp}, labelFont, ui.TextShape{Width: 140 * scale, Align: style.Center})
+		lw, lh := lay.Size()
+		need := lw + 20*scale
+		if horiz {
+			need = lh + 12*scale
+		}
+		if sideRoute[ei] < 0 && need > maxLeftLabel {
+			maxLeftLabel = need
+		} else if sideRoute[ei] > 0 && need > maxRightLabel {
+			maxRightLabel = need
+		}
+	}
+
 	leftGutter := float32(0)
 	if leftLanes > 0 {
-		leftGutter = (28 + float32(leftLanes)*16) * scale
+		leftGutter = maxFloat32((28+float32(leftLanes)*16)*scale, maxLeftLabel)
 	}
 	rightGutter := float32(0)
 	if rightLanes > 0 {
-		rightGutter = (28 + float32(rightLanes)*16) * scale
+		rightGutter = maxFloat32((28+float32(rightLanes)*16)*scale, maxRightLabel)
 	}
 
 	// Shift nodes by leftGutter (or topGutter for horiz) so all coordinates stay >= 0.
@@ -735,9 +756,6 @@ func layoutMermaidPass(
 	}
 	outSeen := make([]int, n)
 	inSeen := make([]int, n)
-
-	labelFontSize := maxFloat32(fontSize*0.84, 10)
-	labelFont := exportFont{Family: fam, Size: labelFontSize, Weight: 400, LineHeight: 1.2}
 
 	edges := make([]paintedDiagramEdge, 0, len(g.Edges))
 	leftLaneIdx := 0

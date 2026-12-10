@@ -69,12 +69,17 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 	if tone.LabelBG.A > 0 {
 		chipPad = 6
 	}
+	col := orF(cs.LabelW, 92)
+	if pos == CalloutLabelColumn && innerW-col-12 < 80 {
+		pos = CalloutLabelAbove
+	}
 	if pos != CalloutLabelInline {
 		lf := exportFont{Family: lfam, Size: lsz, Weight: lwt, LineHeight: 1.3}
 		width := innerW
 		if pos == CalloutLabelColumn {
-			width = orF(cs.LabelW, 92)
+			width = col
 		}
+		width = maxFloat32(width-2*chipPad, 20)
 		labelLay = shapeRichTextWith([]ui.Span{labelSpan}, lf, ui.TextShape{Width: width})
 		lw, lh = labelLay.Size()
 	}
@@ -91,7 +96,6 @@ func buildPaintedCallout(b *model.Block, bx, y, avail float32, pal PaperThemeSpe
 	bodyY := y + padY
 	switch pos {
 	case CalloutLabelColumn:
-		col := orF(cs.LabelW, 92)
 		bodyX = innerX + col + 12
 		bodyW = maxFloat32(innerW-col-12, 60)
 		// Align the label's cap height with the body's first line.

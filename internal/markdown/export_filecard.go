@@ -80,7 +80,7 @@ func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeS
 
 	extFont := exportFont{Family: fontMono, Size: 10.5, Weight: 700, LineHeight: 1.2}
 	extSpan := ui.Span{Text: ext, Style: style.Of(style.Font(fontMono), style.FontSize(10.5), style.FontWeight(700), style.LetterSpacing(0.5))}
-	extLay = shapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: 90})
+	extLay = shapeRichTextWith([]ui.Span{extSpan}, extFont, ui.TextShape{Width: minFloat32(90, maxFloat32(textMaxW-12, 1))})
 	extW, extH := extLay.Size()
 
 	pillW := extW + 12
@@ -88,11 +88,12 @@ func shapeFileCardMeta(name, ext, info string, textMaxW float32, pal PaperThemeS
 
 	var infoH float32
 	if info != "" {
-		infoMaxW := maxFloat32(textMaxW-pillW-8, 60)
-		infoFont := exportFont{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
-		infoSpan := ui.Span{Text: info, Style: style.Of(style.Font(pal.BodyFamily), style.FontSize(12))}
-		infoLay = shapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
-		_, infoH = infoLay.Size()
+		if infoMaxW := textMaxW - pillW - 8; infoMaxW > 12 {
+			infoFont := exportFont{Family: pal.BodyFamily, Size: 12, LineHeight: 1.35}
+			infoSpan := ui.Span{Text: info, Style: style.Of(style.Font(pal.BodyFamily), style.FontSize(12))}
+			infoLay = shapeRichTextWith([]ui.Span{infoSpan}, infoFont, ui.TextShape{Width: infoMaxW})
+			_, infoH = infoLay.Size()
+		}
 	}
 
 	metaRowH := maxFloat32(pillH, infoH)
@@ -133,7 +134,7 @@ func buildVideoPosterCard(b *model.Block, name, ext, info string, bx, by, avail 
 		padY float32 = 12
 	)
 	textX := bx + padX
-	textMaxW := maxFloat32(avail-padX*2, 80)
+	textMaxW := maxFloat32(avail-padX*2, 1)
 	nameLay, extLay, infoLay, nameH, contentH := shapeFileCardMeta(name, ext, info, textMaxW, pal)
 	textY := by + posterH + padY
 	cardH := posterH + padY*2 + contentH
@@ -199,7 +200,7 @@ func buildFileCard(b *model.Block, notePath string, bx, by, avail float32, pal P
 	}
 
 	textX := bx + padX + iconSize + iconGap
-	textMaxW := maxFloat32(avail-padX*2-iconSize-iconGap-rightReserve, 80)
+	textMaxW := maxFloat32(avail-padX*2-iconSize-iconGap-rightReserve, 1)
 	nameLay, extLay, infoLay, nameH, contentH := shapeFileCardMeta(name, ext, info, textMaxW, pal)
 
 	cardH := maxFloat32(contentH+padY*2, minH)
@@ -293,7 +294,9 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 				Close()
 			p.FillPath(tri, fileCardWithAlpha(iconBase, 235))
 		})
-		paintFileCardFooterMeta(p, b)
+		p.Clip(rect, r, func() {
+			paintFileCardFooterMeta(p, b)
+		})
 		if b.borderCol.A > 0 {
 			p.Border(rect, b.borderCol, 1, r)
 		}
@@ -318,12 +321,14 @@ func paintFileCard(p *ui.Painter, b paintedBlock, pal PaperThemeSpec) {
 	if iconR < 4 && r > 0 {
 		iconR = r
 	}
-	paintFileCardIcon(p, b.fileKind, iconRect, b.accentCol, b.labelBG, iconR)
-	paintFileCardFooterMeta(p, b)
+	p.Clip(rect, r, func() {
+		paintFileCardIcon(p, b.fileKind, iconRect, b.accentCol, b.labelBG, iconR)
+		paintFileCardFooterMeta(p, b)
 
-	if b.fileKind == fileKindVideo || b.fileKind == fileKindAudio {
-		paintFileCardRightDeco(p, b.fileKind, b.x+b.w-padX-18, b.y+b.h*0.5, b.accentCol, pal.Dark)
-	}
+		if b.fileKind == fileKindVideo || b.fileKind == fileKindAudio {
+			paintFileCardRightDeco(p, b.fileKind, b.x+b.w-padX-18, b.y+b.h*0.5, b.accentCol, pal.Dark)
+		}
+	})
 }
 
 func paintFileCardIcon(p *ui.Painter, kind string, rect ui.Rect, fg, bg style.Color, radius float32) {
@@ -511,8 +516,7 @@ func fileCardAccent(kind string, pal PaperThemeSpec) style.Color {
 }
 
 func fileCardWithAlpha(c style.Color, a uint8) style.Color {
-	c.A = a
-	return c
+	return style.RGBA(c.R, c.G, c.B, float32(a)/255.0)
 }
 
 func fileCardMixColor(a, b style.Color, t float32) style.Color {
@@ -523,13 +527,12 @@ func fileCardMixColor(a, b style.Color, t float32) style.Color {
 		return b
 	}
 	inv := 1 - t
-	// TODO(mygo 1.0): style.Color{…} literals are ignored by style attributes in 1.0 (unexported set flag): use s.RGB, s.RGBA or s.Hex
-	return style.Color{
-		R: uint8(float32(a.R)*inv + float32(b.R)*t),
-		G: uint8(float32(a.G)*inv + float32(b.G)*t),
-		B: uint8(float32(a.B)*inv + float32(b.B)*t),
-		A: uint8(float32(a.A)*inv + float32(b.A)*t),
-	}
+	return style.RGBA(
+		uint8(float32(a.R)*inv+float32(b.R)*t),
+		uint8(float32(a.G)*inv+float32(b.G)*t),
+		uint8(float32(a.B)*inv+float32(b.B)*t),
+		(float32(a.A)*inv+float32(b.A)*t)/255.0,
+	)
 }
 
 func classifyFileCard(src string) (kind string, ext string) {

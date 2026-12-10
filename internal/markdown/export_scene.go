@@ -1335,7 +1335,7 @@ func appendSceneBlocks(
 			st.quoteOrd++
 			pb := buildPaintedQuote(b, bx, y, avail, pal, legacy, st.quoteOrd)
 			lastGap = 18
-			y += pb.h + lastGap
+			y = pb.y + pb.h + lastGap
 			sc.blocks = append(sc.blocks, pb)
 
 		case b.Kind.IsList():
@@ -1594,7 +1594,7 @@ func buildPaintedHeading(
 			pb.labelCol = orC(hs.TagFG, mygostyle.RGB(255, 255, 255))
 			pb.labelBG = orC(hs.Accent, pal.Accent)
 			pb.textX = bx + tagW + 12
-			textAvail = maxFloat32(avail-tagW-36, 60)
+			textAvail = maxFloat32(bx+avail-pb.textX, 1)
 		case HeadPrefixLabel:
 			ordStr := fmt.Sprintf("%02d —", max(h2Idx, 1))
 			pfam := orS(hs.PrefixFont, fontMono)
@@ -1624,7 +1624,7 @@ func buildPaintedHeading(
 			pb.labelY = y + maxFloat32(sz*1.35*0.32, 4)
 			pb.labelCol = orC(hs.PrefixColor, pal.Accent)
 			pb.textX = bx + gutter
-			textAvail = maxFloat32(avail-gutter, 60)
+			textAvail = maxFloat32(bx+avail-pb.textX, 1)
 		}
 	}
 
@@ -1709,12 +1709,13 @@ func buildPaintedCode(b *model.Block, bx, y, avail float32, pal PaperThemeSpec, 
 
 	case CodeFenced:
 		padX, padY := float32(14), float32(6)
+		innerW := maxFloat32(avail-padX*2, 1)
 		openFence := "```" + langLabel
-		topLay := shapeRichTextWith(makeCodeSpan(openFence, lblCol, 400), font, ui.TextShape{Width: avail - padX})
-		botLay := shapeRichTextWith(makeCodeSpan("```", lblCol, 400), font, ui.TextShape{Width: avail - padX})
+		topLay := shapeRichTextWith(makeCodeSpan(openFence, lblCol, 400), font, ui.TextShape{Width: innerW})
+		botLay := shapeRichTextWith(makeCodeSpan("```", lblCol, 400), font, ui.TextShape{Width: innerW})
 		_, fh1 := topLay.Size()
 		_, fh2 := botLay.Size()
-		lay := shapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: maxFloat32(avail-padX, 60)})
+		lay := shapeRichTextWith(makeCodeSpan(codeText, fg, 400), font, ui.TextShape{Width: innerW})
 		_, th := lay.Size()
 		bh := padY*2 + fh1 + th + fh2 + 4
 		return paintedBlock{
@@ -2356,7 +2357,7 @@ func buildPaintedTable(t *model.TableData, bx, by, avail float32, pal PaperTheme
 			uSpans := toUISpansWith(cellSpans, pal, legacy, spanStyleOpts{
 				family: fam, size: sz, weight: weight, track: track, defaultFG: fg,
 			})
-			lay := shapeRichTextWith(uSpans, font, ui.TextShape{Width: maxFloat32(cw-2*padCellX, 20), Align: align})
+			lay := shapeRichTextWith(uSpans, font, ui.TextShape{Width: maxFloat32(cw-2*padCellX, 1), Align: align})
 			_, th := lay.Size()
 			if th+2*padCellY > rowH {
 				rowH = th + 2*padCellY
