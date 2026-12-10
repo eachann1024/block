@@ -10,8 +10,6 @@
     "build:ci": "bun scripts/build-app.mjs --no-install",
     "build:windows": "bun scripts/build-app.mjs --platform windows --arch x64 --no-install",
     "build:linux": "bun scripts/build-app.mjs --platform linux --arch x64 --no-install",
-    "test": "CGO_ENABLED=0 go test ./...",
-    "smoke": "CGO_ENABLED=0 go test -v -run TestFullWorkspaceClickAcceptance ./internal/smoke && ./dist/block --smoke-once",
     "ai:state": "python3 scripts/dump_ai_state.py",
     "ai:map": "python3 scripts/gen_ai_map.py",
     "docs:sync": "bun scripts/sync_plugin_docs.mjs",
