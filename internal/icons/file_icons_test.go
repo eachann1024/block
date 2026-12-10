@@ -61,8 +61,8 @@ func TestFileAndFolderSVGsParse(t *testing.T) {
 		layersByIcon[glyph][layer] = true
 	}
 
-	if len(layersByIcon) != 198 {
-		t.Errorf("expected 198 distinct icons in assets/icons, got %d", len(layersByIcon))
+	if len(layersByIcon) != 202 {
+		t.Errorf("expected 202 distinct icons in assets/icons, got %d", len(layersByIcon))
 	}
 
 	// Every file/folder/tag/wrench icon must exist with at least a primary line layer.

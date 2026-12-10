@@ -1,6 +1,7 @@
 package plugins
 
 import (
+	"block/internal/files"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -291,7 +292,7 @@ func upsertBlockMCPConfigWithSpec(cfgPath, serversKey, entryType string, info MC
 	} else {
 		if err := json.Unmarshal(raw, &doc); err != nil {
 			// Back up malformed config before failing so user data is never lost.
-			_ = writeFileAtomic(cfgPath+".bak", raw, 0o600)
+			_ = files.WriteFileAtomic(cfgPath+".bak", raw, 0o600)
 			return fmt.Errorf("invalid existing JSON (backed up to .bak): %w", err)
 		}
 		if doc == nil {
@@ -303,7 +304,7 @@ func upsertBlockMCPConfigWithSpec(cfgPath, serversKey, entryType string, info MC
 	if existing, ok := doc[serversKey]; ok && existing != nil {
 		m, ok := existing.(map[string]any)
 		if !ok {
-			_ = writeFileAtomic(cfgPath+".bak", raw, 0o600)
+			_ = files.WriteFileAtomic(cfgPath+".bak", raw, 0o600)
 			return fmt.Errorf("existing %s field is not a JSON object", serversKey)
 		}
 		servers = m
@@ -328,7 +329,7 @@ func upsertBlockMCPConfigWithSpec(cfgPath, serversKey, entryType string, info MC
 		return err
 	}
 	encoded = append(encoded, '\n')
-	return writeFileAtomic(cfgPath, encoded, 0o600)
+	return files.WriteFileAtomic(cfgPath, encoded, 0o600)
 }
 
 // BuildMCPConfigJSON returns a ready-to-paste standard MCP server config JSON

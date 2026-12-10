@@ -1488,7 +1488,8 @@ func RunAll(baseTempDir string) (*Report, error) {
 		if err := ws.OpenNote(jitterNote, 0); err != nil {
 			return "", err
 		}
-		tt.SetSize(1200, 1120)
+		// 1x1 sample.png 按正文宽度铺满成方图，窗口要够高才能让末段也在可视区。
+		tt.SetSize(1200, 1500)
 		tt.Move(-20, -20)
 		tt.Frame()
 

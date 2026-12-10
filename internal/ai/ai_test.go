@@ -685,7 +685,10 @@ func TestUIPanelCoverDraftsPickerAndCards(t *testing.T) {
 		t.Fatalf("expected picker-smoke/note-1199 attached via Tab, refs=%v", ctrl.draftRefs)
 	}
 
-	// Test / skill picker.
+	// Test / skill picker（内置技能已移除，这里注册一个用户技能）。
+	ctrl.mu.Lock()
+	ctrl.upsertSkillLocked(model.SkillSpec{ID: "updateNote", Name: "updateNote", Description: "update note"})
+	ctrl.mu.Unlock()
 	tt.Type("/updateNote")
 	if _, ok := bui.TargetBounds("ai-skill-picker"); !ok {
 		t.Fatal("expected ai-skill-picker opened on /")

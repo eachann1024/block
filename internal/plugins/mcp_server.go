@@ -274,7 +274,7 @@ func (s *Supervisor) loadOrCreateMCPToken() (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
-		if err := writeFileAtomic(filepath.Join(dir, mcpTokenFileName), []byte(tok+"\n"), 0o600); err != nil {
+		if err := files.WriteFileAtomic(filepath.Join(dir, mcpTokenFileName), []byte(tok+"\n"), 0o600); err != nil {
 			return "", err
 		}
 	}
@@ -301,7 +301,7 @@ func (s *Supervisor) writeMCPServerInfoFile(info MCPServerInfo) error {
 		return err
 	}
 	data = append(data, '\n')
-	return writeFileAtomic(filepath.Join(dir, mcpServerInfoFile), data, 0o600)
+	return files.WriteFileAtomic(filepath.Join(dir, mcpServerInfoFile), data, 0o600)
 }
 
 func isValidMCPToken(tok string) bool {
@@ -1004,7 +1004,7 @@ func (s *Supervisor) toolInstallDevPlugin(rawArgs json.RawMessage, opts PluginTo
 	}
 
 	// Attach unforgeable local-dev marker created exclusively by Block host.
-	if err := writeFileAtomic(filepath.Join(tmpDir, localTrackFile), []byte("v1:local\n"), 0o600); err != nil {
+	if err := files.WriteFileAtomic(filepath.Join(tmpDir, localTrackFile), []byte("v1:local\n"), 0o600); err != nil {
 		return fmt.Sprintf("failed to write local dev marker: %v", err), true
 	}
 
@@ -1562,38 +1562,4 @@ func marshalPrettyJSON(v any) string {
 		return fmt.Sprintf(`{"error":%q}`, err.Error())
 	}
 	return string(b)
-}
-
-func writeFileAtomic(dst string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(dst)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, ".block-tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(perm); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, dst); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }
