@@ -659,6 +659,9 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 
 	out := make([]DevPlugin, len(list))
 	var autoCandidates []devAutoCandidate
+	s.stateMu.Lock()
+	dismissed := s.loadDevDismissed()
+	s.stateMu.Unlock()
 
 	for i, sc := range list {
 		item := sc.item
@@ -683,6 +686,9 @@ func (s *StoreManager) scanDevPlugins(installedByID map[string]InstalledApp) ([]
 		if !ok {
 			item.State = DevPluginNew
 			out[i] = item
+			if dismissed[sc.manifest.ID] == devHash {
+				continue
+			}
 			autoCandidates = append(autoCandidates, devAutoCandidate{index: i, dirHash: devHash})
 			continue
 		}
@@ -1063,5 +1069,72 @@ func revealDevPathInOS(dir string) {
 	}
 	if err := cmd.Start(); err == nil {
 		go func() { _ = cmd.Wait() }()
+	}
+}
+
+// 用户亲手卸载的开发插件记在 dev-dismissed.json（id → 卸载时的源码哈希）：
+// 开发目录同步不再把它当新插件自动装回来，直到源码再改动或用户手动安装。
+func (s *StoreManager) devDismissedPath() string {
+	return filepath.Join(s.CacheRoot, "dev-dismissed.json")
+}
+
+func (s *StoreManager) loadDevDismissed() map[string]string {
+	out := map[string]string{}
+	if raw, err := os.ReadFile(s.devDismissedPath()); err == nil {
+		_ = json.Unmarshal(raw, &out)
+	}
+	if out == nil {
+		out = map[string]string{}
+	}
+	return out
+}
+
+func (s *StoreManager) saveDevDismissed(m map[string]string) {
+	if len(m) == 0 {
+		_ = os.Remove(s.devDismissedPath())
+		return
+	}
+	if raw, err := json.MarshalIndent(m, "", "  "); err == nil {
+		_ = os.MkdirAll(s.CacheRoot, 0o755)
+		_ = os.WriteFile(s.devDismissedPath(), raw, 0o644)
+	}
+}
+
+// dismissDevSource remembers the current dev source of pluginID so the dev sync
+// leaves it uninstalled.
+func (s *StoreManager) dismissDevSource(pluginID string) {
+	entries, err := os.ReadDir(s.DevRoot())
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		dir := filepath.Join(s.DevRoot(), e.Name())
+		m, _, err := LoadManifestLenient(dir)
+		if err != nil || m.ID != pluginID {
+			continue
+		}
+		h, err := hashDevContent(dir)
+		if err != nil {
+			return
+		}
+		s.stateMu.Lock()
+		d := s.loadDevDismissed()
+		d[pluginID] = h
+		s.saveDevDismissed(d)
+		s.stateMu.Unlock()
+		return
+	}
+}
+
+func (s *StoreManager) clearDevDismissed(pluginID string) {
+	s.stateMu.Lock()
+	defer s.stateMu.Unlock()
+	d := s.loadDevDismissed()
+	if _, ok := d[pluginID]; ok {
+		delete(d, pluginID)
+		s.saveDevDismissed(d)
 	}
 }
