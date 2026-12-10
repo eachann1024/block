@@ -610,6 +610,7 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token, restPath, ok := parsePreviewTokenAndPath(r.URL.Path)
+	viaReferer := false
 	if !ok {
 		// Support root-relative asset URLs (e.g. /assets/app.js) referenced by
 		// same-origin preview pages via their same-origin Referer token.
@@ -621,6 +622,7 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 					token = refToken
 					restPath = r.URL.Path
 					ok = true
+					viaReferer = true
 				}
 			}
 		}
@@ -643,6 +645,15 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
+	}
+	// 根相对路径（/assets/x）仍优先按入口文件所在目录找，找不到再回到预览根。
+	if viaReferer {
+		if entryDir := path.Dir(sess.entryName); entryDir != "." && entryDir != "" {
+			cand := path.Join(entryDir, relPath)
+			if info, statErr := os.Stat(filepath.Join(sess.dir, filepath.FromSlash(cand))); statErr == nil && info.Mode().IsRegular() {
+				relPath = cand
+			}
+		}
 	}
 
 	if relPath == htmlPreviewShellName && sess.kind != previewKindHTML && sess.kind != previewKindPDF {
@@ -791,7 +802,59 @@ func htmlPreviewEntryURL(token, entryName string, kind previewShellKind, rev uin
 	if kind != previewKindHTML && kind != previewKindPDF {
 		target = htmlPreviewShellName
 	}
-	return fmt.Sprintf("http://%s%s%s/%s?v=%d", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, url.PathEscape(target), rev)
+	segs := strings.Split(target, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return fmt.Sprintf("http://%s%s%s/%s?v=%d", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, strings.Join(segs, "/"), rev)
+}
+
+// htmlPreviewServeRoot 决定 HTML 预览能读到的根目录：页面常用 ../vendor、../assets 引用上级资源，
+// 只开放文件所在目录会让样式脚本全部 404。优先用包含它的笔记本或 git 仓库根，
+// 都没有就最多往上放两层；永远不把整个家目录或系统根开放出去。
+func htmlPreviewServeRoot(filePath string, notebooks []string) string {
+	dir := filepath.Dir(filepath.Clean(filePath))
+	home, _ := os.UserHomeDir()
+	home = filepath.Clean(home)
+	usable := func(root string) bool {
+		root = filepath.Clean(strings.TrimSpace(root))
+		if root == "" || root == "." || root == string(os.PathSeparator) || root == filepath.Dir(root) || root == home {
+			return false
+		}
+		return dir == root || strings.HasPrefix(dir, root+string(os.PathSeparator))
+	}
+	best := ""
+	for _, nb := range notebooks {
+		nb = filepath.Clean(strings.TrimSpace(nb))
+		if usable(nb) && len(nb) > len(best) {
+			best = nb
+		}
+	}
+	for d := dir; ; {
+		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
+			if usable(d) && len(d) > len(best) {
+				best = d
+			}
+			break
+		}
+		parent := filepath.Dir(d)
+		if parent == d || d == home {
+			break
+		}
+		d = parent
+	}
+	if best != "" {
+		return best
+	}
+	root := dir
+	for i := 0; i < 2; i++ {
+		parent := filepath.Dir(root)
+		if parent == root || !usable(parent) {
+			break
+		}
+		root = parent
+	}
+	return root
 }
 
 type htmlPreviewEntry struct {
@@ -952,6 +1015,17 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 
 	entryName := filepath.Base(cleanPath)
 	baseDir := filepath.Dir(cleanPath)
+	if kind == previewKindHTML {
+		var notebooks []string
+		if c.w != nil {
+			notebooks = c.w.Notebooks()
+		}
+		root := htmlPreviewServeRoot(cleanPath, notebooks)
+		if rel, relErr := filepath.Rel(root, cleanPath); relErr == nil && !strings.HasPrefix(rel, "..") {
+			baseDir = root
+			entryName = filepath.ToSlash(rel)
+		}
+	}
 	entry := &htmlPreviewEntry{
 		path:      cleanPath,
 		token:     token,
