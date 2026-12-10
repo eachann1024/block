@@ -17,6 +17,31 @@ const (
 	brandMenuHeaderH = theme.MenuItemHeight
 )
 
+// titlebarBrandFits reports whether the brand wordmark beside a collapsed
+// sidebar's toggle still leaves the tab cell the width its titles need; the
+// mark is decoration, so it yields before tabs get squeezed. The check uses last
+// frame's tab cell width with the mark's own width added back while hidden.
+func titlebarBrandFits(c *ui.Context, p TitlebarProps) bool {
+	m := p.MenuState
+	if m == nil || m.pluginCenterW <= 0 {
+		return true
+	}
+	brandW := blockui.AppMarkButtonWidth
+	if m.BrandMenuAnchor.W > 0 {
+		brandW = m.BrandMenuAnchor.W
+	}
+	centerW := m.pluginCenterW
+	if m.brandHidden {
+		centerW -= brandW + brandMarkGap
+	}
+	fits := centerW >= pluginCenterNeed(p)
+	if fits == m.brandHidden {
+		m.brandHidden = !fits
+		c.Invalidate()
+	}
+	return fits
+}
+
 // renderBrandMark draws the "cooool.top" brand button; leadingGap separates it
 // from a preceding sidebar toggle when one sits to its left.
 func renderBrandMark(c *ui.Context, p TitlebarProps, leadingGap float32) {
@@ -178,8 +203,8 @@ func renderBrandMenu(c *ui.Context, p TitlebarProps, scrim ui.Element) {
 		Anchor:         p.MenuState.BrandMenuAnchor,
 		InGlassCapsule: !p.SidebarWide,
 		Width:          SidebarDefaultW,
-		Items:   buildBrandMenuItems(c, p),
-		HeaderH: brandMenuHeaderH + 7 + theme.MenuGap*2,
+		Items:          buildBrandMenuItems(c, p),
+		HeaderH:        brandMenuHeaderH + 7 + theme.MenuGap*2,
 		Header: func() {
 			ui.Row(c.Key("brand-menu-header")).FillWidth().Height(brandMenuHeaderH).Shrink(0).
 				PaddingX(theme.Space10).Gap(theme.Space8).AlignItems(ui.Center).Children(func() {

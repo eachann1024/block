@@ -70,7 +70,9 @@ type TabMenuState struct {
 	pluginInlineN    int
 	pluginLimitReady bool
 	// tabsNeedW is the tab cell width that shows every multi-tab title in full.
-	tabsNeedW       float32
+	tabsNeedW float32
+	// brandHidden: the collapsed-sidebar brand mark yielded its width to the tabs.
+	brandHidden     bool
 	lastViewportW   float32
 	revealActiveTab bool
 	tabRevealUntil  time.Time
@@ -385,6 +387,8 @@ func RenderTitlebar(c *ui.Context, p TitlebarProps) {
 			need += 26*2 + 2
 		}
 		hideMark = p.SidebarWidth < min(need, SidebarDefaultW)
+	} else if !p.AIImmersive {
+		hideMark = !titlebarBrandFits(c, p)
 	}
 
 	leftW := leftLead + theme.ChromeBoxSize + 6
@@ -767,7 +771,7 @@ func RenderGlassTitlebarOverlay(c *ui.Context, p TitlebarProps) {
 						navProps.SidebarExpandCueAt = time.Time{}
 					}
 					renderSidebarToggleButton(c, navProps)
-					if !p.InSettings && !compact {
+					if !p.InSettings && !compact && titlebarBrandFits(c, p) {
 						renderBrandMark(c, p, brandMarkGap)
 					} else if p.HasUpdate && !compact {
 						renderHiddenMarkUpdateButton(c, p, brandMarkGap)
