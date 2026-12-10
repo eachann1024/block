@@ -485,6 +485,7 @@ type Session struct {
 	frameTabChildFocused bool
 	toolbarRect          ui.Rect
 	overlayBtnRects      map[string]ui.Rect
+	overlayBtnEls        map[string]ui.Element
 	overlayPanelRects    map[string]ui.Rect
 	annotRowHeights      map[string]float32
 	frameAnnotations     annotationFrame
@@ -771,6 +772,7 @@ func (s *Session) SetDoc(doc *model.Doc) {
 	s.bumpDocRev()
 	s.virtReady = false
 	clear(s.overlayBtnRects)
+	clear(s.overlayBtnEls)
 	clear(s.overlayPanelRects)
 	clear(s.annotRowHeights)
 	clear(s.annotGenSeq)

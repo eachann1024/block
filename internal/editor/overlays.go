@@ -46,6 +46,12 @@ func (s *Session) recordOverlayBtn(key string, el ui.Element) {
 	if key == "" || !el.Valid() {
 		return
 	}
+	// Views are built once, before layout, so the box is usually empty
+	// here: keep the element too and read its box when it is asked for.
+	if s.overlayBtnEls == nil {
+		s.overlayBtnEls = make(map[string]ui.Element)
+	}
+	s.overlayBtnEls[key] = el
 	if r := el.LayoutBounds(); r.W > 0 && r.H > 0 {
 		if s.overlayBtnRects == nil {
 			s.overlayBtnRects = make(map[string]ui.Rect)
@@ -82,11 +88,22 @@ func (s *Session) clearToolbarBtnRects() {
 	for k := range s.overlayBtnRects {
 		if strings.HasPrefix(k, "tb-") {
 			delete(s.overlayBtnRects, k)
+			delete(s.overlayBtnEls, k)
 		}
 	}
 }
 
 func (s *Session) overlayBtnBounds(key string) (ui.Rect, bool) {
+	if el, ok := s.overlayBtnEls[key]; ok {
+		if el.Valid() {
+			if r := el.LayoutBounds(); r.W > 0 && r.H > 0 {
+				s.overlayBtnRects[key] = r
+				return r, true
+			}
+		} else {
+			delete(s.overlayBtnEls, key)
+		}
+	}
 	if r, ok := s.overlayBtnRects[key]; ok && r.W > 0 && r.H > 0 {
 		return r, true
 	}
@@ -2504,7 +2521,7 @@ func (s *Session) renderAnnotationItemBody(ann *model.Annotation, maxW float32) 
 	} else {
 		cardAttrs = append(cardAttrs, style.Width(style.Fill))
 	}
-	card := ui.Column().Key("annotation-card-"+ann.ID).Style(cardAttrs...)
+	card := ui.Column().Key("annotation-card-" + ann.ID).Style(cardAttrs...)
 	cardHovered := s.pointerInElement(card)
 	if cardHovered {
 		s.frameAnnotations.hovered = ann.ID
