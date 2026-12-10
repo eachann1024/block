@@ -1497,7 +1497,7 @@ func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly b
 	if s.lastPressCmdIntact && (!c.WindowActive().Peek() || c.Modifiers() != ui.Cmd) {
 		s.lastPressCmdIntact = false
 	}
-	canvas.OnPointer(func(ev ui.PointerEvent) {
+	canvas.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 		b := canvas.Bounds()
 		curPt := ui.Point{X: b.X + ev.X, Y: b.Y + ev.Y}
 		s.lastPointerWin = curPt
@@ -1636,7 +1636,7 @@ func (s *Session) updateCanvasMouseSelection(root, canvas ui.Element, readOnly b
 				appUi.Invalidate()
 			}
 		}
-	})
+	}))
 }
 
 func (s *Session) windowPointerPoint(root ui.Element) ui.Point {
@@ -1914,7 +1914,7 @@ func (s *Session) finishCanvasPointerSelection(mode mouseSelMode, dragged bool, 
 // into a live multi-block selection when the pointer leaves the block's vertical bounds.
 func (s *Session) updateFocusedInputDrag(root ui.Element, in *ui.TextAreaElement, idx int) bool {
 	_ = root
-	in.OnPointer(func(ev ui.PointerEvent) {
+	in.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 		b := in.Bounds()
 		wx, wy := b.X+ev.X, b.Y+ev.Y
 		s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -1979,7 +1979,7 @@ func (s *Session) updateFocusedInputDrag(root ui.Element, in *ui.TextAreaElement
 				}
 			}
 		}
-	})
+	}))
 	return s.mouseMode == mouseSelText && s.mouseOriginBlock == idx
 }
 
@@ -1987,7 +1987,7 @@ func (s *Session) updateFocusedInputDrag(root ui.Element, in *ui.TextAreaElement
 // into a multi-cell or multi-block selection when dragged outside that cell.
 func (s *Session) updateFocusedTableCellDrag(root ui.Element, in *ui.TextAreaElement, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
 	_ = root
-	in.OnPointer(func(ev ui.PointerEvent) {
+	in.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 		b := in.Bounds()
 		wx, wy := b.X+ev.X, b.Y+ev.Y
 		s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -2051,7 +2051,7 @@ func (s *Session) updateFocusedTableCellDrag(root ui.Element, in *ui.TextAreaEle
 				}
 			}
 		}
-	})
+	}))
 	return s.mouseMode == mouseSelText && s.mouseOriginBlock == blockIdx
 }
 

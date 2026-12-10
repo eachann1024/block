@@ -1350,7 +1350,7 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 										ui.Image(func() ui.ImageSource { return itemImg }).Style(style.Width(drawW), style.Height(drawH), style.NoShrink(true), style.Overflow(style.Clip))
 									}
 								})
-								frame.OnPointer(func(ev ui.PointerEvent) {
+								frame.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
 									if !overflows || ev.Button != 0 {
 										return
 									}
@@ -1375,7 +1375,7 @@ func RenderLightbox(id string, st *LightboxState, items []LightboxItem, cb Light
 									case ui.PointerRelease, ui.PointerCancel:
 										st.panDragging = false
 									}
-								})
+								}))
 								frame.OnClick(func() {
 									if st.panMoved {
 										st.panMoved = false

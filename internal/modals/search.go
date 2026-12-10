@@ -1705,7 +1705,7 @@ func renderScopeMenuPopoverView(
 func (m *Manager) renderSearchDialogResizeHandles(cardW, cardH, minW, minH, maxW, maxH float32) {
 	st := m.searchState()
 	applyDrag := func(h ui.Element, dirX, dirY float32) {
-		h.OnPointer(func(ev ui.PointerEvent) {
+		h.OnPointer(internalui.HoldPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
 				if ev.Button != 0 {
@@ -1759,7 +1759,7 @@ func (m *Manager) renderSearchDialogResizeHandles(cardW, cardH, minW, minH, maxW
 					m.requestRedraw()
 				}
 			}
-		})
+		}))
 	}
 
 	edge := searchResizeEdgeHit
@@ -1955,7 +1955,7 @@ func renderSearchListResizeHandle(
 			st.listHovered = in
 			h.Repaint()
 		})
-		h.OnPointer(func(ev ui.PointerEvent) {
+		h.OnPointer(internalui.HoldPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
 				if ev.Button != 0 {
@@ -2010,7 +2010,7 @@ func renderSearchListResizeHandle(
 					internalui.Invalidate()
 				}
 			}
-		})
+		}))
 
 		h.Draw(func(p *ui.Painter, r ui.Rect) {
 			lineW, color := float32(0.5), divider

@@ -4961,7 +4961,7 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 										IgnoreInput(true)
 									appUi.Elevate(pill, theme.ElevationRaised)
 								})
-								h.OnPointer(func(ev ui.PointerEvent) {
+								h.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 									if ev.Button != 0 && ev.Kind == ui.PointerPress {
 										return
 									}
@@ -5013,7 +5013,7 @@ func (s *Session) renderImageBlock(idx int, b *model.Block, isFocused, readOnly 
 											appUi.Invalidate()
 										}
 									}
-								})
+								}))
 							})
 						}
 						return struct{}{}

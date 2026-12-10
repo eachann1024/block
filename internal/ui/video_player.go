@@ -1630,7 +1630,7 @@ func renderVideoScrubber(
 		hasPtrSig.Set(true)
 		scrubber.Repaint()
 	})
-	scrubber.OnPointer(func(ev ui.PointerEvent) {
+	scrubber.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
 		if ev.Button != 0 || dur <= 0 {
 			return
 		}
@@ -1667,7 +1667,7 @@ func renderVideoScrubber(
 				Invalidate()
 			}
 		}
-	})
+	}))
 
 	trackCol := pal.Hairline
 	hoverCol := pal.TextSecondary.Alpha(0.18)
@@ -1827,7 +1827,7 @@ func renderVideoVolumeSlider(
 		hoveredSig.Set(in)
 		slider.Repaint()
 	})
-	slider.OnPointer(func(ev ui.PointerEvent) {
+	slider.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
 		if ev.Button != 0 {
 			return
 		}
@@ -1852,7 +1852,7 @@ func renderVideoVolumeSlider(
 			slider.Repaint()
 			Invalidate()
 		}
-	})
+	}))
 
 	trackCol := pal.Hairline
 	thumbRing := pal.Paper

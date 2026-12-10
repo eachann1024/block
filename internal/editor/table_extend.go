@@ -423,7 +423,7 @@ func (s *Session) commitTableExtend(idx int, ext *tableExtendState) {
 }
 
 func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.BlockID, axis tableExtendAxis, colWidths []float32) {
-	btn.OnPointer(func(ev ui.PointerEvent) {
+	btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 		b := btn.Bounds()
 		wx, wy := b.X+ev.X, b.Y+ev.Y
 		s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -502,7 +502,7 @@ func (s *Session) handleTableExtendGesture(btn ui.Element, idx int, id model.Blo
 				}
 			}
 		}
-	})
+	}))
 
 	btn.OnClick(func() {
 		if s.tableExtendSuppressClick {

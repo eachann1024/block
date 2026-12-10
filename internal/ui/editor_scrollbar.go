@@ -209,7 +209,7 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 			wrapper.Repaint()
 		}
 	})
-	wrapper.OnPointer(func(ev ui.PointerEvent) {
+	wrapper.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
 		wb := h.lastBounds
 		vH, cH, scrollable := h.verticalMetrics(st, float64(wb.H))
 		switch ev.Kind {
@@ -251,7 +251,7 @@ func (h *EditorScrollbars) Observe(wrapper, _ ui.Element, st *codeed.State) {
 			h.showUntil = c.Now().Add(ScrollHideDelay)
 			wrapper.Repaint()
 		}
-	})
+	}))
 	wrapper.OnScroll(func(ev ui.ScrollEvent) bool {
 		wb := h.lastBounds
 		_, _, scrollable := h.verticalMetrics(st, float64(wb.H))

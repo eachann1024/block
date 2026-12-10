@@ -2463,9 +2463,9 @@ func RichInput(st *RichInputState, opts RichInputOptions) ui.Element {
 			box.Repaint()
 		}
 	}
-	box.OnPointer(func(ev ui.PointerEvent) {
+	box.OnPointer(HoldPointer(func(ev ui.PointerEvent) {
 		st.handlePointerEvent(ev, repaintInput)
-	})
+	}))
 	box.OnFocusLeave(func() {
 		st.CancelDrag()
 	})

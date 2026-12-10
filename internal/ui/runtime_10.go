@@ -118,6 +118,26 @@ func EndInvalidateHold() {
 	}
 }
 
+// HoldPointer wraps a captured-drag pointer handler so window rebuilds wait
+// from the primary press to its release: a rebuild mid-drag would drop the
+// pressed element and end the drag early.
+func HoldPointer(fn func(ui.PointerEvent)) func(ui.PointerEvent) {
+	held := false
+	return func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && !held {
+			held = true
+			BeginInvalidateHold()
+		}
+		defer func() {
+			if held && (ev.Kind == ui.PointerCancel || (ev.Kind == ui.PointerRelease && ev.Button == 0)) {
+				held = false
+				EndInvalidateHold()
+			}
+		}()
+		fn(ev)
+	}
+}
+
 func parkInvalidate() bool {
 	if invalidateHold.Load() > 0 {
 		invalidateDeferred.Store(true)
@@ -266,6 +286,10 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 			activeWinCtx = c
 		}
 		winRevMu.Unlock()
+		// A rebuild that still happens (window size, theme) drops every pressed
+		// node, so no hold can see its release: clear them.
+		invalidateHold.Store(0)
+		invalidateDeferred.Store(false)
 		if entry != nil {
 			entry.inRender.Store(true)
 			defer func() {

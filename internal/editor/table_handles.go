@@ -1069,7 +1069,7 @@ func (s *Session) renderTableBorderChrome(
 		})
 		s.recordOverlayBtn(btnID, btn)
 
-		btn.OnPointer(func(ev ui.PointerEvent) {
+		btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 			b := btn.Bounds()
 			wx, wy := b.X+ev.X, b.Y+ev.Y
 			s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -1132,7 +1132,7 @@ func (s *Session) renderTableBorderChrome(
 					appUi.Invalidate()
 				}
 			}
-		})
+		}))
 		btn.OnClick(func() {
 			if s.tableDragMoved {
 				s.tableDragMoved = false
@@ -1183,7 +1183,7 @@ func (s *Session) renderTableBorderChrome(
 		})
 		s.recordOverlayBtn(btnID, btn)
 
-		btn.OnPointer(func(ev ui.PointerEvent) {
+		btn.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 			b := btn.Bounds()
 			wx, wy := b.X+ev.X, b.Y+ev.Y
 			s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -1250,7 +1250,7 @@ func (s *Session) renderTableBorderChrome(
 					appUi.Invalidate()
 				}
 			}
-		})
+		}))
 		btn.OnClick(func() {
 			if s.tableDragMoved {
 				s.tableDragMoved = false
@@ -1287,7 +1287,7 @@ func (s *Session) renderTableBorderChrome(
 			}
 		})
 
-		seam.OnPointer(func(ev ui.PointerEvent) {
+		seam.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 			b := seam.Bounds()
 			wx, wy := b.X+ev.X, b.Y+ev.Y
 			s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -1366,7 +1366,7 @@ func (s *Session) renderTableBorderChrome(
 					appUi.Invalidate()
 				}
 			}
-		})
+		}))
 	}
 }
 

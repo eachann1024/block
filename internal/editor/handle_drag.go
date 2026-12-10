@@ -661,7 +661,7 @@ func (s *Session) resolvedMoveTarget(from int) int {
 }
 
 func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.BlockID) {
-	grip.OnPointer(func(ev ui.PointerEvent) {
+	grip.OnPointer(appUi.HoldPointer(func(ev ui.PointerEvent) {
 		b := grip.Bounds()
 		wx, wy := b.X+ev.X, b.Y+ev.Y
 		s.lastPointerWin = ui.Point{X: wx, Y: wy}
@@ -733,7 +733,7 @@ func (s *Session) handleBlockGripGesture(grip ui.Element, idx int, id model.Bloc
 				}
 			}
 		}
-	})
+	}))
 
 	grip.OnClick(func() {
 		if s.dragSuppressClick {

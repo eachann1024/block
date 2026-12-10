@@ -973,7 +973,7 @@ func (m *Manager) renderPerformanceModal() {
 			}),
 			style.Width(style.Fill), style.Padding(theme.Space16, theme.Space20, theme.Space6, theme.Space20), style.Align(style.Center), style.Justify(style.SpaceBetween),
 		)
-		header.OnPointer(func(ev ui.PointerEvent) {
+		header.OnPointer(internalui.HoldPointer(func(ev ui.PointerEvent) {
 			switch ev.Kind {
 			case ui.PointerPress:
 				if ev.Button == 0 {
@@ -995,7 +995,7 @@ func (m *Manager) renderPerformanceModal() {
 					dragSig.Set(false)
 				}
 			}
-		})
+		}))
 		header.Children(func() {
 			ui.Text(title).Style(style.FontSize(theme.FontTitle), style.FixedLineHeight(theme.LineTitle), style.FontWeight(style.Weight(theme.WeightTitle)), style.TextColor(pal.Text))
 			ui.Row().Style(style.Gap(theme.Space6), style.Align(style.Center)).Children(func() {
