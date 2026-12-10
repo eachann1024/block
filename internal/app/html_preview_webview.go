@@ -224,28 +224,12 @@ func RegisterHTMLPreviewRuntime() error {
 }
 
 func normalizeHTMLPreviewRelPath(rawPath, entryName string) (string, error) {
-	if strings.ContainsAny(rawPath, "\\\x00\r\n") {
+	if strings.ContainsRune(rawPath, 0) {
 		return "", errors.New("invalid html preview asset path")
 	}
-	lower := strings.ToLower(rawPath)
-	if strings.Contains(lower, "..") || strings.Contains(lower, "%2e") {
-		return "", errors.New("html preview path traversal is forbidden")
-	}
-	trimmed := strings.TrimPrefix(rawPath, "/")
-	if trimmed == "" {
+	clean := strings.TrimPrefix(path.Clean("/"+rawPath), "/")
+	if clean == "" || clean == "." {
 		return entryName, nil
-	}
-	for _, seg := range strings.Split(trimmed, "/") {
-		if seg == ".." {
-			return "", errors.New("html preview path traversal is forbidden")
-		}
-	}
-	clean := path.Clean(trimmed)
-	if clean == "." || clean == "" {
-		return entryName, nil
-	}
-	if clean == ".." || strings.HasPrefix(clean, "../") || strings.HasPrefix(clean, "/") {
-		return "", errors.New("html preview path escapes base directory")
 	}
 	return clean, nil
 }
@@ -354,43 +338,20 @@ func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error)
 	if strings.TrimSpace(baseDir) == "" {
 		return nil, nil, errHTMLPreviewPathBlocked
 	}
-	root, err := os.OpenRoot(baseDir)
+	f, err := os.Open(filepath.Join(baseDir, filepath.FromSlash(relPath)))
 	if err != nil {
 		return nil, nil, err
 	}
-	defer root.Close()
-
-	parts := strings.Split(relPath, "/")
-	for i := 1; i < len(parts); i++ {
-		prefix := path.Join(parts[:i]...)
-		info, err := root.Lstat(prefix)
-		if err != nil {
-			return nil, nil, err
-		}
-		if info.Mode()&os.ModeSymlink != 0 || !info.IsDir() {
-			return nil, nil, fmt.Errorf("%w: parent directory must not be a symlink", errHTMLPreviewPathBlocked)
-		}
-	}
-
-	info, err := root.Lstat(relPath)
+	info, err := f.Stat()
 	if err != nil {
-		return nil, nil, err
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return nil, nil, fmt.Errorf("%w: target must be a regular non-symlink file", errHTMLPreviewPathBlocked)
-	}
-
-	f, err := root.Open(relPath)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	actual, err := f.Stat()
-	if err != nil || !os.SameFile(info, actual) {
 		_ = f.Close()
-		return nil, nil, fmt.Errorf("%w: file changed during open", errHTMLPreviewPathBlocked)
+		return nil, nil, err
 	}
-	return f, actual, nil
+	if info.IsDir() {
+		_ = f.Close()
+		return nil, nil, os.ErrNotExist
+	}
+	return f, info, nil
 }
 
 func setHTMLPreviewSecurityHeaders(h http.Header) {
@@ -603,12 +564,6 @@ func serveHTMLPreviewHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawLower := strings.ToLower(r.URL.RawPath)
-	if strings.Contains(rawLower, "..") || strings.Contains(rawLower, "%2e") || strings.ContainsAny(r.URL.RawPath, "\\\x00\r\n") {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
-
 	token, restPath, ok := parsePreviewTokenAndPath(r.URL.Path)
 	viaReferer := false
 	if !ok {
@@ -809,54 +764,6 @@ func htmlPreviewEntryURL(token, entryName string, kind previewShellKind, rev uin
 	return fmt.Sprintf("http://%s%s%s/%s?v=%d", htmlPreviewBaseHost, htmlPreviewPathPrefix, token, strings.Join(segs, "/"), rev)
 }
 
-// htmlPreviewServeRoot 决定 HTML 预览能读到的根目录：页面常用 ../vendor、../assets 引用上级资源，
-// 只开放文件所在目录会让样式脚本全部 404。优先用包含它的笔记本或 git 仓库根，
-// 都没有就最多往上放两层；永远不把整个家目录或系统根开放出去。
-func htmlPreviewServeRoot(filePath string, notebooks []string) string {
-	dir := filepath.Dir(filepath.Clean(filePath))
-	home, _ := os.UserHomeDir()
-	home = filepath.Clean(home)
-	usable := func(root string) bool {
-		root = filepath.Clean(strings.TrimSpace(root))
-		if root == "" || root == "." || root == string(os.PathSeparator) || root == filepath.Dir(root) || root == home {
-			return false
-		}
-		return dir == root || strings.HasPrefix(dir, root+string(os.PathSeparator))
-	}
-	best := ""
-	for _, nb := range notebooks {
-		nb = filepath.Clean(strings.TrimSpace(nb))
-		if usable(nb) && len(nb) > len(best) {
-			best = nb
-		}
-	}
-	for d := dir; ; {
-		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
-			if usable(d) && len(d) > len(best) {
-				best = d
-			}
-			break
-		}
-		parent := filepath.Dir(d)
-		if parent == d || d == home {
-			break
-		}
-		d = parent
-	}
-	if best != "" {
-		return best
-	}
-	root := dir
-	for i := 0; i < 2; i++ {
-		parent := filepath.Dir(root)
-		if parent == root || !usable(parent) {
-			break
-		}
-		root = parent
-	}
-	return root
-}
-
 type htmlPreviewEntry struct {
 	path        string
 	token       string
@@ -986,8 +893,7 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	}
 
 	pageOpts := mygo.PageOptions{
-		Untrusted:        true,
-		DevTools:         mygo.DevToolsDisabled,
+		DevTools:         mygo.DevToolsEnabled,
 		PinchZoom:        true,
 		PictureInPicture: true,
 		SwipeNavigation:  true,
@@ -1016,12 +922,9 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 	entryName := filepath.Base(cleanPath)
 	baseDir := filepath.Dir(cleanPath)
 	if kind == previewKindHTML {
-		var notebooks []string
-		if c.w != nil {
-			notebooks = c.w.Notebooks()
-		}
-		root := htmlPreviewServeRoot(cleanPath, notebooks)
-		if rel, relErr := filepath.Rel(root, cleanPath); relErr == nil && !strings.HasPrefix(rel, "..") {
+		// 不设范围：以磁盘根为根，页面引用硬盘上任何位置的资源都能加载。
+		root := filepath.VolumeName(cleanPath) + string(os.PathSeparator)
+		if rel, relErr := filepath.Rel(root, cleanPath); relErr == nil {
 			baseDir = root
 			entryName = filepath.ToSlash(rel)
 		}
@@ -1072,14 +975,33 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 		if e == nil {
 			return
 		}
-		if isAllowedHTMLPreviewNavigation(e.URL, token) || isExternalHTTPURL(e.URL) {
+		u, err := url.Parse(strings.TrimSpace(e.URL))
+		if err != nil {
+			return
+		}
+		switch strings.ToLower(u.Scheme) {
+		case "http", "https", "about", "data", "blob", "javascript", "":
+			return
+		case "file":
+			// file:// 链接转成本地预览地址，继续在预览区里打开。
+			if kind == previewKindHTML {
+				e.PreventDefault()
+				if rel, relErr := filepath.Rel(baseDir, filepath.FromSlash(u.Path)); relErr == nil {
+					target := htmlPreviewEntryURL(token, filepath.ToSlash(rel), kind, 0)
+					if u.Fragment != "" {
+						target += "#" + u.Fragment
+					}
+					go func() { _ = page.LoadURL(target) }()
+				}
+			}
 			return
 		}
 		e.PreventDefault()
-		if e.UserInitiated && isHTMLPreviewAppScheme(e.URL) {
+		if e.UserInitiated {
 			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(e.URL)
 		}
 	})
+	page.SetPermissionHandler(func(mygo.PermissionRequest) bool { return true })
 	var redraw func()
 	if c.w != nil {
 		redraw = c.w.RequestRedraw
