@@ -668,7 +668,11 @@ const (
 )
 
 func modelGroupHeaderHeight(first bool) float32 {
-	h := theme.LineMeta + theme.Space4
+	return modelGroupHeaderHeightWithTrailing(first, 0)
+}
+
+func modelGroupHeaderHeightWithTrailing(first bool, trailingH float32) float32 {
+	h := max(theme.LineMeta, trailingH) + theme.Space4
 	if first {
 		return h + theme.Space2
 	}
@@ -676,6 +680,10 @@ func modelGroupHeaderHeight(first bool) float32 {
 }
 
 func renderModelGroupHeader(cUI *ui.Context, pal theme.Palette, key, label string, first bool, padX float32) {
+	renderModelGroupHeaderWithTrailing(cUI, pal, key, label, first, padX, nil)
+}
+
+func renderModelGroupHeaderWithTrailing(cUI *ui.Context, pal theme.Palette, key, label string, first bool, padX float32, trailing func()) {
 	ui.Column(cUI.Key(key)).FillWidth().MinWidth(0).Children(func() {
 		if !first {
 			line := pal.Hairline
@@ -691,8 +699,13 @@ func renderModelGroupHeader(cUI *ui.Context, pal theme.Palette, key, label strin
 		}
 		ui.Row(cUI).FillWidth().MinWidth(0).Padding(top, padX, theme.Space4, padX).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
 			ui.Box(cUI).Width(5).Height(5).Radius(theme.RadiusPill).Background(pal.Accent).Shrink(0)
-			ui.Text(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
-				TextColor(pal.Accent).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			ui.Row(cUI).Grow(1).MinWidth(0).Gap(theme.Space6).AlignItems(ui.Center).Children(func() {
+				ui.Text(cUI, label).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).FontWeight(theme.WeightTitle).
+					TextColor(pal.Accent).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+			})
+			if trailing != nil {
+				trailing()
+			}
 		})
 	})
 }

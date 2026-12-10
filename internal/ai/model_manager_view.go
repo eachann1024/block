@@ -35,7 +35,6 @@ func (c *Controller) openModelManagerPopover(isAPI bool, provID string, kind mod
 	c.modelMgrProvID = provID
 	c.modelMgrBackend = kind
 	c.modelMgrSearch = ""
-	c.modelMgrFilterOn = false
 	c.modelMgrScroll.Y = 0
 	c.annotMenuOpen = false
 	c.mu.Unlock()
@@ -62,8 +61,7 @@ func (c *Controller) renderModelManagerTrigger(cUI *ui.Context, pal theme.Palett
 	anchorKey := modelMgrAnchorKey(isAPI, provID, kind)
 	glassShell := theme.GlassShellEnabled()
 
-	btnH := theme.IconButtonBox
-	btnRad := theme.RadiusSM
+	btnRad := theme.RadiusXS
 	if glassShell {
 		btnRad = theme.RadiusPill
 	}
@@ -72,7 +70,8 @@ func (c *Controller) renderModelManagerTrigger(cUI *ui.Context, pal theme.Palett
 	if totalCnt > 0 {
 		ariaLbl = fmt.Sprintf("%s %d", btnLabel, enabledCnt)
 	}
-	btn := ui.ButtonBase(cUI.Key(btnID)).Height(btnH).PaddingX(theme.Space8).Gap(theme.Space4).
+	// Sized like the version badge beside it.
+	btn := ui.ButtonBase(cUI.Key(btnID)).Height(theme.KeycapHeight).PaddingX(theme.Space6).Gap(theme.Space4).
 		Shrink(0).AlignItems(ui.Center).Radius(btnRad).Cursor(ui.CursorPointer).Label(ariaLbl)
 	hovered := btn.Hovered()
 	pressed := btn.Pressed()
@@ -111,16 +110,57 @@ func (c *Controller) renderModelManagerTrigger(cUI *ui.Context, pal theme.Palett
 		} else if hovered || pressed {
 			lblCol = pal.Text
 		}
-		ui.Text(cUI, btnLabel).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+		ui.Text(cUI, btnLabel).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 			FontWeight(lblWeight).TextColor(lblCol).SingleLine()
 		if totalCnt > 0 {
-			ui.Text(cUI, strconv.Itoa(enabledCnt)).FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+			ui.Text(cUI, strconv.Itoa(enabledCnt)).FontSize(theme.FontMeta).FixedLineHeight(theme.LineMeta).
 				FontWeight(theme.WeightControl).TextColor(pal.Accent).SingleLine()
 		}
 	})
 	if btn.Clicked() {
 		c.openModelManagerPopover(isAPI, provID, kind)
 	}
+}
+
+type managedModelGroup struct {
+	key   string
+	label string
+	items []managedModelItem
+}
+
+// groupManagedModels splits a provider's models into enabled (pinned ones stay
+// on top, as buildManagedItems orders them) and disabled sections.
+func groupManagedModels(items []managedModelItem) []managedModelGroup {
+	var on, off []managedModelItem
+	for _, it := range items {
+		if it.Enabled {
+			on = append(on, it)
+		} else {
+			off = append(off, it)
+		}
+	}
+	out := make([]managedModelGroup, 0, 2)
+	if len(on) > 0 {
+		out = append(out, managedModelGroup{key: "on", label: theme.Tr("已启用", "Enabled"), items: on})
+	}
+	if len(off) > 0 {
+		out = append(out, managedModelGroup{key: "off", label: theme.Tr("未启用", "Disabled"), items: off})
+	}
+	return out
+}
+
+func estimateManagedModelListHeight(groups []managedModelGroup, rowH, gap, padTop, padBot float32) float32 {
+	h := padTop + padBot
+	count := 0
+	for gi, grp := range groups {
+		h += modelGroupHeaderHeightWithTrailing(gi == 0, theme.HeightMicro)
+		h += float32(len(grp.items)) * rowH
+		count += 1 + len(grp.items)
+	}
+	if count > 1 {
+		h += float32(count-1) * gap
+	}
+	return h
 }
 
 func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palette) {
@@ -133,7 +173,6 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	provID := c.modelMgrProvID
 	kind := c.modelMgrBackend
 	query := strings.TrimSpace(c.modelMgrSearch)
-	filterOn := c.modelMgrFilterOn
 	anchorKey := modelMgrAnchorKey(isAPI, provID, kind)
 	trigger := c.modelMgrAnchors[anchorKey]
 
@@ -177,12 +216,6 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 		trigger = ui.Rect{X: max(winW-220, 16), Y: 120, W: 72, H: theme.IconButtonBox}
 	}
 
-	popW := min(float32(328), max(winW-theme.Space16, 260))
-	targetH := float32(336)
-	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(theme.Space8)
-	maxH := bui.MaxHeightForSpec(spec, winW, winH, targetH)
-	popH := min(targetH, maxH)
-
 	ais := pal.AISurface()
 	glassShell := theme.GlassShellEnabled()
 	g := pal.Glass(false)
@@ -195,7 +228,10 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 
 	headerH := float32(40)
 	searchH := float32(40)
-	listH := max(popH-headerH-searchH-sepW*2, 72)
+	listPadTop := theme.Space6
+	listPadBot := theme.Space8
+	listGap := theme.Space2
+	chromeH := headerH + searchH + sepW*2
 
 	type scoredManagedItem struct {
 		item  managedModelItem
@@ -203,19 +239,10 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 	}
 	var filtered []managedModelItem
 	if query == "" {
-		filtered = make([]managedModelItem, 0, len(items))
-		for _, it := range items {
-			if filterOn && !it.Enabled {
-				continue
-			}
-			filtered = append(filtered, it)
-		}
+		filtered = items
 	} else {
 		var scored []scoredManagedItem
 		for _, it := range items {
-			if filterOn && !it.Enabled {
-				continue
-			}
 			if sc, ok := fuzzy.Score(query, []string{it.Label, it.RawValue}, nil, true); ok {
 				scored = append(scored, scoredManagedItem{item: it, score: sc})
 			}
@@ -229,18 +256,21 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 		}
 	}
 
-	pinnedCount := 0
-	if query == "" {
-		for _, it := range filtered {
-			if it.Pinned {
-				pinnedCount++
-			} else {
-				break
-			}
-		}
-	}
-	hasPinnedDivider := pinnedCount > 0 && pinnedCount < len(filtered)
+	groups := groupManagedModels(filtered)
 	isLoading := status == "loading"
+
+	// Sized by the unfiltered list, so typing a search does not resize it.
+	estListH := float32(128)
+	if len(items) == 0 && isLoading {
+		estListH = listPadTop + listPadBot + 6*theme.HeightControl + 5*listGap
+	} else if len(items) > 0 {
+		estListH = max(estimateManagedModelListHeight(groupManagedModels(items), theme.HeightControl, listGap, listPadTop, listPadBot), 120)
+	}
+	popW := min(float32(328), max(winW-theme.Space16, 260))
+	targetH := min(max(chromeH+estListH, 200), 420)
+	spec := bui.PlaceBelow(trigger).WithAlignX(bui.AlignX{Kind: bui.AlignRight}).WithGap(theme.Space6).WithMargin(theme.Space8)
+	popH := min(targetH, bui.MaxHeightForSpec(spec, winW, winH, targetH))
+	listH := max(popH-chromeH, 72)
 
 	bui.FloatingMenuPanel(cUI, bui.FloatingMenuPanelOptions{
 		ID:            "ai-model-manager-popover",
@@ -313,7 +343,7 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 				})
 			})
 
-			// 2. Search bar + All/On compact segmented toggle.
+			// 2. Search bar.
 			ui.Row(cUI).FillWidth().MinWidth(0).Height(searchH).Padding(0, theme.Space10, 0, theme.Space12).
 				Gap(theme.Space8).AlignItems(ui.Center).
 				BorderWidth(0, 0, sepW, 0).BorderColor(sepCol).Children(func() {
@@ -340,34 +370,16 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 					}
 					return false
 				}))
-
-				filterIdx := 0
-				if filterOn {
-					filterIdx = 1
-				}
-				if bui.SegmentedControlWithOptions(cUI, "ai-model-mgr-filter", &filterIdx, []bui.SegmentOption{
-					{ID: "ai-model-mgr-filter-all", Label: theme.Tr("全部", "All")},
-					{ID: "ai-model-mgr-filter-on", Label: theme.Tr("已开", "On")},
-				}, bui.SegmentedControlOptions{
-					Quiet:         true,
-					TrackHeight:   theme.HeightChrome,
-					SegmentHeight: theme.HeightMicro,
-				}) {
-					c.mu.Lock()
-					c.modelMgrFilterOn = filterIdx == 1
-					c.modelMgrScroll.Y = 0
-					c.mu.Unlock()
-				}
 			})
 
-			// 3. Scrollable model list (hover-reveal star + clean model name + Pluck switch).
+			// 3. Model list in enabled/disabled sections; clicking a row toggles it.
 			list := bui.Scroll(cUI.Key("ai-model-mgr-list"), &c.modelMgrScroll).
-				Grow(1).MinHeight(0).FillWidth().Padding(theme.Space6, theme.Space6, theme.Space8, theme.Space6).Gap(theme.Space2)
+				Grow(1).MinHeight(0).FillWidth().Padding(listPadTop, theme.Space6, listPadBot, theme.Space6).Gap(listGap)
 			bui.ScrollEdgeFade(list, &c.modelMgrScroll, listH)
 			list.Children(func() {
-				emptyH := max(listH-theme.Space6-theme.Space8-2, 48)
+				emptyH := max(listH-listPadTop-listPadBot-2, 48)
 				if len(items) == 0 && isLoading {
-					renderDeckModelSkeleton(cUI, pal, theme.HeightControl, theme.Space8, theme.Space2, 6)
+					renderDeckModelSkeleton(cUI, pal, theme.HeightControl, theme.Space8, listGap, 6)
 					return
 				}
 				if len(filtered) == 0 {
@@ -379,8 +391,6 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 						msg = theme.Tr("无法获取模型", "Models unavailable")
 					case query != "" && len(items) > 0:
 						msg = theme.Tr("无匹配模型", "No matching models")
-					case filterOn && len(items) > 0:
-						msg = theme.Tr("暂无已开启模型", "No enabled models")
 					}
 					ui.Column(cUI).FillWidth().Height(emptyH).Center().Padding(theme.Space12).Children(func() {
 						ui.Text(cUI, msg).FontSize(theme.FontBody).TextColor(pal.TextSecondary)
@@ -388,93 +398,136 @@ func (c *Controller) renderModelManagerPopover(cUI *ui.Context, pal theme.Palett
 					return
 				}
 
-				rowRad := theme.RadiusSM
-				if glassShell {
-					rowRad = theme.RadiusListG
-				}
-				for idx, it := range filtered {
-					item := it
-					if hasPinnedDivider && idx == pinnedCount {
-						ui.Box(cUI).FillWidth().Height(1).Shrink(0).Margin(theme.Space4, theme.Space6).Background(pal.Hairline)
+				noShrink := float32(0)
+				seenIDs := make(map[string]int, len(filtered))
+				for gi, grp := range groups {
+					allEnabled := grp.key == "on"
+					actionLabel := theme.Tr("全选", "Select all")
+					if allEnabled {
+						actionLabel = theme.Tr("取消全选", "Deselect all")
 					}
-
-					rowKey := fmt.Sprintf("ai-model-mgr-row-%d-%s", idx, item.CanonicalID)
-					row := ui.Row(cUI.Key(rowKey)).FillWidth().MinWidth(0).Height(theme.HeightControl).
-						PaddingX(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).Radius(rowRad)
-					rowHov := row.Hovered()
-					if rowHov {
-						row.Background(ais.HoverBG)
-					}
-					row.Children(func() {
-						starID := fmt.Sprintf("ai-model-mgr-star-%d", idx)
-						starTip := theme.Tr("置顶常用", "Pin model")
-						if item.Pinned {
-							starTip = theme.Tr("取消置顶", "Unpin model")
-						}
-						starBtn := ui.ButtonBase(cUI.Key(starID)).Size(theme.HeightMicro, theme.HeightMicro).
-							Shrink(0).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(starTip)
-						starHov := starBtn.Hovered()
-						starVis := item.Pinned || rowHov || starHov || starBtn.FocusVisible()
-						if !starVis {
-							starBtn.Opacity(0)
-						}
-						if starVis {
-							bui.Tooltip(cUI, starBtn, starTip)
-						}
-						bui.Probe(starBtn, starID)
-						starBtn.Children(func() {
-							ic := pal.DuoIconColors(pal.TextSecondary)
-							if item.Pinned {
-								ic = pal.LitDuoIconColors(pal.Accent)
-							} else if starHov {
-								ic = pal.DuoIconColors(pal.Accent)
-							}
-							icons.DrawAnimated(cUI, icons.Star, theme.IconInline, ic, item.Pinned || starHov || starBtn.Pressed())
+					renderModelGroupHeaderWithTrailing(cUI, pal, "ai-model-mgr-grp-"+grp.key, grp.label, gi == 0, theme.Space6, func() {
+						btn := bui.ActionButtonWithOptions(cUI, bui.ActionButtonOptions{
+							ID:            "ai-model-mgr-grp-toggle-" + grp.key,
+							Label:         actionLabel,
+							Style:         bui.ButtonGhost,
+							Height:        theme.HeightMicro,
+							PaddingX:      theme.Space6,
+							Radius:        theme.RadiusSM,
+							Shrink:        &noShrink,
+							CompactText:   true,
+							RegularWeight: true,
 						})
-						if starBtn.Clicked() {
-							nextPin := !item.Pinned
-							if isAPI {
-								_ = c.SetProviderModelPinned(provID, item.CanonicalID, nextPin)
-							} else {
-								_ = c.SetBackendModelPinned(kind, item.CanonicalID, nextPin)
+						bui.Probe(btn, "ai-model-mgr-grp-toggle-"+grp.key)
+						if btn.Clicked() {
+							ids := make([]string, 0, len(grp.items))
+							for _, it := range grp.items {
+								ids = append(ids, it.CanonicalID)
 							}
-						}
-
-						nameCol := pal.Text
-						if !item.Enabled {
-							nameCol = pal.TextSecondary
-						}
-						nameWrap := ui.Row(cUI).Grow(1).MinWidth(0).AlignItems(ui.Center)
-						if !item.Enabled {
-							nameWrap.Opacity(theme.DisabledOpacity)
-						}
-						if item.RawValue != "" && item.RawValue != item.Label {
-							bui.Tooltip(cUI, nameWrap, item.RawValue)
-						} else if needsModelLabelTooltip(item.Label) {
-							bui.Tooltip(cUI, nameWrap, item.Label)
-						}
-						nameWrap.Children(func() {
-							if query != "" {
-								marks := fuzzy.HighlightRanges(item.Label, query)
-								bui.HighlightedTextMiddle(cUI, item.Label, marks, theme.FontBody, theme.WeightRegular, nameCol, pal.SearchHighlight).
-									Grow(1).MinWidth(0)
-							} else {
-								ui.Text(cUI, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
-									FontWeight(theme.WeightRegular).TextColor(nameCol).
-									Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
-							}
-						})
-
-						on := item.Enabled
-						toggleID := fmt.Sprintf("ai-model-mgr-toggle-%d", idx)
-						if bui.TogglePill(cUI, toggleID, item.Label, &on, false) {
 							if isAPI {
-								_ = c.SetProviderModelEnabled(provID, item.CanonicalID, on)
+								_ = c.SetProviderModelsEnabled(provID, ids, !allEnabled)
 							} else {
-								_ = c.SetBackendModelEnabled(kind, item.CanonicalID, on)
+								_ = c.SetBackendModelsEnabled(kind, ids, !allEnabled)
 							}
 						}
 					})
+
+					for _, it := range grp.items {
+						item := it
+						// A provider may list one ID twice; element keys must stay unique.
+						seenIDs[item.CanonicalID]++
+						uid := item.CanonicalID
+						if n := seenIDs[uid]; n > 1 {
+							uid = fmt.Sprintf("%s#%d", uid, n)
+						}
+						toggleItem := func(next bool) {
+							if isAPI {
+								_ = c.SetProviderModelEnabled(provID, item.CanonicalID, next)
+							} else {
+								_ = c.SetBackendModelEnabled(kind, item.CanonicalID, next)
+							}
+						}
+						// Keyed by model, not position: toggling moves a row between sections.
+						row := ui.Row(cUI.Key("ai-model-mgr-row-" + uid)).FillWidth().MinWidth(0).Height(theme.HeightControl).
+							PaddingX(theme.Space6).Gap(theme.Space6).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+						if !glassShell {
+							row.Radius(theme.RadiusSM)
+						}
+						rowHov := row.Hovered()
+						bui.ListRowSurface(row, false, rowHov)
+						if row.Pressed() {
+							row.Background(ais.SelectedBG)
+						}
+						bui.Probe(row, "ai-model-mgr-row-"+uid)
+						if row.Clicked() {
+							toggleItem(!item.Enabled)
+						}
+						row.Children(func() {
+							starID := "ai-model-mgr-star-" + uid
+							starTip := theme.Tr("置顶常用", "Pin model")
+							if item.Pinned {
+								starTip = theme.Tr("取消置顶", "Unpin model")
+							}
+							starBtn := ui.ButtonBase(cUI.Key(starID)).Size(theme.HeightMicro, theme.HeightMicro).
+								Shrink(0).Center().Radius(theme.RadiusPill).Cursor(ui.CursorPointer).Label(starTip)
+							starHov := starBtn.Hovered()
+							starVis := item.Pinned || rowHov || starHov || starBtn.FocusVisible()
+							if !starVis {
+								starBtn.Opacity(0)
+							}
+							if starVis {
+								bui.Tooltip(cUI, starBtn, starTip)
+							}
+							bui.Probe(starBtn, starID)
+							starBtn.Children(func() {
+								ic := pal.DuoIconColors(pal.TextSecondary)
+								if item.Pinned {
+									ic = pal.LitDuoIconColors(pal.Accent)
+								} else if starHov {
+									ic = pal.DuoIconColors(pal.Accent)
+								}
+								icons.DrawAnimated(cUI, icons.Star, theme.IconInline, ic, item.Pinned || starHov || starBtn.Pressed())
+							})
+							if starBtn.Clicked() {
+								nextPin := !item.Pinned
+								if isAPI {
+									_ = c.SetProviderModelPinned(provID, item.CanonicalID, nextPin)
+								} else {
+									_ = c.SetBackendModelPinned(kind, item.CanonicalID, nextPin)
+								}
+							}
+
+							nameCol := pal.Text
+							if !item.Enabled {
+								nameCol = pal.TextSecondary
+							}
+							nameWrap := ui.Row(cUI).Grow(1).MinWidth(0).AlignItems(ui.Center)
+							if !item.Enabled {
+								nameWrap.Opacity(theme.DisabledOpacity)
+							}
+							if item.RawValue != "" && item.RawValue != item.Label {
+								bui.Tooltip(cUI, nameWrap, item.RawValue)
+							} else if needsModelLabelTooltip(item.Label) {
+								bui.Tooltip(cUI, nameWrap, item.Label)
+							}
+							nameWrap.Children(func() {
+								if query != "" {
+									marks := fuzzy.HighlightRanges(item.Label, query)
+									bui.HighlightedTextMiddle(cUI, item.Label, marks, theme.FontBody, theme.WeightRegular, nameCol, pal.SearchHighlight).
+										Grow(1).MinWidth(0)
+								} else {
+									ui.Text(cUI, item.Label).FontSize(theme.FontBody).FixedLineHeight(theme.LineBody).
+										FontWeight(theme.WeightRegular).TextColor(nameCol).
+										Grow(1).MinWidth(0).SingleLine().Ellipsis("…").TruncateMiddle()
+								}
+							})
+
+							on := item.Enabled
+							if bui.TogglePill(cUI, "ai-model-mgr-toggle-"+uid, item.Label, &on, false) {
+								toggleItem(on)
+							}
+						})
+					}
 				}
 			})
 		})

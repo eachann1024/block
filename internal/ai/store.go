@@ -299,15 +299,14 @@ type Controller struct {
 	annotMenuScroll     ui.ScrollState
 	annotSearchHandle   ui.Handle
 
-	modelMgrOpen       bool
-	modelMgrIsAPI      bool
-	modelMgrProvID     string
-	modelMgrBackend    model.BackendKind
-	modelMgrSearch     string
-	modelMgrFilterOn   bool
-	modelMgrAnchors    map[string]ui.Rect
-	modelMgrScroll     ui.ScrollState
-	modelMgrSearchHdl  ui.Handle
+	modelMgrOpen      bool
+	modelMgrIsAPI     bool
+	modelMgrProvID    string
+	modelMgrBackend   model.BackendKind
+	modelMgrSearch    string
+	modelMgrAnchors   map[string]ui.Rect
+	modelMgrScroll    ui.ScrollState
+	modelMgrSearchHdl ui.Handle
 }
 
 // NewController initializes an AI Controller backed by dataDir, host, and codec.
