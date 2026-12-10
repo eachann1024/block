@@ -786,6 +786,19 @@ func main() {
 		}
 		ws.QuickNote().AttachDesktop()
 		ws.SearchWindow().AttachDesktop()
+		if !hiddenFlag {
+			// Quick Note stays on screen while the app is hidden, and then macOS
+			// leaves the main window behind other apps when the app comes back.
+			modals.OnAppUnhide(func() {
+				w := ws.Window()
+				if w == nil || w.IsDestroyed() || !w.IsVisible() || w.IsMinimized() {
+					return
+				}
+				w.Show()
+				w.Focus()
+				modals.EnsureWindowSurfaceFocus(w)
+			})
+		}
 		syncMenuAndHotkeys(ws.State())
 		syncTray(ws.State())
 		if (!isIsolatedRun || os.Getenv("BLOCK_MOCK_UPDATE") == "1") && ws.Updater() != nil {
