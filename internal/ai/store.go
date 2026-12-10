@@ -2383,9 +2383,10 @@ func (c *Controller) SendPrompt(text string) {
 		conv := c.findConvLocked(convID)
 		turnPluginMode := conv != nil && conv.Mode == model.ConvModePlugin
 		turnNativeTools := nativeTools || turnPluginMode
+		_, effThinking := c.modelThinkingStateLocked(backend, c.effectiveBackendModelLocked(backend), c.backendThinkingLocked(backend))
 		turn = &assistantTurn{
 			ctx: ctx, cancel: cancel, notebookScope: scope, convID: convID, serial: c.streamSerial,
-			cfg: builtinExecCfg, thinking: c.backendThinkingLocked(backend),
+			cfg: builtinExecCfg, thinking: effThinking,
 			nativeTools: turnNativeTools, pluginMode: turnPluginMode, attachmentImages: images, deepUI: c.deepAI, webSearch: c.webSearch,
 			userIndex: st.sentDraft.MessageIndex, historyEnd: len(conv.Messages), questionIndex: -1,
 		}

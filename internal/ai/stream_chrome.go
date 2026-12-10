@@ -717,6 +717,55 @@ func (c *Controller) SeedModelDeckPreview() {
 	c.deckOpen = true
 }
 
+// SeedAgyModelDeckPreview opens the composer model picker on the Agy backend
+// with folded base models and dynamic per-model thinking levels for offscreen
+// visual verification.
+func (c *Controller) SeedAgyModelDeckPreview(modelID, thinking string) {
+	c.SeedScenePreview(false)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	on := true
+	if c.backendsCfg.Adapters == nil {
+		c.backendsCfg.Adapters = make(map[string]model.AIBackendAdapterOptions)
+	}
+	c.backendsCfg.Selected = model.BackendAgy
+	c.backendsCfg.Adapters[string(model.BackendClaude)] = model.AIBackendAdapterOptions{Added: true, Enabled: &on}
+	c.backendsCfg.Adapters[string(model.BackendCodex)] = model.AIBackendAdapterOptions{Added: true, Enabled: &on}
+	c.backendsCfg.Adapters[string(model.BackendAgy)] = model.AIBackendAdapterOptions{
+		Added:         true,
+		Enabled:       &on,
+		Model:         modelID,
+		ThinkingLevel: thinking,
+	}
+	c.backendStatuses[model.BackendClaude] = BackendStatus{State: BackendStateReady, Version: "2.1"}
+	c.backendStatuses[model.BackendCodex] = BackendStatus{State: BackendStateReady, Version: "0.42"}
+	c.backendStatuses[model.BackendAgy] = BackendStatus{State: BackendStateReady, Version: "1.0"}
+	c.selectBackendLocked(model.BackendAgy)
+	fourLevels := []ThinkingOption{
+		{Value: "low", Label: "Low"},
+		{Value: "medium", Label: "Medium"},
+		{Value: "high", Label: "High"},
+		{Value: "xhigh", Label: "XHigh"},
+	}
+	threeLevels := []ThinkingOption{
+		{Value: "low", Label: "Low"},
+		{Value: "medium", Label: "Medium"},
+		{Value: "high", Label: "High"},
+	}
+	c.backendModels[model.BackendAgy] = []ModelOption{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ThinkingManaged: true, ThinkingLevels: fourLevels},
+		{Value: "gemini-4-carbon", Label: "Gemini 4 Carbon", ThinkingManaged: true, ThinkingLevels: threeLevels},
+		{Value: "gemini-4-hydrogen", Label: "Gemini 4 Hydrogen", ThinkingManaged: true, ThinkingLevels: fourLevels},
+		{Value: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)", ThinkingManaged: true},
+		{Value: "gemini-pro-orchestrator", Label: "Orchestrator (Carbon)", ThinkingManaged: true},
+		{Value: "gemini-pro-orchestrator-argon", Label: "Orchestrator (Argon)", ThinkingManaged: true},
+		{Value: "claude-opus-5-5", Label: "Claude Opus 5.5", ThinkingManaged: true, ThinkingLevels: threeLevels},
+		{Value: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", ThinkingManaged: true, ThinkingLevels: threeLevels},
+	}
+	c.modelStatus[model.BackendAgy] = "ready"
+	c.deckOpen = true
+}
+
 // SeedPluginPreview opens the AI panel in Plugin Workshop mode for offscreen
 // visual verification (empty state when withResult is false, or completed
 // plugin card state when withResult is true).

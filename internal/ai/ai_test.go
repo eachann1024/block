@@ -1441,7 +1441,7 @@ exit 1
 	if err != nil {
 		t.Fatalf("listModelsForBackend(Agy): %v", err)
 	}
-	if len(agyModels) != 2 || agyModels[1].Value != "gemini-4-hydrogen-medium" || agyModels[1].Label != "Gemini 4 Hydrogen (Medium)" {
+	if len(agyModels) != 2 || agyModels[1].Value != "gemini-4-hydrogen" || agyModels[1].Label != "Gemini 4 Hydrogen" || len(agyModels[1].ThinkingLevels) != 1 || agyModels[1].ThinkingLevels[0].Value != "medium" {
 		t.Fatalf("unexpected Agy models: %+v", agyModels)
 	}
 	piModels, err := listModelsForBackend(context.Background(), model.BackendPi, model.AIProviderConfig{})

@@ -658,6 +658,24 @@ func renderSingleSceneShot(baseTempDir string, idx int, scene, th string, sz Sho
 			tt.Frame()
 			tt.Advance(60 * time.Millisecond)
 		}
+	case "ai-models-agy":
+		ws.AI().SeedAgyModelDeckPreview("gemini-4-neon", "xhigh")
+		for i := 0; i < 8; i++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
+	case "ai-models-agy-claude":
+		ws.AI().SeedAgyModelDeckPreview("claude-opus-5-5", "xhigh")
+		for i := 0; i < 8; i++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
+	case "ai-models-agy-orch":
+		ws.AI().SeedAgyModelDeckPreview("gemini-pro-orchestrator-neon", "high")
+		for i := 0; i < 8; i++ {
+			tt.Frame()
+			tt.Advance(60 * time.Millisecond)
+		}
 	case "ai":
 		ws.AI().SeedScenePreview(false)
 		tt.Frame()

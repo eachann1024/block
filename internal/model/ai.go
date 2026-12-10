@@ -111,7 +111,7 @@ type AIBackendAdapterOptions struct {
 	BinaryPath    string `json:"binaryPath,omitempty"`
 	Enabled       *bool  `json:"enabled,omitempty"`
 	Model         string `json:"model,omitempty"`
-	ThinkingLevel string `json:"thinkingLevel,omitempty"` // "low", "medium", "high"
+	ThinkingLevel string `json:"thinkingLevel,omitempty"` // "low", "medium", "high", "xhigh", ...
 	Locked        bool   `json:"locked,omitempty"`
 }
 

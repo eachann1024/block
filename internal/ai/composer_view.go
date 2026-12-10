@@ -1153,6 +1153,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	mdlLbl := c.modelLabelLocked(kind, mdl)
 	tipGroup, tipModel := c.modelLabelPartsLocked(kind, mdl)
 	thinking := c.backendThinkingLocked(kind)
+	_, effThinking := c.modelThinkingStateLocked(kind, mdl, thinking)
 	open := c.deckOpen
 	fullscreen := c.fullscreen
 	panelW := c.renderWidth
@@ -1165,7 +1166,7 @@ func (c *Controller) renderDeckTrigger(cUI *ui.Context, pal theme.Palette) ui.El
 	if mdlLbl != "" {
 		label = mdlLbl
 	}
-	thinkLbl := thinkingDisplayLabel(thinking)
+	thinkLbl := thinkingDisplayLabel(effThinking)
 	if tipModel == "" {
 		tipModel = label
 	}
