@@ -96,12 +96,19 @@ func currentGoroutineID() uint64 {
 	return id
 }
 
-// invalidateHold > 0 parks window rebuilds while a pointer drag owns a node:
-// MyGo 1.0 rebuilds the whole tree on Invalidate, which would drop the pressed
-// element and its pointer capture mid-drag. Parked requests flush on release.
+// invalidateHold > 0 (explicit holds) or pointerHold (HoldPointer) parks
+// window rebuilds while a pointer drag owns a node: MyGo 1.0 rebuilds the
+// whole tree on Invalidate, which would drop the pressed element and its
+// pointer capture mid-drag. Parked requests flush on release.
+//
+// A hold only lasts while the primary button is really down: if a release
+// never reaches the handler that began it (its node was rebuilt in between),
+// the OS button state ends it, so the window can never stay frozen.
 var (
 	invalidateHold     atomic.Int32
+	pointerHold        atomic.Bool
 	invalidateDeferred atomic.Bool
+	holdWatchRunning   atomic.Bool
 )
 
 // BeginInvalidateHold parks window invalidation until EndInvalidateHold.
@@ -113,6 +120,18 @@ func EndInvalidateHold() {
 		return
 	}
 	invalidateHold.Store(0)
+	flushHeldInvalidate()
+}
+
+func clearInvalidateHolds() {
+	invalidateHold.Store(0)
+	pointerHold.Store(false)
+}
+
+func flushHeldInvalidate() {
+	if invalidateHold.Load() > 0 || pointerHold.Load() {
+		return
+	}
 	if invalidateDeferred.Swap(false) {
 		InvalidateAll()
 	}
@@ -120,18 +139,18 @@ func EndInvalidateHold() {
 
 // HoldPointer wraps a captured-drag pointer handler so window rebuilds wait
 // from the primary press to its release: a rebuild mid-drag would drop the
-// pressed element and end the drag early.
+// pressed element and end the drag early. Any wrapped handler's release ends
+// the hold, whichever handler (or closure of a rebuilt node) began it.
 func HoldPointer(fn func(ui.PointerEvent)) func(ui.PointerEvent) {
-	held := false
 	return func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress && ev.Button == 0 && !held {
-			held = true
-			BeginInvalidateHold()
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			pointerHold.Store(true)
 		}
 		defer func() {
-			if held && (ev.Kind == ui.PointerCancel || (ev.Kind == ui.PointerRelease && ev.Button == 0)) {
-				held = false
-				EndInvalidateHold()
+			if ev.Kind == ui.PointerCancel || (ev.Kind == ui.PointerRelease && ev.Button == 0) {
+				if pointerHold.Swap(false) {
+					flushHeldInvalidate()
+				}
 			}
 		}()
 		fn(ev)
@@ -139,11 +158,39 @@ func HoldPointer(fn func(ui.PointerEvent)) func(ui.PointerEvent) {
 }
 
 func parkInvalidate() bool {
-	if invalidateHold.Load() > 0 {
-		invalidateDeferred.Store(true)
-		return true
+	if invalidateHold.Load() <= 0 && !pointerHold.Load() {
+		return false
 	}
-	return false
+	if !primaryButtonDown() {
+		// The release went somewhere no hold heard it: drop the stale hold.
+		clearInvalidateHolds()
+		invalidateDeferred.Store(false)
+		return false
+	}
+	invalidateDeferred.Store(true)
+	watchHeldInvalidate()
+	return true
+}
+
+// watchHeldInvalidate polls the button while rebuilds are parked and flushes
+// them once it is up, in case no wrapped handler sees the release.
+func watchHeldInvalidate() {
+	if !holdWatchRunning.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer holdWatchRunning.Store(false)
+		for invalidateDeferred.Load() && (invalidateHold.Load() > 0 || pointerHold.Load()) {
+			time.Sleep(120 * time.Millisecond)
+			if !primaryButtonDown() {
+				clearInvalidateHolds()
+				if invalidateDeferred.Swap(false) {
+					InvalidateAll()
+				}
+				return
+			}
+		}
+	}()
 }
 
 var (
@@ -288,7 +335,7 @@ func RenderRoot(c *ui.Context, render func(*ui.Context)) {
 		winRevMu.Unlock()
 		// A rebuild that still happens (window size, theme) drops every pressed
 		// node, so no hold can see its release: clear them.
-		invalidateHold.Store(0)
+		clearInvalidateHolds()
 		invalidateDeferred.Store(false)
 		if entry != nil {
 			entry.inRender.Store(true)
