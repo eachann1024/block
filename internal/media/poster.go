@@ -119,7 +119,7 @@ func isLocalVideoHeader(cleanPath string) bool {
 	}
 	defer f.Close()
 
-	var head [64]byte
+	var head [512]byte
 	n, err := io.ReadFull(f, head[:])
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		return false

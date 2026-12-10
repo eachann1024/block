@@ -63,9 +63,18 @@ var videoExts = map[string]bool{
 	"mp4":  true,
 	"m4v":  true,
 	"mov":  true,
+	"qt":   true,
 	"webm": true,
 	"mkv":  true,
 	"ogv":  true,
+	"avi":  true,
+	"mpg":  true,
+	"mpeg": true,
+	"m2v":  true,
+	"3gp":  true,
+	"3g2":  true,
+	"m2ts": true,
+	"dv":   true,
 }
 
 var audioExts = map[string]bool{

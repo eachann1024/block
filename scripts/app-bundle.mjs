@@ -127,6 +127,33 @@ function buildPlistKeys(version, { markdownExtensions, documentExtensions, edito
             "public.mime-type": ["text/markdown", "text/x-markdown"],
           },
         },
+        {
+          UTTypeIdentifier: "org.matroska.mkv",
+          UTTypeDescription: "Matroska Video",
+          UTTypeConformsTo: ["public.movie"],
+          UTTypeTagSpecification: {
+            "public.filename-extension": ["mkv"],
+            "public.mime-type": ["video/x-matroska"],
+          },
+        },
+        {
+          UTTypeIdentifier: "org.webmproject.webm",
+          UTTypeDescription: "WebM Video",
+          UTTypeConformsTo: ["public.movie"],
+          UTTypeTagSpecification: {
+            "public.filename-extension": ["webm"],
+            "public.mime-type": ["video/webm"],
+          },
+        },
+        {
+          UTTypeIdentifier: "org.xiph.ogv",
+          UTTypeDescription: "Ogg Video",
+          UTTypeConformsTo: ["public.movie"],
+          UTTypeTagSpecification: {
+            "public.filename-extension": ["ogv"],
+            "public.mime-type": ["video/ogg"],
+          },
+        },
       ],
     ],
   ];

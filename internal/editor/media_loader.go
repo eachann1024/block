@@ -203,7 +203,7 @@ func readAndValidateLocalVideo(dir, src string) videoLoadResult {
 	if err != nil {
 		return videoLoadResult{err: err}
 	}
-	head, readErr := io.ReadAll(io.LimitReader(f, 64))
+	head, readErr := io.ReadAll(io.LimitReader(f, 512))
 	_ = f.Close()
 	if readErr != nil {
 		return videoLoadResult{err: readErr}

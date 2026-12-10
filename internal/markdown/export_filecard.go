@@ -544,7 +544,7 @@ func classifyFileCard(src string) (kind string, ext string) {
 		ext = "FILE"
 	}
 	switch rawExt {
-	case "mp4", "mov", "webm", "mkv", "avi", "m4v", "flv", "wmv":
+	case "mp4", "mov", "qt", "webm", "mkv", "ogv", "avi", "m4v", "mpg", "mpeg", "m2v", "3gp", "3g2", "m2ts", "dv", "flv", "wmv":
 		return fileKindVideo, ext
 	case "mp3", "wav", "m4a", "flac", "ogg", "aac", "wma", "opus":
 		return fileKindAudio, ext

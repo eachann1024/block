@@ -359,8 +359,24 @@ func stageContentType(relPath string) string {
 		return "video/mp4"
 	case ".webm":
 		return "video/webm"
-	case ".mov":
+	case ".mov", ".qt":
 		return "video/quicktime"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".ogv":
+		return "video/ogg"
+	case ".avi":
+		return "video/x-msvideo"
+	case ".mpg", ".mpeg", ".m2v":
+		return "video/mpeg"
+	case ".3gp":
+		return "video/3gpp"
+	case ".3g2":
+		return "video/3gpp2"
+	case ".m2ts":
+		return "video/mp2t"
+	case ".dv":
+		return "video/x-dv"
 	case ".mp3":
 		return "audio/mpeg"
 	case ".wav":
