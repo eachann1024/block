@@ -106,9 +106,6 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 
 	folderIc := icons.Folder
 	downloadIc := icons.Download
-	sparklesIc := icons.Sparkles
-	plusIc := icons.Plus
-	folderRevealIc := icons.FolderReveal
 	docsIc := icons.FileBook
 
 	if ctrl.sup != nil && (ctrl.sup.CanPickFile() || ctrl.sup.CanPickDirectory()) {
@@ -136,37 +133,6 @@ func renderStoreDevMenu(c *ui.Context, ctrl *Controller, opener ui.Element, devP
 			},
 		},
 		bui.MenuItemSpec{Separator: true},
-		bui.MenuItemSpec{
-			ID:    "app-store-dev-copy-prompt",
-			Label: theme.Tr("复制外部 AI 提示词", "Copy External AI Prompt"),
-			Icon:  &sparklesIc,
-			OnClick: func() {
-				ctrl.storeDevMenuOpen = false
-				ctrl.copyAIPluginPrompt(c, "")
-			},
-		},
-		bui.MenuItemSpec{
-			ID:    "app-store-dev-new",
-			Label: theme.Tr("新建空白插件", "New Blank Plugin"),
-			Icon:  &plusIc,
-			OnClick: func() {
-				ctrl.storeDevMenuOpen = false
-				if ctrl.sup != nil {
-					ctrl.sup.CreateDevPluginAsync()
-				}
-			},
-		},
-		bui.MenuItemSpec{
-			ID:    "app-store-dev-open",
-			Label: theme.Tr("打开开发文件夹", "Open Development Folder"),
-			Icon:  &folderRevealIc,
-			OnClick: func() {
-				ctrl.storeDevMenuOpen = false
-				if ctrl.sup != nil {
-					ctrl.sup.OpenDevFolder()
-				}
-			},
-		},
 		bui.MenuItemSpec{
 			ID:    "app-store-dev-docs",
 			Label: theme.Tr("查看插件文档", "Plugin Documentation"),
