@@ -505,6 +505,7 @@ type Session struct {
 	previewPadRight          float32
 	previewPadBottom         float32
 	previewPadLeft           float32
+	previewMaxW              float32
 	topPadOverride           float32
 	minCanvasHeight          float32
 	lastFormatColors         *model.LastFormatColors

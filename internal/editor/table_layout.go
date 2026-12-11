@@ -63,9 +63,13 @@ func tableContentHash(tbl *model.TableData) uint64 {
 }
 
 type tableGridGeom struct {
-	docY float32
-	h    float32
-	rowH []float32
+	docY           float32
+	screenY        float32
+	hasScreenY     bool
+	h              float32
+	rowH           []float32
+	cellOffsetsRev uint64
+	cellOffsets    [][]int
 }
 
 func tableCellTextWeight(tbl *model.TableData, row, col int) int {

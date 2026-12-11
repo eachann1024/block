@@ -257,17 +257,27 @@ type Manager struct {
 	fb               feedbackUI
 
 	// History modal state.
+	historyMu             sync.Mutex
 	historyOpen           bool
 	historyNotePath       string
 	historyCurrentContent string
 	historySnapshots      []model.HistorySnapshot
 	historySelectedID     string
 	historySnapContent    string
+	historyCleanLines     []string
+	historyCleanHeights   []float32
+	historyCleanPrefix    []float32
 	historyDiffLines      []model.DiffLine
 	historyRowHeights     []float32
+	historyRowPrefix      []float32
 	historyMode           string // "diff" | "clean"
 	historyConfirmRestore bool
 	historyErr            string
+	historyLoading        bool
+	historyLoadGen        uint64
+	historyCache          map[string]*historyModalCacheEntry
+	historyCacheOrder     []string
+	historyInFlight       map[string]struct{}
 	historyScroll         ui.ScrollState
 
 	// Export modal state.

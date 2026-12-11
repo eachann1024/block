@@ -4,11 +4,13 @@ import (
 	"block/assets"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/model"
 	"block/internal/theme"
@@ -200,8 +202,168 @@ func (m *Manager) renderAboutModal(c *ui.Context) {
 
 // --- History Modal ---
 
+const (
+	historyModalCacheCap       = 24
+	historyModalSyncSmallBytes = 16 * 1024
+)
+
+type historyModalCacheEntry struct {
+	content    string
+	cleanLines []string
+	diffLines  []model.DiffLine
+	err        string
+}
+
+func (m *Manager) getHistoryCachedLocked(snapID string) *historyModalCacheEntry {
+	if m.historyCache == nil {
+		return nil
+	}
+	entry, ok := m.historyCache[snapID]
+	if !ok {
+		return nil
+	}
+	for i, k := range m.historyCacheOrder {
+		if k == snapID {
+			copy(m.historyCacheOrder[i:], m.historyCacheOrder[i+1:])
+			m.historyCacheOrder[len(m.historyCacheOrder)-1] = snapID
+			break
+		}
+	}
+	return entry
+}
+
+func (m *Manager) putHistoryCachedLocked(snapID string, entry *historyModalCacheEntry) {
+	if m.historyCache == nil {
+		m.historyCache = make(map[string]*historyModalCacheEntry, historyModalCacheCap)
+	}
+	if _, exists := m.historyCache[snapID]; exists {
+		m.historyCache[snapID] = entry
+		m.getHistoryCachedLocked(snapID)
+		return
+	}
+	m.historyCache[snapID] = entry
+	m.historyCacheOrder = append(m.historyCacheOrder, snapID)
+	for len(m.historyCacheOrder) > historyModalCacheCap {
+		oldID := m.historyCacheOrder[0]
+		m.historyCacheOrder = m.historyCacheOrder[1:]
+		delete(m.historyCache, oldID)
+	}
+}
+
+func (m *Manager) applyHistoryCachedLocked(entry *historyModalCacheEntry) {
+	if entry == nil {
+		return
+	}
+	m.historyErr = entry.err
+	m.historySnapContent = entry.content
+	m.historyCleanLines = entry.cleanLines
+	m.historyDiffLines = entry.diffLines
+	m.historyRowHeights = nil
+	m.historyRowPrefix = nil
+	m.historyCleanHeights = nil
+	m.historyCleanPrefix = nil
+	m.historyLoading = false
+}
+
+func (m *Manager) historySnapshotSize(snapID string) int {
+	for _, s := range m.historySnapshots {
+		if s.ID == snapID {
+			return s.Size
+		}
+	}
+	return 0
+}
+
+func (m *Manager) prefetchHistoryModalNeighborsLocked(centerID string, gen uint64) {
+	if m.host == nil || m.ReadHistoryFn == nil || len(m.historySnapshots) <= 1 {
+		return
+	}
+	cur := -1
+	for i, s := range m.historySnapshots {
+		if s.ID == centerID {
+			cur = i
+			break
+		}
+	}
+	if cur < 0 {
+		return
+	}
+	for _, d := range [...]int{1, -1, 2, -2} {
+		ni := cur + d
+		if ni < 0 || ni >= len(m.historySnapshots) {
+			continue
+		}
+		nid := m.historySnapshots[ni].ID
+		if nid == "" {
+			continue
+		}
+		if _, cached := m.historyCache[nid]; cached {
+			continue
+		}
+		if _, busy := m.historyInFlight[nid]; busy {
+			continue
+		}
+		m.startHistoryModalAsyncLoadLocked(nid, gen, false)
+	}
+}
+
+func (m *Manager) startHistoryModalAsyncLoadLocked(snapID string, gen uint64, activate bool) {
+	if m.ReadHistoryFn == nil || snapID == "" {
+		return
+	}
+	if m.historyInFlight == nil {
+		m.historyInFlight = make(map[string]struct{}, 8)
+	}
+	if _, busy := m.historyInFlight[snapID]; busy {
+		return
+	}
+	m.historyInFlight[snapID] = struct{}{}
+	notePath := m.historyNotePath
+	curContent := m.historyCurrentContent
+	readFn := m.ReadHistoryFn
+	diffFn := m.DiffLinesFn
+	go func() {
+		content, err := readFn(notePath, snapID)
+		entry := &historyModalCacheEntry{}
+		if err != nil {
+			entry.err = err.Error()
+		} else {
+			entry.content = content
+			entry.cleanLines = splitLinesPreserve(content)
+			if diffFn != nil {
+				entry.diffLines = diffFn(content, curContent)
+			} else {
+				entry.diffLines = computeMyersDiffLines(content, curContent)
+			}
+		}
+		shouldRedraw := false
+		m.historyMu.Lock()
+		delete(m.historyInFlight, snapID)
+		if m.historyOpen && m.historyLoadGen == gen {
+			m.putHistoryCachedLocked(snapID, entry)
+			if m.historySelectedID == snapID {
+				m.applyHistoryCachedLocked(entry)
+				shouldRedraw = true
+				if activate {
+					m.prefetchHistoryModalNeighborsLocked(snapID, gen)
+				}
+			}
+		}
+		m.historyMu.Unlock()
+		if shouldRedraw {
+			m.requestRedraw()
+		}
+	}()
+}
+
 // OpenHistory opens the version history & Myers Diff comparison modal for `notePath`.
 func (m *Manager) OpenHistory(notePath, currentContent string) {
+	m.historyMu.Lock()
+	m.historyLoadGen++
+	m.historyCache = nil
+	m.historyCacheOrder = nil
+	m.historyInFlight = nil
+	m.historyLoading = false
 	m.historyOpen = true
 	m.historyNotePath = notePath
 	m.historyCurrentContent = currentContent
@@ -211,9 +373,14 @@ func (m *Manager) OpenHistory(notePath, currentContent string) {
 	m.historySnapshots = nil
 	m.historySelectedID = ""
 	m.historySnapContent = ""
+	m.historyCleanLines = nil
+	m.historyCleanHeights = nil
+	m.historyCleanPrefix = nil
 	m.historyDiffLines = nil
 	m.historyRowHeights = nil
+	m.historyRowPrefix = nil
 	m.historyScroll = ui.ScrollState{}
+	m.historyMu.Unlock()
 
 	if m.ListHistoryFn != nil {
 		snaps, err := m.ListHistoryFn(notePath)
@@ -234,32 +401,88 @@ func (m *Manager) CloseHistory() {
 	if !m.historyOpen {
 		return
 	}
+	m.historyMu.Lock()
+	m.historyLoadGen++
+	m.historyLoading = false
+	m.historyCache = nil
+	m.historyCacheOrder = nil
+	m.historyInFlight = nil
 	m.historyOpen = false
 	m.historyConfirmRestore = false
+	m.historyMu.Unlock()
 	m.requestRedraw()
 }
 
 func (m *Manager) selectHistorySnapshot(snapID string) {
+	m.historyMu.Lock()
 	m.historySelectedID = snapID
 	m.historyConfirmRestore = false
 	m.historyRowHeights = nil
+	m.historyRowPrefix = nil
+	m.historyCleanHeights = nil
+	m.historyCleanPrefix = nil
 	m.historyScroll = ui.ScrollState{}
-	if m.ReadHistoryFn != nil {
-		content, err := m.ReadHistoryFn(m.historyNotePath, snapID)
-		if err != nil {
-			m.historyErr = err.Error()
-			m.historySnapContent = ""
-			m.historyDiffLines = nil
-			return
+	if m.ReadHistoryFn == nil || snapID == "" {
+		m.historyLoading = false
+		m.historyMu.Unlock()
+		return
+	}
+	gen := m.historyLoadGen
+	if cached := m.getHistoryCachedLocked(snapID); cached != nil {
+		m.applyHistoryCachedLocked(cached)
+		m.prefetchHistoryModalNeighborsLocked(snapID, gen)
+		m.historyMu.Unlock()
+		return
+	}
+	if m.host != nil && !internalui.IsProbeEnabled() {
+		if sz := m.historySnapshotSize(snapID); sz > 0 && sz <= historyModalSyncSmallBytes {
+			if content, ok := files.PeekHistorySnapshot(m.historyNotePath, snapID); ok {
+				entry := &historyModalCacheEntry{
+					content:    content,
+					cleanLines: splitLinesPreserve(content),
+				}
+				if m.DiffLinesFn != nil {
+					entry.diffLines = m.DiffLinesFn(content, m.historyCurrentContent)
+				} else {
+					entry.diffLines = computeMyersDiffLines(content, m.historyCurrentContent)
+				}
+				m.putHistoryCachedLocked(snapID, entry)
+				m.applyHistoryCachedLocked(entry)
+				m.prefetchHistoryModalNeighborsLocked(snapID, gen)
+				m.historyMu.Unlock()
+				return
+			}
 		}
+		m.historyLoading = true
 		m.historyErr = ""
-		m.historySnapContent = content
-		if m.DiffLinesFn != nil {
-			m.historyDiffLines = m.DiffLinesFn(content, m.historyCurrentContent)
+		m.startHistoryModalAsyncLoadLocked(snapID, gen, true)
+		m.prefetchHistoryModalNeighborsLocked(snapID, gen)
+		m.historyMu.Unlock()
+		return
+	}
+	notePath := m.historyNotePath
+	curContent := m.historyCurrentContent
+	readFn := m.ReadHistoryFn
+	diffFn := m.DiffLinesFn
+	m.historyMu.Unlock()
+
+	content, err := readFn(notePath, snapID)
+	entry := &historyModalCacheEntry{}
+	if err != nil {
+		entry.err = err.Error()
+	} else {
+		entry.content = content
+		entry.cleanLines = splitLinesPreserve(content)
+		if diffFn != nil {
+			entry.diffLines = diffFn(content, curContent)
 		} else {
-			m.historyDiffLines = computeMyersDiffLines(content, m.historyCurrentContent)
+			entry.diffLines = computeMyersDiffLines(content, curContent)
 		}
 	}
+	m.historyMu.Lock()
+	m.putHistoryCachedLocked(snapID, entry)
+	m.applyHistoryCachedLocked(entry)
+	m.historyMu.Unlock()
 }
 
 func (m *Manager) restoreSelectedHistory() {
@@ -461,20 +684,31 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 			if glassShell {
 				internalui.GroupCardSurface(preview).MinWidth(0).Padding(theme.Space12).Clip()
 			}
+			m.historyMu.Lock()
+			histErr := m.historyErr
+			histSelID := m.historySelectedID
+			histLoading := m.historyLoading
+			histMode := m.historyMode
+			m.historyMu.Unlock()
 			preview.Children(func() {
-				ui.Column(c.Key("history-stage-" + m.historySelectedID + "-" + m.historyMode)).
-					FillWidth().Gap(4).Transition(internalui.SurfaceStageTransition()).Children(func() {
-					if m.historyErr != "" {
-						ui.Text(c, m.historyErr).FontSize(theme.FontBody).TextColor(pal.Danger)
+				ui.Column(c.Key("history-stage-" + histMode)).
+					FillWidth().Gap(4).Children(func() {
+					if histErr != "" {
+						ui.Text(c, histErr).FontSize(theme.FontBody).TextColor(pal.Danger)
 						return
 					}
-					if m.historySelectedID == "" {
+					if histSelID == "" {
 						ui.Text(c, theme.Tr("请选择左侧历史版本查看对比", "Select a snapshot on the left")).
 							FontSize(theme.FontBody).TextColor(pal.TextSecondary)
 						return
 					}
-					if m.historyMode == "clean" {
-						ui.Text(c, m.historySnapContent).FontSize(theme.FontBody).TextColor(pal.Text)
+					if histLoading && len(m.historyDiffLines) == 0 && len(m.historyCleanLines) == 0 {
+						ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
+							FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+						return
+					}
+					if histMode == "clean" {
+						m.renderHistoryCleanLines(c, pal)
 						return
 					}
 					m.renderHistoryDiffLines(c, pal)
@@ -489,7 +723,7 @@ func (m *Manager) renderHistoryModal(c *ui.Context) {
 }
 
 const (
-	historyDiffVirtThreshold         = 150
+	historyDiffVirtThreshold         = 60
 	historyDiffViewHeight    float32 = 440
 	historyDiffOverscanPx    float32 = 300
 )
@@ -500,17 +734,110 @@ func estimateHistoryDiffRowHeight(text string) float32 {
 	return float32(lines)*theme.LineBody + theme.Space4
 }
 
-func (m *Manager) ensureHistoryDiffRowHeights() []float32 {
+func (m *Manager) ensureHistoryDiffRowHeights() ([]float32, []float32) {
 	n := len(m.historyDiffLines)
-	if len(m.historyRowHeights) == n {
-		return m.historyRowHeights
+	gap := theme.Space4
+	if len(m.historyRowHeights) == n && len(m.historyRowPrefix) == n+1 {
+		return m.historyRowHeights, m.historyRowPrefix
 	}
 	heights := make([]float32, n)
+	prefix := make([]float32, n+1)
 	for i, dl := range m.historyDiffLines {
-		heights[i] = estimateHistoryDiffRowHeight(dl.Text)
+		h := estimateHistoryDiffRowHeight(dl.Text)
+		heights[i] = h
+		prefix[i+1] = prefix[i] + h + gap
 	}
 	m.historyRowHeights = heights
-	return heights
+	m.historyRowPrefix = prefix
+	return heights, prefix
+}
+
+func (m *Manager) ensureHistoryCleanRowHeights() ([]float32, []float32) {
+	if len(m.historyCleanLines) == 0 && m.historySnapContent != "" {
+		m.historyCleanLines = splitLinesPreserve(m.historySnapContent)
+	}
+	n := len(m.historyCleanLines)
+	gap := theme.Space4
+	if len(m.historyCleanHeights) == n && len(m.historyCleanPrefix) == n+1 {
+		return m.historyCleanHeights, m.historyCleanPrefix
+	}
+	heights := make([]float32, n)
+	prefix := make([]float32, n+1)
+	for i, line := range m.historyCleanLines {
+		h := estimateHistoryDiffRowHeight(line)
+		heights[i] = h
+		prefix[i+1] = prefix[i] + h + gap
+	}
+	m.historyCleanHeights = heights
+	m.historyCleanPrefix = prefix
+	return heights, prefix
+}
+
+func (m *Manager) renderHistoryCleanLines(c *ui.Context, pal theme.Palette) {
+	if len(m.historyCleanLines) == 0 && m.historySnapContent != "" {
+		m.historyCleanLines = splitLinesPreserve(m.historySnapContent)
+	}
+	total := len(m.historyCleanLines)
+	if total == 0 {
+		return
+	}
+	renderLine := func(idx int, line string, trackHeight bool) {
+		txt := line
+		if txt == "" {
+			txt = " "
+		}
+		row := ui.Row(c.Key(fmt.Sprintf("history-clean-row-%d", idx))).FillWidth().Padding(1, 4, 1, 4)
+		row.Children(func() {
+			t := ui.Text(c, txt).FontSize(theme.FontBody).TextColor(pal.Text)
+			if theme.GlassShellEnabled() {
+				t.Grow(1).MinWidth(0)
+			}
+		})
+		if trackHeight {
+			row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
+				if r.H > 0 && idx >= 0 && idx < len(m.historyCleanHeights) {
+					diff := r.H - m.historyCleanHeights[idx]
+					if diff > 0.5 || diff < -0.5 {
+						m.historyCleanHeights[idx] = r.H
+						if len(m.historyCleanPrefix) == len(m.historyCleanHeights)+1 {
+							for k := idx + 1; k < len(m.historyCleanPrefix); k++ {
+								m.historyCleanPrefix[k] += diff
+							}
+						}
+					}
+				}
+			})
+		}
+	}
+	if total <= historyDiffVirtThreshold {
+		for i, line := range m.historyCleanLines {
+			renderLine(i, line, false)
+		}
+		return
+	}
+	_, prefix := m.ensureHistoryCleanRowHeights()
+	gap := theme.Space4
+	scrollY := max(m.historyScroll.Y, 0)
+	winTop := max(scrollY-historyDiffOverscanPx, 0)
+	winBot := scrollY + historyDiffViewHeight + historyDiffOverscanPx
+	start := sort.Search(total, func(i int) bool { return prefix[i+1] > winTop })
+	if start >= total {
+		start = total - 1
+	}
+	end := sort.Search(total, func(i int) bool { return prefix[i] > winBot })
+	if end <= start {
+		end = min(start+1, total)
+	}
+	if start > 0 {
+		ui.Box(c.Key("history-clean-spacer-top")).FillWidth().Height(max(prefix[start]-gap, 0)).Shrink(0)
+	}
+	for i := start; i < end; i++ {
+		renderLine(i, m.historyCleanLines[i], true)
+	}
+	if end < total {
+		botH := max(prefix[total]-prefix[end]-gap, 0)
+		ui.Box(c.Key("history-clean-spacer-bot")).FillWidth().Height(botH).Shrink(0)
+	}
 }
 
 func (m *Manager) renderHistoryDiffRow(c *ui.Context, pal theme.Palette, idx int, dl model.DiffLine, trackHeight bool) {
@@ -537,7 +864,15 @@ func (m *Manager) renderHistoryDiffRow(c *ui.Context, pal theme.Palette, idx int
 	if trackHeight {
 		row.DrawOver(func(_ *ui.Painter, r ui.Rect) {
 			if r.H > 0 && idx >= 0 && idx < len(m.historyRowHeights) {
-				m.historyRowHeights[idx] = r.H
+				diff := r.H - m.historyRowHeights[idx]
+				if diff > 0.5 || diff < -0.5 {
+					m.historyRowHeights[idx] = r.H
+					if len(m.historyRowPrefix) == len(m.historyRowHeights)+1 {
+						for k := idx + 1; k < len(m.historyRowPrefix); k++ {
+							m.historyRowPrefix[k] += diff
+						}
+					}
+				}
 			}
 		})
 	}
@@ -552,44 +887,23 @@ func (m *Manager) renderHistoryDiffLines(c *ui.Context, pal theme.Palette) {
 		return
 	}
 
-	heights := m.ensureHistoryDiffRowHeights()
+	_, prefix := m.ensureHistoryDiffRowHeights()
 	gap := theme.Space4
 	scrollY := max(m.historyScroll.Y, 0)
 	winTop := max(scrollY-historyDiffOverscanPx, 0)
 	winBot := scrollY + historyDiffViewHeight + historyDiffOverscanPx
 
-	start := 0
-	var y float32
-	for start < total {
-		rowEnd := y + heights[start]
-		if rowEnd >= winTop {
-			break
-		}
-		y = rowEnd + gap
-		start++
-	}
+	start := sort.Search(total, func(i int) bool { return prefix[i+1] > winTop })
 	if start >= total {
 		start = total - 1
 	}
-
-	end := start
-	curY := y
-	for end < total {
-		curY += heights[end]
-		end++
-		if curY > winBot {
-			break
-		}
-		curY += gap
+	end := sort.Search(total, func(i int) bool { return prefix[i] > winBot })
+	if end <= start {
+		end = min(start+1, total)
 	}
 
 	if start > 0 {
-		var topH float32
-		for i := 0; i < start; i++ {
-			topH += heights[i]
-		}
-		topH += float32(start-1) * gap
-		ui.Box(c.Key("history-diff-spacer-top")).FillWidth().Height(topH).Shrink(0)
+		ui.Box(c.Key("history-diff-spacer-top")).FillWidth().Height(max(prefix[start]-gap, 0)).Shrink(0)
 	}
 
 	for i := start; i < end; i++ {
@@ -597,129 +911,23 @@ func (m *Manager) renderHistoryDiffLines(c *ui.Context, pal theme.Palette) {
 	}
 
 	if end < total {
-		var botH float32
-		for i := end; i < total; i++ {
-			botH += heights[i]
-		}
-		botH += float32(total-end-1) * gap
+		botH := max(prefix[total]-prefix[end]-gap, 0)
 		ui.Box(c.Key("history-diff-spacer-bot")).FillWidth().Height(botH).Shrink(0)
 	}
 }
 
 // computeMyersDiffLines computes line-level Myers shortest edit script diff.
 func computeMyersDiffLines(oldText, newText string) []model.DiffLine {
-	a := splitLinesPreserve(oldText)
-	b := splitLinesPreserve(newText)
-	n, m := len(a), len(b)
-	maxD := n + m
-	if maxD == 0 {
-		return nil
-	}
-	// Guard memory/time for very large files.
-	if maxD > 4000 {
-		out := make([]model.DiffLine, 0, n+m)
-		for i, line := range a {
-			out = append(out, model.DiffLine{Kind: model.DiffDelete, OldLine: i + 1, Text: line})
-		}
-		for j, line := range b {
-			out = append(out, model.DiffLine{Kind: model.DiffInsert, NewLine: j + 1, Text: line})
-		}
-		return out
-	}
-
-	offset := maxD
-	v := make([]int, 2*maxD+1)
-	trace := make([][]int, 0, maxD+1)
-
-	for d := 0; d <= maxD; d++ {
-		snap := make([]int, 2*d+1)
-		copy(snap, v[offset-d:offset+d+1])
-		trace = append(trace, snap)
-		for k := -d; k <= d; k += 2 {
-			var x int
-			if k == -d || (k != d && v[offset+k-1] < v[offset+k+1]) {
-				x = v[offset+k+1]
-			} else {
-				x = v[offset+k-1] + 1
-			}
-			y := x - k
-			for x < n && y < m && a[x] == b[y] {
-				x++
-				y++
-			}
-			v[offset+k] = x
-			if x >= n && y >= m {
-				return backtrackMyers(a, b, trace)
-			}
-		}
-	}
-	return nil
-}
-
-func backtrackMyers(a, b []string, trace [][]int) []model.DiffLine {
-	x, y := len(a), len(b)
-	var rev []model.DiffLine
-	for d := len(trace) - 1; d >= 0; d-- {
-		if d == 0 {
-			for x > 0 && y > 0 {
-				rev = append(rev, model.DiffLine{
-					Kind:    model.DiffEqual,
-					OldLine: x,
-					NewLine: y,
-					Text:    a[x-1],
-				})
-				x--
-				y--
-			}
-			break
-		}
-		v := trace[d]
-		snapOffset := d
-		k := x - y
-		var prevK int
-		if k == -d || (k != d && v[snapOffset+k-1] < v[snapOffset+k+1]) {
-			prevK = k + 1
-		} else {
-			prevK = k - 1
-		}
-		prevX := v[snapOffset+prevK]
-		prevY := prevX - prevK
-		for x > prevX && y > prevY {
-			rev = append(rev, model.DiffLine{
-				Kind:    model.DiffEqual,
-				OldLine: x,
-				NewLine: y,
-				Text:    a[x-1],
-			})
-			x--
-			y--
-		}
-		if x == prevX {
-			rev = append(rev, model.DiffLine{
-				Kind:    model.DiffInsert,
-				NewLine: y,
-				Text:    b[y-1],
-			})
-		} else {
-			rev = append(rev, model.DiffLine{
-				Kind:    model.DiffDelete,
-				OldLine: x,
-				Text:    a[x-1],
-			})
-		}
-		x, y = prevX, prevY
-	}
-	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-		rev[i], rev[j] = rev[j], rev[i]
-	}
-	return rev
+	return files.DiffLines(oldText, newText)
 }
 
 func splitLinesPreserve(s string) []string {
 	if s == "" {
 		return nil
 	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if strings.IndexByte(s, '\r') >= 0 {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	}
 	return strings.Split(s, "\n")
 }
 

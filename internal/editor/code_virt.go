@@ -45,7 +45,7 @@ type codeVirtState struct {
 }
 
 func (s *Session) shouldVirtualizeReadOnlyCode(b *model.Block) bool {
-	if s.embedded || b == nil || len(b.Code) < 256 {
+	if (s.embedded && !s.readOnly) || b == nil || len(b.Code) < 256 {
 		return false
 	}
 	if appUi.IsProbeEnabled() && !forceVirtInTests {
@@ -268,24 +268,50 @@ func (s *Session) renderVirtualizedReadOnlyCode(
 	}
 
 	lineH := codeFontSz * 1.5
-	viewH := s.scrollRect.H
-	if viewH <= 0 {
-		viewH = s.viewportHeight
-	}
-	if viewH <= 0 {
-		viewH = 640
-	}
+	var relTop, relBot float32
+	if s.embedded {
+		_, winH := c.Size()
+		if winH <= 0 {
+			winH = s.viewportHeight
+		}
+		if winH <= 0 {
+			winH = 900
+		}
+		overscan := max(winH*0.6, 400)
+		var blockLocalY float32
+		if s.virtIndexActive() {
+			blockLocalY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) + padTop
+		}
+		cb := s.scrollRect
+		if cb.W > 0 && cb.H > 0 {
+			localTop := max(-cb.Y, 0)
+			localBot := max(winH-cb.Y, 0)
+			relTop = localTop - blockLocalY - overscan
+			relBot = localBot - blockLocalY + overscan
+		} else {
+			relTop = -overscan
+			relBot = winH + overscan
+		}
+	} else {
+		viewH := s.scrollRect.H
+		if viewH <= 0 {
+			viewH = s.viewportHeight
+		}
+		if viewH <= 0 {
+			viewH = 640
+		}
 
-	var blockDocY float32
-	if dr, ok := s.blockDocRects[id]; ok && dr.H > 0 {
-		blockDocY = dr.Y + padTop
-	} else if s.virtIndexActive() {
-		blockDocY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx) + padTop
-	}
+		var blockDocY float32
+		if dr, ok := s.blockDocRects[id]; ok && dr.H > 0 {
+			blockDocY = dr.Y + padTop
+		} else if s.virtIndexActive() {
+			blockDocY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx) + padTop
+		}
 
-	overscan := max(viewH*0.6, 400)
-	relTop := s.bodyScroll.Y - blockDocY - overscan
-	relBot := s.bodyScroll.Y + viewH - blockDocY + overscan
+		overscan := max(viewH*0.6, 400)
+		relTop = s.bodyScroll.Y - blockDocY - overscan
+		relBot = s.bodyScroll.Y + viewH - blockDocY + overscan
+	}
 
 	visStart := numChunks
 	visEnd := -1

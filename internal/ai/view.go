@@ -425,7 +425,30 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 			bui.Scroll(cUI.Key("ai-history-scroll"), &c.historyScroll).
 				FillWidth().MaxHeight(max(innerH, 48)).Children(func() {
 				ui.Column(cUI).FillWidth().Gap(2).Children(func() {
-					for idx, conv := range convs {
+					const rowGap float32 = 2
+					pitch := rowH + rowGap
+					total := len(convs)
+					startIdx, endIdx := 0, total
+					if total > 40 && !bui.IsProbeEnabled() {
+						scrollY := max(c.historyScroll.Y, 0)
+						viewH := max(innerH, 48)
+						overscan := max(viewH*0.5, pitch*4)
+						startIdx = max(int((scrollY-overscan)/pitch), 0)
+						endIdx = min(int((scrollY+viewH+overscan)/pitch)+1, total)
+						if *histCursor >= 0 && *histCursor < total {
+							if *histCursor < startIdx {
+								startIdx = *histCursor
+							}
+							if *histCursor >= endIdx {
+								endIdx = *histCursor + 1
+							}
+						}
+					}
+					if startIdx > 0 {
+						ui.Box(cUI.Key("ai-history-top-spacer")).FillWidth().Height(max(float32(startIdx)*pitch-rowGap, 0)).Shrink(0)
+					}
+					for idx := startIdx; idx < endIdx; idx++ {
+						conv := convs[idx]
 						convID := conv.ID
 						active := convID == curID
 						highlighted := idx == *histCursor
@@ -481,6 +504,9 @@ func (c *Controller) renderHistoryPopover(cUI *ui.Context, pal theme.Palette, an
 								c.deleteConversation(convID)
 							}
 						})
+					}
+					if endIdx < total {
+						ui.Box(cUI.Key("ai-history-bot-spacer")).FillWidth().Height(max(float32(total-endIdx)*pitch-rowGap, 0)).Shrink(0)
 					}
 				})
 			})

@@ -17,14 +17,154 @@ import (
 )
 
 const (
-	maxHistorySnapshots = 100
-	maxMyersDiffDepth   = 2048
+	maxHistorySnapshots    = 100
+	maxMyersDiffDepth      = 1024
+	historySnapCacheMax    = 32
+	historySnapCacheBytes  = 16 << 20
 )
 
 var (
 	historyMu  sync.Mutex
 	historySeq atomic.Uint64
+
+	historyCacheMu   sync.RWMutex
+	historySnapLRU   []historySnapCacheItem
+	historySnapMap   map[historySnapCacheKey]int
+	historySnapBytes int
+
+	historyIdxCachePath string
+	historyIdxCacheMod  time.Time
+	historyIdxCacheSize int64
+	historyIdxCacheData *historyIndex
 )
+
+type historySnapCacheKey struct {
+	root   string
+	note   string
+	snapID string
+}
+
+type historySnapCacheItem struct {
+	key     historySnapCacheKey
+	content string
+}
+
+func historyCacheKey(notePath, snapID string) historySnapCacheKey {
+	note := notePath
+	if filepath.IsAbs(note) {
+		note = filepath.Clean(note)
+	} else if abs, err := normalizeAbsPath(note); err == nil {
+		note = abs
+	}
+	return historySnapCacheKey{
+		root:   filepath.Clean(historyRootDir()),
+		note:   note,
+		snapID: snapID,
+	}
+}
+
+// PeekHistorySnapshot returns a previously verified snapshot from the in-memory LRU cache in O(1) without disk I/O.
+func PeekHistorySnapshot(notePath, snapshotID string) (string, bool) {
+	if !safeHistoryComponent(snapshotID) {
+		return "", false
+	}
+	key := historyCacheKey(notePath, snapshotID)
+	historyCacheMu.RLock()
+	if idx, ok := historySnapMap[key]; ok && idx >= 0 && idx < len(historySnapLRU) {
+		content := historySnapLRU[idx].content
+		historyCacheMu.RUnlock()
+		return content, true
+	}
+	historyCacheMu.RUnlock()
+	return "", false
+}
+
+func putHistorySnapCache(notePath, snapshotID, content string) {
+	if len(content) > historySnapCacheBytes/2 {
+		return
+	}
+	key := historyCacheKey(notePath, snapshotID)
+	historyCacheMu.Lock()
+	defer historyCacheMu.Unlock()
+	if historySnapMap == nil {
+		historySnapMap = make(map[historySnapCacheKey]int, historySnapCacheMax)
+	}
+	if idx, ok := historySnapMap[key]; ok {
+		historySnapBytes -= len(historySnapLRU[idx].content)
+		item := historySnapLRU[idx]
+		item.content = content
+		historySnapBytes += len(content)
+		copy(historySnapLRU[idx:], historySnapLRU[idx+1:])
+		historySnapLRU[len(historySnapLRU)-1] = item
+		for i := idx; i < len(historySnapLRU); i++ {
+			historySnapMap[historySnapLRU[i].key] = i
+		}
+		return
+	}
+	historySnapLRU = append(historySnapLRU, historySnapCacheItem{key: key, content: content})
+	historySnapMap[key] = len(historySnapLRU) - 1
+	historySnapBytes += len(content)
+	for len(historySnapLRU) > 1 && (len(historySnapLRU) > historySnapCacheMax || historySnapBytes > historySnapCacheBytes) {
+		evicted := historySnapLRU[0]
+		delete(historySnapMap, evicted.key)
+		historySnapBytes -= len(evicted.content)
+		historySnapLRU = historySnapLRU[1:]
+	}
+	for i := range historySnapLRU {
+		historySnapMap[historySnapLRU[i].key] = i
+	}
+}
+
+func evictHistorySnapCacheNote(root, notePath string, snapIDs ...string) {
+	historyCacheMu.Lock()
+	defer historyCacheMu.Unlock()
+	if len(historySnapLRU) == 0 {
+		return
+	}
+	if len(snapIDs) == 0 {
+		// Clear all entries for this root (e.g. after relocate).
+		kept := historySnapLRU[:0]
+		historySnapBytes = 0
+		clear(historySnapMap)
+		for _, item := range historySnapLRU {
+			if item.key.root == root {
+				continue
+			}
+			historySnapMap[item.key] = len(kept)
+			kept = append(kept, item)
+			historySnapBytes += len(item.content)
+		}
+		historySnapLRU = kept
+		return
+	}
+	drop := make(map[string]struct{}, len(snapIDs))
+	for _, id := range snapIDs {
+		drop[id] = struct{}{}
+	}
+	note := filepath.Clean(notePath)
+	kept := historySnapLRU[:0]
+	historySnapBytes = 0
+	clear(historySnapMap)
+	for _, item := range historySnapLRU {
+		if item.key.root == root && item.key.note == note {
+			if _, ok := drop[item.key.snapID]; ok {
+				continue
+			}
+		}
+		historySnapMap[item.key] = len(kept)
+		kept = append(kept, item)
+		historySnapBytes += len(item.content)
+	}
+	historySnapLRU = kept
+}
+
+func cloneHistoryIndex(idx *historyIndex) *historyIndex {
+	cp := &historyIndex{Pages: make(map[string]string, len(idx.Pages))}
+	for k, v := range idx.Pages {
+		cp.Pages[k] = v
+	}
+	return cp
+}
 
 type historyIndex struct {
 	Pages map[string]string `json:"pages"`
@@ -75,7 +215,21 @@ func sha256Hex(data []byte) string {
 }
 
 func loadHistoryIndexLocked() (*historyIndex, error) {
-	data, err := os.ReadFile(historyIndexPath())
+	path := historyIndexPath()
+	info, statErr := os.Stat(path)
+	if statErr != nil {
+		if errors.Is(statErr, os.ErrNotExist) {
+			return &historyIndex{Pages: make(map[string]string)}, nil
+		}
+		return nil, statErr
+	}
+	if historyIdxCacheData != nil &&
+		historyIdxCachePath == path &&
+		historyIdxCacheSize == info.Size() &&
+		historyIdxCacheMod.Equal(info.ModTime()) {
+		return cloneHistoryIndex(historyIdxCacheData), nil
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return &historyIndex{Pages: make(map[string]string)}, nil
@@ -89,6 +243,10 @@ func loadHistoryIndexLocked() (*historyIndex, error) {
 	if idx.Pages == nil {
 		idx.Pages = make(map[string]string)
 	}
+	historyIdxCachePath = path
+	historyIdxCacheMod = info.ModTime()
+	historyIdxCacheSize = info.Size()
+	historyIdxCacheData = cloneHistoryIndex(&idx)
 	return &idx, nil
 }
 
@@ -98,7 +256,19 @@ func saveHistoryIndexLocked(idx *historyIndex) error {
 		return err
 	}
 	bytes = append(bytes, '\n')
-	return writeBytesAtomic(historyIndexPath(), bytes, false)
+	path := historyIndexPath()
+	if err := writeBytesAtomic(path, bytes, false); err != nil {
+		return err
+	}
+	if info, err := os.Stat(path); err == nil {
+		historyIdxCachePath = path
+		historyIdxCacheMod = info.ModTime()
+		historyIdxCacheSize = info.Size()
+		historyIdxCacheData = cloneHistoryIndex(idx)
+	} else {
+		historyIdxCacheData = nil
+	}
+	return nil
 }
 
 func allocHistoryPageIDLocked() (string, error) {
@@ -365,12 +535,16 @@ func recordHistorySnapshot(notePath, content, summary string) (*model.HistorySna
 	}
 
 	if len(pruned) > 0 {
+		prunedIDs := make([]string, 0, len(pruned))
 		if dir, dirErr := historyPageDir(pageID); dirErr == nil {
 			for _, old := range pruned {
 				_ = os.Remove(filepath.Join(dir, old.ID+".md"))
+				prunedIDs = append(prunedIDs, old.ID)
 			}
 		}
+		evictHistorySnapCacheNote(filepath.Clean(historyRootDir()), absKey, prunedIDs...)
 	}
+	putHistorySnapCache(absKey, snapID, content)
 
 	return &snap, nil
 }
@@ -427,6 +601,9 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if !safeHistoryComponent(snapshotID) {
 		return "", errors.New("invalid snapshot id")
 	}
+	if cached, ok := PeekHistorySnapshot(notePath, snapshotID); ok {
+		return cached, nil
+	}
 
 	historyMu.Lock()
 	defer historyMu.Unlock()
@@ -473,7 +650,9 @@ func readHistorySnapshot(notePath, snapshotID string) (string, error) {
 	if sha256Hex(data) != targetMeta.ContentHash {
 		return "", errors.New("snapshot checksum mismatch")
 	}
-	return string(data), nil
+	text := string(data)
+	putHistorySnapCache(notePath, snapshotID, text)
+	return text, nil
 }
 
 func relocateHistory(fromPath, toPath string, isDir bool) error {
@@ -532,6 +711,7 @@ func relocateHistory(fromPath, toPath string, isDir bool) error {
 		delete(idx.Pages, e.oldKey)
 		idx.Pages[e.newKey] = id
 	}
+	evictHistorySnapCacheNote(filepath.Clean(historyRootDir()), "")
 	return saveHistoryIndexLocked(idx)
 }
 
@@ -545,6 +725,23 @@ const (
 
 // DiffLines computes a Myers line-level diff between oldText and newText.
 func DiffLines(oldText, newText string) []model.DiffLine {
+	if oldText == newText {
+		if oldText == "" {
+			return nil
+		}
+		lines := splitDiffLines(oldText)
+		out := make([]model.DiffLine, len(lines))
+		for i, line := range lines {
+			out[i] = model.DiffLine{
+				Kind:    model.DiffEqual,
+				OldLine: i + 1,
+				NewLine: i + 1,
+				Text:    line,
+			}
+		}
+		return out
+	}
+
 	a := splitDiffLines(oldText)
 	b := splitDiffLines(newText)
 	n, m := len(a), len(b)
@@ -552,62 +749,111 @@ func DiffLines(oldText, newText string) []model.DiffLine {
 		return nil
 	}
 
-	ops := myersDiffLines(a, b)
-	out := make([]model.DiffLine, 0, len(ops))
-	oi, ni := 0, 0
-	for _, op := range ops {
-		switch op {
-		case diffKeep:
-			if oi >= n || ni >= m {
-				continue
-			}
-			out = append(out, model.DiffLine{
-				Kind:    model.DiffEqual,
-				OldLine: oi + 1,
-				NewLine: ni + 1,
-				Text:    a[oi],
-			})
-			oi++
-			ni++
-		case diffDel:
-			if oi >= n {
-				continue
-			}
-			out = append(out, model.DiffLine{
-				Kind:    model.DiffDelete,
-				OldLine: oi + 1,
-				NewLine: 0,
-				Text:    a[oi],
-			})
-			oi++
-		case diffIns:
-			if ni >= m {
-				continue
-			}
+	// Trim identical prefix & suffix in O(N) so Myers only touches the changed window.
+	prefix := 0
+	for prefix < n && prefix < m && a[prefix] == b[prefix] {
+		prefix++
+	}
+	suffix := 0
+	for suffix < n-prefix && suffix < m-prefix && a[n-1-suffix] == b[m-1-suffix] {
+		suffix++
+	}
+
+	aMid := a[prefix : n-suffix]
+	bMid := b[prefix : m-suffix]
+
+	out := make([]model.DiffLine, 0, max(n, m)+16)
+	for i := 0; i < prefix; i++ {
+		out = append(out, model.DiffLine{
+			Kind:    model.DiffEqual,
+			OldLine: i + 1,
+			NewLine: i + 1,
+			Text:    a[i],
+		})
+	}
+
+	if len(aMid) == 0 {
+		for j, line := range bMid {
 			out = append(out, model.DiffLine{
 				Kind:    model.DiffInsert,
-				OldLine: 0,
-				NewLine: ni + 1,
-				Text:    b[ni],
+				NewLine: prefix + j + 1,
+				Text:    line,
+			})
+		}
+	} else if len(bMid) == 0 {
+		for i, line := range aMid {
+			out = append(out, model.DiffLine{
+				Kind:    model.DiffDelete,
+				OldLine: prefix + i + 1,
+				Text:    line,
+			})
+		}
+	} else {
+		ops := myersDiffLines(aMid, bMid)
+		oi, ni := 0, 0
+		for _, op := range ops {
+			switch op {
+			case diffKeep:
+				if oi >= len(aMid) || ni >= len(bMid) {
+					continue
+				}
+				out = append(out, model.DiffLine{
+					Kind:    model.DiffEqual,
+					OldLine: prefix + oi + 1,
+					NewLine: prefix + ni + 1,
+					Text:    aMid[oi],
+				})
+				oi++
+				ni++
+			case diffDel:
+				if oi >= len(aMid) {
+					continue
+				}
+				out = append(out, model.DiffLine{
+					Kind:    model.DiffDelete,
+					OldLine: prefix + oi + 1,
+					Text:    aMid[oi],
+				})
+				oi++
+			case diffIns:
+				if ni >= len(bMid) {
+					continue
+				}
+				out = append(out, model.DiffLine{
+					Kind:    model.DiffInsert,
+					NewLine: prefix + ni + 1,
+					Text:    bMid[ni],
+				})
+				ni++
+			}
+		}
+		for oi < len(aMid) {
+			out = append(out, model.DiffLine{
+				Kind:    model.DiffDelete,
+				OldLine: prefix + oi + 1,
+				Text:    aMid[oi],
+			})
+			oi++
+		}
+		for ni < len(bMid) {
+			out = append(out, model.DiffLine{
+				Kind:    model.DiffInsert,
+				NewLine: prefix + ni + 1,
+				Text:    bMid[ni],
 			})
 			ni++
 		}
 	}
-	for oi < n {
+
+	aSufBase := n - suffix
+	bSufBase := m - suffix
+	for i := 0; i < suffix; i++ {
 		out = append(out, model.DiffLine{
-			Kind:    model.DiffDelete,
-			OldLine: oi + 1,
-			Text:    a[oi],
+			Kind:    model.DiffEqual,
+			OldLine: aSufBase + i + 1,
+			NewLine: bSufBase + i + 1,
+			Text:    a[aSufBase+i],
 		})
-		oi++
-	}
-	for ni < m {
-		out = append(out, model.DiffLine{
-			Kind:    model.DiffInsert,
-			NewLine: ni + 1,
-			Text:    b[ni],
-		})
-		ni++
 	}
 	return out
 }
@@ -616,7 +862,9 @@ func splitDiffLines(s string) []string {
 	if s == "" {
 		return nil
 	}
-	s = strings.ReplaceAll(s, "\r\n", "\n")
+	if strings.IndexByte(s, '\r') >= 0 {
+		s = strings.ReplaceAll(s, "\r\n", "\n")
+	}
 	s = strings.TrimSuffix(s, "\n")
 	return strings.Split(s, "\n")
 }
@@ -638,6 +886,30 @@ func myersDiffLines(a, b []string) []diffOp {
 		return ops
 	}
 
+	// Intern middle lines to compact uint32 IDs so Myers inner loop compares integers.
+	intern := make(map[string]uint32, n+m)
+	aID := make([]uint32, n)
+	bID := make([]uint32, m)
+	var nextID uint32 = 1
+	for i, line := range a {
+		id, ok := intern[line]
+		if !ok {
+			id = nextID
+			nextID++
+			intern[line] = id
+		}
+		aID[i] = id
+	}
+	for i, line := range b {
+		id, ok := intern[line]
+		if !ok {
+			id = nextID
+			nextID++
+			intern[line] = id
+		}
+		bID[i] = id
+	}
+
 	maxD := n + m
 	if maxD > maxMyersDiffDepth {
 		maxD = maxMyersDiffDepth
@@ -645,7 +917,7 @@ func myersDiffLines(a, b []string) []diffOp {
 	offset := maxD + 1
 	slots := 2*maxD + 3
 	v := make([]int, slots)
-	trace := make([][]int, 0, maxD+1)
+	trace := make([][]int, 0, min(maxD+1, 128))
 	reachedD := -1
 
 	for d := 0; d <= maxD; d++ {
@@ -692,7 +964,7 @@ func myersDiffLines(a, b []string) []diffOp {
 			if y < 0 {
 				return replaceAllOps(n, m)
 			}
-			for x < n && y < m && a[x] == b[y] {
+			for x < n && y < m && aID[x] == bID[y] {
 				x++
 				y++
 			}

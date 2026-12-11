@@ -3,6 +3,7 @@ package editor
 import (
 	"fmt"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"block/internal/icons"
@@ -42,10 +43,14 @@ type SearchPickerSpec struct {
 }
 
 type searchPickerState struct {
+	mu            sync.Mutex
 	spec          SearchPickerSpec
 	query         string
 	lastQuery     string
 	hasSearched   bool
+	searching     bool
+	searchGen     uint64
+	cache         map[string][]SearchPickerItem
 	items         []SearchPickerItem
 	activeIndex   int
 	pointerActive bool
@@ -244,20 +249,71 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 		return
 	}
 	st := s.searchPicker
-	if !st.hasSearched || st.query != st.lastQuery {
-		st.lastQuery = st.query
+	st.mu.Lock()
+	needSearch := !st.hasSearched || st.query != st.lastQuery
+	if needSearch {
+		q := st.query
+		st.lastQuery = q
 		st.hasSearched = true
-		st.items = st.spec.Search(st.query, st.spec.Limit)
-		st.activeIndex = 0
-		st.pointerActive = false
-		st.scroll.ScrollTo(0, 0, ui.Animation{})
-		st.scroll.Y = 0
+		if cached, ok := st.cache[q]; ok {
+			st.items = cached
+			st.searching = false
+			st.activeIndex = 0
+			st.pointerActive = false
+			st.scroll.ScrollTo(0, 0, ui.Animation{})
+			st.scroll.Y = 0
+		} else if s.host != nil && !appUi.IsProbeEnabled() {
+			st.searchGen++
+			gen := st.searchGen
+			st.searching = true
+			searchFn := st.spec.Search
+			limit := st.spec.Limit
+			go func() {
+				res := searchFn(q, limit)
+				st.mu.Lock()
+				if st.cache == nil {
+					st.cache = make(map[string][]SearchPickerItem, 16)
+				}
+				if len(st.cache) >= 32 {
+					clear(st.cache)
+				}
+				st.cache[q] = res
+				if st.searchGen == gen {
+					st.items = res
+					st.searching = false
+					st.activeIndex = 0
+					st.pointerActive = false
+					st.scroll.ScrollTo(0, 0, ui.Animation{})
+					st.scroll.Y = 0
+				}
+				st.mu.Unlock()
+				s.requestRedraw()
+			}()
+		} else {
+			searchFn := st.spec.Search
+			limit := st.spec.Limit
+			st.mu.Unlock()
+			res := searchFn(q, limit)
+			st.mu.Lock()
+			if st.cache == nil {
+				st.cache = make(map[string][]SearchPickerItem, 16)
+			}
+			st.cache[q] = res
+			st.items = res
+			st.searching = false
+			st.activeIndex = 0
+			st.pointerActive = false
+			st.scroll.ScrollTo(0, 0, ui.Animation{})
+			st.scroll.Y = 0
+		}
 	}
-	if len(st.items) == 0 {
+	items := st.items
+	if len(items) == 0 {
 		st.activeIndex = -1
 	} else {
-		st.activeIndex = clampInt(st.activeIndex, 0, len(st.items)-1)
+		st.activeIndex = clampInt(st.activeIndex, 0, len(items)-1)
 	}
+	st.mu.Unlock()
 
 	pal := theme.Ocean()
 	glassShell := theme.GlassShellEnabled()
@@ -412,13 +468,35 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 			sc.Children(func() {
 				list := ui.Column(c.Key("search-picker-list")).FillWidth().Gap(appUi.MenuPx(theme.MenuGap))
 				list.Children(func() {
-					if len(st.items) == 0 {
+					if len(items) == 0 {
 						ui.Box(c.Key("search-picker-empty")).FillWidth().Padding(space10, space8).AlignItems(ui.Center).Children(func() {
 							ui.Text(c, emptyText).FontSize(appUi.MenuPx(theme.FontSmall)).TextColor(pal.TextSecondary).SingleLine()
 						})
 						return
 					}
-					for i, item := range st.items {
+					rowGap := appUi.MenuPx(theme.MenuGap)
+					pitch := rowH + rowGap
+					total := len(items)
+					startIdx, endIdx := 0, total
+					if total > 30 && !appUi.IsProbeEnabled() {
+						scrollY := max(st.scroll.Y, 0)
+						overscan := max(listMaxH*0.5, pitch*4)
+						startIdx = max(int((scrollY-overscan)/pitch), 0)
+						endIdx = min(int((scrollY+listMaxH+overscan)/pitch)+1, total)
+						if st.activeIndex >= 0 && st.activeIndex < total {
+							if st.activeIndex < startIdx {
+								startIdx = st.activeIndex
+							}
+							if st.activeIndex >= endIdx {
+								endIdx = st.activeIndex + 1
+							}
+						}
+					}
+					if startIdx > 0 {
+						ui.Box(c.Key("search-picker-top-spacer")).FillWidth().Height(max(float32(startIdx)*pitch-rowGap, 0)).Shrink(0)
+					}
+					for i := startIdx; i < endIdx; i++ {
+						item := items[i]
 						idx := i
 						selected := idx == st.activeIndex
 						row := ui.Column(c.Key(fmt.Sprintf("search-picker-item-%d", idx))).
@@ -446,6 +524,9 @@ func (s *Session) renderSearchPickerOverlay(c *ui.Context) {
 									TextColor(pal.TextSecondary).MinWidth(0).Shrink(1).SingleLine().Ellipsis("…")
 							}
 						})
+					}
+					if endIdx < total {
+						ui.Box(c.Key("search-picker-bot-spacer")).FillWidth().Height(max(float32(total-endIdx)*pitch-rowGap, 0)).Shrink(0)
 					}
 				})
 			})

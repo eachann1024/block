@@ -291,6 +291,8 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				flow := ui.Column(c.Key("editor-flow")).FillWidth()
 				if !s.embedded && !s.notePreview {
 					flow.MaxWidth(outerMaxW)
+				} else if s.notePreview && s.previewMaxW > 0 {
+					flow.MaxWidth(s.previewMaxW)
 				}
 				flow.Children(func() {
 					s.inBlockFlow = true
@@ -298,10 +300,12 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 					virtSig := viewportWidth*1000 + s.zoom()
 					nBlocks := len(s.doc.Blocks)
 					virtThreshold := virtualizeBlockThreshold
-					if s.notePreview {
+					if s.notePreview || s.embedded {
 						virtThreshold = 20
+					} else if s.minimal {
+						virtThreshold = 30
 					}
-					canVirt := !s.embedded && (!s.minimal || s.notePreview) && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtThreshold
+					canVirt := (!s.embedded || s.readOnly) && (!appUi.IsProbeEnabled() || forceVirtInTests) && nBlocks > virtThreshold
 					if !canVirt {
 						s.settleVirtDebt()
 					}
@@ -381,21 +385,47 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 							}
 						}
 
-						viewH := s.scrollRect.H
-						if viewH <= 0 {
-							viewH = s.viewportHeight
+						var visTopY, visBotY float32
+						if s.embedded {
+							vi.debt = 0
+							_, winH := c.Size()
+							if winH <= 0 {
+								winH = s.viewportHeight
+							}
+							if winH <= 0 {
+								winH = 900
+							}
+							overscan := max(winH*0.6, 480)
+							cb := col.Bounds()
+							if cb.W > 0 && cb.H > 0 {
+								localTop := max(-cb.Y, 0)
+								localBot := max(winH-cb.Y, 0)
+								visTopY = max(localTop-vi.flowTop-overscan, 0)
+								visBotY = max(localBot-vi.flowTop+overscan, 0)
+							} else {
+								visTopY = 0
+								visBotY = winH + overscan
+							}
+						} else {
+							viewH := s.scrollRect.H
+							if viewH <= 0 {
+								viewH = s.viewportHeight
+							}
+							if viewH <= 0 {
+								viewH = 900
+							}
+							if s.scrollInputSeen {
+								s.scrollInputSeen = false
+								s.lastScrollInputAt = c.Now()
+							}
+							if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
+								s.settleVirtDebt()
+							}
+							overscan := max(viewH*0.5, 400)
+							logicalY := s.bodyScroll.Y + vi.debt
+							visTopY = max(logicalY-vi.flowTop-overscan, 0)
+							visBotY = max(logicalY-vi.flowTop+viewH+overscan, 0)
 						}
-						if s.scrollInputSeen {
-							s.scrollInputSeen = false
-							s.lastScrollInputAt = c.Now()
-						}
-						if vi.debt != 0 && s.canSettleVirtDebt(c.Now()) {
-							s.settleVirtDebt()
-						}
-						overscan := max(viewH*0.5, 400)
-						logicalY := s.bodyScroll.Y + vi.debt
-						visTopY := max(logicalY-vi.flowTop-overscan, 0)
-						visBotY := max(logicalY-vi.flowTop+viewH+overscan, 0)
 						visStart := vi.findIndexAtY(visTopY)
 						visEnd := vi.findIndexAtY(visBotY)
 						if visEnd < visStart {
@@ -3406,23 +3436,40 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 				grid.DrawOver(func(p *ui.Painter, gr ui.Rect) {
 					docY := gr.Y - s.scrollRect.Y + s.bodyScroll.Y
 					prev, ok := s.tableGridGeoms[id]
-					if !ok || math.Abs(float64(prev.docY-docY)) > 0.5 || math.Abs(float64(prev.h-gr.H)) > 0.5 {
+					if !ok || math.Abs(float64(prev.docY-docY)) > 0.5 || math.Abs(float64(prev.h-gr.H)) > 0.5 || !prev.hasScreenY || math.Abs(float64(prev.screenY-gr.Y)) > 0.5 {
 						if s.tableGridGeoms == nil {
 							s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
 						}
 						wasZero := !ok || prev.h <= 0
-						s.tableGridGeoms[id] = tableGridGeom{docY: docY, h: gr.H, rowH: prev.rowH}
+						prev.docY = docY
+						prev.screenY = gr.Y
+						prev.hasScreenY = true
+						prev.h = gr.H
+						s.tableGridGeoms[id] = prev
 						if wasZero && showChrome {
 							c.Invalidate()
 						}
 					}
 					s.paintTableSelectionFrames(p, gr, id, tbl, colWidths, pal, tblCols)
 				})
-				cellOffsets := buildTableCellOffsets(tbl)
+				geom, hasGeom := s.tableGridGeoms[id]
+				var cellOffsets [][]int
+				if hasGeom && geom.cellOffsetsRev == s.docRev && len(geom.cellOffsets) == len(tbl.Rows) {
+					cellOffsets = geom.cellOffsets
+				} else {
+					cellOffsets = buildTableCellOffsets(tbl)
+					if s.tableGridGeoms == nil {
+						s.tableGridGeoms = make(map[model.BlockID]tableGridGeom)
+					}
+					g := s.tableGridGeoms[id]
+					g.cellOffsetsRev = s.docRev
+					g.cellOffsets = cellOffsets
+					s.tableGridGeoms[id] = g
+					geom = g
+				}
 				grid.Children(func() {
 					numRows := len(tbl.Rows)
-					geom, hasGeom := s.tableGridGeoms[id]
-					virtualize := !s.embedded && numRows > 40 && hasGeom && geom.h > 0 && s.scrollRect.H > 0
+					virtualize := (!s.embedded || s.readOnly) && numRows > 40 && (!appUi.IsProbeEnabled() || forceVirtInTests)
 
 					rowHeightAt := func(r int) float32 {
 						if r < len(geom.rowH) && geom.rowH[r] > 0 {
@@ -3434,8 +3481,41 @@ func (s *Session) renderTableBlock(c *ui.Context, idx int, b *model.Block, isFoc
 					var mountRow []bool
 					if virtualize {
 						mountRow = make([]bool, numRows)
-						relTop := s.bodyScroll.Y - geom.docY
-						relBot := s.bodyScroll.Y + s.scrollRect.H - geom.docY
+						var relTop, relBot float32
+						if s.embedded {
+							_, winH := c.Size()
+							if winH <= 0 {
+								winH = s.viewportHeight
+							}
+							if winH <= 0 {
+								winH = 900
+							}
+							if geom.hasScreenY {
+								relTop = -geom.screenY
+								relBot = winH - geom.screenY
+							} else {
+								relTop = 0
+								relBot = winH
+							}
+						} else {
+							viewH := s.scrollRect.H
+							if viewH <= 0 {
+								viewH = s.viewportHeight
+							}
+							if viewH <= 0 {
+								viewH = 900
+							}
+							tableDocY := geom.docY
+							if !hasGeom || geom.h <= 0 {
+								if dr, ok := s.blockDocRects[id]; ok && dr.H > 0 {
+									tableDocY = dr.Y
+								} else if s.virtIndexActive() {
+									tableDocY = s.virtIndex.flowTop + s.virtIndex.offsetY(idx) - s.virtDebtAt(idx)
+								}
+							}
+							relTop = s.bodyScroll.Y - tableDocY
+							relBot = s.bodyScroll.Y + viewH - tableDocY
+						}
 						visStart := numRows
 						visEnd := -1
 						var y float32

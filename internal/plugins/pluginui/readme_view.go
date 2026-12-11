@@ -150,11 +150,113 @@ func (ctrl *Controller) resolveStoreDetailState() (
 	return entry, installedApp, isInstalled, installingID, true
 }
 
+const storeDocCacheCap = 16
+
+type storeDocCacheKey struct {
+	id      string
+	version string
+	locale  string
+	dark    bool
+}
+
+func makeStoreDocCacheKey(entry plugins.StoreAppEntry, installed plugins.InstalledApp, locale string, dark bool) storeDocCacheKey {
+	ver := strings.TrimSpace(entry.Version)
+	if ver == "" {
+		ver = strings.TrimSpace(installed.Manifest.Version)
+	}
+	return storeDocCacheKey{
+		id:      entry.ID,
+		version: ver,
+		locale:  readmeLocaleKey(locale),
+		dark:    dark,
+	}
+}
+
+func (ctrl *Controller) getCachedStoreReadme(key storeDocCacheKey) (*readmeResult, bool) {
+	ctrl.storeDocCacheMu.Lock()
+	defer ctrl.storeDocCacheMu.Unlock()
+	res, ok := ctrl.storeReadmeCache[key]
+	if !ok || res == nil {
+		return nil, false
+	}
+	return res, true
+}
+
+func (ctrl *Controller) putCachedStoreReadme(key storeDocCacheKey, res readmeResult) {
+	if res.err != nil || res.blocks == nil {
+		return
+	}
+	cp := res
+	ctrl.storeDocCacheMu.Lock()
+	defer ctrl.storeDocCacheMu.Unlock()
+	if ctrl.storeReadmeCache == nil {
+		ctrl.storeReadmeCache = make(map[storeDocCacheKey]*readmeResult, storeDocCacheCap)
+	}
+	if _, exists := ctrl.storeReadmeCache[key]; !exists {
+		ctrl.storeReadmeCacheOrder = append(ctrl.storeReadmeCacheOrder, key)
+	}
+	ctrl.storeReadmeCache[key] = &cp
+	for len(ctrl.storeReadmeCacheOrder) > storeDocCacheCap {
+		old := ctrl.storeReadmeCacheOrder[0]
+		ctrl.storeReadmeCacheOrder = ctrl.storeReadmeCacheOrder[1:]
+		delete(ctrl.storeReadmeCache, old)
+	}
+}
+
+func (ctrl *Controller) getCachedStoreChangelog(key storeDocCacheKey) (*changelogResult, bool) {
+	ctrl.storeDocCacheMu.Lock()
+	defer ctrl.storeDocCacheMu.Unlock()
+	res, ok := ctrl.storeChangelogCache[key]
+	if !ok || res == nil {
+		return nil, false
+	}
+	return res, true
+}
+
+func (ctrl *Controller) putCachedStoreChangelog(key storeDocCacheKey, res changelogResult) {
+	if res.err != nil {
+		return
+	}
+	cp := res
+	ctrl.storeDocCacheMu.Lock()
+	defer ctrl.storeDocCacheMu.Unlock()
+	if ctrl.storeChangelogCache == nil {
+		ctrl.storeChangelogCache = make(map[storeDocCacheKey]*changelogResult, storeDocCacheCap)
+	}
+	if _, exists := ctrl.storeChangelogCache[key]; !exists {
+		ctrl.storeChangelogOrder = append(ctrl.storeChangelogOrder, key)
+	}
+	ctrl.storeChangelogCache[key] = &cp
+	for len(ctrl.storeChangelogOrder) > storeDocCacheCap {
+		old := ctrl.storeChangelogOrder[0]
+		ctrl.storeChangelogOrder = ctrl.storeChangelogOrder[1:]
+		delete(ctrl.storeChangelogCache, old)
+	}
+}
+
 func (ctrl *Controller) loadStoreReadme(entry plugins.StoreAppEntry, installed plugins.InstalledApp) {
 	ctrl.closeStoreReadme()
 	locale := ctrl.sup.Locale()
 	dark := theme.IsDark()
 	ctx, cancel := context.WithCancel(context.Background())
+	cacheKey := makeStoreDocCacheKey(entry, installed, locale, dark)
+	if cached, ok := ctrl.getCachedStoreReadme(cacheKey); ok {
+		resCh := make(chan readmeResult, 1)
+		resCh <- *cached
+		preview := &storeReadmePreview{
+			entry:     entry,
+			installed: installed,
+			locale:    readmeLocaleKey(locale),
+			dark:      dark,
+			ctx:       ctx,
+			cancel:    cancel,
+			pending:   resCh,
+		}
+		ctrl.mu.Lock()
+		ctrl.storeReadme = preview
+		ctrl.mu.Unlock()
+		return
+	}
 	result := make(chan readmeResult, 1)
 	preview := &storeReadmePreview{
 		entry:     entry,
@@ -177,6 +279,7 @@ func (ctrl *Controller) loadStoreReadme(entry plugins.StoreAppEntry, installed p
 		reply := readmeResult{doc: doc, err: err}
 		if err == nil && ctx.Err() == nil {
 			reply.blocks = parseReadmeBlocks(doc.Text, dark)
+			ctrl.putCachedStoreReadme(cacheKey, reply)
 		}
 		result <- reply
 		if ctx.Err() == nil {

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"block/internal/editor"
 	"block/internal/files"
 	"block/internal/icons"
 	"block/internal/markdown"
@@ -771,6 +772,20 @@ func formatSnapshotTime(ts int64, format string) string {
 	return tm.Local().Format(format)
 }
 
+const (
+	historyViewCacheCap       = 24
+	historyDiffVirtThreshold  = 60
+	historySyncSmallSnapBytes = 16 * 1024
+)
+
+type historyViewCacheEntry struct {
+	text         string
+	diffLines    []model.DiffLine
+	cleanDoc     *model.Doc
+	cleanPreview *editor.Session
+	err          string
+}
+
 // PageHistoryView manages the full-window Page History stage (`app_history_view.rs` 1:1).
 type PageHistoryView struct {
 	Open             bool
@@ -785,20 +800,34 @@ type PageHistoryView struct {
 	Mode             string // "diff" or "clean"
 	ConfirmOpen      bool
 	ErrorMsg         string
+	OnRedraw         func()
 
-	lastStatCheck   time.Time
-	lastStatMod     time.Time
-	lastStatSize    int64
-	hasStat         bool
-	cleanCachedText string
-	cleanCachedDoc  *model.Doc
-	previewScroll   ui.ScrollState
-	timelineScroll  ui.ScrollState
-	revealSelected  bool
-	diffHeights     []float32
-	diffPrefix      []float32
-	diffWidthBucket int
-	diffCacheID     string
+	lastStatCheck         time.Time
+	lastStatMod           time.Time
+	lastStatSize          int64
+	hasStat               bool
+	conflictCheckInFlight atomic.Bool
+	cleanCachedText       string
+	cleanCachedDoc        *model.Doc
+	cleanPreview          *editor.Session
+	cleanPreviewID        string
+	cleanCodec            model.MarkdownCodec
+	previewScroll         ui.ScrollState
+	timelineScroll        ui.ScrollState
+	revealSelected        bool
+	diffHeights           []float32
+	diffPrefix            []float32
+	diffWidthBucket       int
+	diffCacheID           string
+
+	cacheMu    sync.Mutex
+	cache      map[string]*historyViewCacheEntry
+	cacheOrder []string
+	inFlight   map[string]struct{}
+	loadGen    uint64
+	loading    bool
+	loadSnapFn func(id string) (string, error)
+	diffFn     func(oldText, newText string) []model.DiffLine
 }
 
 // HistoryToast represents the undoable toast card docked at the top-right of the note pane after restoring a snapshot.
@@ -811,6 +840,167 @@ type HistoryToast struct {
 	CanUndo             bool
 }
 
+func (h *PageHistoryView) getCachedEntryLocked(id string) *historyViewCacheEntry {
+	if h.cache == nil {
+		return nil
+	}
+	entry, ok := h.cache[id]
+	if !ok {
+		return nil
+	}
+	for i, k := range h.cacheOrder {
+		if k == id {
+			copy(h.cacheOrder[i:], h.cacheOrder[i+1:])
+			h.cacheOrder[len(h.cacheOrder)-1] = id
+			break
+		}
+	}
+	return entry
+}
+
+func (h *PageHistoryView) putCachedEntryLocked(id string, entry *historyViewCacheEntry) {
+	if h.cache == nil {
+		h.cache = make(map[string]*historyViewCacheEntry, historyViewCacheCap)
+	}
+	if _, exists := h.cache[id]; exists {
+		h.cache[id] = entry
+		h.getCachedEntryLocked(id)
+		return
+	}
+	h.cache[id] = entry
+	h.cacheOrder = append(h.cacheOrder, id)
+	for len(h.cacheOrder) > historyViewCacheCap {
+		oldID := h.cacheOrder[0]
+		h.cacheOrder = h.cacheOrder[1:]
+		if old := h.cache[oldID]; old != nil && old.cleanPreview != nil && old.cleanPreview != h.cleanPreview {
+			old.cleanPreview.ClosePreview()
+		}
+		delete(h.cache, oldID)
+	}
+}
+
+func (h *PageHistoryView) clearCacheLocked() {
+	for _, entry := range h.cache {
+		if entry != nil && entry.cleanPreview != nil {
+			entry.cleanPreview.ClosePreview()
+		}
+	}
+	h.cache = nil
+	h.cacheOrder = nil
+	h.inFlight = nil
+	h.cleanPreview = nil
+	h.cleanPreviewID = ""
+}
+
+func (h *PageHistoryView) applyCachedEntryLocked(id string, entry *historyViewCacheEntry) {
+	if entry == nil {
+		return
+	}
+	h.ErrorMsg = entry.err
+	h.SelectedText = entry.text
+	h.DiffLines = entry.diffLines
+	h.cleanCachedText = entry.text
+	h.cleanCachedDoc = entry.cleanDoc
+	if entry.cleanPreview != nil {
+		h.cleanPreview = entry.cleanPreview
+		h.cleanPreviewID = id
+	} else {
+		h.cleanPreview = nil
+		h.cleanPreviewID = ""
+	}
+	h.loading = false
+}
+
+func (h *PageHistoryView) entrySizeByID(id string) int {
+	for _, e := range h.Entries {
+		if e.ID == id {
+			return e.Size
+		}
+	}
+	return 0
+}
+
+func (h *PageHistoryView) prefetchNeighborsLocked(centerID string, gen uint64) {
+	if h.OnRedraw == nil || h.loadSnapFn == nil || len(h.Entries) <= 1 {
+		return
+	}
+	cur := -1
+	for i, e := range h.Entries {
+		if e.ID == centerID {
+			cur = i
+			break
+		}
+	}
+	if cur < 0 {
+		return
+	}
+	offsets := [...]int{1, -1, 2, -2}
+	for _, d := range offsets {
+		ni := cur + d
+		if ni < 0 || ni >= len(h.Entries) {
+			continue
+		}
+		nid := h.Entries[ni].ID
+		if nid == "" {
+			continue
+		}
+		if _, cached := h.cache[nid]; cached {
+			continue
+		}
+		if _, busy := h.inFlight[nid]; busy {
+			continue
+		}
+		h.startAsyncLoadLocked(nid, gen, false)
+	}
+}
+
+func (h *PageHistoryView) startAsyncLoadLocked(id string, gen uint64, activate bool) {
+	if h.loadSnapFn == nil || id == "" {
+		return
+	}
+	if h.inFlight == nil {
+		h.inFlight = make(map[string]struct{}, 8)
+	}
+	if _, busy := h.inFlight[id]; busy {
+		return
+	}
+	h.inFlight[id] = struct{}{}
+	loadSnap := h.loadSnapFn
+	diffFn := h.diffFn
+	curText := h.CurrentText
+	onRedraw := h.OnRedraw
+	go func() {
+		txt, err := loadSnap(id)
+		entry := &historyViewCacheEntry{}
+		if err != nil {
+			entry.err = err.Error()
+		} else {
+			entry.text = txt
+			if diffFn != nil {
+				entry.diffLines = diffFn(curText, txt)
+			}
+			entry.cleanDoc = markdown.ParseMarkdown(txt)
+		}
+		shouldRedraw := false
+		h.cacheMu.Lock()
+		delete(h.inFlight, id)
+		if h.Open && h.loadGen == gen {
+			h.putCachedEntryLocked(id, entry)
+			if h.SelectedID == id {
+				h.applyCachedEntryLocked(id, entry)
+				shouldRedraw = true
+				if activate {
+					h.prefetchNeighborsLocked(id, gen)
+				}
+			}
+		}
+		h.cacheMu.Unlock()
+		if shouldRedraw && onRedraw != nil {
+			onRedraw()
+		}
+	}()
+}
+
 // OpenForNote opens the full-window Page History stage for `notePath`.
 func (h *PageHistoryView) OpenForNote(
 	notePath, currentText string,
@@ -818,6 +1008,14 @@ func (h *PageHistoryView) OpenForNote(
 	loadSnap func(id string) (string, error),
 	diffFn func(oldText, newText string) []model.DiffLine,
 ) {
+	h.cacheMu.Lock()
+	h.clearCacheLocked()
+	h.loadGen++
+	h.loading = false
+	h.loadSnapFn = loadSnap
+	h.diffFn = diffFn
+	h.cacheMu.Unlock()
+
 	h.Open = true
 	h.NotePath = notePath
 	h.CurrentText = currentText
@@ -878,6 +1076,26 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 		h.lastStatSize = info.Size()
 		h.hasStat = true
 	}
+	if h.OnRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled() {
+		if h.conflictCheckInFlight.CompareAndSwap(false, true) {
+			notePath := h.NotePath
+			curText := h.CurrentText
+			onRedraw := h.OnRedraw
+			go func() {
+				defer h.conflictCheckInFlight.Store(false)
+				diskTxt, _, err := files.ReadNote(notePath)
+				if err == nil && diskTxt != curText {
+					h.cacheMu.Lock()
+					if h.Open && h.NotePath == notePath && h.CurrentText == curText {
+						h.ExternalConflict = true
+					}
+					h.cacheMu.Unlock()
+					onRedraw()
+				}
+			}()
+		}
+		return h.ExternalConflict
+	}
 	diskTxt, _, err := files.ReadNote(h.NotePath)
 	if err == nil && diskTxt != h.CurrentText {
 		h.ExternalConflict = true
@@ -887,6 +1105,11 @@ func (h *PageHistoryView) CheckExternalConflict() bool {
 
 // Close exits the full-window Page History stage.
 func (h *PageHistoryView) Close() {
+	h.cacheMu.Lock()
+	h.loadGen++
+	h.loading = false
+	h.clearCacheLocked()
+	h.cacheMu.Unlock()
 	h.Open = false
 	h.ConfirmOpen = false
 }
@@ -897,25 +1120,103 @@ func (h *PageHistoryView) SelectVersion(
 	loadSnap func(id string) (string, error),
 	diffFn func(oldText, newText string) []model.DiffLine,
 ) {
+	h.cacheMu.Lock()
+	if loadSnap != nil {
+		h.loadSnapFn = loadSnap
+	}
+	if diffFn != nil {
+		h.diffFn = diffFn
+	}
 	h.SelectedID = id
 	h.ConfirmOpen = false
-	if loadSnap == nil || id == "" {
+	h.previewScroll = ui.ScrollState{}
+	if h.loadSnapFn == nil || id == "" {
 		h.SelectedText = ""
 		h.DiffLines = nil
+		h.cleanCachedText = ""
+		h.cleanCachedDoc = nil
+		h.cleanPreview = nil
+		h.cleanPreviewID = ""
+		h.loading = false
+		h.cacheMu.Unlock()
 		return
 	}
-	txt, err := loadSnap(id)
+	gen := h.loadGen
+	if cached := h.getCachedEntryLocked(id); cached != nil {
+		h.applyCachedEntryLocked(id, cached)
+		h.prefetchNeighborsLocked(id, gen)
+		h.cacheMu.Unlock()
+		return
+	}
+
+	useAsync := h.OnRedraw != nil && !testing.Testing() && !blockui.IsProbeEnabled()
+	if useAsync {
+		// Fast sync path only when the snapshot is tiny (<= 16 KB) AND already warm in RAM.
+		if sz := h.entrySizeByID(id); sz > 0 && sz <= historySyncSmallSnapBytes {
+			if txt, ok := files.PeekHistorySnapshot(h.NotePath, id); ok {
+				entry := &historyViewCacheEntry{text: txt}
+				if h.diffFn != nil {
+					entry.diffLines = h.diffFn(h.CurrentText, txt)
+				}
+				h.putCachedEntryLocked(id, entry)
+				h.applyCachedEntryLocked(id, entry)
+				h.prefetchNeighborsLocked(id, gen)
+				h.cacheMu.Unlock()
+				return
+			}
+		}
+		h.loading = true
+		h.ErrorMsg = ""
+		h.startAsyncLoadLocked(id, gen, true)
+		h.prefetchNeighborsLocked(id, gen)
+		h.cacheMu.Unlock()
+		return
+	}
+	curText := h.CurrentText
+	ls := h.loadSnapFn
+	df := h.diffFn
+	h.cacheMu.Unlock()
+
+	txt, err := ls(id)
+	entry := &historyViewCacheEntry{}
 	if err != nil {
-		h.ErrorMsg = err.Error()
-		h.SelectedText = ""
-		h.DiffLines = nil
-		return
+		entry.err = err.Error()
+	} else {
+		entry.text = txt
+		if df != nil {
+			entry.diffLines = df(curText, txt)
+		}
 	}
-	h.ErrorMsg = ""
-	h.SelectedText = txt
-	if diffFn != nil {
-		h.DiffLines = diffFn(h.CurrentText, txt)
+	h.cacheMu.Lock()
+	h.putCachedEntryLocked(id, entry)
+	h.applyCachedEntryLocked(id, entry)
+	h.cacheMu.Unlock()
+}
+
+func (h *PageHistoryView) ensureCleanPreview(padX float32) *editor.Session {
+	h.cacheMu.Lock()
+	defer h.cacheMu.Unlock()
+	if h.cleanPreview != nil && h.cleanPreviewID == h.SelectedID && h.cleanCachedText == h.SelectedText {
+		h.cleanPreview.SetPreviewPadding(28, padX, 40, padX)
+		return h.cleanPreview
 	}
+	if h.cleanCachedDoc == nil || h.cleanCachedText != h.SelectedText {
+		h.cleanCachedText = h.SelectedText
+		h.cleanCachedDoc = markdown.ParseMarkdown(h.SelectedText)
+	}
+	if h.cleanCodec == nil {
+		h.cleanCodec = markdown.NewCodec()
+	}
+	pv := editor.NewNotePreview(h.NotePath, h.cleanCachedDoc, h.cleanCodec)
+	pv.SetPreviewPadding(28, padX, 40, padX)
+	pv.SetPreviewMaxWidth(672)
+	h.cleanPreview = pv
+	h.cleanPreviewID = h.SelectedID
+	if entry := h.cache[h.SelectedID]; entry != nil {
+		entry.cleanDoc = h.cleanCachedDoc
+		entry.cleanPreview = pv
+	}
+	return pv
 }
 
 // Navigate steps up (-1) or down (+1) in the snapshot timeline.
@@ -1112,14 +1413,38 @@ func (h *PageHistoryView) Render(
 				if narrowHist {
 					previewPadX = 20
 				}
+				h.cacheMu.Lock()
+				isLoading := h.loading
+				errMsg := h.ErrorMsg
+				selectedID := h.SelectedID
+				diffLines := h.DiffLines
+				h.cacheMu.Unlock()
+
+				if h.Mode == "clean" && len(h.Entries) > 0 && errMsg == "" && !isLoading {
+					cleanWrap := ui.Box(c.Key("history-clean-preview")).Grow(1).MinHeight(0).FillWidth().Background(pal.Paper)
+					blockui.Probe(cleanWrap, "history-preview")
+					cleanW := cleanWrap.Bounds().W
+					if cleanW <= 0 {
+						timelineW := float32(268)
+						if narrowHist {
+							timelineW = 220
+						}
+						cleanW = max(vpW-timelineW, 240)
+					}
+					pv := h.ensureCleanPreview(previewPadX)
+					cleanWrap.Children(func() {
+						pv.Render(c, cleanW, true)
+					})
+					return
+				}
+
 				previewCol := blockui.Scroll(c, &h.previewScroll).Grow(1).MinHeight(0).FillWidth().Padding(28, previewPadX, 40, previewPadX).Background(pal.Paper)
 				blockui.Probe(previewCol, "history-preview")
 				previewBounds := previewCol.Bounds()
 				codeFont := theme.ResolvedCodeFont()
-				edFont := theme.ResolvedEditorFont()
 				previewCol.Children(func() {
-					c.Key("history-stage:" + h.Mode + ":" + h.SelectedID)
-					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(8).MarginX(0).Transition(blockui.SurfaceStageTransition())
+					c.Key("history-stage:" + h.Mode)
+					inner := ui.Column(c).FillWidth().MaxWidth(672).Gap(8).MarginX(0)
 					inner.Children(func() {
 						if len(h.Entries) == 0 {
 							ui.Column(c).FillWidth().PaddingY(48).Center().Gap(10).Children(func() {
@@ -1129,9 +1454,9 @@ func (h *PageHistoryView) Render(
 							})
 							return
 						}
-						if h.ErrorMsg != "" {
+						if errMsg != "" {
 							ui.Column(c).FillWidth().Padding(16).Radius(theme.RadiusMD).Background(pal.DangerSurface).Gap(8).Children(func() {
-								ui.Text(c, h.ErrorMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
+								ui.Text(c, errMsg).FontSize(theme.FontBody).TextColor(pal.Danger)
 								retryBtn := blockui.BtnRetry(c, "history-retry", blockui.PresetOptions{})
 								if retryBtn.Clicked() && onRetry != nil {
 									onRetry()
@@ -1139,20 +1464,19 @@ func (h *PageHistoryView) Render(
 							})
 							return
 						}
-						if h.Mode == "clean" {
-							if h.cleanCachedDoc == nil || h.cleanCachedText != h.SelectedText {
-								h.cleanCachedText = h.SelectedText
-								h.cleanCachedDoc = markdown.ParseMarkdown(h.SelectedText)
-							}
-							renderHistoryCleanDoc(c, h.cleanCachedDoc, edFont, codeFont)
+						if isLoading && len(diffLines) == 0 {
+							ui.Column(c).FillWidth().PaddingY(40).Center().Children(func() {
+								ui.Text(c, theme.Tr("正在加载版本…", "Loading snapshot…")).
+									FontSize(theme.FontBody).TextColor(pal.TextSecondary)
+							})
 							return
 						}
 						const estDiffRowPitch float32 = 34
 						const diffRowGap float32 = 8
-						nDiff := len(h.DiffLines)
+						nDiff := len(diffLines)
 						widthBucket := int(previewBounds.W) / 8
-						if len(h.diffHeights) != nDiff || h.diffCacheID != h.SelectedID || h.diffWidthBucket != widthBucket {
-							h.diffCacheID = h.SelectedID
+						if len(h.diffHeights) != nDiff || h.diffCacheID != selectedID || h.diffWidthBucket != widthBucket {
+							h.diffCacheID = selectedID
 							h.diffWidthBucket = widthBucket
 							h.diffHeights = make([]float32, nDiff)
 							h.diffPrefix = make([]float32, nDiff+1)
@@ -1162,7 +1486,7 @@ func (h *PageHistoryView) Render(
 							}
 						}
 						firstIdx, lastIdx := 0, nDiff
-						if nDiff > 160 && !blockui.IsProbeEnabled() {
+						if nDiff > historyDiffVirtThreshold && !blockui.IsProbeEnabled() {
 							vpH := previewBounds.H
 							if vpH <= 0 {
 								vpH = 900
@@ -1181,7 +1505,7 @@ func (h *PageHistoryView) Render(
 						}
 						heightChanged := false
 						for ix := firstIdx; ix < lastIdx; ix++ {
-							dl := h.DiffLines[ix]
+							dl := diffLines[ix]
 							c.Key(fmt.Sprintf("hist-diff-%d", ix))
 							prefix := "  "
 							bg := ui.Transparent
@@ -1319,98 +1643,6 @@ func (h *PageHistoryView) Render(
 			})
 		})
 	})
-}
-
-func renderHistoryCleanMarkdown(c *ui.Context, rawText, edFont, codeFont string) {
-	renderHistoryCleanDoc(c, markdown.ParseMarkdown(rawText), edFont, codeFont)
-}
-
-func renderHistoryCleanDoc(c *ui.Context, doc *model.Doc, edFont, codeFont string) {
-	pal := theme.Ocean()
-	if doc == nil || len(doc.Blocks) == 0 {
-		ui.Text(c, theme.Tr("（空笔记）", "(Empty note)")).FontSize(theme.FontTitle).TextColor(pal.TextSecondary)
-		return
-	}
-	for ix, b := range doc.Blocks {
-		c.Key(fmt.Sprintf("hist-clean-blk-%d", ix))
-		switch b.Kind {
-		case model.BlockDivider:
-			ui.Box(c).FillWidth().Height(1).MarginY(8).Background(pal.Hairline)
-		case model.BlockCode, model.BlockRawHTML:
-			ui.Box(c).FillWidth().Padding(10, 14).Radius(theme.RadiusSM).Background(pal.CodeBlockBG).Children(func() {
-				ui.Text(c, b.Code).Font(codeFont).FontSize(theme.FontBody).LineHeight(1.5).TextColor(pal.Text)
-			})
-		case model.BlockTable:
-			if b.Table != nil && len(b.Table.Rows) > 0 {
-				ui.Column(c).FillWidth().Radius(theme.RadiusSM).Border(1, pal.Hairline).Clip().Children(func() {
-					for rIdx, r := range b.Table.Rows {
-						rowEl := ui.Row(c).FillWidth()
-						if rIdx+1 < len(b.Table.Rows) {
-							rowEl.BorderWidth(0, 0, 1, 0).BorderColor(pal.Hairline)
-						}
-						if rIdx == 0 {
-							rowEl.Background(pal.CodeBlockBG)
-						}
-						rowEl.Children(func() {
-							for _, cell := range r {
-								ui.Box(c).Grow(1).MinWidth(0).Padding(6, 10).Children(func() {
-									t := ui.Text(c, cell.PlainText()).FontSize(theme.FontBody).TextColor(pal.Text)
-									if rIdx == 0 {
-										t.FontWeight(theme.WeightTitle)
-									}
-								})
-							}
-						})
-					}
-				})
-			}
-		case model.BlockQuote, model.BlockCallout:
-			txt := b.PlainText()
-			if b.Kind == model.BlockCallout && b.Callout != "" {
-				txt = fmt.Sprintf("[%s] %s", b.Callout, txt)
-			}
-			ui.Box(c).FillWidth().Padding(6, 12, 6, 14).BorderWidth(0, 0, 0, 3).BorderColor(pal.Accent).Background(pal.CodeBlockBG).Radius(theme.RadiusXS).Children(func() {
-				t := ui.Text(c, txt).FontSize(theme.FontTitle).LineHeight(1.6).TextColor(pal.Text)
-				if edFont != "" {
-					t.Font(edFont)
-				}
-			})
-		default:
-			fs, fw := float32(16), 400
-			switch b.Kind {
-			case model.BlockHeading1:
-				fs, fw = 28, 700
-			case model.BlockHeading2:
-				fs, fw = 22, 650
-			case model.BlockHeading3:
-				fs, fw = 19, 600
-			case model.BlockHeading4, model.BlockHeading5, model.BlockHeading6:
-				fs, fw = 17, 600
-			}
-			prefix := ""
-			switch b.Kind {
-			case model.BlockBullet:
-				prefix = "• "
-			case model.BlockNumbered:
-				prefix = "1. "
-			case model.BlockTodo:
-				if b.Checked {
-					prefix = "☑ "
-				} else {
-					prefix = "☐ "
-				}
-			}
-			txt := prefix + b.PlainText()
-			if strings.TrimSpace(txt) == "" {
-				ui.Box(c).Height(10)
-			} else {
-				t := ui.Text(c, txt).FontSize(fs).FontWeight(fw).LineHeight(1.55).TextColor(pal.Text)
-				if edFont != "" {
-					t.Font(edFont)
-				}
-			}
-		}
-	}
 }
 
 // RenderBanner registers the post-restore undo toast in the editor's top-right corner dock.

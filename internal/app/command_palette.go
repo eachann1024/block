@@ -262,8 +262,29 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 				FillWidth().MaxHeight(maxBodyH).
 				Padding(theme.Space8, theme.ScrollGutter, theme.Space8, theme.Space8).Gap(listGap)
 			scroll.Children(func() {
-				for idx, it := range filtered {
-					item := it
+				const estRowH float32 = 46
+				pitch := estRowH + listGap
+				total := len(filtered)
+				startIdx, endIdx := 0, total
+				if total > 40 && !blockui.IsProbeEnabled() {
+					scrollY := max(p.scroll.Y, 0)
+					overscan := max(maxBodyH*0.5, pitch*4)
+					startIdx = max(int((scrollY-overscan)/pitch), 0)
+					endIdx = min(int((scrollY+maxBodyH+overscan)/pitch)+1, total)
+					if p.selected >= 0 && p.selected < total {
+						if p.selected < startIdx {
+							startIdx = p.selected
+						}
+						if p.selected >= endIdx {
+							endIdx = p.selected + 1
+						}
+					}
+				}
+				if startIdx > 0 {
+					ui.Box(c.Key("command-palette-top-spacer")).FillWidth().Height(max(float32(startIdx)*pitch-listGap, 0)).Shrink(0)
+				}
+				for idx := startIdx; idx < endIdx; idx++ {
+					item := filtered[idx]
 					selected := idx == p.selected
 					rowID := fmt.Sprintf("command-palette-item-%d", idx)
 					rowRad := theme.RadiusMD
@@ -322,6 +343,9 @@ func (p *CommandPalette) Render(c *ui.Context, items []PaletteItem, onRun func(P
 							onRun(item)
 						}
 					}
+				}
+				if endIdx < total {
+					ui.Box(c.Key("command-palette-bot-spacer")).FillWidth().Height(max(float32(total-endIdx)*pitch-listGap, 0)).Shrink(0)
 				}
 			})
 		}

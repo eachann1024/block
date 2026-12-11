@@ -249,6 +249,7 @@ func NewWorkspace(dataDir string) *Workspace {
 		lastSnapAt:           make(map[string]time.Time),
 	}
 	w.startupNanos.Store(-1)
+	w.historyView.OnRedraw = w.RequestRedraw
 	w.sidebarUI.notebookAvail()
 	if st.SidebarWidth != nil && *st.SidebarWidth > 0 {
 		w.sidebarWidth = ClampSidebarWidth(*st.SidebarWidth)

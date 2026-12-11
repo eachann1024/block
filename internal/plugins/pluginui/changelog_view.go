@@ -65,6 +65,11 @@ func (ctrl *Controller) loadStoreChangelog(preview *storeReadmePreview, entry pl
 	store := ctrl.sup.Store()
 	locale := ctrl.sup.Locale()
 	dark := theme.IsDark()
+	cacheKey := makeStoreDocCacheKey(entry, installed, locale, dark)
+	if cached, ok := ctrl.getCachedStoreChangelog(cacheKey); ok {
+		ch <- *cached
+		return
+	}
 	go func() {
 		reqCtx, stop := context.WithTimeout(ctx, 10*time.Second)
 		defer stop()
@@ -72,6 +77,9 @@ func (ctrl *Controller) loadStoreChangelog(preview *storeReadmePreview, entry pl
 		reply := changelogResult{doc: doc, err: err}
 		if err == nil && len(doc.Releases) == 0 && strings.TrimSpace(doc.Markdown) != "" && ctx.Err() == nil {
 			reply.blocks = parseReadmeBlocks(doc.Markdown, dark)
+		}
+		if err == nil && ctx.Err() == nil {
+			ctrl.putCachedStoreChangelog(cacheKey, reply)
 		}
 		ch <- reply
 		if ctx.Err() == nil {

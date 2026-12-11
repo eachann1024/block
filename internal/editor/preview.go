@@ -64,6 +64,14 @@ func (s *Session) SetPreviewPadding(top, right, bottom, left float32) {
 	s.previewPadLeft = left
 }
 
+// SetPreviewMaxWidth constrains the centered body column width inside a notePreview session.
+func (s *Session) SetPreviewMaxWidth(maxW float32) {
+	if s == nil {
+		return
+	}
+	s.previewMaxW = maxW
+}
+
 // ResetScroll resets the session's scroll position to the top-left.
 func (s *Session) ResetScroll() {
 	if s == nil {

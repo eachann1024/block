@@ -72,6 +72,11 @@ type Controller struct {
 	storeBatchDoneAt       time.Time
 	storeArtMu             sync.Mutex
 	storeArt               map[storeArtKey]*ui.SVG
+	storeDocCacheMu        sync.Mutex
+	storeReadmeCache       map[storeDocCacheKey]*readmeResult
+	storeReadmeCacheOrder  []storeDocCacheKey
+	storeChangelogCache    map[storeDocCacheKey]*changelogResult
+	storeChangelogOrder    []storeDocCacheKey
 	aiHooks                AICreatorHooks
 	onSuggestPlugin        func(category plugins.Category)
 	onOpenStore            func()
