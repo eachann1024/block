@@ -591,6 +591,17 @@ func localFileURL(absPath string) string {
 	return string(b)
 }
 
+func (s *Session) openExternalURL(svc ui.Services, target string) {
+	if target == "" {
+		return
+	}
+	if s.OnOpenURL != nil {
+		s.OnOpenURL(target)
+		return
+	}
+	svc.OpenURL(target)
+}
+
 func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
 	if s.previewMedia != nil {
 		return
@@ -600,7 +611,7 @@ func (s *Session) openBlockLink(svc ui.Services, rawLink string) {
 		return
 	}
 	if href := media.WebLink(rawLink); href != "" {
-		svc.OpenURL(href)
+		s.openExternalURL(svc, href)
 		return
 	}
 	s.openLocalMarkdownLink(svc, rawLink)

@@ -328,11 +328,20 @@ func (s *Session) baseCanvasTopPad() float32 {
 	if s.minimal {
 		return minimalTopPad
 	}
+	if s.topPadOverride > 0 {
+		return s.scale(s.topPadOverride)
+	}
 	pad := s.scale(editorTopPad)
 	if theme.GlassShellEnabled() {
 		pad += theme.GlassTopOverlayClear
 	}
 	return pad
+}
+
+// SetCanvasTopPad overrides the document top padding (unscaled px) for hosts
+// that draw their own chrome above the editor; 0 restores the default.
+func (s *Session) SetCanvasTopPad(px float32) {
+	s.topPadOverride = max(px, 0)
 }
 
 // canvasTopPad stays fixed while the find bar is open: the bar floats over the

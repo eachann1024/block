@@ -14,7 +14,6 @@ import (
 	"block/internal/icons"
 	"block/internal/media"
 	"block/internal/model"
-	"block/internal/plugins"
 	"block/internal/theme"
 	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -533,6 +532,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 		s.renderImageToolbarOverlay(c)
 		s.renderSelectionToolbar(c)
 		s.renderBlockMenuOverlay(c)
+		s.renderSearchPickerOverlay(c)
 		s.renderCodeLangMenuOverlay(c)
 		s.renderCalloutMenuOverlay(c)
 		s.renderTableMenuOverlay(c)
@@ -652,13 +652,15 @@ func (s *Session) handleGlobalShortcuts(c *ui.Context, readOnly bool) {
 	outlineInputFocused := s.outlineInputHandle.Focused(c)
 	mindMapOwnsEsc := s.HasMindMapEscapeOwner(c)
 	outlineOwnsEsc := s.outlinePanelCapturesNav(c) || (s.HasOutlinePanelOpen() && (s.isAnyInputComposing() || s.frameCodeComposing))
-	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && c.Shortcut(0, ui.KeyEscape) {
+	if !annotInputFocused && !outlineInputFocused && !mindMapOwnsEsc && !outlineOwnsEsc && !inlineTitleFocused && !s.searchPickerFocused(c) && c.Shortcut(0, ui.KeyEscape) {
 		if s.dragBlockID != 0 {
 			s.cancelBlockDrag()
 		} else if s.isTableExtending() {
 			s.cancelTableExtend()
 		} else if s.inlineAI != nil {
 			s.aiEscape()
+		} else if s.searchPicker != nil {
+			s.cancelSearchPicker()
 		} else if s.findOpen {
 			s.CloseFind()
 		} else if s.editingAnnotID != "" {
@@ -3015,7 +3017,7 @@ func (s *Session) cachedCodeSyntaxFor(id model.BlockID, code, canon string, dark
 	// between reads can never pin stale highlight colors.
 	synPal := syntaxPalette(dark)
 	colors := syntaxColorKey{syn: synPal.Syntax(), add: synPal.DiffAddFG, del: synPal.DiffDelFG}
-	langGen := plugins.LanguageGeneration()
+	langGen := languageGeneration()
 	if entry, ok := s.codeSyntaxCache[id]; ok && entry.code == code && entry.canon == canon && entry.dark == dark && entry.colors == colors && entry.langGen == langGen {
 		return entry.spans, entry.ranges
 	}
@@ -4713,7 +4715,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 	iconRowSize := appUi.MenuPx(theme.IconRow)
 	divH, divMarginX := appUi.MenuPx(20), appUi.MenuPx(theme.Space2)
 	buttons, dividers := float32(4), float32(1)
-	if !s.minimal {
+	if !s.minimal && !s.annotationsDisabled {
 		buttons, dividers = 6, 2
 	}
 	var barW, barH float32
@@ -4759,7 +4761,7 @@ func (s *Session) renderImageToolbar(c *ui.Context, idx int, b *model.Block) {
 		}
 
 		bar.Children(func() {
-			if !s.minimal {
+			if !s.minimal && !s.annotationsDisabled {
 				commentLbl := theme.Tr("添加批注", "Add annotation")
 				commentBtn := appUi.IconButton(c, icons.TbComment, appUi.IconButtonOptions{
 					ID: "img-tb-comment", Label: commentLbl, Tooltip: commentLbl,

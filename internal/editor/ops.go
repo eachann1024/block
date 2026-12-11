@@ -15,7 +15,6 @@ import (
 	"block/internal/fuzzy"
 	"block/internal/media"
 	"block/internal/model"
-	"block/internal/plugins"
 	"block/internal/theme"
 	appUi "block/internal/ui"
 	"github.com/egoist/mygo/ui"
@@ -5703,6 +5702,28 @@ func (s *Session) slashMenuEntries() []blockMenuItem {
 		}
 		return s.aiDisabled && it.Kind == cmdAI
 	})
+	if s.SlashExtensions != nil {
+		if exts := s.SlashExtensions(); len(exts) > 0 {
+			addedSep := false
+			for i, ext := range exts {
+				if strings.TrimSpace(ext.Label) == "" {
+					continue
+				}
+				if !addedSep {
+					all = append(all, blockMenuItem{Separator: true})
+					addedSep = true
+				}
+				all = append(all, blockMenuItem{
+					Kind:     cmdExtension,
+					Label:    ext.Label,
+					Keywords: ext.Keywords,
+					Hint:     ext.Hint,
+					ExtIndex: i,
+					ExtIcon:  ext.Icon,
+				})
+			}
+		}
+	}
 	all = trimMenuSeparators(all)
 	q := strings.TrimSpace(s.blockMenu.Filter)
 	if q == "" {
@@ -5874,6 +5895,10 @@ func (s *Session) activateSlashMenu(svc ui.Services) bool {
 	idx := s.blockMenu.ActiveIndex
 	if entries[idx].Separator || entries[idx].Disabled {
 		return false
+	}
+	if entries[idx].Kind == cmdExtension {
+		s.executeSlashExtension(s.blockMenu.BlockIdx, s.blockMenu.Mode, entries[idx].ExtIndex, s.blockMenu.TriggerRect)
+		return true
 	}
 	s.executeBlockCmd(svc, s.blockMenu.BlockIdx, s.blockMenu.Mode, entries[idx].Kind)
 	return true
@@ -6494,7 +6519,27 @@ func (s *Session) effectiveAnnotationRange() (a, b Position, quoted string, ok b
 	return a, b, strings.Join(parts, "\n"), true
 }
 
+// SetAnnotationsEnabled toggles creating annotations and reactions in the editor.
+// When disabled, any open comment composer or reaction picker is closed.
+func (s *Session) SetAnnotationsEnabled(enabled bool) {
+	if s == nil || s.annotationsDisabled == !enabled {
+		return
+	}
+	s.annotationsDisabled = !enabled
+	if !enabled {
+		if s.toolbarPop == "comment" || s.toolbarPop == "reactions" {
+			s.toolbarPop = ""
+		}
+		s.commentDraft = ""
+		s.commentFocusPending = false
+		s.reactionPickerAnnotID = ""
+	}
+}
+
 func (s *Session) AddAnnotation(note string) *model.Annotation {
+	if s.annotationsDisabled {
+		return nil
+	}
 	s.ensureAnnotationsLoaded()
 	a, b, quoted, ok := s.effectiveAnnotationRange()
 	if !ok {
@@ -6522,7 +6567,7 @@ func (s *Session) AddAnnotation(note string) *model.Annotation {
 }
 
 func (s *Session) AddReaction(emoji string) {
-	if emoji == "" {
+	if s.annotationsDisabled || emoji == "" {
 		return
 	}
 	s.ensureAnnotationsLoaded()
@@ -7436,7 +7481,7 @@ var codeLanguages = []codeLangOption{
 }
 
 func languageDisplayLabel(lang string) string {
-	if lbl, ok := plugins.ResolveLanguageTagDisplay(lang, string(theme.Language())); ok && lbl != "" {
+	if lbl, ok := resolveLanguageTagDisplay(lang, string(theme.Language())); ok && lbl != "" {
 		return lbl
 	}
 	c := codepreview.CanonicalLanguage(lang)
@@ -7497,7 +7542,7 @@ func mapCodeTokenKind(k codeed.TokenKind) syntaxTokenKind {
 	}
 }
 
-func codeSyntaxTokens(tokens []plugins.CodeRuneToken) []syntaxToken {
+func codeSyntaxTokens(tokens []CodeRuneToken) []syntaxToken {
 	out := make([]syntaxToken, 0, len(tokens))
 	for _, token := range tokens {
 		if kind := mapCodeTokenKind(token.Kind); kind != tokPlain && token.End > token.Start {
@@ -7531,11 +7576,11 @@ func tokenizeCode(src, lang string) []syntaxToken {
 	canon := codepreview.CanonicalLanguage(lang)
 	if codeBlockCanUseLexer(src) {
 		const lexerBudget = 15 * time.Millisecond
-		if tokens, ok := plugins.TokenizeCodeByTagBudget(lang, src, lexerBudget); ok {
+		if tokens, ok := tokenizeCodeByTagBudget(lang, src, lexerBudget); ok {
 			return codeSyntaxTokens(tokens)
 		}
 		if l := codeed.LanguageNamed(canon); l != nil && l.Tokenizer != nil {
-			if tokens, ok := plugins.TokenizeTextWithTokenizerBudget(l.Tokenizer, src, lexerBudget); ok {
+			if tokens, ok := tokenizeTextWithTokenizerBudget(l.Tokenizer, src, lexerBudget); ok {
 				return codeSyntaxTokens(tokens)
 			}
 		}

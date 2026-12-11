@@ -47,6 +47,7 @@ func (s *Session) VerticalScrollBounds() (y, maxY float32) {
 // HasScrollablePopupOpen reports whether an editor popup menu with internal scrolling is open.
 func (s *Session) HasScrollablePopupOpen() bool {
 	return s.blockMenu != nil ||
+		s.searchPicker != nil ||
 		s.codeLangMenuBlock != 0 ||
 		s.calloutMenuBlock != 0 ||
 		s.tableMenuKind != ""
@@ -56,7 +57,15 @@ func (s *Session) HasScrollablePopupOpen() bool {
 // and reports whether anything was dismissed. Used by Quick Note so Escape closes popups first
 // before hiding the panel.
 func (s *Session) DismissTransientOverlay() bool {
+	if s.lightbox.Open {
+		s.CloseLightbox()
+		return true
+	}
 	if s.dismissMindMapTransient() {
+		return true
+	}
+	if s.searchPicker != nil {
+		s.cancelSearchPicker()
 		return true
 	}
 	if s.inlineAI != nil {
@@ -102,6 +111,37 @@ func (s *Session) EnsureEditorFocus() {
 		return
 	}
 	s.focusPending = true
+}
+
+// FocusEndOrLast focuses the last known caret position, or places the caret at the end
+// of the document when no block has been focused yet.
+func (s *Session) FocusEndOrLast() {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return
+	}
+	if s.focusedBlock >= 0 && s.focusedBlock < len(s.doc.Blocks) {
+		s.EnsureEditorFocus()
+		return
+	}
+	idx := len(s.doc.Blocks) - 1
+	b := &s.doc.Blocks[idx]
+	s.focusedBlock = idx
+	endOff := 0
+	if b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
+		endOff = len([]rune(b.Code))
+	} else {
+		endOff = len([]rune(b.PlainText()))
+	}
+	s.selAnchor = Position{Block: idx, Offset: endOff}
+	s.selHead = s.selAnchor
+	if s.needsDetachedSelectionFocus() {
+		s.multiSelFocusPending = true
+		s.focusPending = false
+		s.selSyncPending = false
+		return
+	}
+	s.focusPending = true
+	s.selSyncPending = true
 }
 
 func (s *Session) leftContentGutter() float32 {

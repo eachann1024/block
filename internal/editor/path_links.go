@@ -1660,7 +1660,7 @@ func (s *Session) applyPreparedPathAction(svc ui.Services, act preparedPathActio
 		s.revealDirectory(act.path)
 	case pathActionOpenExternalURL:
 		if act.url != "" {
-			svc.OpenURL(act.url)
+			s.openExternalURL(svc, act.url)
 		}
 	case pathActionOpenClassified:
 		if s.host == nil {

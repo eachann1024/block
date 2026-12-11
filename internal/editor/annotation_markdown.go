@@ -57,7 +57,7 @@ func (s *Session) annotationMarkdown(c *ui.Context, text string, mode annotation
 	svc := c.Services()
 	s.annotMDOpts.OnLink = func(url string) {
 		if ui.SafeToOpen(url) {
-			svc.OpenURL(url)
+			s.openExternalURL(svc, url)
 		}
 	}
 	appUi.MenuThemed(c).FillWidth().MinWidth(0).Children(func() {

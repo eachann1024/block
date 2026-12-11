@@ -13,6 +13,14 @@ type emptyHintSpec struct {
 	Armed    bool
 }
 
+// SetPlaceholder overrides the empty-document placeholder text on the first paragraph.
+func (s *Session) SetPlaceholder(text string) {
+	if s == nil {
+		return
+	}
+	s.placeholder = text
+}
+
 func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec {
 	if b == nil || b.PlainText() != "" || b.Kind == model.BlockTable || b.Kind == model.BlockImage ||
 		b.Kind == model.BlockDivider || b.Kind == model.BlockCode || b.Kind == model.BlockRawHTML {
@@ -24,6 +32,12 @@ func (s *Session) emptyHintFor(b *model.Block, deleteArmed bool) *emptyHintSpec 
 			return &emptyHintSpec{
 				Text:  theme.Tr("再次按删除键删除此行", "Press Backspace again to delete this line"),
 				Armed: true,
+			}
+		}
+		if s.placeholder != "" && s.isEmptyDocument() {
+			return &emptyHintSpec{
+				Text:     s.placeholder,
+				MenuKeys: !s.minimal,
 			}
 		}
 		if s.minimal {

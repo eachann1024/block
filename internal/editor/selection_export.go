@@ -19,6 +19,25 @@ func (s *Session) HasFocus(c *ui.Context) bool {
 	return s.rootHandle.FocusWithin(c) || s.detachedFocus.Focused(c)
 }
 
+// HasAnyFocus reports whether keyboard focus currently resides anywhere inside this
+// editor session, including floating overlay inputs (find bar, link card, search picker, etc.).
+func (s *Session) HasAnyFocus(c *ui.Context) bool {
+	if s == nil || c == nil {
+		return false
+	}
+	return s.HasFocus(c) ||
+		s.linkInputHandle.Focused(c) ||
+		s.commentHandle.Focused(c) ||
+		s.editingHandle.Focused(c) ||
+		s.findInputHandle.Focused(c) ||
+		s.findReplaceHandle.Focused(c) ||
+		s.outlineInputHandle.Focused(c) ||
+		s.imageAltHandle.Focused(c) ||
+		s.inlineTitleHandle.Focused(c) ||
+		s.searchPickerFocused(c) ||
+		s.HasMindMapFocus(c)
+}
+
 // SelectionKey returns cheap change-detection fields for the current selection
 // without serializing Markdown.
 func (s *Session) SelectionKey() (notePath string, docRev uint64, anchor, head Position, nonEmpty bool) {

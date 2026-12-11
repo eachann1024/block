@@ -462,6 +462,17 @@ type toolbarItemSpec struct {
 	HasSubmenu bool
 }
 
+func (s *Session) hasEnabledToolbarItems() bool {
+	if !s.aiDisabled && !s.readOnly && s.isMarkdownNote() && s.canReplaceSelection() && s.hasNonEmptySelection() {
+		return true
+	}
+	if !s.minimal && !s.annotationsDisabled {
+		return true
+	}
+	caps := s.toolbarCapabilities()
+	return caps.RichText || caps.Link
+}
+
 func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 	var items []toolbarItemSpec
 	btnW := appUi.MenuPx(theme.HeightCompact)
@@ -471,7 +482,7 @@ func (s *Session) enabledToolbarItems(caps toolbarCaps) []toolbarItemSpec {
 			Icon: icons.Sparkles, Label: theme.Tr("AI 改写", "AI Rewrite"),
 		})
 	}
-	if !s.minimal {
+	if !s.minimal && !s.annotationsDisabled {
 		items = append(items,
 			toolbarItemSpec{
 				Kind: tbComment, ID: "tb-comment", Group: 1, Width: btnW,
@@ -609,9 +620,13 @@ func (s *Session) runToolbarItem(kind toolbarItemKind, fromMore bool) {
 	case tbAIRewrite:
 		s.OpenInlineAIOnSelection()
 	case tbComment:
-		s.toggleToolbarPop("comment")
+		if !s.minimal && !s.annotationsDisabled {
+			s.toggleToolbarPop("comment")
+		}
 	case tbReaction:
-		s.toggleToolbarPop("reactions")
+		if !s.minimal && !s.annotationsDisabled {
+			s.toggleToolbarPop("reactions")
+		}
 	case tbBold:
 		s.ToggleMarkOnSelection(model.MarkBold)
 	case tbItalic:
@@ -823,6 +838,9 @@ func (s *Session) toolbarDropSpec(btnID string, align appUi.AlignXKind, gap floa
 }
 
 func (s *Session) renderSelectionToolbar(c *ui.Context) {
+	if s.annotationsDisabled && (s.toolbarPop == "comment" || s.toolbarPop == "reactions") {
+		s.toolbarPop = ""
+	}
 	if (!s.IsSelectionToolbarOpen() && s.toolbarPop == "") || s.isMouseDragging() {
 		s.clearToolbarBtnRects()
 		return
@@ -1046,9 +1064,13 @@ func (s *Session) renderSelectionToolbar(c *ui.Context) {
 		case "link":
 			s.renderLinkCardPopover(c, vp, winW, winH)
 		case "reactions":
-			s.renderReactionPicker(c, vp, winW, winH)
+			if !s.annotationsDisabled {
+				s.renderReactionPicker(c, vp, winW, winH)
+			}
 		case "comment":
-			s.renderCommentComposer(c, vp, winW, winH)
+			if !s.annotationsDisabled {
+				s.renderCommentComposer(c, vp, winW, winH)
+			}
 		}
 	})
 }
@@ -1120,6 +1142,12 @@ func toolbarDivider(c *ui.Context) {
 }
 
 func (s *Session) toggleToolbarPop(name string) {
+	if (name == "comment" || name == "reactions") && (s.minimal || s.annotationsDisabled) {
+		if s.toolbarPop == name {
+			s.toolbarPop = ""
+		}
+		return
+	}
 	if s.toolbarPop == name {
 		s.toolbarPop = ""
 		return
@@ -1924,7 +1952,11 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 							continue
 						}
 						cmd := item.Kind
+						extIdx := item.ExtIndex
 						ic := cmdIcon(cmd)
+						if cmd == cmdExtension && item.ExtIcon != "" {
+							ic = item.ExtIcon
+						}
 						shortcut, hint := item.Hint, ""
 						if menu.Mode == menuSlash {
 							shortcut, hint = "", item.Hint
@@ -1940,7 +1972,11 @@ func (s *Session) renderBlockMenuOverlay(c *ui.Context) {
 							SuppressHover: !menu.PointerActive,
 							OnClick: func() {
 								if !item.Disabled {
-									s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
+									if cmd == cmdExtension {
+										s.executeSlashExtension(menu.BlockIdx, menu.Mode, extIdx, trigger)
+									} else {
+										s.executeBlockCmd(svc, menu.BlockIdx, menu.Mode, cmd)
+									}
 								}
 							},
 						}, !menu.PointerActive && i == menu.ActiveIndex)

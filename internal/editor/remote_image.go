@@ -14,17 +14,16 @@ import (
 	"time"
 
 	"block/internal/media"
-	"block/internal/plugins"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	remoteImageTimeout        = 12 * time.Second
-	remoteImageFallbackDelay  = 1500 * time.Millisecond
-	remoteImageRawCacheCount  = 32
-	remoteImageRawCacheBytes  = 32 << 20
-	remoteImageUserAgent      = "Block/1.0"
-	remoteImageAcceptHeader   = "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
+	remoteImageTimeout       = 12 * time.Second
+	remoteImageFallbackDelay = 1500 * time.Millisecond
+	remoteImageRawCacheCount = 32
+	remoteImageRawCacheBytes = 32 << 20
+	remoteImageUserAgent     = "Block/1.0"
+	remoteImageAcceptHeader  = "image/avif,image/webp,image/png,image/jpeg,image/gif,image/svg+xml,image/*;q=0.8,*/*;q=0.5"
 )
 
 var errRemoteImageBlocked = errors.New("remote image unavailable")
@@ -106,7 +105,7 @@ func isConfiguredRemoteProxyAddr(addr string) bool {
 		if err != nil {
 			continue
 		}
-		p, err := plugins.ProxyForRequest(req)
+		p, err := proxyForRequest(req)
 		if err != nil || p == nil {
 			continue
 		}
@@ -137,7 +136,7 @@ func newRemoteImageHTTPClient() *http.Client {
 					return nil, errRemoteImageBlocked
 				}
 			}
-			proxyURL, err := plugins.ProxyForRequest(req)
+			proxyURL, err := proxyForRequest(req)
 			if err != nil || proxyURL == nil || req == nil || req.URL == nil {
 				return proxyURL, err
 			}

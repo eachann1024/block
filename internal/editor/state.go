@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"block/internal/files"
+	"block/internal/icons"
 	"block/internal/mindmap"
 	"block/internal/model"
 	"block/internal/theme"
@@ -64,6 +65,7 @@ const (
 	cmdMindMapToggleLayout
 	cmdMindMapFullscreen
 	cmdMindMapExport
+	cmdExtension
 )
 
 type blockMenuItem struct {
@@ -75,6 +77,8 @@ type blockMenuItem struct {
 	Separator bool
 	// Disabled greys the item out and skips it in keyboard navigation (e.g. the block's own type).
 	Disabled bool
+	ExtIndex int
+	ExtIcon  icons.Icon
 }
 
 type blockMenuState struct {
@@ -210,7 +214,11 @@ type Session struct {
 	lastPressScrollY float32
 	pressJustBegan   bool
 
-	blockMenu *blockMenuState
+	blockMenu       *blockMenuState
+	searchPicker    *searchPickerState
+	placeholder     string
+	OnOpenURL       func(url string)
+	SlashExtensions func() []SlashExtension
 
 	// Selection floating toolbar & format popovers
 	toolbarPop          string // "", "more", "palette", "link", "reactions", "comment"
@@ -227,6 +235,7 @@ type Session struct {
 	dataDir                 string
 	promptStore             *inlinePromptStore
 	aiDisabled              bool
+	annotationsDisabled     bool
 	inlineAIResponder       func(ctx, orig, draft, instruction string) string
 	inlineAIStreamResponder func(ctx context.Context, ctxBefore, orig, draft, instruction string, onDelta func(string)) (string, error)
 	inlineAI                *inlineAISession
@@ -256,8 +265,8 @@ type Session struct {
 	findReplaceFocusPending bool
 
 	// Outline rail (Scheme B: right-side vertical-centered dual-threshold rail)
-	outlineMode            outlineOverlayMode
-	outlineViewMode        model.OutlineViewMode
+	outlineMode     outlineOverlayMode
+	outlineViewMode model.OutlineViewMode
 	// externalFocus is true while an outer pane (such as the sidebar file tree
 	// or its inline rename input) owns keyboard focus and must not have editor
 	// window-level shortcuts steal or mutate document state.
@@ -485,6 +494,7 @@ type Session struct {
 	readOnly                 bool
 	minimal                  bool
 	embedded                 bool
+	topPadOverride           float32
 	minCanvasHeight          float32
 	lastFormatColors         *model.LastFormatColors
 	OnPickImages             func(blockID model.BlockID, replace bool)
@@ -967,7 +977,7 @@ func (s *Session) IsSlashMenuOpen() bool {
 }
 
 func (s *Session) IsSelectionToolbarOpen() bool {
-	return !s.readOnly && s.hasNonEmptySelection() && !s.findOpen && s.inlineAI == nil && s.selectionSupportsToolbar()
+	return !s.readOnly && s.hasNonEmptySelection() && !s.findOpen && s.inlineAI == nil && s.selectionSupportsToolbar() && s.hasEnabledToolbarItems()
 }
 
 func (s *Session) Annotations() []*model.Annotation {
@@ -1555,6 +1565,7 @@ func (s *Session) hasMenuPopupOpen() bool {
 
 func (s *Session) hasNonOutlineBlockingOverlay() bool {
 	return s.blockMenu != nil ||
+		s.searchPicker != nil ||
 		s.toolbarPop != "" ||
 		s.inlineAI != nil ||
 		s.hasVisibleFindBar() ||
@@ -1577,6 +1588,7 @@ func (s *Session) hasBlockingOverlay() bool {
 func (s *Session) closeTransientOverlays() {
 	s.flushAnnotationEdit()
 	s.blockMenu = nil
+	s.searchPicker = nil
 	s.toolbarPop = ""
 	s.toolbarMoreIndex = 0
 	s.codeLangMenuBlock = 0
@@ -1602,6 +1614,7 @@ func (s *Session) closeTransientOverlays() {
 // discarding any in-progress annotation edit or comment draft.
 func (s *Session) closeNonAnnotationOverlays() {
 	s.blockMenu = nil
+	s.searchPicker = nil
 	if s.toolbarPop != "comment" {
 		s.toolbarPop = ""
 	}
