@@ -6,7 +6,8 @@ name: Release
 on:
   schedule:
     # 每日定时发版：由 select-release.mjs --preflight 无变更短路，日常 push 只跑极速 ci.yml。
-    - cron: '0 0 * * *'
+    # 北京时间 05:37。避开整点：GitHub 整点最挤，原来的 UTC 00:00 实际常晚 6～14 小时才跑。
+    - cron: '37 21 * * *'
   workflow_dispatch:
     inputs:
       channel:
@@ -594,8 +595,11 @@ jobs:
   notify-failure:
     name: Notify owner when release failed
     needs: [prepare, release-macos, release-linux-windows, verify-windows-installer, publish, recover-post-publish]
-    # 被新一次发版顶掉（cancelled）不算失败，不提醒。
-    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || needs.publish.result == 'success') }}
+    # 被新一次发版顶掉（整次 cancelled）不算失败，不提醒。
+    # 单个任务 cancelled 是没分到机器，release-retry.yml 会自动重跑；第 5 次还不行才提醒。
+    if: >-
+      ${{ !cancelled() && (contains(needs.*.result, 'failure') || needs.publish.result == 'success' ||
+      (contains(needs.*.result, 'cancelled') && github.run_attempt >= 5)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -606,7 +610,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
-          FAILED: ${{ contains(needs.*.result, 'failure') && 'yes' || 'no' }}
+          FAILED: ${{ (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) && 'yes' || 'no' }}
           RESULTS: >-
             选版本与更新说明=${{ needs.prepare.result }}
             macOS=${{ needs.release-macos.result }}
