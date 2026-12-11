@@ -1204,6 +1204,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		s.lastReleaseMods = 0
 		s.lastReleaseValid = false
 		s.pressJustBegan = true
+		s.pointerHeld = true
 		s.navCarry = false
 		return
 	}
@@ -1213,6 +1214,7 @@ func (s *Session) onScrollObserveInput(ev ui.InputEvent) {
 		return
 	}
 	if ev.Kind == ui.InputPointerUp && ev.Button == 0 {
+		s.pointerHeld = false
 		s.lastReleaseMods = ev.Mods
 		s.lastReleaseValid = true
 		if ev.Canceled {
@@ -1289,6 +1291,11 @@ func (s *Session) preUpdateFocusedDrag(c *ui.Context, root ui.Element) {
 	if s.mouseOriginBlock >= len(s.doc.Blocks) {
 		s.mouseMode = mouseSelNone
 		s.mouseOriginBlock = -1
+		return
+	}
+	// Released: the origin block finishes the gesture (or settleOrphanedTextDrag
+	// does), the selection must not keep following the pointer.
+	if !s.pointerHeld {
 		return
 	}
 	wx, wy := s.windowPointer(root)
@@ -1451,6 +1458,10 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 			}
 		}
 		s.pressJustBegan = false
+		// A new click ends any text drag a block left behind.
+		s.mouseMode = mouseSelNone
+		s.mouseOriginBlock = -1
+		s.mouseDragged = false
 		if s.pointInInlineTitleBand(pt.Y) {
 			return
 		}
@@ -1481,6 +1492,30 @@ func (s *Session) updateCanvasMouseSelection(c *ui.Context, root, canvas ui.Elem
 		}
 		s.finishCanvasPointerSelection(c, mouseSelText, false, pt, readOnly)
 	}
+}
+
+// settleOrphanedTextDrag ends a text drag begun in a block input once the
+// button is up and that input did not end it this frame: the block stopped
+// being an input (another block took the focus, a rebuild dropped it), so
+// nothing else would, and preUpdateFocusedDrag would keep stretching the
+// selection to the pointer, a click elsewhere never placing the caret.
+// Runs after the rows are built.
+func (s *Session) settleOrphanedTextDrag(c *ui.Context) {
+	if s.pointerHeld || s.mouseMode != mouseSelText || s.mouseOriginBlock < 0 {
+		return
+	}
+	s.mouseMode = mouseSelNone
+	s.mouseOriginBlock = -1
+	s.mouseDragged = false
+	s.pressJustBegan = false
+	if s.needsDetachedSelectionFocus() {
+		if s.doc != nil && len(s.doc.Blocks) > 0 {
+			s.focusedBlock = clampInt(s.selHead.Block, 0, len(s.doc.Blocks)-1)
+		}
+		s.multiSelFocusPending = true
+		s.focusPending = false
+	}
+	s.scheduleRebuild(c)
 }
 
 func (s *Session) windowPointerPoint(root ui.Element) ui.Point {
@@ -1754,7 +1789,7 @@ func (s *Session) finishCanvasPointerSelection(c *ui.Context, mode mouseSelMode,
 // into a live multi-block selection when the pointer leaves the block's vertical bounds.
 func (s *Session) updateFocusedInputDrag(c *ui.Context, root, in ui.Element, idx int) bool {
 	_, _, held := in.Dragged()
-	if held {
+	if held && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := in.TextAnchorCaret()
 		topY, botY, hasBounds := s.blockHitBoundsY(idx)
@@ -1818,7 +1853,7 @@ func (s *Session) updateFocusedInputDrag(c *ui.Context, root, in ui.Element, idx
 // into a multi-cell or multi-block selection when dragged outside that cell.
 func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
 	_, _, held := in.Dragged()
-	if held {
+	if held && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := in.TextAnchorCaret()
 		cellBase := tableCellStartOffset(s.doc.Blocks[blockIdx].Table, rIdx, cIdx)
@@ -1880,7 +1915,7 @@ func (s *Session) updateFocusedTableCellDrag(c *ui.Context, root, in ui.Element,
 // updateFocusedRichInputDrag bridges an active pointer drag inside a RichInput into live
 // multi-block selection when the pointer crosses out of the block's vertical bounds.
 func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, idx int) bool {
-	if st != nil && st.Dragging() {
+	if st != nil && st.Dragging() && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
 		topY, botY, hasBounds := s.blockHitBoundsY(idx)
@@ -1943,7 +1978,7 @@ func (s *Session) updateFocusedRichInputDrag(c *ui.Context, root ui.Element, st 
 // updateFocusedRichTableCellDrag promotes a drag inside a RichInput table cell into
 // multi-cell or multi-block selection when dragged outside that cell.
 func (s *Session) updateFocusedRichTableCellDrag(c *ui.Context, root ui.Element, st *appUi.RichInputState, blockIdx int, blockID model.BlockID, rIdx, cIdx int) bool {
-	if st != nil && st.Dragging() {
+	if st != nil && st.Dragging() && s.pointerHeld {
 		wx, wy := s.windowPointer(root)
 		anchorOff, caretOff := st.SelectionRunes()
 		cellBase := tableCellStartOffset(s.doc.Blocks[blockIdx].Table, rIdx, cIdx)

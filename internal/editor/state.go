@@ -213,6 +213,10 @@ type Session struct {
 	lastPressLocal   ui.Point
 	lastPressScrollY float32
 	pressJustBegan   bool
+	// pointerHeld is the primary button's real state, from the scroll
+	// container's ObserveInput: a block input's own drag flag can stay set
+	// when its node is dropped before it sees the release.
+	pointerHeld bool
 
 	blockMenu       *blockMenuState
 	searchPicker    *searchPickerState

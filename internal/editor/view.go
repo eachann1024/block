@@ -438,6 +438,7 @@ func (s *Session) render(c *ui.Context, viewportWidth float32, readOnly bool) {
 				})
 				s.flushPendingBlockDrop(c)
 				s.flushDeferredFlowMutations(c)
+				s.settleOrphanedTextDrag(c)
 
 				// Bottom blank space: clicking creates/focuses a trailing paragraph; dragging box-selects blocks.
 				blankHovered, tailHovered := false, false
