@@ -408,30 +408,44 @@ function mergePolishedBatches(markdowns) {
   return validateReleaseNotes(`${en}\n\n---\n\n${zh}`);
 }
 
-async function polishWith({ version, commits, provider, system, deadline }) {
-  if (commits.length <= BATCH_THRESHOLD) {
-    return polishBatch({ version, commits, provider, system });
-  }
+// 提交多时分批写。每一批各自按顺序换模型：哪一批没过只重做那一批，前面写好的批次保留。
+async function polishInBatches({ version, commits, ready, system, deadline, reasons }) {
   const batchMarkdowns = [];
+  const models = [];
+  let first = 0; // 上一批写成的模型排最前，整份说明尽量出自同一个模型
   for (let offset = 0; offset < commits.length; offset += BATCH_SIZE) {
-    if (Date.now() >= deadline) return { status: "fallback", reason: `${provider.model}：多批生成超出时间预算` };
+    const no = offset / BATCH_SIZE + 1;
     const batch = commits.slice(offset, offset + BATCH_SIZE);
-    const result = await polishBatch({ version, commits: batch, provider, system });
-    if (result.status !== "polished") {
-      return result.status === "fallback"
-        ? result
-        : { status: "fallback", reason: `${provider.model}：第 ${offset / BATCH_SIZE + 1} 批没有生成结果` };
+    let done = null;
+    for (let i = 0; i < ready.length && !done; i += 1) {
+      if (Date.now() >= deadline) {
+        reasons.push(`第 ${no} 批：总时间预算已用完`);
+        break;
+      }
+      const index = (first + i) % ready.length;
+      const result = await polishBatch({ version, commits: batch, provider: ready[index], system });
+      if (result.status === "polished" && result.markdown) {
+        done = result;
+        first = index;
+      } else {
+        reasons.push(`第 ${no} 批 ${result.reason || `${ready[index].model}：没有生成结果`}`);
+      }
     }
-    batchMarkdowns.push(result.markdown);
+    if (!done) return { status: "fallback" };
+    batchMarkdowns.push(done.markdown);
+    if (!models.includes(done.model)) models.push(done.model);
   }
   try {
     const markdown = mergePolishedBatches(batchMarkdowns);
-    if (!markdown) return { status: "fallback", reason: `${provider.model}：生成结果未通过更新说明校验` };
-    const listed = listedItems(markdown);
-    if (listed < commits.length) return { status: "fallback", reason: `${provider.model}：条目数 ${listed}/${commits.length}` };
-    return { status: "polished", markdown, model: provider.model };
+    const listed = markdown ? listedItems(markdown) : 0;
+    if (!markdown || listed < commits.length) {
+      reasons.push(markdown ? `合并后条目数 ${listed}/${commits.length}` : "合并结果未通过更新说明校验");
+      return { status: "fallback" };
+    }
+    return { status: "polished", markdown, model: models.join(" + ") };
   } catch {
-    return { status: "fallback", reason: `${provider.model}：生成结果未通过更新说明校验` };
+    reasons.push("合并结果未通过更新说明校验");
+    return { status: "fallback" };
   }
 }
 
@@ -441,12 +455,17 @@ export async function polishReleaseNotes({ version, commits, env = process.env }
   const reasons = [...skipped];
   const system = readFileSync(PROMPT_PATH, "utf8");
   const deadline = Date.now() + MAX_POLISH_MS;
+  if (commits.length > BATCH_THRESHOLD && ready.length) {
+    const result = await polishInBatches({ version, commits, ready, system, deadline, reasons });
+    if (result.status === "polished") return { ...result, attempts: reasons };
+    return { status: "fallback", reason: reasons.join("；") || "没有可用的模型" };
+  }
   for (const provider of ready) {
     if (Date.now() >= deadline) {
       reasons.push(`${provider.model}：总时间预算已用完，未调用`);
       continue;
     }
-    const result = await polishWith({ version, commits, provider, system, deadline });
+    const result = await polishBatch({ version, commits, provider, system });
     if (result.status === "polished" && result.markdown) return { ...result, attempts: reasons };
     reasons.push(result.reason || `${provider.model}：没有生成更新说明`);
   }

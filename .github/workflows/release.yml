@@ -651,3 +651,53 @@ jobs:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           RELEASE_TAG: ${{ needs.prepare.outputs.sync_only_tag }}
         run: bash scripts/release/publish-aur.sh
+
+  notify-failure:
+    name: Notify owner when release failed
+    needs: [prepare, release-macos, release-linux-windows, verify-windows-installer, publish, recover-post-publish]
+    # 被新一次发版顶掉（cancelled）不算失败，不提醒。
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || needs.publish.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the release failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          FAILED: ${{ contains(needs.*.result, 'failure') && 'yes' || 'no' }}
+          RESULTS: >-
+            选版本与更新说明=${{ needs.prepare.result }}
+            macOS=${{ needs.release-macos.result }}
+            Linux/Windows=${{ needs.release-linux-windows.result }}
+            Windows实装=${{ needs.verify-windows-installer.result }}
+            发布=${{ needs.publish.result }}
+            补同步=${{ needs.recover-post-publish.result }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          SELF_RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="发版失败，新版本没有发出"
+          existing="$(gh issue list --state open --search "\"$title\" in:title" --json number -q '.[0].number')"
+          if [ "$FAILED" != "yes" ]; then
+            if [ -n "$existing" ]; then
+              gh issue close "$existing" --comment "$RELEASE_TAG 已发出：$SELF_RUN"
+            fi
+            exit 0
+          fi
+          body="$RUNNER_TEMP/issue.md"
+          {
+            echo "@$OWNER"
+            echo
+            echo "这次发版失败，$RELEASE_TAG 没有发出；main 上已合入的修复用户还拿不到。"
+            echo
+            echo "- 各步结果：$RESULTS"
+            echo "- 提交：$GITHUB_SHA"
+            echo "- 记录：$SELF_RUN"
+          } > "$body"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file "$body"
+          else
+            gh issue create --title "$title" --body-file "$body" --assignee "$OWNER"
+          fi
