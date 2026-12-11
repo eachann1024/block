@@ -15,6 +15,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -35,6 +36,7 @@ const (
 	htmlPreviewShellName        = "__block_shell.html"
 	htmlPreviewVideoPosterName  = "__block_poster.jpg"
 	htmlPreviewPathPrefix       = "/__p/"
+	htmlPreviewDrivePrefix      = "__block_drive/"
 )
 
 const htmlPreviewPreloadScript = `(function(){
@@ -334,11 +336,96 @@ func htmlPreviewContentTypeForFile(relPath string, f *os.File) string {
 
 var errHTMLPreviewPathBlocked = errors.New("html preview asset path blocked")
 
+func isHTMLPreviewASCIIAlpha(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+}
+
+func htmlPreviewFileURLToLocalPath(u *url.URL) (string, bool) {
+	if u == nil || !strings.EqualFold(u.Scheme, "file") {
+		return "", false
+	}
+	rawPath := u.Path
+	host := strings.TrimSpace(u.Host)
+	if strings.ContainsRune(rawPath, 0) || strings.ContainsRune(host, 0) {
+		return "", false
+	}
+	if runtime.GOOS == "windows" {
+		switch {
+		case host == "" || strings.EqualFold(host, "localhost"):
+			if len(rawPath) >= 3 && rawPath[0] == '/' && isHTMLPreviewASCIIAlpha(rawPath[1]) && rawPath[2] == ':' {
+				rawPath = rawPath[1:]
+			}
+			if len(rawPath) == 2 && isHTMLPreviewASCIIAlpha(rawPath[0]) && rawPath[1] == ':' {
+				rawPath += "/"
+			}
+		case len(host) == 2 && isHTMLPreviewASCIIAlpha(host[0]) && host[1] == ':':
+			if rawPath == "" {
+				rawPath = "/"
+			}
+			rawPath = host + rawPath
+		default:
+			rawPath = "//" + host + rawPath
+		}
+	} else {
+		if host != "" && !strings.EqualFold(host, "localhost") {
+			return "", false
+		}
+		if !strings.HasPrefix(rawPath, "/") {
+			return "", false
+		}
+	}
+	localPath := filepath.Clean(filepath.FromSlash(rawPath))
+	if localPath == "" || !filepath.IsAbs(localPath) {
+		return "", false
+	}
+	return localPath, true
+}
+
+func htmlPreviewLocalURLForFile(u *url.URL, baseDir, token string, kind previewShellKind) (target string, mapped bool, validLocal bool) {
+	localPath, ok := htmlPreviewFileURLToLocalPath(u)
+	if !ok {
+		return "", false, false
+	}
+	var relSlash string
+	if rel, err := filepath.Rel(baseDir, localPath); err == nil && rel != "." && rel != "" && !strings.HasPrefix(rel, "..") {
+		relSlash = filepath.ToSlash(rel)
+	} else if runtime.GOOS == "windows" {
+		vol := filepath.VolumeName(localPath)
+		if len(vol) == 2 && isHTMLPreviewASCIIAlpha(vol[0]) && vol[1] == ':' {
+			driveLetter := strings.ToUpper(vol[:1])
+			driveRoot := driveLetter + `:\`
+			if driveRel, err := filepath.Rel(driveRoot, localPath); err == nil && driveRel != "." && driveRel != "" && !strings.HasPrefix(driveRel, "..") {
+				relSlash = htmlPreviewDrivePrefix + driveLetter + "/" + filepath.ToSlash(driveRel)
+			}
+		}
+	}
+	if relSlash == "" {
+		return "", false, true
+	}
+	target = htmlPreviewEntryURL(token, relSlash, kind, 0)
+	if u.RawQuery != "" {
+		target += "&" + u.RawQuery
+	}
+	if u.Fragment != "" {
+		target += "#" + u.Fragment
+	}
+	return target, true, true
+}
+
 func openHTMLPreviewFile(baseDir, relPath string) (*os.File, os.FileInfo, error) {
 	if strings.TrimSpace(baseDir) == "" {
 		return nil, nil, errHTMLPreviewPathBlocked
 	}
-	f, err := os.Open(filepath.Join(baseDir, filepath.FromSlash(relPath)))
+	targetPath := filepath.Join(baseDir, filepath.FromSlash(relPath))
+	if runtime.GOOS == "windows" && strings.HasPrefix(relPath, htmlPreviewDrivePrefix) {
+		rest := strings.TrimPrefix(relPath, htmlPreviewDrivePrefix)
+		if len(rest) < 3 || !isHTMLPreviewASCIIAlpha(rest[0]) || rest[1] != '/' {
+			return nil, nil, os.ErrNotExist
+		}
+		driveRoot := strings.ToUpper(rest[:1]) + `:\`
+		targetPath = filepath.Join(driveRoot, filepath.FromSlash(rest[2:]))
+	}
+	f, err := os.Open(targetPath)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -966,6 +1053,14 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			if err := page.LoadURL(req.URL); err != nil {
 				files.LogWarnf("open html preview link %s failed: %v", req.URL, err)
 			}
+		} else if u, err := url.Parse(strings.TrimSpace(req.URL)); err == nil && strings.EqualFold(u.Scheme, "file") && kind == previewKindHTML {
+			if target, mapped, validLocal := htmlPreviewLocalURLForFile(u, baseDir, token, kind); mapped {
+				if err := page.LoadURL(target); err != nil {
+					files.LogWarnf("open html preview file link %s failed: %v", req.URL, err)
+				}
+			} else if validLocal {
+				go func(raw string) { _ = mygo.Shell.OpenExternal(raw) }(req.URL)
+			}
 		} else if isHTMLPreviewAppScheme(req.URL) {
 			go func(u string) { _ = mygo.Shell.OpenExternal(u) }(req.URL)
 		}
@@ -986,12 +1081,10 @@ func (c *htmlPreviewController) ensureEntry(win *mygo.Window, pal theme.Palette,
 			// file:// 链接转成本地预览地址，继续在预览区里打开。
 			if kind == previewKindHTML {
 				e.PreventDefault()
-				if rel, relErr := filepath.Rel(baseDir, filepath.FromSlash(u.Path)); relErr == nil {
-					target := htmlPreviewEntryURL(token, filepath.ToSlash(rel), kind, 0)
-					if u.Fragment != "" {
-						target += "#" + u.Fragment
-					}
+				if target, mapped, validLocal := htmlPreviewLocalURLForFile(u, baseDir, token, kind); mapped {
 					go func() { _ = page.LoadURL(target) }()
+				} else if validLocal && e.UserInitiated {
+					go func(raw string) { _ = mygo.Shell.OpenExternal(raw) }(e.URL)
 				}
 			}
 			return

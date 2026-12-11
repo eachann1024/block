@@ -1483,17 +1483,23 @@ func (m *Manager) renderSettingsAppearanceTab(c *ui.Context) {
 				busy := m.defaultMdAppBusy
 				m.defaultMdAppMu.Unlock()
 
-				actionLabel := theme.Tr("设为默认", "Set as Default")
 				if busy {
+					busyLabel := theme.Tr("设置中…", "Setting…")
 					if runtime.GOOS == "windows" {
-						actionLabel = theme.Tr("正在打开…", "Opening…")
-					} else {
-						actionLabel = theme.Tr("设置中…", "Setting…")
+						busyLabel = theme.Tr("正在打开…", "Opening…")
 					}
-				} else if isDefault {
-					actionLabel = theme.Tr("已是默认", "Default")
+					ui.Text(c, busyLabel).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
 				}
-				if internalui.SettingsTextAction(c, "settings-default-md-app", actionLabel, nil).Clicked() {
+				if isDefault {
+					ui.Text(c, theme.Tr("已是默认", "Default")).
+						FontSize(theme.FontSmall).FixedLineHeight(theme.LineSmall).
+						FontWeight(theme.WeightControl).TextColor(pal.TextSecondary).SingleLine()
+					return
+				}
+				if internalui.SettingsTextAction(c, "settings-default-md-app", theme.Tr("设为默认", "Set as Default"), nil).Clicked() {
 					m.setDefaultMarkdownAppAsync()
 				}
 			})
