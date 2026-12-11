@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/tetratelabs/wazero"
 	"github.com/tetratelabs/wazero/experimental"
@@ -150,17 +151,9 @@ func (e *Engine) Warmup(ctx context.Context) error {
 		e.warmupErr = err
 		return err
 	}
-	r := wazero.NewRuntimeWithConfig(ctx, e.runtimeConfig())
-	compiled, err := r.CompileModule(ctx, wasmBytes)
-	if err == nil {
-		_ = compiled.Close(ctx)
-	}
-	_ = r.Close(context.Background())
-	if err == nil {
-		// Keep a compiled module on the shared runtime so restarts skip compilation.
-		_, err = e.compileShared(ctx, wasmBytes)
-	}
-	if err != nil {
+	// Compile directly on the shared runtime once; this also populates the disk
+	// compilation cache without wasting a second compile on a throwaway runtime.
+	if _, err := e.compileShared(ctx, wasmBytes); err != nil {
 		e.warmupErr = err
 		return err
 	}
@@ -279,14 +272,30 @@ func (e *Engine) startWasmSession(ctx context.Context, pluginRoot *os.Root, wasm
 		WithSysNanosleep().
 		WithRandSource(rand.Reader)
 
-	if len(opts.Env) > 0 {
-		keys := make([]string, 0, len(opts.Env))
-		for k := range opts.Env {
+	envMap := make(map[string]string, len(opts.Env)+3)
+	for k, v := range opts.Env {
+		envMap[k] = v
+	}
+	// Inject host local timezone so WASI JS runtimes (which default to UTC) can
+	// format local wall-clock times accurately.
+	zoneName, offsetSec := time.Now().Zone()
+	if _, ok := envMap["BLOCK_TZ_OFFSET_SEC"]; !ok {
+		envMap["BLOCK_TZ_OFFSET_SEC"] = strconv.Itoa(offsetSec)
+	}
+	if _, ok := envMap["BLOCK_TZ_NAME"]; !ok && zoneName != "" {
+		envMap["BLOCK_TZ_NAME"] = zoneName
+	}
+	if _, ok := envMap["TZ"]; !ok {
+		envMap["TZ"] = formatPOSIXTZ(zoneName, offsetSec)
+	}
+	if len(envMap) > 0 {
+		keys := make([]string, 0, len(envMap))
+		for k := range envMap {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
 		for _, k := range keys {
-			modCfg = modCfg.WithEnv(k, opts.Env[k])
+			modCfg = modCfg.WithEnv(k, envMap[k])
 		}
 	}
 
@@ -360,4 +369,38 @@ func (s *Session) setWaitErr(err error) {
 	s.errMu.Lock()
 	s.waitErr = err
 	s.errMu.Unlock()
+}
+
+// formatPOSIXTZ formats a Go local timezone offset into a POSIX TZ string
+// (where east-of-UTC offsets use a negative sign, e.g. UTC+8 -> "CST-8").
+func formatPOSIXTZ(zoneName string, offsetSec int) string {
+	var name strings.Builder
+	for _, r := range zoneName {
+		if (r >= 'A' && r <= 'Z') || (r >= 'a' && r <= 'z') {
+			name.WriteRune(r)
+		}
+	}
+	abbr := name.String()
+	if len(abbr) < 3 {
+		abbr = "UTC"
+	}
+	if offsetSec == 0 {
+		return abbr + "0"
+	}
+	posixSign := "-"
+	abs := offsetSec
+	if offsetSec < 0 {
+		posixSign = "+"
+		abs = -offsetSec
+	}
+	hours := abs / 3600
+	mins := (abs % 3600) / 60
+	secs := abs % 60
+	if secs != 0 {
+		return fmt.Sprintf("%s%s%d:%02d:%02d", abbr, posixSign, hours, mins, secs)
+	}
+	if mins != 0 {
+		return fmt.Sprintf("%s%s%d:%02d", abbr, posixSign, hours, mins)
+	}
+	return fmt.Sprintf("%s%s%d", abbr, posixSign, hours)
 }

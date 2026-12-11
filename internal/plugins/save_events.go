@@ -295,7 +295,7 @@ func (s *Supervisor) queueFolderDeleted(pluginID, root, cleanDir, relFolder stri
 }
 
 func (s *Supervisor) dispatchNoteEvent(key viewKey, queueKey, relSlash string, request *noteSaveRequest) {
-	defer s.lockPluginRPC(key.pluginID)()
+	defer s.lockPluginRPCBackground(key.pluginID)()
 	inst, installed := s.GetInstalled(key.pluginID)
 	longRunning := installed && (inst.Manifest.HasPermission(PermNetwork) || inst.Manifest.HasPermission(PermSystemFS))
 	s.mu.Lock()

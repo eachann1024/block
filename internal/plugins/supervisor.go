@@ -104,6 +104,8 @@ type PluginViewState struct {
 	errorFromBg        bool
 	initialLoadStarted bool
 	pendingReload      bool
+	seededFromCache    bool
+	primedAt           time.Time
 	actionCancel       context.CancelFunc
 	editedControls     map[string]bool
 	editedSeq          map[string]uint64
@@ -362,6 +364,7 @@ func (s *Supervisor) preparePluginReplacement(pluginID string) error {
 	s.clearUninstallErrorLocked(pluginID)
 	s.mu.Unlock()
 	s.ClearWebViewErrors(pluginID)
+	s.deleteCachedSettingsView(pluginID)
 	if rt != nil {
 		go s.clearInactiveSystemBadge(pluginID)
 		s.closeStageForPlugin(pluginID)
@@ -1225,8 +1228,11 @@ func (s *Supervisor) warmupPluginAsync(pluginID string) {
 			return
 		}
 		nbRoot := s.NotebookRoot()
-		if _, err := s.ensureRuntime(ctx, pluginID, nbRoot); err == nil && s.contrib != nil {
-			s.contrib.markWarmedUp(pluginID, version)
+		if rt, err := s.ensureRuntime(ctx, pluginID, nbRoot); err == nil {
+			if s.contrib != nil {
+				s.contrib.markWarmedUp(pluginID, version)
+			}
+			s.primeSettingsPageLocked(ctx, rt, pluginID, nbRoot)
 		}
 	}()
 }
@@ -1980,6 +1986,7 @@ func (s *Supervisor) UninstallAsync(pluginID string, onDone func()) {
 		vs.errorFromBg = false
 	}
 	s.mu.Unlock()
+	s.deleteCachedSettingsView(pluginID)
 	s.notifyChanged()
 
 	go func() {
@@ -2202,7 +2209,8 @@ func (s *Supervisor) ResetDialogView(pluginID, dialogID, dialogToken string) {
 }
 
 func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginViewState {
-	if inst, ok := s.GetInstalled(pluginID); !ok || !inst.Enabled {
+	inst, ok := s.GetInstalled(pluginID)
+	if !ok || !inst.Enabled {
 		return PluginViewState{Values: map[string]any{}}
 	}
 	isDialog := strings.HasPrefix(string(surface), SurfacePrefixDialog)
@@ -2310,15 +2318,39 @@ func (s *Supervisor) ensureSurfaceView(pluginID string, surface Surface) PluginV
 		}
 		return snap
 	}
+	var cachedPage *UIPage
+	var cachedVals map[string]any
+	if surface == SurfaceSettingsPage && !inst.Dev {
+		s.mu.Unlock()
+		if p, vals, hit := s.loadCachedSettingsView(pluginID, inst.Manifest.Version, nbRoot, curLocale); hit {
+			cachedPage = p
+			cachedVals = vals
+		}
+		s.mu.Lock()
+		if existing, exists := s.views[key]; exists && existing != nil && (!isDialog || existing.dialogToken == curDialogToken) {
+			snap := s.snapshotViewLocked(key, existing)
+			s.recordCachedViewLocked(existing, snap, epoch, rawActive, rawNBs)
+			s.mu.Unlock()
+			return snap
+		}
+	}
+	initVals := map[string]any{}
+	if len(cachedVals) > 0 {
+		for k, v := range cachedVals {
+			initVals[k] = v
+		}
+	}
 	vs = &PluginViewState{
 		Loading:            true,
-		Values:             map[string]any{},
+		Page:               cachedPage,
+		Values:             initVals,
 		lastNotebookRoot:   nbRoot,
 		lastActiveNote:     activeNote,
 		lastNotebooksKey:   nbKey,
 		lastLocale:         curLocale,
 		dialogToken:        curDialogToken,
 		initialLoadStarted: true,
+		seededFromCache:    cachedPage != nil,
 	}
 	s.views[key] = vs
 	snap := s.snapshotViewLocked(key, vs)
@@ -2406,6 +2438,25 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 	startEpoch := s.installEpoch[pluginID]
 	s.mu.RUnlock()
 	defer s.lockPluginRPC(pluginID)()
+	// If warmup or system-event pre-render already produced a fresh live page
+	// for this exact view while we waited for the RPC lock, skip duplicating it.
+	if surface == SurfaceSettingsPage {
+		curLocale := normalizeLocale(s.Locale())
+		s.mu.Lock()
+		if vs := s.views[key]; vs != nil && vs == origin &&
+			vs.Page != nil && !vs.seededFromCache && !vs.pendingReload && vs.Error == "" &&
+			!vs.primedAt.IsZero() && time.Since(vs.primedAt) < 2*time.Second &&
+			vs.lastLocale == curLocale && vs.formVersion == s.formVersions[sKey] &&
+			cleanNotebookKey(vs.lastNotebookRoot) == cleanNotebookKey(nbRoot) {
+			vs.Loading = false
+			vs.cachedSnapValid = false
+			s.viewEpoch.Add(1)
+			s.mu.Unlock()
+			s.notifyChanged()
+			return
+		}
+		s.mu.Unlock()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	isDialog := strings.HasPrefix(string(surface), SurfacePrefixDialog)
@@ -2518,6 +2569,9 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 	rerun := false
 	nextRetried := retriedOnErr
 	logErr := false
+	var cacheSaveVals map[string]any
+	cacheSaveVersion := ""
+	cacheSaveLocale := ""
 	s.mu.Lock()
 	if vs := s.views[key]; vs != nil && vs == origin {
 		vs.formVersion = s.formVersions[sKey]
@@ -2578,7 +2632,17 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 				vs.LastActionWasHeader = false
 			}
 			vs.Page = page
+			vs.seededFromCache = false
+			vs.primedAt = time.Now()
 			mergePageValuesUpToSeq(vs, page, returnedVals, renderSeq, true)
+			if surface == SurfaceSettingsPage && !rt.cfg.LocalDev && page != nil {
+				cacheSaveVersion = rt.manifest.Version
+				cacheSaveLocale = rt.locale()
+				cacheSaveVals = make(map[string]any, len(vs.Values))
+				for k, v := range vs.Values {
+					cacheSaveVals[k] = v
+				}
+			}
 			if vs.pendingReload && sameNB {
 				vs.pendingReload = false
 				vs.Loading = true
@@ -2590,6 +2654,9 @@ func (s *Supervisor) loadAndRenderSurfaceOnce(pluginID, nbRoot string, surface S
 		}
 	}
 	s.mu.Unlock()
+	if cacheSaveVersion != "" && page != nil {
+		s.saveCachedSettingsViewAsync(pluginID, cacheSaveVersion, nbRoot, cacheSaveLocale, page, cacheSaveVals)
+	}
 	if logErr {
 		files.LogErrorf("plugin surface render failed: id=%s surface=%s err=%v", pluginID, surface, err)
 	}
@@ -2647,31 +2714,175 @@ func mergePageValuesUpToSeq(view *PluginViewState, page *UIPage, returned map[st
 	}
 }
 
+type pluginRPCLock struct {
+	mu        sync.Mutex
+	cond      *sync.Cond
+	locked    bool
+	uiWaiters int
+}
+
+func (s *Supervisor) getPluginRPCLock(pluginID string) *pluginRPCLock {
+	if value, ok := s.rpcLocks.Load(pluginID); ok {
+		return value.(*pluginRPCLock)
+	}
+	l := &pluginRPCLock{}
+	l.cond = sync.NewCond(&l.mu)
+	actual, _ := s.rpcLocks.LoadOrStore(pluginID, l)
+	return actual.(*pluginRPCLock)
+}
+
+func (l *pluginRPCLock) unlock() {
+	l.mu.Lock()
+	l.locked = false
+	l.cond.Broadcast()
+	l.mu.Unlock()
+}
+
 func (s *Supervisor) lockPluginRPC(pluginID string) func() {
 	unlock, _ := s.lockPluginRPCContext(context.Background(), pluginID)
 	return unlock
 }
 
 func (s *Supervisor) lockPluginRPCContext(ctx context.Context, pluginID string) (func(), error) {
-	value, _ := s.rpcLocks.LoadOrStore(pluginID, make(chan struct{}, 1))
-	gate := value.(chan struct{})
-	select {
-	case gate <- struct{}{}:
-		return func() { <-gate }, nil
-	case <-ctx.Done():
+	l := s.getPluginRPCLock(pluginID)
+	l.mu.Lock()
+	if !l.locked {
+		l.locked = true
+		l.mu.Unlock()
+		return l.unlock, nil
+	}
+	if ctx.Err() != nil {
+		l.mu.Unlock()
 		return nil, ctx.Err()
 	}
+	l.uiWaiters++
+	stop := context.AfterFunc(ctx, func() {
+		l.mu.Lock()
+		l.cond.Broadcast()
+		l.mu.Unlock()
+	})
+	for l.locked && ctx.Err() == nil {
+		l.cond.Wait()
+	}
+	l.uiWaiters--
+	stop()
+	if l.locked {
+		l.cond.Broadcast()
+		l.mu.Unlock()
+		return nil, ctx.Err()
+	}
+	l.locked = true
+	l.mu.Unlock()
+	return l.unlock, nil
+}
+
+// lockPluginRPCBackground acquires the plugin RPC lock at lower priority than
+// interactive UI renders/actions so queued background syncs never starve UI.
+func (s *Supervisor) lockPluginRPCBackground(pluginID string) func() {
+	l := s.getPluginRPCLock(pluginID)
+	l.mu.Lock()
+	for l.locked || l.uiWaiters > 0 {
+		l.cond.Wait()
+	}
+	l.locked = true
+	l.mu.Unlock()
+	return l.unlock
 }
 
 func (s *Supervisor) tryLockPluginRPC(pluginID string) (func(), bool) {
-	value, _ := s.rpcLocks.LoadOrStore(pluginID, make(chan struct{}, 1))
-	gate := value.(chan struct{})
-	select {
-	case gate <- struct{}{}:
-		return func() { <-gate }, true
-	default:
+	l := s.getPluginRPCLock(pluginID)
+	l.mu.Lock()
+	if l.locked {
+		l.mu.Unlock()
 		return nil, false
 	}
+	l.locked = true
+	l.mu.Unlock()
+	return l.unlock, true
+}
+
+// primeSettingsPageLocked renders and caches SurfaceSettingsPage once right
+// after a plugin runtime initializes (caller must already hold lockPluginRPC),
+// so opening Settings is instant even if a long background sync runs next.
+func (s *Supervisor) primeSettingsPageLocked(ctx context.Context, rt *Runtime, pluginID, nbRoot string) {
+	if s == nil || rt == nil || !rt.manifest.HasSurface(SurfaceSettingsPage) {
+		return
+	}
+	if cleanNotebookKey(s.NotebookRoot()) != cleanNotebookKey(nbRoot) {
+		return
+	}
+	sKey := surfaceKey{pluginID: pluginID, surface: SurfaceSettingsPage}
+	key := viewKey{pluginID: pluginID, notebookRoot: nbRoot, surface: SurfaceSettingsPage}
+	rtLocale := rt.locale()
+
+	s.mu.RLock()
+	cur := s.views[key]
+	if cur != nil && cur.Page != nil && !cur.seededFromCache && cur.Error == "" &&
+		cur.lastLocale == rtLocale && cur.formVersion == s.formVersions[sKey] {
+		s.mu.RUnlock()
+		return
+	}
+	var renderSeq uint64
+	var draftVals map[string]any
+	if cur != nil {
+		renderSeq = cur.editSeq
+		draftVals = pendingDraftValuesLocked(cur)
+	}
+	s.mu.RUnlock()
+
+	activeNote := s.activeNoteFor(nbRoot)
+	nbKey := s.notebooksFingerprint()
+	rt.SetNotebookRoot(nbRoot)
+	rt.SetActiveNote(activeNote)
+
+	renderCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	page, returnedVals, err := rt.RenderWithValuesResult(renderCtx, SurfaceSettingsPage, draftVals)
+	if err != nil || page == nil {
+		return
+	}
+	if cleanNotebookKey(s.NotebookRoot()) != cleanNotebookKey(nbRoot) {
+		return
+	}
+
+	var cacheSaveVals map[string]any
+	s.mu.Lock()
+	if !s.isRuntimeActiveLocked(pluginID, rt) {
+		s.mu.Unlock()
+		return
+	}
+	vs := s.views[key]
+	if vs == nil {
+		vs = &PluginViewState{
+			Values: map[string]any{},
+		}
+		s.views[key] = vs
+	}
+	vs.Page = page
+	vs.Loading = false
+	vs.seededFromCache = false
+	vs.primedAt = time.Now()
+	vs.initialLoadStarted = true
+	vs.lastNotebookRoot = nbRoot
+	vs.lastActiveNote = activeNote
+	vs.lastNotebooksKey = nbKey
+	vs.lastLocale = rtLocale
+	vs.formVersion = s.formVersions[sKey]
+	vs.cachedSnapValid = false
+	mergePageValuesUpToSeq(vs, page, returnedVals, renderSeq, true)
+	if !rt.cfg.LocalDev {
+		cacheSaveVals = make(map[string]any, len(vs.Values))
+		for k, v := range vs.Values {
+			cacheSaveVals[k] = v
+		}
+	}
+	s.viewEpoch.Add(1)
+	s.mu.Unlock()
+
+	if !rt.cfg.LocalDev {
+		s.saveCachedSettingsViewAsync(pluginID, rt.manifest.Version, nbRoot, rtLocale, page, cacheSaveVals)
+	}
+	s.notifyChanged()
 }
 
 func (s *Supervisor) activeNoteFor(root string) string {
@@ -3481,6 +3692,7 @@ func (s *Supervisor) RestartPluginAsync(pluginID string) {
 	s.clearUninstallErrorLocked(pluginID)
 	s.mu.Unlock()
 	s.ClearWebViewErrors(pluginID)
+	s.deleteCachedSettingsView(pluginID)
 	if rt != nil {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)

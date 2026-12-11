@@ -990,7 +990,7 @@ func (s *Supervisor) queueOrderedSystemEvent(pluginID string, params map[string]
 
 func (s *Supervisor) dispatchSystemEvents(pluginID string, queue *systemEventQueue) {
 	for {
-		unlock := s.lockPluginRPC(pluginID)
+		unlock := s.lockPluginRPCBackground(pluginID)
 		s.system.mu.Lock()
 		if len(queue.pending) == 0 && len(queue.ordered) == 0 {
 			delete(s.system.events, pluginID)
@@ -1049,6 +1049,12 @@ func (s *Supervisor) deliverSystemEvent(pluginID string, params map[string]any) 
 	}
 	startCtx, finishStart := context.WithTimeout(context.Background(), 15*time.Second)
 	rt, err := s.ensureRuntime(startCtx, pluginID, root)
+	if err == nil && rt != nil {
+		// Prime the Settings page once before a potentially long-running
+		// background system event (e.g. scheduler.tick git sync) occupies the
+		// plugin RPC lock for 10+ seconds, so opening Settings is instant.
+		s.primeSettingsPageLocked(startCtx, rt, pluginID, root)
+	}
 	finishStart()
 	if err != nil {
 		return

@@ -267,6 +267,10 @@ type Runtime struct {
 
 	noteMu         sync.Mutex
 	cfgMu          sync.RWMutex
+	storageCache   map[string]json.RawMessage
+	storageModTime time.Time
+	storageSize    int64
+	storageValid   bool
 	closed         atomic.Bool
 	shuttingDown   atomic.Bool
 	// initialized is set once plugin.initialize succeeds; events wait for it.
@@ -1406,14 +1410,17 @@ func (rt *Runtime) dispatchHostMethod(method string, params json.RawMessage, act
 		if len(params) > 0 {
 			_ = json.Unmarshal(params, &p)
 		}
-		store, err := rt.loadStorageMap()
+		if p.Key == "" {
+			store, err := rt.loadStorageMap()
+			if err != nil {
+				return nil, &rpcError{Code: -32002, Message: err.Error()}
+			}
+			return map[string]any{"data": store}, nil
+		}
+		val, ok, err := rt.loadStorageKey(p.Key)
 		if err != nil {
 			return nil, &rpcError{Code: -32002, Message: err.Error()}
 		}
-		if p.Key == "" {
-			return map[string]any{"data": store}, nil
-		}
-		val, ok := store[p.Key]
 		if !ok {
 			val = json.RawMessage("null")
 		}
@@ -2035,7 +2042,56 @@ func (rt *Runtime) loadStorageMap() (map[string]json.RawMessage, error) {
 	mu := rt.storageLock()
 	mu.Lock()
 	defer mu.Unlock()
-	return rt.readStorageMap()
+	cached, err := rt.readStorageMapCachedLocked()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]json.RawMessage, len(cached))
+	for k, v := range cached {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (rt *Runtime) loadStorageKey(key string) (json.RawMessage, bool, error) {
+	mu := rt.storageLock()
+	mu.Lock()
+	defer mu.Unlock()
+	cached, err := rt.readStorageMapCachedLocked()
+	if err != nil {
+		return nil, false, err
+	}
+	val, ok := cached[key]
+	return val, ok, nil
+}
+
+// readStorageMapCachedLocked returns the cached state.json map when size and
+// modtime are unchanged, avoiding repeated disk reads and full JSON parses
+// during plugin initialization. Caller must hold rt.storageLock().
+func (rt *Runtime) readStorageMapCachedLocked() (map[string]json.RawMessage, error) {
+	st, err := rt.dataRoot.Stat("state.json")
+	if errors.Is(err, os.ErrNotExist) {
+		rt.storageCache = map[string]json.RawMessage{}
+		rt.storageModTime = time.Time{}
+		rt.storageSize = -1
+		rt.storageValid = true
+		return rt.storageCache, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if rt.storageValid && rt.storageSize == st.Size() && rt.storageModTime.Equal(st.ModTime()) {
+		return rt.storageCache, nil
+	}
+	out, err := rt.readStorageMap()
+	if err != nil {
+		return nil, err
+	}
+	rt.storageCache = out
+	rt.storageModTime = st.ModTime()
+	rt.storageSize = st.Size()
+	rt.storageValid = true
+	return rt.storageCache, nil
 }
 
 // readStorageMap keeps every value as raw JSON so numbers such as 64-bit
@@ -2084,9 +2140,13 @@ func (rt *Runtime) setStorageValues(values map[string]json.RawMessage) error {
 	mu := rt.storageLock()
 	mu.Lock()
 	defer mu.Unlock()
-	cur, err := rt.readStorageMap()
+	base, err := rt.readStorageMapCachedLocked()
 	if err != nil {
 		return err
+	}
+	cur := make(map[string]json.RawMessage, len(base)+len(values))
+	for k, v := range base {
+		cur[k] = v
 	}
 	for key, val := range values {
 		if len(val) == 0 {
@@ -2103,7 +2163,19 @@ func (rt *Runtime) setStorageValues(values map[string]json.RawMessage) error {
 	if len(raw) > maxPluginStorage {
 		return errors.New("plugin storage exceeds size limit")
 	}
-	return files.WriteNoteAt(rt.dataRoot, "state.json", string(raw))
+	if err := files.WriteNoteAt(rt.dataRoot, "state.json", string(raw)); err != nil {
+		rt.storageValid = false
+		return err
+	}
+	if st, statErr := rt.dataRoot.Stat("state.json"); statErr == nil {
+		rt.storageCache = cur
+		rt.storageModTime = st.ModTime()
+		rt.storageSize = st.Size()
+		rt.storageValid = true
+	} else {
+		rt.storageValid = false
+	}
+	return nil
 }
 
 type NoteMeta struct {
