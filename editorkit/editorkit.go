@@ -259,6 +259,14 @@ func (s *Session) Focus() {
 	s.sess.FocusEndOrLast()
 }
 
+// FocusStart moves keyboard focus to the start of the document and resets scroll to the top.
+func (s *Session) FocusStart() {
+	if s == nil || s.closed || s.sess == nil {
+		return
+	}
+	s.sess.FocusStart()
+}
+
 // HasFocus reports whether the editor or any of its floating overlay inputs currently holds keyboard focus.
 func (s *Session) HasFocus(c *ui.Context) bool {
 	if s == nil || s.closed || s.sess == nil || c == nil {

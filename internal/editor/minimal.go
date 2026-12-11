@@ -144,6 +144,20 @@ func (s *Session) FocusEndOrLast() {
 	s.selSyncPending = true
 }
 
+// FocusStart places the caret at the beginning of the document, resets scroll
+// to the top, and schedules keyboard focus onto the first block.
+func (s *Session) FocusStart() {
+	if s == nil || s.doc == nil || len(s.doc.Blocks) == 0 {
+		return
+	}
+	s.bodyScroll.ScrollTo(0, 0, ui.Animation{})
+	s.bodyScroll.X = 0
+	s.bodyScroll.Y = 0
+	s.FocusBlock(0)
+	s.focusPreventScroll = true
+	s.syncCollapsedTableCellFocus(s.selHead)
+}
+
 func (s *Session) leftContentGutter() float32 {
 	if s.embedded {
 		return 0
